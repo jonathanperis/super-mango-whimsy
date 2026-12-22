@@ -37,9 +37,11 @@ import { STARTER_TEMPLATES } from '../src/editor/catalog';
 import {
   buildCanopyArchTreeProto,
   buildCanopyDistantGroveProto,
+  buildCanopyGnarledRootGeo,
   buildCanopyLeafPlatformGeo,
   buildCanopyOverstoryBoughProto,
   buildCanopyRimLeafPetalGeo,
+  buildCanopyUnderstoryRidgeProto,
   buildCliffMossLedgeGeo,
 } from '../src/render/biomes/canopyGlade';
 
@@ -341,19 +343,24 @@ describe('Phase 0 Multi-World Foundation', () => {
     const arch = buildCanopyArchTreeProto({});
     const bough = buildCanopyOverstoryBoughProto({});
     const grove = buildCanopyDistantGroveProto({});
+    const ridge = buildCanopyUnderstoryRidgeProto({});
     const leafPlat = buildCanopyLeafPlatformGeo(3.0, 0.45);
     const rimPetal = buildCanopyRimLeafPetalGeo();
+    const gnarledRoot = buildCanopyGnarledRootGeo();
     const mossLedge = buildCliffMossLedgeGeo();
     assertFiniteGeo(arch);
     assertFiniteGeo(bough);
     assertFiniteGeo(grove);
+    assertFiniteGeo(ridge);
     assertFiniteGeo(leafPlat);
     assertFiniteGeo(rimPetal);
+    assertFiniteGeo(gnarledRoot);
     assertFiniteGeo(mossLedge);
     leafPlat.dispose();
     rimPetal.dispose();
+    gnarledRoot.dispose();
     mossLedge.dispose();
-    for (const grp of [arch, bough, grove]) {
+    for (const grp of [arch, bough, grove, ridge]) {
       grp.traverse((c: any) => {
         if (c.isMesh) {
           c.geometry?.dispose?.();
