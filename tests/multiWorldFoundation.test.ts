@@ -48,6 +48,17 @@ import {
   buildCliffMossLedgeGeo,
 } from '../src/render/biomes/canopyGlade';
 import {
+  buildCloudArchProto,
+  buildFloatingLanternKiteProto,
+  buildSkyCloudBankProto,
+  buildSkyCloudDeckGeo,
+  buildSkyCloudPlatformGeo,
+  buildSkyIsleBgProto,
+  buildSkyRuinPillarProto,
+  buildSkyWindRibbonMesh,
+  buildWindVanePinwheelProto,
+} from '../src/render/biomes/cloudspireSkyway';
+import {
   buildBasaltRuneArchProto,
   buildCharredStumpProto,
   buildLavaVentChimneyProto,
@@ -358,8 +369,24 @@ describe('Phase 0 Multi-World Foundation', () => {
       expect(requestedUrls.some((u) => u.includes('bgm_rhythm_bass'))).toBe(false);
       expect(requestedUrls.some((u) => u.includes('amb_meadow_breeze'))).toBe(false);
       expect(requestedUrls.some((u) => u.includes('canopy'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('cloudspire'))).toBe(false);
       expect(requestedUrls.length).toBe(36);
       magmaAudio.dispose();
+
+      // Cloudspire Skyway: bespoke skyway BGM + wind ambience, 0 meadow/canopy/volcanic stems
+      requestedUrls.length = 0;
+      const skyAudio = new AudioManager({ muted: true, deferPreload: true });
+      skyAudio.setBiome('cloudspire_skyway');
+      expect(skyAudio.getDesiredBgmStems()).toEqual(['bgm_cloudspire_skyway']);
+      await skyAudio.preloadRaw();
+      expect(requestedUrls.some((u) => u.includes('bgm_cloudspire_skyway'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('amb_cloudspire_winds'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('bgm_rhythm_bass'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('amb_meadow_breeze'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('canopy'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('volcanic'))).toBe(false);
+      expect(requestedUrls.length).toBe(36);
+      skyAudio.dispose();
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -577,5 +604,141 @@ describe('Phase 0 Multi-World Foundation', () => {
       'bgm_sparkle_perc',
     ]);
     audio.dispose();
+  });
+
+  test('Milestone 3 Cloudspire Skyway: assets, audio isolation, 4-1 template roundtrip, sculpted prototypes & cloud bounce', async () => {
+    expect(BIOME_THEMES.cloudspire_skyway.implemented).toBe(true);
+    expect(BIOME_THEMES.cloudspire_skyway.worldNumber).toBe(4);
+    expect(BIOME_THEMES.cloudspire_skyway.audio.ambienceStem).toBe('amb_cloudspire_winds');
+    expect(BIOME_THEMES.cloudspire_skyway.audio.bgmStems).toEqual(['bgm_cloudspire_skyway']);
+    expect(BIOME_AUDIO_STEMS).toContain('amb_cloudspire_winds');
+    expect(BIOME_AUDIO_STEMS).toContain('bgm_cloudspire_skyway');
+
+    for (const rel of [
+      'textures/cloud_turf_albedo.webp',
+      'textures/cloud_turf_normal.webp',
+      'textures/cloud_turf_rough.webp',
+      'textures/limestone_cliff_albedo.webp',
+      'textures/limestone_cliff_normal.webp',
+      'audio/amb_cloudspire_winds.ogg',
+      'audio/amb_cloudspire_winds.mp3',
+      'audio/bgm_cloudspire_skyway.ogg',
+      'audio/bgm_cloudspire_skyway.mp3',
+    ]) {
+      const full = path.join(PUBLIC_DIR, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(rel.includes('bgm_') ? 10000 : 1024);
+    }
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'cloudspire_skyway_heights');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('cloudspire_skyway');
+    expect(tpl!.level.fluid).toBe('cloud_sea');
+    expect(tpl!.level.world).toBe(4);
+    expect(tpl!.level.phaseCode).toBe('4-1');
+
+    const physics = PhysicsWorld.createSync(tpl!.level);
+    const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
+    expect(valRes.overlaps.length).toBe(0);
+    physics.dispose();
+
+    const decoded = await decodeLevelShareCode(await encodeLevelShareCode(tpl!.level));
+    expect(decoded.biome).toBe('cloudspire_skyway');
+    expect(resolveLevelFluidKind(decoded)).toBe('cloud_sea');
+    expect(decoded.platforms.some((p) => p.material === 'cloud')).toBe(true);
+    expect(decoded.zones?.length).toBe(3);
+
+    const assertFiniteGeo = (obj: THREE.Object3D | THREE.BufferGeometry) => {
+      const checkGeo = (geo: THREE.BufferGeometry) => {
+        const pos = geo.attributes.position;
+        expect(pos.count).toBeGreaterThan(0);
+        for (let i = 0; i < pos.array.length; i++) {
+          expect(Number.isFinite(pos.array[i])).toBe(true);
+        }
+      };
+      if (obj instanceof THREE.BufferGeometry) {
+        checkGeo(obj);
+      } else {
+        obj.traverse((c: any) => {
+          if (c.isMesh && c.geometry) checkGeo(c.geometry);
+        });
+      }
+    };
+
+    const pairs = [
+      buildSkyCloudBankProto({}),
+      buildSkyIsleBgProto({}),
+      buildSkyRuinPillarProto({}),
+      buildFloatingLanternKiteProto(),
+      buildCloudArchProto({}),
+    ];
+    for (const pair of pairs) {
+      assertFiniteGeo(pair.geometry);
+      pair.geometry.dispose();
+      pair.material.dispose();
+    }
+    const pinwheel = buildWindVanePinwheelProto();
+    assertFiniteGeo(pinwheel.group);
+    pinwheel.group.traverse((o: any) => {
+      if (o.isMesh) {
+        o.geometry?.dispose?.();
+        o.material?.dispose?.();
+      }
+    });
+    const cloudPlat = buildSkyCloudPlatformGeo(3.0, 0.45);
+    const cloudDeck = buildSkyCloudDeckGeo(0, 2.0, 0.8, 0, true, -1.2);
+    assertFiniteGeo(cloudPlat);
+    assertFiniteGeo(cloudDeck);
+    cloudPlat.dispose();
+    cloudDeck.dispose();
+    const ribbon = buildSkyWindRibbonMesh(3.5, 2.0, 360, -80);
+    assertFiniteGeo(ribbon.mesh.geometry);
+    ribbon.mesh.geometry.dispose();
+    (ribbon.mesh.material as THREE.Material).dispose();
+    ribbon.texture.dispose();
+
+    // Springy cloud landing bounce: fast drop rebounds upward; gentle drop or crouch stays grounded
+    const scene = new THREE.Scene();
+    const bouncePhys = PhysicsWorld.createSync(tpl!.level);
+    const player = new MangoPlayer(scene);
+    player.configureLevel(tpl!.level);
+    player.setPhysicsWorld(bouncePhys);
+    const groundWy = FLOOR_Y - 32; // PLAYER_FRAME_H (48) - PLAYER_FLOOR_SINK (16)
+
+    // 1. Fast drop without crouching rebounds upward
+    player.wx = 64;
+    player.wy = groundWy - 2;
+    player.vy = 290;
+    player.onGround = false;
+    player.wasOnGround = false;
+    player._downPrev = false;
+    player.step(0.016, { down: false } as any, null);
+    expect(player.vy).toBeLessThan(0);
+    expect(player.onGround).toBe(false);
+
+    // 2. Gentle landing stays grounded (no bounce)
+    player.wx = 64;
+    player.wy = groundWy - 0.5;
+    player.vy = 110;
+    player.onGround = false;
+    player.wasOnGround = false;
+    player._downPrev = false;
+    player.step(0.016, { down: false } as any, null);
+    expect(player.onGround).toBe(true);
+    expect(player.vy).toBe(0);
+
+    // 3. Fast drop while holding crouch stays grounded (absorbs bounce)
+    player.wx = 64;
+    player.wy = groundWy - 2;
+    player.vy = 290;
+    player.onGround = false;
+    player.wasOnGround = false;
+    player._downPrev = true;
+    player.step(0.016, { down: true } as any, null);
+    expect(player.onGround).toBe(true);
+    expect(player.vy).toBe(0);
+
+    bouncePhys.dispose();
+    player.dispose();
   });
 });

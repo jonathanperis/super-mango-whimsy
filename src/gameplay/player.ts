@@ -2559,24 +2559,39 @@ export class MangoPlayer {
       impact.budsPopped = aoeRes.budsPopped;
       this.callbacks.onGroundPound?.(impact, impactCx, impactCy, GROUND_POUND_SHOCK_RADIUS_PX);
     } else if (!this.wasOnGround && this.onGround && preImpactVy > 75) {
-      // Velocity-scaled spring-damped landing squash-and-recover & radial clay dust puffs
-      const strength = Math.min(1, Math.max(0.28, preImpactVy / 400));
-      this._squashScale.set(
-        1 + 0.18 * strength,
-        1 - 0.24 * strength,
-        1 + 0.18 * strength,
-      );
-      this._squashVel.set(0.8 * strength, -1.35 * strength, 0.8 * strength);
-      this._landAnimTimer = strength > 0.55 ? 0.16 : 0.10;
-      this._jumpTrailBoost = false;
-      const feet = this.getFeet3D();
       const surf = this._currentSurface();
-      this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 0.78 + 0.38 * strength, surf);
-      if (this.landedBridgeIdx >= 0) {
-        this.particles?.emitWoodDust(feet.x, feet.y, feet.z, 4);
+      const surfPhys = getSurfacePhysics(surf);
+      const bounceRest = surfPhys?.bounceRestitution ?? 0;
+      const feet = this.getFeet3D();
+      const strength = Math.min(1, Math.max(0.28, preImpactVy / 400));
+      if (bounceRest > 0 && preImpactVy > 195 && !this._downPrev) {
+        // Springy cloud-cushion rebound when landing fast without crouching
+        this.onGround = false;
+        this.vy = -Math.min(265, Math.max(115, preImpactVy * bounceRest * 2.1));
+        this._squashScale.set(1 + 0.22 * strength, 1 - 0.26 * strength, 1 + 0.22 * strength);
+        this._squashVel.set(0.95 * strength, -1.55 * strength, 0.95 * strength);
+        this._landAnimTimer = 0.14;
+        this._jumpTrailBoost = false;
+        this.particles?.emitDust(feet.x, feet.y, feet.z, 8, 0.95 + 0.35 * strength, surf);
+        this.audio?.playLand(surf, this._pan(feet.x));
+        this.callbacks.onLand?.(strength, surf);
+      } else {
+        // Velocity-scaled spring-damped landing squash-and-recover & radial clay dust puffs
+        this._squashScale.set(
+          1 + 0.18 * strength,
+          1 - 0.24 * strength,
+          1 + 0.18 * strength,
+        );
+        this._squashVel.set(0.8 * strength, -1.35 * strength, 0.8 * strength);
+        this._landAnimTimer = strength > 0.55 ? 0.16 : 0.10;
+        this._jumpTrailBoost = false;
+        this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 0.78 + 0.38 * strength, surf);
+        if (this.landedBridgeIdx >= 0) {
+          this.particles?.emitWoodDust(feet.x, feet.y, feet.z, 4);
+        }
+        this.audio?.playLand(surf, this._pan(feet.x));
+        this.callbacks.onLand?.(strength, surf);
       }
-      this.audio?.playLand(surf, this._pan(feet.x));
-      this.callbacks.onLand?.(strength, surf);
     }
 
     // Playful idle breathing, fidget timer & natural blink micro-expression

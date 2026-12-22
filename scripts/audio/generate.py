@@ -1026,6 +1026,120 @@ def gen_bgm_canopy_glade() -> np.ndarray:
     return normalize_peak(soft_saturate(mix, 1.05), target_dbfs=-3.0)
 
 
+def gen_amb_cloudspire_winds() -> np.ndarray:
+    """10.0s seamless stereo high-altitude skyway bed: silky cumulus breeze, sunlit wind whistles & gentle glass chimes."""
+    rng = np.random.default_rng(1401)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    airL = fft_filter(pL, "bandpass", 640.0, q=1.0, order=2, circular=True)
+    airR = fft_filter(pR, "bandpass", 690.0, q=1.0, order=2, circular=True)
+    gustL = fft_filter(pL, "bandpass", 1520.0, q=1.2, order=2, circular=True)
+    gustR = fft_filter(pR, "bandpass", 1680.0, q=1.2, order=2, circular=True)
+    whistleL = fft_filter(pL, "bandpass", 2950.0, q=2.8, order=2, circular=True)
+    whistleR = fft_filter(pR, "bandpass", 3180.0, q=2.8, order=2, circular=True)
+
+    swellL = 0.58 + 0.42 * np.sin(TWO_PI * (1.0 / dur) * t + 0.2)
+    swellR = 0.58 + 0.42 * np.sin(TWO_PI * (1.0 / dur) * t + 1.55)
+    sweep = 0.54 + 0.46 * np.sin(TWO_PI * (2.0 / dur) * t + 0.9)
+    flutter = 0.65 + 0.35 * np.sin(TWO_PI * (3.0 / dur) * t + 2.1)
+
+    L = airL * 0.40 * swellL + gustL * 0.30 * sweep + whistleL * 0.14 * (swellL * flutter)
+    R = airR * 0.40 * swellR + gustR * 0.30 * sweep + whistleR * 0.14 * (swellR * flutter)
+    buf = np.column_stack([L, R])
+
+    for at_s, midi, d_s, gain, pan in [
+        (1.6, 89, 0.95, 0.036, -0.45),
+        (2.05, 93, 1.05, 0.032, 0.35),
+        (6.2, 88, 0.90, 0.030, 0.48),
+        (6.7, 96, 1.15, 0.034, -0.30),
+    ]:
+        chime = synth_celesta_note(midi_to_hz(midi), d_s, velocity=0.52)
+        mix_add_wrap(buf, chime, n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.38, rt60=0.95, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.5)
+
+
+def gen_bgm_cloudspire_skyway() -> np.ndarray:
+    """16.0s (8 bars @ 120 BPM) seamless stereo Cloudspire Skyway DSP fallback in radiant F Major."""
+    rng = np.random.default_rng(1409)
+    bpm = 120.0
+    beat = 60.0 / bpm
+    total_beats = 32  # exact 16.0s @ 44.1kHz & 48kHz
+    n_total = n_samples(total_beats * beat)
+    mix = np.zeros((n_total, 2), dtype=np.float64)
+
+    def add_at_beat(b_pos: float, clip: np.ndarray, gain: float, pan: float = 0.0) -> None:
+        mix_add_wrap(mix, clip, n_samples(b_pos * beat), gain=gain, pan=pan)
+
+    # Bright uplifting progression: Fmaj7 -> C/E -> Dm9 -> Bbmaj7 -> Fmaj7 -> Am7 -> Bbmaj9 -> Csus4/C7
+    chords: list[tuple[int, list[int], int, int]] = [
+        (0, [53, 57, 60, 64], 41, 48),  # Fmaj7
+        (1, [52, 55, 60, 64], 40, 48),  # C/E
+        (2, [50, 53, 57, 60, 64], 38, 45),  # Dm9
+        (3, [46, 50, 53, 57], 46, 53),  # Bbmaj7
+        (4, [53, 57, 60, 64], 41, 48),  # Fmaj7
+        (5, [45, 48, 52, 55], 45, 52),  # Am7
+        (6, [46, 50, 53, 57, 60], 46, 53),  # Bbmaj9
+        (7, [48, 53, 55, 58, 60], 48, 55),  # Csus4/C7
+    ]
+
+    for bar_idx, midis, b_root, b_fifth in chords:
+        b0 = bar_idx * 4.0
+        arp_order = [0, 1, 2, 3, 2, 1, 3, 2]
+        for step_i, idx_m in enumerate(arp_order):
+            m = midis[idx_m % len(midis)] + 12
+            pluck = synth_karplus_pluck(midi_to_hz(m), 0.48, brightness=0.66, damping=0.990, velocity=0.66 if step_i % 2 == 0 else 0.54, rng=rng)
+            add_at_beat(b0 + step_i * 0.5, pluck, gain=0.14, pan=-0.38 if step_i % 2 == 0 else 0.38)
+
+        for off, bm, dur_b, vel in [(0.0, b_root, 0.9, 0.92), (1.5, b_root + 12, 0.45, 0.62), (2.0, b_fifth, 0.85, 0.84), (3.5, b_root + 2, 0.42, 0.66)]:
+            hz = midi_to_hz(bm)
+            ks = synth_karplus_pluck(hz, dur_b * beat + 0.12, brightness=0.32, damping=0.992, velocity=vel, rng=rng)
+            tb = time_axis(ks.shape[0])
+            fund = np.sin(TWO_PI * hz * tb) * np.exp(-3.6 * tb) * (1.0 - np.exp(-tb / 0.008)) * vel
+            add_at_beat(b0 + off, fade_edges(0.42 * ks + 0.58 * fund, 2.0, 20.0), gain=0.32, pan=0.0)
+
+    lead = [
+        (0.0, 77, 0.45, 0.92), (0.5, 81, 0.45, 0.86), (1.0, 84, 0.72, 0.96), (2.0, 86, 0.45, 0.90), (2.5, 84, 0.45, 0.86), (3.0, 81, 0.75, 0.90),
+        (4.0, 79, 0.48, 0.88), (4.5, 81, 0.45, 0.86), (5.0, 84, 0.75, 0.94), (6.0, 81, 0.45, 0.84), (6.5, 79, 0.45, 0.82), (7.0, 76, 0.75, 0.86),
+        (8.0, 74, 0.48, 0.88), (8.5, 77, 0.45, 0.84), (9.0, 81, 0.75, 0.94), (10.0, 79, 0.45, 0.86), (10.5, 77, 0.45, 0.82), (11.0, 74, 0.72, 0.86),
+        (12.0, 77, 0.45, 0.86), (12.5, 79, 0.45, 0.90), (13.0, 81, 0.68, 0.94), (14.0, 86, 0.55, 0.94), (14.75, 84, 0.45, 0.88), (15.25, 81, 0.65, 0.88),
+        (16.0, 84, 0.45, 0.96), (16.5, 86, 0.45, 0.92), (17.0, 89, 0.78, 1.00), (18.0, 88, 0.50, 0.92), (18.5, 86, 0.45, 0.88), (19.0, 84, 0.78, 0.92),
+        (20.0, 81, 0.48, 0.90), (20.5, 84, 0.45, 0.88), (21.0, 86, 0.75, 0.94), (22.0, 84, 0.48, 0.88), (22.5, 81, 0.45, 0.84), (23.0, 79, 0.75, 0.86),
+        (24.0, 77, 0.48, 0.90), (24.5, 81, 0.45, 0.88), (25.0, 82, 0.72, 0.95), (26.0, 86, 0.48, 0.92), (26.5, 84, 0.45, 0.86), (27.0, 81, 0.72, 0.88),
+        (28.0, 79, 0.48, 0.88), (28.5, 81, 0.45, 0.90), (29.0, 84, 0.68, 0.96), (30.0, 82, 0.45, 0.86), (30.5, 79, 0.45, 0.84), (31.0, 76, 0.45, 0.84), (31.5, 79, 0.45, 0.86),
+    ]
+    for b_pos, midi, dur_b, vel in lead:
+        add_at_beat(b_pos, synth_celesta_note(midi_to_hz(midi), dur_b * beat + 0.14, velocity=vel), gain=0.28, pan=0.16)
+        add_at_beat(b_pos, synth_marimba_note(midi_to_hz(midi - 12), dur_b * beat + 0.10, velocity=vel * 0.75, rng=rng), gain=0.22, pan=-0.12)
+
+    for b_pos, midi, dur_b, vel in [
+        (5.0, 84, 1.35, 0.56), (6.5, 81, 0.95, 0.52),
+        (13.0, 86, 1.35, 0.58), (14.5, 84, 0.95, 0.54),
+        (16.0, 89, 1.45, 0.64), (17.5, 88, 0.48, 0.58), (18.0, 84, 1.25, 0.62),
+        (24.0, 86, 1.35, 0.62), (25.5, 84, 0.48, 0.56), (26.0, 82, 1.40, 0.60),
+        (28.0, 84, 1.00, 0.60), (29.0, 86, 0.95, 0.62), (30.0, 84, 0.90, 0.56),
+    ]:
+        add_at_beat(b_pos, synth_flute_note(midi_to_hz(midi), dur_b * beat, velocity=vel, rng=rng), gain=0.24, pan=-0.22)
+
+    sh_n = n_samples(0.056)
+    shaker = fade_edges(fft_filter(rng.standard_normal(sh_n), "bandpass", 6200.0, q=1.4) * np.exp(-time_axis(sh_n) / 0.015), 2.0, 12.0)
+    wb = synth_woodblock(1180.0, 0.075, 0.70, rng=rng)
+    for b_idx in range(total_beats):
+        add_at_beat(float(b_idx), shaker, gain=0.10, pan=-0.28)
+        add_at_beat(b_idx + 0.5, shaker, gain=0.075, pan=-0.22)
+        if b_idx % 2 == 1:
+            add_at_beat(b_idx + 0.5, wb, gain=0.11, pan=0.28)
+
+    mix = apply_reverb(mix, wet=0.28, rt60=0.68, circular=True)
+    return normalize_peak(mix, target_dbfs=-3.0)
+
+
 def gen_amb_volcanic_lava() -> np.ndarray:
     """10.0s seamless stereo volcanic caldera bed: deep magma rumble, slow viscous bubbles & warm steam vents."""
     rng = np.random.default_rng(2103)
@@ -2403,6 +2517,8 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_canopy_glade", gen_bgm_canopy_glade, True),
     ("amb_volcanic_lava", gen_amb_volcanic_lava, True),
     ("bgm_volcanic_forge", gen_bgm_volcanic_forge, True),
+    ("amb_cloudspire_winds", gen_amb_cloudspire_winds, True),
+    ("bgm_cloudspire_skyway", gen_bgm_cloudspire_skyway, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

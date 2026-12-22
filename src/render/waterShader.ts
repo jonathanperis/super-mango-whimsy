@@ -259,6 +259,26 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       return;
     }
 
+    // 0b. Billowing sunlit cumulus Cloud Sea mode (uFluidMode == 2.0) — zero new WebGLPrograms!
+    if (uFluidMode > 1.5 && uFluidMode < 2.5) {
+      vec2 cu = vec2(vWorldPos.x * 1.15 - t * 0.14, (isFrontFace > 0.5 ? vWorldPos.y * 1.25 : vWorldPos.z * 1.25) - t * 0.06);
+      float b1 = sin(cu.x * 2.1 + cos(cu.y * 2.3 + t * 0.25) * 0.85) * 0.5 + 0.5;
+      float b2 = cos(cu.x * 3.9 - sin(cu.y * 3.3 - t * 0.18) * 0.75) * 0.5 + 0.5;
+      float b3 = sin((cu.x - cu.y) * 5.8 + t * 0.30) * 0.5 + 0.5;
+      float puff = clamp(b1 * 0.50 + b2 * 0.32 + b3 * 0.18, 0.0, 1.0);
+      float sunlitTop = smoothstep(0.28, 0.82, puff + isTopFace * 0.18);
+      vec3 dayBase = mix(uDeepColor, uShallowColor, sunlitTop);
+      dayBase = mix(dayBase, uFoamColor, smoothstep(0.68, 0.96, puff) * 0.75);
+      vec3 whimsyBase = mix(vec3(0.32, 0.28, 0.56), vec3(0.86, 0.74, 0.96), sunlitTop);
+      vec3 col = mix(dayBase, whimsyBase, wonder * 0.85);
+      float cEdge = smoothstep(0.002, 0.055, distEdgeX);
+      float cBack = mix(1.0, smoothstep(0.002, 0.065, halfD + vLocalPos.z), isTopFace);
+      float cAlpha = 0.94 * min(cEdge, cBack);
+      if (cAlpha < 0.06) discard;
+      gl_FragColor = vec4(col, cAlpha);
+      return;
+    }
+
     // 1. Crystal-clear glassy Beer-Lambert optical absorption (rich jewel-teal -> luminous turquoise;
     //    shifting smoothly into deep midnight-sapphire #061038 in Whimsy so emissive silk threads sing!)
     vec3 shallowCol = mix(uShallowColor, vec3(0.016, 0.072, 0.24), wonder * 0.94);
@@ -787,6 +807,30 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float farAlphaL = smoothstep(-16.5, -9.8, wz);
       if (farAlphaL < 0.01) discard;
       gl_FragColor = vec4(outL, farAlphaL);
+      return;
+    }
+
+    // 2c. Cloudspire Skyway billowing cumulus Cloud Sea floor mode (uFluidMode == 2.0)
+    if (uFluidMode > 1.5 && uFluidMode < 2.5) {
+      float cx = wx * 0.42 - t * 0.08;
+      float cz = wz * 0.48 + t * 0.03;
+      float b1 = sin(cx * 1.9 + cos(cz * 2.1 + t * 0.16) * 0.9) * 0.5 + 0.5;
+      float b2 = cos(cx * 3.4 - sin(cz * 2.9 - t * 0.14) * 0.8) * 0.5 + 0.5;
+      float b3 = sin((cx + cz) * 5.2 + t * 0.20) * 0.5 + 0.5;
+      float billow = clamp(b1 * 0.52 + b2 * 0.30 + b3 * 0.18, 0.0, 1.0);
+      // Glimpses of cerulean ocean/sky far beneath the cumulus cloud sea
+      vec3 skyGap = mix(vec3(0.46, 0.72, 0.90), vec3(0.24, 0.26, 0.54), wonder * 0.86);
+      vec3 cloudMid = mix(uRiverDeep, vec3(0.56, 0.50, 0.78), wonder * 0.82);
+      vec3 cloudHi = mix(uRiverShallow, vec3(0.88, 0.78, 0.98), wonder * 0.82);
+      vec3 cloudPeak = mix(uFoamColor, vec3(0.98, 0.92, 1.0), wonder * 0.72);
+      vec3 outC = mix(skyGap, cloudMid, smoothstep(0.20, 0.46, billow));
+      outC = mix(outC, cloudHi, smoothstep(0.42, 0.72, billow));
+      outC = mix(outC, cloudPeak, smoothstep(0.72, 0.95, billow) * 0.88);
+      float farHazeC = smoothstep(-5.0, -16.0, wz);
+      outC = mix(outC, uHazeColor, farHazeC * 0.62);
+      float farAlphaC = smoothstep(-17.5, -10.5, wz);
+      if (farAlphaC < 0.01) discard;
+      gl_FragColor = vec4(outC, farAlphaC);
       return;
     }
 

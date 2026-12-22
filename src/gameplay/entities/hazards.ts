@@ -191,6 +191,36 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
     return mergeSculptedParts(parts);
   }
 
+  if (trimKind === 'limestone') {
+    // World 4 Weathered limestone block bridge base with emerald grass tufts hugging the top rim
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW, 0.088, 0.36, 0, -0.010, 0, 0.018),
+      color: 0x9aa6b4,
+      bottomShade: 0.28,
+      topLift: 0.14,
+    });
+    const blockCount = Math.max(3, Math.round(rowW3 * 2.2));
+    for (let i = 0; i < blockCount; i++) {
+      const u = blockCount === 1 ? 0 : i / (blockCount - 1) - 0.5;
+      const bx = u * (bedW - 0.20);
+      parts.push({
+        geo: makeBeveledSlabGeo(0.26, 0.115, 0.38, bx, -0.012, 0, 0.022),
+        color: i % 2 === 0 ? 0xc2ccd6 : 0xa0acb9,
+        bottomShade: 0.26,
+        topLift: 0.16,
+      });
+      for (const zSign of [-1, 1]) {
+        parts.push({
+          geo: makeSculptedMossCushionGeometry(0.095, 0.044, 0.068, bx + (zSign > 0 ? 0.04 : -0.04), 0.036, zSign * 0.166, i * 1.9 + zSign),
+          color: i % 2 === 0 ? 0x74d44e : 0x5ab840,
+          bottomShade: 0.18,
+          topLift: 0.20,
+        });
+      }
+    }
+    return mergeSculptedParts(parts);
+  }
+
   // Grounded carved stone/timber cradle tucked -0.04m beneath SpikeBase plates
   parts.push({
     geo: makeBeveledSlabGeo(bedW, 0.072, 0.34, 0, -0.008, 0, 0.022),

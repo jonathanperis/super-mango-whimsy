@@ -14,6 +14,7 @@ import { ACTOR_Z, PILLAR_TOP_Z, FLOAT_Z, BOUNCEPAD_ART_X, BOUNCEPAD_ART_W } from
 import { LAYER_PLATFORM_SOLID } from '../../physics/layers';
 import { applyStylizedClayShading, type StylizedClayOptions } from '../../render/dioramaScene';
 import { buildCanopyLeafPlatformGeo } from '../../render/biomes/canopyGlade';
+import { buildSkyCloudPlatformGeo } from '../../render/biomes/cloudspireSkyway';
 import { buildMagmaBasaltPlatformGeo } from '../../render/biomes/magmaBasalt';
 
 export const CLAY_PRESET_ENEMY: StylizedClayOptions = {
@@ -1700,6 +1701,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
 
   const isMagmaBiome = ctx._biomeTheme?.id === 'magma_basalt';
   const isCanopyBiome = ctx._biomeTheme?.id === 'canopy_glade';
+  const isSkywayBiome = ctx._biomeTheme?.id === 'cloudspire_skyway';
   const skirtClayMat = new THREE.MeshLambertMaterial({
     name: 'FloatIslandSkirtClay',
     color: 0xffffff,
@@ -1711,17 +1713,19 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       ? { normalMap: ctx._magmaBasaltCapTex.normal, normalScale: new THREE.Vector2(0.85, 0.85) }
       : isCanopyBiome && ctx._canopyLeafNormalTex
         ? { normalMap: ctx._canopyLeafNormalTex, normalScale: new THREE.Vector2(1.05, 1.05) }
-        : {}),
+        : isSkywayBiome && ctx._cloudTurfNormalTex
+          ? { normalMap: ctx._cloudTurfNormalTex, normalScale: new THREE.Vector2(0.72, 0.72) }
+          : {}),
   });
   applyStylizedClayShading(skirtClayMat, {
     ...CLAY_PRESET_HAZARD,
-    wrap: 0.42,
-    shadowTint: isMagmaBiome ? 0x562622 : isCanopyBiome ? 0x265430 : 0x3b2a3e,
+    wrap: isSkywayBiome ? 0.62 : 0.42,
+    shadowTint: isMagmaBiome ? 0x562622 : isCanopyBiome ? 0x265430 : isSkywayBiome ? 0x7aaed8 : 0x3b2a3e,
     shadowTintStrength: 0.22,
-    rimStrength: 0.26,
-    bottomBounceColor: isMagmaBiome ? 0xff6b14 : isCanopyBiome ? 0x5bb842 : 0x74ce52,
-    bottomBounceStrength: 0.16,
-    specStrength: 0.08,
+    rimStrength: isSkywayBiome ? 0.34 : 0.26,
+    bottomBounceColor: isMagmaBiome ? 0xff6b14 : isCanopyBiome ? 0x5bb842 : isSkywayBiome ? 0xa8dcfa : 0x74ce52,
+    bottomBounceStrength: isSkywayBiome ? 0.18 : 0.16,
+    specStrength: isSkywayBiome ? 0.05 : 0.08,
   });
   let usedSandMat = false;
   let usedSkirtMat = false;
@@ -1872,6 +1876,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
         }
       });
     }
+    if (isSkywayBiome && mode !== 'RAIL') {
+      slab.visible = false;
+    }
     fpGroup.add(slab);
 
     // Sculpted organic under-skirt matching exact w3 scale & solid collider AABB 1:1:
@@ -1879,6 +1886,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     // - STATIC / CRUMBLE / WONDER_WAVE: mossy earthen-and-rock floating island bowl under turf rim
     const isCanopyFloat = ctx._biomeTheme?.id === 'canopy_glade';
     const isVolcanicFloat = ctx._biomeTheme?.id === 'magma_basalt';
+    const isSkywayFloat = ctx._biomeTheme?.id === 'cloudspire_skyway';
     const skirtGeo =
       mode === 'RAIL'
         ? buildFloatRailBogieGeometry(w3)
@@ -1886,7 +1894,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
           ? buildCanopyLeafPlatformGeo(w3, h3)
           : isVolcanicFloat
             ? buildMagmaBasaltPlatformGeo(w3, h3)
-            : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
+            : isSkywayFloat
+              ? buildSkyCloudPlatformGeo(w3, h3)
+              : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtClayMat);
     skirtMesh.name =
       mode === 'RAIL'
@@ -1895,7 +1905,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
           ? 'FloatCanopyLeafCrown'
           : isVolcanicFloat
             ? 'FloatBasaltSlab'
-            : 'FloatIslandSkirt';
+            : isSkywayFloat
+              ? 'FloatCloudPlatform'
+              : 'FloatIslandSkirt';
     skirtMesh.castShadow = false;
     skirtMesh.receiveShadow = true;
     fpGroup.add(skirtMesh);

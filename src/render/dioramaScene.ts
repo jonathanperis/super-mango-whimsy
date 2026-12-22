@@ -2007,6 +2007,7 @@ function createSkyDome(
       uSunGlowColor: { value: new THREE.Color(skyCfg.sunGlow) },
       uSunGlowStrength: { value: skyCfg.sunGlowStrength },
       uSunDir: { value: new THREE.Vector3(...skyCfg.sunDir).normalize() },
+      uSunDiskStrength: { value: 0.0 },
       uWonderMix: { value: 0.0 },
       uWonderPulse: { value: 0.0 },
       uWonderPulseProgress: { value: 0.0 },
@@ -2029,6 +2030,7 @@ function createSkyDome(
       uniform vec3 uSunGlowColor;
       uniform float uSunGlowStrength;
       uniform vec3 uSunDir;
+      uniform float uSunDiskStrength;
       uniform float uWonderMix;
       uniform float uWonderPulse;
       uniform float uWonderPulseProgress;
@@ -2140,6 +2142,19 @@ function createSkyDome(
         float sunHalo = sunDot4 * uSunGlowStrength;
         float sunCore = sunDot16 * sunDot4 * uSunGlowStrength * 0.85;
         col += uSunGlowColor * (sunHalo + sunCore) * (1.0 - uWonderMix * 0.92);
+
+        // Centered radiant alabaster sun disk & richer cerulean sky for World 4 Cloudspire Skyway (0.0 on Worlds 1–3)
+        if (uSunDiskStrength > 0.002) {
+          vec3 ceruleanMid = mix(vec3(0.56, 0.84, 0.98), vec3(0.18, 0.54, 0.92), smoothstep(-0.18, 0.14, h));
+          col = mix(col, ceruleanMid, uSunDiskStrength * 0.84 * (1.0 - uWonderMix * 0.92));
+          float sunDiskDot = max(dot(d, normalize(vec3(0.0, -0.12, -1.0))), 0.0);
+          float diskCore = smoothstep(0.981, 0.985, sunDiskDot);
+          float diskCorona = pow(sunDiskDot, 36.0) * 0.52 + pow(sunDiskDot, 12.0) * 0.10;
+          vec3 coronaCol = vec3(1.0, 0.990, 0.90);
+          vec3 diskCol = vec3(1.0, 0.999, 0.96);
+          col = mix(col, coronaCol, clamp(diskCorona * uSunDiskStrength * (1.0 - uWonderMix * 0.9), 0.0, 0.68));
+          col = mix(col, diskCol, diskCore * uSunDiskStrength * (1.0 - uWonderMix * 0.94));
+        }
 
         // Broad, velvety sunlit radiance fan from upper-left + delicate sunlit high-altitude cirrus wisps
         float daySunGate = 1.0 - smoothstep(0.0, 0.82, uWonderMix);
@@ -2795,6 +2810,10 @@ export function createDioramaScene(
     const nowSec = getWrappedTimeSec();
     _wonderSharedUniforms.uWonderTime.value = nowSec;
     skyDome.material.uniforms.uTime.value = nowSec;
+    if (skyDome.material.uniforms.uSunDiskStrength) {
+      skyDome.material.uniforms.uSunDiskStrength.value =
+        scene.userData.biomeId === 'cloudspire_skyway' ? 1.0 : 0.0;
+    }
     getWonderMode(false);
     updateAccentGlow();
     syncForegroundFramingVisibility();
@@ -2824,6 +2843,9 @@ export function createDioramaScene(
     su.uSunGlowColor.value.set(p.sky.sunGlow);
     su.uSunGlowStrength.value = p.sky.sunGlowStrength;
     su.uSunDir.value.set(...p.sky.sunDir).normalize();
+    if (su.uSunDiskStrength) {
+      su.uSunDiskStrength.value = scene.userData.biomeId === 'cloudspire_skyway' ? 1.0 : 0.0;
+    }
 
     sunLight.color.set(p.sun.color);
     sunLight.intensity = p.sun.intensity;

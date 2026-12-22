@@ -1215,17 +1215,21 @@ export class ParticleSystem {
    */
   setBiomeTheme(theme?: { id?: string; atmosphere?: { moteColors?: readonly number[]; moteKind?: string } } | null) {
     const isLavaBiome = theme?.id === 'magma_basalt';
+    const isSkywayBiome = theme?.id === 'cloudspire_skyway';
     if (this._splashMat) {
       if (isLavaBiome) {
         this._splashMat.emissive.setHex(0xff6814);
         this._splashMat.color.setHex(0xffe096);
+      } else if (isSkywayBiome) {
+        this._splashMat.emissive.setHex(0xc8e8ff);
+        this._splashMat.color.setHex(0xffffff);
       } else {
         this._splashMat.emissive.setHex(0x169ee0);
         this._splashMat.color.setHex(0xffffff);
       }
     }
     if (this._splashMesh?.instanceColor) {
-      const colHex = isLavaBiome ? 0xff9420 : 0x6be8ff;
+      const colHex = isLavaBiome ? 0xff9420 : isSkywayBiome ? 0xffffff : 0x6be8ff;
       _tmpColor.setHex(colHex);
       for (let i = 0; i < SPLASH_POOL_SIZE; i++) {
         if (!this._splashPool[i]?.active) {
@@ -1259,6 +1263,7 @@ export class ParticleSystem {
     const isSporeOrEmber =
       theme?.atmosphere?.moteKind === 'canopy_spore' ||
       theme?.atmosphere?.moteKind === 'volcanic_ember' ||
+      theme?.atmosphere?.moteKind === 'sky_wind_wisp' ||
       theme?.atmosphere?.moteKind === 'dungeon_ash' ||
       theme?.atmosphere?.moteKind === 'glacier_snow';
     if (this._pollen && this._pollenGeo?.dayCol) {

@@ -153,6 +153,8 @@ export class SandboxEntities {
   _magmaBasaltCapKeys: string[];
   _canopyLeafNormalTex: THREE.Texture | null;
   _canopyLeafNormalKey: string | null;
+  _cloudTurfNormalTex: THREE.Texture | null;
+  _cloudTurfNormalKey: string | null;
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -256,6 +258,8 @@ export class SandboxEntities {
     this._magmaBasaltCapKeys = [];
     this._canopyLeafNormalTex = null;
     this._canopyLeafNormalKey = null;
+    this._cloudTurfNormalTex = null;
+    this._cloudTurfNormalKey = null;
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -619,6 +623,27 @@ export class SandboxEntities {
       );
       this._canopyLeafNormalTex = nrmRes.texture;
       this._canopyLeafNormalKey = nrmRes.key;
+    }
+
+    if (
+      texLoader &&
+      !this._cloudTurfNormalKey &&
+      resolveLevelBiomeId(level) === 'cloudspire_skyway' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const nrmRes = await sharedAssetVault.acquireTexture(
+        texLoader,
+        assetUrl('textures/cloud_turf_normal.webp'),
+        {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        },
+      );
+      this._cloudTurfNormalTex = nrmRes.texture;
+      this._cloudTurfNormalKey = nrmRes.key;
     }
   }
 
@@ -1199,6 +1224,11 @@ export class SandboxEntities {
       this._canopyLeafNormalKey = null;
     }
     this._canopyLeafNormalTex = null;
+    if (this._cloudTurfNormalKey) {
+      sharedAssetVault.releaseTexture(this._cloudTurfNormalKey);
+      this._cloudTurfNormalKey = null;
+    }
+    this._cloudTurfNormalTex = null;
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

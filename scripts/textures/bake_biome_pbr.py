@@ -425,25 +425,114 @@ def bake_magma_basalt() -> None:
         print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
 
 
+def bake_cloudspire_skyway() -> None:
+    print("[bake] Baking World 4 Cloudspire Skyway seamless 512x512 WebP PBR kit...")
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    v_grid = yy / float(SIZE)
+
+    # 1. Pillowy quilted white-cream cumulus clay puffs (layered rounded domes + velvety micro grain)
+    warp_c = _periodic_fbm(SIZE, 4101, ((12.0, 0.55), (26.0, 0.45)))
+    micro_clay = _periodic_fbm(SIZE, 4107, ((1.5, 0.55), (4.5, 0.30), (11.0, 0.15)))
+    _, cid_big, d_big = _periodic_voronoi_edges(SIZE, 4, 4, 4111, warp_c, 0.055)
+    _, cid_sm, d_sm = _periodic_voronoi_edges(SIZE, 7, 7, 4127, warp_c, 0.045)
+
+    # Rounded pillowy dome height per cell (broad domed tops, gentle dimpled seams)
+    dome_big = np.clip(1.0 - (d_big / 0.72) ** 2.1, 0.0, 1.0)
+    dome_sm = np.clip(1.0 - (d_sm / 0.76) ** 1.9, 0.0, 1.0)
+    cloud_h = np.clip(0.62 * dome_big * (0.90 + 0.18 * cid_big) + 0.38 * dome_sm * (0.90 + 0.16 * cid_sm) + 0.04 * (micro_clay - 0.5), 0.0, 1.0)
+    ch_lo, ch_hi = float(np.percentile(cloud_h, 1.0)), float(np.percentile(cloud_h, 99.0))
+    cloud_hn = np.clip((cloud_h - ch_lo) / max(ch_hi - ch_lo, 1e-6), 0.0, 1.0)
+
+    c_dimple = _hex_to_rgb("#C9DFEF")
+    c_ivory = _hex_to_rgb("#F2F4F2")
+    c_cream = _hex_to_rgb("#FFFFFF")
+
+    c_alb = _lerp_rgb(c_dimple, c_ivory, _smoothstep(0.06, 0.48, cloud_hn))
+    c_alb = _lerp_rgb(c_alb, c_cream, _smoothstep(0.45, 0.90, cloud_hn))
+    c_alb *= (0.97 + 0.06 * micro_clay)[..., None]
+    c_alb = np.clip(c_alb, 0.0, 1.0)
+
+    c_nrm = _height_to_opengl_normal(cloud_hn, strength=4.6)
+    c_rough = np.clip(0.92 - 0.20 * cloud_hn + 0.03 * (micro_clay - 0.5), 0.70, 0.94)
+
+    for name, arr, q, m in [
+        ("cloud_turf_albedo.webp", c_alb, 84, "RGB"),
+        ("cloud_turf_normal.webp", c_nrm, 94, "RGB"),
+        ("cloud_turf_rough.webp", c_rough, 80, "L"),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode=m)
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+    # 2. Cool faceted sky-island limestone cliff strata (4x3 staggered blocks + crisp horizontal ledges)
+    warp_l = _periodic_fbm(SIZE, 4201, ((10.0, 0.55), (24.0, 0.45)))
+    fine_l = _periodic_fbm(SIZE, 4207, ((1.5, 0.55), (4.5, 0.30), (11.0, 0.15)))
+    warm_dust = _periodic_fbm(SIZE, 4211, ((16.0, 0.55), (40.0, 0.45)))
+
+    e_blk, c_blk, _ = _periodic_voronoi_edges(SIZE, 4, 3, 4229, warp_l, 0.062)
+    blk_mask = _smoothstep(0.012, 0.11, e_blk)
+    blk_bevel = _smoothstep(0.024, 0.25, e_blk) ** 0.58
+
+    strata_wave = 0.5 + 0.5 * np.sin((v_grid * 4.0 + (warp_l - 0.5) * 0.42) * 2.0 * np.pi)
+    strata_step = _smoothstep(0.36, 0.64, strata_wave)
+
+    lime_h = np.clip(
+        (0.24 + 0.44 * blk_bevel * (0.86 + 0.24 * (c_blk - 0.5)))
+        + 0.25 * strata_step
+        + 0.10 * (fine_l - 0.5),
+        0.0,
+        1.0,
+    )
+    lime_h *= (0.50 + 0.50 * blk_mask)
+    lh_lo, lh_hi = float(np.percentile(lime_h, 1.0)), float(np.percentile(lime_h, 99.0))
+    lime_hn = np.clip((lime_h - lh_lo) / max(lh_hi - lh_lo, 1e-6), 0.0, 1.0)
+
+    l_crev = _hex_to_rgb("#6E7C8E")
+    l_lo = _hex_to_rgb("#96A6B8")
+    l_mid = _hex_to_rgb("#BAC6D4")
+    l_hi = _hex_to_rgb("#DCE6EE")
+    l_dust = _hex_to_rgb("#DED6C8")
+
+    l_alb = _lerp_rgb(l_lo, l_mid, _smoothstep(0.16, 0.60, lime_hn))
+    l_alb = _lerp_rgb(l_alb, l_hi, _smoothstep(0.58, 0.94, lime_hn) * (0.5 + 0.5 * c_blk))
+    l_alb = _lerp_rgb(l_alb, l_dust, _smoothstep(0.46, 0.80, warm_dust) * 0.22)
+    l_alb = _lerp_rgb(l_crev, l_alb, _smoothstep(0.0, 0.44, blk_mask))
+    l_alb *= (0.95 + 0.10 * fine_l)[..., None]
+    l_alb = np.clip(l_alb, 0.0, 1.0)
+
+    l_nrm = _height_to_opengl_normal(lime_hn, strength=4.6)
+    for name, arr, q in [
+        ("limestone_cliff_albedo.webp", l_alb, 84),
+        ("limestone_cliff_normal.webp", l_nrm, 94),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+
 BIOMES: Dict[str, callable] = {
     "canopy_glade": bake_canopy_glade,
     "magma_basalt": bake_magma_basalt,
+    "cloudspire_skyway": bake_cloudspire_skyway,
 }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bake seamless biome PBR WebP texture sets.")
     parser.add_argument("--biome", default="all", help="Biome ID or 'all'.")
+    parser.add_argument("--only", default="", help="Optional comma-separated biome IDs (alias for --biome).")
     args = parser.parse_args()
-    if args.biome == "all":
+    target = args.only.strip() or args.biome.strip()
+    if target == "all":
         for fn in BIOMES.values():
             fn()
         return 0
-    fn = BIOMES.get(args.biome)
-    if fn is None:
-        print(f"[bake] Unknown biome '{args.biome}'. Available: {', '.join(BIOMES)}")
-        return 1
-    fn()
+    for key in [k.strip() for k in target.split(",") if k.strip()]:
+        fn = BIOMES.get(key)
+        if fn is None:
+            print(f"[bake] Unknown biome '{key}'. Available: {', '.join(BIOMES)}")
+            return 1
+        fn()
     return 0
 
 
