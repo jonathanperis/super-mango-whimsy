@@ -39,6 +39,8 @@ import {
   buildCanopyDistantGroveProto,
   buildCanopyLeafPlatformGeo,
   buildCanopyOverstoryBoughProto,
+  buildCanopyRimLeafPetalGeo,
+  buildCliffMossLedgeGeo,
 } from '../src/render/biomes/canopyGlade';
 
 const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public');
@@ -340,11 +342,17 @@ describe('Phase 0 Multi-World Foundation', () => {
     const bough = buildCanopyOverstoryBoughProto({});
     const grove = buildCanopyDistantGroveProto({});
     const leafPlat = buildCanopyLeafPlatformGeo(3.0, 0.45);
+    const rimPetal = buildCanopyRimLeafPetalGeo();
+    const mossLedge = buildCliffMossLedgeGeo();
     assertFiniteGeo(arch);
     assertFiniteGeo(bough);
     assertFiniteGeo(grove);
     assertFiniteGeo(leafPlat);
+    assertFiniteGeo(rimPetal);
+    assertFiniteGeo(mossLedge);
     leafPlat.dispose();
+    rimPetal.dispose();
+    mossLedge.dispose();
     for (const grp of [arch, bough, grove]) {
       grp.traverse((c: any) => {
         if (c.isMesh) {

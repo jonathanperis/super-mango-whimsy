@@ -472,7 +472,84 @@ export function buildCanopyOverstoryBoughProto(
 }
 
 /**
- * Tall misty ancient-tree background silhouette replacing snowy `mountain_alpine` peaks.
+ * Chunky, hand-sculpted teardrop clay leaf-scale petal (~0.24m x 0.26m) draping
+ * down over floor & terrace lips in 3D relief. Smooth normals baked before un-indexing.
+ */
+export function buildCanopyRimLeafPetalGeo(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.5, 10, 8);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // Map v in [0..1] top shoulder -> hanging rounded tip (-Y)
+    const v = 0.5 - y;
+    const widthProfile = Math.sin(Math.pow(Math.max(0, Math.min(1, v)), 0.72) * Math.PI);
+    const px = x * 0.26 * (0.42 + 0.88 * widthProfile);
+    const py = -v * 0.28 + 0.04;
+    // Gentle outward pillow dome + slight midrib crease + soft downward-curling tip
+    const midrib = Math.exp(-Math.pow(px / 0.028, 2)) * 0.026 * (1.0 - v * 0.45);
+    const domeZ = (z > 0 ? z * 0.14 : z * 0.06) + Math.sin(v * Math.PI) * 0.038 + midrib;
+    const tipCurl = -0.022 * v * v;
+    pos.setXYZ(i, px, py, domeZ + tipCurl);
+  }
+  const painted = paintVertexGradient(geo, 0xa4f25e, 0x2f7d27);
+  // Flip vertex colors to match hanging orientation (top tucked base darker -> bottom sunlit tip brighter!)
+  const pAttr = painted.attributes.position as THREE.BufferAttribute;
+  const cAttr = painted.attributes.color as THREE.BufferAttribute;
+  const cBase = new THREE.Color(0x2f7d27);
+  const cMid = new THREE.Color(0x5ec63c);
+  const cTip = new THREE.Color(0xa4f25e);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pAttr.count; i++) {
+    const py = pAttr.getY(i);
+    const pz = pAttr.getZ(i);
+    const v = Math.max(0, Math.min(1, (0.04 - py) / 0.28));
+    if (v < 0.52) tmp.copy(cBase).lerp(cMid, v / 0.52);
+    else tmp.copy(cMid).lerp(cTip, (v - 0.52) / 0.48);
+    // Warm sunlit front pillow lift vs cool tucked underside
+    const frontLift = pz > 0 ? 1.06 : 0.72;
+    tmp.multiplyScalar(frontLift);
+    cAttr.setXYZ(i, tmp.r, tmp.g, tmp.b);
+  }
+  geo.dispose();
+  return painted;
+}
+
+/**
+ * Pillowy sculpted mossy cliff-shelf cushion tucked midway down clay soil faces.
+ */
+export function buildCliffMossLedgeGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const lobes: Array<[number, number, number, number, number, number]> = [
+    [0.0, 0.0, 0.04, 0.20, 0.085, 0.14],
+    [-0.17, -0.015, 0.025, 0.14, 0.072, 0.12],
+    [0.18, -0.018, 0.02, 0.15, 0.075, 0.11],
+    [-0.08, -0.04, 0.075, 0.11, 0.062, 0.09],
+    [0.09, -0.045, 0.07, 0.11, 0.060, 0.09],
+  ];
+  for (let i = 0; i < lobes.length; i++) {
+    const [lx, ly, lz, sx, sy, sz] = lobes[i];
+    const g = new THREE.SphereGeometry(1.0, 9, 7);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < pos.count; k++) {
+      let x = pos.getX(k);
+      let y = pos.getY(k);
+      let z = pos.getZ(k);
+      const lump = 1.0 + 0.09 * Math.sin(x * 3.8 + i * 1.9) * Math.cos(z * 4.1 - y * 2.4);
+      x *= sx * lump;
+      y *= (y < 0 ? sy * 1.15 : sy * 0.85) * lump;
+      z *= sz * lump;
+      pos.setXYZ(k, x + lx, y + ly, z + lz);
+    }
+    parts.push(paintVertexGradient(g, 0x378529, 0x8ee654));
+    g.dispose();
+  }
+  return mergeSafe(parts);
+}
+
+/**
+ * Richly silhouetted ancient forest giant replacing simple poles in distant mist.
  */
 export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.Group {
   const group = new THREE.Group();
@@ -481,31 +558,74 @@ export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.
   const parts: THREE.BufferGeometry[] = [];
   const trunk = buildFlutedCurvedLimb(
     [
-      new THREE.Vector3(0, -0.5, 0),
-      new THREE.Vector3(0.22, 1.8, 0),
-      new THREE.Vector3(-0.18, 4.1, 0),
-      new THREE.Vector3(0.06, 5.4, 0),
+      new THREE.Vector3(0, -2.45, 0),
+      new THREE.Vector3(0.24, 0.45, 0.06),
+      new THREE.Vector3(-0.20, 3.25, -0.04),
+      new THREE.Vector3(0.06, 5.25, 0.02),
     ],
-    1.12,
-    0.46,
+    1.32,
+    0.44,
+    12,
     10,
-    10,
-    0.11,
-    5,
+    0.14,
+    6,
   );
-  parts.push(paintVertexGradient(trunk, 0x5e7d52, 0x8eb27a, 0x72a858, 0.28));
+  parts.push(paintVertexGradient(trunk, 0x765e40, 0x8fa66a, 0x6ea35c, 0.34));
   trunk.dispose();
 
+  // 4 sweeping flared buttress roots anchoring deeply behind horizon hills
+  for (let r = 0; r < 4; r++) {
+    const ang = (r / 4) * Math.PI * 2 + 0.42;
+    const dx = Math.cos(ang);
+    const dz = Math.sin(ang);
+    const root = buildFlutedCurvedLimb(
+      [
+        new THREE.Vector3(dx * 0.48, 1.55, dz * 0.48),
+        new THREE.Vector3(dx * 1.35, -0.15, dz * 1.05),
+        new THREE.Vector3(dx * 2.15, -2.35, dz * 1.65),
+      ],
+      0.52,
+      0.20,
+      8,
+      7,
+      0.10,
+      4,
+    );
+    parts.push(paintVertexGradient(root, 0x685236, 0x889e64, 0x6ea35c, 0.42));
+    root.dispose();
+  }
+
+  // 2 upward-forking cathedral limbs into the canopy dome
+  for (const side of [-1, 1]) {
+    const limb = buildFlutedCurvedLimb(
+      [
+        new THREE.Vector3(side * 0.14, 3.35, 0.0),
+        new THREE.Vector3(side * 1.15, 4.35, side * 0.14),
+        new THREE.Vector3(side * 2.25, 5.15, side * 0.08),
+      ],
+      0.34,
+      0.16,
+      8,
+      7,
+      0.08,
+      4,
+    );
+    parts.push(paintVertexGradient(limb, 0x765e40, 0x8fa66a, 0x6ea35c, 0.28));
+    limb.dispose();
+  }
+
   const canopySpecs: Array<[number, number, number, number, number, number, number]> = [
-    [0.0, 5.8, 0.0, 2.35, 1.65, 0.90, 1.10],
-    [-2.2, 5.1, 0.2, 1.75, 1.48, 0.78, 0.95],
-    [2.3, 5.3, -0.1, 1.80, 1.45, 0.78, 0.95],
+    [0.0, 5.85, 0.0, 2.35, 1.65, 0.88, 1.12],
+    [-2.25, 5.15, 0.18, 1.80, 1.48, 0.78, 0.96],
+    [2.30, 5.30, -0.10, 1.85, 1.46, 0.78, 0.96],
+    [-1.10, 6.45, -0.18, 1.55, 1.32, 0.72, 0.90],
+    [1.15, 6.50, -0.14, 1.58, 1.35, 0.74, 0.92],
   ];
   for (let i = 0; i < canopySpecs.length; i++) {
     const [cx, cy, cz, r, sx, sy, sz] = canopySpecs[i];
     const puff = buildSculptedLeafCluster(r, sx, sy, sz, 21.7 + i * 3.1);
     puff.translate(cx, cy, cz);
-    parts.push(paintVertexGradient(puff, 0x64965c, 0xa8d492));
+    parts.push(paintVertexGradient(puff, 0x6ea35c, 0xbadf8e));
     puff.dispose();
   }
 
@@ -514,15 +634,15 @@ export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.
     color: '#FFFFFF',
     map: textures.feltWoolAlbedo || null,
     normalMap: textures.feltWoolNormal || null,
-    normalScale: 0.45,
+    normalScale: 0.42,
     wrap: 0.48,
-    shadowTint: '#78A886',
-    shadowTintStrength: 0.34,
-    rimColor: '#E4F8CE',
-    coolRimColor: '#A8D8BA',
-    rimStrength: 0.26,
-    rimPower: 2.0,
-    envFill: 0.28,
+    shadowTint: '#84B07A',
+    shadowTintStrength: 0.26,
+    rimColor: '#F4FAC8',
+    coolRimColor: '#B8DEAA',
+    rimStrength: 0.30,
+    rimPower: 1.9,
+    envFill: 0.34,
   });
   const mesh = new THREE.Mesh(mergeSafe(parts), mat);
   mesh.name = 'DistantGroveSilhouette';
@@ -539,41 +659,71 @@ export function buildCanopyLeafPlatformGeo(w3: number, h3: number): THREE.Buffer
   const halfW = Math.max(0.45, w3 * 0.5);
   const topY = h3 * 0.5;
 
-  // Braided warm bark root slab tucked cleanly under the leaf crown
-  const barkSlab = new THREE.BoxGeometry(w3 * 0.94, h3 * 0.52, 0.72, 4, 2, 2);
-  barkSlab.translate(0, -h3 * 0.14, 0);
+  // Braided warm bark root bowl tucked cleanly under the leaf crown
+  const barkSlab = new THREE.BoxGeometry(w3 * 0.90, h3 * 0.56, 0.72, 6, 3, 2);
+  barkSlab.translate(0, -h3 * 0.16, 0);
   const bPos = barkSlab.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < bPos.count; i++) {
     const px = bPos.getX(i);
     const py = bPos.getY(i);
     const pz = bPos.getZ(i);
-    const taper = py < -h3 * 0.15 ? 0.86 : 1.0;
-    bPos.setXYZ(i, px * taper, py + Math.sin(px * 4.5) * 0.025, pz * taper);
+    const uX = Math.abs(px) / Math.max(0.01, w3 * 0.45);
+    const bowl = py < -h3 * 0.14 ? 0.86 - 0.10 * uX * uX : 1.0 - 0.04 * uX * uX;
+    const roundEnd = uX > 0.82 ? -0.05 * Math.pow((uX - 0.82) / 0.18, 2) : 0;
+    bPos.setXYZ(i, px * bowl, py + Math.sin(px * 4.2) * 0.020 + roundEnd, pz * bowl);
   }
-  parts.push(paintVertexGradient(barkSlab, 0x4d311d, 0x6f4b2e, 0x58a83c, 0.22));
+  parts.push(paintVertexGradient(barkSlab, 0x452b18, 0x744d2e, 0x58a83c, 0.24));
   barkSlab.dispose();
 
-  // Soft sculpted mossy bed top pad
-  const pad = new THREE.BoxGeometry(w3 * 1.04, 0.14, 0.92, 6, 1, 2);
-  pad.translate(0, topY - 0.04, 0);
-  parts.push(paintVertexGradient(pad, 0x3b8e2e, 0x8de452));
+  // Pillowy rounded mossy cushion top (beveled corners, zero harsh box edge!)
+  const pad = new THREE.BoxGeometry(w3 * 1.02, 0.18, 0.90, 10, 3, 4);
+  const pPos = pad.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pPos.count; i++) {
+    let px = pPos.getX(i);
+    let py = pPos.getY(i);
+    let pz = pPos.getZ(i);
+    const nx = Math.abs(px) / Math.max(0.01, w3 * 0.51);
+    const nz = Math.abs(pz) / 0.45;
+    const edgeDrop = Math.pow(Math.max(0, Math.max(nx, nz) - 0.65) / 0.35, 2) * 0.055;
+    const roundPinch = 1.0 - 0.08 * Math.pow(Math.abs(py) / 0.09, 2);
+    px *= roundPinch;
+    pz *= roundPinch;
+    py = py + topY - 0.05 - edgeDrop + (py > 0 ? 0.02 * Math.cos(nx * 1.4) : 0);
+    pPos.setXYZ(i, px, py, pz);
+  }
+  parts.push(paintVertexGradient(pad, 0x357f26, 0x7ad948));
   pad.dispose();
 
-  // Ring of overlapping sculpted scalloped leaf blades draping over front & back rim
-  const leafCount = Math.max(4, Math.round(w3 * 3.0));
-  for (let i = 0; i < leafCount; i++) {
-    const u = leafCount === 1 ? 0 : i / (leafCount - 1) - 0.5;
-    const lx = u * (halfW * 2 - 0.24);
-    for (const zSign of [1, -1]) {
-      const blade = buildLeafPadBlade(0.32, 0.36, 0.19);
-      blade.rotateX(zSign > 0 ? 0.34 : -0.34);
-      if (zSign < 0) blade.rotateY(Math.PI);
-      blade.translate(lx, topY - 0.015, zSign * 0.34);
-      const topHex = (i + (zSign > 0 ? 0 : 1)) % 2 === 0 ? 0x95ea56 : 0x76d644;
-      parts.push(paintVertexGradient(blade, 0x347f2a, topHex));
-      blade.dispose();
+  // 2 staggered rows of chunky rounded overlapping teardrop clay leaf-scales draping around the rim
+  const petalBase = buildCanopyRimLeafPetalGeo();
+  const step = 0.22;
+  const nCols = Math.max(4, Math.floor((w3 - 0.16) / step) + 1);
+  for (const zSign of [1, -1]) {
+    for (let i = 0; i < nCols; i++) {
+      const lx = -halfW + 0.14 + (i / Math.max(1, nCols - 1)) * (halfW * 2 - 0.28);
+      const upper = petalBase.clone();
+      upper.scale(0.95, 0.86, 0.88);
+      upper.rotateX(-0.14);
+      if (zSign < 0) upper.rotateY(Math.PI);
+      upper.translate(lx, topY - 0.03, zSign * 0.42);
+      parts.push(upper);
+
+      if (i < nCols - 1) {
+        const lower = petalBase.clone();
+        lower.scale(0.90, 0.82, 0.84);
+        lower.rotateX(-0.10);
+        if (zSign < 0) lower.rotateY(Math.PI);
+        lower.translate(lx + step * 0.48, topY - 0.11, zSign * 0.39);
+        // Slightly richer deep emerald shade on staggered lower leaf tier
+        const cAttr = lower.attributes.color as THREE.BufferAttribute;
+        for (let k = 0; k < cAttr.count; k++) {
+          cAttr.setXYZ(k, cAttr.getX(k) * 0.78, cAttr.getY(k) * 0.84, cAttr.getZ(k) * 0.76);
+        }
+        parts.push(lower);
+      }
     }
   }
+  petalBase.dispose();
 
   return mergeSafe(parts);
 }
@@ -611,11 +761,14 @@ export function enqueueCanopyGladeBackdrop(
     while (gx <= maxX + 4.0) {
       const gz = -14.8 - (gi % 2) * 5.2 - hashU(307, gi, 3) * 2.8;
       const gs = 1.05 + hashU(307, gi, 7) * 0.58;
-      const gy = -3.4 + hashU(307, gi, 11) * 0.9;
-      const tint = new THREE.Color(gi % 2 === 0 ? '#A8CFA6' : '#8EB992');
+      const gy = -3.8 + hashU(307, gi, 11) * 0.6;
+      const tint = new THREE.Color(gi % 2 === 0 ? '#CCE0B0' : '#B2CFA2');
+      const tilt = new THREE.Matrix4().makeRotationZ(gi % 2 === 0 ? 0.04 : -0.04);
+      const gm = compose(gx, gy, gz, (hashU(307, gi, 13) - 0.5) * 0.95, gs * 1.18, gs * 1.14, gs);
+      gm.multiply(tilt);
       batcher.add(
         'canopy_distant_grove',
-        compose(gx, gy, gz, (hashU(307, gi, 13) - 0.5) * 0.6, gs * 1.15, gs * 1.18, gs),
+        gm,
         { color: tint, castShadow: false, receiveShadow: false },
       );
       gx += 6.2 + hashU(307, gi, 17) * 3.0;
