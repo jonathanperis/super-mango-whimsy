@@ -822,6 +822,68 @@ def gen_amb_meadow_breeze() -> np.ndarray:
     return normalize_peak(buf, target_dbfs=-6.5)
 
 
+def gen_amb_canopy_rustle() -> np.ndarray:
+    """10.0s seamless stereo forest overstory bed: warm bough air, lush leaf rustle, woodland thrush & soft wood taps."""
+    rng = np.random.default_rng(1103)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    # Warm hollow wooden bough resonance + silky mid-high canopy leaf rustle
+    boughL = fft_filter(pL, "bandpass", 250.0, q=1.15, order=2, circular=True)
+    boughR = fft_filter(pR, "bandpass", 275.0, q=1.15, order=2, circular=True)
+    rustleL = fft_filter(pL, "bandpass", 1850.0, q=1.05, order=2, circular=True)
+    rustleR = fft_filter(pR, "bandpass", 1980.0, q=1.05, order=2, circular=True)
+    shimmerL = fft_filter(pL, "bandpass", 4200.0, q=1.35, order=2, circular=True)
+    shimmerR = fft_filter(pR, "bandpass", 4550.0, q=1.35, order=2, circular=True)
+
+    # Exact integer-cycle periodic LFOs for 100% seamless loop
+    swellL = 0.62 + 0.38 * np.sin(TWO_PI * (1.0 / dur) * t + 0.3)
+    swellR = 0.62 + 0.38 * np.sin(TWO_PI * (1.0 / dur) * t + 1.45)
+    gust = 0.58 + 0.42 * np.sin(TWO_PI * (2.0 / dur) * t + 2.4)
+    flutter = 0.68 + 0.32 * np.sin(TWO_PI * (3.0 / dur) * t + 0.8)
+
+    L = boughL * 0.38 * swellL + rustleL * 0.36 * gust + shimmerL * 0.22 * (swellL * flutter)
+    R = boughR * 0.38 * swellR + rustleR * 0.36 * gust + shimmerR * 0.22 * (swellR * flutter)
+    buf = np.column_stack([L, R])
+
+    def thrush_warble(base_hz: float, dur_s: float, glide_hz: float) -> np.ndarray:
+        cn = n_samples(dur_s)
+        ct = time_axis(cn)
+        u = ct / max(dur_s, 1e-4)
+        freq = base_hz + glide_hz * np.sin(math.pi * u) + 52.0 * np.sin(TWO_PI * 16.0 * ct)
+        sig = (np.sin(phase_integrate(freq)) + 0.16 * np.sin(2.0 * phase_integrate(freq))) * (np.sin(math.pi * u) ** 1.6)
+        return fade_edges(sig, 10.0, 24.0)
+
+    def wood_tap(base_hz: float, dur_s: float) -> np.ndarray:
+        cn = n_samples(dur_s)
+        ct = time_axis(cn)
+        sig = np.sin(phase_integrate(exp_sweep(base_hz * 1.45, base_hz, cn))) * np.exp(-52.0 * ct)
+        sig += 0.32 * np.sin(phase_integrate(exp_sweep(base_hz * 2.7, base_hz * 2.1, cn))) * np.exp(-76.0 * ct)
+        return fade_edges(sig, 2.0, 12.0)
+
+    for at_s, f_hz, d_s, glide, gain, pan in [
+        (1.25, 1980.0, 0.22, 340.0, 0.048, -0.52),
+        (1.56, 2240.0, 0.19, -280.0, 0.042, -0.46),
+        (6.10, 1860.0, 0.24, 410.0, 0.046, 0.56),
+        (6.42, 2380.0, 0.18, 220.0, 0.036, 0.50),
+    ]:
+        mix_add_wrap(buf, thrush_warble(f_hz, d_s, glide), n_samples(at_s), gain=gain, pan=pan)
+
+    for at_s, f_hz, gain, pan in [
+        (3.85, 510.0, 0.045, 0.38),
+        (4.02, 545.0, 0.036, 0.36),
+        (8.65, 480.0, 0.040, -0.42),
+    ]:
+        mix_add_wrap(buf, wood_tap(f_hz, 0.075), n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.34, rt60=0.82, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.5)
+
+
 # ---------------------------------------------------------------------------
 # 2. Mango Foley & Voice Generators (11 files)
 # ---------------------------------------------------------------------------
@@ -1877,6 +1939,7 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_melody_flute", gen_bgm_melody_flute, True),
     ("bgm_sparkle_perc", gen_bgm_sparkle_perc, True),
     ("amb_meadow_breeze", gen_amb_meadow_breeze, True),
+    ("amb_canopy_rustle", gen_amb_canopy_rustle, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

@@ -13,6 +13,7 @@ import {
 import { ACTOR_Z, PILLAR_TOP_Z, FLOAT_Z, BOUNCEPAD_ART_X, BOUNCEPAD_ART_W } from '../player';
 import { LAYER_PLATFORM_SOLID } from '../../physics/layers';
 import { applyStylizedClayShading, type StylizedClayOptions } from '../../render/dioramaScene';
+import { buildCanopyLeafPlatformGeo } from '../../render/biomes/canopyGlade';
 
 export const CLAY_PRESET_ENEMY: StylizedClayOptions = {
   wrap: 0.44,
@@ -1852,12 +1853,20 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     // Sculpted organic under-skirt matching exact w3 scale & solid collider AABB 1:1:
     // - RAIL: minecart timber plank bolsters + steel/brass bogie trolley wheels & rear rail yoke
     // - STATIC / CRUMBLE / WONDER_WAVE: mossy earthen-and-rock floating island bowl under turf rim
+    const isCanopyFloat = ctx._biomeTheme?.id === 'canopy_glade';
     const skirtGeo =
       mode === 'RAIL'
         ? buildFloatRailBogieGeometry(w3)
-        : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
+        : isCanopyFloat
+          ? buildCanopyLeafPlatformGeo(w3, h3)
+          : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtClayMat);
-    skirtMesh.name = mode === 'RAIL' ? 'FloatRailBogie' : 'FloatIslandSkirt';
+    skirtMesh.name =
+      mode === 'RAIL'
+        ? 'FloatRailBogie'
+        : isCanopyFloat
+          ? 'FloatCanopyLeafCrown'
+          : 'FloatIslandSkirt';
     skirtMesh.castShadow = false;
     skirtMesh.receiveShadow = true;
     fpGroup.add(skirtMesh);

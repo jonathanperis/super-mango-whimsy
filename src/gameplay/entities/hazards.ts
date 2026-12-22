@@ -75,6 +75,7 @@ function _makeBeveledSlabGeometry(w: number, h: number, d: number, bevel = 0.028
 
 function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.BufferGeometry {
   const bedPalette = biomeTheme?.hazardBed;
+  const trimKind = bedPalette?.trimKind ?? 'moss';
   const slabColor = bedPalette?.slabColor ?? 0x76808b;
   const pebbleA = bedPalette?.pebbleColors?.[0] ?? 0x89949e;
   const pebbleB = bedPalette?.pebbleColors?.[1] ?? 0x6d7884;
@@ -83,6 +84,68 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
   const trimAltB = new THREE.Color(trimColor).offsetHSL(0, 0, -0.05).getHex();
   const parts: SculptPartSpec[] = [];
   const bedW = rowW3 + 0.14;
+
+  if (trimKind === 'bark') {
+    // Upstream JuhoSprite Forest wood-base spikes: row of fluted vertical walnut/bark timber stakes + lashed crossbar + emerald moss
+    const stakeH = 0.24;
+    const stakeCount = Math.max(3, Math.round(rowW3 * 4.5));
+    const logPalette = [0x7a4c2c, 0x643b1f, 0x8c5b36];
+    // Recessed grounding cradle under timber stakes
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW, 0.068, 0.34, 0, -0.014, 0, 0.018),
+      color: 0x462814,
+      bottomShade: 0.38,
+      topLift: 0.06,
+    });
+    for (let i = 0; i < stakeCount; i++) {
+      const u = stakeCount === 1 ? 0 : i / (stakeCount - 1) - 0.5;
+      const sx = u * (bedW - 0.20);
+      const hJit = stakeH * (0.86 + 0.20 * Math.abs(Math.sin(i * 2.17 + 0.6)));
+      const rad = 0.068 + 0.010 * (i % 2);
+      const col = logPalette[i % logPalette.length];
+      const post = new THREE.CylinderGeometry(rad * 0.92, rad * 1.04, hJit, 9);
+      post.translate(sx, hJit * 0.5 - 0.045, (i % 2 === 0 ? 1 : -1) * 0.065);
+      parts.push({
+        geo: post,
+        color: col,
+        bottomShade: 0.32,
+        topLift: 0.12,
+      });
+      // Beveled cut-ring cap rim framing the base of the metallic spike
+      const cap = new THREE.CylinderGeometry(rad * 0.80, rad * 0.94, 0.032, 9);
+      cap.translate(sx, hJit - 0.036, (i % 2 === 0 ? 1 : -1) * 0.065);
+      parts.push({
+        geo: cap,
+        color: 0xa2744a,
+        bottomShade: 0.18,
+        topLift: 0.14,
+      });
+    }
+    // Dark lashed timber crossbar rails front & back holding the palisade together
+    for (const zSign of [-1, 1]) {
+      parts.push({
+        geo: makeBeveledSlabGeo(bedW - 0.04, 0.042, 0.046, 0, 0.048, zSign * 0.148, 0.012),
+        color: 0x462814,
+        bottomShade: 0.34,
+        topLift: 0.08,
+      });
+    }
+    // Soft emerald moss cushions tucked along the log base
+    const mossCount = Math.max(3, Math.round(rowW3 * 2.2));
+    for (let m = 0; m < mossCount; m++) {
+      const u = mossCount === 1 ? 0 : m / (mossCount - 1) - 0.5;
+      const mx = u * (bedW - 0.16);
+      const zSign = m % 2 === 0 ? 1 : -1;
+      parts.push({
+        geo: makeSculptedMossCushionGeometry(0.105, 0.042, 0.072, mx, 0.008, zSign * 0.172, m * 2.7 + zSign),
+        color: m % 2 === 0 ? trimAltA : trimAltB,
+        bottomShade: 0.24,
+        topLift: 0.16,
+      });
+    }
+    return mergeSculptedParts(parts);
+  }
+
   // Grounded carved stone/timber cradle tucked -0.04m beneath SpikeBase plates
   parts.push({
     geo: makeBeveledSlabGeo(bedW, 0.072, 0.34, 0, -0.008, 0, 0.022),

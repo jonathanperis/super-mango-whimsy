@@ -59,10 +59,14 @@ export const SOUND_STEMS = [
   'pause_open',
 ] as const;
 
+export const BIOME_AUDIO_STEMS = ['amb_canopy_rustle'] as const;
+export const ALL_AUDIO_STEMS = [...SOUND_STEMS, ...BIOME_AUDIO_STEMS] as const;
+const ALL_AUDIO_STEM_SET = new Set<string>(ALL_AUDIO_STEMS);
+
 const BGM_STEMS = ['bgm_rhythm_bass', 'bgm_melody_flute', 'bgm_sparkle_perc'] as const;
 const CRITICAL_SFX_STEMS = ['mango_jump', 'mango_step_grass', 'coin_pickup', 'mango_land_grass'] as const;
 const STAGGERED_LOOP_STEMS = [...BGM_STEMS, 'amb_meadow_breeze'] as const;
-const LOOP_KEYS = new Set<string>([...BGM_STEMS, 'amb_meadow_breeze', 'saw_whir']);
+const LOOP_KEYS = new Set<string>([...BGM_STEMS, 'amb_meadow_breeze', ...BIOME_AUDIO_STEMS, 'saw_whir']);
 
 const SURFACE_AUDIO_PROFILE: Record<SurfaceMaterialId, { step: 'mango_step_grass' | 'mango_step_wood'; land: 'mango_land_grass' | 'mango_land_wood'; rateMul: number; gainMul: number }> = {
   grass: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.0, gainMul: 1.0 },
@@ -236,6 +240,7 @@ export class AudioManager {
   private _paused = false;
   private _wonderTempo = false;
   private _activeBiome: BiomeId = 'sunpetal_meadow';
+  private _activeAmbStem = 'amb_meadow_breeze';
   private _bgmSources = new Map<string, AudioBufferSourceNode>();
   private _ambSource: AudioBufferSourceNode | null = null;
   private _sawSource: AudioBufferSourceNode | null = null;
@@ -750,16 +755,58 @@ export class AudioManager {
     const next: BiomeId = isValidBiomeId(biomeId) ? biomeId : 'sunpetal_meadow';
     this._activeBiome = next;
     const theme = getBiomeTheme(next);
+    const wantAmb = ALL_AUDIO_STEM_SET.has(theme.audio.ambienceStem)
+      ? theme.audio.ambienceStem
+      : 'amb_meadow_breeze';
     if (this._preloadStarted && !this._disposed) {
       for (const stem of theme.audio.bgmStems) {
-        if ((SOUND_STEMS as readonly string[]).includes(stem)) {
+        if (ALL_AUDIO_STEM_SET.has(stem)) {
           void this._fetchKey(stem);
         }
       }
-      if ((SOUND_STEMS as readonly string[]).includes(theme.audio.ambienceStem)) {
-        void this._fetchKey(theme.audio.ambienceStem);
+      if (ALL_AUDIO_STEM_SET.has(wantAmb)) {
+        void this._fetchKey(wantAmb);
       }
     }
+    if (
+      this._ambSource &&
+      this._activeAmbStem !== wantAmb &&
+      this._musicWanted &&
+      this._buffers.has(wantAmb)
+    ) {
+      this._swapAmbienceSource(wantAmb);
+    }
+  }
+
+  private _swapAmbienceSource(stemKey: string): void {
+    if (!this._ctx || !this._ambienceBus || this._ctx.state === 'closed' || this._disposed) return;
+    const buf = this._buffers.get(stemKey);
+    if (!buf) return;
+    const now = this._ctx.currentTime;
+    const prev = this._ambSource;
+    this._ambSource = null;
+    if (prev) {
+      try {
+        prev.stop(now + 0.25);
+      } catch {
+        // already stopped
+      }
+      this._pendingStopNodes.push(prev);
+      if (this._stopMusicTimer === null) {
+        this._stopMusicTimer = setTimeout(() => {
+          this._flushPendingStopNodes();
+        }, 300);
+      }
+    }
+    const src = this._ctx.createBufferSource();
+    this._configureLoopSource(src, buf, stemKey);
+    src.connect(this._ambienceBus);
+    this._ambienceBus.gain.cancelScheduledValues(now);
+    this._ambienceBus.gain.setValueAtTime(0.0001, now);
+    this._ambienceBus.gain.linearRampToValueAtTime(this._ambienceVolume, now + 0.65);
+    src.start(now);
+    this._ambSource = src;
+    this._activeAmbStem = stemKey;
   }
 
   getActiveBiome(): BiomeId {
@@ -770,14 +817,19 @@ export class AudioManager {
     if (this._disposed || typeof fetch !== 'function') return Promise.resolve();
     this._preloadStarted = true;
     const activePack = getBiomeTheme(this._activeBiome).audio;
-    const activeLoops = new Set<string>([...activePack.bgmStems, activePack.ambienceStem]);
+    const wantAmb = ALL_AUDIO_STEM_SET.has(activePack.ambienceStem)
+      ? activePack.ambienceStem
+      : 'amb_meadow_breeze';
+    const activeLoops = new Set<string>([...activePack.bgmStems, wantAmb]);
+    const loopList: string[] = [...BGM_STEMS, wantAmb];
     const priorityOrder: string[] = [
       ...CRITICAL_SFX_STEMS,
-      ...STAGGERED_LOOP_STEMS.filter((s) => activeLoops.has(s)),
+      ...loopList.filter((s) => activeLoops.has(s)),
       ...SOUND_STEMS.filter(
         (s) =>
           !(CRITICAL_SFX_STEMS as readonly string[]).includes(s) &&
-          !(STAGGERED_LOOP_STEMS as readonly string[]).includes(s),
+          !(STAGGERED_LOOP_STEMS as readonly string[]).includes(s) &&
+          s !== wantAmb,
       ),
     ];
     const fetches = priorityOrder.map((stem) => this._fetchKey(stem));
@@ -794,7 +846,7 @@ export class AudioManager {
       return this._fetchPromises.get(key) ?? Promise.resolve(this._rawCache.get(key) ?? null);
     }
     if (typeof fetch !== 'function') return Promise.resolve(null);
-    if (!(SOUND_STEMS as readonly string[]).includes(key)) return Promise.resolve(null);
+    if (!ALL_AUDIO_STEM_SET.has(key)) return Promise.resolve(null);
 
     const primaryExt = this._preferredExt;
     const fallbackExt = this._fallbackExt;
@@ -1008,8 +1060,23 @@ export class AudioManager {
 
   private _onLoopBufferReady(key: string): void {
     if (!this._gestureUnlocked || this._muted || this._disposed || !this._ctx) return;
-    if (((BGM_STEMS as readonly string[]).includes(key) || key === 'amb_meadow_breeze') && this._musicWanted) {
-      this._ensureMusicLoopsPlaying();
+    if (
+      ((BGM_STEMS as readonly string[]).includes(key) ||
+        key === 'amb_meadow_breeze' ||
+        (BIOME_AUDIO_STEMS as readonly string[]).includes(key)) &&
+      this._musicWanted
+    ) {
+      const wantAmb = getBiomeTheme(this._activeBiome).audio.ambienceStem;
+      if (
+        (BIOME_AUDIO_STEMS as readonly string[]).includes(key) &&
+        key === wantAmb &&
+        this._ambSource &&
+        this._activeAmbStem !== key
+      ) {
+        this._swapAmbienceSource(key);
+      } else {
+        this._ensureMusicLoopsPlaying();
+      }
     } else if (key === 'saw_whir' && this._sawTargetIntensity > 0.005) {
       this.setSawProximity(this._sawTargetIntensity, this._sawTargetPan);
     }
@@ -1278,18 +1345,26 @@ export class AudioManager {
     }
 
     if (!this._ambSource) {
-      const ambBuf = this._buffers.get('amb_meadow_breeze');
-      if (ambBuf) {
+      const rawWant = getBiomeTheme(this._activeBiome).audio.ambienceStem;
+      const wantAmb = ALL_AUDIO_STEM_SET.has(rawWant) ? rawWant : 'amb_meadow_breeze';
+      const ambKey = this._buffers.has(wantAmb)
+        ? wantAmb
+        : this._buffers.has('amb_meadow_breeze')
+          ? 'amb_meadow_breeze'
+          : null;
+      if (ambKey) {
+        const ambBuf = this._buffers.get(ambKey)!;
         const src = ctx.createBufferSource();
-        this._configureLoopSource(src, ambBuf, 'amb_meadow_breeze');
+        this._configureLoopSource(src, ambBuf, ambKey);
         src.connect(this._ambienceBus);
         this._ambienceBus.gain.cancelScheduledValues(now);
         this._ambienceBus.gain.setValueAtTime(0.0001, now);
         this._ambienceBus.gain.linearRampToValueAtTime(this._ambienceVolume, now + 0.85);
         src.start(now);
         this._ambSource = src;
+        this._activeAmbStem = ambKey;
       } else {
-        this._fetchKey('amb_meadow_breeze');
+        void this._fetchKey(wantAmb);
       }
     }
   }

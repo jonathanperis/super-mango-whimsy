@@ -256,6 +256,9 @@ export default defineConfig(async ({ mode }) => {
           ) {
             return 'engine-shaders';
           }
+          if (id.includes('/src/render/biomes/')) {
+            return 'engine-biomes';
+          }
           if (id.includes('/src/render/')) {
             return 'engine-render';
           }

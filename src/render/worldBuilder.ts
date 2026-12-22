@@ -32,6 +32,12 @@ import {
 } from './dioramaScene';
 import { createWaterMesh, createValleyRiverMesh } from './waterShader';
 import {
+  buildCanopyArchTreeProto,
+  buildCanopyDistantGroveProto,
+  buildCanopyOverstoryBoughProto,
+  enqueueCanopyGladeBackdrop,
+} from './biomes/canopyGlade';
+import {
   FRONT_LANE_Z,
   isTerracePlatform,
   LADDER_FRONT_Z,
@@ -185,6 +191,11 @@ interface ClayTextures {
   heroPropsAtlas: THREE.Texture | null;
   heroPropsAtlasNormal: THREE.Texture | null;
   heroPropsAtlasMask: THREE.Texture | null;
+  canopyLeafAlbedo?: THREE.Texture | null;
+  canopyLeafNormal?: THREE.Texture | null;
+  canopyLeafRough?: THREE.Texture | null;
+  canopyBarkAlbedo?: THREE.Texture | null;
+  canopyBarkNormal?: THREE.Texture | null;
 }
 
 interface Disposable {
@@ -256,7 +267,11 @@ export function clearSharedHeroPropsAtlasCache(texLoader?: THREE.TextureLoader |
   if (texLoader) _sharedHeroAtlasCache.delete(texLoader);
 }
 
-async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<{
+async function loadClayTextures(
+  texLoader: THREE.TextureLoader,
+  biomeId: BiomeId = 'sunpetal_meadow',
+  needsLeafPbr = false
+): Promise<{
   textures: ClayTextures;
   acquiredKeys: string[];
 }> {
@@ -319,6 +334,27 @@ async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<{
     sharedAssetVault.acquireHeroPropsAtlas(texLoader),
   ]);
   for (const k of heroPropsAtlasSet.keys) acquiredKeys.push(k);
+  const loadCanopyKit = biomeId === 'canopy_glade' || needsLeafPbr;
+  let canopyLeafAlbedo: THREE.Texture | null = null;
+  let canopyLeafNormal: THREE.Texture | null = null;
+  let canopyLeafRough: THREE.Texture | null = null;
+  let canopyBarkAlbedo: THREE.Texture | null = null;
+  let canopyBarkNormal: THREE.Texture | null = null;
+  if (loadCanopyKit) {
+    [
+      canopyLeafAlbedo,
+      canopyLeafNormal,
+      canopyLeafRough,
+      canopyBarkAlbedo,
+      canopyBarkNormal,
+    ] = await Promise.all([
+      grabTex('textures/canopy_leaf_albedo.webp', { repeatX: 1.5, repeatY: 1.5, srgb: true }),
+      grabTex('textures/canopy_leaf_normal.webp', { repeatX: 1.5, repeatY: 1.5 }),
+      grabTex('textures/canopy_leaf_rough.webp', { repeatX: 1.5, repeatY: 1.5 }),
+      grabTex('textures/canopy_bark_albedo.webp', { repeatX: 1.2, repeatY: 2.0, srgb: true }),
+      grabTex('textures/canopy_bark_normal.webp', { repeatX: 1.2, repeatY: 2.0 }),
+    ]);
+  }
   return {
     acquiredKeys,
     textures: {
@@ -351,6 +387,11 @@ async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<{
       heroPropsAtlas: heroPropsAtlasSet.albedo,
       heroPropsAtlasNormal: heroPropsAtlasSet.normal,
       heroPropsAtlasMask: heroPropsAtlasSet.mask,
+      canopyLeafAlbedo,
+      canopyLeafNormal,
+      canopyLeafRough,
+      canopyBarkAlbedo,
+      canopyBarkNormal,
     },
   };
 }
@@ -2615,6 +2656,7 @@ interface SculptedTurfSpec {
   worldW3d: number;
   valleyBlend?: number;
   localOriginY?: number;
+  capStyle?: 'turf' | 'leaf_scallop';
 }
 
 function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
@@ -2635,7 +2677,9 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
     worldW3d,
     valleyBlend = 0,
     localOriginY = 0,
+    capStyle = 'turf',
   } = spec;
+  const isLeafScallop = capStyle === 'leaf_scallop';
 
   const cx = (x0 + x1) * 0.5;
   const hx = Math.max(0.24, (x1 - x0) * 0.5 + overhangX);
@@ -2647,17 +2691,29 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
   const PROFILE_N = 9;
   const tInward = [0.0, 0.52, 0.80, 0.94, 1.0, 1.0, 1.0, 0.96, 0.82];
   const outMeters = [0.0, 0.0, 0.0, 0.0, 0.038, 0.056, 0.040, 0.006, -0.072];
-  const ringRgb: Array<[number, number, number]> = [
-    [1.00, 1.00, 0.88],
-    [1.00, 1.00, 0.88],
-    [0.98, 1.00, 0.84],
-    [0.90, 0.96, 0.70],
-    [0.80, 0.93, 0.56],
-    [0.68, 0.87, 0.44],
-    [0.54, 0.78, 0.34],
-    [0.42, 0.66, 0.25],
-    [0.24, 0.44, 0.16],
-  ];
+  const ringRgb: Array<[number, number, number]> = isLeafScallop
+    ? [
+        [0.96, 1.00, 0.78],
+        [0.96, 1.00, 0.76],
+        [0.90, 0.98, 0.68],
+        [0.80, 0.94, 0.56],
+        [0.68, 0.89, 0.44],
+        [0.54, 0.81, 0.34],
+        [0.40, 0.69, 0.26],
+        [0.30, 0.56, 0.21],
+        [0.22, 0.48, 0.18],
+      ]
+    : [
+        [1.00, 1.00, 0.88],
+        [1.00, 1.00, 0.88],
+        [0.98, 1.00, 0.84],
+        [0.90, 0.96, 0.70],
+        [0.80, 0.93, 0.56],
+        [0.68, 0.87, 0.44],
+        [0.54, 0.78, 0.34],
+        [0.42, 0.66, 0.25],
+        [0.24, 0.44, 0.16],
+      ];
 
   const totalVerts = cols * PROFILE_N;
   const positions = new Float32Array(totalVerts * 3);
@@ -2675,13 +2731,21 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
     for (let i = 0; i < cols; i++) {
       const p = ring[i];
       const isFrontOrSide = p.nz > -0.35;
-      const drop =
+      const baseScallop =
         scallopDropAt(p.x + p.z * 0.45, seed, 0.12, 0.245) *
         dropScale *
         (isFrontOrSide ? 1.0 : 0.58);
+      const leafWave = isLeafScallop
+        ? (0.52 +
+            0.48 * Math.abs(Math.sin((p.x + p.z * 0.35) * 9.8 + seed * 0.7))) *
+          (0.84 + 0.16 * Math.abs(Math.sin((p.x - p.z * 0.25) * 19.6 + seed * 1.1)))
+        : 1.0;
+      const drop = isLeafScallop ? baseScallop * 1.38 * leafWave : baseScallop;
       const pillowOut =
         j >= 4 && j <= 6
-          ? (0.018 + 0.028 * clamp((drop - 0.095) / 0.215, 0, 1)) * (j === 6 ? 0.65 : 1.0)
+          ? (0.018 + 0.028 * clamp((drop - 0.095) / 0.215, 0, 1)) *
+            (j === 6 ? 0.65 : 1.0) *
+            (isLeafScallop ? 1.28 : 1.0)
           : 0.0;
 
       const outM = outBase + pillowOut;
@@ -3094,39 +3158,58 @@ function createOrganicGrassMaterial(
   textures: ClayTextures,
   waterGapUniforms: WaterGapUniforms,
   disposables: Disposable[],
-  biomeTheme?: BiomeThemeSpec | null
+  biomeTheme?: BiomeThemeSpec | null,
+  forceLeafPbr = false
 ): THREE.MeshLambertMaterial {
   const isCustomBiome = Boolean(biomeTheme && biomeTheme.id !== 'sunpetal_meadow');
-  const hasTurfMap = Boolean(textures.grassTurfAlbedo);
+  const useCanopyLeaf =
+    (biomeTheme?.id === 'canopy_glade' || forceLeafPbr) && Boolean(textures.canopyLeafAlbedo);
+  const surfAlbedo = useCanopyLeaf ? textures.canopyLeafAlbedo! : textures.grassTurfAlbedo;
+  const surfNormal = useCanopyLeaf
+    ? textures.canopyLeafNormal || textures.grassTurfNormal || textures.clayNormal
+    : textures.grassTurfNormal || textures.clayNormal;
+  const surfRough = useCanopyLeaf ? textures.canopyLeafRough : textures.grassTurfRough;
+  const hasTurfMap = Boolean(surfAlbedo);
   const mat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color(hasTurfMap ? (isCustomBiome ? biomeTheme!.turfTint : '#EEFFE0') : '#6EC034'),
-    map: textures.grassTurfAlbedo || getSharedWhiteClayMap(),
-    normalMap: textures.grassTurfNormal || textures.clayNormal || getSharedFlatNormalMap(),
-    normalScale: new THREE.Vector2(hasTurfMap ? 0.52 : 0.42, hasTurfMap ? 0.52 : 0.42),
+    color: new THREE.Color(
+      hasTurfMap
+        ? useCanopyLeaf
+          ? '#EEFFE4'
+          : isCustomBiome
+            ? biomeTheme!.turfTint
+            : '#EEFFE0'
+        : '#6EC034'
+    ),
+    map: surfAlbedo || getSharedWhiteClayMap(),
+    normalMap: surfNormal || getSharedFlatNormalMap(),
+    normalScale: new THREE.Vector2(
+      useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42,
+      useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42
+    ),
     vertexColors: true,
     side: THREE.FrontSide,
   });
-  if (textures.grassTurfRough) {
-    mat.userData.clayRoughnessMap = textures.grassTurfRough;
+  if (surfRough) {
+    mat.userData.clayRoughnessMap = surfRough;
   }
   applyStylizedClayShading(mat, {
     mode: 'grass',
     wrap: 0.34,
     shadowTint: '#55C4E8',
     shadowTintStrength: 0.16,
-    rimColor: '#D6F57E',
+    rimColor: useCanopyLeaf ? '#E8FF9A' : '#D6F57E',
     coolRimColor: '#7ADCA8',
-    rimStrength: 0.14,
+    rimStrength: useCanopyLeaf ? 0.18 : 0.14,
     rimPower: 2.8,
     bottomBounceColor: isCustomBiome ? biomeTheme!.bottomBounceColor : '#66C84E',
     bottomBounceStrength: 0.05,
     envFill: 0.34,
-    specStrength: 0.04,
+    specStrength: useCanopyLeaf ? 0.065 : 0.04,
     specSharpness: 0.28,
     bevelSpec: 0.22,
     foliageSss: 1.0,
     velvetSheen: 0.76,
-    turfTint: isCustomBiome ? biomeTheme!.turfTint : '#FFFFFF',
+    turfTint: useCanopyLeaf ? '#FFFFFF' : isCustomBiome ? biomeTheme!.turfTint : '#FFFFFF',
     foliageSssTint: isCustomBiome ? biomeTheme!.foliageSssTint : '#C7F552',
     waterGapUniforms,
   });
@@ -6140,8 +6223,10 @@ function buildWildlifeAndSetpieces(
   disposables.push(petalGeo, petalMat, petalInst);
   setpieces.petalMesh = petalInst;
 
-  // 2. Fluttering Butterflies (8-12 lively butterflies spaced smoothly across the course!)
-  const bCount = Math.min(12, Math.max(8, Math.round(worldW3d / 6.2)));
+  // 2. Fluttering Butterflies (8-12 lively butterflies spaced smoothly across meadow courses; serene pollen/spores elsewhere!)
+  const isMeadowMotes =
+    !phaseProfile || phaseProfile.theme.atmosphere.moteKind === 'meadow_butterfly';
+  const bCount = isMeadowMotes ? Math.min(12, Math.max(8, Math.round(worldW3d / 6.2))) : 0;
   const wingGeo = new THREE.CircleGeometry(0.068, 7);
   const bColors = ['#FFE066', '#FF99B8', '#8EE6FF', '#C4A6FF'];
   disposables.push(wingGeo);
@@ -6188,8 +6273,8 @@ function buildWildlifeAndSetpieces(
     setpieces.butterflies.push(bNode);
   }
 
-  // 3. Rustic Spinning Waterwheels anchored directly at real canyon river water gaps!
-  if (models.waterwheel) {
+  // 3. Rustic Spinning Waterwheels anchored directly at real canyon river water gaps! (skipped in Canopy Glade deep forest)
+  if (models.waterwheel && phaseProfile?.biomeId !== 'canopy_glade') {
     const anchoredXs = selectWaterwheelGapXs(gapIntervals, worldW3d, phaseProfile);
     const wheelXs =
       anchoredXs.length > 0
@@ -6296,6 +6381,43 @@ function enqueuePanoramicBackdrop(
   const hasRoundTree = Boolean(models.tree_round_canopy);
   const hasStripedHill = Boolean(models.hill_mound_striped);
   const hasStoneArch = Boolean(models.stone_arch);
+
+  if (phaseProfile?.biomeId === 'canopy_glade') {
+    enqueueCanopyGladeBackdrop(worldW3d, batcher, models);
+    const mistSpanW = worldW3d + 36.0;
+    const mistCenterX = worldW3d * 0.5;
+    const nearMist = createValleyMistPlane({
+      width: mistSpanW,
+      height: 7.4,
+      centerX: mistCenterX,
+      centerY: -1.45,
+      z: -6.8,
+      colorHex: phaseProfile.mistNear,
+      opacity: 0.34,
+      driftSpeed: 0.12,
+      tier: 'near',
+    });
+    const farMist = createValleyMistPlane({
+      width: mistSpanW + 12.0,
+      height: 8.6,
+      centerX: mistCenterX,
+      centerY: -1.0,
+      z: -13.5,
+      colorHex: phaseProfile.mistFar,
+      opacity: 0.42,
+      driftSpeed: 0.08,
+      tier: 'far',
+    });
+    parent.add(nearMist.mesh, farMist.mesh);
+    disposables.push(nearMist.geo, nearMist.mat, farMist.geo, farMist.mat);
+    mistMaterials.push(nearMist.mat, farMist.mat);
+
+    createVolumetricSunShafts(parent, worldW3d, disposables, mistMaterials, {
+      colorHex: phaseProfile.sunShaft,
+      opacity: phaseProfile.sunShaftOpacity * 0.72,
+    });
+    return;
+  }
 
   // 1. Multi-Scale Snow-Capped Alpine Peaks + Foothill Shoulders across Varied Depth Planes
   const heroXs: number[] = [];
@@ -6997,8 +7119,12 @@ export async function buildSandboxWorld(
   const activeTexLoader = texLoader || new THREE.TextureLoader();
 
   const disposables: Disposable[] = [];
+  const phaseProfile = buildPhaseVisualProfile(level);
+  const needsLeafPbr =
+    phaseProfile.biomeId === 'canopy_glade' ||
+    Boolean((level?.platforms || []).some((p) => p?.material === 'leaf'));
   const [{ textures, acquiredKeys: acquiredTexKeys }, { models, animations, acquiredUrls: acquiredGltfUrls, vaultModelKeys }] = await Promise.all([
-    loadClayTextures(activeTexLoader),
+    loadClayTextures(activeTexLoader, phaseProfile.biomeId, needsLeafPbr),
     loadWorldModels(activeGltfLoader, level),
   ]);
 
@@ -7012,7 +7138,6 @@ export async function buildSandboxWorld(
 
   const worldWPx = worldWidthPx(level);
   const worldW3d = wsize(worldWPx);
-  const phaseProfile = buildPhaseVisualProfile(level);
   const gapIntervals = computeGapIntervals(level?.floor_gaps, worldWPx);
   const waterGapUniforms = createWaterGapUniforms(
     gapIntervals.map((g) => (wx(g.a) + wx(g.b)) * 0.5)
@@ -7183,6 +7308,12 @@ export async function buildSandboxWorld(
   enhancePropPrototype(models.story_lantern, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
   enhancePropPrototype(models.story_lantern_glow, textures);
 
+  if (phaseProfile.biomeId === 'canopy_glade') {
+    models.canopy_arch_tree = buildCanopyArchTreeProto(textures, windUniform);
+    models.canopy_overstory_bough = buildCanopyOverstoryBoughProto(textures, windUniform);
+    models.canopy_distant_grove = buildCanopyDistantGroveProto(textures);
+  }
+
   const worldGroup = new THREE.Group();
   worldGroup.name = 'SandboxDioramaWorld';
   if (scene) scene.add(worldGroup);
@@ -7250,6 +7381,7 @@ export async function buildSandboxWorld(
         seed: spanSeed,
         phaseProfile,
         worldW3d,
+        capStyle: phaseProfile.biomeId === 'canopy_glade' ? 'leaf_scallop' : 'turf',
       }),
       { castShadow: false, receiveShadow: true, localOriginY: 0 }
     );
@@ -7340,10 +7472,11 @@ export async function buildSandboxWorld(
         }
       }
 
-      // Sculptural branching tree roots cascading cleanly out beneath front grass overhang lips
-      const rootSlots = Math.max(1, Math.floor(spanW / 2.25));
+      // Sculptural branching tree roots cascading cleanly out beneath front grass overhang lips (2.2x denser in Canopy Glade!)
+      const isCanopyBiome = phaseProfile.biomeId === 'canopy_glade';
+      const rootSlots = Math.max(1, Math.floor(spanW / (isCanopyBiome ? 1.05 : 2.25)));
       for (let ri = 0; ri < rootSlots; ri++) {
-        if (hashUnit(spanSeed, ri, 71) < 0.18) continue;
+        if (!isCanopyBiome && hashUnit(spanSeed, ri, 71) < 0.18) continue;
         const rx = clamp(sx0 + 0.55 + ((ri + 0.5) / rootSlots) * Math.max(0.2, spanW - 1.1) + (hashUnit(spanSeed, ri, 73) - 0.5) * 0.35, sx0 + 0.45, sx1 - 0.45);
         const rBiome = resolveBiomeIdxAtX(phaseProfile, rx, worldW3d);
         const ry = floorTopY - 0.14;
@@ -8208,6 +8341,10 @@ export async function buildSandboxWorld(
         seed: platSeed,
         phaseProfile,
         worldW3d,
+        capStyle:
+          phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf'
+            ? 'leaf_scallop'
+            : 'turf',
       }),
       { castShadow: true, receiveShadow: true }
     );
@@ -8316,8 +8453,9 @@ export async function buildSandboxWorld(
             c: knollButtressTint,
           });
         }
-        // Branching tree roots descending beneath front overhanging terrace turf lip
-        const rootCount = tw >= 3 ? 2 : 1;
+        // Branching tree roots descending beneath front overhanging terrace turf lip (denser braided roots in Canopy Glade!)
+        const isCanopyPlat = phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf';
+        const rootCount = isCanopyPlat ? Math.max(2, Math.round(tw * 1.15)) : tw >= 3 ? 2 : 1;
         for (let ri = 0; ri < rootCount; ri++) {
           const rx = rootCount === 1 ? platMidX - 0.18 : lerp(platX0 + 0.62, platX1 - 0.62, ri);
           const ry = platTopY - 0.14;

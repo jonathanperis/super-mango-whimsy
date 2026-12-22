@@ -1222,25 +1222,42 @@ export class ParticleSystem {
         for (let i = 0; i < this._pollen.length; i++) {
           const m = this._pollen[i];
           const o3 = i * 3;
+          const o4 = i * 4;
           this._pollenGeo.dayCol[o3] = m.dr;
           this._pollenGeo.dayCol[o3 + 1] = m.dg;
           this._pollenGeo.dayCol[o3 + 2] = m.db;
+          if (this._pollenGeo.seedStyle) {
+            this._pollenGeo.seedStyle[o4 + 2] = m.kind;
+          }
         }
         this._pollenGeo.dayColAttr.needsUpdate = true;
+        if (this._pollenGeo.seedStyleAttr) this._pollenGeo.seedStyleAttr.needsUpdate = true;
       }
       return;
     }
     this._activeDustPalette = moteColors;
+    const isSporeOrEmber =
+      theme?.atmosphere?.moteKind === 'canopy_spore' ||
+      theme?.atmosphere?.moteKind === 'volcanic_ember' ||
+      theme?.atmosphere?.moteKind === 'dungeon_ash' ||
+      theme?.atmosphere?.moteKind === 'glacier_snow';
     if (this._pollen && this._pollenGeo?.dayCol) {
       for (let i = 0; i < this._pollen.length; i++) {
+        const m = this._pollen[i];
         const hex = moteColors[i % moteColors.length];
         _tmpColor.setHex(hex);
         const o3 = i * 3;
+        const o4 = i * 4;
         this._pollenGeo.dayCol[o3] = _tmpColor.r;
         this._pollenGeo.dayCol[o3 + 1] = _tmpColor.g;
         this._pollenGeo.dayCol[o3 + 2] = _tmpColor.b;
+        if (this._pollenGeo.seedStyle) {
+          // Turn butterfly wing sprites (kind === 2) into drifting pollen/spore orbs outside meadow
+          this._pollenGeo.seedStyle[o4 + 2] = isSporeOrEmber && m.kind === 2 ? 0.0 : m.kind;
+        }
       }
       this._pollenGeo.dayColAttr.needsUpdate = true;
+      if (this._pollenGeo.seedStyleAttr) this._pollenGeo.seedStyleAttr.needsUpdate = true;
     }
   }
 

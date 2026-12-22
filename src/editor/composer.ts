@@ -37,7 +37,8 @@ export type ComposerSegmentId =
   | 'timber_saw_mill'
   | 'pendulum_spire'
   | 'whimsy_canyon'
-  | 'skyforge_finale';
+  | 'skyforge_finale'
+  | 'canopy_glade_boughs';
 
 export type CourseRecipeId = 'sprint_4' | 'classic_6' | 'gauntlet_10';
 
@@ -386,6 +387,48 @@ export const COMPOSER_SEGMENTS: readonly ComposerSegmentSpec[] = [
           { x: offsetX + 672, y: 180 },
         ],
         last_star: { x: offsetX + 740, y: 128 },
+      };
+    },
+  },
+  {
+    id: 'canopy_glade_boughs',
+    name: 'Canopy Bough Crossing',
+    subtitle: 'Scalloped leaf terraces, wood-base spike bed clear-over, hanging vine pillar & green spring arc.',
+    actTag: 'CANOPY · GLADE',
+    screens: 2,
+    difficulty: 2,
+    accentColor: '#33984B',
+    build(offsetX: number): Partial<LevelData> {
+      return {
+        platforms: [
+          { x: offsetX + 96, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'leaf' },
+          { x: offsetX + 336, tile_height: 2, tile_width: 2, surface: 'terrace', material: 'leaf' },
+          { x: offsetX + 560, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'leaf' },
+          { x: offsetX + 624, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'leaf' },
+        ],
+        bouncepads_small: [{ x: offsetX + 196, launch_vy: -410, pad_type: 'GREEN' }],
+        spike_rows: [{ x: offsetX + 240, y: FLOOR_Y - 16, tile_count: 4 }],
+        ladders: [{ x: offsetX + 310, y: 172, tile_count: 8 }],
+        vines: [{ x: offsetX + 568, y: 172, tile_count: 3, vine_type: 'brown' }],
+        spiders: [
+          {
+            x: offsetX + 368,
+            vx: 42,
+            patrol_x0: offsetX + 344,
+            patrol_x1: offsetX + 416,
+            frame_index: 0,
+          },
+        ],
+        coins: [
+          { x: offsetX + 112, y: 176 },
+          { x: offsetX + 224, y: 146 },
+          { x: offsetX + 264, y: 124 },
+          { x: offsetX + 304, y: 128 },
+          { x: offsetX + 480, y: 136 },
+          { x: offsetX + 648, y: 176 },
+        ],
+        wonder_coins: [{ id: 1, x: offsetX + 584, y: 98 }],
+        checkpoints: [{ x: offsetX + 748, y: FLOOR_Y }],
       };
     },
   },

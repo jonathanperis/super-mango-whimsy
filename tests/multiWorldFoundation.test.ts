@@ -31,8 +31,15 @@ import {
 } from '../src/level/codec';
 import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
-import { AudioManager } from '../src/audio/audioManager';
+import { AudioManager, BIOME_AUDIO_STEMS, SOUND_STEMS } from '../src/audio/audioManager';
 import { EditorStore } from '../src/editor/state';
+import { STARTER_TEMPLATES } from '../src/editor/catalog';
+import {
+  buildCanopyArchTreeProto,
+  buildCanopyDistantGroveProto,
+  buildCanopyLeafPlatformGeo,
+  buildCanopyOverstoryBoughProto,
+} from '../src/render/biomes/canopyGlade';
 
 const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public');
 
@@ -276,5 +283,75 @@ describe('Phase 0 Multi-World Foundation', () => {
       expect(() => audio.playLand(s, 0)).not.toThrow();
     }
     audio.dispose();
+  });
+
+  test('Milestone 1 Canopy Glade: assets, lazy audio contract, template roundtrip, and sculpted clay prototypes', async () => {
+    expect(BIOME_THEMES.canopy_glade.implemented).toBe(true);
+    expect(BIOME_THEMES.canopy_glade.audio.ambienceStem).toBe('amb_canopy_rustle');
+    expect(SOUND_STEMS.length).toBe(38);
+    expect(BIOME_AUDIO_STEMS).toContain('amb_canopy_rustle');
+
+    for (const rel of [
+      'textures/canopy_leaf_albedo.webp',
+      'textures/canopy_leaf_normal.webp',
+      'textures/canopy_leaf_rough.webp',
+      'textures/canopy_bark_albedo.webp',
+      'textures/canopy_bark_normal.webp',
+      'audio/amb_canopy_rustle.ogg',
+      'audio/amb_canopy_rustle.mp3',
+    ]) {
+      const full = path.join(PUBLIC_DIR, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(1024);
+    }
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'canopy_glade_hollow');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('canopy_glade');
+
+    const physics = PhysicsWorld.createSync(tpl!.level);
+    const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
+    expect(valRes.overlaps.length).toBe(0);
+    physics.dispose();
+
+    const decoded = await decodeLevelShareCode(await encodeLevelShareCode(tpl!.level));
+    expect(decoded.biome).toBe('canopy_glade');
+    expect(decoded.platforms.every((p) => p.material === 'leaf')).toBe(true);
+    expect(decoded.vines[0].vine_type).toBe('brown');
+
+    const assertFiniteGeo = (obj: THREE.Object3D | THREE.BufferGeometry) => {
+      const checkGeo = (geo: THREE.BufferGeometry) => {
+        const pos = geo.attributes.position;
+        expect(pos.count).toBeGreaterThan(0);
+        for (let i = 0; i < pos.array.length; i++) {
+          expect(Number.isFinite(pos.array[i])).toBe(true);
+        }
+      };
+      if (obj instanceof THREE.BufferGeometry) {
+        checkGeo(obj);
+      } else {
+        obj.traverse((c: any) => {
+          if (c.isMesh && c.geometry) checkGeo(c.geometry);
+        });
+      }
+    };
+
+    const arch = buildCanopyArchTreeProto({});
+    const bough = buildCanopyOverstoryBoughProto({});
+    const grove = buildCanopyDistantGroveProto({});
+    const leafPlat = buildCanopyLeafPlatformGeo(3.0, 0.45);
+    assertFiniteGeo(arch);
+    assertFiniteGeo(bough);
+    assertFiniteGeo(grove);
+    assertFiniteGeo(leafPlat);
+    leafPlat.dispose();
+    for (const grp of [arch, bough, grove]) {
+      grp.traverse((c: any) => {
+        if (c.isMesh) {
+          c.geometry?.dispose?.();
+          c.material?.dispose?.();
+        }
+      });
+    }
   });
 });
