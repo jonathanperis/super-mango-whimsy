@@ -182,7 +182,7 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
   ];
   for (let i = 0; i < puffs.length; i++) {
     const [px, py, pz, rx, ry, rz] = puffs[i];
-    const g = new THREE.SphereGeometry(1, 10, 7);
+    const g = new THREE.SphereGeometry(1, 14, 10);
     g.scale(rx, ry, rz);
     g.translate(px, py, pz);
     parts.push(paintVertexGradient(g, 0xc4e0f4, 0xffffff));
@@ -450,61 +450,98 @@ export function buildFloatingLanternKiteProto(): CloudspireProtoPair {
  */
 export function buildCloudArchProto(textures: CloudspireTextureSet): CloudspireProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  // Fluffy cloud bases on left and right piers
+  // Double-tiered sculpted cloud bases + helical rope-twisted fluted alabaster columns + cloud capitals
   for (const side of [-1, 1]) {
-    for (let j = 0; j < 4; j++) {
-      const a = (j / 4) * Math.PI * 2;
-      const b = new THREE.SphereGeometry(0.28, 10, 8);
-      b.scale(1.15, 0.72, 1.05);
-      b.translate(side * 1.18 + Math.cos(a) * 0.18, 0.16, Math.sin(a) * 0.16);
-      parts.push(paintVertexGradient(b, 0xc8dcee, 0xffffff));
+    const cx = side * 1.18;
+    for (let j = 0; j < 5; j++) {
+      const a = (j / 5) * Math.PI * 2;
+      const b = new THREE.SphereGeometry(0.26, 10, 8);
+      b.scale(1.18, 0.72, 1.08);
+      b.translate(cx + Math.cos(a) * 0.21, 0.14, Math.sin(a) * 0.17);
+      parts.push(paintVertexGradient(b, 0xbfd6ee, 0xffffff));
       b.dispose();
     }
-    // Twisted helical fluted alabaster column
+    const baseCollar = new THREE.TorusGeometry(0.24, 0.068, 8, 18);
+    baseCollar.rotateX(Math.PI * 0.5);
+    baseCollar.translate(cx, 0.27, 0);
+    parts.push(paintVertexGradient(baseCollar, 0xc4daf0, 0xffffff));
+    baseCollar.dispose();
+
+    // True helical rope-twisted fluted alabaster column with subtle entasis taper
     const colCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 1.18, 0.20, 0),
-      new THREE.Vector3(side * 1.18, 1.02, 0),
-      new THREE.Vector3(side * 1.18, 1.88, 0),
+      new THREE.Vector3(cx, 0.26, 0),
+      new THREE.Vector3(cx, 1.06, 0),
+      new THREE.Vector3(cx, 1.88, 0),
     ]);
-    const shaft = new THREE.TubeGeometry(colCurve, 14, 0.22, 12, false);
+    const shaft = new THREE.TubeGeometry(colCurve, 22, 0.22, 20, false);
     const sp = shaft.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < sp.count; i++) {
-      const lx = sp.getX(i) - side * 1.18;
+      const lx = sp.getX(i) - cx;
       const ly = sp.getY(i);
       const lz = sp.getZ(i);
+      const tH = Math.max(0, Math.min(1, (ly - 0.26) / 1.62));
+      const entasis = 1.04 - tH * 0.11 + Math.sin(tH * Math.PI) * 0.04;
       const ang = Math.atan2(lz, lx);
-      const spiral = 1 + 0.14 * Math.sin(ang * 3.0 + ly * 7.5 * side);
-      sp.setXYZ(i, side * 1.18 + lx * spiral, ly, lz * spiral);
+      const spiral = 1 + 0.16 * Math.sin(ang * 4.0 + ly * 11.5 * side);
+      sp.setXYZ(i, cx + lx * spiral * entasis, ly, lz * spiral * entasis);
     }
-    parts.push(paintVertexGradient(shaft, 0xd4e2f0, 0xffffff));
+    parts.push(paintVertexGradient(shaft, 0xc2d8ee, 0xffffff));
     shaft.dispose();
+
+    // Sculpted neck collar + puffy cloud capital cushioning the arch springers
+    const neckCollar = new THREE.TorusGeometry(0.215, 0.056, 8, 18);
+    neckCollar.rotateX(Math.PI * 0.5);
+    neckCollar.translate(cx, 1.82, 0);
+    parts.push(paintVertexGradient(neckCollar, 0xc6dbf0, 0xffffff));
+    neckCollar.dispose();
+
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.4;
+      const cp = new THREE.SphereGeometry(0.20, 9, 7);
+      cp.scale(1.15, 0.80, 1.05);
+      cp.translate(cx + Math.cos(a) * 0.17, 1.94, Math.sin(a) * 0.13);
+      parts.push(paintVertexGradient(cp, 0xc2d8ee, 0xffffff));
+      cp.dispose();
+    }
   }
 
-  // Billowing sculpted cloud arch voussoirs curving across the top!
-  const archCount = 11;
+  // Smooth, lush 17-puff overlapping sculpted cloud arch crest (reads like carved alabaster scroll clouds!)
+  const archCount = 17;
   for (let i = 0; i < archCount; i++) {
     const t = i / (archCount - 1);
     const ang = Math.PI - t * Math.PI;
     const ax = Math.cos(ang) * 1.18;
-    const ay = 1.88 + Math.sin(ang) * 1.24;
-    const r = i === 5 ? 0.44 : 0.32 + (i % 2) * 0.05;
-    const puff = new THREE.SphereGeometry(r, 9, 7);
-    puff.scale(1.06, 0.94, 0.92);
-    puff.translate(ax, ay, (i % 2 === 0 ? 1 : -1) * 0.04);
-    parts.push(paintVertexGradient(puff, 0xcadbf0, 0xffffff));
+    const ay = 1.92 + Math.sin(ang) * 1.22;
+    const keystoneBoost = Math.exp(-Math.pow((t - 0.5) / 0.16, 2)) * 0.09;
+    const r = 0.30 + keystoneBoost + (i % 2 === 0 ? 0.032 : -0.015);
+    const puff = new THREE.SphereGeometry(r, 10, 8);
+    puff.scale(1.10, 0.96, 0.94);
+    puff.translate(ax, ay, (i % 2 === 0 ? 1 : -1) * 0.035);
+    parts.push(paintVertexGradient(puff, 0xc2d8ee, 0xffffff));
     puff.dispose();
+  }
+  // Inner cloud-scroll curls hugging underside of crest for handcrafted storybook relief
+  for (const frac of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+    const ang = Math.PI - frac * Math.PI;
+    const ax = Math.cos(ang) * 0.96;
+    const ay = 1.92 + Math.sin(ang) * 0.98;
+    const curl = new THREE.SphereGeometry(0.18, 9, 7);
+    curl.scale(1.12, 0.86, 0.90);
+    curl.translate(ax, ay, 0.08);
+    parts.push(paintVertexGradient(curl, 0xb8d0ea, 0xfafdff));
+    curl.dispose();
   }
 
   const geometry = mergeSafe(parts);
   const material = makeSkyClayMat({
     map: textures.cloudTurfAlbedo || null,
     normalMap: textures.cloudTurfNormal || null,
-    normalScale: 0.36,
-    wrap: 0.72,
-    shadowTint: '#94B8DE',
+    normalScale: 0.38,
+    wrap: 0.66,
+    shadowTint: '#84AED8',
     rimColor: '#FFFFFF',
-    bottomBounceColor: '#C4E4FC',
-    envFill: 0.48,
+    bottomBounceColor: '#B8DCF8',
+    envFill: 0.44,
   });
   return { geometry, material };
 }
@@ -606,8 +643,8 @@ let _cachedWindTex: THREE.CanvasTexture | null = null;
 
 function getWindRibbonTexture(): THREE.CanvasTexture {
   if (_cachedWindTex) return _cachedWindTex;
-  const w = 128;
-  const h = 64;
+  const w = 256;
+  const h = 96;
   if (typeof document === 'undefined') {
     const data = new Uint8Array(w * h * 4);
     data.fill(255);
@@ -621,39 +658,65 @@ function getWindRibbonTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
 
-  // Flowing pearlescent ribbon streaks + spiral curls matching Concept Sheet 3
+  // Graceful sky-blue rimmed pearlescent S-curve ribbons (high contrast under BOTH daylight cerulean & Whimsy twilight!)
   ctx.lineCap = 'round';
-  const drawRibbon = (yBase: number, amp: number, width: number, alpha: number) => {
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.0, `rgba(255,255,255,0)`);
-    grad.addColorStop(0.22, `rgba(218,244,255,${alpha})`);
-    grad.addColorStop(0.58, `rgba(255,255,255,${alpha * 1.15})`);
-    grad.addColorStop(0.86, `rgba(218,244,255,${alpha * 0.75})`);
-    grad.addColorStop(1.0, `rgba(255,255,255,0)`);
-    ctx.strokeStyle = grad;
+  ctx.lineJoin = 'round';
+  const drawRibbon = (yBase: number, amp: number, phase: number, width: number, alpha: number) => {
+    const buildPath = () => {
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 3) {
+        const t = x / w;
+        const arch = -Math.sin(t * Math.PI) * 10;
+        const y = yBase + arch + Math.sin(t * Math.PI * 2.0 + phase) * amp;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    };
+    const haloGrad = ctx.createLinearGradient(0, 0, w, 0);
+    haloGrad.addColorStop(0.0, 'rgba(84,174,244,0)');
+    haloGrad.addColorStop(0.18, `rgba(84,174,244,${alpha * 0.62})`);
+    haloGrad.addColorStop(0.55, `rgba(128,208,255,${alpha * 0.78})`);
+    haloGrad.addColorStop(0.86, `rgba(84,174,244,${alpha * 0.48})`);
+    haloGrad.addColorStop(1.0, 'rgba(84,174,244,0)');
+    ctx.strokeStyle = haloGrad;
+    ctx.lineWidth = width * 2.15;
+    buildPath();
+    ctx.stroke();
+
+    const coreGrad = ctx.createLinearGradient(0, 0, w, 0);
+    coreGrad.addColorStop(0.0, 'rgba(255,255,255,0)');
+    coreGrad.addColorStop(0.20, `rgba(245,252,255,${alpha * 0.85})`);
+    coreGrad.addColorStop(0.54, `rgba(255,255,255,${Math.min(1, alpha * 1.18)})`);
+    coreGrad.addColorStop(0.84, `rgba(235,248,255,${alpha * 0.72})`);
+    coreGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = coreGrad;
     ctx.lineWidth = width;
-    ctx.beginPath();
-    for (let x = 0; x <= w; x += 2) {
-      const t = x / w;
-      const y = yBase + Math.sin(t * Math.PI * 2.0) * amp;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
+    buildPath();
     ctx.stroke();
   };
-  drawRibbon(18, 6, 4.5, 0.42);
-  drawRibbon(34, 8, 6.2, 0.56);
-  drawRibbon(50, 5, 3.8, 0.36);
 
-  // Tiny decorative wind curl
-  ctx.strokeStyle = 'rgba(255,255,255,0.48)';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.arc(88, 22, 6, 0, Math.PI * 1.65);
-  ctx.stroke();
+  drawRibbon(26, 7.5, 0.0, 4.2, 0.74);
+  drawRibbon(48, 10.5, 0.55, 5.8, 0.86);
+  drawRibbon(70, 6.0, 1.15, 3.6, 0.64);
+
+  // Delicate calligraphic wind-swirl curls matching Concept Sheet 3
+  const drawCurl = (cx: number, cy: number, r: number, start: number, end: number, alpha: number) => {
+    ctx.strokeStyle = `rgba(92,182,248,${alpha * 0.62})`;
+    ctx.lineWidth = 5.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, start, end);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, start, end);
+    ctx.stroke();
+  };
+  drawCurl(192, 26, 8.5, 0.25, Math.PI * 1.72, 0.82);
+  drawCurl(92, 68, 6.5, Math.PI * 0.8, Math.PI * 2.35, 0.68);
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   _cachedWindTex = tex;
@@ -672,33 +735,33 @@ export function buildSkyWindRibbonMesh(
   const baseTex = getWindRibbonTexture();
   const tex = baseTex.clone();
   tex.needsUpdate = true;
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
 
   const isUpward = Math.abs(forceY) > Math.abs(forceX);
-  const wPlane = isUpward ? zh3 * 1.15 : zw3 * 1.18;
-  const hPlane = isUpward ? Math.max(0.95, zw3 * 0.92) : Math.max(0.95, zh3 * 0.85);
+  const wPlane = isUpward ? zh3 * 1.24 : zw3 * 1.32;
+  const hPlane = isUpward ? Math.max(1.08, zw3 * 1.00) : Math.max(1.12, zh3 * 0.96);
   const geo = new THREE.PlaneGeometry(wPlane, hPlane, 1, 1);
   if (isUpward) {
     geo.rotateZ(forceY < 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
   } else {
-    geo.rotateZ(Math.atan2(-forceY, forceX || 1) * 0.35);
+    geo.rotateZ(Math.atan2(-forceY, forceX || 1) * 0.42);
   }
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.90,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 4;
   return {
     mesh,
     texture: tex,
-    scrollX: forceX < 0 ? 0.55 : -0.55,
+    scrollX: 0,
     scrollY: 0,
   };
 }
@@ -721,15 +784,26 @@ export function enqueueCloudspireBackdrop(
     sz: number,
   ) => THREE.Matrix4,
 ): void {
-  // Distant cumulus horizon sea banks kept low so cerulean sky & radiant sun disk breathe cleanly!
-  const bankStep = 8.8;
-  for (let bx = -10.0, bi = 0; bx <= worldW3d + 12.0; bx += bankStep, bi++) {
-    const s = 1.25 + hashU(4301, bi, 1) * 0.45;
-    const by = -2.55 + hashU(4301, bi, 2) * 0.62;
-    const bz = -7.6 - hashU(4301, bi, 3) * 4.2;
+  // Rich lower cumulus cloud-sea shelf billowing softly across island gaps without covering sun disk
+  for (let gx = -8.0, gi = 0; gx <= worldW3d + 10.0; gx += 6.0, gi++) {
+    const s = 1.12 + hashU(4297, gi, 1) * 0.36;
+    const gy = -2.18 + hashU(4297, gi, 2) * 0.54;
+    const gz = -4.2 - hashU(4297, gi, 3) * 2.6;
     batcher.add(
       'sky_cloud_bank',
-      composeMatrix(bx, by, bz, 0, (hashU(4301, bi, 4) - 0.5) * 0.30, 0, s * 1.32, s * 0.88, s),
+      composeMatrix(gx, gy, gz, 0, (hashU(4297, gi, 4) - 0.5) * 0.28, 0, s * 1.24, s * 0.90, s * 0.95),
+      { castShadow: false, receiveShadow: false },
+    );
+  }
+  // Distant cumulus horizon sea banks kept low so cerulean sky & radiant sun disk breathe cleanly!
+  const bankStep = 8.4;
+  for (let bx = -10.0, bi = 0; bx <= worldW3d + 12.0; bx += bankStep, bi++) {
+    const s = 1.28 + hashU(4301, bi, 1) * 0.45;
+    const by = -2.05 + hashU(4301, bi, 2) * 0.58;
+    const bz = -7.8 - hashU(4301, bi, 3) * 4.2;
+    batcher.add(
+      'sky_cloud_bank',
+      composeMatrix(bx, by, bz, 0, (hashU(4301, bi, 4) - 0.5) * 0.30, 0, s * 1.36, s * 0.92, s),
       { castShadow: false, receiveShadow: false },
     );
   }

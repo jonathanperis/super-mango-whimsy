@@ -1919,25 +1919,35 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
 
     let crumbleTrimMatInst: THREE.MeshLambertMaterial | null = null;
     if (mode === 'CRUMBLE') {
-      const trimGeo = buildCrumbleSeamGeometry(w3);
-      crumbleTrimMatInst = new THREE.MeshLambertMaterial({
-        name: 'FloatCrumbleSeamClay',
-        color: 0xffffff,
-        vertexColors: true,
-        emissive: new THREE.Color(0xff9c38),
-        emissiveIntensity: 0.0,
-      });
-      applyStylizedClayShading(crumbleTrimMatInst, {
-        ...CLAY_PRESET_HAZARD,
-        wrap: 0.44,
-        specStrength: 0.18,
-      });
-      const trim = new THREE.Mesh(trimGeo, crumbleTrimMatInst);
-      trim.name = 'FloatCrumbleSeams';
-      trim.castShadow = false;
-      trim.receiveShadow = true;
-      fpGroup.add(trim);
-      fpDisposables.push(trimGeo, crumbleTrimMatInst);
+      if (isSkywayFloat) {
+        // Soft pillowy cloud shimmer instead of sharp dark amber spikes (0 new WebGLPrograms!)
+        crumbleTrimMatInst = skirtClayMat.clone();
+        crumbleTrimMatInst.name = 'FloatCloudCrumbleClay';
+        crumbleTrimMatInst.emissive = new THREE.Color(0xffe09c);
+        crumbleTrimMatInst.emissiveIntensity = 0.0;
+        skirtMesh.material = crumbleTrimMatInst;
+        fpDisposables.push(crumbleTrimMatInst);
+      } else {
+        const trimGeo = buildCrumbleSeamGeometry(w3);
+        crumbleTrimMatInst = new THREE.MeshLambertMaterial({
+          name: 'FloatCrumbleSeamClay',
+          color: 0xffffff,
+          vertexColors: true,
+          emissive: new THREE.Color(0xff9c38),
+          emissiveIntensity: 0.0,
+        });
+        applyStylizedClayShading(crumbleTrimMatInst, {
+          ...CLAY_PRESET_HAZARD,
+          wrap: 0.44,
+          specStrength: 0.18,
+        });
+        const trim = new THREE.Mesh(trimGeo, crumbleTrimMatInst);
+        trim.name = 'FloatCrumbleSeams';
+        trim.castShadow = false;
+        trim.receiveShadow = true;
+        fpGroup.add(trim);
+        fpDisposables.push(trimGeo, crumbleTrimMatInst);
+      }
     }
 
     const initPos3 = to3D(xPx + wPx * 0.5, yPx, FLOAT_Z);

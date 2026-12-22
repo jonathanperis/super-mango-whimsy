@@ -3058,17 +3058,21 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           wxP += p.nx * relief * 0.55;
           wzP += p.nz * relief;
         } else if (isSkywayCliff) {
-          // Faceted tapered floating sky-island limestone underside descending into cumulus cloud sea
-          const flankTaper = smoothstep(0.08, 0.96, fY) * 0.30;
-          if (Math.abs(p.nx) > 0.28) {
+          // Bold faceted tapered floating sky-island limestone underside descending into cumulus cloud sea
+          const flankTaper = smoothstep(0.06, 0.96, fY) * 0.56;
+          if (Math.abs(p.nx) > 0.24) {
             wxP -= p.nx * flankTaper;
           }
-          const lipCut = -0.08 * (1.0 - smoothstep(0.04, 0.24, depth));
-          const ledgeA = 0.095 * Math.exp(-Math.pow((depth - 0.60) / 0.22, 2));
-          const ledgeB = 0.11 * Math.exp(-Math.pow((depth - 1.40) / 0.26, 2));
-          const facetRib = 0.048 * (1.0 - Math.abs(Math.sin(p.x * 2.3 + wyP * 0.8 + seed)));
+          const bellyTaper = smoothstep(0.32, 0.98, fY) * 0.34;
+          if (Math.abs(p.nz) > 0.24) {
+            wzP -= p.nz * bellyTaper;
+          }
+          const lipCut = -0.10 * (1.0 - smoothstep(0.04, 0.24, depth));
+          const ledgeA = 0.11 * Math.exp(-Math.pow((depth - 0.58) / 0.22, 2));
+          const ledgeB = 0.12 * Math.exp(-Math.pow((depth - 1.32) / 0.24, 2));
+          const facetRib = 0.055 * (1.0 - Math.abs(Math.sin(p.x * 2.2 + wyP * 0.8 + seed)));
           const relief = lipCut + ledgeA + ledgeB + facetRib;
-          wxP += p.nx * relief * 0.56;
+          wxP += p.nx * relief * 0.62;
           wzP += p.nz * relief;
         } else if (isCanopyCliff) {
           // Sculpted forest riverbank cliffs: gentle stream-flank taper + rich humus undercut + 2 undulating soil/rock shelves
@@ -3105,6 +3109,11 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           const facet = 0.042 * (1.0 - Math.abs(Math.sin(p.x * 2.4 - wyP * 1.1 + seed)));
           wxP += p.nx * (stepLedge + facet) * 0.68;
           wzP += p.nz * (stepLedge + facet) * 0.72;
+        } else if (isSkywayCliff) {
+          const stepShelf = 0.052 * Math.sin(hFrac * Math.PI * 3.5);
+          const facet = 0.036 * (1.0 - Math.abs(Math.sin(p.x * 2.5 - wyP * 1.1 + seed)));
+          wxP += p.nx * (stepShelf + facet) * 0.66;
+          wzP += p.nz * (stepShelf + facet) * 0.68;
         } else if (isCanopyCliff) {
           const stepShelf = 0.048 * Math.sin(hFrac * Math.PI * 3.5);
           const soilRib = 0.028 * Math.cos(p.x * 2.1 - wyP * 1.0 + seed);
@@ -7503,7 +7512,11 @@ function stepSetpieces(
   }
   for (let i = 0; i < setpieces.windRibbons.length; i++) {
     const wr = setpieces.windRibbons[i];
-    wr.tex.offset.x = (wr.tex.offset.x + dt * wr.scrollX) % 1;
+    if (wr.scrollX !== 0) {
+      wr.tex.offset.x = (wr.tex.offset.x + dt * wr.scrollX) % 1;
+    } else {
+      wr.tex.offset.x = Math.sin(time * 2.2 + i * 1.7) * 0.04;
+    }
     if (wr.scrollY !== 0) wr.tex.offset.y = (wr.tex.offset.y + dt * wr.scrollY) % 1;
   }
 
@@ -8237,18 +8250,18 @@ export async function buildSandboxWorld(
   }
   // Lower-front billowing cumulus cloud banks framing Cloudspire Skyway abyss below floorTopY
   if (isSkywayBiome && models.sky_cloud_bank) {
-    let fx = 0.8;
+    let fx = -0.6;
     let fi = 0;
-    while (fx < worldW3d + 1.5) {
-      const fs = 0.82 + hashUnit(4409, fi, 1) * 0.42;
-      const fy = -1.75 + hashUnit(4409, fi, 2) * 0.30;
-      const fz = 1.45 + hashUnit(4409, fi, 3) * 0.50;
+    while (fx < worldW3d + 2.5) {
+      const fs = 0.92 + hashUnit(4409, fi, 1) * 0.44;
+      const fy = -1.55 + hashUnit(4409, fi, 2) * 0.34;
+      const fz = 1.15 + hashUnit(4409, fi, 3) * 0.55;
       batcher.add(
         'sky_cloud_bank',
-        composeMatrix(fx, fy, fz, 0, (hashUnit(4409, fi, 4) - 0.5) * 0.35, 0, fs * 1.15, fs * 0.82, fs * 0.90),
+        composeMatrix(fx, fy, fz, 0, (hashUnit(4409, fi, 4) - 0.5) * 0.35, 0, fs * 1.24, fs * 0.88, fs * 0.96),
         { castShadow: false, receiveShadow: false },
       );
-      fx += 3.8 + hashUnit(4409, fi, 5) * 1.3;
+      fx += 3.1 + hashUnit(4409, fi, 5) * 1.1;
       fi++;
     }
   }
@@ -9814,14 +9827,14 @@ export async function buildSandboxWorld(
 
   // World 4 Cloudspire Skyway static fluted limestone ruin pillars (added BEFORE batcher.build for instancing!)
   if (isSkywayBiome && models.sky_ruin_pillar) {
-    const candidateXs = [3.6, 12.8, 22.0, 31.2, 41.5, 51.0].filter((x) => x < worldW3d - 2.0);
+    const candidateXs = [2.2, 10.6, 16.4, 24.5, 32.8, 41.5, 50.2].filter((x) => x < worldW3d - 2.0);
     for (let ri = 0; ri < candidateXs.length; ri++) {
       const rx = candidateXs[ri];
       if (!isOnSolidTierASpan(rx, 0.7) || isExcludedTierA(rx, 0.65)) continue;
-      const sc = 0.78 + hashUnit(4507, ri, 1) * 0.34;
+      const sc = 0.82 + hashUnit(4507, ri, 1) * 0.32;
       batcher.add(
         'sky_ruin_pillar',
-        composeMatrix(rx, tierATopY + 0.005, -1.62, 0, (hashUnit(4507, ri, 2) - 0.5) * 0.4, 0, sc, sc * (ri % 2 === 0 ? 1.0 : 0.72), sc),
+        composeMatrix(rx, tierATopY + 0.005, -1.62, 0, (hashUnit(4507, ri, 2) - 0.5) * 0.4, 0, sc, sc * (ri % 2 === 0 ? 1.04 : 0.74), sc),
         { castShadow: false, receiveShadow: true },
       );
     }
