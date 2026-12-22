@@ -102,7 +102,7 @@ export interface BiomeThemeSpec {
     moteColors: readonly number[];
   };
   audio: {
-    bgmStems: readonly [string, string, string];
+    bgmStems: readonly string[];
     ambienceStem: string;
     defaultStepSurface: SurfaceMaterialId;
   };
@@ -344,7 +344,7 @@ export const BIOME_THEMES: Record<BiomeId, BiomeThemeSpec> = {
       moteColors: [0xffe89a, 0xc8ff7a, 0xfff5cc, 0x7de882],
     },
     audio: {
-      bgmStems: ['bgm_rhythm_bass', 'bgm_melody_flute', 'bgm_sparkle_perc'],
+      bgmStems: ['bgm_canopy_glade'],
       ambienceStem: 'amb_canopy_rustle',
       defaultStepSurface: 'leaf',
     },

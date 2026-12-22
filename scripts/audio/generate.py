@@ -884,6 +884,147 @@ def gen_amb_canopy_rustle() -> np.ndarray:
     return normalize_peak(buf, target_dbfs=-6.5)
 
 
+def gen_bgm_canopy_glade() -> np.ndarray:
+    """17.0667s (8 bars @ 112.5 BPM) seamless stereo woodland BGM in D Lydian / D Major."""
+    rng = np.random.default_rng(1109)
+    bpm = 112.5
+    beat = 60.0 / bpm
+    total_beats = 32  # exact integer sample count @ 44.1kHz (752,640) & 48kHz (819,200)
+    n_total = n_samples(total_beats * beat)
+    mix = np.zeros((n_total, 2), dtype=np.float64)
+
+    def add_at_beat(b_pos: float, clip: np.ndarray, gain: float, pan: float = 0.0) -> None:
+        mix_add_wrap(mix, clip, n_samples(b_pos * beat), gain=gain, pan=pan)
+
+    # 8-bar harmonic progression: Dmaj9 -> A/C# -> Bm11 -> Gmaj7(#11) -> Dmaj9 -> F#m7 -> Gmaj9 -> Asus4/A7
+    chords: list[tuple[int, list[int], int, int]] = [
+        (0, [50, 54, 57, 61, 64], 38, 45),  # Dmaj9
+        (1, [49, 52, 57, 61], 37, 45),      # A/C#
+        (2, [47, 50, 54, 57, 64], 35, 42),  # Bm11
+        (3, [43, 47, 50, 54, 61], 43, 50),  # Gmaj7(#11)
+        (4, [50, 54, 57, 61, 64], 38, 45),  # Dmaj9
+        (5, [42, 45, 49, 52, 57], 42, 49),  # F#m7
+        (6, [43, 47, 50, 54, 57], 43, 50),  # Gmaj9
+        (7, [45, 50, 52, 55, 57], 45, 52),  # Asus4 / A7 turnaround
+    ]
+
+    # 1. Warm forest harp / lute arpeggios + 4. Plucked upright wood bass
+    for bar_idx, midis, b_root, b_fifth in chords:
+        b0 = bar_idx * 4.0
+        arp_order = [0, 1, 2, 3, 4 if len(midis) > 4 else 2, 3, 2, 1]
+        for step_i, idx_m in enumerate(arp_order):
+            m = midis[idx_m] + 12
+            harp = synth_karplus_pluck(
+                midi_to_hz(m),
+                0.58,
+                brightness=0.52,
+                damping=0.991,
+                velocity=0.68 if step_i % 2 == 0 else 0.56,
+                rng=rng,
+            )
+            pan = -0.42 if step_i % 2 == 0 else 0.42
+            add_at_beat(b0 + step_i * 0.5, harp, gain=0.145, pan=pan)
+
+        # Warm wood bass pulse supporting each bar
+        bass_pat = [
+            (0.0, b_root, 1.15, 0.96),
+            (1.5, b_root + 12, 0.48, 0.62),
+            (2.0, b_fifth, 0.92, 0.86),
+            (3.0, b_fifth - (0 if bar_idx != 7 else 2), 0.52, 0.72),
+            (3.5, b_root + (2 if bar_idx in (0, 2, 4) else -2), 0.45, 0.68),
+        ]
+        for off, bm, dur_b, vel in bass_pat:
+            hz = midi_to_hz(bm)
+            ks = synth_karplus_pluck(hz, dur_b * beat + 0.14, brightness=0.25, damping=0.994, velocity=vel, rng=rng)
+            tb = time_axis(ks.shape[0])
+            fund = np.sin(TWO_PI * hz * tb) * np.exp(-3.2 * tb) * (1.0 - np.exp(-tb / 0.009)) * vel
+            bass_clip = fade_edges(0.38 * ks + 0.62 * fund, 2.5, 24.0)
+            add_at_beat(b0 + off, bass_clip, gain=0.35, pan=0.0)
+
+        # 5b. Delicate pollen celesta shimmer on bars 5-8 (and subtle intro lift on bar 1)
+        if bar_idx >= 4 or bar_idx == 0:
+            for j, m in enumerate(midis[:4]):
+                spark = synth_celesta_note(
+                    midi_to_hz(m + 24),
+                    0.48,
+                    velocity=0.44 if bar_idx >= 4 else 0.30,
+                )
+                add_at_beat(b0 + (0.0 if bar_idx >= 4 else 2.0) + j * 0.25, spark, gain=0.14, pan=-0.32 + 0.22 * j)
+
+    # 2. Playful hollow kalimba / rosewood marimba forest lead melody (distinct D-Lydian contour)
+    kalimba_notes = [
+        # Bar 1 (Dmaj9)
+        (0.0, 74, 0.48, 0.90), (0.5, 78, 0.45, 0.84), (1.0, 81, 0.72, 0.96),
+        (2.0, 80, 0.45, 0.78), (2.5, 78, 0.45, 0.86), (3.0, 76, 0.78, 0.88),
+        # Bar 2 (A/C#)
+        (4.0, 73, 0.48, 0.86), (4.5, 76, 0.45, 0.82), (5.0, 78, 0.72, 0.92),
+        (6.0, 76, 0.45, 0.80), (6.5, 73, 0.45, 0.76), (7.0, 69, 0.78, 0.84),
+        # Bar 3 (Bm11)
+        (8.0, 71, 0.48, 0.88), (8.5, 74, 0.45, 0.84), (9.0, 78, 0.75, 0.94),
+        (10.0, 76, 0.48, 0.88), (10.5, 74, 0.45, 0.82), (11.0, 71, 0.72, 0.84),
+        # Bar 4 (Gmaj7#11 — bright Lydian C# sparkle!)
+        (12.0, 71, 0.45, 0.84), (12.5, 74, 0.45, 0.88), (13.0, 79, 0.68, 0.94),
+        (14.0, 85, 0.55, 0.92), (14.75, 81, 0.45, 0.84), (15.25, 78, 0.62, 0.86),
+        # Bar 5 (Dmaj9 — soaring woodland refrain)
+        (16.0, 81, 0.48, 0.96), (16.5, 83, 0.45, 0.88), (17.0, 85, 0.75, 0.98),
+        (18.0, 86, 0.72, 1.00), (19.0, 85, 0.45, 0.86), (19.5, 81, 0.45, 0.84),
+        # Bar 6 (F#m7)
+        (20.0, 78, 0.48, 0.88), (20.5, 81, 0.45, 0.86), (21.0, 83, 0.72, 0.92),
+        (22.0, 81, 0.48, 0.84), (22.5, 78, 0.45, 0.80), (23.0, 76, 0.72, 0.86),
+        # Bar 7 (Gmaj9)
+        (24.0, 74, 0.48, 0.90), (24.5, 78, 0.45, 0.88), (25.0, 79, 0.72, 0.96),
+        (26.0, 83, 0.48, 0.92), (26.5, 81, 0.45, 0.86), (27.0, 78, 0.72, 0.88),
+        # Bar 8 (Asus4 -> A7 warm loop back to D)
+        (28.0, 76, 0.48, 0.88), (28.5, 79, 0.45, 0.90), (29.0, 81, 0.70, 0.94),
+        (30.0, 79, 0.45, 0.86), (30.5, 76, 0.45, 0.84), (31.0, 73, 0.45, 0.82), (31.5, 76, 0.45, 0.84),
+    ]
+    for b_pos, midi, dur_b, vel in kalimba_notes:
+        note = synth_marimba_note(midi_to_hz(midi), dur_b * beat + 0.16, velocity=vel, rng=rng)
+        add_at_beat(b_pos, note, gain=0.40, pan=0.18)
+
+    # 3. Breathy woodland ocarina / pan-flute counter-melody (bars 2, 4, 5-8)
+    ocarina_notes = [
+        (5.0, 81, 1.35, 0.56), (6.5, 78, 0.95, 0.52), (7.5, 76, 0.48, 0.48),
+        (13.0, 83, 1.35, 0.58), (14.5, 81, 0.92, 0.54), (15.5, 79, 0.48, 0.50),
+        (16.0, 86, 1.45, 0.66), (17.5, 85, 0.48, 0.58), (18.0, 81, 1.25, 0.64), (19.5, 78, 0.48, 0.56),
+        (20.0, 81, 1.30, 0.62), (21.5, 78, 0.48, 0.56), (22.0, 76, 1.45, 0.60),
+        (24.0, 83, 1.35, 0.64), (25.5, 81, 0.48, 0.58), (26.0, 79, 1.45, 0.62),
+        (28.0, 81, 1.00, 0.60), (29.0, 83, 0.95, 0.64), (30.0, 81, 0.90, 0.58), (31.0, 78, 0.85, 0.54),
+    ]
+    for b_pos, midi, dur_b, vel in ocarina_notes:
+        note = synth_flute_note(midi_to_hz(midi), dur_b * beat, velocity=vel, rng=rng)
+        add_at_beat(b_pos, note, gain=0.25, pan=-0.24)
+
+    # 5a. Organic woodland percussion (soft hollow log drum, bamboo woodblocks, gentle leafy shaker)
+    wb_hi = synth_woodblock(1040.0, 0.09, 0.78, rng=rng)
+    wb_lo = synth_woodblock(740.0, 0.10, 0.74, rng=rng)
+    shaker_n = n_samples(0.062)
+    shaker_raw = fft_filter(rng.standard_normal(shaker_n), "bandpass", 5200.0, q=1.35)
+    shaker = fade_edges(shaker_raw * np.exp(-time_axis(shaker_n) / 0.017), 2.0, 14.0)
+
+    log_n = n_samples(0.165)
+    tl = time_axis(log_n)
+    log_lo = fade_edges(np.sin(phase_integrate(exp_sweep(172.0, 102.0, log_n))) * np.exp(-19.5 * tl), 2.0, 18.0)
+    log_hi = fade_edges(np.sin(phase_integrate(exp_sweep(248.0, 148.0, log_n))) * np.exp(-23.0 * tl), 2.0, 18.0)
+
+    for b_idx in range(total_beats):
+        if b_idx % 4 == 0:
+            add_at_beat(float(b_idx), log_lo, gain=0.20, pan=-0.08)
+        elif b_idx % 4 == 2:
+            add_at_beat(float(b_idx), log_lo, gain=0.16, pan=-0.06)
+        elif b_idx % 4 == 3:
+            add_at_beat(b_idx + 0.5, log_hi, gain=0.12, pan=0.10)
+        if b_idx % 2 == 1:
+            add_at_beat(b_idx + 0.5, wb_hi if b_idx % 4 == 1 else wb_lo, gain=0.17, pan=0.28)
+        add_at_beat(float(b_idx), shaker, gain=0.115, pan=-0.30)
+        add_at_beat(b_idx + 0.5, shaker, gain=0.085, pan=-0.26)
+        if b_idx % 4 in (1, 3):
+            add_at_beat(b_idx + 0.75, shaker, gain=0.065, pan=-0.22)
+
+    mix = apply_reverb(mix, wet=0.24, rt60=0.62, circular=True)
+    return normalize_peak(soft_saturate(mix, 1.05), target_dbfs=-3.0)
+
+
 # ---------------------------------------------------------------------------
 # 2. Mango Foley & Voice Generators (11 files)
 # ---------------------------------------------------------------------------
@@ -1940,6 +2081,7 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_sparkle_perc", gen_bgm_sparkle_perc, True),
     ("amb_meadow_breeze", gen_amb_meadow_breeze, True),
     ("amb_canopy_rustle", gen_amb_canopy_rustle, True),
+    ("bgm_canopy_glade", gen_bgm_canopy_glade, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

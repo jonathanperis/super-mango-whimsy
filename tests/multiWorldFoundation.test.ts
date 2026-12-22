@@ -160,9 +160,11 @@ describe('Phase 0 Multi-World Foundation', () => {
     for (const id of VALID_BIOME_IDS) {
       const t = BIOME_THEMES[id];
       expect(t.id).toBe(id);
-      expect(t.audio.bgmStems.length).toBe(3);
+      expect(t.audio.bgmStems.length).toBeGreaterThanOrEqual(1);
       expect(VALID_SURFACE_MATERIALS).toContain(t.defaultGroundSurface);
     }
+    expect(BIOME_THEMES.sunpetal_meadow.audio.bgmStems.length).toBe(3);
+    expect(BIOME_THEMES.canopy_glade.audio.bgmStems).toEqual(['bgm_canopy_glade']);
 
     expect(resolveLevelBiomeId(null)).toBe('sunpetal_meadow');
     expect(resolveLevelBiomeId({ biome: 'magma_basalt' })).toBe('magma_basalt');
@@ -289,11 +291,49 @@ describe('Phase 0 Multi-World Foundation', () => {
     audio.dispose();
   });
 
+  test('AudioManager preloadRaw isolates World 1 vs Canopy Glade audio stems lazily', async () => {
+    const origFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (input: any) => {
+      requestedUrls.push(String(input));
+      return new Response(new ArrayBuffer(16), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      // World 1: exact 38 SOUND_STEMS, 0 Canopy assets
+      requestedUrls.length = 0;
+      const meadowAudio = new AudioManager({ muted: true, deferPreload: true });
+      meadowAudio.setBiome('sunpetal_meadow');
+      expect(meadowAudio.getDesiredBgmStems().length).toBe(3);
+      await meadowAudio.preloadRaw();
+      expect(requestedUrls.length).toBe(38);
+      expect(requestedUrls.some((u) => u.includes('canopy'))).toBe(false);
+      meadowAudio.dispose();
+
+      // Canopy Glade: bespoke BGM + rustle ambience, 0 meadow BGM or breeze
+      requestedUrls.length = 0;
+      const canopyAudio = new AudioManager({ muted: true, deferPreload: true });
+      canopyAudio.setBiome('canopy_glade');
+      expect(canopyAudio.getDesiredBgmStems()).toEqual(['bgm_canopy_glade']);
+      await canopyAudio.preloadRaw();
+      expect(requestedUrls.some((u) => u.includes('bgm_canopy_glade'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('amb_canopy_rustle'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('bgm_rhythm_bass'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('amb_meadow_breeze'))).toBe(false);
+      expect(requestedUrls.length).toBe(36);
+      canopyAudio.dispose();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   test('Milestone 1 Canopy Glade: assets, lazy audio contract, template roundtrip, and sculpted clay prototypes', async () => {
     expect(BIOME_THEMES.canopy_glade.implemented).toBe(true);
     expect(BIOME_THEMES.canopy_glade.audio.ambienceStem).toBe('amb_canopy_rustle');
+    expect(BIOME_THEMES.canopy_glade.audio.bgmStems).toEqual(['bgm_canopy_glade']);
     expect(SOUND_STEMS.length).toBe(38);
     expect(BIOME_AUDIO_STEMS).toContain('amb_canopy_rustle');
+    expect(BIOME_AUDIO_STEMS).toContain('bgm_canopy_glade');
 
     for (const rel of [
       'textures/canopy_leaf_albedo.webp',
@@ -303,10 +343,12 @@ describe('Phase 0 Multi-World Foundation', () => {
       'textures/canopy_bark_normal.webp',
       'audio/amb_canopy_rustle.ogg',
       'audio/amb_canopy_rustle.mp3',
+      'audio/bgm_canopy_glade.ogg',
+      'audio/bgm_canopy_glade.mp3',
     ]) {
       const full = path.join(PUBLIC_DIR, rel);
       expect(fs.existsSync(full)).toBe(true);
-      expect(fs.statSync(full).size).toBeGreaterThan(1024);
+      expect(fs.statSync(full).size).toBeGreaterThan(rel.includes('bgm_') ? 10000 : 1024);
     }
 
     const tpl = STARTER_TEMPLATES.find((t) => t.id === 'canopy_glade_hollow');
