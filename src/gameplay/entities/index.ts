@@ -149,6 +149,8 @@ export class SandboxEntities {
   _floatTopMaps: Record<string, THREE.Texture>;
   _heroPropsAtlas: HeroPropsAtlasPair;
   _heroPropsAtlasKeys: string[];
+  _magmaBasaltCapTex: { albedo: THREE.Texture | null; normal: THREE.Texture | null };
+  _magmaBasaltCapKeys: string[];
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -248,6 +250,8 @@ export class SandboxEntities {
     this._floatTopMaps = {};
     this._heroPropsAtlas = { albedo: null, normal: null };
     this._heroPropsAtlasKeys = [];
+    this._magmaBasaltCapTex = { albedo: null, normal: null };
+    this._magmaBasaltCapKeys = [];
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -565,6 +569,31 @@ export class SandboxEntities {
       const atlas = await sharedAssetVault.acquireHeroPropsAtlas(texLoader);
       this._heroPropsAtlas = { albedo: atlas.albedo, normal: atlas.normal, mask: atlas.mask };
       this._heroPropsAtlasKeys = atlas.keys;
+    }
+
+    if (
+      texLoader &&
+      this._magmaBasaltCapKeys.length === 0 &&
+      resolveLevelBiomeId(level) === 'magma_basalt' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const [albRes, nrmRes] = await Promise.all([
+        sharedAssetVault.acquireTexture(texLoader, assetUrl('textures/basalt_cap_albedo.webp'), {
+          srgb: true,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        }),
+        sharedAssetVault.acquireTexture(texLoader, assetUrl('textures/basalt_cap_normal.webp'), {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        }),
+      ]);
+      this._magmaBasaltCapTex = { albedo: albRes.texture, normal: nrmRes.texture };
+      this._magmaBasaltCapKeys = [albRes.key, nrmRes.key];
     }
   }
 
@@ -1133,6 +1162,13 @@ export class SandboxEntities {
       this._heroPropsAtlas.normal?.dispose?.();
     }
     this._heroPropsAtlas = { albedo: null, normal: null };
+    if (this._magmaBasaltCapKeys.length > 0) {
+      for (const k of this._magmaBasaltCapKeys) {
+        sharedAssetVault.releaseTexture(k);
+      }
+      this._magmaBasaltCapKeys = [];
+    }
+    this._magmaBasaltCapTex = { albedo: null, normal: null };
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

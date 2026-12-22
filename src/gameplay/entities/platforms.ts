@@ -1698,18 +1698,25 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     ...(ctx._floatTopMaps.aoMap ? { aoMap: ctx._floatTopMaps.aoMap } : {}),
   });
 
+  const isMagmaBiome = ctx._biomeTheme?.id === 'magma_basalt';
   const skirtClayMat = new THREE.MeshLambertMaterial({
     name: 'FloatIslandSkirtClay',
     color: 0xffffff,
     vertexColors: true,
+    ...(isMagmaBiome && ctx._magmaBasaltCapTex?.albedo
+      ? { map: ctx._magmaBasaltCapTex.albedo }
+      : {}),
+    ...(isMagmaBiome && ctx._magmaBasaltCapTex?.normal
+      ? { normalMap: ctx._magmaBasaltCapTex.normal, normalScale: new THREE.Vector2(0.85, 0.85) }
+      : {}),
   });
   applyStylizedClayShading(skirtClayMat, {
     ...CLAY_PRESET_HAZARD,
     wrap: 0.42,
-    shadowTint: 0x3b2a3e,
+    shadowTint: isMagmaBiome ? 0x562622 : 0x3b2a3e,
     shadowTintStrength: 0.22,
     rimStrength: 0.26,
-    bottomBounceColor: 0x74ce52,
+    bottomBounceColor: isMagmaBiome ? 0xff6b14 : 0x74ce52,
     bottomBounceStrength: 0.16,
     specStrength: 0.08,
   });
@@ -1788,10 +1795,16 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
                 targetMat.vertexColors = false;
                 targetMat.needsUpdate = true;
               } else if (ctx._biomeTheme?.id === 'magma_basalt') {
-                targetMat.map = null;
-                targetMat.roughness = 0.78;
-                targetMat.metalness = 0.08;
-                targetMat.color.setHex(0x524852);
+                const basaltAlb = ctx._magmaBasaltCapTex?.albedo || null;
+                const basaltNrm = ctx._magmaBasaltCapTex?.normal || null;
+                targetMat.map = basaltAlb;
+                targetMat.normalMap = basaltNrm;
+                if (basaltNrm) targetMat.normalScale?.set(0.78, 0.78);
+                targetMat.roughnessMap = null;
+                targetMat.aoMap = null;
+                targetMat.roughness = 0.74;
+                targetMat.metalness = 0.06;
+                targetMat.color.setHex(basaltAlb ? 0xc8b2a8 : 0x524852);
                 targetMat.vertexColors = false;
                 targetMat.needsUpdate = true;
               } else {

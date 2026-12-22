@@ -602,7 +602,12 @@ export class AudioManager {
     if (existing) return existing;
     if (!this._ctx || !this._musicBus) return null;
     const g = this._ctx.createGain();
-    g.gain.value = stem === 'bgm_sparkle_perc' ? 0.42 : 0.88;
+    g.gain.value =
+      stem === 'bgm_sparkle_perc'
+        ? 0.42
+        : (BGM_STEMS as readonly string[]).includes(stem)
+          ? 0.88
+          : 0.96;
     g.connect(this._musicBus);
     this._stemGains.set(stem, g);
     return g;
@@ -635,19 +640,30 @@ export class AudioManager {
     if (isSingleBespoke) {
       const stemGain = this._stemGains.get(this._activeBgmStems[0]);
       if (stemGain) {
-        stemGain.gain.setTargetAtTime(clamp(0.84 + 0.16 * x + (this._wonderTempo ? 0.08 : 0), 0.78, 1.06), now, tau);
+        stemGain.gain.setTargetAtTime(clamp(0.92 + 0.14 * x + (this._wonderTempo ? 0.08 : 0), 0.88, 1.14), now, tau);
       }
       if (!this._paused && !this._wonderTempo) {
         if (this._musicFilter) {
           try {
-            this._musicFilter.frequency.setTargetAtTime(10500 + 7500 * x, now, tau);
+            this._musicFilter.frequency.setTargetAtTime(14500 + 4000 * x, now, tau);
           } catch {}
         }
         if (this._musicShimmer) {
           try {
-            this._musicShimmer.gain.setTargetAtTime(0.8 * x, now, tau);
+            this._musicShimmer.gain.setTargetAtTime(1.6 * x, now, tau);
           } catch {}
         }
+      }
+    } else if (!this._paused && !this._wonderTempo) {
+      if (this._musicFilter) {
+        try {
+          this._musicFilter.frequency.setTargetAtTime(18000, now, tau);
+        } catch {}
+      }
+      if (this._musicShimmer) {
+        try {
+          this._musicShimmer.gain.setTargetAtTime(0.0, now, tau);
+        } catch {}
       }
     }
     this._lastAppliedIntensity = x;

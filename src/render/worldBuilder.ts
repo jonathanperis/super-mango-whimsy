@@ -48,6 +48,7 @@ import {
   buildObsidianCrystalProto,
   buildScorchedTuftProto,
   buildThermalUpdraftMesh,
+  buildVolcanicAxeArchProto,
   buildVolcanicBasaltRidgeProto,
   buildVolcanicCalderaPeakProto,
   enqueueMagmaBasaltBackdrop,
@@ -7548,6 +7549,7 @@ export async function buildSandboxWorld(
     models.lava_vent_chimney = wrapProto(buildLavaVentChimneyProto(textures, windUniform), 'LavaVentChimney');
     models.charred_stump = wrapProto(buildCharredStumpProto(textures, windUniform), 'CharredStump');
     models.basalt_rune_arch = wrapProto(buildBasaltRuneArchProto(textures, windUniform), 'BasaltRuneArch');
+    models.volcanic_axe_arch = wrapProto(buildVolcanicAxeArchProto(textures, windUniform), 'VolcanicAxeArch');
     models.scorched_tuft = wrapProto(buildScorchedTuftProto(windUniform), 'ScorchedTuft');
     // Tint sky clouds smoky warm volcanic ash
     if (models.cloud_puff) {
@@ -8099,6 +8101,15 @@ export async function buildSandboxWorld(
       if (!trap) continue;
       const ax = wx(Number(trap.pillar_x ?? 0) + 24);
       const ay = wy(Number(trap.y ?? 108) + 4);
+      if (isMagmaBiome && models.volcanic_axe_arch) {
+        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        batcher.add(
+          'volcanic_axe_arch',
+          composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
+          { castShadow: false, receiveShadow: true }
+        );
+        continue;
+      }
       const nearestSpire = tallSpires.find((sp) => Math.abs(sp.cx - ax) <= 2.4 && sp.topY >= ay - 0.8);
       if (nearestSpire && models.axe_cantilever) {
         const reach = nearestSpire.cx - ax;

@@ -52,6 +52,7 @@ import {
   buildObsidianCrystalProto,
   buildScorchedTuftProto,
   buildThermalUpdraftMesh,
+  buildVolcanicAxeArchProto,
   buildVolcanicBasaltRidgeProto,
   buildVolcanicCalderaPeakProto,
 } from '../src/render/biomes/magmaBasalt';
@@ -496,6 +497,7 @@ describe('Phase 0 Multi-World Foundation', () => {
       buildLavaVentChimneyProto({}, windU),
       buildCharredStumpProto({}, windU),
       buildBasaltRuneArchProto({}, windU),
+      buildVolcanicAxeArchProto({}, windU),
       buildScorchedTuftProto(windU),
     ];
     for (const pair of pairs) {
@@ -540,5 +542,17 @@ describe('Phase 0 Multi-World Foundation', () => {
     expect(searCalls).toBe(1);
     expect(player.isDrowning).toBe(true);
     player.dispose();
+
+    // AudioManager single-stem biome selection & reset back to World 1 3-stem mix
+    const audio = new AudioManager({ deferPreload: true });
+    audio.setBiome('magma_basalt');
+    expect(audio.getDesiredBgmStems()).toEqual(['bgm_volcanic_forge']);
+    audio.setBiome('sunpetal_meadow');
+    expect(audio.getDesiredBgmStems()).toEqual([
+      'bgm_rhythm_bass',
+      'bgm_melody_flute',
+      'bgm_sparkle_perc',
+    ]);
+    audio.dispose();
   });
 });

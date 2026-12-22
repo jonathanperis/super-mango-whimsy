@@ -52,6 +52,7 @@ TWO_PI = 2.0 * math.pi
 # Studio EBU R128 mastering targets (strict -1.5 dBTP true-peak ceiling)
 LUFS_TARGET_SFX = -14.0
 LUFS_TARGET_BGM = -18.0
+LUFS_TARGET_BGM_SINGLE = -14.5
 LUFS_TARGET_AMB = -24.0
 TRUE_PEAK_CEILING_DB = -1.5
 
@@ -2055,7 +2056,6 @@ GEMINI_TTS_MODELS: tuple[str, ...] = (
 
 LYRIA_BGM_MODELS: tuple[str, ...] = (
     "lyria-3-clip-preview",
-    "lyria-3.5",
     "lyria-3-pro-preview",
 )
 
@@ -2066,6 +2066,41 @@ LYRIA_BGM_PROMPT = (
     "120 BPM, bright G major, whimsical Pixar miniature clay diorama atmosphere, "
     "purely instrumental with no vocals or lyrics, steady rhythmic groove throughout."
 )
+
+LYRIA_BIOME_PROMPTS: dict[str, tuple[str, float]] = {
+    "bgm_volcanic_forge": (
+        "Energetic playful Nintendo-style volcanic caldera forge platformer instrumental background music, "
+        "driving taiko war drums and crisp rhythmic forged-iron anvil percussion, warm heroic brass horn melody, "
+        "bouncy pizzicato strings and plucked lute ostinato, adventurous E Phrygian minor groove at 128 BPM, "
+        "whimsical miniature Pixar clay diorama adventure atmosphere, punchy crisp studio mix, "
+        "purely instrumental with zero vocals or lyrics, steady seamless driving groove throughout.",
+        20.0,
+    ),
+    "bgm_canopy_glade": (
+        "Enchanting playful Nintendo-style sunlit forest canopy platformer instrumental background music, "
+        "bouncy warm rosewood marimba and kalimba lead melody, gentle sparkling acoustic harp arpeggios, "
+        "sweet breathy wooden pan flute counter-melody, lively hand-drum and shaker groove with warm upright acoustic bass, "
+        "cheerful D major and Dorian 114 BPM, whimsical miniature Pixar clay diorama forest atmosphere, "
+        "crisp studio acoustic mix, purely instrumental with zero vocals or lyrics, steady flowing groove throughout.",
+        20.0,
+    ),
+    "bgm_cloudspire_skyway": (
+        "Uplifting breezy Nintendo-style sky islands and fluffy clouds platformer instrumental background music, "
+        "bright joyful celesta and marimba lead melody, soaring warm piccolo and ocarina counter-melody, "
+        "bouncy pizzicato strings, crisp light snare-brush groove and buoyant acoustic bass, "
+        "radiant F major 122 BPM, whimsical Pixar miniature clay sky diorama atmosphere, "
+        "crisp studio acoustic mix, purely instrumental with zero vocals or lyrics, steady uplifting groove throughout.",
+        20.0,
+    ),
+    "bgm_obsidian_keep": (
+        "Dramatic playful Nintendo-style gothic clay castle fortress platformer instrumental background music, "
+        "crisp baroque harpsichord and pizzicato strings ostinato, bold heroic French horn and brass melody, "
+        "resonant timpani and marching snare percussion, adventurous D minor 124 BPM, "
+        "whimsical Pixar miniature diorama fortress atmosphere, punchy studio orchestral mix, "
+        "purely instrumental with zero vocals or lyrics, steady driving groove throughout.",
+        20.0,
+    ),
+}
 
 ELEVENLABS_SFX_PROMPTS: dict[str, tuple[str, float]] = {
     "water_splash": ("Crisp bright cartoon alpine brook water splash with bubbly droplets, clean studio foley", 0.7),
@@ -2252,6 +2287,80 @@ def try_lyria_bgm_stems(ffmpeg_bin: str) -> tuple[dict[str, np.ndarray], str] | 
     return None
 
 
+def try_lyria_single_bgm(stem: str, ffmpeg_bin: str) -> tuple[np.ndarray, str] | None:
+    """Generate a single seamless stereo biome BGM loop via Lyria 3."""
+    api_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+    if not api_key or stem not in LYRIA_BIOME_PROMPTS:
+        return None
+
+    prompt, target_sec = LYRIA_BIOME_PROMPTS[stem]
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseModalities": ["AUDIO", "TEXT"]},
+    }
+    encoded = json.dumps(payload).encode("utf-8")
+
+    for model in LYRIA_BGM_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=encoded,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=75) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            raw_audio = None
+            for cand in body.get("candidates", []) or []:
+                for part in (cand.get("content") or {}).get("parts", []) or []:
+                    inline = part.get("inlineData") or part.get("inline_data")
+                    if inline and inline.get("data"):
+                        raw_audio = base64.b64decode(inline["data"])
+                        break
+                if raw_audio:
+                    break
+            if not raw_audio or len(raw_audio) < 4096:
+                print(f"  [lyria-retry] {stem} via {model}: empty audio payload")
+                continue
+
+            proc = subprocess.run(
+                [ffmpeg_bin, "-v", "error", "-i", "pipe:0", "-ac", "2", "-ar", str(SR), "-f", "s16le", "pipe:1"],
+                input=raw_audio,
+                capture_output=True,
+            )
+            if proc.returncode != 0 or len(proc.stdout) < SR * 4 * 8:
+                print(f"  [lyria-retry] {stem} via {model}: ffmpeg decode failed or clip too short")
+                continue
+
+            stereo = np.frombuffer(proc.stdout, dtype="<i2").astype(np.float64).reshape(-1, 2) / 32768.0
+            xfade_sec = 2.0
+            target_len = n_samples(target_sec)
+            xfade_len = n_samples(xfade_sec)
+            needed = target_len + xfade_len
+            start_off = n_samples(2.0) if stereo.shape[0] >= needed + n_samples(2.0) else 0
+            if stereo.shape[0] < needed:
+                reps = int(math.ceil(needed / float(stereo.shape[0]))) + 1
+                stereo = np.tile(stereo, (reps, 1))
+            window = stereo[start_off : start_off + needed]
+            seamless = loop_crossfade(window, xfade_sec=xfade_sec)
+            rms = float(np.sqrt(np.mean(seamless * seamless)))
+            if rms < 0.01:
+                print(f"  [lyria-retry] {stem} via {model}: silent RMS={rms:.5f}")
+                continue
+            return seamless, model
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", "ignore")[:280].replace("\n", " ")
+            except Exception:
+                pass
+            print(f"  [lyria-http-error] {stem} via {model}: HTTP {exc.code} {err_body}")
+        except Exception as exc:
+            print(f"  [lyria-retry] {stem} via {model}: {type(exc).__name__}: {exc}")
+    return None
+
+
 def try_elevenlabs_sfx_pcm(stem: str, ffmpeg_bin: str) -> np.ndarray | None:
     """Optionally synthesize foley SFX via ElevenLabs Sound Generation API when ELEVENLABS_API_KEY is set."""
     api_key = os.environ.get("ELEVENLABS_API_KEY")
@@ -2416,10 +2525,18 @@ def load_existing_bgm_stem(ffmpeg_bin: str, stem_path: Path, target_sec: float =
     return stereo
 
 
+WORLD1_BGM_STEMS: frozenset[str] = frozenset({
+    "bgm_rhythm_bass",
+    "bgm_melody_flute",
+    "bgm_sparkle_perc",
+})
+
+
 def master_cue(stem: str, samples: np.ndarray) -> np.ndarray:
-    """Apply consistent EBU R128 LUFS + -1.5 dBTP mastering across BGM (-18), Ambience (-24), and SFX (-14)."""
+    """Apply consistent EBU R128 LUFS + -1.5 dBTP mastering across BGM (-18/-14.5), Ambience (-24), and SFX (-14)."""
     if stem.startswith("bgm_"):
-        return normalize_loudness(samples, target_lufs=LUFS_TARGET_BGM, max_true_peak_db=TRUE_PEAK_CEILING_DB, max_rms_db=None)
+        target_lufs = LUFS_TARGET_BGM if stem in WORLD1_BGM_STEMS else LUFS_TARGET_BGM_SINGLE
+        return normalize_loudness(samples, target_lufs=target_lufs, max_true_peak_db=TRUE_PEAK_CEILING_DB, max_rms_db=None)
     if stem.startswith("amb_"):
         return normalize_loudness(samples, target_lufs=LUFS_TARGET_AMB, max_true_peak_db=TRUE_PEAK_CEILING_DB, max_rms_db=None)
     return normalize_loudness(samples, target_lufs=LUFS_TARGET_SFX, max_true_peak_db=TRUE_PEAK_CEILING_DB, max_rms_db=-13.5)
@@ -2464,16 +2581,23 @@ def main(argv: list[str] | None = None) -> int:
         for stale_bgm in OUT_DIR.glob("bgm_alpine_meadow.*"):
             stale_bgm.unlink()
 
+    manifest_stems = {entry[0] for entry in manifest}
+    wants_world1_bgm = bool(manifest_stems & WORLD1_BGM_STEMS)
+    wants_biome_bgm = bool(manifest_stems & set(LYRIA_BIOME_PROMPTS.keys()))
     lyria_stems: dict[str, np.ndarray] | None = None
     lyria_model = ""
-    if args.use_gemini and (not only_stems or any(s.startswith("bgm_") for s in only_stems)):
+    lyria_calls = 0
+    lyria_est_usd = 0.0
+    if args.use_gemini and (wants_world1_bgm or wants_biome_bgm):
         has_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
         print(f"[audio] --use-gemini enabled (API key present: {has_key}; falling back to studio DSP when unavailable)")
-        if has_key:
+        if has_key and wants_world1_bgm:
             print("[audio] Calling Lyria 3 for lush sunny Alpine Meadow instrumental BGM stems...")
             lyria_res = try_lyria_bgm_stems(ffmpeg_bin)
             if lyria_res is not None:
                 lyria_stems, lyria_model = lyria_res
+                lyria_calls += 1
+                lyria_est_usd += 0.08 if "pro" in lyria_model else 0.04
                 print(f"[audio] Lyria 3 BGM succeeded via model: {lyria_model}")
     if args.use_elevenlabs:
         has_el = bool(os.environ.get("ELEVENLABS_API_KEY"))
@@ -2492,6 +2616,14 @@ def main(argv: list[str] | None = None) -> int:
             samples = lyria_stems[stem]
             source_tag = "LYR"
             gemini_used[stem] = lyria_model
+        elif args.use_gemini and stem in LYRIA_BIOME_PROMPTS:
+            res_lyr = try_lyria_single_bgm(stem, ffmpeg_bin)
+            if res_lyr is not None:
+                samples, single_model = res_lyr
+                source_tag = "LYR"
+                gemini_used[stem] = single_model
+                lyria_calls += 1
+                lyria_est_usd += 0.08 if "pro" in single_model else 0.04
         elif args.preserve_bgm and stem.startswith("bgm_"):
             preserved = load_existing_bgm_stem(ffmpeg_bin, OUT_DIR / f"{stem}.ogg", target_sec=16.0)
             if preserved is not None:
@@ -2546,7 +2678,7 @@ def main(argv: list[str] | None = None) -> int:
         f"MP3={total_mp3/1024:.1f} KB, combined={((total_ogg+total_mp3)/1024):.1f} KB"
     )
     if gemini_used:
-        print("[audio] Live Gemini/Lyria generated cues:")
+        print(f"[audio] Live Gemini/Lyria generated cues (lyria_calls={lyria_calls}, est_cost=${lyria_est_usd:.2f}):")
         for k, m in gemini_used.items():
             print(f"  - {k}: {m}")
     return 0
