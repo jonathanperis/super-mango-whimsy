@@ -50,7 +50,9 @@ import {
   buildThermalUpdraftMesh,
   buildVolcanicAxeArchProto,
   buildVolcanicBasaltRidgeProto,
+  buildVolcanicBoulderProto,
   buildVolcanicCalderaPeakProto,
+  buildVolcanicCliffOutcropProto,
   enqueueMagmaBasaltBackdrop,
   type MagmaProtoPair,
 } from './biomes/magmaBasalt';
@@ -2742,19 +2744,19 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
   const PROFILE_N = 9;
   const tInward = [0.0, 0.52, 0.80, 0.94, 1.0, 1.0, 1.0, 0.96, 0.82];
   const outMeters = isBasaltSlab
-    ? [0.0, 0.0, 0.0, 0.02, 0.062, 0.068, 0.045, -0.01, -0.085]
+    ? [0.0, 0.0, 0.0, 0.03, 0.105, 0.115, 0.072, -0.025, -0.115]
     : [0.0, 0.0, 0.0, 0.0, 0.038, 0.056, 0.040, 0.006, -0.072];
   const ringRgb: Array<[number, number, number]> = isBasaltSlab
     ? [
-        [0.86, 0.72, 0.64],
-        [0.84, 0.70, 0.62],
-        [0.78, 0.64, 0.56],
-        [0.72, 0.56, 0.48],
-        [0.64, 0.50, 0.44],
-        [0.54, 0.44, 0.44],
-        [0.44, 0.38, 0.40],
-        [0.34, 0.30, 0.34],
-        [0.26, 0.22, 0.26],
+        [0.92, 0.94, 0.98],
+        [0.90, 0.92, 0.96],
+        [0.84, 0.87, 0.92],
+        [0.78, 0.80, 0.86],
+        [0.66, 0.69, 0.78],
+        [0.54, 0.56, 0.66],
+        [0.78, 0.42, 0.28],
+        [0.62, 0.32, 0.22],
+        [0.42, 0.22, 0.16],
       ]
     : isLeafScallop
     ? [
@@ -2805,8 +2807,13 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
             0.48 * Math.abs(Math.sin((p.x + p.z * 0.35) * 9.8 + seed * 0.7))) *
           (0.84 + 0.16 * Math.abs(Math.sin((p.x - p.z * 0.25) * 19.6 + seed * 1.1)))
         : 1.0;
+      const slabFacet = isBasaltSlab
+        ? 0.84 +
+          0.30 * Math.sign(Math.sin(p.x * 3.1 + seed)) * Math.pow(Math.abs(Math.sin(p.x * 3.1 + seed)), 0.45) +
+          0.14 * Math.cos(p.x * 6.8 + seed * 1.3)
+        : 1.0;
       const drop = isBasaltSlab
-        ? baseScallop * (0.58 + 0.16 * Math.sin(p.x * 7.2 + seed))
+        ? Math.max(0.16, baseScallop * 1.48 * slabFacet)
         : isLeafScallop
           ? baseScallop * 0.88 * leafWave
           : baseScallop;
@@ -2986,11 +2993,27 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
       let wxP = p.x + p.nx * belly;
       let wzP = p.z + p.nz * belly;
 
+      const isMagmaCliff = phaseProfile?.biomeId === 'magma_basalt';
       if (kind === 'floor') {
-        // Gentle rounded flare at lower boulder skirt (y < -1.35) to nestle into bottom riverbed cobbles
-        const footFlare = smoothstep(-1.35, -2.35, wyP) * 0.075;
-        wxP += p.nx * footFlare * 0.52;
-        wzP += p.nz * footFlare;
+        if (isMagmaCliff) {
+          // Bold tapered basalt pedestal narrowing toward lava + deep lip undercut + 2 protruding rock ledges + angular crags
+          const flankTaper = smoothstep(0.12, 0.96, fY) * 0.24;
+          if (Math.abs(p.nx) > 0.30) {
+            wxP -= p.nx * flankTaper;
+          }
+          const lipCut = -0.10 * (1.0 - smoothstep(0.04, 0.26, depth));
+          const ledgeA = 0.11 * Math.exp(-Math.pow((depth - 0.65) / 0.22, 2));
+          const ledgeB = 0.13 * Math.exp(-Math.pow((depth - 1.50) / 0.28, 2));
+          const cragRib = 0.055 * (1.0 - Math.abs(Math.sin(p.x * 2.1 + wyP * 0.9 + seed)));
+          const relief = lipCut + ledgeA + ledgeB + cragRib;
+          wxP += p.nx * relief * 0.55;
+          wzP += p.nz * relief;
+        } else {
+          // Gentle rounded flare at lower boulder skirt (y < -1.35) to nestle into bottom riverbed cobbles
+          const footFlare = smoothstep(-1.35, -2.35, wyP) * 0.075;
+          wxP += p.nx * footFlare * 0.52;
+          wzP += p.nz * footFlare;
+        }
       } else if (kind === 'terrace') {
         // Sculpted sloping knoll / hillock profile with flared meadow skirt (keeping front ladders clear!)
         const moundSlope = lerp(0.036, -0.042, smoothstep(0.08, 0.94, hFrac));
@@ -3001,6 +3024,12 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           wxP += p.nx * (moundSlope + (clearLeft ? 0.24 * baseToe : 0.03 * baseToe));
         } else if (p.nx > 0.30) {
           wxP += p.nx * (moundSlope + (clearRight ? 0.24 * baseToe : 0.03 * baseToe));
+        }
+        if (isMagmaCliff) {
+          const stepLedge = 0.065 * Math.sin(hFrac * Math.PI * 3.5);
+          const facet = 0.042 * (1.0 - Math.abs(Math.sin(p.x * 2.4 - wyP * 1.1 + seed)));
+          wxP += p.nx * (stepLedge + facet) * 0.68;
+          wzP += p.nz * (stepLedge + facet) * 0.72;
         }
       } else if (kind === 'pillar') {
         // Sculpted stacked-monolith rock ribs recessed strictly behind PILLAR_VISUAL_FRONT_Z (+0.12)
@@ -3023,6 +3052,12 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
         wxP += p.nx * (flareAmt + rockRib);
         const frontCap = p.nz > 0.25 ? Math.min(0.065, taperShift * 0.36) : taperShift * 0.78;
         wzP += p.nz * (frontCap + rockRib * 0.65);
+        if (isMagmaCliff) {
+          const spireStep = 0.065 * Math.sin(hFrac * Math.PI * 3.5);
+          const spireFacet = 0.045 * (1.0 - Math.abs(Math.sin(p.x * 2.3 + wyP * 1.3 + seed)));
+          wxP += p.nx * (spireStep + spireFacet) * 0.62;
+          wzP += p.nz * (spireStep + spireFacet) * 0.58;
+        }
       } else if (kind === 'rear') {
         // Sloping organic hillside embankment descending cleanly down to gorge apron
         if (p.nz > 0.25) wzP += fY * 0.26;
@@ -7550,6 +7585,8 @@ export async function buildSandboxWorld(
     models.charred_stump = wrapProto(buildCharredStumpProto(textures, windUniform), 'CharredStump');
     models.basalt_rune_arch = wrapProto(buildBasaltRuneArchProto(textures, windUniform), 'BasaltRuneArch');
     models.volcanic_axe_arch = wrapProto(buildVolcanicAxeArchProto(textures, windUniform), 'VolcanicAxeArch');
+    models.volcanic_boulder = wrapProto(buildVolcanicBoulderProto(textures, windUniform), 'VolcanicBoulder');
+    models.volcanic_cliff_outcrop = wrapProto(buildVolcanicCliffOutcropProto(textures, windUniform), 'VolcanicCliffOutcrop');
     models.scorched_tuft = wrapProto(buildScorchedTuftProto(windUniform), 'ScorchedTuft');
     // Tint sky clouds smoky warm volcanic ash
     if (models.cloud_puff) {
@@ -7605,13 +7642,21 @@ export async function buildSandboxWorld(
   const buttressItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const crystalItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
 
-  const cobblePalette = [
-    new THREE.Color('#9A7D62'),
-    new THREE.Color('#866D58'),
-    new THREE.Color('#AA8E74'),
-    new THREE.Color('#78726C'),
-    new THREE.Color('#92806A'),
-  ];
+  const cobblePalette = isMagmaBiome
+    ? [
+        new THREE.Color('#3A3C48'),
+        new THREE.Color('#4B4E5E'),
+        new THREE.Color('#5C5E6E'),
+        new THREE.Color('#2E303A'),
+        new THREE.Color('#6D4E40'),
+      ]
+    : [
+        new THREE.Color('#9A7D62'),
+        new THREE.Color('#866D58'),
+        new THREE.Color('#AA8E74'),
+        new THREE.Color('#78726C'),
+        new THREE.Color('#92806A'),
+      ];
   const cobbleNeutral = new THREE.Color('#D4C6B6');
   const blendCobbleTint = (base: THREE.Color, x: number): THREE.Color => {
     if (!phaseProfile) return base.clone();
@@ -7751,10 +7796,40 @@ export async function buildSandboxWorld(
         }
       }
 
-      // Sculptural branching tree roots cascading cleanly out beneath front grass overhang lips (skipped in Volcanic basalt!)
+      // Sculptural branching tree roots cascading cleanly out beneath front grass overhang lips (replaced by basalt boulders & cliff outcrops in Volcanic!)
       const isCanopyBiome = phaseProfile.biomeId === 'canopy_glade';
       if (isMagmaBiome) {
-        // No roots hanging from molten basalt rock walls
+        // Chunky lava-rim basalt boulders visibly framing lower cliff flanks & gap corners (below playable floor!)
+        if (models.volcanic_boulder) {
+          const bSlots = Math.max(2, Math.floor(spanW / 1.85));
+          for (let bi = 0; bi < bSlots; bi++) {
+            const bx = sx0 + 0.24 + ((bi + (bi % 2) * 0.14) / Math.max(1, bSlots - 0.5)) * Math.max(0.2, spanW - 0.48);
+            const by = -0.82 + hashUnit(spanSeed, bi, 301) * 0.38;
+            const bz = floorFrontBaseZ + 0.12 + hashUnit(spanSeed, bi, 303) * 0.26;
+            const bs = 0.48 + hashUnit(spanSeed, bi, 305) * 0.36;
+            batcher.add(
+              'volcanic_boulder',
+              composeMatrix(bx, by, bz, (hashUnit(spanSeed, bi, 307) - 0.5) * 0.14, hashUnit(spanSeed, bi, 309) * Math.PI * 2, (hashUnit(spanSeed, bi, 311) - 0.5) * 0.14, bs, bs * (0.82 + hashUnit(spanSeed, bi, 313) * 0.24), bs),
+              { castShadow: false, receiveShadow: true },
+            );
+          }
+        }
+        // Asymmetric sculpted multi-chunk rock outcrops emerging organically off mid/upper cliff flanks
+        if (models.volcanic_cliff_outcrop && spanW >= 2.1) {
+          const oCount = spanW >= 4.2 ? 2 : 1;
+          for (let oi = 0; oi < oCount; oi++) {
+            const sideShift = oi % 2 === 0 ? -0.34 : 0.32;
+            const ox = clamp(sx0 + ((oi + 0.5) / oCount) * spanW + sideShift * (spanW * 0.22), sx0 + 0.45, sx1 - 0.45);
+            const oy = floorTopY - (oi % 2 === 0 ? 0.52 : 0.94) - hashUnit(spanSeed, oi, 323) * 0.24;
+            const oz = floorFrontBaseZ + evalCliffBellyOffset(ox, oy, cliffTopRef, spanSeed, 'floor') - 0.11;
+            const os = 0.68 + hashUnit(spanSeed, oi, 325) * 0.36;
+            batcher.add(
+              'volcanic_cliff_outcrop',
+              composeMatrix(ox, oy, oz, (hashUnit(spanSeed, oi, 326) - 0.5) * 0.12, (hashUnit(spanSeed, oi, 327) - 0.5) * 0.28, (hashUnit(spanSeed, oi, 329) - 0.5) * 0.14, os * 1.12, os * 0.92, os),
+              { castShadow: false, receiveShadow: true },
+            );
+          }
+        }
       } else if (isCanopyBiome) {
         let rx = sx0 + 0.50;
         let ri = 0;
@@ -7874,6 +7949,24 @@ export async function buildSandboxWorld(
           c: new THREE.Color('#FFFFFF'),
         });
       }
+    }
+  }
+
+  // Extreme lower-front diorama framing boulders along the molten lava rim (strictly below playable lane!)
+  if (isMagmaBiome && models.volcanic_boulder) {
+    let fx = 1.4;
+    let fi = 0;
+    while (fx < worldW3d - 1.0) {
+      const fs = 0.85 + hashUnit(2026 + 419, fi, 1) * 0.52;
+      const fy = -1.85 + hashUnit(2026 + 419, fi, 2) * 0.30;
+      const fz = 1.65 + hashUnit(2026 + 419, fi, 3) * 0.40;
+      batcher.add(
+        'volcanic_boulder',
+        composeMatrix(fx, fy, fz, 0.06, hashUnit(2026 + 419, fi, 4) * Math.PI * 2, 0, fs, fs * 0.78, fs),
+        { castShadow: false, receiveShadow: true },
+      );
+      fx += 4.6 + hashUnit(2026 + 419, fi, 5) * 1.4;
+      fi++;
     }
   }
 

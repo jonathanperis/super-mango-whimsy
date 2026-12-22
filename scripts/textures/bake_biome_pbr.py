@@ -324,59 +324,52 @@ def _periodic_voronoi_edges(
 
 
 def bake_magma_basalt() -> None:
-    print("[bake] Baking World 2 Magma Basalt Depths seamless 512x512 WebP PBR kit...")
+    print("[bake] Baking World 2 Magma Basalt Depths seamless 512x512 WebP PBR kit (V3 sculpted slate)...")
     yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
     u_grid = xx / float(SIZE)
     v_grid = yy / float(SIZE)
 
-    # 1. Chiseled basalt slab cap with warm scorched terracotta rim dust & subtle cracks
-    warp_cap = _periodic_fbm(SIZE, 2101, ((12.0, 0.55), (30.0, 0.45)))
-    micro_stone = _periodic_fbm(SIZE, 2111, ((1.3, 0.55), (4.2, 0.30), (12.0, 0.15)))
-    scorch_macro = _periodic_fbm(SIZE, 2117, ((22.0, 0.55), (56.0, 0.45)))
+    # 1. Broad hand-sculpted cool charcoal-slate flagstone cap (3x3 soft beveled slabs, zero busy 9x9 mud web!)
+    warp_cap = _periodic_fbm(SIZE, 2101, ((10.0, 0.55), (24.0, 0.45)))
+    dimple_clay = _periodic_fbm(SIZE, 2107, ((5.5, 0.60), (13.0, 0.40)))
+    micro_stone = _periodic_fbm(SIZE, 2111, ((1.4, 0.55), (4.0, 0.30), (10.0, 0.15)))
+    ash_macro = _periodic_fbm(SIZE, 2117, ((18.0, 0.55), (44.0, 0.45)))
 
-    edge_major, cell_id, _ = _periodic_voronoi_edges(SIZE, 5, 5, 2123, warp_cap, 0.085)
-    edge_minor, _, _ = _periodic_voronoi_edges(SIZE, 9, 9, 2129, warp_cap, 0.06)
+    edge_major, cell_id, _ = _periodic_voronoi_edges(SIZE, 3, 3, 2123, warp_cap, 0.065)
 
-    crack_major = _smoothstep(0.015, 0.105, edge_major)
-    crack_minor = _smoothstep(0.008, 0.055, edge_minor)
-    bevel_top = _smoothstep(0.02, 0.24, edge_major) ** 0.72
-    facet_tilt = 0.88 + 0.22 * (cell_id - 0.5)
+    cleft = _smoothstep(0.008, 0.065, edge_major)
+    bevel_top = _smoothstep(0.015, 0.22, edge_major) ** 0.62
+    facet_tilt = 0.90 + 0.18 * (cell_id - 0.5)
 
     cap_h = np.clip(
-        (0.24 + 0.52 * bevel_top * facet_tilt) * (0.72 + 0.28 * crack_minor)
-        + 0.14 * (micro_stone - 0.5)
-        + 0.06 * (scorch_macro - 0.5),
+        (0.32 + 0.50 * bevel_top * facet_tilt)
+        + 0.10 * (dimple_clay - 0.5)
+        + 0.07 * (micro_stone - 0.5),
         0.0,
         1.0,
     )
-    cap_h *= (0.35 + 0.65 * crack_major)
+    cap_h *= (0.48 + 0.52 * cleft)
     ch_lo, ch_hi = float(np.percentile(cap_h, 1.0)), float(np.percentile(cap_h, 99.0))
     cap_hn = np.clip((cap_h - ch_lo) / max(ch_hi - ch_lo, 1e-6), 0.0, 1.0)
 
-    # Keep albedo mid-value charcoal (#4A4852..#666270) + warm terracotta dust (#8C5238) so lighting never crushes to black
-    c_crev = _hex_to_rgb("#352826")
-    c_basalt_lo = _hex_to_rgb("#4A4852")
-    c_basalt_mid = _hex_to_rgb("#5A5662")
-    c_basalt_hi = _hex_to_rgb("#6C6775")
-    c_dust = _hex_to_rgb("#8C5238")
-    c_ember_hint = _hex_to_rgb("#A84E24")
+    # Pure cool charcoal-slate palette (0% brown mud smear -> crisp golden sunset rim contrast!)
+    c_crev = _hex_to_rgb("#2C2E38")
+    c_basalt_lo = _hex_to_rgb("#4C505E")
+    c_basalt_mid = _hex_to_rgb("#626678")
+    c_basalt_hi = _hex_to_rgb("#7E8396")
+    c_cool_ash = _hex_to_rgb("#888D9E")
 
     cap_alb = _lerp_rgb(c_basalt_lo, c_basalt_mid, _smoothstep(0.18, 0.62, cap_hn))
-    cap_alb = _lerp_rgb(cap_alb, c_basalt_hi, _smoothstep(0.62, 0.95, cap_hn) * (0.55 + 0.45 * cell_id))
-    # Subtle warm terracotta scorched ash settled across tops and seams
-    dust_mask = _smoothstep(0.38, 0.78, scorch_macro) * (0.45 + 0.55 * (1.0 - crack_minor))
-    cap_alb = _lerp_rgb(cap_alb, c_dust, dust_mask * 0.48)
-    # Darken major crevices with a tiny hint of warm soot
-    cap_alb = _lerp_rgb(c_crev, cap_alb, _smoothstep(0.0, 0.55, crack_major))
-    # Hint of warm terracotta glow inside the deepest narrow fractures (shader adds real live magma glow)
-    deep_seam = (1.0 - _smoothstep(0.0, 0.14, crack_major)) * _smoothstep(0.45, 0.85, scorch_macro)
-    cap_alb = _lerp_rgb(cap_alb, c_ember_hint, deep_seam * 0.42)
-    cap_alb *= (0.93 + 0.14 * micro_stone)[..., None]
+    cap_alb = _lerp_rgb(cap_alb, c_basalt_hi, _smoothstep(0.60, 0.95, cap_hn) * (0.55 + 0.45 * cell_id))
+    ash_mask = _smoothstep(0.45, 0.82, ash_macro) * _smoothstep(0.25, 0.78, cap_hn)
+    cap_alb = _lerp_rgb(cap_alb, c_cool_ash, ash_mask * 0.28)
+    cap_alb = _lerp_rgb(c_crev, cap_alb, _smoothstep(0.0, 0.52, cleft))
+    cap_alb *= (0.94 + 0.12 * micro_stone)[..., None]
     cap_alb = np.clip(cap_alb, 0.0, 1.0)
 
-    cap_nrm = _height_to_opengl_normal(cap_hn, strength=6.6)
-    # Chiseled satin stone crowns (0.58-0.68) vs matte dusty seams (0.86-0.94)
-    cap_rough = np.clip(0.92 - 0.30 * cap_hn + 0.06 * dust_mask + 0.04 * (micro_stone - 0.5), 0.56, 0.95)
+    cap_nrm = _height_to_opengl_normal(cap_hn, strength=5.6)
+    # Tactile matte clay slate (0.60-0.90)
+    cap_rough = np.clip(0.88 - 0.26 * cap_hn + 0.04 * ash_mask + 0.03 * (micro_stone - 0.5), 0.60, 0.90)
 
     for name, arr, q, m in [
         ("basalt_cap_albedo.webp", cap_alb, 84, "RGB"),
@@ -387,48 +380,42 @@ def bake_magma_basalt() -> None:
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode=m)
         print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
 
-    # 2. Vertical fractured basalt cliff wall (staggered angular columnar plates + horizontal scorched shelves)
-    warp_wall = _periodic_fbm(SIZE, 2203, ((11.0, 0.55), (28.0, 0.45)))
-    fine_wall = _periodic_fbm(SIZE, 2209, ((1.5, 0.55), (5.0, 0.30), (13.0, 0.15)))
-    band_noise = _periodic_fbm(SIZE, 2213, ((16.0, 0.50), (40.0, 0.50)))
+    # 2. Vertical sculpted basalt cliff wall (broad 4x3 staggered rock blocks + sharp stepped geological shelves)
+    warp_wall = _periodic_fbm(SIZE, 2203, ((10.0, 0.55), (24.0, 0.45)))
+    fine_wall = _periodic_fbm(SIZE, 2209, ((1.5, 0.55), (4.5, 0.30), (11.0, 0.15)))
 
-    # Angular columnar Voronoi blocks stretched slightly vertically for dramatic cliff facets
-    e_col, c_col, _ = _periodic_voronoi_edges(SIZE, 6, 4, 2221, warp_wall, 0.075)
-    col_mask = _smoothstep(0.015, 0.125, e_col)
-    col_bevel = _smoothstep(0.03, 0.28, e_col) ** 0.65
+    e_col, c_col, _ = _periodic_voronoi_edges(SIZE, 4, 3, 2221, warp_wall, 0.068)
+    col_mask = _smoothstep(0.012, 0.115, e_col)
+    col_bevel = _smoothstep(0.025, 0.26, e_col) ** 0.60
 
-    # Horizontal geological strata ridges so terrain shader bands read crisp and sculpted
-    strata_wave = 0.5 + 0.5 * np.sin((v_grid * 6.0 + (warp_wall - 0.5) * 0.65) * 2.0 * np.pi)
-    strata_step = _smoothstep(0.28, 0.72, strata_wave)
+    # Sharp stepped horizontal geological strata shelves (4 bold strata cycles)
+    strata_wave = 0.5 + 0.5 * np.sin((v_grid * 4.0 + (warp_wall - 0.5) * 0.48) * 2.0 * np.pi)
+    strata_step = _smoothstep(0.36, 0.64, strata_wave)
 
     wall_h = np.clip(
-        (0.22 + 0.48 * col_bevel * (0.86 + 0.28 * (c_col - 0.5)))
-        + 0.18 * strata_step
-        + 0.14 * (fine_wall - 0.5),
+        (0.24 + 0.44 * col_bevel * (0.86 + 0.26 * (c_col - 0.5)))
+        + 0.26 * strata_step
+        + 0.10 * (fine_wall - 0.5),
         0.0,
         1.0,
     )
-    wall_h *= (0.28 + 0.72 * col_mask)
+    wall_h *= (0.34 + 0.66 * col_mask)
     wh_lo, wh_hi = float(np.percentile(wall_h, 1.0)), float(np.percentile(wall_h, 99.0))
     wall_hn = np.clip((wall_h - wh_lo) / max(wh_hi - wh_lo, 1e-6), 0.0, 1.0)
 
-    # Neutral-warm bright mid-charcoal cliff albedo so vertex strata tints multiply cleanly without crushing dark!
-    cw_crev = _hex_to_rgb("#483834")
-    cw_lo = _hex_to_rgb("#78727E")
-    cw_mid = _hex_to_rgb("#96909E")
-    cw_hi = _hex_to_rgb("#B4AEC0")
-    cw_ochre = _hex_to_rgb("#C48A62")
+    # Clean neutral-cool bright slate so dioramaScene 4-stop uniforms paint razor-sharp slate vs terracotta strata!
+    cw_crev = _hex_to_rgb("#3B3D48")
+    cw_lo = _hex_to_rgb("#7E8292")
+    cw_mid = _hex_to_rgb("#9DA2B4")
+    cw_hi = _hex_to_rgb("#BDC2D4")
 
-    w_alb = _lerp_rgb(cw_lo, cw_mid, _smoothstep(0.15, 0.62, wall_hn))
+    w_alb = _lerp_rgb(cw_lo, cw_mid, _smoothstep(0.16, 0.60, wall_hn))
     w_alb = _lerp_rgb(w_alb, cw_hi, _smoothstep(0.58, 0.94, wall_hn) * (0.5 + 0.5 * c_col))
-    # Subtle warm terracotta/ochre veins along horizontal bands
-    ochre_mask = _smoothstep(0.45, 0.85, strata_step) * _smoothstep(0.35, 0.75, band_noise)
-    w_alb = _lerp_rgb(w_alb, cw_ochre, ochre_mask * 0.42)
-    w_alb = _lerp_rgb(cw_crev, w_alb, _smoothstep(0.0, 0.48, col_mask))
-    w_alb *= (0.92 + 0.16 * fine_wall)[..., None]
+    w_alb = _lerp_rgb(cw_crev, w_alb, _smoothstep(0.0, 0.46, col_mask))
+    w_alb *= (0.93 + 0.14 * fine_wall)[..., None]
     w_alb = np.clip(w_alb, 0.0, 1.0)
 
-    wall_nrm = _height_to_opengl_normal(wall_hn, strength=6.8)
+    wall_nrm = _height_to_opengl_normal(wall_hn, strength=6.6)
     for name, arr, q in [
         ("basalt_cliff_albedo.webp", w_alb, 84),
         ("basalt_cliff_normal.webp", wall_nrm, 94),

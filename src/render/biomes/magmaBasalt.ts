@@ -1,5 +1,5 @@
 /**
- * Procedural Sculpted-Clay Biome Kit: World 2 — Magma Basalt Depths
+ * Procedural Sculpted-Clay Biome Kit: World 3 — Magma Basalt Depths
  *
  * Zero extra WebGLPrograms: all geometry binds existing `backdrop-clay-v1` /
  * `clay-diorama-v1` / built-in `MeshBasicMaterial` with baked vertex AO +
@@ -581,7 +581,7 @@ export function buildBasaltRuneArchProto(
 }
 
 /**
- * 6B. Forged Basalt & Iron Curved Axe Arch (replaces wooden axe_gantry/axe_cantilever in World 2).
+ * 6B. Forged Basalt & Iron Curved Axe Arch (replaces wooden axe_gantry/axe_cantilever in World 3).
  * Origin matches buildAxeGantryProto(): local (0,0,0) at pivot height (world z=-0.44),
  * piers descend to y=-2.65 at x=+-1.02, forged iron axle projects along +Z centered at (0,0,0.30).
  */
@@ -813,10 +813,16 @@ export function buildMagmaBasaltPlatformGeo(w3: number, h3: number): THREE.Buffe
   }
   const topOffY = h3 * 0.22;
   topSlab.translate(0, topOffY, 0);
-  const topPainted = paintVertexGradient(topSlab, 0xb89684, 0xede0d6);
+  const topPainted = paintVertexGradient(topSlab, 0xbec4d4, 0xeef2fa);
   assignWorldPlanarUv(topPainted, topOffY);
   parts.push(topPainted);
   topSlab.dispose();
+
+  // Warm terracotta-rust under-lip collar tucked right beneath top slate slab (matches hero terrain!)
+  const collar = new THREE.BoxGeometry(w3 * 0.96, Math.max(0.08, h3 * 0.18), depth * 0.94);
+  collar.translate(0, h3 * 0.02, 0);
+  parts.push(paintVertexGradient(collar, 0x8f4628, 0xb85e36));
+  collar.dispose();
 
   // Tapered craggy volcanic rock underside hanging beneath the slab
   const under = new THREE.BoxGeometry(w3 * 0.88, Math.max(0.32, h3 * 0.88), depth * 0.84, Math.max(2, Math.round(w3 * 2)), 2, 2);
@@ -834,7 +840,7 @@ export function buildMagmaBasaltPlatformGeo(w3: number, h3: number): THREE.Buffe
   }
   const underOffY = -h3 * 0.28;
   under.translate(0, underOffY, 0);
-  const underPainted = paintVertexGradient(under, 0x8a7e90, 0xb8aab6);
+  const underPainted = paintVertexGradient(under, 0x747888, 0x9ea4b6);
   assignWorldPlanarUv(underPainted, underOffY);
   parts.push(underPainted);
   under.dispose();
@@ -846,6 +852,109 @@ export function buildMagmaBasaltPlatformGeo(w3: number, h3: number): THREE.Buffe
   vein.dispose();
 
   return mergeSafe(parts);
+}
+
+/**
+ * 8B. Chunky Faceted Dark Charcoal Volcanic Boulder Cluster (lava-rim & foreground framing!).
+ */
+export function buildVolcanicBoulderProto(
+  textures: MagmaTextureSet,
+  _windUniform: { value: number },
+): MagmaProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+  const specs: Array<[number, number, number, number, number, number]> = [
+    [0.0, 0.28, 0.0, 0.62, 0.52, 0.54],
+    [-0.44, 0.19, 0.16, 0.42, 0.36, 0.38],
+    [0.42, 0.17, -0.10, 0.38, 0.32, 0.36],
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const [cx, cy, cz, rx, ry, rz] = specs[i];
+    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    const gp = g.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < gp.count; k++) {
+      let x = gp.getX(k);
+      let y = gp.getY(k);
+      let z = gp.getZ(k);
+      const ridge = 1 + 0.12 * Math.sin(x * 3.8 + i * 1.9) * Math.cos(z * 3.4 - i * 1.1);
+      // Slight flat lower seat so boulders sit solidly in molten lava
+      const yFlat = y < -0.25 ? y * 0.72 : y;
+      x *= rx * ridge;
+      y = yFlat * ry * (0.94 + 0.08 * Math.sin(x * 2.5));
+      z *= rz * ridge;
+      gp.setXYZ(k, x + cx, y + cy, z + cz);
+    }
+    parts.push(paintVertexGradient(g, 0x363844, 0x6e7386, false));
+    g.dispose();
+  }
+  const geometry = mergeSafe(parts);
+  const material = createBackdropClayMaterial({
+    mode: 'mountain',
+    color: '#FFFFFF',
+    normalMap: textures.basaltCliffNormal || null,
+    normalScale: 0.55,
+    wrap: 0.46,
+    shadowTint: '#2E1E24',
+    shadowTintStrength: 0.24,
+    rimColor: '#FFBC72',
+    rimStrength: 0.44,
+    bottomBounceColor: '#FF6B14',
+    bottomBounceStrength: 0.34,
+    envFill: 0.28,
+  });
+  return { geometry, material };
+}
+
+/**
+ * 8C. Organic Multi-Chunk Sculpted Basalt Cliff Outcrop (zero rectangular "mailbox" shelves!).
+ */
+export function buildVolcanicCliffOutcropProto(
+  textures: MagmaTextureSet,
+  _windUniform: { value: number },
+): MagmaProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+  const chunks: Array<[number, number, number, number, number, number, number, number]> = [
+    [0.0, 0.04, 0.04, 0.52, 0.30, 0.34, 0.12, -0.08],
+    [-0.36, -0.08, 0.06, 0.34, 0.24, 0.26, -0.18, 0.16],
+    [0.34, -0.05, 0.02, 0.30, 0.21, 0.24, 0.22, 0.14],
+    [0.04, -0.18, 0.10, 0.24, 0.18, 0.20, -0.08, -0.14],
+  ];
+  for (let i = 0; i < chunks.length; i++) {
+    const [cx, cy, cz, rx, ry, rz, rotZ, rotX] = chunks[i];
+    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    const gp = g.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < gp.count; k++) {
+      let x = gp.getX(k);
+      let y = gp.getY(k);
+      let z = gp.getZ(k);
+      const ridge = 1 + 0.16 * Math.sin(x * 3.4 + i * 2.1) * Math.cos(y * 3.8 - z * 2.7);
+      x *= rx * ridge;
+      y *= ry * (y > 0.2 ? 0.72 : 1.05) * ridge;
+      z *= rz * ridge;
+      gp.setXYZ(k, x, y, z);
+    }
+    g.rotateZ(rotZ);
+    g.rotateX(rotX);
+    g.translate(cx, cy, cz);
+    parts.push(paintVertexGradient(g, i === 3 ? 0x723a24 : 0x3e3c4a, i === 3 ? 0x9c4e2e : 0x6c6878, false));
+    g.dispose();
+  }
+
+  const geometry = mergeSafe(parts);
+  const material = createBackdropClayMaterial({
+    mode: 'mountain',
+    color: '#FFFFFF',
+    normalMap: textures.basaltCliffNormal || null,
+    normalScale: 0.55,
+    wrap: 0.48,
+    shadowTint: '#3A1F20',
+    shadowTintStrength: 0.22,
+    rimColor: '#FFC076',
+    rimStrength: 0.44,
+    bottomBounceColor: '#FF6B14',
+    bottomBounceStrength: 0.28,
+    envFill: 0.30,
+  });
+  return { geometry, material };
 }
 
 let _cachedUpdraftTex: THREE.CanvasTexture | THREE.DataTexture | null = null;

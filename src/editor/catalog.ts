@@ -2282,8 +2282,8 @@ export const STARTER_TEMPLATES: readonly StarterTemplate[] = [
     lighting: 'sunny',
     level: {
       id: 'custom_canopy_glade_hollow',
-      world: 1,
-      phaseCode: '1-B',
+      world: 2,
+      phaseCode: '2-1',
       difficulty: 2,
       defaultLighting: 'sunny',
       biome: 'canopy_glade',
@@ -2393,8 +2393,8 @@ export const STARTER_TEMPLATES: readonly StarterTemplate[] = [
     lighting: 'alpenglow_sunset',
     level: {
       id: 'custom_magma_basalt_caldera',
-      world: 2,
-      phaseCode: '2-1',
+      world: 3,
+      phaseCode: '3-1',
       difficulty: 3,
       defaultLighting: 'alpenglow_sunset',
       biome: 'magma_basalt',

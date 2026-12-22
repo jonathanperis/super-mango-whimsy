@@ -54,7 +54,9 @@ import {
   buildThermalUpdraftMesh,
   buildVolcanicAxeArchProto,
   buildVolcanicBasaltRidgeProto,
+  buildVolcanicBoulderProto,
   buildVolcanicCalderaPeakProto,
+  buildVolcanicCliffOutcropProto,
 } from '../src/render/biomes/magmaBasalt';
 import { HURT_TIME, MangoPlayer } from '../src/gameplay/player';
 
@@ -178,6 +180,12 @@ describe('Phase 0 Multi-World Foundation', () => {
     }
     expect(BIOME_THEMES.sunpetal_meadow.audio.bgmStems.length).toBe(3);
     expect(BIOME_THEMES.canopy_glade.audio.bgmStems).toEqual(['bgm_canopy_glade']);
+    expect(BIOME_THEMES.sunpetal_meadow.worldNumber).toBe(1);
+    expect(BIOME_THEMES.canopy_glade.worldNumber).toBe(2);
+    expect(BIOME_THEMES.magma_basalt.worldNumber).toBe(3);
+    expect(BIOME_THEMES.cloudspire_skyway.worldNumber).toBe(4);
+    expect(BIOME_THEMES.obsidian_keep.worldNumber).toBe(5);
+    expect(BIOME_THEMES.frostbite_glacier.worldNumber).toBe(6);
 
     expect(resolveLevelBiomeId(null)).toBe('sunpetal_meadow');
     expect(resolveLevelBiomeId({ biome: 'magma_basalt' })).toBe('magma_basalt');
@@ -381,6 +389,8 @@ describe('Phase 0 Multi-World Foundation', () => {
     const tpl = STARTER_TEMPLATES.find((t) => t.id === 'canopy_glade_hollow');
     expect(tpl).toBeDefined();
     expect(tpl!.level.biome).toBe('canopy_glade');
+    expect(tpl!.level.world).toBe(2);
+    expect(tpl!.level.phaseCode).toBe('2-1');
 
     const physics = PhysicsWorld.createSync(tpl!.level);
     const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
@@ -466,6 +476,8 @@ describe('Phase 0 Multi-World Foundation', () => {
     const tpl = STARTER_TEMPLATES.find((t) => t.id === 'magma_basalt_caldera');
     expect(tpl).toBeDefined();
     expect(tpl!.level.biome).toBe('magma_basalt');
+    expect(tpl!.level.world).toBe(3);
+    expect(tpl!.level.phaseCode).toBe('3-1');
     expect(tpl!.level.fluid).toBe('lava');
     expect(tpl!.level.floor_gaps.length).toBe(10);
 
@@ -498,6 +510,8 @@ describe('Phase 0 Multi-World Foundation', () => {
       buildCharredStumpProto({}, windU),
       buildBasaltRuneArchProto({}, windU),
       buildVolcanicAxeArchProto({}, windU),
+      buildVolcanicBoulderProto({}, windU),
+      buildVolcanicCliffOutcropProto({}, windU),
       buildScorchedTuftProto(windU),
     ];
     for (const pair of pairs) {
