@@ -33,8 +33,11 @@ import {
 import { createWaterMesh, createValleyRiverMesh } from './waterShader';
 import {
   buildCanopyArchTreeProto,
+  buildCanopyCreepingRootProto,
   buildCanopyDistantGroveProto,
+  buildCanopyForegroundFernProto,
   buildCanopyGnarledRootGeo,
+  buildCanopyMossBoulderProto,
   buildCanopyOverstoryBoughProto,
   buildCanopyRimLeafPetalGeo,
   buildCanopyUnderstoryRidgeProto,
@@ -2994,6 +2997,7 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
       let wzP = p.z + p.nz * belly;
 
       const isMagmaCliff = phaseProfile?.biomeId === 'magma_basalt';
+      const isCanopyCliff = phaseProfile?.biomeId === 'canopy_glade';
       if (kind === 'floor') {
         if (isMagmaCliff) {
           // Bold tapered basalt pedestal narrowing toward lava + deep lip undercut + 2 protruding rock ledges + angular crags
@@ -3007,6 +3011,19 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           const cragRib = 0.055 * (1.0 - Math.abs(Math.sin(p.x * 2.1 + wyP * 0.9 + seed)));
           const relief = lipCut + ledgeA + ledgeB + cragRib;
           wxP += p.nx * relief * 0.55;
+          wzP += p.nz * relief;
+        } else if (isCanopyCliff) {
+          // Sculpted forest riverbank cliffs: gentle stream-flank taper + rich humus undercut + 2 undulating soil/rock shelves
+          const flankTaper = smoothstep(0.12, 0.96, fY) * 0.16;
+          if (Math.abs(p.nx) > 0.30) {
+            wxP -= p.nx * flankTaper;
+          }
+          const lipCut = -0.085 * (1.0 - smoothstep(0.04, 0.25, depth));
+          const ledgeA = 0.085 * Math.exp(-Math.pow((depth - 0.62) / 0.24, 2));
+          const ledgeB = 0.105 * Math.exp(-Math.pow((depth - 1.45) / 0.30, 2));
+          const soilRib = 0.036 * Math.sin(p.x * 1.9 + wyP * 0.8 + seed);
+          const relief = lipCut + ledgeA + ledgeB + soilRib;
+          wxP += p.nx * relief * 0.52;
           wzP += p.nz * relief;
         } else {
           // Gentle rounded flare at lower boulder skirt (y < -1.35) to nestle into bottom riverbed cobbles
@@ -3030,6 +3047,11 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           const facet = 0.042 * (1.0 - Math.abs(Math.sin(p.x * 2.4 - wyP * 1.1 + seed)));
           wxP += p.nx * (stepLedge + facet) * 0.68;
           wzP += p.nz * (stepLedge + facet) * 0.72;
+        } else if (isCanopyCliff) {
+          const stepShelf = 0.048 * Math.sin(hFrac * Math.PI * 3.5);
+          const soilRib = 0.028 * Math.cos(p.x * 2.1 - wyP * 1.0 + seed);
+          wxP += p.nx * (stepShelf + soilRib) * 0.62;
+          wzP += p.nz * (stepShelf + soilRib) * 0.64;
         }
       } else if (kind === 'pillar') {
         // Sculpted stacked-monolith rock ribs recessed strictly behind PILLAR_VISUAL_FRONT_Z (+0.12)
@@ -3057,6 +3079,11 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           const spireFacet = 0.045 * (1.0 - Math.abs(Math.sin(p.x * 2.3 + wyP * 1.3 + seed)));
           wxP += p.nx * (spireStep + spireFacet) * 0.62;
           wzP += p.nz * (spireStep + spireFacet) * 0.58;
+        } else if (isCanopyCliff) {
+          const spireStep = 0.048 * Math.sin(hFrac * Math.PI * 3.5);
+          const spireRib = 0.028 * Math.cos(p.x * 2.1 - wyP * 1.0 + seed);
+          wxP += p.nx * (spireStep + spireRib) * 0.58;
+          wzP += p.nz * (spireStep + spireRib) * 0.54;
         }
       } else if (kind === 'rear') {
         // Sloping organic hillside embankment descending cleanly down to gorge apron
@@ -3080,7 +3107,6 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
       uvs[vIdx * 2 + 1] = wyP * uvScale;
 
       // Humus dark crease under grass lip + organic depth shade + rock stone tone on pillars/spires
-      const isCanopyCliff = phaseProfile?.biomeId === 'canopy_glade';
       const neckAO = lerp(isCanopyCliff ? 0.68 : 0.58, 0.98, smoothstep(0.02, 0.24, depth));
       const deepShade = lerp(1.0, 0.82, smoothstep(0.62, 1.0, fY));
       const microTone = 0.97 + 0.04 * Math.sin(wxP * 1.7 + wyP * 2.3 + seed);
@@ -6593,23 +6619,23 @@ function enqueuePanoramicBackdrop(
     const mistCenterX = worldW3d * 0.5;
     const nearMist = createValleyMistPlane({
       width: mistSpanW,
-      height: 7.8,
+      height: 9.8,
       centerX: mistCenterX,
-      centerY: -1.1,
-      z: -8.2,
+      centerY: -1.85,
+      z: -10.4,
       colorHex: phaseProfile.mistNear,
-      opacity: 0.28,
+      opacity: 0.10,
       driftSpeed: 0.12,
       tier: 'near',
     });
     const farMist = createValleyMistPlane({
       width: mistSpanW + 12.0,
-      height: 8.8,
+      height: 9.2,
       centerX: mistCenterX,
-      centerY: -0.6,
-      z: -15.2,
+      centerY: -0.95,
+      z: -15.6,
       colorHex: phaseProfile.mistFar,
-      opacity: 0.38,
+      opacity: 0.24,
       driftSpeed: 0.08,
       tier: 'far',
     });
@@ -6619,9 +6645,9 @@ function enqueuePanoramicBackdrop(
 
     createVolumetricSunShafts(parent, worldW3d, disposables, mistMaterials, {
       colorHex: phaseProfile.sunShaft,
-      opacity: phaseProfile.sunShaftOpacity,
-      yCenter: 3.35,
-      zMin: -7.8,
+      opacity: phaseProfile.sunShaftOpacity * 0.82,
+      yCenter: 4.45,
+      zMin: -8.8,
       zSpan: 5.8,
     });
     return;
@@ -7563,11 +7589,15 @@ export async function buildSandboxWorld(
   enhancePropPrototype(models.story_lantern_glow, textures);
 
   const isMagmaBiome = phaseProfile.biomeId === 'magma_basalt';
-  if (phaseProfile.biomeId === 'canopy_glade') {
+  const isCanopyBiomeGlobal = phaseProfile.biomeId === 'canopy_glade';
+  if (isCanopyBiomeGlobal) {
     models.canopy_arch_tree = buildCanopyArchTreeProto(textures, windUniform);
     models.canopy_overstory_bough = buildCanopyOverstoryBoughProto(textures, windUniform);
     models.canopy_distant_grove = buildCanopyDistantGroveProto(textures);
     models.canopy_understory_ridge = buildCanopyUnderstoryRidgeProto(textures);
+    models.canopy_moss_boulder = buildCanopyMossBoulderProto(textures);
+    models.canopy_creeping_root = buildCanopyCreepingRootProto(textures);
+    models.canopy_fern_cluster = buildCanopyForegroundFernProto(windUniform);
   }
   if (isMagmaBiome) {
     const wrapProto = (pair: MagmaProtoPair, name: string): THREE.Group => {
@@ -7622,21 +7652,21 @@ export async function buildSandboxWorld(
   const canopyRimLeafItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const canopyMossLedgeItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const canopyLeafUpperTints = [
-    new THREE.Color('#F4FFC2'),
-    new THREE.Color('#DCFA90'),
-    new THREE.Color('#C2F072'),
-    new THREE.Color('#A8E25E'),
+    new THREE.Color('#ECFFA8'),
+    new THREE.Color('#C8F472'),
+    new THREE.Color('#9EE054'),
+    new THREE.Color('#78C842'),
   ];
   const canopyLeafLowerTints = [
-    new THREE.Color('#9AD856'),
-    new THREE.Color('#82C646'),
-    new THREE.Color('#6CB43C'),
-    new THREE.Color('#8ED252'),
+    new THREE.Color('#64B438'),
+    new THREE.Color('#4C9A2E'),
+    new THREE.Color('#78C646'),
+    new THREE.Color('#3D8628'),
   ];
   const canopyMossTints = [
-    new THREE.Color('#88A262'),
-    new THREE.Color('#768E54'),
-    new THREE.Color('#94AC6E'),
+    new THREE.Color('#74C446'),
+    new THREE.Color('#5CA838'),
+    new THREE.Color('#8CE058'),
   ];
   const cribItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const buttressItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
@@ -7650,13 +7680,21 @@ export async function buildSandboxWorld(
         new THREE.Color('#2E303A'),
         new THREE.Color('#6D4E40'),
       ]
-    : [
-        new THREE.Color('#9A7D62'),
-        new THREE.Color('#866D58'),
-        new THREE.Color('#AA8E74'),
-        new THREE.Color('#78726C'),
-        new THREE.Color('#92806A'),
-      ];
+    : isCanopyBiomeGlobal
+      ? [
+          new THREE.Color('#626A62'),
+          new THREE.Color('#7B7466'),
+          new THREE.Color('#526254'),
+          new THREE.Color('#8D806C'),
+          new THREE.Color('#4C584D'),
+        ]
+      : [
+          new THREE.Color('#9A7D62'),
+          new THREE.Color('#866D58'),
+          new THREE.Color('#AA8E74'),
+          new THREE.Color('#78726C'),
+          new THREE.Color('#92806A'),
+        ];
   const cobbleNeutral = new THREE.Color('#D4C6B6');
   const blendCobbleTint = (base: THREE.Color, x: number): THREE.Color => {
     if (!phaseProfile) return base.clone();
@@ -7831,22 +7869,53 @@ export async function buildSandboxWorld(
           }
         }
       } else if (isCanopyBiome) {
-        let rx = sx0 + 0.50;
+        // Chunky moss-capped woodland boulders framing lower cliff flanks & stream corners (below playable lane!)
+        if (models.canopy_moss_boulder) {
+          const bSlots = Math.max(2, Math.floor(spanW / 2.2));
+          for (let bi = 0; bi < bSlots; bi++) {
+            const bx = sx0 + 0.28 + ((bi + (bi % 2) * 0.14) / Math.max(1, bSlots - 0.5)) * Math.max(0.2, spanW - 0.56);
+            const by = -0.82 + hashUnit(spanSeed, bi, 401) * 0.38;
+            const bz = floorFrontBaseZ + 0.10 + hashUnit(spanSeed, bi, 403) * 0.24;
+            const bs = 0.46 + hashUnit(spanSeed, bi, 405) * 0.32;
+            batcher.add(
+              'canopy_moss_boulder',
+              composeMatrix(bx, by, bz, (hashUnit(spanSeed, bi, 407) - 0.5) * 0.12, hashUnit(spanSeed, bi, 409) * Math.PI * 2, (hashUnit(spanSeed, bi, 411) - 0.5) * 0.12, bs, bs * (0.82 + hashUnit(spanSeed, bi, 413) * 0.20), bs),
+              { castShadow: false, receiveShadow: true },
+            );
+          }
+        }
+        // Iconic diagonal moss-wrapped creeping roots sweeping organically across forest cliffs
+        if (models.canopy_creeping_root && spanW >= 2.2) {
+          const cCount = spanW >= 5.2 ? 2 : 1;
+          for (let ci = 0; ci < cCount; ci++) {
+            const ox = clamp(sx0 + ((ci + 0.5) / cCount) * spanW + (hashUnit(spanSeed, ci, 421) - 0.5) * 0.75, sx0 + 0.85, sx1 - 0.85);
+            const oy = floorTopY - 0.50 - hashUnit(spanSeed, ci, 423) * 0.24;
+            const oz = floorFrontBaseZ + evalCliffBellyOffset(ox, oy, cliffTopRef, spanSeed, 'floor') + 0.040;
+            const cs = 0.78 + hashUnit(spanSeed, ci, 425) * 0.28;
+            batcher.add(
+              'canopy_creeping_root',
+              composeMatrix(ox, oy, oz, (hashUnit(spanSeed, ci, 427) - 0.5) * 0.08, (hashUnit(spanSeed, ci, 429) - 0.5) * 0.18, (ci % 2 === 0 ? 0.0 : 0.14) + (hashUnit(spanSeed, ci, 431) - 0.5) * 0.18, cs, cs, cs),
+              { castShadow: false, receiveShadow: true },
+            );
+          }
+        }
+        // Sparse delicate hair-roots under turf lip (toned down from repetitive spider-legs!)
+        let rx = sx0 + 0.90;
         let ri = 0;
-        while (rx <= sx1 - 0.45) {
-          if (ri === 0 || hashUnit(spanSeed, ri, 71) >= 0.18) {
-            const ry = floorTopY - 0.10 - hashUnit(spanSeed, ri, 77) * 0.14;
-            const rz = floorFrontBaseZ + evalCliffBellyOffset(rx, ry, cliffTopRef, spanSeed, 'floor') + 0.052;
-            const rs = 0.72 + hashUnit(spanSeed, ri, 79) * 0.76;
-            const useGnarled = hashUnit(spanSeed, ri, 81) >= 0.46;
+        while (rx <= sx1 - 0.75) {
+          if (hashUnit(spanSeed, ri, 71) >= 0.28) {
+            const ry = floorTopY - 0.10 - hashUnit(spanSeed, ri, 77) * 0.10;
+            const rz = floorFrontBaseZ + evalCliffBellyOffset(rx, ry, cliffTopRef, spanSeed, 'floor') + 0.044;
+            const rs = 0.65 + hashUnit(spanSeed, ri, 79) * 0.47;
+            const useGnarled = hashUnit(spanSeed, ri, 81) >= 0.42;
             const rootEntry = {
               m: composeMatrix(
                 rx,
                 ry,
                 rz,
                 0.04 + (hashUnit(spanSeed, ri, 85) - 0.5) * 0.08,
-                (hashUnit(spanSeed, ri, 83) - 0.5) * 0.68,
-                (hashUnit(spanSeed, ri, 89) - 0.5) * 0.44,
+                (hashUnit(spanSeed, ri, 83) - 0.5) * 0.64,
+                (hashUnit(spanSeed, ri, 89) - 0.5) * 0.40,
                 rs,
                 rs,
                 rs
@@ -7856,7 +7925,7 @@ export async function buildSandboxWorld(
             if (useGnarled) canopyGnarledRootItems.push(rootEntry);
             else rootItems.push(rootEntry);
           }
-          rx += 1.15 + hashUnit(spanSeed, ri, 73) * 1.25;
+          rx += 2.35 + hashUnit(spanSeed, ri, 73) * 1.55;
           ri++;
         }
       } else {
@@ -7877,42 +7946,44 @@ export async function buildSandboxWorld(
       }
 
       if (isCanopyBiome) {
-        // 2 staggered overlapping tiers of chunky 3D sculpted leaf-scale petals with organic spacing & scale
-        let lx = sx0 + 0.12;
+        // 2 staggered overlapping tiers of chunky 3D sculpted leaf-scale petals with organic spacing, scale & undulation
+        let lx = sx0 + 0.10;
         let li = 0;
-        const maxLx = sx1 - 0.10;
+        const maxLx = sx1 - 0.08;
         while (lx <= maxLx) {
-          const stepVar = 0.20 + hashUnit(spanSeed, li, 121) * 0.09;
-          const sc = 0.78 + hashUnit(spanSeed, li, 123) * 0.50;
+          const stepVar = 0.17 + hashUnit(spanSeed, li, 121) * 0.11;
+          const sc = 0.68 + hashUnit(spanSeed, li, 123) * 0.66;
+          const waveY = Math.sin(lx * 2.1) * 0.018;
           const upTintIdx = Math.floor(hashUnit(spanSeed, li, 135) * canopyLeafUpperTints.length);
           canopyRimLeafItems.push({
             m: composeMatrix(
               lx,
-              floorTopY - 0.042 + (hashUnit(spanSeed, li, 125) - 0.5) * 0.024,
-              floorCapOuterZ + 0.056 + (hashUnit(spanSeed, li, 127) - 0.5) * 0.016,
-              -0.22 + hashUnit(spanSeed, li, 129) * 0.16,
-              (hashUnit(spanSeed, li, 131) - 0.5) * 0.48,
-              (hashUnit(spanSeed, li, 133) - 0.5) * 0.44,
+              floorTopY - 0.042 + waveY + (hashUnit(spanSeed, li, 125) - 0.5) * 0.028,
+              floorCapOuterZ + 0.054 + (hashUnit(spanSeed, li, 127) - 0.5) * 0.020,
+              -0.28 + hashUnit(spanSeed, li, 129) * 0.24,
+              (hashUnit(spanSeed, li, 131) - 0.5) * 1.24,
+              (hashUnit(spanSeed, li, 133) - 0.5) * 1.08,
               sc,
-              sc * (0.90 + hashUnit(spanSeed, li, 134) * 0.20),
+              sc * (0.86 + hashUnit(spanSeed, li, 134) * 0.28),
               sc
             ),
             c: canopyLeafUpperTints[upTintIdx],
           });
-          const lxLow = lx + stepVar * (0.42 + hashUnit(spanSeed, li, 137) * 0.18);
+          const lxLow = lx + stepVar * (0.40 + hashUnit(spanSeed, li, 137) * 0.22);
           if (lxLow <= maxLx) {
-            const scLow = 0.78 + hashUnit(spanSeed, li, 139) * 0.48;
+            const scLow = 0.68 + hashUnit(spanSeed, li, 139) * 0.62;
+            const waveYLow = Math.sin(lxLow * 2.1 + 0.8) * 0.018;
             const lowTintIdx = Math.floor(hashUnit(spanSeed, li, 140) * canopyLeafLowerTints.length);
             canopyRimLeafItems.push({
               m: composeMatrix(
                 lxLow,
-                floorTopY - 0.126 + (hashUnit(spanSeed, li, 141) - 0.5) * 0.026,
-                floorCapOuterZ + 0.036 + (hashUnit(spanSeed, li, 143) - 0.5) * 0.016,
-                -0.22 + hashUnit(spanSeed, li, 145) * 0.16,
-                (hashUnit(spanSeed, li, 147) - 0.5) * 0.48,
-                (hashUnit(spanSeed, li, 149) - 0.5) * 0.44,
+                floorTopY - 0.128 + waveYLow + (hashUnit(spanSeed, li, 141) - 0.5) * 0.030,
+                floorCapOuterZ + 0.034 + (hashUnit(spanSeed, li, 143) - 0.5) * 0.020,
+                -0.26 + hashUnit(spanSeed, li, 145) * 0.22,
+                (hashUnit(spanSeed, li, 147) - 0.5) * 1.24,
+                (hashUnit(spanSeed, li, 149) - 0.5) * 1.08,
                 scLow,
-                scLow * (0.90 + hashUnit(spanSeed, li, 150) * 0.20),
+                scLow * (0.86 + hashUnit(spanSeed, li, 150) * 0.28),
                 scLow
               ),
               c: canopyLeafLowerTints[lowTintIdx],
@@ -7921,16 +7992,16 @@ export async function buildSandboxWorld(
           lx += stepVar;
           li++;
         }
-        // Sparse tucked moss-draped strata rock shelves embedded flush into soil seams
-        const mossSlots = Math.max(1, Math.floor(spanW / 3.1));
+        // Lush moss-draped strata rock shelves embedded flush into soil seams
+        const mossSlots = Math.max(1, Math.floor(spanW / 2.8));
         for (let mi = 0; mi < mossSlots; mi++) {
-          if (hashUnit(spanSeed, mi, 152) < 0.25) continue;
-          const mx = clamp(sx0 + 0.60 + ((mi + 0.5) / mossSlots) * Math.max(0.2, spanW - 1.2) + (hashUnit(spanSeed, mi, 151) - 0.5) * 0.65, sx0 + 0.48, sx1 - 0.48);
-          const my = -0.30 + hashUnit(spanSeed, mi, 153) * 0.44;
-          const mz = floorFrontBaseZ + evalCliffBellyOffset(mx, my, cliffTopRef, spanSeed, 'floor') - 0.006;
-          const ms = 0.78 + hashUnit(spanSeed, mi, 155) * 0.32;
+          if (hashUnit(spanSeed, mi, 152) < 0.20) continue;
+          const mx = clamp(sx0 + 0.58 + ((mi + 0.5) / mossSlots) * Math.max(0.2, spanW - 1.16) + (hashUnit(spanSeed, mi, 151) - 0.5) * 0.65, sx0 + 0.48, sx1 - 0.48);
+          const my = -0.32 + hashUnit(spanSeed, mi, 153) * 0.42;
+          const mz = floorFrontBaseZ + evalCliffBellyOffset(mx, my, cliffTopRef, spanSeed, 'floor') + 0.075;
+          const ms = 0.82 + hashUnit(spanSeed, mi, 155) * 0.30;
           canopyMossLedgeItems.push({
-            m: composeMatrix(mx, my, mz, 0.02, (hashUnit(spanSeed, mi, 157) - 0.5) * 0.16, (hashUnit(spanSeed, mi, 159) - 0.5) * 0.28, ms * 1.15, ms * 0.88, ms * 0.78),
+            m: composeMatrix(mx, my, mz, 0.02, (hashUnit(spanSeed, mi, 157) - 0.5) * 0.16, (hashUnit(spanSeed, mi, 159) - 0.5) * 0.26, ms * 1.14, ms * 0.92, ms * 0.84),
             c: canopyMossTints[Math.floor(hashUnit(spanSeed, mi, 160) * canopyMossTints.length)],
           });
         }
@@ -7967,6 +8038,41 @@ export async function buildSandboxWorld(
       );
       fx += 4.6 + hashUnit(2026 + 419, fi, 5) * 1.4;
       fi++;
+    }
+  }
+  // Extreme lower-front forest framing boulders & arching emerald fern clusters (strictly below floorTopY!)
+  if (isCanopyBiomeGlobal) {
+    if (models.canopy_moss_boulder) {
+      let fx = 1.2;
+      let fi = 0;
+      while (fx < worldW3d - 0.8) {
+        const fs = 0.78 + hashUnit(2026 + 509, fi, 1) * 0.46;
+        const fy = -1.82 + hashUnit(2026 + 509, fi, 2) * 0.28;
+        const fz = 1.62 + hashUnit(2026 + 509, fi, 3) * 0.40;
+        batcher.add(
+          'canopy_moss_boulder',
+          composeMatrix(fx, fy, fz, 0.06, hashUnit(2026 + 509, fi, 4) * Math.PI * 2, 0, fs, fs * 0.82, fs),
+          { castShadow: false, receiveShadow: true },
+        );
+        fx += 4.4 + hashUnit(2026 + 509, fi, 5) * 1.5;
+        fi++;
+      }
+    }
+    if (models.canopy_fern_cluster) {
+      let fx = 0.8;
+      let fi = 0;
+      while (fx < worldW3d - 0.6) {
+        const fs = 0.72 + hashUnit(2026 + 523, fi, 1) * 0.24;
+        const fy = -1.08 + hashUnit(2026 + 523, fi, 2) * 0.22;
+        const fz = 1.18 + hashUnit(2026 + 523, fi, 3) * 0.20;
+        batcher.add(
+          'canopy_fern_cluster',
+          composeMatrix(fx, fy, fz, 0.08 + hashUnit(2026 + 523, fi, 4) * 0.08, (hashUnit(2026 + 523, fi, 5) - 0.5) * 0.36, (hashUnit(2026 + 523, fi, 6) - 0.5) * 0.14, fs, fs, fs),
+          { castShadow: false, receiveShadow: false },
+        );
+        fx += 3.6 + hashUnit(2026 + 523, fi, 7) * 2.2;
+        fi++;
+      }
     }
   }
 
@@ -8960,18 +9066,18 @@ export async function buildSandboxWorld(
             c: knollButtressTint,
           });
         }
-        // Branching tree roots descending beneath front overhanging terrace turf lip (alternating gnarled knots in Canopy Glade, skipped in Volcanic!)
+        // Branching tree roots descending beneath front overhanging terrace turf lip (toned down + creeping roots in Canopy Glade, skipped in Volcanic!)
         const isCanopyPlat = phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf';
-        const rootCount = isMagmaBiome ? 0 : isCanopyPlat ? Math.max(2, Math.round(tw * 1.05)) : tw >= 3 ? 2 : 1;
+        const rootCount = isMagmaBiome ? 0 : isCanopyPlat ? (tw >= 3 ? 2 : 1) : tw >= 3 ? 2 : 1;
         for (let ri = 0; ri < rootCount; ri++) {
           const rawRx = rootCount === 1 ? platMidX - 0.18 : lerp(platX0 + 0.55, platX1 - 0.55, ri / Math.max(1, rootCount - 1));
           const rx = isCanopyPlat
             ? clamp(rawRx + (hashUnit(platSeed, ri, 17) - 0.5) * 0.24, platX0 + 0.55, platX1 - 0.55)
             : rawRx;
-          const ry = isCanopyPlat ? platTopY - 0.10 - hashUnit(platSeed, ri, 18) * 0.12 : platTopY - 0.14;
-          const rz = platFrontBaseZ + evalCliffBellyOffset(rx, ry, platCliffTop, platSeed, cliffKind) + 0.052;
+          const ry = isCanopyPlat ? platTopY - 0.10 - hashUnit(platSeed, ri, 18) * 0.10 : platTopY - 0.14;
+          const rz = platFrontBaseZ + evalCliffBellyOffset(rx, ry, platCliffTop, platSeed, cliffKind) + 0.044;
           const rs = isCanopyPlat
-            ? 0.76 + hashUnit(platSeed, ri, 19) * 0.58
+            ? 0.65 + hashUnit(platSeed, ri, 19) * 0.41
             : (platBiome === 3 ? 1.18 : 1.02) + hashUnit(platSeed, ri, 19) * 0.22;
           const entry = {
             m: composeMatrix(
@@ -8979,8 +9085,8 @@ export async function buildSandboxWorld(
               ry,
               rz,
               0.04,
-              isCanopyPlat ? (hashUnit(platSeed, ri, 23) - 0.5) * 0.64 : (ri % 2 === 0 ? 0.14 : -0.14) + (hashUnit(platSeed, ri, 23) - 0.5) * 0.20,
-              isCanopyPlat ? (hashUnit(platSeed, ri, 25) - 0.5) * 0.36 : ri % 2 === 0 ? 0.06 : -0.06,
+              isCanopyPlat ? (hashUnit(platSeed, ri, 23) - 0.5) * 0.60 : (ri % 2 === 0 ? 0.14 : -0.14) + (hashUnit(platSeed, ri, 23) - 0.5) * 0.20,
+              isCanopyPlat ? (hashUnit(platSeed, ri, 25) - 0.5) * 0.34 : ri % 2 === 0 ? 0.06 : -0.06,
               rs,
               rs,
               rs
@@ -8989,6 +9095,21 @@ export async function buildSandboxWorld(
           };
           if (isCanopyPlat && hashUnit(platSeed, ri, 29) >= 0.45) canopyGnarledRootItems.push(entry);
           else rootItems.push(entry);
+        }
+        // Diagonal creeping moss-wrapped root hugging tall/wide canopy terraces (strictly clear of ladders & 1-tile mounds!)
+        if (isCanopyPlat && models.canopy_creeping_root && tw >= 2 && th >= 2) {
+          const rx = platMidX + (hashUnit(platSeed, 0, 441) - 0.5) * 0.22;
+          const nearLadder = (level.ladders || []).some((l) => Math.abs(wx(Number(l.x)) - rx) < 0.72);
+          if (!nearLadder) {
+            const ry = lerp(floorTopY + 0.28, platTopY - 0.44, 0.48);
+            const rz = platFrontBaseZ + evalCliffBellyOffset(rx, ry, platCliffTop, platSeed, cliffKind) + 0.020;
+            const cs = Math.min(0.88, 0.54 + tw * 0.09);
+            batcher.add(
+              'canopy_creeping_root',
+              composeMatrix(rx, ry, rz, 0.04, (hashUnit(platSeed, 0, 443) - 0.5) * 0.16, (hashUnit(platSeed, 0, 445) - 0.5) * 0.16, cs, cs, cs),
+              { castShadow: false, receiveShadow: true },
+            );
+          }
         }
       }
 
@@ -9042,37 +9163,39 @@ export async function buildSandboxWorld(
       let li = 0;
       const maxLx = platX1 - 0.08;
       while (lx <= maxLx) {
-        const stepVar = 0.20 + hashUnit(platSeed, li, 161) * 0.09;
-        const sc = 0.78 + hashUnit(platSeed, li, 163) * 0.46;
+        const stepVar = 0.17 + hashUnit(platSeed, li, 161) * 0.11;
+        const sc = 0.68 + hashUnit(platSeed, li, 163) * 0.62;
+        const waveY = Math.sin(lx * 2.1) * 0.016;
         const upTintIdx = Math.floor(hashUnit(platSeed, li, 175) * canopyLeafUpperTints.length);
         canopyRimLeafItems.push({
           m: composeMatrix(
             lx,
-            platTopY - 0.042 + (hashUnit(platSeed, li, 165) - 0.5) * 0.022,
-            upperZBase + (hashUnit(platSeed, li, 167) - 0.5) * 0.014,
-            -0.22 + hashUnit(platSeed, li, 169) * 0.16,
-            (hashUnit(platSeed, li, 171) - 0.5) * 0.46,
-            (hashUnit(platSeed, li, 173) - 0.5) * 0.42,
+            platTopY - 0.042 + waveY + (hashUnit(platSeed, li, 165) - 0.5) * 0.026,
+            upperZBase + (hashUnit(platSeed, li, 167) - 0.5) * 0.018,
+            -0.28 + hashUnit(platSeed, li, 169) * 0.24,
+            (hashUnit(platSeed, li, 171) - 0.5) * 1.18,
+            (hashUnit(platSeed, li, 173) - 0.5) * 1.02,
             sc,
-            sc * (0.90 + hashUnit(platSeed, li, 174) * 0.20),
+            sc * (0.86 + hashUnit(platSeed, li, 174) * 0.28),
             sc
           ),
           c: canopyLeafUpperTints[upTintIdx],
         });
-        const lxLow = lx + stepVar * (0.42 + hashUnit(platSeed, li, 177) * 0.18);
+        const lxLow = lx + stepVar * (0.40 + hashUnit(platSeed, li, 177) * 0.22);
         if (lxLow <= maxLx) {
-          const scLow = 0.78 + hashUnit(platSeed, li, 179) * 0.44;
+          const scLow = 0.68 + hashUnit(platSeed, li, 179) * 0.58;
+          const waveYLow = Math.sin(lxLow * 2.1 + 0.8) * 0.016;
           const lowTintIdx = Math.floor(hashUnit(platSeed, li, 180) * canopyLeafLowerTints.length);
           canopyRimLeafItems.push({
             m: composeMatrix(
               lxLow,
-              platTopY - 0.124 + (hashUnit(platSeed, li, 181) - 0.5) * 0.024,
-              lowerZBase + (hashUnit(platSeed, li, 183) - 0.5) * 0.014,
-              -0.22 + hashUnit(platSeed, li, 185) * 0.16,
-              (hashUnit(platSeed, li, 187) - 0.5) * 0.46,
-              (hashUnit(platSeed, li, 189) - 0.5) * 0.42,
+              platTopY - 0.126 + waveYLow + (hashUnit(platSeed, li, 181) - 0.5) * 0.028,
+              lowerZBase + (hashUnit(platSeed, li, 183) - 0.5) * 0.018,
+              -0.26 + hashUnit(platSeed, li, 185) * 0.22,
+              (hashUnit(platSeed, li, 187) - 0.5) * 1.18,
+              (hashUnit(platSeed, li, 189) - 0.5) * 1.02,
               scLow,
-              scLow * (0.90 + hashUnit(platSeed, li, 190) * 0.20),
+              scLow * (0.86 + hashUnit(platSeed, li, 190) * 0.28),
               scLow
             ),
             c: canopyLeafLowerTints[lowTintIdx],
@@ -9095,15 +9218,15 @@ export async function buildSandboxWorld(
           }
         );
       }
-      if (isTerrace && tw >= 2) {
+      if (isTerrace && ((tw >= 2 && th >= 2) || tw >= 3)) {
         const mCount = tw >= 3 ? 2 : 1;
         for (let mi = 0; mi < mCount; mi++) {
           const mx = mCount === 1 ? platMidX + (hashUnit(platSeed, mi, 191) - 0.5) * 0.35 : lerp(platX0 + 0.55, platX1 - 0.55, mi);
           const my = lerp(floorTopY + 0.20, platTopY - 0.30, 0.45 + (hashUnit(platSeed, mi, 193) - 0.5) * 0.22);
-          const mz = platOwnFrontZ + evalCliffBellyOffset(mx, my, platCliffTop, platSeed, cliffKind) - 0.006;
-          const ms = 0.72 + hashUnit(platSeed, mi, 195) * 0.28;
+          const mz = platOwnFrontZ + evalCliffBellyOffset(mx, my, platCliffTop, platSeed, cliffKind) + 0.035;
+          const ms = 0.78 + hashUnit(platSeed, mi, 195) * 0.24;
           canopyMossLedgeItems.push({
-            m: composeMatrix(mx, my, mz, 0.02, (hashUnit(platSeed, mi, 197) - 0.5) * 0.16, (hashUnit(platSeed, mi, 199) - 0.5) * 0.24, ms * 1.10, ms * 0.85, ms * 0.76),
+            m: composeMatrix(mx, my, mz, 0.02, (hashUnit(platSeed, mi, 197) - 0.5) * 0.16, (hashUnit(platSeed, mi, 199) - 0.5) * 0.24, ms * 1.12, ms * 0.90, ms * 0.82),
             c: canopyMossTints[Math.floor(hashUnit(platSeed, mi, 201) * canopyMossTints.length)],
           });
         }

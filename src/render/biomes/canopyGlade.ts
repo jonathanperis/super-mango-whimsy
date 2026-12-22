@@ -1,5 +1,5 @@
 /**
- * Procedural Sculpted-Clay Biome Kit: World 1B — Canopy Glade
+ * Procedural Sculpted-Clay Biome Kit: World 2 — Canopy Glade
  *
  * Zero extra WebGLPrograms: all geometry binds existing `backdrop-clay-v1` /
  * `clay-diorama-v1` shader materials with baked vertex AO + seamless 512x512
@@ -675,71 +675,51 @@ export function buildCanopyGnarledRootGeo(): THREE.BufferGeometry {
  */
 export function buildCliffMossLedgeGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  // Recessed weathered clay-stone ledge backing tapered cleanly into -Z
-  const stoneSpecs: Array<[number, number, number, number, number, number]> = [
-    [-0.02, -0.038, -0.020, 0.36, 0.078, 0.145],
-    [0.21, -0.054, -0.028, 0.19, 0.060, 0.115],
+  // 3 chunky overlapping weathered woodland-slate outcrop rocks protruding clearly & tapering back into -Z
+  const stoneSpecs: Array<[number, number, number, number, number, number, number, number]> = [
+    [0.0, -0.065, 0.025, 0.44, 0.155, 0.22, 0.04, -0.04],
+    [-0.31, -0.095, 0.010, 0.29, 0.128, 0.19, -0.10, 0.06],
+    [0.32, -0.085, 0.005, 0.25, 0.120, 0.18, 0.12, 0.04],
   ];
   for (let i = 0; i < stoneSpecs.length; i++) {
-    const [sx, sy, sz, rx, ry, rz] = stoneSpecs[i];
-    const g = new THREE.SphereGeometry(1.0, 10, 7);
+    const [sx, sy, sz, rx, ry, rz, rotZ, rotX] = stoneSpecs[i];
+    const g = new THREE.DodecahedronGeometry(1.0, 1);
     const pos = g.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pos.count; k++) {
       let x = pos.getX(k);
       let y = pos.getY(k);
       let z = pos.getZ(k);
-      const rough = 1.0 + 0.10 * Math.sin(x * 4.4 + i * 2.3) * Math.cos(y * 5.2 - z * 3.1);
-      // Taper cleanly back into the cliff face along -Z
-      const backPinch = z < 0 ? 1.0 - 0.14 * (-z) : 1.0;
+      const rough = 1.0 + 0.11 * Math.sin(x * 3.8 + i * 2.1) * Math.cos(y * 4.4 - z * 3.2);
+      const backPinch = z < 0 ? 1.0 - 0.16 * (-z) : 1.0;
       x *= rx * rough * backPinch;
-      y *= (y < 0 ? ry * 0.92 : ry * 0.72) * rough;
-      z *= (z < 0 ? rz * 1.15 : rz * 0.85) * rough;
-      pos.setXYZ(k, x + sx, y + sy, z + sz);
+      y *= (y > 0.15 ? ry * 0.68 : ry * 1.06) * rough;
+      z *= (z < 0 ? rz * 1.25 : rz * 0.92) * rough;
+      pos.setXYZ(k, x, y, z);
     }
-    parts.push(paintVertexGradient(g, 0x8e7964, 0xb09b82));
+    g.rotateZ(rotZ);
+    g.rotateX(rotX);
+    g.translate(sx, sy, sz);
+    parts.push(paintVertexGradient(g, 0x5a625c, 0x989c90));
     g.dispose();
   }
 
-  // Asymmetric undulating velvety olive-moss apron + 4 uneven hanging scalloped tongues
-  const apron = new THREE.SphereGeometry(1.0, 12, 7);
-  const aPos = apron.attributes.position as THREE.BufferAttribute;
-  for (let k = 0; k < aPos.count; k++) {
-    let x = aPos.getX(k);
-    let y = aPos.getY(k);
-    let z = aPos.getZ(k);
-    const wave = 0.018 * Math.sin(x * 6.5 + 0.6) + 0.010 * Math.cos(x * 11.2);
-    x *= 0.30;
-    y = y * (y < 0 ? 0.048 : 0.042) + wave * (z > 0 ? 0.85 : 0.25) + 0.014;
-    z = (z < 0 ? z * 0.09 : z * 0.105) + 0.008;
-    aPos.setXYZ(k, x, y, z);
+  // Single continuous organically undulating velvet moss carpet draped snugly across the stone crowns
+  const carpet = new THREE.SphereGeometry(1.0, 16, 10);
+  const cPos = carpet.attributes.position as THREE.BufferAttribute;
+  for (let k = 0; k < cPos.count; k++) {
+    let x = cPos.getX(k);
+    let y = cPos.getY(k);
+    let z = cPos.getZ(k);
+    const lipWave = 0.028 * Math.sin(x * 5.2 + 0.4) + 0.016 * Math.cos(x * 8.5 - 0.6);
+    const frontBias = z > 0 ? 1.0 : 0.35;
+    x *= 0.56;
+    y = (y > 0 ? y * 0.088 : y * 0.072 - Math.max(0, lipWave) * frontBias) + 0.062 + lipWave * 0.45 * frontBias;
+    z = (z < 0 ? z * 0.14 : z * 0.17) + 0.028;
+    cPos.setXYZ(k, x, y, z);
   }
-  parts.push(paintVertexGradient(apron, 0x668e3c, 0xaad262));
-  apron.dispose();
+  parts.push(paintVertexGradient(carpet, 0x3c842a, 0x80ce48));
+  carpet.dispose();
 
-  const tongues: Array<[number, number, number, number, number, number]> = [
-    [-0.21, -0.025, 0.056, 0.072, 0.098, 0.048],
-    [-0.07, -0.040, 0.072, 0.082, 0.132, 0.054],
-    [0.09, -0.028, 0.068, 0.074, 0.105, 0.050],
-    [0.22, -0.036, 0.048, 0.062, 0.088, 0.044],
-  ];
-  for (let i = 0; i < tongues.length; i++) {
-    const [tx, ty, tz, sx, sy, sz] = tongues[i];
-    const g = new THREE.SphereGeometry(1.0, 9, 7);
-    const pos = g.attributes.position as THREE.BufferAttribute;
-    for (let k = 0; k < pos.count; k++) {
-      let x = pos.getX(k);
-      let y = pos.getY(k);
-      let z = pos.getZ(k);
-      const t = 0.5 - y * 0.5;
-      const taper = 0.58 + 0.55 * Math.sin(Math.pow(Math.max(0, Math.min(1, t)), 0.72) * Math.PI);
-      x *= sx * taper;
-      y *= sy;
-      z *= sz * (z > 0 ? 1.1 : 0.7);
-      pos.setXYZ(k, x + tx, y + ty, z + tz);
-    }
-    parts.push(paintVertexGradient(g, 0x668e3c, 0xaad262));
-    g.dispose();
-  }
   return mergeSafe(parts);
 }
 
@@ -959,7 +939,7 @@ export function buildCanopyLeafPlatformGeo(w3: number, h3: number): THREE.Buffer
   const halfW = Math.max(0.45, w3 * 0.5);
   const topY = h3 * 0.5;
 
-  // Braided warm bark root bowl tucked cleanly under the leaf crown
+  // Braided warm chocolate bark root bowl tucked cleanly under the leaf crown
   const barkSlab = new THREE.BoxGeometry(w3 * 0.90, h3 * 0.56, 0.72, 6, 3, 2);
   barkSlab.translate(0, -h3 * 0.16, 0);
   const bPos = barkSlab.attributes.position as THREE.BufferAttribute;
@@ -972,10 +952,10 @@ export function buildCanopyLeafPlatformGeo(w3: number, h3: number): THREE.Buffer
     const roundEnd = uX > 0.82 ? -0.05 * Math.pow((uX - 0.82) / 0.18, 2) : 0;
     bPos.setXYZ(i, px * bowl, py + Math.sin(px * 4.2) * 0.020 + roundEnd, pz * bowl);
   }
-  parts.push(paintVertexGradient(barkSlab, 0x452b18, 0x744d2e, 0x58a83c, 0.24));
+  parts.push(paintVertexGradient(barkSlab, 0x4d2e18, 0x865634, 0x58a83c, 0.24));
   barkSlab.dispose();
 
-  // Pillowy rounded mossy cushion top (beveled corners, zero harsh box edge!)
+  // Pillowy rounded mossy cushion top with explicit world-scale planar UVs & mottled leaf-scale tint
   const pad = new THREE.BoxGeometry(w3 * 1.02, 0.18, 0.90, 10, 3, 4);
   const pPos = pad.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pPos.count; i++) {
@@ -988,11 +968,59 @@ export function buildCanopyLeafPlatformGeo(w3: number, h3: number): THREE.Buffer
     const roundPinch = 1.0 - 0.08 * Math.pow(Math.abs(py) / 0.09, 2);
     px *= roundPinch;
     pz *= roundPinch;
-    py = py + topY - 0.05 - edgeDrop + (py > 0 ? 0.02 * Math.cos(nx * 1.4) : 0);
+    py = py + topY - 0.05 - edgeDrop + (py > 0 ? 0.022 * Math.cos(nx * 1.4) + 0.008 * Math.sin(px * 4.8) : 0);
     pPos.setXYZ(i, px, py, pz);
   }
-  parts.push(paintVertexGradient(pad, 0x357f26, 0x7ad948));
+  const padPainted = paintVertexGradient(pad, 0x3a8c28, 0x9ae856);
+  const pp = padPainted.attributes.position as THREE.BufferAttribute;
+  const pn = padPainted.attributes.normal as THREE.BufferAttribute;
+  const pc = padPainted.attributes.color as THREE.BufferAttribute;
+  const puv = new Float32Array(pp.count * 2);
+  for (let i = 0; i < pp.count; i++) {
+    const px = pp.getX(i);
+    const py = pp.getY(i);
+    const pz = pp.getZ(i);
+    const ny = pn.getY(i);
+    if (Math.abs(ny) > 0.5) {
+      puv[i * 2] = (px + w3 * 0.5) * 0.48;
+      puv[i * 2 + 1] = (pz + 0.45) * 0.72;
+    } else {
+      puv[i * 2] = (px + pz) * 0.48;
+      puv[i * 2 + 1] = (py - (topY - 0.05)) * 0.72;
+    }
+    const mottle = 0.88 + 0.14 * Math.sin(px * 5.2) * Math.cos(pz * 4.8);
+    pc.setXYZ(
+      i,
+      Math.min(1, pc.getX(i) * mottle),
+      Math.min(1, pc.getY(i) * (0.92 + (mottle - 0.88) * 1.1)),
+      Math.min(1, pc.getZ(i) * mottle * 0.96),
+    );
+  }
+  padPainted.setAttribute('uv', new THREE.BufferAttribute(puv, 2));
+  parts.push(padPainted);
   pad.dispose();
+
+  // Subtle low pillowy moss-clump accents tucked flush along top edges (handcrafted crown breakup, zero lip bumps)
+  const clumpCount = Math.max(2, Math.min(4, Math.round(w3 * 1.15)));
+  for (let ci = 0; ci < clumpCount; ci++) {
+    const f = clumpCount === 1 ? 0.5 : ci / (clumpCount - 1);
+    const cx = -halfW * 0.64 + f * halfW * 1.28 + (hashU(883, ci, 1) - 0.5) * 0.12;
+    const cz = (ci % 2 === 0 ? 1 : -1) * (0.24 + hashU(883, ci, 2) * 0.06);
+    const sx = 0.22 + hashU(883, ci, 3) * 0.12;
+    const sz = 0.14 + hashU(883, ci, 4) * 0.06;
+    const clump = buildSculptedLeafCluster(0.75, sx, 0.030, sz, 41.2 + ci * 3.7, 0.55);
+    clump.translate(cx, topY - 0.012, cz);
+    const clPainted = paintVertexGradient(clump, 0x3b8e29, 0x9ce85c);
+    const cp = clPainted.attributes.position as THREE.BufferAttribute;
+    const cuv = new Float32Array(cp.count * 2);
+    for (let k = 0; k < cp.count; k++) {
+      cuv[k * 2] = (cp.getX(k) + w3 * 0.5) * 0.48;
+      cuv[k * 2 + 1] = (cp.getZ(k) + 0.45) * 0.72;
+    }
+    clPainted.setAttribute('uv', new THREE.BufferAttribute(cuv, 2));
+    parts.push(clPainted);
+    clump.dispose();
+  }
 
   // 2 staggered rows of chunky rounded overlapping teardrop clay leaf-scales draping around the rim
   const petalBase = buildCanopyRimLeafPetalGeo();
@@ -1029,7 +1057,247 @@ export function buildCanopyLeafPlatformGeo(w3: number, h3: number): THREE.Buffer
 }
 
 /**
- * Populates World 1B Canopy Glade panoramic forest depth (replaces snowy alpine peaks & waterwheels).
+ * 3 rounded woodland slate boulders topped with plush velvet moss blankets (0 new WebGLPrograms).
+ */
+export function buildCanopyMossBoulderProto(textures: CanopyTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'CanopyMossBoulderProto';
+
+  const parts: THREE.BufferGeometry[] = [];
+  const specs: Array<[number, number, number, number, number, number]> = [
+    [0.0, 0.26, 0.0, 0.58, 0.48, 0.50],
+    [-0.42, 0.17, 0.14, 0.40, 0.33, 0.36],
+    [0.40, 0.15, -0.09, 0.36, 0.30, 0.34],
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const [cx, cy, cz, rx, ry, rz] = specs[i];
+    const rock = new THREE.DodecahedronGeometry(1.0, 1);
+    const rp = rock.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < rp.count; k++) {
+      let x = rp.getX(k);
+      let y = rp.getY(k);
+      let z = rp.getZ(k);
+      const ridge = 1.0 + 0.09 * Math.sin(x * 3.6 + i * 2.0) * Math.cos(z * 3.2 - i * 1.1);
+      const yFlat = y < -0.22 ? y * 0.68 : y;
+      x *= rx * ridge;
+      y = yFlat * ry * (0.95 + 0.06 * Math.sin(x * 2.4));
+      z *= rz * ridge;
+      rp.setXYZ(k, x + cx, y + cy, z + cz);
+    }
+    parts.push(paintVertexGradient(rock, 0x4e5650, 0x868f84));
+    rock.dispose();
+
+    // Draped plush velvet moss blanket seated cleanly across each boulder crown
+    const moss = new THREE.SphereGeometry(1.0, 12, 8);
+    const mp = moss.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < mp.count; k++) {
+      let x = mp.getX(k);
+      let y = mp.getY(k);
+      let z = mp.getZ(k);
+      const ang = Math.atan2(z, x);
+      const skirtDrop = 0.045 * Math.sin(ang * 4.0 + i * 1.7) + 0.025 * Math.cos(ang * 7.0);
+      x *= rx * 0.94;
+      z *= rz * 0.94;
+      y = (y > 0 ? y * ry * 0.42 : y * ry * 0.16 - skirtDrop) + ry * 0.56;
+      mp.setXYZ(k, x + cx, y + cy, z + cz);
+    }
+    parts.push(paintVertexGradient(moss, 0x3e8f2c, 0x96e854));
+    moss.dispose();
+  }
+
+  const mat = createBackdropClayMaterial({
+    mode: 'mountain',
+    color: '#FFFFFF',
+    normalMap: textures.canopyBarkNormal || textures.feltWoolNormal || null,
+    normalScale: 0.48,
+    wrap: 0.46,
+    shadowTint: '#36583E',
+    shadowTintStrength: 0.22,
+    rimColor: '#EAFA9E',
+    rimStrength: 0.36,
+    bottomBounceColor: '#58A842',
+    bottomBounceStrength: 0.22,
+    envFill: 0.34,
+  });
+  const mesh = new THREE.Mesh(mergeSafe(parts), mat);
+  mesh.name = 'CanopyMossBoulder';
+  group.add(mesh);
+  return group;
+}
+
+/**
+ * Iconic sweeping diagonal gnarled braided bark root wrapped in emerald moss cushions
+ * (matches Concept Sheet 1 hero diagonal cliff root!). Zero new WebGLPrograms.
+ */
+export function buildCanopyCreepingRootProto(textures: CanopyTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'CanopyCreepingRootProto';
+
+  const parts: THREE.BufferGeometry[] = [];
+  // Graceful sinuous S-curve root strictly inside y in [-0.46, +0.20] so it never breaches a terrace leaf rim
+  const mainCurvePts = [
+    new THREE.Vector3(-0.68, 0.16, 0.02),
+    new THREE.Vector3(-0.24, 0.08, 0.11),
+    new THREE.Vector3(0.14, -0.14, 0.12),
+    new THREE.Vector3(0.58, -0.32, 0.08),
+    new THREE.Vector3(0.86, -0.44, 0.01),
+  ];
+  const mainRoot = buildFlutedCurvedLimb(mainCurvePts, 0.092, 0.024, 16, 8, 0.13, 4, false);
+  parts.push(paintVertexGradient(mainRoot, 0x4c2e19, 0x8e5d38, 0x52aa36, 0.30));
+  mainRoot.dispose();
+
+  // Secondary root sweeping smoothly downward along the natural flow
+  const branchA = buildFlutedCurvedLimb(
+    [
+      new THREE.Vector3(-0.18, 0.06, 0.10),
+      new THREE.Vector3(-0.34, -0.12, 0.11),
+      new THREE.Vector3(-0.46, -0.34, 0.04),
+    ],
+    0.052,
+    0.016,
+    9,
+    6,
+    0.10,
+    3,
+    false,
+  );
+  parts.push(paintVertexGradient(branchA, 0x4c2e19, 0x845735, 0x52aa36, 0.28));
+  branchA.dispose();
+
+  // Trailing rootlet curving gently right-down
+  const branchB = buildFlutedCurvedLimb(
+    [
+      new THREE.Vector3(0.24, -0.16, 0.11),
+      new THREE.Vector3(0.48, -0.10, 0.10),
+      new THREE.Vector3(0.68, -0.22, 0.03),
+    ],
+    0.042,
+    0.014,
+    8,
+    6,
+    0.10,
+    3,
+    false,
+  );
+  parts.push(paintVertexGradient(branchB, 0x4c2e19, 0x845735, 0x52aa36, 0.28));
+  branchB.dispose();
+
+  // 3 flatter, softer moss cushions nestled flush along the upper curves of the root
+  const cushions: Array<[number, number, number, number, number, number, number]> = [
+    [-0.28, 0.12, 0.12, 0.22, 0.058, 0.10, -0.22],
+    [0.12, -0.09, 0.13, 0.20, 0.056, 0.10, -0.44],
+    [0.52, -0.28, 0.09, 0.16, 0.052, 0.09, -0.36],
+  ];
+  for (let i = 0; i < cushions.length; i++) {
+    const [mx, my, mz, sx, sy, sz, rz] = cushions[i];
+    const c = buildSculptedLeafCluster(0.75, sx, sy, sz, 51.4 + i * 3.1, 0.60);
+    c.rotateZ(rz);
+    c.translate(mx, my, mz);
+    parts.push(paintVertexGradient(c, 0x449830, 0x92e452));
+    c.dispose();
+  }
+
+  const mesh = new THREE.Mesh(mergeSafe(parts), makeBarkMat(textures, { value: 0 }));
+  mesh.name = 'CanopyCreepingRoot';
+  group.add(mesh);
+  return group;
+}
+
+/**
+ * Upright fan of 5 tall, gracefully arching botanical clay fern fronds growing upward (+Y)
+ * framing lower diorama corners & stream banks strictly below playable lane.
+ */
+export function buildCanopyForegroundFernProto(windUniform: { value: number }): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'CanopyForegroundFernProto';
+
+  const parts: THREE.BufferGeometry[] = [];
+  // Compact mossy root crown anchored at y=0
+  const crown = buildSculptedLeafCluster(0.18, 1.0, 0.48, 0.85, 63.1, 0.6);
+  crown.translate(0, 0.03, 0);
+  parts.push(paintVertexGradient(crown, 0x246a22, 0x56b43c));
+  crown.dispose();
+
+  const buildUprightFernFrondGeo = (len: number, width: number, archX: number, archZ: number, segs = 8): THREE.BufferGeometry => {
+    const frondParts: THREE.BufferGeometry[] = [];
+    // Tapered central rachis growing upward along +Y
+    const spine = new THREE.BoxGeometry(width * 0.11, len, 0.022, 1, segs, 1);
+    spine.translate(0, len * 0.5, 0);
+    const sp = spine.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < sp.count; i++) {
+      const y = sp.getY(i);
+      const t = Math.max(0, Math.min(1, y / len));
+      sp.setXYZ(i, sp.getX(i) * (1.0 - t * 0.68) + archX * t * t, y, sp.getZ(i) + archZ * t * t);
+    }
+    frondParts.push(paintVertexGradient(spine, 0x226a22, 0x72ca3c));
+    spine.dispose();
+
+    // 7 paired sculpted pinnae leaflets angled upward along the stem
+    const pairs = 7;
+    for (let pi = 0; pi < pairs; pi++) {
+      const t = 0.18 + (pi / pairs) * 0.74;
+      const env = Math.sin(Math.pow(t, 0.68) * Math.PI);
+      const leafL = width * (0.42 + 0.62 * env) * (1.0 - t * 0.22);
+      const leafW = (len / pairs) * (0.72 - t * 0.14);
+      const stemX = archX * t * t;
+      const stemY = t * len;
+      const stemZ = archZ * t * t;
+      for (const side of [-1, 1]) {
+        const pinna = buildLeafPadBlade(leafW * 0.88, leafL * 0.62, 0.03);
+        // Orient blade outward along +/-X and angled gracefully upward along +Y
+        pinna.rotateX(-Math.PI * 0.5);
+        pinna.rotateZ(side * -(Math.PI * 0.36 + t * 0.14));
+        pinna.rotateY(side * -0.18);
+        pinna.translate(stemX + side * 0.02, stemY, stemZ);
+        frondParts.push(paintVertexGradient(pinna, 0x226a22, 0x8ee84e));
+        pinna.dispose();
+      }
+    }
+    return mergeSafe(frondParts);
+  };
+
+  const fanSpecs: Array<[number, number, number, number]> = [
+    [-0.62, -0.18, 0.90, -0.09],
+    [-0.32, -0.10, 1.08, -0.05],
+    [0.02, 0.04, 1.18, 0.02],
+    [0.34, 0.12, 1.06, 0.06],
+    [0.64, 0.22, 0.88, 0.10],
+  ];
+  for (let i = 0; i < fanSpecs.length; i++) {
+    const [rz, ry, len, archX] = fanSpecs[i];
+    const rx = 0.14 + (i === 2 ? 0.02 : 0.06 + Math.abs(i - 2) * 0.02);
+    const frond = buildUprightFernFrondGeo(len, 0.38, archX, 0.12 + Math.abs(i - 2) * 0.03);
+    frond.rotateZ(rz);
+    frond.rotateY(ry);
+    frond.rotateX(rx);
+    frond.translate(0, 0.04, 0);
+    parts.push(frond);
+  }
+
+  const mat = createBackdropClayMaterial({
+    mode: 'tree',
+    color: '#FFFFFF',
+    wrap: 0.48,
+    shadowTint: '#265E32',
+    shadowTintStrength: 0.18,
+    rimColor: '#F4FFB2',
+    coolRimColor: '#8AE476',
+    rimStrength: 0.32,
+    rimPower: 2.0,
+    bottomBounceColor: '#54B438',
+    bottomBounceStrength: 0.14,
+    envFill: 0.36,
+    foliageSss: 0.75,
+    wind: { timeUniform: windUniform, height: 1.05, amp: 0.036, freq: 1.45 },
+  });
+  const mesh = new THREE.Mesh(mergeSafe(parts), mat);
+  mesh.name = 'CanopyForegroundFern';
+  group.add(mesh);
+  return group;
+}
+
+/**
+ * Populates World 2 Canopy Glade panoramic forest depth (replaces snowy alpine peaks & waterwheels).
  */
 export function enqueueCanopyGladeBackdrop(
   worldW3d: number,

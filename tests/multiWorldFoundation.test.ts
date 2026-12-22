@@ -36,9 +36,12 @@ import { EditorStore } from '../src/editor/state';
 import { STARTER_TEMPLATES } from '../src/editor/catalog';
 import {
   buildCanopyArchTreeProto,
+  buildCanopyCreepingRootProto,
   buildCanopyDistantGroveProto,
+  buildCanopyForegroundFernProto,
   buildCanopyGnarledRootGeo,
   buildCanopyLeafPlatformGeo,
+  buildCanopyMossBoulderProto,
   buildCanopyOverstoryBoughProto,
   buildCanopyRimLeafPetalGeo,
   buildCanopyUnderstoryRidgeProto,
@@ -423,6 +426,9 @@ describe('Phase 0 Multi-World Foundation', () => {
     const bough = buildCanopyOverstoryBoughProto({});
     const grove = buildCanopyDistantGroveProto({});
     const ridge = buildCanopyUnderstoryRidgeProto({});
+    const mossBoulder = buildCanopyMossBoulderProto({});
+    const creepingRoot = buildCanopyCreepingRootProto({});
+    const fgFern = buildCanopyForegroundFernProto({ value: 0 });
     const leafPlat = buildCanopyLeafPlatformGeo(3.0, 0.45);
     const rimPetal = buildCanopyRimLeafPetalGeo();
     const gnarledRoot = buildCanopyGnarledRootGeo();
@@ -431,6 +437,9 @@ describe('Phase 0 Multi-World Foundation', () => {
     assertFiniteGeo(bough);
     assertFiniteGeo(grove);
     assertFiniteGeo(ridge);
+    assertFiniteGeo(mossBoulder);
+    assertFiniteGeo(creepingRoot);
+    assertFiniteGeo(fgFern);
     assertFiniteGeo(leafPlat);
     assertFiniteGeo(rimPetal);
     assertFiniteGeo(gnarledRoot);
@@ -439,7 +448,7 @@ describe('Phase 0 Multi-World Foundation', () => {
     rimPetal.dispose();
     gnarledRoot.dispose();
     mossLedge.dispose();
-    for (const grp of [arch, bough, grove, ridge]) {
+    for (const grp of [arch, bough, grove, ridge, mossBoulder, creepingRoot, fgFern]) {
       grp.traverse((c: any) => {
         if (c.isMesh) {
           c.geometry?.dispose?.();

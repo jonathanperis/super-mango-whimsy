@@ -151,6 +151,8 @@ export class SandboxEntities {
   _heroPropsAtlasKeys: string[];
   _magmaBasaltCapTex: { albedo: THREE.Texture | null; normal: THREE.Texture | null };
   _magmaBasaltCapKeys: string[];
+  _canopyLeafNormalTex: THREE.Texture | null;
+  _canopyLeafNormalKey: string | null;
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -252,6 +254,8 @@ export class SandboxEntities {
     this._heroPropsAtlasKeys = [];
     this._magmaBasaltCapTex = { albedo: null, normal: null };
     this._magmaBasaltCapKeys = [];
+    this._canopyLeafNormalTex = null;
+    this._canopyLeafNormalKey = null;
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -594,6 +598,27 @@ export class SandboxEntities {
       ]);
       this._magmaBasaltCapTex = { albedo: albRes.texture, normal: nrmRes.texture };
       this._magmaBasaltCapKeys = [albRes.key, nrmRes.key];
+    }
+
+    if (
+      texLoader &&
+      !this._canopyLeafNormalKey &&
+      resolveLevelBiomeId(level) === 'canopy_glade' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const nrmRes = await sharedAssetVault.acquireTexture(
+        texLoader,
+        assetUrl('textures/canopy_leaf_normal.webp'),
+        {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        },
+      );
+      this._canopyLeafNormalTex = nrmRes.texture;
+      this._canopyLeafNormalKey = nrmRes.key;
     }
   }
 
@@ -1169,6 +1194,11 @@ export class SandboxEntities {
       this._magmaBasaltCapKeys = [];
     }
     this._magmaBasaltCapTex = { albedo: null, normal: null };
+    if (this._canopyLeafNormalKey) {
+      sharedAssetVault.releaseTexture(this._canopyLeafNormalKey);
+      this._canopyLeafNormalKey = null;
+    }
+    this._canopyLeafNormalTex = null;
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

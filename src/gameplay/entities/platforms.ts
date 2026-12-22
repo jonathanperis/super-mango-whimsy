@@ -1699,6 +1699,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
   });
 
   const isMagmaBiome = ctx._biomeTheme?.id === 'magma_basalt';
+  const isCanopyBiome = ctx._biomeTheme?.id === 'canopy_glade';
   const skirtClayMat = new THREE.MeshLambertMaterial({
     name: 'FloatIslandSkirtClay',
     color: 0xffffff,
@@ -1708,15 +1709,17 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       : {}),
     ...(isMagmaBiome && ctx._magmaBasaltCapTex?.normal
       ? { normalMap: ctx._magmaBasaltCapTex.normal, normalScale: new THREE.Vector2(0.85, 0.85) }
-      : {}),
+      : isCanopyBiome && ctx._canopyLeafNormalTex
+        ? { normalMap: ctx._canopyLeafNormalTex, normalScale: new THREE.Vector2(1.05, 1.05) }
+        : {}),
   });
   applyStylizedClayShading(skirtClayMat, {
     ...CLAY_PRESET_HAZARD,
     wrap: 0.42,
-    shadowTint: isMagmaBiome ? 0x562622 : 0x3b2a3e,
+    shadowTint: isMagmaBiome ? 0x562622 : isCanopyBiome ? 0x265430 : 0x3b2a3e,
     shadowTintStrength: 0.22,
     rimStrength: 0.26,
-    bottomBounceColor: isMagmaBiome ? 0xff6b14 : 0x74ce52,
+    bottomBounceColor: isMagmaBiome ? 0xff6b14 : isCanopyBiome ? 0x5bb842 : 0x74ce52,
     bottomBounceStrength: 0.16,
     specStrength: 0.08,
   });
