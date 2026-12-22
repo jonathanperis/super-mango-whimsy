@@ -35,6 +35,7 @@ import {
 } from '../level/coordinates';
 import type {
   AxeTrapData,
+  BiomeId,
   BirdData,
   BouncepadData,
   BridgeData,
@@ -51,9 +52,11 @@ import type {
   SecretStashData,
   SpiderData,
   SpikeBlockData,
+  SurfaceMaterialId,
   WonderBudData,
   WonderCoinData,
 } from '../level/types';
+import { SURFACE_PHYSICS, VALID_SURFACE_MATERIALS } from '../themes/registry';
 import { WORLD_1_PHASES, getWorld1Phase } from '../level/world1';
 
 export interface Rect2D {
@@ -590,6 +593,7 @@ export interface EntitySpec {
   label: string;
   shortLabel: string;
   category: EntityCategory;
+  biomeTag?: 'core' | BiomeId;
   hotkey?: string;
   accentColor: string;
   iconSvg: string;
@@ -842,6 +846,19 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
         ],
         help: 'Terraces block the foreground lane; pillars sit recessed for climbables.',
       },
+      {
+        path: 'material',
+        label: 'Surface Material',
+        type: 'select',
+        options: [
+          { value: '', label: 'Biome Default' },
+          ...VALID_SURFACE_MATERIALS.map((id: SurfaceMaterialId) => ({
+            value: id,
+            label: SURFACE_PHYSICS[id].label,
+          })),
+        ],
+        help: 'Optional physical & acoustic surface override (e.g. Glacier Ice, Cushion Cloud).',
+      },
     ],
   },
 
@@ -885,6 +902,19 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
           { value: 'terrace', label: 'Front Terrace (Solid Lane)' },
         ],
         help: 'Recessed pillars let Mango walk past in front and climb vines/ropes.',
+      },
+      {
+        path: 'material',
+        label: 'Surface Material',
+        type: 'select',
+        options: [
+          { value: '', label: 'Biome Default' },
+          ...VALID_SURFACE_MATERIALS.map((id: SurfaceMaterialId) => ({
+            value: id,
+            label: SURFACE_PHYSICS[id].label,
+          })),
+        ],
+        help: 'Optional physical & acoustic surface override (e.g. Glacier Ice, Cushion Cloud).',
       },
     ],
   },
@@ -1101,7 +1131,19 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
       const n = Math.max(1, Math.floor(Number(c.tile_count ?? 1)));
       return { x: Number(c.x ?? 0), y: Number(c.y ?? 172), w: VINE_W, h: (n - 1) * VINE_STEP + VINE_H };
     },
-    fields: CLIMBABLE_FIELDS,
+    fields: [
+      ...CLIMBABLE_FIELDS,
+      {
+        path: 'vine_type',
+        label: 'Vine Variant',
+        type: 'select',
+        options: [
+          { value: 'green', label: 'Lush Green (Meadow/Canopy)' },
+          { value: 'brown', label: 'Scorched Dry Brown (Volcanic)' },
+        ],
+        help: 'Tints vine_segment.glb for meadow/forest or volcanic themes without extra GLBs.',
+      },
+    ],
   },
 
   ladder: {
@@ -1754,6 +1796,7 @@ export interface StarterTemplate {
   name: string;
   tagline: string;
   lighting: LightingPreset;
+  biomeTag?: 'core' | BiomeId;
   level: LevelData;
 }
 
@@ -2251,6 +2294,7 @@ export interface ArchitecturalPrefab {
   id: string;
   name: string;
   description: string;
+  biomeTag?: 'core' | BiomeId;
   widthPx: number;
   accentColor: string;
   floor_gaps?: number[];

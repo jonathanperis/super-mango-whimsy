@@ -31,6 +31,7 @@ import type {
   LevelData,
   LevelPhysicsOverrides,
   LightingPreset,
+  PlacedPropData,
   PlatformData,
   Point2D,
   RailData,
@@ -39,7 +40,14 @@ import type {
   SpikeBlockData,
   WonderBudData,
   WonderCoinData,
+  ZoneData,
 } from './types';
+import {
+  getBiomeTheme,
+  isValidBiomeId,
+  isValidFluidKind,
+  isValidSurfaceMaterial,
+} from '../themes/registry';
 import { WORLD_1_PHASES } from './world1';
 
 export const EDITOR_LIBRARY_STORAGE_KEY = 'smw_editor_library_v1';
@@ -322,11 +330,64 @@ function normalizeBouncepadArray(
 }
 
 function normalizeClimbableArray(raw: unknown, maxX: number): ClimbableData[] {
-  return mapObjectArray(raw, (item) => ({
-    x: clampNum(item.x, -48, maxX + 48, 200),
-    y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
-    tile_count: clampInt(item.tile_count, 1, 64, 3),
-  }));
+  return mapObjectArray(raw, (item) => {
+    const entry: ClimbableData = {
+      x: clampNum(item.x, -48, maxX + 48, 200),
+      y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
+      tile_count: clampInt(item.tile_count, 1, 64, 3),
+    };
+    if (item.vine_type === 'brown' || Number(item.vine_type) === 1) {
+      entry.vine_type = 'brown';
+    } else if (item.vine_type === 'green') {
+      entry.vine_type = 'green';
+    }
+    return entry;
+  });
+}
+
+const VALID_ZONE_KINDS: readonly ZoneData['kind'][] = ['water', 'lava', 'cloud_abyss', 'wind', 'ice_chasm'];
+
+function normalizeZoneArray(raw: unknown, maxX: number): ZoneData[] {
+  return mapObjectArray(raw, (item) => {
+    const rawKind = typeof item.kind === 'string' ? item.kind.trim().toLowerCase() : '';
+    const kind: ZoneData['kind'] = (VALID_ZONE_KINDS as readonly string[]).includes(rawKind)
+      ? (rawKind as ZoneData['kind'])
+      : 'wind';
+    const entry: ZoneData = {
+      kind,
+      x: clampNum(item.x, -48, maxX + 48, 120),
+      y: clampNum(item.y, -100, GAME_H + 100, 80),
+      w: clampNum(item.w, 8, maxX + 96, 120),
+      h: clampNum(item.h, 8, GAME_H + 200, 120),
+    };
+    if (item.force_x !== undefined && item.force_x !== null) {
+      entry.force_x = clampNum(item.force_x, -1200, 1200, 0);
+    }
+    if (item.force_y !== undefined && item.force_y !== null) {
+      entry.force_y = clampNum(item.force_y, -1200, 1200, 0);
+    }
+    return entry;
+  });
+}
+
+function normalizePlacedPropArray(raw: unknown, maxX: number): PlacedPropData[] {
+  return mapObjectArray(raw, (item) => {
+    const entry: PlacedPropData = {
+      type: sanitizeString(item.type, 'prop', 64),
+      x: clampNum(item.x, -48, maxX + 48, 120),
+      y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y),
+    };
+    if (item.scale !== undefined && item.scale !== null) {
+      entry.scale = clampNum(item.scale, 0.25, 4.0, 1.0);
+    }
+    if (item.flip_x === true) {
+      entry.flip_x = true;
+    }
+    if (item.z_layer === 'fg' || item.z_layer === 'mid' || item.z_layer === 'bg') {
+      entry.z_layer = item.z_layer;
+    }
+    return entry;
+  });
 }
 
 function normalizeSpiderArray(raw: unknown, maxX: number): SpiderData[] {
@@ -520,6 +581,12 @@ export function normalizeLevelData(raw: unknown): LevelData {
         entry.surface = surf;
       }
     }
+    if (typeof item.material === 'string') {
+      const mat = item.material.trim().toLowerCase();
+      if (isValidSurfaceMaterial(mat)) {
+        entry.material = mat;
+      }
+    }
     return entry;
   });
 
@@ -654,9 +721,18 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const creatorSeal = isValidCreatorSeal(rawCreatorSeal) ? rawCreatorSeal : '';
   const creatorName = sanitizeString(raw.creatorName, '', 80);
 
+  const rawBiome = typeof raw.biome === 'string' ? raw.biome.trim().toLowerCase() : '';
+  const biome = isValidBiomeId(rawBiome) ? rawBiome : undefined;
+  const rawFluid = typeof raw.fluid === 'string' ? raw.fluid.trim().toLowerCase() : '';
+  const fluid = isValidFluidKind(rawFluid) ? rawFluid : undefined;
+  const zones = normalizeZoneArray(raw.zones, maxX);
+  const props = normalizePlacedPropArray(raw.props, maxX);
+
   const normalized: LevelData = {
     id: sanitizeString(raw.id, 'custom_stage', 80),
     world,
+    ...(biome ? { biome } : {}),
+    ...(fluid ? { fluid } : {}),
     ...(typeof raw.phaseCode === 'string' && raw.phaseCode.trim().length > 0
       ? { phaseCode: raw.phaseCode.trim().slice(0, 32) }
       : {}),
@@ -714,6 +790,8 @@ export function normalizeLevelData(raw: unknown): LevelData {
     ladders: normalizeClimbableArray(raw.ladders, maxX),
     ropes: normalizeClimbableArray(raw.ropes, maxX),
     checkpoints,
+    ...(zones.length > 0 ? { zones } : {}),
+    ...(props.length > 0 ? { props } : {}),
   };
 
   return normalized;
@@ -725,9 +803,14 @@ export function normalizeLevelData(raw: unknown): LevelData {
  */
 export function encodeLevelCompactPayload(level: LevelData): string {
   const norm = normalizeLevelData(level);
+  const normBiome = norm.biome && isValidBiomeId(norm.biome) ? norm.biome : undefined;
+  const defaultFluidForBiome = getBiomeTheme(normBiome ?? 'sunpetal_meadow').defaultFluid;
+  const normFluid = norm.fluid && isValidFluidKind(norm.fluid) ? norm.fluid : undefined;
   const compact: Record<string, unknown> = {
     id: norm.id,
     world: norm.world,
+    ...(normBiome && normBiome !== 'sunpetal_meadow' ? { biome: normBiome } : {}),
+    ...(normFluid && normFluid !== defaultFluidForBiome ? { fluid: normFluid } : {}),
     ...(norm.phaseCode ? { phaseCode: norm.phaseCode } : {}),
     difficulty: norm.difficulty,
     defaultLighting: norm.defaultLighting,
@@ -767,6 +850,12 @@ export function encodeLevelCompactPayload(level: LevelData): string {
     if (Array.isArray(arr) && arr.length > 0) {
       compact[arrKey] = arr;
     }
+  }
+  if (Array.isArray(norm.zones) && norm.zones.length > 0) {
+    compact.zones = norm.zones;
+  }
+  if (Array.isArray(norm.props) && norm.props.length > 0) {
+    compact.props = norm.props;
   }
 
   return JSON.stringify(compact);

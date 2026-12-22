@@ -1,6 +1,28 @@
 /**
- * Core domain types for Super Mango Whimsy — Sunpetal Meadow 3D Diorama.
+ * Core domain types for Super Mango Whimsy — Multi-World 3D Diorama.
  */
+import type { BiomeId, FluidKind, SurfaceMaterialId } from '../themes/registry';
+
+export type { BiomeId, FluidKind, SurfaceMaterialId };
+
+export interface ZoneData {
+  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  force_x?: number;
+  force_y?: number;
+}
+
+export interface PlacedPropData {
+  type: string;
+  x: number;
+  y: number;
+  scale?: number;
+  flip_x?: boolean;
+  z_layer?: 'fg' | 'mid' | 'bg';
+}
 
 export type LightingPreset =
   | 'sunny'
@@ -27,6 +49,7 @@ export interface PlatformData {
   tile_height: number;
   tile_width: number;
   surface?: 'terrace' | 'pillar';
+  material?: SurfaceMaterialId;
 }
 
 export interface Point2D {
@@ -123,6 +146,7 @@ export interface ClimbableData {
   x: number;
   y: number;
   tile_count: number;
+  vine_type?: 'green' | 'brown';
 }
 
 export interface LevelPhysicsOverrides {
@@ -142,6 +166,8 @@ export interface LevelPhysicsOverrides {
 export interface LevelData {
   id: string;
   world?: number;
+  biome?: BiomeId;
+  fluid?: FluidKind;
   phaseCode?: string;
   difficulty?: 1 | 2 | 3 | 4 | 5;
   defaultLighting?: LightingPreset;
@@ -193,6 +219,8 @@ export interface LevelData {
   wonder_flower?: Point2D | null;
   wonder_seed?: Point2D | null;
   secret_stashes?: SecretStashData[];
+  zones?: ZoneData[];
+  props?: PlacedPropData[];
 }
 
 export interface PlayerInput {

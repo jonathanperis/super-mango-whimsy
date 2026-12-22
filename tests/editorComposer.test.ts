@@ -76,18 +76,19 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
     }
   });
 
-  test('chaining 5+ segments with >8 proposed gaps caps floor_gaps <= 8 and leaves 0 orphaned fish/flames', () => {
-    const store = new EditorStore(cloneLevelData(STARTER_TEMPLATES[0].level));
-    // Blank Meadow already has 1 gap [0].
-    // Chain 6 gap-containing segments proposing 2+2+2+1+1+1 = 9 more gaps (10 total > 8 cap):
+  test('chaining 8+ segments with >16 proposed gaps caps floor_gaps <= 16 and leaves 0 orphaned fish/flames', () => {
+    const seeded = cloneLevelData(STARTER_TEMPLATES[0].level);
+    seeded.floor_gaps = [0, 384, 768];
+    const store = new EditorStore(seeded);
+    // Start with 3 gaps, then chain 7 x twin_pier_gorge (14 more gaps = 17 total > 16 cap; 13 added, 1 skipped):
     const chain: ComposerSegmentId[] = [
-      'twin_pier_gorge', // +2 gaps (total 3)
-      'twin_pier_gorge', // +2 gaps (total 5)
-      'timber_saw_mill', // +1 gap (total 6)
-      'pendulum_spire',  // +1 gap (total 7)
-      'whimsy_canyon',   // +1 gap (total 8)
-      'twin_pier_gorge', // +2 proposed -> BOTH skipped! (fish + blue_flame must be omitted)
-      'skyforge_finale', // +1 proposed -> skipped! (fire_flame must be omitted)
+      'twin_pier_gorge',
+      'twin_pier_gorge',
+      'twin_pier_gorge',
+      'twin_pier_gorge',
+      'twin_pier_gorge',
+      'twin_pier_gorge',
+      'twin_pier_gorge',
     ];
 
     let totalSkipped = 0;
@@ -96,9 +97,9 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
       totalSkipped += res.skippedGaps;
     }
 
-    expect(totalSkipped).toBe(3);
-    expect(store.level.floor_gaps.length).toBeLessThanOrEqual(8);
-    expect(store.level.floor_gaps.length).toBe(8);
+    expect(totalSkipped).toBe(1);
+    expect(store.level.floor_gaps.length).toBeLessThanOrEqual(16);
+    expect(store.level.floor_gaps.length).toBe(16);
     expect(store.level.screen_count).toBeLessThanOrEqual(20);
 
     // Every remaining fish & flame must sit cleanly inside an actual floor_gap

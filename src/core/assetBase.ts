@@ -1,16 +1,16 @@
 /**
- * Runtime asset root resolution for multi-page routes (`/` vs `/editor/`).
+ * Runtime asset root resolution for multi-page routes (`/` vs `/editor/` vs `/about/`).
  *
  * Ensures shared `./models/`, `./textures/`, `./audio/`, and `./draco/` paths
- * resolve cleanly from root (`./`), `/editor/` (`../`), and GitHub Pages subpaths
+ * resolve cleanly from root (`./`), `/editor/` & `/about/` (`../`), and GitHub Pages subpaths
  * while remaining safe when `window` is undefined in headless unit tests.
  */
 
-const EDITOR_PATH_RE = /\/editor\/(?:index\.html)?$/i;
+const SUBPAGE_PATH_RE = /\/(?:editor|about)(?:\/(?:index\.html)?)?$/i;
 const EXTERNAL_URL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 /**
- * Return the relative asset root prefix (`'../'` inside `/editor/`, `'./'` otherwise).
+ * Return the relative asset root prefix (`'../'` inside `/editor/` or `/about/`, `'./'` otherwise).
  */
 export function getAssetRoot(pathname?: string): string {
   const rawPath =
@@ -20,7 +20,7 @@ export function getAssetRoot(pathname?: string): string {
         ? String(window.location?.pathname ?? '')
         : '';
   const cleanPath = rawPath.split(/[?#]/, 1)[0];
-  return EDITOR_PATH_RE.test(cleanPath) ? '../' : './';
+  return SUBPAGE_PATH_RE.test(cleanPath) ? '../' : './';
 }
 
 /**

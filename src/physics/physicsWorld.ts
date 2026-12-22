@@ -21,15 +21,36 @@ import {
 } from '../level/coordinates';
 import type { LevelData } from '../level/types';
 import {
+  getBiomeTheme,
+  resolveLevelBiomeId,
+  resolveLevelFluidKind,
+  isValidSurfaceMaterial,
+  type FluidKind,
+  type SurfaceMaterialId,
+} from '../themes/registry';
+import {
   LAYER_ALL_SOLID,
   LAYER_PLATFORM_SOLID,
   LAYER_TERRAIN_SOLID,
 } from './layers';
 
+export interface HazardZoneVolume {
+  id: string;
+  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm';
+  x0Px: number;
+  x1Px: number;
+  y0Px: number;
+  y1Px: number;
+  forceX?: number;
+  forceY?: number;
+  damage?: number;
+}
+
 export interface PlayerMoveResult {
   x3: number;
   y3: number;
   grounded: boolean;
+  groundedSurface: SurfaceMaterialId;
   hitCeiling: boolean;
   hitWallLeft: boolean;
   hitWallRight: boolean;
@@ -74,6 +95,7 @@ export interface RaycastHitResult {
 
 export interface WaterVolume {
   index: number;
+  kind?: FluidKind;
   gapX: number;
   x0Px: number;
   x1Px: number;
@@ -112,6 +134,7 @@ interface SolidAabb {
   layer: number;
   enabled: boolean;
   playerSolid: boolean;
+  surfaceMaterial?: SurfaceMaterialId;
 }
 
 interface InternalDebris {
@@ -173,6 +196,8 @@ export class PhysicsWorld {
   private _colliderIds = new Map<number, string>();
   private _debris = new Set<InternalDebris>();
   private _waterVolumes: WaterVolume[] = [];
+  private _hazardZones: HazardZoneVolume[] = [];
+  private _defaultSurfaceMaterial: SurfaceMaterialId = 'grass';
   private _solidPillarsPx: SolidBoxPx[] = [];
   private _ladderBoxesPx: Array<{ x: number; y: number; w: number; h: number }> = [];
   private _stepCount = 0;
@@ -183,13 +208,14 @@ export class PhysicsWorld {
   private _lastHitLeft = false;
   private _lastHitRight = false;
   private _lastGrounded = false;
+  private _lastGroundedSurface: SurfaceMaterialId = 'grass';
   private _lastHitCeiling = false;
 
   // Two-slot ping-pong for movePlayer() keeps callers holding 1 previous result (e.g. landRes vs walkRes) safe.
   private _scratchCornerSlip: CornerSlipResult = { slipped: false, x3: 0, y3: 0, dir: 0, offset3: 0 };
   private _scratchMoveResults: [PlayerMoveResult, PlayerMoveResult] = [
-    { x3: 0, y3: 0, grounded: false, hitCeiling: false, hitWallLeft: false, hitWallRight: false },
-    { x3: 0, y3: 0, grounded: false, hitCeiling: false, hitWallLeft: false, hitWallRight: false },
+    { x3: 0, y3: 0, grounded: false, groundedSurface: 'grass', hitCeiling: false, hitWallLeft: false, hitWallRight: false },
+    { x3: 0, y3: 0, grounded: false, groundedSurface: 'grass', hitCeiling: false, hitWallLeft: false, hitWallRight: false },
   ];
   private _moveResultSlot = 0;
   private _scratchRaycastResult: RaycastHitResult = { hit: false, toi: 0, x: 0, y: 0, z: 0, id: null };
@@ -214,6 +240,11 @@ export class PhysicsWorld {
 
   private _buildStaticWorld(level: LevelData): void {
     const worldW = worldWidthPx(level);
+    const biomeId = resolveLevelBiomeId(level);
+    const biomeTheme = getBiomeTheme(biomeId);
+    const fluidKind = resolveLevelFluidKind(level);
+    this._defaultSurfaceMaterial = biomeTheme.defaultGroundSurface;
+    this._lastGroundedSurface = biomeTheme.defaultGroundSurface;
     const floorTopY = wy(FLOOR_Y); // 1.0m
     const floorHalfH = 3.0;
     const floorCenterY = floorTopY - floorHalfH;
@@ -224,7 +255,7 @@ export class PhysicsWorld {
       .filter((g) => Number.isFinite(g))
       .sort((a, b) => a - b);
 
-    // 1. Register WaterVolume sensors for every floor gap
+    // 1. Register Fluid / WaterVolume & HazardZoneVolume sensors for every floor gap
     const waterTopY = wy(FLOOR_Y + 6);
     const waterDepth = 5.8;
     gaps.forEach((gapX, index) => {
@@ -234,6 +265,7 @@ export class PhysicsWorld {
       const x1 = wx(x1Px);
       this._waterVolumes.push({
         index,
+        kind: fluidKind,
         gapX,
         x0Px,
         x1Px,
@@ -244,7 +276,35 @@ export class PhysicsWorld {
         yTop: waterTopY,
         yBottom: waterTopY - waterDepth,
       });
+      this._hazardZones.push({
+        id: `fluid_gap_${index}`,
+        kind: fluidKind === 'cloud_sea' ? 'cloud_abyss' : fluidKind,
+        x0Px,
+        x1Px,
+        y0Px: FLOOR_Y + 6,
+        y1Px: FLOOR_Y + 120,
+        damage: fluidKind === 'lava' ? 1 : 99,
+      });
       this._allocHandle(`water_gap_${index}`);
+    });
+
+    // 1b. Register explicit authored zones (wind corridors, lava/ice/water volumes)
+    (level.zones || []).forEach((z, index) => {
+      const x0Px = Number(z.x ?? 0);
+      const y0Px = Number(z.y ?? 0);
+      const wPx = Math.max(0, Number(z.w ?? 0));
+      const hPx = Math.max(0, Number(z.h ?? 0));
+      if (!Number.isFinite(x0Px) || !Number.isFinite(y0Px) || wPx <= 0 || hPx <= 0) return;
+      this._hazardZones.push({
+        id: `zone_${index}`,
+        kind: z.kind,
+        x0Px,
+        x1Px: x0Px + wPx,
+        y0Px,
+        y1Px: y0Px + hPx,
+        ...(typeof z.force_x === 'number' && Number.isFinite(z.force_x) ? { forceX: z.force_x } : {}),
+        ...(typeof z.force_y === 'number' && Number.isFinite(z.force_y) ? { forceY: z.force_y } : {}),
+      });
     });
 
     // 2. Register 100% solid floor spans between floor gaps
@@ -268,6 +328,7 @@ export class PhysicsWorld {
         layer: LAYER_TERRAIN_SOLID,
         enabled: true,
         playerSolid: true,
+        surfaceMaterial: this._defaultSurfaceMaterial,
       });
     };
 
@@ -325,6 +386,7 @@ export class PhysicsWorld {
         layer: LAYER_TERRAIN_SOLID,
         enabled: true,
         playerSolid: true,
+        surfaceMaterial: isValidSurfaceMaterial(p.material) ? p.material : this._defaultSurfaceMaterial,
       });
     });
 
@@ -446,11 +508,13 @@ export class PhysicsWorld {
             if (candDy >= allowedDy) {
               allowedDy = candDy;
               this._lastGrounded = true;
+              this._lastGroundedSurface = b.surfaceMaterial ?? (b.layer === LAYER_PLATFORM_SOLID ? 'wood' : this._defaultSurfaceMaterial);
             }
           }
         } else if (curY3 > b.cy) {
           if (allowedDy < 0) allowedDy = 0;
           this._lastGrounded = true;
+          this._lastGroundedSurface = b.surfaceMaterial ?? (b.layer === LAYER_PLATFORM_SOLID ? 'wood' : this._defaultSurfaceMaterial);
         }
       } else if (dy > 1e-7) {
         const botFace = b.cy - b.hy - halfH;
@@ -472,6 +536,7 @@ export class PhysicsWorld {
         const topFace = b.cy + b.hy + halfH;
         if (Math.abs(curY3 - topFace) <= 0.01) {
           this._lastGrounded = true;
+          this._lastGroundedSurface = b.surfaceMaterial ?? (b.layer === LAYER_PLATFORM_SOLID ? 'wood' : this._defaultSurfaceMaterial);
         }
       }
     }
@@ -487,6 +552,7 @@ export class PhysicsWorld {
     halfH: number,
   ): number {
     this._lastGrounded = false;
+    this._lastGroundedSurface = this._defaultSurfaceMaterial;
     this._lastHitCeiling = false;
     let allowedDy = dy;
     allowedDy = this._sweepVertList(this._staticBoxes, curX3, curY3, curZ3, dy, halfW, halfH, allowedDy);
@@ -520,6 +586,7 @@ export class PhysicsWorld {
       out.x3 = Number.isFinite(curX3) ? curX3 : 0;
       out.y3 = Number.isFinite(curY3) ? curY3 : 0;
       out.grounded = false;
+      out.groundedSurface = this._defaultSurfaceMaterial;
       out.hitCeiling = false;
       out.hitWallLeft = false;
       out.hitWallRight = false;
@@ -553,6 +620,7 @@ export class PhysicsWorld {
     out.x3 = nextX3;
     out.y3 = nextY3;
     out.grounded = grounded;
+    out.groundedSurface = grounded ? this._lastGroundedSurface : this._defaultSurfaceMaterial;
     out.hitCeiling = hitCeiling;
     out.hitWallLeft = hitWallLeft;
     out.hitWallRight = hitWallRight;
@@ -1061,6 +1129,41 @@ export class PhysicsWorld {
 
   getWaterVolumes(): WaterVolume[] {
     return this._waterVolumes;
+  }
+
+  getFluidVolumes(): WaterVolume[] {
+    return this._waterVolumes;
+  }
+
+  getHazardZones(): HazardZoneVolume[] {
+    return this._hazardZones;
+  }
+
+  getHazardZoneAtPx(cxPx: number, cyPx: number, kind?: HazardZoneVolume['kind']): HazardZoneVolume | null {
+    for (let i = 0; i < this._hazardZones.length; i++) {
+      const z = this._hazardZones[i];
+      if (kind && z.kind !== kind) continue;
+      if (cxPx >= z.x0Px && cxPx <= z.x1Px && cyPx >= z.y0Px && cyPx <= z.y1Px) {
+        return z;
+      }
+    }
+    return null;
+  }
+
+  sampleWindForceAtPx(cxPx: number, cyPx: number, out: { fx: number; fy: number } = { fx: 0, fy: 0 }): { fx: number; fy: number } {
+    let fx = 0;
+    let fy = 0;
+    for (let i = 0; i < this._hazardZones.length; i++) {
+      const z = this._hazardZones[i];
+      if (z.kind !== 'wind') continue;
+      if (cxPx >= z.x0Px && cxPx <= z.x1Px && cyPx >= z.y0Px && cyPx <= z.y1Px) {
+        fx += z.forceX ?? 0;
+        fy += z.forceY ?? 0;
+      }
+    }
+    out.fx = fx;
+    out.fy = fy;
+    return out;
   }
 
   isInWaterGapPx(xPx: number, marginPx = 0): boolean {

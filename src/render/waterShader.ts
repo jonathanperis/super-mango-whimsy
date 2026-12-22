@@ -1,5 +1,26 @@
 import * as THREE from 'three';
 import { assetUrl } from '../core/assetBase';
+import { MAX_FLUID_GAPS } from '../level/coordinates';
+import type { FluidKind } from '../themes/registry';
+
+export interface FluidVisualConfig {
+  kind?: FluidKind;
+  shallow?: string;
+  deep?: string;
+  foam?: string;
+  bankPrimary?: string;
+  bankSecondary?: string;
+  bankShore?: string;
+  haze?: string;
+  emissiveStrength?: number;
+}
+
+const FLUID_MODE_FLOAT: Record<FluidKind, number> = {
+  water: 0.0,
+  lava: 1.0,
+  cloud_sea: 2.0,
+  ice_chasm: 3.0,
+};
 
 /**
  * Animated 3D Alpine diorama crystal water block & canyon river:
@@ -171,6 +192,8 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunTint;
   uniform float uWonderMix;
   uniform float uRainbowStrength;
+  uniform float uFluidMode;
+  uniform float uEmissiveStrength;
   uniform sampler2D uCascadeTex;
   uniform float uHasCascadeTex;
 
@@ -551,11 +574,14 @@ function curveWaterSpilloverLip(
 export function createWaterMesh(
   width = 1.0,
   height = 1.8,
-  depth = 1.44
+  depth = 1.44,
+  fluidConfig?: FluidVisualConfig
 ): THREE.Mesh<THREE.BoxGeometry, THREE.ShaderMaterial> {
   const safeW = Math.max(0.25, width);
   const safeH = Math.max(0.4, height);
   const safeD = Math.max(0.4, depth);
+  const fKind: FluidKind = fluidConfig?.kind ?? 'water';
+  const fMode = FLUID_MODE_FLOAT[fKind] ?? 0.0;
 
   const segX = Math.max(8, Math.min(28, Math.ceil(safeW * 12)));
   const segY = 8;
@@ -573,14 +599,16 @@ export function createWaterMesh(
       uWidth: { value: safeW },
       uHeight: { value: safeH },
       uDepth: { value: safeD },
-      uShallowColor: { value: new THREE.Color('#108FA6') },
-      uDeepColor: { value: new THREE.Color('#042C3F') },
-      uFoamColor: { value: new THREE.Color('#F7FDFF') },
-      uSkyColor: { value: new THREE.Color('#64C2F8') },
+      uShallowColor: { value: new THREE.Color(fluidConfig?.shallow ?? '#108FA6') },
+      uDeepColor: { value: new THREE.Color(fluidConfig?.deep ?? '#042C3F') },
+      uFoamColor: { value: new THREE.Color(fluidConfig?.foam ?? '#F7FDFF') },
+      uSkyColor: { value: new THREE.Color(fluidConfig?.haze ?? '#64C2F8') },
       uSunDir: { value: new THREE.Vector3(-12.5, 11.5, 4.2).normalize() },
       uSunTint: { value: new THREE.Color('#FFF1CC') },
       uWonderMix: { value: 0.0 },
-      uRainbowStrength: { value: 0.28 },
+      uRainbowStrength: { value: fKind === 'water' ? 0.28 : 0.0 },
+      uFluidMode: { value: fMode },
+      uEmissiveStrength: { value: fluidConfig?.emissiveStrength ?? 0.0 },
       uCascadeTex: { value: null as THREE.Texture | null },
       uHasCascadeTex: { value: 0.0 },
     },
@@ -631,8 +659,10 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSkyColor;
   uniform vec3 uSunTint;
   uniform float uWonderMix;
+  uniform float uFluidMode;
+  uniform float uEmissiveStrength;
   uniform int uGapCount;
-  uniform float uGapXs[8];
+  uniform float uGapXs[16];
   uniform sampler2D uCascadeTex;
   uniform float uHasCascadeTex;
 
@@ -655,7 +685,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     float feederMask = 0.0;
     float plungePoolRing = 0.0;
     float plungeCausticMask = 0.0;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 16; i++) {
       if (i >= uGapCount) break;
       float gx = uGapXs[i];
       float meander = sin((wz + 1.2) * 1.15 + float(i) * 1.7) * 0.22;
@@ -763,8 +793,11 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     vec3 foamCol = mix(uFoamColor, vec3(0.92, 0.94, 1.0), wonder * 0.45);
     waterCol = mix(waterCol, foamCol, clamp(max(foamEdge, plungeFoam), 0.0, 0.90));
 
-    // Subtle sky reflection sheen
-    waterCol = mix(waterCol, uSkyColor, 0.14 + 0.12 * riverFresnel);
+    // Subtle sky reflection sheen (suppressed for emissive lava/cloud sea)
+    waterCol = mix(waterCol, uSkyColor, (0.14 + 0.12 * riverFresnel) * (1.0 - step(0.5, uFluidMode) * 0.7));
+    if (uEmissiveStrength > 0.001) {
+      waterCol += mix(uRiverDeep, uFoamColor, smoothstep(0.45, 0.95, ripVal)) * uEmissiveStrength * 0.32;
+    }
 
     vec3 col = mix(bankCol, waterCol, waterMask);
 
@@ -786,15 +819,18 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
 export function createValleyRiverMesh(
   width: number,
   depth = 22.0,
-  gapCentersX: number[] = []
+  gapCentersX: number[] = [],
+  fluidConfig?: FluidVisualConfig
 ): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const safeW = Math.max(12, width);
   const safeD = Math.max(10, depth);
+  const fKind: FluidKind = fluidConfig?.kind ?? 'water';
+  const fMode = FLUID_MODE_FLOAT[fKind] ?? 0.0;
   const geo = new THREE.PlaneGeometry(safeW, safeD, 24, 14);
   geo.rotateX(-Math.PI * 0.5);
 
-  const gapXs = [0, 0, 0, 0, 0, 0, 0, 0];
-  const gapCount = Math.min(8, gapCentersX.length);
+  const gapXs = new Array<number>(MAX_FLUID_GAPS).fill(0);
+  const gapCount = Math.min(MAX_FLUID_GAPS, gapCentersX.length);
   for (let i = 0; i < gapCount; i++) {
     gapXs[i] = gapCentersX[i];
   }
@@ -805,16 +841,18 @@ export function createValleyRiverMesh(
     side: THREE.FrontSide,
     uniforms: {
       uTime: { value: 0 },
-      uRiverShallow: { value: new THREE.Color('#22BAE8') },
-      uRiverDeep: { value: new THREE.Color('#0C65A0') },
-      uBankGrass: { value: new THREE.Color('#57B03A') },
-      uBankMoss: { value: new THREE.Color('#3B8B38') },
-      uBankStone: { value: new THREE.Color('#7C848E') },
-      uFoamColor: { value: new THREE.Color('#EFFBFF') },
-      uHazeColor: { value: new THREE.Color('#ACD8F8') },
-      uSkyColor: { value: new THREE.Color('#6AC4FA') },
+      uRiverShallow: { value: new THREE.Color(fluidConfig?.shallow ?? '#22BAE8') },
+      uRiverDeep: { value: new THREE.Color(fluidConfig?.deep ?? '#0C65A0') },
+      uBankGrass: { value: new THREE.Color(fluidConfig?.bankPrimary ?? '#57B03A') },
+      uBankMoss: { value: new THREE.Color(fluidConfig?.bankSecondary ?? '#3B8B38') },
+      uBankStone: { value: new THREE.Color(fluidConfig?.bankShore ?? '#7C848E') },
+      uFoamColor: { value: new THREE.Color(fluidConfig?.foam ?? '#EFFBFF') },
+      uHazeColor: { value: new THREE.Color(fluidConfig?.haze ?? '#ACD8F8') },
+      uSkyColor: { value: new THREE.Color(fluidConfig?.haze ?? '#6AC4FA') },
       uSunTint: { value: new THREE.Color('#FFF1CC') },
       uWonderMix: { value: 0.0 },
+      uFluidMode: { value: fMode },
+      uEmissiveStrength: { value: fluidConfig?.emissiveStrength ?? 0.0 },
       uGapCount: { value: gapCount },
       uGapXs: { value: gapXs },
       uCascadeTex: { value: null as THREE.Texture | null },

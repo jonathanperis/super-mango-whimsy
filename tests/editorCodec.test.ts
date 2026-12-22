@@ -98,11 +98,14 @@ describe('assetBase & Multi-Page Asset Root Resolution', () => {
     expect(getAssetRoot('/super-mango-whimsy/editor/')).toBe('../');
     expect(getAssetRoot('/super-mango-whimsy/editor/index.html')).toBe('../');
     expect(getAssetRoot('/editor/?level=smw1.abc')).toBe('../');
+    expect(getAssetRoot('/about/')).toBe('../');
+    expect(getAssetRoot('/about/index.html')).toBe('../');
+    expect(getAssetRoot('/super-mango-whimsy/about/')).toBe('../');
 
     installMockWindow('/editor/');
     expect(getAssetRoot()).toBe('../');
     expect(assetUrl('draco/')).toBe('../draco/');
-    expect(assetUrl('./textures/clay_normal.webp')).toBe('../textures/clay_normal.webp');
+    expect(assetUrl('./textures/terracotta_clay_normal.webp')).toBe('../textures/terracotta_clay_normal.webp');
     expect(assetUrl('/models/characters/mango.glb')).toBe('../models/characters/mango.glb');
     expect(assetUrl('https://cdn.example.com/a.glb')).toBe('https://cdn.example.com/a.glb');
 

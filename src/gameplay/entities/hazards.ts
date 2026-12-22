@@ -73,18 +73,25 @@ function _makeBeveledSlabGeometry(w: number, h: number, d: number, bevel = 0.028
   return makeBeveledSlabGeo(w, h, d, 0, 0, 0, bevel);
 }
 
-function _buildSpikeRockBedGeometry(rowW3: number): THREE.BufferGeometry {
+function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.BufferGeometry {
+  const bedPalette = biomeTheme?.hazardBed;
+  const slabColor = bedPalette?.slabColor ?? 0x76808b;
+  const pebbleA = bedPalette?.pebbleColors?.[0] ?? 0x89949e;
+  const pebbleB = bedPalette?.pebbleColors?.[1] ?? 0x6d7884;
+  const trimColor = bedPalette?.accentTrimColor ?? 0x58b842;
+  const trimAltA = new THREE.Color(trimColor).offsetHSL(0, 0, 0.04).getHex();
+  const trimAltB = new THREE.Color(trimColor).offsetHSL(0, 0, -0.05).getHex();
   const parts: SculptPartSpec[] = [];
   const bedW = rowW3 + 0.14;
-  // Grounded carved stone cradle tucked -0.04m into turf beneath SpikeBase plates
+  // Grounded carved stone/timber cradle tucked -0.04m beneath SpikeBase plates
   parts.push({
     geo: makeBeveledSlabGeo(bedW, 0.072, 0.34, 0, -0.008, 0, 0.022),
-    color: 0x76808b,
+    color: slabColor,
     bottomShade: 0.34,
     topLift: 0.08,
   });
 
-  // Ring of organic rounded river pebbles framing front, back & ends of the spike strip
+  // Ring of organic rounded pebbles framing front, back & ends of the spike strip
   const cols = Math.max(3, Math.round(rowW3 * 3.0));
   for (let i = 0; i < cols; i++) {
     const u = cols === 1 ? 0 : i / (cols - 1) - 0.5;
@@ -102,7 +109,7 @@ function _buildSpikeRockBedGeometry(rowW3: number): THREE.BufferGeometry {
       );
       parts.push({
         geo: pebble,
-        color: (i + (zSign > 0 ? 1 : 0)) % 2 === 0 ? 0x89949e : 0x6d7884,
+        color: (i + (zSign > 0 ? 1 : 0)) % 2 === 0 ? pebbleA : pebbleB,
         bottomShade: 0.30,
         topLift: 0.10,
       });
@@ -111,13 +118,13 @@ function _buildSpikeRockBedGeometry(rowW3: number): THREE.BufferGeometry {
   for (const xSign of [-1, 1]) {
     parts.push({
       geo: makeSculptedBoulderGeometry(0.074, 0.052, 0.105, xSign * (bedW * 0.5 - 0.03), 0.016, 0, xSign * 2.3, 1),
-      color: 0x828d98,
+      color: pebbleA,
       bottomShade: 0.30,
       topLift: 0.10,
     });
     parts.push({
       geo: makeSculptedMossCushionGeometry(0.085, 0.038, 0.115, xSign * (bedW * 0.5 + 0.01), 0.008, 0.02, xSign * 3.1),
-      color: 0x58b842,
+      color: trimColor,
       bottomShade: 0.24,
       topLift: 0.14,
     });
@@ -129,7 +136,7 @@ function _buildSpikeRockBedGeometry(rowW3: number): THREE.BufferGeometry {
     const zSign = m % 2 === 0 ? 1 : -1;
     parts.push({
       geo: makeSculptedMossCushionGeometry(0.095, 0.034, 0.065, mx, 0.012, zSign * 0.165, m * 2.4 + zSign),
-      color: m % 2 === 0 ? 0x64c44b : 0x4ca638,
+      color: m % 2 === 0 ? trimAltA : trimAltB,
       bottomShade: 0.24,
       topLift: 0.14,
     });
@@ -322,7 +329,7 @@ export function spawnSpikeRows(ctx, rowsRaw) {
     ...CLAY_PRESET_HAZARD,
     wrap: 0.40,
     specStrength: 0.08,
-    bottomBounceColor: 0x74ce52,
+    bottomBounceColor: ctx._biomeTheme?.hazardBed?.bounceColor ?? 0x74ce52,
     bottomBounceStrength: 0.14,
   });
   _trackHazardDisposable(ctx, spikeBedMat);
@@ -335,9 +342,9 @@ export function spawnSpikeRows(ctx, rowsRaw) {
     rowGroup.name = 'SpikeRow';
     ctx.group.add(rowGroup);
 
-    // Organic mossy pebble & river-stone rim pad beneath ground spike strip
+    // Biome-adapted pebble & trim pad beneath ground spike strip
     const rowW3 = (rcount * SPIKE_TILE_W) / TILE_SIZE;
-    const bedGeo = _buildSpikeRockBedGeometry(rowW3);
+    const bedGeo = _buildSpikeRockBedGeometry(rowW3, ctx._biomeTheme);
     _trackHazardDisposable(ctx, bedGeo);
     const bedMesh = new THREE.Mesh(bedGeo, spikeBedMat);
     bedMesh.name = 'SpikeRockBed';
@@ -618,7 +625,7 @@ export function spawnAxeTraps(ctx, axesRaw) {
     wrap: 0.40,
     specStrength: 0.24,
     bevelSpec: 0.12,
-    bottomBounceColor: 0x74ce52,
+    bottomBounceColor: ctx._biomeTheme?.hazardBed?.bounceColor ?? 0x74ce52,
     bottomBounceStrength: 0.12,
   });
   const crestGeo = _buildAxeCrestBracketGeometry();
@@ -755,7 +762,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
     wrap: 0.40,
     specStrength: 0.20,
     bevelSpec: 0.08,
-    bottomBounceColor: 0x74ce52,
+    bottomBounceColor: ctx._biomeTheme?.hazardBed?.bounceColor ?? 0x74ce52,
     bottomBounceStrength: 0.14,
   });
   _trackHazardDisposable(ctx, sawBedMat);

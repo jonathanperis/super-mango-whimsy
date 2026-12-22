@@ -240,6 +240,28 @@ export default defineConfig(async ({ mode }) => {
           if (id.includes('node_modules/three')) {
             return 'vendor-three';
           }
+          if (id.includes('/src/themes/')) {
+            return 'engine-themes';
+          }
+          if (id.includes('/src/core/') || id.includes('/src/level/')) {
+            return 'engine-core';
+          }
+          if (id.includes('/src/physics/')) {
+            return 'engine-physics';
+          }
+          if (
+            id.includes('/src/render/dioramaScene.') ||
+            id.includes('/src/render/waterShader.') ||
+            id.includes('/src/render/postProcess.')
+          ) {
+            return 'engine-shaders';
+          }
+          if (id.includes('/src/render/')) {
+            return 'engine-render';
+          }
+          if (id.includes('/src/gameplay/')) {
+            return 'engine-gameplay';
+          }
         },
       },
     },

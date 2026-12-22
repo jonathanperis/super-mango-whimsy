@@ -34,6 +34,7 @@ import {
   worldWidthPx,
 } from '../level/coordinates';
 import type { LevelData, PlayerInput } from '../level/types';
+import { getSurfacePhysics, type SurfaceMaterialId } from '../themes/registry';
 import { assetUrl } from '../core/assetBase';
 import { applyStylizedClayShading } from '../render/dioramaScene';
 
@@ -435,6 +436,8 @@ export class MangoPlayer {
   _gpImpactOut: GroundPoundImpact;
   _fallbackDisposables: Array<{ dispose(): void }>;
   _disposed: boolean;
+  _groundedSurface: SurfaceMaterialId;
+  _windScratch: { fx: number; fy: number };
 
   constructor(
     scene: THREE.Scene,
@@ -488,6 +491,8 @@ export class MangoPlayer {
     this.landedFpIdx = -1;
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
+    this._groundedSurface = 'grass';
+    this._windScratch = { fx: 0, fy: 0 };
 
     // Static level data references
     this._platforms = [];
@@ -1572,6 +1577,8 @@ export class MangoPlayer {
     this.landedFpIdx = -1;
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
+    this._groundedSurface = 'grass';
+    this._windScratch = { fx: 0, fy: 0 };
     this._currentYaw = RIGHT_YAW;
     this._currentLean = 0;
     this._activeLaneZ = ACTOR_Z;
@@ -1933,8 +1940,9 @@ export class MangoPlayer {
     return Math.max(-0.85, Math.min(0.85, (x3 - this._camFocusX) / 5.2));
   }
 
-  _currentSurface() {
-    return this.landedBridgeIdx >= 0 || this.landedFpIdx >= 0 ? 'wood' : 'grass';
+  _currentSurface(): SurfaceMaterialId {
+    if (this.landedBridgeIdx >= 0 || this.landedFpIdx >= 0) return 'wood';
+    return this._groundedSurface || 'grass';
   }
 
   applyKnockbackAndHurt(srcCx, push = true) {
@@ -2105,6 +2113,8 @@ export class MangoPlayer {
     this.landedFpIdx = -1;
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
+    this._groundedSurface = 'grass';
+    this._windScratch = { fx: 0, fy: 0 };
 
     if (this.onVine) {
       this._updateClimbing(dt);
@@ -2267,6 +2277,9 @@ export class MangoPlayer {
       const vertZ3 = lane.vertZ3;
 
       const moveRes = this.physicsWorld.movePlayer(curX3, curY3, dx3, dy3, halfW3, halfH3, curZ3, vertZ3);
+      if (moveRes.grounded) {
+        this._groundedSurface = moveRes.groundedSurface || 'grass';
+      }
       this.wx = moveRes.x3 * TILE_SIZE - PLAYER_FRAME_W * 0.5;
       const nextFeetY = GAME_H - (moveRes.y3 - halfH3) * TILE_SIZE;
       this.wy = nextFeetY - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
@@ -4093,11 +4106,10 @@ export class MangoPlayer {
 
     const running = prevGround ? this.isRunning : this.airIsRunning;
     const p = this.physics;
+    const surfPhys = prevGround ? getSurfacePhysics(this._currentSurface()) : null;
     const maxSpd = running ? p.run_max_speed : p.walk_max_speed;
     let accel = prevGround
-      ? running
-        ? p.run_ground_accel
-        : p.walk_ground_accel
+      ? (running ? p.run_ground_accel : p.walk_ground_accel) * (surfPhys?.accelMul ?? 1.0)
       : running
         ? p.air_accel_run
         : p.air_accel_walk;
@@ -4107,13 +4119,13 @@ export class MangoPlayer {
       accel *= APEX_AIR_ACCEL_MULT;
     }
 
-    const friction = prevGround ? p.ground_friction : p.air_friction;
+    const friction = prevGround ? p.ground_friction * (surfPhys?.frictionMul ?? 1.0) : p.air_friction;
 
     if (this.moveDir !== 0) {
       const counter =
         prevGround &&
         ((this.moveDir > 0 && this.vx < 0) || (this.moveDir < 0 && this.vx > 0));
-      const effAccel = accel + (counter ? p.ground_counter_accel : 0);
+      const effAccel = accel + (counter ? p.ground_counter_accel * (surfPhys?.counterAccelMul ?? 1.0) : 0);
       const step = effAccel * dt;
 
       // Preserve carried Roll-Jump forward momentum in mid-air without clamping it down to run_max_speed!
@@ -4148,6 +4160,17 @@ export class MangoPlayer {
       const step = effFriction * dt;
       if (this.vx > 0) this.vx = Math.max(0, this.vx - step);
       else if (this.vx < 0) this.vx = Math.min(0, this.vx + step);
+    }
+
+    // Apply authored wind-corridor forces from HazardZoneVolumes (zero cost when none active)
+    if (typeof this.physicsWorld?.sampleWindForceAtPx === 'function') {
+      const wind = this.physicsWorld.sampleWindForceAtPx(
+        this.wx + PLAYER_FRAME_W * 0.5,
+        this.wy + PLAYER_FRAME_H * 0.5,
+        this._windScratch
+      );
+      if (wind.fx !== 0) this.vx += wind.fx * dt;
+      if (wind.fy !== 0) this.vy += wind.fy * dt;
     }
   }
 

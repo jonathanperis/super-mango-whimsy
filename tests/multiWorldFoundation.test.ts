@@ -1,0 +1,280 @@
+import { describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
+import { getAssetRoot, assetUrl } from '../src/core/assetBase';
+import { AssetVault } from '../src/core/assetVault';
+import {
+  BIOME_THEMES,
+  STUDIO_BIOME_LIST,
+  SURFACE_PHYSICS,
+  VALID_BIOME_IDS,
+  VALID_FLUID_KINDS,
+  VALID_SURFACE_MATERIALS,
+  getBiomeTheme,
+  getSurfacePhysics,
+  resolveLevelBiomeId,
+  resolveLevelFluidKind,
+} from '../src/themes/registry';
+import {
+  FLOOR_Y,
+  MAX_FLUID_GAPS,
+  platformTopY,
+  wx,
+  wy,
+} from '../src/level/coordinates';
+import {
+  createBlankLevel,
+  decodeLevelShareCode,
+  encodeLevelShareCode,
+  normalizeLevelData,
+} from '../src/level/codec';
+import { PhysicsWorld } from '../src/physics/physicsWorld';
+import { validateAndResolveWorldVolumes } from '../src/physics/validator';
+import { AudioManager } from '../src/audio/audioManager';
+import { EditorStore } from '../src/editor/state';
+
+const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public');
+
+describe('Phase 0 Multi-World Foundation', () => {
+  test('dead legacy assets are purged and active replacements remain', () => {
+    for (const removed of [
+      'models/world/grass_cap_single.glb',
+      'models/world/grass_cap_left.glb',
+      'models/world/grass_cap_mid.glb',
+      'models/world/grass_cap_right.glb',
+      'models/world/dirt_zigzag_block.glb',
+      'models/world/dirt_deep_block.glb',
+      'models/world/dirt_slab_wide.glb',
+      'models/world/river_cliff_base.glb',
+      'models/world/cliff_moss_drape.glb',
+      'textures/clay_bump.webp',
+      'textures/clay_normal.webp',
+      'ui/icon_star.svg',
+    ]) {
+      expect(fs.existsSync(path.join(PUBLIC_DIR, removed))).toBe(false);
+    }
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'models/world/mountain_alpine.glb'))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'textures/terracotta_clay_normal.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'textures/hero_props_atlas.webp'))).toBe(true);
+  });
+
+  test('assetBase resolves /, /editor/, and /about/ routes cleanly', () => {
+    expect(getAssetRoot('/')).toBe('./');
+    expect(getAssetRoot('/super-mango-whimsy/')).toBe('./');
+    expect(getAssetRoot('/editor/')).toBe('../');
+    expect(getAssetRoot('/super-mango-whimsy/editor/')).toBe('../');
+    expect(getAssetRoot('/about/')).toBe('../');
+    expect(getAssetRoot('/about/index.html')).toBe('../');
+    expect(getAssetRoot('/super-mango-whimsy/about/')).toBe('../');
+    expect(assetUrl('https://example.com/test.glb')).toBe('https://example.com/test.glb');
+  });
+
+  test('AssetVault deduplicates loads and prevents use-after-free while another consumer holds a ref', async () => {
+    const vault = new AssetVault();
+    let texLoads = 0;
+    let disposedCount = 0;
+    const makeTex = () => {
+      const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+      const origDispose = t.dispose.bind(t);
+      t.dispose = () => {
+        disposedCount += 1;
+        origDispose();
+      };
+      return t;
+    };
+
+    const fakeTexLoader = {
+      load(_url: string, onLoad: (t: THREE.Texture) => void) {
+        texLoads += 1;
+        queueMicrotask(() => onLoad(makeTex()));
+      },
+    } as unknown as THREE.TextureLoader;
+
+    // Two concurrent consumers (e.g. worldBuilder + SandboxEntities) share hero_props_atlas
+    const [atlasA, atlasB] = await Promise.all([
+      vault.acquireHeroPropsAtlas(fakeTexLoader),
+      vault.acquireHeroPropsAtlas(fakeTexLoader),
+    ]);
+    expect(texLoads).toBe(3); // albedo + normal + mask fetched ONCE
+    expect(atlasA.albedo).toBe(atlasB.albedo);
+    expect(vault.getStats().textureRefs).toBe(6);
+
+    // Disposing worldBuilder releases its 3 refs — textures MUST stay alive for SandboxEntities!
+    vault.releaseHeroPropsAtlas(atlasA.keys);
+    expect(disposedCount).toBe(0);
+    expect(vault.getStats().textureRefs).toBe(3);
+
+    // Only when SandboxEntities also releases do textures dispose
+    vault.releaseHeroPropsAtlas(atlasB.keys);
+    expect(disposedCount).toBe(3);
+    expect(vault.getStats().textureEntries).toBe(0);
+
+    // GLTF deduplication & ref-counting
+    let gltfLoads = 0;
+    let geoDisposes = 0;
+    const fakeGltfLoader = {
+      async loadAsync() {
+        gltfLoads += 1;
+        const g = new THREE.BoxGeometry(1, 1, 1);
+        const origDispose = g.dispose.bind(g);
+        g.dispose = () => {
+          geoDisposes += 1;
+          origDispose();
+        };
+        const grp = new THREE.Group();
+        grp.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial()));
+        return { scene: grp, animations: [] };
+      },
+    } as any;
+
+    const [g1, g2] = await Promise.all([
+      vault.acquireGltf(fakeGltfLoader, './models/world/pine_tree.glb'),
+      vault.acquireGltf(fakeGltfLoader, './models/world/pine_tree.glb'),
+    ]);
+    expect(gltfLoads).toBe(1);
+    expect(g1).toBe(g2);
+    vault.releaseGltf('./models/world/pine_tree.glb');
+    expect(geoDisposes).toBe(0);
+    vault.releaseGltf('./models/world/pine_tree.glb');
+    expect(geoDisposes).toBe(1);
+  });
+
+  test('BiomeThemeRegistry & SurfacePhysics cover all worlds and keep World 1 physics exact', () => {
+    expect(VALID_BIOME_IDS.length).toBe(6);
+    expect(STUDIO_BIOME_LIST.length).toBe(6);
+    expect(VALID_FLUID_KINDS).toEqual(['water', 'lava', 'cloud_sea', 'ice_chasm']);
+    expect(VALID_SURFACE_MATERIALS.length).toBe(9);
+
+    for (const id of VALID_BIOME_IDS) {
+      const t = BIOME_THEMES[id];
+      expect(t.id).toBe(id);
+      expect(t.audio.bgmStems.length).toBe(3);
+      expect(VALID_SURFACE_MATERIALS).toContain(t.defaultGroundSurface);
+    }
+
+    expect(resolveLevelBiomeId(null)).toBe('sunpetal_meadow');
+    expect(resolveLevelBiomeId({ biome: 'magma_basalt' })).toBe('magma_basalt');
+    expect(resolveLevelFluidKind({ biome: 'magma_basalt' })).toBe('lava');
+    expect(resolveLevelFluidKind({ biome: 'cloudspire_skyway' })).toBe('cloud_sea');
+    expect(resolveLevelFluidKind({ biome: 'magma_basalt', fluid: 'water' })).toBe('water');
+    expect(getBiomeTheme('unknown' as any).id).toBe('sunpetal_meadow');
+
+    // Exact 1.0 parity for World 1 surfaces
+    expect(SURFACE_PHYSICS.grass.frictionMul).toBe(1.0);
+    expect(SURFACE_PHYSICS.grass.accelMul).toBe(1.0);
+    expect(SURFACE_PHYSICS.grass.counterAccelMul).toBe(1.0);
+    expect(SURFACE_PHYSICS.wood.frictionMul).toBe(1.0);
+    expect(getSurfacePhysics('ice').frictionMul).toBeLessThan(0.5);
+  });
+
+  test('PhysicsWorld supports >8 fluid gaps (12 volcanic lava gaps), groundedSurface, and wind HazardZoneVolumes', () => {
+    expect(MAX_FLUID_GAPS).toBe(16);
+    const gaps = Array.from({ length: 12 }, (_, i) => 160 + i * 160);
+    const level = createBlankLevel({
+      screen_count: 6,
+      biome: 'magma_basalt',
+      fluid: 'lava',
+      floor_gaps: gaps,
+      platforms: [{ x: 48, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'ice' }],
+      zones: [{ kind: 'wind', x: 600, y: 100, w: 120, h: 140, force_x: 180, force_y: -90 }],
+    });
+    const physics = PhysicsWorld.createSync(level);
+    expect(physics.getFluidVolumes().length).toBe(12);
+    expect(physics.getFluidVolumes()[0].kind).toBe('lava');
+    expect(physics.getHazardZones().some((z) => z.kind === 'lava' && z.damage === 1)).toBe(true);
+
+    const wind = physics.sampleWindForceAtPx(640, 150);
+    expect(wind.fx).toBe(180);
+    expect(wind.fy).toBe(-90);
+    expect(physics.sampleWindForceAtPx(100, 150).fx).toBe(0);
+
+    // Standing on ice-material platform returns groundedSurface === 'ice'
+    const topY = platformTopY(1);
+    const iceRes = physics.movePlayer(wx(96), wy(topY) + 0.34, 0, -0.05, 0.36, 0.32);
+    expect(iceRes.grounded).toBe(true);
+    expect(iceRes.groundedSurface).toBe('ice');
+
+    // Standing on volcanic floor returns biome default 'lava_crust'
+    const floorRes = physics.movePlayer(wx(32), wy(FLOOR_Y) + 0.34, 0, -0.05, 0.36, 0.32);
+    expect(floorRes.grounded).toBe(true);
+    expect(floorRes.groundedSurface).toBe('lava_crust');
+    physics.dispose();
+  });
+
+  test('validator snaps fire_flames to fluid gaps and accepts lava-gap fish cleanly', () => {
+    const level = createBlankLevel({
+      screen_count: 4,
+      biome: 'magma_basalt',
+      floor_gaps: [384, 768],
+      fire_flames: [{ x: 100 }], // outside gap -> must snap to 384
+      fish: [{ x: 780, vx: 40, patrol_x0: 772, patrol_x1: 796 }],
+      faster_fish: [{ x: 120, vx: 50, patrol_x0: 108, patrol_x1: 132 }], // must bind to 384
+    });
+    const physics = PhysicsWorld.createSync(level);
+    const res = validateAndResolveWorldVolumes(level, physics);
+    expect(res.level.fire_flames[0].x).toBe(384);
+    expect(res.overlaps.length).toBe(0);
+    expect(physics.isInWaterGapPx(res.level.faster_fish[0].x, 0)).toBe(true);
+    physics.dispose();
+  });
+
+  test('codec roundtrips biome, fluid, material, vine_type, zones & props losslessly and keeps legacy defaults omitted', async () => {
+    const plain = createBlankLevel();
+    expect(plain.biome).toBeUndefined();
+    expect(plain.fluid).toBeUndefined();
+    expect(plain.zones).toBeUndefined();
+    expect(plain.props).toBeUndefined();
+
+    const rich = createBlankLevel({
+      biome: 'obsidian_keep',
+      fluid: 'lava',
+      platforms: [{ x: 192, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'brick' }],
+      vines: [{ x: 160, y: 120, tile_count: 3, vine_type: 'brown' }],
+      zones: [{ kind: 'wind', x: 500, y: 80, w: 100, h: 120, force_x: 120, force_y: -40 }],
+      props: [{ type: 'wall_brazier_torch', x: 240, y: 170, scale: 1.2, flip_x: true, z_layer: 'mid' }],
+    });
+    const encoded = await encodeLevelShareCode(rich);
+    const decoded = await decodeLevelShareCode(encoded);
+    expect(decoded.biome).toBe('obsidian_keep');
+    expect(decoded.fluid).toBeUndefined(); // omitted when matching biome default ('lava')
+    expect(resolveLevelFluidKind(decoded)).toBe('lava');
+    expect(decoded.platforms[0].material).toBe('brick');
+    expect(decoded.vines[0].vine_type).toBe('brown');
+    expect(decoded.zones).toEqual(rich.zones);
+    expect(decoded.props).toEqual(rich.props);
+    expect(normalizeLevelData(decoded)).toEqual(decoded);
+
+    // Explicit non-default fluid override must survive share-code roundtrip
+    const overrideLvl = createBlankLevel({ biome: 'obsidian_keep', fluid: 'ice_chasm' });
+    const decodedOverride = await decodeLevelShareCode(await encodeLevelShareCode(overrideLvl));
+    expect(decodedOverride.fluid).toBe('ice_chasm');
+    expect(resolveLevelFluidKind(decodedOverride)).toBe('ice_chasm');
+  });
+
+  test('EditorStore biome/fluid setters support undo/redo and report MAX_FLUID_GAPS', () => {
+    const store = new EditorStore(createBlankLevel());
+    expect(store.analytics.waterGapMax).toBe(MAX_FLUID_GAPS);
+    store.setBiome('magma_basalt', true);
+    expect(store.level.biome).toBe('magma_basalt');
+    expect(store.level.defaultLighting).toBe('alpenglow_sunset');
+    store.setFluid('water');
+    expect(store.level.fluid).toBe('water');
+    store.undo();
+    expect(store.level.fluid).toBeUndefined();
+    store.undo();
+    expect(store.level.biome).toBeUndefined();
+  });
+
+  test('AudioManager setBiome tracks active biome and accepts all SurfaceMaterialIds', () => {
+    const audio = new AudioManager({ muted: true, deferPreload: true });
+    expect(audio.getActiveBiome()).toBe('sunpetal_meadow');
+    audio.setBiome('magma_basalt');
+    expect(audio.getActiveBiome()).toBe('magma_basalt');
+    for (const s of VALID_SURFACE_MATERIALS) {
+      expect(() => audio.playStep(s, 0)).not.toThrow();
+      expect(() => audio.playLand(s, 0)).not.toThrow();
+    }
+    audio.dispose();
+  });
+});

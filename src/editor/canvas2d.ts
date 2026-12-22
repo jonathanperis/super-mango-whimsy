@@ -28,6 +28,7 @@ import {
   screenCount,
   worldWidthPx,
 } from '../level/coordinates';
+import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
 import type {
   AxeTrapData,
   BirdData,
@@ -2410,6 +2411,9 @@ export class BlueprintCanvas {
   ): void {
     const moodKey: LightingPreset = level.defaultLighting ?? 'sunny';
     const mood = LIGHTING_MOOD_META[moodKey] ?? LIGHTING_MOOD_META.sunny;
+    const biomeId = resolveLevelBiomeId(level);
+    const biomeTheme = getBiomeTheme(biomeId);
+    const isCustomBiome = biomeId !== 'sunpetal_meadow';
 
     const skyTopScreen = (0 - camY) * zoom + cssH * 0.5;
     const skyBotScreen = (GAME_H - camY) * zoom + cssH * 0.5;
@@ -2417,10 +2421,10 @@ export class BlueprintCanvas {
     const gBot = Math.max(cssH, skyBotScreen);
 
     const skyGrad = ctx.createLinearGradient(0, gTop, 0, gBot);
-    skyGrad.addColorStop(0, mood.skyTopHex);
-    skyGrad.addColorStop(0.48, mood.skyMidHex);
-    skyGrad.addColorStop(0.84, mood.skyBottomHex);
-    skyGrad.addColorStop(1, '#121a29');
+    skyGrad.addColorStop(0, isCustomBiome ? biomeTheme.atmosphere.mistFar : mood.skyTopHex);
+    skyGrad.addColorStop(0.48, isCustomBiome ? biomeTheme.atmosphere.mistNear : mood.skyMidHex);
+    skyGrad.addColorStop(0.84, isCustomBiome ? biomeTheme.fluidVisuals.haze : mood.skyBottomHex);
+    skyGrad.addColorStop(1, isCustomBiome ? biomeTheme.strata.umber : '#121a29');
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, cssW, cssH);
 

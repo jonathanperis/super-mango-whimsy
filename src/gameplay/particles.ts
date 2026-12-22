@@ -627,6 +627,7 @@ export class ParticleSystem {
   _lastPollenWonderMix: number;
   _pollenDriftTime: number;
   _butterflyDriftTime: number;
+  _activeDustPalette: readonly number[];
 
   constructor(scene: THREE.Scene) {
     this._scene = scene;
@@ -637,6 +638,7 @@ export class ParticleSystem {
 
     this._time = 0;
     this._rngState = 1337421;
+    this._activeDustPalette = MEADOW_PUFF_PALETTE;
 
     this._puffTex = createSoftPuffTexture();
     this._glintTex = createStarGlintTexture();
@@ -1205,6 +1207,41 @@ export class ParticleSystem {
     this._pollenGeo.dayColAttr.needsUpdate = true;
     this._pollenGeo.fireflyColAttr.needsUpdate = true;
     return motes;
+  }
+
+  /**
+   * Re-tints ambient motes & updates active biome dust palette without recompiling shaders.
+   * Passing `sunpetal_meadow` restores exact World 1 butterfly / petal / sun-mote colors.
+   */
+  setBiomeTheme(theme?: { id?: string; atmosphere?: { moteColors?: readonly number[]; moteKind?: string } } | null) {
+    const moteColors = theme?.atmosphere?.moteColors;
+    const isMeadow = !theme || theme.id === 'sunpetal_meadow' || !moteColors || moteColors.length === 0;
+    if (isMeadow) {
+      this._activeDustPalette = MEADOW_PUFF_PALETTE;
+      if (this._pollen && this._pollenGeo?.dayCol) {
+        for (let i = 0; i < this._pollen.length; i++) {
+          const m = this._pollen[i];
+          const o3 = i * 3;
+          this._pollenGeo.dayCol[o3] = m.dr;
+          this._pollenGeo.dayCol[o3 + 1] = m.dg;
+          this._pollenGeo.dayCol[o3 + 2] = m.db;
+        }
+        this._pollenGeo.dayColAttr.needsUpdate = true;
+      }
+      return;
+    }
+    this._activeDustPalette = moteColors;
+    if (this._pollen && this._pollenGeo?.dayCol) {
+      for (let i = 0; i < this._pollen.length; i++) {
+        const hex = moteColors[i % moteColors.length];
+        _tmpColor.setHex(hex);
+        const o3 = i * 3;
+        this._pollenGeo.dayCol[o3] = _tmpColor.r;
+        this._pollenGeo.dayCol[o3 + 1] = _tmpColor.g;
+        this._pollenGeo.dayCol[o3 + 2] = _tmpColor.b;
+      }
+      this._pollenGeo.dayColAttr.needsUpdate = true;
+    }
   }
 
   _acquire(pool, cursorProp, size) {

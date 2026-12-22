@@ -1,5 +1,28 @@
 /* Build-versioned offline PWA Service Worker for Super Mango Whimsy 3D Diorama. */
 const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';
+const BIOME_CACHE_NAME = 'super-mango-whimsy-biomes-__BUILD_HASH__';
+const MAX_BIOME_CACHE_ENTRIES = 160;
+
+async function trimBiomeCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_BIOME_CACHE_ENTRIES) return;
+    const dropCount = keys.length - MAX_BIOME_CACHE_ENTRIES;
+    for (let i = 0; i < dropCount; i++) {
+      await cache.delete(keys[i]);
+    }
+  } catch {
+    // Best-effort LRU eviction
+  }
+}
+
+function isBiomeRuntimeAssetPath(pathname) {
+  return (
+    pathname.includes('/models/') ||
+    pathname.includes('/textures/') ||
+    pathname.includes('/audio/')
+  );
+}
 
 const CORE_ASSETS = [
   './',
@@ -32,7 +55,13 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k !== CACHE_NAME && k !== BIOME_CACHE_NAME)
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -134,14 +163,18 @@ self.addEventListener('fetch', (event) => {
   const isAsset = CACHEABLE_EXT.test(url.pathname) || url.pathname.includes('/audio/');
   if (!isAsset) return;
 
-  // Non-hashed static assets (GLBs, textures, audio, Draco): stale-while-revalidate.
+  // Non-hashed static assets: partition models/textures/audio into LRU-bounded BIOME_CACHE_NAME
+  const targetCacheName = isBiomeRuntimeAssetPath(url.pathname) ? BIOME_CACHE_NAME : CACHE_NAME;
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
+    caches.open(targetCacheName).then((cache) =>
       cache.match(req).then((cached) => {
         const netPromise = fetch(req)
           .then((res) => {
             if (res && res.ok && res.type === 'basic') {
-              cache.put(req, res.clone()).catch(() => {});
+              cache
+                .put(req, res.clone())
+                .then(() => (targetCacheName === BIOME_CACHE_NAME ? trimBiomeCache(cache) : undefined))
+                .catch(() => {});
             }
             return res;
           })

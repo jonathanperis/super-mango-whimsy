@@ -99,6 +99,17 @@ export interface WonderShadingOptions {
 
 export type ClayShadingMode = 'standard' | 'terracotta' | 'river' | 'grass';
 
+export interface StylizedClayStrataPalette {
+  humus: THREE.ColorRepresentation;
+  clay: THREE.ColorRepresentation;
+  loam: THREE.ColorRepresentation;
+  umber: THREE.ColorRepresentation;
+  mossTint?: THREE.ColorRepresentation;
+  mossStrength?: number;
+  seamGlowColor?: THREE.ColorRepresentation;
+  seamGlowStrength?: number;
+}
+
 export interface StylizedClayOptions {
   mode?: ClayShadingMode;
   wrap?: number;
@@ -122,6 +133,9 @@ export interface StylizedClayOptions {
   maskMap?: THREE.Texture | null;
   organicStrata?: number;
   strataBiome?: number;
+  strataPalette?: StylizedClayStrataPalette | null;
+  turfTint?: THREE.ColorRepresentation;
+  foliageSssTint?: THREE.ColorRepresentation;
   wind?: {
     timeUniform: { value: number };
     playerUniform?: { value: THREE.Vector4 } | null;
@@ -178,8 +192,66 @@ const _backdropModeToFloat: Record<BackdropClayMode, number> = {
   tree: 3.0,
 };
 
-const _emptyWaterGapXs = { value: new Float32Array(8) };
+const _emptyWaterGapXs = { value: new Float32Array(16) };
 const _emptyWaterGapCount = { value: 0 };
+
+function resolveDefaultStrataUniforms(strataBiome: number): {
+  humus: THREE.Color;
+  clay: THREE.Color;
+  loam: THREE.Color;
+  umber: THREE.Color;
+  mossCol: THREE.Color;
+  mossStr: number;
+  seamCol: THREE.Color;
+  seamStr: number;
+} {
+  if (strataBiome > 2.5) {
+    return {
+      humus: new THREE.Color().setRGB(0.42, 0.36, 0.58),
+      clay: new THREE.Color().setRGB(0.90, 0.72, 0.98),
+      loam: new THREE.Color().setRGB(1.10, 0.92, 0.88),
+      umber: new THREE.Color().setRGB(0.52, 0.46, 0.76),
+      mossCol: new THREE.Color().setRGB(0.62, 0.84, 0.50),
+      mossStr: 0.0,
+      seamCol: new THREE.Color().setRGB(0.26, 0.90, 1.02),
+      seamStr: 1.0,
+    };
+  }
+  if (strataBiome > 1.5) {
+    return {
+      humus: new THREE.Color().setRGB(0.44, 0.48, 0.46),
+      clay: new THREE.Color().setRGB(0.85, 0.86, 0.92),
+      loam: new THREE.Color().setRGB(1.06, 0.94, 0.76),
+      umber: new THREE.Color().setRGB(0.54, 0.64, 0.82),
+      mossCol: new THREE.Color().setRGB(0.62, 0.84, 0.50),
+      mossStr: 0.0,
+      seamCol: new THREE.Color().setRGB(0.26, 0.90, 1.02),
+      seamStr: 0.0,
+    };
+  }
+  if (strataBiome > 0.5) {
+    return {
+      humus: new THREE.Color().setRGB(0.40, 0.52, 0.34),
+      clay: new THREE.Color().setRGB(0.84, 0.78, 0.70),
+      loam: new THREE.Color().setRGB(1.00, 0.96, 0.80),
+      umber: new THREE.Color().setRGB(0.54, 0.58, 0.60),
+      mossCol: new THREE.Color().setRGB(0.62, 0.84, 0.50),
+      mossStr: 0.36,
+      seamCol: new THREE.Color().setRGB(0.26, 0.90, 1.02),
+      seamStr: 0.0,
+    };
+  }
+  return {
+    humus: new THREE.Color().setRGB(0.54, 0.38, 0.30),
+    clay: new THREE.Color().setRGB(1.12, 0.87, 0.71),
+    loam: new THREE.Color().setRGB(1.24, 1.12, 0.90),
+    umber: new THREE.Color().setRGB(0.78, 0.57, 0.46),
+    mossCol: new THREE.Color().setRGB(0.62, 0.84, 0.50),
+    mossStr: 0.0,
+    seamCol: new THREE.Color().setRGB(0.26, 0.90, 1.02),
+    seamStr: 0.0,
+  };
+}
 const _emptyWindTime = { value: 0 };
 const _emptyPlayerPos = { value: new THREE.Vector4(-999, -999, 0, 0) };
 const _emptyPlayerVel = { value: new THREE.Vector3(0, 0, 0) };
@@ -593,7 +665,7 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
 
 /**
  * Ultra-fast Stylized Clay-Diorama shading patch (`onBeforeCompile`) for foreground
- * `MeshLambertMaterial` terrain & matte props (`grass_cap_*`, `dirt_*`, `river_cliff_base`,
+ * `MeshLambertMaterial` terrain & matte props:
  * `stone_arch`, `meadow_bush`, trees, fences, etc.):
  * - ZERO PMREM cubemap fetches, ZERO GGX BRDF, ZERO roughnessMap!
  * - Real hardware directional sun shadow maps (`receiveShadow` preserved!)
@@ -630,6 +702,9 @@ export function applyStylizedClayShading<T extends THREE.Material>(
     brickBaseY = -1.2,
     organicStrata = 0.0,
     strataBiome = 0.0,
+    strataPalette = null,
+    turfTint = '#FFFFFF',
+    foliageSssTint = '#C7F552',
     wind = null,
   } = opts;
 
@@ -704,6 +779,32 @@ export function applyStylizedClayShading<T extends THREE.Material>(
         : strataBiome;
     shader.uniforms.uClayOrganicStrata = { value: resolvedOrganicStrata };
     shader.uniforms.uClayStrataBiome = { value: resolvedStrataBiome };
+    const matPalette = (anyMat.userData?.clayStrataPalette as StylizedClayStrataPalette | undefined) ?? strataPalette;
+    const baseStrata = resolveDefaultStrataUniforms(resolvedStrataBiome);
+    shader.uniforms.uStrataHumus = { value: matPalette ? new THREE.Color(matPalette.humus) : baseStrata.humus };
+    shader.uniforms.uStrataClay = { value: matPalette ? new THREE.Color(matPalette.clay) : baseStrata.clay };
+    shader.uniforms.uStrataLoam = { value: matPalette ? new THREE.Color(matPalette.loam) : baseStrata.loam };
+    shader.uniforms.uStrataUmber = { value: matPalette ? new THREE.Color(matPalette.umber) : baseStrata.umber };
+    shader.uniforms.uStrataMossColor = {
+      value: matPalette?.mossTint ? new THREE.Color(matPalette.mossTint) : baseStrata.mossCol,
+    };
+    shader.uniforms.uStrataMossStrength = {
+      value: typeof matPalette?.mossStrength === 'number' ? matPalette.mossStrength : baseStrata.mossStr,
+    };
+    shader.uniforms.uStrataSeamColor = {
+      value: matPalette?.seamGlowColor ? new THREE.Color(matPalette.seamGlowColor) : baseStrata.seamCol,
+    };
+    shader.uniforms.uStrataSeamStrength = {
+      value: typeof matPalette?.seamGlowStrength === 'number' ? matPalette.seamGlowStrength : baseStrata.seamStr,
+    };
+    shader.uniforms.uTurfTint = {
+      value: new THREE.Color((anyMat.userData?.clayTurfTint as THREE.ColorRepresentation | undefined) ?? turfTint),
+    };
+    shader.uniforms.uFoliageSssTint = {
+      value: new THREE.Color(
+        (anyMat.userData?.clayFoliageSssTint as THREE.ColorRepresentation | undefined) ?? foliageSssTint
+      ),
+    };
     // Unified uniform-gated foliage breeze sway + player meadow wake (eliminates separate WIND program splits!)
     shader.uniforms.uClayWindTime = wind?.timeUniform || _emptyWindTime;
     shader.uniforms.uClayPlayerPos = wind?.playerUniform || _emptyPlayerPos;
@@ -871,13 +972,23 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'uniform float uClayBevelSpec;',
             'uniform float uClayFoliageSss;',
             'uniform float uClayVelvetSheen;',
-            'uniform float uWaterGapXs[8];',
+            'uniform float uWaterGapXs[16];',
             'uniform int uWaterGapCount;',
             'uniform float uClayBrickBaseY;',
             'uniform sampler2D uClayRoughMap;',
             'uniform sampler2D uClayMaskMap;',
             'uniform float uClayOrganicStrata;',
             'uniform float uClayStrataBiome;',
+            'uniform vec3 uStrataHumus;',
+            'uniform vec3 uStrataClay;',
+            'uniform vec3 uStrataLoam;',
+            'uniform vec3 uStrataUmber;',
+            'uniform vec3 uStrataMossColor;',
+            'uniform float uStrataMossStrength;',
+            'uniform vec3 uStrataSeamColor;',
+            'uniform float uStrataSeamStrength;',
+            'uniform vec3 uTurfTint;',
+            'uniform vec3 uFoliageSssTint;',
             'varying vec3 vClaySunDirView;',
             'varying vec3 vClayUpView;',
             'varying vec3 vClayWorldPos;',
@@ -888,7 +999,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'float computeClayWaterMask( vec3 wp, float maxY, float xInner, float xOuter, float yInner, float yOuter ) {',
             '  if ( uWaterGapCount <= 0 || wp.y > maxY || wp.z < -0.95 ) return 0.0;',
             '  float minD = 99.0;',
-            '  for ( int i = 0; i < 8; i++ ) {',
+            '  for ( int i = 0; i < 16; i++ ) {',
             '    if ( i >= uWaterGapCount ) break;',
             '    minD = min( minD, abs( wp.x - uWaterGapXs[i] ) );',
             '  }',
@@ -917,7 +1028,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '  float gBroad = sin( gp.x * 1.15 + sin( gp.y * 1.65 ) * 1.35 ) * 0.55 + cos( gp.x * 0.62 - gp.y * 0.95 + 0.8 ) * 0.45;',
             '  float gFine = sin( gp.x * 3.1 - gp.y * 2.7 + 1.4 ) * 0.6 + sin( gp.y * 5.3 + gp.x * 1.8 ) * 0.4;',
             '  float gn = clamp( ( gBroad * 0.72 + gFine * 0.28 ) * 0.5 + 0.5, 0.0, 1.0 );',
-            '  diffuseColor.rgb *= mix( vec3( 0.84, 0.96, 0.88 ), vec3( 1.09, 1.05, 0.80 ), smoothstep( 0.12, 0.88, gn ) );',
+            '  diffuseColor.rgb *= mix( vec3( 0.84, 0.96, 0.88 ), vec3( 1.09, 1.05, 0.80 ), smoothstep( 0.12, 0.88, gn ) ) * uTurfTint;',
             '  diffuseColor.rgb *= mix( 0.88, 1.05, smoothstep( 0.18, 0.92, vClayAuxY ) );',
             '  diffuseColor.rgb *= mix( 1.0, 0.91, cCavity );',
             '  float gShoreWave = 0.04 * sin( gp.y * 6.5 + gp.x * 4.2 );',
@@ -940,29 +1051,10 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    float cLoamVein = smoothstep( 0.72, 0.94, 0.5 + 0.5 * sin( sw * 2.65 + 1.08 + 0.28 * cos( vClayWorldPos.x * 0.65 ) ) );',
             '    float cLedgePop = smoothstep( 0.42, 0.52, cBandWaveA ) * ( 1.0 - smoothstep( 0.52, 0.64, cBandWaveA ) );',
             '    float cDeepStratum = smoothstep( -0.45, -1.65, sw );',
-            '    vec3 cHumusCol = vec3( 0.54, 0.38, 0.30 );',
-            '    vec3 cClayCol  = vec3( 1.12, 0.87, 0.71 );',
-            '    vec3 cLoamCol  = vec3( 1.24, 1.12, 0.90 );',
-            '    vec3 cUmberCol = vec3( 0.78, 0.57, 0.46 );',
-            '    if ( uClayStrataBiome > 2.5 ) {',
-            '      // Biome 3: Twilight violet-sandstone + localized crystal seam glimmer',
-            '      cHumusCol = vec3( 0.42, 0.36, 0.58 );',
-            '      cClayCol  = vec3( 0.90, 0.72, 0.98 );',
-            '      cLoamCol  = vec3( 1.10, 0.92, 0.88 );',
-            '      cUmberCol = vec3( 0.52, 0.46, 0.76 );',
-            '    } else if ( uClayStrataBiome > 1.5 ) {',
-            '      // Biome 2: Cool alpine highland slate & ochre rock',
-            '      cHumusCol = vec3( 0.44, 0.48, 0.46 );',
-            '      cClayCol  = vec3( 0.85, 0.86, 0.92 );',
-            '      cLoamCol  = vec3( 1.06, 0.94, 0.76 );',
-            '      cUmberCol = vec3( 0.54, 0.64, 0.82 );',
-            '    } else if ( uClayStrataBiome > 0.5 ) {',
-            '      // Biome 1: Damp timber moss / slate-umber gorge',
-            '      cHumusCol = vec3( 0.40, 0.52, 0.34 );',
-            '      cClayCol  = vec3( 0.84, 0.78, 0.70 );',
-            '      cLoamCol  = vec3( 1.00, 0.96, 0.80 );',
-            '      cUmberCol = vec3( 0.54, 0.58, 0.60 );',
-            '    }',
+            '    vec3 cHumusCol = uStrataHumus;',
+            '    vec3 cClayCol  = uStrataClay;',
+            '    vec3 cLoamCol  = uStrataLoam;',
+            '    vec3 cUmberCol = uStrataUmber;',
             '    vec3 cStrataTint = mix( cUmberCol, cClayCol, smoothstep( 0.16, 0.84, cBandWaveA ) );',
             '    cStrataTint = mix( cStrataTint, mix( cClayCol, cUmberCol, 0.42 ), cBandWaveB * 0.32 );',
             '    cStrataTint = mix( cStrataTint, cLoamCol, cLoamVein * 0.86 );',
@@ -970,9 +1062,9 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    cStrataTint = mix( cStrataTint, cUmberCol * 0.92, cDeepStratum * 0.38 );',
             '    float cEarthMottle = 0.5 + 0.5 * ( sin( vClayWorldPos.x * 0.62 + sin( sw * 1.1 ) * 0.9 ) * 0.6 + cos( vClayWorldPos.x * 1.38 - sw * 0.85 ) * 0.4 );',
             '    cStrataTint *= mix( 0.93, 1.07, cEarthMottle );',
-            '    if ( uClayStrataBiome > 0.5 && uClayStrataBiome < 1.5 ) {',
+            '    if ( uStrataMossStrength > 0.001 ) {',
             '      float cMossShelf = smoothstep( 0.22, 0.72, vClayWorldNormal.y ) * smoothstep( 0.25, 0.85, sin( vClayWorldPos.x * 2.1 + vClayWorldPos.z * 1.7 ) * 0.5 + 0.5 );',
-            '      cStrataTint = mix( cStrataTint, vec3( 0.62, 0.84, 0.50 ), cMossShelf * 0.36 );',
+            '      cStrataTint = mix( cStrataTint, uStrataMossColor, cMossShelf * uStrataMossStrength );',
             '    }',
             '    diffuseColor.rgb *= cStrataTint;',
             '    diffuseColor.rgb *= mix( 1.0, 0.78, cCavity );',
@@ -986,7 +1078,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    float cShoreRipple = 0.055 * sin( vClayWorldPos.y * 5.4 + vClayWorldPos.x * 3.1 );',
             '    cWet = computeClayWaterMask( vClayWorldPos + vec3( cShoreRipple, 0.0, 0.0 ), 1.25, 0.36, 1.08, 0.78, 1.18 );',
             '    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.68, 0.76, 0.78 ), cWet * 0.78 );',
-            '    if ( uClayStrataBiome > 2.5 ) {',
+            '    if ( uStrataSeamStrength > 0.001 ) {',
             '      float cSeamWave = max( 0.0, sin( sw * 3.10 + 0.45 * sin( vClayWorldPos.x * 1.60 ) ) );',
             '      float cSeamLine = pow( cSeamWave, 28.0 );',
             '      float cCavityMask = smoothstep( 0.25, 0.78, cCavity );',
@@ -995,8 +1087,8 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '      float cSparkleFacet = smoothstep( 0.55, 0.92, 0.5 + 0.5 * sin( vClayWorldPos.x * 34.0 + sw * 23.0 ) * cos( vClayWorldPos.y * 38.0 - vClayWorldPos.x * 19.0 ) );',
             '      float cCrystalMask = cSeamLine * cCavityMask * cSeamPocket * cTerraceOnlyGate * cSparkleFacet;',
             '      float cGoldDust = smoothstep( 0.62, 0.96, 0.5 + 0.5 * sin( vClayWorldPos.x * 23.0 + sw * 19.0 ) * cos( vClayWorldPos.y * 29.0 - vClayWorldPos.x * 14.0 ) );',
-            '      vec3 cCrystalCol = mix( vec3( 0.26, 0.90, 1.02 ), vec3( 1.02, 0.85, 0.36 ), cGoldDust * 0.65 );',
-            '      cStrataCrystalGlow = cCrystalCol * ( cCrystalMask * ( 0.24 + 0.42 * uWonderMode + 0.28 * uWonderPulse ) );',
+            '      vec3 cCrystalCol = mix( uStrataSeamColor, vec3( 1.02, 0.85, 0.36 ), cGoldDust * 0.65 );',
+            '      cStrataCrystalGlow = cCrystalCol * ( cCrystalMask * uStrataSeamStrength * ( 0.24 + 0.42 * uWonderMode + 0.28 * uWonderPulse ) );',
             '    }',
             '  } else {',
             '    // Mode 1: Terracotta clay brick mottle + mortar cavity + analytical grass-lip overhang shadow + grounding + wetness',
@@ -1094,7 +1186,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    if ( cGreen > 0.02 ) {',
             '      float cLeafBack = smoothstep( -0.55, 0.65, -dot( cV, vClaySunDirView ) );',
             '      float cSssWrap = smoothstep( -0.35, 0.55, cNdotL + 0.25 ) * ( 0.36 + 0.64 * cFresnel );',
-            '      vec3 cSssDay = mix( vec3( 0.78, 0.96, 0.32 ), uWonderSunColor * vec3( 1.02, 1.04, 0.56 ), 0.62 );',
+            '      vec3 cSssDay = mix( uFoliageSssTint, uWonderSunColor * vec3( 1.02, 1.04, 0.56 ), 0.62 );',
             '      vec3 cSssCol = mix( cSssDay, vec3( 0.18, 0.98, 0.90 ), uWonderMode * 0.82 );',
             '      outgoingLight += diffuseColor.rgb * cSssCol * ( cGreen * cSssWrap * ( 0.15 + 0.11 * cLeafBack ) * cLitGate * uClayFoliageSss );',
             '    }',
@@ -1118,7 +1210,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    vec3 cAuroraRim = mix( vec3( 0.18, 0.98, 0.96 ), vec3( 0.96, 0.32, 0.98 ), cAuroraPhase );',
             '    outgoingLight += cAuroraRim * cFresnel * ( ( uWonderMode * 0.34 + uWonderPulse * 0.36 ) * ( 0.44 + 0.56 * cUpBias ) );',
             '  }',
-            '  if ( uClayOrganicStrata > 0.5 && uClayStrataBiome > 2.5 ) {',
+            '  if ( uClayOrganicStrata > 0.5 && uStrataSeamStrength > 0.001 ) {',
             '    outgoingLight += cStrataCrystalGlow;',
             '  }',
             '  if ( uWonderWaveRadius >= 0.0 && uWonderPulse > 0.002 ) {',

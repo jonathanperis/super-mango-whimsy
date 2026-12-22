@@ -14,6 +14,7 @@ import {
   FLOOR_GAP_W,
   FLOOR_Y,
   GAME_W,
+  MAX_FLUID_GAPS,
   RAIL_TILE_W,
   SPIKE_TILE_W,
   TILE_SIZE,
@@ -70,7 +71,7 @@ export interface CourseRecipeSpec {
 }
 
 const MAX_SCREENS = 20;
-const MAX_WATER_GAPS = 8;
+const MAX_WATER_GAPS = MAX_FLUID_GAPS;
 
 export const COMPOSER_SEGMENTS: readonly ComposerSegmentSpec[] = [
   {
@@ -592,7 +593,7 @@ export function appendSegmentToLevel(
   let addedCount = 0;
   let skippedGaps = 0;
 
-  // 1. Enforce WebGL2 floor_gaps <= 8 shader cap
+  // 1. Enforce WebGL2 floor_gaps <= MAX_FLUID_GAPS shader cap
   const nextGaps = [...next.floor_gaps];
   for (const rawGap of seg.floor_gaps || []) {
     const gx = Math.round(Number(rawGap));

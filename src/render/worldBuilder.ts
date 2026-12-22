@@ -3,10 +3,12 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetUrl } from '../core/assetBase';
 import { createSharedGltfLoader } from '../core/assetLoader';
+import { sharedAssetVault } from '../core/assetVault';
 import {
   TILE_SIZE,
   FLOOR_Y,
   FLOOR_GAP_W,
+  MAX_FLUID_GAPS,
   wx,
   wy,
   wsize,
@@ -15,6 +17,13 @@ import {
   effectiveSpawn,
 } from '../level/coordinates';
 import type { LevelData, LightingPreset, RailData } from '../level/types';
+import {
+  getBiomeTheme,
+  resolveLevelBiomeId,
+  resolveLevelFluidKind,
+  type BiomeId,
+  type BiomeThemeSpec,
+} from '../themes/registry';
 import {
   applyStylizedClayShading,
   applyWonderStylizedShading,
@@ -73,15 +82,6 @@ const ROPE_H = 36;
 const ROPE_STEP = 23;
 
 const WORLD_BASE_MODELS = [
-  'grass_cap_single',
-  'grass_cap_left',
-  'grass_cap_mid',
-  'grass_cap_right',
-  'dirt_zigzag_block',
-  'dirt_deep_block',
-  'dirt_slab_wide',
-  'river_cliff_base',
-  'cliff_moss_drape',
   'waterfall_rocks',
   'meadow_bush',
   'flower_cluster',
@@ -231,72 +231,6 @@ function getLightingMoodWarmth(presetKey: LightingPreset): number {
   return 0.0;
 }
 
-// ---- Lean WebP Texture Loading ----------------------------------------------
-
-async function loadTextureSafe(
-  texLoader: THREE.TextureLoader,
-  urls: string | string[],
-  { repeatX = 2, repeatY = 2, srgb = false } = {}
-): Promise<THREE.Texture | null> {
-  const list = Array.isArray(urls) ? urls : [urls];
-  for (const url of list) {
-    try {
-      const tex = await new Promise<THREE.Texture>((resolve, reject) => {
-        texLoader.load(url, resolve, undefined, reject);
-      });
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(repeatX, repeatY);
-      tex.anisotropy = 4;
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    } catch {
-      // Try next candidate
-    }
-  }
-  return null;
-}
-
-function remapGrayscaleToRange(
-  srcTex: THREE.Texture | null,
-  minVal: number,
-  maxVal: number,
-  repeatX = 2,
-  repeatY = 2
-): THREE.CanvasTexture | null {
-  const img = srcTex?.image as HTMLImageElement | HTMLCanvasElement | undefined;
-  if (!img || typeof document === 'undefined') return null;
-  const w = img.width || 256;
-  const h = img.height || 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, w, h);
-  const imgData = ctx.getImageData(0, 0, w, h);
-  const data = imgData.data;
-  const lo = Math.round(minVal * 255);
-  const span = (maxVal - minVal) * 255;
-  for (let i = 0; i < data.length; i += 4) {
-    const g = Math.min(255, Math.max(0, Math.round(lo + (data[i] / 255) * span)));
-    data[i] = g;
-    data[i + 1] = g;
-    data[i + 2] = g;
-    data[i + 3] = 255;
-  }
-  ctx.putImageData(imgData, 0, 0);
-  const out = new THREE.CanvasTexture(canvas);
-  out.wrapS = THREE.RepeatWrapping;
-  out.wrapT = THREE.RepeatWrapping;
-  out.repeat.set(repeatX, repeatY);
-  out.anisotropy = 4;
-  out.colorSpace = THREE.NoColorSpace;
-  out.needsUpdate = true;
-  return out;
-}
-
 export interface HeroPropsAtlasPair {
   albedo: THREE.Texture | null;
   normal: THREE.Texture | null;
@@ -305,53 +239,36 @@ export interface HeroPropsAtlasPair {
 
 const _sharedHeroAtlasCache = new WeakMap<THREE.TextureLoader, Promise<HeroPropsAtlasPair>>();
 
-async function loadAtlasTextureSafe(
-  texLoader: THREE.TextureLoader,
-  url: string,
-  srgb = true
-): Promise<THREE.Texture | null> {
-  try {
-    const tex = await new Promise<THREE.Texture>((resolve, reject) => {
-      texLoader.load(url, resolve, undefined, reject);
-    });
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(1, 1);
-    tex.flipY = true;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 4;
-    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    tex.needsUpdate = true;
-    return tex;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Deduplicated loader for Stage 4A 2x2 `hero_props_atlas{,_normal}.webp` shared across
  * `worldBuilder.ts` (signpost, waterwheel, rope_segment) and `entities/` (float_platform,
  * bridge_plank, bridge_post, bridge catenary ropes) so only 1 network fetch & 1 GPU upload occur.
  */
 export function loadSharedHeroPropsAtlas(texLoader: THREE.TextureLoader): Promise<HeroPropsAtlasPair> {
-  const existing = _sharedHeroAtlasCache.get(texLoader);
-  if (existing) return existing;
-  const promise = Promise.all([
-    loadAtlasTextureSafe(texLoader, assetUrl('textures/hero_props_atlas.webp'), true),
-    loadAtlasTextureSafe(texLoader, assetUrl('textures/hero_props_atlas_normal.webp'), false),
-    loadAtlasTextureSafe(texLoader, assetUrl('textures/hero_props_atlas_mask.webp'), false).catch(() => null),
-  ]).then(([albedo, normal, mask]) => ({ albedo, normal, mask }));
-  _sharedHeroAtlasCache.set(texLoader, promise);
-  return promise;
+  return sharedAssetVault.acquireHeroPropsAtlas(texLoader).then(({ albedo, normal, mask }) => ({
+    albedo,
+    normal,
+    mask,
+  }));
 }
 
 export function clearSharedHeroPropsAtlasCache(texLoader?: THREE.TextureLoader | null): void {
   if (texLoader) _sharedHeroAtlasCache.delete(texLoader);
 }
 
-async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<ClayTextures> {
+async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<{
+  textures: ClayTextures;
+  acquiredKeys: string[];
+}> {
+  const acquiredKeys: string[] = [];
+  const grabTex = async (
+    relPath: string,
+    opts: { repeatX?: number; repeatY?: number; srgb?: boolean; clampToEdge?: boolean; flipY?: boolean } = {}
+  ): Promise<THREE.Texture | null> => {
+    const res = await sharedAssetVault.acquireTexture(texLoader, assetUrl(relPath), opts);
+    acquiredKeys.push(res.key);
+    return res.texture;
+  };
   const [
     grassTurfAlbedo,
     grassTurfNormal,
@@ -375,78 +292,80 @@ async function loadClayTextures(texLoader: THREE.TextureLoader): Promise<ClayTex
     feltWoolAlbedo,
     feltWoolNormal,
     chiseledMountainNormal,
-    heroPropsAtlasPair,
+    heroPropsAtlasSet,
   ] = await Promise.all([
-    loadTextureSafe(texLoader, [assetUrl('textures/grass_turf_albedo.webp')], { repeatX: 1.5, repeatY: 1.5, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/grass_turf_normal.webp')], { repeatX: 1.5, repeatY: 1.5 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/grass_turf_rough.webp')], { repeatX: 1.5, repeatY: 1.5 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/terracotta_clay_albedo.webp')], { repeatX: 1.0, repeatY: 1.0, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/terracotta_clay_normal.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/terracotta_clay_rough.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/organic_earth_albedo.webp')], { repeatX: 1.0, repeatY: 1.0, srgb: true }).catch(() => null),
-    loadTextureSafe(texLoader, [assetUrl('textures/organic_earth_normal.webp')], { repeatX: 1.0, repeatY: 1.0 }).catch(() => null),
-    loadTextureSafe(texLoader, [assetUrl('textures/organic_earth_rough.webp')], { repeatX: 1.0, repeatY: 1.0 }).catch(() => null),
-    loadTextureSafe(texLoader, [assetUrl('textures/carved_wood_albedo.webp')], { repeatX: 1.0, repeatY: 1.0, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/carved_wood_normal.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/carved_wood_rough.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/mossy_stone_albedo.webp')], { repeatX: 1.0, repeatY: 1.0, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/mossy_stone_normal.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/mossy_stone_rough.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/river_boulders_albedo.webp')], { repeatX: 1.0, repeatY: 1.0, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/river_boulders_normal.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/river_boulders_rough.webp')], { repeatX: 1.0, repeatY: 1.0 }),
-    loadAtlasTextureSafe(texLoader, assetUrl('textures/meadow_flora_atlas.webp'), true),
-    loadTextureSafe(texLoader, [assetUrl('textures/felt_wool_albedo.webp')], { repeatX: 1.7, repeatY: 1.7, srgb: true }),
-    loadTextureSafe(texLoader, [assetUrl('textures/felt_wool_normal.webp')], { repeatX: 1.7, repeatY: 1.7 }),
-    loadTextureSafe(texLoader, [assetUrl('textures/chiseled_mountain_normal.webp')], { repeatX: 1.5, repeatY: 1.5 }),
-    loadSharedHeroPropsAtlas(texLoader),
+    grabTex('textures/grass_turf_albedo.webp', { repeatX: 1.5, repeatY: 1.5, srgb: true }),
+    grabTex('textures/grass_turf_normal.webp', { repeatX: 1.5, repeatY: 1.5 }),
+    grabTex('textures/grass_turf_rough.webp', { repeatX: 1.5, repeatY: 1.5 }),
+    grabTex('textures/terracotta_clay_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
+    grabTex('textures/terracotta_clay_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/terracotta_clay_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/organic_earth_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
+    grabTex('textures/organic_earth_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/organic_earth_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/carved_wood_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
+    grabTex('textures/carved_wood_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/carved_wood_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/mossy_stone_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
+    grabTex('textures/mossy_stone_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/mossy_stone_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/river_boulders_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
+    grabTex('textures/river_boulders_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/river_boulders_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabTex('textures/meadow_flora_atlas.webp', { clampToEdge: true, flipY: true, repeatX: 1, repeatY: 1, srgb: true }),
+    grabTex('textures/felt_wool_albedo.webp', { repeatX: 1.7, repeatY: 1.7, srgb: true }),
+    grabTex('textures/felt_wool_normal.webp', { repeatX: 1.7, repeatY: 1.7 }),
+    grabTex('textures/chiseled_mountain_normal.webp', { repeatX: 1.5, repeatY: 1.5 }),
+    sharedAssetVault.acquireHeroPropsAtlas(texLoader),
   ]);
-  const heroPropsAtlas = heroPropsAtlasPair.albedo;
-  const heroPropsAtlasNormal = heroPropsAtlasPair.normal;
-  const heroPropsAtlasMask = heroPropsAtlasPair.mask ?? null;
-  // Skip loading legacy clay_normal/clay_bump fallbacks when Nano Banana PBR sets load (-95 KB wire, -4 MB VRAM!)
-  const needClayFallback = !terracottaRough;
-  const needGrassFallback = !grassTurfRough;
-  const clayNormal = !terracottaNormal
-    ? await loadTextureSafe(texLoader, [assetUrl('textures/clay_normal.webp')])
-    : null;
-  const clayBump =
-    needClayFallback || needGrassFallback
-      ? await loadTextureSafe(texLoader, [assetUrl('textures/clay_bump.webp')])
-      : null;
-  const clayRoughMap = needClayFallback ? remapGrayscaleToRange(clayBump, 0.44, 0.64, 2, 2) : null;
-  const grassRoughMap = needGrassFallback ? remapGrayscaleToRange(clayBump, 0.54, 0.72, 2, 2) : null;
+  for (const k of heroPropsAtlasSet.keys) acquiredKeys.push(k);
   return {
-    clayNormal,
-    clayBump,
-    clayRoughMap,
-    grassRoughMap,
-    grassTurfAlbedo,
-    grassTurfNormal,
-    grassTurfRough,
-    terracottaAlbedo,
-    terracottaNormal,
-    terracottaRough,
-    organicEarthAlbedo,
-    organicEarthNormal,
-    organicEarthRough,
-    carvedWoodAlbedo,
-    carvedWoodNormal,
-    carvedWoodRough,
-    mossyStoneAlbedo,
-    mossyStoneNormal,
-    mossyStoneRough,
-    riverBouldersAlbedo,
-    riverBouldersNormal,
-    riverBouldersRough,
-    meadowFloraAtlas,
-    feltWoolAlbedo,
-    feltWoolNormal,
-    chiseledMountainNormal,
-    heroPropsAtlas,
-    heroPropsAtlasNormal,
-    heroPropsAtlasMask,
+    acquiredKeys,
+    textures: {
+      clayNormal: null,
+      clayBump: null,
+      clayRoughMap: null,
+      grassRoughMap: null,
+      grassTurfAlbedo,
+      grassTurfNormal,
+      grassTurfRough,
+      terracottaAlbedo,
+      terracottaNormal,
+      terracottaRough,
+      organicEarthAlbedo,
+      organicEarthNormal,
+      organicEarthRough,
+      carvedWoodAlbedo,
+      carvedWoodNormal,
+      carvedWoodRough,
+      mossyStoneAlbedo,
+      mossyStoneNormal,
+      mossyStoneRough,
+      riverBouldersAlbedo,
+      riverBouldersNormal,
+      riverBouldersRough,
+      meadowFloraAtlas,
+      feltWoolAlbedo,
+      feltWoolNormal,
+      chiseledMountainNormal,
+      heroPropsAtlas: heroPropsAtlasSet.albedo,
+      heroPropsAtlasNormal: heroPropsAtlasSet.normal,
+      heroPropsAtlasMask: heroPropsAtlasSet.mask,
+    },
   };
+}
+
+function cloneSceneWithUniqueMaterials(src: THREE.Object3D): THREE.Group {
+  const clone = src.clone(true) as THREE.Group;
+  clone.traverse((c: any) => {
+    if (!c.isMesh) return;
+    if (Array.isArray(c.material)) {
+      c.material = c.material.map((m: THREE.Material) => m?.clone?.() ?? m);
+    } else if (c.material?.clone) {
+      c.material = c.material.clone();
+    }
+  });
+  return clone;
 }
 
 async function loadWorldModels(
@@ -455,9 +374,13 @@ async function loadWorldModels(
 ): Promise<{
   models: Record<string, THREE.Group | null>;
   animations: Record<string, THREE.AnimationClip[]>;
+  acquiredUrls: string[];
+  vaultModelKeys: Set<string>;
 }> {
   const models: Record<string, THREE.Group | null> = {};
   const animations: Record<string, THREE.AnimationClip[]> = {};
+  const acquiredUrls: string[] = [];
+  const vaultModelKeys = new Set<string>();
 
   const requiredModels: string[] = [...WORLD_BASE_MODELS];
   if (Array.isArray(level?.vines) && level.vines.length > 0) requiredModels.push('vine_segment');
@@ -469,11 +392,17 @@ async function loadWorldModels(
 
   const loadOne = async (name: string) => {
     const url = assetUrl(`models/world/${name}.glb`);
+    acquiredUrls.push(url);
     try {
-      const gltf = await gltfLoader.loadAsync(url);
-      models[name] = gltf.scene;
-      if (gltf.animations && gltf.animations.length > 0) {
-        animations[name] = gltf.animations;
+      const gltf = await sharedAssetVault.acquireGltf(gltfLoader, url);
+      if (gltf?.scene) {
+        models[name] = cloneSceneWithUniqueMaterials(gltf.scene);
+        vaultModelKeys.add(name);
+        if (gltf.animations && gltf.animations.length > 0) {
+          animations[name] = gltf.animations;
+        }
+      } else {
+        models[name] = null;
       }
     } catch (err: any) {
       console.warn(`[worldBuilder] fallback mesh for ${name}.glb:`, err?.message || err);
@@ -482,7 +411,7 @@ async function loadWorldModels(
   };
 
   await Promise.all(requiredModels.map((n) => loadOne(n)));
-  return { models, animations };
+  return { models, animations, acquiredUrls, vaultModelKeys };
 }
 
 // ---- Vertex Color AO & Shader Modifiers -------------------------------------
@@ -512,8 +441,8 @@ interface WaterGapUniforms {
 }
 
 function createWaterGapUniforms(gapCentersX: number[]): WaterGapUniforms {
-  const arr = new Float32Array(8);
-  const count = Math.min(8, gapCentersX.length);
+  const arr = new Float32Array(MAX_FLUID_GAPS);
+  const count = Math.min(MAX_FLUID_GAPS, gapCentersX.length);
   for (let i = 0; i < count; i++) arr[i] = gapCentersX[i];
   return { xs: { value: arr }, count: { value: count } };
 }
@@ -662,6 +591,8 @@ interface ActPalette {
 }
 
 interface PhaseVisualProfile {
+  biomeId: BiomeId;
+  theme: BiomeThemeSpec;
   phaseCode: string;
   biome: string;
   isGrandGauntlet: boolean;
@@ -701,6 +632,8 @@ const PALETTE_ACT5_SKYFORGE = makeActPalette('#F0E4B6', '#F2C488', '#CEE0A6', '#
 const FIRE_SCORCH_TINT = new THREE.Color('#865646');
 
 function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): PhaseVisualProfile {
+  const biomeId = resolveLevelBiomeId(level);
+  const theme = getBiomeTheme(biomeId);
   const code = String(level?.phaseCode || '1-5').trim();
   const fireGapXs = (level?.fire_flames || []).map((f) => wx(Number(f.x ?? 0) + FLOOR_GAP_W * 0.5));
   const acts: readonly [ActPalette, ActPalette, ActPalette, ActPalette, ActPalette] = [
@@ -711,8 +644,37 @@ function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): 
     PALETTE_ACT5_SKYFORGE,
   ];
 
+  // Non-default biome overrides World 1 act palettes cleanly via BiomeThemeRegistry
+  if (biomeId !== 'sunpetal_meadow') {
+    const biomePalette = makeActPalette(
+      theme.turfTint,
+      theme.strata.clay,
+      theme.strata.mossTint ?? theme.strata.humus,
+      theme.foliageSssTint,
+      theme.atmosphere.mistNear,
+      theme.atmosphere.mistFar
+    );
+    return {
+      biomeId,
+      theme,
+      phaseCode: code,
+      biome: biomeId,
+      isGrandGauntlet: false,
+      base: biomePalette,
+      acts,
+      mistNear: theme.atmosphere.mistNear,
+      mistFar: theme.atmosphere.mistFar,
+      sunShaft: theme.atmosphere.sunShaft,
+      sunShaftOpacity: theme.atmosphere.sunShaftOpacity,
+      petalTint: theme.atmosphere.petalTint,
+      fireGapXs,
+    };
+  }
+
   if (code === '1-1') {
     return {
+      biomeId,
+      theme,
       phaseCode: code,
       biome: 'sunny',
       isGrandGauntlet: false,
@@ -728,6 +690,8 @@ function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): 
   }
   if (code === '1-2') {
     return {
+      biomeId,
+      theme,
       phaseCode: code,
       biome: 'misty_cedar_gorge',
       isGrandGauntlet: false,
@@ -743,6 +707,8 @@ function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): 
   }
   if (code === '1-3') {
     return {
+      biomeId,
+      theme,
       phaseCode: code,
       biome: 'alpine_slate_spires',
       isGrandGauntlet: false,
@@ -758,6 +724,8 @@ function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): 
   }
   if (code === '1-4') {
     return {
+      biomeId,
+      theme,
       phaseCode: code,
       biome: 'twilight_crystal_canyon',
       isGrandGauntlet: false,
@@ -772,6 +740,8 @@ function buildPhaseVisualProfile(level: Partial<LevelData> | null | undefined): 
     };
   }
   return {
+    biomeId,
+    theme,
     phaseCode: code,
     biome: 'grand_gauntlet',
     isGrandGauntlet: true,
@@ -2168,20 +2138,6 @@ const SPATIAL_CHUNK_ORIGIN_X = -3.6;
 // Spatially chunk the heaviest bulk terrain/grass/foliage/tree/arch models so off-screen Acts 2-4
 // are cleanly frustum-culled while NEVER splitting tiny count <= 4 batches!
 const CHUNKED_MODEL_KEYS = new Set<string>([
-  'grass_cap_single',
-  'grass_cap_left',
-  'grass_cap_mid',
-  'grass_cap_right',
-  'dirt_zigzag_block',
-  'dirt_zigzag_flush_left',
-  'dirt_zigzag_flush_mid',
-  'dirt_zigzag_flush_right',
-  'dirt_deep_block',
-  'dirt_deep_flush_left',
-  'dirt_deep_flush_mid',
-  'dirt_deep_flush_right',
-  'dirt_stone_inlay',
-  'dirt_slab_wide',
   'grass_tuft',
   'pine_tree',
   'tree_round_canopy',
@@ -3137,11 +3093,13 @@ function buildSculptedSpireCorbelGeo(spec: SculptedSpireCorbelSpec): THREE.Buffe
 function createOrganicGrassMaterial(
   textures: ClayTextures,
   waterGapUniforms: WaterGapUniforms,
-  disposables: Disposable[]
+  disposables: Disposable[],
+  biomeTheme?: BiomeThemeSpec | null
 ): THREE.MeshLambertMaterial {
+  const isCustomBiome = Boolean(biomeTheme && biomeTheme.id !== 'sunpetal_meadow');
   const hasTurfMap = Boolean(textures.grassTurfAlbedo);
   const mat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color(hasTurfMap ? '#EEFFE0' : '#6EC034'),
+    color: new THREE.Color(hasTurfMap ? (isCustomBiome ? biomeTheme!.turfTint : '#EEFFE0') : '#6EC034'),
     map: textures.grassTurfAlbedo || getSharedWhiteClayMap(),
     normalMap: textures.grassTurfNormal || textures.clayNormal || getSharedFlatNormalMap(),
     normalScale: new THREE.Vector2(hasTurfMap ? 0.52 : 0.42, hasTurfMap ? 0.52 : 0.42),
@@ -3160,7 +3118,7 @@ function createOrganicGrassMaterial(
     coolRimColor: '#7ADCA8',
     rimStrength: 0.14,
     rimPower: 2.8,
-    bottomBounceColor: '#66C84E',
+    bottomBounceColor: isCustomBiome ? biomeTheme!.bottomBounceColor : '#66C84E',
     bottomBounceStrength: 0.05,
     envFill: 0.34,
     specStrength: 0.04,
@@ -3168,6 +3126,8 @@ function createOrganicGrassMaterial(
     bevelSpec: 0.22,
     foliageSss: 1.0,
     velvetSheen: 0.76,
+    turfTint: isCustomBiome ? biomeTheme!.turfTint : '#FFFFFF',
+    foliageSssTint: isCustomBiome ? biomeTheme!.foliageSssTint : '#C7F552',
     waterGapUniforms,
   });
   disposables.push(mat);
@@ -3179,8 +3139,10 @@ function createOrganicEarthMaterial(
   textures: ClayTextures,
   waterGapUniforms: WaterGapUniforms,
   brickBaseY: number,
-  disposables: Disposable[]
+  disposables: Disposable[],
+  biomeTheme?: BiomeThemeSpec | null
 ): THREE.MeshLambertMaterial {
+  const isCustomBiome = Boolean(biomeTheme && biomeTheme.id !== 'sunpetal_meadow');
   const earthAlbedo = textures.organicEarthAlbedo || textures.terracottaAlbedo;
   const earthNormal = textures.organicEarthNormal || textures.terracottaNormal || textures.clayNormal;
   const earthRough = textures.organicEarthRough || textures.terracottaRough;
@@ -3194,6 +3156,9 @@ function createOrganicEarthMaterial(
   });
   mat.userData.clayOrganicStrata = 1.0;
   mat.userData.clayStrataBiome = biomeIdx;
+  if (isCustomBiome && biomeTheme) {
+    mat.userData.clayStrataPalette = biomeTheme.strata;
+  }
   if (earthRough) {
     mat.userData.clayRoughnessMap = earthRough;
   }
@@ -3206,12 +3171,13 @@ function createOrganicEarthMaterial(
     coolRimColor: '#8ED0FF',
     rimStrength: 0.21,
     rimPower: 2.9,
-    bottomBounceColor: '#C87E4E',
+    bottomBounceColor: isCustomBiome ? biomeTheme!.bottomBounceColor : '#C87E4E',
     bottomBounceStrength: 0.06,
     envFill: 0.56,
     specStrength: 0.075,
     specSharpness: 0.42,
     bevelSpec: 1.0,
+    strataPalette: isCustomBiome && biomeTheme ? biomeTheme.strata : null,
     waterGapUniforms,
     brickBaseY,
   });
@@ -3282,10 +3248,11 @@ class SculptedTerrainAccumulator {
     waterGapUniforms: WaterGapUniforms,
     brickBaseY: number,
     disposables: Disposable[],
-    namePrefix = 'SculptedTerrain'
+    namePrefix = 'SculptedTerrain',
+    biomeTheme?: BiomeThemeSpec | null
   ): void {
     if (this.turfBuckets.size > 0) {
-      const grassMat = createOrganicGrassMaterial(textures, waterGapUniforms, disposables);
+      const grassMat = createOrganicGrassMaterial(textures, waterGapUniforms, disposables, biomeTheme);
       let idx = 0;
       for (const b of this.turfBuckets.values()) {
         if (b.geos.length === 0) continue;
@@ -3311,7 +3278,7 @@ class SculptedTerrainAccumulator {
       const getEarthMat = (biomeIdx: 0 | 1 | 2 | 3) => {
         let m = earthMats.get(biomeIdx);
         if (!m) {
-          m = createOrganicEarthMaterial(biomeIdx, textures, waterGapUniforms, brickBaseY, disposables);
+          m = createOrganicEarthMaterial(biomeIdx, textures, waterGapUniforms, brickBaseY, disposables, biomeTheme);
           earthMats.set(biomeIdx, m);
         }
         return m;
@@ -4539,7 +4506,8 @@ function buildClimbables(
       const vx = Number(d.x ?? 0);
       const vy = Number(d.y ?? 0);
       const tc = Number(d.tile_count ?? 1);
-      const isBrown = Number((d as any).vine_type ?? 0) === 1;
+      const rawVineType = d.vine_type as unknown;
+      const isBrown = rawVineType === 'brown' || Number(rawVineType ?? 0) === 1;
       const span = effectiveClimbSpanPx(vy, VINE_STEP, VINE_H, tc);
       if (span.bottom <= span.top + 1) continue;
 
@@ -5056,7 +5024,7 @@ function buildFluffyGrassShells(
       uniform vec4 uPlayerPos;
       uniform vec3 uPlayerVel;
       uniform vec4 uFoliageImpulse;
-      uniform float uWaterGapXs[8];
+      uniform float uWaterGapXs[16];
       uniform int uWaterGapCount;
       uniform vec4 uClearZones[4];
       uniform int uClearZoneCount;
@@ -5078,7 +5046,7 @@ function buildFluffyGrassShells(
       float computeWetEdge(vec3 wp) {
         if (uWaterGapCount <= 0 || wp.y > 1.38 || wp.z < -0.95) return 0.0;
         float minD = 99.0;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 16; i++) {
           if (i >= uWaterGapCount) break;
           minD = min(minD, abs(wp.x - uWaterGapXs[i]));
         }
@@ -7029,13 +6997,10 @@ export async function buildSandboxWorld(
   const activeTexLoader = texLoader || new THREE.TextureLoader();
 
   const disposables: Disposable[] = [];
-  const [textures, { models, animations }] = await Promise.all([
+  const [{ textures, acquiredKeys: acquiredTexKeys }, { models, animations, acquiredUrls: acquiredGltfUrls, vaultModelKeys }] = await Promise.all([
     loadClayTextures(activeTexLoader),
     loadWorldModels(activeGltfLoader, level),
   ]);
-  for (const t of Object.values(textures)) {
-    if (t) disposables.push(t);
-  }
 
   const windUniform = { value: 0 };
   const cloudTimeUniform = { value: 0 };
@@ -7121,7 +7086,6 @@ export async function buildSandboxWorld(
     impulseUniform,
     windOpts: { height: 0.24, amp: 0.008, freq: 1.95, reactive: true },
   });
-  enhancePropPrototype(models.cliff_moss_drape, textures, { allowDoubleSide: true });
   if (models.hill_mound_striped) {
     models.hill_mound_striped.traverse((c: any) => {
       if (!c.isMesh) return;
@@ -8078,15 +8042,21 @@ export async function buildSandboxWorld(
     const isFireGap = phaseProfile.fireGapXs.some((fx) => Math.abs(fx - cx) < 0.85);
     waterGapAnchors.push({ x: cx, y: WATER_SURFACE_Y, z: FLOOR_Z_CENTER, width: w });
     // Match foreground tabletop Z depth centered on FLOOR_Z_CENTER
-    const liquidMesh = createWaterMesh(w, WATER_BODY_H, 1.68);
+    const activeFluidKind = resolveLevelFluidKind(level);
+    const activeFluidCfg = {
+      kind: activeFluidKind,
+      ...phaseProfile.theme.fluidVisuals,
+    };
+    const liquidMesh = createWaterMesh(w, WATER_BODY_H, 1.68, activeFluidCfg);
     liquidMesh.position.set(cx, WATER_SURFACE_Y - WATER_BODY_H * 0.5, FLOOR_Z_CENTER);
-    liquidMesh.userData.rainbowStrength = isFireGap
-      ? 0.0
-      : phaseProfile.phaseCode === '1-4'
-        ? 0.16
-        : i % 2 === 1 || i === 0
-          ? 1.0
-          : 0.25;
+    liquidMesh.userData.rainbowStrength =
+      isFireGap || activeFluidKind !== 'water'
+        ? 0.0
+        : phaseProfile.phaseCode === '1-4'
+          ? 0.16
+          : i % 2 === 1 || i === 0
+            ? 1.0
+            : 0.25;
     waterGroup.add(liquidMesh);
     waterMeshes.push(liquidMesh);
     disposables.push(liquidMesh.geometry, liquidMesh.material);
@@ -8140,7 +8110,10 @@ export async function buildSandboxWorld(
     }
   }
 
-  const valleyRiver = createValleyRiverMesh(worldW3d + 36.0, 22.0, gapCentersX);
+  const valleyRiver = createValleyRiverMesh(worldW3d + 36.0, 22.0, gapCentersX, {
+    kind: resolveLevelFluidKind(level),
+    ...phaseProfile.theme.fluidVisuals,
+  });
   valleyRiver.position.set(worldW3d * 0.5, -2.22, -11.5);
   waterGroup.add(valleyRiver);
   waterMeshes.push(valleyRiver);
@@ -8545,7 +8518,15 @@ export async function buildSandboxWorld(
   const sculptedGroup = new THREE.Group();
   sculptedGroup.name = 'SculptedOrganicTerrain';
   worldGroup.add(sculptedGroup);
-  terrainAccum.emit(sculptedGroup, textures, waterGapUniforms, floorBrickBaseY, disposables);
+  terrainAccum.emit(
+    sculptedGroup,
+    textures,
+    waterGapUniforms,
+    floorBrickBaseY,
+    disposables,
+    'SculptedTerrain',
+    phaseProfile.theme
+  );
 
   if (cobbleItems.length > 0) {
     const cobbleMat = new THREE.MeshLambertMaterial({
@@ -8892,18 +8873,21 @@ export async function buildSandboxWorld(
           obj.dispose();
         }
       };
-      clearSharedHeroPropsAtlasCache(activeTexLoader);
       for (const item of disposables) disposeObj(item);
-      for (const proto of Object.values(models)) {
+      for (const [key, proto] of Object.entries(models)) {
         if (!proto) continue;
+        const isVaultBacked = vaultModelKeys.has(key);
         proto.traverse((c: any) => {
           if (c.isMesh) {
-            disposeObj(c.geometry);
+            if (!isVaultBacked) disposeObj(c.geometry);
             if (Array.isArray(c.material)) c.material.forEach(disposeObj);
             else disposeObj(c.material);
           }
         });
       }
+      // Release ref-counted AssetVault entries (never disposes resources still held by SandboxEntities!)
+      for (const texKey of acquiredTexKeys) sharedAssetVault.releaseTexture(texKey);
+      for (const gltfUrl of acquiredGltfUrls) sharedAssetVault.releaseGltf(gltfUrl);
       clouds.length = 0;
       waterMeshes.length = 0;
       swayingVines.length = 0;

@@ -9,6 +9,8 @@ export const GAME_W = 400;
 export const GAME_H = 300;
 export const FLOOR_Y = 252;
 export const FLOOR_GAP_W = 32;
+/** Maximum fluid/waterfall floor gaps supported by GPU shader uniforms across biomes. */
+export const MAX_FLUID_GAPS = 16;
 
 export const RAIL_TILE_W = 16;
 export const RAIL_TILE_H = 16;

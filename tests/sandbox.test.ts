@@ -177,8 +177,6 @@ describe('Public Assets, Audio & Packaging Hygiene', () => {
       'sw.js',
       'draco/draco_decoder.wasm',
       'draco/draco_wasm_wrapper.js',
-      'textures/clay_normal.webp',
-      'textures/clay_bump.webp',
       'textures/waterfall_cascade.webp',
       'textures/grass_turf_albedo.webp',
       'textures/grass_turf_normal.webp',
@@ -199,7 +197,6 @@ describe('Public Assets, Audio & Packaging Hygiene', () => {
       'ui/og_card.jpg',
       'ui/icon_192.png',
       'ui/icon_512.png',
-      'ui/icon_star.svg',
       'ui/icon_mango.svg',
       'ui/icon_coin.svg',
       'models/characters/mango.glb',
@@ -207,8 +204,8 @@ describe('Public Assets, Audio & Packaging Hygiene', () => {
       'models/characters/wonder_seed.glb',
       'models/characters/wonder_coin.glb',
       'models/characters/wonder_bud.glb',
-      'models/world/grass_cap_mid.glb',
-      'models/world/river_cliff_base.glb',
+      'models/world/mountain_alpine.glb',
+      'models/world/hill_mound_striped.glb',
     ]) {
       const full = path.join(PUBLIC_DIR, rel);
       expect(fs.existsSync(full)).toBe(true);
@@ -219,9 +216,21 @@ describe('Public Assets, Audio & Packaging Hygiene', () => {
     expect(fs.existsSync(path.join(PUBLIC_DIR, 'sounds'))).toBe(false);
     for (const removedRel of [
       'textures/float_stone_top.webp',
+      'textures/clay_normal.webp',
+      'textures/clay_bump.webp',
       'ui/icon_star.webp',
+      'ui/icon_star.svg',
       'models/world/daisy.glb',
       'models/world/dirt_stone_inlay.glb',
+      'models/world/grass_cap_single.glb',
+      'models/world/grass_cap_left.glb',
+      'models/world/grass_cap_mid.glb',
+      'models/world/grass_cap_right.glb',
+      'models/world/dirt_zigzag_block.glb',
+      'models/world/dirt_deep_block.glb',
+      'models/world/dirt_slab_wide.glb',
+      'models/world/river_cliff_base.glb',
+      'models/world/cliff_moss_drape.glb',
     ]) {
       expect(fs.existsSync(path.join(PUBLIC_DIR, removedRel))).toBe(false);
     }

@@ -4,7 +4,12 @@
  */
 import { FLOOR_Y, TILE_SIZE } from '../level/coordinates';
 import { getCreatorDisplayName, setCreatorDisplayName } from '../level/creatorAuth';
-import type { LevelData, LevelPhysicsOverrides, LightingPreset } from '../level/types';
+import type { BiomeId, FluidKind, LevelData, LevelPhysicsOverrides, LightingPreset } from '../level/types';
+import {
+  STUDIO_BIOME_LIST,
+  VALID_FLUID_KINDS,
+  resolveLevelBiomeId,
+} from '../themes/registry';
 import {
   ENGINE_PHYSICS_DEFAULTS,
   ENTITY_CATALOG,
@@ -1101,6 +1106,75 @@ export class PropertyInspector {
     identitySec.appendChild(diffRow);
 
     this._scrollEl.appendChild(identitySec);
+
+    // Multi-World Biome & Fluid Selector
+    const biomeSec = document.createElement('div');
+    biomeSec.className = 'smw-insp-section';
+    biomeSec.innerHTML = `<div class="smw-insp-section-title">World Biome & Fluid</div>`;
+    const biomeGrid = document.createElement('div');
+    biomeGrid.className = 'smw-mood-grid';
+    const biomeCards = new Map<BiomeId, HTMLButtonElement>();
+    for (const theme of STUDIO_BIOME_LIST) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'smw-mood-card';
+      card.setAttribute('data-testid', `biome-card-${theme.id}`);
+      card.title = theme.implemented
+        ? theme.description
+        : `${theme.description} (Theme palette preview active; full PBR/GLB kit incoming)`;
+      const swatch = document.createElement('span');
+      swatch.className = 'smw-mood-swatch';
+      swatch.style.background = `linear-gradient(135deg, ${theme.accentSwatch}, ${theme.strata.clay})`;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'smw-mood-name';
+      nameSpan.textContent = theme.shortLabel;
+      card.append(swatch, nameSpan);
+      card.addEventListener('click', () => {
+        this._opts.onUiClick?.();
+        this._store.setBiome(theme.id, true);
+      });
+      biomeCards.set(theme.id, card);
+      biomeGrid.appendChild(card);
+    }
+    const fluidRow = document.createElement('div');
+    fluidRow.className = 'smw-insp-field';
+    fluidRow.style.marginTop = '8px';
+    const fluidLabel = document.createElement('label');
+    fluidLabel.textContent = 'Gap Fluid / Abyss';
+    const fluidSelect = document.createElement('select');
+    fluidSelect.className = 'smw-select';
+    fluidSelect.setAttribute('data-testid', 'fluid-select');
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = 'Biome Default';
+    fluidSelect.appendChild(defOpt);
+    for (const fk of VALID_FLUID_KINDS) {
+      const opt = document.createElement('option');
+      opt.value = fk;
+      opt.textContent =
+        fk === 'water'
+          ? 'Crystal Water'
+          : fk === 'lava'
+            ? 'Molten Lava'
+            : fk === 'cloud_sea'
+              ? 'Cumulus Cloud Sea'
+              : 'Glacier Ice Chasm';
+      fluidSelect.appendChild(opt);
+    }
+    fluidSelect.addEventListener('change', () => {
+      this._opts.onUiClick?.();
+      this._store.setFluid((fluidSelect.value || '') as FluidKind | '');
+    });
+    fluidRow.append(fluidLabel, fluidSelect);
+    const syncBiome = () => {
+      const curBiome = resolveLevelBiomeId(this._store.level);
+      biomeCards.forEach((btn, key) => btn.classList.toggle('active', key === curBiome));
+      fluidSelect.value = this._store.level.fluid ?? '';
+    };
+    syncBiome();
+    this._liveSyncFns.push(syncBiome);
+    biomeSec.append(biomeGrid, fluidRow);
+    this._scrollEl.appendChild(biomeSec);
 
     // Lighting Mood Gradient Cards (5 moods)
     const moodSec = document.createElement('div');

@@ -111,7 +111,7 @@ describe('EditorStore World 1 & Starter Templates Validation', () => {
       expect(errors).toEqual([]);
       expect(store.validation.scoreLabel).toBe('Play-Ready (0 issues)');
       expect(store.analytics.waterGapCount).toBe(phase.floor_gaps.length);
-      expect(store.analytics.waterGapMax).toBe(8);
+      expect(store.analytics.waterGapMax).toBe(16);
       expect(store.analytics.screenIntensity.length).toBe(phase.screen_count);
       expect(store.analytics.totalCoins).toBe(phase.coins.length);
       expect(store.analytics.totalWonderCoins).toBe(phase.wonder_coins?.length ?? 0);
@@ -339,13 +339,13 @@ describe('Live Validator & Auto-Fix Helpers', () => {
       store.validation.issues.some((i) => i.severity === 'error' && i.message.includes('last_star')),
     ).toBe(true);
 
-    // 2. Add >8 floor_gaps (total 9)
-    for (let g = 1; g <= 8; g++) {
-      store.addEntity('floor_gap', 350 + g * 120, FLOOR_Y, undefined, { snapOverride: false });
+    // 2. Add >16 floor_gaps (total 17)
+    for (let g = 1; g <= 16; g++) {
+      store.addEntity('floor_gap', 220 + g * 72, FLOOR_Y, undefined, { snapOverride: false });
     }
-    expect(store.level.floor_gaps.length).toBe(9);
+    expect(store.level.floor_gaps.length).toBe(17);
     expect(
-      store.validation.issues.some((i) => i.severity === 'error' && i.message.includes('9/8')),
+      store.validation.issues.some((i) => i.severity === 'error' && i.message.includes('17/16')),
     ).toBe(true);
 
     // 3. Invalid rail_index on spike_block & RAIL float_platform
@@ -399,7 +399,7 @@ describe('Live Validator & Auto-Fix Helpers', () => {
     const remainingErrors = store.validation.issues.filter((i) => i.severity === 'error');
     expect(remainingErrors).toEqual([]);
     expect(store.level.last_star).not.toBeNull();
-    expect(store.level.floor_gaps.length).toBeLessThanOrEqual(8);
+    expect(store.level.floor_gaps.length).toBeLessThanOrEqual(16);
 
     // Also verify all refs in listEntityRefs resolve valid bounds
     for (const ref of listEntityRefs(store.level)) {
@@ -598,7 +598,7 @@ describe('Wave 4 Smart Co-Designer Assists, Rail Pruning & Course Balance Report
     expect(report15.every((item) => item.status === 'ok')).toBe(true);
     expect(report15.some((item) => item.category === 'Checkpoints' && item.status === 'ok')).toBe(true);
     expect(report15.some((item) => item.category === 'Whimsy' && item.status === 'ok')).toBe(true);
-    expect(report15.some((item) => item.category === 'Water Shader' && item.status === 'ok')).toBe(true);
+    expect(report15.some((item) => item.category === 'Fluid Shader' && item.status === 'ok')).toBe(true);
     expect(report15.some((item) => item.category === 'Pacing' && item.status === 'ok')).toBe(true);
 
     // 2. Sparse blank stage flags long >1600px checkpoint gap, 0 coins, missing Whimsy items & 0 threats
@@ -616,12 +616,12 @@ describe('Wave 4 Smart Co-Designer Assists, Rail Pruning & Course Balance Report
     ).toBe(true);
     expect(sparseReport.some((r) => r.status === 'warn' && r.category === 'Coins')).toBe(true);
     expect(sparseReport.some((r) => r.status === 'warn' && r.category === 'Whimsy')).toBe(true);
-    expect(sparseReport.some((r) => r.status === 'ok' && r.category === 'Water Shader')).toBe(true);
+    expect(sparseReport.some((r) => r.status === 'ok' && r.category === 'Fluid Shader')).toBe(true);
     expect(sparseReport.some((r) => r.status === 'tip' && r.category === 'Pacing')).toBe(true);
 
-    // 3. Crowded screen + >8 water gaps + unused rail trigger warnings/tips
-    for (let i = 0; i < 9; i++) {
-      store.level.floor_gaps.push(300 + i * 100);
+    // 3. Crowded screen + >16 fluid gaps + unused rail trigger warnings/tips
+    for (let i = 0; i < 17; i++) {
+      store.level.floor_gaps.push(200 + i * 70);
     }
     for (let i = 0; i < 5; i++) {
       store.level.spiders.push({ x: 120 + i * 40, vx: 40, patrol_x0: 100, patrol_x1: 350, frame_index: 0 });
@@ -630,7 +630,7 @@ describe('Wave 4 Smart Co-Designer Assists, Rail Pruning & Course Balance Report
     store.runValidationNow();
 
     const overloadedReport = store.computeBalanceReport();
-    expect(overloadedReport.some((r) => r.status === 'warn' && r.category === 'Water Shader')).toBe(true);
+    expect(overloadedReport.some((r) => r.status === 'warn' && r.category === 'Fluid Shader')).toBe(true);
     expect(overloadedReport.some((r) => r.status === 'warn' && r.category === 'Pacing')).toBe(true);
     expect(overloadedReport.some((r) => r.status === 'tip' && r.category === 'Rails')).toBe(true);
   });

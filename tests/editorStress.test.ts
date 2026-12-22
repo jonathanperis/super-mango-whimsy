@@ -597,7 +597,7 @@ describe('EditorStore 200-Step Undo/Redo Churn & Studio Tools on 20-Screen Cours
     expect(report.some((r) => r.category === 'Checkpoints' && r.status === 'ok')).toBe(true);
     expect(report.some((r) => r.category === 'Coins' && r.status === 'ok')).toBe(true);
     expect(report.some((r) => r.category === 'Whimsy' && r.status === 'ok')).toBe(true);
-    expect(report.some((r) => r.category === 'Water Shader' && r.status === 'ok')).toBe(true);
+    expect(report.some((r) => r.category === 'Fluid Shader' && r.status === 'ok')).toBe(true);
     expect(report.some((r) => r.category === 'Pacing' && r.status === 'ok')).toBe(true);
 
     // Unused rails detection + pruneUnusedRails() with index remapping

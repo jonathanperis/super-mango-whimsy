@@ -4,8 +4,8 @@
  * Guarantees against a pure-TS PhysicsWorld:
  *  - ZERO collectibles/stars clipping into solid pillars, float platforms, bridges, or overlapping each other
  *  - ZERO spiders spawning inside or patrolling through 100% solid terracotta pillars
- *  - 100% of fish strictly bound to real WaterVolume floor gaps
- *  - 100% of blue flames aligned to real WaterVolume floor gaps
+ *  - 100% of fish strictly bound to real fluid/water/lava floor gaps
+ *  - 100% of blue_flames & fire_flames aligned to real fluid floor gaps
  *  - 100% solid-pillar reachability verification (jump / vine / rope / float / bouncepad traversal)
  */
 import {
@@ -183,23 +183,30 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     (resolved.faster_fish || []).forEach((f, i) => bindFish(f, `faster_fish[${i}]`));
   }
 
-  // 4. Verify all blue flames sit inside real WaterVolume gaps
+  // 4. Verify all blue & fire flames sit inside real fluid (water/lava) gaps
   if (waters.length > 0) {
-    (resolved.blue_flames || []).forEach((fl, i) => {
-      if (!physics.isInWaterGapPx(fl.x + 16, 0) && !physics.isInWaterGapPx(fl.x, 0)) {
-        let nearest = waters[0];
-        let bestD = Infinity;
-        for (const w of waters) {
-          const d = Math.abs(w.gapX - fl.x);
-          if (d < bestD) {
-            bestD = d;
-            nearest = w;
+    const snapFlameArray = (
+      arr: Array<{ x: number }> | undefined,
+      labelPrefix: 'blue_flames' | 'fire_flames',
+    ) => {
+      (arr || []).forEach((fl, i) => {
+        if (!physics.isInWaterGapPx(fl.x + 16, 0) && !physics.isInWaterGapPx(fl.x, 0)) {
+          let nearest = waters[0];
+          let bestD = Infinity;
+          for (const w of waters) {
+            const d = Math.abs(w.gapX - fl.x);
+            if (d < bestD) {
+              bestD = d;
+              nearest = w;
+            }
           }
+          adjustments.push(`${labelPrefix}[${i}]: snapped x ${fl.x} -> fluid gap ${nearest.gapX}`);
+          fl.x = nearest.gapX;
         }
-        adjustments.push(`blue_flames[${i}]: snapped x ${fl.x} -> water gap ${nearest.gapX}`);
-        fl.x = nearest.gapX;
-      }
-    });
+      });
+    };
+    snapFlameArray(resolved.blue_flames, 'blue_flames');
+    snapFlameArray(resolved.fire_flames, 'fire_flames');
   }
 
   // 5. Post-resolution overlap audit (verify ZERO remaining illegal overlaps!)
@@ -321,8 +328,20 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
 
   for (const f of [...(resolved.fish || []), ...(resolved.faster_fish || [])]) {
     if (!physics.isInWaterGapPx(f.x, 0)) {
-      overlaps.push(`fish x=${f.x} is outside WaterVolume gaps`);
+      overlaps.push(`fish x=${f.x} is outside fluid gaps`);
     }
+  }
+
+  // 4b. Sanity-check authored HazardZoneVolume entries if present
+  if (Array.isArray(resolved.zones) && resolved.zones.length > 0) {
+    const worldW = worldWidthPx(resolved);
+    resolved.zones.forEach((z, zi) => {
+      if (!Number.isFinite(z.w) || z.w <= 0 || !Number.isFinite(z.h) || z.h <= 0) {
+        overlaps.push(`zones[${zi}] (${z.kind}) has invalid dimensions w=${z.w}, h=${z.h}`);
+      } else if (z.x + z.w < 0 || z.x > worldW) {
+        overlaps.push(`zones[${zi}] (${z.kind}) at x=${z.x} lies completely outside world bounds [0..${worldW}]`);
+      }
+    });
   }
 
   // 6. Solid-pillar traversal reachability verification (left-to-right progress!)

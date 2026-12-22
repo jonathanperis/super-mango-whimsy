@@ -2,11 +2,13 @@
  * Undo/Redo EditorStore, Synchronous Physics Validation & Course Analytics
  * for Super Mango Whimsy Studio.
  */
+import { getBiomeTheme } from '../themes/registry';
 import {
   BRIDGE_TILE_W,
   FLOOR_GAP_W,
   FLOOR_Y,
   GAME_W,
+  MAX_FLUID_GAPS,
   SAW_DISPLAY_H,
   SPIKE_TILE_H,
   TILE_SIZE,
@@ -17,6 +19,7 @@ import {
 } from '../level/coordinates';
 import type {
   AxeTrapData,
+  BiomeId,
   BirdData,
   BouncepadData,
   BridgeData,
@@ -24,6 +27,7 @@ import type {
   ClimbableData,
   FishData,
   FloatPlatformData,
+  FluidKind,
   LevelData,
   LevelPhysicsOverrides,
   LightingPreset,
@@ -130,7 +134,7 @@ export interface CourseAnalytics {
   totalHazards: number;
   totalCollectibles: number;
   waterGapCount: number;
-  waterGapMax: 8;
+  waterGapMax: number;
   widthPx: number;
   widthMeters: number;
   estimatedParSec: number;
@@ -956,7 +960,7 @@ export function computeCourseAnalytics(level: LevelData): CourseAnalytics {
     totalHazards,
     totalCollectibles,
     waterGapCount,
-    waterGapMax: 8,
+    waterGapMax: MAX_FLUID_GAPS,
     widthPx,
     widthMeters,
     estimatedParSec,
@@ -1410,6 +1414,36 @@ export class EditorStore {
     this._mutate(() => {
       this.level.defaultLighting = preset;
     }, `Sky Mood: ${moodName}`);
+  }
+
+  setBiome(biome: BiomeId, applyDefaultLighting = true): void {
+    if (this._creatorLocked) return;
+    const theme = getBiomeTheme(biome);
+    this._mutate(() => {
+      if (biome === 'sunpetal_meadow') {
+        delete this.level.biome;
+      } else {
+        this.level.biome = biome;
+      }
+      this.level.world = theme.worldNumber;
+      if (applyDefaultLighting) {
+        this.level.defaultLighting = theme.defaultLighting;
+      }
+      if (this.level.fluid === theme.defaultFluid) {
+        delete this.level.fluid;
+      }
+    }, `Biome: ${theme.label}`);
+  }
+
+  setFluid(fluid?: FluidKind | ''): void {
+    if (this._creatorLocked) return;
+    this._mutate(() => {
+      if (!fluid) {
+        delete this.level.fluid;
+      } else {
+        this.level.fluid = fluid;
+      }
+    }, fluid ? `Fluid: ${fluid}` : 'Fluid: Biome Default');
   }
 
   setPhysicsOverride(key: keyof LevelPhysicsOverrides, value: number): void {
@@ -2339,11 +2373,11 @@ export class EditorStore {
       }
 
       const gapCount = (this.level.floor_gaps || []).length;
-      if (gapCount > 8) {
+      if (gapCount > MAX_FLUID_GAPS) {
         issues.push({
           severity: 'error',
           source: 'schema',
-          message: `Too many waterfall floor gaps (${gapCount}/8 max supported by WebGL2 water shader).`,
+          message: `Too many fluid floor gaps (${gapCount}/${MAX_FLUID_GAPS} max supported by WebGL2 shader).`,
         });
       }
 
@@ -2669,9 +2703,9 @@ export class EditorStore {
         fixes++;
       }
 
-      // 2. Cap floor_gaps at 8 max & sort
-      if (this.level.floor_gaps.length > 8) {
-        this.level.floor_gaps = [...this.level.floor_gaps].sort((a, b) => a - b).slice(0, 8);
+      // 2. Cap floor_gaps at MAX_FLUID_GAPS max & sort
+      if (this.level.floor_gaps.length > MAX_FLUID_GAPS) {
+        this.level.floor_gaps = [...this.level.floor_gaps].sort((a, b) => a - b).slice(0, MAX_FLUID_GAPS);
         fixes++;
       }
 
@@ -3080,20 +3114,20 @@ export class EditorStore {
       });
     }
 
-    // 4. Water Gap Shader Cap (<= 8)
+    // 4. Fluid Gap Shader Cap (<= MAX_FLUID_GAPS)
     const gapCount = (this.level.floor_gaps || []).length;
-    if (gapCount > 8) {
+    if (gapCount > MAX_FLUID_GAPS) {
       report.push({
         status: 'warn',
-        category: 'Water Shader',
-        message: `Water gap shader cap exceeded (${gapCount}/8 max). Remove ${gapCount - 8} gap(s) or run Auto-Resolve.`,
-        xPx: this.level.floor_gaps[8],
+        category: 'Fluid Shader',
+        message: `Fluid gap shader cap exceeded (${gapCount}/${MAX_FLUID_GAPS} max). Remove ${gapCount - MAX_FLUID_GAPS} gap(s) or run Auto-Resolve.`,
+        xPx: this.level.floor_gaps[MAX_FLUID_GAPS],
       });
     } else {
       report.push({
         status: 'ok',
-        category: 'Water Shader',
-        message: `Water gaps within WebGL2 shader cap (${gapCount}/8 used).`,
+        category: 'Fluid Shader',
+        message: `Fluid gaps within WebGL2 shader cap (${gapCount}/${MAX_FLUID_GAPS} used).`,
       });
     }
 

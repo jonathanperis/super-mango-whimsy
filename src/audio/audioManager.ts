@@ -14,6 +14,7 @@
  */
 import { loadJsonStorage, saveJsonStorage } from '../core/storage';
 import { assetUrl } from '../core/assetBase';
+import { getBiomeTheme, isValidBiomeId, type BiomeId, type SurfaceMaterialId } from '../themes/registry';
 
 const STORAGE_KEY = 'super_mango_audio_v1';
 
@@ -62,6 +63,18 @@ const BGM_STEMS = ['bgm_rhythm_bass', 'bgm_melody_flute', 'bgm_sparkle_perc'] as
 const CRITICAL_SFX_STEMS = ['mango_jump', 'mango_step_grass', 'coin_pickup', 'mango_land_grass'] as const;
 const STAGGERED_LOOP_STEMS = [...BGM_STEMS, 'amb_meadow_breeze'] as const;
 const LOOP_KEYS = new Set<string>([...BGM_STEMS, 'amb_meadow_breeze', 'saw_whir']);
+
+const SURFACE_AUDIO_PROFILE: Record<SurfaceMaterialId, { step: 'mango_step_grass' | 'mango_step_wood'; land: 'mango_land_grass' | 'mango_land_wood'; rateMul: number; gainMul: number }> = {
+  grass: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.0, gainMul: 1.0 },
+  wood: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.0, gainMul: 1.0 },
+  leaf: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.06, gainMul: 0.92 },
+  stone: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.18, gainMul: 1.04 },
+  brick: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.24, gainMul: 1.06 },
+  cloud: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.78, gainMul: 0.76 },
+  ice: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.38, gainMul: 0.94 },
+  snow: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.86, gainMul: 0.88 },
+  lava_crust: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 0.92, gainMul: 1.06 },
+};
 const NON_ACTIVATING_KEYS = new Set<string>([
   'Escape',
   'Tab',
@@ -222,6 +235,7 @@ export class AudioManager {
   private _musicWanted = false;
   private _paused = false;
   private _wonderTempo = false;
+  private _activeBiome: BiomeId = 'sunpetal_meadow';
   private _bgmSources = new Map<string, AudioBufferSourceNode>();
   private _ambSource: AudioBufferSourceNode | null = null;
   private _sawSource: AudioBufferSourceNode | null = null;
@@ -728,12 +742,38 @@ export class AudioManager {
    * Non-blocking raw `.ogg`/`.mp3` ArrayBuffer prefetch during loading splash.
    * NEVER creates or resumes AudioContext (0 autoplay warnings!).
    */
+  /**
+   * Configure active world biome so AudioManager only preloads active biome stems
+   * (non-active worlds stay lazy until entered).
+   */
+  setBiome(biomeId?: BiomeId | string | null): void {
+    const next: BiomeId = isValidBiomeId(biomeId) ? biomeId : 'sunpetal_meadow';
+    this._activeBiome = next;
+    const theme = getBiomeTheme(next);
+    if (this._preloadStarted && !this._disposed) {
+      for (const stem of theme.audio.bgmStems) {
+        if ((SOUND_STEMS as readonly string[]).includes(stem)) {
+          void this._fetchKey(stem);
+        }
+      }
+      if ((SOUND_STEMS as readonly string[]).includes(theme.audio.ambienceStem)) {
+        void this._fetchKey(theme.audio.ambienceStem);
+      }
+    }
+  }
+
+  getActiveBiome(): BiomeId {
+    return this._activeBiome;
+  }
+
   preloadRaw(): Promise<void> {
     if (this._disposed || typeof fetch !== 'function') return Promise.resolve();
     this._preloadStarted = true;
+    const activePack = getBiomeTheme(this._activeBiome).audio;
+    const activeLoops = new Set<string>([...activePack.bgmStems, activePack.ambienceStem]);
     const priorityOrder: string[] = [
       ...CRITICAL_SFX_STEMS,
-      ...STAGGERED_LOOP_STEMS,
+      ...STAGGERED_LOOP_STEMS.filter((s) => activeLoops.has(s)),
       ...SOUND_STEMS.filter(
         (s) =>
           !(CRITICAL_SFX_STEMS as readonly string[]).includes(s) &&
@@ -1803,11 +1843,19 @@ export class AudioManager {
     this.playMoveFlourish('secret_stash', pan);
   }
 
-  playStep(surface = 'grass', pan = 0): void {
+  playStep(surface: string = 'grass', pan = 0): void {
     if (!this._gestureUnlocked || !this._allowTrigger('step', 55)) return;
-    const isWood = surface === 'wood' || surface === 'bridge';
-    const key = isWood ? 'mango_step_wood' : 'mango_step_grass';
-    if (!this._playBuffer(key, { gain: isWood ? 0.42 : 0.36, rate: jitterRate(0.07), pan })) {
+    const resolvedKey: SurfaceMaterialId =
+      surface === 'bridge' ? 'wood' : surface in SURFACE_AUDIO_PROFILE ? (surface as SurfaceMaterialId) : 'grass';
+    const prof = SURFACE_AUDIO_PROFILE[resolvedKey];
+    const isWood = prof.step === 'mango_step_wood';
+    if (
+      !this._playBuffer(prof.step, {
+        gain: (isWood ? 0.42 : 0.36) * prof.gainMul,
+        rate: jitterRate(0.07) * prof.rateMul,
+        pan,
+      })
+    ) {
       this._synthStep(isWood);
     }
   }
@@ -1824,11 +1872,19 @@ export class AudioManager {
     }
   }
 
-  playLand(surface = 'grass', pan = 0): void {
+  playLand(surface: string = 'grass', pan = 0): void {
     if (!this._gestureUnlocked || !this._allowTrigger('land', 55)) return;
-    const isWood = surface === 'wood' || surface === 'bridge';
-    const key = isWood ? 'mango_land_wood' : 'mango_land_grass';
-    if (!this._playBuffer(key, { gain: isWood ? 0.62 : 0.56, rate: jitterRate(0.06), pan })) {
+    const resolvedKey: SurfaceMaterialId =
+      surface === 'bridge' ? 'wood' : surface in SURFACE_AUDIO_PROFILE ? (surface as SurfaceMaterialId) : 'grass';
+    const prof = SURFACE_AUDIO_PROFILE[resolvedKey];
+    const isWood = prof.land === 'mango_land_wood';
+    if (
+      !this._playBuffer(prof.land, {
+        gain: (isWood ? 0.62 : 0.56) * prof.gainMul,
+        rate: jitterRate(0.06) * prof.rateMul,
+        pan,
+      })
+    ) {
       this._synthLand();
     }
   }

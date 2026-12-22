@@ -17,6 +17,7 @@ import type {
 } from './level/types';
 import { createSharedGltfLoader, disposeSharedDracoLoader } from './core/assetLoader';
 import { assetUrl } from './core/assetBase';
+import { resolveLevelBiomeId } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
 import {
   buildCreatorContinueUrl,
@@ -500,6 +501,7 @@ async function boot(): Promise<void> {
     deferPreload: true,
   };
   const audio = new AudioManager(audioOptions);
+  audio.setBiome(resolveLevelBiomeId(level));
   let disposed = false;
   let deferredAudioPreloadStarted = false;
   let deferredAudioTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1759,6 +1761,7 @@ async function boot(): Promise<void> {
       physics = nextPhysics;
       world = nextWorld;
       level = nextLevel;
+      audio.setBiome(resolveLevelBiomeId(nextLevel));
       isCustomStage = targetIsCustom;
       if (switchingWithinPack && targetPackIndex !== null) {
         packIndex = targetPackIndex;

@@ -16,9 +16,10 @@ import { loadControlBindings } from '../core/inputBindings';
 import { SandboxEntities } from '../gameplay/entities/index';
 import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
-import { ALL_ASSETS_PRELOAD_LEVEL, createBlankLevel } from '../level/codec';
+import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
+import { resolveLevelBiomeId } from '../themes/registry';
 import { PhysicsWorld } from '../physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../physics/validator';
 import { createDioramaScene, type DioramaSceneHandle } from '../render/dioramaScene';
@@ -692,9 +693,9 @@ export class StudioViewport3D {
       this._capturePersistentSceneRoots();
       this._setStatus('loading', 'Preloading sculpted 3D clay cast...');
 
-      // Preload EVERY sculpted clay entity GLB + Mango GLB once so edits never stall!
+      // Load only the initial level's entity GLBs + Mango GLB; new entity drops lazy-load on first use!
       await Promise.all([
-        entities.loadAssets(gltfLoader, texLoader, ALL_ASSETS_PRELOAD_LEVEL),
+        entities.ensureAssetsForLevel(gltfLoader, texLoader, initLevel),
         player.loadModel(gltfLoader),
       ]);
 
@@ -1373,8 +1374,8 @@ export class StudioViewport3D {
 
       const [worldRes, assetsRes] = await Promise.allSettled([
         buildSandboxWorld(diorama.scene, nextLevel, gltfLoader, texLoader),
-        // Refreshes _heroPropsAtlas cleanly after world.dispose() while all 24 GLBs stay hot-cached
-        entities.loadAssets(gltfLoader, texLoader, ALL_ASSETS_PRELOAD_LEVEL),
+        // Lazily ensure only GLBs needed by nextLevel (AssetVault keeps previously fetched GLBs hot!)
+        entities.ensureAssetsForLevel(gltfLoader, texLoader, nextLevel),
       ]);
 
       const nextWorld = worldRes.status === 'fulfilled' ? worldRes.value : null;
@@ -1402,6 +1403,7 @@ export class StudioViewport3D {
       this._physics = nextPhysics;
       this._world = nextWorld;
       this._currentLevel = nextLevel;
+      this._audio?.setBiome?.(resolveLevelBiomeId(nextLevel));
       this._builtWorldKey = this._computeWorldSignature(rawLevel);
       this._activeStageKey = computeStageBestClearKey(rawLevel);
       this._rebuildCount += 1;

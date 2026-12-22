@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { assetUrl } from '../../core/assetBase';
+import { sharedAssetVault } from '../../core/assetVault';
 import { FLOOR_GAP_W, worldWidthPx } from '../../level/coordinates';
 import { CREATORS_PLAYGROUND } from '../../level/creatorsPlayground';
+import {
+  getBiomeTheme,
+  resolveLevelBiomeId,
+  type BiomeThemeSpec,
+} from '../../themes/registry';
 import { createContactShadowTexture } from '../player';
 import { createStarGlintTexture } from '../particles';
-import {
-  loadSharedHeroPropsAtlas,
-  clearSharedHeroPropsAtlasCache,
-  type HeroPropsAtlasPair,
-} from '../../render/worldBuilder';
+import { type HeroPropsAtlasPair } from '../../render/worldBuilder';
 
 import {
   createBraidedRopeTexture,
@@ -138,12 +140,15 @@ export class SandboxEntities {
   callbacks: Record<string, any>;
   group: THREE.Group;
   _assets: Record<string, any>;
+  _acquiredGltfUrls: Set<string>;
   _loadedClips: Record<string, string[]>;
   _ropeTex: THREE.CanvasTexture;
   _glintTex: THREE.CanvasTexture;
   _floatTopMaps: Record<string, THREE.Texture>;
   _heroPropsAtlas: HeroPropsAtlasPair;
+  _heroPropsAtlasKeys: string[];
   _texLoaderRef: THREE.TextureLoader | null;
+  _biomeTheme: BiomeThemeSpec;
   _shadowTex: THREE.CanvasTexture;
   _shadowGeo: THREE.CircleGeometry;
   _shadowMat: THREE.MeshBasicMaterial;
@@ -230,6 +235,7 @@ export class SandboxEntities {
     scene.add(this.group);
 
     this._assets = {};
+    this._acquiredGltfUrls = new Set();
     this._loadedClips = {};
     this._ropeTex = createBraidedRopeTexture();
     this._glintTex =
@@ -238,7 +244,9 @@ export class SandboxEntities {
         : (new THREE.DataTexture(new Uint8Array([255, 250, 214, 255]), 1, 1) as unknown as THREE.CanvasTexture);
     this._floatTopMaps = {};
     this._heroPropsAtlas = { albedo: null, normal: null };
+    this._heroPropsAtlasKeys = [];
     this._texLoaderRef = null;
+    this._biomeTheme = getBiomeTheme('sunpetal_meadow');
 
     this._shadowTex = createContactShadowTexture();
     this._shadowGeo = new THREE.CircleGeometry(0.40, 24);
@@ -522,7 +530,13 @@ export class SandboxEntities {
 
     const entries = Object.entries(fullManifest).filter(([key]) => needed[key] !== false && !this._assets[key]);
     const results = await Promise.allSettled(
-      entries.map(([key, url]) => gltfLoader.loadAsync(url).then((gltf) => [key, gltf]))
+      entries.map(([key, url]) => {
+        if (!this._acquiredGltfUrls.has(url)) {
+          this._acquiredGltfUrls.add(url);
+          return sharedAssetVault.acquireGltf(gltfLoader, url).then((gltf): [string, any] => [key, gltf]);
+        }
+        return Promise.resolve<[string, any]>([key, sharedAssetVault.getCachedGltf(url)]);
+      })
     );
 
     for (let i = 0; i < results.length; i++) {
@@ -531,17 +545,31 @@ export class SandboxEntities {
       if (res.status === 'fulfilled') {
         const [, gltf] = res.value;
         this._assets[key] = gltf;
-        this._loadedClips[key] = (gltf.animations || []).map((c) => c.name);
+        this._loadedClips[key] = (gltf?.animations || []).map((c) => c.name);
       } else {
         this._assets[key] = null;
       }
     }
 
-    if (texLoader && (needed.float_platform || needed.bridge_plank || needed.bridge_post)) {
+    if (
+      texLoader &&
+      this._heroPropsAtlasKeys.length === 0 &&
+      (needed.float_platform || needed.bridge_plank || needed.bridge_post)
+    ) {
       this._texLoaderRef = texLoader;
-      // Reuse Stage 4A shared hero_props_atlas{,_normal}.webp (0 duplicate fetches, drops 81.8 KB float_stone_top*.webp!)
-      this._heroPropsAtlas = await loadSharedHeroPropsAtlas(texLoader);
+      // Shared ref-counted AssetVault hero_props_atlas{,_normal,_mask}.webp (safe across world.dispose()!)
+      const atlas = await sharedAssetVault.acquireHeroPropsAtlas(texLoader);
+      this._heroPropsAtlas = { albedo: atlas.albedo, normal: atlas.normal, mask: atlas.mask };
+      this._heroPropsAtlasKeys = atlas.keys;
     }
+  }
+
+  /**
+   * Lazily fetch only GLBs required by `level` that are not yet acquired on this instance.
+   * Used by Level Studio when new entity types are dropped onto the canvas.
+   */
+  async ensureAssetsForLevel(gltfLoader, texLoader, level) {
+    return this.loadAssets(gltfLoader, texLoader, level);
   }
 
   _instantiateAsset(key, fallbackFactory) {
@@ -600,6 +628,8 @@ export class SandboxEntities {
 
     this._clearEntities();
     this._levelCache = level;
+    this._biomeTheme = getBiomeTheme(resolveLevelBiomeId(level));
+    this.particles?.setBiomeTheme?.(this._biomeTheme);
     this._activeCheckpoint = prevActiveCp;
     this._wonderSeedCollected = prevWonderSeed;
     this._wonderActive = false;
@@ -1066,24 +1096,11 @@ export class SandboxEntities {
 
   dispose() {
     this._clearEntities();
-    const disposedAssets = new Set<unknown>();
-    for (const gltf of Object.values(this._assets)) {
-      if (!gltf?.scene) continue;
-      gltf.scene.traverse((obj: any) => {
-        if (!obj.isMesh && !obj.isSkinnedMesh) return;
-        if (obj.geometry && !disposedAssets.has(obj.geometry)) {
-          disposedAssets.add(obj.geometry);
-          obj.geometry.dispose?.();
-        }
-        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-        for (let i = 0; i < mats.length; i++) {
-          if (mats[i] && !disposedAssets.has(mats[i])) {
-            disposedAssets.add(mats[i]);
-            mats[i].dispose?.();
-          }
-        }
-      });
+    // Release shared AssetVault GLTF refs (never dispose shared geometries held by other consumers!)
+    for (const url of this._acquiredGltfUrls) {
+      sharedAssetVault.releaseGltf(url);
     }
+    this._acquiredGltfUrls.clear();
     this._assets = {};
     this._ropeTex.dispose();
     this._glintTex.dispose();
@@ -1102,9 +1119,13 @@ export class SandboxEntities {
       tex?.dispose?.();
     }
     this._floatTopMaps = {};
-    clearSharedHeroPropsAtlasCache(this._texLoaderRef);
-    this._heroPropsAtlas.albedo?.dispose?.();
-    this._heroPropsAtlas.normal?.dispose?.();
+    if (this._heroPropsAtlasKeys.length > 0) {
+      sharedAssetVault.releaseHeroPropsAtlas(this._heroPropsAtlasKeys);
+      this._heroPropsAtlasKeys = [];
+    } else {
+      this._heroPropsAtlas.albedo?.dispose?.();
+      this._heroPropsAtlas.normal?.dispose?.();
+    }
     this._heroPropsAtlas = { albedo: null, normal: null };
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
