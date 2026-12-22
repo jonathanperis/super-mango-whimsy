@@ -230,19 +230,19 @@ export function buildVolcanicCalderaPeakProto(
   parts.push(paintSolidColor(crater, 0xffaa28));
   crater.dispose();
 
-  // Sculpted curling puffy ash smoke plume ascending right into upper sky frame (matches Concept Sheet 2!)
-  const plumeStops: Array<[number, number, number, number, number]> = [
-    [0.12, 5.75, 0.0, 0.82, 0x8a746c],
-    [0.52, 6.45, -0.15, 1.05, 0x7e6d68],
-    [1.18, 7.20, -0.25, 1.28, 0x766865],
-    [2.05, 7.85, -0.35, 1.48, 0x716463],
-    [3.15, 8.25, -0.45, 1.62, 0x6b6060],
-    [4.15, 8.45, -0.5, 1.34, 0x786c6a],
-    [1.62, 7.62, 0.45, 0.98, 0x84746e],
-    [2.65, 8.05, 0.4, 1.15, 0x786b68],
+  // Sculpted curling puffy ash smoke plume backlit warm orange-amber below into cooling smoky ash crest
+  const plumeStops: Array<[number, number, number, number, number, number]> = [
+    [0.12, 5.75, 0.0, 0.82, 0xff9a38, 0x8e6b6e],
+    [0.52, 6.45, -0.15, 1.05, 0xf27e30, 0x83646b],
+    [1.18, 7.20, -0.25, 1.28, 0xd86b2e, 0x7b5f69],
+    [2.05, 7.85, -0.35, 1.48, 0xb85a32, 0x745c67],
+    [3.15, 8.25, -0.45, 1.62, 0x924e38, 0x6c5964],
+    [4.15, 8.45, -0.5, 1.34, 0x82554a, 0x74656c],
+    [1.62, 7.62, 0.45, 0.98, 0xe87b34, 0x86656c],
+    [2.65, 8.05, 0.4, 1.15, 0xb25634, 0x725e68],
   ];
   for (let i = 0; i < plumeStops.length; i++) {
-    const [px, py, pz, r, hex] = plumeStops[i];
+    const [px, py, pz, r, botHex, topHex] = plumeStops[i];
     const p = new THREE.SphereGeometry(r, 12, 9);
     const pp = p.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pp.count; k++) {
@@ -253,7 +253,7 @@ export function buildVolcanicCalderaPeakProto(
       pp.setXYZ(k, vx * puff * 1.08, vy * puff * 0.88, vz * puff * 0.92);
     }
     p.translate(px, py, pz);
-    parts.push(paintVertexGradient(p, hex, 0xb89a88));
+    parts.push(paintVertexGradient(p, botHex, topHex));
     p.dispose();
   }
 

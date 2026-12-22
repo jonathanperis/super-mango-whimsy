@@ -2554,7 +2554,10 @@ export function createDioramaScene(
     const shaftOp = p.sunShaftOpacity * (1.0 - w * 0.94);
     for (let i = 0; i < refs.sunShafts.length; i++) {
       refs.sunShafts[i].uniforms.uColor.value.copy(_wBaseColor);
-      refs.sunShafts[i].uniforms.uOpacity.value = shaftOp;
+      const ratio = typeof refs.sunShafts[i].userData?.baseOpacityRatio === 'number'
+        ? refs.sunShafts[i].userData.baseOpacityRatio
+        : 1.0;
+      refs.sunShafts[i].uniforms.uOpacity.value = shaftOp * ratio;
     }
     _wBaseColor.set(p.hazeColor).lerp(wonderPalette.haze, w);
     _wBaseColor2.set(p.sky.horizon).lerp(wonderPalette.horizon, w);
