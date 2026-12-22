@@ -90,6 +90,7 @@ export interface PlayerCallbacks {
   onRoll?: (dir: number) => void;
   onSplashStart?: () => void;
   onFellInGap?: () => void;
+  onLavaSear?: () => boolean | void;
 }
 
 interface PlayerEntitiesView {
@@ -438,6 +439,7 @@ export class MangoPlayer {
   _disposed: boolean;
   _groundedSurface: SurfaceMaterialId;
   _windScratch: { fx: number; fy: number };
+  _activeFluid: string;
 
   constructor(
     scene: THREE.Scene,
@@ -493,6 +495,7 @@ export class MangoPlayer {
     this.landedBouncepadIdx = -1;
     this._groundedSurface = 'grass';
     this._windScratch = { fx: 0, fy: 0 };
+    this._activeFluid = 'water';
 
     // Static level data references
     this._platforms = [];
@@ -1524,6 +1527,12 @@ export class MangoPlayer {
     });
 
     this._floorGaps = (level?.floor_gaps || []).map((g) => Number(g));
+    this._activeFluid =
+      typeof (level as any)?.fluid === 'string' && (level as any).fluid.trim()
+        ? (level as any).fluid.trim().toLowerCase()
+        : (level as any)?.biome === 'magma_basalt' || (level as any)?.biome === 'obsidian_keep'
+          ? 'lava'
+          : 'water';
     this._vines = (level?.vines || []).map((v) => ({
       x: Number(v.x ?? 0),
       y: Number(v.y ?? 0),
@@ -2732,13 +2741,20 @@ export class MangoPlayer {
       this._jumpTrailBoost = false;
     }
 
-    // Emergency Water-Skim Recovery (1-chance 180ms splash-hop window!) -> fallback to 0.45s water-drown beat
+    // Emergency Water-Skim Recovery (1-chance 180ms splash-hop window!) -> or Volcanic Lava Sear & Eject!
     const pcx = this.wx + PLAYER_FRAME_W * 0.5;
     const pcy = this.wy + PLAYER_FRAME_H * 0.5;
     const waterSurfaceY = GAME_H - WATER_ART_H;
     const inWaterGap = this._findFloorGap(pcx) >= 0 && pcy > waterSurfaceY;
     if (!this.isDrowning && inWaterGap) {
-      if (this._waterSkimTimer > 0) {
+      if (this._activeFluid === 'lava') {
+        const fatal = this.hurtTimer > HURT_TIME - 0.28 ? false : this.callbacks.onLavaSear?.();
+        if (fatal === true) {
+          this._beginDrowning(pcx);
+        } else {
+          this._executeLavaSear(pcx, waterSurfaceY);
+        }
+      } else if (this._waterSkimTimer > 0) {
         this._waterSkimTimer = Math.max(0, this._waterSkimTimer - dt);
         if (this.jumpBufferTimer > 0) {
           this._executeWaterSkim();
@@ -3955,6 +3971,38 @@ export class MangoPlayer {
     this.particles?.emitSparkle?.(feet.x - kickDir * 0.20, feet.y + 0.22, feet.z, 7, 0x9effc8);
     this.audio?.playJump?.(this._pan(feet.x));
     this.callbacks.onJump?.();
+  }
+
+  _executeLavaSear(pcx: number, surfaceY: number) {
+    this._waterSkimTimer = 0;
+    this.canWaterSkim = false;
+    this.isDrowning = false;
+    this.isGroundPounding = false;
+    this._gpWindupTimer = 0;
+    this.isFastFalling = false;
+    this.isWallSliding = false;
+    this.wallSlideDir = 0;
+    this.isWallJumping = false;
+    this._wallJumpKickTimer = 0;
+    this.isMidAirTwirling = false;
+    this._twirlTimer = 0;
+    this.vy = -515;
+    this.onGround = false;
+    if (this.wy + PLAYER_FRAME_H * 0.5 > surfaceY - 6) {
+      this.wy = surfaceY - 6 - PLAYER_FRAME_H * 0.5;
+    }
+    this.hurtTimer = HURT_TIME;
+    this._squashScale.set(0.76, 1.36, 0.76);
+    this._squashVel.set(-0.9, 2.0, -0.9);
+    this._jumpTrailBoost = true;
+    this._jumpTrailColor = 0xff7b20;
+    this._jumpTrailTimer = 0.015;
+    const sx = pcx / TILE_SIZE;
+    const sy = (GAME_H - surfaceY) / TILE_SIZE;
+    this.particles?.emitSparkle?.(sx, sy + 0.12, this._currentZ, 12, 0xff9420);
+    this.particles?.emitBurst?.(sx, sy + 0.08, this._currentZ, 8, 0xff4e18);
+    this.audio?.playHurt?.(this._pan(sx));
+    this.audio?.playFlameErupt?.(this._pan(sx));
   }
 
   _executeWaterSkim() {

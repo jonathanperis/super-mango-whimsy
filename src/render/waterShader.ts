@@ -219,6 +219,46 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float distFrontZ = halfD - vLocalPos.z;
     float wonder = clamp(uWonderMix, 0.0, 1.0);
 
+    // 0. Viscous Molten Lava mode (uFluidMode == 1.0): dark cooled plates, glowing orange-gold magma veins & blisters
+    if (uFluidMode > 0.5 && uFluidMode < 1.5) {
+      float flowSpeed = isFrontFace * 1.15 + isTopFace * 0.42;
+      vec2 lvUv = vec2(vWorldPos.x * 1.65 + sin(vWorldPos.y * 2.2 - t * 0.85) * 0.24, (isFrontFace > 0.5 ? vWorldPos.y * 1.45 + t * flowSpeed : vWorldPos.z * 1.55 - t * 0.45));
+      float w1 = sin(lvUv.x * 2.4 + cos(lvUv.y * 2.1 - t * 0.72) * 1.35);
+      float w2 = cos(lvUv.x * 3.8 - sin(lvUv.y * 2.9 + t * 0.94) * 1.15);
+      float w3 = sin((lvUv.x + lvUv.y) * 5.2 + t * 1.40);
+      float cellRaw = clamp((w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * 0.5 + 0.5, 0.0, 1.0);
+      // Cooled charcoal plates separated by glowing incandescent molten ribbons
+      float crustPlate = smoothstep(0.56, 0.84, cellRaw);
+      float hotCrack = 1.0 - smoothstep(0.10, 0.46, cellRaw);
+      float blister = smoothstep(0.84, 0.98, sin(vWorldPos.x * 6.8 + t * 2.8) * cos((isFrontFace > 0.5 ? vWorldPos.y : vWorldPos.z) * 6.2 - t * 2.1) * 0.5 + 0.5);
+      float surge = 0.88 + 0.12 * sin(t * 2.6 + vWorldPos.x * 1.4);
+
+      vec3 dayDeep = uDeepColor * 0.92;
+      vec3 dayMid = uShallowColor;
+      vec3 dayCore = uFoamColor;
+      vec3 whimsyDeep = vec3(0.28, 0.04, 0.38);
+      vec3 whimsyMid = vec3(0.92, 0.20, 0.78);
+      vec3 whimsyCore = vec3(1.0, 0.74, 0.98);
+      vec3 lavaDeep = mix(dayDeep, whimsyDeep, wonder * 0.86);
+      vec3 lavaMid = mix(dayMid, whimsyMid, wonder * 0.82);
+      vec3 lavaCore = mix(dayCore, whimsyCore, wonder * 0.78);
+      vec3 crustCol = mix(vec3(0.19, 0.11, 0.12), vec3(0.10, 0.06, 0.18), wonder * 0.75);
+
+      vec3 col = mix(lavaMid, lavaDeep, smoothstep(0.24, 0.62, cellRaw));
+      col = mix(col, crustCol, crustPlate * 0.88);
+      col = mix(col, lavaCore, clamp(hotCrack * 0.92 + blister * 0.75, 0.0, 1.0));
+      // Warm rim along shore walls & spillover lip
+      float lipGlow = max(isFrontFace * (1.0 - smoothstep(0.0, 0.22, distTop)), (1.0 - smoothstep(0.0, 0.16, distEdgeX)) * isTopFace);
+      col += lavaCore * lipGlow * 0.36 * surge;
+      col *= (0.94 + 0.24 * max(uEmissiveStrength, 0.65) * surge);
+      float lavaEdge = smoothstep(0.002, 0.042, distEdgeX);
+      float lavaBack = mix(1.0, smoothstep(0.002, 0.048, halfD + vLocalPos.z), isTopFace);
+      float lavaAlpha = 0.96 * min(lavaEdge, lavaBack);
+      if (lavaAlpha < 0.08) discard;
+      gl_FragColor = vec4(col, lavaAlpha);
+      return;
+    }
+
     // 1. Crystal-clear glassy Beer-Lambert optical absorption (rich jewel-teal -> luminous turquoise;
     //    shifting smoothly into deep midnight-sapphire #061038 in Whimsy so emissive silk threads sing!)
     vec3 shallowCol = mix(uShallowColor, vec3(0.016, 0.072, 0.24), wonder * 0.94);
@@ -706,6 +746,49 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
 
     float mainWater = 1.0 - smoothstep(0.74, 1.06, distMainRiver);
     float waterMask = clamp(max(mainWater, feederMask), 0.0, 1.0);
+
+    // 2b. Viscous Molten Lava Valley River mode (uFluidMode == 1.0): dark basalt banks + bubbling crimson-orange-gold magma
+    if (uFluidMode > 0.5 && uFluidMode < 1.5) {
+      float bNoise = sin(wx * 0.65 + cos(wz * 0.55) * 1.4) * 0.5 + 0.5;
+      float fNoise = sin(wx * 2.3 - wz * 1.9) * cos(wx * 1.4 + wz * 2.7) * 0.5 + 0.5;
+      vec3 bankColL = mix(uBankMoss, uBankGrass, smoothstep(0.22, 0.85, bNoise));
+      float shoreD = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
+      float shoreRim = 1.0 - smoothstep(0.0, 0.36, shoreD);
+      bankColL = mix(bankColL, uBankStone, shoreRim * (0.62 + 0.24 * fNoise));
+      // Warm molten bounce lighting hugging the basalt shore edges
+      bankColL += mix(uRiverShallow, vec3(0.95, 0.26, 0.82), wonder * 0.72) * shoreRim * (0.36 + 0.14 * sin(t * 2.4 + wx * 1.2));
+      bankColL *= mix(0.96, 0.72, smoothstep(-2.0, -18.0, wz));
+
+      float lx = wx * 0.92 - t * 0.42;
+      float lw1 = sin(lx * 2.0 + cos(wz * 1.7 + t * 0.55) * 1.45);
+      float lw2 = cos(lx * 3.1 - sin(wz * 2.4 - t * 0.68) * 1.20);
+      float lw3 = sin((wx * 1.6 + wz * 1.9) * 2.5 + t * 1.12);
+      float cell = clamp((lw1 * 0.44 + lw2 * 0.34 + lw3 * 0.22) * 0.5 + 0.5, 0.0, 1.0);
+      float crust = smoothstep(0.60, 0.88, cell);
+      float crack = 1.0 - smoothstep(0.08, 0.42, cell);
+      float boilWave = sin(wx * 5.2 + t * 2.6) * cos(wz * 4.8 - t * 2.2) * 0.5 + 0.5;
+      float blister = smoothstep(0.82, 0.97, boilWave);
+      float shoreMolten = (1.0 - smoothstep(0.0, 0.22, abs(distMainRiver - 0.92))) * 0.45;
+      float pulse = 0.90 + 0.10 * sin(t * 2.4 + wx * 1.1);
+
+      vec3 lDeep = mix(uRiverDeep, vec3(0.28, 0.04, 0.38), wonder * 0.82);
+      vec3 lMid = mix(uRiverShallow, vec3(0.92, 0.20, 0.78), wonder * 0.78);
+      vec3 lCore = mix(uFoamColor, vec3(1.0, 0.74, 0.98), wonder * 0.74);
+      vec3 lCrust = mix(vec3(0.20, 0.12, 0.13), vec3(0.10, 0.06, 0.18), wonder * 0.70);
+
+      vec3 lavaCol = mix(lMid, lDeep, smoothstep(0.22, 0.64, cell));
+      lavaCol = mix(lavaCol, lCrust, crust * 0.84);
+      lavaCol = mix(lavaCol, lCore, clamp(crack * 0.88 + blister * 0.68 + plungePoolRing * 0.85 + shoreMolten, 0.0, 1.0));
+      lavaCol *= (0.94 + 0.28 * max(uEmissiveStrength, 0.72) * pulse);
+
+      vec3 outL = mix(bankColL, lavaCol, waterMask);
+      float farHazeL = smoothstep(-6.5, -15.5, wz);
+      outL = mix(outL, uHazeColor, farHazeL * 0.58);
+      float farAlphaL = smoothstep(-16.5, -9.8, wz);
+      if (farAlphaL < 0.01) discard;
+      gl_FragColor = vec4(outL, farAlphaL);
+      return;
+    }
 
     // 3. Lush layered alpine canyon floor banks (mossy meadow + warm slate shore pebbles)
     float bankNoise = sin(wx * 0.65 + cos(wz * 0.55) * 1.4) * 0.5 + 0.5;

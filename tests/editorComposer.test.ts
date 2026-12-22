@@ -16,8 +16,8 @@ import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
 
 describe('Wave 5A Kishotenketsu Segment Composer', () => {
-  test('every one of the 7 COMPOSER_SEGMENTS appends onto Blank Meadow with 0 overlaps and 0 reachability issues', () => {
-    expect(COMPOSER_SEGMENTS.length).toBe(7);
+  test('every one of the 8 COMPOSER_SEGMENTS appends onto Blank Meadow with 0 overlaps and 0 reachability issues', () => {
+    expect(COMPOSER_SEGMENTS.length).toBe(8);
 
     const expectedIds: ComposerSegmentId[] = [
       'meadow_intro',
@@ -27,6 +27,7 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
       'whimsy_canyon',
       'skyforge_finale',
       'canopy_glade_boughs',
+      'volcanic_lava_forge',
     ];
     expect(COMPOSER_SEGMENTS.map((s) => s.id)).toEqual(expectedIds);
 

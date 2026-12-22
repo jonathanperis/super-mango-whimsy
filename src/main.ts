@@ -1498,6 +1498,21 @@ async function boot(): Promise<void> {
         cameraRig.setShake(0.18, settings.reducedShake);
         audio.playHurt();
       },
+      onLavaSear() {
+        if (state.phase !== 'playing') return false;
+        state.tookDamage = true;
+        state.hearts = Math.max(0, state.hearts - 1);
+        cameraRig.setShake(0.28, settings.reducedShake);
+        inputCtrl.triggerRumble(140, 0.5, 0.85);
+        hudTrackC.triggerHaptic?.('hurt');
+        syncHud();
+        hud.pulseHurt();
+        if (state.hearts <= 0) {
+          loseLife();
+          return true;
+        }
+        return false;
+      },
       onFellInGap() {
         if (state.phase !== 'playing') return;
         state.tookDamage = true;

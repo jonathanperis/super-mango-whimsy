@@ -961,29 +961,37 @@ export function updateBirds(ctx, arr, isFaster, dt) {
 
 export function spawnFish(ctx, fishRaw, isFaster) {
   const assetKey = isFaster ? 'faster_fish' : 'fish';
+  const isLava = ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava';
+  const rimColHex = isLava ? (isFaster ? 0xffd24d : 0xff7b20) : 0x5efbff;
+  const coolRimHex = isLava ? 0xff4616 : 0x3ae8ff;
   const fishClayOpts = {
     ...CLAY_PRESET_ENEMY,
     wrap: 0.48,
-    rimColor: 0x5efbff,
-    coolRimColor: 0x3ae8ff,
+    rimColor: rimColHex,
+    coolRimColor: coolRimHex,
     rimStrength: isFaster ? 0.68 : 0.56,
     rimPower: 1.70,
     specStrength: 0.48,
     specSharpness: 38.0,
     bevelSpec: 0.18,
   };
-  if (fishRaw.length > 0 && !ctx._fishFinGlowGeo) {
-    ctx._fishFinGlowGeo = new THREE.OctahedronGeometry(0.055, 0);
-    ctx._fishFinGlowGeo.scale(1.6, 0.9, 0.35);
-    ctx._fishFinGlowMat = new THREE.MeshBasicMaterial({
-      color: 0x5efbff,
-      transparent: true,
-      opacity: 0.38,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    _trackDisposable(ctx, ctx._fishFinGlowGeo);
-    _trackDisposable(ctx, ctx._fishFinGlowMat);
+  if (fishRaw.length > 0) {
+    if (!ctx._fishFinGlowGeo) {
+      ctx._fishFinGlowGeo = new THREE.OctahedronGeometry(0.055, 0);
+      ctx._fishFinGlowGeo.scale(1.6, 0.9, 0.35);
+      ctx._fishFinGlowMat = new THREE.MeshBasicMaterial({
+        color: rimColHex,
+        transparent: true,
+        opacity: isLava ? 0.52 : 0.38,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      _trackDisposable(ctx, ctx._fishFinGlowGeo);
+      _trackDisposable(ctx, ctx._fishFinGlowMat);
+    } else if (ctx._fishFinGlowMat) {
+      ctx._fishFinGlowMat.color.setHex(rimColHex);
+      ctx._fishFinGlowMat.opacity = isLava ? 0.52 : 0.38;
+    }
   }
   const targetArr = isFaster ? ctx._fasterFish : ctx._fish;
   const waterY = fishSwimY();
@@ -993,9 +1001,23 @@ export function spawnFish(ctx, fishRaw, isFaster) {
     const fx = Number(fItem.x ?? 600);
     const fvx = Number(fItem.vx ?? (isFaster ? 48 : 38));
     const inst = ctx._instantiateAsset(assetKey, () =>
-      makeFallbackFish(isFaster ? 0x2672e0 : 0x7a3cc9)
+      makeFallbackFish(isLava ? (isFaster ? 0xff9e24 : 0xe84c1e) : (isFaster ? 0x2672e0 : 0x7a3cc9))
     );
     const node = inst.node;
+    if (isLava) {
+      // Shift fish body albedo smoothly toward molten orange-gold lava fish palette!
+      node.traverse?.((c: any) => {
+        if (!c?.isMesh || !c.material) return;
+        const mats = Array.isArray(c.material) ? c.material : [c.material];
+        for (const m of mats) {
+          if (m?.color?.setHex) m.color.setHex(isFaster ? 0xffc65c : 0xff8234);
+          if (m?.emissive?.setHex) {
+            m.emissive.setHex(0xff420c);
+            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.28);
+          }
+        }
+      });
+    }
     _styleEnemyNode(ctx, node, fishClayOpts, assetKey);
     if (ctx._fishFinGlowGeo && ctx._fishFinGlowMat) {
       for (const finName of ['FinL', 'FinR', 'TailTip']) {
@@ -1199,10 +1221,15 @@ export function updateFish(ctx, arr, isFaster, dt) {
       f.splashedOut = true;
       const splashPos = to3DInto(f.x + FISH_RENDER_W * 0.5, surfaceY, WATER_ACTOR_Z, _tmpPos3);
       if (isNearVisual(ctx, splashPos.x, 12.0)) {
-        ctx.particles?.emitSplash(splashPos.x, splashPos.y, splashPos.z, 11);
-        ctx.particles?.emitWaterRipple(splashPos.x, splashPos.y, splashPos.z, 2, 0.68);
-        ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.04, 5, 0x8ef6ff);
-        ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.06, 0xd8fcff, 0.22);
+        if (ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava') {
+          ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.04, 10, 0xff9420);
+          ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.10, splashPos.z + 0.06, 0xffd24d, 0.24);
+        } else {
+          ctx.particles?.emitSplash(splashPos.x, splashPos.y, splashPos.z, 11);
+          ctx.particles?.emitWaterRipple(splashPos.x, splashPos.y, splashPos.z, 2, 0.68);
+          ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.04, 5, 0x8ef6ff);
+          ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.06, 0xd8fcff, 0.22);
+        }
       }
       if (ctx._isNearCamera(splashPos.x)) {
         ctx.audio?.playFishBreach(ctx._audioPan(splashPos.x));
@@ -1224,8 +1251,12 @@ export function updateFish(ctx, arr, isFaster, dt) {
         f.apexFlipped = true;
         if (f.apexFlipAction) f.apexFlipAction.reset().setEffectiveWeight(0.95).play();
         if (isNearVisual(ctx, fx3, 12.0)) {
-          ctx.particles?.emitSplash(fx3, ray.y - 0.06, WATER_ACTOR_Z, 6);
-          ctx.particles?.emitSparkle?.(fx3, ray.y - 0.06, WATER_ACTOR_Z, 5, 0x8ef4ff);
+          if (ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava') {
+            ctx.particles?.emitSparkle?.(fx3, ray.y - 0.06, WATER_ACTOR_Z, 7, 0xff9420);
+          } else {
+            ctx.particles?.emitSplash(fx3, ray.y - 0.06, WATER_ACTOR_Z, 6);
+            ctx.particles?.emitSparkle?.(fx3, ray.y - 0.06, WATER_ACTOR_Z, 5, 0x8ef4ff);
+          }
         }
       }
     }
@@ -1236,7 +1267,13 @@ export function updateFish(ctx, arr, isFaster, dt) {
       if (f.apexFlipAction) f.apexFlipAction.reset().setEffectiveWeight(0.9).play();
       const apexPos = to3DInto(f.x + FISH_RENDER_W * 0.5, f.y + 22.5, WATER_ACTOR_Z, _tmpPos3);
       if (isNearVisual(ctx, apexPos.x, 12.0)) {
-        ctx.particles?.emitSparkle?.(apexPos.x, apexPos.y + 0.08, apexPos.z, 4, 0x9cf6ff);
+        ctx.particles?.emitSparkle?.(
+          apexPos.x,
+          apexPos.y + 0.08,
+          apexPos.z,
+          4,
+          ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava' ? 0xffd24d : 0x9cf6ff
+        );
       }
     }
 
@@ -1245,10 +1282,15 @@ export function updateFish(ctx, arr, isFaster, dt) {
       f.splashedIn = true;
       const splashPos = to3DInto(f.x + FISH_RENDER_W * 0.5, surfaceY, WATER_ACTOR_Z, _tmpPos3);
       if (isNearVisual(ctx, splashPos.x, 12.0)) {
-        ctx.particles?.emitSplash(splashPos.x, splashPos.y, splashPos.z, 10);
-        ctx.particles?.emitWaterRipple(splashPos.x, splashPos.y, splashPos.z, 2, 0.72);
-        ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.05, splashPos.z + 0.04, 4, 0x9cf8ff);
-        ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.05, 0xe4feff, 0.18);
+        if (ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava') {
+          ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.04, 9, 0xff7b20);
+          ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.05, 0xffd24d, 0.22);
+        } else {
+          ctx.particles?.emitSplash(splashPos.x, splashPos.y, splashPos.z, 10);
+          ctx.particles?.emitWaterRipple(splashPos.x, splashPos.y, splashPos.z, 2, 0.72);
+          ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.05, splashPos.z + 0.04, 4, 0x9cf8ff);
+          ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.05, 0xe4feff, 0.18);
+        }
       }
       if (ctx._isNearCamera(splashPos.x)) {
         ctx.audio?.playSplash(0.85, ctx._audioPan(splashPos.x));

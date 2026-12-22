@@ -38,7 +38,8 @@ export type ComposerSegmentId =
   | 'pendulum_spire'
   | 'whimsy_canyon'
   | 'skyforge_finale'
-  | 'canopy_glade_boughs';
+  | 'canopy_glade_boughs'
+  | 'volcanic_lava_forge';
 
 export type CourseRecipeId = 'sprint_4' | 'classic_6' | 'gauntlet_10';
 
@@ -428,6 +429,42 @@ export const COMPOSER_SEGMENTS: readonly ComposerSegmentSpec[] = [
           { x: offsetX + 648, y: 176 },
         ],
         wonder_coins: [{ id: 1, x: offsetX + 584, y: 98 }],
+        checkpoints: [{ x: offsetX + 748, y: FLOOR_Y }],
+      };
+    },
+  },
+  {
+    id: 'volcanic_lava_forge',
+    name: 'Volcanic Lava Forge',
+    subtitle: 'Basalt magma crossings, thermal updraft vent, forged circular saw & pendulum axe pillar.',
+    actTag: 'VOLCANIC · FORGE',
+    screens: 2,
+    difficulty: 4,
+    accentColor: '#FF6B14',
+    build(offsetX: number): Partial<LevelData> {
+      return {
+        floor_gaps: [offsetX + 144, offsetX + 416, offsetX + 640],
+        zones: [
+          { kind: 'wind', x: offsetX + 404, y: 96, w: 72, h: 156, force_x: 0, force_y: -620 },
+        ],
+        platforms: [
+          { x: offsetX + 240, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
+          { x: offsetX + 500, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
+        ],
+        float_platforms: [
+          { mode: 'STATIC', x: offsetX + 128, y: 178, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+          { mode: 'CRUMBLE', x: offsetX + 628, y: 180, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+        ],
+        axe_traps: [{ pillar_x: offsetX + 240, y: 172, mode: 'PENDULUM' }],
+        circular_saws: [{ x: offsetX + 340, y: 236, patrol_x0: offsetX + 300, patrol_x1: offsetX + 400, direction: 1 }],
+        fire_flames: [{ x: offsetX + 144 }, { x: offsetX + 640 }],
+        fish: [{ x: offsetX + 432, vx: 40, patrol_x0: offsetX + 420, patrol_x1: offsetX + 452 }],
+        coins: [
+          { x: offsetX + 168, y: 146 },
+          { x: offsetX + 440, y: 120 },
+          { x: offsetX + 536, y: 164 },
+          { x: offsetX + 664, y: 148 },
+        ],
         checkpoints: [{ x: offsetX + 748, y: FLOOR_Y }],
       };
     },

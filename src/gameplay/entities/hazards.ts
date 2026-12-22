@@ -146,6 +146,51 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
     return mergeSculptedParts(parts);
   }
 
+  if (trimKind === 'basalt') {
+    // World 2 Forged-iron riveted spike base + angular dark basalt wedges + subtle glowing slag seam
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW, 0.082, 0.36, 0, -0.008, 0, 0.016),
+      color: 0x3b3e48,
+      bottomShade: 0.34,
+      topLift: 0.12,
+    });
+    // Glowing recessed ember seam ribbon tucked along front & back edges
+    for (const zSign of [-1, 1]) {
+      parts.push({
+        geo: makeBeveledSlabGeo(bedW - 0.12, 0.024, 0.028, 0, 0.018, zSign * 0.168, 0.006),
+        color: 0xff7b20,
+        bottomShade: 0.04,
+        topLift: 0.18,
+      });
+    }
+    // Forged steel rivet studs + angular dark basalt anchor wedges
+    const studCount = Math.max(3, Math.round(rowW3 * 3.0));
+    for (let i = 0; i < studCount; i++) {
+      const u = studCount === 1 ? 0 : i / (studCount - 1) - 0.5;
+      const sx = u * (bedW - 0.18);
+      for (const zSign of [-1, 1]) {
+        const rivet = new THREE.CylinderGeometry(0.026, 0.032, 0.034, 6);
+        rivet.translate(sx, 0.032, zSign * 0.132);
+        parts.push({
+          geo: rivet,
+          color: 0x6e7482,
+          bottomShade: 0.20,
+          topLift: 0.22,
+        });
+        const wedge = new THREE.DodecahedronGeometry(0.068, 0);
+        wedge.scale(1.2, 0.72, 0.92);
+        wedge.translate(sx + (zSign > 0 ? 0.05 : -0.05), 0.02, zSign * 0.165);
+        parts.push({
+          geo: wedge,
+          color: i % 2 === 0 ? 0x46424c : 0x644032,
+          bottomShade: 0.30,
+          topLift: 0.14,
+        });
+      }
+    }
+    return mergeSculptedParts(parts);
+  }
+
   // Grounded carved stone/timber cradle tucked -0.04m beneath SpikeBase plates
   parts.push({
     geo: makeBeveledSlabGeo(bedW, 0.072, 0.34, 0, -0.008, 0, 0.022),
@@ -208,7 +253,7 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
   return mergeSculptedParts(parts);
 }
 
-function _buildAxeCrestBracketGeometry(): THREE.BufferGeometry {
+function _buildAxeCrestBracketGeometry(isBasalt = false): THREE.BufferGeometry {
   const parts: SculptPartSpec[] = [];
 
   // 1. Carved arched stone crest plaque (matching Concept 2 right-spire bracket)
@@ -271,11 +316,11 @@ function _buildAxeCrestBracketGeometry(): THREE.BufferGeometry {
   brassCollar.translate(0, 0, -0.042);
   parts.push({ geo: brassCollar, color: 0xc99642, bottomShade: 0.22, topLift: 0.16 });
 
-  // 5. Subtle mossy stone shoulders atop crest corners
+  // 5. Subtle mossy stone shoulders atop crest corners (forged basalt/ember caps in volcanic biome!)
   for (const xSign of [-1, 1]) {
     parts.push({
       geo: makeSculptedMossCushionGeometry(0.085, 0.036, 0.072, xSign * 0.19, 0.39, -0.105, xSign * 1.7),
-      color: 0x5bb842,
+      color: isBasalt ? 0x48424c : 0x5bb842,
       bottomShade: 0.24,
       topLift: 0.14,
     });
@@ -284,7 +329,7 @@ function _buildAxeCrestBracketGeometry(): THREE.BufferGeometry {
   return mergeSculptedParts(parts);
 }
 
-function _buildSawTimberBedGeometry(spanW: number): THREE.BufferGeometry {
+function _buildSawTimberBedGeometry(spanW: number, isBasalt = false): THREE.BufferGeometry {
   const parts: SculptPartSpec[] = [];
   const halfSpan = spanW * 0.5;
   const pierX = Math.max(0.16, halfSpan - 0.10);
@@ -308,7 +353,7 @@ function _buildSawTimberBedGeometry(spanW: number): THREE.BufferGeometry {
     });
     parts.push({
       geo: makeSculptedMossCushionGeometry(0.092, 0.040, 0.095, px + xSign * 0.04, 0.025, -0.135, xSign * 2.2),
-      color: 0x58b842,
+      color: isBasalt ? 0x48424c : 0x58b842,
       bottomShade: 0.24,
       topLift: 0.14,
     });
@@ -691,7 +736,7 @@ export function spawnAxeTraps(ctx, axesRaw) {
     bottomBounceColor: ctx._biomeTheme?.hazardBed?.bounceColor ?? 0x74ce52,
     bottomBounceStrength: 0.12,
   });
-  const crestGeo = _buildAxeCrestBracketGeometry();
+  const crestGeo = _buildAxeCrestBracketGeometry(ctx._biomeTheme?.hazardBed?.trimKind === 'basalt');
   const smearGeo = new THREE.RingGeometry(0.74, 1.18, 22, 1, -Math.PI * 0.5 - 0.55, 0.55);
   _trackHazardDisposable(ctx, crestMat);
   _trackHazardDisposable(ctx, crestGeo);
@@ -860,7 +905,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
     const trackSpanW = Math.max(0.46, trackMaxX - trackMinX);
     const trackMidX = (trackMinX + trackMaxX) * 0.5;
     const groundY = pos3.y - (SAW_DISPLAY_H * 0.5) / TILE_SIZE;
-    const bedGeo = _buildSawTimberBedGeometry(trackSpanW);
+    const bedGeo = _buildSawTimberBedGeometry(trackSpanW, ctx._biomeTheme?.hazardBed?.trimKind === 'basalt');
     _trackHazardDisposable(ctx, bedGeo);
     const sawBed = new THREE.Mesh(bedGeo, sawBedMat);
     sawBed.name = 'SawTrackSlot';

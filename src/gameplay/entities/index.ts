@@ -7,7 +7,9 @@ import { CREATORS_PLAYGROUND } from '../../level/creatorsPlayground';
 import {
   getBiomeTheme,
   resolveLevelBiomeId,
+  resolveLevelFluidKind,
   type BiomeThemeSpec,
+  type FluidKind,
 } from '../../themes/registry';
 import { createContactShadowTexture } from '../player';
 import { createStarGlintTexture } from '../particles';
@@ -149,6 +151,7 @@ export class SandboxEntities {
   _heroPropsAtlasKeys: string[];
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
+  _fluidKind: FluidKind;
   _shadowTex: THREE.CanvasTexture;
   _shadowGeo: THREE.CircleGeometry;
   _shadowMat: THREE.MeshBasicMaterial;
@@ -247,6 +250,7 @@ export class SandboxEntities {
     this._heroPropsAtlasKeys = [];
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
+    this._fluidKind = 'water';
 
     this._shadowTex = createContactShadowTexture();
     this._shadowGeo = new THREE.CircleGeometry(0.40, 24);
@@ -640,6 +644,8 @@ export class SandboxEntities {
     this._stompCombo = 0;
 
     this._worldW = worldWidthPx(level);
+    this._biomeTheme = getBiomeTheme(resolveLevelBiomeId(level));
+    this._fluidKind = resolveLevelFluidKind(level);
     this._coinScore = Number(level?.coin_score ?? 100) || 100;
     this._floorGaps = (level?.floor_gaps || []).map((g) => Number(g));
 

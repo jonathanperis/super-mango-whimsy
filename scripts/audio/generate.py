@@ -1025,6 +1025,216 @@ def gen_bgm_canopy_glade() -> np.ndarray:
     return normalize_peak(soft_saturate(mix, 1.05), target_dbfs=-3.0)
 
 
+def gen_amb_volcanic_lava() -> np.ndarray:
+    """10.0s seamless stereo volcanic caldera bed: deep magma rumble, slow viscous bubbles & warm steam vents."""
+    rng = np.random.default_rng(2103)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    # Sub-bass basalt cavern rumble + warm mid-low roaring heat draft + gentle steam hiss
+    rumL = fft_filter(pL, "bandpass", 68.0, q=0.95, order=2, circular=True)
+    rumR = fft_filter(pR, "bandpass", 74.0, q=0.95, order=2, circular=True)
+    roarL = fft_filter(pL, "bandpass", 210.0, q=1.05, order=2, circular=True)
+    roarR = fft_filter(pR, "bandpass", 235.0, q=1.05, order=2, circular=True)
+    hissL = fft_filter(pL, "bandpass", 2600.0, q=1.15, order=2, circular=True)
+    hissR = fft_filter(pR, "bandpass", 2900.0, q=1.15, order=2, circular=True)
+
+    # Exact integer-cycle periodic LFOs for seamless looping
+    swellL = 0.64 + 0.36 * np.sin(TWO_PI * (1.0 / dur) * t + 0.4)
+    swellR = 0.64 + 0.36 * np.sin(TWO_PI * (1.0 / dur) * t + 1.9)
+    gust = 0.62 + 0.38 * np.sin(TWO_PI * (2.0 / dur) * t + 1.1)
+    hiss_mod = 0.55 + 0.45 * np.sin(TWO_PI * (3.0 / dur) * t + 2.3)
+
+    L = rumL * 0.52 * swellL + roarL * 0.34 * gust + hissL * 0.11 * hiss_mod
+    R = rumR * 0.52 * swellR + roarR * 0.34 * gust + hissR * 0.11 * hiss_mod
+    buf = np.column_stack([L, R])
+
+    def magma_bubble(base_hz: float, dur_s: float) -> np.ndarray:
+        bn = n_samples(dur_s)
+        bt = time_axis(bn)
+        u = bt / max(dur_s, 1e-4)
+        # Rising thick pitch-bloop + damped pop burst
+        freq = base_hz * (0.68 + 1.35 * (u ** 1.35))
+        body = np.sin(phase_integrate(freq)) * np.sin(math.pi * u) ** 1.2 * np.exp(-5.8 * u)
+        pop_noise = fft_filter(rng.standard_normal(bn), "bandpass", base_hz * 3.1, q=1.7)
+        pop_env = np.exp(-((u - 0.52) / 0.12) ** 2)
+        return fade_edges(body * 0.85 + pop_noise * pop_env * 0.32, 3.0, 14.0)
+
+    def ember_crackle(dur_s: float, center_hz: float) -> np.ndarray:
+        cn = n_samples(dur_s)
+        ct = time_axis(cn)
+        sig = fft_filter(rng.standard_normal(cn), "bandpass", center_hz, q=2.1) * np.exp(-65.0 * ct)
+        return fade_edges(sig, 1.0, 8.0)
+
+    for at_s, f_hz, d_s, gain, pan in [
+        (0.75, 118.0, 0.28, 0.088, -0.46),
+        (2.15, 92.0, 0.34, 0.095, 0.38),
+        (3.60, 142.0, 0.24, 0.072, -0.18),
+        (4.95, 84.0, 0.38, 0.102, 0.55),
+        (6.45, 130.0, 0.26, 0.080, -0.58),
+        (7.80, 102.0, 0.32, 0.092, 0.24),
+        (9.10, 152.0, 0.22, 0.068, -0.32),
+    ]:
+        mix_add_wrap(buf, magma_bubble(f_hz, d_s), n_samples(at_s), gain=gain, pan=pan)
+
+    for at_s, f_hz, gain, pan in [
+        (1.42, 3800.0, 0.042, 0.48),
+        (3.12, 4600.0, 0.036, -0.52),
+        (5.78, 3400.0, 0.044, -0.26),
+        (8.36, 4900.0, 0.034, 0.62),
+    ]:
+        mix_add_wrap(buf, ember_crackle(0.055, f_hz), n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.38, rt60=0.95, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.5)
+
+
+def gen_bgm_volcanic_forge() -> np.ndarray:
+    """15.000s (8 bars @ 128 BPM) seamless stereo volcanic forge BGM in E Phrygian / E Minor."""
+    rng = np.random.default_rng(2109)
+    bpm = 128.0
+    beat = 60.0 / bpm
+    total_beats = 32  # exact 15.000s -> 661,500 samples @ 44.1kHz, 720,000 @ 48kHz
+    n_total = n_samples(total_beats * beat)
+    mix = np.zeros((n_total, 2), dtype=np.float64)
+
+    def add_at_beat(b_pos: float, clip: np.ndarray, gain: float, pan: float = 0.0) -> None:
+        mix_add_wrap(mix, clip, n_samples(b_pos * beat), gain=gain, pan=pan)
+
+    def synth_anvil_clink(freq_hz: float, dur_s: float, velocity: float = 1.0) -> np.ndarray:
+        an = n_samples(dur_s)
+        at = time_axis(an)
+        # Inharmonic metallic forge ringing partials
+        sig = (
+            0.70 * np.sin(TWO_PI * freq_hz * at) * np.exp(-9.5 * at)
+            + 0.42 * np.sin(TWO_PI * freq_hz * 1.98 * at) * np.exp(-15.0 * at)
+            + 0.30 * np.sin(TWO_PI * freq_hz * 2.74 * at) * np.exp(-21.0 * at)
+            + 0.20 * np.sin(TWO_PI * freq_hz * 3.91 * at) * np.exp(-28.0 * at)
+        )
+        strike = fft_filter(rng.standard_normal(an), "bandpass", freq_hz * 2.8, q=1.5) * np.exp(-90.0 * at)
+        return fade_edges((sig + 0.35 * strike) * velocity, 0.8, 18.0)
+
+    def synth_warm_brass_lead(freq_hz: float, dur_s: float, velocity: float = 1.0) -> np.ndarray:
+        bn = n_samples(dur_s)
+        bt = time_axis(bn)
+        env = adsr(bn, attack=0.018, decay=0.09, sustain=0.74, release=0.09)
+        vib = 1.0 + 0.005 * np.sin(TWO_PI * 5.6 * bt) * np.clip(bt / 0.14, 0.0, 1.0)
+        ph = phase_integrate(freq_hz * vib)
+        # Rich but playful clay-forge horn (warm harmonics, soft lowpass edge)
+        raw = (
+            0.55 * np.sin(ph)
+            + 0.32 * np.sin(2.0 * ph)
+            + 0.19 * np.sin(3.0 * ph)
+            + 0.10 * np.sin(4.0 * ph)
+            + 0.05 * np.sin(5.0 * ph)
+        )
+        warm = fft_filter(raw, "lowpass", min(freq_hz * 4.8, 5200.0), order=2)
+        return fade_edges(warm * env * velocity, 2.0, 16.0)
+
+    # 8-bar harmonic progression in E Phrygian / Minor:
+    # Em -> Fmaj7/E -> G -> Fmaj7 -> Em -> Cmaj7 -> Am7 -> B7sus4/B7
+    chords: list[tuple[int, list[int], int, int]] = [
+        (0, [52, 55, 59, 64], 40, 47),   # Em
+        (1, [53, 57, 60, 64], 41, 48),   # Fmaj7 (Phrygian bII punch!)
+        (2, [55, 59, 62, 67], 43, 50),   # G
+        (3, [53, 57, 60, 64], 41, 48),   # Fmaj7
+        (4, [52, 55, 59, 64], 40, 47),   # Em
+        (5, [48, 52, 55, 59], 36, 43),   # Cmaj7
+        (6, [45, 48, 52, 55], 33, 40),   # Am7
+        (7, [47, 51, 54, 57], 35, 42),   # B7 turnaround back to Em
+    ]
+
+    # 1. Driving obsidian bass ostinato + crisp forged-lute rhythmic pulse
+    for bar_idx, midis, b_root, b_fifth in chords:
+        b0 = bar_idx * 4.0
+        for step_i in range(8):
+            bm = b_root if step_i in (0, 2, 3, 6) else (b_fifth if step_i in (4, 7) else b_root + 12)
+            vel = 0.96 if step_i in (0, 4) else (0.78 if step_i in (3, 6) else 0.58)
+            hz = midi_to_hz(bm)
+            ks = synth_karplus_pluck(hz, 0.36 * beat + 0.12, brightness=0.34, damping=0.990, velocity=vel, rng=rng)
+            tb = time_axis(ks.shape[0])
+            fund = np.sin(TWO_PI * hz * tb) * np.exp(-5.4 * tb) * (1.0 - np.exp(-tb / 0.006)) * vel
+            add_at_beat(b0 + step_i * 0.5, fade_edges(0.45 * ks + 0.55 * fund, 1.5, 16.0), gain=0.31, pan=0.0)
+
+        # Crisp syncopated plucked chords (alternating stereo bounce)
+        for off, idx_m in [(0.5, 0), (1.0, 2), (1.5, 1), (2.5, 3), (3.0, 2), (3.5, 1)]:
+            m = midis[idx_m % len(midis)] + 12
+            plk = synth_karplus_pluck(midi_to_hz(m), 0.34, brightness=0.64, damping=0.986, velocity=0.64, rng=rng)
+            add_at_beat(b0 + off, plk, gain=0.14, pan=-0.38 if idx_m % 2 == 0 else 0.38)
+
+    # 2. Heroic playful marimba + forge horn melody (E Phrygian flare with catchy F natural & G# cadence)
+    lead_notes = [
+        # Bar 1 (Em)
+        (0.0, 76, 0.45, 0.94), (0.5, 76, 0.38, 0.80), (1.0, 79, 0.65, 0.96),
+        (2.0, 77, 0.48, 0.88), (2.5, 76, 0.45, 0.84), (3.0, 74, 0.72, 0.88),
+        # Bar 2 (Fmaj7)
+        (4.0, 77, 0.50, 0.94), (4.5, 81, 0.45, 0.88), (5.0, 79, 0.65, 0.96),
+        (6.0, 76, 0.48, 0.84), (6.5, 72, 0.85, 0.86),
+        # Bar 3 (G)
+        (8.0, 79, 0.48, 0.94), (8.5, 83, 0.45, 0.90), (9.0, 81, 0.62, 0.96),
+        (10.0, 79, 0.48, 0.88), (10.5, 77, 0.48, 0.86), (11.0, 76, 0.72, 0.88),
+        # Bar 4 (Fmaj7)
+        (12.0, 77, 0.65, 0.96), (13.0, 76, 0.48, 0.86), (13.5, 74, 0.48, 0.84), (14.0, 72, 1.30, 0.88),
+        # Bar 5 (Em soaring refrain)
+        (16.0, 83, 0.55, 1.00), (16.75, 81, 0.45, 0.88), (17.25, 79, 0.55, 0.92),
+        (18.0, 76, 0.82, 0.96), (19.0, 79, 0.45, 0.88), (19.5, 81, 0.45, 0.90),
+        # Bar 6 (Cmaj7)
+        (20.0, 84, 0.68, 0.98), (21.0, 83, 0.45, 0.88), (21.5, 81, 0.45, 0.86),
+        (22.0, 79, 0.82, 0.92), (23.0, 76, 0.48, 0.84), (23.5, 79, 0.45, 0.84),
+        # Bar 7 (Am7)
+        (24.0, 81, 0.62, 0.94), (25.0, 79, 0.45, 0.86), (25.5, 77, 0.45, 0.84),
+        (26.0, 76, 0.82, 0.92), (27.0, 72, 0.72, 0.86),
+        # Bar 8 (B7 dramatic turnaround into Em!)
+        (28.0, 75, 0.50, 0.92), (28.5, 78, 0.48, 0.90), (29.0, 81, 0.65, 0.96),
+        (30.0, 83, 0.68, 0.98), (31.0, 79, 0.45, 0.88), (31.5, 78, 0.42, 0.86),
+    ]
+    for b_pos, midi, dur_b, vel in lead_notes:
+        hz = midi_to_hz(midi)
+        mar = synth_marimba_note(hz, dur_b * beat + 0.14, velocity=vel, rng=rng)
+        add_at_beat(b_pos, mar, gain=0.33, pan=0.16)
+        if b_pos >= 16.0 or (b_pos % 4.0 == 0.0):
+            horn = synth_warm_brass_lead(hz * 0.5, dur_b * beat, velocity=vel * 0.68)
+            add_at_beat(b_pos, horn, gain=0.22, pan=-0.18)
+
+    # 3. Forged percussion: deep magma tom-kick, crisp metallic anvil clinks & sizzling cinder shaker
+    kick_n = n_samples(0.18)
+    tk = time_axis(kick_n)
+    kick_lo = fade_edges(np.sin(phase_integrate(exp_sweep(138.0, 48.0, kick_n))) * np.exp(-16.5 * tk), 1.0, 16.0)
+    tom_mid = fade_edges(np.sin(phase_integrate(exp_sweep(210.0, 96.0, kick_n))) * np.exp(-20.0 * tk), 1.5, 16.0)
+    anvil_hi = synth_anvil_clink(1480.0, 0.28, velocity=0.72)
+    anvil_alt = synth_anvil_clink(1180.0, 0.26, velocity=0.62)
+    cinder_n = n_samples(0.058)
+    cinder = fade_edges(
+        fft_filter(rng.standard_normal(cinder_n), "bandpass", 6200.0, q=1.2) * np.exp(-time_axis(cinder_n) / 0.015),
+        1.5,
+        12.0,
+    )
+
+    for b_idx in range(total_beats):
+        if b_idx % 4 == 0:
+            add_at_beat(float(b_idx), kick_lo, gain=0.30, pan=0.0)
+            add_at_beat(b_idx + 1.5, tom_mid, gain=0.16, pan=-0.14)
+        elif b_idx % 4 == 2:
+            add_at_beat(float(b_idx), kick_lo, gain=0.26, pan=0.0)
+        elif b_idx % 4 == 1:
+            add_at_beat(float(b_idx), anvil_hi, gain=0.15, pan=0.34)
+        elif b_idx % 4 == 3:
+            add_at_beat(float(b_idx), anvil_alt if b_idx % 8 == 3 else anvil_hi, gain=0.14, pan=-0.30)
+            add_at_beat(b_idx + 0.5, tom_mid, gain=0.18, pan=0.18)
+
+        add_at_beat(float(b_idx), cinder, gain=0.095, pan=-0.28)
+        add_at_beat(b_idx + 0.5, cinder, gain=0.11, pan=0.28)
+        if b_idx % 2 == 1:
+            add_at_beat(b_idx + 0.75, cinder, gain=0.07, pan=0.22)
+
+    mix = apply_reverb(mix, wet=0.26, rt60=0.72, circular=True)
+    return normalize_peak(soft_saturate(mix, 1.12), target_dbfs=-3.0)
+
+
 # ---------------------------------------------------------------------------
 # 2. Mango Foley & Voice Generators (11 files)
 # ---------------------------------------------------------------------------
@@ -2082,6 +2292,8 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("amb_meadow_breeze", gen_amb_meadow_breeze, True),
     ("amb_canopy_rustle", gen_amb_canopy_rustle, True),
     ("bgm_canopy_glade", gen_bgm_canopy_glade, True),
+    ("amb_volcanic_lava", gen_amb_volcanic_lava, True),
+    ("bgm_volcanic_forge", gen_bgm_volcanic_forge, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

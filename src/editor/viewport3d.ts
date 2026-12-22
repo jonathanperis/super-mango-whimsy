@@ -970,6 +970,15 @@ export class StudioViewport3D {
           this._cameraRig?.setShake(0.18, false);
           this._audio?.playHurt?.();
         },
+        onLavaSear: () => {
+          if (!this._isPlaying || this._playState.phase !== 'playing') return false;
+          this._cameraRig?.setShake(0.28, false);
+          this._playState.hearts = Math.max(0, this._playState.hearts - 1);
+          if (this._playState.hearts <= 0) {
+            return true;
+          }
+          return false;
+        },
         onFellInGap: () => {
           if (!this._isPlaying || this._playState.phase !== 'playing') return;
           this._respawnOrRetryInPlaytest();

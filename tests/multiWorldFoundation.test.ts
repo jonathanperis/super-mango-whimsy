@@ -44,6 +44,18 @@ import {
   buildCanopyUnderstoryRidgeProto,
   buildCliffMossLedgeGeo,
 } from '../src/render/biomes/canopyGlade';
+import {
+  buildBasaltRuneArchProto,
+  buildCharredStumpProto,
+  buildLavaVentChimneyProto,
+  buildMagmaBasaltPlatformGeo,
+  buildObsidianCrystalProto,
+  buildScorchedTuftProto,
+  buildThermalUpdraftMesh,
+  buildVolcanicBasaltRidgeProto,
+  buildVolcanicCalderaPeakProto,
+} from '../src/render/biomes/magmaBasalt';
+import { HURT_TIME, MangoPlayer } from '../src/gameplay/player';
 
 const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public');
 
@@ -322,6 +334,20 @@ describe('Phase 0 Multi-World Foundation', () => {
       expect(requestedUrls.some((u) => u.includes('amb_meadow_breeze'))).toBe(false);
       expect(requestedUrls.length).toBe(36);
       canopyAudio.dispose();
+
+      // Magma Basalt Depths: bespoke volcanic BGM + lava ambience, 0 meadow or canopy stems
+      requestedUrls.length = 0;
+      const magmaAudio = new AudioManager({ muted: true, deferPreload: true });
+      magmaAudio.setBiome('magma_basalt');
+      expect(magmaAudio.getDesiredBgmStems()).toEqual(['bgm_volcanic_forge']);
+      await magmaAudio.preloadRaw();
+      expect(requestedUrls.some((u) => u.includes('bgm_volcanic_forge'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('amb_volcanic_lava'))).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('bgm_rhythm_bass'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('amb_meadow_breeze'))).toBe(false);
+      expect(requestedUrls.some((u) => u.includes('canopy'))).toBe(false);
+      expect(requestedUrls.length).toBe(36);
+      magmaAudio.dispose();
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -410,5 +436,109 @@ describe('Phase 0 Multi-World Foundation', () => {
         }
       });
     }
+  });
+
+  test('Milestone 2 Magma Basalt Depths: assets, lazy audio contract, 10-gap template roundtrip, volcanic geos & lava sear', async () => {
+    expect(BIOME_THEMES.magma_basalt.implemented).toBe(true);
+    expect(BIOME_THEMES.magma_basalt.audio.ambienceStem).toBe('amb_volcanic_lava');
+    expect(BIOME_THEMES.magma_basalt.audio.bgmStems).toEqual(['bgm_volcanic_forge']);
+    expect(SOUND_STEMS.length).toBe(38);
+    expect(BIOME_AUDIO_STEMS).toContain('amb_volcanic_lava');
+    expect(BIOME_AUDIO_STEMS).toContain('bgm_volcanic_forge');
+
+    for (const rel of [
+      'textures/basalt_cap_albedo.webp',
+      'textures/basalt_cap_normal.webp',
+      'textures/basalt_cap_rough.webp',
+      'textures/basalt_cliff_albedo.webp',
+      'textures/basalt_cliff_normal.webp',
+      'audio/amb_volcanic_lava.ogg',
+      'audio/amb_volcanic_lava.mp3',
+      'audio/bgm_volcanic_forge.ogg',
+      'audio/bgm_volcanic_forge.mp3',
+    ]) {
+      const full = path.join(PUBLIC_DIR, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(rel.includes('bgm_') ? 10000 : 1024);
+    }
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'magma_basalt_caldera');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('magma_basalt');
+    expect(tpl!.level.fluid).toBe('lava');
+    expect(tpl!.level.floor_gaps.length).toBe(10);
+
+    const physics = PhysicsWorld.createSync(tpl!.level);
+    const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
+    expect(valRes.overlaps.length).toBe(0);
+    physics.dispose();
+
+    const decoded = await decodeLevelShareCode(await encodeLevelShareCode(tpl!.level));
+    expect(decoded.biome).toBe('magma_basalt');
+    expect(resolveLevelFluidKind(decoded)).toBe('lava');
+    expect(decoded.floor_gaps.length).toBe(10);
+    expect(decoded.platforms.every((p) => p.material === 'lava_crust')).toBe(true);
+    expect(decoded.vines[0].vine_type).toBe('brown');
+
+    const assertFiniteGeo = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position;
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    };
+
+    const windU = { value: 0 };
+    const pairs = [
+      buildVolcanicCalderaPeakProto({}, windU),
+      buildVolcanicBasaltRidgeProto({}, windU),
+      buildObsidianCrystalProto(windU),
+      buildLavaVentChimneyProto({}, windU),
+      buildCharredStumpProto({}, windU),
+      buildBasaltRuneArchProto({}, windU),
+      buildScorchedTuftProto(windU),
+    ];
+    for (const pair of pairs) {
+      assertFiniteGeo(pair.geometry);
+      pair.geometry.dispose();
+      pair.material.dispose();
+    }
+    const platGeo = buildMagmaBasaltPlatformGeo(3.0, 0.45);
+    assertFiniteGeo(platGeo);
+    platGeo.dispose();
+    const updraft = buildThermalUpdraftMesh(1.5, 3.0);
+    assertFiniteGeo(updraft.mesh.geometry);
+    updraft.mesh.geometry.dispose();
+    (updraft.mesh.material as THREE.Material).dispose();
+
+    // MangoPlayer Lava Sear & Eject unit test (non-fatal eject vs fatal drowning)
+    const scene = new THREE.Scene();
+    let searCalls = 0;
+    const player = new MangoPlayer(scene, {
+      callbacks: {
+        onLavaSear: () => {
+          searCalls++;
+          return false;
+        },
+      },
+    });
+    player.configureLevel(tpl!.level);
+    player._executeLavaSear(200, 260);
+    expect(player.vy).toBe(-515);
+    expect(player.hurtTimer).toBe(HURT_TIME);
+    expect(player.isDrowning).toBe(false);
+    // Test fatal path through gap check
+    player.hurtTimer = 0;
+    player.callbacks.onLavaSear = () => {
+      searCalls++;
+      return true;
+    };
+    player.wx = 168;
+    player.wy = 278;
+    player.vy = 20;
+    player.step(0.016, {} as any, null);
+    expect(searCalls).toBe(1);
+    expect(player.isDrowning).toBe(true);
+    player.dispose();
   });
 });

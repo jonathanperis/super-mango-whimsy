@@ -14,6 +14,7 @@ import { ACTOR_Z, PILLAR_TOP_Z, FLOAT_Z, BOUNCEPAD_ART_X, BOUNCEPAD_ART_W } from
 import { LAYER_PLATFORM_SOLID } from '../../physics/layers';
 import { applyStylizedClayShading, type StylizedClayOptions } from '../../render/dioramaScene';
 import { buildCanopyLeafPlatformGeo } from '../../render/biomes/canopyGlade';
+import { buildMagmaBasaltPlatformGeo } from '../../render/biomes/magmaBasalt';
 
 export const CLAY_PRESET_ENEMY: StylizedClayOptions = {
   wrap: 0.44,
@@ -1775,7 +1776,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
               const targetMat = mode === 'WONDER_WAVE' ? origMat : origMat.clone();
               const atlasAlb = ctx._heroPropsAtlas?.albedo;
               const atlasNrm = ctx._heroPropsAtlas?.normal;
-              if (atlasAlb) {
+              if (atlasAlb && ctx._biomeTheme?.id !== 'magma_basalt') {
                 targetMat.map = atlasAlb;
                 targetMat.normalMap = atlasNrm || null;
                 targetMat.normalScale?.set(0.62, 0.62);
@@ -1784,6 +1785,13 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
                 targetMat.roughness = 0.68;
                 targetMat.metalness = 0.0;
                 targetMat.color.setHex(0xffffff);
+                targetMat.vertexColors = false;
+                targetMat.needsUpdate = true;
+              } else if (ctx._biomeTheme?.id === 'magma_basalt') {
+                targetMat.map = null;
+                targetMat.roughness = 0.78;
+                targetMat.metalness = 0.08;
+                targetMat.color.setHex(0x524852);
                 targetMat.vertexColors = false;
                 targetMat.needsUpdate = true;
               } else {
@@ -1854,19 +1862,24 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     // - RAIL: minecart timber plank bolsters + steel/brass bogie trolley wheels & rear rail yoke
     // - STATIC / CRUMBLE / WONDER_WAVE: mossy earthen-and-rock floating island bowl under turf rim
     const isCanopyFloat = ctx._biomeTheme?.id === 'canopy_glade';
+    const isVolcanicFloat = ctx._biomeTheme?.id === 'magma_basalt';
     const skirtGeo =
       mode === 'RAIL'
         ? buildFloatRailBogieGeometry(w3)
         : isCanopyFloat
           ? buildCanopyLeafPlatformGeo(w3, h3)
-          : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
+          : isVolcanicFloat
+            ? buildMagmaBasaltPlatformGeo(w3, h3)
+            : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtClayMat);
     skirtMesh.name =
       mode === 'RAIL'
         ? 'FloatRailBogie'
         : isCanopyFloat
           ? 'FloatCanopyLeafCrown'
-          : 'FloatIslandSkirt';
+          : isVolcanicFloat
+            ? 'FloatBasaltSlab'
+            : 'FloatIslandSkirt';
     skirtMesh.castShadow = false;
     skirtMesh.receiveShadow = true;
     fpGroup.add(skirtMesh);
