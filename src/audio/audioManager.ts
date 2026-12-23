@@ -845,10 +845,19 @@ export class AudioManager {
     const wantBgm = this._resolveDesiredBgmStems(next);
     const wantAmb = this._resolveDesiredAmbStem(next);
     if ((this._preloadStarted || this._ctx) && !this._disposed) {
-      for (const stem of wantBgm) {
-        void this._fetchKey(stem);
+      for (const stem of [...wantBgm, wantAmb]) {
+        if (
+          this._rawCache.has(stem) &&
+          !this._buffers.has(stem) &&
+          this._gestureUnlocked &&
+          this._ctx &&
+          this._ctx.state !== 'closed'
+        ) {
+          this._enqueueDecode(stem, true);
+        } else {
+          void this._fetchKey(stem);
+        }
       }
-      void this._fetchKey(wantAmb);
     }
     if (
       this._musicWanted &&
@@ -1005,7 +1014,7 @@ export class AudioManager {
           this._rawCache.set(key, ab);
           this._rawFormat.set(key, result.ext);
           if (this._gestureUnlocked && this._ctx && this._ctx.state !== 'closed') {
-            this._enqueueDecode(key);
+            this._enqueueDecode(key, LOOP_KEYS.has(key));
           }
         }
         return ab;

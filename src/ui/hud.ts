@@ -58,6 +58,16 @@ export interface WorldPhaseCardInfo {
   active?: boolean;
 }
 
+export interface CampaignWorldTabInfo {
+  worldNumber: number;
+  biome: string;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  accentColor: string;
+  phases: WorldPhaseCardInfo[];
+}
+
 export interface CustomStageCreatorInfo {
   canEditInStudio?: boolean;
   isSealed?: boolean;
@@ -315,6 +325,9 @@ export class HudUI {
   private _phasePillNameEl!: HTMLSpanElement;
   private _drawerTitleEl!: HTMLDivElement;
   private _phasesListEl!: HTMLDivElement;
+  private _worldStripEl!: HTMLDivElement;
+  private _campaignWorlds: CampaignWorldTabInfo[] = [];
+  private _selectedWorldNum = 1;
   private _phaseWorldBannerEl!: HTMLDivElement;
   private _phaseWorldTitleEl!: HTMLSpanElement;
   private _phaseWorldSubEl!: HTMLSpanElement;
@@ -957,7 +970,7 @@ export class HudUI {
     this._tabPanels = {};
     const tabDefs: Array<[DrawerTabId, string]> = [
       ['pause', 'Pause'],
-      ['phases', 'World 1'],
+      ['phases', 'Worlds'],
       ['controls', 'Controls'],
       ['settings', 'Settings'],
     ];
@@ -1336,9 +1349,15 @@ export class HudUI {
     addSlider('ambience', 'Ambience Volume', 0.24);
     this._tabPanels.settings = settingsPanel;
 
-    // Panel 2: World 1 Phase Selector (5 Progressively Escalating Phases) or Custom Course Pack Phases
+    // Panel 2: Multi-World Campaign Selector (Worlds 1–6) or Custom Course Pack Phases
     const phasesPanel = document.createElement('div');
     phasesPanel.className = 'drawer-panel hidden';
+    const worldStrip = document.createElement('div');
+    worldStrip.className = 'phase-world-strip hidden';
+    worldStrip.setAttribute('role', 'tablist');
+    worldStrip.setAttribute('aria-label', 'Campaign Worlds');
+    worldStrip.dataset.testid = 'world-selector-strip';
+    this._worldStripEl = worldStrip;
     const worldBanner = document.createElement('div');
     worldBanner.className = 'phase-world-banner';
     this._phaseWorldBannerEl = worldBanner;
@@ -1350,7 +1369,7 @@ export class HudUI {
     this._phaseWorldTitleEl = wbTitle;
     const wbSub = document.createElement('span');
     wbSub.className = 'phase-world-sub';
-    wbSub.textContent = '5 Escalating Phases (Same Biome)';
+    wbSub.textContent = '5 Escalating Phases';
     this._phaseWorldSubEl = wbSub;
     worldMeta.appendChild(wbTitle);
     worldMeta.appendChild(wbSub);
@@ -1370,6 +1389,7 @@ export class HudUI {
     const phasesList = document.createElement('div');
     phasesList.className = 'phase-list-grid';
     this._phasesListEl = phasesList;
+    phasesPanel.appendChild(worldStrip);
     phasesPanel.appendChild(worldBanner);
     phasesPanel.appendChild(phasesList);
     phasesPanel.appendChild(
@@ -1902,24 +1922,31 @@ export class HudUI {
     }
     const phasesTabBtn = this._tabBtns.phases;
     if (phasesTabBtn) {
-      phasesTabBtn.textContent = info ? 'Pack' : 'World 1';
+      phasesTabBtn.textContent = info ? 'Pack' : 'Worlds';
     }
     if (this._phaseWorldBannerEl) {
       this._phaseWorldBannerEl.classList.toggle('is-pack', Boolean(info));
     }
-    if (this._phaseWorldTitleEl) {
-      this._phaseWorldTitleEl.textContent = info
-        ? `PACK · ${info.name.toUpperCase()}`
-        : 'WORLD 1 · SUNPETAL MEADOW';
-    }
-    if (this._phaseWorldSubEl) {
-      if (info) {
+    if (info) {
+      this._worldStripEl?.classList.add('hidden');
+      this._phaseWorldBannerEl?.style?.removeProperty?.('--world-accent');
+      if (this._phaseWorldTitleEl) {
+        this._phaseWorldTitleEl.textContent = `PACK · ${info.name.toUpperCase()}`;
+      }
+      if (this._phaseWorldSubEl) {
         const authorStr = (info.creatorName || info.author || '').trim();
         const playOnlySuffix = info.canEditInStudio === false ? ' · Play Only' : '';
         this._phaseWorldSubEl.textContent =
           `Stage ${info.stageIndex + 1} of ${info.stageCount}${authorStr ? ` · by ${authorStr}` : ''}${playOnlySuffix}`;
-      } else {
-        this._phaseWorldSubEl.textContent = '5 Escalating Phases (Same Biome)';
+      }
+    } else if (this._campaignWorlds.length > 0) {
+      this._renderCampaignWorldSelector();
+    } else {
+      if (this._phaseWorldTitleEl) {
+        this._phaseWorldTitleEl.textContent = 'WORLD 1 · SUNPETAL MEADOW';
+      }
+      if (this._phaseWorldSubEl) {
+        this._phaseWorldSubEl.textContent = '5 Escalating Phases';
       }
     }
     if (this._exitPackBtn) {
@@ -1948,6 +1975,78 @@ export class HudUI {
         this._drawerTitleEl.textContent = `${worldPrefix} · ${meta.phaseCode} ${meta.name}`;
       }
     }
+  }
+
+  setCampaignWorlds(worlds: CampaignWorldTabInfo[], activeWorldNum?: number): void {
+    this._campaignWorlds = worlds;
+    if (
+      typeof activeWorldNum === 'number' &&
+      worlds.some((w) => w.worldNumber === activeWorldNum)
+    ) {
+      this._selectedWorldNum = activeWorldNum;
+    } else if (
+      worlds.length > 0 &&
+      !worlds.some((w) => w.worldNumber === this._selectedWorldNum)
+    ) {
+      this._selectedWorldNum = worlds[0].worldNumber;
+    }
+    this._renderCampaignWorldSelector();
+  }
+
+  private _renderCampaignWorldSelector(): void {
+    if (!this._worldStripEl) return;
+    if (this._isCustomPack || this._campaignWorlds.length === 0) {
+      this._worldStripEl.classList.add('hidden');
+      return;
+    }
+    this._worldStripEl.classList.remove('hidden');
+    this._worldStripEl.innerHTML = '';
+
+    let selected = this._campaignWorlds[0];
+    for (const w of this._campaignWorlds) {
+      if (w.worldNumber === this._selectedWorldNum) {
+        selected = w;
+      }
+      const isSelected = w.worldNumber === this._selectedWorldNum;
+      const allCleared = w.phases.length > 0 && w.phases.every((p) => Boolean(p.record?.cleared));
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `phase-world-pill${isSelected ? ' active' : ''}${allCleared ? ' cleared' : ''}`;
+      pill.dataset.world = String(w.worldNumber);
+      pill.dataset.biome = w.biome;
+      pill.setAttribute('role', 'tab');
+      pill.setAttribute('aria-selected', String(isSelected));
+      pill.title = `World ${w.worldNumber}: ${w.name}`;
+      pill.style?.setProperty?.('--world-accent', w.accentColor);
+
+      const dot = document.createElement('span');
+      dot.className = 'phase-world-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const code = document.createElement('span');
+      code.className = 'phase-world-code';
+      code.textContent = `W${w.worldNumber}`;
+
+      pill.appendChild(dot);
+      pill.appendChild(code);
+      pill.addEventListener('click', () => {
+        this._clickSfx();
+        this._selectedWorldNum = w.worldNumber;
+        this._renderCampaignWorldSelector();
+      });
+      this._worldStripEl.appendChild(pill);
+    }
+
+    if (this._phaseWorldBannerEl) {
+      this._phaseWorldBannerEl.style?.setProperty?.('--world-accent', selected.accentColor);
+    }
+    if (this._phaseWorldTitleEl) {
+      this._phaseWorldTitleEl.textContent = `WORLD ${selected.worldNumber} · ${selected.name.toUpperCase()}`;
+    }
+    if (this._phaseWorldSubEl) {
+      this._phaseWorldSubEl.textContent = selected.subtitle;
+    }
+    this.setWorldPhases(selected.phases);
   }
 
   setWorldPhases(phases: WorldPhaseCardInfo[]): void {

@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { CREATORS_PLAYGROUND } from './level/creatorsPlayground';
 import {
-  WORLD_1_META,
   WORLD_1_PHASES,
-  getNextWorld1Phase,
   getWorld1Phase,
 } from './level/world1';
+import {
+  CAMPAIGN_WORLDS,
+  getCampaignStage,
+  getCampaignWorld,
+  getNextCampaignStage,
+  getWorldNumberForLevel,
+  resolveCampaignBootStage,
+} from './level/worlds';
 import { TILE_SIZE, GAME_W, worldWidthPx } from './level/coordinates';
 import type {
   GameSettings,
@@ -82,6 +88,20 @@ declare global {
         screenCount: number;
         parTime: number;
         cleared: boolean;
+      }>;
+      getCampaignWorlds: () => Array<{
+        worldNumber: number;
+        biome: string;
+        name: string;
+        phases: Array<{
+          id: string;
+          phaseCode: string;
+          name: string;
+          difficulty: number;
+          screenCount: number;
+          parTime: number;
+          cleared: boolean;
+        }>;
       }>;
       setProbePose: (wxPx: number, wyPx?: number, wonderActive?: boolean) => void;
       getStats: () => Record<string, unknown>;
@@ -302,6 +322,7 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const shotMode = (params.get('shot') || '').trim().toLowerCase() || null;
   const stageParam = params.get('stage');
+  const worldParam = params.get('world');
   const lightingParam = (params.get('lighting') || '').trim().toLowerCase();
   const wantWebGpu = (params.get('renderer') || '').trim().toLowerCase() === 'webgpu';
 
@@ -367,12 +388,10 @@ async function boot(): Promise<void> {
       isCustomStage = false;
       customBootStatus = 'invalid';
     }
+  } else if (stageParam || worldParam) {
+    level = resolveCampaignBootStage(stageParam, worldParam).level;
   } else {
-    level = stageParam
-      ? getWorld1Phase(stageParam)
-      : shotMode
-        ? CREATORS_PLAYGROUND
-        : getWorld1Phase('1-1');
+    level = shotMode ? CREATORS_PLAYGROUND : getWorld1Phase('1-1');
   }
 
   if (shotMode) hideSplash(true);
@@ -948,8 +967,31 @@ async function boot(): Promise<void> {
     }
   }
 
+  function syncBrowserStageUrl(targetLevel: LevelData, custom: boolean): void {
+    if (shotMode || custom || typeof window === 'undefined' || !window.history?.replaceState) {
+      return;
+    }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('level');
+      url.searchParams.delete('pack');
+      url.searchParams.delete('world');
+      if (targetLevel.id === 'w1_p1') {
+        url.searchParams.delete('stage');
+      } else {
+        url.searchParams.set('stage', targetLevel.phaseCode || targetLevel.id);
+      }
+      if (url.href !== window.location.href) {
+        window.history.replaceState(null, '', url.toString());
+      }
+    } catch {
+      // Ignore history API restrictions in embedded/sandboxed frames
+    }
+  }
+
   function refreshHudPhaseUi(): void {
     const creatorInfo = getCustomCreatorInfo();
+    const activeWorld = getCampaignWorld(getWorldNumberForLevel(level));
     hud.setCustomStageMode(isCustomStage, buildCurrentStudioHref(), creatorInfo);
     hud.setCustomPackMode?.(
       customPack
@@ -972,7 +1014,7 @@ async function boot(): Promise<void> {
         ? customPack.name
         : isCustomStage
           ? 'Custom Studio'
-          : `World ${WORLD_1_META.number}: ${WORLD_1_META.name}`,
+          : `World ${activeWorld.number}: ${activeWorld.name}`,
     });
     hud.updatePersonalBest(pbRecord, level.par_time || 46);
     if (customPack) {
@@ -993,20 +1035,30 @@ async function boot(): Promise<void> {
         })),
       );
     } else {
-      hud.setWorldPhases(
-        WORLD_1_PHASES.map((p) => ({
-          id: p.id,
-          phaseCode: p.phaseCode || '1-5',
-          name: p.name,
-          difficulty: p.difficulty || 5,
-          parTime: p.par_time,
-          screenCount: p.screen_count,
-          defaultLighting: p.defaultLighting,
-          wonderCoinsTotal: (p.wonder_coins || []).length,
-          hasWonderSeedGoal: Boolean(p.wonder_seed),
-          record: world1Records[p.id] || null,
-          active: !isCustomStage && p.id === level.id,
+      hud.setCampaignWorlds(
+        CAMPAIGN_WORLDS.map((w) => ({
+          worldNumber: w.number,
+          biome: w.biome,
+          name: w.name,
+          shortName: w.shortName,
+          subtitle: w.subtitle,
+          accentColor: w.accentColor,
+          phases: w.phases.map((p) => ({
+            id: p.id,
+            selectKey: p.phaseCode || p.id,
+            phaseCode: p.phaseCode || '1-5',
+            name: p.name,
+            difficulty: p.difficulty || 5,
+            parTime: p.par_time,
+            screenCount: p.screen_count,
+            defaultLighting: p.defaultLighting,
+            wonderCoinsTotal: (p.wonder_coins || []).length,
+            hasWonderSeedGoal: Boolean(p.wonder_seed),
+            record: world1Records[p.id] || null,
+            active: !isCustomStage && p.id === level.id,
+          })),
         })),
+        isCustomStage ? 1 : activeWorld.number,
       );
     }
   }
@@ -1022,7 +1074,7 @@ async function boot(): Promise<void> {
           return;
         }
       }
-      void loadPhaseFn?.(getWorld1Phase(stageId), { isCustom: false, exitPack: true });
+      void loadPhaseFn?.(getCampaignStage(stageId), { isCustom: false, exitPack: true });
     },
     onExitPack: () => {
       void loadPhaseFn?.(getWorld1Phase('1-1'), { isCustom: false, exitPack: true });
@@ -1033,7 +1085,7 @@ async function boot(): Promise<void> {
         void loadPhaseFn?.(packStages[nextIdx], { isCustom: true, packIndex: nextIdx });
         return;
       }
-      const next = customPack || isCustomStage ? null : getNextWorld1Phase(level.id);
+      const next = customPack || isCustomStage ? null : getNextCampaignStage(level.id);
       if (next) {
         void loadPhaseFn?.(next, { isCustom: false });
       } else {
@@ -1360,7 +1412,7 @@ async function boot(): Promise<void> {
           ? nextPackStage
           : isCustomStage
             ? null
-            : getNextWorld1Phase(level.id);
+            : getNextCampaignStage(level.id);
         const nextPhaseCode = nextPackStage
           ? getPackStagePhaseCode(nextPackStage, nextPackIdx)
           : nextPhase?.phaseCode ?? null;
@@ -1787,6 +1839,7 @@ async function boot(): Promise<void> {
         packIndex = 0;
         isCustomPack = false;
       }
+      syncBrowserStageUrl(level, isCustomStage);
       worldWPx = worldWidthPx(level);
       (diorama as { invalidateSceneCache?: () => void }).invalidateSceneCache?.();
       pbRecord = getStageRecord(level.id, isCustomStage, packIndex);
@@ -1877,6 +1930,8 @@ async function boot(): Promise<void> {
         shot: shotMode,
         stageId: level.id,
         phaseCode: getStatsPhaseCode(),
+        biomeId: resolveLevelBiomeId(level),
+        worldNumber: getWorldNumberForLevel(level),
         isCustomStage,
         isCustomPack,
         packStageIndex: isCustomPack ? packIndex : -1,
@@ -1961,7 +2016,7 @@ async function boot(): Promise<void> {
           void loadPhaseFn(packStages[nextIdx], { isCustom: true, packIndex: nextIdx });
           return;
         }
-        const nextPhase = customPack || isCustomStage ? null : getNextWorld1Phase(level.id);
+        const nextPhase = customPack || isCustomStage ? null : getNextCampaignStage(level.id);
         if (nextPhase && loadPhaseFn) {
           void loadPhaseFn(nextPhase, { isCustom: false });
           return;
@@ -2014,7 +2069,7 @@ async function boot(): Promise<void> {
       hud.syncSettingsUi(settings);
     },
     loadStage: async (stageKey: string) => {
-      await loadPhaseFn?.(getWorld1Phase(stageKey), {
+      await loadPhaseFn?.(getCampaignStage(stageKey), {
         silent: false,
         isCustom: false,
         exitPack: true,
@@ -2030,6 +2085,21 @@ async function boot(): Promise<void> {
         screenCount: p.screen_count,
         parTime: p.par_time,
         cleared: Boolean(world1Records[p.id]?.cleared),
+      })),
+    getCampaignWorlds: () =>
+      CAMPAIGN_WORLDS.map((w) => ({
+        worldNumber: w.number,
+        biome: w.biome,
+        name: w.name,
+        phases: w.phases.map((p) => ({
+          id: p.id,
+          phaseCode: p.phaseCode || '1-5',
+          name: p.name,
+          difficulty: p.difficulty || 5,
+          screenCount: p.screen_count,
+          parTime: p.par_time,
+          cleared: Boolean(world1Records[p.id]?.cleared),
+        })),
       })),
     setProbePose: (wxPx, wyPx = 220, wonderActive) => {
       player.wx = wxPx;
@@ -2067,6 +2137,8 @@ async function boot(): Promise<void> {
       return {
         stageId: level.id,
         phaseCode: getStatsPhaseCode(),
+        biomeId: resolveLevelBiomeId(level),
+        worldNumber: getWorldNumberForLevel(level),
         isCustomStage,
         isCustomPack,
         packStageIndex: isCustomPack ? packIndex : -1,
@@ -2130,6 +2202,8 @@ async function boot(): Promise<void> {
     shot: null,
     stageId: level.id,
     phaseCode: getStatsPhaseCode(),
+    biomeId: resolveLevelBiomeId(level),
+    worldNumber: getWorldNumberForLevel(level),
     isCustomStage,
     isCustomPack,
     packStageIndex: isCustomPack ? packIndex : -1,
