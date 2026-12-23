@@ -351,16 +351,16 @@ function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false, isIce =
   const parts: SculptPartSpec[] = [];
   const isCompactArch = isIron || isIce || isWhimsy;
 
-  // 1. Carved arched stone crest plaque (tucked cleanly beneath curved axe arch crown for Iron & Ice!)
+  // 1. Carved arched stone crest plaque (tucked cleanly beneath curved axe arch crown for Iron, Ice & Whimsy!)
   const bevel = 0.020;
-  const shieldTop = isCompactArch ? 0.24 : 0.36;
-  const shieldShoulder = isCompactArch ? 0.21 : 0.34;
+  const shieldTop = isCompactArch ? 0.16 : 0.36;
+  const shieldShoulder = isCompactArch ? 0.14 : 0.34;
   const shieldShape = new THREE.Shape();
   shieldShape.moveTo(-0.14, -0.14);
   shieldShape.lineTo(0.14, -0.14);
-  shieldShape.quadraticCurveTo(0.22, -0.04, 0.21, isCompactArch ? 0.14 : 0.22);
+  shieldShape.quadraticCurveTo(0.22, -0.04, 0.21, isCompactArch ? 0.10 : 0.22);
   shieldShape.quadraticCurveTo(0.20, shieldShoulder, 0.0, shieldTop);
-  shieldShape.quadraticCurveTo(-0.20, shieldShoulder, -0.21, isCompactArch ? 0.14 : 0.22);
+  shieldShape.quadraticCurveTo(-0.20, shieldShoulder, -0.21, isCompactArch ? 0.10 : 0.22);
   shieldShape.quadraticCurveTo(-0.22, -0.04, -0.14, -0.14);
   shieldShape.closePath();
   const shieldGeo = new THREE.ExtrudeGeometry(shieldShape, {
@@ -375,7 +375,7 @@ function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false, isIce =
   parts.push({ geo: shieldGeo, color: isWhimsy ? 0x3e326e : isIce ? 0x547292 : isIron ? 0x4c5878 : 0x9b9282, bottomShade: 0.28, topLift: 0.10 });
 
   // 2. Stepped carved stone cornice brow + 5 decorative stone studs across the crest top
-  const browY = isCompactArch ? 0.20 : 0.33;
+  const browY = isCompactArch ? 0.13 : 0.33;
   parts.push({
     geo: makeBeveledSlabGeo(0.46, 0.085, 0.15, 0, browY, -0.105, 0.018),
     color: isWhimsy ? 0xf8ca4d : isIce ? 0x7898b8 : isIron ? 0x667498 : 0xb0a694,
@@ -391,7 +391,7 @@ function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false, isIce =
 
   // 3. Cross-beam behind plaque (tall vertical crest post omitted on compact curved Iron/Ice/Whimsy axe arches!)
   parts.push({
-    geo: makeBeveledSlabGeo(0.52, 0.095, 0.115, 0, isCompactArch ? 0.13 : 0.18, -0.14, 0.016),
+    geo: makeBeveledSlabGeo(0.52, 0.095, 0.115, 0, isCompactArch ? 0.08 : 0.18, -0.14, 0.016),
     color: isWhimsy ? 0x2c2254 : isIce ? 0x3e5874 : isIron ? 0x30384e : 0x8b5532,
     bottomShade: 0.28,
     topLift: 0.08,

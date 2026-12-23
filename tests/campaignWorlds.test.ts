@@ -19,6 +19,7 @@ import {
   getWorldNumberForLevel,
   resolveCampaignBootStage,
 } from '../src/level/worlds';
+import { FLOOR_GAP_W, FLOOR_Y, SAW_DISPLAY_H, TILE_SIZE, platformTopY } from '../src/level/coordinates';
 import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
 
@@ -171,5 +172,94 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
     expect(enqueued).toContainEqual({ key: 'amb_frostbite_wind', high: true });
 
     audio.dispose();
+  });
+
+  test('keeps Worlds 2–7 free of platform overlaps, buried saws, and axe-arch/collectible/gap collisions', () => {
+    const showcaseStages = [
+      WORLD2_PHASE_1,
+      WORLD3_PHASE_1,
+      WORLD4_PHASE_1,
+      WORLD5_PHASE_1,
+      WORLD6_PHASE_1,
+      WORLD7_PHASE_1,
+    ];
+    for (const stage of showcaseStages) {
+      const label = stage.phaseCode || stage.id;
+      const plats = stage.platforms || [];
+
+      // 1. No two platforms horizontally overlap on the same elevation span
+      for (let i = 0; i < plats.length; i++) {
+        const a = plats[i];
+        const ax0 = a.x;
+        const ax1 = a.x + Math.max(1, Math.round(a.tile_width ?? 1)) * TILE_SIZE;
+        const ah = Math.max(1, Math.round(a.tile_height ?? 1));
+        for (let j = i + 1; j < plats.length; j++) {
+          const b = plats[j];
+          const bx0 = b.x;
+          const bx1 = b.x + Math.max(1, Math.round(b.tile_width ?? 1)) * TILE_SIZE;
+          const bh = Math.max(1, Math.round(b.tile_height ?? 1));
+          const xOverlap = ax0 < bx1 && bx0 < ax1;
+          const sameSpan = ah === bh || Math.abs(ah - bh) <= 1;
+          expect({ label, overlap: xOverlap && sameSpan, a, b }).toEqual({
+            label,
+            overlap: false,
+            a,
+            b,
+          });
+        }
+      }
+
+      // 2. Every circular saw sits cleanly on or above the floor surface
+      for (const saw of stage.circular_saws || []) {
+        expect({ label, sawY: saw.y, maxY: FLOOR_Y - SAW_DISPLAY_H }).toEqual({
+          label,
+          sawY: saw.y,
+          maxY: saw.y <= FLOOR_Y - SAW_DISPLAY_H ? FLOOR_Y - SAW_DISPLAY_H : saw.y - 1,
+        });
+      }
+
+      // 3. No coin or wonder coin overlaps an axe trap hub; no axe pier lands in a floor gap or th >= 2 platform
+      const gaps = stage.floor_gaps || [];
+      for (const trap of stage.axe_traps || []) {
+        const cx = trap.pillar_x + 24;
+        const cy = trap.y;
+        for (const item of [...(stage.coins || []), ...(stage.wonder_coins || [])]) {
+          const hitsHub = Math.abs(item.x - cx) < 36 && Math.abs(item.y - cy) < 36;
+          expect({ label, hitsHub, item, trap }).toEqual({
+            label,
+            hitsHub: false,
+            item,
+            trap,
+          });
+        }
+        for (const side of [-1, 1] as const) {
+          const pierX = cx + side * 49;
+          for (const g of gaps) {
+            const inGap = pierX >= g && pierX <= g + FLOOR_GAP_W;
+            expect({ label, inGap, pierX, gap: g, trap }).toEqual({
+              label,
+              inGap: false,
+              pierX,
+              gap: g,
+              trap,
+            });
+          }
+          for (const p of plats) {
+            const px0 = p.x;
+            const px1 = p.x + Math.max(1, Math.round(p.tile_width ?? 1)) * TILE_SIZE;
+            const topY = platformTopY(Math.max(1, Math.round(p.tile_height ?? 1)));
+            const hubInSolid = cx >= px0 && cx <= px1 && cy >= topY - 24;
+            expect({ label, hubInSolid, cx, cy, plat: p, trap }).toEqual({
+              label,
+              hubInSolid: false,
+              cx,
+              cy,
+              plat: p,
+              trap,
+            });
+          }
+        }
+      }
+    }
   });
 });

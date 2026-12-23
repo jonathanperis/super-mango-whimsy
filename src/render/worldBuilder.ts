@@ -9043,7 +9043,7 @@ export async function buildSandboxWorld(
 
   // Landmarks: Timber Mill A-Frame Gable & Log Piles behind Saw Terraces (1-2 / Act 2 / Saw Terraces)
   const goalStarPxX = level?.last_star ? wx(Number(level.last_star.x ?? 0) + 16) : -9999;
-  if (!isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && Array.isArray(level?.platforms) && models.timber_mill_gable) {
+  if (!isCanopyBiomeGlobal && !isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && Array.isArray(level?.platforms) && models.timber_mill_gable) {
     for (let pi = 0; pi < level.platforms.length; pi++) {
       const p = level.platforms[pi];
       if (!p) continue;
@@ -9085,7 +9085,7 @@ export async function buildSandboxWorld(
 
   // Whimsy Shrine Portal framing wonder_flower & wonder_seed across Twilight & Finale acts
   let framedWonderSeedWithPortal = false;
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.shrine_portal && level?.wonder_flower) {
+  if (!isCanopyBiomeGlobal && !isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.shrine_portal && level?.wonder_flower) {
     const wfX = wx(Number(level.wonder_flower.x ?? 0) + 13);
     const wfY = wy(Number(level.wonder_flower.y ?? FLOOR_Y));
     const isNearFloor = wfY <= floorTopY + 0.45;
@@ -9104,7 +9104,7 @@ export async function buildSandboxWorld(
       tierAExclusions.push({ x0: wfX - 1.25, x1: wfX + 1.25 });
     }
   }
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.shrine_portal && level?.wonder_seed && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.0)) {
+  if (!isCanopyBiomeGlobal && !isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.shrine_portal && level?.wonder_seed && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.0)) {
     const wsX = wx(Number(level.wonder_seed.x ?? 0) + 12);
     const wsM = composeMatrix(wsX, tierATopY + 0.28, -1.66, 0, 0, 0, 1.12, 1.12, 1.06);
     batcher.add('shrine_portal', wsM, {
@@ -11071,6 +11071,18 @@ export async function buildSandboxWorld(
   if (isSkywayBiome) {
     const goalCutoffX = wx((level?.last_star?.x ?? 99999) - 96);
     const pinwheelPlacements: Array<{ x: number; y: number; z: number; scale: number }> = [];
+    const pinwheelAvoidXs: number[] = [];
+    for (const item of [
+      ...(level?.coins || []),
+      ...(level?.wonder_coins || []),
+      ...(level?.wonder_seed ? [level.wonder_seed] : []),
+      ...(level?.star_yellows || []),
+      ...(level?.ladders || []),
+    ]) {
+      if (item && Number.isFinite(Number(item.x))) {
+        pinwheelAvoidXs.push(wx(Number(item.x) + 12));
+      }
+    }
     if (Array.isArray(level?.platforms)) {
       for (let i = 0; i < level.platforms.length && pinwheelPlacements.length < 3; i++) {
         const p = level.platforms[i];
@@ -11078,13 +11090,28 @@ export async function buildSandboxWorld(
         const tw = Math.max(1, Math.round(Number(p.tile_width ?? 1)));
         if (tw < 2) continue;
         const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
-        const px = wx(Number(p.x ?? 0)) + tw * 0.5;
-        if (px >= goalCutoffX) continue;
+        const tx0 = wx(Number(p.x ?? 0));
+        const midX = tx0 + tw * 0.5;
+        if (midX >= goalCutoffX) continue;
+        const candidates = [tx0 + 0.24, midX, tx0 + tw - 0.24];
+        let bestX = candidates[0];
+        let bestMinDist = -1;
+        for (const candX of candidates) {
+          let minDist = Infinity;
+          for (const objX of pinwheelAvoidXs) {
+            const d = Math.abs(candX - objX);
+            if (d < minDist) minDist = d;
+          }
+          if (minDist > bestMinDist) {
+            bestMinDist = minDist;
+            bestX = candX;
+          }
+        }
         pinwheelPlacements.push({
-          x: px,
+          x: bestX,
           y: wy(platformTopY(th)) + 0.01,
-          z: PLATFORM_Z_CENTER - 0.42,
-          scale: 1.0,
+          z: PLATFORM_Z_CENTER - 0.62,
+          scale: 0.92,
         });
       }
     }

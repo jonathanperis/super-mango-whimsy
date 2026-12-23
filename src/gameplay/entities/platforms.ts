@@ -873,6 +873,79 @@ function buildFloatRailBogieGeometry(w3: number): THREE.BufferGeometry {
   return mergeSculptedParts(parts);
 }
 
+const BIOME_RAIL_YOKE_PALETTES: Record<
+  string,
+  { frame: number; wheel: number; hub: number }
+> = {
+  starlight_whimsy: { frame: 0x3b2c68, wheel: 0x5d4996, hub: 0xf6ca54 },
+  obsidian_keep: { frame: 0x323b54, wheel: 0x4c5878, hub: 0xc83438 },
+  frostbite_glacier: { frame: 0x3e5874, wheel: 0x6c8dae, hub: 0x70e4ff },
+  cloudspire_skyway: { frame: 0xd4dde8, wheel: 0x9eb2c8, hub: 0xf6d88a },
+  magma_basalt: { frame: 0x38323e, wheel: 0x585264, hub: 0xffa838 },
+  canopy_glade: { frame: 0x5a3a22, wheel: 0x4b5664, hub: 0xd6a44e },
+};
+
+function buildBiomeRailYokeGeometry(w3: number, biomeId: string): THREE.BufferGeometry {
+  const pal = BIOME_RAIL_YOKE_PALETTES[biomeId] || BIOME_RAIL_YOKE_PALETTES.canopy_glade;
+  const parts: SculptPartSpec[] = [];
+  const hw = w3 * 0.5;
+  const axleX = Math.max(0.18, hw * 0.56);
+
+  // Slim undercarriage trolley bogies (twin flanged wheels + axle rods)
+  parts.push({
+    geo: makeBeveledSlabGeo(axleX * 2 + 0.14, 0.068, 0.20, 0, -0.20, 0, 0.012),
+    color: pal.frame,
+    bottomShade: 0.28,
+    topLift: 0.08,
+  });
+  for (const xPos of [-axleX, axleX]) {
+    parts.push({
+      geo: makeBeveledSlabGeo(0.092, 0.084, 0.88, xPos, -0.205, 0, 0.012),
+      color: pal.frame,
+      bottomShade: 0.28,
+      topLift: 0.08,
+    });
+    parts.push({
+      geo: makeSculptedLogGeometry(0.024, 0.88, xPos, -0.24, 0, Math.PI * 0.5, 0, 0, xPos * 3),
+      color: pal.wheel,
+      bottomShade: 0.24,
+      topLift: 0.12,
+    });
+    for (const zWheel of [-0.42, 0.42]) {
+      const wheel = new THREE.CylinderGeometry(0.072, 0.072, 0.048, 12);
+      wheel.rotateX(Math.PI * 0.5);
+      wheel.translate(xPos, -0.24, zWheel);
+      parts.push({ geo: wheel, color: pal.wheel, bottomShade: 0.26, topLift: 0.16 });
+
+      const flange = new THREE.CylinderGeometry(0.082, 0.082, 0.016, 12);
+      flange.rotateX(Math.PI * 0.5);
+      flange.translate(xPos, -0.24, zWheel + (zWheel > 0 ? -0.022 : 0.022));
+      parts.push({ geo: flange, color: pal.frame, bottomShade: 0.24, topLift: 0.10 });
+
+      const hub = new THREE.CylinderGeometry(0.032, 0.036, 0.060, 10);
+      hub.rotateX(Math.PI * 0.5);
+      hub.translate(xPos, -0.24, zWheel + (zWheel > 0 ? 0.008 : -0.008));
+      parts.push({ geo: hub, color: pal.hub, bottomShade: 0.20, topLift: 0.18 });
+    }
+  }
+
+  // Rear rail-clasping yoke & guide rollers anchoring onto rail track (z ~ -0.495 / -0.525)
+  parts.push({
+    geo: makeBeveledSlabGeo(Math.min(0.64, w3 * 0.58), 0.095, 0.11, 0, -0.175, -0.495, 0.012),
+    color: pal.frame,
+    bottomShade: 0.28,
+    topLift: 0.12,
+  });
+  for (const xSign of [-1, 1]) {
+    const roller = new THREE.CylinderGeometry(0.048, 0.048, 0.054, 12);
+    roller.rotateX(Math.PI * 0.5);
+    roller.translate(xSign * Math.min(0.22, hw * 0.42), -0.175, -0.525);
+    parts.push({ geo: roller, color: pal.hub, bottomShade: 0.20, topLift: 0.16 });
+  }
+
+  return mergeSculptedParts(parts);
+}
+
 function buildFloatIslandSkirtGeometry(w3: number, mode: string, seed = 0): THREE.BufferGeometry {
   const parts: SculptPartSpec[] = [];
   const isWonder = mode === 'WONDER_WAVE';
@@ -1916,57 +1989,71 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
         }
       });
     }
-    if ((isSkywayBiome || isObsidianBiome || isGlacierBiome || isWhimsyBiome) && mode !== 'RAIL') {
+    if (isSkywayBiome || isObsidianBiome || isGlacierBiome || isWhimsyBiome) {
       slab.visible = false;
     }
     fpGroup.add(slab);
 
     // Sculpted organic under-skirt matching exact w3 scale & solid collider AABB 1:1:
-    // - RAIL: minecart timber plank bolsters + steel/brass bogie trolley wheels & rear rail yoke
-    // - STATIC / CRUMBLE / WONDER_WAVE: mossy earthen-and-rock floating island bowl under turf rim
+    // - Sunpetal Meadow RAIL: minecart timber plank bolsters + steel/brass bogie trolley wheels & rear rail yoke
+    // - Custom biomes (including RAIL): biome-native sculpted deck + slim biome-tinted undercarriage bogie yoke
     const isCanopyFloat = ctx._biomeTheme?.id === 'canopy_glade';
     const isVolcanicFloat = ctx._biomeTheme?.id === 'magma_basalt';
     const isSkywayFloat = ctx._biomeTheme?.id === 'cloudspire_skyway';
     const isObsidianFloat = ctx._biomeTheme?.id === 'obsidian_keep';
     const isGlacierFloat = ctx._biomeTheme?.id === 'frostbite_glacier';
     const isWhimsyFloat = ctx._biomeTheme?.id === 'starlight_whimsy';
-    const skirtGeo =
-      mode === 'RAIL'
-        ? buildFloatRailBogieGeometry(w3)
-        : isCanopyFloat
-          ? buildCanopyLeafPlatformGeo(w3, h3)
-          : isVolcanicFloat
-            ? buildMagmaBasaltPlatformGeo(w3, h3)
-            : isSkywayFloat
-              ? buildSkyCloudPlatformGeo(w3, h3)
-              : isObsidianFloat
-                ? buildCastleOnewaySlabGeo(w3, h3)
-                : isGlacierFloat
-                  ? buildGlacierIcePlatformGeo(w3, h3)
-                  : isWhimsyFloat
-                    ? buildWhimsyStarPlatformGeo(w3, h3)
-                    : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
+    const isCustomBiomeFloat =
+      isCanopyFloat ||
+      isVolcanicFloat ||
+      isSkywayFloat ||
+      isObsidianFloat ||
+      isGlacierFloat ||
+      isWhimsyFloat;
+    const skirtGeo = isCanopyFloat
+      ? buildCanopyLeafPlatformGeo(w3, h3)
+      : isVolcanicFloat
+        ? buildMagmaBasaltPlatformGeo(w3, h3)
+        : isSkywayFloat
+          ? buildSkyCloudPlatformGeo(w3, h3)
+          : isObsidianFloat
+            ? buildCastleOnewaySlabGeo(w3, h3)
+            : isGlacierFloat
+              ? buildGlacierIcePlatformGeo(w3, h3)
+              : isWhimsyFloat
+                ? buildWhimsyStarPlatformGeo(w3, h3)
+                : mode === 'RAIL'
+                  ? buildFloatRailBogieGeometry(w3)
+                  : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtClayMat);
-    skirtMesh.name =
-      mode === 'RAIL'
-        ? 'FloatRailBogie'
-        : isCanopyFloat
-          ? 'FloatCanopyLeafCrown'
-          : isVolcanicFloat
-            ? 'FloatBasaltSlab'
-            : isSkywayFloat
-              ? 'FloatCloudPlatform'
-              : isObsidianFloat
-                ? 'FloatCastleStoneOneway'
-                : isGlacierFloat
-                  ? 'FloatGlacierIceShelf'
-                  : isWhimsyFloat
-                    ? 'FloatWhimsyStarDeck'
-                    : 'FloatIslandSkirt';
+    skirtMesh.name = isCanopyFloat
+      ? 'FloatCanopyLeafCrown'
+      : isVolcanicFloat
+        ? 'FloatBasaltSlab'
+        : isSkywayFloat
+          ? 'FloatCloudPlatform'
+          : isObsidianFloat
+            ? 'FloatCastleStoneOneway'
+            : isGlacierFloat
+              ? 'FloatGlacierIceShelf'
+              : isWhimsyFloat
+                ? 'FloatWhimsyStarDeck'
+                : mode === 'RAIL'
+                  ? 'FloatRailBogie'
+                  : 'FloatIslandSkirt';
     skirtMesh.castShadow = false;
     skirtMesh.receiveShadow = true;
     fpGroup.add(skirtMesh);
     fpDisposables.push(skirtGeo);
+    if (isCustomBiomeFloat && mode === 'RAIL') {
+      const railYokeGeo = buildBiomeRailYokeGeometry(w3, ctx._biomeTheme.id);
+      const railYokeMesh = new THREE.Mesh(railYokeGeo, skirtClayMat);
+      railYokeMesh.name = 'FloatBiomeRailYoke';
+      railYokeMesh.castShadow = false;
+      railYokeMesh.receiveShadow = true;
+      fpGroup.add(railYokeMesh);
+      fpDisposables.push(railYokeGeo);
+    }
     if (!usedSkirtMat) {
       usedSkirtMat = true;
       trackEntityDisposable(ctx, skirtClayMat);
