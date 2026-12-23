@@ -233,68 +233,117 @@ export function buildWhimsyOrreryRingProto(): WhimsyProtoPair {
 }
 
 /**
- * 3. Swirled pastel cotton-candy dream tree with twisted trunk & hanging crystal/star pendants.
+ * 3. Lush 3-cluster cotton-candy rosette dream tree matching concept art with coiled pastel swirls,
+ *    golden star finial, flared twisted trunk & hanging crystal drops.
  */
 export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyProtoPair {
   const parts: THREE.BufferGeometry[] = [];
 
-  // Twisted lavender-plum trunk with root toes
-  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 1.48, 10, 4);
+  // Flared pearl-plum twisted trunk with soft sculptural root toes
+  const trunk = new THREE.CylinderGeometry(0.13, 0.25, 1.50, 12, 6);
   const tp = trunk.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tp.count; i++) {
-    const y = tp.getY(i) + 0.74;
-    const t = Math.max(0, Math.min(1, y / 1.48));
-    const flare = 1.0 + 0.45 * Math.pow(1.0 - t, 2.2);
-    const twistX = Math.sin(t * Math.PI * 1.4) * 0.09;
-    const twistZ = Math.cos(t * Math.PI * 1.1) * 0.05;
+    const y = tp.getY(i) + 0.75;
+    const t = Math.max(0, Math.min(1, y / 1.50));
+    const flare = 1.0 + 0.56 * Math.pow(1.0 - t, 2.1);
+    const twistX = Math.sin(t * Math.PI * 1.45) * 0.09;
+    const twistZ = Math.cos(t * Math.PI * 1.15) * 0.05;
     tp.setXYZ(i, tp.getX(i) * flare + twistX, y, tp.getZ(i) * flare + twistZ);
   }
-  parts.push(paintVertexGradient(trunk, 0x4b346c, 0x9c7ec4));
+  parts.push(paintVertexGradient(trunk, 0x453068, 0xa88cd4));
   trunk.dispose();
 
-  // Swirled pastel cotton-candy canopy puffs (mint, rose-pink, lavender, buttercream)
-  const puffs: Array<[number, number, number, number, number, number]> = [
-    [-0.46, 1.72, 0.06, 0.56, 0x5cc9c0, 0xa8f5ea], // mint swirl
-    [0.44, 1.66, -0.04, 0.52, 0xd876ae, 0xffc0e4], // rose swirl
-    [0.02, 2.18, 0.02, 0.64, 0x8e72d8, 0xe8d8ff],  // lavender crown
-    [-0.14, 1.56, 0.24, 0.36, 0xe8b468, 0xfff0b2], // buttercream accent
-  ];
-  for (const [px, py, pz, pr, cBot, cTop] of puffs) {
-    const core = new THREE.SphereGeometry(pr, 12, 9);
-    core.scale(1.12, 0.88, 0.94);
-    core.translate(px, py, pz);
-    parts.push(paintVertexGradient(core, cBot, cTop));
-    core.dispose();
-
-    const swirl = new THREE.TorusGeometry(pr * 0.56, pr * 0.16, 8, 18);
-    swirl.rotateX(-0.24);
-    swirl.rotateY(px * 0.38);
-    swirl.translate(px, py - pr * 0.02, pz + pr * 0.50);
-    parts.push(paintVertexGradient(swirl, cBot, 0xfff8ff));
-    swirl.dispose();
-
-    const innerCurl = new THREE.TorusGeometry(pr * 0.28, pr * 0.11, 7, 14);
-    innerCurl.rotateX(-0.24);
-    innerCurl.rotateY(px * 0.38);
-    innerCurl.translate(px, py + pr * 0.04, pz + pr * 0.62);
-    parts.push(paintVertexGradient(innerCurl, cTop, 0xffffff));
-    innerCurl.dispose();
+  for (let ri = 0; ri < 3; ri++) {
+    const ra = (ri / 3) * Math.PI * 2 + 0.4;
+    const toe = new THREE.SphereGeometry(0.16, 8, 6);
+    toe.scale(1.45, 0.55, 0.85);
+    toe.rotateY(-ra);
+    toe.translate(Math.cos(ra) * 0.26, 0.05, Math.sin(ra) * 0.26);
+    parts.push(paintVertexGradient(toe, 0x3b285c, 0x8d72bc));
+    toe.dispose();
   }
 
-  // Hanging gold threads with faceted teardrop crystal & tiny star charms
+  // Soft filler collar puffs underneath so canopy reads lush & cohesive from every camera angle
+  for (const [fx, fy, fz, frx, fry, frz, cBot, cTop] of [
+    [0.0, 1.56, -0.06, 0.78, 0.46, 0.62, 0x624498, 0xb896e4],
+    [-0.36, 1.44, 0.02, 0.44, 0.34, 0.42, 0x7e4e98, 0xd8a0d8],
+    [0.36, 1.46, -0.02, 0.42, 0.34, 0.40, 0x4c8ca0, 0x9ce2e8],
+  ] as const) {
+    const skirt = new THREE.SphereGeometry(1.0, 11, 8);
+    skirt.scale(frx, fry, frz);
+    skirt.translate(fx, fy, fz);
+    parts.push(paintVertexGradient(skirt, cBot, cTop));
+    skirt.dispose();
+  }
+
+  // 3 hero cotton-candy cloud clusters sporting flush spiral frosting rosettes!
+  const clusters: Array<[number, number, number, number, number, number, number]> = [
+    [-0.50, 1.78, 0.08, 0.54, 0xd85ca8, 0xffcbe8, 0.26],   // rose-magenta left rosette
+    [0.50, 1.74, -0.04, 0.52, 0x8262d4, 0xe8d4ff, -0.24],  // orchid-violet right rosette
+    [0.00, 2.24, 0.04, 0.64, 0x48b8b6, 0xc2fcf4, 0.0],     // mint-starlight hero crown
+  ];
+  for (const [cx, cy, cz, cr, cBot, cTop, rotY] of clusters) {
+    const puff = new THREE.SphereGeometry(cr, 14, 10);
+    puff.scale(1.14, 0.90, 0.96);
+    puff.translate(cx, cy, cz);
+    parts.push(paintVertexGradient(puff, cBot, cTop));
+    puff.dispose();
+
+    // Flush coiled Archimedean frosting rosette hugging the front curve of each puff
+    const rosPts: THREE.Vector3[] = [];
+    const rSteps = 34;
+    const rTurns = 2.15;
+    for (let s = 0; s <= rSteps; s++) {
+      const u = s / rSteps;
+      const ang = u * Math.PI * 2 * rTurns + rotY;
+      const rr = cr * (0.10 + 0.56 * u);
+      const lx = Math.cos(ang) * rr * 1.05;
+      const ly = Math.sin(ang) * rr * 0.86;
+      // Curve along spherical front dome so frosting sits seamlessly flush
+      const domeZ = Math.sqrt(Math.max(0.05, 1.0 - Math.min(0.92, (rr / cr) ** 2))) * cr * 0.86;
+      rosPts.push(new THREE.Vector3(cx + lx, cy + ly, cz + domeZ * 0.92));
+    }
+    const rosCurve = new THREE.CatmullRomCurve3(rosPts);
+    const rosTube = new THREE.TubeGeometry(rosCurve, 38, cr * 0.145, 7, false);
+    parts.push(paintVertexGradient(rosTube, cTop, 0xfff8e6));
+    rosTube.dispose();
+  }
+
+  // Buttercream mini curl nestled between left & right rosettes
+  const centerBud = new THREE.SphereGeometry(0.28, 10, 8);
+  centerBud.scale(1.16, 0.86, 0.92);
+  centerBud.translate(0.0, 1.66, 0.34);
+  parts.push(paintVertexGradient(centerBud, 0xe8b45c, 0xfff4c2));
+  centerBud.dispose();
+
+  // Golden 5-point star finial perched atop the mint crown
+  const finial = new THREE.ExtrudeGeometry(makeStarShape(0.15, 0.068, 5), {
+    depth: 0.05,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.016,
+    bevelSegments: 2,
+  });
+  finial.translate(0, 2.94, -0.025);
+  scaleExtrudeUVs(finial, 0.9);
+  parts.push(paintSolidColor(finial, 0xffe878, true));
+  finial.dispose();
+
+  // Hanging gold threads with faceted glowing crystal & star charm beads beneath lower rim
   const drops: Array<[number, number, number, number]> = [
-    [-0.64, 1.24, 0.18, 0x76f4ff],
-    [0.58, 1.18, 0.16, 0xff9ae4],
-    [0.14, 1.28, 0.32, 0xffe478],
+    [-0.72, 1.18, 0.22, 0x76f4ff],
+    [0.68, 1.14, 0.20, 0xff9ae4],
+    [-0.26, 1.18, 0.42, 0xffe478],
+    [0.28, 1.16, 0.38, 0xc8a4ff],
   ];
   for (const [dx, dy, dz, dcol] of drops) {
-    const thread = new THREE.CylinderGeometry(0.012, 0.012, 0.38, 5);
-    thread.translate(dx, dy + 0.19, dz);
+    const thread = new THREE.CylinderGeometry(0.012, 0.012, 0.36, 5);
+    thread.translate(dx, dy + 0.18, dz);
     parts.push(paintSolidColor(thread, 0xf6cc58));
     thread.dispose();
 
-    const gem = new THREE.OctahedronGeometry(0.095, 0);
-    gem.scale(0.85, 1.38, 0.85);
+    const gem = new THREE.OctahedronGeometry(0.088, 0);
+    gem.scale(0.86, 1.38, 0.86);
     gem.translate(dx, dy - 0.04, dz);
     parts.push(paintSolidColor(gem, dcol, true));
     gem.dispose();
@@ -304,13 +353,121 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
     geometry: mergeSafe(parts),
     material: makeWhimsyClayMat({
       normalMap: textures.whimsyCapNormal || null,
-      normalScale: 0.22,
-      wrap: 0.66,
+      normalScale: 0.16,
+      wrap: 0.72,
       shadowTint: '#483476',
-      rimColor: '#FFF4F8',
+      rimColor: '#FFF6FA',
       bottomBounceColor: '#D696FF',
-      bottomBounceStrength: 0.24,
-      envFill: 0.62,
+      bottomBounceStrength: 0.28,
+      envFill: 0.68,
+    }),
+  };
+}
+
+/**
+ * 3b. Celestial Starlight Brazier replacing stark black ember_bedrock over nebula gaps.
+ */
+export function buildWhimsyStarBrazierProto(): WhimsyProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Deep indigo beveled basin ring
+  const basin = new THREE.CylinderGeometry(0.46, 0.32, 0.22, 10);
+  basin.scale(1.18, 1.0, 0.96);
+  basin.translate(0, 0.04, 0);
+  parts.push(paintVertexGradient(basin, 0x2a1f58, 0x6c54b4, true));
+  basin.dispose();
+
+  const goldRim = new THREE.TorusGeometry(0.48, 0.055, 8, 16);
+  goldRim.rotateX(Math.PI * 0.5);
+  goldRim.scale(1.16, 0.94, 1.0);
+  goldRim.translate(0, 0.15, 0);
+  parts.push(paintSolidColor(goldRim, 0xffe27a));
+  goldRim.dispose();
+
+  // Four curved burnished-gold astrological prongs cradling the starfire core
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const prongCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(Math.cos(a) * 0.44, 0.10, Math.sin(a) * 0.38),
+      new THREE.Vector3(Math.cos(a) * 0.56, 0.30, Math.sin(a) * 0.46),
+      new THREE.Vector3(Math.cos(a) * 0.38, 0.52, Math.sin(a) * 0.32),
+    ]);
+    const prong = new THREE.TubeGeometry(prongCurve, 10, 0.038, 6, false);
+    parts.push(paintVertexGradient(prong, 0xc89632, 0xfff0a0));
+    prong.dispose();
+  }
+
+  // Luminous violet-gold faceted starfire core inside the celestial ring
+  const core = new THREE.OctahedronGeometry(0.28, 0);
+  core.scale(1.12, 0.72, 0.96);
+  core.translate(0, 0.24, 0);
+  parts.push(paintVertexGradient(core, 0xde68ff, 0xfff2a6, true));
+  core.dispose();
+
+  const halo = new THREE.TorusGeometry(0.32, 0.024, 6, 16);
+  halo.rotateX(Math.PI * 0.36);
+  halo.rotateZ(0.22);
+  halo.translate(0, 0.30, 0);
+  parts.push(paintSolidColor(halo, 0x8ef4ff));
+  halo.dispose();
+
+  return {
+    geometry: mergeSafe(parts),
+    material: makeWhimsyClayMat({
+      wrap: 0.80,
+      shadowTint: '#3A2872',
+      rimColor: '#FFF6D8',
+      bottomBounceColor: '#D67EFF',
+      bottomBounceStrength: 0.38,
+      envFill: 0.78,
+    }),
+  };
+}
+
+/**
+ * 3c. Faceted royal amethyst & opal-gold crystal cluster accent for tall terrace cliff faces & gap piers.
+ */
+export function buildWhimsyCrystalClusterProto(): WhimsyProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+  const base = new THREE.SphereGeometry(0.28, 8, 6);
+  base.scale(1.22, 0.38, 0.94);
+  base.translate(0, 0.04, 0);
+  parts.push(paintVertexGradient(base, 0x2e2058, 0x6c54aa));
+  base.dispose();
+
+  const shards: Array<[number, number, number, number, number, number, number, number]> = [
+    [0.0, 0.0, 0.13, 0.76, 0.06, -0.05, 0x7642d6, 0xf2a6ff],
+    [-0.17, 0.04, 0.095, 0.52, 0.10, 0.34, 0x5c38b8, 0xa8f4ff],
+    [0.18, 0.03, 0.10, 0.58, -0.08, -0.32, 0xb858c8, 0xffe69c],
+    [0.04, 0.12, 0.072, 0.36, 0.28, 0.10, 0x8656e4, 0xffe8ff],
+  ];
+  for (const [sx, sz, rad, h, rx, rz, cBot, cTop] of shards) {
+    const body = new THREE.CylinderGeometry(rad * 0.72, rad, h * 0.72, 6);
+    body.translate(0, h * 0.36, 0);
+    body.rotateX(rx);
+    body.rotateZ(rz);
+    body.translate(sx, 0.02, sz);
+    parts.push(paintVertexGradient(body, cBot, cTop, true));
+    body.dispose();
+
+    const tip = new THREE.ConeGeometry(rad * 0.74, h * 0.34, 6);
+    tip.translate(0, h * 0.72 + h * 0.17, 0);
+    tip.rotateX(rx);
+    tip.rotateZ(rz);
+    tip.translate(sx, 0.02, sz);
+    parts.push(paintVertexGradient(tip, cTop, 0xffffff, true));
+    tip.dispose();
+  }
+
+  return {
+    geometry: mergeSafe(parts),
+    material: makeWhimsyClayMat({
+      wrap: 0.76,
+      shadowTint: '#362468',
+      rimColor: '#FFF6D8',
+      bottomBounceColor: '#D684FF',
+      bottomBounceStrength: 0.34,
+      envFill: 0.68,
     }),
   };
 }
@@ -427,6 +584,20 @@ export function buildWhimsyFloatingIsleProto(textures: WhimsyTextureSet): Whimsy
   puffB.translate(0.58, 0.66, -0.08);
   parts.push(paintVertexGradient(puffB, 0xd876ae, 0xffc4e8));
   puffB.dispose();
+
+  // Dainty golden celestial star spire perched between the two pastel puffs
+  const spireStem = new THREE.CylinderGeometry(0.032, 0.06, 0.56, 6);
+  spireStem.translate(0.02, 0.58, 0.06);
+  parts.push(paintSolidColor(spireStem, 0xe8bc52));
+  spireStem.dispose();
+  const spireStar = new THREE.ExtrudeGeometry(makeStarShape(0.16, 0.072, 5), {
+    depth: 0.04,
+    bevelEnabled: false,
+  });
+  spireStar.translate(0.02, 0.96, 0.04);
+  scaleExtrudeUVs(spireStar, 1.0);
+  parts.push(paintSolidColor(spireStar, 0xfff094, true));
+  spireStar.dispose();
 
   return {
     geometry: mergeSafe(parts),
@@ -789,10 +960,10 @@ function getWhimsyAuroraTexture(): THREE.CanvasTexture {
     const intensity = 0.28 + 0.72 * Math.pow(waveA * 0.52 + waveB * 0.34 + waveC * 0.14, 1.05);
     const grad = ctx.createLinearGradient(0, h, 0, 0);
     grad.addColorStop(0.0, 'rgba(242, 86, 198, 0.0)');
-    grad.addColorStop(0.22, `rgba(242, 86, 198, ${(0.88 * intensity).toFixed(3)})`);
-    grad.addColorStop(0.50, `rgba(80, 232, 255, ${(0.82 * intensity).toFixed(3)})`);
-    grad.addColorStop(0.76, `rgba(255, 224, 118, ${(0.64 * intensity).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(164, 110, 255, 0.0)');
+    grad.addColorStop(0.26, `rgba(218, 72, 194, ${(0.52 * intensity).toFixed(3)})`);
+    grad.addColorStop(0.54, `rgba(68, 224, 248, ${(0.56 * intensity).toFixed(3)})`);
+    grad.addColorStop(0.80, `rgba(255, 220, 128, ${(0.34 * intensity).toFixed(3)})`);
+    grad.addColorStop(1.0, 'rgba(130, 86, 232, 0.0)');
     ctx.fillStyle = grad;
     const topOff = Math.sin(u * Math.PI * 4.0 + 0.4) * 14;
     ctx.fillRect(x, Math.max(0, topOff), 1, h);
@@ -834,13 +1005,13 @@ export function buildWhimsyAuroraRibbonMesh(worldW3d: number): {
     map: tex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.90,
+    opacity: 0.48,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.NormalBlending,
+    blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(worldW3d * 0.5, 5.0, -15.8);
+  mesh.position.set(worldW3d * 0.5, 5.6, -15.8);
   mesh.renderOrder = -2;
   mesh.userData.excludeFromAO = true;
   return { mesh, texture: tex };

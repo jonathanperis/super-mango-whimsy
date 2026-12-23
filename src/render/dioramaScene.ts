@@ -2025,12 +2025,12 @@ const BIOME_SKY_OVERRIDES: Record<string, BiomeSkyOverride> = {
     aurora: 0.15,
   },
   starlight_whimsy: {
-    mix: 0.92,
-    zenith: new THREE.Color('#0A0D32'),
-    mid: new THREE.Color('#241B64'),
-    horizon: new THREE.Color('#7645B5'),
-    stars: 0.94,
-    aurora: 0.38,
+    mix: 0.98,
+    zenith: new THREE.Color('#070926'),
+    mid: new THREE.Color('#161448'),
+    horizon: new THREE.Color('#35226A'),
+    stars: 1.05,
+    aurora: 0.52,
   },
 };
 
@@ -2195,11 +2195,12 @@ function createSkyDome(
         col = mix(col, uZenithColor, tTop);
 
         if (uBiomeSkyMix > 0.002) {
-          vec3 biomeCol = mix(uBiomeHorizon, uBiomeMid, smoothstep(-0.24, -0.10, h));
-          biomeCol = mix(biomeCol, uBiomeZenith, smoothstep(-0.12, 0.04, h));
+          vec3 biomeCol = mix(uBiomeHorizon, uBiomeMid, tMid);
+          biomeCol = mix(biomeCol, uBiomeZenith, tTop);
           col = mix(col, biomeCol, uBiomeSkyMix * (1.0 - uWonderMix * 0.90));
         }
 
+        float skyDayMask = 1.0 - max(uWonderMix * 0.92, uBiomeSkyMix * 0.88);
         float sunDot = max(dot(d, uSunDir), 0.0);
 
         // Warm golden storybook atmospheric horizon glow hugging the sunlit alpine valley
@@ -2208,7 +2209,7 @@ function createSkyDome(
         float sunDotSq = sunDot * sunDot;
         float sunAzBias = 0.48 + 0.52 * sunDotSq;
         vec3 warmHorizonCol = mix(uSunGlowColor, vec3(1.0, 0.92, 0.72), 0.45);
-        col = mix(col, warmHorizonCol, horizonGlowBand * sunAzBias * 0.24 * (1.0 - uWonderMix * 0.92));
+        col = mix(col, warmHorizonCol, horizonGlowBand * sunAzBias * 0.24 * skyDayMask);
 
         // Soft painterly sunlit horizon cloud-bank mist band with luminous pastel rim-light ridge
         float bankWave = sin(d.x * 11.0 + uTime * 0.05) * 0.018 + cos(d.x * 23.0 - uTime * 0.03) * 0.010;
@@ -2220,17 +2221,17 @@ function createSkyDome(
         float cloudRimGlow = exp(-rimDist * rimDist) * (0.55 + 0.45 * sunDotSq);
         vec3 cloudBankCol = mix(uHorizonColor, vec3(0.96, 0.98, 1.0), 0.46);
         cloudBankCol = mix(cloudBankCol, mix(uSunGlowColor, vec3(1.0, 0.98, 0.92), 0.45), bankCrest * 0.44);
-        col = mix(col, cloudBankCol, bankBand * 0.24 * (1.0 - uWonderMix * 0.88));
+        col = mix(col, cloudBankCol, bankBand * 0.24 * skyDayMask);
         vec3 dayRimGlow = mix(uSunGlowColor, mix(uHorizonColor, vec3(1.0, 0.98, 0.90), 0.5), 0.35);
-        vec3 rimGlowCol = mix(dayRimGlow, vec3(0.82, 0.58, 0.98), uWonderMix * 0.85);
-        col += rimGlowCol * cloudRimGlow * (0.12 * (1.0 - uWonderMix * 0.65));
+        vec3 rimGlowCol = mix(dayRimGlow, vec3(0.82, 0.58, 0.98), max(uWonderMix, uBiomeSkyMix * 0.70) * 0.85);
+        col += rimGlowCol * cloudRimGlow * (0.12 * skyDayMask);
 
-        // Fast multiply-chain sun halo & core (faded cleanly out during Whimsy twilight!)
+        // Fast multiply-chain sun halo & core (faded cleanly out during Whimsy & nocturnal biomes!)
         float sunDot4 = sunDotSq * sunDotSq;
         float sunDot16 = sunDot4 * sunDot4;
         float sunHalo = sunDot4 * uSunGlowStrength;
         float sunCore = sunDot16 * sunDot4 * uSunGlowStrength * 0.85;
-        col += uSunGlowColor * (sunHalo + sunCore) * (1.0 - uWonderMix * 0.92);
+        col += uSunGlowColor * (sunHalo + sunCore) * skyDayMask;
 
         // Broad, velvety sunlit radiance fan from upper-left + delicate sunlit high-altitude cirrus wisps
         float daySunGate = (1.0 - smoothstep(0.0, 0.82, max(uWonderMix, uBiomeSkyMix * 0.72))) * (1.0 - uSunDiskStrength * 0.88);

@@ -99,10 +99,12 @@ import {
   buildWhimsyAxeArchProto,
   buildWhimsyCrescentSpireProto,
   buildWhimsyCrownPortalProto,
+  buildWhimsyCrystalClusterProto,
   buildWhimsyDreamTreeProto,
   buildWhimsyFloatingIsleProto,
   buildWhimsyOrreryRingProto,
   buildWhimsyRimStarProto,
+  buildWhimsyStarBrazierProto,
   buildWhimsyStarLanternProto,
   enqueueStarlightWhimsyBackdrop,
   type WhimsyProtoPair,
@@ -8282,6 +8284,8 @@ export async function buildSandboxWorld(
     };
     models.whimsy_crescent_spire = wrapWhimsyProto(buildWhimsyCrescentSpireProto(textures), 'WhimsyCrescentSpire');
     models.whimsy_dream_tree = wrapWhimsyProto(buildWhimsyDreamTreeProto(textures), 'WhimsyDreamTree');
+    models.whimsy_star_brazier = wrapWhimsyProto(buildWhimsyStarBrazierProto(), 'WhimsyStarBrazier');
+    models.whimsy_crystal_cluster = wrapWhimsyProto(buildWhimsyCrystalClusterProto(), 'WhimsyCrystalCluster');
     models.whimsy_star_lantern = wrapWhimsyProto(buildWhimsyStarLanternProto(), 'WhimsyStarLantern');
     models.whimsy_floating_isle = wrapWhimsyProto(buildWhimsyFloatingIsleProto(textures), 'WhimsyFloatingIsle');
     models.whimsy_rim_star = wrapWhimsyProto(buildWhimsyRimStarProto(), 'WhimsyRimStar');
@@ -9468,8 +9472,23 @@ export async function buildSandboxWorld(
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
     if (models.whimsy_star_lantern) {
-      batcher.add('whimsy_star_lantern', composeMatrix(goalX - 2.16, goalY - 0.02, -0.34, 0, Math.PI - 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
-      batcher.add('whimsy_star_lantern', composeMatrix(goalX + 2.16, goalY - 0.02, -0.34, 0, 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
+      const supportYAtWorldX = (targetX: number): number => {
+        let bestY = floorTopY;
+        for (const p of level?.platforms || []) {
+          if (!p || !isTerracePlatform(p)) continue;
+          const x0w = wx(Number(p.x ?? 0));
+          const x1w = wx(Number(p.x ?? 0) + Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE);
+          if (targetX >= x0w - 0.14 && targetX <= x1w + 0.14) {
+            const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+            bestY = Math.max(bestY, wy(platformTopY(th)));
+          }
+        }
+        return bestY;
+      };
+      const leftLanternX = goalX - 2.16;
+      const rightLanternX = goalX + 2.16;
+      batcher.add('whimsy_star_lantern', composeMatrix(leftLanternX, supportYAtWorldX(leftLanternX) - 0.02, -0.34, 0, Math.PI - 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
+      batcher.add('whimsy_star_lantern', composeMatrix(rightLanternX, supportYAtWorldX(rightLanternX) - 0.02, -0.34, 0, 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
     }
     if (models.whimsy_dream_tree) {
       batcher.add('whimsy_dream_tree', composeMatrix(goalX - 2.38, floorTopY - 0.02, -1.78, 0, 0.25, 0, 1.02, 1.06, 1.02), { castShadow: false, receiveShadow: true });
@@ -9577,7 +9596,7 @@ export async function buildSandboxWorld(
               castShadow: false,
               receiveShadow: true,
             });
-          } else if (hW > 0.28 && models.whimsy_star_lantern && !isExcludedTierA(px, 0.52)) {
+          } else if (hW > 0.22 && models.whimsy_star_lantern && !isExcludedTierA(px, 0.52)) {
             const ls = 0.82 + hashUnit(1710 + i, s, 75) * 0.24;
             batcher.add('whimsy_star_lantern', composeMatrix(px, tierATopY - 0.02, pz - 0.14, 0, hW > 0.45 ? 0.18 : Math.PI - 0.18, 0, ls, ls, ls), {
               color: _whiteColor,
@@ -9749,7 +9768,10 @@ export async function buildSandboxWorld(
       disposables.push(liquidMesh.geometry, liquidMesh.material);
     }
 
-    if (!isObsidianBiome && isFireGap && models.ember_bedrock) {
+    if (isWhimsyBiome && isFireGap && models.whimsy_star_brazier) {
+      const brazierMat = composeMatrix(cx, WATER_SURFACE_Y + 0.04, FLOOR_Z_CENTER + 0.06, 0, 0, 0, Math.max(0.85, Math.min(1.45, w * 0.56)), 1.0, 1.0);
+      batcher.add('whimsy_star_brazier', brazierMat, { castShadow: false, receiveShadow: false });
+    } else if (!isObsidianBiome && !isWhimsyBiome && isFireGap && models.ember_bedrock) {
       const eMat = composeMatrix(cx, WATER_SURFACE_Y, FLOOR_Z_CENTER, 0, 0, 0, w, 1.0, 1.0);
       batcher.add('ember_bedrock', eMat, { castShadow: false, receiveShadow: true });
       if (models.ember_bedrock_glow) {
@@ -10215,6 +10237,14 @@ export async function buildSandboxWorld(
           'whimsy_rim_star',
           composeMatrix(sx, platTopY - 0.18, platFrontBaseZ + 0.145, 0, 0, (si % 2 === 0 ? 1 : -1) * 0.08, 0.80, 0.80, 0.80),
           { castShadow: false, receiveShadow: false },
+        );
+      }
+      if (models.whimsy_crystal_cluster && tw >= 2 && th >= 2) {
+        const cx = platX0 + 0.42;
+        batcher.add(
+          'whimsy_crystal_cluster',
+          composeMatrix(cx, floorTopY - 0.02, platFrontBaseZ + 0.18, 0, 0.35, 0, 0.72, 0.72, 0.72),
+          { castShadow: false, receiveShadow: true },
         );
       }
     }

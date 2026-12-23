@@ -1065,6 +1065,12 @@ class DioramaGTAOPass extends GTAOPass {
 
 const _wonderHazeCol = new THREE.Color('#262158');
 const _wonderHorizonGlowCol = new THREE.Color('#8D5488');
+const _biomeAtmoOverrides: Record<string, { haze: string; glow: string; shaftMul?: number }> = {
+  starlight_whimsy: { haze: '#1B1748', glow: '#4A2E7A', shaftMul: 0.14 },
+  obsidian_keep: { haze: '#1E2144', glow: '#3E3868', shaftMul: 0.18 },
+  magma_basalt: { haze: '#5E2B22', glow: '#D85E24' },
+  frostbite_glacier: { haze: '#8CC4EE', glow: '#D6F0FF' },
+};
 
 class DioramaBokehPass extends ShaderPass {
   private _camera: THREE.PerspectiveCamera;
@@ -1072,6 +1078,7 @@ class DioramaBokehPass extends ShaderPass {
   private _scene: THREE.Scene;
   readFromComposer = false;
   private _lastPresetId = '';
+  private _lastBiomeId = '';
   private _lastWonderW = -1;
   private _lastNear = -1;
   private _lastFar = -1;
@@ -1104,15 +1111,21 @@ class DioramaBokehPass extends ShaderPass {
 
     const preset = this._scene?.userData?.lightingPreset;
     const presetId = String(preset?.id || '');
+    const biomeId = String(this._scene?.userData?.biomeId || '');
     const wonderW = typeof this._scene?.userData?.getWonderMode === 'function'
       ? Number(this._scene.userData.getWonderMode()) || 0
       : 0;
     const rawSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
     this.uniforms.uTime.value = ((rawSec % POST_TIME_WRAP_SEC) + POST_TIME_WRAP_SEC) % POST_TIME_WRAP_SEC;
 
-    // Cache preset + wonderW so we skip redundant CSS hex string parses on steady-state frames!
-    if (presetId !== this._lastPresetId || Math.abs(wonderW - this._lastWonderW) > 0.0004) {
+    // Cache preset + biome + wonderW so we skip redundant CSS hex string parses on steady-state frames!
+    if (
+      presetId !== this._lastPresetId ||
+      biomeId !== this._lastBiomeId ||
+      Math.abs(wonderW - this._lastWonderW) > 0.0004
+    ) {
       this._lastPresetId = presetId;
+      this._lastBiomeId = biomeId;
       this._lastWonderW = wonderW;
       this.uniforms.uWonderMix.value = wonderW;
       const baseHazeStart = typeof preset?.haze?.start === 'number' ? preset.haze.start : 2.0;
@@ -1139,6 +1152,14 @@ class DioramaBokehPass extends ShaderPass {
       }
       if (typeof preset?.sunShaftOpacity === 'number') {
         this.uniforms.uSunShaftStrength.value = preset.sunShaftOpacity;
+      }
+      const biomeAtmo = _biomeAtmoOverrides[biomeId];
+      if (biomeAtmo) {
+        this.uniforms.uHazeColor.value.set(biomeAtmo.haze);
+        this.uniforms.uHorizonGlowColor.value.set(biomeAtmo.glow);
+        if (biomeAtmo.shaftMul !== undefined) {
+          this.uniforms.uSunShaftStrength.value *= biomeAtmo.shaftMul;
+        }
       }
     }
 
