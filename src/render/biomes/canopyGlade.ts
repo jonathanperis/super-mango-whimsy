@@ -387,6 +387,15 @@ export function buildCanopyArchTreeProto(
       b.translate(ptTmp.x + side * 0.04, ptTmp.y - 0.02, ptTmp.z + 0.04);
       leafParts.push(paintVertexGradient(b, 0x3b8e2e, 0x96e654));
       b.dispose();
+
+      // Delicate ivory-gold woodland blossom tucked along alternating vine garland nodes
+      if (li % 2 === 1) {
+        const bl = new THREE.SphereGeometry(0.088, 7, 5);
+        bl.scale(1.15, 0.72, 1.0);
+        bl.translate(ptTmp.x + side * 0.08, ptTmp.y + 0.02, ptTmp.z + 0.14);
+        leafParts.push(paintVertexGradient(bl, 0xf2c868, 0xfff8dc));
+        bl.dispose();
+      }
     }
   }
 
@@ -814,10 +823,12 @@ export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.
     puff.dispose();
   }
 
-  // 2 subtle misty hanging vine drapes beneath distant boughs
+  // 4 lush misty hanging moss/epiphyte garlands beneath distant boughs
   for (const [vx, topY, len] of [
-    [-1.45, 4.75, 2.1],
-    [1.55, 4.88, 1.85],
+    [-1.45, 4.75, 2.25],
+    [1.55, 4.88, 1.95],
+    [-0.78, 5.15, 1.55],
+    [0.86, 5.10, 1.65],
   ] as const) {
     const vine = buildFlutedCurvedLimb(
       [
@@ -825,14 +836,14 @@ export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.
         new THREE.Vector3(vx * 0.94, topY - len * 0.5, 0.26),
         new THREE.Vector3(vx * 1.02, topY - len, 0.20),
       ],
-      0.085,
-      0.042,
+      0.095,
+      0.038,
       7,
       5,
       0.0,
       2,
     );
-    parts.push(paintVertexGradient(vine, 0x72a65c, 0xa8cf80));
+    parts.push(paintVertexGradient(vine, 0x6ea858, 0xb8e088));
     vine.dispose();
   }
 
@@ -1220,6 +1231,160 @@ export function buildCanopyForegroundFernProto(windUniform: { value: number }): 
   const mesh = new THREE.Mesh(mergeSafe(parts), mat);
   mesh.name = 'CanopyForegroundFern';
   group.add(mesh);
+  return group;
+}
+
+/**
+ * Bespoke Living Root & Moss-Stone Woodland Archway for World 2 (Canopy Glade) Goal Star!
+ * Reuses existing `makeBarkMat` / `makeLeafCrownMat` (`backdrop-clay-v1`, 0 extra WebGLPrograms).
+ */
+export function buildCanopyWoodlandArchProto(
+  textures: CanopyTextureSet,
+  windUniform: { value: number } = { value: 0 },
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'CanopyWoodlandArchProto';
+
+  const stoneParts: THREE.BufferGeometry[] = [];
+  const pillarX = 0.78;
+
+  // Mossy limestone stepped plinths & tapered stone arch piers + 9 carved voussoirs (sized for tw=2 terrace)
+  for (const side of [-1, 1]) {
+    const px = side * pillarX;
+    const base = new THREE.BoxGeometry(0.46, 0.16, 0.56);
+    base.translate(px, 0.08, 0);
+    stoneParts.push(paintVertexGradient(base, 0x606658, 0xa2b288, 0x5ca83c, 0.42));
+    base.dispose();
+
+    const shaft = new THREE.BoxGeometry(0.32, 1.24, 0.38);
+    shaft.translate(px, 0.78, 0);
+    stoneParts.push(paintVertexGradient(shaft, 0x7a7866, 0xb8b89e, 0x62ae3e, 0.36));
+    shaft.dispose();
+
+    const cap = new THREE.BoxGeometry(0.44, 0.16, 0.48);
+    cap.translate(px, 1.48, 0);
+    stoneParts.push(paintVertexGradient(cap, 0x747c64, 0xbec8a4, 0x64b640, 0.44));
+    cap.dispose();
+  }
+
+  const archCy = 1.56;
+  for (let i = 0; i < 9; i++) {
+    const ang = (i / 8) * Math.PI;
+    const vx = Math.cos(ang) * pillarX;
+    const vy = archCy + Math.sin(ang) * 0.78;
+    const isKey = i === 4;
+    const stone = new THREE.BoxGeometry(isKey ? 0.38 : 0.32, isKey ? 0.34 : 0.28, isKey ? 0.44 : 0.38);
+    stone.rotateZ(ang - Math.PI * 0.5);
+    stone.translate(vx, vy, 0);
+    stoneParts.push(paintVertexGradient(stone, 0x747664, isKey ? 0xd0cca8 : 0xb8ba9e, 0x64b440, 0.42));
+    stone.dispose();
+  }
+
+  // Twisting gnarled living woodland roots entwining up both piers & across arch crown
+  for (const side of [-1, 1]) {
+    const vine = buildFlutedCurvedLimb(
+      [
+        new THREE.Vector3(side * 0.96, -0.02, 0.14),
+        new THREE.Vector3(side * 0.90, 0.48, 0.20),
+        new THREE.Vector3(side * 0.72, 1.02, 0.18),
+        new THREE.Vector3(side * 0.84, 1.56, 0.18),
+        new THREE.Vector3(side * 0.44, 2.18, 0.14),
+        new THREE.Vector3(0.0, 2.38, 0.12),
+      ],
+      0.115,
+      0.048,
+      14,
+      7,
+      0.08,
+      4,
+    );
+    stoneParts.push(paintVertexGradient(vine, 0x5c3c24, 0x90643e, 0x62b440, 0.34));
+    vine.dispose();
+  }
+
+  const stoneMesh = new THREE.Mesh(mergeSafe(stoneParts), makeBarkMat(textures, windUniform));
+  stoneMesh.name = 'CanopyWoodlandArchStone';
+  stoneMesh.castShadow = false;
+  stoneMesh.receiveShadow = true;
+  group.add(stoneMesh);
+
+  // Lush overhanging emerald leaf-scale crown
+  const canopyParts: THREE.BufferGeometry[] = [];
+  for (const [lx, ly, lz, rad, sx, sy, sz, seed] of [
+    [0.0, 2.44, 0.04, 0.40, 1.32, 0.56, 0.86, 1.1],
+    [-0.58, 2.22, 0.06, 0.32, 1.18, 0.54, 0.80, 2.4],
+    [0.58, 2.22, 0.06, 0.32, 1.18, 0.54, 0.80, 3.7],
+    [-0.86, 1.72, 0.10, 0.26, 1.12, 0.50, 0.76, 4.9],
+    [0.86, 1.72, 0.10, 0.26, 1.12, 0.50, 0.76, 6.2],
+  ] as const) {
+    const puff = buildSculptedLeafCluster(rad, sx, sy, sz, seed, 0.72);
+    puff.translate(lx, ly, lz);
+    canopyParts.push(paintVertexGradient(puff, 0x2f7d28, 0x92e452));
+    puff.dispose();
+  }
+
+  const crownMesh = new THREE.Mesh(mergeSafe(canopyParts), makeLeafCrownMat(textures, windUniform));
+  crownMesh.name = 'CanopyWoodlandArchCrown';
+  crownMesh.castShadow = false;
+  crownMesh.receiveShadow = true;
+  group.add(crownMesh);
+
+  // Untextured vertex-colored ivory-gold blossoms & warm firefly-amber hanging lanterns (zero green leaf multiply, 0 new programs!)
+  const accentParts: THREE.BufferGeometry[] = [];
+  for (const [fx, fy, fz] of [
+    [-0.34, 2.54, 0.30],
+    [0.08, 2.60, 0.34],
+    [0.42, 2.40, 0.30],
+    [-0.74, 1.98, 0.28],
+    [0.74, 1.96, 0.28],
+  ] as const) {
+    const blossom = new THREE.SphereGeometry(0.092, 7, 5);
+    blossom.scale(1.18, 0.74, 0.88);
+    blossom.translate(fx, fy, fz);
+    accentParts.push(paintVertexGradient(blossom, 0xf2c85c, 0xfff8df));
+    blossom.dispose();
+  }
+
+  for (const side of [-1, 1]) {
+    const lx = side * 0.48;
+    const cord = new THREE.CylinderGeometry(0.014, 0.014, 0.32, 5);
+    cord.translate(lx, 1.94, 0.06);
+    accentParts.push(paintVertexGradient(cord, 0x423020, 0x6c4c30));
+    cord.dispose();
+
+    const capTop = new THREE.ConeGeometry(0.115, 0.075, 6);
+    capTop.translate(lx, 1.77, 0.06);
+    accentParts.push(paintVertexGradient(capTop, 0x563820, 0x8a5e34));
+    capTop.dispose();
+
+    const bulb = new THREE.OctahedronGeometry(0.105, 1);
+    bulb.scale(0.95, 1.18, 0.95);
+    bulb.translate(lx, 1.65, 0.06);
+    accentParts.push(paintVertexGradient(bulb, 0xffaa28, 0xfff8b2));
+    bulb.dispose();
+  }
+
+  const accentMat = createBackdropClayMaterial({
+    mode: 'tree',
+    color: '#FFFFFF',
+    wrap: 0.62,
+    shadowTint: '#D49838',
+    shadowTintStrength: 0.14,
+    rimColor: '#FFF6D0',
+    coolRimColor: '#FFE8A8',
+    rimStrength: 0.35,
+    rimPower: 1.8,
+    bottomBounceColor: '#FFC858',
+    bottomBounceStrength: 0.24,
+    envFill: 0.45,
+  });
+  const accentMesh = new THREE.Mesh(mergeSafe(accentParts), accentMat);
+  accentMesh.name = 'CanopyWoodlandArchAccents';
+  accentMesh.castShadow = false;
+  accentMesh.receiveShadow = false;
+  accentMesh.userData.excludeFromAO = true;
+  group.add(accentMesh);
+
   return group;
 }
 

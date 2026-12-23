@@ -41,6 +41,7 @@ import {
   buildCanopyOverstoryBoughProto,
   buildCanopyRimLeafPetalGeo,
   buildCanopyUnderstoryRidgeProto,
+  buildCanopyWoodlandArchProto,
   buildCliffMossLedgeGeo,
   enqueueCanopyGladeBackdrop,
 } from './biomes/canopyGlade';
@@ -8184,6 +8185,7 @@ export async function buildSandboxWorld(
     models.canopy_moss_boulder = buildCanopyMossBoulderProto(textures);
     models.canopy_creeping_root = buildCanopyCreepingRootProto(textures);
     models.canopy_fern_cluster = buildCanopyForegroundFernProto(windUniform);
+    models.canopy_woodland_arch = buildCanopyWoodlandArchProto(textures, windUniform);
   }
   if (isMagmaBiome) {
     const wrapProto = (pair: MagmaProtoPair, name: string): THREE.Group => {
@@ -8304,7 +8306,9 @@ export async function buildSandboxWorld(
           ? 'glacier_rune_arch'
           : isWhimsyBiome && models.whimsy_crown_portal
             ? 'whimsy_crown_portal'
-            : 'stone_arch';
+            : isCanopyBiomeGlobal && models.canopy_woodland_arch
+              ? 'canopy_woodland_arch'
+              : 'stone_arch';
 
   const worldGroup = new THREE.Group();
   worldGroup.name = 'SandboxDioramaWorld';
@@ -9014,7 +9018,7 @@ export async function buildSandboxWorld(
 
   // Celebratory Stepped Stone Viaduct Arch Finale behind last_star + Stair Balusters
   let framedGoalWithViaduct = false;
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.viaduct_arch_finale && level?.last_star && isOnSolidTierASpan(wx(level.last_star.x + 16), 1.4)) {
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && !isCanopyBiomeGlobal && models.viaduct_arch_finale && level?.last_star && isOnSolidTierASpan(wx(level.last_star.x + 16), 1.4)) {
     const goalX = wx(Number(level.last_star.x ?? 0) + 16);
     batcher.add('viaduct_arch_finale', composeMatrix(goalX, tierATopY + 0.34, -1.78, 0, -0.01, 0, 1.04, 1.04, 1.04), {
       color: actBrickCol(goalX),
@@ -9355,12 +9359,12 @@ export async function buildSandboxWorld(
       const goalX = wx(level.last_star.x + 16);
       if (!framedGoalWithViaduct && models[archProtoKey]) {
         const finaleArchCol =
-          isMagmaBiome || isSkywayBiome ? _whiteColor : actBrickCol(goalX).lerp(VALLEY_COOL_ALPINE, 0.04);
-        const archSx = isSkywayBiome ? 1.04 : isMagmaBiome ? 0.90 : 1.62;
-        const archSy = isSkywayBiome ? 0.96 : isMagmaBiome ? 0.84 : 1.62;
-        const archSz = isSkywayBiome ? 1.02 : isMagmaBiome ? 0.94 : 1.32;
+          isMagmaBiome || isSkywayBiome || isCanopyBiomeGlobal ? _whiteColor : actBrickCol(goalX).lerp(VALLEY_COOL_ALPINE, 0.04);
+        const archSx = isSkywayBiome ? 1.04 : isMagmaBiome ? 0.90 : isCanopyBiomeGlobal ? 0.92 : 1.62;
+        const archSy = isSkywayBiome ? 0.96 : isMagmaBiome ? 0.84 : isCanopyBiomeGlobal ? 0.90 : 1.62;
+        const archSz = isSkywayBiome ? 1.02 : isMagmaBiome ? 0.94 : isCanopyBiomeGlobal ? 0.96 : 1.32;
         let archBaseY = tierATopY - 0.04;
-        if (isSkywayBiome || isMagmaBiome) {
+        if (isSkywayBiome || isMagmaBiome || isCanopyBiomeGlobal) {
           const goalPxX = Number(level.last_star.x ?? 0) + 16;
           for (const p of level?.platforms || []) {
             if (!p || !isTerracePlatform(p)) continue;
@@ -9372,16 +9376,18 @@ export async function buildSandboxWorld(
             }
           }
         }
-        batcher.add(archProtoKey, composeMatrix(goalX, archBaseY, isSkywayBiome || isMagmaBiome ? -0.66 : -1.86, 0, -0.02, 0, archSx, archSy, archSz), {
+        batcher.add(archProtoKey, composeMatrix(goalX, archBaseY, isSkywayBiome || isMagmaBiome || isCanopyBiomeGlobal ? -0.66 : -1.86, 0, -0.02, 0, archSx, archSy, archSz), {
           color: finaleArchCol,
           castShadow: false,
           receiveShadow: true,
         });
-        const goalArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
-        contactAoSpecs.push(
-          { x: goalX - 1.04, y: goalArchAoY, z: -1.86, rx: 0.48, rz: 0.38, strength: 0.44, isPill: false },
-          { x: goalX + 1.04, y: goalArchAoY, z: -1.86, rx: 0.48, rz: 0.38, strength: 0.44, isPill: false }
-        );
+        if (!(isSkywayBiome || isMagmaBiome || isCanopyBiomeGlobal)) {
+          const goalArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
+          contactAoSpecs.push(
+            { x: goalX - 1.04, y: goalArchAoY, z: -1.86, rx: 0.48, rz: 0.38, strength: 0.44, isPill: false },
+            { x: goalX + 1.04, y: goalArchAoY, z: -1.86, rx: 0.48, rz: 0.38, strength: 0.44, isPill: false }
+          );
+        }
       }
       if (!isMagmaBiome && models.tree_round_canopy) {
         const treeAoY = sampleGrassCapWorldTopY(tierATopY, -1.94, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
