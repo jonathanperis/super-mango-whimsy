@@ -2327,7 +2327,7 @@ function buildEmberBedrockProtos(): { rock: THREE.Group; glow: THREE.Group } {
   const glowParts: ProceduralPartSpec[] = [];
   // Recessed volcanic basalt gorge rock wall backing behind fire_flames chasms (strictly z <= -0.30, y <= 0.62!)
   rockParts.push({
-    geo: makeTransformedBox(0.96, 2.34, 0.28, 0, -0.56, -0.58),
+    geo: makeTransformedBox(0.96, 1.72, 0.28, 0, -0.84, -0.58),
     color: '#463430',
     bottomShade: 0.40,
     topLift: 0.06,
@@ -5488,7 +5488,12 @@ function createVolumetricSunShafts(
       varying vec2 vUv;
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        #else
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        #endif
+        gl_Position = projectionMatrix * mvPos;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -9140,9 +9145,9 @@ export async function buildSandboxWorld(
     const onGoalTerrace = goalTerraceY !== null;
     const viaductY = onGoalTerrace ? goalTerraceY : tierATopY + 0.34;
     const viaductZ = onGoalTerrace ? -0.66 : -1.78;
-    const viaductScaleX = onGoalTerrace ? 0.94 : 1.04;
-    const viaductScaleY = onGoalTerrace ? 0.90 : 1.04;
-    const viaductScaleZ = onGoalTerrace ? 0.96 : 1.04;
+    const viaductScaleX = onGoalTerrace ? 0.88 : 1.04;
+    const viaductScaleY = onGoalTerrace ? 0.80 : 1.04;
+    const viaductScaleZ = onGoalTerrace ? 0.92 : 1.04;
     batcher.add('viaduct_arch_finale', composeMatrix(goalX, viaductY, viaductZ, 0, -0.01, 0, viaductScaleX, viaductScaleY, viaductScaleZ), {
       color: _whiteColor,
       castShadow: false,
@@ -9451,23 +9456,42 @@ export async function buildSandboxWorld(
       tierAExclusions.push({ x0: wfX - 1.25, x1: wfX + 1.25 });
     }
     if (!isSkywayBiome && !framedWonderSeedWithPortal && level?.wonder_seed && models[archProtoKey] && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.3)) {
-      const wsX = wx(level.wonder_seed.x + 12);
+      const wsPxX = Number(level.wonder_seed.x ?? 0) + 12;
+      const wsX = wx(wsPxX);
       const isCustomShrineArch = isMagmaBiome || isObsidianBiome || isGlacierBiome || isWhimsyBiome || isCanopyBiomeGlobal;
       const shrineArchCol = isCustomShrineArch ? _whiteColor : actBrickCol(wsX).lerp(VALLEY_COOL_ALPINE, 0.05);
-      const wsSx = isCustomShrineArch ? 0.92 : 1.48;
-      const wsSy = isCustomShrineArch ? 0.86 : 1.46;
-      const wsSz = isCustomShrineArch ? 0.94 : 1.25;
-      batcher.add(archProtoKey, composeMatrix(wsX, tierATopY - 0.04, -1.86, 0, 0.02, 0, wsSx, wsSy, wsSz), {
+      let wsTerraceY: number | null = null;
+      if (isCustomShrineArch) {
+        for (const p of level?.platforms || []) {
+          if (!p || !isTerracePlatform(p)) continue;
+          const px0 = Number(p.x ?? 0);
+          const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+          if (wsPxX >= px0 - 16 && wsPxX <= px0 + pw + 16) {
+            const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+            const candY = wy(platformTopY(th)) - 0.04;
+            wsTerraceY = wsTerraceY === null ? candY : Math.max(wsTerraceY, candY);
+          }
+        }
+      }
+      const onWsTerrace = wsTerraceY !== null;
+      const wsArchY = onWsTerrace ? wsTerraceY : tierATopY - 0.04;
+      const wsArchZ = onWsTerrace ? -0.66 : -1.86;
+      const wsSx = onWsTerrace ? 0.80 : isCustomShrineArch ? 0.92 : 1.48;
+      const wsSy = onWsTerrace ? 0.74 : isCustomShrineArch ? 0.86 : 1.46;
+      const wsSz = onWsTerrace ? 0.86 : isCustomShrineArch ? 0.94 : 1.25;
+      batcher.add(archProtoKey, composeMatrix(wsX, wsArchY, wsArchZ, 0, 0.02, 0, wsSx, wsSy, wsSz), {
         color: shrineArchCol,
         castShadow: false,
         receiveShadow: true,
       });
-      const wsArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
-      const wsAoOff = isCustomShrineArch ? 0.68 : 0.94;
-      contactAoSpecs.push(
-        { x: wsX - wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
-        { x: wsX + wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
-      );
+      if (!onWsTerrace) {
+        const wsArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
+        const wsAoOff = isCustomShrineArch ? 0.68 : 0.94;
+        contactAoSpecs.push(
+          { x: wsX - wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
+          { x: wsX + wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
+        );
+      }
       if (!isMagmaBiome && models.flower_cluster) {
         const wsFl = _whiteColor.clone().lerp(actFoliageCol(wsX), 0.35);
         batcher.add('flower_cluster', composeMatrix(wsX - 1.18, tierATopY + 0.004, -1.60, 0, 0.6, 0, 1.08, 1.08, 1.08), {
@@ -9490,9 +9514,9 @@ export async function buildSandboxWorld(
       if (!framedGoalWithViaduct && models[archProtoKey]) {
         const finaleArchCol =
           isMagmaBiome || isSkywayBiome || isCanopyBiomeGlobal ? _whiteColor : actBrickCol(goalX).lerp(VALLEY_COOL_ALPINE, 0.04);
-        const archSx = isSkywayBiome ? 1.04 : isMagmaBiome ? 0.90 : isCanopyBiomeGlobal ? 0.92 : 1.62;
-        const archSy = isSkywayBiome ? 0.96 : isMagmaBiome ? 0.84 : isCanopyBiomeGlobal ? 0.90 : 1.62;
-        const archSz = isSkywayBiome ? 1.02 : isMagmaBiome ? 0.94 : isCanopyBiomeGlobal ? 0.96 : 1.32;
+        const archSx = isSkywayBiome ? 0.92 : isMagmaBiome ? 0.88 : isCanopyBiomeGlobal ? 0.86 : 1.62;
+        const archSy = isSkywayBiome ? 0.76 : isMagmaBiome ? 0.78 : isCanopyBiomeGlobal ? 0.76 : 1.62;
+        const archSz = isSkywayBiome ? 0.92 : isMagmaBiome ? 0.92 : isCanopyBiomeGlobal ? 0.92 : 1.32;
         let archBaseY = tierATopY - 0.04;
         if (isSkywayBiome || isMagmaBiome || isCanopyBiomeGlobal) {
           const goalPxX = Number(level.last_star.x ?? 0) + 16;
@@ -9572,7 +9596,7 @@ export async function buildSandboxWorld(
     obsidianGoalPos = { x: goalX, y: goalY };
     batcher.add(
       'iron_portcullis_arch',
-      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 0.94, 0.90, 0.96),
+      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 0.80, 0.68, 0.88),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
   }
@@ -9593,7 +9617,7 @@ export async function buildSandboxWorld(
     }
     batcher.add(
       'glacier_rune_arch',
-      composeMatrix(goalX, goalY - 0.04, -0.62, 0, 0, 0, 0.94, 0.88, 0.96),
+      composeMatrix(goalX, goalY - 0.04, -0.62, 0, 0, 0, 0.82, 0.70, 0.88),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
     if (models.frosted_pine) {
@@ -9618,7 +9642,7 @@ export async function buildSandboxWorld(
     }
     batcher.add(
       'whimsy_crown_portal',
-      composeMatrix(goalX, goalY - 0.04, -0.58, 0, 0, 0, 0.94, 0.94, 0.94),
+      composeMatrix(goalX, goalY - 0.04, -0.58, 0, 0, 0, 0.82, 0.76, 0.88),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
     if (models.whimsy_star_lantern) {
@@ -9921,7 +9945,7 @@ export async function buildSandboxWorld(
     if (isWhimsyBiome && isFireGap && models.whimsy_star_brazier) {
       const brazierMat = composeMatrix(cx, WATER_SURFACE_Y + 0.04, FLOOR_Z_CENTER + 0.06, 0, 0, 0, Math.max(0.85, Math.min(1.45, w * 0.56)), 1.0, 1.0);
       batcher.add('whimsy_star_brazier', brazierMat, { castShadow: false, receiveShadow: false });
-    } else if (!isObsidianBiome && !isWhimsyBiome && isFireGap && models.ember_bedrock) {
+    } else if (!isMagmaBiome && !isObsidianBiome && !isWhimsyBiome && isFireGap && models.ember_bedrock) {
       const eMat = composeMatrix(cx, WATER_SURFACE_Y, FLOOR_Z_CENTER, 0, 0, 0, w, 1.0, 1.0);
       batcher.add('ember_bedrock', eMat, { castShadow: false, receiveShadow: true });
       if (models.ember_bedrock_glow) {

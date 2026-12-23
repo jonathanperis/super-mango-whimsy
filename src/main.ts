@@ -12,7 +12,7 @@ import {
   getWorldNumberForLevel,
   resolveCampaignBootStage,
 } from './level/worlds';
-import { TILE_SIZE, GAME_W, worldWidthPx } from './level/coordinates';
+import { FLOOR_Y, GAME_W, TILE_SIZE, platformTopY, worldWidthPx } from './level/coordinates';
 import type {
   GameSettings,
   LevelData,
@@ -55,6 +55,7 @@ import {
 } from './core/inputBindings';
 import { CameraRig } from './core/cameraRig';
 import { PhysicsWorld } from './physics/physicsWorld';
+import { isTerracePlatform } from './physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from './physics/validator';
 import { AudioManager, isNonActivatingKeyEvent } from './audio/audioManager';
 import { createDioramaScene } from './render/dioramaScene';
@@ -62,7 +63,14 @@ import { createDioramaComposer } from './render/postProcess';
 import { buildSandboxWorld, updateWorldClouds, updateWorldFoliage } from './render/worldBuilder';
 import { updateWaterTime } from './render/waterShader';
 import { ParticleSystem } from './gameplay/particles';
-import { MangoPlayer, ACTOR_Z } from './gameplay/player';
+import {
+  MangoPlayer,
+  ACTOR_Z,
+  PLAYER_FRAME_W,
+  PLAYER_FRAME_H,
+  PLAYER_FLOOR_SINK,
+  PLAYER_PHYS_PAD_X,
+} from './gameplay/player';
 import { SandboxEntities } from './gameplay/entities/index';
 import { HudUI, type DrawerTabId, type StageClearPayload, type StageRank } from './ui/hud';
 
@@ -2103,9 +2111,24 @@ async function boot(): Promise<void> {
       })),
     setProbePose: (wxPx, wyPx = 220, wonderActive) => {
       player.wx = wxPx;
-      player.wy = wyPx;
+      let supportTopY = FLOOR_Y;
+      const pLeft = wxPx + PLAYER_PHYS_PAD_X;
+      const pRight = wxPx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X;
+      for (const p of level?.platforms || []) {
+        if (!p || !isTerracePlatform(p)) continue;
+        const px0 = Number(p.x ?? 0);
+        const px1 = px0 + Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+        if (pRight > px0 && pLeft < px1) {
+          const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+          supportTopY = Math.min(supportTopY, platformTopY(th));
+        }
+      }
+      const maxWy = supportTopY - (PLAYER_FRAME_H - PLAYER_FLOOR_SINK);
+      player.wy = Math.min(wyPx, maxWy);
       player.vx = 0;
       player.vy = 0;
+      player.onGround = player.wy >= maxWy - 1;
+      player.wasOnGround = player.onGround;
       if (typeof wonderActive === 'boolean' && state.wonderActive !== wonderActive) {
         state.wonderActive = wonderActive;
         diorama.setWonderMode(wonderActive, wonderActive ? 1 : 0, true);
@@ -2122,6 +2145,7 @@ async function boot(): Promise<void> {
         }
       }
       cameraRig.snapToPlayer(player);
+      player.step(1 / 240, { left: false, right: false, up: false, down: false, jump: false, run: false } as any, entities, cameraRig.camTarget.x);
       entities.step(FIXED_DT, player, state.hearts, cameraRig.camPx + GAME_W + 48, cameraRig.camTarget.x);
     },
     getStats: () => {

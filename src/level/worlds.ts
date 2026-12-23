@@ -423,7 +423,7 @@ export const WORLD5_PHASE_1: LevelData = {
     { x: 1564, y: 138 },
     { x: 1824, y: 124 },
     { x: 1888, y: 124 },
-    { x: 1996, y: 142 },
+    { x: 2004, y: 128 },
   ],
   star_yellows: [{ x: 1488, y: 140 }],
   star_greens: [],
@@ -735,9 +735,9 @@ export const WORLD7_PHASE_1: LevelData = {
     { x: 1712, y: 252 },
   ],
   wonder_coins: [
-    { id: 1, x: 452, y: 80 },
+    { id: 1, x: 548, y: 120 },
     { id: 2, x: 1408, y: 78 },
-    { id: 3, x: 2736, y: 72 },
+    { id: 3, x: 2632, y: 92 },
   ],
   wonder_buds: [
     { x: 28, y: 232, reward: 'coins' },

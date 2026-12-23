@@ -270,7 +270,7 @@ const DioramaBokehShader = {
     uCameraNear: { value: 0.2 },
     uCameraFar: { value: 90.0 },
     uFocusDist: { value: 13.4 },
-    uDeadZone: { value: 2.2 },
+    uDeadZone: { value: 3.2 },
     uNearDeadZone: { value: 1.65 },
     uNearMaxDist: { value: 4.8 },
     uNearBlurScale: { value: 1.02 },
@@ -514,7 +514,9 @@ const DioramaBokehShader = {
         float nearWeight = mix(0.32, 1.0, smoothstep(0.05, 0.35, tapCoc))
           * (1.0 - smoothstep(uFocusDist + 4.0, uFocusDist + 14.0, tapZ) * 0.58);
         float skyClamp = (tapRaw >= 0.9999 && centerRaw < 0.9999) ? 0.16 : 1.0;
-        float fgGuard = mix(bgWeight, nearWeight, centerIsNear) * skyClamp;
+        float nearTierGuard = 1.0 - smoothstep(uFocusDist + 4.4, uFocusDist + 2.6, centerZ)
+          * smoothstep(2.4, 5.5, tapZ - centerZ);
+        float fgGuard = mix(bgWeight, nearWeight, centerIsNear) * skyClamp * nearTierGuard;
         if (fgGuard <= 0.001) continue;
 
         vec3 tapCol = texture2D(tDiffuse, tapUv).rgb;
@@ -1128,10 +1130,10 @@ class DioramaBokehPass extends ShaderPass {
       this._lastBiomeId = biomeId;
       this._lastWonderW = wonderW;
       this.uniforms.uWonderMix.value = wonderW;
-      const baseHazeStart = Math.max(2.85, typeof preset?.haze?.start === 'number' ? preset.haze.start : 2.85);
+      const baseHazeStart = Math.max(4.2, typeof preset?.haze?.start === 'number' ? preset.haze.start : 4.2);
       const baseHazeRange = typeof preset?.haze?.range === 'number' ? preset.haze.range : 27.0;
       const baseHazeStr = typeof preset?.haze?.strength === 'number' ? preset.haze.strength : 0.25;
-      this.uniforms.uHazeStart.value = THREE.MathUtils.lerp(baseHazeStart, 2.35, wonderW);
+      this.uniforms.uHazeStart.value = THREE.MathUtils.lerp(baseHazeStart, 3.6, wonderW);
       this.uniforms.uHazeRange.value = THREE.MathUtils.lerp(baseHazeRange, 24.0, wonderW);
       this.uniforms.uHazeStrength.value = THREE.MathUtils.lerp(baseHazeStr, 0.34, wonderW);
       if (preset?.hazeColor) {
