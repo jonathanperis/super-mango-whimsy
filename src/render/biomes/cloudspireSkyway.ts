@@ -124,39 +124,92 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
 }
 
 /**
- * 2. Distant miniature floating sky island (lush lime-emerald dome over faceted limestone cone + tiny clay tree).
+ * 2. Miniature storybook sky-kingdom floating island: layered limestone & terracotta rock crags,
+ *    multi-puff emerald canopy, tiny ivory temple columns, silver sky-waterfall & cloud cradles!
  */
 export function buildSkyIsleBgProto(textures: CloudspireTextureSet): CloudspireProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  // Tapered limestone underside cone
-  const rock = new THREE.CylinderGeometry(1.52, 0.34, 1.65, 9, 4);
-  const rp = rock.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < rp.count; i++) {
-    const x = rp.getX(i);
-    const y = rp.getY(i);
-    const z = rp.getZ(i);
-    const n = 1 + 0.14 * Math.sin(x * 3.4 + y * 2.2) * Math.cos(z * 3.1 - y * 1.9);
-    rp.setXYZ(i, x * n, y - 0.82, z * n);
+  // Main sculpted rock massif + 2 flanking rocky spurs (warm terracotta strata + cool limestone!)
+  const rockSpecs: Array<[number, number, number, number, number, number, number, number]> = [
+    [0.0, -0.82, 0.0, 1.56, 0.34, 1.72, 0x5c6880, 0xc8c0b4],
+    [-1.08, -0.58, 0.14, 0.82, 0.22, 1.18, 0x725d5e, 0xd4a88a],
+    [1.06, -0.62, -0.10, 0.78, 0.20, 1.24, 0x56647c, 0xc4ccd6],
+  ];
+  for (let ri = 0; ri < rockSpecs.length; ri++) {
+    const [rx0, ry0, rz0, topR, botR, h, cBot, cTop] = rockSpecs[ri];
+    const rock = new THREE.CylinderGeometry(topR, botR, h, 9, 4);
+    const rp = rock.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < rp.count; i++) {
+      const x = rp.getX(i);
+      const y = rp.getY(i);
+      const z = rp.getZ(i);
+      const n = 1 + 0.15 * Math.sin(x * 3.4 + y * 2.2 + ri) * Math.cos(z * 3.1 - y * 1.9);
+      rp.setXYZ(i, rx0 + x * n, ry0 + y, rz0 + z * n);
+    }
+    parts.push(paintVertexGradient(rock, cBot, cTop, true));
+    rock.dispose();
   }
-  parts.push(paintVertexGradient(rock, 0x606c7e, 0xbecad6, true));
-  rock.dispose();
 
-  // Cushiony emerald-lime grass cap
-  const cap = new THREE.CylinderGeometry(1.66, 1.56, 0.36, 14, 1);
+  // Soft white cloud-puff cradles tucked beneath the floating crags
+  for (const [cx, cy, cz, sx, sy, sz] of [
+    [-0.95, -1.04, 0.36, 0.72, 0.34, 0.56],
+    [0.86, -1.16, 0.28, 0.68, 0.32, 0.52],
+    [0.02, -1.56, 0.12, 0.84, 0.38, 0.58],
+  ] as const) {
+    const puff = new THREE.SphereGeometry(1.0, 9, 7);
+    puff.scale(sx, sy, sz);
+    puff.translate(cx, cy, cz);
+    parts.push(paintVertexGradient(puff, 0xb6d8f2, 0xfffef8));
+    puff.dispose();
+  }
+
+  // Scalloped lush emerald-lime grass meadow cap
+  const cap = new THREE.CylinderGeometry(1.74, 1.62, 0.34, 16, 1);
+  cap.scale(1.16, 1.0, 0.94);
   cap.translate(0, 0.12, 0);
-  parts.push(paintVertexGradient(cap, 0x4dae38, 0x9ef066));
+  parts.push(paintVertexGradient(cap, 0x44a636, 0xa8f26a));
   cap.dispose();
 
-  // Tiny storybook tree trunk + twin cloud-puff crown
-  const trunk = new THREE.CylinderGeometry(0.11, 0.17, 0.92, 7);
-  trunk.translate(0.32, 0.68, -0.10);
-  parts.push(paintVertexGradient(trunk, 0x6a442c, 0x966642));
+  // Miniature silver-cyan sky-waterfall spilling gracefully off front-left lip
+  const wf = new THREE.BoxGeometry(0.32, 1.68, 0.08);
+  wf.translate(-0.52, -0.78, 1.38);
+  parts.push(paintVertexGradient(wf, 0x62d2f8, 0xe8fbff));
+  wf.dispose();
+  const foam = new THREE.SphereGeometry(0.24, 8, 6);
+  foam.scale(1.35, 0.55, 0.88);
+  foam.translate(-0.52, -0.02, 1.40);
+  parts.push(paintVertexGradient(foam, 0xc8e8fb, 0xffffff));
+  foam.dispose();
+
+  // Miniature ivory marble temple ruin (twin columns + golden-trimmed pediment!)
+  for (const tx of [-0.94, -0.34]) {
+    const col = new THREE.CylinderGeometry(0.08, 0.095, 0.78, 8);
+    col.translate(tx, 0.66, -0.14);
+    parts.push(paintVertexGradient(col, 0xd4cec2, 0xfffcf2));
+    col.dispose();
+  }
+  const beam = new THREE.BoxGeometry(0.84, 0.10, 0.24);
+  beam.translate(-0.64, 1.08, -0.14);
+  parts.push(paintVertexGradient(beam, 0xe2cc98, 0xfff6d2));
+  beam.dispose();
+  const roof = new THREE.ConeGeometry(0.56, 0.30, 4);
+  roof.rotateY(Math.PI * 0.25);
+  roof.scale(1.18, 1.0, 0.44);
+  roof.translate(-0.64, 1.26, -0.14);
+  parts.push(paintVertexGradient(roof, 0xd8a846, 0xfff0a2, true));
+  roof.dispose();
+
+  // Lush multi-puff storybook tree + accent shrub on right side
+  const trunk = new THREE.CylinderGeometry(0.11, 0.18, 0.96, 8);
+  trunk.translate(0.62, 0.68, -0.08);
+  parts.push(paintVertexGradient(trunk, 0x6a442c, 0x9e6c46));
   trunk.dispose();
 
   for (const [tx, ty, tz, tr, cBot, cTop] of [
-    [0.32, 1.32, -0.10, 0.56, 0x3b8e30, 0x86e054],
-    [-0.12, 1.18, 0.06, 0.40, 0x36842c, 0x76d44a],
-    [0.68, 1.14, 0.12, 0.36, 0x3e9632, 0x8ee85c],
+    [0.62, 1.38, -0.08, 0.56, 0x328a2e, 0x8ae456],
+    [0.20, 1.18, 0.10, 0.40, 0x2e802b, 0x76d64b],
+    [1.00, 1.16, 0.08, 0.38, 0x389432, 0x94ea5e],
+    [0.60, 1.68, 0.04, 0.36, 0x4ca634, 0xb8f678],
   ] as const) {
     const f = new THREE.SphereGeometry(tr, 10, 8);
     f.translate(tx, ty, tz);
@@ -164,11 +217,10 @@ export function buildSkyIsleBgProto(textures: CloudspireTextureSet): CloudspireP
     f.dispose();
   }
 
-  // Tiny shrub on left side
-  const bush = new THREE.SphereGeometry(0.30, 8, 6);
-  bush.scale(1.2, 0.82, 1.0);
-  bush.translate(-0.78, 0.42, 0.18);
-  parts.push(paintVertexGradient(bush, 0x3a8d2e, 0x8ae258));
+  const bush = new THREE.SphereGeometry(0.28, 8, 6);
+  bush.scale(1.24, 0.78, 1.0);
+  bush.translate(1.28, 0.40, 0.22);
+  parts.push(paintVertexGradient(bush, 0x368c2d, 0x8ee45c));
   bush.dispose();
 
   const geometry = mergeSafe(parts);
@@ -266,11 +318,38 @@ export function buildWindVanePinwheelProto(): { group: THREE.Group; rotor: THREE
   const idMat = new THREE.Matrix4();
   const white = new THREE.Color(0xffffff);
 
-  const postGeo = new THREE.CylinderGeometry(0.032, 0.042, 1.18, 8);
+  const postGeo = new THREE.CylinderGeometry(0.032, 0.044, 1.18, 8);
   postGeo.translate(0, 0.59, 0);
   const postPainted = paintVertexGradient(postGeo, 0x6b4628, 0xa87648);
   postGeo.dispose();
-  const postMesh = new THREE.InstancedMesh(postPainted, mat, 1);
+  const postCollar = new THREE.TorusGeometry(0.046, 0.014, 6, 12);
+  postCollar.rotateX(Math.PI * 0.5);
+  postCollar.translate(0, 1.06, 0);
+  const postBaseCollar = new THREE.CylinderGeometry(0.072, 0.088, 0.08, 10);
+  postBaseCollar.translate(0, 0.04, 0);
+  // Miniature burnished brass weathervane arrow finial perched atop post
+  const vaneStem = new THREE.CylinderGeometry(0.012, 0.014, 0.24, 6);
+  vaneStem.translate(0, 1.28, 0);
+  const vaneBar = new THREE.CylinderGeometry(0.010, 0.010, 0.34, 6);
+  vaneBar.rotateZ(Math.PI * 0.5);
+  vaneBar.translate(0, 1.38, 0);
+  const vaneTip = new THREE.ConeGeometry(0.038, 0.09, 4);
+  vaneTip.rotateZ(-Math.PI * 0.5);
+  vaneTip.translate(0.18, 1.38, 0);
+  const postMerged = mergeSafe([
+    postPainted,
+    paintSolidColor(postCollar, 0xe8b848),
+    paintSolidColor(postBaseCollar, 0xc89634),
+    paintSolidColor(vaneStem, 0xe8bc4e),
+    paintSolidColor(vaneBar, 0xf2c858),
+    paintSolidColor(vaneTip, 0xffe47c, true),
+  ]);
+  postCollar.dispose();
+  postBaseCollar.dispose();
+  vaneStem.dispose();
+  vaneBar.dispose();
+  vaneTip.dispose();
+  const postMesh = new THREE.InstancedMesh(postMerged, mat, 1);
   postMesh.setMatrixAt(0, idMat);
   postMesh.setColorAt(0, white);
   postMesh.instanceMatrix.needsUpdate = true;
@@ -301,10 +380,14 @@ export function buildWindVanePinwheelProto(): { group: THREE.Group; rotor: THREE
     bladeParts.push(paintSolidColor(bGeo, bladeColors[i]));
     bGeo.dispose();
   }
+  const hubRing = new THREE.TorusGeometry(0.068, 0.015, 7, 14);
+  hubRing.translate(0, 0, 0.042);
+  bladeParts.push(paintSolidColor(hubRing, 0xc88e28));
+  hubRing.dispose();
   const hubGeo = new THREE.SphereGeometry(0.062, 10, 8);
   hubGeo.scale(1, 1, 0.72);
-  hubGeo.translate(0, 0, 0.046);
-  bladeParts.push(paintSolidColor(hubGeo, 0xffe46c));
+  hubGeo.translate(0, 0, 0.048);
+  bladeParts.push(paintSolidColor(hubGeo, 0xffe87a));
   hubGeo.dispose();
 
   const rotorGeo = mergeSafe(bladeParts);
@@ -367,102 +450,108 @@ export function buildFloatingLanternKiteProto(): CloudspireProtoPair {
 }
 
 /**
- * 6. Iconic sculpted alabaster spiral-pillared Cloud Arch crowning the goal podium!
+ * 6. Celestial Cloud & Marble Sky-Gate: fluted alabaster columns, golden laurel capitals,
+ *    billowing sunlit cumulus halo & delicate pastel prism rainbow ribbon framing the Goal Star!
  */
 export function buildCloudArchProto(textures: CloudspireTextureSet): CloudspireProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  // Double-tiered sculpted cloud bases + helical rope-twisted fluted alabaster columns + cloud capitals
+  // Stepped ivory-marble plinths + fluted alabaster sky columns + carved golden laurel capitals
   for (const side of [-1, 1]) {
     const cx = side * 1.18;
-    for (let j = 0; j < 5; j++) {
-      const a = (j / 5) * Math.PI * 2;
-      const b = new THREE.SphereGeometry(0.26, 10, 8);
-      b.scale(1.18, 0.72, 1.08);
-      b.translate(cx + Math.cos(a) * 0.21, 0.14, Math.sin(a) * 0.17);
-      parts.push(paintVertexGradient(b, 0xbfd6ee, 0xffffff));
-      b.dispose();
-    }
-    const baseCollar = new THREE.TorusGeometry(0.24, 0.068, 8, 18);
-    baseCollar.rotateX(Math.PI * 0.5);
-    baseCollar.translate(cx, 0.27, 0);
-    parts.push(paintVertexGradient(baseCollar, 0xc4daf0, 0xffffff));
-    baseCollar.dispose();
+    const plinthStep = new THREE.BoxGeometry(0.76, 0.14, 0.72);
+    plinthStep.translate(cx, 0.07, 0);
+    parts.push(paintVertexGradient(plinthStep, 0xc8c2b4, 0xfffdf2));
+    plinthStep.dispose();
 
-    // True helical rope-twisted fluted alabaster column with subtle entasis taper
+    const plinthTop = new THREE.BoxGeometry(0.58, 0.14, 0.56);
+    plinthTop.translate(cx, 0.21, 0);
+    parts.push(paintVertexGradient(plinthTop, 0xd4cebe, 0xfffef6));
+    plinthTop.dispose();
+
+    const baseRing = new THREE.TorusGeometry(0.24, 0.058, 8, 18);
+    baseRing.rotateX(Math.PI * 0.5);
+    baseRing.translate(cx, 0.30, 0);
+    parts.push(paintSolidColor(baseRing, 0xf2c852));
+    baseRing.dispose();
+
+    // True helical rope-twisted fluted ivory-limestone column with entasis taper
     const colCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(cx, 0.26, 0),
-      new THREE.Vector3(cx, 1.06, 0),
-      new THREE.Vector3(cx, 1.88, 0),
+      new THREE.Vector3(cx, 0.28, 0),
+      new THREE.Vector3(cx, 1.02, 0),
+      new THREE.Vector3(cx, 1.76, 0),
     ]);
-    const shaft = new THREE.TubeGeometry(colCurve, 22, 0.22, 20, false);
+    const shaft = new THREE.TubeGeometry(colCurve, 22, 0.21, 20, false);
     const sp = shaft.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < sp.count; i++) {
       const lx = sp.getX(i) - cx;
       const ly = sp.getY(i);
       const lz = sp.getZ(i);
-      const tH = Math.max(0, Math.min(1, (ly - 0.26) / 1.62));
+      const tH = Math.max(0, Math.min(1, (ly - 0.28) / 1.48));
       const entasis = 1.04 - tH * 0.11 + Math.sin(tH * Math.PI) * 0.04;
       const ang = Math.atan2(lz, lx);
-      const spiral = 1 + 0.16 * Math.sin(ang * 4.0 + ly * 11.5 * side);
+      const spiral = 1 + 0.15 * Math.sin(ang * 4.0 + ly * 11.5 * side);
       sp.setXYZ(i, cx + lx * spiral * entasis, ly, lz * spiral * entasis);
     }
-    parts.push(paintVertexGradient(shaft, 0xc2d8ee, 0xffffff));
+    parts.push(paintVertexGradient(shaft, 0xd2d6e4, 0xfffdf6));
     shaft.dispose();
 
-    // Sculpted neck collar + puffy cloud capital cushioning the arch springers
-    const neckCollar = new THREE.TorusGeometry(0.215, 0.056, 8, 18);
+    // Carved golden laurel capital ring + marble abacus cap
+    const neckCollar = new THREE.TorusGeometry(0.215, 0.062, 8, 18);
     neckCollar.rotateX(Math.PI * 0.5);
-    neckCollar.translate(cx, 1.82, 0);
-    parts.push(paintVertexGradient(neckCollar, 0xc6dbf0, 0xffffff));
+    neckCollar.translate(cx, 1.72, 0);
+    parts.push(paintVertexGradient(neckCollar, 0xd4a238, 0xffe880));
     neckCollar.dispose();
 
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.4;
-      const cp = new THREE.SphereGeometry(0.20, 9, 7);
-      cp.scale(1.15, 0.80, 1.05);
-      cp.translate(cx + Math.cos(a) * 0.17, 1.94, Math.sin(a) * 0.13);
-      parts.push(paintVertexGradient(cp, 0xc2d8ee, 0xffffff));
-      cp.dispose();
-    }
+    const abacus = new THREE.BoxGeometry(0.62, 0.12, 0.58);
+    abacus.translate(cx, 1.84, 0);
+    parts.push(paintVertexGradient(abacus, 0xd8d0be, 0xfffdf0));
+    abacus.dispose();
   }
 
-  // Smooth, lush 17-puff overlapping sculpted cloud arch crest (reads like carved alabaster scroll clouds!)
-  const archCount = 17;
-  for (let i = 0; i < archCount; i++) {
-    const t = i / (archCount - 1);
-    const ang = Math.PI - t * Math.PI;
-    const ax = Math.cos(ang) * 1.18;
-    const ay = 1.92 + Math.sin(ang) * 1.22;
-    const keystoneBoost = Math.exp(-Math.pow((t - 0.5) / 0.16, 2)) * 0.09;
-    const r = 0.30 + keystoneBoost + (i % 2 === 0 ? 0.032 : -0.015);
-    const puff = new THREE.SphereGeometry(r, 10, 8);
-    puff.scale(1.10, 0.96, 0.94);
-    puff.translate(ax, ay, (i % 2 === 0 ? 1 : -1) * 0.035);
-    parts.push(paintVertexGradient(puff, 0xc2d8ee, 0xffffff));
-    puff.dispose();
+  // Delicate pastel prism rainbow ribbon arc curving visibly beneath the cumulus halo
+  const rainbowBands: Array<[number, number, number]> = [
+    [1.04, 0.056, 0xff94b4], // rose
+    [0.97, 0.052, 0xffe27a], // sun gold
+    [0.90, 0.048, 0x76e0ff], // sky cyan
+  ];
+  for (const [rRad, rTube, rHex] of rainbowBands) {
+    const rb = new THREE.TorusGeometry(rRad, rTube, 8, 28, Math.PI);
+    rb.scale(1.08, 0.96, 0.55);
+    rb.translate(0, 1.84, 0.12);
+    parts.push(paintSolidColor(rb, rHex));
+    rb.dispose();
   }
-  // Inner cloud-scroll curls hugging underside of crest for handcrafted storybook relief
-  for (const frac of [0.18, 0.34, 0.5, 0.66, 0.82]) {
-    const ang = Math.PI - frac * Math.PI;
-    const ax = Math.cos(ang) * 0.96;
-    const ay = 1.92 + Math.sin(ang) * 0.98;
-    const curl = new THREE.SphereGeometry(0.18, 9, 7);
-    curl.scale(1.12, 0.86, 0.90);
-    curl.translate(ax, ay, 0.08);
-    parts.push(paintVertexGradient(curl, 0xb8d0ea, 0xfafdff));
-    curl.dispose();
+
+  // Asymmetric sunlit billowing cumulus cloud halo crowning the marble columns
+  const cloudPuffs: Array<[number, number, number, number, number, number]> = [
+    [-1.22, 1.98, 0.02, 0.34, 0.28, 0.28],
+    [-0.98, 2.40, -0.02, 0.36, 0.31, 0.30],
+    [-0.58, 2.74, 0.04, 0.38, 0.32, 0.30],
+    [-0.08, 2.94, 0.0, 0.46, 0.38, 0.34],
+    [0.44, 2.78, -0.03, 0.40, 0.34, 0.31],
+    [0.92, 2.44, 0.03, 0.38, 0.30, 0.30],
+    [1.22, 1.98, -0.02, 0.35, 0.28, 0.28],
+    [-0.42, 2.98, -0.10, 0.28, 0.24, 0.24],
+    [0.32, 3.04, 0.08, 0.26, 0.24, 0.22],
+  ];
+  for (const [px, py, pz, sx, sy, sz] of cloudPuffs) {
+    const puff = new THREE.SphereGeometry(1.0, 10, 8);
+    puff.scale(sx, sy, sz);
+    puff.translate(px, py, pz);
+    parts.push(paintVertexGradient(puff, 0xb8d4f0, 0xfffdf2));
+    puff.dispose();
   }
 
   const geometry = mergeSafe(parts);
   const material = makeSkyClayMat({
     map: textures.cloudTurfAlbedo || null,
     normalMap: textures.cloudTurfNormal || null,
-    normalScale: 0.38,
+    normalScale: 0.36,
     wrap: 0.66,
     shadowTint: '#84AED8',
-    rimColor: '#FFFFFF',
+    rimColor: '#FFF9DE',
     bottomBounceColor: '#B8DCF8',
-    envFill: 0.44,
+    envFill: 0.46,
   });
   return { geometry, material };
 }
@@ -481,7 +570,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
     const g = new THREE.SphereGeometry(rad, 9, 7);
     g.scale(1.24, 0.62, 1.38);
     g.translate(px, topY - 0.17 + (i % 2 === 0 ? 0.015 : -0.012), (i % 2 === 0 ? 1 : -1) * 0.06);
-    parts.push(paintVertexGradient(g, 0xc0dcf4, 0xffffff));
+    parts.push(paintVertexGradient(g, 0xa8c8ea, 0xfffdf2));
     g.dispose();
   }
   // Underside sculpted pillow lobes for chunky 2.5D volume (no flat box seams!)
@@ -492,7 +581,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
     const g = new THREE.SphereGeometry(0.37, 9, 7);
     g.scale(1.36, 0.60, 1.08);
     g.translate(px, topY - 0.32, 0);
-    parts.push(paintVertexGradient(g, 0xa2cae8, 0xf2f8fe));
+    parts.push(paintVertexGradient(g, 0x98bede, 0xf8f6e8));
     g.dispose();
   }
   return mergeSafe(parts);
@@ -523,7 +612,7 @@ export function buildSkyCloudDeckGeo(
     const puff = new THREE.SphereGeometry(r, 9, 7);
     puff.scale(1.22, 0.62, 1.15);
     puff.translate(px, py, pz);
-    parts.push(paintVertexGradient(puff, 0xbcdaf2, 0xffffff));
+    parts.push(paintVertexGradient(puff, 0xa8c8ea, 0xfffdf2));
     puff.dispose();
   }
   // Flanking rounded front-edge puffs for lush silhouette

@@ -9356,10 +9356,23 @@ export async function buildSandboxWorld(
       if (!framedGoalWithViaduct && models[archProtoKey]) {
         const finaleArchCol =
           isMagmaBiome || isSkywayBiome ? _whiteColor : actBrickCol(goalX).lerp(VALLEY_COOL_ALPINE, 0.04);
-        const archSx = isSkywayBiome ? 1.28 : 1.62;
-        const archSy = isSkywayBiome ? 1.22 : 1.62;
-        const archSz = isSkywayBiome ? 1.18 : 1.32;
-        batcher.add(archProtoKey, composeMatrix(goalX, tierATopY - 0.04, -1.86, 0, -0.02, 0, archSx, archSy, archSz), {
+        const archSx = isSkywayBiome ? 1.04 : 1.62;
+        const archSy = isSkywayBiome ? 0.96 : 1.62;
+        const archSz = isSkywayBiome ? 1.02 : 1.32;
+        let archBaseY = tierATopY - 0.04;
+        if (isSkywayBiome) {
+          const goalPxX = Number(level.last_star.x ?? 0) + 16;
+          for (const p of level?.platforms || []) {
+            if (!p || !isTerracePlatform(p)) continue;
+            const px0 = Number(p.x ?? 0);
+            const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+            if (goalPxX >= px0 - 16 && goalPxX <= px0 + pw + 16) {
+              const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+              archBaseY = Math.max(archBaseY, wy(platformTopY(th)) - 0.04);
+            }
+          }
+        }
+        batcher.add(archProtoKey, composeMatrix(goalX, archBaseY, isSkywayBiome ? -0.66 : -1.86, 0, -0.02, 0, archSx, archSy, archSz), {
           color: finaleArchCol,
           castShadow: false,
           receiveShadow: true,
