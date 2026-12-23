@@ -50,7 +50,23 @@ interface TextureCacheEntry {
   settled: boolean;
 }
 
-function disposeObjectSubtree(root: THREE.Object3D | null | undefined): void {
+const MATERIAL_TEX_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'bumpMap',
+  'alphaMap',
+  'lightMap',
+  'displacementMap',
+] as const;
+
+function disposeObjectSubtree(
+  root: THREE.Object3D | null | undefined,
+  protectedTextures?: Set<unknown>,
+): void {
   if (!root) return;
   const seen = new Set<unknown>();
   const disposeOnce = (res: any) => {
@@ -63,7 +79,15 @@ function disposeObjectSubtree(root: THREE.Object3D | null | undefined): void {
     disposeOnce(obj.geometry);
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
     for (let i = 0; i < mats.length; i++) {
-      disposeOnce(mats[i]);
+      const m = mats[i];
+      if (!m) continue;
+      for (let ti = 0; ti < MATERIAL_TEX_KEYS.length; ti++) {
+        const tex = m[MATERIAL_TEX_KEYS[ti]];
+        if (tex && !protectedTextures?.has(tex)) {
+          disposeOnce(tex);
+        }
+      }
+      disposeOnce(m);
     }
   });
 }
@@ -80,6 +104,14 @@ export function buildTextureCacheKey(url: string, opts: VaultTextureOptions = {}
 export class AssetVault {
   private _gltfs = new Map<string, GltfCacheEntry>();
   private _textures = new Map<string, TextureCacheEntry>();
+
+  private _collectProtectedTextures(): Set<unknown> {
+    const out = new Set<unknown>();
+    for (const entry of this._textures.values()) {
+      if (entry.value) out.add(entry.value);
+    }
+    return out;
+  }
 
   async acquireGltf(loader: GLTFLoader, url: string): Promise<GLTF | null> {
     let entry = this._gltfs.get(url);
@@ -101,7 +133,7 @@ export class AssetVault {
         next.value = gltf ?? null;
         next.settled = true;
         if (next.refs <= 0 && next.value?.scene) {
-          disposeObjectSubtree(next.value.scene);
+          disposeObjectSubtree(next.value.scene, this._collectProtectedTextures());
           next.value = null;
           this._gltfs.delete(url);
           return null;
@@ -127,7 +159,7 @@ export class AssetVault {
     entry.refs = Math.max(0, entry.refs - 1);
     if (entry.refs === 0 && entry.settled) {
       if (entry.value?.scene) {
-        disposeObjectSubtree(entry.value.scene);
+        disposeObjectSubtree(entry.value.scene, this._collectProtectedTextures());
       }
       entry.value = null;
       this._gltfs.delete(url);

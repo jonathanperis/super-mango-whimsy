@@ -347,8 +347,6 @@ export interface HeroPropsAtlasPair {
   mask?: THREE.Texture | null;
 }
 
-const _sharedHeroAtlasCache = new WeakMap<THREE.TextureLoader, Promise<HeroPropsAtlasPair>>();
-
 /**
  * Deduplicated loader for Stage 4A 2x2 `hero_props_atlas{,_normal}.webp` shared across
  * `worldBuilder.ts` (signpost, waterwheel, rope_segment) and `entities/` (float_platform,
@@ -362,8 +360,8 @@ export function loadSharedHeroPropsAtlas(texLoader: THREE.TextureLoader): Promis
   }));
 }
 
-export function clearSharedHeroPropsAtlasCache(texLoader?: THREE.TextureLoader | null): void {
-  if (texLoader) _sharedHeroAtlasCache.delete(texLoader);
+export function clearSharedHeroPropsAtlasCache(_texLoader?: THREE.TextureLoader | null): void {
+  // Ref-counted cleanup is owned by `sharedAssetVault`.
 }
 
 async function loadClayTextures(
@@ -11115,6 +11113,13 @@ export async function buildSandboxWorld(
       for (const mixer of setpieces.butterflyMixers) {
         mixer.stopAllAction();
       }
+      const disposedSkeletons = new Set<THREE.Skeleton>();
+      worldGroup.traverse((obj: any) => {
+        if (obj?.isSkinnedMesh && obj.skeleton && !disposedSkeletons.has(obj.skeleton)) {
+          disposedSkeletons.add(obj.skeleton);
+          obj.skeleton.dispose?.();
+        }
+      });
       if (worldGroup.parent) {
         worldGroup.parent.remove(worldGroup);
       }

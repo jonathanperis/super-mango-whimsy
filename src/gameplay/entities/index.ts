@@ -929,6 +929,14 @@ export class SandboxEntities {
     this._mixers = [];
     this._mixerEntries = [];
 
+    const disposedSkeletons = new Set<THREE.Skeleton>();
+    this.group.traverse((obj: any) => {
+      if (obj?.isSkinnedMesh && obj.skeleton && !disposedSkeletons.has(obj.skeleton)) {
+        disposedSkeletons.add(obj.skeleton);
+        obj.skeleton.dispose?.();
+      }
+    });
+
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
     }

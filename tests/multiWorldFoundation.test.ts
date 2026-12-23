@@ -212,6 +212,51 @@ describe('Phase 0 Multi-World Foundation', () => {
     expect(geoDisposes).toBe(1);
   });
 
+  test('AssetVault releaseGltf disposes embedded material textures while protecting vault-owned textures', async () => {
+    const vault = new AssetVault();
+    let ownedDisposes = 0;
+    let embeddedDisposes = 0;
+    const makeTrackedTex = (onDispose: () => void) => {
+      const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+      const origDispose = t.dispose.bind(t);
+      t.dispose = () => {
+        onDispose();
+        origDispose();
+      };
+      return t;
+    };
+
+    const ownedTex = makeTrackedTex(() => {
+      ownedDisposes += 1;
+    });
+    const fakeTexLoader = {
+      load(_url: string, onLoad: (t: THREE.Texture) => void) {
+        queueMicrotask(() => onLoad(ownedTex));
+      },
+    } as unknown as THREE.TextureLoader;
+    const ownedRes = await vault.acquireTexture(fakeTexLoader, './textures/shared.webp');
+
+    const embeddedMap = makeTrackedTex(() => {
+      embeddedDisposes += 1;
+    });
+    const fakeGltfLoader = {
+      async loadAsync() {
+        const grp = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ map: embeddedMap, normalMap: ownedRes.texture });
+        grp.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat));
+        return { scene: grp, animations: [] };
+      },
+    } as any;
+
+    await vault.acquireGltf(fakeGltfLoader, './models/world/prop.glb');
+    vault.releaseGltf('./models/world/prop.glb');
+    expect(embeddedDisposes).toBe(1);
+    expect(ownedDisposes).toBe(0);
+
+    vault.releaseTexture(ownedRes.key);
+    expect(ownedDisposes).toBe(1);
+  });
+
   test('BiomeThemeRegistry & SurfacePhysics cover all worlds and keep World 1 physics exact', () => {
     expect(VALID_BIOME_IDS.length).toBe(7);
     expect(STUDIO_BIOME_LIST.length).toBe(7);

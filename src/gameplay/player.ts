@@ -207,6 +207,9 @@ const TWIRL_SQUASH_VEC = new THREE.Vector3(1.10, 0.92, 1.10);
 const VICTORY_BOUNCE_VEC = new THREE.Vector3(1, 1, 1);
 const TEETER_SQUASH_VEC = new THREE.Vector3(1, 1, 1);
 const IDLE_BREATHE_VEC = new THREE.Vector3(1, 1, 1);
+const TRAIL_WONDER_MAGENTA = new THREE.Color(0xf26bff);
+const TRAIL_WONDER_GOLD = new THREE.Color(0xffe164);
+const _trailSegColorTmp = new THREE.Color();
 const MORPH_KEYS = [
   'EyeHappyArc',
   'EyeSurprised',
@@ -3430,15 +3433,15 @@ export class MangoPlayer {
       this._trailColorCur.setHex(0xffc84a);
     } else if (wonderActive) {
       const cyc = 0.5 + 0.5 * Math.sin(this._animTime * 4.2);
-      this._trailColorCur.setHex(0x42f5ff).lerp(new THREE.Color(0xf26bff), cyc);
+      this._trailColorCur.setHex(0x42f5ff).lerp(TRAIL_WONDER_MAGENTA, cyc);
     } else {
       this._trailColorCur.setHex(this._jumpTrailColor || 0xffe46e);
     }
 
     const baseHalfW = diving ? 0.22 : acrobatic ? 0.16 : 0.13;
     const invN = 1 / Math.max(1, n - 1);
-    const wonderSecond = new THREE.Color(0xffe164);
-    const segColor = new THREE.Color();
+    const wonderSecond = TRAIL_WONDER_GOLD;
+    const segColor = _trailSegColorTmp;
 
     for (let i = 0; i < n; i++) {
       const p = this._trailPoints[i];
