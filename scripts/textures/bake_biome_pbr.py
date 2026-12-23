@@ -613,11 +613,116 @@ def bake_obsidian_keep() -> None:
         print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
 
 
+def bake_frostbite_glacier() -> None:
+    print("[bake] World 6 — Frostbite Glacier (wind-sculpted snowdrift cap + crystalline blue-slate cliff)")
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    u_grid = xx / float(SIZE)
+    v_grid = yy / float(SIZE)
+
+    # 1. Pillowy wind-sculpted snowdrifts with soft ice-glaze ripples (512x512 seamless)
+    drift_macro = _periodic_fbm(SIZE, 6101, ((26.0, 0.56), (11.0, 0.30), (4.5, 0.14)))
+    drift_ridge = np.sin((v_grid * 6.0 + (drift_macro - 0.5) * 0.85) * 2.0 * np.pi) * 0.5 + 0.5
+    sparkle_fine = _periodic_fbm(SIZE, 6107, ((1.2, 0.55), (3.0, 0.30), (8.0, 0.15)))
+    glaze_mask = _smoothstep(0.56, 0.88, _periodic_fbm(SIZE, 6113, ((18.0, 0.60), (7.5, 0.40))))
+
+    snow_h = np.clip(0.58 * drift_macro + 0.28 * drift_ridge + 0.14 * sparkle_fine, 0.0, 1.0)
+    sh_lo, sh_hi = float(np.percentile(snow_h, 1.0)), float(np.percentile(snow_h, 99.0))
+    snow_hn = np.clip((snow_h - sh_lo) / max(sh_hi - sh_lo, 1e-6), 0.0, 1.0)
+
+    s_trough = _hex_to_rgb("#B6D6EC")
+    s_mid = _hex_to_rgb("#E2F2FC")
+    s_crest = _hex_to_rgb("#F6FBFF")
+    s_ice = _hex_to_rgb("#9EE2F8")
+
+    s_alb = _lerp_rgb(s_trough, s_mid, _smoothstep(0.14, 0.60, snow_hn))
+    s_alb = _lerp_rgb(s_alb, s_crest, _smoothstep(0.58, 0.94, snow_hn))
+    s_alb = _lerp_rgb(s_alb, s_ice, glaze_mask * 0.26 * (1.0 - _smoothstep(0.75, 0.98, snow_hn)))
+    s_alb *= (0.97 + 0.06 * sparkle_fine)[..., None]
+    s_alb = np.clip(s_alb, 0.0, 1.0)
+
+    s_nrm = _height_to_opengl_normal(snow_hn, strength=3.4)
+    # Roughness 0.42..0.72 with smoother translucent ice-glaze sheen patches
+    s_rough = np.clip(0.70 - 0.16 * snow_hn - 0.16 * glaze_mask + 0.05 * (sparkle_fine - 0.5), 0.42, 0.72)
+
+    for name, arr, q, m in [
+        ("glacier_snow_albedo.webp", s_alb, 82, "RGB"),
+        ("glacier_snow_normal.webp", s_nrm, 92, "RGB"),
+        ("glacier_snow_rough.webp", s_rough, 78, "L"),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode=m)
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+    # 2. Clean sculpted faceted blue-slate rock plates (periodic toroidal Voronoi) + sparse turquoise crystal veins
+    rng_v = np.random.default_rng(6219)
+    n_sites = 18
+    sx = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    sy = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    site_tone = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    site_has_vein = (rng_v.uniform(0.0, 1.0, n_sites) > 0.62)
+
+    warp_u = (_periodic_fbm(SIZE, 6201, ((14.0, 0.7), (5.0, 0.3))) - 0.5) * 0.06
+    warp_v = (_periodic_fbm(SIZE, 6203, ((14.0, 0.7), (5.0, 0.3))) - 0.5) * 0.06
+    ug = (u_grid + warp_u) % 1.0
+    vg = (v_grid + warp_v) % 1.0
+
+    d1 = np.full((SIZE, SIZE), 10.0, dtype=np.float32)
+    d2 = np.full((SIZE, SIZE), 10.0, dtype=np.float32)
+    id1 = np.zeros((SIZE, SIZE), dtype=np.int32)
+    for idx in range(n_sites):
+        dx = np.abs(ug - sx[idx])
+        dx = np.minimum(dx, 1.0 - dx)
+        dy = np.abs(vg - sy[idx])
+        dy = np.minimum(dy, 1.0 - dy) * 1.65
+        dist = np.sqrt(dx * dx + dy * dy)
+        closer = dist < d1
+        d2 = np.where(closer, d1, np.minimum(d2, dist))
+        d1 = np.where(closer, dist, d1)
+        id1 = np.where(closer, idx, id1)
+
+    edge_dist = d2 - d1
+    plate_bevel = _smoothstep(0.004, 0.11, edge_dist) ** 0.52
+    plate_tone = site_tone[id1]
+    subtle_grain = _periodic_fbm(SIZE, 6209, ((4.0, 0.6), (1.8, 0.4)))
+
+    cliff_h = np.clip(plate_bevel * (0.68 + 0.24 * plate_tone) + 0.08 * (subtle_grain - 0.5), 0.0, 1.0)
+    ch_lo, ch_hi = float(np.percentile(cliff_h, 1.0)), float(np.percentile(cliff_h, 99.0))
+    cliff_hn = np.clip((cliff_h - ch_lo) / max(ch_hi - ch_lo, 1e-6), 0.0, 1.0)
+
+    # Sparse crisp glowing turquoise crystal seams tucked along select plate edges
+    vein_pick = site_has_vein[id1].astype(np.float32)
+    vein_mask = (1.0 - _smoothstep(0.003, 0.022, edge_dist)) * vein_pick
+    vein_core = (1.0 - _smoothstep(0.001, 0.009, edge_dist)) * vein_pick
+
+    r_crev = _hex_to_rgb("#567494")
+    r_mid = _hex_to_rgb("#6F90AE")
+    r_edge = _hex_to_rgb("#96B8D6")
+    r_vein = _hex_to_rgb("#5CE6FF")
+    r_core = _hex_to_rgb("#C4FAFF")
+
+    c_alb = _lerp_rgb(r_crev, r_mid, _smoothstep(0.10, 0.52, cliff_hn))
+    c_alb = _lerp_rgb(c_alb, r_edge, _smoothstep(0.56, 0.94, cliff_hn))
+    c_alb = _lerp_rgb(c_alb, r_vein, vein_mask * 0.76)
+    c_alb = _lerp_rgb(c_alb, r_core, vein_core * 0.88)
+    c_alb *= (0.96 + 0.08 * subtle_grain)[..., None]
+    c_alb = np.clip(c_alb, 0.0, 1.0)
+
+    c_nrm = _height_to_opengl_normal(np.clip(cliff_hn - 0.12 * (1.0 - plate_bevel), 0.0, 1.0), strength=4.8)
+    for name, arr, q in [
+        ("glacier_cliff_albedo.webp", c_alb, 82),
+        ("glacier_cliff_normal.webp", c_nrm, 92),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+
 BIOMES: Dict[str, callable] = {
     "canopy_glade": bake_canopy_glade,
     "magma_basalt": bake_magma_basalt,
     "cloudspire_skyway": bake_cloudspire_skyway,
     "obsidian_keep": bake_obsidian_keep,
+    "frostbite_glacier": bake_frostbite_glacier,
 }
 
 

@@ -1216,6 +1216,7 @@ export class ParticleSystem {
   setBiomeTheme(theme?: { id?: string; atmosphere?: { moteColors?: readonly number[]; moteKind?: string } } | null) {
     const isLavaBiome = theme?.id === 'magma_basalt' || theme?.id === 'obsidian_keep';
     const isSkywayBiome = theme?.id === 'cloudspire_skyway';
+    const isGlacierBiome = theme?.id === 'frostbite_glacier';
     if (this._splashMat) {
       if (isLavaBiome) {
         this._splashMat.emissive.setHex(0xff6814);
@@ -1223,13 +1224,16 @@ export class ParticleSystem {
       } else if (isSkywayBiome) {
         this._splashMat.emissive.setHex(0xc8e8ff);
         this._splashMat.color.setHex(0xffffff);
+      } else if (isGlacierBiome) {
+        this._splashMat.emissive.setHex(0x6ce8ff);
+        this._splashMat.color.setHex(0xffffff);
       } else {
         this._splashMat.emissive.setHex(0x169ee0);
         this._splashMat.color.setHex(0xffffff);
       }
     }
     if (this._splashMesh?.instanceColor) {
-      const colHex = isLavaBiome ? 0xff9420 : isSkywayBiome ? 0xffffff : 0x6be8ff;
+      const colHex = isLavaBiome ? 0xff9420 : isSkywayBiome ? 0xffffff : isGlacierBiome ? 0x9ceeff : 0x6be8ff;
       _tmpColor.setHex(colHex);
       for (let i = 0; i < SPLASH_POOL_SIZE; i++) {
         if (!this._splashPool[i]?.active) {

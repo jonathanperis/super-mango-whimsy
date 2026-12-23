@@ -83,6 +83,18 @@ import {
   type ObsidianProtoPair,
 } from './biomes/obsidianKeep';
 import {
+  buildFrostedPineProto,
+  buildGlacierAuroraRibbonMesh,
+  buildGlacierAxeArchProto,
+  buildGlacierCrystalClusterProto,
+  buildGlacierIceFloeProto,
+  buildGlacierIcicleClusterProto,
+  buildGlacierPeakProto,
+  buildGlacierRuneArchProto,
+  enqueueFrostbiteGlacierBackdrop,
+  type GlacierProtoPair,
+} from './biomes/frostbiteGlacier';
+import {
   FRONT_LANE_Z,
   isTerracePlatform,
   LADDER_FRONT_Z,
@@ -256,6 +268,11 @@ interface ClayTextures {
   castleBrickRough?: THREE.Texture | null;
   castleCapAlbedo?: THREE.Texture | null;
   castleCapNormal?: THREE.Texture | null;
+  glacierSnowAlbedo?: THREE.Texture | null;
+  glacierSnowNormal?: THREE.Texture | null;
+  glacierSnowRough?: THREE.Texture | null;
+  glacierCliffAlbedo?: THREE.Texture | null;
+  glacierCliffNormal?: THREE.Texture | null;
 }
 
 interface Disposable {
@@ -333,7 +350,8 @@ async function loadClayTextures(
   needsLeafPbr = false,
   needsLavaCrustPbr = false,
   needsCloudPbr = false,
-  needsCastlePbr = false
+  needsCastlePbr = false,
+  needsGlacierPbr = false
 ): Promise<{
   textures: ClayTextures;
   acquiredKeys: string[];
@@ -481,6 +499,27 @@ async function loadClayTextures(
       grabTex('textures/castle_cap_normal.webp', { repeatX: 1.25, repeatY: 1.25 }),
     ]);
   }
+  const loadGlacierKit = biomeId === 'frostbite_glacier' || needsGlacierPbr;
+  let glacierSnowAlbedo: THREE.Texture | null = null;
+  let glacierSnowNormal: THREE.Texture | null = null;
+  let glacierSnowRough: THREE.Texture | null = null;
+  let glacierCliffAlbedo: THREE.Texture | null = null;
+  let glacierCliffNormal: THREE.Texture | null = null;
+  if (loadGlacierKit) {
+    [
+      glacierSnowAlbedo,
+      glacierSnowNormal,
+      glacierSnowRough,
+      glacierCliffAlbedo,
+      glacierCliffNormal,
+    ] = await Promise.all([
+      grabTex('textures/glacier_snow_albedo.webp', { repeatX: 1.4, repeatY: 1.4, srgb: true }),
+      grabTex('textures/glacier_snow_normal.webp', { repeatX: 1.4, repeatY: 1.4 }),
+      grabTex('textures/glacier_snow_rough.webp', { repeatX: 1.4, repeatY: 1.4 }),
+      grabTex('textures/glacier_cliff_albedo.webp', { repeatX: 1.15, repeatY: 1.25, srgb: true }),
+      grabTex('textures/glacier_cliff_normal.webp', { repeatX: 1.15, repeatY: 1.25 }),
+    ]);
+  }
   return {
     acquiredKeys,
     textures: {
@@ -533,6 +572,11 @@ async function loadClayTextures(
       castleBrickRough,
       castleCapAlbedo,
       castleCapNormal,
+      glacierSnowAlbedo,
+      glacierSnowNormal,
+      glacierSnowRough,
+      glacierCliffAlbedo,
+      glacierCliffNormal,
     },
   };
 }
@@ -2798,7 +2842,7 @@ interface SculptedTurfSpec {
   worldW3d: number;
   valleyBlend?: number;
   localOriginY?: number;
-  capStyle?: 'turf' | 'leaf_scallop' | 'basalt_slab' | 'castle_capstone';
+  capStyle?: 'turf' | 'leaf_scallop' | 'basalt_slab' | 'castle_capstone' | 'snow_cap';
 }
 
 function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
@@ -2824,6 +2868,7 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
   const isLeafScallop = capStyle === 'leaf_scallop';
   const isBasaltSlab = capStyle === 'basalt_slab';
   const isCastleCapstone = capStyle === 'castle_capstone';
+  const isSnowCap = capStyle === 'snow_cap';
 
   const cx = (x0 + x1) * 0.5;
   const hx = Math.max(0.24, (x1 - x0) * 0.5 + overhangX);
@@ -2838,8 +2883,22 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
     ? [0.0, 0.0, 0.0, 0.025, 0.095, 0.098, 0.088, 0.015, -0.090]
     : isBasaltSlab
       ? [0.0, 0.0, 0.0, 0.03, 0.105, 0.115, 0.072, -0.025, -0.115]
-      : [0.0, 0.0, 0.0, 0.0, 0.038, 0.056, 0.040, 0.006, -0.072];
-  const ringRgb: Array<[number, number, number]> = isCastleCapstone
+      : isSnowCap
+        ? [0.0, 0.0, 0.0, 0.015, 0.062, 0.072, 0.048, 0.004, -0.075]
+        : [0.0, 0.0, 0.0, 0.0, 0.038, 0.056, 0.040, 0.006, -0.072];
+  const ringRgb: Array<[number, number, number]> = isSnowCap
+    ? [
+        [1.00, 1.00, 1.00],
+        [0.98, 0.99, 1.00],
+        [0.95, 0.98, 1.00],
+        [0.88, 0.95, 1.00],
+        [0.80, 0.91, 0.99],
+        [0.70, 0.86, 0.98],
+        [0.58, 0.78, 0.95],
+        [0.48, 0.70, 0.90],
+        [0.36, 0.58, 0.82],
+      ]
+    : isCastleCapstone
     ? [
         [0.96, 0.98, 1.00],
         [0.92, 0.95, 0.99],
@@ -2963,7 +3022,7 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
       uvs[vIdx * 2 + 1] = wzP * 0.42;
 
       tmpCol.setRGB(baseR, baseG, baseB);
-      if (phaseProfile) {
+      if (phaseProfile && !isSnowCap) {
         sampleActColorAtX(phaseProfile, 'turf', wxP, worldW3d, tmpAct);
         tmpCol.multiply(tmpAct);
       }
@@ -3445,7 +3504,8 @@ function createOrganicGrassMaterial(
   const isCustomBiome = Boolean(biomeTheme && biomeTheme.id !== 'sunpetal_meadow');
   const useBasaltCap = biomeTheme?.id === 'magma_basalt' && Boolean(textures.basaltCapAlbedo);
   const useCastleCap = !useBasaltCap && biomeTheme?.id === 'obsidian_keep' && Boolean(textures.castleCapAlbedo);
-  const useStoneCap = useBasaltCap || useCastleCap;
+  const useGlacierSnow = !useBasaltCap && !useCastleCap && biomeTheme?.id === 'frostbite_glacier' && Boolean(textures.glacierSnowAlbedo);
+  const useStoneCap = useBasaltCap || useCastleCap || useGlacierSnow;
   const useCanopyLeaf =
     !useStoneCap &&
     (biomeTheme?.id === 'canopy_glade' || forceLeafPbr) &&
@@ -3454,23 +3514,29 @@ function createOrganicGrassMaterial(
     ? textures.basaltCapAlbedo!
     : useCastleCap
       ? textures.castleCapAlbedo!
-      : useCanopyLeaf
-        ? textures.canopyLeafAlbedo!
-        : textures.grassTurfAlbedo;
+      : useGlacierSnow
+        ? textures.glacierSnowAlbedo!
+        : useCanopyLeaf
+          ? textures.canopyLeafAlbedo!
+          : textures.grassTurfAlbedo;
   const surfNormal = useBasaltCap
     ? textures.basaltCapNormal || textures.clayNormal
     : useCastleCap
       ? textures.castleCapNormal || textures.clayNormal
-      : useCanopyLeaf
-        ? textures.canopyLeafNormal || textures.grassTurfNormal || textures.clayNormal
-        : textures.grassTurfNormal || textures.clayNormal;
+      : useGlacierSnow
+        ? textures.glacierSnowNormal || textures.clayNormal
+        : useCanopyLeaf
+          ? textures.canopyLeafNormal || textures.grassTurfNormal || textures.clayNormal
+          : textures.grassTurfNormal || textures.clayNormal;
   const surfRough = useBasaltCap
     ? textures.basaltCapRough
     : useCastleCap
       ? null
-      : useCanopyLeaf
-        ? textures.canopyLeafRough
-        : textures.grassTurfRough;
+      : useGlacierSnow
+        ? textures.glacierSnowRough
+        : useCanopyLeaf
+          ? textures.canopyLeafRough
+          : textures.grassTurfRough;
   const hasTurfMap = Boolean(surfAlbedo);
   const mat = new THREE.MeshLambertMaterial({
     color: new THREE.Color(
@@ -3479,18 +3545,20 @@ function createOrganicGrassMaterial(
           ? '#F6ECE4'
           : useCastleCap
             ? '#EDF3FC'
-            : useCanopyLeaf
-              ? '#EEFFE4'
-              : isCustomBiome
-                ? biomeTheme!.turfTint
-                : '#EEFFE0'
+            : useGlacierSnow
+              ? '#F4FAFF'
+              : useCanopyLeaf
+                ? '#EEFFE4'
+                : isCustomBiome
+                  ? biomeTheme!.turfTint
+                  : '#EEFFE0'
         : '#6EC034'
     ),
     map: surfAlbedo || getSharedWhiteClayMap(),
     normalMap: surfNormal || getSharedFlatNormalMap(),
     normalScale: new THREE.Vector2(
-      useStoneCap ? 0.88 : useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42,
-      useStoneCap ? 0.88 : useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42
+      useGlacierSnow ? 0.56 : useStoneCap ? 0.88 : useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42,
+      useGlacierSnow ? 0.56 : useStoneCap ? 0.88 : useCanopyLeaf ? 0.82 : hasTurfMap ? 0.52 : 0.42
     ),
     vertexColors: true,
     side: THREE.FrontSide,
@@ -3500,19 +3568,19 @@ function createOrganicGrassMaterial(
   }
   applyStylizedClayShading(mat, {
     mode: useStoneCap ? 'terracotta' : 'grass',
-    wrap: 0.34,
-    shadowTint: useBasaltCap ? '#5A2C24' : useCastleCap ? '#263452' : '#55C4E8',
+    wrap: useGlacierSnow ? 0.54 : 0.34,
+    shadowTint: useBasaltCap ? '#5A2C24' : useCastleCap ? '#263452' : useGlacierSnow ? '#5B88B4' : '#55C4E8',
     shadowTintStrength: useCastleCap ? 0.12 : 0.16,
-    rimColor: useBasaltCap ? '#FFB462' : useCastleCap ? '#DCE8FF' : useCanopyLeaf ? '#E8FF9A' : '#D6F57E',
-    coolRimColor: useBasaltCap ? '#FF7D36' : useCastleCap ? '#98B4E0' : '#7ADCA8',
-    rimStrength: useStoneCap ? 0.24 : useCanopyLeaf ? 0.18 : 0.14,
+    rimColor: useBasaltCap ? '#FFB462' : useCastleCap ? '#DCE8FF' : useGlacierSnow ? '#FFFFFF' : useCanopyLeaf ? '#E8FF9A' : '#D6F57E',
+    coolRimColor: useBasaltCap ? '#FF7D36' : useCastleCap ? '#98B4E0' : useGlacierSnow ? '#8AE8FF' : '#7ADCA8',
+    rimStrength: useGlacierSnow ? 0.30 : useStoneCap ? 0.24 : useCanopyLeaf ? 0.18 : 0.14,
     rimPower: 2.8,
     bottomBounceColor: isCustomBiome ? biomeTheme!.bottomBounceColor : '#66C84E',
-    bottomBounceStrength: useCastleCap ? 0.24 : useBasaltCap ? 0.14 : 0.05,
-    envFill: useCastleCap ? 0.56 : useBasaltCap ? 0.42 : 0.34,
-    specStrength: useStoneCap ? 0.15 : useCanopyLeaf ? 0.065 : 0.04,
+    bottomBounceStrength: useCastleCap || useGlacierSnow ? 0.24 : useBasaltCap ? 0.14 : 0.05,
+    envFill: useCastleCap || useGlacierSnow ? 0.56 : useBasaltCap ? 0.42 : 0.34,
+    specStrength: useGlacierSnow ? 0.16 : useStoneCap ? 0.15 : useCanopyLeaf ? 0.065 : 0.04,
     specSharpness: useStoneCap ? 0.46 : 0.28,
-    bevelSpec: useStoneCap ? 0.68 : 0.22,
+    bevelSpec: useGlacierSnow ? 0.52 : useStoneCap ? 0.68 : 0.22,
     foliageSss: useStoneCap ? 0.0 : 1.0,
     velvetSheen: useStoneCap ? 0.0 : 0.76,
     turfTint: useStoneCap || useCanopyLeaf ? '#FFFFFF' : isCustomBiome ? biomeTheme!.turfTint : '#FFFFFF',
@@ -3535,28 +3603,33 @@ function createOrganicEarthMaterial(
   const useBasaltCliff = biomeTheme?.id === 'magma_basalt' && Boolean(textures.basaltCliffAlbedo);
   const useLimestoneCliff = biomeTheme?.id === 'cloudspire_skyway' && Boolean(textures.limestoneCliffAlbedo);
   const useCastleBrick = biomeTheme?.id === 'obsidian_keep' && Boolean(textures.castleBrickAlbedo);
+  const useGlacierCliff = biomeTheme?.id === 'frostbite_glacier' && Boolean(textures.glacierCliffAlbedo);
   const earthAlbedo = useBasaltCliff
     ? textures.basaltCliffAlbedo!
     : useLimestoneCliff
       ? textures.limestoneCliffAlbedo!
       : useCastleBrick
         ? textures.castleBrickAlbedo!
-        : textures.organicEarthAlbedo || textures.terracottaAlbedo;
+        : useGlacierCliff
+          ? textures.glacierCliffAlbedo!
+          : textures.organicEarthAlbedo || textures.terracottaAlbedo;
   const earthNormal = useBasaltCliff
     ? textures.basaltCliffNormal || textures.clayNormal
     : useLimestoneCliff
       ? textures.limestoneCliffNormal || textures.clayNormal
       : useCastleBrick
         ? textures.castleBrickNormal || textures.clayNormal
-        : textures.organicEarthNormal || textures.terracottaNormal || textures.clayNormal;
-  const earthRough = useBasaltCliff || useLimestoneCliff ? null : useCastleBrick ? textures.castleBrickRough : textures.organicEarthRough || textures.terracottaRough;
+        : useGlacierCliff
+          ? textures.glacierCliffNormal || textures.clayNormal
+          : textures.organicEarthNormal || textures.terracottaNormal || textures.clayNormal;
+  const earthRough = useBasaltCliff || useLimestoneCliff || useGlacierCliff ? null : useCastleBrick ? textures.castleBrickRough : textures.organicEarthRough || textures.terracottaRough;
   const mat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color(useBasaltCliff || useLimestoneCliff || useCastleBrick ? '#FFFFFF' : earthAlbedo ? '#FFF8F0' : '#D48A56'),
+    color: new THREE.Color(useBasaltCliff || useLimestoneCliff || useCastleBrick || useGlacierCliff ? '#FFFFFF' : earthAlbedo ? '#FFF8F0' : '#D48A56'),
     map: earthAlbedo || getSharedWhiteClayMap(),
     normalMap: earthNormal || getSharedFlatNormalMap(),
     normalScale: new THREE.Vector2(
-      useBasaltCliff ? 0.85 : useCastleBrick ? 0.72 : useLimestoneCliff ? 0.72 : earthAlbedo ? 0.58 : 0.34,
-      useBasaltCliff ? 0.85 : useCastleBrick ? 0.72 : useLimestoneCliff ? 0.72 : earthAlbedo ? 0.58 : 0.34
+      useBasaltCliff ? 0.85 : useCastleBrick || useLimestoneCliff || useGlacierCliff ? 0.72 : earthAlbedo ? 0.58 : 0.34,
+      useBasaltCliff ? 0.85 : useCastleBrick || useLimestoneCliff || useGlacierCliff ? 0.72 : earthAlbedo ? 0.58 : 0.34
     ),
     vertexColors: true,
     side: THREE.FrontSide,
@@ -3571,16 +3644,16 @@ function createOrganicEarthMaterial(
   }
   applyStylizedClayShading(mat, {
     mode: 'terracotta',
-    wrap: useCastleBrick ? 0.48 : 0.32,
-    shadowTint: useBasaltCliff ? '#5E2B22' : useCastleBrick ? '#324268' : useLimestoneCliff ? '#7A9EC4' : '#64B2EC',
-    shadowTintStrength: useBasaltCliff ? 0.24 : useCastleBrick ? 0.14 : useLimestoneCliff ? 0.20 : 0.18,
-    rimColor: useBasaltCliff ? '#FFA254' : useCastleBrick ? '#B8CEF5' : useLimestoneCliff ? '#FFFDF0' : '#FFE8B8',
-    coolRimColor: useBasaltCliff ? '#FF6A28' : useCastleBrick ? '#8CA8DA' : useLimestoneCliff ? '#A6D8FA' : '#8ED0FF',
-    rimStrength: useBasaltCliff ? 0.28 : useCastleBrick ? 0.30 : useLimestoneCliff ? 0.24 : 0.21,
+    wrap: useCastleBrick ? 0.48 : useGlacierCliff ? 0.46 : 0.32,
+    shadowTint: useBasaltCliff ? '#5E2B22' : useCastleBrick ? '#324268' : useGlacierCliff ? '#3A5E88' : useLimestoneCliff ? '#7A9EC4' : '#64B2EC',
+    shadowTintStrength: useBasaltCliff ? 0.24 : useCastleBrick ? 0.14 : useGlacierCliff ? 0.18 : useLimestoneCliff ? 0.20 : 0.18,
+    rimColor: useBasaltCliff ? '#FFA254' : useCastleBrick ? '#B8CEF5' : useGlacierCliff ? '#B8ECFF' : useLimestoneCliff ? '#FFFDF0' : '#FFE8B8',
+    coolRimColor: useBasaltCliff ? '#FF6A28' : useCastleBrick ? '#8CA8DA' : useGlacierCliff ? '#74D8FF' : useLimestoneCliff ? '#A6D8FA' : '#8ED0FF',
+    rimStrength: useBasaltCliff ? 0.28 : useCastleBrick ? 0.30 : useGlacierCliff ? 0.28 : useLimestoneCliff ? 0.24 : 0.21,
     rimPower: 2.9,
     bottomBounceColor: useLimestoneCliff ? '#A8DCFA' : isCustomBiome ? biomeTheme!.bottomBounceColor : '#C87E4E',
-    bottomBounceStrength: useBasaltCliff ? 0.16 : useCastleBrick ? 0.46 : useLimestoneCliff ? 0.12 : 0.06,
-    envFill: useCastleBrick ? 0.80 : 0.56,
+    bottomBounceStrength: useBasaltCliff ? 0.16 : useCastleBrick ? 0.46 : useGlacierCliff ? 0.34 : useLimestoneCliff ? 0.12 : 0.06,
+    envFill: useCastleBrick ? 0.80 : useGlacierCliff ? 0.72 : 0.56,
     specStrength: 0.075,
     specSharpness: 0.42,
     bevelSpec: 1.0,
@@ -4164,7 +4237,7 @@ function enqueueSurfaceProps(
   };
 
   // Volcanic surface dressing: obsidian amethyst crystals, scorched grass tufts, charred stumps & pebbles (no meadow greenery!)
-  if (phaseProfile?.biomeId === 'obsidian_keep') {
+  if (phaseProfile?.biomeId === 'obsidian_keep' || phaseProfile?.biomeId === 'frostbite_glacier') {
     return;
   }
   if (phaseProfile?.biomeId === 'magma_basalt') {
@@ -4367,6 +4440,7 @@ function enqueueCuratedHeroProps(
     phaseProfile?.biomeId !== 'magma_basalt' &&
     phaseProfile?.biomeId !== 'cloudspire_skyway' &&
     phaseProfile?.biomeId !== 'obsidian_keep' &&
+    phaseProfile?.biomeId !== 'frostbite_glacier' &&
     Array.isArray(level?.platforms)
   ) {
     for (let i = 0; i < level.platforms.length; i++) {
@@ -4409,7 +4483,7 @@ function enqueueCuratedHeroProps(
   // Charming wooden signpost landmark welcoming players into Act 1 Sunpetal Meadow
   // Seated cleanly BEHIND Mango's spawn (wx(54), Z = -0.62) so zero overlap with coins, fences, or Mango!
   const signX = wx(54);
-  if (phaseProfile?.biomeId !== 'magma_basalt' && phaseProfile?.biomeId !== 'obsidian_keep' && models.signpost && maxX > 3.5) {
+  if (phaseProfile?.biomeId !== 'magma_basalt' && phaseProfile?.biomeId !== 'obsidian_keep' && phaseProfile?.biomeId !== 'frostbite_glacier' && models.signpost && maxX > 3.5) {
     batcher.add('signpost', composeMatrix(signX, floorTopY, -0.62, 0, 0.26, 0, 1.0, 1.0, 1.0), {
       castShadow: false,
       receiveShadow: true,
@@ -4433,6 +4507,7 @@ function enqueueCuratedHeroProps(
     phaseProfile?.biomeId !== 'magma_basalt' &&
     phaseProfile?.biomeId !== 'cloudspire_skyway' &&
     phaseProfile?.biomeId !== 'obsidian_keep' &&
+    phaseProfile?.biomeId !== 'frostbite_glacier' &&
     models.story_crate &&
     models.story_barrel &&
     models.story_lantern &&
@@ -6700,7 +6775,8 @@ function buildWildlifeAndSetpieces(
     phaseProfile?.biomeId !== 'canopy_glade' &&
     phaseProfile?.biomeId !== 'magma_basalt' &&
     phaseProfile?.biomeId !== 'cloudspire_skyway' &&
-    phaseProfile?.biomeId !== 'obsidian_keep'
+    phaseProfile?.biomeId !== 'obsidian_keep' &&
+    phaseProfile?.biomeId !== 'frostbite_glacier'
   ) {
     const anchoredXs = selectWaterwheelGapXs(gapIntervals, worldW3d, phaseProfile);
     const wheelXs =
@@ -6760,6 +6836,7 @@ function buildWildlifeAndSetpieces(
     phaseProfile?.biomeId !== 'magma_basalt' &&
     phaseProfile?.biomeId !== 'cloudspire_skyway' &&
     phaseProfile?.biomeId !== 'obsidian_keep' &&
+    phaseProfile?.biomeId !== 'frostbite_glacier' &&
     models.lilypad &&
     Array.isArray(gapIntervals) &&
     gapIntervals.length > 0
@@ -6964,6 +7041,51 @@ function enqueuePanoramicBackdrop(
       yCenter: 4.2,
       zMin: -9.0,
       zSpan: 5.2,
+    });
+    return;
+  }
+
+  if (phaseProfile?.biomeId === 'frostbite_glacier') {
+    enqueueFrostbiteGlacierBackdrop(batcher, worldW3d, composeMatrix);
+    const mistSpanW = worldW3d + 36.0;
+    const mistCenterX = worldW3d * 0.5;
+    const nearMist = createValleyMistPlane({
+      width: mistSpanW,
+      height: 6.4,
+      centerX: mistCenterX,
+      centerY: -1.45,
+      z: -9.6,
+      colorHex: phaseProfile.mistNear,
+      opacity: 0.20,
+      driftSpeed: 0.11,
+      tier: 'near',
+    });
+    const farMist = createValleyMistPlane({
+      width: mistSpanW + 12.0,
+      height: 8.8,
+      centerX: mistCenterX,
+      centerY: -0.2,
+      z: -16.8,
+      colorHex: phaseProfile.mistFar,
+      opacity: 0.26,
+      driftSpeed: 0.06,
+      tier: 'far',
+    });
+    parent.add(nearMist.mesh, farMist.mesh);
+    disposables.push(nearMist.geo, nearMist.mat, farMist.geo, farMist.mat);
+    mistMaterials.push(nearMist.mat, farMist.mat);
+
+    const aurora = buildGlacierAuroraRibbonMesh(worldW3d);
+    aurora.mesh.name = 'GlacierAuroraRibbon';
+    parent.add(aurora.mesh);
+    disposables.push(aurora.mesh.geometry, aurora.mesh.material as THREE.Material, aurora.texture);
+
+    createVolumetricSunShafts(parent, worldW3d, disposables, mistMaterials, {
+      colorHex: phaseProfile.sunShaft,
+      opacity: phaseProfile.sunShaftOpacity * 0.78,
+      yCenter: 4.4,
+      zMin: -10.0,
+      zSpan: 5.8,
     });
     return;
   }
@@ -7716,8 +7838,11 @@ export async function buildSandboxWorld(
   const needsCastlePbr =
     phaseProfile.biomeId === 'obsidian_keep' ||
     Boolean((level?.platforms || []).some((p) => p?.material === 'brick'));
+  const needsGlacierPbr =
+    phaseProfile.biomeId === 'frostbite_glacier' ||
+    Boolean((level?.platforms || []).some((p) => p?.material === 'ice' || p?.material === 'snow'));
   const [{ textures, acquiredKeys: acquiredTexKeys }, { models, animations, acquiredUrls: acquiredGltfUrls, vaultModelKeys }] = await Promise.all([
-    loadClayTextures(activeTexLoader, phaseProfile.biomeId, needsLeafPbr, needsLavaCrustPbr, needsCloudPbr, needsCastlePbr),
+    loadClayTextures(activeTexLoader, phaseProfile.biomeId, needsLeafPbr, needsLavaCrustPbr, needsCloudPbr, needsCastlePbr, needsGlacierPbr),
     loadWorldModels(activeGltfLoader, level),
   ]);
 
@@ -7905,6 +8030,7 @@ export async function buildSandboxWorld(
   const isCanopyBiomeGlobal = phaseProfile.biomeId === 'canopy_glade';
   const isSkywayBiome = phaseProfile.biomeId === 'cloudspire_skyway';
   const isObsidianBiome = phaseProfile.biomeId === 'obsidian_keep';
+  const isGlacierBiome = phaseProfile.biomeId === 'frostbite_glacier';
   if (isCanopyBiomeGlobal) {
     models.canopy_arch_tree = buildCanopyArchTreeProto(textures, windUniform);
     models.canopy_overstory_bough = buildCanopyOverstoryBoughProto(textures, windUniform);
@@ -7986,13 +8112,32 @@ export async function buildSandboxWorld(
     obsidianFlameProto = torchPair.flame;
     obsidianBannerProto = buildCastleBannerProto();
   }
+  if (isGlacierBiome) {
+    const wrapGlacierProto = (pair: GlacierProtoPair, name: string): THREE.Group => {
+      const grp = new THREE.Group();
+      grp.name = name;
+      const mesh = new THREE.Mesh(pair.geometry, pair.material);
+      mesh.userData.excludeFromAO = name === 'GlacierPeak' || name === 'GlacierIceFloe' || name === 'GlacierIcicle';
+      grp.add(mesh);
+      return grp;
+    };
+    models.glacier_peak = wrapGlacierProto(buildGlacierPeakProto(textures), 'GlacierPeak');
+    models.frosted_pine = wrapGlacierProto(buildFrostedPineProto(textures), 'FrostedPine');
+    models.glacier_crystal = wrapGlacierProto(buildGlacierCrystalClusterProto(), 'GlacierCrystal');
+    models.glacier_icicle = wrapGlacierProto(buildGlacierIcicleClusterProto(), 'GlacierIcicle');
+    models.glacier_ice_floe = wrapGlacierProto(buildGlacierIceFloeProto(), 'GlacierIceFloe');
+    models.glacier_rune_arch = wrapGlacierProto(buildGlacierRuneArchProto(textures), 'GlacierRuneArch');
+    models.glacier_axe_arch = wrapGlacierProto(buildGlacierAxeArchProto(textures), 'GlacierAxeArch');
+  }
   const archProtoKey = isMagmaBiome && models.basalt_rune_arch
     ? 'basalt_rune_arch'
     : isSkywayBiome && models.cloud_arch
       ? 'cloud_arch'
       : isObsidianBiome && models.iron_portcullis_arch
         ? 'iron_portcullis_arch'
-        : 'stone_arch';
+        : isGlacierBiome && models.glacier_rune_arch
+          ? 'glacier_rune_arch'
+          : 'stone_arch';
 
   const worldGroup = new THREE.Group();
   worldGroup.name = 'SandboxDioramaWorld';
@@ -8065,7 +8210,15 @@ export async function buildSandboxWorld(
               new THREE.Color('#1E2236'),
               new THREE.Color('#586280'),
             ]
-          : [
+          : isGlacierBiome
+            ? [
+                new THREE.Color('#7CA0C0'),
+                new THREE.Color('#5C7E9E'),
+                new THREE.Color('#A8CAE4'),
+                new THREE.Color('#4C6C8C'),
+                new THREE.Color('#CFE8FA'),
+              ]
+            : [
           new THREE.Color('#9A7D62'),
           new THREE.Color('#866D58'),
           new THREE.Color('#AA8E74'),
@@ -8116,13 +8269,15 @@ export async function buildSandboxWorld(
         phaseProfile,
         worldW3d,
         capStyle:
-          isObsidianBiome
-            ? 'castle_capstone'
-            : isMagmaBiome
-              ? 'basalt_slab'
-              : phaseProfile.biomeId === 'canopy_glade'
-                ? 'leaf_scallop'
-                : 'turf',
+          isGlacierBiome
+            ? 'snow_cap'
+            : isObsidianBiome
+              ? 'castle_capstone'
+              : isMagmaBiome
+                ? 'basalt_slab'
+                : phaseProfile.biomeId === 'canopy_glade'
+                  ? 'leaf_scallop'
+                  : 'turf',
       }),
       { castShadow: false, receiveShadow: true, localOriginY: 0 }
     );
@@ -8169,7 +8324,7 @@ export async function buildSandboxWorld(
     // Fluffy velvet micro-blade grass strictly seated over solid foreground floor spans (zero waterfall overhang, skipped in Volcanic & Obsidian Keep!)
     const gx0 = clamp(sx0, -3.6, worldW3d + 3.6) + 0.02;
     const gx1 = clamp(sx1, -3.6, worldW3d + 3.6) - 0.02;
-    if (!isMagmaBiome && !isObsidianBiome && gx1 - gx0 > 0.12) {
+    if (!isMagmaBiome && !isObsidianBiome && !isGlacierBiome && gx1 - gx0 > 0.12) {
       fluffyGrassSpans.push({
         x0: gx0,
         x1: gx1,
@@ -8327,6 +8482,30 @@ export async function buildSandboxWorld(
           }
           rx += 2.35 + hashUnit(spanSeed, ri, 73) * 1.55;
           ri++;
+        }
+      } else if (isGlacierBiome) {
+        // Sculpted hanging icicles tucked beneath overhanging front snowdrift lip + glowing cyan crystal outcrops
+        if (models.glacier_icicle) {
+          for (let ix = sx0 + 0.42; ix <= sx1 - 0.42; ix += 1.55) {
+            const hIc = hashUnit(spanSeed, Math.round(ix * 10), 611);
+            if (hIc < 0.25) continue;
+            const sc = 0.78 + hIc * 0.42;
+            batcher.add(
+              'glacier_icicle',
+              composeMatrix(ix, floorTopY - 0.18, floorCapOuterZ - 0.06, 0, (hIc - 0.5) * 0.28, 0, sc, sc, sc),
+              { castShadow: false, receiveShadow: false },
+            );
+          }
+        }
+        if (models.glacier_crystal && spanW >= 2.2) {
+          const cx = sx0 + spanW * 0.34;
+          const cy = -0.85;
+          const cz = floorFrontBaseZ + evalCliffBellyOffset(cx, cy, cliffTopRef, spanSeed, 'floor') + 0.02;
+          batcher.add(
+            'glacier_crystal',
+            composeMatrix(cx, cy, cz, 0.22, 0.35, -0.14, 1.08, 1.08, 1.08),
+            { castShadow: false, receiveShadow: true },
+          );
         }
       } else if (!isSkywayBiome && !isObsidianBiome) {
         const rootSlots = Math.max(1, Math.floor(spanW / 2.25));
@@ -8510,6 +8689,7 @@ export async function buildSandboxWorld(
         phaseProfile,
         worldW3d,
         valleyBlend,
+        capStyle: isGlacierBiome ? 'snow_cap' : undefined,
       }),
       { castShadow: false, receiveShadow: true, chunkWidth: BACKDROP_CHUNK_WIDTH }
     );
@@ -8564,7 +8744,7 @@ export async function buildSandboxWorld(
     sampleActColorAtX(phaseProfile, 'brick', x3, worldW3d);
 
   // Landmarks: Timber Mill A-Frame Gable & Log Piles behind Saw Terraces (1-2 / Act 2 / Saw Terraces)
-  if (!isSkywayBiome && !isObsidianBiome && Array.isArray(level?.platforms) && models.timber_mill_gable) {
+  if (!isSkywayBiome && !isObsidianBiome && !isGlacierBiome && Array.isArray(level?.platforms) && models.timber_mill_gable) {
     for (let pi = 0; pi < level.platforms.length; pi++) {
       const p = level.platforms[pi];
       if (!p) continue;
@@ -8605,7 +8785,7 @@ export async function buildSandboxWorld(
 
   // Whimsy Shrine Portal framing wonder_flower & wonder_seed across Twilight & Finale acts
   let framedWonderSeedWithPortal = false;
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && models.shrine_portal && level?.wonder_flower) {
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && models.shrine_portal && level?.wonder_flower) {
     const wfX = wx(Number(level.wonder_flower.x ?? 0) + 13);
     const wfY = wy(Number(level.wonder_flower.y ?? FLOOR_Y));
     const isNearFloor = wfY <= floorTopY + 0.45;
@@ -8624,7 +8804,7 @@ export async function buildSandboxWorld(
       tierAExclusions.push({ x0: wfX - 1.25, x1: wfX + 1.25 });
     }
   }
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && models.shrine_portal && level?.wonder_seed && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.0)) {
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && models.shrine_portal && level?.wonder_seed && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.0)) {
     const wsX = wx(Number(level.wonder_seed.x ?? 0) + 12);
     const wsM = composeMatrix(wsX, tierATopY + 0.28, -1.66, 0, 0, 0, 1.12, 1.12, 1.06);
     batcher.add('shrine_portal', wsM, {
@@ -8646,7 +8826,7 @@ export async function buildSandboxWorld(
 
   // Celebratory Stepped Stone Viaduct Arch Finale behind last_star + Stair Balusters
   let framedGoalWithViaduct = false;
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && models.viaduct_arch_finale && level?.last_star && isOnSolidTierASpan(wx(level.last_star.x + 16), 1.4)) {
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && models.viaduct_arch_finale && level?.last_star && isOnSolidTierASpan(wx(level.last_star.x + 16), 1.4)) {
     const goalX = wx(Number(level.last_star.x ?? 0) + 16);
     batcher.add('viaduct_arch_finale', composeMatrix(goalX, tierATopY + 0.34, -1.78, 0, -0.01, 0, 1.04, 1.04, 1.04), {
       color: actBrickCol(goalX),
@@ -8689,7 +8869,7 @@ export async function buildSandboxWorld(
       const cx = (x0 + x1) * 0.5;
       const topY = wy(platformTopY(th));
       tallSpires.push({ x0, x1, cx, topY });
-      if (!isObsidianBiome && models.spire_belfry && !isTerracePlatform(p)) {
+      if (!isObsidianBiome && !isGlacierBiome && models.spire_belfry && !isTerracePlatform(p)) {
         const belfryM = composeMatrix(cx, topY - 0.04, PILLAR_RENDER_Z_CENTER - 0.44, 0, 0, 0, 0.92, 0.92, 0.92);
         batcher.add('spire_belfry', belfryM, { color: actBrickCol(cx), castShadow: false, receiveShadow: true });
         if (models.spire_belfry_stone) {
@@ -8716,6 +8896,15 @@ export async function buildSandboxWorld(
         const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
         batcher.add(
           'castle_axe_arch',
+          composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
+          { castShadow: false, receiveShadow: true }
+        );
+        continue;
+      }
+      if (isGlacierBiome && models.glacier_axe_arch) {
+        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        batcher.add(
+          'glacier_axe_arch',
           composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
           { castShadow: false, receiveShadow: true }
         );
@@ -8752,14 +8941,14 @@ export async function buildSandboxWorld(
       const baseTerraceY = wy(platformTopY(2));
       const sy = Math.max(1.0, (topY - baseTerraceY + 0.08) / 1.78);
       batcher.add('spike_hanger', composeMatrix(cx, topY, -0.02, 0, 0, 0, 1.0, sy, 1.0), {
-        color: isObsidianBiome ? new THREE.Color('#4A5674') : actBrickCol(cx),
+        color: isObsidianBiome ? new THREE.Color('#4A5674') : isGlacierBiome ? new THREE.Color('#6284A6') : actBrickCol(cx),
         castShadow: false,
         receiveShadow: true,
       });
     }
   }
 
-  if (!isObsidianBiome && worldW3d >= 38) {
+  if (!isObsidianBiome && !isGlacierBiome && worldW3d >= 38) {
     // Act 1 — Cozy Sunpetal Meadow Entrance
     if (!isMagmaBiome && !isSkywayBiome && models.mushroom_red && isOnSolidTierASpan(wx(46), 0.35)) {
       batcher.add('mushroom_red', composeMatrix(wx(46), tierATopY + 0.004, -1.56, 0, 0.7, 0, 1.08, 1.08, 1.08), {
@@ -9031,6 +9220,31 @@ export async function buildSandboxWorld(
     );
   }
 
+  // World 6 Frostbite Glacier: Grand frosty rune arch anchored directly on the snow goal podium behind last_star
+  if (isGlacierBiome && level?.last_star && models.glacier_rune_arch) {
+    const goalPxX = Number(level.last_star.x ?? 0) + 16;
+    const goalX = wx(goalPxX);
+    let goalY = floorTopY;
+    for (const p of level?.platforms || []) {
+      if (!p || !isTerracePlatform(p)) continue;
+      const px0 = Number(p.x ?? 0);
+      const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+      if (goalPxX >= px0 - 16 && goalPxX <= px0 + pw + 16) {
+        const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+        goalY = Math.max(goalY, wy(platformTopY(th)));
+      }
+    }
+    batcher.add(
+      'glacier_rune_arch',
+      composeMatrix(goalX, goalY - 0.04, -0.62, 0, 0, 0, 1.02, 1.06, 1.0),
+      { color: _whiteColor, castShadow: false, receiveShadow: true },
+    );
+    if (models.frosted_pine) {
+      batcher.add('frosted_pine', composeMatrix(goalX - 2.05, floorTopY - 0.02, -1.78, 0, 0.35, 0, 0.96, 1.02, 0.96), { castShadow: false, receiveShadow: true });
+      batcher.add('frosted_pine', composeMatrix(goalX + 2.05, floorTopY - 0.02, -1.78, 0, 1.9, 0, 0.92, 0.98, 0.92), { castShadow: false, receiveShadow: true });
+    }
+  }
+
   const subtractNotches = (a0: number, a1: number): Array<{ a: number; b: number }> => {
     let segs = [{ a: a0, b: a1 }];
     for (const notch of gorgeNotchWindows) {
@@ -9069,7 +9283,7 @@ export async function buildSandboxWorld(
 
       // Tier A: Immediate rear grassy tabletop shelf overlapping cleanly beneath front floor lip
       enqueueRearTerraceLedge(rx0 + 0.08, rx1 - 0.08, tierATopY, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 1400 + i * 71 + ci * 19, 0.04);
-      if (!isMagmaBiome && rx1 - rx0 > 0.4) {
+      if (!isMagmaBiome && !isGlacierBiome && rx1 - rx0 > 0.4) {
         fluffyGrassSpans.push({
           x0: rx0 + 0.12,
           x1: rx1 - 0.12,
@@ -9096,6 +9310,25 @@ export async function buildSandboxWorld(
             });
           } else {
             batcher.add('scorched_tuft', composeMatrix(px, tierATopY - 0.01, pz, 0, hashUnit(1410 + i, s, 11) * Math.PI * 2, 0, ts, ts, ts), {
+              color: _whiteColor,
+              castShadow: false,
+              receiveShadow: true,
+            });
+          }
+          continue;
+        }
+        if (isGlacierBiome) {
+          const hG = hashUnit(1410 + i, s, 61);
+          if (hG > 0.56 && models.frosted_pine && !isExcludedTierA(px, 0.65)) {
+            const ps = 0.78 + hashUnit(1410 + i, s, 63) * 0.42;
+            batcher.add('frosted_pine', composeMatrix(px, tierATopY - 0.02, -1.84, 0, hG * Math.PI * 2, 0, ps, ps * 1.05, ps), {
+              color: _whiteColor,
+              castShadow: false,
+              receiveShadow: true,
+            });
+          } else if (hG > 0.28 && models.glacier_crystal) {
+            const cs = 0.68 + hashUnit(1410 + i, s, 65) * 0.42;
+            batcher.add('glacier_crystal', composeMatrix(px, tierATopY - 0.02, pz - 0.08, 0, hG * Math.PI * 2, 0, cs, cs, cs), {
               color: _whiteColor,
               castShadow: false,
               receiveShadow: true,
@@ -9134,7 +9367,7 @@ export async function buildSandboxWorld(
           });
         }
       }
-      if (!isMagmaBiome && !isSkywayBiome && models.wooden_fence && rw >= 3.2) {
+      if (!isMagmaBiome && !isSkywayBiome && !isGlacierBiome && models.wooden_fence && rw >= 3.2) {
         const fStart = rx0 + 0.85;
         const fCount = Math.min(3, Math.floor((rw - 1.5) / 1.0));
         for (let fi = 0; fi < fCount; fi++) {
@@ -9168,7 +9401,17 @@ export async function buildSandboxWorld(
         const tierBTopY = floorTopY - 0.56 - hashUnit(tSeed, 1, 3) * 0.42;
         const tierBZ = -2.58 - hashUnit(tSeed, 2, 5) * 0.46;
         enqueueRearTerraceLedge(sx0, sx1, tierBTopY, tierBZ, 0.90, tSeed, 0.08);
-        if (!isMagmaBiome && hashUnit(tSeed, 3, 7) > 0.42) {
+        if (isGlacierBiome) {
+          if (models.frosted_pine && hashUnit(tSeed, 3, 7) > 0.58) {
+            const pScale = 0.72 + hashUnit(tSeed, 4, 11) * 0.28;
+            const treeX = lerp(sx0 + 0.35, sx1 - 0.35, hashUnit(tSeed, 5, 13));
+            batcher.add(
+              'frosted_pine',
+              composeMatrix(treeX, tierBTopY + 0.004, tierBZ - 0.08, 0, hashUnit(tSeed, 6, 17) * Math.PI * 2, 0, pScale, pScale, pScale),
+              { castShadow: false, receiveShadow: false }
+            );
+          }
+        } else if (!isMagmaBiome && hashUnit(tSeed, 3, 7) > 0.42) {
           const pScale = 0.78 + hashUnit(tSeed, 4, 11) * 0.34;
           const tKey = models.tree_round_canopy && (i + j) % 2 === 0 ? 'tree_round_canopy' : 'pine_tree';
           const treeX = lerp(sx0 + 0.35, sx1 - 0.35, hashUnit(tSeed, 5, 13));
@@ -9251,7 +9494,7 @@ export async function buildSandboxWorld(
       if (models.ember_bedrock_glow) {
         batcher.add('ember_bedrock_glow', eMat, { castShadow: false, receiveShadow: false });
       }
-    } else if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && models.spillway_culvert) {
+    } else if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && models.spillway_culvert) {
       batcher.add(
         'spillway_culvert',
         composeMatrix(cx, WATER_SURFACE_Y, FLOOR_Z_CENTER, 0, 0, 0, w, 1.0, 1.0),
@@ -9260,7 +9503,7 @@ export async function buildSandboxWorld(
     }
 
     // Raised mossy waterfall rocks crowning curved cliff cheeks & gorge plunge (skipped in Volcanic molten lava & Obsidian Keep!)
-    if (isMagmaBiome || isObsidianBiome) {
+    if (isMagmaBiome || isObsidianBiome || isGlacierBiome) {
       for (const side of [-1, 1] as const) {
         const edgeX = side < 0 ? x0 - 0.12 : x1 + 0.12;
         for (let ci = 0; ci < 2; ci++) {
@@ -9272,7 +9515,9 @@ export async function buildSandboxWorld(
             c: new THREE.Color(
               isObsidianBiome
                 ? ci === 0 ? '#363E56' : '#22273B'
-                : ci === 0 ? '#4A424C' : '#322C36'
+                : isGlacierBiome
+                  ? ci === 0 ? '#9EC4E0' : '#5E84A4'
+                  : ci === 0 ? '#4A424C' : '#322C36'
             ),
           });
         }
@@ -9464,13 +9709,15 @@ export async function buildSandboxWorld(
         phaseProfile,
         worldW3d,
         capStyle:
-          isObsidianBiome || p.material === 'brick'
-            ? 'castle_capstone'
-            : isMagmaBiome || p.material === 'lava_crust'
-              ? 'basalt_slab'
-              : phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf'
-                ? 'leaf_scallop'
-                : 'turf',
+          isGlacierBiome || p.material === 'snow' || p.material === 'ice'
+            ? 'snow_cap'
+            : isObsidianBiome || p.material === 'brick'
+              ? 'castle_capstone'
+              : isMagmaBiome || p.material === 'lava_crust'
+                ? 'basalt_slab'
+                : phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf'
+                  ? 'leaf_scallop'
+                  : 'turf',
       }),
       { castShadow: true, receiveShadow: true }
     );
@@ -9516,8 +9763,8 @@ export async function buildSandboxWorld(
       contactAoSpecs,
     });
 
-    // Fluffy velvet micro-blade grass seated cleanly atop every solid elevated terrace & recessed pillar (skipped in Volcanic & Obsidian Keep!)
-    if (!isMagmaBiome && !isObsidianBiome) {
+    // Fluffy velvet micro-blade grass seated cleanly atop every solid elevated terrace & recessed pillar (skipped in Volcanic, Obsidian Keep & Frostbite Glacier!)
+    if (!isMagmaBiome && !isObsidianBiome && !isGlacierBiome) {
       fluffyGrassSpans.push({
         x0: platX0 + 0.01,
         x1: platX1 - 0.01,
@@ -9583,7 +9830,7 @@ export async function buildSandboxWorld(
         }
         // Branching tree roots descending beneath front overhanging terrace turf lip (toned down + creeping roots in Canopy Glade, skipped in Volcanic/Skyway/Obsidian!)
         const isCanopyPlat = phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf';
-        const rootCount = (isMagmaBiome || isSkywayBiome || isObsidianBiome) ? 0 : isCanopyPlat ? (tw >= 3 ? 2 : 1) : tw >= 3 ? 2 : 1;
+        const rootCount = (isMagmaBiome || isSkywayBiome || isObsidianBiome || isGlacierBiome) ? 0 : isCanopyPlat ? (tw >= 3 ? 2 : 1) : tw >= 3 ? 2 : 1;
         for (let ri = 0; ri < rootCount; ri++) {
           const rawRx = rootCount === 1 ? platMidX - 0.18 : lerp(platX0 + 0.55, platX1 - 0.55, ri / Math.max(1, rootCount - 1));
           const rx = isCanopyPlat
@@ -9672,6 +9919,29 @@ export async function buildSandboxWorld(
     }
 
     // Discrete 3D sculpted leaf-scale rim petals & tucked moss-stone ledges for ALL Canopy platforms (including 1x1 stairs, th===1 mounds & recessed bark pillars!)
+    if (isGlacierBiome && isTerrace) {
+      if (models.glacier_icicle) {
+        const icSlots = Math.max(1, Math.min(3, tw));
+        for (let ii = 0; ii < icSlots; ii++) {
+          const ix = lerp(platX0 + 0.28, platX1 - 0.28, (ii + 0.5) / icSlots);
+          const sc = 0.66 + hashUnit(platSeed, ii, 631) * 0.28;
+          batcher.add(
+            'glacier_icicle',
+            composeMatrix(ix, platTopY - 0.18, platFrontBaseZ + 0.08, 0, (ii % 2) * 0.4, 0, sc, sc, sc),
+            { castShadow: false, receiveShadow: false },
+          );
+        }
+      }
+      if (models.glacier_crystal && tw >= 2 && th >= 2) {
+        const kx = platX1 - 0.34;
+        const kz = platZCenter - 0.34;
+        batcher.add(
+          'glacier_crystal',
+          composeMatrix(kx, platTopY - 0.02, kz, 0, -0.45, 0, 0.72, 0.72, 0.72),
+          { castShadow: false, receiveShadow: true },
+        );
+      }
+    }
     if (phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf') {
       const platOwnFrontZ = isTerrace ? platFrontBaseZ : platZCenter + (GRASS_CAP_HALF_Z - 0.045) * platScaleZ;
       const platCapOuterZ = platZCenter + GRASS_CAP_HALF_Z * platScaleZ;
@@ -10157,7 +10427,7 @@ export async function buildSandboxWorld(
     worldW3d,
     mistMaterials
   );
-  const floraCardsMat = isMagmaBiome || isObsidianBiome
+  const floraCardsMat = isMagmaBiome || isObsidianBiome || isGlacierBiome
     ? null
     : buildMeadowFloraCards(
         worldGroup,
@@ -10176,7 +10446,7 @@ export async function buildSandboxWorld(
         phaseProfile,
         worldW3d
       );
-  const plungeFoamMat = isMagmaBiome || isSkywayBiome || isObsidianBiome
+  const plungeFoamMat = isMagmaBiome || isSkywayBiome || isObsidianBiome || isGlacierBiome
     ? null
     : buildWaterfallPlungeFoam(
         worldGroup,
@@ -10188,7 +10458,7 @@ export async function buildSandboxWorld(
       );
 
   // ---- 6b. Foreground Soft-Focus Diorama Framing Silhouettes (clusters framing gaps + upper corner boughs, skipped in Volcanic, Skyway & Obsidian Keep!) --
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && (models.fg_fern_frond || models.fg_bough_drape)) {
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && (models.fg_fern_frond || models.fg_bough_drape)) {
     const fgGroup = new THREE.Group();
     fgGroup.name = 'ForegroundFraming';
     fgGroup.userData.isForegroundFraming = true;
@@ -10452,7 +10722,7 @@ export async function buildSandboxWorld(
     worldGroup,
     clouds,
     waterMeshes,
-    waterGapAnchors: isMagmaBiome || isObsidianBiome ? [] : waterGapAnchors,
+    waterGapAnchors: isMagmaBiome || isObsidianBiome || isGlacierBiome ? [] : waterGapAnchors,
     railsData,
     worldW3d,
     biome: phaseProfile.biome,

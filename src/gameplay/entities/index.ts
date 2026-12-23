@@ -157,6 +157,8 @@ export class SandboxEntities {
   _cloudTurfNormalKey: string | null;
   _castleCapNormalTex: THREE.Texture | null;
   _castleCapNormalKey: string | null;
+  _glacierSnowNormalTex: THREE.Texture | null;
+  _glacierSnowNormalKey: string | null;
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -264,6 +266,8 @@ export class SandboxEntities {
     this._cloudTurfNormalKey = null;
     this._castleCapNormalTex = null;
     this._castleCapNormalKey = null;
+    this._glacierSnowNormalTex = null;
+    this._glacierSnowNormalKey = null;
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -669,6 +673,27 @@ export class SandboxEntities {
       );
       this._castleCapNormalTex = nrmRes.texture;
       this._castleCapNormalKey = nrmRes.key;
+    }
+
+    if (
+      texLoader &&
+      !this._glacierSnowNormalKey &&
+      resolveLevelBiomeId(level) === 'frostbite_glacier' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const nrmRes = await sharedAssetVault.acquireTexture(
+        texLoader,
+        assetUrl('textures/glacier_snow_normal.webp'),
+        {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        },
+      );
+      this._glacierSnowNormalTex = nrmRes.texture;
+      this._glacierSnowNormalKey = nrmRes.key;
     }
   }
 
@@ -1259,6 +1284,11 @@ export class SandboxEntities {
       this._castleCapNormalKey = null;
     }
     this._castleCapNormalTex = null;
+    if (this._glacierSnowNormalKey) {
+      sharedAssetVault.releaseTexture(this._glacierSnowNormalKey);
+      this._glacierSnowNormalKey = null;
+    }
+    this._glacierSnowNormalTex = null;
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

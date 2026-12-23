@@ -2122,7 +2122,6 @@ export class MangoPlayer {
     this.landedFpIdx = -1;
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
-    this._groundedSurface = 'grass';
     this._windScratch = { fx: 0, fy: 0 };
 
     if (this.onVine) {

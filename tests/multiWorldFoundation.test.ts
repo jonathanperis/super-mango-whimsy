@@ -68,6 +68,17 @@ import {
   buildWallBrazierTorchProto,
 } from '../src/render/biomes/obsidianKeep';
 import {
+  buildFrostedPineProto,
+  buildGlacierAuroraRibbonMesh,
+  buildGlacierAxeArchProto,
+  buildGlacierCrystalClusterProto,
+  buildGlacierIceFloeProto,
+  buildGlacierIcePlatformGeo,
+  buildGlacierIcicleClusterProto,
+  buildGlacierPeakProto,
+  buildGlacierRuneArchProto,
+} from '../src/render/biomes/frostbiteGlacier';
+import {
   buildBasaltRuneArchProto,
   buildCharredStumpProto,
   buildLavaVentChimneyProto,
@@ -821,5 +832,107 @@ describe('Phase 0 Multi-World Foundation', () => {
     const onewayGeo = buildCastleOnewaySlabGeo(3.0, 0.45);
     assertFiniteGeo(onewayGeo);
     onewayGeo.dispose();
+  });
+
+  test('World 6 Frostbite Glacier assets, biome theme, audio stems, 6-1 showcase template, builders & low-friction ice glide', async () => {
+    expect(BIOME_THEMES.frostbite_glacier.implemented).toBe(true);
+    expect(BIOME_THEMES.frostbite_glacier.worldNumber).toBe(6);
+    expect(BIOME_THEMES.frostbite_glacier.audio.ambienceStem).toBe('amb_frostbite_wind');
+    expect(BIOME_THEMES.frostbite_glacier.audio.bgmStems).toEqual(['bgm_frostbite_glacier']);
+    expect(SOUND_STEMS.length).toBe(38);
+    expect(BIOME_AUDIO_STEMS).toContain('amb_frostbite_wind');
+    expect(BIOME_AUDIO_STEMS).toContain('bgm_frostbite_glacier');
+
+    for (const rel of [
+      'textures/glacier_snow_albedo.webp',
+      'textures/glacier_snow_normal.webp',
+      'textures/glacier_snow_rough.webp',
+      'textures/glacier_cliff_albedo.webp',
+      'textures/glacier_cliff_normal.webp',
+      'audio/amb_frostbite_wind.ogg',
+      'audio/amb_frostbite_wind.mp3',
+      'audio/bgm_frostbite_glacier.ogg',
+      'audio/bgm_frostbite_glacier.mp3',
+    ]) {
+      const full = path.join(PUBLIC_DIR, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(rel.includes('bgm_') ? 10000 : 1024);
+    }
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'frostbite_glacier_peaks');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('frostbite_glacier');
+    expect(tpl!.level.fluid).toBe('ice_chasm');
+    expect(tpl!.level.world).toBe(6);
+    expect(tpl!.level.phaseCode).toBe('6-1');
+
+    const physics = PhysicsWorld.createSync(tpl!.level);
+    const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
+    expect(valRes.overlaps.length).toBe(0);
+    expect(valRes.reachabilityIssues.length).toBe(0);
+    physics.dispose();
+
+    const decoded = await decodeLevelShareCode(await encodeLevelShareCode(tpl!.level));
+    expect(decoded.biome).toBe('frostbite_glacier');
+    expect(resolveLevelFluidKind(decoded)).toBe('ice_chasm');
+    expect(decoded.platforms.some((p) => p.material === 'ice')).toBe(true);
+    expect(decoded.platforms.some((p) => p.material === 'snow')).toBe(true);
+
+    const assertFiniteGeo = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position;
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    };
+
+    const pairs = [
+      buildGlacierPeakProto({}),
+      buildFrostedPineProto({}),
+      buildGlacierCrystalClusterProto(),
+      buildGlacierIcicleClusterProto(),
+      buildGlacierIceFloeProto(),
+      buildGlacierRuneArchProto({}),
+      buildGlacierAxeArchProto({}),
+    ];
+    for (const pair of pairs) {
+      assertFiniteGeo(pair.geometry);
+      pair.geometry.dispose();
+      pair.material.dispose();
+    }
+    const icePlatGeo = buildGlacierIcePlatformGeo(3.0, 0.45);
+    assertFiniteGeo(icePlatGeo);
+    icePlatGeo.dispose();
+    const aurora = buildGlacierAuroraRibbonMesh(48);
+    assertFiniteGeo(aurora.mesh.geometry);
+    aurora.mesh.geometry.dispose();
+    (aurora.mesh.material as THREE.Material).dispose();
+    aurora.texture.dispose();
+
+    // Low-friction glacier ice preserves significantly higher glide velocity than packed snow after release
+    const runGlide = (surface: 'ice' | 'snow') => {
+      const lvl = createBlankLevel('glide_' + surface);
+      lvl.biome = 'frostbite_glacier';
+      lvl.floor_gaps = [];
+      lvl.platforms = [{ x: 0, tile_height: 1, tile_width: 8, surface: 'terrace', material: surface }];
+      const sc = new THREE.Scene();
+      const ph = PhysicsWorld.createSync(lvl);
+      const pl = new MangoPlayer(sc);
+      pl.configureLevel(lvl);
+      pl.setPhysicsWorld(ph);
+      pl.wx = 64;
+      pl.wy = platformTopY(1) - 32;
+      pl.vx = 180;
+      pl.onGround = true;
+      pl.wasOnGround = true;
+      for (let f = 0; f < 10; f++) {
+        pl.step(0.016, { left: false, right: false } as any, null);
+      }
+      const vxAfter = pl.vx;
+      ph.dispose();
+      pl.dispose();
+      return vxAfter;
+    };
+    expect(runGlide('ice')).toBeGreaterThan(runGlide('snow') + 30);
   });
 });

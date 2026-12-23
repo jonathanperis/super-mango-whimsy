@@ -219,6 +219,42 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
     return mergeSculptedParts(parts);
   }
 
+  if (trimKind === 'ice') {
+    // World 6 Frostbite Glacier beveled translucent cyan-ice cradle + frosted slate steel strip + snow tufts
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW, 0.095, 0.38, 0, -0.012, 0, 0.018),
+      color: 0x62c6e8,
+      bottomShade: 0.24,
+      topLift: 0.16,
+    });
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW + 0.02, 0.026, 0.39, 0, 0.032, 0, 0.010),
+      color: 0x7692b0,
+      bottomShade: 0.20,
+      topLift: 0.18,
+    });
+    const cCount = Math.max(3, Math.round(rowW3 * 2.4));
+    for (let i = 0; i < cCount; i++) {
+      const u = cCount === 1 ? 0 : i / (cCount - 1) - 0.5;
+      const cx = u * (bedW - 0.16);
+      for (const zSign of [-1, 1]) {
+        const crystal = new THREE.OctahedronGeometry(0.056, 0);
+        crystal.scale(1.15, 0.72, 0.85);
+        crystal.translate(cx, 0.018, zSign * 0.175);
+        parts.push({ geo: crystal, color: i % 2 === 0 ? 0x9ceeff : 0x74dcf8, bottomShade: 0.14, topLift: 0.24 });
+      }
+    }
+    for (const xSign of [-1, 1]) {
+      parts.push({
+        geo: makeSculptedMossCushionGeometry(0.092, 0.040, 0.115, xSign * (bedW * 0.5 + 0.01), 0.012, 0.01, xSign * 2.9),
+        color: 0xeef8ff,
+        bottomShade: 0.16,
+        topLift: 0.18,
+      });
+    }
+    return mergeSculptedParts(parts);
+  }
+
   if (trimKind === 'limestone') {
     // World 4 Weathered limestone block bridge base with emerald grass tufts hugging the top rim
     parts.push({
@@ -311,17 +347,20 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
   return mergeSculptedParts(parts);
 }
 
-function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false): THREE.BufferGeometry {
+function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false, isIce = false): THREE.BufferGeometry {
   const parts: SculptPartSpec[] = [];
+  const isCompactArch = isIron || isIce;
 
-  // 1. Carved arched stone crest plaque (cool forged slate in Obsidian Keep!)
+  // 1. Carved arched stone crest plaque (tucked cleanly beneath curved axe arch crown for Iron & Ice!)
   const bevel = 0.020;
+  const shieldTop = isCompactArch ? 0.24 : 0.36;
+  const shieldShoulder = isCompactArch ? 0.21 : 0.34;
   const shieldShape = new THREE.Shape();
   shieldShape.moveTo(-0.14, -0.14);
   shieldShape.lineTo(0.14, -0.14);
-  shieldShape.quadraticCurveTo(0.22, -0.04, 0.21, 0.22);
-  shieldShape.quadraticCurveTo(0.20, 0.34, 0.0, 0.36);
-  shieldShape.quadraticCurveTo(-0.20, 0.34, -0.21, 0.22);
+  shieldShape.quadraticCurveTo(0.22, -0.04, 0.21, isCompactArch ? 0.14 : 0.22);
+  shieldShape.quadraticCurveTo(0.20, shieldShoulder, 0.0, shieldTop);
+  shieldShape.quadraticCurveTo(-0.20, shieldShoulder, -0.21, isCompactArch ? 0.14 : 0.22);
   shieldShape.quadraticCurveTo(-0.22, -0.04, -0.14, -0.14);
   shieldShape.closePath();
   const shieldGeo = new THREE.ExtrudeGeometry(shieldShape, {
@@ -333,61 +372,66 @@ function _buildAxeCrestBracketGeometry(isBasalt = false, isIron = false): THREE.
     curveSegments: 6,
   });
   shieldGeo.translate(0, 0, -0.165);
-  parts.push({ geo: shieldGeo, color: isIron ? 0x4c5878 : 0x9b9282, bottomShade: 0.28, topLift: 0.10 });
+  parts.push({ geo: shieldGeo, color: isIce ? 0x547292 : isIron ? 0x4c5878 : 0x9b9282, bottomShade: 0.28, topLift: 0.10 });
 
   // 2. Stepped carved stone cornice brow + 5 decorative stone studs across the crest top
+  const browY = isCompactArch ? 0.20 : 0.33;
   parts.push({
-    geo: makeBeveledSlabGeo(0.50, 0.095, 0.15, 0, 0.33, -0.105, 0.018),
-    color: isIron ? 0x667498 : 0xb0a694,
+    geo: makeBeveledSlabGeo(0.46, 0.085, 0.15, 0, browY, -0.105, 0.018),
+    color: isIce ? 0x7898b8 : isIron ? 0x667498 : 0xb0a694,
     bottomShade: 0.24,
     topLift: 0.12,
   });
   for (let i = -2; i <= 2; i++) {
-    const stud = new THREE.CylinderGeometry(0.025, 0.030, 0.042, 10);
+    const stud = new THREE.CylinderGeometry(0.024, 0.028, 0.042, 10);
     stud.rotateX(Math.PI * 0.5);
-    stud.translate(i * 0.088, 0.33, -0.025);
-    parts.push({ geo: stud, color: isIron ? 0xaec0dc : 0xc9bfa8, bottomShade: 0.20, topLift: 0.14 });
+    stud.translate(i * 0.084, browY, -0.025);
+    parts.push({ geo: stud, color: isIce ? 0xd8f2ff : isIron ? 0xaec0dc : 0xc9bfa8, bottomShade: 0.20, topLift: 0.14 });
   }
 
-  // 3. Cross-beam & vertical crest post behind plaque (forged dark iron in Obsidian Keep!)
+  // 3. Cross-beam behind plaque (tall vertical crest post omitted on compact curved Iron/Ice axe arches!)
   parts.push({
-    geo: makeBeveledSlabGeo(0.56, 0.105, 0.115, 0, 0.18, -0.14, 0.016),
-    color: isIron ? 0x30384e : 0x8b5532,
+    geo: makeBeveledSlabGeo(0.52, 0.095, 0.115, 0, isCompactArch ? 0.13 : 0.18, -0.14, 0.016),
+    color: isIce ? 0x3e5874 : isIron ? 0x30384e : 0x8b5532,
     bottomShade: 0.28,
     topLift: 0.08,
   });
-  parts.push({
-    geo: makeBeveledSlabGeo(0.14, 0.64, 0.115, 0, 0.27, -0.165, 0.016),
-    color: isIron ? 0x262d40 : 0x764526,
-    bottomShade: 0.30,
-    topLift: 0.08,
-  });
+  if (!isCompactArch) {
+    parts.push({
+      geo: makeBeveledSlabGeo(0.14, 0.64, 0.115, 0, 0.27, -0.165, 0.016),
+      color: 0x764526,
+      bottomShade: 0.30,
+      topLift: 0.08,
+    });
+  }
 
-  // 4. Stepped hub collar cradling the axe axle (crimson-steel in Obsidian Keep!)
+  // 4. Stepped hub collar cradling the axe axle (crimson-steel in Keep, cyan-crystal in Glacier!)
   const stoneRing = new THREE.CylinderGeometry(0.150, 0.162, 0.085, 16);
   stoneRing.rotateX(Math.PI * 0.5);
   stoneRing.translate(0, 0, -0.068);
-  parts.push({ geo: stoneRing, color: isIron ? 0x3c4660 : 0x7b7468, bottomShade: 0.26, topLift: 0.10 });
+  parts.push({ geo: stoneRing, color: isIce ? 0x466280 : isIron ? 0x3c4660 : 0x7b7468, bottomShade: 0.26, topLift: 0.10 });
 
   const brassCollar = new THREE.CylinderGeometry(0.112, 0.130, 0.125, 16);
   brassCollar.rotateX(Math.PI * 0.5);
   brassCollar.translate(0, 0, -0.042);
-  parts.push({ geo: brassCollar, color: isIron ? 0xc83438 : 0xc99642, bottomShade: 0.22, topLift: 0.16 });
+  parts.push({ geo: brassCollar, color: isIce ? 0x70e8ff : isIron ? 0xc83438 : 0xc99642, bottomShade: 0.22, topLift: 0.16 });
 
-  // 5. Corner shoulder caps atop crest corners (forged basalt/iron caps in volcanic/castle biomes!)
-  for (const xSign of [-1, 1]) {
-    parts.push({
-      geo: makeSculptedMossCushionGeometry(0.085, 0.036, 0.072, xSign * 0.19, 0.39, -0.105, xSign * 1.7),
-      color: isIron ? 0x38425c : isBasalt ? 0x48424c : 0x5bb842,
-      bottomShade: 0.24,
-      topLift: 0.14,
-    });
+  // 5. Corner shoulder caps atop crest corners (omitted above arch crown on Iron/Ice curved axe arches)
+  if (!isCompactArch) {
+    for (const xSign of [-1, 1]) {
+      parts.push({
+        geo: makeSculptedMossCushionGeometry(0.085, 0.036, 0.072, xSign * 0.19, 0.39, -0.105, xSign * 1.7),
+        color: isBasalt ? 0x48424c : 0x5bb842,
+        bottomShade: 0.24,
+        topLift: 0.14,
+      });
+    }
   }
 
   return mergeSculptedParts(parts);
 }
 
-function _buildSawTimberBedGeometry(spanW: number, isBasalt = false, isIron = false): THREE.BufferGeometry {
+function _buildSawTimberBedGeometry(spanW: number, isBasalt = false, isIron = false, isIce = false): THREE.BufferGeometry {
   const parts: SculptPartSpec[] = [];
   const halfSpan = spanW * 0.5;
   const pierX = Math.max(0.16, halfSpan - 0.10);
@@ -398,41 +442,41 @@ function _buildSawTimberBedGeometry(spanW: number, isBasalt = false, isIron = fa
     const px = xSign * pierX;
     parts.push({
       geo: makeBeveledSlabGeo(0.22, 0.23, 0.30, px, 0.09, -0.045, 0.020),
-      color: isIron ? 0x4c5878 : 0x858d94,
+      color: isIce ? 0x506c8a : isIron ? 0x4c5878 : 0x858d94,
       bottomShade: 0.32,
       topLift: 0.08,
     });
     // Rounded cobbles / corner bolsters around pier base
     parts.push({
       geo: makeSculptedBoulderGeometry(0.085, 0.062, 0.095, px + xSign * 0.06, 0.018, 0.065, xSign * 1.4, 1),
-      color: isIron ? 0x3d4864 : 0x747e88,
+      color: isIce ? 0x7292b2 : isIron ? 0x3d4864 : 0x747e88,
       bottomShade: 0.30,
       topLift: 0.10,
     });
     parts.push({
       geo: makeSculptedMossCushionGeometry(0.092, 0.040, 0.095, px + xSign * 0.04, 0.025, -0.135, xSign * 2.2),
-      color: isIron ? 0x323b54 : isBasalt ? 0x48424c : 0x58b842,
+      color: isIce ? 0xeaf6ff : isIron ? 0x323b54 : isBasalt ? 0x48424c : 0x58b842,
       bottomShade: 0.24,
       topLift: 0.14,
     });
-    // Track end stopper & axle bumper bolt atop each pier (crimson-steel in Obsidian Keep!)
+    // Track end stopper & axle bumper bolt atop each pier
     const stopBolt = new THREE.CylinderGeometry(0.056, 0.064, 0.115, 12);
     stopBolt.rotateX(Math.PI * 0.5);
     stopBolt.translate(px, 0.235, -0.055);
-    parts.push({ geo: stopBolt, color: isIron ? 0xc83438 : 0xd09e48, bottomShade: 0.20, topLift: 0.16 });
+    parts.push({ geo: stopBolt, color: isIce ? 0x70e4ff : isIron ? 0xc83438 : 0xd09e48, bottomShade: 0.20, topLift: 0.16 });
   }
 
-  // 2. Twin girder rails (forged steel-slate girders in Obsidian Keep; warm cedar logs elsewhere)
-  if (isIron) {
+  // 2. Twin girder rails (forged steel-slate in Keep/Glacier; warm cedar logs elsewhere)
+  if (isIron || isIce) {
     parts.push({
       geo: makeBeveledSlabGeo(logLen, 0.13, 0.12, 0, 0.105, -0.105, 0.016),
-      color: 0x36405a,
+      color: isIce ? 0x4a6684 : 0x36405a,
       bottomShade: 0.28,
       topLift: 0.12,
     });
     parts.push({
       geo: makeBeveledSlabGeo(Math.max(0.24, spanW - 0.12), 0.075, 0.085, 0, 0.042, 0.078, 0.012),
-      color: 0x465270,
+      color: isIce ? 0x6282a2 : 0x465270,
       bottomShade: 0.26,
       topLift: 0.12,
     });
@@ -450,25 +494,25 @@ function _buildSawTimberBedGeometry(spanW: number, isBasalt = false, isIron = fa
       topLift: 0.10,
     });
   }
-  // End-caps poking crisply out of pier cheeks (gunmetal in Obsidian Keep!)
+  // End-caps poking crisply out of pier cheeks
   for (const xSign of [-1, 1]) {
     const endGrain = new THREE.CylinderGeometry(0.068, 0.068, 0.024, 10);
     endGrain.rotateZ(Math.PI * 0.5);
     endGrain.translate(xSign * (logLen * 0.5 + 0.006), 0.105, -0.105);
-    parts.push({ geo: endGrain, color: isIron ? 0x9aa8c4 : 0xcfa068, bottomShade: 0.18, topLift: 0.10 });
+    parts.push({ geo: endGrain, color: isIce ? 0xd8f2ff : isIron ? 0x9aa8c4 : 0xcfa068, bottomShade: 0.18, topLift: 0.10 });
   }
 
   // 3. Rear backing rail supporting saw blade center height + dark recessed iron saw slot
-  if (isIron) {
+  if (isIron || isIce) {
     parts.push({
       geo: makeBeveledSlabGeo(Math.max(0.26, spanW - 0.10), 0.088, 0.095, 0, 0.222, -0.135, 0.014),
-      color: 0x2d354a,
+      color: isIce ? 0x425c78 : 0x2d354a,
       bottomShade: 0.28,
       topLift: 0.10,
     });
     parts.push({
       geo: makeBeveledSlabGeo(Math.max(0.26, spanW - 0.10), 0.030, 0.105, 0, 0.278, -0.135, 0.008),
-      color: 0xb82d34,
+      color: isIce ? 0xd8f2ff : 0xb82d34,
       bottomShade: 0.18,
       topLift: 0.18,
     });
@@ -826,7 +870,8 @@ export function spawnAxeTraps(ctx, axesRaw) {
   });
   const trimKind = ctx._biomeTheme?.hazardBed?.trimKind;
   const isIron = trimKind === 'iron';
-  const crestGeo = _buildAxeCrestBracketGeometry(trimKind === 'basalt', isIron);
+  const isIce = trimKind === 'ice';
+  const crestGeo = _buildAxeCrestBracketGeometry(trimKind === 'basalt', isIron, isIce);
   const smearGeo = new THREE.RingGeometry(0.74, 1.18, 22, 1, -Math.PI * 0.5 - 0.55, 0.55);
   _trackHazardDisposable(ctx, crestMat);
   _trackHazardDisposable(ctx, crestGeo);
@@ -846,6 +891,10 @@ export function spawnAxeTraps(ctx, axesRaw) {
       (mat) => {
         const mn = String(mat.name || '').toLowerCase();
         if (mn.includes('shaft')) {
+          if (isIce) {
+            (mat as THREE.MeshStandardMaterial).color?.setHex(0x5a7898);
+            return { ...CLAY_PRESET_HAZARD, shadowTint: 0x243b54, rimColor: 0xd0f2ff, specStrength: 0.36 };
+          }
           if (isIron) {
             (mat as THREE.MeshStandardMaterial).color?.setHex(0x46526e);
             return { ...CLAY_PRESET_HAZARD, shadowTint: 0x1e2438, rimColor: 0xb4ccf8, specStrength: 0.34 };
@@ -854,7 +903,7 @@ export function spawnAxeTraps(ctx, axesRaw) {
           return { ...CLAY_PRESET_HAZARD, shadowTint: 0x3a1d0d, rimColor: 0xffd59e, specStrength: 0.26 };
         }
         if (mn.includes('rivet') || mn.includes('pivot')) {
-          (mat as THREE.MeshStandardMaterial).color?.setHex(isIron ? 0xd43b40 : 0xd4a24a);
+          (mat as THREE.MeshStandardMaterial).color?.setHex(isIce ? 0x7aeaff : isIron ? 0xd43b40 : 0xd4a24a);
           return { ...CLAY_PRESET_HAZARD, specStrength: 0.48 };
         }
         return { ...CLAY_PRESET_HAZARD, specStrength: 0.48, bevelSpec: 0.18 };
@@ -1004,6 +1053,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
       trackSpanW,
       sawTrimKind === 'basalt',
       sawTrimKind === 'iron',
+      sawTrimKind === 'ice',
     );
     _trackHazardDisposable(ctx, bedGeo);
     const sawBed = new THREE.Mesh(bedGeo, sawBedMat);

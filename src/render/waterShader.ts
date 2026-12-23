@@ -279,6 +279,30 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       return;
     }
 
+    // 0c. Sleek striated glacial ice chasm mode (uFluidMode == 3.0) — zero new WebGLPrograms!
+    if (uFluidMode > 2.5) {
+      float flowCoord = isFrontFace > 0.5 ? vWorldPos.y * 0.85 + t * 0.22 : vWorldPos.z * 0.90 - t * 0.14;
+      float streakA = sin(vWorldPos.x * 11.5 + sin(flowCoord * 2.4) * 0.42) * 0.5 + 0.5;
+      float streakB = cos(vWorldPos.x * 19.0 - cos(flowCoord * 1.8) * 0.35) * 0.5 + 0.5;
+      float striation = clamp(streakA * 0.62 + streakB * 0.38, 0.0, 1.0);
+      float shardLine = smoothstep(0.84, 0.97, 1.0 - abs(sin((vWorldPos.x * 2.8 + flowCoord * 0.65) * 2.1)));
+      float depthGrad = smoothstep(0.0, 1.6, distTop);
+      vec3 iceBase = mix(uShallowColor, uDeepColor, depthGrad * 0.58);
+      iceBase = mix(iceBase, vec3(0.76, 0.95, 1.0), smoothstep(0.58, 0.94, striation) * 0.38);
+      iceBase = mix(iceBase, vec3(0.46, 0.36, 0.88), wonder * 0.48);
+      iceBase = mix(iceBase, uFoamColor, shardLine * 0.56);
+      float lipFrost = max(isFrontFace * (1.0 - smoothstep(0.0, 0.22, distTop)), (1.0 - smoothstep(0.0, 0.16, distEdgeX)) * isTopFace);
+      float edgeRime = (1.0 - smoothstep(0.0, 0.12, distEdgeX)) * 0.68;
+      iceBase = mix(iceBase, uFoamColor, clamp(max(lipFrost * 0.72, edgeRime), 0.0, 0.92));
+      iceBase += uShallowColor * uEmissiveStrength * 0.24;
+      float iEdge = smoothstep(0.002, 0.040, distEdgeX);
+      float iBack = mix(1.0, smoothstep(0.002, 0.050, halfD + vLocalPos.z), isTopFace);
+      float iAlpha = 0.95 * min(iEdge, iBack);
+      if (iAlpha < 0.06) discard;
+      gl_FragColor = vec4(iceBase, iAlpha);
+      return;
+    }
+
     // 1. Crystal-clear glassy Beer-Lambert optical absorption (rich jewel-teal -> luminous turquoise;
     //    shifting smoothly into deep midnight-sapphire #061038 in Whimsy so emissive silk threads sing!)
     vec3 shallowCol = mix(uShallowColor, vec3(0.016, 0.072, 0.24), wonder * 0.94);
@@ -831,6 +855,39 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float farAlphaC = smoothstep(-17.5, -10.5, wz);
       if (farAlphaC < 0.01) discard;
       gl_FragColor = vec4(outC, farAlphaC);
+      return;
+    }
+
+    // 2d. Frostbite Glacier frozen turquoise mirror lake floor (uFluidMode == 3.0)
+    if (uFluidMode > 2.5) {
+      float sn = sin(wx * 0.72 + cos(wz * 0.64) * 1.2) * 0.5 + 0.5;
+      vec3 snowBank = mix(uBankMoss, uBankGrass, smoothstep(0.22, 0.82, sn));
+      float shDist = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
+      snowBank = mix(snowBank, uBankStone, (1.0 - smoothstep(0.0, 0.34, shDist)) * 0.68);
+      snowBank = mix(snowBank, snowBank * vec3(0.76, 0.80, 1.0), wonder * 0.42);
+      snowBank *= mix(1.0, 0.84, smoothstep(-2.0, -18.0, wz));
+
+      float gx = wx * 0.88;
+      float gz = wz * 0.92;
+      float crackA = 1.0 - abs(sin(gx * 1.7 + cos(gz * 1.9) * 0.85));
+      float crackB = 1.0 - abs(cos(gx * 2.4 - sin(gz * 2.2) * 0.75));
+      float crackC = sin((wx * 1.15 - wz * 0.85) * 1.4 + t * 0.35) * 0.5 + 0.5;
+      float vein = smoothstep(0.86, 0.985, crackA * crackB);
+      float sheen = smoothstep(0.55, 0.94, crackC);
+      float depthIce = clamp(1.0 - distMainRiver * 0.8, 0.0, 1.0);
+      vec3 iceCol = mix(uRiverShallow, uRiverDeep, smoothstep(0.10, 0.88, depthIce) * 0.72);
+      iceCol = mix(iceCol, vec3(0.56, 0.92, 1.0), sheen * 0.24);
+      vec3 auroraRef = mix(vec3(0.54, 0.96, 0.88), vec3(0.72, 0.62, 0.98), 0.5 + 0.5 * sin(wx * 0.36 + t * 0.42));
+      iceCol += auroraRef * (0.14 + 0.18 * wonder) * sheen;
+      iceCol = mix(iceCol, uFoamColor, clamp(vein * 0.86 + (1.0 - smoothstep(0.0, 0.22, abs(distMainRiver - 0.96))) * 0.62, 0.0, 0.92));
+      iceCol += uRiverShallow * uEmissiveStrength * 0.22;
+
+      vec3 outI = mix(snowBank, iceCol, waterMask);
+      float farHazeI = smoothstep(-6.0, -15.8, wz);
+      outI = mix(outI, uHazeColor, farHazeI * 0.58);
+      float farAlphaI = smoothstep(-17.0, -10.2, wz);
+      if (farAlphaI < 0.01) discard;
+      gl_FragColor = vec4(outI, farAlphaI);
       return;
     }
 

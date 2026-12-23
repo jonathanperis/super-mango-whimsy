@@ -68,6 +68,8 @@ export const BIOME_AUDIO_STEMS = [
   'bgm_cloudspire_skyway',
   'amb_obsidian_echo',
   'bgm_obsidian_keep',
+  'amb_frostbite_wind',
+  'bgm_frostbite_glacier',
 ] as const;
 export const ALL_AUDIO_STEMS = [...SOUND_STEMS, ...BIOME_AUDIO_STEMS] as const;
 const ALL_AUDIO_STEM_SET = new Set<string>(ALL_AUDIO_STEMS);

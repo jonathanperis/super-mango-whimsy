@@ -1143,6 +1143,89 @@ def gen_bgm_obsidian_keep() -> np.ndarray:
     return normalize_peak(buf, target_dbfs=-3.2)
 
 
+def gen_amb_frostbite_wind() -> np.ndarray:
+    """10.0s seamless stereo alpine glacier bed: crisp snowy breeze, high frost shimmer & sparse ice-bell glints."""
+    rng = np.random.default_rng(1601)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    windL = fft_filter(pL, "bandpass", 520.0, q=1.6, order=2, circular=True)
+    windR = fft_filter(pR, "bandpass", 580.0, q=1.6, order=2, circular=True)
+    frostL = fft_filter(pL, "bandpass", 2650.0, q=2.6, order=2, circular=True)
+    frostR = fft_filter(pR, "bandpass", 2920.0, q=2.6, order=2, circular=True)
+    lowL = fft_filter(pL, "lowpass", 150.0, order=2, circular=True)
+    lowR = fft_filter(pR, "lowpass", 158.0, order=2, circular=True)
+
+    gustA = 0.58 + 0.42 * np.sin(TWO_PI * (1.0 / dur) * t + 0.25)
+    gustB = 0.68 + 0.32 * np.sin(TWO_PI * (2.0 / dur) * t + 1.55)
+
+    L = windL * 0.42 * gustA + frostL * 0.16 * gustB + lowL * 0.22 * gustA
+    R = windR * 0.42 * (1.16 - 0.32 * gustA) + frostR * 0.16 * gustB + lowR * 0.22 * gustA
+    buf = np.column_stack([L, R])
+
+    for at_s, midi, d_s, gain, pan in [
+        (1.3, 86, 0.95, 0.022, -0.46),
+        (3.8, 90, 0.85, 0.020, 0.52),
+        (6.4, 83, 1.05, 0.022, -0.18),
+        (8.6, 93, 0.90, 0.018, 0.36),
+    ]:
+        chime = synth_celesta_note(midi_to_hz(midi), d_s, velocity=0.42)
+        mix_add_wrap(buf, chime, n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.48, rt60=1.35, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.6)
+
+
+def gen_bgm_frostbite_glacier() -> np.ndarray:
+    """16.0s (8 bars @ 120 BPM) seamless stereo Frostbite Glacier DSP fallback in radiant B Minor / D Major."""
+    rng = np.random.default_rng(1609)
+    bpm = 120.0
+    beat = 60.0 / bpm
+    n = n_samples(16.0)
+    buf = np.zeros((n, 2), dtype=np.float64)
+
+    chords = [
+        (47, 50, 54, 59),  # Bm
+        (50, 54, 57, 62),  # D
+        (43, 47, 50, 55),  # G
+        (45, 49, 52, 57),  # A
+    ] * 2
+    melody = [
+        (0.0, 83, 0.45), (0.5, 86, 0.45), (1.0, 90, 0.72), (2.0, 88, 0.45), (2.5, 86, 0.45), (3.0, 83, 0.75),
+        (4.0, 81, 0.45), (4.5, 83, 0.45), (5.0, 86, 0.75), (6.0, 81, 0.45), (6.5, 78, 0.45), (7.0, 74, 0.75),
+        (8.0, 79, 0.45), (8.5, 83, 0.45), (9.0, 86, 0.72), (10.0, 88, 0.45), (10.5, 86, 0.45), (11.0, 83, 0.72),
+        (12.0, 81, 0.45), (12.5, 85, 0.45), (13.0, 88, 0.72), (14.0, 86, 0.45), (14.5, 83, 0.45), (15.0, 81, 0.75),
+    ]
+    for bar, ch in enumerate(chords):
+        bar_t = bar * 4.0 * beat
+        for b_off, m_off in [(0.0, -12), (2.0, -5)]:
+            hz = midi_to_hz(ch[0] + m_off)
+            bass = synth_karplus_pluck(hz, 0.65, brightness=0.30, damping=0.991, velocity=0.80, rng=rng)
+            mix_add_wrap(buf, bass, n_samples(bar_t + b_off * beat), gain=0.28, pan=-0.06)
+        for step in range(8):
+            note = ch[step % len(ch)] + 24
+            spark = synth_celesta_note(midi_to_hz(note), 0.36, velocity=0.56 if step % 2 == 0 else 0.42)
+            mix_add_wrap(buf, spark, n_samples(bar_t + step * 0.5 * beat), gain=0.13, pan=-0.34 + (step % 2) * 0.68)
+        for s_off in (0.5, 1.5, 2.5, 3.5):
+            sn_len = n_samples(0.065)
+            bell = fft_filter(pink_noise(sn_len, rng), "bandpass", 6200.0, q=2.2) * np.exp(-np.linspace(0, 7.5, sn_len))
+            mix_add_wrap(buf, bell, n_samples(bar_t + s_off * beat), gain=0.09, pan=0.22)
+
+    for rep in (0.0, 16.0):
+        if rep > 0:
+            break
+        for off_b, midi, dur_b in melody:
+            lead = synth_celesta_note(midi_to_hz(midi), dur_b * beat * 1.15, velocity=0.82)
+            mix_add_wrap(buf, lead, n_samples(rep + off_b * beat), gain=0.24, pan=0.10)
+
+    buf = apply_reverb(buf, wet=0.38, rt60=0.95, circular=True)
+    return normalize_peak(buf, target_dbfs=-3.2)
+
+
 def gen_bgm_cloudspire_skyway() -> np.ndarray:
     """16.0s (8 bars @ 120 BPM) seamless stereo Cloudspire Skyway DSP fallback in radiant F Major."""
     rng = np.random.default_rng(1409)
@@ -2292,6 +2375,14 @@ LYRIA_BIOME_PROMPTS: dict[str, tuple[str, float]] = {
         "purely instrumental with zero vocals or lyrics, steady driving groove throughout.",
         20.0,
     ),
+    "bgm_frostbite_glacier": (
+        "Sparkling playful Nintendo-style crystalline glacier peaks platformer instrumental background music, "
+        "bright celesta and glockenspiel melody, crisp pizzicato strings and warm heroic alpine French horn counter-melody, "
+        "bouncy light sleigh-bell and snare-brush groove with resonant acoustic bass, "
+        "radiant B minor and D major 120 BPM, whimsical miniature Pixar clay snow diorama adventure atmosphere, "
+        "crisp studio orchestral mix, purely instrumental with zero vocals or lyrics, steady flowing groove throughout.",
+        20.0,
+    ),
 }
 
 ELEVENLABS_SFX_PROMPTS: dict[str, tuple[str, float]] = {
@@ -2599,6 +2690,8 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_cloudspire_skyway", gen_bgm_cloudspire_skyway, True),
     ("amb_obsidian_echo", gen_amb_obsidian_echo, True),
     ("bgm_obsidian_keep", gen_bgm_obsidian_keep, True),
+    ("amb_frostbite_wind", gen_amb_frostbite_wind, True),
+    ("bgm_frostbite_glacier", gen_bgm_frostbite_glacier, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),
