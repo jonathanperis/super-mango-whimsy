@@ -6,8 +6,12 @@
  * Canopy Glade PBR WebP textures (`canopy_leaf_*`, `canopy_bark_*`).
  */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createBackdropClayMaterial } from '../dioramaScene';
+import {
+  hashU,
+  mergeSafe as mergeSafeBase,
+  paintVertexGradient as paintVertexGradientBase,
+} from './clayKitUtils';
 
 export interface CanopyTextureSet {
   canopyLeafAlbedo?: THREE.Texture | null;
@@ -26,18 +30,6 @@ export interface CanopyBatcherLike {
   ) => void;
 }
 
-// Deterministic hash -> [0, 1)
-function hashU(seed: number, a: number, b: number): number {
-  let h =
-    (Math.imul(seed | 0, 374761393) +
-      Math.imul(a | 0, 668265263) +
-      Math.imul(b | 0, 2147483647)) |
-    0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = (h ^ (h >>> 16)) >>> 0;
-  return h / 4294967296;
-}
-
 function paintVertexGradient(
   src: THREE.BufferGeometry,
   cBottom: number,
@@ -45,83 +37,18 @@ function paintVertexGradient(
   accentMossHex?: number,
   mossStrength = 0,
 ): THREE.BufferGeometry {
-  // Compute smooth normals on the indexed mesh BEFORE un-indexing so clay puffs stay silky, not faceted!
-  src.computeVertexNormals();
-  const g = src.index ? src.toNonIndexed() : src.clone();
-  g.computeBoundingBox();
-  const bb = g.boundingBox!;
-  const yMin = bb.min.y;
-  const ySpan = Math.max(0.001, bb.max.y - yMin);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const nrm = g.attributes.normal as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const colA = new THREE.Color(cBottom);
-  const colB = new THREE.Color(cTop);
-  const colMoss = new THREE.Color(accentMossHex ?? 0x58a83c);
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ny = nrm.getY(i);
-    const t = Math.max(0, Math.min(1, (y - yMin) / ySpan));
-    tmp.copy(colA).lerp(colB, Math.pow(t, 0.78));
-    // Soft ambient darkening under crowns/overhangs
-    const ao = 0.80 + 0.24 * Math.max(0, Math.min(1, ny * 0.5 + 0.5));
-    tmp.multiplyScalar(ao);
-    if (mossStrength > 0) {
-      const flute = Math.sin(x * 5.2 + y * 1.9) * Math.cos(z * 5.4 - y * 1.4);
-      const mossMask = Math.max(0, Math.min(1, (ny * 0.55 + 0.25) + flute * 0.35 - 0.15));
-      tmp.lerp(colMoss, mossMask * mossStrength);
-    }
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  // Ensure uv attribute always exists for mergeGeometries compatibility
-  if (!g.attributes.uv) {
-    const uvs = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      uvs[i * 2] = (pos.getX(i) + pos.getZ(i)) * 0.45;
-      uvs[i * 2 + 1] = pos.getY(i) * 0.45;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  }
-  return g;
+  return paintVertexGradientBase(src, cBottom, cTop, {
+    gamma: 0.78,
+    aoMin: 0.80,
+    aoSpan: 0.24,
+    uvScale: 0.45,
+    accentMossHex,
+    mossStrength,
+  });
 }
 
 function mergeSafe(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const clean = parts.map((p) => {
-    const g = p.index ? p.toNonIndexed() : p;
-    if (!g.attributes.normal) g.computeVertexNormals();
-    if (!g.attributes.uv) {
-      const count = g.attributes.position.count;
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
-    }
-    if (!g.attributes.color) {
-      const count = g.attributes.position.count;
-      const arr = new Float32Array(count * 3);
-      arr.fill(1);
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    }
-    // Strip extra mismatched attributes (e.g. tangent) if present
-    for (const key of Object.keys(g.attributes)) {
-      if (key !== 'position' && key !== 'normal' && key !== 'uv' && key !== 'color') {
-        g.deleteAttribute(key);
-      }
-    }
-    return g;
-  });
-  const merged = mergeGeometries(clean, false);
-  for (const p of clean) p.dispose();
-  if (!merged) {
-    throw new Error('[canopyGlade] mergeGeometries failed');
-  }
-  merged.computeBoundingSphere();
-  merged.computeBoundingBox();
-  return merged;
+  return mergeSafeBase(parts, 'canopyGlade');
 }
 
 function buildFlutedCurvedLimb(

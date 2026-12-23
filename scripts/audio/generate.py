@@ -3053,7 +3053,7 @@ def main(argv: list[str] | None = None) -> int:
         is_bgm = stem.startswith("bgm_")
         is_amb = stem.startswith("amb_")
         opus_br = "64k" if is_bgm else ("48k" if is_amb else "40k")
-        mp3_br = "112k" if is_bgm else ("96k" if is_amb else "80k")
+        mp3_br = "72k" if is_bgm else ("56k" if is_amb else "64k")
 
         ogg_path = OUT_DIR / f"{stem}.ogg"
         mp3_path = OUT_DIR / f"{stem}.mp3"

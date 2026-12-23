@@ -395,10 +395,10 @@ const DioramaBokehShader = {
 
       float radialDecay = exp(-dist * 0.78);
       float leftFanBias = smoothstep(0.92, 0.04, uv.x * 0.74 + (1.0 - uv.y) * 0.26);
-      float verticalMask = smoothstep(0.16, 0.50, uv.y);
+      float verticalMask = smoothstep(0.24, 0.58, uv.y);
       float depthWeight = rawDepth >= 0.9999
-        ? 0.54
-        : mix(0.16, 0.36, smoothstep(2.4, 18.0, zEye - uFocusDist));
+        ? 0.48
+        : mix(0.18, 0.46, smoothstep(1.2, 28.0, max(0.0, zEye - uFocusDist)));
 
       float scatter = rays * radialDecay * verticalMask * depthWeight * (0.28 + 0.72 * leftFanBias) * dayGate * 0.92;
       return col + uSunShaftColor * scatter;

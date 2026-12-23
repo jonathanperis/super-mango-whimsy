@@ -1118,11 +1118,11 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '        float crackCore = ( 1.0 - smoothstep( 0.25, 1.05, minD ) ) * faceGate;',
             '        float crackHalo = ( 1.0 - smoothstep( 0.65, 2.35, minD ) ) * faceGate;',
             '        float cMagmaPulse = 0.88 + 0.12 * sin( uWonderTime * 2.8 + vClayWorldPos.x * 1.4 + vClayWorldPos.y * 1.8 );',
-            '        vec3 cDayLava = mix( vec3( 0.96, 0.28, 0.06 ), uStrataSeamColor * 1.25, smoothstep( 0.10, 0.55, crackCore ) );',
-            '        cDayLava = mix( cDayLava, vec3( 1.18, 0.96, 0.36 ), smoothstep( 0.52, 0.92, crackCore ) );',
+            '        vec3 cDayLava = mix( uStrataSeamColor * vec3( 0.92, 0.68, 0.46 ), uStrataSeamColor * 1.25, smoothstep( 0.10, 0.55, crackCore ) );',
+            '        cDayLava = mix( cDayLava, mix( uStrataSeamColor * 1.28, vec3( 1.22, 1.12, 0.72 ), 0.58 ), smoothstep( 0.52, 0.92, crackCore ) );',
             '        vec3 cWhimsyLava = mix( vec3( 0.96, 0.22, 0.82 ), vec3( 1.08, 0.82, 1.02 ), smoothstep( 0.45, 0.92, crackCore ) );',
             '        vec3 cLavaCol = mix( cDayLava, cWhimsyLava, uWonderMode * 0.72 );',
-            '        vec3 cWaterlineGlow = vec3( 1.0, 0.42, 0.10 ) * ( cWet * cIsMagmaSeam * 0.32 * ( 0.88 + 0.12 * sin( uWonderTime * 3.1 + vClayWorldPos.x * 2.4 ) ) );',
+            '        vec3 cWaterlineGlow = uStrataSeamColor * ( cWet * cIsMagmaSeam * 0.32 * ( 0.88 + 0.12 * sin( uWonderTime * 3.1 + vClayWorldPos.x * 2.4 ) ) );',
             '        cStrataCrystalGlow = cLavaCol * ( ( crackCore * 1.38 + crackHalo * 0.30 ) * cIsMagmaSeam * cMagmaPulse ) + cWaterlineGlow;',
             '      } else {',
             '        float cSeamWave = max( 0.0, sin( sw * 3.10 + 0.45 * sin( vClayWorldPos.x * 1.60 ) ) );',
@@ -1989,6 +1989,77 @@ function createClayStudioPMREM(
   return pmremRT;
 }
 
+interface BiomeSkyOverride {
+  mix: number;
+  zenith: THREE.Color;
+  mid: THREE.Color;
+  horizon: THREE.Color;
+  stars: number;
+  aurora: number;
+}
+
+const _DEFAULT_SKY_COLOR = new THREE.Color('#000000');
+const BIOME_SKY_OVERRIDES: Record<string, BiomeSkyOverride> = {
+  magma_basalt: {
+    mix: 0.58,
+    zenith: new THREE.Color('#2C1928'),
+    mid: new THREE.Color('#6E342A'),
+    horizon: new THREE.Color('#C95624'),
+    stars: 0.0,
+    aurora: 0.0,
+  },
+  obsidian_keep: {
+    mix: 0.62,
+    zenith: new THREE.Color('#13163A'),
+    mid: new THREE.Color('#2A2959'),
+    horizon: new THREE.Color('#534A7A'),
+    stars: 0.34,
+    aurora: 0.0,
+  },
+  frostbite_glacier: {
+    mix: 0.46,
+    zenith: new THREE.Color('#1A4E98'),
+    mid: new THREE.Color('#5EA0E2'),
+    horizon: new THREE.Color('#CFEAFB'),
+    stars: 0.06,
+    aurora: 0.15,
+  },
+  starlight_whimsy: {
+    mix: 0.92,
+    zenith: new THREE.Color('#0A0D32'),
+    mid: new THREE.Color('#241B64'),
+    horizon: new THREE.Color('#7645B5'),
+    stars: 0.94,
+    aurora: 0.38,
+  },
+};
+
+function applyBiomeSkyOverrides(
+  su: Record<string, THREE.IUniform>,
+  biomeId: unknown,
+): void {
+  const ov = typeof biomeId === 'string' ? BIOME_SKY_OVERRIDES[biomeId] : undefined;
+  if (su.uSunDiskStrength) {
+    su.uSunDiskStrength.value = biomeId === 'cloudspire_skyway' ? 1.0 : 0.0;
+  }
+  if (!su.uBiomeSkyMix) return;
+  if (ov) {
+    su.uBiomeSkyMix.value = ov.mix;
+    su.uBiomeZenith.value.copy(ov.zenith);
+    su.uBiomeMid.value.copy(ov.mid);
+    su.uBiomeHorizon.value.copy(ov.horizon);
+    su.uBiomeStarStrength.value = ov.stars;
+    su.uBiomeAuroraStrength.value = ov.aurora;
+  } else {
+    su.uBiomeSkyMix.value = 0.0;
+    su.uBiomeZenith.value.copy(_DEFAULT_SKY_COLOR);
+    su.uBiomeMid.value.copy(_DEFAULT_SKY_COLOR);
+    su.uBiomeHorizon.value.copy(_DEFAULT_SKY_COLOR);
+    su.uBiomeStarStrength.value = 0.0;
+    su.uBiomeAuroraStrength.value = 0.0;
+  }
+}
+
 function createSkyDome(
   skyCfg: LightingPresetConfig['sky']
 ): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
@@ -2008,6 +2079,12 @@ function createSkyDome(
       uSunGlowStrength: { value: skyCfg.sunGlowStrength },
       uSunDir: { value: new THREE.Vector3(...skyCfg.sunDir).normalize() },
       uSunDiskStrength: { value: 0.0 },
+      uBiomeSkyMix: { value: 0.0 },
+      uBiomeZenith: { value: new THREE.Color('#000000') },
+      uBiomeMid: { value: new THREE.Color('#000000') },
+      uBiomeHorizon: { value: new THREE.Color('#000000') },
+      uBiomeStarStrength: { value: 0.0 },
+      uBiomeAuroraStrength: { value: 0.0 },
       uWonderMix: { value: 0.0 },
       uWonderPulse: { value: 0.0 },
       uWonderPulseProgress: { value: 0.0 },
@@ -2031,6 +2108,12 @@ function createSkyDome(
       uniform float uSunGlowStrength;
       uniform vec3 uSunDir;
       uniform float uSunDiskStrength;
+      uniform float uBiomeSkyMix;
+      uniform vec3 uBiomeZenith;
+      uniform vec3 uBiomeMid;
+      uniform vec3 uBiomeHorizon;
+      uniform float uBiomeStarStrength;
+      uniform float uBiomeAuroraStrength;
       uniform float uWonderMix;
       uniform float uWonderPulse;
       uniform float uWonderPulseProgress;
@@ -2111,6 +2194,12 @@ function createSkyDome(
         col = mix(col, uMidColor, tMid);
         col = mix(col, uZenithColor, tTop);
 
+        if (uBiomeSkyMix > 0.002) {
+          vec3 biomeCol = mix(uBiomeHorizon, uBiomeMid, smoothstep(-0.24, -0.10, h));
+          biomeCol = mix(biomeCol, uBiomeZenith, smoothstep(-0.12, 0.04, h));
+          col = mix(col, biomeCol, uBiomeSkyMix * (1.0 - uWonderMix * 0.90));
+        }
+
         float sunDot = max(dot(d, uSunDir), 0.0);
 
         // Warm golden storybook atmospheric horizon glow hugging the sunlit alpine valley
@@ -2144,7 +2233,7 @@ function createSkyDome(
         col += uSunGlowColor * (sunHalo + sunCore) * (1.0 - uWonderMix * 0.92);
 
         // Broad, velvety sunlit radiance fan from upper-left + delicate sunlit high-altitude cirrus wisps
-        float daySunGate = (1.0 - smoothstep(0.0, 0.82, uWonderMix)) * (1.0 - uSunDiskStrength * 0.88);
+        float daySunGate = (1.0 - smoothstep(0.0, 0.82, max(uWonderMix, uBiomeSkyMix * 0.72))) * (1.0 - uSunDiskStrength * 0.88);
         if (daySunGate > 0.002) {
           float azDay = atan(d.x, -d.z);
           vec2 toSun = vec2(azDay + 0.48, h - 0.09);
@@ -2174,37 +2263,46 @@ function createSkyDome(
           float sunDiskDot = max(dot(d, normalize(vec3(0.0, -0.145, -1.0))), 0.0);
           float diskCore = smoothstep(0.985, 0.9885, sunDiskDot);
           float diskCorona = pow(sunDiskDot, 52.0) * 0.54 + pow(sunDiskDot, 20.0) * 0.14;
+          float haloRing = exp(-pow((sunDiskDot - 0.962) * 58.0, 2.0)) * 0.24;
           vec3 coronaCol = vec3(1.0, 0.988, 0.86);
           vec3 diskCol = vec3(1.0, 0.999, 0.94);
-          col = mix(col, coronaCol, clamp(diskCorona * uSunDiskStrength * (1.0 - uWonderMix * 0.92), 0.0, 0.68));
+          col = mix(col, coronaCol, clamp((diskCorona + haloRing) * uSunDiskStrength * (1.0 - uWonderMix * 0.92), 0.0, 0.74));
           col = mix(col, diskCol, diskCore * uSunDiskStrength * (1.0 - uWonderMix * 0.96));
         }
 
-        // Whimsy Mode: Deep velvety midnight-navy-indigo twilight sky, sweeping diagonal S-curved HDR aurora ribbons & fine pinpoint stars!
-        if (uWonderMix > 0.002) {
+        // Whimsy Mode & celestial biomes: twilight rim, diagonal silk aurora ribbons & pinpoint stars (0.0 on Worlds 1–2!)
+        float effectiveAurora = max(uWonderMix, uBiomeAuroraStrength);
+        float effectiveStars = max(uWonderMix, uBiomeStarStrength);
+        if (effectiveAurora > 0.002 || effectiveStars > 0.002) {
           float az = atan(d.x, -d.z);
           float el = asin(clamp(d.y, -1.0, 1.0));
           vec2 skyUv = vec2(az * 2.15, el * 3.35);
 
-          // Luminous dusky rose-lavender twilight horizon glow hugging the distant mountain ridge (keeps upper sky deep navy!)
-          float twilightRimH = (h + 0.185) * 14.5;
-          float twilightHorizon = exp(-twilightRimH * twilightRimH);
-          col += vec3(0.78, 0.40, 0.62) * twilightHorizon * 0.24 * uWonderMix;
+          if (uWonderMix > 0.002) {
+            // Luminous dusky rose-lavender twilight horizon glow hugging the distant mountain ridge (keeps upper sky deep navy!)
+            float twilightRimH = (h + 0.185) * 14.5;
+            float twilightHorizon = exp(-twilightRimH * twilightRimH);
+            col += vec3(0.78, 0.40, 0.62) * twilightHorizon * 0.24 * uWonderMix;
+          }
 
-          // 1. Sweeping diagonal S-curved HDR aurora ribbons soaring across midnight zenith
-          vec3 curtain1 = evalSilkAuroraCurtain(az, h, -0.045,  0.15, 2.6, 5.4,  0.26, 17.5, 0.55, uTime);
-          vec3 curtain2 = evalSilkAuroraCurtain(az, h,  0.025, -0.11, 2.2, 4.6, -0.22, 19.0, 3.15, uTime);
-          vec3 curtain3 = evalSilkAuroraCurtain(az, h,  0.065,  0.08, 3.1, 6.2,  0.18, 16.5, 4.85, uTime);
-          float auroraElevMask = smoothstep(-0.19, -0.095, h);
-          col += (curtain1 * 0.86 + curtain2 * 0.64 + curtain3 * 0.34) * auroraElevMask * uWonderMix;
+          if (effectiveAurora > 0.002) {
+            // 1. Sweeping diagonal S-curved HDR aurora ribbons soaring across midnight zenith
+            vec3 curtain1 = evalSilkAuroraCurtain(az, h, -0.045,  0.15, 2.6, 5.4,  0.26, 17.5, 0.55, uTime);
+            vec3 curtain2 = evalSilkAuroraCurtain(az, h,  0.025, -0.11, 2.2, 4.6, -0.22, 19.0, 3.15, uTime);
+            vec3 curtain3 = evalSilkAuroraCurtain(az, h,  0.065,  0.08, 3.1, 6.2,  0.18, 16.5, 4.85, uTime);
+            float auroraElevMask = smoothstep(-0.19, -0.095, h);
+            col += (curtain1 * 0.86 + curtain2 * 0.64 + curtain3 * 0.34) * auroraElevMask * effectiveAurora;
+          }
 
-          // 2. Crisp multi-tier twinkling pinpoint storybook stars across the twilight dome
-          float starMask = smoothstep(-0.155, -0.030, h);
-          float heroStars = skyStarLayer(skyUv, 10.5, uTime, 0.84) * 1.45;
-          float midStars = skyStarLayer(skyUv + 0.37, 20.5, uTime * 1.22, 0.80) * 0.92;
-          float dustStars = skyStarLayer(skyUv + 0.71, 36.0, uTime * 1.48, 0.82) * 0.58;
-          vec3 starTint = mix(vec3(0.84, 0.95, 1.0), vec3(1.0, 0.93, 0.78), 0.5 + 0.5 * sin(az * 11.0 + el * 8.0));
-          col += starTint * (heroStars + midStars + dustStars) * starMask * (uWonderMix + uWonderPulse * 0.40);
+          if (effectiveStars > 0.002) {
+            // 2. Crisp multi-tier twinkling pinpoint storybook stars across the twilight dome
+            float starMask = smoothstep(-0.155, -0.030, h);
+            float heroStars = skyStarLayer(skyUv, 10.5, uTime, 0.84) * 1.45;
+            float midStars = skyStarLayer(skyUv + 0.37, 20.5, uTime * 1.22, 0.80) * 0.92;
+            float dustStars = skyStarLayer(skyUv + 0.71, 36.0, uTime * 1.48, 0.82) * 0.58;
+            vec3 starTint = mix(vec3(0.84, 0.95, 1.0), vec3(1.0, 0.93, 0.78), 0.5 + 0.5 * sin(az * 11.0 + el * 8.0));
+            col += starTint * (heroStars + midStars + dustStars) * starMask * (effectiveStars + uWonderPulse * 0.40);
+          }
         }
 
         // Silky iridescent aurora transformation wave sweeping up across sky on non-immediate Whimsy transitions!
@@ -2527,6 +2625,7 @@ export function createDioramaScene(
     su.uWonderMix.value = w;
     su.uWonderPulse.value = pulse;
     su.uWonderPulseProgress.value = pulseProgress;
+    applyBiomeSkyOverrides(su, scene.userData.biomeId);
 
     sunLight.color.set(p.sun.color).lerp(wonderPalette.sunLight, w);
     sunLight.intensity = THREE.MathUtils.lerp(p.sun.intensity, 1.38, w);
@@ -2812,10 +2911,7 @@ export function createDioramaScene(
     const nowSec = getWrappedTimeSec();
     _wonderSharedUniforms.uWonderTime.value = nowSec;
     skyDome.material.uniforms.uTime.value = nowSec;
-    if (skyDome.material.uniforms.uSunDiskStrength) {
-      skyDome.material.uniforms.uSunDiskStrength.value =
-        scene.userData.biomeId === 'cloudspire_skyway' ? 1.0 : 0.0;
-    }
+    applyBiomeSkyOverrides(skyDome.material.uniforms, scene.userData.biomeId);
     getWonderMode(false);
     updateAccentGlow();
     syncForegroundFramingVisibility();
@@ -2845,9 +2941,7 @@ export function createDioramaScene(
     su.uSunGlowColor.value.set(p.sky.sunGlow);
     su.uSunGlowStrength.value = p.sky.sunGlowStrength;
     su.uSunDir.value.set(...p.sky.sunDir).normalize();
-    if (su.uSunDiskStrength) {
-      su.uSunDiskStrength.value = scene.userData.biomeId === 'cloudspire_skyway' ? 1.0 : 0.0;
-    }
+    applyBiomeSkyOverrides(su, scene.userData.biomeId);
 
     sunLight.color.set(p.sun.color);
     sunLight.intensity = p.sun.intensity;

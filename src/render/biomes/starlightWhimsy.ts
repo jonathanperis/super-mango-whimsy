@@ -13,8 +13,16 @@
  * Zero extra WebGLPrograms: binds only shared `backdrop-clay-v1` / `MeshBasicMaterial`.
  */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createBackdropClayMaterial } from '../dioramaScene';
+import {
+  createBiomeClayMaterial,
+  hashU,
+  makeCrescentShape,
+  makeStarShape,
+  mergeSafe as mergeSafeBase,
+  paintSolidColor as paintSolidColorBase,
+  paintVertexGradient as paintVertexGradientBase,
+  scaleExtrudeUVs,
+} from './clayKitUtils';
 
 export interface WhimsyTextureSet {
   whimsyCapAlbedo?: THREE.Texture | null;
@@ -37,154 +45,27 @@ export interface WhimsyProtoPair {
   material: THREE.Material;
 }
 
-function hashU(seed: number, a: number, b: number): number {
-  let h =
-    (Math.imul(seed | 0, 374761393) +
-      Math.imul(a | 0, 668265263) +
-      Math.imul(b | 0, 2147483647)) |
-    0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = (h ^ (h >>> 16)) >>> 0;
-  return h / 4294967296;
-}
-
-function scaleExtrudeUVs(geo: THREE.BufferGeometry, scale = 0.36): void {
-  const uv = geo.attributes.uv as THREE.BufferAttribute | undefined;
-  if (!uv) return;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * scale, uv.getY(i) * scale);
-  }
-  uv.needsUpdate = true;
-}
-
 function paintVertexGradient(
   src: THREE.BufferGeometry,
   cBottom: number,
   cTop: number,
   flatNormals = false,
 ): THREE.BufferGeometry {
-  if (!flatNormals) src.computeVertexNormals();
-  const g = src.index ? src.toNonIndexed() : src.clone();
-  if (flatNormals) g.computeVertexNormals();
-  g.computeBoundingBox();
-  const bb = g.boundingBox!;
-  const yMin = bb.min.y;
-  const ySpan = Math.max(0.001, bb.max.y - yMin);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const nrm = g.attributes.normal as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const colA = new THREE.Color(cBottom);
-  const colB = new THREE.Color(cTop);
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    const ny = nrm.getY(i);
-    const t = Math.max(0, Math.min(1, (y - yMin) / ySpan));
-    tmp.copy(colA).lerp(colB, Math.pow(t, 0.78));
-    const ao = 0.84 + 0.20 * Math.max(0, Math.min(1, ny * 0.5 + 0.5));
-    tmp.multiplyScalar(ao);
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  if (!g.attributes.uv) {
-    const uvs = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      uvs[i * 2] = (pos.getX(i) + pos.getZ(i)) * 0.36;
-      uvs[i * 2 + 1] = pos.getY(i) * 0.36;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  }
-  return g;
+  return paintVertexGradientBase(src, cBottom, cTop, {
+    flatNormals,
+    gamma: 0.78,
+    aoMin: 0.84,
+    aoSpan: 0.20,
+    uvScale: 0.36,
+  });
 }
 
 function paintSolidColor(src: THREE.BufferGeometry, hex: number, flatNormals = false): THREE.BufferGeometry {
-  if (!flatNormals) src.computeVertexNormals();
-  const g = src.index ? src.toNonIndexed() : src.clone();
-  if (flatNormals) g.computeVertexNormals();
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const col = new THREE.Color(hex);
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    colors[i * 3] = col.r;
-    colors[i * 3 + 1] = col.g;
-    colors[i * 3 + 2] = col.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  if (!g.attributes.uv) {
-    const uvs = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      uvs[i * 2] = (pos.getX(i) + pos.getZ(i)) * 0.44;
-      uvs[i * 2 + 1] = pos.getY(i) * 0.44;
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  }
-  return g;
+  return paintSolidColorBase(src, hex, flatNormals, 0.44);
 }
 
 function mergeSafe(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const clean = parts.map((p) => {
-    const g = p.index ? p.toNonIndexed() : p;
-    if (!g.attributes.normal) g.computeVertexNormals();
-    if (!g.attributes.uv) {
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    }
-    if (!g.attributes.color) {
-      const arr = new Float32Array(g.attributes.position.count * 3);
-      arr.fill(1);
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    }
-    for (const key of Object.keys(g.attributes)) {
-      if (key !== 'position' && key !== 'normal' && key !== 'uv' && key !== 'color') {
-        g.deleteAttribute(key);
-      }
-    }
-    return g;
-  });
-  const merged = mergeGeometries(clean, false);
-  for (const p of clean) p.dispose();
-  if (!merged) {
-    throw new Error('[starlightWhimsy] mergeGeometries failed');
-  }
-  merged.computeBoundingSphere();
-  merged.computeBoundingBox();
-  return merged;
-}
-
-function makeStarShape(outerR: number, innerR: number, points = 5): THREE.Shape {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < points * 2; i++) {
-    const ang = (i * Math.PI) / points + Math.PI * 0.5;
-    const r = i % 2 === 0 ? outerR : innerR;
-    const x = Math.cos(ang) * r;
-    const y = Math.sin(ang) * r;
-    if (i === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
-  }
-  shape.closePath();
-  return shape;
-}
-
-function makeCrescentShape(outerR: number, innerR: number, offset = 0.34): THREE.Shape {
-  const shape = new THREE.Shape();
-  const segs = 16;
-  for (let i = 0; i <= segs; i++) {
-    const a = -Math.PI * 0.65 + (i / segs) * Math.PI * 1.3;
-    const x = Math.cos(a) * outerR;
-    const y = Math.sin(a) * outerR;
-    if (i === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
-  }
-  for (let i = segs; i >= 0; i--) {
-    const a = -Math.PI * 0.65 + (i / segs) * Math.PI * 1.3;
-    const x = Math.cos(a) * innerR + outerR * offset;
-    const y = Math.sin(a) * innerR;
-    shape.lineTo(x, y);
-  }
-  shape.closePath();
-  return shape;
+  return mergeSafeBase(parts, 'starlightWhimsy');
 }
 
 function makeWhimsyClayMat(
@@ -200,9 +81,8 @@ function makeWhimsyClayMat(
     wrap?: number;
   } = {},
 ): THREE.ShaderMaterial {
-  return createBackdropClayMaterial({
+  return createBiomeClayMaterial({
     mode: 'mountain',
-    color: '#FFFFFF',
     map: opts.map || null,
     normalMap: opts.normalMap || null,
     normalScale: opts.normalScale ?? 0.42,

@@ -215,7 +215,7 @@ def bake_canopy_glade() -> None:
 
     for name, arr, q, m in [
         ("canopy_leaf_albedo.webp", alb, 84, "RGB"),
-        ("canopy_leaf_normal.webp", leaf_nrm, 94, "RGB"),
+        ("canopy_leaf_normal.webp", leaf_nrm, 82, "RGB"),
         ("canopy_leaf_rough.webp", leaf_rough, 80, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -264,7 +264,7 @@ def bake_canopy_glade() -> None:
     bark_nrm = _height_to_opengl_normal(bark_hn, strength=6.4)
     for name, arr, q in [
         ("canopy_bark_albedo.webp", b_alb, 84),
-        ("canopy_bark_normal.webp", bark_nrm, 94),
+        ("canopy_bark_normal.webp", bark_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
@@ -373,7 +373,7 @@ def bake_magma_basalt() -> None:
 
     for name, arr, q, m in [
         ("basalt_cap_albedo.webp", cap_alb, 84, "RGB"),
-        ("basalt_cap_normal.webp", cap_nrm, 94, "RGB"),
+        ("basalt_cap_normal.webp", cap_nrm, 82, "RGB"),
         ("basalt_cap_rough.webp", cap_rough, 80, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -418,7 +418,7 @@ def bake_magma_basalt() -> None:
     wall_nrm = _height_to_opengl_normal(wall_hn, strength=6.6)
     for name, arr, q in [
         ("basalt_cliff_albedo.webp", w_alb, 84),
-        ("basalt_cliff_normal.webp", wall_nrm, 94),
+        ("basalt_cliff_normal.webp", wall_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
@@ -457,7 +457,7 @@ def bake_cloudspire_skyway() -> None:
 
     for name, arr, q, m in [
         ("cloud_turf_albedo.webp", c_alb, 84, "RGB"),
-        ("cloud_turf_normal.webp", c_nrm, 94, "RGB"),
+        ("cloud_turf_normal.webp", c_nrm, 82, "RGB"),
         ("cloud_turf_rough.webp", c_rough, 80, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -503,7 +503,7 @@ def bake_cloudspire_skyway() -> None:
     l_nrm = _height_to_opengl_normal(lime_hn, strength=4.6)
     for name, arr, q in [
         ("limestone_cliff_albedo.webp", l_alb, 84),
-        ("limestone_cliff_normal.webp", l_nrm, 94),
+        ("limestone_cliff_normal.webp", l_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
@@ -565,7 +565,7 @@ def bake_obsidian_keep() -> None:
 
     for name, arr, q, m in [
         ("castle_brick_albedo.webp", b_alb, 84, "RGB"),
-        ("castle_brick_normal.webp", b_nrm, 94, "RGB"),
+        ("castle_brick_normal.webp", b_nrm, 82, "RGB"),
         ("castle_brick_rough.webp", b_rough, 80, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -606,7 +606,7 @@ def bake_obsidian_keep() -> None:
     c_nrm = _height_to_opengl_normal(cap_hn, strength=4.2)
     for name, arr, q in [
         ("castle_cap_albedo.webp", c_alb, 84),
-        ("castle_cap_normal.webp", c_nrm, 94),
+        ("castle_cap_normal.webp", c_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
@@ -646,7 +646,7 @@ def bake_frostbite_glacier() -> None:
 
     for name, arr, q, m in [
         ("glacier_snow_albedo.webp", s_alb, 82, "RGB"),
-        ("glacier_snow_normal.webp", s_nrm, 92, "RGB"),
+        ("glacier_snow_normal.webp", s_nrm, 82, "RGB"),
         ("glacier_snow_rough.webp", s_rough, 78, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -710,7 +710,7 @@ def bake_frostbite_glacier() -> None:
     c_nrm = _height_to_opengl_normal(np.clip(cliff_hn - 0.12 * (1.0 - plate_bevel), 0.0, 1.0), strength=4.8)
     for name, arr, q in [
         ("glacier_cliff_albedo.webp", c_alb, 82),
-        ("glacier_cliff_normal.webp", c_nrm, 92),
+        ("glacier_cliff_normal.webp", c_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
@@ -780,7 +780,7 @@ def bake_starlight_whimsy() -> None:
 
     for name, arr, q, m in [
         ("whimsy_cap_albedo.webp", q_alb, 82, "RGB"),
-        ("whimsy_cap_normal.webp", q_nrm, 92, "RGB"),
+        ("whimsy_cap_normal.webp", q_nrm, 82, "RGB"),
         ("whimsy_cap_rough.webp", q_rough, 78, "L"),
     ]:
         dx, dy = _measure_seams(arr)
@@ -851,7 +851,7 @@ def bake_starlight_whimsy() -> None:
     w_nrm = _height_to_opengl_normal(np.clip(cliff_hn - 0.14 * (1.0 - plate_bevel), 0.0, 1.0), strength=4.9)
     for name, arr, q in [
         ("whimsy_cliff_albedo.webp", w_alb, 82),
-        ("whimsy_cliff_normal.webp", w_nrm, 92),
+        ("whimsy_cliff_normal.webp", w_nrm, 82),
     ]:
         dx, dy = _measure_seams(arr)
         sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
