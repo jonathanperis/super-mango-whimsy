@@ -6,7 +6,7 @@ import type { BiomeId, FluidKind, SurfaceMaterialId } from '../themes/registry';
 export type { BiomeId, FluidKind, SurfaceMaterialId };
 
 export interface ZoneData {
-  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm';
+  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm' | 'starlight_nebula';
   x: number;
   y: number;
   w: number;

@@ -159,6 +159,8 @@ export class SandboxEntities {
   _castleCapNormalKey: string | null;
   _glacierSnowNormalTex: THREE.Texture | null;
   _glacierSnowNormalKey: string | null;
+  _whimsyCapNormalTex: THREE.Texture | null;
+  _whimsyCapNormalKey: string | null;
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -268,6 +270,8 @@ export class SandboxEntities {
     this._castleCapNormalKey = null;
     this._glacierSnowNormalTex = null;
     this._glacierSnowNormalKey = null;
+    this._whimsyCapNormalTex = null;
+    this._whimsyCapNormalKey = null;
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -694,6 +698,27 @@ export class SandboxEntities {
       );
       this._glacierSnowNormalTex = nrmRes.texture;
       this._glacierSnowNormalKey = nrmRes.key;
+    }
+
+    if (
+      texLoader &&
+      !this._whimsyCapNormalKey &&
+      resolveLevelBiomeId(level) === 'starlight_whimsy' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const nrmRes = await sharedAssetVault.acquireTexture(
+        texLoader,
+        assetUrl('textures/whimsy_cap_normal.webp'),
+        {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        },
+      );
+      this._whimsyCapNormalTex = nrmRes.texture;
+      this._whimsyCapNormalKey = nrmRes.key;
     }
   }
 
@@ -1289,6 +1314,11 @@ export class SandboxEntities {
       this._glacierSnowNormalKey = null;
     }
     this._glacierSnowNormalTex = null;
+    if (this._whimsyCapNormalKey) {
+      sharedAssetVault.releaseTexture(this._whimsyCapNormalKey);
+      this._whimsyCapNormalKey = null;
+    }
+    this._whimsyCapNormalTex = null;
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

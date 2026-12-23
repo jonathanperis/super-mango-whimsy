@@ -602,6 +602,152 @@ export const WORLD6_PHASE_1: LevelData = {
   secret_stashes: [],
 };
 
+export const WORLD7_PHASE_1: LevelData = {
+  id: 'w7_p1',
+  world: 7,
+  phaseCode: '7-1',
+  difficulty: 5,
+  defaultLighting: 'twilight_dusk',
+  biome: 'starlight_whimsy',
+  fluid: 'starlight_nebula',
+  name: 'Starlight Dreamspire',
+  description:
+    'Grand-finale celestial dreamscape combining quilted velvet ledges, starfall nebula rivers, wind corridors, twin wall-slide belfry, spinning axes, saws, orbiting spike block, and the Sun-and-Moon Storybook Portal.',
+  par_time: 92,
+  screen_count: 8,
+  player_start_x: 64,
+  player_start_y: 252,
+  initial_hearts: 3,
+  initial_lives: 3,
+  score_per_life: 1000,
+  coin_score: 100,
+  floor_gaps: [272, 304, 704, 1088, 1520, 1552, 2016, 2608],
+  physics: { ...DEFAULT_CAMPAIGN_PHYSICS },
+  rails: [
+    { layout: 'HORIZ', x: 1032, y: 176, w: 8, h: 1, end_cap: 1 },
+    { layout: 'RECT', x: 2136, y: 88, w: 6, h: 4, end_cap: 1 },
+    { layout: 'VERT', x: 2560, y: 112, w: 1, h: 6, end_cap: 1 },
+  ],
+  zones: [
+    { kind: 'wind', x: 820, y: 60, w: 180, h: 160, force_x: 115, force_y: -30 },
+    { kind: 'wind', x: 1864, y: 72, w: 80, h: 180, force_x: 0, force_y: -360 },
+    { kind: 'wind', x: 2448, y: 60, w: 120, h: 192, force_x: 70, force_y: -310 },
+  ],
+  platforms: [
+    { x: 128, tile_height: 1, tile_width: 3, surface: 'terrace', material: 'starlight' },
+    { x: 344, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 392, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'starlight' },
+    { x: 536, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 1120, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 1168, tile_height: 2, tile_width: 4, surface: 'terrace', material: 'starlight' },
+    { x: 1816, tile_height: 3, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 1944, tile_height: 3, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 2144, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'starlight' },
+    { x: 2664, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'starlight' },
+    { x: 2904, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'starlight' },
+    { x: 2952, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'starlight' },
+    { x: 3096, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'starlight' },
+  ],
+  coins: [
+    { x: 152, y: 186 },
+    { x: 192, y: 170 },
+    { x: 288, y: 166 },
+    { x: 320, y: 166 },
+    { x: 424, y: 128 },
+    { x: 476, y: 128 },
+    { x: 604, y: 184 },
+    { x: 716, y: 146 },
+    { x: 880, y: 116 },
+    { x: 960, y: 118 },
+    { x: 1096, y: 136 },
+    { x: 1212, y: 124 },
+    { x: 1296, y: 124 },
+    { x: 1416, y: 148 },
+    { x: 1548, y: 132 },
+    { x: 1896, y: 152 },
+    { x: 1896, y: 112 },
+    { x: 2016, y: 132 },
+    { x: 2216, y: 122 },
+    { x: 2512, y: 144 },
+    { x: 2736, y: 122 },
+    { x: 2848, y: 136 },
+  ],
+  star_yellows: [{ x: 1896, y: 72 }],
+  star_greens: [{ x: 2588, y: 72 }],
+  star_reds: [],
+  last_star: { x: 3008, y: 126 },
+  spiders: [
+    { x: 1408, vx: 48, patrol_x0: 1368, patrol_x1: 1480 },
+    { x: 2720, vx: -52, patrol_x0: 2676, patrol_x1: 2796 },
+  ],
+  jumping_spiders: [
+    { x: 1612, vx: 42, patrol_x0: 1592, patrol_x1: 1692 },
+  ],
+  birds: [
+    { x: 1440, base_y: 96, vx: -58, patrol_x0: 1200, patrol_x1: 1560, frame_index: 0 },
+  ],
+  faster_birds: [
+    { x: 2240, base_y: 84, vx: -72, patrol_x0: 1980, patrol_x1: 2380, frame_index: 0 },
+    { x: 2816, base_y: 96, vx: -68, patrol_x0: 2580, patrol_x1: 2920, frame_index: 0 },
+  ],
+  fish: [],
+  faster_fish: [
+    { x: 288, vx: 44, patrol_x0: 276, patrol_x1: 300 },
+    { x: 1536, vx: -48, patrol_x0: 1524, patrol_x1: 1548 },
+  ],
+  axe_traps: [
+    { pillar_x: 440, y: 112, mode: 'PENDULUM' },
+    { pillar_x: 1224, y: 100, mode: 'SPIN' },
+    { pillar_x: 2712, y: 108, mode: 'SPIN' },
+  ],
+  circular_saws: [
+    { x: 1248, y: 140, patrol_x0: 1188, patrol_x1: 1324, direction: 1 },
+    { x: 2216, y: 140, patrol_x0: 2160, patrol_x1: 2268, direction: -1 },
+  ],
+  spike_rows: [
+    { x: 596, y: 236, tile_count: 2 },
+    { x: 2320, y: 236, tile_count: 2 },
+  ],
+  spike_platforms: [{ x: 1384, y: 120, tile_count: 3 }],
+  spike_blocks: [{ rail_index: 1, t_offset: 0, speed: 3.1 }],
+  blue_flames: [{ x: 1520 }, { x: 2608 }],
+  fire_flames: [{ x: 1552 }, { x: 2016 }],
+  float_platforms: [
+    { mode: 'STATIC', x: 696, y: 196, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'CRUMBLE', x: 936, y: 156, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'RAIL', x: 1032, y: 176, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.2 },
+    { mode: 'WONDER_WAVE', x: 1516, y: 188, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.4 },
+    { mode: 'STATIC', x: 1756, y: 188, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'STATIC', x: 1880, y: 188, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'CRUMBLE', x: 2012, y: 164, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'RAIL', x: 2560, y: 188, tile_count: 3, rail_index: 2, t_offset: 4.5, speed: 2.3 },
+    { mode: 'STATIC', x: 2824, y: 184, tile_count: 2, rail_index: 0, t_offset: 0, speed: 0 },
+  ],
+  bridges: [{ x: 264, y: 220, brick_count: 5 }],
+  bouncepads_small: [{ x: 644, launch_vy: -430, pad_type: 'GREEN' }],
+  bouncepads_medium: [{ x: 840, launch_vy: -530, pad_type: 'WOOD' }],
+  bouncepads_high: [{ x: 2076, launch_vy: -620, pad_type: 'RED' }],
+  vines: [],
+  ladders: [],
+  ropes: [],
+  checkpoints: [
+    { x: 792, y: 252 },
+    { x: 1712, y: 252 },
+  ],
+  wonder_coins: [
+    { id: 1, x: 452, y: 80 },
+    { id: 2, x: 1408, y: 78 },
+    { id: 3, x: 2736, y: 72 },
+  ],
+  wonder_buds: [
+    { x: 28, y: 232, reward: 'coins' },
+    { x: 2392, y: 232, reward: 'sparkle' },
+  ],
+  wonder_flower: { x: 1732, y: 216 },
+  wonder_seed: { x: 2864, y: 128 },
+  secret_stashes: [],
+};
+
 export interface CampaignWorldMeta {
   number: number;
   id: string;
@@ -681,6 +827,17 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     phases: [WORLD6_PHASE_1],
     aliases: ['frostbite_glacier', 'frostbite_glacier_peaks', 'custom_frostbite_glacier_peaks'],
   },
+  {
+    number: 7,
+    id: 'world7',
+    biome: 'starlight_whimsy',
+    name: 'Starlight Whimsy',
+    shortName: BIOME_THEMES.starlight_whimsy.shortLabel,
+    subtitle: '1 Finale Phase · Celestial Dreamspire',
+    accentColor: BIOME_THEMES.starlight_whimsy.accentSwatch,
+    phases: [WORLD7_PHASE_1],
+    aliases: ['starlight_whimsy', 'starlight_dreamspire', 'custom_starlight_dreamspire', 'whimsy'],
+  },
 ];
 
 export const ALL_CAMPAIGN_STAGES: readonly LevelData[] = CAMPAIGN_WORLDS.flatMap((w) => w.phases);
@@ -712,7 +869,7 @@ export function getCampaignWorld(key?: number | string | null): CampaignWorldMet
   return findCampaignWorldByKey(key) ?? CAMPAIGN_WORLDS[0];
 }
 
-/** Resolve any campaign stage by id (`w1_p1`..`w6_p1`), phaseCode (`1-1`..`6-1`), legacy World 1 index (`1`..`5`), or world/biome alias. */
+/** Resolve any campaign stage by id (`w1_p1`..`w7_p1`), phaseCode (`1-1`..`7-1`), legacy World 1 index (`1`..`5`), or world/biome alias. */
 export function findCampaignStage(key?: string | null): LevelData | null {
   if (!key) return null;
   const norm = key.trim().toLowerCase();
@@ -764,16 +921,16 @@ export function resolveCampaignBootStage(
   return { level: WORLD1_PHASE_1, matched: false };
 }
 
-/** Return the next stage across the canonical 1–6 campaign chain, or `null` after `6-1`. */
+/** Return the next stage across the canonical 1–7 campaign chain, or `null` after `7-1`. */
 export function getNextCampaignStage(currentId: string): LevelData | null {
   const idx = ALL_CAMPAIGN_STAGES.findIndex((p) => p.id === currentId || p.phaseCode === currentId);
   if (idx < 0 || idx + 1 >= ALL_CAMPAIGN_STAGES.length) return null;
   return ALL_CAMPAIGN_STAGES[idx + 1];
 }
 
-/** Resolve canonical world number (`1..6`) for any campaign or custom stage. */
+/** Resolve canonical world number (`1..7`) for any campaign or custom stage. */
 export function getWorldNumberForLevel(level: LevelData): number {
-  if (typeof level.world === 'number' && level.world >= 1 && level.world <= 6) {
+  if (typeof level.world === 'number' && level.world >= 1 && level.world <= 7) {
     return level.world;
   }
   return BIOME_THEMES[resolveLevelBiomeId(level)].worldNumber;

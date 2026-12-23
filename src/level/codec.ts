@@ -345,7 +345,7 @@ function normalizeClimbableArray(raw: unknown, maxX: number): ClimbableData[] {
   });
 }
 
-const VALID_ZONE_KINDS: readonly ZoneData['kind'][] = ['water', 'lava', 'cloud_abyss', 'wind', 'ice_chasm'];
+const VALID_ZONE_KINDS: readonly ZoneData['kind'][] = ['water', 'lava', 'cloud_abyss', 'wind', 'ice_chasm', 'starlight_nebula'];
 
 function normalizeZoneArray(raw: unknown, maxX: number): ZoneData[] {
   return mapObjectArray(raw, (item) => {

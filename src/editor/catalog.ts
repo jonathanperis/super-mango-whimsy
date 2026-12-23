@@ -64,6 +64,7 @@ import {
   WORLD4_PHASE_1,
   WORLD5_PHASE_1,
   WORLD6_PHASE_1,
+  WORLD7_PHASE_1,
 } from '../level/worlds';
 
 export interface Rect2D {
@@ -2316,6 +2317,13 @@ export const STARTER_TEMPLATES: readonly StarterTemplate[] = [
     tagline: '6-screen snowy alpine glacier with slick ice runners, icicle shelves, frozen mirror lake & aurora peaks.',
     lighting: 'sunny',
     level: { ...WORLD6_PHASE_1, id: 'custom_frostbite_glacier_peaks' },
+  },
+  {
+    id: 'starlight_dreamspire',
+    name: 'Starlight Dreamspire',
+    tagline: '8-screen grand-finale celestial dreamscape with velvet ledges, nebula rivers, wind corridors, spinning axes & Sun-and-Moon portal.',
+    lighting: 'twilight_dusk',
+    level: { ...WORLD7_PHASE_1, id: 'custom_starlight_dreamspire' },
   },
 ];
 

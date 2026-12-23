@@ -717,12 +717,154 @@ def bake_frostbite_glacier() -> None:
         print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
 
 
+def bake_starlight_whimsy() -> None:
+    print("[bake] World 7 — Starlight Whimsy (diamond-tufted lavender velvet cap + kintsugi amethyst cliff)")
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    u_grid = xx / float(SIZE)
+    v_grid = yy / float(SIZE)
+
+    # 1. Diamond-tufted lavender-periwinkle velvet quilt with brushed-gold tuft studs (6x6 periodic)
+    warp_q = (_periodic_fbm(SIZE, 7101, ((14.0, 0.65), (5.5, 0.35))) - 0.5) * 0.022
+    weave_fine = _periodic_fbm(SIZE, 7107, ((1.4, 0.55), (3.2, 0.30), (9.0, 0.15)))
+    shimmer = _periodic_fbm(SIZE, 7113, ((20.0, 0.55), (8.0, 0.45)))
+
+    freq = 6.0
+    du = (u_grid + warp_q) * freq
+    dv = (v_grid - warp_q) * freq
+    a = (du + dv) * 0.5
+    b = (du - dv) * 0.5
+    fa = np.abs((a - np.floor(a)) - 0.5) * 2.0  # 0 at center, 1 at seam
+    fb = np.abs((b - np.floor(b)) - 0.5) * 2.0
+    seam_dist = np.minimum(1.0 - fa, 1.0 - fb)
+
+    # Plump pillow dome + crisp pinched tuft creases
+    pillow = np.clip(1.0 - (fa * fa * 0.46 + fb * fb * 0.46), 0.0, 1.0) ** 0.72
+    crease = _smoothstep(0.0, 0.16, seam_dist)
+    # Distance to diamond corners (where both a and b are near integers)
+    da = np.minimum(a - np.floor(a), 1.0 - (a - np.floor(a)))
+    db = np.minimum(b - np.floor(b), 1.0 - (b - np.floor(b)))
+    corner_r = np.sqrt(da * da + db * db)
+    stud_mask = 1.0 - _smoothstep(0.052, 0.088, corner_r)
+    stud_core = 1.0 - _smoothstep(0.014, 0.048, corner_r)
+    dimple = _smoothstep(0.05, 0.20, corner_r)
+
+    velvet_h = np.clip(
+        (0.24 + 0.64 * pillow * crease * (0.48 + 0.52 * dimple))
+        + 0.22 * stud_mask
+        + 0.05 * (weave_fine - 0.5),
+        0.0,
+        1.0,
+    )
+    vh_lo, vh_hi = float(np.percentile(velvet_h, 1.0)), float(np.percentile(velvet_h, 99.0))
+    velvet_hn = np.clip((velvet_h - vh_lo) / max(vh_hi - vh_lo, 1e-6), 0.0, 1.0)
+
+    q_trough = _hex_to_rgb("#7B69BE")
+    q_mid = _hex_to_rgb("#A494E8")
+    q_crest = _hex_to_rgb("#D6CCFF")
+    q_stud_rim = _hex_to_rgb("#E5B24C")
+    q_stud_hi = _hex_to_rgb("#FCE07A")
+    q_stud_spec = _hex_to_rgb("#FFF6C8")
+
+    q_alb = _lerp_rgb(q_trough, q_mid, _smoothstep(0.10, 0.58, pillow * crease * (0.55 + 0.45 * dimple)))
+    q_alb = _lerp_rgb(q_alb, q_crest, _smoothstep(0.56, 0.94, pillow) * (0.72 + 0.28 * shimmer))
+    # Subtle starlight velvet sheen tint
+    q_alb *= (0.95 + 0.09 * weave_fine)[..., None]
+    # Gold button studs at tuft vertices
+    stud_col = _lerp_rgb(q_stud_rim, q_stud_hi, _smoothstep(0.0, 0.75, stud_core))
+    stud_col = _lerp_rgb(stud_col, q_stud_spec, (1.0 - _smoothstep(0.008, 0.028, corner_r)) * 0.72)
+    q_alb = _lerp_rgb(q_alb, stud_col, stud_mask)
+    q_alb = np.clip(q_alb, 0.0, 1.0)
+
+    q_nrm = _height_to_opengl_normal(velvet_hn, strength=4.2)
+    q_rough = np.clip(0.78 - 0.18 * pillow + 0.05 * (weave_fine - 0.5) - 0.42 * stud_mask, 0.22, 0.84)
+
+    for name, arr, q, m in [
+        ("whimsy_cap_albedo.webp", q_alb, 82, "RGB"),
+        ("whimsy_cap_normal.webp", q_nrm, 92, "RGB"),
+        ("whimsy_cap_rough.webp", q_rough, 78, "L"),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode=m)
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+    # 2. Deep amethyst Voronoi rock plates + horizontal sapphire-teal band + liquid-gold kintsugi cracks
+    rng_v = np.random.default_rng(7219)
+    n_sites = 18
+    sx = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    sy = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    site_tone = rng_v.uniform(0.0, 1.0, n_sites).astype(np.float32)
+    site_has_kintsugi = rng_v.uniform(0.0, 1.0, n_sites) > 0.34
+
+    warp_u = (_periodic_fbm(SIZE, 7201, ((14.0, 0.65), (5.0, 0.35))) - 0.5) * 0.065
+    warp_v = (_periodic_fbm(SIZE, 7203, ((14.0, 0.65), (5.0, 0.35))) - 0.5) * 0.065
+    ug = (u_grid + warp_u) % 1.0
+    vg = (v_grid + warp_v) % 1.0
+
+    d1 = np.full((SIZE, SIZE), 10.0, dtype=np.float32)
+    d2 = np.full((SIZE, SIZE), 10.0, dtype=np.float32)
+    id1 = np.zeros((SIZE, SIZE), dtype=np.int32)
+    for idx in range(n_sites):
+        dx = np.abs(ug - sx[idx])
+        dx = np.minimum(dx, 1.0 - dx)
+        dy = np.abs(vg - sy[idx])
+        dy = np.minimum(dy, 1.0 - dy) * 1.55
+        dist = np.sqrt(dx * dx + dy * dy)
+        closer = dist < d1
+        d2 = np.where(closer, d1, np.minimum(d2, dist))
+        d1 = np.where(closer, dist, d1)
+        id1 = np.where(closer, idx, id1)
+
+    edge_dist = d2 - d1
+    plate_bevel = _smoothstep(0.004, 0.11, edge_dist) ** 0.54
+    plate_tone = site_tone[id1]
+    subtle_grain = _periodic_fbm(SIZE, 7209, ((4.0, 0.60), (1.8, 0.40)))
+
+    cliff_h = np.clip(plate_bevel * (0.66 + 0.26 * plate_tone) + 0.09 * (subtle_grain - 0.5), 0.0, 1.0)
+    ch_lo, ch_hi = float(np.percentile(cliff_h, 1.0)), float(np.percentile(cliff_h, 99.0))
+    cliff_hn = np.clip((cliff_h - ch_lo) / max(ch_hi - ch_lo, 1e-6), 0.0, 1.0)
+
+    # Shimmering teal-sapphire mineral stratum ribbon (toroidally wrapped sine)
+    band_wave = v_grid + (_periodic_fbm(SIZE, 7213, ((18.0, 0.7), (7.0, 0.3))) - 0.5) * 0.14
+    teal_band = np.exp(-(((np.sin((band_wave - 0.58) * 2.0 * np.pi)) / 0.52) ** 2))
+    teal_band *= _smoothstep(0.32, 0.85, np.cos((band_wave - 0.58) * 2.0 * np.pi) * 0.5 + 0.5)
+
+    # Non-inverted liquid-gold kintsugi cracks along Voronoi plate seams
+    crack_pick = site_has_kintsugi[id1].astype(np.float32)
+    gold_halo = (1.0 - _smoothstep(0.002, 0.018, edge_dist)) * crack_pick
+    gold_core = (1.0 - _smoothstep(0.0008, 0.007, edge_dist)) * crack_pick
+
+    w_crev = _hex_to_rgb("#3D2E6F")
+    w_mid = _hex_to_rgb("#624C9C")
+    w_edge = _hex_to_rgb("#8F78CA")
+    w_teal = _hex_to_rgb("#4690BA")
+    w_gold = _hex_to_rgb("#FFE27A")
+    w_core = _hex_to_rgb("#FFF8D0")
+
+    w_alb = _lerp_rgb(w_crev, w_mid, _smoothstep(0.10, 0.52, cliff_hn))
+    w_alb = _lerp_rgb(w_alb, w_edge, _smoothstep(0.56, 0.94, cliff_hn))
+    w_alb = _lerp_rgb(w_alb, w_teal, teal_band * 0.58 * (0.45 + 0.55 * plate_bevel))
+    w_alb = _lerp_rgb(w_alb, w_gold, gold_halo * 0.88)
+    w_alb = _lerp_rgb(w_alb, w_core, gold_core * 0.96)
+    w_alb *= (0.95 + 0.10 * subtle_grain)[..., None]
+    w_alb = np.clip(w_alb, 0.0, 1.0)
+
+    w_nrm = _height_to_opengl_normal(np.clip(cliff_hn - 0.14 * (1.0 - plate_bevel), 0.0, 1.0), strength=4.9)
+    for name, arr, q in [
+        ("whimsy_cliff_albedo.webp", w_alb, 82),
+        ("whimsy_cliff_normal.webp", w_nrm, 92),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+
 BIOMES: Dict[str, callable] = {
     "canopy_glade": bake_canopy_glade,
     "magma_basalt": bake_magma_basalt,
     "cloudspire_skyway": bake_cloudspire_skyway,
     "obsidian_keep": bake_obsidian_keep,
     "frostbite_glacier": bake_frostbite_glacier,
+    "starlight_whimsy": bake_starlight_whimsy,
 }
 
 

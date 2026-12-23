@@ -70,6 +70,8 @@ export const BIOME_AUDIO_STEMS = [
   'bgm_obsidian_keep',
   'amb_frostbite_wind',
   'bgm_frostbite_glacier',
+  'amb_whimsy_chimes',
+  'bgm_whimsy_dreamscape',
 ] as const;
 export const ALL_AUDIO_STEMS = [...SOUND_STEMS, ...BIOME_AUDIO_STEMS] as const;
 const ALL_AUDIO_STEM_SET = new Set<string>(ALL_AUDIO_STEMS);
@@ -84,6 +86,7 @@ const SURFACE_AUDIO_PROFILE: Record<SurfaceMaterialId, { step: 'mango_step_grass
   leaf: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.06, gainMul: 0.92 },
   stone: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.18, gainMul: 1.04 },
   brick: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.24, gainMul: 1.06 },
+  starlight: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.12, gainMul: 0.90 },
   cloud: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.78, gainMul: 0.76 },
   ice: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.38, gainMul: 0.94 },
   snow: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.86, gainMul: 0.88 },

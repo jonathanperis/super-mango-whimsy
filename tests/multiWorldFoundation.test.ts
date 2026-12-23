@@ -79,6 +79,18 @@ import {
   buildGlacierRuneArchProto,
 } from '../src/render/biomes/frostbiteGlacier';
 import {
+  buildWhimsyAuroraRibbonMesh,
+  buildWhimsyAxeArchProto,
+  buildWhimsyCrescentSpireProto,
+  buildWhimsyCrownPortalProto,
+  buildWhimsyDreamTreeProto,
+  buildWhimsyFloatingIsleProto,
+  buildWhimsyOrreryRingProto,
+  buildWhimsyRimStarProto,
+  buildWhimsyStarLanternProto,
+  buildWhimsyStarPlatformGeo,
+} from '../src/render/biomes/starlightWhimsy';
+import {
   buildBasaltRuneArchProto,
   buildCharredStumpProto,
   buildLavaVentChimneyProto,
@@ -201,10 +213,10 @@ describe('Phase 0 Multi-World Foundation', () => {
   });
 
   test('BiomeThemeRegistry & SurfacePhysics cover all worlds and keep World 1 physics exact', () => {
-    expect(VALID_BIOME_IDS.length).toBe(6);
-    expect(STUDIO_BIOME_LIST.length).toBe(6);
-    expect(VALID_FLUID_KINDS).toEqual(['water', 'lava', 'cloud_sea', 'ice_chasm']);
-    expect(VALID_SURFACE_MATERIALS.length).toBe(9);
+    expect(VALID_BIOME_IDS.length).toBe(7);
+    expect(STUDIO_BIOME_LIST.length).toBe(7);
+    expect(VALID_FLUID_KINDS).toEqual(['water', 'lava', 'cloud_sea', 'ice_chasm', 'starlight_nebula']);
+    expect(VALID_SURFACE_MATERIALS.length).toBe(10);
 
     for (const id of VALID_BIOME_IDS) {
       const t = BIOME_THEMES[id];
@@ -220,6 +232,7 @@ describe('Phase 0 Multi-World Foundation', () => {
     expect(BIOME_THEMES.cloudspire_skyway.worldNumber).toBe(4);
     expect(BIOME_THEMES.obsidian_keep.worldNumber).toBe(5);
     expect(BIOME_THEMES.frostbite_glacier.worldNumber).toBe(6);
+    expect(BIOME_THEMES.starlight_whimsy.worldNumber).toBe(7);
 
     expect(resolveLevelBiomeId(null)).toBe('sunpetal_meadow');
     expect(resolveLevelBiomeId({ biome: 'magma_basalt' })).toBe('magma_basalt');
@@ -934,5 +947,101 @@ describe('Phase 0 Multi-World Foundation', () => {
       return vxAfter;
     };
     expect(runGlide('ice')).toBeGreaterThan(runGlide('snow') + 30);
+  });
+
+  test('World 7 Starlight Whimsy ships PBR textures, audio stems, finite celestial kit & springy velvet physics', async () => {
+    const texDir = path.resolve(import.meta.dir, '../public/textures');
+    for (const f of [
+      'whimsy_cap_albedo.webp',
+      'whimsy_cap_normal.webp',
+      'whimsy_cap_rough.webp',
+      'whimsy_cliff_albedo.webp',
+      'whimsy_cliff_normal.webp',
+    ]) {
+      expect(fs.existsSync(path.join(texDir, f))).toBe(true);
+    }
+
+    const audDir = path.resolve(import.meta.dir, '../public/audio');
+    for (const stem of ['amb_whimsy_chimes', 'bgm_whimsy_dreamscape']) {
+      expect(SOUND_STEMS).not.toContain(stem as any);
+      expect(BIOME_AUDIO_STEMS).toContain(stem as any);
+      expect(fs.existsSync(path.join(audDir, `${stem}.ogg`))).toBe(true);
+      expect(fs.existsSync(path.join(audDir, `${stem}.mp3`))).toBe(true);
+    }
+    expect(BIOME_THEMES.starlight_whimsy.audio.bgmStems).toEqual(['bgm_whimsy_dreamscape']);
+    expect(BIOME_THEMES.starlight_whimsy.audio.ambienceStem).toBe('amb_whimsy_chimes');
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'starlight_dreamspire');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('starlight_whimsy');
+    expect(tpl!.level.difficulty).toBe(5);
+    expect(tpl!.level.screen_count).toBe(8);
+    expect(resolveLevelFluidKind(tpl!.level)).toBe('starlight_nebula');
+
+    const encoded = await encodeLevelShareCode(tpl!.level);
+    const decoded = await decodeLevelShareCode(encoded);
+    expect(decoded.biome).toBe('starlight_whimsy');
+    expect(resolveLevelFluidKind(decoded)).toBe('starlight_nebula');
+
+    const assertFiniteGeo = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position;
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    };
+    const pairs = [
+      buildWhimsyCrescentSpireProto({}),
+      buildWhimsyOrreryRingProto(),
+      buildWhimsyDreamTreeProto({}),
+      buildWhimsyStarLanternProto(),
+      buildWhimsyFloatingIsleProto({}),
+      buildWhimsyRimStarProto(),
+      buildWhimsyAxeArchProto({}),
+      buildWhimsyCrownPortalProto({}),
+    ];
+    for (const pair of pairs) {
+      assertFiniteGeo(pair.geometry);
+      pair.geometry.dispose();
+      pair.material.dispose();
+    }
+    const platGeo = buildWhimsyStarPlatformGeo(3.0, 0.45);
+    assertFiniteGeo(platGeo);
+    platGeo.dispose();
+    const aurora = buildWhimsyAuroraRibbonMesh(66);
+    assertFiniteGeo(aurora.mesh.geometry);
+    expect(aurora.texture.wrapS).toBe(THREE.RepeatWrapping);
+    aurora.mesh.geometry.dispose();
+    (aurora.mesh.material as THREE.Material).dispose();
+    aurora.texture.dispose();
+
+    // Velvet starlight offers punchier acceleration & higher bounce restitution than meadow grass
+    const runAccel = (surface: 'starlight' | 'grass') => {
+      const lvl = createBlankLevel({
+        screen_count: 4,
+        biome: surface === 'starlight' ? 'starlight_whimsy' : 'sunpetal_meadow',
+        floor_gaps: [],
+        platforms: [{ x: 0, tile_height: 1, tile_width: 8, surface: 'terrace', material: surface }],
+      });
+      const sc = new THREE.Scene();
+      const ph = PhysicsWorld.createSync(lvl);
+      const pl = new MangoPlayer(sc);
+      pl.configureLevel(lvl);
+      pl.setPhysicsWorld(ph);
+      pl.wx = 64;
+      pl.wy = platformTopY(1) - 32;
+      pl.vx = 0;
+      pl.onGround = true;
+      pl.wasOnGround = true;
+      for (let f = 0; f < 6; f++) {
+        pl.step(0.016, { left: false, right: true } as any, null);
+      }
+      const vxAfter = pl.vx;
+      ph.dispose();
+      pl.dispose();
+      return vxAfter;
+    };
+    expect(SURFACE_PHYSICS.starlight.bounceRestitution).toBe(0.28);
+    expect(runAccel('starlight')).toBeGreaterThan(runAccel('grass'));
   });
 });

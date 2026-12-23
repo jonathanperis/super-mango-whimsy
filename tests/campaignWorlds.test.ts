@@ -11,6 +11,7 @@ import {
   WORLD4_PHASE_1,
   WORLD5_PHASE_1,
   WORLD6_PHASE_1,
+  WORLD7_PHASE_1,
   findCampaignStage,
   getCampaignStage,
   getCampaignWorld,
@@ -21,29 +22,30 @@ import {
 import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
 
-describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
-  test('defines 6 canonical worlds and 10 unique campaign stages while leaving World 1 untouched', () => {
-    expect(CAMPAIGN_WORLDS.length).toBe(6);
-    expect(CAMPAIGN_WORLDS.map((w) => w.number)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(ALL_CAMPAIGN_STAGES.length).toBe(10);
+describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
+  test('defines 7 canonical worlds and 11 unique campaign stages while leaving World 1 untouched', () => {
+    expect(CAMPAIGN_WORLDS.length).toBe(7);
+    expect(CAMPAIGN_WORLDS.map((w) => w.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(ALL_CAMPAIGN_STAGES.length).toBe(11);
 
     const ids = ALL_CAMPAIGN_STAGES.map((s) => s.id);
     const codes = ALL_CAMPAIGN_STAGES.map((s) => s.phaseCode);
-    expect(new Set(ids).size).toBe(10);
-    expect(new Set(codes).size).toBe(10);
-    expect(codes).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1']);
+    expect(new Set(ids).size).toBe(11);
+    expect(new Set(codes).size).toBe(11);
+    expect(codes).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1', '7-1']);
 
     expect(WORLD_1_PHASES.length).toBe(5);
     expect(getNextWorld1Phase('00_sandbox_01')).toBeNull();
   });
 
-  test('shares single source of truth with World 2–6 Studio STARTER_TEMPLATES', () => {
+  test('shares single source of truth with World 2–7 Studio STARTER_TEMPLATES', () => {
     const pairs = [
       ['canopy_glade_hollow', WORLD2_PHASE_1, 'custom_canopy_glade_hollow'],
       ['magma_basalt_caldera', WORLD3_PHASE_1, 'custom_magma_basalt_caldera'],
       ['cloudspire_skyway_heights', WORLD4_PHASE_1, 'custom_cloudspire_skyway_heights'],
       ['obsidian_keep_citadel', WORLD5_PHASE_1, 'custom_obsidian_keep_citadel'],
       ['frostbite_glacier_peaks', WORLD6_PHASE_1, 'custom_frostbite_glacier_peaks'],
+      ['starlight_dreamspire', WORLD7_PHASE_1, 'custom_starlight_dreamspire'],
     ] as const;
 
     for (const [templateId, canonical, customId] of pairs) {
@@ -56,7 +58,7 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
 
   test('resolves ?stage=, ?world=, legacy indices, aliases, precedence & fallback cleanly', () => {
     // Exact phase codes
-    for (const code of ['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1']) {
+    for (const code of ['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1', '7-1']) {
       const res = resolveCampaignBootStage(code, null);
       expect(res.matched).toBe(true);
       expect(res.level.phaseCode).toBe(code);
@@ -72,6 +74,8 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
     expect(findCampaignStage('w5_p1')?.phaseCode).toBe('5-1');
     expect(findCampaignStage('obsidian_keep')?.phaseCode).toBe('5-1');
     expect(findCampaignStage('frostbite_glacier_peaks')?.phaseCode).toBe('6-1');
+    expect(findCampaignStage('starlight_dreamspire')?.phaseCode).toBe('7-1');
+    expect(findCampaignStage('whimsy')?.phaseCode).toBe('7-1');
     expect(findCampaignStage('custom_magma_basalt_caldera')?.phaseCode).toBe('3-1');
 
     // ?world= routing (numeric, wN, worldN, biome ID)
@@ -82,6 +86,8 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
     expect(resolveCampaignBootStage(null, 'world-5').level.phaseCode).toBe('5-1');
     expect(resolveCampaignBootStage(null, 'frostbite_glacier').level.phaseCode).toBe('6-1');
     expect(resolveCampaignBootStage(null, '6').matched).toBe(true);
+    expect(resolveCampaignBootStage(null, '7').level.phaseCode).toBe('7-1');
+    expect(resolveCampaignBootStage(null, 'starlight_whimsy').level.phaseCode).toBe('7-1');
 
     // ?stage= takes precedence over ?world=
     expect(resolveCampaignBootStage('5-1', '2').level.phaseCode).toBe('5-1');
@@ -100,9 +106,10 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
     expect(getCampaignWorld('frostbite_glacier').number).toBe(6);
     expect(getWorldNumberForLevel(WORLD5_PHASE_1)).toBe(5);
     expect(getWorldNumberForLevel({ ...WORLD6_PHASE_1, world: undefined })).toBe(6);
+    expect(getWorldNumberForLevel({ ...WORLD7_PHASE_1, world: undefined })).toBe(7);
   });
 
-  test('chains getNextCampaignStage linearly from 1-1 through 6-1 -> null', () => {
+  test('chains getNextCampaignStage linearly from 1-1 through 7-1 -> null', () => {
     const chain: string[] = [];
     let cur = ALL_CAMPAIGN_STAGES[0];
     while (cur) {
@@ -111,13 +118,13 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–6)', () => {
       if (!next) break;
       cur = next;
     }
-    expect(chain).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1']);
-    expect(getNextCampaignStage('w6_p1')).toBeNull();
-    expect(getNextCampaignStage('6-1')).toBeNull();
+    expect(chain).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1', '7-1']);
+    expect(getNextCampaignStage('w7_p1')).toBeNull();
+    expect(getNextCampaignStage('7-1')).toBeNull();
     expect(getNextCampaignStage('unknown')).toBeNull();
   });
 
-  test('validates all 10 campaign stages with zero critical errors, soft-lock pockets, or physics issues', () => {
+  test('validates all 11 campaign stages with zero critical errors, soft-lock pockets, or physics issues', () => {
     for (const stage of ALL_CAMPAIGN_STAGES) {
       const store = new EditorStore(stage);
       const errors = store.validation.issues.filter((i) => i.severity === 'error');

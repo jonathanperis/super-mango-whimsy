@@ -20,6 +20,7 @@ const FLUID_MODE_FLOAT: Record<FluidKind, number> = {
   lava: 1.0,
   cloud_sea: 2.0,
   ice_chasm: 3.0,
+  starlight_nebula: 4.0,
 };
 
 /**
@@ -280,7 +281,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // 0c. Sleek striated glacial ice chasm mode (uFluidMode == 3.0) — zero new WebGLPrograms!
-    if (uFluidMode > 2.5) {
+    if (uFluidMode > 2.5 && uFluidMode < 3.5) {
       float flowCoord = isFrontFace > 0.5 ? vWorldPos.y * 0.85 + t * 0.22 : vWorldPos.z * 0.90 - t * 0.14;
       float streakA = sin(vWorldPos.x * 11.5 + sin(flowCoord * 2.4) * 0.42) * 0.5 + 0.5;
       float streakB = cos(vWorldPos.x * 19.0 - cos(flowCoord * 1.8) * 0.35) * 0.5 + 0.5;
@@ -300,6 +301,40 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       float iAlpha = 0.95 * min(iEdge, iBack);
       if (iAlpha < 0.06) discard;
       gl_FragColor = vec4(iceBase, iAlpha);
+      return;
+    }
+
+    // 0d. Cosmic Starlight Nebula starfall cascade (uFluidMode == 4.0) — zero new WebGLPrograms!
+    if (uFluidMode > 3.5) {
+      float fall = isFrontFace > 0.5 ? vWorldPos.y * 0.90 + t * 1.15 : -vWorldPos.z * 0.86 + t * 0.62;
+      float swirlA = sin(vWorldPos.x * 6.4 + sin(fall * 2.15) * 1.45) * 0.5 + 0.5;
+      float swirlB = cos(vWorldPos.x * 9.2 - cos(fall * 2.65 + 0.8) * 1.25) * 0.5 + 0.5;
+      float silk = smoothstep(0.24, 0.86, swirlA * 0.54 + swirlB * 0.46);
+      float goldThread = smoothstep(0.68, 0.94, sin(vWorldPos.x * 10.6 + sin(fall * 2.8) * 1.65) * 0.5 + 0.5);
+      float depthN = smoothstep(0.0, 1.65, distTop);
+      vec3 nebBase = mix(vec3(0.14, 0.07, 0.34), uDeepColor, depthN * 0.72);
+      vec3 magentaBand = vec3(0.96, 0.28, 0.80);
+      vec3 cyanBand = uShallowColor;
+      vec3 goldBand = vec3(1.0, 0.88, 0.40);
+      nebBase = mix(nebBase, magentaBand, smoothstep(0.22, 0.80, swirlA) * 0.68);
+      nebBase = mix(nebBase, cyanBand, smoothstep(0.28, 0.86, swirlB) * 0.62);
+      nebBase = mix(nebBase, goldBand, goldThread * 0.86);
+      // Twinkling falling starlight specks
+      vec2 spCell = floor(vec2(vWorldPos.x * 7.8, fall * 5.2));
+      vec2 spFrac = fract(vec2(vWorldPos.x * 7.8, fall * 5.2)) - 0.5;
+      float spHash = fract(sin(dot(spCell, vec2(127.1, 311.7))) * 43758.5453);
+      float spTwinkle = 0.45 + 0.55 * sin(t * 4.8 + spHash * 6.2831);
+      float spDot = step(0.76, spHash) * (1.0 - smoothstep(0.04, 0.20, length(spFrac))) * spTwinkle;
+      nebBase = mix(nebBase, uFoamColor, spDot * 1.0);
+      float lipGold = max(isFrontFace * (1.0 - smoothstep(0.0, 0.22, distTop)), (1.0 - smoothstep(0.0, 0.14, distEdgeX)) * isTopFace);
+      float edgeGlow = (1.0 - smoothstep(0.0, 0.14, distEdgeX)) * 0.68;
+      nebBase = mix(nebBase, uFoamColor, clamp(max(lipGold * 0.72, edgeGlow * silk), 0.0, 0.92));
+      nebBase += (magentaBand * 0.22 + cyanBand * 0.22 + goldBand * goldThread * 0.20) * uEmissiveStrength;
+      float nEdge = smoothstep(0.002, 0.040, distEdgeX);
+      float nBack = mix(1.0, smoothstep(0.002, 0.050, halfD + vLocalPos.z), isTopFace);
+      float nAlpha = 0.95 * min(nEdge, nBack);
+      if (nAlpha < 0.06) discard;
+      gl_FragColor = vec4(nebBase, nAlpha);
       return;
     }
 
@@ -859,7 +894,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // 2d. Frostbite Glacier frozen turquoise mirror lake floor (uFluidMode == 3.0)
-    if (uFluidMode > 2.5) {
+    if (uFluidMode > 2.5 && uFluidMode < 3.5) {
       float sn = sin(wx * 0.72 + cos(wz * 0.64) * 1.2) * 0.5 + 0.5;
       vec3 snowBank = mix(uBankMoss, uBankGrass, smoothstep(0.22, 0.82, sn));
       float shDist = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
@@ -888,6 +923,43 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float farAlphaI = smoothstep(-17.0, -10.2, wz);
       if (farAlphaI < 0.01) discard;
       gl_FragColor = vec4(outI, farAlphaI);
+      return;
+    }
+
+    // 2e. Starlight Whimsy cosmic nebula river floor (uFluidMode == 4.0)
+    if (uFluidMode > 3.5) {
+      float bn = sin(wx * 0.68 + cos(wz * 0.58) * 1.25) * 0.5 + 0.5;
+      vec3 nebBank = mix(uBankMoss, uBankGrass, smoothstep(0.20, 0.84, bn));
+      float shDistN = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
+      nebBank = mix(nebBank, uBankStone, (1.0 - smoothstep(0.0, 0.30, shDistN)) * 0.58);
+      nebBank *= mix(1.0, 0.78, smoothstep(-2.0, -18.0, wz));
+
+      float nFlow = wx * 0.62 - t * 0.34;
+      float ribbonA = sin(nFlow * 1.8 + wz * 1.15 + sin(wz * 0.85 + t * 0.22) * 1.35) * 0.5 + 0.5;
+      float ribbonB = cos(nFlow * 2.5 - wz * 1.55 + cos(wx * 0.52 - t * 0.18) * 1.10) * 0.5 + 0.5;
+      float goldRiver = smoothstep(0.76, 0.96, sin(nFlow * 3.1 + wz * 1.9 + sin(wx * 0.72) * 1.25) * 0.5 + 0.5);
+      float depthR = clamp(1.0 - distMainRiver * 0.75, 0.0, 1.0);
+      vec3 nebCol = mix(uRiverDeep, vec3(0.26, 0.13, 0.48), smoothstep(0.08, 0.72, depthR));
+      nebCol = mix(nebCol, vec3(0.86, 0.30, 0.78), smoothstep(0.32, 0.86, ribbonA) * 0.58);
+      nebCol = mix(nebCol, uRiverShallow, smoothstep(0.36, 0.90, ribbonB) * 0.52);
+      nebCol = mix(nebCol, vec3(1.0, 0.85, 0.42), goldRiver * 0.78);
+      // Twinkling golden starlight flecks scattered along the river
+      vec2 rCell = floor(vec2((wx - t * 0.22) * 2.6, wz * 2.6));
+      vec2 rFrac = fract(vec2((wx - t * 0.22) * 2.6, wz * 2.6)) - 0.5;
+      float rHash = fract(sin(dot(rCell, vec2(127.1, 311.7))) * 43758.5453);
+      float rTwinkle = 0.45 + 0.55 * sin(t * 3.6 + rHash * 6.2831);
+      float rStar = step(0.89, rHash) * (1.0 - smoothstep(0.05, 0.20, length(rFrac))) * rTwinkle;
+      nebCol = mix(nebCol, uFoamColor, rStar * 0.95);
+      float rimGlow = (1.0 - smoothstep(0.0, 0.20, abs(distMainRiver - 0.96))) * 0.65;
+      nebCol = mix(nebCol, mix(uBankStone, uFoamColor, 0.55), rimGlow);
+      nebCol += (vec3(0.76, 0.28, 0.86) * 0.12 + uRiverShallow * 0.14) * uEmissiveStrength;
+
+      vec3 outN = mix(nebBank, nebCol, waterMask);
+      float farHazeN = smoothstep(-6.0, -15.8, wz);
+      outN = mix(outN, uHazeColor, farHazeN * 0.62);
+      float farAlphaN = smoothstep(-17.0, -10.2, wz);
+      if (farAlphaN < 0.01) discard;
+      gl_FragColor = vec4(outN, farAlphaN);
       return;
     }
 

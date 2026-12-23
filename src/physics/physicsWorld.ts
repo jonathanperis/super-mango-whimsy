@@ -36,7 +36,7 @@ import {
 
 export interface HazardZoneVolume {
   id: string;
-  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm';
+  kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm' | 'starlight_nebula';
   x0Px: number;
   x1Px: number;
   y0Px: number;

@@ -1226,6 +1226,110 @@ def gen_bgm_frostbite_glacier() -> np.ndarray:
     return normalize_peak(buf, target_dbfs=-3.2)
 
 
+def gen_amb_whimsy_chimes() -> np.ndarray:
+    """10.0s seamless stereo Starlight Whimsy bed: silky celestial breeze, starlight shimmer & Eb Lydian chimes."""
+    rng = np.random.default_rng(1701)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    breezeL = fft_filter(pL, "bandpass", 420.0, q=1.5, order=2, circular=True)
+    breezeR = fft_filter(pR, "bandpass", 480.0, q=1.5, order=2, circular=True)
+    shimmerL = fft_filter(pL, "bandpass", 3400.0, q=2.8, order=2, circular=True)
+    shimmerR = fft_filter(pR, "bandpass", 3850.0, q=2.8, order=2, circular=True)
+    lowL = fft_filter(pL, "lowpass", 135.0, order=2, circular=True)
+    lowR = fft_filter(pR, "lowpass", 142.0, order=2, circular=True)
+
+    swellA = 0.62 + 0.38 * np.sin(TWO_PI * (1.0 / dur) * t + 0.4)
+    swellB = 0.65 + 0.35 * np.sin(TWO_PI * (2.0 / dur) * t + 1.9)
+
+    L = breezeL * 0.38 * swellA + shimmerL * 0.14 * swellB + lowL * 0.24 * swellA
+    R = breezeR * 0.38 * (1.20 - 0.30 * swellA) + shimmerR * 0.14 * swellB + lowR * 0.24 * swellA
+    buf = np.column_stack([L, R])
+
+    for at_s, midi, d_s, gain, pan in [
+        (0.7, 79, 1.35, 0.020, -0.52),
+        (2.4, 86, 1.20, 0.018, 0.44),
+        (4.1, 82, 1.40, 0.020, -0.20),
+        (5.8, 91, 1.15, 0.017, 0.56),
+        (7.5, 87, 1.30, 0.019, -0.38),
+        (9.0, 93, 1.05, 0.016, 0.26),
+    ]:
+        chime = synth_celesta_note(midi_to_hz(midi), d_s, velocity=0.40)
+        mix_add_wrap(buf, chime, n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.52, rt60=1.45, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.6)
+
+
+def gen_bgm_whimsy_dreamscape() -> np.ndarray:
+    """16.0s (8 bars @ 120 BPM) seamless stereo Starlight Whimsy finale in luminous Eb Major / C Minor Lydian."""
+    rng = np.random.default_rng(1709)
+    bpm = 120.0
+    beat = 60.0 / bpm
+    n = n_samples(16.0)
+    buf = np.zeros((n, 2), dtype=np.float64)
+
+    chords = [
+        (51, 55, 58, 62),  # EbMaj7
+        (48, 51, 55, 62),  # Cm9
+        (44, 48, 51, 57),  # AbMaj7(#11)
+        (46, 51, 53, 60),  # Bb13sus4
+        (48, 51, 55, 62),  # Cm9
+        (44, 48, 51, 55),  # AbMaj7
+        (41, 44, 48, 55),  # Fm9
+        (46, 50, 53, 60),  # Bb9
+    ]
+    melody = [
+        (0.0, 75, 0.50), (0.5, 79, 0.50), (1.0, 82, 0.90), (2.0, 86, 0.50), (2.5, 84, 0.50), (3.0, 82, 0.85),
+        (4.0, 79, 0.50), (4.5, 82, 0.50), (5.0, 87, 0.90), (6.0, 86, 0.50), (6.5, 82, 0.50), (7.0, 79, 0.85),
+        (8.0, 75, 0.50), (8.5, 80, 0.50), (9.0, 81, 0.90), (10.0, 84, 0.50), (10.5, 82, 0.50), (11.0, 80, 0.85),
+        (12.0, 77, 0.50), (12.5, 79, 0.50), (13.0, 82, 0.90), (14.0, 84, 0.50), (14.5, 82, 0.50), (15.0, 79, 0.85),
+        (16.0, 84, 0.50), (16.5, 87, 0.50), (17.0, 91, 0.95), (18.0, 89, 0.50), (18.5, 87, 0.50), (19.0, 84, 0.85),
+        (20.0, 80, 0.50), (20.5, 84, 0.50), (21.0, 87, 0.95), (22.0, 86, 0.50), (22.5, 84, 0.50), (23.0, 80, 0.85),
+        (24.0, 77, 0.50), (24.5, 80, 0.50), (25.0, 84, 0.90), (26.0, 82, 0.50), (26.5, 80, 0.50), (27.0, 79, 0.85),
+        (28.0, 77, 0.50), (28.5, 82, 0.50), (29.0, 86, 0.90), (30.0, 87, 0.50), (30.5, 84, 0.50), (31.0, 82, 0.85),
+    ]
+
+    for bar, ch in enumerate(chords):
+        bar_t = bar * 4.0 * beat
+        for b_off, m_off, vel in [(0.0, -12, 0.84), (1.5, -5, 0.62), (2.0, -12, 0.78), (3.0, -5, 0.66)]:
+            hz = midi_to_hz(ch[0] + m_off)
+            bass = synth_karplus_pluck(hz, 0.72, brightness=0.34, damping=0.992, velocity=vel, rng=rng)
+            mix_add_wrap(buf, bass, n_samples(bar_t + b_off * beat), gain=0.25, pan=-0.08)
+
+        for m_step, m_idx, vel in [(0.5, 1, 0.58), (1.5, 2, 0.52), (2.5, 3, 0.60), (3.5, 2, 0.50)]:
+            mar = synth_marimba_note(midi_to_hz(ch[m_idx] + 12), 0.28, velocity=vel, rng=rng)
+            mix_add_wrap(buf, mar, n_samples(bar_t + m_step * beat), gain=0.14, pan=-0.28 + (m_idx % 2) * 0.56)
+
+        for step in range(8):
+            note = ch[step % len(ch)] + (24 if step < 4 else 12)
+            spark = synth_celesta_note(midi_to_hz(note), 0.42, velocity=0.58 if step % 2 == 0 else 0.44)
+            pan = -0.44 + (step / 7.0) * 0.88
+            mix_add_wrap(buf, spark, n_samples(bar_t + step * 0.5 * beat), gain=0.125, pan=pan)
+
+        for s_off in (0.5, 1.5, 2.5, 3.5):
+            sn_len = n_samples(0.060)
+            tick = fft_filter(pink_noise(sn_len, rng), "bandpass", 7200.0, q=2.6) * np.exp(-np.linspace(0, 8.2, sn_len))
+            mix_add_wrap(buf, tick, n_samples(bar_t + s_off * beat), gain=0.075, pan=0.24 if int(s_off) % 2 == 0 else -0.24)
+
+        for wb_off in (1.0, 3.0):
+            wb = synth_woodblock(midi_to_hz(70 if wb_off == 1.0 else 75), dur=0.09, velocity=0.45, rng=rng)
+            mix_add_wrap(buf, wb, n_samples(bar_t + wb_off * beat), gain=0.07, pan=0.0)
+
+    for off_b, midi, dur_b in melody:
+        fl = synth_flute_note(midi_to_hz(midi), dur_b * beat * 1.08, velocity=0.78, rng=rng)
+        mix_add_wrap(buf, fl, n_samples(off_b * beat), gain=0.21, pan=-0.06)
+        cel = synth_celesta_note(midi_to_hz(midi), dur_b * beat * 1.18, velocity=0.72)
+        mix_add_wrap(buf, cel, n_samples(off_b * beat), gain=0.15, pan=0.14)
+
+    buf = apply_reverb(buf, wet=0.42, rt60=1.08, circular=True)
+    return normalize_peak(buf, target_dbfs=-3.2)
+
+
 def gen_bgm_cloudspire_skyway() -> np.ndarray:
     """16.0s (8 bars @ 120 BPM) seamless stereo Cloudspire Skyway DSP fallback in radiant F Major."""
     rng = np.random.default_rng(1409)
@@ -2383,6 +2487,14 @@ LYRIA_BIOME_PROMPTS: dict[str, tuple[str, float]] = {
         "crisp studio orchestral mix, purely instrumental with zero vocals or lyrics, steady flowing groove throughout.",
         20.0,
     ),
+    "bgm_whimsy_dreamscape": (
+        "Enchanting grand-finale Nintendo-style starlight dreamscape storybook platformer instrumental background music, "
+        "sparkling celesta, music-box harp arpeggios, warm rosewood marimba counter-rhythm, soaring breathy flute melody, "
+        "lush pizzicato strings, delicate triangle chimes and buoyant upright acoustic bass, "
+        "luminous Eb major and C minor Lydian at 120 BPM, whimsical Pixar miniature cosmic velvet clay diorama finale atmosphere, "
+        "rich crystalline studio orchestral mix, purely instrumental with zero vocals or lyrics, steady magical groove throughout.",
+        20.0,
+    ),
 }
 
 ELEVENLABS_SFX_PROMPTS: dict[str, tuple[str, float]] = {
@@ -2692,6 +2804,8 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_obsidian_keep", gen_bgm_obsidian_keep, True),
     ("amb_frostbite_wind", gen_amb_frostbite_wind, True),
     ("bgm_frostbite_glacier", gen_bgm_frostbite_glacier, True),
+    ("amb_whimsy_chimes", gen_amb_whimsy_chimes, True),
+    ("bgm_whimsy_dreamscape", gen_bgm_whimsy_dreamscape, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

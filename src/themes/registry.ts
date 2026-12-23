@@ -14,9 +14,10 @@ export type BiomeId =
   | 'magma_basalt'
   | 'cloudspire_skyway'
   | 'obsidian_keep'
-  | 'frostbite_glacier';
+  | 'frostbite_glacier'
+  | 'starlight_whimsy';
 
-export type FluidKind = 'water' | 'lava' | 'cloud_sea' | 'ice_chasm';
+export type FluidKind = 'water' | 'lava' | 'cloud_sea' | 'ice_chasm' | 'starlight_nebula';
 
 export type SurfaceMaterialId =
   | 'grass'
@@ -27,7 +28,8 @@ export type SurfaceMaterialId =
   | 'cloud'
   | 'ice'
   | 'snow'
-  | 'lava_crust';
+  | 'lava_crust'
+  | 'starlight';
 
 export type AmbientMoteKind =
   | 'meadow_butterfly'
@@ -35,7 +37,8 @@ export type AmbientMoteKind =
   | 'volcanic_ember'
   | 'sky_wind_wisp'
   | 'dungeon_ash'
-  | 'glacier_snow';
+  | 'glacier_snow'
+  | 'whimsy_starlight';
 
 export interface StrataPaletteSpec {
   humus: string;
@@ -79,7 +82,7 @@ export interface BiomeThemeSpec {
     slabColor: number;
     pebbleColors: [number, number];
     accentTrimColor: number;
-    trimKind: 'moss' | 'bark' | 'basalt' | 'limestone' | 'iron' | 'ice';
+    trimKind: 'moss' | 'bark' | 'basalt' | 'limestone' | 'iron' | 'ice' | 'whimsy';
     bounceColor: string;
   };
   fluidVisuals: {
@@ -115,6 +118,7 @@ export const VALID_BIOME_IDS: readonly BiomeId[] = [
   'cloudspire_skyway',
   'obsidian_keep',
   'frostbite_glacier',
+  'starlight_whimsy',
 ];
 
 export const VALID_FLUID_KINDS: readonly FluidKind[] = [
@@ -122,6 +126,7 @@ export const VALID_FLUID_KINDS: readonly FluidKind[] = [
   'lava',
   'cloud_sea',
   'ice_chasm',
+  'starlight_nebula',
 ];
 
 export const VALID_SURFACE_MATERIALS: readonly SurfaceMaterialId[] = [
@@ -134,6 +139,7 @@ export const VALID_SURFACE_MATERIALS: readonly SurfaceMaterialId[] = [
   'ice',
   'snow',
   'lava_crust',
+  'starlight',
 ];
 
 /**
@@ -239,6 +245,17 @@ export const SURFACE_PHYSICS: Record<SurfaceMaterialId, SurfacePhysicsSpec> = {
     stepAudio: 'mango_step_wood',
     landAudio: 'mango_land_wood',
     dustPalette: [0x544a4c, 0x8b4930, 0xff8833],
+  },
+  starlight: {
+    id: 'starlight',
+    label: 'Velvet Starlight',
+    frictionMul: 0.92,
+    accelMul: 1.12,
+    counterAccelMul: 1.08,
+    bounceRestitution: 0.28,
+    stepAudio: 'mango_step_grass',
+    landAudio: 'mango_land_grass',
+    dustPalette: [0xffe066, 0xff7be5, 0x76f4ff, 0xf6e8ff],
   },
 };
 
@@ -561,6 +578,60 @@ export const BIOME_THEMES: Record<BiomeId, BiomeThemeSpec> = {
       bgmStems: ['bgm_frostbite_glacier'],
       ambienceStem: 'amb_frostbite_wind',
       defaultStepSurface: 'ice',
+    },
+  },
+  starlight_whimsy: {
+    id: 'starlight_whimsy',
+    worldNumber: 7,
+    label: 'Starlight Whimsy',
+    shortLabel: 'Whimsy',
+    description: 'Quilted lavender velvet ridges, gold kintsugi amethyst cliffs, cosmic nebula rivers & armillary spires.',
+    implemented: true,
+    defaultLighting: 'twilight_dusk',
+    defaultFluid: 'starlight_nebula',
+    defaultGroundSurface: 'starlight',
+    strata: {
+      humus: '#9A84D8',
+      clay: '#C8B0F8',
+      loam: '#84D8FA',
+      umber: '#705BB4',
+      seamGlowColor: '#FFE27A',
+      seamGlowStrength: 0.95,
+    },
+    turfTint: '#FFFFFF',
+    foliageSssTint: '#FFE58A',
+    bottomBounceColor: '#C878FF',
+    accentSwatch: '#E879F9',
+    hazardBed: {
+      slabColor: 0x3e326e,
+      pebbleColors: [0xa494e8, 0x261c4a],
+      accentTrimColor: 0xf8ca4d,
+      trimKind: 'whimsy',
+      bounceColor: '#E88CFF',
+    },
+    fluidVisuals: {
+      shallow: '#4AE6FF',
+      deep: '#1D1446',
+      foam: '#FFF0B8',
+      bankPrimary: '#3D2B6A',
+      bankSecondary: '#241944',
+      bankShore: '#A494E8',
+      haze: '#6F50A8',
+      emissiveStrength: 0.72,
+    },
+    atmosphere: {
+      mistNear: '#35266C',
+      mistFar: '#201748',
+      sunShaft: '#FFE8A4',
+      sunShaftOpacity: 0.085,
+      petalTint: '#FFD8F6',
+      moteKind: 'whimsy_starlight',
+      moteColors: [0xffe066, 0xff7be5, 0x76f4ff, 0xf6e8ff],
+    },
+    audio: {
+      bgmStems: ['bgm_whimsy_dreamscape'],
+      ambienceStem: 'amb_whimsy_chimes',
+      defaultStepSurface: 'starlight',
     },
   },
 };
