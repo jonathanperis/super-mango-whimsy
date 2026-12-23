@@ -73,6 +73,15 @@ function paintVertexGradient(
   return g;
 }
 
+function scaleExtrudeUVs(geo: THREE.BufferGeometry, scale = 0.32): void {
+  const uv = geo.attributes.uv as THREE.BufferAttribute | undefined;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * scale, uv.getY(i) * scale);
+  }
+  uv.needsUpdate = true;
+}
+
 function paintSolidColor(src: THREE.BufferGeometry, hex: number, flatNormals = false): THREE.BufferGeometry {
   if (!flatNormals) src.computeVertexNormals();
   const g = src.index ? src.toNonIndexed() : src.clone();
@@ -166,12 +175,12 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (tall enough for /editor/ Split view!)
   const backWall = new THREE.BoxGeometry(bayHalfW * 2 + 0.4, 15.0, 0.55);
   backWall.translate(0, 5.3, -2.0);
-  parts.push(paintVertexGradient(backWall, 0x3a4468, 0x5d6c96));
+  parts.push(paintVertexGradient(backWall, 0x364262, 0x5c6d94));
   backWall.dispose();
 
   // Mullion stone cross-bars over lancet window (sits proud of separate glowing lancet pane!)
-  const mulV = new THREE.BoxGeometry(0.14, 2.95, 0.24);
-  mulV.translate(0, 2.15, -1.56);
+  const mulV = new THREE.BoxGeometry(0.14, 3.14, 0.24);
+  mulV.translate(0, 2.26, -1.56);
   parts.push(paintSolidColor(mulV, 0x242b42));
   mulV.dispose();
   for (const my of [1.45, 2.35]) {
@@ -181,17 +190,38 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     mulH.dispose();
   }
 
-  // Stone window arch surround frame
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8;
-    const ang = Math.PI - t * Math.PI;
-    const vx = Math.cos(ang) * 1.06;
-    const vy = 2.85 + Math.sin(ang) * 1.06;
-    const voussoir = new THREE.BoxGeometry(0.42, 0.34, 0.42);
-    voussoir.rotateZ(ang - Math.PI * 0.5);
-    voussoir.translate(vx, vy, -1.50);
-    parts.push(paintVertexGradient(voussoir, 0x465178, 0x7382aa));
-    voussoir.dispose();
+  // Smooth beveled pointed Gothic window arch surround + vertical jamb trims + keystone boss
+  const winFrameShape = new THREE.Shape();
+  winFrameShape.moveTo(-1.26, 2.82);
+  winFrameShape.quadraticCurveTo(-0.98, 3.86, 0, 4.22);
+  winFrameShape.quadraticCurveTo(0.98, 3.86, 1.26, 2.82);
+  winFrameShape.lineTo(0.94, 2.82);
+  winFrameShape.quadraticCurveTo(0.72, 3.60, 0, 3.88);
+  winFrameShape.quadraticCurveTo(-0.72, 3.60, -0.94, 2.82);
+  winFrameShape.closePath();
+  const winFrame = new THREE.ExtrudeGeometry(winFrameShape, {
+    depth: 0.34,
+    bevelEnabled: true,
+    bevelThickness: 0.045,
+    bevelSize: 0.045,
+    bevelSegments: 2,
+    curveSegments: 14,
+  });
+  winFrame.translate(0, 0, -1.68);
+  scaleExtrudeUVs(winFrame, 0.34);
+  parts.push(paintVertexGradient(winFrame, 0x425074, 0x7688b2));
+  winFrame.dispose();
+
+  const winKey = new THREE.BoxGeometry(0.32, 0.42, 0.46);
+  winKey.translate(0, 4.10, -1.50);
+  parts.push(paintVertexGradient(winKey, 0x4c5c84, 0x90a2cc));
+  winKey.dispose();
+
+  for (const side of [-1, 1]) {
+    const jamb = new THREE.BoxGeometry(0.32, 2.12, 0.38);
+    jamb.translate(side * 1.10, 1.78, -1.51);
+    parts.push(paintVertexGradient(jamb, 0x425074, 0x7688b2));
+    jamb.dispose();
   }
 
   // Twin thick fluted purple-indigo colonnade piers with plinth & capital
@@ -199,7 +229,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     const px = side * bayHalfW;
     const plinth = new THREE.BoxGeometry(1.65, 1.35, 1.55);
     plinth.translate(px, -1.2, -0.2);
-    parts.push(paintVertexGradient(plinth, 0x2c324e, 0x5d688e));
+    parts.push(paintVertexGradient(plinth, 0x2a3450, 0x5e6e96));
     plinth.dispose();
 
     const baseRing = new THREE.TorusGeometry(0.68, 0.16, 8, 12);
@@ -216,7 +246,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
       const flute = 1 + 0.06 * Math.cos(Math.atan2(lz, lx) * 6.0);
       sp.setXYZ(i, lx * flute + px, sp.getY(i) + 1.68, lz * flute - 0.2);
     }
-    parts.push(paintVertexGradient(shaft, 0x343d5e, 0x67739a));
+    parts.push(paintVertexGradient(shaft, 0x323e60, 0x697aa4));
     shaft.dispose();
 
     const capRing = new THREE.TorusGeometry(0.66, 0.15, 8, 12);
@@ -227,28 +257,40 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
 
     const capBlock = new THREE.BoxGeometry(1.58, 0.44, 1.52);
     capBlock.translate(px, 4.08, -0.2);
-    parts.push(paintVertexGradient(capBlock, 0x4e5a80, 0x8694ba));
+    parts.push(paintVertexGradient(capBlock, 0x4c5a82, 0x8899c2));
     capBlock.dispose();
   }
 
-  // Pointed Gothic cross-ribbed arch spanning overhead between piers (framed inside 16:9 top band!)
-  const archSteps = 13;
-  for (let i = 0; i < archSteps; i++) {
-    const t = i / (archSteps - 1);
-    const ang = Math.PI - t * Math.PI;
-    const ax = Math.cos(ang) * bayHalfW;
-    const pointLift = (1 - Math.abs(t - 0.5) * 2) * 0.44;
-    const ay = 4.08 + Math.sin(ang) * 1.85 + pointLift;
-    const rib = new THREE.BoxGeometry(0.84, 0.68, 1.28);
-    rib.rotateZ((ang - Math.PI * 0.5) * 0.85);
-    rib.translate(ax, ay, -0.22);
-    parts.push(paintVertexGradient(rib, 0x384264, 0x7280a8));
-    rib.dispose();
-  }
+  // Smooth beveled pointed Gothic vault arch rib spanning overhead between piers
+  const ribShape = new THREE.Shape();
+  ribShape.moveTo(-4.42, 4.02);
+  ribShape.quadraticCurveTo(-2.55, 6.28, 0.0, 6.82);
+  ribShape.quadraticCurveTo(2.55, 6.28, 4.42, 4.02);
+  ribShape.lineTo(3.62, 4.02);
+  ribShape.quadraticCurveTo(2.05, 5.66, 0.0, 6.08);
+  ribShape.quadraticCurveTo(-2.05, 5.66, -3.62, 4.02);
+  ribShape.closePath();
+  const ribArch = new THREE.ExtrudeGeometry(ribShape, {
+    depth: 1.12,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.08,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  ribArch.translate(0, 0, -0.78);
+  scaleExtrudeUVs(ribArch, 0.30);
+  parts.push(paintVertexGradient(ribArch, 0x364468, 0x788ab4));
+  ribArch.dispose();
+
+  const keystoneBoss = new THREE.BoxGeometry(0.56, 0.74, 1.38);
+  keystoneBoss.translate(0, 6.46, -0.22);
+  parts.push(paintVertexGradient(keystoneBoss, 0x4c5c84, 0x92a4cc));
+  keystoneBoss.dispose();
 
   // Dark upper vault ceiling cornice sealing top frame (including tall /editor/ straight-on viewport!)
-  const vault = new THREE.BoxGeometry(bayHalfW * 2 + 1.2, 6.2, 2.8);
-  vault.translate(0, 9.05, -1.0);
+  const vault = new THREE.BoxGeometry(bayHalfW * 2 + 1.2, 5.8, 2.8);
+  vault.translate(0, 9.45, -1.15);
   parts.push(paintVertexGradient(vault, 0x222842, 0x3a4466));
   vault.dispose();
 
@@ -257,11 +299,11 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     map: textures.castleBrickAlbedo || null,
     normalMap: textures.castleBrickNormal || null,
     normalScale: 0.50,
-    shadowTint: '#2E3658',
-    rimColor: '#98B6F0',
+    shadowTint: '#283254',
+    rimColor: '#AAC6F8',
     bottomBounceColor: '#FF8628',
-    bottomBounceStrength: 0.34,
-    envFill: 0.64,
+    bottomBounceStrength: 0.40,
+    envFill: 0.66,
   });
   return { geometry, material };
 }
@@ -271,15 +313,20 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
  */
 export function buildCastleLancetGlowProto(): ObsidianProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  const winGlow = new THREE.CylinderGeometry(0.95, 0.95, 0.08, 12, 1, false, 0, Math.PI);
-  winGlow.rotateX(Math.PI * 0.5);
-  winGlow.translate(0, 2.85, -1.66);
-  parts.push(paintSolidColor(winGlow, 0xbcd6fb));
-  winGlow.dispose();
-
-  const winPane = new THREE.BoxGeometry(1.90, 2.15, 0.08);
-  winPane.translate(0, 1.78, -1.66);
-  parts.push(paintVertexGradient(winPane, 0x739ee4, 0xd4e8ff));
+  const winShape = new THREE.Shape();
+  winShape.moveTo(-0.96, 0.72);
+  winShape.lineTo(0.96, 0.72);
+  winShape.lineTo(0.96, 2.82);
+  winShape.quadraticCurveTo(0.74, 3.62, 0.0, 3.90);
+  winShape.quadraticCurveTo(-0.74, 3.62, -0.96, 2.82);
+  winShape.closePath();
+  const winPane = new THREE.ExtrudeGeometry(winShape, {
+    depth: 0.08,
+    bevelEnabled: false,
+    curveSegments: 14,
+  });
+  winPane.translate(0, 0, -1.70);
+  parts.push(paintVertexGradient(winPane, 0x6b97df, 0xe2f0ff));
   winPane.dispose();
 
   const geometry = mergeSafe(parts);
@@ -564,6 +611,132 @@ export function buildCastleOnewaySlabGeo(w3: number, h3: number): THREE.BufferGe
   }
 
   return mergeSafe(parts);
+}
+
+/**
+ * 6b. Forged Steel-Slate Gothic Axe Arch (replaces wooden axe_gantry in World 5).
+ * Origin matches buildVolcanicAxeArchProto(): local (0,0,0) at pivot height (world z=-0.44),
+ * piers descend to y=-2.65 at x=+-1.02, forged steel axle projects along +Z centered at (0,0,0.30).
+ */
+export function buildCastleAxeArchProto(textures: ObsidianTextureSet): ObsidianProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+  const pierX = 1.02;
+
+  for (const side of [-1, 1]) {
+    const px = side * pierX;
+    // Stepped cool-slate ashlar plinth footing resting cleanly down at y=-2.65
+    const footBase = new THREE.BoxGeometry(0.56, 0.20, 0.52);
+    footBase.translate(px, -2.55, 0);
+    parts.push(paintVertexGradient(footBase, 0x445070, 0x7686ab));
+    footBase.dispose();
+
+    const footCap = new THREE.BoxGeometry(0.46, 0.18, 0.44);
+    footCap.translate(px, -2.36, 0);
+    parts.push(paintVertexGradient(footCap, 0x4c587a, 0x8496bc));
+    footCap.dispose();
+
+    // Slightly battered forged-slate pier descending from arch spring (y=-0.40) to footing (y=-2.27)
+    const pier = new THREE.BoxGeometry(0.36, 1.92, 0.38);
+    pier.rotateZ(side * 0.04);
+    pier.translate(px * 0.985, -1.34, 0);
+    parts.push(paintVertexGradient(pier, 0x404c6c, 0x7888b0));
+    pier.dispose();
+
+    // Three forged-iron collar bands + silver rivet studs along pier
+    for (const bandY of [-2.0, -1.28, -0.58]) {
+      const bx = px * (bandY > -0.9 ? 0.97 : 0.99);
+      const band = new THREE.BoxGeometry(0.42, 0.10, 0.44);
+      band.translate(bx, bandY, 0);
+      parts.push(paintVertexGradient(band, 0x2e364c, 0x566280));
+      band.dispose();
+
+      for (const rx of [-0.12, 0.12]) {
+        const rivet = new THREE.SphereGeometry(0.036, 7, 6);
+        rivet.translate(bx + rx, bandY, 0.225);
+        parts.push(paintSolidColor(rivet, 0xa8b4cc));
+        rivet.dispose();
+      }
+    }
+
+    // Subtle crimson-iron shield inlays on pier front faces
+    for (const inlayY of [-1.64, -0.92]) {
+      const ix = px * (inlayY > -1.0 ? 0.975 : 0.985);
+      const collar = new THREE.BoxGeometry(0.22, 0.14, 0.05);
+      collar.translate(ix, inlayY, 0.185);
+      parts.push(paintSolidColor(collar, 0x2b3248));
+      collar.dispose();
+
+      const shield = new THREE.BoxGeometry(0.14, 0.08, 0.06);
+      shield.translate(ix, inlayY, 0.206);
+      parts.push(paintSolidColor(shield, 0xb82d34));
+      shield.dispose();
+    }
+  }
+
+  // Smooth beveled pointed Gothic steel-slate arch crowning around y=+0.44
+  const archShape = new THREE.Shape();
+  archShape.moveTo(-1.16, -0.46);
+  archShape.quadraticCurveTo(-0.78, 0.34, 0.0, 0.48);
+  archShape.quadraticCurveTo(0.78, 0.34, 1.16, -0.46);
+  archShape.lineTo(0.84, -0.46);
+  archShape.quadraticCurveTo(0.56, 0.08, 0.0, 0.20);
+  archShape.quadraticCurveTo(-0.56, 0.08, -0.84, -0.46);
+  archShape.closePath();
+  const archGeo = new THREE.ExtrudeGeometry(archShape, {
+    depth: 0.36,
+    bevelEnabled: true,
+    bevelThickness: 0.035,
+    bevelSize: 0.035,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
+  archGeo.translate(0, 0, -0.18);
+  scaleExtrudeUVs(archGeo, 0.40);
+  parts.push(paintVertexGradient(archGeo, 0x465476, 0x8698be));
+  archGeo.dispose();
+
+  // Heavy forged-iron keystone housing + crimson-iron top trim plate
+  const housing = new THREE.BoxGeometry(0.44, 0.44, 0.56);
+  housing.translate(0, 0.04, 0.02);
+  parts.push(paintVertexGradient(housing, 0x323b54, 0x627092));
+  housing.dispose();
+
+  const housingTrim = new THREE.BoxGeometry(0.50, 0.10, 0.58);
+  housingTrim.translate(0, 0.26, 0.02);
+  parts.push(paintSolidColor(housingTrim, 0xc83438));
+  housingTrim.dispose();
+
+  // Cylindrical forged-steel axle projecting forward to AXE_Z (centered at z=0.30, length 0.64)
+  const axle = new THREE.CylinderGeometry(0.09, 0.12, 0.64, 12);
+  axle.rotateX(Math.PI * 0.5);
+  axle.translate(0, 0, 0.30);
+  parts.push(paintVertexGradient(axle, 0x38425c, 0x7484a6));
+  axle.dispose();
+
+  // Crimson pivot collar ring & steel hub cap wrapping axle tip
+  const crimsonRing = new THREE.TorusGeometry(0.115, 0.026, 8, 16);
+  crimsonRing.translate(0, 0, 0.56);
+  parts.push(paintSolidColor(crimsonRing, 0xd43b40));
+  crimsonRing.dispose();
+
+  const hubCap = new THREE.CylinderGeometry(0.068, 0.082, 0.07, 10);
+  hubCap.rotateX(Math.PI * 0.5);
+  hubCap.translate(0, 0, 0.61);
+  parts.push(paintSolidColor(hubCap, 0x9aa8c4));
+  hubCap.dispose();
+
+  const geometry = mergeSafe(parts);
+  const material = makeCastleClayMat({
+    map: textures.castleCapAlbedo || null,
+    normalMap: textures.castleCapNormal || null,
+    normalScale: 0.44,
+    shadowTint: '#222a44',
+    rimColor: '#b8d0f8',
+    bottomBounceColor: '#FF8628',
+    bottomBounceStrength: 0.28,
+    envFill: 0.60,
+  });
+  return { geometry, material };
 }
 
 /**

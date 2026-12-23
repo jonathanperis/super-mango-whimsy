@@ -59,6 +59,7 @@ import {
   buildWindVanePinwheelProto,
 } from '../src/render/biomes/cloudspireSkyway';
 import {
+  buildCastleAxeArchProto,
   buildCastleBannerProto,
   buildCastleChainHangProto,
   buildCastleColonnadeArchProto,
@@ -805,6 +806,7 @@ describe('Phase 0 Multi-World Foundation', () => {
     const torchPair = buildWallBrazierTorchProto({});
     const pairs = [
       buildCastleColonnadeArchProto({}),
+      buildCastleAxeArchProto({}),
       torchPair.sconce,
       torchPair.flame,
       buildCastleBannerProto(),

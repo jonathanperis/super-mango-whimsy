@@ -72,6 +72,7 @@ import {
   type CloudspireProtoPair,
 } from './biomes/cloudspireSkyway';
 import {
+  buildCastleAxeArchProto,
   buildCastleBannerProto,
   buildCastleChainHangProto,
   buildCastleColonnadeArchProto,
@@ -3477,7 +3478,7 @@ function createOrganicGrassMaterial(
         ? useBasaltCap
           ? '#F6ECE4'
           : useCastleCap
-            ? '#DCE2EE'
+            ? '#EDF3FC'
             : useCanopyLeaf
               ? '#EEFFE4'
               : isCustomBiome
@@ -3500,15 +3501,15 @@ function createOrganicGrassMaterial(
   applyStylizedClayShading(mat, {
     mode: useStoneCap ? 'terracotta' : 'grass',
     wrap: 0.34,
-    shadowTint: useBasaltCap ? '#5A2C24' : useCastleCap ? '#242C4A' : '#55C4E8',
-    shadowTintStrength: 0.16,
-    rimColor: useBasaltCap ? '#FFB462' : useCastleCap ? '#A4BCEE' : useCanopyLeaf ? '#E8FF9A' : '#D6F57E',
-    coolRimColor: useBasaltCap ? '#FF7D36' : useCastleCap ? '#7C9CE0' : '#7ADCA8',
+    shadowTint: useBasaltCap ? '#5A2C24' : useCastleCap ? '#263452' : '#55C4E8',
+    shadowTintStrength: useCastleCap ? 0.12 : 0.16,
+    rimColor: useBasaltCap ? '#FFB462' : useCastleCap ? '#DCE8FF' : useCanopyLeaf ? '#E8FF9A' : '#D6F57E',
+    coolRimColor: useBasaltCap ? '#FF7D36' : useCastleCap ? '#98B4E0' : '#7ADCA8',
     rimStrength: useStoneCap ? 0.24 : useCanopyLeaf ? 0.18 : 0.14,
     rimPower: 2.8,
     bottomBounceColor: isCustomBiome ? biomeTheme!.bottomBounceColor : '#66C84E',
-    bottomBounceStrength: useStoneCap ? 0.14 : 0.05,
-    envFill: useStoneCap ? 0.42 : 0.34,
+    bottomBounceStrength: useCastleCap ? 0.24 : useBasaltCap ? 0.14 : 0.05,
+    envFill: useCastleCap ? 0.56 : useBasaltCap ? 0.42 : 0.34,
     specStrength: useStoneCap ? 0.15 : useCanopyLeaf ? 0.065 : 0.04,
     specSharpness: useStoneCap ? 0.46 : 0.28,
     bevelSpec: useStoneCap ? 0.68 : 0.22,
@@ -3571,15 +3572,15 @@ function createOrganicEarthMaterial(
   applyStylizedClayShading(mat, {
     mode: 'terracotta',
     wrap: useCastleBrick ? 0.48 : 0.32,
-    shadowTint: useBasaltCliff ? '#5E2B22' : useCastleBrick ? '#4A5C8F' : useLimestoneCliff ? '#7A9EC4' : '#64B2EC',
+    shadowTint: useBasaltCliff ? '#5E2B22' : useCastleBrick ? '#324268' : useLimestoneCliff ? '#7A9EC4' : '#64B2EC',
     shadowTintStrength: useBasaltCliff ? 0.24 : useCastleBrick ? 0.14 : useLimestoneCliff ? 0.20 : 0.18,
-    rimColor: useBasaltCliff ? '#FFA254' : useCastleBrick ? '#9CB8F4' : useLimestoneCliff ? '#FFFDF0' : '#FFE8B8',
-    coolRimColor: useBasaltCliff ? '#FF6A28' : useCastleBrick ? '#7B9AE2' : useLimestoneCliff ? '#A6D8FA' : '#8ED0FF',
+    rimColor: useBasaltCliff ? '#FFA254' : useCastleBrick ? '#B8CEF5' : useLimestoneCliff ? '#FFFDF0' : '#FFE8B8',
+    coolRimColor: useBasaltCliff ? '#FF6A28' : useCastleBrick ? '#8CA8DA' : useLimestoneCliff ? '#A6D8FA' : '#8ED0FF',
     rimStrength: useBasaltCliff ? 0.28 : useCastleBrick ? 0.30 : useLimestoneCliff ? 0.24 : 0.21,
     rimPower: 2.9,
     bottomBounceColor: useLimestoneCliff ? '#A8DCFA' : isCustomBiome ? biomeTheme!.bottomBounceColor : '#C87E4E',
-    bottomBounceStrength: useBasaltCliff ? 0.16 : useCastleBrick ? 0.36 : useLimestoneCliff ? 0.12 : 0.06,
-    envFill: useCastleBrick ? 0.78 : 0.56,
+    bottomBounceStrength: useBasaltCliff ? 0.16 : useCastleBrick ? 0.46 : useLimestoneCliff ? 0.12 : 0.06,
+    envFill: useCastleBrick ? 0.80 : 0.56,
     specStrength: 0.075,
     specSharpness: 0.42,
     bevelSpec: 1.0,
@@ -6906,7 +6907,7 @@ function enqueuePanoramicBackdrop(
       centerY: -1.35,
       z: -4.4,
       colorHex: phaseProfile.mistNear,
-      opacity: 0.18,
+      opacity: 0.12,
       driftSpeed: 0.08,
       tier: 'near',
     });
@@ -6917,7 +6918,7 @@ function enqueuePanoramicBackdrop(
       centerY: 0.65,
       z: -5.4,
       colorHex: phaseProfile.mistFar,
-      opacity: 0.22,
+      opacity: 0.16,
       driftSpeed: 0.05,
       tier: 'far',
     });
@@ -7976,6 +7977,7 @@ export async function buildSandboxWorld(
       return grp;
     };
     models.castle_colonnade_arch = wrapObsidianProto(buildCastleColonnadeArchProto(textures), 'CastleColonnadeArch');
+    models.castle_axe_arch = wrapObsidianProto(buildCastleAxeArchProto(textures), 'CastleAxeArch');
     models.castle_lancet_glow = wrapObsidianProto(buildCastleLancetGlowProto(), 'CastleLancetGlow');
     models.castle_chain_hang = wrapObsidianProto(buildCastleChainHangProto(), 'CastleChainHang');
     models.iron_portcullis_arch = wrapObsidianProto(buildIronPortcullisArchProto(textures), 'IronPortcullisArch');
@@ -8710,6 +8712,15 @@ export async function buildSandboxWorld(
         );
         continue;
       }
+      if (isObsidianBiome && models.castle_axe_arch) {
+        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        batcher.add(
+          'castle_axe_arch',
+          composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
+          { castShadow: false, receiveShadow: true }
+        );
+        continue;
+      }
       const nearestSpire = tallSpires.find((sp) => Math.abs(sp.cx - ax) <= 2.4 && sp.topY >= ay - 0.8);
       if (nearestSpire && models.axe_cantilever) {
         const reach = nearestSpire.cx - ax;
@@ -8741,7 +8752,7 @@ export async function buildSandboxWorld(
       const baseTerraceY = wy(platformTopY(2));
       const sy = Math.max(1.0, (topY - baseTerraceY + 0.08) / 1.78);
       batcher.add('spike_hanger', composeMatrix(cx, topY, -0.02, 0, 0, 0, 1.0, sy, 1.0), {
-        color: actBrickCol(cx),
+        color: isObsidianBiome ? new THREE.Color('#4A5674') : actBrickCol(cx),
         castShadow: false,
         receiveShadow: true,
       });
