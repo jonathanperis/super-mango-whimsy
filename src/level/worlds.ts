@@ -149,7 +149,7 @@ export const WORLD3_PHASE_1: LevelData = {
   initial_lives: 3,
   score_per_life: 1000,
   coin_score: 100,
-  floor_gaps: [176, 336, 592, 752, 936, 1152, 1360, 1552, 1792, 2016],
+  floor_gaps: [176, 336, 592, 752, 920, 1160, 1360, 1552, 1792, 2016],
   physics: { ...DEFAULT_CAMPAIGN_PHYSICS },
   rails: [],
   zones: [
@@ -159,7 +159,7 @@ export const WORLD3_PHASE_1: LevelData = {
   platforms: [
     { x: 432, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
     { x: 672, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
-    { x: 1096, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
+    { x: 1104, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
     { x: 1248, tile_height: 2, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
     { x: 1856, tile_height: 2, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
     { x: 2112, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'lava_crust' },
@@ -174,8 +174,8 @@ export const WORLD3_PHASE_1: LevelData = {
     { x: 500, y: 156 },
     { x: 616, y: 124 },
     { x: 772, y: 152 },
-    { x: 956, y: 132 },
-    { x: 1112, y: 112 },
+    { x: 940, y: 132 },
+    { x: 1120, y: 112 },
     { x: 1280, y: 88 },
     { x: 1312, y: 88 },
     { x: 1384, y: 156 },
@@ -197,10 +197,10 @@ export const WORLD3_PHASE_1: LevelData = {
   faster_birds: [],
   fish: [
     { x: 344, vx: 38, patrol_x0: 340, patrol_x1: 364 },
-    { x: 944, vx: 42, patrol_x0: 940, patrol_x1: 964 },
+    { x: 928, vx: 42, patrol_x0: 924, patrol_x1: 948 },
   ],
   faster_fish: [{ x: 1800, vx: 50, patrol_x0: 1796, patrol_x1: 1820 }],
-  axe_traps: [{ pillar_x: 1008, y: 112, mode: 'PENDULUM' }],
+  axe_traps: [{ pillar_x: 996, y: 112, mode: 'PENDULUM' }],
   circular_saws: [{ x: 1480, y: 220, patrol_x0: 1456, patrol_x1: 1512, direction: 1 }],
   spike_rows: [
     { x: 256, y: 236, tile_count: 3 },
@@ -212,7 +212,7 @@ export const WORLD3_PHASE_1: LevelData = {
   fire_flames: [{ x: 176 }, { x: 752 }, { x: 1360 }],
   float_platforms: [
     { mode: 'STATIC', x: 564, y: 178, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
-    { mode: 'WONDER_WAVE', x: 920, y: 178, tile_count: 3, rail_index: 0, t_offset: 0.0, speed: 2.0 },
+    { mode: 'WONDER_WAVE', x: 904, y: 178, tile_count: 3, rail_index: 0, t_offset: 0.0, speed: 2.0 },
     { mode: 'STATIC', x: 1528, y: 172, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
     { mode: 'CRUMBLE', x: 2000, y: 180, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
   ],
@@ -225,7 +225,7 @@ export const WORLD3_PHASE_1: LevelData = {
   bouncepads_high: [],
   vines: [
     { x: 680, y: 172, tile_count: 3, vine_type: 'brown' },
-    { x: 1104, y: 172, tile_count: 3, vine_type: 'brown' },
+    { x: 1112, y: 172, tile_count: 3, vine_type: 'brown' },
   ],
   ladders: [
     { x: 1220, y: 172, tile_count: 8 },
@@ -233,7 +233,7 @@ export const WORLD3_PHASE_1: LevelData = {
   ],
   ropes: [],
   checkpoints: [
-    { x: 880, y: 252 },
+    { x: 868, y: 252 },
     { x: 1968, y: 252 },
   ],
   wonder_coins: [
@@ -243,7 +243,7 @@ export const WORLD3_PHASE_1: LevelData = {
   ],
   wonder_buds: [
     { x: 108, y: 232, reward: 'coins' },
-    { x: 836, y: 232, reward: 'sparkle' },
+    { x: 824, y: 232, reward: 'sparkle' },
   ],
   wonder_flower: { x: 548, y: 216 },
   wonder_seed: { x: 1900, y: 144 },
@@ -688,7 +688,7 @@ export const WORLD7_PHASE_1: LevelData = {
   ],
   faster_birds: [
     { x: 2240, base_y: 84, vx: -72, patrol_x0: 1980, patrol_x1: 2380, frame_index: 0 },
-    { x: 2816, base_y: 96, vx: -68, patrol_x0: 2580, patrol_x1: 2920, frame_index: 0 },
+    { x: 2740, base_y: 78, vx: -68, patrol_x0: 2664, patrol_x1: 2896, frame_index: 0 },
   ],
   fish: [],
   faster_fish: [
