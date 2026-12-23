@@ -9015,7 +9015,7 @@ export async function buildSandboxWorld(
     obsidianGoalPos = { x: goalX, y: goalY };
     batcher.add(
       'iron_portcullis_arch',
-      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 1.16, 1.12, 1.05),
+      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 1.06, 1.10, 1.02),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
   }
@@ -10094,16 +10094,16 @@ export async function buildSandboxWorld(
     }
     if (obsidianGoalPos) {
       for (const side of [-1, 1] as const) {
-        const sx = obsidianGoalPos.x + side * 2.04;
-        const sy = obsidianGoalPos.y + 0.68;
-        const sz = -0.82;
+        const sx = obsidianGoalPos.x + side * 1.25;
+        const sy = obsidianGoalPos.y + 0.96;
+        const sz = -0.21;
         batcher.add(
           'wall_brazier_sconce',
-          composeMatrix(sx, sy, sz, 0, 0, 0, 1.0, 1.0, 1.0),
+          composeMatrix(sx, sy, sz, 0, 0, 0, 0.94, 0.94, 0.94),
           { castShadow: false, receiveShadow: true },
         );
-        obsidianTorchAnchors.push({ x: sx, y: sy, z: sz, s: 1.0 });
-        obsidianBannerAnchors.push({ x: obsidianGoalPos.x + side * 2.32, y: obsidianGoalPos.y + 2.75, z: -0.96, s: 0.92 });
+        obsidianTorchAnchors.push({ x: sx, y: sy, z: sz, s: 0.94 });
+        obsidianBannerAnchors.push({ x: obsidianGoalPos.x + side * 1.82, y: obsidianGoalPos.y + 2.66, z: -0.58, s: 0.86 });
       }
     }
   }

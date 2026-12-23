@@ -163,9 +163,9 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   const parts: THREE.BufferGeometry[] = [];
   const bayHalfW = 4.0;
 
-  // Recessed dark ashlar back wall blocking outdoor sky dome cleanly
-  const backWall = new THREE.BoxGeometry(bayHalfW * 2 + 0.4, 9.6, 0.55);
-  backWall.translate(0, 2.6, -2.0);
+  // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (tall enough for /editor/ Split view!)
+  const backWall = new THREE.BoxGeometry(bayHalfW * 2 + 0.4, 15.0, 0.55);
+  backWall.translate(0, 5.3, -2.0);
   parts.push(paintVertexGradient(backWall, 0x3a4468, 0x5d6c96));
   backWall.dispose();
 
@@ -246,9 +246,9 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     rib.dispose();
   }
 
-  // Dark upper vault ceiling cornice sealing top frame
-  const vault = new THREE.BoxGeometry(bayHalfW * 2 + 1.2, 1.8, 2.8);
-  vault.translate(0, 6.85, -1.0);
+  // Dark upper vault ceiling cornice sealing top frame (including tall /editor/ straight-on viewport!)
+  const vault = new THREE.BoxGeometry(bayHalfW * 2 + 1.2, 6.2, 2.8);
+  vault.translate(0, 9.05, -1.0);
   parts.push(paintVertexGradient(vault, 0x222842, 0x3a4466));
   vault.dispose();
 
@@ -423,13 +423,13 @@ export function buildCastleBannerProto(): ObsidianProtoPair {
 export function buildCastleChainHangProto(): ObsidianProtoPair {
   const parts: THREE.BufferGeometry[] = [];
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-1.95, 0.0, 0),
-    new THREE.Vector3(-0.98, -0.82, 0.04),
-    new THREE.Vector3(0.0, -1.10, 0.06),
-    new THREE.Vector3(0.98, -0.82, 0.04),
-    new THREE.Vector3(1.95, 0.0, 0),
+    new THREE.Vector3(-3.54, 0.0, 0),
+    new THREE.Vector3(-1.80, -0.78, 0.04),
+    new THREE.Vector3(0.0, -1.04, 0.06),
+    new THREE.Vector3(1.80, -0.78, 0.04),
+    new THREE.Vector3(3.54, 0.0, 0),
   ]);
-  const linkCount = 15;
+  const linkCount = 23;
   for (let i = 0; i < linkCount; i++) {
     const t = i / (linkCount - 1);
     const pos = curve.getPoint(t);
@@ -441,6 +441,13 @@ export function buildCastleChainHangProto(): ObsidianProtoPair {
     link.translate(pos.x, pos.y, pos.z);
     parts.push(paintVertexGradient(link, 0x262b38, 0x6c758a));
     link.dispose();
+  }
+  // Forged iron wall anchor rings bolted directly into fluted pier faces
+  for (const ax of [-3.52, 3.52]) {
+    const anchor = new THREE.TorusGeometry(0.11, 0.04, 6, 8);
+    anchor.translate(ax, 0.0, 0.0);
+    parts.push(paintSolidColor(anchor, 0x383f52));
+    anchor.dispose();
   }
   const geometry = mergeSafe(parts);
   const material = makeCastleClayMat({
@@ -476,6 +483,18 @@ export function buildIronPortcullisArchProto(textures: ObsidianTextureSet): Obsi
     plinth.translate(side * 1.18, 0.14, 0);
     parts.push(paintVertexGradient(plinth, 0x626e92, 0xb4bed6));
     plinth.dispose();
+
+    // Forged-iron cantilevered banner hanger brackets bolted to upper outer pier shoulders
+    const arm = new THREE.BoxGeometry(0.68, 0.08, 0.08);
+    arm.translate(side * 1.66, 2.46, 0.08);
+    parts.push(paintSolidColor(arm, 0x343b4d));
+    arm.dispose();
+
+    const brace = new THREE.BoxGeometry(0.48, 0.06, 0.06);
+    brace.rotateZ(side * 0.65);
+    brace.translate(side * 1.54, 2.26, 0.08);
+    parts.push(paintSolidColor(brace, 0x343b4d));
+    brace.dispose();
   }
 
   // Semicircular beveled silver-slate arch voussoirs crowning doorway
@@ -579,10 +598,10 @@ export function enqueueObsidianKeepBackdrop(
       { castShadow: false, receiveShadow: false },
     );
     pierXs.push(bx - 4.0);
-    // Hanging forged-iron chain swags across each vaulted arch bay
+    // Hanging forged-iron chain swags bolted pier-to-pier right under the fluted pier capitals
     batcher.add(
       'castle_chain_hang',
-      composeMatrix(bx, 3.55, -4.65, 0, 0, 0, 1.0, 0.96, 1.0),
+      composeMatrix(bx, 3.35, -5.98, 0, 0, 0, 1.0, 0.96, 1.0),
       { castShadow: false, receiveShadow: false },
     );
   }
