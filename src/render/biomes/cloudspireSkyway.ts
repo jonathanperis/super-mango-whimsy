@@ -508,16 +508,17 @@ export function buildCloudArchProto(textures: CloudspireTextureSet): CloudspireP
     abacus.dispose();
   }
 
-  // Delicate pastel prism rainbow ribbon arc curving visibly beneath the cumulus halo
+  // Crisp 4-band pastel prism rainbow ribbon arcing cleanly inside the Sky-Gate opening
   const rainbowBands: Array<[number, number, number]> = [
-    [1.04, 0.056, 0xff94b4], // rose
-    [0.97, 0.052, 0xffe27a], // sun gold
-    [0.90, 0.048, 0x76e0ff], // sky cyan
+    [0.86, 0.048, 0xff8cb2], // rose
+    [0.80, 0.044, 0xffe06e], // sun gold
+    [0.74, 0.042, 0x78f0b8], // mint
+    [0.68, 0.040, 0x6cd8ff], // sky cyan
   ];
   for (const [rRad, rTube, rHex] of rainbowBands) {
     const rb = new THREE.TorusGeometry(rRad, rTube, 8, 28, Math.PI);
-    rb.scale(1.08, 0.96, 0.55);
-    rb.translate(0, 1.84, 0.12);
+    rb.scale(1.06, 0.94, 0.62);
+    rb.translate(0, 1.84, 0.14);
     parts.push(paintSolidColor(rb, rHex));
     rb.dispose();
   }
@@ -570,7 +571,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
     const g = new THREE.SphereGeometry(rad, 9, 7);
     g.scale(1.24, 0.62, 1.38);
     g.translate(px, topY - 0.17 + (i % 2 === 0 ? 0.015 : -0.012), (i % 2 === 0 ? 1 : -1) * 0.06);
-    parts.push(paintVertexGradient(g, 0xa8c8ea, 0xfffdf2));
+    parts.push(paintVertexGradient(g, 0xc4def8, 0xfffef4));
     g.dispose();
   }
   // Underside sculpted pillow lobes for chunky 2.5D volume (no flat box seams!)
@@ -581,7 +582,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
     const g = new THREE.SphereGeometry(0.37, 9, 7);
     g.scale(1.36, 0.60, 1.08);
     g.translate(px, topY - 0.32, 0);
-    parts.push(paintVertexGradient(g, 0x98bede, 0xf8f6e8));
+    parts.push(paintVertexGradient(g, 0xb4d4f2, 0xfdfcf2));
     g.dispose();
   }
   return mergeSafe(parts);

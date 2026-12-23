@@ -2149,13 +2149,106 @@ function buildViaductFinaleProtos(): { arch: THREE.Group; trim: THREE.Group } {
     seg.computeVertexNormals();
     archParts.push({
       geo: seg,
-      color: isKey ? '#F5DE96' : '#E2DAC4',
+      color: isKey ? '#F8DF8A' : '#E5DEC8',
       bottomShade: 0.16,
       topLift: 0.16,
     });
   }
 
-  // Curved beveled sandstone stair pedestals & bollards for Finale stairs
+  // Sunpetal Storybook Sun-Gate crown: golden sunburst medallion + 12 radiant sunbeams + warm ivory core
+  const sunY = 2.52;
+  const sunZ = 0.22;
+  const sunRim = new THREE.TorusGeometry(0.27, 0.042, 8, 20);
+  sunRim.translate(0, sunY, sunZ);
+  sunRim.computeVertexNormals();
+  archParts.push({ geo: sunRim, color: '#E8B634', bottomShade: 0.12, topLift: 0.16 });
+  const sunDisc = new THREE.CylinderGeometry(0.25, 0.25, 0.10, 16);
+  sunDisc.rotateX(Math.PI * 0.5);
+  sunDisc.translate(0, sunY, sunZ - 0.01);
+  sunDisc.computeVertexNormals();
+  archParts.push({ geo: sunDisc, color: '#FFDC5C', bottomShade: 0.08, topLift: 0.18 });
+  const sunCore = new THREE.SphereGeometry(0.14, 10, 8);
+  sunCore.scale(1.0, 1.0, 0.45);
+  sunCore.translate(0, sunY, sunZ + 0.05);
+  sunCore.computeVertexNormals();
+  archParts.push({ geo: sunCore, color: '#FFF3B0', bottomShade: 0.04, topLift: 0.20 });
+  for (let rIdx = 0; rIdx < 12; rIdx++) {
+    const rAng = (rIdx / 12) * Math.PI * 2;
+    const isLong = rIdx % 2 === 0;
+    const rayLen = isLong ? 0.22 : 0.14;
+    const rayR = 0.30 + rayLen * 0.44;
+    const ray = new THREE.ConeGeometry(isLong ? 0.048 : 0.036, rayLen, 6);
+    ray.rotateZ(rAng - Math.PI * 0.5);
+    ray.scale(1.0, 1.0, 0.45);
+    ray.translate(Math.cos(rAng) * rayR, sunY + Math.sin(rAng) * rayR, sunZ);
+    ray.computeVertexNormals();
+    archParts.push({ geo: ray, color: isLong ? '#FFDC5C' : '#FFE884', bottomShade: 0.08, topLift: 0.18 });
+  }
+
+  // Mossy vine garlands + pastel meadow blossoms draping across arch shoulders & wing piers
+  const garlandSides = [-1, 1] as const;
+  const blossomPalette = ['#FFF6D8', '#FFADC6', '#FFE066'];
+  for (const side of garlandSides) {
+    const vineCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 1.54, 1.12, 0.18),
+      new THREE.Vector3(side * 1.24, 1.38, 0.20),
+      new THREE.Vector3(side * 0.96, 1.66, 0.21),
+      new THREE.Vector3(side * 0.68, 2.18, 0.20),
+      new THREE.Vector3(side * 0.34, 2.40, 0.18),
+    ]);
+    const vineGeo = new THREE.TubeGeometry(vineCurve, 14, 0.044, 6, false);
+    vineGeo.computeVertexNormals();
+    archParts.push({ geo: vineGeo, color: '#4E9E36', bottomShade: 0.22, topLift: 0.14 });
+    for (let li = 0; li < 6; li++) {
+      const t = (li + 0.5) / 6;
+      const pt = vineCurve.getPoint(t);
+      const leaf = new THREE.SphereGeometry(0.088, 7, 5);
+      leaf.scale(1.25, 0.56, 0.72);
+      leaf.rotateZ(side * (0.4 + li * 0.22));
+      leaf.translate(pt.x + side * (li % 2 === 0 ? 0.06 : -0.05), pt.y + (li % 2 === 0 ? 0.04 : -0.04), pt.z + 0.03);
+      leaf.computeVertexNormals();
+      archParts.push({ geo: leaf, color: li % 2 === 0 ? '#66BE46' : '#58AE3C', bottomShade: 0.16, topLift: 0.16 });
+      if (li % 2 === 1 || li === 0) {
+        const bCol = blossomPalette[(li + (side > 0 ? 1 : 0)) % blossomPalette.length];
+        const bloom = new THREE.SphereGeometry(0.066, 7, 5);
+        bloom.scale(1.12, 1.0, 0.68);
+        bloom.translate(pt.x + side * 0.02, pt.y + 0.05, pt.z + 0.075);
+        bloom.computeVertexNormals();
+        archParts.push({ geo: bloom, color: bCol, bottomShade: 0.08, topLift: 0.18 });
+      }
+    }
+    // Wing-pier buttercup & daisy sprigs
+    for (let bi = 0; bi < 2; bi++) {
+      const bf = new THREE.SphereGeometry(0.055, 6, 5);
+      bf.scale(1.15, 0.85, 0.90);
+      bf.translate(side * (1.46 + bi * 0.14), 1.21 + bi * 0.02, 0.10 - bi * 0.08);
+      bf.computeVertexNormals();
+      archParts.push({ geo: bf, color: blossomPalette[(bi + (side > 0 ? 2 : 0)) % blossomPalette.length], bottomShade: 0.06, topLift: 0.16 });
+    }
+
+    // Twin hanging brass meadow lanterns glowing honey-gold beneath arch haunches
+    const lx = side * 0.64;
+    const chain = makeTransformedCyl(0.016, 0.016, 0.24, 6, lx, 1.96, 0.04);
+    archParts.push({ geo: chain, color: '#7A5E32', bottomShade: 0.18, topLift: 0.12 });
+    const lCap = new THREE.ConeGeometry(0.115, 0.10, 8);
+    lCap.translate(lx, 1.83, 0.04);
+    lCap.computeVertexNormals();
+    archParts.push({ geo: lCap, color: '#C89A40', bottomShade: 0.16, topLift: 0.18 });
+    const lBulb = new THREE.SphereGeometry(0.082, 8, 7);
+    lBulb.scale(0.95, 1.18, 0.95);
+    lBulb.translate(lx, 1.71, 0.04);
+    lBulb.computeVertexNormals();
+    archParts.push({ geo: lBulb, color: '#FFF6B0', bottomShade: 0.0, topLift: 0.22 });
+    const lRing = new THREE.TorusGeometry(0.086, 0.018, 6, 12);
+    lRing.rotateX(Math.PI * 0.5);
+    lRing.translate(lx, 1.75, 0.04);
+    lRing.computeVertexNormals();
+    archParts.push({ geo: lRing, color: '#FFBC38', bottomShade: 0.08, topLift: 0.20 });
+    const lBase = makeTransformedCyl(0.072, 0.050, 0.06, 8, lx, 1.60, 0.04);
+    archParts.push({ geo: lBase, color: '#9E762E', bottomShade: 0.18, topLift: 0.14 });
+  }
+
+  // Curved beveled sandstone stair pedestals & bollards for Finale stairs with moss & buttercup accents
   const trimParts: ProceduralPartSpec[] = [];
   const baseStep = new THREE.CylinderGeometry(0.11, 0.12, 1.02, 8);
   baseStep.rotateZ(Math.PI * 0.5);
@@ -2164,6 +2257,7 @@ function buildViaductFinaleProtos(): { arch: THREE.Group; trim: THREE.Group } {
   baseStep.computeVertexNormals();
   trimParts.push({ geo: baseStep, color: '#E2DAC4', bottomShade: 0.18, topLift: 0.14 });
   for (const bx of [-0.40, 0.40]) {
+    const bSide = Math.sign(bx);
     trimParts.push({
       geo: makeTransformedCyl(0.115, 0.135, 0.40, 10, bx, 0.24, 0),
       color: '#EAE2CE',
@@ -2175,6 +2269,15 @@ function buildViaductFinaleProtos(): { arch: THREE.Group; trim: THREE.Group } {
     cap.translate(bx, 0.45, 0);
     cap.computeVertexNormals();
     trimParts.push({ geo: cap, color: '#F5EBC8', bottomShade: 0.12, topLift: 0.16 });
+    const bMoss = new THREE.SphereGeometry(0.086, 7, 5);
+    bMoss.scale(1.18, 0.44, 0.96);
+    bMoss.translate(bx - bSide * 0.05, 0.49, 0.05);
+    bMoss.computeVertexNormals();
+    trimParts.push({ geo: bMoss, color: '#66BE46', bottomShade: 0.14, topLift: 0.16 });
+    const bCup = new THREE.SphereGeometry(0.044, 6, 5);
+    bCup.translate(bx - bSide * 0.02, 0.54, 0.08);
+    bCup.computeVertexNormals();
+    trimParts.push({ geo: bCup, color: bSide < 0 ? '#FFE066' : '#FFF6D8', bottomShade: 0.04, topLift: 0.18 });
   }
 
   return {
@@ -8934,6 +9037,7 @@ export async function buildSandboxWorld(
     sampleActColorAtX(phaseProfile, 'brick', x3, worldW3d);
 
   // Landmarks: Timber Mill A-Frame Gable & Log Piles behind Saw Terraces (1-2 / Act 2 / Saw Terraces)
+  const goalStarPxX = level?.last_star ? wx(Number(level.last_star.x ?? 0) + 16) : -9999;
   if (!isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && Array.isArray(level?.platforms) && models.timber_mill_gable) {
     for (let pi = 0; pi < level.platforms.length; pi++) {
       const p = level.platforms[pi];
@@ -8944,6 +9048,7 @@ export async function buildSandboxWorld(
       const tx0 = wx(Number(p.x ?? 0));
       const txMid = tx0 + tw * 0.5;
       if (isInGorgeNotch(txMid, 1.0)) continue;
+      if (level?.last_star && Math.abs(txMid - goalStarPxX) < 3.0) continue;
       const millTint = actBrickCol(txMid);
       batcher.add('timber_mill_gable', composeMatrix(txMid, tierATopY, -1.62, 0, 0, 0, 1.0, 1.0, 1.0), {
         color: millTint,
@@ -9014,20 +9119,42 @@ export async function buildSandboxWorld(
     framedWonderSeedWithPortal = true;
   }
 
-  // Celebratory Stepped Stone Viaduct Arch Finale behind last_star + Stair Balusters
+  // Celebratory Sunpetal Storybook Sun-Gate Finale behind last_star + Stair Balusters
   let framedGoalWithViaduct = false;
   if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && !isCanopyBiomeGlobal && models.viaduct_arch_finale && level?.last_star && isOnSolidTierASpan(wx(level.last_star.x + 16), 1.4)) {
     const goalX = wx(Number(level.last_star.x ?? 0) + 16);
-    batcher.add('viaduct_arch_finale', composeMatrix(goalX, tierATopY + 0.34, -1.78, 0, -0.01, 0, 1.04, 1.04, 1.04), {
-      color: actBrickCol(goalX),
+    const goalPxX = Number(level.last_star.x ?? 0) + 16;
+    let goalTerraceY: number | null = null;
+    if (Array.isArray(level?.platforms)) {
+      for (const p of level.platforms) {
+        if (!p || !isTerracePlatform(p)) continue;
+        const px0 = Number(p.x ?? 0);
+        const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+        if (goalPxX >= px0 - 16 && goalPxX <= px0 + pw + 16) {
+          const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+          const candY = wy(platformTopY(th)) - 0.04;
+          goalTerraceY = goalTerraceY === null ? candY : Math.max(goalTerraceY, candY);
+        }
+      }
+    }
+    const onGoalTerrace = goalTerraceY !== null;
+    const viaductY = onGoalTerrace ? goalTerraceY : tierATopY + 0.34;
+    const viaductZ = onGoalTerrace ? -0.66 : -1.78;
+    const viaductScaleX = onGoalTerrace ? 0.94 : 1.04;
+    const viaductScaleY = onGoalTerrace ? 0.90 : 1.04;
+    const viaductScaleZ = onGoalTerrace ? 0.96 : 1.04;
+    batcher.add('viaduct_arch_finale', composeMatrix(goalX, viaductY, viaductZ, 0, -0.01, 0, viaductScaleX, viaductScaleY, viaductScaleZ), {
+      color: _whiteColor,
       castShadow: false,
       receiveShadow: true,
     });
-    const goalAoY = sampleGrassCapWorldTopY(tierATopY, -1.78, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
-    contactAoSpecs.push(
-      { x: goalX - 0.95, y: goalAoY, z: -1.78, rx: 0.50, rz: 0.38, strength: 0.44, isPill: false },
-      { x: goalX + 0.95, y: goalAoY, z: -1.78, rx: 0.50, rz: 0.38, strength: 0.44, isPill: false }
-    );
+    if (!onGoalTerrace) {
+      const goalAoY = sampleGrassCapWorldTopY(tierATopY, -1.78, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
+      contactAoSpecs.push(
+        { x: goalX - 0.95, y: goalAoY, z: -1.78, rx: 0.50, rz: 0.38, strength: 0.44, isPill: false },
+        { x: goalX + 0.95, y: goalAoY, z: -1.78, rx: 0.50, rz: 0.38, strength: 0.44, isPill: false }
+      );
+    }
     if (models.viaduct_stair_trim && Array.isArray(level?.platforms)) {
       for (const p of level.platforms) {
         if (!p || isTerracePlatform(p)) continue;
@@ -9325,16 +9452,21 @@ export async function buildSandboxWorld(
     }
     if (!isSkywayBiome && !framedWonderSeedWithPortal && level?.wonder_seed && models[archProtoKey] && isOnSolidTierASpan(wx(level.wonder_seed.x + 12), 1.3)) {
       const wsX = wx(level.wonder_seed.x + 12);
-      const shrineArchCol = isMagmaBiome ? _whiteColor : actBrickCol(wsX).lerp(VALLEY_COOL_ALPINE, 0.05);
-      batcher.add(archProtoKey, composeMatrix(wsX, tierATopY - 0.04, -1.86, 0, 0.02, 0, 1.48, 1.46, 1.25), {
+      const isCustomShrineArch = isMagmaBiome || isObsidianBiome || isGlacierBiome || isWhimsyBiome || isCanopyBiomeGlobal;
+      const shrineArchCol = isCustomShrineArch ? _whiteColor : actBrickCol(wsX).lerp(VALLEY_COOL_ALPINE, 0.05);
+      const wsSx = isCustomShrineArch ? 0.92 : 1.48;
+      const wsSy = isCustomShrineArch ? 0.86 : 1.46;
+      const wsSz = isCustomShrineArch ? 0.94 : 1.25;
+      batcher.add(archProtoKey, composeMatrix(wsX, tierATopY - 0.04, -1.86, 0, 0.02, 0, wsSx, wsSy, wsSz), {
         color: shrineArchCol,
         castShadow: false,
         receiveShadow: true,
       });
       const wsArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
+      const wsAoOff = isCustomShrineArch ? 0.68 : 0.94;
       contactAoSpecs.push(
-        { x: wsX - 0.94, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
-        { x: wsX + 0.94, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
+        { x: wsX - wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
+        { x: wsX + wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
       );
       if (!isMagmaBiome && models.flower_cluster) {
         const wsFl = _whiteColor.clone().lerp(actFoliageCol(wsX), 0.35);

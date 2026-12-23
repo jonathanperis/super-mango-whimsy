@@ -395,10 +395,10 @@ const DioramaBokehShader = {
 
       float radialDecay = exp(-dist * 0.78);
       float leftFanBias = smoothstep(0.92, 0.04, uv.x * 0.74 + (1.0 - uv.y) * 0.26);
-      float verticalMask = smoothstep(0.24, 0.58, uv.y);
+      float verticalMask = smoothstep(0.30, 0.62, uv.y);
       float depthWeight = rawDepth >= 0.9999
         ? 0.48
-        : mix(0.18, 0.46, smoothstep(1.2, 28.0, max(0.0, zEye - uFocusDist)));
+        : mix(0.0, 0.48, smoothstep(3.2, 24.0, max(0.0, zEye - uFocusDist)));
 
       float scatter = rays * radialDecay * verticalMask * depthWeight * (0.28 + 0.72 * leftFanBias) * dayGate * 0.92;
       return col + uSunShaftColor * scatter;
@@ -1128,10 +1128,10 @@ class DioramaBokehPass extends ShaderPass {
       this._lastBiomeId = biomeId;
       this._lastWonderW = wonderW;
       this.uniforms.uWonderMix.value = wonderW;
-      const baseHazeStart = typeof preset?.haze?.start === 'number' ? preset.haze.start : 2.0;
+      const baseHazeStart = Math.max(2.85, typeof preset?.haze?.start === 'number' ? preset.haze.start : 2.85);
       const baseHazeRange = typeof preset?.haze?.range === 'number' ? preset.haze.range : 27.0;
       const baseHazeStr = typeof preset?.haze?.strength === 'number' ? preset.haze.strength : 0.25;
-      this.uniforms.uHazeStart.value = THREE.MathUtils.lerp(baseHazeStart, 1.85, wonderW);
+      this.uniforms.uHazeStart.value = THREE.MathUtils.lerp(baseHazeStart, 2.35, wonderW);
       this.uniforms.uHazeRange.value = THREE.MathUtils.lerp(baseHazeRange, 24.0, wonderW);
       this.uniforms.uHazeStrength.value = THREE.MathUtils.lerp(baseHazeStr, 0.34, wonderW);
       if (preset?.hazeColor) {

@@ -397,8 +397,8 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     waterCol = mix(waterCol, wetClayRefract, clamp(submergedCliff * 0.72 * max(isFrontFace, isSideFace), 0.0, 0.76));
     // Subtle translucent emerald-aqua depth glow peeking beneath the spillover lip
     float midGlowMask = smoothstep(0.10, 0.42, distTop) * (1.0 - smoothstep(0.68, 1.25, distTop)) * isFrontFace;
-    vec3 depthGlowCol = mix(vec3(0.03, 0.46, 0.56), vec3(0.04, 0.14, 0.52), wonder);
-    waterCol += depthGlowCol * midGlowMask * (0.12 + 0.10 * (1.0 - cascFoamFront)) * (1.0 - wonder * 0.45);
+    vec3 depthGlowCol = mix(vec3(0.05, 0.62, 0.72), vec3(0.04, 0.14, 0.52), wonder);
+    waterCol += depthGlowCol * midGlowMask * (0.20 + 0.12 * (1.0 - cascFoamFront)) * (1.0 - wonder * 0.45);
 
     // 4. Shimmering iridescent magenta-cyan-violet silk aurora threads over midnight sapphire in Whimsy Mode
     float flowY = vWorldPos.y * 1.65 + t * 3.8;
@@ -541,9 +541,9 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec2 spGv = fract(spCell) - 0.5;
     float spPhase = sin(spId.x * 12.7 + spId.y * 23.1 + t * 4.8) * 0.5 + 0.5;
     float spDiamond = smoothstep(0.20, 0.0, abs(spGv.x) + abs(spGv.y));
-    float topStarGlint = spDiamond * smoothstep(0.76, 0.98, spPhase) * smoothstep(0.65, 0.92, isTopFace) * 0.88;
+    float topStarGlint = spDiamond * smoothstep(0.72, 0.97, spPhase) * smoothstep(0.65, 0.92, isTopFace) * 1.05;
 
-    float lipGlintBand = isFrontFace * (1.0 - smoothstep(0.015, 0.26, distTop));
+    float lipGlintBand = isFrontFace * (1.0 - smoothstep(0.015, 0.28, distTop));
     float crestSparkleWave = sin(vWorldPos.x * 19.0 + t * 5.2) * cos(vWorldPos.z * 14.0 - t * 3.9);
     float lipTwinkle = sin(vWorldPos.x * 29.0 - t * 6.4) * sin(vWorldPos.y * 20.0 + t * 4.8);
     // Crisp sunlit diamond sparkles catching the curving top spill-lip & upper cascade foam threads
@@ -551,11 +551,11 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec2 lipId = floor(lipCell);
     vec2 lipGv = fract(lipCell) - 0.5;
     float lipPhase = sin(lipId.x * 19.3 + lipId.y * 31.7 + t * 5.4) * 0.5 + 0.5;
-    float lipDiamond = smoothstep(0.24, 0.0, abs(lipGv.x) + abs(lipGv.y));
-    float lipSunSparkle = lipDiamond * smoothstep(0.74, 0.98, lipPhase) * lipGlintBand * (0.65 + 0.55 * cascFoamFront) * (1.0 - 0.45 * wonder);
-    float crestSparkle = smoothstep(0.74, 0.95, crestSparkleWave) * (topFrontRim * 0.82 + fresnel * isTopFace * 0.64) * 0.64
-                       + smoothstep(0.76, 0.96, lipTwinkle) * lipGlintBand * 0.58
-                       + lipSunSparkle * 0.92;
+    float lipDiamond = smoothstep(0.25, 0.0, abs(lipGv.x) + abs(lipGv.y));
+    float lipSunSparkle = lipDiamond * smoothstep(0.68, 0.96, lipPhase) * lipGlintBand * (0.76 + 0.62 * cascFoamFront) * (1.0 - 0.45 * wonder);
+    float crestSparkle = smoothstep(0.72, 0.94, crestSparkleWave) * (topFrontRim * 0.88 + fresnel * isTopFace * 0.70) * 0.74
+                       + smoothstep(0.74, 0.95, lipTwinkle) * lipGlintBand * 0.68
+                       + lipSunSparkle * 1.08;
 
     vec3 dayGlintCol = mix(vec3(1.0, 0.995, 0.95), uSunTint, 0.48);
     vec3 glintCol = mix(dayGlintCol, mix(vec3(0.78, 0.98, 1.0), vec3(1.0, 0.84, 1.0), 0.5 + 0.5 * sin(vWorldPos.x * 5.0 + t * 3.0)), wonder * 0.72);
@@ -585,9 +585,9 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       float rbMistMask = clamp((risingMistVeil * 1.15 + lowerSprayPlume * 0.65) * (0.45 + 0.55 * foamPuffTex), 0.0, 1.0);
       float rbVerticalMask = smoothstep(0.44, 0.72, distTop) * (1.0 - smoothstep(1.12, 1.54, distTop));
       float rbEdgeMask = smoothstep(0.0, 0.08, distEdgeX);
-      float rbStrength = clamp(rbEnvelope * rbMistMask * rbVerticalMask * rbEdgeMask * isFrontFace * dayRainbowGate * 0.68, 0.0, 0.72);
-      waterCol = mix(waterCol, waterCol * 0.48 + prismCol * 0.92, rbStrength);
-      waterCol += prismCol * (rbStrength * (0.20 + 0.16 * foamPuffTex));
+      float rbStrength = clamp(rbEnvelope * rbMistMask * rbVerticalMask * rbEdgeMask * isFrontFace * dayRainbowGate * 0.80, 0.0, 0.84);
+      waterCol = mix(waterCol, waterCol * 0.44 + prismCol * 0.98, rbStrength);
+      waterCol += prismCol * (rbStrength * (0.28 + 0.20 * foamPuffTex));
     }
 
     // Translucent crystal body alpha (0.62..0.78) with organic feathered shoreline edge against mossy boulder cheeks
@@ -1023,9 +1023,9 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     float cDeepA = 1.0 - abs(sin(deepFlowX * 3.1 - wz * 2.5 + t * 1.4));
     float cDeepB = 1.0 - abs(cos(deepFlowX * 2.2 + wz * 3.4 - t * 1.7));
     float riverCausticDeep = smoothstep(0.58, 0.94, cDeepA * cDeepB) * smoothstep(0.15, 0.85, deepFactor);
-    float causticBoost = 0.34 + 0.48 * plungeCausticMask;
-    vec3 riverCausticCol = mix(vec3(0.18, 0.72, 0.86), vec3(0.46, 0.86, 1.0), wonder * 0.75);
-    waterCol += riverCausticCol * (riverCaustic * causticBoost + riverCausticDeep * 0.26);
+    float causticBoost = 0.40 + 0.54 * plungeCausticMask;
+    vec3 riverCausticCol = mix(vec3(0.24, 0.84, 0.96), vec3(0.46, 0.86, 1.0), wonder * 0.75);
+    waterCol += riverCausticCol * (riverCaustic * causticBoost + riverCausticDeep * 0.30);
 
     // Grazing Fresnel sky sheen & multi-band aurora reflection across canyon river bends
     float rf = 1.0 - clamp(viewDir.y, 0.0, 1.0);
@@ -1041,11 +1041,11 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // Smooth cel-ribbon sun glints, crisp mood-tinted specular sparkles & foamy rapids along banks & plunge pools
-    float celRibbon = smoothstep(0.66, 0.87, ripVal);
-    float sunSparkle = smoothstep(0.86, 0.97, ripVal) * (0.45 + 0.55 * riverFresnel);
-    vec3 dayRiverSparkle = mix(vec3(0.86, 0.98, 1.0), uSunTint, 0.42);
+    float celRibbon = smoothstep(0.64, 0.85, ripVal);
+    float sunSparkle = smoothstep(0.82, 0.96, ripVal) * (0.50 + 0.50 * riverFresnel);
+    vec3 dayRiverSparkle = mix(vec3(0.90, 0.99, 1.0), uSunTint, 0.38);
     vec3 sparkleCol = mix(dayRiverSparkle, vec3(0.84, 0.94, 1.0), wonder);
-    waterCol += sparkleCol * (celRibbon * 0.34 + sunSparkle * 0.50 + plungeCausticMask * 0.14 * (0.5 + 0.5 * ripVal));
+    waterCol += sparkleCol * (celRibbon * 0.38 + sunSparkle * 0.64 + plungeCausticMask * 0.18 * (0.5 + 0.5 * ripVal));
 
     float foamEdgeWave = sin(wx * 4.6 - t * 3.6 + wz * 2.2) * 0.048
                        + cos(wx * 9.2 + t * 2.8 - wz * 4.1) * 0.022;
