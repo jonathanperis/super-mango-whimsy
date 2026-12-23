@@ -32,6 +32,7 @@ import {
 import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
 import { AudioManager, BIOME_AUDIO_STEMS, SOUND_STEMS } from '../src/audio/audioManager';
+import { SURFACE_FLECK_STYLES, resolveSurfaceParticleStyle } from '../src/gameplay/particles';
 import { EditorStore } from '../src/editor/state';
 import { STARTER_TEMPLATES } from '../src/editor/catalog';
 import {
@@ -1088,5 +1089,38 @@ describe('Phase 0 Multi-World Foundation', () => {
     };
     expect(SURFACE_PHYSICS.starlight.bounceRestitution).toBe(0.28);
     expect(runAccel('starlight')).toBeGreaterThan(runAccel('grass'));
+  });
+
+  test('resolveSurfaceParticleStyle covers all 10 surface materials with distinct biome palettes and safe fallback', () => {
+    const primaryDustSet = new Set<number>();
+    const glintSet = new Set<number>();
+    for (const id of VALID_SURFACE_MATERIALS) {
+      expect(SURFACE_FLECK_STYLES[id]).toBeDefined();
+      const style = resolveSurfaceParticleStyle(id);
+      expect(style.dustPalette.length).toBeGreaterThanOrEqual(3);
+      expect(style.fleckPalette.length).toBeGreaterThanOrEqual(3);
+      expect(style.crumblePalette.length).toBeGreaterThanOrEqual(3);
+      expect(Number.isFinite(style.glintColor)).toBe(true);
+      expect(Number.isFinite(style.shockColor)).toBe(true);
+      primaryDustSet.add(style.dustPalette[0]);
+      glintSet.add(style.glintColor);
+    }
+    expect(primaryDustSet.size).toBeGreaterThanOrEqual(7);
+    expect(glintSet.size).toBeGreaterThanOrEqual(7);
+    expect(resolveSurfaceParticleStyle('lava_crust').shockColor).not.toBe(
+      resolveSurfaceParticleStyle('grass').shockColor
+    );
+    expect(resolveSurfaceParticleStyle('ice').fleckPalette).not.toEqual(
+      resolveSurfaceParticleStyle('leaf').fleckPalette
+    );
+    expect(resolveSurfaceParticleStyle('starlight').shockColor).not.toBe(
+      resolveSurfaceParticleStyle('cloud').shockColor
+    );
+    // Safe fallback for unknown surface strings
+    const fb = resolveSurfaceParticleStyle('unknown_surface');
+    const grass = resolveSurfaceParticleStyle('grass');
+    expect(fb.dustPalette).toEqual(grass.dustPalette);
+    expect(fb.fleckPalette).toEqual(grass.fleckPalette);
+    expect(fb.shockColor).toBe(grass.shockColor);
   });
 });

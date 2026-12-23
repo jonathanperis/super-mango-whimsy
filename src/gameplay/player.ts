@@ -2015,7 +2015,7 @@ export class MangoPlayer {
     this._squashVel.set(0.6, -1.1, 0.6);
     this._playClip('hurt', 0.05);
     const feet = this.getFeet3D();
-    this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 0.9);
+    this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 0.9, this._currentSurface());
     this.audio?.playHurt(this._pan(feet.x));
   }
 
@@ -2535,8 +2535,9 @@ export class MangoPlayer {
       const feet = this.getFeet3D();
       const impactCx = this.getCenterX();
       const impactCy = this.getFeetY();
-      this.particles?.emitGroundPoundShock(feet.x, feet.y, feet.z);
-      this.particles?.emitDust?.(feet.x, feet.y, feet.z, 8, 1.15);
+      const gpSurf = this._currentSurface();
+      this.particles?.emitGroundPoundShock(feet.x, feet.y, feet.z, gpSurf);
+      this.particles?.emitDust?.(feet.x, feet.y, feet.z, 8, 1.15, gpSurf);
       this.audio?.playGroundPound?.(this._pan(feet.x));
       if (this.landedBridgeIdx >= 0 && entities) {
         entities.shatterBridgeAt?.(this.landedBridgeIdx, impactCx);
@@ -3785,8 +3786,9 @@ export class MangoPlayer {
     this.vx = safeDir * Math.max(ROLL_BURST_SPEED, Math.abs(this.vx) + 45);
     this._squashScale.set(1.24, 0.72, 1.24);
     const feet = this.getFeet3D();
-    this.particles?.emitSkidDust?.(feet.x, feet.y, feet.z, -safeDir);
-    this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.78);
+    const rollSurf = this._currentSurface();
+    this.particles?.emitSkidDust?.(feet.x, feet.y, feet.z, -safeDir, rollSurf);
+    this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.78, rollSurf);
     this.audio?.playSkid?.(this._pan(feet.x));
     this.callbacks.onRoll?.(safeDir);
   }
@@ -4349,7 +4351,7 @@ export class MangoPlayer {
         this.onGround = true;
         bottom = plat.y;
         const feet = this.getFeet3D();
-        this.particles?.emitStepDust(feet.x, feet.y, feet.z, this.moveDir);
+        this.particles?.emitStepDust(feet.x, feet.y, feet.z, this.moveDir, this._currentSurface());
       }
     }
 
@@ -4604,7 +4606,7 @@ export class MangoPlayer {
             this._squashVel.set(0.4, -0.6, 0.4);
           }
           const feet = this.getFeet3D();
-          this.particles?.emitStepDust?.(feet.x, feet.y, feet.z, this.moveDir);
+          this.particles?.emitStepDust?.(feet.x, feet.y, feet.z, this.moveDir, this._currentSurface());
           return true;
         }
       }
@@ -4630,7 +4632,7 @@ export class MangoPlayer {
               this.landedFpIdx = i;
               this.lastLedgeVaulted = true;
               const feet = this.getFeet3D();
-              this.particles?.emitStepDust?.(feet.x, feet.y, feet.z, this.moveDir);
+              this.particles?.emitStepDust?.(feet.x, feet.y, feet.z, this.moveDir, this._currentSurface());
               return true;
             }
           }
@@ -4743,7 +4745,7 @@ export class MangoPlayer {
           bp.tier === 'small' ? 0x9bff88 : bp.tier === 'high' ? 0xff8a96 : 0xffe86e;
         this._jumpTrailTimer = 0.01;
         const feet = this.getFeet3D();
-        this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 1.0);
+        this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 1.0, this._currentSurface());
         if (this.lastBounceSuperBoosted) {
           this.particles?.emitSparkle?.(feet.x, feet.y + 0.18, feet.z, 6, 0xfff08a);
         }
@@ -4838,7 +4840,7 @@ export class MangoPlayer {
             bp.tier === 'small' ? 0x9bff88 : bp.tier === 'high' ? 0xff8a96 : 0xffe86e;
           this._jumpTrailTimer = 0.01;
           const feet = this.getFeet3D();
-          this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 1.0);
+          this.particles?.emitDust(feet.x, feet.y, feet.z, 6, 1.0, this._currentSurface());
           if (this.lastBounceSuperBoosted) {
             this.particles?.emitSparkle?.(feet.x, feet.y + 0.18, feet.z, 6, 0xfff08a);
           }
