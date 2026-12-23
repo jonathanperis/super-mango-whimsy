@@ -135,6 +135,16 @@ export function spawnWonderCoins(ctx, coinsRaw = [], collectedIds = new Set<numb
   }
 }
 
+const WONDER_BUD_STEM_TINTS: Record<string, number | null> = {
+  sunpetal_meadow: null,
+  canopy_glade: null,
+  magma_basalt: 0x5c4648,
+  cloudspire_skyway: 0x96d474,
+  obsidian_keep: 0x5c6896,
+  frostbite_glacier: 0x66c4dc,
+  starlight_whimsy: 0x8e64c8,
+};
+
 export function spawnWonderBuds(ctx, budsRaw = []) {
   if (budsRaw.length > 0 && !ctx._budCrownPetalGeo) {
     ctx._budCrownPetalGeo = new THREE.SphereGeometry(0.088, 12, 10);
@@ -162,6 +172,7 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
         : reward === 'bounce'
           ? { color: 0x36e680, emissive: 0x12ba64, intensity: 0.20 }
           : { color: 0xf46ee0, emissive: 0xd042be, intensity: 0.18 };
+    const budBiomeStemTint = WONDER_BUD_STEM_TINTS[ctx._biomeTheme?.id || 'sunpetal_meadow'] ?? null;
     node.traverse((obj: any) => {
       if (!obj.isMesh || !obj.material) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -173,6 +184,8 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
             m.emissive.setHex(petalPalette.emissive);
             m.emissiveIntensity = petalPalette.intensity;
           }
+        } else if (budBiomeStemTint !== null && m.color && !mn.includes('eye') && !mn.includes('pollen')) {
+          m.color.setHex(budBiomeStemTint);
         }
       }
     });

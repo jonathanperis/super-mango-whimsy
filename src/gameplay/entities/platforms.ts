@@ -1089,30 +1089,56 @@ function extractHeroAtlasRopeSubTex(
   return out;
 }
 
+const BRIDGE_BIOME_PALETTES: Record<
+  string,
+  { plank: number; post: number; rope: number; bounce: number }
+> = {
+  sunpetal_meadow: { plank: 0xffffff, post: 0xffffff, rope: 0xffffff, bounce: 0x74ce52 },
+  canopy_glade: { plank: 0xdcc8a8, post: 0xc2b290, rope: 0xc8d89c, bounce: 0x62b846 },
+  magma_basalt: { plank: 0x6e5c62, post: 0x584a52, rope: 0xd88848, bounce: 0xff6e28 },
+  cloudspire_skyway: { plank: 0xfff4e0, post: 0xf4ead4, rope: 0xf6d88a, bounce: 0x8cc8f8 },
+  obsidian_keep: { plank: 0x7c86aa, post: 0x626c92, rope: 0xa694b8, bounce: 0xff7c2e },
+  frostbite_glacier: { plank: 0xc8e4f6, post: 0xaecce2, rope: 0xdcf4ff, bounce: 0x78dcff },
+  starlight_whimsy: { plank: 0xb688e4, post: 0x8c64bc, rope: 0xffdc7c, bounce: 0xc86cff },
+};
+
 function bindHeroAtlasToSubMeshes(
   subs: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; localMat: THREE.Matrix4 }>,
   atlasAlbedo: THREE.Texture | null | undefined,
-  atlasNormal: THREE.Texture | null | undefined
+  atlasNormal: THREE.Texture | null | undefined,
+  tintHex = 0xffffff,
+  cloneCtx?: any,
 ): void {
-  if (!atlasAlbedo) return;
   for (let i = 0; i < subs.length; i++) {
-    const mat = subs[i].material as THREE.MeshStandardMaterial | undefined;
-    if (!mat || !('map' in mat)) continue;
-    mat.map = atlasAlbedo;
-    if (atlasNormal) {
-      mat.normalMap = atlasNormal;
-      mat.normalScale?.set(0.58, 0.58);
+    let mat = subs[i].material as THREE.MeshStandardMaterial | undefined;
+    if (!mat) continue;
+    if (cloneCtx && typeof mat.clone === 'function') {
+      const cloned = mat.clone() as THREE.MeshStandardMaterial;
+      trackEntityDisposable(cloneCtx, cloned);
+      subs[i].material = cloned;
+      mat = cloned;
     }
-    mat.color?.setHex(0xffffff);
-    mat.vertexColors = false;
-    mat.roughness = 0.74;
-    mat.metalness = 0.0;
+    if (!('map' in mat)) continue;
+    if (atlasAlbedo) {
+      mat.map = atlasAlbedo;
+      if (atlasNormal) {
+        mat.normalMap = atlasNormal;
+        mat.normalScale?.set(0.58, 0.58);
+      }
+      mat.vertexColors = false;
+      mat.roughness = 0.74;
+      mat.metalness = 0.0;
+    }
+    mat.color?.setHex(tintHex);
     mat.needsUpdate = true;
   }
 }
 
 export function spawnBridges(ctx, bridgesRaw) {
   if (!Array.isArray(bridgesRaw) || bridgesRaw.length === 0) return;
+
+  const biomeId = ctx._biomeTheme?.id || 'sunpetal_meadow';
+  const bridgePal = BRIDGE_BIOME_PALETTES[biomeId] || BRIDGE_BIOME_PALETTES.sunpetal_meadow;
 
   const heroAtlas = ctx._heroPropsAtlas;
   if (heroAtlas?.albedo && !ctx._floatTopMaps.bridgeRopeAlbedo) {
@@ -1124,8 +1150,10 @@ export function spawnBridges(ctx, bridgesRaw) {
     if (ropeNrm) ctx._floatTopMaps.bridgeRopeNormal = ropeNrm;
   }
   const hasAtlasRope = Boolean(ctx._floatTopMaps.bridgeRopeAlbedo);
+  const ropeColor =
+    biomeId === 'sunpetal_meadow' ? (hasAtlasRope ? 0xffffff : 0xe3c28d) : bridgePal.rope;
   const ropeMat = new THREE.MeshStandardMaterial({
-    color: hasAtlasRope ? 0xffffff : 0xe3c28d,
+    color: ropeColor,
     map: ctx._floatTopMaps.bridgeRopeAlbedo || ctx._ropeTex,
     normalMap: ctx._floatTopMaps.bridgeRopeNormal || null,
     normalScale: new THREE.Vector2(0.55, 0.55),
@@ -1137,14 +1165,14 @@ export function spawnBridges(ctx, bridgesRaw) {
   const postIsFallback = !(postGltf && postGltf.scene);
   const postSubs = _extractSubMeshes(postIsFallback ? makeFallbackPost() : postGltf.scene);
   if (!postIsFallback) {
-    bindHeroAtlasToSubMeshes(postSubs, heroAtlas?.albedo, heroAtlas?.normal);
+    bindHeroAtlasToSubMeshes(postSubs, heroAtlas?.albedo, heroAtlas?.normal, bridgePal.post, ctx);
   }
 
   const plankGltf = ctx._assets?.bridge_plank;
   const plankIsFallback = !(plankGltf && plankGltf.scene);
   const plankSubs = _extractSubMeshes(plankIsFallback ? makeFallbackPlank() : plankGltf.scene);
   if (!plankIsFallback) {
-    bindHeroAtlasToSubMeshes(plankSubs, heroAtlas?.albedo, heroAtlas?.normal);
+    bindHeroAtlasToSubMeshes(plankSubs, heroAtlas?.albedo, heroAtlas?.normal, bridgePal.plank, ctx);
   }
 
   const collarGeo = makeBridgePostCollarGeometry();
@@ -1159,7 +1187,7 @@ export function spawnBridges(ctx, bridgesRaw) {
     shadowTint: 0x3b2c3e,
     shadowTintStrength: 0.22,
     rimStrength: 0.26,
-    bottomBounceColor: 0x74ce52,
+    bottomBounceColor: bridgePal.bounce,
     bottomBounceStrength: 0.16,
     specStrength: 0.06,
   });
@@ -2397,11 +2425,76 @@ export function interpolatePlatforms(ctx, alpha) {
   }
 }
 
+const BOUNCEPAD_BIOME_PALETTES: Record<
+  string,
+  { small: number; medium: number; high: number; ringSmall: number; ringMedium: number; ringHigh: number }
+> = {
+  sunpetal_meadow: {
+    small: 0x52cc44,
+    medium: 0xffd23f,
+    high: 0xeb3b48,
+    ringSmall: 0x7eff6e,
+    ringMedium: 0xffe468,
+    ringHigh: 0xff6b78,
+  },
+  canopy_glade: {
+    small: 0x52cc44,
+    medium: 0xffd23f,
+    high: 0xeb3b48,
+    ringSmall: 0x7eff6e,
+    ringMedium: 0xffe468,
+    ringHigh: 0xff6b78,
+  },
+  magma_basalt: {
+    small: 0xff9238,
+    medium: 0xffd23f,
+    high: 0xff3b42,
+    ringSmall: 0xffa84c,
+    ringMedium: 0xffe468,
+    ringHigh: 0xff5a52,
+  },
+  cloudspire_skyway: {
+    small: 0x5cd8b0,
+    medium: 0xffe066,
+    high: 0xff7090,
+    ringSmall: 0x8ef4d4,
+    ringMedium: 0xfff094,
+    ringHigh: 0xff98b4,
+  },
+  obsidian_keep: {
+    small: 0x9c68f2,
+    medium: 0xffc84a,
+    high: 0xeb3b58,
+    ringSmall: 0xb88cff,
+    ringMedium: 0xffe078,
+    ringHigh: 0xff647a,
+  },
+  frostbite_glacier: {
+    small: 0x4ce2f8,
+    medium: 0x84f4c8,
+    high: 0x5c86ff,
+    ringSmall: 0x8cf4ff,
+    ringMedium: 0xb2ffe0,
+    ringHigh: 0x94b4ff,
+  },
+  starlight_whimsy: {
+    small: 0x52ecff,
+    medium: 0xffdc64,
+    high: 0xf462d8,
+    ringSmall: 0x8cf6ff,
+    ringMedium: 0xffe994,
+    ringHigh: 0xff94ec,
+  },
+};
+
 export function spawnBouncepads(ctx, level) {
+  const padPal =
+    BOUNCEPAD_BIOME_PALETTES[ctx._biomeTheme?.id || 'sunpetal_meadow'] ||
+    BOUNCEPAD_BIOME_PALETTES.sunpetal_meadow;
   const groups = [
-    ['bouncepads_small', 0x52cc44, -380, 'small'],
-    ['bouncepads_medium', 0xffd23f, -536.25, 'medium'],
-    ['bouncepads_high', 0xeb3b48, -700, 'high'],
+    ['bouncepads_small', padPal.small, -380, 'small'],
+    ['bouncepads_medium', padPal.medium, -536.25, 'medium'],
+    ['bouncepads_high', padPal.high, -700, 'high'],
   ];
 
   for (const [key, defaultColor, defaultVy, tier] of groups) {
@@ -2411,9 +2504,9 @@ export function spawnBouncepads(ctx, level) {
       const launchVy = Number(pItem.launch_vy ?? defaultVy);
       const ptype = String(pItem.pad_type || '').toUpperCase();
       let capHex = defaultColor;
-      if (ptype === 'GREEN') capHex = 0x52cc44;
-      else if (ptype === 'WOOD') capHex = 0xffd23f;
-      else if (ptype === 'RED') capHex = 0xeb3b48;
+      if (ptype === 'GREEN') capHex = padPal.small;
+      else if (ptype === 'WOOD') capHex = padPal.medium;
+      else if (ptype === 'RED') capHex = padPal.high;
 
       const inst = ctx._instantiateAsset('bouncepad', () => makeFallbackBouncepad());
       const node = inst.node;
@@ -2491,7 +2584,11 @@ export function triggerBouncepad(ctx, padIndex) {
     bp.bounceAction.setEffectiveWeight(1);
     bp.bounceAction.play();
   }
-  const ringHex = bp.tier === 'small' ? 0x7eff6e : bp.tier === 'high' ? 0xff6b78 : 0xffe468;
+  const padPal =
+    BOUNCEPAD_BIOME_PALETTES[ctx._biomeTheme?.id || 'sunpetal_meadow'] ||
+    BOUNCEPAD_BIOME_PALETTES.sunpetal_meadow;
+  const ringHex =
+    bp.tier === 'small' ? padPal.ringSmall : bp.tier === 'high' ? padPal.ringHigh : padPal.ringMedium;
   const maxR = bp.tier === 'high' ? 0.88 : bp.tier === 'medium' ? 0.74 : 0.62;
   const pos3 = to3D(bp.x + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5, FLOOR_Y - 12, ACTOR_Z);
   ctx.particles?.emitShockwave(pos3.x, pos3.y - 0.14, pos3.z, ringHex, maxR);

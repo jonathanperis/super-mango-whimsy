@@ -101,9 +101,21 @@ function _trackDisposable(ctx: any, item: { dispose?: () => void } | null | unde
   ctx._levelDisposables.push(item);
 }
 
+const SPIDER_CARAPACE_PALETTES: Record<string, [number, number]> = {
+  sunpetal_meadow: [0x136a7a, 0x2eb6c9],
+  canopy_glade: [0x136a7a, 0x2eb6c9],
+  magma_basalt: [0x361e26, 0xba4826],
+  cloudspire_skyway: [0x1d68a8, 0x62c8f8],
+  obsidian_keep: [0x322254, 0x8650c6],
+  frostbite_glacier: [0x1c588e, 0x72e2ff],
+  starlight_whimsy: [0x422078, 0xd85ee8],
+};
+
 function _recolorSpiderShellBeetleTeal(node: THREE.Object3D, ctx: any) {
-  const tealDark = new THREE.Color(0x136a7a);
-  const tealBright = new THREE.Color(0x2eb6c9);
+  const biomeId = ctx?._biomeTheme?.id || 'sunpetal_meadow';
+  const [darkHex, brightHex] = SPIDER_CARAPACE_PALETTES[biomeId] || SPIDER_CARAPACE_PALETTES.sunpetal_meadow;
+  const tealDark = new THREE.Color(darkHex);
+  const tealBright = new THREE.Color(brightHex);
   const tmp = new THREE.Color();
   node.traverse((obj: any) => {
     if (!obj || (!obj.isMesh && !obj.isSkinnedMesh) || !obj.geometry) return;
