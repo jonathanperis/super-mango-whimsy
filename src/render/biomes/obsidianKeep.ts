@@ -112,6 +112,19 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     mulH.dispose();
   }
 
+  // Sculpted Gothic rose-window tracery ring + 4 diagonal spokes crowning the twilight lancet arch
+  const roseRing = new THREE.TorusGeometry(0.46, 0.055, 6, 18);
+  roseRing.translate(0, 2.98, -1.56);
+  parts.push(paintVertexGradient(roseRing, 0x364264, 0x6e80aa));
+  roseRing.dispose();
+  for (let ri = 0; ri < 2; ri++) {
+    const spoke = new THREE.BoxGeometry(0.88, 0.058, 0.14);
+    spoke.rotateZ(Math.PI * 0.25 + ri * Math.PI * 0.5);
+    spoke.translate(0, 2.98, -1.56);
+    parts.push(paintSolidColor(spoke, 0x303b58));
+    spoke.dispose();
+  }
+
   // Smooth beveled pointed Gothic window arch surround + vertical jamb trims + keystone boss
   const winFrameShape = new THREE.Shape();
   winFrameShape.moveTo(-1.26, 2.82);
@@ -612,25 +625,25 @@ export function buildCastleOnewaySlabGeo(w3: number, h3: number): THREE.BufferGe
   const topY = h3 * 0.5;
   const slab = new THREE.BoxGeometry(w3, 0.16, 1.26);
   slab.translate(0, topY - 0.08, 0);
-  parts.push(paintVertexGradient(slab, 0x5c6888, 0xc4cee2));
+  parts.push(paintVertexGradient(slab, 0x4e5c82, 0x98aad4));
   slab.dispose();
 
-  // Molded cornice underside lip + subtle warm bevel highlight rim
+  // Molded cornice underside lip + subtle cool indigo-silver rim
   const trim = new THREE.BoxGeometry(w3 + 0.06, 0.075, 1.32);
   trim.translate(0, topY - 0.19, 0);
-  parts.push(paintVertexGradient(trim, 0x2b3248, 0x4b5672));
+  parts.push(paintVertexGradient(trim, 0x28324c, 0x46547a));
   trim.dispose();
 
-  // Forged-iron end straps with crimson-gold rivet studs
+  // Forged-iron end straps with crisp bronze-gold rivet studs
   for (const sx of [-w3 * 0.5 + 0.06, w3 * 0.5 - 0.06]) {
     const cap = new THREE.BoxGeometry(0.14, 0.22, 1.36);
     cap.translate(sx, topY - 0.13, 0);
-    parts.push(paintSolidColor(cap, 0x353d54));
+    parts.push(paintSolidColor(cap, 0x2e3750));
     cap.dispose();
 
-    const rivet = new THREE.SphereGeometry(0.036, 6, 5);
+    const rivet = new THREE.SphereGeometry(0.040, 6, 5);
     rivet.translate(sx, topY - 0.12, 0.69);
-    parts.push(paintSolidColor(rivet, 0xe8b24c));
+    parts.push(paintSolidColor(rivet, 0xf6c254));
     rivet.dispose();
   }
 
@@ -641,12 +654,12 @@ export function buildCastleOnewaySlabGeo(w3: number, h3: number): THREE.BufferGe
     const cx = u * Math.max(0.24, w3 - 0.64);
     const stepA = new THREE.BoxGeometry(0.32, 0.14, 1.06);
     stepA.translate(cx, topY - 0.28, 0);
-    parts.push(paintVertexGradient(stepA, 0x3e4866, 0x6e7ca2));
+    parts.push(paintVertexGradient(stepA, 0x3c4868, 0x6c7ea8));
     stepA.dispose();
 
     const stepB = new THREE.BoxGeometry(0.20, 0.12, 0.78);
     stepB.translate(cx, topY - 0.39, 0);
-    parts.push(paintVertexGradient(stepB, 0x2c344c, 0x526080));
+    parts.push(paintVertexGradient(stepB, 0x2a334e, 0x4e5e84));
     stepB.dispose();
   }
 

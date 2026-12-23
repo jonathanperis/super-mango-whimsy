@@ -933,38 +933,45 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       return;
     }
 
-    // 2e. Starlight Whimsy cosmic nebula river floor (uFluidMode == 4.0)
+    // 2e. Starlight Whimsy panoramic cosmic nebula sea (uFluidMode == 4.0)
     if (uFluidMode > 3.5) {
-      float bn = sin(wx * 0.68 + cos(wz * 0.58) * 1.25) * 0.5 + 0.5;
-      vec3 nebBank = mix(uBankMoss, uBankGrass, smoothstep(0.20, 0.84, bn));
-      float shDistN = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
-      nebBank = mix(nebBank, uBankStone, (1.0 - smoothstep(0.0, 0.30, shDistN)) * 0.58);
-      nebBank *= mix(1.0, 0.78, smoothstep(-2.0, -18.0, wz));
-
       float nFlow = wx * 0.62 - t * 0.34;
-      float ribbonA = sin(nFlow * 1.8 + wz * 1.15 + sin(wz * 0.85 + t * 0.22) * 1.35) * 0.5 + 0.5;
-      float ribbonB = cos(nFlow * 2.5 - wz * 1.55 + cos(wx * 0.52 - t * 0.18) * 1.10) * 0.5 + 0.5;
-      float goldRiver = smoothstep(0.76, 0.96, sin(nFlow * 3.1 + wz * 1.9 + sin(wx * 0.72) * 1.25) * 0.5 + 0.5);
-      float depthR = clamp(1.0 - distMainRiver * 0.75, 0.0, 1.0);
-      vec3 nebCol = mix(uRiverDeep, vec3(0.26, 0.13, 0.48), smoothstep(0.08, 0.72, depthR));
-      nebCol = mix(nebCol, vec3(0.86, 0.30, 0.78), smoothstep(0.32, 0.86, ribbonA) * 0.58);
-      nebCol = mix(nebCol, uRiverShallow, smoothstep(0.36, 0.90, ribbonB) * 0.52);
-      nebCol = mix(nebCol, vec3(1.0, 0.85, 0.42), goldRiver * 0.78);
-      // Twinkling golden starlight flecks scattered along the river
-      vec2 rCell = floor(vec2((wx - t * 0.22) * 2.6, wz * 2.6));
-      vec2 rFrac = fract(vec2((wx - t * 0.22) * 2.6, wz * 2.6)) - 0.5;
-      float rHash = fract(sin(dot(rCell, vec2(127.1, 311.7))) * 43758.5453);
-      float rTwinkle = 0.45 + 0.55 * sin(t * 3.6 + rHash * 6.2831);
-      float rStar = step(0.89, rHash) * (1.0 - smoothstep(0.05, 0.20, length(rFrac))) * rTwinkle;
-      nebCol = mix(nebCol, uFoamColor, rStar * 0.95);
-      float rimGlow = (1.0 - smoothstep(0.0, 0.20, abs(distMainRiver - 0.96))) * 0.65;
-      nebCol = mix(nebCol, mix(uBankStone, uFoamColor, 0.55), rimGlow);
-      nebCol += (vec3(0.76, 0.28, 0.86) * 0.12 + uRiverShallow * 0.14) * uEmissiveStrength;
+      float ribbonA = sin(nFlow * 1.45 + wz * 0.92 + sin(wz * 0.72 + t * 0.22) * 1.55) * 0.5 + 0.5;
+      float ribbonB = cos(nFlow * 2.15 - wz * 1.28 + cos(wx * 0.44 - t * 0.18) * 1.25) * 0.5 + 0.5;
+      float silkWave = smoothstep(0.28, 0.88, ribbonA * 0.56 + ribbonB * 0.44);
+      float goldRiver = smoothstep(0.74, 0.96, sin(nFlow * 2.9 + wz * 1.7 + sin(wx * 0.66) * 1.35) * 0.5 + 0.5);
 
-      vec3 outN = mix(nebBank, nebCol, waterMask);
-      float farHazeN = smoothstep(-6.0, -15.8, wz);
-      outN = mix(outN, uHazeColor, farHazeN * 0.62);
-      float farAlphaN = smoothstep(-17.0, -10.2, wz);
+      // Panoramic cosmic sea spanning the entire vista behind World 7's towers (zero flat muted bank!)
+      vec3 seaBase = mix(vec3(0.06, 0.05, 0.24), vec3(0.22, 0.11, 0.46), silkWave);
+      seaBase = mix(seaBase, vec3(0.72, 0.24, 0.72), smoothstep(0.38, 0.92, ribbonA) * 0.44);
+      seaBase = mix(seaBase, vec3(0.20, 0.74, 0.92), smoothstep(0.46, 0.94, ribbonB) * 0.34);
+      seaBase = mix(seaBase, vec3(1.0, 0.82, 0.44), goldRiver * 0.40);
+      // Two scales of twinkling golden-white & cyan stars across the whole celestial sea
+      vec2 sCell1 = floor(vec2((wx - t * 0.14) * 1.9, wz * 1.9));
+      vec2 sFrac1 = fract(vec2((wx - t * 0.14) * 1.9, wz * 1.9)) - 0.5;
+      float sHash1 = fract(sin(dot(sCell1, vec2(127.1, 311.7))) * 43758.5453);
+      float sTwinkle1 = 0.40 + 0.60 * sin(t * 2.8 + sHash1 * 6.2831);
+      float sDot1 = step(0.84, sHash1) * (1.0 - smoothstep(0.03, 0.15, length(sFrac1))) * sTwinkle1;
+      vec2 sCell2 = floor(vec2((wx + t * 0.08) * 3.7, wz * 3.7));
+      vec2 sFrac2 = fract(vec2((wx + t * 0.08) * 3.7, wz * 3.7)) - 0.5;
+      float sHash2 = fract(sin(dot(sCell2, vec2(269.5, 183.3))) * 43758.5453);
+      float sDot2 = step(0.91, sHash2) * (1.0 - smoothstep(0.02, 0.12, length(sFrac2))) * (0.45 + 0.55 * sin(t * 4.4 + sHash2 * 6.2831));
+      seaBase += mix(vec3(0.72, 0.96, 1.0), vec3(1.0, 0.92, 0.66), sHash1) * sDot1 * 0.92;
+      seaBase += vec3(1.0, 0.86, 0.98) * sDot2 * 0.72;
+      seaBase *= mix(1.0, 0.80, smoothstep(-2.0, -18.0, wz));
+
+      float depthR = clamp(1.0 - distMainRiver * 0.75, 0.0, 1.0);
+      vec3 nebCol = mix(uRiverDeep, vec3(0.28, 0.13, 0.52), smoothstep(0.08, 0.72, depthR));
+      nebCol = mix(nebCol, vec3(0.92, 0.30, 0.84), smoothstep(0.30, 0.86, ribbonA) * 0.62);
+      nebCol = mix(nebCol, uRiverShallow, smoothstep(0.34, 0.88, ribbonB) * 0.56);
+      nebCol = mix(nebCol, vec3(1.0, 0.86, 0.44), goldRiver * 0.84);
+      nebCol += (vec3(0.78, 0.30, 0.88) * 0.16 + uRiverShallow * 0.16) * uEmissiveStrength;
+      nebCol += uFoamColor * sDot1 * 0.88;
+
+      vec3 outN = mix(seaBase, nebCol, waterMask * 0.88);
+      float farHazeN = smoothstep(-6.5, -16.2, wz);
+      outN = mix(outN, uHazeColor, farHazeN * 0.56);
+      float farAlphaN = smoothstep(-17.2, -10.4, wz);
       if (farAlphaN < 0.01) discard;
       gl_FragColor = vec4(outN, farAlphaN);
       return;

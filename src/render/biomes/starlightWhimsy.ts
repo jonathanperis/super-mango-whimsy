@@ -154,24 +154,30 @@ export function buildWhimsyCrescentSpireProto(textures: WhimsyTextureSet): Whims
   parts.push(paintVertexGradient(roof, 0x45357c, 0x8e7cd6));
   roof.dispose();
 
-  // Golden finial sphere + extruded Crescent Moon crowning the spire
-  const ball = new THREE.SphereGeometry(0.11, 10, 8);
-  ball.translate(0.14, 5.62, 0);
+  // Golden finial sphere + gleaming roof-eave cornice ring + plump extruded Crescent Moon crowning the spire
+  const eaveGold = new THREE.TorusGeometry(0.92, 0.068, 8, 20);
+  eaveGold.rotateX(Math.PI * 0.5);
+  eaveGold.translate(0, 4.06, 0);
+  parts.push(paintVertexGradient(eaveGold, 0xc89228, 0xffe88c));
+  eaveGold.dispose();
+
+  const ball = new THREE.SphereGeometry(0.14, 10, 8);
+  ball.translate(0.14, 5.64, 0);
   parts.push(paintVertexGradient(ball, 0xc89228, 0xffe88c));
   ball.dispose();
 
-  const crescent = new THREE.ExtrudeGeometry(makeCrescentShape(0.38, 0.29, 0.36), {
-    depth: 0.08,
+  const crescent = new THREE.ExtrudeGeometry(makeCrescentShape(0.46, 0.34, 0.42), {
+    depth: 0.12,
     bevelEnabled: true,
-    bevelThickness: 0.022,
-    bevelSize: 0.020,
+    bevelThickness: 0.032,
+    bevelSize: 0.028,
     bevelSegments: 2,
   });
   crescent.center();
   crescent.rotateZ(0.22);
-  crescent.translate(0.14, 6.02, 0);
+  crescent.translate(0.14, 6.10, 0);
   scaleExtrudeUVs(crescent, 0.6);
-  parts.push(paintVertexGradient(crescent, 0xdca030, 0xfff2a8));
+  parts.push(paintVertexGradient(crescent, 0xe4a830, 0xfff6b8));
   crescent.dispose();
 
   return {
