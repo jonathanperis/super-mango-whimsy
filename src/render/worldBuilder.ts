@@ -9443,7 +9443,7 @@ export async function buildSandboxWorld(
     }
     batcher.add(
       'glacier_rune_arch',
-      composeMatrix(goalX, goalY - 0.04, -0.62, 0, 0, 0, 1.02, 1.06, 1.0),
+      composeMatrix(goalX, goalY - 0.04, -0.62, 0, 0, 0, 0.94, 0.88, 0.96),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
     if (models.frosted_pine) {

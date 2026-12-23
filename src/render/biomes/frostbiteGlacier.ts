@@ -91,7 +91,7 @@ function makeGlacierClayMat(
 }
 
 /**
- * 1. Iconic jagged multi-faceted alpine glacial peak massif (honoring glacial_mountains*.png heritage).
+ * 1. Sculpted curved Matterhorn-style alpine glacial horn massif with cobalt cirques & crest snow plumes.
  */
 export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProtoPair {
   const parts: THREE.BufferGeometry[] = [];
@@ -102,14 +102,15 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
     rz: number,
     h: number,
     seed: number,
+    bendX: number,
   ) => {
-    const cone = new THREE.ConeGeometry(1.0, h, 8, 5);
+    const cone = new THREE.ConeGeometry(1.0, h, 16, 10);
     const pos = cone.attributes.position as THREE.BufferAttribute;
     const cols = new Float32Array(pos.count * 3);
-    const cBase = new THREE.Color(0x4c6b8e);
-    const cMid = new THREE.Color(0x7ec0e4);
-    const cSnow = new THREE.Color(0xf4fbff);
-    const cIce = new THREE.Color(0x9ce2f8);
+    const cCirque = new THREE.Color(0x1f4074);
+    const cSlate = new THREE.Color(0x3f6ea4);
+    const cIce = new THREE.Color(0x88dcf8);
+    const cSnow = new THREE.Color(0xf6fbff);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -118,25 +119,33 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
       const lz = pos.getZ(i);
       const t = Math.max(0, Math.min(1, ly / h));
       const ang = Math.atan2(lz, lx);
-      const ridge = 1.0 + 0.19 * Math.cos(ang * 4.0 + seed) + 0.11 * Math.sin(ang * 3.0 - t * 2.2 + seed * 1.7);
-      const flare = 1.0 + 0.28 * Math.pow(1.0 - t, 1.5);
-      const wx = cx + lx * rx * ridge * flare;
-      const wz = cz + lz * rz * ridge * flare;
-      const wy = ly + (t > 0.85 ? 0.08 * h * Math.sin(ang * 2.0 + seed) : 0);
+      // Asymmetric serrated alpine arête ribs & sweeping curved horn profile
+      const rib =
+        1.0 +
+        0.18 * Math.cos(ang * 3.0 + seed) +
+        0.12 * Math.sin(ang * 5.0 - t * 2.6 + seed * 1.5) +
+        0.05 * Math.cos(ang * 8.0 + t * 4.2);
+      const concaveFlare = Math.pow(1.0 - t, 1.42) * 0.52 + 0.72;
+      const hornSweepX = bendX * Math.pow(t, 1.85);
+      const hornSweepZ = -0.28 * Math.pow(t, 1.6) * Math.sin(seed);
+      const wx = cx + lx * rx * rib * concaveFlare + hornSweepX;
+      const wz = cz + lz * rz * rib * concaveFlare + hornSweepZ;
+      const wy = ly;
       pos.setXYZ(i, wx, wy, wz);
 
-      // Snow couloirs running down sun-catching ridges + high snow cap
-      const couloir = Math.max(0, Math.cos(ang * 4.0 + seed));
-      const snowLine = 0.48 - 0.22 * couloir;
-      if (t > snowLine + 0.12) {
-        tmp.copy(cSnow);
-      } else if (t > snowLine - 0.06) {
-        const k = (t - (snowLine - 0.06)) / 0.18;
-        tmp.copy(cMid).lerp(cSnow, Math.max(0, Math.min(1, k)));
+      // Dramatic cobalt-sapphire & slate alpine rock bases rising into crisp sunlit ivory snow caps
+      const sunFace = Math.cos(ang - 0.55) * 0.5 + 0.5;
+      const couloir = Math.max(0, Math.cos(ang * 3.0 + seed + t * 0.8));
+      const snowLine = 0.68 - 0.16 * couloir - 0.08 * sunFace;
+      if (t > snowLine + 0.11) {
+        tmp.copy(cSnow).lerp(cIce, (1.0 - sunFace) * 0.24);
+      } else if (t > snowLine - 0.05) {
+        const k = (t - (snowLine - 0.05)) / 0.16;
+        tmp.copy(cSlate).lerp(cSnow, Math.max(0, Math.min(1, k)));
       } else {
-        tmp.copy(cBase).lerp(cMid, t / Math.max(0.15, snowLine));
-        if (couloir > 0.65 && t > 0.18) {
-          tmp.lerp(cIce, 0.35);
+        tmp.copy(cCirque).lerp(cSlate, Math.max(0, Math.min(1, t * 0.72 + sunFace * 0.42)));
+        if (couloir > 0.66 && t > 0.28) {
+          tmp.lerp(cIce, 0.46);
         }
       }
       cols[i * 3] = tmp.r;
@@ -144,16 +153,15 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
       cols[i * 3 + 2] = tmp.b;
     }
     cone.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const flat = cone.toNonIndexed();
-    flat.computeVertexNormals();
+    const nonIdx = cone.toNonIndexed();
+    nonIdx.computeVertexNormals();
     cone.dispose();
-    parts.push(flat);
+    parts.push(nonIdx);
   };
 
-  // Dramatic lower & broader 3-spire alpine range leaving the upper 35% open for aurora ribbons
-  makePeak(0.0, 0.0, 3.8, 2.5, 6.0, 0.4);
-  makePeak(-3.2, -0.5, 3.1, 2.2, 4.4, 1.9);
-  makePeak(3.3, -0.4, 3.0, 2.1, 4.1, 3.1);
+  makePeak(0.0, 0.0, 3.6, 2.4, 5.9, 0.4, 0.48);
+  makePeak(-3.3, -0.5, 3.0, 2.1, 4.4, 1.9, -0.36);
+  makePeak(3.4, -0.4, 2.9, 2.0, 4.1, 3.1, 0.34);
 
   return {
     geometry: mergeSafe(parts),
@@ -161,7 +169,7 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
       normalMap: textures.glacierCliffNormal || null,
       normalScale: 0.44,
       wrap: 0.58,
-      shadowTint: '#426896',
+      shadowTint: '#365A8A',
       rimColor: '#FFFFFF',
       bottomBounceColor: '#8ED8FA',
       bottomBounceStrength: 0.26,
@@ -171,51 +179,81 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
 }
 
 /**
- * 2. Sculpted 3-tier matte clay snow-dusted alpine spruce pine with rounded pillowy snow drapes.
+ * 2. Lush 4-tier scalloped alpine spruce pine with draped pillowy snowdrift blankets & gnarled flared trunk.
  */
 export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  const trunk = new THREE.CylinderGeometry(0.11, 0.16, 0.85, 8);
-  trunk.translate(0, 0.42, 0);
-  parts.push(paintVertexGradient(trunk, 0x3b2b24, 0x5c463a));
+
+  // Flared gnarled warm cinnamon-bark trunk with sculpted root toes
+  const trunk = new THREE.CylinderGeometry(0.11, 0.21, 0.92, 10, 4);
+  const tp = trunk.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < tp.count; i++) {
+    const y = tp.getY(i) + 0.46;
+    const t = Math.max(0, Math.min(1, y / 0.92));
+    const flare = 1.0 + 0.52 * Math.pow(1.0 - t, 2.1);
+    tp.setXYZ(i, tp.getX(i) * flare + Math.sin(t * 2.4) * 0.03, y, tp.getZ(i) * flare);
+  }
+  parts.push(paintVertexGradient(trunk, 0x4b2e20, 0x86563b));
   trunk.dispose();
 
+  for (let ri = 0; ri < 3; ri++) {
+    const a = (ri / 3) * Math.PI * 2 + 0.3;
+    const root = new THREE.SphereGeometry(0.12, 7, 5);
+    root.scale(1.5, 0.55, 0.85);
+    root.rotateY(-a);
+    root.translate(Math.cos(a) * 0.19, 0.04, Math.sin(a) * 0.19);
+    parts.push(paintVertexGradient(root, 0x41281c, 0x764c34));
+    root.dispose();
+  }
+
   const tiers: Array<[number, number, number, number]> = [
-    [0.92, 0.92, 1.02, 7],
-    [0.72, 1.50, 0.94, 6],
-    [0.48, 2.02, 0.84, 5],
+    [0.98, 0.72, 0.86, 8],
+    [0.82, 1.18, 0.82, 7],
+    [0.64, 1.62, 0.76, 6],
+    [0.44, 2.02, 0.68, 5],
   ];
   for (let i = 0; i < tiers.length; i++) {
-    const [rad, yBase, height, puffN] = tiers[i];
-    const bough = new THREE.ConeGeometry(rad, height, 10, 2);
+    const [rad, yBase, height, lobeN] = tiers[i];
+    // Rounded scalloped evergreen bough skirt (drooping petal lobes instead of sharp flat cone!)
+    const bough = new THREE.ConeGeometry(rad, height, 18, 4);
     const bp = bough.attributes.position as THREE.BufferAttribute;
     for (let v = 0; v < bp.count; v++) {
       const lx = bp.getX(v);
       const ly = bp.getY(v);
       const lz = bp.getZ(v);
+      const t = Math.max(0, Math.min(1, (ly + height * 0.5) / height));
       const ang = Math.atan2(lz, lx);
-      const scallop = 1.0 + 0.11 * Math.sin(ang * 5.0 + i * 1.4);
-      bp.setXYZ(v, lx * scallop, ly + yBase + height * 0.22, lz * scallop);
+      const scallop = 1.0 + 0.18 * Math.sin(ang * lobeN + i * 1.15) * (1.0 - t * 0.75);
+      const droop = (1.0 - t) * (1.0 - t) * -0.10 * (0.5 + 0.5 * Math.sin(ang * lobeN + i * 1.15));
+      const bell = 1.0 + 0.14 * Math.sin((1.0 - t) * Math.PI);
+      bp.setXYZ(v, lx * scallop * bell, ly + yBase + height * 0.36 + droop, lz * scallop * bell);
     }
-    parts.push(paintVertexGradient(bough, 0x28584f, 0x457b6f));
+    parts.push(paintVertexGradient(bough, 0x1e4d45, 0x4b8b7c));
     bough.dispose();
 
-    // Overlapping rounded pillowy snow cushions draping gracefully along each tier's outer rim
-    for (let p = 0; p < puffN; p++) {
-      const a = (p / puffN) * Math.PI * 2 + i * 0.55;
-      const pr = rad * 0.46;
-      const puff = new THREE.SphereGeometry(rad * 0.25, 8, 6);
-      puff.scale(1.24, 0.50, 1.15);
-      puff.rotateZ(Math.sin(a) * -0.32);
-      puff.rotateX(Math.cos(a) * 0.32);
-      puff.translate(Math.cos(a) * pr, yBase + height * 0.26 + (p % 2) * 0.04, Math.sin(a) * pr);
-      parts.push(paintVertexGradient(puff, 0xcce8fa, 0xffffff));
+    // Draped pillowy sculpted clay snowdrift blanket crowning each bough tier
+    const blanket = new THREE.SphereGeometry(rad * 0.58, 12, 7);
+    blanket.scale(1.04, 0.42, 1.04);
+    blanket.translate(0, yBase + height * 0.52, 0);
+    parts.push(paintVertexGradient(blanket, 0xcce8fa, 0xffffff));
+    blanket.dispose();
+
+    for (let p = 0; p < lobeN; p++) {
+      const a = (p / lobeN) * Math.PI * 2 + i * 0.52;
+      const pr = rad * 0.62;
+      const puff = new THREE.SphereGeometry(rad * 0.28, 9, 7);
+      puff.scale(1.18, 0.56, 1.12);
+      puff.rotateZ(Math.sin(a) * -0.34);
+      puff.rotateX(Math.cos(a) * 0.34);
+      puff.translate(Math.cos(a) * pr, yBase + height * 0.22 + (p % 2) * 0.03, Math.sin(a) * pr);
+      parts.push(paintVertexGradient(puff, 0xc8e4f8, 0xffffff));
       puff.dispose();
     }
   }
-  // Snug scalloped snow-cone cap crowning the pine tip
-  const topSnow = new THREE.ConeGeometry(0.28, 0.46, 10);
-  topSnow.translate(0, 2.43, 0);
+
+  // Lush rounded snow-cap puff crowning the pine apex
+  const topSnow = new THREE.ConeGeometry(0.28, 0.44, 12);
+  topSnow.translate(0, 2.58, 0);
   parts.push(paintVertexGradient(topSnow, 0xd4ecfc, 0xffffff));
   topSnow.dispose();
 
@@ -223,13 +261,13 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
     geometry: mergeSafe(parts),
     material: makeGlacierClayMat({
       normalMap: textures.glacierSnowNormal || null,
-      normalScale: 0.28,
-      wrap: 0.60,
+      normalScale: 0.26,
+      wrap: 0.62,
       shadowTint: '#486E92',
       rimColor: '#FFFFFF',
       bottomBounceColor: '#7CE8FF',
-      bottomBounceStrength: 0.20,
-      envFill: 0.50,
+      bottomBounceStrength: 0.22,
+      envFill: 0.52,
     }),
   };
 }
@@ -364,38 +402,38 @@ export function buildGlacierRuneArchProto(textures: GlacierTextureSet): GlacierP
     parts.push(paintVertexGradient(plinth, 0x6080a2, 0xa8c8e2));
     plinth.dispose();
 
-    const shaft = new THREE.BoxGeometry(0.48, 1.72, 0.56);
-    shaft.translate(px, 1.36, 0);
+    const shaft = new THREE.BoxGeometry(0.48, 1.34, 0.56);
+    shaft.translate(px, 1.17, 0);
     parts.push(paintVertexGradient(shaft, 0x6684a4, 0xc2dcef));
     shaft.dispose();
 
-    const cap = new THREE.BoxGeometry(0.68, 0.24, 0.72);
-    cap.translate(px, 2.28, 0);
+    const cap = new THREE.BoxGeometry(0.68, 0.22, 0.72);
+    cap.translate(px, 1.90, 0);
     parts.push(paintVertexGradient(cap, 0x7292b2, 0xd8ecfa));
     cap.dispose();
 
     // Glowing cyan rune inlay bars along front face
     for (let r = 0; r < 2; r++) {
-      const rune = new THREE.BoxGeometry(0.16, 0.26, 0.06);
-      rune.translate(px, 0.92 + r * 0.62, 0.29);
+      const rune = new THREE.BoxGeometry(0.16, 0.22, 0.06);
+      rune.translate(px, 0.84 + r * 0.52, 0.29);
       parts.push(paintSolidColor(rune, 0x78eaff, true));
       rune.dispose();
     }
 
     // Little hanging icicles under pier capitals
-    const ic = new THREE.ConeGeometry(0.055, 0.32, 6);
+    const ic = new THREE.ConeGeometry(0.055, 0.28, 6);
     ic.rotateX(Math.PI);
-    ic.translate(px + side * 0.26, 2.02, 0.24);
+    ic.translate(px + side * 0.26, 1.66, 0.24);
     parts.push(paintVertexGradient(ic, 0x6ed4f6, 0xeefbff, true));
     ic.dispose();
   }
 
-  // Smooth beveled semicircular frosty stone arch + carved keystone boss
+  // Smooth beveled semicircular frosty stone arch + carved keystone boss (framed cleanly below HUD!)
   const archShape = new THREE.Shape();
-  archShape.moveTo(-1.32, 2.24);
-  archShape.absarc(0, 2.24, 1.32, Math.PI, 0, true);
-  archShape.lineTo(0.86, 2.24);
-  archShape.absarc(0, 2.24, 0.86, 0, Math.PI, false);
+  archShape.moveTo(-1.30, 1.88);
+  archShape.absarc(0, 1.88, 1.30, Math.PI, 0, true);
+  archShape.lineTo(0.86, 1.88);
+  archShape.absarc(0, 1.88, 0.86, 0, Math.PI, false);
   archShape.closePath();
   const archGeo = new THREE.ExtrudeGeometry(archShape, {
     depth: 0.56,
@@ -410,29 +448,37 @@ export function buildGlacierRuneArchProto(textures: GlacierTextureSet): GlacierP
   parts.push(paintVertexGradient(archGeo, 0x6482a2, 0xd4eaf8));
   archGeo.dispose();
 
-  const keystone = new THREE.BoxGeometry(0.46, 0.54, 0.72);
-  keystone.translate(0, 3.36, 0);
+  const keystone = new THREE.BoxGeometry(0.46, 0.48, 0.72);
+  keystone.translate(0, 2.94, 0);
   parts.push(paintVertexGradient(keystone, 0x7898b8, 0xe8f6ff));
   keystone.dispose();
 
-  const keyGem = new THREE.OctahedronGeometry(0.14, 0);
+  const keyGem = new THREE.OctahedronGeometry(0.135, 0);
   keyGem.scale(0.85, 1.25, 0.55);
-  keyGem.translate(0, 3.36, 0.36);
+  keyGem.translate(0, 2.94, 0.36);
   parts.push(paintSolidColor(keyGem, 0x7ceeff, true));
   keyGem.dispose();
 
-  // Snowdrift cushion crowning the arch apex
-  const snowCrown = new THREE.SphereGeometry(0.44, 10, 7);
-  snowCrown.scale(1.65, 0.34, 0.82);
-  snowCrown.translate(0, 3.64, 0);
-  parts.push(paintVertexGradient(snowCrown, 0xdaf0fc, 0xffffff));
+  // Snug pillowy snowdrift cushion crowning the keystone + shoulders (zero gap!)
+  const snowCrown = new THREE.SphereGeometry(0.42, 10, 7);
+  snowCrown.scale(1.42, 0.44, 0.88);
+  snowCrown.translate(0, 3.10, 0);
+  parts.push(paintVertexGradient(snowCrown, 0xd4ecfc, 0xffffff));
   snowCrown.dispose();
+  for (const s of [-1, 1]) {
+    const sh = new THREE.SphereGeometry(0.28, 9, 6);
+    sh.scale(1.28, 0.42, 0.84);
+    sh.rotateZ(s * -0.42);
+    sh.translate(s * 0.66, 2.94, 0.02);
+    parts.push(paintVertexGradient(sh, 0xcce8fa, 0xffffff));
+    sh.dispose();
+  }
 
   // Intrados icicles beneath the inner arch curve
   for (const ang of [Math.PI * 0.30, Math.PI * 0.50, Math.PI * 0.70]) {
-    const ic = new THREE.ConeGeometry(0.048, 0.28, 6);
+    const ic = new THREE.ConeGeometry(0.048, 0.24, 6);
     ic.rotateX(Math.PI);
-    ic.translate(Math.cos(ang) * 0.84, 2.24 + Math.sin(ang) * 0.84 - 0.14, 0.18);
+    ic.translate(Math.cos(ang) * 0.84, 1.88 + Math.sin(ang) * 0.84 - 0.12, 0.18);
     parts.push(paintVertexGradient(ic, 0x6ed4f6, 0xeefbff, true));
     ic.dispose();
   }
@@ -573,23 +619,26 @@ export function buildGlacierIcePlatformGeo(w3: number, h3: number): THREE.Buffer
   const parts: THREE.BufferGeometry[] = [];
   const topY = h3 * 0.5;
 
-  // Recessed rounded snow core tucked strictly inside overhanging pillowy snowdrift puffs (zero sharp box corners!)
-  const coreW = Math.max(0.4, w3 - 0.54);
-  const deck = new THREE.CylinderGeometry(0.50, 0.44, 0.18, 12);
-  deck.scale(coreW, 1.0, 1.12);
-  deck.translate(0, topY - 0.10, 0);
-  parts.push(paintVertexGradient(deck, 0xd2ecfc, 0xffffff));
-  deck.dispose();
-
-  const puffCount = Math.max(5, Math.round(w3 * 2.5));
+  // Continuous rounded pillowy snowdrift blanket enveloping the platform top (zero cylinder seam!)
+  const puffCount = Math.max(6, Math.round(w3 * 2.8));
   for (let i = 0; i < puffCount; i++) {
     const u = puffCount === 1 ? 0 : i / (puffCount - 1) - 0.5;
-    const px = u * (w3 - 0.28);
-    const lip = new THREE.SphereGeometry(0.28 + 0.04 * (i % 2), 9, 7);
-    lip.scale(1.18, 0.52, 1.56);
-    lip.translate(px, topY - 0.125 + (i % 2 === 0 ? 0.01 : -0.01), (i % 2 === 0 ? 1 : -1) * 0.06);
+    const px = u * Math.max(0.2, w3 - 0.30);
+    const lip = new THREE.SphereGeometry(0.30 + 0.035 * Math.sin(i * 1.9 + 0.4), 10, 8);
+    lip.scale(1.22, 0.48, 1.88);
+    lip.translate(px, topY - 0.13 + (i % 2 === 0 ? 0.008 : -0.008), (i % 2 === 0 ? 1 : -1) * 0.05);
     parts.push(paintVertexGradient(lip, 0xcbe8fa, 0xffffff));
     lip.dispose();
+  }
+  const frontOverhangCount = Math.max(4, Math.round(w3 * 2.2));
+  for (let i = 0; i < frontOverhangCount; i++) {
+    const u = frontOverhangCount === 1 ? 0 : i / (frontOverhangCount - 1) - 0.5;
+    const px = u * Math.max(0.2, w3 - 0.26);
+    const drape = new THREE.SphereGeometry(0.21 + 0.03 * (i % 2), 9, 7);
+    drape.scale(1.26, 0.58, 0.92);
+    drape.translate(px, topY - 0.19, 0.44 + (i % 2) * 0.04);
+    parts.push(paintVertexGradient(drape, 0xbde0f6, 0xfafdff));
+    drape.dispose();
   }
 
   // Faceted inverted turquoise-sapphire crystal keel beneath snow deck
