@@ -1065,6 +1065,84 @@ def gen_amb_cloudspire_winds() -> np.ndarray:
     return normalize_peak(buf, target_dbfs=-6.5)
 
 
+def gen_amb_obsidian_echo() -> np.ndarray:
+    """10.0s seamless stereo vaulted stone keep bed: hollow stone hall resonance, distant lava moat simmer & iron breeze."""
+    rng = np.random.default_rng(1501)
+    dur = 10.0
+    n = n_samples(dur)
+    t = time_axis(n)
+
+    pL = pink_noise(n, rng, circular=True)
+    pR = pink_noise(n, rng, circular=True)
+
+    hallL = fft_filter(pL, "bandpass", 145.0, q=1.4, order=2, circular=True)
+    hallR = fft_filter(pR, "bandpass", 158.0, q=1.4, order=2, circular=True)
+    moatL = fft_filter(pL, "lowpass", 110.0, order=2, circular=True)
+    moatR = fft_filter(pR, "lowpass", 115.0, order=2, circular=True)
+    breezeL = fft_filter(pL, "bandpass", 920.0, q=2.2, order=2, circular=True)
+    breezeR = fft_filter(pR, "bandpass", 1040.0, q=2.2, order=2, circular=True)
+
+    swell = 0.62 + 0.38 * np.sin(TWO_PI * (1.0 / dur) * t + 0.4)
+    rumble = 0.72 + 0.28 * np.sin(TWO_PI * (2.0 / dur) * t + 1.1)
+
+    L = hallL * 0.40 * swell + moatL * 0.44 * rumble + breezeL * 0.14 * swell
+    R = hallR * 0.40 * swell + moatR * 0.44 * rumble + breezeR * 0.14 * (1.2 - swell * 0.4)
+    buf = np.column_stack([L, R])
+
+    for at_s, midi, d_s, gain, pan in [
+        (2.1, 62, 0.85, 0.022, -0.52),
+        (5.4, 57, 1.05, 0.020, 0.44),
+        (8.0, 69, 0.75, 0.018, -0.22),
+    ]:
+        ping = synth_celesta_note(midi_to_hz(midi), d_s, velocity=0.38)
+        mix_add_wrap(buf, ping, n_samples(at_s), gain=gain, pan=pan)
+
+    buf = apply_reverb(buf, wet=0.46, rt60=1.25, circular=True)
+    return normalize_peak(buf, target_dbfs=-6.8)
+
+
+def gen_bgm_obsidian_keep() -> np.ndarray:
+    """16.0s (8 bars @ 120 BPM) seamless stereo Obsidian Keep DSP fallback in D Harmonic Minor."""
+    rng = np.random.default_rng(1509)
+    bpm = 120.0
+    beat = 60.0 / bpm
+    n = n_samples(16.0)
+    buf = np.zeros((n, 2), dtype=np.float64)
+
+    chords = [
+        (50, 53, 57, 62),
+        (46, 50, 53, 58),
+        (43, 46, 50, 55),
+        (45, 49, 52, 57),
+    ] * 2
+    melody = [
+        (0.0, 74, 0.45), (0.5, 69, 0.45), (1.0, 70, 0.45), (1.5, 73, 0.45),
+        (2.0, 74, 0.90), (3.0, 77, 0.45), (3.5, 76, 0.45),
+        (4.0, 74, 0.45), (4.5, 70, 0.45), (5.0, 69, 0.45), (5.5, 67, 0.45),
+        (6.0, 69, 0.90), (7.0, 64, 0.90),
+    ]
+    for bar, ch in enumerate(chords):
+        bar_t = bar * 4.0 * beat
+        for b_off in (0.0, 2.0):
+            bass = synth_celesta_note(midi_to_hz(ch[0] - 12), 0.72, velocity=0.72)
+            mix_add_wrap(buf, bass, n_samples(bar_t + b_off * beat), gain=0.28, pan=-0.10)
+        for step in range(8):
+            note = ch[step % len(ch)] + 12
+            pluck = synth_celesta_note(midi_to_hz(note), 0.34, velocity=0.58)
+            mix_add_wrap(buf, pluck, n_samples(bar_t + step * 0.5 * beat), gain=0.14, pan=-0.28 + (step % 2) * 0.56)
+        for b_off in (1.0, 3.0):
+            tick = fft_filter(pink_noise(n_samples(0.11), rng), "bandpass", 280.0, q=1.8) * np.exp(-np.linspace(0, 6.5, n_samples(0.11)))
+            mix_add_wrap(buf, tick, n_samples(bar_t + b_off * beat), gain=0.16, pan=0.15)
+
+    for rep in (0.0, 8.0):
+        for off_b, midi, dur_b in melody:
+            lead = synth_celesta_note(midi_to_hz(midi), dur_b * beat * 1.1, velocity=0.78)
+            mix_add_wrap(buf, lead, n_samples(rep + off_b * beat), gain=0.22, pan=0.12)
+
+    buf = apply_reverb(buf, wet=0.34, rt60=0.88, circular=True)
+    return normalize_peak(buf, target_dbfs=-3.2)
+
+
 def gen_bgm_cloudspire_skyway() -> np.ndarray:
     """16.0s (8 bars @ 120 BPM) seamless stereo Cloudspire Skyway DSP fallback in radiant F Major."""
     rng = np.random.default_rng(1409)
@@ -2519,6 +2597,8 @@ SOUND_MANIFEST: list[tuple[str, Callable[[], np.ndarray], bool]] = [
     ("bgm_volcanic_forge", gen_bgm_volcanic_forge, True),
     ("amb_cloudspire_winds", gen_amb_cloudspire_winds, True),
     ("bgm_cloudspire_skyway", gen_bgm_cloudspire_skyway, True),
+    ("amb_obsidian_echo", gen_amb_obsidian_echo, True),
+    ("bgm_obsidian_keep", gen_bgm_obsidian_keep, True),
     ("mango_step_grass", gen_mango_step_grass, False),
     ("mango_step_wood", gen_mango_step_wood, False),
     ("mango_jump", gen_mango_jump, False),

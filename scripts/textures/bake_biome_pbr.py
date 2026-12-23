@@ -510,10 +510,114 @@ def bake_cloudspire_skyway() -> None:
         print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
 
 
+def bake_obsidian_keep() -> None:
+    print("[bake] World 5 — Obsidian Keep (staggered indigo ashlar brick + beveled silver-slate capstones)")
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    u_grid = xx / float(SIZE)
+    v_grid = yy / float(SIZE)
+
+    # 1. Staggered sculpted-clay indigo-navy dungeon ashlar brickwork (8 rows x 4 cols)
+    warp_b = _periodic_fbm(SIZE, 5101, ((12.0, 0.55), (28.0, 0.45)))
+    fine_b = _periodic_fbm(SIZE, 5107, ((1.5, 0.55), (4.0, 0.30), (10.0, 0.15)))
+    row_f = v_grid * 8.0 + (warp_b - 0.5) * 0.08
+    row_idx = np.floor(row_f).astype(np.int32) % 8
+    row_frac = row_f - np.floor(row_f)
+
+    col_shift = (row_idx % 2).astype(np.float32) * 0.5
+    col_f = u_grid * 4.0 + col_shift + (warp_b - 0.5) * 0.05
+    col_idx = np.floor(col_f).astype(np.int32) % 4
+    col_frac = col_f - np.floor(col_f)
+
+    edge_v = np.minimum(row_frac, 1.0 - row_frac)
+    edge_h = np.minimum(col_frac, 1.0 - col_frac)
+    # Match physical aspect (~2:1 brick width:height)
+    edge_dist = np.minimum(edge_v, edge_h * 2.0)
+
+    mortar_mask = _smoothstep(0.032, 0.095, edge_dist)
+    bevel = _smoothstep(0.065, 0.24, edge_dist) ** 0.62
+
+    # Deterministic per-brick variation hash (toroidal via wrapped row_idx/col_idx)
+    brick_hash = (((row_idx * 73856093) ^ (col_idx * 19349663)) & 0xFFFF).astype(np.float32) / 65535.0
+    brick_h = np.clip(
+        (0.28 + 0.56 * bevel * (0.86 + 0.26 * (brick_hash - 0.5))) + 0.10 * (fine_b - 0.5),
+        0.0,
+        1.0,
+    )
+    brick_h *= (0.18 + 0.82 * mortar_mask)
+    bh_lo, bh_hi = float(np.percentile(brick_h, 1.0)), float(np.percentile(brick_h, 99.0))
+    brick_hn = np.clip((brick_h - bh_lo) / max(bh_hi - bh_lo, 1e-6), 0.0, 1.0)
+
+    b_mortar = _hex_to_rgb("#20263B")
+    b_lo = _hex_to_rgb("#4B587A")
+    b_mid = _hex_to_rgb("#64749B")
+    b_hi = _hex_to_rgb("#8C9CC0")
+    b_tint_violet = _hex_to_rgb("#6B6896")
+
+    b_alb = _lerp_rgb(b_lo, b_mid, _smoothstep(0.18, 0.64, brick_hn))
+    b_alb = _lerp_rgb(b_alb, b_tint_violet, np.clip((brick_hash - 0.35) * 0.55, 0.0, 0.32))
+    b_alb = _lerp_rgb(b_alb, b_hi, _smoothstep(0.62, 0.96, brick_hn) * (0.45 + 0.55 * mortar_mask))
+    b_alb = _lerp_rgb(b_mortar, b_alb, _smoothstep(0.0, 0.45, mortar_mask))
+    b_alb *= (0.94 + 0.12 * fine_b)[..., None]
+    b_alb = np.clip(b_alb, 0.0, 1.0)
+
+    b_nrm = _height_to_opengl_normal(brick_hn, strength=5.4)
+    b_rough = np.clip(0.90 - 0.24 * brick_hn + 0.04 * (fine_b - 0.5), 0.60, 0.92)
+
+    for name, arr, q, m in [
+        ("castle_brick_albedo.webp", b_alb, 84, "RGB"),
+        ("castle_brick_normal.webp", b_nrm, 94, "RGB"),
+        ("castle_brick_rough.webp", b_rough, 80, "L"),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode=m)
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+    # 2. Beveled silver-slate fortress capstone slabs (4x2 cut ashlar blocks with subtle chiseled bevels)
+    warp_s = _periodic_fbm(SIZE, 5201, ((10.0, 0.55), (26.0, 0.45)))
+    fine_s = _periodic_fbm(SIZE, 5207, ((1.5, 0.55), (4.5, 0.30), (11.0, 0.15)))
+    s_row_f = v_grid * 2.0 + (warp_s - 0.5) * 0.04
+    s_row_idx = np.floor(s_row_f).astype(np.int32) % 2
+    s_row_frac = s_row_f - np.floor(s_row_f)
+    s_col_f = u_grid * 4.0 + (s_row_idx % 2).astype(np.float32) * 0.5 + (warp_s - 0.5) * 0.04
+    s_col_idx = np.floor(s_col_f).astype(np.int32) % 4
+    s_col_frac = s_col_f - np.floor(s_col_f)
+
+    s_dist = np.minimum(np.minimum(s_row_frac, 1.0 - s_row_frac) * 2.0, np.minimum(s_col_frac, 1.0 - s_col_frac))
+    s_mask = _smoothstep(0.018, 0.068, s_dist)
+    s_bevel = _smoothstep(0.040, 0.22, s_dist) ** 0.58
+    s_hash = (((s_row_idx * 41231) ^ (s_col_idx * 98299)) & 0xFFFF).astype(np.float32) / 65535.0
+
+    cap_h = np.clip((0.30 + 0.56 * s_bevel * (0.90 + 0.20 * (s_hash - 0.5))) + 0.12 * (fine_s - 0.5), 0.0, 1.0)
+    cap_h *= (0.34 + 0.66 * s_mask)
+    ch_lo, ch_hi = float(np.percentile(cap_h, 1.0)), float(np.percentile(cap_h, 99.0))
+    cap_hn = np.clip((cap_h - ch_lo) / max(ch_hi - ch_lo, 1e-6), 0.0, 1.0)
+
+    c_seam = _hex_to_rgb("#485064")
+    c_lo = _hex_to_rgb("#788298")
+    c_mid = _hex_to_rgb("#98A2B8")
+    c_hi = _hex_to_rgb("#BAC4D8")
+
+    c_alb = _lerp_rgb(c_lo, c_mid, _smoothstep(0.18, 0.62, cap_hn))
+    c_alb = _lerp_rgb(c_alb, c_hi, _smoothstep(0.60, 0.94, cap_hn))
+    c_alb = _lerp_rgb(c_seam, c_alb, _smoothstep(0.0, 0.45, s_mask))
+    c_alb *= (0.95 + 0.10 * fine_s)[..., None]
+    c_alb = np.clip(c_alb, 0.0, 1.0)
+
+    c_nrm = _height_to_opengl_normal(cap_hn, strength=4.2)
+    for name, arr, q in [
+        ("castle_cap_albedo.webp", c_alb, 84),
+        ("castle_cap_normal.webp", c_nrm, 94),
+    ]:
+        dx, dy = _measure_seams(arr)
+        sz = _save_webp(arr, OUT_TEX_DIR / name, quality=q, mode="RGB")
+        print(f"  [ok] {name:28s} {sz/1024:5.1f} KB  seam=({dx:.4f}, {dy:.4f})")
+
+
 BIOMES: Dict[str, callable] = {
     "canopy_glade": bake_canopy_glade,
     "magma_basalt": bake_magma_basalt,
     "cloudspire_skyway": bake_cloudspire_skyway,
+    "obsidian_keep": bake_obsidian_keep,
 }
 
 

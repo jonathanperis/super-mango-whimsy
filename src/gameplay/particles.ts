@@ -1214,7 +1214,7 @@ export class ParticleSystem {
    * Passing `sunpetal_meadow` restores exact World 1 butterfly / petal / sun-mote colors.
    */
   setBiomeTheme(theme?: { id?: string; atmosphere?: { moteColors?: readonly number[]; moteKind?: string } } | null) {
-    const isLavaBiome = theme?.id === 'magma_basalt';
+    const isLavaBiome = theme?.id === 'magma_basalt' || theme?.id === 'obsidian_keep';
     const isSkywayBiome = theme?.id === 'cloudspire_skyway';
     if (this._splashMat) {
       if (isLavaBiome) {

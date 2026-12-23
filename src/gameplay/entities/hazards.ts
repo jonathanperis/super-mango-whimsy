@@ -191,6 +191,34 @@ function _buildSpikeRockBedGeometry(rowW3: number, biomeTheme?: any): THREE.Buff
     return mergeSculptedParts(parts);
   }
 
+  if (trimKind === 'iron') {
+    // World 5 Obsidian Keep forged steel girder bridge bed with crimson-iron hazard trim & brass rivets
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW, 0.088, 0.36, 0, -0.010, 0, 0.016),
+      color: 0x3b445e,
+      bottomShade: 0.32,
+      topLift: 0.14,
+    });
+    parts.push({
+      geo: makeBeveledSlabGeo(bedW + 0.04, 0.028, 0.38, 0, 0.028, 0, 0.010),
+      color: 0xc83438,
+      bottomShade: 0.24,
+      topLift: 0.18,
+    });
+    const rCount = Math.max(3, Math.round(rowW3 * 2.6));
+    for (let i = 0; i < rCount; i++) {
+      const u = rCount === 1 ? 0 : i / (rCount - 1) - 0.5;
+      const rx = u * (bedW - 0.18);
+      for (const zSign of [-1, 1]) {
+        const rivet = new THREE.CylinderGeometry(0.022, 0.026, 0.028, 8);
+        rivet.rotateX(Math.PI * 0.5);
+        rivet.translate(rx, -0.008, zSign * 0.186);
+        parts.push({ geo: rivet, color: 0xb0b9cc, bottomShade: 0.22, topLift: 0.20 });
+      }
+    }
+    return mergeSculptedParts(parts);
+  }
+
   if (trimKind === 'limestone') {
     // World 4 Weathered limestone block bridge base with emerald grass tufts hugging the top rim
     parts.push({
@@ -766,7 +794,9 @@ export function spawnAxeTraps(ctx, axesRaw) {
     bottomBounceColor: ctx._biomeTheme?.hazardBed?.bounceColor ?? 0x74ce52,
     bottomBounceStrength: 0.12,
   });
-  const crestGeo = _buildAxeCrestBracketGeometry(ctx._biomeTheme?.hazardBed?.trimKind === 'basalt');
+  const crestGeo = _buildAxeCrestBracketGeometry(
+    ctx._biomeTheme?.hazardBed?.trimKind === 'basalt' || ctx._biomeTheme?.hazardBed?.trimKind === 'iron',
+  );
   const smearGeo = new THREE.RingGeometry(0.74, 1.18, 22, 1, -Math.PI * 0.5 - 0.55, 0.55);
   _trackHazardDisposable(ctx, crestMat);
   _trackHazardDisposable(ctx, crestGeo);
@@ -935,7 +965,10 @@ export function spawnCircularSaws(ctx, sawsRaw) {
     const trackSpanW = Math.max(0.46, trackMaxX - trackMinX);
     const trackMidX = (trackMinX + trackMaxX) * 0.5;
     const groundY = pos3.y - (SAW_DISPLAY_H * 0.5) / TILE_SIZE;
-    const bedGeo = _buildSawTimberBedGeometry(trackSpanW, ctx._biomeTheme?.hazardBed?.trimKind === 'basalt');
+    const bedGeo = _buildSawTimberBedGeometry(
+      trackSpanW,
+      ctx._biomeTheme?.hazardBed?.trimKind === 'basalt' || ctx._biomeTheme?.hazardBed?.trimKind === 'iron',
+    );
     _trackHazardDisposable(ctx, bedGeo);
     const sawBed = new THREE.Mesh(bedGeo, sawBedMat);
     sawBed.name = 'SawTrackSlot';

@@ -224,9 +224,10 @@ try {
   await cdp.send('Page.enable');
   await cdp.send('Log.enable');
   await cdp.send('Network.enable');
+  const rafPaceMs = Math.max(0, Number(args['raf-pace-ms'] ?? 120));
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `
-      window.__RAF_PACE_MS__ = 120;
+      window.__RAF_PACE_MS__ = ${rafPaceMs};
       window.__RAF_PAUSED__ = false;
       window.__SNAP_RESOLVE__ = null;
       window.__SNAP_SELECTOR__ = '';
@@ -359,6 +360,8 @@ try {
   } else {
     const shots = args.shots ? JSON.parse(args.shots) : [{ name: `${args.biome}_shot1.png`, wx: 120, wy: 220, wonder: false }];
     const statsPerShot = [];
+    await cdp.eval(`window.__SET_RAF_PAUSED__?.(true);`).catch(() => {});
+    await sleep(300);
     for (const s of shots) {
       const st0 = Date.now();
       await cdp.eval(`window.__SANDBOX_API__.setProbePose(${s.wx}, ${s.wy}, ${Boolean(s.wonder)})`);

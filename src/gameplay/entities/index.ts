@@ -155,6 +155,8 @@ export class SandboxEntities {
   _canopyLeafNormalKey: string | null;
   _cloudTurfNormalTex: THREE.Texture | null;
   _cloudTurfNormalKey: string | null;
+  _castleCapNormalTex: THREE.Texture | null;
+  _castleCapNormalKey: string | null;
   _texLoaderRef: THREE.TextureLoader | null;
   _biomeTheme: BiomeThemeSpec;
   _fluidKind: FluidKind;
@@ -260,6 +262,8 @@ export class SandboxEntities {
     this._canopyLeafNormalKey = null;
     this._cloudTurfNormalTex = null;
     this._cloudTurfNormalKey = null;
+    this._castleCapNormalTex = null;
+    this._castleCapNormalKey = null;
     this._texLoaderRef = null;
     this._biomeTheme = getBiomeTheme('sunpetal_meadow');
     this._fluidKind = 'water';
@@ -644,6 +648,27 @@ export class SandboxEntities {
       );
       this._cloudTurfNormalTex = nrmRes.texture;
       this._cloudTurfNormalKey = nrmRes.key;
+    }
+
+    if (
+      texLoader &&
+      !this._castleCapNormalKey &&
+      resolveLevelBiomeId(level) === 'obsidian_keep' &&
+      needed.float_platform
+    ) {
+      this._texLoaderRef = texLoader;
+      const nrmRes = await sharedAssetVault.acquireTexture(
+        texLoader,
+        assetUrl('textures/castle_cap_normal.webp'),
+        {
+          srgb: false,
+          repeatX: 2,
+          repeatY: 1,
+          flipY: true,
+        },
+      );
+      this._castleCapNormalTex = nrmRes.texture;
+      this._castleCapNormalKey = nrmRes.key;
     }
   }
 
@@ -1229,6 +1254,11 @@ export class SandboxEntities {
       this._cloudTurfNormalKey = null;
     }
     this._cloudTurfNormalTex = null;
+    if (this._castleCapNormalKey) {
+      sharedAssetVault.releaseTexture(this._castleCapNormalKey);
+      this._castleCapNormalKey = null;
+    }
+    this._castleCapNormalTex = null;
     this._texLoaderRef = null;
     this.group.parent?.remove(this.group);
   }

@@ -15,6 +15,7 @@ import { LAYER_PLATFORM_SOLID } from '../../physics/layers';
 import { applyStylizedClayShading, type StylizedClayOptions } from '../../render/dioramaScene';
 import { buildCanopyLeafPlatformGeo } from '../../render/biomes/canopyGlade';
 import { buildSkyCloudPlatformGeo } from '../../render/biomes/cloudspireSkyway';
+import { buildCastleOnewaySlabGeo } from '../../render/biomes/obsidianKeep';
 import { buildMagmaBasaltPlatformGeo } from '../../render/biomes/magmaBasalt';
 
 export const CLAY_PRESET_ENEMY: StylizedClayOptions = {
@@ -1702,6 +1703,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
   const isMagmaBiome = ctx._biomeTheme?.id === 'magma_basalt';
   const isCanopyBiome = ctx._biomeTheme?.id === 'canopy_glade';
   const isSkywayBiome = ctx._biomeTheme?.id === 'cloudspire_skyway';
+  const isObsidianBiome = ctx._biomeTheme?.id === 'obsidian_keep';
   const skirtClayMat = new THREE.MeshLambertMaterial({
     name: 'FloatIslandSkirtClay',
     color: 0xffffff,
@@ -1715,17 +1717,19 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
         ? { normalMap: ctx._canopyLeafNormalTex, normalScale: new THREE.Vector2(1.05, 1.05) }
         : isSkywayBiome && ctx._cloudTurfNormalTex
           ? { normalMap: ctx._cloudTurfNormalTex, normalScale: new THREE.Vector2(0.72, 0.72) }
-          : {}),
+          : isObsidianBiome && ctx._castleCapNormalTex
+            ? { normalMap: ctx._castleCapNormalTex, normalScale: new THREE.Vector2(0.78, 0.78) }
+            : {}),
   });
   applyStylizedClayShading(skirtClayMat, {
     ...CLAY_PRESET_HAZARD,
     wrap: isSkywayBiome ? 0.62 : 0.42,
-    shadowTint: isMagmaBiome ? 0x562622 : isCanopyBiome ? 0x265430 : isSkywayBiome ? 0x7aaed8 : 0x3b2a3e,
+    shadowTint: isMagmaBiome ? 0x562622 : isCanopyBiome ? 0x265430 : isSkywayBiome ? 0x7aaed8 : isObsidianBiome ? 0x20263e : 0x3b2a3e,
     shadowTintStrength: 0.22,
-    rimStrength: isSkywayBiome ? 0.34 : 0.26,
-    bottomBounceColor: isMagmaBiome ? 0xff6b14 : isCanopyBiome ? 0x5bb842 : isSkywayBiome ? 0xa8dcfa : 0x74ce52,
-    bottomBounceStrength: isSkywayBiome ? 0.18 : 0.16,
-    specStrength: isSkywayBiome ? 0.05 : 0.08,
+    rimStrength: isSkywayBiome ? 0.34 : isObsidianBiome ? 0.30 : 0.26,
+    bottomBounceColor: isMagmaBiome ? 0xff6b14 : isCanopyBiome ? 0x5bb842 : isSkywayBiome ? 0xa8dcfa : isObsidianBiome ? 0xff8428 : 0x74ce52,
+    bottomBounceStrength: isSkywayBiome ? 0.18 : isObsidianBiome ? 0.22 : 0.16,
+    specStrength: isSkywayBiome ? 0.05 : isObsidianBiome ? 0.14 : 0.08,
   });
   let usedSandMat = false;
   let usedSkirtMat = false;
@@ -1876,7 +1880,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
         }
       });
     }
-    if (isSkywayBiome && mode !== 'RAIL') {
+    if ((isSkywayBiome || isObsidianBiome) && mode !== 'RAIL') {
       slab.visible = false;
     }
     fpGroup.add(slab);
@@ -1887,6 +1891,7 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     const isCanopyFloat = ctx._biomeTheme?.id === 'canopy_glade';
     const isVolcanicFloat = ctx._biomeTheme?.id === 'magma_basalt';
     const isSkywayFloat = ctx._biomeTheme?.id === 'cloudspire_skyway';
+    const isObsidianFloat = ctx._biomeTheme?.id === 'obsidian_keep';
     const skirtGeo =
       mode === 'RAIL'
         ? buildFloatRailBogieGeometry(w3)
@@ -1896,7 +1901,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
             ? buildMagmaBasaltPlatformGeo(w3, h3)
             : isSkywayFloat
               ? buildSkyCloudPlatformGeo(w3, h3)
-              : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
+              : isObsidianFloat
+                ? buildCastleOnewaySlabGeo(w3, h3)
+                : buildFloatIslandSkirtGeometry(w3, mode, fpLoopIdx * 1.37);
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtClayMat);
     skirtMesh.name =
       mode === 'RAIL'
@@ -1907,7 +1914,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
             ? 'FloatBasaltSlab'
             : isSkywayFloat
               ? 'FloatCloudPlatform'
-              : 'FloatIslandSkirt';
+              : isObsidianFloat
+                ? 'FloatCastleStoneOneway'
+                : 'FloatIslandSkirt';
     skirtMesh.castShadow = false;
     skirtMesh.receiveShadow = true;
     fpGroup.add(skirtMesh);

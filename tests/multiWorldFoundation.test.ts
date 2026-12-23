@@ -59,6 +59,14 @@ import {
   buildWindVanePinwheelProto,
 } from '../src/render/biomes/cloudspireSkyway';
 import {
+  buildCastleBannerProto,
+  buildCastleChainHangProto,
+  buildCastleColonnadeArchProto,
+  buildCastleOnewaySlabGeo,
+  buildIronPortcullisArchProto,
+  buildWallBrazierTorchProto,
+} from '../src/render/biomes/obsidianKeep';
+import {
   buildBasaltRuneArchProto,
   buildCharredStumpProto,
   buildLavaVentChimneyProto,
@@ -740,5 +748,76 @@ describe('Phase 0 Multi-World Foundation', () => {
 
     bouncePhys.dispose();
     player.dispose();
+  });
+
+  test('World 5 Obsidian Keep assets, biome theme, audio stems, 5-1 showcase template & geometry builders', async () => {
+    expect(BIOME_THEMES.obsidian_keep.implemented).toBe(true);
+    expect(BIOME_THEMES.obsidian_keep.worldNumber).toBe(5);
+    expect(BIOME_THEMES.obsidian_keep.audio.ambienceStem).toBe('amb_obsidian_echo');
+    expect(BIOME_THEMES.obsidian_keep.audio.bgmStems).toEqual(['bgm_obsidian_keep']);
+    expect(BIOME_AUDIO_STEMS).toContain('amb_obsidian_echo');
+    expect(BIOME_AUDIO_STEMS).toContain('bgm_obsidian_keep');
+
+    for (const rel of [
+      'textures/castle_brick_albedo.webp',
+      'textures/castle_brick_normal.webp',
+      'textures/castle_brick_rough.webp',
+      'textures/castle_cap_albedo.webp',
+      'textures/castle_cap_normal.webp',
+      'audio/amb_obsidian_echo.ogg',
+      'audio/amb_obsidian_echo.mp3',
+      'audio/bgm_obsidian_keep.ogg',
+      'audio/bgm_obsidian_keep.mp3',
+    ]) {
+      const full = path.join(PUBLIC_DIR, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(rel.includes('bgm_') ? 10000 : 1024);
+    }
+
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === 'obsidian_keep_citadel');
+    expect(tpl).toBeDefined();
+    expect(tpl!.level.biome).toBe('obsidian_keep');
+    expect(tpl!.level.fluid).toBe('lava');
+    expect(tpl!.level.world).toBe(5);
+    expect(tpl!.level.phaseCode).toBe('5-1');
+
+    const physics = PhysicsWorld.createSync(tpl!.level);
+    const valRes = validateAndResolveWorldVolumes(tpl!.level, physics);
+    expect(valRes.overlaps.length).toBe(0);
+    expect(valRes.reachabilityIssues.length).toBe(0);
+    physics.dispose();
+
+    const decoded = await decodeLevelShareCode(await encodeLevelShareCode(tpl!.level));
+    expect(decoded.biome).toBe('obsidian_keep');
+    expect(resolveLevelFluidKind(decoded)).toBe('lava');
+    expect(decoded.platforms.some((p) => p.material === 'brick')).toBe(true);
+    expect(decoded.axe_traps?.length).toBeGreaterThanOrEqual(2);
+    expect(decoded.circular_saws?.length).toBeGreaterThanOrEqual(2);
+
+    const assertFiniteGeo = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position;
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    };
+
+    const torchPair = buildWallBrazierTorchProto({});
+    const pairs = [
+      buildCastleColonnadeArchProto({}),
+      torchPair.sconce,
+      torchPair.flame,
+      buildCastleBannerProto(),
+      buildCastleChainHangProto(),
+      buildIronPortcullisArchProto({}),
+    ];
+    for (const pair of pairs) {
+      assertFiniteGeo(pair.geometry);
+      pair.geometry.dispose();
+      pair.material.dispose();
+    }
+    const onewayGeo = buildCastleOnewaySlabGeo(3.0, 0.45);
+    assertFiniteGeo(onewayGeo);
+    onewayGeo.dispose();
   });
 });
