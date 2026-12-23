@@ -104,13 +104,13 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
     seed: number,
     bendX: number,
   ) => {
-    const cone = new THREE.ConeGeometry(1.0, h, 16, 10);
+    const cone = new THREE.ConeGeometry(1.0, h, 18, 12);
     const pos = cone.attributes.position as THREE.BufferAttribute;
     const cols = new Float32Array(pos.count * 3);
-    const cCirque = new THREE.Color(0x1f4074);
-    const cSlate = new THREE.Color(0x3f6ea4);
-    const cIce = new THREE.Color(0x88dcf8);
-    const cSnow = new THREE.Color(0xf6fbff);
+    const cCirque = new THREE.Color(0x132b58);
+    const cSlate = new THREE.Color(0x2d5894);
+    const cIce = new THREE.Color(0x5ec6f0);
+    const cSnow = new THREE.Color(0xf6fcff);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -119,33 +119,34 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
       const lz = pos.getZ(i);
       const t = Math.max(0, Math.min(1, ly / h));
       const ang = Math.atan2(lz, lx);
-      // Asymmetric serrated alpine arête ribs & sweeping curved horn profile
+      // Asymmetrical stepped Matterhorn buttress ridges & glacial ledges (breaks regular cone silhouettes!)
       const rib =
         1.0 +
-        0.18 * Math.cos(ang * 3.0 + seed) +
-        0.12 * Math.sin(ang * 5.0 - t * 2.6 + seed * 1.5) +
-        0.05 * Math.cos(ang * 8.0 + t * 4.2);
-      const concaveFlare = Math.pow(1.0 - t, 1.42) * 0.52 + 0.72;
-      const hornSweepX = bendX * Math.pow(t, 1.85);
-      const hornSweepZ = -0.28 * Math.pow(t, 1.6) * Math.sin(seed);
+        0.24 * Math.cos(ang * 3.0 + seed) +
+        0.16 * Math.sin(ang * 5.0 - t * 3.1 + seed * 1.6) +
+        0.08 * Math.cos(ang * 7.0 + t * 4.8);
+      const stepLedge = 1.0 + 0.08 * Math.sin(t * 14.0 + seed) * (1.0 - t * 0.65);
+      const concaveFlare = (Math.pow(1.0 - t, 1.52) * 0.62 + 0.66) * stepLedge;
+      const hornSweepX = bendX * Math.pow(t, 1.75) + 0.14 * Math.sin(t * 5.2 + seed) * t;
+      const hornSweepZ = -0.34 * Math.pow(t, 1.55) * Math.sin(seed);
       const wx = cx + lx * rx * rib * concaveFlare + hornSweepX;
       const wz = cz + lz * rz * rib * concaveFlare + hornSweepZ;
       const wy = ly;
       pos.setXYZ(i, wx, wy, wz);
 
-      // Dramatic cobalt-sapphire & slate alpine rock bases rising into crisp sunlit ivory snow caps
-      const sunFace = Math.cos(ang - 0.55) * 0.5 + 0.5;
-      const couloir = Math.max(0, Math.cos(ang * 3.0 + seed + t * 0.8));
-      const snowLine = 0.68 - 0.16 * couloir - 0.08 * sunFace;
-      if (t > snowLine + 0.11) {
-        tmp.copy(cSnow).lerp(cIce, (1.0 - sunFace) * 0.24);
+      // Rich deep sapphire-cobalt cirques (lower 65-70%) crowned by crisp snow ridges & turquoise ice chutes
+      const sunFace = Math.cos(ang - 0.52) * 0.5 + 0.5;
+      const couloir = Math.max(0, Math.cos(ang * 3.0 + seed + t * 0.85));
+      const snowLine = 0.74 - 0.14 * couloir - 0.06 * sunFace;
+      if (t > snowLine + 0.10) {
+        tmp.copy(cSnow).lerp(cIce, (1.0 - sunFace) * 0.22);
       } else if (t > snowLine - 0.05) {
-        const k = (t - (snowLine - 0.05)) / 0.16;
+        const k = (t - (snowLine - 0.05)) / 0.15;
         tmp.copy(cSlate).lerp(cSnow, Math.max(0, Math.min(1, k)));
       } else {
-        tmp.copy(cCirque).lerp(cSlate, Math.max(0, Math.min(1, t * 0.72 + sunFace * 0.42)));
-        if (couloir > 0.66 && t > 0.28) {
-          tmp.lerp(cIce, 0.46);
+        tmp.copy(cCirque).lerp(cSlate, Math.max(0, Math.min(1, t * 0.68 + sunFace * 0.42)));
+        if (couloir > 0.62 && t > 0.24) {
+          tmp.lerp(cIce, 0.52);
         }
       }
       cols[i * 3] = tmp.r;
@@ -159,21 +160,22 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
     parts.push(nonIdx);
   };
 
-  makePeak(0.0, 0.0, 3.6, 2.4, 5.9, 0.4, 0.48);
-  makePeak(-3.3, -0.5, 3.0, 2.1, 4.4, 1.9, -0.36);
-  makePeak(3.4, -0.4, 2.9, 2.0, 4.1, 3.1, 0.34);
+  makePeak(0.0, 0.0, 3.6, 2.4, 5.9, 0.4, 0.58);
+  makePeak(-3.2, -0.5, 3.0, 2.2, 4.5, 1.9, -0.46);
+  makePeak(3.4, -0.3, 2.8, 2.0, 3.9, 3.1, 0.42);
+  makePeak(-1.3, 0.8, 1.8, 1.3, 2.6, 4.7, 0.26);
 
   return {
     geometry: mergeSafe(parts),
     material: makeGlacierClayMat({
       normalMap: textures.glacierCliffNormal || null,
-      normalScale: 0.44,
-      wrap: 0.58,
-      shadowTint: '#365A8A',
+      normalScale: 0.56,
+      wrap: 0.48,
+      shadowTint: '#1A3668',
       rimColor: '#FFFFFF',
-      bottomBounceColor: '#8ED8FA',
-      bottomBounceStrength: 0.26,
-      envFill: 0.52,
+      bottomBounceColor: '#74D2FA',
+      bottomBounceStrength: 0.22,
+      envFill: 0.34,
     }),
   };
 }
@@ -251,11 +253,27 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
     }
   }
 
-  // Lush rounded snow-cap puff crowning the pine apex
-  const topSnow = new THREE.ConeGeometry(0.28, 0.44, 12);
-  topSnow.translate(0, 2.58, 0);
-  parts.push(paintVertexGradient(topSnow, 0xd4ecfc, 0xffffff));
-  topSnow.dispose();
+  // Cute sculpted pillowy snow-tuft dome & tiny faceted ice-crystal apex finial (no pointy dunce cap!)
+  const crownDome = new THREE.SphereGeometry(0.24, 10, 8);
+  crownDome.scale(1.06, 0.88, 1.06);
+  crownDome.translate(0, 2.52, 0);
+  parts.push(paintVertexGradient(crownDome, 0xc8e4f8, 0xffffff));
+  crownDome.dispose();
+
+  for (let pi = 0; pi < 3; pi++) {
+    const pa = (pi / 3) * Math.PI * 2 + 0.4;
+    const lobe = new THREE.SphereGeometry(0.145, 8, 6);
+    lobe.scale(1.18, 0.62, 1.08);
+    lobe.translate(Math.cos(pa) * 0.16, 2.40, Math.sin(pa) * 0.16);
+    parts.push(paintVertexGradient(lobe, 0xbfe0f6, 0xffffff));
+    lobe.dispose();
+  }
+
+  const apexCrystal = new THREE.OctahedronGeometry(0.085, 0);
+  apexCrystal.scale(0.86, 1.38, 0.86);
+  apexCrystal.translate(0, 2.74, 0);
+  parts.push(paintVertexGradient(apexCrystal, 0x9ce8ff, 0xffffff, true));
+  apexCrystal.dispose();
 
   return {
     geometry: mergeSafe(parts),
@@ -740,10 +758,10 @@ export function buildGlacierAuroraRibbonMesh(worldW3d: number): {
     map: tex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.50,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.NormalBlending,
+    blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(worldW3d * 0.5, 6.9, -16.6);
