@@ -121,16 +121,16 @@ export function buildVolcanicCalderaPeakProto(
       tmp.lerp(cRim, ((t - 0.72) / 0.28) * 0.75);
     }
     const stream =
-      Math.max(0, Math.sin(ang * 3.0 + Math.sin(t * 4.5) * 0.38)) ** 10 +
-      Math.max(0, Math.sin(ang * 5.0 - 1.2 + Math.cos(t * 5.2) * 0.32)) ** 14;
-    if (stream > 0.08 && t > 0.14 && t < 0.98) {
-      const hot = Math.min(1, stream * 1.35);
-      tmp.lerp(cMagma, hot * 0.9);
-      tmp.lerp(cGold, hot * hot * 0.55);
+      Math.max(0, Math.sin(ang * 3.0 + Math.sin(t * 4.5) * 0.38)) ** 8 +
+      Math.max(0, Math.sin(ang * 5.0 - 1.2 + Math.cos(t * 5.2) * 0.32)) ** 12;
+    if (stream > 0.06 && t > 0.08 && t < 0.98) {
+      const hot = Math.min(1, stream * 1.48);
+      tmp.lerp(cMagma, hot * 0.96);
+      tmp.lerp(cGold, hot * hot * 0.68);
     }
     // Bright glow along very top crater rim
-    if (t > 0.93) {
-      tmp.lerp(cMagma, 0.88);
+    if (t > 0.92) {
+      tmp.lerp(cMagma, 0.94);
     }
     col.setXYZ(i, tmp.r, tmp.g, tmp.b);
   }
@@ -140,22 +140,23 @@ export function buildVolcanicCalderaPeakProto(
   coneGeo.dispose();
 
   // Glowing molten crater core cap inside the caldera lip
-  const crater = new THREE.SphereGeometry(1.02, 14, 8);
-  crater.scale(1.0, 0.26, 1.0);
+  const crater = new THREE.SphereGeometry(1.06, 14, 8);
+  crater.scale(1.0, 0.28, 1.0);
   crater.translate(0, 5.18, 0);
-  parts.push(paintSolidColor(crater, 0xffaa28));
+  parts.push(paintSolidColor(crater, 0xffb832));
   crater.dispose();
 
-  // Sculpted curling puffy ash smoke plume backlit warm orange-amber below into cooling smoky ash crest
+  // Billowing multi-puff caldera ash plume lit fiery crimson-amber underneath rising into cool charcoal-violet crests!
   const plumeStops: Array<[number, number, number, number, number, number]> = [
-    [0.12, 5.75, 0.0, 0.82, 0xff9a38, 0x8e6b6e],
-    [0.52, 6.45, -0.15, 1.05, 0xf27e30, 0x83646b],
-    [1.18, 7.20, -0.25, 1.28, 0xd86b2e, 0x7b5f69],
-    [2.05, 7.85, -0.35, 1.48, 0xb85a32, 0x745c67],
-    [3.15, 8.25, -0.45, 1.62, 0x924e38, 0x6c5964],
-    [4.15, 8.45, -0.5, 1.34, 0x82554a, 0x74656c],
-    [1.62, 7.62, 0.45, 0.98, 0xe87b34, 0x86656c],
-    [2.65, 8.05, 0.4, 1.15, 0xb25634, 0x725e68],
+    [0.08, 5.68, 0.0, 0.92, 0xff9a28, 0x5c4248],
+    [0.48, 6.38, -0.14, 1.18, 0xff7618, 0x50404c],
+    [1.12, 7.12, -0.22, 1.42, 0xe85a1c, 0x4b3f4e],
+    [2.02, 7.76, -0.32, 1.62, 0xc24822, 0x483f50],
+    [3.12, 8.18, -0.44, 1.72, 0x94402b, 0x474152],
+    [4.18, 8.40, -0.52, 1.44, 0x76423c, 0x524c5c],
+    [-0.48, 6.08, 0.22, 0.78, 0xffa438, 0x644850],
+    [1.56, 7.46, 0.48, 1.08, 0xf26c22, 0x544452],
+    [2.64, 7.98, 0.42, 1.24, 0xb84c28, 0x4a4252],
   ];
   for (let i = 0; i < plumeStops.length; i++) {
     const [px, py, pz, r, botHex, topHex] = plumeStops[i];
@@ -235,12 +236,18 @@ export function buildVolcanicBasaltRidgeProto(
  */
 export function buildObsidianCrystalProto(_windUniform: { value: number }): MagmaProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  // Dark scorched basalt socket collar grounded flat at y=0
+  // Dark scorched basalt socket collar grounded flat at y=0 + glowing magma rim fissure
   const base = new THREE.DodecahedronGeometry(0.52, 0);
   base.scale(1.28, 0.36, 1.06);
   base.translate(0, 0.06, 0);
   parts.push(paintVertexGradient(base, 0x2c2832, 0x524658, true));
   base.dispose();
+  const crackGlow = new THREE.TorusGeometry(0.46, 0.036, 6, 14);
+  crackGlow.rotateX(Math.PI * 0.5);
+  crackGlow.scale(1.22, 1.0, 1.0);
+  crackGlow.translate(0, 0.08, 0);
+  parts.push(paintSolidColor(crackGlow, 0xff8a24));
+  crackGlow.dispose();
 
   const shards: Array<[number, number, number, number, number, number, number]> = [
     [0.0, 0.56, 0.0, 0.17, 1.08, 0.05, 0.04],
@@ -399,99 +406,113 @@ export function buildBasaltRuneArchProto(
   _windUniform: { value: number },
 ): MagmaProtoPair {
   const parts: THREE.BufferGeometry[] = [];
-  const pillarX = 1.02;
-  const pillarH = 1.65;
+  const pillarX = 1.08;
+  const pillarH = 1.54;
 
-  // Left & right carved basalt pillars with bright stone value so they read crisply against sunset sky
+  // Tapered hexagonal obsidian-basalt piers with riveted forged-iron collars & glowing rune inlays
   for (const side of [-1, 1]) {
     const px = side * pillarX;
-    // Stepped beveled plinth base blocks for deep sculpted grounding
-    const plinthFoot = new THREE.BoxGeometry(0.80, 0.14, 0.80);
-    plinthFoot.translate(px, 0.07, 0);
-    parts.push(paintVertexGradient(plinthFoot, 0x4c4656, 0x7c7488));
+    const plinthFoot = new THREE.CylinderGeometry(0.46, 0.56, 0.18, 6);
+    plinthFoot.translate(px, 0.09, 0);
+    parts.push(paintVertexGradient(plinthFoot, 0x3b3544, 0x6e667a, true));
     plinthFoot.dispose();
 
-    const plinth = new THREE.BoxGeometry(0.66, 0.20, 0.66);
-    plinth.translate(px, 0.24, 0);
-    parts.push(paintVertexGradient(plinth, 0x625c6c, 0x9c94a6));
-    plinth.dispose();
-
-    const shaft = new THREE.BoxGeometry(0.46, pillarH, 0.50);
-    shaft.translate(px, 0.34 + pillarH * 0.5, 0);
-    parts.push(paintVertexGradient(shaft, 0x6e6878, 0xa89eaa));
+    const shaft = new THREE.CylinderGeometry(0.24, 0.31, pillarH, 6);
+    shaft.translate(px, 0.18 + pillarH * 0.5, 0);
+    parts.push(paintVertexGradient(shaft, 0x4b4456, 0x8e8498, true));
     shaft.dispose();
 
-    const cap = new THREE.BoxGeometry(0.62, 0.22, 0.62);
-    cap.translate(px, 0.34 + pillarH + 0.11, 0);
-    parts.push(paintVertexGradient(cap, 0x925e46, 0xc8825e));
-    cap.dispose();
-
-    // Glowing etched vertical rune bars framed by dark recessed stone collars on front face (+Z)
-    for (let r = 0; r < 3; r++) {
-      const rz = r === 1 ? 0.35 * side : 0;
-      const ry = 0.72 + r * 0.42;
-      const collar = new THREE.BoxGeometry(0.30, 0.145, 0.055);
-      collar.rotateZ(rz);
-      collar.translate(px, ry, 0.252);
-      parts.push(paintSolidColor(collar, 0x3b3544));
-      collar.dispose();
-
-      const rune = new THREE.BoxGeometry(0.22, 0.075, 0.065);
-      rune.rotateZ(rz);
-      rune.translate(px, ry, 0.278);
-      parts.push(paintSolidColor(rune, 0xffd24d));
-      rune.dispose();
+    // Forged-iron collar bands + bronze rivet studs
+    for (const bandY of [0.56, 1.18, 1.66]) {
+      const band = new THREE.CylinderGeometry(0.31, 0.33, 0.11, 6);
+      band.translate(px, bandY, 0);
+      parts.push(paintVertexGradient(band, 0x2c2834, 0x565060, true));
+      band.dispose();
+      for (const rx of [-0.14, 0.14]) {
+        const stud = new THREE.SphereGeometry(0.036, 7, 6);
+        stud.translate(px + rx, bandY, 0.27);
+        parts.push(paintSolidColor(stud, 0xd89c52));
+        stud.dispose();
+      }
     }
+
+    // Deeply recessed glowing vertical magma-rune channel between iron collars
+    const channel = new THREE.BoxGeometry(0.14, 0.86, 0.06);
+    channel.translate(px, 0.90, 0.25);
+    parts.push(paintSolidColor(channel, 0x241e2a));
+    channel.dispose();
+    const runeGlow = new THREE.BoxGeometry(0.075, 0.72, 0.07);
+    runeGlow.translate(px, 0.90, 0.27);
+    parts.push(paintSolidColor(runeGlow, 0xffbe38));
+    runeGlow.dispose();
+
+    // Forged bronze-obsidian capital abacus
+    const cap = new THREE.CylinderGeometry(0.38, 0.28, 0.22, 6);
+    cap.translate(px, 0.18 + pillarH + 0.11, 0);
+    parts.push(paintVertexGradient(cap, 0x764834, 0xb87654, true));
+    cap.dispose();
   }
 
-  // Semicircular stacked voussoir arch stones spanning across both pillars
-  const archCy = 0.34 + pillarH + 0.18;
-  const archR = pillarX;
-  const segCount = 9;
-  for (let i = 0; i < segCount; i++) {
-    const ang = (i / (segCount - 1)) * Math.PI;
-    const ax = Math.cos(ang) * archR;
-    const ay = archCy + Math.sin(ang) * (archR * 0.96);
-    const isKeystone = i === Math.floor(segCount / 2);
-    const gRot = ang - Math.PI * 0.5;
-    const block = new THREE.BoxGeometry(isKeystone ? 0.52 : 0.44, isKeystone ? 0.46 : 0.38, isKeystone ? 0.58 : 0.52);
-    block.rotateZ(gRot);
-    block.translate(ax, ay, 0);
-    parts.push(paintVertexGradient(block, 0x6e6878, isKeystone ? 0xc88864 : 0xa89eaa));
-    block.dispose();
+  // Smooth beveled hexagonal-rimmed basalt forge arch span
+  const archCy = 1.92;
+  const archShape = new THREE.Shape();
+  archShape.moveTo(-1.32, archCy);
+  archShape.absarc(0, archCy, 1.32, Math.PI, 0, true);
+  archShape.lineTo(0.86, archCy);
+  archShape.absarc(0, archCy, 0.86, 0, Math.PI, false);
+  archShape.closePath();
+  const archGeo = new THREE.ExtrudeGeometry(archShape, {
+    depth: 0.50,
+    bevelEnabled: true,
+    bevelThickness: 0.055,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  archGeo.translate(0, 0, -0.25);
+  parts.push(paintVertexGradient(archGeo, 0x4c4658, 0x94889e));
+  archGeo.dispose();
 
-    // Recessed dark stone trim collar behind each inlaid arch glyph
-    const glyphCollar = new THREE.BoxGeometry(isKeystone ? 0.32 : 0.24, isKeystone ? 0.165 : 0.135, 0.055);
-    glyphCollar.rotateZ(gRot + (i % 2 === 0 ? 0.25 : -0.25));
-    glyphCollar.translate(ax, ay, isKeystone ? 0.29 : 0.262);
-    parts.push(paintSolidColor(glyphCollar, 0x3b3544));
-    glyphCollar.dispose();
+  // Glowing molten magma-rune inlay arc hugging the arch face
+  const runeArc = new THREE.TorusGeometry(1.09, 0.042, 6, 22, Math.PI);
+  runeArc.translate(0, archCy, 0.28);
+  parts.push(paintSolidColor(runeArc, 0xffb838));
+  runeArc.dispose();
 
-    // Glowing orange-gold rune glyph inlaid onto the front face of each arch stone
-    const glyph = new THREE.BoxGeometry(isKeystone ? 0.24 : 0.17, 0.095, 0.068);
-    glyph.rotateZ(gRot + (i % 2 === 0 ? 0.25 : -0.25));
-    glyph.translate(ax, ay, isKeystone ? 0.318 : 0.286);
-    parts.push(paintSolidColor(glyph, isKeystone ? 0xffe878 : 0xffbe38));
-    glyph.dispose();
+  // Horned forge-anvil keystone crown & glowing molten magma gem core
+  const anvil = new THREE.BoxGeometry(0.62, 0.44, 0.68);
+  anvil.translate(0, 3.06, 0);
+  parts.push(paintVertexGradient(anvil, 0x3b3444, 0x786e82));
+  anvil.dispose();
+  for (const s of [-1, 1]) {
+    const horn = new THREE.ConeGeometry(0.14, 0.42, 5);
+    horn.rotateZ(s * -1.08);
+    horn.translate(s * 0.44, 3.24, 0);
+    parts.push(paintVertexGradient(horn, 0x443c4c, 0x946244, true));
+    horn.dispose();
   }
+  const coreGem = new THREE.OctahedronGeometry(0.16, 0);
+  coreGem.scale(0.92, 1.24, 0.58);
+  coreGem.translate(0, 3.06, 0.36);
+  parts.push(paintSolidColor(coreGem, 0xffdc5e, true));
+  coreGem.dispose();
 
   const geometry = mergeSafe(parts);
-  // No dark albedo texture multiply — vertex-colored stone + warm cliff normal map reads crisp & runes glow vividly!
   const material = createBackdropClayMaterial({
     mode: 'mountain',
     color: '#FFFFFF',
     normalMap: textures.basaltCliffNormal || null,
     normalScale: 0.45,
     emissive: '#3C1B08',
-    emissiveIntensity: 0.22,
+    emissiveIntensity: 0.24,
     wrap: 0.54,
     shadowTint: '#4B282A',
     shadowTintStrength: 0.20,
     rimColor: '#FFC05C',
-    rimStrength: 0.48,
+    rimStrength: 0.50,
     bottomBounceColor: '#FF7D24',
-    bottomBounceStrength: 0.18,
-    envFill: 0.36,
+    bottomBounceStrength: 0.20,
+    envFill: 0.38,
   });
   return { geometry, material };
 }
@@ -761,10 +782,22 @@ export function buildMagmaBasaltPlatformGeo(w3: number, h3: number): THREE.Buffe
   parts.push(underPainted);
   under.dispose();
 
-  // Subtle glowing magma seam ribbon inset along front bevel face
-  const vein = new THREE.BoxGeometry(w3 * 0.78, 0.05, 0.04);
-  vein.translate(0, -h3 * 0.06, depth * 0.44);
-  parts.push(paintSolidColor(vein, 0xffb43c));
+  // Riveted dark forged-iron corner brackets with bronze studs framing the slab
+  for (const sx of [-w3 * 0.5 + 0.04, w3 * 0.5 - 0.04]) {
+    const bracket = new THREE.BoxGeometry(0.14, Math.max(0.28, h3 * 0.62), depth * 1.04);
+    bracket.translate(sx, h3 * 0.18, 0);
+    parts.push(paintSolidColor(bracket, 0x2e2a36));
+    bracket.dispose();
+    const rivet = new THREE.SphereGeometry(0.036, 6, 5);
+    rivet.translate(sx, h3 * 0.22, depth * 0.53);
+    parts.push(paintSolidColor(rivet, 0xe8a448));
+    rivet.dispose();
+  }
+
+  // Glowing magma seam ribbon inset along front bevel face
+  const vein = new THREE.BoxGeometry(w3 * 0.80, 0.06, 0.045);
+  vein.translate(0, -h3 * 0.05, depth * 0.44);
+  parts.push(paintSolidColor(vein, 0xffa62e));
   vein.dispose();
 
   return mergeSafe(parts);
