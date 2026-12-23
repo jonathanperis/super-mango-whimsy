@@ -231,7 +231,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
 }
 
 /**
- * 1b. Frosty moonlit Gothic lancet window glow pane (shares unlit MeshBasicMaterial with torch flames -> 0 new programs!).
+ * 1b. Luminous stained-glass Gothic lancet window pane (rich twilight rose-amethyst -> sapphire-indigo glow!).
  */
 export function buildCastleLancetGlowProto(): ObsidianProtoPair {
   const parts: THREE.BufferGeometry[] = [];
@@ -248,8 +248,38 @@ export function buildCastleLancetGlowProto(): ObsidianProtoPair {
     curveSegments: 14,
   });
   winPane.translate(0, 0, -1.70);
-  parts.push(paintVertexGradient(winPane, 0x6b97df, 0xe2f0ff));
+  // Multi-stop stained glass gradient: deep twilight sapphire -> luminous orchid-amethyst -> rose-cyan upper rose
+  const g = winPane.index ? winPane.toNonIndexed() : winPane.clone();
   winPane.dispose();
+  g.computeBoundingBox();
+  const bb = g.boundingBox!;
+  const ySpan = Math.max(0.001, bb.max.y - bb.min.y);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const cBot = new THREE.Color(0x4a5fb8);
+  const cMid = new THREE.Color(0xa66ee2);
+  const cTop = new THREE.Color(0x98e0ff);
+  const cRose = new THREE.Color(0xf092cc);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, (pos.getY(i) - bb.min.y) / ySpan));
+    const cx = Math.abs(pos.getX(i)) / 0.96;
+    if (t < 0.48) tmp.copy(cBot).lerp(cMid, t / 0.48);
+    else tmp.copy(cMid).lerp(cTop, (t - 0.48) / 0.52);
+    tmp.lerp(cRose, (1.0 - cx) * Math.max(0, Math.sin(t * Math.PI)) * 0.34);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  parts.push(g);
+
+  // Subtle glowing trefoil rose diamond near lancet crown
+  const rose = new THREE.OctahedronGeometry(0.24, 0);
+  rose.scale(1.0, 1.0, 0.25);
+  rose.translate(0, 3.16, -1.58);
+  parts.push(paintSolidColor(rose, 0xffe4a0, true));
+  rose.dispose();
 
   const geometry = mergeSafe(parts);
   const material = new THREE.MeshBasicMaterial({
@@ -257,6 +287,49 @@ export function buildCastleLancetGlowProto(): ObsidianProtoPair {
     toneMapped: false,
   });
   return { geometry, material };
+}
+
+let _cachedTorchHaloTex: THREE.CanvasTexture | null = null;
+
+/**
+ * 2b. Zero-light soft radial amber torchlight glow halo behind wall-brazier flames (0 PointLights, 0 new programs!).
+ */
+export function buildCastleTorchHaloProto(): {
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshBasicMaterial;
+  texture: THREE.CanvasTexture;
+} {
+  if (!_cachedTorchHaloTex) {
+    if (typeof document === 'undefined') {
+      _cachedTorchHaloTex = new THREE.CanvasTexture({ width: 1, height: 1 } as unknown as HTMLCanvasElement);
+    } else {
+      const sz = 128;
+      const cv = document.createElement('canvas');
+      cv.width = sz;
+      cv.height = sz;
+      const ctx = cv.getContext('2d')!;
+      const g = ctx.createRadialGradient(sz * 0.5, sz * 0.5, 2, sz * 0.5, sz * 0.5, sz * 0.5);
+      g.addColorStop(0.0, 'rgba(255, 224, 140, 0.85)');
+      g.addColorStop(0.28, 'rgba(255, 142, 48, 0.44)');
+      g.addColorStop(0.62, 'rgba(220, 74, 24, 0.14)');
+      g.addColorStop(1.0, 'rgba(180, 40, 12, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, sz, sz);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.needsUpdate = true;
+      _cachedTorchHaloTex = tex;
+    }
+  }
+  const geometry = new THREE.PlaneGeometry(2.6, 2.6);
+  const material = new THREE.MeshBasicMaterial({
+    map: _cachedTorchHaloTex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  return { geometry, material, texture: _cachedTorchHaloTex };
 }
 
 /**
@@ -480,6 +553,29 @@ export function buildIronPortcullisArchProto(textures: ObsidianTextureSet): Obsi
     vBlock.dispose();
   }
 
+  // Carved stone battlement parapet + crenellations framing the gatehouse crown
+  const lintel = new THREE.BoxGeometry(3.26, 0.24, 0.96);
+  lintel.translate(0, 3.24, 0);
+  parts.push(paintVertexGradient(lintel, 0x586486, 0xa8b4ce));
+  lintel.dispose();
+  for (const mx of [-1.32, -0.66, 0.0, 0.66, 1.32]) {
+    const merlon = new THREE.BoxGeometry(0.42, 0.28, 0.92);
+    merlon.translate(mx, 3.48, 0);
+    parts.push(paintVertexGradient(merlon, 0x687496, 0xc4cee4));
+    merlon.dispose();
+  }
+
+  // Faceted glowing crimson-ruby keystone crest & iron bezel above portcullis
+  const bezel = new THREE.BoxGeometry(0.40, 0.44, 0.14);
+  bezel.translate(0, 3.04, 0.48);
+  parts.push(paintSolidColor(bezel, 0x2c3348));
+  bezel.dispose();
+  const ruby = new THREE.OctahedronGeometry(0.16, 0);
+  ruby.scale(0.84, 1.24, 0.55);
+  ruby.translate(0, 3.04, 0.54);
+  parts.push(paintSolidColor(ruby, 0xff3b52, true));
+  ruby.dispose();
+
   // Cross-riveted forged iron portcullis grille bars
   for (const bx of [-0.72, -0.36, 0.0, 0.36, 0.72]) {
     const bar = new THREE.CylinderGeometry(0.044, 0.044, 2.55, 6);
@@ -509,27 +605,49 @@ export function buildIronPortcullisArchProto(textures: ObsidianTextureSet): Obsi
 }
 
 /**
- * 6. Faithful upstream Juho `Stone_Oneway` ledge: flat silver-rimmed slate slab + iron brackets!
+ * 6. Beveled silver-slate Gothic parapet slab with stepped stone corbel brackets & riveted iron straps.
  */
 export function buildCastleOnewaySlabGeo(w3: number, h3: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const topY = h3 * 0.5;
-  const slab = new THREE.BoxGeometry(w3, 0.16, 1.24);
+  const slab = new THREE.BoxGeometry(w3, 0.16, 1.26);
   slab.translate(0, topY - 0.08, 0);
-  parts.push(paintVertexGradient(slab, 0x626e88, 0xbec8dc));
+  parts.push(paintVertexGradient(slab, 0x5c6888, 0xc4cee2));
   slab.dispose();
 
-  // Sleek riveted dark steel underside rim & corner end-caps (zero dangling legs on freestanding platforms!)
-  const trim = new THREE.BoxGeometry(w3 + 0.06, 0.065, 1.28);
-  trim.translate(0, topY - 0.185, 0);
-  parts.push(paintSolidColor(trim, 0x303648));
+  // Molded cornice underside lip + subtle warm bevel highlight rim
+  const trim = new THREE.BoxGeometry(w3 + 0.06, 0.075, 1.32);
+  trim.translate(0, topY - 0.19, 0);
+  parts.push(paintVertexGradient(trim, 0x2b3248, 0x4b5672));
   trim.dispose();
 
+  // Forged-iron end straps with crimson-gold rivet studs
   for (const sx of [-w3 * 0.5 + 0.06, w3 * 0.5 - 0.06]) {
-    const cap = new THREE.BoxGeometry(0.14, 0.14, 1.32);
-    cap.translate(sx, topY - 0.14, 0);
-    parts.push(paintSolidColor(cap, 0x465068));
+    const cap = new THREE.BoxGeometry(0.14, 0.22, 1.36);
+    cap.translate(sx, topY - 0.13, 0);
+    parts.push(paintSolidColor(cap, 0x353d54));
     cap.dispose();
+
+    const rivet = new THREE.SphereGeometry(0.036, 6, 5);
+    rivet.translate(sx, topY - 0.12, 0.69);
+    parts.push(paintSolidColor(rivet, 0xe8b24c));
+    rivet.dispose();
+  }
+
+  // Carved stepped Gothic stone corbel console brackets tucked neatly underneath
+  const corbelCount = Math.max(2, Math.round(w3 * 0.95));
+  for (let i = 0; i < corbelCount; i++) {
+    const u = corbelCount === 1 ? 0 : i / (corbelCount - 1) - 0.5;
+    const cx = u * Math.max(0.24, w3 - 0.64);
+    const stepA = new THREE.BoxGeometry(0.32, 0.14, 1.06);
+    stepA.translate(cx, topY - 0.28, 0);
+    parts.push(paintVertexGradient(stepA, 0x3e4866, 0x6e7ca2));
+    stepA.dispose();
+
+    const stepB = new THREE.BoxGeometry(0.20, 0.12, 0.78);
+    stepB.translate(cx, topY - 0.39, 0);
+    parts.push(paintVertexGradient(stepB, 0x2c344c, 0x526080));
+    stepB.dispose();
   }
 
   return mergeSafe(parts);

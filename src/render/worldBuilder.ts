@@ -77,6 +77,7 @@ import {
   buildCastleChainHangProto,
   buildCastleColonnadeArchProto,
   buildCastleLancetGlowProto,
+  buildCastleTorchHaloProto,
   buildIronPortcullisArchProto,
   buildWallBrazierTorchProto,
   enqueueObsidianKeepBackdrop,
@@ -9422,7 +9423,7 @@ export async function buildSandboxWorld(
     obsidianGoalPos = { x: goalX, y: goalY };
     batcher.add(
       'iron_portcullis_arch',
-      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 1.06, 1.10, 1.02),
+      composeMatrix(goalX, goalY - 0.04, -0.66, 0, 0, 0, 0.94, 0.90, 0.96),
       { color: _whiteColor, castShadow: false, receiveShadow: true },
     );
   }
@@ -10956,6 +10957,7 @@ export async function buildSandboxWorld(
   // World 5 Obsidian Keep animated wall-brazier flames & swaying crimson velvet banners (1-instance InstancedMesh = 0 extra programs!)
   if (isObsidianBiome) {
     if (obsidianFlameProto && obsidianTorchAnchors.length > 0) {
+      const haloProto = buildCastleTorchHaloProto();
       for (let i = 0; i < obsidianTorchAnchors.length; i++) {
         const a = obsidianTorchAnchors[i];
         const fMesh = new THREE.Mesh(obsidianFlameProto.geometry, obsidianFlameProto.material);
@@ -10965,8 +10967,16 @@ export async function buildSandboxWorld(
         fMesh.userData.excludeFromAO = true;
         setpieceGroup.add(fMesh);
         setpieces.torchFlames.push({ node: fMesh, baseScaleY: a.s, phase: i * 1.13 });
+
+        const haloMesh = new THREE.Mesh(haloProto.geometry, haloProto.material);
+        haloMesh.name = `CastleTorchHalo_${i}`;
+        haloMesh.position.set(a.x, a.y + 0.62 * a.s, a.z + 0.14 * a.s);
+        haloMesh.scale.setScalar(a.s);
+        haloMesh.userData.excludeFromAO = true;
+        haloMesh.renderOrder = -1;
+        setpieceGroup.add(haloMesh);
       }
-      disposables.push(obsidianFlameProto.geometry, obsidianFlameProto.material);
+      disposables.push(obsidianFlameProto.geometry, obsidianFlameProto.material, haloProto.geometry, haloProto.material);
     }
     if (obsidianBannerProto && obsidianBannerAnchors.length > 0) {
       const identityM = new THREE.Matrix4();
