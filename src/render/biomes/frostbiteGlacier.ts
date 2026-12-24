@@ -93,7 +93,7 @@ function makeGlacierClayMat(
 /**
  * 1. Sculpted curved Matterhorn-style alpine glacial horn massif with cobalt cirques & crest snow plumes.
  */
-export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProtoPair {
+export function buildGlacierPeakProto(_textures: GlacierTextureSet): GlacierProtoPair {
   const parts: THREE.BufferGeometry[] = [];
   const makePeak = (
     cx: number,
@@ -168,8 +168,8 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
   return {
     geometry: mergeSafe(parts),
     material: makeGlacierClayMat({
-      normalMap: textures.glacierCliffNormal || null,
-      normalScale: 0.56,
+      normalMap: null,
+      normalScale: 0,
       wrap: 0.48,
       shadowTint: '#1A3668',
       rimColor: '#FFFFFF',
@@ -183,7 +183,7 @@ export function buildGlacierPeakProto(textures: GlacierTextureSet): GlacierProto
 /**
  * 2. Lush 4-tier scalloped alpine spruce pine with draped pillowy snowdrift blankets & gnarled flared trunk.
  */
-export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProtoPair {
+export function buildFrostedPineProto(_textures: GlacierTextureSet): GlacierProtoPair {
   const parts: THREE.BufferGeometry[] = [];
 
   // Flared gnarled warm cinnamon-bark trunk with sculpted root toes
@@ -217,7 +217,7 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
   for (let i = 0; i < tiers.length; i++) {
     const [rad, yBase, height, lobeN] = tiers[i];
     // Rounded scalloped evergreen bough skirt (drooping petal lobes instead of sharp flat cone!)
-    const bough = new THREE.ConeGeometry(rad, height, 18, 4);
+    const bough = new THREE.ConeGeometry(rad, height, 12, 2);
     const bp = bough.attributes.position as THREE.BufferAttribute;
     for (let v = 0; v < bp.count; v++) {
       const lx = bp.getX(v);
@@ -234,7 +234,7 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
     bough.dispose();
 
     // Draped pillowy sculpted clay snowdrift blanket crowning each bough tier
-    const blanket = new THREE.SphereGeometry(rad * 0.58, 12, 7);
+    const blanket = new THREE.SphereGeometry(rad * 0.58, 9, 5);
     blanket.scale(1.04, 0.42, 1.04);
     blanket.translate(0, yBase + height * 0.52, 0);
     parts.push(paintVertexGradient(blanket, 0xcce8fa, 0xffffff));
@@ -243,7 +243,7 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
     for (let p = 0; p < lobeN; p++) {
       const a = (p / lobeN) * Math.PI * 2 + i * 0.52;
       const pr = rad * 0.62;
-      const puff = new THREE.SphereGeometry(rad * 0.28, 9, 7);
+      const puff = new THREE.SphereGeometry(rad * 0.28, 7, 5);
       puff.scale(1.18, 0.56, 1.12);
       puff.rotateZ(Math.sin(a) * -0.34);
       puff.rotateX(Math.cos(a) * 0.34);
@@ -254,7 +254,7 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
   }
 
   // Cute sculpted pillowy snow-tuft dome & tiny faceted ice-crystal apex finial (no pointy dunce cap!)
-  const crownDome = new THREE.SphereGeometry(0.24, 10, 8);
+  const crownDome = new THREE.SphereGeometry(0.24, 8, 6);
   crownDome.scale(1.06, 0.88, 1.06);
   crownDome.translate(0, 2.52, 0);
   parts.push(paintVertexGradient(crownDome, 0xc8e4f8, 0xffffff));
@@ -262,7 +262,7 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
 
   for (let pi = 0; pi < 3; pi++) {
     const pa = (pi / 3) * Math.PI * 2 + 0.4;
-    const lobe = new THREE.SphereGeometry(0.145, 8, 6);
+    const lobe = new THREE.SphereGeometry(0.145, 6, 4);
     lobe.scale(1.18, 0.62, 1.08);
     lobe.translate(Math.cos(pa) * 0.16, 2.40, Math.sin(pa) * 0.16);
     parts.push(paintVertexGradient(lobe, 0xbfe0f6, 0xffffff));
@@ -278,8 +278,8 @@ export function buildFrostedPineProto(textures: GlacierTextureSet): GlacierProto
   return {
     geometry: mergeSafe(parts),
     material: makeGlacierClayMat({
-      normalMap: textures.glacierSnowNormal || null,
-      normalScale: 0.26,
+      normalMap: null,
+      normalScale: 0,
       wrap: 0.62,
       shadowTint: '#486E92',
       rimColor: '#FFFFFF',

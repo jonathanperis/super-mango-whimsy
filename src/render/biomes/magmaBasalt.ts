@@ -64,12 +64,13 @@ function makeBasaltClayMat(
   _windUniform: { value: number },
   useCap = false,
   rimColor = '#FFB36B',
+  useNormal = true,
 ): THREE.ShaderMaterial {
   return createBiomeClayMaterial({
     mode: 'mountain',
     map: (useCap ? textures.basaltCapAlbedo : textures.basaltCliffAlbedo) || null,
-    normalMap: (useCap ? textures.basaltCapNormal : textures.basaltCliffNormal) || null,
-    normalScale: 0.72,
+    normalMap: useNormal ? (useCap ? textures.basaltCapNormal : textures.basaltCliffNormal) || null : null,
+    normalScale: useNormal ? 0.72 : 0,
     wrap: 0.46,
     shadowTint: '#5E2E28',
     shadowTintStrength: 0.24,
@@ -85,7 +86,7 @@ function makeBasaltClayMat(
  * 1. Sculpted Smoking Caldera Volcano Peak (far skyline anchor matching Concept Sheet 2).
  */
 export function buildVolcanicCalderaPeakProto(
-  textures: MagmaTextureSet,
+  _textures: MagmaTextureSet,
   _windUniform: { value: number },
 ): MagmaProtoPair {
   const parts: THREE.BufferGeometry[] = [];
@@ -160,7 +161,7 @@ export function buildVolcanicCalderaPeakProto(
   ];
   for (let i = 0; i < plumeStops.length; i++) {
     const [px, py, pz, r, botHex, topHex] = plumeStops[i];
-    const p = new THREE.SphereGeometry(r, 12, 9);
+    const p = new THREE.SphereGeometry(r, 9, 6);
     const pp = p.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pp.count; k++) {
       const vx = pp.getX(k);
@@ -179,8 +180,8 @@ export function buildVolcanicCalderaPeakProto(
   const material = createBackdropClayMaterial({
     mode: 'mountain',
     color: '#FFFFFF',
-    normalMap: textures.basaltCliffNormal || null,
-    normalScale: 0.35,
+    normalMap: null,
+    normalScale: 0,
     wrap: 0.56,
     shadowTint: '#6B3424',
     shadowTintStrength: 0.24,
@@ -227,7 +228,7 @@ export function buildVolcanicBasaltRidgeProto(
   }
   return {
     geometry: mergeSafe(parts),
-    material: makeBasaltClayMat(textures, windUniform, false, '#FF9E58'),
+    material: makeBasaltClayMat(textures, windUniform, false, '#FF9E58', false),
   };
 }
 

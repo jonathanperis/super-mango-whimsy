@@ -2529,6 +2529,32 @@ const CHUNKED_MODEL_KEYS = new Set<string>([
   'castle_chain_hang',
   'castle_lancet_glow',
   'wall_brazier_sconce',
+  'canopy_distant_grove',
+  'canopy_understory_ridge',
+  'canopy_arch_tree',
+  'canopy_overstory_bough',
+  'canopy_fern_cluster',
+  'canopy_moss_boulder',
+  'canopy_creeping_root',
+  'volcanic_caldera_peak',
+  'volcanic_basalt_ridge',
+  'lava_vent_chimney',
+  'volcanic_cliff_outcrop',
+  'volcanic_boulder',
+  'sky_cloud_bank',
+  'sky_isle_bg',
+  'glacier_peak',
+  'glacier_ice_floe',
+  'frosted_pine',
+  'glacier_crystal',
+  'glacier_icicle',
+  'whimsy_crescent_spire',
+  'whimsy_floating_isle',
+  'whimsy_dream_tree',
+  'whimsy_rim_star',
+  'whimsy_crystal_cluster',
+  'whimsy_star_lantern',
+  'whimsy_star_brazier',
 ]);
 
 // High-triangle foreground/midground landmarks vs deep background layers (wider frustum at Z=-10)
@@ -2542,6 +2568,21 @@ const BACKDROP_CHUNK_MODEL_KEYS = new Set<string>([
   'castle_chain_hang',
   'castle_lancet_glow',
   'wall_brazier_sconce',
+  'canopy_distant_grove',
+  'canopy_understory_ridge',
+  'canopy_arch_tree',
+  'canopy_overstory_bough',
+  'volcanic_caldera_peak',
+  'volcanic_basalt_ridge',
+  'lava_vent_chimney',
+  'sky_cloud_bank',
+  'sky_isle_bg',
+  'glacier_peak',
+  'glacier_ice_floe',
+  'frosted_pine',
+  'whimsy_crescent_spire',
+  'whimsy_floating_isle',
+  'whimsy_dream_tree',
 ]);
 const BACKDROP_CHUNK_WIDTH = 20.0;
 const BACKDROP_CHUNK_ORIGIN_X = -5.5;
@@ -5318,7 +5359,7 @@ function buildClimbables(
             leaf.position.set(sway + side * 0.095, syLocal, 0.02);
             leaf.scale.set(1.18, 0.52, 0.72);
             leaf.rotation.set(0.26, side * -0.32, side * -0.48);
-            leaf.castShadow = true;
+            leaf.castShadow = false;
             leaf.receiveShadow = true;
             vine.add(leaf);
           }
@@ -6739,7 +6780,14 @@ interface SetpieceState {
   plungeFoamMat: THREE.ShaderMaterial | null;
   thermalTextures: THREE.CanvasTexture[];
   pinwheels: Array<{ node: THREE.Group; rotor: THREE.Group; speed: number }>;
-  skyLanterns: Array<{ node: THREE.Mesh; baseY: number; phase: number; amp: number }>;
+  skyLanternBatch: {
+    mesh: THREE.InstancedMesh;
+    items: Array<{ x: number; baseY: number; z: number; scale: number; phase: number; amp: number }>;
+  } | null;
+  orreryBatch: {
+    mesh: THREE.InstancedMesh;
+    items: Array<{ x: number; y: number; z: number; scale: number; speed: number }>;
+  } | null;
   windRibbons: Array<{ tex: THREE.CanvasTexture; scrollX: number; scrollY: number }>;
   torchFlameBatch: {
     mesh: THREE.InstancedMesh;
@@ -6815,7 +6863,8 @@ function buildWildlifeAndSetpieces(
     plungeFoamMat: null,
     thermalTextures: [],
     pinwheels: [],
-    skyLanterns: [],
+    skyLanternBatch: null,
+    orreryBatch: null,
     windRibbons: [],
     torchFlameBatch: null,
     castleBannerBatch: null,
@@ -7877,9 +7926,11 @@ export function updateWorldFoliage(
   }
   const pu = handles.playerUniform?.value;
   if (Array.isArray(handles.swayingVines)) {
+    const vineCullX = pu && pu.x > -500 ? pu.x : null;
     for (let i = 0; i < handles.swayingVines.length; i++) {
       const vine = handles.swayingVines[i];
       if (!vine) continue;
+      if (vineCullX !== null && Math.abs(vine.position.x - vineCullX) > 22.0) continue;
       const ud = vine.userData || {};
       const phase = ud.swayPhase || 0;
       const amp = ud.swayAmp || 0.032;
@@ -7944,8 +7995,10 @@ function stepSetpieces(
     if (isNear) w.node.rotation.z = -time * w.speed;
   }
   // Bobbing water-gap lilypads (vertical bob only — never rotate instanced group around world origin!)
+  const lilyCullDist = Math.max(22.0, baseCull + 6.0);
   for (let i = 0; i < setpieces.lilypads.length; i++) {
     const p = setpieces.lilypads[i];
+    if (focusX !== null && Math.abs(p.node.position.x - focusX) > lilyCullDist) continue;
     p.node.position.y = p.baseY + Math.sin(time * 2.4 + p.phase) * 0.014;
   }
   // Fluttering valley butterflies (lemniscate flight path; skip off-screen mixer skinning for lower CPU!)
@@ -8026,9 +8079,35 @@ function stepSetpieces(
     pw.node.visible = isNear;
     if (isNear) pw.rotor.rotation.z = -time * pw.speed;
   }
-  for (let i = 0; i < setpieces.skyLanterns.length; i++) {
-    const ln = setpieces.skyLanterns[i];
-    ln.node.position.y = ln.baseY + Math.sin(time * 1.15 + ln.phase) * ln.amp;
+  if (setpieces.skyLanternBatch) {
+    const { mesh, items } = setpieces.skyLanternBatch;
+    let dirty = false;
+    for (let i = 0; i < items.length; i++) {
+      const ln = items[i];
+      if (focusX !== null && Math.abs(ln.x - focusX) > wheelCullDist) continue;
+      _spMat.compose(
+        _spPos.set(ln.x, ln.baseY + Math.sin(time * 1.15 + ln.phase) * ln.amp, ln.z),
+        _spQuat.identity(),
+        _spScale.setScalar(ln.scale),
+      );
+      mesh.setMatrixAt(i, _spMat);
+      dirty = true;
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  }
+  if (setpieces.orreryBatch) {
+    const { mesh, items } = setpieces.orreryBatch;
+    let dirty = false;
+    for (let i = 0; i < items.length; i++) {
+      const or = items[i];
+      if (focusX !== null && Math.abs(or.x - focusX) > wheelCullDist) continue;
+      _spEuler.set(0, 0, -time * or.speed);
+      _spQuat.setFromEuler(_spEuler);
+      _spMat.compose(_spPos.set(or.x, or.y, or.z), _spQuat, _spScale.setScalar(or.scale));
+      mesh.setMatrixAt(i, _spMat);
+      dirty = true;
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
   }
   for (let i = 0; i < setpieces.windRibbons.length; i++) {
     const wr = setpieces.windRibbons[i];
@@ -11247,20 +11326,31 @@ export async function buildSandboxWorld(
     if (models.sky_lantern_kite) {
       const lanternProtoMesh = models.sky_lantern_kite.children[0] as THREE.Mesh;
       const lanternSlots = 6;
+      const lanternsInst = new THREE.InstancedMesh(
+        lanternProtoMesh.geometry,
+        lanternProtoMesh.material,
+        lanternSlots,
+      );
+      lanternsInst.name = 'SkyLanternKites';
+      lanternsInst.castShadow = false;
+      lanternsInst.receiveShadow = false;
+      lanternsInst.userData.excludeFromAO = true;
+      const lanternItems: Array<{ x: number; baseY: number; z: number; scale: number; phase: number; amp: number }> = [];
       for (let li = 0; li < lanternSlots; li++) {
         const lx = 4.2 + li * (Math.max(12, worldW3d - 8) / Math.max(1, lanternSlots - 1)) + (hashUnit(4603, li, 1) - 0.5) * 1.4;
         const ly = 2.35 + hashUnit(4603, li, 2) * 1.25;
         const lz = -3.4 - hashUnit(4603, li, 3) * 2.8;
         const sc = 0.78 + hashUnit(4603, li, 4) * 0.34;
-        const lMesh = new THREE.Mesh(lanternProtoMesh.geometry, lanternProtoMesh.material);
-        lMesh.name = `SkyLanternKite_${li}`;
-        lMesh.position.set(lx, ly, lz);
-        lMesh.scale.setScalar(sc);
-        lMesh.userData.excludeFromAO = true;
-        setpieceGroup.add(lMesh);
-        setpieces.skyLanterns.push({ node: lMesh, baseY: ly, phase: li * 1.37, amp: 0.22 + hashUnit(4603, li, 5) * 0.14 });
+        _spMat.compose(_spPos.set(lx, ly, lz), _spQuat.identity(), _spScale.setScalar(sc));
+        lanternsInst.setMatrixAt(li, _spMat);
+        lanternItems.push({ x: lx, baseY: ly, z: lz, scale: sc, phase: li * 1.37, amp: 0.22 + hashUnit(4603, li, 5) * 0.14 });
       }
-      disposables.push(lanternProtoMesh.geometry, lanternProtoMesh.material as THREE.Material);
+      lanternsInst.instanceMatrix.needsUpdate = true;
+      lanternsInst.computeBoundingSphere();
+      if (lanternsInst.boundingSphere) lanternsInst.boundingSphere.radius += 1.0;
+      setpieceGroup.add(lanternsInst);
+      setpieces.skyLanternBatch = { mesh: lanternsInst, items: lanternItems };
+      disposables.push(lanternsInst, lanternProtoMesh.geometry, lanternProtoMesh.material as THREE.Material);
     }
   }
 
@@ -11355,32 +11445,32 @@ export async function buildSandboxWorld(
     }
   }
 
-  // World 7 Starlight Whimsy animated rotating brass armillary orrery rings (1-instance InstancedMesh -> 0 new WebGLPrograms!)
+  // World 7 Starlight Whimsy batched rotating brass armillary orrery rings (1 InstancedMesh -> 0 new WebGLPrograms!)
   if (isWhimsyBiome && whimsyOrreryProto && whimsyOrreryAnchors.length > 0) {
-    const idMat = new THREE.Matrix4();
+    const orreryInst = new THREE.InstancedMesh(
+      whimsyOrreryProto.geometry,
+      whimsyOrreryProto.material,
+      whimsyOrreryAnchors.length,
+    );
+    orreryInst.name = 'WhimsyOrreries';
+    orreryInst.castShadow = false;
+    orreryInst.receiveShadow = false;
+    orreryInst.userData.excludeFromAO = true;
+    const orreryItems: Array<{ x: number; y: number; z: number; scale: number; speed: number }> = [];
     for (let oi = 0; oi < whimsyOrreryAnchors.length; oi++) {
       const a = whimsyOrreryAnchors[oi];
-      const node = new THREE.Group();
-      node.name = `WhimsyOrrery_${oi}`;
-      node.position.set(a.x, a.y, a.z);
-      node.scale.setScalar(a.scale);
-      const rotor = new THREE.Group();
-      const inst = new THREE.InstancedMesh(whimsyOrreryProto.geometry, whimsyOrreryProto.material, 1);
-      inst.setMatrixAt(0, idMat);
-      inst.setColorAt(0, _whiteColor);
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      inst.computeBoundingSphere();
-      inst.castShadow = false;
-      inst.receiveShadow = false;
-      inst.userData.excludeFromAO = true;
-      rotor.add(inst);
-      node.add(rotor);
-      setpieceGroup.add(node);
-      disposables.push(inst);
-      setpieces.pinwheels.push({ node, rotor, speed: 0.42 + (oi % 2) * 0.18 });
+      _spMat.compose(_spPos.set(a.x, a.y, a.z), _spQuat.identity(), _spScale.setScalar(a.scale));
+      orreryInst.setMatrixAt(oi, _spMat);
+      orreryInst.setColorAt(oi, _whiteColor);
+      orreryItems.push({ x: a.x, y: a.y, z: a.z, scale: a.scale, speed: 0.42 + (oi % 2) * 0.18 });
     }
-    disposables.push(whimsyOrreryProto.geometry, whimsyOrreryProto.material);
+    orreryInst.instanceMatrix.needsUpdate = true;
+    if (orreryInst.instanceColor) orreryInst.instanceColor.needsUpdate = true;
+    orreryInst.computeBoundingSphere();
+    if (orreryInst.boundingSphere) orreryInst.boundingSphere.radius += 1.5;
+    setpieceGroup.add(orreryInst);
+    setpieces.orreryBatch = { mesh: orreryInst, items: orreryItems };
+    disposables.push(orreryInst, whimsyOrreryProto.geometry, whimsyOrreryProto.material);
   }
 
   // Freeze static world matrices once at build time to eliminate per-frame matrixAutoUpdate traversal cost
@@ -11398,7 +11488,8 @@ export async function buildSandboxWorld(
   for (let i = 0; i < setpieces.lilypads.length; i++) markDynamicSubtree(setpieces.lilypads[i].node);
   for (let i = 0; i < setpieces.butterflies.length; i++) markDynamicSubtree(setpieces.butterflies[i]);
   for (let i = 0; i < setpieces.pinwheels.length; i++) markDynamicSubtree(setpieces.pinwheels[i].node);
-  for (let i = 0; i < setpieces.skyLanterns.length; i++) markDynamicSubtree(setpieces.skyLanterns[i].node);
+  if (setpieces.skyLanternBatch) markDynamicSubtree(setpieces.skyLanternBatch.mesh);
+  if (setpieces.orreryBatch) markDynamicSubtree(setpieces.orreryBatch.mesh);
   worldGroup.updateMatrixWorld(true);
   worldGroup.traverse((obj) => {
     if (!dynamicNodes.has(obj)) {

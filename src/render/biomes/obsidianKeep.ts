@@ -95,9 +95,9 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   const parts: THREE.BufferGeometry[] = [];
   const bayHalfW = 4.0;
 
-  // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (tall enough for /editor/ Split view!)
-  const backWall = new THREE.BoxGeometry(bayHalfW * 2, 15.0, 0.55);
-  backWall.translate(0, 5.3, -2.0);
+  // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (meets vault cornice with 0.25m overlap)
+  const backWall = new THREE.BoxGeometry(bayHalfW * 2, 9.0, 0.55);
+  backWall.translate(0, 2.30, -2.0);
   parts.push(paintVertexGradient(backWall, 0x364262, 0x5c6d94));
   backWall.dispose();
 

@@ -671,13 +671,13 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
 
     const topFlange = new THREE.Mesh(flangeGeo, trimMat);
     topFlange.position.set(centerPos.x, centerPos.y + h3 * 0.36, centerPos.z);
-    topFlange.castShadow = true;
+    topFlange.castShadow = false;
     topFlange.receiveShadow = true;
     spGroup.add(topFlange);
 
     const botFlange = new THREE.Mesh(flangeGeo, trimMat);
     botFlange.position.set(centerPos.x, centerPos.y - h3 * 0.36, centerPos.z);
-    botFlange.castShadow = true;
+    botFlange.castShadow = false;
     botFlange.receiveShadow = true;
     spGroup.add(botFlange);
 
@@ -714,7 +714,7 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
       const cx = centerPos.x + sideSign * chainSpanX;
       const collar = new THREE.Mesh(collarGeo, trimMat);
       collar.position.set(cx, topY + 0.025, centerPos.z);
-      collar.castShadow = true;
+      collar.castShadow = false;
       spGroup.add(collar);
       for (let l = 0; l < linksPerChain; l++) {
         dummy.position.set(cx, topY + 0.07 + l * linkStep, centerPos.z);
@@ -937,7 +937,7 @@ export function spawnAxeTraps(ctx, axesRaw) {
     const bracket = new THREE.Mesh(crestGeo, crestMat);
     bracket.name = 'AxeMountingBracket';
     bracket.position.copy(pivotPos);
-    bracket.castShadow = true;
+    bracket.castShadow = false;
     bracket.receiveShadow = true;
     ctx.group.add(bracket);
 
@@ -1075,7 +1075,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
     const sawBed = new THREE.Mesh(bedGeo, sawBedMat);
     sawBed.name = 'SawTrackSlot';
     sawBed.position.set(trackMidX, groundY, SAW_Z);
-    sawBed.castShadow = true;
+    sawBed.castShadow = false;
     sawBed.receiveShadow = true;
     ctx.group.add(sawBed);
 

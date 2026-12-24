@@ -94,7 +94,7 @@ function buildSculptedLeafCluster(
   seed: number,
   bottomScale = 0.68,
 ): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(radius, 12, 8);
+  const geo = new THREE.SphereGeometry(radius, 9, 6);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -115,7 +115,7 @@ function buildSculptedLeafCluster(
 }
 
 function buildLeafPadBlade(w: number, len: number, droop: number): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.5, 8, 6);
+  const geo = new THREE.SphereGeometry(0.5, 5, 3);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -134,13 +134,17 @@ function buildLeafPadBlade(w: number, len: number, droop: number): THREE.BufferG
   return geo;
 }
 
-function makeBarkMat(textures: CanopyTextureSet, windUniform: { value: number }): THREE.ShaderMaterial {
+function makeBarkMat(
+  textures: CanopyTextureSet,
+  windUniform: { value: number },
+  useNormal = true,
+): THREE.ShaderMaterial {
   return createBackdropClayMaterial({
     mode: 'tree',
     color: '#FFFFFF',
     map: textures.canopyBarkAlbedo || null,
-    normalMap: textures.canopyBarkNormal || null,
-    normalScale: 0.78,
+    normalMap: useNormal ? textures.canopyBarkNormal || null : null,
+    normalScale: useNormal ? 0.78 : 0,
     wrap: 0.44,
     shadowTint: '#4A6E4E',
     shadowTintStrength: 0.16,
@@ -155,13 +159,17 @@ function makeBarkMat(textures: CanopyTextureSet, windUniform: { value: number })
   });
 }
 
-function makeLeafCrownMat(textures: CanopyTextureSet, windUniform: { value: number }): THREE.ShaderMaterial {
+function makeLeafCrownMat(
+  textures: CanopyTextureSet,
+  windUniform: { value: number },
+  useNormal = true,
+): THREE.ShaderMaterial {
   return createBackdropClayMaterial({
     mode: 'tree',
     color: '#FFFFFF',
     map: textures.canopyLeafAlbedo || null,
-    normalMap: textures.canopyLeafNormal || null,
-    normalScale: 0.72,
+    normalMap: useNormal ? textures.canopyLeafNormal || null : null,
+    normalScale: useNormal ? 0.72 : 0,
     wrap: 0.46,
     shadowTint: '#367A44',
     shadowTintStrength: 0.16,
@@ -256,7 +264,7 @@ export function buildCanopyArchTreeProto(
     b.dispose();
   }
 
-  const barkMesh = new THREE.Mesh(mergeSafe(barkParts), makeBarkMat(textures, windUniform));
+  const barkMesh = new THREE.Mesh(mergeSafe(barkParts), makeBarkMat(textures, windUniform, false));
   barkMesh.name = 'CanopyArchBark';
   barkMesh.castShadow = false;
   barkMesh.receiveShadow = false;
@@ -399,7 +407,7 @@ export function buildCanopyArchTreeProto(
     }
   }
 
-  const leafMesh = new THREE.Mesh(mergeSafe(leafParts), makeLeafCrownMat(textures, windUniform));
+  const leafMesh = new THREE.Mesh(mergeSafe(leafParts), makeLeafCrownMat(textures, windUniform, false));
   leafMesh.name = 'CanopyArchLeaves';
   leafMesh.castShadow = false;
   leafMesh.receiveShadow = false;
@@ -436,7 +444,7 @@ export function buildCanopyOverstoryBoughProto(
   barkParts.push(paintVertexGradient(limb, 0x4b3220, 0x7c5636, 0x58a83c, 0.30));
   limb.dispose();
 
-  const barkMesh = new THREE.Mesh(mergeSafe(barkParts), makeBarkMat(textures, windUniform));
+  const barkMesh = new THREE.Mesh(mergeSafe(barkParts), makeBarkMat(textures, windUniform, false));
   barkMesh.name = 'OverstoryLimb';
   group.add(barkMesh);
 
@@ -492,7 +500,7 @@ export function buildCanopyOverstoryBoughProto(
     }
   }
 
-  const leafMesh = new THREE.Mesh(mergeSafe(leafParts), makeLeafCrownMat(textures, windUniform));
+  const leafMesh = new THREE.Mesh(mergeSafe(leafParts), makeLeafCrownMat(textures, windUniform, false));
   leafMesh.name = 'OverstoryLeaves';
   group.add(leafMesh);
   return group;
@@ -503,7 +511,7 @@ export function buildCanopyOverstoryBoughProto(
  * down over floor & terrace lips in 3D relief. Smooth normals baked before un-indexing.
  */
 export function buildCanopyRimLeafPetalGeo(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.5, 10, 8);
+  const geo = new THREE.SphereGeometry(0.5, 6, 5);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -720,8 +728,8 @@ export function buildCanopyUnderstoryRidgeProto(textures: CanopyTextureSet): THR
     mode: 'mountain',
     color: '#FFFFFF',
     map: textures.feltWoolAlbedo || null,
-    normalMap: textures.feltWoolNormal || null,
-    normalScale: 0.40,
+    normalMap: null,
+    normalScale: 0,
     wrap: 0.48,
     shadowTint: '#5E8E5A',
     shadowTintStrength: 0.24,
@@ -851,8 +859,8 @@ export function buildCanopyDistantGroveProto(textures: CanopyTextureSet): THREE.
     mode: 'mountain',
     color: '#FFFFFF',
     map: textures.feltWoolAlbedo || null,
-    normalMap: textures.feltWoolNormal || null,
-    normalScale: 0.42,
+    normalMap: null,
+    normalScale: 0,
     wrap: 0.48,
     shadowTint: '#84B07A',
     shadowTintStrength: 0.24,
@@ -1156,7 +1164,7 @@ export function buildCanopyForegroundFernProto(windUniform: { value: number }): 
   parts.push(paintVertexGradient(crown, 0x246a22, 0x56b43c));
   crown.dispose();
 
-  const buildUprightFernFrondGeo = (len: number, width: number, archX: number, archZ: number, segs = 8): THREE.BufferGeometry => {
+  const buildUprightFernFrondGeo = (len: number, width: number, archX: number, archZ: number, segs = 5): THREE.BufferGeometry => {
     const frondParts: THREE.BufferGeometry[] = [];
     // Tapered central rachis growing upward along +Y
     const spine = new THREE.BoxGeometry(width * 0.11, len, 0.022, 1, segs, 1);
@@ -1170,8 +1178,8 @@ export function buildCanopyForegroundFernProto(windUniform: { value: number }): 
     frondParts.push(paintVertexGradient(spine, 0x226a22, 0x72ca3c));
     spine.dispose();
 
-    // 7 paired sculpted pinnae leaflets angled upward along the stem
-    const pairs = 7;
+    // 6 paired sculpted pinnae leaflets angled upward along the stem
+    const pairs = 6;
     for (let pi = 0; pi < pairs; pi++) {
       const t = 0.18 + (pi / pairs) * 0.74;
       const env = Math.sin(Math.pow(t, 0.68) * Math.PI);

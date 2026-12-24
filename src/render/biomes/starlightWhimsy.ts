@@ -100,7 +100,7 @@ function makeWhimsyClayMat(
 /**
  * 1. Cream-porcelain & lavender-indigo Crescent-Moon Celestial Observatory Spire (~5.8m tall).
  */
-export function buildWhimsyCrescentSpireProto(textures: WhimsyTextureSet): WhimsyProtoPair {
+export function buildWhimsyCrescentSpireProto(_textures: WhimsyTextureSet): WhimsyProtoPair {
   const parts: THREE.BufferGeometry[] = [];
 
   // Stepped cylindrical amethyst base
@@ -183,8 +183,8 @@ export function buildWhimsyCrescentSpireProto(textures: WhimsyTextureSet): Whims
   return {
     geometry: mergeSafe(parts),
     material: makeWhimsyClayMat({
-      normalMap: textures.whimsyCliffNormal || null,
-      normalScale: 0.26,
+      normalMap: null,
+      normalScale: 0,
       wrap: 0.62,
       shadowTint: '#362868',
       rimColor: '#FFF2C0',
@@ -242,11 +242,11 @@ export function buildWhimsyOrreryRingProto(): WhimsyProtoPair {
  * 3. Lush 3-cluster cotton-candy rosette dream tree matching concept art with coiled pastel swirls,
  *    golden star finial, flared twisted trunk & hanging crystal drops.
  */
-export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyProtoPair {
+export function buildWhimsyDreamTreeProto(_textures: WhimsyTextureSet): WhimsyProtoPair {
   const parts: THREE.BufferGeometry[] = [];
 
   // Flared pearl-plum twisted trunk with soft sculptural root toes
-  const trunk = new THREE.CylinderGeometry(0.13, 0.25, 1.50, 12, 6);
+  const trunk = new THREE.CylinderGeometry(0.13, 0.25, 1.50, 10, 4);
   const tp = trunk.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tp.count; i++) {
     const y = tp.getY(i) + 0.75;
@@ -275,7 +275,7 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
     [-0.36, 1.44, 0.02, 0.44, 0.34, 0.42, 0x7e4e98, 0xd8a0d8],
     [0.36, 1.46, -0.02, 0.42, 0.34, 0.40, 0x4c8ca0, 0x9ce2e8],
   ] as const) {
-    const skirt = new THREE.SphereGeometry(1.0, 11, 8);
+    const skirt = new THREE.SphereGeometry(1.0, 8, 6);
     skirt.scale(frx, fry, frz);
     skirt.translate(fx, fy, fz);
     parts.push(paintVertexGradient(skirt, cBot, cTop));
@@ -289,7 +289,7 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
     [0.00, 2.24, 0.04, 0.64, 0x48b8b6, 0xc2fcf4, 0.0],     // mint-starlight hero crown
   ];
   for (const [cx, cy, cz, cr, cBot, cTop, rotY] of clusters) {
-    const puff = new THREE.SphereGeometry(cr, 14, 10);
+    const puff = new THREE.SphereGeometry(cr, 10, 7);
     puff.scale(1.14, 0.90, 0.96);
     puff.translate(cx, cy, cz);
     parts.push(paintVertexGradient(puff, cBot, cTop));
@@ -297,7 +297,7 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
 
     // Flush coiled Archimedean frosting rosette hugging the front curve of each puff
     const rosPts: THREE.Vector3[] = [];
-    const rSteps = 34;
+    const rSteps = 22;
     const rTurns = 2.15;
     for (let s = 0; s <= rSteps; s++) {
       const u = s / rSteps;
@@ -310,13 +310,13 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
       rosPts.push(new THREE.Vector3(cx + lx, cy + ly, cz + domeZ * 0.92));
     }
     const rosCurve = new THREE.CatmullRomCurve3(rosPts);
-    const rosTube = new THREE.TubeGeometry(rosCurve, 38, cr * 0.145, 7, false);
+    const rosTube = new THREE.TubeGeometry(rosCurve, 22, cr * 0.145, 5, false);
     parts.push(paintVertexGradient(rosTube, cTop, 0xfff8e6));
     rosTube.dispose();
   }
 
   // Buttercream mini curl nestled between left & right rosettes
-  const centerBud = new THREE.SphereGeometry(0.28, 10, 8);
+  const centerBud = new THREE.SphereGeometry(0.28, 8, 6);
   centerBud.scale(1.16, 0.86, 0.92);
   centerBud.translate(0.0, 1.66, 0.34);
   parts.push(paintVertexGradient(centerBud, 0xe8b45c, 0xfff4c2));
@@ -358,8 +358,8 @@ export function buildWhimsyDreamTreeProto(textures: WhimsyTextureSet): WhimsyPro
   return {
     geometry: mergeSafe(parts),
     material: makeWhimsyClayMat({
-      normalMap: textures.whimsyCapNormal || null,
-      normalScale: 0.16,
+      normalMap: null,
+      normalScale: 0,
       wrap: 0.72,
       shadowTint: '#483476',
       rimColor: '#FFF6FA',
@@ -533,7 +533,7 @@ export function buildWhimsyStarLanternProto(): WhimsyProtoPair {
 /**
  * 5. Distant miniature floating amethyst-and-velvet dream sky-island.
  */
-export function buildWhimsyFloatingIsleProto(textures: WhimsyTextureSet): WhimsyProtoPair {
+export function buildWhimsyFloatingIsleProto(_textures: WhimsyTextureSet): WhimsyProtoPair {
   const parts: THREE.BufferGeometry[] = [];
 
   // Sculpted organic underbelly cluster (soft rounded amethyst rock massif + crystal keels instead of stark pyramid)
@@ -608,8 +608,8 @@ export function buildWhimsyFloatingIsleProto(textures: WhimsyTextureSet): Whimsy
   return {
     geometry: mergeSafe(parts),
     material: makeWhimsyClayMat({
-      normalMap: textures.whimsyCliffNormal || null,
-      normalScale: 0.32,
+      normalMap: null,
+      normalScale: 0,
       wrap: 0.62,
       shadowTint: '#2E2056',
       rimColor: '#FFE8B6',

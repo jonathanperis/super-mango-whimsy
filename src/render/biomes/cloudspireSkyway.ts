@@ -103,7 +103,7 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
   ];
   for (let i = 0; i < puffs.length; i++) {
     const [px, py, pz, rx, ry, rz] = puffs[i];
-    const g = new THREE.SphereGeometry(1, 14, 10);
+    const g = new THREE.SphereGeometry(1, 9, 6);
     g.scale(rx, ry, rz);
     g.translate(px, py, pz);
     parts.push(paintVertexGradient(g, 0xc4e0f4, 0xffffff));
@@ -112,8 +112,8 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
   const geometry = mergeSafe(parts);
   const material = makeSkyClayMat({
     map: textures.cloudTurfAlbedo || null,
-    normalMap: textures.cloudTurfNormal || null,
-    normalScale: 0.34,
+    normalMap: null,
+    normalScale: 0,
     wrap: 0.72,
     shadowTint: '#8EBFE6',
     rimColor: '#FFFDF4',
@@ -127,7 +127,7 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
  * 2. Miniature storybook sky-kingdom floating island: layered limestone & terracotta rock crags,
  *    multi-puff emerald canopy, tiny ivory temple columns, silver sky-waterfall & cloud cradles!
  */
-export function buildSkyIsleBgProto(textures: CloudspireTextureSet): CloudspireProtoPair {
+export function buildSkyIsleBgProto(_textures: CloudspireTextureSet): CloudspireProtoPair {
   const parts: THREE.BufferGeometry[] = [];
   // Main sculpted rock massif + 2 flanking rocky spurs (warm terracotta strata + cool limestone!)
   const rockSpecs: Array<[number, number, number, number, number, number, number, number]> = [
@@ -225,8 +225,8 @@ export function buildSkyIsleBgProto(textures: CloudspireTextureSet): CloudspireP
 
   const geometry = mergeSafe(parts);
   const material = makeSkyClayMat({
-    normalMap: textures.limestoneCliffNormal || null,
-    normalScale: 0.45,
+    normalMap: null,
+    normalScale: 0,
     shadowTint: '#72A2CE',
     rimColor: '#FFFBE0',
     bottomBounceColor: '#98D4F8',
