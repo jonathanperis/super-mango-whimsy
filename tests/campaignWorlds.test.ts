@@ -24,16 +24,18 @@ import { PhysicsWorld } from '../src/physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../src/physics/validator';
 
 describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
-  test('defines 7 canonical worlds and 11 unique campaign stages while leaving World 1 untouched', () => {
+  test('defines 7 canonical worlds and 35 unique campaign stages (7x5) while leaving World 1 untouched', () => {
     expect(CAMPAIGN_WORLDS.length).toBe(7);
     expect(CAMPAIGN_WORLDS.map((w) => w.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(ALL_CAMPAIGN_STAGES.length).toBe(11);
+    expect(CAMPAIGN_WORLDS.every((w) => w.phases.length === 5)).toBe(true);
+    expect(ALL_CAMPAIGN_STAGES.length).toBe(35);
 
     const ids = ALL_CAMPAIGN_STAGES.map((s) => s.id);
     const codes = ALL_CAMPAIGN_STAGES.map((s) => s.phaseCode);
-    expect(new Set(ids).size).toBe(11);
-    expect(new Set(codes).size).toBe(11);
-    expect(codes).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1', '7-1']);
+    expect(new Set(ids).size).toBe(35);
+    expect(new Set(codes).size).toBe(35);
+    const expectedCodes = [1, 2, 3, 4, 5, 6, 7].flatMap((w) => [1, 2, 3, 4, 5].map((p) => `${w}-${p}`));
+    expect(codes).toEqual(expectedCodes);
 
     expect(WORLD_1_PHASES.length).toBe(5);
     expect(getNextWorld1Phase('00_sandbox_01')).toBeNull();
@@ -110,7 +112,7 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
     expect(getWorldNumberForLevel({ ...WORLD7_PHASE_1, world: undefined })).toBe(7);
   });
 
-  test('chains getNextCampaignStage linearly from 1-1 through 7-1 -> null', () => {
+  test('chains getNextCampaignStage linearly from 1-1 through 7-5 -> null', () => {
     const chain: string[] = [];
     let cur = ALL_CAMPAIGN_STAGES[0];
     while (cur) {
@@ -119,13 +121,14 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
       if (!next) break;
       cur = next;
     }
-    expect(chain).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '3-1', '4-1', '5-1', '6-1', '7-1']);
-    expect(getNextCampaignStage('w7_p1')).toBeNull();
-    expect(getNextCampaignStage('7-1')).toBeNull();
+    const expectedCodes = [1, 2, 3, 4, 5, 6, 7].flatMap((w) => [1, 2, 3, 4, 5].map((p) => `${w}-${p}`));
+    expect(chain).toEqual(expectedCodes);
+    expect(getNextCampaignStage('w7_p5')).toBeNull();
+    expect(getNextCampaignStage('7-5')).toBeNull();
     expect(getNextCampaignStage('unknown')).toBeNull();
   });
 
-  test('validates all 11 campaign stages with zero critical errors, soft-lock pockets, or physics issues', () => {
+  test('validates all 35 campaign stages with zero critical errors, soft-lock pockets, or physics issues', () => {
     for (const stage of ALL_CAMPAIGN_STAGES) {
       const store = new EditorStore(stage);
       const errors = store.validation.issues.filter((i) => i.severity === 'error');
@@ -174,15 +177,8 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
     audio.dispose();
   });
 
-  test('keeps Worlds 2–7 free of platform overlaps, buried saws, and axe-arch/collectible/gap collisions', () => {
-    const showcaseStages = [
-      WORLD2_PHASE_1,
-      WORLD3_PHASE_1,
-      WORLD4_PHASE_1,
-      WORLD5_PHASE_1,
-      WORLD6_PHASE_1,
-      WORLD7_PHASE_1,
-    ];
+  test('keeps all 30 Worlds 2–7 stages free of platform overlaps, buried saws, and axe-arch/collectible/gap collisions', () => {
+    const showcaseStages = ALL_CAMPAIGN_STAGES.filter((s) => (s.world ?? 1) >= 2);
     for (const stage of showcaseStages) {
       const label = stage.phaseCode || stage.id;
       const plats = stage.platforms || [];

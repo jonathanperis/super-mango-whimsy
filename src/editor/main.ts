@@ -42,6 +42,7 @@ import {
   normalizeCoursePack,
   type CoursePack,
 } from '../level/packCodec';
+import { findCampaignStage } from '../level/worlds';
 import { FLOOR_Y, TILE_SIZE, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
 import { BlueprintCanvas } from './canvas2d';
@@ -210,6 +211,10 @@ function resolveTemplateById(idOrKey: string): LevelData | null {
   }
   if (KNOWN_WORLD1_KEYS.has(norm)) {
     return createRemixCopy(cloneWorld1Phase(norm));
+  }
+  const campaignMatch = findCampaignStage(norm);
+  if (campaignMatch) {
+    return createRemixCopy(cloneLevelData(campaignMatch));
   }
   return null;
 }

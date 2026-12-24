@@ -8,6 +8,12 @@
 import { BIOME_THEMES, resolveLevelBiomeId, type BiomeId } from '../themes/registry';
 import type { LevelData, LevelPhysicsOverrides } from './types';
 import { WORLD1_PHASE_1, WORLD_1_META, WORLD_1_PHASES } from './world1';
+import { WORLD2_EXTRA_PHASES } from './phases/world2';
+import { WORLD3_EXTRA_PHASES } from './phases/world3';
+import { WORLD4_EXTRA_PHASES } from './phases/world4';
+import { WORLD5_EXTRA_PHASES } from './phases/world5';
+import { WORLD6_EXTRA_PHASES } from './phases/world6';
+import { WORLD7_EXTRA_PHASES } from './phases/world7';
 
 export const DEFAULT_CAMPAIGN_PHYSICS: LevelPhysicsOverrides = {
   walk_max_speed: -1.0,
@@ -778,9 +784,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'canopy_glade',
     name: 'Canopy Glade',
     shortName: BIOME_THEMES.canopy_glade.shortLabel,
-    subtitle: '1 Showcase Phase · Sun-Dappled Overstory',
+    subtitle: '5 Phases · Sun-Dappled Overstory',
     accentColor: BIOME_THEMES.canopy_glade.accentSwatch,
-    phases: [WORLD2_PHASE_1],
+    phases: [WORLD2_PHASE_1, ...WORLD2_EXTRA_PHASES],
     aliases: ['canopy_glade', 'canopy_glade_hollow', 'custom_canopy_glade_hollow'],
   },
   {
@@ -789,9 +795,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'magma_basalt',
     name: 'Magma Basalt Depths',
     shortName: BIOME_THEMES.magma_basalt.shortLabel,
-    subtitle: '1 Showcase Phase · Molten Basalt Caldera',
+    subtitle: '5 Phases · Molten Basalt Caldera',
     accentColor: BIOME_THEMES.magma_basalt.accentSwatch,
-    phases: [WORLD3_PHASE_1],
+    phases: [WORLD3_PHASE_1, ...WORLD3_EXTRA_PHASES],
     aliases: ['magma_basalt', 'magma_basalt_caldera', 'custom_magma_basalt_caldera'],
   },
   {
@@ -800,9 +806,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'cloudspire_skyway',
     name: 'Cloudspire Skyway',
     shortName: BIOME_THEMES.cloudspire_skyway.shortLabel,
-    subtitle: '1 Showcase Phase · Cumulus Sky Islands',
+    subtitle: '5 Phases · Cumulus Sky Islands',
     accentColor: BIOME_THEMES.cloudspire_skyway.accentSwatch,
-    phases: [WORLD4_PHASE_1],
+    phases: [WORLD4_PHASE_1, ...WORLD4_EXTRA_PHASES],
     aliases: ['cloudspire_skyway', 'cloudspire_skyway_heights', 'custom_cloudspire_skyway_heights'],
   },
   {
@@ -811,9 +817,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'obsidian_keep',
     name: 'Obsidian Keep',
     shortName: BIOME_THEMES.obsidian_keep.shortLabel,
-    subtitle: '1 Showcase Phase · Vaulted Gothic Fortress',
+    subtitle: '5 Phases · Vaulted Gothic Fortress',
     accentColor: BIOME_THEMES.obsidian_keep.accentSwatch,
-    phases: [WORLD5_PHASE_1],
+    phases: [WORLD5_PHASE_1, ...WORLD5_EXTRA_PHASES],
     aliases: ['obsidian_keep', 'obsidian_keep_citadel', 'custom_obsidian_keep_citadel'],
   },
   {
@@ -822,9 +828,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'frostbite_glacier',
     name: 'Frostbite Glacier',
     shortName: BIOME_THEMES.frostbite_glacier.shortLabel,
-    subtitle: '1 Showcase Phase · Aurora Ice Peaks',
+    subtitle: '5 Phases · Aurora Ice Peaks',
     accentColor: BIOME_THEMES.frostbite_glacier.accentSwatch,
-    phases: [WORLD6_PHASE_1],
+    phases: [WORLD6_PHASE_1, ...WORLD6_EXTRA_PHASES],
     aliases: ['frostbite_glacier', 'frostbite_glacier_peaks', 'custom_frostbite_glacier_peaks'],
   },
   {
@@ -833,9 +839,9 @@ export const CAMPAIGN_WORLDS: readonly CampaignWorldMeta[] = [
     biome: 'starlight_whimsy',
     name: 'Starlight Whimsy',
     shortName: BIOME_THEMES.starlight_whimsy.shortLabel,
-    subtitle: '1 Finale Phase · Celestial Dreamspire',
+    subtitle: '5 Phases · Celestial Dreamspire',
     accentColor: BIOME_THEMES.starlight_whimsy.accentSwatch,
-    phases: [WORLD7_PHASE_1],
+    phases: [WORLD7_PHASE_1, ...WORLD7_EXTRA_PHASES],
     aliases: ['starlight_whimsy', 'starlight_dreamspire', 'custom_starlight_dreamspire', 'whimsy'],
   },
 ];
@@ -921,7 +927,7 @@ export function resolveCampaignBootStage(
   return { level: WORLD1_PHASE_1, matched: false };
 }
 
-/** Return the next stage across the canonical 1–7 campaign chain, or `null` after `7-1`. */
+/** Return the next stage across the canonical 1–7 (35-stage) campaign chain, or `null` after `7-5`. */
 export function getNextCampaignStage(currentId: string): LevelData | null {
   const idx = ALL_CAMPAIGN_STAGES.findIndex((p) => p.id === currentId || p.phaseCode === currentId);
   if (idx < 0 || idx + 1 >= ALL_CAMPAIGN_STAGES.length) return null;

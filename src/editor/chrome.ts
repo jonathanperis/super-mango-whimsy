@@ -37,6 +37,7 @@ import {
 } from '../level/packCodec';
 import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
+import { ALL_CAMPAIGN_STAGES } from '../level/worlds';
 import {
   ARCHITECTURAL_PREFABS,
   ENTITY_CATALOG,
@@ -440,6 +441,7 @@ export class StudioChrome {
   private _viewMode: StudioViewMode = 'split';
   private _leftTab: 'assets' | 'prefabs' | 'outline' | 'layers' | 'stats' = 'assets';
   private _libraryTab: 'saved' | 'packs' | 'workshop' | 'starters' | 'world1' = 'saved';
+  private _libraryWorldFilter = 0;
   private _workshopSort: SteamWorkshopSort = 'trending';
   private _workshopBiome = 'all';
   private _workshopSearch = '';
@@ -3419,7 +3421,7 @@ export class StudioChrome {
       { id: 'packs' as const, label: 'Course Packs' },
       { id: 'workshop' as const, label: 'Workshop' },
       { id: 'starters' as const, label: 'Starter Templates' },
-      { id: 'world1' as const, label: 'World 1 Remixes' },
+      { id: 'world1' as const, label: 'Worlds 1–7 (35)' },
     ]) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -3491,12 +3493,36 @@ export class StudioChrome {
         );
       }
     } else {
-      for (const phase of listWorld1Templates()) {
+      const filterBar = document.createElement('div');
+      filterBar.className = 'smw-workshop-sorts';
+      filterBar.style.marginBottom = '10px';
+      for (const w of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const fb = document.createElement('button');
+        fb.type = 'button';
+        fb.className = `smw-btn smw-btn-xs${this._libraryWorldFilter === w ? ' smw-btn-amber' : ''}`;
+        fb.textContent = w === 0 ? 'All (35)' : `W${w}`;
+        fb.setAttribute('data-testid', `lib-world-filter-${w}`);
+        fb.addEventListener('click', () => {
+          this._actions.onUiClick?.();
+          this._libraryWorldFilter = w;
+          this._renderLibraryModal();
+        });
+        filterBar.appendChild(fb);
+      }
+      body.appendChild(filterBar);
+
+      const sourceList =
+        this._libraryWorldFilter === 1
+          ? listWorld1Templates()
+          : this._libraryWorldFilter === 0
+            ? ALL_CAMPAIGN_STAGES
+            : ALL_CAMPAIGN_STAGES.filter((st) => (st.world ?? 1) === this._libraryWorldFilter);
+      for (const phase of sourceList) {
         grid.appendChild(
           this._buildTemplateCard(
             phase.phaseCode ?? phase.id,
             phase.name,
-            phase.phaseCode ?? '1-?',
+            phase.phaseCode ?? '?-?',
             phase.defaultLighting ?? 'sunny',
             phase.description,
             phase,
