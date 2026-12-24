@@ -354,10 +354,12 @@ select:focus-visible,
 
 .hud-pill.hurt {
   animation: hudShake 0.34s ease;
-  border-color: #ffd6da;
-  background: linear-gradient(180deg, #ff7c89 0%, #e03449 100%);
-  color: #ffffff;
-  text-shadow: 0 1.5px 0 rgba(102, 12, 24, 0.65);
+  border-color: #e03449;
+  background: linear-gradient(180deg, #fff1f2 0%, #ffd5da 100%);
+  box-shadow: 0 4px 0 rgba(162, 22, 42, 0.56), 0 0 16px rgba(224, 52, 73, 0.52),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -2px 0 rgba(224, 52, 73, 0.25);
+  color: #8f1426;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .hud-value.bump,
@@ -539,6 +541,10 @@ select:focus-visible,
   color: #f8fafc;
   box-shadow: 0 2px 0 rgba(15, 23, 42, 0.45);
   white-space: nowrap;
+}
+
+.hud-trigger-badge.hidden {
+  display: none;
 }
 
 .hud-trigger-badge.is-met {
@@ -2679,16 +2685,19 @@ kbd.kbd-ico {
   }
 
   .hud-wonder-strip {
-    top: calc(max(10px, env(safe-area-inset-top)) + 40px);
-    gap: 4px;
+    top: calc(max(10px, env(safe-area-inset-top)) + 39px);
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: max-content;
+    gap: 4px 6px;
   }
 
   .hud-wonder-row {
-    gap: 5px;
+    display: contents;
   }
 
   .hud-progress-ribbon {
-    width: 152px;
+    width: 116px;
     padding: 2px 6px;
   }
 
@@ -2707,33 +2716,43 @@ kbd.kbd-ico {
   }
 
   .hud-wonder-pill {
-    padding: 3px 8px;
-    gap: 4px;
+    padding: 2.5px 7px;
+    gap: 3.5px;
     border-width: 2px;
   }
 
   .wonder-slot {
-    width: 19px;
-    height: 19px;
-    font-size: 11px;
+    width: 17px;
+    height: 17px;
+    font-size: 10px;
     border-width: 1.5px;
   }
 
   .wonder-seed-slot {
-    width: 21px;
-    height: 21px;
-    font-size: 12px;
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
   }
 
-  .wonder-active-badge,
-  .hud-checkpoint-badge {
-    padding: 3px 9px;
-    font-size: 11px;
+  .wonder-active-badge {
+    padding: 2.5px 8px;
+    gap: 3px;
+    font-size: 10.5px;
     border-width: 2px;
   }
 
+  .hud-checkpoint-badge {
+    display: none;
+  }
+
+  .hud-trigger-badge {
+    padding: 2px 7px;
+    font-size: 10px;
+    border-width: 1.5px;
+  }
+
   .title-badge {
-    top: calc(max(10px, env(safe-area-inset-top)) + 94px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 74px);
     gap: 5px;
   }
 
@@ -2830,6 +2849,24 @@ kbd.kbd-ico {
   }
 }
 
+@media (max-width: 400px) {
+  .hud-pill {
+    padding: 3.5px 7.5px;
+    gap: 4px;
+    font-size: 12.5px;
+  }
+
+  .phase-pill-btn {
+    padding: 3px 5.5px;
+  }
+
+  .hud-action-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+  }
+}
+
 /* Landscape Mobile Phones (e.g. 844x390): compact HUD, zero modal/drawer overflow */
 @media (max-height: 500px) {
   #hud-root {
@@ -2871,16 +2908,19 @@ kbd.kbd-ico {
   }
 
   .hud-wonder-strip {
-    top: calc(max(8px, env(safe-area-inset-top)) + 42px);
-    gap: 3px;
-  }
-
-  .hud-wonder-row {
+    top: calc(max(8px, env(safe-area-inset-top)) + 43px);
+    flex-direction: row;
+    flex-wrap: nowrap;
+    width: max-content;
     gap: 6px;
   }
 
+  .hud-wonder-row {
+    display: contents;
+  }
+
   .hud-progress-ribbon {
-    width: 152px;
+    width: 138px;
     padding: 1.5px 6px;
   }
 
@@ -2924,7 +2964,7 @@ kbd.kbd-ico {
   }
 
   .title-badge {
-    top: calc(max(8px, env(safe-area-inset-top)) + 88px);
+    top: calc(max(8px, env(safe-area-inset-top)) + 74px);
     gap: 4px;
   }
 

@@ -271,6 +271,7 @@ export class HudUI {
   private _minimalHud: boolean;
   private _toastTimer: ReturnType<typeof setTimeout> | null = null;
   private _hintFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private _hurtFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private _scoreRafId: number | null = null;
   private _hearts = 3;
   private _maxHearts = 3;
@@ -3027,6 +3028,7 @@ export class HudUI {
       const nextHearts = Math.max(0, Math.min(this._maxHearts, hearts));
       if (nextHearts !== prevHearts || maxHeartsChanged) {
         const gained = nextHearts > prevHearts;
+        if (gained) this._clearHurtFlash();
         this._hearts = nextHearts;
         for (let i = 0; i < this._heartImgs.length; i++) {
           const img = this._heartImgs[i];
@@ -3133,11 +3135,25 @@ export class HudUI {
     }
   }
 
+  private _clearHurtFlash(): void {
+    if (this._hurtFlashTimer !== null) {
+      clearTimeout(this._hurtFlashTimer);
+      this._hurtFlashTimer = null;
+    }
+    this._leftPill?.classList.remove('hurt');
+  }
+
   pulseHurt(): void {
+    this._clearHurtFlash();
     this._triggerAnim(this._leftPill, 'hurt');
+    this._hurtFlashTimer = setTimeout(() => {
+      this._hurtFlashTimer = null;
+      this._leftPill.classList.remove('hurt');
+    }, 420);
   }
 
   popHearts(): void {
+    this._clearHurtFlash();
     this._triggerAnim(this._leftPill, 'pop');
     for (let i = 0; i < this._heartImgs.length; i++) {
       if (i < this._hearts) {
@@ -3435,6 +3451,7 @@ export class HudUI {
    * during rapid Restart (R) / Replay so no stale UI animation races with the fresh run.
    */
   resetForRestart(): void {
+    this._clearHurtFlash();
     if (this._toastTimer) {
       clearTimeout(this._toastTimer);
       this._toastTimer = null;
@@ -3449,7 +3466,8 @@ export class HudUI {
     );
     this._cancelScoreRoll();
     this._lastTimerText = '';
-    this._leftPill.classList.remove('pop', 'hurt');
+    this._clearHurtFlash();
+    this._leftPill.classList.remove('pop');
     this._rightPill.classList.remove('pop', 'hurt');
     this._wonderPill.classList.remove('pop', 'all-whimsy-coins');
     this._wonderActiveBadge.classList.remove('bloom-in', 'bump');
@@ -3487,6 +3505,7 @@ export class HudUI {
       window.removeEventListener('pointercancel', this._handleGlobalPointerEnd);
     }
     this._lastFocusedBeforeDialog = null;
+    this._clearHurtFlash();
     if (this._toastTimer) {
       clearTimeout(this._toastTimer);
       this._toastTimer = null;
