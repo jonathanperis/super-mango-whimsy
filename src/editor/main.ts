@@ -74,6 +74,7 @@ import {
   type EntityKind,
   type Rect2D,
 } from './catalog';
+import { build3dWireArcsForSelection } from './canvas/contraptions';
 import {
   applyHandleDrag,
   applyInitialAutoConnect,
@@ -177,6 +178,9 @@ declare global {
         count?: number,
         arcHeightPx?: number,
       ) => EntityRef[];
+      connectWire: (fromRef: EntityRef, toRef: EntityRef, action?: 'reveal' | 'hide' | 'toggle' | 'activate_track') => unknown;
+      addTrackNode: (trackIndex: number, x: number, y: number) => boolean;
+      attachToParent: (riderRef: EntityRef, parentRef: EntityRef) => boolean;
       stampPrefab: (prefabId: string, xPx: number, yPx?: number) => EntityRef[];
       saveSelectionAsCustomPrefab: (name?: string) => CustomPrefabEntry | null;
       getCustomPrefabs: () => CustomPrefabEntry[];
@@ -1679,7 +1683,7 @@ async function bootStudio(): Promise<void> {
       }
     }
     directActiveHandles = handles;
-    viewport3d.setSelectionGizmo(bounds, handles, hoveredHandle);
+    viewport3d.setSelectionGizmo(bounds, handles, hoveredHandle, build3dWireArcsForSelection(store.level, store.selection));
   };
 
   const sampleEyedropperAt = (ref: EntityRef | null): boolean => {
@@ -2541,6 +2545,12 @@ async function bootStudio(): Promise<void> {
       count = 5,
       arcHeightPx = 48,
     ) => withSilentAutoAudio(() => store.stampCoinArc(x0, y0, x1, y1, count, arcHeightPx)),
+    connectWire: (fromRef: EntityRef, toRef: EntityRef, action: 'reveal' | 'hide' | 'toggle' | 'activate_track' = 'toggle') =>
+      withSilentAutoAudio(() => store.connectWire(fromRef, toRef, action)),
+    addTrackNode: (trackIndex: number, x: number, y: number) =>
+      withSilentAutoAudio(() => store.addTrackNode(trackIndex, x, y)),
+    attachToParent: (riderRef: EntityRef, parentRef: EntityRef) =>
+      withSilentAutoAudio(() => store.attachToParent(riderRef, parentRef)),
     stampPrefab: (prefabId: string, xPx: number, yPx = FLOOR_Y) =>
       withSilentAutoAudio(() => store.stampPrefab(prefabId, xPx, yPx)),
     saveSelectionAsCustomPrefab: (name?: string) => {

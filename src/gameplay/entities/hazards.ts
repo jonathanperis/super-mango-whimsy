@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resolveTrackPositionPx } from './tracks';
 import {
   TILE_SIZE,
   GAME_H,
@@ -598,7 +599,7 @@ export function spawnSpikeRows(ctx, rowsRaw) {
       node.position.copy(to3D(rx + (t + 0.5) * SPIKE_TILE_W, FLOOR_Y, ACTOR_Z));
       rowGroup.add(node);
     }
-    ctx._spikeRows.push({ x: rx, y: ry, count: rcount, active: true, node: rowGroup });
+    ctx._spikeRows.push({ uid: rItem.uid, parentUid: rItem.parentUid, x: rx, y: ry, count: rcount, active: true, node: rowGroup });
   }
 }
 
@@ -765,6 +766,9 @@ export function spawnSpikeBlocks(ctx, sbsRaw) {
     }
 
     ctx._spikeBlocks.push({
+      uid: sbItem.uid,
+      trackId: sbItem.trackId,
+      trackOffset: sbItem.trackOffset,
       railIndex: ridx,
       initT: t0,
       initWaiting: waiting,
@@ -814,6 +818,12 @@ export function updateSpikeBlocks(ctx, dt, revealX) {
         sb.active = false;
         sb.node.visible = false;
         continue;
+      }
+    } else if (sb.trackId) {
+      const tp = resolveTrackPositionPx(ctx, sb.trackId, sb.trackOffset ?? 0);
+      if (tp) {
+        sb.x = tp.x - SPIKE_DISPLAY_W * 0.5;
+        sb.y = tp.y - SPIKE_DISPLAY_H * 0.5;
       }
     } else {
       const rail = ctx._rails[sb.railIndex];
@@ -1086,6 +1096,9 @@ export function spawnCircularSaws(ctx, sawsRaw) {
     node.add(blurHalo);
 
     ctx._circularSaws.push({
+      uid: sItem.uid,
+      trackId: sItem.trackId,
+      trackOffset: sItem.trackOffset,
       initX: sx,
       initDir: Math.floor(Number(sItem.direction ?? 1)) || 1,
       x: sx,
@@ -1116,13 +1129,19 @@ export function updateCircularSaws(ctx, dt) {
     if (!s.active) continue;
     s.prevPos3.copy(s.currPos3);
     s.spinAngle = (s.spinAngle + SAW_SPIN_DEG_PER_SEC * dt) % 360;
-    s.x += SAW_PATROL_SPEED * s.direction * dt;
-    if (s.x >= s.patrolX1) {
-      s.x = s.patrolX1;
-      s.direction = -1;
-    } else if (s.x <= s.patrolX0) {
-      s.x = s.patrolX0;
-      s.direction = 1;
+    const tp = s.trackId ? resolveTrackPositionPx(ctx, s.trackId, s.trackOffset ?? 0) : null;
+    if (tp) {
+      s.x = tp.x - SAW_DISPLAY_W * 0.5;
+      s.y = tp.y - SAW_DISPLAY_H * 0.5;
+    } else {
+      s.x += SAW_PATROL_SPEED * s.direction * dt;
+      if (s.x >= s.patrolX1) {
+        s.x = s.patrolX1;
+        s.direction = -1;
+      } else if (s.x <= s.patrolX0) {
+        s.x = s.patrolX0;
+        s.direction = 1;
+      }
     }
     to3DInto(s.x + SAW_DISPLAY_W * 0.5, s.y + SAW_DISPLAY_H * 0.5, SAW_Z, s.currPos3);
     s.node.position.copy(s.currPos3);

@@ -16,6 +16,12 @@ import { createStarGlintTexture } from '../particles';
 import { type HeroPropsAtlasPair } from '../../render/worldBuilder';
 
 import {
+  applyRiderParentOffsets,
+  initTracksRuntime,
+  resetTracksRuntime,
+  stepTracksRuntime,
+} from './tracks';
+import {
   createBraidedRopeTexture,
   enableShadowsAndSkinSafety,
   bindMixer,
@@ -225,6 +231,15 @@ export class SandboxEntities {
   _wonderSeedCollected: boolean;
   _keys: any[];
   _pSwitches: any[];
+  _sensors: any[];
+  _wires: any[];
+  _signalOverrides: Map<string, boolean>;
+  _activeChannels: Set<number>;
+  _tracks: any[];
+  _trackMap: Map<string, any>;
+  _trackElapsed: Map<string, number>;
+  _trackActivated: Map<string, boolean>;
+  _parentDeltas: Map<string, { dx: number; dy: number }>;
   _keysCollected: number;
   _pSwitchTimer: number;
   _pSwitchDuration: number;
@@ -309,6 +324,15 @@ export class SandboxEntities {
     this._coinScore = 100;
     this._floorGaps = [];
     this._rails = [];
+    this._sensors = [];
+    this._wires = [];
+    this._signalOverrides = new Map();
+    this._activeChannels = new Set();
+    this._tracks = [];
+    this._trackMap = new Map();
+    this._trackElapsed = new Map();
+    this._trackActivated = new Map();
+    this._parentDeltas = new Map();
 
     this._bridges = [];
     this._floatPlatforms = [];
@@ -859,6 +883,7 @@ export class SandboxEntities {
     this._floorGaps = (level?.floor_gaps || []).map((g) => Number(g));
 
     this._rails = buildRailsData(level?.rails || []);
+    initTracksRuntime(this, level || {});
     spawnBridges(this, level?.bridges || []);
     spawnFloatPlatforms(this, level?.float_platforms || []);
     spawnBouncepads(this, level);
@@ -903,6 +928,7 @@ export class SandboxEntities {
     this._goalLockToastCd = 0;
     resetWonderInPlace(this);
     resetTriggersInPlace(this);
+    resetTracksRuntime(this);
     resetBridgesInPlace(this);
     resetFloatPlatformsInPlace(this);
     resetEnemiesInPlace(this);
@@ -1174,6 +1200,15 @@ export class SandboxEntities {
       this.group.remove(this.group.children[0]);
     }
     this._rails = [];
+    this._sensors = [];
+    this._wires = [];
+    this._signalOverrides = new Map();
+    this._activeChannels = new Set();
+    this._tracks = [];
+    this._trackMap = new Map();
+    this._trackElapsed = new Map();
+    this._trackActivated = new Map();
+    this._parentDeltas = new Map();
     this._bridges = [];
     this._floatPlatforms = [];
     this._bouncepads = [];
@@ -1228,6 +1263,15 @@ export class SandboxEntities {
     this._wonderActive = false;
     this._keys = [];
     this._pSwitches = [];
+    this._sensors = [];
+    this._wires = [];
+    this._signalOverrides?.clear?.();
+    this._activeChannels?.clear?.();
+    this._tracks = [];
+    this._trackMap?.clear?.();
+    this._trackElapsed?.clear?.();
+    this._trackActivated?.clear?.();
+    this._parentDeltas?.clear?.();
     this._keysCollected = 0;
     this._pSwitchTimer = 0;
     this._goalLockToastCd = 0;
@@ -1420,6 +1464,7 @@ export class SandboxEntities {
       this._stompCombo = 0;
     }
 
+    stepTracksRuntime(this, dt);
     updateSpiders(this, dt);
     updateJumpingSpiders(this, dt, player);
     updateBirds(this, this._birds, false, dt);
@@ -1429,6 +1474,7 @@ export class SandboxEntities {
 
     if (this._spikeBlocks.length) updateSpikeBlocks(this, dt, camRevealX);
     updateFloatPlatforms(this, dt, player);
+    applyRiderParentOffsets(this);
     updateBridges(this, dt, player);
     if (this._axeTraps.length) updateAxeTraps(this, dt);
     if (this._circularSaws.length) updateCircularSaws(this, dt);

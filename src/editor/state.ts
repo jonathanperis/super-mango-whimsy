@@ -34,8 +34,10 @@ import type {
   PlatformData,
   Point2D,
   RailData,
+  SignalWireData,
   SpiderData,
   SpikeBlockData,
+  WireAction,
   WonderBudData,
 } from '../level/types';
 import { PhysicsWorld, isTerracePlatform } from '../physics/physicsWorld';
@@ -231,6 +233,8 @@ const LAYER_MAP: Record<EntityKind, LayerId> = {
   secret_stash: 'whimsy',
   key: 'collectibles',
   p_switch: 'whimsy',
+  track_rail: 'terrain',
+  sensor_zone: 'whimsy',
 };
 
 const ARRAY_STORAGE_KEY: Partial<Record<EntityKind, keyof LevelData>> = {
@@ -269,6 +273,8 @@ const ARRAY_STORAGE_KEY: Partial<Record<EntityKind, keyof LevelData>> = {
   secret_stash: 'secret_stashes',
   key: 'keys',
   p_switch: 'p_switches',
+  track_rail: 'tracks',
+  sensor_zone: 'sensors',
 };
 
 export function getEntityLayer(kind: EntityKind): LayerId {
@@ -436,6 +442,8 @@ export function listEntityRefs(level: LevelData): EntityRef[] {
     ['secret_stash', 'secret_stashes'],
     ['key', 'keys'],
     ['p_switch', 'p_switches'],
+    ['track_rail', 'tracks'],
+    ['sensor_zone', 'sensors'],
   ];
 
   for (const [kind, key] of simpleArrayKinds) {
@@ -2037,6 +2045,86 @@ export class EditorStore {
       this.selection = needsGapSort ? sortFloorGapsAndRemapSelection(this.level, nextSelection) : nextSelection;
     }, label);
     return updatedCount;
+  }
+
+  connectWire(
+    fromRef: EntityRef,
+    toRef: EntityRef,
+    action: WireAction = 'toggle',
+  ): SignalWireData | null {
+    if (this._creatorLocked) return null;
+    if (sameRef(fromRef, toRef)) return null;
+    let created: SignalWireData | null = null;
+    this._mutate(() => {
+      const fromUid = ensureEntityUid(this.level, fromRef);
+      const toUid = ensureEntityUid(this.level, toRef);
+      if (!fromUid || !toUid || fromUid === toUid) return;
+      const wires = ensureArrayProp<SignalWireData>(this.level, 'wires');
+      const existing = wires.find((w) => w.fromUid === fromUid && w.toUid === toUid);
+      if (existing) {
+        existing.action = action;
+        created = existing;
+        return;
+      }
+      const next: SignalWireData = { fromUid, toUid, action };
+      wires.push(next);
+      created = next;
+    }, 'Connect Signal Wire');
+    return created;
+  }
+
+  removeWire(index: number): boolean {
+    if (this._creatorLocked || !Array.isArray(this.level.wires)) return false;
+    if (index < 0 || index >= this.level.wires.length) return false;
+    this._mutate(() => {
+      this.level.wires!.splice(index, 1);
+      if (this.level.wires!.length === 0) delete this.level.wires;
+    }, 'Remove Signal Wire');
+    return true;
+  }
+
+  addTrackNode(trackIndex: number, x: number, y: number): boolean {
+    if (this._creatorLocked || this.layerLocked.terrain) return false;
+    const tr = this.level.tracks?.[trackIndex];
+    if (!tr) return false;
+    this._mutate(() => {
+      tr.nodes.push({ x: Math.max(0, Math.round(x)), y: Math.max(16, Math.min(FLOOR_Y, Math.round(y))) });
+    }, 'Add Track Node');
+    return true;
+  }
+
+  moveTrackNode(trackIndex: number, nodeIndex: number, x: number, y: number): boolean {
+    if (this._creatorLocked || this.layerLocked.terrain) return false;
+    const node = this.level.tracks?.[trackIndex]?.nodes?.[nodeIndex];
+    if (!node) return false;
+    this._mutate(() => {
+      node.x = Math.max(0, Math.round(x));
+      node.y = Math.max(16, Math.min(FLOOR_Y, Math.round(y)));
+    }, 'Move Track Node');
+    return true;
+  }
+
+  removeTrackNode(trackIndex: number, nodeIndex: number): boolean {
+    if (this._creatorLocked || this.layerLocked.terrain) return false;
+    const tr = this.level.tracks?.[trackIndex];
+    if (!tr || tr.nodes.length <= 2 || nodeIndex < 0 || nodeIndex >= tr.nodes.length) return false;
+    this._mutate(() => {
+      tr.nodes.splice(nodeIndex, 1);
+    }, 'Remove Track Node');
+    return true;
+  }
+
+  attachToParent(riderRef: EntityRef, parentRef: EntityRef): boolean {
+    if (this._creatorLocked || sameRef(riderRef, parentRef)) return false;
+    let ok = false;
+    this._mutate(() => {
+      const parentUid = ensureEntityUid(this.level, parentRef);
+      const rider = getEntityData(this.level, riderRef);
+      if (!parentUid || !rider || typeof rider !== 'object') return;
+      (rider as { parentUid?: string }).parentUid = parentUid;
+      ok = true;
+    }, 'Attach Rider to Platform');
+    return ok;
   }
 
   moveSelection(dx: number, dy: number, snapOverride?: boolean): void {

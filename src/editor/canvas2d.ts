@@ -58,6 +58,7 @@ import {
   type EntityKind,
   type Rect2D,
 } from './catalog';
+import { drawContraptionsOverlay, hitTestContraptionControl } from './canvas/contraptions';
 import {
   applyHandleDrag,
   applyInitialAutoConnect,
@@ -198,10 +199,9 @@ type DragState =
       y1: number;
       shiftBoost: boolean;
     }
-  | {
-      mode: 'erase';
-      erasedAny: boolean;
-    };
+  | { mode: 'erase'; erasedAny: boolean }
+  | { mode: 'wire'; fromRef: EntityRef; curX: number; curY: number }
+  | { mode: 'track_node'; trackIndex: number; nodeIndex: number };
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -1213,6 +1213,9 @@ export class BlueprintCanvas {
     }
 
     // tool === 'select'
+    const cHit = hitTestContraptionControl(this.store.level, world.x, world.y, isTouch ? 16 : 10);
+    if (cHit?.kind === 'wire_plug') { this._drag = { mode: 'wire', fromRef: cHit.ref, curX: world.x, curY: world.y }; this._requestRender(); return; }
+    if (cHit?.kind === 'track_node') { this.store.beginTransaction(); this._drag = { mode: 'track_node', trackIndex: cHit.trackIndex, nodeIndex: cHit.nodeIndex }; this._requestRender(); return; }
     const handleHit = this._hitTestActiveHandles(world.x, world.y, isTouch);
     if (handleHit && this.store.selection.length === 1) {
       const ref = this.store.selection[0];
@@ -1508,6 +1511,8 @@ export class BlueprintCanvas {
       return;
     }
 
+    if (drag.mode === 'wire') { drag.curX = world.x; drag.curY = world.y; this._requestRender(); return; }
+    if (drag.mode === 'track_node') { this.store.moveTrackNode(drag.trackIndex, drag.nodeIndex, this._snapCoord(world.x, e.altKey), this._snapCoord(world.y, e.altKey)); this._requestRender(); return; }
     if (drag.mode === 'erase') {
       const hit = this._hitTestEntities(world.x, world.y, false);
       if (hit && hit.kind !== 'player_start') {
@@ -1540,6 +1545,11 @@ export class BlueprintCanvas {
     } else if (drag.mode === 'paint') {
       const lbl = ENTITY_CATALOG[drag.kind]?.shortLabel ?? drag.kind;
       this.store.commitTransaction(`Paint ${lbl}`);
+    } else if (drag.mode === 'wire') {
+      const target = this._hitTestEntities(drag.curX, drag.curY, true);
+      if (target) this.store.connectWire(drag.fromRef, target, 'toggle');
+    } else if (drag.mode === 'track_node') {
+      this.store.commitTransaction('Move Track Node');
     } else if (drag.mode === 'erase') {
       this.store.commitTransaction(drag.erasedAny ? 'Delete' : undefined);
     } else if (drag.mode === 'coin_arc') {
@@ -4107,6 +4117,7 @@ export class BlueprintCanvas {
       this._drawFloatingPill(ctx, px, py, this._drag.badgeText, '#FFD166');
     }
 
+    drawContraptionsOverlay(ctx, level, { timeSec: this._simTime || (typeof performance !== 'undefined' ? performance.now() / 1000 : 0), motionSim: this._motionSimEnabled, selection: this.store.selection, activeWireDrag: this._drag?.mode === 'wire' ? { fromRef: this._drag.fromRef, curX: this._drag.curX, curY: this._drag.curY } : null });
     // Marquee selection rectangle
     if (this._drag?.mode === 'marquee') {
       const x = Math.min(this._drag.startWorldX, this._drag.curWorldX);

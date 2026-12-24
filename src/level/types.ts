@@ -56,7 +56,37 @@ export interface PlatformData {
   material?: SurfaceMaterialId;
 }
 
-export type TriggerChannel = 0 | 1 | 2;
+export type TriggerChannel = 0 | 1 | 2 | 3 | 4;
+
+export type TrackMode = 'ping_pong' | 'loop' | 'open_drop';
+
+export interface TrackRailData {
+  uid: string;
+  nodes: Point2D[];
+  mode: TrackMode;
+  speed: number;
+  activeByDefault?: boolean;
+}
+
+export type WireAction = 'reveal' | 'hide' | 'toggle' | 'activate_track';
+
+export interface SignalWireData {
+  uid?: string;
+  fromUid: string;
+  toUid: string;
+  action: WireAction;
+  color?: string;
+}
+
+export interface SensorZoneData {
+  uid?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  once?: boolean;
+  channel?: TriggerChannel;
+}
 
 export interface Point2D {
   uid?: string;
@@ -66,6 +96,9 @@ export interface Point2D {
 
 export interface CoinData extends Point2D {
   channel?: TriggerChannel;
+  trackId?: string;
+  trackOffset?: number;
+  parentUid?: string;
 }
 
 export type ClearConditionKind =
@@ -80,6 +113,7 @@ export interface PSwitchData {
   x: number;
   y: number;
   duration?: number;
+  channel?: TriggerChannel;
 }
 
 export interface LevelAtmosphereOverrides {
@@ -122,6 +156,9 @@ export interface SpiderData {
   patrol_x0: number;
   patrol_x1: number;
   frame_index?: number;
+  trackId?: string;
+  trackOffset?: number;
+  parentUid?: string;
 }
 
 export interface BirdData {
@@ -132,6 +169,8 @@ export interface BirdData {
   patrol_x0: number;
   patrol_x1: number;
   frame_index?: number;
+  trackId?: string;
+  trackOffset?: number;
 }
 
 export interface FishData {
@@ -156,6 +195,8 @@ export interface CircularSawData {
   patrol_x0: number;
   patrol_x1: number;
   direction: number;
+  trackId?: string;
+  trackOffset?: number;
 }
 
 export interface SpikeBlockData {
@@ -163,6 +204,8 @@ export interface SpikeBlockData {
   rail_index: number;
   t_offset: number;
   speed: number;
+  trackId?: string;
+  trackOffset?: number;
 }
 
 export interface FloatPlatformData {
@@ -175,6 +218,8 @@ export interface FloatPlatformData {
   t_offset: number;
   speed: number;
   channel?: TriggerChannel;
+  trackId?: string;
+  trackOffset?: number;
 }
 
 export interface BridgeData {
@@ -189,6 +234,7 @@ export interface BouncepadData {
   x: number;
   launch_vy: number;
   pad_type: 'GREEN' | 'WOOD' | 'RED';
+  parentUid?: string;
 }
 
 export interface ClimbableData {
@@ -250,7 +296,7 @@ export interface LevelData {
   faster_fish: FishData[];
   axe_traps: AxeTrapData[];
   circular_saws: CircularSawData[];
-  spike_rows: Array<{ uid?: string; x: number; y: number; tile_count?: number }>;
+  spike_rows: Array<{ uid?: string; x: number; y: number; tile_count?: number; parentUid?: string }>;
   spike_platforms: Array<{ uid?: string; x: number; y: number; tile_count?: number }>;
   spike_blocks: SpikeBlockData[];
   blue_flames: Array<{ uid?: string; x: number }>;
@@ -274,6 +320,9 @@ export interface LevelData {
   clear_condition?: ClearConditionKind;
   keys?: Point2D[];
   p_switches?: PSwitchData[];
+  tracks?: TrackRailData[];
+  wires?: SignalWireData[];
+  sensors?: SensorZoneData[];
   atmosphere?: LevelAtmosphereOverrides;
 }
 

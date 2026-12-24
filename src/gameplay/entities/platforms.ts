@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { recordParentDelta, resolveTrackPositionPx } from './tracks';
+import { isEntitySignalVisible } from './triggers';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TILE_SIZE,
@@ -2092,13 +2094,14 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       }
     }
 
-    const channel: 0 | 1 | 2 = fpItem.channel === 1 || fpItem.channel === 2 ? fpItem.channel : 0;
-    const initSolid = channel !== 1;
-    if (channel === 1 || channel === 2) {
+    const chNum = Number(fpItem.channel ?? 0);
+    const channel: 0 | 1 | 2 | 3 | 4 = chNum >= 1 && chNum <= 4 ? (chNum as 1 | 2 | 3 | 4) : 0;
+    const initSolid = channel !== 1 && channel !== 3;
+    if (channel >= 1 && channel <= 4) {
       const chMat = skirtClayMat.clone();
-      chMat.name = channel === 1 ? 'FloatPSwitchOnClay' : 'FloatPSwitchOffClay';
-      chMat.color.setHex(channel === 1 ? 0x6ecbff : 0xffb74d);
-      chMat.emissive = new THREE.Color(channel === 1 ? 0x0284c7 : 0xb45309);
+      chMat.name = channel === 1 || channel === 3 ? 'FloatPSwitchOnClay' : 'FloatPSwitchOffClay';
+      chMat.color.setHex(channel === 1 || channel === 3 ? 0x6ecbff : 0xffb74d);
+      chMat.emissive = new THREE.Color(channel === 1 || channel === 3 ? 0x0284c7 : 0xb45309);
       chMat.emissiveIntensity = 0.25;
       skirtMesh.material = chMat;
       fpDisposables.push(chMat);
@@ -2128,6 +2131,9 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     }
 
     ctx._floatPlatforms.push({
+      uid: fpItem.uid,
+      trackId: fpItem.trackId,
+      trackOffset: fpItem.trackOffset,
       colliderId,
       colliderHy: fpColliderHy,
       debrisBody: null,
@@ -2263,8 +2269,8 @@ export function updateFloatPlatforms(ctx, dt, player) {
       continue;
     }
 
-    if (fp.channel === 1 || fp.channel === 2) {
-      const wantSolid = fp.channel === 1 ? pActive : !pActive;
+    if ((fp.channel >= 1 && fp.channel <= 4) || (fp.uid && ctx._signalOverrides?.has?.(fp.uid))) {
+      const wantSolid = isEntitySignalVisible(ctx, fp.uid, fp.channel);
       if (wantSolid !== fp.pSwitchSolid) {
         fp.pSwitchSolid = wantSolid;
         fp.node.visible = wantSolid;
@@ -2278,14 +2284,14 @@ export function updateFloatPlatforms(ctx, dt, player) {
             burstPos.y,
             FLOAT_Z,
             10,
-            fp.channel === 1 ? 0x38bdf8 : 0xfbbf24,
+            fp.channel === 1 || fp.channel === 3 ? 0x38bdf8 : 0xfbbf24,
           );
         }
       }
       if (!wantSolid) {
         continue;
       }
-      if (pUrgent) {
+      if (pUrgent && (fp.channel === 1 || fp.channel === 2)) {
         fp.node.scale.y = 0.9 + 0.1 * Math.sin(ctx._time * 28);
       } else if (!fp.respawnFade) {
         fp.node.scale.y = 1;
@@ -2299,7 +2305,11 @@ export function updateFloatPlatforms(ctx, dt, player) {
     let shakeY = 0;
     let shakeRotZ = 0;
 
-    if (fp.mode === 'CRUMBLE') {
+    const trackPt = fp.trackId ? resolveTrackPositionPx(ctx, fp.trackId, fp.trackOffset ?? 0) : null;
+    if (trackPt) {
+      fp.x = trackPt.x - fp.w * 0.5;
+      fp.y = trackPt.y - fp.h * 0.5;
+    } else if (fp.mode === 'CRUMBLE') {
       // Smooth elastic shimmer pop-in when regenerating
       if (fp.respawnFade > 0) {
         fp.respawnFade = Math.min(1, fp.respawnFade + dt * 2.8);
@@ -2540,6 +2550,7 @@ export function updateFloatPlatforms(ctx, dt, player) {
         player.carryBy(dx, dy);
       }
     }
+    recordParentDelta(ctx, fp.uid, fp.prevX, fp.prevY, fp.x, fp.y);
 
     const pos3 = to3DInto(fp.x + fp.w * 0.5, fp.y, FLOAT_Z, _tmpPos3);
     if (fp.currPos3) fp.currPos3.set(pos3.x + shakeX, pos3.y + shakeY, pos3.z);
@@ -2547,7 +2558,7 @@ export function updateFloatPlatforms(ctx, dt, player) {
     if (fp.mode === 'CRUMBLE' && !fp.falling) {
       fp.node.rotation.z = shakeRotZ;
     }
-    if ((fp.mode === 'RAIL' || fp.mode === 'WONDER_WAVE') && ctx.physics) {
+    if ((fp.mode === 'RAIL' || fp.mode === 'WONDER_WAVE' || Boolean(fp.trackId)) && ctx.physics) {
       const fpHy = fp.colliderHy ?? (fp.h / TILE_SIZE) * 0.5;
       ctx.physics.setKinematicBoxPos(fp.colliderId, pos3.x, pos3.y - fpHy, 0.0);
     }
@@ -2558,7 +2569,7 @@ export function interpolatePlatforms(ctx, alpha) {
   for (let i = 0; i < ctx._floatPlatforms.length; i++) {
     const fp = ctx._floatPlatforms[i];
     if (!fp.active || fp.falling || !fp.prevPos3 || !fp.currPos3) continue;
-    if (fp.mode === 'WONDER_WAVE' || fp.mode === 'RAIL') {
+    if (fp.mode === 'WONDER_WAVE' || fp.mode === 'RAIL' || Boolean(fp.trackId)) {
       fp.node.position.lerpVectors(fp.prevPos3, fp.currPos3, alpha);
     }
   }
@@ -2695,6 +2706,8 @@ export function spawnBouncepads(ctx, level) {
       ctx.group.add(node);
 
       ctx._bouncepads.push({
+        uid: pItem.uid,
+        parentUid: pItem.parentUid,
         x: px,
         y: FLOOR_Y - BOUNCEPAD_SRC_H,
         launchVy,

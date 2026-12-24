@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { FLOOR_Y, GAME_H, TILE_SIZE } from '../../level/coordinates';
-import type { PSwitchData, Point2D } from '../../level/types';
+import type { PSwitchData, Point2D, SensorZoneData, SignalWireData } from '../../level/types';
 
 function rectsIntersect(
   a: { x: number; y: number; w: number; h: number },
@@ -14,6 +14,7 @@ function rectsIntersect(
 }
 
 export interface KeyRuntimeItem {
+  uid?: string;
   x: number;
   y: number;
   active: boolean;
@@ -23,6 +24,8 @@ export interface KeyRuntimeItem {
 }
 
 export interface PSwitchRuntimeItem {
+  uid?: string;
+  channel?: number;
   x: number;
   y: number;
   duration: number;
@@ -31,6 +34,120 @@ export interface PSwitchRuntimeItem {
   basePos: THREE.Vector3;
   node: THREE.Group;
   capMesh: THREE.Mesh;
+}
+
+export interface SensorZoneRuntimeItem {
+  uid?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  once: boolean;
+  channel?: number;
+  fired: boolean;
+  inside: boolean;
+  node: THREE.Group;
+}
+
+/**
+ * Evaluate effective visibility/solidity combining explicit signal wire overrides
+ * and trigger channels (`0` always, `1`/`3` reveal on active, `2`/`4` hide on active).
+ */
+export function isEntitySignalVisible(
+  ctx: any,
+  uid: string | undefined,
+  channel: number | undefined,
+): boolean {
+  if (uid && ctx._signalOverrides && ctx._signalOverrides.has(uid)) {
+    return Boolean(ctx._signalOverrides.get(uid));
+  }
+  const ch = Number(channel ?? 0);
+  if (ch === 0) return true;
+  const pActive = (ctx._pSwitchTimer ?? 0) > 0;
+  const chActive = Boolean(ctx._activeChannels?.has?.(ch)) || (ch <= 2 && pActive);
+  if (ch === 1 || ch === 3) return chActive;
+  if (ch === 2 || ch === 4) return !chActive;
+  return true;
+}
+
+export function dispatchSignalFromUid(
+  ctx: any,
+  fromUid: string | undefined,
+  channel?: number,
+): void {
+  const ch = Number(channel ?? 0);
+  if (ch >= 1 && ch <= 4) {
+    if (!ctx._activeChannels) ctx._activeChannels = new Set<number>();
+    ctx._activeChannels.add(ch);
+  }
+  if (!fromUid) return;
+  const wires: SignalWireData[] = ctx._wires || [];
+  if (!ctx._signalOverrides) ctx._signalOverrides = new Map<string, boolean>();
+  for (const w of wires) {
+    if (w.fromUid !== fromUid) continue;
+    if (w.action === 'activate_track') {
+      if (ctx._trackActivated) {
+        if (ctx._trackMap?.has?.(w.toUid)) {
+          ctx._trackActivated.set(w.toUid, true);
+        } else {
+          // Allow wiring to an entity riding a track
+          for (const fp of ctx._floatPlatforms || []) {
+            if (fp.uid === w.toUid && fp.trackId) ctx._trackActivated.set(fp.trackId, true);
+          }
+          for (const s of ctx._circularSaws || []) {
+            if (s.uid === w.toUid && s.trackId) ctx._trackActivated.set(s.trackId, true);
+          }
+          for (const sb of ctx._spikeBlocks || []) {
+            if (sb.uid === w.toUid && sb.trackId) ctx._trackActivated.set(sb.trackId, true);
+          }
+        }
+      }
+      continue;
+    }
+    const prev = ctx._signalOverrides.has(w.toUid) ? Boolean(ctx._signalOverrides.get(w.toUid)) : undefined;
+    if (w.action === 'reveal') {
+      ctx._signalOverrides.set(w.toUid, true);
+    } else if (w.action === 'hide') {
+      ctx._signalOverrides.set(w.toUid, false);
+    } else if (w.action === 'toggle') {
+      ctx._signalOverrides.set(w.toUid, prev === undefined ? false : !prev);
+    }
+  }
+}
+
+function makeSensorFrameMesh(ctx: any, wPx: number, hPx: number): THREE.Group {
+  const g = new THREE.Group();
+  const w3 = Math.max(0.4, wPx / TILE_SIZE);
+  const h3 = Math.max(0.4, hPx / TILE_SIZE);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const postMat = new THREE.MeshStandardMaterial({
+    color: 0x0284c7,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.3,
+    roughness: 0.4,
+    metalness: 0.3,
+  });
+  const planeGeo = new THREE.PlaneGeometry(w3, h3);
+  const postGeo = new THREE.BoxGeometry(0.06, h3, 0.06);
+  trackDisposable(ctx, mat);
+  trackDisposable(ctx, postMat);
+  trackDisposable(ctx, planeGeo);
+  trackDisposable(ctx, postGeo);
+  const pane = new THREE.Mesh(planeGeo, mat);
+  g.add(pane);
+  const left = new THREE.Mesh(postGeo, postMat);
+  left.position.x = -w3 * 0.5;
+  const right = new THREE.Mesh(postGeo, postMat);
+  right.position.x = w3 * 0.5;
+  g.add(left, right);
+  g.name = 'TriggerSensorZone';
+  return g;
 }
 
 const KEY_W = 22;
@@ -105,9 +222,21 @@ function makeClayPSwitchMesh(ctx: any): { group: THREE.Group; cap: THREE.Mesh } 
   return { group, cap };
 }
 
-export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: PSwitchData[] }): void {
+export function spawnTriggers(
+  ctx: any,
+  level: {
+    keys?: Point2D[];
+    p_switches?: PSwitchData[];
+    sensors?: SensorZoneData[];
+    wires?: SignalWireData[];
+  },
+): void {
   ctx._keys = [];
   ctx._pSwitches = [];
+  ctx._sensors = [];
+  ctx._wires = Array.isArray(level.wires) ? level.wires : [];
+  ctx._signalOverrides = new Map<string, boolean>();
+  ctx._activeChannels = new Set<number>();
   ctx._keysCollected = 0;
   ctx._pSwitchTimer = 0;
   ctx._pSwitchDuration = 8;
@@ -123,6 +252,7 @@ export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: 
     node.position.copy(basePos);
     ctx.group.add(node);
     ctx._keys.push({
+      uid: k.uid,
       x: k.x,
       y: k.y,
       active: true,
@@ -142,6 +272,8 @@ export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: 
     group.position.copy(basePos);
     ctx.group.add(group);
     ctx._pSwitches.push({
+      uid: sw.uid,
+      channel: sw.channel,
       x: sw.x,
       y: sw.y,
       duration: Math.max(2, Math.min(30, Number(sw.duration ?? 8))),
@@ -152,12 +284,44 @@ export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: 
       capMesh: cap,
     } as PSwitchRuntimeItem);
   }
+
+  const rawSensors = Array.isArray(level.sensors) ? level.sensors : [];
+  for (let i = 0; i < rawSensors.length; i++) {
+    const s = rawSensors[i];
+    const w = Math.max(16, Number(s.w ?? 64));
+    const h = Math.max(16, Number(s.h ?? 64));
+    const node = makeSensorFrameMesh(ctx, w, h);
+    node.position.set(
+      (s.x + w * 0.5) / TILE_SIZE,
+      (GAME_H - (s.y + h * 0.5)) / TILE_SIZE,
+      ACTOR_Z - 0.05,
+    );
+    ctx.group.add(node);
+    ctx._sensors.push({
+      uid: s.uid,
+      x: s.x,
+      y: s.y,
+      w,
+      h,
+      once: s.once !== false,
+      channel: s.channel,
+      fired: false,
+      inside: false,
+      node,
+    } as SensorZoneRuntimeItem);
+  }
 }
 
 export function resetTriggersInPlace(ctx: any): void {
   ctx._keysCollected = 0;
   ctx._pSwitchTimer = 0;
   ctx._pSwitchWarnTick = 0;
+  ctx._signalOverrides?.clear?.();
+  ctx._activeChannels?.clear?.();
+  for (const s of (ctx._sensors ?? []) as SensorZoneRuntimeItem[]) {
+    s.fired = false;
+    s.inside = false;
+  }
   for (const k of (ctx._keys ?? []) as KeyRuntimeItem[]) {
     k.active = true;
     k.node.visible = true;
@@ -220,6 +384,7 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
       ctx.particles?.emitSparkle?.(p.x, p.y, p.z, 14, 0xffd23f);
       ctx.particles?.emitPopup?.(p.x, p.y + 0.16, p.z, 'KEY!', '#ffe252', 1.08);
       ctx.audio?.playStar?.(ctx._audioPan?.(p.x) ?? 0);
+      dispatchSignalFromUid(ctx, k.uid);
       ctx.callbacks?.onKeyCollected?.(ctx._keysCollected, (ctx._keys ?? []).length);
     }
   }
@@ -243,7 +408,24 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
       ctx.particles?.emitSparkle?.(p.x, p.y + 0.18, p.z, 16, 0x38bdf8);
       ctx.particles?.emitPopup?.(p.x, p.y + 0.34, p.z, `P-SWITCH ${sw.duration}s!`, '#7dd3fc', 1.06);
       ctx.audio?.playCheckpoint?.(ctx._audioPan?.(p.x) ?? 0);
+      dispatchSignalFromUid(ctx, sw.uid, sw.channel);
       ctx.callbacks?.onPSwitchActivated?.(sw.duration);
     }
+  }
+
+  for (const s of (ctx._sensors ?? []) as SensorZoneRuntimeItem[]) {
+    _tmpRect.x = s.x;
+    _tmpRect.y = s.y;
+    _tmpRect.w = s.w;
+    _tmpRect.h = s.h;
+    const hit = rectsIntersect(phit, _tmpRect);
+    if (hit && !s.inside && !(s.once && s.fired)) {
+      s.fired = true;
+      dispatchSignalFromUid(ctx, s.uid, s.channel);
+      const p = s.node.position;
+      ctx.particles?.emitSparkle?.(p.x, p.y, p.z + 0.1, 10, 0x38bdf8);
+      ctx.audio?.playUiClick?.();
+    }
+    s.inside = hit;
   }
 }

@@ -31,6 +31,7 @@ import {
   LIGHTING_PRESETS,
 } from './dioramaScene';
 import { createWaterMesh, createValleyRiverMesh } from './waterShader';
+import { buildTrackRails3D } from '../gameplay/entities/tracks';
 import {
   buildCanopyArchTreeProto,
   buildCanopyCreepingRootProto,
@@ -10626,6 +10627,12 @@ export async function buildSandboxWorld(
   railsGroup.name = 'SteelRails';
   worldGroup.add(railsGroup);
   const railsData = buildSteelRailsInstanced(railsGroup, level?.rails, textures, disposables, level?.platforms || []);
+  if (Array.isArray(level?.tracks) && level.tracks.length > 0) {
+    const tracksGroup = new THREE.Group();
+    tracksGroup.name = 'TrackRails3D';
+    worldGroup.add(tracksGroup);
+    buildTrackRails3D(tracksGroup, level.tracks, disposables);
+  }
 
   // ---- 5. Sculpted & Instanced 3D Climbables --------------------------------
   const climbGroup = new THREE.Group();

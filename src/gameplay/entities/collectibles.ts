@@ -194,11 +194,11 @@ export function syncCoinInstances(ctx) {
   }
 }
 
+import { isEntitySignalVisible } from './triggers';
+
 export function isCoinAvailable(ctx: any, c: any): boolean {
   if (!c || !c.active) return false;
-  if (c.channel === 1) return (ctx._pSwitchTimer ?? 0) > 0;
-  if (c.channel === 2) return !((ctx._pSwitchTimer ?? 0) > 0);
-  return true;
+  return isEntitySignalVisible(ctx, c.uid, c.channel);
 }
 
 export function spawnCoins(ctx, coinsRaw, collectedSet, starRects = []) {
@@ -271,19 +271,24 @@ export function spawnCoins(ctx, coinsRaw, collectedSet, starRects = []) {
       }
     }
     const active = !collectedSet.has(i);
-    const channel: 0 | 1 | 2 = cItem.channel === 1 || cItem.channel === 2 ? cItem.channel : 0;
+    const chNum = Number(cItem.channel ?? 0);
+    const channel: 0 | 1 | 2 | 3 | 4 = chNum >= 1 && chNum <= 4 ? (chNum as 1 | 2 | 3 | 4) : 0;
 
     const node = new THREE.Object3D();
     const zPlane = resolveCollectibleZ(ctx, cx + COIN_W * 0.5, cy + COIN_H * 0.5);
     const basePos = to3D(cx + COIN_W * 0.5, cy + COIN_H * 0.5, zPlane);
     basePos.y += 0.16;
     node.position.copy(basePos);
-    node.visible = active && channel !== 1;
+    node.visible = active && channel !== 1 && channel !== 3;
 
     const phase = cx * 0.025 + i * 0.55;
     node.rotation.y = phase;
 
     ctx._coins.push({
+      uid: cItem.uid,
+      parentUid: cItem.parentUid,
+      trackId: cItem.trackId,
+      trackOffset: cItem.trackOffset,
       x: cx,
       y: cy,
       channel,

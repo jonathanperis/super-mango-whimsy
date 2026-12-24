@@ -18,6 +18,7 @@ import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
+import { type SignalArc3DDescriptor } from './canvas/contraptions';
 import {
   Viewport3DGizmoManager,
   hitTest3dHandles,
@@ -722,14 +723,17 @@ export class StudioViewport3D {
     boundsPx: Rect2D | null,
     handles: readonly HandleDescriptor[] = [],
     hoveredHandle: HandleKind | null = null,
+    signalArcs: readonly SignalArc3DDescriptor[] = [],
   ): void {
     if (!this._gizmos) return;
     if (!this._directEditEnabled || this._isPlaying || !boundsPx) {
       this._gizmos.setSelectionBox(null);
       this._gizmos.setHandles([], null);
+      this._gizmos.setSignalArcs([]);
     } else {
       this._gizmos.setSelectionBox(boundsPx);
       this._gizmos.setHandles(handles, hoveredHandle);
+      this._gizmos.setSignalArcs(signalArcs);
     }
     this._markPreviewDirty();
   }

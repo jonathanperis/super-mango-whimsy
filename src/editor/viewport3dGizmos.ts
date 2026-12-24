@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, wx, wy } from '../level/coordinates';
 import type { Rect2D } from './catalog';
+import type { SignalArc3DDescriptor } from './canvas/contraptions';
 import type { HandleDescriptor, HandleKind } from './canvas/hitTest';
 
 export interface DirectEditHit {
@@ -182,6 +183,9 @@ export class Viewport3DGizmoManager {
   private readonly _ghostRig: BoxFrameRig;
   private readonly _handleMeshes: THREE.Mesh[] = [];
   private readonly _handleMats: THREE.MeshBasicMaterial[] = [];
+  private readonly _signalArcGroup: THREE.Group;
+  private readonly _signalArcSegPool: THREE.Mesh[] = [];
+  private readonly _signalArcMatPool: THREE.MeshBasicMaterial[] = [];
 
   private _lastHit: DirectEditHit | null = null;
   private _lastSelectionBounds: Rect2D | null = null;
@@ -244,7 +248,10 @@ export class Viewport3DGizmoManager {
       this.root.add(mesh);
     }
 
-    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group);
+    this._signalArcGroup = new THREE.Group();
+    this._signalArcGroup.name = 'studio-signal-arcs';
+    this._signalArcGroup.renderOrder = 23;
+    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group, this._signalArcGroup);
     scene.add(this.root);
   }
 
@@ -317,6 +324,63 @@ export class Viewport3DGizmoManager {
     }
   }
 
+  setSignalArcs(arcs: readonly SignalArc3DDescriptor[]): void {
+    if (this._disposed) return;
+    const STEPS = 12;
+    let used = 0;
+    const zArc = 0.16;
+    for (let a = 0; a < arcs.length; a++) {
+      const arc = arcs[a];
+      const fx = wx(arc.fromX);
+      const fy = wy(arc.fromY);
+      const tx = wx(arc.toX);
+      const ty = wy(arc.toY);
+      const mx = (fx + tx) * 0.5;
+      const my = Math.max(fy, ty) + 0.65;
+      for (let s = 0; s < STEPS; s++) {
+        const t0 = s / STEPS;
+        const t1 = (s + 1) / STEPS;
+        const u0 = 1 - t0;
+        const u1 = 1 - t1;
+        const x0 = u0 * u0 * fx + 2 * u0 * t0 * mx + t0 * t0 * tx;
+        const y0 = u0 * u0 * fy + 2 * u0 * t0 * my + t0 * t0 * ty;
+        const x1 = u1 * u1 * fx + 2 * u1 * t1 * mx + t1 * t1 * tx;
+        const y1 = u1 * u1 * fy + 2 * u1 * t1 * my + t1 * t1 * ty;
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        let mesh = this._signalArcSegPool[used];
+        let mat = this._signalArcMatPool[used];
+        if (!mesh) {
+          mat = new THREE.MeshBasicMaterial({
+            color: arc.colorHex,
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            depthTest: false,
+          });
+          mesh = new THREE.Mesh(this._unitPlaneGeo, mat);
+          mesh.frustumCulled = false;
+          mesh.renderOrder = 23;
+          this._signalArcMatPool.push(mat);
+          this._signalArcSegPool.push(mesh);
+          this._signalArcGroup.add(mesh);
+        }
+        mat.color.setHex(arc.colorHex);
+        mesh.visible = true;
+        mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, zArc);
+        mesh.scale.set(len + 0.02, 0.045, 1);
+        mesh.rotation.z = Math.atan2(dy, dx);
+        used++;
+      }
+    }
+    for (let i = used; i < this._signalArcSegPool.length; i++) {
+      this._signalArcSegPool[i].visible = false;
+    }
+  }
+
   getLastHit(): { x: number; y: number } | null {
     return this._lastHit ? { x: this._lastHit.x, y: this._lastHit.y } : null;
   }
@@ -342,6 +406,9 @@ export class Viewport3DGizmoManager {
     for (let i = 0; i < this._handleMats.length; i++) {
       mats.add(this._handleMats[i]);
     }
+    for (let i = 0; i < this._signalArcMatPool.length; i++) {
+      mats.add(this._signalArcMatPool[i]);
+    }
   }
 
   dispose(): void {
@@ -358,6 +425,9 @@ export class Viewport3DGizmoManager {
     this._ghostRig.borderMat.dispose();
     for (let i = 0; i < this._handleMats.length; i++) {
       this._handleMats[i].dispose();
+    }
+    for (let i = 0; i < this._signalArcMatPool.length; i++) {
+      this._signalArcMatPool[i].dispose();
     }
     if (this.root.parent) {
       this.root.parent.remove(this.root);

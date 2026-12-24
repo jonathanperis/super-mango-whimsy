@@ -238,6 +238,10 @@ export function spawnSpiders(ctx, spidersRaw) {
     placeShadow(shadow, pos3.x, pos3.y, ACTOR_Z);
 
     ctx._spiders.push({
+      uid: sItem.uid,
+      parentUid: sItem.parentUid,
+      trackId: sItem.trackId,
+      trackOffset: sItem.trackOffset,
       initX: sx,
       initVx: svx,
       x: sx,

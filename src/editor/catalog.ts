@@ -586,12 +586,14 @@ export type EntityKind =
   | 'wonder_bud'
   | 'secret_stash'
   | 'key'
-  | 'p_switch';
+  | 'p_switch'
+  | 'track_rail'
+  | 'sensor_zone';
 
 export interface InspectorFieldSpec {
   path: string;
   label: string;
-  type: 'number' | 'slider' | 'select' | 'checkbox' | 'id';
+  type: 'number' | 'slider' | 'select' | 'checkbox' | 'id' | 'text';
   min?: number;
   max?: number;
   step?: number;
@@ -1010,11 +1012,15 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
         type: 'select',
         options: [
           { value: 0, label: '0 - Always Active' },
-          { value: 1, label: '1 - Show on P-Switch' },
-          { value: 2, label: '2 - Hide on P-Switch' },
+          { value: 1, label: '1 - Ch1 Reveal (P-Switch ON)' },
+          { value: 2, label: '2 - Ch2 Hide (P-Switch ON)' },
+          { value: 3, label: '3 - Ch3 Reveal (Signal)' },
+          { value: 4, label: '4 - Ch4 Hide (Signal)' },
         ],
-        help: 'Link visibility & collision to a timed Blue Clay P-Switch.',
+        help: 'Link visibility & collision to a P-Switch or signal trigger channel.',
       },
+      { path: 'trackId', label: 'Track Rail UID', type: 'text', help: 'Optional TrackRail UID to ride along.' },
+      { path: 'trackOffset', label: 'Track Offset', type: 'slider', min: 0, max: 1, step: 0.05, help: 'Normalized start offset [0..1] along attached track.' },
     ],
   },
 
@@ -1619,11 +1625,14 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
         type: 'select',
         options: [
           { value: 0, label: '0 - Always Active' },
-          { value: 1, label: '1 - Show on P-Switch' },
-          { value: 2, label: '2 - Hide on P-Switch' },
+          { value: 1, label: '1 - Ch1 Reveal (P-Switch ON)' },
+          { value: 2, label: '2 - Ch2 Hide (P-Switch ON)' },
+          { value: 3, label: '3 - Ch3 Reveal (Signal)' },
+          { value: 4, label: '4 - Ch4 Hide (Signal)' },
         ],
-        help: 'Reveal or hide this coin while a P-Switch timer is active.',
+        help: 'Reveal or hide this coin via P-Switch or signal wire channel.',
       },
+      { path: 'parentUid', label: 'Parent Platform UID', type: 'text', help: 'Optional moving platform UID for this coin to ride.' },
     ],
   },
 
@@ -1848,6 +1857,117 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
       { path: 'x', label: 'X Position', type: 'number', min: 0, max: 9600, step: 4, help: 'Left X coordinate of the P-Switch base.' },
       { path: 'y', label: 'Y Position', type: 'number', min: 24, max: 252, step: 4, help: 'Top Y coordinate of the P-Switch.' },
       { path: 'duration', label: 'Duration (s)', type: 'number', min: 2, max: 30, step: 1, help: 'Active timer duration in seconds.' },
+      {
+        path: 'channel',
+        label: 'Signal Channel',
+        type: 'select',
+        options: [
+          { value: 0, label: '0 - Default (Ch 1/2)' },
+          { value: 1, label: '1 - Ch1' },
+          { value: 2, label: '2 - Ch2' },
+          { value: 3, label: '3 - Ch3' },
+          { value: 4, label: '4 - Ch4' },
+        ],
+        help: 'Broadcast channel pulsed when this P-Switch is pressed.',
+      },
+    ],
+  },
+
+  track_rail: {
+    kind: 'track_rail',
+    label: 'Track Rail',
+    shortLabel: 'Track',
+    category: 'terrain',
+    accentColor: '#D4A348',
+    resizeMode: 'none',
+    iconSvg: svg('<path d="M4 17 L10 9 L16 14 L20 7" fill="none" stroke="#D4A348" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="17" r="2.2" fill="#334155" stroke="#D4A348" stroke-width="1.2"/><circle cx="10" cy="9" r="2.2" fill="#334155" stroke="#D4A348" stroke-width="1.2"/><circle cx="16" cy="14" r="2.2" fill="#334155" stroke="#D4A348" stroke-width="1.2"/><circle cx="20" cy="7" r="2.2" fill="#334155" stroke="#D4A348" stroke-width="1.2"/>'),
+    createDefault: (x, y) => {
+      const sx = Math.max(0, Math.round(x));
+      const sy = clampNum(Math.round(y), 32, FLOOR_Y - 24);
+      return {
+        uid: `trk_${Math.random().toString(36).slice(2, 8)}`,
+        nodes: [
+          { x: sx, y: sy },
+          { x: sx + 96, y: sy },
+          { x: sx + 144, y: Math.max(32, sy - 48) },
+        ],
+        mode: 'ping_pong' as const,
+        speed: 64,
+      };
+    },
+    getBoundsPx: (item) => {
+      const tr = item as { nodes?: Array<{ x: number; y: number }> };
+      const nodes = tr?.nodes ?? [];
+      if (nodes.length === 0) return { x: 0, y: 120, w: 32, h: 32 };
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const n of nodes) {
+        if (n.x < minX) minX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y > maxY) maxY = n.y;
+      }
+      return { x: minX - 8, y: minY - 8, w: Math.max(24, maxX - minX + 16), h: Math.max(24, maxY - minY + 16) };
+    },
+    fields: [
+      {
+        path: 'mode',
+        label: 'Track Mode',
+        type: 'select',
+        options: [
+          { value: 'ping_pong', label: 'Ping-Pong (Back & Forth)' },
+          { value: 'loop', label: 'Closed Loop' },
+          { value: 'open_drop', label: 'Open End (Drop Off)' },
+        ],
+        help: 'How riders move when reaching the end of the track.',
+      },
+      { path: 'speed', label: 'Speed (px/s)', type: 'slider', min: 16, max: 280, step: 4, help: 'Travel speed along the brass track in px/s.' },
+      { path: 'activeByDefault', label: 'Active at Start', type: 'checkbox', help: 'Uncheck to wait for an Activate Track signal wire.' },
+    ],
+  },
+
+  sensor_zone: {
+    kind: 'sensor_zone',
+    label: 'Sensor Zone',
+    shortLabel: 'Sensor',
+    category: 'whimsy',
+    accentColor: '#38BDF8',
+    resizeMode: 'none',
+    iconSvg: svg('<rect x="4" y="4" width="16" height="16" rx="3" fill="rgba(56,189,248,0.2)" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2.8" fill="#38BDF8"/>'),
+    createDefault: (x, y) => ({
+      x: Math.max(0, Math.round(x)),
+      y: clampNum(Math.round(y), 24, FLOOR_Y - 48),
+      w: 64,
+      h: 96,
+      once: true,
+    }),
+    getBoundsPx: (item) => {
+      const s = item as { x?: number; y?: number; w?: number; h?: number };
+      return {
+        x: Number(s?.x ?? 0),
+        y: Number(s?.y ?? 120),
+        w: Math.max(16, Number(s?.w ?? 64)),
+        h: Math.max(16, Number(s?.h ?? 96)),
+      };
+    },
+    fields: [
+      { path: 'x', label: 'X Position', type: 'number', min: 0, max: 9600, step: 4, help: 'Left X coordinate of trigger zone.' },
+      { path: 'y', label: 'Y Position', type: 'number', min: 16, max: 252, step: 4, help: 'Top Y coordinate of trigger zone.' },
+      { path: 'w', label: 'Width (px)', type: 'number', min: 16, max: 480, step: 8, help: 'Horizontal trigger span in px.' },
+      { path: 'h', label: 'Height (px)', type: 'number', min: 16, max: 360, step: 8, help: 'Vertical trigger span in px.' },
+      { path: 'once', label: 'Trigger Once', type: 'checkbox', help: 'Fire only on the first time Mango enters.' },
+      {
+        path: 'channel',
+        label: 'Signal Channel',
+        type: 'select',
+        options: [
+          { value: 0, label: '0 - Wires Only' },
+          { value: 1, label: '1 - Ch1' },
+          { value: 2, label: '2 - Ch2' },
+          { value: 3, label: '3 - Ch3' },
+          { value: 4, label: '4 - Ch4' },
+        ],
+        help: 'Optional broadcast channel pulsed when Mango enters.',
+      },
     ],
   },
 };

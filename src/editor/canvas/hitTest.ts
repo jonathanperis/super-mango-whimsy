@@ -51,6 +51,8 @@ export const RENDER_Z_ORDER: Record<EntityKind, number> = {
   wonder_seed: 22,
   key: 21,
   p_switch: 20,
+  track_rail: 2,
+  sensor_zone: 19,
   player_start: 23,
   last_star: 24,
 };

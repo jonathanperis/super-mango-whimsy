@@ -913,6 +913,25 @@ export class PropertyInspector {
 
       ctrlWrap.append(range, num);
       row.appendChild(ctrlWrap);
+    } else if (field.type === 'text') {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'smw-input';
+      inp.placeholder = 'Optional UID';
+      inp.setAttribute('data-testid', `insp-field-${field.path}`);
+      const syncText = () => {
+        const val = readCurrentVal();
+        if (document.activeElement !== inp) {
+          inp.value = typeof val === 'string' ? val : '';
+        }
+      };
+      syncText();
+      this._liveSyncFns.push(syncText);
+      inp.addEventListener('change', () => {
+        const clean = inp.value.trim();
+        applyValue(clean.length > 0 ? clean : undefined);
+      });
+      row.appendChild(inp);
     } else {
       // 'number' or 'id'
       const num = document.createElement('input');

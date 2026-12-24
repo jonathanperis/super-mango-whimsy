@@ -39,8 +39,14 @@ import type {
   Point2D,
   RailData,
   SecretStashData,
+  SensorZoneData,
+  SignalWireData,
   SpiderData,
   SpikeBlockData,
+  TrackMode,
+  TrackRailData,
+  TriggerChannel,
+  WireAction,
   WonderBudData,
   WonderCoinData,
   ZoneData,
@@ -388,23 +394,107 @@ function normalizeAtmosphereOverrides(raw: unknown): LevelAtmosphereOverrides | 
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function normalizeTriggerChannel(val: unknown): 1 | 2 | undefined {
+function attachOptionalContraptionMeta<T extends object>(
+  entry: T,
+  raw: Record<string, unknown>,
+): T {
+  const o = entry as Record<string, unknown>;
+  if (typeof raw.trackId === 'string') {
+    const clean = raw.trackId.trim();
+    if (ENTITY_UID_RE.test(clean)) o.trackId = clean;
+  }
+  if (typeof raw.trackOffset === 'number' && Number.isFinite(raw.trackOffset)) {
+    o.trackOffset = clampNum(raw.trackOffset, 0, 1, 0);
+  }
+  if (typeof raw.parentUid === 'string') {
+    const clean = raw.parentUid.trim();
+    if (ENTITY_UID_RE.test(clean)) o.parentUid = clean;
+  }
+  return attachOptionalUid(entry, raw);
+}
+
+function normalizeTriggerChannel(val: unknown): Exclude<TriggerChannel, 0> | undefined {
   const n = Number(val);
-  if (n === 1 || n === 2) return n;
+  if (n === 1 || n === 2 || n === 3 || n === 4) return n;
   return undefined;
 }
 
+function normalizeTracks(raw: unknown, maxX: number): TrackRailData[] {
+  return mapObjectArray(raw, (item) => {
+    const uid =
+      typeof item.uid === 'string' && ENTITY_UID_RE.test(item.uid.trim())
+        ? item.uid.trim()
+        : '';
+    if (!uid) return null as unknown as TrackRailData;
+    const rawMode = typeof item.mode === 'string' ? item.mode.trim().toLowerCase() : '';
+    const mode: TrackMode =
+      rawMode === 'loop' || rawMode === 'open_drop' || rawMode === 'ping_pong'
+        ? rawMode
+        : 'ping_pong';
+    const nodes = mapObjectArray(item.nodes, (n) => ({
+      x: clampNum(n.x, -48, maxX + 48, 200),
+      y: clampNum(n.y, -100, GAME_H + 100, 160),
+    }));
+    if (nodes.length < 1) return null as unknown as TrackRailData;
+    const out: TrackRailData = {
+      uid,
+      nodes,
+      mode,
+      speed: clampNum(item.speed, 0, 600, 64),
+    };
+    if (item.activeByDefault === false) out.activeByDefault = false;
+    return out;
+  }).filter((t): t is TrackRailData => Boolean(t));
+}
+
+function normalizeWires(raw: unknown): SignalWireData[] {
+  return mapObjectArray(raw, (item) => {
+    const fromUid = typeof item.fromUid === 'string' ? item.fromUid.trim() : '';
+    const toUid = typeof item.toUid === 'string' ? item.toUid.trim() : '';
+    if (!ENTITY_UID_RE.test(fromUid) || !ENTITY_UID_RE.test(toUid)) {
+      return null as unknown as SignalWireData;
+    }
+    const rawAction = typeof item.action === 'string' ? item.action.trim().toLowerCase() : '';
+    const action: WireAction =
+      rawAction === 'reveal' || rawAction === 'hide' || rawAction === 'toggle' || rawAction === 'activate_track'
+        ? rawAction
+        : 'toggle';
+    const entry: SignalWireData = { fromUid, toUid, action };
+    if (typeof item.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.color.trim())) {
+      entry.color = item.color.trim();
+    }
+    return attachOptionalUid(entry, item);
+  }).filter((w): w is SignalWireData => Boolean(w));
+}
+
+function normalizeSensors(raw: unknown, maxX: number): SensorZoneData[] {
+  return mapObjectArray(raw, (item) => {
+    const channel = normalizeTriggerChannel(item.channel);
+    const entry: SensorZoneData = {
+      x: clampNum(item.x, -48, maxX + 48, 240),
+      y: clampNum(item.y, -100, GAME_H + 100, 120),
+      w: clampNum(item.w, 16, 480, 64),
+      h: clampNum(item.h, 16, 360, 96),
+    };
+    if (item.once === false) entry.once = false;
+    if (channel) entry.channel = channel;
+    return attachOptionalUid(entry, item);
+  });
+}
+
 function normalizePSwitches(raw: unknown, maxX: number): PSwitchData[] {
-  return mapObjectArray(raw, (item) =>
-    attachOptionalUid(
+  return mapObjectArray(raw, (item) => {
+    const channel = normalizeTriggerChannel(item.channel);
+    return attachOptionalUid(
       {
         x: clampNum(item.x, -48, maxX + 48, 240),
         y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y - TILE_SIZE),
         duration: clampNum(item.duration, 2, 30, 8),
+        ...(channel ? { channel } : {}),
       },
       item,
-    ),
-  );
+    );
+  });
 }
 
 function normalizeZoneArray(raw: unknown, maxX: number): ZoneData[] {
@@ -472,7 +562,7 @@ function normalizeSpiderArray(raw: unknown, maxX: number): SpiderData[] {
         entry.frame_index = clampInt(fi, 0, 16, 0);
       }
     }
-    return attachOptionalUid(entry, item);
+    return attachOptionalContraptionMeta(entry, item);
   });
 }
 
@@ -732,7 +822,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
         ? rawMode
         : 'STATIC';
     const channel = normalizeTriggerChannel(item.channel);
-    return attachOptionalUid(
+    return attachOptionalContraptionMeta(
       {
         mode,
         x: clampNum(item.x, -48, maxX + 48, 300),
@@ -826,6 +916,9 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const props = normalizePlacedPropArray(raw.props, maxX);
   const keys = mapPointArray(raw.keys);
   const p_switches = normalizePSwitches(raw.p_switches, maxX);
+  const tracks = normalizeTracks(raw.tracks, maxX);
+  const wires = normalizeWires(raw.wires);
+  const sensors = normalizeSensors(raw.sensors, maxX);
   const rawClear = raw.clear_condition !== undefined ? normalizeClearCondition(raw.clear_condition) : undefined;
   const atmosphere = normalizeAtmosphereOverrides(raw.atmosphere);
 
@@ -857,7 +950,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
     platforms,
     coins: mapObjectArray(raw.coins, (item): CoinData => {
       const channel = normalizeTriggerChannel(item.channel);
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           x: clampNum(item.x, -48, maxX + 48, 120),
           y: clampNum(item.y, -100, GAME_H + 100, 160),
@@ -906,6 +999,9 @@ export function normalizeLevelData(raw: unknown): LevelData {
     ...(rawClear && rawClear !== 'reach_goal' ? { clear_condition: rawClear } : {}),
     ...(keys.length > 0 ? { keys } : {}),
     ...(p_switches.length > 0 ? { p_switches } : {}),
+    ...(tracks.length > 0 ? { tracks } : {}),
+    ...(wires.length > 0 ? { wires } : {}),
+    ...(sensors.length > 0 ? { sensors } : {}),
     ...(atmosphere ? { atmosphere } : {}),
   };
 
@@ -980,6 +1076,15 @@ export function encodeLevelCompactPayload(level: LevelData): string {
   }
   if (Array.isArray(norm.p_switches) && norm.p_switches.length > 0) {
     compact.p_switches = norm.p_switches;
+  }
+  if (Array.isArray(norm.tracks) && norm.tracks.length > 0) {
+    compact.tracks = norm.tracks;
+  }
+  if (Array.isArray(norm.wires) && norm.wires.length > 0) {
+    compact.wires = norm.wires;
+  }
+  if (Array.isArray(norm.sensors) && norm.sensors.length > 0) {
+    compact.sensors = norm.sensors;
   }
   if (norm.atmosphere && Object.keys(norm.atmosphere).length > 0) {
     compact.atmosphere = norm.atmosphere;
