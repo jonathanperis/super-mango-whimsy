@@ -241,7 +241,7 @@ async function runSmokeTest(win) {
   });
 
   try {
-    await win.loadURL('smw://app/editor/index.html');
+    await win.loadURL('smw://app/editor/index.html?smoke=1');
 
     const deadline = Date.now() + 25000;
     while (Date.now() < deadline) {

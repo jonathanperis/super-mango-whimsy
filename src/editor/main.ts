@@ -54,7 +54,7 @@ import {
   type CoursePack,
 } from '../level/packCodec';
 import { CoursePackRunner, computePackVerifySignature } from './packRunner';
-import { findCampaignStage } from '../level/worlds';
+import { ALL_CAMPAIGN_STAGES, findCampaignStage } from '../level/worlds';
 import { FLOOR_Y, TILE_SIZE, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
 import { BlueprintCanvas } from './canvas2d';
@@ -1333,6 +1333,38 @@ async function bootStudio(): Promise<void> {
     onOpenSteamOverlay: (target, arg) => {
       void getPlatformBridge().openSteamOverlay(target, arg);
     },
+    onNewBlankStage: () => {
+      cancelPendingAutosave();
+      currentSavedEntryId = null;
+      verifiedLevelSnapshotJson = null;
+      activePackCreatorSeal = null;
+      activeLoadedPack = null;
+      store.setCreatorLocked(false);
+      withSilentAutoAudio(() => {
+        store.setLevel(
+          createBlankLevel({ id: 'custom_stage', name: 'New Diorama' }),
+          { resetHistory: true, markDirty: true },
+        );
+      });
+      canvas2d.fitCourse();
+      chrome.setSavedToast('Created new blank diorama', 'ok');
+    },
+    onStartEndlessWorkshop: () => {
+      const shuffled = [...ALL_CAMPAIGN_STAGES]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 10)
+        .map((st) => cloneLevelData(st));
+      startPackRun(
+        normalizeCoursePack({
+          id: 'endless_workshop_preview',
+          name: 'Endless Workshop',
+          description: 'Shuffled Endless Challenge run (5 shared lives)',
+          sharedLives: 5,
+          scorePerLife: 1500,
+          stages: shuffled,
+        }),
+      );
+    },
     onUiClick: () => {
       unlockAudioOnGesture();
       audio.playUiClick();
@@ -1631,6 +1663,11 @@ async function bootStudio(): Promise<void> {
         if (store.deleteSelection() > 0) playEntityCue('erase');
       }
     } else if (e.code === 'Escape') {
+      if (chrome.isStartHubOpen()) {
+        e.preventDefault();
+        chrome.closeStartHub();
+        return;
+      }
       if (chrome.isFullscreenPlay()) {
         e.preventDefault();
         toggleFullscreenPlay();
@@ -1824,6 +1861,19 @@ async function bootStudio(): Promise<void> {
     (glyphs) => chrome.setGamepadGlyphs(glyphs),
   );
   gamepadStudio.start();
+
+  const forceHub = params.get('hub') === '1';
+  const skipHub =
+    params.has('level') ||
+    params.has('pack') ||
+    params.has('lobby') ||
+    params.has('stage') ||
+    params.get('nohub') === '1' ||
+    params.get('smoke') === '1' ||
+    (typeof navigator !== 'undefined' && navigator.webdriver && !forceHub);
+  if (forceHub || !skipHub) {
+    chrome.openStartHub();
+  }
 
   const cleanup = (): void => {
     if (disposed) return;

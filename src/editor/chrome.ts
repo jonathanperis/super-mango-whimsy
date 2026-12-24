@@ -43,6 +43,7 @@ import type { StudioModalHost } from './modals/modalShared';
 import { renderLibraryModal as renderLibraryModalView } from './modals/libraryModal';
 import { buildDraftCoursePack } from './modals/packsModal';
 import { renderShareModal as renderShareModalView } from './modals/shareModal';
+import { buildStartHubOverlay } from './modals/startHub';
 import {
   ALL_LAYERS,
   EditorStore,
@@ -131,6 +132,8 @@ export interface StudioHostActions {
   onLoadWorkshopItem?: (item: SteamWorkshopItemSummary, mode: 'play' | 'remix') => Promise<void>;
   onPlayCoursePack?: (pack: CoursePack) => void;
   onPackRunnerAction?: (action: 'next' | 'retry' | 'exit') => void;
+  onNewBlankStage?: () => void;
+  onStartEndlessWorkshop?: () => void;
   onInviteFriendLobby?: () => Promise<void>;
   onOpenSteamOverlay?: (target: SteamOverlayTarget, arg?: string) => void;
 }
@@ -429,6 +432,8 @@ export class StudioChrome {
   private _gamepadBarEl!: HTMLElement;
   private _packBannerEl!: HTMLElement;
   private _packOverlayEl!: HTMLElement;
+  private _startHubEl!: HTMLElement;
+  private _minimapToolsEl!: HTMLElement;
   private _packImportErrMsg = '';
   private _onboardStrip!: HTMLElement;
   private _collapsedCategories = new Set<EntityCategory>();
@@ -461,10 +466,10 @@ export class StudioChrome {
 
   // Live topbar / overlay element refs
   private _nameInput!: HTMLInputElement;
-  private _phaseInput!: HTMLInputElement;
+  private _phaseInput?: HTMLInputElement;
   private _playBtn!: HTMLButtonElement;
-  private _playCursorBtn!: HTMLButtonElement;
-  private _wonderBtn!: HTMLButtonElement;
+  private _playCursorBtn?: HTMLButtonElement;
+  private _wonderBtn?: HTMLButtonElement;
   private _wonder3dStripBtn!: HTMLButtonElement;
   private _motionBtn!: HTMLButtonElement;
   private _undoBtn!: HTMLButtonElement;
@@ -516,6 +521,8 @@ export class StudioChrome {
     this._shell.setAttribute('data-testid', 'studio-shell');
 
     // 1. Top Bar + Dismissible Quick-Start Onboarding Strip + Creator-Protected Play-Only Banner
+    this._minimapToolsEl = document.createElement('div');
+    this._minimapToolsEl.className = 'smw-minimap-tools';
     const topBar = this._buildTopBar();
     this._onboardStrip = this._buildOnboardingStrip();
     this._lockBanner = this._buildCreatorLockBanner();
@@ -625,6 +632,7 @@ export class StudioChrome {
     this._minimapHost.className = 'smw-minimap-host';
     this._minimapHost.setAttribute('data-testid', 'minimap-host');
     minimapBar.appendChild(this._minimapHost);
+    minimapBar.appendChild(this._minimapToolsEl);
     this._gamepadBarEl = document.createElement('div');
     this._gamepadBarEl.className = 'smw-gamepad-prompts hidden';
     this._gamepadBarEl.setAttribute('data-testid', 'gamepad-glyph-bar');
@@ -701,6 +709,7 @@ export class StudioChrome {
     this._packOverlayEl = document.createElement('div');
     this._packOverlayEl.className = 'smw-pack-runner-overlay hidden';
     this._packOverlayEl.setAttribute('data-testid', 'pack-runner-overlay');
+    this._startHubEl = this._buildStartHubOverlay();
 
     this._shell.append(
       this._modalBackdrop,
@@ -709,6 +718,7 @@ export class StudioChrome {
       this._radialWheelEl,
       this._packBannerEl,
       this._packOverlayEl,
+      this._startHubEl,
       this._toastEl,
     );
     this._root.appendChild(this._shell);
@@ -900,8 +910,8 @@ export class StudioChrome {
 
   setWonderPreview(active: boolean): void {
     this._wonderPreview = active;
-    this._wonderBtn.classList.toggle('active', active);
-    this._wonderBtn.setAttribute('aria-pressed', String(active));
+    this._wonderBtn?.classList.toggle('active', active);
+    this._wonderBtn?.setAttribute('aria-pressed', String(active));
     this._wonder3dStripBtn.classList.toggle('active', active);
     this._wonder3dStripBtn.setAttribute('aria-pressed', String(active));
   }
@@ -1620,6 +1630,27 @@ export class StudioChrome {
     this._packOverlayEl.classList.remove('hidden');
   }
 
+  private _buildStartHubOverlay(): HTMLElement {
+    return buildStartHubOverlay({
+      actions: this._actions,
+      close: () => this.closeStartHub(),
+      openLibraryTab: (tab) => { this._libraryTab = tab; },
+      openModal: (which) => this.openModal(which),
+    });
+  }
+
+  isStartHubOpen(): boolean {
+    return Boolean(this._startHubEl && !this._startHubEl.classList.contains('hidden'));
+  }
+
+  openStartHub(): void {
+    this._startHubEl?.classList.remove('hidden');
+  }
+
+  closeStartHub(): void {
+    this._startHubEl?.classList.add('hidden');
+  }
+
   setDraftPackWorkshopFileId(packId: string, workshopFileId: string): void {
     this._draftPackId = packId;
     this._draftPackWorkshopFileId = workshopFileId;
@@ -1651,13 +1682,6 @@ export class StudioChrome {
     if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
     else this._actions.onUiClick?.();
     this.setSavedToast(`Generated "${generated.name}" (${generated.screen_count} screens)`, 'ok');
-  }
-
-  private _runQuickRemix15(): void {
-    this._actions.onUiClick?.();
-    this._store.loadTemplate('1-5');
-    this._actions.onFitCourse();
-    this.setSavedToast('Loaded 1-5 Sunpetal Grand Gauntlet for Remix', 'ok');
   }
 
   private _triggerLockedPlay(): void {
@@ -1871,7 +1895,7 @@ export class StudioChrome {
 
     const msg = document.createElement('div');
     msg.className = 'smw-onboard-msg';
-    msg.innerHTML = `${UI_ICONS.sparkles}<span class="smw-onboard-title">Quick Start</span><span class="smw-onboard-sub">Compose a multi-act course, remix World 1-5, or playtest live.</span>`;
+    msg.innerHTML = `${UI_ICONS.sparkles}<span class="smw-onboard-title">Quick Start</span><span class="smw-onboard-sub">Compose a multi-act course, explore Worlds 1–7 (35), or playtest live.</span>`;
 
     const actions = document.createElement('div');
     actions.className = 'smw-onboard-actions';
@@ -1886,9 +1910,13 @@ export class StudioChrome {
     const remixBtn = document.createElement('button');
     remixBtn.type = 'button';
     remixBtn.className = 'smw-btn smw-btn-xs smw-btn-cyan';
-    remixBtn.textContent = 'Remix 1-5';
+    remixBtn.textContent = 'Worlds 1–7 (35)';
     remixBtn.setAttribute('data-testid', 'onboard-remix-1-5');
-    remixBtn.addEventListener('click', () => this._runQuickRemix15());
+    remixBtn.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      this._libraryTab = 'world1';
+      this.openModal('library');
+    });
 
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
@@ -2052,7 +2080,7 @@ export class StudioChrome {
       this._store.commitTransaction('name');
     });
 
-    titleEdit.append(this._phaseInput, this._nameInput);
+    titleEdit.append(this._nameInput);
     left.append(this._toggleLeftBtn, backLink, brand, titleEdit);
 
     // Center cluster
@@ -2141,7 +2169,7 @@ export class StudioChrome {
       this._actions.onToggleMotionSim(next);
     });
 
-    center.append(viewSwitch, this._playBtn, this._playCursorBtn, this._wonderBtn, this._motionBtn);
+    center.append(viewSwitch, this._playBtn);
 
     // Right cluster
     const right = document.createElement('div');
@@ -2204,7 +2232,7 @@ export class StudioChrome {
       this._toggleHistoryPopover();
     });
 
-    historyCluster.append(this._undoBtn, this._redoBtn, this._historyBtn);
+    historyCluster.append(this._undoBtn, this._redoBtn);
 
     this._gridSelect = document.createElement('select');
     this._gridSelect.className = 'smw-select smw-grid-select';
@@ -2212,7 +2240,7 @@ export class StudioChrome {
     this._gridSelect.setAttribute('aria-label', 'Snap Grid Resolution');
     this._gridSelect.setAttribute('data-testid', 'select-grid-snap');
     for (const g of [
-      { value: '48', label: '48px Tile' },
+      { value: '48', label: '48px' },
       { value: '16', label: '16px' },
       { value: '8', label: '8px' },
       { value: '0', label: 'Free' },
@@ -2309,17 +2337,20 @@ export class StudioChrome {
       this.toggleRightDrawer();
     });
 
-    right.append(
-      historyCluster,
-      this._gridSelect,
+    this._minimapToolsEl?.append(
+      this._historyBtn,
       this._validatorBtn,
       this._templatesBtn,
+      this._muteBtn,
+      helpBtn,
+    );
+
+    right.append(
+      historyCluster,
       this._saveBtn,
       libraryBtn,
       shareBtn,
-      this._muteBtn,
       ...(shouldShowExternalLinks() ? [topbarAboutLink] : []),
-      helpBtn,
       this._toggleRightBtn,
     );
 
@@ -2364,13 +2395,15 @@ export class StudioChrome {
     this._smartGuidesBtn.type = 'button';
     this._smartGuidesBtn.className = 'smw-btn smw-btn-xs';
     this._smartGuidesBtn.textContent = 'Guides';
-    this._smartGuidesBtn.title = 'Toggle Smart Alignment Guides';
+    this._smartGuidesBtn.title = 'Toggle Jump & Bounce Arc Guides';
     this._smartGuidesBtn.setAttribute('data-testid', 'btn-smart-guides');
-    this._smartGuidesBtn.setAttribute('aria-label', 'Toggle Smart Alignment Guides');
-    this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.smartGuides));
+    this._smartGuidesBtn.setAttribute('aria-label', 'Toggle Jump Arc Guides');
+    this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.layerVisible.physics_arcs));
     this._smartGuidesBtn.addEventListener('click', () => {
       this._actions.onUiClick?.();
-      this._store.setSmartGuides(!this._store.smartGuides);
+      const next = !this._store.layerVisible.physics_arcs;
+      this._store.setLayerVisible('physics_arcs', next);
+      this._store.setSmartGuides(next);
     });
 
     this._rulersBtn = document.createElement('button');
@@ -2389,11 +2422,20 @@ export class StudioChrome {
     });
 
     const cmdBtn = this._makeTopBtn('', 'btn-open-palette', () => this.openModal('palette'), 'smw-btn smw-btn-xs');
-    cmdBtn.innerHTML = `${UI_ICONS.keyboard}<span>Ctrl+K</span>`;
+    cmdBtn.innerHTML = UI_ICONS.keyboard;
     cmdBtn.title = 'Open Quick Command Palette (Ctrl+K)';
     cmdBtn.setAttribute('aria-label', 'Open Quick Command Palette');
 
-    strip.append(zoomOut, fitBtn, zoomIn, this._smartGuidesBtn, this._rulersBtn, cmdBtn);
+    strip.append(
+      zoomOut,
+      fitBtn,
+      zoomIn,
+      this._gridSelect,
+      this._motionBtn,
+      this._smartGuidesBtn,
+      this._rulersBtn,
+      cmdBtn,
+    );
     return strip;
   }
 
@@ -2826,7 +2868,7 @@ export class StudioChrome {
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.className = 'smw-input smw-search-input';
-    searchInput.placeholder = 'Filter 37 assets (e.g. bridge, saw, coin)...';
+    searchInput.placeholder = 'Filter 39 assets (e.g. bridge, saw, coin)...';
     searchInput.value = this._assetSearch;
     searchInput.setAttribute('data-testid', 'input-asset-search');
     searchInput.addEventListener('input', () => {
@@ -3439,7 +3481,7 @@ export class StudioChrome {
     if (document.activeElement !== this._nameInput) {
       this._nameInput.value = lvl.name;
     }
-    if (document.activeElement !== this._phaseInput) {
+    if (this._phaseInput && document.activeElement !== this._phaseInput) {
       this._phaseInput.value = lvl.phaseCode ?? '';
     }
 
@@ -3465,9 +3507,11 @@ export class StudioChrome {
     }
 
     const playCursorActive = this._store.tool === 'play_cursor';
-    this._playCursorBtn.classList.toggle('active', playCursorActive);
-    this._playCursorBtn.setAttribute('aria-pressed', String(playCursorActive));
-    this._smartGuidesBtn.classList.toggle('active', this._store.smartGuides);
+    this._playCursorBtn?.classList.toggle('active', playCursorActive);
+    this._playCursorBtn?.setAttribute('aria-pressed', String(playCursorActive));
+    const guidesOn = Boolean(this._store.layerVisible.physics_arcs);
+    this._smartGuidesBtn.classList.toggle('active', guidesOn);
+    this._smartGuidesBtn.setAttribute('aria-pressed', String(guidesOn));
     this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.smartGuides));
 
     const moodVal = lvl.defaultLighting ?? 'sunny';
@@ -3591,6 +3635,12 @@ export class StudioChrome {
       return;
     }
     if (e.key === 'Escape') {
+      if (this.isStartHubOpen()) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeStartHub();
+        return;
+      }
       if (!this._contextMenuEl.classList.contains('hidden')) {
         e.preventDefault();
         e.stopPropagation();
@@ -4281,11 +4331,11 @@ export class StudioChrome {
       'smw-btn smw-btn-xs smw-btn-amber',
     );
     const remixBtn = this._makeTopBtn(
-      'Remix 1-5',
+      'Worlds 1–7 (35)',
       'help-remix-1-5',
       () => {
-        this.openModal(null);
-        this._runQuickRemix15();
+        this._libraryTab = 'world1';
+        this.openModal('library');
       },
       'smw-btn smw-btn-xs smw-btn-cyan',
     );

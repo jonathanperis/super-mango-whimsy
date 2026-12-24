@@ -1183,11 +1183,13 @@ export class BlueprintCanvas {
     if (!this._hasInitialLayout && w > 0 && h > 0) {
       this._hasInitialLayout = true;
       const margins = this.getRulerMargins();
-      this._zoom = clamp((h - margins.top) / 370, 0.75, 2.0);
-      const visW = Math.max(1, w - margins.left) / this._zoom;
+      const availW = Math.max(180, w - margins.left);
+      const availH = Math.max(120, h - margins.top);
+      this._zoom = clamp(Math.min(1.18, availW / 540, (availH - 24) / (GAME_H + 32)), 0.72, 1.25);
+      const visW = availW / this._zoom;
       const worldW = worldWidthPx(this.store.level);
-      this._camX = Math.min(worldW * 0.5, Math.max(180, visW * 0.5 - 24));
-      this._camY = GAME_H * 0.5;
+      this._camX = Math.min(worldW * 0.5, Math.max(160, visW * 0.5 - 28));
+      this._camY = GAME_H * 0.52;
     }
 
     this._emitCameraChange();
@@ -2533,7 +2535,10 @@ export class BlueprintCanvas {
 
     if (!isThumbnail) {
       // 5. Physics jump arcs & bouncepad trajectories
-      if (this.store.layerVisible.physics_arcs) {
+      if (
+        this.store.layerVisible.physics_arcs ||
+        this.store.selection.some((r) => r.kind === 'player_start')
+      ) {
         this._drawPhysicsArcs(ctx, level, zoom);
       }
 

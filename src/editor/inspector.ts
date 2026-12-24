@@ -1057,18 +1057,20 @@ export class PropertyInspector {
     identitySec.className = 'smw-insp-section';
     identitySec.innerHTML = `<div class="smw-insp-section-title">Stage Identity</div>`;
 
-    // Name
-    identitySec.appendChild(this._createMetaTextInput('name', 'Course Name', 'text', 'Display title in HUD and Share packages.'));
-    // Creator Name (optional)
+    // Name + Creator Name compact row
     const vaultAuthor = getCreatorDisplayName();
-    identitySec.appendChild(
+    const idPairTop = document.createElement('div');
+    idPairTop.className = 'smw-btn-grid-2';
+    idPairTop.appendChild(this._createMetaTextInput('name', 'Course Name', 'text', 'Title'));
+    idPairTop.appendChild(
       this._createMetaTextInput(
         'creatorName',
         'Creator Name',
         'text',
-        vaultAuthor ? `Creator credit (default: ${vaultAuthor})` : 'Optional creator credit (e.g. Chef Mango)',
+        vaultAuthor ? vaultAuthor : 'Optional',
       ),
     );
+    identitySec.appendChild(idPairTop);
     // Phase Code + World row
     const pairRow = document.createElement('div');
     pairRow.className = 'smw-btn-grid-2';
@@ -1122,7 +1124,7 @@ export class PropertyInspector {
     biomeSec.className = 'smw-insp-section';
     biomeSec.innerHTML = `<div class="smw-insp-section-title">World Biome & Fluid</div>`;
     const biomeGrid = document.createElement('div');
-    biomeGrid.className = 'smw-mood-grid';
+    biomeGrid.className = 'smw-biome-grid';
     const biomeCards = new Map<BiomeId, HTMLButtonElement>();
     for (const theme of STUDIO_BIOME_LIST) {
       const card = document.createElement('button');
@@ -1413,7 +1415,7 @@ export class PropertyInspector {
     lbl.textContent = label;
     const el = kind === 'textarea' ? document.createElement('textarea') : document.createElement('input');
     if (el instanceof HTMLInputElement) el.type = 'text';
-    if (el instanceof HTMLTextAreaElement) el.rows = 3;
+    if (el instanceof HTMLTextAreaElement) el.rows = 2;
     if (key === 'creatorName') el.maxLength = 80;
     el.className = kind === 'textarea' ? 'smw-textarea' : 'smw-input';
     el.placeholder = help;

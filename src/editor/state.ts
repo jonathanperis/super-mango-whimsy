@@ -1082,7 +1082,7 @@ export class EditorStore {
   gridSizePx: 48 | 16 | 8 | 0 = 16;
   snapToGrid = true;
   smartGuides = true;
-  layerVisible: Record<LayerId, boolean> = makeLayerState(true);
+  layerVisible: Record<LayerId, boolean> = { ...makeLayerState(true), physics_arcs: false };
   layerLocked: Record<LayerId, boolean> = makeLayerState(false);
   validation: { issues: ValidationIssue[]; resolvedPreview: LevelData; scoreLabel: string };
   analytics: CourseAnalytics;
