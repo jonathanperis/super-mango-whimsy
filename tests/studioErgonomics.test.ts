@@ -18,7 +18,7 @@ describe('Milestone 4: Steam Deck 1280x800 Ergonomics, Compact Inspector & Start
   test('chrome.ts enforces <=12 primary topbar actions, removes duplicates, fixes copy, and includes Start Hub', () => {
     const chrome = fs.readFileSync(path.join(ROOT, 'src/editor/chrome.ts'), 'utf8');
     const hub = fs.readFileSync(path.join(ROOT, 'src/editor/modals/startHub.ts'), 'utf8');
-    expect(chrome).toContain('Filter 39 assets');
+    expect(chrome).toContain('Filter 41 assets');
     expect(chrome).not.toContain('Filter 37 assets');
     expect(chrome).toContain('Worlds 1–7 (35)');
     expect(hub).toContain('studio-start-hub');

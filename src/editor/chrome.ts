@@ -2982,7 +2982,7 @@ export class StudioChrome {
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.className = 'smw-input smw-search-input';
-    searchInput.placeholder = 'Filter 39 assets (e.g. bridge, saw, coin)...';
+    searchInput.placeholder = 'Filter 41 assets (e.g. track, sensor, coin)...';
     searchInput.value = this._assetSearch;
     searchInput.setAttribute('data-testid', 'input-asset-search');
     searchInput.addEventListener('input', () => {

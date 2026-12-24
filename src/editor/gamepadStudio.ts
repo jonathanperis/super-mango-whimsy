@@ -129,15 +129,25 @@ export interface GamepadStudioHost {
   panCamera: (dxPx: number) => void;
   zoomBy: (factor: number) => void;
   confirmAtCursor: () => void;
+  beginConfirmHoldAtCursor?: () => boolean;
+  dragConfirmHoldAtCursor?: () => void;
+  endConfirmHoldAtCursor?: () => void;
   eraseAtCursor: () => void;
   cycleTool: (dir: 1 | -1) => void;
   cycleBrush: (dir: 1 | -1) => void;
+  isPrefabToolActive?: () => boolean;
+  cyclePrefab?: (dir: 1 | -1) => void;
+  toggleWireLinkAtCursor?: () => void;
+  addTrackNodeAtCursor?: () => void;
   toggleRadialWheel: () => void;
   isRadialWheelOpen?: () => boolean;
   aimRadialWheel?: (lx: number, ly: number) => void;
   confirmRadialWheel?: () => void;
   closeRadialWheel?: () => void;
   togglePlaytest: () => void;
+  pauseToEditHere?: () => void;
+  togglePhysicsDebug?: () => void;
+  cycleSlowMo?: () => void;
   renameStage: (nextName: string) => void;
   getStageName: () => string;
   getBrushKinds?: () => readonly EntityKind[];
@@ -152,6 +162,7 @@ export class GamepadStudioController {
   private _glyphs: ControllerGlyphSet = mapControllerGlyphs('Unknown');
   private _isSteamDeck = false;
   private _padSeen = false;
+  private _confirmHolding = false;
   private _onFocusIn: ((e: FocusEvent) => void) | null = null;
   private _onGlyphChange: ((glyphs: ControllerGlyphSet) => void) | null;
 
@@ -243,7 +254,12 @@ export class GamepadStudioController {
 
     // Always allow Start/Menu (button 9) to toggle playtest
     if (pressed(9)) {
+      this._confirmHolding = false;
       this._host.togglePlaytest();
+    } else if (this._host.isPlaying()) {
+      if (pressed(8)) this._host.pauseToEditHere?.();
+      if (pressed(10)) this._host.cycleSlowMo?.();
+      if (pressed(11)) this._host.togglePhysicsDebug?.();
     } else if (!this._host.isPlaying()) {
       const deadzone = 0.22;
       const lx = Math.abs(pad.axes?.[0] ?? 0) > deadzone ? (pad.axes?.[0] ?? 0) : 0;
@@ -284,7 +300,18 @@ export class GamepadStudioController {
       if (lt > 0.25) this._host.zoomBy(1 / (1 + lt * 1.1 * dt));
 
       if (pressed(0)) {
-        this._host.confirmAtCursor();
+        if (this._host.beginConfirmHoldAtCursor?.()) {
+          this._confirmHolding = true;
+        } else {
+          this._host.confirmAtCursor();
+        }
+      } else if (this._confirmHolding && btn(0)) {
+        if (dx !== 0 || dy !== 0) {
+          this._host.dragConfirmHoldAtCursor?.();
+        }
+      } else if (this._confirmHolding && !btn(0)) {
+        this._confirmHolding = false;
+        this._host.endConfirmHoldAtCursor?.();
       }
       if (pressed(1)) {
         if (this._host.isModalOpen()) this._host.closeModal();
@@ -304,8 +331,16 @@ export class GamepadStudioController {
             if (val && val.trim()) this._host.renameStage(val.trim());
           });
       }
-      if (pressed(4)) this._host.cycleBrush(-1);
-      if (pressed(5)) this._host.cycleBrush(1);
+      if (pressed(4)) {
+        if (this._host.isPrefabToolActive?.()) this._host.cyclePrefab?.(-1);
+        else this._host.cycleBrush(-1);
+      }
+      if (pressed(5)) {
+        if (this._host.isPrefabToolActive?.()) this._host.cyclePrefab?.(1);
+        else this._host.cycleBrush(1);
+      }
+      if (pressed(10)) this._host.toggleWireLinkAtCursor?.();
+      if (pressed(11)) this._host.addTrackNodeAtCursor?.();
     }
 
     this._prevButtons = (pad.buttons || []).map((b) => Boolean(b?.pressed));

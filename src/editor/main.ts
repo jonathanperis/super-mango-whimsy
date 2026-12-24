@@ -66,6 +66,7 @@ import { FLOOR_Y, TILE_SIZE, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
 import { BlueprintCanvas } from './canvas2d';
 import {
+  ARCHITECTURAL_PREFABS,
   ENTITY_CATALOG,
   ENTITY_KINDS,
   STARTER_TEMPLATES,
@@ -79,6 +80,7 @@ import {
   applyHandleDrag,
   applyInitialAutoConnect,
   applyPlaceCreateDrag,
+  isDragSizableKind,
   type HandleDragContext,
   type PlaceDragContext,
 } from './canvas/dragTools';
@@ -207,6 +209,7 @@ declare global {
       getLastPausedPlayPos: () => { x: number; y: number } | null;
       getPacingAnalysis: () => ReturnType<typeof analyzePacingByScreen>;
       runReachabilityAudit: () => ReturnType<typeof auditLevelReachability>;
+      openRadialWheel: () => void;
       wait3dReady: () => Promise<void>;
       get3dStats: () => Viewport3DStats;
       appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) => AppendSegmentResult;
@@ -2403,6 +2406,10 @@ async function bootStudio(): Promise<void> {
     }
   }
 
+  let gamepadPlaceDrag: PlaceDragContext | null = null;
+  let gamepadWireOrigin: EntityRef | null = null;
+  const WIRE_SOURCE_SET = new Set<EntityKind>(['p_switch', 'key', 'sensor_zone']);
+
   const gamepadStudio = new GamepadStudioController(
     {
       isPlaying: () => viewport3d.isPlaying(),
@@ -2422,6 +2429,57 @@ async function bootStudio(): Promise<void> {
         if (res.action === 'placed') playEntityCue('place');
         else if (res.action === 'erased') playEntityCue('erase');
       },
+      beginConfirmHoldAtCursor: () => {
+        if (store.isCreatorLocked || store.tool !== 'place' || !isDragSizableKind(store.activeBrushKind)) {
+          return false;
+        }
+        const cur = canvas2d.getGamepadCursor();
+        const baseFloorGaps =
+          store.activeBrushKind === 'floor_gap' ? [...(store.level.floor_gaps ?? [])] : undefined;
+        store.beginTransaction();
+        const added = store.addEntity(store.activeBrushKind, cur.x, cur.y, undefined, {
+          snapOverride: true,
+          selectNew: true,
+        });
+        if (!added && store.activeBrushKind !== 'floor_gap') {
+          store.cancelTransaction();
+          return false;
+        }
+        applyInitialAutoConnect(store, added, false);
+        gamepadPlaceDrag = {
+          mode: 'place',
+          kind: store.activeBrushKind,
+          ref: added,
+          startX: cur.x,
+          startY: cur.y,
+          lastX: cur.x,
+          lastY: cur.y,
+          sized: false,
+          badgeText: '',
+          baseFloorGaps,
+        };
+        playEntityCue('place', cur.x);
+        return true;
+      },
+      dragConfirmHoldAtCursor: () => {
+        if (!gamepadPlaceDrag) return;
+        const cur = canvas2d.getGamepadCursor();
+        const g = store.gridSizePx || 16;
+        applyPlaceCreateDrag(
+          store,
+          gamepadPlaceDrag,
+          { x: cur.x, y: cur.y },
+          false,
+          (v, alt) => (alt || g <= 0 ? Math.round(v) : Math.round(v / g) * g),
+        );
+      },
+      endConfirmHoldAtCursor: () => {
+        if (!gamepadPlaceDrag) return;
+        const msg = gamepadPlaceDrag.badgeText;
+        store.commitTransaction('Gamepad Size Create');
+        gamepadPlaceDrag = null;
+        if (msg) chrome.setSavedToast(msg, 'ok');
+      },
       eraseAtCursor: () => {
         if (canvas2d.eraseAtGamepadCursor()) playEntityCue('erase');
       },
@@ -2439,6 +2497,48 @@ async function bootStudio(): Promise<void> {
         }
         chrome.setSavedToast(`Brush: ${ENTITY_CATALOG[next]?.label ?? next}`);
       },
+      isPrefabToolActive: () => store.tool === 'prefab',
+      cyclePrefab: (dir) => {
+        const allPrefabs = [
+          ...loadCustomPrefabs().map((p) => ({ id: p.id, name: p.name })),
+          ...ARCHITECTURAL_PREFABS.map((p) => ({ id: p.id, name: p.name })),
+        ];
+        if (allPrefabs.length === 0) return;
+        const curIdx = Math.max(0, allPrefabs.findIndex((p) => p.id === store.activePrefabId));
+        const next = allPrefabs[(curIdx + dir + allPrefabs.length) % allPrefabs.length];
+        store.setActivePrefabId(next.id);
+        chrome.setSavedToast(`Prefab: ${next.name}`);
+      },
+      toggleWireLinkAtCursor: () => {
+        if (store.isCreatorLocked) return;
+        const cur = canvas2d.getGamepadCursor();
+        const hit = canvas2d.hitTestAtWorld(cur.x, cur.y);
+        if (!gamepadWireOrigin) {
+          if (hit && WIRE_SOURCE_SET.has(hit.kind)) {
+            gamepadWireOrigin = hit;
+            chrome.setSavedToast('Wire Source Armed - Press L3 on Target');
+          } else {
+            chrome.setSavedToast('Move cursor over P-Switch / Key / Sensor for L3 Wire');
+          }
+          return;
+        }
+        if (hit) {
+          const w = store.connectWire(gamepadWireOrigin, hit, 'toggle');
+          chrome.setSavedToast(w ? 'Connected Signal Wire' : 'Wire cancelled', w ? 'ok' : 'default');
+        }
+        gamepadWireOrigin = null;
+      },
+      addTrackNodeAtCursor: () => {
+        if (store.isCreatorLocked) return;
+        const selTrack = store.selection.find((r) => r.kind === 'track_rail');
+        const idx = selTrack ? selTrack.index : (store.level.tracks?.length ?? 0) - 1;
+        if (idx < 0) return;
+        const cur = canvas2d.getGamepadCursor();
+        if (store.addTrackNode(idx, cur.x, cur.y)) {
+          playEntityCue('place', cur.x);
+          chrome.setSavedToast(`Added Track Node at ${cur.x},${cur.y}`, 'ok');
+        }
+      },
       getBrushKinds: () => ENTITY_KINDS,
       toggleRadialWheel: () => chrome.toggleRadialWheel(),
       isRadialWheelOpen: () => chrome.isRadialWheelOpen(),
@@ -2446,6 +2546,9 @@ async function bootStudio(): Promise<void> {
       confirmRadialWheel: () => chrome.confirmRadialWheel(),
       closeRadialWheel: () => chrome.closeRadialWheel(),
       togglePlaytest,
+      pauseToEditHere: () => { pauseToEditHere(); },
+      togglePhysicsDebug: () => { viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled()); },
+      cycleSlowMo: () => { cycleSlowMo(); },
       renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
       getStageName: () => store.level.name,
     },
@@ -2649,6 +2752,7 @@ async function bootStudio(): Promise<void> {
     getLastPausedPlayPos: () => lastPausedPlayPos,
     getPacingAnalysis: () => analyzePacingByScreen(store.level),
     runReachabilityAudit: () => auditLevelReachability(store.level),
+    openRadialWheel: () => { if (!chrome.isRadialWheelOpen()) chrome.toggleRadialWheel(); },
     wait3dReady: () => viewport3d.whenReady(),
     get3dStats: () => viewport3d.getStats(),
     appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) =>
