@@ -1,0 +1,15 @@
+// Linux x64 / SteamOS (Steam Deck) Depot for Super Mango Whimsy Studio.
+// Dev default DepotID 482 (swap to <PRODUCTION_APPID + 2> before launch).
+"DepotBuildConfig"
+{
+	"DepotID" "482"
+	"contentroot" "../release/linux-unpacked"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"recursive" "1"
+	}
+	"FileExclusion" "*.debug"
+	"FileExclusion" "*.map"
+}

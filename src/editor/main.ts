@@ -6,6 +6,13 @@ import { assetUrl } from '../core/assetBase';
 import { disposeSharedDracoLoader } from '../core/assetLoader';
 import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
 import {
+  recordStudioSave,
+  recordStudioVerified,
+  recordWorkshopPublished,
+  recordWorkshopRemixed,
+  updateStudioRichPresence,
+} from '../platform/steamProgress';
+import {
   buildCreatorContinueUrl,
   buildPlayShareUrl,
   createBlankLevel,
@@ -647,6 +654,15 @@ async function bootStudio(): Promise<void> {
     return { seal: sealed.seal, editKey: sealed.editKey };
   };
 
+  let lastPresenceKey = '';
+  const syncStudioPresence = (playing: boolean): void => {
+    const biome = store.level.biome ?? 'sunpetal_meadow';
+    const key = `${playing ? 1 : 0}|${biome}|${store.level.name}`;
+    if (key === lastPresenceKey) return;
+    lastPresenceKey = key;
+    updateStudioRichPresence(store.level.name, biome, playing);
+  };
+
   const saveCurrentToLibrary = (): SavedStageEntry | null => {
     if (store.isCreatorLocked) {
       chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
@@ -663,6 +679,7 @@ async function bootStudio(): Promise<void> {
     });
     currentSavedEntryId = entry.id;
     store.dirty = false;
+    recordStudioSave(store.level);
     syncDocumentTitle();
     chrome.setSavedToast(`Saved "${entry.level.name}" to Library`, 'ok');
     return entry;
@@ -793,6 +810,7 @@ async function bootStudio(): Promise<void> {
 
     try {
       await viewport3d.startPlaytest(store.level, fromCursor);
+      syncStudioPresence(true);
     } catch (err) {
       chrome.setPlaytestState(false);
       if (prePlaytestViewMode) {
@@ -828,6 +846,7 @@ async function bootStudio(): Promise<void> {
       }
     }
     chrome.setPlaytestState(false);
+    syncStudioPresence(false);
     if (prePlaytestViewMode) {
       const restoreMode = prePlaytestViewMode;
       prePlaytestViewMode = null;
@@ -1085,6 +1104,7 @@ async function bootStudio(): Promise<void> {
         visibility,
       });
       if (res.ok && res.publishedFileId) {
+        recordWorkshopPublished('stage');
         if (!currentSavedEntryId) {
           const saved = saveCurrentToLibrary();
           if (saved) currentSavedEntryId = saved.id;
@@ -1104,7 +1124,7 @@ async function bootStudio(): Promise<void> {
         canvas2d.renderThumbnailDataUrl(640, 360) ??
         undefined;
       const primary = pack.stages[0] ?? store.level;
-      return await getPlatformBridge().publishWorkshopItem({
+      const res = await getPlatformBridge().publishWorkshopItem({
         title: pack.name,
         description: pack.description,
         tags: buildWorkshopTags(primary, 'course-pack'),
@@ -1112,6 +1132,10 @@ async function bootStudio(): Promise<void> {
         previewPngBase64,
         visibility: 'public',
       });
+      if (res.ok) {
+        recordWorkshopPublished('pack', pack.stages.length);
+      }
+      return res;
     },
     onLoadWorkshopItem: async (item, mode) => {
       const rawJson = await getPlatformBridge().loadWorkshopItemContent(item.publishedFileId);
@@ -1129,6 +1153,7 @@ async function bootStudio(): Promise<void> {
           chrome.seedDraftPack(parsed.pack);
           const first = cloneLevelData(parsed.pack.stages[0]);
           if (mode === 'remix') {
+            recordWorkshopRemixed();
             currentSavedEntryId = null;
             verifiedLevelSnapshotJson = null;
             store.setCreatorLocked(false);
@@ -1143,6 +1168,7 @@ async function bootStudio(): Promise<void> {
           return;
         }
         if (mode === 'remix') {
+          recordWorkshopRemixed();
           currentSavedEntryId = null;
           verifiedLevelSnapshotJson = null;
           activePackCreatorSeal = null;
@@ -1235,6 +1261,7 @@ async function bootStudio(): Promise<void> {
     onPlaytestStopped: (ghost, cleared) => {
       store.setGhostTrail(ghost);
       chrome.setPlaytestState(false);
+      syncStudioPresence(false);
       if (prePlaytestViewMode) {
         const restoreMode = prePlaytestViewMode;
         prePlaytestViewMode = null;
@@ -1246,6 +1273,7 @@ async function bootStudio(): Promise<void> {
     },
     onStageCleared: (timeSec, coinsCollected, totalCoins) => {
       verifiedLevelSnapshotJson = JSON.stringify(store.level);
+      recordStudioVerified(store.level);
       if (currentSavedEntryId) {
         markStageVerified(currentSavedEntryId, true);
       }
@@ -1279,6 +1307,7 @@ async function bootStudio(): Promise<void> {
   chrome.setCameraPreset(viewport3d.getCameraPreset());
   viewport3d.syncLevel(store.level);
   viewport3d.syncSize(true);
+  syncStudioPresence(false);
 
   const initialRange = canvas2d.getViewportRange();
   chrome.syncViewportCamera(initialRange.centerX, initialRange.visibleW);
@@ -1295,6 +1324,7 @@ async function bootStudio(): Promise<void> {
   // Subscribe to store updates -> sync 3D viewport, document title, tactile SFX & debounced autosave
   const unsubscribeStore = store.subscribe((s) => {
     syncDocumentTitle();
+    syncStudioPresence(viewport3d.isPlaying());
     viewport3d.setLightingPreset(s.level.defaultLighting ?? 'sunny');
 
     const nextJson = JSON.stringify(s.level);

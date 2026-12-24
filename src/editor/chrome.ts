@@ -14,6 +14,7 @@ import {
   type SteamWorkshopPublishResult,
   type SteamWorkshopSort,
 } from '../platform/bridge';
+import { recordPackCreated } from '../platform/steamProgress';
 import { BIOME_THEMES, STUDIO_BIOME_LIST, resolveLevelBiomeId } from '../themes/registry';
 import {
   encodeLevelShareCodeSync,
@@ -3849,6 +3850,7 @@ export class StudioChrome {
         },
         { sealCreator: true },
       );
+      recordPackCreated(saved.stages.length);
       this._draftPackId = saved.id;
       this._draftPackName = saved.name;
       this._draftPackStages = saved.stages.map((s) => cloneLevelData(s));

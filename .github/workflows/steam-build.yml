@@ -1,0 +1,151 @@
+name: Build & Publish Steam Edition
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_to_steam:
+        description: Upload packaged depots to SteamPipe beta branch
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit tests
+        run: bun test --timeout 15000
+
+      - name: Build lean Steam web payload
+        run: bun run build:steam
+
+      - name: Enforce dist-steam size budget (< 8.0 MB)
+        shell: bash
+        run: |
+          BYTES=$(du -sb dist-steam | awk '{print $1}')
+          echo "dist-steam bytes=$BYTES"
+          if [ "$BYTES" -ge 8388608 ]; then
+            echo "ERROR: dist-steam exceeds 8.0 MB budget ($BYTES bytes)"
+            exit 1
+          fi
+
+      - name: Headless Electron smoke check
+        run: env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke
+
+      - name: Package Linux unpacked build
+        run: npm --prefix desktop run pack:linux
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: steam-linux-unpacked
+          path: desktop/release/linux-unpacked/
+          retention-days: 7
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+
+      - name: Build lean Steam web payload
+        run: bun run build:steam
+
+      - name: Package Windows unpacked build
+        run: npm --prefix desktop run pack:win
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: steam-win-unpacked
+          path: desktop/release/win-unpacked/
+          retention-days: 7
+
+  steam-upload:
+    runs-on: ubuntu-latest
+    needs: [build-linux, build-windows]
+    if: (github.event_name == 'workflow_dispatch' && inputs.upload_to_steam == true) || startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: steam-linux-unpacked
+          path: desktop/release/linux-unpacked
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: steam-win-unpacked
+          path: desktop/release/win-unpacked
+
+      - name: Verify Steam credentials secret
+        env:
+          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+        shell: bash
+        run: |
+          if [ -z "$STEAM_CONFIG_VDF" ]; then
+            echo "Skipping SteamPipe upload: STEAM_CONFIG_VDF secret is not configured."
+            echo "UPLOAD_READY=false" >> "$GITHUB_ENV"
+          else
+            echo "UPLOAD_READY=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload depots via SteamPipe
+        if: env.UPLOAD_READY == 'true'
+        uses: game-ci/steam-deploy@v3
+        with:
+          username: ${{ secrets.STEAM_USERNAME }}
+          configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
+          appId: ${{ secrets.STEAM_APP_ID || '480' }}
+          buildDescription: "Super Mango Whimsy Studio (${{ github.ref_name }} · ${{ github.sha }})"
+          rootPath: desktop/release
+          depot1Path: win-unpacked
+          depot2Path: linux-unpacked
+          releaseBranch: beta

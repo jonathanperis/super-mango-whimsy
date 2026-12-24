@@ -27,6 +27,16 @@ import { assetUrl } from './core/assetBase';
 import { resolveLevelBiomeId } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
 import {
+  recordCoinCollected,
+  recordEnemyStomped,
+  recordKeyCollected,
+  recordPSwitchActivated,
+  recordStageClear,
+  recordWonderCoinCollected,
+  recordWonderSeedCollected,
+  updateGameRichPresence,
+} from './platform/steamProgress';
+import {
   buildCreatorContinueUrl,
   buildEditorShareUrl,
   decodeLevelShareCode,
@@ -580,6 +590,7 @@ async function boot(): Promise<void> {
     wonderSeedCollected: false,
     wonderCoinsCollected: 0,
     wonderCoinsTotal: (level.wonder_coins || []).length,
+    usedPSwitch: false,
   };
 
   const VICTORY_CELEBRATION_WINDOW_SEC = 1.35;
@@ -803,6 +814,7 @@ async function boot(): Promise<void> {
     state.wonderActive = false;
     state.wonderSeedCollected = false;
     state.wonderCoinsCollected = 0;
+    state.usedPSwitch = false;
     state.musicIntensity = 0.35;
     prevRollJumping = false;
     prevVineMantled = false;
@@ -1177,6 +1189,7 @@ async function boot(): Promise<void> {
     audio,
     callbacks: {
       onCoinCollected(amount: number) {
+        if (!shotMode) recordCoinCollected(1);
         state.score += amount;
         if (state.score >= state.nextLifeScore) {
           state.lives += 1;
@@ -1192,6 +1205,7 @@ async function boot(): Promise<void> {
         hudTrackC.triggerHaptic?.('coin');
       },
       onEnemyStomped(combo: number, points: number) {
+        if (!shotMode) recordEnemyStomped();
         state.score += points;
         triggerHitstop(Math.min(0.052, 0.034 + combo * 0.004));
         cameraRig.addImpulse(
@@ -1254,6 +1268,7 @@ async function boot(): Promise<void> {
         }
       },
       onWonderCoinCollected(_id: number, collected: number, total: number) {
+        if (!shotMode) recordWonderCoinCollected();
         state.score += 500;
         state.wonderCoinsCollected = collected;
         state.wonderCoinsTotal = total;
@@ -1315,6 +1330,7 @@ async function boot(): Promise<void> {
         hud.showToast('WHIMSY BLOOM! Ride the Wave!', 2200, 'whimsy');
       },
       onWonderSeedCollected() {
+        if (!shotMode) recordWonderSeedCollected();
         state.wonderActive = false;
         state.wonderSeedCollected = true;
         state.score += 1000;
@@ -1347,6 +1363,13 @@ async function boot(): Promise<void> {
           elapsedSec: state.elapsedPlaySec,
           enemiesRemaining: entities.getActiveEnemiesRemaining(),
         });
+      },
+      onKeyCollected() {
+        if (!shotMode) recordKeyCollected();
+      },
+      onPSwitchActivated() {
+        state.usedPSwitch = true;
+        if (!shotMode) recordPSwitchActivated();
       },
       onGoalLockedHint(reason: string) {
         hud.showToast(reason, 1800, 'default');
@@ -1415,6 +1438,19 @@ async function boot(): Promise<void> {
           hasWonderSeed: Boolean(pbRecord.hasWonderSeed || hasWonderSeed),
         };
         if (!shotMode) {
+          recordStageClear({
+            stageId: level.id,
+            phaseCode: getHudPhaseCode(),
+            worldNumber: getWorldNumberForLevel(level),
+            isCustomStage,
+            rank,
+            noDamage: mastery.noDamage,
+            underPar: mastery.underPar,
+            allWonderCoins: wonderCoinsTotal > 0 && wonderCoinsCollected >= wonderCoinsTotal,
+            hasWonderSeed,
+            usedKey: entities.getKeysCollected() > 0,
+            usedPSwitch: state.usedPSwitch,
+          });
           if (isCustomStage) {
             customRecords[getCustomRecordKey(level.id, packIndex)] = pbRecord;
             saveJsonStorage(CUSTOM_RECORDS_KEY, customRecords);
@@ -1907,6 +1943,7 @@ async function boot(): Promise<void> {
       state.wonderSeedCollected = false;
       state.wonderCoinsCollected = 0;
       state.wonderCoinsTotal = (level.wonder_coins || []).length;
+      state.usedPSwitch = false;
       state.musicIntensity = 0.35;
       prevRollJumping = false;
       prevVineMantled = false;
@@ -1945,6 +1982,7 @@ async function boot(): Promise<void> {
       diorama.setWonderMode(false, 0, true);
 
       if (!shotMode) {
+        updateGameRichPresence(getHudPhaseCode(), level.name, resolveLevelBiomeId(level));
         await warmUpPhaseShaders(false);
       } else {
         entities.setCullingEnabled(true);
@@ -1980,6 +2018,7 @@ async function boot(): Promise<void> {
     await warmUpPhaseShaders(true);
     setSplashProgress(100, 'Ready!');
     hideSplash(false);
+    updateGameRichPresence(getHudPhaseCode(), level.name, resolveLevelBiomeId(level));
     if (customBootStatus === 'pack_ok' && customPack) {
       hud.showToast(`Pack "${customPack.name}" · ${getHudPhaseCode()}`, 2600, 'whimsy');
     } else if (customBootStatus === 'pack_invalid') {

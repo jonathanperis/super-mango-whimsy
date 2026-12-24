@@ -1,0 +1,21 @@
+// SteamPipe App Build configuration for Super Mango Whimsy Studio.
+// Dev default uses Spacewar (480). Before live upload, replace:
+//   - AppID "480"       -> your assigned Steam Direct AppID
+//   - Depot "481"       -> Windows DepotID (typically AppID + 1)
+//   - Depot "482"       -> Linux/SteamOS DepotID (typically AppID + 2)
+//   - Update desktop/steam_appid.txt to match.
+"appbuild"
+{
+	"appid" "480"
+	"desc" "Super Mango Whimsy Studio — Steam Edition"
+	"buildoutput" "../release/steampipe-out"
+	"contentroot" "../release"
+	"setlive" "beta"
+	"preview" "0"
+	"local" ""
+	"depots"
+	{
+		"481" "./depot_win.vdf"
+		"482" "./depot_linux.vdf"
+	}
+}

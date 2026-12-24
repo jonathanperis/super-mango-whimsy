@@ -1,0 +1,15 @@
+// Windows x64 Depot for Super Mango Whimsy Studio.
+// Dev default DepotID 481 (swap to <PRODUCTION_APPID + 1> before launch).
+"DepotBuildConfig"
+{
+	"DepotID" "481"
+	"contentroot" "../release/win-unpacked"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+	"FileExclusion" "*.map"
+}
