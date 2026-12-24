@@ -72,7 +72,15 @@ import {
   cloneLevelData,
   cloneWorld1Phase,
   type EntityKind,
+  type Rect2D,
 } from './catalog';
+import { applyHandleDrag, type HandleDragContext } from './canvas/dragTools';
+import {
+  getPatrolHandlesForEntity,
+  getResizeHandlesForEntity,
+  type HandleDescriptor,
+  type HandleKind,
+} from './canvas/hitTest';
 import {
   StudioChrome,
   type ShareLinksBundle,
@@ -84,6 +92,9 @@ import { renderShareCardPngBlob } from './shareCard';
 import { GamepadStudioController } from './gamepadStudio';
 import {
   EditorStore,
+  getEntityBoundsPx,
+  getEntityData,
+  getEntityLayer,
   searchEntities,
   type BalanceReportItem,
   type CameraBookmark,
@@ -94,7 +105,12 @@ import {
   type HistoryEntryMeta,
   type ToolMode,
 } from './state';
-import { StudioViewport3D, type CameraPresetId, type Viewport3DStats } from './viewport3d';
+import {
+  StudioViewport3D,
+  hitTest3dHandles,
+  type CameraPresetId,
+  type Viewport3DStats,
+} from './viewport3d';
 
 type StudioAudioCue = 'place' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab';
 
@@ -182,6 +198,12 @@ declare global {
       getPwaStatus: () => StudioPwaStatus;
       setDirectEdit3d: (enabled: boolean) => void;
       isDirectEdit3d: () => boolean;
+      get3dGizmoState: () => {
+        hasSelectionBox: boolean;
+        handleCount: number;
+        hasBrushGhost: boolean;
+        visualDragActive: boolean;
+      };
       startEndlessWorkshop: () => Promise<EndlessRunSnapshot | null>;
       stopEndlessWorkshop: () => void;
       getEndlessSnapshot: () => EndlessRunSnapshot | null;
@@ -1180,9 +1202,10 @@ async function bootStudio(): Promise<void> {
     onToggleDirectEdit3d: (enabled) => {
       viewport3d.setDirectEditEnabled(enabled);
       chrome.setDirectEdit3d(enabled);
+      sync3dSelectionGizmos();
       chrome.setSavedToast(
         enabled
-          ? '3D Edit ON (Click select/place, Space+Drag pan, Right-Click erase)'
+          ? '3D Edit ON (Click select/place, Alt+Drag clone, I eyedropper, Right-Click erase)'
           : '3D Edit OFF (Drag to pan camera)',
       );
     },
@@ -1510,8 +1533,59 @@ async function bootStudio(): Promise<void> {
     },
   });
 
-  let directDragMode: 'move' | 'place' | 'paint' | null = null;
+  let directDragMode: 'move' | 'place' | 'paint' | 'handle' | null = null;
+  let directDragStart = { x: 0, y: 0 };
   let directDragLast = { x: 0, y: 0 };
+  let directDragAccum = { dx: 0, dy: 0 };
+  let directDragBaseBounds: Rect2D | null = null;
+  let directHandleDrag: HandleDragContext | null = null;
+  let directActiveHandles: HandleDescriptor[] = [];
+
+  const computeSelectionBoundsPx = (): Rect2D | null => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxR = -Infinity;
+    let maxB = -Infinity;
+    for (const ref of store.selection) {
+      const b = getEntityBoundsPx(store.level, ref);
+      if (!b) continue;
+      if (b.x < minX) minX = b.x;
+      if (b.y < minY) minY = b.y;
+      if (b.x + b.w > maxR) maxR = b.x + b.w;
+      if (b.y + b.h > maxB) maxB = b.y + b.h;
+    }
+    return Number.isFinite(minX) ? { x: minX, y: minY, w: maxR - minX, h: maxB - minY } : null;
+  };
+
+  const sync3dSelectionGizmos = (hoveredHandle: HandleKind | null = null): void => {
+    if (!viewport3d || viewport3d.isPlaying() || !viewport3d.isDirectEditEnabled() || store.selection.length === 0) {
+      directActiveHandles = [];
+      viewport3d?.setSelectionGizmo(null);
+      return;
+    }
+    const bounds = computeSelectionBoundsPx();
+    let handles: HandleDescriptor[] = [];
+    if (store.tool === 'select' && store.selection.length === 1) {
+      const ref = store.selection[0];
+      if (!store.layerLocked[getEntityLayer(ref.kind)] && store.layerVisible[getEntityLayer(ref.kind)] !== false) {
+        handles = [
+          ...getResizeHandlesForEntity(store.level, ref),
+          ...getPatrolHandlesForEntity(store.level, ref),
+        ];
+      }
+    }
+    directActiveHandles = handles;
+    viewport3d.setSelectionGizmo(bounds, handles, hoveredHandle);
+  };
+
+  const sampleEyedropperAt = (ref: EntityRef | null): boolean => {
+    if (!ref || ref.kind === 'player_start') return false;
+    store.setActiveBrushKind(ref.kind);
+    store.setTool('place');
+    const label = ENTITY_CATALOG[ref.kind]?.label ?? ref.kind;
+    chrome.setSavedToast(`Eyedropper: ${label}`, 'ok');
+    return true;
+  };
 
   viewport3d = new StudioViewport3D(slots.viewport3dHost, audio, {
     onStatusChange: (status, detail) => {
@@ -1519,20 +1593,42 @@ async function bootStudio(): Promise<void> {
     },
     onReady: () => {
       chrome.set3dStatus('ready');
+      sync3dSelectionGizmos();
     },
-    onDirectEditHover: (hit) => ({
-      hit: Boolean(canvas2d.hitTestAtWorld(hit.x, hit.y)),
-    }),
+    onDirectEditHover: (hit) => {
+      if (store.tool === 'place' || store.tool === 'paint') {
+        const spec = ENTITY_CATALOG[store.activeBrushKind];
+        const preview = spec.createDefault(hit.x, hit.y, store.level);
+        const ghostBounds = spec.getBoundsPx(preview, store.level);
+        const accentHex = Number.parseInt(spec.accentColor.replace('#', ''), 16);
+        viewport3d.setBrushGhostGizmo(ghostBounds, Number.isFinite(accentHex) ? accentHex : 0xffd166);
+        return { hit: false, hideReticle: true, cursor: 'crosshair' };
+      }
+      viewport3d.setBrushGhostGizmo(null);
+      if (store.tool === 'select' && store.selection.length === 1 && directActiveHandles.length > 0) {
+        const h = hitTest3dHandles(directActiveHandles, hit.rawX, hit.rawY, 16);
+        if (h) {
+          sync3dSelectionGizmos(h.kind);
+          return { hit: true, hideReticle: true, cursor: h.cursor };
+        }
+        sync3dSelectionGizmos(null);
+      }
+      const entityHit = Boolean(canvas2d.hitTestAtWorld(hit.rawX, hit.rawY));
+      return { hit: entityHit };
+    },
     onDirectEditDown: (hit, _shiftKey, altKey) => {
       if (store.isCreatorLocked) {
         chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
         return false;
       }
       directDragMode = null;
+      directHandleDrag = null;
+      directDragStart = { x: hit.x, y: hit.y };
       directDragLast = { x: hit.x, y: hit.y };
+      directDragAccum = { dx: 0, dy: 0 };
       const tool = store.tool;
       if (tool === 'erase') {
-        const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+        const target = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
         if (target && target.kind !== 'player_start') {
           store.setSelection([target]);
           if (store.deleteSelection() > 0) playEntityCue('erase');
@@ -1545,6 +1641,10 @@ async function bootStudio(): Promise<void> {
         return false;
       }
       if (tool === 'place' || tool === 'paint') {
+        if (altKey) {
+          const picked = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
+          if (sampleEyedropperAt(picked)) return false;
+        }
         store.beginTransaction();
         const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
           snapOverride: !altKey,
@@ -1553,47 +1653,104 @@ async function bootStudio(): Promise<void> {
         if (added) {
           playEntityCue('place');
           directDragMode = tool;
+          directDragBaseBounds = computeSelectionBoundsPx();
           return true;
         }
         store.cancelTransaction();
         return false;
       }
-      // select (default)
-      const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+      // select: check active 3D gizmo handles first
+      if (store.selection.length === 1 && directActiveHandles.length > 0) {
+        const h = hitTest3dHandles(directActiveHandles, hit.rawX, hit.rawY, 16);
+        if (h) {
+          const ref = store.selection[0];
+          const b = getEntityBoundsPx(store.level, ref);
+          const data = getEntityData(store.level, ref);
+          if (b && data && typeof data === 'object') {
+            store.beginTransaction();
+            directHandleDrag = {
+              mode: 'handle',
+              ref,
+              handle: h.kind,
+              startWorldX: hit.rawX,
+              startWorldY: hit.rawY,
+              initialBounds: { ...b },
+              initialData: structuredClone(data as Record<string, unknown>),
+              badgeText: '',
+            };
+            directDragMode = 'handle';
+            return true;
+          }
+        }
+      }
+      // select entity (Alt+Drag quick-clones in place inside 1 atomic transaction)
+      const target = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
       if (target) {
         store.setSelection([target]);
         store.beginTransaction();
+        if (altKey && !ENTITY_CATALOG[target.kind].singleton) {
+          store.duplicateSelection(0);
+          chrome.setSavedToast('Alt+Drag Clone', 'ok');
+        }
+        directDragBaseBounds = computeSelectionBoundsPx();
+        sync3dSelectionGizmos();
         directDragMode = 'move';
         return true;
       }
       store.clearSelection();
+      sync3dSelectionGizmos();
       return false;
     },
     onDirectEditDrag: (hit, _shiftKey, altKey) => {
       if (!directDragMode || store.isCreatorLocked) return;
-      const dx = hit.x - directDragLast.x;
-      const dy = hit.y - directDragLast.y;
-      if (dx === 0 && dy === 0) return;
-      directDragLast = { x: hit.x, y: hit.y };
+      if (directDragMode === 'handle' && directHandleDrag) {
+        applyHandleDrag(
+          store,
+          directHandleDrag,
+          { x: hit.rawX, y: hit.rawY },
+          altKey,
+          (val, alt) => (alt || store.gridSizePx <= 0 ? Math.round(val) : Math.round(val / store.gridSizePx) * store.gridSizePx),
+        );
+        sync3dSelectionGizmos(directHandleDrag.handle);
+        return;
+      }
       if (directDragMode === 'paint') {
+        const dx = hit.x - directDragLast.x;
+        const dy = hit.y - directDragLast.y;
+        if (dx === 0 && dy === 0) return;
+        directDragLast = { x: hit.x, y: hit.y };
         const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
           snapOverride: !altKey,
           selectNew: false,
         });
         if (added) playEntityCue('place');
-      } else {
-        store.moveSelection(dx, dy, false);
+        return;
       }
+      // Zero-latency 60fps mesh translation (reconciles store/physics on pointer-up!)
+      const totalDx = hit.x - directDragStart.x;
+      const totalDy = hit.y - directDragStart.y;
+      if (totalDx === directDragAccum.dx && totalDy === directDragAccum.dy) return;
+      directDragAccum = { dx: totalDx, dy: totalDy };
+      viewport3d.setDragVisualOffset(store.selection, totalDx, totalDy, directDragBaseBounds);
     },
     onDirectEditUp: () => {
-      if (directDragMode) {
-        store.commitTransaction('3D Direct Edit');
-        directDragMode = null;
+      if (!directDragMode) return;
+      if (directDragMode === 'move' || directDragMode === 'place') {
+        viewport3d.clearDragVisualOffset();
+        if (directDragAccum.dx !== 0 || directDragAccum.dy !== 0) {
+          store.moveSelection(directDragAccum.dx, directDragAccum.dy, false);
+        }
       }
+      store.commitTransaction('3D Direct Edit');
+      directDragMode = null;
+      directHandleDrag = null;
+      directDragBaseBounds = null;
+      directDragAccum = { dx: 0, dy: 0 };
+      sync3dSelectionGizmos();
     },
     onDirectEditEraseAt: (hit) => {
       if (store.isCreatorLocked) return false;
-      const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+      const target = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
       if (target && target.kind !== 'player_start') {
         store.setSelection([target]);
         if (store.deleteSelection() > 0) {
@@ -1726,6 +1883,9 @@ async function bootStudio(): Promise<void> {
     syncStudioPresence(viewport3d.isPlaying());
     viewport3d.setDirectEditGridSize(s.gridSizePx);
     viewport3d.setLightingPreset(s.level.defaultLighting ?? 'sunny');
+    if (!directDragMode) {
+      sync3dSelectionGizmos();
+    }
 
     const nextJson = JSON.stringify(s.level);
     if (suppressSealViewportSync) {
@@ -1916,6 +2076,14 @@ async function bootStudio(): Promise<void> {
     } else if (e.code === 'KeyF' && !e.repeat) {
       e.preventDefault();
       canvas2d.fitCourse();
+    } else if (e.code === 'KeyI' && !e.repeat) {
+      const hover2d = canvas2d.getHoverRef();
+      const hover3d = viewport3d.getDirectEditHover();
+      const candidate =
+        hover2d ?? (hover3d ? canvas2d.hitTestAtWorld(hover3d.x, hover3d.y) : null) ?? store.selection[0] ?? null;
+      if (sampleEyedropperAt(candidate)) {
+        e.preventDefault();
+      }
     } else if (e.key === '?') {
       e.preventDefault();
       chrome.openModal('shortcuts');
@@ -2297,8 +2465,10 @@ async function bootStudio(): Promise<void> {
     setDirectEdit3d: (enabled: boolean) => {
       viewport3d.setDirectEditEnabled(enabled);
       chrome.setDirectEdit3d(enabled);
+      sync3dSelectionGizmos();
     },
     isDirectEdit3d: () => viewport3d.isDirectEditEnabled(),
+    get3dGizmoState: () => viewport3d.getGizmoState(),
     startEndlessWorkshop: () => startEndlessWorkshopRun(false),
     stopEndlessWorkshop: () => exitEndlessRun(true),
     getEndlessSnapshot: () => endlessRunner.getSnapshot(),

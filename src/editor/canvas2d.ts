@@ -77,6 +77,7 @@ import {
   drawGhostTrailOverlay,
   drawPhysicsArcsOverlay,
   drawValidationIssuesOverlay,
+  roundedRectPath as drawRoundedRectPath,
   type GhostSegmentStyle,
 } from './canvas/overlays';
 export { classifyGhostSegmentStyle, type GhostSegmentStyle };
@@ -305,28 +306,6 @@ function rectsOverlap(a: Rect2D, b: Rect2D): boolean {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
-  const rr = Math.min(r, w * 0.5, h * 0.5);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
-  ctx.lineTo(x + w, y + h - rr);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-  ctx.lineTo(x + rr, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
-  ctx.lineTo(x, y + rr);
-  ctx.quadraticCurveTo(x, y, x + rr, y);
-  ctx.closePath();
-}
-
 function drawStarPolygon(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -537,6 +516,10 @@ export class BlueprintCanvas {
       camX: this._camX,
       camY: this._camY,
     };
+  }
+
+  getHoverRef(): EntityRef | null {
+    return this._hoverRef;
   }
 
   hitTestAtWorld(worldX: number, worldY: number): EntityRef | null {
@@ -1155,6 +1138,14 @@ export class BlueprintCanvas {
     }
 
     if (tool === 'place') {
+      if (e.altKey) {
+        const picked = this._hitTestEntities(world.x, world.y, true, isTouch);
+        if (picked && picked.kind !== 'player_start') {
+          this.store.setActiveBrushKind(picked.kind);
+          this._requestRender();
+          return;
+        }
+      }
       const kind = this.store.activeBrushKind;
       this.store.beginTransaction();
       const ref = this.store.addEntity(kind, world.x, world.y, undefined, {
@@ -1173,6 +1164,14 @@ export class BlueprintCanvas {
     }
 
     if (tool === 'paint') {
+      if (e.altKey) {
+        const picked = this._hitTestEntities(world.x, world.y, true, isTouch);
+        if (picked && picked.kind !== 'player_start') {
+          this.store.setActiveBrushKind(picked.kind);
+          this._requestRender();
+          return;
+        }
+      }
       const kind = this.store.activeBrushKind;
       this.store.beginTransaction();
       const stamped = this._tryPaintAt(kind, world.x, world.y, e.altKey);
@@ -1247,11 +1246,18 @@ export class BlueprintCanvas {
         this.store.setSelection([hit]);
       }
 
+      if (e.altKey && !e.shiftKey && !ENTITY_CATALOG[hit.kind].singleton) {
+        this.store.beginTransaction();
+        this.store.duplicateSelection(0);
+      }
+
       if (this.store.selection.length > 0) {
         const anchor = getEntityBoundsPx(this.store.level, this.store.selection[0]);
         const group = getSelectionBoundingBox(this.store.level, this.store.selection);
         if (anchor && group) {
-          this.store.beginTransaction();
+          if (!this.store.inTransaction) {
+            this.store.beginTransaction();
+          }
           this._drag = {
             mode: 'move',
             startWorldX: world.x,

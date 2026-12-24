@@ -2041,6 +2041,9 @@ export class EditorStore {
         items.push({ kind: 'floor_gap', data: gx + offsetPx });
       } else {
         const clone = structuredClone(raw);
+        if (clone && typeof clone === 'object') {
+          delete (clone as { uid?: string }).uid;
+        }
         shiftEntityHoriz(clone, ref.kind, offsetPx);
         items.push({ kind: ref.kind, data: clone });
       }
@@ -2087,6 +2090,9 @@ export class EditorStore {
         continue;
       }
       const clone = structuredClone(entry.data);
+      if (clone && typeof clone === 'object') {
+        delete (clone as { uid?: string }).uid;
+      }
       shiftEntityHoriz(clone, entry.kind, dx);
       shiftEntityVert(clone, entry.kind, dy);
       batch.push({ kind: entry.kind, data: clone });

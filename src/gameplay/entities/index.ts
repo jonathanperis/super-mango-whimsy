@@ -176,6 +176,8 @@ export class SandboxEntities {
   _shadowMat: THREE.MeshBasicMaterial;
   _levelCache: any;
   _worldW: number;
+  _visualDragOriginals = new Map<any, { pos: THREE.Vector3; basePos?: THREE.Vector3; haloPos?: THREE.Vector3 }>();
+  _coinDragActive = false;
   _coinScore: number;
   _floorGaps: number[];
   _rails: any[];
@@ -920,10 +922,185 @@ export class SandboxEntities {
 
   /** Dispose all spawned scene nodes & physics colliders while keeping cached GLB prototypes intact for phase switching. */
   clearLevel() {
+    this.clearEntityVisualOffsets();
     this._activeCheckpoint = null;
     this._wonderSeedCollected = false;
     this._wonderActive = false;
     this._clearEntities();
+  }
+
+  /** Resolve a live 3D Object3D for any entity ref, or `null` for static terrain/floor gaps. */
+  _getEntityDragEntry(
+    kind: string,
+    index: number,
+  ): { node: THREE.Object3D; basePos?: THREE.Vector3; halo?: THREE.Object3D; isCoin?: boolean } | null {
+    const lv = this._levelCache;
+    switch (kind) {
+      case 'coin': {
+        const c = this._coins[index];
+        return c?.node ? { node: c.node, basePos: c.basePos, isCoin: true } : null;
+      }
+      case 'bridge': {
+        const b = this._bridges[index];
+        return b?.root ? { node: b.root } : null;
+      }
+      case 'float_platform': {
+        const fp = this._floatPlatforms[index];
+        return fp?.node ? { node: fp.node, basePos: fp.basePos } : null;
+      }
+      case 'bouncepad_small':
+      case 'bouncepad_medium':
+      case 'bouncepad_high': {
+        const sLen = lv?.bouncepads_small?.length ?? 0;
+        const mLen = lv?.bouncepads_medium?.length ?? 0;
+        const flat = kind === 'bouncepad_small' ? index : kind === 'bouncepad_medium' ? sLen + index : sLen + mLen + index;
+        const bp = this._bouncepads[flat];
+        return bp?.node ? { node: bp.node } : null;
+      }
+      case 'checkpoint': {
+        const cp = this._checkpoints[index];
+        return cp?.node ? { node: cp.node } : null;
+      }
+      case 'star_yellow':
+      case 'star_green':
+      case 'star_red': {
+        const yLen = lv?.star_yellows?.length ?? 0;
+        const gLen = lv?.star_greens?.length ?? 0;
+        const flat = kind === 'star_yellow' ? index : kind === 'star_green' ? yLen + index : yLen + gLen + index;
+        const st = this._healthStars[flat];
+        return st?.node ? { node: st.node, basePos: st.basePos } : null;
+      }
+      case 'last_star':
+        return this._lastStar?.node
+          ? { node: this._lastStar.node, basePos: this._lastStar.basePos, halo: this._lastStar.haloGroup }
+          : null;
+      case 'wonder_coin': {
+        const wc = this._wonderCoins[index];
+        return wc?.node ? { node: wc.node, basePos: wc.basePos } : null;
+      }
+      case 'wonder_bud': {
+        const wb = this._wonderBuds[index];
+        return wb?.node ? { node: wb.node, basePos: wb.basePos } : null;
+      }
+      case 'wonder_flower':
+        return this._wonderFlower?.node ? { node: this._wonderFlower.node, basePos: this._wonderFlower.basePos } : null;
+      case 'wonder_seed':
+        return this._wonderSeed?.node ? { node: this._wonderSeed.node, basePos: this._wonderSeed.basePos } : null;
+      case 'key': {
+        const k = this._keys?.[index];
+        return k?.node ? { node: k.node, basePos: k.basePos } : null;
+      }
+      case 'p_switch': {
+        const ps = this._pSwitches?.[index];
+        return ps?.node ? { node: ps.node, basePos: ps.basePos } : null;
+      }
+      case 'spider': {
+        const sp = this._spiders[index];
+        return sp?.node ? { node: sp.node } : null;
+      }
+      case 'jumping_spider': {
+        const jsp = this._jumpingSpiders[index];
+        return jsp?.node ? { node: jsp.node } : null;
+      }
+      case 'bird': {
+        const bd = this._birds[index];
+        return bd?.node ? { node: bd.node } : null;
+      }
+      case 'faster_bird': {
+        const fb = this._fasterBirds[index];
+        return fb?.node ? { node: fb.node } : null;
+      }
+      case 'fish': {
+        const fs = this._fish[index];
+        return fs?.node ? { node: fs.node } : null;
+      }
+      case 'faster_fish': {
+        const ff = this._fasterFish[index];
+        return ff?.node ? { node: ff.node } : null;
+      }
+      case 'spike_row': {
+        const sr = this._spikeRows[index];
+        return sr?.node ? { node: sr.node } : null;
+      }
+      case 'spike_platform': {
+        const sp = this._spikePlatforms[index];
+        return sp?.node ? { node: sp.node } : null;
+      }
+      case 'spike_block': {
+        const sb = this._spikeBlocks[index];
+        return sb?.node ? { node: sb.node } : null;
+      }
+      case 'axe_trap': {
+        const ax = this._axeTraps[index];
+        return ax?.node ? { node: ax.node } : null;
+      }
+      case 'circular_saw': {
+        const cs = this._circularSaws[index];
+        return cs?.node ? { node: cs.node } : null;
+      }
+      case 'blue_flame':
+      case 'fire_flame': {
+        const bLen = lv?.blue_flames?.length ?? 0;
+        const flat = kind === 'blue_flame' ? index : bLen + index;
+        const fl = this._flames[flat];
+        return fl?.node ? { node: fl.node } : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  getEntityVisualRoot(kind: string, index: number): THREE.Object3D | null {
+    return this._getEntityDragEntry(kind, index)?.node ?? null;
+  }
+
+  /** Translate an entity's live 3D visual node at 60fps during Studio direct-edit dragging. */
+  setEntityVisualOffset(kind: string, index: number, dx3: number, dy3: number): boolean {
+    const entry = this._getEntityDragEntry(kind, index);
+    if (!entry) return false;
+    let saved = this._visualDragOriginals.get(entry);
+    if (!saved) {
+      saved = {
+        pos: entry.node.position.clone(),
+        basePos: entry.basePos ? entry.basePos.clone() : undefined,
+        haloPos: entry.halo ? entry.halo.position.clone() : undefined,
+      };
+      this._visualDragOriginals.set(entry, saved);
+    }
+    entry.node.position.set(saved.pos.x + dx3, saved.pos.y + dy3, saved.pos.z);
+    if (entry.basePos && saved.basePos) {
+      entry.basePos.set(saved.basePos.x + dx3, saved.basePos.y + dy3, saved.basePos.z);
+    }
+    if (entry.halo && saved.haloPos) {
+      entry.halo.position.set(saved.haloPos.x + dx3, saved.haloPos.y + dy3, saved.haloPos.z);
+    }
+    if (entry.isCoin) {
+      this._coinDragActive = true;
+    }
+    return true;
+  }
+
+  /** Flush coin instanced matrices immediately if any coin visual offset changed this frame. */
+  flushVisualDragCoins(): void {
+    if (this._coinDragActive) {
+      syncCoinInstances(this);
+    }
+  }
+
+  /** Restore every temporarily translated 3D visual node back to its pre-drag coordinates. */
+  clearEntityVisualOffsets(): void {
+    let touchedCoin = false;
+    for (const [entry, saved] of this._visualDragOriginals.entries()) {
+      entry.node?.position?.copy?.(saved.pos);
+      if (entry.basePos && saved.basePos) entry.basePos.copy(saved.basePos);
+      if (entry.halo && saved.haloPos) entry.halo.position.copy(saved.haloPos);
+      if (entry.isCoin) touchedCoin = true;
+    }
+    this._visualDragOriginals.clear();
+    this._coinDragActive = false;
+    if (touchedCoin) {
+      syncCoinInstances(this);
+    }
   }
 
   _disposeClonedMaterials(root: THREE.Object3D | null | undefined) {

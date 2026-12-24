@@ -1,9 +1,12 @@
 /**
  * Direct 3D Raycast Helpers & Persistent Gizmo Manager for StudioViewport3D.
- * Zero extra WebGLPrograms — shares a single MeshBasicMaterial for editing reticles.
+ * Zero extra WebGLPrograms — shares ONLY MeshBasicMaterial instances for reticles,
+ * 3D selection outline boxes, interactive resize/patrol handles, and brush ghosts.
  */
 import * as THREE from 'three';
 import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, wx, wy } from '../level/coordinates';
+import type { Rect2D } from './catalog';
+import type { HandleDescriptor, HandleKind } from './canvas/hitTest';
 
 export interface DirectEditHit {
   rawX: number;
@@ -18,6 +21,7 @@ const GAMEPLAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const _raycaster = new THREE.Raycaster();
 const _rayNdc = new THREE.Vector2();
 const _rayOut = new THREE.Vector3();
+const MAX_GIZMO_HANDLES = 8;
 
 function clampVal(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -74,27 +78,133 @@ export function raycastGameplayPlane(
   };
 }
 
+/** Hit-test active 3D gizmo handles against raw pointer coordinates on `z = 0`. */
+export function hitTest3dHandles(
+  handles: readonly HandleDescriptor[],
+  rawXPx: number,
+  rawYPx: number,
+  hitRadiusPx = 14,
+): HandleDescriptor | null {
+  if (!Array.isArray(handles) || handles.length === 0) return null;
+  let best: HandleDescriptor | null = null;
+  let bestDist = hitRadiusPx;
+  for (let i = 0; i < handles.length; i++) {
+    const h = handles[i];
+    const dist = Math.hypot(rawXPx - h.x, rawYPx - h.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = h;
+    }
+  }
+  return best;
+}
+
+interface BoxFrameRig {
+  group: THREE.Group;
+  fillMesh: THREE.Mesh;
+  topBar: THREE.Mesh;
+  bottomBar: THREE.Mesh;
+  leftBar: THREE.Mesh;
+  rightBar: THREE.Mesh;
+  fillMat: THREE.MeshBasicMaterial;
+  borderMat: THREE.MeshBasicMaterial;
+}
+
+function makeBoxFrame(unitGeo: THREE.BufferGeometry, colorHex: number, fillOpacity: number, z: number): BoxFrameRig {
+  const group = new THREE.Group();
+  group.visible = false;
+  group.renderOrder = 21;
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: fillOpacity,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const borderMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const fillMesh = new THREE.Mesh(unitGeo, fillMat);
+  const topBar = new THREE.Mesh(unitGeo, borderMat);
+  const bottomBar = new THREE.Mesh(unitGeo, borderMat);
+  const leftBar = new THREE.Mesh(unitGeo, borderMat);
+  const rightBar = new THREE.Mesh(unitGeo, borderMat);
+  for (const m of [fillMesh, topBar, bottomBar, leftBar, rightBar]) {
+    m.frustumCulled = false;
+  }
+  group.position.z = z;
+  group.add(fillMesh, topBar, bottomBar, leftBar, rightBar);
+  return { group, fillMesh, topBar, bottomBar, leftBar, rightBar, fillMat, borderMat };
+}
+
+function layoutBoxFrame(rig: BoxFrameRig, boundsPx: Rect2D, dxPx = 0, dyPx = 0, borderThickness = 0.055): void {
+  const w3 = Math.max(0.24, boundsPx.w / TILE_SIZE);
+  const h3 = Math.max(0.24, boundsPx.h / TILE_SIZE);
+  const cx3 = wx(boundsPx.x + dxPx + boundsPx.w * 0.5);
+  const cy3 = wy(boundsPx.y + dyPx + boundsPx.h * 0.5);
+  const t = borderThickness;
+
+  rig.group.visible = true;
+  rig.group.position.x = cx3;
+  rig.group.position.y = cy3;
+
+  rig.fillMesh.scale.set(w3, h3, 1);
+  rig.topBar.position.set(0, h3 * 0.5, 0.005);
+  rig.topBar.scale.set(w3 + t, t, 1);
+  rig.bottomBar.position.set(0, -h3 * 0.5, 0.005);
+  rig.bottomBar.scale.set(w3 + t, t, 1);
+  rig.leftBar.position.set(-w3 * 0.5, 0, 0.005);
+  rig.leftBar.scale.set(t, h3 + t, 1);
+  rig.rightBar.position.set(w3 * 0.5, 0, 0.005);
+  rig.rightBar.scale.set(t, h3 + t, 1);
+}
+
 /**
- * Owns persistent 3D Direct Edit reticles & future gizmo meshes inside the diorama scene.
+ * Owns persistent 3D Direct Edit reticles, selection outline box, resize/patrol handles,
+ * and translucent brush ghost preview inside the diorama scene.
  * Attach `root` before capturing persistent scene roots so level rebuilds never dispose it.
  */
 export class Viewport3DGizmoManager {
   readonly root: THREE.Group;
+  private readonly _unitPlaneGeo: THREE.BufferGeometry;
   private readonly _ringGeo: THREE.BufferGeometry;
   private readonly _dotGeo: THREE.BufferGeometry;
-  private readonly _mat: THREE.MeshBasicMaterial;
+  private readonly _handleGeo: THREE.BufferGeometry;
+  private readonly _reticleMat: THREE.MeshBasicMaterial;
+  private readonly _reticleGroup: THREE.Group;
+  private readonly _selectionRig: BoxFrameRig;
+  private readonly _ghostRig: BoxFrameRig;
+  private readonly _handleMeshes: THREE.Mesh[] = [];
+  private readonly _handleMats: THREE.MeshBasicMaterial[] = [];
+
   private _lastHit: DirectEditHit | null = null;
+  private _lastSelectionBounds: Rect2D | null = null;
+  private _lastHandles: readonly HandleDescriptor[] = [];
+  private _activeHandleCount = 0;
   private _disposed = false;
 
   constructor(scene: THREE.Scene) {
     this.root = new THREE.Group();
     this.root.name = 'studio-direct-edit-gizmos';
-    this.root.visible = false;
+    this.root.visible = true;
     this.root.renderOrder = 20;
 
+    this._unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
     this._ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
     this._dotGeo = new THREE.CircleGeometry(0.08, 12);
-    this._mat = new THREE.MeshBasicMaterial({
+    this._handleGeo = new THREE.PlaneGeometry(0.24, 0.24);
+
+    // 1. Bare reticle (shown in select/erase mode)
+    this._reticleGroup = new THREE.Group();
+    this._reticleGroup.visible = false;
+    this._reticleGroup.renderOrder = 22;
+    this._reticleMat = new THREE.MeshBasicMaterial({
       color: 0xffd166,
       transparent: true,
       opacity: 0.92,
@@ -102,45 +212,153 @@ export class Viewport3DGizmoManager {
       depthWrite: false,
       depthTest: false,
     });
-
-    const ringMesh = new THREE.Mesh(this._ringGeo, this._mat);
-    const dotMesh = new THREE.Mesh(this._dotGeo, this._mat);
+    const ringMesh = new THREE.Mesh(this._ringGeo, this._reticleMat);
+    const dotMesh = new THREE.Mesh(this._dotGeo, this._reticleMat);
     ringMesh.frustumCulled = false;
     dotMesh.frustumCulled = false;
-    this.root.add(ringMesh, dotMesh);
+    this._reticleGroup.add(ringMesh, dotMesh);
+
+    // 2. Selection outline box (cyan #38bdf8)
+    this._selectionRig = makeBoxFrame(this._unitPlaneGeo, 0x38bdf8, 0.14, 0.1);
+
+    // 3. Translucent brush ghost preview (amber/emerald accent)
+    this._ghostRig = makeBoxFrame(this._unitPlaneGeo, 0xffd166, 0.22, 0.09);
+
+    // 4. Pooled interactive resize/patrol handles (up to 8)
+    for (let i = 0; i < MAX_GIZMO_HANDLES; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.98,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const mesh = new THREE.Mesh(this._handleGeo, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 24;
+      mesh.position.z = 0.14;
+      this._handleMats.push(mat);
+      this._handleMeshes.push(mesh);
+      this.root.add(mesh);
+    }
+
+    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group);
     scene.add(this.root);
   }
 
   setReticle(hit: DirectEditHit, entityHit = false): void {
     this._lastHit = hit;
     if (this._disposed) return;
-    this.root.visible = true;
-    this.root.position.set(hit.x3, hit.y3, 0.08);
-    this._mat.color.setHex(entityHit ? 0x34d399 : 0xffd166);
+    this._reticleGroup.visible = true;
+    this._reticleGroup.position.set(hit.x3, hit.y3, 0.08);
+    this._reticleMat.color.setHex(entityHit ? 0x34d399 : 0xffd166);
   }
 
   hideReticle(): void {
     this._lastHit = null;
     if (this._disposed) return;
-    this.root.visible = false;
+    this._reticleGroup.visible = false;
+  }
+
+  setBrushGhost(boundsPx: Rect2D | null, accentHex = 0xffd166): void {
+    if (this._disposed) return;
+    if (!boundsPx) {
+      this._ghostRig.group.visible = false;
+      return;
+    }
+    this._ghostRig.fillMat.color.setHex(accentHex);
+    this._ghostRig.borderMat.color.setHex(accentHex);
+    layoutBoxFrame(this._ghostRig, boundsPx, 0, 0, 0.048);
+    this._reticleGroup.visible = false;
+  }
+
+  setSelectionBox(boundsPx: Rect2D | null, offsetPx?: { dx: number; dy: number }): void {
+    this._lastSelectionBounds = boundsPx;
+    if (this._disposed) return;
+    if (!boundsPx) {
+      this._selectionRig.group.visible = false;
+      return;
+    }
+    const dx = offsetPx?.dx ?? 0;
+    const dy = offsetPx?.dy ?? 0;
+    layoutBoxFrame(this._selectionRig, boundsPx, dx, dy, 0.055);
+    if (this._lastHandles.length > 0 && (dx !== 0 || dy !== 0)) {
+      const dx3 = dx / TILE_SIZE;
+      const dy3 = -dy / TILE_SIZE;
+      for (let i = 0; i < this._activeHandleCount; i++) {
+        const h = this._lastHandles[i];
+        this._handleMeshes[i].position.set(wx(h.x) + dx3, wy(h.y) + dy3, 0.14);
+      }
+    }
+  }
+
+  setHandles(handles: readonly HandleDescriptor[], hoveredKind?: HandleKind | null): void {
+    this._lastHandles = handles;
+    this._activeHandleCount = Math.min(handles.length, MAX_GIZMO_HANDLES);
+    if (this._disposed) return;
+    for (let i = 0; i < MAX_GIZMO_HANDLES; i++) {
+      const mesh = this._handleMeshes[i];
+      const mat = this._handleMats[i];
+      if (i >= this._activeHandleCount) {
+        mesh.visible = false;
+        continue;
+      }
+      const h = handles[i];
+      const isPatrol = h.kind === 'patrol_0' || h.kind === 'patrol_1';
+      const isHovered = hoveredKind === h.kind;
+      mesh.visible = true;
+      mesh.position.set(wx(h.x), wy(h.y), 0.14);
+      mesh.rotation.z = isPatrol ? Math.PI * 0.25 : 0;
+      const s = isHovered ? 1.35 : 1.0;
+      mesh.scale.set(s, s, 1);
+      mat.color.setHex(isHovered ? 0x34d399 : isPatrol ? 0xf59e0b : 0x38bdf8);
+    }
   }
 
   getLastHit(): { x: number; y: number } | null {
     return this._lastHit ? { x: this._lastHit.x, y: this._lastHit.y } : null;
   }
 
+  getStateSnapshot(): { hasSelectionBox: boolean; handleCount: number; hasBrushGhost: boolean } {
+    return {
+      hasSelectionBox: this._selectionRig.group.visible && this._lastSelectionBounds !== null,
+      handleCount: this._activeHandleCount,
+      hasBrushGhost: this._ghostRig.group.visible,
+    };
+  }
+
   collectProtectedResources(geos: Set<THREE.BufferGeometry>, mats: Set<THREE.Material>): void {
+    geos.add(this._unitPlaneGeo);
     geos.add(this._ringGeo);
     geos.add(this._dotGeo);
-    mats.add(this._mat);
+    geos.add(this._handleGeo);
+    mats.add(this._reticleMat);
+    mats.add(this._selectionRig.fillMat);
+    mats.add(this._selectionRig.borderMat);
+    mats.add(this._ghostRig.fillMat);
+    mats.add(this._ghostRig.borderMat);
+    for (let i = 0; i < this._handleMats.length; i++) {
+      mats.add(this._handleMats[i]);
+    }
   }
 
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this._unitPlaneGeo.dispose();
     this._ringGeo.dispose();
     this._dotGeo.dispose();
-    this._mat.dispose();
+    this._handleGeo.dispose();
+    this._reticleMat.dispose();
+    this._selectionRig.fillMat.dispose();
+    this._selectionRig.borderMat.dispose();
+    this._ghostRig.fillMat.dispose();
+    this._ghostRig.borderMat.dispose();
+    for (let i = 0; i < this._handleMats.length; i++) {
+      this._handleMats[i].dispose();
+    }
     if (this.root.parent) {
       this.root.parent.remove(this.root);
     }

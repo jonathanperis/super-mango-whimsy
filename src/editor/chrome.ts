@@ -986,11 +986,12 @@ export class StudioChrome {
     if (status === 'loading') {
       this._status3dPill.textContent = detail || 'Loading 3D...';
     } else if (status === 'ready') {
-      this._status3dPill.textContent = detail || '3D Diorama Ready';
+      this._status3dPill.textContent = detail || '3D Ready';
     } else {
       this._status3dPill.textContent = detail || '3D Unavailable';
     }
-    this._status3dPill.title = this._3dDetail || this._status3dPill.textContent;
+    this._status3dPill.title =
+      this._3dDetail || (status === 'ready' ? '3D Diorama Ready' : this._status3dPill.textContent);
   }
 
   setSavedToast(msg: string, variant: 'default' | 'ok' | 'warn' = 'default'): void {

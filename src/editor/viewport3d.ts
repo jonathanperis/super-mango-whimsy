@@ -20,12 +20,13 @@ import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
 import {
   Viewport3DGizmoManager,
+  hitTest3dHandles,
   raycastGameplayPlane,
   snapLevelPx,
   world3dToLevelPx,
   type DirectEditHit,
 } from './viewport3dGizmos';
-export { raycastGameplayPlane, snapLevelPx, world3dToLevelPx, type DirectEditHit };
+export { hitTest3dHandles, raycastGameplayPlane, snapLevelPx, world3dToLevelPx, type DirectEditHit };
 import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
@@ -42,7 +43,9 @@ import {
   type SandboxWorldHandle,
   type WaterGapAnchor,
 } from '../render/worldBuilder';
-import type { GhostPoint } from './state';
+import type { GhostPoint, EntityRef } from './state';
+import type { Rect2D } from './catalog';
+import type { HandleDescriptor, HandleKind } from './canvas/hitTest';
 
 const FIXED_DT = 1 / 60;
 const MAX_HEARTS = 3;
@@ -192,7 +195,7 @@ export interface Viewport3DCallbacks {
   onPlayerDeath?: (xPx: number, yPx: number, cause: string, tSec: number) => void;
   onPreviewCameraChange?: (camCenterXPx: number) => void;
   onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
-  onDirectEditHover?: (hit: DirectEditHit) => { hit: boolean } | void;
+  onDirectEditHover?: (hit: DirectEditHit) => { hit?: boolean; cursor?: string; hideReticle?: boolean } | void;
   onDirectEditDown?: (hit: DirectEditHit, shiftKey: boolean, altKey: boolean) => boolean;
   onDirectEditDrag?: (hit: DirectEditHit, shiftKey: boolean, altKey: boolean) => void;
   onDirectEditUp?: () => void;
@@ -455,6 +458,9 @@ export class StudioViewport3D {
   private _directDragPointerId = -1;
   private _spaceHeld = false;
   private _directHoverHit: DirectEditHit | null = null;
+  private _directHoverCursor: string | null = null;
+  private _playerDragOriginal: THREE.Vector3 | null = null;
+  private _visualDragActive = false;
   private _gizmos: Viewport3DGizmoManager | null = null;
 
   // Playtest state, per-stage best clear tracker & ghost capture
@@ -678,6 +684,10 @@ export class StudioViewport3D {
       this._canvas.style.cursor = 'grabbing';
       return;
     }
+    if (this._directEditEnabled && !this._spaceHeld && this._directHoverCursor) {
+      this._canvas.style.cursor = this._directHoverCursor;
+      return;
+    }
     this._canvas.style.cursor = this._directEditEnabled && !this._spaceHeld ? 'crosshair' : 'grab';
   }
 
@@ -692,16 +702,102 @@ export class StudioViewport3D {
     return raycastGameplayPlane(ndcX, ndcY, cam, this._worldWPx, grid);
   }
 
-  private _updateReticleVisual(hit: DirectEditHit | null, entityHit = false): void {
+  private _updateReticleVisual(
+    hit: DirectEditHit | null,
+    entityHit = false,
+    hideReticle = false,
+  ): void {
     this._directHoverHit = hit;
     if (!this._gizmos) return;
-    if (!hit || !this._directEditEnabled || this._isPlaying) {
+    if (!hit || hideReticle || !this._directEditEnabled || this._isPlaying) {
       this._gizmos.hideReticle();
       this._markPreviewDirty();
       return;
     }
     this._gizmos.setReticle(hit, entityHit);
     this._markPreviewDirty();
+  }
+
+  setSelectionGizmo(
+    boundsPx: Rect2D | null,
+    handles: readonly HandleDescriptor[] = [],
+    hoveredHandle: HandleKind | null = null,
+  ): void {
+    if (!this._gizmos) return;
+    if (!this._directEditEnabled || this._isPlaying || !boundsPx) {
+      this._gizmos.setSelectionBox(null);
+      this._gizmos.setHandles([], null);
+    } else {
+      this._gizmos.setSelectionBox(boundsPx);
+      this._gizmos.setHandles(handles, hoveredHandle);
+    }
+    this._markPreviewDirty();
+  }
+
+  setBrushGhostGizmo(boundsPx: Rect2D | null, accentHex = 0xffd166): void {
+    if (!this._gizmos) return;
+    if (!this._directEditEnabled || this._isPlaying || !boundsPx) {
+      this._gizmos.setBrushGhost(null);
+    } else {
+      this._gizmos.setBrushGhost(boundsPx, accentHex);
+    }
+    this._markPreviewDirty();
+  }
+
+  /** Zero-latency 60fps mesh translation during 3D Direct Edit drag (skips terrain/entity rebuild). */
+  setDragVisualOffset(
+    refs: readonly EntityRef[],
+    dxPx: number,
+    dyPx: number,
+    baseBoundsPx: Rect2D | null,
+  ): void {
+    this._visualDragActive = true;
+    const dx3 = dxPx / TILE_SIZE;
+    const dy3 = -dyPx / TILE_SIZE;
+    if (this._entities) {
+      for (let i = 0; i < refs.length; i++) {
+        const ref = refs[i];
+        if (ref.kind === 'player_start' && this._player?.root) {
+          if (!this._playerDragOriginal) {
+            this._playerDragOriginal = this._player.root.position.clone();
+          }
+          this._player.root.position.set(
+            this._playerDragOriginal.x + dx3,
+            this._playerDragOriginal.y + dy3,
+            this._playerDragOriginal.z,
+          );
+          continue;
+        }
+        this._entities.setEntityVisualOffset(ref.kind, ref.index, dx3, dy3);
+      }
+      this._entities.flushVisualDragCoins();
+    }
+    if (baseBoundsPx && this._gizmos) {
+      this._gizmos.setSelectionBox(baseBoundsPx, { dx: dxPx, dy: dyPx });
+    }
+    this._markPreviewDirty();
+  }
+
+  clearDragVisualOffset(): void {
+    this._visualDragActive = false;
+    this._entities?.clearEntityVisualOffsets();
+    if (this._playerDragOriginal && this._player?.root) {
+      this._player.root.position.copy(this._playerDragOriginal);
+    }
+    this._playerDragOriginal = null;
+    this._markPreviewDirty();
+  }
+
+  getGizmoState(): { hasSelectionBox: boolean; handleCount: number; hasBrushGhost: boolean; visualDragActive: boolean } {
+    const base = this._gizmos?.getStateSnapshot() ?? {
+      hasSelectionBox: false,
+      handleCount: 0,
+      hasBrushGhost: false,
+    };
+    return {
+      ...base,
+      visualDragActive: this._visualDragActive,
+    };
   }
 
   setDirectEditEnabled(enabled: boolean): void {
@@ -711,6 +807,11 @@ export class StudioViewport3D {
     if (!next) {
       this._directDragging = false;
       this._directDragPointerId = -1;
+      this._directHoverCursor = null;
+      this.clearDragVisualOffset();
+      this._gizmos?.setSelectionBox(null);
+      this._gizmos?.setHandles([], null);
+      this._gizmos?.setBrushGhost(null);
       this._updateReticleVisual(null);
     }
     this._updateCanvasCursor();
@@ -736,7 +837,10 @@ export class StudioViewport3D {
 
   private readonly _onPointerLeave = (): void => {
     if (!this._directDragging) {
+      this._directHoverCursor = null;
+      this._gizmos?.setBrushGhost(null);
       this._updateReticleVisual(null);
+      this._updateCanvasCursor();
     }
   };
 
@@ -772,8 +876,10 @@ export class StudioViewport3D {
     if (this._directEditEnabled && e.button === 0) {
       const hit = this._raycastFromClient(e.clientX, e.clientY, e.altKey);
       if (hit) {
-        const hoverRes = this._callbacks.onDirectEditHover?.(hit);
-        this._updateReticleVisual(hit, Boolean(hoverRes && hoverRes.hit));
+        const hoverRes = this._callbacks.onDirectEditHover?.(hit) || undefined;
+        this._directHoverCursor = hoverRes?.cursor ?? null;
+        this._updateReticleVisual(hit, Boolean(hoverRes?.hit), Boolean(hoverRes?.hideReticle));
+        this._updateCanvasCursor();
         const handled = this._callbacks.onDirectEditDown?.(hit, e.shiftKey, e.altKey) ?? false;
         if (handled) {
           this._directDragging = true;
@@ -809,16 +915,24 @@ export class StudioViewport3D {
           e.clientY >= rect.top &&
           e.clientY <= rect.bottom);
       if (!inside) {
+        this._directHoverCursor = null;
+        this._gizmos?.setBrushGhost(null);
         this._updateReticleVisual(null);
+        this._updateCanvasCursor();
         return;
       }
       const hit = this._raycastFromClient(e.clientX, e.clientY, e.altKey);
       if (!hit) {
+        this._directHoverCursor = null;
+        this._gizmos?.setBrushGhost(null);
         this._updateReticleVisual(null);
+        this._updateCanvasCursor();
         return;
       }
-      const hoverRes = this._callbacks.onDirectEditHover?.(hit);
-      this._updateReticleVisual(hit, Boolean(hoverRes && hoverRes.hit));
+      const hoverRes = this._callbacks.onDirectEditHover?.(hit) || undefined;
+      this._directHoverCursor = hoverRes?.cursor ?? null;
+      this._updateReticleVisual(hit, Boolean(hoverRes?.hit), Boolean(hoverRes?.hideReticle));
+      this._updateCanvasCursor();
       if (this._directDragging && e.pointerId === this._directDragPointerId) {
         this._callbacks.onDirectEditDrag?.(hit, e.shiftKey, e.altKey);
       }
@@ -2489,6 +2603,11 @@ export class StudioViewport3D {
     this._isPlaying = true;
     this._directDragging = false;
     this._directDragPointerId = -1;
+    this._directHoverCursor = null;
+    this.clearDragVisualOffset();
+    this._gizmos?.setSelectionBox(null);
+    this._gizmos?.setHandles([], null);
+    this._gizmos?.setBrushGhost(null);
     this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
     this._resetPlaytestRuntimeState(true);

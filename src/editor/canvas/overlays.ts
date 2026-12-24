@@ -116,7 +116,7 @@ function getSelectionBoundingBox(level: LevelData, refs: EntityRef[]): Rect2D | 
   return { x: minX, y: minY, w: maxR - minX, h: maxB - minY };
 }
 
-function roundedRectPath(
+export function roundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
