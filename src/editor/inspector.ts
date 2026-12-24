@@ -43,6 +43,70 @@ export interface PropertyInspectorOptions {
   onUiClick?: () => void;
   onEntityAudioCue?: (cue: 'place' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab') => void;
   onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
+  onSaveCustomPrefab?: (refs: EntityRef[]) => void;
+}
+
+export interface SharedFieldEntry {
+  spec: InspectorFieldSpec;
+  mixed: boolean;
+  commonValue: unknown;
+}
+
+const EXCLUDED_BATCH_FIELD_PATHS = new Set(['x', 'id', 'patrol_x0', 'patrol_x1', 'label']);
+
+function normalizeBatchValue(path: string, val: unknown): unknown {
+  if (path === 'channel' && (val === undefined || val === null)) return 0;
+  return val;
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return approxEq(a, b);
+  return a === b;
+}
+
+export function computeSharedInspectorFields(
+  level: LevelData,
+  refs: EntityRef[],
+): SharedFieldEntry[] {
+  if (refs.length < 2) return [];
+  const firstSpec = ENTITY_CATALOG[refs[0].kind];
+  if (!firstSpec) return [];
+
+  const result: SharedFieldEntry[] = [];
+  for (const field of firstSpec.fields) {
+    if (EXCLUDED_BATCH_FIELD_PATHS.has(field.path)) continue;
+    let compatible = true;
+    const vals: unknown[] = [];
+
+    for (let i = 0; i < refs.length; i++) {
+      const spec = ENTITY_CATALOG[refs[i].kind];
+      const match = spec?.fields.find((f) => f.path === field.path);
+      if (!match || match.type !== field.type) {
+        compatible = false;
+        break;
+      }
+      if (field.type === 'select') {
+        const aOpts = (field.options ?? []).map((o) => String(o.value)).join('|');
+        const bOpts = (match.options ?? []).map((o) => String(o.value)).join('|');
+        if (aOpts !== bOpts) {
+          compatible = false;
+          break;
+        }
+      }
+      const data = getEntityData(level, refs[i]);
+      vals.push(normalizeBatchValue(field.path, getFieldValue(data, field.path)));
+    }
+    if (!compatible) continue;
+
+    const firstVal = vals[0];
+    const mixed = vals.some((v) => !valuesEqual(v, firstVal));
+    result.push({
+      spec: field,
+      mixed,
+      commonValue: mixed ? undefined : firstVal,
+    });
+  }
+  return result;
 }
 
 const LIGHTING_ORDER: readonly LightingPreset[] = [
@@ -687,6 +751,15 @@ export class PropertyInspector {
     playHereBtn.setAttribute('data-testid', 'insp-play-here');
     actionGrid.appendChild(playHereBtn);
 
+    if (ref.kind !== 'player_start' && ref.kind !== 'last_star') {
+      const savePrefabBtn = this._makeBtn('Save as Custom Prefab', 'smw-btn smw-btn-sm smw-btn-cyan', () => {
+        this._opts.onUiClick?.();
+        this._opts.onSaveCustomPrefab?.([this._activeRef ?? ref]);
+      });
+      savePrefabBtn.setAttribute('data-testid', 'insp-save-custom-prefab');
+      actionGrid.appendChild(savePrefabBtn);
+    }
+
     actionsCard.appendChild(actionGrid);
     this._scrollEl.appendChild(actionsCard);
   }
@@ -913,6 +986,122 @@ export class PropertyInspector {
     header.appendChild(headerRow);
     this._scrollEl.appendChild(header);
 
+    // Shared Properties Batch Editor
+    const sharedFields = computeSharedInspectorFields(this._store.level, sel);
+    if (sharedFields.length > 0) {
+      const batchSec = document.createElement('div');
+      batchSec.className = 'smw-insp-section';
+      batchSec.setAttribute('data-testid', 'insp-batch-fields');
+      batchSec.innerHTML = `<div class="smw-insp-section-title">Shared Properties</div>`;
+
+      for (const entry of sharedFields) {
+        const { spec: field, mixed, commonValue } = entry;
+        const row = document.createElement('div');
+        row.className = 'smw-field-row';
+        row.title = field.help;
+
+        const labelRow = document.createElement('div');
+        labelRow.className = 'smw-field-label-row';
+        const labelEl = document.createElement('label');
+        labelEl.className = 'smw-field-label';
+        labelEl.textContent = field.label;
+        labelRow.appendChild(labelEl);
+        if (mixed) {
+          const mb = document.createElement('span');
+          mb.className = 'smw-mixed-badge';
+          mb.setAttribute('data-mixed', 'true');
+          mb.textContent = 'Mixed';
+          labelRow.appendChild(mb);
+        }
+        row.appendChild(labelRow);
+
+        const applyBatch = (rawVal: unknown) => {
+          const count = this._store.batchUpdateEntities(
+            sel,
+            { [field.path]: field.path === 'channel' && Number(rawVal) === 0 ? undefined : rawVal },
+            `Batch Edit ${field.label}`,
+          );
+          if (count > 0) {
+            this._renderFull(this._computeStructureKey());
+          }
+        };
+
+        if (field.type === 'select') {
+          const select = document.createElement('select');
+          select.className = 'smw-select';
+          select.setAttribute('data-testid', `insp-batch-field-${field.path}`);
+          const options = field.options ?? [];
+          const firstIsNum = options.some((o) => typeof o.value === 'number');
+          if (mixed) {
+            const mixedOpt = document.createElement('option');
+            mixedOpt.value = '__mixed__';
+            mixedOpt.textContent = 'Mixed';
+            mixedOpt.disabled = true;
+            mixedOpt.selected = true;
+            select.appendChild(mixedOpt);
+          }
+          for (const opt of options) {
+            const optEl = document.createElement('option');
+            optEl.value = String(opt.value);
+            optEl.textContent = opt.label;
+            if (!mixed && String(opt.value) === String(commonValue ?? (field.path === 'channel' ? 0 : options[0]?.value ?? ''))) {
+              optEl.selected = true;
+            }
+            select.appendChild(optEl);
+          }
+          select.addEventListener('change', () => {
+            if (select.value === '__mixed__') return;
+            this._opts.onUiClick?.();
+            applyBatch(firstIsNum ? Number(select.value) : select.value);
+          });
+          row.appendChild(select);
+        } else if (field.type === 'checkbox') {
+          const checkWrap = document.createElement('label');
+          checkWrap.className = 'smw-checkbox-wrap';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = !mixed && Boolean(commonValue);
+          cb.indeterminate = mixed;
+          cb.setAttribute('data-testid', `insp-batch-field-${field.path}`);
+          cb.addEventListener('change', () => {
+            this._opts.onUiClick?.();
+            applyBatch(cb.checked);
+          });
+          checkWrap.append(cb, document.createTextNode(mixed ? 'Mixed values' : field.help));
+          row.appendChild(checkWrap);
+        } else {
+          const num = document.createElement('input');
+          num.type = 'number';
+          num.className = 'smw-input smw-input-num';
+          if (field.min !== undefined) num.min = String(field.min);
+          if (field.max !== undefined) num.max = String(field.max);
+          if (field.step !== undefined) num.step = String(field.step);
+          num.placeholder = mixed ? 'Mixed' : '';
+          num.value = mixed || commonValue === undefined ? '' : String(commonValue);
+          num.setAttribute('data-testid', `insp-batch-field-${field.path}`);
+          const commitNum = () => {
+            const raw = num.value.trim();
+            if (!raw) return;
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return;
+            this._opts.onUiClick?.();
+            applyBatch(clampVal(n, field.min, field.max));
+          };
+          num.addEventListener('change', commitNum);
+          num.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitNum();
+            }
+          });
+          row.appendChild(num);
+        }
+
+        batchSec.appendChild(row);
+      }
+      this._scrollEl.appendChild(batchSec);
+    }
+
     // Nudge
     const nudgeSec = document.createElement('div');
     nudgeSec.className = 'smw-insp-section';
@@ -1007,7 +1196,15 @@ export class PropertyInspector {
     if (sel.some((r) => supportsCoinArc(r.kind))) {
       opsCol.appendChild(this._makeCoinArcButton('insp-coin-arc-multi'));
     }
-    opsCol.append(btnDist, btnMirror, btnDup, btnDel);
+    const savePrefabBtn = this._makeBtn('Save as Custom Prefab', 'smw-btn smw-btn-sm smw-btn-cyan', () => {
+      this._opts.onUiClick?.();
+      this._opts.onSaveCustomPrefab?.(sel);
+    });
+    savePrefabBtn.setAttribute('data-testid', 'insp-save-custom-prefab');
+    if (sel.every((r) => r.kind === 'player_start' || r.kind === 'last_star')) {
+      savePrefabBtn.disabled = true;
+    }
+    opsCol.append(savePrefabBtn, btnDist, btnMirror, btnDup, btnDel);
     opsSec.appendChild(opsCol);
     this._scrollEl.appendChild(opsSec);
   }

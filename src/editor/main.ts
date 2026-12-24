@@ -74,7 +74,21 @@ import {
   type EntityKind,
   type Rect2D,
 } from './catalog';
-import { applyHandleDrag, type HandleDragContext } from './canvas/dragTools';
+import {
+  applyHandleDrag,
+  applyInitialAutoConnect,
+  applyPlaceCreateDrag,
+  type HandleDragContext,
+  type PlaceDragContext,
+} from './canvas/dragTools';
+import {
+  addCustomPrefab,
+  buildCustomPrefabFromSelection,
+  deleteCustomPrefab,
+  loadCustomPrefabs,
+  type CustomPrefabEntry,
+} from './customPrefabs';
+import { loadStudioLayoutPrefs, saveStudioLayoutPrefs } from './studioLayout';
 import {
   getPatrolHandlesForEntity,
   getResizeHandlesForEntity,
@@ -112,7 +126,7 @@ import {
   type Viewport3DStats,
 } from './viewport3d';
 
-type StudioAudioCue = 'place' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab';
+type StudioAudioCue = 'place' | 'paint' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab';
 
 const CREATOR_LOCKED_TOAST = 'Only the creator can edit or export this shared phase.';
 
@@ -164,6 +178,9 @@ declare global {
         arcHeightPx?: number,
       ) => EntityRef[];
       stampPrefab: (prefabId: string, xPx: number, yPx?: number) => EntityRef[];
+      saveSelectionAsCustomPrefab: (name?: string) => CustomPrefabEntry | null;
+      getCustomPrefabs: () => CustomPrefabEntry[];
+      deleteCustomPrefab: (id: string) => CustomPrefabEntry[];
       undo: () => boolean;
       redo: () => boolean;
       runValidation: () => ReturnType<EditorStore['runValidationNow']>;
@@ -600,6 +617,8 @@ async function bootStudio(): Promise<void> {
 
   const lastCuePlayedAt = new Map<StudioAudioCue, number>();
   let lastDirectCueAtMs = -Infinity;
+  let lastPaintCueAtMs = -Infinity;
+  let paintStreak = 0;
   let suppressAutoAudioSync = false;
 
   const withSilentAutoAudio = <T>(fn: () => T): T => {
@@ -611,15 +630,25 @@ async function bootStudio(): Promise<void> {
     }
   };
 
-  const playEntityCue = (cue: StudioAudioCue): void => {
+  const playEntityCue = (cue: StudioAudioCue, worldX?: number): void => {
     if (disposed || !audioGestureUnlocked || audio.isMuted()) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     lastDirectCueAtMs = nowMs;
     const prevMs = lastCuePlayedAt.get(cue) ?? -Infinity;
-    if (nowMs - prevMs < 65) return;
+    const minInterval = cue === 'paint' ? 45 : 65;
+    if (nowMs - prevMs < minInterval) return;
     lastCuePlayedAt.set(cue, nowMs);
 
     switch (cue) {
+      case 'paint': {
+        paintStreak = nowMs - lastPaintCueAtMs > 480 ? 0 : Math.min(11, paintStreak + 1);
+        lastPaintCueAtMs = nowMs;
+        const camX = canvas2d ? canvas2d.getViewportRange().centerX : 0;
+        const pan =
+          typeof worldX === 'number' ? Math.max(-0.85, Math.min(0.85, (worldX - camX) / 420)) : 0;
+        audio.playCoin(paintStreak, pan);
+        break;
+      }
       case 'place':
         audio.playCoin(0);
         break;
@@ -877,6 +906,15 @@ async function bootStudio(): Promise<void> {
     chrome.setFullscreenPlay(next);
     viewport3d.syncSize(true);
     const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
     if (bridge.isDesktop) {
       void bridge.toggleFullscreen(next);
     }
@@ -975,6 +1013,15 @@ async function bootStudio(): Promise<void> {
     if (!chrome.isFullscreenPlay()) {
       chrome.setFullscreenPlay(true);
       const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
       if (bridge.isDesktop) void bridge.toggleFullscreen(true);
     }
     void startPlaytest();
@@ -1010,6 +1057,15 @@ async function bootStudio(): Promise<void> {
     if (wasFs) {
       chrome.setFullscreenPlay(false);
       const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
       if (bridge.isDesktop) {
         void bridge.toggleFullscreen(false);
       }
@@ -1134,6 +1190,15 @@ async function bootStudio(): Promise<void> {
       ensureCreatorSealInPlace();
       const json = exportLevelAsJson(store.level);
       const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
       if (bridge.isDesktop) {
         const filename = `${slugifyFilename(store.level.name)}.smwlevel`;
         void bridge.exportProjectFile(filename, json).then((ok) => {
@@ -1202,6 +1267,7 @@ async function bootStudio(): Promise<void> {
     onToggleDirectEdit3d: (enabled) => {
       viewport3d.setDirectEditEnabled(enabled);
       chrome.setDirectEdit3d(enabled);
+      saveStudioLayoutPrefs({ direct3dEdit: enabled });
       sync3dSelectionGizmos();
       chrome.setSavedToast(
         enabled
@@ -1212,6 +1278,30 @@ async function bootStudio(): Promise<void> {
     onToggleRulers: (visible) => {
       canvas2d.setRulersVisible(visible);
       chrome.setRulersVisible(canvas2d.isRulersVisible());
+      saveStudioLayoutPrefs({ showRulers: canvas2d.isRulersVisible() });
+    },
+    onLayoutChange: (patch) => {
+      saveStudioLayoutPrefs(patch);
+    },
+    onSaveCustomPrefab: (refs) => {
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
+        return;
+      }
+      const typed = refs as EntityRef[];
+      const existingCount = loadCustomPrefabs().length;
+      const defaultName = `Custom Kit #${existingCount + 1}`;
+      const chosenName = window.prompt('Name this Custom Prefab:', defaultName);
+      if (chosenName === null) return;
+      const entry = buildCustomPrefabFromSelection(store.level, typed, chosenName || defaultName);
+      if (!entry) {
+        chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
+        return;
+      }
+      addCustomPrefab(entry);
+      playEntityCue('prefab');
+      chrome.refreshLeftRail();
+      chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
     },
     onCameraPresetChange: (presetId) => {
       viewport3d.setCameraPreset(presetId);
@@ -1226,6 +1316,15 @@ async function bootStudio(): Promise<void> {
       const blob = await createShareCardPngBlob(opts);
       const filename = `${slugifyFilename(store.level.name)}-share-card.png`;
       const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
       if (bridge.isDesktop) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const ok = await bridge.exportProjectFile(filename, bytes);
@@ -1527,6 +1626,9 @@ async function bootStudio(): Promise<void> {
     onContextMenu: (worldX, worldY, hitRef, clientX, clientY) => {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, hitRef);
     },
+    onPaintStamp: (worldX) => {
+      playEntityCue('paint', worldX);
+    },
     onUiClick: () => {
       unlockAudioOnGesture();
       audio.playUiClick();
@@ -1539,6 +1641,8 @@ async function bootStudio(): Promise<void> {
   let directDragAccum = { dx: 0, dy: 0 };
   let directDragBaseBounds: Rect2D | null = null;
   let directHandleDrag: HandleDragContext | null = null;
+  let directPlaceDrag: PlaceDragContext | null = null;
+  let directPlaceBadge = '';
   let directActiveHandles: HandleDescriptor[] = [];
 
   const computeSelectionBoundsPx = (): Rect2D | null => {
@@ -1623,6 +1727,8 @@ async function bootStudio(): Promise<void> {
       }
       directDragMode = null;
       directHandleDrag = null;
+      directPlaceDrag = null;
+      directPlaceBadge = '';
       directDragStart = { x: hit.x, y: hit.y };
       directDragLast = { x: hit.x, y: hit.y };
       directDragAccum = { dx: 0, dy: 0 };
@@ -1645,13 +1751,30 @@ async function bootStudio(): Promise<void> {
           const picked = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
           if (sampleEyedropperAt(picked)) return false;
         }
+        const baseFloorGaps =
+          store.activeBrushKind === 'floor_gap' ? [...(store.level.floor_gaps ?? [])] : undefined;
         store.beginTransaction();
         const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
           snapOverride: !altKey,
-          selectNew: true,
+          selectNew: tool === 'place',
         });
         if (added) {
-          playEntityCue('place');
+          if (tool === 'place') {
+            applyInitialAutoConnect(store, added, altKey);
+            directPlaceDrag = {
+              mode: 'place',
+              kind: store.activeBrushKind,
+              ref: added,
+              startX: hit.x,
+              startY: hit.y,
+              lastX: hit.x,
+              lastY: hit.y,
+              sized: false,
+              badgeText: '',
+              baseFloorGaps,
+            };
+          }
+          playEntityCue(tool === 'paint' ? 'paint' : 'place', hit.x);
           directDragMode = tool;
           directDragBaseBounds = computeSelectionBoundsPx();
           return true;
@@ -1723,8 +1846,26 @@ async function bootStudio(): Promise<void> {
           snapOverride: !altKey,
           selectNew: false,
         });
-        if (added) playEntityCue('place');
+        if (added) playEntityCue('paint', hit.x);
         return;
+      }
+      if (directDragMode === 'place' && directPlaceDrag) {
+        applyPlaceCreateDrag(
+          store,
+          directPlaceDrag,
+          { x: hit.rawX, y: hit.rawY },
+          altKey,
+          (val, alt) =>
+            alt || store.gridSizePx <= 0 ? Math.round(val) : Math.round(val / store.gridSizePx) * store.gridSizePx,
+        );
+        if (directPlaceDrag.badgeText && directPlaceDrag.badgeText !== directPlaceBadge) {
+          directPlaceBadge = directPlaceDrag.badgeText;
+          chrome.setSavedToast(directPlaceBadge, 'default');
+        }
+        if (directPlaceDrag.sized) {
+          sync3dSelectionGizmos();
+          return;
+        }
       }
       // Zero-latency 60fps mesh translation (reconciles store/physics on pointer-up!)
       const totalDx = hit.x - directDragStart.x;
@@ -1735,7 +1876,7 @@ async function bootStudio(): Promise<void> {
     },
     onDirectEditUp: () => {
       if (!directDragMode) return;
-      if (directDragMode === 'move' || directDragMode === 'place') {
+      if (directDragMode === 'move' || (directDragMode === 'place' && !directPlaceDrag?.sized)) {
         viewport3d.clearDragVisualOffset();
         if (directDragAccum.dx !== 0 || directDragAccum.dy !== 0) {
           store.moveSelection(directDragAccum.dx, directDragAccum.dy, false);
@@ -1744,6 +1885,8 @@ async function bootStudio(): Promise<void> {
       store.commitTransaction('3D Direct Edit');
       directDragMode = null;
       directHandleDrag = null;
+      directPlaceDrag = null;
+      directPlaceBadge = '';
       directDragBaseBounds = null;
       directDragAccum = { dx: 0, dy: 0 };
       sync3dSelectionGizmos();
@@ -2156,6 +2299,15 @@ async function bootStudio(): Promise<void> {
   root.addEventListener('drop', onDrop);
 
   const bridge = getPlatformBridge();
+  const savedLayout = loadStudioLayoutPrefs(bridge);
+  chrome.setSplitRatio(savedLayout.splitRatio);
+  chrome.setRulersVisible(savedLayout.showRulers);
+  canvas2d.setRulersVisible(savedLayout.showRulers);
+  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
+  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
+  }
   const loadLobbyStageById = async (lobbyId: string): Promise<void> => {
     const info = await bridge.readLobbyStage(lobbyId);
     if (!info) return;
@@ -2391,6 +2543,25 @@ async function bootStudio(): Promise<void> {
     ) => withSilentAutoAudio(() => store.stampCoinArc(x0, y0, x1, y1, count, arcHeightPx)),
     stampPrefab: (prefabId: string, xPx: number, yPx = FLOOR_Y) =>
       withSilentAutoAudio(() => store.stampPrefab(prefabId, xPx, yPx)),
+    saveSelectionAsCustomPrefab: (name?: string) => {
+      const refs = store.selection;
+      const existingCount = loadCustomPrefabs().length;
+      const entry = buildCustomPrefabFromSelection(
+        store.level,
+        refs,
+        (name ?? '').trim() || `Custom Kit #${existingCount + 1}`,
+      );
+      if (!entry) return null;
+      addCustomPrefab(entry);
+      chrome.refreshLeftRail();
+      return entry;
+    },
+    getCustomPrefabs: () => loadCustomPrefabs(),
+    deleteCustomPrefab: (id: string) => {
+      const next = deleteCustomPrefab(id);
+      chrome.refreshLeftRail();
+      return next;
+    },
     undo: () => withSilentAutoAudio(() => store.undo()),
     redo: () => withSilentAutoAudio(() => store.redo()),
     runValidation: () => store.runValidationNow(),

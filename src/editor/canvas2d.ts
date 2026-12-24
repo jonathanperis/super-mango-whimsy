@@ -58,7 +58,12 @@ import {
   type EntityKind,
   type Rect2D,
 } from './catalog';
-import { applyHandleDrag } from './canvas/dragTools';
+import {
+  applyHandleDrag,
+  applyInitialAutoConnect,
+  applyPlaceCreateDrag,
+  type PlaceDragContext,
+} from './canvas/dragTools';
 import {
   RENDER_Z_ORDER,
   getPatrolHandlesForEntity,
@@ -105,6 +110,7 @@ export interface BlueprintCanvasOptions {
     clientY: number,
   ) => void;
   onHoverWorld?: (xPx: number, yPx: number, hitRef: EntityRef | null) => void;
+  onPaintStamp?: (worldX: number) => void;
   onUiClick?: () => void;
 }
 
@@ -177,13 +183,7 @@ type DragState =
       initialData: Record<string, unknown>;
       badgeText: string;
     }
-  | {
-      mode: 'place';
-      kind: EntityKind;
-      ref: EntityRef;
-      lastX: number;
-      lastY: number;
-    }
+  | PlaceDragContext
   | {
       mode: 'paint';
       kind: EntityKind;
@@ -1147,18 +1147,16 @@ export class BlueprintCanvas {
         }
       }
       const kind = this.store.activeBrushKind;
+      const sx = this._snapCoord(world.x, e.altKey);
+      const sy = this._snapCoord(world.y, e.altKey);
+      const baseFloorGaps = kind === 'floor_gap' ? [...(this.store.level.floor_gaps ?? [])] : undefined;
       this.store.beginTransaction();
       const ref = this.store.addEntity(kind, world.x, world.y, undefined, {
         snapOverride: !e.altKey,
         selectNew: true,
       });
-      this._drag = {
-        mode: 'place',
-        kind,
-        ref,
-        lastX: this._snapCoord(world.x, e.altKey),
-        lastY: this._snapCoord(world.y, e.altKey),
-      };
+      applyInitialAutoConnect(this.store, ref, e.altKey);
+      this._drag = { mode: 'place', kind, ref, startX: sx, startY: sy, lastX: sx, lastY: sy, sized: false, badgeText: '', baseFloorGaps };
       this._requestRender();
       return;
     }
@@ -1489,15 +1487,7 @@ export class BlueprintCanvas {
     }
 
     if (drag.mode === 'place') {
-      const sx = this._snapCoord(world.x, e.altKey);
-      const sy = this._snapCoord(world.y, e.altKey);
-      const dx = sx - drag.lastX;
-      const dy = sy - drag.lastY;
-      if (dx !== 0 || dy !== 0) {
-        this.store.moveSelection(dx, dy, false);
-        drag.lastX = sx;
-        drag.lastY = sy;
-      }
+      applyPlaceCreateDrag(this.store, drag, world, e.altKey, (v, alt) => this._snapCoord(v, alt));
       this._requestRender();
       return;
     }
@@ -1684,6 +1674,7 @@ export class BlueprintCanvas {
     }
 
     this.store.addEntity(kind, sx, sy, undefined, { snapOverride: false, selectNew: true });
+    this.opts.onPaintStamp?.(sx);
     return { cellKey, added: true };
   }
 
@@ -4105,12 +4096,15 @@ export class BlueprintCanvas {
       ctx.restore();
     }
 
-    // Handle drag live readout pill
+    // Handle / Click-Drag Creation live readout pill
     if (this._drag?.mode === 'handle' && this._drag.badgeText) {
       const b = getEntityBoundsPx(level, this._drag.ref);
-      if (b) {
-        this._drawFloatingPill(ctx, b.x + b.w * 0.5, b.y - 14, this._drag.badgeText, '#3EF0FF');
-      }
+      if (b) this._drawFloatingPill(ctx, b.x + b.w * 0.5, b.y - 14, this._drag.badgeText, '#3EF0FF');
+    } else if (this._drag?.mode === 'place' && this._drag.badgeText) {
+      const b = this._drag.ref ? getEntityBoundsPx(level, this._drag.ref) : null;
+      const px = b ? b.x + b.w * 0.5 : this._drag.startX;
+      const py = b ? b.y - 14 : Math.min(this._drag.startY, FLOOR_Y) - 18;
+      this._drawFloatingPill(ctx, px, py, this._drag.badgeText, '#FFD166');
     }
 
     // Marquee selection rectangle

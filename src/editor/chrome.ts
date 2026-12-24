@@ -43,6 +43,11 @@ import {
   type EntityCategory,
 } from './catalog';
 import { COMPOSER_SEGMENTS, COURSE_RECIPES } from './composer';
+import {
+  loadCustomPrefabs,
+  renderBuiltInPrefabsSection,
+  renderCustomPrefabsSection,
+} from './customPrefabs';
 import { PropertyInspector } from './inspector';
 import { CourseMinimap } from './minimap';
 import type { StudioModalHost } from './modals/modalShared';
@@ -119,6 +124,8 @@ export interface StudioHostActions {
   onToggleWonderPreview?: (enabled: boolean) => void;
   onToggleDirectEdit3d?: (enabled: boolean) => void;
   onToggleRulers?: (visible: boolean) => void;
+  onSaveCustomPrefab?: (refs: Array<{ kind: string; index: number }>) => void;
+  onLayoutChange?: (patch: { splitRatio?: number; leftCollapsed?: boolean; rightCollapsed?: boolean; viewMode?: StudioViewMode }) => void;
   onCameraPresetChange?: (presetId: CameraPresetId) => void;
   onExportShareCardPng?: (opts?: { use3dShot?: boolean }) => Promise<void> | void;
   onUnlockWithCreatorKey?: (rawKey: string) => boolean;
@@ -748,6 +755,7 @@ export class StudioChrome {
       onUiClick: this._actions.onUiClick,
       onEntityAudioCue: this._actions.onEntityAudioCue,
       onToast: (msg, variant) => this.setSavedToast(msg, variant),
+      onSaveCustomPrefab: (refs) => this._actions.onSaveCustomPrefab?.(refs),
     });
 
     window.addEventListener('pointermove', this._onSplitPointerMove);
@@ -924,6 +932,18 @@ export class StudioChrome {
     this._wonderBtn?.setAttribute('aria-pressed', String(active));
     this._wonder3dStripBtn.classList.toggle('active', active);
     this._wonder3dStripBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  setSplitRatio(ratio: number): void {
+    const clamped = Math.max(0.22, Math.min(0.78, ratio));
+    this._splitRatio = clamped;
+    this._splitContainer?.style.setProperty('--smw-split-pct', `${(clamped * 100).toFixed(2)}%`);
+  }
+
+  setDrawerState(leftCollapsed: boolean, rightCollapsed: boolean): void {
+    this._leftCollapsed = leftCollapsed;
+    this._rightCollapsed = rightCollapsed;
+    this._syncRailVisibility();
   }
 
   setDirectEdit3d(enabled: boolean): void {
@@ -2666,6 +2686,7 @@ export class StudioChrome {
     this._leftCollapsed = next.leftCollapsed;
     this._rightCollapsed = next.rightCollapsed;
     this._syncRailVisibility();
+    this._actions.onLayoutChange?.(next);
   }
 
   toggleRightDrawer(): void {
@@ -2677,6 +2698,7 @@ export class StudioChrome {
     this._leftCollapsed = next.leftCollapsed;
     this._rightCollapsed = next.rightCollapsed;
     this._syncRailVisibility();
+    this._actions.onLayoutChange?.(next);
   }
 
   closeDrawers(): void {
@@ -2865,7 +2887,9 @@ export class StudioChrome {
       return `assets:${this._store.tool}:${this._store.activeBrushKind}:${this._assetSearch}${lockKey}`;
     }
     if (this._leftTab === 'prefabs') {
-      return `prefabs:${this._store.tool}:${this._store.activePrefabId}${lockKey}`;
+      const customSig = loadCustomPrefabs().map((p) => `${p.id}:${p.name}`).join(',');
+      const selUsable = this._store.selection.some((r) => r.kind !== 'player_start' && r.kind !== 'last_star');
+      return `prefabs:${this._store.tool}:${this._store.activePrefabId}:${customSig}:${selUsable}${lockKey}`;
     }
     if (this._leftTab === 'outline') {
       const selSig = this._store.selection.map((s) => `${s.kind}:${s.index}`).join(',');
@@ -3017,6 +3041,10 @@ export class StudioChrome {
     }
   }
 
+  refreshLeftRail(): void {
+    this._renderLeftRailBody();
+  }
+
   private _renderPrefabsTab(): void {
     const locked = this._store.isCreatorLocked;
     // 1. One-Click Full Courses
@@ -3113,86 +3141,18 @@ export class StudioChrome {
     }
     this._leftBody.appendChild(actsList);
 
-    // 3. Architectural Prefabs
-    const prefabsHeader = document.createElement('div');
-    prefabsHeader.className = 'smw-rail-section-head';
-    prefabsHeader.innerHTML = `<span>Architectural Prefabs</span><span class="smw-badge">${ARCHITECTURAL_PREFABS.length} kits</span>`;
-    this._leftBody.appendChild(prefabsHeader);
-
-    const intro = document.createElement('div');
-    intro.className = 'smw-rail-note';
-    intro.textContent = 'Arm a multi-entity prefab to stamp on click, or stamp directly at the current camera view.';
-    this._leftBody.appendChild(intro);
-
-    const list = document.createElement('div');
-    list.className = 'smw-prefab-list';
-
-    for (const p of ARCHITECTURAL_PREFABS) {
-      const armed = this._store.tool === 'prefab' && this._store.activePrefabId === p.id;
-      const card = document.createElement('div');
-      card.className = `smw-prefab-card${armed ? ' active' : ''}`;
-      card.setAttribute('data-testid', `prefab-${p.id}`);
-      card.style.setProperty('--prefab-accent', p.accentColor);
-
-      const entityCount =
-        (p.platforms?.length ?? 0) +
-        (p.bridges?.length ?? 0) +
-        (p.float_platforms?.length ?? 0) +
-        (p.rails?.length ?? 0) +
-        (p.coins?.length ?? 0) +
-        (p.axe_traps?.length ?? 0) +
-        (p.circular_saws?.length ?? 0) +
-        (p.vines?.length ?? 0) +
-        (p.ladders?.length ?? 0) +
-        (p.ropes?.length ?? 0);
-
-      card.innerHTML = `
-        <div class="smw-prefab-head">
-          <strong>${escapeHtml(p.name)}</strong>
-          <span class="smw-badge">${p.widthPx}px · ${entityCount}+ pcs</span>
-        </div>
-        <p class="smw-prefab-desc">${escapeHtml(p.description)}</p>
-      `;
-
-      const row = document.createElement('div');
-      row.className = 'smw-btn-grid-2';
-
-      const armBtn = document.createElement('button');
-      armBtn.type = 'button';
-      armBtn.className = `smw-btn smw-btn-xs${armed ? ' smw-btn-cyan' : ''}`;
-      armBtn.textContent = armed ? 'Armed (Click Canvas)' : 'Arm Stamp Tool';
-      if (locked) {
-        armBtn.disabled = true;
-        armBtn.setAttribute('aria-disabled', 'true');
-      }
-      armBtn.addEventListener('click', () => {
-        this._actions.onUiClick?.();
-        this._store.setActivePrefabId(p.id);
-        this._store.setTool('prefab');
-      });
-
-      const stampNowBtn = document.createElement('button');
-      stampNowBtn.type = 'button';
-      stampNowBtn.className = 'smw-btn smw-btn-xs smw-btn-amber';
-      stampNowBtn.textContent = 'Stamp at View';
-      if (locked) {
-        stampNowBtn.disabled = true;
-        stampNowBtn.setAttribute('aria-disabled', 'true');
-      }
-      stampNowBtn.addEventListener('click', () => {
-        const targetX = Math.max(48, Math.round(this._lastCamXPx - p.widthPx * 0.5));
-        this._store.stampPrefab(p.id, targetX, FLOOR_Y);
-        if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-        else this._actions.onUiClick?.();
-        this.setSavedToast(`Stamped ${p.name}`, 'ok');
-      });
-
-      row.append(armBtn, stampNowBtn);
-      card.appendChild(row);
-      list.appendChild(card);
-    }
-
-    this._leftBody.appendChild(list);
+    const prefabOpts = {
+      store: this._store,
+      locked,
+      lastCamXPx: this._lastCamXPx,
+      onUiClick: this._actions.onUiClick,
+      onEntityAudioCue: this._actions.onEntityAudioCue,
+      onToast: (msg: string, variant?: 'default' | 'ok' | 'warn') => this.setSavedToast(msg, variant),
+      onSaveSelectionAsPrefab: () => this._actions.onSaveCustomPrefab?.(this._store.selection),
+      onRefresh: () => this._renderLeftRailBody(),
+    };
+    renderCustomPrefabsSection(this._leftBody, prefabOpts);
+    renderBuiltInPrefabsSection(this._leftBody, prefabOpts);
   }
 
   private _renderOutlineTab(): void {
@@ -3653,6 +3613,7 @@ export class StudioChrome {
     if (!this._splitting) return;
     this._splitting = false;
     this._splitHandle.classList.remove('dragging');
+    this._actions.onLayoutChange?.({ splitRatio: this._splitRatio });
     window.dispatchEvent(new Event('resize'));
   };
 

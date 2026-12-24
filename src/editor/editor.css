@@ -841,6 +841,38 @@ body,
   font-size: 12px;
 }
 
+.smw-custom-prefab-toolbar {
+  margin-bottom: 8px;
+}
+
+.smw-custom-prefab-thumb {
+  width: 100%;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0d1424;
+  display: block;
+}
+
+.smw-custom-prefab-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.smw-mixed-badge {
+  font-family: var(--smw-mono);
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.16);
+  color: var(--smw-amber);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+}
+
 .smw-badge {
   font-family: var(--smw-mono);
   font-size: 10px;

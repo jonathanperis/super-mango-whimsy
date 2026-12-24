@@ -40,6 +40,7 @@ import type {
 } from '../level/types';
 import { PhysicsWorld, isTerracePlatform } from '../physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../physics/validator';
+import { loadCustomPrefabs } from './customPrefabs';
 import {
   ARCHITECTURAL_PREFABS,
   ENTITY_CATALOG,
@@ -1698,7 +1699,49 @@ export class EditorStore {
   stampPrefab(prefabId: string, xPx: number, yPx = FLOOR_Y): EntityRef[] {
     if (this._creatorLocked) return [];
     const prefab = ARCHITECTURAL_PREFABS.find((p) => p.id === prefabId);
-    if (!prefab) return [];
+    if (!prefab) {
+      const custom = loadCustomPrefabs().find((p) => p.id === prefabId);
+      if (!custom) return [];
+      const dx = this._snapCoord(xPx);
+      const dy = Math.round(yPx - FLOOR_Y);
+      const clampY = (y: number, min = 16, max = FLOOR_Y) => Math.max(min, Math.min(max, Math.round(y)));
+      let created: EntityRef[] = [];
+      this._mutate(() => {
+        const refs: EntityRef[] = [];
+        let hasGap = false;
+        for (const item of custom.items) {
+          if (this.layerLocked[getEntityLayer(item.kind)]) continue;
+          const raw = structuredClone(item.data);
+          if (item.kind === 'floor_gap' && typeof raw === 'number') {
+            refs.push(this._insertRawEntity('floor_gap', Math.max(0, Math.round(raw + dx))));
+            hasGap = true;
+          } else if (raw && typeof raw === 'object') {
+            const obj = raw as Record<string, unknown>;
+            delete obj.uid;
+            if (typeof obj.x === 'number') obj.x = Math.max(0, Math.round(obj.x + dx));
+            if (typeof obj.pillar_x === 'number') obj.pillar_x = Math.max(0, Math.round(obj.pillar_x + dx));
+            if (typeof obj.y === 'number') obj.y = clampY(obj.y + FLOOR_Y + dy, 16, FLOOR_Y - 8);
+            if (typeof obj.patrol_x0 === 'number') obj.patrol_x0 = Math.max(0, Math.round(obj.patrol_x0 + dx));
+            if (typeof obj.patrol_x1 === 'number') obj.patrol_x1 = Math.max(0, Math.round(obj.patrol_x1 + dx));
+            refs.push(this._insertRawEntity(item.kind, obj));
+          }
+        }
+        if (hasGap) {
+          const nonGap = refs.filter((r) => r.kind !== 'floor_gap');
+          const sortedGaps = sortFloorGapsAndRemapSelection(
+            this.level,
+            refs.filter((r) => r.kind === 'floor_gap'),
+          );
+          created = [...nonGap, ...sortedGaps];
+        } else {
+          created = refs;
+        }
+        if (this.level.wonder_coins) normalizeUniqueIds(this.level.wonder_coins);
+        if (this.level.secret_stashes) normalizeUniqueIds(this.level.secret_stashes);
+        this.selection = created;
+      }, `Stamp Prefab: ${custom.name}`);
+      return created;
+    }
     const dx = this._snapCoord(xPx);
     const dy = Math.round(yPx - FLOOR_Y);
     const clampY = (y: number, min = 24, max = FLOOR_Y - 12) => Math.max(min, Math.min(max, Math.round(y + dy)));
@@ -1918,6 +1961,82 @@ export class EditorStore {
       }
     }, label ?? `Edit ${entityLabel}`);
     return nextRef;
+  }
+
+  replaceFloorGaps(gaps: number[], label = 'Resize Floor Gaps'): void {
+    if (this._creatorLocked || this.layerLocked.terrain) return;
+    const dedup = Array.from(
+      new Set(
+        gaps
+          .filter((n) => Number.isFinite(n))
+          .map((n) => Math.max(0, Math.round(n))),
+      ),
+    ).sort((a, b) => a - b);
+    this._mutate(() => {
+      this.level.floor_gaps = dedup;
+      this.selection = this.selection.filter(
+        (r) => r.kind !== 'floor_gap' || (r.index >= 0 && r.index < dedup.length),
+      );
+    }, label);
+  }
+
+  batchUpdateEntities(
+    refs: EntityRef[],
+    patch: Record<string, unknown>,
+    label = 'Batch Edit',
+  ): number {
+    if (this._creatorLocked || refs.length === 0) return 0;
+    const keys = Object.keys(patch);
+    if (keys.length === 0) return 0;
+    let updatedCount = 0;
+    this._mutate(() => {
+      let needsGapSort = false;
+      const nextSelection = [...this.selection];
+      for (const ref of refs) {
+        if (this.layerLocked[getEntityLayer(ref.kind)]) continue;
+        const cur = getEntityData(this.level, ref);
+        if (cur === null) continue;
+        if (ref.kind === 'floor_gap') {
+          if (typeof patch.x === 'number' && Number.isFinite(patch.x)) {
+            setEntityData(this.level, ref, Math.max(0, Math.round(patch.x)));
+            needsGapSort = true;
+            updatedCount++;
+          }
+          continue;
+        }
+        const allowed = new Set((ENTITY_CATALOG[ref.kind]?.fields ?? []).map((f) => f.path));
+        const obj = { ...(cur as Record<string, unknown>) };
+        let changed = false;
+        for (const [k, v] of Object.entries(patch)) {
+          if (!allowed.has(k)) continue;
+          if (v === undefined) {
+            if (k in obj) {
+              delete obj[k];
+              changed = true;
+            }
+          } else {
+            obj[k] = v;
+            changed = true;
+          }
+        }
+        if (!changed) continue;
+        setEntityData(this.level, ref, obj);
+        if (ref.kind === 'wonder_coin') normalizeUniqueIds(this.level.wonder_coins);
+        if (ref.kind === 'secret_stash') normalizeUniqueIds(this.level.secret_stashes);
+        if (ref.kind === 'platform_terrace' || ref.kind === 'platform_pillar') {
+          const plat = obj as unknown as PlatformData;
+          const nextKind: EntityKind = isTerracePlatform(plat) ? 'platform_terrace' : 'platform_pillar';
+          if (nextKind !== ref.kind) {
+            for (let i = 0; i < nextSelection.length; i++) {
+              if (sameRef(nextSelection[i], ref)) nextSelection[i] = { kind: nextKind, index: ref.index };
+            }
+          }
+        }
+        updatedCount++;
+      }
+      this.selection = needsGapSort ? sortFloorGapsAndRemapSelection(this.level, nextSelection) : nextSelection;
+    }, label);
+    return updatedCount;
   }
 
   moveSelection(dx: number, dy: number, snapOverride?: boolean): void {
