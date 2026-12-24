@@ -22,6 +22,7 @@ import {
   exportLevelAsJson,
   exportLevelAsTypeScript,
   importLevelFromJson,
+  listSavedStages,
   loadAutosaveDraft,
   loadStageFromLibrary,
   markStageVerified,
@@ -46,14 +47,25 @@ import {
 import {
   buildPackPlayUrl,
   decodePackShareCode,
+  loadPackFromLibrary,
   normalizeCoursePack,
+  savePackToLibrary,
+  setPackWorkshopFileId,
   type CoursePack,
 } from '../level/packCodec';
+import { CoursePackRunner, computePackVerifySignature } from './packRunner';
 import { findCampaignStage } from '../level/worlds';
 import { FLOOR_Y, TILE_SIZE, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
 import { BlueprintCanvas } from './canvas2d';
-import { STARTER_TEMPLATES, cloneLevelData, cloneWorld1Phase, type EntityKind } from './catalog';
+import {
+  ENTITY_CATALOG,
+  ENTITY_KINDS,
+  STARTER_TEMPLATES,
+  cloneLevelData,
+  cloneWorld1Phase,
+  type EntityKind,
+} from './catalog';
 import {
   StudioChrome,
   type ShareLinksBundle,
@@ -835,7 +847,77 @@ async function bootStudio(): Promise<void> {
     }
   };
 
+  const packRunner = new CoursePackRunner();
+  const verifiedPackSignatures = new Set<string>();
+  let prePackEditorLevel: LevelData | null = null;
+  let packAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearPackAdvanceTimer = (): void => {
+    if (packAdvanceTimer !== null) {
+      clearTimeout(packAdvanceTimer);
+      packAdvanceTimer = null;
+    }
+  };
+  const exitPackRun = (restoreEditor = true): void => {
+    clearPackAdvanceTimer();
+    const wasActive = packRunner.isActive();
+    packRunner.stop();
+    chrome.setPackRunnerState(null);
+    if (wasActive && restoreEditor && prePackEditorLevel) {
+      const prev = prePackEditorLevel;
+      prePackEditorLevel = null;
+      withSilentAutoAudio(() => {
+        store.setLevel(prev, { resetHistory: false, markDirty: false });
+      });
+    } else if (wasActive) {
+      prePackEditorLevel = null;
+    }
+  };
+  const startPackStagePlay = (stage: LevelData): void => {
+    withSilentAutoAudio(() => {
+      store.setLevel(cloneLevelData(stage), { resetHistory: false, markDirty: false });
+    });
+    const snap = packRunner.getSnapshot();
+    chrome.setPackRunnerState(snap);
+    if (snap) {
+      updateStudioRichPresence(
+        `${snap.packName} (${snap.stageIndex + 1}/${snap.totalStages})`,
+        stage.biome,
+        true,
+      );
+    }
+    if (!chrome.isFullscreenPlay()) {
+      chrome.setFullscreenPlay(true);
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) void bridge.toggleFullscreen(true);
+    }
+    void startPlaytest();
+  };
+  const startPackRun = (pack: CoursePack): void => {
+    clearPackAdvanceTimer();
+    if (!prePackEditorLevel) {
+      prePackEditorLevel = cloneLevelData(store.level);
+    }
+    const norm = normalizeCoursePack(pack);
+    packRunner.start(norm);
+    const first = packRunner.getCurrentStage();
+    if (!first) {
+      exitPackRun(true);
+      return;
+    }
+    startPackStagePlay(first);
+  };
+  const isPackVerified = (pack: CoursePack): boolean => {
+    if (verifiedPackSignatures.has(computePackVerifySignature(pack))) return true;
+    const savedStages = listSavedStages();
+    const verifiedJsons = new Set(
+      savedStages.filter((e) => e.creatorVerified).map((e) => JSON.stringify(e.level)),
+    );
+    if (verifiedLevelSnapshotJson) verifiedJsons.add(verifiedLevelSnapshotJson);
+    return pack.stages.length > 0 && pack.stages.every((st) => verifiedJsons.has(JSON.stringify(st)));
+  };
+
   const stopPlaytest = (): GhostPoint[] => {
+    clearPackAdvanceTimer();
     const wasFs = chrome.isFullscreenPlay();
     const ghost = viewport3d.stopPlaytest();
     if (wasFs) {
@@ -844,6 +926,9 @@ async function bootStudio(): Promise<void> {
       if (bridge.isDesktop) {
         void bridge.toggleFullscreen(false);
       }
+    }
+    if (packRunner.isActive()) {
+      exitPackRun(true);
     }
     chrome.setPlaytestState(false);
     syncStudioPresence(false);
@@ -1119,10 +1204,19 @@ async function bootStudio(): Promise<void> {
       if (store.isCreatorLocked) {
         return { ok: false, error: CREATOR_LOCKED_TOAST };
       }
+      if (!isPackVerified(pack)) {
+        return {
+          ok: false,
+          error: 'Play & clear this Course Pack in Studio first to verify before publishing to Steam Workshop.',
+        };
+      }
       const previewPngBase64 =
         (viewport3d.isReady() ? viewport3d.captureSnapshotDataUrl(640, 360) : null) ??
         canvas2d.renderThumbnailDataUrl(640, 360) ??
         undefined;
+      const existingFileId =
+        pack.workshopFileId ||
+        (pack.id ? loadPackFromLibrary(pack.id)?.workshopFileId : undefined);
       const primary = pack.stages[0] ?? store.level;
       const res = await getPlatformBridge().publishWorkshopItem({
         title: pack.name,
@@ -1130,17 +1224,47 @@ async function bootStudio(): Promise<void> {
         tags: buildWorkshopTags(primary, 'course-pack'),
         contentJson: JSON.stringify(pack),
         previewPngBase64,
+        existingFileId,
         visibility: 'public',
       });
-      if (res.ok) {
+      if (res.ok && res.publishedFileId) {
         recordWorkshopPublished('pack', pack.stages.length);
+        const saved = savePackToLibrary(
+          {
+            ...pack,
+            workshopFileId: res.publishedFileId,
+          },
+          { sealCreator: true },
+        );
+        setPackWorkshopFileId(saved.id, res.publishedFileId);
+        chrome.setDraftPackWorkshopFileId(saved.id, res.publishedFileId);
       }
       return res;
     },
+    onPlayCoursePack: (pack) => {
+      startPackRun(pack);
+    },
+    onPackRunnerAction: (action) => {
+      if (action === 'exit') {
+        stopPlaytest();
+        return;
+      }
+      if (action === 'retry') {
+        const currentPack = packRunner.getPack();
+        if (currentPack) startPackRun(currentPack);
+        return;
+      }
+      if (action === 'next') {
+        clearPackAdvanceTimer();
+        const nextStage = packRunner.advanceToNextStage();
+        if (nextStage) startPackStagePlay(nextStage);
+      }
+    },
     onLoadWorkshopItem: async (item, mode) => {
+      chrome.setSavedToast(`Loading "${item.title}" from Steam Workshop...`);
       const rawJson = await getPlatformBridge().loadWorkshopItemContent(item.publishedFileId);
       if (!rawJson) {
-        chrome.setSavedToast('Workshop stage file is not installed yet.', 'warn');
+        chrome.setSavedToast('Workshop download timed out or item is unavailable.', 'warn');
         return;
       }
       try {
@@ -1162,8 +1286,7 @@ async function bootStudio(): Promise<void> {
             });
             chrome.setSavedToast(`Remixed pack "${parsed.pack.name}"`, 'ok');
           } else {
-            importDecodedLevel(first, null, 'Workshop Pack');
-            void startPlaytest();
+            startPackRun(parsed.pack);
           }
           return;
         }
@@ -1272,6 +1395,28 @@ async function bootStudio(): Promise<void> {
       }
     },
     onStageCleared: (timeSec, coinsCollected, totalCoins) => {
+      if (packRunner.isActive()) {
+        const outcome = packRunner.onStageCleared(timeSec, coinsCollected);
+        chrome.setPackRunnerState(outcome.snapshot);
+        if (outcome.done) {
+          const activePack = packRunner.getPack();
+          if (activePack) verifiedPackSignatures.add(computePackVerifySignature(activePack));
+          chrome.setSavedToast(
+            `Course Pack Cleared in ${outcome.snapshot.totalTimeSec.toFixed(1)}s! Verified`,
+            'ok',
+          );
+        } else {
+          clearPackAdvanceTimer();
+          packAdvanceTimer = setTimeout(() => {
+            packAdvanceTimer = null;
+            const nextStage = packRunner.advanceToNextStage();
+            if (nextStage && !disposed) {
+              startPackStagePlay(nextStage);
+            }
+          }, 1600);
+        }
+        return;
+      }
       verifiedLevelSnapshotJson = JSON.stringify(store.level);
       recordStudioVerified(store.level);
       if (currentSavedEntryId) {
@@ -1287,6 +1432,14 @@ async function bootStudio(): Promise<void> {
     },
     onPlayerDeath: (x, y, cause, tSec) => {
       store.recordDeathPoint({ x, y, cause, tSec });
+      if (packRunner.isActive()) {
+        const death = packRunner.onPlayerDeath();
+        chrome.setPackRunnerState(death.snapshot);
+        if (death.gameOver) {
+          viewport3d.stopPlaytest();
+          chrome.setPlaytestState(false);
+        }
+      }
     },
     onPreviewCameraChange: (camCenterXPx) => {
       if (!viewport3d.isPlaying() && !suppress3dCameraSync) {
@@ -1622,41 +1775,60 @@ async function bootStudio(): Promise<void> {
     }
   }
 
-  const gamepadStudio = new GamepadStudioController({
-    isPlaying: () => viewport3d.isPlaying(),
-    isModalOpen: () => chrome.getActiveModal() !== null,
-    closeModal: () => chrome.openModal(null),
-    getGridSnapPx: () => store.gridSizePx || 16,
-    moveCursor: (dx) => canvas2d.panToX(canvas2d.getViewportRange().centerX + dx),
-    panCamera: (dx) => canvas2d.panToX(canvas2d.getViewportRange().centerX + dx),
-    zoomBy: (factor) => canvas2d.setZoom(canvas2d.getZoom() * factor),
-    confirmAtCursor: () => {
-      const r = canvas2d.getViewportRange();
-      store.addEntity(store.activeBrushKind, Math.round(r.centerX), FLOOR_Y - TILE_SIZE * 2);
+  const gamepadStudio = new GamepadStudioController(
+    {
+      isPlaying: () => viewport3d.isPlaying(),
+      isModalOpen: () => chrome.getActiveModal() !== null || chrome.isRadialWheelOpen(),
+      closeModal: () => {
+        if (chrome.isRadialWheelOpen()) chrome.closeRadialWheel();
+        else chrome.openModal(null);
+      },
+      getGridSnapPx: () => store.gridSizePx || 16,
+      moveCursor: (dx, dy) => {
+        canvas2d.moveGamepadCursor(dx, dy);
+      },
+      panCamera: (dx) => canvas2d.panToX(canvas2d.getViewportRange().centerX + dx),
+      zoomBy: (factor) => canvas2d.setZoom(canvas2d.getZoom() * factor),
+      confirmAtCursor: () => {
+        const res = canvas2d.confirmAtGamepadCursor();
+        if (res.action === 'placed') playEntityCue('place');
+        else if (res.action === 'erased') playEntityCue('erase');
+      },
+      eraseAtCursor: () => {
+        if (canvas2d.eraseAtGamepadCursor()) playEntityCue('erase');
+      },
+      cycleTool: (dir) => {
+        const idx = TOOL_HOTKEYS.indexOf(store.tool);
+        const next = TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length];
+        store.setTool(next);
+      },
+      cycleBrush: (dir) => {
+        const idx = ENTITY_KINDS.indexOf(store.activeBrushKind);
+        const next = ENTITY_KINDS[(idx + dir + ENTITY_KINDS.length) % ENTITY_KINDS.length];
+        store.setActiveBrushKind(next);
+        if (store.tool === 'select' || store.tool === 'pan' || store.tool === 'erase') {
+          store.setTool('place');
+        }
+        chrome.setSavedToast(`Brush: ${ENTITY_CATALOG[next]?.label ?? next}`);
+      },
+      getBrushKinds: () => ENTITY_KINDS,
+      toggleRadialWheel: () => chrome.toggleRadialWheel(),
+      isRadialWheelOpen: () => chrome.isRadialWheelOpen(),
+      aimRadialWheel: (lx, ly) => chrome.aimRadialWheel(lx, ly),
+      confirmRadialWheel: () => chrome.confirmRadialWheel(),
+      closeRadialWheel: () => chrome.closeRadialWheel(),
+      togglePlaytest,
+      renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
+      getStageName: () => store.level.name,
     },
-    eraseAtCursor: () => {
-      if (store.selection.length > 0) store.deleteSelection();
-    },
-    cycleTool: (dir) => {
-      const idx = TOOL_HOTKEYS.indexOf(store.tool);
-      const next = TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length];
-      store.setTool(next);
-    },
-    cycleBrush: (dir) => {
-      const idx = TOOL_HOTKEYS.indexOf(store.tool);
-      const next = TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length];
-      store.setTool(next);
-    },
-    toggleRadialWheel: () => chrome.openModal('palette'),
-    togglePlaytest,
-    renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
-    getStageName: () => store.level.name,
-  });
+    (glyphs) => chrome.setGamepadGlyphs(glyphs),
+  );
   gamepadStudio.start();
 
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
+    clearPackAdvanceTimer();
     gamepadStudio.dispose();
     if (autosaveTimer !== null) {
       clearTimeout(autosaveTimer);

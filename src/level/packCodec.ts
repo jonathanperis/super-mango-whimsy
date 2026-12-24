@@ -32,6 +32,7 @@ export interface CoursePack {
   description: string;
   author?: string;
   creatorSeal?: string;
+  workshopFileId?: string;
   sharedLives?: number;
   scorePerLife?: number;
   createdAt: number;
@@ -103,6 +104,7 @@ export function normalizeCoursePack(raw: unknown): CoursePack {
   const author = sanitizeString(src.author, '', 80);
   const rawCreatorSeal = typeof src.creatorSeal === 'string' ? src.creatorSeal.trim().toLowerCase() : '';
   const creatorSeal = isValidCreatorSeal(rawCreatorSeal) ? rawCreatorSeal : '';
+  const workshopFileId = sanitizeString(src.workshopFileId, '', 64);
   const description = typeof src.description === 'string' ? src.description.trim().slice(0, 2000) : '';
   const sharedLivesRaw = finiteNumber(src.sharedLives, NaN);
   const sharedLives = Number.isFinite(sharedLivesRaw)
@@ -119,6 +121,7 @@ export function normalizeCoursePack(raw: unknown): CoursePack {
     description,
     ...(author ? { author } : {}),
     ...(creatorSeal ? { creatorSeal } : {}),
+    ...(workshopFileId ? { workshopFileId } : {}),
     ...(sharedLives !== undefined ? { sharedLives } : {}),
     ...(scorePerLife !== undefined ? { scorePerLife } : {}),
     createdAt,
@@ -139,6 +142,7 @@ export function encodePackCompactPayload(pack: CoursePack): string {
     description: norm.description,
     ...(norm.author ? { author: norm.author } : {}),
     ...(norm.creatorSeal ? { creatorSeal: norm.creatorSeal } : {}),
+    ...(norm.workshopFileId ? { workshopFileId: norm.workshopFileId } : {}),
     ...(norm.sharedLives !== undefined ? { sharedLives: norm.sharedLives } : {}),
     ...(norm.scorePerLife !== undefined ? { scorePerLife: norm.scorePerLife } : {}),
     createdAt: norm.createdAt,
@@ -531,6 +535,7 @@ export function savePackToLibrary(
   let normalized = normalizeCoursePack({
     ...pack,
     id: targetId,
+    ...(pack.workshopFileId ? { workshopFileId: pack.workshopFileId } : existing?.workshopFileId ? { workshopFileId: existing.workshopFileId } : {}),
     createdAt,
     updatedAt,
   });
@@ -566,6 +571,17 @@ export function loadPackFromLibrary(id: string): CoursePack | null {
   const cleanId = id.trim();
   const entries = readPackLibraryRaw();
   return entries.find((p) => p.id === cleanId) ?? null;
+}
+
+/** Persist the published Steam Workshop item id on a saved Course Pack. */
+export function setPackWorkshopFileId(id: string, workshopFileId: string): CoursePack | null {
+  if (typeof id !== 'string' || !id.trim() || !workshopFileId.trim()) return null;
+  const existing = loadPackFromLibrary(id);
+  if (!existing) return null;
+  return savePackToLibrary({
+    ...existing,
+    workshopFileId: workshopFileId.trim().slice(0, 64),
+  });
 }
 
 /**

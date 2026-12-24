@@ -3,7 +3,13 @@ import { evaluateClearCondition } from '../src/level/clearConditions';
 import { createBlankLevel, decodeLevelShareCode, encodeLevelShareCode } from '../src/level/codec';
 import { MAX_PACK_STAGES, normalizeCoursePack } from '../src/level/packCodec';
 import { EditorStore } from '../src/editor/state';
-import { GamepadStudioController, mapControllerGlyphs } from '../src/editor/gamepadStudio';
+import {
+  GamepadStudioController,
+  RADIAL_WHEEL_ITEMS,
+  mapControllerGlyphs,
+  resolveRadialWheelIndex,
+} from '../src/editor/gamepadStudio';
+import { CoursePackRunner, computePackVerifySignature } from '../src/editor/packRunner';
 
 describe('Phase 3 Editor Power Pass', () => {
   test('evaluates keys and all 5 Clear Conditions consistently', () => {
@@ -118,5 +124,106 @@ describe('Phase 3 Editor Power Pass', () => {
     expect(log).toContain('wheel');
     expect(log).toContain('brush:1');
     ctrl.dispose();
+  });
+
+  test('routes 2D stick movement, radial wheel gating, and glyph change callback cleanly', () => {
+    expect(RADIAL_WHEEL_ITEMS.length).toBe(8);
+    expect(resolveRadialWheelIndex(0, -1, 8)).toBe(0);
+    expect(resolveRadialWheelIndex(1, 0, 8)).toBe(2);
+    expect(resolveRadialWheelIndex(0, 1, 8)).toBe(4);
+    expect(resolveRadialWheelIndex(-1, 0, 8)).toBe(6);
+    expect(resolveRadialWheelIndex(0.1, 0.1, 8)).toBeNull();
+
+    let wheelOpen = false;
+    let lastMove = [0, 0];
+    let aimed = [0, 0];
+    let glyphsSeen = '';
+    let confirmedWheel = false;
+    const ctrl = new GamepadStudioController(
+      {
+        isPlaying: () => false,
+        isModalOpen: () => wheelOpen,
+        closeModal: () => { wheelOpen = false; },
+        getGridSnapPx: () => 16,
+        moveCursor: (dx, dy) => { lastMove = [Math.round(dx), Math.round(dy)]; },
+        panCamera: () => {},
+        zoomBy: () => {},
+        confirmAtCursor: () => { throw new Error('should not confirm cursor when wheel open'); },
+        eraseAtCursor: () => {},
+        cycleTool: () => {},
+        cycleBrush: () => {},
+        toggleRadialWheel: () => { wheelOpen = !wheelOpen; },
+        isRadialWheelOpen: () => wheelOpen,
+        aimRadialWheel: (lx, ly) => { aimed = [lx, ly]; },
+        confirmRadialWheel: () => { confirmedWheel = true; wheelOpen = false; },
+        closeRadialWheel: () => { wheelOpen = false; },
+        togglePlaytest: () => {},
+        renameStage: () => {},
+        getStageName: () => 'Test',
+      },
+      (g) => { glyphsSeen = g.family; },
+    );
+    const pad = (axes: number[], pressed: number[], id = 'Sony DualSense Wireless Controller') => ({
+      id,
+      axes,
+      buttons: Array.from({ length: 16 }, (_, i) => ({
+        pressed: pressed.includes(i),
+        value: pressed.includes(i) ? 1 : 0,
+      })),
+    }) as unknown as Gamepad;
+
+    ctrl.pollOnce(0.1, pad([1, -0.5, 0, 0], []));
+    expect(glyphsSeen).toBe('playstation');
+    expect(lastMove[0]).toBeGreaterThan(0);
+    expect(lastMove[1]).toBeLessThan(0);
+
+    ctrl.pollOnce(0.1, pad([0, 0, 0, 0], [2]));
+    expect(wheelOpen).toBe(true);
+    ctrl.pollOnce(0.1, pad([0, 1, 0, 0], []));
+    expect(aimed).toEqual([0, 1]);
+    ctrl.pollOnce(0.1, pad([0, 1, 0, 0], [0]));
+    expect(confirmedWheel).toBe(true);
+    expect(wheelOpen).toBe(false);
+    ctrl.dispose();
+  });
+
+  test('CoursePackRunner advances sequentially, grants 1-UPs, and tracks game over', () => {
+    const pack = normalizeCoursePack({
+      id: 'runner_pack',
+      name: 'Runner Trio',
+      sharedLives: 2,
+      scorePerLife: 600,
+      stages: [
+        createBlankLevel({ id: 'r1', name: 'One' }),
+        createBlankLevel({ id: 'r2', name: 'Two' }),
+        createBlankLevel({ id: 'r3', name: 'Three' }),
+      ],
+    });
+    const sig1 = computePackVerifySignature(pack);
+    const sig2 = computePackVerifySignature(normalizeCoursePack({ ...pack, name: 'Renamed' }));
+    expect(sig1).toBe(sig2);
+
+    const runner = new CoursePackRunner();
+    const s0 = runner.start(pack);
+    expect(s0.livesRemaining).toBe(2);
+    expect(s0.stageIndex).toBe(0);
+
+    const c1 = runner.onStageCleared(10, 2); // +700 => 1-UP!
+    expect(c1.done).toBe(false);
+    expect(c1.snapshot.gotExtraLife).toBe(true);
+    expect(c1.snapshot.livesRemaining).toBe(3);
+
+    expect(runner.advanceToNextStage()?.id).toBe('r2');
+    const c2 = runner.onStageCleared(12, 1);
+    expect(c2.done).toBe(false);
+    expect(runner.advanceToNextStage()?.id).toBe('r3');
+    const c3 = runner.onStageCleared(15, 0);
+    expect(c3.done).toBe(true);
+    expect(c3.snapshot.status).toBe('pack_clear');
+
+    runner.start(pack);
+    expect(runner.onPlayerDeath().gameOver).toBe(false);
+    expect(runner.onPlayerDeath().gameOver).toBe(true);
+    expect(runner.getSnapshot()?.status).toBe('game_over');
   });
 });

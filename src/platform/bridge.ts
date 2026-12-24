@@ -70,6 +70,10 @@ export interface SteamWorkshopQuery {
   sort?: SteamWorkshopSort;
   biome?: string;
   search?: string;
+  page?: number;
+  pageSize?: number;
+  kind?: 'all' | 'stage' | 'course-pack';
+  difficulty?: number | 'all';
 }
 
 export interface SteamWorkshopItemState {

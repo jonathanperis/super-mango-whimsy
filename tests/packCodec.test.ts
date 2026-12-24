@@ -19,6 +19,7 @@ import {
   loadPackFromLibrary,
   normalizeCoursePack,
   savePackToLibrary,
+  setPackWorkshopFileId,
   type CoursePack,
 } from '../src/level/packCodec';
 import type { LevelData } from '../src/level/types';
@@ -352,6 +353,42 @@ describe('Local Course Pack Library CRUD (smw_editor_packs_v1)', () => {
     expect(deletePackFromLibrary(p1.id)).toBe(false);
     expect(loadPackFromLibrary(p1.id)).toBeNull();
     expect(listSavedPacks().length).toBe(1);
+  });
+
+  test('preserves sharedLives, scorePerLife, and workshopFileId; enforces Electron window handler & .smwpack accept', () => {
+    const backing = new Map<string, string>();
+    installMockWindow('/editor/', backing);
+
+    const saved = savePackToLibrary({
+      id: 'pack_rules_ws',
+      name: 'Custom Rules Pack',
+      sharedLives: 8,
+      scorePerLife: 3200,
+      stages: [WORLD_1_PHASES[0]],
+    });
+    expect(saved.sharedLives).toBe(8);
+    expect(saved.scorePerLife).toBe(3200);
+
+    const linked = setPackWorkshopFileId(saved.id, '4200999');
+    expect(linked?.workshopFileId).toBe('4200999');
+    expect(linked?.sharedLives).toBe(8);
+    expect(linked?.scorePerLife).toBe(3200);
+
+    const resaved = savePackToLibrary({
+      id: saved.id,
+      name: 'Custom Rules Pack v2',
+      sharedLives: 9,
+      scorePerLife: 4000,
+      stages: [WORLD_1_PHASES[0]],
+    });
+    expect(resaved.workshopFileId).toBe('4200999');
+    expect(resaved.sharedLives).toBe(9);
+    expect(resaved.scorePerLife).toBe(4000);
+
+    const electronMain = fs.readFileSync(path.join(ROOT, 'desktop', 'src', 'main.cjs'), 'utf8');
+    expect(electronMain).toContain('setWindowOpenHandler');
+    const chromeSrc = fs.readFileSync(path.join(ROOT, 'src', 'editor', 'chrome.ts'), 'utf8');
+    expect(chromeSrc).toContain('.smwpack,.pack.json,.json,application/json');
   });
 
   test('src/main.ts and src/level/packCodec.ts contain zero src/editor/ imports', () => {

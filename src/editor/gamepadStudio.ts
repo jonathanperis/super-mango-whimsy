@@ -70,6 +70,46 @@ export function mapControllerGlyphs(controllerType: SteamControllerType | string
   };
 }
 
+export interface RadialWheelItem {
+  id: ToolMode | 'undo' | 'playtest';
+  label: string;
+  shortLabel: string;
+}
+
+export const RADIAL_WHEEL_ITEMS: readonly RadialWheelItem[] = [
+  { id: 'select', label: 'Select / Move', shortLabel: 'Select' },
+  { id: 'place', label: 'Place Brush', shortLabel: 'Place' },
+  { id: 'paint', label: 'Paint Tiles', shortLabel: 'Paint' },
+  { id: 'coin_arc', label: 'Coin Arc', shortLabel: 'Arc' },
+  { id: 'prefab', label: 'Prefab Stamp', shortLabel: 'Prefab' },
+  { id: 'erase', label: 'Erase', shortLabel: 'Erase' },
+  { id: 'undo', label: 'Undo', shortLabel: 'Undo' },
+  { id: 'playtest', label: 'Playtest', shortLabel: 'Play' },
+];
+
+/** Map left-stick/D-pad vector `(lx, ly)` to an octant slice (`-PI/2` top, clockwise). */
+export function resolveRadialWheelIndex(
+  lx: number,
+  ly: number,
+  count: number = RADIAL_WHEEL_ITEMS.length,
+): number | null {
+  if (count <= 0) return null;
+  const mag = Math.hypot(lx, ly);
+  if (mag <= 0.35) return null;
+  let angle = Math.atan2(ly, lx) + Math.PI * 0.5;
+  if (angle < 0) angle += Math.PI * 2;
+  const slice = (Math.PI * 2) / count;
+  return Math.floor(((angle + slice * 0.5) % (Math.PI * 2)) / slice) % count;
+}
+
+export function inferGlyphFamilyFromPadId(padId: string): SteamControllerType | null {
+  const s = String(padId || '');
+  if (/dualsense|dualshock|sony|054c/i.test(s)) return 'PS5Controller';
+  if (/nintendo|pro controller|joy-con|057e/i.test(s)) return 'SwitchProController';
+  if (/steam|valve|28de/i.test(s)) return 'SteamDeckController';
+  return null;
+}
+
 export const RADIAL_TOOL_ORDER: readonly ToolMode[] = [
   'select',
   'place',
@@ -93,6 +133,10 @@ export interface GamepadStudioHost {
   cycleTool: (dir: 1 | -1) => void;
   cycleBrush: (dir: 1 | -1) => void;
   toggleRadialWheel: () => void;
+  isRadialWheelOpen?: () => boolean;
+  aimRadialWheel?: (lx: number, ly: number) => void;
+  confirmRadialWheel?: () => void;
+  closeRadialWheel?: () => void;
   togglePlaytest: () => void;
   renameStage: (nextName: string) => void;
   getStageName: () => string;
@@ -107,6 +151,7 @@ export class GamepadStudioController {
   private _prevButtons: boolean[] = [];
   private _glyphs: ControllerGlyphSet = mapControllerGlyphs('Unknown');
   private _isSteamDeck = false;
+  private _padSeen = false;
   private _onFocusIn: ((e: FocusEvent) => void) | null = null;
   private _onGlyphChange: ((glyphs: ControllerGlyphSet) => void) | null;
 
@@ -182,6 +227,17 @@ export class GamepadStudioController {
           : null;
     if (!pad) return;
 
+    if (!this._padSeen) {
+      this._padSeen = true;
+      if (this._glyphs.family === 'xbox') {
+        const inferred = inferGlyphFamilyFromPadId(pad.id);
+        if (inferred) {
+          this._glyphs = mapControllerGlyphs(inferred);
+        }
+      }
+      this._onGlyphChange?.(this._glyphs);
+    }
+
     const btn = (i: number) => Boolean(pad.buttons?.[i]?.pressed);
     const pressed = (i: number) => btn(i) && !this._prevButtons[i];
 
@@ -197,6 +253,21 @@ export class GamepadStudioController {
       const dRight = btn(15) ? 1 : 0;
       const dUp = btn(12) ? -1 : 0;
       const dDown = btn(13) ? 1 : 0;
+
+      if (this._host.isRadialWheelOpen?.()) {
+        const aimX = lx !== 0 ? lx : dLeft + dRight;
+        const aimY = ly !== 0 ? ly : dUp + dDown;
+        if (aimX !== 0 || aimY !== 0) {
+          this._host.aimRadialWheel?.(aimX, aimY);
+        }
+        if (pressed(0)) {
+          this._host.confirmRadialWheel?.();
+        } else if (pressed(1) || pressed(2)) {
+          this._host.closeRadialWheel?.();
+        }
+        this._prevButtons = (pad.buttons || []).map((b) => Boolean(b?.pressed));
+        return;
+      }
 
       const cursorSpeed = 280;
       const dx = (lx !== 0 ? lx : dLeft + dRight) * cursorSpeed * dt;

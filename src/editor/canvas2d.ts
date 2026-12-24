@@ -764,6 +764,16 @@ export class BlueprintCanvas {
   private _hoverInRuler = false;
   private _hoverBookmarkSlot: CameraBookmarkSlot | null = null;
   private _bookmarkPipRects: Array<{ slot: CameraBookmarkSlot; x: number; y: number; w: number; h: number }> = [];
+  private _gamepadCursor: { x: number; y: number; visible: boolean } = {
+    x: 160,
+    y: FLOOR_Y - TILE_SIZE * 2,
+    visible: false,
+  };
+  private _gamepadPickedRef: EntityRef | null = null;
+  private _gamepadLastSnap: { x: number; y: number } = {
+    x: 160,
+    y: FLOOR_Y - TILE_SIZE * 2,
+  };
   private _drag: DragState | null = null;
   private _coinArcHeight = 58;
   private _activeTouchPointers = new Map<number, { clientX: number; clientY: number }>();
@@ -909,6 +919,160 @@ export class BlueprintCanvas {
       camX: this._camX,
       camY: this._camY,
     };
+  }
+
+  hitTestAtWorld(worldX: number, worldY: number): EntityRef | null {
+    return this._hitTestEntities(worldX, worldY, false);
+  }
+
+  getGamepadCursor(): { x: number; y: number; visible: boolean } {
+    return {
+      x: this._snapCoord(this._gamepadCursor.x, false),
+      y: this._snapCoord(this._gamepadCursor.y, false),
+      visible: this._gamepadCursor.visible,
+    };
+  }
+
+  setGamepadCursorVisible(visible: boolean): void {
+    const next = Boolean(visible);
+    if (this._gamepadCursor.visible === next) return;
+    this._gamepadCursor.visible = next;
+    if (!next) this._gamepadPickedRef = null;
+    this._requestRender();
+  }
+
+  moveGamepadCursor(dxPx: number, dyPx: number): { x: number; y: number } {
+    const worldW = Math.max(GAME_W, worldWidthPx(this.store.level));
+    if (!this._gamepadCursor.visible) {
+      this._gamepadCursor.x = clamp(this._camX, 0, worldW);
+      this._gamepadCursor.y = clamp(FLOOR_Y - TILE_SIZE * 2, 16, GAME_H - 16);
+      this._gamepadCursor.visible = true;
+      this._gamepadLastSnap = {
+        x: this._snapCoord(this._gamepadCursor.x, false),
+        y: this._snapCoord(this._gamepadCursor.y, false),
+      };
+    }
+
+    const prevSnap = this._gamepadLastSnap;
+    this._gamepadCursor.x = clamp(this._gamepadCursor.x + dxPx, 0, worldW);
+    this._gamepadCursor.y = clamp(this._gamepadCursor.y + dyPx, 16, GAME_H - 16);
+    const sx = this._snapCoord(this._gamepadCursor.x, false);
+    const sy = this._snapCoord(this._gamepadCursor.y, false);
+
+    if (this._gamepadPickedRef && (sx !== prevSnap.x || sy !== prevSnap.y)) {
+      this.store.setSelection([this._gamepadPickedRef]);
+      this.store.moveSelection(sx - prevSnap.x, sy - prevSnap.y, false);
+      this._gamepadPickedRef = this.store.selection[0] ?? null;
+    }
+    this._gamepadLastSnap = { x: sx, y: sy };
+
+    // Auto-pan smoothly when cursor approaches within 15% of viewport edge
+    const margins = this.getRulerMargins();
+    const visW = Math.max(120, (this._cssW - margins.left) / this._zoom);
+    const visH = Math.max(96, (this._cssH - margins.top) / this._zoom);
+    const padX = visW * 0.15;
+    const padY = visH * 0.15;
+    const viewLeft = this._camX - visW * 0.5;
+    const viewRight = this._camX + visW * 0.5;
+    const viewTop = this._camY - visH * 0.5;
+    const viewBottom = this._camY + visH * 0.5;
+    let panned = false;
+    if (this._gamepadCursor.x < viewLeft + padX) {
+      this._camX = this._gamepadCursor.x - padX + visW * 0.5;
+      panned = true;
+    } else if (this._gamepadCursor.x > viewRight - padX) {
+      this._camX = this._gamepadCursor.x + padX - visW * 0.5;
+      panned = true;
+    }
+    if (this._gamepadCursor.y < viewTop + padY) {
+      this._camY = this._gamepadCursor.y - padY + visH * 0.5;
+      panned = true;
+    } else if (this._gamepadCursor.y > viewBottom - padY) {
+      this._camY = this._gamepadCursor.y + padY - visH * 0.5;
+      panned = true;
+    }
+    if (panned) {
+      this._clampCamera();
+      this._emitCameraChange();
+    }
+    this._requestRender();
+    return { x: sx, y: sy };
+  }
+
+  confirmAtGamepadCursor(): {
+    action: 'placed' | 'selected' | 'picked' | 'dropped' | 'erased' | 'noop';
+    ref: EntityRef | null;
+  } {
+    const cur = this.getGamepadCursor();
+    if (!cur.visible) {
+      this.moveGamepadCursor(0, 0);
+    }
+    const cx = this._snapCoord(this._gamepadCursor.x, false);
+    const cy = this._snapCoord(this._gamepadCursor.y, false);
+    if (this.store.isCreatorLocked) return { action: 'noop', ref: null };
+
+    if (this.store.tool === 'erase') {
+      const hit = this._hitTestEntities(cx, cy, false);
+      if (hit) {
+        this.store.setSelection([hit]);
+        this.store.deleteSelection();
+        this._requestRender();
+        return { action: 'erased', ref: hit };
+      }
+      return { action: 'noop', ref: null };
+    }
+
+    if (this.store.tool === 'select') {
+      if (this._gamepadPickedRef) {
+        const dropped = this._gamepadPickedRef;
+        this._gamepadPickedRef = null;
+        this._requestRender();
+        return { action: 'dropped', ref: dropped };
+      }
+      const hit = this._hitTestEntities(cx, cy, false);
+      if (hit) {
+        this.store.setSelection([hit]);
+        this._gamepadPickedRef = hit;
+        this._gamepadLastSnap = { x: cx, y: cy };
+        this._requestRender();
+        return { action: 'picked', ref: hit };
+      }
+      this.store.clearSelection();
+      this._requestRender();
+      return { action: 'noop', ref: null };
+    }
+
+    if (this.store.tool === 'prefab') {
+      const placed = this.store.stampPrefab(this.store.activePrefabId, cx, cy);
+      this._requestRender();
+      return { action: placed.length > 0 ? 'placed' : 'noop', ref: placed[0] ?? null };
+    }
+
+    const ref = this.store.addEntity(this.store.activeBrushKind, cx, cy);
+    this._requestRender();
+    return { action: ref ? 'placed' : 'noop', ref };
+  }
+
+  eraseAtGamepadCursor(): boolean {
+    if (this._gamepadPickedRef) {
+      this._gamepadPickedRef = null;
+      this._requestRender();
+      return true;
+    }
+    const cur = this.getGamepadCursor();
+    const hit = this._hitTestEntities(cur.x, cur.y, false);
+    if (hit) {
+      this.store.setSelection([hit]);
+      const removed = this.store.deleteSelection() > 0;
+      this._requestRender();
+      return removed;
+    }
+    if (this.store.selection.length > 0) {
+      const removed = this.store.deleteSelection() > 0;
+      this._requestRender();
+      return removed;
+    }
+    return false;
   }
 
   getViewportRange(): { centerX: number; visibleW: number } {
@@ -5073,6 +5237,49 @@ export class BlueprintCanvas {
         this._drawFloatingPill(ctx, px, py - 48, `Play From (${px}, ${py})`, '#3BE06E');
         ctx.restore();
       }
+    }
+
+    // Gamepad 2D grid-snapped cursor reticle
+    if (this._gamepadCursor.visible) {
+      const gx = this._snapCoord(this._gamepadCursor.x, false);
+      const gy = this._snapCoord(this._gamepadCursor.y, false);
+      const size = Math.max(16, this.store.gridSizePx || 16);
+      const hs = size * 0.5;
+      const arm = Math.max(5, size * 0.34);
+      const holding = Boolean(this._gamepadPickedRef);
+      const col = holding ? '#FFB938' : '#3EF0FF';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2 * invZoom;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(gx - hs, gy - hs + arm);
+      ctx.lineTo(gx - hs, gy - hs);
+      ctx.lineTo(gx - hs + arm, gy - hs);
+      // Top-right
+      ctx.moveTo(gx + hs - arm, gy - hs);
+      ctx.lineTo(gx + hs, gy - hs);
+      ctx.lineTo(gx + hs, gy - hs + arm);
+      // Bottom-right
+      ctx.moveTo(gx + hs, gy + hs - arm);
+      ctx.lineTo(gx + hs, gy + hs);
+      ctx.lineTo(gx + hs - arm, gy + hs);
+      // Bottom-left
+      ctx.moveTo(gx - hs + arm, gy + hs);
+      ctx.lineTo(gx - hs, gy + hs);
+      ctx.lineTo(gx - hs, gy + hs - arm);
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.2 * invZoom, 0, Math.PI * 2);
+      ctx.fill();
+      const label = holding
+        ? 'HOLDING'
+        : this.store.tool === 'place' || this.store.tool === 'paint'
+          ? (ENTITY_CATALOG[this.store.activeBrushKind]?.shortLabel ?? this.store.activeBrushKind)
+          : this.store.tool.toUpperCase();
+      this._drawFloatingPill(ctx, gx, gy - hs - 10, `${label} (${gx},${gy})`, col);
+      ctx.restore();
     }
 
     // Gap Width & Jump-Clearance Dimension Calipers
