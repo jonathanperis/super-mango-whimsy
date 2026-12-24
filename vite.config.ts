@@ -192,7 +192,103 @@ function notFoundPreviewFallbackPlugin(): Plugin {
   };
 }
 
+function steamPrunePlugin(): Plugin {
+  let rootDir = '.';
+  let outDir = 'dist-steam';
+  const MAX_STEAM_BYTES = 8_500_000;
+  return {
+    name: 'super-mango-steam-prune',
+    apply: 'build',
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = config.build.outDir;
+    },
+    transformIndexHtml(html) {
+      const cleaned = html
+        .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
+        .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
+        .replace(
+          /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
+          '',
+        );
+      return cleaned.replace(
+        '</head>',
+        '    <script>window.__SMW_STEAM_MODE__=true;</script>\n  </head>',
+      );
+    },
+    async closeBundle() {
+      const fsMod = 'node:' + 'fs';
+      const pathMod = 'node:' + 'path';
+      const fs = (await import(/* @vite-ignore */ fsMod)) as {
+        existsSync(p: string): boolean;
+        readdirSync(p: string): string[];
+        statSync(p: string): { isDirectory(): boolean; size: number };
+        unlinkSync(p: string): void;
+        rmSync(p: string, opts?: { recursive?: boolean; force?: boolean }): void;
+      };
+      const path = (await import(/* @vite-ignore */ pathMod)) as {
+        resolve(...segs: string[]): string;
+        join(...segs: string[]): string;
+      };
+
+      const outRoot = path.resolve(rootDir, outDir);
+      if (!fs.existsSync(outRoot)) return;
+
+      // Drop MP3 fallbacks (Chromium plays compact Opus .ogg natively)
+      const audioDir = path.join(outRoot, 'audio');
+      if (fs.existsSync(audioDir)) {
+        for (const entry of fs.readdirSync(audioDir)) {
+          if (entry.toLowerCase().endsWith('.mp3')) {
+            fs.unlinkSync(path.join(audioDir, entry));
+          }
+        }
+      }
+
+      // Drop web-only PWA / SEO / donation / social-card assets
+      const webOnlyRelPaths = [
+        'sw.js',
+        'manifest.webmanifest',
+        '404.html',
+        'robots.txt',
+        '.nojekyll',
+        'ui/og_card.jpg',
+        'about',
+      ];
+      for (const rel of webOnlyRelPaths) {
+        const target = path.join(outRoot, rel);
+        if (fs.existsSync(target)) {
+          fs.rmSync(target, { recursive: true, force: true });
+        }
+      }
+
+      let totalBytes = 0;
+      let fileCount = 0;
+      const walk = (dir: string) => {
+        for (const name of fs.readdirSync(dir)) {
+          const full = path.join(dir, name);
+          const st = fs.statSync(full);
+          if (st.isDirectory()) {
+            walk(full);
+          } else {
+            totalBytes += st.size;
+            fileCount += 1;
+          }
+        }
+      };
+      walk(outRoot);
+      const mb = (totalBytes / 1_000_000).toFixed(2);
+      console.log(`[steam-build] ${outDir}: ${mb} MB (${fileCount} files)`);
+      if (totalBytes > MAX_STEAM_BYTES) {
+        throw new Error(
+          `[steam-build] ${outDir} exceeded ceiling (${mb} MB > ${(MAX_STEAM_BYTES / 1_000_000).toFixed(2)} MB)`,
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig(async ({ mode }) => {
+  const isSteamMode = mode === 'steam';
   const env = loadEnv(mode, '.', ['PUBLIC_', 'VITE_']);
   const pathMod = 'node:' + 'path';
   const urlMod = 'node:' + 'url';
@@ -204,14 +300,20 @@ export default defineConfig(async ({ mode }) => {
     fileURLToPath(u: string): string;
   };
   const __dirname = dirname(fileURLToPath(import.meta.url));
+  const inputs: Record<string, string> = {
+    main: resolve(__dirname, 'index.html'),
+    editor: resolve(__dirname, 'editor/index.html'),
+    ...(isSteamMode ? {} : { about: resolve(__dirname, 'about/index.html') }),
+  };
   return {
     appType: 'mpa' as const,
     base: './',
     plugins: [
       editorTrailingSlashPlugin(),
       notFoundPreviewFallbackPlugin(),
-      googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''),
-      serviceWorkerVersionPlugin(),
+      ...(isSteamMode
+        ? [steamPrunePlugin()]
+        : [googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
     ],
   assetsInclude: ['**/*.glb', '**/*.wasm'],
   server: {
@@ -223,15 +325,12 @@ export default defineConfig(async ({ mode }) => {
     strictPort: false,
   },
   build: {
+    outDir: isSteamMode ? 'dist-steam' : 'dist',
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 760,
     rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        editor: resolve(__dirname, 'editor/index.html'),
-        about: resolve(__dirname, 'about/index.html'),
-      },
+      input: inputs,
       output: {
         manualChunks(id: string) {
           if (id.includes('node_modules/three/examples/jsm') || id.includes('node_modules/three/addons')) {
@@ -243,7 +342,7 @@ export default defineConfig(async ({ mode }) => {
           if (id.includes('/src/themes/')) {
             return 'engine-themes';
           }
-          if (id.includes('/src/core/') || id.includes('/src/level/')) {
+          if (id.includes('/src/core/') || id.includes('/src/level/') || id.includes('/src/platform/')) {
             return 'engine-core';
           }
           if (id.includes('/src/physics/')) {

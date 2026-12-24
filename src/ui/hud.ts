@@ -1,4 +1,5 @@
 import { assetUrl } from '../core/assetBase';
+import { shouldShowExternalLinks } from '../platform/bridge';
 import {
   type ControlBindings,
   DEFAULT_CONTROL_BINDINGS,
@@ -817,7 +818,9 @@ export class HudUI {
     });
     welcome.appendChild(welcomeLogo);
     welcome.appendChild(welcomePill);
-    welcome.appendChild(welcomeAboutLink);
+    if (shouldShowExternalLinks()) {
+      welcome.appendChild(welcomeAboutLink);
+    }
     this._welcomeEl = welcome;
     this._welcomeTitleEl = welcomeTitle;
     this._welcomeSubEl = welcomeSub;
@@ -1419,7 +1422,9 @@ export class HudUI {
     aboutLink.textContent = 'About';
     aboutLink.title = 'About Super Mango Whimsy: vision, art direction & support';
     footerLinks.appendChild(aboutLink);
-    drawer.appendChild(footerLinks);
+    if (shouldShowExternalLinks()) {
+      drawer.appendChild(footerLinks);
+    }
     backdrop.appendChild(drawer);
     return backdrop;
   }

@@ -5,6 +5,8 @@
  */
 import './editor.css';
 import { assetUrl } from '../core/assetBase';
+import { loadRawStorage, removeStorageItem, saveRawStorage } from '../core/storage';
+import { shouldShowExternalLinks } from '../platform/bridge';
 import {
   encodeLevelShareCodeSync,
   deleteStageFromLibrary,
@@ -308,23 +310,14 @@ const UI_ICONS = {
 const ONBOARD_DISMISSED_KEY = 'smw_editor_onboard_dismissed_v1';
 
 function readOnboardDismissed(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(ONBOARD_DISMISSED_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return loadRawStorage(ONBOARD_DISMISSED_KEY) === '1';
 }
 
 function writeOnboardDismissed(dismissed: boolean): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    if (dismissed) {
-      localStorage.setItem(ONBOARD_DISMISSED_KEY, '1');
-    } else {
-      localStorage.removeItem(ONBOARD_DISMISSED_KEY);
-    }
-  } catch {
-    // Ignore storage quota/privacy failures
+  if (dismissed) {
+    saveRawStorage(ONBOARD_DISMISSED_KEY, '1');
+  } else {
+    removeStorageItem(ONBOARD_DISMISSED_KEY);
   }
 }
 
@@ -2004,7 +1997,7 @@ export class StudioChrome {
       libraryBtn,
       shareBtn,
       this._muteBtn,
-      topbarAboutLink,
+      ...(shouldShowExternalLinks() ? [topbarAboutLink] : []),
       helpBtn,
       this._toggleRightBtn,
     );
@@ -4827,7 +4820,11 @@ export class StudioChrome {
     aboutLink.setAttribute('data-testid', 'shortcuts-about-link');
     aboutLink.style.cssText =
       'font-size:12px;font-weight:600;opacity:0.7;color:inherit;text-decoration:underline;text-underline-offset:3px;';
-    footer.append(aboutLink, restoreBtn);
+    if (shouldShowExternalLinks()) {
+      footer.append(aboutLink, restoreBtn);
+    } else {
+      footer.append(restoreBtn);
+    }
     body.appendChild(footer);
   }
 }

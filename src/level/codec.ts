@@ -4,7 +4,7 @@
  * Super Mango Whimsy Studio (`/editor/`).
  */
 import { getAssetRoot } from '../core/assetBase';
-import { loadJsonStorage, saveJsonStorage } from '../core/storage';
+import { loadJsonStorage, removeStorageItem, saveJsonStorage } from '../core/storage';
 import {
   ensureLevelCreatorSeal,
   getCreatorKeyForSeal,
@@ -1519,10 +1519,5 @@ export function loadAutosaveDraft(): LevelData | null {
  * Remove the Studio autosave draft from `localStorage`.
  */
 export function clearAutosaveDraft(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage?.removeItem(EDITOR_DRAFT_STORAGE_KEY);
-  } catch {
-    // ignore storage access errors
-  }
+  removeStorageItem(EDITOR_DRAFT_STORAGE_KEY);
 }

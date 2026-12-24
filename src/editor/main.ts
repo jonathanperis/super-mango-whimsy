@@ -4,6 +4,7 @@
 import { AudioManager } from '../audio/audioManager';
 import { assetUrl } from '../core/assetBase';
 import { disposeSharedDracoLoader } from '../core/assetLoader';
+import { shouldRegisterServiceWorker } from '../platform/bridge';
 import {
   buildCreatorContinueUrl,
   buildPlayShareUrl,
@@ -1607,6 +1608,9 @@ function collectStudioWarmUrls(): string[] {
 
 /** Register root-scoped offline PWA Service Worker and warm visit #1 Studio bundles safely. */
 function registerStudioServiceWorker(): void {
+  if (!shouldRegisterServiceWorker()) {
+    return;
+  }
   try {
     if (
       typeof window === 'undefined' ||
