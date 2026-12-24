@@ -22,6 +22,12 @@ import {
   resolveRadialWheelIndex,
   type ControllerGlyphSet,
 } from './gamepadStudio';
+import type { EndlessRunSnapshot } from './endlessWorkshop';
+import {
+  renderEndlessBanner,
+  renderEndlessOverlay,
+  type EndlessOverlayAction,
+} from './modals/endlessOverlay';
 import type { PackRunnerSnapshot } from './packRunner';
 import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
@@ -111,6 +117,7 @@ export interface StudioHostActions {
   onBuildShareLinks: () => Promise<ShareLinksBundle>;
   onCaptureThumbnail: () => string | undefined;
   onToggleWonderPreview?: (enabled: boolean) => void;
+  onToggleDirectEdit3d?: (enabled: boolean) => void;
   onToggleRulers?: (visible: boolean) => void;
   onCameraPresetChange?: (presetId: CameraPresetId) => void;
   onExportShareCardPng?: (opts?: { use3dShot?: boolean }) => Promise<void> | void;
@@ -134,6 +141,7 @@ export interface StudioHostActions {
   onPackRunnerAction?: (action: 'next' | 'retry' | 'exit') => void;
   onNewBlankStage?: () => void;
   onStartEndlessWorkshop?: () => void;
+  onEndlessAction?: (action: EndlessOverlayAction) => void;
   onInviteFriendLobby?: () => Promise<void>;
   onOpenSteamOverlay?: (target: SteamOverlayTarget, arg?: string) => void;
 }
@@ -471,6 +479,8 @@ export class StudioChrome {
   private _playCursorBtn?: HTMLButtonElement;
   private _wonderBtn?: HTMLButtonElement;
   private _wonder3dStripBtn!: HTMLButtonElement;
+  private _directEdit3dBtn!: HTMLButtonElement;
+  private _directEdit3d = false;
   private _motionBtn!: HTMLButtonElement;
   private _undoBtn!: HTMLButtonElement;
   private _redoBtn!: HTMLButtonElement;
@@ -914,6 +924,14 @@ export class StudioChrome {
     this._wonderBtn?.setAttribute('aria-pressed', String(active));
     this._wonder3dStripBtn.classList.toggle('active', active);
     this._wonder3dStripBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  setDirectEdit3d(enabled: boolean): void {
+    this._directEdit3d = Boolean(enabled);
+    if (this._directEdit3dBtn) {
+      this._directEdit3dBtn.classList.toggle('active', this._directEdit3d);
+      this._directEdit3dBtn.setAttribute('aria-pressed', String(this._directEdit3d));
+    }
   }
 
   setRulersVisible(visible: boolean): void {
@@ -1547,11 +1565,15 @@ export class StudioChrome {
       this._packBannerEl.classList.add('hidden');
       this._packOverlayEl.classList.add('hidden');
       this._packBannerEl.innerHTML = '';
+      this._packBannerEl.setAttribute('data-testid', 'pack-runner-banner');
+      this._packOverlayEl.setAttribute('data-testid', 'pack-runner-overlay');
       this._packOverlayEl.innerHTML = '';
       return;
     }
 
     this._packBannerEl.innerHTML = '';
+    this._packBannerEl.setAttribute('data-testid', 'pack-runner-banner');
+    this._packOverlayEl.setAttribute('data-testid', 'pack-runner-overlay');
     const titleSpan = document.createElement('strong');
     titleSpan.textContent = `${snapshot.packName} · ${snapshot.stageIndex + 1}/${snapshot.totalStages}`;
     const livesSpan = document.createElement('span');
@@ -1628,6 +1650,28 @@ export class StudioChrome {
     card.appendChild(btnRow);
     this._packOverlayEl.appendChild(card);
     this._packOverlayEl.classList.remove('hidden');
+  }
+
+  setEndlessRunnerState(snapshot: EndlessRunSnapshot | null): void {
+    if (!this._packBannerEl || !this._packOverlayEl) return;
+    if (!snapshot) {
+      this._packBannerEl.classList.add('hidden');
+      this._packOverlayEl.classList.add('hidden');
+      this._packBannerEl.innerHTML = '';
+      this._packOverlayEl.innerHTML = '';
+      this._packBannerEl.setAttribute('data-testid', 'pack-runner-banner');
+      this._packOverlayEl.setAttribute('data-testid', 'pack-runner-overlay');
+      return;
+    }
+    const handle = (action: EndlessOverlayAction) => this._actions.onEndlessAction?.(action);
+    renderEndlessBanner(this._packBannerEl, snapshot, handle);
+    if (snapshot.status === 'playing') {
+      this._packOverlayEl.classList.add('hidden');
+      this._packOverlayEl.innerHTML = '';
+      this._packOverlayEl.setAttribute('data-testid', 'endless-overlay');
+      return;
+    }
+    renderEndlessOverlay(this._packOverlayEl, snapshot, handle);
   }
 
   private _buildStartHubOverlay(): HTMLElement {
@@ -2479,7 +2523,22 @@ export class StudioChrome {
       this._actions.onToggleWonderPreview?.(next);
     });
 
-    strip.append(this._status3dPill, this._mood3dSelect, this._wonder3dStripBtn);
+    this._directEdit3dBtn = document.createElement('button');
+    this._directEdit3dBtn.type = 'button';
+    this._directEdit3dBtn.className = 'smw-btn smw-btn-xs';
+    this._directEdit3dBtn.textContent = '3D Edit';
+    this._directEdit3dBtn.title = 'Direct 3D Editing (Space+Drag or Middle-Drag pan, Right-Click erase)';
+    this._directEdit3dBtn.setAttribute('data-testid', 'btn-3d-direct-edit');
+    this._directEdit3dBtn.setAttribute('aria-label', 'Toggle Direct 3D Raycast Editing');
+    this._directEdit3dBtn.setAttribute('aria-pressed', String(this._directEdit3d));
+    this._directEdit3dBtn.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      const next = !this._directEdit3d;
+      this.setDirectEdit3d(next);
+      this._actions.onToggleDirectEdit3d?.(next);
+    });
+
+    strip.append(this._status3dPill, this._mood3dSelect, this._wonder3dStripBtn, this._directEdit3dBtn);
     return strip;
   }
 

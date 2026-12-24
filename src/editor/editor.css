@@ -4024,3 +4024,33 @@ body,
   background: linear-gradient(135deg, rgba(255, 185, 56, 0.18), rgba(60, 230, 210, 0.1));
   border-color: rgba(255, 185, 56, 0.5);
 }
+
+/* Endless Workshop Overlay Stats */
+.smw-endless-card {
+  max-width: 500px;
+}
+.smw-endless-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.smw-endless-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.smw-endless-stat strong {
+  font-size: 13px;
+  color: var(--smw-amber);
+}
+.smw-endless-stat span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--smw-text-soft);
+}

@@ -411,6 +411,16 @@ export function updateStudioRichPresence(stageName: string, biome: string | unde
   void bridge.setRichPresence('status', status).catch(() => {});
 }
 
+export function updateEndlessRichPresence(streak: number, biome?: string): void {
+  const bridge = getPlatformBridge();
+  const safeStreak = Math.max(0, Math.floor(Number.isFinite(streak) ? streak : 0));
+  const biomeName = formatBiomeLabel(biome);
+  void bridge.setRichPresence('steam_display', '#Status_Endless').catch(() => {});
+  void bridge.setRichPresence('streak', String(safeStreak)).catch(() => {});
+  void bridge.setRichPresence('biome_name', biomeName).catch(() => {});
+  void bridge.setRichPresence('status', `Endless Challenge · Streak ${safeStreak}`).catch(() => {});
+}
+
 export function getSteamProgressSnapshot(): Readonly<SteamProgressState> {
   const s = loadState();
   return {

@@ -10,6 +10,7 @@ import {
   recordStudioVerified,
   recordWorkshopPublished,
   recordWorkshopRemixed,
+  updateEndlessRichPresence,
   updateStudioRichPresence,
 } from '../platform/steamProgress';
 import {
@@ -54,7 +55,13 @@ import {
   type CoursePack,
 } from '../level/packCodec';
 import { CoursePackRunner, computePackVerifySignature } from './packRunner';
-import { ALL_CAMPAIGN_STAGES, findCampaignStage } from '../level/worlds';
+import {
+  EndlessWorkshopRunner,
+  loadEndlessStagePool,
+  type EndlessRunSnapshot,
+  type EndlessStageEntry,
+} from './endlessWorkshop';
+import { findCampaignStage } from '../level/worlds';
 import { FLOOR_Y, TILE_SIZE, worldWidthPx } from '../level/coordinates';
 import type { LevelData, LightingPreset } from '../level/types';
 import { BlueprintCanvas } from './canvas2d';
@@ -173,6 +180,12 @@ declare global {
       setCameraBookmark: (slot: CameraBookmarkSlot, label?: string) => CameraBookmark | null;
       jumpToCameraBookmark: (slot: CameraBookmarkSlot) => boolean;
       getPwaStatus: () => StudioPwaStatus;
+      setDirectEdit3d: (enabled: boolean) => void;
+      isDirectEdit3d: () => boolean;
+      startEndlessWorkshop: () => Promise<EndlessRunSnapshot | null>;
+      stopEndlessWorkshop: () => void;
+      getEndlessSnapshot: () => EndlessRunSnapshot | null;
+      completeEndlessStage: (timeSec?: number, coinsCollected?: number) => EndlessRunSnapshot | null;
     };
   }
 }
@@ -848,6 +861,9 @@ async function bootStudio(): Promise<void> {
   };
 
   const packRunner = new CoursePackRunner();
+  const endlessRunner = new EndlessWorkshopRunner();
+  let preEndlessEditorLevel: LevelData | null = null;
+  let lastEndlessPool: EndlessStageEntry[] = [];
   const verifiedPackSignatures = new Set<string>();
   let prePackEditorLevel: LevelData | null = null;
   let packAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -856,6 +872,55 @@ async function bootStudio(): Promise<void> {
       clearTimeout(packAdvanceTimer);
       packAdvanceTimer = null;
     }
+  };
+  const exitEndlessRun = (restoreEditor = true): void => {
+    const wasActive = endlessRunner.isActive();
+    endlessRunner.stop();
+    chrome.setEndlessRunnerState(null);
+    if (wasActive && restoreEditor && preEndlessEditorLevel) {
+      const prev = preEndlessEditorLevel;
+      preEndlessEditorLevel = null;
+      withSilentAutoAudio(() => {
+        store.setLevel(prev, { resetHistory: false, markDirty: false });
+      });
+    } else if (wasActive) {
+      preEndlessEditorLevel = null;
+    }
+  };
+  const startEndlessEntryPlay = (entry: EndlessStageEntry): void => {
+    withSilentAutoAudio(() => {
+      store.setLevel(cloneLevelData(entry.level), { resetHistory: false, markDirty: false });
+    });
+    const snap = endlessRunner.getSnapshot();
+    chrome.setEndlessRunnerState(snap);
+    if (snap) {
+      updateEndlessRichPresence(snap.streak, entry.biome);
+    }
+    if (!chrome.isFullscreenPlay()) {
+      chrome.setFullscreenPlay(true);
+      const bridgeRef = getPlatformBridge();
+      if (bridgeRef.isDesktop) void bridgeRef.toggleFullscreen(true);
+    }
+    void startPlaytest();
+  };
+  const startEndlessWorkshopRun = async (reusePool = false): Promise<EndlessRunSnapshot | null> => {
+    clearPackAdvanceTimer();
+    if (packRunner.isActive()) exitPackRun(false);
+    if (!preEndlessEditorLevel) {
+      preEndlessEditorLevel = cloneLevelData(store.level);
+    }
+    if (!reusePool || lastEndlessPool.length === 0) {
+      chrome.setSavedToast('Loading Endless Workshop queue...');
+      lastEndlessPool = await loadEndlessStagePool(getPlatformBridge());
+    }
+    const snap = endlessRunner.start(lastEndlessPool);
+    const first = endlessRunner.getCurrentEntry();
+    if (!first) {
+      exitEndlessRun(true);
+      return null;
+    }
+    startEndlessEntryPlay(first);
+    return snap;
   };
   const exitPackRun = (restoreEditor = true): void => {
     clearPackAdvanceTimer();
@@ -929,6 +994,9 @@ async function bootStudio(): Promise<void> {
     }
     if (packRunner.isActive()) {
       exitPackRun(true);
+    }
+    if (endlessRunner.isActive()) {
+      exitEndlessRun(true);
     }
     chrome.setPlaytestState(false);
     syncStudioPresence(false);
@@ -1108,6 +1176,15 @@ async function bootStudio(): Promise<void> {
     onToggleWonderPreview: (enabled) => {
       viewport3d.setWonderPreview(enabled);
       chrome.setWonderPreview(enabled);
+    },
+    onToggleDirectEdit3d: (enabled) => {
+      viewport3d.setDirectEditEnabled(enabled);
+      chrome.setDirectEdit3d(enabled);
+      chrome.setSavedToast(
+        enabled
+          ? '3D Edit ON (Click select/place, Space+Drag pan, Right-Click erase)'
+          : '3D Edit OFF (Drag to pan camera)',
+      );
     },
     onToggleRulers: (visible) => {
       canvas2d.setRulersVisible(visible);
@@ -1350,20 +1427,55 @@ async function bootStudio(): Promise<void> {
       chrome.setSavedToast('Created new blank diorama', 'ok');
     },
     onStartEndlessWorkshop: () => {
-      const shuffled = [...ALL_CAMPAIGN_STAGES]
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 10)
-        .map((st) => cloneLevelData(st));
-      startPackRun(
-        normalizeCoursePack({
-          id: 'endless_workshop_preview',
-          name: 'Endless Workshop',
-          description: 'Shuffled Endless Challenge run (5 shared lives)',
-          sharedLives: 5,
-          scorePerLife: 1500,
-          stages: shuffled,
-        }),
-      );
+      void startEndlessWorkshopRun(false);
+    },
+    onEndlessAction: (action) => {
+      if (action === 'exit') {
+        stopPlaytest();
+        return;
+      }
+      if (action === 'retry') {
+        void startEndlessWorkshopRun(true);
+        return;
+      }
+      if (action === 'next') {
+        const nextEntry = endlessRunner.advanceToNextStage();
+        if (nextEntry) startEndlessEntryPlay(nextEntry);
+        return;
+      }
+      if (action === 'upvote') {
+        const entry = endlessRunner.getCurrentEntry();
+        if (!entry) return;
+        if (entry.workshopFileId) {
+          void getPlatformBridge().voteWorkshopItem(entry.workshopFileId, true);
+        }
+        const updated = endlessRunner.markCurrentUpvoted();
+        chrome.setEndlessRunnerState(updated);
+        chrome.setSavedToast(`Upvoted "${entry.title}"!`, 'ok');
+        return;
+      }
+      if (action === 'remix') {
+        const entry = endlessRunner.getCurrentEntry();
+        if (!entry) return;
+        if (entry.source === 'workshop') recordWorkshopRemixed();
+        viewport3d.stopPlaytest();
+        if (chrome.isFullscreenPlay()) {
+          chrome.setFullscreenPlay(false);
+          const bridgeRef = getPlatformBridge();
+          if (bridgeRef.isDesktop) void bridgeRef.toggleFullscreen(false);
+        }
+        exitEndlessRun(false);
+        chrome.setPlaytestState(false);
+        const remixed = createRemixCopy({ ...entry.level, creatorSeal: undefined });
+        currentSavedEntryId = null;
+        verifiedLevelSnapshotJson = null;
+        store.setCreatorLocked(false);
+        withSilentAutoAudio(() => {
+          store.setLevel(remixed, { resetHistory: true, markDirty: true });
+        });
+        canvas2d.fitCourse();
+        chrome.setSavedToast(`Remixed "${entry.title}" by ${entry.authorName}`, 'ok');
+      }
     },
     onUiClick: () => {
       unlockAudioOnGesture();
@@ -1398,12 +1510,98 @@ async function bootStudio(): Promise<void> {
     },
   });
 
+  let directDragMode: 'move' | 'place' | 'paint' | null = null;
+  let directDragLast = { x: 0, y: 0 };
+
   viewport3d = new StudioViewport3D(slots.viewport3dHost, audio, {
     onStatusChange: (status, detail) => {
       chrome.set3dStatus(status, detail);
     },
     onReady: () => {
       chrome.set3dStatus('ready');
+    },
+    onDirectEditHover: (hit) => ({
+      hit: Boolean(canvas2d.hitTestAtWorld(hit.x, hit.y)),
+    }),
+    onDirectEditDown: (hit, _shiftKey, altKey) => {
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
+        return false;
+      }
+      directDragMode = null;
+      directDragLast = { x: hit.x, y: hit.y };
+      const tool = store.tool;
+      if (tool === 'erase') {
+        const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+        if (target && target.kind !== 'player_start') {
+          store.setSelection([target]);
+          if (store.deleteSelection() > 0) playEntityCue('erase');
+        }
+        return false;
+      }
+      if (tool === 'prefab') {
+        const placed = store.stampPrefab(store.activePrefabId, hit.x, hit.y);
+        if (placed.length > 0) playEntityCue('prefab');
+        return false;
+      }
+      if (tool === 'place' || tool === 'paint') {
+        store.beginTransaction();
+        const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
+          snapOverride: !altKey,
+          selectNew: true,
+        });
+        if (added) {
+          playEntityCue('place');
+          directDragMode = tool;
+          return true;
+        }
+        store.cancelTransaction();
+        return false;
+      }
+      // select (default)
+      const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+      if (target) {
+        store.setSelection([target]);
+        store.beginTransaction();
+        directDragMode = 'move';
+        return true;
+      }
+      store.clearSelection();
+      return false;
+    },
+    onDirectEditDrag: (hit, _shiftKey, altKey) => {
+      if (!directDragMode || store.isCreatorLocked) return;
+      const dx = hit.x - directDragLast.x;
+      const dy = hit.y - directDragLast.y;
+      if (dx === 0 && dy === 0) return;
+      directDragLast = { x: hit.x, y: hit.y };
+      if (directDragMode === 'paint') {
+        const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
+          snapOverride: !altKey,
+          selectNew: false,
+        });
+        if (added) playEntityCue('place');
+      } else {
+        store.moveSelection(dx, dy, false);
+      }
+    },
+    onDirectEditUp: () => {
+      if (directDragMode) {
+        store.commitTransaction('3D Direct Edit');
+        directDragMode = null;
+      }
+    },
+    onDirectEditEraseAt: (hit) => {
+      if (store.isCreatorLocked) return false;
+      const target = canvas2d.hitTestAtWorld(hit.x, hit.y);
+      if (target && target.kind !== 'player_start') {
+        store.setSelection([target]);
+        if (store.deleteSelection() > 0) {
+          playEntityCue('erase');
+          return true;
+        }
+      }
+      return false;
     },
     onPlaytestStats: (stats) => {
       chrome.setPlaytestState(true, stats);
@@ -1427,6 +1625,12 @@ async function bootStudio(): Promise<void> {
       }
     },
     onStageCleared: (timeSec, coinsCollected, totalCoins) => {
+      if (endlessRunner.isActive()) {
+        const snap = endlessRunner.onStageCleared(timeSec, coinsCollected);
+        chrome.setEndlessRunnerState(snap);
+        updateEndlessRichPresence(snap.streak, snap.biome);
+        return;
+      }
       if (packRunner.isActive()) {
         const outcome = packRunner.onStageCleared(timeSec, coinsCollected);
         chrome.setPackRunnerState(outcome.snapshot);
@@ -1464,6 +1668,15 @@ async function bootStudio(): Promise<void> {
     },
     onPlayerDeath: (x, y, cause, tSec) => {
       store.recordDeathPoint({ x, y, cause, tSec });
+      if (endlessRunner.isActive()) {
+        const death = endlessRunner.onPlayerDeath();
+        chrome.setEndlessRunnerState(death.snapshot);
+        if (death.gameOver) {
+          viewport3d.stopPlaytest();
+          chrome.setPlaytestState(false);
+        }
+        return;
+      }
       if (packRunner.isActive()) {
         const death = packRunner.onPlayerDeath();
         chrome.setPackRunnerState(death.snapshot);
@@ -1490,6 +1703,7 @@ async function bootStudio(): Promise<void> {
   chrome.setWonderPreview(false);
   chrome.setRulersVisible(canvas2d.isRulersVisible());
   chrome.setCameraPreset(viewport3d.getCameraPreset());
+  viewport3d.setDirectEditGridSize(store.gridSizePx);
   viewport3d.syncLevel(store.level);
   viewport3d.syncSize(true);
   syncStudioPresence(false);
@@ -1510,6 +1724,7 @@ async function bootStudio(): Promise<void> {
   const unsubscribeStore = store.subscribe((s) => {
     syncDocumentTitle();
     syncStudioPresence(viewport3d.isPlaying());
+    viewport3d.setDirectEditGridSize(s.gridSizePx);
     viewport3d.setLightingPreset(s.level.defaultLighting ?? 'sunny');
 
     const nextJson = JSON.stringify(s.level);
@@ -2079,6 +2294,20 @@ async function bootStudio(): Promise<void> {
       return ok;
     },
     getPwaStatus: () => getPwaStatus(),
+    setDirectEdit3d: (enabled: boolean) => {
+      viewport3d.setDirectEditEnabled(enabled);
+      chrome.setDirectEdit3d(enabled);
+    },
+    isDirectEdit3d: () => viewport3d.isDirectEditEnabled(),
+    startEndlessWorkshop: () => startEndlessWorkshopRun(false),
+    stopEndlessWorkshop: () => exitEndlessRun(true),
+    getEndlessSnapshot: () => endlessRunner.getSnapshot(),
+    completeEndlessStage: (timeSec = 12.4, coinsCollected = 10) => {
+      if (!endlessRunner.isActive()) return null;
+      const snap = endlessRunner.onStageCleared(timeSec, coinsCollected);
+      chrome.setEndlessRunnerState(snap);
+      return snap;
+    },
   };
 
   // Mark Studio immediately ready after 2D Canvas + Chrome mount (non-blocking of 3D preload)

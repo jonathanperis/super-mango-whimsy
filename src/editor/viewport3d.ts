@@ -17,7 +17,7 @@ import { SandboxEntities } from '../gameplay/entities/index';
 import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
-import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
+import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx, wx, wy } from '../level/coordinates';
 import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
@@ -174,6 +174,71 @@ export interface PlaytestStatsPayload {
   clearConditionMet?: boolean;
 }
 
+export interface DirectEditHit {
+  rawX: number;
+  rawY: number;
+  x: number;
+  y: number;
+  x3: number;
+  y3: number;
+}
+
+const GAMEPLAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const _raycaster = new THREE.Raycaster();
+const _rayNdc = new THREE.Vector2();
+const _rayOut = new THREE.Vector3();
+
+/** Convert Three.js diorama world `(x3, y3)` on `z = 0` back to 2D level pixel coordinates. */
+export function world3dToLevelPx(x3: number, y3: number, worldWPx: number): { x: number; y: number } {
+  const maxW = Math.max(GAME_W, Number.isFinite(worldWPx) ? worldWPx : GAME_W);
+  return {
+    x: clamp(x3 * TILE_SIZE, 0, maxW),
+    y: clamp(GAME_H - y3 * TILE_SIZE, 0, GAME_H),
+  };
+}
+
+/** Snap 2D level pixel coordinates to `gridSizePx` (when > 0) and clamp to editable world bounds. */
+export function snapLevelPx(
+  xPx: number,
+  yPx: number,
+  gridSizePx: number,
+  worldWPx: number,
+): { x: number; y: number } {
+  const maxW = Math.max(GAME_W, Number.isFinite(worldWPx) ? worldWPx : GAME_W);
+  const g = Number.isFinite(gridSizePx) && gridSizePx > 0 ? gridSizePx : 0;
+  const sx = g > 0 ? Math.round(xPx / g) * g : Math.round(xPx);
+  const sy = g > 0 ? Math.round(yPx / g) * g : Math.round(yPx);
+  return {
+    x: clamp(sx, 0, maxW),
+    y: clamp(sy, 16, FLOOR_Y),
+  };
+}
+
+/** Intersect NDC pointer coordinates with the `z = 0` gameplay plane and return snapped 2D + 3D coords. */
+export function raycastGameplayPlane(
+  ndcX: number,
+  ndcY: number,
+  camera: THREE.Camera,
+  worldWPx: number,
+  gridSizePx = 16,
+): DirectEditHit | null {
+  if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return null;
+  camera.updateMatrixWorld();
+  _rayNdc.set(ndcX, ndcY);
+  _raycaster.setFromCamera(_rayNdc, camera);
+  if (!_raycaster.ray.intersectPlane(GAMEPLAY_PLANE, _rayOut)) return null;
+  const raw = world3dToLevelPx(_rayOut.x, _rayOut.y, worldWPx);
+  const snapped = snapLevelPx(raw.x, raw.y, gridSizePx, worldWPx);
+  return {
+    rawX: Math.round(raw.x),
+    rawY: Math.round(raw.y),
+    x: snapped.x,
+    y: snapped.y,
+    x3: wx(snapped.x),
+    y3: wy(snapped.y),
+  };
+}
+
 export interface Viewport3DCallbacks {
   onReady?: () => void;
   onStatusChange?: (status: 'loading' | 'ready' | 'error', detail?: string) => void;
@@ -184,6 +249,11 @@ export interface Viewport3DCallbacks {
   onPlayerDeath?: (xPx: number, yPx: number, cause: string, tSec: number) => void;
   onPreviewCameraChange?: (camCenterXPx: number) => void;
   onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
+  onDirectEditHover?: (hit: DirectEditHit) => { hit: boolean } | void;
+  onDirectEditDown?: (hit: DirectEditHit, shiftKey: boolean, altKey: boolean) => boolean;
+  onDirectEditDrag?: (hit: DirectEditHit, shiftKey: boolean, altKey: boolean) => void;
+  onDirectEditUp?: () => void;
+  onDirectEditEraseAt?: (hit: DirectEditHit) => boolean;
 }
 
 export type ViewportSyncTier = 'none' | 'uniform' | 'entities' | 'terrain';
@@ -288,6 +358,7 @@ export interface Viewport3DStats {
   ghostPoints: number;
   rebuildCount: number;
   entityRebuildCount: number;
+  directEdit3d: boolean;
 }
 
 export interface Viewport3DMemorySnapshot {
@@ -433,6 +504,18 @@ export class StudioViewport3D {
   private _dragActive = false;
   private _dragPointerId = -1;
   private _dragLastClientX = 0;
+
+  // Direct 3D raycast editing state & persistent reticle (zero extra WebGLPrograms)
+  private _directEditEnabled = false;
+  private _directEditGridPx = 16;
+  private _directDragging = false;
+  private _directDragPointerId = -1;
+  private _spaceHeld = false;
+  private _directHoverHit: DirectEditHit | null = null;
+  private _directReticleGroup: THREE.Group | null = null;
+  private _directReticleRingGeo: THREE.BufferGeometry | null = null;
+  private _directReticleDotGeo: THREE.BufferGeometry | null = null;
+  private _directReticleMat: THREE.MeshBasicMaterial | null = null;
 
   // Playtest state, per-stage best clear tracker & ghost capture
   private _activeStageKey = computeStageBestClearKey(this._currentLevel);
@@ -591,7 +674,10 @@ export class StudioViewport3D {
     }
     window.addEventListener('resize', this._onWindowResize);
     window.addEventListener('keydown', this._onWindowKeyDown);
+    window.addEventListener('keyup', this._onWindowKeyUp);
     this._canvas.addEventListener('pointerdown', this._onPointerDown);
+    this._canvas.addEventListener('pointerleave', this._onPointerLeave);
+    this._canvas.addEventListener('contextmenu', this._onContextMenu);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -605,7 +691,10 @@ export class StudioViewport3D {
     this._resizeObserver = null;
     window.removeEventListener('resize', this._onWindowResize);
     window.removeEventListener('keydown', this._onWindowKeyDown);
+    window.removeEventListener('keyup', this._onWindowKeyUp);
     this._canvas.removeEventListener('pointerdown', this._onPointerDown);
+    this._canvas.removeEventListener('pointerleave', this._onPointerLeave);
+    this._canvas.removeEventListener('contextmenu', this._onContextMenu);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -640,38 +729,183 @@ export class StudioViewport3D {
     this.syncSize();
   };
 
+  private _updateCanvasCursor(): void {
+    if (this._isPlaying || this._isContextLost()) {
+      this._canvas.style.cursor = 'default';
+      return;
+    }
+    if (this._dragActive) {
+      this._canvas.style.cursor = 'grabbing';
+      return;
+    }
+    this._canvas.style.cursor = this._directEditEnabled && !this._spaceHeld ? 'crosshair' : 'grab';
+  }
+
+  private _raycastFromClient(clientX: number, clientY: number, altKey = false): DirectEditHit | null {
+    const cam = this._diorama?.camera;
+    if (!cam) return null;
+    const rect = this._canvas.getBoundingClientRect();
+    if (rect.width < 16 || rect.height < 16) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    const grid = altKey ? 0 : this._directEditGridPx;
+    return raycastGameplayPlane(ndcX, ndcY, cam, this._worldWPx, grid);
+  }
+
+  private _updateReticleVisual(hit: DirectEditHit | null, entityHit = false): void {
+    this._directHoverHit = hit;
+    const grp = this._directReticleGroup;
+    const mat = this._directReticleMat;
+    if (!grp || !mat) return;
+    if (!hit || !this._directEditEnabled || this._isPlaying) {
+      grp.visible = false;
+      this._markPreviewDirty();
+      return;
+    }
+    grp.visible = true;
+    grp.position.set(hit.x3, hit.y3, 0.08);
+    mat.color.setHex(entityHit ? 0x34d399 : 0xffd166);
+    this._markPreviewDirty();
+  }
+
+  setDirectEditEnabled(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this._directEditEnabled === next) return;
+    this._directEditEnabled = next;
+    if (!next) {
+      this._directDragging = false;
+      this._directDragPointerId = -1;
+      this._updateReticleVisual(null);
+    }
+    this._updateCanvasCursor();
+    this._markPreviewDirty();
+  }
+
+  isDirectEditEnabled(): boolean {
+    return this._directEditEnabled;
+  }
+
+  setDirectEditGridSize(gridPx: number): void {
+    this._directEditGridPx = Number.isFinite(gridPx) && gridPx > 0 ? gridPx : 0;
+  }
+
+  getDirectEditHover(): { x: number; y: number } | null {
+    return this._directHoverHit ? { x: this._directHoverHit.x, y: this._directHoverHit.y } : null;
+  }
+
+  private readonly _onContextMenu = (e: MouseEvent): void => {
+    if (!this._directEditEnabled || this._isPlaying || this._disposed) return;
+    e.preventDefault();
+  };
+
+  private readonly _onPointerLeave = (): void => {
+    if (!this._directDragging) {
+      this._updateReticleVisual(null);
+    }
+  };
+
   private readonly _onPointerDown = (e: PointerEvent): void => {
     if (this._disposed) return;
-    if (!this._isPlaying && e.button === 0) {
+    this._canvas.focus({ preventScroll: true });
+    if (this._isPlaying) return;
+
+    const wantPan = !this._directEditEnabled || e.button === 1 || (this._spaceHeld && e.button === 0);
+    if (wantPan && (e.button === 0 || e.button === 1)) {
+      if (e.button === 1) e.preventDefault();
       this._dragActive = true;
       this._dragPointerId = e.pointerId;
       this._dragLastClientX = e.clientX;
-      this._canvas.style.cursor = 'grabbing';
+      this._updateCanvasCursor();
       try {
         this._canvas.setPointerCapture(e.pointerId);
       } catch {
         // ignore synthetic events
       }
+      return;
     }
-    this._canvas.focus({ preventScroll: true });
+
+    if (this._directEditEnabled && e.button === 2) {
+      const hit = this._raycastFromClient(e.clientX, e.clientY, e.altKey);
+      if (hit) {
+        this._updateReticleVisual(hit, false);
+        this._callbacks.onDirectEditEraseAt?.(hit);
+      }
+      return;
+    }
+
+    if (this._directEditEnabled && e.button === 0) {
+      const hit = this._raycastFromClient(e.clientX, e.clientY, e.altKey);
+      if (hit) {
+        const hoverRes = this._callbacks.onDirectEditHover?.(hit);
+        this._updateReticleVisual(hit, Boolean(hoverRes && hoverRes.hit));
+        const handled = this._callbacks.onDirectEditDown?.(hit, e.shiftKey, e.altKey) ?? false;
+        if (handled) {
+          this._directDragging = true;
+          this._directDragPointerId = e.pointerId;
+          try {
+            this._canvas.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic events
+          }
+        }
+      }
+    }
   };
 
   private readonly _onPointerMove = (e: PointerEvent): void => {
-    if (!this._dragActive || e.pointerId !== this._dragPointerId || this._isPlaying) return;
-    const dx = e.clientX - this._dragLastClientX;
-    this._dragLastClientX = e.clientX;
-    const pxPerScreenPx = (GAME_W / Math.max(320, this._viewportW || 640)) / this._previewZoom;
-    const nextX = clamp(this._previewTargetX - dx * pxPerScreenPx * 1.15, 0, Math.max(GAME_W, this._worldWPx));
-    this._previewTargetX = nextX;
-    this._markPreviewDirty();
-    this._callbacks.onPreviewCameraChange?.(nextX);
+    if (this._isPlaying || this._disposed) return;
+    if (this._dragActive && e.pointerId === this._dragPointerId) {
+      const dx = e.clientX - this._dragLastClientX;
+      this._dragLastClientX = e.clientX;
+      const pxPerScreenPx = (GAME_W / Math.max(320, this._viewportW || 640)) / this._previewZoom;
+      const nextX = clamp(this._previewTargetX - dx * pxPerScreenPx * 1.15, 0, Math.max(GAME_W, this._worldWPx));
+      this._previewTargetX = nextX;
+      this._markPreviewDirty();
+      this._callbacks.onPreviewCameraChange?.(nextX);
+      return;
+    }
+    if (this._directEditEnabled) {
+      const rect = this._canvas.getBoundingClientRect();
+      const inside =
+        this._directDragging ||
+        (e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom);
+      if (!inside) {
+        this._updateReticleVisual(null);
+        return;
+      }
+      const hit = this._raycastFromClient(e.clientX, e.clientY, e.altKey);
+      if (!hit) {
+        this._updateReticleVisual(null);
+        return;
+      }
+      const hoverRes = this._callbacks.onDirectEditHover?.(hit);
+      this._updateReticleVisual(hit, Boolean(hoverRes && hoverRes.hit));
+      if (this._directDragging && e.pointerId === this._directDragPointerId) {
+        this._callbacks.onDirectEditDrag?.(hit, e.shiftKey, e.altKey);
+      }
+    }
   };
 
   private readonly _onPointerUp = (e: PointerEvent): void => {
+    if (this._directDragging && e.pointerId === this._directDragPointerId) {
+      this._directDragging = false;
+      this._directDragPointerId = -1;
+      this._callbacks.onDirectEditUp?.();
+      try {
+        if (this._canvas.hasPointerCapture(e.pointerId)) {
+          this._canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
     if (!this._dragActive || e.pointerId !== this._dragPointerId) return;
     this._dragActive = false;
     this._dragPointerId = -1;
-    this._canvas.style.cursor = this._isPlaying ? 'default' : 'grab';
+    this._updateCanvasCursor();
     try {
       if (this._canvas.hasPointerCapture(e.pointerId)) {
         this._canvas.releasePointerCapture(e.pointerId);
@@ -703,14 +937,26 @@ export class StudioViewport3D {
   };
 
   private readonly _onWindowKeyDown = (e: KeyboardEvent): void => {
-    if (this._disposed || !this._isPlaying) return;
-    if (isTypingElement(e.target)) return;
+    if (this._disposed || isTypingElement(e.target)) return;
+    if (!this._isPlaying && e.code === 'Space' && !e.repeat) {
+      this._spaceHeld = true;
+      this._updateCanvasCursor();
+      return;
+    }
+    if (!this._isPlaying) return;
     if (e.code === 'Escape') {
       e.preventDefault();
       this.stopPlaytest();
     } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       this._retryPlaytest();
+    }
+  };
+
+  private readonly _onWindowKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'Space' && this._spaceHeld) {
+      this._spaceHeld = false;
+      this._updateCanvasCursor();
     }
   };
 
@@ -789,6 +1035,31 @@ export class StudioViewport3D {
       const player = this._createPlayer(scene, particles);
       this._player = player;
 
+      // Lightweight persistent 3D Direct Edit reticle on z = 0 (shares MeshBasicMaterial, 0 extra shader programs)
+      const reticleGroup = new THREE.Group();
+      reticleGroup.visible = false;
+      reticleGroup.renderOrder = 20;
+      const ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
+      const dotGeo = new THREE.CircleGeometry(0.08, 12);
+      const reticleMat = new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, reticleMat);
+      const dotMesh = new THREE.Mesh(dotGeo, reticleMat);
+      ringMesh.frustumCulled = false;
+      dotMesh.frustumCulled = false;
+      reticleGroup.add(ringMesh, dotMesh);
+      scene.add(reticleGroup);
+      this._directReticleGroup = reticleGroup;
+      this._directReticleRingGeo = ringGeo;
+      this._directReticleDotGeo = dotGeo;
+      this._directReticleMat = reticleMat;
+
       this._capturePersistentSceneRoots();
       this._setStatus('loading', 'Preloading sculpted 3D clay cast...');
 
@@ -836,7 +1107,7 @@ export class StudioViewport3D {
       }
 
       this._isReady = true;
-      this._canvas.style.cursor = 'grab';
+      this._updateCanvasCursor();
       this._setStatus('ready');
       this._callbacks.onReady?.();
 
@@ -1307,6 +1578,9 @@ export class StudioViewport3D {
       if (this._diorama.scene.environment) texs.add(this._diorama.scene.environment);
       if (this._diorama.sunLight.shadow?.map?.texture) texs.add(this._diorama.sunLight.shadow.map.texture);
     }
+    if (this._directReticleGroup) {
+      protectTree(this._directReticleGroup);
+    }
 
     return { geos, mats, texs, skeletons };
   }
@@ -1727,6 +2001,10 @@ export class StudioViewport3D {
     }
     this._dragActive = false;
     this._dragPointerId = -1;
+    this._directDragging = false;
+    this._directDragPointerId = -1;
+    this._spaceHeld = false;
+    this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
 
     if (this._isPlaying) {
@@ -1806,7 +2084,7 @@ export class StudioViewport3D {
 
         const wasReady = this._isReady;
         this._isReady = true;
-        this._canvas.style.cursor = this._isPlaying ? 'default' : 'grab';
+        this._updateCanvasCursor();
         this._markPreviewDirty();
         this._setStatus('ready');
         if (!wasReady) {
@@ -2295,6 +2573,9 @@ export class StudioViewport3D {
 
     this._playtestStartPos = spawnOverride;
     this._isPlaying = true;
+    this._directDragging = false;
+    this._directDragPointerId = -1;
+    this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
     this._resetPlaytestRuntimeState(true);
 
@@ -2422,7 +2703,7 @@ export class StudioViewport3D {
     const wasCleared = this._playState.cleared;
     const contextLost = this._isContextLost();
     this._isPlaying = false;
-    this._canvas.style.cursor = contextLost ? 'default' : 'grab';
+    this._updateCanvasCursor();
     this._inputCtrl?.clearKeys();
     try {
       this._audio?.setSawProximity?.(0, 0);
@@ -2788,6 +3069,7 @@ export class StudioViewport3D {
       ghostPoints: this._ghostTrail.length,
       rebuildCount: snap.rebuildCount,
       entityRebuildCount: this._entityRebuildCount,
+      directEdit3d: this._directEditEnabled,
     };
   }
 
@@ -2821,6 +3103,13 @@ export class StudioViewport3D {
     }
 
     this._disposeCurrentLevelScene(true);
+    this._directReticleRingGeo?.dispose();
+    this._directReticleRingGeo = null;
+    this._directReticleDotGeo?.dispose();
+    this._directReticleDotGeo = null;
+    this._directReticleMat?.dispose();
+    this._directReticleMat = null;
+    this._directReticleGroup = null;
     clearSharedHeroPropsAtlasCache(this._texLoader);
     this._inputCtrl?.dispose();
     this._inputCtrl = null;
