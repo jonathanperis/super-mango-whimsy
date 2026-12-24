@@ -104,15 +104,17 @@ export function evaluateClearCondition(
         };
       }
       return { allowed: true, condition };
-    case 'speedrun_par':
-      if (state.elapsedSec > Math.max(1, level.par_time || 60)) {
+    case 'speedrun_par': {
+      const par = Number.isFinite(level.par_time) && level.par_time > 0 ? level.par_time : 60;
+      if (!Number.isFinite(state.elapsedSec) || state.elapsedSec > par) {
         return {
           allowed: false,
           condition,
-          reason: `Missed Par Time (${level.par_time}s) — go faster!`,
+          reason: `Missed Par Time (${par}s) — go faster!`,
         };
       }
       return { allowed: true, condition };
+    }
     case 'clear_all_enemies':
       if (state.enemiesRemaining > 0) {
         return {

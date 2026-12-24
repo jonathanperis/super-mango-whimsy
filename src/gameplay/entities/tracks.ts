@@ -5,13 +5,15 @@
  * Uses ONLY plain MeshStandardMaterial so WebGLPrograms delta = 0.
  */
 import * as THREE from 'three';
-import { GAME_H, TILE_SIZE } from '../../level/coordinates';
+import { FLOOR_Y, GAME_H, TILE_SIZE } from '../../level/coordinates';
 import type { LevelData, Point2D, TrackRailData } from '../../level/types';
 
 export interface TrackLengthTable {
   segLens: number[];
   totalLen: number;
 }
+
+const _trackLengthCache = new WeakMap<TrackRailData, { closed: boolean; nodeCount: number; table: TrackLengthTable }>();
 
 export function computeTrackLengths(nodes: Point2D[], closed: boolean): TrackLengthTable {
   const segLens: number[] = [];
@@ -67,7 +69,12 @@ export function evalTrackPointPx(
   if (nodes.length === 1) return { x: nodes[0].x, y: nodes[0].y, dropped: false };
 
   const closed = track.mode === 'loop';
-  const { segLens, totalLen } = computeTrackLengths(nodes, closed);
+  let cached = _trackLengthCache.get(track);
+  if (!cached || cached.closed !== closed || cached.nodeCount !== nodes.length) {
+    cached = { closed, nodeCount: nodes.length, table: computeTrackLengths(nodes, closed) };
+    _trackLengthCache.set(track, cached);
+  }
+  const { segLens, totalLen } = cached.table;
   if (totalLen <= 1e-4) return { x: nodes[0].x, y: nodes[0].y, dropped: false };
 
   const speed = Math.max(0, Math.abs(track.speed || 0));
@@ -302,10 +309,42 @@ export function applyRiderParentOffsets(ctx: any): void {
     const d = deltas.get(sp.parentUid);
     if (!d) continue;
     sp.x += d.dx;
-    sp.y += d.dy;
+    sp.groundY = (sp.groundY ?? FLOOR_Y) + d.dy;
     sp.patrolX0 += d.dx;
     sp.patrolX1 += d.dx;
-    sp.node.position.x += d.dx / TILE_SIZE;
-    sp.node.position.y += -d.dy / TILE_SIZE;
+    const dx3 = d.dx / TILE_SIZE;
+    const dy3 = -d.dy / TILE_SIZE;
+    sp.node.position.x += dx3;
+    sp.node.position.y += dy3;
+    if (sp.prevPos3) {
+      sp.prevPos3.x += dx3;
+      sp.prevPos3.y += dy3;
+    }
+    if (sp.currPos3) {
+      sp.currPos3.x += dx3;
+      sp.currPos3.y += dy3;
+    }
+  }
+
+  for (const js of ctx._jumpingSpiders || []) {
+    if (!js.parentUid) continue;
+    const d = deltas.get(js.parentUid);
+    if (!d) continue;
+    js.x += d.dx;
+    js.groundY = (js.groundY ?? FLOOR_Y) + d.dy;
+    js.patrolX0 += d.dx;
+    js.patrolX1 += d.dx;
+    const dx3 = d.dx / TILE_SIZE;
+    const dy3 = -d.dy / TILE_SIZE;
+    js.node.position.x += dx3;
+    js.node.position.y += dy3;
+    if (js.prevPos3) {
+      js.prevPos3.x += dx3;
+      js.prevPos3.y += dy3;
+    }
+    if (js.currPos3) {
+      js.currPos3.x += dx3;
+      js.currPos3.y += dy3;
+    }
   }
 }

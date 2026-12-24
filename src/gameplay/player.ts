@@ -160,7 +160,6 @@ export const SIDE_FLIP_GRACE_WINDOW = 0.08;
 export const TEETER_EDGE_PROBE_PX = 11;
 export const GROUND_POUND_SHOCK_RADIUS_PX = 68;
 export const CROUCH_MAX_SPEED = 45;
-export const DROP_THROUGH_GRACE_TIME = 0.18;
 export const BACKFLIP_VY_MULT = 1.10;
 export const BACKFLIP_SPIN_DUR = 0.42;
 export const BACKFLIP_HORIZ_SPEED = 82;
@@ -169,8 +168,6 @@ export const WALL_COYOTE_TIME = 0.10;
 export const WALL_JUMP_VX = 215;
 export const WALL_JUMP_VY = -310;
 export const WALL_JUMP_KICK_LOCK = 0.12;
-export const TWIRL_DURATION = 0.14;
-export const TWIRL_LIFT_VY = -75;
 export const WATER_SKIM_WINDOW = 0.18;
 export const WATER_SKIM_VY = -315;
 
@@ -203,7 +200,6 @@ const SIDE_FLIP_TUCK_VEC = new THREE.Vector3(0.94, 1.08, 0.94);
 const CROUCH_SQUASH_VEC = new THREE.Vector3(1.18, 0.72, 1.18);
 const BACKFLIP_TUCK_VEC = new THREE.Vector3(0.90, 1.12, 0.90);
 const WALL_SLIDE_SQUASH_VEC = new THREE.Vector3(0.92, 1.07, 0.94);
-const TWIRL_SQUASH_VEC = new THREE.Vector3(1.10, 0.92, 1.10);
 const VICTORY_BOUNCE_VEC = new THREE.Vector3(1, 1, 1);
 const TEETER_SQUASH_VEC = new THREE.Vector3(1, 1, 1);
 const IDLE_BREATHE_VEC = new THREE.Vector3(1, 1, 1);
@@ -264,6 +260,12 @@ export function createContactShadowTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+const BOUNCEPAD_SRC_H = 18;
+
+function isFloatPlatformSolid(fp: any): boolean {
+  return Boolean(fp && fp.active && !fp.falling && fp.pSwitchSolid !== false);
 }
 
 /**
@@ -376,7 +378,6 @@ export class MangoPlayer {
   isCrouching: boolean;
   isBackflipping: boolean;
   _backflipTimer: number;
-  _dropThroughTimer: number;
   isWallSliding: boolean;
   wallSlideDir: number;
   _wallCoyoteTimer: number;
@@ -384,9 +385,6 @@ export class MangoPlayer {
   isWallJumping: boolean;
   _wallJumpKickTimer: number;
   _wallSlideDustTimer: number;
-  isMidAirTwirling: boolean;
-  _twirlTimer: number;
-  _canMidAirTwirl: boolean;
   lastLedgeVaulted: boolean;
   canWaterSkim: boolean;
   _waterSkimTimer: number;
@@ -596,7 +594,6 @@ export class MangoPlayer {
     this.isCrouching = false;
     this.isBackflipping = false;
     this._backflipTimer = 0;
-    this._dropThroughTimer = 0;
     this.isWallSliding = false;
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
@@ -604,9 +601,6 @@ export class MangoPlayer {
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
     this._wallSlideDustTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this.lastLedgeVaulted = false;
     this.canWaterSkim = true;
     this._waterSkimTimer = 0;
@@ -879,6 +873,7 @@ export class MangoPlayer {
         foliageSss: 0.28,
       });
       this._fallbackDisposables.push(clayMat);
+      this._fallbackDisposables.push(srcMat);
 
       const pos = geo.getAttribute('position');
       const nrm = geo.getAttribute('normal');
@@ -1590,7 +1585,8 @@ export class MangoPlayer {
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
     this._groundedSurface = 'grass';
-    this._windScratch = { fx: 0, fy: 0 };
+    this._windScratch.fx = 0;
+    this._windScratch.fy = 0;
     this._currentYaw = RIGHT_YAW;
     this._currentLean = 0;
     this._activeLaneZ = ACTOR_Z;
@@ -1631,7 +1627,6 @@ export class MangoPlayer {
     this.isCrouching = false;
     this.isBackflipping = false;
     this._backflipTimer = 0;
-    this._dropThroughTimer = 0;
     this.isWallSliding = false;
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
@@ -1639,9 +1634,6 @@ export class MangoPlayer {
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
     this._wallSlideDustTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this.lastLedgeVaulted = false;
     this.canWaterSkim = true;
     this._waterSkimTimer = 0;
@@ -1710,9 +1702,6 @@ export class MangoPlayer {
     this._wallCoyoteTimer = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this._gpWindupTimer = 0;
     this.airChainCount += 1;
     const chainStretch = Math.min(0.14, (this.airChainCount - 1) * 0.035);
@@ -1763,9 +1752,6 @@ export class MangoPlayer {
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this.onGround = false;
     this.onVine = false;
     this.airIsRunning = this.isRunning;
@@ -1801,14 +1787,11 @@ export class MangoPlayer {
     this.isCrouching = false;
     this.isBackflipping = false;
     this._backflipTimer = 0;
-    this._dropThroughTimer = 0;
     this.isWallSliding = false;
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
     this._waterSkimTimer = 0;
     this._skidGraceTimer = 0;
     this.airChainCount = 0;
@@ -1924,16 +1907,46 @@ export class MangoPlayer {
     return this._center3DOut;
   }
 
-  get isDroppingThrough(): boolean {
-    return this._dropThroughTimer > 0;
-  }
-
-  carryBy(dx: number, dy: number) {
+  carryBy(dx: number, dy: number, ignoreColliderId?: string) {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    this.wx += dx;
-    this.wy += dy;
-    this._platformCarryDx += dx;
-    this._platformCarryDy += dy;
+    if (this.physicsWorld && (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6)) {
+      const halfW3 = PLAYER_WALL_HALF_W;
+      const halfH3 = ((PLAYER_FRAME_H - PLAYER_FLOOR_SINK - PLAYER_PHYS_PAD_TOP) * 0.5) / TILE_SIZE;
+      const curFeetY = this.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK;
+      const curX3 = (this.wx + PLAYER_FRAME_W * 0.5) / TILE_SIZE;
+      const curY3 = (GAME_H - curFeetY) / TILE_SIZE + halfH3;
+      if (ignoreColliderId) {
+        this.physicsWorld.setKinematicPlayerSolid(ignoreColliderId, false);
+      }
+      try {
+        const moveRes = this.physicsWorld.movePlayer(
+          curX3,
+          curY3,
+          dx / TILE_SIZE,
+          -dy / TILE_SIZE,
+          halfW3,
+          halfH3,
+          this._activeLaneZ,
+          this._activeLaneZ,
+        );
+        const nextWx = moveRes.x3 * TILE_SIZE - PLAYER_FRAME_W * 0.5;
+        const nextFeetY = GAME_H - (moveRes.y3 - halfH3) * TILE_SIZE;
+        const nextWy = nextFeetY - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
+        this._platformCarryDx += nextWx - this.wx;
+        this._platformCarryDy += nextWy - this.wy;
+        this.wx = nextWx;
+        this.wy = nextWy;
+      } finally {
+        if (ignoreColliderId) {
+          this.physicsWorld.setKinematicPlayerSolid(ignoreColliderId, true);
+        }
+      }
+    } else {
+      this.wx += dx;
+      this.wy += dy;
+      this._platformCarryDx += dx;
+      this._platformCarryDy += dy;
+    }
     this._clampWorldX();
     // Keep 3D render interpolation phase-locked to moving WONDER_WAVE / RAIL platforms (zero 120Hz foot jitter!)
     const x3 = (this.wx + PLAYER_FRAME_W * 0.5) / TILE_SIZE;
@@ -1983,15 +1996,12 @@ export class MangoPlayer {
       this.isCrouching = false;
       this.isBackflipping = false;
       this._backflipTimer = 0;
-      this._dropThroughTimer = 0;
       this.isWallSliding = false;
       this.wallSlideDir = 0;
       this._wallCoyoteTimer = 0;
       this._wallCoyoteDir = 0;
       this.isWallJumping = false;
       this._wallJumpKickTimer = 0;
-      this.isMidAirTwirling = false;
-      this._twirlTimer = 0;
       this._waterSkimTimer = 0;
       this._platformCarryDx = 0;
       this._platformCarryDy = 0;
@@ -2000,10 +2010,6 @@ export class MangoPlayer {
       this._skidGraceTimer = 0;
       this.airChainCount = 0;
       this.isSkidding = false;
-      this.isCrouching = false;
-      this.isBackflipping = false;
-      this._backflipTimer = 0;
-      this._dropThroughTimer = 0;
       this.isTeetering = false;
       this.teeterDir = 0;
       this.visualPivot.position.y = 0;
@@ -2092,17 +2098,8 @@ export class MangoPlayer {
     if (this._backflipTimer > 0) {
       this._backflipTimer = Math.max(0, this._backflipTimer - dt);
     }
-    if (this._dropThroughTimer > 0) {
-      this._dropThroughTimer = Math.max(0, this._dropThroughTimer - dt);
-    }
     if (this._wallJumpKickTimer > 0) {
       this._wallJumpKickTimer = Math.max(0, this._wallJumpKickTimer - dt);
-    }
-    if (this._twirlTimer > 0) {
-      this._twirlTimer = Math.max(0, this._twirlTimer - dt);
-      if (this._twirlTimer <= 0) {
-        this.isMidAirTwirling = false;
-      }
     }
     this.lastCornerSlipDir = 0;
     this.lastBounceSuperBoosted = false;
@@ -2125,7 +2122,8 @@ export class MangoPlayer {
     this.landedFpIdx = -1;
     this.landedBridgeIdx = -1;
     this.landedBouncepadIdx = -1;
-    this._windScratch = { fx: 0, fy: 0 };
+    this._windScratch.fx = 0;
+    this._windScratch.fy = 0;
 
     if (this.onVine) {
       this._updateClimbing(dt);
@@ -2201,11 +2199,6 @@ export class MangoPlayer {
           maxFall = FAST_FALL_MAX_SPEED;
           this.isApexFluttering = false;
           this._apexFlutterTime = 0;
-        } else if (this.isMidAirTwirling) {
-          effGravity = GRAVITY * 0.28;
-          maxFall = 90;
-          this.isApexFluttering = false;
-          this._apexFlutterTime = 0;
         } else if (this._waterSkimTimer > 0) {
           effGravity = GRAVITY * 0.12;
           maxFall = 32;
@@ -2241,14 +2234,13 @@ export class MangoPlayer {
     if (
       this.physicsWorld &&
       this.wasOnGround &&
-      this._dropThroughTimer <= 0 &&
       this.prevFpLandedIdx >= 0 &&
       this.prevFpLandedIdx < floatPlatforms.length &&
       this.vy >= 0 &&
       !this.isGroundPounding
     ) {
       const sfp = floatPlatforms[this.prevFpLandedIdx];
-      if (sfp && sfp.active && !sfp.falling) {
+      if (isFloatPlatformSolid(sfp)) {
         const pLeft = this.wx + PLAYER_PHYS_PAD_X;
         const pRight = this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X;
         if (
@@ -2380,9 +2372,7 @@ export class MangoPlayer {
           const pRight = this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X;
           const curFeet = this.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK;
           if (
-            sfp &&
-            sfp.active &&
-            !sfp.falling &&
+            isFloatPlatformSolid(sfp) &&
             pRight > sfp.x &&
             pLeft < sfp.x + sfp.w &&
             curFeet >= sfp.y - 3 &&
@@ -2485,7 +2475,7 @@ export class MangoPlayer {
     const feetY = this.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK;
     if (this.landedFpIdx >= 0 && this.landedFpIdx < floatPlatforms.length) {
       const fp = floatPlatforms[this.landedFpIdx];
-      if (!this.onGround || this.vy !== 0 || !fp.active || fp.falling || Math.abs(feetY - fp.y) > supportTol) {
+      if (!this.onGround || this.vy !== 0 || !isFloatPlatformSolid(fp) || Math.abs(feetY - fp.y) > supportTol) {
         this.landedFpIdx = -1;
       }
     }
@@ -2513,9 +2503,6 @@ export class MangoPlayer {
       this._wallCoyoteDir = 0;
       this.isWallJumping = false;
       this._wallJumpKickTimer = 0;
-      this.isMidAirTwirling = false;
-      this._twirlTimer = 0;
-      this._canMidAirTwirl = true;
       this.canWaterSkim = true;
       this._waterSkimTimer = 0;
       this.airChainCount = 0;
@@ -2707,7 +2694,8 @@ export class MangoPlayer {
     // Sprinting heel dust puffs & stride-synced grass/wood footsteps
     if (this.onGround && !isSkidding && !this.isRolling && Math.abs(this.vx) > 45) {
       const absVx = Math.abs(this.vx);
-      const speedRatio = Math.min(1.4, absVx / this.physics.walk_max_speed);
+      const walkMaxSafe = Math.max(1, this.physics.walk_max_speed);
+      const speedRatio = Math.min(1.4, absVx / walkMaxSafe);
       const moveSign = this.vx >= 0 ? 1 : -1;
       const surf = this._currentSurface();
       this._footstepSfxTimer -= dt;
@@ -2716,7 +2704,7 @@ export class MangoPlayer {
         this._footstepSfxTimer = Math.max(0.18, 0.34 / Math.max(0.65, speedRatio));
         const feet = this.getFeet3D();
         this.audio?.playStep(surf, this._pan(feet.x));
-        if (absVx > Math.min(90, this.physics.walk_max_speed * 0.85)) {
+        if (absVx > Math.min(90, walkMaxSafe * 0.85)) {
           this.particles?.emitStepDust(feet.x, feet.y, feet.z, moveSign, surf);
           if (absVx > 195) {
             // Energetic double heel-wisp when at full sprint speed
@@ -2766,11 +2754,12 @@ export class MangoPlayer {
     const inWaterGap = this._findFloorGap(pcx) >= 0 && pcy > waterSurfaceY;
     if (!this.isDrowning && inWaterGap) {
       if (this._activeFluid === 'lava') {
-        const fatal = this.hurtTimer > HURT_TIME - 0.28 ? false : this.callbacks.onLavaSear?.();
+        const recentlySeared = this.hurtTimer > HURT_TIME - 0.28;
+        const fatal = recentlySeared ? false : this.callbacks.onLavaSear?.();
         if (fatal === true) {
           this._beginDrowning(pcx);
         } else {
-          this._executeLavaSear(pcx, waterSurfaceY);
+          this._executeLavaSear(pcx, waterSurfaceY, !recentlySeared);
         }
       } else if (this._waterSkimTimer > 0) {
         this._waterSkimTimer = Math.max(0, this._waterSkimTimer - dt);
@@ -2844,14 +2833,11 @@ export class MangoPlayer {
     this.isCrouching = false;
     this.isBackflipping = false;
     this._backflipTimer = 0;
-    this._dropThroughTimer = 0;
     this.isWallSliding = false;
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
     this._waterSkimTimer = 0;
     this._skidGraceTimer = 0;
     this.airChainCount = 0;
@@ -2993,7 +2979,7 @@ export class MangoPlayer {
       timeScale = 1.25;
     } else if (Math.abs(this.vx) > 10) {
       const absVx = Math.abs(this.vx);
-      const speedNorm = Math.min(1.5, absVx / this.physics.walk_max_speed);
+      const speedNorm = Math.min(1.5, absVx / Math.max(1, this.physics.walk_max_speed));
       if (absVx < 175 && !this.isRunning && this._hasClipWalk) {
         desired = 'walk';
         timeScale = 0.72 + speedNorm * 0.52;
@@ -3059,10 +3045,6 @@ export class MangoPlayer {
         mt.BrowDetermined = 0.85;
         mt.MouthSmile = 0.22;
         mt.BodyCheekSquash = 0.22;
-      } else if (this.isMidAirTwirling) {
-        mt.EyeHappyArc = 0.65;
-        mt.MouthSmile = 0.88;
-        mt.BrowRaised = 0.72;
       } else if (this.isBackflipping) {
         mt.EyeHappyArc = 0.72;
         mt.MouthSmile = 0.92;
@@ -3253,7 +3235,7 @@ export class MangoPlayer {
         const absVx = Math.abs(this.vx);
         const sprintSpan = Math.max(1, this.physics.run_max_speed - this.physics.walk_max_speed);
         const sprintFactor = Math.max(0, Math.min(1, (absVx - this.physics.walk_max_speed) / sprintSpan));
-        targetLean = -(this.vx / this.physics.run_max_speed) * facingSign * (0.11 + 0.045 * sprintFactor);
+        targetLean = -(this.vx / Math.max(1, this.physics.run_max_speed)) * facingSign * (0.11 + 0.045 * sprintFactor);
       } else if (this.isWallSliding) {
         const facingSign = this.facingLeft ? -1 : 1;
         targetLean = -this.wallSlideDir * facingSign * 0.18;
@@ -3264,7 +3246,7 @@ export class MangoPlayer {
         if (this.isApexFluttering) {
           flutterWave = Math.sin(this._apexFlutterTime * 28);
         }
-        targetLean = -(this.vx / this.physics.run_max_speed) * 0.075 + arcTilt + flutterWave * 0.042;
+        targetLean = -(this.vx / Math.max(1, this.physics.run_max_speed)) * 0.075 + arcTilt + flutterWave * 0.042;
       }
       this._currentLean += (targetLean - this._currentLean) * Math.min(1, dt * 12);
     }
@@ -3296,8 +3278,6 @@ export class MangoPlayer {
         sqTarget = FAST_FALL_TUCK_VEC;
       } else if (this.isWallSliding) {
         sqTarget = WALL_SLIDE_SQUASH_VEC;
-      } else if (this.isMidAirTwirling) {
-        sqTarget = TWIRL_SQUASH_VEC;
       } else if (this.isApexFluttering) {
         const fw = flutterWave * 0.016;
         APEX_FLUTTER_VEC.set(1.045 + fw, 0.965 - fw, 1.045 + fw);
@@ -3324,15 +3304,9 @@ export class MangoPlayer {
     this._squashScale.y = Math.max(0.58, Math.min(1.45, this._squashScale.y + this._squashVel.y * dt));
     this._squashScale.z = Math.max(0.62, Math.min(1.45, this._squashScale.z + this._squashVel.z * dt));
 
-    const twirlProgress = this.isMidAirTwirling
-      ? 1 - Math.max(0, Math.min(1, this._twirlTimer / TWIRL_DURATION))
-      : 0;
-    const twirlYawOffset = this.isMidAirTwirling
-      ? (this.facingLeft ? -1 : 1) * Math.PI * 2 * twirlProgress
-      : 0;
     this.visualPivot.rotation.set(
       0,
-      this._currentYaw + twirlYawOffset,
+      this._currentYaw,
       this.isRolling || isRollJumpSpinning || isBackflipSpinning || isSideFlipSpinning
         ? activeSpinRad
         : this._currentLean,
@@ -3382,7 +3356,6 @@ export class MangoPlayer {
     const diving = this.isGroundPounding || this.isFastFalling;
     const acrobatic =
       this.isRolling ||
-      this.isMidAirTwirling ||
       this.isBackflipping ||
       this.isSideFlipping ||
       this._jumpTrailBoost;
@@ -3523,7 +3496,7 @@ export class MangoPlayer {
       const fps = entities.getFloatPlatforms();
       for (let i = 0; i < fps.length; i++) {
         const fp = fps[i];
-        if (!fp.active || fp.falling) continue;
+        if (!isFloatPlatformSolid(fp)) continue;
         if (pcx >= fp.x - 4 && pcx <= fp.x + fp.w + 4 && fp.y >= feetY - 2 && fp.y < bestSurfaceY) {
           bestSurfaceY = fp.y;
         }
@@ -3696,8 +3669,6 @@ export class MangoPlayer {
         this.isFastFalling = false;
         this.isWallSliding = false;
         this.wallSlideDir = 0;
-        this.isMidAirTwirling = false;
-        this._twirlTimer = 0;
         this._airDownTapTimer = 0;
         this._gpWindupTimer = 0.095;
         this.jumpBufferTimer = 0;
@@ -3971,9 +3942,6 @@ export class MangoPlayer {
     this._sideFlipTimer = 0;
     this.isRollJumping = false;
     this._rollJumpFlourishTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this.isApexFluttering = false;
     this._apexFlutterTime = 0;
     this.jumpHeld = true;
@@ -3992,7 +3960,7 @@ export class MangoPlayer {
     this.callbacks.onJump?.();
   }
 
-  _executeLavaSear(pcx: number, surfaceY: number) {
+  _executeLavaSear(pcx: number, surfaceY: number, applyHurtTimer = true) {
     this._waterSkimTimer = 0;
     this.canWaterSkim = false;
     this.isDrowning = false;
@@ -4003,14 +3971,14 @@ export class MangoPlayer {
     this.wallSlideDir = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
     this.vy = -515;
     this.onGround = false;
     if (this.wy + PLAYER_FRAME_H * 0.5 > surfaceY - 6) {
       this.wy = surfaceY - 6 - PLAYER_FRAME_H * 0.5;
     }
-    this.hurtTimer = HURT_TIME;
+    if (applyHurtTimer) {
+      this.hurtTimer = HURT_TIME;
+    }
     this._squashScale.set(0.76, 1.36, 0.76);
     this._squashVel.set(-0.9, 2.0, -0.9);
     this._jumpTrailBoost = true;
@@ -4019,7 +3987,7 @@ export class MangoPlayer {
     const sx = pcx / TILE_SIZE;
     const sy = (GAME_H - surfaceY) / TILE_SIZE;
     this.particles?.emitSparkle?.(sx, sy + 0.12, this._currentZ, 12, 0xff9420);
-    this.particles?.emitBurst?.(sx, sy + 0.08, this._currentZ, 8, 0xff4e18);
+    this.particles?.emitSparkle?.(sx, sy + 0.08, this._currentZ, 8, 0xff4e18);
     this.audio?.playHurt?.(this._pan(sx));
     this.audio?.playFlameErupt?.(this._pan(sx));
   }
@@ -4042,9 +4010,6 @@ export class MangoPlayer {
     this.wallSlideDir = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
-    this._canMidAirTwirl = true;
     this.isApexFluttering = false;
     this._apexFlutterTime = 0;
     this.jumpHeld = true;
@@ -4081,14 +4046,11 @@ export class MangoPlayer {
     this.isCrouching = false;
     this.isBackflipping = false;
     this._backflipTimer = 0;
-    this._dropThroughTimer = 0;
     this.isWallSliding = false;
     this.wallSlideDir = 0;
     this._wallCoyoteTimer = 0;
     this.isWallJumping = false;
     this._wallJumpKickTimer = 0;
-    this.isMidAirTwirling = false;
-    this._twirlTimer = 0;
     this._waterSkimTimer = 0;
     this.isTeetering = false;
     this.teeterDir = 0;
@@ -4261,7 +4223,7 @@ export class MangoPlayer {
       if (fps) {
         for (let i = 0; i < fps.length; i++) {
           const fp = fps[i];
-          if (!fp.active || fp.falling) continue;
+          if (!isFloatPlatformSolid(fp)) continue;
           if (probeX >= fp.x - 2 && probeX <= fp.x + fp.w + 2 && Math.abs(feetY - fp.y) <= 4.5) {
             return true;
           }
@@ -4304,12 +4266,11 @@ export class MangoPlayer {
 
     // Stay-on check for moving float platforms
     if (
-      this._dropThroughTimer <= 0 &&
       this.prevFpLandedIdx >= 0 &&
       this.prevFpLandedIdx < floatPlatforms.length
     ) {
       const sfp = floatPlatforms[this.prevFpLandedIdx];
-      if (sfp.active && !sfp.falling) {
+      if (isFloatPlatformSolid(sfp)) {
         const hOv =
           this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X > sfp.x &&
           this.wx + PLAYER_PHYS_PAD_X < sfp.x + sfp.w;
@@ -4356,21 +4317,19 @@ export class MangoPlayer {
     }
 
     // Float platforms (STATIC / CRUMBLE / RAIL)
-    if (this._dropThroughTimer <= 0) {
-      for (let i = 0; i < floatPlatforms.length; i++) {
-        const fp = floatPlatforms[i];
-        if (!fp.active || fp.falling) continue;
-        const hOv =
-          this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X > fp.x &&
-          this.wx + PLAYER_PHYS_PAD_X < fp.x + fp.w;
-        if (!hOv) continue;
-        if (prevBottom <= fp.prevY && bottom >= fp.y) {
-          this.wy = fp.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
-          this.vy = 0;
-          this.onGround = true;
-          this.landedFpIdx = i;
-          bottom = fp.y;
-        }
+    for (let i = 0; i < floatPlatforms.length; i++) {
+      const fp = floatPlatforms[i];
+      if (!isFloatPlatformSolid(fp)) continue;
+      const hOv =
+        this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X > fp.x &&
+        this.wx + PLAYER_PHYS_PAD_X < fp.x + fp.w;
+      if (!hOv) continue;
+      if (prevBottom <= fp.prevY && bottom >= fp.y) {
+        this.wy = fp.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
+        this.vy = 0;
+        this.onGround = true;
+        this.landedFpIdx = i;
+        bottom = fp.y;
       }
     }
   }
@@ -4614,10 +4573,10 @@ export class MangoPlayer {
 
     // 2. Active float platforms (STATIC / CRUMBLE / RAIL / WONDER_WAVE) — strictly descending & near-top so
     // Mango NEVER snaps upward through a solid float platform underside!
-    if (this._dropThroughTimer <= 0 && this.vy >= 0) {
+    if (this.vy >= 0) {
       for (let i = 0; i < floatPlatforms.length; i++) {
         const fp = floatPlatforms[i];
-        if (!fp || !fp.active || fp.falling) continue;
+        if (!isFloatPlatformSolid(fp)) continue;
         if (pRight > fp.x - 2 && pLeft < fp.x + fp.w + 2) {
           if (
             prevBottom <= fp.y + 4 &&
@@ -4649,17 +4608,15 @@ export class MangoPlayer {
     const pRight = this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X;
 
     // 1. Float platforms (keep feet flush at fp.y so KCC never penetrates one-way top)
-    if (this._dropThroughTimer <= 0) {
-      for (let i = 0; i < floatPlatforms.length; i++) {
-        const fp = floatPlatforms[i];
-        if (!fp.active || fp.falling) continue;
-        if (pRight > fp.x && pLeft < fp.x + fp.w && Math.abs(feetY - fp.y) <= 3.5) {
-          this.landedFpIdx = i;
-          if (feetY > fp.y) {
-            this.wy = fp.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
-          }
-          return;
+    for (let i = 0; i < floatPlatforms.length; i++) {
+      const fp = floatPlatforms[i];
+      if (!isFloatPlatformSolid(fp)) continue;
+      if (pRight > fp.x && pLeft < fp.x + fp.w && Math.abs(feetY - fp.y) <= 3.5) {
+        this.landedFpIdx = i;
+        if (feetY > fp.y) {
+          this.wy = fp.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK;
         }
+        return;
       }
     }
 
@@ -4685,12 +4642,16 @@ export class MangoPlayer {
   }
 
   _checkBouncepadLaunch(bouncepads: readonly any[]) {
+    if (this.vy < 0) return false;
     const feetY = this.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK;
-    if (this.vy < 0 || Math.abs(feetY - FLOOR_Y) > 6.5) return false;
     const pLeft = this.wx + PLAYER_PHYS_PAD_X;
     const pRight = this.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X;
     for (let i = 0; i < bouncepads.length; i++) {
       const bp = bouncepads[i];
+      const bpSurfaceY =
+        (typeof bp.y === 'number' && Number.isFinite(bp.y) ? bp.y : FLOOR_Y - BOUNCEPAD_SRC_H) +
+        BOUNCEPAD_SRC_H;
+      if (Math.abs(feetY - bpSurfaceY) > 6.5) continue;
       const bpLeft = bp.x + BOUNCEPAD_ART_X;
       const bpRight = bpLeft + BOUNCEPAD_ART_W;
       if (pRight > bpLeft && pLeft < bpRight) {
@@ -4715,9 +4676,6 @@ export class MangoPlayer {
         this._wallCoyoteTimer = 0;
         this.isWallJumping = false;
         this._wallJumpKickTimer = 0;
-        this.isMidAirTwirling = false;
-        this._twirlTimer = 0;
-        this._canMidAirTwirl = true;
         this._gpWindupTimer = 0;
         this.airChainCount += 1;
         const chainStretch = Math.min(0.10, (this.airChainCount - 1) * 0.028);
@@ -4785,6 +4743,10 @@ export class MangoPlayer {
 
       for (let i = 0; i < bouncepads.length; i++) {
         const bp = bouncepads[i];
+        const bpSurfaceY =
+          (typeof bp.y === 'number' && Number.isFinite(bp.y) ? bp.y : FLOOR_Y - BOUNCEPAD_SRC_H) +
+          BOUNCEPAD_SRC_H;
+        if (Math.abs(bpSurfaceY - FLOOR_Y) > 6.5) continue;
         const bpLeft = bp.x + BOUNCEPAD_ART_X;
         const bpRight = bpLeft + BOUNCEPAD_ART_W;
         if (pRight > bpLeft && pLeft < bpRight) {
@@ -4810,9 +4772,6 @@ export class MangoPlayer {
           this._wallCoyoteTimer = 0;
           this.isWallJumping = false;
           this._wallJumpKickTimer = 0;
-          this.isMidAirTwirling = false;
-          this._twirlTimer = 0;
-          this._canMidAirTwirl = true;
           this._gpWindupTimer = 0;
           this.airChainCount += 1;
           const chainStretch = Math.min(0.10, (this.airChainCount - 1) * 0.028);
@@ -4931,15 +4890,11 @@ export class MangoPlayer {
           this.isCrouching = false;
           this.isBackflipping = false;
           this._backflipTimer = 0;
-          this._dropThroughTimer = 0;
           this.isWallSliding = false;
           this.wallSlideDir = 0;
           this._wallCoyoteTimer = 0;
           this.isWallJumping = false;
           this._wallJumpKickTimer = 0;
-          this.isMidAirTwirling = false;
-          this._twirlTimer = 0;
-          this._canMidAirTwirl = true;
           this.canWaterSkim = true;
           this._waterSkimTimer = 0;
           this.airChainCount = 0;
@@ -5114,6 +5069,7 @@ export class MangoPlayer {
           s.stompFlashTimer = 0.055;
           if (s.node?.scale) s.node.scale.set(1.36, 0.42, 1.36);
           if (s.shadow) s.shadow.visible = false;
+          if (s.eyeGlint) s.eyeGlint.visible = false;
           if (s.defeatAction) {
             s.mixer?.stopAllAction?.();
             s.defeatAction.reset().setEffectiveWeight(1).play();
@@ -5181,9 +5137,10 @@ export class MangoPlayer {
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    const modelRoot = this.modelRoot;
     this.mixer?.stopAllAction();
-    if (this.mixer && this.modelRoot) {
-      this.mixer.uncacheRoot(this.modelRoot);
+    if (this.mixer && modelRoot) {
+      this.mixer.uncacheRoot(modelRoot);
     }
     this.mixer = null;
     this.modelRoot = null;
@@ -5199,8 +5156,32 @@ export class MangoPlayer {
     this._hasClipDie = false;
     this._hasClipVictory = false;
     this._morphMeshes.length = 0;
+    const disposedSet = new Set<{ dispose?: () => void }>();
+    const queueDispose = (item: { dispose?: () => void } | null | undefined) => {
+      if (item && typeof item.dispose === 'function' && !disposedSet.has(item)) {
+        disposedSet.add(item);
+        item.dispose();
+      }
+    };
+    if (modelRoot) {
+      modelRoot.traverse((obj: any) => {
+        if (obj.geometry) queueDispose(obj.geometry);
+        if (obj.skeleton) queueDispose(obj.skeleton);
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          queueDispose(m.map);
+          queueDispose(m.normalMap);
+          queueDispose(m.roughnessMap);
+          queueDispose(m.metalnessMap);
+          queueDispose(m.emissiveMap);
+          queueDispose(m);
+        }
+      });
+    }
     for (let i = 0; i < this._fallbackDisposables.length; i++) {
-      this._fallbackDisposables[i].dispose();
+      queueDispose(this._fallbackDisposables[i]);
     }
     this._fallbackDisposables.length = 0;
     this._shadowGeo.dispose();

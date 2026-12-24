@@ -182,7 +182,15 @@ export class SandboxEntities {
   _shadowMat: THREE.MeshBasicMaterial;
   _levelCache: any;
   _worldW: number;
-  _visualDragOriginals = new Map<any, { pos: THREE.Vector3; basePos?: THREE.Vector3; haloPos?: THREE.Vector3 }>();
+  _visualDragOriginals = new Map<
+    string,
+    {
+      entry: { node: THREE.Object3D; basePos?: THREE.Vector3; halo?: THREE.Object3D; isCoin?: boolean };
+      pos: THREE.Vector3;
+      basePos?: THREE.Vector3;
+      haloPos?: THREE.Vector3;
+    }
+  >();
   _coinDragActive = false;
   _coinScore: number;
   _floorGaps: number[];
@@ -222,6 +230,7 @@ export class SandboxEntities {
   _birdWispMat: THREE.Material | null;
   _fishFinGlowGeo: THREE.BufferGeometry | null;
   _fishFinGlowMat: THREE.Material | null;
+  _fasterFishFinGlowMat: THREE.Material | null;
   _wcAuraGeo: THREE.BufferGeometry | null;
   _wcAuraMat: THREE.Material | null;
   _budCrownPetalGeo: THREE.BufferGeometry | null;
@@ -530,7 +539,7 @@ export class SandboxEntities {
       if (s.alive) out.push({ x: s.x, y: (s.groundY ?? 252) - 24, w: 28, h: 24, label: 'spider' });
     }
     for (const s of this._jumpingSpiders || []) {
-      if (s.alive) out.push({ x: s.x, y: s.y ?? 228, w: 28, h: 24, label: 'hopper' });
+      if (s.alive) out.push({ x: s.x, y: (s.groundY ?? 252) - 24 + (s.y ?? 0), w: 28, h: 24, label: 'hopper' });
     }
     for (const b of this._birds || []) {
       if (b.alive) out.push({ x: b.x, y: b.y ?? 100, w: 30, h: 24, label: 'bird' });
@@ -573,8 +582,6 @@ export class SandboxEntities {
       this._jumpingSpiders,
       this._birds,
       this._fasterBirds,
-      this._fish,
-      this._fasterFish,
     ];
     for (const arr of lists) {
       if (!arr) continue;
@@ -691,13 +698,14 @@ export class SandboxEntities {
 
     for (let i = 0; i < results.length; i++) {
       const res = results[i];
-      const [key] = entries[i];
-      if (res.status === 'fulfilled') {
+      const [key, url] = entries[i];
+      if (res.status === 'fulfilled' && res.value?.[1]) {
         const [, gltf] = res.value;
         this._assets[key] = gltf;
         this._loadedClips[key] = (gltf?.animations || []).map((c) => c.name);
       } else {
-        this._assets[key] = null;
+        this._acquiredGltfUrls.delete(url);
+        delete this._assets[key];
       }
     }
 
@@ -713,10 +721,11 @@ export class SandboxEntities {
       this._heroPropsAtlasKeys = atlas.keys;
     }
 
+    const resolvedBiome = resolveLevelBiomeId(targetLevel);
     if (
       texLoader &&
       this._magmaBasaltCapKeys.length === 0 &&
-      resolveLevelBiomeId(level) === 'magma_basalt' &&
+      resolvedBiome === 'magma_basalt' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -741,7 +750,7 @@ export class SandboxEntities {
     if (
       texLoader &&
       !this._canopyLeafNormalKey &&
-      resolveLevelBiomeId(level) === 'canopy_glade' &&
+      resolvedBiome === 'canopy_glade' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -762,7 +771,7 @@ export class SandboxEntities {
     if (
       texLoader &&
       !this._cloudTurfNormalKey &&
-      resolveLevelBiomeId(level) === 'cloudspire_skyway' &&
+      resolvedBiome === 'cloudspire_skyway' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -783,7 +792,7 @@ export class SandboxEntities {
     if (
       texLoader &&
       !this._castleCapNormalKey &&
-      resolveLevelBiomeId(level) === 'obsidian_keep' &&
+      resolvedBiome === 'obsidian_keep' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -804,7 +813,7 @@ export class SandboxEntities {
     if (
       texLoader &&
       !this._glacierSnowNormalKey &&
-      resolveLevelBiomeId(level) === 'frostbite_glacier' &&
+      resolvedBiome === 'frostbite_glacier' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -825,7 +834,7 @@ export class SandboxEntities {
     if (
       texLoader &&
       !this._whimsyCapNormalKey &&
-      resolveLevelBiomeId(level) === 'starlight_whimsy' &&
+      resolvedBiome === 'starlight_whimsy' &&
       needed.float_platform
     ) {
       this._texLoaderRef = texLoader;
@@ -878,11 +887,16 @@ export class SandboxEntities {
     }
     const fallback = fallbackFactory ? fallbackFactory() : new THREE.Group();
     enableShadowsAndSkinSafety(fallback);
-    if (NO_SHADOW_ASSETS.has(key)) {
-      fallback.traverse((o: any) => {
-        if (o.isMesh || o.isSkinnedMesh) o.castShadow = false;
-      });
-    }
+    fallback.traverse((o: any) => {
+      if (NO_SHADOW_ASSETS.has(key) && (o.isMesh || o.isSkinnedMesh)) o.castShadow = false;
+      if (o.isMesh || o.isSkinnedMesh) {
+        if (o.geometry) this._levelDisposables?.push(o.geometry);
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        for (let i = 0; i < mats.length; i++) {
+          if (mats[i]) this._levelDisposables?.push(mats[i]);
+        }
+      }
+    });
     return { node: fallback, mixer: null, actions: {}, clipNames: [], isFallback: true };
   }
 
@@ -970,10 +984,25 @@ export class SandboxEntities {
     this._stompCombo = 0;
     this._goalLockToastCd = 0;
     resetWonderInPlace(this);
-    resetTriggersInPlace(this);
+    resetTriggersInPlace(this, true);
     resetTracksRuntime(this);
     resetBridgesInPlace(this);
     resetFloatPlatformsInPlace(this);
+    for (const c of this._coins || []) {
+      if (c.initX !== undefined) c.x = c.initX;
+      if (c.initY !== undefined) c.y = c.initY;
+      if (c.initBasePos) {
+        c.basePos.copy(c.initBasePos);
+        c.node.position.copy(c.initBasePos);
+      }
+    }
+    syncCoinInstances(this);
+    for (const bp of this._bouncepads || []) {
+      if (bp.initX !== undefined) bp.x = bp.initX;
+      if (bp.initY !== undefined) bp.y = bp.initY;
+      if (bp.initPos3) bp.node.position.copy(bp.initPos3);
+      bp.bounceTimer = 0;
+    }
     resetEnemiesInPlace(this);
     resetHazardsInPlace(this);
   }
@@ -1127,14 +1156,18 @@ export class SandboxEntities {
   setEntityVisualOffset(kind: string, index: number, dx3: number, dy3: number): boolean {
     const entry = this._getEntityDragEntry(kind, index);
     if (!entry) return false;
-    let saved = this._visualDragOriginals.get(entry);
+    const key = `${kind}:${index}`;
+    let saved = this._visualDragOriginals.get(key);
     if (!saved) {
       saved = {
+        entry,
         pos: entry.node.position.clone(),
         basePos: entry.basePos ? entry.basePos.clone() : undefined,
         haloPos: entry.halo ? entry.halo.position.clone() : undefined,
       };
-      this._visualDragOriginals.set(entry, saved);
+      this._visualDragOriginals.set(key, saved);
+    } else {
+      saved.entry = entry;
     }
     entry.node.position.set(saved.pos.x + dx3, saved.pos.y + dy3, saved.pos.z);
     if (entry.basePos && saved.basePos) {
@@ -1159,7 +1192,8 @@ export class SandboxEntities {
   /** Restore every temporarily translated 3D visual node back to its pre-drag coordinates. */
   clearEntityVisualOffsets(): void {
     let touchedCoin = false;
-    for (const [entry, saved] of this._visualDragOriginals.entries()) {
+    for (const saved of this._visualDragOriginals.values()) {
+      const entry = saved.entry;
       entry.node?.position?.copy?.(saved.pos);
       if (entry.basePos && saved.basePos) entry.basePos.copy(saved.basePos);
       if (entry.halo && saved.haloPos) entry.halo.position.copy(saved.haloPos);
@@ -1358,7 +1392,8 @@ export class SandboxEntities {
     if (!this._cullingEnabled) {
       for (let i = 0; i < this._coins.length; i++) {
         const c = this._coins[i];
-        if (c.active) c.node.visible = true;
+        c._culledOut = false;
+        if (c.active) c.node.visible = isCoinAvailable(this, c);
       }
       syncCoinInstances(this);
     }
@@ -1461,6 +1496,12 @@ export class SandboxEntities {
       const sb = this._spikeBlocks[i];
       if (sb.active) sb.node.visible = !cull || Math.abs(sb.currPos3.x - camX) <= maxDist;
     }
+    for (let i = 0; i < this._flames.length; i++) {
+      const fl = this._flames[i];
+      if (fl.active && fl.state !== 0) {
+        fl.node.visible = !cull || Math.abs(fl.currPos3.x - camX) <= maxDist;
+      }
+    }
     for (let i = 0; i < this._bouncepads.length; i++) {
       const bp = this._bouncepads[i];
       bp.node.visible = !cull || Math.abs(bp.node.position.x - camX) <= maxDist;
@@ -1508,6 +1549,8 @@ export class SandboxEntities {
     }
 
     stepTracksRuntime(this, dt);
+    updateFloatPlatforms(this, dt, player);
+    applyRiderParentOffsets(this);
     updateSpiders(this, dt);
     updateJumpingSpiders(this, dt, player);
     updateBirds(this, this._birds, false, dt);
@@ -1516,8 +1559,6 @@ export class SandboxEntities {
     updateFish(this, this._fasterFish, true, dt);
 
     if (this._spikeBlocks.length) updateSpikeBlocks(this, dt, camRevealX);
-    updateFloatPlatforms(this, dt, player);
-    applyRiderParentOffsets(this);
     updateBridges(this, dt, player);
     if (this._axeTraps.length) updateAxeTraps(this, dt);
     if (this._circularSaws.length) updateCircularSaws(this, dt);

@@ -599,7 +599,18 @@ export function spawnSpikeRows(ctx, rowsRaw) {
       node.position.copy(to3D(rx + (t + 0.5) * SPIKE_TILE_W, FLOOR_Y, ACTOR_Z));
       rowGroup.add(node);
     }
-    ctx._spikeRows.push({ uid: rItem.uid, parentUid: rItem.parentUid, x: rx, y: ry, count: rcount, active: true, node: rowGroup });
+    ctx._spikeRows.push({
+      uid: rItem.uid,
+      parentUid: rItem.parentUid,
+      initX: rx,
+      initY: ry,
+      initPos3: rowGroup.position.clone(),
+      x: rx,
+      y: ry,
+      count: rcount,
+      active: true,
+      node: rowGroup,
+    });
   }
 }
 
@@ -684,6 +695,7 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     // Front & back brass-iron rivets along girder span
     const rivetCount = tc * 2;
     const rivetInst = new THREE.InstancedMesh(rivetGeo, rivetMat, rivetCount);
+    _trackHazardDisposable(ctx, rivetInst);
     rivetInst.castShadow = false;
     rivetInst.receiveShadow = true;
     let rIdx = 0;
@@ -706,6 +718,7 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     const chainSpanX = Math.max(0.18, w3 * 0.36);
     const totalChainLinks = linksPerChain * 2;
     const chainInst = new THREE.InstancedMesh(chainLinkGeo, chainMat, totalChainLinks);
+    _trackHazardDisposable(ctx, chainInst);
     chainInst.castShadow = true;
     chainInst.receiveShadow = true;
     let cIdx = 0;
@@ -732,6 +745,12 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     for (let t = 0; t < tc; t++) {
       const { node } = ctx._instantiateAsset('spike', () => makeFallbackSpike());
       convertHierarchyToClay(node, { ...CLAY_PRESET_HAZARD, specStrength: 0.44 });
+      node.traverse((obj: any) => {
+        if (obj.isMesh && obj.material) {
+          const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of ms) _trackHazardDisposable(ctx, m);
+        }
+      });
       node.position.copy(to3D(sx + (t + 0.5) * SPIKE_PLAT_PIECE_W, sy, ACTOR_Z));
       spGroup.add(node);
     }
@@ -744,12 +763,13 @@ export function spawnSpikeBlocks(ctx, sbsRaw) {
   for (const sbItem of sbsRaw) {
     const ridx = Math.floor(Number(sbItem.rail_index ?? 0));
     const rail = ctx._rails[ridx];
-    if (!rail) continue;
+    if (!rail && !sbItem.trackId) continue;
 
     const t0 = Number(sbItem.t_offset ?? 0);
     const speed = Number(sbItem.speed ?? 2);
-    const waiting = !rail.closed && rail.endCap === 0;
-    const cpos = railWorldPos(rail, t0);
+    const waiting = rail ? !rail.closed && rail.endCap === 0 : false;
+    const trackPt = sbItem.trackId ? resolveTrackPositionPx(ctx, sbItem.trackId, sbItem.trackOffset ?? 0) : null;
+    const cpos = trackPt ?? (rail ? railWorldPos(rail, t0) : { x: 200, y: 160 });
     const bx = cpos.x - SPIKE_DISPLAY_W * 0.5;
     const by = cpos.y - SPIKE_DISPLAY_H * 0.5;
 
@@ -824,6 +844,11 @@ export function updateSpikeBlocks(ctx, dt, revealX) {
       if (tp) {
         sb.x = tp.x - SPIKE_DISPLAY_W * 0.5;
         sb.y = tp.y - SPIKE_DISPLAY_H * 0.5;
+        if (tp.dropped && sb.y > GAME_H + 128) {
+          sb.active = false;
+          sb.node.visible = false;
+          continue;
+        }
       }
     } else {
       const rail = ctx._rails[sb.railIndex];
@@ -1100,6 +1125,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
       trackId: sItem.trackId,
       trackOffset: sItem.trackOffset,
       initX: sx,
+      initY: sy,
       initDir: Math.floor(Number(sItem.direction ?? 1)) || 1,
       x: sx,
       y: sy,
@@ -1133,6 +1159,11 @@ export function updateCircularSaws(ctx, dt) {
     if (tp) {
       s.x = tp.x - SAW_DISPLAY_W * 0.5;
       s.y = tp.y - SAW_DISPLAY_H * 0.5;
+      if (tp.dropped && s.y > GAME_H + 128) {
+        s.active = false;
+        s.node.visible = false;
+        continue;
+      }
     } else {
       s.x += SAW_PATROL_SPEED * s.direction * dt;
       if (s.x >= s.patrolX1) {
@@ -1399,8 +1430,12 @@ export function resetHazardsInPlace(ctx) {
     sb.fallVy = 0;
     sb.active = true;
     sb.node.visible = true;
-    if (rail) {
-      const cpos = railWorldPos(rail, sb.t);
+    const cpos = sb.trackId
+      ? resolveTrackPositionPx(ctx, sb.trackId, sb.trackOffset ?? 0)
+      : rail
+        ? railWorldPos(rail, sb.t)
+        : null;
+    if (cpos) {
       sb.x = cpos.x - SPIKE_DISPLAY_W * 0.5;
       sb.y = cpos.y - SPIKE_DISPLAY_H * 0.5;
       const pos3 = to3D(cpos.x, cpos.y, HAZARD_Z);
@@ -1411,11 +1446,26 @@ export function resetHazardsInPlace(ctx) {
   }
   for (const s of ctx._circularSaws) {
     s.x = s.initX;
+    if (s.initY !== undefined) s.y = s.initY;
     s.direction = s.initDir;
+    s.active = true;
+    s.node.visible = true;
     const pos3 = to3D(s.x + SAW_DISPLAY_W * 0.5, s.y + SAW_DISPLAY_H * 0.5, SAW_Z);
     s.prevPos3.copy(pos3);
     s.currPos3.copy(pos3);
     s.node.position.copy(pos3);
+  }
+  for (const sr of ctx._spikeRows || []) {
+    if (sr.initX !== undefined) sr.x = sr.initX;
+    if (sr.initY !== undefined) sr.y = sr.initY;
+    if (sr.initPos3) sr.node.position.copy(sr.initPos3);
+  }
+  for (const a of ctx._axeTraps || []) {
+    a.angle = 0;
+    a.prevAngle = 0;
+    a.time = 0;
+    a.node.rotation.z = 0;
+    if (a.smear) a.smear.visible = false;
   }
   for (const f of ctx._flames) {
     f.y = f.startY;

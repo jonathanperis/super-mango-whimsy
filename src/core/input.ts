@@ -105,6 +105,12 @@ export class InputController {
     this._onKeyDown = (e: KeyboardEvent) => {
       // Never hijack or stick browser shortcuts (Cmd/Ctrl/Alt + key)
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typeof HTMLElement !== 'undefined' && e.target instanceof HTMLElement) {
+        const tag = e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) {
+          return;
+        }
+      }
       if (this._isPaused()) return;
       if (this._allGameCodes.has(e.code)) {
         e.preventDefault();
@@ -411,13 +417,23 @@ export class InputController {
         this._setConnectedGamepadName(null);
         return false;
       }
+      let anyConnected = false;
+      let startPressed = false;
+      let firstPad: Gamepad | null = null;
       for (let i = 0; i < pads.length; i++) {
         const gp = pads[i];
         if (!gp || !gp.connected) continue;
-        this._cachedPad = gp;
+        anyConnected = true;
+        if (!firstPad) firstPad = gp;
+        if (gp.buttons?.[9]?.pressed) {
+          startPressed = true;
+          break;
+        }
+      }
+      if (anyConnected && firstPad) {
+        this._cachedPad = firstPad;
         this._gpFrameCached = true;
-        this._setConnectedGamepadName(gp.id?.trim() || 'Controller');
-        const startPressed = Boolean(gp.buttons?.[9]?.pressed);
+        this._setConnectedGamepadName(firstPad.id?.trim() || 'Controller');
         const justPressed = startPressed && !this._gpStartPrev;
         this._gpStartPrev = startPressed;
         if (justPressed) {
@@ -505,17 +521,49 @@ export class InputController {
     }
     try {
       let gp: Gamepad | null = null;
+      let anyConnected = false;
+      let activeName: string | null = null;
       if (this._gpFrameCached) {
         gp = this._cachedPad;
         this._gpFrameCached = false;
+        anyConnected = Boolean(gp?.connected);
+        activeName = gp?.id?.trim() || (anyConnected ? 'Controller' : null);
       } else {
-        gp = this._findFirstConnectedGamepad();
+        const pads = navigator.getGamepads?.();
+        if (pads) {
+          for (let i = 0; i < pads.length; i++) {
+            const cand = pads[i];
+            if (!cand || !cand.connected) continue;
+            if (!anyConnected) {
+              anyConnected = true;
+              activeName = cand.id?.trim() || 'Controller';
+              gp = cand;
+            }
+            const probe: PlayerInput = { left: false, right: false, up: false, down: false, jump: false, run: false };
+            this._evalGamepadState(cand, probe);
+            out.left = out.left || probe.left;
+            out.right = out.right || probe.right;
+            out.up = out.up || probe.up;
+            out.down = out.down || probe.down;
+            out.jump = out.jump || probe.jump;
+            out.run = out.run || probe.run;
+          }
+          if (!anyConnected) {
+            this._setConnectedGamepadName(null);
+            return out;
+          }
+          this._setConnectedGamepadName(activeName);
+          if (out.left || out.right || out.up || out.down || out.jump || out.run) {
+            this._onGameplayActivity?.();
+          }
+          return out;
+        }
       }
       if (!gp || !gp.connected) {
         this._setConnectedGamepadName(null);
         return out;
       }
-      this._setConnectedGamepadName(gp.id?.trim() || 'Controller');
+      this._setConnectedGamepadName(activeName ?? 'Controller');
       this._evalGamepadState(gp, out);
 
       if (out.left || out.right || out.up || out.down || out.jump || out.run) {
@@ -556,45 +604,37 @@ export class InputController {
     const kbdJump = this._isActionKeyHeld('jump') || pendingJump;
     const kbdRun = this._isActionKeyHeld('run') || pendingRun;
 
-    let kbdSuppressed = false;
+    const kbdMask =
+      (kbdLeft ? BIT_LEFT : 0) |
+      (kbdRight ? BIT_RIGHT : 0) |
+      (kbdUp ? BIT_UP : 0) |
+      (kbdDown ? BIT_DOWN : 0) |
+      (kbdJump ? BIT_JUMP : 0) |
+      (kbdRun ? BIT_RUN : 0);
     if (this._kbdLatchMask !== 0) {
-      const kbdMask =
-        (kbdLeft ? BIT_LEFT : 0) |
-        (kbdRight ? BIT_RIGHT : 0) |
-        (kbdUp ? BIT_UP : 0) |
-        (kbdDown ? BIT_DOWN : 0) |
-        (kbdJump ? BIT_JUMP : 0) |
-        (kbdRun ? BIT_RUN : 0);
-      if ((kbdMask & this._kbdLatchMask) !== 0) {
-        kbdSuppressed = true;
-      } else {
-        this._kbdLatchMask = 0;
-      }
+      this._kbdLatchMask &= kbdMask;
     }
+    const effKbdMask = kbdMask & ~this._kbdLatchMask;
 
-    let gpSuppressed = false;
+    const gpMask =
+      (gp.left ? BIT_LEFT : 0) |
+      (gp.right ? BIT_RIGHT : 0) |
+      (gp.up ? BIT_UP : 0) |
+      (gp.down ? BIT_DOWN : 0) |
+      (gp.jump ? BIT_JUMP : 0) |
+      (gp.run ? BIT_RUN : 0);
     if (this._gpLatchMask !== 0) {
-      const gpMask =
-        (gp.left ? BIT_LEFT : 0) |
-        (gp.right ? BIT_RIGHT : 0) |
-        (gp.up ? BIT_UP : 0) |
-        (gp.down ? BIT_DOWN : 0) |
-        (gp.jump ? BIT_JUMP : 0) |
-        (gp.run ? BIT_RUN : 0);
-      if ((gpMask & this._gpLatchMask) !== 0) {
-        gpSuppressed = true;
-      } else {
-        this._gpLatchMask = 0;
-      }
+      this._gpLatchMask &= gpMask;
     }
+    const effGpMask = gpMask & ~this._gpLatchMask;
 
     const out = this._scratchReadInput;
-    out.left = (!kbdSuppressed && kbdLeft) || (!gpSuppressed && gp.left) || (hasTouch && Boolean(touchState.left));
-    out.right = (!kbdSuppressed && kbdRight) || (!gpSuppressed && gp.right) || (hasTouch && Boolean(touchState.right));
-    out.up = (!kbdSuppressed && kbdUp) || (!gpSuppressed && gp.up) || (hasTouch && Boolean(touchState.up));
-    out.down = (!kbdSuppressed && kbdDown) || (!gpSuppressed && gp.down) || (hasTouch && Boolean(touchState.down));
-    out.jump = (!kbdSuppressed && kbdJump) || (!gpSuppressed && gp.jump) || (hasTouch && Boolean(touchState.jump));
-    out.run = (!kbdSuppressed && kbdRun) || (!gpSuppressed && gp.run) || (hasTouch && Boolean(touchState.run));
+    out.left = Boolean((effKbdMask | effGpMask) & BIT_LEFT) || (hasTouch && Boolean(touchState.left));
+    out.right = Boolean((effKbdMask | effGpMask) & BIT_RIGHT) || (hasTouch && Boolean(touchState.right));
+    out.up = Boolean((effKbdMask | effGpMask) & BIT_UP) || (hasTouch && Boolean(touchState.up));
+    out.down = Boolean((effKbdMask | effGpMask) & BIT_DOWN) || (hasTouch && Boolean(touchState.down));
+    out.jump = Boolean((effKbdMask | effGpMask) & BIT_JUMP) || (hasTouch && Boolean(touchState.jump));
+    out.run = Boolean((effKbdMask | effGpMask) & BIT_RUN) || (hasTouch && Boolean(touchState.run));
     return out;
   }
 

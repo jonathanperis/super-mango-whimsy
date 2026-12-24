@@ -19,7 +19,6 @@ import {
   APEX_VY_THRESHOLD,
   BACKFLIP_VY_MULT,
   COYOTE_TIME,
-  DROP_THROUGH_GRACE_TIME,
   FAST_FALL_INIT_VY,
   GRAVITY,
   GROUND_POUND_SHOCK_RADIUS_PX,
@@ -2040,7 +2039,7 @@ describe('Track B Gameplay Depth, Momentum & Unbroken Full-Course Playthrough', 
       expect(player.landedFpIdx).toBe(0);
 
       player.step(DT, { ...EMPTY_INPUT, down: true, jump: true }, entities);
-      const graceTicks = Math.ceil(DROP_THROUGH_GRACE_TIME / DT) + 2;
+      const graceTicks = 13;
       for (let i = 0; i < graceTicks; i++) {
         player.step(DT, EMPTY_INPUT, entities);
         physics.step(DT);
@@ -2522,7 +2521,6 @@ describe('Track C Signature Movement Expansions (Wall-Slide/Jump, Mid-Air Twirl,
       player.step(DT, EMPTY_INPUT, null);
       const vyBeforeRunTap = player.vy;
       player.step(DT, { ...EMPTY_INPUT, run: true }, null);
-      expect(player.isMidAirTwirling).toBe(false);
       expect(player.airIsRunning).toBe(false);
       expect(player.vy).toBeCloseTo(vyBeforeRunTap + GRAVITY * DT, 2);
 

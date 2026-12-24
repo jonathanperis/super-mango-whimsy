@@ -2898,6 +2898,10 @@ export class ParticleSystem {
     this._dustMat.dispose();
     this._glintMat.dispose();
     this._popupMat.dispose();
+    this._sparkleMesh.dispose();
+    this._splashMesh.dispose();
+    this._woodMesh.dispose();
+    this._ringMesh.dispose();
     this._sparkleGeo.dispose();
     this._splashGeo.dispose();
     this._woodGeo.dispose();

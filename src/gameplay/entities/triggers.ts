@@ -49,6 +49,16 @@ export interface SensorZoneRuntimeItem {
   node: THREE.Group;
 }
 
+function findTargetChannelByUid(ctx: any, uid: string): number {
+  for (const fp of ctx._floatPlatforms || []) {
+    if (fp?.uid === uid) return Number(fp.channel ?? 0);
+  }
+  for (const c of ctx._coins || []) {
+    if (c?.uid === uid) return Number(c.channel ?? 0);
+  }
+  return 0;
+}
+
 /**
  * Evaluate effective visibility/solidity combining explicit signal wire overrides
  * and trigger channels (`0` always, `1`/`3` reveal on active, `2`/`4` hide on active).
@@ -64,7 +74,9 @@ export function isEntitySignalVisible(
   const ch = Number(channel ?? 0);
   if (ch === 0) return true;
   const pActive = (ctx._pSwitchTimer ?? 0) > 0;
-  const chActive = Boolean(ctx._activeChannels?.has?.(ch)) || (ch <= 2 && pActive);
+  const chActive =
+    Boolean(ctx._activeChannels?.has?.(ch)) ||
+    (pActive && (Boolean(ctx._pSwitchChannels?.has?.(ch)) || ch <= 2));
   if (ch === 1 || ch === 3) return chActive;
   if (ch === 2 || ch === 4) return !chActive;
   return true;
@@ -74,43 +86,68 @@ export function dispatchSignalFromUid(
   ctx: any,
   fromUid: string | undefined,
   channel?: number,
+  timed = false,
 ): void {
-  const ch = Number(channel ?? 0);
-  if (ch >= 1 && ch <= 4) {
-    if (!ctx._activeChannels) ctx._activeChannels = new Set<number>();
-    ctx._activeChannels.add(ch);
-  }
-  if (!fromUid) return;
-  const wires: SignalWireData[] = ctx._wires || [];
-  if (!ctx._signalOverrides) ctx._signalOverrides = new Map<string, boolean>();
-  for (const w of wires) {
-    if (w.fromUid !== fromUid) continue;
-    if (w.action === 'activate_track') {
-      if (ctx._trackActivated) {
-        if (ctx._trackMap?.has?.(w.toUid)) {
-          ctx._trackActivated.set(w.toUid, true);
-        } else {
-          // Allow wiring to an entity riding a track
-          for (const fp of ctx._floatPlatforms || []) {
-            if (fp.uid === w.toUid && fp.trackId) ctx._trackActivated.set(fp.trackId, true);
-          }
-          for (const s of ctx._circularSaws || []) {
-            if (s.uid === w.toUid && s.trackId) ctx._trackActivated.set(s.trackId, true);
-          }
-          for (const sb of ctx._spikeBlocks || []) {
-            if (sb.uid === w.toUid && sb.trackId) ctx._trackActivated.set(sb.trackId, true);
+  // Resolve wire overrides BEFORE mutating channel sets so `toggle` observes the true pre-signal state.
+  if (fromUid) {
+    const wires: SignalWireData[] = ctx._wires || [];
+    if (!ctx._signalOverrides) ctx._signalOverrides = new Map<string, boolean>();
+    const pendingToggles: Array<{ toUid: string; nextVal: boolean }> = [];
+    for (const w of wires) {
+      if (w.fromUid !== fromUid) continue;
+      if (w.action === 'activate_track') {
+        if (ctx._trackActivated) {
+          if (ctx._trackMap?.has?.(w.toUid)) {
+            ctx._trackActivated.set(w.toUid, true);
+          } else {
+            // Allow wiring to an entity riding a track
+            for (const fp of ctx._floatPlatforms || []) {
+              if (fp.uid === w.toUid && fp.trackId) ctx._trackActivated.set(fp.trackId, true);
+            }
+            for (const s of ctx._circularSaws || []) {
+              if (s.uid === w.toUid && s.trackId) ctx._trackActivated.set(s.trackId, true);
+            }
+            for (const sb of ctx._spikeBlocks || []) {
+              if (sb.uid === w.toUid && sb.trackId) ctx._trackActivated.set(sb.trackId, true);
+            }
           }
         }
+        continue;
       }
-      continue;
+      const prev = ctx._signalOverrides.has(w.toUid) ? Boolean(ctx._signalOverrides.get(w.toUid)) : undefined;
+      if (w.action === 'reveal') {
+        ctx._signalOverrides.set(w.toUid, true);
+      } else if (w.action === 'hide') {
+        ctx._signalOverrides.set(w.toUid, false);
+      } else if (w.action === 'toggle') {
+        const currentVis = prev !== undefined ? prev : isEntitySignalVisible(ctx, undefined, findTargetChannelByUid(ctx, w.toUid));
+        pendingToggles.push({ toUid: w.toUid, nextVal: !currentVis });
+      }
     }
-    const prev = ctx._signalOverrides.has(w.toUid) ? Boolean(ctx._signalOverrides.get(w.toUid)) : undefined;
-    if (w.action === 'reveal') {
-      ctx._signalOverrides.set(w.toUid, true);
-    } else if (w.action === 'hide') {
-      ctx._signalOverrides.set(w.toUid, false);
-    } else if (w.action === 'toggle') {
-      ctx._signalOverrides.set(w.toUid, prev === undefined ? false : !prev);
+    for (let i = 0; i < pendingToggles.length; i++) {
+      ctx._signalOverrides.set(pendingToggles[i].toUid, pendingToggles[i].nextVal);
+    }
+  }
+  const ch = Number(channel ?? 0);
+  if (ch >= 1 && ch <= 4) {
+    if (timed) {
+      if (!ctx._pSwitchChannels) ctx._pSwitchChannels = new Set<number>();
+      ctx._pSwitchChannels.add(ch);
+    } else {
+      if (!ctx._activeChannels) ctx._activeChannels = new Set<number>();
+      ctx._activeChannels.add(ch);
+    }
+  }
+}
+
+export function snapshotTriggersAtCheckpoint(ctx: any): void {
+  if (!ctx._checkpointKeysCollected) {
+    ctx._checkpointKeysCollected = new Set<number>();
+  }
+  const keys = (ctx._keys ?? []) as KeyRuntimeItem[];
+  for (let i = 0; i < keys.length; i++) {
+    if (!keys[i].active) {
+      ctx._checkpointKeysCollected.add(i);
     }
   }
 }
@@ -237,6 +274,8 @@ export function spawnTriggers(
   ctx._wires = Array.isArray(level.wires) ? level.wires : [];
   ctx._signalOverrides = new Map<string, boolean>();
   ctx._activeChannels = new Set<number>();
+  ctx._pSwitchChannels = new Set<number>();
+  ctx._checkpointKeysCollected = new Set<number>();
   ctx._keysCollected = 0;
   ctx._pSwitchTimer = 0;
   ctx._pSwitchDuration = 8;
@@ -265,8 +304,9 @@ export function spawnTriggers(
   const rawSwitches = Array.isArray(level.p_switches) ? level.p_switches : [];
   for (let i = 0; i < rawSwitches.length; i++) {
     const sw = rawSwitches[i];
+    const swY = Number.isFinite(sw.y) ? sw.y : FLOOR_Y - PSWITCH_H;
     const x3 = (sw.x + PSWITCH_W * 0.5) / TILE_SIZE;
-    const y3 = (GAME_H - (Number.isFinite(sw.y) ? sw.y : FLOOR_Y - PSWITCH_H) - PSWITCH_H) / TILE_SIZE;
+    const y3 = (GAME_H - swY - PSWITCH_H) / TILE_SIZE;
     const { group, cap } = makeClayPSwitchMesh(ctx);
     const basePos = new THREE.Vector3(x3, y3, ACTOR_Z + 0.05);
     group.position.copy(basePos);
@@ -275,7 +315,7 @@ export function spawnTriggers(
       uid: sw.uid,
       channel: sw.channel,
       x: sw.x,
-      y: sw.y,
+      y: swY,
       duration: Math.max(2, Math.min(30, Number(sw.duration ?? 8))),
       active: true,
       pressed: false,
@@ -312,21 +352,35 @@ export function spawnTriggers(
   }
 }
 
-export function resetTriggersInPlace(ctx: any): void {
-  ctx._keysCollected = 0;
+export function resetTriggersInPlace(ctx: any, preserveCheckpointKeys = false): void {
   ctx._pSwitchTimer = 0;
   ctx._pSwitchWarnTick = 0;
   ctx._signalOverrides?.clear?.();
   ctx._activeChannels?.clear?.();
+  ctx._pSwitchChannels?.clear?.();
+  if (!preserveCheckpointKeys) {
+    ctx._checkpointKeysCollected?.clear?.();
+  }
+  const savedKeys: Set<number> | undefined = preserveCheckpointKeys ? ctx._checkpointKeysCollected : undefined;
+  let keptCollected = 0;
   for (const s of (ctx._sensors ?? []) as SensorZoneRuntimeItem[]) {
     s.fired = false;
     s.inside = false;
   }
-  for (const k of (ctx._keys ?? []) as KeyRuntimeItem[]) {
-    k.active = true;
-    k.node.visible = true;
-    k.node.position.copy(k.basePos);
+  const keys = (ctx._keys ?? []) as KeyRuntimeItem[];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (savedKeys?.has(i)) {
+      k.active = false;
+      k.node.visible = false;
+      keptCollected += 1;
+    } else {
+      k.active = true;
+      k.node.visible = true;
+      k.node.position.copy(k.basePos);
+    }
   }
+  ctx._keysCollected = keptCollected;
   for (const sw of (ctx._pSwitches ?? []) as PSwitchRuntimeItem[]) {
     sw.active = true;
     sw.pressed = false;
@@ -349,6 +403,7 @@ export function updateTriggers(ctx: any, dt: number, t: number): void {
     }
     if (ctx._pSwitchTimer === 0) {
       ctx._pSwitchWarnTick = 0;
+      ctx._pSwitchChannels?.clear?.();
       for (const sw of (ctx._pSwitches ?? []) as PSwitchRuntimeItem[]) {
         if (sw.pressed) {
           sw.pressed = false;
@@ -401,6 +456,7 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
       const mat = sw.capMesh.material as THREE.MeshStandardMaterial;
       mat.color.setHex(0xfacc15);
       mat.emissiveIntensity = 0.65;
+      dispatchSignalFromUid(ctx, sw.uid, sw.channel, true);
       ctx._pSwitchTimer = sw.duration;
       ctx._pSwitchDuration = sw.duration;
       ctx._pSwitchWarnTick = 0;
@@ -408,7 +464,6 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
       ctx.particles?.emitSparkle?.(p.x, p.y + 0.18, p.z, 16, 0x38bdf8);
       ctx.particles?.emitPopup?.(p.x, p.y + 0.34, p.z, `P-SWITCH ${sw.duration}s!`, '#7dd3fc', 1.06);
       ctx.audio?.playCheckpoint?.(ctx._audioPan?.(p.x) ?? 0);
-      dispatchSignalFromUid(ctx, sw.uid, sw.channel);
       ctx.callbacks?.onPSwitchActivated?.(sw.duration);
     }
   }

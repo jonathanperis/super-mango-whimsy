@@ -243,9 +243,11 @@ export class AudioManager {
   private _failedDecodeKeys = new Set<string>();
   private _decodeQueue: string[] = [];
   private _decodeTimer: ReturnType<typeof setTimeout> | null = null;
+  private _decodeIdleId: number | null = null;
   private _stopMusicTimer: ReturnType<typeof setTimeout> | null = null;
   private _pendingStopNodes: AudioBufferSourceNode[] = [];
   private _decodeScheduled = false;
+  private _initialDecodeTriggered = false;
   private _preloadStarted = false;
   private _disposed = false;
 
@@ -351,7 +353,8 @@ export class AudioManager {
   }
 
   setMasterVolume(v: number): number {
-    this._masterVolume = clamp(Number(v) || 0, 0, 1);
+    const n = Number(v);
+    this._masterVolume = clamp(Number.isFinite(n) ? n : this._masterVolume, 0, 1);
     if (this._master && this._ctx && !this._muted) {
       this._master.gain.setTargetAtTime(this._masterVolume, this._ctx.currentTime, 0.02);
     }
@@ -360,7 +363,8 @@ export class AudioManager {
   }
 
   setMusicVolume(v: number): number {
-    this._musicVolume = clamp(Number(v) || 0, 0, 1);
+    const n = Number(v);
+    this._musicVolume = clamp(Number.isFinite(n) ? n : this._musicVolume, 0, 1);
     if (this._musicBus && this._ctx) {
       this._musicBus.gain.setTargetAtTime(this._musicVolume, this._ctx.currentTime, 0.03);
     }
@@ -369,7 +373,8 @@ export class AudioManager {
   }
 
   setSfxVolume(v: number): number {
-    this._sfxVolume = clamp(Number(v) || 0, 0, 1);
+    const n = Number(v);
+    this._sfxVolume = clamp(Number.isFinite(n) ? n : this._sfxVolume, 0, 1);
     if (this._sfxBus && this._ctx) {
       this._sfxBus.gain.setTargetAtTime(this._sfxVolume, this._ctx.currentTime, 0.02);
     }
@@ -378,9 +383,10 @@ export class AudioManager {
   }
 
   setAmbienceVolume(v: number): number {
-    this._ambienceVolume = clamp(Number(v) || 0, 0, 1);
+    const n = Number(v);
+    this._ambienceVolume = clamp(Number.isFinite(n) ? n : this._ambienceVolume, 0, 1);
     if (this._ambienceBus && this._ctx) {
-      this._ambienceBus.gain.setTargetAtTime(this._ambienceVolume, this._ctx.currentTime, 0.03);
+      this._ambienceBus.gain.setTargetAtTime(this._paused ? this._ambienceVolume * 0.35 : this._ambienceVolume, this._ctx.currentTime, 0.03);
     }
     this._persist();
     return this._ambienceVolume;
@@ -726,6 +732,15 @@ export class AudioManager {
 
   unlock(): AudioContext | null {
     if (this._disposed || typeof window === 'undefined') return null;
+    if (
+      this._gestureUnlocked &&
+      this._ctx &&
+      this._ctx.state === 'running' &&
+      !this._hiddenSuspended &&
+      (this._muted || this._initialDecodeTriggered)
+    ) {
+      return this._ctx;
+    }
     const userAct = getUserActivation();
     if (!this._gestureUnlocked && userAct && !userAct.isActive && !userAct.hasBeenActive) {
       return null;
@@ -827,7 +842,8 @@ export class AudioManager {
       this._ctx.resume().catch(() => {});
     }
 
-    if (!this._muted) {
+    if (!this._muted && !this._initialDecodeTriggered) {
+      this._initialDecodeTriggered = true;
       this.preload();
       this._decodeAllAvailable();
     }
@@ -893,6 +909,11 @@ export class AudioManager {
     if (!stems.every((k) => this._buffers.has(k))) return;
     const ctx = this._ctx;
     const now = ctx.currentTime;
+    if (this._stopMusicTimer !== null) {
+      clearTimeout(this._stopMusicTimer);
+      this._stopMusicTimer = null;
+      this._flushPendingStopNodes();
+    }
     const prev = [...this._bgmSources.values()];
     this._bgmSources.clear();
     for (const s of prev) {
@@ -903,7 +924,7 @@ export class AudioManager {
       }
       this._pendingStopNodes.push(s);
     }
-    if (prev.length > 0 && this._stopMusicTimer === null) {
+    if (this._pendingStopNodes.length > 0 && this._stopMusicTimer === null) {
       this._stopMusicTimer = setTimeout(() => {
         this._flushPendingStopNodes();
       }, 260);
@@ -951,7 +972,10 @@ export class AudioManager {
     src.connect(this._ambienceBus);
     this._ambienceBus.gain.cancelScheduledValues(now);
     this._ambienceBus.gain.setValueAtTime(0.0001, now);
-    this._ambienceBus.gain.linearRampToValueAtTime(this._ambienceVolume, now + 0.65);
+    this._ambienceBus.gain.linearRampToValueAtTime(
+      this._paused ? this._ambienceVolume * 0.35 : this._ambienceVolume,
+      now + 0.65,
+    );
     src.start(now);
     this._ambSource = src;
     this._activeAmbStem = stemKey;
@@ -1019,10 +1043,15 @@ export class AudioManager {
           if (this._gestureUnlocked && this._ctx && this._ctx.state !== 'closed') {
             this._enqueueDecode(key, LOOP_KEYS.has(key));
           }
+        } else {
+          this._fetchPromises.delete(key);
         }
         return ab;
       })
-      .catch(() => null);
+      .catch(() => {
+        this._fetchPromises.delete(key);
+        return null;
+      });
 
     this._fetchPromises.set(key, p);
     return p;
@@ -1089,13 +1118,14 @@ export class AudioManager {
     const run = () => {
       this._decodeScheduled = false;
       this._decodeTimer = null;
+      this._decodeIdleId = null;
       this._pumpDecodeQueue();
     };
 
     if (delayMs > 0) {
       this._decodeTimer = setTimeout(run, delayMs);
     } else if (typeof window !== 'undefined' && typeof (window as any).requestIdleCallback === 'function') {
-      (window as any).requestIdleCallback(run, { timeout: 36 });
+      this._decodeIdleId = (window as any).requestIdleCallback(run, { timeout: 36 });
     } else {
       this._decodeTimer = setTimeout(run, 16);
     }
@@ -1163,6 +1193,7 @@ export class AudioManager {
           if (audioBuf && !this._disposed) {
             this._buffers.set(key, audioBuf);
             this._bufferFormat.set(key, ext);
+            this._rawCache.delete(key);
             if (LOOP_KEYS.has(key)) this._onLoopBufferReady(key);
           } else if (!this._disposed) {
             this._failedDecodeKeys.add(key);
@@ -1172,6 +1203,9 @@ export class AudioManager {
         .catch(() => {
           if (!this._disposed) this._failedDecodeKeys.add(key);
           return null;
+        })
+        .finally(() => {
+          this._decodePromises.delete(key);
         });
     };
 
@@ -1191,6 +1225,8 @@ export class AudioManager {
           if (this._disposed) return null;
           this._buffers.set(key, audioBuf);
           this._bufferFormat.set(key, rawFmt);
+          this._rawCache.delete(key);
+          this._decodePromises.delete(key);
           if (LOOP_KEYS.has(key)) {
             this._onLoopBufferReady(key);
           }
@@ -1248,6 +1284,15 @@ export class AudioManager {
 
   private _handleGesture(): void {
     if (this._disposed) return;
+    if (
+      this._gestureUnlocked &&
+      this._ctx &&
+      this._ctx.state === 'running' &&
+      !this._hiddenSuspended &&
+      (this._muted || !this._autoMusic || this._musicWanted)
+    ) {
+      return;
+    }
     const ctx = this.unlock();
     if (ctx && !this._muted && this._autoMusic && !this._musicWanted) {
       this.startMusic();
@@ -1261,6 +1306,15 @@ export class AudioManager {
     if (this._bindMuteKeyFlag && !ev.repeat && (ev.key === 'm' || ev.key === 'M')) {
       this._gestureUnlocked = true;
       this.toggleMute();
+      return;
+    }
+    if (
+      this._gestureUnlocked &&
+      this._ctx &&
+      this._ctx.state === 'running' &&
+      !this._hiddenSuspended &&
+      (this._muted || !this._autoMusic || this._musicWanted)
+    ) {
       return;
     }
     const ctx = this.unlock();
@@ -1408,6 +1462,8 @@ export class AudioManager {
     for (const node of nodes) {
       try {
         node.stop();
+      } catch {}
+      try {
         node.disconnect();
       } catch {}
     }
@@ -1548,7 +1604,7 @@ export class AudioManager {
     this._sawTargetIntensity = level;
     this._sawTargetPan = p;
 
-    if (!this._gestureUnlocked || this._muted || this._disposed || this._hiddenSuspended) {
+    if (!this._gestureUnlocked || this._muted || this._disposed || this._hiddenSuspended || this._paused) {
       this._silenceSaw(0.04);
       return;
     }
@@ -2094,7 +2150,11 @@ export class AudioManager {
   playStep(surface: string = 'grass', pan = 0): void {
     if (!this._gestureUnlocked || !this._allowTrigger('step', 55)) return;
     const resolvedKey: SurfaceMaterialId =
-      surface === 'bridge' ? 'wood' : surface in SURFACE_AUDIO_PROFILE ? (surface as SurfaceMaterialId) : 'grass';
+      surface === 'bridge'
+        ? 'wood'
+        : Object.prototype.hasOwnProperty.call(SURFACE_AUDIO_PROFILE, surface)
+          ? (surface as SurfaceMaterialId)
+          : 'grass';
     const prof = SURFACE_AUDIO_PROFILE[resolvedKey];
     const isWood = prof.step === 'mango_step_wood';
     if (
@@ -2123,7 +2183,11 @@ export class AudioManager {
   playLand(surface: string = 'grass', pan = 0): void {
     if (!this._gestureUnlocked || !this._allowTrigger('land', 55)) return;
     const resolvedKey: SurfaceMaterialId =
-      surface === 'bridge' ? 'wood' : surface in SURFACE_AUDIO_PROFILE ? (surface as SurfaceMaterialId) : 'grass';
+      surface === 'bridge'
+        ? 'wood'
+        : Object.prototype.hasOwnProperty.call(SURFACE_AUDIO_PROFILE, surface)
+          ? (surface as SurfaceMaterialId)
+          : 'grass';
     const prof = SURFACE_AUDIO_PROFILE[resolvedKey];
     const isWood = prof.land === 'mango_land_wood';
     if (
@@ -2764,10 +2828,15 @@ export class AudioManager {
       clearTimeout(this._decodeTimer);
       this._decodeTimer = null;
     }
+    if (this._decodeIdleId !== null && typeof window !== 'undefined' && typeof (window as any).cancelIdleCallback === 'function') {
+      (window as any).cancelIdleCallback(this._decodeIdleId);
+      this._decodeIdleId = null;
+    }
     if (this._stopMusicTimer !== null) {
       clearTimeout(this._stopMusicTimer);
       this._stopMusicTimer = null;
     }
+    this._initialDecodeTriggered = false;
     this._decodeScheduled = false;
     this._decodeQueue.length = 0;
     this.stopMusic();

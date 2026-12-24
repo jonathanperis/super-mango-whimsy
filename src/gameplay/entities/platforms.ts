@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { recordParentDelta, resolveTrackPositionPx } from './tracks';
-import { isEntitySignalVisible } from './triggers';
+import { isEntitySignalVisible, snapshotTriggersAtCheckpoint } from './triggers';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   TILE_SIZE,
@@ -1238,15 +1238,33 @@ export function spawnBridges(ctx, bridgesRaw) {
 
   const postGltf = ctx._assets?.bridge_post;
   const postIsFallback = !(postGltf && postGltf.scene);
-  const postSubs = _extractSubMeshes(postIsFallback ? makeFallbackPost() : postGltf.scene);
-  if (!postIsFallback) {
+  const postRoot = postIsFallback ? makeFallbackPost() : postGltf.scene;
+  const postSubs = _extractSubMeshes(postRoot);
+  if (postIsFallback) {
+    postRoot.traverse((obj: any) => {
+      if (obj.isMesh) {
+        if (obj.geometry) ctx._levelDisposables?.push(obj.geometry);
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of mats) if (m) ctx._levelDisposables?.push(m);
+      }
+    });
+  } else {
     bindHeroAtlasToSubMeshes(postSubs, heroAtlas?.albedo, heroAtlas?.normal, bridgePal.post, ctx);
   }
 
   const plankGltf = ctx._assets?.bridge_plank;
   const plankIsFallback = !(plankGltf && plankGltf.scene);
-  const plankSubs = _extractSubMeshes(plankIsFallback ? makeFallbackPlank() : plankGltf.scene);
-  if (!plankIsFallback) {
+  const plankRoot = plankIsFallback ? makeFallbackPlank() : plankGltf.scene;
+  const plankSubs = _extractSubMeshes(plankRoot);
+  if (plankIsFallback) {
+    plankRoot.traverse((obj: any) => {
+      if (obj.isMesh) {
+        if (obj.geometry) ctx._levelDisposables?.push(obj.geometry);
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of mats) if (m) ctx._levelDisposables?.push(m);
+      }
+    });
+  } else {
     bindHeroAtlasToSubMeshes(plankSubs, heroAtlas?.albedo, heroAtlas?.normal, bridgePal.plank, ctx);
   }
 
@@ -1857,7 +1875,13 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     const tOffset = Number(fpItem.t_offset ?? 0);
     const speed = Number(fpItem.speed ?? 0);
 
-    if (mode === 'RAIL' && railIndex >= 0 && railIndex < ctx._rails.length) {
+    if (fpItem.trackId) {
+      const tp = resolveTrackPositionPx(ctx, fpItem.trackId, fpItem.trackOffset ?? 0);
+      if (tp) {
+        xPx = tp.x - wPx * 0.5;
+        yPx = tp.y - hPx * 0.5;
+      }
+    } else if (mode === 'RAIL' && railIndex >= 0 && railIndex < ctx._rails.length) {
       const cpos = railWorldPos(ctx._rails[railIndex], tOffset);
       xPx = cpos.x - wPx * 0.5;
       yPx = cpos.y - hPx * 0.5;
@@ -2212,11 +2236,13 @@ export function resetFloatPlatformsInPlace(ctx) {
     fp.respawnFade = 0;
     fp.crumbleDustTimer = 0;
     if (fp.crumbleTrimMat) fp.crumbleTrimMat.emissiveIntensity = 0;
-    const initSolid = fp.channel !== 1;
+    const initSolid = fp.channel !== 1 && fp.channel !== 3;
     fp.pSwitchSolid = initSolid;
     fp.node.visible = initSolid;
     const pos3 = to3D(fp.x + fp.w * 0.5, fp.y, FLOAT_Z);
     fp.node.position.copy(pos3);
+    fp.prevPos3?.copy(pos3);
+    fp.currPos3?.copy(pos3);
     fp.node.rotation.set(0, 0, 0);
     const fpHy = fp.colliderHy ?? (fp.h / TILE_SIZE) * 0.5;
     ctx.physics?.setKinematicBoxPos(fp.colliderId, pos3.x, pos3.y - fpHy, 0.0);
@@ -2249,7 +2275,9 @@ export function updateFloatPlatforms(ctx, dt, player) {
           fp.prevX = fp.initX;
           fp.prevY = fp.initY;
           fp.respawnFade = 0.001;
-          fp.node.visible = true;
+          const wantSolid = isEntitySignalVisible(ctx, fp.uid, fp.channel);
+          fp.pSwitchSolid = wantSolid;
+          fp.node.visible = wantSolid;
           fp.node.rotation.set(0, 0, 0);
           fp.node.scale.setScalar(0.2);
           const pos3 = to3DInto(fp.x + fp.w * 0.5, fp.y, FLOAT_Z, _tmpPos3);
@@ -2258,8 +2286,8 @@ export function updateFloatPlatforms(ctx, dt, player) {
           fp.currPos3?.copy(pos3);
           const fpHy = fp.colliderHy ?? (fp.h / TILE_SIZE) * 0.5;
           ctx.physics?.setKinematicBoxPos(fp.colliderId, pos3.x, pos3.y - fpHy, 0.0);
-          ctx.physics?.setColliderEnabled(fp.colliderId, true);
-          ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, true);
+          ctx.physics?.setColliderEnabled(fp.colliderId, wantSolid);
+          ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, wantSolid);
           if (isNearVisual(ctx, pos3.x, 12.0)) {
             ctx.particles?.emitSparkle?.(pos3.x, pos3.y, FLOAT_Z, 8, 0xffe48a);
             ctx.particles?.emitGlint?.(pos3.x, pos3.y + 0.08, FLOAT_Z + 0.06, 0xfff2b0, 0.28);
@@ -2309,6 +2337,13 @@ export function updateFloatPlatforms(ctx, dt, player) {
     if (trackPt) {
       fp.x = trackPt.x - fp.w * 0.5;
       fp.y = trackPt.y - fp.h * 0.5;
+      if (trackPt.dropped && fp.y > GAME_H + 128) {
+        fp.active = false;
+        fp.node.visible = false;
+        ctx.physics?.setColliderEnabled?.(fp.colliderId, false);
+        ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, false);
+        continue;
+      }
     } else if (fp.mode === 'CRUMBLE') {
       // Smooth elastic shimmer pop-in when regenerating
       if (fp.respawnFade > 0) {
@@ -2543,11 +2578,11 @@ export function updateFloatPlatforms(ctx, dt, player) {
       }
     }
 
-    if (landedIdx === i && player) {
+    if (landedIdx === i && player && fp.pSwitchSolid !== false) {
       const dx = fp.x - fp.prevX;
       const dy = fp.y - fp.prevY;
       if (Math.abs(dx) > 0.0001 || Math.abs(dy) > 0.0001) {
-        player.carryBy(dx, dy);
+        player.carryBy(dx, dy, fp.colliderId || undefined);
       }
     }
     recordParentDelta(ctx, fp.uid, fp.prevX, fp.prevY, fp.x, fp.y);
@@ -2702,14 +2737,18 @@ export function spawnBouncepads(ctx, level) {
       const bpPos = to3D(px + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5, FLOOR_Y, ACTOR_Z);
       const bpGroundY = ctx.physics?.raycastGroundY?.(bpPos.x, bpPos.y + 3.0, ACTOR_Z);
       if (typeof bpGroundY === 'number') bpPos.y = bpGroundY;
+      const bpSurfaceY = typeof bpGroundY === 'number' ? GAME_H - bpGroundY * TILE_SIZE : FLOOR_Y;
       node.position.copy(bpPos);
       ctx.group.add(node);
 
       ctx._bouncepads.push({
         uid: pItem.uid,
         parentUid: pItem.parentUid,
+        initX: px,
+        initY: bpSurfaceY - BOUNCEPAD_SRC_H,
+        initPos3: bpPos.clone(),
         x: px,
-        y: FLOOR_Y - BOUNCEPAD_SRC_H,
+        y: bpSurfaceY - BOUNCEPAD_SRC_H,
         launchVy,
         tier,
         bounceTimer: 0,
@@ -2742,7 +2781,8 @@ export function triggerBouncepad(ctx, padIndex) {
   const ringHex =
     bp.tier === 'small' ? padPal.ringSmall : bp.tier === 'high' ? padPal.ringHigh : padPal.ringMedium;
   const maxR = bp.tier === 'high' ? 0.88 : bp.tier === 'medium' ? 0.74 : 0.62;
-  const pos3 = to3D(bp.x + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5, FLOOR_Y - 12, ACTOR_Z);
+  const bpSurfaceY = (typeof bp.y === 'number' ? bp.y : FLOOR_Y - BOUNCEPAD_SRC_H) + BOUNCEPAD_SRC_H;
+  const pos3 = to3D(bp.x + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5, bpSurfaceY - 12, ACTOR_Z);
   ctx.particles?.emitShockwave(pos3.x, pos3.y - 0.14, pos3.z, ringHex, maxR);
   ctx.particles?.emitSparkle(pos3.x, pos3.y, pos3.z, 8, 0xfff08a);
 }
@@ -2871,6 +2911,7 @@ export function spawnCheckpoints(ctx, level, activatedSet = new Set()) {
     const pos3 = to3D(sp.x, sp.y, ACTOR_Z - 0.14);
     const cpGroundY = ctx.physics?.raycastGroundY?.(pos3.x, pos3.y + 3.0, pos3.z);
     if (typeof cpGroundY === 'number') pos3.y = cpGroundY;
+    const cpSurfaceY = typeof cpGroundY === 'number' ? GAME_H - cpGroundY * TILE_SIZE : sp.y;
     node.position.copy(pos3);
     ctx.group.add(node);
 
@@ -2898,7 +2939,7 @@ export function spawnCheckpoints(ctx, level, activatedSet = new Set()) {
     const cpObj = {
       index: i,
       x: sp.x,
-      y: sp.y,
+      y: cpSurfaceY,
       activated,
       raiseTimer: activated ? 1 : 0,
       flutterPhase: i * 1.4,
@@ -3015,6 +3056,7 @@ export function checkCheckpoints(ctx, player) {
         cp.raiseAction.play();
       }
       ctx._activeCheckpoint = { x: cp.x - 16, y: cp.y };
+      snapshotTriggersAtCheckpoint(ctx);
       ctx.particles?.emitCheckpointBurst(cp.pos3.x, cp.pos3.y, ACTOR_Z);
       ctx.particles?.emitPopup(cp.pos3.x, cp.pos3.y + 0.85, ACTOR_Z, 'CHECKPOINT!', '#6cff9a', 1.12);
       ctx.audio?.playCheckpoint?.(ctx._audioPan(cp.pos3.x));

@@ -18,6 +18,7 @@ import {
   findAction,
   isNearVisual,
   WATER_ACTOR_Z,
+  cloneMaterialsUnique,
   convertHierarchyToClay,
   CLAY_PRESET_ENEMY,
 } from './platforms';
@@ -243,6 +244,10 @@ export function spawnSpiders(ctx, spidersRaw) {
       trackId: sItem.trackId,
       trackOffset: sItem.trackOffset,
       initX: sx,
+      initGroundY: groundY,
+      initPatrolX0: p0,
+      initPatrolX1: p1,
+      initPos3: pos3.clone(),
       initVx: svx,
       x: sx,
       groundY,
@@ -499,8 +504,10 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
     const initYaw = svx > 0 ? Math.PI - 0.52 : 0.52;
     const pos3 = to3D(sx + SPIDER_ART_X + SPIDER_ART_W * 0.5, FLOOR_Y, ACTOR_Z);
     const hitGroundY = ctx.physics?.raycastGroundY?.(pos3.x, pos3.y + 2.5, ACTOR_Z);
+    let groundY = FLOOR_Y;
     if (typeof hitGroundY === 'number') {
       pos3.y = hitGroundY;
+      groundY = GAME_H - hitGroundY * TILE_SIZE;
     }
     node.position.copy(pos3);
     node.rotation.y = initYaw;
@@ -509,10 +516,19 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
     const shadow = _makeSpiderShadow(ctx);
     placeShadow(shadow, pos3.x, pos3.y, ACTOR_Z);
 
+    const jp0 = Number(sItem.patrol_x0 ?? sx - 80);
+    const jp1 = Number(sItem.patrol_x1 ?? sx + 80);
     ctx._jumpingSpiders.push({
+      uid: sItem.uid,
+      parentUid: sItem.parentUid,
       initX: sx,
+      initGroundY: groundY,
+      initPatrolX0: jp0,
+      initPatrolX1: jp1,
+      initPos3: pos3.clone(),
       initVx: svx,
       x: sx,
+      groundY,
       y: 0,
       vx: svx,
       vy: 0,
@@ -521,8 +537,8 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
       leapCooldown: 0,
       hopTimer: 0.85,
       isGapLeap: false,
-      patrolX0: Number(sItem.patrol_x0 ?? sx - 80),
-      patrolX1: Number(sItem.patrol_x1 ?? sx + 80),
+      patrolX0: jp0,
+      patrolX1: jp1,
       phase: 0,
       yaw: initYaw,
       currentClip: 'walk',
@@ -573,6 +589,7 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
 
     // 0.18s anticipation crouch telegraph right before leaping over gaps, bouncepads, or lively patrol hops!
     const centerOff = SPIDER_ART_X + SPIDER_ART_W * 0.5;
+    const jsGroundY = s.groundY ?? FLOOR_Y;
     if (s.leapCooldown > 0) s.leapCooldown = Math.max(0, s.leapCooldown - dt);
     if ((s.landSquashTimer ?? 0) > 0) s.landSquashTimer = Math.max(0, s.landSquashTimer - dt);
     if ((s.turnTimer ?? 0) > 0) {
@@ -584,7 +601,7 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
         s.vy = s.isGapLeap ? -245 : -215;
         onG = false;
         const jx3 = (sx + centerOff) / TILE_SIZE;
-        ctx.particles?.emitDust(jx3, (GAME_H - FLOOR_Y) / TILE_SIZE, ACTOR_Z, 3, 0.58);
+        ctx.particles?.emitDust(jx3, (GAME_H - jsGroundY) / TILE_SIZE, ACTOR_Z, 3, 0.58);
         if (ctx._isNearCamera(jx3)) {
           ctx.audio?.playSpiderHop(ctx._audioPan(jx3));
         }
@@ -680,13 +697,13 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
           const nearPlayer =
             player !== null &&
             Math.abs(artCenter - playerCx) < 120 &&
-            Math.abs(FLOOR_Y - playerFeetY) < 96;
+            Math.abs(jsGroundY - playerFeetY) < 96;
           s.hopTimer -= dt * (nearPlayer ? 2.2 : 1.0);
           if (s.hopTimer <= 0) {
             s.isGapLeap = false;
             s.telegraphTimer = 0.18;
             s.hopTimer = ctx._randRange ? ctx._randRange(0.95, 1.45) : 1.15;
-            ctx.particles?.emitDust?.((sx + centerOff) / TILE_SIZE, (GAME_H - FLOOR_Y) / TILE_SIZE, ACTOR_Z, 2, 0.42);
+            ctx.particles?.emitDust?.((sx + centerOff) / TILE_SIZE, (GAME_H - jsGroundY) / TILE_SIZE, ACTOR_Z, 2, 0.42);
           }
         }
       }
@@ -702,7 +719,7 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
         s.leapCooldown = 0.32;
         s.landSquashTimer = 0.18;
         const lx3 = (sx + centerOff) / TILE_SIZE;
-        ctx.particles?.emitDust(lx3, (GAME_H - FLOOR_Y) / TILE_SIZE, ACTOR_Z, 3, 0.52);
+        ctx.particles?.emitDust(lx3, (GAME_H - jsGroundY) / TILE_SIZE, ACTOR_Z, 3, 0.52);
       }
     }
 
@@ -740,10 +757,10 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
     const targetYaw = (svx > 0 ? Math.PI - 0.52 : 0.52) + teleBias;
     s.yaw = lerpAngle(s.yaw, targetYaw, Math.min(1, dt * 14));
 
-    to3DInto(sx + centerOff, FLOOR_Y + s.y, ACTOR_Z, s.currPos3);
+    to3DInto(sx + centerOff, jsGroundY + s.y, ACTOR_Z, s.currPos3);
     s.node.position.copy(s.currPos3);
     s.node.rotation.y = s.yaw;
-    placeShadow(s.shadow, s.currPos3.x, (GAME_H - FLOOR_Y) / TILE_SIZE, s.currPos3.z, -s.y);
+    placeShadow(s.shadow, s.currPos3.x, (GAME_H - jsGroundY) / TILE_SIZE, s.currPos3.z, -s.y);
 
     // Telegraph warning eye-glint pop + expressive hop crouch -> mid-air stretch -> landing squash
     if (s.eyeGlint) {
@@ -992,23 +1009,27 @@ export function spawnFish(ctx, fishRaw, isFaster) {
     bevelSpec: 0.18,
   };
   if (fishRaw.length > 0) {
+    const finGlowMatKey = isFaster ? '_fasterFishFinGlowMat' : '_fishFinGlowMat';
     if (!ctx._fishFinGlowGeo) {
       ctx._fishFinGlowGeo = new THREE.OctahedronGeometry(0.055, 0);
       ctx._fishFinGlowGeo.scale(1.6, 0.9, 0.35);
-      ctx._fishFinGlowMat = new THREE.MeshBasicMaterial({
+      _trackDisposable(ctx, ctx._fishFinGlowGeo);
+    }
+    if (!ctx[finGlowMatKey]) {
+      ctx[finGlowMatKey] = new THREE.MeshBasicMaterial({
         color: rimColHex,
         transparent: true,
         opacity: isLava ? 0.52 : 0.38,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      _trackDisposable(ctx, ctx._fishFinGlowGeo);
-      _trackDisposable(ctx, ctx._fishFinGlowMat);
-    } else if (ctx._fishFinGlowMat) {
-      ctx._fishFinGlowMat.color.setHex(rimColHex);
-      ctx._fishFinGlowMat.opacity = isLava ? 0.52 : 0.38;
+      _trackDisposable(ctx, ctx[finGlowMatKey]);
+    } else {
+      ctx[finGlowMatKey].color.setHex(rimColHex);
+      ctx[finGlowMatKey].opacity = isLava ? 0.52 : 0.38;
     }
   }
+  const activeFinGlowMat = isFaster ? ctx._fasterFishFinGlowMat : ctx._fishFinGlowMat;
   const targetArr = isFaster ? ctx._fasterFish : ctx._fish;
   const waterY = fishSwimY();
   if (!ctx._fishUsedGaps) ctx._fishUsedGaps = new Set<number>();
@@ -1021,11 +1042,13 @@ export function spawnFish(ctx, fishRaw, isFaster) {
     );
     const node = inst.node;
     if (isLava) {
-      // Shift fish body albedo smoothly toward molten orange-gold lava fish palette!
+      // Clone materials so shared AssetVault fish.glb prototype materials are NEVER mutated across biomes!
+      cloneMaterialsUnique(node);
       node.traverse?.((c: any) => {
         if (!c?.isMesh || !c.material) return;
         const mats = Array.isArray(c.material) ? c.material : [c.material];
         for (const m of mats) {
+          _trackDisposable(ctx, m);
           if (m?.color?.setHex) m.color.setHex(isFaster ? 0xffc65c : 0xff8234);
           if (m?.emissive?.setHex) {
             m.emissive.setHex(0xff420c);
@@ -1035,11 +1058,11 @@ export function spawnFish(ctx, fishRaw, isFaster) {
       });
     }
     _styleEnemyNode(ctx, node, fishClayOpts, assetKey);
-    if (ctx._fishFinGlowGeo && ctx._fishFinGlowMat) {
+    if (ctx._fishFinGlowGeo && activeFinGlowMat) {
       for (const finName of ['FinL', 'FinR', 'TailTip']) {
         const finHost = node.getObjectByName?.(finName);
         if (finHost) {
-          const glow = new THREE.Mesh(ctx._fishFinGlowGeo, ctx._fishFinGlowMat);
+          const glow = new THREE.Mesh(ctx._fishFinGlowGeo, activeFinGlowMat);
           glow.name = `${finName}AquaGlow`;
           glow.userData.excludeFromAO = true;
           finHost.add(glow);
@@ -1388,12 +1411,21 @@ export function updateFish(ctx, arr, isFaster, dt) {
 export function resetEnemiesInPlace(ctx) {
   for (const s of ctx._spiders) {
     s.x = s.initX;
+    if (s.initGroundY !== undefined) s.groundY = s.initGroundY;
+    if (s.initPatrolX0 !== undefined) s.patrolX0 = s.initPatrolX0;
+    if (s.initPatrolX1 !== undefined) s.patrolX1 = s.initPatrolX1;
     s.vx = s.initVx;
     s.turnTimer = 0;
     s.alive = true;
     s.defeatTimer = 0;
     s.node.visible = true;
     s.node.scale.set(1, 1, 1);
+    if (s.initPos3) {
+      s.prevPos3?.copy(s.initPos3);
+      s.currPos3?.copy(s.initPos3);
+      s.node.position.copy(s.initPos3);
+      placeShadow(s.shadow, s.initPos3.x, s.initPos3.y, ACTOR_Z);
+    }
     s.shadow.visible = true;
     if (s.walkAction) {
       s.mixer?.stopAllAction();
@@ -1402,6 +1434,9 @@ export function resetEnemiesInPlace(ctx) {
   }
   for (const s of ctx._jumpingSpiders) {
     s.x = s.initX;
+    if (s.initGroundY !== undefined) s.groundY = s.initGroundY;
+    if (s.initPatrolX0 !== undefined) s.patrolX0 = s.initPatrolX0;
+    if (s.initPatrolX1 !== undefined) s.patrolX1 = s.initPatrolX1;
     s.y = 0;
     s.vx = s.initVx;
     s.vy = 0;
@@ -1417,6 +1452,12 @@ export function resetEnemiesInPlace(ctx) {
     s.currentClip = 'walk';
     s.node.visible = true;
     s.node.scale.set(1, 1, 1);
+    if (s.initPos3) {
+      s.prevPos3?.copy(s.initPos3);
+      s.currPos3?.copy(s.initPos3);
+      s.node.position.copy(s.initPos3);
+      placeShadow(s.shadow, s.initPos3.x, s.initPos3.y, ACTOR_Z);
+    }
     if (s.eyeGlint) s.eyeGlint.visible = false;
     s.shadow.visible = true;
     if (s.walkAction) {
@@ -1426,12 +1467,17 @@ export function resetEnemiesInPlace(ctx) {
   }
   for (const b of [...ctx._birds, ...ctx._fasterBirds]) {
     b.x = b.initX;
+    b.y = b.baseY;
     b.vx = b.initVx;
     b.alive = true;
     b.defeatTimer = 0;
     b.defeatVy = 0;
     b.node.visible = true;
     b.node.scale.set(1, 1, 1);
+    const bPos = to3D(b.x + 15, b.y + 12, ACTOR_Z);
+    b.prevPos3?.copy(bPos);
+    b.currPos3?.copy(bPos);
+    b.node.position.copy(bPos);
     if (b.flyAction) {
       b.mixer?.stopAllAction();
       b.flyAction.reset().play();
@@ -1448,6 +1494,10 @@ export function resetEnemiesInPlace(ctx) {
     f.splashedIn = false;
     f.telegraphSent = false;
     f.apexFlipped = false;
+    const fPos = to3D(f.x + FISH_RENDER_W * 0.5, f.y + 11, WATER_ACTOR_Z);
+    f.prevPos3?.copy(fPos);
+    f.currPos3?.copy(fPos);
+    f.node.position.copy(fPos);
     f.node.visible = false;
   }
 }
@@ -1526,7 +1576,7 @@ export function testEnemyCollisions(ctx, player, phit) {
       const js = ctx._jumpingSpiders[i];
       if (!js.alive) continue;
       _tmpEnemyBox.x = js.x + SPIDER_ART_X;
-      _tmpEnemyBox.y = FLOOR_Y - SPIDER_ART_H + js.y;
+      _tmpEnemyBox.y = (js.groundY ?? FLOOR_Y) - SPIDER_ART_H + js.y;
       _tmpEnemyBox.w = SPIDER_ART_W;
       _tmpEnemyBox.h = SPIDER_ART_H;
       _tmpStompBox.x = _tmpEnemyBox.x - 5;

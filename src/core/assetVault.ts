@@ -135,7 +135,7 @@ export class AssetVault {
         if (next.refs <= 0 && next.value?.scene) {
           disposeObjectSubtree(next.value.scene, this._collectProtectedTextures());
           next.value = null;
-          this._gltfs.delete(url);
+          if (this._gltfs.get(url) === next) this._gltfs.delete(url);
           return null;
         }
         return next.value;
@@ -143,7 +143,7 @@ export class AssetVault {
       .catch(() => {
         next.value = null;
         next.settled = true;
-        if (next.refs <= 0) {
+        if (this._gltfs.get(url) === next) {
           this._gltfs.delete(url);
         }
         return null;
@@ -206,7 +206,7 @@ export class AssetVault {
               tex?.dispose?.();
               next.settled = true;
               next.value = null;
-              this._textures.delete(key);
+              if (this._textures.get(key) === next) this._textures.delete(key);
               resolve(null);
               return;
             }
@@ -229,7 +229,7 @@ export class AssetVault {
           () => {
             next.value = null;
             next.settled = true;
-            if (next.refs <= 0) {
+            if (this._textures.get(key) === next) {
               this._textures.delete(key);
             }
             resolve(null);
@@ -238,7 +238,7 @@ export class AssetVault {
       } catch {
         next.value = null;
         next.settled = true;
-        if (next.refs <= 0) {
+        if (this._textures.get(key) === next) {
           this._textures.delete(key);
         }
         resolve(null);

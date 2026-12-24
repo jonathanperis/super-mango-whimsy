@@ -178,8 +178,7 @@ export class CameraRig {
       this._fx.fovDirty = true;
     }
     if (opts.shake) {
-      const scaledShake = reducedShake ? opts.shake * 0.25 : opts.shake;
-      this._fx.shake = Math.max(this._fx.shake, scaledShake);
+      this._fx.shake = Math.max(this._fx.shake, opts.shake);
     }
   }
 
@@ -376,11 +375,10 @@ export class CameraRig {
 
     const effOffsetZ = (BASE_CAM_OFFSET_Z + fx.punchZ + fx.kineticZ) * this._mobileDistScale;
     const effOffsetY = BASE_CAM_OFFSET_Y * this._mobileDistScale + fx.dipY;
-    this.camPos.x = targetX3 + Math.sin(this._camYawRad) * effOffsetZ + shakeX;
+    this.camPos.x = targetX3 + Math.sin(this._camYawRad) * effOffsetZ;
     this.camPos.y += (this.camTarget.y + effOffsetY - this.camPos.y) * (1 - Math.exp(-7.2 * dt));
-    this.camPos.y += shakeY * 0.35;
     this.camPos.z += (Math.cos(this._camYawRad) * effOffsetZ - this.camPos.z) * (1 - Math.exp(-6.2 * dt));
-    this._currCamPos.copy(this.camPos);
+    this._currCamPos.set(this.camPos.x + shakeX, this.camPos.y + shakeY * 0.35, this.camPos.z);
     this._currCamTarget.set(this.camTarget.x, this.camTarget.y + fx.dipY * 0.5 + shakeY * 0.5, 0);
   }
 

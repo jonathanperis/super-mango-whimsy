@@ -70,26 +70,33 @@ function resolveCollectible(
   bridgeRects: Array<{ x0: number; x1: number; yTop: number; yBot: number }>,
   adjustments: string[],
 ): void {
-  // 1. Keep strictly outside solid pillars
-  for (const p of pillars) {
-    if (pt.x >= p.x - 6 && pt.x <= p.x + p.w + 6 && pt.y > p.y - COLLECTIBLE_MIN_CLEARANCE_PX && pt.y <= p.y + p.h) {
-      const targetY = p.y - COLLECTIBLE_TARGET_CLEARANCE_PX;
-      if (pt.y !== targetY) {
-        adjustments.push(`${label}: lifted y ${pt.y.toFixed(1)} -> ${targetY.toFixed(1)} above pillar [${p.x}..${p.x + p.w}]`);
-        pt.y = targetY;
+  const solids = [...floatRects, ...bridgeRects];
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    // 1. Keep strictly outside solid pillars
+    for (const p of pillars) {
+      if (pt.x >= p.x - 6 && pt.x <= p.x + p.w + 6 && pt.y > p.y - COLLECTIBLE_MIN_CLEARANCE_PX && pt.y <= p.y + p.h) {
+        const targetY = p.y - COLLECTIBLE_TARGET_CLEARANCE_PX;
+        if (pt.y !== targetY) {
+          adjustments.push(`${label}: lifted y ${pt.y.toFixed(1)} -> ${targetY.toFixed(1)} above pillar [${p.x}..${p.x + p.w}]`);
+          pt.y = targetY;
+          changed = true;
+        }
       }
     }
-  }
 
-  // 2. Keep strictly above float platforms & bridges (no clipping into slab tops!)
-  for (const rect of [...floatRects, ...bridgeRects]) {
-    if (pt.x >= rect.x0 - 6 && pt.x <= rect.x1 + 6 && pt.y > rect.yTop - COLLECTIBLE_MIN_CLEARANCE_PX && pt.y <= rect.yBot + 8) {
-      const targetY = rect.yTop - COLLECTIBLE_TARGET_CLEARANCE_PX;
-      if (pt.y > targetY) {
-        adjustments.push(`${label}: lifted y ${pt.y.toFixed(1)} -> ${targetY.toFixed(1)} above platform`);
-        pt.y = targetY;
+    // 2. Keep strictly above float platforms & bridges (no clipping into slab tops!)
+    for (const rect of solids) {
+      if (pt.x >= rect.x0 - 6 && pt.x <= rect.x1 + 6 && pt.y > rect.yTop - COLLECTIBLE_MIN_CLEARANCE_PX && pt.y <= rect.yBot + 8) {
+        const targetY = rect.yTop - COLLECTIBLE_TARGET_CLEARANCE_PX;
+        if (pt.y > targetY) {
+          adjustments.push(`${label}: lifted y ${pt.y.toFixed(1)} -> ${targetY.toFixed(1)} above platform`);
+          pt.y = targetY;
+          changed = true;
+        }
       }
     }
+    if (!changed) break;
   }
 }
 
@@ -153,12 +160,17 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     ...(resolved.star_reds || []),
   ];
   (resolved.coins || []).forEach((c, i) => {
+    let nudged = false;
     for (const s of allStars) {
       if (Math.hypot(c.x - s.x, c.y - s.y) < 22) {
         const nextY = s.y - 28;
         adjustments.push(`coins[${i}]: de-overlapped from star y ${c.y.toFixed(1)} -> ${nextY.toFixed(1)}`);
         c.y = nextY;
+        nudged = true;
       }
+    }
+    if (nudged) {
+      resolveCollectible(c, `coins[${i}]`, pillars, floatRects, bridgeRects, adjustments);
     }
   });
 
@@ -866,21 +878,30 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
   const sortedFrontWalls = pillars
     .filter((p) => p.surface === 'terrace')
     .sort((a, b) => a.x - b.x);
-  for (let i = 0; i < sortedFrontWalls.length - 1; i++) {
-    const leftP = sortedFrontWalls[i];
-    const rightP = sortedFrontWalls[i + 1];
-    const pitX0 = leftP.x + leftP.w;
-    const pitX1 = rightP.x;
-    if (pitX1 - pitX0 < 24) continue; // abutting terraces, not a playable floor pit
-    const leftTall = leftP.h > MANGO_MAX_JUMP_PX;
-    const rightTall = rightP.h > MANGO_MAX_JUMP_PX;
-    if (!leftTall || !rightTall) continue;
-    // Skip if there is an interior low terrace inside this pit (handled by adjacent pairs)
-    const minWallH = Math.min(leftP.h, rightP.h);
-    if (!hasPitEscape(pitX0, pitX1, minWallH, leftP.y, rightP.y)) {
-      reachabilityIssues.push(
-        `enclosed pit [${pitX0}..${pitX1}] between tall pillars (h=${leftP.h}/${rightP.h}px) has no bouncepad/climbable/float escape`,
-      );
+  if (sortedFrontWalls.length > 0) {
+    let frontier = sortedFrontWalls[0];
+    let maxRight = frontier.x + frontier.w;
+    for (let i = 1; i < sortedFrontWalls.length; i++) {
+      const rightP = sortedFrontWalls[i];
+      if (rightP.x < maxRight) {
+        if (rightP.x + rightP.w > maxRight) {
+          maxRight = rightP.x + rightP.w;
+          frontier = rightP;
+        }
+        continue;
+      }
+      const pitX0 = maxRight;
+      const pitX1 = rightP.x;
+      if (pitX1 - pitX0 >= 24 && frontier.h > MANGO_MAX_JUMP_PX && rightP.h > MANGO_MAX_JUMP_PX) {
+        const minWallH = Math.min(frontier.h, rightP.h);
+        if (!hasPitEscape(pitX0, pitX1, minWallH, frontier.y, rightP.y)) {
+          reachabilityIssues.push(
+            `enclosed pit [${pitX0}..${pitX1}] between tall pillars (h=${frontier.h}/${rightP.h}px) has no bouncepad/climbable/float escape`,
+          );
+        }
+      }
+      maxRight = rightP.x + rightP.w;
+      frontier = rightP;
     }
   }
 

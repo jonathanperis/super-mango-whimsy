@@ -333,7 +333,8 @@ export class PhysicsWorld {
       });
     };
 
-    for (const gapX of gaps) {
+    for (const rawGapX of gaps) {
+      const gapX = Math.max(0, Math.min(worldW, rawGapX));
       if (gapX > cursor) {
         addFloorSpan(cursor, gapX);
       }
@@ -512,7 +513,7 @@ export class PhysicsWorld {
               this._lastGroundedSurface = b.surfaceMaterial ?? (b.layer === LAYER_PLATFORM_SOLID ? 'wood' : this._defaultSurfaceMaterial);
             }
           }
-        } else if (curY3 > b.cy) {
+        } else if (curY3 >= b.cy + b.hy * 0.25) {
           if (allowedDy < 0) allowedDy = 0;
           this._lastGrounded = true;
           this._lastGroundedSurface = b.surfaceMaterial ?? (b.layer === LAYER_PLATFORM_SOLID ? 'wood' : this._defaultSurfaceMaterial);
@@ -662,9 +663,9 @@ export class PhysicsWorld {
       return out;
     }
 
-    const wallHalfW = Math.max(0.05, halfW3);
+    const wallHalfW = Math.max(0.05, Number.isFinite(halfW3) ? halfW3 : 0.36);
     const footHalfW = Math.min(wallHalfW, PLAYER_FOOT_HALF_W);
-    const safeHalfH = Math.max(0.05, halfH3);
+    const safeHalfH = Math.max(0.05, Number.isFinite(halfH3) ? halfH3 : 0.36);
 
     const firstDir = preferredDir > 0 ? 1 : -1;
     const secondDir = -firstDir;
@@ -824,7 +825,17 @@ export class PhysicsWorld {
     hz: number,
     layer: number = LAYER_PLATFORM_SOLID,
   ): void {
-    if (this._disposed) return;
+    if (
+      this._disposed ||
+      !Number.isFinite(cx) ||
+      !Number.isFinite(cy) ||
+      !Number.isFinite(cz) ||
+      !Number.isFinite(hx) ||
+      !Number.isFinite(hy) ||
+      !Number.isFinite(hz)
+    ) {
+      return;
+    }
     const safeHx = Math.max(0.01, hx);
     const safeHy = Math.max(0.01, hy);
     const safeHz = Math.max(0.01, hz);

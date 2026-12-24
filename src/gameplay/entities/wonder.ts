@@ -1274,7 +1274,7 @@ export function checkWonderCollisions(ctx, player, phit) {
       _tmpWonderRect.x = budCx - 11;
       _tmpWonderRect.y = budTopY - 4;
       _tmpWonderRect.w = 22;
-      _tmpWonderRect.h = FLOOR_Y - (budTopY - 4) + 2;
+      _tmpWonderRect.h = Math.max(24, (bud.colliderHy ?? 0.26) * 2 * TILE_SIZE + 8);
       if (onTop || rectsIntersect(phit, _tmpWonderRect)) {
         bud.bloomed = true;
         bud.bloomProgress = 0.01;
@@ -1500,9 +1500,12 @@ export function updateSecretStashes(ctx, dt = 0, player = null) {
   const py3 = player ? (300 - player.getFeetY()) / 48 : -999;
   let anyActive = false;
 
+  const cull = Boolean(ctx._cullingEnabled);
+  const camX = Number.isFinite(ctx._camFocusX) ? ctx._camFocusX : 0;
+  const maxDist = (ctx._cullHalfWidth ?? 16) + 2;
   for (let i = 0; i < stashes.length; i++) {
     const st = stashes[i];
-    if (st.popped) {
+    if (st.popped || (cull && Math.abs(st.pos3.x - camX) > maxDist)) {
       bundle.mesh.setMatrixAt(i, _stashZeroMat);
       continue;
     }

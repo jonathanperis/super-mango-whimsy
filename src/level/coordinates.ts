@@ -74,13 +74,13 @@ export function worldWidth3d(level?: Partial<LevelData> | null): number {
 /** Effective Y (2D px) for an axe trap entry (defaults to height-3 platform top when y == 0). */
 export function axeTrapY(entry?: Partial<AxeTrapData> | null): number {
   const y = Number(entry?.y ?? 0);
-  return y !== 0 ? y : platformTopY(3);
+  return Number.isFinite(y) && y !== 0 ? y : platformTopY(3);
 }
 
 /** Effective Y (2D px) for a circular saw entry (defaults to height-2 top - SAW_DISPLAY_H when y == 0). */
 export function circularSawY(entry?: Partial<CircularSawData> | null): number {
   const y = Number(entry?.y ?? 0);
-  return y !== 0 ? y : platformTopY(2) - SAW_DISPLAY_H;
+  return Number.isFinite(y) && y !== 0 ? y : platformTopY(2) - SAW_DISPLAY_H;
 }
 
 /** Water swim baseline Y (2D px) for leaping fish. */
@@ -92,7 +92,7 @@ export function fishSwimY(): number {
 export function effectiveSpawn(level?: Partial<LevelData> | null): Point2D {
   const sx = Number(level?.player_start_x ?? 0);
   const sy = Number(level?.player_start_y ?? 0);
-  if (sx !== 0 || sy !== 0) {
+  if (Number.isFinite(sx) && Number.isFinite(sy) && (sx !== 0 || sy !== 0)) {
     return { x: sx, y: sy };
   }
   return { x: 80, y: platformTopY(2) };

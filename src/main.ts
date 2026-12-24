@@ -584,13 +584,22 @@ async function boot(): Promise<void> {
     setFocusDistance: (dist) => composer.setFocusDistance(dist),
   });
 
+  const resolveInitialHearts = (lvl: LevelData): number =>
+    clamp(Math.round(Number(lvl.initial_hearts ?? MAX_HEARTS) || MAX_HEARTS), 1, 10);
+  const resolveInitialLives = (lvl: LevelData): number =>
+    customPack?.sharedLives ?? (Number(lvl.initial_lives ?? 3) || 3);
+  const resolveScorePerLife = (lvl: LevelData): number =>
+    customPack?.scorePerLife ?? (Number(lvl.score_per_life ?? 1000) || 1000);
+
+  const initialMaxHearts = resolveInitialHearts(level);
+  const initialScorePerLife = resolveScorePerLife(level);
   const state = {
-    hearts: Number(level.initial_hearts ?? 3) || 3,
-    maxHearts: MAX_HEARTS,
-    lives: Number(level.initial_lives ?? 3) || 3,
+    hearts: initialMaxHearts,
+    maxHearts: initialMaxHearts,
+    lives: resolveInitialLives(level),
     score: 0,
-    nextLifeScore: Number(level.score_per_life ?? 1000) || 1000,
-    scorePerLife: Number(level.score_per_life ?? 1000) || 1000,
+    nextLifeScore: initialScorePerLife,
+    scorePerLife: initialScorePerLife,
     elapsedPlaySec: 0,
     tookDamage: false,
     phase: 'playing' as 'playing' | 'clear' | 'gameover',
@@ -617,9 +626,11 @@ async function boot(): Promise<void> {
   let prevSideFlipping = false;
   let prevBackflipping = false;
   let prevWallJumping = false;
-  let prevMidAirTwirling = false;
   let prevWaterSkimmed = false;
   let prevPSwitchActive = false;
+  let prevPSwitchHudTick = -1;
+  let prevSpeedrunExpired = false;
+  let needsPausedRender = true;
   let webgpuReady = false;
   let accumulator = 0;
 
@@ -707,6 +718,7 @@ async function boot(): Promise<void> {
       return;
     }
     if (key === 'lightingPreset') {
+      needsPausedRender = true;
       if (value === 'auto') {
         userChoseLighting = false;
         settings.lightingOverride = false;
@@ -727,6 +739,7 @@ async function boot(): Promise<void> {
     }
     settings[key] = value as ExtendedGameSettings[K];
     if (key === 'quality') {
+      needsPausedRender = true;
       qualityManuallySet = true;
       diorama.setQuality?.(value as QualityTier);
       composer.setQuality?.(value as QualityTier);
@@ -739,6 +752,7 @@ async function boot(): Promise<void> {
       });
       hud.syncSettingsUi(settings);
     } else if (key === 'gtao' || key === 'dof' || key === 'bloom') {
+      needsPausedRender = true;
       composer.setEffectToggles?.({
         gtao: settings.gtao,
         dof: settings.dof,
@@ -750,11 +764,33 @@ async function boot(): Promise<void> {
     saveJsonStorage(SETTINGS_KEY, settings);
   }
 
+  function awardScore(amount: number, showPopup = false): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    state.score += amount;
+    if (state.scorePerLife <= 0) return;
+    let gained = 0;
+    while (state.score >= state.nextLifeScore) {
+      state.lives += 1;
+      state.nextLifeScore += state.scorePerLife;
+      gained += 1;
+    }
+    if (gained > 0) {
+      audio.playExtraLife?.();
+      hud.popHearts();
+      if (showPopup) {
+        const c3 = player.getCenter3D();
+        particles.emitPopup(c3.x, c3.y + 0.5, ACTOR_Z, gained > 1 ? `${gained}-UP!` : '1-UP!', '#7effa1', 1.2);
+        hud.showToast(gained > 1 ? `${gained}-UP! Extra Lives!` : '1-UP! Extra Life!', 1600, 'life');
+      }
+    }
+  }
+
   function setPaused(wantPaused?: boolean, tab: DrawerTabId = 'pause'): void {
-    if (shotMode) return;
+    if (shotMode || disposed) return;
     const next = typeof wantPaused === 'boolean' ? wantPaused : !state.paused;
     if (state.paused === next && (!next || hud.isDrawerOpen())) return;
     state.paused = next;
+    needsPausedRender = true;
     audio.setPaused(state.paused);
     if (state.paused) {
       inputCtrl.clearKeys();
@@ -787,7 +823,6 @@ async function boot(): Promise<void> {
     prevSideFlipping = false;
     prevBackflipping = false;
     prevWallJumping = false;
-    prevMidAirTwirling = false;
     prevWaterSkimmed = false;
     if (state.lives <= 0) {
       state.hearts = 0;
@@ -833,11 +868,18 @@ async function boot(): Promise<void> {
   }
 
   function restartGame(silent = false): void {
-    state.hearts = Number(level.initial_hearts ?? 3) || 3;
-    state.lives = Number(level.initial_lives ?? 3) || 3;
+    const nextMaxHearts = resolveInitialHearts(level);
+    state.maxHearts = nextMaxHearts;
+    state.hearts = nextMaxHearts;
+    state.lives = resolveInitialLives(level);
     state.score = 0;
+    state.scorePerLife = resolveScorePerLife(level);
     state.nextLifeScore = state.scorePerLife;
     state.elapsedPlaySec = 0;
+    prevPSwitchActive = false;
+    prevPSwitchHudTick = -1;
+    prevSpeedrunExpired = false;
+    needsPausedRender = true;
     state.tookDamage = false;
     state.phase = 'playing';
     state.paused = false;
@@ -855,7 +897,6 @@ async function boot(): Promise<void> {
     prevSideFlipping = false;
     prevBackflipping = false;
     prevWallJumping = false;
-    prevMidAirTwirling = false;
     prevWaterSkimmed = false;
     dampedPlayerVx = 0;
     dampedPlayerVy = 0;
@@ -1224,23 +1265,13 @@ async function boot(): Promise<void> {
     callbacks: {
       onCoinCollected(amount: number) {
         if (!shotMode) recordCoinCollected(1);
-        state.score += amount;
-        if (state.score >= state.nextLifeScore) {
-          state.lives += 1;
-          state.nextLifeScore += state.scorePerLife;
-          audio.playExtraLife?.();
-          hud.popHearts();
-          const c3 = player.getCenter3D();
-          particles.emitPopup(c3.x, c3.y + 0.5, ACTOR_Z, '1-UP!', '#7effa1', 1.2);
-          hud.showToast('1-UP! Extra Life!', 1600, 'life');
-        }
+        awardScore(amount, true);
         syncHud();
         hud.popScore();
         hudTrackC.triggerHaptic?.('coin');
       },
       onEnemyStomped(combo: number, points: number) {
         if (!shotMode) recordEnemyStomped();
-        state.score += points;
         triggerHitstop(Math.min(0.052, 0.034 + combo * 0.004));
         cameraRig.addImpulse(
           {
@@ -1261,12 +1292,7 @@ async function boot(): Promise<void> {
           hud.popHearts();
           hud.showToast('COMBO 1-UP!', 1500, 'life');
         }
-        if (state.score >= state.nextLifeScore) {
-          state.lives += 1;
-          state.nextLifeScore += state.scorePerLife;
-          audio.playExtraLife?.();
-          hud.popHearts();
-        }
+        awardScore(points, false);
         syncHud();
         hud.popScore();
         hudTrackC.triggerHaptic?.('land');
@@ -1279,18 +1305,9 @@ async function boot(): Promise<void> {
         hudTrackC.triggerHaptic?.('whimsy');
         hud.showToast('Checkpoint Reached!', 1600, 'checkpoint');
       },
-      onHealthStarCollected(_pos?: unknown, wasFullHealth?: boolean) {
-        if (wasFullHealth || state.hearts >= state.maxHearts) {
-          state.score += 300;
-          if (state.score >= state.nextLifeScore) {
-            state.lives += 1;
-            state.nextLifeScore += state.scorePerLife;
-            audio.playExtraLife?.();
-            hud.popHearts();
-            const c3 = player.getCenter3D();
-            particles.emitPopup(c3.x, c3.y + 0.5, ACTOR_Z, '1-UP!', '#7effa1', 1.2);
-            hud.showToast('1-UP! Extra Life!', 1600, 'life');
-          }
+      onHealthStarCollected() {
+        if (state.hearts >= state.maxHearts) {
+          awardScore(300, true);
           syncHud();
           hud.popScore();
           hudTrackC.triggerHaptic?.('coin');
@@ -1303,7 +1320,6 @@ async function boot(): Promise<void> {
       },
       onWonderCoinCollected(_id: number, collected: number, total: number) {
         if (!shotMode) recordWonderCoinCollected();
-        state.score += 500;
         state.wonderCoinsCollected = collected;
         state.wonderCoinsTotal = total;
         triggerHitstop(0.03);
@@ -1311,23 +1327,19 @@ async function boot(): Promise<void> {
         audio.playWhimsyCoin(collected, total);
         dioramaFx.triggerSparkleRush?.(0.55);
         inputCtrl.triggerRumble(80, 0.35, 0.55);
-        if (state.score >= state.nextLifeScore) {
-          state.lives += 1;
-          state.nextLifeScore += state.scorePerLife;
-          audio.playExtraLife?.();
-          hud.popHearts();
-        }
+        awardScore(500, false);
         syncHud();
         hud.popScore();
         hud.showToast(`Whimsy Coin ${collected}/${total}!`, 1600, 'whimsy');
       },
       onWonderBudTriggered(reward: 'coins' | 'bounce' | 'sparkle') {
+        let budScore = 0;
         if (reward === 'coins') {
-          state.score += 500;
+          budScore = 500;
           triggerHitstop(0.024);
           cameraRig.addImpulse({ punchZ: 0.14, dipVel: 0.18, fovPunch: 0.3 }, settings.reducedShake);
         } else if (reward === 'sparkle') {
-          state.score += 300;
+          budScore = 300;
           triggerHitstop(0.024);
           cameraRig.addImpulse({ punchZ: 0.14, dipVel: 0.18, fovPunch: 0.3 }, settings.reducedShake);
         } else if (reward === 'bounce') {
@@ -1339,12 +1351,7 @@ async function boot(): Promise<void> {
         dioramaFx.triggerSparkleRush?.(0.45);
         inputCtrl.triggerRumble(60, 0.3, 0.45);
         hudTrackC.triggerHaptic?.('whimsy');
-        if (state.score >= state.nextLifeScore) {
-          state.lives += 1;
-          state.nextLifeScore += state.scorePerLife;
-          audio.playExtraLife?.();
-          hud.popHearts();
-        }
+        awardScore(budScore, false);
         syncHud();
         hud.popScore();
       },
@@ -1367,7 +1374,6 @@ async function boot(): Promise<void> {
         if (!shotMode) recordWonderSeedCollected();
         state.wonderActive = false;
         state.wonderSeedCollected = true;
-        state.score += 1000;
         triggerHitstop(0.046);
         cameraRig.addImpulse({ punchZ: 0.22, dipVel: 0.24, fovPunch: 0.85 }, settings.reducedShake);
         const ws3 = player.getCenter3D();
@@ -1377,12 +1383,7 @@ async function boot(): Promise<void> {
         audio.setWonderTempo(false);
         inputCtrl.triggerRumble(160, 0.45, 0.7);
         hudTrackC.triggerHaptic?.('whimsy');
-        if (state.score >= state.nextLifeScore) {
-          state.lives += 1;
-          state.nextLifeScore += state.scorePerLife;
-          audio.playExtraLife?.();
-          hud.popHearts();
-        }
+        awardScore(1000, false);
         syncHud();
         hud.popScore();
         hud.showToast('WHIMSY SEED! +1000', 2200, 'whimsy');
@@ -1409,7 +1410,7 @@ async function boot(): Promise<void> {
         hud.showToast(reason, 1800, 'default');
       },
       onLastStarCollected() {
-        if (shotMode === 'anim_frame') return;
+        if (disposed || shotMode === 'anim_frame' || state.phase !== 'playing') return;
         state.phase = 'clear';
         state.clearTime = 0;
         state.hitstopTimer = 0.06;
@@ -1599,13 +1600,7 @@ async function boot(): Promise<void> {
           entitiesTrackC.onGroundPoundAoE?.(cx, cy, radius);
           if (popped > 0) {
             const bonus = popped * 500;
-            state.score += bonus;
-            if (state.score >= state.nextLifeScore) {
-              state.lives += 1;
-              state.nextLifeScore += state.scorePerLife;
-              audio.playExtraLife?.();
-              hud.popHearts();
-            }
+            awardScore(bonus, false);
             const pan = clamp((gx - cameraRig.camTarget.x) / 6.5, -0.75, 0.75);
             (audio as { playMoveFlourish?: (k: string, p?: number) => void }).playMoveFlourish?.(
               'secret_stash',
@@ -1657,11 +1652,7 @@ async function boot(): Promise<void> {
         hudTrackC.triggerHaptic?.('hurt');
         syncHud();
         hud.pulseHurt();
-        if (state.hearts <= 0) {
-          loseLife();
-          return true;
-        }
-        return false;
+        return state.hearts <= 0;
       },
       onFellInGap() {
         if (state.phase !== 'playing') return;
@@ -1732,6 +1723,7 @@ async function boot(): Promise<void> {
     diorama.resize?.(w, h);
     if (typeof composer.setSize === 'function') composer.setSize(w, h);
     else (composer as { resize?: (w: number, h: number) => void }).resize?.(w, h);
+    needsPausedRender = true;
   }
   handleResize();
   window.addEventListener('resize', handleResize);
@@ -1744,6 +1736,7 @@ async function boot(): Promise<void> {
     hud.showToast('Graphics context paused — restoring…', 2600);
   };
   onCtxRestoredHandler = () => {
+    if (disposed) return;
     (composer as { handleContextRestored?: () => void }).handleContextRestored?.();
     particlesFx.handleContextRestored?.();
     handleResize();
@@ -1755,6 +1748,7 @@ async function boot(): Promise<void> {
     });
     diorama.updateShadowFocus(cameraRig.interpTarget.x, 2.0);
     composer.render();
+    needsPausedRender = false;
     hud.showToast('Graphics restored!', 1600);
   };
 
@@ -1852,36 +1846,40 @@ async function boot(): Promise<void> {
       }
     });
 
-    // Warm up Whimsy PMREM mood blend & normal daylight shader/bloom paths cleanly upfront.
-    diorama.setWonderMode(true, 1, true);
-    composer.render();
+    try {
+      // Warm up Whimsy PMREM mood blend & normal daylight shader/bloom paths cleanly upfront.
+      diorama.setWonderMode(true, 1, true);
+      composer.render();
+    } finally {
+      for (let i = 0; i < savedFrustumCulled.length; i++) {
+        savedFrustumCulled[i].frustumCulled = true;
+      }
+      shCam.left = prevLeft;
+      shCam.right = prevRight;
+      shCam.top = prevTop;
+      shCam.bottom = prevBottom;
+      shCam.near = prevNear;
+      shCam.far = prevFar;
+      shCam.updateProjectionMatrix();
+      diorama.updateShadowFocus(cameraRig.camTarget.x, 2.0);
 
-    for (let i = 0; i < savedFrustumCulled.length; i++) {
-      savedFrustumCulled[i].frustumCulled = true;
-    }
-    shCam.left = prevLeft;
-    shCam.right = prevRight;
-    shCam.top = prevTop;
-    shCam.bottom = prevBottom;
-    shCam.near = prevNear;
-    shCam.far = prevFar;
-    shCam.updateProjectionMatrix();
-    diorama.updateShadowFocus(cameraRig.camTarget.x, 2.0);
+      diorama.setWonderMode(false, 0, true);
+      try {
+        composer.render();
+      } catch {}
 
-    diorama.setWonderMode(false, 0, true);
-    composer.render();
-
-    for (let i = 0; i < savedHiddenObjects.length; i++) {
-      savedHiddenObjects[i].visible = false;
+      for (let i = 0; i < savedHiddenObjects.length; i++) {
+        savedHiddenObjects[i].visible = false;
+      }
+      if (withParticles) {
+        particles.clearDynamic();
+        prewarmMistForPhase();
+      }
+      entities.setCullingEnabled(true);
+      (
+        entities as { _applyOffscreenCulling?: (camX: number, maxDist?: number) => void }
+      )._applyOffscreenCulling?.(cameraRig.camTarget.x, cameraRig.getCullHalfWidth());
     }
-    if (withParticles) {
-      particles.clearDynamic();
-      prewarmMistForPhase();
-    }
-    entities.setCullingEnabled(true);
-    (
-      entities as { _applyOffscreenCulling?: (camX: number, maxDist?: number) => void }
-    )._applyOffscreenCulling?.(cameraRig.camTarget.x, cameraRig.getCullHalfWidth());
   }
 
   loadPhaseFn = async (
@@ -1912,18 +1910,28 @@ async function boot(): Promise<void> {
       audio.resetPlaybackState();
       audio.setMusicIntensity(0.35);
 
-      // Cleanly tear down old entities, world meshes/textures (and shared hero atlas cache), and physics BEFORE rebuilding
-      entities.clearLevel();
-      world.dispose();
-      physics.dispose();
-
+      // Build next PhysicsWorld & World BEFORE disposing old ones so failures/disposal never leave dangling refs
       const nextPhysics = await PhysicsWorld.create(targetLevel);
+      if (disposed) {
+        nextPhysics.dispose();
+        return;
+      }
       const nextValidated = validateAndResolveWorldVolumes(targetLevel, nextPhysics);
       const nextLevel = nextValidated.level;
       const [nextWorld] = await Promise.all([
         buildSandboxWorld(scene, nextLevel, gltfLoader, texLoader),
         entities.loadAssets(gltfLoader, texLoader, nextLevel),
       ]);
+      if (disposed) {
+        nextWorld.dispose();
+        nextPhysics.dispose();
+        return;
+      }
+
+      // Cleanly tear down old entities, world meshes/textures (and shared hero atlas cache), and physics
+      entities.clearLevel();
+      world.dispose();
+      physics.dispose();
 
       physics = nextPhysics;
       world = nextWorld;
@@ -1967,12 +1975,22 @@ async function boot(): Promise<void> {
       });
       player.configureLevel(level);
 
-      state.hearts = Number(level.initial_hearts ?? 3) || 3;
-      state.lives = Number(level.initial_lives ?? 3) || 3;
-      state.score = 0;
-      state.scorePerLife = Number(level.score_per_life ?? 1000) || 1000;
-      state.nextLifeScore = state.scorePerLife;
+      const nextMaxHearts = resolveInitialHearts(level);
+      state.maxHearts = nextMaxHearts;
+      state.hearts = nextMaxHearts;
+      if (switchingWithinPack) {
+        state.scorePerLife = resolveScorePerLife(level);
+      } else {
+        state.lives = resolveInitialLives(level);
+        state.score = 0;
+        state.scorePerLife = resolveScorePerLife(level);
+        state.nextLifeScore = state.scorePerLife;
+      }
       state.elapsedPlaySec = 0;
+      prevPSwitchActive = false;
+      prevPSwitchHudTick = -1;
+      prevSpeedrunExpired = false;
+      needsPausedRender = true;
       state.tookDamage = false;
       state.phase = 'playing';
       state.paused = false;
@@ -1991,7 +2009,6 @@ async function boot(): Promise<void> {
       prevSideFlipping = false;
       prevBackflipping = false;
       prevWallJumping = false;
-      prevMidAirTwirling = false;
       prevWaterSkimmed = false;
       dampedPlayerVx = 0;
       dampedPlayerVy = 0;
@@ -2089,7 +2106,7 @@ async function boot(): Promise<void> {
       }
       return;
     }
-    if (isNonActivatingKeyEvent(e)) {
+    if (isNonActivatingKeyEvent(e) || e.metaKey || e.ctrlKey || e.altKey) {
       return;
     }
     ensureLiveMusicStarted();
@@ -2140,6 +2157,7 @@ async function boot(): Promise<void> {
 
   const onWindowBlur = (): void => {
     hud.clearTouchInput();
+    audio.setSawProximity(0, 0);
     audio.setWaterfallProximity(0, 0);
   };
 
@@ -2288,6 +2306,46 @@ async function boot(): Promise<void> {
   };
 
   // 6. Code-Split Deterministic URL Query QA Screenshot Mode (`?shot=...`)
+  let rafId = 0;
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    if (deferredAudioTimer !== null) {
+      clearTimeout(deferredAudioTimer);
+      deferredAudioTimer = null;
+    }
+    if (deferredAudioIdleId !== null && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(deferredAudioIdleId);
+      deferredAudioIdleId = null;
+    }
+    if (rafId) cancelAnimationFrame(rafId);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('resize', handleResize);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('blur', onWindowBlur);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    canvas.removeEventListener('pointerdown', onCanvasPointerDown);
+    hud.dispose();
+    audio.dispose();
+    inputCtrl.dispose();
+    entities.dispose();
+    world.dispose();
+    player.dispose();
+    particles.dispose();
+    composer.dispose();
+    diorama.dispose();
+    physics.dispose();
+    disposeSharedDracoLoader();
+  };
+
+  const onPageHide = (event: PageTransitionEvent): void => {
+    // Preserve BFCache snapshots when the page is merely frozen for back/forward navigation.
+    if (event.persisted) return;
+    cleanup();
+  };
+
+  window.addEventListener('pagehide', onPageHide);
+
   if (shotMode) {
     const { runQaShotMode } = await import('./qa/shotRunner');
     runQaShotMode({
@@ -2379,8 +2437,19 @@ async function boot(): Promise<void> {
         const camRevealX = cameraRig.camPx + GAME_W + 48;
         entities.step(dt, player, state.hearts, camRevealX, cameraRig.camTarget.x, cullHalfW);
         const pSwNow = entities.isPSwitchActive();
-        if (pSwNow || prevPSwitchActive) {
+        const pSwTick = pSwNow ? Math.ceil(entities.getPSwitchRemainingSec() * 4) : -1;
+        const speedrunExpiredNow =
+          level.clear_condition === 'speedrun_par' &&
+          Number.isFinite(Number(level.par_time)) &&
+          state.elapsedPlaySec > Number(level.par_time);
+        if (
+          pSwNow !== prevPSwitchActive ||
+          (pSwNow && pSwTick !== prevPSwitchHudTick) ||
+          speedrunExpiredNow !== prevSpeedrunExpired
+        ) {
           prevPSwitchActive = pSwNow;
+          prevPSwitchHudTick = pSwTick;
+          prevSpeedrunExpired = speedrunExpiredNow;
           syncHud();
         }
 
@@ -2391,7 +2460,6 @@ async function boot(): Promise<void> {
           isSideFlipping?: boolean;
           isBackflipping?: boolean;
           isWallJumping?: boolean;
-          isMidAirTwirling?: boolean;
           lastWaterSkimmed?: boolean;
         };
         const movePan = clamp((player.getCenterX() / TILE_SIZE - cameraRig.camTarget.x) / 6.5, -0.75, 0.75);
@@ -2434,13 +2502,6 @@ async function boot(): Promise<void> {
           cameraRig.addImpulse({ dipVel: 0.16, fovPunch: 0.24 }, settings.reducedShake);
         }
         prevWallJumping = curWallJump;
-
-        const curTwirl = Boolean(pExt.isMidAirTwirling);
-        if (curTwirl && !prevMidAirTwirling) {
-          audioFlourish.playMoveFlourish?.('twirl', movePan);
-          cameraRig.addImpulse({ dipVel: 0.12, fovPunch: 0.16 }, settings.reducedShake);
-        }
-        prevMidAirTwirling = curTwirl;
 
         const curWaterSkim = Boolean(pExt.lastWaterSkimmed);
         if (curWaterSkim && !prevWaterSkimmed) {
@@ -2532,8 +2593,6 @@ async function boot(): Promise<void> {
     particles.update(dt, cameraRig.camTarget.x);
   }
 
-  let rafId = 0;
-
   function frame(now: number): void {
     if (disposed) return;
     if (diorama.isContextLost?.() || isSwitchingPhase) {
@@ -2591,49 +2650,14 @@ async function boot(): Promise<void> {
       }
       // Interpolate camera at full display refresh rate (120 Hz ProMotion) to eliminate 60 Hz scrolling stutter
       cameraRig.applyRenderAlpha(alpha);
+      composer.render();
+      needsPausedRender = false;
+    } else if (needsPausedRender) {
+      composer.render();
+      needsPausedRender = false;
     }
-
-    composer.render();
     rafId = requestAnimationFrame(frame);
   }
-
-  const cleanup = (): void => {
-    if (disposed) return;
-    disposed = true;
-    if (deferredAudioTimer !== null) {
-      clearTimeout(deferredAudioTimer);
-      deferredAudioTimer = null;
-    }
-    if (deferredAudioIdleId !== null && typeof window.cancelIdleCallback === 'function') {
-      window.cancelIdleCallback(deferredAudioIdleId);
-      deferredAudioIdleId = null;
-    }
-    if (rafId) cancelAnimationFrame(rafId);
-    window.removeEventListener('pagehide', onPageHide);
-    window.removeEventListener('resize', handleResize);
-    window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('blur', onWindowBlur);
-    document.removeEventListener('visibilitychange', onVisibilityChange);
-    canvas.removeEventListener('pointerdown', onCanvasPointerDown);
-    hud.dispose();
-    audio.dispose();
-    inputCtrl.dispose();
-    entities.dispose();
-    player.dispose();
-    particles.dispose();
-    composer.dispose();
-    diorama.dispose();
-    physics.dispose();
-    disposeSharedDracoLoader();
-  };
-
-  const onPageHide = (event: PageTransitionEvent): void => {
-    // Preserve BFCache snapshots when the page is merely frozen for back/forward navigation.
-    if (event.persisted) return;
-    cleanup();
-  };
-
-  window.addEventListener('pagehide', onPageHide);
 
   rafId = requestAnimationFrame(frame);
 }
