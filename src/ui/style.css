@@ -522,6 +522,56 @@ select:focus-visible,
   justify-content: center;
   gap: 8px;
   max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.hud-trigger-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(15, 23, 42, 0.78);
+  border: 2px solid #ffffff;
+  color: #f8fafc;
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.45);
+  white-space: nowrap;
+}
+
+.hud-trigger-badge.is-met {
+  background: rgba(21, 128, 61, 0.88);
+  color: #dcfce7;
+}
+
+.hud-pswitch-badge {
+  background: rgba(3, 105, 161, 0.9);
+  border-color: #7dd3fc;
+  color: #e0f2fe;
+}
+
+.hud-pswitch-badge.is-urgent {
+  background: rgba(180, 83, 9, 0.94);
+  border-color: #fde047;
+  color: #fef08a;
+}
+
+.hud-pswitch-track {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  overflow: hidden;
+  display: inline-block;
+}
+
+.hud-pswitch-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #38bdf8, #fde047);
 }
 
 /* Sleek Mini Sunpetal Course Progress Ribbon (Start -> Checkpoint -> Whimsy -> Goal) */

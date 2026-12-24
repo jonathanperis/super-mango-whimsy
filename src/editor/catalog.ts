@@ -1004,6 +1004,17 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
       { path: 'rail_index', label: 'Rail Index', type: 'number', min: 0, max: 32, step: 1, help: 'Index into level.rails when mode is RAIL.' },
       { path: 't_offset', label: 'Phase / Rail T', type: 'slider', min: 0, max: 20, step: 0.2, help: 'Starting rail parameter or Wonder Wave phase offset.' },
       { path: 'speed', label: 'Speed', type: 'slider', min: 0, max: 8, step: 0.1, help: 'Rail travel speed or Wonder Wave oscillation frequency.' },
+      {
+        path: 'channel',
+        label: 'P-Switch Channel',
+        type: 'select',
+        options: [
+          { value: 0, label: '0 - Always Active' },
+          { value: 1, label: '1 - Show on P-Switch' },
+          { value: 2, label: '2 - Hide on P-Switch' },
+        ],
+        help: 'Link visibility & collision to a timed Blue Clay P-Switch.',
+      },
     ],
   },
 
@@ -1599,7 +1610,21 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
       const c = (item as Point2D) || { x: 0, y: 160 };
       return { x: Number(c.x ?? 0), y: Number(c.y ?? 160), w: 16, h: 16 };
     },
-    fields: XY_FIELDS,
+    fields: [
+      { path: 'x', label: 'X Position', type: 'number', min: 0, max: 9600, step: 4, help: 'Left X coordinate in logical pixels.' },
+      { path: 'y', label: 'Y Position', type: 'number', min: 16, max: 252, step: 4, help: 'Top Y coordinate in logical pixels.' },
+      {
+        path: 'channel',
+        label: 'P-Switch Channel',
+        type: 'select',
+        options: [
+          { value: 0, label: '0 - Always Active' },
+          { value: 1, label: '1 - Show on P-Switch' },
+          { value: 2, label: '2 - Hide on P-Switch' },
+        ],
+        help: 'Reveal or hide this coin while a P-Switch timer is active.',
+      },
+    ],
   },
 
   star_yellow: {

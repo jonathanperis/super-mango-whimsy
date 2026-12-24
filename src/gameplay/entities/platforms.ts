@@ -2092,8 +2092,21 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       }
     }
 
+    const channel: 0 | 1 | 2 = fpItem.channel === 1 || fpItem.channel === 2 ? fpItem.channel : 0;
+    const initSolid = channel !== 1;
+    if (channel === 1 || channel === 2) {
+      const chMat = skirtClayMat.clone();
+      chMat.name = channel === 1 ? 'FloatPSwitchOnClay' : 'FloatPSwitchOffClay';
+      chMat.color.setHex(channel === 1 ? 0x6ecbff : 0xffb74d);
+      chMat.emissive = new THREE.Color(channel === 1 ? 0x0284c7 : 0xb45309);
+      chMat.emissiveIntensity = 0.25;
+      skirtMesh.material = chMat;
+      fpDisposables.push(chMat);
+    }
+
     const initPos3 = to3D(xPx + wPx * 0.5, yPx, FLOAT_Z);
     fpGroup.position.copy(initPos3);
+    fpGroup.visible = initSolid;
     ctx.group.add(fpGroup);
 
     const fpIdx = ctx._floatPlatforms.length;
@@ -2109,6 +2122,10 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       0.80,
       LAYER_PLATFORM_SOLID
     );
+    if (!initSolid) {
+      ctx.physics?.setColliderEnabled?.(colliderId, false);
+      ctx.physics?.setKinematicPlayerSolid?.(colliderId, false);
+    }
 
     ctx._floatPlatforms.push({
       colliderId,
@@ -2116,6 +2133,8 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
       debrisBody: null,
       splashedInWater: false,
       mode,
+      channel,
+      pSwitchSolid: initSolid,
       initX: xPx,
       initY: yPx,
       initT: tOffset,
@@ -2187,14 +2206,16 @@ export function resetFloatPlatformsInPlace(ctx) {
     fp.respawnFade = 0;
     fp.crumbleDustTimer = 0;
     if (fp.crumbleTrimMat) fp.crumbleTrimMat.emissiveIntensity = 0;
-    fp.node.visible = true;
+    const initSolid = fp.channel !== 1;
+    fp.pSwitchSolid = initSolid;
+    fp.node.visible = initSolid;
     const pos3 = to3D(fp.x + fp.w * 0.5, fp.y, FLOAT_Z);
     fp.node.position.copy(pos3);
     fp.node.rotation.set(0, 0, 0);
     const fpHy = fp.colliderHy ?? (fp.h / TILE_SIZE) * 0.5;
     ctx.physics?.setKinematicBoxPos(fp.colliderId, pos3.x, pos3.y - fpHy, 0.0);
-    ctx.physics?.setColliderEnabled(fp.colliderId, true);
-    ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, true);
+    ctx.physics?.setColliderEnabled(fp.colliderId, initSolid);
+    ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, initSolid);
   }
 }
 
@@ -2203,6 +2224,8 @@ export function updateFloatPlatforms(ctx, dt, player) {
   const hasCamFocus = typeof ctx._camFocusX === 'number' && Number.isFinite(ctx._camFocusX);
   const camXPx = hasCamFocus ? ctx._camFocusX * TILE_SIZE : NaN;
   const playerXPx = typeof player?.getCenterX === 'function' ? player.getCenterX() : NaN;
+  const pActive = (ctx._pSwitchTimer ?? 0) > 0;
+  const pUrgent = pActive && (ctx._pSwitchTimer ?? 0) <= 2.0;
   for (let i = 0; i < ctx._floatPlatforms.length; i++) {
     const fp = ctx._floatPlatforms[i];
     if (!fp.active) {
@@ -2238,6 +2261,35 @@ export function updateFloatPlatforms(ctx, dt, player) {
         }
       }
       continue;
+    }
+
+    if (fp.channel === 1 || fp.channel === 2) {
+      const wantSolid = fp.channel === 1 ? pActive : !pActive;
+      if (wantSolid !== fp.pSwitchSolid) {
+        fp.pSwitchSolid = wantSolid;
+        fp.node.visible = wantSolid;
+        fp.node.scale.set(1, 1, 1);
+        ctx.physics?.setColliderEnabled?.(fp.colliderId, wantSolid);
+        ctx.physics?.setKinematicPlayerSolid?.(fp.colliderId, wantSolid);
+        const burstPos = fp.node.position;
+        if (isNearVisual(ctx, burstPos.x, 12.0)) {
+          ctx.particles?.emitSparkle?.(
+            burstPos.x,
+            burstPos.y,
+            FLOAT_Z,
+            10,
+            fp.channel === 1 ? 0x38bdf8 : 0xfbbf24,
+          );
+        }
+      }
+      if (!wantSolid) {
+        continue;
+      }
+      if (pUrgent) {
+        fp.node.scale.y = 0.9 + 0.1 * Math.sin(ctx._time * 28);
+      } else if (!fp.respawnFade) {
+        fp.node.scale.y = 1;
+      }
     }
 
     fp.prevX = fp.x;

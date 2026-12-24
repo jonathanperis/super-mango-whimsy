@@ -734,8 +734,8 @@ export class PropertyInspector {
       }
       const syncSelect = () => {
         const val = readCurrentVal();
-        if (val !== undefined && document.activeElement !== select) {
-          select.value = String(val);
+        if (document.activeElement !== select) {
+          select.value = val !== undefined ? String(val) : field.path === 'channel' ? '0' : String(options[0]?.value ?? '');
         }
       };
       syncSelect();
@@ -744,7 +744,7 @@ export class PropertyInspector {
       select.addEventListener('change', () => {
         this._opts.onUiClick?.();
         const parsed = firstIsNum ? Number(select.value) : select.value;
-        applyValue(parsed);
+        applyValue(field.path === 'channel' && Number(parsed) === 0 ? undefined : parsed);
       });
       row.appendChild(select);
     } else if (field.type === 'checkbox') {

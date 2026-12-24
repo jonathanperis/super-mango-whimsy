@@ -26,6 +26,7 @@ import type {
   BridgeData,
   CircularSawData,
   ClimbableData,
+  CoinData,
   FishData,
   FloatPlatformData,
   LevelData,
@@ -369,6 +370,12 @@ function normalizeAtmosphereOverrides(raw: unknown): LevelAtmosphereOverrides | 
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function normalizeTriggerChannel(val: unknown): 1 | 2 | undefined {
+  const n = Number(val);
+  if (n === 1 || n === 2) return n;
+  return undefined;
+}
+
 function normalizePSwitches(raw: unknown, maxX: number): PSwitchData[] {
   return mapObjectArray(raw, (item) => ({
     x: clampNum(item.x, -48, maxX + 48, 240),
@@ -682,6 +689,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
       rawMode === 'STATIC' || rawMode === 'CRUMBLE' || rawMode === 'RAIL' || rawMode === 'WONDER_WAVE'
         ? rawMode
         : 'STATIC';
+    const channel = normalizeTriggerChannel(item.channel);
     return {
       mode,
       x: clampNum(item.x, -48, maxX + 48, 300),
@@ -690,6 +698,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
       rail_index: clampInt(item.rail_index, 0, 999, 0),
       t_offset: clampNum(item.t_offset, -100, 100, 0),
       speed: clampNum(item.speed, -50, 50, 0),
+      ...(channel ? { channel } : {}),
     };
   });
 
@@ -788,7 +797,14 @@ export function normalizeLevelData(raw: unknown): LevelData {
     physics: normalizePhysics(raw.physics),
     rails,
     platforms,
-    coins: mapPointArray(raw.coins),
+    coins: mapObjectArray(raw.coins, (item): CoinData => {
+      const channel = normalizeTriggerChannel(item.channel);
+      return {
+        x: clampNum(item.x, -48, maxX + 48, 120),
+        y: clampNum(item.y, -100, GAME_H + 100, 160),
+        ...(channel ? { channel } : {}),
+      };
+    }),
     star_yellows: mapPointArray(raw.star_yellows),
     star_greens: mapPointArray(raw.star_greens),
     star_reds: mapPointArray(raw.star_reds),

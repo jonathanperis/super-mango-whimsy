@@ -79,6 +79,13 @@ function makeCanopyStage(spec: {
       { x: 1448, y: 164 },
       { x: Math.min(maxX - 240, 1680), y: 136 },
       ...(isGauntlet ? [{ x: 1960, y: 124 }, { x: 2240, y: 132 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 988, y: 78, channel: 1 as const },
+            { x: 1028, y: 66, channel: 1 as const },
+            { x: 1068, y: 78, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 1020, y: 122 }],
     star_greens: isGauntlet ? [{ x: 1808, y: 122 }] : [],

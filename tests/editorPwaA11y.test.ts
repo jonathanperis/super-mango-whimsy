@@ -636,14 +636,35 @@ describe('Wave 8: Visual HUD Polish & ARIA Focus-Trap Accessibility', () => {
       expect(overlay3d.querySelector('[data-testid="select-3d-mood"]')).toBeTruthy();
       expect(overlay3d.querySelector('[data-testid="btn-3d-wonder-preview"]')).toBeTruthy();
 
-      // 3. Fix 3: setPlaytestState toggles .is-playing on stage & 3D pane
+      // 3. Fix 3: setPlaytestState toggles .is-playing on stage & 3D pane + HUD parity badges
       const splitStage = root.querySelector('[data-testid="split-stage"]')!;
-      chrome.setPlaytestState(true, { hearts: 3, coins: 0, timeSec: 0, xPx: 64, yPx: 252, wonder: false });
+      chrome.setPlaytestState(true, {
+        hearts: 3,
+        coins: 2,
+        timeSec: 4.5,
+        xPx: 64,
+        yPx: 252,
+        wonder: false,
+        keysCollected: 1,
+        totalKeys: 2,
+        wonderCoinsCollected: 2,
+        totalWonderCoins: 3,
+        clearConditionLabel: 'No Damage',
+        clearConditionMet: true,
+        pSwitchRemainingSec: 1.5,
+        pSwitchDurationSec: 8,
+      });
       expect(splitStage.classList.contains('is-playing')).toBe(true);
       expect(pane3d.classList.contains('is-playing')).toBe(true);
+      expect(root.querySelector('[data-testid="playtest-keys"]')!.textContent).toBe('KEY 1/2');
+      expect(root.querySelector('[data-testid="playtest-wonder-coins"]')!.textContent).toBe('WC 2/3');
+      expect(root.querySelector('[data-testid="playtest-clear-cond"]')!.textContent).toBe('No Damage');
+      expect(root.querySelector('[data-testid="playtest-clear-cond"]')!.classList.contains('is-met')).toBe(true);
+      expect(root.querySelector('[data-testid="playtest-pswitch"]')!.classList.contains('is-urgent')).toBe(true);
       chrome.setPlaytestState(false);
       expect(splitStage.classList.contains('is-playing')).toBe(false);
       expect(pane3d.classList.contains('is-playing')).toBe(false);
+      expect(root.querySelector('[data-testid="playtest-pswitch"]')!.classList.contains('hidden')).toBe(true);
 
       // 4. ARIA attributes on view mode, tools, guides, history timeline, creator lock overlay
       expect(root.querySelector('[data-testid="view-mode-split"]')?.getAttribute('aria-pressed')).toBe('true');

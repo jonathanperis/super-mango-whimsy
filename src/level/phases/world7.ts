@@ -81,6 +81,13 @@ function makeWhimsyStage(spec: {
       { x: 1288, y: 122 },
       { x: 1504, y: 162 },
       ...(isFinale ? [{ x: 2040, y: 124 }, { x: 2380, y: 116 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 1344, y: 104, channel: 1 as const },
+            { x: 1378, y: 90, channel: 1 as const },
+            { x: 1412, y: 104, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 1196, y: 126 }],
     star_greens: isFinale ? [{ x: 1524, y: 112 }] : [],

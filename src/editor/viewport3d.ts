@@ -18,7 +18,7 @@ import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
-import { evaluateClearCondition } from '../level/clearConditions';
+import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { resolveLevelBiomeId } from '../themes/registry';
 import { PhysicsWorld } from '../physics/physicsWorld';
@@ -164,6 +164,14 @@ export interface PlaytestStatsPayload {
   wonder: boolean;
   cleared?: boolean;
   bestClearTimeSec: number | null;
+  keysCollected?: number;
+  totalKeys?: number;
+  wonderCoinsCollected?: number;
+  totalWonderCoins?: number;
+  pSwitchRemainingSec?: number;
+  pSwitchDurationSec?: number;
+  clearConditionLabel?: string;
+  clearConditionMet?: boolean;
 }
 
 export interface Viewport3DCallbacks {
@@ -2292,6 +2300,22 @@ export class StudioViewport3D {
       return;
     }
     this._lastStatsEmitSec = t;
+    const keysCollected = entities.getKeysCollected();
+    const totalKeys = entities.getTotalKeys();
+    const wonderCoinsCollected = entities.getCollectedWonderCoinsCount();
+    const totalWonderCoins = entities.getTotalWonderCoins();
+    const pSwitchRemainingSec = entities.getPSwitchRemainingSec();
+    const pSwitchDurationSec = entities.getPSwitchDurationSec();
+    const condCheck = evaluateClearCondition(this._currentLevel, {
+      keysCollected,
+      totalKeys,
+      wonderCoinsCollected,
+      totalWonderCoins,
+      damageTaken: this._playState.damageTaken,
+      elapsedSec: t,
+      enemiesRemaining: entities.getActiveEnemiesRemaining(),
+    });
+    const showCond = condCheck.condition !== 'reach_goal';
     this._callbacks.onPlaytestStats?.({
       hearts: this._playState.hearts,
       coins: entities.getCollectedCoinsCount(),
@@ -2301,6 +2325,14 @@ export class StudioViewport3D {
       wonder: this._playState.wonderActive,
       cleared: this._playState.cleared,
       bestClearTimeSec: this.getBestClearTimeSec(),
+      keysCollected,
+      totalKeys,
+      wonderCoinsCollected,
+      totalWonderCoins,
+      pSwitchRemainingSec,
+      pSwitchDurationSec,
+      clearConditionLabel: showCond ? CLEAR_CONDITION_META[condCheck.condition].shortLabel : '',
+      clearConditionMet: condCheck.allowed,
     });
   }
 

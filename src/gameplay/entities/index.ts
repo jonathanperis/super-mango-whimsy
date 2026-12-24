@@ -40,6 +40,7 @@ import {
 } from './platforms';
 import {
   collectStarRects,
+  isCoinAvailable,
   spawnCoins,
   syncCoinInstances,
   spawnHealthStars,
@@ -225,6 +226,7 @@ export class SandboxEntities {
   _keysCollected: number;
   _pSwitchTimer: number;
   _pSwitchDuration: number;
+  _pSwitchWarnTick: number;
   _goalLockToastCd: number;
   _spiders: any[];
   _jumpingSpiders: any[];
@@ -489,6 +491,10 @@ export class SandboxEntities {
 
   getPSwitchRemainingSec(): number {
     return this._pSwitchTimer ?? 0;
+  }
+
+  getPSwitchDurationSec(): number {
+    return this._pSwitchDuration ?? 8;
   }
 
   getActiveEnemiesRemaining(): number {
@@ -1100,7 +1106,9 @@ export class SandboxEntities {
     for (let i = 0; i < this._coins.length; i++) {
       const c = this._coins[i];
       if (c.active) {
-        const nextVis = !cull || Math.abs(c.basePos.x - camX) <= maxDist;
+        const culledOut = cull && Math.abs(c.basePos.x - camX) > maxDist;
+        c._culledOut = culledOut;
+        const nextVis = isCoinAvailable(this, c) && !culledOut;
         if (c.node.visible !== nextVis) {
           c.node.visible = nextVis;
           coinVisChanged = true;
@@ -1206,6 +1214,10 @@ export class SandboxEntities {
     for (let i = 0; i < this._floatPlatforms.length; i++) {
       const fp = this._floatPlatforms[i];
       if (!fp.active) continue;
+      if (fp.pSwitchSolid === false) {
+        fp.node.visible = false;
+        continue;
+      }
       const halfSpan = (fp.w * 0.5) / 48;
       const midX = (fp.x + fp.w * 0.5) / 48;
       fp.node.visible = !cull || Math.abs(midX - camX) <= maxDist + Math.max(0.8, halfSpan + 0.4);

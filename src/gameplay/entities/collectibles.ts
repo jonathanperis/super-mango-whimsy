@@ -194,6 +194,13 @@ export function syncCoinInstances(ctx) {
   }
 }
 
+export function isCoinAvailable(ctx: any, c: any): boolean {
+  if (!c || !c.active) return false;
+  if (c.channel === 1) return (ctx._pSwitchTimer ?? 0) > 0;
+  if (c.channel === 2) return !((ctx._pSwitchTimer ?? 0) > 0);
+  return true;
+}
+
 export function spawnCoins(ctx, coinsRaw, collectedSet, starRects = []) {
   ctx._coinInstancedMeshes = [];
   if (!Array.isArray(coinsRaw) || coinsRaw.length === 0) return;
@@ -264,13 +271,14 @@ export function spawnCoins(ctx, coinsRaw, collectedSet, starRects = []) {
       }
     }
     const active = !collectedSet.has(i);
+    const channel: 0 | 1 | 2 = cItem.channel === 1 || cItem.channel === 2 ? cItem.channel : 0;
 
     const node = new THREE.Object3D();
     const zPlane = resolveCollectibleZ(ctx, cx + COIN_W * 0.5, cy + COIN_H * 0.5);
     const basePos = to3D(cx + COIN_W * 0.5, cy + COIN_H * 0.5, zPlane);
     basePos.y += 0.16;
     node.position.copy(basePos);
-    node.visible = active;
+    node.visible = active && channel !== 1;
 
     const phase = cx * 0.025 + i * 0.55;
     node.rotation.y = phase;
@@ -278,7 +286,9 @@ export function spawnCoins(ctx, coinsRaw, collectedSet, starRects = []) {
     ctx._coins.push({
       x: cx,
       y: cy,
+      channel,
       active,
+      _culledOut: false,
       popTimer: 0,
       basePos,
       phase,
@@ -538,6 +548,8 @@ export function updateLastStarHalo(ctx, t) {
 
 export function updateCollectiblesVisuals(ctx, dt = 0) {
   const POP_DUR = 0.18;
+  const pActive = (ctx._pSwitchTimer ?? 0) > 0;
+  const pUrgent = pActive && (ctx._pSwitchTimer ?? 0) <= 2.0;
   for (let i = 0; i < ctx._coins.length; i++) {
     const c = ctx._coins[i];
     if (!c.active) {
@@ -558,21 +570,34 @@ export function updateCollectiblesVisuals(ctx, dt = 0) {
       }
       continue;
     }
+    const avail = isCoinAvailable(ctx, c);
+    if (!avail) {
+      c.node.visible = false;
+      continue;
+    }
+    if (!c._culledOut && !c.node.visible) {
+      c.node.visible = true;
+    }
     if (!c.node.visible) continue;
     // Lively bob + subtle glint sway on visible coins (both GLB spin-clip and fallback!)
-    const bob = 0.048 * (0.5 + 0.5 * Math.sin(ctx._time * 3.3 + c.phase));
+    const bob = 0.048 * (0.5 + 0.5 * Math.sin(ctx._time * (pActive ? 5.2 : 3.3) + c.phase));
     c.node.position.set(c.basePos.x, c.basePos.y + bob, c.basePos.z);
     if (!c.hasSpinClip) {
-      c.node.rotation.y = ctx._time * 2.7 + c.phase;
+      c.node.rotation.y = ctx._time * (pActive ? 4.4 : 2.7) + c.phase;
     }
     c.node.rotation.z = Math.sin(ctx._time * 2.2 + c.phase) * 0.065;
+    if (c.channel === 1 && pUrgent) {
+      c.node.scale.setScalar(0.84 + 0.18 * Math.sin(ctx._time * 28));
+    } else if (c.node.scale.x !== 1) {
+      c.node.scale.setScalar(1);
+    }
     if (dt > 0 && c.node.visible) {
       c.glintTimer = (c.glintTimer ?? ctx._randRange(0.35, 1.8)) - dt;
       if (c.glintTimer <= 0) {
-        c.glintTimer = ctx._randRange(1.05, 2.25);
+        c.glintTimer = pActive ? ctx._randRange(0.55, 1.15) : ctx._randRange(1.05, 2.25);
         const p = c.node.position;
         if (isNearVisual(ctx, p.x, 12.0)) {
-          ctx.particles?.emitGlint(p.x, p.y + 0.05, p.z + 0.04, 0xfff5ad, 0.19);
+          ctx.particles?.emitGlint(p.x, p.y + 0.05, p.z + 0.04, pActive ? 0x38bdf8 : 0xfff5ad, 0.19);
         }
       }
     }
@@ -653,9 +678,10 @@ export function updateCollectiblesVisuals(ctx, dt = 0) {
 const _tmpCollectRect = { x: 0, y: 0, w: 0, h: 0 };
 
 export function checkCollectibleCollisions(ctx, phit, playerHearts) {
+  const pActive = (ctx._pSwitchTimer ?? 0) > 0;
   for (let i = 0; i < ctx._coins.length; i++) {
     const c = ctx._coins[i];
-    if (!c.active) continue;
+    if (!isCoinAvailable(ctx, c)) continue;
     _tmpCollectRect.x = c.x;
     _tmpCollectRect.y = c.y;
     _tmpCollectRect.w = COIN_W;
@@ -666,14 +692,22 @@ export function checkCollectibleCollisions(ctx, phit, playerHearts) {
       c.node.visible = true;
       c.node.scale.setScalar(1.36);
       const pos = c.node.position;
-      ctx.particles?.emitSparkle(pos.x, pos.y, pos.z, 10, 0xffd645);
-      ctx.particles?.emitStarBurstGlints(pos.x, pos.y, pos.z, 5, 0xfff0a0, 0.78);
-      ctx.particles?.emitPickupArc?.(pos.x, pos.y, pos.z, pos.x - 0.55, pos.y + 1.25, 0xffe45e);
-      ctx.particles?.emitPopup(pos.x, pos.y + 0.12, pos.z, `+${ctx._coinScore}`, '#ffe252', 0.92);
+      const pts = pActive ? ctx._coinScore * 2 : ctx._coinScore;
+      ctx.particles?.emitSparkle(pos.x, pos.y, pos.z, 10, pActive ? 0x38bdf8 : 0xffd645);
+      ctx.particles?.emitStarBurstGlints(pos.x, pos.y, pos.z, 5, pActive ? 0x7dd3fc : 0xfff0a0, 0.78);
+      ctx.particles?.emitPickupArc?.(pos.x, pos.y, pos.z, pos.x - 0.55, pos.y + 1.25, pActive ? 0x38bdf8 : 0xffe45e);
+      ctx.particles?.emitPopup(
+        pos.x,
+        pos.y + 0.12,
+        pos.z,
+        pActive ? `+${pts} P-2X!` : `+${pts}`,
+        pActive ? '#7dd3fc' : '#ffe252',
+        pActive ? 1.02 : 0.92,
+      );
       ctx.audio?.playCoin(ctx._coinStreak, ctx._audioPan(pos.x));
       ctx._coinStreak = Math.min(8, ctx._coinStreak + 1);
       ctx._coinStreakTimer = 1.4;
-      ctx.callbacks.onCoinCollected?.(ctx._coinScore, pos);
+      ctx.callbacks.onCoinCollected?.(pts, pos);
     }
   }
 

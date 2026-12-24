@@ -78,6 +78,13 @@ function makeMagmaStage(spec: {
       { x: 1200, y: 124 },
       { x: 1532, y: 162 },
       ...(isGauntlet ? [{ x: 1920, y: 132 }, { x: 2220, y: 124 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 1236, y: 112, channel: 1 as const },
+            { x: 1268, y: 98, channel: 1 as const },
+            { x: 1300, y: 112, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 1064, y: 144 }],
     star_greens: isGauntlet ? [{ x: 1480, y: 148 }] : [],

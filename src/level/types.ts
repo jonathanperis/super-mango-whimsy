@@ -52,9 +52,15 @@ export interface PlatformData {
   material?: SurfaceMaterialId;
 }
 
+export type TriggerChannel = 0 | 1 | 2;
+
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export interface CoinData extends Point2D {
+  channel?: TriggerChannel;
 }
 
 export type ClearConditionKind =
@@ -152,6 +158,7 @@ export interface FloatPlatformData {
   rail_index: number;
   t_offset: number;
   speed: number;
+  channel?: TriggerChannel;
 }
 
 export interface BridgeData {
@@ -211,7 +218,7 @@ export interface LevelData {
   physics: LevelPhysicsOverrides;
   rails: RailData[];
   platforms: PlatformData[];
-  coins: Point2D[];
+  coins: CoinData[];
   star_yellows: Point2D[];
   star_greens: Point2D[];
   star_reds: Point2D[];

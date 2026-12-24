@@ -111,6 +111,7 @@ export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: 
   ctx._keysCollected = 0;
   ctx._pSwitchTimer = 0;
   ctx._pSwitchDuration = 8;
+  ctx._pSwitchWarnTick = 0;
 
   const rawKeys = Array.isArray(level.keys) ? level.keys : [];
   for (let i = 0; i < rawKeys.length; i++) {
@@ -156,6 +157,7 @@ export function spawnTriggers(ctx: any, level: { keys?: Point2D[]; p_switches?: 
 export function resetTriggersInPlace(ctx: any): void {
   ctx._keysCollected = 0;
   ctx._pSwitchTimer = 0;
+  ctx._pSwitchWarnTick = 0;
   for (const k of (ctx._keys ?? []) as KeyRuntimeItem[]) {
     k.active = true;
     k.node.visible = true;
@@ -174,7 +176,15 @@ export function resetTriggersInPlace(ctx: any): void {
 export function updateTriggers(ctx: any, dt: number, t: number): void {
   if ((ctx._pSwitchTimer ?? 0) > 0) {
     ctx._pSwitchTimer = Math.max(0, ctx._pSwitchTimer - dt);
+    if (ctx._pSwitchTimer > 0 && ctx._pSwitchTimer <= 2.0) {
+      ctx._pSwitchWarnTick = (ctx._pSwitchWarnTick ?? 0) - dt;
+      if (ctx._pSwitchWarnTick <= 0) {
+        ctx._pSwitchWarnTick = 0.45;
+        ctx.audio?.playUiClick?.();
+      }
+    }
     if (ctx._pSwitchTimer === 0) {
+      ctx._pSwitchWarnTick = 0;
       for (const sw of (ctx._pSwitches ?? []) as PSwitchRuntimeItem[]) {
         if (sw.pressed) {
           sw.pressed = false;
@@ -228,6 +238,7 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
       mat.emissiveIntensity = 0.65;
       ctx._pSwitchTimer = sw.duration;
       ctx._pSwitchDuration = sw.duration;
+      ctx._pSwitchWarnTick = 0;
       const p = sw.node.position;
       ctx.particles?.emitSparkle?.(p.x, p.y + 0.18, p.z, 16, 0x38bdf8);
       ctx.particles?.emitPopup?.(p.x, p.y + 0.34, p.z, `P-SWITCH ${sw.duration}s!`, '#7dd3fc', 1.06);

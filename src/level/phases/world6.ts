@@ -76,6 +76,13 @@ function makeGlacierStage(spec: {
       { x: 1072, y: 122 },
       { x: 1440, y: 162 },
       ...(isGauntlet ? [{ x: 1960, y: 132 }, { x: 2240, y: 120 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 1124, y: 104, channel: 1 as const },
+            { x: 1158, y: 90, channel: 1 as const },
+            { x: 1192, y: 104, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 1144, y: 184 }],
     star_greens: isGauntlet ? [{ x: 1460, y: 112 }] : [],

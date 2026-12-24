@@ -77,6 +77,13 @@ function makeSkyStage(spec: {
       { x: 1336, y: 124 },
       { x: 1620, y: 128 },
       ...(isGauntlet ? [{ x: 2040, y: 124 }, { x: 2300, y: 118 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 760, y: 74, channel: 1 as const },
+            { x: 796, y: 60, channel: 1 as const },
+            { x: 832, y: 74, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 768, y: 126 }],
     star_greens: isGauntlet ? [{ x: 1412, y: 124 }] : [],

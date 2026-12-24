@@ -303,6 +303,12 @@ export class HudUI {
   private _wonderActiveBadge!: HTMLSpanElement;
   private _checkpointBadge!: HTMLSpanElement;
   private _checkpointActive = false;
+  private _keyBadge!: HTMLSpanElement;
+  private _clearCondBadge!: HTMLSpanElement;
+  private _pSwitchBadge!: HTMLSpanElement;
+  private _pSwitchLabelEl!: HTMLSpanElement;
+  private _pSwitchFillEl!: HTMLSpanElement;
+  private _lastTriggerKey = '';
   private _progressTrackEl!: HTMLDivElement;
   private _progressFillEl!: HTMLDivElement;
   private _progressPipEl!: HTMLSpanElement;
@@ -715,10 +721,40 @@ export class HudUI {
     checkpointBadge.appendChild(cpTxt);
     this._checkpointBadge = checkpointBadge;
 
+    const keyBadge = document.createElement('span');
+    keyBadge.className = 'hud-trigger-badge hud-key-badge hidden';
+    keyBadge.setAttribute('data-testid', 'hud-keys-badge');
+    keyBadge.textContent = 'KEY 0/0';
+    this._keyBadge = keyBadge;
+
+    const clearCondBadge = document.createElement('span');
+    clearCondBadge.className = 'hud-trigger-badge hud-clear-cond-badge hidden';
+    clearCondBadge.setAttribute('data-testid', 'hud-clear-cond-badge');
+    this._clearCondBadge = clearCondBadge;
+
+    const pSwitchBadge = document.createElement('span');
+    pSwitchBadge.className = 'hud-trigger-badge hud-pswitch-badge hidden';
+    pSwitchBadge.setAttribute('data-testid', 'hud-pswitch-badge');
+    const pSwLbl = document.createElement('span');
+    pSwLbl.textContent = 'P 0.0s';
+    const pSwTrack = document.createElement('span');
+    pSwTrack.className = 'hud-pswitch-track';
+    const pSwFill = document.createElement('span');
+    pSwFill.className = 'hud-pswitch-fill';
+    pSwTrack.appendChild(pSwFill);
+    pSwitchBadge.appendChild(pSwLbl);
+    pSwitchBadge.appendChild(pSwTrack);
+    this._pSwitchBadge = pSwitchBadge;
+    this._pSwitchLabelEl = pSwLbl;
+    this._pSwitchFillEl = pSwFill;
+
     const wonderRow = document.createElement('div');
     wonderRow.className = 'hud-wonder-row';
     wonderRow.appendChild(wonderPill);
     wonderRow.appendChild(checkpointBadge);
+    wonderRow.appendChild(keyBadge);
+    wonderRow.appendChild(clearCondBadge);
+    wonderRow.appendChild(pSwitchBadge);
     wonderRow.appendChild(wonderBadge);
 
     // 1c. Sleek Mini Sunpetal Course Progress Ribbon (Start -> Checkpoint -> Whimsy -> Goal)
@@ -3058,6 +3094,43 @@ export class HudUI {
 
   popScore(): void {
     this._triggerAnim(this._rightPill, 'pop');
+  }
+
+  updateTriggerStatus(opts: {
+    keysCollected: number;
+    totalKeys: number;
+    pSwitchRemainingSec: number;
+    pSwitchDurationSec: number;
+    clearConditionLabel?: string;
+    clearConditionMet?: boolean;
+  }): void {
+    const pRem = opts.pSwitchRemainingSec > 0 ? Math.round(opts.pSwitchRemainingSec * 10) / 10 : 0;
+    const key = `${opts.keysCollected}/${opts.totalKeys}|${pRem}|${opts.clearConditionLabel ?? ''}|${opts.clearConditionMet ? 1 : 0}`;
+    if (key === this._lastTriggerKey) return;
+    this._lastTriggerKey = key;
+
+    const showKeys = opts.totalKeys > 0;
+    this._keyBadge.classList.toggle('hidden', !showKeys);
+    if (showKeys) {
+      this._keyBadge.textContent = `KEY ${opts.keysCollected}/${opts.totalKeys}`;
+      this._keyBadge.classList.toggle('is-met', opts.keysCollected >= opts.totalKeys);
+    }
+
+    const lbl = opts.clearConditionLabel ?? '';
+    this._clearCondBadge.classList.toggle('hidden', !lbl);
+    if (lbl) {
+      this._clearCondBadge.textContent = lbl;
+      this._clearCondBadge.classList.toggle('is-met', Boolean(opts.clearConditionMet));
+    }
+
+    const showP = pRem > 0;
+    this._pSwitchBadge.classList.toggle('hidden', !showP);
+    if (showP) {
+      const pct = Math.max(0, Math.min(100, (opts.pSwitchRemainingSec / Math.max(0.1, opts.pSwitchDurationSec)) * 100));
+      this._pSwitchLabelEl.textContent = `P ${pRem.toFixed(1)}s`;
+      this._pSwitchFillEl.style.width = `${pct.toFixed(1)}%`;
+      this._pSwitchBadge.classList.toggle('is-urgent', pRem <= 2.0);
+    }
   }
 
   pulseHurt(): void {

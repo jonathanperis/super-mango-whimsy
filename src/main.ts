@@ -13,7 +13,7 @@ import {
   resolveCampaignBootStage,
 } from './level/worlds';
 import { FLOOR_Y, GAME_W, TILE_SIZE, platformTopY, worldWidthPx } from './level/coordinates';
-import { evaluateClearCondition } from './level/clearConditions';
+import { CLEAR_CONDITION_META, evaluateClearCondition } from './level/clearConditions';
 import type {
   GameSettings,
   LevelData,
@@ -606,6 +606,7 @@ async function boot(): Promise<void> {
   let prevWallJumping = false;
   let prevMidAirTwirling = false;
   let prevWaterSkimmed = false;
+  let prevPSwitchActive = false;
   let webgpuReady = false;
   let accumulator = 0;
 
@@ -656,6 +657,26 @@ async function boot(): Promise<void> {
       entities ? entities.hasWonderSeed() : state.wonderSeedCollected,
       state.wonderActive,
     );
+    if (entities) {
+      const condCheck = evaluateClearCondition(level, {
+        keysCollected: entities.getKeysCollected(),
+        totalKeys: entities.getTotalKeys(),
+        wonderCoinsCollected: entities.getCollectedWonderCoinsCount(),
+        totalWonderCoins: entities.getTotalWonderCoins(),
+        damageTaken: state.tookDamage ? 1 : 0,
+        elapsedSec: state.elapsedPlaySec,
+        enemiesRemaining: entities.getActiveEnemiesRemaining(),
+      });
+      hud.updateTriggerStatus?.({
+        keysCollected: entities.getKeysCollected(),
+        totalKeys: entities.getTotalKeys(),
+        pSwitchRemainingSec: entities.getPSwitchRemainingSec(),
+        pSwitchDurationSec: entities.getPSwitchDurationSec(),
+        clearConditionLabel:
+          condCheck.condition !== 'reach_goal' ? CLEAR_CONDITION_META[condCheck.condition].shortLabel : '',
+        clearConditionMet: condCheck.allowed,
+      });
+    }
   }
 
   function applySettings<K extends keyof ExtendedGameSettings>(
@@ -2337,6 +2358,11 @@ async function boot(): Promise<void> {
         physics.step(dt);
         const camRevealX = cameraRig.camPx + GAME_W + 48;
         entities.step(dt, player, state.hearts, camRevealX, cameraRig.camTarget.x, cullHalfW);
+        const pSwNow = entities.isPSwitchActive();
+        if (pSwNow || prevPSwitchActive) {
+          prevPSwitchActive = pSwNow;
+          syncHud();
+        }
 
         // Edge-triggered subtle foley & micro-impulse for expressive movement moves (zero allocs)
         const pExt = player as unknown as {

@@ -77,6 +77,13 @@ function makeKeepStage(spec: {
       { x: 1076, y: 118 },
       { x: 1472, y: 162 },
       ...(isGauntlet ? [{ x: 1960, y: 132 }, { x: 2240, y: 126 }] : []),
+      ...(hasTriggers
+        ? [
+            { x: 1124, y: 102, channel: 1 as const },
+            { x: 1158, y: 88, channel: 1 as const },
+            { x: 1192, y: 102, channel: 1 as const },
+          ]
+        : []),
     ],
     star_yellows: [{ x: 1176, y: 184 }],
     star_greens: isGauntlet ? [{ x: 1496, y: 112 }] : [],

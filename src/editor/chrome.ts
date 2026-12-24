@@ -80,6 +80,14 @@ export interface PlaytestStats {
   wonder: boolean;
   cleared?: boolean;
   bestClearTimeSec?: number | null;
+  keysCollected?: number;
+  totalKeys?: number;
+  wonderCoinsCollected?: number;
+  totalWonderCoins?: number;
+  pSwitchRemainingSec?: number;
+  pSwitchDurationSec?: number;
+  clearConditionLabel?: string;
+  clearConditionMet?: boolean;
 }
 
 export interface ShareLinksBundle {
@@ -435,6 +443,12 @@ export class StudioChrome {
   private readonly _contextMenuEl: HTMLElement;
   private readonly _toastEl: HTMLElement;
   private readonly _playtestHudEl: HTMLElement;
+  private _ptKeysEl!: HTMLElement;
+  private _ptWcEl!: HTMLElement;
+  private _ptCondEl!: HTMLElement;
+  private _ptPSwitchEl!: HTMLElement;
+  private _ptPSwitchLabelEl!: HTMLElement;
+  private _ptPSwitchFillEl!: HTMLElement;
 
   private readonly _minimap: CourseMinimap;
   private readonly _inspector: PropertyInspector;
@@ -821,7 +835,52 @@ export class StudioChrome {
       }
       if (wonderEl) wonderEl.classList.toggle('hidden', !stats.wonder);
       if (clearEl) clearEl.classList.toggle('hidden', !stats.cleared);
+      const keysEl = this._ptKeysEl;
+      if (keysEl) {
+        const totK = stats.totalKeys ?? 0;
+        const gotK = stats.keysCollected ?? 0;
+        keysEl.classList.toggle('hidden', totK <= 0);
+        if (totK > 0) {
+          keysEl.textContent = `KEY ${gotK}/${totK}`;
+          keysEl.classList.toggle('is-met', gotK >= totK);
+        }
+      }
+      const wcEl = this._ptWcEl;
+      if (wcEl) {
+        const totW = stats.totalWonderCoins ?? 0;
+        const gotW = stats.wonderCoinsCollected ?? 0;
+        wcEl.classList.toggle('hidden', totW <= 0);
+        if (totW > 0) {
+          wcEl.textContent = `WC ${gotW}/${totW}`;
+          wcEl.classList.toggle('is-met', gotW >= totW);
+        }
+      }
+      const condEl = this._ptCondEl;
+      if (condEl) {
+        const lbl = stats.clearConditionLabel ?? '';
+        condEl.classList.toggle('hidden', !lbl);
+        if (lbl) {
+          condEl.textContent = lbl;
+          condEl.classList.toggle('is-met', Boolean(stats.clearConditionMet));
+        }
+      }
+      const pSwEl = this._ptPSwitchEl;
+      if (pSwEl) {
+        const rem = stats.pSwitchRemainingSec ?? 0;
+        const dur = Math.max(0.1, stats.pSwitchDurationSec ?? 8);
+        pSwEl.classList.toggle('hidden', rem <= 0);
+        if (rem > 0) {
+          const pct = Math.max(0, Math.min(100, (rem / dur) * 100));
+          if (this._ptPSwitchLabelEl) this._ptPSwitchLabelEl.textContent = `P ${rem.toFixed(1)}s`;
+          if (this._ptPSwitchFillEl) this._ptPSwitchFillEl.style.width = `${pct.toFixed(1)}%`;
+          pSwEl.classList.toggle('is-urgent', rem <= 2.0);
+        }
+      }
     } else if (!active) {
+      this._ptKeysEl?.classList.add('hidden');
+      this._ptWcEl?.classList.add('hidden');
+      this._ptCondEl?.classList.add('hidden');
+      this._ptPSwitchEl?.classList.add('hidden');
       const bestEl = this._playtestHudEl.querySelector('[data-hud="best-time"]');
       if (bestEl) {
         bestEl.textContent = 'Best: --';
@@ -2232,6 +2291,45 @@ export class StudioChrome {
       this._actions.onUiClick?.();
       this._actions.onStopPlaytest();
     });
+    const keysPill = document.createElement('span');
+    keysPill.className = 'smw-pt-pill hidden';
+    keysPill.setAttribute('data-testid', 'playtest-keys');
+    keysPill.setAttribute('data-hud', 'keys');
+    keysPill.textContent = 'KEY 0/0';
+    const wcPill = document.createElement('span');
+    wcPill.className = 'smw-pt-pill hidden';
+    wcPill.setAttribute('data-testid', 'playtest-wonder-coins');
+    wcPill.setAttribute('data-hud', 'wonder-coins');
+    wcPill.textContent = 'WC 0/0';
+    const condPill = document.createElement('span');
+    condPill.className = 'smw-pt-pill hidden';
+    condPill.setAttribute('data-testid', 'playtest-clear-cond');
+    condPill.setAttribute('data-hud', 'clear-cond');
+    const pSwPill = document.createElement('span');
+    pSwPill.className = 'smw-pt-pswitch hidden';
+    pSwPill.setAttribute('data-testid', 'playtest-pswitch');
+    pSwPill.setAttribute('data-hud', 'pswitch');
+    const pSwLbl = document.createElement('span');
+    pSwLbl.setAttribute('data-hud', 'pswitch-label');
+    pSwLbl.textContent = 'P 0.0s';
+    const pSwTrack = document.createElement('span');
+    pSwTrack.className = 'smw-pt-pswitch-track';
+    const pSwFill = document.createElement('span');
+    pSwFill.className = 'smw-pt-pswitch-fill';
+    pSwFill.setAttribute('data-hud', 'pswitch-fill');
+    pSwTrack.appendChild(pSwFill);
+    pSwPill.appendChild(pSwLbl);
+    pSwPill.appendChild(pSwTrack);
+    this._ptKeysEl = keysPill;
+    this._ptWcEl = wcPill;
+    this._ptCondEl = condPill;
+    this._ptPSwitchEl = pSwPill;
+    this._ptPSwitchLabelEl = pSwLbl;
+    this._ptPSwitchFillEl = pSwFill;
+    hud.appendChild(keysPill);
+    hud.appendChild(wcPill);
+    hud.appendChild(condPill);
+    hud.appendChild(pSwPill);
     return hud;
   }
 

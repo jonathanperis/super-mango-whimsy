@@ -3119,6 +3119,19 @@ export class BlueprintCanvas {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(letter, bx, by + 0.5);
+
+      if (fp.channel === 1 || fp.channel === 2) {
+        const chCol = fp.channel === 1 ? '#38BDF8' : '#F59E0B';
+        ctx.save();
+        ctx.strokeStyle = chCol;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        drawRoundedRectPath(ctx, x - 1, y - 1, w + 2, h + 2, 5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        this._drawFloatingPill(ctx, x + w * 0.5, y - 9, fp.channel === 1 ? 'P+' : 'P-', chCol);
+      }
     }
   }
 
@@ -3889,10 +3902,27 @@ export class BlueprintCanvas {
     ctx.restore();
   }
 
-  private _drawCoin(ctx: CanvasRenderingContext2D, c: Point2D, simT: number): void {
+  private _drawCoin(ctx: CanvasRenderingContext2D, c: Point2D & { channel?: number }, simT: number): void {
     const bob = simT > 0 ? Math.sin(simT * 3.4 + c.x * 0.05) * 2 : 0;
     const cx = Number(c.x ?? 0) + 8;
     const cy = Number(c.y ?? 160) + 8 + bob;
+
+    if (c.channel === 1 || c.channel === 2) {
+      const chCol = c.channel === 1 ? '#38BDF8' : '#F59E0B';
+      ctx.save();
+      ctx.strokeStyle = chCol;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([2.5, 2]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = chCol;
+      ctx.font = '800 7px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(c.channel === 1 ? 'P+' : 'P-', cx, cy - 12);
+      ctx.restore();
+    }
 
     ctx.beginPath();
     ctx.ellipse(cx, cy, 6.2, 7.6, 0, 0, Math.PI * 2);
