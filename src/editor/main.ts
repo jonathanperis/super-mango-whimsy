@@ -20,9 +20,15 @@ import {
   markStageVerified,
   saveAutosaveDraft,
   saveStageToLibrary,
+  setStageWorkshopFileId,
   type ExportTypeScriptOptions,
   type SavedStageEntry,
 } from '../level/codec';
+import {
+  buildRemixFromWorkshopContent,
+  buildWorkshopTags,
+  parseWorkshopContent,
+} from './workshop';
 import {
   computeCreatorSeal,
   ensureLevelCreatorSeal,
@@ -1041,6 +1047,135 @@ async function bootStudio(): Promise<void> {
     onEntityAudioCue: (cue) => {
       playEntityCue(cue);
     },
+    isCurrentStageVerified: () => isCurrentLevelVerified(),
+    getActiveWorkshopFileId: () => {
+      if (!currentSavedEntryId) return null;
+      return loadStageFromLibrary(currentSavedEntryId)?.workshopFileId ?? null;
+    },
+    onPublishStageToWorkshop: async ({ description, visibility }) => {
+      if (store.isCreatorLocked) {
+        return { ok: false, error: CREATOR_LOCKED_TOAST };
+      }
+      if (!isCurrentLevelVerified()) {
+        return { ok: false, error: 'Playtest & clear this stage before publishing to Steam Workshop.' };
+      }
+      ensureCreatorSealInPlace();
+      const previewPngBase64 =
+        (viewport3d.isReady() ? viewport3d.captureSnapshotDataUrl(640, 360) : null) ??
+        canvas2d.renderThumbnailDataUrl(640, 360) ??
+        undefined;
+      const existingFileId = currentSavedEntryId
+        ? loadStageFromLibrary(currentSavedEntryId)?.workshopFileId
+        : undefined;
+      const res = await getPlatformBridge().publishWorkshopItem({
+        title: store.level.name,
+        description: description.trim() || store.level.description || '',
+        tags: buildWorkshopTags(store.level, 'stage'),
+        contentJson: exportLevelAsJson(store.level),
+        previewPngBase64,
+        existingFileId,
+        visibility,
+      });
+      if (res.ok && res.publishedFileId) {
+        if (!currentSavedEntryId) {
+          const saved = saveCurrentToLibrary();
+          if (saved) currentSavedEntryId = saved.id;
+        }
+        if (currentSavedEntryId) {
+          setStageWorkshopFileId(currentSavedEntryId, res.publishedFileId);
+        }
+      }
+      return res;
+    },
+    onPublishPackToWorkshop: async (pack) => {
+      if (store.isCreatorLocked) {
+        return { ok: false, error: CREATOR_LOCKED_TOAST };
+      }
+      const previewPngBase64 =
+        (viewport3d.isReady() ? viewport3d.captureSnapshotDataUrl(640, 360) : null) ??
+        canvas2d.renderThumbnailDataUrl(640, 360) ??
+        undefined;
+      const primary = pack.stages[0] ?? store.level;
+      return await getPlatformBridge().publishWorkshopItem({
+        title: pack.name,
+        description: pack.description,
+        tags: buildWorkshopTags(primary, 'course-pack'),
+        contentJson: JSON.stringify(pack),
+        previewPngBase64,
+        visibility: 'public',
+      });
+    },
+    onLoadWorkshopItem: async (item, mode) => {
+      const rawJson = await getPlatformBridge().loadWorkshopItemContent(item.publishedFileId);
+      if (!rawJson) {
+        chrome.setSavedToast('Workshop stage file is not installed yet.', 'warn');
+        return;
+      }
+      try {
+        const parsed =
+          mode === 'remix'
+            ? buildRemixFromWorkshopContent(rawJson, item.authorName)
+            : parseWorkshopContent(rawJson);
+        if (parsed.kind === 'pack') {
+          activeLoadedPack = parsed.pack;
+          chrome.seedDraftPack(parsed.pack);
+          const first = cloneLevelData(parsed.pack.stages[0]);
+          if (mode === 'remix') {
+            currentSavedEntryId = null;
+            verifiedLevelSnapshotJson = null;
+            store.setCreatorLocked(false);
+            withSilentAutoAudio(() => {
+              store.setLevel(first, { resetHistory: true, markDirty: true });
+            });
+            chrome.setSavedToast(`Remixed pack "${parsed.pack.name}"`, 'ok');
+          } else {
+            importDecodedLevel(first, null, 'Workshop Pack');
+            void startPlaytest();
+          }
+          return;
+        }
+        if (mode === 'remix') {
+          currentSavedEntryId = null;
+          verifiedLevelSnapshotJson = null;
+          activePackCreatorSeal = null;
+          activeLoadedPack = null;
+          store.setCreatorLocked(false);
+          withSilentAutoAudio(() => {
+            store.setLevel(parsed.level, { resetHistory: true, markDirty: true });
+          });
+          canvas2d.fitCourse();
+          chrome.setSavedToast(`Remixed "${item.title}" by ${item.authorName}`, 'ok');
+        } else {
+          importDecodedLevel(parsed.level, null, 'Workshop');
+          void startPlaytest();
+        }
+      } catch (err) {
+        chrome.setSavedToast(
+          err instanceof Error ? err.message : 'Invalid Workshop stage JSON',
+          'warn',
+        );
+      }
+    },
+    onInviteFriendLobby: async () => {
+      const code = await encodeLevelShareCode(store.level);
+      const existingFileId = currentSavedEntryId
+        ? loadStageFromLibrary(currentSavedEntryId)?.workshopFileId
+        : undefined;
+      const res = await getPlatformBridge().createShareLobby({
+        stageName: store.level.name,
+        biome: store.level.biome ?? 'sunpetal_meadow',
+        workshopFileId: existingFileId,
+        shareCode: code,
+      });
+      if (res.ok) {
+        chrome.setSavedToast('Opened Steam Friend Invite Dialog!', 'ok');
+      } else {
+        chrome.setSavedToast(res.error || 'Steam Lobby unavailable.', 'warn');
+      }
+    },
+    onOpenSteamOverlay: (target, arg) => {
+      void getPlatformBridge().openSteamOverlay(target, arg);
+    },
     onUiClick: () => {
       unlockAudioOnGesture();
       audio.playUiClick();
@@ -1403,6 +1538,46 @@ async function bootStudio(): Promise<void> {
   root.addEventListener('dragover', onDragOver);
   root.addEventListener('drop', onDrop);
 
+  const bridge = getPlatformBridge();
+  const loadLobbyStageById = async (lobbyId: string): Promise<void> => {
+    const info = await bridge.readLobbyStage(lobbyId);
+    if (!info) return;
+    if (info.workshopFileId) {
+      const content = await bridge.loadWorkshopItemContent(info.workshopFileId);
+      if (content) {
+        const parsed = parseWorkshopContent(content);
+        if (parsed.kind === 'stage') {
+          importDecodedLevel(parsed.level, null, 'Lobby');
+          return;
+        }
+      }
+    }
+    if (info.shareCode) {
+      try {
+        const decoded = await decodeLevelShareCode(info.shareCode);
+        importDecodedLevel(decoded, null, 'Lobby');
+      } catch {
+        // Ignore malformed lobby share code
+      }
+    }
+  };
+  const unsubscribeSteamEvents = bridge.onSteamEvent((ev) => {
+    if (ev.type === 'lobby_join_requested' && ev.lobbyId) {
+      void loadLobbyStageById(ev.lobbyId);
+    }
+  });
+  if (bridge.isDesktop) {
+    void bridge.getUserProfile().then((profile) => {
+      if (profile?.displayName && !store.level.creatorName && !store.isCreatorLocked) {
+        store.applyCreatorSealMetadata(store.level.creatorSeal ?? '', profile.displayName);
+      }
+    });
+    const lobbyParam = (params.get('lobby') || '').trim();
+    if (lobbyParam) {
+      void loadLobbyStageById(lobbyParam);
+    }
+  }
+
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
@@ -1411,6 +1586,7 @@ async function bootStudio(): Promise<void> {
       autosaveTimer = null;
     }
     unsubscribeStore();
+    unsubscribeSteamEvents();
     window.removeEventListener('keydown', onKeyDown);
     root.removeEventListener('pointerdown', onRootPointerDown);
     root.removeEventListener('dragover', onDragOver);

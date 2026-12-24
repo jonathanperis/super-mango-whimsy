@@ -3663,3 +3663,82 @@ body,
     font-size: 10px;
   }
 }
+
+/* Phase 2: Steam Workshop Browser & Publish Panel */
+.smw-workshop-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.smw-workshop-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.smw-workshop-sorts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.smw-workshop-cloud {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.smw-workshop-publish-card {
+  border: 1px solid rgba(60, 230, 210, 0.32);
+  background: rgba(15, 25, 42, 0.78);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.smw-workshop-publish-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #99f6e4;
+}
+
+.smw-workshop-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+
+.smw-workshop-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3ce6d2, #ffb938);
+  transition: width 0.15s ease;
+}
+
+.smw-workshop-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.smw-steam-social-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}

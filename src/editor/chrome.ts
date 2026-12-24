@@ -6,7 +6,15 @@
 import './editor.css';
 import { assetUrl } from '../core/assetBase';
 import { loadRawStorage, removeStorageItem, saveRawStorage } from '../core/storage';
-import { shouldShowExternalLinks } from '../platform/bridge';
+import {
+  getPlatformBridge,
+  shouldShowExternalLinks,
+  type SteamOverlayTarget,
+  type SteamWorkshopItemSummary,
+  type SteamWorkshopPublishResult,
+  type SteamWorkshopSort,
+} from '../platform/bridge';
+import { STUDIO_BIOME_LIST } from '../themes/registry';
 import {
   encodeLevelShareCodeSync,
   deleteStageFromLibrary,
@@ -114,6 +122,16 @@ export interface StudioHostActions {
   onToggleMute?: () => boolean;
   isMuted?: () => boolean;
   onEntityAudioCue?: (cue: 'place' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab') => void;
+  isCurrentStageVerified?: () => boolean;
+  getActiveWorkshopFileId?: () => string | null;
+  onPublishStageToWorkshop?: (opts: {
+    description: string;
+    visibility: 'public' | 'friends' | 'private';
+  }) => Promise<SteamWorkshopPublishResult>;
+  onPublishPackToWorkshop?: (pack: CoursePack) => Promise<SteamWorkshopPublishResult>;
+  onLoadWorkshopItem?: (item: SteamWorkshopItemSummary, mode: 'play' | 'remix') => Promise<void>;
+  onInviteFriendLobby?: () => Promise<void>;
+  onOpenSteamOverlay?: (target: SteamOverlayTarget, arg?: string) => void;
 }
 
 export type StudioModalKind = 'library' | 'share' | 'validator' | 'shortcuts' | 'palette' | null;
@@ -419,7 +437,10 @@ export class StudioChrome {
 
   private _viewMode: StudioViewMode = 'split';
   private _leftTab: 'assets' | 'prefabs' | 'outline' | 'layers' | 'stats' = 'assets';
-  private _libraryTab: 'saved' | 'packs' | 'starters' | 'world1' = 'saved';
+  private _libraryTab: 'saved' | 'packs' | 'workshop' | 'starters' | 'world1' = 'saved';
+  private _workshopSort: SteamWorkshopSort = 'trending';
+  private _workshopBiome = 'all';
+  private _workshopSearch = '';
   private _assetSearch = '';
   private _outlineSearch = '';
   private _outlineCountEl: HTMLElement | null = null;
@@ -3388,6 +3409,7 @@ export class StudioChrome {
     for (const t of [
       { id: 'saved' as const, label: 'Saved Stages' },
       { id: 'packs' as const, label: 'Course Packs' },
+      { id: 'workshop' as const, label: 'Workshop' },
       { id: 'starters' as const, label: 'Starter Templates' },
       { id: 'world1' as const, label: 'World 1 Remixes' },
     ]) {
@@ -3423,6 +3445,11 @@ export class StudioChrome {
 
     if (this._libraryTab === 'packs') {
       this._renderCoursePacksTab(body);
+      body.scrollTop = prevBodyScroll;
+      return;
+    }
+    if (this._libraryTab === 'workshop') {
+      void this._renderWorkshopTab(body);
       body.scrollTop = prevBodyScroll;
       return;
     }
@@ -3814,7 +3841,30 @@ export class StudioChrome {
     });
     importLabel.appendChild(importInput);
 
-    actionsRow.append(savePackBtn, copyUrlBtn, openPlayBtn, dlJsonBtn, importLabel);
+    if (this._actions.onPublishPackToWorkshop && getPlatformBridge().isDesktop) {
+      const wsPackBtn = document.createElement('button');
+      wsPackBtn.type = 'button';
+      wsPackBtn.className = 'smw-btn smw-btn-sm smw-btn-cyan';
+      wsPackBtn.textContent = 'Publish Pack to Workshop';
+      wsPackBtn.setAttribute('data-testid', 'btn-pack-publish-workshop');
+      wsPackBtn.disabled = locked;
+      wsPackBtn.addEventListener('click', async () => {
+        this._actions.onUiClick?.();
+        if (!ensureNonEmpty()) return;
+        const pack = this._buildDraftPack(true);
+        wsPackBtn.disabled = true;
+        const res = await this._actions.onPublishPackToWorkshop!(pack);
+        wsPackBtn.disabled = false;
+        if (res.ok) {
+          this.setSavedToast(`Published pack "${pack.name}" to Steam Workshop!`, 'ok');
+        } else {
+          this.setSavedToast(res.error || 'Workshop publish failed.', 'warn');
+        }
+      });
+      actionsRow.append(savePackBtn, copyUrlBtn, openPlayBtn, dlJsonBtn, importLabel, wsPackBtn);
+    } else {
+      actionsRow.append(savePackBtn, copyUrlBtn, openPlayBtn, dlJsonBtn, importLabel);
+    }
     builder.appendChild(actionsRow);
 
     if (this._packImportErrMsg) {
@@ -3915,6 +3965,195 @@ export class StudioChrome {
 
     view.appendChild(savedSec);
     container.appendChild(view);
+  }
+
+  private async _renderWorkshopTab(container: HTMLElement): Promise<void> {
+    const bridge = getPlatformBridge();
+    const view = document.createElement('div');
+    view.className = 'smw-workshop-view';
+    view.setAttribute('data-testid', 'workshop-browser-panel');
+
+    if (!bridge.isDesktop) {
+      const info = document.createElement('div');
+      info.className = 'smw-empty-state';
+      info.innerHTML = `<p><strong>Steam Workshop Browser</strong></p><p>Browse, subscribe, upvote, play, and remix community stages directly inside the <strong>Super Mango Whimsy Studio</strong> desktop Steam Edition.</p><p>In the browser, share or import any stage using <code>smw1z.</code> or <code>smwp1z.</code> codes from the Share modal.</p>`;
+      view.appendChild(info);
+      container.appendChild(view);
+      return;
+    }
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'smw-workshop-toolbar';
+
+    const sortBar = document.createElement('div');
+    sortBar.className = 'smw-workshop-sorts';
+    const sorts: Array<{ id: SteamWorkshopSort; label: string }> = [
+      { id: 'trending', label: 'Trending' },
+      { id: 'top_rated', label: 'Top Rated' },
+      { id: 'recent', label: 'New' },
+      { id: 'subscribed', label: 'Subscribed' },
+      { id: 'published', label: 'My Published' },
+    ];
+    for (const s of sorts) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `smw-btn smw-btn-xs${this._workshopSort === s.id ? ' smw-btn-amber' : ''}`;
+      b.textContent = s.label;
+      b.setAttribute('data-testid', `ws-sort-${s.id}`);
+      b.addEventListener('click', () => {
+        this._actions.onUiClick?.();
+        this._workshopSort = s.id;
+        this._renderLibraryModal();
+      });
+      sortBar.appendChild(b);
+    }
+
+    const biomeSel = document.createElement('select');
+    biomeSel.className = 'smw-select smw-select-xs';
+    biomeSel.setAttribute('data-testid', 'ws-biome-filter');
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'All Biomes';
+    biomeSel.appendChild(allOpt);
+    for (const b of STUDIO_BIOME_LIST) {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = b.label;
+      biomeSel.appendChild(opt);
+    }
+    biomeSel.value = this._workshopBiome;
+    biomeSel.addEventListener('change', () => {
+      this._workshopBiome = biomeSel.value;
+      this._renderLibraryModal();
+    });
+
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'smw-input smw-input-xs';
+    searchInput.placeholder = 'Search Workshop...';
+    searchInput.value = this._workshopSearch;
+    searchInput.setAttribute('data-testid', 'ws-search-input');
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        this._workshopSearch = searchInput.value;
+        this._renderLibraryModal();
+      }
+    });
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'smw-btn smw-btn-xs';
+    refreshBtn.textContent = 'Refresh';
+    refreshBtn.setAttribute('data-testid', 'ws-refresh');
+    refreshBtn.addEventListener('click', () => {
+      this._workshopSearch = searchInput.value;
+      this._renderLibraryModal();
+    });
+
+    const openSteamBtn = document.createElement('button');
+    openSteamBtn.type = 'button';
+    openSteamBtn.className = 'smw-btn smw-btn-xs smw-btn-cyan';
+    openSteamBtn.textContent = 'Open on Steam';
+    openSteamBtn.setAttribute('data-testid', 'ws-open-steam');
+    openSteamBtn.addEventListener('click', () => {
+      this._actions.onOpenSteamOverlay?.('workshop');
+    });
+
+    const cloudBadge = document.createElement('span');
+    cloudBadge.className = 'smw-workshop-cloud';
+    cloudBadge.setAttribute('data-testid', 'ws-cloud-badge');
+    cloudBadge.textContent = 'Cloud: ...';
+
+    toolbar.append(sortBar, biomeSel, searchInput, refreshBtn, openSteamBtn, cloudBadge);
+    view.appendChild(toolbar);
+
+    const grid = document.createElement('div');
+    grid.className = 'smw-library-grid';
+    grid.innerHTML = '<div class="smw-empty-state"><p>Loading Workshop items...</p></div>';
+    view.appendChild(grid);
+    container.appendChild(view);
+
+    void bridge.getCloudStatus().then((st) => {
+      if (!cloudBadge.isConnected || !st) return;
+      const kb = (st.totalBytes / 1024).toFixed(1);
+      cloudBadge.textContent = st.enabledForApp ? `Steam Cloud: ${kb} KB` : `Local Mirror: ${kb} KB`;
+    });
+
+    const items = await bridge.queryWorkshopItems({
+      sort: this._workshopSort,
+      biome: this._workshopBiome,
+      search: this._workshopSearch,
+    });
+    if (this._disposed || this._activeModal !== 'library' || this._libraryTab !== 'workshop') return;
+
+    grid.innerHTML = '';
+    if (items.length === 0) {
+      grid.innerHTML = `<div class="smw-empty-state"><p>No Workshop items match this filter yet.</p><p>Clear your stage in Playtest and publish it from the <strong>Share</strong> modal!</p></div>`;
+      return;
+    }
+
+    for (const item of items) {
+      const card = document.createElement('div');
+      card.className = 'smw-stage-card';
+      card.setAttribute('data-testid', `workshop-card-${item.publishedFileId}`);
+
+      const thumb = document.createElement('div');
+      thumb.className = 'smw-stage-thumb';
+      if (item.previewUrl) {
+        const img = document.createElement('img');
+        img.src = item.previewUrl;
+        img.alt = item.title;
+        thumb.appendChild(img);
+      } else {
+        thumb.innerHTML = `<span class="smw-thumb-fallback">Workshop</span>`;
+      }
+
+      const info = document.createElement('div');
+      info.className = 'smw-stage-info';
+      const tagsHtml = (item.tags || [])
+        .slice(0, 4)
+        .map((t) => `<span class="smw-pack-mini-chip">${escapeHtml(t)}</span>`)
+        .join('');
+      info.innerHTML = `
+        <div class="smw-stage-title">${escapeHtml(item.title)}</div>
+        <div class="smw-stage-meta">by ${escapeHtml(item.authorName)} · ${item.votesUp ?? 0} upvotes</div>
+        <p class="smw-stage-desc">${escapeHtml(item.description || '')}</p>
+        <div class="smw-workshop-tags">${tagsHtml}</div>
+      `;
+
+      const actions = document.createElement('div');
+      actions.className = 'smw-stage-actions';
+
+      const playBtn = this._makeTopBtn('Play Now', `ws-play-${item.publishedFileId}`, () => {
+        void this._actions.onLoadWorkshopItem?.(item, 'play');
+        this.openModal(null);
+      }, 'smw-btn smw-btn-xs smw-btn-emerald');
+
+      const subBtn = this._makeTopBtn(
+        item.subscribed ? 'Unsubscribe' : 'Subscribe',
+        `ws-sub-${item.publishedFileId}`,
+        () => {
+          const op = item.subscribed
+            ? bridge.unsubscribeWorkshopItem(item.publishedFileId)
+            : bridge.subscribeWorkshopItem(item.publishedFileId);
+          void op.then(() => this._renderLibraryModal());
+        },
+        'smw-btn smw-btn-xs',
+      );
+
+      const voteBtn = this._makeTopBtn('Upvote', `ws-vote-${item.publishedFileId}`, () => {
+        void bridge.voteWorkshopItem(item.publishedFileId, true).then(() => this._renderLibraryModal());
+      }, 'smw-btn smw-btn-xs smw-btn-amber');
+
+      const remixBtn = this._makeTopBtn('Remix', `ws-remix-${item.publishedFileId}`, () => {
+        void this._actions.onLoadWorkshopItem?.(item, 'remix');
+        this.openModal(null);
+      }, 'smw-btn smw-btn-xs smw-btn-cyan');
+
+      actions.append(playBtn, subBtn, voteBtn, remixBtn);
+      card.append(thumb, info, actions);
+      grid.appendChild(card);
+    }
   }
 
   private _buildSavedStageCard(entry: SavedStageEntry): HTMLElement {
@@ -4124,6 +4363,42 @@ export class StudioChrome {
           </div>
         `;
 
+    const bridge = getPlatformBridge();
+    const isVerified = this._actions.isCurrentStageVerified?.() ?? false;
+    const existingWsId = this._actions.getActiveWorkshopFileId?.() ?? null;
+    const steamSocialHtml = bridge.isDesktop
+      ? `
+          <div class="smw-workshop-publish-card" data-testid="workshop-publish-card">
+            <div class="smw-workshop-publish-head">
+              <span>Steam Workshop Publish ${existingWsId ? `(Update #${escapeHtml(existingWsId)})` : ''}</span>
+              <span class="smw-badge">${isVerified ? 'Creator Verified' : 'Unverified'}</span>
+            </div>
+            <div class="smw-field-row">
+              <textarea rows="2" class="smw-textarea" placeholder="Workshop description..." data-testid="ws-publish-desc">${escapeHtml(this._store.level.description || '')}</textarea>
+            </div>
+            <div class="smw-copy-row">
+              <select class="smw-select smw-select-xs" data-testid="ws-publish-vis">
+                <option value="public">Public</option>
+                <option value="friends">Friends Only</option>
+                <option value="private">Private</option>
+              </select>
+              <button type="button" class="smw-btn smw-btn-sm smw-btn-cyan" data-testid="btn-ws-publish" ${!isVerified || isLocked ? 'disabled' : ''}>
+                ${existingWsId ? 'Update on Workshop' : 'Publish to Workshop'}
+              </button>
+              ${!isVerified && !isLocked ? '<button type="button" class="smw-btn smw-btn-sm smw-btn-amber" data-testid="btn-ws-verify-first">Playtest &amp; Verify</button>' : ''}
+            </div>
+            <div class="smw-workshop-progress hidden" data-testid="ws-publish-progress">
+              <div class="smw-workshop-progress-bar" data-ws-progress-bar></div>
+            </div>
+            <div class="smw-steam-social-row">
+              <button type="button" class="smw-btn smw-btn-xs" data-testid="btn-steam-invite-lobby">Invite Friend (Steam Lobby)</button>
+              <button type="button" class="smw-btn smw-btn-xs" data-testid="btn-steam-overlay-ach">Achievements</button>
+              <button type="button" class="smw-btn smw-btn-xs" data-testid="btn-steam-overlay-ws">Open Workshop</button>
+            </div>
+          </div>
+        `
+      : '';
+
     body.innerHTML = `
       <div class="smw-share-grid">
         <div class="smw-share-left">
@@ -4137,6 +4412,7 @@ export class StudioChrome {
             </div>
           </div>
 
+          ${steamSocialHtml}
           ${privateSectionHtml}
           ${ownerExportHtml}
 
@@ -4222,6 +4498,58 @@ export class StudioChrome {
       const use3dShot = toggle3dShot ? Boolean(toggle3dShot.checked) : this._3dStatus === 'ready';
       await this._actions.onExportShareCardPng?.({ use3dShot });
     });
+
+    body.querySelector('[data-testid="btn-ws-verify-first"]')?.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      this.openModal(null);
+      this._actions.onStartPlaytest();
+    });
+
+    body.querySelector('[data-testid="btn-steam-invite-lobby"]')?.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      void this._actions.onInviteFriendLobby?.();
+    });
+
+    body.querySelector('[data-testid="btn-steam-overlay-ach"]')?.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      this._actions.onOpenSteamOverlay?.('achievements');
+    });
+
+    body.querySelector('[data-testid="btn-steam-overlay-ws"]')?.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      this._actions.onOpenSteamOverlay?.('workshop');
+    });
+
+    const wsPublishBtn = body.querySelector<HTMLButtonElement>('[data-testid="btn-ws-publish"]');
+    const wsProgressWrap = body.querySelector<HTMLElement>('[data-testid="ws-publish-progress"]');
+    const wsProgressBar = body.querySelector<HTMLElement>('[data-ws-progress-bar]');
+    if (wsPublishBtn && this._actions.onPublishStageToWorkshop) {
+      wsPublishBtn.addEventListener('click', async () => {
+        this._actions.onUiClick?.();
+        const desc = body.querySelector<HTMLTextAreaElement>('[data-testid="ws-publish-desc"]')?.value ?? '';
+        const visRaw = body.querySelector<HTMLSelectElement>('[data-testid="ws-publish-vis"]')?.value ?? 'public';
+        const visibility = visRaw === 'friends' || visRaw === 'private' ? visRaw : 'public';
+        wsPublishBtn.disabled = true;
+        wsProgressWrap?.classList.remove('hidden');
+        const unsubProg = bridge.onWorkshopProgress((p) => {
+          if (wsProgressBar && p.total > 0) {
+            wsProgressBar.style.width = `${Math.min(100, Math.round((p.progress / p.total) * 100))}%`;
+          }
+        });
+        try {
+          const res = await this._actions.onPublishStageToWorkshop!({ description: desc, visibility });
+          if (res.ok) {
+            this.setSavedToast('Published to Steam Workshop!', 'ok');
+            void this._renderShareModal();
+          } else {
+            this.setSavedToast(res.error || 'Workshop publish failed.', 'warn');
+            wsPublishBtn.disabled = false;
+          }
+        } finally {
+          unsubProg();
+        }
+      });
+    }
 
     fileInput?.addEventListener('change', async () => {
       const f = fileInput.files?.[0];

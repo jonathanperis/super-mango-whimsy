@@ -147,6 +147,7 @@ export interface SavedStageEntry {
   createdAt: number;
   starred?: boolean;
   creatorVerified?: boolean;
+  workshopFileId?: string;
   thumbnailDataUrl?: string;
   notes?: string;
 }
@@ -155,6 +156,7 @@ export interface SaveStageOptions {
   id?: string;
   starred?: boolean;
   creatorVerified?: boolean;
+  workshopFileId?: string;
   thumbnailDataUrl?: string;
   notes?: string;
   sealCreator?: boolean;
@@ -1318,6 +1320,9 @@ function normalizeSavedEntry(raw: unknown): SavedStageEntry | null {
   };
   if (typeof raw.starred === 'boolean') entry.starred = raw.starred;
   if (typeof raw.creatorVerified === 'boolean') entry.creatorVerified = raw.creatorVerified;
+  if (typeof raw.workshopFileId === 'string' && raw.workshopFileId.trim()) {
+    entry.workshopFileId = raw.workshopFileId.trim().slice(0, 64);
+  }
   if (typeof raw.thumbnailDataUrl === 'string' && raw.thumbnailDataUrl) {
     entry.thumbnailDataUrl = raw.thumbnailDataUrl;
   }
@@ -1399,6 +1404,12 @@ export function saveStageToLibrary(level: LevelData, opts: SaveStageOptions = {}
   const creatorVerified =
     typeof opts.creatorVerified === 'boolean' ? opts.creatorVerified : existing?.creatorVerified;
   if (typeof creatorVerified === 'boolean') entry.creatorVerified = creatorVerified;
+
+  const workshopFileId =
+    typeof opts.workshopFileId === 'string' && opts.workshopFileId.trim()
+      ? opts.workshopFileId.trim().slice(0, 64)
+      : existing?.workshopFileId;
+  if (workshopFileId) entry.workshopFileId = workshopFileId;
 
   const thumb =
     typeof opts.thumbnailDataUrl === 'string' ? opts.thumbnailDataUrl : existing?.thumbnailDataUrl;
@@ -1488,6 +1499,24 @@ export function markStageVerified(id: string, verified = true): SavedStageEntry 
   entries[idx] = {
     ...entries[idx],
     creatorVerified: Boolean(verified),
+  };
+  writeLibrary(entries);
+  return entries[idx];
+}
+
+/**
+ * Persist the published Steam Workshop item ID on a saved stage entry so future
+ * publishes update the existing Workshop listing instead of creating duplicates.
+ */
+export function setStageWorkshopFileId(id: string, workshopFileId: string): SavedStageEntry | null {
+  if (typeof id !== 'string' || !id.trim() || !workshopFileId.trim()) return null;
+  const cleanId = id.trim();
+  const entries = readLibraryRaw();
+  const idx = entries.findIndex((e) => e.id === cleanId);
+  if (idx < 0) return null;
+  entries[idx] = {
+    ...entries[idx],
+    workshopFileId: workshopFileId.trim().slice(0, 64),
   };
   writeLibrary(entries);
   return entries[idx];

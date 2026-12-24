@@ -262,6 +262,21 @@ async function runSmokeTest(win) {
         const env = desktop?.getSteamEnvironment ? await desktop.getSteamEnvironment() : null;
         const cloud = desktop?.getCloudStatus ? await desktop.getCloudStatus() : null;
         const statVal = desktop?.incrementStatInt ? await desktop.incrementStatInt('smoke_check', 1) : 0;
+        let workshopOk = false;
+        if (desktop?.publishWorkshopItem && desktop?.queryWorkshopItems && desktop?.loadWorkshopItemContent) {
+          const pub = await desktop.publishWorkshopItem({
+            title: 'Smoke Test Stage',
+            description: 'Headless IPC check',
+            tags: ['sunpetal_meadow', 'stage'],
+            contentJson: JSON.stringify({ id: 'smoke_ws', name: 'Smoke Test Stage' }),
+            visibility: 'private',
+          });
+          if (pub && pub.ok && pub.publishedFileId) {
+            const listed = await desktop.queryWorkshopItems({ sort: 'recent', search: 'Smoke Test Stage' });
+            const raw = await desktop.loadWorkshopItemContent(pub.publishedFileId);
+            workshopOk = listed.length >= 1 && typeof raw === 'string' && raw.includes('smoke_ws');
+          }
+        }
         return {
           editorReady: Boolean(window.__EDITOR_READY__),
           editorError: window.__EDITOR_ERROR__ || null,
@@ -272,6 +287,7 @@ async function runSmokeTest(win) {
           steamEnvOk: Boolean(env && typeof env.appId === 'number'),
           cloudStatusOk: Boolean(cloud && Array.isArray(cloud.files)),
           statIncOk: typeof statVal === 'number' && statVal >= 1,
+          workshopOk,
         };
       })()
     `);
@@ -287,6 +303,7 @@ async function runSmokeTest(win) {
       report.steamEnvOk === true &&
       report.cloudStatusOk === true &&
       report.statIncOk === true &&
+      report.workshopOk === true &&
       report.errors.length === 0;
     app.exit(ok ? 0 : 1);
   } catch (err) {
