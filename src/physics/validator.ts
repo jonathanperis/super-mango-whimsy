@@ -613,6 +613,141 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     }
   }
 
+  // 5l. Coin-vs-coin minimum separation
+  const resolvedCoins = resolved.coins || [];
+  for (let i = 0; i < resolvedCoins.length; i++) {
+    for (let j = i + 1; j < resolvedCoins.length; j++) {
+      const dist = Math.hypot(resolvedCoins[i].x - resolvedCoins[j].x, resolvedCoins[i].y - resolvedCoins[j].y);
+      if (dist < 22) {
+        overlaps.push(
+          `coins[${i}] at (${resolvedCoins[i].x},${resolvedCoins[i].y}) overlaps coins[${j}] at (${resolvedCoins[j].x},${resolvedCoins[j].y}) (dist=${dist.toFixed(1)}px)`,
+        );
+      }
+    }
+  }
+
+  // 5m. Ground spiders & jumping_spiders vs spike_rows, checkpoints, ground saws, wonder_flower, p_switches, floor_gaps
+  for (const { s, label } of allGroundSpiders) {
+    const scx = s.x + 32;
+    const onElevatedTerrace = pillars.some((p) => p.surface === 'terrace' && scx >= p.x && scx <= p.x + p.w);
+    if (onElevatedTerrace) continue;
+    const pMin = Math.min(scx, (s.patrol_x0 ?? s.x) + 32);
+    const pMax = Math.max(scx, (s.patrol_x1 ?? s.x + 64) - 32);
+    const sBox: RectBox = { x0: pMin - 16, x1: pMax + 16, y0: FLOOR_Y - 24, y1: FLOOR_Y };
+    for (const sr of spikeRowRects) {
+      if (rectOverlap(sBox, sr)) {
+        overlaps.push(`${label} patrol [${pMin}..${pMax}] overlaps spike_rows[${sr.i}] [${sr.x0}..${sr.x1}]`);
+      }
+    }
+    (resolved.checkpoints || []).forEach((cp, ci) => {
+      if (cp.y >= FLOOR_Y - 12 && cp.x >= pMin - 24 && cp.x <= pMax + 24) {
+        overlaps.push(`${label} patrol [${pMin}..${pMax}] overlaps checkpoints[${ci}] at x=${cp.x}`);
+      }
+    });
+    for (const sw of sawSweeps) {
+      if (rectOverlap(sBox, sw)) {
+        overlaps.push(`${label} patrol [${pMin}..${pMax}] overlaps circular_saws[${sw.i}] [${sw.x0}..${sw.x1}]`);
+      }
+    }
+    if (
+      resolved.wonder_flower &&
+      resolved.wonder_flower.y >= FLOOR_Y - 48 &&
+      resolved.wonder_flower.x >= pMin - 24 &&
+      resolved.wonder_flower.x <= pMax + 24
+    ) {
+      overlaps.push(`${label} patrol [${pMin}..${pMax}] overlaps wonder_flower at x=${resolved.wonder_flower.x}`);
+    }
+    (resolved.p_switches || []).forEach((ps, pi) => {
+      if (rectOverlap(sBox, { x0: ps.x, x1: ps.x + PSWITCH_W, y0: ps.y, y1: ps.y + PSWITCH_H })) {
+        overlaps.push(`${label} patrol [${pMin}..${pMax}] overlaps p_switches[${pi}]`);
+      }
+    });
+    for (const gx of resolved.floor_gaps || []) {
+      if (pMin - 16 < gx + FLOOR_GAP_W && pMax + 16 > gx) {
+        overlaps.push(`${label} patrol [${pMin}..${pMax}] clips floor_gap [${gx}..${gx + FLOOR_GAP_W}]`);
+      }
+    }
+  }
+
+  // 5n. Ground circular saws vs floor gaps & bouncepads; saws vs wonder_seed
+  for (const sw of sawSweeps) {
+    if (sw.y1 >= FLOOR_Y - 8) {
+      for (const gx of resolved.floor_gaps || []) {
+        if (sw.x0 < gx + FLOOR_GAP_W && sw.x1 > gx) {
+          overlaps.push(`circular_saws[${sw.i}] [${sw.x0}..${sw.x1}] overhangs floor_gap [${gx}..${gx + FLOOR_GAP_W}]`);
+        }
+      }
+      allBouncepads.forEach((bp, bi) => {
+        if (rectOverlap(sw, { x0: bp.x + 9, x1: bp.x + 39, y0: FLOOR_Y - 22, y1: FLOOR_Y })) {
+          overlaps.push(`circular_saws[${sw.i}] [${sw.x0}..${sw.x1}] overlaps bouncepad[${bi}] at x=${bp.x}`);
+        }
+      });
+    }
+    if (resolved.wonder_seed) {
+      const ws = resolved.wonder_seed;
+      if (rectOverlap(sw, { x0: ws.x - 8, x1: ws.x + 32, y0: ws.y - 4, y1: ws.y + 28 })) {
+        overlaps.push(`circular_saws[${sw.i}] [${sw.x0}..${sw.x1}] overlaps wonder_seed at (${ws.x},${ws.y})`);
+      }
+    }
+  }
+
+  // 5o. Checkpoints vs stars, keys, p_switches, bouncepads, wonder_buds
+  (resolved.checkpoints || []).forEach((cp, ci) => {
+    const cb: RectBox = { x0: cp.x - 16, x1: cp.x + 16, y0: cp.y - 48, y1: cp.y };
+    allStars.forEach((stItem, si) => {
+      if (rectOverlap(cb, { x0: stItem.x, x1: stItem.x + 24, y0: stItem.y, y1: stItem.y + 24 })) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps star[${si}] at (${stItem.x},${stItem.y})`);
+      }
+    });
+    (resolved.keys || []).forEach((k, ki) => {
+      if (rectOverlap(cb, { x0: k.x, x1: k.x + KEY_W, y0: k.y, y1: k.y + KEY_H })) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps keys[${ki}]`);
+      }
+    });
+    (resolved.p_switches || []).forEach((ps, pi) => {
+      if (rectOverlap(cb, { x0: ps.x, x1: ps.x + PSWITCH_W, y0: ps.y, y1: ps.y + PSWITCH_H })) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps p_switches[${pi}]`);
+      }
+    });
+    allBouncepads.forEach((bp, bi) => {
+      if (cp.y >= FLOOR_Y - 12 && Math.abs(cp.x - (bp.x + 24)) < 30) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps bouncepad[${bi}]`);
+      }
+    });
+    (resolved.wonder_buds || []).forEach((b, bi) => {
+      if (cp.y >= FLOOR_Y - 12 && Math.abs(cp.x - (b.x + 11)) < 26) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps wonder_buds[${bi}]`);
+      }
+    });
+  });
+
+  // 5p. P-Switches vs coins, stars, wonder_flower
+  (resolved.p_switches || []).forEach((ps, pi) => {
+    const pb: RectBox = { x0: ps.x - 4, x1: ps.x + PSWITCH_W + 4, y0: ps.y - 4, y1: ps.y + PSWITCH_H + 2 };
+    resolvedCoins.forEach((c, ci) => {
+      const cb: RectBox = { x0: c.x, x1: c.x + 16, y0: c.y - 8, y1: c.y + 10 };
+      if (rectOverlap(pb, cb)) {
+        overlaps.push(`p_switches[${pi}] at (${ps.x},${ps.y}) overlaps coins[${ci}] at (${c.x},${c.y})`);
+      }
+    });
+    allStars.forEach((stItem, si) => {
+      if (rectOverlap(pb, { x0: stItem.x, x1: stItem.x + 24, y0: stItem.y, y1: stItem.y + 24 })) {
+        overlaps.push(`p_switches[${pi}] at (${ps.x},${ps.y}) overlaps star[${si}]`);
+      }
+    });
+    if (
+      resolved.wonder_flower &&
+      rectOverlap(pb, {
+        x0: resolved.wonder_flower.x - 14,
+        x1: resolved.wonder_flower.x + 14,
+        y0: resolved.wonder_flower.y,
+        y1: resolved.wonder_flower.y + 32,
+      })
+    ) {
+      overlaps.push(`p_switches[${pi}] at (${ps.x},${ps.y}) overlaps wonder_flower`);
+    }
+  });
+
   // 4b. Sanity-check authored HazardZoneVolume entries if present
   if (Array.isArray(resolved.zones) && resolved.zones.length > 0) {
     const worldW = worldWidthPx(resolved);

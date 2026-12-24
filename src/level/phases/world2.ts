@@ -101,7 +101,7 @@ function makeCanopyStage(spec: {
     fish: spec.gaps[0] ? [{ x: spec.gaps[0] + 16, vx: 38, patrol_x0: spec.gaps[0] + 4, patrol_x1: spec.gaps[0] + 28 }] : [],
     faster_fish: [],
     axe_traps: [],
-    circular_saws: hasHazards ? [{ x: 1168, y: 220, patrol_x0: 1120, patrol_x1: 1236, direction: 1 }] : [],
+    circular_saws: hasHazards ? [{ x: 1160, y: 220, patrol_x0: 1120, patrol_x1: 1220, direction: 1 }] : [],
     spike_rows: [
       { x: 164, y: 236, tile_count: 2 },
       ...(hasHazards ? [{ x: 1312, y: 236, tile_count: 2 }] : []),

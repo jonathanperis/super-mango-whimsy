@@ -196,7 +196,7 @@ export const WORLD3_PHASE_1: LevelData = {
   last_star: { x: 2196, y: 126 },
   spiders: [
     { x: 452, vx: 40, patrol_x0: 438, patrol_x1: 518, frame_index: 0 },
-    { x: 1660, vx: 44, patrol_x0: 1624, patrol_x1: 1756, frame_index: 0 },
+    { x: 1680, vx: 44, patrol_x0: 1648, patrol_x1: 1764, frame_index: 0 },
   ],
   jumping_spiders: [],
   birds: [],
@@ -210,7 +210,7 @@ export const WORLD3_PHASE_1: LevelData = {
   circular_saws: [{ x: 1480, y: 220, patrol_x0: 1456, patrol_x1: 1512, direction: 1 }],
   spike_rows: [
     { x: 256, y: 236, tile_count: 3 },
-    { x: 1664, y: 236, tile_count: 3 },
+    { x: 1600, y: 236, tile_count: 2 },
   ],
   spike_platforms: [],
   spike_blocks: [],
@@ -431,13 +431,13 @@ export const WORLD5_PHASE_1: LevelData = {
     { x: 1888, y: 124 },
     { x: 2032, y: 132 },
   ],
-  star_yellows: [{ x: 1488, y: 188 }],
+  star_yellows: [{ x: 1564, y: 102 }],
   star_greens: [],
   star_reds: [],
   last_star: { x: 2168, y: 126 },
   spiders: [
     { x: 336, vx: 44, patrol_x0: 300, patrol_x1: 396 },
-    { x: 1488, vx: -46, patrol_x0: 1456, patrol_x1: 1528 },
+    { x: 1636, vx: -46, patrol_x0: 1604, patrol_x1: 1728 },
   ],
   jumping_spiders: [],
   birds: [],
@@ -450,7 +450,7 @@ export const WORLD5_PHASE_1: LevelData = {
   ],
   circular_saws: [
     { x: 1024, y: 140, patrol_x0: 976, patrol_x1: 1072, direction: 1 },
-    { x: 1856, y: 140, patrol_x0: 1808, patrol_x1: 1920, direction: -1 },
+    { x: 1856, y: 140, patrol_x0: 1808, patrol_x1: 1900, direction: -1 },
   ],
   spike_rows: [
     { x: 1144, y: 236, tile_count: 3 },
@@ -676,7 +676,7 @@ export const WORLD7_PHASE_1: LevelData = {
     { x: 2272, y: 122 },
     { x: 2512, y: 144 },
     { x: 2824, y: 124 },
-    { x: 2812, y: 136 },
+    { x: 2792, y: 124 },
   ],
   star_yellows: [{ x: 1896, y: 72 }],
   star_greens: [{ x: 2588, y: 72 }],

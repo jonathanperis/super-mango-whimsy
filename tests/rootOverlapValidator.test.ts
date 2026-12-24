@@ -98,6 +98,38 @@ describe('Root-Level Overlap Validator (rules 5e–5k)', () => {
     expect(res.overlaps.some((m) => m.includes('shares gap with fish'))).toBe(true);
   });
 
+  test('5l–5p: flags coin-coin, spider-hazard/gap, saw-gap/bouncepad/seed, checkpoint-star, and p_switch-coin overlaps', () => {
+    const lv = createBlankLevel({ id: 'ov_5lp' });
+    lv.floor_gaps = [500];
+    lv.coins = [
+      { x: 180, y: 140 },
+      { x: 192, y: 148 },
+      { x: 912, y: 176 },
+    ];
+    lv.spike_rows = [{ x: 320, y: 236, tile_count: 2 }];
+    lv.spiders = [{ x: 320, vx: 40, patrol_x0: 300, patrol_x1: 420 }];
+    lv.jumping_spiders = [{ x: 460, vx: 40, patrol_x0: 440, patrol_x1: 530 }];
+    lv.circular_saws = [
+      { x: 480, y: 220, patrol_x0: 460, patrol_x1: 500, direction: 1 },
+      { x: 640, y: 220, patrol_x0: 620, patrol_x1: 680, direction: 1 },
+      { x: 1080, y: 140, patrol_x0: 1060, patrol_x1: 1120, direction: 1 },
+    ];
+    lv.bouncepads_small = [{ x: 680, launch_vy: -410, pad_type: 'WOOD' }];
+    lv.wonder_seed = { x: 1152, y: 140 };
+    lv.checkpoints = [{ x: 800, y: 252 }];
+    lv.star_yellows = [{ x: 796, y: 204 }];
+    lv.p_switches = [{ x: 904, y: 184, duration: 8 }];
+    const res = audit(lv);
+    expect(res.overlaps.some((m) => m.includes('coins[0]') && m.includes('coins[1]'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('spiders[0]') && m.includes('spike_rows[0]'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('jumping_spiders[0]') && m.includes('clips floor_gap'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('circular_saws[0]') && m.includes('overhangs floor_gap'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('circular_saws[1]') && m.includes('bouncepad[0]'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('circular_saws[2]') && m.includes('wonder_seed'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('checkpoints[0]') && m.includes('star[0]'))).toBe(true);
+    expect(res.overlaps.some((m) => m.includes('p_switches[0]') && m.includes('coins[2]'))).toBe(true);
+  });
+
   test('all STARTER_TEMPLATES pass validateAndResolveWorldVolumes with zero overlaps', () => {
     for (const tpl of STARTER_TEMPLATES) {
       const res = audit(tpl.level);

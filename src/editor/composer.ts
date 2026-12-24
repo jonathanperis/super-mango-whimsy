@@ -456,7 +456,7 @@ export const COMPOSER_SEGMENTS: readonly ComposerSegmentSpec[] = [
           { mode: 'CRUMBLE', x: offsetX + 628, y: 180, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
         ],
         axe_traps: [{ pillar_x: offsetX + 240, y: 172, mode: 'PENDULUM' }],
-        circular_saws: [{ x: offsetX + 340, y: 236, patrol_x0: offsetX + 300, patrol_x1: offsetX + 400, direction: 1 }],
+        circular_saws: [{ x: offsetX + 340, y: 236, patrol_x0: offsetX + 300, patrol_x1: offsetX + 372, direction: 1 }],
         fire_flames: [{ x: offsetX + 144 }, { x: offsetX + 640 }],
         fish: [{ x: offsetX + 432, vx: 40, patrol_x0: offsetX + 420, patrol_x1: offsetX + 452 }],
         coins: [
