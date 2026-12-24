@@ -1,0 +1,62 @@
+{
+  "name": "super-mango-whimsy-studio-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Jonathan Peris",
+  "description": "Stripped Electron + steamworks.js desktop shell for Super Mango Whimsy Studio",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test --no-sandbox --disable-gpu-sandbox",
+    "pack:linux": "electron-builder --linux dir --publish never",
+    "dist:linux": "electron-builder --linux AppImage dir --publish never",
+    "dist:win": "electron-builder --win nsis zip --publish never"
+  },
+  "dependencies": {
+    "steamworks.js": "^0.4.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.jonathanperis.supermangowhimsy.studio",
+    "productName": "Super Mango Whimsy Studio",
+    "copyright": "Copyright (c) 2026 Jonathan Peris. All rights reserved.",
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node",
+      "**/*steam_api*",
+      "**/steam_appid.txt"
+    ],
+    "afterPack": "./scripts/prune-locales.cjs",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "steam_appid.txt",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist-steam",
+        "to": "dist-steam"
+      }
+    ],
+    "linux": {
+      "category": "Game",
+      "target": [
+        "dir",
+        "AppImage"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    }
+  }
+}

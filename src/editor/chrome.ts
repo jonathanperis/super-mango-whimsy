@@ -85,6 +85,7 @@ export interface StudioHostActions {
   onViewModeChange: (mode: StudioViewMode) => void;
   onStartPlaytest: (fromCursor?: { x: number; y: number }) => void;
   onStopPlaytest: () => void;
+  onToggleFullscreenPlay?: () => void;
   onToggleMotionSim: (enabled: boolean) => void;
   onPanToX: (xPx: number) => void;
   onFitCourse: () => void;
@@ -441,6 +442,7 @@ export class StudioChrome {
   private _shareUse3dShot: boolean | null = null;
   private _historyPopoverOpen = false;
   private _playtestActive = false;
+  private _fullscreenPlay = false;
   private _3dStatus: 'loading' | 'ready' | 'error' = 'loading';
   private _3dDetail = '';
   private _activeModal: StudioModalKind = null;
@@ -797,8 +799,26 @@ export class StudioChrome {
         bestEl.textContent = 'Best: --';
         bestEl.classList.remove('has-best');
       }
+      if (this._fullscreenPlay) {
+        this.setFullscreenPlay(false);
+      }
     }
     this._syncLockUi();
+  }
+
+  setFullscreenPlay(active: boolean): void {
+    this._fullscreenPlay = active;
+    this._shell.classList.toggle('smw-fullscreen-play', active);
+    const fsBtn = this._playtestHudEl.querySelector<HTMLButtonElement>('[data-testid="btn-fullscreen-play"]');
+    if (fsBtn) {
+      fsBtn.setAttribute('aria-pressed', String(active));
+      fsBtn.textContent = active ? 'Exit Full (F11)' : 'Fullscreen (F11)';
+    }
+    this._scheduleWindowResize();
+  }
+
+  isFullscreenPlay(): boolean {
+    return this._fullscreenPlay;
   }
 
   setMotionSim(active: boolean): void {
@@ -2164,9 +2184,14 @@ export class StudioChrome {
       <span class="smw-pt-best" data-testid="playtest-best-time" data-hud="best-time">Best: --</span>
       <span class="smw-pt-badge hidden" data-hud="wonder">WHIMSY</span>
       <span class="smw-pt-badge smw-pt-clear hidden" data-hud="cleared">STAGE CLEAR!</span>
+      <button type="button" class="smw-btn smw-btn-xs" data-testid="btn-fullscreen-play" data-pt="fullscreen" aria-pressed="false">Fullscreen (F11)</button>
       <button type="button" class="smw-btn smw-btn-xs" data-pt="restart">Restart (R)</button>
       <button type="button" class="smw-btn smw-btn-xs smw-btn-danger" data-pt="stop">Stop (Esc)</button>
     `;
+    hud.querySelector('[data-pt="fullscreen"]')?.addEventListener('click', () => {
+      this._actions.onUiClick?.();
+      this._actions.onToggleFullscreenPlay?.();
+    });
     hud.querySelector('[data-pt="restart"]')?.addEventListener('click', () => {
       this._actions.onUiClick?.();
       this._actions.onStartPlaytest();
@@ -4065,7 +4090,7 @@ export class StudioChrome {
           <div class="smw-share-export-row">
             <label class="smw-btn smw-btn-sm smw-upload-label" data-testid="btn-upload-json">
               Upload .json
-              <input type="file" accept=".json,application/json" hidden data-testid="input-upload-json" />
+              <input type="file" accept=".json,.smwlevel,.smwpack,application/json" hidden data-testid="input-upload-json" />
             </label>
           </div>
         `
@@ -4082,7 +4107,7 @@ export class StudioChrome {
             <button type="button" class="smw-btn smw-btn-sm" data-testid="btn-download-json">Download .json</button>
             <label class="smw-btn smw-btn-sm smw-upload-label" data-testid="btn-upload-json">
               Upload .json
-              <input type="file" accept=".json,application/json" hidden data-testid="input-upload-json" />
+              <input type="file" accept=".json,.smwlevel,.smwpack,application/json" hidden data-testid="input-upload-json" />
             </label>
             <button type="button" class="smw-btn smw-btn-sm" data-testid="btn-copy-typescript">Copy TypeScript</button>
             ${

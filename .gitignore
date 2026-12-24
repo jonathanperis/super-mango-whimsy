@@ -2,6 +2,9 @@
 node_modules/
 dist/
 dist-steam/
+desktop/node_modules/
+desktop/dist-electron/
+desktop/release/
 .vite/
 *.tsbuildinfo
 

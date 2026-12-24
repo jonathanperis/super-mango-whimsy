@@ -1,0 +1,349 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BrowserWindow, dialog, ipcMain, protocol } = require('electron');
+const { createSteamBridge } = require('./steamBridge.cjs');
+const { createCloudStore } = require('./cloudStore.cjs');
+const { createWorkshopBridge } = require('./workshopBridge.cjs');
+
+const IS_SMOKE_TEST = process.argv.includes('--smoke-test');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ogg': 'audio/ogg',
+  '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+};
+
+// Register privileged custom protocol before app ready
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'smw',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
+
+function resolveDistSteamDir() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'dist-steam');
+  }
+  return path.resolve(__dirname, '../../dist-steam');
+}
+
+function parseConnectLobbyArg(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = String(argv[i] || '');
+    if (arg === '--connect_lobby' || arg === '+connect_lobby') {
+      return argv[i + 1] ? String(argv[i + 1]) : null;
+    }
+    const m = arg.match(/^[+-]+connect_lobby=(.+)$/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+const steamBridge = createSteamBridge();
+
+if (steamBridge.checkRestartAppIfNecessary(app.isPackaged, IS_SMOKE_TEST)) {
+  app.exit(0);
+}
+
+// Enable Steam Overlay BEFORE creating any BrowserWindow (skip Steam init on headless smoke unless forced)
+const shouldInitSteam = !IS_SMOKE_TEST || process.env.SMW_FORCE_STEAM === '1';
+if (shouldInitSteam && steamBridge.initSteam()) {
+  steamBridge.enableOverlay();
+}
+
+let mainWindow = null;
+let cloudStore = null;
+let workshopBridge = null;
+
+function emitSteamEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('smw:steam:event', payload);
+  }
+}
+
+function registerProtocolHandler(distRoot) {
+  protocol.handle('smw', (request) => {
+    const reqUrl = new URL(request.url);
+    let relPath = decodeURIComponent(reqUrl.pathname).replace(/^\/+/, '');
+    if (!relPath || relPath.endsWith('/')) {
+      relPath += 'index.html';
+    }
+    const candidate = path.resolve(distRoot, relPath);
+    const normalizedRoot = path.resolve(distRoot);
+    if (candidate !== normalizedRoot && !candidate.startsWith(normalizedRoot + path.sep)) {
+      return new Response('Forbidden', { status: 403 });
+    }
+    if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+      return new Response('Not Found', { status: 404 });
+    }
+    const ext = path.extname(candidate).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const body = fs.readFileSync(candidate);
+    return new Response(body, {
+      status: 200,
+      headers: { 'Content-Type': contentType },
+    });
+  });
+}
+
+function registerIpcHandlers() {
+  ipcMain.on('smw:storage:hydrate', (event) => {
+    event.returnValue = cloudStore.loadAllSync();
+  });
+  ipcMain.on('smw:storage:read', (event, key) => {
+    event.returnValue = cloudStore.readKey(key);
+  });
+  ipcMain.on('smw:storage:write', (_event, key, serialized) => {
+    cloudStore.writeKey(key, serialized);
+  });
+  ipcMain.on('smw:storage:remove', (_event, key) => {
+    cloudStore.removeKey(key);
+  });
+  ipcMain.handle('smw:cloud:flush', () => cloudStore.flushCloud());
+  ipcMain.handle('smw:cloud:status', () => cloudStore.getCloudStatus());
+  ipcMain.handle('smw:steam:env', () => steamBridge.getSteamEnvironment());
+  ipcMain.handle('smw:steam:dlc', (_event, dlcAppId) => steamBridge.isDlcInstalled(dlcAppId));
+  ipcMain.handle('smw:steam:profile', () => steamBridge.getUserProfile());
+  ipcMain.handle('smw:steam:stat-get', (_event, name) => steamBridge.getStatInt(name));
+  ipcMain.handle('smw:steam:stat-set', (_event, name, value) => steamBridge.setStatInt(name, value));
+  ipcMain.handle('smw:steam:stat-inc', (_event, name, delta) => steamBridge.incrementStatInt(name, delta));
+  ipcMain.handle('smw:steam:stat-store', () => steamBridge.storeStats());
+  ipcMain.handle('smw:steam:ach-check', (_event, id) => steamBridge.isAchievementUnlocked(id));
+  ipcMain.handle('smw:steam:achievement', (_event, id) => steamBridge.unlockAchievement(id));
+  ipcMain.handle('smw:steam:ach-clear', (_event, id) => steamBridge.clearAchievement(id));
+  ipcMain.handle('smw:steam:rich-presence', (_event, k, v) => steamBridge.setRichPresence(k, v));
+  ipcMain.handle('smw:steam:rich-presence-clear', () => steamBridge.clearRichPresence());
+  ipcMain.handle('smw:steam:overlay', (_event, target, arg) => steamBridge.openSteamOverlay(target, arg));
+  ipcMain.handle('smw:steam:controller-type', () => steamBridge.getControllerType());
+  ipcMain.handle('smw:steam:gamepad-text', (_event, opts) => steamBridge.showGamepadTextInput(opts));
+  ipcMain.handle('smw:steam:floating-kbd', (_event, opts) => steamBridge.showFloatingGamepadTextInput(opts));
+  ipcMain.handle('smw:steam:lobby-create', (_event, payload) => steamBridge.createShareLobby(payload));
+  ipcMain.handle('smw:steam:lobby-leave', () => steamBridge.leaveShareLobby());
+  ipcMain.handle('smw:steam:lobby-read', (_event, lobbyId) => steamBridge.readLobbyStage(lobbyId));
+  ipcMain.handle('smw:steam:auth-ticket', (_event, identity) => steamBridge.getAuthTicketHex(identity));
+  ipcMain.handle('smw:workshop:publish', (_event, payload) => workshopBridge.publishItem(payload));
+  ipcMain.handle('smw:workshop:subscribed', () => workshopBridge.listSubscribedItems());
+  ipcMain.handle('smw:workshop:query', (_event, query) => workshopBridge.queryItems(query));
+  ipcMain.handle('smw:workshop:subscribe', (_event, id) => workshopBridge.subscribeItem(id));
+  ipcMain.handle('smw:workshop:unsubscribe', (_event, id) => workshopBridge.unsubscribeItem(id));
+  ipcMain.handle('smw:workshop:vote', (_event, id, voteUp) => workshopBridge.voteItem(id, voteUp));
+  ipcMain.handle('smw:workshop:state', (_event, id) => workshopBridge.getItemState(id));
+  ipcMain.handle('smw:workshop:content', (_event, id) => workshopBridge.loadItemContent(id));
+  ipcMain.handle('smw:file:export', (_event, filename, data) =>
+    cloudStore.exportProjectFile(mainWindow, filename, data, dialog),
+  );
+  ipcMain.handle('smw:file:import', () => cloudStore.importProjectFile(mainWindow, dialog));
+  ipcMain.handle('smw:window:fullscreen', (_event, force) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    const next = typeof force === 'boolean' ? force : !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(next);
+    return mainWindow.isFullScreen();
+  });
+}
+
+function serializeError(err) {
+  if (err instanceof Error) return err.stack || err.message;
+  try {
+    const basic = JSON.stringify(err);
+    if (basic && basic !== '{}') return basic;
+    if (err && typeof err === 'object') {
+      const out = {};
+      for (const key of Object.getOwnPropertyNames(err)) {
+        out[key] = err[key];
+      }
+      return JSON.stringify(out);
+    }
+    return String(err);
+  } catch {
+    return String(err);
+  }
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 760,
+    minWidth: 960,
+    minHeight: 600,
+    show: !IS_SMOKE_TEST,
+    backgroundColor: '#0d131f',
+    title: 'Super Mango Whimsy Studio',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+    },
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  if (IS_SMOKE_TEST) {
+    void runSmokeTest(mainWindow);
+    return;
+  }
+
+  // Studio-first launch directly into /editor/
+  const connectLobbyId = parseConnectLobbyArg(process.argv);
+  const startUrl = connectLobbyId
+    ? `smw://app/editor/index.html?lobby=${encodeURIComponent(connectLobbyId)}`
+    : 'smw://app/editor/index.html';
+  void mainWindow.loadURL(startUrl);
+}
+
+async function runSmokeTest(win) {
+  const errors = [];
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    errors.push(`did-fail-load(${errorCode}): ${errorDescription} [${validatedURL}]`);
+  });
+  // Electron 45 passes Event<WebContentsConsoleMessageEventParams> as single arg
+  win.webContents.on('console-message', (event) => {
+    const lvl = event?.level;
+    const msg = event?.message ?? '';
+    if (lvl === 'error' || lvl === 3) {
+      errors.push(String(msg));
+    }
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    errors.push(`render-process-gone:${details?.reason || 'unknown'}`);
+  });
+
+  try {
+    await win.loadURL('smw://app/editor/index.html');
+
+    const deadline = Date.now() + 25000;
+    while (Date.now() < deadline) {
+      const ready = await win.webContents.executeJavaScript('Boolean(window.__EDITOR_READY__)');
+      if (ready) break;
+      const errMsg = await win.webContents.executeJavaScript('window.__EDITOR_ERROR__ || null');
+      if (errMsg) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+
+    const result = await win.webContents.executeJavaScript(`
+      (async () => {
+        let swRegs = 0;
+        try {
+          if (
+            navigator.serviceWorker &&
+            (location.protocol === 'http:' || location.protocol === 'https:')
+          ) {
+            swRegs = (await navigator.serviceWorker.getRegistrations()).length;
+          }
+        } catch {
+          swRegs = 0;
+        }
+        const desktop = window.__SMW_DESKTOP__;
+        const env = desktop?.getSteamEnvironment ? await desktop.getSteamEnvironment() : null;
+        const cloud = desktop?.getCloudStatus ? await desktop.getCloudStatus() : null;
+        const statVal = desktop?.incrementStatInt ? await desktop.incrementStatInt('smoke_check', 1) : 0;
+        return {
+          editorReady: Boolean(window.__EDITOR_READY__),
+          editorError: window.__EDITOR_ERROR__ || null,
+          bridgeKind: desktop ? 'steam-desktop' : 'web',
+          steamMode: Boolean(window.__SMW_STEAM_MODE__),
+          aboutLinks: document.querySelectorAll('a[href*="about"]').length,
+          swRegs,
+          steamEnvOk: Boolean(env && typeof env.appId === 'number'),
+          cloudStatusOk: Boolean(cloud && Array.isArray(cloud.files)),
+          statIncOk: typeof statVal === 'number' && statVal >= 1,
+        };
+      })()
+    `);
+
+    const report = { ...result, errors };
+    console.log(`ELECTRON_SMOKE=${JSON.stringify(report)}`);
+    const ok =
+      report.editorReady === true &&
+      report.bridgeKind === 'steam-desktop' &&
+      report.steamMode === true &&
+      report.aboutLinks === 0 &&
+      report.swRegs === 0 &&
+      report.steamEnvOk === true &&
+      report.cloudStatusOk === true &&
+      report.statIncOk === true &&
+      report.errors.length === 0;
+    app.exit(ok ? 0 : 1);
+  } catch (err) {
+    console.log(
+      `ELECTRON_SMOKE=${JSON.stringify({ editorReady: false, errors: [...errors, serializeError(err)] })}`,
+    );
+    app.exit(1);
+  }
+}
+
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+if (IS_SMOKE_TEST) {
+  app.commandLine.appendSwitch('use-gl', 'angle');
+  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
+
+app.whenReady().then(() => {
+  const userData = app.getPath('userData');
+  cloudStore = createCloudStore({
+    baseDir: path.join(userData, 'smw-cloud'),
+    steamBridge,
+  });
+  workshopBridge = createWorkshopBridge({
+    baseDir: path.join(userData, 'smw-workshop'),
+    steamBridge,
+    onProgress: (prog) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('smw:workshop:progress', prog);
+      }
+    },
+  });
+
+  if (steamBridge.isSteamActive()) {
+    steamBridge.registerCallbacks(emitSteamEvent);
+  }
+
+  registerProtocolHandler(resolveDistSteamDir());
+  registerIpcHandlers();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('before-quit', () => {
+  if (cloudStore) {
+    void cloudStore.flushCloud();
+  }
+  steamBridge.shutdown();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

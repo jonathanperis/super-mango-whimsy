@@ -1210,6 +1210,34 @@ body,
   pointer-events: none;
 }
 
+/* Zero-reload Full-Screen Play Mode (expands existing WebGLRenderer canvas) */
+.smw-studio-shell.smw-fullscreen-play .smw-topbar,
+.smw-studio-shell.smw-fullscreen-play .smw-onboard-strip,
+.smw-studio-shell.smw-fullscreen-play .smw-lock-banner,
+.smw-studio-shell.smw-fullscreen-play .smw-left-rail,
+.smw-studio-shell.smw-fullscreen-play .smw-right-rail,
+.smw-studio-shell.smw-fullscreen-play .smw-2d-pane,
+.smw-studio-shell.smw-fullscreen-play .smw-split-resizer,
+.smw-studio-shell.smw-fullscreen-play .smw-statusbar,
+.smw-studio-shell.smw-fullscreen-play .smw-3d-overlay,
+.smw-studio-shell.smw-fullscreen-play .smw-3d-preset-dock {
+  display: none !important;
+}
+
+.smw-studio-shell.smw-fullscreen-play .smw-3d-pane {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 90 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+.smw-studio-shell.smw-fullscreen-play .smw-playtest-hud {
+  z-index: 100;
+}
+
 .smw-3d-status-pill {
   font-size: 11px;
   font-weight: 600;

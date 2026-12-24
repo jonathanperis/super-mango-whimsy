@@ -4,7 +4,7 @@
 import { AudioManager } from '../audio/audioManager';
 import { assetUrl } from '../core/assetBase';
 import { disposeSharedDracoLoader } from '../core/assetLoader';
-import { shouldRegisterServiceWorker } from '../platform/bridge';
+import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
 import {
   buildCreatorContinueUrl,
   buildPlayShareUrl,
@@ -790,8 +790,29 @@ async function bootStudio(): Promise<void> {
     }
   };
 
+  const toggleFullscreenPlay = (): void => {
+    const next = !chrome.isFullscreenPlay();
+    if (next && !viewport3d.isPlaying()) {
+      void startPlaytest();
+    }
+    chrome.setFullscreenPlay(next);
+    viewport3d.syncSize(true);
+    const bridge = getPlatformBridge();
+    if (bridge.isDesktop) {
+      void bridge.toggleFullscreen(next);
+    }
+  };
+
   const stopPlaytest = (): GhostPoint[] => {
+    const wasFs = chrome.isFullscreenPlay();
     const ghost = viewport3d.stopPlaytest();
+    if (wasFs) {
+      chrome.setFullscreenPlay(false);
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) {
+        void bridge.toggleFullscreen(false);
+      }
+    }
     chrome.setPlaytestState(false);
     if (prePlaytestViewMode) {
       const restoreMode = prePlaytestViewMode;
@@ -823,6 +844,9 @@ async function bootStudio(): Promise<void> {
     },
     onStopPlaytest: () => {
       stopPlaytest();
+    },
+    onToggleFullscreenPlay: () => {
+      toggleFullscreenPlay();
     },
     onToggleMotionSim: (enabled) => {
       canvas2d.setMotionSimEnabled(enabled);
@@ -901,6 +925,14 @@ async function bootStudio(): Promise<void> {
       }
       ensureCreatorSealInPlace();
       const json = exportLevelAsJson(store.level);
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) {
+        const filename = `${slugifyFilename(store.level.name)}.smwlevel`;
+        void bridge.exportProjectFile(filename, json).then((ok) => {
+          if (ok) chrome.setSavedToast(`Saved ${filename}`, 'ok');
+        });
+        return;
+      }
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -974,10 +1006,18 @@ async function bootStudio(): Promise<void> {
       }
       ensureCreatorSealInPlace();
       const blob = await createShareCardPngBlob(opts);
+      const filename = `${slugifyFilename(store.level.name)}-share-card.png`;
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const ok = await bridge.exportProjectFile(filename, bytes);
+        if (ok) chrome.setSavedToast('Saved Studio Share Card PNG!', 'ok');
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${slugifyFilename(store.level.name)}-share-card.png`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1259,8 +1299,16 @@ async function bootStudio(): Promise<void> {
         if (store.deleteSelection() > 0) playEntityCue('erase');
       }
     } else if (e.code === 'Escape') {
+      if (chrome.isFullscreenPlay()) {
+        e.preventDefault();
+        toggleFullscreenPlay();
+        return;
+      }
       chrome.openModal(null);
       store.clearSelection();
+    } else if (e.code === 'F11' && !e.repeat) {
+      e.preventDefault();
+      toggleFullscreenPlay();
     } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
       e.preventDefault();
       togglePlaytest();
@@ -1322,7 +1370,13 @@ async function bootStudio(): Promise<void> {
   const onDrop = (e: DragEvent): void => {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.json') && file.type !== 'application/json') {
+    const lowerName = file.name.toLowerCase();
+    if (
+      !lowerName.endsWith('.json') &&
+      !lowerName.endsWith('.smwlevel') &&
+      !lowerName.endsWith('.smwpack') &&
+      file.type !== 'application/json'
+    ) {
       return;
     }
     e.preventDefault();
