@@ -79,13 +79,13 @@ function makeKeepStage(spec: {
       ...(isGauntlet ? [{ x: 1960, y: 132 }, { x: 2240, y: 126 }] : []),
       ...(hasTriggers
         ? [
-            { x: 1124, y: 102, channel: 1 as const },
-            { x: 1158, y: 88, channel: 1 as const },
-            { x: 1192, y: 102, channel: 1 as const },
+            { x: 1312, y: 124, channel: 1 as const },
+            { x: 1344, y: 110, channel: 1 as const },
+            { x: 1376, y: 124, channel: 1 as const },
           ]
         : []),
     ],
-    star_yellows: [{ x: 1176, y: 184 }],
+    star_yellows: [{ x: 1344, y: 168 }],
     star_greens: isGauntlet ? [{ x: 1496, y: 112 }] : [],
     star_reds: [],
     last_star: { x: goalBase + 36, y: 126 },
@@ -97,12 +97,12 @@ function makeKeepStage(spec: {
     faster_fish: [],
     axe_traps: hasAxes
       ? [
-          { pillar_x: 780, y: 112, mode: 'PENDULUM' },
-          { pillar_x: 1272, y: 108, mode: isGauntlet ? 'SPIN' : 'PENDULUM' },
+          { pillar_x: 756, y: 112, mode: 'PENDULUM' },
+          { pillar_x: 1144, y: 112, mode: isGauntlet ? 'SPIN' : 'PENDULUM' },
         ]
       : [],
-    circular_saws: [{ x: 1024, y: 140, patrol_x0: 976, patrol_x1: 1088, direction: 1 }],
-    spike_rows: [{ x: 1136, y: 236, tile_count: 3 }],
+    circular_saws: [{ x: 1024, y: 140, patrol_x0: 976, patrol_x1: 1072, direction: 1 }],
+    spike_rows: [{ x: 1144, y: 236, tile_count: 3 }],
     spike_platforms: [],
     spike_blocks: isGauntlet ? [{ rail_index: 0, t_offset: 0, speed: 2.9 }] : [],
     blue_flames: [],
@@ -122,7 +122,7 @@ function makeKeepStage(spec: {
     ladders: [],
     ropes: [],
     checkpoints: [
-      { x: 840, y: 252 },
+      { x: 868, y: 252 },
       { x: goalBase - 220, y: 252 },
     ],
     wonder_coins: [
@@ -134,10 +134,10 @@ function makeKeepStage(spec: {
       { x: 28, y: 232, reward: 'coins' },
       { x: goalBase - 180, y: 232, reward: 'sparkle' },
     ],
-    wonder_flower: { x: 884, y: 216 },
+    wonder_flower: { x: 1352, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 140 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1520, y: 148 }], p_switches: [{ x: 1056, y: 140, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1520, y: 148 }], p_switches: [{ x: 924, y: 184, duration: 8 }] } : {}),
   };
 }
 

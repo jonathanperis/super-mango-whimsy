@@ -6,6 +6,8 @@ import { createSharedGltfLoader } from '../core/assetLoader';
 import { sharedAssetVault } from '../core/assetVault';
 import {
   TILE_SIZE,
+  FLOAT_PLATFORM_PIECE_W,
+  BRIDGE_TILE_W,
   FLOOR_Y,
   FLOOR_GAP_W,
   MAX_FLUID_GAPS,
@@ -9204,10 +9206,23 @@ export async function buildSandboxWorld(
   if (Array.isArray(level?.axe_traps)) {
     for (const trap of level.axe_traps) {
       if (!trap) continue;
-      const ax = wx(Number(trap.pillar_x ?? 0) + 24);
+      const cxPx = Number(trap.pillar_x ?? 0) + 24;
+      const ax = wx(cxPx);
       const ay = wy(Number(trap.y ?? 108) + 4);
+      let archBaseY = floorTopY - 0.35;
+      const pLPx = cxPx - 49;
+      const pRPx = cxPx + 49;
+      for (const p of level?.platforms || []) {
+        if (!p || !isTerracePlatform(p)) continue;
+        const px0 = Number(p.x ?? 0);
+        const px1 = px0 + Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+        if (pLPx >= px0 && pRPx <= px1) {
+          const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+          archBaseY = Math.max(archBaseY, wy(platformTopY(th)) - 0.04);
+        }
+      }
       if (isMagmaBiome && models.volcanic_axe_arch) {
-        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        const gantryHScale = Math.max(0.95, (ay - archBaseY) / 2.65);
         batcher.add(
           'volcanic_axe_arch',
           composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
@@ -9216,7 +9231,7 @@ export async function buildSandboxWorld(
         continue;
       }
       if (isObsidianBiome && models.castle_axe_arch) {
-        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        const gantryHScale = Math.max(0.95, (ay - archBaseY) / 2.65);
         batcher.add(
           'castle_axe_arch',
           composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
@@ -9225,7 +9240,7 @@ export async function buildSandboxWorld(
         continue;
       }
       if (isGlacierBiome && models.glacier_axe_arch) {
-        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        const gantryHScale = Math.max(0.95, (ay - archBaseY) / 2.65);
         batcher.add(
           'glacier_axe_arch',
           composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
@@ -9234,7 +9249,7 @@ export async function buildSandboxWorld(
         continue;
       }
       if (isWhimsyBiome && models.whimsy_axe_arch) {
-        const gantryHScale = Math.max(0.95, (ay - (floorTopY - 0.35)) / 2.65);
+        const gantryHScale = Math.max(0.95, (ay - archBaseY) / 2.65);
         batcher.add(
           'whimsy_axe_arch',
           composeMatrix(ax, ay, -0.44, 0, 0, 0, 1.0, gantryHScale, 1.0),
@@ -9264,7 +9279,7 @@ export async function buildSandboxWorld(
   }
 
   // Structural masonry/iron hangers anchoring overhead floating spike_platforms onto saw terraces below
-  if (models.spike_hanger && Array.isArray(level?.spike_platforms)) {
+  if (!isWhimsyBiome && models.spike_hanger && Array.isArray(level?.spike_platforms)) {
     for (const sp of level.spike_platforms) {
       if (!sp) continue;
       const tc = Math.max(1, Math.round(Number(sp.tile_count ?? 3)));
@@ -9662,8 +9677,8 @@ export async function buildSandboxWorld(
       };
       const leftLanternX = goalX - 2.16;
       const rightLanternX = goalX + 2.16;
-      batcher.add('whimsy_star_lantern', composeMatrix(leftLanternX, supportYAtWorldX(leftLanternX) - 0.02, -0.34, 0, Math.PI - 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
-      batcher.add('whimsy_star_lantern', composeMatrix(rightLanternX, supportYAtWorldX(rightLanternX) - 0.02, -0.34, 0, 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
+      batcher.add('whimsy_star_lantern', composeMatrix(leftLanternX, supportYAtWorldX(leftLanternX) - 0.02, -0.82, 0, Math.PI - 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
+      batcher.add('whimsy_star_lantern', composeMatrix(rightLanternX, supportYAtWorldX(rightLanternX) - 0.02, -0.82, 0, 0.12, 0, 0.88, 0.88, 0.88), { castShadow: false, receiveShadow: true });
     }
     if (models.whimsy_dream_tree) {
       batcher.add('whimsy_dream_tree', composeMatrix(goalX - 2.38, floorTopY - 0.02, -1.78, 0, 0.25, 0, 1.02, 1.06, 1.02), { castShadow: false, receiveShadow: true });
@@ -9693,6 +9708,63 @@ export async function buildSandboxWorld(
       const cx0 = wx(Number(p.x ?? 0)) - 0.35;
       const cx1 = wx(Number(p.x ?? 0) + Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE) + 0.35;
       tierAExclusions.push({ x0: cx0, x1: cx1 });
+    }
+  }
+  if (isWhimsyBiome || isGlacierBiome || isMagmaBiome || isSkywayBiome) {
+    for (const p of level?.platforms || []) {
+      if (!p || !isTerracePlatform(p)) continue;
+      const tx0 = wx(Number(p.x ?? 0));
+      const tx1 = wx(Number(p.x ?? 0) + Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE);
+      tierAExclusions.push({ x0: tx0 - 0.55, x1: tx1 + 0.55 });
+    }
+    for (const t of level?.axe_traps || []) {
+      if (!t) continue;
+      const ax = wx(Number(t.pillar_x ?? 0) + 24);
+      tierAExclusions.push({ x0: ax - 1.35, x1: ax + 1.35 });
+    }
+    for (const fp of level?.float_platforms || []) {
+      if (!fp) continue;
+      const fx0 = wx(Number(fp.x ?? 0));
+      const fx1 = wx(Number(fp.x ?? 0) + Math.max(1, Number(fp.tile_count ?? 1)) * FLOAT_PLATFORM_PIECE_W);
+      tierAExclusions.push({ x0: fx0 - 0.55, x1: fx1 + 0.55 });
+    }
+    for (const r of level?.rails || []) {
+      if (!r) continue;
+      const rx0 = wx(Number(r.x ?? 0));
+      const rx1 = wx(Number(r.x ?? 0) + Math.max(1, Number(r.w ?? 1)) * 16);
+      tierAExclusions.push({ x0: rx0 - 0.55, x1: rx1 + 0.55 });
+    }
+    for (const cp of level?.checkpoints || []) {
+      if (!cp) continue;
+      const cx = wx(Number(cp.x ?? 0));
+      tierAExclusions.push({ x0: cx - 0.75, x1: cx + 0.75 });
+    }
+    if (level?.wonder_flower) {
+      const wfx = wx(Number(level.wonder_flower.x ?? 0));
+      tierAExclusions.push({ x0: wfx - 0.75, x1: wfx + 0.75 });
+    }
+    if (level?.wonder_seed) {
+      const wsx = wx(Number(level.wonder_seed.x ?? 0));
+      tierAExclusions.push({ x0: wsx - 0.75, x1: wsx + 0.75 });
+    }
+    for (const bp of [
+      ...(level?.bouncepads_small || []),
+      ...(level?.bouncepads_medium || []),
+      ...(level?.bouncepads_high || []),
+    ]) {
+      if (!bp) continue;
+      const bx = wx(Number(bp.x ?? 0) + 24);
+      tierAExclusions.push({ x0: bx - 0.75, x1: bx + 0.75 });
+    }
+    for (const br of level?.bridges || []) {
+      if (!br) continue;
+      const bx0 = wx(Number(br.x ?? 0));
+      const bx1 = wx(Number(br.x ?? 0) + Math.max(1, Number(br.brick_count ?? 1)) * BRIDGE_TILE_W);
+      tierAExclusions.push({ x0: bx0 - 0.75, x1: bx1 + 0.75 });
+    }
+    if ((isWhimsyBiome || isGlacierBiome) && level?.last_star) {
+      const gx = wx(Number(level.last_star.x ?? 0) + 16);
+      tierAExclusions.push({ x0: gx - 2.6, x1: gx + 2.6 });
     }
   }
   if (!isObsidianBiome) {

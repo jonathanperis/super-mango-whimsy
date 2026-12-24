@@ -11,13 +11,17 @@
 import {
   BRIDGE_TILE_W,
   FLOAT_PLATFORM_PIECE_W,
+  FLOOR_GAP_W,
   FLOOR_Y,
   LADDER_H,
   LADDER_STEP,
   ROPE_H,
   ROPE_STEP,
+  SAW_DISPLAY_H,
+  TILE_SIZE,
   VINE_H,
   VINE_STEP,
+  platformTopY,
   worldWidthPx,
 } from '../level/coordinates';
 import type { LevelData, Point2D } from '../level/types';
@@ -33,6 +37,16 @@ export interface ValidationResult {
 const MANGO_MAX_JUMP_PX = 66;
 const COLLECTIBLE_MIN_CLEARANCE_PX = 24;
 const COLLECTIBLE_TARGET_CLEARANCE_PX = 28;
+const SAW_DISPLAY_W = SAW_DISPLAY_H;
+const PSWITCH_W = 24;
+const PSWITCH_H = 20;
+const KEY_W = 20;
+const KEY_H = 20;
+const TWIN_PIER_BIOMES = new Set(['magma_basalt', 'obsidian_keep', 'frostbite_glacier', 'starlight_whimsy']);
+
+type RectBox = { x0: number; y0: number; x1: number; y1: number };
+const rectOverlap = (a: RectBox, b: RectBox): boolean =>
+  a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
 function cloneLevel(level: LevelData): LevelData {
   return structuredClone(level);
@@ -115,6 +129,9 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
   );
   (resolved.coins || []).forEach((c, i) =>
     resolveCollectible(c, `coins[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+  );
+  (resolved.keys || []).forEach((k, i) =>
+    resolveCollectible(k, `keys[${i}]`, pillars, floatRects, bridgeRects, adjustments),
   );
   (resolved.wonder_coins || []).forEach((wc, i) =>
     resolveCollectible(wc, `wonder_coins[${i}]`, pillars, floatRects, bridgeRects, adjustments),
@@ -329,6 +346,270 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
   for (const f of [...(resolved.fish || []), ...(resolved.faster_fish || [])]) {
     if (!physics.isInWaterGapPx(f.x, 0)) {
       overlaps.push(`fish x=${f.x} is outside fluid gaps`);
+    }
+  }
+
+  // 5e–5k. Root-level multi-entity clearance audit (zero overlapping hazards/triggers/landmarks)
+  const platBounds = (resolved.platforms || []).map((p, i) => {
+    const w = Math.max(1, Math.round(p.tile_width ?? 1)) * TILE_SIZE;
+    const th = Math.max(1, Math.round(p.tile_height ?? 1));
+    return { i, x0: p.x, x1: p.x + w, topY: platformTopY(th) };
+  });
+  const sawSweeps = (resolved.circular_saws || []).map((s, i) => ({
+    i,
+    x0: Math.min(s.x, s.patrol_x0),
+    x1: Math.max(s.x, s.patrol_x1) + SAW_DISPLAY_W,
+    y0: s.y,
+    y1: s.y + SAW_DISPLAY_H,
+  }));
+  const spikeRowRects = (resolved.spike_rows || []).map((sr, i) => ({
+    i,
+    x0: sr.x,
+    x1: sr.x + Math.max(1, sr.tile_count || 1) * 16,
+    y0: sr.y,
+    y1: sr.y + 16,
+  }));
+  const spikePlatRects = (resolved.spike_platforms || []).map((sp, i) => ({
+    i,
+    x0: sp.x,
+    x1: sp.x + Math.max(1, sp.tile_count || 1) * 16,
+    y0: sp.y - 14,
+    y1: sp.y + 18,
+  }));
+  const floatSweepRects = (resolved.float_platforms || []).map((fp, i) => {
+    const w = Math.max(1, fp.tile_count || 1) * FLOAT_PLATFORM_PIECE_W;
+    let x0 = fp.x;
+    let x1 = fp.x + w;
+    let y0 = fp.y;
+    let y1 = fp.y + 18;
+    if (fp.mode === 'RAIL' && resolved.rails?.[fp.rail_index]) {
+      const r = resolved.rails[fp.rail_index];
+      x0 = Math.min(x0, r.x);
+      x1 = Math.max(x1, r.x + Math.max(1, r.w) * 16 + w * 0.5);
+      y0 = Math.min(y0, r.y);
+      y1 = Math.max(y1, r.y + Math.max(1, r.h) * 16 + 18);
+    }
+    return { i, x0, x1, y0, y1, rawX0: fp.x, rawX1: fp.x + w, rawY: fp.y };
+  });
+
+  // 5e. P-Switches & Keys vs saws / spike rows / spike platforms
+  (resolved.p_switches || []).forEach((ps, i) => {
+    const b: RectBox = { x0: ps.x, y0: ps.y, x1: ps.x + PSWITCH_W, y1: ps.y + PSWITCH_H };
+    for (const s of sawSweeps) {
+      if (rectOverlap(b, s)) overlaps.push(`p_switches[${i}] at (${ps.x},${ps.y}) overlaps circular_saws[${s.i}]`);
+    }
+    for (const sr of spikeRowRects) {
+      if (rectOverlap(b, sr)) overlaps.push(`p_switches[${i}] at (${ps.x},${ps.y}) overlaps spike_rows[${sr.i}]`);
+    }
+    for (const sp of spikePlatRects) {
+      if (rectOverlap(b, sp)) overlaps.push(`p_switches[${i}] at (${ps.x},${ps.y}) overlaps spike_platforms[${sp.i}]`);
+    }
+  });
+  (resolved.keys || []).forEach((k, i) => {
+    const b: RectBox = { x0: k.x, y0: k.y, x1: k.x + KEY_W, y1: k.y + KEY_H };
+    for (const s of sawSweeps) {
+      if (rectOverlap(b, s)) overlaps.push(`keys[${i}] at (${k.x},${k.y}) overlaps circular_saws[${s.i}]`);
+    }
+    for (const sr of spikeRowRects) {
+      if (rectOverlap(b, sr)) overlaps.push(`keys[${i}] at (${k.x},${k.y}) overlaps spike_rows[${sr.i}]`);
+    }
+    for (const sp of spikePlatRects) {
+      if (rectOverlap(b, sp)) overlaps.push(`keys[${i}] at (${k.x},${k.y}) overlaps spike_platforms[${sp.i}]`);
+    }
+  });
+
+  // 5f. Twin-pier biome axe arches: gaps, terrace straddling, floats, saws, checkpoints, wonder_flower
+  if (resolved.biome && TWIN_PIER_BIOMES.has(resolved.biome)) {
+    const gaps = resolved.floor_gaps || [];
+    (resolved.axe_traps || []).forEach((t, i) => {
+      const cx = t.pillar_x + 24;
+      const pL = cx - 49;
+      const pR = cx + 49;
+      for (const g of gaps) {
+        if (pL >= g - 4 && pL <= g + FLOOR_GAP_W + 4) {
+          overlaps.push(`axe_traps[${i}] left pier x=${pL} lands in floor gap [${g}..${g + FLOOR_GAP_W}]`);
+        }
+        if (pR >= g - 4 && pR <= g + FLOOR_GAP_W + 4) {
+          overlaps.push(`axe_traps[${i}] right pier x=${pR} lands in floor gap [${g}..${g + FLOOR_GAP_W}]`);
+        }
+      }
+      const platL = platBounds.find((p) => pL + 10 > p.x0 && pL - 10 < p.x1);
+      const platR = platBounds.find((p) => pR + 10 > p.x0 && pR - 10 < p.x1);
+      if (platL !== platR) {
+        overlaps.push(
+          `axe_traps[${i}] at x=${t.pillar_x} straddles terrace edge (left=${platL ? platL.i : 'floor'}, right=${platR ? platR.i : 'floor'})`,
+        );
+      } else if (platL && (pL < platL.x0 + 6 || pR > platL.x1 - 6)) {
+        overlaps.push(`axe_traps[${i}] at x=${t.pillar_x} pier clips edge of platform[${platL.i}]`);
+      }
+      for (const fp of floatSweepRects) {
+        if (fp.rawY >= t.y - 8) {
+          if (pL + 10 > fp.rawX0 && pL - 10 < fp.rawX1) {
+            overlaps.push(`axe_traps[${i}] left pier x=${pL} clips float_platforms[${fp.i}]`);
+          }
+          if (pR + 10 > fp.rawX0 && pR - 10 < fp.rawX1) {
+            overlaps.push(`axe_traps[${i}] right pier x=${pR} clips float_platforms[${fp.i}]`);
+          }
+        }
+      }
+      for (const s of sawSweeps) {
+        if (pL - 8 < s.x1 && pR + 8 > s.x0 && s.y0 <= t.y + 110 && s.y1 >= t.y - 20) {
+          overlaps.push(`axe_traps[${i}] at x=${t.pillar_x} overlaps circular_saws[${s.i}]`);
+        }
+      }
+      (resolved.checkpoints || []).forEach((cp, ci) => {
+        if (Math.abs(pL - cp.x) < 20 || Math.abs(pR - cp.x) < 20) {
+          overlaps.push(`axe_traps[${i}] pier overlaps checkpoints[${ci}] at x=${cp.x}`);
+        }
+      });
+      if (resolved.wonder_flower && (Math.abs(pL - resolved.wonder_flower.x) < 22 || Math.abs(pR - resolved.wonder_flower.x) < 22)) {
+        overlaps.push(`axe_traps[${i}] pier overlaps wonder_flower at x=${resolved.wonder_flower.x}`);
+      }
+    });
+  }
+
+  // 5g. Orbiting spike_blocks rail & circular_saws vs stars / wonder_flower / deep coin hits
+  (resolved.spike_blocks || []).forEach((sb, bi) => {
+    const r = resolved.rails?.[sb.rail_index];
+    if (!r) return;
+    const rb: RectBox = {
+      x0: r.x - 14,
+      y0: r.y - 14,
+      x1: r.x + Math.max(1, r.w) * 16 + 14,
+      y1: r.y + Math.max(1, r.h) * 16 + 14,
+    };
+    for (const s of sawSweeps) {
+      if (rectOverlap(rb, s)) {
+        overlaps.push(`spike_blocks[${bi}] rail overlaps circular_saws[${s.i}]`);
+      }
+    }
+  });
+  for (const s of sawSweeps) {
+    allStars.forEach((stItem, i) => {
+      if (rectOverlap({ x0: stItem.x, y0: stItem.y, x1: stItem.x + 24, y1: stItem.y + 24 }, s)) {
+        overlaps.push(`star[${i}] at (${stItem.x},${stItem.y}) overlaps circular_saws[${s.i}]`);
+      }
+    });
+    if (
+      resolved.wonder_flower &&
+      rectOverlap(
+        {
+          x0: resolved.wonder_flower.x - 12,
+          y0: resolved.wonder_flower.y - 12,
+          x1: resolved.wonder_flower.x + 12,
+          y1: resolved.wonder_flower.y + 24,
+        },
+        s,
+      )
+    ) {
+      overlaps.push(`wonder_flower at x=${resolved.wonder_flower.x} overlaps circular_saws[${s.i}]`);
+    }
+    (resolved.coins || []).forEach((c, ci) => {
+      const cx = c.x + 8;
+      const cy = c.y + 8 - 7.7;
+      if (cx > s.x0 && cx < s.x1 && cy >= s.y0 + 2 && cy <= s.y1 - 2) {
+        overlaps.push(`coins[${ci}] at (${c.x},${c.y}) overlaps circular_saws[${s.i}]`);
+      }
+    });
+  }
+
+  // 5h. Bridges vs float_platforms, bridges buried in higher terraces, and float_platforms vs float_platforms
+  bridgeRects.forEach((br, bi) => {
+    for (const fp of floatSweepRects) {
+      if (br.x0 < fp.rawX1 && fp.rawX0 < br.x1 && Math.abs(br.yTop - fp.rawY) < 44) {
+        overlaps.push(`bridges[${bi}] at (${br.x0},${br.yTop}) overlaps float_platforms[${fp.i}] at (${fp.rawX0},${fp.rawY})`);
+      }
+    }
+    for (const p of platBounds) {
+      if (p.topY < br.yTop - 6 && br.x0 < p.x1 - 6 && p.x0 < br.x1 - 6) {
+        overlaps.push(`bridges[${bi}] at (${br.x0},${br.yTop}) buries inside higher platform[${p.i}]`);
+      }
+    }
+  });
+  for (let i = 0; i < floatSweepRects.length; i++) {
+    for (let j = i + 1; j < floatSweepRects.length; j++) {
+      if (rectOverlap(floatSweepRects[i], floatSweepRects[j])) {
+        overlaps.push(`float_platforms[${i}] overlaps float_platforms[${j}]`);
+      }
+    }
+  }
+
+  // 5i. Spike platforms vs collectibles & spike rows vs checkpoints / wonder_flower
+  for (const sp of spikePlatRects) {
+    (resolved.wonder_coins || []).forEach((wc, wi) => {
+      if (rectOverlap({ x0: wc.x, y0: wc.y, x1: wc.x + 24, y1: wc.y + 24 }, sp)) {
+        overlaps.push(`wonder_coins[${wi}] at (${wc.x},${wc.y}) overlaps spike_platforms[${sp.i}]`);
+      }
+    });
+    (resolved.coins || []).forEach((c, ci) => {
+      if (rectOverlap({ x0: c.x, y0: c.y - 8, x1: c.x + 16, y1: c.y + 10 }, sp)) {
+        overlaps.push(`coins[${ci}] at (${c.x},${c.y}) overlaps spike_platforms[${sp.i}]`);
+      }
+    });
+    allStars.forEach((stItem, si) => {
+      if (rectOverlap({ x0: stItem.x, y0: stItem.y, x1: stItem.x + 24, y1: stItem.y + 24 }, sp)) {
+        overlaps.push(`star[${si}] at (${stItem.x},${stItem.y}) overlaps spike_platforms[${sp.i}]`);
+      }
+    });
+  }
+  for (const sr of spikeRowRects) {
+    (resolved.checkpoints || []).forEach((cp, ci) => {
+      if (rectOverlap({ x0: cp.x - 14, y0: cp.y - 36, x1: cp.x + 14, y1: cp.y }, sr)) {
+        overlaps.push(`spike_rows[${sr.i}] overlaps checkpoints[${ci}] at x=${cp.x}`);
+      }
+    });
+    if (
+      resolved.wonder_flower &&
+      rectOverlap(
+        {
+          x0: resolved.wonder_flower.x - 16,
+          y0: resolved.wonder_flower.y,
+          x1: resolved.wonder_flower.x + 16,
+          y1: resolved.wonder_flower.y + 32,
+        },
+        sr,
+      )
+    ) {
+      overlaps.push(`spike_rows[${sr.i}] overlaps wonder_flower at x=${resolved.wonder_flower.x}`);
+    }
+  }
+
+  // 5j. Checkpoints vs wonder_flower & coins vs wonder_seed
+  if (resolved.wonder_flower) {
+    const wf = resolved.wonder_flower;
+    (resolved.checkpoints || []).forEach((cp, ci) => {
+      if (Math.abs(cp.x - wf.x) < 36 && Math.abs(cp.y - wf.y) < 48) {
+        overlaps.push(`checkpoints[${ci}] at x=${cp.x} overlaps wonder_flower at x=${wf.x}`);
+      }
+    });
+  }
+  if (resolved.wonder_seed) {
+    const wsx = resolved.wonder_seed.x + 12;
+    const wsy = resolved.wonder_seed.y + 12;
+    (resolved.coins || []).forEach((c, ci) => {
+      if (Math.hypot(c.x + 8 - wsx, c.y + 8 - 7.7 - wsy) < 28) {
+        overlaps.push(`coins[${ci}] at (${c.x},${c.y}) overlaps wonder_seed`);
+      }
+    });
+  }
+
+  // 5k. Gap hazard pileups (fish + flame sharing same gap OR bridge crossing flame)
+  const allFlames = [
+    ...(resolved.blue_flames || []).map((f) => ({ ...f, kind: 'blue_flames' })),
+    ...(resolved.fire_flames || []).map((f) => ({ ...f, kind: 'fire_flames' })),
+  ];
+  const allFish = [...(resolved.fish || []), ...(resolved.faster_fish || [])];
+  for (const fl of allFlames) {
+    const flCx = fl.x + 16;
+    for (const f of allFish) {
+      if (Math.abs(f.x - flCx) < 20) {
+        overlaps.push(`${fl.kind} at x=${fl.x} shares gap with fish at x=${f.x}`);
+      }
+    }
+    for (const br of bridgeRects) {
+      if (flCx >= br.x0 - 4 && flCx <= br.x1 + 4) {
+        overlaps.push(`${fl.kind} at x=${fl.x} is blocked by bridge [${br.x0}..${br.x1}]`);
+      }
     }
   }
 

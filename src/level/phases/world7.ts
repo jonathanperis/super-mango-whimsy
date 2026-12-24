@@ -55,7 +55,7 @@ function makeWhimsyStage(spec: {
     floor_gaps: spec.gaps,
     physics: { ...DEFAULT_PHYSICS },
     rails: [
-      { layout: 'HORIZ', x: 960, y: 172, w: 7, h: 1, end_cap: 1 },
+      { layout: 'HORIZ', x: 928, y: 172, w: 6, h: 1, end_cap: 1 },
       ...(hasClockwork ? [{ layout: 'RECT' as const, x: 1720, y: 88, w: 6, h: 3, end_cap: 1 }] : []),
     ],
     zones: [
@@ -74,12 +74,12 @@ function makeWhimsyStage(spec: {
     coins: [
       { x: 152, y: 184 },
       { x: 192, y: 168 },
-      { x: 444, y: 120 },
+      { x: 408, y: 120 },
       { x: 640, y: 138 },
       { x: 1020, y: 122 },
       { x: 1244, y: 122 },
       { x: 1288, y: 122 },
-      { x: 1504, y: 162 },
+      { x: 1528, y: 152 },
       ...(isFinale ? [{ x: 2040, y: 124 }, { x: 2380, y: 116 }] : []),
       ...(hasTriggers
         ? [
@@ -89,7 +89,7 @@ function makeWhimsyStage(spec: {
           ]
         : []),
     ],
-    star_yellows: [{ x: 1196, y: 126 }],
+    star_yellows: [{ x: 1196, y: 98 }],
     star_greens: isFinale ? [{ x: 1524, y: 112 }] : [],
     star_reds: [],
     last_star: { x: goalBase + 36, y: 126 },
@@ -98,20 +98,20 @@ function makeWhimsyStage(spec: {
     birds: [{ x: 1420, base_y: 96, vx: -58, patrol_x0: 1240, patrol_x1: 1580, frame_index: 0 }],
     faster_birds: isFinale ? [{ x: 2120, base_y: 82, vx: -72, patrol_x0: 1920, patrol_x1: 2280, frame_index: 0 }] : [],
     fish: [],
-    faster_fish: spec.gaps[0] ? [{ x: spec.gaps[0] + 16, vx: 46, patrol_x0: spec.gaps[0] + 4, patrol_x1: spec.gaps[0] + 28 }] : [],
+    faster_fish: spec.gaps[2] ? [{ x: spec.gaps[2] + 16, vx: 46, patrol_x0: spec.gaps[2] + 4, patrol_x1: spec.gaps[2] + 28 }] : [],
     axe_traps: hasClockwork ? [{ pillar_x: 1620, y: 104, mode: 'SPIN' }] : [],
     circular_saws: [{ x: 1248, y: 140, patrol_x0: 1196, patrol_x1: 1316, direction: 1 }],
     spike_rows: [{ x: 560, y: 236, tile_count: 2 }],
     spike_platforms: hasClockwork ? [{ x: 432, y: 96, tile_count: 2 }] : [],
     spike_blocks: hasClockwork ? [{ rail_index: 1, t_offset: 0, speed: 3.1 }] : [],
-    blue_flames: spec.gaps.slice(0, 2).map((x) => ({ x })),
-    fire_flames: spec.gaps.slice(2, 3).map((x) => ({ x })),
+    blue_flames: spec.gaps.slice(1, 2).map((x) => ({ x })),
+    fire_flames: spec.gaps.slice(3, 4).map((x) => ({ x })),
     float_platforms: [
-      { mode: 'STATIC', x: spec.gaps[0] - 12, y: 186, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
-      { mode: 'RAIL', x: 960, y: 172, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.3 },
+      { mode: 'RAIL', x: 928, y: 172, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.3 },
       { mode: 'WONDER_WAVE', x: spec.gaps[1] - 12, y: 182, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.3 },
+      { mode: 'STATIC', x: spec.gaps[2] - 12, y: 184, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
     ],
-    bridges: [{ x: 268, y: 220, brick_count: 5 }],
+    bridges: [{ x: 268, y: 204, brick_count: 5 }],
     bouncepads_small: [{ x: 700, launch_vy: -430, pad_type: 'GREEN' }],
     bouncepads_medium: [{ x: 840, launch_vy: -530, pad_type: 'WOOD' }],
     bouncepads_high: isFinale ? [{ x: 1960, launch_vy: -620, pad_type: 'RED' }] : [],
@@ -123,7 +123,7 @@ function makeWhimsyStage(spec: {
       { x: goalBase - 220, y: 252 },
     ],
     wonder_coins: [
-      { id: 1, x: 452, y: 68 },
+      { id: 1, x: 444, y: 48 },
       { id: 2, x: 1244, y: 58 },
       { id: 3, x: 1524, y: 74 },
     ],
@@ -131,10 +131,10 @@ function makeWhimsyStage(spec: {
       { x: 28, y: 232, reward: 'coins' },
       { x: goalBase - 180, y: 232, reward: 'sparkle' },
     ],
-    wonder_flower: { x: 1692, y: 216 },
+    wonder_flower: { x: 1732, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 132 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1552, y: 148 }], p_switches: [{ x: 1264, y: 140, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1552, y: 148 }], p_switches: [{ x: 1504, y: 184, duration: 8 }] } : {}),
     ...(isFinale ? { clear_condition: 'reach_goal' as const } : {}),
   };
 }

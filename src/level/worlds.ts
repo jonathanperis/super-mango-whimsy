@@ -445,15 +445,15 @@ export const WORLD5_PHASE_1: LevelData = {
   fish: [],
   faster_fish: [],
   axe_traps: [
-    { pillar_x: 912, y: 112, mode: 'PENDULUM' },
-    { pillar_x: 1320, y: 108, mode: 'PENDULUM' },
+    { pillar_x: 1144, y: 112, mode: 'PENDULUM' },
+    { pillar_x: 1644, y: 112, mode: 'PENDULUM' },
   ],
   circular_saws: [
-    { x: 1024, y: 140, patrol_x0: 976, patrol_x1: 1088, direction: 1 },
+    { x: 1024, y: 140, patrol_x0: 976, patrol_x1: 1072, direction: 1 },
     { x: 1856, y: 140, patrol_x0: 1808, patrol_x1: 1920, direction: -1 },
   ],
   spike_rows: [
-    { x: 1136, y: 236, tile_count: 3 },
+    { x: 1144, y: 236, tile_count: 3 },
     { x: 1324, y: 236, tile_count: 2 },
   ],
   spike_platforms: [{ x: 1840, y: 96, tile_count: 3 }],
@@ -478,16 +478,16 @@ export const WORLD5_PHASE_1: LevelData = {
   ropes: [],
   checkpoints: [
     { x: 816, y: 252 },
-    { x: 1648, y: 252 },
+    { x: 1496, y: 252 },
   ],
   wonder_coins: [
     { id: 1, x: 528, y: 76 },
     { id: 2, x: 1420, y: 88 },
-    { id: 3, x: 1864, y: 60 },
+    { id: 3, x: 1864, y: 48 },
   ],
   wonder_buds: [
     { x: 28, y: 232, reward: 'coins' },
-    { x: 1688, y: 232, reward: 'sparkle' },
+    { x: 1950, y: 232, reward: 'sparkle' },
   ],
   wonder_flower: { x: 856, y: 216 },
   wonder_seed: { x: 1952, y: 136 },
@@ -560,8 +560,8 @@ export const WORLD6_PHASE_1: LevelData = {
   fish: [],
   faster_fish: [],
   axe_traps: [
-    { pillar_x: 896, y: 112, mode: 'PENDULUM' },
-    { pillar_x: 1256, y: 108, mode: 'PENDULUM' },
+    { pillar_x: 368, y: 112, mode: 'PENDULUM' },
+    { pillar_x: 1584, y: 112, mode: 'PENDULUM' },
   ],
   circular_saws: [
     { x: 1008, y: 140, patrol_x0: 960, patrol_x1: 1072, direction: 1 },
@@ -592,16 +592,16 @@ export const WORLD6_PHASE_1: LevelData = {
   ropes: [],
   checkpoints: [
     { x: 784, y: 252 },
-    { x: 1600, y: 252 },
+    { x: 1440, y: 252 },
   ],
   wonder_coins: [
     { id: 1, x: 576, y: 84 },
     { id: 2, x: 1364, y: 88 },
-    { id: 3, x: 1832, y: 60 },
+    { id: 3, x: 1832, y: 48 },
   ],
   wonder_buds: [
     { x: 28, y: 232, reward: 'coins' },
-    { x: 1648, y: 232, reward: 'sparkle' },
+    { x: 1928, y: 232, reward: 'sparkle' },
   ],
   wonder_flower: { x: 836, y: 216 },
   wonder_seed: { x: 1936, y: 136 },
@@ -631,7 +631,7 @@ export const WORLD7_PHASE_1: LevelData = {
   physics: { ...DEFAULT_CAMPAIGN_PHYSICS },
   rails: [
     { layout: 'HORIZ', x: 1032, y: 176, w: 8, h: 1, end_cap: 1 },
-    { layout: 'RECT', x: 2136, y: 88, w: 6, h: 4, end_cap: 1 },
+    { layout: 'RECT', x: 2136, y: 52, w: 6, h: 3, end_cap: 1 },
     { layout: 'VERT', x: 2560, y: 112, w: 1, h: 6, end_cap: 1 },
   ],
   zones: [
@@ -676,7 +676,7 @@ export const WORLD7_PHASE_1: LevelData = {
     { x: 2272, y: 122 },
     { x: 2512, y: 144 },
     { x: 2824, y: 124 },
-    { x: 2848, y: 136 },
+    { x: 2812, y: 136 },
   ],
   star_yellows: [{ x: 1896, y: 72 }],
   star_greens: [{ x: 2588, y: 72 }],
@@ -687,23 +687,23 @@ export const WORLD7_PHASE_1: LevelData = {
     { x: 2720, vx: -52, patrol_x0: 2676, patrol_x1: 2796 },
   ],
   jumping_spiders: [
-    { x: 1612, vx: 42, patrol_x0: 1592, patrol_x1: 1692 },
+    { x: 1612, vx: 42, patrol_x0: 1588, patrol_x1: 1656 },
   ],
   birds: [
-    { x: 1440, base_y: 96, vx: -58, patrol_x0: 1200, patrol_x1: 1560, frame_index: 0 },
+    { x: 1440, base_y: 64, vx: -58, patrol_x0: 1200, patrol_x1: 1560, frame_index: 0 },
   ],
   faster_birds: [
-    { x: 2240, base_y: 84, vx: -72, patrol_x0: 1980, patrol_x1: 2380, frame_index: 0 },
+    { x: 2040, base_y: 44, vx: -72, patrol_x0: 1960, patrol_x1: 2360, frame_index: 0 },
     { x: 2740, base_y: 78, vx: -68, patrol_x0: 2664, patrol_x1: 2896, frame_index: 0 },
   ],
   fish: [],
   faster_fish: [
     { x: 288, vx: 44, patrol_x0: 276, patrol_x1: 300 },
-    { x: 1536, vx: -48, patrol_x0: 1524, patrol_x1: 1548 },
+    { x: 720, vx: -48, patrol_x0: 708, patrol_x1: 732 },
   ],
   axe_traps: [
     { pillar_x: 440, y: 112, mode: 'PENDULUM' },
-    { pillar_x: 1224, y: 100, mode: 'SPIN' },
+    { pillar_x: 2420, y: 112, mode: 'SPIN' },
     { pillar_x: 2712, y: 108, mode: 'SPIN' },
   ],
   circular_saws: [
@@ -723,13 +723,13 @@ export const WORLD7_PHASE_1: LevelData = {
     { mode: 'CRUMBLE', x: 936, y: 156, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
     { mode: 'RAIL', x: 1032, y: 176, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.2 },
     { mode: 'WONDER_WAVE', x: 1516, y: 188, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.4 },
-    { mode: 'STATIC', x: 1756, y: 188, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
+    { mode: 'STATIC', x: 1764, y: 184, tile_count: 2, rail_index: 0, t_offset: 0, speed: 0 },
     { mode: 'STATIC', x: 1888, y: 188, tile_count: 2, rail_index: 0, t_offset: 0, speed: 0 },
     { mode: 'CRUMBLE', x: 2012, y: 164, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
     { mode: 'RAIL', x: 2560, y: 188, tile_count: 3, rail_index: 2, t_offset: 4.5, speed: 2.3 },
     { mode: 'STATIC', x: 2824, y: 184, tile_count: 2, rail_index: 0, t_offset: 0, speed: 0 },
   ],
-  bridges: [{ x: 264, y: 220, brick_count: 5 }],
+  bridges: [{ x: 268, y: 204, brick_count: 5 }],
   bouncepads_small: [{ x: 644, launch_vy: -430, pad_type: 'GREEN' }],
   bouncepads_medium: [{ x: 840, launch_vy: -530, pad_type: 'WOOD' }],
   bouncepads_high: [{ x: 2076, launch_vy: -620, pad_type: 'RED' }],
@@ -738,16 +738,16 @@ export const WORLD7_PHASE_1: LevelData = {
   ropes: [],
   checkpoints: [
     { x: 792, y: 252 },
-    { x: 1712, y: 252 },
+    { x: 1684, y: 252 },
   ],
   wonder_coins: [
     { id: 1, x: 548, y: 120 },
-    { id: 2, x: 1408, y: 78 },
+    { id: 2, x: 1408, y: 68 },
     { id: 3, x: 2632, y: 92 },
   ],
   wonder_buds: [
     { x: 28, y: 232, reward: 'coins' },
-    { x: 2392, y: 232, reward: 'sparkle' },
+    { x: 2516, y: 232, reward: 'sparkle' },
   ],
   wonder_flower: { x: 1732, y: 216 },
   wonder_seed: { x: 2864, y: 128 },

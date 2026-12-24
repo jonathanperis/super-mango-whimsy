@@ -333,10 +333,10 @@ describe('Phase 0 Multi-World Foundation', () => {
     const level = createBlankLevel({
       screen_count: 4,
       biome: 'magma_basalt',
-      floor_gaps: [384, 768],
+      floor_gaps: [384, 768, 1152],
       fire_flames: [{ x: 100 }], // outside gap -> must snap to 384
       fish: [{ x: 780, vx: 40, patrol_x0: 772, patrol_x1: 796 }],
-      faster_fish: [{ x: 120, vx: 50, patrol_x0: 108, patrol_x1: 132 }], // must bind to 384
+      faster_fish: [{ x: 1100, vx: 50, patrol_x0: 1088, patrol_x1: 1112 }], // must bind to 1152
     });
     const physics = PhysicsWorld.createSync(level);
     const res = validateAndResolveWorldVolumes(level, physics);

@@ -139,6 +139,14 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
       try {
         const res = validateAndResolveWorldVolumes(stage, phys);
         expect(res.level.last_star).toBeDefined();
+        expect({ phase: stage.phaseCode, overlaps: res.overlaps }).toEqual({
+          phase: stage.phaseCode,
+          overlaps: [],
+        });
+        expect({ phase: stage.phaseCode, reachabilityIssues: res.reachabilityIssues }).toEqual({
+          phase: stage.phaseCode,
+          reachabilityIssues: [],
+        });
       } finally {
         phys.dispose();
       }

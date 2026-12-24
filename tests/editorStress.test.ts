@@ -123,9 +123,8 @@ function build20ScreenMegaCourse(): LevelData {
 
   const bridges: LevelData['bridges'] = [
     { x: 688, y: platformTopY(2), brick_count: 6 },
-    { x: 1696, y: platformTopY(2), brick_count: 6 },
-    { x: 3688, y: platformTopY(2), brick_count: 6 },
-    { x: 5688, y: platformTopY(2), brick_count: 6 },
+    { x: 2688, y: platformTopY(2), brick_count: 6 },
+    { x: 4688, y: platformTopY(2), brick_count: 6 },
     { x: 6688, y: platformTopY(2), brick_count: 6 },
   ];
 
@@ -173,7 +172,8 @@ function build20ScreenMegaCourse(): LevelData {
   const coins: LevelData['coins'] = [];
   for (let s = 0; s < 20; s++) {
     const baseX = s * GAME_W + 120;
-    coins.push({ x: baseX, y: 96 }, { x: baseX + 36, y: 84 }, { x: baseX + 72, y: 96 });
+    const cy = s === 3 ? 52 : 96;
+    coins.push({ x: baseX, y: cy }, { x: baseX + 36, y: cy - 12 }, { x: baseX + 72, y: cy });
   }
 
   const checkpoints: LevelData['checkpoints'] = [

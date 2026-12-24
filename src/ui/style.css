@@ -301,7 +301,7 @@ select:focus-visible,
   color: var(--parchment-ink);
   font-weight: 700;
   letter-spacing: 0.01em;
-  max-width: 200px;
+  max-width: 148px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -522,7 +522,7 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
   max-width: 100%;
   flex-wrap: wrap;
 }
@@ -2581,8 +2581,8 @@ kbd.kbd-ico {
   transform: scale(1.06);
 }
 
-/* Collapse full phase name below 1080px so left bar never nears centered Whimsy strip */
-@media (max-width: 1080px) {
+/* Collapse full phase name below 1200px so left bar never nears centered Whimsy strip */
+@media (max-width: 1200px) {
   .phase-pill-name {
     display: none;
   }

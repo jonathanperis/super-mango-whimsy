@@ -105,7 +105,7 @@ function makeMagmaStage(spec: {
     spike_platforms: [],
     spike_blocks: [],
     blue_flames: [],
-    fire_flames: spec.gaps.slice(0, 3).map((x) => ({ x })),
+    fire_flames: spec.gaps.slice(2).map((x) => ({ x })),
     float_platforms: [
       { mode: 'STATIC', x: spec.gaps[0] - 12, y: 178, tile_count: 3, rail_index: 0, t_offset: 0, speed: 0 },
       { mode: 'WONDER_WAVE', x: 856, y: 176, tile_count: 3, rail_index: 0, t_offset: 0, speed: 2.1 },
