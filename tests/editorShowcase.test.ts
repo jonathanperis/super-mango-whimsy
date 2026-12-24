@@ -623,7 +623,7 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       button: 0,
       clientX: 150,
       clientY: 250,
-    });
+    } as unknown as Event);
     blueprint.canvas.dispatchEvent({
       type: 'pointerdown',
       pointerId: 12,
@@ -631,7 +631,7 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       button: 0,
       clientX: 250,
       clientY: 250,
-    });
+    } as unknown as Event);
     expect(blueprint.getTouchGestureState().activeTouchCount).toBe(2);
     expect(blueprint.getTouchGestureState().isPinching).toBe(true);
 
@@ -642,14 +642,14 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       pointerType: 'touch',
       clientX: 140,
       clientY: 250,
-    });
+    } as unknown as Event);
     blueprint.canvas.dispatchEvent({
       type: 'pointermove',
       pointerId: 12,
       pointerType: 'touch',
       clientX: 300,
       clientY: 250,
-    });
+    } as unknown as Event);
     expect(blueprint.getZoom()).toBeGreaterThan(startZoom);
     expect(blueprint.getZoom()).toBeLessThanOrEqual(MAX_ZOOM);
 
@@ -661,14 +661,14 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
         pointerType: 'touch',
         clientX: 100 - i * 10,
         clientY: 250,
-      });
+      } as unknown as Event);
       blueprint.canvas.dispatchEvent({
         type: 'pointermove',
         pointerId: 12,
         pointerType: 'touch',
         clientX: 300 + i * 25,
         clientY: 250,
-      });
+      } as unknown as Event);
     }
     expect(blueprint.getZoom()).toBe(MAX_ZOOM);
 
@@ -680,14 +680,14 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       pointerType: 'touch',
       clientX: 110,
       clientY: 250,
-    });
+    } as unknown as Event);
     blueprint.canvas.dispatchEvent({
       type: 'pointermove',
       pointerId: 12,
       pointerType: 'touch',
       clientX: 485,
       clientY: 250,
-    });
+    } as unknown as Event);
     expect(blueprint.getZoom()).toBe(MAX_ZOOM);
     expect(blueprint.getTouchGestureState().camX).toBeLessThan(camBeforeClampedPan);
 
@@ -699,14 +699,14 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
         pointerType: 'touch',
         clientX: 180 + i * 1,
         clientY: 250,
-      });
+      } as unknown as Event);
       blueprint.canvas.dispatchEvent({
         type: 'pointermove',
         pointerId: 12,
         pointerType: 'touch',
         clientX: 320 - i * 12,
         clientY: 250,
-      });
+      } as unknown as Event);
     }
     expect(blueprint.getZoom()).toBeGreaterThanOrEqual(MIN_ZOOM);
 
@@ -720,7 +720,7 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       type: 'lostpointercapture',
       pointerId: 12,
       pointerType: 'touch',
-    });
+    } as unknown as Event);
     expect(blueprint.getTouchGestureState().activeTouchCount).toBe(0);
     expect(blueprint.getTouchGestureState().isPinching).toBe(false);
 
@@ -735,7 +735,7 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       button: 0,
       clientX: 200,
       clientY: 160,
-    });
+    } as unknown as Event);
     env.win.dispatchEvent({
       type: 'pointerup',
       pointerId: 21,
@@ -755,7 +755,7 @@ describe('BlueprintCanvas Touch Pinch-Zoom & Pan Hardening', () => {
       button: 0,
       clientX: 240,
       clientY: 160,
-    });
+    } as unknown as Event);
     expect(store.level.coins.length).toBe(coinsBefore + 2);
     env.win.dispatchEvent({
       type: 'pointercancel',

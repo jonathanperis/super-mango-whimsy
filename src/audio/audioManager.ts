@@ -333,6 +333,10 @@ export class AudioManager {
     return this._muted;
   }
 
+  getState(): string {
+    return this._ctx?.state ?? (this._muted ? 'muted' : 'uninitialized');
+  }
+
   get isUnlocked(): boolean {
     return this._gestureUnlocked;
   }

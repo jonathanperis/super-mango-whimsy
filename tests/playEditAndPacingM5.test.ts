@@ -32,7 +32,7 @@ describe('Milestone 5 — Onion-Skin Ghosts & Physics Debug Colliders', () => {
   });
 
   test('PhysicsWorld.getDebugColliders returns static solid & enabled kinematic platform boxes', () => {
-    const physics = new PhysicsWorld(cloneWorld1Phase('1-1'));
+    const physics = PhysicsWorld.createSync(cloneWorld1Phase('1-1'));
     physics.registerKinematicBox('fp_dbg', 5, 3, 0, 1, 0.25, 0.8, 2);
     const cols = physics.getDebugColliders();
     expect(cols.some((c) => c.kind === 'solid')).toBe(true);

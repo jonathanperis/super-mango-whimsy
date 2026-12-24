@@ -84,7 +84,7 @@ describe('Whole-game biome performance & batching budgets (Worlds 2–7)', () =>
     }
 
     const pairs: Array<[string, { geometry: THREE.BufferGeometry; material: THREE.Material }]> = [
-      ['volcanic_caldera_peak', buildVolcanicCalderaPeakProto({})],
+      ['volcanic_caldera_peak', buildVolcanicCalderaPeakProto({}, dummyWind)],
       ['volcanic_basalt_ridge', buildVolcanicBasaltRidgeProto({}, dummyWind)],
       ['sky_cloud_bank', buildSkyCloudBankProto({})],
       ['sky_isle_bg', buildSkyIsleBgProto({})],

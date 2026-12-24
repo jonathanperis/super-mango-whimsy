@@ -970,7 +970,7 @@ describe('Phase 0 Multi-World Foundation', () => {
 
     // Low-friction glacier ice preserves significantly higher glide velocity than packed snow after release
     const runGlide = (surface: 'ice' | 'snow') => {
-      const lvl = createBlankLevel('glide_' + surface);
+      const lvl = createBlankLevel({ id: 'glide_' + surface });
       lvl.biome = 'frostbite_glacier';
       lvl.floor_gaps = [];
       lvl.platforms = [{ x: 0, tile_height: 1, tile_width: 8, surface: 'terrace', material: surface }];
@@ -1023,6 +1023,12 @@ describe('Phase 0 Multi-World Foundation', () => {
     expect(tpl!.level.difficulty).toBe(5);
     expect(tpl!.level.screen_count).toBe(8);
     expect(resolveLevelFluidKind(tpl!.level)).toBe('starlight_nebula');
+
+    const w7Physics = PhysicsWorld.createSync(tpl!.level);
+    const w7ValRes = validateAndResolveWorldVolumes(tpl!.level, w7Physics);
+    expect(w7ValRes.overlaps.length).toBe(0);
+    expect(w7ValRes.reachabilityIssues.length).toBe(0);
+    w7Physics.dispose();
 
     const encoded = await encodeLevelShareCode(tpl!.level);
     const decoded = await decodeLevelShareCode(encoded);

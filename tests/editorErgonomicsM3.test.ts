@@ -37,6 +37,9 @@ function createMemoryBridge(): PlatformBridge {
     isDesktop: false,
     allowExternalLinks: true,
     allowServiceWorker: true,
+    getSteamEnvironment: async () => null,
+    isDlcInstalled: async () => false,
+    getUserProfile: async () => ({ displayName: 'Test', steamId: null }),
     readStorageSync: (k) => mem.get(k) ?? null,
     writeStorageSync: (k, v) => {
       mem.set(k, v);
@@ -44,41 +47,46 @@ function createMemoryBridge(): PlatformBridge {
     removeStorageSync: (k) => {
       mem.delete(k);
     },
-    readStorage: async (k) => mem.get(k) ?? null,
-    writeStorage: async (k, v) => {
-      mem.set(k, v);
-    },
-    removeStorage: async (k) => {
-      mem.delete(k);
-    },
-    saveBlobFile: async () => false,
-    openExternalUrl: async () => false,
-    getSteamEnv: async () => ({
-      available: false,
-      initialized: false,
-      appId: 0,
-      steamId: null,
-      personaName: null,
-      deckMode: false,
-      deckResolution: false,
-      cloudEnabled: false,
-      overlayEnabled: false,
+    flushCloudStorage: async () => true,
+    getCloudStatus: async () => ({
+      enabled: false,
+      enabledForAccount: false,
+      enabledForApp: false,
+      files: [],
+      totalBytes: 0,
+      usedBytes: 0,
+      quotaBytes: 0,
     }),
-    getUserProfile: async () => ({ displayName: 'Test', steamId: null }),
-    getCloudStatus: async () => ({ enabled: false, usedBytes: 0, quotaBytes: 0 }),
-    unlockAchievement: async () => false,
-    incrementStatInt: async () => false,
+    getStatInt: async () => null,
+    setStatInt: async () => false,
+    incrementStatInt: async () => 0,
     storeStats: async () => false,
+    isAchievementUnlocked: async () => false,
+    unlockAchievement: async () => false,
+    clearAchievement: async () => false,
     setRichPresence: async () => false,
     clearRichPresence: async () => false,
-    queryWorkshopItems: async () => ({ ok: false, items: [], totalMatched: 0, error: null }),
-    loadWorkshopItemContent: async () => null,
-    publishWorkshopItem: async () => ({ ok: false, publishedFileId: null, needsLegalAgreement: false, error: null }),
-    voteWorkshopItem: async () => false,
-    createShareLobby: async () => ({ ok: false, lobbyId: null, error: null }),
-    readLobbyStage: async () => null,
     openSteamOverlay: async () => false,
+    getControllerType: async () => 'none',
+    showGamepadTextInput: async () => null,
+    showFloatingGamepadTextInput: async () => false,
+    createShareLobby: async () => ({ ok: false, lobbyId: null, error: null }),
+    leaveShareLobby: async () => false,
+    readLobbyStage: async () => null,
+    getAuthTicketHex: async () => null,
+    publishWorkshopItem: async () => ({ ok: false, publishedFileId: null, needsLegalAgreement: false, error: null }),
+    listSubscribedWorkshopItems: async () => [],
+    queryWorkshopItems: async () => [],
+    subscribeWorkshopItem: async () => false,
+    unsubscribeWorkshopItem: async () => false,
+    voteWorkshopItem: async () => false,
+    getWorkshopItemState: async () => null,
+    loadWorkshopItemContent: async () => null,
+    exportProjectFile: async () => false,
+    importProjectFile: async () => null,
+    toggleFullscreen: async () => false,
     onSteamEvent: () => () => {},
+    onWorkshopProgress: () => () => {},
   };
 }
 
@@ -100,7 +108,7 @@ describe('Milestone 3 — Click-Drag Sizing & Magnetic Auto-Connect', () => {
       expect(isDragSizableKind(k)).toBe(true);
     }
     expect(isDragSizableKind('coin')).toBe(false);
-    expect(isDragSizableKind('enemy_beetle')).toBe(false);
+    expect(isDragSizableKind('spider')).toBe(false);
   });
 
   test('applyPlaceCreateDrag stretches platform, bridge, rail, spike_row, and floor_gap', () => {

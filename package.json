@@ -12,7 +12,7 @@
     "steam:pack:linux": "bun run build:steam && npm --prefix desktop run pack:linux",
     "steam:smoke": "bun run build:steam && env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke",
     "preview": "vite preview --port 4173",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "bun test",
     "test:e2e": "bun scripts/verify-e2e.mjs",
     "test:editor": "node scripts/verify-editor-e2e.mjs",

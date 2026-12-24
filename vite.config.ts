@@ -35,6 +35,15 @@ function fnv1aHex(input: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+function fnv1aHexBytes(input: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 function serviceWorkerVersionPlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist';
@@ -50,15 +59,21 @@ function serviceWorkerVersionPlugin(): Plugin {
       const parts: string[] = [];
       for (const fileName of Object.keys(bundle).sort()) {
         const item = bundle[fileName];
+        const contentHash =
+          item.type === 'chunk'
+            ? fnv1aHex(item.code)
+            : typeof item.source === 'string'
+              ? fnv1aHex(item.source)
+              : fnv1aHexBytes(item.source);
         const size =
           item.type === 'chunk'
             ? item.code.length
             : typeof item.source === 'string'
               ? item.source.length
               : item.source.byteLength;
-        parts.push(`${fileName}:${size}`);
+        parts.push(`${fileName}:${size}:${contentHash}`);
       }
-      buildStamp = `${fnv1aHex(parts.join('|'))}-${Date.now().toString(36)}`;
+      buildStamp = fnv1aHex(parts.join('|'));
     },
     async closeBundle() {
       const fsMod = 'node:' + 'fs';
@@ -74,7 +89,7 @@ function serviceWorkerVersionPlugin(): Plugin {
       };
       const swPath = path.join(path.resolve(rootDir, outDir), 'sw.js');
       if (!fs.existsSync(swPath)) return;
-      const stamp = buildStamp || Date.now().toString(36);
+      const stamp = buildStamp || 'static00';
       const src = fs.readFileSync(swPath, 'utf8');
       fs.writeFileSync(swPath, src.replaceAll('__BUILD_HASH__', stamp), 'utf8');
     },

@@ -2,6 +2,23 @@
 const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';
 const BIOME_CACHE_NAME = 'super-mango-whimsy-biomes-__BUILD_HASH__';
 const MAX_BIOME_CACHE_ENTRIES = 160;
+const MAX_CACHE_URLS_PER_MSG = 64;
+const CANONICAL_NAV_KEYS = new Set([
+  './',
+  './index.html',
+  './editor/',
+  './editor/index.html',
+  './about/',
+  './about/index.html',
+]);
+
+function offlineResponse() {
+  return new Response('Offline', {
+    status: 503,
+    statusText: 'Offline',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
 
 async function trimBiomeCache(cache) {
   try {
@@ -53,15 +70,23 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k !== CACHE_NAME && k !== BIOME_CACHE_NAME)
-            .map((k) => caches.delete(k)),
-        ),
-      )
+    Promise.all([
+      caches.keys(),
+      self.clients?.matchAll ? self.clients.matchAll({ type: 'window' }).catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([keys, clients]) => {
+        const keep = new Set([CACHE_NAME, BIOME_CACHE_NAME]);
+        // Keep the most recent prior app cache while open tabs may still lazy-load its hashed chunks.
+        if (Array.isArray(clients) && clients.length > 0) {
+          const priorAppCaches = keys
+            .filter((k) => k.startsWith('super-mango-whimsy-') && !k.startsWith('super-mango-whimsy-biomes-') && k !== CACHE_NAME)
+            .sort();
+          if (priorAppCaches.length > 0) {
+            keep.add(priorAppCaches[priorAppCaches.length - 1]);
+          }
+        }
+        return Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)));
+      })
       .then(() => self.clients.claim()),
   );
 });
@@ -71,39 +96,65 @@ self.addEventListener('message', (event) => {
   if (!data || data.type !== 'CACHE_URLS' || !Array.isArray(data.urls)) return;
 
   const scopeBase = self.registration?.scope || self.location.href;
-  const safeUrls = [];
+  const coreUrls = [];
+  const biomeUrls = [];
   const seen = new Set();
 
   for (const raw of data.urls) {
+    if (seen.size >= MAX_CACHE_URLS_PER_MSG) break;
     if (typeof raw !== 'string' || !raw.trim()) continue;
     try {
       const resolved = new URL(raw, scopeBase);
       if (resolved.origin !== self.location.origin) continue;
       if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue;
       if (resolved.searchParams.has('shot')) continue;
+      if (!CACHEABLE_EXT.test(resolved.pathname) && !resolved.pathname.includes('/audio/')) continue;
       if (!seen.has(resolved.href)) {
         seen.add(resolved.href);
-        safeUrls.push(resolved.href);
+        if (isBiomeRuntimeAssetPath(resolved.pathname)) {
+          biomeUrls.push(resolved.href);
+        } else {
+          coreUrls.push(resolved.href);
+        }
       }
     } catch {
       // Ignore malformed URLs
     }
   }
 
-  if (safeUrls.length === 0) return;
+  if (coreUrls.length === 0 && biomeUrls.length === 0) return;
 
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.all(
-        safeUrls.map((targetUrl) =>
-          cache.match(targetUrl).then((existing) => {
-            if (existing) return existing;
-            return cache.addAll([targetUrl]).catch(() => {});
-          }),
+  const tasks = [];
+  if (coreUrls.length > 0) {
+    tasks.push(
+      caches.open(CACHE_NAME).then((cache) =>
+        Promise.all(
+          coreUrls.map((targetUrl) =>
+            cache.match(targetUrl).then((existing) => {
+              if (existing) return existing;
+              return cache.addAll([targetUrl]).catch(() => {});
+            }),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+  if (biomeUrls.length > 0) {
+    tasks.push(
+      caches.open(BIOME_CACHE_NAME).then((cache) =>
+        Promise.all(
+          biomeUrls.map((targetUrl) =>
+            cache.match(targetUrl).then((existing) => {
+              if (existing) return existing;
+              return cache.addAll([targetUrl]).catch(() => {});
+            }),
+          ),
+        ).then(() => trimBiomeCache(cache)),
+      ),
+    );
+  }
+
+  event.waitUntil(Promise.all(tasks));
 });
 
 self.addEventListener('fetch', (event) => {
@@ -122,12 +173,17 @@ self.addEventListener('fetch', (event) => {
     const navCacheKey = isEditorNav ? './editor/index.html' : './index.html';
     const navKey = isAboutNav ? './about/index.html' : navCacheKey;
     const scopeBase = self.registration?.scope || self.location.href;
+    const scopePath = new URL(scopeBase).pathname;
+    const relPath = url.pathname.startsWith(scopePath)
+      ? `./${url.pathname.slice(scopePath.length)}`
+      : '';
+    const isCanonicalNav = CANONICAL_NAV_KEYS.has(relPath);
     const navCacheUrl = new URL(navKey, scopeBase).href;
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         fetch(req)
           .then((res) => {
-            if (res && res.ok && res.type === 'basic') {
+            if (isCanonicalNav && res && res.ok && res.type === 'basic') {
               cache.put(navCacheUrl, res.clone()).catch(() => {});
             }
             return res;
@@ -135,27 +191,32 @@ self.addEventListener('fetch', (event) => {
           .catch(() =>
             cache
               .match(navCacheUrl, { ignoreSearch: true })
-              .then((fallback) => fallback || cache.match(req, { ignoreSearch: true })),
+              .then((fallback) => fallback || cache.match(req, { ignoreSearch: true }))
+              .then((fallback) => fallback || offlineResponse()),
           ),
       ),
     );
     return;
   }
 
-  // Immutable Vite hashed bundles under ./assets/*: cache-first.
+  // Immutable Vite hashed bundles under ./assets/*: cache-first across open caches
+  // so an open tab's preserved prior-generation hashed chunks still resolve cleanly.
   if (url.pathname.includes('/assets/')) {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache.match(req).then((cached) => {
-          if (cached) return cached;
-          return fetch(req).then((res) => {
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req)
+          .then((res) => {
             if (res && res.ok && res.type === 'basic') {
-              cache.put(req, res.clone()).catch(() => {});
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(req, res.clone()))
+                .catch(() => {});
             }
             return res;
-          });
-        }),
-      ),
+          })
+          .catch(() => offlineResponse());
+      }),
     );
     return;
   }
@@ -178,7 +239,7 @@ self.addEventListener('fetch', (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => cached || offlineResponse());
 
         return cached || netPromise;
       }),

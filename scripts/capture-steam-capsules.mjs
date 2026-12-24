@@ -131,6 +131,7 @@ try {
     await cdp.send('Page.navigate', {
       url: `http://127.0.0.1:${port}/?stage=${cap.stage}&shot=title`,
     });
+    let readyOk = false;
     for (let i = 0; i < 120; i++) {
       const ok = await cdp
         .eval(
@@ -141,8 +142,14 @@ try {
           })()`,
         )
         .catch(() => false);
-      if (ok) break;
+      if (ok) {
+        readyOk = true;
+        break;
+      }
       await sleep(400);
+    }
+    if (!readyOk) {
+      throw new Error(`Timed out waiting for Steam capsule stage ${cap.stage} (${cap.width}x${cap.height}) to become ready`);
     }
     await sleep(1000);
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });

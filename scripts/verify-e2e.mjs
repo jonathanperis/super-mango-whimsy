@@ -599,6 +599,8 @@ let cdp = null;
 function buildChromeArgs(profileDir) {
   return [
     '--headless=new',
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${profileDir}`,
     '--window-size=1280,720',
@@ -1075,6 +1077,8 @@ try {
     console.log(
       `  [Gate 2a] 5-Act Traversal: programs=${preTraversal.programCount}->${postTraversal?.programCount} (delta=${rendererProgramDelta}, glCreateProgramDelta=${webglProgramsCreatedDelta}), maxFrameDelta=${traversalPerf.maxDeltaMs}ms, cpuMax=${traversalPerf.cpuMaxMs}ms`
     );
+  } else {
+    report.failures.push('Gate 2a: window.__SANDBOX_API__.setProbePose missing — 5-Act traversal probe could not run');
   }
 
   // Test Pause (Escape) -> Settings (golden_hour) -> Resume

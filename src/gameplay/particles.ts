@@ -2886,6 +2886,16 @@ export class ParticleSystem {
     this._popupMat.needsUpdate = true;
   }
 
+  collectPersistentResources(
+    protectTree: (root: THREE.Object3D | null | undefined) => void,
+    texs: Set<THREE.Texture>,
+  ): void {
+    protectTree(this.group);
+    if (this._puffTex) texs.add(this._puffTex);
+    if (this._glintTex) texs.add(this._glintTex);
+    if (this._popupAtlasTex) texs.add(this._popupAtlasTex);
+  }
+
   dispose() {
     this._puffTex.dispose();
     this._glintTex.dispose();

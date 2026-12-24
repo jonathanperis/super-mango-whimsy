@@ -75,7 +75,7 @@ describe('Milestone 3: 3-Tier Incremental 3D Sync', () => {
     expect(
       classifySyncTier(
         baseSig,
-        computeLevelSyncSignatures({ ...base, spiders: [{ x: 300, y: 232, patrol_x0: 260, patrol_x1: 360, speed: 40 }] }),
+        computeLevelSyncSignatures({ ...base, spiders: [{ x: 300, patrol_x0: 260, patrol_x1: 360, vx: 40 }] }),
       ),
     ).toBe('entities');
 
@@ -95,7 +95,7 @@ describe('Milestone 3: 3-Tier Incremental 3D Sync', () => {
     expect(
       classifySyncTier(
         baseSig,
-        computeLevelSyncSignatures({ ...base, platforms: [{ x: 128, y: 180, tile_width: 4, tile_height: 1 }] }),
+        computeLevelSyncSignatures({ ...base, platforms: [{ x: 128, tile_width: 4, tile_height: 1 }] }),
       ),
     ).toBe('terrain');
   });

@@ -24,7 +24,7 @@ describe('Milestone 3 — Level Studio Core, Sync, Contraptions & State Integrit
     };
     expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withWire))).toBe('entities');
 
-    const withClearCond = { ...structuredClone(base), clear_condition: 'collect_all_keys' as const };
+    const withClearCond = { ...structuredClone(base), clear_condition: 'all_wonder_coins' as const };
     expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withClearCond))).toBe('entities');
 
     const withPar = { ...structuredClone(base), par_time: 99 };
@@ -33,7 +33,7 @@ describe('Milestone 3 — Level Studio Core, Sync, Contraptions & State Integrit
     const withHearts = { ...structuredClone(base), initial_hearts: 5 };
     expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withHearts))).toBe('entities');
 
-    const withLighting = { ...structuredClone(base), defaultLighting: 'twilight' as const };
+    const withLighting = { ...structuredClone(base), defaultLighting: 'twilight_dusk' as const };
     expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withLighting))).toBe('uniform');
   });
 

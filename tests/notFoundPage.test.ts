@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -10,9 +11,93 @@ const aboutCss = read('src/about/about.css');
 const swSrc = read('public/sw.js');
 const viteSrc = read('vite.config.ts');
 
-function resolveBase(pathname: string): string {
-  const m = pathname.match(/^(\/super-mango-whimsy)(?:\/|$)/i);
-  return m ? `${m[1]}/` : '/';
+function runNotFoundScriptForPath(pathname: string): {
+  playHref: string;
+  studioHref: string;
+  aboutHref: string;
+  lostPathText: string;
+} {
+  const m = /<script>([\s\S]*?)<\/script>/.exec(notFoundHtml);
+  if (!m) throw new Error('Inline <script> not found in public/404.html');
+  const scriptSrc = m[1];
+
+  const makeEl = (id: string) => {
+    const attrs = new Map<string, string>();
+    return {
+      id,
+      tagName: 'DIV',
+      textContent: '',
+      src: '',
+      href: '',
+      style: { setProperty: () => {} },
+      classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+      setAttribute: (k: string, v: string) => attrs.set(k, String(v)),
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      addEventListener: () => {},
+      appendChild: () => {},
+      getContext: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 180 }),
+    };
+  };
+
+  const els = new Map<string, ReturnType<typeof makeEl>>([
+    ['btn-404-play', makeEl('btn-404-play')],
+    ['btn-404-studio', makeEl('btn-404-studio')],
+    ['btn-404-about', makeEl('btn-404-about')],
+    ['lost-path', makeEl('lost-path')],
+  ]);
+
+  const doc = {
+    hidden: true,
+    activeElement: null,
+    head: { appendChild: () => {} },
+    fonts: null,
+    documentElement: { setAttribute: () => {}, dataset: {} },
+    getElementById: (id: string) => els.get(id) ?? null,
+    createElement: (tag: string) => makeEl(tag),
+    addEventListener: () => {},
+  };
+
+  const win = {
+    location: { pathname },
+    devicePixelRatio: 1,
+    matchMedia: () => ({ matches: true, addEventListener: () => {} }),
+    addEventListener: () => {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    Image: class {
+      onload: (() => void) | null = null;
+      src = '';
+    },
+  };
+
+  vm.runInNewContext(scriptSrc, {
+    window: win,
+    document: doc,
+    Image: win.Image,
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+    Math,
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    parseFloat,
+    parseInt,
+    isFinite,
+    performance: { now: () => 0 },
+  });
+
+  return {
+    playHref: els.get('btn-404-play')?.getAttribute('href') ?? '',
+    studioHref: els.get('btn-404-studio')?.getAttribute('href') ?? '',
+    aboutHref: els.get('btn-404-about')?.getAttribute('href') ?? '',
+    lostPathText: els.get('lost-path')?.textContent ?? '',
+  };
 }
 
 describe('Custom 404 page (public/404.html)', () => {
@@ -66,13 +151,22 @@ describe('Custom 404 page (public/404.html)', () => {
     expect(notFoundHtml).toContain('<nav');
   });
 
-  test('dynamic BASE resolver resolves root and nested GitHub Pages paths cleanly', () => {
-    expect(resolveBase('/missing')).toBe('/');
-    expect(resolveBase('/a/b/c/missing')).toBe('/');
-    expect(resolveBase('/super-mango-whimsy/missing')).toBe('/super-mango-whimsy/');
-    expect(resolveBase('/super-mango-whimsy/a/b/c/missing')).toBe('/super-mango-whimsy/');
-    expect(resolveBase('/SUPER-MANGO-WHIMSY/deep/trail')).toBe('/SUPER-MANGO-WHIMSY/');
-    expect(resolveBase('/super-mango-whimsy-other/page')).toBe('/');
+  test('dynamic BASE resolver in real public/404.html script resolves root and nested paths cleanly', () => {
+    const cases: Array<[string, string]> = [
+      ['/missing', '/'],
+      ['/a/b/c/missing', '/'],
+      ['/super-mango-whimsy/missing', '/super-mango-whimsy/'],
+      ['/super-mango-whimsy/a/b/c/missing', '/super-mango-whimsy/'],
+      ['/SUPER-MANGO-WHIMSY/deep/trail', '/SUPER-MANGO-WHIMSY/'],
+      ['/super-mango-whimsy-other/page', '/'],
+    ];
+    for (const [pathname, expectedBase] of cases) {
+      const res = runNotFoundScriptForPath(pathname);
+      expect(res.playHref).toBe(expectedBase);
+      expect(res.studioHref).toBe(`${expectedBase}editor/`);
+      expect(res.aboutHref).toBe(`${expectedBase}about/`);
+      expect(res.lostPathText).toBe(pathname);
+    }
   });
 
   test('dist/404.html matches public/404.html when build output is present', () => {

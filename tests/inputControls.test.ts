@@ -379,8 +379,9 @@ describe('Input Bindings Schema, Validation & Persistence', () => {
     const dupKeyRes = validateControlBindings(dupKey);
     expect(dupKeyRes.ok).toBe(false);
     if (!dupKeyRes.ok) {
-      expect(dupKeyRes.reason).toBe('duplicate_key');
-      expect(dupKeyRes.conflictAction).toBe('left');
+      const fail = dupKeyRes as Extract<typeof dupKeyRes, { ok: false }>;
+      expect(fail.reason).toBe('duplicate_key');
+      expect(fail.conflictAction).toBe('left');
     }
 
     // Duplicate gamepad button check
@@ -389,8 +390,9 @@ describe('Input Bindings Schema, Validation & Persistence', () => {
     const dupBtnRes = validateControlBindings(dupBtn);
     expect(dupBtnRes.ok).toBe(false);
     if (!dupBtnRes.ok) {
-      expect(dupBtnRes.reason).toBe('duplicate_button');
-      expect(dupBtnRes.conflictAction).toBe('jump');
+      const fail = dupBtnRes as Extract<typeof dupBtnRes, { ok: false }>;
+      expect(fail.reason).toBe('duplicate_button');
+      expect(fail.conflictAction).toBe('jump');
     }
 
     // Out-of-range deadZone rejected

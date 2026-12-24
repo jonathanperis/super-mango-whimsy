@@ -562,7 +562,7 @@ describe('EditorStore CameraBookmarks (1..5) & BlueprintCanvas Rulers/Ghost Trai
       button: 0,
       clientX: 12,
       clientY: 10,
-    });
+    } as unknown as Event);
     env.win.dispatchEvent({
       type: 'pointerup',
       pointerId: 1,
@@ -584,7 +584,7 @@ describe('EditorStore CameraBookmarks (1..5) & BlueprintCanvas Rulers/Ghost Trai
       button: 0,
       clientX: 300,
       clientY: 220,
-    });
+    } as unknown as Event);
     env.win.dispatchEvent({
       type: 'pointerup',
       pointerId: 2,
@@ -712,7 +712,7 @@ describe('EditorStore CameraBookmarks (1..5) & BlueprintCanvas Rulers/Ghost Trai
       pointerType: 'mouse',
       clientX: 350,
       clientY: 220,
-    });
+    } as unknown as Event);
     flushFrames();
 
     expect(drawnTexts).toContain('px');
@@ -735,7 +735,7 @@ describe('EditorStore CameraBookmarks (1..5) & BlueprintCanvas Rulers/Ghost Trai
       button: 0,
       clientX: 280,
       clientY: 8,
-    });
+    } as unknown as Event);
     expect(canvas.getViewportRange().centerX).toBe(320);
 
     canvas.dispose();

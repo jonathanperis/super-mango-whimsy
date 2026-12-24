@@ -2913,6 +2913,8 @@ def load_existing_bgm_stem(ffmpeg_bin: str, stem_path: Path, target_sec: float =
     if proc.returncode != 0 or len(proc.stdout) < SR * 8:
         return None
     stereo = np.frombuffer(proc.stdout, dtype="<f4").astype(np.float64).reshape(-1, 2)
+    if stereo.shape[0] == 0:
+        return None
     n_target = n_samples(target_sec)
     if stereo.shape[0] > n_target:
         # Fold tiny trailing Opus padding back over the loop head so the seam stays click-free
@@ -3028,7 +3030,8 @@ def main(argv: list[str] | None = None) -> int:
                 lyria_calls += 1
                 lyria_est_usd += 0.08 if "pro" in single_model else 0.04
         elif args.preserve_bgm and stem.startswith("bgm_"):
-            preserved = load_existing_bgm_stem(ffmpeg_bin, OUT_DIR / f"{stem}.ogg", target_sec=16.0)
+            preserve_sec = 20.0 if stem in LYRIA_BIOME_PROMPTS else 16.0
+            preserved = load_existing_bgm_stem(ffmpeg_bin, OUT_DIR / f"{stem}.ogg", target_sec=preserve_sec)
             if preserved is not None:
                 samples = preserved
                 source_tag = "LYR"
@@ -3075,9 +3078,10 @@ def main(argv: list[str] | None = None) -> int:
             f"ogg={ogg_sz/1024:5.1f}KB mp3={mp3_sz/1024:5.1f}KB"
         )
 
+    savings_pct = (100 * (1 - total_ogg / total_wav)) if total_wav > 0 else 0.0
     print(
         f"[audio] All {len(SOUND_MANIFEST)} cues generated & verified! "
-        f"Opus .ogg={total_ogg/1024:.1f} KB ({100*(1-total_ogg/total_wav):.1f}% vs {total_wav/1024:.0f} KB WAV), "
+        f"Opus .ogg={total_ogg/1024:.1f} KB ({savings_pct:.1f}% vs {total_wav/1024:.0f} KB WAV), "
         f"MP3={total_mp3/1024:.1f} KB, combined={((total_ogg+total_mp3)/1024):.1f} KB"
     )
     if gemini_used:

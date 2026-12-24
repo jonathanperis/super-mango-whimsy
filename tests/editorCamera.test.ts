@@ -484,7 +484,7 @@ describe('3D Camera Presets, Snapshot Capture, Clear Time Tracker & 3D Share Car
       _viewportH: number;
       _canvas: HTMLCanvasElement & { width: number; height: number };
       _diorama: unknown;
-      _composer: { render: () => void; setSize: () => void } | null;
+      _composer: { render: () => void; setSize: () => void; dispose: () => void } | null;
       _world: { setViewportAspect?: () => void; dispose: () => void } | null;
       _cameraRig: {
         applyPose: (tx: number, ty: number, oy: number, oz: number, yaw: number) => void;

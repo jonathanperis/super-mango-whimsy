@@ -207,7 +207,14 @@ function startStaticServer(rootDir, port) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const parsed = new URL(req.url || '/', `http://127.0.0.1:${port}`);
-      let pathname = decodeURIComponent(parsed.pathname);
+      let pathname;
+      try {
+        pathname = decodeURIComponent(parsed.pathname);
+      } catch {
+        res.writeHead(400);
+        res.end('Bad Request');
+        return;
+      }
       if (pathname === '/editor' || pathname === '/about') {
         res.writeHead(302, { Location: `${pathname}/${parsed.search}` });
         res.end();
@@ -217,8 +224,8 @@ function startStaticServer(rootDir, port) {
         pathname += 'index.html';
       }
       const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
-      const filePath = path.join(rootDir, safePath);
-      if (!filePath.startsWith(rootDir)) {
+      const filePath = path.resolve(rootDir, `.${safePath.startsWith(path.sep) ? safePath : path.sep + safePath}`);
+      if (!filePath.startsWith(rootDir + path.sep)) {
         res.writeHead(403);
         res.end('Forbidden');
         return;

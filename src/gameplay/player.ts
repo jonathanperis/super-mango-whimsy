@@ -5134,6 +5134,27 @@ export class MangoPlayer {
     return { enemiesHit, budsPopped };
   }
 
+  collectPersistentResources(
+    protectTree: (root: THREE.Object3D | null | undefined) => void,
+    texs: Set<THREE.Texture>,
+  ): void {
+    protectTree(this.root);
+    protectTree(this._shadowMesh);
+    protectTree(this._shadowRingMesh);
+    protectTree(this._ribbonMesh);
+    if (this._shadowTex) texs.add(this._shadowTex);
+  }
+
+  markPersistentResourcesDirty(
+    markTree: (root: THREE.Object3D | null | undefined) => void,
+  ): void {
+    if (this._shadowTex) this._shadowTex.needsUpdate = true;
+    markTree(this.root);
+    markTree(this._shadowMesh);
+    markTree(this._shadowRingMesh);
+    markTree(this._ribbonMesh);
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;

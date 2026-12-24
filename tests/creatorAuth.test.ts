@@ -788,7 +788,7 @@ describe('Backwards Compatibility, Library Sealing & TypeScript Export', () => {
 describe('HUD Play-Only Attribution & Studio Access Gating', () => {
   test('non-creator custom stage hides Edit in Studio on Victory modal and switches Pause button to Create Your Own -> ./editor/', () => {
     const { root } = installMockHudDom();
-    const hud = new HudUI(root, { suppressWelcome: true });
+    const hud = new HudUI(root as unknown as HTMLElement, { suppressWelcome: true });
 
     hud.setCustomStageMode(true, './editor/?level=smw1.SHOULD_BE_IGNORED', {
       canEditInStudio: false,

@@ -1605,6 +1605,56 @@ export class SandboxEntities {
     return handleGroundPoundShockwave(this, cx, cy, radiusPx);
   }
 
+  setProbeWonderActive(active: boolean): void {
+    this._wonderActive = active;
+    if (this._whimsyRibbons?.mesh) {
+      this._whimsyRibbons.mesh.visible = active;
+      if (this._whimsyRibbons.mat?.uniforms?.uOpacity) {
+        this._whimsyRibbons.mat.uniforms.uOpacity.value = active ? 1 : 0;
+      }
+    }
+  }
+
+  collectPersistentResources(
+    geos: Set<THREE.BufferGeometry>,
+    mats: Set<THREE.Material>,
+    texs: Set<THREE.Texture>,
+    protectTree: (root: THREE.Object3D | null | undefined, skip?: Set<THREE.Texture>) => void,
+  ): void {
+    const transientAtlas = new Set<THREE.Texture>();
+    if (this._heroPropsAtlas?.albedo) transientAtlas.add(this._heroPropsAtlas.albedo);
+    if (this._heroPropsAtlas?.normal) transientAtlas.add(this._heroPropsAtlas.normal);
+    for (const gltf of Object.values(this._assets || {})) {
+      protectTree(gltf?.scene, transientAtlas);
+    }
+    if (this._shadowGeo) geos.add(this._shadowGeo);
+    if (this._shadowMat) mats.add(this._shadowMat);
+    if (this._ropeTex) texs.add(this._ropeTex);
+    if (this._glintTex) texs.add(this._glintTex);
+    if (this._shadowTex) texs.add(this._shadowTex);
+    for (const t of Object.values(this._floatTopMaps || {})) {
+      if (t) texs.add(t);
+    }
+  }
+
+  markPersistentResourcesDirty(
+    markTree: (root: THREE.Object3D | null | undefined, skip?: Set<THREE.Texture>) => void,
+  ): void {
+    const transientAtlas = new Set<THREE.Texture>();
+    if (this._heroPropsAtlas?.albedo) transientAtlas.add(this._heroPropsAtlas.albedo);
+    if (this._heroPropsAtlas?.normal) transientAtlas.add(this._heroPropsAtlas.normal);
+    if (this._ropeTex) this._ropeTex.needsUpdate = true;
+    if (this._glintTex) this._glintTex.needsUpdate = true;
+    if (this._shadowTex) this._shadowTex.needsUpdate = true;
+    if (this._shadowMat) this._shadowMat.needsUpdate = true;
+    for (const t of Object.values(this._floatTopMaps || {})) {
+      if (t) t.needsUpdate = true;
+    }
+    for (const gltf of Object.values(this._assets || {})) {
+      markTree(gltf?.scene, transientAtlas);
+    }
+  }
+
   getSecretStashes() {
     return this._secretStashes;
   }

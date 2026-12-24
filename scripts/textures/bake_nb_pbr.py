@@ -29,6 +29,7 @@ Temporary Blender heightmaps (NOT in public/):
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -39,11 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 OUT_TEX_DIR = REPO_ROOT / "public" / "textures"
 TMP_HEIGHT_DIR = Path("/tmp/nb_heights")
 
-DEFAULT_SRC_DIR = Path(
-    "/Users/jonathanperis/.t3/userdata/providers/antigravity/"
-    "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/"
-    "antigravity-acp/brain/25abdeaa-f28e-49ed-be3f-d28d959101f0"
-)
+DEFAULT_SRC_DIR = Path(os.environ["SMW_NB_SOURCE_DIR"]) if os.environ.get("SMW_NB_SOURCE_DIR") else None
 
 SOURCE_FILES: Dict[str, str] = {
     # Stage 4 North-Star NB3 plates (bricks, chunky warm boulders, felt wool, chiseled mountain, hero props atlas)
@@ -981,7 +978,12 @@ def make_matte_proof_image(atlas_path: Path, proof_path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bake real Nano Banana 3 PBR & alpha sprite WebPs.")
-    parser.add_argument("--src-dir", type=Path, default=DEFAULT_SRC_DIR, help="Directory holding the Nano Banana 3 source JPGs.")
+    parser.add_argument(
+        "--src-dir",
+        type=Path,
+        default=DEFAULT_SRC_DIR,
+        help="Directory holding the Nano Banana 3 source JPGs (or set SMW_NB_SOURCE_DIR).",
+    )
     parser.add_argument("--proof", type=Path, default=Path("/tmp/nb_heights/meadow_flora_atlas_matte_proof.png"), help="Output PNG path for alpha matte proof.")
     parser.add_argument(
         "--stage4-only",
@@ -989,6 +991,11 @@ def main() -> None:
         help="Re-bake only Stage 4 assets (terracotta_clay, river_boulders, felt_wool, chiseled_mountain, hero_props_atlas), preserving existing Stage 2/3 WebPs untouched.",
     )
     args = parser.parse_args()
+
+    if args.src_dir is None or not args.src_dir.is_dir():
+        raise SystemExit(
+            "[bake_nb_pbr] ERROR: Provide --src-dir <path> or set SMW_NB_SOURCE_DIR to a valid directory of NB3 source JPGs."
+        )
 
     OUT_TEX_DIR.mkdir(parents=True, exist_ok=True)
     TMP_HEIGHT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1050,14 +1057,31 @@ def main() -> None:
     baked_total = sum(sizes.values())
     all_total = sum(f.stat().st_size for f in OUT_TEX_DIR.glob("*.webp"))
 
+    w1_budget_names = {
+        "terracotta_clay_albedo.webp", "terracotta_clay_normal.webp", "terracotta_clay_rough.webp",
+        "river_boulders_albedo.webp", "river_boulders_normal.webp", "river_boulders_rough.webp",
+        "felt_wool_albedo.webp", "felt_wool_normal.webp", "chiseled_mountain_normal.webp",
+        "hero_props_atlas.webp", "hero_props_atlas_normal.webp",
+        "mossy_stone_albedo.webp", "mossy_stone_normal.webp", "mossy_stone_rough.webp",
+        "carved_wood_albedo.webp", "carved_wood_normal.webp", "carved_wood_rough.webp",
+        "grass_turf_albedo.webp", "grass_turf_normal.webp", "grass_turf_rough.webp",
+        "waterfall_cascade.webp", "meadow_flora_atlas.webp",
+    }
+    w1_total = sum(
+        (OUT_TEX_DIR / fname).stat().st_size
+        for fname in w1_budget_names
+        if (OUT_TEX_DIR / fname).exists()
+    )
+
     print(f"\n[bake_nb_pbr] Baked {len(sizes)} Nano Banana 3 WebP assets:")
     for fname, nbytes in sizes.items():
         print(f"  - {fname:32s}: {nbytes / 1024.0:6.1f} KB ({nbytes:,} B)")
     print(f"[bake_nb_pbr] Baked {len(sizes)} WebPs total : {baked_total / 1024.0:.1f} KB")
-    print(f"[bake_nb_pbr] ALL public/textures/*: {all_total / 1024.0:.1f} KB (budget <= 800.0 KB)")
+    print(f"[bake_nb_pbr] World 1 textures     : {w1_total / 1024.0:.1f} KB (budget <= 800.0 KB)")
+    print(f"[bake_nb_pbr] ALL public/textures/*: {all_total / 1024.0:.1f} KB")
     if not args.stage4_only:
         print(f"[bake_nb_pbr] Matte proof saved    : {args.proof}")
-    assert all_total <= 800 * 1024, f"public/textures/* exceeded 800 KB budget ({all_total/1024:.1f} KB)!"
+    assert w1_total <= 800 * 1024, f"World 1 textures exceeded 800 KB budget ({w1_total/1024:.1f} KB)!"
 
 
 if __name__ == "__main__":

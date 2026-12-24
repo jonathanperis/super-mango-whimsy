@@ -5,6 +5,7 @@
  */
 import { Diorama } from './diorama';
 import { DEFAULT_MOOD_ID, getMood } from './moods';
+import { shouldRegisterServiceWorker } from '../platform/bridge';
 
 declare global {
   interface Window {
@@ -479,7 +480,7 @@ function collectWarmUrls(): string[] {
 
 function registerAboutServiceWorker(): void {
   try {
-    if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') return;
+    if (!shouldRegisterServiceWorker()) return;
     navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
     navigator.serviceWorker.ready
       .then((reg) => {

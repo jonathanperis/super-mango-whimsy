@@ -336,6 +336,12 @@ export function runQaShotMode(ctx: QaShotContext): void {
     world.updateFoliage?.(elapsedQa) ?? updateWorldFoliage(world as any, elapsedQa);
     world.updateSetpieces?.(elapsedQa);
     updateWaterTime(world.waterMeshes, elapsedQa);
+  } else if (shotMode === 'title') {
+    hud.setHudVisible(false);
+    cameraRig.snapToPlayer(player);
+    world.updateFoliage?.(elapsedQa) ?? updateWorldFoliage(world as any, elapsedQa);
+    world.updateSetpieces?.(elapsedQa);
+    updateWaterTime(world.waterMeshes, elapsedQa);
   } else {
     cameraRig.snapToPlayer(player);
   }

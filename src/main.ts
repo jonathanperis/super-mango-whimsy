@@ -1592,12 +1592,7 @@ async function boot(): Promise<void> {
         const radius = typeof shockRadiusPx === 'number' ? shockRadiusPx : (feet?.shockRadiusPx ?? 76);
         if (radius > 0) {
           dioramaFx.triggerSparkleRush?.(0.28);
-          const entitiesTrackC = entities as unknown as {
-            handleGroundPoundShockwave?: (x: number, y: number, r?: number) => number;
-            onGroundPoundAoE?: (x: number, y: number, r: number) => void;
-          };
-          const popped = entitiesTrackC.handleGroundPoundShockwave?.(cx, cy, radius) ?? 0;
-          entitiesTrackC.onGroundPoundAoE?.(cx, cy, radius);
+          const popped = entities.handleGroundPoundShockwave?.(cx, cy, radius) ?? 0;
           if (popped > 0) {
             const bonus = popped * 500;
             awardScore(bonus, false);
@@ -2247,32 +2242,14 @@ async function boot(): Promise<void> {
       if (typeof wonderActive === 'boolean' && state.wonderActive !== wonderActive) {
         state.wonderActive = wonderActive;
         diorama.setWonderMode(wonderActive, wonderActive ? 1 : 0, true);
-        const entInternal = entities as unknown as {
-          _wonderActive?: boolean;
-          _whimsyRibbons?: { mesh?: THREE.Mesh; mat?: THREE.ShaderMaterial };
-        };
-        entInternal._wonderActive = wonderActive;
-        if (entInternal._whimsyRibbons?.mesh) {
-          entInternal._whimsyRibbons.mesh.visible = wonderActive;
-          if (entInternal._whimsyRibbons.mat?.uniforms?.uOpacity) {
-            entInternal._whimsyRibbons.mat.uniforms.uOpacity.value = wonderActive ? 1 : 0;
-          }
-        }
+        entities.setProbeWonderActive?.(wonderActive);
       }
       cameraRig.snapToPlayer(player);
       player.step(1 / 240, { left: false, right: false, up: false, down: false, jump: false, run: false } as any, entities, cameraRig.camTarget.x);
       entities.step(FIXED_DT, player, state.hearts, cameraRig.camPx + GAME_W + 48, cameraRig.camTarget.x);
     },
     getStats: () => {
-      const audioInternal = audio as unknown as {
-        getState?: () => string;
-        _ctx?: { state?: string } | null;
-        isMuted?: () => boolean;
-      };
-      const audioState =
-        typeof audioInternal.getState === 'function'
-          ? audioInternal.getState()
-          : audioInternal._ctx?.state ?? (audioInternal.isMuted?.() ? 'muted' : 'uninitialized');
+      const audioState = audio.getState();
       return {
         stageId: level.id,
         phaseCode: getStatsPhaseCode(),
@@ -2454,58 +2431,47 @@ async function boot(): Promise<void> {
         }
 
         // Edge-triggered subtle foley & micro-impulse for expressive movement moves (zero allocs)
-        const pExt = player as unknown as {
-          isRollJumping?: boolean;
-          lastVineMantled?: boolean;
-          isSideFlipping?: boolean;
-          isBackflipping?: boolean;
-          isWallJumping?: boolean;
-          lastWaterSkimmed?: boolean;
-        };
         const movePan = clamp((player.getCenterX() / TILE_SIZE - cameraRig.camTarget.x) / 6.5, -0.75, 0.75);
-        const audioFlourish = audio as unknown as {
-          playMoveFlourish?: (kind: string, pan?: number) => void;
-        };
 
-        const curRollJump = Boolean(pExt.isRollJumping);
+        const curRollJump = Boolean(player.isRollJumping);
         if (curRollJump && !prevRollJumping) {
-          audioFlourish.playMoveFlourish?.('roll_jump', movePan);
+          audio.playMoveFlourish('roll_jump', movePan);
           cameraRig.addImpulse({ fovPunch: 0.22, punchZ: 0.1 }, settings.reducedShake);
         }
         prevRollJumping = curRollJump;
 
-        const curVineMantle = Boolean(pExt.lastVineMantled);
+        const curVineMantle = Boolean(player.lastVineMantled);
         if (curVineMantle && !prevVineMantled) {
-          audioFlourish.playMoveFlourish?.('vine_mantle', movePan);
+          audio.playMoveFlourish('vine_mantle', movePan);
           cameraRig.addImpulse({ dipVel: 0.18 }, settings.reducedShake);
         }
         prevVineMantled = curVineMantle;
 
-        const curSideFlip = Boolean(pExt.isSideFlipping);
+        const curSideFlip = Boolean(player.isSideFlipping);
         if (curSideFlip && !prevSideFlipping) {
-          audioFlourish.playMoveFlourish?.('side_flip', movePan);
+          audio.playMoveFlourish('side_flip', movePan);
           cameraRig.addImpulse({ dipVel: 0.22, fovPunch: 0.28 }, settings.reducedShake);
         }
         prevSideFlipping = curSideFlip;
 
-        const curBackflip = Boolean(pExt.isBackflipping);
+        const curBackflip = Boolean(player.isBackflipping);
         if (curBackflip && !prevBackflipping) {
-          audioFlourish.playMoveFlourish?.('backflip', movePan);
+          audio.playMoveFlourish('backflip', movePan);
           cameraRig.addImpulse({ dipVel: 0.26, fovPunch: 0.34, punchZ: 0.12 }, settings.reducedShake);
         }
         prevBackflipping = curBackflip;
 
-        const curWallJump = Boolean(pExt.isWallJumping);
+        const curWallJump = Boolean(player.isWallJumping);
         if (curWallJump && !prevWallJumping) {
-          audioFlourish.playMoveFlourish?.('wall_jump', movePan);
+          audio.playMoveFlourish('wall_jump', movePan);
           hudTrackC.triggerHaptic?.('wall_jump');
           cameraRig.addImpulse({ dipVel: 0.16, fovPunch: 0.24 }, settings.reducedShake);
         }
         prevWallJumping = curWallJump;
 
-        const curWaterSkim = Boolean(pExt.lastWaterSkimmed);
+        const curWaterSkim = Boolean(player.lastWaterSkimmed);
         if (curWaterSkim && !prevWaterSkimmed) {
-          audioFlourish.playMoveFlourish?.('water_skim', movePan);
+          audio.playMoveFlourish('water_skim', movePan);
           hudTrackC.triggerHaptic?.('water_skim');
           const sf = player.getFeet3D();
           particles.emitSplash(sf.x, sf.y + 0.08, ACTOR_Z, 8);

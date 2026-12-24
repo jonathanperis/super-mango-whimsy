@@ -1477,10 +1477,7 @@ export class StudioViewport3D {
           const cy = typeof impactCy === 'number' ? impactCy : (feet?.cy ?? this._player.getFeetY());
           const radius = typeof shockRadiusPx === 'number' ? shockRadiusPx : (feet?.shockRadiusPx ?? 76);
           if (radius > 0) {
-            const entExt = this._entities as unknown as {
-              handleGroundPoundShockwave?: (x: number, y: number, r?: number) => number;
-            };
-            const popped = entExt.handleGroundPoundShockwave?.(cx, cy, radius) ?? 0;
+            const popped = this._entities?.handleGroundPoundShockwave?.(cx, cy, radius) ?? 0;
             if (popped > 0) {
               this._playState.score += popped * 500;
               this._emitPlaytestStats(true);
@@ -1647,71 +1644,9 @@ export class StudioViewport3D {
       });
     };
 
-    const entInternal = this._entities as unknown as {
-      _assets?: Record<string, { scene?: THREE.Object3D } | null>;
-      _heroPropsAtlas?: {
-        albedo?: THREE.Texture | null;
-        normal?: THREE.Texture | null;
-        mask?: THREE.Texture | null;
-      };
-      _ropeTex?: THREE.Texture;
-      _glintTex?: THREE.Texture;
-      _shadowTex?: THREE.Texture;
-      _shadowGeo?: THREE.BufferGeometry;
-      _shadowMat?: THREE.Material;
-      _floatTopMaps?: Record<string, THREE.Texture>;
-    } | null;
-
-    if (entInternal) {
-      const transientAtlas = new Set<THREE.Texture>();
-      if (entInternal._heroPropsAtlas?.albedo) transientAtlas.add(entInternal._heroPropsAtlas.albedo);
-      if (entInternal._heroPropsAtlas?.normal) transientAtlas.add(entInternal._heroPropsAtlas.normal);
-      if (entInternal._heroPropsAtlas?.mask) transientAtlas.add(entInternal._heroPropsAtlas.mask);
-
-      if (entInternal._assets) {
-        for (const gltf of Object.values(entInternal._assets)) {
-          protectTree(gltf?.scene, transientAtlas);
-        }
-      }
-      if (entInternal._shadowGeo) geos.add(entInternal._shadowGeo);
-      if (entInternal._shadowMat) mats.add(entInternal._shadowMat);
-      if (entInternal._ropeTex) texs.add(entInternal._ropeTex);
-      if (entInternal._glintTex) texs.add(entInternal._glintTex);
-      if (entInternal._shadowTex) texs.add(entInternal._shadowTex);
-      if (entInternal._floatTopMaps) {
-        for (const t of Object.values(entInternal._floatTopMaps)) {
-          if (t) texs.add(t);
-        }
-      }
-    }
-
-    const playerInternal = this._player as unknown as {
-      root?: THREE.Object3D;
-      _shadowMesh?: THREE.Object3D;
-      _shadowRingMesh?: THREE.Object3D;
-      _ribbonMesh?: THREE.Object3D;
-      _shadowTex?: THREE.Texture;
-    } | null;
-    if (playerInternal) {
-      protectTree(playerInternal.root);
-      protectTree(playerInternal._shadowMesh);
-      protectTree(playerInternal._shadowRingMesh);
-      protectTree(playerInternal._ribbonMesh);
-      if (playerInternal._shadowTex) texs.add(playerInternal._shadowTex);
-    }
-
-    const particlesInternal = this._particles as unknown as {
-      group?: THREE.Object3D;
-      _puffTex?: THREE.Texture;
-      _glintTex?: THREE.Texture;
-      _popupAtlasTex?: THREE.Texture;
-    } | null;
-    if (particlesInternal) {
-      protectTree(particlesInternal.group);
-      if (particlesInternal._puffTex) texs.add(particlesInternal._puffTex);
-      if (particlesInternal._glintTex) texs.add(particlesInternal._glintTex);
-      if (particlesInternal._popupAtlasTex) texs.add(particlesInternal._popupAtlasTex);
-    }
+    this._entities?.collectPersistentResources?.(geos, mats, texs, protectTree);
+    this._player?.collectPersistentResources?.(protectTree, texs);
+    this._particles?.collectPersistentResources?.(protectTree, texs);
 
     if (this._diorama) {
       protectTree(this._diorama.skyDome);
@@ -1854,56 +1789,8 @@ export class StudioViewport3D {
       });
     };
 
-    const entInternal = this._entities as unknown as {
-      _assets?: Record<string, { scene?: THREE.Object3D } | null>;
-      _heroPropsAtlas?: {
-        albedo?: THREE.Texture | null;
-        normal?: THREE.Texture | null;
-        mask?: THREE.Texture | null;
-      };
-      _ropeTex?: THREE.Texture;
-      _glintTex?: THREE.Texture;
-      _shadowTex?: THREE.Texture;
-      _shadowMat?: THREE.Material;
-      _floatTopMaps?: Record<string, THREE.Texture>;
-    } | null;
-
-    if (entInternal) {
-      const transientAtlas = new Set<THREE.Texture>();
-      if (entInternal._heroPropsAtlas?.albedo) transientAtlas.add(entInternal._heroPropsAtlas.albedo);
-      if (entInternal._heroPropsAtlas?.normal) transientAtlas.add(entInternal._heroPropsAtlas.normal);
-      if (entInternal._heroPropsAtlas?.mask) transientAtlas.add(entInternal._heroPropsAtlas.mask);
-
-      if (entInternal._ropeTex) entInternal._ropeTex.needsUpdate = true;
-      if (entInternal._glintTex) entInternal._glintTex.needsUpdate = true;
-      if (entInternal._shadowTex) entInternal._shadowTex.needsUpdate = true;
-      if (entInternal._shadowMat) entInternal._shadowMat.needsUpdate = true;
-      if (entInternal._floatTopMaps) {
-        for (const t of Object.values(entInternal._floatTopMaps)) {
-          if (t) t.needsUpdate = true;
-        }
-      }
-      if (entInternal._assets) {
-        for (const gltf of Object.values(entInternal._assets)) {
-          markTree(gltf?.scene, transientAtlas);
-        }
-      }
-    }
-
-    const playerInternal = this._player as unknown as {
-      root?: THREE.Object3D;
-      _shadowMesh?: THREE.Object3D;
-      _shadowRingMesh?: THREE.Object3D;
-      _ribbonMesh?: THREE.Object3D;
-      _shadowTex?: THREE.Texture;
-    } | null;
-    if (playerInternal) {
-      if (playerInternal._shadowTex) playerInternal._shadowTex.needsUpdate = true;
-      markTree(playerInternal.root);
-      markTree(playerInternal._shadowMesh);
-      markTree(playerInternal._shadowRingMesh);
-      markTree(playerInternal._ribbonMesh);
-    }
+    this._entities?.markPersistentResourcesDirty?.(markTree);
+    this._player?.markPersistentResourcesDirty?.(markTree);
   }
 
   private async _buildWorldAndEntities(rawLevel: LevelData, seq?: number): Promise<void> {
