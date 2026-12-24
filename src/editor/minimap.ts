@@ -9,6 +9,7 @@ import {
   FLOOR_GAP_W,
   FLOOR_Y,
   GAME_H,
+  effectiveSpawn,
   worldWidthPx,
 } from '../level/coordinates';
 import { isTerracePlatform } from '../physics/physicsWorld';
@@ -378,10 +379,11 @@ export class CourseMinimap {
       ctx.fill();
     }
 
-    // Spawn marker
+    // Spawn marker (use effectiveSpawn so 0,0 / unset spawn resolves accurately)
+    const sp = effectiveSpawn(level);
     ctx.fillStyle = '#ff9d2e';
     ctx.beginPath();
-    ctx.arc((level.player_start_x + 16) * sx, (level.player_start_y - 14) * sy, 3.3, 0, Math.PI * 2);
+    ctx.arc((sp.x + 16) * sx, (sp.y - 14) * sy, 3.3, 0, Math.PI * 2);
     ctx.fill();
 
     // Goal Star marker

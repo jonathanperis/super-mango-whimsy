@@ -12,11 +12,12 @@ export function loadRawStorage(key: string): string | null {
   }
 }
 
-export function saveRawStorage(key: string, value: string): void {
+export function saveRawStorage(key: string, value: string): boolean {
   try {
     getPlatformBridge().writeStorageSync(key, value);
+    return true;
   } catch {
-    // ignore storage quota / private-browsing / SecurityError errors
+    return false;
   }
 }
 
@@ -39,10 +40,11 @@ export function loadJsonStorage<T>(key: string, fallback: T): T {
   }
 }
 
-export function saveJsonStorage(key: string, value: unknown): void {
+export function saveJsonStorage(key: string, value: unknown): boolean {
   try {
     getPlatformBridge().writeStorageSync(key, JSON.stringify(value));
+    return true;
   } catch {
-    // ignore storage quota / private-browsing / SecurityError errors
+    return false;
   }
 }

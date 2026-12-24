@@ -164,6 +164,8 @@ export class GamepadStudioController {
   private _padSeen = false;
   private _confirmHolding = false;
   private _onFocusIn: ((e: FocusEvent) => void) | null = null;
+  private _onPadConnected: (() => void) | null = null;
+  private _onPadDisconnected: (() => void) | null = null;
   private _onGlyphChange: ((glyphs: ControllerGlyphSet) => void) | null;
 
   constructor(host: GamepadStudioHost, onGlyphChange?: (glyphs: ControllerGlyphSet) => void) {
@@ -219,23 +221,60 @@ export class GamepadStudioController {
       window.addEventListener('focusin', this._onFocusIn);
     }
 
+    const hasConnectedPad = (): boolean => {
+      if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return false;
+      const pads = navigator.getGamepads();
+      if (!pads) return false;
+      for (let i = 0; i < pads.length; i++) {
+        if (pads[i]?.connected) return true;
+      }
+      return false;
+    };
+
     const tick = (ts: number) => {
-      if (this._disposed) return;
+      this._rafId = 0;
+      if (this._disposed || !hasConnectedPad()) return;
       const dt = this._lastTs > 0 ? Math.min(0.05, Math.max(0.001, (ts - this._lastTs) / 1000)) : 1 / 60;
       this._lastTs = ts;
       this.pollOnce(dt);
       this._rafId = requestAnimationFrame(tick);
     };
-    this._rafId = requestAnimationFrame(tick);
+
+    const ensureLoop = () => {
+      if (this._disposed || this._rafId !== 0 || !hasConnectedPad()) return;
+      this._lastTs = 0;
+      this._rafId = requestAnimationFrame(tick);
+    };
+
+    this._onPadConnected = () => ensureLoop();
+    this._onPadDisconnected = () => {
+      if (!hasConnectedPad() && this._rafId !== 0) {
+        cancelAnimationFrame(this._rafId);
+        this._rafId = 0;
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('gamepadconnected', this._onPadConnected);
+      window.addEventListener('gamepaddisconnected', this._onPadDisconnected);
+    }
+    ensureLoop();
   }
 
   pollOnce(dt: number, explicitPad?: Gamepad | null): void {
-    const pad =
-      explicitPad !== undefined
-        ? explicitPad
-        : typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function'
-          ? navigator.getGamepads()?.[0] ?? null
-          : null;
+    let pad: Gamepad | null = null;
+    if (explicitPad !== undefined) {
+      pad = explicitPad;
+    } else if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const pads = navigator.getGamepads();
+      if (pads) {
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i]?.connected) {
+            pad = pads[i];
+            break;
+          }
+        }
+      }
+    }
     if (!pad) return;
 
     if (!this._padSeen) {
@@ -252,9 +291,35 @@ export class GamepadStudioController {
     const btn = (i: number) => Boolean(pad.buttons?.[i]?.pressed);
     const pressed = (i: number) => btn(i) && !this._prevButtons[i];
 
+    // Gate all editing/playtest inputs while a modal/radial wheel is open (only B closes modal; radial wheel accepts aim/confirm/close)
+    if (this._host.isModalOpen()) {
+      if (!this._host.isPlaying() && this._host.isRadialWheelOpen?.()) {
+        const deadzone = 0.22;
+        const lx = Math.abs(pad.axes?.[0] ?? 0) > deadzone ? (pad.axes?.[0] ?? 0) : 0;
+        const ly = Math.abs(pad.axes?.[1] ?? 0) > deadzone ? (pad.axes?.[1] ?? 0) : 0;
+        const aimX = lx !== 0 ? lx : (btn(14) ? -1 : 0) + (btn(15) ? 1 : 0);
+        const aimY = ly !== 0 ? ly : (btn(12) ? -1 : 0) + (btn(13) ? 1 : 0);
+        if (aimX !== 0 || aimY !== 0) {
+          this._host.aimRadialWheel?.(aimX, aimY);
+        }
+        if (pressed(0)) {
+          this._host.confirmRadialWheel?.();
+        } else if (pressed(1) || pressed(2)) {
+          this._host.closeRadialWheel?.();
+        }
+      } else if (pressed(1)) {
+        this._host.closeModal();
+      }
+      this._prevButtons = (pad.buttons || []).map((b) => Boolean(b?.pressed));
+      return;
+    }
+
     // Always allow Start/Menu (button 9) to toggle playtest
     if (pressed(9)) {
-      this._confirmHolding = false;
+      if (this._confirmHolding) {
+        this._confirmHolding = false;
+        this._host.endConfirmHoldAtCursor?.();
+      }
       this._host.togglePlaytest();
     } else if (this._host.isPlaying()) {
       if (pressed(8)) this._host.pauseToEditHere?.();
@@ -355,6 +420,14 @@ export class GamepadStudioController {
     if (this._onFocusIn && typeof window !== 'undefined') {
       window.removeEventListener('focusin', this._onFocusIn);
       this._onFocusIn = null;
+    }
+    if (this._onPadConnected && typeof window !== 'undefined') {
+      window.removeEventListener('gamepadconnected', this._onPadConnected);
+      this._onPadConnected = null;
+    }
+    if (this._onPadDisconnected && typeof window !== 'undefined') {
+      window.removeEventListener('gamepaddisconnected', this._onPadDisconnected);
+      this._onPadDisconnected = null;
     }
   }
 }

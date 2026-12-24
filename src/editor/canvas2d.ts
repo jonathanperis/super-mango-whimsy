@@ -59,6 +59,7 @@ import {
   type Rect2D,
 } from './catalog';
 import { drawContraptionsOverlay, hitTestContraptionControl } from './canvas/contraptions';
+import { drawCustomPrefabGhost } from './customPrefabs';
 import {
   applyHandleDrag,
   applyInitialAutoConnect,
@@ -539,7 +540,10 @@ export class BlueprintCanvas {
     const next = Boolean(visible);
     if (this._gamepadCursor.visible === next) return;
     this._gamepadCursor.visible = next;
-    if (!next) this._gamepadPickedRef = null;
+    if (!next && this._gamepadPickedRef) {
+      this._gamepadPickedRef = null;
+      this.store.commitTransaction('Move');
+    }
     this._requestRender();
   }
 
@@ -628,12 +632,14 @@ export class BlueprintCanvas {
       if (this._gamepadPickedRef) {
         const dropped = this._gamepadPickedRef;
         this._gamepadPickedRef = null;
+        this.store.commitTransaction('Move');
         this._requestRender();
         return { action: 'dropped', ref: dropped };
       }
       const hit = this._hitTestEntities(cx, cy, false);
       if (hit) {
         this.store.setSelection([hit]);
+        this.store.beginTransaction();
         this._gamepadPickedRef = hit;
         this._gamepadLastSnap = { x: cx, y: cy };
         this._requestRender();
@@ -658,6 +664,7 @@ export class BlueprintCanvas {
   eraseAtGamepadCursor(): boolean {
     if (this._gamepadPickedRef) {
       this._gamepadPickedRef = null;
+      this.store.cancelTransaction();
       this._requestRender();
       return true;
     }
@@ -750,16 +757,15 @@ export class BlueprintCanvas {
     }
     this._teardownListeners();
     this._resetTouchGestures();
-    this._drag = null;
+    if (this._drag) this._cancelActiveDrag();
+    if (this._gamepadPickedRef) { this._gamepadPickedRef = null; this.store.cancelTransaction(); }
     if (this.canvas.parentElement === this.container) {
       this.container.removeChild(this.canvas);
     }
   }
-
   // -------------------------------------------------------------------------
   // Sizing & Event Wiring
   // -------------------------------------------------------------------------
-
   private _syncSize(initial = false): void {
     const rect = this.container.getBoundingClientRect();
     const w = Math.max(0, Math.round(rect.width || this.container.clientWidth || 0));
@@ -1214,7 +1220,7 @@ export class BlueprintCanvas {
     }
 
     // tool === 'select'
-    const cHit = hitTestContraptionControl(this.store.level, world.x, world.y, isTouch ? 16 : 10);
+    const cHit = hitTestContraptionControl(this.store.level, world.x, world.y, isTouch ? 16 : 10, { layerVisible: this.store.layerVisible, layerLocked: this.store.layerLocked, isCreatorLocked: this.store.isCreatorLocked });
     if (cHit?.kind === 'wire_plug') { this._drag = { mode: 'wire', fromRef: cHit.ref, curX: world.x, curY: world.y }; this._requestRender(); return; }
     if (cHit?.kind === 'track_node') { this.store.beginTransaction(); this._drag = { mode: 'track_node', trackIndex: cHit.trackIndex, nodeIndex: cHit.nodeIndex }; this._requestRender(); return; }
     const handleHit = this._hitTestActiveHandles(world.x, world.y, isTouch);
@@ -1586,7 +1592,7 @@ export class BlueprintCanvas {
     if (!this._drag) return;
     const mode = this._drag.mode;
     this._drag = null;
-    if (mode === 'move' || mode === 'handle' || mode === 'place' || mode === 'paint' || mode === 'erase') {
+    if (mode === 'move' || mode === 'handle' || mode === 'place' || mode === 'paint' || mode === 'erase' || mode === 'track_node') {
       this.store.cancelTransaction();
     }
     this._updateCursor();
@@ -4120,7 +4126,7 @@ export class BlueprintCanvas {
       this._drawFloatingPill(ctx, px, py, this._drag.badgeText, '#FFD166');
     }
 
-    drawContraptionsOverlay(ctx, level, { timeSec: this._simTime || (typeof performance !== 'undefined' ? performance.now() / 1000 : 0), motionSim: this._motionSimEnabled, selection: this.store.selection, activeWireDrag: this._drag?.mode === 'wire' ? { fromRef: this._drag.fromRef, curX: this._drag.curX, curY: this._drag.curY } : null });
+    drawContraptionsOverlay(ctx, level, { timeSec: this._simTime || (typeof performance !== 'undefined' ? performance.now() / 1000 : 0), motionSim: this._motionSimEnabled, selection: this.store.selection, activeWireDrag: this._drag?.mode === 'wire' ? { fromRef: this._drag.fromRef, curX: this._drag.curX, curY: this._drag.curY } : null, layerVisible: this.store.layerVisible, layerLocked: this.store.layerLocked, isCreatorLocked: this.store.isCreatorLocked, zoom: this._zoom });
     // Marquee selection rectangle
     if (this._drag?.mode === 'marquee') {
       const x = Math.min(this._drag.startWorldX, this._drag.curWorldX);
@@ -4649,7 +4655,7 @@ export class BlueprintCanvas {
     zoom: number,
   ): void {
     const prefab = ARCHITECTURAL_PREFABS.find((p) => p.id === this.store.activePrefabId);
-    if (!prefab) return;
+    if (!prefab) { drawCustomPrefabGhost(ctx, this.store.activePrefabId, this._snapCoord(worldX, false), Math.abs(worldY - FLOOR_Y) <= 32 ? FLOOR_Y : this._snapCoord(worldY, false)); return; }
     const dx = this._snapCoord(worldX, false);
     const effY = Math.abs(worldY - FLOOR_Y) <= 32 ? FLOOR_Y : this._snapCoord(worldY, false);
     const dy = Math.round(effY - FLOOR_Y);

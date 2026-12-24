@@ -586,29 +586,62 @@ export function setEntityData(level: LevelData, ref: EntityRef, data: unknown): 
   }
 }
 
+function pruneDeletedUidReferences(level: LevelData, deletedUid: string | undefined): void {
+  if (!deletedUid) return;
+  if (Array.isArray(level.wires) && level.wires.length > 0) {
+    const nextWires = level.wires.filter((w) => w.fromUid !== deletedUid && w.toUid !== deletedUid);
+    if (nextWires.length === 0) {
+      delete level.wires;
+    } else {
+      level.wires = nextWires;
+    }
+  }
+  const refs = listEntityRefs(level);
+  for (let i = 0; i < refs.length; i++) {
+    const d = getEntityData(level, refs[i]);
+    if (d && typeof d === 'object') {
+      const obj = d as { parentUid?: string; trackId?: string };
+      if (obj.parentUid === deletedUid) delete obj.parentUid;
+      if (obj.trackId === deletedUid) delete obj.trackId;
+    }
+  }
+}
+
 export function deleteEntityAt(level: LevelData, ref: EntityRef): boolean {
   if (!ref) return false;
   switch (ref.kind) {
     case 'player_start':
       return false; // Mango spawn is mandatory; move instead of deleting
-    case 'last_star':
+    case 'last_star': {
       if (!level.last_star) return false;
+      const uid = (level.last_star as { uid?: string }).uid;
       level.last_star = null;
+      pruneDeletedUidReferences(level, uid);
       return true;
-    case 'wonder_flower':
+    }
+    case 'wonder_flower': {
       if (!level.wonder_flower) return false;
+      const uid = (level.wonder_flower as { uid?: string }).uid;
       level.wonder_flower = null;
+      pruneDeletedUidReferences(level, uid);
       return true;
-    case 'wonder_seed':
+    }
+    case 'wonder_seed': {
       if (!level.wonder_seed) return false;
+      const uid = (level.wonder_seed as { uid?: string }).uid;
       level.wonder_seed = null;
+      pruneDeletedUidReferences(level, uid);
       return true;
+    }
     default: {
       const key = ARRAY_STORAGE_KEY[ref.kind];
       if (!key) return false;
       const arr = level[key];
       if (!Array.isArray(arr) || ref.index < 0 || ref.index >= arr.length) return false;
+      const removed = arr[ref.index] as { uid?: string } | undefined;
+      const deletedUid = removed && typeof removed === 'object' ? removed.uid : undefined;
       arr.splice(ref.index, 1);
+      pruneDeletedUidReferences(level, deletedUid);
       if (ref.kind === 'rail') {
         const remaining = arr.length;
         for (const fp of level.float_platforms || []) {
@@ -1074,6 +1107,14 @@ function shiftEntityHoriz(data: unknown, kind: EntityKind, dx: number): void {
   if (typeof data === 'number') return; // floor_gap handled separately
   if (!data || typeof data !== 'object') return;
   const obj = data as Record<string, unknown>;
+  if (kind === 'track_rail' && Array.isArray(obj.nodes)) {
+    for (const n of obj.nodes as Array<{ x: number; y: number }>) {
+      if (n && Number.isFinite(Number(n.x))) {
+        n.x = Math.max(0, Math.round(Number(n.x) + dx));
+      }
+    }
+    return;
+  }
   if (kind === 'axe_trap') {
     obj.pillar_x = Math.max(0, Math.round(Number(obj.pillar_x ?? 0) + dx));
     return;
@@ -1110,6 +1151,14 @@ function shiftEntityVert(data: unknown, kind: EntityKind, dy: number): void {
     kind === 'faster_fish' ||
     kind === 'spike_block'
   ) {
+    return;
+  }
+  if (kind === 'track_rail' && Array.isArray(obj.nodes)) {
+    for (const n of obj.nodes as Array<{ x: number; y: number }>) {
+      if (n && Number.isFinite(Number(n.y))) {
+        n.y = Math.max(16, Math.min(FLOOR_Y, Math.round(Number(n.y) + dy)));
+      }
+    }
     return;
   }
   if (kind === 'bird' || kind === 'faster_bird') {
@@ -1159,6 +1208,7 @@ export class EditorStore {
   ghostHistory: GhostPoint[][] = [];
   bestClearGhost: GhostPoint[] = [];
   deathHeatmap: DeathPoint[] = [];
+  levelVersion = 0;
   dirty = false;
 
   private _creatorLocked = false;
@@ -1340,9 +1390,12 @@ export class EditorStore {
     if (this._creatorLocked) return;
     const before = this._txSnapshot === null ? JSON.stringify(this.level) : null;
     fn();
+    this.levelVersion += 1;
     this._sanitizeSelection();
     this.analytics = computeCourseAnalytics(this.level);
-    this.validation = this._evaluateValidation();
+    if (this._txSnapshot === null) {
+      this.validation = this._evaluateValidation();
+    }
     if (before !== null) {
       const after = JSON.stringify(this.level);
       if (after !== before) {
@@ -1402,6 +1455,7 @@ export class EditorStore {
     this._txSnapshot = null;
     this._txPrevMeta = null;
     this._txPendingLabel = null;
+    this.validation = this._evaluateValidation();
     this._notify();
   }
 
@@ -1414,6 +1468,7 @@ export class EditorStore {
     }
     if (this._txSnapshot === null) return;
     this.level = normalizeLevelShape(JSON.parse(this._txSnapshot) as LevelData);
+    this.levelVersion += 1;
     if (this._txPrevMeta) {
       this._currentMeta = { ...this._txPrevMeta };
     }
@@ -1431,10 +1486,14 @@ export class EditorStore {
     this._txPrevMeta = null;
     this._txPendingLabel = null;
     this.level = normalizeLevelShape(cloneLevelData(level));
+    this.levelVersion += 1;
     this.selection = [];
     if (opts.resetHistory !== false) {
       this.ghostTrail = [];
       this.ghostHistory = [];
+      this.bestClearGhost = [];
+      this.deathHeatmap = [];
+      this._cameraBookmarks.clear();
       this.undoStack = [];
       this.redoStack = [];
       this._undoMeta = [];
@@ -1632,6 +1691,7 @@ export class EditorStore {
     opts: { snapOverride?: boolean; selectNew?: boolean } = {},
   ): EntityRef | null {
     if (this._creatorLocked) return null;
+    if (this.layerLocked[getEntityLayer(kind)]) return null;
     const sx = this._snapCoord(xPx, opts.snapOverride);
     const sy = this._snapCoord(yPx, opts.snapOverride);
     let created: EntityRef = { kind, index: 0 };
@@ -1661,11 +1721,13 @@ export class EditorStore {
     opts: { selectNew?: boolean; label?: string } = {},
   ): EntityRef[] {
     if (this._creatorLocked) return [];
+    const unlockedItems = items.filter((it) => !this.layerLocked[getEntityLayer(it.kind)]);
+    if (unlockedItems.length === 0) return [];
     let createdRefs: EntityRef[] = [];
     this._mutate(() => {
       const refs: EntityRef[] = [];
       let hasGap = false;
-      for (const item of items) {
+      for (const item of unlockedItems) {
         const ref = this._insertRawEntity(item.kind, structuredClone(item.data));
         refs.push(ref);
         if (item.kind === 'floor_gap') hasGap = true;
@@ -1729,6 +1791,12 @@ export class EditorStore {
           } else if (raw && typeof raw === 'object') {
             const obj = raw as Record<string, unknown>;
             delete obj.uid;
+            if (item.kind === 'track_rail' && Array.isArray(obj.nodes)) {
+              obj.nodes = obj.nodes.map((n: any) => ({
+                x: Math.max(0, Math.round(Number(n?.x ?? 0) + dx)),
+                y: clampY(Number(n?.y ?? 0) + FLOOR_Y + dy, 16, FLOOR_Y),
+              }));
+            }
             if (typeof obj.x === 'number') obj.x = Math.max(0, Math.round(obj.x + dx));
             if (typeof obj.pillar_x === 'number') obj.pillar_x = Math.max(0, Math.round(obj.pillar_x + dx));
             if (typeof obj.y === 'number') obj.y = clampY(obj.y + FLOOR_Y + dy, 16, FLOOR_Y - 8);
@@ -1943,11 +2011,14 @@ export class EditorStore {
         const nextX = Number(patch.x);
         if (Number.isFinite(nextX)) {
           setEntityData(this.level, ref, nextX);
-          const sel = this.selection.some((r) => sameRef(r, ref)) ? [ref] : [];
-          const remapped = sortFloorGapsAndRemapSelection(this.level, sel.length ? sel : [ref]);
-          nextRef = remapped.find((r) => r.kind === 'floor_gap') ?? ref;
-          if (sel.length > 0) {
-            this.selection = sortFloorGapsAndRemapSelection(this.level, this.selection);
+          const wasSelected = this.selection.some((r) => sameRef(r, ref));
+          if (wasSelected) {
+            const nextSel = sortFloorGapsAndRemapSelection(this.level, this.selection);
+            this.selection = nextSel;
+            nextRef = nextSel.find((r) => r.kind === 'floor_gap' && this.level.floor_gaps[r.index] === nextX) ?? nextSel.find((r) => r.kind === 'floor_gap') ?? ref;
+          } else {
+            const remapped = sortFloorGapsAndRemapSelection(this.level, [ref]);
+            nextRef = remapped.find((r) => r.kind === 'floor_gap') ?? ref;
           }
         }
         return;
@@ -2420,6 +2491,15 @@ export class EditorStore {
         const data = getEntityData(this.level, ref);
         if (data === null) continue;
 
+        if (ref.kind === 'track_rail' && data && typeof data === 'object') {
+          const obj = data as { nodes?: Array<{ x: number; y: number }> };
+          if (Array.isArray(obj.nodes)) {
+            for (const n of obj.nodes) {
+              n.x = Math.max(0, Math.round(minX + maxR - Number(n.x ?? 0)));
+            }
+          }
+          continue;
+        }
         if (ENTITY_CATALOG[ref.kind].hasPatrol && data && typeof data === 'object') {
           const obj = data as Partial<SpiderData & BirdData & FishData & CircularSawData>;
           const frameW =
@@ -2428,7 +2508,7 @@ export class EditorStore {
               : ref.kind === 'bird' || ref.kind === 'faster_bird'
                 ? 48
                 : ref.kind === 'circular_saw'
-                  ? 32
+                  ? bounds.w
                   : 0;
           if (typeof obj.vx === 'number') obj.vx = -obj.vx;
           if (typeof obj.direction === 'number') obj.direction = -obj.direction;
@@ -2499,16 +2579,18 @@ export class EditorStore {
 
   undo(): boolean {
     if (this._creatorLocked) return false;
+    if (this._txSnapshot !== null) {
+      this.cancelTransaction();
+      return true;
+    }
     if (this.undoStack.length === 0) return false;
     this._syncHistoryMetaStacks();
-    this._txSnapshot = null;
-    this._txPrevMeta = null;
-    this._txPendingLabel = null;
     this.redoStack.push(JSON.stringify(this.level));
     this._redoMeta.push({ ...this._currentMeta });
     const prev = this.undoStack.pop()!;
     this._currentMeta = this._undoMeta.pop() ?? this._metaFromSnapshot(prev, 'Initial Load');
     this.level = normalizeLevelShape(JSON.parse(prev) as LevelData);
+    this.levelVersion += 1;
     this._sanitizeSelection();
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
@@ -2519,16 +2601,17 @@ export class EditorStore {
 
   redo(): boolean {
     if (this._creatorLocked) return false;
+    if (this._txSnapshot !== null) {
+      this.cancelTransaction();
+    }
     if (this.redoStack.length === 0) return false;
     this._syncHistoryMetaStacks();
-    this._txSnapshot = null;
-    this._txPrevMeta = null;
-    this._txPendingLabel = null;
     this.undoStack.push(JSON.stringify(this.level));
     this._undoMeta.push({ ...this._currentMeta });
     const next = this.redoStack.pop()!;
     this._currentMeta = this._redoMeta.pop() ?? this._metaFromSnapshot(next, 'Edit Course');
     this.level = normalizeLevelShape(JSON.parse(next) as LevelData);
+    this.levelVersion += 1;
     this._sanitizeSelection();
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
@@ -2590,9 +2673,10 @@ export class EditorStore {
       return false;
     }
 
-    this._txSnapshot = null;
-    this._txPrevMeta = null;
-    this._txPendingLabel = null;
+    if (this._txSnapshot !== null) {
+      this.cancelTransaction();
+    }
+    this.levelVersion += 1;
 
     if (targetIndex < currentIndex) {
       const steps = currentIndex - targetIndex;
@@ -2684,6 +2768,14 @@ export class EditorStore {
           severity: 'error',
           source: 'schema',
           message: 'Missing Goal Star (last_star). Place a Goal Star so players can clear the course.',
+        });
+      } else if (this.level.last_star.x > worldW - 24) {
+        issues.push({
+          severity: 'error',
+          source: 'schema',
+          ref: { kind: 'last_star', index: 0 },
+          xPx: this.level.last_star.x,
+          message: `Goal Star (x=${Math.round(this.level.last_star.x)}px) is outside course width (${worldW}px). Move Goal Star left or increase screen count.`,
         });
       }
 
@@ -3189,7 +3281,7 @@ export class EditorStore {
               if (bpCx >= scx) {
                 sp.patrol_x1 = Math.max(sp.x + 32, bpCx - 28 + 32);
               } else {
-                sp.patrol_x0 = Math.min(sp.x, bpCx + 28 - 32);
+                sp.patrol_x0 = Math.max(0, Math.min(sp.x, bpCx + 28 - 32));
               }
               fixes++;
             }
@@ -3200,7 +3292,7 @@ export class EditorStore {
               if (budCx >= scx) {
                 sp.patrol_x1 = Math.max(sp.x + 32, budCx - 24 + 32);
               } else {
-                sp.patrol_x0 = Math.min(sp.x, budCx + 24 - 32);
+                sp.patrol_x0 = Math.max(0, Math.min(sp.x, budCx + 24 - 32));
               }
               fixes++;
             }
@@ -3740,7 +3832,9 @@ export class EditorStore {
   }
 
   setActivePrefabId(id: string): void {
-    if (!ARCHITECTURAL_PREFABS.some((p) => p.id === id)) return;
+    const isBuiltIn = ARCHITECTURAL_PREFABS.some((p) => p.id === id);
+    const isCustom = !isBuiltIn && (id.startsWith('cprefab_') || loadCustomPrefabs().some((p) => p.id === id));
+    if (!isBuiltIn && !isCustom) return;
     this.activePrefabId = id;
     this._notify();
   }

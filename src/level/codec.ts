@@ -343,7 +343,7 @@ function normalizeBouncepadArray(
       const rawType = typeof item.pad_type === 'string' ? item.pad_type.trim().toUpperCase() : '';
       const pad_type: BouncepadData['pad_type'] =
         rawType === 'GREEN' || rawType === 'WOOD' || rawType === 'RED' ? rawType : defaultType;
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           x: clampNum(item.x, -48, maxX + 48, 200),
           launch_vy: clampNum(item.launch_vy, -2000, -50, defaultVy),
@@ -504,7 +504,7 @@ function normalizePSwitches(raw: unknown, maxX: number): PSwitchData[] {
     raw,
     (item) => {
       const channel = normalizeTriggerChannel(item.channel);
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           x: clampNum(item.x, -48, maxX + 48, 240),
           y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y - TILE_SIZE),
@@ -624,7 +624,7 @@ function normalizeBirdArray(raw: unknown, maxX: number): BirdData[] {
           entry.frame_index = clampInt(fi, 0, 16, 0);
         }
       }
-      return attachOptionalUid(entry, item);
+      return attachOptionalContraptionMeta(entry, item);
     },
     64,
   );
@@ -807,12 +807,26 @@ export function normalizeLevelData(raw: unknown): LevelData {
       maxItems,
     );
 
+  const mapContraptionPointArray = (arr: unknown, maxItems = 64): Point2D[] =>
+    mapObjectArray(
+      arr,
+      (item) =>
+        attachOptionalContraptionMeta(
+          {
+            x: clampNum(item.x, -48, maxX + 48, 0),
+            y: clampNum(item.y, -100, GAME_H + 100, 200),
+          },
+          item,
+        ),
+      maxItems,
+    );
+
   const axe_traps: AxeTrapData[] = mapObjectArray(
     raw.axe_traps,
     (item) => {
       const rawMode = typeof item.mode === 'string' ? item.mode.trim().toUpperCase() : '';
       const mode: AxeTrapData['mode'] = rawMode === 'SPIN' || rawMode === 'PENDULUM' ? rawMode : 'PENDULUM';
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           pillar_x: clampNum(item.pillar_x, -48, maxX + 48, 400),
           y: clampNum(item.y, -100, GAME_H + 100, platformTopY(3)),
@@ -836,7 +850,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
         p1 = tmp;
       }
       const dirNum = finiteNumber(item.direction, 1);
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           x,
           y: clampNum(item.y, -100, GAME_H + 100, 140),
@@ -864,7 +878,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
             entry.tile_count = clampInt(tc, 1, 64, 2);
           }
         }
-        return attachOptionalUid(entry, item);
+        return attachOptionalContraptionMeta(entry, item);
       },
       64,
     );
@@ -872,7 +886,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const spike_blocks: SpikeBlockData[] = mapObjectArray(
     raw.spike_blocks,
     (item) =>
-      attachOptionalUid(
+      attachOptionalContraptionMeta(
         {
           rail_index: rails.length > 0 ? clampInt(item.rail_index, 0, maxRailIndex, 0) : 0,
           t_offset: clampNum(item.t_offset, -100, 100, 0),
@@ -935,7 +949,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
           entry.y = clampNum(cy, -100, GAME_H + 100, FLOOR_Y);
         }
       }
-      return attachOptionalUid(entry, item);
+      return attachOptionalContraptionMeta(entry, item);
     },
     32,
   );
@@ -943,7 +957,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const wonder_coins: WonderCoinData[] = mapObjectArray(
     raw.wonder_coins,
     (item, idx) =>
-      attachOptionalUid(
+      attachOptionalContraptionMeta(
         {
           id: clampInt(item.id, 1, 999, idx + 1),
           x: clampNum(item.x, -48, maxX + 48, 200),
@@ -960,7 +974,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
       const rawReward = typeof item.reward === 'string' ? item.reward.trim().toLowerCase() : '';
       const reward: WonderBudData['reward'] =
         rawReward === 'coins' || rawReward === 'bounce' || rawReward === 'sparkle' ? rawReward : 'coins';
-      return attachOptionalUid(
+      return attachOptionalContraptionMeta(
         {
           x: clampNum(item.x, -48, maxX + 48, 240),
           y: clampNum(item.y, -100, GAME_H + 100, 232),
@@ -1004,7 +1018,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const fluid = isValidFluidKind(rawFluid) ? rawFluid : undefined;
   const zones = normalizeZoneArray(raw.zones, maxX);
   const props = normalizePlacedPropArray(raw.props, maxX);
-  const keys = mapPointArray(raw.keys, 32);
+  const keys = mapContraptionPointArray(raw.keys, 32);
   const p_switches = normalizePSwitches(raw.p_switches, maxX);
   const tracks = normalizeTracks(raw.tracks, maxX);
   const wires = normalizeWires(raw.wires);
@@ -1612,8 +1626,15 @@ function readLibraryRaw(): SavedStageEntry[] {
   return entries;
 }
 
-function writeLibrary(entries: SavedStageEntry[]): void {
-  saveJsonStorage(EDITOR_LIBRARY_STORAGE_KEY, entries);
+let _lastLibrarySaveOk = true;
+
+export function wasLastLibrarySaveOk(): boolean {
+  return _lastLibrarySaveOk;
+}
+
+function writeLibrary(entries: SavedStageEntry[]): boolean {
+  _lastLibrarySaveOk = saveJsonStorage(EDITOR_LIBRARY_STORAGE_KEY, entries);
+  return _lastLibrarySaveOk;
 }
 
 /**
@@ -1791,8 +1812,8 @@ export function setStageWorkshopFileId(id: string, workshopFileId: string): Save
 /**
  * Save the active Studio autosave draft (`smw_editor_draft_v1`).
  */
-export function saveAutosaveDraft(level: LevelData): void {
-  saveJsonStorage(EDITOR_DRAFT_STORAGE_KEY, {
+export function saveAutosaveDraft(level: LevelData): boolean {
+  return saveJsonStorage(EDITOR_DRAFT_STORAGE_KEY, {
     level: normalizeLevelData(level),
     updatedAt: Date.now(),
   });

@@ -314,7 +314,7 @@ export class Viewport3DGizmoManager {
     const dx = offsetPx?.dx ?? 0;
     const dy = offsetPx?.dy ?? 0;
     layoutBoxFrame(this._selectionRig, boundsPx, dx, dy, 0.055);
-    if (this._lastHandles.length > 0 && (dx !== 0 || dy !== 0)) {
+    if (this._lastHandles.length > 0) {
       const dx3 = dx / TILE_SIZE;
       const dy3 = -dy / TILE_SIZE;
       for (let i = 0; i < this._activeHandleCount; i++) {

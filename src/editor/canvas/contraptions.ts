@@ -13,8 +13,10 @@ import {
   findEntityRefByUid,
   getEntityBoundsPx,
   getEntityData,
+  getEntityLayer,
   listEntityRefs,
   type EntityRef,
+  type LayerId,
 } from '../state';
 
 export const WIRE_ACTION_COLORS: Record<WireAction, string> = {
@@ -29,6 +31,10 @@ export interface ContraptionOverlayOptions {
   motionSim: boolean;
   selection: EntityRef[];
   activeWireDrag?: { fromRef: EntityRef; curX: number; curY: number } | null;
+  layerVisible?: Record<LayerId, boolean>;
+  layerLocked?: Record<LayerId, boolean>;
+  isCreatorLocked?: boolean;
+  zoom?: number;
 }
 
 export type ContraptionControlHit =
@@ -63,8 +69,6 @@ function drawBezierWithChevron(
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.4;
   ctx.globalAlpha = 0.88;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 7;
   if (dashed) ctx.setLineDash([6, 4]);
   ctx.beginPath();
   ctx.moveTo(x0, y0);
@@ -80,7 +84,6 @@ function drawBezierWithChevron(
     };
   };
   ctx.setLineDash([]);
-  ctx.shadowBlur = 4;
   for (let i = 0; i < 2; i++) {
     const t = ((timeSec * 0.42 + i * 0.5) % 1 + 1) % 1;
     const p = evalPt(t);
@@ -107,8 +110,17 @@ export function drawContraptionsOverlay(
   level: LevelData,
   opts: ContraptionOverlayOptions,
 ): void {
+  const isVisible = (kind: EntityRef['kind']) =>
+    opts.layerVisible ? opts.layerVisible[getEntityLayer(kind)] !== false : true;
+  const allRefs = listEntityRefs(level);
+  const uidMap = new Map<string, EntityRef>();
+  for (let i = 0; i < allRefs.length; i++) {
+    const r = allRefs[i];
+    const d = getEntityData(level, r) as { uid?: string } | null;
+    if (d?.uid) uidMap.set(d.uid, r);
+  }
   // 1. Multi-node Track Rails
-  const tracks = level.tracks || [];
+  const tracks = isVisible('track_rail') ? (level.tracks || []) : [];
   for (let ti = 0; ti < tracks.length; ti++) {
     const tr = tracks[ti];
     const nodes = tr.nodes || [];
@@ -168,7 +180,7 @@ export function drawContraptionsOverlay(
   }
 
   // 2. Sensor Trigger Zones
-  const sensors = level.sensors || [];
+  const sensors = isVisible('sensor_zone') ? (level.sensors || []) : [];
   for (let si = 0; si < sensors.length; si++) {
     const s = sensors[si];
     const isSel = opts.selection.some((r) => r.kind === 'sensor_zone' && r.index === si);
@@ -189,11 +201,13 @@ export function drawContraptionsOverlay(
   }
 
   // 3. Rider parenting dashed gold tethers
-  for (const ref of listEntityRefs(level)) {
+  for (let i = 0; i < allRefs.length; i++) {
+    const ref = allRefs[i];
+    if (!isVisible(ref.kind)) continue;
     const data = getEntityData(level, ref) as { parentUid?: string } | null;
     if (!data?.parentUid) continue;
-    const parentRef = findEntityRefByUid(level, data.parentUid);
-    if (!parentRef) continue;
+    const parentRef = uidMap.get(data.parentUid);
+    if (!parentRef || !isVisible(parentRef.kind)) continue;
     const bChild = getEntityBoundsPx(level, ref);
     const bParent = getEntityBoundsPx(level, parentRef);
     if (!bChild || !bParent) continue;
@@ -210,9 +224,9 @@ export function drawContraptionsOverlay(
 
   // 4. Signal Wires (glowing color-coded Beziers with directional chevrons)
   for (const w of (level.wires || []) as SignalWireData[]) {
-    const fromRef = findEntityRefByUid(level, w.fromUid);
-    const toRef = findEntityRefByUid(level, w.toUid);
-    if (!fromRef || !toRef) continue;
+    const fromRef = uidMap.get(w.fromUid);
+    const toRef = uidMap.get(w.toUid);
+    if (!fromRef || !toRef || !isVisible(fromRef.kind) || !isVisible(toRef.kind)) continue;
     const fromB = getEntityBoundsPx(level, fromRef);
     const toB = getEntityBoundsPx(level, toRef);
     if (!fromB || !toB) continue;
@@ -229,24 +243,29 @@ export function drawContraptionsOverlay(
     );
   }
 
-  // 5. Interactive output plugs on P-Switch / Key / Sensor Zone
-  for (const ref of listEntityRefs(level)) {
-    if (!WIRE_SOURCE_KINDS.has(ref.kind)) continue;
-    const plug = getPlugPosForRef(level, ref);
-    if (!plug) continue;
-    ctx.save();
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(plug.x, plug.y, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(plug.x, plug.y, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  // 5. Interactive output plugs on P-Switch / Key / Sensor Zone (skip when creator-locked or tiny zoom)
+  const showPlugs = !opts.isCreatorLocked && (opts.zoom ?? 1) >= 0.45;
+  if (showPlugs) {
+    for (let i = 0; i < allRefs.length; i++) {
+      const ref = allRefs[i];
+      if (!WIRE_SOURCE_KINDS.has(ref.kind) || !isVisible(ref.kind)) continue;
+      if (opts.layerLocked?.[getEntityLayer(ref.kind)]) continue;
+      const plug = getPlugPosForRef(level, ref);
+      if (!plug) continue;
+      ctx.save();
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(plug.x, plug.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(plug.x, plug.y, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // 6. Active rubber-band wire preview
@@ -272,16 +291,22 @@ export function hitTestContraptionControl(
   worldX: number,
   worldY: number,
   tol = 10,
+  opts?: { layerVisible?: Record<LayerId, boolean>; layerLocked?: Record<LayerId, boolean>; isCreatorLocked?: boolean },
 ): ContraptionControlHit | null {
+  if (opts?.isCreatorLocked) return null;
+  const canInteract = (kind: EntityRef['kind']) =>
+    (opts?.layerVisible ? opts.layerVisible[getEntityLayer(kind)] !== false : true) &&
+    !(opts?.layerLocked?.[getEntityLayer(kind)]);
   // Check output plugs first
   for (const ref of listEntityRefs(level)) {
-    if (!WIRE_SOURCE_KINDS.has(ref.kind)) continue;
+    if (!WIRE_SOURCE_KINDS.has(ref.kind) || !canInteract(ref.kind)) continue;
     const plug = getPlugPosForRef(level, ref);
     if (plug && Math.hypot(worldX - plug.x, worldY - plug.y) <= tol) {
       return { kind: 'wire_plug', ref, x: plug.x, y: plug.y };
     }
   }
   // Check draggable track rail nodes
+  if (!canInteract('track_rail')) return null;
   const tracks = level.tracks || [];
   for (let ti = 0; ti < tracks.length; ti++) {
     const nodes = tracks[ti].nodes || [];

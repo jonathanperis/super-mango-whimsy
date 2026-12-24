@@ -134,8 +134,14 @@ export function buildCustomPrefabFromSelection(
       dx = Math.round(entry.data - minX);
       dy = Math.round(entry.y - anchorY);
     } else if (entry.data && typeof entry.data === 'object') {
-      const obj = { ...(entry.data as Record<string, unknown>) };
+      const obj = structuredClone(entry.data) as Record<string, unknown>;
       delete obj.uid;
+      if (entry.ref.kind === 'track_rail' && Array.isArray(obj.nodes)) {
+        obj.nodes = obj.nodes.map((n: any) => ({
+          x: Math.round(Number(n?.x ?? 0) - minX),
+          y: Math.round(Number(n?.y ?? 0) - anchorY),
+        }));
+      }
       if (typeof obj.x === 'number') {
         dx = Math.round(obj.x - minX);
         obj.x = dx;
@@ -371,6 +377,29 @@ export function importCustomPrefabJson(
   } catch {
     return null;
   }
+}
+
+export function drawCustomPrefabGhost(
+  ctx: CanvasRenderingContext2D,
+  prefabId: string,
+  dx: number,
+  anchorY: number,
+): boolean {
+  const prefab = loadCustomPrefabs().find((p) => p.id === prefabId);
+  if (!prefab) return false;
+  ctx.save();
+  ctx.globalAlpha = 0.58;
+  for (const item of prefab.items) {
+    const rx = Math.max(0, Math.round(dx + item.dx));
+    const ry = Math.round(anchorY + item.dy);
+    ctx.fillStyle = item.color;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.fillRect(rx, ry, item.w, item.h);
+    ctx.strokeRect(rx, ry, item.w, item.h);
+  }
+  ctx.restore();
+  return true;
 }
 
 export interface PrefabSectionRenderOptions {

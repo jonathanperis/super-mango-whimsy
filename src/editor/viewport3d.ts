@@ -251,8 +251,10 @@ export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignature
     bouncepads_small: level.bouncepads_small,
     bouncepads_medium: level.bouncepads_medium,
     bouncepads_high: level.bouncepads_high,
-    vines: level.vines,
-    ropes: level.ropes,
+    wires: level.wires ?? [],
+    clear_condition: level.clear_condition ?? 'reach_goal',
+    par_time: level.par_time,
+    initial_hearts: level.initial_hearts,
     player_start_x: level.player_start_x,
     player_start_y: level.player_start_y,
     last_star: level.last_star ?? null,
@@ -272,6 +274,8 @@ export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignature
     tracks: level.tracks ?? [],
     sensors: level.sensors ?? [],
     zones: level.zones ?? [],
+    vines: level.vines,
+    ropes: level.ropes,
     ladders: level.ladders,
     props: level.props ?? [],
     physics: level.physics ?? null,
@@ -499,6 +503,7 @@ export class StudioViewport3D {
 
   // Loop & size tracking
   private _rafId = 0;
+  private _playtestSeq = 0;
   private _lastTs = 0;
   private _elapsed = 0;
   private _accumulator = 0;
@@ -631,6 +636,10 @@ export class StudioViewport3D {
     window.addEventListener('resize', this._onWindowResize);
     window.addEventListener('keydown', this._onWindowKeyDown);
     window.addEventListener('keyup', this._onWindowKeyUp);
+    window.addEventListener('blur', this._onWindowBlur);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
     this._canvas.addEventListener('pointerdown', this._onPointerDown);
     this._canvas.addEventListener('pointerleave', this._onPointerLeave);
     this._canvas.addEventListener('contextmenu', this._onContextMenu);
@@ -648,6 +657,10 @@ export class StudioViewport3D {
     window.removeEventListener('resize', this._onWindowResize);
     window.removeEventListener('keydown', this._onWindowKeyDown);
     window.removeEventListener('keyup', this._onWindowKeyUp);
+    window.removeEventListener('blur', this._onWindowBlur);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
     this._canvas.removeEventListener('pointerdown', this._onPointerDown);
     this._canvas.removeEventListener('pointerleave', this._onPointerLeave);
     this._canvas.removeEventListener('contextmenu', this._onContextMenu);
@@ -854,7 +867,7 @@ export class StudioViewport3D {
 
   clearDragVisualOffset(): void {
     this._visualDragActive = false;
-    this._entities?.clearEntityVisualOffsets();
+    this._entities?.clearEntityVisualOffsets?.();
     if (this._playerDragOriginal && this._player?.root) {
       this._player.root.position.copy(this._playerDragOriginal);
     }
@@ -886,6 +899,7 @@ export class StudioViewport3D {
       this._gizmos?.setSelectionBox(null);
       this._gizmos?.setHandles([], null);
       this._gizmos?.setBrushGhost(null);
+      this._gizmos?.setSignalArcs([]);
       this._updateReticleVisual(null);
     }
     this._updateCanvasCursor();
@@ -900,8 +914,15 @@ export class StudioViewport3D {
     this._directEditGridPx = Number.isFinite(gridPx) && gridPx > 0 ? gridPx : 0;
   }
 
-  getDirectEditHover(): { x: number; y: number } | null {
-    return this._directHoverHit ? { x: this._directHoverHit.x, y: this._directHoverHit.y } : null;
+  getDirectEditHover(): { x: number; y: number; rawX: number; rawY: number } | null {
+    return this._directHoverHit
+      ? {
+          x: this._directHoverHit.x,
+          y: this._directHoverHit.y,
+          rawX: this._directHoverHit.rawX,
+          rawY: this._directHoverHit.rawY,
+        }
+      : null;
   }
 
   private readonly _onContextMenu = (e: MouseEvent): void => {
@@ -1068,12 +1089,30 @@ export class StudioViewport3D {
       return;
     }
     if (!this._isPlaying) return;
-    if (e.code === 'Escape') {
-      e.preventDefault();
-      this.stopPlaytest();
-    } else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+    if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       this._retryPlaytest();
+    }
+  };
+
+  private readonly _onWindowBlur = (): void => {
+    this._spaceHeld = false;
+    this._directDragging = false;
+    this._directDragPointerId = -1;
+    this._directHoverCursor = null;
+    this.clearDragVisualOffset();
+    this._updateCanvasCursor();
+  };
+
+  private readonly _onVisibilityChange = (): void => {
+    if (this._disposed) return;
+    if (document.hidden) {
+      if (this._rafId) {
+        cancelAnimationFrame(this._rafId);
+        this._rafId = 0;
+      }
+    } else {
+      this._ensureRafLoop();
     }
   };
 
@@ -1473,12 +1512,11 @@ export class StudioViewport3D {
         },
         onLavaSear: () => {
           if (!this._isPlaying || this._playState.phase !== 'playing') return false;
+          this._playState.damageTaken += 1;
           this._cameraRig?.setShake(0.28, false);
           this._playState.hearts = Math.max(0, this._playState.hearts - 1);
-          if (this._playState.hearts <= 0) {
-            return true;
-          }
-          return false;
+          this._emitPlaytestStats(true);
+          return this._playState.hearts <= 0;
         },
         onFellInGap: () => {
           if (!this._isPlaying || this._playState.phase !== 'playing') return;
@@ -1937,8 +1975,9 @@ export class StudioViewport3D {
         .map((gx) => (gx + 16) / TILE_SIZE);
 
       diorama.invalidateSceneCache?.();
-      if (nextLevel.defaultLighting && nextLevel.defaultLighting !== this._lightingPreset) {
-        this._lightingPreset = nextLevel.defaultLighting;
+      const targetPreset: LightingPreset = nextLevel.defaultLighting ?? 'sunny';
+      if (targetPreset !== this._lightingPreset) {
+        this._lightingPreset = targetPreset;
         diorama.setLightingPreset(this._lightingPreset);
       }
 
@@ -1946,7 +1985,9 @@ export class StudioViewport3D {
       player.physicsWorld = nextPhysics;
 
       try {
-        entities.buildLevel(nextLevel);
+        this.clearDragVisualOffset();
+    this._diorama?.renderer?.renderLists?.dispose?.();
+    entities.buildLevel(nextLevel);
         diorama.applyAtmosphereOverrides?.(
           nextLevel.atmosphere,
           getBiomeTheme(resolveLevelBiomeId(nextLevel)).strata,
@@ -2267,6 +2308,8 @@ export class StudioViewport3D {
       return;
     }
 
+    this.clearDragVisualOffset();
+    this._diorama?.renderer?.renderLists?.dispose?.();
     entities.buildLevel(nextLevel);
     diorama.applyAtmosphereOverrides?.(
       nextLevel.atmosphere,
@@ -2300,8 +2343,9 @@ export class StudioViewport3D {
     this._activeStageKey = computeStageBestClearKey(snapshot);
 
     if (!this._isReady || this._isPlaying || this._isContextLost()) {
-      if (snapshot.defaultLighting && snapshot.defaultLighting !== this._lightingPreset) {
-        this.setLightingPreset(snapshot.defaultLighting);
+      const targetPreset: LightingPreset = snapshot.defaultLighting ?? 'sunny';
+      if (targetPreset !== this._lightingPreset) {
+        this.setLightingPreset(targetPreset);
       }
       return;
     }
@@ -2327,8 +2371,9 @@ export class StudioViewport3D {
       }
     }
 
-    if (snapshot.defaultLighting && snapshot.defaultLighting !== this._lightingPreset) {
-      this.setLightingPreset(snapshot.defaultLighting);
+    const targetPreset: LightingPreset = snapshot.defaultLighting ?? 'sunny';
+    if (targetPreset !== this._lightingPreset) {
+      this.setLightingPreset(targetPreset);
     }
 
     if (this._syncTimer !== null) {
@@ -2641,7 +2686,13 @@ export class StudioViewport3D {
   }
 
   async startPlaytest(level: LevelData, startPos?: { x: number; y: number }): Promise<void> {
+    const seq = ++this._playtestSeq;
+    if (this._syncTimer !== null) {
+      clearTimeout(this._syncTimer);
+      this._syncTimer = null;
+    }
     await this._initPromise;
+    if (seq !== this._playtestSeq) return;
     if (this._disposed || !this._isReady || this._isContextLost()) {
       throw new Error(
         this._isContextLost()
@@ -2651,7 +2702,7 @@ export class StudioViewport3D {
     }
 
     await this._ensureLatestLevelBuilt(level);
-    if (this._disposed || this._isContextLost()) return;
+    if (seq !== this._playtestSeq || this._disposed || this._isContextLost()) return;
     this._activeStageKey = computeStageBestClearKey(level);
 
     const entities = this._entities;
@@ -2682,6 +2733,7 @@ export class StudioViewport3D {
     this._gizmos?.setSelectionBox(null);
     this._gizmos?.setHandles([], null);
     this._gizmos?.setBrushGhost(null);
+    this._gizmos?.setSignalArcs([]);
     this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
     this._resetPlaytestRuntimeState(true);
@@ -2729,10 +2781,11 @@ export class StudioViewport3D {
   private _resetPlaytestRuntimeState(resetLives = true): void {
     const lv = this._currentLevel;
     const perLife = Number(lv.score_per_life ?? 1000) || 1000;
+    const maxHearts = clamp(Math.round(Number(lv.initial_hearts ?? MAX_HEARTS) || MAX_HEARTS), 1, 10);
     this._playState = {
       phase: 'playing',
-      hearts: Number(lv.initial_hearts ?? 3) || 3,
-      maxHearts: MAX_HEARTS,
+      hearts: maxHearts,
+      maxHearts,
       lives: resetLives ? Number(lv.initial_lives ?? 3) || 3 : this._playState.lives,
       score: resetLives ? 0 : this._playState.score,
       scorePerLife: perLife,

@@ -754,6 +754,10 @@ export function appendSegmentToLevel(
   pushList(next.wonder_buds, seg.wonder_buds);
   pushList(next.wonder_coins, seg.wonder_coins);
   pushList(next.secret_stashes, seg.secret_stashes);
+  if (seg.zones && seg.zones.length > 0) {
+    next.zones = Array.isArray(next.zones) ? [...next.zones] : [];
+    pushList(next.zones, seg.zones);
+  }
 
   // 4. Only append fish/faster_fish/blue_flames/fire_flames bound to real floor_gaps
   const filterFish = (items: readonly FishData[] | undefined, target: FishData[]) => {

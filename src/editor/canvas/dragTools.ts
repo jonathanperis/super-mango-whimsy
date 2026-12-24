@@ -306,7 +306,7 @@ export function applyPlaceCreateDrag(
     const dy = Math.abs(sy - drag.startY);
     const x0 = Math.max(0, Math.min(drag.startX, sx));
     const y0 = Math.round(clampVal(Math.min(drag.startY, sy), 24, FLOOR_Y - 32));
-    const layout = dy > dx * 1.6 && dx < RAIL_TILE_W * 1.5 ? 'VERT' : dx > dy * 1.6 && dy < RAIL_TILE_H * 1.5 ? 'HORIZ' : 'BOX';
+    const layout = dy > dx * 1.6 && dx < RAIL_TILE_W * 1.5 ? 'VERT' : dx > dy * 1.6 && dy < RAIL_TILE_H * 1.5 ? 'HORIZ' : 'RECT';
     const w = layout === 'VERT' ? 1 : clampVal(Math.round(dx / RAIL_TILE_W), 2, 32);
     const h = layout === 'HORIZ' ? 1 : clampVal(Math.round(dy / RAIL_TILE_H), 2, 20);
     store.resizeEntity(drag.ref, { layout, x: Math.round(x0), y: y0, w, h });
@@ -434,8 +434,15 @@ export function applyHandleDrag(
     if (handle === 'resize_e') {
       nextCount = clampVal(Math.round((world.x - initX) / BRIDGE_TILE_W), 2, 24);
     } else if (handle === 'resize_w') {
-      nextCount = clampVal(Math.round((rightEdge - world.x) / BRIDGE_TILE_W), 2, 24);
-      nextX = Math.max(0, rightEdge - nextCount * BRIDGE_TILE_W);
+      const candCount = clampVal(Math.round((rightEdge - world.x) / BRIDGE_TILE_W), 2, 24);
+      const candX = rightEdge - candCount * BRIDGE_TILE_W;
+      if (candX >= 0) {
+        nextCount = candCount;
+        nextX = candX;
+      } else {
+        nextX = 0;
+        nextCount = clampVal(Math.round(rightEdge / BRIDGE_TILE_W), 2, 24);
+      }
     }
     store.resizeEntity(ref, { x: nextX, brick_count: nextCount });
     drag.badgeText = `${nextCount} Planks (${nextCount * BRIDGE_TILE_W}px)`;
@@ -474,8 +481,15 @@ export function applyHandleDrag(
     if (handle === 'resize_e') {
       nextCount = clampVal(Math.round((world.x - initialBounds.x) / pieceW), minCount, 24);
     } else if (handle === 'resize_w') {
-      nextCount = clampVal(Math.round((rightEdge - world.x) / pieceW), minCount, 24);
-      nextX = Math.max(0, rightEdge - nextCount * pieceW);
+      const candCount = clampVal(Math.round((rightEdge - world.x) / pieceW), minCount, 24);
+      const candX = rightEdge - candCount * pieceW;
+      if (candX >= 0) {
+        nextCount = candCount;
+        nextX = candX;
+      } else {
+        nextX = 0;
+        nextCount = clampVal(Math.round(rightEdge / pieceW), minCount, 24);
+      }
     }
     const patch: Record<string, unknown> = { tile_count: nextCount };
     if (handle === 'resize_w') patch.x = nextX;
@@ -502,8 +516,15 @@ export function applyHandleDrag(
       nextW = clampVal(Math.round((world.x - initX) / RAIL_TILE_W), 2, 32);
     }
     if (handle === 'resize_w' || handle === 'resize_nw' || handle === 'resize_sw') {
-      nextW = clampVal(Math.round((rightEdge - world.x) / RAIL_TILE_W), 2, 32);
-      nextX = Math.max(0, rightEdge - nextW * RAIL_TILE_W);
+      const candW = clampVal(Math.round((rightEdge - world.x) / RAIL_TILE_W), 2, 32);
+      const candX = rightEdge - candW * RAIL_TILE_W;
+      if (candX >= 0) {
+        nextW = candW;
+        nextX = candX;
+      } else {
+        nextX = 0;
+        nextW = clampVal(Math.round(rightEdge / RAIL_TILE_W), 2, 32);
+      }
     }
     if (handle === 'resize_s' || handle === 'resize_se' || handle === 'resize_sw') {
       nextH = clampVal(Math.round((world.y - initY) / RAIL_TILE_H), 2, 20);

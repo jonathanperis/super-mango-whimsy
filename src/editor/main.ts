@@ -30,6 +30,7 @@ import {
   saveAutosaveDraft,
   saveStageToLibrary,
   setStageWorkshopFileId,
+  wasLastLibrarySaveOk,
   type ExportTypeScriptOptions,
   type SavedStageEntry,
 } from '../level/codec';
@@ -48,6 +49,7 @@ import {
 import {
   buildPackPlayUrl,
   decodePackShareCode,
+  importPackFromJson,
   loadPackFromLibrary,
   normalizeCoursePack,
   savePackToLibrary,
@@ -110,6 +112,8 @@ import { renderShareCardPngBlob } from './shareCard';
 import { GamepadStudioController } from './gamepadStudio';
 import {
   EditorStore,
+  ensureEntityUid,
+  findEntityRefByUid,
   getEntityBoundsPx,
   getEntityData,
   getEntityLayer,
@@ -529,12 +533,17 @@ async function bootStudio(): Promise<void> {
 
   const params = new URLSearchParams(window.location.search);
   const viewParam = (params.get('view') || '').trim().toLowerCase();
+  const bootLayoutPrefs = loadStudioLayoutPrefs(getPlatformBridge());
   const initialViewMode: StudioViewMode =
     viewParam === '2d' || viewParam === 'split' || viewParam === '3d'
       ? viewParam
-      : window.innerWidth >= 1120
-        ? 'split'
-        : '2d';
+      : bootLayoutPrefs.viewMode === '2d' ||
+          bootLayoutPrefs.viewMode === 'split' ||
+          bootLayoutPrefs.viewMode === '3d'
+        ? bootLayoutPrefs.viewMode
+        : window.innerWidth >= 1120
+          ? 'split'
+          : '2d';
 
   const {
     level: initialLevel,
@@ -739,8 +748,10 @@ async function bootStudio(): Promise<void> {
     if (wasVerified) {
       verifiedLevelSnapshotJson = lastSyncedLevelJson;
     }
-    if (!store.isCreatorLocked && !disposed) {
-      saveAutosaveDraft(store.level);
+    if (!store.isCreatorLocked && !disposed && !packRunner.isActive() && !endlessRunner.isActive()) {
+      if (!saveAutosaveDraft(store.level)) {
+        chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+      }
     }
     return { seal: sealed.seal, editKey: sealed.editKey };
   };
@@ -768,6 +779,12 @@ async function bootStudio(): Promise<void> {
       thumbnailDataUrl: thumb,
       sealCreator: true,
     });
+    if (!wasLastLibrarySaveOk()) {
+      store.dirty = true;
+      syncDocumentTitle();
+      chrome.setSavedToast('Storage full — could not save locally', 'warn');
+      return null;
+    }
     currentSavedEntryId = entry.id;
     store.dirty = false;
     recordStudioSave(store.level);
@@ -921,15 +938,6 @@ async function bootStudio(): Promise<void> {
     chrome.setFullscreenPlay(next);
     viewport3d.syncSize(true);
     const bridge = getPlatformBridge();
-  const savedLayout = loadStudioLayoutPrefs(bridge);
-  chrome.setSplitRatio(savedLayout.splitRatio);
-  chrome.setRulersVisible(savedLayout.showRulers);
-  canvas2d.setRulersVisible(savedLayout.showRulers);
-  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
-  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
-  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
-    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
-  }
     if (bridge.isDesktop) {
       void bridge.toggleFullscreen(next);
     }
@@ -938,9 +946,11 @@ async function bootStudio(): Promise<void> {
   const packRunner = new CoursePackRunner();
   const endlessRunner = new EndlessWorkshopRunner();
   let preEndlessEditorLevel: LevelData | null = null;
+  let preEndlessEditorDirty = false;
   let lastEndlessPool: EndlessStageEntry[] = [];
   const verifiedPackSignatures = new Set<string>();
   let prePackEditorLevel: LevelData | null = null;
+  let prePackEditorDirty = false;
   let packAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
   const clearPackAdvanceTimer = (): void => {
     if (packAdvanceTimer !== null) {
@@ -954,12 +964,15 @@ async function bootStudio(): Promise<void> {
     chrome.setEndlessRunnerState(null);
     if (wasActive && restoreEditor && preEndlessEditorLevel) {
       const prev = preEndlessEditorLevel;
+      const prevDirty = preEndlessEditorDirty;
       preEndlessEditorLevel = null;
+      preEndlessEditorDirty = false;
       withSilentAutoAudio(() => {
-        store.setLevel(prev, { resetHistory: false, markDirty: false });
+        store.setLevel(prev, { resetHistory: false, markDirty: prevDirty });
       });
     } else if (wasActive) {
       preEndlessEditorLevel = null;
+      preEndlessEditorDirty = false;
     }
   };
   const startEndlessEntryPlay = (entry: EndlessStageEntry): void => {
@@ -983,6 +996,7 @@ async function bootStudio(): Promise<void> {
     if (packRunner.isActive()) exitPackRun(false);
     if (!preEndlessEditorLevel) {
       preEndlessEditorLevel = cloneLevelData(store.level);
+      preEndlessEditorDirty = store.dirty;
     }
     if (!reusePool || lastEndlessPool.length === 0) {
       chrome.setSavedToast('Loading Endless Workshop queue...');
@@ -1004,12 +1018,15 @@ async function bootStudio(): Promise<void> {
     chrome.setPackRunnerState(null);
     if (wasActive && restoreEditor && prePackEditorLevel) {
       const prev = prePackEditorLevel;
+      const prevDirty = prePackEditorDirty;
       prePackEditorLevel = null;
+      prePackEditorDirty = false;
       withSilentAutoAudio(() => {
-        store.setLevel(prev, { resetHistory: false, markDirty: false });
+        store.setLevel(prev, { resetHistory: false, markDirty: prevDirty });
       });
     } else if (wasActive) {
       prePackEditorLevel = null;
+      prePackEditorDirty = false;
     }
   };
   const startPackStagePlay = (stage: LevelData): void => {
@@ -1028,15 +1045,6 @@ async function bootStudio(): Promise<void> {
     if (!chrome.isFullscreenPlay()) {
       chrome.setFullscreenPlay(true);
       const bridge = getPlatformBridge();
-  const savedLayout = loadStudioLayoutPrefs(bridge);
-  chrome.setSplitRatio(savedLayout.splitRatio);
-  chrome.setRulersVisible(savedLayout.showRulers);
-  canvas2d.setRulersVisible(savedLayout.showRulers);
-  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
-  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
-  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
-    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
-  }
       if (bridge.isDesktop) void bridge.toggleFullscreen(true);
     }
     void startPlaytest();
@@ -1045,6 +1053,7 @@ async function bootStudio(): Promise<void> {
     clearPackAdvanceTimer();
     if (!prePackEditorLevel) {
       prePackEditorLevel = cloneLevelData(store.level);
+      prePackEditorDirty = store.dirty;
     }
     const norm = normalizeCoursePack(pack);
     packRunner.start(norm);
@@ -1091,15 +1100,6 @@ async function bootStudio(): Promise<void> {
     if (wasFs) {
       chrome.setFullscreenPlay(false);
       const bridge = getPlatformBridge();
-  const savedLayout = loadStudioLayoutPrefs(bridge);
-  chrome.setSplitRatio(savedLayout.splitRatio);
-  chrome.setRulersVisible(savedLayout.showRulers);
-  canvas2d.setRulersVisible(savedLayout.showRulers);
-  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
-  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
-  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
-    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
-  }
       if (bridge.isDesktop) {
         void bridge.toggleFullscreen(false);
       }
@@ -1132,6 +1132,9 @@ async function bootStudio(): Promise<void> {
     onViewModeChange: (mode) => {
       if (chrome.getViewMode() !== mode) {
         chrome.setViewMode(mode);
+      }
+      if (!viewport3d.isPlaying()) {
+        saveStudioLayoutPrefs({ viewMode: mode });
       }
       requestAnimationFrame(() => {
         viewport3d?.syncSize(true);
@@ -1232,15 +1235,6 @@ async function bootStudio(): Promise<void> {
       ensureCreatorSealInPlace();
       const json = exportLevelAsJson(store.level);
       const bridge = getPlatformBridge();
-  const savedLayout = loadStudioLayoutPrefs(bridge);
-  chrome.setSplitRatio(savedLayout.splitRatio);
-  chrome.setRulersVisible(savedLayout.showRulers);
-  canvas2d.setRulersVisible(savedLayout.showRulers);
-  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
-  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
-  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
-    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
-  }
       if (bridge.isDesktop) {
         const filename = `${slugifyFilename(store.level.name)}.smwlevel`;
         void bridge.exportProjectFile(filename, json).then((ok) => {
@@ -1358,15 +1352,6 @@ async function bootStudio(): Promise<void> {
       const blob = await createShareCardPngBlob(opts);
       const filename = `${slugifyFilename(store.level.name)}-share-card.png`;
       const bridge = getPlatformBridge();
-  const savedLayout = loadStudioLayoutPrefs(bridge);
-  chrome.setSplitRatio(savedLayout.splitRatio);
-  chrome.setRulersVisible(savedLayout.showRulers);
-  canvas2d.setRulersVisible(savedLayout.showRulers);
-  chrome.setDirectEdit3d(savedLayout.direct3dEdit);
-  viewport3d.setDirectEditEnabled(savedLayout.direct3dEdit);
-  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
-    chrome.setDrawerState(savedLayout.leftCollapsed, savedLayout.rightCollapsed);
-  }
       if (bridge.isDesktop) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const ok = await bridge.exportProjectFile(filename, bytes);
@@ -1911,8 +1896,8 @@ async function bootStudio(): Promise<void> {
         }
         if (directPlaceDrag.sized) {
           sync3dSelectionGizmos();
-          return;
         }
+        return;
       }
       // Zero-latency 60fps mesh translation (reconciles store/physics on pointer-up!)
       const totalDx = hit.x - directDragStart.x;
@@ -1923,7 +1908,7 @@ async function bootStudio(): Promise<void> {
     },
     onDirectEditUp: () => {
       if (!directDragMode) return;
-      if (directDragMode === 'move' || (directDragMode === 'place' && !directPlaceDrag?.sized)) {
+      if (directDragMode === 'move') {
         viewport3d.clearDragVisualOffset();
         if (directDragAccum.dx !== 0 || directDragAccum.dy !== 0) {
           store.moveSelection(directDragAccum.dx, directDragAccum.dy, false);
@@ -2069,6 +2054,7 @@ async function bootStudio(): Promise<void> {
   }
 
   // Subscribe to store updates -> sync 3D viewport, document title, tactile SFX & debounced autosave
+  let lastLevelVersion = store.levelVersion;
   const unsubscribeStore = store.subscribe((s) => {
     syncDocumentTitle();
     syncStudioPresence(viewport3d.isPlaying());
@@ -2078,6 +2064,10 @@ async function bootStudio(): Promise<void> {
       sync3dSelectionGizmos();
     }
 
+    if (s.levelVersion === lastLevelVersion && !suppressSealViewportSync) {
+      return;
+    }
+    lastLevelVersion = s.levelVersion;
     const nextJson = JSON.stringify(s.level);
     if (suppressSealViewportSync) {
       lastSyncedLevelJson = nextJson;
@@ -2117,11 +2107,13 @@ async function bootStudio(): Promise<void> {
       viewport3d.syncLevel(s.level);
 
       cancelPendingAutosave();
-      if (!s.isCreatorLocked) {
+      if (!s.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
         autosaveTimer = setTimeout(() => {
           autosaveTimer = null;
-          if (!disposed && !store.isCreatorLocked) {
-            saveAutosaveDraft(store.level);
+          if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+            if (!saveAutosaveDraft(store.level)) {
+              chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+            }
           }
         }, 450);
       }
@@ -2287,7 +2279,7 @@ async function bootStudio(): Promise<void> {
       const hover2d = canvas2d.getHoverRef();
       const hover3d = viewport3d.getDirectEditHover();
       const candidate =
-        hover2d ?? (hover3d ? canvas2d.hitTestAtWorld(hover3d.x, hover3d.y) : null) ?? store.selection[0] ?? null;
+        hover2d ?? (hover3d ? canvas2d.hitTestAtWorld(hover3d.rawX, hover3d.rawY) : null) ?? store.selection[0] ?? null;
       if (sampleEyedropperAt(candidate)) {
         e.preventDefault();
       }
@@ -2342,6 +2334,23 @@ async function bootStudio(): Promise<void> {
     void file
       .text()
       .then((raw) => {
+        const maybePack = (() => {
+          if (lowerName.endsWith('.smwpack')) return true;
+          try {
+            const p = JSON.parse(raw) as unknown;
+            return Boolean(p && typeof p === 'object' && Array.isArray((p as { stages?: unknown }).stages));
+          } catch {
+            return false;
+          }
+        })();
+        if (maybePack) {
+          const pack = importPackFromJson(raw);
+          savePackToLibrary(pack);
+          chrome.seedDraftPack(pack);
+          chrome.openModal('library');
+          chrome.setSavedToast(`Imported pack "${pack.name}" (${pack.stages.length} stages)`, 'ok');
+          return;
+        }
         const imported = importLevelFromJson(raw);
         importDecodedLevel(imported, null, 'Imported');
       })
@@ -2402,7 +2411,11 @@ async function bootStudio(): Promise<void> {
   if (bridge.isDesktop) {
     void bridge.getUserProfile().then((profile) => {
       if (profile?.displayName && !store.level.creatorName && !store.isCreatorLocked) {
-        store.applyCreatorSealMetadata(store.level.creatorSeal ?? '', profile.displayName);
+        if (store.level.creatorSeal) {
+          store.applyCreatorSealMetadata(store.level.creatorSeal, profile.displayName);
+        } else {
+          store.updateLevelMeta({ creatorName: profile.displayName });
+        }
       }
     });
     const lobbyParam = (params.get('lobby') || '').trim();
@@ -2412,7 +2425,7 @@ async function bootStudio(): Promise<void> {
   }
 
   let gamepadPlaceDrag: PlaceDragContext | null = null;
-  let gamepadWireOrigin: EntityRef | null = null;
+  let gamepadWireOriginUid: string | null = null;
   const WIRE_SOURCE_SET = new Set<EntityKind>(['p_switch', 'key', 'sensor_zone']);
 
   const gamepadStudio = new GamepadStudioController(
@@ -2518,20 +2531,24 @@ async function bootStudio(): Promise<void> {
         if (store.isCreatorLocked) return;
         const cur = canvas2d.getGamepadCursor();
         const hit = canvas2d.hitTestAtWorld(cur.x, cur.y);
-        if (!gamepadWireOrigin) {
+        if (!gamepadWireOriginUid) {
           if (hit && WIRE_SOURCE_SET.has(hit.kind)) {
-            gamepadWireOrigin = hit;
-            chrome.setSavedToast('Wire Source Armed - Press L3 on Target');
+            const uid = ensureEntityUid(store.level, hit);
+            if (uid) {
+              gamepadWireOriginUid = uid;
+              chrome.setSavedToast('Wire Source Armed - Press L3 on Target');
+            }
           } else {
             chrome.setSavedToast('Move cursor over P-Switch / Key / Sensor for L3 Wire');
           }
           return;
         }
-        if (hit) {
-          const w = store.connectWire(gamepadWireOrigin, hit, 'toggle');
+        const originRef = findEntityRefByUid(store.level, gamepadWireOriginUid);
+        if (originRef && hit) {
+          const w = store.connectWire(originRef, hit, 'toggle');
           chrome.setSavedToast(w ? 'Connected Signal Wire' : 'Wire cancelled', w ? 'ok' : 'default');
         }
-        gamepadWireOrigin = null;
+        gamepadWireOriginUid = null;
       },
       addTrackNodeAtCursor: () => {
         if (store.isCreatorLocked) return;

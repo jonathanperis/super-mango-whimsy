@@ -19,7 +19,7 @@ describe('Milestone 3: 3-Tier Incremental 3D Sync', () => {
     const base = createBlankLevel({ id: 'sync_test', name: 'Base Stage', biome: 'sunpetal_meadow' });
     const baseSig = computeLevelSyncSignatures(base);
 
-    // Pure metadata / rule edits -> zero rebuilds
+    // Pure metadata edits -> zero rebuilds
     expect(
       classifySyncTier(
         baseSig,
@@ -27,14 +27,20 @@ describe('Milestone 3: 3-Tier Incremental 3D Sync', () => {
           ...base,
           name: 'Renamed',
           description: 'New desc',
-          clear_condition: 'no_damage',
           creatorSeal: 'abc123',
           creatorName: 'Chef',
-          par_time: 99,
           difficulty: 5,
         }),
       ),
     ).toBe('none');
+
+    // Rule / playtest metadata -> entity-only rebuild (updates clear conditions, par, hearts)
+    expect(
+      classifySyncTier(baseSig, computeLevelSyncSignatures({ ...base, clear_condition: 'no_damage' })),
+    ).toBe('entities');
+    expect(
+      classifySyncTier(baseSig, computeLevelSyncSignatures({ ...base, par_time: 99 })),
+    ).toBe('entities');
 
     // Tier 1: lighting / atmosphere -> uniform-only
     expect(

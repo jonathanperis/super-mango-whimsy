@@ -74,6 +74,9 @@ function projectRect(
 export class PhysicsDebugOverlay {
   readonly canvas: HTMLCanvasElement;
   private readonly _ctx: CanvasRenderingContext2D | null;
+  private _cssW = 0;
+  private _cssH = 0;
+  private _resizeObserver: ResizeObserver | null = null;
   private _enabled = false;
 
   constructor(host: HTMLElement) {
@@ -101,12 +104,24 @@ export class PhysicsDebugOverlay {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
+  private _syncCachedSize(): void {
+    this._cssW = Math.max(1, this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 640);
+    this._cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 360);
+  }
+
   render(camera: THREE.Camera, snap: PhysicsDebugFrameSnapshot): void {
     if (!this._enabled) return;
     const ctx = this._ctx;
     if (!ctx) return;
-    const cssW = Math.max(1, this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 640);
-    const cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 360);
+    if (this._cssW <= 0 || this._cssH <= 0) {
+      this._syncCachedSize();
+      if (!this._resizeObserver && typeof ResizeObserver === 'function') {
+        this._resizeObserver = new ResizeObserver(() => this._syncCachedSize());
+        this._resizeObserver.observe(this.canvas);
+      }
+    }
+    const cssW = this._cssW;
+    const cssH = this._cssH;
     const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
@@ -215,6 +230,8 @@ export class PhysicsDebugOverlay {
   }
 
   dispose(): void {
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
     this.canvas.remove();
   }
 }
