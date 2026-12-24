@@ -1,6 +1,8 @@
 /**
- * Zero-backend Cryptographic Creator Seal & Local Creator Vault (`smw_creator_vault_v1`).
+ * Zero-backend client-side UX Creator Edit-Lock & Local Creator Vault (`smw_creator_vault_v1`).
  *
+ * NOTE: `creatorSeal` proves possession of the creator's editKey to unlock Studio editing;
+ * it is a client-side UX lock, NOT a content-bound cryptographic signature over stage geometry.
  * Uses a pure synchronous FIPS 180-4 SHA-256 implementation so sealing and key verification
  * work identically across Bun/Node tests, localhost HTTP, and HTTPS browsers without requiring
  * `crypto.subtle` or a server.
@@ -154,7 +156,7 @@ function readVault(): CreatorVault {
   const raw = loadJsonStorage<unknown>(CREATOR_VAULT_STORAGE_KEY, null);
   const vault: CreatorVault = {
     version: 1,
-    keysBySeal: {},
+    keysBySeal: Object.create(null) as Record<string, string>,
   };
   if (!isPlainObject(raw)) {
     return vault;
@@ -188,14 +190,11 @@ function writeVault(vault: CreatorVault): void {
  * Generate a fresh 160-bit creator edit key (`smwk_` + 27-char base64url).
  */
 export function generateCreatorKey(): string {
-  const bytes = new Uint8Array(20);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('Secure random generator (crypto.getRandomValues) is unavailable.');
   }
+  const bytes = new Uint8Array(20);
+  globalThis.crypto.getRandomValues(bytes);
   return `smwk_${bytesToBase64Url(bytes)}`;
 }
 

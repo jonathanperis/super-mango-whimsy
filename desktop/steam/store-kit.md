@@ -75,6 +75,7 @@ Enter these exact API names inside **Steamworks -> Stats & Achievements -> Achie
 - `#Status_Playing` -> `Playing {#phase_code} - {#stage_name}`
 - `#Status_Building` -> `Building in {#biome_name}`
 - `#Status_Playtesting` -> `Playtesting in {#biome_name}`
+- `#Status_Endless` -> `Endless Challenge · Streak {#streak} in {#biome_name}`
 
 ## 6. Steam Deck Verified Hardware Checklist
 

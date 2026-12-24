@@ -1390,8 +1390,13 @@ async function bootStudio(): Promise<void> {
       const url = activeLoadedPack
         ? await buildPackPlayUrl(activeLoadedPack)
         : await buildPlayShareUrl(store.level);
-      const opened = typeof window !== 'undefined' ? window.open(url, '_blank', 'noopener') : null;
-      if (!opened && typeof window !== 'undefined') {
+      if (typeof window === 'undefined') return;
+      if (getPlatformBridge().isDesktop) {
+        window.location.assign(url);
+        return;
+      }
+      const opened = window.open(url, '_blank', 'noopener');
+      if (!opened) {
         window.location.assign(url);
       }
     },

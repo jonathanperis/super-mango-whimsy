@@ -9,14 +9,9 @@ import type { CoursePack } from '../../level/packCodec';
 import type { LevelData } from '../../level/types';
 import type { EditorStore } from '../state';
 import type { StudioHostActions, StudioModalKind } from '../chrome';
+import { escapeHtml } from '../../core/htmlEscape';
 
-export function escapeModalHtml(raw: string): string {
-  return String(raw)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+export const escapeModalHtml: (raw: unknown) => string = escapeHtml;
 
 export async function copyModalTextSafe(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {

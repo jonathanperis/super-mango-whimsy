@@ -195,7 +195,7 @@ function notFoundPreviewFallbackPlugin(): Plugin {
 function steamPrunePlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist-steam';
-  const MAX_STEAM_BYTES = Number.POSITIVE_INFINITY;
+  const MAX_STEAM_BYTES = 8_388_608;
   return {
     name: 'super-mango-steam-prune',
     apply: 'build',
@@ -206,8 +206,10 @@ function steamPrunePlugin(): Plugin {
     transformIndexHtml(html) {
       const cleaned = html
         .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
+        .replace(/[ \t]*<link\s+rel="canonical"[^>]*\/?>\r?\n?/gi, '')
         .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
         .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
+        .replace(/[ \t]*<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\r?\n?/gi, '')
         .replace(
           /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
           '',

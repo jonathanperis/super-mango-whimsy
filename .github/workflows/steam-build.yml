@@ -20,15 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
@@ -63,26 +63,44 @@ jobs:
       - name: Package Linux unpacked build
         run: npm --prefix desktop run pack:linux
 
+      - name: Verify Linux package hygiene
+        shell: bash
+        run: |
+          UNPACKED="desktop/release/linux-unpacked/resources/app.asar.unpacked"
+          if find "$UNPACKED" -name 'steam_appid.txt' | grep -q .; then
+            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
+            exit 1
+          fi
+          SW_DIST="$UNPACKED/node_modules/steamworks.js/dist"
+          if [ -d "$SW_DIST/win64" ] || [ -d "$SW_DIST/osx" ]; then
+            echo "ERROR: foreign OS steamworks.js binaries were not pruned"
+            exit 1
+          fi
+          test -x desktop/release/linux-unpacked/super-mango-whimsy-studio-desktop
+
+      - name: Archive Linux build (preserve POSIX permissions & symlinks)
+        run: tar -C desktop/release -czf desktop/release/steam-linux-unpacked.tar.gz linux-unpacked
+
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: steam-linux-unpacked
-          path: desktop/release/linux-unpacked/
+          path: desktop/release/steam-linux-unpacked.tar.gz
           retention-days: 7
 
   build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
@@ -92,14 +110,29 @@ jobs:
       - name: Install desktop dependencies
         run: npm --prefix desktop ci
 
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit tests
+        run: bun test --timeout 15000
+
       - name: Build lean Steam web payload
         run: bun run build:steam
+
+      - name: Enforce dist-steam size budget (< 8.0 MB)
+        shell: pwsh
+        run: |
+          $bytes = (Get-ChildItem -Recurse -File dist-steam | Measure-Object -Property Length -Sum).Sum
+          Write-Host "dist-steam bytes=$bytes"
+          if ($bytes -ge 8388608) {
+            throw "ERROR: dist-steam exceeds 8.0 MB budget ($bytes bytes)"
+          }
 
       - name: Package Windows unpacked build
         run: npm --prefix desktop run pack:win
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked/
@@ -107,43 +140,57 @@ jobs:
 
   steam-upload:
     runs-on: ubuntu-latest
+    environment: steam-release
     needs: [build-linux, build-windows]
     if: (github.event_name == 'workflow_dispatch' && inputs.upload_to_steam == true) || startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download Linux build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-linux-unpacked
-          path: desktop/release/linux-unpacked
+          path: desktop/release
+
+      - name: Extract Linux build preserving executable bits
+        shell: bash
+        run: |
+          tar -C desktop/release -xzpf desktop/release/steam-linux-unpacked.tar.gz
+          rm -f desktop/release/steam-linux-unpacked.tar.gz
+          if [ ! -x desktop/release/linux-unpacked/super-mango-whimsy-studio-desktop ]; then
+            echo "ERROR: Linux executable bit missing after extraction"
+            exit 1
+          fi
 
       - name: Download Windows build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked
 
-      - name: Verify Steam credentials secret
+      - name: Verify Steam credentials and production AppID
         env:
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
           STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+          STEAM_APP_ID: ${{ secrets.STEAM_APP_ID }}
         shell: bash
         run: |
-          if [ -z "$STEAM_CONFIG_VDF" ]; then
-            echo "Skipping SteamPipe upload: STEAM_CONFIG_VDF secret is not configured."
-            echo "UPLOAD_READY=false" >> "$GITHUB_ENV"
-          else
-            echo "UPLOAD_READY=true" >> "$GITHUB_ENV"
+          if [ -z "$STEAM_USERNAME" ] || [ -z "$STEAM_CONFIG_VDF" ] || [ -z "$STEAM_APP_ID" ]; then
+            echo "ERROR: STEAM_USERNAME, STEAM_CONFIG_VDF, and STEAM_APP_ID secrets are required for SteamPipe upload."
+            exit 1
+          fi
+          if [ "$STEAM_APP_ID" = "480" ] || ! [[ "$STEAM_APP_ID" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: STEAM_APP_ID must be a valid production numeric AppID (not 480)."
+            exit 1
           fi
 
       - name: Upload depots via SteamPipe
-        if: env.UPLOAD_READY == 'true'
-        uses: game-ci/steam-deploy@v3
+        uses: game-ci/steam-deploy@e7611639217c867b632617692cdfe82aab92e12e # v3
         with:
           username: ${{ secrets.STEAM_USERNAME }}
           configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
-          appId: ${{ secrets.STEAM_APP_ID || '480' }}
+          appId: ${{ secrets.STEAM_APP_ID }}
           buildDescription: "Super Mango Whimsy Studio (${{ github.ref_name }} · ${{ github.sha }})"
           rootPath: desktop/release
           depot1Path: win-unpacked

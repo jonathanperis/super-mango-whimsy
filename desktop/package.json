@@ -21,6 +21,11 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
+  "overrides": {
+    "tar": "^8.2.0",
+    "minimatch": "^11.0.22",
+    "semver": "^7.8.6"
+  },
   "build": {
     "appId": "dev.jonathanperis.supermangowhimsy.studio",
     "productName": "Super Mango Whimsy Studio",
@@ -28,8 +33,7 @@
     "asar": true,
     "asarUnpack": [
       "**/*.node",
-      "**/*steam_api*",
-      "**/steam_appid.txt"
+      "**/*steam_api*"
     ],
     "afterPack": "./scripts/prune-locales.cjs",
     "directories": {
@@ -37,7 +41,6 @@
     },
     "files": [
       "src/**/*",
-      "steam_appid.txt",
       "package.json"
     ],
     "extraResources": [

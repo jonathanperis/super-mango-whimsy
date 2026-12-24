@@ -5,6 +5,8 @@
  * Persisted via PlatformBridge under `smw_custom_prefabs_v1` (localStorage on
  * web, Steam Cloud on desktop).
  */
+import { escapeHtml } from '../core/htmlEscape';
+import { isPlainObject, PROTO_POLLUTION_KEYS, validateThumbnailDataUrl } from '../level/codecShared';
 import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData } from '../level/types';
 import { getPlatformBridge, type PlatformBridge } from '../platform/bridge';
@@ -38,14 +40,12 @@ export interface CustomPrefabEntry {
   items: CustomPrefabItem[];
 }
 
-function escapeXml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const HEX_ACCENT_RE = /^#[0-9a-fA-F]{3,8}$/;
+const MAX_CUSTOM_PREFABS = 64;
+const MAX_PREFAB_ITEMS = 128;
+const MAX_PREFAB_IMPORT_CHARS = 256 * 1024;
+const PREFAB_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const MAX_SANITIZE_DEPTH = 6;
 
 function safeIdSlug(name: string): string {
   const base = name
@@ -185,16 +185,98 @@ export function buildCustomPrefabFromSelection(
   };
 }
 
-function isValidCustomPrefab(x: unknown): x is CustomPrefabEntry {
-  if (!x || typeof x !== 'object') return false;
-  const o = x as Record<string, unknown>;
-  return (
-    typeof o.id === 'string' &&
-    o.id.length > 0 &&
-    typeof o.name === 'string' &&
-    Array.isArray(o.items) &&
-    o.items.length > 0
-  );
+function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof val === 'number' || (typeof val === 'string' && val.trim() !== '') ? Number(val) : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeDataValue(val: unknown, depth = 0): unknown {
+  if (depth > MAX_SANITIZE_DEPTH) return null;
+  if (val === null || typeof val === 'boolean') return val;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string') return val.slice(0, 200);
+  if (Array.isArray(val)) {
+    return val.slice(0, 64).map((el) => sanitizeDataValue(el, depth + 1));
+  }
+  if (isPlainObject(val)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (k === 'uid' || PROTO_POLLUTION_KEYS.has(k) || PROTO_POLLUTION_KEYS.has(k.toLowerCase())) {
+        continue;
+      }
+      out[k] = sanitizeDataValue(v, depth + 1);
+    }
+    return out;
+  }
+  return null;
+}
+
+function sanitizeCustomPrefabItem(raw: unknown): CustomPrefabItem | null {
+  if (!isPlainObject(raw)) return null;
+  const kindRaw = typeof raw.kind === 'string' ? raw.kind.trim() : '';
+  if (
+    !kindRaw ||
+    kindRaw === 'player_start' ||
+    kindRaw === 'last_star' ||
+    !Object.prototype.hasOwnProperty.call(ENTITY_CATALOG, kindRaw)
+  ) {
+    return null;
+  }
+  const kind = kindRaw as EntityKind;
+  const catalogSpec = ENTITY_CATALOG[kind];
+  const colorRaw = typeof raw.color === 'string' ? raw.color.trim() : '';
+  const color = HEX_ACCENT_RE.test(colorRaw) ? colorRaw : (catalogSpec?.accentColor ?? '#3ce6d2');
+  const dx = Math.round(clampFinite(raw.dx, -4000, 4000, 0));
+  const dy = Math.round(clampFinite(raw.dy, -4000, 4000, 0));
+  const w = Math.round(clampFinite(raw.w, 8, 2000, 16));
+  const h = Math.round(clampFinite(raw.h, 8, 2000, 16));
+  const data =
+    typeof raw.data === 'number'
+      ? (Number.isFinite(raw.data) ? raw.data : dx)
+      : isPlainObject(raw.data)
+        ? sanitizeDataValue(raw.data)
+        : {};
+  return { kind, dx, dy, w, h, color, data };
+}
+
+function sanitizeCustomPrefabEntry(
+  raw: unknown,
+  opts: { freshId?: boolean; forceGeneratedThumb?: boolean } = {},
+): CustomPrefabEntry | null {
+  if (!isPlainObject(raw)) return null;
+  const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const rawName = typeof raw.name === 'string' ? raw.name.trim().slice(0, 48) : '';
+  if (!rawName || !Array.isArray(raw.items) || raw.items.length === 0) return null;
+  if (!opts.freshId && (!rawId || !PREFAB_ID_RE.test(rawId) || PROTO_POLLUTION_KEYS.has(rawId.toLowerCase()))) {
+    return null;
+  }
+  const items: CustomPrefabItem[] = [];
+  for (let i = 0; i < raw.items.length && items.length < MAX_PREFAB_ITEMS; i++) {
+    const clean = sanitizeCustomPrefabItem(raw.items[i]);
+    if (clean) items.push(clean);
+  }
+  if (items.length === 0) return null;
+  const widthPx = Math.round(clampFinite(raw.widthPx, 16, 8000, 64));
+  const heightPx = Math.round(clampFinite(raw.heightPx, 16, 4000, 48));
+  const rawCreatedAt = clampFinite(raw.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now());
+  const createdAt = opts.freshId ? Date.now() : Math.round(rawCreatedAt);
+  const accentRaw = typeof raw.accentColor === 'string' ? raw.accentColor.trim() : '';
+  const accentColor = HEX_ACCENT_RE.test(accentRaw) ? accentRaw : items[0].color;
+  const generatedThumb = renderPrefabThumbnailSvgDataUrl(items, widthPx, heightPx);
+  const safeRasterThumb = opts.forceGeneratedThumb ? undefined : validateThumbnailDataUrl(raw.thumbnailDataUrl);
+  const id = opts.freshId ? safeIdSlug(rawName) : rawId;
+  return {
+    id,
+    name: rawName,
+    createdAt,
+    widthPx,
+    heightPx,
+    entityCount: items.length,
+    accentColor,
+    thumbnailDataUrl: safeRasterThumb ?? generatedThumb,
+    items,
+  };
 }
 
 export function loadCustomPrefabs(bridge: PlatformBridge = getPlatformBridge()): CustomPrefabEntry[] {
@@ -203,14 +285,12 @@ export function loadCustomPrefabs(bridge: PlatformBridge = getPlatformBridge()):
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValidCustomPrefab).map((entry) => ({
-      ...entry,
-      entityCount: entry.items.length,
-      thumbnailDataUrl:
-        typeof entry.thumbnailDataUrl === 'string' && entry.thumbnailDataUrl.startsWith('data:image/')
-          ? entry.thumbnailDataUrl
-          : renderPrefabThumbnailSvgDataUrl(entry.items, entry.widthPx || 64, entry.heightPx || 48),
-    }));
+    const out: CustomPrefabEntry[] = [];
+    for (let i = 0; i < parsed.length && out.length < MAX_CUSTOM_PREFABS; i++) {
+      const clean = sanitizeCustomPrefabEntry(parsed[i]);
+      if (clean) out.push(clean);
+    }
+    return out;
   } catch {
     return [];
   }
@@ -231,7 +311,7 @@ export function addCustomPrefab(
   entry: CustomPrefabEntry,
   bridge: PlatformBridge = getPlatformBridge(),
 ): CustomPrefabEntry[] {
-  const list = [entry, ...loadCustomPrefabs(bridge)].slice(0, 64);
+  const list = [entry, ...loadCustomPrefabs(bridge)].slice(0, MAX_CUSTOM_PREFABS);
   saveCustomPrefabs(list, bridge);
   return list;
 }
@@ -273,23 +353,19 @@ export function importCustomPrefabJson(
   bridge: PlatformBridge = getPlatformBridge(),
 ): CustomPrefabEntry | null {
   try {
+    if (typeof rawJson !== 'string' || !rawJson.trim() || rawJson.length > MAX_PREFAB_IMPORT_CHARS) {
+      return null;
+    }
     const parsed = JSON.parse(rawJson) as { prefab?: unknown } | unknown;
     const candidate =
-      parsed && typeof parsed === 'object' && 'prefab' in parsed
-        ? (parsed as { prefab?: unknown }).prefab
+      isPlainObject(parsed) && 'prefab' in parsed
+        ? parsed.prefab
         : parsed;
-    if (!isValidCustomPrefab(candidate)) return null;
-    const imported: CustomPrefabEntry = {
-      ...candidate,
-      id: safeIdSlug(candidate.name),
-      createdAt: Date.now(),
-      entityCount: candidate.items.length,
-      thumbnailDataUrl: renderPrefabThumbnailSvgDataUrl(
-        candidate.items,
-        candidate.widthPx || 64,
-        candidate.heightPx || 48,
-      ),
-    };
+    const imported = sanitizeCustomPrefabEntry(candidate, {
+      freshId: true,
+      forceGeneratedThumb: true,
+    });
+    if (!imported) return null;
     addCustomPrefab(imported, bridge);
     return imported;
   } catch {
@@ -319,7 +395,12 @@ export function renderCustomPrefabsSection(
 
   const head = document.createElement('div');
   head.className = 'smw-rail-section-head';
-  head.innerHTML = `<span>My Custom Prefabs</span><span class="smw-badge">${customList.length} saved</span>`;
+  const headLabel = document.createElement('span');
+  headLabel.textContent = 'My Custom Prefabs';
+  const headBadge = document.createElement('span');
+  headBadge.className = 'smw-badge';
+  headBadge.textContent = `${customList.length} saved`;
+  head.append(headLabel, headBadge);
   container.appendChild(head);
 
   const bar = document.createElement('div');
@@ -383,7 +464,12 @@ export function renderCustomPrefabsSection(
 
     const headRow = document.createElement('div');
     headRow.className = 'smw-prefab-head';
-    headRow.innerHTML = `<strong>${escapeXml(cp.name)}</strong><span class="smw-badge">${cp.widthPx}px · ${cp.entityCount} pcs</span>`;
+    const titleEl = document.createElement('strong');
+    titleEl.textContent = cp.name;
+    const metaEl = document.createElement('span');
+    metaEl.className = 'smw-badge';
+    metaEl.textContent = `${cp.widthPx}px · ${cp.entityCount} pcs`;
+    headRow.append(titleEl, metaEl);
 
     const primaryRow = document.createElement('div');
     primaryRow.className = 'smw-btn-grid-2';
@@ -470,7 +556,12 @@ export function renderBuiltInPrefabsSection(
 ): void {
   const prefabsHeader = document.createElement('div');
   prefabsHeader.className = 'smw-rail-section-head';
-  prefabsHeader.innerHTML = `<span>Architectural Prefabs</span><span class="smw-badge">${ARCHITECTURAL_PREFABS.length} kits</span>`;
+  const prefabsLabel = document.createElement('span');
+  prefabsLabel.textContent = 'Architectural Prefabs';
+  const prefabsBadge = document.createElement('span');
+  prefabsBadge.className = 'smw-badge';
+  prefabsBadge.textContent = `${ARCHITECTURAL_PREFABS.length} kits`;
+  prefabsHeader.append(prefabsLabel, prefabsBadge);
   container.appendChild(prefabsHeader);
 
   const intro = document.createElement('div');
@@ -502,10 +593,10 @@ export function renderBuiltInPrefabsSection(
 
     card.innerHTML = `
       <div class="smw-prefab-head">
-        <strong>${escapeXml(p.name)}</strong>
+        <strong>${escapeHtml(p.name)}</strong>
         <span class="smw-badge">${p.widthPx}px · ${entityCount}+ pcs</span>
       </div>
-      <p class="smw-prefab-desc">${escapeXml(p.description)}</p>
+      <p class="smw-prefab-desc">${escapeHtml(p.description)}</p>
     `;
 
     const row = document.createElement('div');

@@ -11,6 +11,20 @@ import {
   normalizeLevelData,
 } from './codec';
 import {
+  MAX_PACK_ENCODED_BYTES,
+  MAX_PACK_INFLATED_BYTES,
+  base64UrlToBytes,
+  bytesToBase64Url,
+  deflateRaw,
+  encodeUtf8,
+  finiteNumber,
+  inflateRawWithLimit,
+  isPlainObject,
+  sanitizeSafeId,
+  sanitizeString,
+  utf8FatalDecoder,
+} from './codecShared';
+import {
   ensurePackCreatorSeal,
   getCreatorKeyForSeal,
   isValidCreatorSeal,
@@ -42,25 +56,6 @@ export interface CoursePack {
 
 export interface SavePackOptions {
   sealCreator?: boolean;
-}
-
-function isPlainObject(val: unknown): val is Record<string, unknown> {
-  return val !== null && typeof val === 'object' && !Array.isArray(val);
-}
-
-function finiteNumber(val: unknown, fallback: number): number {
-  if (typeof val === 'boolean' || val === null || val === undefined || val === '') {
-    return fallback;
-  }
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function sanitizeString(val: unknown, fallback: string, maxLen: number): string {
-  if (typeof val !== 'string') return fallback;
-  const trimmed = val.trim();
-  if (!trimmed) return fallback;
-  return trimmed.slice(0, maxLen);
 }
 
 /**
@@ -116,7 +111,7 @@ export function normalizeCoursePack(raw: unknown): CoursePack {
     : undefined;
 
   return {
-    id: sanitizeString(src.id, 'custom_pack', 80),
+    id: sanitizeSafeId(src.id, 'custom_pack', 80),
     name: sanitizeString(src.name, 'Untitled Course Pack', 120),
     description,
     ...(author ? { author } : {}),
@@ -150,77 +145,6 @@ export function encodePackCompactPayload(pack: CoursePack): string {
   };
   const headerJson = JSON.stringify(header);
   return `${headerJson.slice(0, -1)},"stages":[${stagePayloads}]}`;
-}
-
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder('utf-8', { fatal: true });
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    const slice = bytes.subarray(i, i + CHUNK);
-    binary += String.fromCharCode(...slice);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function base64UrlToBytes(raw: string): Uint8Array {
-  const cleaned = raw.trim().replace(/\s+/g, '');
-  if (!cleaned) {
-    throw new Error('Course pack share code payload is empty.');
-  }
-  if (!/^[A-Za-z0-9\-_+/=]+$/.test(cleaned)) {
-    throw new Error('Course pack share code contains invalid base64url characters.');
-  }
-  let b64 = cleaned.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/g, '');
-  if (b64.length % 4 === 1) {
-    throw new Error('Course pack share code base64url payload has invalid length.');
-  }
-  while (b64.length % 4 !== 0) {
-    b64 += '=';
-  }
-  let binary: string;
-  try {
-    binary = atob(b64);
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'decode failed';
-    throw new Error(`Invalid base64url course pack share code: ${msg}`);
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-async function deflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof CompressionStream === 'undefined') return null;
-  try {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    const writeAndClose = writer.write(input as unknown as BufferSource).then(() => writer.close());
-    const [buf] = await Promise.all([new Response(cs.readable).arrayBuffer(), writeAndClose]);
-    return new Uint8Array(buf);
-  } catch {
-    return null;
-  }
-}
-
-async function inflateRaw(input: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Compressed smwp1z course pack codes require DecompressionStream support in this environment.');
-  }
-  try {
-    const ds = new DecompressionStream('deflate-raw');
-    const writer = ds.writable.getWriter();
-    const writeAndClose = writer.write(input as unknown as BufferSource).then(() => writer.close());
-    const [buf] = await Promise.all([new Response(ds.readable).arrayBuffer(), writeAndClose]);
-    return new Uint8Array(buf);
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'decompression failed';
-    throw new Error(`Corrupt compressed course pack code (smwp1z): ${msg}`);
-  }
 }
 
 function unwrapPackTextPrefix(raw: string): string {
@@ -282,7 +206,7 @@ function extractPackTokenFromInput(codeOrUrl: string): string {
  */
 export function encodePackShareCodeSync(pack: CoursePack): string {
   const payload = encodePackCompactPayload(pack);
-  const bytes = textEncoder.encode(payload);
+  const bytes = encodeUtf8(payload);
   return `${PACK_PREFIX_RAW}${bytesToBase64Url(bytes)}`;
 }
 
@@ -292,7 +216,7 @@ export function encodePackShareCodeSync(pack: CoursePack): string {
  */
 export async function encodePackShareCode(pack: CoursePack): Promise<string> {
   const payload = encodePackCompactPayload(pack);
-  const bytes = textEncoder.encode(payload);
+  const bytes = encodeUtf8(payload);
   const syncCode = `${PACK_PREFIX_RAW}${bytesToBase64Url(bytes)}`;
   const compressed = await deflateRaw(bytes);
   if (compressed && compressed.length > 0) {
@@ -317,10 +241,10 @@ export function decodePackShareCodeSync(codeOrUrl: string): CoursePack {
   }
   if (token.startsWith(PACK_PREFIX_RAW)) {
     const b64 = token.slice(PACK_PREFIX_RAW.length);
-    const bytes = base64UrlToBytes(b64);
+    const bytes = base64UrlToBytes(b64, MAX_PACK_ENCODED_BYTES, 'Course pack share code');
     let jsonStr: string;
     try {
-      jsonStr = textDecoder.decode(bytes);
+      jsonStr = utf8FatalDecoder.decode(bytes);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'invalid bytes';
       throw new Error(`Corrupt UTF-8 in smwp1 course pack code: ${msg}`);
@@ -343,11 +267,11 @@ export async function decodePackShareCode(codeOrUrl: string): Promise<CoursePack
   const token = extractPackTokenFromInput(codeOrUrl);
   if (token.startsWith(PACK_PREFIX_Z)) {
     const b64 = token.slice(PACK_PREFIX_Z.length);
-    const compressed = base64UrlToBytes(b64);
-    const bytes = await inflateRaw(compressed);
+    const compressed = base64UrlToBytes(b64, MAX_PACK_ENCODED_BYTES, 'Compressed course pack code (smwp1z)');
+    const bytes = await inflateRawWithLimit(compressed, MAX_PACK_INFLATED_BYTES, 'course pack code (smwp1z)');
     let jsonStr: string;
     try {
-      jsonStr = textDecoder.decode(bytes);
+      jsonStr = utf8FatalDecoder.decode(bytes);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'invalid bytes';
       throw new Error(`Corrupt UTF-8 in smwp1z course pack code: ${msg}`);
@@ -451,6 +375,9 @@ export function exportPackAsJson(pack: CoursePack): string {
 export function importPackFromJson(raw: string): CoursePack {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('Course pack JSON input is empty.');
+  }
+  if (raw.length > MAX_PACK_INFLATED_BYTES) {
+    throw new Error(`Course pack JSON exceeds maximum allowed size (${MAX_PACK_INFLATED_BYTES} bytes).`);
   }
   let parsed: unknown;
   try {

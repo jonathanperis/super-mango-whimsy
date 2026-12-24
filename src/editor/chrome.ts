@@ -5,6 +5,7 @@
  */
 import './editor.css';
 import { assetUrl } from '../core/assetBase';
+import { escapeHtml } from '../core/htmlEscape';
 import { loadRawStorage, removeStorageItem, saveRawStorage } from '../core/storage';
 import {
   shouldShowExternalLinks,
@@ -379,14 +380,6 @@ function ensureStudioFontFace(): void {
   src: url('${assetUrl('fonts/fredoka-latin.woff2')}') format('woff2');
 }`;
   document.head.appendChild(style);
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 export class StudioChrome {

@@ -94,7 +94,25 @@ function defaultState(): SteamProgressState {
 }
 
 let cachedState: SteamProgressState | null = null;
+let pendingCoinDelta = 0;
+let coinFlushTimer: ReturnType<typeof setTimeout> | null = null;
+const COIN_FLUSH_BATCH = 10;
+const COIN_FLUSH_DELAY_MS = 1500;
 const ACHIEVEMENT_ID_SET = new Set(STEAM_ACHIEVEMENTS.map((a) => a.id));
+
+function flushPendingCoinStats(persist = true): void {
+  if (coinFlushTimer !== null) {
+    clearTimeout(coinFlushTimer);
+    coinFlushTimer = null;
+  }
+  if (pendingCoinDelta <= 0) return;
+  const delta = pendingCoinDelta;
+  pendingCoinDelta = 0;
+  bumpStat('coins_collected', delta);
+  if (persist && cachedState) {
+    persistState(cachedState);
+  }
+}
 
 function loadState(): SteamProgressState {
   if (cachedState) return cachedState;
@@ -237,22 +255,36 @@ export function recordStageClear(input: StageClearRecordInput): string[] {
     }
   }
 
+  flushPendingCoinStats(false);
   persistState(state);
   commitStats(true);
   return newlyUnlocked;
 }
 
 export function recordCoinCollected(count = 1): void {
+  const safeCount = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+  if (safeCount <= 0) return;
   const state = loadState();
-  state.coinsCollected += count;
-  bumpStat('coins_collected', count);
-  persistState(state);
+  state.coinsCollected += safeCount;
+  pendingCoinDelta += safeCount;
+  if (pendingCoinDelta >= COIN_FLUSH_BATCH) {
+    flushPendingCoinStats(true);
+    return;
+  }
+  if (coinFlushTimer === null) {
+    coinFlushTimer = setTimeout(() => {
+      flushPendingCoinStats(true);
+    }, COIN_FLUSH_DELAY_MS);
+    const maybeTimer = coinFlushTimer as { unref?: () => void };
+    maybeTimer.unref?.();
+  }
 }
 
 export function recordWonderCoinCollected(): void {
   const state = loadState();
   state.wonderCoinsCollected += 1;
   bumpStat('wonder_coins_collected', 1);
+  flushPendingCoinStats(false);
   persistState(state);
   commitStats(true);
 }
@@ -432,5 +464,10 @@ export function getSteamProgressSnapshot(): Readonly<SteamProgressState> {
 }
 
 export function resetSteamProgressForTest(): void {
+  if (coinFlushTimer !== null) {
+    clearTimeout(coinFlushTimer);
+    coinFlushTimer = null;
+  }
+  pendingCoinDelta = 0;
   cachedState = null;
 }

@@ -4,6 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const INDEX_FILE = 'index.json';
+const MAX_WORKSHOP_CONTENT_BYTES = 2 * 1024 * 1024;
+const UGC_STATE_NEEDS_UPDATE = 8;
+
+function atomicWriteFile(filePath, data, enc) {
+  ensureDir(path.dirname(filePath));
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  if (enc) {
+    fs.writeFileSync(tmp, data, enc);
+  } else {
+    fs.writeFileSync(tmp, data);
+  }
+  fs.renameSync(tmp, filePath);
+}
 
 const UGC_VISIBILITY = {
   public: 0,
@@ -76,11 +89,23 @@ function createWorkshopBridge(options = {}) {
     return path.join(baseDir, safeId(id));
   }
 
+  function previewFilePath(id) {
+    return path.join(baseDir, 'previews', `${safeId(id)}.png`);
+  }
+
   function readPreviewDataUrl(id) {
-    const p = path.join(itemDir(id), 'preview.png');
-    if (!fs.existsSync(p)) return undefined;
+    const p = previewFilePath(id);
+    if (fs.existsSync(p)) {
+      try {
+        return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+      } catch {
+        return undefined;
+      }
+    }
+    const legacy = path.join(itemDir(id), 'preview.png');
+    if (!fs.existsSync(legacy)) return undefined;
     try {
-      return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+      return `data:image/png;base64,${fs.readFileSync(legacy).toString('base64')}`;
     } catch {
       return undefined;
     }
@@ -221,10 +246,13 @@ function createWorkshopBridge(options = {}) {
         if (publishedFileId && /^\d+$/.test(publishedFileId)) {
           const dir = itemDir(publishedFileId);
           ensureDir(dir);
-          fs.writeFileSync(path.join(dir, 'content.json'), enrichedContentJson, 'utf8');
-          const previewPath = path.join(dir, 'preview.png');
+          atomicWriteFile(path.join(dir, 'content.json'), enrichedContentJson, 'utf8');
+          const previewPath = previewFilePath(publishedFileId);
           if (payload.previewPngBase64) {
-            fs.writeFileSync(previewPath, Buffer.from(stripDataUrlPrefix(payload.previewPngBase64), 'base64'));
+            const b64 = stripDataUrlPrefix(payload.previewPngBase64);
+            if (b64) {
+              atomicWriteFile(previewPath, Buffer.from(b64, 'base64'));
+            }
           }
           const updateResult = await runSteamUpdate(
             steamClient.workshop,
@@ -261,11 +289,11 @@ function createWorkshopBridge(options = {}) {
     }
     const dir = itemDir(publishedFileId);
     ensureDir(dir);
-    fs.writeFileSync(path.join(dir, 'content.json'), enrichedContentJson, 'utf8');
+    atomicWriteFile(path.join(dir, 'content.json'), enrichedContentJson, 'utf8');
     if (payload.previewPngBase64) {
       const b64 = stripDataUrlPrefix(payload.previewPngBase64);
       if (b64) {
-        fs.writeFileSync(path.join(dir, 'preview.png'), Buffer.from(b64, 'base64'));
+        atomicWriteFile(previewFilePath(publishedFileId), Buffer.from(b64, 'base64'));
       }
     }
 
@@ -353,7 +381,7 @@ function createWorkshopBridge(options = {}) {
           );
         }
         const liveItems = (res?.items || []).filter(Boolean).map((it) => mapSteamItem(it, subscribedSet, localById));
-        if (liveItems.length > 0 || page > 1) return liveItems;
+        return liveItems;
       } catch {
         // Fall through to local offline cache
       }
@@ -444,21 +472,24 @@ function createWorkshopBridge(options = {}) {
     const id = safeId(publishedFileId);
     if (!id) return false;
     const steamClient = steamBridge?.getClient?.();
-    let handledLive = false;
-    if (steamClient?.workshop && /^\d+$/.test(id)) {
+    const isSteamNumeric = Boolean(steamClient?.workshop && /^\d+$/.test(id));
+    if (isSteamNumeric) {
       try {
         if (typeof steamClient.workshop.setUserItemVote === 'function') {
           await steamClient.workshop.setUserItemVote(BigInt(id), Boolean(voteUp));
-          handledLive = true;
-        } else if (typeof steamClient.workshop.vote === 'function') {
+          return true;
+        }
+        if (typeof steamClient.workshop.vote === 'function') {
           await steamClient.workshop.vote(BigInt(id), Boolean(voteUp));
-          handledLive = true;
-        } else if (steamBridge?.openSteamOverlay?.('workshop_item', id)) {
-          handledLive = true;
+          return true;
+        }
+        if (steamBridge?.openSteamOverlay?.('workshop_item', id)) {
+          return true;
         }
       } catch {
-        // Fall through to local mirror / overlay
+        return false;
       }
+      return false;
     }
     const items = loadIndex();
     const hit = items.find((i) => i.publishedFileId === id);
@@ -467,7 +498,7 @@ function createWorkshopBridge(options = {}) {
       saveIndex(items);
       return true;
     }
-    return handledLive;
+    return false;
   }
 
   function getItemState(publishedFileId) {
@@ -501,10 +532,18 @@ function createWorkshopBridge(options = {}) {
   }
 
   function readContentFromFolder(folder) {
-    if (!folder) return null;
+    if (!folder) return { status: 'missing', content: null };
     const remoteFile = path.join(folder, 'content.json');
-    if (!fs.existsSync(remoteFile)) return null;
-    return fs.readFileSync(remoteFile, 'utf8');
+    if (!fs.existsSync(remoteFile)) return { status: 'missing', content: null };
+    try {
+      const st = fs.statSync(remoteFile);
+      if (!st.isFile() || st.size > MAX_WORKSHOP_CONTENT_BYTES) {
+        return { status: 'oversized', content: null };
+      }
+      return { status: 'ok', content: fs.readFileSync(remoteFile, 'utf8') };
+    } catch {
+      return { status: 'error', content: null };
+    }
   }
 
   async function loadItemContent(publishedFileId) {
@@ -512,21 +551,31 @@ function createWorkshopBridge(options = {}) {
     if (!id) return null;
     const steamClient = steamBridge?.getClient?.();
     const isSteamNumeric = Boolean(steamClient?.workshop && /^\d+$/.test(id));
+    let initialNeedsUpdate = false;
     if (isSteamNumeric && steamClient.workshop.installInfo) {
       try {
-        const info = steamClient.workshop.installInfo(BigInt(id));
-        const existing = readContentFromFolder(info?.folder);
-        if (existing !== null) return existing;
+        const flags = Number(steamClient.workshop.state?.(BigInt(id)) || 0);
+        initialNeedsUpdate = Boolean(flags & UGC_STATE_NEEDS_UPDATE);
+        if (!initialNeedsUpdate) {
+          const info = steamClient.workshop.installInfo(BigInt(id));
+          const readRes = readContentFromFolder(info?.folder);
+          if (readRes.status === 'oversized') return null;
+          if (readRes.status === 'ok') return readRes.content;
+        }
       } catch {
         // Fall through to local cache / auto-download
       }
     }
-    const contentPath = path.join(itemDir(id), 'content.json');
-    if (fs.existsSync(contentPath)) {
-      try {
-        return fs.readFileSync(contentPath, 'utf8');
-      } catch {
-        return null;
+    if (!initialNeedsUpdate) {
+      const contentPath = path.join(itemDir(id), 'content.json');
+      if (fs.existsSync(contentPath)) {
+        try {
+          const st = fs.statSync(contentPath);
+          if (!st.isFile() || st.size > MAX_WORKSHOP_CONTENT_BYTES) return null;
+          return fs.readFileSync(contentPath, 'utf8');
+        } catch {
+          return null;
+        }
       }
     }
     if (isSteamNumeric) {
@@ -545,11 +594,16 @@ function createWorkshopBridge(options = {}) {
         const deadline = Date.now() + downloadTimeoutMs;
         let firstTick = true;
         while (Date.now() <= deadline) {
-          const info = steamClient.workshop.installInfo?.(itemIdBig) || null;
-          const loaded = readContentFromFolder(info?.folder);
-          if (loaded !== null) {
-            onProgress?.({ itemId: id, status: 5, progress: 100, total: 100 });
-            return loaded;
+          const flags = Number(steamClient.workshop.state?.(itemIdBig) || 0);
+          const needsUpdate = Boolean(flags & UGC_STATE_NEEDS_UPDATE);
+          if (!needsUpdate) {
+            const info = steamClient.workshop.installInfo?.(itemIdBig) || null;
+            const readRes = readContentFromFolder(info?.folder);
+            if (readRes.status === 'oversized') return null;
+            if (readRes.status === 'ok') {
+              onProgress?.({ itemId: id, status: 5, progress: 100, total: 100 });
+              return readRes.content;
+            }
           }
           const dl = steamClient.workshop.downloadInfo?.(itemIdBig) || null;
           if (dl && Number(dl.total) > 0) {
@@ -560,7 +614,6 @@ function createWorkshopBridge(options = {}) {
               total: Number(dl.total) || 100,
             });
           }
-          const flags = Number(steamClient.workshop.state?.(itemIdBig) || 0);
           const downloading = Boolean((flags & 16) || (flags & 32));
           const installed = Boolean(flags & 4);
           if (!firstTick && !started && !downloading && !installed) break;
@@ -587,6 +640,7 @@ function createWorkshopBridge(options = {}) {
 }
 
 module.exports = {
+  MAX_WORKSHOP_CONTENT_BYTES,
   UGC_VISIBILITY,
   createWorkshopBridge,
 };

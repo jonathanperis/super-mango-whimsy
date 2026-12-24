@@ -15,9 +15,27 @@ import {
   FLOOR_Y,
   GAME_H,
   GAME_W,
+  MAX_FLUID_GAPS,
   TILE_SIZE,
   platformTopY,
 } from './coordinates';
+import {
+  MAX_LEVEL_ENCODED_BYTES,
+  MAX_LEVEL_INFLATED_BYTES,
+  base64UrlToBytes,
+  bytesToBase64Url,
+  clampInt,
+  clampNum,
+  deflateRaw,
+  encodeUtf8,
+  finiteNumber,
+  inflateRawWithLimit,
+  isPlainObject,
+  sanitizeSafeId,
+  sanitizeString,
+  utf8FatalDecoder,
+  validateThumbnailDataUrl,
+} from './codecShared';
 import { CREATORS_PLAYGROUND } from './creatorsPlayground';
 import type {
   AxeTrapData,
@@ -253,35 +271,6 @@ export const ALL_ASSETS_PRELOAD_LEVEL: LevelData = {
   secret_stashes: [{ id: 1, x: 1820, y: 220, reward_score: 500 }],
 };
 
-function isPlainObject(val: unknown): val is Record<string, unknown> {
-  return val !== null && typeof val === 'object' && !Array.isArray(val);
-}
-
-function finiteNumber(val: unknown, fallback: number): number {
-  if (typeof val === 'boolean' || val === null || val === undefined || val === '') {
-    return fallback;
-  }
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function clampNum(val: unknown, min: number, max: number, fallback: number): number {
-  const n = finiteNumber(val, fallback);
-  return Math.max(min, Math.min(max, n));
-}
-
-function clampInt(val: unknown, min: number, max: number, fallback: number): number {
-  const n = Math.round(finiteNumber(val, fallback));
-  return Math.max(min, Math.min(max, n));
-}
-
-function sanitizeString(val: unknown, fallback: string, maxLen: number): string {
-  if (typeof val !== 'string') return fallback;
-  const trimmed = val.trim();
-  if (!trimmed) return fallback;
-  return trimmed.slice(0, maxLen);
-}
-
 const ENTITY_UID_RE = /^[a-zA-Z0-9_-]{2,24}$/;
 
 function attachOptionalUid<T extends object>(entry: T, raw: Record<string, unknown>): T {
@@ -326,10 +315,14 @@ function normalizeLighting(val: unknown): LightingPreset {
   return 'sunny';
 }
 
-function mapObjectArray<T>(raw: unknown, mapItem: (item: Record<string, unknown>, index: number) => T): T[] {
+function mapObjectArray<T>(
+  raw: unknown,
+  mapItem: (item: Record<string, unknown>, index: number) => T,
+  maxItems = 256,
+): T[] {
   if (!Array.isArray(raw)) return [];
   const out: T[] = [];
-  for (let i = 0; i < raw.length; i++) {
+  for (let i = 0; i < raw.length && out.length < maxItems; i++) {
     const item = raw[i];
     if (isPlainObject(item)) {
       out.push(mapItem(item, i));
@@ -344,35 +337,43 @@ function normalizeBouncepadArray(
   defaultVy: number,
   maxX: number,
 ): BouncepadData[] {
-  return mapObjectArray(raw, (item) => {
-    const rawType = typeof item.pad_type === 'string' ? item.pad_type.trim().toUpperCase() : '';
-    const pad_type: BouncepadData['pad_type'] =
-      rawType === 'GREEN' || rawType === 'WOOD' || rawType === 'RED' ? rawType : defaultType;
-    return attachOptionalUid(
-      {
-        x: clampNum(item.x, -48, maxX + 48, 200),
-        launch_vy: clampNum(item.launch_vy, -2000, -50, defaultVy),
-        pad_type,
-      },
-      item,
-    );
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const rawType = typeof item.pad_type === 'string' ? item.pad_type.trim().toUpperCase() : '';
+      const pad_type: BouncepadData['pad_type'] =
+        rawType === 'GREEN' || rawType === 'WOOD' || rawType === 'RED' ? rawType : defaultType;
+      return attachOptionalUid(
+        {
+          x: clampNum(item.x, -48, maxX + 48, 200),
+          launch_vy: clampNum(item.launch_vy, -2000, -50, defaultVy),
+          pad_type,
+        },
+        item,
+      );
+    },
+    64,
+  );
 }
 
 function normalizeClimbableArray(raw: unknown, maxX: number): ClimbableData[] {
-  return mapObjectArray(raw, (item) => {
-    const entry: ClimbableData = {
-      x: clampNum(item.x, -48, maxX + 48, 200),
-      y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
-      tile_count: clampInt(item.tile_count, 1, 64, 3),
-    };
-    if (item.vine_type === 'brown' || Number(item.vine_type) === 1) {
-      entry.vine_type = 'brown';
-    } else if (item.vine_type === 'green') {
-      entry.vine_type = 'green';
-    }
-    return attachOptionalUid(entry, item);
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const entry: ClimbableData = {
+        x: clampNum(item.x, -48, maxX + 48, 200),
+        y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
+        tile_count: clampInt(item.tile_count, 1, 64, 3),
+      };
+      if (item.vine_type === 'brown' || Number(item.vine_type) === 1) {
+        entry.vine_type = 'brown';
+      } else if (item.vine_type === 'green') {
+        entry.vine_type = 'green';
+      }
+      return attachOptionalUid(entry, item);
+    },
+    64,
+  );
 }
 
 const VALID_ZONE_KINDS: readonly ZoneData['kind'][] = ['water', 'lava', 'cloud_abyss', 'wind', 'ice_chasm', 'starlight_nebula'];
@@ -420,199 +421,239 @@ function normalizeTriggerChannel(val: unknown): Exclude<TriggerChannel, 0> | und
 }
 
 function normalizeTracks(raw: unknown, maxX: number): TrackRailData[] {
-  return mapObjectArray(raw, (item) => {
-    const uid =
-      typeof item.uid === 'string' && ENTITY_UID_RE.test(item.uid.trim())
-        ? item.uid.trim()
-        : '';
-    if (!uid) return null as unknown as TrackRailData;
-    const rawMode = typeof item.mode === 'string' ? item.mode.trim().toLowerCase() : '';
-    const mode: TrackMode =
-      rawMode === 'loop' || rawMode === 'open_drop' || rawMode === 'ping_pong'
-        ? rawMode
-        : 'ping_pong';
-    const nodes = mapObjectArray(item.nodes, (n) => ({
-      x: clampNum(n.x, -48, maxX + 48, 200),
-      y: clampNum(n.y, -100, GAME_H + 100, 160),
-    }));
-    if (nodes.length < 1) return null as unknown as TrackRailData;
-    const out: TrackRailData = {
-      uid,
-      nodes,
-      mode,
-      speed: clampNum(item.speed, 0, 600, 64),
-    };
-    if (item.activeByDefault === false) out.activeByDefault = false;
-    return out;
-  }).filter((t): t is TrackRailData => Boolean(t));
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const uid =
+        typeof item.uid === 'string' && ENTITY_UID_RE.test(item.uid.trim())
+          ? item.uid.trim()
+          : '';
+      if (!uid) return null as unknown as TrackRailData;
+      const rawMode = typeof item.mode === 'string' ? item.mode.trim().toLowerCase() : '';
+      const mode: TrackMode =
+        rawMode === 'loop' || rawMode === 'open_drop' || rawMode === 'ping_pong'
+          ? rawMode
+          : 'ping_pong';
+      const nodes = mapObjectArray(
+        item.nodes,
+        (n) => ({
+          x: clampNum(n.x, -48, maxX + 48, 200),
+          y: clampNum(n.y, -100, GAME_H + 100, 160),
+        }),
+        64,
+      );
+      if (nodes.length < 1) return null as unknown as TrackRailData;
+      const out: TrackRailData = {
+        uid,
+        nodes,
+        mode,
+        speed: clampNum(item.speed, 0, 600, 64),
+      };
+      if (item.activeByDefault === false) out.activeByDefault = false;
+      return out;
+    },
+    64,
+  ).filter((t): t is TrackRailData => Boolean(t));
 }
 
 function normalizeWires(raw: unknown): SignalWireData[] {
-  return mapObjectArray(raw, (item) => {
-    const fromUid = typeof item.fromUid === 'string' ? item.fromUid.trim() : '';
-    const toUid = typeof item.toUid === 'string' ? item.toUid.trim() : '';
-    if (!ENTITY_UID_RE.test(fromUid) || !ENTITY_UID_RE.test(toUid)) {
-      return null as unknown as SignalWireData;
-    }
-    const rawAction = typeof item.action === 'string' ? item.action.trim().toLowerCase() : '';
-    const action: WireAction =
-      rawAction === 'reveal' || rawAction === 'hide' || rawAction === 'toggle' || rawAction === 'activate_track'
-        ? rawAction
-        : 'toggle';
-    const entry: SignalWireData = { fromUid, toUid, action };
-    if (typeof item.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.color.trim())) {
-      entry.color = item.color.trim();
-    }
-    return attachOptionalUid(entry, item);
-  }).filter((w): w is SignalWireData => Boolean(w));
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const fromUid = typeof item.fromUid === 'string' ? item.fromUid.trim() : '';
+      const toUid = typeof item.toUid === 'string' ? item.toUid.trim() : '';
+      if (!ENTITY_UID_RE.test(fromUid) || !ENTITY_UID_RE.test(toUid)) {
+        return null as unknown as SignalWireData;
+      }
+      const rawAction = typeof item.action === 'string' ? item.action.trim().toLowerCase() : '';
+      const action: WireAction =
+        rawAction === 'reveal' || rawAction === 'hide' || rawAction === 'toggle' || rawAction === 'activate_track'
+          ? rawAction
+          : 'toggle';
+      const entry: SignalWireData = { fromUid, toUid, action };
+      if (typeof item.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(item.color.trim())) {
+        entry.color = item.color.trim();
+      }
+      return attachOptionalUid(entry, item);
+    },
+    256,
+  ).filter((w): w is SignalWireData => Boolean(w));
 }
 
 function normalizeSensors(raw: unknown, maxX: number): SensorZoneData[] {
-  return mapObjectArray(raw, (item) => {
-    const channel = normalizeTriggerChannel(item.channel);
-    const entry: SensorZoneData = {
-      x: clampNum(item.x, -48, maxX + 48, 240),
-      y: clampNum(item.y, -100, GAME_H + 100, 120),
-      w: clampNum(item.w, 16, 480, 64),
-      h: clampNum(item.h, 16, 360, 96),
-    };
-    if (item.once === false) entry.once = false;
-    if (channel) entry.channel = channel;
-    return attachOptionalUid(entry, item);
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const channel = normalizeTriggerChannel(item.channel);
+      const entry: SensorZoneData = {
+        x: clampNum(item.x, -48, maxX + 48, 240),
+        y: clampNum(item.y, -100, GAME_H + 100, 120),
+        w: clampNum(item.w, 16, 480, 64),
+        h: clampNum(item.h, 16, 360, 96),
+      };
+      if (item.once === false) entry.once = false;
+      if (channel) entry.channel = channel;
+      return attachOptionalUid(entry, item);
+    },
+    64,
+  );
 }
 
 function normalizePSwitches(raw: unknown, maxX: number): PSwitchData[] {
-  return mapObjectArray(raw, (item) => {
-    const channel = normalizeTriggerChannel(item.channel);
-    return attachOptionalUid(
-      {
-        x: clampNum(item.x, -48, maxX + 48, 240),
-        y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y - TILE_SIZE),
-        duration: clampNum(item.duration, 2, 30, 8),
-        ...(channel ? { channel } : {}),
-      },
-      item,
-    );
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const channel = normalizeTriggerChannel(item.channel);
+      return attachOptionalUid(
+        {
+          x: clampNum(item.x, -48, maxX + 48, 240),
+          y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y - TILE_SIZE),
+          duration: clampNum(item.duration, 2, 30, 8),
+          ...(channel ? { channel } : {}),
+        },
+        item,
+      );
+    },
+    32,
+  );
 }
 
 function normalizeZoneArray(raw: unknown, maxX: number): ZoneData[] {
-  return mapObjectArray(raw, (item) => {
-    const rawKind = typeof item.kind === 'string' ? item.kind.trim().toLowerCase() : '';
-    const kind: ZoneData['kind'] = (VALID_ZONE_KINDS as readonly string[]).includes(rawKind)
-      ? (rawKind as ZoneData['kind'])
-      : 'wind';
-    const entry: ZoneData = {
-      kind,
-      x: clampNum(item.x, -48, maxX + 48, 120),
-      y: clampNum(item.y, -100, GAME_H + 100, 80),
-      w: clampNum(item.w, 8, maxX + 96, 120),
-      h: clampNum(item.h, 8, GAME_H + 200, 120),
-    };
-    if (item.force_x !== undefined && item.force_x !== null) {
-      entry.force_x = clampNum(item.force_x, -1200, 1200, 0);
-    }
-    if (item.force_y !== undefined && item.force_y !== null) {
-      entry.force_y = clampNum(item.force_y, -1200, 1200, 0);
-    }
-    return attachOptionalUid(entry, item);
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const rawKind = typeof item.kind === 'string' ? item.kind.trim().toLowerCase() : '';
+      const kind: ZoneData['kind'] = (VALID_ZONE_KINDS as readonly string[]).includes(rawKind)
+        ? (rawKind as ZoneData['kind'])
+        : 'wind';
+      const entry: ZoneData = {
+        kind,
+        x: clampNum(item.x, -48, maxX + 48, 120),
+        y: clampNum(item.y, -100, GAME_H + 100, 80),
+        w: clampNum(item.w, 8, maxX + 96, 120),
+        h: clampNum(item.h, 8, GAME_H + 200, 120),
+      };
+      if (item.force_x !== undefined && item.force_x !== null) {
+        entry.force_x = clampNum(item.force_x, -1200, 1200, 0);
+      }
+      if (item.force_y !== undefined && item.force_y !== null) {
+        entry.force_y = clampNum(item.force_y, -1200, 1200, 0);
+      }
+      return attachOptionalUid(entry, item);
+    },
+    64,
+  );
 }
 
 function normalizePlacedPropArray(raw: unknown, maxX: number): PlacedPropData[] {
-  return mapObjectArray(raw, (item) => {
-    const entry: PlacedPropData = {
-      type: sanitizeString(item.type, 'prop', 64),
-      x: clampNum(item.x, -48, maxX + 48, 120),
-      y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y),
-    };
-    if (item.scale !== undefined && item.scale !== null) {
-      entry.scale = clampNum(item.scale, 0.25, 4.0, 1.0);
-    }
-    if (item.flip_x === true) {
-      entry.flip_x = true;
-    }
-    if (item.z_layer === 'fg' || item.z_layer === 'mid' || item.z_layer === 'bg') {
-      entry.z_layer = item.z_layer;
-    }
-    return attachOptionalUid(entry, item);
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const entry: PlacedPropData = {
+        type: sanitizeString(item.type, 'prop', 64),
+        x: clampNum(item.x, -48, maxX + 48, 120),
+        y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y),
+      };
+      if (item.scale !== undefined && item.scale !== null) {
+        entry.scale = clampNum(item.scale, 0.25, 4.0, 1.0);
+      }
+      if (item.flip_x === true) {
+        entry.flip_x = true;
+      }
+      if (item.z_layer === 'fg' || item.z_layer === 'mid' || item.z_layer === 'bg') {
+        entry.z_layer = item.z_layer;
+      }
+      return attachOptionalUid(entry, item);
+    },
+    256,
+  );
 }
 
 function normalizeSpiderArray(raw: unknown, maxX: number): SpiderData[] {
-  return mapObjectArray(raw, (item) => {
-    const x = clampNum(item.x, -48, maxX + 48, 180);
-    let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 40);
-    let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 40);
-    if (p0 > p1) {
-      const tmp = p0;
-      p0 = p1;
-      p1 = tmp;
-    }
-    const entry: SpiderData = {
-      x,
-      vx: clampNum(item.vx, -1000, 1000, 42),
-      patrol_x0: p0,
-      patrol_x1: p1,
-    };
-    if (item.frame_index !== undefined && item.frame_index !== null) {
-      const fi = finiteNumber(item.frame_index, NaN);
-      if (Number.isFinite(fi)) {
-        entry.frame_index = clampInt(fi, 0, 16, 0);
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const x = clampNum(item.x, -48, maxX + 48, 180);
+      let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 40);
+      let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 40);
+      if (p0 > p1) {
+        const tmp = p0;
+        p0 = p1;
+        p1 = tmp;
       }
-    }
-    return attachOptionalContraptionMeta(entry, item);
-  });
+      const entry: SpiderData = {
+        x,
+        vx: clampNum(item.vx, -1000, 1000, 42),
+        patrol_x0: p0,
+        patrol_x1: p1,
+      };
+      if (item.frame_index !== undefined && item.frame_index !== null) {
+        const fi = finiteNumber(item.frame_index, NaN);
+        if (Number.isFinite(fi)) {
+          entry.frame_index = clampInt(fi, 0, 16, 0);
+        }
+      }
+      return attachOptionalContraptionMeta(entry, item);
+    },
+    64,
+  );
 }
 
 function normalizeBirdArray(raw: unknown, maxX: number): BirdData[] {
-  return mapObjectArray(raw, (item) => {
-    const x = clampNum(item.x, -48, maxX + 48, 240);
-    let p0 = clampNum(item.patrol_x0, -48, maxX + 48, Math.max(0, x - 160));
-    let p1 = clampNum(item.patrol_x1, -48, maxX + 48, Math.min(maxX, x + 160));
-    if (p0 > p1) {
-      const tmp = p0;
-      p0 = p1;
-      p1 = tmp;
-    }
-    const entry: BirdData = {
-      x,
-      base_y: clampNum(item.base_y, -100, GAME_H + 100, 64),
-      vx: clampNum(item.vx, -1000, 1000, 44),
-      patrol_x0: p0,
-      patrol_x1: p1,
-    };
-    if (item.frame_index !== undefined && item.frame_index !== null) {
-      const fi = finiteNumber(item.frame_index, NaN);
-      if (Number.isFinite(fi)) {
-        entry.frame_index = clampInt(fi, 0, 16, 0);
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const x = clampNum(item.x, -48, maxX + 48, 240);
+      let p0 = clampNum(item.patrol_x0, -48, maxX + 48, Math.max(0, x - 160));
+      let p1 = clampNum(item.patrol_x1, -48, maxX + 48, Math.min(maxX, x + 160));
+      if (p0 > p1) {
+        const tmp = p0;
+        p0 = p1;
+        p1 = tmp;
       }
-    }
-    return attachOptionalUid(entry, item);
-  });
+      const entry: BirdData = {
+        x,
+        base_y: clampNum(item.base_y, -100, GAME_H + 100, 64),
+        vx: clampNum(item.vx, -1000, 1000, 44),
+        patrol_x0: p0,
+        patrol_x1: p1,
+      };
+      if (item.frame_index !== undefined && item.frame_index !== null) {
+        const fi = finiteNumber(item.frame_index, NaN);
+        if (Number.isFinite(fi)) {
+          entry.frame_index = clampInt(fi, 0, 16, 0);
+        }
+      }
+      return attachOptionalUid(entry, item);
+    },
+    64,
+  );
 }
 
 function normalizeFishArray(raw: unknown, maxX: number): FishData[] {
-  return mapObjectArray(raw, (item) => {
-    const x = clampNum(item.x, -48, maxX + 48, 400);
-    let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 12);
-    let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 12);
-    if (p0 > p1) {
-      const tmp = p0;
-      p0 = p1;
-      p1 = tmp;
-    }
-    return attachOptionalUid(
-      {
-        x,
-        vx: clampNum(item.vx, -1000, 1000, 38),
-        patrol_x0: p0,
-        patrol_x1: p1,
-      },
-      item,
-    );
-  });
+  return mapObjectArray(
+    raw,
+    (item) => {
+      const x = clampNum(item.x, -48, maxX + 48, 400);
+      let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 12);
+      let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 12);
+      if (p0 > p1) {
+        const tmp = p0;
+        p0 = p1;
+        p1 = tmp;
+      }
+      return attachOptionalUid(
+        {
+          x,
+          vx: clampNum(item.vx, -1000, 1000, 38),
+          patrol_x0: p0,
+          patrol_x1: p1,
+        },
+        item,
+      );
+    },
+    64,
+  );
 }
 
 /**
@@ -692,7 +733,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
 
   const floorGaps: number[] = [];
   if (Array.isArray(raw.floor_gaps)) {
-    for (let i = 0; i < raw.floor_gaps.length; i++) {
+    for (let i = 0; i < raw.floor_gaps.length && floorGaps.length < MAX_FLUID_GAPS; i++) {
       const g = raw.floor_gaps[i];
       if (typeof g === 'boolean' || g === null || g === undefined || g === '') continue;
       const n = Number(g);
@@ -702,204 +743,253 @@ export function normalizeLevelData(raw: unknown): LevelData {
     }
   }
 
-  const rails: RailData[] = mapObjectArray(raw.rails, (item) => {
-    const rawLayout = typeof item.layout === 'string' ? item.layout.trim().toUpperCase() : '';
-    const layout: RailData['layout'] =
-      rawLayout === 'HORIZ' || rawLayout === 'RECT' || rawLayout === 'VERT' ? rawLayout : 'HORIZ';
-    const entry: RailData = {
-      layout,
-      x: clampNum(item.x, -48, maxX + 48, 200),
-      y: clampNum(item.y, -100, GAME_H + 100, 160),
-      w: clampInt(item.w, 1, 200, 4),
-      h: clampInt(item.h, 1, 200, 1),
-    };
-    if (item.end_cap !== undefined && item.end_cap !== null) {
-      const ec = finiteNumber(item.end_cap, NaN);
-      if (Number.isFinite(ec)) {
-        entry.end_cap = clampInt(ec, 0, 10, 1);
-      }
-    }
-    return attachOptionalUid(entry, item);
-  });
-
-  const platforms: PlatformData[] = mapObjectArray(raw.platforms, (item) => {
-    const entry: PlatformData = {
-      x: clampNum(item.x, -48, maxX + 48, 144),
-      tile_height: clampInt(item.tile_height, 1, 12, 1),
-      tile_width: clampInt(item.tile_width, 1, 64, 2),
-    };
-    if (typeof item.surface === 'string') {
-      const surf = item.surface.trim().toLowerCase();
-      if (surf === 'terrace' || surf === 'pillar') {
-        entry.surface = surf;
-      }
-    }
-    if (typeof item.material === 'string') {
-      const mat = item.material.trim().toLowerCase();
-      if (isValidSurfaceMaterial(mat)) {
-        entry.material = mat;
-      }
-    }
-    return attachOptionalUid(entry, item);
-  });
-
-  const mapPointArray = (arr: unknown): Point2D[] =>
-    mapObjectArray(arr, (item) =>
-      attachOptionalUid(
-        {
-          x: clampNum(item.x, -48, maxX + 48, 0),
-          y: clampNum(item.y, -100, GAME_H + 100, 200),
-        },
-        item,
-      ),
-    );
-
-  const axe_traps: AxeTrapData[] = mapObjectArray(raw.axe_traps, (item) => {
-    const rawMode = typeof item.mode === 'string' ? item.mode.trim().toUpperCase() : '';
-    const mode: AxeTrapData['mode'] = rawMode === 'SPIN' || rawMode === 'PENDULUM' ? rawMode : 'PENDULUM';
-    return attachOptionalUid(
-      {
-        pillar_x: clampNum(item.pillar_x, -48, maxX + 48, 400),
-        y: clampNum(item.y, -100, GAME_H + 100, platformTopY(3)),
-        mode,
-      },
-      item,
-    );
-  });
-
-  const circular_saws: CircularSawData[] = mapObjectArray(raw.circular_saws, (item) => {
-    const x = clampNum(item.x, -48, maxX + 48, 400);
-    let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 32);
-    let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 32);
-    if (p0 > p1) {
-      const tmp = p0;
-      p0 = p1;
-      p1 = tmp;
-    }
-    const dirNum = finiteNumber(item.direction, 1);
-    return attachOptionalUid(
-      {
-        x,
-        y: clampNum(item.y, -100, GAME_H + 100, 140),
-        patrol_x0: p0,
-        patrol_x1: p1,
-        direction: dirNum < 0 ? -1 : 1,
-      },
-      item,
-    );
-  });
-
-  const mapSpikeArray = (arr: unknown): Array<{ uid?: string; x: number; y: number; tile_count?: number }> =>
-    mapObjectArray(arr, (item) => {
-      const entry: { uid?: string; x: number; y: number; tile_count?: number } = {
+  const rails: RailData[] = mapObjectArray(
+    raw.rails,
+    (item) => {
+      const rawLayout = typeof item.layout === 'string' ? item.layout.trim().toUpperCase() : '';
+      const layout: RailData['layout'] =
+        rawLayout === 'HORIZ' || rawLayout === 'RECT' || rawLayout === 'VERT' ? rawLayout : 'HORIZ';
+      const entry: RailData = {
+        layout,
         x: clampNum(item.x, -48, maxX + 48, 200),
-        y: clampNum(item.y, -100, GAME_H + 100, 236),
+        y: clampNum(item.y, -100, GAME_H + 100, 160),
+        w: clampInt(item.w, 1, 200, 4),
+        h: clampInt(item.h, 1, 200, 1),
       };
-      if (item.tile_count !== undefined && item.tile_count !== null) {
-        const tc = finiteNumber(item.tile_count, NaN);
-        if (Number.isFinite(tc)) {
-          entry.tile_count = clampInt(tc, 1, 64, 2);
+      if (item.end_cap !== undefined && item.end_cap !== null) {
+        const ec = finiteNumber(item.end_cap, NaN);
+        if (Number.isFinite(ec)) {
+          entry.end_cap = clampInt(ec, 0, 10, 1);
         }
       }
       return attachOptionalUid(entry, item);
-    });
-
-  const spike_blocks: SpikeBlockData[] = mapObjectArray(raw.spike_blocks, (item) =>
-    attachOptionalUid(
-      {
-        rail_index: clampInt(item.rail_index, 0, 999, 0),
-        t_offset: clampNum(item.t_offset, -100, 100, 0),
-        speed: clampNum(item.speed, -50, 50, 2.8),
-      },
-      item,
-    ),
+    },
+    64,
   );
+  const maxRailIndex = rails.length > 0 ? rails.length - 1 : 0;
 
-  const float_platforms: FloatPlatformData[] = mapObjectArray(raw.float_platforms, (item) => {
-    const rawMode = typeof item.mode === 'string' ? item.mode.trim().toUpperCase() : '';
-    const mode: FloatPlatformData['mode'] =
-      rawMode === 'STATIC' || rawMode === 'CRUMBLE' || rawMode === 'RAIL' || rawMode === 'WONDER_WAVE'
-        ? rawMode
-        : 'STATIC';
-    const channel = normalizeTriggerChannel(item.channel);
-    return attachOptionalContraptionMeta(
-      {
-        mode,
-        x: clampNum(item.x, -48, maxX + 48, 300),
-        y: clampNum(item.y, -100, GAME_H + 100, 168),
-        tile_count: clampInt(item.tile_count, 1, 32, 3),
-        rail_index: clampInt(item.rail_index, 0, 999, 0),
-        t_offset: clampNum(item.t_offset, -100, 100, 0),
-        speed: clampNum(item.speed, -50, 50, 0),
-        ...(channel ? { channel } : {}),
-      },
-      item,
-    );
-  });
-
-  const bridges: BridgeData[] = mapObjectArray(raw.bridges, (item) =>
-    attachOptionalUid(
-      {
-        x: clampNum(item.x, -48, maxX + 48, 300),
-        y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
-        brick_count: clampInt(item.brick_count, 1, 64, 5),
-      },
-      item,
-    ),
-  );
-
-  const checkpoints: Array<{ uid?: string; x: number; y?: number }> = mapObjectArray(raw.checkpoints, (item) => {
-    const entry: { uid?: string; x: number; y?: number } = {
-      x: clampNum(item.x, -48, maxX + 48, 400),
-    };
-    if (item.y !== undefined && item.y !== null) {
-      const cy = finiteNumber(item.y, NaN);
-      if (Number.isFinite(cy)) {
-        entry.y = clampNum(cy, -100, GAME_H + 100, FLOOR_Y);
+  const platforms: PlatformData[] = mapObjectArray(
+    raw.platforms,
+    (item) => {
+      const entry: PlatformData = {
+        x: clampNum(item.x, -48, maxX + 48, 144),
+        tile_height: clampInt(item.tile_height, 1, 12, 1),
+        tile_width: clampInt(item.tile_width, 1, 64, 2),
+      };
+      if (typeof item.surface === 'string') {
+        const surf = item.surface.trim().toLowerCase();
+        if (surf === 'terrace' || surf === 'pillar') {
+          entry.surface = surf;
+        }
       }
-    }
-    return attachOptionalUid(entry, item);
-  });
+      if (typeof item.material === 'string') {
+        const mat = item.material.trim().toLowerCase();
+        if (isValidSurfaceMaterial(mat)) {
+          entry.material = mat;
+        }
+      }
+      return attachOptionalUid(entry, item);
+    },
+    256,
+  );
 
-  const wonder_coins: WonderCoinData[] = mapObjectArray(raw.wonder_coins, (item, idx) =>
-    attachOptionalUid(
-      {
+  const mapPointArray = (arr: unknown, maxItems = 64): Point2D[] =>
+    mapObjectArray(
+      arr,
+      (item) =>
+        attachOptionalUid(
+          {
+            x: clampNum(item.x, -48, maxX + 48, 0),
+            y: clampNum(item.y, -100, GAME_H + 100, 200),
+          },
+          item,
+        ),
+      maxItems,
+    );
+
+  const axe_traps: AxeTrapData[] = mapObjectArray(
+    raw.axe_traps,
+    (item) => {
+      const rawMode = typeof item.mode === 'string' ? item.mode.trim().toUpperCase() : '';
+      const mode: AxeTrapData['mode'] = rawMode === 'SPIN' || rawMode === 'PENDULUM' ? rawMode : 'PENDULUM';
+      return attachOptionalUid(
+        {
+          pillar_x: clampNum(item.pillar_x, -48, maxX + 48, 400),
+          y: clampNum(item.y, -100, GAME_H + 100, platformTopY(3)),
+          mode,
+        },
+        item,
+      );
+    },
+    64,
+  );
+
+  const circular_saws: CircularSawData[] = mapObjectArray(
+    raw.circular_saws,
+    (item) => {
+      const x = clampNum(item.x, -48, maxX + 48, 400);
+      let p0 = clampNum(item.patrol_x0, -48, maxX + 48, x - 32);
+      let p1 = clampNum(item.patrol_x1, -48, maxX + 48, x + 32);
+      if (p0 > p1) {
+        const tmp = p0;
+        p0 = p1;
+        p1 = tmp;
+      }
+      const dirNum = finiteNumber(item.direction, 1);
+      return attachOptionalUid(
+        {
+          x,
+          y: clampNum(item.y, -100, GAME_H + 100, 140),
+          patrol_x0: p0,
+          patrol_x1: p1,
+          direction: dirNum < 0 ? -1 : 1,
+        },
+        item,
+      );
+    },
+    64,
+  );
+
+  const mapSpikeArray = (arr: unknown): Array<{ uid?: string; x: number; y: number; tile_count?: number }> =>
+    mapObjectArray(
+      arr,
+      (item) => {
+        const entry: { uid?: string; x: number; y: number; tile_count?: number } = {
+          x: clampNum(item.x, -48, maxX + 48, 200),
+          y: clampNum(item.y, -100, GAME_H + 100, 236),
+        };
+        if (item.tile_count !== undefined && item.tile_count !== null) {
+          const tc = finiteNumber(item.tile_count, NaN);
+          if (Number.isFinite(tc)) {
+            entry.tile_count = clampInt(tc, 1, 64, 2);
+          }
+        }
+        return attachOptionalUid(entry, item);
+      },
+      64,
+    );
+
+  const spike_blocks: SpikeBlockData[] = mapObjectArray(
+    raw.spike_blocks,
+    (item) =>
+      attachOptionalUid(
+        {
+          rail_index: rails.length > 0 ? clampInt(item.rail_index, 0, maxRailIndex, 0) : 0,
+          t_offset: clampNum(item.t_offset, -100, 100, 0),
+          speed: clampNum(item.speed, -50, 50, 2.8),
+        },
+        item,
+      ),
+    64,
+  );
+
+  const float_platforms: FloatPlatformData[] = mapObjectArray(
+    raw.float_platforms,
+    (item) => {
+      const rawMode = typeof item.mode === 'string' ? item.mode.trim().toUpperCase() : '';
+      const mode: FloatPlatformData['mode'] =
+        rawMode === 'STATIC' || rawMode === 'CRUMBLE' || rawMode === 'RAIL' || rawMode === 'WONDER_WAVE'
+          ? rawMode
+          : 'STATIC';
+      const channel = normalizeTriggerChannel(item.channel);
+      return attachOptionalContraptionMeta(
+        {
+          mode,
+          x: clampNum(item.x, -48, maxX + 48, 300),
+          y: clampNum(item.y, -100, GAME_H + 100, 168),
+          tile_count: clampInt(item.tile_count, 1, 32, 3),
+          rail_index: rails.length > 0 ? clampInt(item.rail_index, 0, maxRailIndex, 0) : 0,
+          t_offset: clampNum(item.t_offset, -100, 100, 0),
+          speed: clampNum(item.speed, -50, 50, 0),
+          ...(channel ? { channel } : {}),
+        },
+        item,
+      );
+    },
+    128,
+  );
+
+  const bridges: BridgeData[] = mapObjectArray(
+    raw.bridges,
+    (item) =>
+      attachOptionalUid(
+        {
+          x: clampNum(item.x, -48, maxX + 48, 300),
+          y: clampNum(item.y, -100, GAME_H + 100, platformTopY(2)),
+          brick_count: clampInt(item.brick_count, 1, 64, 5),
+        },
+        item,
+      ),
+    128,
+  );
+
+  const checkpoints: Array<{ uid?: string; x: number; y?: number }> = mapObjectArray(
+    raw.checkpoints,
+    (item) => {
+      const entry: { uid?: string; x: number; y?: number } = {
+        x: clampNum(item.x, -48, maxX + 48, 400),
+      };
+      if (item.y !== undefined && item.y !== null) {
+        const cy = finiteNumber(item.y, NaN);
+        if (Number.isFinite(cy)) {
+          entry.y = clampNum(cy, -100, GAME_H + 100, FLOOR_Y);
+        }
+      }
+      return attachOptionalUid(entry, item);
+    },
+    32,
+  );
+
+  const wonder_coins: WonderCoinData[] = mapObjectArray(
+    raw.wonder_coins,
+    (item, idx) =>
+      attachOptionalUid(
+        {
+          id: clampInt(item.id, 1, 999, idx + 1),
+          x: clampNum(item.x, -48, maxX + 48, 200),
+          y: clampNum(item.y, -100, GAME_H + 100, 140),
+        },
+        item,
+      ),
+    32,
+  );
+
+  const wonder_buds: WonderBudData[] = mapObjectArray(
+    raw.wonder_buds,
+    (item) => {
+      const rawReward = typeof item.reward === 'string' ? item.reward.trim().toLowerCase() : '';
+      const reward: WonderBudData['reward'] =
+        rawReward === 'coins' || rawReward === 'bounce' || rawReward === 'sparkle' ? rawReward : 'coins';
+      return attachOptionalUid(
+        {
+          x: clampNum(item.x, -48, maxX + 48, 240),
+          y: clampNum(item.y, -100, GAME_H + 100, 232),
+          reward,
+        },
+        item,
+      );
+    },
+    64,
+  );
+
+  const secret_stashes: SecretStashData[] = mapObjectArray(
+    raw.secret_stashes,
+    (item, idx) => {
+      const entry: SecretStashData = {
         id: clampInt(item.id, 1, 999, idx + 1),
-        x: clampNum(item.x, -48, maxX + 48, 200),
-        y: clampNum(item.y, -100, GAME_H + 100, 140),
-      },
-      item,
-    ),
-  );
-
-  const wonder_buds: WonderBudData[] = mapObjectArray(raw.wonder_buds, (item) => {
-    const rawReward = typeof item.reward === 'string' ? item.reward.trim().toLowerCase() : '';
-    const reward: WonderBudData['reward'] =
-      rawReward === 'coins' || rawReward === 'bounce' || rawReward === 'sparkle' ? rawReward : 'coins';
-    return attachOptionalUid(
-      {
-        x: clampNum(item.x, -48, maxX + 48, 240),
-        y: clampNum(item.y, -100, GAME_H + 100, 232),
-        reward,
-      },
-      item,
-    );
-  });
-
-  const secret_stashes: SecretStashData[] = mapObjectArray(raw.secret_stashes, (item, idx) => {
-    const entry: SecretStashData = {
-      id: clampInt(item.id, 1, 999, idx + 1),
-      x: clampNum(item.x, -48, maxX + 48, 300),
-      y: clampNum(item.y, -100, GAME_H + 100, 220),
-    };
-    if (item.reward_score !== undefined && item.reward_score !== null) {
-      const rs = finiteNumber(item.reward_score, NaN);
-      if (Number.isFinite(rs)) {
-        entry.reward_score = clampInt(rs, 0, 100000, 500);
+        x: clampNum(item.x, -48, maxX + 48, 300),
+        y: clampNum(item.y, -100, GAME_H + 100, 220),
+      };
+      if (item.reward_score !== undefined && item.reward_score !== null) {
+        const rs = finiteNumber(item.reward_score, NaN);
+        if (Number.isFinite(rs)) {
+          entry.reward_score = clampInt(rs, 0, 100000, 500);
+        }
       }
-    }
-    return attachOptionalUid(entry, item);
-  });
+      return attachOptionalUid(entry, item);
+    },
+    32,
+  );
 
   const description = typeof raw.description === 'string' ? raw.description.slice(0, 2000) : '';
   const difficulty = clampInt(raw.difficulty, 1, 5, 1) as 1 | 2 | 3 | 4 | 5;
@@ -914,7 +1004,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const fluid = isValidFluidKind(rawFluid) ? rawFluid : undefined;
   const zones = normalizeZoneArray(raw.zones, maxX);
   const props = normalizePlacedPropArray(raw.props, maxX);
-  const keys = mapPointArray(raw.keys);
+  const keys = mapPointArray(raw.keys, 32);
   const p_switches = normalizePSwitches(raw.p_switches, maxX);
   const tracks = normalizeTracks(raw.tracks, maxX);
   const wires = normalizeWires(raw.wires);
@@ -923,7 +1013,7 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const atmosphere = normalizeAtmosphereOverrides(raw.atmosphere);
 
   const normalized: LevelData = {
-    id: sanitizeString(raw.id, 'custom_stage', 80),
+    id: sanitizeSafeId(raw.id, 'custom_stage', 80),
     world,
     ...(biome ? { biome } : {}),
     ...(fluid ? { fluid } : {}),
@@ -948,20 +1038,24 @@ export function normalizeLevelData(raw: unknown): LevelData {
     physics: normalizePhysics(raw.physics),
     rails,
     platforms,
-    coins: mapObjectArray(raw.coins, (item): CoinData => {
-      const channel = normalizeTriggerChannel(item.channel);
-      return attachOptionalContraptionMeta(
-        {
-          x: clampNum(item.x, -48, maxX + 48, 120),
-          y: clampNum(item.y, -100, GAME_H + 100, 160),
-          ...(channel ? { channel } : {}),
-        },
-        item,
-      );
-    }),
-    star_yellows: mapPointArray(raw.star_yellows),
-    star_greens: mapPointArray(raw.star_greens),
-    star_reds: mapPointArray(raw.star_reds),
+    coins: mapObjectArray(
+      raw.coins,
+      (item): CoinData => {
+        const channel = normalizeTriggerChannel(item.channel);
+        return attachOptionalContraptionMeta(
+          {
+            x: clampNum(item.x, -48, maxX + 48, 120),
+            y: clampNum(item.y, -100, GAME_H + 100, 160),
+            ...(channel ? { channel } : {}),
+          },
+          item,
+        );
+      },
+      500,
+    ),
+    star_yellows: mapPointArray(raw.star_yellows, 64),
+    star_greens: mapPointArray(raw.star_greens, 64),
+    star_reds: mapPointArray(raw.star_reds, 64),
     wonder_coins,
     wonder_buds,
     wonder_flower: sanitizeOptionalPoint(raw.wonder_flower, maxX),
@@ -979,11 +1073,15 @@ export function normalizeLevelData(raw: unknown): LevelData {
     spike_rows: mapSpikeArray(raw.spike_rows),
     spike_platforms: mapSpikeArray(raw.spike_platforms),
     spike_blocks,
-    blue_flames: mapObjectArray(raw.blue_flames, (item) =>
-      attachOptionalUid({ x: clampNum(item.x, -48, maxX + 48, 384) }, item),
+    blue_flames: mapObjectArray(
+      raw.blue_flames,
+      (item) => attachOptionalUid({ x: clampNum(item.x, -48, maxX + 48, 384) }, item),
+      64,
     ),
-    fire_flames: mapObjectArray(raw.fire_flames, (item) =>
-      attachOptionalUid({ x: clampNum(item.x, -48, maxX + 48, 512) }, item),
+    fire_flames: mapObjectArray(
+      raw.fire_flames,
+      (item) => attachOptionalUid({ x: clampNum(item.x, -48, maxX + 48, 512) }, item),
+      64,
     ),
     float_platforms,
     bridges,
@@ -1093,73 +1191,18 @@ export function encodeLevelCompactPayload(level: LevelData): string {
   return JSON.stringify(compact);
 }
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder('utf-8', { fatal: true });
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    const slice = bytes.subarray(i, i + CHUNK);
-    binary += String.fromCharCode(...slice);
+function unwrapLevelTextPrefix(raw: string): string {
+  if (SHARE_TEXT_PREFIX_RE.test(raw)) {
+    const body = raw.slice(5).trim();
+    if (!body) {
+      throw new Error('SMW1 share code is empty.');
+    }
+    if (body.startsWith(SHARE_PREFIX_Z) || body.startsWith(SHARE_PREFIX_RAW) || body.startsWith('{')) {
+      return body;
+    }
+    return `${SHARE_PREFIX_RAW}${body}`;
   }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function base64UrlToBytes(raw: string): Uint8Array {
-  const cleaned = raw.trim().replace(/\s+/g, '');
-  if (!cleaned) {
-    throw new Error('Share code payload is empty.');
-  }
-  if (!/^[A-Za-z0-9\-_+/=]+$/.test(cleaned)) {
-    throw new Error('Share code contains invalid base64url characters.');
-  }
-  let b64 = cleaned.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/g, '');
-  if (b64.length % 4 === 1) {
-    throw new Error('Share code base64url payload has invalid length.');
-  }
-  while (b64.length % 4 !== 0) {
-    b64 += '=';
-  }
-  let binary: string;
-  try {
-    binary = atob(b64);
-  } catch (err: any) {
-    throw new Error(`Invalid base64url share code: ${err?.message || 'decode failed'}`);
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-async function deflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof CompressionStream === 'undefined') return null;
-  try {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    const writeAndClose = writer.write(input as unknown as BufferSource).then(() => writer.close());
-    const [buf] = await Promise.all([new Response(cs.readable).arrayBuffer(), writeAndClose]);
-    return new Uint8Array(buf);
-  } catch {
-    return null;
-  }
-}
-
-async function inflateRaw(input: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Compressed smw1z share codes require DecompressionStream support in this environment.');
-  }
-  try {
-    const ds = new DecompressionStream('deflate-raw');
-    const writer = ds.writable.getWriter();
-    const writeAndClose = writer.write(input as unknown as BufferSource).then(() => writer.close());
-    const [buf] = await Promise.all([new Response(ds.readable).arrayBuffer(), writeAndClose]);
-    return new Uint8Array(buf);
-  } catch (err: any) {
-    throw new Error(`Corrupt compressed share code (smw1z): ${err?.message || 'decompression failed'}`);
-  }
+  return raw;
 }
 
 function extractLevelTokenFromInput(codeOrUrl: string): string {
@@ -1180,7 +1223,7 @@ function extractLevelTokenFromInput(codeOrUrl: string): string {
         if (!queryLevel.trim()) {
           throw new Error('Share URL has an empty ?level= parameter.');
         }
-        return queryLevel.trim();
+        return unwrapLevelTextPrefix(queryLevel.trim());
       }
       const hashRaw = parsedUrl.hash.replace(/^#\??/, '');
       if (hashRaw) {
@@ -1191,7 +1234,7 @@ function extractLevelTokenFromInput(codeOrUrl: string): string {
             if (!hashLevel.trim()) {
               throw new Error('Share URL has an empty #level= parameter.');
             }
-            return hashLevel.trim();
+            return unwrapLevelTextPrefix(hashLevel.trim());
           }
         }
       }
@@ -1205,19 +1248,7 @@ function extractLevelTokenFromInput(codeOrUrl: string): string {
     }
   }
 
-  // Handle SMW1:... text codes
-  if (SHARE_TEXT_PREFIX_RE.test(trimmed)) {
-    const body = trimmed.slice(5).trim();
-    if (!body) {
-      throw new Error('SMW1 share code is empty.');
-    }
-    if (body.startsWith(SHARE_PREFIX_Z) || body.startsWith(SHARE_PREFIX_RAW) || body.startsWith('{')) {
-      return body;
-    }
-    return `${SHARE_PREFIX_RAW}${body}`;
-  }
-
-  return trimmed;
+  return unwrapLevelTextPrefix(trimmed);
 }
 
 /**
@@ -1225,7 +1256,7 @@ function extractLevelTokenFromInput(codeOrUrl: string): string {
  */
 export function encodeLevelShareCodeSync(level: LevelData): string {
   const payload = encodeLevelCompactPayload(level);
-  const bytes = textEncoder.encode(payload);
+  const bytes = encodeUtf8(payload);
   return `${SHARE_PREFIX_RAW}${bytesToBase64Url(bytes)}`;
 }
 
@@ -1235,7 +1266,7 @@ export function encodeLevelShareCodeSync(level: LevelData): string {
  */
 export async function encodeLevelShareCode(level: LevelData): Promise<string> {
   const payload = encodeLevelCompactPayload(level);
-  const bytes = textEncoder.encode(payload);
+  const bytes = encodeUtf8(payload);
   const syncCode = `${SHARE_PREFIX_RAW}${bytesToBase64Url(bytes)}`;
   const compressed = await deflateRaw(bytes);
   if (compressed && compressed.length > 0) {
@@ -1258,10 +1289,10 @@ export function decodeLevelShareCodeSync(codeOrUrl: string): LevelData {
   }
   if (token.startsWith(SHARE_PREFIX_RAW)) {
     const b64 = token.slice(SHARE_PREFIX_RAW.length);
-    const bytes = base64UrlToBytes(b64);
+    const bytes = base64UrlToBytes(b64, MAX_LEVEL_ENCODED_BYTES, 'Share code');
     let jsonStr: string;
     try {
-      jsonStr = textDecoder.decode(bytes);
+      jsonStr = utf8FatalDecoder.decode(bytes);
     } catch (err: any) {
       throw new Error(`Corrupt UTF-8 in smw1 share code: ${err?.message || 'invalid bytes'}`);
     }
@@ -1281,11 +1312,11 @@ export async function decodeLevelShareCode(codeOrUrl: string): Promise<LevelData
   const token = extractLevelTokenFromInput(codeOrUrl);
   if (token.startsWith(SHARE_PREFIX_Z)) {
     const b64 = token.slice(SHARE_PREFIX_Z.length);
-    const compressed = base64UrlToBytes(b64);
-    const bytes = await inflateRaw(compressed);
+    const compressed = base64UrlToBytes(b64, MAX_LEVEL_ENCODED_BYTES, 'Compressed share code (smw1z)');
+    const bytes = await inflateRawWithLimit(compressed, MAX_LEVEL_INFLATED_BYTES, 'share code (smw1z)');
     let jsonStr: string;
     try {
-      jsonStr = textDecoder.decode(bytes);
+      jsonStr = utf8FatalDecoder.decode(bytes);
     } catch (err: any) {
       throw new Error(`Corrupt UTF-8 in smw1z share code: ${err?.message || 'invalid bytes'}`);
     }
@@ -1388,6 +1419,9 @@ export function exportLevelAsJson(level: LevelData): string {
 export function importLevelFromJson(raw: string): LevelData {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('Level JSON input is empty.');
+  }
+  if (raw.length > MAX_LEVEL_INFLATED_BYTES) {
+    throw new Error(`Level JSON exceeds maximum allowed size (${MAX_LEVEL_INFLATED_BYTES} bytes).`);
   }
   let parsed: unknown;
   try {
@@ -1553,8 +1587,9 @@ function normalizeSavedEntry(raw: unknown): SavedStageEntry | null {
   if (typeof raw.workshopFileId === 'string' && raw.workshopFileId.trim()) {
     entry.workshopFileId = raw.workshopFileId.trim().slice(0, 64);
   }
-  if (typeof raw.thumbnailDataUrl === 'string' && raw.thumbnailDataUrl) {
-    entry.thumbnailDataUrl = raw.thumbnailDataUrl;
+  const safeThumb = validateThumbnailDataUrl(raw.thumbnailDataUrl);
+  if (safeThumb) {
+    entry.thumbnailDataUrl = safeThumb;
   }
   if (typeof raw.notes === 'string') {
     entry.notes = raw.notes.slice(0, 1000);
@@ -1641,8 +1676,9 @@ export function saveStageToLibrary(level: LevelData, opts: SaveStageOptions = {}
       : existing?.workshopFileId;
   if (workshopFileId) entry.workshopFileId = workshopFileId;
 
-  const thumb =
-    typeof opts.thumbnailDataUrl === 'string' ? opts.thumbnailDataUrl : existing?.thumbnailDataUrl;
+  const thumb = validateThumbnailDataUrl(
+    typeof opts.thumbnailDataUrl === 'string' ? opts.thumbnailDataUrl : existing?.thumbnailDataUrl,
+  );
   if (thumb) entry.thumbnailDataUrl = thumb;
 
   const notes = typeof opts.notes === 'string' ? opts.notes.slice(0, 1000) : existing?.notes;

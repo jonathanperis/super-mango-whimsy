@@ -231,10 +231,16 @@ describe('Steamworks Progress, Achievements, Stats & Release Kit', () => {
     const storeKit = fs.readFileSync(path.join(root, 'desktop/steam/store-kit.md'), 'utf8');
     const wf = fs.readFileSync(path.join(root, '.github/workflows/steam-build.yml'), 'utf8');
 
-    expect(appVdf).toContain('"481"');
-    expect(appVdf).toContain('"482"');
-    expect(winVdf).toContain('"DepotID" "481"');
-    expect(linVdf).toContain('"DepotID" "482"');
+    const appIdMatch = appVdf.match(/"appid"\s+"(\d+)"/);
+    const winDepotMatch = winVdf.match(/"DepotID"\s+"(\d+)"/);
+    const linDepotMatch = linVdf.match(/"DepotID"\s+"(\d+)"/);
+    expect(appIdMatch).not.toBeNull();
+    expect(winDepotMatch).not.toBeNull();
+    expect(linDepotMatch).not.toBeNull();
+    expect(winDepotMatch![1]).not.toBe(linDepotMatch![1]);
+    expect(appVdf).toContain(`"${winDepotMatch![1]}" "./depot_win.vdf"`);
+    expect(appVdf).toContain(`"${linDepotMatch![1]}" "./depot_linux.vdf"`);
+    expect(storeKit).toContain('#Status_Endless');
 
     for (const ach of STEAM_ACHIEVEMENTS) {
       expect(storeKit).toContain(ach.id);

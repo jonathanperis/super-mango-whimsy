@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const OVERLAY_DIALOGS = {
   friends: 0,
   community: 1,
@@ -23,6 +26,30 @@ const STEAM_CALLBACK_IDS = {
   GameLobbyJoinRequested: 8,
 };
 
+function resolveConfiguredAppId(options = {}) {
+  const explicit = Number(options.appId);
+  if (Number.isInteger(explicit) && explicit > 0) {
+    return { appId: explicit, isDevFallback: false };
+  }
+  const envId = Number(process.env.SMW_APP_ID || process.env.SteamAppId);
+  if (Number.isInteger(envId) && envId > 0) {
+    return { appId: envId, isDevFallback: false };
+  }
+  const configPath = path.join(__dirname, 'steamAppConfig.json');
+  if (fs.existsSync(configPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const cfgId = Number(cfg?.appId);
+      if (Number.isInteger(cfgId) && cfgId > 0) {
+        return { appId: cfgId, isDevFallback: false };
+      }
+    } catch {
+      // Ignore malformed optional config file
+    }
+  }
+  return { appId: 480, isDevFallback: true };
+}
+
 /**
  * Full-spectrum wrapper over every real namespace exposed by `steamworks.js@0.4.0`:
  * `apps`, `auth`, `callback`, `cloud`, `input`, `localplayer`, `matchmaking`,
@@ -30,13 +57,17 @@ const STEAM_CALLBACK_IDS = {
  * Gracefully degrades to offline fallback state when the Steam client is unavailable.
  */
 function createSteamBridge(options = {}) {
-  const defaultAppId = Number(process.env.SMW_APP_ID || options.appId || 480);
+  const resolvedApp = resolveConfiguredAppId(options);
+  const defaultAppId = resolvedApp.appId;
+  const isUsingDevFallbackAppId = resolvedApp.isDevFallback;
+  const hasInjectedSteamworks = Boolean(options.steamworks);
   let steamworksMod = options.steamworks || null;
   let client = null;
   let initError = null;
   let overlayEnabled = false;
   let inputInitialized = false;
   let activeLobby = null;
+  const activeAuthTickets = [];
   const callbackHandles = [];
   const offlineStats = new Map();
   const offlineAchievements = new Set();
@@ -53,7 +84,13 @@ function createSteamBridge(options = {}) {
   }
 
   function checkRestartAppIfNecessary(isPackaged, isSmokeTest) {
-    if (!isPackaged || isSmokeTest || defaultAppId === 480 || process.env.SMW_ALLOW_OFFLINE === '1') {
+    if (!isPackaged || isSmokeTest || process.env.SMW_ALLOW_OFFLINE === '1') {
+      return false;
+    }
+    if (defaultAppId === 480) {
+      console.warn(
+        '[steamBridge] Packaged build is missing a production Steam AppID (falling back to Spacewar 480). Configure SMW_APP_ID or steamAppConfig.json before retail release.',
+      );
       return false;
     }
     const mod = loadModule();
@@ -90,6 +127,14 @@ function createSteamBridge(options = {}) {
 
   function enableOverlay() {
     if (overlayEnabled) return true;
+    // Electron 45 on Linux can crash in OSR invalidate() when enabling native Steam overlay
+    if (
+      !hasInjectedSteamworks &&
+      process.platform === 'linux' &&
+      process.env.SMW_ENABLE_LINUX_OVERLAY !== '1'
+    ) {
+      return false;
+    }
     const mod = loadModule();
     if (!mod || typeof mod.electronEnableSteamOverlay !== 'function') return false;
     try {
@@ -144,6 +189,14 @@ function createSteamBridge(options = {}) {
         // Ignore teardown errors
       }
       activeLobby = null;
+    }
+    while (activeAuthTickets.length > 0) {
+      const ticket = activeAuthTickets.pop();
+      try {
+        ticket?.cancel?.();
+      } catch {
+        // Ignore ticket cancellation errors on shutdown
+      }
     }
     if (inputInitialized && client?.input?.shutdown) {
       try {
@@ -393,7 +446,17 @@ function createSteamBridge(options = {}) {
   function clearRichPresence() {
     if (!client?.localplayer?.setRichPresence) return false;
     try {
-      for (const key of ['status', 'steam_display', 'connect', 'biome', 'phase']) {
+      for (const key of [
+        'status',
+        'steam_display',
+        'connect',
+        'biome',
+        'biome_name',
+        'phase',
+        'phase_code',
+        'stage_name',
+        'streak',
+      ]) {
         client.localplayer.setRichPresence(key, undefined);
       }
       return true;
@@ -542,10 +605,11 @@ function createSteamBridge(options = {}) {
 
   async function readLobbyStage(lobbyId) {
     if (!client?.matchmaking?.joinLobby || !lobbyId) return null;
+    let lobby = null;
     try {
       const cleanId = String(lobbyId).replace(/[^0-9]/g, '');
       if (!cleanId) return null;
-      const lobby = await client.matchmaking.joinLobby(BigInt(cleanId));
+      lobby = await client.matchmaking.joinLobby(BigInt(cleanId));
       const data = typeof lobby.getFullData === 'function' ? lobby.getFullData() : {};
       return {
         lobbyId: String(lobby.id),
@@ -556,6 +620,14 @@ function createSteamBridge(options = {}) {
       };
     } catch {
       return null;
+    } finally {
+      if (lobby && typeof lobby.leave === 'function') {
+        try {
+          lobby.leave();
+        } catch {
+          // Ignore leave error during lobby metadata inspect
+        }
+      }
     }
   }
 
@@ -563,6 +635,9 @@ function createSteamBridge(options = {}) {
     if (!client?.auth?.getAuthTicketForWebApi) return null;
     try {
       const ticket = await client.auth.getAuthTicketForWebApi(String(identity || 'super-mango-whimsy'));
+      if (ticket && typeof ticket.cancel === 'function') {
+        activeAuthTickets.push(ticket);
+      }
       const bytes = ticket.getBytes();
       const hex = Buffer.from(bytes).toString('hex');
       return hex || null;
@@ -573,6 +648,7 @@ function createSteamBridge(options = {}) {
 
   return {
     appId: defaultAppId,
+    isUsingDevFallbackAppId,
     checkRestartAppIfNecessary,
     initSteam,
     enableOverlay,

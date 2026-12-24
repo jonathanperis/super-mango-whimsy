@@ -26,6 +26,7 @@ import { createSharedGltfLoader, disposeSharedDracoLoader } from './core/assetLo
 import { assetUrl } from './core/assetBase';
 import { resolveLevelBiomeId, resolveLevelFluidKind } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
+import { isPlainObject, isSafeRecordKey } from './level/codecShared';
 import {
   recordCoinCollected,
   recordEnemyStomped,
@@ -356,6 +357,9 @@ async function boot(): Promise<void> {
   let level: LevelData;
 
   const bootEditKey = extractEditKeyFromUrl(window.location.href);
+  if (bootEditKey !== null) {
+    stripEditKeyFromWindowUrl();
+  }
   const rawPackParam = extractRawQueryParam(params, window.location.hash, 'pack');
   const rawLevelParam =
     rawPackParam === null ? extractRawQueryParam(params, window.location.hash, 'level') : null;
@@ -475,25 +479,34 @@ async function boot(): Promise<void> {
         touchMode: savedTouchMode,
       };
   let qualityManuallySet = !shotMode && hasValidSavedQuality;
-  const world1Records: Record<string, StageRecord> = shotMode
-    ? {}
-    : { ...loadJsonStorage<Record<string, StageRecord>>(WORLD1_RECORDS_KEY, {}) };
-  if (!shotMode && !world1Records[CREATORS_PLAYGROUND.id]) {
-    const legacyPb = loadJsonStorage<StageRecord | null>(RECORD_KEY, null);
-    if (legacyPb && Number.isFinite(legacyPb.bestTime)) {
-      world1Records[CREATORS_PLAYGROUND.id] = { ...legacyPb, cleared: true };
+  const loadRecordTable = (storageKey: string): Record<string, StageRecord> => {
+    const out = Object.create(null) as Record<string, StageRecord>;
+    if (shotMode) return out;
+    const raw = loadJsonStorage<unknown>(storageKey, null);
+    if (!isPlainObject(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+      if (isSafeRecordKey(k) && isPlainObject(v)) {
+        out[k] = v as StageRecord;
+      }
+    }
+    return out;
+  };
+  const world1Records: Record<string, StageRecord> = loadRecordTable(WORLD1_RECORDS_KEY);
+  if (!shotMode && !Object.prototype.hasOwnProperty.call(world1Records, CREATORS_PLAYGROUND.id)) {
+    const legacyPb = loadJsonStorage<unknown>(RECORD_KEY, null);
+    if (isPlainObject(legacyPb) && Number.isFinite((legacyPb as StageRecord).bestTime)) {
+      world1Records[CREATORS_PLAYGROUND.id] = { ...(legacyPb as StageRecord), cleared: true };
     }
   }
-  const customRecords: Record<string, StageRecord> = shotMode
-    ? {}
-    : { ...loadJsonStorage<Record<string, StageRecord>>(CUSTOM_RECORDS_KEY, {}) };
+  const customRecords: Record<string, StageRecord> = loadRecordTable(CUSTOM_RECORDS_KEY);
   const getCustomRecordKey = (stageId: string, stageIdx = packIndex): string =>
     customPack ? `pack:${customPack.id}:${stageIdx}:${stageId}` : stageId;
   const getStageRecord = (stageId: string, custom: boolean, stageIdx = packIndex): StageRecord => {
     if (shotMode) return {};
     const table = custom ? customRecords : world1Records;
     const key = custom ? getCustomRecordKey(stageId, stageIdx) : stageId;
-    return { ...(table[key] || {}) };
+    if (!isSafeRecordKey(key) || !Object.prototype.hasOwnProperty.call(table, key)) return {};
+    return { ...table[key] };
   };
   let pbRecord: StageRecord = getStageRecord(level.id, isCustomStage, packIndex);
 
@@ -1473,11 +1486,16 @@ async function boot(): Promise<void> {
             usedPSwitch: state.usedPSwitch,
           });
           if (isCustomStage) {
-            customRecords[getCustomRecordKey(level.id, packIndex)] = pbRecord;
-            saveJsonStorage(CUSTOM_RECORDS_KEY, customRecords);
+            const recKey = getCustomRecordKey(level.id, packIndex);
+            if (isSafeRecordKey(recKey)) {
+              customRecords[recKey] = pbRecord;
+              saveJsonStorage(CUSTOM_RECORDS_KEY, customRecords);
+            }
           } else {
-            world1Records[level.id] = pbRecord;
-            saveJsonStorage(WORLD1_RECORDS_KEY, world1Records);
+            if (isSafeRecordKey(level.id)) {
+              world1Records[level.id] = pbRecord;
+              saveJsonStorage(WORLD1_RECORDS_KEY, world1Records);
+            }
             if (level.id === CREATORS_PLAYGROUND.id) {
               saveJsonStorage(RECORD_KEY, pbRecord);
             }
