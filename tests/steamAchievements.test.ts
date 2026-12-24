@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setPlatformBridgeForTest, type PlatformBridge } from '../src/platform/bridge';
+import { resetPlatformBridge, setPlatformBridgeForTest, type PlatformBridge } from '../src/platform/bridge';
 import {
   STEAM_ACHIEVEMENTS,
   STEAM_STATS,
@@ -110,6 +110,11 @@ describe('Steamworks Progress, Achievements, Stats & Release Kit', () => {
     const mock = createMockBridge();
     calls = mock.calls;
     setPlatformBridgeForTest(mock.bridge);
+  });
+
+  afterEach(() => {
+    resetSteamProgressForTest();
+    resetPlatformBridge();
   });
 
   it('defines exactly 20 unique achievement IDs and 11 unique stat keys', () => {
