@@ -60,6 +60,7 @@ function mergeSafe(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 function makeCastleClayMat(
   opts: {
+    mode?: 'mountain' | 'hill' | 'cloud' | 'tree';
     map?: THREE.Texture | null;
     normalMap?: THREE.Texture | null;
     normalScale?: number;
@@ -72,7 +73,7 @@ function makeCastleClayMat(
   } = {},
 ): THREE.ShaderMaterial {
   return createBiomeClayMaterial({
-    mode: 'mountain',
+    mode: opts.mode ?? 'mountain',
     map: opts.map || null,
     normalMap: opts.normalMap || null,
     normalScale: opts.normalScale ?? 0.52,
@@ -95,7 +96,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   const bayHalfW = 4.0;
 
   // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (tall enough for /editor/ Split view!)
-  const backWall = new THREE.BoxGeometry(bayHalfW * 2 + 0.4, 15.0, 0.55);
+  const backWall = new THREE.BoxGeometry(bayHalfW * 2, 15.0, 0.55);
   backWall.translate(0, 5.3, -2.0);
   parts.push(paintVertexGradient(backWall, 0x364262, 0x5c6d94));
   backWall.dispose();
@@ -113,7 +114,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   }
 
   // Sculpted Gothic rose-window tracery ring + 4 diagonal spokes crowning the twilight lancet arch
-  const roseRing = new THREE.TorusGeometry(0.46, 0.055, 6, 18);
+  const roseRing = new THREE.TorusGeometry(0.46, 0.055, 5, 12);
   roseRing.translate(0, 2.98, -1.56);
   parts.push(paintVertexGradient(roseRing, 0x364264, 0x6e80aa));
   roseRing.dispose();
@@ -139,8 +140,8 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     bevelEnabled: true,
     bevelThickness: 0.045,
     bevelSize: 0.045,
-    bevelSegments: 2,
-    curveSegments: 14,
+    bevelSegments: 1,
+    curveSegments: 10,
   });
   winFrame.translate(0, 0, -1.68);
   scaleExtrudeUVs(winFrame, 0.34);
@@ -167,13 +168,13 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     parts.push(paintVertexGradient(plinth, 0x2a3450, 0x5e6e96));
     plinth.dispose();
 
-    const baseRing = new THREE.TorusGeometry(0.68, 0.16, 8, 12);
+    const baseRing = new THREE.TorusGeometry(0.68, 0.16, 6, 10);
     baseRing.rotateX(Math.PI * 0.5);
     baseRing.translate(px, -0.46, -0.2);
     parts.push(paintVertexGradient(baseRing, 0x3b4468, 0x7280a8));
     baseRing.dispose();
 
-    const shaft = new THREE.CylinderGeometry(0.56, 0.62, 4.2, 12, 3);
+    const shaft = new THREE.CylinderGeometry(0.56, 0.62, 4.2, 12, 1);
     const sp = shaft.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < sp.count; i++) {
       const lx = sp.getX(i);
@@ -184,7 +185,7 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     parts.push(paintVertexGradient(shaft, 0x323e60, 0x697aa4));
     shaft.dispose();
 
-    const capRing = new THREE.TorusGeometry(0.66, 0.15, 8, 12);
+    const capRing = new THREE.TorusGeometry(0.66, 0.15, 6, 10);
     capRing.rotateX(Math.PI * 0.5);
     capRing.translate(px, 3.78, -0.2);
     parts.push(paintVertexGradient(capRing, 0x485478, 0x7e8cb2));
@@ -210,8 +211,8 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     bevelEnabled: true,
     bevelThickness: 0.08,
     bevelSize: 0.08,
-    bevelSegments: 2,
-    curveSegments: 16,
+    bevelSegments: 1,
+    curveSegments: 10,
   });
   ribArch.translate(0, 0, -0.78);
   scaleExtrudeUVs(ribArch, 0.30);
@@ -224,16 +225,17 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   keystoneBoss.dispose();
 
   // Dark upper vault ceiling cornice sealing top frame (including tall /editor/ straight-on viewport!)
-  const vault = new THREE.BoxGeometry(bayHalfW * 2 + 1.2, 5.8, 2.8);
+  const vault = new THREE.BoxGeometry(bayHalfW * 2, 5.8, 2.8);
   vault.translate(0, 9.45, -1.15);
   parts.push(paintVertexGradient(vault, 0x222842, 0x3a4466));
   vault.dispose();
 
   const geometry = mergeSafe(parts);
   const material = makeCastleClayMat({
+    mode: 'tree',
     map: textures.castleBrickAlbedo || null,
-    normalMap: textures.castleBrickNormal || null,
-    normalScale: 0.50,
+    normalMap: null,
+    normalScale: 0,
     shadowTint: '#283254',
     rimColor: '#AAC6F8',
     bottomBounceColor: '#FF8628',
@@ -322,9 +324,9 @@ export function buildCastleTorchHaloProto(): {
       cv.height = sz;
       const ctx = cv.getContext('2d')!;
       const g = ctx.createRadialGradient(sz * 0.5, sz * 0.5, 2, sz * 0.5, sz * 0.5, sz * 0.5);
-      g.addColorStop(0.0, 'rgba(255, 224, 140, 0.85)');
-      g.addColorStop(0.28, 'rgba(255, 142, 48, 0.44)');
-      g.addColorStop(0.62, 'rgba(220, 74, 24, 0.14)');
+      g.addColorStop(0.0, 'rgba(255, 224, 140, 0.88)');
+      g.addColorStop(0.32, 'rgba(255, 142, 48, 0.48)');
+      g.addColorStop(0.68, 'rgba(220, 74, 24, 0.14)');
       g.addColorStop(1.0, 'rgba(180, 40, 12, 0.0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, sz, sz);
@@ -333,7 +335,7 @@ export function buildCastleTorchHaloProto(): {
       _cachedTorchHaloTex = tex;
     }
   }
-  const geometry = new THREE.PlaneGeometry(2.6, 2.6);
+  const geometry = new THREE.PlaneGeometry(1.9, 1.9);
   const material = new THREE.MeshBasicMaterial({
     map: _cachedTorchHaloTex,
     transparent: true,
@@ -484,13 +486,13 @@ export function buildCastleChainHangProto(): ObsidianProtoPair {
     new THREE.Vector3(1.80, -0.78, 0.04),
     new THREE.Vector3(3.54, 0.0, 0),
   ]);
-  const linkCount = 23;
+  const linkCount = 15;
   for (let i = 0; i < linkCount; i++) {
     const t = i / (linkCount - 1);
     const pos = curve.getPoint(t);
     const tan = curve.getTangent(t);
-    const link = new THREE.TorusGeometry(0.125, 0.036, 6, 10);
-    link.scale(1.38, 0.85, 1.0);
+    const link = new THREE.TorusGeometry(0.145, 0.038, 5, 8);
+    link.scale(1.55, 0.88, 1.0);
     link.rotateZ(Math.atan2(tan.y, tan.x));
     if (i % 2 === 1) link.rotateX(Math.PI * 0.42);
     link.translate(pos.x, pos.y, pos.z);

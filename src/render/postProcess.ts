@@ -42,7 +42,7 @@ export interface DioramaComposerHandle {
   bloomPass: Pass | null;
   outputGradePass: ShaderPass;
   setFocusDistance: (dist: number) => void;
-  setQuality: (tier: QualityTier | string) => QualityTier;
+  setQuality: (tier: QualityTier | string, opts?: { preserveRenderTargets?: boolean }) => QualityTier;
   getQuality: () => QualityTier;
   setEffectToggles: (next?: EffectToggles) => Required<EffectToggles>;
   getEffectToggles: () => Required<EffectToggles>;
@@ -406,7 +406,7 @@ const DioramaBokehShader = {
 
     // 2-ring (6px + 18px) horizon/depth contact AO for crisp brick-corner & prop grounding on High/Balanced
     float computeMicroAO(vec2 uv, float centerRaw, float centerZ) {
-      if (uMicroAO < 0.5 || centerRaw >= 0.9995 || centerZ > uFocusDist + 9.0) {
+      if (uMicroAO < 0.5 || centerRaw >= 0.9995 || centerZ > uFocusDist + 5.2) {
         return 1.0;
       }
       vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
@@ -436,7 +436,7 @@ const DioramaBokehShader = {
         occ += smoothstep(0.08, 0.45, dz) * (1.0 - smoothstep(0.75, 2.40, dz)) * 0.45;
       }
 
-      float distFade = 1.0 - smoothstep(uFocusDist + 4.5, uFocusDist + 9.0, centerZ);
+      float distFade = 1.0 - smoothstep(uFocusDist + 2.8, uFocusDist + 5.2, centerZ);
       return 1.0 - clamp(occ * 0.095 * distFade, 0.0, 0.30);
     }
 
@@ -467,7 +467,7 @@ const DioramaBokehShader = {
       float aoFactor = mix(1.0, rawAo, specProtect);
       vec3 centerColor = centerSample.rgb * aoFactor;
 
-      if (centerCoc <= 0.002) {
+      if (centerCoc <= 0.002 || centerCoc * uMaxBlurPx <= 0.45) {
         vec3 sharpCol = applyValleyAerialHaze(centerColor, centerRaw, centerZ, vUv);
         sharpCol = applyVolumetricSunbeams(sharpCol, centerRaw, centerZ, vUv);
         gl_FragColor = vec4(sharpCol, centerSample.a);
@@ -499,8 +499,9 @@ const DioramaBokehShader = {
       vec3 accum = centerColor;
       float totalWeight = 1.0;
 
+      int effectiveTaps = (centerCoc < 0.38 && uTapCount > 4) ? 4 : uTapCount;
       for (int i = 0; i < 16; i++) {
-        if (i >= uTapCount) break;
+        if (i >= effectiveTaps) break;
         vec2 tapUv = clamp(vUv + disc[i] * blurRadiusUv, vec2(0.001), vec2(0.999));
         float tapRaw = texture2D(tDepth, tapUv).r;
         float tapZ = linearizeDepth(tapRaw);
@@ -842,6 +843,7 @@ const FastBilateralAODenoiseShader = {
     uInvRes: { value: new THREE.Vector2(1 / 640, 1 / 360) },
     uCameraNear: { value: 0.2 },
     uCameraFar: { value: 90.0 },
+    uFocusDist: { value: 13.4 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -856,6 +858,7 @@ const FastBilateralAODenoiseShader = {
     uniform vec2 uInvRes;
     uniform float uCameraNear;
     uniform float uCameraFar;
+    uniform float uFocusDist;
     varying vec2 vUv;
 
     float linZ(float raw) {
@@ -871,6 +874,10 @@ const FastBilateralAODenoiseShader = {
         return;
       }
       float cZ = linZ(cRaw);
+      if (cZ > uFocusDist + 6.0) {
+        gl_FragColor = vec4(1.0);
+        return;
+      }
       float cAo = texture2D(tDiffuse, vUv).r;
       float sum = cAo * 2.0;
       float wSum = 2.0;
@@ -891,7 +898,8 @@ const FastBilateralAODenoiseShader = {
         sum += texture2D(tDiffuse, sUv).r * w;
         wSum += w;
       }
-      float ao = clamp(sum / max(wSum, 0.001), 0.0, 1.0);
+      float aoDistFade = 1.0 - smoothstep(uFocusDist + 3.5, uFocusDist + 6.0, cZ);
+      float ao = mix(1.0, clamp(sum / max(wSum, 0.001), 0.0, 1.0), aoDistFade);
       gl_FragColor = vec4(ao, ao, ao, 1.0);
     }
   `,
@@ -909,6 +917,7 @@ class DioramaGTAOPass extends GTAOPass {
   private _scenePass: DioramaScenePass;
   private _bilateralMat: THREE.ShaderMaterial;
   resolutionScale = 0.5;
+  focusDist = 13.4;
 
   constructor(
     scene: THREE.Scene,
@@ -1043,6 +1052,7 @@ class DioramaGTAOPass extends GTAOPass {
     this._bilateralMat.uniforms.tDepth.value = this._scenePass.depthTexture;
     this._bilateralMat.uniforms.uCameraNear.value = cam.near;
     this._bilateralMat.uniforms.uCameraFar.value = cam.far;
+    this._bilateralMat.uniforms.uFocusDist.value = this.focusDist;
     this.renderPass(renderer, this._bilateralMat, this.pdRenderTarget);
   }
 
@@ -1715,7 +1725,10 @@ export function createDioramaComposer(
     fxaaPass.uniforms.uTexelSize.value.set(1 / effW, 1 / effH);
   }
 
-  function setQuality(tier: QualityTier | string): QualityTier {
+  function setQuality(
+    tier: QualityTier | string,
+    opts?: { preserveRenderTargets?: boolean }
+  ): QualityTier {
     const key: QualityTier = tier in COMPOSER_QUALITY ? (tier as QualityTier) : 'high';
     activeQuality = key;
     const cfg = COMPOSER_QUALITY[key];
@@ -1727,7 +1740,7 @@ export function createDioramaComposer(
     bokehPass.uniforms.uMaxBlurPx.value = cfg.maxBlurPx;
 
     const nextRtType = selectTierRtType(key);
-    if (nextRtType !== rtType) {
+    if (!opts?.preserveRenderTargets && nextRtType !== rtType) {
       rtType = nextRtType;
       renderPass.setTargetType(rtType);
       const curDpr = renderer.getPixelRatio();
@@ -1760,6 +1773,7 @@ export function createDioramaComposer(
   function setFocusDistance(dist: number): void {
     if (Number.isFinite(dist) && dist > 0.1) {
       bokehPass.uniforms.uFocusDist.value = dist;
+      if (gtaoPass) gtaoPass.focusDist = dist;
     }
   }
 

@@ -2631,6 +2631,7 @@ export function createDioramaScene(
     su.uWonderPulse.value = pulse;
     su.uWonderPulseProgress.value = pulseProgress;
     applyBiomeSkyOverrides(su, scene.userData.biomeId);
+    skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
 
     sunLight.color.set(p.sun.color).lerp(wonderPalette.sunLight, w);
     sunLight.intensity = THREE.MathUtils.lerp(p.sun.intensity, 1.38, w);
@@ -2917,6 +2918,7 @@ export function createDioramaScene(
     _wonderSharedUniforms.uWonderTime.value = nowSec;
     skyDome.material.uniforms.uTime.value = nowSec;
     applyBiomeSkyOverrides(skyDome.material.uniforms, scene.userData.biomeId);
+    skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
     getWonderMode(false);
     updateAccentGlow();
     syncForegroundFramingVisibility();
@@ -2947,6 +2949,7 @@ export function createDioramaScene(
     su.uSunGlowStrength.value = p.sky.sunGlowStrength;
     su.uSunDir.value.set(...p.sky.sunDir).normalize();
     applyBiomeSkyOverrides(su, scene.userData.biomeId);
+    skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
 
     sunLight.color.set(p.sun.color);
     sunLight.intensity = p.sun.intensity;

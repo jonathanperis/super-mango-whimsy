@@ -795,6 +795,30 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     float wz = vWorldPos.z;
     float wonder = clamp(uWonderMix, 0.0, 1.0);
 
+    // 0. Cloudspire Skyway billowing cumulus Cloud Sea floor mode (uFluidMode == 2.0) — skips river & gap trig loops
+    if (uFluidMode > 1.5 && uFluidMode < 2.5) {
+      float cx = wx * 0.42 - t * 0.08;
+      float cz = wz * 0.48 + t * 0.03;
+      float b1 = sin(cx * 1.9 + cos(cz * 2.1 + t * 0.16) * 0.9) * 0.5 + 0.5;
+      float b2 = cos(cx * 3.4 - sin(cz * 2.9 - t * 0.14) * 0.8) * 0.5 + 0.5;
+      float b3 = sin((cx + cz) * 5.2 + t * 0.20) * 0.5 + 0.5;
+      float billow = clamp(b1 * 0.52 + b2 * 0.30 + b3 * 0.18, 0.0, 1.0);
+      // Glimpses of cerulean ocean/sky far beneath the cumulus cloud sea
+      vec3 skyGap = mix(vec3(0.46, 0.72, 0.90), vec3(0.24, 0.26, 0.54), wonder * 0.86);
+      vec3 cloudMid = mix(uRiverDeep, vec3(0.56, 0.50, 0.78), wonder * 0.82);
+      vec3 cloudHi = mix(uRiverShallow, vec3(0.88, 0.78, 0.98), wonder * 0.82);
+      vec3 cloudPeak = mix(uFoamColor, vec3(0.98, 0.92, 1.0), wonder * 0.72);
+      vec3 outC = mix(skyGap, cloudMid, smoothstep(0.20, 0.46, billow));
+      outC = mix(outC, cloudHi, smoothstep(0.42, 0.72, billow));
+      outC = mix(outC, cloudPeak, smoothstep(0.72, 0.95, billow) * 0.88);
+      float farHazeC = smoothstep(-5.0, -16.0, wz);
+      outC = mix(outC, uHazeColor, farHazeC * 0.62);
+      float farAlphaC = smoothstep(-17.5, -10.5, wz);
+      if (farAlphaC < 0.01) discard;
+      gl_FragColor = vec4(outC, farAlphaC);
+      return;
+    }
+
     // 1. Winding main alpine river snaking gracefully through the gorge (Z ~ -4.5 .. -8.8)
     float riverCenterZ = -6.0 + sin(wx * 0.21) * 1.95 + cos(wx * 0.11 + 1.1) * 1.05;
     float riverHalfW = 1.85 + 0.40 * sin(wx * 0.17 + 0.6);
@@ -808,6 +832,8 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     for (int i = 0; i < 16; i++) {
       if (i >= uGapCount) break;
       float gx = uGapXs[i];
+      if (abs(wx - gx) > 2.6) continue;
+      if (uFluidMode > 0.5 && wz < -4.8) continue;
       float meander = sin((wz + 1.2) * 1.15 + float(i) * 1.7) * 0.22;
       float bankPerturb = sin(wz * 2.8 + wx * 3.6 + float(i)) * 0.085 + cos(wz * 5.4 - wx * 4.2) * 0.042;
       float dx = max(0.0, abs(wx - (gx + meander)) + bankPerturb);
@@ -867,30 +893,6 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float farAlphaL = smoothstep(-16.5, -9.8, wz);
       if (farAlphaL < 0.01) discard;
       gl_FragColor = vec4(outL, farAlphaL);
-      return;
-    }
-
-    // 2c. Cloudspire Skyway billowing cumulus Cloud Sea floor mode (uFluidMode == 2.0)
-    if (uFluidMode > 1.5 && uFluidMode < 2.5) {
-      float cx = wx * 0.42 - t * 0.08;
-      float cz = wz * 0.48 + t * 0.03;
-      float b1 = sin(cx * 1.9 + cos(cz * 2.1 + t * 0.16) * 0.9) * 0.5 + 0.5;
-      float b2 = cos(cx * 3.4 - sin(cz * 2.9 - t * 0.14) * 0.8) * 0.5 + 0.5;
-      float b3 = sin((cx + cz) * 5.2 + t * 0.20) * 0.5 + 0.5;
-      float billow = clamp(b1 * 0.52 + b2 * 0.30 + b3 * 0.18, 0.0, 1.0);
-      // Glimpses of cerulean ocean/sky far beneath the cumulus cloud sea
-      vec3 skyGap = mix(vec3(0.46, 0.72, 0.90), vec3(0.24, 0.26, 0.54), wonder * 0.86);
-      vec3 cloudMid = mix(uRiverDeep, vec3(0.56, 0.50, 0.78), wonder * 0.82);
-      vec3 cloudHi = mix(uRiverShallow, vec3(0.88, 0.78, 0.98), wonder * 0.82);
-      vec3 cloudPeak = mix(uFoamColor, vec3(0.98, 0.92, 1.0), wonder * 0.72);
-      vec3 outC = mix(skyGap, cloudMid, smoothstep(0.20, 0.46, billow));
-      outC = mix(outC, cloudHi, smoothstep(0.42, 0.72, billow));
-      outC = mix(outC, cloudPeak, smoothstep(0.72, 0.95, billow) * 0.88);
-      float farHazeC = smoothstep(-5.0, -16.0, wz);
-      outC = mix(outC, uHazeColor, farHazeC * 0.62);
-      float farAlphaC = smoothstep(-17.5, -10.5, wz);
-      if (farAlphaC < 0.01) discard;
-      gl_FragColor = vec4(outC, farAlphaC);
       return;
     }
 

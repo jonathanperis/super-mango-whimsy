@@ -2525,6 +2525,10 @@ const CHUNKED_MODEL_KEYS = new Set<string>([
   'flower_cluster',
   'hill_mound_striped',
   'stone_arch',
+  'castle_colonnade_arch',
+  'castle_chain_hang',
+  'castle_lancet_glow',
+  'wall_brazier_sconce',
 ]);
 
 // High-triangle foreground/midground landmarks vs deep background layers (wider frustum at Z=-10)
@@ -2534,6 +2538,10 @@ const BACKDROP_CHUNK_MODEL_KEYS = new Set<string>([
   'hill_mound_striped',
   'pine_tree',
   'tree_round_canopy',
+  'castle_colonnade_arch',
+  'castle_chain_hang',
+  'castle_lancet_glow',
+  'wall_brazier_sconce',
 ]);
 const BACKDROP_CHUNK_WIDTH = 20.0;
 const BACKDROP_CHUNK_ORIGIN_X = -5.5;
@@ -6733,8 +6741,14 @@ interface SetpieceState {
   pinwheels: Array<{ node: THREE.Group; rotor: THREE.Group; speed: number }>;
   skyLanterns: Array<{ node: THREE.Mesh; baseY: number; phase: number; amp: number }>;
   windRibbons: Array<{ tex: THREE.CanvasTexture; scrollX: number; scrollY: number }>;
-  torchFlames: Array<{ node: THREE.Mesh; baseScaleY: number; phase: number }>;
-  castleBanners: Array<{ node: THREE.Object3D; phase: number }>;
+  torchFlameBatch: {
+    mesh: THREE.InstancedMesh;
+    items: Array<{ x: number; y: number; z: number; s: number; phase: number }>;
+  } | null;
+  castleBannerBatch: {
+    mesh: THREE.InstancedMesh;
+    items: Array<{ x: number; y: number; z: number; s: number; phase: number }>;
+  } | null;
   lastSyncedPreset: string;
 }
 
@@ -6803,8 +6817,8 @@ function buildWildlifeAndSetpieces(
     pinwheels: [],
     skyLanterns: [],
     windRibbons: [],
-    torchFlames: [],
-    castleBanners: [],
+    torchFlameBatch: null,
+    castleBannerBatch: null,
     lastSyncedPreset: '',
   };
 
@@ -7178,31 +7192,20 @@ function enqueuePanoramicBackdrop(
     enqueueObsidianKeepBackdrop(batcher, worldW3d, composeMatrix);
     const mistSpanW = worldW3d + 36.0;
     const mistCenterX = worldW3d * 0.5;
-    const nearMist = createValleyMistPlane({
-      width: mistSpanW,
-      height: 5.8,
+    const lowMist = createValleyMistPlane({
+      width: mistSpanW + 8.0,
+      height: 4.8,
       centerX: mistCenterX,
-      centerY: -1.35,
-      z: -4.4,
-      colorHex: phaseProfile.mistNear,
-      opacity: 0.12,
-      driftSpeed: 0.08,
-      tier: 'near',
-    });
-    const farMist = createValleyMistPlane({
-      width: mistSpanW + 12.0,
-      height: 7.4,
-      centerX: mistCenterX,
-      centerY: 0.65,
-      z: -5.4,
+      centerY: -0.95,
+      z: -4.8,
       colorHex: phaseProfile.mistFar,
-      opacity: 0.16,
-      driftSpeed: 0.05,
+      opacity: 0.15,
+      driftSpeed: 0.06,
       tier: 'far',
     });
-    parent.add(nearMist.mesh, farMist.mesh);
-    disposables.push(nearMist.geo, nearMist.mat, farMist.geo, farMist.mat);
-    mistMaterials.push(nearMist.mat, farMist.mat);
+    parent.add(lowMist.mesh);
+    disposables.push(lowMist.geo, lowMist.mat);
+    mistMaterials.push(lowMist.mat);
     return;
   }
 
@@ -7906,6 +7909,12 @@ export function updateWorldFoliage(
   }
 }
 
+const _spPos = new THREE.Vector3();
+const _spScale = new THREE.Vector3();
+const _spEuler = new THREE.Euler();
+const _spQuat = new THREE.Quaternion();
+const _spMat = new THREE.Matrix4();
+
 function stepSetpieces(
   setpieces: SetpieceState | null | undefined,
   t: number,
@@ -8030,15 +8039,37 @@ function stepSetpieces(
     }
     if (wr.scrollY !== 0) wr.tex.offset.y = (wr.tex.offset.y + dt * wr.scrollY) % 1;
   }
-  for (let i = 0; i < setpieces.torchFlames.length; i++) {
-    const fl = setpieces.torchFlames[i];
-    const pulse = 0.88 + Math.sin(time * 9.5 + fl.phase) * 0.14 + Math.cos(time * 15.2 + fl.phase * 1.7) * 0.07;
-    fl.node.scale.set(0.94 + pulse * 0.08, fl.baseScaleY * pulse, 0.94 + pulse * 0.08);
+  const castleCullDist = Math.max(20.0, baseCull + 6.0);
+  if (setpieces.torchFlameBatch) {
+    const { mesh, items } = setpieces.torchFlameBatch;
+    let dirty = false;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (focusX !== null && Math.abs(it.x - focusX) > castleCullDist) continue;
+      const pulse = 0.88 + Math.sin(time * 9.5 + it.phase) * 0.14 + Math.cos(time * 15.2 + it.phase * 1.7) * 0.07;
+      _spMat.compose(
+        _spPos.set(it.x, it.y, it.z),
+        _spQuat.identity(),
+        _spScale.set(it.s * (0.94 + pulse * 0.08), it.s * pulse, it.s * (0.94 + pulse * 0.08)),
+      );
+      mesh.setMatrixAt(i, _spMat);
+      dirty = true;
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
   }
-  for (let i = 0; i < setpieces.castleBanners.length; i++) {
-    const bn = setpieces.castleBanners[i];
-    bn.node.rotation.x = Math.sin(time * 1.65 + bn.phase) * 0.055;
-    bn.node.rotation.z = Math.cos(time * 1.2 + bn.phase * 0.8) * 0.025;
+  if (setpieces.castleBannerBatch) {
+    const { mesh, items } = setpieces.castleBannerBatch;
+    let dirty = false;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (focusX !== null && Math.abs(it.x - focusX) > castleCullDist) continue;
+      _spEuler.set(Math.sin(time * 1.65 + it.phase) * 0.055, 0, Math.cos(time * 1.2 + it.phase * 0.8) * 0.025);
+      _spQuat.setFromEuler(_spEuler);
+      _spMat.compose(_spPos.set(it.x, it.y, it.z), _spQuat, _spScale.setScalar(it.s));
+      mesh.setMatrixAt(i, _spMat);
+      dirty = true;
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
   }
 
   // Drifting golden sunlit pollen + sakura blossoms (GPU vertex-shader animated -> 0 gl.bufferSubData/frame!)
@@ -11233,51 +11264,94 @@ export async function buildSandboxWorld(
     }
   }
 
-  // World 5 Obsidian Keep animated wall-brazier flames & swaying crimson velvet banners (1-instance InstancedMesh = 0 extra programs!)
+  // World 5 Obsidian Keep batched wall-brazier flames, halos & swaying crimson velvet banners (0 extra programs!)
   if (isObsidianBiome) {
     if (obsidianFlameProto && obsidianTorchAnchors.length > 0) {
       const haloProto = buildCastleTorchHaloProto();
+      const flamesInst = new THREE.InstancedMesh(
+        obsidianFlameProto.geometry,
+        obsidianFlameProto.material,
+        obsidianTorchAnchors.length,
+      );
+      flamesInst.name = 'CastleTorchFlames';
+      flamesInst.castShadow = false;
+      flamesInst.receiveShadow = false;
+      flamesInst.userData.excludeFromAO = true;
+
+      const halosInst = new THREE.InstancedMesh(
+        haloProto.geometry,
+        haloProto.material,
+        obsidianTorchAnchors.length,
+      );
+      halosInst.name = 'CastleTorchHalos';
+      halosInst.castShadow = false;
+      halosInst.receiveShadow = false;
+      halosInst.userData.excludeFromAO = true;
+      halosInst.renderOrder = -1;
+
+      const flameItems: Array<{ x: number; y: number; z: number; s: number; phase: number }> = [];
       for (let i = 0; i < obsidianTorchAnchors.length; i++) {
         const a = obsidianTorchAnchors[i];
-        const fMesh = new THREE.Mesh(obsidianFlameProto.geometry, obsidianFlameProto.material);
-        fMesh.name = `CastleTorchFlame_${i}`;
-        fMesh.position.set(a.x, a.y + 0.42 * a.s, a.z + 0.28 * a.s);
-        fMesh.scale.setScalar(a.s);
-        fMesh.userData.excludeFromAO = true;
-        setpieceGroup.add(fMesh);
-        setpieces.torchFlames.push({ node: fMesh, baseScaleY: a.s, phase: i * 1.13 });
+        const fx = a.x;
+        const fy = a.y + 0.42 * a.s;
+        const fz = a.z + 0.28 * a.s;
+        _spMat.compose(_spPos.set(fx, fy, fz), _spQuat.identity(), _spScale.setScalar(a.s));
+        flamesInst.setMatrixAt(i, _spMat);
+        flameItems.push({ x: fx, y: fy, z: fz, s: a.s, phase: i * 1.13 });
 
-        const haloMesh = new THREE.Mesh(haloProto.geometry, haloProto.material);
-        haloMesh.name = `CastleTorchHalo_${i}`;
-        haloMesh.position.set(a.x, a.y + 0.62 * a.s, a.z + 0.14 * a.s);
-        haloMesh.scale.setScalar(a.s);
-        haloMesh.userData.excludeFromAO = true;
-        haloMesh.renderOrder = -1;
-        setpieceGroup.add(haloMesh);
+        _spMat.compose(
+          _spPos.set(a.x, a.y + 0.62 * a.s, a.z + 0.14 * a.s),
+          _spQuat.identity(),
+          _spScale.setScalar(a.s),
+        );
+        halosInst.setMatrixAt(i, _spMat);
       }
-      disposables.push(obsidianFlameProto.geometry, obsidianFlameProto.material, haloProto.geometry, haloProto.material);
+      flamesInst.instanceMatrix.needsUpdate = true;
+      flamesInst.computeBoundingSphere();
+      if (flamesInst.boundingSphere) flamesInst.boundingSphere.radius += 1.5;
+
+      halosInst.instanceMatrix.needsUpdate = true;
+      halosInst.computeBoundingSphere();
+      if (halosInst.boundingSphere) halosInst.boundingSphere.radius += 2.0;
+
+      setpieceGroup.add(flamesInst, halosInst);
+      setpieces.torchFlameBatch = { mesh: flamesInst, items: flameItems };
+      disposables.push(
+        flamesInst,
+        halosInst,
+        obsidianFlameProto.geometry,
+        obsidianFlameProto.material,
+        haloProto.geometry,
+        haloProto.material,
+      );
     }
     if (obsidianBannerProto && obsidianBannerAnchors.length > 0) {
-      const identityM = new THREE.Matrix4();
+      const bannersInst = new THREE.InstancedMesh(
+        obsidianBannerProto.geometry,
+        obsidianBannerProto.material,
+        obsidianBannerAnchors.length,
+      );
+      bannersInst.name = 'CastleBanners';
+      bannersInst.castShadow = false;
+      bannersInst.receiveShadow = true;
+      bannersInst.userData.excludeFromAO = true;
+
+      const bannerItems: Array<{ x: number; y: number; z: number; s: number; phase: number }> = [];
       for (let i = 0; i < obsidianBannerAnchors.length; i++) {
         const b = obsidianBannerAnchors[i];
-        const bInst = new THREE.InstancedMesh(obsidianBannerProto.geometry, obsidianBannerProto.material, 1);
-        bInst.name = `CastleBanner_${i}`;
-        bInst.setMatrixAt(0, identityM);
-        bInst.setColorAt(0, _whiteColor);
-        bInst.instanceMatrix.needsUpdate = true;
-        if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-        bInst.position.set(b.x, b.y, b.z);
-        bInst.scale.setScalar(b.s);
-        bInst.computeBoundingSphere();
-        bInst.castShadow = false;
-        bInst.receiveShadow = true;
-        bInst.userData.excludeFromAO = true;
-        setpieceGroup.add(bInst);
-        disposables.push(bInst);
-        setpieces.castleBanners.push({ node: bInst, phase: i * 0.91 });
+        _spMat.compose(_spPos.set(b.x, b.y, b.z), _spQuat.identity(), _spScale.setScalar(b.s));
+        bannersInst.setMatrixAt(i, _spMat);
+        bannersInst.setColorAt(i, _whiteColor);
+        bannerItems.push({ x: b.x, y: b.y, z: b.z, s: b.s, phase: i * 0.91 });
       }
-      disposables.push(obsidianBannerProto.geometry, obsidianBannerProto.material);
+      bannersInst.instanceMatrix.needsUpdate = true;
+      if (bannersInst.instanceColor) bannersInst.instanceColor.needsUpdate = true;
+      bannersInst.computeBoundingSphere();
+      if (bannersInst.boundingSphere) bannersInst.boundingSphere.radius += 1.5;
+
+      setpieceGroup.add(bannersInst);
+      setpieces.castleBannerBatch = { mesh: bannersInst, items: bannerItems };
+      disposables.push(bannersInst, obsidianBannerProto.geometry, obsidianBannerProto.material);
     }
   }
 
@@ -11325,8 +11399,6 @@ export async function buildSandboxWorld(
   for (let i = 0; i < setpieces.butterflies.length; i++) markDynamicSubtree(setpieces.butterflies[i]);
   for (let i = 0; i < setpieces.pinwheels.length; i++) markDynamicSubtree(setpieces.pinwheels[i].node);
   for (let i = 0; i < setpieces.skyLanterns.length; i++) markDynamicSubtree(setpieces.skyLanterns[i].node);
-  for (let i = 0; i < setpieces.torchFlames.length; i++) markDynamicSubtree(setpieces.torchFlames[i].node);
-  for (let i = 0; i < setpieces.castleBanners.length; i++) markDynamicSubtree(setpieces.castleBanners[i].node);
   worldGroup.updateMatrixWorld(true);
   worldGroup.traverse((obj) => {
     if (!dynamicNodes.has(obj)) {

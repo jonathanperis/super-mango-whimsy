@@ -24,7 +24,7 @@ import type {
 } from './level/types';
 import { createSharedGltfLoader, disposeSharedDracoLoader } from './core/assetLoader';
 import { assetUrl } from './core/assetBase';
-import { resolveLevelBiomeId } from './themes/registry';
+import { resolveLevelBiomeId, resolveLevelFluidKind } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
 import {
   recordCoinCollected,
@@ -1679,10 +1679,11 @@ async function boot(): Promise<void> {
   worldExtrasRef = worldExtras;
   let waterfallAnchors = worldExtras.waterGapAnchors ?? null;
   let updateFoliagePlayerFn = worldExtras.updateFoliagePlayer ?? null;
-  // Pre-cached 3D X centers of the interior Waterfall Gaps for zero-alloc proximity ambience
-  let interiorWaterfallXs: number[] = (level.floor_gaps || [])
-    .filter((gx) => gx > 0)
-    .map((gx) => (gx + 16) / TILE_SIZE);
+  // Pre-cached 3D X centers of the interior Waterfall Gaps (water worlds only — skip on lava moats!)
+  let interiorWaterfallXs: number[] =
+    resolveLevelFluidKind(level) === 'water'
+      ? (level.floor_gaps || []).filter((gx) => gx > 0).map((gx) => (gx + 16) / TILE_SIZE)
+      : [];
 
   function prewarmMistForPhase(): void {
     if (!waterfallAnchors || waterfallAnchors.length === 0) return;
@@ -1932,9 +1933,10 @@ async function boot(): Promise<void> {
       worldExtrasRef = nextExtras;
       waterfallAnchors = nextExtras.waterGapAnchors ?? null;
       updateFoliagePlayerFn = nextExtras.updateFoliagePlayer ?? null;
-      interiorWaterfallXs = (level.floor_gaps || [])
-        .filter((gx) => gx > 0)
-        .map((gx) => (gx + 16) / TILE_SIZE);
+      interiorWaterfallXs =
+        resolveLevelFluidKind(level) === 'water'
+          ? (level.floor_gaps || []).filter((gx) => gx > 0).map((gx) => (gx + 16) / TILE_SIZE)
+          : [];
 
       cameraRig.setWorldBounds(worldWPx, level.last_star ?? null, level.physics);
       entities.buildLevel(level);
@@ -2547,7 +2549,7 @@ async function boot(): Promise<void> {
           settings.quality = nextTier;
           settings.gtao = false;
           diorama.setQuality?.(nextTier, { preserveShadowMap: true });
-          composer.setQuality?.(nextTier);
+          composer.setQuality?.(nextTier, { preserveRenderTargets: true });
           composer.setEffectToggles?.({
             gtao: false,
             dof: settings.dof,
