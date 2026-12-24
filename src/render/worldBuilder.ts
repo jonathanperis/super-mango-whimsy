@@ -20,6 +20,7 @@ import {
 } from '../level/coordinates';
 import type { LevelData, LightingPreset, RailData } from '../level/types';
 import {
+  getBiomeAssetManifest,
   getBiomeTheme,
   resolveLevelBiomeId,
   resolveLevelFluidKind,
@@ -60,6 +61,7 @@ import {
   buildVolcanicBoulderProto,
   buildVolcanicCalderaPeakProto,
   buildVolcanicCliffOutcropProto,
+  disposeMagmaBasaltCaches,
   enqueueMagmaBasaltBackdrop,
   type MagmaProtoPair,
 } from './biomes/magmaBasalt';
@@ -72,6 +74,7 @@ import {
   buildSkyRuinPillarProto,
   buildSkyWindRibbonMesh,
   buildWindVanePinwheelProto,
+  disposeCloudspireSkywayCaches,
   enqueueCloudspireBackdrop,
   type CloudspireProtoPair,
 } from './biomes/cloudspireSkyway';
@@ -80,10 +83,12 @@ import {
   buildCastleBannerProto,
   buildCastleChainHangProto,
   buildCastleColonnadeArchProto,
+  buildCastleColonnadeClosingPierProto,
   buildCastleLancetGlowProto,
   buildCastleTorchHaloProto,
   buildIronPortcullisArchProto,
   buildWallBrazierTorchProto,
+  disposeObsidianKeepCaches,
   enqueueObsidianKeepBackdrop,
   type ObsidianProtoPair,
 } from './biomes/obsidianKeep';
@@ -96,6 +101,7 @@ import {
   buildGlacierIcicleClusterProto,
   buildGlacierPeakProto,
   buildGlacierRuneArchProto,
+  disposeFrostbiteGlacierCaches,
   enqueueFrostbiteGlacierBackdrop,
   type GlacierProtoPair,
 } from './biomes/frostbiteGlacier';
@@ -111,6 +117,7 @@ import {
   buildWhimsyRimStarProto,
   buildWhimsyStarBrazierProto,
   buildWhimsyStarLanternProto,
+  disposeStarlightWhimsyCaches,
   enqueueStarlightWhimsyBackdrop,
   type WhimsyProtoPair,
 } from './biomes/starlightWhimsy';
@@ -389,6 +396,7 @@ async function loadClayTextures(
     acquiredKeys.push(res.key);
     return res.texture;
   };
+  const assetManifest = getBiomeAssetManifest(biomeId);
   const [
     grassTurfAlbedo,
     grassTurfNormal,
@@ -432,9 +440,15 @@ async function loadClayTextures(
     grabTex('textures/river_boulders_albedo.webp', { repeatX: 1.0, repeatY: 1.0, srgb: true }),
     grabTex('textures/river_boulders_normal.webp', { repeatX: 1.0, repeatY: 1.0 }),
     grabTex('textures/river_boulders_rough.webp', { repeatX: 1.0, repeatY: 1.0 }),
-    grabTex('textures/meadow_flora_atlas.webp', { clampToEdge: true, flipY: true, repeatX: 1, repeatY: 1, srgb: true }),
-    grabTex('textures/felt_wool_albedo.webp', { repeatX: 1.7, repeatY: 1.7, srgb: true }),
-    grabTex('textures/felt_wool_normal.webp', { repeatX: 1.7, repeatY: 1.7 }),
+    assetManifest.usesMeadowFloraAtlas
+      ? grabTex('textures/meadow_flora_atlas.webp', { clampToEdge: true, flipY: true, repeatX: 1, repeatY: 1, srgb: true })
+      : Promise.resolve(null),
+    assetManifest.usesFeltWool
+      ? grabTex('textures/felt_wool_albedo.webp', { repeatX: 1.7, repeatY: 1.7, srgb: true })
+      : Promise.resolve(null),
+    assetManifest.usesFeltWool
+      ? grabTex('textures/felt_wool_normal.webp', { repeatX: 1.7, repeatY: 1.7 })
+      : Promise.resolve(null),
     grabTex('textures/chiseled_mountain_normal.webp', { repeatX: 1.5, repeatY: 1.5 }),
     sharedAssetVault.acquireHeroPropsAtlas(texLoader),
   ]);
@@ -646,7 +660,8 @@ function cloneSceneWithUniqueMaterials(src: THREE.Object3D): THREE.Group {
 
 async function loadWorldModels(
   gltfLoader: GLTFLoader,
-  level?: Partial<LevelData> | null
+  level?: Partial<LevelData> | null,
+  biomeId?: BiomeId | string | null
 ): Promise<{
   models: Record<string, THREE.Group | null>;
   animations: Record<string, THREE.AnimationClip[]>;
@@ -658,13 +673,23 @@ async function loadWorldModels(
   const acquiredUrls: string[] = [];
   const vaultModelKeys = new Set<string>();
 
-  const requiredModels: string[] = [...WORLD_BASE_MODELS];
-  if (Array.isArray(level?.vines) && level.vines.length > 0) requiredModels.push('vine_segment');
-  if (Array.isArray(level?.ropes) && level.ropes.length > 0) requiredModels.push('rope_segment');
-  if (Array.isArray(level?.bridges) && level.bridges.length > 0) requiredModels.push('bridge_anchor_bracket');
-  if (Array.isArray(level?.ladders) && level.ladders.length > 0) {
-    requiredModels.push('ladder_rung', 'ladder_rail_post');
+  const baseAllowSet = new Set<string>(WORLD_BASE_MODELS);
+  const requiredSet = new Set<string>(getBiomeAssetManifest(biomeId).worldBaseModels);
+  if (Array.isArray(level?.props)) {
+    for (const pp of level.props) {
+      if (pp && typeof pp.type === 'string' && baseAllowSet.has(pp.type)) {
+        requiredSet.add(pp.type);
+      }
+    }
   }
+  if (Array.isArray(level?.vines) && level.vines.length > 0) requiredSet.add('vine_segment');
+  if (Array.isArray(level?.ropes) && level.ropes.length > 0) requiredSet.add('rope_segment');
+  if (Array.isArray(level?.bridges) && level.bridges.length > 0) requiredSet.add('bridge_anchor_bracket');
+  if (Array.isArray(level?.ladders) && level.ladders.length > 0) {
+    requiredSet.add('ladder_rung');
+    requiredSet.add('ladder_rail_post');
+  }
+  const requiredModels: string[] = [...requiredSet];
 
   const loadOne = async (name: string) => {
     const url = assetUrl(`models/world/${name}.glb`);
@@ -2526,6 +2551,7 @@ const CHUNKED_MODEL_KEYS = new Set<string>([
   'hill_mound_striped',
   'stone_arch',
   'castle_colonnade_arch',
+  'castle_colonnade_end_pier',
   'castle_chain_hang',
   'castle_lancet_glow',
   'wall_brazier_sconce',
@@ -2565,6 +2591,7 @@ const BACKDROP_CHUNK_MODEL_KEYS = new Set<string>([
   'pine_tree',
   'tree_round_canopy',
   'castle_colonnade_arch',
+  'castle_colonnade_end_pier',
   'castle_chain_hang',
   'castle_lancet_glow',
   'wall_brazier_sconce',
@@ -3216,7 +3243,7 @@ function buildSculptedTurfCapGeo(spec: SculptedTurfSpec): THREE.BufferGeometry {
         topY - GRASS_CAP_TOP_OFFSET + sampleGrassCapLocalTopY(localGz) - rollX;
       const moundLift =
         isMound && j <= 2 && localGz < 0.04
-          ? 0.018 * smoothstep(0.04, -0.58, localGz)
+          ? 0.018 * ( 1.0 - smoothstep( -0.58, 0.04, localGz) )
           : 0.0;
 
       let wyP: number;
@@ -3428,7 +3455,7 @@ function buildSculptedCliffGeo(spec: SculptedCliffSpec): THREE.BufferGeometry {
           wzP += p.nz * lipCut;
         } else {
           // Gentle rounded flare at lower boulder skirt (y < -1.35) to nestle into bottom riverbed cobbles
-          const footFlare = smoothstep(-1.35, -2.35, wyP) * 0.075;
+          const footFlare = ( 1.0 - smoothstep( -2.35, -1.35, wyP) ) * 0.075;
           wxP += p.nx * footFlare * 0.52;
           wzP += p.nz * footFlare;
         }
@@ -5571,19 +5598,38 @@ function createVolumetricSunShafts(
   mistMaterials.push(shaftMat);
 
   const count = Math.max(3, Math.floor(worldW3d / 9.2));
-  const shaftInst = new THREE.InstancedMesh(shaftGeo, shaftMat, count);
-  shaftInst.name = 'VolumetricSunShafts';
-  shaftInst.renderOrder = 3;
-  shaftInst.userData = { excludeFromAO: true, isSunShaft: true };
+  const specs: Array<{ sx: number; sz: number }> = [];
   for (let i = 0; i < count; i++) {
     const sx = 3.2 + i * (worldW3d / count) + (hashUnit(911, i, 3) - 0.5) * 1.8;
     const sz = zMin - hashUnit(911, i, 7) * zSpan;
-    shaftInst.setMatrixAt(i, composeMatrixInto(_tmpMat, sx, yCenter, sz, 0, 0, -0.44, 1, 1, 1));
+    specs.push({ sx, sz });
   }
-  shaftInst.instanceMatrix.needsUpdate = true;
-  shaftInst.computeBoundingSphere();
-  parent.add(shaftInst);
-  disposables.push(shaftInst);
+  const bucketMap = new Map<number, typeof specs>();
+  for (let i = 0; i < specs.length; i++) {
+    const bin = Math.floor(specs[i].sx / 18.0);
+    let list = bucketMap.get(bin);
+    if (!list) {
+      list = [];
+      bucketMap.set(bin, list);
+    }
+    list.push(specs[i]);
+  }
+  const buckets = [...bucketMap.values()];
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const list = buckets[bi];
+    const shaftInst = new THREE.InstancedMesh(shaftGeo, shaftMat, list.length);
+    shaftInst.name = buckets.length > 1 ? `VolumetricSunShafts_${bi}` : 'VolumetricSunShafts';
+    shaftInst.renderOrder = 3;
+    shaftInst.frustumCulled = true;
+    shaftInst.userData = { excludeFromAO: true, isSunShaft: true };
+    for (let i = 0; i < list.length; i++) {
+      shaftInst.setMatrixAt(i, composeMatrixInto(_tmpMat, list[i].sx, yCenter, list[i].sz, 0, 0, -0.44, 1, 1, 1));
+    }
+    shaftInst.instanceMatrix.needsUpdate = true;
+    shaftInst.computeBoundingSphere();
+    parent.add(shaftInst);
+    disposables.push(shaftInst);
+  }
 }
 
 // ---- Pixar Diorama Fluffy Velvet Shell-Grass, Contact-AO & Wet River Stones --
@@ -5633,11 +5679,11 @@ interface ContactAoSpec {
   isPill: boolean;
 }
 
-function createFluffyGrassShellGeometry(): THREE.BufferGeometry {
-  // 4 soft-feathered bottom-to-top dome-hugging shell layers (+0.005m .. +0.028m)
-  // Rendered in strict ascending layer order (0 -> 3) for silky anti-aliased velvety felt compositing!
-  const layerHeights = [0.005, 0.012, 0.020, 0.028];
-  const layerTs = [0.22, 0.48, 0.74, 1.0];
+function createFluffyGrassShellGeometry(reducedLayers = false): THREE.BufferGeometry {
+  // 4 soft-feathered bottom-to-top dome-hugging shell layers (+0.005m .. +0.028m) on Ultra/High,
+  // trimmed to 2 layers on Balanced tier for lower overdraw with identical shader program.
+  const layerHeights = reducedLayers ? [0.006, 0.022] : [0.005, 0.012, 0.020, 0.028];
+  const layerTs = reducedLayers ? [0.34, 1.0] : [0.22, 0.48, 0.74, 1.0];
   const segX = 2;
   const segZ = 10;
   const maxZ = 0.750; // hugs cleanly right up to the rolled grass cap shoulder
@@ -5737,7 +5783,7 @@ function buildFluffyGrassShells(
 ): THREE.ShaderMaterial | null {
   if (spans.length === 0) return null;
 
-  const geo = createFluffyGrassShellGeometry();
+  const geo = createFluffyGrassShellGeometry(scene?.userData?.qualityTier === 'balanced');
 
   // Pack secret stash clear zones so golden SecretStashRings shine cleanly through parted velvet turf
   const clearArr: THREE.Vector4[] = [
@@ -5814,7 +5860,12 @@ function buildFluffyGrassShells(
         #endif
         vec4 wp = instModel * vec4(position, 1.0);
         vWorldPos = wp.xyz;
-        vWorldNormal = normalize(mat3(instModel) * normal);
+        mat3 wNormM = mat3(
+          cross(instModel[1].xyz, instModel[2].xyz),
+          cross(instModel[2].xyz, instModel[0].xyz),
+          cross(instModel[0].xyz, instModel[1].xyz)
+        );
+        vWorldNormal = normalize(wNormM * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -5993,47 +6044,66 @@ function buildFluffyGrassShells(
   });
   mat.customProgramCacheKey = () => 'fluffy-grass-shells-v2';
 
-  const inst = new THREE.InstancedMesh(geo, mat, spans.length);
-  inst.name = 'FluffyGrassShells';
-  inst.castShadow = false;
-  inst.receiveShadow = false;
-  inst.frustumCulled = false;
-  inst.renderOrder = 1;
-  inst.userData = { excludeFromAO: true, isFluffyGrassShells: true };
-
-  const spanTintArr = new Float32Array(spans.length * 3);
-  const tmpTint = new THREE.Color();
+  const bucketMap = new Map<number, FluffyGrassSpan[]>();
   for (let i = 0; i < spans.length; i++) {
     const sp = spans[i];
-    const spanW = Math.max(0.08, sp.x1 - sp.x0);
     const cx = (sp.x0 + sp.x1) * 0.5;
-    composeMatrixInto(
-      _tmpMat,
-      cx,
-      sp.topY - GRASS_CAP_TOP_OFFSET,
-      sp.zCenter,
-      0,
-      0,
-      0,
-      spanW,
-      1,
-      sp.scaleZ
-    );
-    inst.setMatrixAt(i, _tmpMat);
-    tmpTint.setRGB(sp.valleyBlend, 0, 0);
-    inst.setColorAt(i, tmpTint);
-    const tint = sp.turfTint ?? _whiteColor;
-    spanTintArr[i * 3] = tint.r;
-    spanTintArr[i * 3 + 1] = tint.g;
-    spanTintArr[i * 3 + 2] = tint.b;
+    const bin = Math.floor(cx / 18.0);
+    let list = bucketMap.get(bin);
+    if (!list) {
+      list = [];
+      bucketMap.set(bin, list);
+    }
+    list.push(sp);
   }
-  geo.setAttribute('aSpanTint', new THREE.InstancedBufferAttribute(spanTintArr, 3));
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  inst.computeBoundingSphere();
+  const buckets = [...bucketMap.values()];
+  const tmpTint = new THREE.Color();
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const list = buckets[bi];
+    const chunkGeo = buckets.length === 1 ? geo : geo.clone();
+    const spanTintArr = new Float32Array(list.length * 3);
+    const inst = new THREE.InstancedMesh(chunkGeo, mat, list.length);
+    inst.name = buckets.length > 1 ? `FluffyGrassShells_${bi}` : 'FluffyGrassShells';
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = true;
+    inst.renderOrder = 1;
+    inst.userData = { excludeFromAO: true, isFluffyGrassShells: true };
 
-  parent.add(inst);
-  disposables.push(geo, mat, inst);
+    for (let i = 0; i < list.length; i++) {
+      const sp = list[i];
+      const spanW = Math.max(0.08, sp.x1 - sp.x0);
+      const cx = (sp.x0 + sp.x1) * 0.5;
+      composeMatrixInto(
+        _tmpMat,
+        cx,
+        sp.topY - GRASS_CAP_TOP_OFFSET,
+        sp.zCenter,
+        0,
+        0,
+        0,
+        spanW,
+        1,
+        sp.scaleZ
+      );
+      inst.setMatrixAt(i, _tmpMat);
+      tmpTint.setRGB(sp.valleyBlend, 0, 0);
+      inst.setColorAt(i, tmpTint);
+      const tint = sp.turfTint ?? _whiteColor;
+      spanTintArr[i * 3] = tint.r;
+      spanTintArr[i * 3 + 1] = tint.g;
+      spanTintArr[i * 3 + 2] = tint.b;
+    }
+    chunkGeo.setAttribute('aSpanTint', new THREE.InstancedBufferAttribute(spanTintArr, 3));
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+
+    parent.add(inst);
+    disposables.push(chunkGeo, inst);
+  }
+  if (buckets.length > 1) disposables.push(geo);
+  disposables.push(mat);
   return mat;
 }
 
@@ -6108,29 +6178,45 @@ function buildGroundContactAO(
   });
   mat.customProgramCacheKey = () => 'ground-contact-ao-v1';
 
-  const inst = new THREE.InstancedMesh(geo, mat, specs.length);
-  inst.name = 'GroundContactAO';
-  inst.castShadow = false;
-  inst.receiveShadow = false;
-  inst.frustumCulled = false;
-  inst.renderOrder = 2;
-  inst.userData = { excludeFromAO: true };
-
-  const tmpParam = new THREE.Color();
+  const bucketMap = new Map<number, ContactAoSpec[]>();
   for (let i = 0; i < specs.length; i++) {
     const sp = specs[i];
-    // Seat gently atop the velvet canopy (+0.021 above base offset -> surfaceY + 0.033) while solid props depth-occlude the center!
-    composeMatrixInto(_tmpMat, sp.x, sp.y + 0.021, sp.z, 0, 0, 0, sp.rx * 2, 1, sp.rz * 2);
-    inst.setMatrixAt(i, _tmpMat);
-    tmpParam.setRGB(sp.strength, sp.isPill ? 1.0 : 0.0, 0.0);
-    inst.setColorAt(i, tmpParam);
+    const bin = Math.floor(sp.x / 18.0);
+    let list = bucketMap.get(bin);
+    if (!list) {
+      list = [];
+      bucketMap.set(bin, list);
+    }
+    list.push(sp);
   }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  inst.computeBoundingSphere();
+  const buckets = [...bucketMap.values()];
+  const tmpParam = new THREE.Color();
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const list = buckets[bi];
+    const inst = new THREE.InstancedMesh(geo, mat, list.length);
+    inst.name = buckets.length > 1 ? `GroundContactAO_${bi}` : 'GroundContactAO';
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = true;
+    inst.renderOrder = 2;
+    inst.userData = { excludeFromAO: true };
 
-  parent.add(inst);
-  disposables.push(geo, mat, inst);
+    for (let i = 0; i < list.length; i++) {
+      const sp = list[i];
+      // Seat gently atop the velvet canopy (+0.021 above base offset -> surfaceY + 0.033) while solid props depth-occlude the center!
+      composeMatrixInto(_tmpMat, sp.x, sp.y + 0.021, sp.z, 0, 0, 0, sp.rx * 2, 1, sp.rz * 2);
+      inst.setMatrixAt(i, _tmpMat);
+      tmpParam.setRGB(sp.strength, sp.isPill ? 1.0 : 0.0, 0.0);
+      inst.setColorAt(i, tmpParam);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+
+    parent.add(inst);
+    disposables.push(inst);
+  }
+  disposables.push(geo, mat);
   return mat;
 }
 
@@ -6145,6 +6231,7 @@ function buildWetRiverStoneFoundation(
   const gorgeSpanW = worldW3d + 28.0;
   const gorgeCenterX = worldW3d * 0.5;
   const gorgeBasinGeo = new THREE.PlaneGeometry(gorgeSpanW, 8.2);
+  ensureWhiteVertexColors(gorgeBasinGeo);
   const gorgeBasinMat = createBackdropClayMaterial({
     mode: 'mountain',
     color: phaseProfile?.phaseCode === '1-4' ? '#2A335C' : '#3E7E98',
@@ -6406,32 +6493,13 @@ function buildMeadowFloraCards(
   // Shift quad up +0.44 so bottom stems (which start ~10% up in each atlas cell) root snugly into velvet turf!
   geo.translate(0, 0.44, 0);
 
-  const floraAttr = new Float32Array(specs.length * 4);
-  const tintAttr = new Float32Array(specs.length * 3);
-  for (let i = 0; i < specs.length; i++) {
-    const s = specs[i];
-    // Three.js flipY=true: TL (clover) -> u[0..0.5], v[0.5..1.0]; TR (daisies) -> u[0.5..1], v[0.5..1]; BL (buttercups) -> u[0..0.5], v[0..0.5]
-    const offX = s.quadrant === 1 ? 0.5 : 0.0;
-    const offY = s.quadrant === 2 ? 0.0 : 0.5;
-    floraAttr[i * 4] = offX;
-    floraAttr[i * 4 + 1] = offY;
-    floraAttr[i * 4 + 2] = s.phase;
-    floraAttr[i * 4 + 3] = s.flipX;
-    const fc = s.floraTint ?? _whiteColor;
-    tintAttr[i * 3] = fc.r;
-    tintAttr[i * 3 + 1] = fc.g;
-    tintAttr[i * 3 + 2] = fc.b;
-  }
-  geo.setAttribute('aFloraSpec', new THREE.InstancedBufferAttribute(floraAttr, 4));
-  geo.setAttribute('aFloraTint', new THREE.InstancedBufferAttribute(tintAttr, 3));
-
   const initPresetKey = extractLightingPresetKey(scene?.userData?.lightingPreset);
   const initPreset = LIGHTING_PRESETS[initPresetKey] || LIGHTING_PRESETS.sunny;
   const initWonder =
     typeof scene?.userData?.getWonderMode === 'function' ? Number(scene.userData.getWonderMode()) || 0 : 0;
 
   const mat = new THREE.ShaderMaterial({
-    transparent: true,
+    transparent: false,
     depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -6527,9 +6595,7 @@ function buildMeadowFloraCards(
 
       void main() {
         vec4 tex = texture2D(uAtlas, vAtlasUv);
-        if (tex.a < 0.28) discard;
-        float alpha = smoothstep(0.28, 0.68, tex.a);
-
+        if (tex.a < 0.45) discard;
         // Soft base grass contact AO + sunlit top crown lift
         float vertLight = mix(0.74, 1.08, smoothstep(0.06, 0.66, vLocalUv.y));
         vec3 envLight = uSunColor * 0.86 + uShadowTint * 0.26;
@@ -6548,30 +6614,63 @@ function buildMeadowFloraCards(
         // Subtle sunlit top-petal rim highlight
         col += uWarmRim * (0.045 * smoothstep(0.55, 0.96, vLocalUv.y) * (1.0 - uWonderMode * 0.6));
 
-        gl_FragColor = vec4(col, alpha);
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   mat.customProgramCacheKey = () => 'meadow-flora-cards-v1';
 
-  const inst = new THREE.InstancedMesh(geo, mat, specs.length);
-  inst.name = 'MeadowFloraCards';
-  inst.castShadow = false;
-  inst.receiveShadow = false;
-  inst.frustumCulled = false;
-  inst.renderOrder = 2;
-  inst.userData = { excludeFromAO: true };
-
+  const bucketMap = new Map<number, FloraCardSpec[]>();
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
-    composeMatrixInto(_tmpMat, s.x, s.y, s.z, s.tiltX, s.yaw, 0, s.sx, s.sy, 1);
-    inst.setMatrixAt(i, _tmpMat);
+    const bin = Math.floor(s.x / 18.0);
+    let list = bucketMap.get(bin);
+    if (!list) {
+      list = [];
+      bucketMap.set(bin, list);
+    }
+    list.push(s);
   }
-  inst.instanceMatrix.needsUpdate = true;
-  inst.computeBoundingSphere();
+  const buckets = [...bucketMap.values()];
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const list = buckets[bi];
+    const chunkGeo = buckets.length === 1 ? geo : geo.clone();
+    const floraAttr = new Float32Array(list.length * 4);
+    const tintAttr = new Float32Array(list.length * 3);
+    const inst = new THREE.InstancedMesh(chunkGeo, mat, list.length);
+    inst.name = buckets.length > 1 ? `MeadowFloraCards_${bi}` : 'MeadowFloraCards';
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = true;
+    inst.renderOrder = 2;
+    inst.userData = { excludeFromAO: true };
 
-  parent.add(inst);
-  disposables.push(geo, mat, inst);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      // Three.js flipY=true: TL (clover) -> u[0..0.5], v[0.5..1.0]; TR (daisies) -> u[0.5..1], v[0.5..1]; BL (buttercups) -> u[0..0.5], v[0..0.5]
+      const offX = s.quadrant === 1 ? 0.5 : 0.0;
+      const offY = s.quadrant === 2 ? 0.0 : 0.5;
+      floraAttr[i * 4] = offX;
+      floraAttr[i * 4 + 1] = offY;
+      floraAttr[i * 4 + 2] = s.phase;
+      floraAttr[i * 4 + 3] = s.flipX;
+      const fc = s.floraTint ?? _whiteColor;
+      tintAttr[i * 3] = fc.r;
+      tintAttr[i * 3 + 1] = fc.g;
+      tintAttr[i * 3 + 2] = fc.b;
+      composeMatrixInto(_tmpMat, s.x, s.y, s.z, s.tiltX, s.yaw, 0, s.sx, s.sy, 1);
+      inst.setMatrixAt(i, _tmpMat);
+    }
+    chunkGeo.setAttribute('aFloraSpec', new THREE.InstancedBufferAttribute(floraAttr, 4));
+    chunkGeo.setAttribute('aFloraTint', new THREE.InstancedBufferAttribute(tintAttr, 3));
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+
+    parent.add(inst);
+    disposables.push(chunkGeo, inst);
+  }
+  if (buckets.length > 1) disposables.push(geo);
+  disposables.push(mat);
   return mat;
 }
 
@@ -6648,15 +6747,6 @@ function buildWaterfallPlungeFoam(
   }
 
   const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
-  const foamAttr = new Float32Array(puffs.length * 4);
-  for (let i = 0; i < puffs.length; i++) {
-    const pf = puffs[i];
-    foamAttr[i * 4] = pf.phase;
-    foamAttr[i * 4 + 1] = pf.speed;
-    foamAttr[i * 4 + 2] = pf.pulseAmp;
-    foamAttr[i * 4 + 3] = pf.flipX;
-  }
-  geo.setAttribute('aFoamSpec', new THREE.InstancedBufferAttribute(foamAttr, 4));
 
   const initPresetKey = extractLightingPresetKey(scene?.userData?.lightingPreset);
   const initWonder =
@@ -6739,25 +6829,49 @@ function buildWaterfallPlungeFoam(
   });
   mat.customProgramCacheKey = () => 'waterfall-plunge-foam-v1';
 
-  const inst = new THREE.InstancedMesh(geo, mat, puffs.length);
-  inst.name = 'WaterfallPlungeFoam';
-  inst.castShadow = false;
-  inst.receiveShadow = false;
-  inst.frustumCulled = false;
-  inst.renderOrder = 4;
-  inst.userData = { excludeFromAO: true };
-
+  const bucketMap = new Map<number, typeof puffs>();
   for (let i = 0; i < puffs.length; i++) {
     const pf = puffs[i];
-    composeMatrixInto(_tmpMat, pf.x, pf.y, pf.z, -0.10, 0, 0, pf.sx, pf.sy, 1);
-    inst.setMatrixAt(i, _tmpMat);
+    const bin = Math.floor(pf.x / 18.0);
+    let list = bucketMap.get(bin);
+    if (!list) {
+      list = [];
+      bucketMap.set(bin, list);
+    }
+    list.push(pf);
   }
-  inst.instanceMatrix.needsUpdate = true;
-  inst.computeBoundingSphere();
+  const buckets = [...bucketMap.values()];
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const list = buckets[bi];
+    const chunkGeo = buckets.length === 1 ? geo : geo.clone();
+    const foamAttr = new Float32Array(list.length * 4);
+    const inst = new THREE.InstancedMesh(chunkGeo, mat, list.length);
+    inst.name = buckets.length > 1 ? `WaterfallPlungeFoam_${bi}` : 'WaterfallPlungeFoam';
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = true;
+    inst.renderOrder = 6;
+    inst.userData = { excludeFromAO: true };
 
-  parent.add(inst);
+    for (let i = 0; i < list.length; i++) {
+      const pf = list[i];
+      foamAttr[i * 4] = pf.phase;
+      foamAttr[i * 4 + 1] = pf.speed;
+      foamAttr[i * 4 + 2] = pf.pulseAmp;
+      foamAttr[i * 4 + 3] = pf.flipX;
+      composeMatrixInto(_tmpMat, pf.x, pf.y, pf.z, -0.10, 0, 0, pf.sx, pf.sy, 1);
+      inst.setMatrixAt(i, _tmpMat);
+    }
+    chunkGeo.setAttribute('aFoamSpec', new THREE.InstancedBufferAttribute(foamAttr, 4));
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+
+    parent.add(inst);
+    disposables.push(chunkGeo, inst);
+  }
+  if (buckets.length > 1) disposables.push(geo);
   mistMaterials.push(mat);
-  disposables.push(geo, mat, inst);
+  disposables.push(mat);
   return mat;
 }
 
@@ -6765,7 +6879,7 @@ function buildWaterfallPlungeFoam(
 
 interface SetpieceState {
   waterwheels: Array<{ node: THREE.Object3D; speed: number }>;
-  lilypads: Array<{ node: THREE.Object3D; baseY: number; phase: number }>;
+  lilypads: Array<{ node: THREE.Object3D; baseY: number; phase: number; minX: number; maxX: number }>;
   butterflies: THREE.Object3D[];
   butterflyMixers: THREE.AnimationMixer[];
   petalMesh: THREE.InstancedMesh | null;
@@ -6778,7 +6892,7 @@ interface SetpieceState {
   contactAoMat: THREE.ShaderMaterial | null;
   floraCardsMat: THREE.ShaderMaterial | null;
   plungeFoamMat: THREE.ShaderMaterial | null;
-  thermalTextures: THREE.CanvasTexture[];
+  thermalTextures: THREE.Texture[];
   pinwheels: Array<{ node: THREE.Group; rotor: THREE.Group; speed: number }>;
   skyLanternBatch: {
     mesh: THREE.InstancedMesh;
@@ -7105,9 +7219,13 @@ function buildWildlifeAndSetpieces(
     gapIntervals.length > 0
   ) {
     const padBatcher = new ModelInstanceBatcher(false);
+    let minPadX = Infinity;
+    let maxPadX = -Infinity;
     for (let i = 0; i < gapIntervals.length; i++) {
       const gap = gapIntervals[i];
       const cx = (wx(gap.a) + wx(gap.b)) * 0.5;
+      if (cx < minPadX) minPadX = cx;
+      if (cx > maxPadX) maxPadX = cx;
       const sc = 0.75 + hashUnit(941, i, 5) * 0.25;
       padBatcher.add(
         'lilypad',
@@ -7129,7 +7247,13 @@ function buildWildlifeAndSetpieces(
     padGroup.name = 'GapLilypads';
     padBatcher.build(padGroup, models, disposables);
     parent.add(padGroup);
-    setpieces.lilypads.push({ node: padGroup, baseY: 0, phase: 0.4 });
+    setpieces.lilypads.push({
+      node: padGroup,
+      baseY: 0,
+      phase: 0.4,
+      minX: Number.isFinite(minPadX) ? minPadX : 0,
+      maxX: Number.isFinite(maxPadX) ? maxPadX : 0,
+    });
   }
 
   return setpieces;
@@ -7757,6 +7881,7 @@ function enqueuePanoramicBackdrop(
   }
 
   if (cloudSpecs.length > 0) {
+    const usedFallbackCloud = !models.cloud_puff;
     const cloudProto = models.cloud_puff || createFallbackModel('cloud_puff');
     cloudProto.updateMatrixWorld(true);
 
@@ -7767,6 +7892,11 @@ function enqueuePanoramicBackdrop(
     if (cloudSrcMesh) {
       const src = cloudSrcMesh as THREE.Mesh;
       const localMat = src.matrixWorld.clone();
+      if (usedFallbackCloud) {
+        disposables.push(src.geometry);
+        if (Array.isArray(src.material)) disposables.push(...src.material);
+        else if (src.material) disposables.push(src.material);
+      }
 
       // Bin clouds into spatial chunks aligned to the Z=-12 backdrop frustum so off-screen clouds frustum-cull cleanly
       const byBin = new Map<number, typeof cloudSpecs>();
@@ -7998,7 +8128,7 @@ function stepSetpieces(
   const lilyCullDist = Math.max(22.0, baseCull + 6.0);
   for (let i = 0; i < setpieces.lilypads.length; i++) {
     const p = setpieces.lilypads[i];
-    if (focusX !== null && Math.abs(p.node.position.x - focusX) > lilyCullDist) continue;
+    if (focusX !== null && (focusX < p.minX - lilyCullDist || focusX > p.maxX + lilyCullDist)) continue;
     p.node.position.y = p.baseY + Math.sin(time * 2.4 + p.phase) * 0.014;
   }
   // Fluttering valley butterflies (lemniscate flight path; skip off-screen mixer skinning for lower CPU!)
@@ -8184,6 +8314,7 @@ export async function buildSandboxWorld(
   const phaseProfile = buildPhaseVisualProfile(level);
   if (scene) {
     scene.userData.biomeId = phaseProfile.biomeId;
+    scene.userData.worldBuildToken = Number(scene.userData.worldBuildToken ?? 0) + 1;
   }
   const needsLeafPbr =
     phaseProfile.biomeId === 'canopy_glade' ||
@@ -8205,7 +8336,7 @@ export async function buildSandboxWorld(
     Boolean((level?.platforms || []).some((p) => p?.material === 'starlight'));
   const [{ textures, acquiredKeys: acquiredTexKeys }, { models, animations, acquiredUrls: acquiredGltfUrls, vaultModelKeys }] = await Promise.all([
     loadClayTextures(activeTexLoader, phaseProfile.biomeId, needsLeafPbr, needsLavaCrustPbr, needsCloudPbr, needsCastlePbr, needsGlacierPbr, needsWhimsyPbr),
-    loadWorldModels(activeGltfLoader, level),
+    loadWorldModels(activeGltfLoader, level, phaseProfile.biomeId),
   ]);
 
   const windUniform = { value: 0 };
@@ -8338,6 +8469,7 @@ export async function buildSandboxWorld(
 
   // Procedural clay-shaded diorama landmarks, upper DoF framing boughs, spillway chutes,
   // structural hazard anchors, molten ember bedrock & hero_props_atlas storytelling vignettes (0 new shaders!)
+  const worldAssetManifest = getBiomeAssetManifest(phaseProfile.biomeId);
   models.fg_bough_drape = buildForegroundBoughProto();
   enhancePropPrototype(models.fg_bough_drape, textures, {
     windUniform,
@@ -8346,31 +8478,42 @@ export async function buildSandboxWorld(
     impulseUniform,
     windOpts: { height: 0.90, amp: 0.025, freq: 1.25, reactive: false },
   });
-  models.spillway_culvert = buildSpillwayCulvertProto();
-  enhancePropPrototype(models.spillway_culvert, textures, { pbrKind: 'stone', usePbrAlbedo: true });
-  models.timber_mill_gable = buildTimberMillGableProto();
-  enhancePropPrototype(models.timber_mill_gable, textures, { pbrKind: 'wood', usePbrAlbedo: true });
-  models.log_pile = buildLogPileProto();
-  enhancePropPrototype(models.log_pile, textures, { pbrKind: 'wood', usePbrAlbedo: true });
-  const belfryProtos = buildSpireBelfryProto();
-  models.spire_belfry = belfryProtos.brick;
-  models.spire_belfry_stone = belfryProtos.stone;
-  enhancePropPrototype(models.spire_belfry, textures, { pbrKind: 'terracotta', usePbrAlbedo: true });
-  enhancePropPrototype(models.spire_belfry_stone, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+  if (worldAssetManifest.usesMeadowLandmarks) {
+    models.spillway_culvert = buildSpillwayCulvertProto();
+    enhancePropPrototype(models.spillway_culvert, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+    models.timber_mill_gable = buildTimberMillGableProto();
+    enhancePropPrototype(models.timber_mill_gable, textures, { pbrKind: 'wood', usePbrAlbedo: true });
+    models.log_pile = buildLogPileProto();
+    enhancePropPrototype(models.log_pile, textures, { pbrKind: 'wood', usePbrAlbedo: true });
+    const belfryProtos = buildSpireBelfryProto();
+    models.spire_belfry = belfryProtos.brick;
+    models.spire_belfry_stone = belfryProtos.stone;
+    enhancePropPrototype(models.spire_belfry, textures, { pbrKind: 'terracotta', usePbrAlbedo: true });
+    enhancePropPrototype(models.spire_belfry_stone, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+    const shrineProtos = buildShrinePortalProto();
+    models.shrine_portal = shrineProtos.stone;
+    models.shrine_portal_rune = shrineProtos.rune;
+    enhancePropPrototype(models.shrine_portal, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+    enhancePropPrototype(models.shrine_portal_rune, textures);
+    const viaductProtos = buildViaductFinaleProtos();
+    models.viaduct_arch_finale = viaductProtos.arch;
+    models.viaduct_stair_trim = viaductProtos.trim;
+    enhancePropPrototype(models.viaduct_arch_finale, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+    enhancePropPrototype(models.viaduct_stair_trim, textures, { pbrKind: 'stone', usePbrAlbedo: true });
+    const vignetteProtos = buildStoryVignetteProtos();
+    models.story_crate = vignetteProtos.crate;
+    models.story_barrel = vignetteProtos.barrel;
+    models.story_lantern = vignetteProtos.lantern;
+    models.story_lantern_glow = vignetteProtos.lanternGlow;
+    enhancePropPrototype(models.story_crate, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
+    enhancePropPrototype(models.story_barrel, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
+    enhancePropPrototype(models.story_lantern, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
+    enhancePropPrototype(models.story_lantern_glow, textures);
+  }
   models.axe_cantilever = buildAxeCantileverProto();
   enhancePropPrototype(models.axe_cantilever, textures, { pbrKind: 'wood', usePbrAlbedo: true });
   models.axe_gantry = buildAxeGantryProto();
   enhancePropPrototype(models.axe_gantry, textures, { pbrKind: 'wood', usePbrAlbedo: true });
-  const shrineProtos = buildShrinePortalProto();
-  models.shrine_portal = shrineProtos.stone;
-  models.shrine_portal_rune = shrineProtos.rune;
-  enhancePropPrototype(models.shrine_portal, textures, { pbrKind: 'stone', usePbrAlbedo: true });
-  enhancePropPrototype(models.shrine_portal_rune, textures);
-  const viaductProtos = buildViaductFinaleProtos();
-  models.viaduct_arch_finale = viaductProtos.arch;
-  models.viaduct_stair_trim = viaductProtos.trim;
-  enhancePropPrototype(models.viaduct_arch_finale, textures, { pbrKind: 'stone', usePbrAlbedo: true });
-  enhancePropPrototype(models.viaduct_stair_trim, textures, { pbrKind: 'stone', usePbrAlbedo: true });
   models.spike_hanger = buildSpikeHangerProto();
   enhancePropPrototype(models.spike_hanger, textures, { pbrKind: 'stone', usePbrAlbedo: false });
   const emberProtos = buildEmberBedrockProtos();
@@ -8378,15 +8521,6 @@ export async function buildSandboxWorld(
   models.ember_bedrock_glow = emberProtos.glow;
   enhancePropPrototype(models.ember_bedrock, textures, { pbrKind: 'boulder', usePbrAlbedo: true });
   enhancePropPrototype(models.ember_bedrock_glow, textures);
-  const vignetteProtos = buildStoryVignetteProtos();
-  models.story_crate = vignetteProtos.crate;
-  models.story_barrel = vignetteProtos.barrel;
-  models.story_lantern = vignetteProtos.lantern;
-  models.story_lantern_glow = vignetteProtos.lanternGlow;
-  enhancePropPrototype(models.story_crate, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
-  enhancePropPrototype(models.story_barrel, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
-  enhancePropPrototype(models.story_lantern, textures, { pbrKind: 'hero_atlas', atlasDisableVertexColors: false });
-  enhancePropPrototype(models.story_lantern_glow, textures);
 
   const isMagmaBiome = phaseProfile.biomeId === 'magma_basalt';
   const isCanopyBiomeGlobal = phaseProfile.biomeId === 'canopy_glade';
@@ -8469,6 +8603,7 @@ export async function buildSandboxWorld(
       return grp;
     };
     models.castle_colonnade_arch = wrapObsidianProto(buildCastleColonnadeArchProto(textures), 'CastleColonnadeArch');
+    models.castle_colonnade_end_pier = wrapObsidianProto(buildCastleColonnadeClosingPierProto(textures), 'CastleColonnadeEndPier');
     models.castle_axe_arch = wrapObsidianProto(buildCastleAxeArchProto(textures), 'CastleAxeArch');
     models.castle_lancet_glow = wrapObsidianProto(buildCastleLancetGlowProto(), 'CastleLancetGlow');
     models.castle_chain_hang = wrapObsidianProto(buildCastleChainHangProto(), 'CastleChainHang');
@@ -8477,6 +8612,12 @@ export async function buildSandboxWorld(
     models.wall_brazier_sconce = wrapObsidianProto(torchPair.sconce, 'WallBrazierSconce');
     obsidianFlameProto = torchPair.flame;
     obsidianBannerProto = buildCastleBannerProto();
+    disposables.push(
+      obsidianFlameProto.geometry,
+      obsidianFlameProto.material,
+      obsidianBannerProto.geometry,
+      obsidianBannerProto.material,
+    );
   }
   if (isGlacierBiome) {
     const wrapGlacierProto = (pair: GlacierProtoPair, name: string): THREE.Group => {
@@ -8514,6 +8655,7 @@ export async function buildSandboxWorld(
     models.whimsy_axe_arch = wrapWhimsyProto(buildWhimsyAxeArchProto(textures), 'WhimsyAxeArch');
     models.whimsy_crown_portal = wrapWhimsyProto(buildWhimsyCrownPortalProto(textures), 'WhimsyCrownPortal');
     whimsyOrreryProto = buildWhimsyOrreryRingProto();
+    disposables.push(whimsyOrreryProto.geometry, whimsyOrreryProto.material);
   }
   const archProtoKey = isMagmaBiome && models.basalt_rune_arch
     ? 'basalt_rune_arch'
@@ -8539,7 +8681,7 @@ export async function buildSandboxWorld(
   const terrainAccum = new SculptedTerrainAccumulator();
   const fluffyGrassSpans: FluffyGrassSpan[] = [];
   const contactAoSpecs: ContactAoSpec[] = [];
-  const hasWonderFlora = Boolean(models.flower_cluster && models.meadow_bush);
+  const hasWonderFlora = Boolean(models.flower_cluster);
 
   const cobbleItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const rootItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
@@ -10213,7 +10355,7 @@ export async function buildSandboxWorld(
 
   const valleyRiver = createValleyRiverMesh(
     worldW3d + 36.0,
-    isObsidianBiome ? 9.4 : 22.0,
+    isObsidianBiome ? 5.8 : 22.0,
     gapCentersX,
     {
       kind: resolveLevelFluidKind(level),
@@ -10221,7 +10363,7 @@ export async function buildSandboxWorld(
     }
   );
   if (isObsidianBiome) {
-    valleyRiver.position.set(worldW3d * 0.5, -0.52, -4.6);
+    valleyRiver.position.set(worldW3d * 0.5, -0.52, -2.7);
   } else {
     valleyRiver.position.set(worldW3d * 0.5, -2.22, -11.5);
   }
@@ -11319,6 +11461,7 @@ export async function buildSandboxWorld(
       pw.group.userData.excludeFromAO = false;
       setpieceGroup.add(pw.group);
       pw.group.traverse((o: any) => {
+        if (o.isInstancedMesh) disposables.push(o);
         if (o.isMesh) disposables.push(o.geometry, o.material);
       });
       setpieces.pinwheels.push({ node: pw.group, rotor: pw.rotor, speed: 2.3 + pi * 0.42 });
@@ -11571,6 +11714,11 @@ export async function buildSandboxWorld(
       // Release ref-counted AssetVault entries (never disposes resources still held by SandboxEntities!)
       for (const texKey of acquiredTexKeys) sharedAssetVault.releaseTexture(texKey);
       for (const gltfUrl of acquiredGltfUrls) sharedAssetVault.releaseGltf(gltfUrl);
+      if (isMagmaBiome) disposeMagmaBasaltCaches();
+      if (isSkywayBiome) disposeCloudspireSkywayCaches();
+      if (isObsidianBiome) disposeObsidianKeepCaches();
+      if (isGlacierBiome) disposeFrostbiteGlacierCaches();
+      if (isWhimsyBiome) disposeStarlightWhimsyCaches();
       clouds.length = 0;
       waterMeshes.length = 0;
       swayingVines.length = 0;

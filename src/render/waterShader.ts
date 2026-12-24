@@ -121,10 +121,12 @@ function acquireCascadeTexture(mat: THREE.ShaderMaterial): {
         },
         undefined,
         () => {
+          _cascadeLoadStarted = false;
           // Keep bright-aqua fallback silently if texture cannot be fetched
         }
       );
     } catch {
+      _cascadeLoadStarted = false;
       // Keep bright-aqua fallback in non-browser/test environments
     }
   }
@@ -173,7 +175,12 @@ const WATER_VERTEX_SHADER = /* glsl */ `
     vec4 worldPos = modelMatrix * vec4(pos, 1.0);
     vWorldPos = worldPos.xyz;
     vLocalPos = pos;
-    vNormalWorld = normalize(mat3(modelMatrix) * n);
+    mat3 wNormM = mat3(
+      cross(modelMatrix[1].xyz, modelMatrix[2].xyz),
+      cross(modelMatrix[2].xyz, modelMatrix[0].xyz),
+      cross(modelMatrix[0].xyz, modelMatrix[1].xyz)
+    );
+    vNormalWorld = normalize(wNormM * n);
     vWaveHeight = crestDisp;
 
     gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -457,7 +464,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float frothBillow = cos(vWorldPos.x * 11.0 + t * 3.2 - vWorldPos.y * 4.8) * 0.5 + 0.5;
     float foamPuffTex = smoothstep(0.18, 0.78, plungeFroth * 0.54 + frothBillow * 0.28 + cascFoamFront * 0.28);
     float baseWave = sin(vWorldPos.x * 17.0 + t * 5.0) * 0.075 + cos(vWorldPos.x * 10.0 - t * 3.5) * 0.055;
-    float baseCollar = smoothstep(uHeight * 0.72 + baseWave, uHeight * 0.96, distTop) * isFrontFace * (0.44 + 0.36 * foamPuffTex) * (1.0 - 0.78 * wonder);
+    float baseCollar = smoothstep(min(uHeight * 0.72 + baseWave, uHeight * 0.94), uHeight * 0.96, distTop) * isFrontFace * (0.44 + 0.36 * foamPuffTex) * (1.0 - 0.78 * wonder);
     float lowerSprayPlume = smoothstep(0.72 + baseWave * 0.85, 1.08, distTop) * isFrontFace * (0.34 + 0.52 * foamPuffTex) * (1.0 - 0.84 * wonder);
     float risingMistVeil = smoothstep(0.56 + baseWave * 0.6, 0.98, distTop) * isFrontFace * (0.14 + 0.16 * foamPuffTex) * (1.0 - 0.84 * wonder);
     vec3 plungeCol = mix(vec3(0.97, 0.995, 1.00), vec3(0.03, 0.07, 0.26), wonder * 0.92);
@@ -540,7 +547,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec2 spId = floor(spCell);
     vec2 spGv = fract(spCell) - 0.5;
     float spPhase = sin(spId.x * 12.7 + spId.y * 23.1 + t * 4.8) * 0.5 + 0.5;
-    float spDiamond = smoothstep(0.20, 0.0, abs(spGv.x) + abs(spGv.y));
+    float spDiamond = ( 1.0 - smoothstep( 0.0, 0.20, abs(spGv.x) + abs(spGv.y)) );
     float topStarGlint = spDiamond * smoothstep(0.72, 0.97, spPhase) * smoothstep(0.65, 0.92, isTopFace) * 1.05;
 
     float lipGlintBand = isFrontFace * (1.0 - smoothstep(0.015, 0.28, distTop));
@@ -551,7 +558,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec2 lipId = floor(lipCell);
     vec2 lipGv = fract(lipCell) - 0.5;
     float lipPhase = sin(lipId.x * 19.3 + lipId.y * 31.7 + t * 5.4) * 0.5 + 0.5;
-    float lipDiamond = smoothstep(0.25, 0.0, abs(lipGv.x) + abs(lipGv.y));
+    float lipDiamond = ( 1.0 - smoothstep( 0.0, 0.25, abs(lipGv.x) + abs(lipGv.y)) );
     float lipSunSparkle = lipDiamond * smoothstep(0.68, 0.96, lipPhase) * lipGlintBand * (0.76 + 0.62 * cascFoamFront) * (1.0 - 0.45 * wonder);
     float crestSparkle = smoothstep(0.72, 0.94, crestSparkleWave) * (topFrontRim * 0.88 + fresnel * isTopFace * 0.70) * 0.74
                        + smoothstep(0.74, 0.95, lipTwinkle) * lipGlintBand * 0.68
@@ -736,9 +743,11 @@ export function createWaterMesh(
     fragmentShader: WATER_FRAGMENT_SHADER,
   });
 
-  const cascade = acquireCascadeTexture(material);
-  material.uniforms.uCascadeTex.value = cascade.texture;
-  material.uniforms.uHasCascadeTex.value = cascade.loaded ? 1.0 : 0.0;
+  if (fMode === 0.0) {
+    const cascade = acquireCascadeTexture(material);
+    material.uniforms.uCascadeTex.value = cascade.texture;
+    material.uniforms.uHasCascadeTex.value = cascade.loaded ? 1.0 : 0.0;
+  }
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'DioramaWaterBlock';
@@ -811,7 +820,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       vec3 outC = mix(skyGap, cloudMid, smoothstep(0.20, 0.46, billow));
       outC = mix(outC, cloudHi, smoothstep(0.42, 0.72, billow));
       outC = mix(outC, cloudPeak, smoothstep(0.72, 0.95, billow) * 0.88);
-      float farHazeC = smoothstep(-5.0, -16.0, wz);
+      float farHazeC = ( 1.0 - smoothstep( -16.0, -5.0, wz) );
       outC = mix(outC, uHazeColor, farHazeC * 0.62);
       float farAlphaC = smoothstep(-17.5, -10.5, wz);
       if (farAlphaC < 0.01) discard;
@@ -837,7 +846,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float meander = sin((wz + 1.2) * 1.15 + float(i) * 1.7) * 0.22;
       float bankPerturb = sin(wz * 2.8 + wx * 3.6 + float(i)) * 0.085 + cos(wz * 5.4 - wx * 4.2) * 0.042;
       float dx = max(0.0, abs(wx - (gx + meander)) + bankPerturb);
-      float inCorridor = smoothstep(0.0, -0.8, wz) * (1.0 - smoothstep(riverCenterZ - 0.5, riverCenterZ - 2.2, wz));
+      float inCorridor = ( 1.0 - smoothstep( -0.8, 0.0, wz) ) * smoothstep(riverCenterZ - 2.2, riverCenterZ - 0.5, wz);
       float stream = (1.0 - smoothstep(0.30, 0.74, dx)) * inCorridor;
       feederMask = max(feederMask, stream);
 
@@ -863,7 +872,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       bankColL = mix(bankColL, uBankStone, shoreRim * (0.62 + 0.24 * fNoise));
       // Warm molten bounce lighting hugging the basalt shore edges
       bankColL += mix(uRiverShallow, vec3(0.95, 0.26, 0.82), wonder * 0.72) * shoreRim * (0.36 + 0.14 * sin(t * 2.4 + wx * 1.2));
-      bankColL *= mix(0.96, 0.72, smoothstep(-2.0, -18.0, wz));
+      bankColL *= mix(0.96, 0.72, ( 1.0 - smoothstep( -18.0, -2.0, wz) ));
 
       float lx = wx * 0.92 - t * 0.42;
       float lw1 = sin(lx * 2.0 + cos(wz * 1.7 + t * 0.55) * 1.45);
@@ -888,7 +897,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       lavaCol *= (0.94 + 0.28 * max(uEmissiveStrength, 0.72) * pulse);
 
       vec3 outL = mix(bankColL, lavaCol, waterMask);
-      float farHazeL = smoothstep(-6.5, -15.5, wz);
+      float farHazeL = ( 1.0 - smoothstep( -15.5, -6.5, wz) );
       outL = mix(outL, uHazeColor, farHazeL * 0.58);
       float farAlphaL = smoothstep(-16.5, -9.8, wz);
       if (farAlphaL < 0.01) discard;
@@ -903,7 +912,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float shDist = min(abs(distMainRiver - 1.0), 1.0 - feederMask);
       snowBank = mix(snowBank, uBankStone, (1.0 - smoothstep(0.0, 0.34, shDist)) * 0.68);
       snowBank = mix(snowBank, snowBank * vec3(0.76, 0.80, 1.0), wonder * 0.42);
-      snowBank *= mix(1.0, 0.84, smoothstep(-2.0, -18.0, wz));
+      snowBank *= mix(1.0, 0.84, ( 1.0 - smoothstep( -18.0, -2.0, wz) ));
 
       float gx = wx * 0.88;
       float gz = wz * 0.92;
@@ -927,7 +936,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       iceCol += uRiverShallow * uEmissiveStrength * 0.22;
 
       vec3 outI = mix(snowBank, iceCol, waterMask);
-      float farHazeI = smoothstep(-6.0, -15.8, wz);
+      float farHazeI = ( 1.0 - smoothstep( -15.8, -6.0, wz) );
       outI = mix(outI, uHazeColor, farHazeI * 0.58);
       float farAlphaI = smoothstep(-17.0, -10.2, wz);
       if (farAlphaI < 0.01) discard;
@@ -960,7 +969,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       float sDot2 = step(0.91, sHash2) * (1.0 - smoothstep(0.02, 0.12, length(sFrac2))) * (0.45 + 0.55 * sin(t * 4.4 + sHash2 * 6.2831));
       seaBase += mix(vec3(0.72, 0.96, 1.0), vec3(1.0, 0.92, 0.66), sHash1) * sDot1 * 0.92;
       seaBase += vec3(1.0, 0.86, 0.98) * sDot2 * 0.72;
-      seaBase *= mix(1.0, 0.80, smoothstep(-2.0, -18.0, wz));
+      seaBase *= mix(1.0, 0.80, ( 1.0 - smoothstep( -18.0, -2.0, wz) ));
 
       float depthR = clamp(1.0 - distMainRiver * 0.75, 0.0, 1.0);
       vec3 nebCol = mix(uRiverDeep, vec3(0.28, 0.13, 0.52), smoothstep(0.08, 0.72, depthR));
@@ -971,7 +980,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       nebCol += uFoamColor * sDot1 * 0.88;
 
       vec3 outN = mix(seaBase, nebCol, waterMask * 0.88);
-      float farHazeN = smoothstep(-6.5, -16.2, wz);
+      float farHazeN = ( 1.0 - smoothstep( -16.2, -6.5, wz) );
       outN = mix(outN, uHazeColor, farHazeN * 0.56);
       float farAlphaN = smoothstep(-17.2, -10.4, wz);
       if (farAlphaN < 0.01) discard;
@@ -987,7 +996,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     float shoreBand = 1.0 - smoothstep(0.0, 0.34, shoreDist);
     bankCol = mix(bankCol, uBankStone, shoreBand * (0.58 + 0.22 * fineNoise));
     bankCol = mix(bankCol, bankCol * vec3(0.68, 0.66, 0.96), wonder * 0.55);
-    bankCol *= mix(0.96, 0.78, smoothstep(-2.0, -18.0, wz));
+    bankCol *= mix(0.96, 0.78, ( 1.0 - smoothstep( -18.0, -2.0, wz) ));
 
     // 4. Shimmering turquoise river surface unified with Nano Banana waterfall_cascade.webp DNA!
     float flowX = wx * 1.65 - t * 1.45;
@@ -1074,7 +1083,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     vec3 col = mix(bankCol, waterCol, waterMask);
 
     // 5. Smooth atmospheric canyon mist + soft alpha feather with depthWrite: true
-    float farHaze = smoothstep(-6.5, -15.5, wz);
+    float farHaze = ( 1.0 - smoothstep( -15.5, -6.5, wz) );
     col = mix(col, uHazeColor, farHaze * 0.55);
     float farAlpha = smoothstep(-16.5, -9.8, wz);
     if (farAlpha < 0.01) discard;
@@ -1095,10 +1104,10 @@ export function createValleyRiverMesh(
   fluidConfig?: FluidVisualConfig
 ): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const safeW = Math.max(12, width);
-  const safeD = Math.max(10, depth);
+  const safeD = Math.max(4, depth);
   const fKind: FluidKind = fluidConfig?.kind ?? 'water';
   const fMode = FLUID_MODE_FLOAT[fKind] ?? 0.0;
-  const geo = new THREE.PlaneGeometry(safeW, safeD, 24, 14);
+  const geo = new THREE.PlaneGeometry(safeW, safeD, 1, 1);
   geo.rotateX(-Math.PI * 0.5);
 
   const gapXs = new Array<number>(MAX_FLUID_GAPS).fill(0);
@@ -1134,9 +1143,11 @@ export function createValleyRiverMesh(
     fragmentShader: VALLEY_RIVER_FRAGMENT_SHADER,
   });
 
-  const cascade = acquireCascadeTexture(mat);
-  mat.uniforms.uCascadeTex.value = cascade.texture;
-  mat.uniforms.uHasCascadeTex.value = cascade.loaded ? 1.0 : 0.0;
+  if (fMode === 0.0) {
+    const cascade = acquireCascadeTexture(mat);
+    mat.uniforms.uCascadeTex.value = cascade.texture;
+    mat.uniforms.uHasCascadeTex.value = cascade.loaded ? 1.0 : 0.0;
+  }
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'ValleyRiverGorgeFloor';

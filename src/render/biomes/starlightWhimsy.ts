@@ -941,41 +941,56 @@ export function buildWhimsyStarPlatformGeo(w3: number, h3: number): THREE.Buffer
   return mergeSafe(parts);
 }
 
-let _cachedWhimsyAuroraTex: THREE.CanvasTexture | null = null;
+let _cachedWhimsyAuroraTex: THREE.DataTexture | null = null;
 
-function getWhimsyAuroraTexture(): THREE.CanvasTexture {
+export function disposeStarlightWhimsyCaches(): void {
+  _cachedWhimsyAuroraTex?.dispose();
+  _cachedWhimsyAuroraTex = null;
+}
+
+function getWhimsyAuroraTexture(): THREE.DataTexture {
   if (_cachedWhimsyAuroraTex) return _cachedWhimsyAuroraTex;
-  if (typeof document === 'undefined') {
-    const cv = { width: 1, height: 1 } as unknown as HTMLCanvasElement;
-    return new THREE.CanvasTexture(cv);
-  }
-  const w = 512;
-  const h = 192;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, w, h);
-
-  // Vivid seamless rose-magenta, electric-cyan, and warm-gold vertical aurora nebula curtains
+  const w = 256;
+  const h = 96;
+  const data = new Uint8Array(w * h * 4);
+  const stops: Array<[number, number, number, number, number]> = [
+    [0.0, 242, 86, 198, 0.0],
+    [0.26, 218, 72, 194, 0.52],
+    [0.54, 68, 224, 248, 0.56],
+    [0.80, 255, 220, 128, 0.34],
+    [1.0, 130, 86, 232, 0.0],
+  ];
   for (let x = 0; x < w; x++) {
     const u = x / w;
     const waveA = Math.sin(u * Math.PI * 4.0) * 0.5 + 0.5;
     const waveB = Math.cos(u * Math.PI * 6.0 + 1.2) * 0.5 + 0.5;
     const waveC = Math.sin(u * Math.PI * 10.0 + 0.5) * 0.5 + 0.5;
     const intensity = 0.28 + 0.72 * Math.pow(waveA * 0.52 + waveB * 0.34 + waveC * 0.14, 1.05);
-    const grad = ctx.createLinearGradient(0, h, 0, 0);
-    grad.addColorStop(0.0, 'rgba(242, 86, 198, 0.0)');
-    grad.addColorStop(0.26, `rgba(218, 72, 194, ${(0.52 * intensity).toFixed(3)})`);
-    grad.addColorStop(0.54, `rgba(68, 224, 248, ${(0.56 * intensity).toFixed(3)})`);
-    grad.addColorStop(0.80, `rgba(255, 220, 128, ${(0.34 * intensity).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(130, 86, 232, 0.0)');
-    ctx.fillStyle = grad;
-    const topOff = Math.sin(u * Math.PI * 4.0 + 0.4) * 14;
-    ctx.fillRect(x, Math.max(0, topOff), 1, h);
+    const topOff = Math.sin(u * Math.PI * 4.0 + 0.4) * (14 / 192);
+    for (let y = 0; y < h; y++) {
+      const vRaw = y / (h - 1);
+      const v = Math.max(0, Math.min(1, vRaw + topOff));
+      let s0 = stops[0];
+      let s1 = stops[stops.length - 1];
+      for (let s = 0; s < stops.length - 1; s++) {
+        if (v >= stops[s][0] && v <= stops[s + 1][0]) {
+          s0 = stops[s];
+          s1 = stops[s + 1];
+          break;
+        }
+      }
+      const f = s1[0] > s0[0] ? (v - s0[0]) / (s1[0] - s0[0]) : 0;
+      const idx = (y * w + x) * 4;
+      data[idx] = Math.round(s0[1] + (s1[1] - s0[1]) * f);
+      data[idx + 1] = Math.round(s0[2] + (s1[2] - s0[2]) * f);
+      data[idx + 2] = Math.round(s0[3] + (s1[3] - s0[3]) * f);
+      const a = (s0[4] + (s1[4] - s0[4]) * f) * intensity;
+      data[idx + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+    }
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
@@ -989,7 +1004,7 @@ function getWhimsyAuroraTexture(): THREE.CanvasTexture {
  */
 export function buildWhimsyAuroraRibbonMesh(worldW3d: number): {
   mesh: THREE.Mesh;
-  texture: THREE.CanvasTexture;
+  texture: THREE.DataTexture;
 } {
   const tex = getWhimsyAuroraTexture().clone();
   tex.needsUpdate = true;

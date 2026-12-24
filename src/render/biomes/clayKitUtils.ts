@@ -144,6 +144,7 @@ export function paintSolidColor(
 export function mergeSafe(parts: THREE.BufferGeometry[], label = 'clayKit'): THREE.BufferGeometry {
   const clean = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p;
+    if (p.index) p.dispose();
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) {
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));

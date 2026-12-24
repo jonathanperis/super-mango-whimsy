@@ -394,7 +394,7 @@ const DioramaBokehShader = {
       float rays = 0.36 + (r1 * r1) * 0.42 + (r2 * r2) * 0.22;
 
       float radialDecay = exp(-dist * 0.78);
-      float leftFanBias = smoothstep(0.92, 0.04, uv.x * 0.74 + (1.0 - uv.y) * 0.26);
+      float leftFanBias = ( 1.0 - smoothstep( 0.04, 0.92, uv.x * 0.74 + (1.0 - uv.y) * 0.26) );
       float verticalMask = smoothstep(0.30, 0.62, uv.y);
       float depthWeight = rawDepth >= 0.9999
         ? 0.48
@@ -515,7 +515,7 @@ const DioramaBokehShader = {
         float nearWeight = mix(0.32, 1.0, smoothstep(0.05, 0.35, tapCoc))
           * (1.0 - smoothstep(uFocusDist + 4.0, uFocusDist + 14.0, tapZ) * 0.58);
         float skyClamp = (tapRaw >= 0.9999 && centerRaw < 0.9999) ? 0.16 : 1.0;
-        float nearTierGuard = 1.0 - smoothstep(uFocusDist + 4.4, uFocusDist + 2.6, centerZ)
+        float nearTierGuard = smoothstep(uFocusDist + 2.6, uFocusDist + 4.4, centerZ)
           * smoothstep(2.4, 5.5, tapZ - centerZ);
         float fgGuard = mix(bgWeight, nearWeight, centerIsNear) * skyClamp * nearTierGuard;
         if (fgGuard <= 0.001) continue;
@@ -1146,14 +1146,23 @@ class DioramaBokehPass extends ShaderPass {
       this.uniforms.uHazeStart.value = THREE.MathUtils.lerp(baseHazeStart, 3.6, wonderW);
       this.uniforms.uHazeRange.value = THREE.MathUtils.lerp(baseHazeRange, 24.0, wonderW);
       this.uniforms.uHazeStrength.value = THREE.MathUtils.lerp(baseHazeStr, 0.34, wonderW);
-      if (preset?.hazeColor) {
+      const biomeAtmo = _biomeAtmoOverrides[biomeId];
+      const customFog =
+        typeof this._scene?.userData?.customAtmoFogColor === 'string'
+          ? this._scene.userData.customAtmoFogColor
+          : null;
+      if (customFog) {
+        this.uniforms.uHazeColor.value.set(customFog);
+      } else if (biomeAtmo) {
+        this.uniforms.uHazeColor.value.set(biomeAtmo.haze);
+      } else if (preset?.hazeColor) {
         this.uniforms.uHazeColor.value.set(preset.hazeColor);
-        if (wonderW > 0.001) {
-          _wonderHazeCol.set('#262158');
-          this.uniforms.uHazeColor.value.lerp(_wonderHazeCol, wonderW);
-        }
       }
-      const baseGlow = preset?.horizonGlow || preset?.hazeColor || '#FFF0CC';
+      if (wonderW > 0.001) {
+        _wonderHazeCol.set('#262158');
+        this.uniforms.uHazeColor.value.lerp(_wonderHazeCol, wonderW);
+      }
+      const baseGlow = biomeAtmo?.glow || preset?.horizonGlow || preset?.hazeColor || '#FFF0CC';
       this.uniforms.uHorizonGlowColor.value.set(baseGlow);
       if (wonderW > 0.001) {
         _wonderHorizonGlowCol.set('#8D5488');
@@ -1165,13 +1174,8 @@ class DioramaBokehPass extends ShaderPass {
       if (typeof preset?.sunShaftOpacity === 'number') {
         this.uniforms.uSunShaftStrength.value = preset.sunShaftOpacity;
       }
-      const biomeAtmo = _biomeAtmoOverrides[biomeId];
-      if (biomeAtmo) {
-        this.uniforms.uHazeColor.value.set(biomeAtmo.haze);
-        this.uniforms.uHorizonGlowColor.value.set(biomeAtmo.glow);
-        if (biomeAtmo.shaftMul !== undefined) {
-          this.uniforms.uSunShaftStrength.value *= biomeAtmo.shaftMul;
-        }
+      if (biomeAtmo?.shaftMul !== undefined) {
+        this.uniforms.uSunShaftStrength.value *= biomeAtmo.shaftMul;
       }
     }
 
@@ -1585,6 +1589,7 @@ export function createDioramaComposer(
   // saving idle FBO textures/VRAM and shader programs on High & Balanced defaults!
   const qCfg = COMPOSER_QUALITY[activeQuality];
   let gtaoPass: DioramaGTAOPass | null = null;
+  let lastFocusDist = 13.4;
   let appliedGtaoSamples = -1;
   let appliedPdSamples = -1;
 
@@ -1621,6 +1626,7 @@ export function createDioramaComposer(
     );
     gtaoPass.resolutionScale = cfg.gtaoScale;
     gtaoPass.blendIntensity = 0.90;
+    gtaoPass.focusDist = lastFocusDist;
     appliedGtaoSamples = cfg.gtaoSamples;
     appliedPdSamples = cfg.pdSamples;
     const insertIdx = Math.max(1, composer.passes.indexOf(renderPass) + 1);
@@ -1639,24 +1645,35 @@ export function createDioramaComposer(
   bokehPass.uniforms.uMaxBlurPx.value = qCfg.maxBlurPx;
   composer.addPass(bokehPass);
 
-  // Pass 4: Ultra-fast 0.25x + 0.125x dual-scale bloom (keeps HalfFloatType when supported for silky HDR glow!)
-  const BASE_BLOOM_STRENGTH = 0.24;
-  const BASE_BLOOM_THRESHOLD = 1.02;
-  const fastBloomPass = new FastQuarterBloomPass(
-    Math.max(1, Math.floor(lastW * dpr)),
-    Math.max(1, Math.floor(lastH * dpr)),
-    halfFloatType
-  );
-  fastBloomPass.blurRadius = qCfg.bloomRadius;
-  composer.addPass(fastBloomPass);
+  // Pass 4 (LAZY): Ultra-fast 0.25x + 0.125x dual-scale bloom (adapts threshold on RGBA8 fallback)
+  const isHdr = rtType === THREE.HalfFloatType;
+  const BASE_BLOOM_STRENGTH = isHdr ? 0.24 : 0.20;
+  const BASE_BLOOM_THRESHOLD = isHdr ? 1.02 : 0.78;
+  let fastBloomPass: FastQuarterBloomPass | null = null;
 
   // Pass 5: ACES Filmic Tonemap + Bloom Composite + sRGB + Cinema Split-Tone Grade + Vignette
   // Pass 6: Post-ACES/sRGB FXAA 3.11 edge smoothing (reuses composer ping-pong RT, sceneRT stays samples: 0!)
   const fxaaPass = new ShaderPass(PostSrgbFxaaShader);
   fxaaPass.needsSwap = true;
-  const outputGradePass = new FusedOutputGradePass(scene, fastBloomPass);
+  const outputGradePass = new FusedOutputGradePass(scene, null);
   composer.addPass(outputGradePass);
   composer.addPass(fxaaPass);
+
+  const ensureFastBloomPass = (): FastQuarterBloomPass => {
+    if (fastBloomPass) return fastBloomPass;
+    const curDpr = renderer.getPixelRatio();
+    const cfg = COMPOSER_QUALITY[activeQuality];
+    fastBloomPass = new FastQuarterBloomPass(
+      Math.max(1, Math.floor(lastW * curDpr)),
+      Math.max(1, Math.floor(lastH * curDpr)),
+      halfFloatType
+    );
+    fastBloomPass.blurRadius = cfg.bloomRadius;
+    const insertIdx = Math.max(1, composer.passes.indexOf(outputGradePass));
+    composer.insertPass(fastBloomPass, insertIdx);
+    (outputGradePass as unknown as { _fastBloom: FastQuarterBloomPass | null })._fastBloom = fastBloomPass;
+    return fastBloomPass;
+  };
 
   function syncPassFlags(): void {
     const cfg = COMPOSER_QUALITY[activeQuality];
@@ -1680,8 +1697,13 @@ export function createDioramaComposer(
     bokehPass.uniforms.uDofEnabled.value = toggles.dof ? 1.0 : 0.0;
     bokehPass.uniforms.uMicroAO.value = toggles.gtao ? 0.0 : 1.0;
     const allowBloom = toggles.bloom && cfg.allowBloom;
-    fastBloomPass.enabled = allowBloom;
-    fastBloomPass.blurRadius = cfg.bloomRadius;
+    if (allowBloom) {
+      const bp = ensureFastBloomPass();
+      bp.enabled = true;
+      bp.blurRadius = cfg.bloomRadius;
+    } else if (fastBloomPass) {
+      fastBloomPass.enabled = false;
+    }
   }
 
   let lastSyncedW = -1;
@@ -1772,6 +1794,7 @@ export function createDioramaComposer(
 
   function setFocusDistance(dist: number): void {
     if (Number.isFinite(dist) && dist > 0.1) {
+      lastFocusDist = dist;
       bokehPass.uniforms.uFocusDist.value = dist;
       if (gtaoPass) gtaoPass.focusDist = dist;
     }
@@ -1801,7 +1824,7 @@ export function createDioramaComposer(
 
     // Rebuild dedicated scene + depth target & quarter-res bloom targets
     renderPass.handleContextRestored(rtType);
-    fastBloomPass.handleContextRestored(halfFloatType);
+    fastBloomPass?.handleContextRestored(halfFloatType);
 
     // Tear down any lazy passes so they rebuild cleanly with fresh WebGL FBOs only if enabled
     if (gtaoPass) {
@@ -1860,8 +1883,10 @@ export function createDioramaComposer(
       (BASE_BLOOM_STRENGTH + wonderVal * 0.12 + pulseVal * 0.14 + rushVal * 0.14) *
       cfg.bloomStrengthScale;
     const bloomThresh = BASE_BLOOM_THRESHOLD - wonderVal * 0.14 - pulseVal * 0.06;
-    fastBloomPass.strength = bloomStr;
-    fastBloomPass.threshold = bloomThresh;
+    if (fastBloomPass) {
+      fastBloomPass.strength = bloomStr;
+      fastBloomPass.threshold = bloomThresh;
+    }
     fxaaPass.enabled = outputGradePass.uniforms.uFxaaEnabled.value >= 0.5;
     composer.render();
   }
@@ -1878,7 +1903,8 @@ export function createDioramaComposer(
     gtaoPass = null;
     bokehPass.dispose();
     fallbackWhiteAoTex.dispose();
-    fastBloomPass.dispose();
+    fastBloomPass?.dispose();
+    fastBloomPass = null;
     outputGradePass.dispose();
     fxaaPass.dispose();
     renderTarget.dispose();
@@ -1893,7 +1919,7 @@ export function createDioramaComposer(
     },
     bokehPass,
     get bloomPass() {
-      return fastBloomPass.enabled ? fastBloomPass : null;
+      return fastBloomPass?.enabled ? fastBloomPass : null;
     },
     outputGradePass,
     setFocusDistance,

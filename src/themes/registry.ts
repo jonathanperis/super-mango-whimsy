@@ -731,3 +731,71 @@ export function getSurfacePhysics(id?: SurfaceMaterialId | string | null): Surfa
   const key = isValidSurfaceMaterial(id) ? id : 'grass';
   return SURFACE_PHYSICS[key];
 }
+
+export interface BiomeAssetManifest {
+  usesMeadowLandmarks: boolean;
+  usesMeadowFloraAtlas: boolean;
+  usesFeltWool: boolean;
+  usesWaterfallCascade: boolean;
+  worldBaseModels: readonly string[];
+}
+
+const BIOME_WORLD_BASE_MODELS: Record<BiomeId, readonly string[]> = {
+  sunpetal_meadow: [
+    'waterfall_rocks',
+    'meadow_bush',
+    'flower_cluster',
+    'tree_round_canopy',
+    'hill_mound_striped',
+    'stone_arch',
+    'mountain_alpine',
+    'pine_tree',
+    'cloud_puff',
+    'fg_fern_frond',
+    'mushroom_tan',
+    'mushroom_red',
+    'grass_tuft',
+    'pebble',
+    'wooden_fence',
+    'signpost',
+    'waterwheel',
+    'butterfly',
+    'lilypad',
+  ],
+  canopy_glade: [
+    'waterfall_rocks',
+    'meadow_bush',
+    'flower_cluster',
+    'tree_round_canopy',
+    'pine_tree',
+    'fg_fern_frond',
+    'mushroom_tan',
+    'mushroom_red',
+    'grass_tuft',
+    'pebble',
+    'wooden_fence',
+    'signpost',
+    'lilypad',
+  ],
+  magma_basalt: ['pebble', 'signpost'],
+  cloudspire_skyway: ['flower_cluster', 'pebble', 'signpost'],
+  obsidian_keep: ['pebble'],
+  frostbite_glacier: ['pebble'],
+  starlight_whimsy: ['pebble'],
+};
+
+/**
+ * Per-biome asset manifest driving lazy texture, GLB, and procedural landmark
+ * loading so non-Meadow worlds avoid fetching or allocating unused Meadow assets.
+ */
+export function getBiomeAssetManifest(biomeId: BiomeId | string | null | undefined): BiomeAssetManifest {
+  const theme = getBiomeTheme(biomeId);
+  const isMeadow = theme.id === 'sunpetal_meadow';
+  return {
+    usesMeadowLandmarks: isMeadow,
+    usesMeadowFloraAtlas: isMeadow || theme.id === 'canopy_glade',
+    usesFeltWool: isMeadow || theme.id === 'canopy_glade',
+    usesWaterfallCascade: theme.defaultFluid === 'water',
+    worldBaseModels: BIOME_WORLD_BASE_MODELS[theme.id] ?? BIOME_WORLD_BASE_MODELS.sunpetal_meadow,
+  };
+}

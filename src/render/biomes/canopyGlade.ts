@@ -1502,7 +1502,7 @@ export function enqueueCanopyGladeBackdrop(
       const bs = 0.92 + hashU(617, bi, 5) * 0.22;
       batcher.add(
         'canopy_overstory_bough',
-        compose(bx, by, bz, (bi % 2 === 0 ? 0.08 : -0.10), bs * (bi % 2 === 0 ? 1 : -1), bs, bs),
+        compose(bx, by, bz, (bi % 2 === 0 ? 0.08 : Math.PI - 0.10), bs, bs, bs),
         { color: new THREE.Color('#FFFFFF'), castShadow: false, receiveShadow: false },
       );
       bx += 7.2 + hashU(617, bi, 11) * 2.6;

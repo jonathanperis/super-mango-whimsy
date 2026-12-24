@@ -264,7 +264,11 @@ export function buildObsidianCrystalProto(_windUniform: { value: number }): Magm
     const body = new THREE.CylinderGeometry(rad * 0.72, rad, h * 0.72, 6, 1);
     const tip = new THREE.ConeGeometry(rad * 0.72, h * 0.38, 6, 1);
     tip.translate(0, h * 0.55, 0);
-    const shard = mergeGeometries([body.toNonIndexed(), tip.toNonIndexed()], false)!;
+    const bodyNI = body.toNonIndexed();
+    const tipNI = tip.toNonIndexed();
+    const shard = mergeGeometries([bodyNI, tipNI], false)!;
+    bodyNI.dispose();
+    tipNI.dispose();
     body.dispose();
     tip.dispose();
     shard.rotateZ(rotZ);
@@ -907,51 +911,50 @@ export function buildVolcanicCliffOutcropProto(
   return { geometry, material };
 }
 
-let _cachedUpdraftTex: THREE.CanvasTexture | THREE.DataTexture | null = null;
-function getThermalUpdraftTexture(): THREE.CanvasTexture | THREE.DataTexture {
+let _cachedUpdraftTex: THREE.DataTexture | null = null;
+
+export function disposeMagmaBasaltCaches(): void {
+  _cachedUpdraftTex?.dispose();
+  _cachedUpdraftTex = null;
+}
+
+function getThermalUpdraftTexture(): THREE.DataTexture {
   if (_cachedUpdraftTex) return _cachedUpdraftTex;
-  if (typeof document === 'undefined') {
-    const dt = new THREE.DataTexture(new Uint8Array([255, 168, 72, 180]), 1, 1);
-    dt.needsUpdate = true;
-    _cachedUpdraftTex = dt;
-    return dt;
+  const w = 64;
+  const h = 128;
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const v = y / (h - 1); // 0 bottom -> 1 top
+    const gr = 255;
+    const gg = v < 0.42 ? 124 + ((198 - 124) * v) / 0.42 : 198 + ((224 - 198) * (v - 0.42)) / 0.58;
+    const gb = v < 0.42 ? 28 + ((84 - 28) * v) / 0.42 : 84 + ((140 - 84) * (v - 0.42)) / 0.58;
+    const ga = v < 0.42 ? 0.34 + ((0.20 - 0.34) * v) / 0.42 : 0.20 * (1 - (v - 0.42) / 0.58);
+    const wispFade = v < 0.28 ? v / 0.28 : v < 0.85 ? 1 - ((v - 0.28) / 0.57) * 0.7 : 0.3 * (1 - (v - 0.85) / 0.15);
+    for (let x = 0; x < w; x++) {
+      const hf = Math.sin((x / w) * Math.PI);
+      const baseA = ga * hf * hf;
+      let wispA = 0;
+      for (let i = 0; i < 3; i++) {
+        const cx = 19 + i * 13 + Math.sin(v * Math.PI * 2 + i * 1.4) * 3.5;
+        const d = Math.abs(x - cx);
+        if (d < 2.2) wispA = Math.max(wispA, (1 - d / 2.2) * 0.42 * wispFade);
+      }
+      const a = Math.min(1, baseA + wispA);
+      const mixW = a > 1e-4 ? Math.min(1, wispA / a) : 0;
+      const idx = (y * w + x) * 4;
+      data[idx] = Math.round(gr * (1 - mixW) + 255 * mixW);
+      data[idx + 1] = Math.round(gg * (1 - mixW) + 230 * mixW);
+      data[idx + 2] = Math.round(gb * (1 - mixW) + 160 * mixW);
+      data[idx + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+    }
   }
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  // Soft feathered radial-horizontal heat glow (zero boxy side edges!)
-  const horizFade = (x: number) => Math.sin((x / 64) * Math.PI);
-  for (let x = 0; x < 64; x += 2) {
-    const hf = horizFade(x + 1);
-    const aScale = hf * hf;
-    const grad = ctx.createLinearGradient(0, 128, 0, 0);
-    grad.addColorStop(0.0, `rgba(255, 124, 28, ${(0.34 * aScale).toFixed(3)})`);
-    grad.addColorStop(0.42, `rgba(255, 198, 84, ${(0.20 * aScale).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(255, 224, 140, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, 0, 2, 128);
-  }
-  // Soft rising heat-shimmer wisps concentrated in center band
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i++) {
-    const x0 = 19 + i * 13;
-    const sg = ctx.createLinearGradient(0, 128, 0, 0);
-    sg.addColorStop(0.0, 'rgba(255, 228, 152, 0.0)');
-    sg.addColorStop(0.28, 'rgba(255, 232, 168, 0.42)');
-    sg.addColorStop(0.85, 'rgba(255, 212, 130, 0.12)');
-    sg.addColorStop(1.0, 'rgba(255, 212, 130, 0.0)');
-    ctx.strokeStyle = sg;
-    ctx.beginPath();
-    ctx.moveTo(x0, 122);
-    ctx.bezierCurveTo(x0 - 5, 84, x0 + 5, 44, x0, 8);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
   _cachedUpdraftTex = tex;
   return tex;
 }
@@ -962,8 +965,8 @@ function getThermalUpdraftTexture(): THREE.CanvasTexture | THREE.DataTexture {
 export function buildThermalUpdraftMesh(
   w3: number,
   h3: number,
-): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
-  const tex = getThermalUpdraftTexture() as THREE.CanvasTexture;
+): { mesh: THREE.Mesh; texture: THREE.DataTexture } {
+  const tex = getThermalUpdraftTexture();
   const geo = new THREE.PlaneGeometry(Math.max(0.5, w3), Math.max(0.8, h3), 1, 1);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,

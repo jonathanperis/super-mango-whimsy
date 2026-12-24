@@ -61,14 +61,14 @@ export const GOAL_SUNBURST_FRAG = /* glsl */ `
     float raysPrimary = pow(0.5 + 0.5 * cos(a1 * 12.0), 4.6);
     float raysSecondary = pow(0.5 + 0.5 * cos(a2 * 18.0 + 0.65), 6.8);
 
-    float radialFade = smoothstep(1.0, 0.16, r);
-    float edgeSoft = smoothstep(1.0, 0.70, r);
+    float radialFade = (1.0 - smoothstep(0.16, 1.0, r));
+    float edgeSoft = (1.0 - smoothstep(0.70, 1.0, r));
     float rayMask = smoothstep(0.18, 0.34, r) * radialFade;
 
     float breath = 0.90 + 0.10 * sin(uTime * 2.8);
     float shimmer = 0.86 + 0.14 * sin(uTime * 3.8 + a * 3.0 - r * 4.5);
 
-    float rayEnergy = (raysPrimary * 0.58 + raysSecondary * 0.28 * smoothstep(0.86, 0.22, r)) * rayMask * shimmer;
+    float rayEnergy = (raysPrimary * 0.58 + raysSecondary * 0.28 * (1.0 - smoothstep(0.22, 0.86, r))) * rayMask * shimmer;
     float totalGlow = (innerCore + midHalo + rayEnergy) * edgeSoft * breath;
 
     vec3 col = mix(uColorInner, uColorMid, smoothstep(0.10, 0.62, r));

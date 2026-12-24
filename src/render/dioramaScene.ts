@@ -454,7 +454,12 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
           #endif
         #else
           vec4 wp = modelMatrix * vec4(pos, 1.0);
-          vWorldNormal = normalize(mat3(modelMatrix) * normal);
+          mat3 wNormM = mat3(
+            cross(modelMatrix[1].xyz, modelMatrix[2].xyz),
+            cross(modelMatrix[2].xyz, modelMatrix[0].xyz),
+            cross(modelMatrix[0].xyz, modelMatrix[1].xyz)
+          );
+          vWorldNormal = normalize(wNormM * normal);
           vVColor = color;
         #endif
 
@@ -534,7 +539,7 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
 
       void main() {
         vec3 albedo = uColor * vVColor * texture2D(uMap, vUv).rgb;
-        float bgDepthT = smoothstep(-2.4, -13.0, vWorldPos.z);
+        float bgDepthT = ( 1.0 - smoothstep( -13.0, -2.4, vWorldPos.z) );
         if (uBackdropMode > 0.5 && uBackdropMode < 1.5) {
           // Mode 1: Preserve vVColor stripes on hill_mound_striped + rolling contour sunlit sheen
           float hCrown = smoothstep(0.08, 1.15, vLocalY);
@@ -563,13 +568,16 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
         if (uNormalScale > 0.001) {
           vec3 mapN = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
           mapN.xy *= uNormalScale;
-          vec3 q0 = dFdx(vWorldPos);
-          vec3 q1 = dFdy(vWorldPos);
-          vec2 st0 = dFdx(vUv);
-          vec2 st1 = dFdy(vUv);
-          vec3 S = normalize(q0 * st1.t - q1 * st0.t + 1e-6);
-          vec3 T = normalize(-q0 * st1.s + q1 * st0.s + 1e-6);
-          N = normalize(S * mapN.x + T * mapN.y + N * mapN.z);
+          vec3 dp1 = dFdx(vWorldPos);
+          vec3 dp2 = dFdy(vWorldPos);
+          vec2 duv1 = dFdx(vUv);
+          vec2 duv2 = dFdy(vUv);
+          vec3 dp2perp = cross(dp2, N);
+          vec3 dp1perp = cross(N, dp1);
+          vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+          vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+          float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+          N = normalize(T * (mapN.x * invmax) + B * (mapN.y * invmax) + N * mapN.z);
         }
         vec3 V = normalize(cameraPosition - vWorldPos);
 
@@ -587,7 +595,7 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
         // Soft clay wrap-diffuse + warm/cool penumbra & halved shadow-side fill
         float wrap = clamp((ndl + uWrap) / (1.0 + uWrap), 0.0, 1.0);
         float term = max(0.0, wrap - max(ndl, 0.0));
-        float shade = smoothstep(0.25, -0.65, ndl);
+        float shade = ( 1.0 - smoothstep( -0.65, 0.25, ndl) );
         vec3 shCol = mix(uShadowTint, uMoodShadowTint, 0.48);
         vec3 penCol = mix(shCol, mix(uSunColor, uGroundBounce, 0.52), 0.34 * (1.0 - uWonderMode * 0.7));
         col += albedo * (penCol * term * 0.38 + shCol * shade * (uShadowStrength * 0.54));
@@ -608,7 +616,7 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
         }
         if (uBounceStrength > 0.001) {
           vec3 bCol = mix(uBounceColor, uGroundBounce, 0.34);
-          col += albedo * bCol * (smoothstep(0.18, -0.82, ndUp) * (uBounceStrength * 1.18) + shade * smoothstep(0.36, -0.52, ndUp) * 0.11);
+          col += albedo * bCol * (( 1.0 - smoothstep( -0.82, 0.18, ndUp) ) * (uBounceStrength * 1.18) + shade * ( 1.0 - smoothstep( -0.52, 0.36, ndUp) ) * 0.11);
         }
 
         // Backlit cloud silver-lining halo (mode 2)
@@ -633,13 +641,13 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
 
         // Distant alpine peak snowcap rim (stronger on mountain peaks mode 0, subtle on hills)
         float farRimWeight = (uBackdropMode < 0.5) ? 0.80 : 0.18;
-        float farRim = smoothstep(-3.5, -10.5, vWorldPos.z) * fresnel * smoothstep(0.12, 0.78, ndUp) * farRimWeight;
+        float farRim = ( 1.0 - smoothstep( -10.5, -3.5, vWorldPos.z) ) * fresnel * smoothstep(0.12, 0.78, ndUp) * farRimWeight;
         vec3 peakCol = mix(mix(warmCol, uHorizonGlow, 0.36), vec3(0.24, 0.88, 1.0), uWonderMode);
         col += peakCol * farRim * ((0.22 + 0.12 * sunMask) * (1.0 - 0.35 * uWonderMode));
 
         // Whimsy Mode moonlit depth darkening + aurora rim + shockwave
         if (uWonderMode > 0.002 || uWonderPulse > 0.002) {
-          float bgMask = smoothstep(-1.4, -5.2, vWorldPos.z);
+          float bgMask = ( 1.0 - smoothstep( -5.2, -1.4, vWorldPos.z) );
           col *= mix(vec3(1.0), vec3(0.32, 0.40, 0.66), bgMask * uWonderMode);
           float aPhase = 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + uWonderTime * 1.15);
           vec3 aRim = mix(vec3(0.18, 0.98, 0.94), vec3(0.96, 0.32, 0.98), aPhase);
@@ -767,6 +775,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
       (anyMat.userData?.clayMaskMap as THREE.Texture | undefined) ??
       opts.maskMap ??
       getSharedNeutralMaskMap();
+    anyMat.userData = { ...(anyMat.userData || {}), shader };
     shader.uniforms.uClayRoughMap = { value: resolvedRoughMap };
     shader.uniforms.uClayMaskMap = { value: resolvedMaskMap };
     const resolvedOrganicStrata =
@@ -926,12 +935,18 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'vClayLocalY = position.y;',
             'vec4 cClayWorld = vec4( transformed, 1.0 );',
             'vec3 cClayWN = objectNormal;',
+            'mat3 cNormM = mat3( modelMatrix );',
             '#ifdef USE_INSTANCING',
             '  cClayWorld = instanceMatrix * cClayWorld;',
-            '  cClayWN = mat3( instanceMatrix ) * cClayWN;',
+            '  cNormM = mat3( modelMatrix * instanceMatrix );',
             '#endif',
             'vClayWorldPos = ( modelMatrix * cClayWorld ).xyz;',
-            'vClayWorldNormal = normalize( mat3( modelMatrix ) * cClayWN );',
+            'vec3 cCF0 = cross( cNormM[1], cNormM[2] );',
+            'vec3 cCF1 = cross( cNormM[2], cNormM[0] );',
+            'vec3 cCF2 = cross( cNormM[0], cNormM[1] );',
+            'vec3 cNrmAdj = mat3( cCF0, cCF1, cCF2 ) * cClayWN;',
+            'if ( dot( cNormM[0], cCF0 ) < 0.0 ) cNrmAdj = -cNrmAdj;',
+            'vClayWorldNormal = normalize( cNrmAdj );',
           ].join('\n')
         );
     }
@@ -1050,7 +1065,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    float cBandWaveB = 0.5 + 0.5 * cos( sw * 1.38 + 0.72 );',
             '    float cLoamVein = smoothstep( 0.72, 0.94, 0.5 + 0.5 * sin( sw * 2.65 + 1.08 + 0.28 * cos( vClayWorldPos.x * 0.65 ) ) );',
             '    float cLedgePop = smoothstep( 0.42, 0.52, cBandWaveA ) * ( 1.0 - smoothstep( 0.52, 0.64, cBandWaveA ) );',
-            '    float cDeepStratum = smoothstep( -0.45, -1.65, sw );',
+            '    float cDeepStratum = ( 1.0 - smoothstep( -1.65,  -0.45, sw ) );',
             '    vec3 cHumusCol = uStrataHumus;',
             '    vec3 cClayCol  = uStrataClay;',
             '    vec3 cLoamCol  = uStrataLoam;',
@@ -1072,7 +1087,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    diffuseColor.rgb *= mix( 1.0, 0.78, cCavity );',
             '    float cScallopDrop = 0.70 + 0.065 * sin( vClayWorldPos.x * 11.4 + 0.4 ) + 0.032 * cos( vClayWorldPos.x * 5.2 );',
             '    float cFloorUnderLip = smoothstep( cScallopDrop, 0.96, vClayWorldPos.y ) * ( 1.0 - smoothstep( 0.985, 1.035, vClayWorldPos.y ) );',
-            '    float cUndercut = smoothstep( 0.16, -0.45, vClayWorldNormal.y );',
+            '    float cUndercut = ( 1.0 - smoothstep( -0.45,  0.16, vClayWorldNormal.y ) );',
             '    float cHumusLip = clamp( max( cFloorUnderLip * 0.92, cUndercut * 0.82 ), 0.0, 1.0 );',
             '    diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * cHumusCol * 0.66, cHumusLip * 0.90 );',
             '    float cTerraceFoot = smoothstep( 0.96, 1.02, vClayWorldPos.y ) * ( 1.0 - smoothstep( 1.04, 1.30, vClayWorldPos.y ) );',
@@ -1101,7 +1116,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '          float fx = fx0 + slope * ( yF + 0.6 ) + 0.40 * t1 + 0.15 * t2 + 0.055 * t3;',
             '          float maxY = mix( 0.62, 1.00, step( 0.55, h.x ) );',
             '          float hFade = 1.0 - smoothstep( maxY - 0.36, maxY, yF );',
-            '          float halfW = mix( 0.024, 0.072, smoothstep( 0.50, -0.85, yF ) ) * ( 0.72 + 0.28 * hFade );',
+            '          float halfW = mix( 0.024, 0.072, ( 1.0 - smoothstep( -0.85,  0.50, yF ) ) ) * ( 0.72 + 0.28 * hFade );',
             '          float dMain = hFade > 0.01 ? ( abs( vClayWorldPos.x - fx ) / max( halfW, 0.008 ) ) : 99.0;',
             '          float branchY = -0.25 + ( h.y - 0.5 ) * 0.55;',
             '          float bDir = h.z > 0.5 ? 1.0 : -1.0;',
@@ -1178,7 +1193,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    float cExpectedSun = max( cNdotL, 0.0 ) * cBaseLum * 0.72;',
             '    cShadowVis = cExpectedSun > 0.02 ? clamp( cDirectLum / cExpectedSun, 0.0, 1.0 ) : 1.0;',
             '    cLitGate = mix( 0.28, 1.0, smoothstep( 0.10, 0.78, cShadowVis ) );',
-            '    outgoingLight *= 1.0 - ( 1.0 - cShadowVis ) * smoothstep( 0.30, -0.45, cNdotUp ) * 0.18;',
+            '    outgoingLight *= 1.0 - ( 1.0 - cShadowVis ) * ( 1.0 - smoothstep( -0.45,  0.30, cNdotUp ) ) * 0.18;',
             '  }',
             '  #endif',
             '  float cIblGate = mix( 0.44, 1.0, cShadowVis );',
@@ -1190,7 +1205,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '  }',
             '  float cWrap = clamp( ( cNdotL + uClayWrap ) / ( 1.0 + uClayWrap ), 0.0, 1.0 );',
             '  float cTerminator = max( 0.0, cWrap - max( cNdotL, 0.0 ) );',
-            '  float cShade = smoothstep( 0.25, -0.65, cNdotL );',
+            '  float cShade = ( 1.0 - smoothstep( -0.65,  0.25, cNdotL ) );',
             '  vec3 cShadowCol = mix( uClayShadowTint, uWonderMoodShadowTint, 0.48 );',
             '  vec3 cPenumbraCol = mix( cShadowCol, mix( uWonderSunColor, uWonderGroundBounce, 0.52 ), 0.34 * ( 1.0 - uWonderMode * 0.7 ) );',
             '  outgoingLight += diffuseColor.rgb * ( cPenumbraCol * cTerminator * 0.38 * mix( 0.48, 1.0, cLitGate ) + cShadowCol * cShade * ( uClayShadowStrength * 0.52 ) );',
@@ -1201,10 +1216,10 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '  float cRimSun = cSunMask * cLitGate;',
             '  vec3 cWarmCol = mix( uClayWarmRim, uWonderMoodWarmRim, 0.48 );',
             '  float cUpBias = smoothstep( -0.45, 0.35, cNdotUp );',
-            '  float cGrassRearFade = ( uClayMode > 2.5 ) ? ( 1.0 - 0.88 * smoothstep( -0.04, -0.45, vClayWorldNormal.z ) ) : 1.0;',
+            '  float cGrassRearFade = ( uClayMode > 2.5 ) ? ( 1.0 - 0.88 * ( 1.0 - smoothstep( -0.45,  -0.04, vClayWorldNormal.z ) ) ) : 1.0;',
             '  outgoingLight += mix( uClayCoolRim, cWarmCol, cRimSun ) * cFresnel * uClayRimStrength * cGrassRearFade * ( 1.0 + 0.16 * cRimSun ) * ( 0.44 + 0.56 * cUpBias ) * mix( 0.68, 1.0, cLitGate );',
             '  vec3 cBounceCol = mix( uClayBounceColor, uWonderGroundBounce, 0.34 );',
-            '  outgoingLight += diffuseColor.rgb * cBounceCol * ( smoothstep( 0.18, -0.82, cNdotUp ) * ( uClayBounceStrength * 1.18 ) + cShade * smoothstep( 0.36, -0.52, cNdotUp ) * 0.10 );',
+            '  outgoingLight += diffuseColor.rgb * cBounceCol * ( ( 1.0 - smoothstep( -0.82,  0.18, cNdotUp ) ) * ( uClayBounceStrength * 1.18 ) + cShade * ( 1.0 - smoothstep( -0.52,  0.36, cNdotUp ) ) * 0.10 );',
             '  float cSpecRoughMod = clamp( ( 0.94 - cRough ) / 0.44, 0.04, 1.45 );',
             '  float cStrataSpecScale = ( uClayOrganicStrata > 0.5 ) ? 0.48 : 1.0;',
             '  float cBaseSpec = ( uClayMode > 2.5 ) ? ( cWet * 0.04 ) : ( uClaySpecStrength * cSpecRoughMod * cStrataSpecScale + cWet * 0.24 );',
@@ -1213,7 +1228,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    vec3 cHalfVec = normalize( vClaySunDirView + cV );',
             '    float cNh = max( dot( cN, cHalfVec ), 0.0 );',
             '    float cNh2 = cNh * cNh; float cNh4 = cNh2 * cNh2; float cNh8 = cNh4 * cNh4; float cNh16 = cNh8 * cNh8;',
-            '    float cRoughSharp = clamp( mix( uClaySpecSharpness, 0.86, smoothstep( 0.52, 0.18, cRough ) ) - smoothstep( 0.56, 0.92, cRough ) * 0.24 + cWet * 0.55, 0.0, 1.0 );',
+            '    float cRoughSharp = clamp( mix( uClaySpecSharpness, 0.86, ( 1.0 - smoothstep( 0.18,  0.52, cRough ) ) ) - smoothstep( 0.56, 0.92, cRough ) * 0.24 + cWet * 0.55, 0.0, 1.0 );',
             '    float cSatin = mix( cNh4, cNh16, clamp( mix( cRoughSharp, 0.82, cMetal ), 0.0, 1.0 ) );',
             '    vec3 cDaySpecCol = mix( vec3( 1.0, 0.96, 0.86 ), uWonderSunColor, 0.55 );',
             '    vec3 cSpecCol = mix( cDaySpecCol, vec3( 0.58, 0.96, 1.0 ), uWonderMode * 0.60 );',
@@ -1247,7 +1262,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    outgoingLight += cDewCol * cVelvet * ( 0.11 + 0.07 * cRimSun ) * mix( 0.55, 1.0, cLitGate ) * uClayVelvetSheen;',
             '  }',
             '  if ( uWonderMode > 0.002 || uWonderPulse > 0.002 ) {',
-            '    float cBgMask = smoothstep( -1.4, -5.2, vClayWorldPos.z );',
+            '    float cBgMask = ( 1.0 - smoothstep( -5.2,  -1.4, vClayWorldPos.z ) );',
             '    vec3 cFgGrade = ( uClayMode > 2.5 )',
             '      ? vec3( 0.44, 0.80, 0.88 )',
             '      : ( uClayMode > 0.5 ? vec3( 0.64, 0.58, 0.80 ) : vec3( 1.04, 1.00, 1.10 ) );',
@@ -1449,11 +1464,11 @@ export function applyWonderStylizedShading<T extends THREE.Material>(
             '  float wShadowVis = wExpectedSun > 0.02 ? clamp( wDirectLum / wExpectedSun, 0.0, 1.0 ) : 1.0;',
             '  float wLitGate = mix( 0.34, 1.0, smoothstep( 0.12, 0.78, wShadowVis ) );',
             '  // Tactile crevice micro-AO grounding in shadowed recessed overhangs & brick/boulder recesses (0 extra taps)',
-            '  float wCreviceAO = 1.0 - ( 1.0 - wShadowVis ) * smoothstep( 0.30, -0.45, wNdotUp ) * 0.17;',
+            '  float wCreviceAO = 1.0 - ( 1.0 - wShadowVis ) * ( 1.0 - smoothstep( -0.45,  0.30, wNdotUp ) ) * 0.17;',
             '  outgoingLight *= wCreviceAO;',
             '  float wWrap = clamp( ( wNdotL + uWonderWrap ) / ( 1.0 + uWonderWrap ), 0.0, 1.0 );',
             '  float wTerminator = max( 0.0, wWrap - max( wNdotL, 0.0 ) );',
-            '  float wShade = smoothstep( 0.25, -0.65, wNdotL );',
+            '  float wShade = ( 1.0 - smoothstep( -0.65,  0.25, wNdotL ) );',
             '  // Soft penumbra shadow tinting: subtle warm terracotta-cream terminator kiss + luminous sky fill',
             '  vec3 wShadowCol = mix( uWonderShadowTint, uWonderMoodShadowTint, 0.48 );',
             '  vec3 wPenumbraCol = mix( wShadowCol, mix( uWonderSunColor, uWonderGroundBounce, 0.52 ), 0.34 * ( 1.0 - uWonderMode * 0.7 ) );',
@@ -1505,8 +1520,8 @@ export function applyWonderStylizedShading<T extends THREE.Material>(
             '    outgoingLight += wDewTint * wVelvetSheen * ( 0.12 + 0.09 * wRimSunFactor ) * wLitGate;',
             '  }',
             '  // Warm terracotta / lush-meadow bounce fill on undersides & shadowed crevices',
-            '  float wDownMask = smoothstep( 0.18, -0.82, wNdotUp );',
-            '  float wCreviceBounce = wShade * smoothstep( 0.36, -0.52, wNdotUp );',
+            '  float wDownMask = ( 1.0 - smoothstep( -0.82,  0.18, wNdotUp ) );',
+            '  float wCreviceBounce = wShade * ( 1.0 - smoothstep( -0.52,  0.36, wNdotUp ) );',
             '  vec3 wBounceCol = mix( uWonderBounceColor, uWonderGroundBounce, 0.34 );',
             '  outgoingLight += diffuseColor.rgb * wBounceCol * ( wDownMask * ( uWonderBounceStrength * 1.18 ) + wCreviceBounce * 0.11 );',
             '  // Broad, gentle animated dappled cloud-shadow drift & top-surface sunlight pools (skip trig on vertical/underside pixels!)',
@@ -1533,14 +1548,14 @@ export function applyWonderStylizedShading<T extends THREE.Material>(
             '  }',
             '  // Soft pastel sunlit rim-glow on distant alpine mountain snowcaps & horizon hills (Z < -3.5)',
             '  if ( vWonderWorldPos.z < -3.5 ) {',
-            '    float wFarPeakRim = smoothstep( -3.5, -10.5, vWonderWorldPos.z ) * wFresnel * smoothstep( 0.12, 0.78, wNdotUp );',
+            '    float wFarPeakRim = ( 1.0 - smoothstep( -10.5,  -3.5, vWonderWorldPos.z ) ) * wFresnel * smoothstep( 0.12, 0.78, wNdotUp );',
             '    vec3 wPeakGlowDay = mix( wWarmCol, uWonderHorizonGlow, 0.36 );',
             '    vec3 wPeakGlowCol = mix( wPeakGlowDay, vec3( 0.30, 0.88, 1.0 ), uWonderMode );',
             '    outgoingLight += wPeakGlowCol * wFarPeakRim * ( ( 0.24 + 0.14 * wSunMask ) * ( 1.0 - 0.38 * uWonderMode ) );',
             '  }',
             '  if ( uWonderMode > 0.002 || uWonderPulse > 0.002 ) {',
             '    // Keep foreground characters & collectibles luminous in moonlight while darkening deep background for separation!',
-            '    float wBgHillMask = smoothstep( -1.4, -5.2, vWonderWorldPos.z );',
+            '    float wBgHillMask = ( 1.0 - smoothstep( -5.2,  -1.4, vWonderWorldPos.z ) );',
             '    vec3 wNightGrade = mix( vec3( 1.24, 1.18, 1.28 ), vec3( 0.34, 0.42, 0.68 ), wBgHillMask );',
             '    outgoingLight *= mix( vec3( 1.0 ), wNightGrade, uWonderMode );',
             '    float wAuroraPhase = 0.5 + 0.5 * sin( vWonderWorldPos.x * 0.45 + uWonderTime * 1.15 );',
@@ -2139,11 +2154,11 @@ function createSkyDome(
         vec2 d = gv - offs;
         float dist = length(d);
         // Delicate storybook pinpoint stars with crisp micro-twinkle flares (no oversized blurry crosses!)
-        float core = smoothstep(0.056, 0.0, dist);
+        float core = ( 1.0 - smoothstep( 0.0, 0.056, dist) );
         float halo = exp(-dist * 14.5) * 0.22;
-        float crossH = smoothstep(0.115, 0.0, abs(d.x)) * smoothstep(0.022, 0.0, abs(d.y));
-        float crossV = smoothstep(0.115, 0.0, abs(d.y)) * smoothstep(0.022, 0.0, abs(d.x));
-        float diamond = smoothstep(0.085, 0.0, abs(d.x) * 1.45 + abs(d.y) * 1.45);
+        float crossH = ( 1.0 - smoothstep( 0.0, 0.115, abs(d.x)) ) * ( 1.0 - smoothstep( 0.0, 0.022, abs(d.y)) );
+        float crossV = ( 1.0 - smoothstep( 0.0, 0.115, abs(d.y)) ) * ( 1.0 - smoothstep( 0.0, 0.022, abs(d.x)) );
+        float diamond = ( 1.0 - smoothstep( 0.0, 0.085, abs(d.x) * 1.45 + abs(d.y) * 1.45) );
         float twinkle = 0.60 + 0.40 * sin(t * (2.6 + rnd * 4.4) + rnd * 37.0);
         float starShape = max(core, max(diamond * 0.68, max(crossH, crossV) * 0.56)) + halo;
         return starShape * twinkle * smoothstep(threshold, 0.995, rnd);
@@ -2248,7 +2263,7 @@ function createSkyDome(
           float b2 = 0.5 + 0.5 * sin(rayAngle * 9.0 - uTime * 0.07 + 1.2);
           float beamBundle = 0.35 + (b1 * b1) * 0.42 + (b2 * b2) * 0.23;
           float radialFalloff = exp(-rayDist * 1.65) * smoothstep(-0.34, -0.14, h);
-          float upperLeftBias = smoothstep(0.28, -0.42, azDay);
+          float upperLeftBias = ( 1.0 - smoothstep( -0.42, 0.28, azDay) );
           float shaftIntensity = beamBundle * radialFalloff * (0.20 + 0.80 * upperLeftBias) * daySunGate;
           vec3 shaftTint = mix(uSunGlowColor, vec3(1.0, 0.97, 0.84), 0.48);
           col += shaftTint * shaftIntensity * (0.145 + uSunGlowStrength * 1.05);
@@ -2562,10 +2577,16 @@ export function createDioramaScene(
     waterMeshes: THREE.ShaderMaterial[];
     fgFraming: THREE.Object3D[];
     childCount: number;
+    buildToken: number;
   } | null = null;
 
   const refreshSceneFxRefs = (): NonNullable<typeof cachedSceneFxRefs> => {
-    if (cachedSceneFxRefs && cachedSceneFxRefs.childCount === scene.children.length) {
+    const token = Number(scene.userData.worldBuildToken ?? 0);
+    if (
+      cachedSceneFxRefs &&
+      cachedSceneFxRefs.childCount === scene.children.length &&
+      cachedSceneFxRefs.buildToken === token
+    ) {
       return cachedSceneFxRefs;
     }
     const refs = {
@@ -2576,6 +2597,7 @@ export function createDioramaScene(
       waterMeshes: [] as THREE.ShaderMaterial[],
       fgFraming: [] as THREE.Object3D[],
       childCount: scene.children.length,
+      buildToken: token,
     };
     scene.traverse((obj: any) => {
       if (obj.userData?.mistTier === 'near' && obj.material?.uniforms?.uColor) {
@@ -2614,6 +2636,8 @@ export function createDioramaScene(
     }
   };
 
+  let activeAtmoOverrides: LevelAtmosphereOverrides | undefined;
+
   const applyWonderBlend = (w: number, pulse = 0, pulseProgress = 0): void => {
     const p = LIGHTING_PRESETS[activePresetName];
     const su = skyDome.material.uniforms;
@@ -2631,6 +2655,9 @@ export function createDioramaScene(
     su.uWonderPulse.value = pulse;
     su.uWonderPulseProgress.value = pulseProgress;
     applyBiomeSkyOverrides(su, scene.userData.biomeId);
+    if (activeAtmoOverrides) {
+      applySkyAndSunOverrides(activeAtmoOverrides);
+    }
     skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
 
     sunLight.color.set(p.sun.color).lerp(wonderPalette.sunLight, w);
@@ -2918,6 +2945,9 @@ export function createDioramaScene(
     _wonderSharedUniforms.uWonderTime.value = nowSec;
     skyDome.material.uniforms.uTime.value = nowSec;
     applyBiomeSkyOverrides(skyDome.material.uniforms, scene.userData.biomeId);
+    if (activeAtmoOverrides) {
+      applySkyAndSunOverrides(activeAtmoOverrides);
+    }
     skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
     getWonderMode(false);
     updateAccentGlow();
@@ -2949,6 +2979,9 @@ export function createDioramaScene(
     su.uSunGlowStrength.value = p.sky.sunGlowStrength;
     su.uSunDir.value.set(...p.sky.sunDir).normalize();
     applyBiomeSkyOverrides(su, scene.userData.biomeId);
+    if (activeAtmoOverrides) {
+      applySkyAndSunOverrides(activeAtmoOverrides);
+    }
     skyDome.visible = scene.userData.biomeId !== 'obsidian_keep';
 
     sunLight.color.set(p.sun.color);
@@ -3105,29 +3138,72 @@ export function createDioramaScene(
     renderer.dispose();
   }
 
+  const _tmpAtmoColor = new THREE.Color();
+
+  function applySkyAndSunOverrides(overrides: LevelAtmosphereOverrides): void {
+    const su = skyDome.material.uniforms;
+    const curPreset = LIGHTING_PRESETS[activePresetName] ?? LIGHTING_PRESETS.sunny;
+    if (overrides.skyTop && su.uZenithColor?.value?.set) {
+      su.uZenithColor.value.set(overrides.skyTop);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.set(overrides.skyTop);
+      }
+    }
+    if (overrides.skyHorizon && su.uHorizonColor?.value?.set) {
+      su.uHorizonColor.value.set(overrides.skyHorizon);
+      su.uValleyColor?.value?.set?.(overrides.skyHorizon);
+    }
+    if ((overrides.skyTop || overrides.skyHorizon) && su.uMidColor?.value?.set) {
+      const midTop = overrides.skyTop || `#${su.uZenithColor.value.getHexString()}`;
+      const midHor = overrides.skyHorizon || `#${su.uHorizonColor.value.getHexString()}`;
+      _tmpAtmoColor.set(midTop);
+      su.uMidColor.value.set(midHor).lerp(_tmpAtmoColor, 0.45);
+    } else if (!overrides.skyTop && !overrides.skyHorizon && su.uMidColor?.value?.set) {
+      su.uMidColor.value.set(curPreset.sky.mid);
+    }
+    if (typeof overrides.sunAngleDeg === 'number' && Number.isFinite(overrides.sunAngleDeg)) {
+      const rad = (Math.max(5, Math.min(85, overrides.sunAngleDeg)) * Math.PI) / 180;
+      const sx = Math.cos(rad) * 0.65;
+      const sy = Math.sin(rad);
+      const sz = 0.45;
+      if (su.uSunDir?.value) su.uSunDir.value.set(sx, sy, sz).normalize();
+      sunOffset.set(sx * 16.0, Math.max(4.0, sy * 16.0), sz * 14.0);
+    }
+    if (overrides.fogColor) {
+      if (scene.fog && 'color' in scene.fog && scene.fog.color?.set) {
+        scene.fog.color.set(overrides.fogColor);
+      }
+      scene.userData.customAtmoFogColor = overrides.fogColor;
+    } else {
+      scene.userData.customAtmoFogColor = undefined;
+    }
+  }
+
   function applyAtmosphereOverrides(
     overrides?: LevelAtmosphereOverrides,
     fallbackStrata?: { humus: string; clay: string; loam: string; umber: string },
   ): void {
-    if (!overrides && !fallbackStrata) return;
-    const su = skyDome.material.uniforms;
-    if (overrides?.skyTop && su.uZenithColor?.value?.set) {
-      su.uZenithColor.value.set(overrides.skyTop);
+    activeAtmoOverrides = overrides;
+    if (overrides) {
+      applySkyAndSunOverrides(overrides);
+    } else {
+      scene.userData.customAtmoFogColor = undefined;
+      const curPreset = LIGHTING_PRESETS[activePresetName] ?? LIGHTING_PRESETS.sunny;
+      const su = skyDome.material.uniforms;
+      su.uZenithColor.value.set(curPreset.sky.zenith);
+      su.uMidColor.value.set(curPreset.sky.mid);
+      su.uHorizonColor.value.set(curPreset.sky.horizon);
+      su.uValleyColor.value.set(curPreset.sky.valley);
+      su.uSunDir.value.set(...curPreset.sky.sunDir).normalize();
+      sunOffset.set(...curPreset.sun.offset);
+      applyBiomeSkyOverrides(su, scene.userData.biomeId);
     }
-    if (overrides?.skyHorizon && su.uHorizonColor?.value?.set) {
-      su.uHorizonColor.value.set(overrides.skyHorizon);
+    const fxRefs = refreshSceneFxRefs();
+    if (overrides?.fogColor) {
+      for (const m of fxRefs.mistNear) m.uniforms.uColor?.value?.set?.(overrides.fogColor);
+      for (const m of fxRefs.mistFar) m.uniforms.uColor?.value?.set?.(overrides.fogColor);
     }
-    if (
-      typeof overrides?.sunAngleDeg === 'number' &&
-      Number.isFinite(overrides.sunAngleDeg) &&
-      su.uSunDir?.value
-    ) {
-      const rad = (Math.max(5, Math.min(85, overrides.sunAngleDeg)) * Math.PI) / 180;
-      su.uSunDir.value.set(Math.cos(rad) * 0.65, Math.sin(rad), 0.45).normalize();
-    }
-    if (overrides?.fogColor && scene.fog && 'color' in scene.fog && scene.fog.color?.set) {
-      scene.fog.color.set(overrides.fogColor);
-    }
+    updateShadowFocus(lastFocusX, lastFocusY);
     const effHumus = overrides?.strataHumus ?? fallbackStrata?.humus;
     const effClay = overrides?.strataClay ?? fallbackStrata?.clay;
     const effLoam = overrides?.strataLoam ?? fallbackStrata?.loam;

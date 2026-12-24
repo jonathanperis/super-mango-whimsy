@@ -652,6 +652,11 @@ export function buildSkyCloudDeckGeo(
 
 let _cachedWindTex: THREE.CanvasTexture | null = null;
 
+export function disposeCloudspireSkywayCaches(): void {
+  _cachedWindTex?.dispose();
+  _cachedWindTex = null;
+}
+
 function getWindRibbonTexture(): THREE.CanvasTexture {
   if (_cachedWindTex) return _cachedWindTex;
   const w = 256;

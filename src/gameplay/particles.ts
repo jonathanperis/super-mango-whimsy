@@ -446,39 +446,39 @@ function createAmbientMoteMaterial() {
         if (r > 1.05) discard;
 
         // 1. Daylight golden sun-mote soft glowing bokeh orb (vKind ~ 0)
-        float moteOrb = smoothstep(1.0, 0.08, r);
-        float moteCore = smoothstep(0.45, 0.0, r);
+        float moteOrb = (1.0 - smoothstep(0.08, 1.0, r));
+        float moteCore = (1.0 - smoothstep(0.0, 0.45, r));
         float sunMoteAlpha = moteOrb * 0.65 + moteCore * 0.45;
 
         // 2. Daylight tumbling dandelion petal / meadow fluff wisp (vKind ~ 1)
         vec2 dp = vec2(p.x * 1.65, p.y * 0.92 + sin(p.x * 3.0) * 0.14);
         float petalDist = length(dp);
-        float petalShape = smoothstep(0.76, 0.28, petalDist);
-        float petalHighlight = smoothstep(0.42, 0.0, length(dp - vec2(-0.12, 0.16)));
+        float petalShape = (1.0 - smoothstep(0.28, 0.76, petalDist));
+        float petalHighlight = (1.0 - smoothstep(0.0, 0.42, length(dp - vec2(-0.12, 0.16))));
 
         // 3. Daylight fluttering pastel meadow butterfly (vKind ~ 2)
         float flapW = max(0.28, vFlap);
         vec2 bp = vec2(abs(p.x) / flapW, p.y);
-        float upperWing = smoothstep(0.44, 0.24, length((bp - vec2(0.44, 0.26)) * vec2(1.05, 1.18)));
-        float lowerWing = smoothstep(0.35, 0.18, length((bp - vec2(0.32, -0.24)) * vec2(1.15, 1.12)));
+        float upperWing = (1.0 - smoothstep(0.24, 0.44, length((bp - vec2(0.44, 0.26)) * vec2(1.05, 1.18))));
+        float lowerWing = (1.0 - smoothstep(0.18, 0.35, length((bp - vec2(0.32, -0.24)) * vec2(1.15, 1.12))));
         float wings = max(upperWing, lowerWing);
-        float wingSpot = smoothstep(0.20, 0.04, length(bp - vec2(0.48, 0.29))) * wings;
-        float body = smoothstep(0.11, 0.04, abs(p.x)) * smoothstep(0.42, 0.16, abs(p.y));
+        float wingSpot = (1.0 - smoothstep(0.04, 0.20, length(bp - vec2(0.48, 0.29)))) * wings;
+        float body = (1.0 - smoothstep(0.04, 0.11, abs(p.x))) * (1.0 - smoothstep(0.16, 0.42, abs(p.y)));
         float butterflyAlpha = clamp(max(wings, body), 0.0, 1.0);
 
         // 4. Whimsy Mode glowing starlight firefly & drifting starlight wisp
         float ffHalo = pow(max(0.0, 1.0 - r), 2.1);
-        float ffCore = smoothstep(0.36, 0.0, r);
-        float ffCross = smoothstep(0.82, 0.0, abs(p.x) * 1.15 + abs(p.y) * 3.4)
-                      + smoothstep(0.82, 0.0, abs(p.y) * 1.15 + abs(p.x) * 3.4);
+        float ffCore = (1.0 - smoothstep(0.0, 0.36, r));
+        float ffCross = (1.0 - smoothstep(0.0, 0.82, abs(p.x) * 1.15 + abs(p.y) * 3.4))
+                      + (1.0 - smoothstep(0.0, 0.82, abs(p.y) * 1.15 + abs(p.x) * 3.4));
         float fireflyAlpha = clamp(ffHalo * 0.72 + ffCore * 0.95 + ffCross * 0.35, 0.0, 1.0);
 
         // Starlight wisp for transformed butterflies: luminous golden-aurora comet head + trailing curved starlight tail
-        float wispHead = smoothstep(0.42, 0.0, length(p - vec2(0.24, 0.06)));
-        float wispStar = smoothstep(0.72, 0.0, abs(p.x - 0.24) * 1.25 + abs(p.y - 0.06) * 3.6)
-                       + smoothstep(0.72, 0.0, abs(p.y - 0.06) * 1.25 + abs(p.x - 0.24) * 3.6);
+        float wispHead = (1.0 - smoothstep(0.0, 0.42, length(p - vec2(0.24, 0.06))));
+        float wispStar = (1.0 - smoothstep(0.0, 0.72, abs(p.x - 0.24) * 1.25 + abs(p.y - 0.06) * 3.6))
+                       + (1.0 - smoothstep(0.0, 0.72, abs(p.y - 0.06) * 1.25 + abs(p.x - 0.24) * 3.6));
         float tailCurve = p.y - 0.06 - sin((p.x + 0.4) * 3.6) * 0.17;
-        float wispTail = smoothstep(0.26, 0.0, abs(tailCurve))
+        float wispTail = (1.0 - smoothstep(0.0, 0.26, abs(tailCurve)))
                        * smoothstep(-0.96, 0.22, p.x) * (1.0 - smoothstep(0.18, 0.44, p.x));
         float wispAlpha = clamp(wispHead * 0.98 + wispStar * 0.62 + wispTail * 0.78, 0.0, 1.0);
 

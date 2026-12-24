@@ -160,8 +160,9 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     jamb.dispose();
   }
 
-  // Twin thick fluted purple-indigo colonnade piers with plinth & capital
-  for (const side of [-1, 1]) {
+  // Single left fluted purple-indigo colonnade pier with plinth & capital
+  // (adjacent bays supply the right pier; enqueueObsidianKeepBackdrop adds one closing pier at the far right)
+  for (const side of [-1]) {
     const px = side * bayHalfW;
     const plinth = new THREE.BoxGeometry(1.65, 1.35, 1.55);
     plinth.translate(px, -1.2, -0.2);
@@ -197,14 +198,14 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
     capBlock.dispose();
   }
 
-  // Smooth beveled pointed Gothic vault arch rib spanning overhead between piers
+  // Smooth beveled pointed Gothic vault arch rib spanning overhead between piers (clamped to ±4.0 bay half-width)
   const ribShape = new THREE.Shape();
-  ribShape.moveTo(-4.42, 4.02);
-  ribShape.quadraticCurveTo(-2.55, 6.28, 0.0, 6.82);
-  ribShape.quadraticCurveTo(2.55, 6.28, 4.42, 4.02);
-  ribShape.lineTo(3.62, 4.02);
-  ribShape.quadraticCurveTo(2.05, 5.66, 0.0, 6.08);
-  ribShape.quadraticCurveTo(-2.05, 5.66, -3.62, 4.02);
+  ribShape.moveTo(-4.0, 4.02);
+  ribShape.quadraticCurveTo(-2.4, 6.28, 0.0, 6.82);
+  ribShape.quadraticCurveTo(2.4, 6.28, 4.0, 4.02);
+  ribShape.lineTo(3.40, 4.02);
+  ribShape.quadraticCurveTo(1.95, 5.66, 0.0, 6.08);
+  ribShape.quadraticCurveTo(-1.95, 5.66, -3.40, 4.02);
   ribShape.closePath();
   const ribArch = new THREE.ExtrudeGeometry(ribShape, {
     depth: 1.12,
@@ -229,6 +230,61 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   vault.translate(0, 9.45, -1.15);
   parts.push(paintVertexGradient(vault, 0x222842, 0x3a4466));
   vault.dispose();
+
+  const geometry = mergeSafe(parts);
+  const material = makeCastleClayMat({
+    mode: 'tree',
+    map: textures.castleBrickAlbedo || null,
+    normalMap: null,
+    normalScale: 0,
+    shadowTint: '#283254',
+    rimColor: '#AAC6F8',
+    bottomBounceColor: '#FF8628',
+    bottomBounceStrength: 0.40,
+    envFill: 0.66,
+  });
+  return { geometry, material };
+}
+
+/**
+ * 1c. Standalone single fluted closing pier placed once at the far-right end of the vaulted hall
+ * so adjacent bays never share coplanar duplicate piers while the rightmost bay stays closed.
+ */
+export function buildCastleColonnadeClosingPierProto(textures: ObsidianTextureSet = {}): ObsidianProtoPair {
+  const parts: THREE.BufferGeometry[] = [];
+
+  const plinth = new THREE.BoxGeometry(1.65, 1.35, 1.55);
+  plinth.translate(0, -1.2, -0.2);
+  parts.push(paintVertexGradient(plinth, 0x2a3450, 0x5e6e96));
+  plinth.dispose();
+
+  const baseRing = new THREE.TorusGeometry(0.68, 0.16, 6, 10);
+  baseRing.rotateX(Math.PI * 0.5);
+  baseRing.translate(0, -0.46, -0.2);
+  parts.push(paintVertexGradient(baseRing, 0x3b4468, 0x7280a8));
+  baseRing.dispose();
+
+  const shaft = new THREE.CylinderGeometry(0.56, 0.62, 4.2, 12, 1);
+  const sp = shaft.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < sp.count; i++) {
+    const lx = sp.getX(i);
+    const lz = sp.getZ(i);
+    const flute = 1 + 0.06 * Math.cos(Math.atan2(lz, lx) * 6.0);
+    sp.setXYZ(i, lx * flute, sp.getY(i) + 1.68, lz * flute - 0.2);
+  }
+  parts.push(paintVertexGradient(shaft, 0x323e60, 0x697aa4));
+  shaft.dispose();
+
+  const capRing = new THREE.TorusGeometry(0.66, 0.15, 6, 10);
+  capRing.rotateX(Math.PI * 0.5);
+  capRing.translate(0, 3.78, -0.2);
+  parts.push(paintVertexGradient(capRing, 0x485478, 0x7e8cb2));
+  capRing.dispose();
+
+  const capBlock = new THREE.BoxGeometry(1.58, 0.44, 1.52);
+  capBlock.translate(0, 4.08, -0.2);
+  parts.push(paintVertexGradient(capBlock, 0x4c5a82, 0x8899c2));
+  capBlock.dispose();
 
   const geometry = mergeSafe(parts);
   const material = makeCastleClayMat({
@@ -305,6 +361,11 @@ export function buildCastleLancetGlowProto(): ObsidianProtoPair {
 }
 
 let _cachedTorchHaloTex: THREE.CanvasTexture | null = null;
+
+export function disposeObsidianKeepCaches(): void {
+  _cachedTorchHaloTex?.dispose();
+  _cachedTorchHaloTex = null;
+}
 
 /**
  * 2b. Zero-light soft radial amber torchlight glow halo behind wall-brazier flames (0 PointLights, 0 new programs!).
@@ -814,7 +875,9 @@ export function enqueueObsidianKeepBackdrop(
 ): { pierXs: number[] } {
   const bayW = 8.0;
   const pierXs: number[] = [];
+  let lastBx = -4.0;
   for (let bx = -4.0; bx <= worldW3d + 10.0; bx += bayW) {
+    lastBx = bx;
     batcher.add(
       'castle_colonnade_arch',
       composeMatrix(bx, -0.35, -5.85, 0, 0, 0, 1.0, 1.0, 1.0),
@@ -833,5 +896,11 @@ export function enqueueObsidianKeepBackdrop(
       { castShadow: false, receiveShadow: false },
     );
   }
+  batcher.add(
+    'castle_colonnade_end_pier',
+    composeMatrix(lastBx + 4.0, -0.35, -5.85, 0, 0, 0, 1.0, 1.0, 1.0),
+    { castShadow: false, receiveShadow: false },
+  );
+  pierXs.push(lastBx + 4.0);
   return { pierXs };
 }

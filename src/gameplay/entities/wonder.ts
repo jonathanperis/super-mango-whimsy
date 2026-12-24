@@ -630,17 +630,17 @@ const WHIMSY_RIBBON_FRAG = /* glsl */ `
     // Crisp 4-point diamond star cross + luminous pinpoint core
     float crossArms = exp(-(a.x * 28.0 + a.y * 5.8)) + exp(-(a.x * 5.8 + a.y * 28.0));
     float diamond = exp(-(a.x + a.y) * 10.5);
-    float core = smoothstep(0.14, 0.02, r);
-    return (core * 0.92 + crossArms * 0.42 + diamond * 0.34) * smoothstep(0.48, 0.10, r);
+    float core = (1.0 - smoothstep(0.02, 0.14, r));
+    return (core * 0.92 + crossArms * 0.42 + diamond * 0.34) * (1.0 - smoothstep(0.10, 0.48, r));
   }
 
   void main() {
     // Graceful tapered feathering from whisper-thin ends to luminous silky midsection
-    float endFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+    float endFade = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
     float midSwell = 0.55 + 0.45 * sin(vUv.x * 3.14159265);
     float yCentered = (vUv.y - 0.5) * 2.0;
     float d = abs(yCentered);
-    float edgeFade = smoothstep(1.0, 0.16, d);
+    float edgeFade = (1.0 - smoothstep(0.16, 1.0, d));
 
     // Feathered slender golden-cream core filament meandering softly through the gossamer veil
     float coreOff = sin(vUv.x * 13.0 - uTime * 1.9 + vRibbonId * 2.4) * 0.11;
