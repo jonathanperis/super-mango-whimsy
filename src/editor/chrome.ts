@@ -43,6 +43,7 @@ import {
   type EntityCategory,
 } from './catalog';
 import { COMPOSER_SEGMENTS, COURSE_RECIPES } from './composer';
+import { renderPacingAndReachabilitySection } from './pacingAnalyzer';
 import {
   loadCustomPrefabs,
   renderBuiltInPrefabsSection,
@@ -104,6 +105,10 @@ export interface StudioHostActions {
   onViewModeChange: (mode: StudioViewMode) => void;
   onStartPlaytest: (fromCursor?: { x: number; y: number }) => void;
   onStopPlaytest: () => void;
+  onEditHerePlaytest?: () => void;
+  onTogglePhysicsDebug?: () => boolean;
+  onCycleSlowMo?: () => 1 | 0.5 | 0.25;
+  onStepSingleFrame?: () => void;
   onToggleFullscreenPlay?: () => void;
   onToggleMotionSim: (enabled: boolean) => void;
   onPanToX: (xPx: number) => void;
@@ -2662,6 +2667,31 @@ export class StudioChrome {
     hud.appendChild(wcPill);
     hud.appendChild(condPill);
     hud.appendChild(pSwPill);
+    const editHereBtn = document.createElement('button');
+    editHereBtn.type = 'button';
+    editHereBtn.className = 'smw-btn smw-btn-xs smw-btn-cyan';
+    editHereBtn.setAttribute('data-testid', 'btn-edit-here');
+    editHereBtn.textContent = 'Edit Here (Tab)';
+    editHereBtn.addEventListener('click', () => { this._actions.onUiClick?.(); this._actions.onEditHerePlaytest?.(); });
+    const dbgBtn = document.createElement('button');
+    dbgBtn.type = 'button';
+    dbgBtn.className = 'smw-btn smw-btn-xs';
+    dbgBtn.setAttribute('data-testid', 'btn-physics-debug');
+    dbgBtn.textContent = 'Debug (F3)';
+    dbgBtn.addEventListener('click', () => { const on = this._actions.onTogglePhysicsDebug?.() ?? false; dbgBtn.classList.toggle('active', on); });
+    const slowBtn = document.createElement('button');
+    slowBtn.type = 'button';
+    slowBtn.className = 'smw-btn smw-btn-xs';
+    slowBtn.setAttribute('data-testid', 'btn-slowmo');
+    slowBtn.textContent = '1x';
+    slowBtn.addEventListener('click', () => { const s = this._actions.onCycleSlowMo?.() ?? 1; slowBtn.textContent = `${s}x`; slowBtn.classList.toggle('active', s < 1); });
+    const stepBtn = document.createElement('button');
+    stepBtn.type = 'button';
+    stepBtn.className = 'smw-btn smw-btn-xs';
+    stepBtn.setAttribute('data-testid', 'btn-frame-step');
+    stepBtn.textContent = 'Step (.)';
+    stepBtn.addEventListener('click', () => { this._actions.onStepSingleFrame?.(); });
+    hud.append(editHereBtn, dbgBtn, slowBtn, stepBtn);
     return hud;
   }
 
@@ -3377,6 +3407,7 @@ export class StudioChrome {
 
     chartCard.appendChild(barsRow);
     wrap.appendChild(chartCard);
+    renderPacingAndReachabilitySection(wrap, lvl, (xPx) => this._actions.onPanToX(xPx));
 
     // Course Balance Report Summary Card
     const report = this._store.computeBalanceReport();

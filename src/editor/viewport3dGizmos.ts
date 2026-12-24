@@ -186,6 +186,9 @@ export class Viewport3DGizmoManager {
   private readonly _signalArcGroup: THREE.Group;
   private readonly _signalArcSegPool: THREE.Mesh[] = [];
   private readonly _signalArcMatPool: THREE.MeshBasicMaterial[] = [];
+  private readonly _deathPinGroup: THREE.Group;
+  private readonly _deathPinMeshes: THREE.Mesh[] = [];
+  private readonly _deathPinMat: THREE.MeshBasicMaterial;
 
   private _lastHit: DirectEditHit | null = null;
   private _lastSelectionBounds: Rect2D | null = null;
@@ -251,7 +254,27 @@ export class Viewport3DGizmoManager {
     this._signalArcGroup = new THREE.Group();
     this._signalArcGroup.name = 'studio-signal-arcs';
     this._signalArcGroup.renderOrder = 23;
-    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group, this._signalArcGroup);
+    this._deathPinGroup = new THREE.Group();
+    this._deathPinGroup.name = 'studio-death-pins';
+    this._deathPinGroup.renderOrder = 22;
+    this._deathPinMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false,
+    });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(this._handleGeo, this._deathPinMat);
+      m.visible = false;
+      m.frustumCulled = false;
+      m.rotation.z = Math.PI * 0.25;
+      m.scale.set(0.85, 0.85, 1);
+      this._deathPinMeshes.push(m);
+      this._deathPinGroup.add(m);
+    }
+    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group, this._signalArcGroup, this._deathPinGroup);
     scene.add(this.root);
   }
 
@@ -381,6 +404,20 @@ export class Viewport3DGizmoManager {
     }
   }
 
+  setDeathPins(points: ReadonlyArray<{ x: number; y: number }>): void {
+    if (this._disposed) return;
+    const recent = points.slice(-this._deathPinMeshes.length);
+    for (let i = 0; i < this._deathPinMeshes.length; i++) {
+      const m = this._deathPinMeshes[i];
+      if (i >= recent.length) {
+        m.visible = false;
+        continue;
+      }
+      m.visible = true;
+      m.position.set(wx(recent[i].x), wy(recent[i].y - 10), 0.12);
+    }
+  }
+
   getLastHit(): { x: number; y: number } | null {
     return this._lastHit ? { x: this._lastHit.x, y: this._lastHit.y } : null;
   }
@@ -406,6 +443,7 @@ export class Viewport3DGizmoManager {
     for (let i = 0; i < this._handleMats.length; i++) {
       mats.add(this._handleMats[i]);
     }
+    mats.add(this._deathPinMat);
     for (let i = 0; i < this._signalArcMatPool.length; i++) {
       mats.add(this._signalArcMatPool[i]);
     }
@@ -419,6 +457,7 @@ export class Viewport3DGizmoManager {
     this._dotGeo.dispose();
     this._handleGeo.dispose();
     this._reticleMat.dispose();
+    this._deathPinMat.dispose();
     this._selectionRig.fillMat.dispose();
     this._selectionRig.borderMat.dispose();
     this._ghostRig.fillMat.dispose();

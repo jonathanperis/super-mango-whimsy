@@ -4086,3 +4086,56 @@ body,
   letter-spacing: 0.04em;
   color: var(--smw-text-soft);
 }
+
+/* Milestone 5: Live Physics Debugger & Pacing/Reachability Analyzer */
+.smw-physics-debug-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 12;
+}
+.smw-physics-debug-canvas.hidden {
+  display: none;
+}
+.smw-pacing-legend {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 6px;
+  font-size: 10px;
+  font-family: var(--smw-mono);
+}
+.smw-pacing-legend .act { color: #38bdf8; }
+.smw-pacing-legend .haz { color: #fb7185; }
+.smw-pacing-legend .rew { color: #facc15; }
+.smw-pacing-stack {
+  height: 46px;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 1px;
+}
+.smw-pacing-seg { display: block; border-radius: 2px; min-height: 2px; }
+.smw-pacing-seg.act { background: #38bdf8; }
+.smw-pacing-seg.haz { background: #fb7185; }
+.smw-pacing-seg.rew { background: #facc15; }
+.smw-reach-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.smw-reach-item {
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  background: rgba(251, 113, 133, 0.1);
+  color: var(--smw-text);
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.smw-reach-item strong { color: #fda4af; font-size: 11px; }
+.smw-reach-item span { color: var(--smw-text-soft); font-size: 10px; }
+.text-ok { color: #34d399; }

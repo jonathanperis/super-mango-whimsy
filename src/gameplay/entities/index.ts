@@ -523,6 +523,49 @@ export class SandboxEntities {
     return this._pSwitchDuration ?? 8;
   }
 
+  /** Return active enemy & hazard hurtboxes in 2D logical pixels (debug overlay only). */
+  getDebugHurtboxes(): Array<{ x: number; y: number; w: number; h: number; label: string }> {
+    const out: Array<{ x: number; y: number; w: number; h: number; label: string }> = [];
+    for (const s of this._spiders || []) {
+      if (s.alive) out.push({ x: s.x, y: (s.groundY ?? 252) - 24, w: 28, h: 24, label: 'spider' });
+    }
+    for (const s of this._jumpingSpiders || []) {
+      if (s.alive) out.push({ x: s.x, y: s.y ?? 228, w: 28, h: 24, label: 'hopper' });
+    }
+    for (const b of this._birds || []) {
+      if (b.alive) out.push({ x: b.x, y: b.y ?? 100, w: 30, h: 24, label: 'bird' });
+    }
+    for (const b of this._fasterBirds || []) {
+      if (b.alive) out.push({ x: b.x, y: b.y ?? 100, w: 30, h: 24, label: 'hawk' });
+    }
+    for (const f of this._fish || []) {
+      if (f.alive) out.push({ x: f.x, y: f.y ?? 220, w: 24, h: 22, label: 'fish' });
+    }
+    for (const f of this._fasterFish || []) {
+      if (f.alive) out.push({ x: f.x, y: f.y ?? 220, w: 24, h: 22, label: 'jetfish' });
+    }
+    for (const s of this._circularSaws || []) {
+      if (s.active) out.push({ x: s.x + 4, y: s.y + 4, w: (s.w ?? 32) - 8, h: (s.h ?? 32) - 8, label: 'saw' });
+    }
+    for (const sb of this._spikeBlocks || []) {
+      if (sb.active) out.push({ x: sb.x, y: sb.y, w: sb.w ?? 32, h: sb.h ?? 32, label: 'spike_block' });
+    }
+    for (const sr of this._spikeRows || []) {
+      if (sr.active) out.push({ x: sr.x, y: sr.y, w: Math.max(16, (sr.count ?? 1) * 16), h: 16, label: 'spikes' });
+    }
+    for (const sp of this._spikePlatforms || []) {
+      if (sp.active) out.push({ x: sp.x, y: sp.y, w: sp.w ?? 32, h: 18, label: 'spike_plat' });
+    }
+    for (const a of this._axeTraps || []) {
+      if (!a.active) continue;
+      const rad = THREE.MathUtils.degToRad(a.angle ?? 0);
+      const bx = a.x - 36 * Math.sin(rad);
+      const by = a.y + 4 + 36 * Math.cos(rad);
+      out.push({ x: bx - 14, y: by - 14, w: 28, h: 28, label: 'axe' });
+    }
+    return out;
+  }
+
   getActiveEnemiesRemaining(): number {
     let n = 0;
     const lists = [

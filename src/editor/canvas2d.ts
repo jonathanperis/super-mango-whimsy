@@ -81,6 +81,7 @@ import {
   drawFloatingPill,
   drawGapClearanceRulersOverlay,
   drawGhostTrailOverlay,
+  drawOnionSkinGhostsOverlay,
   drawPhysicsArcsOverlay,
   drawValidationIssuesOverlay,
   roundedRectPath as drawRoundedRectPath,
@@ -4002,7 +4003,9 @@ export class BlueprintCanvas {
   }
 
   private _drawGhostTrail(ctx: CanvasRenderingContext2D, trail: GhostPoint[], zoom: number): void {
-    drawGhostTrailOverlay(ctx, trail, zoom);
+    const hist = this.store.ghostHistory;
+    if (hist.length > 0) drawOnionSkinGhostsOverlay(ctx, hist, zoom);
+    else drawGhostTrailOverlay(ctx, trail, zoom);
   }
 
   private _drawValidationIssues(

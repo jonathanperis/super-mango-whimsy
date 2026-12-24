@@ -717,6 +717,36 @@ export function drawDeathHeatmapOverlay(
   ctx.restore();
 }
 
+export function drawOnionSkinGhostsOverlay(
+  ctx: CanvasRenderingContext2D,
+  history: ReadonlyArray<ReadonlyArray<GhostPoint>>,
+  zoom: number,
+): void {
+  if (!history || history.length === 0) return;
+  const alphas = [0.22, 0.42];
+  const oldCount = history.length - 1;
+  for (let h = 0; h < oldCount; h++) {
+    const trail = history[h];
+    if (trail.length < 2) continue;
+    ctx.save();
+    ctx.globalAlpha = alphas[Math.max(0, alphas.length - oldCount + h)] ?? 0.28;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = clampVal(2.0 / Math.min(zoom, 1.4), 1.4, 2.6);
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(trail[0].x, trail[0].y - 8);
+    for (let i = 1; i < trail.length; i++) {
+      ctx.lineTo(trail[i].x, trail[i].y - 8);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  const latest = history[history.length - 1];
+  if (latest && latest.length >= 2) {
+    drawGhostTrailOverlay(ctx, [...latest], zoom);
+  }
+}
+
 export function drawGhostTrailOverlay(
   ctx: CanvasRenderingContext2D,
   trail: GhostPoint[],

@@ -13,6 +13,7 @@
 import {
   FLOOR_GAP_W,
   FLOOR_Y,
+  GAME_H,
   TILE_SIZE,
   platformTopY,
   worldWidthPx,
@@ -1296,6 +1297,26 @@ export class PhysicsWorld {
     }
 
     this._stepCount++;
+  }
+
+  /** Return all active terrain & kinematic platform boxes in 2D logical pixels (debug overlay only). */
+  getDebugColliders(): Array<{ x: number; y: number; w: number; h: number; kind: 'solid' | 'platform' }> {
+    const out: Array<{ x: number; y: number; w: number; h: number; kind: 'solid' | 'platform' }> = [];
+    const pushBox = (b: SolidAabb, kind: 'solid' | 'platform') => {
+      if (!b.enabled) return;
+      const wPx = b.hx * 2 * TILE_SIZE;
+      const hPx = b.hy * 2 * TILE_SIZE;
+      out.push({
+        x: (b.cx - b.hx) * TILE_SIZE,
+        y: GAME_H - (b.cy + b.hy) * TILE_SIZE,
+        w: wPx,
+        h: hPx,
+        kind,
+      });
+    };
+    for (let i = 0; i < this._staticBoxes.length; i++) pushBox(this._staticBoxes[i], 'solid');
+    for (let i = 0; i < this._kinematicList.length; i++) pushBox(this._kinematicList[i], 'platform');
+    return out;
   }
 
   dispose(): void {

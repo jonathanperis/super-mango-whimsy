@@ -90,6 +90,7 @@ import {
   type CustomPrefabEntry,
 } from './customPrefabs';
 import { loadStudioLayoutPrefs, saveStudioLayoutPrefs } from './studioLayout';
+import { analyzePacingByScreen, auditLevelReachability } from './pacingAnalyzer';
 import {
   getPatrolHandlesForEntity,
   getResizeHandlesForEntity,
@@ -199,6 +200,13 @@ declare global {
       toggleMute: () => boolean;
       startPlaytest: (pos?: { x: number; y: number }) => Promise<void>;
       stopPlaytest: () => GhostPoint[];
+      stopPlaytestAtCurrentPos: () => { ghost: GhostPoint[]; lastPos: { x: number; y: number } | null };
+      setPhysicsDebugEnabled: (enabled: boolean) => void;
+      setPlayTimeScale: (scale: 1 | 0.5 | 0.25) => void;
+      stepPlaySingleFrame: () => boolean;
+      getLastPausedPlayPos: () => { x: number; y: number } | null;
+      getPacingAnalysis: () => ReturnType<typeof analyzePacingByScreen>;
+      runReachabilityAudit: () => ReturnType<typeof auditLevelReachability>;
       wait3dReady: () => Promise<void>;
       get3dStats: () => Viewport3DStats;
       appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) => AppendSegmentResult;
@@ -1054,6 +1062,25 @@ async function bootStudio(): Promise<void> {
     return pack.stages.length > 0 && pack.stages.every((st) => verifiedJsons.has(JSON.stringify(st)));
   };
 
+  let lastPausedPlayPos: { x: number; y: number } | null = null;
+
+  const pauseToEditHere = (): { ghost: GhostPoint[]; lastPos: { x: number; y: number } | null } => {
+    const res = viewport3d.stopPlaytestAtCurrentPos();
+    if (res.lastPos) {
+      lastPausedPlayPos = res.lastPos;
+      canvas2d.panToX(res.lastPos.x);
+      chrome.setSavedToast(`Paused at X=${res.lastPos.x} (Shift+P to Resume Here)`, 'ok');
+    }
+    return res;
+  };
+
+  const cycleSlowMo = (): 1 | 0.5 | 0.25 => {
+    const cur = viewport3d.getPlayTimeScale();
+    const next: 1 | 0.5 | 0.25 = cur === 1 ? 0.5 : cur === 0.5 ? 0.25 : 1;
+    viewport3d.setPlayTimeScale(next);
+    return next;
+  };
+
   const stopPlaytest = (): GhostPoint[] => {
     clearPackAdvanceTimer();
     const wasFs = chrome.isFullscreenPlay();
@@ -1113,6 +1140,14 @@ async function bootStudio(): Promise<void> {
     onStopPlaytest: () => {
       stopPlaytest();
     },
+    onEditHerePlaytest: () => pauseToEditHere(),
+    onTogglePhysicsDebug: () => {
+      const next = !viewport3d.isPhysicsDebugEnabled();
+      viewport3d.setPhysicsDebugEnabled(next);
+      return next;
+    },
+    onCycleSlowMo: () => cycleSlowMo(),
+    onStepSingleFrame: () => { viewport3d.stepPlaySingleFrame(); },
     onToggleFullscreenPlay: () => {
       toggleFullscreenPlay();
     },
@@ -1917,6 +1952,7 @@ async function bootStudio(): Promise<void> {
     },
     onPlaytestStopped: (ghost, cleared) => {
       store.setGhostTrail(ghost);
+      viewport3d.setDeathPins(store.deathHeatmap);
       chrome.setPlaytestState(false);
       syncStudioPresence(false);
       if (prePlaytestViewMode) {
@@ -2092,9 +2128,18 @@ async function bootStudio(): Promise<void> {
     const keyLower = e.key.toLowerCase();
 
     if (viewport3d.isPlaying()) {
-      if (e.code === 'Escape' || (e.code === 'F5' && !e.repeat) || (e.code === 'KeyP' && !e.repeat && !mod)) {
+      if (e.code === 'Escape' || (e.code === 'F5' && !e.repeat) || (e.code === 'KeyP' && !e.repeat && !mod && !e.shiftKey)) {
         e.preventDefault();
         stopPlaytest();
+      } else if ((e.code === 'Tab' || e.code === 'KeyE') && !e.repeat && !mod) {
+        e.preventDefault();
+        pauseToEditHere();
+      } else if (e.code === 'F3' && !e.repeat) {
+        e.preventDefault();
+        viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
+      } else if (e.code === 'Period') {
+        e.preventDefault();
+        viewport3d.stepPlaySingleFrame();
       }
       return;
     }
@@ -2200,9 +2245,16 @@ async function bootStudio(): Promise<void> {
     } else if (e.code === 'F11' && !e.repeat) {
       e.preventDefault();
       toggleFullscreenPlay();
+    } else if (e.code === 'F3' && !e.repeat) {
+      e.preventDefault();
+      viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
     } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
       e.preventDefault();
-      togglePlaytest();
+      if (e.code === 'KeyP' && e.shiftKey && lastPausedPlayPos) {
+        void startPlaytest(lastPausedPlayPos);
+      } else {
+        togglePlaytest();
+      }
     } else if (e.code === 'KeyG' && !e.repeat) {
       e.preventDefault();
       const idx = GRID_CYCLE.indexOf(store.gridSizePx);
@@ -2590,6 +2642,13 @@ async function bootStudio(): Promise<void> {
     toggleMute: () => toggleStudioMute(false),
     startPlaytest: (pos?: { x: number; y: number }) => startPlaytest(pos),
     stopPlaytest: () => stopPlaytest(),
+    stopPlaytestAtCurrentPos: () => pauseToEditHere(),
+    setPhysicsDebugEnabled: (enabled: boolean) => viewport3d.setPhysicsDebugEnabled(enabled),
+    setPlayTimeScale: (scale: 1 | 0.5 | 0.25) => viewport3d.setPlayTimeScale(scale),
+    stepPlaySingleFrame: () => viewport3d.stepPlaySingleFrame(),
+    getLastPausedPlayPos: () => lastPausedPlayPos,
+    getPacingAnalysis: () => analyzePacingByScreen(store.level),
+    runReachabilityAudit: () => auditLevelReachability(store.level),
     wait3dReady: () => viewport3d.whenReady(),
     get3dStats: () => viewport3d.getStats(),
     appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) =>

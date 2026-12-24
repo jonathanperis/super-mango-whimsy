@@ -19,6 +19,7 @@ import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
 import { type SignalArc3DDescriptor } from './canvas/contraptions';
+import { PhysicsDebugOverlay } from './physicsDebugOverlay';
 import {
   Viewport3DGizmoManager,
   hitTest3dHandles,
@@ -268,6 +269,8 @@ export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignature
     float_platforms: level.float_platforms,
     bridges: level.bridges,
     rails: level.rails,
+    tracks: level.tracks ?? [],
+    sensors: level.sensors ?? [],
     zones: level.zones ?? [],
     ladders: level.ladders,
     props: level.props ?? [],
@@ -463,6 +466,12 @@ export class StudioViewport3D {
   private _playerDragOriginal: THREE.Vector3 | null = null;
   private _visualDragActive = false;
   private _gizmos: Viewport3DGizmoManager | null = null;
+  private _debugOverlay: PhysicsDebugOverlay | null = null;
+  private _physicsDebugEnabled = false;
+  private _playTimeScale: 1 | 0.5 | 0.25 = 1;
+  private _playFramePaused = false;
+  private _pendingFrameSteps = 0;
+  private _debugStepCount = 0;
 
   // Playtest state, per-stage best clear tracker & ghost capture
   private _activeStageKey = computeStageBestClearKey(this._currentLevel);
@@ -736,6 +745,67 @@ export class StudioViewport3D {
       this._gizmos.setSignalArcs(signalArcs);
     }
     this._markPreviewDirty();
+  }
+
+  setDeathPins(points: ReadonlyArray<{ x: number; y: number }>): void {
+    this._gizmos?.setDeathPins(points);
+    this._markPreviewDirty();
+  }
+
+  setPhysicsDebugEnabled(enabled: boolean): void {
+    this._physicsDebugEnabled = Boolean(enabled);
+    if (this._physicsDebugEnabled && !this._debugOverlay) {
+      this._debugOverlay = new PhysicsDebugOverlay(this._container);
+    }
+    this._debugOverlay?.setEnabled(this._physicsDebugEnabled && this._isPlaying);
+    if (!this._physicsDebugEnabled) {
+      this._playFramePaused = false;
+      this._pendingFrameSteps = 0;
+    }
+    this._markPreviewDirty();
+  }
+
+  isPhysicsDebugEnabled(): boolean {
+    return this._physicsDebugEnabled;
+  }
+
+  setPlayTimeScale(scale: 1 | 0.5 | 0.25): void {
+    this._playTimeScale = scale;
+  }
+
+  getPlayTimeScale(): 1 | 0.5 | 0.25 {
+    return this._playTimeScale;
+  }
+
+  setPlayFramePaused(paused: boolean): void {
+    this._playFramePaused = Boolean(paused);
+  }
+
+  isPlayFramePaused(): boolean {
+    return this._playFramePaused;
+  }
+
+  stepPlaySingleFrame(): boolean {
+    if (!this._isPlaying) return false;
+    this._playFramePaused = true;
+    this._pendingFrameSteps += 1;
+    return true;
+  }
+
+  stopPlaytestAtCurrentPos(): { ghost: GhostPoint[]; lastPos: { x: number; y: number } | null } {
+    const lastPos = this._player
+      ? { x: Math.round(this._player.getCenterX()), y: Math.round(this._player.getFeetY()) }
+      : null;
+    const ghost = this.stopPlaytest();
+    if (lastPos) {
+      const clampedX = clamp(lastPos.x, 0, Math.max(GAME_W, this._worldWPx));
+      this._previewCurrentX = clampedX;
+      this._previewTargetX = clampedX;
+      this._snapPresetToTarget();
+      this._applyPreviewCameraPose();
+      this._markPreviewDirty();
+    }
+    return { ghost, lastPos };
   }
 
   setBrushGhostGizmo(boundsPx: Rect2D | null, accentHex = 0xffd166): void {
@@ -2640,6 +2710,11 @@ export class StudioViewport3D {
     this._audio?.setSawProximity?.(0, 0);
     this._audio?.setWaterfallProximity?.(0, 0);
 
+    this._playState.cleared = false;
+    this._playFramePaused = false;
+    this._pendingFrameSteps = 0;
+    this._debugStepCount = 0;
+    this._debugOverlay?.setEnabled(this._physicsDebugEnabled);
     this._ghostTrail = [];
     this._lastGhostSampleSec = -1;
     this._lastStatsEmitSec = -1;
@@ -2677,6 +2752,11 @@ export class StudioViewport3D {
       return;
     }
     this._resetPlaytestRuntimeState(true);
+    this._playState.cleared = false;
+    this._playFramePaused = false;
+    this._pendingFrameSteps = 0;
+    this._debugStepCount = 0;
+    this._debugOverlay?.setEnabled(this._physicsDebugEnabled);
     this._ghostTrail = [];
     this._lastGhostSampleSec = -1;
     this._lastStatsEmitSec = -1;
@@ -2740,6 +2820,9 @@ export class StudioViewport3D {
     const wasCleared = this._playState.cleared;
     const contextLost = this._isContextLost();
     this._isPlaying = false;
+    this._playFramePaused = false;
+    this._pendingFrameSteps = 0;
+    this._debugOverlay?.setEnabled(false);
     this._updateCanvasCursor();
     this._inputCtrl?.clearKeys();
     try {
@@ -3059,13 +3142,23 @@ export class StudioViewport3D {
     this._lastTs = now;
 
     if (this._isPlaying) {
-      this._accumulator += frameDt;
-      while (this._accumulator >= FIXED_DT) {
-        this._elapsed += FIXED_DT;
-        this._tickPlaytest(FIXED_DT);
-        this._accumulator -= FIXED_DT;
+      if (this._playFramePaused) {
+        while (this._pendingFrameSteps > 0) {
+          this._pendingFrameSteps -= 1;
+          this._elapsed += FIXED_DT;
+          this._tickPlaytest(FIXED_DT);
+          this._debugStepCount += 1;
+        }
+      } else {
+        this._accumulator += frameDt * this._playTimeScale;
+        while (this._accumulator >= FIXED_DT) {
+          this._elapsed += FIXED_DT;
+          this._tickPlaytest(FIXED_DT);
+          this._debugStepCount += 1;
+          this._accumulator -= FIXED_DT;
+        }
       }
-      const alpha = clamp(this._accumulator / FIXED_DT, 0, 1);
+      const alpha = this._playFramePaused ? 1 : clamp(this._accumulator / FIXED_DT, 0, 1);
       if (this._playState.phase === 'playing' && this._playState.hitstopTimer <= 0) {
         this._player?.applyRenderAlpha(alpha);
         this._entities?.applyRenderAlpha(alpha);
@@ -3078,6 +3171,22 @@ export class StudioViewport3D {
     }
 
     this._composer?.render();
+    if (this._isPlaying && this._physicsDebugEnabled && this._debugOverlay && this._player && this._diorama?.camera) {
+      const hb = this._player.getHitbox?.() ?? { x: this._player.getCenterX() - 12, y: this._player.getFeetY() - 28, w: 24, h: 28 };
+      this._debugOverlay.render(this._diorama.camera, {
+        colliders: this._physics?.getDebugColliders?.() ?? [],
+        hurtboxes: this._entities?.getDebugHurtboxes?.() ?? [],
+        playerBox: hb,
+        vx: this._player.vx ?? 0,
+        vy: this._player.vy ?? 0,
+        onGround: Boolean(this._player.onGround),
+        coyoteTimer: this._player.coyoteTimer ?? 0,
+        jumpBufferTimer: this._player.jumpBufferTimer ?? 0,
+        timeScale: this._playTimeScale,
+        framePaused: this._playFramePaused,
+        stepCount: this._debugStepCount,
+      });
+    }
     this._previewDirty = false;
     if (this._isSoftwareGl) {
       this._lastSoftwareRenderMs = now;
@@ -3140,6 +3249,8 @@ export class StudioViewport3D {
     }
 
     this._disposeCurrentLevelScene(true);
+    this._debugOverlay?.dispose();
+    this._debugOverlay = null;
     this._gizmos?.dispose();
     this._gizmos = null;
     clearSharedHeroPropsAtlasCache(this._texLoader);

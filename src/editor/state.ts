@@ -1156,6 +1156,7 @@ export class EditorStore {
   validation: { issues: ValidationIssue[]; resolvedPreview: LevelData; scoreLabel: string };
   analytics: CourseAnalytics;
   ghostTrail: GhostPoint[] = [];
+  ghostHistory: GhostPoint[][] = [];
   bestClearGhost: GhostPoint[] = [];
   deathHeatmap: DeathPoint[] = [];
   dirty = false;
@@ -1432,6 +1433,8 @@ export class EditorStore {
     this.level = normalizeLevelShape(cloneLevelData(level));
     this.selection = [];
     if (opts.resetHistory !== false) {
+      this.ghostTrail = [];
+      this.ghostHistory = [];
       this.undoStack = [];
       this.redoStack = [];
       this._undoMeta = [];
@@ -3692,7 +3695,11 @@ export class EditorStore {
   }
 
   setGhostTrail(pts: GhostPoint[]): void {
-    this.ghostTrail = pts.map((p) => ({ ...p }));
+    const cloned = pts.map((p) => ({ ...p }));
+    this.ghostTrail = cloned;
+    if (cloned.length >= 2) {
+      this.ghostHistory = [...this.ghostHistory.slice(-2), cloned];
+    }
     this._notify();
   }
 
