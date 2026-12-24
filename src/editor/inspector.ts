@@ -828,7 +828,8 @@ export class PropertyInspector {
       cb.type = 'checkbox';
       cb.setAttribute('data-testid', `insp-field-${field.path}`);
       const syncCheck = () => {
-        cb.checked = Boolean(readCurrentVal());
+        const raw = readCurrentVal();
+        cb.checked = field.path === 'activeByDefault' ? raw !== false : Boolean(raw);
       };
       syncCheck();
       this._liveSyncFns.push(syncCheck);
@@ -1482,8 +1483,14 @@ export class PropertyInspector {
         else cur[spec.key] = inp.value.toLowerCase() as never;
         this._store.updateLevelMeta({ atmosphere: cur });
       };
+      inp.addEventListener('pointerdown', () => this._store.beginTransaction());
+      inp.addEventListener('focus', () => this._store.beginTransaction());
       inp.addEventListener('input', applyAtmoEdit);
-      inp.addEventListener('change', applyAtmoEdit);
+      inp.addEventListener('change', () => {
+        applyAtmoEdit();
+        this._store.commitTransaction('Atmosphere');
+      });
+      inp.addEventListener('blur', () => this._store.commitTransaction('Atmosphere'));
       atmoControlMap.set(spec.key, inp);
       r.append(lbl, inp);
       atmoDetails.appendChild(r);

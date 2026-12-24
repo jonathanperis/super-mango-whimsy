@@ -273,6 +273,8 @@ export class HudUI {
   private _hintFadeTimer: ReturnType<typeof setTimeout> | null = null;
   private _hurtFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private _scoreRafId: number | null = null;
+  private _reducedMotionQuery: MediaQueryList | null = null;
+  private _animRafMap = new Map<HTMLElement, number>();
   private _hearts = 3;
   private _maxHearts = 3;
   private _lives = 3;
@@ -291,6 +293,7 @@ export class HudUI {
   private _topBar!: HTMLDivElement;
   private _leftPill!: HTMLDivElement;
   private _rightPill!: HTMLDivElement;
+  private _heartsGroupEl!: HTMLDivElement;
   private _heartImgs: HTMLImageElement[] = [];
   private _livesVal!: HTMLSpanElement;
   private _scoreVal!: HTMLSpanElement;
@@ -471,7 +474,12 @@ export class HudUI {
     const focusables: HTMLElement[] = [];
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
-      if (!el.closest('.hidden') && el.style.display !== 'none' && el.style.visibility !== 'hidden') {
+      if (
+        el.tabIndex >= 0 &&
+        !el.closest('.hidden') &&
+        el.style.display !== 'none' &&
+        el.style.visibility !== 'hidden'
+      ) {
         focusables.push(el);
       }
     }
@@ -539,16 +547,9 @@ export class HudUI {
 
     const heartsGroup = document.createElement('div');
     heartsGroup.className = 'hud-group';
+    this._heartsGroupEl = heartsGroup;
     this._heartImgs = [];
-    for (let i = 0; i < this._maxHearts; i++) {
-      const img = document.createElement('img');
-      img.className = 'hud-icon hud-heart';
-      img.src = assetUrl('ui/icon_heart.svg');
-      img.alt = 'Heart';
-      img.draggable = false;
-      heartsGroup.appendChild(img);
-      this._heartImgs.push(img);
-    }
+    this._syncHeartNodes(this._maxHearts);
 
     const divider = document.createElement('div');
     divider.className = 'hud-divider';
@@ -647,8 +648,8 @@ export class HudUI {
     const phasePillBtn = document.createElement('button');
     phasePillBtn.type = 'button';
     phasePillBtn.className = 'phase-pill-btn';
-    phasePillBtn.setAttribute('aria-label', 'Select World 1 Phase');
-    phasePillBtn.title = 'World 1: Sunpetal Meadow Phases';
+    phasePillBtn.setAttribute('aria-label', 'Select Campaign Phase');
+    phasePillBtn.title = 'Campaign Phases';
     const phaseCodeEl = document.createElement('span');
     phaseCodeEl.className = 'phase-pill-code';
     phaseCodeEl.textContent = '1-1';
@@ -1006,6 +1007,8 @@ export class HudUI {
 
     const tabs = document.createElement('div');
     tabs.className = 'drawer-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'Menu Tabs');
     this._tabBtns = {};
     this._tabPanels = {};
     const tabDefs: Array<[DrawerTabId, string]> = [
@@ -1018,6 +1021,8 @@ export class HudUI {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `drawer-tab${id === 'pause' ? ' active' : ''}`;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(id === 'pause'));
       btn.textContent = label;
       btn.dataset.tab = id;
       btn.addEventListener('click', () => {
@@ -1417,7 +1422,7 @@ export class HudUI {
     exitPackBtn.type = 'button';
     exitPackBtn.id = 'btn-exit-pack-world1';
     exitPackBtn.className = 'phase-world-exit-btn hidden';
-    exitPackBtn.textContent = 'World 1 Campaign';
+    exitPackBtn.textContent = 'Campaign Worlds';
     exitPackBtn.addEventListener('click', () => {
       this._clickSfx();
       this._onTogglePause?.(false);
@@ -1894,19 +1899,20 @@ export class HudUI {
     if (this._phasePillBtn) {
       this._phasePillBtn.classList.toggle('is-custom-stage', this._isCustomStage);
       this._phasePillBtn.classList.toggle('is-custom-pack', this._isCustomPack);
+      const activeWorldLabel = this._lastPhaseMeta?.worldName || 'Campaign Worlds';
       this._phasePillBtn.setAttribute(
         'aria-label',
         this._isCustomPack
           ? 'Custom Course Pack — Open Pack Stages'
           : this._isCustomStage
             ? 'Custom Studio Phase — Open Phase Selector'
-            : 'Select World 1 Phase',
+            : `Select ${activeWorldLabel} Phase`,
       );
       this._phasePillBtn.title = this._isCustomPack
-        ? 'Custom Course Pack (Click for Pack Stages & World 1)'
+        ? 'Custom Course Pack (Click for Pack Stages & Campaign)'
         : this._isCustomStage
-          ? 'Custom Studio Phase (Click for World 1 & Studio)'
-          : 'World 1: Sunpetal Meadow Phases';
+          ? 'Custom Studio Phase (Click for Campaign & Studio)'
+          : `${activeWorldLabel} Phases`;
     }
   }
 
@@ -2610,7 +2616,9 @@ export class HudUI {
   private _setDrawerTab(tabId: DrawerTabId): void {
     this.cancelBindingCapture();
     for (const [id, btn] of Object.entries(this._tabBtns)) {
-      btn.classList.toggle('active', id === tabId);
+      const active = id === tabId;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
     }
     for (const [id, panel] of Object.entries(this._tabPanels)) {
       panel.classList.toggle('hidden', id !== tabId);
@@ -2969,11 +2977,45 @@ export class HudUI {
     this._welcomeEl.classList.add('hidden');
   }
 
-  private _triggerAnim(el: HTMLElement | null | undefined, cls: string): void {
+  private _prefersReducedMotion(): boolean {
+    if (this._reducedMotionQuery === null && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this._reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    }
+    return Boolean(this._reducedMotionQuery?.matches);
+  }
+
+  private _syncHeartNodes(targetMax: number): void {
+    const count = Math.max(1, Math.min(10, Math.round(targetMax)));
+    while (this._heartImgs.length < count) {
+      const img = document.createElement('img');
+      img.className = 'hud-icon hud-heart';
+      img.src = assetUrl('ui/icon_heart.svg');
+      img.alt = 'Heart';
+      img.draggable = false;
+      this._heartsGroupEl.appendChild(img);
+      this._heartImgs.push(img);
+    }
+    while (this._heartImgs.length > count) {
+      const extra = this._heartImgs.pop();
+      extra?.remove();
+    }
+  }
+
+  private _triggerAnim(el: HTMLElement | null | undefined, cls: string, coalesce = false): void {
     if (!el) return;
     el.classList.remove(cls);
-    void el.offsetWidth;
-    el.classList.add(cls);
+    if (coalesce && typeof requestAnimationFrame === 'function') {
+      const prev = this._animRafMap.get(el);
+      if (prev !== undefined) cancelAnimationFrame(prev);
+      const id = requestAnimationFrame(() => {
+        this._animRafMap.delete(el);
+        el.classList.add(cls);
+      });
+      this._animRafMap.set(el, id);
+    } else {
+      void el.offsetWidth;
+      el.classList.add(cls);
+    }
   }
 
   private _bumpEl(el: HTMLElement | null | undefined): void {
@@ -3020,8 +3062,14 @@ export class HudUI {
     if (typeof checkpointActive === 'boolean') {
       this.setCheckpointActive(checkpointActive);
     }
-    const maxHeartsChanged = typeof maxHearts === 'number' && maxHearts !== this._maxHearts;
-    if (maxHeartsChanged && typeof maxHearts === 'number') this._maxHearts = maxHearts;
+    const maxHeartsChanged =
+      typeof maxHearts === 'number' &&
+      Number.isFinite(maxHearts) &&
+      Math.max(1, Math.min(10, Math.round(maxHearts))) !== this._maxHearts;
+    if (maxHeartsChanged && typeof maxHearts === 'number') {
+      this._maxHearts = Math.max(1, Math.min(10, Math.round(maxHearts)));
+      this._syncHeartNodes(this._maxHearts);
+    }
 
     if (typeof hearts === 'number') {
       const prevHearts = this._hearts;
@@ -3054,10 +3102,7 @@ export class HudUI {
 
     if (typeof score === 'number' && score !== this._score) {
       this._score = score;
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const prefersReducedMotion = this._prefersReducedMotion();
       if (
         this._isShotMode ||
         prefersReducedMotion ||
@@ -3079,7 +3124,7 @@ export class HudUI {
       this._coinsCollected = coinsCollected;
       coinsTextDirty = true;
       if (coinsCollected > prevCoins) {
-        this._triggerAnim(this._coinImg, 'coin-pop');
+        this._triggerAnim(this._coinImg, 'coin-pop', true);
       } else {
         this._bumpEl(this._coinImg);
       }
@@ -3402,7 +3447,10 @@ export class HudUI {
       const phasesBtn = document.createElement('button');
       phasesBtn.type = 'button';
       phasesBtn.className = 'win-btn secondary';
-      phasesBtn.textContent = packMode ? 'Custom Pack Phases' : 'World 1 Phases';
+      const worldPrefix = this._lastPhaseMeta?.worldName
+        ? this._lastPhaseMeta.worldName.split(':')[0].trim()
+        : 'Campaign';
+      phasesBtn.textContent = packMode ? 'Custom Pack Phases' : `${worldPrefix} Phases`;
       phasesBtn.addEventListener('click', () => {
         this._clickSfx();
         this.hideModal();
@@ -3479,6 +3527,16 @@ export class HudUI {
     this._progressFillEl.style.width = '3%';
     this._progressPipEl.style.left = '3%';
     this._progressCpEl.classList.remove('reached');
+    for (const extra of this._extraProgressCpEls) {
+      extra.el.classList.remove('reached');
+    }
+    this._keyBadge.classList.add('hidden');
+    this._keyBadge.classList.remove('is-met');
+    this._clearCondBadge.classList.add('hidden');
+    this._clearCondBadge.classList.remove('is-met');
+    this._pSwitchBadge.classList.add('hidden');
+    this._pSwitchBadge.classList.remove('is-urgent');
+    this._lastTriggerKey = '';
     this._progressWhimsyEl.classList.remove('reached');
     this._progressGoalEl.classList.remove('reached');
     for (const slot of this._wonderCoinSlots) {
@@ -3514,6 +3572,10 @@ export class HudUI {
       clearTimeout(this._hintFadeTimer);
       this._hintFadeTimer = null;
     }
+    if (typeof cancelAnimationFrame === 'function') {
+      for (const id of this._animRafMap.values()) cancelAnimationFrame(id);
+    }
+    this._animRafMap.clear();
     this._cancelScoreRoll();
     this.clearTouchInput();
   }

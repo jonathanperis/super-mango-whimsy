@@ -1196,6 +1196,10 @@
           const mInfo = getSceneMetrics();
           hopCoins += 1;
           if (hopCountVal) hopCountVal.textContent = String(hopCoins);
+          if (reducedMotion) {
+            draw();
+            return;
+          }
           if (hopPill) {
             hopPill.classList.remove('is-pop');
             void hopPill.offsetWidth;
@@ -1205,7 +1209,7 @@
           blockBump = 1;
           signWobble = 1;
 
-          // Spawn +1 floating pop & golden sparkle burst above the ? block
+          // Spawn +1 floating pop & golden sparkle burst above the ? block (capped)
           pops.push({
             x: mInfo.blockX,
             y: mInfo.blockY - 24,
@@ -1213,6 +1217,7 @@
             life: 1,
             text: '+1',
           });
+          if (pops.length > 12) pops.splice(0, pops.length - 12);
           for (let i = 0; i < 14; i++) {
             const ang = (i / 14) * Math.PI * 2 + (i % 2) * 0.18;
             const spd = 55 + (i % 4) * 28;
@@ -1226,6 +1231,7 @@
               gold: i % 3 !== 0,
             });
           }
+          if (bursts.length > 80) bursts.splice(0, bursts.length - 80);
           for (let i = 0; i < 7; i++) {
             dust.push({
               x: mInfo.mangoX + (i - 3) * 7,
@@ -1236,9 +1242,7 @@
               r: 3 + (i % 3),
             });
           }
-          if (reducedMotion) {
-            draw();
-          }
+          if (dust.length > 40) dust.splice(0, dust.length - 40);
         }
 
         function hillY(x, base, amp, freq, phase) {

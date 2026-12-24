@@ -117,12 +117,14 @@ function initHero(): void {
     });
   }
 
+  let heroInViewport = true;
   if (typeof IntersectionObserver === 'function') {
     new IntersectionObserver((entries) => {
-      for (const en of entries) diorama.setVisible(en.isIntersecting);
+      for (const en of entries) heroInViewport = en.isIntersecting;
+      diorama.setVisible(heroInViewport && !document.hidden);
     }).observe(hero);
   }
-  document.addEventListener('visibilitychange', () => diorama.setVisible(!document.hidden));
+  document.addEventListener('visibilitychange', () => diorama.setVisible(heroInViewport && !document.hidden));
 
   if (!reducedMotion) {
     hero.addEventListener('pointerenter', refreshHeroRect, { passive: true });

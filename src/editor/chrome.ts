@@ -37,26 +37,26 @@ import {
   ENTITY_CATALOG,
   ENTITY_KINDS,
   LIGHTING_MOOD_META,
-  PHYSICS_PRESETS,
-  STARTER_TEMPLATES,
   cloneLevelData,
-  listWorld1Templates,
   type EntityCategory,
 } from './catalog';
 import { COMPOSER_SEGMENTS, COURSE_RECIPES } from './composer';
 import { renderPacingAndReachabilitySection } from './pacingAnalyzer';
 import {
-  loadCustomPrefabs,
+  getCustomPrefabsRevision,
   renderBuiltInPrefabsSection,
   renderCustomPrefabsSection,
 } from './customPrefabs';
 import { PropertyInspector } from './inspector';
 import { CourseMinimap } from './minimap';
 import type { StudioModalHost } from './modals/modalShared';
+import { renderCommandPaletteModal } from './modals/commandPaletteModal';
 import { renderLibraryModal as renderLibraryModalView } from './modals/libraryModal';
 import { buildDraftCoursePack } from './modals/packsModal';
 import { renderShareModal as renderShareModalView } from './modals/shareModal';
+import { renderShortcutsModal as renderShortcutsModalView } from './modals/shortcutsModal';
 import { buildStartHubOverlay } from './modals/startHub';
+import { renderValidatorModal as renderValidatorModalView } from './modals/validatorModal';
 import {
   ALL_LAYERS,
   EditorStore,
@@ -64,7 +64,6 @@ import {
   getEntityLayer,
   searchEntities,
   supportsCoinArc,
-  type BalanceReportItem,
   type EntityRef,
   type LayerId,
   type ToolMode,
@@ -240,48 +239,13 @@ const LAYER_LABELS: Record<LayerId, string> = {
 };
 
 const TOOL_SPECS: readonly { id: ToolMode; label: string; hotkey: string; icon: string }[] = [
-  {
-    id: 'select',
-    label: 'Select',
-    hotkey: 'V',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-6.5 1.8L9 20.5z"/></svg>',
-  },
-  {
-    id: 'place',
-    label: 'Place',
-    hotkey: 'B',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
-  },
-  {
-    id: 'paint',
-    label: 'Paint',
-    hotkey: 'P',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.5 3.5a2.1 2.1 0 0 1 3 3L11 17l-4 1 1-4z"/><path d="M4 20c2 0 3-1 3-3"/></svg>',
-  },
-  {
-    id: 'coin_arc',
-    label: 'Coin Arc',
-    hotkey: 'A',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17 Q12 4 20 17" stroke-dasharray="3 2"/><circle cx="6" cy="14" r="1.5" fill="currentColor"/><circle cx="12" cy="8.5" r="1.5" fill="currentColor"/><circle cx="18" cy="14" r="1.5" fill="currentColor"/></svg>',
-  },
-  {
-    id: 'erase',
-    label: 'Erase',
-    hotkey: 'E',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4l5 5-10 10H5l-2-2z"/><path d="M12 19h9"/></svg>',
-  },
-  {
-    id: 'pan',
-    label: 'Pan',
-    hotkey: 'H',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>',
-  },
-  {
-    id: 'play_cursor',
-    label: 'Play Cursor',
-    hotkey: 'F',
-    icon: '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>',
-  },
+  { id: 'select', label: 'Select', hotkey: '1', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-6.5 1.8L9 20.5z"/></svg>' },
+  { id: 'place', label: 'Place', hotkey: '2', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>' },
+  { id: 'paint', label: 'Paint', hotkey: '3', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.5 3.5a2.1 2.1 0 0 1 3 3L11 17l-4 1 1-4z"/><path d="M4 20c2 0 3-1 3-3"/></svg>' },
+  { id: 'coin_arc', label: 'Coin Arc', hotkey: '4', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17 Q12 4 20 17" stroke-dasharray="3 2"/><circle cx="6" cy="14" r="1.5" fill="currentColor"/><circle cx="12" cy="8.5" r="1.5" fill="currentColor"/><circle cx="18" cy="14" r="1.5" fill="currentColor"/></svg>' },
+  { id: 'erase', label: 'Erase', hotkey: '6', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4l5 5-10 10H5l-2-2z"/><path d="M12 19h9"/></svg>' },
+  { id: 'pan', label: 'Pan', hotkey: '7', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>' },
+  { id: 'play_cursor', label: 'Play Cursor', hotkey: '8', icon: '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>' },
 ];
 
 const CAMERA_PRESET_BUTTONS: readonly { id: CameraPresetId; label: string; title: string }[] = [
@@ -479,10 +443,14 @@ export class StudioChrome {
 
   // Live topbar / overlay element refs
   private _nameInput!: HTMLInputElement;
-  private _phaseInput?: HTMLInputElement;
   private _playBtn!: HTMLButtonElement;
-  private _playCursorBtn?: HTMLButtonElement;
-  private _wonderBtn?: HTMLButtonElement;
+  private _prevPlaytestActive: boolean | null = null;
+  private _ptHeartsEl: HTMLElement | null = null;
+  private _ptCoinsEl: HTMLElement | null = null;
+  private _ptTimeEl: HTMLElement | null = null;
+  private _ptBestEl: HTMLElement | null = null;
+  private _ptWonderEl: HTMLElement | null = null;
+  private _ptClearEl: HTMLElement | null = null;
   private _wonder3dStripBtn!: HTMLButtonElement;
   private _directEdit3dBtn!: HTMLButtonElement;
   private _directEdit3d = false;
@@ -516,8 +484,6 @@ export class StudioChrome {
   private _viewButtons = new Map<StudioViewMode, HTMLButtonElement>();
   private _camPresetButtons = new Map<CameraPresetId, HTMLButtonElement>();
   private _leftTabButtons = new Map<string, HTMLButtonElement>();
-  private _paletteIdx = 0;
-  private _paletteExecs: Array<() => void> = [];
 
   constructor(root: HTMLElement, store: EditorStore, actions: StudioHostActions) {
     ensureStudioFontFace();
@@ -813,34 +779,32 @@ export class StudioChrome {
 
   setPlaytestState(active: boolean, stats?: PlaytestStats): void {
     this._playtestActive = active;
-    this._splitContainer.classList.toggle('is-playing', active);
-    this._viewport3dPane.classList.toggle('is-playing', active);
-    this._playBtn.classList.toggle('is-playing', active);
-    this._playBtn.setAttribute('aria-pressed', String(active));
-    this._playBtn.setAttribute('aria-label', active ? 'Stop Playtest' : 'Playtest Stage');
-    this._playBtn.innerHTML = active
-      ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>STOP</span>`
-      : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg><span>PLAY</span>`;
-    this._playtestHudEl.classList.toggle('hidden', !active);
+    if (this._prevPlaytestActive !== active) {
+      this._prevPlaytestActive = active;
+      this._splitContainer.classList.toggle('is-playing', active);
+      this._viewport3dPane.classList.toggle('is-playing', active);
+      this._playBtn.classList.toggle('is-playing', active);
+      this._playBtn.setAttribute('aria-pressed', String(active));
+      this._playBtn.setAttribute('aria-label', active ? 'Stop Playtest' : 'Playtest Stage');
+      this._playBtn.innerHTML = active
+        ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>STOP</span>`
+        : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg><span>PLAY</span>`;
+      this._playtestHudEl.classList.toggle('hidden', !active);
+      this._syncLockUi();
+    }
 
     if (active && stats) {
-      const heartsEl = this._playtestHudEl.querySelector('[data-hud="hearts"]');
-      const coinsEl = this._playtestHudEl.querySelector('[data-hud="coins"]');
-      const timeEl = this._playtestHudEl.querySelector('[data-hud="time"]');
-      const bestEl = this._playtestHudEl.querySelector('[data-hud="best-time"]');
-      const wonderEl = this._playtestHudEl.querySelector('[data-hud="wonder"]');
-      const clearEl = this._playtestHudEl.querySelector('[data-hud="cleared"]');
-      if (heartsEl) heartsEl.textContent = String(stats.hearts);
-      if (coinsEl) coinsEl.textContent = String(stats.coins);
-      if (timeEl) timeEl.textContent = `${stats.timeSec.toFixed(1)}s`;
-      if (bestEl) {
+      if (this._ptHeartsEl) this._ptHeartsEl.textContent = String(stats.hearts);
+      if (this._ptCoinsEl) this._ptCoinsEl.textContent = String(stats.coins);
+      if (this._ptTimeEl) this._ptTimeEl.textContent = `${stats.timeSec.toFixed(1)}s`;
+      if (this._ptBestEl) {
         const best = stats.bestClearTimeSec;
         const hasBest = typeof best === 'number' && Number.isFinite(best) && best >= 0;
-        bestEl.textContent = hasBest ? `Best: ${best.toFixed(1)}s` : 'Best: --';
-        bestEl.classList.toggle('has-best', hasBest);
+        this._ptBestEl.textContent = hasBest ? `Best: ${best.toFixed(1)}s` : 'Best: --';
+        this._ptBestEl.classList.toggle('has-best', hasBest);
       }
-      if (wonderEl) wonderEl.classList.toggle('hidden', !stats.wonder);
-      if (clearEl) clearEl.classList.toggle('hidden', !stats.cleared);
+      if (this._ptWonderEl) this._ptWonderEl.classList.toggle('hidden', !stats.wonder);
+      if (this._ptClearEl) this._ptClearEl.classList.toggle('hidden', !stats.cleared);
       const keysEl = this._ptKeysEl;
       if (keysEl) {
         const totK = stats.totalKeys ?? 0;
@@ -887,16 +851,14 @@ export class StudioChrome {
       this._ptWcEl?.classList.add('hidden');
       this._ptCondEl?.classList.add('hidden');
       this._ptPSwitchEl?.classList.add('hidden');
-      const bestEl = this._playtestHudEl.querySelector('[data-hud="best-time"]');
-      if (bestEl) {
-        bestEl.textContent = 'Best: --';
-        bestEl.classList.remove('has-best');
+      if (this._ptBestEl) {
+        this._ptBestEl.textContent = 'Best: --';
+        this._ptBestEl.classList.remove('has-best');
       }
       if (this._fullscreenPlay) {
         this.setFullscreenPlay(false);
       }
     }
-    this._syncLockUi();
   }
 
   setFullscreenPlay(active: boolean): void {
@@ -926,8 +888,6 @@ export class StudioChrome {
 
   setWonderPreview(active: boolean): void {
     this._wonderPreview = active;
-    this._wonderBtn?.classList.toggle('active', active);
-    this._wonderBtn?.setAttribute('aria-pressed', String(active));
     this._wonder3dStripBtn.classList.toggle('active', active);
     this._wonder3dStripBtn.setAttribute('aria-pressed', String(active));
   }
@@ -1673,7 +1633,7 @@ export class StudioChrome {
 
   setEndlessRunnerState(snapshot: EndlessRunSnapshot | null): void {
     if (!this._packBannerEl || !this._packOverlayEl) return;
-    if (!snapshot) {
+    if (!snapshot || snapshot.status === 'idle') {
       this._packBannerEl.classList.add('hidden');
       this._packOverlayEl.classList.add('hidden');
       this._packBannerEl.innerHTML = '';
@@ -2103,20 +2063,6 @@ export class StudioChrome {
     const titleEdit = document.createElement('div');
     titleEdit.className = 'smw-title-edit';
 
-    this._phaseInput = document.createElement('input');
-    this._phaseInput.type = 'text';
-    this._phaseInput.className = 'smw-phase-input';
-    this._phaseInput.placeholder = 'C-1';
-    this._phaseInput.title = 'Phase Code';
-    this._phaseInput.setAttribute('aria-label', 'Phase Code');
-    this._phaseInput.setAttribute('data-testid', 'input-phase-code');
-    this._phaseInput.addEventListener('focus', () => this._store.beginTransaction());
-    this._phaseInput.addEventListener('input', () => {
-      this._store.updateLevelMeta({ phaseCode: this._phaseInput.value });
-    });
-    this._phaseInput.addEventListener('change', () => this._store.commitTransaction('phaseCode'));
-    this._phaseInput.addEventListener('blur', () => this._store.commitTransaction('phaseCode'));
-
     this._nameInput = document.createElement('input');
     this._nameInput.type = 'text';
     this._nameInput.className = 'smw-name-input';
@@ -2189,39 +2135,11 @@ export class StudioChrome {
       else this._actions.onStartPlaytest();
     });
 
-    this._playCursorBtn = document.createElement('button');
-    this._playCursorBtn.type = 'button';
-    this._playCursorBtn.className = 'smw-btn smw-btn-sm';
-    this._playCursorBtn.textContent = 'Play Cursor';
-    this._playCursorBtn.title = 'Click anywhere on 2D blueprint to playtest from that spot';
-    this._playCursorBtn.setAttribute('aria-label', 'Play from Cursor Tool');
-    this._playCursorBtn.setAttribute('aria-pressed', 'false');
-    this._playCursorBtn.setAttribute('data-testid', 'btn-play-cursor');
-    this._playCursorBtn.addEventListener('click', () => {
-      this._actions.onUiClick?.();
-      this._store.setTool(this._store.tool === 'play_cursor' ? 'select' : 'play_cursor');
-    });
-
-    this._wonderBtn = document.createElement('button');
-    this._wonderBtn.type = 'button';
-    this._wonderBtn.className = 'smw-btn smw-btn-sm';
-    this._wonderBtn.textContent = 'Whimsy Glow';
-    this._wonderBtn.title = 'Toggle 3D Whimsy Aurora & Wonder Wave preview';
-    this._wonderBtn.setAttribute('aria-label', 'Toggle Whimsy Glow Preview');
-    this._wonderBtn.setAttribute('aria-pressed', 'false');
-    this._wonderBtn.setAttribute('data-testid', 'btn-wonder-preview');
-    this._wonderBtn.addEventListener('click', () => {
-      this._actions.onUiClick?.();
-      const next = !this._wonderPreview;
-      this.setWonderPreview(next);
-      this._actions.onToggleWonderPreview?.(next);
-    });
-
     this._motionBtn = document.createElement('button');
     this._motionBtn.type = 'button';
-    this._motionBtn.className = 'smw-btn smw-btn-sm';
+    this._motionBtn.className = 'smw-btn smw-btn-xs';
     this._motionBtn.textContent = '2D Sim';
-    this._motionBtn.title = 'Toggle 2D Blueprint live motion simulation (M)';
+    this._motionBtn.title = 'Toggle 2D Blueprint live motion simulation (Shift+M)';
     this._motionBtn.setAttribute('aria-label', 'Toggle 2D Live Motion Simulation');
     this._motionBtn.setAttribute('aria-pressed', 'false');
     this._motionBtn.setAttribute('data-testid', 'btn-motion-sim');
@@ -2461,12 +2379,12 @@ export class StudioChrome {
     this._smartGuidesBtn.title = 'Toggle Jump & Bounce Arc Guides';
     this._smartGuidesBtn.setAttribute('data-testid', 'btn-smart-guides');
     this._smartGuidesBtn.setAttribute('aria-label', 'Toggle Jump Arc Guides');
-    this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.layerVisible.physics_arcs));
+    this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.smartGuides));
     this._smartGuidesBtn.addEventListener('click', () => {
       this._actions.onUiClick?.();
-      const next = !this._store.layerVisible.physics_arcs;
-      this._store.setLayerVisible('physics_arcs', next);
+      const next = !this._store.smartGuides;
       this._store.setSmartGuides(next);
+      this._store.setLayerVisible('physics_arcs', next);
     });
 
     this._rulersBtn = document.createElement('button');
@@ -2621,6 +2539,12 @@ export class StudioChrome {
       this._actions.onUiClick?.();
       this._actions.onStopPlaytest();
     });
+    this._ptHeartsEl = hud.querySelector('[data-hud="hearts"]');
+    this._ptCoinsEl = hud.querySelector('[data-hud="coins"]');
+    this._ptTimeEl = hud.querySelector('[data-hud="time"]');
+    this._ptBestEl = hud.querySelector('[data-hud="best-time"]');
+    this._ptWonderEl = hud.querySelector('[data-hud="wonder"]');
+    this._ptClearEl = hud.querySelector('[data-hud="cleared"]');
     const keysPill = document.createElement('span');
     keysPill.className = 'smw-pt-pill hidden';
     keysPill.setAttribute('data-testid', 'playtest-keys');
@@ -2826,12 +2750,24 @@ export class StudioChrome {
       const btnRight = rect.left + rect.width;
       const btnBottom = rect.top + rect.height;
       const left = Math.max(8, Math.min(vw - popW - 8, btnRight - popW));
-      const top = Math.max(8, Math.min(vh - 180, btnBottom + 6));
-      this._historyPopover.style.left = `${Math.round(left)}px`;
-      this._historyPopover.style.top = `${Math.round(top)}px`;
+      const spaceBelow = vh - btnBottom - 10;
+      if (spaceBelow < 220 && rect.top > spaceBelow) {
+        this._historyPopover.style.left = `${Math.round(left)}px`;
+        this._historyPopover.style.top = 'auto';
+        this._historyPopover.style.bottom = `${Math.round(Math.max(8, vh - rect.top + 6))}px`;
+        this._historyPopover.style.maxHeight = `${Math.round(Math.max(140, Math.min(360, rect.top - 14)))}px`;
+      } else {
+        const top = Math.max(8, Math.min(vh - 180, btnBottom + 6));
+        this._historyPopover.style.left = `${Math.round(left)}px`;
+        this._historyPopover.style.top = `${Math.round(top)}px`;
+        this._historyPopover.style.bottom = 'auto';
+        this._historyPopover.style.maxHeight = `${Math.round(Math.max(140, Math.min(360, vh - top - 12)))}px`;
+      }
     } else {
       this._historyPopover.style.left = '8px';
       this._historyPopover.style.top = '54px';
+      this._historyPopover.style.bottom = 'auto';
+      this._historyPopover.style.maxHeight = '';
     }
   }
 
@@ -2910,9 +2846,8 @@ export class StudioChrome {
       return `assets:${this._store.tool}:${this._store.activeBrushKind}:${this._assetSearch}${lockKey}`;
     }
     if (this._leftTab === 'prefabs') {
-      const customSig = loadCustomPrefabs().map((p) => `${p.id}:${p.name}`).join(',');
       const selUsable = this._store.selection.some((r) => r.kind !== 'player_start' && r.kind !== 'last_star');
-      return `prefabs:${this._store.tool}:${this._store.activePrefabId}:${customSig}:${selUsable}${lockKey}`;
+      return `prefabs:${this._store.tool}:${this._store.activePrefabId}:rev${getCustomPrefabsRevision()}:${selUsable}${lockKey}`;
     }
     if (this._leftTab === 'outline') {
       const selSig = this._store.selection.map((s) => `${s.kind}:${s.index}`).join(',');
@@ -3311,7 +3246,8 @@ export class StudioChrome {
         locked ||
         layerId === 'physics_arcs' ||
         layerId === 'validation' ||
-        layerId === 'ghost_trail';
+        layerId === 'ghost_trail' ||
+        layerId === 'death_heatmap';
       selAllBtn.setAttribute('aria-disabled', String(selAllBtn.disabled));
       selAllBtn.addEventListener('click', () => {
         this._actions.onUiClick?.();
@@ -3498,7 +3434,6 @@ export class StudioChrome {
       }
     }
 
-    if (this._phaseInput) this._phaseInput.disabled = locked;
     if (this._nameInput) this._nameInput.disabled = locked;
     if (this._templatesBtn) {
       this._templatesBtn.disabled = locked;
@@ -3507,10 +3442,6 @@ export class StudioChrome {
     if (this._saveBtn) {
       this._saveBtn.disabled = locked;
       this._saveBtn.setAttribute('aria-disabled', String(locked));
-    }
-    if (this._playCursorBtn) {
-      this._playCursorBtn.disabled = locked;
-      this._playCursorBtn.setAttribute('aria-disabled', String(locked));
     }
     if (this._mood3dSelect) {
       this._mood3dSelect.disabled = locked;
@@ -3524,9 +3455,6 @@ export class StudioChrome {
 
     if (document.activeElement !== this._nameInput) {
       this._nameInput.value = lvl.name;
-    }
-    if (this._phaseInput && document.activeElement !== this._phaseInput) {
-      this._phaseInput.value = lvl.phaseCode ?? '';
     }
 
     const undoBlocked = locked || !this._store.canUndo;
@@ -3550,13 +3478,9 @@ export class StudioChrome {
       this._gridSelect.value = gStr;
     }
 
-    const playCursorActive = this._store.tool === 'play_cursor';
-    this._playCursorBtn?.classList.toggle('active', playCursorActive);
-    this._playCursorBtn?.setAttribute('aria-pressed', String(playCursorActive));
-    const guidesOn = Boolean(this._store.layerVisible.physics_arcs);
+    const guidesOn = Boolean(this._store.smartGuides);
     this._smartGuidesBtn.classList.toggle('active', guidesOn);
     this._smartGuidesBtn.setAttribute('aria-pressed', String(guidesOn));
-    this._smartGuidesBtn.setAttribute('aria-pressed', String(this._store.smartGuides));
 
     const moodVal = lvl.defaultLighting ?? 'sunny';
     if (this._mood3dSelect.value !== moodVal) {
@@ -3658,11 +3582,6 @@ export class StudioChrome {
   };
 
   private _onGlobalKeyDown = (e: KeyboardEvent): void => {
-    if (this._actions.isMuted) {
-      queueMicrotask(() => {
-        if (!this._disposed) this._syncMuteButton();
-      });
-    }
     if (e.key === 'Tab' && this._activeModal !== null && !this._modalBackdrop.classList.contains('hidden')) {
       const focusables = this._getFocusableElements(this._modalBackdrop);
       e.preventDefault();
@@ -3884,576 +3803,65 @@ export class StudioChrome {
   }
 
   private _renderValidatorModal(): void {
-    this._modalBackdrop.innerHTML = '';
-    const { body } = this._createModalShell('Physics Validator & Course Balance', 'modal-validator', 'smw-modal-wide');
-
-    const creatorLocked = this._store.isCreatorLocked;
-    const issues = this._store.validation.issues;
-    const summaryBar = document.createElement('div');
-    summaryBar.className = 'smw-val-summary';
-    const disAttr = creatorLocked ? ' disabled aria-disabled="true"' : '';
-    summaryBar.innerHTML = `
-      <span class="smw-val-score">${escapeHtml(this._store.validation.scoreLabel)}</span>
-      <div class="smw-val-actions">
-        <button type="button" class="smw-btn smw-btn-sm smw-btn-emerald" data-testid="btn-auto-resolve"${disAttr}>Auto-Resolve Volumes</button>
-        <button type="button" class="smw-btn smw-btn-sm smw-btn-amber" data-testid="btn-auto-brace-bridges"${disAttr}>Auto-Brace All Bridges</button>
-        <button type="button" class="smw-btn smw-btn-sm smw-btn-cyan" data-testid="btn-snap-fish-flames"${disAttr}>Snap Fish &amp; Flames to Gaps</button>
-        <button type="button" class="smw-btn smw-btn-sm" data-testid="btn-prune-unused-rails"${disAttr}>Clean Unused Rails</button>
-        <button type="button" class="smw-btn smw-btn-sm smw-btn-amber" data-testid="btn-coin-arc-selection"${disAttr}>Coin Arc on Selection</button>
-      </div>
-    `;
-
-    const fireAssistCue = (didWork: boolean) => {
-      if (didWork && this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('assist');
-      else this._actions.onUiClick?.();
-    };
-
-    summaryBar.querySelector('[data-testid="btn-auto-resolve"]')?.addEventListener('click', () => {
-      const n = this._store.applyAutoResolve();
-      fireAssistCue(n > 0);
-      this.setSavedToast(n > 0 ? `Auto-resolved ${n} volume issue(s)` : 'Volumes already optimal', 'ok');
+    renderValidatorModalView(this._modalBackdrop, {
+      store: this._store,
+      actions: this._actions,
+      icons: UI_ICONS,
+      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+      openModal: (which) => this.openModal(which),
+      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
     });
-    summaryBar.querySelector('[data-testid="btn-auto-brace-bridges"]')?.addEventListener('click', () => {
-      const n = this._store.autoBraceBridgesWithPiers();
-      fireAssistCue(n > 0);
-      this.setSavedToast(n > 0 ? `Added ${n} support pier(s)/vine(s)` : 'All bridges already braced', 'ok');
-    });
-    summaryBar.querySelector('[data-testid="btn-snap-fish-flames"]')?.addEventListener('click', () => {
-      const n = this._store.snapFishAndFlamesToGaps();
-      fireAssistCue(n > 0);
-      this.setSavedToast(n > 0 ? `Snapped ${n} aquatic/geyser entity(s)` : 'All fish & flames already aligned', 'ok');
-    });
-    summaryBar.querySelector('[data-testid="btn-prune-unused-rails"]')?.addEventListener('click', () => {
-      const removed = this._store.pruneUnusedRails();
-      fireAssistCue(removed > 0);
-      this.setSavedToast(
-        removed > 0 ? `Pruned ${removed} unused rail(s)` : 'No unused rails to clean',
-        removed > 0 ? 'ok' : 'default',
-      );
-    });
-    summaryBar.querySelector('[data-testid="btn-coin-arc-selection"]')?.addEventListener('click', () => {
-      const hasSupported = this._store.selection.some((ref) => supportsCoinArc(ref.kind));
-      const added = this._store.generateCoinArcForSelection();
-      fireAssistCue(added > 0);
-      if (added > 0) {
-        this.setSavedToast(`Added ${added} coin(s) in parabolic arc`, 'ok');
-      } else if (hasSupported) {
-        this.setSavedToast('Coins already present along selection arc', 'default');
-      } else {
-        this.setSavedToast('Select a bridge, terrace, pillar, float, gap, or bouncepad first', 'warn');
-      }
-    });
-
-    body.appendChild(summaryBar);
-
-    const list = document.createElement('div');
-    list.className = 'smw-val-list';
-
-    if (issues.length === 0) {
-      const ok = document.createElement('div');
-      ok.className = 'smw-empty-state smw-val-ok';
-      ok.innerHTML = `<strong class="smw-val-ok-title">${UI_ICONS.checkCircle}<span>100% Play-Ready!</span></strong><p>Zero overlaps, zero reachability blockers, and all water gaps &amp; rails are valid.</p>`;
-      list.appendChild(ok);
-    } else {
-      issues.forEach((issue, idx) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = `smw-val-item sev-${issue.severity}`;
-        row.setAttribute('data-testid', `validator-issue-${idx}`);
-        row.innerHTML = `
-          <span class="smw-val-badge">${issue.severity.toUpperCase()}</span>
-          <span class="smw-val-msg">${escapeHtml(issue.message)}</span>
-          <span class="smw-val-src">${issue.source}</span>
-        `;
-        row.addEventListener('click', () => {
-          this._actions.onUiClick?.();
-          if (issue.ref) {
-            this._store.setSelection([issue.ref]);
-            this._actions.onFocusEntity(issue.ref);
-          } else if (issue.xPx !== undefined) {
-            this._actions.onPanToX(issue.xPx);
-          }
-          this.openModal(null);
-        });
-        list.appendChild(row);
-      });
-    }
-
-    body.appendChild(list);
-
-    // Course Balance & Pacing Report section
-    const report: BalanceReportItem[] = this._store.computeBalanceReport();
-    const okCount = report.filter((r) => r.status === 'ok').length;
-    const warnCount = report.filter((r) => r.status === 'warn').length;
-    const tipCount = report.filter((r) => r.status === 'tip').length;
-
-    const balSec = document.createElement('div');
-    balSec.className = 'smw-balance-section';
-    balSec.setAttribute('data-testid', 'balance-report-section');
-
-    const balHdr = document.createElement('div');
-    balHdr.className = 'smw-balance-header';
-    balHdr.innerHTML = `
-      <h3>Course Balance &amp; Pacing Report</h3>
-      <div class="smw-balance-counts">
-        <span class="smw-bal-pill status-ok">${UI_ICONS.checkSm}<span>${okCount} OK</span></span>
-        ${warnCount > 0 ? `<span class="smw-bal-pill status-warn">${UI_ICONS.warnTriangle}<span>${warnCount} Warn</span></span>` : ''}
-        ${tipCount > 0 ? `<span class="smw-bal-pill status-tip">${UI_ICONS.infoCircle}<span>${tipCount} Tip</span></span>` : ''}
-      </div>
-    `;
-    balSec.appendChild(balHdr);
-
-    const balList = document.createElement('div');
-    balList.className = 'smw-balance-list';
-    report.forEach((item, idx) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = `smw-balance-item status-${item.status}`;
-      row.setAttribute('data-testid', `balance-item-${idx}`);
-      if (item.xPx === undefined) {
-        row.classList.add('is-static');
-      }
-      const icon =
-        item.status === 'ok'
-          ? UI_ICONS.checkCircle
-          : item.status === 'warn'
-            ? UI_ICONS.warnTriangle
-            : UI_ICONS.infoCircle;
-      row.innerHTML = `
-        <span class="smw-bal-icon">${icon}</span>
-        <span class="smw-bal-cat">${escapeHtml(item.category)}</span>
-        <span class="smw-bal-msg">${escapeHtml(item.message)}</span>
-        <span class="smw-bal-status">${item.status.toUpperCase()}</span>
-      `;
-      row.addEventListener('click', () => {
-        this._actions.onUiClick?.();
-        if (item.xPx !== undefined) {
-          this._actions.onPanToX(item.xPx);
-          this.openModal(null);
-        }
-      });
-      balList.appendChild(row);
-    });
-    balSec.appendChild(balList);
-    body.appendChild(balSec);
   }
 
   private _renderPaletteModal(): void {
-    this._modalBackdrop.innerHTML = '';
-    const { body } = this._createModalShell('Quick Command Palette', 'modal-palette', 'smw-modal-palette');
-
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'smw-input smw-palette-input';
-    input.placeholder = 'Search commands, recipes, templates, or entities (e.g. S4 Bridge, Wonder Flower)...';
-    input.setAttribute('data-testid', 'palette-search-input');
-
-    const list = document.createElement('div');
-    list.className = 'smw-palette-list';
-    body.append(input, list);
-
-    interface CmdEntry {
-      group: string;
-      label: string;
-      hint: string;
-      disabled?: boolean;
-      run: () => void;
-    }
-
-    const locked = this._store.isCreatorLocked;
-
-    const allCmds: CmdEntry[] = [
-      { group: 'Action', label: 'Playtest Stage', hint: 'P / F5', run: () => this._actions.onStartPlaytest() },
-      { group: 'Action', label: 'Stop Playtest', hint: 'Esc', run: () => this._actions.onStopPlaytest() },
-      { group: 'Action', label: 'Save Stage to Library', hint: 'Ctrl+S', disabled: locked, run: () => void this._actions.onSaveToLibrary() },
-      { group: 'Action', label: 'Open Share & QR Modal', hint: 'Share', run: () => this.openModal('share') },
-      { group: 'Action', label: 'Open Course Library', hint: 'Library', run: () => this.openModal('library') },
-      {
-        group: 'Action',
-        label: 'Open Course Packs Builder',
-        hint: 'Packs',
-        run: () => {
-          this._libraryTab = 'packs';
-          this.openModal('library');
-        },
+    renderCommandPaletteModal(this._modalBackdrop, {
+      store: this._store,
+      actions: this._actions,
+      cameraPresetButtons: CAMERA_PRESET_BUTTONS,
+      getMotionSim: () => this._motionSim,
+      setMotionSim: (next) => this.setMotionSim(next),
+      getWonderPreview: () => this._wonderPreview,
+      setWonderPreview: (next) => this.setWonderPreview(next),
+      getRulersVisible: () => this._rulersVisible,
+      setRulersVisible: (next) => this.setRulersVisible(next),
+      setViewMode: (mode) => this.setViewMode(mode),
+      setCameraPreset: (id) => this.setCameraPreset(id),
+      toggleMute: () => {
+        const next = this._actions.onToggleMute ? this._actions.onToggleMute() : !this._localMuted;
+        this._localMuted = next;
+        this._syncMuteButton();
       },
-      { group: 'Action', label: 'Open Validator & Balance Report', hint: 'Check', run: () => this.openModal('validator') },
-      { group: 'Action', label: 'Auto-Resolve All Volumes', hint: 'Fix', disabled: locked, run: () => this._store.applyAutoResolve() },
-      {
-        group: 'Action',
-        label: 'Clean Unused Rails',
-        hint: 'Assist',
-        disabled: locked,
-        run: () => {
-          const n = this._store.pruneUnusedRails();
-          if (n > 0) this._actions.onEntityAudioCue?.('assist');
-          this.setSavedToast(n > 0 ? `Pruned ${n} unused rail(s)` : 'No unused rails to clean', n > 0 ? 'ok' : 'default');
-        },
-      },
-      {
-        group: 'Action',
-        label: 'Coin Arc on Selection',
-        hint: 'Assist',
-        disabled: locked,
-        run: () => {
-          const n = this._store.generateCoinArcForSelection();
-          if (n > 0) this._actions.onEntityAudioCue?.('assist');
-          this.setSavedToast(
-            n > 0 ? `Added ${n} coin(s) in parabolic arc` : 'Select a platform, bridge, gap, or bouncepad first',
-            n > 0 ? 'ok' : 'warn',
-          );
-        },
-      },
-      {
-        group: 'Action',
-        label: 'Toggle Studio Audio Mute',
-        hint: 'Audio',
-        run: () => {
-          const next = this._actions.onToggleMute ? this._actions.onToggleMute() : !this._localMuted;
-          this._localMuted = next;
-          this._syncMuteButton();
-        },
-      },
-      { group: 'Action', label: 'Fit Whole Course in 2D', hint: 'View', run: () => this._actions.onFitCourse() },
-      {
-        group: 'View',
-        label: 'View Mode: 2D Blueprint',
-        hint: '2D',
-        run: () => {
-          this.setViewMode('2d');
-          this._actions.onViewModeChange('2d');
-        },
-      },
-      {
-        group: 'View',
-        label: 'View Mode: Split 2D + 3D',
-        hint: 'Split',
-        run: () => {
-          this.setViewMode('split');
-          this._actions.onViewModeChange('split');
-        },
-      },
-      {
-        group: 'View',
-        label: 'View Mode: 3D Diorama',
-        hint: '3D',
-        run: () => {
-          this.setViewMode('3d');
-          this._actions.onViewModeChange('3d');
-        },
-      },
-      {
-        group: 'View',
-        label: 'Toggle 2D Live Motion Sim',
-        hint: 'M',
-        run: () => {
-          const next = !this._motionSim;
-          this.setMotionSim(next);
-          this._actions.onToggleMotionSim(next);
-        },
-      },
-      {
-        group: 'View',
-        label: 'Toggle 3D Whimsy Glow Preview',
-        hint: 'Wonder',
-        run: () => {
-          const next = !this._wonderPreview;
-          this.setWonderPreview(next);
-          this._actions.onToggleWonderPreview?.(next);
-        },
-      },
-      {
-        group: 'View',
-        label: 'Toggle 2D Coordinate Rulers',
-        hint: 'Rulers',
-        run: () => {
-          const next = !this._rulersVisible;
-          this.setRulersVisible(next);
-          this._actions.onToggleRulers?.(next);
-        },
-      },
-      ...CAMERA_PRESET_BUTTONS.map((preset) => ({
-        group: '3D Cam',
-        label: `3D Camera Preset: ${preset.title.replace(' Camera Preset', '')}`,
-        hint: preset.label,
-        run: () => {
-          this.setCameraPreset(preset.id);
-          this._actions.onCameraPresetChange?.(preset.id);
-        },
-      })),
-    ];
-
-    for (const r of COURSE_RECIPES) {
-      allCmds.push({
-        group: 'Recipe',
-        label: `Generate Course: ${r.name}`,
-        hint: `${r.parTime}s`,
-        disabled: locked,
-        run: () => {
-          const gen = this._store.generateCourseFromRecipe(r.id);
-          this._actions.onFitCourse();
-          if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-          this.setSavedToast(`Generated "${gen.name}" (${gen.screen_count} screens)`, 'ok');
-        },
-      });
-    }
-    for (const seg of COMPOSER_SEGMENTS) {
-      allCmds.push({
-        group: 'Act',
-        label: `Append Act: ${seg.name}`,
-        hint: `${seg.screens} sc`,
-        disabled: locked,
-        run: () => {
-          const res = this._store.appendComposerSegment(seg.id);
-          this._actions.onPanToX(Math.round(res.startX + Math.min(360, (res.endX - res.startX) * 0.4)));
-          if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-          this.setSavedToast(`Appended ${seg.name} at ${res.startX}px`, 'ok');
-        },
-      });
-    }
-    for (const tpl of STARTER_TEMPLATES) {
-      allCmds.push({
-        group: 'Template',
-        label: `Load Starter: ${tpl.name}`,
-        hint: tpl.lighting,
-        disabled: locked,
-        run: () => this._store.loadTemplate(tpl.id),
-      });
-    }
-    for (const w of listWorld1Templates()) {
-      allCmds.push({
-        group: 'World 1',
-        label: `Remix ${w.phaseCode}: ${w.name}`,
-        hint: w.defaultLighting ?? 'sunny',
-        disabled: locked,
-        run: () => this._store.loadTemplate(w.phaseCode ?? w.id),
-      });
-    }
-    for (const p of PHYSICS_PRESETS) {
-      allCmds.push({
-        group: 'Physics',
-        label: `Apply Physics Preset: ${p.name}`,
-        hint: 'Feel',
-        disabled: locked,
-        run: () => this._store.applyPhysicsPreset(p.id),
-      });
-    }
-    for (const pr of ARCHITECTURAL_PREFABS) {
-      allCmds.push({
-        group: 'Prefab',
-        label: `Arm Prefab: ${pr.name}`,
-        hint: `${pr.widthPx}px`,
-        disabled: locked,
-        run: () => {
-          this._store.setActivePrefabId(pr.id);
-          this._store.setTool('prefab');
-        },
-      });
-    }
-    for (const kind of ENTITY_KINDS) {
-      const spec = ENTITY_CATALOG[kind];
-      allCmds.push({
-        group: 'Brush',
-        label: `Brush: ${spec.label}`,
-        hint: spec.category,
-        disabled: locked,
-        run: () => {
-          this._store.setActiveBrushKind(kind);
-          this._store.setTool('place');
-        },
-      });
-    }
-
-    const renderMatches = () => {
-      const rawQ = input.value.trim();
-      const q = rawQ.toLowerCase();
-      const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
-
-      const matchedCmdsAll = allCmds.filter((c) => {
-        if (c.disabled) return false;
-        if (qTokens.length === 0) return true;
-        const hay = `${c.group} ${c.label} ${c.hint}`.toLowerCase();
-        return qTokens.every((tok) => hay.includes(tok));
-      });
-
-      const entityMatches = searchEntities(this._store.level, rawQ).slice(0, qTokens.length > 0 ? 12 : 6);
-      const entityCmds: CmdEntry[] = entityMatches.map((item) => ({
-        group: `S${item.screenIndex}`,
-        label: item.label,
-        hint: `(${item.xPx}, ${item.yPx})`,
-        run: () => {
-          this._store.setSelection([item.ref]);
-          this._actions.onFocusEntity(item.ref);
-          this.setSavedToast(`Focused ${item.label} (S${item.screenIndex})`, 'ok');
-        },
-      }));
-
-      const cmdCap = entityCmds.length > 0 ? Math.max(12, 24 - entityCmds.length) : 24;
-      const matched =
-        qTokens.length > 0
-          ? [...matchedCmdsAll.slice(0, cmdCap), ...entityCmds].slice(0, 24)
-          : [...matchedCmdsAll.slice(0, 18), ...entityCmds].slice(0, 24);
-
-      this._paletteIdx = Math.max(0, Math.min(matched.length - 1, this._paletteIdx));
-      this._paletteExecs = matched.map((m) => () => {
-        this.openModal(null);
-        m.run();
-      });
-      list.innerHTML = '';
-      if (matched.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'smw-empty-state';
-        empty.textContent = 'No matching commands or course entities.';
-        list.appendChild(empty);
-        return;
-      }
-      matched.forEach((m, idx) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = `smw-palette-item${idx === this._paletteIdx ? ' active' : ''}`;
-        item.setAttribute('data-testid', `palette-item-${idx}`);
-        item.innerHTML = `<span class="smw-pal-grp">${escapeHtml(m.group)}</span><span class="smw-pal-lbl">${escapeHtml(m.label)}</span><span class="smw-pal-hint">${escapeHtml(m.hint)}</span>`;
-        item.addEventListener('click', () => {
-          this._actions.onUiClick?.();
-          this._paletteExecs[idx]?.();
-        });
-        list.appendChild(item);
-      });
-    };
-
-    input.addEventListener('input', () => {
-      this._paletteIdx = 0;
-      renderMatches();
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        this._paletteIdx = Math.min(Math.max(0, this._paletteExecs.length - 1), this._paletteIdx + 1);
-        renderMatches();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        this._paletteIdx = Math.max(0, this._paletteIdx - 1);
-        renderMatches();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        this._paletteExecs[this._paletteIdx]?.();
-      }
-    });
-
-    this._paletteIdx = 0;
-    renderMatches();
-    this._scheduleRaf(() => {
-      if (this._activeModal === 'palette') {
-        input.focus?.();
-      }
+      openLibraryTab: (tab) => { this._libraryTab = tab; },
+      openModal: (which) => this.openModal(which),
+      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+      getActiveModal: () => this._activeModal,
+      scheduleRaf: (fn) => this._scheduleRaf(fn),
+      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
     });
   }
 
   private _renderShortcutsModal(): void {
-    this._modalBackdrop.innerHTML = '';
-    const { body } = this._createModalShell('Studio Quick-Start & Keyboard Shortcuts', 'modal-shortcuts');
-
-    const welcomeCard = document.createElement('div');
-    welcomeCard.className = 'smw-welcome-card';
-    welcomeCard.setAttribute('data-testid', 'shortcuts-welcome-card');
-    welcomeCard.innerHTML = `
-      <div class="smw-welcome-head">
-        <span class="smw-welcome-title">${UI_ICONS.sparkles}<strong>Studio Pro Quick-Start</strong></span>
-        <span class="smw-badge">Wave 5 Pro</span>
-      </div>
-      <p class="smw-welcome-desc">Compose multi-act courses in Prefabs, search live entities in Outline or Ctrl+K, and package 1-5 stages in Library -&gt; Course Packs.</p>
-    `;
-    const welcomeBtns = document.createElement('div');
-    welcomeBtns.className = 'smw-welcome-actions';
-
-    const genBtn = this._makeTopBtn(
-      'Generate 6-Screen',
-      'help-generate-6',
-      () => {
-        this.openModal(null);
-        this._runQuickGenerate6();
-      },
-      'smw-btn smw-btn-xs smw-btn-amber',
-    );
-    const remixBtn = this._makeTopBtn(
-      'Worlds 1–7 (35)',
-      'help-remix-1-5',
-      () => {
-        this._libraryTab = 'world1';
-        this.openModal('library');
-      },
-      'smw-btn smw-btn-xs smw-btn-cyan',
-    );
-    const playBtn = this._makeTopBtn(
-      'Playtest Now',
-      'help-playtest',
-      () => {
-        this.openModal(null);
-        this._actions.onStartPlaytest();
-      },
-      'smw-btn smw-btn-xs smw-btn-emerald',
-    );
-    const restoreBtn = this._makeTopBtn(
-      'Show Top Banner',
-      'btn-restore-onboard',
-      () => {
-        writeOnboardDismissed(false);
-        this._setOnboardingVisible(true);
-        this.setSavedToast('Quick-Start banner restored', 'ok');
-      },
-      'smw-btn smw-btn-xs',
-    );
-    welcomeBtns.append(genBtn, remixBtn, playBtn);
-    welcomeCard.appendChild(welcomeBtns);
-    body.appendChild(welcomeCard);
-
-    const grid = document.createElement('div');
-    grid.className = 'smw-shortcuts-grid';
-    grid.innerHTML = `
-      <div class="smw-sc-group">
-        <h3>Editing & Selection</h3>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + Z</kbd><span>Undo</span></div>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + Shift + Z</kbd><span>Redo</span></div>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + C / V</kbd><span>Copy / Paste at Cursor</span></div>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + D</kbd><span>Duplicate Selection</span></div>
-        <div class="smw-sc-row"><kbd>Del / Backspace</kbd><span>Delete Selection</span></div>
-        <div class="smw-sc-row"><kbd>Arrow Keys</kbd><span>Nudge Selection (Shift = 16px)</span></div>
-        <div class="smw-sc-row"><kbd>Shift + Drag</kbd><span>Multi-select / Axis-lock move</span></div>
-      </div>
-
-      <div class="smw-sc-group">
-        <h3>Tools & Navigation</h3>
-        <div class="smw-sc-row"><kbd>1 .. 7</kbd><span>Switch Studio Tool</span></div>
-        <div class="smw-sc-row"><kbd>Shift + 1..5</kbd><span>Save Camera Bookmark #1..5</span></div>
-        <div class="smw-sc-row"><kbd>Alt + 1..5</kbd><span>Jump to Camera Bookmark #1..5</span></div>
-        <div class="smw-sc-row"><kbd>Space + Drag / Middle</kbd><span>Pan 2D Blueprint</span></div>
-        <div class="smw-sc-row"><kbd>Mouse Wheel</kbd><span>Zoom 2D Blueprint at Cursor</span></div>
-        <div class="smw-sc-row"><kbd>G</kbd><span>Cycle Snap Grid (48 / 16 / 8 / Free)</span></div>
-        <div class="smw-sc-row"><kbd>M</kbd><span>Toggle 2D Live Motion Sim</span></div>
-        <div class="smw-sc-row"><kbd>P / F5</kbd><span>Start / Stop Playtest</span></div>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + K</kbd><span>Open Command & Entity Palette</span></div>
-        <div class="smw-sc-row"><kbd>Ctrl / Cmd + S</kbd><span>Save Stage to Library</span></div>
-        <div class="smw-sc-row"><kbd>Esc</kbd><span>Stop Playtest / Close Modal or Popover</span></div>
-      </div>
-    `;
-    body.appendChild(grid);
-
-    const footer = document.createElement('div');
-    footer.className = 'smw-sc-footer';
-    footer.style.cssText =
-      'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:12px 0 2px;';
     const aboutLink = document.createElement('a');
     aboutLink.href = '../about/';
     aboutLink.textContent = 'About & Support';
     aboutLink.setAttribute('data-testid', 'shortcuts-about-link');
     aboutLink.style.cssText =
       'font-size:12px;font-weight:600;opacity:0.7;color:inherit;text-decoration:underline;text-underline-offset:3px;';
-    if (shouldShowExternalLinks()) {
-      footer.append(aboutLink, restoreBtn);
-    } else {
-      footer.append(restoreBtn);
-    }
-    body.appendChild(footer);
+    renderShortcutsModalView(this._modalBackdrop, {
+      sparklesIcon: UI_ICONS.sparkles,
+      aboutLink,
+      actions: this._actions,
+      makeTopBtn: (label, testId, onClick, cls) => this._makeTopBtn(label, testId, onClick, cls),
+      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+      openModal: (which) => this.openModal(which),
+      openLibraryTab: (tab) => { this._libraryTab = tab; },
+      runQuickGenerate6: () => this._runQuickGenerate6(),
+      restoreOnboarding: () => {
+        writeOnboardDismissed(false);
+        this._setOnboardingVisible(true);
+      },
+      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+    });
   }
 }
 

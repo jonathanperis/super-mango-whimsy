@@ -55,9 +55,18 @@ export function renderLibraryModal(host: StudioModalHost): void {
   }
   saveNowBtn.addEventListener('click', async () => {
     actions.onUiClick?.();
-    await actions.onSaveToLibrary();
-    state.libraryTab = 'saved';
-    host.renderLibraryModal();
+    if (store.isCreatorLocked) return;
+    saveNowBtn.disabled = true;
+    try {
+      await actions.onSaveToLibrary();
+      state.libraryTab = 'saved';
+      if (!host.isDisposed() && host.getActiveModal() === 'library') {
+        host.renderLibraryModal();
+      }
+    } catch {
+      host.setSavedToast('Could not save stage to Library.', 'warn');
+      if (saveNowBtn.isConnected) saveNowBtn.disabled = false;
+    }
   });
   tabsBar.appendChild(saveNowBtn);
   body.appendChild(tabsBar);
@@ -266,10 +275,6 @@ function buildTemplateCard(
     host.actions.onLoadFromLibrary(key);
     host.openModal(null);
   }, 'smw-btn smw-btn-xs smw-btn-cyan');
-  if (host.store.isCreatorLocked) {
-    loadBtn.disabled = true;
-    loadBtn.setAttribute('aria-disabled', 'true');
-  }
 
   cardActions.appendChild(loadBtn);
   card.append(thumb, info, cardActions);

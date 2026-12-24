@@ -6,7 +6,10 @@ import { getPlatformBridge } from '../../platform/bridge';
 import { renderQrSvg } from '../qr';
 import { copyModalTextSafe, escapeModalHtml, type StudioModalHost } from './modalShared';
 
+let shareModalSeq = 0;
+
 export async function renderShareModal(host: StudioModalHost): Promise<void> {
+  const modalSeq = ++shareModalSeq;
   const { store, actions, state, icons, modalBackdrop } = host;
   modalBackdrop.innerHTML = '';
   const { body } = host.createModalShell('Share, QR Code & Export / Import', 'modal-share', 'smw-modal-wide');
@@ -169,31 +172,46 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
 
   body.querySelector('[data-testid="btn-copy-play-link"]')?.addEventListener('click', async () => {
     actions.onUiClick?.();
-    const url = await actions.onCopyPlayLink();
-    if (playInput) playInput.value = url;
-    host.setSavedToast('Public Play link copied!', 'ok');
+    try {
+      const url = await actions.onCopyPlayLink();
+      if (playInput?.isConnected) playInput.value = url;
+      host.setSavedToast('Public Play link copied!', 'ok');
+    } catch {
+      host.setSavedToast('Could not copy Play link.', 'warn');
+    }
   });
 
   body.querySelector('[data-testid="btn-copy-editor-link"]')?.addEventListener('click', async () => {
     actions.onUiClick?.();
-    const url = await actions.onCopyEditorLink();
-    if (editorInput) editorInput.value = url;
-    if (url) host.setSavedToast('Private Creator Continue link copied!', 'ok');
+    try {
+      const url = await actions.onCopyEditorLink();
+      if (editorInput?.isConnected) editorInput.value = url;
+      if (url) host.setSavedToast('Private Creator Continue link copied!', 'ok');
+    } catch {
+      host.setSavedToast('Could not copy Creator link.', 'warn');
+    }
   });
 
   body.querySelector('[data-testid="btn-copy-creator-key"]')?.addEventListener('click', async () => {
     actions.onUiClick?.();
     const keyVal = creatorKeyInput?.value?.trim() || '';
-    if (!keyVal) return;
+    if (!keyVal || creatorKeyInput?.dataset.ready !== '1' || keyVal === 'Generating key...') {
+      host.setSavedToast('Creator key is still generating.', 'warn');
+      return;
+    }
     await copyModalTextSafe(keyVal);
     host.setSavedToast('Creator Edit Key copied! Keep it secret.', 'ok');
   });
 
   body.querySelector('[data-testid="btn-copy-share-code"]')?.addEventListener('click', async () => {
     actions.onUiClick?.();
-    const code = await actions.onCopyShareCode();
-    if (codeArea) codeArea.value = code;
-    if (code) host.setSavedToast('Share code copied!', 'ok');
+    try {
+      const code = await actions.onCopyShareCode();
+      if (codeArea?.isConnected) codeArea.value = code;
+      if (code) host.setSavedToast('Share code copied!', 'ok');
+    } catch {
+      host.setSavedToast('Could not copy share code.', 'warn');
+    }
   });
 
   body.querySelector('[data-testid="btn-download-json"]')?.addEventListener('click', () => {
@@ -262,11 +280,18 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
         const res = await actions.onPublishStageToWorkshop!({ description: desc, visibility });
         if (res.ok) {
           host.setSavedToast('Published to Steam Workshop!', 'ok');
-          void host.renderShareModal();
+          if (!host.isDisposed() && host.getActiveModal() === 'share') {
+            void host.renderShareModal();
+          }
         } else {
           host.setSavedToast(res.error || 'Workshop publish failed.', 'warn');
-          wsPublishBtn.disabled = false;
+          if (wsPublishBtn.isConnected) wsPublishBtn.disabled = false;
+          wsProgressWrap?.classList.add('hidden');
         }
+      } catch (err) {
+        host.setSavedToast(err instanceof Error ? err.message : 'Workshop publish failed.', 'warn');
+        if (wsPublishBtn.isConnected) wsPublishBtn.disabled = false;
+        wsProgressWrap?.classList.add('hidden');
       } finally {
         unsubProg();
       }
@@ -305,13 +330,23 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
 
   try {
     const links = await actions.onBuildShareLinks();
-    if (host.isDisposed() || host.getActiveModal() !== 'share') return;
+    if (
+      modalSeq !== shareModalSeq ||
+      !body.isConnected ||
+      host.isDisposed() ||
+      host.getActiveModal() !== 'share'
+    ) {
+      return;
+    }
     if (links.isCreatorOwned === false && privateBox) {
       privateBox.remove();
     }
     if (playInput) playInput.value = links.playUrl;
     if (editorInput) editorInput.value = links.editorUrl;
-    if (creatorKeyInput) creatorKeyInput.value = links.creatorKey ?? '';
+    if (creatorKeyInput) {
+      creatorKeyInput.value = links.creatorKey ?? '';
+      creatorKeyInput.dataset.ready = links.creatorKey ? '1' : '0';
+    }
     if (codeArea) codeArea.value = links.code;
     if (qrBox && links.playUrl) {
       qrBox.innerHTML = renderQrSvg(links.playUrl, {

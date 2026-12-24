@@ -20,6 +20,7 @@ import {
   screenCount,
   worldWidthPx,
 } from '../level/coordinates';
+import { getPlatformBridge } from '../platform/bridge';
 import type { LevelData, LevelPhysicsOverrides, LightingPreset } from '../level/types';
 import {
   LIGHTING_MOOD_META,
@@ -728,14 +729,13 @@ function drawQrMatrixDirect(
   ctx.fillStyle = '#0d131f';
   for (let r = 0; r < qr.size; r++) {
     const row = qr.modules[r];
+    const y0 = Math.floor(y + (r + quiet) * cell);
+    const y1 = Math.floor(y + (r + quiet + 1) * cell);
     for (let c = 0; c < qr.size; c++) {
       if (row[c]) {
-        ctx.fillRect(
-          Math.floor(x + (c + quiet) * cell),
-          Math.floor(y + (r + quiet) * cell),
-          Math.ceil(cell),
-          Math.ceil(cell),
-        );
+        const x0 = Math.floor(x + (c + quiet) * cell);
+        const x1 = Math.floor(x + (c + quiet + 1) * cell);
+        ctx.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
       }
     }
   }
@@ -1191,14 +1191,16 @@ export async function renderShareCardPngBlob(
   }
 
   // Play badge & caption below QR
+  const isSteamBuild = getPlatformBridge().isDesktop;
+  const ctaBadgeText = isSteamBuild ? 'PLAY ON STEAM & WEB' : 'PLAY IN BROWSER';
   const badgePadX = 14;
   ctx.save();
   ctx.font = `800 11px ${FONT_FAMILY}`;
-  const badgeTextW = ctx.measureText('PLAY IN BROWSER').width;
+  const badgeTextW = ctx.measureText(ctaBadgeText).width;
   ctx.restore();
   const badgeW = Math.ceil(badgePadX * 2 + badgeTextW);
   const badgeX = RIGHT_X + Math.round((RIGHT_W - badgeW) * 0.5);
-  drawPill(ctx, badgeX, PED_Y + PED_SIZE + 22, 'PLAY IN BROWSER', {
+  drawPill(ctx, badgeX, PED_Y + PED_SIZE + 22, ctaBadgeText, {
     height: 26,
     padX: badgePadX,
     font: `800 11px ${FONT_FAMILY}`,
@@ -1215,7 +1217,7 @@ export async function renderShareCardPngBlob(
   ctx.fillText('Scan or open link to play', RIGHT_X + RIGHT_W * 0.5, PED_Y + PED_SIZE + 62);
   ctx.font = `600 14px ${FONT_FAMILY}`;
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText('on Web & Mobile', RIGHT_X + RIGHT_W * 0.5, PED_Y + PED_SIZE + 84);
+  ctx.fillText(isSteamBuild ? 'on Steam, Web & Mobile' : 'on Web & Mobile', RIGHT_X + RIGHT_W * 0.5, PED_Y + PED_SIZE + 84);
 
   // Divider & compact footer inside QR panel
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';

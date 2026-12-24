@@ -361,9 +361,13 @@ export function renderCoursePacksTab(host: StudioModalHost, container: HTMLEleme
   copyUrlBtn.addEventListener('click', async () => {
     actions.onUiClick?.();
     if (!ensureNonEmpty()) return;
-    const url = await buildPackPlayUrl(host.buildDraftPack());
-    await copyModalTextSafe(url);
-    host.setSavedToast('Copied Pack Play URL!', 'ok');
+    try {
+      const url = await buildPackPlayUrl(host.buildDraftPack());
+      await copyModalTextSafe(url);
+      host.setSavedToast('Copied Pack Play URL!', 'ok');
+    } catch {
+      host.setSavedToast('Could not build Pack Play URL.', 'warn');
+    }
   });
 
   const openPlayBtn = document.createElement('button');
@@ -456,12 +460,17 @@ export function renderCoursePacksTab(host: StudioModalHost, container: HTMLEleme
       if (!ensureNonEmpty()) return;
       const pack = host.buildDraftPack(true);
       wsPackBtn.disabled = true;
-      const res = await actions.onPublishPackToWorkshop!(pack);
-      wsPackBtn.disabled = false;
-      if (res.ok) {
-        host.setSavedToast(`Published pack "${pack.name}" to Steam Workshop!`, 'ok');
-      } else {
-        host.setSavedToast(res.error || 'Workshop publish failed.', 'warn');
+      try {
+        const res = await actions.onPublishPackToWorkshop!(pack);
+        if (res.ok) {
+          host.setSavedToast(`Published pack "${pack.name}" to Steam Workshop!`, 'ok');
+        } else {
+          host.setSavedToast(res.error || 'Workshop publish failed.', 'warn');
+        }
+      } catch (err) {
+        host.setSavedToast(err instanceof Error ? err.message : 'Workshop publish failed.', 'warn');
+      } finally {
+        if (wsPackBtn.isConnected) wsPackBtn.disabled = false;
       }
     });
     actionsRow.append(savePackBtn, copyUrlBtn, openPlayBtn, dlJsonBtn, importLabel, wsPackBtn);
@@ -551,10 +560,14 @@ export function renderCoursePacksTab(host: StudioModalHost, container: HTMLEleme
         'Copy Play Link',
         `pack-copy-link-${pack.id}`,
         () => {
-          void buildPackPlayUrl(pack).then(async (url) => {
-            await copyModalTextSafe(url);
-            host.setSavedToast(`Copied Play URL for "${pack.name}"`, 'ok');
-          });
+          void buildPackPlayUrl(pack)
+            .then(async (url) => {
+              await copyModalTextSafe(url);
+              host.setSavedToast(`Copied Play URL for "${pack.name}"`, 'ok');
+            })
+            .catch(() => {
+              host.setSavedToast('Could not build Pack Play URL.', 'warn');
+            });
         },
         'smw-btn smw-btn-xs smw-btn-cyan',
       );

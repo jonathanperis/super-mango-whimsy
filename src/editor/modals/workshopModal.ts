@@ -9,7 +9,10 @@ import {
 import { STUDIO_BIOME_LIST } from '../../themes/registry';
 import { escapeModalHtml, type StudioModalHost } from './modalShared';
 
+let workshopQuerySeq = 0;
+
 export async function renderWorkshopTab(host: StudioModalHost, container: HTMLElement): Promise<void> {
+  const querySeq = ++workshopQuerySeq;
   const { actions, state } = host;
   const bridge = getPlatformBridge();
   const view = document.createElement('div');
@@ -220,16 +223,37 @@ export async function renderWorkshopTab(host: StudioModalHost, container: HTMLEl
         item.subscribed ? 'Unsubscribe' : 'Subscribe',
         `ws-sub-${item.publishedFileId}`,
         () => {
+          subBtn.disabled = true;
           const op = item.subscribed
             ? bridge.unsubscribeWorkshopItem(item.publishedFileId)
             : bridge.subscribeWorkshopItem(item.publishedFileId);
-          void op.then(() => host.renderLibraryModal());
+          void op
+            .then(() => {
+              if (!host.isDisposed() && host.getActiveModal() === 'library' && state.libraryTab === 'workshop') {
+                host.renderLibraryModal();
+              }
+            })
+            .catch(() => {
+              subBtn.disabled = false;
+              host.setSavedToast('Workshop subscription update failed.', 'warn');
+            });
         },
         'smw-btn smw-btn-xs',
       );
 
       const voteBtn = host.makeTopBtn('Upvote', `ws-vote-${item.publishedFileId}`, () => {
-        void bridge.voteWorkshopItem(item.publishedFileId, true).then(() => host.renderLibraryModal());
+        voteBtn.disabled = true;
+        void bridge
+          .voteWorkshopItem(item.publishedFileId, true)
+          .then(() => {
+            if (!host.isDisposed() && host.getActiveModal() === 'library' && state.libraryTab === 'workshop') {
+              host.renderLibraryModal();
+            }
+          })
+          .catch(() => {
+            voteBtn.disabled = false;
+            host.setSavedToast('Workshop vote failed.', 'warn');
+          });
       }, 'smw-btn smw-btn-xs smw-btn-amber');
 
       const remixBtn = host.makeTopBtn('Remix', `ws-remix-${item.publishedFileId}`, () => {
@@ -253,38 +277,68 @@ export async function renderWorkshopTab(host: StudioModalHost, container: HTMLEl
     moreBtn.setAttribute('data-testid', 'ws-load-more');
     moreBtn.addEventListener('click', async () => {
       moreBtn.disabled = true;
-      state.workshopPage += 1;
-      const nextPageItems = await bridge.queryWorkshopItems({
-        sort: state.workshopSort,
-        biome: state.workshopBiome,
-        kind: state.workshopKind,
-        difficulty: state.workshopDifficulty === 'all' ? 'all' : Number(state.workshopDifficulty),
-        search: state.workshopSearch,
-        page: state.workshopPage,
-        pageSize,
-      });
-      if (host.isDisposed() || host.getActiveModal() !== 'library' || state.libraryTab !== 'workshop') return;
-      const seen = new Set(state.workshopItems.map((it) => it.publishedFileId));
-      for (const it of nextPageItems) {
-        if (!seen.has(it.publishedFileId)) state.workshopItems.push(it);
+      const nextPage = state.workshopPage + 1;
+      try {
+        const nextPageItems = await bridge.queryWorkshopItems({
+          sort: state.workshopSort,
+          biome: state.workshopBiome,
+          kind: state.workshopKind,
+          difficulty: state.workshopDifficulty === 'all' ? 'all' : Number(state.workshopDifficulty),
+          search: state.workshopSearch,
+          page: nextPage,
+          pageSize,
+        });
+        if (
+          querySeq !== workshopQuerySeq ||
+          !grid.isConnected ||
+          host.isDisposed() ||
+          host.getActiveModal() !== 'library' ||
+          state.libraryTab !== 'workshop'
+        ) {
+          return;
+        }
+        state.workshopPage = nextPage;
+        const seen = new Set(state.workshopItems.map((it) => it.publishedFileId));
+        for (const it of nextPageItems) {
+          if (!seen.has(it.publishedFileId)) state.workshopItems.push(it);
+        }
+        state.workshopHasMore = nextPageItems.length >= pageSize;
+        renderCards(state.workshopItems);
+        syncLoadMore();
+      } catch {
+        if (moreBtn.isConnected) moreBtn.disabled = false;
+        host.setSavedToast('Failed to load more Workshop items.', 'warn');
       }
-      state.workshopHasMore = nextPageItems.length >= pageSize;
-      renderCards(state.workshopItems);
-      syncLoadMore();
     });
     loadMoreWrap.appendChild(moreBtn);
   };
 
-  const firstPage = await bridge.queryWorkshopItems({
-    sort: state.workshopSort,
-    biome: state.workshopBiome,
-    kind: state.workshopKind,
-    difficulty: state.workshopDifficulty === 'all' ? 'all' : Number(state.workshopDifficulty),
-    search: state.workshopSearch,
-    page: 1,
-    pageSize,
-  });
-  if (host.isDisposed() || host.getActiveModal() !== 'library' || state.libraryTab !== 'workshop') return;
+  let firstPage: SteamWorkshopItemSummary[];
+  try {
+    firstPage = await bridge.queryWorkshopItems({
+      sort: state.workshopSort,
+      biome: state.workshopBiome,
+      kind: state.workshopKind,
+      difficulty: state.workshopDifficulty === 'all' ? 'all' : Number(state.workshopDifficulty),
+      search: state.workshopSearch,
+      page: 1,
+      pageSize,
+    });
+  } catch {
+    if (querySeq === workshopQuerySeq && grid.isConnected) {
+      grid.innerHTML = `<div class="smw-empty-state"><p>Could not reach Steam Workshop right now.</p><p>Click <strong>Refresh</strong> to try again.</p></div>`;
+    }
+    return;
+  }
+  if (
+    querySeq !== workshopQuerySeq ||
+    !grid.isConnected ||
+    host.isDisposed() ||
+    host.getActiveModal() !== 'library' ||
+    state.libraryTab !== 'workshop'
+  ) {
+    return;
+  }
   state.workshopPage = 1;
   state.workshopItems = firstPage;
   state.workshopHasMore = firstPage.length >= pageSize;

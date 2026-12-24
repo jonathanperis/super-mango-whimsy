@@ -1186,7 +1186,9 @@ body,
 .smw-2d-overlay {
   top: 10px;
   left: 10px;
-  flex-wrap: nowrap;
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
+  row-gap: 3px;
   gap: 3px;
   padding: 3px 4px;
 }
@@ -1263,11 +1265,12 @@ body,
 /* Zero-reload Full-Screen Play Mode (expands existing WebGLRenderer canvas) */
 .smw-studio-shell.smw-fullscreen-play .smw-topbar,
 .smw-studio-shell.smw-fullscreen-play .smw-onboard-strip,
-.smw-studio-shell.smw-fullscreen-play .smw-lock-banner,
+.smw-studio-shell.smw-fullscreen-play .smw-creator-lock-banner,
 .smw-studio-shell.smw-fullscreen-play .smw-left-rail,
 .smw-studio-shell.smw-fullscreen-play .smw-right-rail,
 .smw-studio-shell.smw-fullscreen-play .smw-2d-pane,
-.smw-studio-shell.smw-fullscreen-play .smw-split-resizer,
+.smw-studio-shell.smw-fullscreen-play .smw-split-handle,
+.smw-studio-shell.smw-fullscreen-play .smw-minimap-bar,
 .smw-studio-shell.smw-fullscreen-play .smw-statusbar,
 .smw-studio-shell.smw-fullscreen-play .smw-3d-overlay,
 .smw-studio-shell.smw-fullscreen-play .smw-3d-preset-dock {
@@ -1279,13 +1282,17 @@ body,
   inset: 0 !important;
   width: 100vw !important;
   height: 100vh !important;
-  z-index: 90 !important;
+  z-index: 60 !important;
   border: 0 !important;
   border-radius: 0 !important;
 }
 
 .smw-studio-shell.smw-fullscreen-play .smw-playtest-hud {
-  z-index: 100;
+  z-index: 70;
+}
+
+.smw-studio-shell.smw-fullscreen-play .smw-pack-runner-banner {
+  top: 64px;
 }
 
 .smw-3d-status-pill {
@@ -1319,13 +1326,14 @@ body,
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  width: max-content;
   max-width: calc(100% - 16px);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: rgba(13, 19, 31, 0.9);
   backdrop-filter: blur(12px);
@@ -3072,6 +3080,10 @@ body,
 
 @media (max-width: 767px) {
   .smw-topbar {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+    overflow: visible;
     padding: 5px 8px;
     row-gap: 4px;
     column-gap: 4px;

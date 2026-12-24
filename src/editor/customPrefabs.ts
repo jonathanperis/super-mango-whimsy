@@ -11,7 +11,129 @@ import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData } from '../level/types';
 import { getPlatformBridge, type PlatformBridge } from '../platform/bridge';
 import { ARCHITECTURAL_PREFABS, ENTITY_CATALOG, type EntityKind } from './catalog';
+import { copyModalTextSafe } from './modals/modalShared';
 import { getEntityBoundsPx, getEntityData, type EditorStore, type EntityRef } from './state';
+
+let _customPrefabsRev = 0;
+
+export function getCustomPrefabsRevision(): number {
+  return _customPrefabsRev;
+}
+
+interface InlinePromptOpts {
+  title: string;
+  initialValue?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  maxLength?: number;
+  confirmLabel?: string;
+}
+
+function openInlinePrefabPrompt(opts: InlinePromptOpts): Promise<string | null> {
+  if (typeof document === 'undefined') return Promise.resolve(null);
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      backdrop.remove();
+      window.removeEventListener('keydown', onKey, true);
+      resolve(val);
+    };
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'smw-modal-backdrop';
+    backdrop.setAttribute('data-testid', 'custom-prefab-prompt');
+    backdrop.style.zIndex = '110';
+
+    const dialog = document.createElement('div');
+    dialog.className = 'smw-modal';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', opts.title);
+
+    const head = document.createElement('div');
+    head.className = 'smw-modal-header';
+    const h = document.createElement('h2');
+    h.textContent = opts.title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'smw-btn smw-btn-xs';
+    closeBtn.textContent = 'Cancel';
+    closeBtn.addEventListener('click', () => finish(null));
+    head.append(h, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'smw-modal-body';
+    const field = opts.multiline ? document.createElement('textarea') : document.createElement('input');
+    if (opts.multiline) {
+      (field as HTMLTextAreaElement).rows = 5;
+      field.className = 'smw-textarea smw-mono';
+    } else {
+      (field as HTMLInputElement).type = 'text';
+      field.className = 'smw-input';
+    }
+    if (opts.placeholder) field.placeholder = opts.placeholder;
+    if (opts.maxLength) field.maxLength = opts.maxLength;
+    field.value = opts.initialValue ?? '';
+    field.setAttribute('data-testid', 'custom-prefab-prompt-input');
+
+    const actionsRow = document.createElement('div');
+    actionsRow.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:10px;';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'smw-btn smw-btn-sm';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', () => finish(null));
+
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'smw-btn smw-btn-sm smw-btn-amber';
+    okBtn.textContent = opts.confirmLabel ?? 'Save';
+    okBtn.setAttribute('data-testid', 'custom-prefab-prompt-confirm');
+    okBtn.addEventListener('click', () => finish(field.value));
+
+    actionsRow.append(cancelBtn, okBtn);
+    body.append(field, actionsRow);
+    dialog.append(head, body);
+    backdrop.appendChild(dialog);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) finish(null);
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(null);
+      } else if (e.key === 'Enter' && !opts.multiline && document.activeElement === field) {
+        e.preventDefault();
+        finish(field.value);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    document.body.appendChild(backdrop);
+
+    const bridge = getPlatformBridge();
+    if (bridge.isDesktop) {
+      void bridge.getSteamEnvironment().then((env) => {
+        if (settled || !env?.isSteamDeck) return;
+        void bridge
+          .showGamepadTextInput({
+            description: opts.title,
+            existingText: field.value,
+            maxLength: opts.maxLength ?? (opts.multiline ? 8192 : 80),
+          })
+          .then((val) => {
+            if (!settled && typeof val === 'string') {
+              field.value = val;
+            }
+          });
+      });
+    }
+    field.focus();
+  });
+}
 
 export const CUSTOM_PREFABS_STORAGE_KEY = 'smw_custom_prefabs_v1';
 
@@ -308,6 +430,7 @@ export function saveCustomPrefabs(
 ): void {
   try {
     bridge.writeStorageSync(CUSTOM_PREFABS_STORAGE_KEY, JSON.stringify(list));
+    _customPrefabsRev += 1;
   } catch {
     // ignore storage quota errors
   }
@@ -453,15 +576,22 @@ export function renderCustomPrefabsSection(
   if (opts.locked) importBtn.disabled = true;
   importBtn.addEventListener('click', () => {
     opts.onUiClick?.();
-    const raw = window.prompt('Paste Custom Prefab JSON:');
-    if (!raw) return;
-    const imported = importCustomPrefabJson(raw);
-    if (imported) {
-      opts.onToast(`Imported "${imported.name}"`, 'ok');
-      opts.onRefresh();
-    } else {
-      opts.onToast('Invalid prefab JSON', 'warn');
-    }
+    void openInlinePrefabPrompt({
+      title: 'Import Custom Prefab JSON',
+      placeholder: '{"name":"My Stamp","items":[...]}',
+      multiline: true,
+      confirmLabel: 'Import',
+    }).then((raw) => {
+      if (!raw) return;
+      const imported = importCustomPrefabJson(raw);
+      if (imported) {
+        _customPrefabsRev += 1;
+        opts.onToast(`Imported "${imported.name}"`, 'ok');
+        opts.onRefresh();
+      } else {
+        opts.onToast('Invalid prefab JSON', 'warn');
+      }
+    });
   });
 
   bar.append(saveBtn, importBtn);
@@ -537,11 +667,19 @@ export function renderCustomPrefabsSection(
     renameBtn.textContent = 'Rename';
     renameBtn.addEventListener('click', () => {
       opts.onUiClick?.();
-      const next = window.prompt('Rename custom prefab:', cp.name);
-      if (next && next.trim()) {
-        renameCustomPrefab(cp.id, next);
-        opts.onRefresh();
-      }
+      void openInlinePrefabPrompt({
+        title: 'Rename Custom Prefab',
+        initialValue: cp.name,
+        placeholder: 'Prefab name',
+        maxLength: 60,
+        confirmLabel: 'Rename',
+      }).then((next) => {
+        if (next && next.trim()) {
+          renameCustomPrefab(cp.id, next);
+          _customPrefabsRev += 1;
+          opts.onRefresh();
+        }
+      });
     });
 
     const exportBtn = document.createElement('button');
@@ -551,10 +689,9 @@ export function renderCustomPrefabsSection(
     exportBtn.addEventListener('click', () => {
       opts.onUiClick?.();
       const json = exportCustomPrefabJson(cp);
-      if (navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(json).catch(() => {});
-      }
-      opts.onToast(`Copied "${cp.name}" JSON`, 'ok');
+      void copyModalTextSafe(json).then(() => {
+        opts.onToast(`Copied "${cp.name}" JSON`, 'ok');
+      });
     });
 
     const delBtn = document.createElement('button');

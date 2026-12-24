@@ -184,7 +184,7 @@ describe('/about/ page: content, copy and icon invariants', () => {
       expect(aboutHtml).toContain(s);
     }
     expect(aboutHtml).toContain('Kish&#333;tenketsu');
-    for (const s of ['5</strong><span>Phases', '5</strong><span>Moods', '37</strong><span>Studio Assets', '100%</strong><span>Client-Side']) {
+    for (const s of ['5</strong><span>Phases', '5</strong><span>Moods', '41</strong><span>Studio Assets', '100%</strong><span>Client-Side']) {
       expect(aboutHtml.replace(/data-[a-z]+="[^"]*"\s*/g, '').replace(/class="[^"]*"/g, '')).toContain(s);
     }
     for (const t of ['organic_earth', 'grass_turf', 'mossy_stone', 'carved_wood']) {
