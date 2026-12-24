@@ -17,7 +17,15 @@ import { SandboxEntities } from '../gameplay/entities/index';
 import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
-import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx, wx, wy } from '../level/coordinates';
+import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
+import {
+  Viewport3DGizmoManager,
+  raycastGameplayPlane,
+  snapLevelPx,
+  world3dToLevelPx,
+  type DirectEditHit,
+} from './viewport3dGizmos';
+export { raycastGameplayPlane, snapLevelPx, world3dToLevelPx, type DirectEditHit };
 import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
@@ -172,71 +180,6 @@ export interface PlaytestStatsPayload {
   pSwitchDurationSec?: number;
   clearConditionLabel?: string;
   clearConditionMet?: boolean;
-}
-
-export interface DirectEditHit {
-  rawX: number;
-  rawY: number;
-  x: number;
-  y: number;
-  x3: number;
-  y3: number;
-}
-
-const GAMEPLAY_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-const _raycaster = new THREE.Raycaster();
-const _rayNdc = new THREE.Vector2();
-const _rayOut = new THREE.Vector3();
-
-/** Convert Three.js diorama world `(x3, y3)` on `z = 0` back to 2D level pixel coordinates. */
-export function world3dToLevelPx(x3: number, y3: number, worldWPx: number): { x: number; y: number } {
-  const maxW = Math.max(GAME_W, Number.isFinite(worldWPx) ? worldWPx : GAME_W);
-  return {
-    x: clamp(x3 * TILE_SIZE, 0, maxW),
-    y: clamp(GAME_H - y3 * TILE_SIZE, 0, GAME_H),
-  };
-}
-
-/** Snap 2D level pixel coordinates to `gridSizePx` (when > 0) and clamp to editable world bounds. */
-export function snapLevelPx(
-  xPx: number,
-  yPx: number,
-  gridSizePx: number,
-  worldWPx: number,
-): { x: number; y: number } {
-  const maxW = Math.max(GAME_W, Number.isFinite(worldWPx) ? worldWPx : GAME_W);
-  const g = Number.isFinite(gridSizePx) && gridSizePx > 0 ? gridSizePx : 0;
-  const sx = g > 0 ? Math.round(xPx / g) * g : Math.round(xPx);
-  const sy = g > 0 ? Math.round(yPx / g) * g : Math.round(yPx);
-  return {
-    x: clamp(sx, 0, maxW),
-    y: clamp(sy, 16, FLOOR_Y),
-  };
-}
-
-/** Intersect NDC pointer coordinates with the `z = 0` gameplay plane and return snapped 2D + 3D coords. */
-export function raycastGameplayPlane(
-  ndcX: number,
-  ndcY: number,
-  camera: THREE.Camera,
-  worldWPx: number,
-  gridSizePx = 16,
-): DirectEditHit | null {
-  if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return null;
-  camera.updateMatrixWorld();
-  _rayNdc.set(ndcX, ndcY);
-  _raycaster.setFromCamera(_rayNdc, camera);
-  if (!_raycaster.ray.intersectPlane(GAMEPLAY_PLANE, _rayOut)) return null;
-  const raw = world3dToLevelPx(_rayOut.x, _rayOut.y, worldWPx);
-  const snapped = snapLevelPx(raw.x, raw.y, gridSizePx, worldWPx);
-  return {
-    rawX: Math.round(raw.x),
-    rawY: Math.round(raw.y),
-    x: snapped.x,
-    y: snapped.y,
-    x3: wx(snapped.x),
-    y3: wy(snapped.y),
-  };
 }
 
 export interface Viewport3DCallbacks {
@@ -512,10 +455,7 @@ export class StudioViewport3D {
   private _directDragPointerId = -1;
   private _spaceHeld = false;
   private _directHoverHit: DirectEditHit | null = null;
-  private _directReticleGroup: THREE.Group | null = null;
-  private _directReticleRingGeo: THREE.BufferGeometry | null = null;
-  private _directReticleDotGeo: THREE.BufferGeometry | null = null;
-  private _directReticleMat: THREE.MeshBasicMaterial | null = null;
+  private _gizmos: Viewport3DGizmoManager | null = null;
 
   // Playtest state, per-stage best clear tracker & ghost capture
   private _activeStageKey = computeStageBestClearKey(this._currentLevel);
@@ -754,17 +694,13 @@ export class StudioViewport3D {
 
   private _updateReticleVisual(hit: DirectEditHit | null, entityHit = false): void {
     this._directHoverHit = hit;
-    const grp = this._directReticleGroup;
-    const mat = this._directReticleMat;
-    if (!grp || !mat) return;
+    if (!this._gizmos) return;
     if (!hit || !this._directEditEnabled || this._isPlaying) {
-      grp.visible = false;
+      this._gizmos.hideReticle();
       this._markPreviewDirty();
       return;
     }
-    grp.visible = true;
-    grp.position.set(hit.x3, hit.y3, 0.08);
-    mat.color.setHex(entityHit ? 0x34d399 : 0xffd166);
+    this._gizmos.setReticle(hit, entityHit);
     this._markPreviewDirty();
   }
 
@@ -1035,30 +971,8 @@ export class StudioViewport3D {
       const player = this._createPlayer(scene, particles);
       this._player = player;
 
-      // Lightweight persistent 3D Direct Edit reticle on z = 0 (shares MeshBasicMaterial, 0 extra shader programs)
-      const reticleGroup = new THREE.Group();
-      reticleGroup.visible = false;
-      reticleGroup.renderOrder = 20;
-      const ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
-      const dotGeo = new THREE.CircleGeometry(0.08, 12);
-      const reticleMat = new THREE.MeshBasicMaterial({
-        color: 0xffd166,
-        transparent: true,
-        opacity: 0.92,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        depthTest: false,
-      });
-      const ringMesh = new THREE.Mesh(ringGeo, reticleMat);
-      const dotMesh = new THREE.Mesh(dotGeo, reticleMat);
-      ringMesh.frustumCulled = false;
-      dotMesh.frustumCulled = false;
-      reticleGroup.add(ringMesh, dotMesh);
-      scene.add(reticleGroup);
-      this._directReticleGroup = reticleGroup;
-      this._directReticleRingGeo = ringGeo;
-      this._directReticleDotGeo = dotGeo;
-      this._directReticleMat = reticleMat;
+      // Lightweight persistent 3D Direct Edit gizmo manager (shares MeshBasicMaterial, 0 extra shader programs)
+      this._gizmos = new Viewport3DGizmoManager(scene);
 
       this._capturePersistentSceneRoots();
       this._setStatus('loading', 'Preloading sculpted 3D clay cast...');
@@ -1578,8 +1492,8 @@ export class StudioViewport3D {
       if (this._diorama.scene.environment) texs.add(this._diorama.scene.environment);
       if (this._diorama.sunLight.shadow?.map?.texture) texs.add(this._diorama.sunLight.shadow.map.texture);
     }
-    if (this._directReticleGroup) {
-      protectTree(this._directReticleGroup);
+    if (this._gizmos) {
+      this._gizmos.collectProtectedResources(geos, mats);
     }
 
     return { geos, mats, texs, skeletons };
@@ -3103,13 +3017,8 @@ export class StudioViewport3D {
     }
 
     this._disposeCurrentLevelScene(true);
-    this._directReticleRingGeo?.dispose();
-    this._directReticleRingGeo = null;
-    this._directReticleDotGeo?.dispose();
-    this._directReticleDotGeo = null;
-    this._directReticleMat?.dispose();
-    this._directReticleMat = null;
-    this._directReticleGroup = null;
+    this._gizmos?.dispose();
+    this._gizmos = null;
     clearSharedHeroPropsAtlasCache(this._texLoader);
     this._inputCtrl?.dispose();
     this._inputCtrl = null;

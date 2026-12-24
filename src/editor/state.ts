@@ -448,6 +448,66 @@ export function listEntityRefs(level: LevelData): EntityRef[] {
   return refs;
 }
 
+let _uidCounter = 0;
+
+/** Generate a short, share-code-friendly unique entity ID. */
+export function generateEntityUid(prefix = 'e'): string {
+  _uidCounter = (_uidCounter + 1) >>> 0;
+  const ts = Date.now().toString(36).slice(-4);
+  const seq = _uidCounter.toString(36);
+  const rnd = Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
+  const safePrefix = /^[a-zA-Z0-9_-]{1,6}$/.test(prefix) ? prefix : 'e';
+  return `${safePrefix}_${ts}${seq}${rnd}`.slice(0, 24);
+}
+
+/** Read an entity's stable UID if assigned, or `null` for legacy/primitive refs (`floor_gap`). */
+export function getEntityUid(level: LevelData, ref: EntityRef): string | null {
+  if (!ref) return null;
+  if (ref.kind === 'player_start') return 'player_start';
+  if (ref.kind === 'floor_gap') return null;
+  const data = getEntityData(level, ref);
+  if (!data || typeof data !== 'object') return null;
+  const uid = (data as { uid?: unknown }).uid;
+  return typeof uid === 'string' && uid.trim().length >= 2 ? uid.trim() : null;
+}
+
+/** Lazily assign and return a stable UID for any object-backed entity reference. */
+export function ensureEntityUid(level: LevelData, ref: EntityRef): string | null {
+  if (!ref) return null;
+  if (ref.kind === 'player_start') return 'player_start';
+  if (ref.kind === 'floor_gap') return null;
+  const data = getEntityData(level, ref);
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as { uid?: string };
+  if (typeof obj.uid === 'string' && obj.uid.trim().length >= 2) {
+    return obj.uid.trim();
+  }
+  const existing = new Set<string>();
+  for (const r of listEntityRefs(level)) {
+    const u = getEntityUid(level, r);
+    if (u) existing.add(u);
+  }
+  let candidate = generateEntityUid(ref.kind.slice(0, 3));
+  while (existing.has(candidate)) {
+    candidate = generateEntityUid(ref.kind.slice(0, 3));
+  }
+  obj.uid = candidate;
+  return candidate;
+}
+
+/** Resolve a stable entity UID back to its current array-index `EntityRef` (survives inserts/deletes). */
+export function findEntityRefByUid(level: LevelData, uid: string): EntityRef | null {
+  const target = typeof uid === 'string' ? uid.trim() : '';
+  if (!target) return null;
+  if (target === 'player_start') return { kind: 'player_start', index: 0 };
+  for (const ref of listEntityRefs(level)) {
+    if (getEntityUid(level, ref) === target) {
+      return ref;
+    }
+  }
+  return null;
+}
+
 export function getEntityData(level: LevelData, ref: EntityRef): unknown | null {
   if (!ref) return null;
   switch (ref.kind) {
@@ -1240,6 +1300,11 @@ export class EditorStore {
   }
 
   private _pushUndoSnapshot(snapshot: string, nextLabel = 'Edit Course', prevMetaOverride?: InternalHistoryMeta): void {
+    if (this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1] === snapshot) {
+      this._currentMeta = this._makeHistoryMeta(nextLabel, this.level);
+      this.dirty = true;
+      return;
+    }
     this._syncHistoryMetaStacks();
     this.undoStack.push(snapshot);
     this._undoMeta.push(prevMetaOverride ? { ...prevMetaOverride } : { ...this._currentMeta });
@@ -1251,6 +1316,14 @@ export class EditorStore {
     this._redoMeta = [];
     this._currentMeta = this._makeHistoryMeta(nextLabel, this.level);
     this.dirty = true;
+  }
+
+  ensureEntityUid(ref: EntityRef): string | null {
+    return ensureEntityUid(this.level, ref);
+  }
+
+  findRefByUid(uid: string): EntityRef | null {
+    return findEntityRefByUid(this.level, uid);
   }
 
   private _mutate(fn: () => void, label = 'Edit Course'): void {

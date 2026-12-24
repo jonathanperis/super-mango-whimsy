@@ -6,6 +6,7 @@ import type { BiomeId, FluidKind, SurfaceMaterialId } from '../themes/registry';
 export type { BiomeId, FluidKind, SurfaceMaterialId };
 
 export interface ZoneData {
+  uid?: string;
   kind: 'water' | 'lava' | 'cloud_abyss' | 'wind' | 'ice_chasm' | 'starlight_nebula';
   x: number;
   y: number;
@@ -16,6 +17,7 @@ export interface ZoneData {
 }
 
 export interface PlacedPropData {
+  uid?: string;
   type: string;
   x: number;
   y: number;
@@ -36,6 +38,7 @@ export type LightingSelection = LightingPreset | 'auto';
 export type QualityTier = 'ultra' | 'high' | 'balanced';
 
 export interface RailData {
+  uid?: string;
   layout: 'RECT' | 'HORIZ' | 'VERT';
   x: number;
   y: number;
@@ -45,6 +48,7 @@ export interface RailData {
 }
 
 export interface PlatformData {
+  uid?: string;
   x: number;
   tile_height: number;
   tile_width: number;
@@ -55,6 +59,7 @@ export interface PlatformData {
 export type TriggerChannel = 0 | 1 | 2;
 
 export interface Point2D {
+  uid?: string;
   x: number;
   y: number;
 }
@@ -71,6 +76,7 @@ export type ClearConditionKind =
   | 'clear_all_enemies';
 
 export interface PSwitchData {
+  uid?: string;
   x: number;
   y: number;
   duration?: number;
@@ -88,18 +94,21 @@ export interface LevelAtmosphereOverrides {
 }
 
 export interface WonderCoinData {
+  uid?: string;
   x: number;
   y: number;
   id: number;
 }
 
 export interface WonderBudData {
+  uid?: string;
   x: number;
   y: number;
   reward: 'coins' | 'bounce' | 'sparkle';
 }
 
 export interface SecretStashData {
+  uid?: string;
   id: number;
   x: number;
   y: number;
@@ -107,6 +116,7 @@ export interface SecretStashData {
 }
 
 export interface SpiderData {
+  uid?: string;
   x: number;
   vx: number;
   patrol_x0: number;
@@ -115,6 +125,7 @@ export interface SpiderData {
 }
 
 export interface BirdData {
+  uid?: string;
   x: number;
   base_y: number;
   vx: number;
@@ -124,6 +135,7 @@ export interface BirdData {
 }
 
 export interface FishData {
+  uid?: string;
   x: number;
   vx: number;
   patrol_x0: number;
@@ -131,12 +143,14 @@ export interface FishData {
 }
 
 export interface AxeTrapData {
+  uid?: string;
   pillar_x: number;
   y: number;
   mode: 'PENDULUM' | 'SPIN';
 }
 
 export interface CircularSawData {
+  uid?: string;
   x: number;
   y: number;
   patrol_x0: number;
@@ -145,12 +159,14 @@ export interface CircularSawData {
 }
 
 export interface SpikeBlockData {
+  uid?: string;
   rail_index: number;
   t_offset: number;
   speed: number;
 }
 
 export interface FloatPlatformData {
+  uid?: string;
   mode: 'STATIC' | 'CRUMBLE' | 'RAIL' | 'WONDER_WAVE';
   x: number;
   y: number;
@@ -162,18 +178,21 @@ export interface FloatPlatformData {
 }
 
 export interface BridgeData {
+  uid?: string;
   x: number;
   y: number;
   brick_count: number;
 }
 
 export interface BouncepadData {
+  uid?: string;
   x: number;
   launch_vy: number;
   pad_type: 'GREEN' | 'WOOD' | 'RED';
 }
 
 export interface ClimbableData {
+  uid?: string;
   x: number;
   y: number;
   tile_count: number;
@@ -231,11 +250,11 @@ export interface LevelData {
   faster_fish: FishData[];
   axe_traps: AxeTrapData[];
   circular_saws: CircularSawData[];
-  spike_rows: Array<{ x: number; y: number; tile_count?: number }>;
-  spike_platforms: Array<{ x: number; y: number; tile_count?: number }>;
+  spike_rows: Array<{ uid?: string; x: number; y: number; tile_count?: number }>;
+  spike_platforms: Array<{ uid?: string; x: number; y: number; tile_count?: number }>;
   spike_blocks: SpikeBlockData[];
-  blue_flames: Array<{ x: number }>;
-  fire_flames: Array<{ x: number }>;
+  blue_flames: Array<{ uid?: string; x: number }>;
+  fire_flames: Array<{ uid?: string; x: number }>;
   float_platforms: FloatPlatformData[];
   bridges: BridgeData[];
   bouncepads_small: BouncepadData[];
@@ -244,7 +263,7 @@ export interface LevelData {
   vines: ClimbableData[];
   ladders: ClimbableData[];
   ropes: ClimbableData[];
-  checkpoints: Array<{ x: number; y?: number }>;
+  checkpoints: Array<{ uid?: string; x: number; y?: number }>;
   wonder_coins?: WonderCoinData[];
   wonder_buds?: WonderBudData[];
   wonder_flower?: Point2D | null;

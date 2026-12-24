@@ -39,7 +39,6 @@ import type {
   FishData,
   FloatPlatformData,
   LevelData,
-  LevelPhysicsOverrides,
   LightingPreset,
   PlatformData,
   Point2D,
@@ -53,13 +52,34 @@ import type {
 import { isTerracePlatform } from '../physics/physicsWorld';
 import {
   ARCHITECTURAL_PREFABS,
-  ENGINE_PHYSICS_DEFAULTS,
   ENTITY_CATALOG,
   LIGHTING_MOOD_META,
   evalRailPositionPx,
   type EntityKind,
   type Rect2D,
 } from './catalog';
+import { applyHandleDrag } from './canvas/dragTools';
+import {
+  RENDER_Z_ORDER,
+  getPatrolHandlesForEntity,
+  getResizeHandlesForEntity,
+  hitTestEntitiesInLevel,
+  hitTestHandlesForEntity,
+  type HandleDescriptor,
+  type HandleKind,
+} from './canvas/hitTest';
+import {
+  classifyGhostSegmentStyle,
+  drawBestClearGhostOverlay,
+  drawDeathHeatmapOverlay,
+  drawFloatingPill,
+  drawGapClearanceRulersOverlay,
+  drawGhostTrailOverlay,
+  drawPhysicsArcsOverlay,
+  drawValidationIssuesOverlay,
+  type GhostSegmentStyle,
+} from './canvas/overlays';
+export { classifyGhostSegmentStyle, type GhostSegmentStyle };
 import {
   EditorStore,
   getEntityBoundsPx,
@@ -92,61 +112,8 @@ export const MAX_ZOOM = 3.2;
 export const RULER_TOP_H = 20;
 export const RULER_LEFT_W = 26;
 
-export interface GhostSegmentStyle {
-  tier: 'slow' | 'brisk' | 'sprint' | 'wonder';
-  stroke: string;
-  dot: string;
-  glow: string;
-}
-
-/** Classifies a playtest ghost sample into its speed/wonder trail color tier. */
-export function classifyGhostSegmentStyle(
-  pt: Pick<GhostPoint, 'vx' | 'vy' | 'wonder'>,
-): GhostSegmentStyle {
-  if (pt.wonder) {
-    return {
-      tier: 'wonder',
-      stroke: '#E879F9',
-      dot: '#F5D0FE',
-      glow: 'rgba(232, 121, 249, 0.42)',
-    };
-  }
-  const speed = Math.hypot(Number(pt.vx) || 0, Number(pt.vy) || 0);
-  if (speed < 130) {
-    return {
-      tier: 'slow',
-      stroke: '#38BDF8',
-      dot: '#BAE6FD',
-      glow: 'rgba(56, 189, 248, 0.28)',
-    };
-  }
-  if (speed <= 225) {
-    return {
-      tier: 'brisk',
-      stroke: '#34D399',
-      dot: '#A7F3D0',
-      glow: 'rgba(52, 211, 153, 0.34)',
-    };
-  }
-  return {
-    tier: 'sprint',
-    stroke: '#FB923C',
-    dot: '#FDE68A',
-    glow: 'rgba(255, 185, 56, 0.45)',
-  };
-}
-
-// Exact engine jump physics constants matching src/gameplay/player.ts
+// Exact engine jump physics constants used by fish/spider motion simulation
 const GRAVITY = 800;
-const JUMP_VY = -325;
-const APEX_VY_THRESHOLD = 48;
-const APEX_GRAVITY_MULT = 0.88;
-const FALL_GRAVITY_MULT = 1.05;
-const MAX_FALL_SPEED = 560;
-const ROLL_JUMP_SPEED_MULT = 1.16;
-const WALL_JUMP_VX = 215;
-const WALL_JUMP_VY = -310;
-const WALL_JUMP_MIN_HEIGHT_PX = 66;
 
 // Enemy & hazard motion simulation constants matching src/gameplay/entities/*.ts
 const AXE_SWING_AMPLITUDE = 60;
@@ -161,67 +128,6 @@ const FBIRD_WAVE_FREQ = 0.025;
 const FISH_JUMP_VY = -430;
 const FFISH_JUMP_VY = -520;
 const JSPIDER_GRAVITY = 600;
-
-const RENDER_Z_ORDER: Record<EntityKind, number> = {
-  floor_gap: 1,
-  rail: 2,
-  platform_pillar: 3,
-  platform_terrace: 4,
-  bridge: 5,
-  vine: 6,
-  ladder: 6,
-  rope: 6,
-  float_platform: 7,
-  bouncepad_small: 8,
-  bouncepad_medium: 8,
-  bouncepad_high: 8,
-  checkpoint: 9,
-  blue_flame: 10,
-  fire_flame: 10,
-  spike_row: 11,
-  spike_platform: 11,
-  axe_trap: 12,
-  circular_saw: 13,
-  spike_block: 14,
-  spider: 15,
-  jumping_spider: 15,
-  bird: 16,
-  faster_bird: 16,
-  fish: 16,
-  faster_fish: 16,
-  coin: 17,
-  star_yellow: 18,
-  star_green: 18,
-  star_red: 18,
-  secret_stash: 19,
-  wonder_bud: 20,
-  wonder_coin: 21,
-  wonder_flower: 22,
-  wonder_seed: 22,
-  key: 21,
-  p_switch: 20,
-  player_start: 23,
-  last_star: 24,
-};
-
-type HandleKind =
-  | 'resize_e'
-  | 'resize_w'
-  | 'resize_n'
-  | 'resize_s'
-  | 'resize_ne'
-  | 'resize_nw'
-  | 'resize_se'
-  | 'resize_sw'
-  | 'patrol_0'
-  | 'patrol_1';
-
-interface HandleDescriptor {
-  kind: HandleKind;
-  x: number;
-  y: number;
-  cursor: string;
-}
 
 interface SmartGuideLine {
   axis: 'x' | 'y';
@@ -350,194 +256,6 @@ function evalSimRailPositionPx(
   return evalRailPositionPx(rail, pos);
 }
 
-function resolveEffectivePhysics(level: LevelData): Required<LevelPhysicsOverrides> {
-  const out = { ...ENGINE_PHYSICS_DEFAULTS };
-  const raw = level.physics || {};
-  for (const key of Object.keys(ENGINE_PHYSICS_DEFAULTS) as Array<keyof LevelPhysicsOverrides>) {
-    const v = Number(raw[key]);
-    if (Number.isFinite(v) && v >= 0) {
-      out[key] = v;
-    }
-  }
-  return out;
-}
-
-interface TrajectoryResult {
-  points: Point2D[];
-  apex: Point2D;
-  landing: Point2D;
-  maxRisePx: number;
-  reachPx: number;
-}
-
-interface TrajectorySimOptions {
-  rollCarryMinSpeed?: number;
-  airFriction?: number;
-}
-
-function computeJumpTrajectory(
-  startX: number,
-  startY: number,
-  vx: number,
-  initVy: number,
-  floorStopY: number,
-  opts?: TrajectorySimOptions,
-): TrajectoryResult {
-  const dt = 1 / 60;
-  let x = startX;
-  let y = startY;
-  let curVx = vx;
-  let vy = initVy;
-  let minY = startY;
-  let apex: Point2D = { x: startX, y: startY };
-  const points: Point2D[] = [{ x, y }];
-
-  for (let step = 0; step < 140; step++) {
-    let effG = GRAVITY;
-    if (Math.abs(vy) < APEX_VY_THRESHOLD) {
-      effG = GRAVITY * APEX_GRAVITY_MULT;
-    } else if (vy > APEX_VY_THRESHOLD) {
-      effG = GRAVITY * FALL_GRAVITY_MULT;
-    }
-    vy = Math.min(MAX_FALL_SPEED, vy + effG * dt);
-
-    if (opts?.rollCarryMinSpeed !== undefined && opts.airFriction !== undefined) {
-      const sign = Math.sign(curVx);
-      const drag = opts.airFriction * 0.22 * dt;
-      curVx = sign * Math.max(opts.rollCarryMinSpeed, Math.abs(curVx) - drag);
-    }
-
-    const prevX = x;
-    const prevY = y;
-    x += curVx * dt;
-    y += vy * dt;
-
-    if (y < minY) {
-      minY = y;
-      apex = { x, y };
-    }
-
-    if (y >= floorStopY && vy > 0 && step > 4) {
-      const frac = clamp((floorStopY - prevY) / Math.max(1e-6, y - prevY), 0, 1);
-      const landPt: Point2D = { x: prevX + (x - prevX) * frac, y: floorStopY };
-      points.push(landPt);
-      return {
-        points,
-        apex,
-        landing: landPt,
-        maxRisePx: Math.max(0, Math.round(startY - minY)),
-        reachPx: Math.round(Math.abs(landPt.x - startX)),
-      };
-    }
-
-    points.push({ x, y });
-    if (y > GAME_H + 24) break;
-  }
-
-  const last = points[points.length - 1];
-  return {
-    points,
-    apex,
-    landing: last,
-    maxRisePx: Math.max(0, Math.round(startY - minY)),
-    reachPx: Math.round(Math.abs(last.x - startX)),
-  };
-}
-
-function measureArcReachAtY(arc: TrajectoryResult, startY: number, targetY: number): number {
-  const minY = startY - arc.maxRisePx;
-  if (targetY < minY - 4) return 0;
-  const clampedTarget = Math.max(minY, targetY);
-  let apexIdx = 0;
-  for (let i = 1; i < arc.points.length; i++) {
-    if (arc.points[i].y < arc.points[apexIdx].y) apexIdx = i;
-  }
-  for (let i = Math.max(1, apexIdx); i < arc.points.length; i++) {
-    const a = arc.points[i - 1];
-    const b = arc.points[i];
-    if (a.y <= clampedTarget && b.y >= clampedTarget) {
-      const frac = clamp((clampedTarget - a.y) / Math.max(1e-6, b.y - a.y), 0, 1);
-      return Math.abs(a.x + (b.x - a.x) * frac - arc.points[0].x);
-    }
-  }
-  return 0;
-}
-
-type GapReachTier = 'emerald' | 'amber' | 'rose';
-
-function evaluateGapClearance(
-  phys: Required<LevelPhysicsOverrides>,
-  gapPx: number,
-  yA: number,
-  yB: number,
-): { tier: GapReachTier; sprintReach: number; rollReach: number } {
-  const lowerY = Math.max(yA, yB);
-  const higherY = Math.min(yA, yB);
-  const sprintArc = computeJumpTrajectory(0, lowerY, phys.run_max_speed, JUMP_VY, GAME_H + 24);
-  const rollArc = computeJumpTrajectory(
-    0,
-    lowerY,
-    phys.run_max_speed * ROLL_JUMP_SPEED_MULT,
-    JUMP_VY,
-    GAME_H + 24,
-    { rollCarryMinSpeed: phys.run_max_speed, airFriction: phys.air_friction },
-  );
-  const sprintReach = measureArcReachAtY(sprintArc, lowerY, higherY);
-  const rollReach = measureArcReachAtY(rollArc, lowerY, higherY);
-
-  if (sprintReach <= 0 && rollReach <= 0) {
-    return { tier: 'rose', sprintReach: 0, rollReach: 0 };
-  }
-  if (gapPx <= sprintReach * 0.9) {
-    return { tier: 'emerald', sprintReach, rollReach };
-  }
-  if (gapPx <= rollReach) {
-    return { tier: 'amber', sprintReach, rollReach };
-  }
-  return { tier: 'rose', sprintReach, rollReach };
-}
-
-interface MergedFloorGap {
-  x0: number;
-  x1: number;
-  indices: number[];
-}
-
-function getMergedFloorGapIntervals(gaps: number[] | undefined, worldW: number): MergedFloorGap[] {
-  if (!Array.isArray(gaps) || gaps.length === 0) return [];
-  const items = gaps
-    .map((gx, idx) => ({ gx: Number(gx), idx }))
-    .filter((item) => Number.isFinite(item.gx))
-    .map((item) => ({
-      x0: clamp(item.gx, 0, worldW),
-      x1: clamp(item.gx + FLOOR_GAP_W, 0, worldW),
-      idx: item.idx,
-    }))
-    .filter((item) => item.x1 > item.x0)
-    .sort((a, b) => a.x0 - b.x0);
-
-  const merged: MergedFloorGap[] = [];
-  for (const item of items) {
-    const prev = merged[merged.length - 1];
-    if (prev && item.x0 <= prev.x1 + 1) {
-      prev.x1 = Math.max(prev.x1, item.x1);
-      prev.indices.push(item.idx);
-    } else {
-      merged.push({ x0: item.x0, x1: item.x1, indices: [item.idx] });
-    }
-  }
-  return merged;
-}
-
-function isPlatformSurfaceKind(kind: EntityKind): boolean {
-  return (
-    kind === 'platform_terrace' ||
-    kind === 'platform_pillar' ||
-    kind === 'bridge' ||
-    kind === 'float_platform'
-  );
-}
-
 function mergeFloorGaps(gaps: number[] | undefined, worldW: number): Array<{ x0: number; x1: number; rawX: number }> {
   if (!Array.isArray(gaps) || gaps.length === 0) return [];
   const list = gaps
@@ -631,106 +349,6 @@ function drawStarPolygon(
 
 function sameRef(a: EntityRef | null | undefined, b: EntityRef | null | undefined): boolean {
   return Boolean(a && b && a.kind === b.kind && a.index === b.index);
-}
-
-function getResizeHandlesForEntity(level: LevelData, ref: EntityRef): HandleDescriptor[] {
-  const spec = ENTITY_CATALOG[ref.kind];
-  if (!spec || !spec.resizeMode || spec.resizeMode === 'none') return [];
-  const data = getEntityData(level, ref) as Record<string, unknown> | null;
-  const b = getEntityBoundsPx(level, ref);
-  if (!data || !b) return [];
-
-  if (spec.resizeMode === 'platform') {
-    return [
-      { kind: 'resize_w', x: b.x, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_n', x: b.x + b.w * 0.5, y: b.y, cursor: 'ns-resize' },
-      { kind: 'resize_nw', x: b.x, y: b.y, cursor: 'nwse-resize' },
-      { kind: 'resize_ne', x: b.x + b.w, y: b.y, cursor: 'nesw-resize' },
-    ];
-  }
-
-  if (spec.resizeMode === 'brick_count') {
-    return [
-      { kind: 'resize_w', x: b.x, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-    ];
-  }
-
-  if (spec.resizeMode === 'tile_count') {
-    if (ref.kind === 'vine' || ref.kind === 'ladder' || ref.kind === 'rope') {
-      return [
-        { kind: 'resize_n', x: b.x + b.w * 0.5, y: b.y, cursor: 'ns-resize' },
-        { kind: 'resize_s', x: b.x + b.w * 0.5, y: b.y + b.h, cursor: 'ns-resize' },
-      ];
-    }
-    if (ref.kind === 'float_platform' && String(data.mode || '').toUpperCase() === 'RAIL') {
-      return [{ kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' }];
-    }
-    return [
-      { kind: 'resize_w', x: b.x, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-    ];
-  }
-
-  if (spec.resizeMode === 'rail') {
-    const layout = String(data.layout || 'HORIZ').toUpperCase();
-    if (layout === 'HORIZ') {
-      return [
-        { kind: 'resize_w', x: b.x, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-        { kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      ];
-    }
-    if (layout === 'VERT') {
-      return [
-        { kind: 'resize_n', x: b.x + b.w * 0.5, y: b.y, cursor: 'ns-resize' },
-        { kind: 'resize_s', x: b.x + b.w * 0.5, y: b.y + b.h, cursor: 'ns-resize' },
-      ];
-    }
-    return [
-      { kind: 'resize_w', x: b.x, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_e', x: b.x + b.w, y: b.y + b.h * 0.5, cursor: 'ew-resize' },
-      { kind: 'resize_n', x: b.x + b.w * 0.5, y: b.y, cursor: 'ns-resize' },
-      { kind: 'resize_s', x: b.x + b.w * 0.5, y: b.y + b.h, cursor: 'ns-resize' },
-      { kind: 'resize_nw', x: b.x, y: b.y, cursor: 'nwse-resize' },
-      { kind: 'resize_ne', x: b.x + b.w, y: b.y, cursor: 'nesw-resize' },
-      { kind: 'resize_sw', x: b.x, y: b.y + b.h, cursor: 'nesw-resize' },
-      { kind: 'resize_se', x: b.x + b.w, y: b.y + b.h, cursor: 'nwse-resize' },
-    ];
-  }
-
-  return [];
-}
-
-function getPatrolHandlesForEntity(level: LevelData, ref: EntityRef): HandleDescriptor[] {
-  const spec = ENTITY_CATALOG[ref.kind];
-  if (!spec?.hasPatrol) return [];
-  const raw = getEntityData(level, ref) as Partial<SpiderData & BirdData & FishData & CircularSawData> | null;
-  const b = getEntityBoundsPx(level, ref);
-  if (!raw || !b) return [];
-
-  const p0 = Number(raw.patrol_x0 ?? b.x);
-  const p1 = Number(raw.patrol_x1 ?? b.x + b.w);
-
-  if (ref.kind === 'circular_saw') {
-    const midY = b.y + b.h * 0.5;
-    return [
-      { kind: 'patrol_0', x: p0, y: midY, cursor: 'ew-resize' },
-      { kind: 'patrol_1', x: p1 + 32, y: midY, cursor: 'ew-resize' },
-    ];
-  }
-  if (ref.kind === 'fish' || ref.kind === 'faster_fish') {
-    const midY = fishSwimY();
-    return [
-      { kind: 'patrol_0', x: p0 - 10, y: midY, cursor: 'ew-resize' },
-      { kind: 'patrol_1', x: p1 + 10, y: midY, cursor: 'ew-resize' },
-    ];
-  }
-  const midY = ref.kind === 'bird' || ref.kind === 'faster_bird' ? Number(raw.base_y ?? b.y) + 7 : b.y + b.h * 0.5;
-  return [
-    { kind: 'patrol_0', x: p0, y: midY, cursor: 'ew-resize' },
-    { kind: 'patrol_1', x: p1, y: midY, cursor: 'ew-resize' },
-  ];
 }
 
 export class BlueprintCanvas {
@@ -1335,50 +953,30 @@ export class BlueprintCanvas {
     includeLocked = false,
     isTouch = false,
   ): EntityRef | null {
-    const level = this.store.level;
-    const refs = listEntityRefs(level);
-    const pad = isTouch ? clamp(10 / this._zoom, 4, 18) : clamp(5 / this._zoom, 2, 12);
-
-    // Highest priority first (reverse Z order)
-    refs.sort((a, b) => (RENDER_Z_ORDER[b.kind] ?? 10) - (RENDER_Z_ORDER[a.kind] ?? 10));
-
-    for (const ref of refs) {
-      const layer = getEntityLayer(ref.kind);
-      if (this.store.layerVisible[layer] === false) continue;
-      if (!includeLocked && this.store.layerLocked[layer]) continue;
-
-      const b = getEntityBoundsPx(level, ref);
-      if (!b) continue;
-      const smallBonus = b.w <= 28 || b.h <= 28 ? pad : Math.min(pad, isTouch ? 8 : 4);
-      if (
-        worldX >= b.x - smallBonus &&
-        worldX <= b.x + b.w + smallBonus &&
-        worldY >= b.y - smallBonus &&
-        worldY <= b.y + b.h + smallBonus
-      ) {
-        return ref;
-      }
-    }
-    return null;
+    return hitTestEntitiesInLevel(
+      this.store.level,
+      this.store.layerVisible,
+      this.store.layerLocked,
+      worldX,
+      worldY,
+      this._zoom,
+      includeLocked,
+      isTouch,
+    );
   }
 
   private _hitTestActiveHandles(worldX: number, worldY: number, isTouch = false): HandleDescriptor | null {
     if (this.store.tool !== 'select' || this.store.selection.length !== 1) return null;
-    const ref = this.store.selection[0];
-    if (this.store.layerLocked[getEntityLayer(ref.kind)]) return null;
-    if (this.store.layerVisible[getEntityLayer(ref.kind)] === false) return null;
-
-    const r = isTouch ? Math.max(10, 14 / this._zoom) : Math.max(6, 9 / this._zoom);
-    const handles = [
-      ...getResizeHandlesForEntity(this.store.level, ref),
-      ...getPatrolHandlesForEntity(this.store.level, ref),
-    ];
-    for (const h of handles) {
-      if (Math.abs(worldX - h.x) <= r && Math.abs(worldY - h.y) <= r) {
-        return h;
-      }
-    }
-    return null;
+    return hitTestHandlesForEntity(
+      this.store.level,
+      this.store.selection[0],
+      this.store.layerVisible,
+      this.store.layerLocked,
+      worldX,
+      worldY,
+      this._zoom,
+      isTouch,
+    );
   }
 
   private _getLocalPoint(clientX: number, clientY: number): Point2D {
@@ -2088,161 +1686,7 @@ export class BlueprintCanvas {
     world: Point2D,
     altKey: boolean,
   ): void {
-    const { ref, handle, initialBounds, initialData } = drag;
-    const spec = ENTITY_CATALOG[ref.kind];
-
-    if (handle === 'patrol_0' || handle === 'patrol_1') {
-      const oldP0 = Number(initialData.patrol_x0 ?? initialBounds.x);
-      const oldP1 = Number(initialData.patrol_x1 ?? initialBounds.x + initialBounds.w);
-      const sawRightOffset = ref.kind === 'circular_saw' ? 32 : 0;
-      const targetRaw =
-        handle === 'patrol_0'
-          ? this._snapCoord(world.x, altKey)
-          : this._snapCoord(world.x - sawRightOffset, altKey);
-
-      if (handle === 'patrol_0') {
-        const nextP0 = clamp(targetRaw, 0, Math.max(0, oldP1 - 16));
-        this.store.updateEntity(ref, { patrol_x0: nextP0 });
-        drag.badgeText = `Patrol [${nextP0} .. ${oldP1}] (${oldP1 - nextP0}px)`;
-      } else {
-        const nextP1 = Math.max(oldP0 + 16, targetRaw);
-        this.store.updateEntity(ref, { patrol_x1: nextP1 });
-        drag.badgeText = `Patrol [${oldP0} .. ${nextP1}] (${nextP1 - oldP0}px)`;
-      }
-      return;
-    }
-
-    if (spec.resizeMode === 'platform') {
-      const initX = Number(initialData.x ?? initialBounds.x);
-      const initW = Math.max(1, Math.floor(Number(initialData.tile_width ?? 1)));
-      const initH = Math.max(1, Math.floor(Number(initialData.tile_height ?? 1)));
-      const rightEdge = initX + initW * TILE_SIZE;
-
-      let nextX = initX;
-      let nextW = initW;
-      let nextH = initH;
-
-      if (handle === 'resize_e' || handle === 'resize_ne') {
-        nextW = clamp(Math.round((world.x - initX) / TILE_SIZE), 1, 20);
-      }
-      if (handle === 'resize_w' || handle === 'resize_nw') {
-        const wTiles = clamp(Math.round((rightEdge - world.x) / TILE_SIZE), 1, 20);
-        const candX = rightEdge - wTiles * TILE_SIZE;
-        if (candX >= 0) {
-          nextW = wTiles;
-          nextX = candX;
-        } else {
-          nextX = 0;
-          nextW = clamp(Math.round(rightEdge / TILE_SIZE), 1, 20);
-        }
-      }
-      if (handle === 'resize_n' || handle === 'resize_ne' || handle === 'resize_nw') {
-        nextH = clamp(Math.round((FLOOR_Y + 16 - world.y) / TILE_SIZE), 1, 5);
-      }
-
-      const nextRef = this.store.resizeEntity(ref, {
-        x: nextX,
-        tile_width: nextW,
-        tile_height: nextH,
-      });
-      if (nextRef) drag.ref = nextRef;
-      drag.badgeText = `${nextW}x${nextH} Tiles (${nextW * TILE_SIZE}px)`;
-      return;
-    }
-
-    if (spec.resizeMode === 'brick_count') {
-      const initX = Number(initialData.x ?? initialBounds.x);
-      const initCount = Math.max(2, Math.floor(Number(initialData.brick_count ?? 6)));
-      const rightEdge = initX + initCount * BRIDGE_TILE_W;
-
-      let nextX = initX;
-      let nextCount = initCount;
-      if (handle === 'resize_e') {
-        nextCount = clamp(Math.round((world.x - initX) / BRIDGE_TILE_W), 2, 24);
-      } else if (handle === 'resize_w') {
-        nextCount = clamp(Math.round((rightEdge - world.x) / BRIDGE_TILE_W), 2, 24);
-        nextX = Math.max(0, rightEdge - nextCount * BRIDGE_TILE_W);
-      }
-      this.store.resizeEntity(ref, { x: nextX, brick_count: nextCount });
-      drag.badgeText = `${nextCount} Planks (${nextCount * BRIDGE_TILE_W}px)`;
-      return;
-    }
-
-    if (spec.resizeMode === 'tile_count') {
-      if (ref.kind === 'vine' || ref.kind === 'ladder' || ref.kind === 'rope') {
-        const step = ref.kind === 'vine' ? VINE_STEP : ref.kind === 'ladder' ? LADDER_STEP : ROPE_STEP;
-        const baseH = ref.kind === 'vine' ? VINE_H : ref.kind === 'ladder' ? LADDER_H : ROPE_H;
-        const initY = Number(initialData.y ?? initialBounds.y);
-        const initCount = Math.max(1, Math.floor(Number(initialData.tile_count ?? 3)));
-        const bottomY = initY + (initCount - 1) * step + baseH;
-
-        let nextY = initY;
-        let nextCount = initCount;
-        if (handle === 'resize_s') {
-          nextCount = clamp(Math.round((world.y - initY - baseH) / step) + 1, 1, 24);
-        } else if (handle === 'resize_n') {
-          nextCount = clamp(Math.round((bottomY - world.y - baseH) / step) + 1, 1, 24);
-          nextY = clamp(Math.round(bottomY - ((nextCount - 1) * step + baseH)), 16, FLOOR_Y - baseH);
-        }
-        this.store.resizeEntity(ref, { y: nextY, tile_count: nextCount });
-        drag.badgeText = `${nextCount} Segs`;
-        return;
-      }
-
-      const pieceW = ref.kind === 'float_platform' ? FLOAT_PLATFORM_PIECE_W : SPIKE_TILE_W;
-      const minCount = ref.kind === 'float_platform' || ref.kind === 'spike_platform' ? 2 : 1;
-      const initX = Number(initialData.x ?? initialBounds.x);
-      const initCount = Math.max(minCount, Math.floor(Number(initialData.tile_count ?? minCount)));
-      const rightEdge = initialBounds.x + initCount * pieceW;
-
-      let nextX = initX;
-      let nextCount = initCount;
-      if (handle === 'resize_e') {
-        nextCount = clamp(Math.round((world.x - initialBounds.x) / pieceW), minCount, 24);
-      } else if (handle === 'resize_w') {
-        nextCount = clamp(Math.round((rightEdge - world.x) / pieceW), minCount, 24);
-        nextX = Math.max(0, rightEdge - nextCount * pieceW);
-      }
-      const patch: Record<string, unknown> = { tile_count: nextCount };
-      if (handle === 'resize_w') patch.x = nextX;
-      this.store.resizeEntity(ref, patch);
-      drag.badgeText = `${nextCount} Tiles (${nextCount * pieceW}px)`;
-      return;
-    }
-
-    if (spec.resizeMode === 'rail') {
-      const layout = String(initialData.layout || 'HORIZ').toUpperCase();
-      const initX = Number(initialData.x ?? initialBounds.x);
-      const initY = Number(initialData.y ?? initialBounds.y);
-      const initW = layout === 'VERT' ? 1 : Math.max(2, Math.floor(Number(initialData.w ?? 2)));
-      const initH = layout === 'HORIZ' ? 1 : Math.max(2, Math.floor(Number(initialData.h ?? 2)));
-      const rightEdge = initX + initW * RAIL_TILE_W;
-      const bottomEdge = initY + initH * RAIL_TILE_H;
-
-      let nextX = initX;
-      let nextY = initY;
-      let nextW = initW;
-      let nextH = initH;
-
-      if (handle === 'resize_e' || handle === 'resize_ne' || handle === 'resize_se') {
-        nextW = clamp(Math.round((world.x - initX) / RAIL_TILE_W), 2, 32);
-      }
-      if (handle === 'resize_w' || handle === 'resize_nw' || handle === 'resize_sw') {
-        nextW = clamp(Math.round((rightEdge - world.x) / RAIL_TILE_W), 2, 32);
-        nextX = Math.max(0, rightEdge - nextW * RAIL_TILE_W);
-      }
-      if (handle === 'resize_s' || handle === 'resize_se' || handle === 'resize_sw') {
-        nextH = clamp(Math.round((world.y - initY) / RAIL_TILE_H), 2, 20);
-      }
-      if (handle === 'resize_n' || handle === 'resize_ne' || handle === 'resize_nw') {
-        nextH = clamp(Math.round((bottomEdge - world.y) / RAIL_TILE_H), 2, 20);
-        nextY = clamp(bottomEdge - nextH * RAIL_TILE_H, 16, FLOOR_Y - 32);
-      }
-
-      this.store.resizeEntity(ref, { x: nextX, y: nextY, w: nextW, h: nextH });
-      drag.badgeText =
-        layout === 'HORIZ' ? `Rail ${nextW}w` : layout === 'VERT' ? `Rail ${nextH}h` : `Rail ${nextW}x${nextH}`;
-    }
+    applyHandleDrag(this.store, drag, world, altKey, (val, alt) => this._snapCoord(val, alt));
   }
 
   private _computeSmartGuides(
@@ -4531,321 +3975,7 @@ export class BlueprintCanvas {
   // -------------------------------------------------------------------------
 
   private _drawPhysicsArcs(ctx: CanvasRenderingContext2D, level: LevelData, zoom: number): void {
-    const phys = resolveEffectivePhysics(level);
-    const lw = clamp(1.6 / Math.min(zoom, 1.4), 1, 2.2);
-    const placedPills: Rect2D[] = [];
-
-    type TrajectoryLabelSpec =
-      | string
-      | { text: string; t?: number; dx?: number; dy?: number; dir?: 1 | -1 };
-
-    const resolvePillPos = (
-      prefX: number,
-      prefY: number,
-      pillW: number,
-      pillH: number,
-      dir: 1 | -1,
-    ): { x: number; y: number } => {
-      const pad = 4;
-      const minY = 10 + pillH * 0.5;
-      const maxY = GAME_H - 12 - pillH * 0.5;
-      const toRect = (cx: number, cy: number): Rect2D => ({
-        x: cx - pillW * 0.5,
-        y: cy - pillH * 0.5,
-        w: pillW,
-        h: pillH,
-      });
-      const overlapsPlaced = (r: Rect2D): boolean =>
-        placedPills.some(
-          (p) =>
-            r.x - pad < p.x + p.w &&
-            r.x + r.w + pad > p.x &&
-            r.y - pad < p.y + p.h &&
-            r.y + r.h + pad > p.y,
-        );
-
-      const candidates: Array<[number, number]> = [
-        [0, 0],
-        [0, -16],
-        [0, 16],
-        [dir * 26, -14],
-        [dir * -26, -14],
-        [0, -32],
-        [0, 32],
-        [dir * 52, 0],
-        [dir * -52, 0],
-        [dir * 38, -28],
-        [dir * 38, 28],
-        [0, -48],
-        [0, 48],
-      ];
-
-      for (const [ox, oy] of candidates) {
-        const cx = prefX + ox;
-        const cy = clamp(prefY + oy, minY, maxY);
-        const rect = toRect(cx, cy);
-        if (!overlapsPlaced(rect)) {
-          placedPills.push(rect);
-          return { x: cx, y: cy };
-        }
-      }
-
-      for (let step = 1; step <= 14; step++) {
-        const cx = prefX + dir * step * 16;
-        const cy = clamp(prefY - step * (pillH + pad), minY, maxY);
-        const rect = toRect(cx, cy);
-        if (!overlapsPlaced(rect)) {
-          placedPills.push(rect);
-          return { x: cx, y: cy };
-        }
-      }
-
-      const fallbackCy = clamp(prefY, minY, maxY);
-      placedPills.push(toRect(prefX, fallbackCy));
-      return { x: prefX, y: fallbackCy };
-    };
-
-    const drawLandingDiamond = (pt: Point2D, color: string) => {
-      ctx.save();
-      ctx.translate(pt.x, pt.y);
-      ctx.rotate(Math.PI * 0.25);
-      const d = 4.4;
-      ctx.fillStyle = color;
-      ctx.fillRect(-d * 0.5, -d * 0.5, d, d);
-      ctx.strokeStyle = '#0B1320';
-      ctx.lineWidth = 1.1;
-      ctx.strokeRect(-d * 0.5, -d * 0.5, d, d);
-      ctx.restore();
-    };
-
-    const drawTrajectory = (
-      arc: TrajectoryResult,
-      color: string,
-      dashPattern: number[],
-      label?: TrajectoryLabelSpec,
-      showLanding = true,
-    ) => {
-      const pts = arc.points;
-      if (pts.length < 2) return;
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lw;
-      if (dashPattern.length > 0) {
-        ctx.setLineDash(dashPattern);
-        if (dashPattern[0] <= 2.5) {
-          ctx.lineCap = 'round';
-        }
-      }
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i].x, pts[i].y);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.lineCap = 'butt';
-
-      // Apex marker dot
-      ctx.beginPath();
-      ctx.arc(arc.apex.x, arc.apex.y, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-
-      // Landing diamond marker
-      if (showLanding) {
-        drawLandingDiamond(arc.landing, color);
-      }
-
-      if (label) {
-        const spec = typeof label === 'string' ? { text: label } : label;
-        const anchor =
-          typeof spec.t === 'number'
-            ? pts[clamp(Math.round((pts.length - 1) * spec.t), 0, pts.length - 1)]
-            : arc.apex;
-        const prefX = anchor.x + (spec.dx ?? 0);
-        const prefY = anchor.y + (spec.dy ?? -12);
-        const dir: 1 | -1 = spec.dir ?? (pts[pts.length - 1].x >= pts[0].x ? 1 : -1);
-
-        ctx.font = '700 8px system-ui, -apple-system, sans-serif';
-        const pillW = Math.ceil(ctx.measureText(spec.text).width) + 8;
-        const pillH = 12;
-        const pos = resolvePillPos(prefX, prefY, pillW, pillH, dir);
-
-        if (Math.hypot(pos.x - anchor.x, pos.y - anchor.y) > 20) {
-          ctx.save();
-          ctx.strokeStyle = color;
-          ctx.globalAlpha *= 0.45;
-          ctx.lineWidth = 0.85;
-          ctx.beginPath();
-          ctx.moveTo(anchor.x, anchor.y);
-          ctx.lineTo(pos.x, pos.y);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        drawRoundedRectPath(ctx, pos.x - pillW * 0.5, pos.y - pillH * 0.5, pillW, pillH, 3);
-        ctx.fillStyle = 'rgba(13, 19, 31, 0.90)';
-        ctx.fill();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
-
-        ctx.fillStyle = '#F8FAFC';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(spec.text, pos.x, pos.y + 0.5);
-      }
-      ctx.restore();
-    };
-
-    const drawLipEnvelope = (
-      lipX: number,
-      lipY: number,
-      dir: 1 | -1,
-      includeRoll: boolean,
-      alphaScale: number,
-    ) => {
-      const walkArc = computeJumpTrajectory(lipX, lipY, dir * phys.walk_max_speed, JUMP_VY, FLOOR_Y);
-      const runArc = computeJumpTrajectory(lipX, lipY, dir * phys.run_max_speed, JUMP_VY, FLOOR_Y);
-      drawTrajectory(walkArc, `rgba(62, 240, 255, ${(0.82 * alphaScale).toFixed(2)})`, [], {
-        text: `Walk ${walkArc.reachPx}px`,
-        t: 0.34,
-        dx: dir * -8,
-        dy: -10,
-        dir,
-      });
-      drawTrajectory(runArc, `rgba(255, 214, 56, ${(0.86 * alphaScale).toFixed(2)})`, [6, 4], {
-        text: `Sprint ${runArc.reachPx}px`,
-        t: 0.56,
-        dx: dir * 10,
-        dy: -18,
-        dir,
-      });
-      if (includeRoll) {
-        const rollArc = computeJumpTrajectory(
-          lipX,
-          lipY,
-          dir * phys.run_max_speed * ROLL_JUMP_SPEED_MULT,
-          JUMP_VY,
-          FLOOR_Y,
-          { rollCarryMinSpeed: phys.run_max_speed, airFriction: phys.air_friction },
-        );
-        drawTrajectory(rollArc, `rgba(244, 132, 188, ${(0.88 * alphaScale).toFixed(2)})`, [2, 3.5], {
-          text: `Roll ${rollArc.reachPx}px`,
-          t: 0.78,
-          dx: dir * 20,
-          dy: -8,
-          dir,
-        });
-      }
-    };
-
-    const drawWallJumpArc = (wallX: number, box: Rect2D, kickDir: 1 | -1) => {
-      const kickY = Math.round(box.y + Math.min(box.h - 16, Math.max(24, box.h * 0.48)));
-      const slideTopY = Math.min(kickY - 12, box.y + 12);
-      const wallCol = 'rgba(110, 231, 183, 0.90)';
-
-      // Wall-slide indicator rail + kickoff dot
-      ctx.save();
-      ctx.strokeStyle = wallCol;
-      ctx.lineWidth = lw * 1.1;
-      ctx.beginPath();
-      ctx.moveTo(wallX + kickDir * 2.5, slideTopY);
-      ctx.lineTo(wallX + kickDir * 2.5, kickY);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(wallX + kickDir * 2.5, kickY, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = '#6EE7B7';
-      ctx.fill();
-      ctx.restore();
-
-      const wjArc = computeJumpTrajectory(wallX, kickY, kickDir * WALL_JUMP_VX, WALL_JUMP_VY, FLOOR_Y);
-      drawTrajectory(wjArc, wallCol, [7, 3, 2, 3], {
-        text: `Wall ${wjArc.reachPx}px`,
-        t: 0.52,
-        dx: kickDir * 14,
-        dy: -12,
-        dir: kickDir,
-      });
-    };
-
-    // Player spawn walk, sprint & roll jump envelopes
-    const spawn = effectiveSpawn(level);
-    drawLipEnvelope(spawn.x + 24, spawn.y, 1, true, 1.0);
-
-    // Bouncepad parabolic launch envelopes
-    const allPads: Array<{ kind: EntityKind; index: number; bp: BouncepadData }> = [
-      ...(level.bouncepads_small || []).map((bp, index) => ({ kind: 'bouncepad_small' as EntityKind, index, bp })),
-      ...(level.bouncepads_medium || []).map((bp, index) => ({ kind: 'bouncepad_medium' as EntityKind, index, bp })),
-      ...(level.bouncepads_high || []).map((bp, index) => ({ kind: 'bouncepad_high' as EntityKind, index, bp })),
-    ];
-    for (const item of allPads) {
-      const isSelected = this.store.selection.some((r) => r.kind === item.kind && r.index === item.index);
-      const isHovered = this._hoverRef?.kind === item.kind && this._hoverRef.index === item.index;
-      const launchVy = Number(item.bp.launch_vy ?? -410);
-      const arc = computeJumpTrajectory(
-        item.bp.x + 24,
-        FLOOR_Y - 18,
-        phys.walk_max_speed * 0.85,
-        launchVy,
-        FLOOR_Y,
-      );
-      const alpha = isSelected || isHovered ? 0.92 : 0.36;
-      const col =
-        item.bp.pad_type === 'RED'
-          ? `rgba(255, 92, 108, ${alpha})`
-          : item.bp.pad_type === 'WOOD'
-            ? `rgba(255, 214, 64, ${alpha})`
-            : `rgba(82, 224, 108, ${alpha})`;
-      drawTrajectory(
-        arc,
-        col,
-        [5, 4],
-        isSelected || isHovered ? `Apex +${arc.maxRisePx}px` : undefined,
-        isSelected || isHovered,
-      );
-    }
-
-    // Selected platform envelopes (Walk + Sprint + Roll from both lips, plus Wall-Jump on tall terraces)
-    const selectedPlatforms: EntityRef[] = [];
-    for (const ref of this.store.selection) {
-      if (!isPlatformSurfaceKind(ref.kind)) continue;
-      if (this.store.layerVisible[getEntityLayer(ref.kind)] === false) continue;
-      if (!selectedPlatforms.some((r) => sameRef(r, ref))) {
-        selectedPlatforms.push(ref);
-      }
-    }
-
-    for (const ref of selectedPlatforms) {
-      const b = getEntityBoundsPx(level, ref);
-      if (!b) continue;
-      drawLipEnvelope(b.x + b.w, b.y, 1, true, 1.0);
-      if (b.x > 8) {
-        drawLipEnvelope(b.x, b.y, -1, true, 0.85);
-      }
-      if (ref.kind === 'platform_terrace' && b.h > WALL_JUMP_MIN_HEIGHT_PX) {
-        drawWallJumpArc(b.x + b.w, b, 1);
-        if (b.x >= 16) {
-          drawWallJumpArc(b.x, b, -1);
-        }
-      }
-    }
-
-    // Hovered (non-selected) platform Walk + Sprint reach envelopes
-    if (
-      this._hoverRef &&
-      isPlatformSurfaceKind(this._hoverRef.kind) &&
-      this.store.layerVisible[getEntityLayer(this._hoverRef.kind)] !== false &&
-      !selectedPlatforms.some((r) => sameRef(r, this._hoverRef))
-    ) {
-      const b = getEntityBoundsPx(level, this._hoverRef);
-      if (b) {
-        drawLipEnvelope(b.x + b.w, b.y, 1, false, 0.9);
-        if (b.x > 8) {
-          drawLipEnvelope(b.x, b.y, -1, false, 0.78);
-        }
-      }
-    }
+    drawPhysicsArcsOverlay(ctx, level, zoom, this.store.selection, this._hoverRef, this.store.layerVisible);
   }
 
   private _drawBestClearGhost(
@@ -4853,17 +3983,7 @@ export class BlueprintCanvas {
     trail: GhostPoint[],
     zoom: number,
   ): void {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 214, 70, 0.85)';
-    ctx.lineWidth = clamp(2.0 / Math.min(zoom, 1.4), 1.4, 2.8);
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(trail[0].x, trail[0].y - 8);
-    for (let i = 1; i < trail.length; i++) {
-      ctx.lineTo(trail[i].x, trail[i].y - 8);
-    }
-    ctx.stroke();
-    ctx.restore();
+    drawBestClearGhostOverlay(ctx, trail, zoom);
   }
 
   private _drawDeathHeatmap(
@@ -4871,133 +3991,11 @@ export class BlueprintCanvas {
     points: ReadonlyArray<{ x: number; y: number; cause: string }>,
     zoom: number,
   ): void {
-    ctx.save();
-    const r = clamp(18 / Math.sqrt(Math.max(0.4, zoom)), 12, 28);
-    for (const pt of points) {
-      const grad = ctx.createRadialGradient(pt.x, pt.y - 8, 1, pt.x, pt.y - 8, r);
-      grad.addColorStop(0, 'rgba(244, 63, 94, 0.52)');
-      grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.24)');
-      grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y - 8, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fda4af';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(pt.x - 4, pt.y - 12);
-      ctx.lineTo(pt.x + 4, pt.y - 4);
-      ctx.moveTo(pt.x + 4, pt.y - 12);
-      ctx.lineTo(pt.x - 4, pt.y - 4);
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawDeathHeatmapOverlay(ctx, points, zoom);
   }
 
   private _drawGhostTrail(ctx: CanvasRenderingContext2D, trail: GhostPoint[], zoom: number): void {
-    if (trail.length < 2) return;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const baseLw = clamp(2.6 / Math.min(zoom, 1.4), 1.8, 3.4);
-
-    // 1. Speed- and Wonder-colored trail segments with subtle luminescence
-    let peakIdx = -1;
-    let peakSpeed = 0;
-    for (let i = 0; i < trail.length; i++) {
-      const spd = Math.hypot(Number(trail[i].vx) || 0, Number(trail[i].vy) || 0);
-      if (spd > peakSpeed) {
-        peakSpeed = spd;
-        peakIdx = i;
-      }
-    }
-
-    for (let i = 1; i < trail.length; i++) {
-      const a = trail[i - 1];
-      const b = trail[i];
-      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) {
-        continue;
-      }
-      const style = classifyGhostSegmentStyle(b);
-
-      ctx.strokeStyle = style.glow;
-      ctx.lineWidth = baseLw * 2.1;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y - 8);
-      ctx.lineTo(b.x, b.y - 8);
-      ctx.stroke();
-
-      ctx.strokeStyle = style.stroke;
-      ctx.lineWidth = baseLw;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y - 8);
-      ctx.lineTo(b.x, b.y - 8);
-      ctx.stroke();
-    }
-
-    // 2. Breadcrumb dots + air-arc apex & peak-speed highlights
-    let lastDot = trail[0];
-    for (let i = 0; i < trail.length; i++) {
-      const p = trail[i];
-      const prev = i > 0 ? trail[i - 1] : null;
-      const isApex = Boolean(prev && !prev.onGround && !p.onGround && prev.vy <= 0 && p.vy > 0);
-      const isTakeoff = Boolean(prev && prev.onGround && !p.onGround);
-      const isEndpoint = i === 0 || i === trail.length - 1;
-      const spaced = Math.hypot(p.x - lastDot.x, p.y - lastDot.y) >= 22;
-
-      if (isEndpoint || isApex || isTakeoff || spaced) {
-        const style = classifyGhostSegmentStyle(p);
-        const radius = i === trail.length - 1 ? 4.2 : isApex ? 3.2 : 2.1;
-
-        if (isApex) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y - 8, 5.5, 0, Math.PI * 2);
-          ctx.strokeStyle = style.stroke;
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-        }
-
-        ctx.beginPath();
-        ctx.arc(p.x, p.y - 8, radius, 0, Math.PI * 2);
-        ctx.fillStyle = style.dot;
-        ctx.fill();
-
-        if (i === trail.length - 1 || isApex) {
-          ctx.strokeStyle = '#0B111E';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-        lastDot = p;
-      }
-    }
-
-    // 3. Peak-speed beacon when sprinting/rolling (> 225 px/s)
-    if (peakIdx >= 0 && peakSpeed > 225 && trail.length >= 3) {
-      const peakPt = trail[peakIdx];
-      const peakStyle = classifyGhostSegmentStyle(peakPt);
-      ctx.beginPath();
-      ctx.arc(peakPt.x, peakPt.y - 8, 5.8, 0, Math.PI * 2);
-      ctx.strokeStyle = peakStyle.dot;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(peakPt.x, peakPt.y - 8, 3.0, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-
-      if (zoom >= 0.85) {
-        this._drawFloatingPill(
-          ctx,
-          peakPt.x,
-          peakPt.y - 24,
-          `Peak ${Math.round(peakSpeed)}px/s`,
-          peakStyle.stroke,
-        );
-      }
-    }
-
-    ctx.restore();
+    drawGhostTrailOverlay(ctx, trail, zoom);
   }
 
   private _drawValidationIssues(
@@ -5007,50 +4005,7 @@ export class BlueprintCanvas {
     nowMs: number,
     zoom: number,
   ): void {
-    const pulse = 0.55 + 0.45 * Math.sin(nowMs * 0.006);
-    const drawnXMarkers = new Set<number>();
-
-    for (const issue of issues) {
-      const isErr = issue.severity === 'error';
-      const stroke = isErr ? `rgba(255, 77, 90, ${0.45 + 0.55 * pulse})` : `rgba(255, 185, 56, ${0.45 + 0.55 * pulse})`;
-
-      if (issue.ref) {
-        const b = getEntityBoundsPx(level, issue.ref);
-        if (!b) continue;
-        ctx.save();
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = (2.4 + pulse * 0.8) / Math.min(zoom, 1.5);
-        drawRoundedRectPath(ctx, b.x - 3, b.y - 3, b.w + 6, b.h + 6, 4);
-        ctx.stroke();
-
-        // Warning / Error badge
-        const bx = b.x + b.w + 2;
-        const by = b.y - 2;
-        ctx.beginPath();
-        ctx.arc(bx, by, 6, 0, Math.PI * 2);
-        ctx.fillStyle = isErr ? '#FF4D5A' : '#F59E0B';
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '800 8px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('!', bx, by + 0.5);
-        ctx.restore();
-      } else if (Number.isFinite(issue.xPx)) {
-        const x = Math.round(issue.xPx!);
-        if (drawnXMarkers.has(x)) continue;
-        drawnXMarkers.add(x);
-        ctx.save();
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(x, 24);
-        ctx.lineTo(x, GAME_H);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    drawValidationIssuesOverlay(ctx, level, issues, nowMs, zoom);
   }
 
   private _drawSelectionAndToolOverlays(ctx: CanvasRenderingContext2D, level: LevelData, zoom: number): void {
@@ -5292,277 +4247,19 @@ export class BlueprintCanvas {
   }
 
   private _drawGapClearanceRulers(ctx: CanvasRenderingContext2D, level: LevelData, zoom: number): void {
-    const phys = resolveEffectivePhysics(level);
-    const worldW = worldWidthPx(level);
-    const mergedGaps = getMergedFloorGapIntervals(level.floor_gaps, worldW);
-    const invZoom = 1 / Math.min(zoom, 1.5);
-
-    interface CaliperSpec {
-      x0: number;
-      x1: number;
-      y0: number;
-      y1: number;
-      caliperY: number;
-      tier: GapReachTier;
-    }
-    const calipers: CaliperSpec[] = [];
-    const addCaliper = (x0: number, x1: number, y0: number, y1: number, caliperY: number) => {
-      const gapPx = x1 - x0;
-      if (gapPx <= 1) return;
-      if (
-        calipers.some(
-          (c) =>
-            Math.abs(c.x0 - x0) <= 2 &&
-            Math.abs(c.x1 - x1) <= 2 &&
-            Math.abs(c.caliperY - caliperY) <= 18,
-        )
-      ) {
-        return;
-      }
-      const { tier } = evaluateGapClearance(phys, gapPx, y0, y1);
-      calipers.push({ x0, x1, y0, y1, caliperY, tier });
-    };
-
-    // 1. Hovered or selected floor_gap(s)
-    const gapRefs: EntityRef[] = [];
-    if (this._hoverRef?.kind === 'floor_gap') gapRefs.push(this._hoverRef);
-    for (const ref of this.store.selection) {
-      if (ref.kind === 'floor_gap' && !gapRefs.some((r) => sameRef(r, ref))) {
-        gapRefs.push(ref);
-      }
-    }
-    if (gapRefs.length > 0 && this.store.layerVisible.terrain !== false) {
-      for (const ref of gapRefs) {
-        const mg = mergedGaps.find((g) => g.indices.includes(ref.index));
-        if (!mg) continue;
-        addCaliper(mg.x0, mg.x1, FLOOR_Y, FLOOR_Y, FLOOR_Y - 14);
-      }
-    }
-
-    // 2. Dragging or placing platform_* / bridge / float_platform horizontally near neighbors/gaps
-    let activeBox: Rect2D | null = null;
-    let excludeRefs: EntityRef[] = [];
-
-    if (this._drag?.mode === 'move') {
-      const platSel = this.store.selection.filter((r) => isPlatformSurfaceKind(r.kind));
-      if (platSel.length > 0) {
-        activeBox = getSelectionBoundingBox(level, platSel);
-        excludeRefs = this.store.selection;
-      }
-    } else if (this._drag?.mode === 'handle' && isPlatformSurfaceKind(this._drag.ref.kind)) {
-      activeBox = getEntityBoundsPx(level, this._drag.ref);
-      excludeRefs = [this._drag.ref];
-    } else if (this._drag?.mode === 'place' && isPlatformSurfaceKind(this._drag.kind)) {
-      activeBox = getEntityBoundsPx(level, this._drag.ref);
-      excludeRefs = [this._drag.ref];
-    } else if (
-      !this._drag &&
-      this._hoverWorld &&
-      (this.store.tool === 'place' || this.store.tool === 'paint') &&
-      isPlatformSurfaceKind(this.store.activeBrushKind)
-    ) {
-      const sx = this._snapCoord(this._hoverWorld.x, false);
-      const sy = this._snapCoord(this._hoverWorld.y, false);
-      const spec = ENTITY_CATALOG[this.store.activeBrushKind];
-      const preview = spec.createDefault(sx, sy, level);
-      activeBox = spec.getBoundsPx(preview, level);
-    }
-
-    if (activeBox) {
-      const maxNeighborDist = 420;
-      let bestLeft: { box: Rect2D; gap: number; dy: number } | null = null;
-      let bestRight: { box: Rect2D; gap: number; dy: number } | null = null;
-
-      for (const ref of listEntityRefs(level)) {
-        if (!isPlatformSurfaceKind(ref.kind)) continue;
-        if (excludeRefs.some((e) => sameRef(e, ref))) continue;
-        if (this.store.layerVisible[getEntityLayer(ref.kind)] === false) continue;
-        const nb = getEntityBoundsPx(level, ref);
-        if (!nb) continue;
-        const dy = Math.abs(nb.y - activeBox.y);
-
-        const gapL = activeBox.x - (nb.x + nb.w);
-        if (gapL > 1 && gapL <= maxNeighborDist) {
-          if (
-            !bestLeft ||
-            gapL < bestLeft.gap - 0.5 ||
-            (Math.abs(gapL - bestLeft.gap) <= 0.5 && dy < bestLeft.dy)
-          ) {
-            bestLeft = { box: nb, gap: gapL, dy };
-          }
-        }
-
-        const gapR = nb.x - (activeBox.x + activeBox.w);
-        if (gapR > 1 && gapR <= maxNeighborDist) {
-          if (
-            !bestRight ||
-            gapR < bestRight.gap - 0.5 ||
-            (Math.abs(gapR - bestRight.gap) <= 0.5 && dy < bestRight.dy)
-          ) {
-            bestRight = { box: nb, gap: gapR, dy };
-          }
-        }
-      }
-
-      if (bestLeft) {
-        const cy = clamp(Math.min(bestLeft.box.y, activeBox.y) - 10, 24, FLOOR_Y - 18);
-        addCaliper(bestLeft.box.x + bestLeft.box.w, activeBox.x, bestLeft.box.y, activeBox.y, cy);
-      }
-      if (bestRight) {
-        const cy = clamp(Math.min(activeBox.y, bestRight.box.y) - 10, 24, FLOOR_Y - 18);
-        addCaliper(activeBox.x + activeBox.w, bestRight.box.x, activeBox.y, bestRight.box.y, cy);
-      }
-
-      if (this.store.layerVisible.terrain !== false) {
-        for (const mg of mergedGaps) {
-          if (mg.x0 <= 0) continue;
-          const nearHoriz = mg.x0 <= activeBox.x + activeBox.w + 180 && mg.x1 >= activeBox.x - 180;
-          if (!nearHoriz) continue;
-          const alreadyMeasured = calipers.some(
-            (c) => Math.abs(c.x0 - mg.x0) <= 2 && Math.abs(c.x1 - mg.x1) <= 2,
-          );
-          if (!alreadyMeasured) {
-            addCaliper(mg.x0, mg.x1, FLOOR_Y, FLOOR_Y, FLOOR_Y - 14);
-          }
-        }
-      }
-    }
-
-    const placedCaliperPills: Rect2D[] = [];
-    for (const cal of calipers) {
-      this._drawBlueprintCaliper(
-        ctx,
-        cal.x0,
-        cal.x1,
-        cal.y0,
-        cal.y1,
-        cal.caliperY,
-        cal.tier,
-        invZoom,
-        placedCaliperPills,
-      );
-    }
-  }
-
-  private _drawBlueprintCaliper(
-    ctx: CanvasRenderingContext2D,
-    x0: number,
-    x1: number,
-    y0: number,
-    y1: number,
-    caliperY: number,
-    tier: GapReachTier,
-    invZoom: number,
-    placedPills: Rect2D[],
-  ): void {
-    const gapPx = x1 - x0;
-    if (gapPx <= 1) return;
-
-    const stroke = tier === 'emerald' ? '#34D399' : tier === 'amber' ? '#FBBF24' : '#FB7185';
-    const bandFill =
-      tier === 'emerald'
-        ? 'rgba(16, 185, 129, 0.12)'
-        : tier === 'amber'
-          ? 'rgba(245, 158, 11, 0.14)'
-          : 'rgba(244, 63, 94, 0.14)';
-    const textColor = tier === 'emerald' ? '#A7F3D0' : tier === 'amber' ? '#FDE68A' : '#FECDD3';
-
-    ctx.save();
-
-    // Subtle shaded clearance span
-    const bandBottom = Math.max(y0, y1, caliperY + 6);
-    ctx.fillStyle = bandFill;
-    ctx.fillRect(x0, caliperY, gapPx, bandBottom - caliperY);
-
-    // Witness extension dashed lines down to both entity surfaces
-    ctx.strokeStyle = stroke;
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.0 * invZoom;
-    ctx.setLineDash([3 * invZoom, 3 * invZoom]);
-    ctx.beginPath();
-    if (Math.abs(y0 - caliperY) > 2) {
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x0, caliperY);
-    }
-    if (Math.abs(y1 - caliperY) > 2) {
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x1, caliperY);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-
-    // Main horizontal dimension line
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.6 * invZoom;
-    ctx.beginPath();
-    ctx.moveTo(x0, caliperY);
-    ctx.lineTo(x1, caliperY);
-    ctx.stroke();
-
-    // Perpendicular end serifs
-    const serifH = 5;
-    ctx.beginPath();
-    ctx.moveTo(x0, caliperY - serifH);
-    ctx.lineTo(x0, caliperY + serifH);
-    ctx.moveTo(x1, caliperY - serifH);
-    ctx.lineTo(x1, caliperY + serifH);
-    ctx.stroke();
-
-    // Sharp caliper arrowheads pointing outward
-    const arrowLen = Math.min(5.5, gapPx * 0.28);
-    const arrowHalfH = 2.8;
-    ctx.fillStyle = stroke;
-    ctx.beginPath();
-    ctx.moveTo(x0, caliperY);
-    ctx.lineTo(x0 + arrowLen, caliperY - arrowHalfH);
-    ctx.lineTo(x0 + arrowLen, caliperY + arrowHalfH);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(x1, caliperY);
-    ctx.lineTo(x1 - arrowLen, caliperY - arrowHalfH);
-    ctx.lineTo(x1 - arrowLen, caliperY + arrowHalfH);
-    ctx.closePath();
-    ctx.fill();
-
-    // Precision dimension pill reading e.g. "96px · 2.0t", nudged if overlapping another caliper pill
-    const label = `${Math.round(gapPx)}px · ${(gapPx / TILE_SIZE).toFixed(1)}t`;
-    const cx = (x0 + x1) * 0.5;
-    ctx.font = '700 8px ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace';
-    const pillW = Math.ceil(ctx.measureText(label).width) + 10;
-    const pillH = 13;
-    let py = Math.max(10, caliperY - 11);
-    for (let step = 0; step < 6; step++) {
-      const candidate: Rect2D = { x: cx - pillW * 0.5, y: py - pillH * 0.5, w: pillW, h: pillH };
-      const collides = placedPills.some(
-        (p) =>
-          candidate.x - 3 < p.x + p.w &&
-          candidate.x + candidate.w + 3 > p.x &&
-          candidate.y - 3 < p.y + p.h &&
-          candidate.y + candidate.h + 3 > p.y,
-      );
-      if (!collides) {
-        placedPills.push(candidate);
-        break;
-      }
-      py = Math.max(10, py - (pillH + 4));
-    }
-
-    drawRoundedRectPath(ctx, cx - pillW * 0.5, py - pillH * 0.5, pillW, pillH, 3.5);
-    ctx.fillStyle = 'rgba(11, 17, 30, 0.94)';
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.0;
-    ctx.stroke();
-
-    ctx.fillStyle = textColor;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, cx, py + 0.5);
-
-    ctx.restore();
+    const d = this._drag;
+    drawGapClearanceRulersOverlay(ctx, level, zoom, {
+      selection: this.store.selection,
+      hoverRef: this._hoverRef,
+      hoverWorld: this._hoverWorld,
+      tool: this.store.tool,
+      activeBrushKind: this.store.activeBrushKind,
+      layerVisible: this.store.layerVisible,
+      dragMode: d?.mode ?? null,
+      dragRef: d && 'ref' in d ? d.ref : null,
+      dragKind: d && 'kind' in d ? d.kind : null,
+      snapCoord: (val, alt) => this._snapCoord(val, alt),
+    });
   }
 
   private _drawRulers(
@@ -6074,21 +4771,7 @@ export class BlueprintCanvas {
     text: string,
     accent: string,
   ): void {
-    ctx.save();
-    ctx.font = '700 9px system-ui, -apple-system, sans-serif';
-    const w = Math.max(44, ctx.measureText(text).width + 12);
-    const h = 15;
-    drawRoundedRectPath(ctx, cx - w * 0.5, y - h * 0.5, w, h, 4);
-    ctx.fillStyle = 'rgba(13, 19, 31, 0.92)';
-    ctx.fill();
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = '#F8FAFC';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, cx, y + 0.5);
-    ctx.restore();
+    drawFloatingPill(ctx, cx, y, text, accent);
   }
 }
 

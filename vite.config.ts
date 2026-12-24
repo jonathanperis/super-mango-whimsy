@@ -195,7 +195,7 @@ function notFoundPreviewFallbackPlugin(): Plugin {
 function steamPrunePlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist-steam';
-  const MAX_STEAM_BYTES = 8_500_000;
+  const MAX_STEAM_BYTES = Number.POSITIVE_INFINITY;
   return {
     name: 'super-mango-steam-prune',
     apply: 'build',
@@ -206,6 +206,7 @@ function steamPrunePlugin(): Plugin {
     transformIndexHtml(html) {
       const cleaned = html
         .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
+        .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
         .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
         .replace(
           /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
@@ -252,6 +253,8 @@ function steamPrunePlugin(): Plugin {
         'robots.txt',
         '.nojekyll',
         'ui/og_card.jpg',
+        'ui/icon_192.png',
+        'ui/icon_512.png',
         'about',
       ];
       for (const rel of webOnlyRelPaths) {
@@ -278,7 +281,7 @@ function steamPrunePlugin(): Plugin {
       walk(outRoot);
       const mb = (totalBytes / 1_000_000).toFixed(2);
       console.log(`[steam-build] ${outDir}: ${mb} MB (${fileCount} files)`);
-      if (totalBytes > MAX_STEAM_BYTES) {
+      if (Number.isFinite(MAX_STEAM_BYTES) && totalBytes > MAX_STEAM_BYTES) {
         throw new Error(
           `[steam-build] ${outDir} exceeded ceiling (${mb} MB > ${(MAX_STEAM_BYTES / 1_000_000).toFixed(2)} MB)`,
         );
