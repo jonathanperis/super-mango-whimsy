@@ -668,6 +668,65 @@ export function resolveLevelFluidKind(
   return getBiomeTheme(resolveLevelBiomeId(level)).defaultFluid;
 }
 
+export interface BiomeAtmosphereDefaults {
+  skyTop: string;
+  skyHorizon: string;
+  fogColor: string;
+  strataHumus: string;
+  strataClay: string;
+  strataLoam: string;
+  strataUmber: string;
+  sunAngleDeg: number;
+}
+
+const LIGHTING_SKY_DEFAULTS: Record<LightingPreset, { skyTop: string; skyHorizon: string }> = {
+  sunny: { skyTop: '#2576d6', skyHorizon: '#9bd2f8' },
+  misty_dawn: { skyTop: '#36529a', skyHorizon: '#e8cce8' },
+  golden_hour: { skyTop: '#1c3b78', skyHorizon: '#f28a52' },
+  twilight_dusk: { skyTop: '#18205c', skyHorizon: '#de8698' },
+  alpenglow_sunset: { skyTop: '#16164a', skyHorizon: '#f45d68' },
+};
+
+const BIOME_SKY_OVERRIDES: Partial<Record<BiomeId, { skyTop: string; skyHorizon: string }>> = {
+  magma_basalt: { skyTop: '#2c1928', skyHorizon: '#c95624' },
+  obsidian_keep: { skyTop: '#13163a', skyHorizon: '#534a7a' },
+  frostbite_glacier: { skyTop: '#1a4e98', skyHorizon: '#cfeafb' },
+  starlight_whimsy: { skyTop: '#070926', skyHorizon: '#35226a' },
+};
+
+function normHex6(raw: string | undefined, fallback: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  }
+  return fallback;
+}
+
+/** Resolve default lowercase `#rrggbb` atmosphere & strata picker seeds for a biome + lighting preset. */
+export function getDefaultAtmospherePalette(
+  biomeId: BiomeId | string | null | undefined,
+  lightingPreset?: LightingPreset,
+): BiomeAtmosphereDefaults {
+  const theme = getBiomeTheme(biomeId);
+  const presetKey: LightingPreset =
+    lightingPreset && lightingPreset in LIGHTING_SKY_DEFAULTS
+      ? lightingPreset
+      : theme.defaultLighting;
+  const baseSky = LIGHTING_SKY_DEFAULTS[presetKey];
+  const sky = BIOME_SKY_OVERRIDES[theme.id] ?? baseSky;
+  return {
+    skyTop: normHex6(sky.skyTop, '#2576d6'),
+    skyHorizon: normHex6(sky.skyHorizon, '#9bd2f8'),
+    fogColor: normHex6(theme.atmosphere.mistFar, '#a8d5f0'),
+    strataHumus: normHex6(theme.strata.humus, '#8a614c'),
+    strataClay: normHex6(theme.strata.clay, '#ffddc0'),
+    strataLoam: normHex6(theme.strata.loam, '#fffbdc'),
+    strataUmber: normHex6(theme.strata.umber, '#c79175'),
+    sunAngleDeg: 42,
+  };
+}
+
 export function getSurfacePhysics(id?: SurfaceMaterialId | string | null): SurfacePhysicsSpec {
   const key = isValidSurfaceMaterial(id) ? id : 'grass';
   return SURFACE_PHYSICS[key];

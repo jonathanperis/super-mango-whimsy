@@ -20,7 +20,7 @@ import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
 import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
-import { resolveLevelBiomeId } from '../themes/registry';
+import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
 import { PhysicsWorld } from '../physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../physics/validator';
 import { createDioramaScene, type DioramaSceneHandle } from '../render/dioramaScene';
@@ -186,6 +186,89 @@ export interface Viewport3DCallbacks {
   onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
 }
 
+export type ViewportSyncTier = 'none' | 'uniform' | 'entities' | 'terrain';
+
+export interface LevelSyncSignatures {
+  uniformSig: string;
+  entitySig: string;
+  terrainSig: string;
+}
+
+/**
+ * Partition `LevelData` into 3 incremental 3D sync tiers so metadata edits rebuild nothing,
+ * lighting/atmosphere edits update shader uniforms in 0ms, entity edits skip terrain/physics
+ * teardown, and structural edits trigger a full world rebuild.
+ */
+export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignatures {
+  const uniformSig = JSON.stringify({
+    defaultLighting: level.defaultLighting ?? 'sunny',
+    atmosphere: level.atmosphere ?? null,
+  });
+  const entitySig = JSON.stringify({
+    coins: level.coins,
+    star_yellows: level.star_yellows,
+    star_greens: level.star_greens,
+    star_reds: level.star_reds,
+    wonder_coins: level.wonder_coins ?? [],
+    wonder_buds: level.wonder_buds ?? [],
+    wonder_flower: level.wonder_flower ?? null,
+    wonder_seed: level.wonder_seed ?? null,
+    secret_stashes: level.secret_stashes ?? [],
+    keys: level.keys ?? [],
+    p_switches: level.p_switches ?? [],
+    checkpoints: level.checkpoints,
+    spiders: level.spiders,
+    jumping_spiders: level.jumping_spiders,
+    birds: level.birds,
+    faster_birds: level.faster_birds,
+    fish: level.fish,
+    faster_fish: level.faster_fish,
+    spike_rows: level.spike_rows,
+    spike_platforms: level.spike_platforms,
+    spike_blocks: level.spike_blocks,
+    circular_saws: level.circular_saws,
+    axe_traps: level.axe_traps,
+    blue_flames: level.blue_flames,
+    fire_flames: level.fire_flames,
+    bouncepads_small: level.bouncepads_small,
+    bouncepads_medium: level.bouncepads_medium,
+    bouncepads_high: level.bouncepads_high,
+    vines: level.vines,
+    ropes: level.ropes,
+    player_start_x: level.player_start_x,
+    player_start_y: level.player_start_y,
+    last_star: level.last_star ?? null,
+    coin_score: level.coin_score,
+    initial_lives: level.initial_lives,
+    score_per_life: level.score_per_life,
+  });
+  const terrainSig = JSON.stringify({
+    biome: level.biome ?? 'sunpetal_meadow',
+    fluid: level.fluid ?? null,
+    screen_count: level.screen_count,
+    floor_gaps: level.floor_gaps,
+    platforms: level.platforms,
+    float_platforms: level.float_platforms,
+    bridges: level.bridges,
+    rails: level.rails,
+    zones: level.zones ?? [],
+    ladders: level.ladders,
+    props: level.props ?? [],
+    physics: level.physics ?? null,
+  });
+  return { uniformSig, entitySig, terrainSig };
+}
+
+export function classifySyncTier(
+  prev: LevelSyncSignatures | null,
+  next: LevelSyncSignatures,
+): ViewportSyncTier {
+  if (!prev || prev.terrainSig !== next.terrainSig) return 'terrain';
+  if (prev.entitySig !== next.entitySig) return 'entities';
+  if (prev.uniformSig !== next.uniformSig) return 'uniform';
+  return 'none';
+}
+
 export interface Viewport3DStats {
   programCount: number;
   geometries: number;
@@ -204,6 +287,7 @@ export interface Viewport3DStats {
   bestClearTimeSec: number | null;
   ghostPoints: number;
   rebuildCount: number;
+  entityRebuildCount: number;
 }
 
 export interface Viewport3DMemorySnapshot {
@@ -317,12 +401,14 @@ export class StudioViewport3D {
 
   private _currentLevel: LevelData = createBlankLevel();
   private _builtWorldKey = '';
+  private _builtSigs: LevelSyncSignatures | null = null;
   private _queuedLevel: LevelData | null = null;
   private _syncTimer: ReturnType<typeof setTimeout> | null = null;
   private _rebuildSeq = 0;
   private _rebuildInFlight: Promise<void> | null = null;
   private _pendingRebuildAfterCurrent: { level: LevelData; seq: number } | null = null;
   private _rebuildCount = 0;
+  private _entityRebuildCount = 0;
   private _rebuildingScene = false;
   private _isSoftwareGl = false;
   private _previewDirty = true;
@@ -1463,6 +1549,7 @@ export class StudioViewport3D {
       this._world = nextWorld;
       this._currentLevel = nextLevel;
       this._audio?.setBiome?.(resolveLevelBiomeId(nextLevel));
+      this._builtSigs = computeLevelSyncSignatures(rawLevel);
       this._builtWorldKey = this._computeWorldSignature(rawLevel);
       this._activeStageKey = computeStageBestClearKey(rawLevel);
       this._rebuildCount += 1;
@@ -1484,7 +1571,10 @@ export class StudioViewport3D {
 
       try {
         entities.buildLevel(nextLevel);
-        diorama.applyAtmosphereOverrides?.(nextLevel.atmosphere);
+        diorama.applyAtmosphereOverrides?.(
+          nextLevel.atmosphere,
+          getBiomeTheme(resolveLevelBiomeId(nextLevel)).strata,
+        );
         this._disablePointLights();
         player.configureLevel(nextLevel);
       } catch (buildErr) {
@@ -1751,18 +1841,76 @@ export class StudioViewport3D {
   }
 
   private _computeWorldSignature(level: LevelData): string {
-    // Exclude purely textual/meta fields so typing in Name/Description never triggers 3D terrain rebuilds
-    const {
-      name: _name,
-      description: _desc,
-      phaseCode: _phaseCode,
-      difficulty: _diff,
-      par_time: _par,
-      world: _world,
-      defaultLighting: _lighting,
-      ...structural
-    } = level;
-    return JSON.stringify(structural);
+    const s = computeLevelSyncSignatures(level);
+    return `${s.terrainSig}|${s.entitySig}|${s.uniformSig}`;
+  }
+
+  private _applyUniformSync(level: LevelData): void {
+    const diorama = this._diorama;
+    const preset: LightingPreset = level.defaultLighting ?? 'sunny';
+    this._lightingPreset = preset;
+    diorama?.setLightingPreset(preset);
+    const biomeStrata = getBiomeTheme(resolveLevelBiomeId(level)).strata;
+    diorama?.applyAtmosphereOverrides?.(level.atmosphere, biomeStrata);
+    if (this._builtSigs) {
+      this._builtSigs = {
+        ...this._builtSigs,
+        uniformSig: computeLevelSyncSignatures(level).uniformSig,
+      };
+    }
+    this._builtWorldKey = this._computeWorldSignature(level);
+    this._currentLevel = {
+      ...this._currentLevel,
+      defaultLighting: level.defaultLighting,
+      atmosphere: level.atmosphere ? { ...level.atmosphere } : undefined,
+    };
+    this._markPreviewDirty();
+  }
+
+  private async _rebuildEntitiesOnly(rawLevel: LevelData, seq?: number): Promise<void> {
+    const diorama = this._diorama;
+    const entities = this._entities;
+    const player = this._player;
+    const physics = this._physics;
+    const gltfLoader = this._gltfLoader;
+    const texLoader = this._texLoader;
+    if (!diorama || !entities || !player || !physics || !gltfLoader || !texLoader) {
+      await this._buildWorldAndEntities(rawLevel, seq);
+      return;
+    }
+
+    const clonedInput = structuredClone(rawLevel);
+    const validated = validateAndResolveWorldVolumes(clonedInput, physics);
+    const nextLevel = validated.level;
+    await entities.ensureAssetsForLevel(gltfLoader, texLoader, nextLevel);
+    if (this._disposed || this._isContextLost() || (typeof seq === 'number' && seq !== this._rebuildSeq)) {
+      return;
+    }
+
+    entities.buildLevel(nextLevel);
+    diorama.applyAtmosphereOverrides?.(
+      nextLevel.atmosphere,
+      getBiomeTheme(resolveLevelBiomeId(nextLevel)).strata,
+    );
+    this._disablePointLights();
+    player.configureLevel(nextLevel);
+    this._currentLevel = nextLevel;
+    this._builtSigs = computeLevelSyncSignatures(rawLevel);
+    this._builtWorldKey = this._computeWorldSignature(rawLevel);
+    this._activeStageKey = computeStageBestClearKey(rawLevel);
+    this._entityRebuildCount += 1;
+    this._cameraRig?.setWorldBounds(worldWidthPx(nextLevel), nextLevel.last_star ?? null, nextLevel.physics);
+
+    const activeWonder = this._isPlaying ? this._playState.wonderActive : this._wonderPreview;
+    entities.setWonderActive(activeWonder);
+    diorama.setWonderMode(activeWonder, activeWonder ? 1 : 0, true);
+    entities.setCullingEnabled(true);
+    const focusX3 = this._previewCurrentX / TILE_SIZE;
+    (entities as { _applyOffscreenCulling?: (x: number, d?: number) => void })._applyOffscreenCulling?.(
+      focusX3,
+      this._getPreviewCullHalfWidth(),
+    );
+    this._markPreviewDirty();
   }
 
   syncLevel(level: LevelData): void {
@@ -1771,12 +1919,36 @@ export class StudioViewport3D {
     this._queuedLevel = snapshot;
     this._activeStageKey = computeStageBestClearKey(snapshot);
 
-    if (snapshot.defaultLighting && snapshot.defaultLighting !== this._lightingPreset) {
-      this.setLightingPreset(snapshot.defaultLighting);
+    if (!this._isReady || this._isPlaying || this._isContextLost()) {
+      if (snapshot.defaultLighting && snapshot.defaultLighting !== this._lightingPreset) {
+        this.setLightingPreset(snapshot.defaultLighting);
+      }
+      return;
     }
 
-    if (!this._isReady || this._isPlaying || this._isContextLost()) {
-      return;
+    if (!this._rebuildInFlight && this._builtSigs) {
+      const nextSigs = computeLevelSyncSignatures(snapshot);
+      const tier = classifySyncTier(this._builtSigs, nextSigs);
+      if (tier === 'none') {
+        if (this._syncTimer !== null) {
+          clearTimeout(this._syncTimer);
+          this._syncTimer = null;
+        }
+        this._cameraRig?.setWorldBounds(worldWidthPx(snapshot), snapshot.last_star ?? null, snapshot.physics);
+        return;
+      }
+      if (tier === 'uniform') {
+        if (this._syncTimer !== null) {
+          clearTimeout(this._syncTimer);
+          this._syncTimer = null;
+        }
+        this._applyUniformSync(snapshot);
+        return;
+      }
+    }
+
+    if (snapshot.defaultLighting && snapshot.defaultLighting !== this._lightingPreset) {
+      this.setLightingPreset(snapshot.defaultLighting);
     }
 
     if (this._syncTimer !== null) {
@@ -1787,8 +1959,13 @@ export class StudioViewport3D {
       this._syncTimer = null;
       const latest = this._queuedLevel;
       if (!latest || this._disposed || this._isPlaying || this._isContextLost()) return;
-      if (this._computeWorldSignature(latest) === this._builtWorldKey) {
+      const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(latest));
+      if (tier === 'none') {
         this._cameraRig?.setWorldBounds(worldWidthPx(latest), latest.last_star ?? null, latest.physics);
+        return;
+      }
+      if (tier === 'uniform') {
+        this._applyUniformSync(latest);
         return;
       }
       this._scheduleRebuild(latest, targetSeq);
@@ -1803,7 +1980,8 @@ export class StudioViewport3D {
     }
     const run = async () => {
       this._rebuildingScene = true;
-      if (this._isReady) {
+      const initialTier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(level));
+      if (this._isReady && initialTier === 'terrain') {
         this._setStatus('loading', 'Building 3D...');
       }
       try {
@@ -1812,7 +1990,14 @@ export class StudioViewport3D {
           const job = nextJob;
           this._pendingRebuildAfterCurrent = null;
           if (job.seq === this._rebuildSeq) {
-            await this._buildWorldAndEntities(job.level, job.seq);
+            const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(job.level));
+            if (tier === 'uniform') {
+              this._applyUniformSync(job.level);
+            } else if (tier === 'entities') {
+              await this._rebuildEntitiesOnly(job.level, job.seq);
+            } else if (tier === 'terrain') {
+              await this._buildWorldAndEntities(job.level, job.seq);
+            }
           }
           nextJob = this._pendingRebuildAfterCurrent;
         }
@@ -1850,15 +2035,23 @@ export class StudioViewport3D {
       await this._rebuildInFlight;
     }
     if (this._disposed || this._isContextLost()) return;
-    const sig = this._computeWorldSignature(level);
-    if (sig !== this._builtWorldKey) {
+    const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(level));
+    if (tier === 'uniform') {
+      this._applyUniformSync(level);
+      return;
+    }
+    if (tier !== 'none') {
       const seq = ++this._rebuildSeq;
       this._rebuildingScene = true;
-      if (this._isReady) {
+      if (this._isReady && tier === 'terrain') {
         this._setStatus('loading', 'Building 3D...');
       }
       try {
-        await this._buildWorldAndEntities(level, seq);
+        if (tier === 'entities') {
+          await this._rebuildEntitiesOnly(level, seq);
+        } else {
+          await this._buildWorldAndEntities(level, seq);
+        }
       } finally {
         this._rebuildingScene = false;
         this._markPreviewDirty();
@@ -2594,6 +2787,7 @@ export class StudioViewport3D {
       bestClearTimeSec: this.getBestClearTimeSec(),
       ghostPoints: this._ghostTrail.length,
       rebuildCount: snap.rebuildCount,
+      entityRebuildCount: this._entityRebuildCount,
     };
   }
 

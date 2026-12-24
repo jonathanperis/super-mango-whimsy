@@ -1402,6 +1402,14 @@ export class EditorStore {
           }
           continue;
         }
+        if (k === 'atmosphere') {
+          if (v && typeof v === 'object' && Object.keys(v as Record<string, unknown>).length > 0) {
+            this.level.atmosphere = { ...(v as Record<string, unknown>) };
+          } else {
+            delete this.level.atmosphere;
+          }
+          continue;
+        }
         if (v === undefined) continue;
         if (k === 'screen_count') {
           this.level.screen_count = Math.max(1, Math.min(32, Math.floor(Number(v) || 4)));

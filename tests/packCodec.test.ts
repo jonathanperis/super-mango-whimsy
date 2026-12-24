@@ -387,8 +387,11 @@ describe('Local Course Pack Library CRUD (smw_editor_packs_v1)', () => {
 
     const electronMain = fs.readFileSync(path.join(ROOT, 'desktop', 'src', 'main.cjs'), 'utf8');
     expect(electronMain).toContain('setWindowOpenHandler');
-    const chromeSrc = fs.readFileSync(path.join(ROOT, 'src', 'editor', 'chrome.ts'), 'utf8');
-    expect(chromeSrc).toContain('.smwpack,.pack.json,.json,application/json');
+    const packsModalSrc = fs.readFileSync(
+      path.join(ROOT, 'src', 'editor', 'modals', 'packsModal.ts'),
+      'utf8',
+    );
+    expect(packsModalSrc).toContain('.smwpack,.pack.json,.json,application/json');
   });
 
   test('src/main.ts and src/level/packCodec.ts contain zero src/editor/ imports', () => {

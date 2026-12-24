@@ -1604,7 +1604,10 @@ export interface DioramaSceneHandle {
   skyDome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   updateShadowFocus: (focusX: number, focusY?: number) => void;
   setLightingPreset: (presetName: LightingPreset | string) => LightingPresetConfig;
-  applyAtmosphereOverrides?: (overrides?: LevelAtmosphereOverrides) => void;
+  applyAtmosphereOverrides?: (
+    overrides?: LevelAtmosphereOverrides,
+    fallbackStrata?: { humus: string; clay: string; loam: string; umber: string },
+  ) => void;
   getLightingPreset: () => LightingPreset;
   setWonderMode: (active: boolean, intensity?: number, immediate?: boolean) => void;
   setWonderOrigin: (x: number, y: number, z?: number) => void;
@@ -3099,26 +3102,34 @@ export function createDioramaScene(
     renderer.dispose();
   }
 
-  function applyAtmosphereOverrides(overrides?: LevelAtmosphereOverrides): void {
-    if (!overrides) return;
+  function applyAtmosphereOverrides(
+    overrides?: LevelAtmosphereOverrides,
+    fallbackStrata?: { humus: string; clay: string; loam: string; umber: string },
+  ): void {
+    if (!overrides && !fallbackStrata) return;
     const su = skyDome.material.uniforms;
-    if (overrides.skyTop && su.uZenithColor?.value?.set) {
+    if (overrides?.skyTop && su.uZenithColor?.value?.set) {
       su.uZenithColor.value.set(overrides.skyTop);
     }
-    if (overrides.skyHorizon && su.uHorizonColor?.value?.set) {
+    if (overrides?.skyHorizon && su.uHorizonColor?.value?.set) {
       su.uHorizonColor.value.set(overrides.skyHorizon);
     }
-    if (typeof overrides.sunAngleDeg === 'number' && Number.isFinite(overrides.sunAngleDeg) && su.uSunDir?.value) {
+    if (
+      typeof overrides?.sunAngleDeg === 'number' &&
+      Number.isFinite(overrides.sunAngleDeg) &&
+      su.uSunDir?.value
+    ) {
       const rad = (Math.max(5, Math.min(85, overrides.sunAngleDeg)) * Math.PI) / 180;
       su.uSunDir.value.set(Math.cos(rad) * 0.65, Math.sin(rad), 0.45).normalize();
     }
-    if (overrides.fogColor && scene.fog && 'color' in scene.fog && scene.fog.color?.set) {
+    if (overrides?.fogColor && scene.fog && 'color' in scene.fog && scene.fog.color?.set) {
       scene.fog.color.set(overrides.fogColor);
     }
-    const hasStrata = Boolean(
-      overrides.strataHumus || overrides.strataClay || overrides.strataLoam || overrides.strataUmber,
-    );
-    if (hasStrata) {
+    const effHumus = overrides?.strataHumus ?? fallbackStrata?.humus;
+    const effClay = overrides?.strataClay ?? fallbackStrata?.clay;
+    const effLoam = overrides?.strataLoam ?? fallbackStrata?.loam;
+    const effUmber = overrides?.strataUmber ?? fallbackStrata?.umber;
+    if (effHumus || effClay || effLoam || effUmber) {
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
@@ -3126,10 +3137,10 @@ export function createDioramaScene(
           const u = (m as { userData?: { shader?: { uniforms?: Record<string, { value: THREE.Color }> } } })
             .userData?.shader?.uniforms;
           if (!u) continue;
-          if (overrides.strataHumus && u.uStrataHumus?.value?.set) u.uStrataHumus.value.set(overrides.strataHumus);
-          if (overrides.strataClay && u.uStrataClay?.value?.set) u.uStrataClay.value.set(overrides.strataClay);
-          if (overrides.strataLoam && u.uStrataLoam?.value?.set) u.uStrataLoam.value.set(overrides.strataLoam);
-          if (overrides.strataUmber && u.uStrataUmber?.value?.set) u.uStrataUmber.value.set(overrides.strataUmber);
+          if (effHumus && u.uStrataHumus?.value?.set) u.uStrataHumus.value.set(effHumus);
+          if (effClay && u.uStrataClay?.value?.set) u.uStrataClay.value.set(effClay);
+          if (effLoam && u.uStrataLoam?.value?.set) u.uStrataLoam.value.set(effLoam);
+          if (effUmber && u.uStrataUmber?.value?.set) u.uStrataUmber.value.set(effUmber);
         }
       });
     }

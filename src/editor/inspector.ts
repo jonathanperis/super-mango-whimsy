@@ -17,6 +17,7 @@ import { CLEAR_CONDITION_META, VALID_CLEAR_CONDITIONS } from '../level/clearCond
 import {
   STUDIO_BIOME_LIST,
   VALID_FLUID_KINDS,
+  getDefaultAtmospherePalette,
   resolveLevelBiomeId,
 } from '../themes/registry';
 import {
@@ -1231,6 +1232,19 @@ export class PropertyInspector {
       { key: 'strataUmber', label: 'Strata Umber', type: 'color' },
       { key: 'sunAngleDeg', label: 'Sun Angle', type: 'range' },
     ];
+    const getEffectiveAtmoVal = (key: keyof LevelAtmosphereOverrides): string => {
+      const defaults = getDefaultAtmospherePalette(
+        resolveLevelBiomeId(this._store.level),
+        this._store.level.defaultLighting,
+      );
+      const val = this._store.level.atmosphere?.[key];
+      if (key === 'sunAngleDeg') {
+        return String(typeof val === 'number' && Number.isFinite(val) ? val : defaults.sunAngleDeg);
+      }
+      return typeof val === 'string' && val.trim() ? val.trim().toLowerCase() : defaults[key];
+    };
+
+    const atmoControlMap = new Map<keyof LevelAtmosphereOverrides, HTMLInputElement>();
     for (const spec of atmoInputs) {
       const r = document.createElement('div');
       r.className = 'smw-insp-field';
@@ -1241,17 +1255,18 @@ export class PropertyInspector {
       if (spec.type === 'range') {
         inp.min = '5';
         inp.max = '85';
-        inp.value = String(this._store.level.atmosphere?.sunAngleDeg ?? 42);
-      } else {
-        inp.value = (this._store.level.atmosphere?.[spec.key] as string) || '#4a7c59';
       }
+      inp.value = getEffectiveAtmoVal(spec.key);
       inp.setAttribute('data-testid', `atmo-${spec.key}`);
-      inp.addEventListener('change', () => {
+      const applyAtmoEdit = () => {
         const cur: LevelAtmosphereOverrides = { ...(this._store.level.atmosphere ?? {}) };
         if (spec.type === 'range') cur.sunAngleDeg = Number(inp.value);
-        else cur[spec.key] = inp.value as never;
+        else cur[spec.key] = inp.value.toLowerCase() as never;
         this._store.updateLevelMeta({ atmosphere: cur });
-      });
+      };
+      inp.addEventListener('input', applyAtmoEdit);
+      inp.addEventListener('change', applyAtmoEdit);
+      atmoControlMap.set(spec.key, inp);
       r.append(lbl, inp);
       atmoDetails.appendChild(r);
     }
@@ -1259,6 +1274,7 @@ export class PropertyInspector {
     resetAtmoBtn.type = 'button';
     resetAtmoBtn.className = 'smw-btn smw-btn-xs';
     resetAtmoBtn.textContent = 'Reset Atmosphere Overrides';
+    resetAtmoBtn.setAttribute('data-testid', 'btn-reset-atmosphere');
     resetAtmoBtn.addEventListener('click', () => {
       this._store.updateLevelMeta({ atmosphere: undefined });
     });
@@ -1266,6 +1282,10 @@ export class PropertyInspector {
     condSec.appendChild(atmoDetails);
     this._liveSyncFns.push(() => {
       condSelect.value = this._store.level.clear_condition ?? 'reach_goal';
+      atmoControlMap.forEach((inp, key) => {
+        const nextVal = getEffectiveAtmoVal(key);
+        if (inp.value !== nextVal) inp.value = nextVal;
+      });
     });
     this._scrollEl.appendChild(condSec);
 
