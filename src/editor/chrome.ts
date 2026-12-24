@@ -14,7 +14,7 @@ import {
   type SteamWorkshopPublishResult,
   type SteamWorkshopSort,
 } from '../platform/bridge';
-import { STUDIO_BIOME_LIST } from '../themes/registry';
+import { BIOME_THEMES, STUDIO_BIOME_LIST, resolveLevelBiomeId } from '../themes/registry';
 import {
   encodeLevelShareCodeSync,
   deleteStageFromLibrary,
@@ -25,6 +25,7 @@ import {
 } from '../level/codec';
 import { getCreatorKeyForSeal } from '../level/creatorAuth';
 import {
+  MAX_PACK_STAGES,
   buildPackPlayUrl,
   deletePackFromLibrary,
   exportPackAsJson,
@@ -211,6 +212,7 @@ const LAYER_LABELS: Record<LayerId, string> = {
   physics_arcs: 'Jump & Bounce Arcs',
   validation: 'Validator Overlay',
   ghost_trail: 'Playtest Ghost Trail',
+  death_heatmap: 'Playtest Death Heatmap',
 };
 
 const TOOL_SPECS: readonly { id: ToolMode; label: string; hotkey: string; icon: string }[] = [
@@ -447,6 +449,8 @@ export class StudioChrome {
   private _outlineListEl: HTMLElement | null = null;
   private _draftPackId: string | null = null;
   private _draftPackName = '';
+  private _draftPackSharedLives = 3;
+  private _draftPackScorePerLife = 1000;
   private _draftPackStages: LevelData[] = [];
   private _packImportErrMsg = '';
   private _onboardStrip!: HTMLElement;
@@ -840,6 +844,10 @@ export class StudioChrome {
 
   isFullscreenPlay(): boolean {
     return this._fullscreenPlay;
+  }
+
+  getActiveModal(): StudioModalKind {
+    return this._activeModal;
   }
 
   setMotionSim(active: boolean): void {
@@ -3509,6 +3517,8 @@ export class StudioChrome {
       id: forSave ? (this._draftPackId ?? undefined) : (this._draftPackId ?? 'custom_pack'),
       name: resolvedName,
       description: `${stages.length}-phase course pack crafted in Super Mango Whimsy Studio`,
+      sharedLives: this._draftPackSharedLives,
+      scorePerLife: this._draftPackScorePerLife,
       stages,
     });
   }
@@ -3529,9 +3539,9 @@ export class StudioChrome {
     builderHead.innerHTML = `
       <div>
         <h3>Draft Pack Builder</h3>
-        <span class="smw-pack-sub">Combine 1 to 5 stages into a sequential multi-phase Course Pack (P-1..P-5).</span>
+        <span class="smw-pack-sub">Combine 1 to ${MAX_PACK_STAGES} stages into a sequential multi-phase Course Pack (P-1..P-${MAX_PACK_STAGES}).</span>
       </div>
-      <span class="smw-badge">${this._draftPackStages.length} / 5 Stages</span>
+      <span class="smw-badge">${this._draftPackStages.length} / ${MAX_PACK_STAGES} Stages</span>
     `;
     builder.appendChild(builderHead);
 
@@ -3554,11 +3564,11 @@ export class StudioChrome {
     addCurBtn.className = 'smw-btn smw-btn-sm smw-btn-amber';
     addCurBtn.textContent = '+ Add Current Stage';
     addCurBtn.setAttribute('data-testid', 'btn-pack-add-current');
-    addCurBtn.disabled = locked || this._draftPackStages.length >= 5;
+    addCurBtn.disabled = locked || this._draftPackStages.length >= MAX_PACK_STAGES;
     addCurBtn.addEventListener('click', () => {
       this._actions.onUiClick?.();
-      if (this._draftPackStages.length >= 5) {
-        this.setSavedToast('Course Packs support up to 5 stages max', 'warn');
+      if (this._draftPackStages.length >= MAX_PACK_STAGES) {
+        this.setSavedToast(`Course Packs support up to ${MAX_PACK_STAGES} stages max`, 'warn');
         return;
       }
       this._draftPackStages.push(cloneLevelData(this._store.level));
@@ -3591,7 +3601,7 @@ export class StudioChrome {
         return;
       }
       this._draftPackId = null;
-      this._draftPackStages = saved.slice(0, 5).map((e) => cloneLevelData(e.level));
+      this._draftPackStages = saved.slice(0, MAX_PACK_STAGES).map((e) => cloneLevelData(e.level));
       if (!this._draftPackName.trim()) {
         this._draftPackName = 'Saved Stages Pack';
       }
@@ -3624,6 +3634,60 @@ export class StudioChrome {
 
     quickRow.append(fillSavedBtn, quick3Btn);
     builder.appendChild(quickRow);
+
+    // Visual biome-colored World-Order Strip + Shared Lives/Score rules
+    if (this._draftPackStages.length > 0) {
+      const strip = document.createElement('div');
+      strip.className = 'smw-workshop-tags';
+      strip.setAttribute('data-testid', 'pack-order-strip');
+      this._draftPackStages.forEach((st, i) => {
+        const theme = BIOME_THEMES[resolveLevelBiomeId(st)];
+        const pill = document.createElement('span');
+        pill.className = 'smw-pack-mini-chip';
+        pill.style.borderLeft = `3px solid ${theme.accentSwatch}`;
+        pill.textContent = `P-${i + 1}`;
+        pill.title = `${st.name} (${theme.shortLabel})`;
+        strip.appendChild(pill);
+      });
+      builder.appendChild(strip);
+    }
+
+    const rulesRow = document.createElement('div');
+    rulesRow.className = 'smw-pack-quick-row';
+    const livesLabel = document.createElement('label');
+    livesLabel.style.fontSize = '11px';
+    livesLabel.textContent = 'Shared Lives ';
+    const livesInput = document.createElement('input');
+    livesInput.type = 'number';
+    livesInput.min = '1';
+    livesInput.max = '99';
+    livesInput.value = String(this._draftPackSharedLives);
+    livesInput.className = 'smw-input smw-input-xs';
+    livesInput.style.width = '56px';
+    livesInput.setAttribute('data-testid', 'pack-shared-lives');
+    livesInput.addEventListener('change', () => {
+      this._draftPackSharedLives = Math.max(1, Math.min(99, Math.round(Number(livesInput.value) || 3)));
+    });
+    livesLabel.appendChild(livesInput);
+
+    const scoreLabel = document.createElement('label');
+    scoreLabel.style.fontSize = '11px';
+    scoreLabel.textContent = '1-UP Score ';
+    const scoreInput = document.createElement('input');
+    scoreInput.type = 'number';
+    scoreInput.min = '100';
+    scoreInput.max = '50000';
+    scoreInput.step = '100';
+    scoreInput.value = String(this._draftPackScorePerLife);
+    scoreInput.className = 'smw-input smw-input-xs';
+    scoreInput.style.width = '76px';
+    scoreInput.setAttribute('data-testid', 'pack-score-per-life');
+    scoreInput.addEventListener('change', () => {
+      this._draftPackScorePerLife = Math.max(100, Math.min(50000, Math.round(Number(scoreInput.value) || 1000)));
+    });
+    scoreLabel.appendChild(scoreInput);
+    rulesRow.append(livesLabel, scoreLabel);
+    builder.appendChild(rulesRow);
 
     // Draft Stage List
     const stageList = document.createElement('div');
@@ -3809,6 +3873,14 @@ export class StudioChrome {
       if (!ensureNonEmpty()) return;
       const pack = this._buildDraftPack();
       const json = exportPackAsJson(pack);
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) {
+        const fname = `${slugifyPackName(pack.name)}.smwpack`;
+        void bridge.exportProjectFile(fname, json).then((ok) => {
+          if (ok) this.setSavedToast(`Saved ${fname}`, 'ok');
+        });
+        return;
+      }
       downloadTextFile(`${slugifyPackName(pack.name)}.pack.json`, json, 'application/json');
       this.setSavedToast(`Downloaded ${slugifyPackName(pack.name)}.pack.json`, 'ok');
     });

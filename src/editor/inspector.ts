@@ -4,7 +4,16 @@
  */
 import { FLOOR_Y, TILE_SIZE } from '../level/coordinates';
 import { getCreatorDisplayName, setCreatorDisplayName } from '../level/creatorAuth';
-import type { BiomeId, FluidKind, LevelData, LevelPhysicsOverrides, LightingPreset } from '../level/types';
+import type {
+  BiomeId,
+  ClearConditionKind,
+  FluidKind,
+  LevelAtmosphereOverrides,
+  LevelData,
+  LevelPhysicsOverrides,
+  LightingPreset,
+} from '../level/types';
+import { CLEAR_CONDITION_META, VALID_CLEAR_CONDITIONS } from '../level/clearConditions';
 import {
   STUDIO_BIOME_LIST,
   VALID_FLUID_KINDS,
@@ -1175,6 +1184,90 @@ export class PropertyInspector {
     this._liveSyncFns.push(syncBiome);
     biomeSec.append(biomeGrid, fluidRow);
     this._scrollEl.appendChild(biomeSec);
+
+    // Clear Condition & Custom Atmosphere Overrides (0 new WebGLPrograms)
+    const condSec = document.createElement('div');
+    condSec.className = 'smw-insp-section';
+    condSec.innerHTML = `<div class="smw-insp-section-title">Clear Condition & Atmosphere</div>`;
+    const condRow = document.createElement('div');
+    condRow.className = 'smw-insp-field';
+    const condLabel = document.createElement('label');
+    condLabel.textContent = 'Stage Clear Condition';
+    const condSelect = document.createElement('select');
+    condSelect.className = 'smw-select';
+    condSelect.setAttribute('data-testid', 'clear-condition-select');
+    for (const ck of VALID_CLEAR_CONDITIONS) {
+      const opt = document.createElement('option');
+      opt.value = ck;
+      opt.textContent = CLEAR_CONDITION_META[ck].label;
+      condSelect.appendChild(opt);
+    }
+    condSelect.value = this._store.level.clear_condition ?? 'reach_goal';
+    condSelect.addEventListener('change', () => {
+      this._opts.onUiClick?.();
+      const val = condSelect.value as ClearConditionKind;
+      this._store.updateLevelMeta({
+        clear_condition: val === 'reach_goal' ? undefined : val,
+      });
+    });
+    condRow.append(condLabel, condSelect);
+    condSec.appendChild(condRow);
+
+    const atmoDetails = document.createElement('details');
+    atmoDetails.style.marginTop = '8px';
+    const atmoSum = document.createElement('summary');
+    atmoSum.textContent = 'Custom Atmosphere & Strata';
+    atmoSum.style.cursor = 'pointer';
+    atmoSum.style.fontSize = '11px';
+    atmoDetails.appendChild(atmoSum);
+
+    const atmoInputs: Array<{ key: keyof LevelAtmosphereOverrides; label: string; type: 'color' | 'range' }> = [
+      { key: 'skyTop', label: 'Sky Zenith', type: 'color' },
+      { key: 'skyHorizon', label: 'Sky Horizon', type: 'color' },
+      { key: 'fogColor', label: 'Fog Color', type: 'color' },
+      { key: 'strataHumus', label: 'Strata Humus', type: 'color' },
+      { key: 'strataClay', label: 'Strata Clay', type: 'color' },
+      { key: 'strataLoam', label: 'Strata Loam', type: 'color' },
+      { key: 'strataUmber', label: 'Strata Umber', type: 'color' },
+      { key: 'sunAngleDeg', label: 'Sun Angle', type: 'range' },
+    ];
+    for (const spec of atmoInputs) {
+      const r = document.createElement('div');
+      r.className = 'smw-insp-field';
+      const lbl = document.createElement('label');
+      lbl.textContent = spec.label;
+      const inp = document.createElement('input');
+      inp.type = spec.type;
+      if (spec.type === 'range') {
+        inp.min = '5';
+        inp.max = '85';
+        inp.value = String(this._store.level.atmosphere?.sunAngleDeg ?? 42);
+      } else {
+        inp.value = (this._store.level.atmosphere?.[spec.key] as string) || '#4a7c59';
+      }
+      inp.setAttribute('data-testid', `atmo-${spec.key}`);
+      inp.addEventListener('change', () => {
+        const cur: LevelAtmosphereOverrides = { ...(this._store.level.atmosphere ?? {}) };
+        if (spec.type === 'range') cur.sunAngleDeg = Number(inp.value);
+        else cur[spec.key] = inp.value as never;
+        this._store.updateLevelMeta({ atmosphere: cur });
+      });
+      r.append(lbl, inp);
+      atmoDetails.appendChild(r);
+    }
+    const resetAtmoBtn = document.createElement('button');
+    resetAtmoBtn.type = 'button';
+    resetAtmoBtn.className = 'smw-btn smw-btn-xs';
+    resetAtmoBtn.textContent = 'Reset Atmosphere Overrides';
+    resetAtmoBtn.addEventListener('click', () => {
+      this._store.updateLevelMeta({ atmosphere: undefined });
+    });
+    atmoDetails.appendChild(resetAtmoBtn);
+    condSec.appendChild(atmoDetails);
+    this._liveSyncFns.push(() => {
+      condSelect.value = this._store.level.clear_condition ?? 'reach_goal';
+    });
+    this._scrollEl.appendChild(condSec);
 
     // Lighting Mood Gradient Cards (5 moods)
     const moodSec = document.createElement('div');

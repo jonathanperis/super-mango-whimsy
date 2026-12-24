@@ -86,7 +86,8 @@ export type LayerId =
   | 'whimsy'
   | 'physics_arcs'
   | 'validation'
-  | 'ghost_trail';
+  | 'ghost_trail'
+  | 'death_heatmap';
 
 export const ALL_LAYERS: readonly LayerId[] = [
   'terrain',
@@ -99,6 +100,7 @@ export const ALL_LAYERS: readonly LayerId[] = [
   'physics_arcs',
   'validation',
   'ghost_trail',
+  'death_heatmap',
 ];
 
 export type ToolMode =
@@ -151,6 +153,13 @@ export interface GhostPoint {
   onGround: boolean;
   wonder: boolean;
   t: number;
+}
+
+export interface DeathPoint {
+  x: number;
+  y: number;
+  cause: string;
+  tSec: number;
 }
 
 export interface HistoryEntryMeta {
@@ -219,6 +228,8 @@ const LAYER_MAP: Record<EntityKind, LayerId> = {
   wonder_coin: 'whimsy',
   wonder_bud: 'whimsy',
   secret_stash: 'whimsy',
+  key: 'collectibles',
+  p_switch: 'whimsy',
 };
 
 const ARRAY_STORAGE_KEY: Partial<Record<EntityKind, keyof LevelData>> = {
@@ -255,6 +266,8 @@ const ARRAY_STORAGE_KEY: Partial<Record<EntityKind, keyof LevelData>> = {
   wonder_coin: 'wonder_coins',
   wonder_bud: 'wonder_buds',
   secret_stash: 'secret_stashes',
+  key: 'keys',
+  p_switch: 'p_switches',
 };
 
 export function getEntityLayer(kind: EntityKind): LayerId {
@@ -420,6 +433,8 @@ export function listEntityRefs(level: LevelData): EntityRef[] {
     ['wonder_coin', 'wonder_coins'],
     ['wonder_bud', 'wonder_buds'],
     ['secret_stash', 'secret_stashes'],
+    ['key', 'keys'],
+    ['p_switch', 'p_switches'],
   ];
 
   for (const [kind, key] of simpleArrayKinds) {
@@ -982,6 +997,7 @@ function makeLayerState(defaultVal: boolean): Record<LayerId, boolean> {
     physics_arcs: defaultVal,
     validation: defaultVal,
     ghost_trail: defaultVal,
+    death_heatmap: defaultVal,
   };
 }
 
@@ -1071,6 +1087,8 @@ export class EditorStore {
   validation: { issues: ValidationIssue[]; resolvedPreview: LevelData; scoreLabel: string };
   analytics: CourseAnalytics;
   ghostTrail: GhostPoint[] = [];
+  bestClearGhost: GhostPoint[] = [];
+  deathHeatmap: DeathPoint[] = [];
   dirty = false;
 
   private _creatorLocked = false;
@@ -3381,6 +3399,30 @@ export class EditorStore {
 
   setGhostTrail(pts: GhostPoint[]): void {
     this.ghostTrail = pts.map((p) => ({ ...p }));
+    this._notify();
+  }
+
+  setBestClearGhost(pts: GhostPoint[]): void {
+    this.bestClearGhost = pts.map((p) => ({ ...p }));
+    this._notify();
+  }
+
+  recordDeathPoint(pt: DeathPoint): void {
+    this.deathHeatmap.push({
+      x: Math.round(pt.x),
+      y: Math.round(pt.y),
+      cause: String(pt.cause || 'hazard'),
+      tSec: Math.round(pt.tSec * 100) / 100,
+    });
+    if (this.deathHeatmap.length > 200) {
+      this.deathHeatmap.splice(0, this.deathHeatmap.length - 200);
+    }
+    this._notify();
+  }
+
+  clearDeathHeatmap(): void {
+    if (this.deathHeatmap.length === 0) return;
+    this.deathHeatmap = [];
     this._notify();
   }
 

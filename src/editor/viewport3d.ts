@@ -18,6 +18,7 @@ import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
+import { evaluateClearCondition } from '../level/clearConditions';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { resolveLevelBiomeId } from '../themes/registry';
 import { PhysicsWorld } from '../physics/physicsWorld';
@@ -171,6 +172,8 @@ export interface Viewport3DCallbacks {
   onPlaytestStats?: (stats: PlaytestStatsPayload) => void;
   onPlaytestStopped?: (ghost: GhostPoint[], cleared: boolean) => void;
   onStageCleared?: (timeSec: number, coinsCollected: number, totalCoins: number) => void;
+  onNewBestClearGhost?: (ghost: GhostPoint[], timeSec: number) => void;
+  onPlayerDeath?: (xPx: number, yPx: number, cause: string, tSec: number) => void;
   onPreviewCameraChange?: (camCenterXPx: number) => void;
   onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
 }
@@ -238,6 +241,7 @@ interface PlaytestRuntimeState {
   hitstopTimer: number;
   wonderActive: boolean;
   wonderSeedCollected: boolean;
+  damageTaken: number;
   cleared: boolean;
 }
 
@@ -356,6 +360,7 @@ export class StudioViewport3D {
     hitstopTimer: 0,
     wonderActive: false,
     wonderSeedCollected: false,
+    damageTaken: 0,
     cleared: false,
   };
 
@@ -865,6 +870,21 @@ export class StudioViewport3D {
           this._audio?.setWonderTempo?.(false);
           this._emitPlaytestStats(true);
         },
+        canCollectLastStar: () => {
+          if (!this._entities) return { allowed: true, condition: 'reach_goal' };
+          return evaluateClearCondition(this._currentLevel, {
+            keysCollected: this._entities.getKeysCollected(),
+            totalKeys: this._entities.getTotalKeys(),
+            wonderCoinsCollected: this._entities.getCollectedWonderCoinsCount(),
+            totalWonderCoins: this._entities.getTotalWonderCoins(),
+            damageTaken: this._playState.damageTaken,
+            elapsedSec: this._playState.elapsedPlaySec,
+            enemiesRemaining: this._entities.getActiveEnemiesRemaining(),
+          });
+        },
+        onGoalLockedHint: (reason: string) => {
+          this._callbacks.onToast?.(reason, 'warn');
+        },
         onLastStarCollected: () => {
           if (!this._isPlaying || !this._player || !this._entities) return;
           if (this._playState.phase === 'clear') return;
@@ -880,7 +900,14 @@ export class StudioViewport3D {
           this._audio?.setWaterfallProximity?.(0, 0);
           this._audio?.playWin?.();
           this._player.startVictoryCelebration();
+          const prevBest = this.getBestClearTimeSec();
           this._recordBestClearTime(this._playState.elapsedPlaySec);
+          if (prevBest === null || this._playState.elapsedPlaySec < prevBest) {
+            this._callbacks.onNewBestClearGhost?.(
+              this._ghostTrail.map((pt) => ({ ...pt })),
+              this._playState.elapsedPlaySec,
+            );
+          }
           this._emitPlaytestStats(true);
           this._callbacks.onStageCleared?.(
             this._playState.elapsedPlaySec,
@@ -898,11 +925,18 @@ export class StudioViewport3D {
             return;
           }
           this._playState.hearts = Math.max(0, this._playState.hearts - 1);
+          this._playState.damageTaken += 1;
           this._playState.hitstopTimer = Math.max(this._playState.hitstopTimer, 0.055);
           this._player.applyKnockbackAndHurt(srcCx, true);
           this._cameraRig?.setShake(0.24, false);
           this._emitPlaytestStats(true);
           if (this._playState.hearts <= 0) {
+            this._callbacks.onPlayerDeath?.(
+              Math.round(this._player.getCenterX()),
+              Math.round(this._player.getFeetY()),
+              'damage',
+              this._playState.elapsedPlaySec,
+            );
             this._respawnOrRetryInPlaytest();
           }
         },
@@ -981,6 +1015,14 @@ export class StudioViewport3D {
         },
         onFellInGap: () => {
           if (!this._isPlaying || this._playState.phase !== 'playing') return;
+          if (this._player) {
+            this._callbacks.onPlayerDeath?.(
+              Math.round(this._player.getCenterX()),
+              Math.round(this._player.getFeetY()),
+              'gap',
+              this._playState.elapsedPlaySec,
+            );
+          }
           this._respawnOrRetryInPlaytest();
         },
       },
@@ -1434,6 +1476,7 @@ export class StudioViewport3D {
 
       try {
         entities.buildLevel(nextLevel);
+        diorama.applyAtmosphereOverrides?.(nextLevel.atmosphere);
         this._disablePointLights();
         player.configureLevel(nextLevel);
       } catch (buildErr) {
@@ -2105,6 +2148,7 @@ export class StudioViewport3D {
       hitstopTimer: 0,
       wonderActive: false,
       wonderSeedCollected: false,
+      damageTaken: 0,
       cleared: false,
     };
   }

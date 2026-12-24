@@ -23,8 +23,8 @@ const PACK_PREFIX_RAW = 'smwp1.';
 const PACK_PREFIX_Z = 'smwp1z.';
 const PACK_TEXT_PREFIX_RE = /^smwp1:/i;
 
+export const MAX_PACK_STAGES = 20;
 const MIN_PACK_STAGES = 1;
-const MAX_PACK_STAGES = 5;
 
 export interface CoursePack {
   id: string;
@@ -32,6 +32,8 @@ export interface CoursePack {
   description: string;
   author?: string;
   creatorSeal?: string;
+  sharedLives?: number;
+  scorePerLife?: number;
   createdAt: number;
   updatedAt: number;
   stages: LevelData[];
@@ -102,6 +104,14 @@ export function normalizeCoursePack(raw: unknown): CoursePack {
   const rawCreatorSeal = typeof src.creatorSeal === 'string' ? src.creatorSeal.trim().toLowerCase() : '';
   const creatorSeal = isValidCreatorSeal(rawCreatorSeal) ? rawCreatorSeal : '';
   const description = typeof src.description === 'string' ? src.description.trim().slice(0, 2000) : '';
+  const sharedLivesRaw = finiteNumber(src.sharedLives, NaN);
+  const sharedLives = Number.isFinite(sharedLivesRaw)
+    ? Math.max(1, Math.min(99, Math.round(sharedLivesRaw)))
+    : undefined;
+  const scorePerLifeRaw = finiteNumber(src.scorePerLife, NaN);
+  const scorePerLife = Number.isFinite(scorePerLifeRaw)
+    ? Math.max(100, Math.min(50000, Math.round(scorePerLifeRaw)))
+    : undefined;
 
   return {
     id: sanitizeString(src.id, 'custom_pack', 80),
@@ -109,6 +119,8 @@ export function normalizeCoursePack(raw: unknown): CoursePack {
     description,
     ...(author ? { author } : {}),
     ...(creatorSeal ? { creatorSeal } : {}),
+    ...(sharedLives !== undefined ? { sharedLives } : {}),
+    ...(scorePerLife !== undefined ? { scorePerLife } : {}),
     createdAt,
     updatedAt,
     stages,
@@ -127,6 +139,8 @@ export function encodePackCompactPayload(pack: CoursePack): string {
     description: norm.description,
     ...(norm.author ? { author: norm.author } : {}),
     ...(norm.creatorSeal ? { creatorSeal: norm.creatorSeal } : {}),
+    ...(norm.sharedLives !== undefined ? { sharedLives: norm.sharedLives } : {}),
+    ...(norm.scorePerLife !== undefined ? { scorePerLife: norm.scorePerLife } : {}),
     createdAt: norm.createdAt,
     updatedAt: norm.updatedAt,
   };

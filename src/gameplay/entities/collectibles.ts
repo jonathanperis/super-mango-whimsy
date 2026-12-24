@@ -717,6 +717,17 @@ export function checkCollectibleCollisions(ctx, phit, playerHearts) {
     _tmpCollectRect.w = LAST_STAR_W;
     _tmpCollectRect.h = LAST_STAR_H;
     if (rectsIntersect(phit, _tmpCollectRect)) {
+      const check = ctx.callbacks.canCollectLastStar?.();
+      if (check && check.allowed === false) {
+        if ((ctx._goalLockToastCd ?? 0) <= 0) {
+          ctx._goalLockToastCd = 1.1;
+          const pos = ls.node.position;
+          ctx.particles?.emitPopup?.(pos.x, pos.y + 0.34, pos.z, 'LOCKED!', '#fb7185', 1.0);
+          ctx.audio?.playUiClick?.();
+          ctx.callbacks.onGoalLockedHint?.(check.reason || 'Clear condition not met yet!');
+        }
+        return;
+      }
       ls.active = false;
       ls.collected = true;
       ls.node.visible = false;

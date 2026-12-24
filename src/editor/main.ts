@@ -54,6 +54,7 @@ import {
 } from './chrome';
 import type { AppendSegmentResult, ComposerSegmentId, CourseRecipeId } from './composer';
 import { renderShareCardPngBlob } from './shareCard';
+import { GamepadStudioController } from './gamepadStudio';
 import {
   EditorStore,
   searchEntities,
@@ -406,6 +407,8 @@ function countLevelEntities(level: LevelData): number {
     level.wonder_coins,
     level.wonder_buds,
     level.secret_stashes,
+    level.keys,
+    level.p_switches,
   ];
   for (const arr of arrays) {
     if (Array.isArray(arr)) count += arr.length;
@@ -1246,6 +1249,12 @@ async function bootStudio(): Promise<void> {
         'ok',
       );
     },
+    onNewBestClearGhost: (ghost) => {
+      store.setBestClearGhost(ghost);
+    },
+    onPlayerDeath: (x, y, cause, tSec) => {
+      store.recordDeathPoint({ x, y, cause, tSec });
+    },
     onPreviewCameraChange: (camCenterXPx) => {
       if (!viewport3d.isPlaying() && !suppress3dCameraSync) {
         suppress3dCameraSync = true;
@@ -1578,9 +1587,42 @@ async function bootStudio(): Promise<void> {
     }
   }
 
+  const gamepadStudio = new GamepadStudioController({
+    isPlaying: () => viewport3d.isPlaying(),
+    isModalOpen: () => chrome.getActiveModal() !== null,
+    closeModal: () => chrome.openModal(null),
+    getGridSnapPx: () => store.gridSizePx || 16,
+    moveCursor: (dx) => canvas2d.panToX(canvas2d.getViewportRange().centerX + dx),
+    panCamera: (dx) => canvas2d.panToX(canvas2d.getViewportRange().centerX + dx),
+    zoomBy: (factor) => canvas2d.setZoom(canvas2d.getZoom() * factor),
+    confirmAtCursor: () => {
+      const r = canvas2d.getViewportRange();
+      store.addEntity(store.activeBrushKind, Math.round(r.centerX), FLOOR_Y - TILE_SIZE * 2);
+    },
+    eraseAtCursor: () => {
+      if (store.selection.length > 0) store.deleteSelection();
+    },
+    cycleTool: (dir) => {
+      const idx = TOOL_HOTKEYS.indexOf(store.tool);
+      const next = TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length];
+      store.setTool(next);
+    },
+    cycleBrush: (dir) => {
+      const idx = TOOL_HOTKEYS.indexOf(store.tool);
+      const next = TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length];
+      store.setTool(next);
+    },
+    toggleRadialWheel: () => chrome.openModal('palette'),
+    togglePlaytest,
+    renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
+    getStageName: () => store.level.name,
+  });
+  gamepadStudio.start();
+
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
+    gamepadStudio.dispose();
     if (autosaveTimer !== null) {
       clearTimeout(autosaveTimer);
       autosaveTimer = null;

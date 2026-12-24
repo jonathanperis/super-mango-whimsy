@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LightingPreset, QualityTier } from '../level/types';
+import type { LevelAtmosphereOverrides, LightingPreset, QualityTier } from '../level/types';
 
 /**
  * High-performance Pixar / Nintendo miniature clay diorama scene:
@@ -1604,6 +1604,7 @@ export interface DioramaSceneHandle {
   skyDome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   updateShadowFocus: (focusX: number, focusY?: number) => void;
   setLightingPreset: (presetName: LightingPreset | string) => LightingPresetConfig;
+  applyAtmosphereOverrides?: (overrides?: LevelAtmosphereOverrides) => void;
   getLightingPreset: () => LightingPreset;
   setWonderMode: (active: boolean, intensity?: number, immediate?: boolean) => void;
   setWonderOrigin: (x: number, y: number, z?: number) => void;
@@ -3098,6 +3099,42 @@ export function createDioramaScene(
     renderer.dispose();
   }
 
+  function applyAtmosphereOverrides(overrides?: LevelAtmosphereOverrides): void {
+    if (!overrides) return;
+    const su = skyDome.material.uniforms;
+    if (overrides.skyTop && su.uZenithColor?.value?.set) {
+      su.uZenithColor.value.set(overrides.skyTop);
+    }
+    if (overrides.skyHorizon && su.uHorizonColor?.value?.set) {
+      su.uHorizonColor.value.set(overrides.skyHorizon);
+    }
+    if (typeof overrides.sunAngleDeg === 'number' && Number.isFinite(overrides.sunAngleDeg) && su.uSunDir?.value) {
+      const rad = (Math.max(5, Math.min(85, overrides.sunAngleDeg)) * Math.PI) / 180;
+      su.uSunDir.value.set(Math.cos(rad) * 0.65, Math.sin(rad), 0.45).normalize();
+    }
+    if (overrides.fogColor && scene.fog && 'color' in scene.fog && scene.fog.color?.set) {
+      scene.fog.color.set(overrides.fogColor);
+    }
+    const hasStrata = Boolean(
+      overrides.strataHumus || overrides.strataClay || overrides.strataLoam || overrides.strataUmber,
+    );
+    if (hasStrata) {
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const m of mats) {
+          const u = (m as { userData?: { shader?: { uniforms?: Record<string, { value: THREE.Color }> } } })
+            .userData?.shader?.uniforms;
+          if (!u) continue;
+          if (overrides.strataHumus && u.uStrataHumus?.value?.set) u.uStrataHumus.value.set(overrides.strataHumus);
+          if (overrides.strataClay && u.uStrataClay?.value?.set) u.uStrataClay.value.set(overrides.strataClay);
+          if (overrides.strataLoam && u.uStrataLoam?.value?.set) u.uStrataLoam.value.set(overrides.strataLoam);
+          if (overrides.strataUmber && u.uStrataUmber?.value?.set) u.uStrataUmber.value.set(overrides.strataUmber);
+        }
+      });
+    }
+  }
+
   return {
     renderer,
     scene,
@@ -3109,6 +3146,7 @@ export function createDioramaScene(
     skyDome,
     updateShadowFocus,
     setLightingPreset,
+    applyAtmosphereOverrides,
     getLightingPreset: () => activePresetName,
     setWonderMode,
     setWonderOrigin,

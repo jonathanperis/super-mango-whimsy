@@ -26,8 +26,8 @@ import { WORLD_1_PHASES } from '../src/level/world1';
 import { PhysicsWorld } from '../src/physics/physicsWorld';
 
 describe('Super Mango Studio Catalog & Templates', () => {
-  test('catalog defines all 37 EntityKinds with crisp SVG icons, bounds, and fields', () => {
-    expect(ENTITY_KINDS.length).toBe(37);
+  test('catalog defines all 39 EntityKinds with crisp SVG icons, bounds, and fields', () => {
+    expect(ENTITY_KINDS.length).toBe(39);
     for (const kind of ENTITY_KINDS) {
       const spec = ENTITY_CATALOG[kind];
       expect(spec).toBeDefined();

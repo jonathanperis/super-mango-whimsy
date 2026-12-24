@@ -46,6 +46,7 @@ import type {
   LevelData,
   LevelPhysicsOverrides,
   LightingPreset,
+  PSwitchData,
   PlatformData,
   Point2D,
   RailData,
@@ -583,7 +584,9 @@ export type EntityKind =
   | 'star_red'
   | 'wonder_coin'
   | 'wonder_bud'
-  | 'secret_stash';
+  | 'secret_stash'
+  | 'key'
+  | 'p_switch';
 
 export interface InspectorFieldSpec {
   path: string;
@@ -1777,6 +1780,49 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
       { path: 'x', label: 'X Position', type: 'number', min: 0, max: 9600, step: 4, help: 'Center X coordinate of Ground-Pound stash ring.' },
       { path: 'y', label: 'Surface Y', type: 'number', min: 48, max: 252, step: 4, help: 'Ground or terrace top Y coordinate.' },
       { path: 'reward_score', label: 'Bonus Score', type: 'number', min: 100, max: 5000, step: 100, help: 'Score burst granted when Ground-Pounded.' },
+    ],
+  },
+
+  key: {
+    kind: 'key',
+    label: 'Golden Key',
+    shortLabel: 'Key',
+    category: 'collectibles',
+    accentColor: '#FFD23F',
+    resizeMode: 'none',
+    iconSvg: svg('<circle cx="9" cy="10" r="4" fill="none" stroke="#FFD23F" stroke-width="2.2"/><path d="M12.2 12.2 L20 20 M16 16 L18 14 M18.5 18.5 L20.5 16.5" stroke="#FFD23F" stroke-width="2.2" stroke-linecap="round"/>'),
+    createDefault: (x, y): Point2D => ({
+      x: Math.max(0, Math.round(x)),
+      y: clampNum(Math.round(y), 24, FLOOR_Y - 26),
+    }),
+    getBoundsPx: (item) => {
+      const k = (item as Point2D) || { x: 0, y: 180 };
+      return { x: Number(k.x ?? 0), y: Number(k.y ?? 180), w: 22, h: 26 };
+    },
+    fields: XY_FIELDS,
+  },
+
+  p_switch: {
+    kind: 'p_switch',
+    label: 'P-Switch',
+    shortLabel: 'P-Sw',
+    category: 'whimsy',
+    accentColor: '#38BDF8',
+    resizeMode: 'none',
+    iconSvg: svg('<rect x="4" y="14" width="16" height="6" rx="2" fill="#475569"/><rect x="6" y="8" width="12" height="7" rx="2" fill="#38BDF8" stroke="#0369A1" stroke-width="1.4"/><text x="12" y="14" text-anchor="middle" font-size="7" font-weight="800" fill="#0F172A">P</text>'),
+    createDefault: (x, y): PSwitchData => ({
+      x: Math.max(0, Math.round(x)),
+      y: clampNum(Math.round(y), 48, FLOOR_Y - 20),
+      duration: 8,
+    }),
+    getBoundsPx: (item) => {
+      const sw = (item as PSwitchData) || { x: 0, y: FLOOR_Y - 20, duration: 8 };
+      return { x: Number(sw.x ?? 0), y: Number(sw.y ?? FLOOR_Y - 20), w: 28, h: 20 };
+    },
+    fields: [
+      { path: 'x', label: 'X Position', type: 'number', min: 0, max: 9600, step: 4, help: 'Left X coordinate of the P-Switch base.' },
+      { path: 'y', label: 'Y Position', type: 'number', min: 24, max: 252, step: 4, help: 'Top Y coordinate of the P-Switch.' },
+      { path: 'duration', label: 'Duration (s)', type: 'number', min: 2, max: 30, step: 1, help: 'Active timer duration in seconds.' },
     ],
   },
 };

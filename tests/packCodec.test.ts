@@ -95,32 +95,36 @@ describe('Course Pack Normalization & Clamping', () => {
     expect(nonObj.stages[0].phaseCode).toBe('P-1');
     expect(nonObj.author).toBeUndefined();
 
-    // 7 raw stages clamp cleanly to 5, missing/empty phaseCodes auto-fill P-1..P-5, explicit kept
+    // 22 raw stages clamp cleanly to 20, missing/empty phaseCodes auto-fill P-1..P-20, explicit kept
     const rawStages: unknown[] = [
       { id: 's1', name: 'Act One', screen_count: 99, defaultLighting: 'invalid_mood' },
       { id: 's2', name: 'Act Two', phaseCode: '   ', coins: [{ x: 120, y: 180 }] },
       { id: 's3', name: 'Act Three', phaseCode: 'BONUS' },
       { id: 's4', name: 'Act Four', phaseCode: '' },
       { id: 's5', name: 'Act Five' },
-      { id: 's6', name: 'Extra Six' },
-      { id: 's7', name: 'Extra Seven' },
+      ...Array.from({ length: 17 }, (_, i) => ({ id: `s${i + 6}`, name: `Extra ${i + 6}` })),
     ];
     const clamped = normalizeCoursePack({
-      id: '  alpine_5  ',
+      id: '  alpine_20  ',
       name: '  Alpine Trial Pack  ',
-      description: 'Five cohesive acts',
+      description: 'Twenty cohesive acts',
       author: '   ',
+      sharedLives: 5,
+      scorePerLife: 1500,
       createdAt: 5000,
       updatedAt: 2000, // lower than createdAt -> clamped to createdAt
       stages: rawStages,
     });
-    expect(clamped.id).toBe('alpine_5');
+    expect(clamped.id).toBe('alpine_20');
     expect(clamped.name).toBe('Alpine Trial Pack');
     expect(clamped.author).toBeUndefined();
+    expect(clamped.sharedLives).toBe(5);
+    expect(clamped.scorePerLife).toBe(1500);
     expect(clamped.createdAt).toBe(5000);
     expect(clamped.updatedAt).toBe(5000);
-    expect(clamped.stages.length).toBe(5);
-    expect(clamped.stages.map((s) => s.phaseCode)).toEqual(['P-1', 'P-2', 'BONUS', 'P-4', 'P-5']);
+    expect(clamped.stages.length).toBe(20);
+    expect(clamped.stages.slice(0, 5).map((s) => s.phaseCode)).toEqual(['P-1', 'P-2', 'BONUS', 'P-4', 'P-5']);
+    expect(clamped.stages[19].phaseCode).toBe('P-20');
     expect(clamped.stages[0].screen_count).toBe(32);
     expect(clamped.stages[0].defaultLighting).toBe('sunny');
   });

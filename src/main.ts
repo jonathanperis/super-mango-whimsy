@@ -13,6 +13,7 @@ import {
   resolveCampaignBootStage,
 } from './level/worlds';
 import { FLOOR_Y, GAME_W, TILE_SIZE, platformTopY, worldWidthPx } from './level/coordinates';
+import { evaluateClearCondition } from './level/clearConditions';
 import type {
   GameSettings,
   LevelData,
@@ -1336,6 +1337,20 @@ async function boot(): Promise<void> {
         hud.popScore();
         hud.showToast('WHIMSY SEED! +1000', 2200, 'whimsy');
       },
+      canCollectLastStar() {
+        return evaluateClearCondition(level, {
+          keysCollected: entities.getKeysCollected(),
+          totalKeys: entities.getTotalKeys(),
+          wonderCoinsCollected: entities.getCollectedWonderCoinsCount(),
+          totalWonderCoins: entities.getTotalWonderCoins(),
+          damageTaken: state.tookDamage ? 1 : 0,
+          elapsedSec: state.elapsedPlaySec,
+          enemiesRemaining: entities.getActiveEnemiesRemaining(),
+        });
+      },
+      onGoalLockedHint(reason: string) {
+        hud.showToast(reason, 1800, 'default');
+      },
       onLastStarCollected() {
         if (shotMode === 'anim_frame') return;
         state.phase = 'clear';
@@ -1618,6 +1633,7 @@ async function boot(): Promise<void> {
   }
 
   entities.buildLevel(level);
+  diorama.applyAtmosphereOverrides?.(level.atmosphere);
   prewarmMistForPhase();
   entities.setCullingEnabled(false);
   // Keep NUM_POINT_LIGHTS constant (0) across the entire course so offscreen culling or
@@ -1865,6 +1881,7 @@ async function boot(): Promise<void> {
 
       cameraRig.setWorldBounds(worldWPx, level.last_star ?? null, level.physics);
       entities.buildLevel(level);
+  diorama.applyAtmosphereOverrides?.(level.atmosphere);
       entities.setCullingEnabled(false);
       scene.traverse((obj) => {
         if ((obj as THREE.PointLight).isPointLight) {

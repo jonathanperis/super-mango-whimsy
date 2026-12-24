@@ -90,6 +90,12 @@ import {
   interpolateHazards,
 } from './hazards';
 import {
+  spawnTriggers,
+  resetTriggersInPlace,
+  updateTriggers,
+  checkTriggerCollisions,
+} from './triggers';
+import {
   stageConceptShowcase,
   stageStartShot,
   stageScreen2Shot,
@@ -214,6 +220,12 @@ export class SandboxEntities {
   _flameCoronaTex: THREE.Texture | null;
   _wonderActive: boolean;
   _wonderSeedCollected: boolean;
+  _keys: any[];
+  _pSwitches: any[];
+  _keysCollected: number;
+  _pSwitchTimer: number;
+  _pSwitchDuration: number;
+  _goalLockToastCd: number;
   _spiders: any[];
   _jumpingSpiders: any[];
   _birds: any[];
@@ -461,6 +473,41 @@ export class SandboxEntities {
 
   hasWonderSeed() {
     return this._wonderSeedCollected;
+  }
+
+  getTotalKeys(): number {
+    return this._keys?.length ?? 0;
+  }
+
+  getKeysCollected(): number {
+    return this._keysCollected ?? 0;
+  }
+
+  isPSwitchActive(): boolean {
+    return (this._pSwitchTimer ?? 0) > 0;
+  }
+
+  getPSwitchRemainingSec(): number {
+    return this._pSwitchTimer ?? 0;
+  }
+
+  getActiveEnemiesRemaining(): number {
+    let n = 0;
+    const lists = [
+      this._spiders,
+      this._jumpingSpiders,
+      this._birds,
+      this._fasterBirds,
+      this._fish,
+      this._fasterFish,
+    ];
+    for (const arr of lists) {
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i]?.alive !== false && arr[i]?.active !== false) n++;
+      }
+    }
+    return n;
   }
 
   setWonderActive(active: boolean) {
@@ -822,6 +869,7 @@ export class SandboxEntities {
       spawnWhimsyLightRibbons(this);
     }
     spawnSecretStashes(this, level?.secret_stashes || []);
+    spawnTriggers(this, level);
     spawnSpiders(this, level?.spiders || []);
     spawnJumpingSpiders(this, level?.jumping_spiders || []);
     spawnBirds(this, level?.birds || [], false);
@@ -844,7 +892,9 @@ export class SandboxEntities {
    */
   resetToCheckpoint() {
     this._stompCombo = 0;
+    this._goalLockToastCd = 0;
     resetWonderInPlace(this);
+    resetTriggersInPlace(this);
     resetBridgesInPlace(this);
     resetFloatPlatformsInPlace(this);
     resetEnemiesInPlace(this);
@@ -993,6 +1043,11 @@ export class SandboxEntities {
     this._budPollenPadGeo = null;
     this._flameCoronaTex = null;
     this._wonderActive = false;
+    this._keys = [];
+    this._pSwitches = [];
+    this._keysCollected = 0;
+    this._pSwitchTimer = 0;
+    this._goalLockToastCd = 0;
     this._spiders = [];
     this._jumpingSpiders = [];
     this._birds = [];
@@ -1169,6 +1224,9 @@ export class SandboxEntities {
       this._coinStreakTimer = Math.max(0, this._coinStreakTimer - dt);
       if (this._coinStreakTimer === 0) this._coinStreak = 0;
     }
+    if ((this._goalLockToastCd ?? 0) > 0) {
+      this._goalLockToastCd = Math.max(0, this._goalLockToastCd - dt);
+    }
     if (player && player.onGround) {
       this._stompCombo = 0;
     }
@@ -1190,6 +1248,7 @@ export class SandboxEntities {
     updateCheckpoints(this, dt);
     updateCollectiblesVisuals(this, dt);
     updateWonderEntities(this, dt, player);
+    updateTriggers(this, dt, this._time);
     updateSecretStashes(this, dt, player);
 
     this._applyOffscreenCulling(this._camFocusX, this._cullHalfWidth);
@@ -1211,6 +1270,7 @@ export class SandboxEntities {
         }
       }
       checkCollectibleCollisions(this, phit, playerHearts);
+      checkTriggerCollisions(this, phit);
       checkWonderCollisions(this, player, phit);
     }
   }
@@ -1233,6 +1293,7 @@ export class SandboxEntities {
   advanceVisualsOnly(dt) {
     this._time += dt;
     updateCollectiblesVisuals(this, dt);
+    updateTriggers(this, dt, this._time);
     updateWonderEntities(this, dt);
     for (let i = 0; i < this._mixerEntries.length; i++) {
       const entry = this._mixerEntries[i];

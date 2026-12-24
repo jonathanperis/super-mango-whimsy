@@ -29,8 +29,10 @@ import type {
   FishData,
   FloatPlatformData,
   LevelData,
+  LevelAtmosphereOverrides,
   LevelPhysicsOverrides,
   LightingPreset,
+  PSwitchData,
   PlacedPropData,
   PlatformData,
   Point2D,
@@ -48,6 +50,7 @@ import {
   isValidFluidKind,
   isValidSurfaceMaterial,
 } from '../themes/registry';
+import { normalizeClearCondition } from './clearConditions';
 import { WORLD_1_PHASES } from './world1';
 
 export const EDITOR_LIBRARY_STORAGE_KEY = 'smw_editor_library_v1';
@@ -348,6 +351,31 @@ function normalizeClimbableArray(raw: unknown, maxX: number): ClimbableData[] {
 }
 
 const VALID_ZONE_KINDS: readonly ZoneData['kind'][] = ['water', 'lava', 'cloud_abyss', 'wind', 'ice_chasm', 'starlight_nebula'];
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function normalizeAtmosphereOverrides(raw: unknown): LevelAtmosphereOverrides | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: LevelAtmosphereOverrides = {};
+  for (const k of ['skyTop', 'skyHorizon', 'fogColor', 'strataHumus', 'strataClay', 'strataLoam', 'strataUmber'] as const) {
+    const v = raw[k];
+    if (typeof v === 'string' && HEX_COLOR_RE.test(v.trim())) {
+      out[k] = v.trim().toLowerCase();
+    }
+  }
+  if (raw.sunAngleDeg !== undefined && raw.sunAngleDeg !== null) {
+    out.sunAngleDeg = clampNum(raw.sunAngleDeg, 5, 85, 42);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizePSwitches(raw: unknown, maxX: number): PSwitchData[] {
+  return mapObjectArray(raw, (item) => ({
+    x: clampNum(item.x, -48, maxX + 48, 240),
+    y: clampNum(item.y, -100, GAME_H + 100, FLOOR_Y - TILE_SIZE),
+    duration: clampNum(item.duration, 2, 30, 8),
+  }));
+}
 
 function normalizeZoneArray(raw: unknown, maxX: number): ZoneData[] {
   return mapObjectArray(raw, (item) => {
@@ -729,6 +757,10 @@ export function normalizeLevelData(raw: unknown): LevelData {
   const fluid = isValidFluidKind(rawFluid) ? rawFluid : undefined;
   const zones = normalizeZoneArray(raw.zones, maxX);
   const props = normalizePlacedPropArray(raw.props, maxX);
+  const keys = mapPointArray(raw.keys);
+  const p_switches = normalizePSwitches(raw.p_switches, maxX);
+  const rawClear = raw.clear_condition !== undefined ? normalizeClearCondition(raw.clear_condition) : undefined;
+  const atmosphere = normalizeAtmosphereOverrides(raw.atmosphere);
 
   const normalized: LevelData = {
     id: sanitizeString(raw.id, 'custom_stage', 80),
@@ -794,6 +826,10 @@ export function normalizeLevelData(raw: unknown): LevelData {
     checkpoints,
     ...(zones.length > 0 ? { zones } : {}),
     ...(props.length > 0 ? { props } : {}),
+    ...(rawClear && rawClear !== 'reach_goal' ? { clear_condition: rawClear } : {}),
+    ...(keys.length > 0 ? { keys } : {}),
+    ...(p_switches.length > 0 ? { p_switches } : {}),
+    ...(atmosphere ? { atmosphere } : {}),
   };
 
   return normalized;
@@ -858,6 +894,18 @@ export function encodeLevelCompactPayload(level: LevelData): string {
   }
   if (Array.isArray(norm.props) && norm.props.length > 0) {
     compact.props = norm.props;
+  }
+  if (norm.clear_condition && norm.clear_condition !== 'reach_goal') {
+    compact.clear_condition = norm.clear_condition;
+  }
+  if (Array.isArray(norm.keys) && norm.keys.length > 0) {
+    compact.keys = norm.keys;
+  }
+  if (Array.isArray(norm.p_switches) && norm.p_switches.length > 0) {
+    compact.p_switches = norm.p_switches;
+  }
+  if (norm.atmosphere && Object.keys(norm.atmosphere).length > 0) {
+    compact.atmosphere = norm.atmosphere;
   }
 
   return JSON.stringify(compact);

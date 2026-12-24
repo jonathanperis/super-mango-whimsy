@@ -494,23 +494,22 @@ describe('20-Screen Mega-Course Stress & Lossless Round-Trips', () => {
     expect(decodedAsync).toEqual(mega);
     assertAllNumbersFinite(decodedAsync, 'decodedAsyncMega');
 
-    // 5-stage Course Pack including the 20-screen mega-course
+    // 20-stage max clamp check (feeding 22 stages -> clamps cleanly to 20)
+    const twentyTwo = Array.from({ length: 22 }, (_, i) =>
+      i === 4 ? mega : cloneWorld1Phase(i % 2 === 0 ? '1-1' : '1-3'),
+    );
     const pack = normalizeCoursePack({
-      id: 'mega_5_stage_pack',
-      name: 'Sunpetal 20-Screen Endurance Pack',
-      description: 'Five-stage pack combining classic campaigns and a 20-screen mega-course.',
+      id: 'mega_20_stage_pack',
+      name: 'Sunpetal 20-Stage Endurance Pack',
+      description: 'Twenty-stage pack combining classic campaigns and a 20-screen mega-course.',
       author: 'Studio Stress Suite',
+      sharedLives: 5,
+      scorePerLife: 2000,
       createdAt: 1700001000000,
       updatedAt: 1700002000000,
-      stages: [
-        cloneWorld1Phase('1-1'),
-        cloneWorld1Phase('1-3'),
-        cloneLevelData(STARTER_TEMPLATES[1].level),
-        cloneLevelData(STARTER_TEMPLATES[2].level),
-        mega,
-      ],
+      stages: twentyTwo,
     });
-    expect(pack.stages.length).toBe(5);
+    expect(pack.stages.length).toBe(20);
     expect(pack.stages[4].screen_count).toBe(20);
 
     const packSync = encodePackShareCodeSync(pack);

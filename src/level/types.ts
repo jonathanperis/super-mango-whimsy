@@ -57,6 +57,30 @@ export interface Point2D {
   y: number;
 }
 
+export type ClearConditionKind =
+  | 'reach_goal'
+  | 'all_wonder_coins'
+  | 'no_damage'
+  | 'speedrun_par'
+  | 'clear_all_enemies';
+
+export interface PSwitchData {
+  x: number;
+  y: number;
+  duration?: number;
+}
+
+export interface LevelAtmosphereOverrides {
+  skyTop?: string;
+  skyHorizon?: string;
+  fogColor?: string;
+  sunAngleDeg?: number;
+  strataHumus?: string;
+  strataClay?: string;
+  strataLoam?: string;
+  strataUmber?: string;
+}
+
 export interface WonderCoinData {
   x: number;
   y: number;
@@ -221,6 +245,10 @@ export interface LevelData {
   secret_stashes?: SecretStashData[];
   zones?: ZoneData[];
   props?: PlacedPropData[];
+  clear_condition?: ClearConditionKind;
+  keys?: Point2D[];
+  p_switches?: PSwitchData[];
+  atmosphere?: LevelAtmosphereOverrides;
 }
 
 export interface PlayerInput {

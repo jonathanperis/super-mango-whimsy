@@ -198,6 +198,8 @@ const RENDER_Z_ORDER: Record<EntityKind, number> = {
   wonder_coin: 21,
   wonder_flower: 22,
   wonder_seed: 22,
+  key: 21,
+  p_switch: 20,
   player_start: 23,
   last_star: 24,
 };
@@ -2371,9 +2373,17 @@ export class BlueprintCanvas {
         this._drawPhysicsArcs(ctx, level, zoom);
       }
 
-      // 6. Playtest ghost trail breadcrumbs
+      // 6. Playtest ghost trail & best-clear golden ribbon
+      if (this.store.layerVisible.ghost_trail && this.store.bestClearGhost.length > 1) {
+        this._drawBestClearGhost(ctx, this.store.bestClearGhost, zoom);
+      }
       if (this.store.layerVisible.ghost_trail && this.store.ghostTrail.length > 0) {
         this._drawGhostTrail(ctx, this.store.ghostTrail, zoom);
+      }
+
+      // 6b. Playtest failure death heatmap clusters
+      if (this.store.layerVisible.death_heatmap && this.store.deathHeatmap.length > 0) {
+        this._drawDeathHeatmap(ctx, this.store.deathHeatmap, zoom);
       }
 
       // 7. Validation issue pulsing outlines & badges
@@ -2822,6 +2832,37 @@ export class BlueprintCanvas {
       case 'secret_stash':
         this._drawSecretStash(ctx, raw as SecretStashData);
         break;
+      case 'key': {
+        const k = raw as Point2D;
+        ctx.save();
+        ctx.strokeStyle = '#FFD23F';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(k.x + 8, k.y + 8, 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(k.x + 11.5, k.y + 11.5);
+        ctx.lineTo(k.x + 20, k.y + 20);
+        ctx.moveTo(k.x + 16, k.y + 16);
+        ctx.lineTo(k.x + 19, k.y + 13);
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+      case 'p_switch': {
+        const sw = raw as { x: number; y: number; duration?: number };
+        ctx.save();
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(sw.x + 2, sw.y + 12, 24, 8);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(sw.x + 5, sw.y + 4, 18, 9);
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('P', sw.x + 14, sw.y + 11);
+        ctx.restore();
+        break;
+      }
       case 'checkpoint':
         this._drawCheckpoint(ctx, raw as { x: number; y?: number });
         break;
@@ -4606,6 +4647,52 @@ export class BlueprintCanvas {
         }
       }
     }
+  }
+
+  private _drawBestClearGhost(
+    ctx: CanvasRenderingContext2D,
+    trail: GhostPoint[],
+    zoom: number,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 214, 70, 0.85)';
+    ctx.lineWidth = clamp(2.0 / Math.min(zoom, 1.4), 1.4, 2.8);
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(trail[0].x, trail[0].y - 8);
+    for (let i = 1; i < trail.length; i++) {
+      ctx.lineTo(trail[i].x, trail[i].y - 8);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private _drawDeathHeatmap(
+    ctx: CanvasRenderingContext2D,
+    points: ReadonlyArray<{ x: number; y: number; cause: string }>,
+    zoom: number,
+  ): void {
+    ctx.save();
+    const r = clamp(18 / Math.sqrt(Math.max(0.4, zoom)), 12, 28);
+    for (const pt of points) {
+      const grad = ctx.createRadialGradient(pt.x, pt.y - 8, 1, pt.x, pt.y - 8, r);
+      grad.addColorStop(0, 'rgba(244, 63, 94, 0.52)');
+      grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.24)');
+      grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y - 8, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pt.x - 4, pt.y - 12);
+      ctx.lineTo(pt.x + 4, pt.y - 4);
+      ctx.moveTo(pt.x + 4, pt.y - 12);
+      ctx.lineTo(pt.x - 4, pt.y - 4);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private _drawGhostTrail(ctx: CanvasRenderingContext2D, trail: GhostPoint[], zoom: number): void {
