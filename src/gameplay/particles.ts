@@ -365,7 +365,7 @@ function createAmbientMoteMaterial() {
 
       attribute vec4 aSeedPos;      // (initOffsetX, baseY, baseZ, speedX)
       attribute vec4 aSeedAnim;     // (bobFreq, bobAmp, phase, spinOrFlapFreq)
-      attribute vec4 aSeedStyle;    // (baseScale, dayOpacity, kind, 0.0)
+      attribute vec4 aSeedStyle;    // (baseScale, dayOpacity, kind, speedY)
       attribute vec3 aDayColor;
       attribute vec3 aFireflyColor;
 
@@ -396,7 +396,11 @@ function createAmbientMoteMaterial() {
 
         float yWaveB = sin(uTime * bobFreq + phase) * bobAmp + cos(uTime * bobFreq * 0.45 + phase * 1.3) * 0.12;
         float yWaveM = sin(uTime * (bobFreq * (1.0 + 0.35 * uWonderMix)) + phase) * (bobAmp * (1.0 + 0.55 * uWonderMix));
-        float y = aSeedPos.y + mix(yWaveM, yWaveB, isButterfly) + uWonderPulse * 0.18;
+        float speedY = aSeedStyle.w;
+        float driftedBaseY = abs(speedY) > 0.001
+          ? 0.45 + mod((aSeedPos.y - 0.45) + speedY * uDriftTime.x, 4.4)
+          : aSeedPos.y;
+        float y = driftedBaseY + mix(yWaveM, yWaveB, isButterfly) + uWonderPulse * 0.18;
         float z = aSeedPos.z + cos(uTime * bobFreq * 0.72 + phase) * 0.16;
 
         float dayPulse = mix(0.78 + 0.28 * sin(uTime * 2.0 + phase), 1.0, isButterfly);
@@ -1347,23 +1351,31 @@ export class ParticleSystem {
           this._pollenGeo.dayCol[o3] = m.dr;
           this._pollenGeo.dayCol[o3 + 1] = m.dg;
           this._pollenGeo.dayCol[o3 + 2] = m.db;
+          if (this._pollenGeo.seedPos) {
+            this._pollenGeo.seedPos[o4 + 3] = m.speedX;
+          }
           if (this._pollenGeo.seedStyle) {
+            this._pollenGeo.seedStyle[o4] = m.baseScale;
+            this._pollenGeo.seedStyle[o4 + 1] = m.dayOpacity;
             this._pollenGeo.seedStyle[o4 + 2] = m.kind;
+            this._pollenGeo.seedStyle[o4 + 3] = 0.0;
           }
         }
         this._pollenGeo.dayColAttr.needsUpdate = true;
+        if (this._pollenGeo.seedPosAttr) this._pollenGeo.seedPosAttr.needsUpdate = true;
         if (this._pollenGeo.seedStyleAttr) this._pollenGeo.seedStyleAttr.needsUpdate = true;
       }
       return;
     }
     this._activeDustPalette = moteColors;
+    const moteKind = theme?.atmosphere?.moteKind ?? '';
     const isSporeOrEmber =
-      theme?.atmosphere?.moteKind === 'canopy_spore' ||
-      theme?.atmosphere?.moteKind === 'volcanic_ember' ||
-      theme?.atmosphere?.moteKind === 'sky_wind_wisp' ||
-      theme?.atmosphere?.moteKind === 'dungeon_ash' ||
-      theme?.atmosphere?.moteKind === 'glacier_snow' ||
-      theme?.atmosphere?.moteKind === 'whimsy_starlight';
+      moteKind === 'canopy_spore' ||
+      moteKind === 'volcanic_ember' ||
+      moteKind === 'sky_wind_wisp' ||
+      moteKind === 'dungeon_ash' ||
+      moteKind === 'glacier_snow' ||
+      moteKind === 'whimsy_starlight';
     if (this._pollen && this._pollenGeo?.dayCol) {
       for (let i = 0; i < this._pollen.length; i++) {
         const m = this._pollen[i];
@@ -1371,15 +1383,62 @@ export class ParticleSystem {
         _tmpColor.setHex(hex);
         const o3 = i * 3;
         const o4 = i * 4;
+        const h01 = ((i * 73 + 19) % 101) / 100;
         this._pollenGeo.dayCol[o3] = _tmpColor.r;
         this._pollenGeo.dayCol[o3 + 1] = _tmpColor.g;
         this._pollenGeo.dayCol[o3 + 2] = _tmpColor.b;
+        let speedX = m.speedX;
+        let speedY = 0.0;
+        let scale = m.baseScale;
+        let opacity = m.dayOpacity;
+        let kind = isSporeOrEmber && m.kind === 2 ? 0.0 : m.kind;
+        if (moteKind === 'volcanic_ember') {
+          speedX = (h01 - 0.5) * 0.28;
+          speedY = 0.58 + h01 * 0.60;
+          scale = 0.06 + h01 * 0.055;
+          opacity = 0.62 + h01 * 0.30;
+          kind = i % 4 === 0 ? 1.0 : 0.0;
+        } else if (moteKind === 'glacier_snow') {
+          speedX = -0.14 + h01 * 0.32;
+          speedY = -(0.42 + h01 * 0.48);
+          scale = 0.055 + h01 * 0.055;
+          opacity = 0.58 + h01 * 0.32;
+          kind = 0.0;
+        } else if (moteKind === 'sky_wind_wisp') {
+          speedX = 0.42 + h01 * 0.46;
+          speedY = (h01 - 0.5) * 0.12;
+          scale = 0.08 + h01 * 0.055;
+          opacity = 0.46 + h01 * 0.28;
+          kind = i % 2 === 0 ? 1.0 : 0.0;
+        } else if (moteKind === 'dungeon_ash') {
+          speedX = 0.08 + h01 * 0.16;
+          speedY = 0.26 + h01 * 0.38;
+          scale = 0.055 + h01 * 0.05;
+          opacity = 0.48 + h01 * 0.30;
+          kind = 0.0;
+        } else if (moteKind === 'canopy_spore') {
+          speedX = 0.06 + h01 * 0.16;
+          speedY = kind === 1.0 ? -(0.10 + h01 * 0.12) : 0.04 + h01 * 0.08;
+          scale = 0.07 + h01 * 0.05;
+          opacity = 0.50 + h01 * 0.28;
+        } else if (moteKind === 'whimsy_starlight') {
+          speedX = (h01 - 0.4) * 0.20;
+          speedY = kind === 1.0 ? -(0.14 + h01 * 0.14) : 0.08 + h01 * 0.10;
+          scale = 0.075 + h01 * 0.06;
+          opacity = 0.62 + h01 * 0.32;
+        }
+        if (this._pollenGeo.seedPos) {
+          this._pollenGeo.seedPos[o4 + 3] = speedX;
+        }
         if (this._pollenGeo.seedStyle) {
-          // Turn butterfly wing sprites (kind === 2) into drifting pollen/spore orbs outside meadow
-          this._pollenGeo.seedStyle[o4 + 2] = isSporeOrEmber && m.kind === 2 ? 0.0 : m.kind;
+          this._pollenGeo.seedStyle[o4] = scale;
+          this._pollenGeo.seedStyle[o4 + 1] = opacity;
+          this._pollenGeo.seedStyle[o4 + 2] = kind;
+          this._pollenGeo.seedStyle[o4 + 3] = speedY;
         }
       }
       this._pollenGeo.dayColAttr.needsUpdate = true;
+      if (this._pollenGeo.seedPosAttr) this._pollenGeo.seedPosAttr.needsUpdate = true;
       if (this._pollenGeo.seedStyleAttr) this._pollenGeo.seedStyleAttr.needsUpdate = true;
     }
   }

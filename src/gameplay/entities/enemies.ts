@@ -23,6 +23,7 @@ import {
   CLAY_PRESET_ENEMY,
 } from './platforms';
 import { applyStylizedClayShading } from '../../render/dioramaScene';
+import { sharedInteractionField } from '../../render/interactionField';
 
 export const SPIDER_FRAME_W = 64;
 export const SPIDER_ART_X = 16;
@@ -1260,6 +1261,7 @@ export function updateFish(ctx, arr, isFaster, dt) {
       f.splashedOut = true;
       const splashPos = to3DInto(f.x + FISH_RENDER_W * 0.5, surfaceY, WATER_ACTOR_Z, _tmpPos3);
       if (isNearVisual(ctx, splashPos.x, 12.0)) {
+        sharedInteractionField.stampImpulse(splashPos.x, 0.0, 1.8, 0.85, false);
         if (ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava') {
           ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.04, 10, 0xff9420);
           ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.10, splashPos.z + 0.06, 0xffd24d, 0.24);
@@ -1321,6 +1323,7 @@ export function updateFish(ctx, arr, isFaster, dt) {
       f.splashedIn = true;
       const splashPos = to3DInto(f.x + FISH_RENDER_W * 0.5, surfaceY, WATER_ACTOR_Z, _tmpPos3);
       if (isNearVisual(ctx, splashPos.x, 12.0)) {
+        sharedInteractionField.stampImpulse(splashPos.x, 0.0, 2.0, 0.95, false);
         if (ctx._fluidKind === 'lava' || ctx._biomeTheme?.defaultFluid === 'lava') {
           ctx.particles?.emitSparkle?.(splashPos.x, splashPos.y + 0.06, splashPos.z + 0.04, 9, 0xff7b20);
           ctx.particles?.emitGlint?.(splashPos.x, splashPos.y + 0.08, splashPos.z + 0.05, 0xffd24d, 0.22);

@@ -258,10 +258,20 @@ export class WorldInteractionField {
 
   /**
    * Stamp a radial outward wave & flattened ring (ground-pound, heavy landing, splash).
+   * Pass `recenter = false` for distant events (e.g. leaping fish) so Mango's window stays put.
    */
-  stampImpulse(wx: number, wz = 0.0, radius = 2.6, strength = 1.0): void {
+  stampImpulse(wx: number, wz = 0.0, radius = 2.6, strength = 1.0, recenter = true): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || !(radius > 0.1)) return;
-    this._scrollToCenter(wx, 0.0);
+    if (recenter) {
+      this._scrollToCenter(wx, 0.0);
+    } else if (
+      wx + radius < this._minX ||
+      wx - radius > this._minX + INTERACTION_SPAN_X ||
+      wz + radius < this._minZ ||
+      wz - radius > this._minZ + INTERACTION_SPAN_Z
+    ) {
+      return;
+    }
     const s = Math.max(0.05, Math.min(1.5, strength));
     const gxCenter = (wx - this._minX) / TEXEL_W;
     const gzCenter = (wz - this._minZ) / TEXEL_H;
@@ -269,6 +279,7 @@ export class WorldInteractionField {
     const x1 = Math.min(INTERACTION_FIELD_W - 1, Math.ceil(gxCenter + radius / TEXEL_W));
     const z0 = Math.max(0, Math.floor(gzCenter - radius / TEXEL_H));
     const z1 = Math.min(INTERACTION_FIELD_H - 1, Math.ceil(gzCenter + radius / TEXEL_H));
+    let touched = false;
 
     for (let z = z0; z <= z1; z++) {
       const dz = (z + 0.5) * TEXEL_H + this._minZ - wz;
@@ -289,10 +300,13 @@ export class WorldInteractionField {
         const rp = Math.min(255, Math.round(ring * s * 255));
         if (rp > this._data[idx + 3]) this._data[idx + 3] = rp;
         this._hasActiveCells = true;
+        touched = true;
       }
     }
-    this._dirty = false;
-    this.texture.needsUpdate = true;
+    if (touched) {
+      this._dirty = false;
+      this.texture.needsUpdate = true;
+    }
   }
 
   /** Sample world-space interaction cell (primarily for deterministic unit testing). */
