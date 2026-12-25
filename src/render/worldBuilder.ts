@@ -9875,7 +9875,17 @@ export async function buildSandboxWorld(
         receiveShadow: true,
       });
     }
-    if (!isSkywayBiome && models[archProtoKey] && Array.isArray(level?.checkpoints) && level.checkpoints.length > 1) {
+    if (
+      !isSkywayBiome &&
+      !isMagmaBiome &&
+      !isCanopyBiomeGlobal &&
+      !isObsidianBiome &&
+      !isGlacierBiome &&
+      !isWhimsyBiome &&
+      models[archProtoKey] &&
+      Array.isArray(level?.checkpoints) &&
+      level.checkpoints.length > 1
+    ) {
       for (let ci = 1; ci < level.checkpoints.length; ci++) {
         const cpX = wx(level.checkpoints[ci].x);
         if (cpX >= worldW3d - 3.5 || !isOnSolidTierASpan(cpX, 1.15) || isExcludedTierA(cpX, 0.8)) continue;
@@ -9945,53 +9955,62 @@ export async function buildSandboxWorld(
       const wsPxX = Number(level.wonder_seed.x ?? 0) + 12;
       const wsX = wx(wsPxX);
       const isCustomShrineArch = isMagmaBiome || isObsidianBiome || isGlacierBiome || isWhimsyBiome || isCanopyBiomeGlobal;
-      const shrineArchCol = isCustomShrineArch ? _whiteColor : actBrickCol(wsX).lerp(VALLEY_COOL_ALPINE, 0.05);
-      let wsTerraceY: number | null = null;
-      if (isCustomShrineArch) {
-        for (const p of level?.platforms || []) {
-          if (!p || !isTerracePlatform(p)) continue;
-          const px0 = Number(p.x ?? 0);
-          const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
-          if (wsPxX >= px0 - 16 && wsPxX <= px0 + pw + 16) {
-            const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
-            const candY = wy(platformTopY(th)) - 0.04;
-            wsTerraceY = wsTerraceY === null ? candY : Math.max(wsTerraceY, candY);
+      const nearCustomGoalArch =
+        isCustomShrineArch &&
+        Boolean(level?.last_star) &&
+        Math.abs(wsX - wx(Number(level.last_star!.x ?? 0) + 16)) < 8.5;
+      const coinOverlapsShrineCrest =
+        isCustomShrineArch &&
+        (level?.wonder_coins || []).some((wc) => Math.abs(wx(Number(wc.x ?? 0)) - wsX) < 1.35);
+      if (!nearCustomGoalArch && !coinOverlapsShrineCrest) {
+        const shrineArchCol = isCustomShrineArch ? _whiteColor : actBrickCol(wsX).lerp(VALLEY_COOL_ALPINE, 0.05);
+        let wsTerraceY: number | null = null;
+        if (isCustomShrineArch) {
+          for (const p of level?.platforms || []) {
+            if (!p || !isTerracePlatform(p)) continue;
+            const px0 = Number(p.x ?? 0);
+            const pw = Math.max(1, Math.round(Number(p.tile_width ?? 1))) * TILE_SIZE;
+            if (wsPxX >= px0 - 16 && wsPxX <= px0 + pw + 16) {
+              const th = Math.max(1, Math.round(Number(p.tile_height ?? 1)));
+              const candY = wy(platformTopY(th)) - 0.04;
+              wsTerraceY = wsTerraceY === null ? candY : Math.max(wsTerraceY, candY);
+            }
           }
         }
-      }
-      const onWsTerrace = wsTerraceY !== null;
-      const wsArchY = onWsTerrace ? wsTerraceY : tierATopY - 0.04;
-      const wsArchZ = onWsTerrace ? -0.66 : -1.86;
-      const wsSx = onWsTerrace ? 0.80 : isCustomShrineArch ? 0.92 : 1.48;
-      const wsSy = onWsTerrace ? 0.74 : isCustomShrineArch ? 0.86 : 1.46;
-      const wsSz = onWsTerrace ? 0.86 : isCustomShrineArch ? 0.94 : 1.25;
-      batcher.add(archProtoKey, composeMatrix(wsX, wsArchY, wsArchZ, 0, 0.02, 0, wsSx, wsSy, wsSz), {
-        color: shrineArchCol,
-        castShadow: false,
-        receiveShadow: true,
-      });
-      if (!onWsTerrace) {
-        const wsArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
-        const wsAoOff = isCustomShrineArch ? 0.68 : 0.94;
-        contactAoSpecs.push(
-          { x: wsX - wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
-          { x: wsX + wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
-        );
-      }
-      if (!isMagmaBiome && models.flower_cluster) {
-        const wsFl = _whiteColor.clone().lerp(actFoliageCol(wsX), 0.35);
-        batcher.add('flower_cluster', composeMatrix(wsX - 1.18, tierATopY + 0.004, -1.60, 0, 0.6, 0, 1.08, 1.08, 1.08), {
-          color: wsFl,
+        const onWsTerrace = wsTerraceY !== null;
+        const wsArchY = onWsTerrace ? wsTerraceY : tierATopY - 0.04;
+        const wsArchZ = onWsTerrace ? -0.66 : -1.86;
+        const wsSx = onWsTerrace ? 0.80 : isCustomShrineArch ? 0.92 : 1.48;
+        const wsSy = onWsTerrace ? 0.74 : isCustomShrineArch ? 0.86 : 1.46;
+        const wsSz = onWsTerrace ? 0.86 : isCustomShrineArch ? 0.94 : 1.25;
+        batcher.add(archProtoKey, composeMatrix(wsX, wsArchY, wsArchZ, 0, 0.02, 0, wsSx, wsSy, wsSz), {
+          color: shrineArchCol,
           castShadow: false,
           receiveShadow: true,
         });
-        batcher.add('flower_cluster', composeMatrix(wsX + 1.18, tierATopY + 0.004, -1.60, 0, 2.5, 0, 1.08, 1.08, 1.08), {
-          color: wsFl,
-          castShadow: false,
-          receiveShadow: true,
-        });
+        if (!onWsTerrace) {
+          const wsArchAoY = sampleGrassCapWorldTopY(tierATopY, -1.86, TIER_A_Z_CENTER, TIER_A_SCALE_Z) + 0.012;
+          const wsAoOff = isCustomShrineArch ? 0.68 : 0.94;
+          contactAoSpecs.push(
+            { x: wsX - wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false },
+            { x: wsX + wsAoOff, y: wsArchAoY, z: -1.86, rx: 0.44, rz: 0.36, strength: 0.44, isPill: false }
+          );
+        }
+        if (!isMagmaBiome && models.flower_cluster) {
+          const wsFl = _whiteColor.clone().lerp(actFoliageCol(wsX), 0.35);
+          batcher.add('flower_cluster', composeMatrix(wsX - 1.18, tierATopY + 0.004, -1.60, 0, 0.6, 0, 1.08, 1.08, 1.08), {
+            color: wsFl,
+            castShadow: false,
+            receiveShadow: true,
+          });
+          batcher.add('flower_cluster', composeMatrix(wsX + 1.18, tierATopY + 0.004, -1.60, 0, 2.5, 0, 1.08, 1.08, 1.08), {
+            color: wsFl,
+            castShadow: false,
+            receiveShadow: true,
+          });
+        }
+        tierAExclusions.push({ x0: wsX - 1.55, x1: wsX + 1.55 });
       }
-      tierAExclusions.push({ x0: wsX - 1.55, x1: wsX + 1.55 });
     }
 
     // Act 4 — Celebratory Goal Star Finale Shrine Foliage Framing
@@ -10942,11 +10961,21 @@ export async function buildSandboxWorld(
       if (models.glacier_crystal && tw >= 2 && th >= 2) {
         const kx = platX1 - 0.34;
         const kz = platZCenter - 0.34;
-        batcher.add(
-          'glacier_crystal',
-          composeMatrix(kx, platTopY - 0.02, kz, 0, -0.45, 0, 0.72, 0.72, 0.72),
-          { castShadow: false, receiveShadow: true },
-        );
+        const blockedBySaw = (level?.circular_saws || []).some((saw) => {
+          if (!saw) return false;
+          if (Math.abs(wy(Number(saw.y ?? 140)) - platTopY) > 0.85) return false;
+          const sx0 = wx(Math.min(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+          const sx1 = wx(Math.max(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+          return kx >= sx0 - 0.55 && kx <= sx1 + 0.55;
+        });
+        const blockedByEx = pEx.some((iv) => kx + 0.25 >= iv.x0 && kx - 0.25 <= iv.x1);
+        if (!blockedBySaw && !blockedByEx) {
+          batcher.add(
+            'glacier_crystal',
+            composeMatrix(kx, platTopY - 0.02, kz, 0, -0.45, 0, 0.72, 0.72, 0.72),
+            { castShadow: false, receiveShadow: true },
+          );
+        }
       }
     }
     if (isWhimsyBiome && isTerrace && models.whimsy_rim_star) {
@@ -10961,11 +10990,13 @@ export async function buildSandboxWorld(
       }
       if (models.whimsy_crystal_cluster && tw >= 2 && th >= 2) {
         const cx = platX0 + 0.42;
-        batcher.add(
-          'whimsy_crystal_cluster',
-          composeMatrix(cx, floorTopY - 0.02, platFrontBaseZ + 0.18, 0, 0.35, 0, 0.72, 0.72, 0.72),
-          { castShadow: false, receiveShadow: true },
-        );
+        if (!floorPropExclusions.some((iv) => cx + 0.25 >= iv.x0 && cx - 0.25 <= iv.x1)) {
+          batcher.add(
+            'whimsy_crystal_cluster',
+            composeMatrix(cx, floorTopY - 0.02, platFrontBaseZ + 0.18, 0, 0.35, 0, 0.72, 0.72, 0.72),
+            { castShadow: false, receiveShadow: true },
+          );
+        }
       }
     }
     if (phaseProfile.biomeId === 'canopy_glade' || p.material === 'leaf') {
@@ -11417,7 +11448,7 @@ export async function buildSandboxWorld(
           { castShadow: false, receiveShadow: true },
         );
         obsidianTorchAnchors.push({ x: sx, y: sy, z: sz, s: 0.94 });
-        obsidianBannerAnchors.push({ x: obsidianGoalPos.x + side * 1.82, y: obsidianGoalPos.y + 2.66, z: -0.58, s: 0.86 });
+        obsidianBannerAnchors.push({ x: obsidianGoalPos.x + side * 2.24, y: obsidianGoalPos.y + 2.66, z: -0.62, s: 0.86 });
       }
     }
   }
