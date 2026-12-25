@@ -1789,6 +1789,8 @@ export class HudUI {
   triggerHaptic(kind: HapticKind = 'light'): void {
     if (this._reducedShake || this._isShotMode) return;
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    const navAny = navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } };
+    if (navAny.userActivation && !navAny.userActivation.hasBeenActive) return;
     if (
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&

@@ -463,9 +463,15 @@ async function runSmokeTest(win) {
 
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 if (IS_SMOKE_TEST) {
-  app.commandLine.appendSwitch('use-gl', 'angle');
-  app.commandLine.appendSwitch('use-angle', 'swiftshader');
-  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  if (process.platform === 'darwin') {
+    app.commandLine.appendSwitch('use-gl', 'angle');
+    app.commandLine.appendSwitch('use-angle', 'metal');
+    app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  } else {
+    app.commandLine.appendSwitch('use-gl', 'angle');
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  }
 } else {
   // Enable native Dawn WebGPU (+ Vulkan on Linux/Steam Deck) in desktop production builds
   app.commandLine.appendSwitch('enable-unsafe-webgpu');

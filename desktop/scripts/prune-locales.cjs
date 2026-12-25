@@ -63,6 +63,65 @@ function dirSizeBytes(dir) {
   return total;
 }
 
+const KEEP_MAC_LPROJ = new Set([
+  'Base.lproj',
+  'en.lproj',
+  'en_US.lproj',
+  'pt_BR.lproj',
+  'pt_PT.lproj',
+  'es.lproj',
+  'es_419.lproj',
+  'fr.lproj',
+  'de.lproj',
+  'ja.lproj',
+  'zh_CN.lproj',
+  'ko.lproj',
+]);
+
+function findMacAppDirs(appOutDir) {
+  if (!fs.existsSync(appOutDir)) return [];
+  try {
+    return fs
+      .readdirSync(appOutDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name.endsWith('.app'))
+      .map((d) => path.join(appOutDir, d.name));
+  } catch {
+    return [];
+  }
+}
+
+function pruneMacLprojDirs(appOutDir) {
+  let removedCount = 0;
+  let keptCount = 0;
+  let savedBytes = 0;
+  const appDirs = findMacAppDirs(appOutDir);
+  for (const appDir of appDirs) {
+    const resDirs = [
+      path.join(appDir, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Versions', 'A', 'Resources'),
+      path.join(appDir, 'Contents', 'Resources'),
+    ];
+    for (const resDir of resDirs) {
+      if (!fs.existsSync(resDir)) continue;
+      for (const entry of fs.readdirSync(resDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !entry.name.endsWith('.lproj')) continue;
+        if (KEEP_MAC_LPROJ.has(entry.name)) {
+          keptCount += 1;
+          continue;
+        }
+        const full = path.join(resDir, entry.name);
+        try {
+          savedBytes += dirSizeBytes(full);
+          fs.rmSync(full, { recursive: true, force: true });
+          removedCount += 1;
+        } catch {
+          // Ignore locked/missing dir
+        }
+      }
+    }
+  }
+  return { removedCount, savedBytes, keptCount };
+}
+
 function pruneForeignSteamworksBinaries(appOutDir, electronPlatformName) {
   const keepDir = PLATFORM_STEAMWORKS_DIR[electronPlatformName] || null;
   if (!keepDir) {
@@ -73,6 +132,12 @@ function pruneForeignSteamworksBinaries(appOutDir, electronPlatformName) {
     path.join(appOutDir, 'resources', 'app', 'node_modules', 'steamworks.js', 'dist'),
     path.join(appOutDir, 'node_modules', 'steamworks.js', 'dist'),
   ];
+  for (const appDir of findMacAppDirs(appOutDir)) {
+    candidates.push(
+      path.join(appDir, 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'steamworks.js', 'dist'),
+      path.join(appDir, 'Contents', 'Resources', 'app', 'node_modules', 'steamworks.js', 'dist'),
+    );
+  }
   const removedDirs = [];
   let savedBytes = 0;
   for (const distDir of candidates) {
@@ -95,8 +160,8 @@ function pruneForeignSteamworksBinaries(appOutDir, electronPlatformName) {
 }
 
 /**
- * electron-builder afterPack hook that strips unused Chromium locale .pak files
- * and foreign-OS steamworks.js native binaries.
+ * electron-builder afterPack hook that strips unused Chromium locale .pak / macOS .lproj
+ * files and foreign-OS steamworks.js native binaries.
  */
 exports.default = async function afterPack(context) {
   const localesDir = path.join(context.appOutDir, 'locales');
@@ -104,11 +169,19 @@ exports.default = async function afterPack(context) {
   const savedMb = (res.savedBytes / (1024 * 1024)).toFixed(2);
   console.log(`[prune-locales] Kept ${res.keptCount} locales, stripped ${res.removedCount} (.pak) saving ${savedMb} MB`);
 
+  const macRes = pruneMacLprojDirs(context.appOutDir);
+  if (macRes.removedCount > 0 || macRes.keptCount > 0) {
+    const macSavedMb = (macRes.savedBytes / (1024 * 1024)).toFixed(2);
+    console.log(`[prune-locales] Kept ${macRes.keptCount} macOS .lproj, stripped ${macRes.removedCount} saving ${macSavedMb} MB`);
+  }
+
   const sw = pruneForeignSteamworksBinaries(context.appOutDir, context.electronPlatformName || process.platform);
   const swSavedMb = (sw.savedBytes / (1024 * 1024)).toFixed(2);
   console.log(`[prune-locales] Stripped ${sw.removedDirs.length} foreign steamworks.js dir(s) saving ${swSavedMb} MB`);
 };
 
 exports.KEEP_LOCALES = KEEP_LOCALES;
+exports.KEEP_MAC_LPROJ = KEEP_MAC_LPROJ;
 exports.pruneLocalesDir = pruneLocalesDir;
+exports.pruneMacLprojDirs = pruneMacLprojDirs;
 exports.pruneForeignSteamworksBinaries = pruneForeignSteamworksBinaries;
