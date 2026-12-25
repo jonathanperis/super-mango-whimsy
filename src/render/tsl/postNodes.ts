@@ -10,6 +10,7 @@ import { PostProcessing, type Renderer } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { clamp, length, mix, pass, smoothstep, toneMapping, uniform, uv, vec2 } from 'three/tsl';
 import type { QualityTier } from '../../level/types';
+import { createTslSsgiNode } from './ssgiNode';
 
 export interface TslPostPipelineOptions {
   quality?: QualityTier;
@@ -51,9 +52,9 @@ export function createTslPostPipeline(
   const uVigStr = uniform(opts.vignetteStrength ?? 0.12);
 
   const bloomPass = bloom(sceneColor, cfg.strength, cfg.radius, cfg.threshold);
-  const hdrWithBloom = opts.ssgiContributionNode
-    ? sceneColor.add(bloomPass).add(opts.ssgiContributionNode as typeof sceneColor)
-    : sceneColor.add(bloomPass);
+  const ssgiHandle = createTslSsgiNode(sceneColor, { quality: activeQuality });
+  const indirectNode = (opts.ssgiContributionNode ?? ssgiHandle.contributionNode) as typeof sceneColor;
+  const hdrWithBloom = sceneColor.add(bloomPass).add(indirectNode);
 
   const mapped = toneMapping(THREE.AgXToneMapping, uExposure, hdrWithBloom);
   const centered = uv().sub(vec2(0.5, 0.5)).mul(vec2(1.12, 1.0));
@@ -69,6 +70,7 @@ export function createTslPostPipeline(
       bloomPass.strength.value = next.strength;
       bloomPass.radius.value = next.radius;
       bloomPass.threshold.value = next.threshold;
+      ssgiHandle.setQuality(activeQuality);
       return activeQuality;
     },
     getQuality: () => activeQuality,

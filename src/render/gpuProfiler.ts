@@ -93,6 +93,8 @@ export class GpuPassProfiler {
   private _lastFrameEndMs = 0;
   private _fpsEma = 60;
   private _externalActive = false;
+  private _webGpuTimestampSupported = false;
+  private _backendLabel = 'WebGL2';
 
   constructor(gl: WebGLRenderingContext | WebGL2RenderingContext | null | undefined) {
     this._attachContext(gl ?? null);
@@ -301,11 +303,54 @@ export class GpuPassProfiler {
     this._updateEma(pass, ms);
   }
 
+  /**
+   * Attach a WebGPU `GPUDevice` and detect native `timestamp-query` support.
+   */
+  attachWebGpuDevice(
+    device: { features?: { has?: (feat: string) => boolean } } | null | undefined,
+  ): boolean {
+    const supported = Boolean(device?.features?.has?.('timestamp-query'));
+    this._webGpuTimestampSupported = supported;
+    if (device) {
+      this._backendLabel = 'WebGPU (Dawn)';
+      if (supported) {
+        this._source = 'webgpu-timestamp';
+      }
+    } else {
+      this._backendLabel = 'WebGL2';
+    }
+    return supported;
+  }
+
+  /**
+   * Convert a resolved WebGPU timestamp pair (`startNs`, `endNs`) into milliseconds
+   * and feed it directly into the pass EMA + DRS controller.
+   */
+  recordWebGpuTimestampPair(pass: GpuPassName, startNs: bigint | number, endNs: bigint | number): number {
+    const deltaNs =
+      typeof startNs === 'bigint' || typeof endNs === 'bigint'
+        ? Number(BigInt(endNs) - BigInt(startNs))
+        : Number(endNs) - Number(startNs);
+    if (!Number.isFinite(deltaNs) || deltaNs < 0) return 0;
+    const ms = deltaNs * 1e-6;
+    this.recordExternalPassMs(pass, ms);
+    return ms;
+  }
+
+  isWebGpuTimestampSupported(): boolean {
+    return this._webGpuTimestampSupported;
+  }
+
+  getBackendLabel(): string {
+    return this._backendLabel;
+  }
+
   getTelemetry(meta: {
     drsScale?: number;
     casStrength?: number;
     quality?: string;
     msaaSamples?: number;
+    backendLabel?: string;
   } = {}): GpuFrameTelemetry {
     const shadowMs = this._smoothedMs.shadow;
     const sceneMs = this._smoothedMs.scene;
@@ -330,6 +375,7 @@ export class GpuPassProfiler {
       casStrength: Number.isFinite(meta.casStrength) ? (meta.casStrength as number) : 0.26,
       quality: meta.quality || 'high',
       msaaSamples: Math.max(0, Math.floor(meta.msaaSamples ?? 0)),
+      backendLabel: meta.backendLabel ?? this._backendLabel,
     };
   }
 

@@ -3015,13 +3015,19 @@ export function createDioramaComposer(
     setRenderScale,
     getRenderScale: () => renderScale,
     getGpuProfiler: () => gpuProfiler,
-    getTelemetry: () =>
-      gpuProfiler.getTelemetry({
+    getTelemetry: () => {
+      const backendKind =
+        typeof window !== 'undefined'
+          ? (window as unknown as { __RENDERER_BACKEND__?: { kind?: string } }).__RENDERER_BACKEND__?.kind
+          : undefined;
+      return gpuProfiler.getTelemetry({
         drsScale: renderScale,
         casStrength: outputGradePass.uniforms.uCasStrength.value,
         quality: activeQuality,
         msaaSamples: renderPass.samples,
-      }),
+        backendLabel: backendKind === 'webgpu' ? 'WebGPU (Dawn)' : 'WebGL2',
+      });
+    },
     handleContextRestored,
     setSize,
     resize,
