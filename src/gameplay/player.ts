@@ -2147,7 +2147,7 @@ export class MangoPlayer {
           if (this.climbSource === 0) {
             this.particles?.emitSparkle?.(feet.x, feet.y + 0.30, feet.z, 2, 0x52c84a);
           } else {
-            this.particles?.emitDust?.(feet.x, feet.y + 0.16, feet.z, 2, 0.45);
+            this.particles?.emitDust?.(feet.x, feet.y + 0.16, feet.z, 2, 0.45, 'wood');
           }
         }
       } else {
@@ -2446,7 +2446,7 @@ export class MangoPlayer {
         if (this._wallSlideDustTimer <= 0) {
           this._wallSlideDustTimer = 0.11;
           const feet = this.getFeet3D();
-          this.particles?.emitDust?.(feet.x + touchingWallDir * 0.24, feet.y + 0.16, feet.z, 2, 0.45);
+          this.particles?.emitDust?.(feet.x + touchingWallDir * 0.24, feet.y + 0.16, feet.z, 2, 0.45, this._currentSurface());
         }
       } else {
         this.isWallSliding = false;
@@ -3781,7 +3781,7 @@ export class MangoPlayer {
     if (hitWall) {
       this._squashScale.set(0.84, 1.18, 0.84);
       const feet = this.getFeet3D();
-      this.particles?.emitDust?.(feet.x, feet.y + 0.14, feet.z, 4, 0.72);
+      this.particles?.emitDust?.(feet.x, feet.y + 0.14, feet.z, 4, 0.72, this._currentSurface());
     }
   }
 
@@ -3961,7 +3961,7 @@ export class MangoPlayer {
     this._jumpTrailColor = 0x9effc8;
     this._jumpTrailTimer = 0.015;
     const feet = this.getFeet3D();
-    this.particles?.emitDust?.(feet.x - kickDir * 0.22, feet.y + 0.16, feet.z, 6, 0.88);
+    this.particles?.emitDust?.(feet.x - kickDir * 0.22, feet.y + 0.16, feet.z, 6, 0.88, this._currentSurface());
     this.particles?.emitSparkle?.(feet.x - kickDir * 0.20, feet.y + 0.22, feet.z, 7, 0x9effc8);
     this.audio?.playJump?.(this._pan(feet.x));
     this.callbacks.onJump?.();
@@ -4988,8 +4988,8 @@ export class MangoPlayer {
             this._squashScale.set(0.86, 1.22, 0.86);
             this._squashVel.set(-0.5, 1.1, -0.5);
             const feet = this.getFeet3D();
-            this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.72);
-            this.audio?.playStep?.('grass', this._pan(feet.x));
+            this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.72, this._currentSurface());
+            this.audio?.playStep?.(this._currentSurface(), this._pan(feet.x));
             this._clampWorldX();
             return;
           }
@@ -5014,7 +5014,7 @@ export class MangoPlayer {
         this._activeLaneZ = FRONT_LANE_Z;
         this.vy = 0;
         const feet = this.getFeet3D();
-        this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.65);
+        this.particles?.emitDust?.(feet.x, feet.y, feet.z, 4, 0.65, this._currentSurface());
         this._clampWorldX();
         return;
       }

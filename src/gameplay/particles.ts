@@ -721,6 +721,7 @@ export class ParticleSystem {
   _pollenDriftTime: number;
   _butterflyDriftTime: number;
   _activeDustPalette: readonly number[];
+  _defaultSurface: SurfaceMaterialId;
 
   constructor(scene: THREE.Scene) {
     this._scene = scene;
@@ -732,6 +733,7 @@ export class ParticleSystem {
     this._time = 0;
     this._rngState = 1337421;
     this._activeDustPalette = MEADOW_PUFF_PALETTE;
+    this._defaultSurface = 'grass';
 
     this._puffTex = createSoftPuffTexture();
     this._glintTex = createStarGlintTexture();
@@ -1306,7 +1308,15 @@ export class ParticleSystem {
    * Re-tints ambient motes & updates active biome dust palette without recompiling shaders.
    * Passing `sunpetal_meadow` restores exact World 1 butterfly / petal / sun-mote colors.
    */
-  setBiomeTheme(theme?: { id?: string; atmosphere?: { moteColors?: readonly number[]; moteKind?: string } } | null) {
+  setBiomeTheme(
+    theme?: {
+      id?: string;
+      defaultGroundSurface?: SurfaceMaterialId;
+      audio?: { defaultStepSurface?: SurfaceMaterialId };
+      atmosphere?: { moteColors?: readonly number[]; moteKind?: string };
+    } | null
+  ) {
+    this._defaultSurface = theme?.defaultGroundSurface ?? theme?.audio?.defaultStepSurface ?? 'grass';
     const isLavaBiome = theme?.id === 'magma_basalt' || theme?.id === 'obsidian_keep';
     const isSkywayBiome = theme?.id === 'cloudspire_skyway';
     const isGlacierBiome = theme?.id === 'frostbite_glacier';
@@ -1476,13 +1486,14 @@ export class ParticleSystem {
     crumbleCount: number,
     intensity = 1.0,
     dirBias = 0,
-    surface = 'grass'
+    surface?: string
   ) {
-    if (surface === 'wood') {
+    const effSurface = surface || this._defaultSurface || 'grass';
+    if (effSurface === 'wood') {
       if (crumbleCount > 0) this.emitWoodDust(x3, y3 + 0.03, z3, crumbleCount);
       return;
     }
-    const surfStyle = resolveSurfaceParticleStyle(surface);
+    const surfStyle = resolveSurfaceParticleStyle(effSurface);
 
     if (cloverCount > 0) {
       for (let i = 0; i < cloverCount; i++) {
@@ -1546,12 +1557,13 @@ export class ParticleSystem {
   /**
    * Soft biome-tuned translucent clay puff clouds & tactile landing dust ring popping out from Mango's feet.
    */
-  emitDust(x3, y3, z3, count = 5, intensity = 1.0, surface = 'grass') {
+  emitDust(x3, y3, z3, count = 5, intensity = 1.0, surface?: string) {
+    const effSurface = surface || this._defaultSurface || 'grass';
     const n = Math.max(1, count | 0);
     const clamped = Math.min(1.35, Math.max(0.55, intensity));
     const isHeavy = clamped >= 1.05;
-    const isWood = surface === 'wood';
-    const surfStyle = resolveSurfaceParticleStyle(surface);
+    const isWood = effSurface === 'wood';
+    const surfStyle = resolveSurfaceParticleStyle(effSurface);
     for (let i = 0; i < n; i++) {
       const idx = this._acquire(this._dustPool, '_dustCursor', DUST_POOL_SIZE);
       const p = this._dustPool[idx];
@@ -1589,7 +1601,7 @@ export class ParticleSystem {
     if (isWood) {
       if (n >= 4) this._emitSurfaceFlecks(x3, y3, z3, 0, isHeavy ? 4 : 2, clamped, 0, 'wood');
     } else if (n >= 3) {
-      this._emitSurfaceFlecks(x3, y3, z3, isHeavy ? 4 : 2, isHeavy ? 5 : 3, clamped, 0, surface);
+      this._emitSurfaceFlecks(x3, y3, z3, isHeavy ? 4 : 2, isHeavy ? 5 : 3, clamped, 0, effSurface);
     }
     // Tactile surface-tinted landing/roll/fast-fall radial sparkle flecks on energetic footfalls
     if (clamped >= 0.85 && n >= 5) {
@@ -1597,7 +1609,7 @@ export class ParticleSystem {
       this.emitGlint(x3 + 0.16, y3 + 0.09, z3 + 0.06, surfStyle.shockColor, 0.16 * clamped);
       if (isHeavy) {
         this.emitGlint(x3, y3 + 0.14, z3 + 0.08, 0xffffff, 0.20 * clamped);
-        if (surface === 'grass') {
+        if (effSurface === 'grass') {
           this.emitGlint(x3 - 0.09, y3 + 0.19, z3 + 0.07, 0xffe878, 0.16 * clamped);
         }
       }
@@ -1699,7 +1711,8 @@ export class ParticleSystem {
   /**
    * Single sprint-footstep translucent cream puff + tactile mossy clover & soil crumble fleck trailing behind Mango.
    */
-  emitStepDust(x3, y3, z3, moveDir = 1, surface = 'grass') {
+  emitStepDust(x3, y3, z3, moveDir = 1, surface?: string) {
+    const effSurface = surface || this._defaultSurface || 'grass';
     const idx = this._acquire(this._dustPool, '_dustCursor', DUST_POOL_SIZE);
     const p = this._dustPool[idx];
     const back = moveDir >= 0 ? -1 : 1;
@@ -1718,9 +1731,9 @@ export class ParticleSystem {
     p.vx = back * this._randRange(0.34, 0.62);
     p.vy = this._randRange(0.16, 0.32);
     p.vz = this._randRange(-0.10, 0.10);
-    const surfStyle = resolveSurfaceParticleStyle(surface);
+    const surfStyle = resolveSurfaceParticleStyle(effSurface);
     _tmpColor.setHex(
-      surface === 'wood'
+      effSurface === 'wood'
         ? 0xf6dfb8
         : surfStyle.dustPalette[Math.floor(this._rand() * surfStyle.dustPalette.length)]
     );
@@ -1728,18 +1741,19 @@ export class ParticleSystem {
     p.g = _tmpColor.g;
     p.b = _tmpColor.b;
     p.isMist = false;
-    if (surface !== 'wood') {
-      this._emitSurfaceFlecks(x3 + back * 0.11, y3 + 0.02, z3, this._rand() < 0.55 ? 1 : 0, 1, 0.72, back * 0.52, surface);
+    if (effSurface !== 'wood') {
+      this._emitSurfaceFlecks(x3 + back * 0.11, y3 + 0.02, z3, this._rand() < 0.55 ? 1 : 0, 1, 0.72, back * 0.52, effSurface);
     }
   }
 
   /**
    * Turnaround brake-skid dust burst kicking forward mossy clover & warm clay-ochre soil flecks from Mango's sliding feet.
    */
-  emitSkidDust(x3, y3, z3, slideDir = 1, surface = 'grass') {
+  emitSkidDust(x3, y3, z3, slideDir = 1, surface?: string) {
+    const effSurface = surface || this._defaultSurface || 'grass';
     const sign = slideDir >= 0 ? 1 : -1;
-    const isWood = surface === 'wood';
-    const surfStyle = resolveSurfaceParticleStyle(surface);
+    const isWood = effSurface === 'wood';
+    const surfStyle = resolveSurfaceParticleStyle(effSurface);
     for (let i = 0; i < 4; i++) {
       const idx = this._acquire(this._dustPool, '_dustCursor', DUST_POOL_SIZE);
       const p = this._dustPool[idx];
@@ -1770,7 +1784,7 @@ export class ParticleSystem {
       p.b = _tmpColor.b;
       p.isMist = false;
     }
-    this._emitSurfaceFlecks(x3 + sign * 0.09, y3 + 0.02, z3, isWood ? 0 : 3, isWood ? 3 : 4, 0.96, sign * 0.85, surface);
+    this._emitSurfaceFlecks(x3 + sign * 0.09, y3 + 0.02, z3, isWood ? 0 : 3, isWood ? 3 : 4, 0.96, sign * 0.85, effSurface);
     this.emitGlint(x3 + sign * 0.16, y3 + 0.08, z3 + 0.06, surfStyle.glintColor, 0.17);
   }
 
@@ -2085,9 +2099,9 @@ export class ParticleSystem {
   /**
    * Crisp storybook comic multi-hue star-burst & toon puff ring on enemy stomp!
    */
-  emitStompPop(x3, y3, z3, combo = 1) {
+  emitStompPop(x3, y3, z3, combo = 1, surface?: string) {
     const col = combo >= 3 ? 0xff7ae0 : combo === 2 ? 0x5beeff : 0xffe86b;
-    this.emitDust(x3, y3, z3, 7, 1.02);
+    this.emitDust(x3, y3, z3, 7, 1.02, surface || this._defaultSurface || 'grass');
     this.emitStarBurstGlints(x3, y3 + 0.16, z3, 7 + Math.min(4, combo), col, 1.08 + combo * 0.08);
     this.emitShockwave(x3, y3 - 0.14, z3, col, 0.76);
 
@@ -2125,10 +2139,11 @@ export class ParticleSystem {
   /**
    * Heavy shockwave ring + dust plume + mossy clover & clay-ochre soil crumbles + sparks on Ground Pound impact!
    */
-  emitGroundPoundShock(x3, y3, z3, surface = 'grass') {
-    const surfStyle = resolveSurfaceParticleStyle(surface);
-    this.emitDust(x3, y3, z3, 10, 1.28, surface);
-    this._emitSurfaceFlecks(x3, y3 + 0.02, z3, surface === 'wood' ? 0 : 4, 6, 1.32, 0, surface);
+  emitGroundPoundShock(x3, y3, z3, surface?: string) {
+    const effSurface = surface || this._defaultSurface || 'grass';
+    const surfStyle = resolveSurfaceParticleStyle(effSurface);
+    this.emitDust(x3, y3, z3, 10, 1.28, effSurface);
+    this._emitSurfaceFlecks(x3, y3 + 0.02, z3, effSurface === 'wood' ? 0 : 4, 6, 1.32, 0, effSurface);
     this.emitShockwave(x3, y3 - 0.18, z3, surfStyle.shockColor, 1.18, 0.12);
     this.emitStarBurstGlints(x3, y3 + 0.1, z3, 8, surfStyle.glintColor, 1.15);
   }
