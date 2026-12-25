@@ -188,6 +188,16 @@ export function get2DBiomeVisualStyle(
 const BIOME_ICON_SVG_HEAD =
   '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">';
 
+function _hexLuminance(hex: string): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 0.5;
+  const n = parseInt(m[1], 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /** Returns a biome- and fluid-tinted 24x24 icon SVG for terrain/fluid entity kinds, or null for others. */
 export function resolveBiomeEntityIconSvg(
   kind: string,
@@ -203,16 +213,18 @@ export function resolveBiomeEntityIconSvg(
     return null;
   }
   const s = get2DBiomeVisualStyle(biomeId, fluidKind);
+  const bodyStroke = _hexLuminance(s.borderStroke) < 0.14 ? s.capHi : s.borderStroke;
+  const capStroke = _hexLuminance(s.capEdge) < 0.14 ? s.capHi : s.capEdge;
   if (kind === 'floor_gap') {
-    return `${BIOME_ICON_SVG_HEAD}<rect x="3" y="6" width="5" height="14" rx="1.5" fill="${s.bodyStops[0]}" stroke="${s.borderStroke}" stroke-width="1.3"/><rect x="16" y="6" width="5" height="14" rx="1.5" fill="${s.bodyStops[0]}" stroke="${s.borderStroke}" stroke-width="1.3"/><rect x="8" y="8" width="8" height="12" fill="${s.fluidStops[1]}" opacity="0.9"/><path d="M8 11 Q12 9 16 11 M8 15 Q12 13 16 15" stroke="${s.crestFill}" stroke-width="1.4"/></svg>`;
+    return `${BIOME_ICON_SVG_HEAD}<rect x="3" y="6" width="5" height="14" rx="1.5" fill="${s.bodyStops[0]}" stroke="${bodyStroke}" stroke-width="1.3"/><rect x="16" y="6" width="5" height="14" rx="1.5" fill="${s.bodyStops[0]}" stroke="${bodyStroke}" stroke-width="1.3"/><rect x="8" y="8" width="8" height="12" fill="${s.fluidStops[1]}" opacity="0.9"/><path d="M8 11 Q12 9 16 11 M8 15 Q12 13 16 15" stroke="${s.crestFill}" stroke-width="1.4"/></svg>`;
   }
   if (kind === 'platform_terrace') {
-    return `${BIOME_ICON_SVG_HEAD}<rect x="3" y="8" width="18" height="13" rx="2.5" fill="${s.bodyStops[0]}" stroke="${s.borderStroke}" stroke-width="1.6"/><path d="M2.5 8.5 Q7 11 12 8.5 Q17 11 21.5 8.5 L21.5 6.5 Q17 4.5 12 6 Q7 4.5 2.5 6.5 Z" fill="${s.capFill}" stroke="${s.capEdge}" stroke-width="1.4"/></svg>`;
+    return `${BIOME_ICON_SVG_HEAD}<rect x="3" y="8" width="18" height="13" rx="2.5" fill="${s.bodyStops[0]}" stroke="${bodyStroke}" stroke-width="1.6"/><path d="M2.5 8.5 Q7 11 12 8.5 Q17 11 21.5 8.5 L21.5 6.5 Q17 4.5 12 6 Q7 4.5 2.5 6.5 Z" fill="${s.capFill}" stroke="${capStroke}" stroke-width="1.4"/></svg>`;
   }
   if (kind === 'platform_pillar') {
-    return `${BIOME_ICON_SVG_HEAD}<rect x="7" y="5" width="10" height="16" rx="2" fill="${s.bodyStops[0]}" stroke="${s.borderStroke}" stroke-width="1.6"/><path d="M6.5 5.5 Q12 8 17.5 5.5 L17 4 L7 4 Z" fill="${s.capFill}" stroke="${s.capEdge}" stroke-width="1.3"/><line x1="9" y1="11" x2="15" y2="11" stroke="${s.borderStroke}" stroke-width="1.3"/><line x1="9" y1="15.5" x2="15" y2="15.5" stroke="${s.borderStroke}" stroke-width="1.3"/></svg>`;
+    return `${BIOME_ICON_SVG_HEAD}<rect x="7" y="5" width="10" height="16" rx="2" fill="${s.bodyStops[0]}" stroke="${bodyStroke}" stroke-width="1.6"/><path d="M6.5 5.5 Q12 8 17.5 5.5 L17 4 L7 4 Z" fill="${s.capFill}" stroke="${capStroke}" stroke-width="1.3"/><line x1="9" y1="11" x2="15" y2="11" stroke="${bodyStroke}" stroke-width="1.3"/><line x1="9" y1="15.5" x2="15" y2="15.5" stroke="${bodyStroke}" stroke-width="1.3"/></svg>`;
   }
-  return `${BIOME_ICON_SVG_HEAD}<path d="M3 10 L21 10 L18 16 Q12 19 6 16 Z" fill="${s.bodyStops[0]}" stroke="${s.borderStroke}" stroke-width="1.5"/><rect x="2.5" y="7.5" width="19" height="3.5" rx="1.5" fill="${s.capFill}" stroke="${s.capEdge}" stroke-width="1.3"/></svg>`;
+  return `${BIOME_ICON_SVG_HEAD}<path d="M3 10 L21 10 L18 16 Q12 19 6 16 Z" fill="${s.bodyStops[0]}" stroke="${bodyStroke}" stroke-width="1.5"/><rect x="2.5" y="7.5" width="19" height="3.5" rx="1.5" fill="${s.capFill}" stroke="${capStroke}" stroke-width="1.3"/></svg>`;
 }
 
 /** Returns a biome- and fluid-aware accent hex for terrain/fluid entity kinds, or defaultAccent otherwise. */
@@ -224,8 +236,8 @@ export function resolveBiomeEntityAccentColor(
 ): string {
   const s = get2DBiomeVisualStyle(biomeId, fluidKind);
   if (kind === 'floor_gap') return s.fluidStops[1];
-  if (kind === 'platform_terrace') return s.capFill;
-  if (kind === 'platform_pillar') return s.bodyStops[0];
-  if (kind === 'float_platform') return s.capFill;
+  if (kind === 'platform_terrace') return _hexLuminance(s.capFill) < 0.32 ? s.capHi : s.capFill;
+  if (kind === 'platform_pillar') return _hexLuminance(s.bodyStops[0]) < 0.32 ? s.capHi : s.bodyStops[0];
+  if (kind === 'float_platform') return _hexLuminance(s.capFill) < 0.32 ? s.capHi : s.capFill;
   return defaultAccent;
 }

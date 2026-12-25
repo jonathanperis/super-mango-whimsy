@@ -2313,12 +2313,14 @@ export class BlueprintCanvas {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      if (viewLeft < 140) {
+      if (viewLeft < worldW - 80) {
+        const leftPad = (this.getRulerMargins().left + 6) / Math.max(0.25, this._zoom);
+        const labelX = Math.max(6, Math.ceil(viewLeft + leftPad));
         ctx.fillStyle = 'rgba(255, 77, 90, 0.9)';
         ctx.font = '700 8px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.fillText('ABYSS · Y=300', 6, GAME_H + 4);
+        ctx.fillText('ABYSS · Y=300', labelX, GAME_H + 4);
       }
       ctx.restore();
     }
