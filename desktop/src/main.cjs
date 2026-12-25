@@ -466,6 +466,13 @@ if (IS_SMOKE_TEST) {
   app.commandLine.appendSwitch('use-gl', 'angle');
   app.commandLine.appendSwitch('use-angle', 'swiftshader');
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+} else {
+  // Enable native Dawn WebGPU (+ Vulkan on Linux/Steam Deck) in desktop production builds
+  app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  app.commandLine.appendSwitch('enable-webgpu-developer-features');
+  if (process.platform === 'linux') {
+    app.commandLine.appendSwitch('enable-features', 'Vulkan,UseSkiaRenderer');
+  }
 }
 
 app.whenReady().then(() => {

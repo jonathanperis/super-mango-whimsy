@@ -360,6 +360,16 @@ export default defineConfig(async ({ mode }) => {
           ) {
             return 'vendor-ktx2';
           }
+          if (
+            id.includes('three/build/three.webgpu') ||
+            id.includes('three/build/three.tsl') ||
+            id.includes('examples/jsm/tsl')
+          ) {
+            return 'vendor-three-webgpu';
+          }
+          if (id.includes('/src/render/tsl/')) {
+            return 'engine-tsl';
+          }
           if (id.includes('node_modules/three/examples/jsm') || id.includes('node_modules/three/addons')) {
             return 'vendor-three-addons';
           }

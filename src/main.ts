@@ -32,6 +32,12 @@ import {
 } from './core/assetLoader';
 import { sharedAssetVault } from './core/assetVault';
 import { disposeCraftTextures, setSteamCraftMaps } from './render/craftMaterials';
+import {
+  createRenderBackend,
+  getActiveRendererBackendInfo,
+  probeWebGpuAdapter,
+  resolveRequestedRendererBackend,
+} from './render/backendFactory';
 import { sharedInteractionField } from './render/interactionField';
 import { resetSharedLocalLights } from './render/localLights';
 import { assetUrl } from './core/assetBase';
@@ -138,6 +144,11 @@ declare global {
       setProbePose: (wxPx: number, wyPx?: number, wonderActive?: boolean) => void;
       toggleGpuPerfOverlay?: () => boolean;
       getGpuTelemetry?: () => GpuFrameTelemetry | null;
+      getRendererBackendInfo?: () => ReturnType<typeof getActiveRendererBackendInfo>;
+      createRenderBackend?: (
+        targetCanvas: HTMLCanvasElement,
+        opts?: Parameters<typeof createRenderBackend>[1],
+      ) => ReturnType<typeof createRenderBackend>;
       getStats: () => Record<string, unknown>;
     };
   }
@@ -1290,32 +1301,25 @@ async function boot(): Promise<void> {
   refreshHudPhaseUi();
 
   // Non-blocking WebGPU adapter probe (0ms boot stall; informs ?renderer=webgpu toast & telemetry)
-  const navGpu = (navigator as Navigator & {
-    gpu?: { requestAdapter?: () => Promise<{ info?: { vendor?: string; architecture?: string } } | null> };
-  }).gpu;
-  if (navGpu && typeof navGpu.requestAdapter === 'function') {
-    void navGpu
-      .requestAdapter()
-      .then((adapter) => {
-        webgpuReady = Boolean(adapter);
-        if (wantWebGpu && !shotMode) {
-          hud.showToast(
-            webgpuReady
-              ? 'WebGPU adapter detected — running locked-60 WebGL2 pipeline'
-              : 'WebGPU unavailable — running locked-60 WebGL2 pipeline',
-            2800,
-          );
-        }
-      })
-      .catch(() => {
-        webgpuReady = false;
-        if (wantWebGpu && !shotMode) {
-          hud.showToast('WebGPU unavailable — running locked-60 WebGL2 pipeline', 2400);
-        }
-      });
-  } else if (wantWebGpu && !shotMode) {
-    hud.showToast('WebGPU unavailable — running locked-60 WebGL2 pipeline', 2400);
-  }
+  const requestedBackend = resolveRequestedRendererBackend();
+  void probeWebGpuAdapter()
+    .then((summary) => {
+      webgpuReady = summary.supported;
+      if ((wantWebGpu || requestedBackend === 'webgpu') && !shotMode) {
+        hud.showToast(
+          webgpuReady
+            ? 'WebGPU adapter detected — TSL backend ready (WebGL2 fallback active)'
+            : 'WebGPU unavailable — running locked-60 WebGL2 pipeline',
+          2800,
+        );
+      }
+    })
+    .catch(() => {
+      webgpuReady = false;
+      if ((wantWebGpu || requestedBackend === 'webgpu') && !shotMode) {
+        hud.showToast('WebGPU unavailable — running locked-60 WebGL2 pipeline', 2400);
+      }
+    });
 
   entities = new SandboxEntities(scene, {
     physics: null,
@@ -2317,6 +2321,9 @@ async function boot(): Promise<void> {
     },
     toggleGpuPerfOverlay: () => gpuPerfOverlay.toggle(),
     getGpuTelemetry: () => composer.getTelemetry?.() ?? null,
+    getRendererBackendInfo: () => getActiveRendererBackendInfo(),
+    createRenderBackend: (targetCanvas: HTMLCanvasElement, opts?: Parameters<typeof createRenderBackend>[1]) =>
+      createRenderBackend(targetCanvas, opts),
     getStats: () => {
       const audioState = audio.getState();
       return {
@@ -2342,7 +2349,7 @@ async function boot(): Promise<void> {
         coinsCollected: entities ? entities.getCollectedCoinsCount() : 0,
         audioState,
         touchMode: settings.touchMode ?? 'auto',
-        rendererMode: 'webgl2',
+        rendererMode: getActiveRendererBackendInfo().kind,
         webgpuReady,
         renderInfo: renderer.info?.render || null,
         memoryInfo: renderer.info?.memory || null,

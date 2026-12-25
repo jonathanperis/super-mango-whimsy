@@ -37,6 +37,7 @@ export interface GpuFrameTelemetry {
   casStrength: number;
   quality: string;
   msaaSamples: number;
+  backendLabel?: string;
 }
 
 const PASS_NAMES: readonly GpuPassName[] = [
@@ -515,8 +516,9 @@ export class GpuPerfOverlay {
             `Scene     ${telemetry.sceneMs.toFixed(2)} ms`,
           ]
         : [`Scene+CSM ${telemetry.sceneMs.toFixed(2)} ms`];
+    const backendTag = telemetry.backendLabel ? `  ${telemetry.backendLabel}` : '';
     const lines = [
-      `PERF [${srcTag}]  ${telemetry.fps.toFixed(1)} FPS  ${telemetry.quality.toUpperCase()}`,
+      `PERF [${srcTag}]  ${telemetry.fps.toFixed(1)} FPS  ${telemetry.quality.toUpperCase()}${backendTag}`,
       `MSAA ${telemetry.msaaSamples}x  DRS ${pct}%  CAS ${telemetry.casStrength.toFixed(2)}`,
       ...shadowSceneLines,
       `AO/SSCS   ${telemetry.aoSscsMs.toFixed(2)} ms`,
