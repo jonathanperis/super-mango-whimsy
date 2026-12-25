@@ -8951,6 +8951,7 @@ export async function buildSandboxWorld(
   const cobbleItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const rootItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   let sharedCloudDeckMat: THREE.ShaderMaterial | null = null;
+  const cloudDeckGeos: THREE.BufferGeometry[] = [];
   const canopyGnarledRootItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const canopyRimLeafItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
   const canopyMossLedgeItems: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
@@ -10755,17 +10756,7 @@ export async function buildSandboxWorld(
         });
         disposables.push(sharedCloudDeckMat);
       }
-      const deckInst = new THREE.InstancedMesh(deckGeo, sharedCloudDeckMat, 1);
-      deckInst.name = `CloudDeck_${i}`;
-      deckInst.setMatrixAt(0, new THREE.Matrix4());
-      deckInst.setColorAt(0, _whiteColor);
-      deckInst.instanceMatrix.needsUpdate = true;
-      if (deckInst.instanceColor) deckInst.instanceColor.needsUpdate = true;
-      deckInst.computeBoundingSphere();
-      deckInst.castShadow = true;
-      deckInst.receiveShadow = true;
-      worldGroup.add(deckInst);
-      disposables.push(deckGeo, deckInst);
+      cloudDeckGeos.push(deckGeo);
       continue;
     }
 
@@ -11293,6 +11284,42 @@ export async function buildSandboxWorld(
     terrainAccum,
     whimsyOrreryAnchors
   );
+
+  if (cloudDeckGeos.length > 0 && sharedCloudDeckMat) {
+    const mergedCloud =
+      cloudDeckGeos.length === 1 ? cloudDeckGeos[0] : mergeGeometries(cloudDeckGeos, false);
+    if (mergedCloud) {
+      const deckInst = new THREE.InstancedMesh(mergedCloud, sharedCloudDeckMat, 1);
+      deckInst.name = 'CloudDecks_Merged';
+      deckInst.setMatrixAt(0, new THREE.Matrix4());
+      deckInst.setColorAt(0, _whiteColor);
+      deckInst.instanceMatrix.needsUpdate = true;
+      if (deckInst.instanceColor) deckInst.instanceColor.needsUpdate = true;
+      deckInst.computeBoundingSphere();
+      deckInst.castShadow = true;
+      deckInst.receiveShadow = true;
+      worldGroup.add(deckInst);
+      disposables.push(mergedCloud, deckInst);
+      if (cloudDeckGeos.length > 1) {
+        for (const g of cloudDeckGeos) g.dispose();
+      }
+    } else {
+      for (let ci = 0; ci < cloudDeckGeos.length; ci++) {
+        const g = cloudDeckGeos[ci];
+        const deckInst = new THREE.InstancedMesh(g, sharedCloudDeckMat, 1);
+        deckInst.name = `CloudDeck_${ci}`;
+        deckInst.setMatrixAt(0, new THREE.Matrix4());
+        deckInst.setColorAt(0, _whiteColor);
+        deckInst.instanceMatrix.needsUpdate = true;
+        if (deckInst.instanceColor) deckInst.instanceColor.needsUpdate = true;
+        deckInst.computeBoundingSphere();
+        deckInst.castShadow = true;
+        deckInst.receiveShadow = true;
+        worldGroup.add(deckInst);
+        disposables.push(g, deckInst);
+      }
+    }
+  }
 
   // Emit continuous hand-sculpted organic terrain + instanced cross-section craft details!
   const sculptedGroup = new THREE.Group();

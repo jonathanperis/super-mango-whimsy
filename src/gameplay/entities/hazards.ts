@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { resolveTrackPositionPx } from './tracks';
 import {
   TILE_SIZE,
@@ -683,6 +684,25 @@ export function spawnSpikeRows(ctx, rowsRaw) {
   }
 }
 
+function _mergeStaticTrimParts(geos: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  if (geos.length === 0) return null;
+  const allHaveUv = geos.every((g) => Boolean(g.getAttribute('uv')));
+  const norm = geos.map((src) => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr === 'position' || attr === 'normal') continue;
+      if (attr === 'uv' && allHaveUv) continue;
+      g.deleteAttribute(attr);
+    }
+    return g;
+  });
+  const merged = norm.length === 1 ? norm[0] : mergeGeometries(norm, false);
+  if (norm.length > 1) {
+    for (const g of norm) g.dispose();
+  }
+  return merged;
+}
+
 export function spawnSpikePlatforms(ctx, spsRaw) {
   if (!Array.isArray(spsRaw) || spsRaw.length === 0) return;
   const girderMat = new THREE.MeshLambertMaterial({
@@ -749,17 +769,13 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     webMesh.receiveShadow = true;
     spGroup.add(webMesh);
 
-    const topFlange = new THREE.Mesh(flangeGeo, trimMat);
-    topFlange.position.set(centerPos.x, centerPos.y + h3 * 0.36, centerPos.z);
-    topFlange.castShadow = false;
-    topFlange.receiveShadow = true;
-    spGroup.add(topFlange);
-
-    const botFlange = new THREE.Mesh(flangeGeo, trimMat);
-    botFlange.position.set(centerPos.x, centerPos.y - h3 * 0.36, centerPos.z);
-    botFlange.castShadow = false;
-    botFlange.receiveShadow = true;
-    spGroup.add(botFlange);
+    const trimParts: THREE.BufferGeometry[] = [];
+    const topFlangeGeo = flangeGeo.clone();
+    topFlangeGeo.translate(0, h3 * 0.36, 0);
+    trimParts.push(topFlangeGeo);
+    const botFlangeGeo = flangeGeo.clone();
+    botFlangeGeo.translate(0, -h3 * 0.36, 0);
+    trimParts.push(botFlangeGeo);
 
     // Front & back brass-iron rivets along girder span
     const rivetCount = tc * 2;
@@ -794,10 +810,9 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     const topY = centerPos.y + h3 * 0.46;
     for (const sideSign of [-1, 1]) {
       const cx = centerPos.x + sideSign * chainSpanX;
-      const collar = new THREE.Mesh(collarGeo, trimMat);
-      collar.position.set(cx, topY + 0.025, centerPos.z);
-      collar.castShadow = false;
-      spGroup.add(collar);
+      const collarPart = collarGeo.clone();
+      collarPart.translate(sideSign * chainSpanX, h3 * 0.46 + 0.025, 0);
+      trimParts.push(collarPart);
       for (let l = 0; l < linksPerChain; l++) {
         dummy.position.set(cx, topY + 0.07 + l * linkStep, centerPos.z);
         dummy.rotation.set(0, l % 2 === 0 ? 0 : Math.PI * 0.5, 0);
@@ -805,6 +820,17 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
         dummy.updateMatrix();
         chainInst.setMatrixAt(cIdx++, dummy.matrix);
       }
+    }
+    const mergedTrimGeo = _mergeStaticTrimParts(trimParts);
+    for (const tp of trimParts) tp.dispose();
+    if (mergedTrimGeo) {
+      _trackHazardDisposable(ctx, mergedTrimGeo);
+      const trimMesh = new THREE.Mesh(mergedTrimGeo, trimMat);
+      trimMesh.name = 'SpikePlatformTrim';
+      trimMesh.position.copy(centerPos);
+      trimMesh.castShadow = false;
+      trimMesh.receiveShadow = true;
+      spGroup.add(trimMesh);
     }
     chainInst.instanceMatrix.needsUpdate = true;
     chainInst.computeBoundingSphere();
