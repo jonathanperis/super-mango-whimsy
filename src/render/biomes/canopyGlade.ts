@@ -173,14 +173,14 @@ function makeLeafCrownMat(
     wrap: 0.46,
     shadowTint: '#367A44',
     shadowTintStrength: 0.16,
-    rimColor: '#FFF4AE',
+    rimColor: '#FFF8BE',
     coolRimColor: '#A4EE78',
-    rimStrength: 0.30,
+    rimStrength: 0.36,
     rimPower: 2.0,
     bottomBounceColor: '#78CC4E',
     bottomBounceStrength: 0.16,
     envFill: 0.32,
-    foliageSss: 0.90,
+    foliageSss: 1.05,
     wind: { timeUniform: windUniform, height: 4.8, amp: 0.032, freq: 1.25 },
   });
 }

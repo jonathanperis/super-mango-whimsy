@@ -1845,7 +1845,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    float cSnowRnd = fract( sin( dot( cSnowCell, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );',
             '    float cSnowPhase = fract( cSnowRnd * 17.3 + dot( cV.xy, vec2( 3.7, 5.1 ) ) + vClayWorldPos.x * 0.65 );',
             '    float cGlint = smoothstep( 0.91, 0.99, cSnowPhase ) * step( 0.80, cSnowRnd );',
-            '    outgoingLight += vec3( 0.88, 0.97, 1.0 ) * ( cGlint * 0.42 * mix( 0.45, 1.0, cLitGate ) );',
+            '    outgoingLight += vec3( 0.88, 0.97, 1.0 ) * ( cGlint * 0.58 * mix( 0.45, 1.0, cLitGate ) );',
             '  }',
             '  if ( uClayMode > 2.5 && uInteractionBiomeKind > 2.5 && uInteractionBiomeKind < 3.5 ) {',
             '    float cPearlBand = smoothstep( 0.15, 0.85, cNdotUp );',

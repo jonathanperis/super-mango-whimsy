@@ -572,10 +572,10 @@ export function buildCastleChainHangProto(): ObsidianProtoPair {
   const material = makeCastleClayMat({
     wrap: 0.42,
     shadowTint: '#1E2236',
-    rimColor: '#98B2E6',
+    rimColor: '#B8D0FF',
     bottomBounceColor: '#FF7D24',
-    bottomBounceStrength: 0.18,
-    envFill: 0.40,
+    bottomBounceStrength: 0.34,
+    envFill: 0.44,
   });
   return { geometry, material };
 }

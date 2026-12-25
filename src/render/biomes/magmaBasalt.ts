@@ -65,6 +65,7 @@ function makeBasaltClayMat(
   useCap = false,
   rimColor = '#FFB36B',
   useNormal = true,
+  bottomBounceStrength = 0.14,
 ): THREE.ShaderMaterial {
   return createBiomeClayMaterial({
     mode: 'mountain',
@@ -77,7 +78,7 @@ function makeBasaltClayMat(
     rimColor,
     rimStrength: 0.34,
     bottomBounceColor: '#FF6B14',
-    bottomBounceStrength: 0.14,
+    bottomBounceStrength,
     envFill: 0.28,
   });
 }
@@ -223,12 +224,12 @@ export function buildVolcanicBasaltRidgeProto(
       z *= rz * topPinch * n;
       gp.setXYZ(k, x + cx, y + (cy - ry * 0.65), z + cz);
     }
-    parts.push(paintVertexGradient(g, 0x3b3640, 0x9b6446));
+    parts.push(paintVertexGradient(g, 0x5e281e, 0xa66a48));
     g.dispose();
   }
   return {
     geometry: mergeSafe(parts),
-    material: makeBasaltClayMat(textures, windUniform, false, '#FF9E58', false),
+    material: makeBasaltClayMat(textures, windUniform, false, '#FFC06A', false, 0.28),
   };
 }
 

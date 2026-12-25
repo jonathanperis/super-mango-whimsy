@@ -4503,11 +4503,12 @@ export function computeFloorPropExclusions(level: Partial<LevelData> | null | un
     exclusions.push({ x0: cx - 0.32, x1: cx + 0.32 });
   }
   // Keep floor-level spike rows 100% clear of grass tufts, flowers, mushrooms & pebbles
+  // Note: FLOOR_Y = 252; 16px-tall spike rows resting flush on the floor sit at y = 236 (FLOOR_Y - 16).
   for (const sr of level?.spike_rows || []) {
-    if (Number(sr.y ?? FLOOR_Y) >= FLOOR_Y - 12) {
+    if (Number(sr.y ?? FLOOR_Y) >= FLOOR_Y - 20) {
       const sx0 = wx(Number(sr.x ?? 0));
       const sx1 = sx0 + Math.max(1, Number(sr.tile_count ?? 1));
-      exclusions.push({ x0: sx0 - 0.14, x1: sx1 + 0.14 });
+      exclusions.push({ x0: sx0 - 0.22, x1: sx1 + 0.22 });
     }
   }
   // Keep floor-level health stars, Whimsy Flower, and low coins strictly clear of bushes & tall flora
@@ -4620,6 +4621,18 @@ export function computePlatformPropExclusions(
   for (const item of platformHoverItems) {
     if (item.cx >= px0 - 0.2 && item.cx <= px1 + 0.2 && item.yPx >= pTopPx - 64 && item.yPx <= pTopPx + 8) {
       exclusions.push({ x0: item.cx - item.pad, x1: item.cx + item.pad });
+    }
+  }
+
+  // 6. Spike rows seated on this platform top (16px tall, so top Y sits near pTopPx - 16)
+  for (const sr of level?.spike_rows || []) {
+    const srY = Number(sr.y ?? FLOOR_Y);
+    if (srY >= pTopPx - 20 && srY <= pTopPx + 4) {
+      const sx0 = wx(Number(sr.x ?? 0));
+      const sx1 = sx0 + Math.max(1, Number(sr.tile_count ?? 1));
+      if (sx1 >= px0 - 0.15 && sx0 <= px1 + 0.15) {
+        exclusions.push({ x0: sx0 - 0.22, x1: sx1 + 0.22 });
+      }
     }
   }
 
