@@ -33,6 +33,8 @@ describe('Milestone 2: 60fps 3D Drag, Gizmos, Brush Ghosts & Alt-Clone', () => {
       hasSelectionBox: false,
       handleCount: 0,
       hasBrushGhost: false,
+      ghostSegCount: 0,
+      bestGhostSegCount: 0,
     });
 
     gizmos.setSelectionBox({ x: 144, y: 156, w: 96, h: 48 });
@@ -47,6 +49,8 @@ describe('Milestone 2: 60fps 3D Drag, Gizmos, Brush Ghosts & Alt-Clone', () => {
       hasSelectionBox: true,
       handleCount: 2,
       hasBrushGhost: false,
+      ghostSegCount: 0,
+      bestGhostSegCount: 0,
     });
 
     gizmos.setBrushGhost({ x: 300, y: 160, w: 48, h: 16 }, 0x34d399);

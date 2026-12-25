@@ -793,6 +793,15 @@ export class StudioViewport3D {
     this._markPreviewDirty();
   }
 
+  setGhostTrails(
+    latest: readonly GhostPoint[],
+    bestClear: readonly GhostPoint[],
+    visible: boolean,
+  ): void {
+    this._gizmos?.setGhostTrails(latest, bestClear, visible);
+    this._markPreviewDirty();
+  }
+
   setPhysicsDebugEnabled(enabled: boolean): void {
     this._physicsDebugEnabled = Boolean(enabled);
     if (this._physicsDebugEnabled && !this._debugOverlay) {
@@ -2722,6 +2731,7 @@ export class StudioViewport3D {
     this._gizmos?.setHandles([], null);
     this._gizmos?.setBrushGhost(null);
     this._gizmos?.setSignalArcs([]);
+    this._gizmos?.setGhostTrails([], [], false);
     this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
     this._resetPlaytestRuntimeState(true);

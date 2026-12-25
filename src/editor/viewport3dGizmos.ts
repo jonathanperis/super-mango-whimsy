@@ -8,6 +8,7 @@ import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, wx, wy } from '../level/coordinates
 import type { Rect2D } from './catalog';
 import type { SignalArc3DDescriptor } from './canvas/contraptions';
 import type { HandleDescriptor, HandleKind } from './canvas/hitTest';
+import type { GhostPoint } from './state';
 
 export interface DirectEditHit {
   rawX: number;
@@ -23,6 +24,38 @@ const _raycaster = new THREE.Raycaster();
 const _rayNdc = new THREE.Vector2();
 const _rayOut = new THREE.Vector3();
 const MAX_GIZMO_HANDLES = 8;
+const MAX_GHOST_SEGS = 220;
+const MAX_GHOST_DOTS = 40;
+const MAX_BEST_GHOST_SEGS = 160;
+
+function downsampleGhostPoints(
+  points: readonly GhostPoint[],
+  maxPoints: number,
+  preserveApex: boolean,
+): GhostPoint[] {
+  if (points.length <= maxPoints) return points.slice();
+  if (maxPoints < 2) return points.slice(0, maxPoints);
+  const keep = new Set<number>([0, points.length - 1]);
+  if (preserveApex) {
+    for (let i = 1; i < points.length - 1 && keep.size < Math.floor(maxPoints * 0.45); i++) {
+      const prev = points[i - 1];
+      const cur = points[i];
+      const next = points[i + 1];
+      if (!cur.onGround && prev.vy <= 0 && next.vy > 0) {
+        keep.add(i);
+      }
+    }
+  }
+  const remaining = Math.max(0, maxPoints - keep.size);
+  if (remaining > 0) {
+    const step = (points.length - 1) / (remaining + 1);
+    for (let k = 1; k <= remaining; k++) {
+      keep.add(Math.min(points.length - 1, Math.round(k * step)));
+    }
+  }
+  const indices = Array.from(keep).sort((a, b) => a - b);
+  return indices.slice(0, maxPoints).map((idx) => points[idx]);
+}
 
 function clampVal(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -248,11 +281,23 @@ export class Viewport3DGizmoManager {
   private readonly _deathPinGroup: THREE.Group;
   private readonly _deathPinMeshes: THREE.Mesh[] = [];
   private readonly _deathPinMat: THREE.MeshBasicMaterial;
+  private readonly _ghostTrailGroup: THREE.Group;
+  private readonly _bestGhostGroup: THREE.Group;
+  private readonly _ghostSegMeshes: THREE.Mesh[] = [];
+  private readonly _ghostDotMeshes: THREE.Mesh[] = [];
+  private readonly _bestGhostSegMeshes: THREE.Mesh[] = [];
+  private readonly _ghostGroundMat: THREE.MeshBasicMaterial;
+  private readonly _ghostAirMat: THREE.MeshBasicMaterial;
+  private readonly _ghostWonderMat: THREE.MeshBasicMaterial;
+  private readonly _ghostBestMat: THREE.MeshBasicMaterial;
+  private readonly _ghostApexMat: THREE.MeshBasicMaterial;
 
   private _lastHit: DirectEditHit | null = null;
   private _lastSelectionBounds: Rect2D | null = null;
   private _lastHandles: readonly HandleDescriptor[] = [];
   private _activeHandleCount = 0;
+  private _activeGhostSegCount = 0;
+  private _activeBestGhostSegCount = 0;
   private _disposed = false;
 
   constructor(scene: THREE.Scene) {
@@ -361,7 +406,42 @@ export class Viewport3DGizmoManager {
       this._deathPinMeshes.push(m);
       this._deathPinGroup.add(m);
     }
-    this.root.add(this._reticleGroup, this._selectionRig.group, this._ghostRig.group, this._signalArcGroup, this._deathPinGroup);
+
+    // 5. 3D Playtest Ghost Trail & Best-Clear golden ribbon (shared MeshBasicMaterial, 0 extra WebGLPrograms)
+    const mkGhostMat = (color: number, opacity: number) =>
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: false,
+      });
+    this._ghostGroundMat = mkGhostMat(0x38bdf8, 0.78);
+    this._ghostAirMat = mkGhostMat(0x34d399, 0.84);
+    this._ghostWonderMat = mkGhostMat(0xe879f9, 0.86);
+    this._ghostBestMat = mkGhostMat(0xfbbf24, 0.52);
+    this._ghostApexMat = mkGhostMat(0xfffbeb, 0.95);
+
+    this._bestGhostGroup = new THREE.Group();
+    this._bestGhostGroup.name = 'studio-best-ghost-trail';
+    this._bestGhostGroup.renderOrder = 20;
+    this._bestGhostGroup.visible = false;
+
+    this._ghostTrailGroup = new THREE.Group();
+    this._ghostTrailGroup.name = 'studio-ghost-trail';
+    this._ghostTrailGroup.renderOrder = 21;
+    this._ghostTrailGroup.visible = false;
+
+    this.root.add(
+      this._reticleGroup,
+      this._selectionRig.group,
+      this._ghostRig.group,
+      this._signalArcGroup,
+      this._deathPinGroup,
+      this._bestGhostGroup,
+      this._ghostTrailGroup,
+    );
     scene.add(this.root);
   }
 
@@ -517,15 +597,150 @@ export class Viewport3DGizmoManager {
     }
   }
 
+  setGhostTrails(
+    latest: readonly GhostPoint[],
+    bestClear: readonly GhostPoint[],
+    visible: boolean,
+  ): void {
+    if (this._disposed) return;
+    if (!visible || (latest.length < 2 && bestClear.length < 2)) {
+      this._ghostTrailGroup.visible = false;
+      this._bestGhostGroup.visible = false;
+      this._activeGhostSegCount = 0;
+      this._activeBestGhostSegCount = 0;
+      return;
+    }
+
+    // Best-clear golden ribbon
+    let bestUsed = 0;
+    if (bestClear.length >= 2) {
+      this._bestGhostGroup.visible = true;
+      const pts = downsampleGhostPoints(bestClear, MAX_BEST_GHOST_SEGS + 1, false);
+      for (let i = 0; i < pts.length - 1 && bestUsed < MAX_BEST_GHOST_SEGS; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const x0 = wx(p0.x);
+        const y0 = wy(p0.y - 10);
+        const x1 = wx(p1.x);
+        const y1 = wy(p1.y - 10);
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        let mesh = this._bestGhostSegMeshes[bestUsed];
+        if (!mesh) {
+          mesh = new THREE.Mesh(this._unitPlaneGeo, this._ghostBestMat);
+          mesh.frustumCulled = false;
+          mesh.renderOrder = 20;
+          this._bestGhostSegMeshes.push(mesh);
+          this._bestGhostGroup.add(mesh);
+        }
+        mesh.visible = true;
+        mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.105);
+        mesh.scale.set(len + 0.018, 0.042, 1);
+        mesh.rotation.z = Math.atan2(dy, dx);
+        bestUsed++;
+      }
+    } else {
+      this._bestGhostGroup.visible = false;
+    }
+    for (let i = bestUsed; i < this._bestGhostSegMeshes.length; i++) {
+      this._bestGhostSegMeshes[i].visible = false;
+    }
+    this._activeBestGhostSegCount = bestUsed;
+
+    // Latest run onion-skin trail + jump apex / start / end markers
+    let segUsed = 0;
+    let dotUsed = 0;
+    if (latest.length >= 2) {
+      this._ghostTrailGroup.visible = true;
+      const pts = downsampleGhostPoints(latest, MAX_GHOST_SEGS + 1, true);
+      for (let i = 0; i < pts.length - 1 && segUsed < MAX_GHOST_SEGS; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const x0 = wx(p0.x);
+        const y0 = wy(p0.y - 10);
+        const x1 = wx(p1.x);
+        const y1 = wy(p1.y - 10);
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        const segMat =
+          p0.wonder || p1.wonder
+            ? this._ghostWonderMat
+            : !p0.onGround && !p1.onGround
+              ? this._ghostAirMat
+              : this._ghostGroundMat;
+        let mesh = this._ghostSegMeshes[segUsed];
+        if (!mesh) {
+          mesh = new THREE.Mesh(this._unitPlaneGeo, segMat);
+          mesh.frustumCulled = false;
+          mesh.renderOrder = 21;
+          this._ghostSegMeshes.push(mesh);
+          this._ghostTrailGroup.add(mesh);
+        }
+        mesh.material = segMat;
+        mesh.visible = true;
+        mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.11);
+        mesh.scale.set(len + 0.015, 0.055, 1);
+        mesh.rotation.z = Math.atan2(dy, dx);
+        segUsed++;
+      }
+
+      const placeDot = (p: GhostPoint, scale: number, mat: THREE.MeshBasicMaterial) => {
+        if (dotUsed >= MAX_GHOST_DOTS) return;
+        let dot = this._ghostDotMeshes[dotUsed];
+        if (!dot) {
+          dot = new THREE.Mesh(this._dotGeo, mat);
+          dot.frustumCulled = false;
+          dot.renderOrder = 22;
+          this._ghostDotMeshes.push(dot);
+          this._ghostTrailGroup.add(dot);
+        }
+        dot.material = mat;
+        dot.visible = true;
+        dot.position.set(wx(p.x), wy(p.y - 10), 0.116);
+        dot.scale.set(scale, scale, 1);
+        dotUsed++;
+      };
+
+      placeDot(pts[0], 1.45, this._ghostGroundMat);
+      for (let i = 1; i < pts.length - 1 && dotUsed < MAX_GHOST_DOTS - 1; i++) {
+        if (!pts[i].onGround && pts[i - 1].vy <= 0 && pts[i + 1].vy > 0) {
+          placeDot(pts[i], 1.15, this._ghostApexMat);
+        }
+      }
+      placeDot(pts[pts.length - 1], 1.5, pts[pts.length - 1].wonder ? this._ghostWonderMat : this._ghostAirMat);
+    } else {
+      this._ghostTrailGroup.visible = false;
+    }
+    for (let i = segUsed; i < this._ghostSegMeshes.length; i++) {
+      this._ghostSegMeshes[i].visible = false;
+    }
+    for (let i = dotUsed; i < this._ghostDotMeshes.length; i++) {
+      this._ghostDotMeshes[i].visible = false;
+    }
+    this._activeGhostSegCount = segUsed;
+  }
+
   getLastHit(): { x: number; y: number } | null {
     return this._lastHit ? { x: this._lastHit.x, y: this._lastHit.y } : null;
   }
 
-  getStateSnapshot(): { hasSelectionBox: boolean; handleCount: number; hasBrushGhost: boolean } {
+  getStateSnapshot(): {
+    hasSelectionBox: boolean;
+    handleCount: number;
+    hasBrushGhost: boolean;
+    ghostSegCount: number;
+    bestGhostSegCount: number;
+  } {
     return {
       hasSelectionBox: this._selectionRig.group.visible && this._lastSelectionBounds !== null,
       handleCount: this._activeHandleCount,
       hasBrushGhost: this._ghostRig.group.visible,
+      ghostSegCount: this._activeGhostSegCount,
+      bestGhostSegCount: this._activeBestGhostSegCount,
     };
   }
 
@@ -546,6 +761,11 @@ export class Viewport3DGizmoManager {
       mats.add(this._handleMats[i]);
     }
     mats.add(this._deathPinMat);
+    mats.add(this._ghostGroundMat);
+    mats.add(this._ghostAirMat);
+    mats.add(this._ghostWonderMat);
+    mats.add(this._ghostBestMat);
+    mats.add(this._ghostApexMat);
     for (let i = 0; i < this._signalArcMatPool.length; i++) {
       mats.add(this._signalArcMatPool[i]);
     }
@@ -563,6 +783,11 @@ export class Viewport3DGizmoManager {
     this._inkMat.dispose();
     this._reticleMat.dispose();
     this._deathPinMat.dispose();
+    this._ghostGroundMat.dispose();
+    this._ghostAirMat.dispose();
+    this._ghostWonderMat.dispose();
+    this._ghostBestMat.dispose();
+    this._ghostApexMat.dispose();
     this._selectionRig.fillMat.dispose();
     this._selectionRig.borderMat.dispose();
     this._ghostRig.fillMat.dispose();

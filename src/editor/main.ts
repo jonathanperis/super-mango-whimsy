@@ -109,6 +109,7 @@ import {
 } from './chrome';
 import type { AppendSegmentResult, ComposerSegmentId, CourseRecipeId } from './composer';
 import { renderShareCardPngBlob } from './shareCard';
+import { ClearCheckTracker } from './clearCheck';
 import { GamepadStudioController } from './gamepadStudio';
 import {
   EditorStore,
@@ -594,7 +595,8 @@ async function bootStudio(): Promise<void> {
   }
 
   let currentSavedEntryId: string | null = null;
-  let verifiedLevelSnapshotJson: string | null = null;
+  const clearCheck = new ClearCheckTracker(store.level);
+  let lastGhostSyncKey = '';
   let suppress3dCameraSync = false;
   let suppressSealViewportSync = false;
   let prePlaytestViewMode: StudioViewMode | null = null;
@@ -629,14 +631,21 @@ async function bootStudio(): Promise<void> {
   };
 
   const isCurrentLevelVerified = (): boolean => {
-    if (verifiedLevelSnapshotJson !== null && verifiedLevelSnapshotJson === JSON.stringify(store.level)) {
-      return true;
-    }
-    if (currentSavedEntryId && !store.dirty) {
-      const savedEntry = loadStageFromLibrary(currentSavedEntryId);
-      if (savedEntry?.creatorVerified) return true;
-    }
-    return false;
+    clearCheck.syncLevel(store.level);
+    return clearCheck.isVerified();
+  };
+
+  const sync3dGhostTrails = (force = false): void => {
+    if (!viewport3d) return;
+    const vis = store.layerVisible.ghost_trail !== false && !viewport3d.isPlaying();
+    const gLen = store.ghostTrail.length;
+    const bLen = store.bestClearGhost.length;
+    const gTail = gLen > 0 ? store.ghostTrail[gLen - 1].t : -1;
+    const bTail = bLen > 0 ? store.bestClearGhost[bLen - 1].t : -1;
+    const key = `${vis ? 1 : 0}|${gLen}:${gTail}|${bLen}:${bTail}`;
+    if (!force && key === lastGhostSyncKey) return;
+    lastGhostSyncKey = key;
+    viewport3d.setGhostTrails(store.ghostTrail, store.bestClearGhost, vis);
   };
 
   const lastCuePlayedAt = new Map<StudioAudioCue, number>();
@@ -746,7 +755,7 @@ async function bootStudio(): Promise<void> {
     }
     lastSyncedLevelJson = JSON.stringify(store.level);
     if (wasVerified) {
-      verifiedLevelSnapshotJson = lastSyncedLevelJson;
+      clearCheck.syncLevel(store.level, { preverified: true });
     }
     if (!store.isCreatorLocked && !disposed && !packRunner.isActive() && !endlessRunner.isActive()) {
       if (!saveAutosaveDraft(store.level)) {
@@ -823,7 +832,7 @@ async function bootStudio(): Promise<void> {
       stopPlaytest();
     }
     currentSavedEntryId = null;
-    verifiedLevelSnapshotJson = null;
+    clearCheck.endAttempt();
     activePackCreatorSeal = null;
     activeLoadedPack = null;
     const fresh = resolveTemplateById('blank_meadow') ?? createRemixCopy(cloneWorld1Phase('1-1'));
@@ -876,7 +885,7 @@ async function bootStudio(): Promise<void> {
     const auth = verifyCreatorOwnership(decoded.creatorSeal, candidateKey);
     const shouldLock = auth.sealed && !auth.isCreator;
     currentSavedEntryId = null;
-    verifiedLevelSnapshotJson = null;
+    clearCheck.endAttempt();
     activePackCreatorSeal = null;
     activeLoadedPack = null;
     store.setCreatorLocked(shouldLock);
@@ -893,9 +902,14 @@ async function bootStudio(): Promise<void> {
     }
   };
 
-  const startPlaytest = async (fromCursor?: { x: number; y: number }): Promise<void> => {
+  const startPlaytest = async (
+    fromCursor?: { x: number; y: number },
+    clearCheckSegmentId?: string,
+  ): Promise<void> => {
     if (disposed) return;
     unlockAudioOnGesture();
+    clearCheck.syncLevel(store.level);
+    clearCheck.beginAttempt(fromCursor ?? null, clearCheckSegmentId);
     if (chrome.getViewMode() === '2d') {
       prePlaytestViewMode = '2d';
       const playView: StudioViewMode = window.innerWidth >= 1120 ? 'split' : '3d';
@@ -1070,7 +1084,7 @@ async function bootStudio(): Promise<void> {
     const verifiedJsons = new Set(
       savedStages.filter((e) => e.creatorVerified).map((e) => JSON.stringify(e.level)),
     );
-    if (verifiedLevelSnapshotJson) verifiedJsons.add(verifiedLevelSnapshotJson);
+    if (isCurrentLevelVerified()) verifiedJsons.add(JSON.stringify(store.level));
     return pack.stages.length > 0 && pack.stages.every((st) => verifiedJsons.has(JSON.stringify(st)));
   };
 
@@ -1184,13 +1198,15 @@ async function bootStudio(): Promise<void> {
       if (starterOrWorld) {
         cancelPendingAutosave();
         currentSavedEntryId = null;
-        verifiedLevelSnapshotJson = null;
+        clearCheck.endAttempt();
         activePackCreatorSeal = null;
         activeLoadedPack = null;
         store.setCreatorLocked(false);
         withSilentAutoAudio(() => {
           store.setLevel(starterOrWorld, { resetHistory: true, markDirty: false });
         });
+        clearCheck.syncLevel(store.level, { forceReset: true });
+        sync3dGhostTrails(true);
         canvas2d.fitCourse();
         chrome.setSavedToast(`Loaded "${starterOrWorld.name}"`, 'ok');
         return;
@@ -1210,7 +1226,8 @@ async function bootStudio(): Promise<void> {
       withSilentAutoAudio(() => {
         store.setLevel(entry.level, { resetHistory: true, markDirty: false });
       });
-      verifiedLevelSnapshotJson = entry.creatorVerified ? JSON.stringify(store.level) : null;
+      clearCheck.syncLevel(store.level, { preverified: Boolean(entry.creatorVerified), forceReset: true });
+      sync3dGhostTrails(true);
       canvas2d.fitCourse();
       chrome.setSavedToast(
         shouldLock ? `Loaded "${entry.level.name}" (Play Only)` : `Loaded "${entry.level.name}"`,
@@ -1395,6 +1412,15 @@ async function bootStudio(): Promise<void> {
       playEntityCue(cue);
     },
     isCurrentStageVerified: () => isCurrentLevelVerified(),
+    getClearCheckStatus: () => {
+      clearCheck.syncLevel(store.level);
+      return clearCheck.getStatus();
+    },
+    onStartClearCheckSegment: (segmentId) => {
+      clearCheck.syncLevel(store.level);
+      const spawn = clearCheck.getSegmentSpawn(segmentId);
+      void startPlaytest(spawn ?? undefined, segmentId);
+    },
     getActiveWorkshopFileId: () => {
       if (!currentSavedEntryId) return null;
       return loadStageFromLibrary(currentSavedEntryId)?.workshopFileId ?? null;
@@ -1514,7 +1540,7 @@ async function bootStudio(): Promise<void> {
           if (mode === 'remix') {
             recordWorkshopRemixed();
             currentSavedEntryId = null;
-            verifiedLevelSnapshotJson = null;
+            clearCheck.endAttempt();
             store.setCreatorLocked(false);
             withSilentAutoAudio(() => {
               store.setLevel(first, { resetHistory: true, markDirty: true });
@@ -1528,7 +1554,7 @@ async function bootStudio(): Promise<void> {
         if (mode === 'remix') {
           recordWorkshopRemixed();
           currentSavedEntryId = null;
-          verifiedLevelSnapshotJson = null;
+          clearCheck.endAttempt();
           activePackCreatorSeal = null;
           activeLoadedPack = null;
           store.setCreatorLocked(false);
@@ -1571,7 +1597,7 @@ async function bootStudio(): Promise<void> {
     onNewBlankStage: () => {
       cancelPendingAutosave();
       currentSavedEntryId = null;
-      verifiedLevelSnapshotJson = null;
+      clearCheck.endAttempt();
       activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
@@ -1626,7 +1652,7 @@ async function bootStudio(): Promise<void> {
         chrome.setPlaytestState(false);
         const remixed = createRemixCopy({ ...entry.level, creatorSeal: undefined });
         currentSavedEntryId = null;
-        verifiedLevelSnapshotJson = null;
+        clearCheck.endAttempt();
         store.setCreatorLocked(false);
         withSilentAutoAudio(() => {
           store.setLevel(remixed, { resetHistory: true, markDirty: true });
@@ -1734,6 +1760,7 @@ async function bootStudio(): Promise<void> {
     onReady: () => {
       chrome.set3dStatus('ready');
       sync3dSelectionGizmos();
+      sync3dGhostTrails(true);
     },
     onDirectEditHover: (hit) => {
       if (store.tool === 'place' || store.tool === 'paint') {
@@ -1948,8 +1975,10 @@ async function bootStudio(): Promise<void> {
       }
     },
     onPlaytestStopped: (ghost, cleared) => {
+      clearCheck.endAttempt();
       store.setGhostTrail(ghost);
       viewport3d.setDeathPins(store.deathHeatmap);
+      sync3dGhostTrails(true);
       chrome.setPlaytestState(false);
       syncStudioPresence(false);
       if (prePlaytestViewMode) {
@@ -1990,18 +2019,32 @@ async function bootStudio(): Promise<void> {
         }
         return;
       }
-      verifiedLevelSnapshotJson = JSON.stringify(store.level);
-      recordStudioVerified(store.level);
-      if (currentSavedEntryId) {
-        markStageVerified(currentSavedEntryId, true);
+      const cc = clearCheck.recordClear(timeSec);
+      if (cc.allCleared) {
+        recordStudioVerified(store.level);
+        if (currentSavedEntryId) {
+          markStageVerified(currentSavedEntryId, true);
+        }
+        const msg =
+          cc.totalCount > 1
+            ? `Course Clear-Check Sealed! (${cc.clearedCount}/${cc.totalCount}) · ${timeSec.toFixed(2)}s`
+            : `Course Cleared in ${timeSec.toFixed(2)}s! Coins ${coinsCollected}/${totalCoins} · Creator Verified`;
+        chrome.setSavedToast(msg, 'ok');
+      } else if (cc.counted && cc.nextPending) {
+        chrome.setSavedToast(
+          `Cleared ${cc.segmentLabel} (${cc.clearedCount}/${cc.totalCount}) - Beat ${cc.nextPending.label} to seal!`,
+          'ok',
+        );
+      } else {
+        chrome.setSavedToast(
+          `Cleared from cursor in ${timeSec.toFixed(2)}s (start from Spawn/CP to seal Clear-Check)`,
+          'warn',
+        );
       }
-      chrome.setSavedToast(
-        `Course Cleared in ${timeSec.toFixed(2)}s! Coins ${coinsCollected}/${totalCoins} · Creator Verified`,
-        'ok',
-      );
     },
     onNewBestClearGhost: (ghost) => {
       store.setBestClearGhost(ghost);
+      sync3dGhostTrails(true);
     },
     onPlayerDeath: (x, y, cause, tSec) => {
       store.recordDeathPoint({ x, y, cause, tSec });
@@ -2068,6 +2111,7 @@ async function bootStudio(): Promise<void> {
     if (!directDragMode) {
       sync3dSelectionGizmos();
     }
+    sync3dGhostTrails();
 
     if (s.levelVersion === lastLevelVersion && !suppressSealViewportSync) {
       return;
@@ -2084,6 +2128,7 @@ async function bootStudio(): Promise<void> {
 
     if (nextJson !== lastSyncedLevelJson) {
       lastSyncedLevelJson = nextJson;
+      clearCheck.syncLevel(s.level);
       const nextUndoLen = s.undoStack.length;
       const nextRedoLen = s.redoStack.length;
       const nextEntityCount = countLevelEntities(s.level);
@@ -2672,20 +2717,22 @@ async function bootStudio(): Promise<void> {
       if (!resolved) return false;
       cancelPendingAutosave();
       currentSavedEntryId = null;
-      verifiedLevelSnapshotJson = null;
+      clearCheck.endAttempt();
       activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
       withSilentAutoAudio(() => {
         store.setLevel(resolved, { resetHistory: true, markDirty: false });
       });
+      clearCheck.syncLevel(store.level, { forceReset: true });
+      sync3dGhostTrails(true);
       canvas2d.fitCourse();
       return true;
     },
     resetEmptyStage: (meta?: Partial<LevelData>) => {
       cancelPendingAutosave();
       currentSavedEntryId = null;
-      verifiedLevelSnapshotJson = null;
+      clearCheck.endAttempt();
       activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
@@ -2699,6 +2746,8 @@ async function bootStudio(): Promise<void> {
       withSilentAutoAudio(() => {
         store.setLevel(empty, { resetHistory: true, markDirty: false, label: 'Empty Stage' });
       });
+      clearCheck.syncLevel(store.level, { forceReset: true });
+      sync3dGhostTrails(true);
       canvas2d.fitCourse();
     },
     updateEntity: (ref: EntityRef, patch: Record<string, unknown>) =>
@@ -2797,8 +2846,10 @@ async function bootStudio(): Promise<void> {
         return structuredClone(store.level);
       }
       currentSavedEntryId = null;
-      verifiedLevelSnapshotJson = null;
+      clearCheck.endAttempt();
       const generated = withSilentAutoAudio(() => store.generateCourseFromRecipe(recipeId));
+      clearCheck.syncLevel(store.level, { forceReset: true });
+      sync3dGhostTrails(true);
       canvas2d.fitCourse();
       return structuredClone(generated);
     },

@@ -32,6 +32,7 @@ import {
 import type { PackRunnerSnapshot } from './packRunner';
 import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
+import type { ClearCheckStatus } from './clearCheck';
 import {
   ARCHITECTURAL_PREFABS,
   ENTITY_CATALOG,
@@ -150,6 +151,8 @@ export interface StudioHostActions {
   isMuted?: () => boolean;
   onEntityAudioCue?: (cue: 'place' | 'erase' | 'undo' | 'redo' | 'assist' | 'prefab') => void;
   isCurrentStageVerified?: () => boolean;
+  getClearCheckStatus?: () => ClearCheckStatus;
+  onStartClearCheckSegment?: (segmentId: string) => void;
   getActiveWorkshopFileId?: () => string | null;
   onPublishStageToWorkshop?: (opts: {
     description: string;

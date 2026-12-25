@@ -89,14 +89,42 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
       `;
 
   const bridge = getPlatformBridge();
-  const isVerified = actions.isCurrentStageVerified?.() ?? false;
+  const clearCheck = actions.getClearCheckStatus?.() ?? null;
+  const isVerified = clearCheck ? clearCheck.isVerified : (actions.isCurrentStageVerified?.() ?? false);
   const existingWsId = actions.getActiveWorkshopFileId?.() ?? null;
+  const clearCheckCardHtml = clearCheck
+    ? `
+        <div class="smw-clearcheck-card" data-testid="clearcheck-card">
+          <div class="smw-workshop-publish-head">
+            <span>Clear-Check Seal</span>
+            <span class="smw-badge ${clearCheck.isVerified ? 'is-verified' : 'is-pending'}" data-testid="clearcheck-badge">${
+              clearCheck.isVerified
+                ? `Verified Seal (${clearCheck.clearedCount}/${clearCheck.totalCount})`
+                : `Clear-Check ${clearCheck.clearedCount}/${clearCheck.totalCount}`
+            }</span>
+          </div>
+          <div class="smw-clearcheck-segs" data-testid="clearcheck-segments">
+            ${clearCheck.segments
+              .map((seg) => {
+                const label = seg.kind === 'start' ? 'Start' : `CP #${(seg.checkpointIndex ?? 0) + 1}`;
+                const timeTag = seg.bestTimeSec !== undefined ? ` ${seg.bestTimeSec.toFixed(1)}s` : '';
+                return `<button type="button" class="smw-btn smw-btn-xs smw-cc-seg ${seg.cleared ? 'is-cleared' : ''}" data-testid="cc-seg-${escapeModalHtml(seg.id)}" data-cc-seg="${escapeModalHtml(seg.id)}" ${isLocked ? 'disabled' : ''}>${seg.cleared ? '[OK]' : '[ ]'} ${escapeModalHtml(label)}${escapeModalHtml(timeTag)}</button>`;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+    : '';
+  const verifyBtnLabel =
+    clearCheck?.nextPending?.kind === 'checkpoint'
+      ? `Verify CP #${(clearCheck.nextPending.checkpointIndex ?? 0) + 1}`
+      : 'Verify from Start';
   const steamSocialHtml = bridge.isDesktop
     ? `
         <div class="smw-workshop-publish-card" data-testid="workshop-publish-card">
           <div class="smw-workshop-publish-head">
             <span>Steam Workshop Publish ${existingWsId ? `(Update #${escapeModalHtml(existingWsId)})` : ''}</span>
-            <span class="smw-badge">${isVerified ? 'Creator Verified' : 'Unverified'}</span>
+            <span class="smw-badge ${isVerified ? 'is-verified' : 'is-pending'}">${isVerified ? 'Creator Verified' : 'Unverified'}</span>
           </div>
           <div class="smw-field-row">
             <textarea rows="2" class="smw-textarea" placeholder="Workshop description..." data-testid="ws-publish-desc">${escapeModalHtml(store.level.description || '')}</textarea>
@@ -110,7 +138,7 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
             <button type="button" class="smw-btn smw-btn-sm smw-btn-cyan" data-testid="btn-ws-publish" ${!isVerified || isLocked ? 'disabled' : ''}>
               ${existingWsId ? 'Update on Workshop' : 'Publish to Workshop'}
             </button>
-            ${!isVerified && !isLocked ? '<button type="button" class="smw-btn smw-btn-sm smw-btn-amber" data-testid="btn-ws-verify-first">Playtest &amp; Verify</button>' : ''}
+            ${!isVerified && !isLocked ? `<button type="button" class="smw-btn smw-btn-sm smw-btn-amber" data-testid="btn-ws-verify-first">${escapeModalHtml(verifyBtnLabel)}</button>` : ''}
           </div>
           <div class="smw-workshop-progress hidden" data-testid="ws-publish-progress">
             <div class="smw-workshop-progress-bar" data-ws-progress-bar></div>
@@ -137,6 +165,7 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
           </div>
         </div>
 
+        ${clearCheckCardHtml}
         ${steamSocialHtml}
         ${privateSectionHtml}
         ${ownerExportHtml}
@@ -239,10 +268,28 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
     await actions.onExportShareCardPng?.({ use3dShot });
   });
 
+  if (clearCheck) {
+    for (const seg of clearCheck.segments) {
+      body.querySelector(`[data-testid="cc-seg-${seg.id}"]`)?.addEventListener('click', () => {
+        actions.onUiClick?.();
+        host.openModal(null);
+        if (actions.onStartClearCheckSegment) {
+          actions.onStartClearCheckSegment(seg.id);
+        } else {
+          actions.onStartPlaytest();
+        }
+      });
+    }
+  }
+
   body.querySelector('[data-testid="btn-ws-verify-first"]')?.addEventListener('click', () => {
     actions.onUiClick?.();
     host.openModal(null);
-    actions.onStartPlaytest();
+    if (clearCheck?.nextPending && actions.onStartClearCheckSegment) {
+      actions.onStartClearCheckSegment(clearCheck.nextPending.id);
+    } else {
+      actions.onStartPlaytest();
+    }
   });
 
   body.querySelector('[data-testid="btn-steam-invite-lobby"]')?.addEventListener('click', () => {

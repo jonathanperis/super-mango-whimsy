@@ -3944,6 +3944,40 @@ body,
   margin-top: 4px;
 }
 
+.smw-clearcheck-card {
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(15, 25, 42, 0.72);
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.smw-clearcheck-segs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.smw-cc-seg.is-cleared {
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.smw-badge.is-verified {
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.smw-badge.is-pending {
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.14);
+}
+
 .smw-steam-social-row {
   display: flex;
   flex-wrap: wrap;
