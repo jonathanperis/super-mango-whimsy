@@ -2677,16 +2677,17 @@ export class BlueprintCanvas {
       y = Math.min(maxSafeY, y + Math.sin(phase) * 18);
     }
 
-    // Beveled clay island bowl
+    // Beveled clay island bowl (biome- & material-aware for non-meadow worlds)
+    const bStyle = get2DBiomeVisualStyle(resolveLevelBiomeId(level), resolveLevelFluidKind(level));
     ctx.beginPath();
     ctx.moveTo(x + 2, y + 6);
     ctx.lineTo(x + w - 2, y + 6);
     ctx.lineTo(x + w - 6, y + h);
     ctx.quadraticCurveTo(x + w * 0.5, y + h + 3, x + 6, y + h);
     ctx.closePath();
-    ctx.fillStyle = mode === 'WONDER_WAVE' ? '#41618E' : mode === 'CRUMBLE' ? '#B97848' : '#A96B3D';
+    ctx.fillStyle = mode === 'WONDER_WAVE' ? '#41618E' : mode === 'CRUMBLE' ? '#B97848' : bStyle.bodyStops[1];
     ctx.fill();
-    ctx.strokeStyle = mode === 'WONDER_WAVE' ? '#3EF0FF' : '#5E3216';
+    ctx.strokeStyle = mode === 'WONDER_WAVE' ? '#3EF0FF' : bStyle.borderStroke;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
@@ -2699,9 +2700,9 @@ export class BlueprintCanvas {
           ? '#E5A952'
           : mode === 'RAIL'
             ? '#7DD3FC'
-            : '#68CC52';
+            : bStyle.capFill;
     ctx.fill();
-    ctx.strokeStyle = mode === 'WONDER_WAVE' ? '#12708A' : '#2E5924';
+    ctx.strokeStyle = mode === 'WONDER_WAVE' ? '#12708A' : bStyle.capEdge;
     ctx.lineWidth = 1.2;
     ctx.stroke();
 

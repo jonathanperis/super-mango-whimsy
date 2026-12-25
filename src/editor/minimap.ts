@@ -13,6 +13,8 @@ import {
   worldWidthPx,
 } from '../level/coordinates';
 import { isTerracePlatform } from '../physics/physicsWorld';
+import { resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
+import { get2DBiomeVisualStyle } from './canvas/biomeStyle';
 import { ENTITY_CATALOG, LIGHTING_MOOD_META, evalRailPositionPx } from './catalog';
 import { EditorStore, getEntityBoundsPx } from './state';
 
@@ -197,20 +199,23 @@ export class CourseMinimap {
       ctx.fillText(`S${i + 1}`, gx + 3, 10);
     }
 
-    // 3. Clay Floor & Waterfall Gaps
+    // 3. Biome- & Fluid-Aware Floor & Gaps
+    const biomeId = resolveLevelBiomeId(level);
+    const fluidKind = resolveLevelFluidKind(level);
+    const baseStyle = get2DBiomeVisualStyle(biomeId, fluidKind);
     const floorY = FLOOR_Y * sy;
     const floorH = Math.max(4, h - floorY);
-    ctx.fillStyle = '#9b5a34';
+    ctx.fillStyle = baseStyle.bodyStops[1];
     ctx.fillRect(0, floorY, w, floorH);
-    ctx.fillStyle = '#4ec446';
+    ctx.fillStyle = baseStyle.capFill;
     ctx.fillRect(0, floorY, w, Math.max(1.5, 4 * sy));
 
     for (const gx of level.floor_gaps || []) {
       const xPx = gx * sx;
       const gw = Math.max(3, FLOOR_GAP_W * sx);
-      ctx.fillStyle = '#18b8ff';
+      ctx.fillStyle = baseStyle.fluidStops[1];
       ctx.fillRect(xPx, floorY - 1, gw, floorH + 1);
-      ctx.fillStyle = 'rgba(230, 252, 255, 0.72)';
+      ctx.fillStyle = baseStyle.crestFill;
       ctx.fillRect(xPx + gw * 0.25, floorY, Math.max(1, gw * 0.5), floorH);
     }
 
@@ -218,20 +223,21 @@ export class CourseMinimap {
     for (let i = 0; i < (level.platforms || []).length; i++) {
       const p = level.platforms[i];
       const terrace = isTerracePlatform(p);
+      const pStyle = p.material ? get2DBiomeVisualStyle(biomeId, fluidKind, p.material) : baseStyle;
       const b = ENTITY_CATALOG[terrace ? 'platform_terrace' : 'platform_pillar'].getBoundsPx(p, level);
       const rx = b.x * sx;
       const ry = b.y * sy;
       const rw = Math.max(2, b.w * sx);
       const rh = Math.max(2, b.h * sy);
       if (terrace) {
-        ctx.fillStyle = '#c97644';
+        ctx.fillStyle = pStyle.bodyStops[0];
         ctx.fillRect(rx, ry, rw, rh);
-        ctx.fillStyle = '#5ad44a';
+        ctx.fillStyle = pStyle.capFill;
         ctx.fillRect(rx, ry, rw, Math.max(1.5, 4 * sy));
       } else {
-        ctx.fillStyle = 'rgba(214, 146, 92, 0.66)';
+        ctx.fillStyle = pStyle.bodyStops[1];
         ctx.fillRect(rx, ry, rw, rh);
-        ctx.strokeStyle = 'rgba(255, 224, 178, 0.5)';
+        ctx.strokeStyle = pStyle.capHi;
         ctx.lineWidth = 1;
         ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
       }
@@ -274,7 +280,7 @@ export class CourseMinimap {
             ? '#74b9ff'
             : mode === 'CRUMBLE'
               ? '#f39c12'
-              : '#e5a952';
+              : baseStyle.capFill;
       ctx.fillRect(b.x * sx, b.y * sy, Math.max(3, b.w * sx), Math.max(2, b.h * sy));
     }
 
