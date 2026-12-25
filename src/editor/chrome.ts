@@ -3247,10 +3247,14 @@ export class StudioChrome {
         </span>
         <span class="smw-outline-screen">S${item.screenIndex}</span>
       `;
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (ev) => {
         this._actions.onUiClick?.();
-        this._store.setSelection([item.ref]);
-        this._actions.onFocusEntity(item.ref);
+        if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
+          this._store.toggleSelection(item.ref);
+        } else {
+          this._store.setSelection([item.ref]);
+          this._actions.onFocusEntity(item.ref);
+        }
       });
       this._outlineListEl.appendChild(row);
     }
