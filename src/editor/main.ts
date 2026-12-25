@@ -78,6 +78,7 @@ import {
   type Rect2D,
 } from './catalog';
 import { build3dWireArcsForSelection } from './canvas/contraptions';
+import { build3dJumpEnvelopeArcsForSelection, isJumpArcAnchorKind } from './canvas/overlays';
 import {
   applyHandleDrag,
   applyInitialAutoConnect,
@@ -109,7 +110,11 @@ import {
 } from './chrome';
 import type { AppendSegmentResult, ComposerSegmentId, CourseRecipeId } from './composer';
 import { renderShareCardPngBlob } from './shareCard';
-import { ClearCheckTracker } from './clearCheck';
+import {
+  ClearCheckTracker,
+  computeClearCheckDigest,
+  isDigestPersistedVerified,
+} from './clearCheck';
 import { GamepadStudioController } from './gamepadStudio';
 import {
   EditorStore,
@@ -595,7 +600,7 @@ async function bootStudio(): Promise<void> {
   }
 
   let currentSavedEntryId: string | null = null;
-  const clearCheck = new ClearCheckTracker(store.level);
+  const clearCheck = new ClearCheckTracker(store.level, false, { persist: true });
   let lastGhostSyncKey = '';
   let suppress3dCameraSync = false;
   let suppressSealViewportSync = false;
@@ -739,7 +744,7 @@ async function bootStudio(): Promise<void> {
     document.title = `${store.level.name}${lockTag} — Super Mango Whimsy Studio`;
   };
 
-  let lastSyncedLevelJson = JSON.stringify(store.level);
+  let lastSyncedLevelJson = store.getSerializedLevel();
   let prevUndoLen = store.undoStack.length;
   let prevRedoLen = store.redoStack.length;
   let prevEntityCount = countLevelEntities(store.level);
@@ -753,7 +758,7 @@ async function bootStudio(): Promise<void> {
     } finally {
       suppressSealViewportSync = false;
     }
-    lastSyncedLevelJson = JSON.stringify(store.level);
+    lastSyncedLevelJson = store.getSerializedLevel();
     if (wasVerified) {
       clearCheck.syncLevel(store.level, { preverified: true });
     }
@@ -1081,11 +1086,21 @@ async function bootStudio(): Promise<void> {
   const isPackVerified = (pack: CoursePack): boolean => {
     if (verifiedPackSignatures.has(computePackVerifySignature(pack))) return true;
     const savedStages = listSavedStages();
-    const verifiedJsons = new Set(
-      savedStages.filter((e) => e.creatorVerified).map((e) => JSON.stringify(e.level)),
+    const verifiedDigests = new Set(
+      savedStages
+        .filter((e) => e.creatorVerified)
+        .map((e) => computeClearCheckDigest(e.level)),
     );
-    if (isCurrentLevelVerified()) verifiedJsons.add(JSON.stringify(store.level));
-    return pack.stages.length > 0 && pack.stages.every((st) => verifiedJsons.has(JSON.stringify(st)));
+    if (isCurrentLevelVerified()) {
+      verifiedDigests.add(computeClearCheckDigest(store.level));
+    }
+    return (
+      pack.stages.length > 0 &&
+      pack.stages.every(
+        (st) =>
+          verifiedDigests.has(computeClearCheckDigest(st)) || isDigestPersistedVerified(st),
+      )
+    );
   };
 
   let lastPausedPlayPos: { x: number; y: number } | null = null;
@@ -1727,6 +1742,7 @@ async function bootStudio(): Promise<void> {
     if (!viewport3d || viewport3d.isPlaying() || !viewport3d.isDirectEditEnabled() || store.selection.length === 0) {
       directActiveHandles = [];
       viewport3d?.setSelectionGizmo(null);
+      viewport3d?.setJumpEnvelopeArcs([], false);
       return;
     }
     const bounds = computeSelectionBoundsPx();
@@ -1742,6 +1758,13 @@ async function bootStudio(): Promise<void> {
     }
     directActiveHandles = handles;
     viewport3d.setSelectionGizmo(bounds, handles, hoveredHandle, build3dWireArcsForSelection(store.level, store.selection));
+    const showArcs =
+      store.layerVisible.physics_arcs ||
+      (store.selection.length === 1 && isJumpArcAnchorKind(store.selection[0].kind));
+    const jumpArcs = showArcs
+      ? build3dJumpEnvelopeArcsForSelection(store.level, store.selection, store.layerVisible)
+      : [];
+    viewport3d.setJumpEnvelopeArcs(jumpArcs, showArcs && jumpArcs.length > 0);
   };
 
   const sampleEyedropperAt = (ref: EntityRef | null): boolean => {
@@ -1783,7 +1806,7 @@ async function bootStudio(): Promise<void> {
       const entityHit = Boolean(canvas2d.hitTestAtWorld(hit.rawX, hit.rawY));
       return { hit: entityHit };
     },
-    onDirectEditDown: (hit, _shiftKey, altKey) => {
+    onDirectEditDown: (hit, shiftKey, altKey) => {
       if (store.isCreatorLocked) {
         chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
         return false;
@@ -1869,12 +1892,22 @@ async function bootStudio(): Promise<void> {
           }
         }
       }
-      // select entity (Alt+Drag quick-clones in place inside 1 atomic transaction)
+      // select entity (Shift+Click toggles multi-select; Alt+Drag quick-clones in place inside 1 atomic transaction)
       const target = canvas2d.hitTestAtWorld(hit.rawX, hit.rawY);
       if (target) {
-        store.setSelection([target]);
+        if (shiftKey) {
+          store.toggleSelection(target);
+          sync3dSelectionGizmos();
+          return false;
+        }
+        const alreadySelected = store.selection.some(
+          (r) => r.kind === target.kind && r.index === target.index,
+        );
+        if (!alreadySelected) {
+          store.setSelection([target]);
+        }
         store.beginTransaction();
-        if (altKey && !ENTITY_CATALOG[target.kind].singleton) {
+        if (altKey && store.selection.some((r) => !ENTITY_CATALOG[r.kind].singleton)) {
           store.duplicateSelection(0);
           chrome.setSavedToast('Alt+Drag Clone', 'ok');
         }
@@ -1883,8 +1916,10 @@ async function bootStudio(): Promise<void> {
         directDragMode = 'move';
         return true;
       }
-      store.clearSelection();
-      sync3dSelectionGizmos();
+      if (!shiftKey) {
+        store.clearSelection();
+        sync3dSelectionGizmos();
+      }
       return false;
     },
     onDirectEditDrag: (hit, _shiftKey, altKey) => {
@@ -1979,6 +2014,7 @@ async function bootStudio(): Promise<void> {
       store.setGhostTrail(ghost);
       viewport3d.setDeathPins(store.deathHeatmap);
       sync3dGhostTrails(true);
+      sync3dSelectionGizmos();
       chrome.setPlaytestState(false);
       syncStudioPresence(false);
       if (prePlaytestViewMode) {
@@ -2117,7 +2153,7 @@ async function bootStudio(): Promise<void> {
       return;
     }
     lastLevelVersion = s.levelVersion;
-    const nextJson = JSON.stringify(s.level);
+    const nextJson = s.getSerializedLevel();
     if (suppressSealViewportSync) {
       lastSyncedLevelJson = nextJson;
       prevUndoLen = s.undoStack.length;

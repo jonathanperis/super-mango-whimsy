@@ -30,6 +30,7 @@ import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
 import { createBlankLevel } from '../level/codec';
 import { FLOOR_Y, GAME_W, TILE_SIZE, effectiveSpawn, worldWidthPx } from '../level/coordinates';
 import { type SignalArc3DDescriptor } from './canvas/contraptions';
+import { type JumpArc3DDescriptor } from './canvas/overlays';
 import { PhysicsDebugOverlay } from './physicsDebugOverlay';
 import {
   Viewport3DGizmoManager,
@@ -246,6 +247,8 @@ export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignature
     secret_stashes: level.secret_stashes ?? [],
     keys: level.keys ?? [],
     p_switches: level.p_switches ?? [],
+    sensors: level.sensors ?? [],
+    float_platforms: level.float_platforms,
     checkpoints: level.checkpoints,
     spiders: level.spiders,
     jumping_spiders: level.jumping_spiders,
@@ -280,11 +283,9 @@ export function computeLevelSyncSignatures(level: LevelData): LevelSyncSignature
     screen_count: level.screen_count,
     floor_gaps: level.floor_gaps,
     platforms: level.platforms,
-    float_platforms: level.float_platforms,
     bridges: level.bridges,
     rails: level.rails,
     tracks: level.tracks ?? [],
-    sensors: level.sensors ?? [],
     zones: level.zones ?? [],
     vines: level.vines,
     ropes: level.ropes,
@@ -454,10 +455,11 @@ export class StudioViewport3D {
   private _builtWorldKey = '';
   private _builtSigs: LevelSyncSignatures | null = null;
   private _queuedLevel: LevelData | null = null;
+  private _queuedSigs: LevelSyncSignatures | null = null;
   private _syncTimer: ReturnType<typeof setTimeout> | null = null;
   private _rebuildSeq = 0;
   private _rebuildInFlight: Promise<void> | null = null;
-  private _pendingRebuildAfterCurrent: { level: LevelData; seq: number } | null = null;
+  private _pendingRebuildAfterCurrent: { level: LevelData; seq: number; sigs?: LevelSyncSignatures } | null = null;
   private _rebuildCount = 0;
   private _entityRebuildCount = 0;
   private _rebuildingScene = false;
@@ -799,6 +801,11 @@ export class StudioViewport3D {
     visible: boolean,
   ): void {
     this._gizmos?.setGhostTrails(latest, bestClear, visible);
+    this._markPreviewDirty();
+  }
+
+  setJumpEnvelopeArcs(arcs: readonly JumpArc3DDescriptor[], visible: boolean): void {
+    this._gizmos?.setJumpEnvelopeArcs(arcs, visible && this._directEditEnabled && !this._isPlaying);
     this._markPreviewDirty();
   }
 
@@ -1304,6 +1311,7 @@ export class StudioViewport3D {
       // Use any fresher queued level that arrived while preloading
       const buildSource = structuredClone(this._queuedLevel ?? initLevel);
       this._queuedLevel = null;
+      this._queuedSigs = null;
       if (this._syncTimer !== null) {
         clearTimeout(this._syncTimer);
         this._syncTimer = null;
@@ -1339,10 +1347,12 @@ export class StudioViewport3D {
       this._callbacks.onReady?.();
 
       if (this._queuedLevel && !this._isPlaying && !this._isContextLost()) {
-        if (this._computeWorldSignature(this._queuedLevel) !== this._builtWorldKey) {
-          this._scheduleRebuild(this._queuedLevel, ++this._rebuildSeq);
+        const queuedSigs = this._queuedSigs ?? computeLevelSyncSignatures(this._queuedLevel);
+        if (this._formatWorldKey(queuedSigs) !== this._builtWorldKey) {
+          this._scheduleRebuild(this._queuedLevel, ++this._rebuildSeq, queuedSigs);
         } else {
           this._queuedLevel = null;
+          this._queuedSigs = null;
         }
       }
 
@@ -1889,7 +1899,11 @@ export class StudioViewport3D {
     this._player?.markPersistentResourcesDirty?.(markTree);
   }
 
-  private async _buildWorldAndEntities(rawLevel: LevelData, seq?: number): Promise<void> {
+  private async _buildWorldAndEntities(
+    rawLevel: LevelData,
+    seq?: number,
+    precomputedSigs?: LevelSyncSignatures,
+  ): Promise<void> {
     const diorama = this._diorama;
     const entities = this._entities;
     const player = this._player;
@@ -1946,8 +1960,8 @@ export class StudioViewport3D {
       this._world = nextWorld;
       this._currentLevel = nextLevel;
       this._audio?.setBiome?.(resolveLevelBiomeId(nextLevel));
-      this._builtSigs = computeLevelSyncSignatures(rawLevel);
-      this._builtWorldKey = this._computeWorldSignature(rawLevel);
+      this._builtSigs = precomputedSigs ?? computeLevelSyncSignatures(rawLevel);
+      this._builtWorldKey = this._formatWorldKey(this._builtSigs);
       this._activeStageKey = computeStageBestClearKey(rawLevel);
       this._rebuildCount += 1;
 
@@ -2187,6 +2201,7 @@ export class StudioViewport3D {
 
         const levelToRebuild = structuredClone(this._queuedLevel ?? this._currentLevel);
         this._queuedLevel = null;
+        this._queuedSigs = null;
         this._rebuildingScene = true;
         try {
           await this._buildWorldAndEntities(levelToRebuild, ++this._rebuildSeq);
@@ -2222,10 +2237,12 @@ export class StudioViewport3D {
         }
         this._callbacks.onToast?.('3D graphics restored!', 'ok');
         if (this._queuedLevel && !this._isPlaying && !this._isContextLost()) {
-          if (this._computeWorldSignature(this._queuedLevel) !== this._builtWorldKey) {
-            this._scheduleRebuild(this._queuedLevel, ++this._rebuildSeq);
+          const queuedSigs = this._queuedSigs ?? computeLevelSyncSignatures(this._queuedLevel);
+          if (this._formatWorldKey(queuedSigs) !== this._builtWorldKey) {
+            this._scheduleRebuild(this._queuedLevel, ++this._rebuildSeq, queuedSigs);
           } else {
             this._queuedLevel = null;
+            this._queuedSigs = null;
           }
         }
         this._ensureRafLoop();
@@ -2248,25 +2265,31 @@ export class StudioViewport3D {
     return tracked;
   }
 
-  private _computeWorldSignature(level: LevelData): string {
-    const s = computeLevelSyncSignatures(level);
+  private _formatWorldKey(s: LevelSyncSignatures): string {
     return `${s.terrainSig}|${s.entitySig}|${s.uniformSig}`;
   }
 
-  private _applyUniformSync(level: LevelData): void {
+  private _computeWorldSignature(level: LevelData): string {
+    return this._formatWorldKey(computeLevelSyncSignatures(level));
+  }
+
+  private _applyUniformSync(level: LevelData, precomputedSigs?: LevelSyncSignatures): void {
     const diorama = this._diorama;
     const preset: LightingPreset = level.defaultLighting ?? 'sunny';
     this._lightingPreset = preset;
     diorama?.setLightingPreset(preset);
     const biomeStrata = getBiomeTheme(resolveLevelBiomeId(level)).strata;
     diorama?.applyAtmosphereOverrides?.(level.atmosphere, biomeStrata);
+    const nextUniformSig = (precomputedSigs ?? computeLevelSyncSignatures(level)).uniformSig;
     if (this._builtSigs) {
       this._builtSigs = {
         ...this._builtSigs,
-        uniformSig: computeLevelSyncSignatures(level).uniformSig,
+        uniformSig: nextUniformSig,
       };
+      this._builtWorldKey = this._formatWorldKey(this._builtSigs);
+    } else {
+      this._builtWorldKey = this._computeWorldSignature(level);
     }
-    this._builtWorldKey = this._computeWorldSignature(level);
     this._currentLevel = {
       ...this._currentLevel,
       defaultLighting: level.defaultLighting,
@@ -2275,7 +2298,11 @@ export class StudioViewport3D {
     this._markPreviewDirty();
   }
 
-  private async _rebuildEntitiesOnly(rawLevel: LevelData, seq?: number): Promise<void> {
+  private async _rebuildEntitiesOnly(
+    rawLevel: LevelData,
+    seq?: number,
+    precomputedSigs?: LevelSyncSignatures,
+  ): Promise<void> {
     const diorama = this._diorama;
     const entities = this._entities;
     const player = this._player;
@@ -2305,8 +2332,8 @@ export class StudioViewport3D {
     this._disablePointLights();
     player.configureLevel(nextLevel);
     this._currentLevel = nextLevel;
-    this._builtSigs = computeLevelSyncSignatures(rawLevel);
-    this._builtWorldKey = this._computeWorldSignature(rawLevel);
+    this._builtSigs = precomputedSigs ?? computeLevelSyncSignatures(rawLevel);
+    this._builtWorldKey = this._formatWorldKey(this._builtSigs);
     this._activeStageKey = computeStageBestClearKey(rawLevel);
     this._entityRebuildCount += 1;
     this._cameraRig?.setWorldBounds(worldWidthPx(nextLevel), nextLevel.last_star ?? null, nextLevel.physics);
@@ -2327,6 +2354,7 @@ export class StudioViewport3D {
     if (this._disposed) return;
     const snapshot = structuredClone(level);
     this._queuedLevel = snapshot;
+    this._queuedSigs = null;
     this._activeStageKey = computeStageBestClearKey(snapshot);
 
     if (!this._isReady || this._isPlaying || this._isContextLost()) {
@@ -2337,8 +2365,10 @@ export class StudioViewport3D {
       return;
     }
 
+    const nextSigs = computeLevelSyncSignatures(snapshot);
+    this._queuedSigs = nextSigs;
+
     if (!this._rebuildInFlight && this._builtSigs) {
-      const nextSigs = computeLevelSyncSignatures(snapshot);
       const tier = classifySyncTier(this._builtSigs, nextSigs);
       if (tier === 'none') {
         if (this._syncTimer !== null) {
@@ -2353,7 +2383,7 @@ export class StudioViewport3D {
           clearTimeout(this._syncTimer);
           this._syncTimer = null;
         }
-        this._applyUniformSync(snapshot);
+        this._applyUniformSync(snapshot, nextSigs);
         return;
       }
     }
@@ -2371,44 +2401,55 @@ export class StudioViewport3D {
       this._syncTimer = null;
       const latest = this._queuedLevel;
       if (!latest || this._disposed || this._isPlaying || this._isContextLost()) return;
-      const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(latest));
+      const latestSigs = this._queuedSigs ?? computeLevelSyncSignatures(latest);
+      const tier = classifySyncTier(this._builtSigs, latestSigs);
       if (tier === 'none') {
         this._cameraRig?.setWorldBounds(worldWidthPx(latest), latest.last_star ?? null, latest.physics);
         return;
       }
       if (tier === 'uniform') {
-        this._applyUniformSync(latest);
+        this._applyUniformSync(latest, latestSigs);
         return;
       }
-      this._scheduleRebuild(latest, targetSeq);
+      this._scheduleRebuild(latest, targetSeq, latestSigs);
     }, SYNC_DEBOUNCE_MS);
   }
 
-  private _scheduleRebuild(level: LevelData, seq: number): void {
+  private _scheduleRebuild(
+    level: LevelData,
+    seq: number,
+    precomputedSigs?: LevelSyncSignatures,
+  ): void {
     if (this._disposed || this._isContextLost()) return;
     if (this._rebuildInFlight) {
-      this._pendingRebuildAfterCurrent = { level, seq };
+      this._pendingRebuildAfterCurrent = { level, seq, sigs: precomputedSigs };
       return;
     }
     const run = async () => {
       this._rebuildingScene = true;
-      const initialTier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(level));
+      const initialSigs = precomputedSigs ?? computeLevelSyncSignatures(level);
+      const initialTier = classifySyncTier(this._builtSigs, initialSigs);
       if (this._isReady && initialTier === 'terrain') {
         this._setStatus('loading', 'Building 3D...');
       }
       try {
-        let nextJob: { level: LevelData; seq: number } | null = { level, seq };
+        let nextJob: { level: LevelData; seq: number; sigs?: LevelSyncSignatures } | null = {
+          level,
+          seq,
+          sigs: initialSigs,
+        };
         while (nextJob && !this._disposed && !this._isContextLost()) {
           const job = nextJob;
           this._pendingRebuildAfterCurrent = null;
           if (job.seq === this._rebuildSeq) {
-            const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(job.level));
+            const jobSigs = job.sigs ?? computeLevelSyncSignatures(job.level);
+            const tier = classifySyncTier(this._builtSigs, jobSigs);
             if (tier === 'uniform') {
-              this._applyUniformSync(job.level);
+              this._applyUniformSync(job.level, jobSigs);
             } else if (tier === 'entities') {
-              await this._rebuildEntitiesOnly(job.level, job.seq);
+              await this._rebuildEntitiesOnly(job.level, job.seq, jobSigs);
             } else if (tier === 'terrain') {
-              await this._buildWorldAndEntities(job.level, job.seq);
+              await this._buildWorldAndEntities(job.level, job.seq, jobSigs);
             }
           }
           nextJob = this._pendingRebuildAfterCurrent;
@@ -2439,6 +2480,7 @@ export class StudioViewport3D {
       this._syncTimer = null;
     }
     this._queuedLevel = null;
+    this._queuedSigs = null;
     if (this._restoreInFlight) {
       await this._restoreInFlight;
     }
@@ -2447,9 +2489,10 @@ export class StudioViewport3D {
       await this._rebuildInFlight;
     }
     if (this._disposed || this._isContextLost()) return;
-    const tier = classifySyncTier(this._builtSigs, computeLevelSyncSignatures(level));
+    const latestSigs = computeLevelSyncSignatures(level);
+    const tier = classifySyncTier(this._builtSigs, latestSigs);
     if (tier === 'uniform') {
-      this._applyUniformSync(level);
+      this._applyUniformSync(level, latestSigs);
       return;
     }
     if (tier !== 'none') {
@@ -2460,9 +2503,9 @@ export class StudioViewport3D {
       }
       try {
         if (tier === 'entities') {
-          await this._rebuildEntitiesOnly(level, seq);
+          await this._rebuildEntitiesOnly(level, seq, latestSigs);
         } else {
-          await this._buildWorldAndEntities(level, seq);
+          await this._buildWorldAndEntities(level, seq, latestSigs);
         }
       } finally {
         this._rebuildingScene = false;
@@ -2741,6 +2784,7 @@ export class StudioViewport3D {
     this._gizmos?.setBrushGhost(null);
     this._gizmos?.setSignalArcs([]);
     this._gizmos?.setGhostTrails([], [], false);
+    this._gizmos?.setJumpEnvelopeArcs([], false);
     this._updateReticleVisual(null);
     this._canvas.style.cursor = 'default';
     this._resetPlaytestRuntimeState(true);
@@ -2921,13 +2965,12 @@ export class StudioViewport3D {
     this._callbacks.onPlaytestStopped?.(ghostCopy, wasCleared);
 
     // If edits arrived during playtest, rebuild cleanly once context is available
-    if (
-      !contextLost &&
-      this._queuedLevel &&
-      this._computeWorldSignature(this._queuedLevel) !== this._builtWorldKey
-    ) {
-      const seq = ++this._rebuildSeq;
-      this._scheduleRebuild(this._queuedLevel, seq);
+    if (!contextLost && this._queuedLevel) {
+      const queuedSigs = this._queuedSigs ?? computeLevelSyncSignatures(this._queuedLevel);
+      if (this._formatWorldKey(queuedSigs) !== this._builtWorldKey) {
+        const seq = ++this._rebuildSeq;
+        this._scheduleRebuild(this._queuedLevel, seq, queuedSigs);
+      }
     }
 
     return ghostCopy;
@@ -3372,6 +3415,7 @@ export class StudioViewport3D {
     this._restoreToken += 1;
     this._rebuildSeq += 1;
     this._queuedLevel = null;
+    this._queuedSigs = null;
     this._pendingRebuildAfterCurrent = null;
     this._pendingDioramaRestore = false;
     if (this._syncTimer !== null) {

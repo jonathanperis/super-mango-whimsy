@@ -8,6 +8,112 @@
  */
 import { FLOOR_Y } from '../level/coordinates';
 import type { LevelData } from '../level/types';
+import { getPlatformBridge } from '../platform/bridge';
+
+export const CLEARCHECK_STORAGE_KEY = 'smw_clearcheck_progress_v1';
+const MAX_PERSISTED_DIGESTS = 64;
+
+export interface PersistedClearCheckEntry {
+  digest: string;
+  clearedIds: string[];
+  bestTimes: Record<string, number>;
+  totalCount: number;
+  verified: boolean;
+  updatedAt: number;
+}
+
+interface PersistedClearCheckStore {
+  version: 1;
+  entries: Record<string, PersistedClearCheckEntry>;
+}
+
+function readPersistedStore(): PersistedClearCheckStore {
+  try {
+    const raw = getPlatformBridge().readStorageSync(CLEARCHECK_STORAGE_KEY);
+    if (!raw) return { version: 1, entries: {} };
+    const parsed = JSON.parse(raw) as Partial<PersistedClearCheckStore>;
+    if (!parsed || parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object') {
+      return { version: 1, entries: {} };
+    }
+    return { version: 1, entries: { ...parsed.entries } };
+  } catch {
+    return { version: 1, entries: {} };
+  }
+}
+
+function writePersistedStore(store: PersistedClearCheckStore): void {
+  try {
+    const entries = Object.values(store.entries);
+    if (entries.length > MAX_PERSISTED_DIGESTS) {
+      entries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const trimmed: Record<string, PersistedClearCheckEntry> = {};
+      for (let i = 0; i < MAX_PERSISTED_DIGESTS; i++) {
+        trimmed[entries[i].digest] = entries[i];
+      }
+      store = { version: 1, entries: trimmed };
+    }
+    getPlatformBridge().writeStorageSync(CLEARCHECK_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Storage unavailable or quota exceeded — ignore safely
+  }
+}
+
+export function loadPersistedClearCheck(digest: string): PersistedClearCheckEntry | null {
+  if (!digest) return null;
+  const store = readPersistedStore();
+  const entry = store.entries[digest];
+  if (!entry || entry.digest !== digest || !Array.isArray(entry.clearedIds)) return null;
+  const bestTimes: Record<string, number> = {};
+  if (entry.bestTimes && typeof entry.bestTimes === 'object') {
+    for (const [k, v] of Object.entries(entry.bestTimes)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) bestTimes[k] = v;
+    }
+  }
+  return {
+    digest: entry.digest,
+    clearedIds: entry.clearedIds.filter((id): id is string => typeof id === 'string'),
+    bestTimes,
+    totalCount: Number.isFinite(entry.totalCount) ? Number(entry.totalCount) : 0,
+    verified: Boolean(entry.verified),
+    updatedAt: Number.isFinite(entry.updatedAt) ? Number(entry.updatedAt) : 0,
+  };
+}
+
+export function savePersistedClearCheck(status: ClearCheckStatus): void {
+  if (!status.digest) return;
+  const clearedIds: string[] = [];
+  const bestTimes: Record<string, number> = {};
+  for (const seg of status.segments) {
+    if (seg.cleared) clearedIds.push(seg.id);
+    if (typeof seg.bestTimeSec === 'number' && Number.isFinite(seg.bestTimeSec) && seg.bestTimeSec >= 0) {
+      bestTimes[seg.id] = seg.bestTimeSec;
+    }
+  }
+  const store = readPersistedStore();
+  store.entries[status.digest] = {
+    digest: status.digest,
+    clearedIds,
+    bestTimes,
+    totalCount: status.totalCount,
+    verified: status.isVerified,
+    updatedAt: Date.now(),
+  };
+  writePersistedStore(store);
+}
+
+export function isDigestPersistedVerified(level: LevelData): boolean {
+  const digest = computeClearCheckDigest(level);
+  const entry = loadPersistedClearCheck(digest);
+  return Boolean(entry?.verified);
+}
+
+export function clearPersistedClearCheckForTest(): void {
+  try {
+    getPlatformBridge().removeStorageSync(CLEARCHECK_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export interface ClearCheckSegment {
   id: string;
@@ -161,29 +267,62 @@ function buildSegmentsForLevel(level: LevelData, preverified: boolean): ClearChe
   return segs;
 }
 
+function hydrateSegmentsFromEntry(
+  segments: ClearCheckSegment[],
+  entry: PersistedClearCheckEntry | null,
+): void {
+  if (!entry) return;
+  const clearedSet = new Set(entry.clearedIds);
+  for (const seg of segments) {
+    if (clearedSet.has(seg.id)) seg.cleared = true;
+    const bt = entry.bestTimes[seg.id];
+    if (typeof bt === 'number' && Number.isFinite(bt) && bt >= 0) {
+      seg.bestTimeSec = bt;
+    }
+  }
+}
+
 export class ClearCheckTracker {
   private _digest = '';
   private _segments: ClearCheckSegment[] = [];
   private _activeSegmentId: string | null = null;
+  private readonly _persist: boolean;
 
-  constructor(initialLevel: LevelData, preverified = false) {
+  constructor(initialLevel: LevelData, preverified = false, opts?: { persist?: boolean }) {
+    this._persist = Boolean(opts?.persist);
     this._digest = computeClearCheckDigest(initialLevel);
     this._segments = buildSegmentsForLevel(initialLevel, preverified);
+    if (this._persist && !preverified) {
+      hydrateSegmentsFromEntry(this._segments, loadPersistedClearCheck(this._digest));
+    }
   }
 
   /**
    * Synchronize tracker against `level`.
    * Returns `true` if the structural digest changed and prior clears were invalidated.
    */
-  syncLevel(level: LevelData, opts?: { preverified?: boolean; forceReset?: boolean }): boolean {
+  syncLevel(
+    level: LevelData,
+    opts?: { preverified?: boolean; forceReset?: boolean; ignorePersisted?: boolean },
+  ): boolean {
     const nextDigest = computeClearCheckDigest(level);
     const digestChanged = nextDigest !== this._digest;
+    if (opts?.preverified === true) {
+      this._digest = nextDigest;
+      this._activeSegmentId = null;
+      this._segments = buildSegmentsForLevel(level, true);
+      if (this._persist) savePersistedClearCheck(this.getStatus());
+      return digestChanged;
+    }
     if (!digestChanged && !opts?.forceReset && opts?.preverified === undefined) {
       return false;
     }
     this._digest = nextDigest;
     this._activeSegmentId = null;
-    this._segments = buildSegmentsForLevel(level, Boolean(opts?.preverified));
+    this._segments = buildSegmentsForLevel(level, false);
+    if (this._persist && opts?.ignorePersisted !== true) {
+      hydrateSegmentsFromEntry(this._segments, loadPersistedClearCheck(nextDigest));
+    }
     return digestChanged;
   }
 
@@ -235,6 +374,9 @@ export class ClearCheckTracker {
       }
     }
     const status = this.getStatus();
+    if (counted && this._persist) {
+      savePersistedClearCheck(status);
+    }
     return {
       counted,
       allCleared: status.isVerified,

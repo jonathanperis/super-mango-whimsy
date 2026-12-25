@@ -8,6 +8,7 @@ import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, wx, wy } from '../level/coordinates
 import type { Rect2D } from './catalog';
 import type { SignalArc3DDescriptor } from './canvas/contraptions';
 import type { HandleDescriptor, HandleKind } from './canvas/hitTest';
+import type { JumpArc3DDescriptor } from './canvas/overlays';
 import type { GhostPoint } from './state';
 
 export interface DirectEditHit {
@@ -27,6 +28,8 @@ const MAX_GIZMO_HANDLES = 8;
 const MAX_GHOST_SEGS = 220;
 const MAX_GHOST_DOTS = 40;
 const MAX_BEST_GHOST_SEGS = 160;
+const MAX_JUMP_ARC_SEGS = 180;
+const MAX_JUMP_ARC_DOTS = 24;
 
 function downsampleGhostPoints(
   points: readonly GhostPoint[],
@@ -291,6 +294,12 @@ export class Viewport3DGizmoManager {
   private readonly _ghostWonderMat: THREE.MeshBasicMaterial;
   private readonly _ghostBestMat: THREE.MeshBasicMaterial;
   private readonly _ghostApexMat: THREE.MeshBasicMaterial;
+  private readonly _jumpArcGroup: THREE.Group;
+  private readonly _jumpArcSegMeshes: THREE.Mesh[] = [];
+  private readonly _jumpArcDotMeshes: THREE.Mesh[] = [];
+  private readonly _jumpWalkMat: THREE.MeshBasicMaterial;
+  private readonly _jumpSprintMat: THREE.MeshBasicMaterial;
+  private readonly _jumpBounceMat: THREE.MeshBasicMaterial;
 
   private _lastHit: DirectEditHit | null = null;
   private _lastSelectionBounds: Rect2D | null = null;
@@ -298,6 +307,7 @@ export class Viewport3DGizmoManager {
   private _activeHandleCount = 0;
   private _activeGhostSegCount = 0;
   private _activeBestGhostSegCount = 0;
+  private _activeJumpArcSegCount = 0;
   private _disposed = false;
 
   constructor(scene: THREE.Scene) {
@@ -433,6 +443,15 @@ export class Viewport3DGizmoManager {
     this._ghostTrailGroup.renderOrder = 21;
     this._ghostTrailGroup.visible = false;
 
+    // 6. Live 3D Jump-Envelope Arcs (reuses _unitPlaneGeo & _dotGeo, shared MeshBasicMaterial, 0 extra WebGLPrograms)
+    this._jumpWalkMat = mkGhostMat(0x38bdf8, 0.88);
+    this._jumpSprintMat = mkGhostMat(0xfbbf24, 0.90);
+    this._jumpBounceMat = mkGhostMat(0x34d399, 0.90);
+    this._jumpArcGroup = new THREE.Group();
+    this._jumpArcGroup.name = 'studio-jump-envelope-arcs';
+    this._jumpArcGroup.renderOrder = 22;
+    this._jumpArcGroup.visible = false;
+
     this.root.add(
       this._reticleGroup,
       this._selectionRig.group,
@@ -441,6 +460,7 @@ export class Viewport3DGizmoManager {
       this._deathPinGroup,
       this._bestGhostGroup,
       this._ghostTrailGroup,
+      this._jumpArcGroup,
     );
     scene.add(this.root);
   }
@@ -724,6 +744,101 @@ export class Viewport3DGizmoManager {
     this._activeGhostSegCount = segUsed;
   }
 
+  setJumpEnvelopeArcs(arcs: readonly JumpArc3DDescriptor[], visible: boolean): void {
+    if (this._disposed) return;
+    if (!visible || arcs.length === 0) {
+      this._jumpArcGroup.visible = false;
+      this._activeJumpArcSegCount = 0;
+      for (let i = 0; i < this._jumpArcSegMeshes.length; i++) {
+        this._jumpArcSegMeshes[i].visible = false;
+      }
+      for (let i = 0; i < this._jumpArcDotMeshes.length; i++) {
+        this._jumpArcDotMeshes[i].visible = false;
+      }
+      return;
+    }
+
+    this._jumpArcGroup.visible = true;
+    let segUsed = 0;
+    let dotUsed = 0;
+
+    const placeDot = (pt: { x: number; y: number }, scale: number, mat: THREE.MeshBasicMaterial) => {
+      if (dotUsed >= MAX_JUMP_ARC_DOTS) return;
+      let dot = this._jumpArcDotMeshes[dotUsed];
+      if (!dot) {
+        dot = new THREE.Mesh(this._dotGeo, mat);
+        dot.frustumCulled = false;
+        dot.renderOrder = 23;
+        this._jumpArcDotMeshes.push(dot);
+        this._jumpArcGroup.add(dot);
+      }
+      dot.material = mat;
+      dot.visible = true;
+      dot.position.set(wx(pt.x), wy(pt.y), 0.132);
+      dot.scale.set(scale, scale, 1);
+      dotUsed++;
+    };
+
+    for (let a = 0; a < arcs.length && segUsed < MAX_JUMP_ARC_SEGS; a++) {
+      const arc = arcs[a];
+      const pts = arc.points;
+      if (pts.length < 2) continue;
+      const mat =
+        arc.kind === 'sprint'
+          ? this._jumpSprintMat
+          : arc.kind === 'bounce'
+            ? this._jumpBounceMat
+            : this._jumpWalkMat;
+      const isDashed = arc.kind === 'sprint';
+      const step = Math.max(1, Math.floor(pts.length / 26));
+      let segIdx = 0;
+      for (let i = 0; i < pts.length - 1 && segUsed < MAX_JUMP_ARC_SEGS; i += step) {
+        const j = Math.min(pts.length - 1, i + step);
+        if (isDashed && segIdx % 3 === 2) {
+          segIdx++;
+          continue;
+        }
+        segIdx++;
+        const x0 = wx(pts[i].x);
+        const y0 = wy(pts[i].y);
+        const x1 = wx(pts[j].x);
+        const y1 = wy(pts[j].y);
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        let mesh = this._jumpArcSegMeshes[segUsed];
+        if (!mesh) {
+          mesh = new THREE.Mesh(this._unitPlaneGeo, mat);
+          mesh.frustumCulled = false;
+          mesh.renderOrder = 22;
+          this._jumpArcSegMeshes.push(mesh);
+          this._jumpArcGroup.add(mesh);
+        }
+        mesh.material = mat;
+        mesh.visible = true;
+        mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.128);
+        mesh.scale.set(len + 0.015, 0.048, 1);
+        mesh.rotation.z = Math.atan2(dy, dx);
+        segUsed++;
+      }
+      placeDot(arc.apex, 1.05, mat);
+      placeDot(arc.landing, 1.35, mat);
+    }
+
+    for (let i = segUsed; i < this._jumpArcSegMeshes.length; i++) {
+      this._jumpArcSegMeshes[i].visible = false;
+    }
+    for (let i = dotUsed; i < this._jumpArcDotMeshes.length; i++) {
+      this._jumpArcDotMeshes[i].visible = false;
+    }
+    this._activeJumpArcSegCount = segUsed;
+  }
+
+  getJumpArcSegCount(): number {
+    return this._activeJumpArcSegCount;
+  }
+
   getLastHit(): { x: number; y: number } | null {
     return this._lastHit ? { x: this._lastHit.x, y: this._lastHit.y } : null;
   }
@@ -766,6 +881,9 @@ export class Viewport3DGizmoManager {
     mats.add(this._ghostWonderMat);
     mats.add(this._ghostBestMat);
     mats.add(this._ghostApexMat);
+    mats.add(this._jumpWalkMat);
+    mats.add(this._jumpSprintMat);
+    mats.add(this._jumpBounceMat);
     for (let i = 0; i < this._signalArcMatPool.length; i++) {
       mats.add(this._signalArcMatPool[i]);
     }
@@ -788,6 +906,9 @@ export class Viewport3DGizmoManager {
     this._ghostWonderMat.dispose();
     this._ghostBestMat.dispose();
     this._ghostApexMat.dispose();
+    this._jumpWalkMat.dispose();
+    this._jumpSprintMat.dispose();
+    this._jumpBounceMat.dispose();
     this._selectionRig.fillMat.dispose();
     this._selectionRig.borderMat.dispose();
     this._ghostRig.fillMat.dispose();

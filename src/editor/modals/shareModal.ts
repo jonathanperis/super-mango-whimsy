@@ -157,7 +157,10 @@ export async function renderShareModal(host: StudioModalHost): Promise<void> {
       <div class="smw-share-left">
         <div class="smw-share-public-card">
           <div class="smw-field-row">
-            <label class="smw-field-label">Public Play Link (Everyone Can Play · Read-Only)</label>
+            <div class="smw-workshop-publish-head">
+              <label class="smw-field-label">Public Play Link (Everyone Can Play · Read-Only)</label>
+              <span class="smw-badge ${isVerified ? 'is-verified' : 'is-pending'}" data-testid="web-share-verify-badge">${isVerified ? 'Verified Seal' : 'Unverified Draft'}</span>
+            </div>
             <div class="smw-copy-row">
               <input type="text" readonly class="smw-input" data-testid="share-play-url" value="Generating compressed link..." />
               <button type="button" class="smw-btn smw-btn-sm smw-btn-emerald" data-testid="btn-copy-play-link">Copy</button>

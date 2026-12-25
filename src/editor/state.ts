@@ -183,10 +183,17 @@ export interface CameraBookmark {
   label: string;
 }
 
+interface SelectionSnapshotItem {
+  kind: EntityKind;
+  index: number;
+  uid?: string;
+}
+
 interface InternalHistoryMeta {
   label: string;
   timestampMs: number;
   entityCount: number;
+  selection?: SelectionSnapshotItem[];
 }
 
 const VALID_BOOKMARK_SLOTS = new Set<number>([1, 2, 3, 4, 5]);
@@ -1423,6 +1430,10 @@ export class EditorStore {
     }
   }
 
+  public getSerializedLevel(): string {
+    return this._getSerializedLevel();
+  }
+
   private _getSerializedLevel(): string {
     if (this._cachedLevelJson !== null && this._cachedLevelVersion === this.levelVersion) {
       return this._cachedLevelJson;
@@ -1431,6 +1442,33 @@ export class EditorStore {
     this._cachedLevelJson = json;
     this._cachedLevelVersion = this.levelVersion;
     return json;
+  }
+
+  private _snapshotSelection(): SelectionSnapshotItem[] {
+    return this.selection.map((r) => {
+      const uid = getEntityUid(this.level, r);
+      return uid ? { kind: r.kind, index: r.index, uid } : { kind: r.kind, index: r.index };
+    });
+  }
+
+  private _restoreSelectionSnapshot(items?: SelectionSnapshotItem[]): void {
+    if (!Array.isArray(items)) {
+      this._sanitizeSelection();
+      return;
+    }
+    const restored: EntityRef[] = [];
+    for (const item of items) {
+      if (item.uid) {
+        const byUid = findEntityRefByUid(this.level, item.uid);
+        if (byUid) {
+          restored.push(byUid);
+          continue;
+        }
+      }
+      restored.push({ kind: item.kind, index: item.index });
+    }
+    this.selection = restored;
+    this._sanitizeSelection();
   }
 
   private _enforceUndoByteCap(): void {
@@ -1481,6 +1519,7 @@ export class EditorStore {
   private _mutate(fn: () => void, label = 'Edit Course'): void {
     if (this._creatorLocked) return;
     const before = this._txSnapshot === null ? this._getSerializedLevel() : null;
+    const preSelection = this._txSnapshot === null ? this._snapshotSelection() : null;
     fn();
     this.levelVersion += 1;
     this._cachedLevelJson = null;
@@ -1494,7 +1533,11 @@ export class EditorStore {
       this._cachedLevelJson = after;
       this._cachedLevelVersion = this.levelVersion;
       if (after !== before) {
-        this._pushUndoSnapshot(before, label);
+        this._pushUndoSnapshot(
+          before,
+          label,
+          preSelection ? { ...this._currentMeta, selection: preSelection } : undefined,
+        );
       }
     } else {
       if (label && label !== 'Edit Course') {
@@ -1525,7 +1568,7 @@ export class EditorStore {
     if (this._creatorLocked) return;
     if (this._txSnapshot === null) {
       this._txSnapshot = this._getSerializedLevel();
-      this._txPrevMeta = { ...this._currentMeta };
+      this._txPrevMeta = { ...this._currentMeta, selection: this._snapshotSelection() };
       this._txPendingLabel = null;
     }
   }
@@ -1565,13 +1608,14 @@ export class EditorStore {
     this.level = normalizeLevelShape(JSON.parse(this._txSnapshot) as LevelData);
     this.levelVersion += 1;
     this._cachedLevelJson = null;
+    const prevSel = this._txPrevMeta?.selection;
     if (this._txPrevMeta) {
       this._currentMeta = { ...this._txPrevMeta };
     }
     this._txSnapshot = null;
     this._txPrevMeta = null;
     this._txPendingLabel = null;
-    this._sanitizeSelection();
+    this._restoreSelectionSnapshot(prevSel);
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this._notify();
@@ -2683,13 +2727,13 @@ export class EditorStore {
     if (this.undoStack.length === 0) return false;
     this._syncHistoryMetaStacks();
     this.redoStack.push(this._getSerializedLevel());
-    this._redoMeta.push({ ...this._currentMeta });
+    this._redoMeta.push({ ...this._currentMeta, selection: this._snapshotSelection() });
     const prev = this.undoStack.pop()!;
     this._currentMeta = this._undoMeta.pop() ?? this._metaFromSnapshot(prev, 'Initial Load');
     this.level = normalizeLevelShape(JSON.parse(prev) as LevelData);
     this.levelVersion += 1;
     this._cachedLevelJson = null;
-    this._sanitizeSelection();
+    this._restoreSelectionSnapshot(this._currentMeta.selection);
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this.dirty = true;
@@ -2705,14 +2749,14 @@ export class EditorStore {
     if (this.redoStack.length === 0) return false;
     this._syncHistoryMetaStacks();
     this.undoStack.push(this._getSerializedLevel());
-    this._undoMeta.push({ ...this._currentMeta });
+    this._undoMeta.push({ ...this._currentMeta, selection: this._snapshotSelection() });
     this._enforceUndoByteCap();
     const next = this.redoStack.pop()!;
     this._currentMeta = this._redoMeta.pop() ?? this._metaFromSnapshot(next, 'Edit Course');
     this.level = normalizeLevelShape(JSON.parse(next) as LevelData);
     this.levelVersion += 1;
     this._cachedLevelJson = null;
-    this._sanitizeSelection();
+    this._restoreSelectionSnapshot(this._currentMeta.selection);
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this.dirty = true;
@@ -2782,7 +2826,7 @@ export class EditorStore {
     if (targetIndex < currentIndex) {
       const steps = currentIndex - targetIndex;
       this.redoStack.push(this._getSerializedLevel());
-      this._redoMeta.push({ ...this._currentMeta });
+      this._redoMeta.push({ ...this._currentMeta, selection: this._snapshotSelection() });
       for (let s = 0; s < steps - 1; s++) {
         this.redoStack.push(this.undoStack.pop()!);
         this._redoMeta.push(this._undoMeta.pop()!);
@@ -2794,7 +2838,7 @@ export class EditorStore {
     } else {
       const steps = targetIndex - currentIndex;
       this.undoStack.push(this._getSerializedLevel());
-      this._undoMeta.push({ ...this._currentMeta });
+      this._undoMeta.push({ ...this._currentMeta, selection: this._snapshotSelection() });
       this._enforceUndoByteCap();
       for (let s = 0; s < steps - 1; s++) {
         this.undoStack.push(this.redoStack.pop()!);
@@ -2806,7 +2850,7 @@ export class EditorStore {
       this._currentMeta = { ...targetMeta };
     }
 
-    this._sanitizeSelection();
+    this._restoreSelectionSnapshot(this._currentMeta.selection);
     this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this.dirty = true;

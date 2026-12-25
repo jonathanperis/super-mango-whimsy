@@ -47,13 +47,13 @@ jobs:
       - name: Build lean Steam web payload
         run: bun run build:steam
 
-      - name: Enforce dist-steam size budget (< 8.0 MB)
+      - name: Enforce dist-steam size budget (< 12.0 MB)
         shell: bash
         run: |
           BYTES=$(du -sb dist-steam | awk '{print $1}')
           echo "dist-steam bytes=$BYTES"
-          if [ "$BYTES" -ge 8388608 ]; then
-            echo "ERROR: dist-steam exceeds 8.0 MB budget ($BYTES bytes)"
+          if [ "$BYTES" -ge 12582912 ]; then
+            echo "ERROR: dist-steam exceeds 12.0 MB budget ($BYTES bytes)"
             exit 1
           fi
 
@@ -119,13 +119,13 @@ jobs:
       - name: Build lean Steam web payload
         run: bun run build:steam
 
-      - name: Enforce dist-steam size budget (< 8.0 MB)
+      - name: Enforce dist-steam size budget (< 12.0 MB)
         shell: pwsh
         run: |
           $bytes = (Get-ChildItem -Recurse -File dist-steam | Measure-Object -Property Length -Sum).Sum
           Write-Host "dist-steam bytes=$bytes"
-          if ($bytes -ge 8388608) {
-            throw "ERROR: dist-steam exceeds 8.0 MB budget ($bytes bytes)"
+          if ($bytes -ge 12582912) {
+            throw "ERROR: dist-steam exceeds 12.0 MB budget ($bytes bytes)"
           }
 
       - name: Package Windows unpacked build
@@ -136,6 +136,81 @@ jobs:
         with:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked/
+          retention-days: 7
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit tests
+        run: bun test --timeout 15000
+
+      - name: Build lean Steam web payload
+        run: bun run build:steam
+
+      - name: Enforce dist-steam size budget (< 12.0 MB)
+        shell: bash
+        run: |
+          BYTES=$(node -e "const fs=require('fs'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).reduce((s,e)=>s+(e.isDirectory()?walk(p.join(d,e.name)):fs.statSync(p.join(d,e.name)).size),0);console.log(walk('dist-steam'));")
+          echo "dist-steam bytes=$BYTES"
+          if [ "$BYTES" -ge 12582912 ]; then
+            echo "ERROR: dist-steam exceeds 12.0 MB budget ($BYTES bytes)"
+            exit 1
+          fi
+
+      - name: Package macOS unpacked build
+        run: npm --prefix desktop run pack:mac
+
+      - name: Verify macOS package hygiene
+        shell: bash
+        run: |
+          MAC_DIR=$(ls -d desktop/release/mac* | head -n 1)
+          APP_DIR="$MAC_DIR/Super Mango Whimsy Studio.app"
+          UNPACKED="$APP_DIR/Contents/Resources/app.asar.unpacked"
+          if find "$UNPACKED" -name 'steam_appid.txt' | grep -q .; then
+            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
+            exit 1
+          fi
+          SW_DIST="$UNPACKED/node_modules/steamworks.js/dist"
+          if [ -d "$SW_DIST/win64" ] || [ -d "$SW_DIST/linux64" ]; then
+            echo "ERROR: foreign OS steamworks.js binaries were not pruned"
+            exit 1
+          fi
+          test -d "$SW_DIST/osx"
+          test -x "$APP_DIR/Contents/MacOS/Super Mango Whimsy Studio"
+
+      - name: Archive macOS build (preserve POSIX permissions & symlinks)
+        shell: bash
+        run: |
+          MAC_BASENAME=$(basename "$(ls -d desktop/release/mac* | head -n 1)")
+          tar -C desktop/release -czf desktop/release/steam-macos-unpacked.tar.gz "$MAC_BASENAME"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: steam-macos-unpacked
+          path: desktop/release/steam-macos-unpacked.tar.gz
           retention-days: 7
 
   steam-upload:

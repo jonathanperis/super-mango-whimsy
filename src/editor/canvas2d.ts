@@ -87,6 +87,7 @@ import {
   drawOnionSkinGhostsOverlay,
   drawPhysicsArcsOverlay,
   drawValidationIssuesOverlay,
+  isJumpArcAnchorKind,
   roundedRectPath as drawRoundedRectPath,
   type GhostSegmentStyle,
 } from './canvas/overlays';
@@ -1890,12 +1891,17 @@ export class BlueprintCanvas {
     }
 
     if (!isThumbnail) {
-      // 5. Physics jump arcs & bouncepad trajectories
+      // 5. Physics jump arcs & bouncepad trajectories (auto-shown for selected ledge/bouncepad)
       if (
         this.store.layerVisible.physics_arcs ||
         this.store.selection.some((r) => r.kind === 'player_start')
       ) {
-        this._drawPhysicsArcs(ctx, level, zoom);
+        this._drawPhysicsArcs(ctx, level, zoom, false);
+      } else if (
+        this.store.selection.length === 1 &&
+        isJumpArcAnchorKind(this.store.selection[0].kind)
+      ) {
+        this._drawPhysicsArcs(ctx, level, zoom, true);
       }
 
       // 6. Playtest ghost trail & best-clear golden ribbon
@@ -3134,8 +3140,21 @@ export class BlueprintCanvas {
   // Physics Arcs, Ghost Trail, Validation & Interactive Overlays
   // -------------------------------------------------------------------------
 
-  private _drawPhysicsArcs(ctx: CanvasRenderingContext2D, level: LevelData, zoom: number): void {
-    drawPhysicsArcsOverlay(ctx, level, zoom, this.store.selection, this._hoverRef, this.store.layerVisible);
+  private _drawPhysicsArcs(
+    ctx: CanvasRenderingContext2D,
+    level: LevelData,
+    zoom: number,
+    selectedOnly = false,
+  ): void {
+    drawPhysicsArcsOverlay(
+      ctx,
+      level,
+      zoom,
+      this.store.selection,
+      this._hoverRef,
+      this.store.layerVisible,
+      selectedOnly ? { selectedOnly: true } : undefined,
+    );
   }
 
   private _drawBestClearGhost(

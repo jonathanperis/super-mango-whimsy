@@ -3,6 +3,7 @@
  * Play Mode (local Course Packs & Steam Workshop packs).
  */
 import { cloneLevelData } from './catalog';
+import { computeClearCheckDigest } from './clearCheck';
 import type { CoursePack } from '../level/packCodec';
 import type { LevelData } from '../level/types';
 
@@ -27,37 +28,7 @@ export interface PackRunnerSnapshot {
 
 /** Deterministic verification signature for a Course Pack's playable stage layout. */
 export function computePackVerifySignature(pack: CoursePack): string {
-  const payload = JSON.stringify({
-    stages: (pack.stages || []).map((s) => ({
-      id: s.id,
-      biome: s.biome,
-      clear_condition: s.clear_condition,
-      screen_count: s.screen_count,
-      floor_gaps: s.floor_gaps,
-      platforms: s.platforms,
-      float_platforms: s.float_platforms,
-      bridges: s.bridges,
-      rails: s.rails,
-      coins: s.coins,
-      keys: s.keys,
-      p_switches: s.p_switches,
-      wonder_coins: s.wonder_coins,
-      spiders: s.spiders,
-      jumping_spiders: s.jumping_spiders,
-      birds: s.birds,
-      faster_birds: s.faster_birds,
-      fish: s.fish,
-      faster_fish: s.faster_fish,
-      spike_rows: s.spike_rows,
-      spike_platforms: s.spike_platforms,
-      spike_blocks: s.spike_blocks,
-      circular_saws: s.circular_saws,
-      axe_traps: s.axe_traps,
-      player_start_x: s.player_start_x,
-      player_start_y: s.player_start_y,
-      last_star: s.last_star,
-    })),
-  });
+  const payload = JSON.stringify((pack.stages || []).map((s) => computeClearCheckDigest(s)));
   let h = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     h ^= payload.charCodeAt(i);

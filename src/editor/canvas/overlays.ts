@@ -341,6 +341,99 @@ export function drawFloatingPill(
   ctx.restore();
 }
 
+export interface JumpArc3DDescriptor {
+  points: readonly Point2D[];
+  apex: Point2D;
+  landing: Point2D;
+  kind: 'walk' | 'sprint' | 'bounce';
+}
+
+export function isJumpArcAnchorKind(kind: EntityKind): boolean {
+  return (
+    kind === 'platform_terrace' ||
+    kind === 'platform_pillar' ||
+    kind === 'bridge' ||
+    kind === 'float_platform' ||
+    kind === 'bouncepad_small' ||
+    kind === 'bouncepad_medium' ||
+    kind === 'bouncepad_high' ||
+    kind === 'player_start'
+  );
+}
+
+/**
+ * Builds physics-accurate Walk/Sprint/Bounce trajectory descriptors for selected
+ * Studio anchor entities (capped at 2 anchors so multi-select stays legible).
+ */
+export function build3dJumpEnvelopeArcsForSelection(
+  level: LevelData,
+  selection: readonly EntityRef[],
+  layerVisible: Record<LayerId, boolean>,
+): JumpArc3DDescriptor[] {
+  const phys = resolveEffectivePhysics(level);
+  const arcs: JumpArc3DDescriptor[] = [];
+  const anchors: EntityRef[] = [];
+  for (const ref of selection) {
+    if (!isJumpArcAnchorKind(ref.kind)) continue;
+    if (layerVisible[getEntityLayer(ref.kind)] === false) continue;
+    if (anchors.some((a) => sameRef(a, ref))) continue;
+    anchors.push(ref);
+    if (anchors.length >= 2) break;
+  }
+
+  for (const ref of anchors) {
+    if (ref.kind === 'player_start') {
+      const spawn = effectiveSpawn(level);
+      const walk = computeJumpTrajectory(spawn.x + 24, spawn.y, phys.walk_max_speed, JUMP_VY, FLOOR_Y);
+      const sprint = computeJumpTrajectory(spawn.x + 24, spawn.y, phys.run_max_speed, JUMP_VY, FLOOR_Y);
+      arcs.push(
+        { points: walk.points, apex: walk.apex, landing: walk.landing, kind: 'walk' },
+        { points: sprint.points, apex: sprint.apex, landing: sprint.landing, kind: 'sprint' },
+      );
+      continue;
+    }
+
+    if (
+      ref.kind === 'bouncepad_small' ||
+      ref.kind === 'bouncepad_medium' ||
+      ref.kind === 'bouncepad_high'
+    ) {
+      const list =
+        ref.kind === 'bouncepad_small'
+          ? level.bouncepads_small
+          : ref.kind === 'bouncepad_medium'
+            ? level.bouncepads_medium
+            : level.bouncepads_high;
+      const bp = list?.[ref.index];
+      if (!bp) continue;
+      const launchVy = Number(bp.launch_vy ?? -410);
+      const bounce = computeJumpTrajectory(
+        bp.x + 24,
+        FLOOR_Y - 18,
+        phys.walk_max_speed * 0.85,
+        launchVy,
+        FLOOR_Y,
+      );
+      arcs.push({ points: bounce.points, apex: bounce.apex, landing: bounce.landing, kind: 'bounce' });
+      continue;
+    }
+
+    const b = getEntityBoundsPx(level, ref);
+    if (!b) continue;
+    const rightWalk = computeJumpTrajectory(b.x + b.w, b.y, phys.walk_max_speed, JUMP_VY, FLOOR_Y);
+    const rightSprint = computeJumpTrajectory(b.x + b.w, b.y, phys.run_max_speed, JUMP_VY, FLOOR_Y);
+    arcs.push(
+      { points: rightWalk.points, apex: rightWalk.apex, landing: rightWalk.landing, kind: 'walk' },
+      { points: rightSprint.points, apex: rightSprint.apex, landing: rightSprint.landing, kind: 'sprint' },
+    );
+    if (b.x > 48) {
+      const leftWalk = computeJumpTrajectory(b.x, b.y, -phys.walk_max_speed, JUMP_VY, FLOOR_Y);
+      arcs.push({ points: leftWalk.points, apex: leftWalk.apex, landing: leftWalk.landing, kind: 'walk' });
+    }
+  }
+  return arcs;
+}
+
 export function drawPhysicsArcsOverlay(
   ctx: CanvasRenderingContext2D,
   level: LevelData,
@@ -348,7 +441,9 @@ export function drawPhysicsArcsOverlay(
   selection: EntityRef[],
   hoverRef: EntityRef | null,
   layerVisible: Record<LayerId, boolean>,
+  opts?: { selectedOnly?: boolean },
 ): void {
+  const selectedOnly = Boolean(opts?.selectedOnly);
   const phys = resolveEffectivePhysics(level);
   const lw = clampVal(1.6 / Math.min(zoom, 1.4), 1, 2.2);
   const placedPills: Rect2D[] = [];
@@ -584,8 +679,10 @@ export function drawPhysicsArcsOverlay(
     });
   };
 
-  const spawn = effectiveSpawn(level);
-  drawLipEnvelope(spawn.x + 24, spawn.y, 1, true, 1.0);
+  if (!selectedOnly || selection.some((r) => r.kind === 'player_start')) {
+    const spawn = effectiveSpawn(level);
+    drawLipEnvelope(spawn.x + 24, spawn.y, 1, true, 1.0);
+  }
 
   const allPads: Array<{ kind: EntityKind; index: number; bp: BouncepadData }> = [
     ...(level.bouncepads_small || []).map((bp, index) => ({
@@ -607,6 +704,7 @@ export function drawPhysicsArcsOverlay(
   for (const item of allPads) {
     const isSelected = selection.some((r) => r.kind === item.kind && r.index === item.index);
     const isHovered = hoverRef?.kind === item.kind && hoverRef.index === item.index;
+    if (selectedOnly && !isSelected) continue;
     const launchVy = Number(item.bp.launch_vy ?? -410);
     const arc = computeJumpTrajectory(
       item.bp.x + 24,
@@ -656,6 +754,7 @@ export function drawPhysicsArcsOverlay(
   }
 
   if (
+    !selectedOnly &&
     hoverRef &&
     isPlatformSurfaceKind(hoverRef.kind) &&
     layerVisible[getEntityLayer(hoverRef.kind)] !== false &&
