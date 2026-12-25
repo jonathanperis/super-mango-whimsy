@@ -928,18 +928,20 @@ function getThermalUpdraftTexture(): THREE.DataTexture {
   const h = 128;
   const data = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) {
-    const v = y / (h - 1); // 0 bottom -> 1 top
+    const v = y / (h - 1); // 0 bottom -> 1 top (periodic across wrap seam)
+    const p = v * Math.PI * 2;
+    const wWave = 0.5 + 0.5 * Math.sin(p);
     const gr = 255;
-    const gg = v < 0.42 ? 124 + ((198 - 124) * v) / 0.42 : 198 + ((224 - 198) * (v - 0.42)) / 0.58;
-    const gb = v < 0.42 ? 28 + ((84 - 28) * v) / 0.42 : 84 + ((140 - 84) * (v - 0.42)) / 0.58;
-    const ga = v < 0.42 ? 0.34 + ((0.20 - 0.34) * v) / 0.42 : 0.20 * (1 - (v - 0.42) / 0.58);
-    const wispFade = v < 0.28 ? v / 0.28 : v < 0.85 ? 1 - ((v - 0.28) / 0.57) * 0.7 : 0.3 * (1 - (v - 0.85) / 0.15);
+    const gg = 148 + 68 * wWave;
+    const gb = 44 + 76 * wWave;
+    const ga = 0.14 + 0.08 * wWave;
     for (let x = 0; x < w; x++) {
       const hf = Math.sin((x / w) * Math.PI);
       const baseA = ga * hf * hf;
       let wispA = 0;
       for (let i = 0; i < 3; i++) {
-        const cx = 19 + i * 13 + Math.sin(v * Math.PI * 2 + i * 1.4) * 3.5;
+        const wispFade = 0.55 + 0.45 * Math.sin(p + i * 2.1);
+        const cx = 19 + i * 13 + Math.sin(p + i * 1.4) * 3.5;
         const d = Math.abs(x - cx);
         if (d < 2.2) wispA = Math.max(wispA, (1 - d / 2.2) * 0.42 * wispFade);
       }
@@ -971,9 +973,28 @@ export function buildThermalUpdraftMesh(
   h3: number,
 ): { mesh: THREE.Mesh; texture: THREE.DataTexture } {
   const tex = getThermalUpdraftTexture();
-  const geo = new THREE.PlaneGeometry(Math.max(0.5, w3), Math.max(0.8, h3), 1, 1);
+  const safeH = Math.max(0.8, h3);
+  const geo = new THREE.PlaneGeometry(Math.max(0.5, w3), safeH, 1, 8);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, pos.getY(i) / safeH + 0.5));
+    let fade = 1.0;
+    if (t < 0.16) {
+      const s = t / 0.16;
+      fade = s * s * (3 - 2 * s);
+    } else if (t > 0.74) {
+      const s = (1.0 - t) / 0.26;
+      fade = s * s * (3 - 2 * s);
+    }
+    cols[i * 3] = fade;
+    cols[i * 3 + 1] = fade;
+    cols[i * 3 + 2] = fade;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
+    vertexColors: true,
     transparent: true,
     opacity: 0.72,
     depthWrite: false,

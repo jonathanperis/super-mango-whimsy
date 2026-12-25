@@ -3129,6 +3129,12 @@ kbd.kbd-ico {
   }
 }
 
+@media (max-width: 540px) {
+  .controls-hint {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .controls-hint {
     display: none;

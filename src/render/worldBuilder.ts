@@ -6580,6 +6580,14 @@ function buildMeadowFloraCards(
     const cx = wx(Number(sp.x ?? 0) + 16);
     extraFloorEx.push({ x0: cx - 0.48, x1: cx + 0.48 });
   }
+  // Keep floor-seated spike rows clear of wildflower cards (FLOOR_Y = 252; 16px-tall rows sit at y = 236).
+  for (const sr of level?.spike_rows || []) {
+    if (Number(sr.y ?? FLOOR_Y) >= FLOOR_Y - 20) {
+      const sx0 = wx(Number(sr.x ?? 0));
+      const sx1 = sx0 + Math.max(1, Number(sr.tile_count ?? 1));
+      extraFloorEx.push({ x0: sx0 - 0.22, x1: sx1 + 0.22 });
+    }
+  }
   void floorExclusions;
 
   const isBlocked = (exList: PropExclusionInterval[], x: number, pad = 0.16): boolean => {

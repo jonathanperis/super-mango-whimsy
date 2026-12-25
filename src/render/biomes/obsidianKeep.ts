@@ -95,9 +95,9 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   const parts: THREE.BufferGeometry[] = [];
   const bayHalfW = 4.0;
 
-  // Recessed dark ashlar back wall blocking outdoor sky dome cleanly (meets vault cornice with 0.25m overlap)
-  const backWall = new THREE.BoxGeometry(bayHalfW * 2, 9.0, 0.55);
-  backWall.translate(0, 2.30, -2.0);
+  // Recessed dark ashlar back wall plane (side-cap-free so adjacent 8m bays never catch grazing rim hairlines)
+  const backWall = new THREE.PlaneGeometry(bayHalfW * 2, 9.0, 1, 1);
+  backWall.translate(0, 2.30, -1.725);
   parts.push(paintVertexGradient(backWall, 0x364262, 0x5c6d94));
   backWall.dispose();
 
@@ -225,11 +225,16 @@ export function buildCastleColonnadeArchProto(textures: ObsidianTextureSet): Obs
   parts.push(paintVertexGradient(keystoneBoss, 0x4c5c84, 0x92a4cc));
   keystoneBoss.dispose();
 
-  // Dark upper vault ceiling cornice sealing top frame (including tall /editor/ straight-on viewport!)
-  const vault = new THREE.BoxGeometry(bayHalfW * 2, 5.8, 2.8);
-  vault.translate(0, 9.45, -1.15);
-  parts.push(paintVertexGradient(vault, 0x222842, 0x3a4466));
-  vault.dispose();
+  // Dark upper vault ceiling cornice front & soffit planes (side-cap-free to prevent portrait rim seams)
+  const vaultFront = new THREE.PlaneGeometry(bayHalfW * 2, 5.8, 1, 1);
+  vaultFront.translate(0, 9.45, 0.25);
+  parts.push(paintVertexGradient(vaultFront, 0x222842, 0x3a4466));
+  vaultFront.dispose();
+  const vaultSoffit = new THREE.PlaneGeometry(bayHalfW * 2, 2.8, 1, 1);
+  vaultSoffit.rotateX(Math.PI * 0.5);
+  vaultSoffit.translate(0, 6.55, -1.15);
+  parts.push(paintSolidColor(vaultSoffit, 0x222842));
+  vaultSoffit.dispose();
 
   const geometry = mergeSafe(parts);
   const material = makeCastleClayMat({
