@@ -305,6 +305,20 @@ interface ClayTextures {
   whimsyCapRough?: THREE.Texture | null;
   whimsyCliffAlbedo?: THREE.Texture | null;
   whimsyCliffNormal?: THREE.Texture | null;
+  // Optional Steam HD Poisson-integrated height maps (null on Web)
+  terracottaHeight?: THREE.Texture | null;
+  organicEarthHeight?: THREE.Texture | null;
+  carvedWoodHeight?: THREE.Texture | null;
+  mossyStoneHeight?: THREE.Texture | null;
+  riverBouldersHeight?: THREE.Texture | null;
+  castleBrickHeight?: THREE.Texture | null;
+  castleCapHeight?: THREE.Texture | null;
+  basaltCliffHeight?: THREE.Texture | null;
+  basaltCapHeight?: THREE.Texture | null;
+  limestoneCliffHeight?: THREE.Texture | null;
+  glacierCliffHeight?: THREE.Texture | null;
+  whimsyCliffHeight?: THREE.Texture | null;
+  canopyBarkHeight?: THREE.Texture | null;
 }
 
 interface Disposable {
@@ -394,6 +408,14 @@ async function loadClayTextures(
   ): Promise<THREE.Texture | null> => {
     const res = await sharedAssetVault.acquireTexture(texLoader, assetUrl(relPath), opts);
     acquiredKeys.push(res.key);
+    return res.texture;
+  };
+  const grabHeight = async (
+    relAlbedoPath: string,
+    opts: { repeatX?: number; repeatY?: number } = {}
+  ): Promise<THREE.Texture | null> => {
+    const res = await sharedAssetVault.acquireOptionalHeightTexture(assetUrl(relAlbedoPath), opts);
+    if (res.key) acquiredKeys.push(res.key);
     return res.texture;
   };
   const assetManifest = getBiomeAssetManifest(biomeId);
@@ -579,6 +601,35 @@ async function loadClayTextures(
       grabTex('textures/whimsy_cliff_normal.webp', { repeatX: 1.1, repeatY: 1.2 }),
     ]);
   }
+  const [
+    terracottaHeight,
+    organicEarthHeight,
+    carvedWoodHeight,
+    mossyStoneHeight,
+    riverBouldersHeight,
+    canopyBarkHeight,
+    basaltCapHeight,
+    basaltCliffHeight,
+    limestoneCliffHeight,
+    castleBrickHeight,
+    castleCapHeight,
+    glacierCliffHeight,
+    whimsyCliffHeight,
+  ] = await Promise.all([
+    grabHeight('textures/terracotta_clay_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabHeight('textures/organic_earth_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabHeight('textures/carved_wood_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabHeight('textures/mossy_stone_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    grabHeight('textures/river_boulders_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }),
+    loadCanopyKit ? grabHeight('textures/canopy_bark_albedo.webp', { repeatX: 1.2, repeatY: 2.0 }) : Promise.resolve(null),
+    loadBasaltKit ? grabHeight('textures/basalt_cap_albedo.webp', { repeatX: 1.35, repeatY: 1.35 }) : Promise.resolve(null),
+    loadBasaltKit ? grabHeight('textures/basalt_cliff_albedo.webp', { repeatX: 1.15, repeatY: 1.25 }) : Promise.resolve(null),
+    loadSkywayKit ? grabHeight('textures/limestone_cliff_albedo.webp', { repeatX: 1.15, repeatY: 1.25 }) : Promise.resolve(null),
+    loadCastleKit ? grabHeight('textures/castle_brick_albedo.webp', { repeatX: 1.0, repeatY: 1.0 }) : Promise.resolve(null),
+    loadCastleKit ? grabHeight('textures/castle_cap_albedo.webp', { repeatX: 1.25, repeatY: 1.25 }) : Promise.resolve(null),
+    loadGlacierKit ? grabHeight('textures/glacier_cliff_albedo.webp', { repeatX: 1.15, repeatY: 1.25 }) : Promise.resolve(null),
+    loadWhimsyKit ? grabHeight('textures/whimsy_cliff_albedo.webp', { repeatX: 1.1, repeatY: 1.2 }) : Promise.resolve(null),
+  ]);
   return {
     acquiredKeys,
     textures: {
@@ -641,6 +692,19 @@ async function loadClayTextures(
       whimsyCapRough,
       whimsyCliffAlbedo,
       whimsyCliffNormal,
+      terracottaHeight,
+      organicEarthHeight,
+      carvedWoodHeight,
+      mossyStoneHeight,
+      riverBouldersHeight,
+      castleBrickHeight,
+      castleCapHeight,
+      basaltCliffHeight,
+      basaltCapHeight,
+      limestoneCliffHeight,
+      glacierCliffHeight,
+      whimsyCliffHeight,
+      canopyBarkHeight,
     },
   };
 }
@@ -1221,6 +1285,12 @@ function enhancePropPrototype(
     atlasDisableVertexColors = false,
     allowDoubleSide = false,
     useBackdropClay = false,
+    thicknessSss = 0.0,
+    sssColor = '#C7F552',
+    sssHueMode = 'green',
+    microDetailScale = 0.0,
+    clearcoat = 0.0,
+    clearcoatRoughness = 0.18,
   }: {
     windUniform?: { value: number } | null;
     playerUniform?: { value: THREE.Vector4 } | null;
@@ -1232,6 +1302,12 @@ function enhancePropPrototype(
     atlasDisableVertexColors?: boolean;
     allowDoubleSide?: boolean;
     useBackdropClay?: boolean;
+    thicknessSss?: number;
+    sssColor?: THREE.ColorRepresentation;
+    sssHueMode?: 'all' | 'green' | 'mango';
+    microDetailScale?: number;
+    clearcoat?: number;
+    clearcoatRoughness?: number;
   } = {}
 ): THREE.Group | null {
   if (!proto) return null;
@@ -1295,6 +1371,16 @@ function enhancePropPrototype(
       let foliageSss = 0.0;
       let roughTex: THREE.Texture | null = null;
       let maskTex: THREE.Texture | null = null;
+      let heightTex: THREE.Texture | null = null;
+      let pomStrength = 0.0;
+      let matMicroScale = microDetailScale;
+      let matMicroKind: 'clay' | 'felt' = 'clay';
+      let matCharlieSheen = 0.0;
+      let matCharlieRough = 0.52;
+      let matClearcoat = clearcoat;
+      let matClearcoatRough = clearcoatRoughness;
+      let matThicknessSss = thicknessSss;
+      let matSssHueMode: 'all' | 'green' | 'mango' = sssHueMode;
 
       if (pbrKind === 'hero_atlas' && textures.heroPropsAtlas) {
         mapTex = textures.heroPropsAtlas;
@@ -1306,6 +1392,9 @@ function enhancePropPrototype(
         maskTex = textures.heroPropsAtlasMask || null;
         envFill = 0.42;
         specStrength = 0.05;
+        matMicroScale = matMicroScale || 0.22;
+        matClearcoat = matClearcoat || 0.24;
+        matClearcoatRough = 0.22;
       } else if (pbrKind === 'foliage' && textures.feltWoolNormal) {
         if (textures.feltWoolAlbedo && !mapTex) {
           mapTex = textures.feltWoolAlbedo;
@@ -1316,6 +1405,12 @@ function enhancePropPrototype(
         envFill = 0.24;
         specStrength = 0.0;
         foliageSss = 1.0;
+        matCharlieSheen = 0.68;
+        matCharlieRough = 0.52;
+        matMicroScale = matMicroScale || 0.24;
+        matMicroKind = 'felt';
+        matThicknessSss = matThicknessSss || 0.72;
+        matSssHueMode = 'all';
       } else if (pbrKind === 'wood' && textures.carvedWoodNormal) {
         if (usePbrAlbedo && textures.carvedWoodAlbedo && !mapTex) {
           mapTex = textures.carvedWoodAlbedo;
@@ -1323,6 +1418,9 @@ function enhancePropPrototype(
         }
         normalTex = textures.carvedWoodNormal;
         roughTex = textures.carvedWoodRough;
+        heightTex = textures.carvedWoodHeight ?? null;
+        pomStrength = 0.024;
+        matMicroScale = matMicroScale || 0.26;
         normalScaleVal = 0.38;
         envFill = 0.46;
         specStrength = 0.055;
@@ -1333,6 +1431,9 @@ function enhancePropPrototype(
         }
         normalTex = textures.mossyStoneNormal;
         roughTex = textures.mossyStoneRough;
+        heightTex = textures.mossyStoneHeight ?? null;
+        pomStrength = 0.028;
+        matMicroScale = matMicroScale || 0.26;
         normalScaleVal = 0.42;
         envFill = 0.52;
         specStrength = 0.055;
@@ -1344,6 +1445,11 @@ function enhancePropPrototype(
         }
         normalTex = textures.riverBouldersNormal || textures.clayNormal;
         roughTex = textures.riverBouldersRough;
+        heightTex = textures.riverBouldersHeight ?? null;
+        pomStrength = 0.026;
+        matMicroScale = matMicroScale || 0.26;
+        matClearcoat = matClearcoat || 0.42;
+        matClearcoatRough = 0.16;
         normalScaleVal = 0.56;
         envFill = 0.62;
         specStrength = 0.065;
@@ -1355,6 +1461,9 @@ function enhancePropPrototype(
         }
         normalTex = textures.terracottaNormal || textures.clayNormal;
         roughTex = textures.terracottaRough;
+        heightTex = textures.terracottaHeight ?? null;
+        pomStrength = 0.032;
+        matMicroScale = matMicroScale || 0.26;
         normalScaleVal = 0.48;
         envFill = 0.52;
         specStrength = 0.07;
@@ -1365,6 +1474,9 @@ function enhancePropPrototype(
           normalScaleVal = 0.18;
         }
         foliageSss = /pine|tree|bush|grass|leaf|fern|moss|vine|lily/.test(matTag) ? 1.0 : 0.0;
+        if (foliageSss > 0.5 && !matThicknessSss) {
+          matThicknessSss = 0.52;
+        }
       }
 
       // Zero-shadow backdrop clay trees (`pine_tree`, `tree_round_canopy`, `waterwheel` wood)
@@ -1427,6 +1539,7 @@ function enhancePropPrototype(
       clayMat.name = m?.name || 'ClayPropMat';
       if (roughTex) clayMat.userData.clayRoughnessMap = roughTex;
       if (maskTex) clayMat.userData.clayMaskMap = maskTex;
+      if (heightTex) clayMat.userData.clayHeightMap = heightTex;
 
       applyStylizedClayShading(clayMat, {
         mode: pbrKind === 'terracotta' ? 'terracotta' : 'standard',
@@ -1444,6 +1557,17 @@ function enhancePropPrototype(
         specSharpness,
         bevelSpec,
         foliageSss,
+        pomStrength,
+        heightMap: heightTex,
+        microDetailScale: matMicroScale,
+        microDetailKind: matMicroKind,
+        charlieSheen: matCharlieSheen,
+        charlieRoughness: matCharlieRough,
+        clearcoat: matClearcoat,
+        clearcoatRoughness: matClearcoatRough,
+        thicknessSss: matThicknessSss,
+        sssColor,
+        sssHueMode: matSssHueMode,
         wind:
           windUniform && windOpts
             ? {
@@ -3817,6 +3941,14 @@ function createOrganicGrassMaterial(
   if (surfRough) {
     mat.userData.clayRoughnessMap = surfRough;
   }
+  const surfCapHeight = useBasaltCap
+    ? textures.basaltCapHeight ?? null
+    : useCastleCap
+      ? textures.castleCapHeight ?? null
+      : null;
+  if (surfCapHeight) {
+    mat.userData.clayHeightMap = surfCapHeight;
+  }
   applyStylizedClayShading(mat, {
     mode: useStoneCap ? 'terracotta' : 'grass',
     wrap: useGlacierSnow || useWhimsyCap ? 0.54 : 0.34,
@@ -3834,6 +3966,26 @@ function createOrganicGrassMaterial(
     bevelSpec: useGlacierSnow || useWhimsyCap ? 0.52 : useStoneCap ? 0.68 : 0.22,
     foliageSss: useStoneCap ? 0.0 : 1.0,
     velvetSheen: useWhimsyCap ? 0.82 : useStoneCap ? 0.0 : 0.76,
+    pomStrength: useCastleCap || useBasaltCap ? 0.028 : 0.0,
+    heightMap: surfCapHeight,
+    microDetailScale: useCastleCap || useBasaltCap ? 0.26 : 0.24,
+    microDetailKind: useCastleCap || useBasaltCap ? 'clay' : 'felt',
+    charlieSheen: useGlacierSnow ? 0.45 : useWhimsyCap ? 0.92 : useStoneCap ? 0.0 : 0.84,
+    charlieRoughness: 0.48,
+    charlieTint: useGlacierSnow
+      ? '#E6F9FF'
+      : useWhimsyCap
+        ? '#F2DCFF'
+        : useCanopyLeaf
+          ? '#DDFCA4'
+          : '#E8FFAE',
+    clearcoat: useGlacierSnow ? 0.58 : useCastleCap ? 0.22 : useBasaltCap ? 0.12 : 0.0,
+    clearcoatRoughness: useGlacierSnow ? 0.14 : 0.22,
+    refraction: useGlacierSnow ? 0.28 : 0.0,
+    refractionTint: '#7CEEFF',
+    thicknessSss: useStoneCap ? 0.0 : 0.42,
+    sssColor: isCustomBiome ? biomeTheme!.foliageSssTint : '#C7F552',
+    sssHueMode: 'green',
     turfTint: useStoneCap || useCanopyLeaf ? '#FFFFFF' : isCustomBiome ? biomeTheme!.turfTint : '#FFFFFF',
     foliageSssTint: isCustomBiome ? biomeTheme!.foliageSssTint : '#C7F552',
     waterGapUniforms,
@@ -3898,6 +4050,20 @@ function createOrganicEarthMaterial(
   if (earthRough) {
     mat.userData.clayRoughnessMap = earthRough;
   }
+  const earthHeight = useBasaltCliff
+    ? textures.basaltCliffHeight ?? null
+    : useLimestoneCliff
+      ? textures.limestoneCliffHeight ?? null
+      : useCastleBrick
+        ? textures.castleBrickHeight ?? null
+        : useGlacierCliff
+          ? textures.glacierCliffHeight ?? null
+          : useWhimsyCliff
+            ? textures.whimsyCliffHeight ?? null
+            : textures.organicEarthHeight ?? textures.terracottaHeight ?? null;
+  if (earthHeight) {
+    mat.userData.clayHeightMap = earthHeight;
+  }
   applyStylizedClayShading(mat, {
     mode: 'terracotta',
     wrap: useCastleBrick ? 0.48 : useWhimsyCliff ? 0.62 : useGlacierCliff ? 0.46 : 0.32,
@@ -3913,6 +4079,14 @@ function createOrganicEarthMaterial(
     specStrength: 0.075,
     specSharpness: 0.42,
     bevelSpec: 1.0,
+    pomStrength: useCastleBrick ? 0.036 : useBasaltCliff ? 0.032 : useGlacierCliff ? 0.028 : 0.026,
+    heightMap: earthHeight,
+    microDetailScale: 0.28,
+    microDetailKind: 'clay',
+    clearcoat: useGlacierCliff ? 0.68 : 0.0,
+    clearcoatRoughness: 0.11,
+    refraction: useGlacierCliff ? 0.48 : 0.0,
+    refractionTint: '#5CE4FF',
     strataPalette: isCustomBiome && biomeTheme ? biomeTheme.strata : null,
     waterGapUniforms,
     brickBaseY,
@@ -8414,6 +8588,11 @@ export async function buildSandboxWorld(
     playerVelUniform,
     impulseUniform,
     windOpts: { height: 0.24, amp: 0.008, freq: 1.85, reactive: true },
+    thicknessSss: 0.82,
+    sssColor: '#FFD478',
+    sssHueMode: 'all',
+    microDetailScale: 0.24,
+    clearcoat: 0.26,
   });
   enhancePropPrototype(models.mushroom_red, textures, {
     windUniform,
@@ -8421,6 +8600,11 @@ export async function buildSandboxWorld(
     playerVelUniform,
     impulseUniform,
     windOpts: { height: 0.24, amp: 0.008, freq: 1.95, reactive: true },
+    thicknessSss: 0.82,
+    sssColor: '#FF7E42',
+    sssHueMode: 'all',
+    microDetailScale: 0.24,
+    clearcoat: 0.26,
   });
   if (models.hill_mound_striped) {
     models.hill_mound_striped.traverse((c: any) => {
@@ -8443,6 +8627,8 @@ export async function buildSandboxWorld(
         rimStrength: 0.28,
         rimPower: 2.1,
         envFill: 0.16,
+        charlieSheen: 0.72,
+        charlieTint: '#E6FBC4',
       });
       mat.name = 'WonderHillMound';
       c.material = mat;

@@ -290,6 +290,9 @@ export function buildObsidianCrystalProto(_windUniform: { value: number }): Magm
     rimColor: '#F5CEFF',
     rimStrength: 0.78,
     envFill: 0.34,
+    clearcoat: 0.92,
+    refraction: 0.82,
+    refractionTint: '#D882FF',
   });
   return { geometry, material };
 }

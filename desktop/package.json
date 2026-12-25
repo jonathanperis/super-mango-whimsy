@@ -47,6 +47,10 @@
       {
         "from": "../dist-steam",
         "to": "dist-steam"
+      },
+      {
+        "from": "assets-hd",
+        "to": "assets-hd"
       }
     ],
     "linux": {

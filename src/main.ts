@@ -22,7 +22,16 @@ import type {
   QualityTier,
   StageRecord,
 } from './level/types';
-import { createSharedGltfLoader, disposeSharedDracoLoader } from './core/assetLoader';
+import {
+  createSharedGltfLoader,
+  disposeSharedDracoLoader,
+  disposeSharedKtx2Loader,
+  initSharedKtx2Loader,
+  isSteamHdEnabled,
+  resolveSteamCraftMaps,
+} from './core/assetLoader';
+import { sharedAssetVault } from './core/assetVault';
+import { disposeCraftTextures, setSteamCraftMaps } from './render/craftMaterials';
 import { assetUrl } from './core/assetBase';
 import { resolveLevelBiomeId, resolveLevelFluidKind } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
@@ -525,6 +534,31 @@ async function boot(): Promise<void> {
     onContextRestored: () => onCtxRestoredHandler?.(),
   });
   const { renderer, scene, camera } = diorama;
+  // Steam HD Craft Pack (no-op on Web: 0 network requests, 0 dynamic KTX2Loader chunk load)
+  let steamCraftKeys: string[] = [];
+  if (isSteamHdEnabled()) {
+    await initSharedKtx2Loader(renderer);
+    const cmUrls = resolveSteamCraftMaps();
+    const [clayRes, feltRes, thickRes] = await Promise.all([
+      cmUrls.clayDetailNormal
+        ? sharedAssetVault.acquireKtx2Texture(cmUrls.clayDetailNormal)
+        : Promise.resolve({ key: '', texture: null }),
+      cmUrls.feltDetailNormal
+        ? sharedAssetVault.acquireKtx2Texture(cmUrls.feltDetailNormal)
+        : Promise.resolve({ key: '', texture: null }),
+      cmUrls.thicknessSss
+        ? sharedAssetVault.acquireKtx2Texture(cmUrls.thicknessSss)
+        : Promise.resolve({ key: '', texture: null }),
+    ]);
+    steamCraftKeys = [clayRes.key, feltRes.key, thickRes.key].filter(Boolean);
+    if (clayRes.texture || feltRes.texture || thickRes.texture) {
+      setSteamCraftMaps({
+        clayDetailNormal: clayRes.texture,
+        feltDetailNormal: feltRes.texture,
+        thicknessSss: thickRes.texture,
+      });
+    }
+  }
   // Skip synchronous gl.getProgramInfoLog / getShaderInfoLog stalls in production builds
   // while keeping full WebGL shader diagnostics enabled during `bun run dev`.
   renderer.debug.checkShaderErrors = Boolean(import.meta.env.DEV);
@@ -2346,6 +2380,10 @@ async function boot(): Promise<void> {
     composer.dispose();
     diorama.dispose();
     physics.dispose();
+    for (const k of steamCraftKeys) sharedAssetVault.releaseTexture(k);
+    steamCraftKeys = [];
+    disposeCraftTextures();
+    disposeSharedKtx2Loader();
     disposeSharedDracoLoader();
   };
 

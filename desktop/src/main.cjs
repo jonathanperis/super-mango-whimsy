@@ -78,6 +78,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg',
   '.glb': 'model/gltf-binary',
+  '.ktx2': 'image/ktx2',
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
@@ -102,6 +103,13 @@ function resolveDistSteamDir() {
     return path.join(process.resourcesPath, 'dist-steam');
   }
   return path.resolve(__dirname, '../../dist-steam');
+}
+
+function resolveAssetsHdDir() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'assets-hd');
+  }
+  return path.resolve(__dirname, '../assets-hd');
 }
 
 function parseConnectLobbyArg(argv) {
@@ -138,9 +146,12 @@ function emitSteamEvent(payload) {
   }
 }
 
-function registerProtocolHandler(distRoot) {
+function registerProtocolHandler(distRoot, assetsHdRoot) {
   const resolvedRoot = path.resolve(distRoot);
   const realRoot = fs.existsSync(resolvedRoot) ? fs.realpathSync(resolvedRoot) : resolvedRoot;
+  const resolvedHdRoot = assetsHdRoot ? path.resolve(assetsHdRoot) : null;
+  const realHdRoot =
+    resolvedHdRoot && fs.existsSync(resolvedHdRoot) ? fs.realpathSync(resolvedHdRoot) : resolvedHdRoot;
   protocol.handle('smw', (request) => {
     let reqUrl;
     try {
@@ -160,11 +171,21 @@ function registerProtocolHandler(distRoot) {
     if (relPath.includes('\0')) {
       return new Response('Bad Request', { status: 400 });
     }
-    if (!relPath || relPath.endsWith('/')) {
+    let activeRoot = realRoot;
+    if (relPath.startsWith('hd/')) {
+      if (!realHdRoot) {
+        return new Response('Not Found', { status: 404 });
+      }
+      activeRoot = realHdRoot;
+      relPath = relPath.slice(3);
+      if (!relPath || relPath.endsWith('/')) {
+        return new Response('Not Found', { status: 404 });
+      }
+    } else if (!relPath || relPath.endsWith('/')) {
       relPath += 'index.html';
     }
-    const candidate = path.resolve(realRoot, relPath);
-    if (candidate !== realRoot && !candidate.startsWith(realRoot + path.sep)) {
+    const candidate = path.resolve(activeRoot, relPath);
+    if (candidate !== activeRoot && !candidate.startsWith(activeRoot + path.sep)) {
       return new Response('Forbidden', { status: 403 });
     }
     if (!fs.existsSync(candidate)) {
@@ -176,7 +197,7 @@ function registerProtocolHandler(distRoot) {
     } catch {
       return new Response('Not Found', { status: 404 });
     }
-    if (realCandidate !== realRoot && !realCandidate.startsWith(realRoot + path.sep)) {
+    if (realCandidate !== activeRoot && !realCandidate.startsWith(activeRoot + path.sep)) {
       return new Response('Forbidden', { status: 403 });
     }
     if (!fs.statSync(realCandidate).isFile()) {
@@ -388,6 +409,20 @@ async function runSmokeTest(win) {
             workshopOk = listed.length >= 1 && typeof raw === 'string' && raw.includes('smoke_ws');
           }
         }
+        let hdPackOk = false;
+        try {
+          const hdRes = await fetch('smw://app/hd/manifest.json');
+          if (hdRes.ok) {
+            const hdJson = await hdRes.json();
+            hdPackOk =
+              hdJson &&
+              hdJson.version === 1 &&
+              Object.keys(hdJson.textures || {}).length >= 1 &&
+              Object.keys(hdJson.models || {}).length >= 1;
+          }
+        } catch {
+          hdPackOk = false;
+        }
         return {
           editorReady: Boolean(window.__EDITOR_READY__),
           editorError: window.__EDITOR_ERROR__ || null,
@@ -399,6 +434,7 @@ async function runSmokeTest(win) {
           cloudStatusOk: Boolean(cloud && Array.isArray(cloud.files)),
           statIncOk: typeof statVal === 'number' && statVal >= 1,
           workshopOk,
+          hdPackOk,
         };
       })()
     `);
@@ -459,7 +495,7 @@ app.whenReady().then(() => {
     session.defaultSession.setPermissionCheckHandler(() => false);
   }
 
-  registerProtocolHandler(resolveDistSteamDir());
+  registerProtocolHandler(resolveDistSteamDir(), resolveAssetsHdDir());
   registerIpcHandlers();
   createWindow();
 

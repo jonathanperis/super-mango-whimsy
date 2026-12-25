@@ -3,7 +3,15 @@
  */
 import * as THREE from 'three';
 import { AudioManager } from '../audio/audioManager';
-import { createSharedGltfLoader } from '../core/assetLoader';
+import {
+  createSharedGltfLoader,
+  disposeSharedKtx2Loader,
+  initSharedKtx2Loader,
+  isSteamHdEnabled,
+  resolveSteamCraftMaps,
+} from '../core/assetLoader';
+import { sharedAssetVault } from '../core/assetVault';
+import { disposeCraftTextures, setSteamCraftMaps } from '../render/craftMaterials';
 import {
   BASE_CAM_OFFSET_Y,
   BASE_CAM_OFFSET_Z,
@@ -424,6 +432,7 @@ export class StudioViewport3D {
   private _world: SandboxWorldHandle | null = null;
   private _physics: PhysicsWorld | null = null;
   private _gltfLoader: ReturnType<typeof createSharedGltfLoader> | null = null;
+  private _steamCraftKeys: string[] = [];
   private _texLoader: THREE.TextureLoader | null = null;
 
   private _quality: QualityTier = loadStudioQuality();
@@ -1196,6 +1205,29 @@ export class StudioViewport3D {
       diorama.renderer.debug.checkShaderErrors = Boolean(import.meta.env.DEV);
 
       const { renderer, scene, camera } = diorama;
+      if (isSteamHdEnabled()) {
+        await initSharedKtx2Loader(renderer);
+        const cmUrls = resolveSteamCraftMaps();
+        const [clayRes, feltRes, thickRes] = await Promise.all([
+          cmUrls.clayDetailNormal
+            ? sharedAssetVault.acquireKtx2Texture(cmUrls.clayDetailNormal)
+            : Promise.resolve({ key: '', texture: null }),
+          cmUrls.feltDetailNormal
+            ? sharedAssetVault.acquireKtx2Texture(cmUrls.feltDetailNormal)
+            : Promise.resolve({ key: '', texture: null }),
+          cmUrls.thicknessSss
+            ? sharedAssetVault.acquireKtx2Texture(cmUrls.thicknessSss)
+            : Promise.resolve({ key: '', texture: null }),
+        ]);
+        this._steamCraftKeys = [clayRes.key, feltRes.key, thickRes.key].filter(Boolean);
+        if (clayRes.texture || feltRes.texture || thickRes.texture) {
+          setSteamCraftMaps({
+            clayDetailNormal: clayRes.texture,
+            feltDetailNormal: feltRes.texture,
+            thicknessSss: thickRes.texture,
+          });
+        }
+      }
       const composer = createDioramaComposer(renderer, scene, camera, {
         quality: this._quality,
       });
@@ -3292,6 +3324,10 @@ export class StudioViewport3D {
     this._diorama?.renderer?.renderLists?.dispose?.();
     this._diorama?.dispose();
     this._diorama = null;
+    for (const k of this._steamCraftKeys) sharedAssetVault.releaseTexture(k);
+    this._steamCraftKeys = [];
+    disposeCraftTextures();
+    disposeSharedKtx2Loader();
     this._persistentSceneRoots.clear();
     this._texLoader = null;
     this._gltfLoader = null;

@@ -222,6 +222,11 @@ export interface BiomeClayMatOptions {
   bottomBounceColor: string;
   bottomBounceStrength?: number;
   envFill?: number;
+  charlieSheen?: number;
+  charlieTint?: string;
+  clearcoat?: number;
+  refraction?: number;
+  refractionTint?: string;
   wind?: { timeUniform: { value: number }; height: number; amp: number; freq: number };
 }
 
@@ -243,6 +248,11 @@ export function createBiomeClayMaterial(opts: BiomeClayMatOptions): THREE.Shader
     bottomBounceColor: opts.bottomBounceColor,
     bottomBounceStrength: opts.bottomBounceStrength ?? 0.20,
     envFill: opts.envFill ?? 0.40,
+    charlieSheen: opts.charlieSheen,
+    charlieTint: opts.charlieTint,
+    clearcoat: opts.clearcoat,
+    refraction: opts.refraction,
+    refractionTint: opts.refractionTint,
     wind: opts.wind,
   });
 }

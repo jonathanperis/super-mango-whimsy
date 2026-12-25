@@ -485,7 +485,7 @@ export function spawnWonderSeed(ctx, raw) {
         m.metalness = 0.08;
         if ('clearcoat' in m) {
           m.clearcoat = 1.0;
-          m.clearcoatRoughness = 0.04;
+          m.clearcoatRoughness = 0.03;
         }
         if ('ior' in m) m.ior = 1.48;
         if (m.emissive) {
@@ -508,13 +508,20 @@ export function spawnWonderSeed(ctx, raw) {
               '#include <emissivemap_fragment>',
               `#include <emissivemap_fragment>
                vec3 wsViewDir = normalize(vViewPosition);
-               float wsNdotV = clamp(abs(dot(normalize(normal), wsViewDir)), 0.0, 1.0);
+               vec3 wsN = normalize(normal);
+               float wsNdotV = clamp(abs(dot(wsN, wsViewDir)), 0.0, 1.0);
                float wsFresnel = pow(1.0 - wsNdotV, 2.5);
                float wsPulse = 0.86 + 0.14 * sin(uSeedTime * 3.4);
+               vec3 wsRefractDir = refract(-wsViewDir, wsN, 1.0 / 1.48);
+               float wsDispersion = 0.5 + 0.5 * sin(wsRefractDir.y * 5.2 + wsRefractDir.x * 3.4 + uSeedTime * 2.4);
                vec3 wsAqua = vec3(0.16, 0.96, 0.88);
+               vec3 wsPrism = vec3(0.56, 0.92, 1.0);
                vec3 wsGold = vec3(1.0, 0.86, 0.36);
                vec3 wsRimCol = mix(wsAqua, wsGold, 0.28 + 0.24 * sin(uSeedTime * 2.1 + wsFresnel * 2.2));
-               totalEmissiveRadiance += wsRimCol * wsFresnel * (0.64 + 0.32 * uSeedBoost) * wsPulse;`
+               vec3 wsInnerBand = mix(wsPrism, wsGold, wsDispersion) * (0.18 + 0.28 * pow(wsNdotV, 1.8));
+               vec3 wsGlintH = normalize(vec3(-0.45, 0.68, 0.58) + wsViewDir);
+               float wsGlint = pow(max(dot(wsN, wsGlintH), 0.0), 48.0) * 0.85;
+               totalEmissiveRadiance += (wsRimCol * wsFresnel * 0.68 + wsInnerBand + vec3(1.0, 0.98, 0.92) * wsGlint) * (1.0 + 0.45 * uSeedBoost) * wsPulse;`
             );
         };
         m.needsUpdate = true;

@@ -10,6 +10,12 @@
 import * as THREE from 'three';
 import type { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl } from './assetBase';
+import {
+  getSharedKtx2Loader,
+  resolvePreferredHeightUrl,
+  resolvePreferredModelUrl,
+  resolvePreferredTextureUrl,
+} from './assetLoader';
 
 export interface VaultTextureOptions {
   repeatX?: number;
@@ -127,8 +133,19 @@ export class AssetVault {
       settled: false,
       promise: Promise.resolve(null),
     };
-    next.promise = loader
-      .loadAsync(url)
+    const hdUrl = resolvePreferredModelUrl(url);
+    const loadWithFallback = async (): Promise<GLTF | null> => {
+      if (hdUrl && hdUrl !== url) {
+        try {
+          const hdGltf = await loader.loadAsync(hdUrl);
+          if (hdGltf) return hdGltf;
+        } catch {
+          // Transparently fall back to canonical web Draco GLB
+        }
+      }
+      return loader.loadAsync(url);
+    };
+    next.promise = loadWithFallback()
       .then((gltf) => {
         next.value = gltf ?? null;
         next.settled = true;
@@ -197,7 +214,25 @@ export class AssetVault {
       settled: false,
       promise: Promise.resolve(null),
     };
-    next.promise = new Promise<THREE.Texture | null>((resolve) => {
+    const applyTexSettings = (tex: THREE.Texture): THREE.Texture => {
+      const wrap = clampToEdge ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      tex.wrapS = wrap;
+      tex.wrapT = wrap;
+      tex.repeat.set(repeatX, repeatY);
+      const isCompressed = Boolean((tex as { isCompressedTexture?: boolean }).isCompressedTexture);
+      if (!isCompressed) {
+        tex.flipY = flipY;
+        tex.generateMipmaps = true;
+      }
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = anisotropy;
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    const loadWebp = (resolve: (t: THREE.Texture | null) => void) => {
       try {
         loader.load(
           url,
@@ -210,17 +245,7 @@ export class AssetVault {
               resolve(null);
               return;
             }
-            const wrap = clampToEdge ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-            tex.wrapS = wrap;
-            tex.wrapT = wrap;
-            tex.repeat.set(repeatX, repeatY);
-            tex.flipY = flipY;
-            tex.generateMipmaps = true;
-            tex.minFilter = THREE.LinearMipmapLinearFilter;
-            tex.magFilter = THREE.LinearFilter;
-            tex.anisotropy = anisotropy;
-            tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-            tex.needsUpdate = true;
+            applyTexSettings(tex);
             next.value = tex;
             next.settled = true;
             resolve(tex);
@@ -243,12 +268,168 @@ export class AssetVault {
         }
         resolve(null);
       }
+    };
+
+    const ktx2Loader = getSharedKtx2Loader();
+    const hdUrl = ktx2Loader ? resolvePreferredTextureUrl(url) : null;
+    next.promise = new Promise<THREE.Texture | null>((resolve) => {
+      if (hdUrl && ktx2Loader) {
+        ktx2Loader
+          .loadAsync(hdUrl)
+          .then((tex) => {
+            if (next.refs <= 0) {
+              tex?.dispose?.();
+              next.settled = true;
+              next.value = null;
+              if (this._textures.get(key) === next) this._textures.delete(key);
+              resolve(null);
+              return;
+            }
+            applyTexSettings(tex);
+            next.value = tex;
+            next.settled = true;
+            resolve(tex);
+          })
+          .catch(() => {
+            loadWebp(resolve);
+          });
+        return;
+      }
+      loadWebp(resolve);
     });
 
     entry = next;
     this._textures.set(key, entry);
     const texture = await entry.promise;
     return { key, texture };
+  }
+
+  /**
+   * Load a Steam HD Poisson-integrated `*_height.ktx2` map when available.
+   * Immediately returns `{ key: '', texture: null }` on Web (zero extra network requests).
+   */
+  async acquireOptionalHeightTexture(
+    baseTexUrl: string,
+    opts: VaultTextureOptions = {},
+  ): Promise<{ key: string; texture: THREE.Texture | null }> {
+    const ktx2Loader = getSharedKtx2Loader();
+    const hdHeightUrl = ktx2Loader ? resolvePreferredHeightUrl(baseTexUrl) : null;
+    if (!hdHeightUrl || !ktx2Loader) {
+      return { key: '', texture: null };
+    }
+    const resolvedOpts: VaultTextureOptions = { ...opts, srgb: false };
+    const key = buildTextureCacheKey(hdHeightUrl, resolvedOpts);
+    let entry = this._textures.get(key);
+    if (entry) {
+      entry.refs += 1;
+      return { key, texture: await entry.promise };
+    }
+
+    const repeatX = resolvedOpts.repeatX ?? 1;
+    const repeatY = resolvedOpts.repeatY ?? 1;
+    const clampToEdge = Boolean(resolvedOpts.clampToEdge);
+    const anisotropy = resolvedOpts.anisotropy ?? 4;
+
+    const next: TextureCacheEntry = {
+      key,
+      refs: 1,
+      value: null,
+      settled: false,
+      promise: Promise.resolve(null),
+    };
+    next.promise = ktx2Loader
+      .loadAsync(hdHeightUrl)
+      .then((tex) => {
+        if (next.refs <= 0) {
+          tex?.dispose?.();
+          next.settled = true;
+          next.value = null;
+          if (this._textures.get(key) === next) this._textures.delete(key);
+          return null;
+        }
+        const wrap = clampToEdge ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+        tex.wrapS = wrap;
+        tex.wrapT = wrap;
+        tex.repeat.set(repeatX, repeatY);
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = anisotropy;
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.needsUpdate = true;
+        next.value = tex;
+        next.settled = true;
+        return tex;
+      })
+      .catch(() => {
+        next.value = null;
+        next.settled = true;
+        if (this._textures.get(key) === next) this._textures.delete(key);
+        return null;
+      });
+    entry = next;
+    this._textures.set(key, entry);
+    return { key, texture: await entry.promise };
+  }
+
+  /**
+   * Load an explicit KTX2 texture directly via the shared `KTX2Loader` (used for Steam HD craft micro-maps).
+   */
+  async acquireKtx2Texture(
+    ktx2Url: string,
+    opts: VaultTextureOptions = {},
+  ): Promise<{ key: string; texture: THREE.Texture | null }> {
+    const ktx2Loader = getSharedKtx2Loader();
+    if (!ktx2Loader || !ktx2Url) return { key: '', texture: null };
+    const resolvedOpts: VaultTextureOptions = { ...opts, srgb: Boolean(opts.srgb) };
+    const key = buildTextureCacheKey(ktx2Url, resolvedOpts);
+    let entry = this._textures.get(key);
+    if (entry) {
+      entry.refs += 1;
+      return { key, texture: await entry.promise };
+    }
+    const repeatX = resolvedOpts.repeatX ?? 1;
+    const repeatY = resolvedOpts.repeatY ?? 1;
+    const clampToEdge = Boolean(resolvedOpts.clampToEdge);
+    const anisotropy = resolvedOpts.anisotropy ?? 4;
+    const next: TextureCacheEntry = {
+      key,
+      refs: 1,
+      value: null,
+      settled: false,
+      promise: Promise.resolve(null),
+    };
+    next.promise = ktx2Loader
+      .loadAsync(ktx2Url)
+      .then((tex) => {
+        if (next.refs <= 0) {
+          tex?.dispose?.();
+          next.settled = true;
+          next.value = null;
+          if (this._textures.get(key) === next) this._textures.delete(key);
+          return null;
+        }
+        const wrap = clampToEdge ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+        tex.wrapS = wrap;
+        tex.wrapT = wrap;
+        tex.repeat.set(repeatX, repeatY);
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = anisotropy;
+        tex.colorSpace = resolvedOpts.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        tex.needsUpdate = true;
+        next.value = tex;
+        next.settled = true;
+        return tex;
+      })
+      .catch(() => {
+        next.value = null;
+        next.settled = true;
+        if (this._textures.get(key) === next) this._textures.delete(key);
+        return null;
+      });
+    entry = next;
+    this._textures.set(key, entry);
+    return { key, texture: await entry.promise };
   }
 
   releaseTexture(key: string): void {

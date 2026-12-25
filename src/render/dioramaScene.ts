@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import type { LevelAtmosphereOverrides, LightingPreset, QualityTier } from '../level/types';
+import {
+  getSharedClayDetailNormalMap,
+  getSharedCraftThicknessMap,
+  getSharedFeltDetailNormalMap,
+  getSharedNeutralHeightMap,
+  subscribeCraftMaps,
+} from './craftMaterials';
 
 /**
  * High-performance Pixar / Nintendo miniature clay diorama scene:
@@ -338,6 +345,8 @@ export interface StylizedClayStrataPalette {
   seamGlowStrength?: number;
 }
 
+export type ClaySssHueMode = 'all' | 'green' | 'mango';
+
 export interface StylizedClayOptions {
   mode?: ClayShadingMode;
   wrap?: number;
@@ -355,6 +364,20 @@ export interface StylizedClayOptions {
   bevelSpec?: number;
   foliageSss?: number;
   velvetSheen?: number;
+  pomStrength?: number;
+  heightMap?: THREE.Texture | null;
+  microDetailScale?: number;
+  microDetailKind?: 'clay' | 'felt';
+  charlieSheen?: number;
+  charlieRoughness?: number;
+  charlieTint?: THREE.ColorRepresentation;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  refraction?: number;
+  refractionTint?: THREE.ColorRepresentation;
+  thicknessSss?: number;
+  sssColor?: THREE.ColorRepresentation;
+  sssHueMode?: ClaySssHueMode;
   waterGapUniforms?: { xs: { value: Float32Array }; count: { value: number } } | null;
   brickBaseY?: number;
   roughnessMap?: THREE.Texture | null;
@@ -397,6 +420,11 @@ export interface BackdropClayOptions {
   bottomBounceStrength?: number;
   envFill?: number;
   foliageSss?: number;
+  charlieSheen?: number;
+  charlieTint?: THREE.ColorRepresentation;
+  clearcoat?: number;
+  refraction?: number;
+  refractionTint?: THREE.ColorRepresentation;
   cloudTimeUniform?: { value: number } | null;
   wind?: {
     timeUniform: { value: number };
@@ -510,6 +538,30 @@ const _wonderSharedUniforms = {
   uWonderWaveRadius: { value: -1.0 },
   uAccentGlowPosRadius: { value: new THREE.Vector4(0.0, -999.0, 0.0, 0.0) },
   uAccentGlowColor: { value: new THREE.Vector4(1.0, 0.88, 0.4, 0.0) },
+  // Physical craft archetype shared uniforms (0 new WebGLPrograms across all quality tiers!)
+  uCraftQualityLevel: { value: 1.0 },
+  uCraftClayMicroNormal: { value: getSharedClayDetailNormalMap() as THREE.Texture },
+  uCraftFeltMicroNormal: { value: getSharedFeltDetailNormalMap() as THREE.Texture },
+  uCraftThicknessMap: { value: getSharedCraftThicknessMap() as THREE.Texture },
+};
+
+subscribeCraftMaps((maps) => {
+  _wonderSharedUniforms.uCraftClayMicroNormal.value = maps.clayDetailNormal;
+  _wonderSharedUniforms.uCraftFeltMicroNormal.value = maps.feltDetailNormal;
+  _wonderSharedUniforms.uCraftThicknessMap.value = maps.thicknessSss;
+});
+
+function craftQualityToFloat(tier: QualityTier | string): number {
+  if (tier === 'cinematic') return 3.0;
+  if (tier === 'ultra') return 2.0;
+  if (tier === 'high') return 1.0;
+  return 0.0;
+}
+
+const _sssHueModeToFloat: Record<ClaySssHueMode, number> = {
+  all: 0.0,
+  green: 1.0,
+  mango: 2.0,
 };
 
 let _fallbackWhiteTex: THREE.DataTexture | null = null;
@@ -584,6 +636,11 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
     bottomBounceStrength = 0.0,
     envFill = 0.28,
     foliageSss = 0.0,
+    charlieSheen = 0.0,
+    charlieTint = '#FFFFFF',
+    clearcoat = 0.0,
+    refraction = 0.0,
+    refractionTint = '#90EAFF',
     cloudTimeUniform = null,
     wind = null,
   } = opts;
@@ -616,6 +673,12 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
       uBounceStrength: { value: bottomBounceStrength },
       uEnvFill: { value: envFill },
       uFoliageSss: { value: foliageSss },
+      uCharlieSheen: { value: charlieSheen },
+      uCharlieTint: { value: new THREE.Color(charlieTint) },
+      uClearcoat: { value: clearcoat },
+      uRefraction: { value: refraction },
+      uRefractionTint: { value: new THREE.Color(refractionTint) },
+      uCraftQualityLevel: _wonderSharedUniforms.uCraftQualityLevel,
       uCloudTime: cloudTimeUniform || _emptyWindTime,
       uWindTime: wind?.timeUniform || _emptyWindTime,
       uWindHeight: { value: wind?.height ?? 1.4 },
@@ -737,6 +800,12 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
       uniform float uBounceStrength;
       uniform float uEnvFill;
       uniform float uFoliageSss;
+      uniform float uCharlieSheen;
+      uniform vec3 uCharlieTint;
+      uniform float uClearcoat;
+      uniform float uRefraction;
+      uniform vec3 uRefractionTint;
+      uniform float uCraftQualityLevel;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec3 uHorizonGlow;
@@ -842,6 +911,34 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
           vec3 fuzzCol = mix(albedo * 1.38 + vec3(0.05, 0.07, 0.03), vec3(0.22, 0.74, 0.82), uWonderMode * 0.78);
           col += fuzzCol * woolFuzz * 0.16;
         }
+        // Physical Charlie microfiber sheen (craft wool / velvet hills & mounds)
+        if (uCharlieSheen > 0.001 && uCraftQualityLevel >= 0.5) {
+          float bAlpha = 0.52;
+          float bInvA = 1.0 / max(bAlpha, 0.05);
+          float bNoV = clamp(dot(N, V), 0.0, 1.0);
+          float bSin2 = max(0.0, 1.0 - bNoV * bNoV);
+          float bCharlieNdf = (2.0 + bInvA) * pow(bSin2, bInvA * 0.5) / 6.2831853;
+          float bSheenVis = smoothstep(-0.35, 0.55, ndl + 0.25) * (0.45 + 0.55 * upBias) * (1.0 - bgDepthT * 0.42);
+          col += mix(albedo * 1.25, uCharlieTint, 0.58) * (bCharlieNdf * bSheenVis * uCharlieSheen * 0.16);
+        }
+        // Physical clearcoat & internal crystal/ice refraction (zero extra WebGLPrograms)
+        if ((uClearcoat > 0.001 || uRefraction > 0.001) && uCraftQualityLevel >= 0.5) {
+          float bSchlick = 0.04 + 0.96 * pow(oneMinusNV, 5.0);
+          if (uClearcoat > 0.001) {
+            vec3 bHalf = normalize(uSunDir + V);
+            float bNh = max(dot(N, bHalf), 0.0);
+            float bCoatSpec = pow(bNh, 56.0) * 0.65 * sunMask;
+            vec3 bCoatIbl = mix(uIblGround, uIblSky, clamp(reflect(-V, N).y * 0.5 + 0.5, 0.0, 1.0));
+            col += (mix(uSunColor, vec3(1.0), 0.5) * bCoatSpec + bCoatIbl * bSchlick * 0.58) * uClearcoat;
+          }
+          if (uRefraction > 0.001) {
+            vec3 bRefr = refract(-V, N, 0.72);
+            float bBand = 0.5 + 0.5 * sin(bRefr.y * 5.4 + bRefr.x * 3.8 + vWorldPos.x * 1.1);
+            float bDepthBeer = pow(clamp(dot(N, V), 0.0, 1.0), 1.4);
+            vec3 bInner = mix(uRefractionTint, vec3(1.0), bBand * 0.36);
+            col += bInner * ((0.18 + 0.24 * bDepthBeer + 0.42 * bSchlick) * uRefraction);
+          }
+        }
         if (uBounceStrength > 0.001) {
           vec3 bCol = mix(uBounceColor, uGroundBounce, 0.34);
           col += albedo * bCol * (( 1.0 - smoothstep( -0.82, 0.18, ndUp) ) * (uBounceStrength * 1.18) + shade * ( 1.0 - smoothstep( -0.52, 0.36, ndUp) ) * 0.11);
@@ -934,6 +1031,20 @@ export function applyStylizedClayShading<T extends THREE.Material>(
     bevelSpec = 0.0,
     foliageSss = 0.0,
     velvetSheen = 0.0,
+    pomStrength = 0.0,
+    heightMap = null,
+    microDetailScale = 0.0,
+    microDetailKind = 'clay',
+    charlieSheen = 0.0,
+    charlieRoughness = 0.48,
+    charlieTint = '#FFFFFF',
+    clearcoat = 0.0,
+    clearcoatRoughness = 0.18,
+    refraction = 0.0,
+    refractionTint = '#90EAFF',
+    thicknessSss = 0.0,
+    sssColor = '#C7F552',
+    sssHueMode = 'green',
     waterGapUniforms = null,
     brickBaseY = -1.2,
     organicStrata = 0.0,
@@ -991,6 +1102,28 @@ export function applyStylizedClayShading<T extends THREE.Material>(
     shader.uniforms.uClayBevelSpec = { value: bevelSpec };
     shader.uniforms.uClayFoliageSss = { value: foliageSss };
     shader.uniforms.uClayVelvetSheen = { value: velvetSheen };
+    // Physical craft archetype uniforms (all zero/neutral by default)
+    const resolvedHeightMap =
+      (anyMat.userData?.clayHeightMap as THREE.Texture | undefined) ?? heightMap ?? null;
+    shader.uniforms.uCraftQualityLevel = _wonderSharedUniforms.uCraftQualityLevel;
+    shader.uniforms.uCraftClayMicroNormal = _wonderSharedUniforms.uCraftClayMicroNormal;
+    shader.uniforms.uCraftFeltMicroNormal = _wonderSharedUniforms.uCraftFeltMicroNormal;
+    shader.uniforms.uCraftThicknessMap = _wonderSharedUniforms.uCraftThicknessMap;
+    shader.uniforms.uClayPomStrength = { value: pomStrength };
+    shader.uniforms.uClayHeightMap = { value: resolvedHeightMap ?? getSharedNeutralHeightMap() };
+    shader.uniforms.uClayHeightHasMap = { value: resolvedHeightMap ? 1.0 : 0.0 };
+    shader.uniforms.uClayMicroDetailScale = { value: microDetailScale };
+    shader.uniforms.uClayMicroDetailKind = { value: microDetailKind === 'felt' ? 1.0 : 0.0 };
+    shader.uniforms.uClayCharlieSheen = { value: charlieSheen };
+    shader.uniforms.uClayCharlieRoughness = { value: charlieRoughness };
+    shader.uniforms.uClayCharlieTint = { value: new THREE.Color(charlieTint) };
+    shader.uniforms.uClayClearcoat = { value: clearcoat };
+    shader.uniforms.uClayClearcoatRough = { value: clearcoatRoughness };
+    shader.uniforms.uClayRefraction = { value: refraction };
+    shader.uniforms.uClayRefractionTint = { value: new THREE.Color(refractionTint) };
+    shader.uniforms.uClayThicknessSss = { value: thicknessSss };
+    shader.uniforms.uClaySssColor = { value: new THREE.Color(sssColor) };
+    shader.uniforms.uClaySssHueMode = { value: _sssHueModeToFloat[sssHueMode] ?? 1.0 };
     shader.uniforms.uWaterGapXs = waterGapUniforms ? waterGapUniforms.xs : _emptyWaterGapXs;
     shader.uniforms.uWaterGapCount = waterGapUniforms ? waterGapUniforms.count : _emptyWaterGapCount;
     shader.uniforms.uClayBrickBaseY = { value: brickBaseY };
@@ -1072,6 +1205,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'varying vec3 vClayUpView;',
             'varying vec3 vClayWorldPos;',
             'varying vec3 vClayWorldNormal;',
+            'varying vec3 vClayViewNormal;',
             'varying float vClayAuxY;',
             'varying float vClayLocalY;',
             'varying vec2 vClayMapUv;',
@@ -1175,6 +1309,7 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'vec3 cNrmAdj = mat3( cCF0, cCF1, cCF2 ) * cClayWN;',
             'if ( dot( cNormM[0], cCF0 ) < 0.0 ) cNrmAdj = -cNrmAdj;',
             'vClayWorldNormal = normalize( cNrmAdj );',
+            'vClayViewNormal = normalize( ( viewMatrix * vec4( vClayWorldNormal, 0.0 ) ).xyz );',
           ].join('\n')
         );
     }
@@ -1215,6 +1350,25 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'uniform float uClayBevelSpec;',
             'uniform float uClayFoliageSss;',
             'uniform float uClayVelvetSheen;',
+            'uniform float uCraftQualityLevel;',
+            'uniform sampler2D uCraftClayMicroNormal;',
+            'uniform sampler2D uCraftFeltMicroNormal;',
+            'uniform sampler2D uCraftThicknessMap;',
+            'uniform float uClayPomStrength;',
+            'uniform sampler2D uClayHeightMap;',
+            'uniform float uClayHeightHasMap;',
+            'uniform float uClayMicroDetailScale;',
+            'uniform float uClayMicroDetailKind;',
+            'uniform float uClayCharlieSheen;',
+            'uniform float uClayCharlieRoughness;',
+            'uniform vec3 uClayCharlieTint;',
+            'uniform float uClayClearcoat;',
+            'uniform float uClayClearcoatRough;',
+            'uniform float uClayRefraction;',
+            'uniform vec3 uClayRefractionTint;',
+            'uniform float uClayThicknessSss;',
+            'uniform vec3 uClaySssColor;',
+            'uniform float uClaySssHueMode;',
             'uniform float uWaterGapXs[16];',
             'uniform int uWaterGapCount;',
             'uniform float uClayBrickBaseY;',
@@ -1236,9 +1390,29 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'varying vec3 vClayUpView;',
             'varying vec3 vClayWorldPos;',
             'varying vec3 vClayWorldNormal;',
+            'varying vec3 vClayViewNormal;',
             'varying float vClayAuxY;',
             'varying float vClayLocalY;',
             'varying vec2 vClayMapUv;',
+            'mat3 buildCraftTbn( vec3 eyePos, vec3 surfNorm, vec2 uv, out float detOut ) {',
+            '  vec3 q0 = dFdx( eyePos );',
+            '  vec3 q1 = dFdy( eyePos );',
+            '  vec2 st0 = dFdx( uv );',
+            '  vec2 st1 = dFdy( uv );',
+            '  vec3 q1p = cross( q1, surfNorm );',
+            '  vec3 q0p = cross( surfNorm, q0 );',
+            '  vec3 T = q1p * st0.x + q0p * st1.x;',
+            '  vec3 B = q1p * st0.y + q0p * st1.y;',
+            '  detOut = max( dot( T, T ), dot( B, B ) );',
+            '  float sc = detOut > 1e-8 ? inversesqrt( detOut ) : 0.0;',
+            '  return mat3( T * sc, B * sc, surfNorm );',
+            '}',
+            'float sampleCraftHeight( vec2 uv ) {',
+            '  if ( uClayHeightHasMap > 0.5 ) {',
+            '    return texture2D( uClayHeightMap, uv ).r;',
+            '  }',
+            '  return 1.0 - texture2D( uClayRoughMap, uv ).r;',
+            '}',
             'float computeClayWaterMask( vec3 wp, float maxY, float xInner, float xOuter, float yInner, float yOuter ) {',
             '  if ( uWaterGapCount <= 0 || wp.y > maxY || wp.z < -0.95 ) return 0.0;',
             '  float minD = 99.0;',
@@ -1253,13 +1427,62 @@ export function applyStylizedClayShading<T extends THREE.Material>(
           ].join('\n')
         )
         .replace(
+          '#include <map_fragment>',
+          [
+            'vec2 cCraftUv = vClayMapUv;',
+            'float cPomShadow = 1.0;',
+            'if ( uClayPomStrength > 0.001 && uCraftQualityLevel >= 0.5 ) {',
+            '  float cViewDist = length( vViewPosition );',
+            '  float cPomFade = 1.0 - smoothstep( 10.0, 22.0, cViewDist );',
+            '  if ( cPomFade > 0.01 ) {',
+            '    float cDet = 0.0;',
+            '    mat3 cPomTbn = buildCraftTbn( -vViewPosition, normalize( vClayViewNormal ), vClayMapUv, cDet );',
+            '    if ( cDet > 1e-8 ) {',
+            '      vec3 cVDir = normalize( vViewPosition );',
+            '      vec3 cVTan = vec3( dot( cVDir, cPomTbn[0] ), dot( cVDir, cPomTbn[1] ), max( dot( cVDir, cPomTbn[2] ), 0.35 ) );',
+            '      float cLayers = uCraftQualityLevel >= 2.5 ? 7.0 : ( uCraftQualityLevel >= 1.5 ? 4.0 : 2.0 );',
+            '      float cLayerDepth = 1.0 / cLayers;',
+            '      vec2 cP = ( cVTan.xy / cVTan.z ) * ( uClayPomStrength * cPomFade );',
+            '      vec2 cDeltaUv = cP / cLayers;',
+            '      vec2 cCurUv = vClayMapUv;',
+            '      float cCurLayer = 0.0;',
+            '      float cCurDepth = 1.0 - sampleCraftHeight( cCurUv );',
+            '      for ( int pi = 0; pi < 7; pi++ ) {',
+            '        if ( float( pi ) >= cLayers || cCurLayer >= cCurDepth ) break;',
+            '        cCurUv -= cDeltaUv;',
+            '        cCurDepth = 1.0 - sampleCraftHeight( cCurUv );',
+            '        cCurLayer += cLayerDepth;',
+            '      }',
+            '      vec2 cPrevUv = cCurUv + cDeltaUv;',
+            '      float cAfter = cCurDepth - cCurLayer;',
+            '      float cBefore = ( 1.0 - sampleCraftHeight( cPrevUv ) ) - ( cCurLayer - cLayerDepth );',
+            '      float cWeight = clamp( cAfter / max( cAfter - cBefore, 0.0001 ), 0.0, 1.0 );',
+            '      cCraftUv = mix( cCurUv, cPrevUv, cWeight );',
+            '      vec3 cLTan = vec3( dot( vClaySunDirView, cPomTbn[0] ), dot( vClaySunDirView, cPomTbn[1] ), max( dot( vClaySunDirView, cPomTbn[2] ), 0.25 ) );',
+            '      float cSunH = sampleCraftHeight( cCraftUv + ( cLTan.xy / cLTan.z ) * ( uClayPomStrength * 0.65 * cPomFade ) );',
+            '      float cHitH = sampleCraftHeight( cCraftUv );',
+            '      cPomShadow = mix( 0.85, 1.0, clamp( 1.0 - max( 0.0, cSunH - cHitH ) * 2.2, 0.0, 1.0 ) );',
+            '    }',
+            '  }',
+            '}',
+            '#ifdef USE_MAP',
+            '  vec4 sampledDiffuseColor = texture2D( map, cCraftUv );',
+            '  #ifdef DECODE_VIDEO_TEXTURE',
+            '    sampledDiffuseColor = sRGBTransferEOTF( sampledDiffuseColor );',
+            '  #endif',
+            '  diffuseColor *= sampledDiffuseColor;',
+            '#endif',
+          ].join('\n')
+        )
+        .replace(
           '#include <color_fragment>',
           [
             '#include <color_fragment>',
             'float cWet = 0.0;',
             'vec3 cStrataCrystalGlow = vec3( 0.0 );',
-            'float cRoughTex = texture2D( uClayRoughMap, vClayMapUv ).r;',
-            'vec3 cMaskTex = texture2D( uClayMaskMap, vClayMapUv ).rgb;',
+            'float cRoughTex = texture2D( uClayRoughMap, cCraftUv ).r;',
+            'vec3 cMaskTex = texture2D( uClayMaskMap, cCraftUv ).rgb;',
+            'diffuseColor.rgb *= cPomShadow;',
             'float cHasMask = step( 0.04, cMaskTex.r );',
             'float cRough = mix( cRoughTex, cMaskTex.r, cHasMask );',
             'float cMetal = cMaskTex.g * cHasMask;',
@@ -1404,6 +1627,39 @@ export function applyStylizedClayShading<T extends THREE.Material>(
           ].join('\n')
         )
         .replace(
+          '#include <normal_fragment_maps>',
+          [
+            '#ifdef USE_NORMALMAP_OBJECTSPACE',
+            '  normal = texture2D( normalMap, cCraftUv ).xyz * 2.0 - 1.0;',
+            '  #ifdef FLIP_SIDED',
+            '    normal = - normal;',
+            '  #endif',
+            '  #ifdef DOUBLE_SIDED',
+            '    normal = normal * faceDirection;',
+            '  #endif',
+            '  normal = normalize( normalMatrix * normal );',
+            '#elif defined( USE_NORMALMAP_TANGENTSPACE )',
+            '  vec3 mapN = texture2D( normalMap, cCraftUv ).xyz * 2.0 - 1.0;',
+            '  mapN.xy *= normalScale;',
+            '  normal = normalize( tbn * mapN );',
+            '#elif defined( USE_BUMPMAP )',
+            '  normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );',
+            '#endif',
+            'if ( uClayMicroDetailScale > 0.001 && uCraftQualityLevel >= 0.5 ) {',
+            '  float cMicroFade = ( 1.0 - smoothstep( 6.0, 15.5, length( vViewPosition ) ) ) * uClayMicroDetailScale;',
+            '  if ( cMicroFade > 0.01 ) {',
+            '    float cMDet = 0.0;',
+            '    mat3 cMTbn = buildCraftTbn( -vViewPosition, normal, cCraftUv, cMDet );',
+            '    if ( cMDet > 1e-8 ) {',
+            '      vec3 cMicroN = ( uClayMicroDetailKind > 0.5 ? texture2D( uCraftFeltMicroNormal, cCraftUv * 7.5 ).xyz : texture2D( uCraftClayMicroNormal, cCraftUv * 6.5 ).xyz ) * 2.0 - 1.0;',
+            '      cMicroN.xy *= cMicroFade * 0.48;',
+            '      normal = normalize( cMTbn * cMicroN );',
+            '    }',
+            '  }',
+            '}',
+          ].join('\n')
+        )
+        .replace(
           '#include <opaque_fragment>',
           [
             '{',
@@ -1488,6 +1744,54 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    vec3 cDewDay = mix( mix( vec3( 0.94, 1.0, 0.80 ), uWonderSunColor, 0.34 ), diffuseColor.rgb * 1.38 + vec3( 0.08, 0.14, 0.04 ), step( 2.5, uClayMode ) * 0.55 );',
             '    vec3 cDewCol = mix( cDewDay, vec3( 0.30, 0.96, 0.98 ), uWonderMode );',
             '    outgoingLight += cDewCol * cVelvet * ( 0.11 + 0.07 * cRimSun ) * mix( 0.55, 1.0, cLitGate ) * uClayVelvetSheen;',
+            '  }',
+            '  if ( uClayCharlieSheen > 0.001 && uCraftQualityLevel >= 0.5 ) {',
+            '    float cAlphaS = clamp( uClayCharlieRoughness, 0.15, 1.0 );',
+            '    float cInvA = 1.0 / cAlphaS;',
+            '    float cNoV = clamp( dot( cN, cV ), 0.0, 1.0 );',
+            '    float cSin2 = max( 0.0, 1.0 - cNoV * cNoV );',
+            '    float cCharlieD = ( 2.0 + cInvA ) * pow( cSin2, cInvA * 0.5 ) / 6.2831853;',
+            '    float cSheenGate = smoothstep( -0.35, 0.55, cNdotUp ) * mix( 0.45, 1.0, cLitGate ) * cGrassRearFade;',
+            '    vec3 cSheenTint = mix( diffuseColor.rgb * 1.32, uClayCharlieTint, 0.52 );',
+            '    outgoingLight += cSheenTint * ( cCharlieD * cSheenGate * uClayCharlieSheen * 0.15 );',
+            '  }',
+            '  if ( ( uClayClearcoat > 0.001 || uClayRefraction > 0.001 ) && uCraftQualityLevel >= 0.5 ) {',
+            '    float cSchlick = 0.04 + 0.96 * pow( cOneMinusNV, 5.0 );',
+            '    if ( uClayClearcoat > 0.001 ) {',
+            '      vec3 cCH = normalize( vClaySunDirView + cV );',
+            '      float cCNh = max( dot( cN, cCH ), 0.0 );',
+            '      float cCa = max( uClayClearcoatRough * uClayClearcoatRough, 0.004 );',
+            '      float cCDenom = cCNh * cCNh * ( cCa - 1.0 ) + 1.0;',
+            '      float cCoatD = cCa / max( 3.14159265 * cCDenom * cCDenom, 0.001 );',
+            '      vec3 cCoatRefl = mix( uClayIblGround, uClayIblSky, clamp( reflect( -cV, cN ).y * 0.5 + 0.5, 0.0, 1.0 ) );',
+            '      outgoingLight += ( mix( uWonderSunColor, vec3( 1.0 ), 0.55 ) * min( cCoatD * 0.095, 1.15 ) * cLitGate + cCoatRefl * cSchlick * 0.52 ) * uClayClearcoat;',
+            '    }',
+            '    if ( uClayRefraction > 0.001 ) {',
+            '      vec3 cRefrDir = refract( -cV, cN, 0.74 );',
+            '      float cRefrBand = 0.5 + 0.5 * sin( cRefrDir.y * 5.2 + cRefrDir.x * 3.6 + vClayWorldPos.x * 1.15 );',
+            '      float cBeer = pow( clamp( dot( cN, cV ), 0.0, 1.0 ), 1.35 );',
+            '      vec3 cRefrCol = mix( uClayRefractionTint, vec3( 1.0 ), cRefrBand * 0.34 );',
+            '      outgoingLight += cRefrCol * ( ( 0.14 + 0.22 * cBeer + 0.36 * cSchlick ) * uClayRefraction * mix( 0.65, 1.0, cLitGate ) );',
+            '    }',
+            '  }',
+            '  if ( uClayThicknessSss > 0.001 && uCraftQualityLevel >= 0.5 ) {',
+            '    float cThickTex = texture2D( uCraftThicknessMap, cCraftUv * 2.1 ).r;',
+            '    float cThinness = mix( 0.35, 1.0, cThickTex );',
+            '    vec3 cTransLight = -normalize( vClaySunDirView + cN * 0.42 );',
+            '    float cBackTrans = pow( clamp( dot( cV, cTransLight ), 0.0, 1.0 ), 3.0 );',
+            '    float cWrapSss = smoothstep( -0.35, 0.65, cNdotL + 0.35 ) * ( 0.28 + 0.72 * cFresnel );',
+            '    float cSssAmt = ( cBackTrans * 0.85 + cWrapSss * 0.38 ) * cThinness * mix( 0.52, 1.0, cLitGate ) * uClayThicknessSss;',
+            '    if ( uClaySssHueMode > 1.5 ) {',
+            '      float cIsLeaf = smoothstep( 0.04, 0.28, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) * 0.85 );',
+            '      float cIsFruit = smoothstep( 0.05, 0.30, diffuseColor.r - diffuseColor.g * 1.04 );',
+            '      outgoingLight += mix( uClaySssColor, vec3( 1.0 ), 0.18 ) * diffuseColor.rgb * ( cIsLeaf * cSssAmt * 0.92 );',
+            '      outgoingLight += vec3( 1.0, 0.54, 0.36 ) * diffuseColor.rgb * ( cIsFruit * cSssAmt * 0.22 );',
+            '    } else if ( uClaySssHueMode > 0.5 ) {',
+            '      float cLeafG = smoothstep( 0.04, 0.28, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) * 0.85 );',
+            '      outgoingLight += uClaySssColor * diffuseColor.rgb * ( cLeafG * cSssAmt * 0.65 );',
+            '    } else {',
+            '      outgoingLight += uClaySssColor * diffuseColor.rgb * ( cSssAmt * 0.42 );',
+            '    }',
             '  }',
             '  if ( uWonderMode > 0.002 || uWonderPulse > 0.002 ) {',
             '    float cBgMask = ( 1.0 - smoothstep( -5.2,  -1.4, vClayWorldPos.z ) );',
@@ -2610,6 +2914,7 @@ export function createDioramaScene(
 
   let activeQuality: QualityTier =
     initialQuality in QUALITY_PROFILES ? (initialQuality as QualityTier) : 'high';
+  _wonderSharedUniforms.uCraftQualityLevel.value = craftQualityToFloat(activeQuality);
   let activePresetName: LightingPreset =
     initialPreset in LIGHTING_PRESETS ? (initialPreset as LightingPreset) : 'sunny';
   let contextLost = false;
@@ -3298,6 +3603,7 @@ export function createDioramaScene(
     }
     activeQuality = key;
     scene.userData.qualityTier = activeQuality;
+    _wonderSharedUniforms.uCraftQualityLevel.value = craftQualityToFloat(activeQuality);
     const prof = QUALITY_PROFILES[key];
     const cascade = computeCascadeFrustumSpec(key, renderer.capabilities?.maxTextureSize || 4096);
 

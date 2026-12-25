@@ -5,6 +5,10 @@ dist-steam/
 desktop/node_modules/
 desktop/dist-electron/
 desktop/release/
+desktop/assets-hd/textures/
+desktop/assets-hd/models/
+desktop/assets-hd/basis/
+desktop/assets-hd/manifest.json
 .vite/
 *.tsbuildinfo
 

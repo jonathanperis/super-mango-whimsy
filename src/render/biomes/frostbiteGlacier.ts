@@ -72,6 +72,9 @@ function makeGlacierClayMat(
     bottomBounceStrength?: number;
     envFill?: number;
     wrap?: number;
+    clearcoat?: number;
+    refraction?: number;
+    refractionTint?: string;
   } = {},
 ): THREE.ShaderMaterial {
   return createBiomeClayMaterial({
@@ -87,6 +90,9 @@ function makeGlacierClayMat(
     bottomBounceColor: opts.bottomBounceColor ?? '#74E8FF',
     bottomBounceStrength: opts.bottomBounceStrength ?? 0.20,
     envFill: opts.envFill ?? 0.50,
+    clearcoat: opts.clearcoat,
+    refraction: opts.refraction,
+    refractionTint: opts.refractionTint,
   });
 }
 
@@ -335,6 +341,9 @@ export function buildGlacierCrystalClusterProto(): GlacierProtoPair {
       bottomBounceColor: '#76F0FF',
       bottomBounceStrength: 0.32,
       envFill: 0.64,
+      clearcoat: 0.94,
+      refraction: 0.88,
+      refractionTint: '#5CE8FF',
     }),
   };
 }
@@ -366,6 +375,9 @@ export function buildGlacierIcicleClusterProto(): GlacierProtoPair {
       bottomBounceColor: '#7CEEFF',
       bottomBounceStrength: 0.28,
       envFill: 0.62,
+      clearcoat: 0.92,
+      refraction: 0.84,
+      refractionTint: '#6CEEFF',
     }),
   };
 }
@@ -396,6 +408,9 @@ export function buildGlacierIceFloeProto(): GlacierProtoPair {
       bottomBounceColor: '#6EE6FF',
       bottomBounceStrength: 0.26,
       envFill: 0.56,
+      clearcoat: 0.88,
+      refraction: 0.72,
+      refractionTint: '#5CE8FF',
     }),
   };
 }

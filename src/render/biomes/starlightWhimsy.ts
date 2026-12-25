@@ -79,6 +79,9 @@ function makeWhimsyClayMat(
     bottomBounceStrength?: number;
     envFill?: number;
     wrap?: number;
+    clearcoat?: number;
+    refraction?: number;
+    refractionTint?: string;
   } = {},
 ): THREE.ShaderMaterial {
   return createBiomeClayMaterial({
@@ -94,6 +97,9 @@ function makeWhimsyClayMat(
     bottomBounceColor: opts.bottomBounceColor ?? '#C072FF',
     bottomBounceStrength: opts.bottomBounceStrength ?? 0.22,
     envFill: opts.envFill ?? 0.56,
+    clearcoat: opts.clearcoat,
+    refraction: opts.refraction,
+    refractionTint: opts.refractionTint,
   });
 }
 
@@ -474,6 +480,9 @@ export function buildWhimsyCrystalClusterProto(): WhimsyProtoPair {
       bottomBounceColor: '#D684FF',
       bottomBounceStrength: 0.34,
       envFill: 0.68,
+      clearcoat: 0.92,
+      refraction: 0.84,
+      refractionTint: '#E09CFF',
     }),
   };
 }

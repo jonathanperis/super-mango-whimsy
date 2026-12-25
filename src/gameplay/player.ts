@@ -871,6 +871,13 @@ export class MangoPlayer {
         specSharpness: 24.0,
         bevelSpec: 0.10,
         foliageSss: 0.28,
+        microDetailScale: 0.18,
+        microDetailKind: 'clay',
+        thicknessSss: 0.95,
+        sssColor: '#B8FF3C',
+        sssHueMode: 'mango',
+        clearcoat: 0.26,
+        clearcoatRoughness: 0.18,
       });
       this._fallbackDisposables.push(clayMat);
       this._fallbackDisposables.push(srcMat);

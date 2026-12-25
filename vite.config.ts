@@ -353,6 +353,13 @@ export default defineConfig(async ({ mode }) => {
       input: inputs,
       output: {
         manualChunks(id: string) {
+          if (
+            id.includes('KTX2Loader') ||
+            id.includes('ktx-parse') ||
+            id.includes('zstddec')
+          ) {
+            return 'vendor-ktx2';
+          }
           if (id.includes('node_modules/three/examples/jsm') || id.includes('node_modules/three/addons')) {
             return 'vendor-three-addons';
           }
@@ -370,6 +377,8 @@ export default defineConfig(async ({ mode }) => {
           }
           if (
             id.includes('/src/render/dioramaScene.') ||
+            id.includes('/src/render/craftMaterials.') ||
+            id.includes('/src/render/gpuProfiler.') ||
             id.includes('/src/render/waterShader.') ||
             id.includes('/src/render/postProcess.')
           ) {
