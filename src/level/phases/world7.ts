@@ -60,7 +60,7 @@ function makeWhimsyStage(spec: {
     ],
     zones: [
       { kind: 'wind', x: 760, y: 64, w: 140, h: 168, force_x: 100, force_y: -40 },
-      { kind: 'wind', x: 1560, y: 72, w: 84, h: 180, force_x: 0, force_y: -380 },
+      { kind: 'wind', x: 1356, y: 64, w: 84, h: 188, force_x: 0, force_y: -380 },
     ],
     platforms: [
       { x: 128, tile_height: 1, tile_width: 3, surface: 'terrace', material: 'starlight' },
@@ -134,7 +134,7 @@ function makeWhimsyStage(spec: {
     wonder_flower: { x: 1732, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 132 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1552, y: 148 }], p_switches: [{ x: 1504, y: 184, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1552, y: 148 }], p_switches: [{ x: 1504, y: 200, duration: 8 }] } : {}),
     ...(isFinale ? { clear_condition: 'reach_goal' as const } : {}),
   };
 }

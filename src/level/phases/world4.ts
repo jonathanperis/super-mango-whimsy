@@ -132,7 +132,7 @@ function makeSkyStage(spec: {
     wonder_flower: { x: 520, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 148 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1372, y: 126 }], p_switches: [{ x: 816, y: 140, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1372, y: 126 }], p_switches: [{ x: 816, y: 152, duration: 8 }] } : {}),
   };
 }
 

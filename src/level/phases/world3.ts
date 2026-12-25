@@ -135,7 +135,7 @@ function makeMagmaStage(spec: {
     wonder_flower: { x: 1052, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 156 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1588, y: 146 }], p_switches: [{ x: 1168, y: 140, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1588, y: 146 }], p_switches: [{ x: 1168, y: 152, duration: 8 }] } : {}),
   };
 }
 

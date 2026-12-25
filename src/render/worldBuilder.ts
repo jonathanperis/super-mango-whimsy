@@ -10342,7 +10342,8 @@ export async function buildSandboxWorld(
             const sx1 = wx(Math.max(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
             return px >= sx0 - 0.45 && px <= sx1 + 0.45;
           });
-          if (!nearFloorSaw && hashUnit(1410 + i, s, 45) > 0.45) {
+          if (nearFloorSaw) continue;
+          if (hashUnit(1410 + i, s, 45) > 0.45) {
             batcher.add('obsidian_crystal', composeMatrix(px, tierATopY - 0.02, pz - 0.08, 0, hashUnit(1410 + i, s, 11) * Math.PI * 2, 0, ts * 0.78, ts * 0.78, ts * 0.78), {
               color: _whiteColor,
               castShadow: false,
@@ -11491,7 +11492,7 @@ export async function buildSandboxWorld(
       );
       obsidianTorchAnchors.push({ x: px, y: sy, z: sz, s: sc });
       if (bayIdx % 2 === 1) {
-        obsidianBannerAnchors.push({ x: px, y: 3.68, z: -5.26, s: 0.96 });
+        obsidianBannerAnchors.push({ x: px + 1.78, y: 3.74, z: -7.42, s: 0.96 });
       }
       bayIdx++;
     }

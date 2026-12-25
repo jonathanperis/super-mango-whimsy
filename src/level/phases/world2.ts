@@ -146,7 +146,7 @@ function makeCanopyStage(spec: {
     wonder_flower: { x: 824, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 160 },
     secret_stashes: [],
-    ...(hasTriggers ? { keys: [{ x: 1476, y: 132 }], p_switches: [{ x: 1068, y: 140, duration: 8 }] } : {}),
+    ...(hasTriggers ? { keys: [{ x: 1476, y: 132 }], p_switches: [{ x: 1068, y: 152, duration: 8 }] } : {}),
     ...(spec.twist === 'triggers' ? { clear_condition: 'reach_goal' as const } : {}),
   };
 }
