@@ -59,45 +59,43 @@ describe("Creator's Playground Level & Coordinates", () => {
     expect(lvl.name).toBe('Sunpetal Grand Gauntlet');
     expect(lvl.world).toBe(1);
     expect(lvl.phaseCode).toBe('1-5');
-    expect(lvl.difficulty).toBe(5);
-    expect(lvl.screen_count).toBe(10);
-    expect(lvl.par_time).toBe(85);
-    expect(worldWidthPx(lvl)).toBe(4000);
-    expect(worldWidth3d(lvl)).toBe(4000 / 48);
-    expect(lvl.floor_gaps.length).toBe(8);
+    expect(lvl.difficulty).toBe(3);
+    expect(lvl.screen_count).toBe(8);
+    expect(lvl.par_time).toBe(72);
+    expect(worldWidthPx(lvl)).toBe(3200);
+    expect(worldWidth3d(lvl)).toBe(3200 / 48);
+    expect(lvl.floor_gaps.length).toBe(6);
     expect(lvl.floor_gaps[0]).toBe(0);
-    expect(lvl.platforms.length).toBe(19);
-    expect(lvl.coins.length).toBe(44);
-    expect(lvl.star_yellows.length).toBe(3);
+    expect(lvl.platforms.length).toBe(11);
+    expect(lvl.coins.length).toBe(19);
+    expect(lvl.star_yellows.length).toBe(2);
     expect(lvl.wonder_coins?.length).toBe(3);
-    expect(lvl.wonder_buds?.length).toBe(4);
-    expect(lvl.wonder_flower).toEqual({ x: 2392, y: 216 });
-    expect(lvl.wonder_seed).toEqual({ x: 3088, y: 124 });
+    expect(lvl.wonder_buds?.length).toBe(3);
+    expect(lvl.wonder_flower).toEqual({ x: 1968, y: 216 });
+    expect(lvl.wonder_seed).toEqual({ x: 2488 - 20, y: 138 });
     expect(lvl.secret_stashes ?? []).toEqual([]);
-    expect(lvl.spiders.length).toBe(3);
-    expect(lvl.jumping_spiders.length).toBe(2);
-    expect(lvl.birds.length).toBe(3);
-    expect(lvl.faster_birds.length).toBe(2);
-    expect(lvl.fish.length).toBe(3);
-    expect(lvl.faster_fish.length).toBe(2);
-    expect(lvl.axe_traps.length).toBe(2);
-    expect(lvl.circular_saws.length).toBe(2);
+    expect(lvl.spiders.length).toBe(1);
+    expect(lvl.jumping_spiders.length).toBe(1);
+    expect(lvl.faster_birds.length).toBe(1);
+    expect(lvl.faster_fish.length).toBe(1);
+    expect(lvl.axe_traps.length).toBe(1);
+    expect(lvl.circular_saws.length).toBe(1);
     expect(lvl.rails.length).toBe(3);
     expect(lvl.spike_platforms.length).toBe(1);
     expect(lvl.spike_blocks.length).toBe(1);
     expect(lvl.blue_flames.length).toBe(1);
-    expect(lvl.fire_flames.length).toBe(1);
-    expect(lvl.float_platforms.length).toBe(10);
+    expect(lvl.fire_flames.length).toBe(0);
+    expect(lvl.float_platforms.length).toBe(8);
     expect(lvl.float_platforms.filter((fp) => fp.mode === 'WONDER_WAVE').length).toBe(4);
-    expect(lvl.bridges.length).toBe(3);
+    expect(lvl.bridges.length).toBe(2);
     const totalBouncepads =
       lvl.bouncepads_small.length + lvl.bouncepads_medium.length + lvl.bouncepads_high.length;
-    expect(totalBouncepads).toBe(5);
-    expect(lvl.vines.length).toBe(3);
+    expect(totalBouncepads).toBe(3);
+    expect(lvl.vines.length).toBe(2);
     expect(lvl.ladders.length).toBe(2);
-    expect(lvl.ropes.length).toBe(1);
-    expect(lvl.checkpoints.length).toBe(3);
-    expect(lvl.last_star?.x).toBe(3900);
+    expect(lvl.ropes.length).toBe(2);
+    expect(lvl.checkpoints.length).toBe(2);
+    expect(lvl.last_star?.x).toBe(3100);
   });
 
   test('World 1 campaign defines 5 progressively escalating phases (1-1 -> 1-5) within the same biome', () => {
@@ -106,13 +104,16 @@ describe("Creator's Playground Level & Coordinates", () => {
     expect(WORLD_1_PHASES.length).toBe(5);
 
     const expectedCodes = ['1-1', '1-2', '1-3', '1-4', '1-5'];
+    const expectedDiffs = [1, 1, 2, 2, 3];
+    const expectedScreens = [5, 6, 6, 7, 8];
+    const expectedPars = [40, 48, 54, 62, 72];
     for (let i = 0; i < WORLD_1_PHASES.length; i++) {
       const phase = WORLD_1_PHASES[i];
       expect(phase.world).toBe(1);
       expect(phase.phaseCode).toBe(expectedCodes[i]);
-      expect(phase.difficulty).toBe(i + 1);
-      expect(phase.screen_count).toBe(6 + i);
-      expect(phase.par_time).toBe(46 + i * 10 - (i === 4 ? 1 : 0));
+      expect(phase.difficulty).toBe(expectedDiffs[i]);
+      expect(phase.screen_count).toBe(expectedScreens[i]);
+      expect(phase.par_time).toBe(expectedPars[i]);
       expect(phase.floor_gaps[0]).toBe(0);
       expect(phase.floor_gaps.length).toBeLessThanOrEqual(8);
       expect(phase.secret_stashes ?? []).toEqual([]);
@@ -121,7 +122,7 @@ describe("Creator's Playground Level & Coordinates", () => {
       expect(phase.wonder_seed).toBeTruthy();
       expect(phase.last_star?.x).toBe(worldWidthPx(phase) - 100);
       if (i > 0) {
-        expect(phase.screen_count).toBeGreaterThan(WORLD_1_PHASES[i - 1].screen_count);
+        expect(phase.screen_count).toBeGreaterThanOrEqual(WORLD_1_PHASES[i - 1].screen_count);
         expect(phase.par_time).toBeGreaterThan(WORLD_1_PHASES[i - 1].par_time);
       }
     }
@@ -140,23 +141,28 @@ describe("Creator's Playground Level & Coordinates", () => {
     expect(WORLD1_PHASE_1.ladders.length).toBe(0);
     expect(WORLD1_PHASE_1.circular_saws.length).toBe(0);
     expect(WORLD1_PHASE_1.axe_traps.length).toBe(0);
+    expect(WORLD1_PHASE_1.jumping_spiders.length).toBe(0);
 
-    expect(WORLD1_PHASE_2.ladders.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_2.circular_saws.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_2.rails.some((r) => r.layout === 'HORIZ')).toBe(true);
-    expect(WORLD1_PHASE_2.blue_flames.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_2.faster_fish.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_2.jumping_spiders.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_2.birds.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_2.ropes.length).toBeGreaterThan(0);
 
-    expect(WORLD1_PHASE_3.platforms.some((p) => p.tile_height === 3)).toBe(true);
-    expect(WORLD1_PHASE_3.axe_traps.length).toBeGreaterThanOrEqual(2);
-    expect(WORLD1_PHASE_3.rails.some((r) => r.layout === 'RECT')).toBe(true);
-    expect(WORLD1_PHASE_3.spike_blocks.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_3.faster_birds.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_3.ladders.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_3.circular_saws.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_3.rails.some((r) => r.layout === 'HORIZ')).toBe(true);
+    expect(WORLD1_PHASE_3.blue_flames.length).toBeGreaterThan(0);
+    expect(WORLD1_PHASE_3.faster_fish.length).toBeGreaterThan(0);
 
+    expect(WORLD1_PHASE_4.axe_traps.length).toBeGreaterThan(0);
     expect(WORLD1_PHASE_4.spike_rows.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_4.spike_platforms.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_4.fire_flames.length).toBeGreaterThan(0);
-    expect(WORLD1_PHASE_4.rails.some((r) => r.layout === 'VERT')).toBe(true);
+    expect((WORLD1_PHASE_4.p_switches || []).length).toBeGreaterThan(0);
+    expect((WORLD1_PHASE_4.keys || []).length).toBeGreaterThan(0);
+
+    expect(CREATORS_PLAYGROUND.rails.some((r) => r.layout === 'RECT')).toBe(true);
+    expect(CREATORS_PLAYGROUND.rails.some((r) => r.layout === 'VERT')).toBe(true);
+    expect(CREATORS_PLAYGROUND.spike_blocks.length).toBeGreaterThan(0);
+    expect(CREATORS_PLAYGROUND.spike_platforms.length).toBeGreaterThan(0);
+    expect(CREATORS_PLAYGROUND.faster_birds.length).toBeGreaterThan(0);
 
     // Registry lookup helpers
     expect(getWorld1Phase().id).toBe('w1_p1');

@@ -178,6 +178,12 @@ function reconstructPhaseInStore(target: LevelData): EditorStore {
   for (const cp of target.checkpoints || []) {
     placeAndUpdate('checkpoint', cp.x, cp.y ?? 252, { ...cp });
   }
+  for (const k of target.keys || []) {
+    placeAndUpdate('key', k.x, k.y, { ...k });
+  }
+  for (const ps of target.p_switches || []) {
+    placeAndUpdate('p_switch', ps.x, ps.y, { ...ps });
+  }
   if (target.last_star) {
     placeAndUpdate('last_star', target.last_star.x, target.last_star.y, { ...target.last_star });
   }

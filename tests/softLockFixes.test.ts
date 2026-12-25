@@ -160,7 +160,7 @@ describe('BLOOM HOP! Whimsy Bud ground-pound bounce recovery', () => {
         const deltaX = player.getCenterX() - startX;
         expect(player.isGroundPounding).toBe(false);
         expect(deltaX).toBeGreaterThan(45);
-        expect(player.getCenterX()).toBeGreaterThan(1384);
+        expect(player.getCenterX()).toBeGreaterThan(budCx + 40);
       };
 
       // 1. First slam triggers initial bloom + BLOOM HOP!

@@ -1009,17 +1009,17 @@ try {
   if (preTraversal?.hasProbe) {
     const waypoints = [
       { label: 'act1_start', x: 80, y: 252, wonder: false },
-      { label: 'act2_bridge1', x: 520, y: 252, wonder: false },
-      { label: 'act2_mill_saw', x: 1100, y: 172, wonder: false },
-      { label: 'act2_rail_gorge', x: 1340, y: 252, wonder: false },
-      { label: 'act3_pendulum_spire', x: 1660, y: 172, wonder: false },
-      { label: 'act3_spike_crumble', x: 1880, y: 148, wonder: false },
-      { label: 'act3_axe_bridge', x: 2080, y: 172, wonder: false },
-      { label: 'act4_whimsy_entry', x: 2440, y: 232, wonder: true },
-      { label: 'act4_whimsy_wave', x: 2740, y: 174, wonder: true },
-      { label: 'act4_wonder_seed', x: 3088, y: 172, wonder: true },
-      { label: 'act5_skyforge_saw', x: 3440, y: 172, wonder: false },
-      { label: 'act5_goal_star', x: 3860, y: 220, wonder: false },
+      { label: 'act2_bridge1', x: 640, y: 172, wonder: false },
+      { label: 'act2_geyser_rail', x: 960, y: 176, wonder: false },
+      { label: 'act2_mill_saw', x: 1220, y: 172, wonder: false },
+      { label: 'act3_axe_arch', x: 1440, y: 220, wonder: false },
+      { label: 'act3_spike_crumble', x: 1600, y: 168, wonder: false },
+      { label: 'act3_bridge2', x: 1840, y: 172, wonder: false },
+      { label: 'act4_whimsy_entry', x: 1968, y: 216, wonder: true },
+      { label: 'act4_whimsy_wave', x: 2240, y: 174, wonder: true },
+      { label: 'act4_wonder_seed', x: 2468, y: 172, wonder: true },
+      { label: 'act5_vert_rail', x: 2744, y: 172, wonder: false },
+      { label: 'act5_goal_star', x: 3080, y: 172, wonder: false },
     ];
     await cdp.send('Runtime.evaluate', { expression: 'window.__E2E_PERF__.start()' });
     for (const wp of waypoints) {

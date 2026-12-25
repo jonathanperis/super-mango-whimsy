@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 
-import { CREATORS_PLAYGROUND } from '../src/level/creatorsPlayground';
+import { LEGACY_SANDBOX_FIXTURE as CREATORS_PLAYGROUND } from './fixtures/legacySandboxFixture';
 import { FLOOR_Y, GAME_H, GAME_W, TILE_SIZE, platformTopY, wx, wy } from '../src/level/coordinates';
 import { CameraRig } from '../src/core/cameraRig';
 import { InputController } from '../src/core/input';

@@ -257,26 +257,26 @@ describe('EditorStore Transactions, Undo/Redo, Selection & Geometry Ops', () => 
 
 describe('EditorStore Prefab Stamping, Coin Arcs & Physics Presets', () => {
   test('prefab stamping remaps rail_index accurately onto non-empty level.rails', () => {
-    const store = new EditorStore(cloneWorld1Phase('1-3'));
-    // Phase 1-3 already has 2 rails (indices 0 and 1)
-    expect(store.level.rails.length).toBe(2);
+    const store = new EditorStore(cloneWorld1Phase('1-5'));
+    // Phase 1-5 already has 3 rails (indices 0, 1, and 2)
+    expect(store.level.rails.length).toBe(3);
     const prevSpikeBlocks = store.level.spike_blocks.length;
 
     const stamped = store.stampPrefab('pendulum_grand_spire', 2400);
     expect(stamped.length).toBeGreaterThan(0);
-    expect(store.level.rails.length).toBe(3);
+    expect(store.level.rails.length).toBe(4);
     expect(store.level.spike_blocks.length).toBe(prevSpikeBlocks + 1);
 
     const newSpikeBlock = store.level.spike_blocks[store.level.spike_blocks.length - 1];
-    expect(newSpikeBlock.rail_index).toBe(2); // Remapped onto new rail index 2, NOT 0!
+    expect(newSpikeBlock.rail_index).toBe(3); // Remapped onto new rail index 3, NOT 0!
 
     // Also test Skyforge Ember Elevator (VERT rail + RAIL float_platform)
     const prevFloats = store.level.float_platforms.length;
     store.stampPrefab('skyforge_ember_elevator', 2800);
-    expect(store.level.rails.length).toBe(4);
+    expect(store.level.rails.length).toBe(5);
     const newRailFloat = store.level.float_platforms[prevFloats];
     expect(newRailFloat.mode).toBe('RAIL');
-    expect(newRailFloat.rail_index).toBe(3);
+    expect(newRailFloat.rail_index).toBe(4);
 
     // Ensure bounds calculation for rail-attached spike_block works
     const sbBounds = getEntityBoundsPx(store.level, {
