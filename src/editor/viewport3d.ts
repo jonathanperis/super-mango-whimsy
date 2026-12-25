@@ -1477,6 +1477,15 @@ export class StudioViewport3D {
         onGoalLockedHint: (reason: string) => {
           this._callbacks.onToast?.(reason, 'warn');
         },
+        onSensorMoodChange: (mood: { lightingPreset?: LightingPreset; cameraZoom?: number }) => {
+          if (!this._isPlaying) return;
+          if (mood.lightingPreset) {
+            this._diorama?.setLightingPreset(mood.lightingPreset);
+          }
+          if (typeof mood.cameraZoom === 'number' && Number.isFinite(mood.cameraZoom)) {
+            this._cameraRig?.setZoneZoom(mood.cameraZoom);
+          }
+        },
         onLastStarCollected: () => {
           if (!this._isPlaying || !this._player || !this._entities) return;
           if (this._playState.phase === 'clear') return;
@@ -2739,6 +2748,7 @@ export class StudioViewport3D {
     entities.resetFull();
     entities.setWonderActive(false);
     diorama.setWonderMode(false, 0, true);
+    diorama.setLightingPreset(this._lightingPreset);
     player.configureLevel(this._currentLevel);
     player.resetToSpawn(spawnOverride);
     this._particles?.clearDynamic();
@@ -2820,6 +2830,7 @@ export class StudioViewport3D {
     this._audio?.setSawProximity?.(0, 0);
     this._audio?.setWaterfallProximity?.(0, 0);
     this._diorama.setWonderMode(false, 0, true);
+    this._diorama.setLightingPreset(this._lightingPreset);
     this._entities.resetFull();
     this._entities.setWonderActive(false);
     this._player.resetToSpawn(this._playtestStartPos);
@@ -2850,6 +2861,9 @@ export class StudioViewport3D {
     this._diorama.setWonderMode(false, 0, true);
     this._audio?.setWonderTempo?.(false);
     this._cameraRig.resetEffects();
+    if (!this._entities.getActiveCheckpointSpawn()) {
+      this._diorama.setLightingPreset(this._lightingPreset);
+    }
     this._dampedPlayerVx = 0;
     this._dampedPlayerVy = 0;
     this._accumulator = 0;
@@ -2888,6 +2902,8 @@ export class StudioViewport3D {
       this._entities.resetFull();
       this._entities.setWonderActive(this._wonderPreview);
       this._diorama.setWonderMode(this._wonderPreview, this._wonderPreview ? 1 : 0, true);
+      this._diorama.setLightingPreset(this._lightingPreset);
+      this._cameraRig?.resetEffects();
       this._player.resetToSpawn(null);
       this._particles?.clearDynamic();
       this._prewarmMist();

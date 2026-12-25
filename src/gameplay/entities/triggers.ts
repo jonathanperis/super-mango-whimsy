@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { FLOOR_Y, GAME_H, TILE_SIZE } from '../../level/coordinates';
-import type { PSwitchData, Point2D, SensorZoneData, SignalWireData } from '../../level/types';
+import type { LightingPreset, PSwitchData, Point2D, SensorZoneData, SignalWireData } from '../../level/types';
 
 function rectsIntersect(
   a: { x: number; y: number; w: number; h: number },
@@ -44,6 +44,8 @@ export interface SensorZoneRuntimeItem {
   h: number;
   once: boolean;
   channel?: number;
+  lightingPreset?: LightingPreset;
+  cameraZoom?: number;
   fired: boolean;
   inside: boolean;
   node: THREE.Group;
@@ -152,20 +154,20 @@ export function snapshotTriggersAtCheckpoint(ctx: any): void {
   }
 }
 
-function makeSensorFrameMesh(ctx: any, wPx: number, hPx: number): THREE.Group {
+function makeSensorFrameMesh(ctx: any, wPx: number, hPx: number, isMoodZone = false): THREE.Group {
   const g = new THREE.Group();
   const w3 = Math.max(0.4, wPx / TILE_SIZE);
   const h3 = Math.max(0.4, hPx / TILE_SIZE);
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
+    color: isMoodZone ? 0xfbbf24 : 0x38bdf8,
     transparent: true,
-    opacity: 0.14,
+    opacity: isMoodZone ? 0.16 : 0.14,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const postMat = new THREE.MeshStandardMaterial({
-    color: 0x0284c7,
-    emissive: 0x0369a1,
+    color: isMoodZone ? 0xd97706 : 0x0284c7,
+    emissive: isMoodZone ? 0x92400e : 0x0369a1,
     emissiveIntensity: 0.3,
     roughness: 0.4,
     metalness: 0.3,
@@ -330,7 +332,8 @@ export function spawnTriggers(
     const s = rawSensors[i];
     const w = Math.max(16, Number(s.w ?? 64));
     const h = Math.max(16, Number(s.h ?? 64));
-    const node = makeSensorFrameMesh(ctx, w, h);
+    const isMoodZone = Boolean(s.lightingPreset || s.cameraZoom !== undefined);
+    const node = makeSensorFrameMesh(ctx, w, h, isMoodZone);
     node.position.set(
       (s.x + w * 0.5) / TILE_SIZE,
       (GAME_H - (s.y + h * 0.5)) / TILE_SIZE,
@@ -345,6 +348,8 @@ export function spawnTriggers(
       h,
       once: s.once !== false,
       channel: s.channel,
+      lightingPreset: s.lightingPreset,
+      cameraZoom: s.cameraZoom,
       fired: false,
       inside: false,
       node,
@@ -477,8 +482,20 @@ export function checkTriggerCollisions(ctx: any, phit: { x: number; y: number; w
     if (hit && !s.inside && !(s.once && s.fired)) {
       s.fired = true;
       dispatchSignalFromUid(ctx, s.uid, s.channel);
+      if (s.lightingPreset || s.cameraZoom !== undefined) {
+        ctx.callbacks?.onSensorMoodChange?.({
+          lightingPreset: s.lightingPreset,
+          cameraZoom: s.cameraZoom,
+        });
+      }
       const p = s.node.position;
-      ctx.particles?.emitSparkle?.(p.x, p.y, p.z + 0.1, 10, 0x38bdf8);
+      ctx.particles?.emitSparkle?.(
+        p.x,
+        p.y,
+        p.z + 0.1,
+        10,
+        s.lightingPreset || s.cameraZoom !== undefined ? 0xfbbf24 : 0x38bdf8,
+      );
       ctx.audio?.playUiClick?.();
     }
     s.inside = hit;

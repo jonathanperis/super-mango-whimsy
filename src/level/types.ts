@@ -86,6 +86,8 @@ export interface SensorZoneData {
   h: number;
   once?: boolean;
   channel?: TriggerChannel;
+  lightingPreset?: LightingPreset;
+  cameraZoom?: number;
 }
 
 export interface Point2D {

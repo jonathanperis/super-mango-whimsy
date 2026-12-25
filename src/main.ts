@@ -976,6 +976,7 @@ async function boot(): Promise<void> {
     waterfallMistTimer = 0;
     accumulator = 0;
     diorama.setWonderMode(false, 0, true);
+    diorama.setLightingPreset?.(settings.lightingPreset);
     audio.resetPlaybackState();
     audio.setMusicIntensity(0.35);
     cameraRig.resetEffects();
@@ -1478,6 +1479,14 @@ async function boot(): Promise<void> {
       onPSwitchActivated() {
         state.usedPSwitch = true;
         if (!shotMode) recordPSwitchActivated();
+      },
+      onSensorMoodChange(mood: { lightingPreset?: LightingPreset; cameraZoom?: number }) {
+        if (mood.lightingPreset) {
+          diorama.setLightingPreset?.(mood.lightingPreset);
+        }
+        if (typeof mood.cameraZoom === 'number' && Number.isFinite(mood.cameraZoom)) {
+          cameraRig.setZoneZoom(mood.cameraZoom);
+        }
       },
       onGoalLockedHint(reason: string) {
         hud.showToast(reason, 1800, 'default');

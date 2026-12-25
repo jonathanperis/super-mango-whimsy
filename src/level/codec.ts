@@ -493,6 +493,18 @@ function normalizeSensors(raw: unknown, maxX: number): SensorZoneData[] {
       };
       if (item.once === false) entry.once = false;
       if (channel) entry.channel = channel;
+      if (typeof item.lightingPreset === 'string') {
+        const cleanPreset = item.lightingPreset.trim().toLowerCase() as LightingPreset;
+        if (VALID_LIGHTING_PRESETS.includes(cleanPreset)) {
+          entry.lightingPreset = cleanPreset;
+        }
+      }
+      if (item.cameraZoom !== undefined && item.cameraZoom !== null && item.cameraZoom !== '') {
+        const rawZoom = Number(item.cameraZoom);
+        if (Number.isFinite(rawZoom)) {
+          entry.cameraZoom = Math.round(Math.max(0.75, Math.min(1.35, rawZoom)) * 100) / 100;
+        }
+      }
       return attachOptionalUid(entry, item);
     },
     64,

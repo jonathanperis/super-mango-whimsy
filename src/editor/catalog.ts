@@ -597,6 +597,7 @@ export interface InspectorFieldSpec {
   min?: number;
   max?: number;
   step?: number;
+  optional?: boolean;
   options?: Array<{ value: string | number; label: string }>;
   help: string;
 }
@@ -1967,6 +1968,31 @@ export const ENTITY_CATALOG: Record<EntityKind, EntitySpec> = {
           { value: 4, label: '4 - Ch4' },
         ],
         help: 'Optional broadcast channel pulsed when Mango enters.',
+      },
+      {
+        path: 'lightingPreset',
+        label: 'Lighting Mood',
+        type: 'select',
+        optional: true,
+        options: [
+          { value: '', label: 'Keep Stage Lighting' },
+          { value: 'sunny', label: 'Sunny Meadow' },
+          { value: 'misty_dawn', label: 'Misty Dawn' },
+          { value: 'golden_hour', label: 'Golden Hour' },
+          { value: 'twilight_dusk', label: 'Twilight Dusk' },
+          { value: 'alpenglow_sunset', label: 'Alpenglow Sunset' },
+        ],
+        help: 'Optional mid-stage lighting preset blended when Mango enters.',
+      },
+      {
+        path: 'cameraZoom',
+        label: 'Camera Zoom',
+        type: 'number',
+        min: 0.75,
+        max: 1.35,
+        step: 0.05,
+        optional: true,
+        help: 'Optional camera zoom (0.75 wide vista .. 1.35 close-up; blank = default).',
       },
     ],
   },

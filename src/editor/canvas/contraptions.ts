@@ -179,24 +179,45 @@ export function drawContraptionsOverlay(
     ctx.restore();
   }
 
-  // 2. Sensor Trigger Zones
+  // 2. Sensor Trigger Zones (cyan = signal only, warm amber = lighting/camera mood trigger)
+  const moodTagMap: Record<string, string> = {
+    sunny: 'SUNNY',
+    misty_dawn: 'DAWN',
+    golden_hour: 'GOLDEN',
+    twilight_dusk: 'DUSK',
+    alpenglow_sunset: 'SUNSET',
+  };
   const sensors = isVisible('sensor_zone') ? (level.sensors || []) : [];
   for (let si = 0; si < sensors.length; si++) {
     const s = sensors[si];
     const isSel = opts.selection.some((r) => r.kind === 'sensor_zone' && r.index === si);
+    const isMood = Boolean(s.lightingPreset || s.cameraZoom !== undefined);
     ctx.save();
-    ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.24)' : 'rgba(56, 189, 248, 0.14)';
-    ctx.strokeStyle = isSel ? '#e0f2fe' : '#38bdf8';
+    ctx.fillStyle = isMood
+      ? isSel ? 'rgba(245, 158, 11, 0.28)' : 'rgba(245, 158, 11, 0.16)'
+      : isSel ? 'rgba(56, 189, 248, 0.24)' : 'rgba(56, 189, 248, 0.14)';
+    ctx.strokeStyle = isMood
+      ? isSel ? '#fef3c7' : '#f59e0b'
+      : isSel ? '#e0f2fe' : '#38bdf8';
     ctx.lineWidth = isSel ? 2.2 : 1.5;
     ctx.setLineDash([5, 3]);
     ctx.fillRect(s.x, s.y, s.w, s.h);
     ctx.strokeRect(s.x, s.y, s.w, s.h);
     ctx.setLineDash([]);
-    ctx.fillStyle = '#7dd3fc';
+    ctx.fillStyle = isMood ? '#fcd34d' : '#7dd3fc';
     ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(s.channel ? `SENSOR C${s.channel}` : 'SENSOR', s.x + 4, s.y + 3);
+    const parts: string[] = [];
+    if (s.channel) parts.push(`C${s.channel}`);
+    if (s.lightingPreset) parts.push(moodTagMap[s.lightingPreset] ?? s.lightingPreset.toUpperCase());
+    if (typeof s.cameraZoom === 'number' && Number.isFinite(s.cameraZoom)) {
+      parts.push(`${s.cameraZoom.toFixed(2)}x`);
+    }
+    const label = isMood
+      ? `MOOD ${parts.join(' ')}`
+      : s.channel ? `SENSOR C${s.channel}` : 'SENSOR';
+    ctx.fillText(label, s.x + 4, s.y + 3);
     ctx.restore();
   }
 

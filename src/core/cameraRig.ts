@@ -84,6 +84,8 @@ export class CameraRig {
   private _focusZ = DEFAULT_ACTOR_FOCUS_Z;
   private _lookaheadVxFactor = DEFAULT_CAM_LOOKAHEAD_VX_FACTOR;
   private _lookaheadMax = DEFAULT_CAM_LOOKAHEAD_MAX;
+  private _zoneZoom = 1.0;
+  private _targetZoneZoom = 1.0;
 
   private readonly _fx = {
     dipY: 0,
@@ -140,12 +142,21 @@ export class CameraRig {
     return this._computeFocusDistance(this.camPos, this.camTarget);
   }
 
+  setZoneZoom(zoom: number): void {
+    this._targetZoneZoom = Number.isFinite(zoom) ? clamp(zoom, 0.75, 1.35) : 1.0;
+  }
+
+  getZoneZoom(): number {
+    return this._zoneZoom;
+  }
+
   /**
    * Computes a frustum-aware horizontal culling half-width at `depthPlaneZ` with extra margin
    * so entities and setpieces stay visible well past the screen boundaries.
    */
   getCullHalfWidth(margin = DEFAULT_ENTITY_CULL_MARGIN, depthPlaneZ = -2.5): number {
-    const camZ = Math.max(this.camPos.z, BASE_CAM_OFFSET_Z * this._mobileDistScale);
+    const zoomOutScale = Math.max(1.0, 1.0 / Math.max(0.75, Math.min(this._zoneZoom, this._targetZoneZoom)));
+    const camZ = Math.max(this.camPos.z, BASE_CAM_OFFSET_Z * this._mobileDistScale * zoomOutScale);
     const dz = Math.max(2.0, camZ - depthPlaneZ);
     const effFov = Math.max(this._baseFov, this._camera.fov) + 2.0;
     const halfH = dz * Math.tan(THREE.MathUtils.degToRad(effFov * 0.5));
@@ -163,6 +174,8 @@ export class CameraRig {
     this._fx.fovDirty = true;
     this._fx.shake = 0;
     this._fx.shakePhase = 0;
+    this._zoneZoom = 1.0;
+    this._targetZoneZoom = 1.0;
   }
 
   addImpulse(opts: CameraImpulseOptions, reducedShake: boolean): void {
@@ -373,8 +386,10 @@ export class CameraRig {
     }
     fx.kineticZ += (desiredKineticZ - fx.kineticZ) * (1 - Math.exp(-3.4 * dt));
 
-    const effOffsetZ = (BASE_CAM_OFFSET_Z + fx.punchZ + fx.kineticZ) * this._mobileDistScale;
-    const effOffsetY = BASE_CAM_OFFSET_Y * this._mobileDistScale + fx.dipY;
+    this._zoneZoom += (this._targetZoneZoom - this._zoneZoom) * (1 - Math.exp(-3.2 * dt));
+    const zoneDistScale = 1.0 / Math.max(0.75, Math.min(1.35, this._zoneZoom));
+    const effOffsetZ = (BASE_CAM_OFFSET_Z + fx.punchZ + fx.kineticZ) * this._mobileDistScale * zoneDistScale;
+    const effOffsetY = BASE_CAM_OFFSET_Y * this._mobileDistScale * zoneDistScale + fx.dipY;
     this.camPos.x = targetX3 + Math.sin(this._camYawRad) * effOffsetZ;
     this.camPos.y += (this.camTarget.y + effOffsetY - this.camPos.y) * (1 - Math.exp(-7.2 * dt));
     this.camPos.z += (Math.cos(this._camYawRad) * effOffsetZ - this.camPos.z) * (1 - Math.exp(-6.2 * dt));

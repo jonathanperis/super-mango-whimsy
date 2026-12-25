@@ -837,7 +837,14 @@ export class PropertyInspector {
       const syncSelect = () => {
         const val = readCurrentVal();
         if (document.activeElement !== select) {
-          select.value = val !== undefined ? String(val) : field.path === 'channel' ? '0' : String(options[0]?.value ?? '');
+          select.value =
+            val !== undefined
+              ? String(val)
+              : field.optional
+                ? ''
+                : field.path === 'channel'
+                  ? '0'
+                  : String(options[0]?.value ?? '');
         }
       };
       syncSelect();
@@ -845,6 +852,10 @@ export class PropertyInspector {
 
       select.addEventListener('change', () => {
         this._opts.onUiClick?.();
+        if (field.optional && select.value === '') {
+          applyValue(undefined);
+          return;
+        }
         const parsed = firstIsNum ? Number(select.value) : select.value;
         applyValue(field.path === 'channel' && Number(parsed) === 0 ? undefined : parsed);
       });
@@ -973,8 +984,9 @@ export class PropertyInspector {
 
       const syncNum = () => {
         const val = readCurrentVal();
-        if (val !== undefined && document.activeElement !== num) {
-          num.value = String(val);
+        if (document.activeElement !== num) {
+          if (val !== undefined) num.value = String(val);
+          else if (field.optional) num.value = '';
         }
       };
       syncNum();
@@ -984,14 +996,24 @@ export class PropertyInspector {
       num.addEventListener('input', () => {
         this._beginTx();
         const raw = num.value.trim();
-        if (raw === '' || raw === '-') return;
+        if (raw === '') {
+          if (field.optional) applyValue(undefined);
+          return;
+        }
+        if (raw === '-') return;
         const v = Number(raw);
         if (Number.isFinite(v)) {
           applyValue(v);
         }
       });
       num.addEventListener('change', () => {
-        const v = Number(num.value);
+        const raw = num.value.trim();
+        if (raw === '' && field.optional) {
+          applyValue(undefined);
+          this._commitTx(field.label);
+          return;
+        }
+        const v = Number(raw);
         if (Number.isFinite(v)) {
           const clamped = clampVal(v, field.min, field.max);
           num.value = String(clamped);
