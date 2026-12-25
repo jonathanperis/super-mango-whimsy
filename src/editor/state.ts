@@ -2,7 +2,7 @@
  * Undo/Redo EditorStore, Synchronous Physics Validation & Course Analytics
  * for Super Mango Whimsy Studio.
  */
-import { getBiomeTheme } from '../themes/registry';
+import { getBiomeTheme, resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
 import {
   BRIDGE_TILE_W,
   FLOOR_GAP_W,
@@ -770,8 +770,67 @@ function buildEntitySummary(
   }
 }
 
+const BIOME_TERRACE_LABELS: Record<BiomeId, string> = {
+  sunpetal_meadow: 'Meadow Terrace',
+  canopy_glade: 'Canopy Terrace',
+  magma_basalt: 'Magma Terrace',
+  cloudspire_skyway: 'Cloudspire Terrace',
+  obsidian_keep: 'Obsidian Terrace',
+  frostbite_glacier: 'Glacier Terrace',
+  starlight_whimsy: 'Starlight Terrace',
+};
+
+const FLUID_GAP_LABELS: Record<FluidKind, string> = {
+  water: 'Waterfall Gap',
+  lava: 'Lava Gap',
+  cloud_sea: 'Cloud Gap',
+  ice_chasm: 'Ice Gap',
+  starlight_nebula: 'Nebula Gap',
+};
+
+const FLUID_GAP_STATS_LABELS: Record<FluidKind, string> = {
+  water: 'Water Gaps',
+  lava: 'Lava Gaps',
+  cloud_sea: 'Cloud Gaps',
+  ice_chasm: 'Ice Gaps',
+  starlight_nebula: 'Nebula Gaps',
+};
+
+const BIOME_FLOAT_PLATFORM_LABELS: Partial<Record<BiomeId, string>> = {
+  magma_basalt: 'Basalt Platform',
+  cloudspire_skyway: 'Cloud Platform',
+  obsidian_keep: 'Iron Platform',
+  frostbite_glacier: 'Glacier Ledge',
+  starlight_whimsy: 'Dream Platform',
+};
+
+export function resolveBiomeEntityLabel(
+  kind: string,
+  defaultLabel: string,
+  biomeId: BiomeId,
+  fluidKind?: FluidKind,
+): string {
+  if (kind === 'platform_terrace') {
+    return BIOME_TERRACE_LABELS[biomeId] ?? defaultLabel;
+  }
+  if (kind === 'floor_gap') {
+    const resolvedFluid = fluidKind ?? getBiomeTheme(biomeId).defaultFluid;
+    return FLUID_GAP_LABELS[resolvedFluid] ?? defaultLabel;
+  }
+  if (kind === 'float_platform') {
+    return BIOME_FLOAT_PLATFORM_LABELS[biomeId] ?? 'Floating Island';
+  }
+  return defaultLabel;
+}
+
+export function resolveFluidGapStatsLabel(fluidKind: FluidKind): string {
+  return FLUID_GAP_STATS_LABELS[fluidKind] ?? 'Water Gaps';
+}
+
 export function searchEntities(level: LevelData, query: string): EntitySearchItem[] {
   const refs = listEntityRefs(level);
+  const biomeId = resolveLevelBiomeId(level);
+  const fluidKind = resolveLevelFluidKind(level);
   const entries: Array<{
     item: EntitySearchItem;
     ordinal: number;
@@ -804,7 +863,8 @@ export function searchEntities(level: LevelData, query: string): EntitySearchIte
         ? Math.floor(Number((data as { id?: number }).id ?? ordinal))
         : undefined;
     const displayNum = explicitId && explicitId > 0 ? explicitId : ordinal;
-    const label = spec.singleton ? spec.label : `${spec.label} #${displayNum}`;
+    const displayLabel = resolveBiomeEntityLabel(ref.kind, spec.label, biomeId, fluidKind);
+    const label = spec.singleton ? displayLabel : `${displayLabel} #${displayNum}`;
     const { summary, extraTokens } = buildEntitySummary(ref.kind, data, xPx, yPx, screenIndex);
 
     const item: EntitySearchItem = {
@@ -820,6 +880,7 @@ export function searchEntities(level: LevelData, query: string): EntitySearchIte
 
     const haystack = [
       label,
+      spec.label,
       ref.kind,
       spec.shortLabel,
       spec.category,

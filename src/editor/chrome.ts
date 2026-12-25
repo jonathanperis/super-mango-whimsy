@@ -57,11 +57,14 @@ import { renderShareModal as renderShareModalView } from './modals/shareModal';
 import { renderShortcutsModal as renderShortcutsModalView } from './modals/shortcutsModal';
 import { buildStartHubOverlay } from './modals/startHub';
 import { renderValidatorModal as renderValidatorModalView } from './modals/validatorModal';
+import { resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
 import {
   ALL_LAYERS,
   EditorStore,
   canSnapEntityToGround,
   getEntityLayer,
+  resolveBiomeEntityLabel,
+  resolveFluidGapStatsLabel,
   searchEntities,
   supportsCoinArc,
   type EntityRef,
@@ -1094,9 +1097,17 @@ export class StudioChrome {
 
       const hdr = document.createElement('div');
       hdr.className = 'smw-ctx-header';
+      const displayLabel = resolveBiomeEntityLabel(
+        ref.kind,
+        spec.label,
+        resolveLevelBiomeId(this._store.level),
+        resolveLevelFluidKind(this._store.level),
+      );
       hdr.textContent = inMulti
-        ? `${activeRefs.length} Selected · ${spec.label}`
-        : `${spec.label} #${ref.index + 1}`;
+        ? `${activeRefs.length} Selected · ${displayLabel}`
+        : spec.singleton
+          ? displayLabel
+          : `${displayLabel} #${ref.index + 1}`;
       this._contextMenuEl.appendChild(hdr);
 
       addItem(
@@ -3316,7 +3327,7 @@ export class StudioChrome {
 
       <div class="smw-stat-card">
         <div class="smw-stat-row">
-          <span>Water Gaps</span>
+          <span>${escapeHtml(resolveFluidGapStatsLabel(resolveLevelFluidKind(lvl)))}</span>
           <strong class="${gapOver ? 'text-danger' : ''}">${a.waterGapCount} / ${a.waterGapMax}</strong>
         </div>
         <div class="smw-meter">

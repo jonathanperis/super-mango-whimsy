@@ -19,6 +19,7 @@ import {
   VALID_FLUID_KINDS,
   getDefaultAtmospherePalette,
   resolveLevelBiomeId,
+  resolveLevelFluidKind,
 } from '../themes/registry';
 import {
   ENGINE_PHYSICS_DEFAULTS,
@@ -33,6 +34,7 @@ import {
   canSnapEntityToGround,
   getEntityBoundsPx,
   getEntityData,
+  resolveBiomeEntityLabel,
   supportsCoinArc,
   type EntityRef,
 } from './state';
@@ -54,25 +56,13 @@ export interface SharedFieldEntry {
 
 const EXCLUDED_BATCH_FIELD_PATHS = new Set(['x', 'id', 'patrol_x0', 'patrol_x1', 'label']);
 
-const BIOME_TERRACE_LABELS: Record<BiomeId, string> = {
-  sunpetal_meadow: 'Meadow Terrace',
-  canopy_glade: 'Canopy Terrace',
-  magma_basalt: 'Magma Terrace',
-  cloudspire_skyway: 'Cloudspire Terrace',
-  obsidian_keep: 'Obsidian Terrace',
-  frostbite_glacier: 'Glacier Terrace',
-  starlight_whimsy: 'Starlight Terrace',
-};
-
 export function resolveInspectorEntityLabel(
   kind: string,
   defaultLabel: string,
   biomeId: BiomeId,
+  fluidKind?: FluidKind,
 ): string {
-  if (kind === 'platform_terrace') {
-    return BIOME_TERRACE_LABELS[biomeId] ?? defaultLabel;
-  }
-  return defaultLabel;
+  return resolveBiomeEntityLabel(kind, defaultLabel, biomeId, fluidKind);
 }
 
 function normalizeBatchValue(path: string, val: unknown): unknown {
@@ -621,6 +611,7 @@ export class PropertyInspector {
       ref.kind,
       spec.label,
       resolveLevelBiomeId(this._store.level),
+      resolveLevelFluidKind(this._store.level),
     );
     const subEl = document.createElement('div');
     subEl.className = 'smw-insp-sub';
