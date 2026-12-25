@@ -33,6 +33,7 @@ export interface TslWaterMaterialOptions {
   foam?: THREE.ColorRepresentation;
   skyColor?: THREE.ColorRepresentation;
   emissiveStrength?: number;
+  wonderMode?: number;
 }
 
 export function createTslWaterMaterial(opts: TslWaterMaterialOptions = {}): MeshStandardNodeMaterial {
@@ -51,6 +52,7 @@ export function createTslWaterMaterial(opts: TslWaterMaterialOptions = {}): Mesh
   const uSky = uniform(new THREE.Color(opts.skyColor ?? '#64C2F8'));
   const uTime = uniform(0.0);
   const uEmissive = uniform(opts.emissiveStrength ?? 0.0);
+  const uWonder = uniform(Math.max(0, Math.min(1, opts.wonderMode ?? 0.0)));
 
   const N = normalize(normalWorld);
   const V = normalize(cameraPosition.sub(positionWorld));
@@ -87,10 +89,12 @@ export function createTslWaterMaterial(opts: TslWaterMaterialOptions = {}): Mesh
   } else {
     const causticCol = baseCol.add(caustics.mul(0.28));
     const skyCol = mix(causticCol, uSky, fresnel.mul(0.32));
-    mat.colorNode = mix(skyCol, uFoam, smoothstep(0.86, 0.98, wave).mul(0.48));
+    const foamCol = mix(uFoam, color('#75ADFA'), uWonder.mul(0.78));
+    const foamWeight = smoothstep(0.86, 0.98, wave).mul(mix(float(0.48), float(0.34), uWonder));
+    mat.colorNode = mix(skyCol, foamCol, foamWeight);
   }
   mat.userData.tslShaderKind = 'water-tsl-v1';
   mat.userData.fluidKind = kind;
-  mat.userData.uniforms = { uShallow, uDeep, uFoam, uSky, uTime, uEmissive };
+  mat.userData.uniforms = { uShallow, uDeep, uFoam, uSky, uTime, uEmissive, uWonder };
   return mat;
 }

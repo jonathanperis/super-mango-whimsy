@@ -79,6 +79,7 @@ export function convertSceneMaterialsToTsl(scene: THREE.Scene): SceneTslConversi
         foam: u?.uFoamColor?.value ?? '#F7FDFF',
         skyColor: u?.uSkyColor?.value ?? '#64C2F8',
         emissiveStrength: Number(u?.uEmissiveStrength?.value ?? 0),
+        wonderMode: Number(u?.uWonderMode?.value ?? 0),
       });
       mesh.material = waterMat;
       report.convertedWater++;
@@ -93,6 +94,8 @@ export function convertSceneMaterialsToTsl(scene: THREE.Scene): SceneTslConversi
         side: lambert.side,
         strataEnabled: Boolean(lambert.userData?.clayStrataBiome !== undefined),
         charlieSheen: lambert.userData?.__clayShadingApplied ? 0.25 : 0.0,
+        snowGlint: scene.userData?.biomeId === 'frostbite_glacier' ? 1.0 : 0.0,
+        iridescence: scene.userData?.biomeId === 'starlight_whimsy' ? 1.0 : 0.0,
       });
       if (lambert.map) clayMat.map = lambert.map;
       if (lambert.vertexColors) clayMat.vertexColors = true;

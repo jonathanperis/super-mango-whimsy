@@ -133,7 +133,7 @@ export function createTslClayMaterial(opts: TslClayMaterialOptions = {}): MeshLa
   const snowRnd = fract(sin(dot(snowCell, vec2(127.1, 311.7))).mul(43758.5453));
   const snowPhase = fract(snowRnd.mul(17.3).add(dot(vec2(V.x, V.y), vec2(3.7, 5.1))).add(positionWorld.x.mul(0.65)));
   const snowMask = smoothstep(0.90, 0.99, snowPhase).mul(step(0.80, snowRnd)).mul(step(0.60, N.y));
-  const snowSparkle = color('#E0F7FF').mul(snowMask.mul(uSnowGlint).mul(0.45));
+  const snowSparkle = color('#E0F7FF').mul(snowMask.mul(uSnowGlint).mul(0.58));
 
   const pearlPhase = sin(dot(N, V).mul(4.5).add(positionWorld.x.mul(0.9)).add(positionWorld.z.mul(0.7))).mul(0.5).add(0.5);
   const pearlCol = mix(color('#D1A3FF'), color('#94F0FF'), pearlPhase);
