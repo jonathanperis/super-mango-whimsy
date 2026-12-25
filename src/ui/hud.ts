@@ -1244,9 +1244,10 @@ export class HudUI {
       'quality',
       'Graphics Quality',
       [
-        ['ultra', 'Ultra (4K Shadows + Full AO)'],
-        ['high', 'High (Balanced 60 FPS)'],
-        ['balanced', 'Balanced (Fastest)'],
+        ['cinematic', 'Cinematic (4x MSAA + Max Bokeh)'],
+        ['ultra', 'Ultra (4x MSAA + Full AO)'],
+        ['high', 'High (2x MSAA, 60 FPS)'],
+        ['balanced', 'Balanced (FXAA, Fastest)'],
       ],
       'high'
     );

@@ -147,6 +147,7 @@ const VALID_PRESETS: ReadonlySet<string> = new Set([
 ]);
 
 const VALID_QUALITIES: ReadonlySet<string> = new Set([
+  'cinematic',
   'ultra',
   'high',
   'balanced',
@@ -743,8 +744,8 @@ async function boot(): Promise<void> {
       qualityManuallySet = true;
       diorama.setQuality?.(value as QualityTier);
       composer.setQuality?.(value as QualityTier);
-      // Sync GTAO toggle automatically with quality tier (Ultra enables GTAO; High/Balanced default off for 60 FPS)
-      settings.gtao = value === 'ultra';
+      // Sync GTAO toggle automatically with quality tier (Cinematic/Ultra enable GTAO; High/Balanced default off for 60 FPS)
+      settings.gtao = value === 'ultra' || value === 'cinematic';
       composer.setEffectToggles?.({
         gtao: settings.gtao,
         dof: settings.dof,
@@ -2588,13 +2589,18 @@ async function boot(): Promise<void> {
         govFrames = 0;
         govTimeAccum = 0;
         if (avgMs > 24.0 && settings.quality !== 'balanced') {
-          const nextTier: QualityTier = settings.quality === 'ultra' ? 'high' : 'balanced';
+          const nextTier: QualityTier =
+            settings.quality === 'cinematic'
+              ? 'ultra'
+              : settings.quality === 'ultra'
+                ? 'high'
+                : 'balanced';
           settings.quality = nextTier;
-          settings.gtao = false;
+          settings.gtao = nextTier === 'ultra';
           diorama.setQuality?.(nextTier, { preserveShadowMap: true });
           composer.setQuality?.(nextTier, { preserveRenderTargets: true });
           composer.setEffectToggles?.({
-            gtao: false,
+            gtao: settings.gtao,
             dof: settings.dof,
             bloom: settings.bloom,
           });

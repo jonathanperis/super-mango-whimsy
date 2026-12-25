@@ -35,7 +35,7 @@ export type LightingPreset =
 
 export type LightingSelection = LightingPreset | 'auto';
 
-export type QualityTier = 'ultra' | 'high' | 'balanced';
+export type QualityTier = 'cinematic' | 'ultra' | 'high' | 'balanced';
 
 export interface RailData {
   uid?: string;

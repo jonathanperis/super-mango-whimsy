@@ -13,6 +13,7 @@ import {
 } from '../core/cameraRig';
 import { InputController } from '../core/input';
 import { loadControlBindings } from '../core/inputBindings';
+import { loadRawStorage, saveRawStorage } from '../core/storage';
 import { SandboxEntities } from '../gameplay/entities/index';
 import { ParticleSystem } from '../gameplay/particles';
 import { ACTOR_Z, MangoPlayer } from '../gameplay/player';
@@ -393,6 +394,19 @@ function isTypingElement(target: EventTarget | null): boolean {
 /**
  * Interactive 3D Clay Diorama Viewport + Live Playtest Engine for Studio.
  */
+const STUDIO_QUALITY_KEY = 'smw.studio.quality.v1';
+const VALID_STUDIO_QUALITIES: ReadonlySet<string> = new Set([
+  'cinematic',
+  'ultra',
+  'high',
+  'balanced',
+]);
+
+function loadStudioQuality(): QualityTier {
+  const raw = loadRawStorage(STUDIO_QUALITY_KEY);
+  return raw && VALID_STUDIO_QUALITIES.has(raw) ? (raw as QualityTier) : 'high';
+}
+
 export class StudioViewport3D {
   private readonly _container: HTMLElement;
   private readonly _audio: AudioManager | null;
@@ -411,7 +425,7 @@ export class StudioViewport3D {
   private _gltfLoader: ReturnType<typeof createSharedGltfLoader> | null = null;
   private _texLoader: THREE.TextureLoader | null = null;
 
-  private _quality: QualityTier = 'high';
+  private _quality: QualityTier = loadStudioQuality();
   private _lightingPreset: LightingPreset = 'sunny';
   private _wonderPreview = false;
   private _status: 'loading' | 'ready' | 'error' = 'loading';
@@ -1161,7 +1175,11 @@ export class StudioViewport3D {
         quality: this._quality,
       });
       this._composer = composer;
-      composer.setEffectToggles?.({ gtao: false, dof: true, bloom: true });
+      composer.setEffectToggles?.({
+        gtao: this._quality === 'ultra' || this._quality === 'cinematic',
+        dof: true,
+        bloom: this._quality !== 'balanced',
+      });
 
       const particles = new ParticleSystem(scene);
       this._particles = particles;
@@ -2072,7 +2090,11 @@ export class StudioViewport3D {
         this._markPersistentResourcesNeedsUpdate();
         this.syncSize(true);
         diorama.setLightingPreset(this._lightingPreset);
-        composer.setEffectToggles({ gtao: false, dof: true, bloom: true });
+        composer.setEffectToggles({
+          gtao: this._quality === 'ultra' || this._quality === 'cinematic',
+          dof: true,
+          bloom: this._quality !== 'balanced',
+        });
         this._disablePointLights();
 
         if (this._syncTimer !== null) {
@@ -2378,6 +2400,25 @@ export class StudioViewport3D {
     this._lightingPreset = preset;
     this._diorama?.setLightingPreset(preset);
     this._markPreviewDirty();
+  }
+
+  getQuality(): QualityTier {
+    return this._quality;
+  }
+
+  setQuality(tier: QualityTier | string): QualityTier {
+    const next: QualityTier = VALID_STUDIO_QUALITIES.has(tier) ? (tier as QualityTier) : 'high';
+    this._quality = next;
+    saveRawStorage(STUDIO_QUALITY_KEY, next);
+    this._diorama?.setQuality(next);
+    this._composer?.setQuality(next);
+    this._composer?.setEffectToggles({
+      gtao: next === 'ultra' || next === 'cinematic',
+      dof: true,
+      bloom: next !== 'balanced',
+    });
+    this._markPreviewDirty();
+    return next;
   }
 
   setWonderPreview(enabled: boolean): void {

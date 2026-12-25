@@ -3,7 +3,7 @@ import type { LevelAtmosphereOverrides, LightingPreset, QualityTier } from '../l
 
 /**
  * High-performance Pixar / Nintendo miniature clay diorama scene:
- * - Adaptive quality tiers ('ultra' | 'high' | 'balanced') with Retina-smart DPR caps
+ * - Adaptive quality tiers ('cinematic' | 'ultra' | 'high' | 'balanced') with Retina-smart DPR caps
  * - 5 curated Alpine lighting mood presets ('sunny' | 'misty_dawn' | 'golden_hour' | 'twilight_dusk' | 'alpenglow_sunset')
  * - Fast native hardware PCFSoftShadowMap + shadow-texel scrolling snap (zero multi-tap PCSS overhead)
  * - Lazily cached high-HDR procedural PMREM studio environments per lighting mood
@@ -1646,6 +1646,7 @@ export interface DioramaSceneHandle {
 }
 
 export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
+  cinematic: { shadowSize: 2048, shadowRadius: 3.6, dprCap: 2.0, hiResDprCap: 1.5, shotDprCap: 2.0 },
   ultra: { shadowSize: 2048, shadowRadius: 3.4, dprCap: 1.5, hiResDprCap: 1.25, shotDprCap: 2.0 },
   high: { shadowSize: 1024, shadowRadius: 3.0, dprCap: 1.25, hiResDprCap: 1.0, shotDprCap: 1.5 },
   balanced: { shadowSize: 1024, shadowRadius: 2.8, dprCap: 1.0, hiResDprCap: 1.0, shotDprCap: 1.0 },
@@ -1656,7 +1657,7 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     id: 'sunny',
     label: 'Sunny Alpine',
     bgHex: '#3D96E6',
-    exposure: 0.86,
+    exposure: 1.30,
     envIntensity: 0.44,
     sky: {
       zenith: '#2576D6',
@@ -1689,13 +1690,13 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     mistFar: '#B4E0FC',
     sunShaftColor: '#FFF6D8',
     sunShaftOpacity: 0.195,
-    grade: { shadowTint: [0.935, 0.968, 1.062], highlightTint: [1.068, 1.024, 0.938], saturation: 1.09 },
+    grade: { shadowTint: [0.935, 0.968, 1.062], highlightTint: [1.068, 1.024, 0.938], saturation: 1.12 },
   },
   golden_hour: {
     id: 'golden_hour',
     label: 'Golden Hour',
     bgHex: '#1C3B78',
-    exposure: 0.86,
+    exposure: 1.28,
     envIntensity: 0.48,
     sky: {
       zenith: '#1C3B78',
@@ -1728,13 +1729,13 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     mistFar: '#B488A6',
     sunShaftColor: '#FFC462',
     sunShaftOpacity: 0.235,
-    grade: { shadowTint: [0.895, 0.885, 1.115], highlightTint: [1.135, 1.015, 0.825], saturation: 1.12 },
+    grade: { shadowTint: [0.895, 0.885, 1.115], highlightTint: [1.135, 1.015, 0.825], saturation: 1.14 },
   },
   alpenglow_sunset: {
     id: 'alpenglow_sunset',
     label: 'Alpenglow',
     bgHex: '#16164A',
-    exposure: 0.87,
+    exposure: 1.29,
     envIntensity: 0.50,
     sky: {
       zenith: '#16164A',
@@ -1767,13 +1768,13 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     mistFar: '#DE889C',
     sunShaftColor: '#FFA688',
     sunShaftOpacity: 0.185,
-    grade: { shadowTint: [0.905, 0.895, 1.115], highlightTint: [1.11, 0.965, 0.905], saturation: 1.12 },
+    grade: { shadowTint: [0.905, 0.895, 1.115], highlightTint: [1.11, 0.965, 0.905], saturation: 1.14 },
   },
   twilight_dusk: {
     id: 'twilight_dusk',
     label: 'Twilight Dusk',
     bgHex: '#1A215C',
-    exposure: 0.88,
+    exposure: 1.31,
     envIntensity: 0.50,
     sky: {
       zenith: '#18205C',
@@ -1806,13 +1807,13 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     mistFar: '#8678C4',
     sunShaftColor: '#FFBA98',
     sunShaftOpacity: 0.165,
-    grade: { shadowTint: [0.875, 0.895, 1.145], highlightTint: [1.085, 0.995, 0.955], saturation: 1.11 },
+    grade: { shadowTint: [0.875, 0.895, 1.145], highlightTint: [1.085, 0.995, 0.955], saturation: 1.13 },
   },
   misty_dawn: {
     id: 'misty_dawn',
     label: 'Misty Dawn',
     bgHex: '#36529A',
-    exposure: 0.88,
+    exposure: 1.30,
     envIntensity: 0.52,
     sky: {
       zenith: '#36529A',
@@ -1845,7 +1846,7 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
     mistFar: '#D4C0EC',
     sunShaftColor: '#FFECD2',
     sunShaftOpacity: 0.18,
-    grade: { shadowTint: [0.935, 0.925, 1.095], highlightTint: [1.075, 1.015, 0.965], saturation: 1.02 },
+    grade: { shadowTint: [0.935, 0.925, 1.095], highlightTint: [1.075, 1.015, 0.965], saturation: 1.06 },
   },
 };
 
@@ -2399,13 +2400,15 @@ export function createDioramaScene(
 
   renderer.setPixelRatio(getEffectiveDpr());
   renderer.setSize(lastW, lastH, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = LIGHTING_PRESETS[activePresetName].exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  // 9-tap PCFSoft on Ultra; lean 4-tap hardware PCFShadowMap on High/Balanced (-0.5ms GPU, visually near-identical!)
+  // 9-tap PCFSoft on Cinematic/Ultra; lean 4-tap hardware PCFShadowMap on High/Balanced (-0.5ms GPU, visually near-identical!)
   renderer.shadowMap.type =
-    activeQuality === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    activeQuality === 'ultra' || activeQuality === 'cinematic'
+      ? THREE.PCFSoftShadowMap
+      : THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(LIGHTING_PRESETS[activePresetName].bgHex);
@@ -2870,6 +2873,7 @@ export function createDioramaScene(
   };
 
   scene.userData.lightingPreset = initPreset;
+  scene.userData.qualityTier = activeQuality;
   scene.userData.getSparkleRush = getSparkleRush;
   scene.userData.triggerSparkleRush = triggerSparkleRush;
   scene.userData.setWonderMode = setWonderMode;
@@ -3021,12 +3025,14 @@ export function createDioramaScene(
       return activeQuality;
     }
     activeQuality = key;
+    scene.userData.qualityTier = activeQuality;
     const prof = QUALITY_PROFILES[key];
 
     // Skip synchronous shadow-map disposal/reallocation during mid-gameplay auto-downgrades
     // so DPR/bloom adjustments never stall the WebGL pipeline mid-jump!
     if (!opts?.preserveShadowMap) {
-      const nextShadowType = key === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      const nextShadowType =
+        key === 'ultra' || key === 'cinematic' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
       if (renderer.shadowMap.type !== nextShadowType) {
         renderer.shadowMap.type = nextShadowType;
       }

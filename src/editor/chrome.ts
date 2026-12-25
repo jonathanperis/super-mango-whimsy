@@ -31,7 +31,7 @@ import {
 } from './modals/endlessOverlay';
 import type { PackRunnerSnapshot } from './packRunner';
 import { FLOOR_Y } from '../level/coordinates';
-import type { LevelData, LightingPreset } from '../level/types';
+import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import {
   ARCHITECTURAL_PREFABS,
   ENTITY_CATALOG,
@@ -128,6 +128,7 @@ export interface StudioHostActions {
   onCaptureThumbnail: () => string | undefined;
   onToggleWonderPreview?: (enabled: boolean) => void;
   onToggleDirectEdit3d?: (enabled: boolean) => void;
+  onQualityChange?: (tier: QualityTier) => void;
   onToggleRulers?: (visible: boolean) => void;
   onSaveCustomPrefab?: (refs: Array<{ kind: string; index: number }>) => void;
   onLayoutChange?: (patch: { splitRatio?: number; leftCollapsed?: boolean; rightCollapsed?: boolean; viewMode?: StudioViewMode }) => void;
@@ -466,6 +467,7 @@ export class StudioChrome {
   private _localMuted = false;
   private _status3dPill!: HTMLElement;
   private _mood3dSelect!: HTMLSelectElement;
+  private _quality3dSelect!: HTMLSelectElement;
   private _smartGuidesBtn!: HTMLButtonElement;
   private _rulersBtn!: HTMLButtonElement;
   private _templatesBtn!: HTMLButtonElement;
@@ -890,6 +892,12 @@ export class StudioChrome {
     this._wonderPreview = active;
     this._wonder3dStripBtn.classList.toggle('active', active);
     this._wonder3dStripBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  setQuality(tier: QualityTier): void {
+    if (this._quality3dSelect && this._quality3dSelect.value !== tier) {
+      this._quality3dSelect.value = tier;
+    }
   }
 
   setSplitRatio(ratio: number): void {
@@ -2446,6 +2454,28 @@ export class StudioChrome {
       this._store.setLightingPreset(this._mood3dSelect.value as LightingPreset);
     });
 
+    this._quality3dSelect = document.createElement('select');
+    this._quality3dSelect.className = 'smw-select smw-select-xs';
+    this._quality3dSelect.title = '3D Render Quality Tier';
+    this._quality3dSelect.setAttribute('aria-label', '3D Render Quality Tier');
+    this._quality3dSelect.setAttribute('data-testid', 'select-3d-quality');
+    for (const [val, label] of [
+      ['balanced', 'Balanced'],
+      ['high', 'High'],
+      ['ultra', 'Ultra'],
+      ['cinematic', 'Cinematic'],
+    ] as const) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      this._quality3dSelect.appendChild(opt);
+    }
+    this._quality3dSelect.value = 'high';
+    this._quality3dSelect.addEventListener('change', () => {
+      this._actions.onUiClick?.();
+      this._actions.onQualityChange?.(this._quality3dSelect.value as QualityTier);
+    });
+
     this._wonder3dStripBtn = document.createElement('button');
     this._wonder3dStripBtn.type = 'button';
     this._wonder3dStripBtn.className = 'smw-btn smw-btn-xs';
@@ -2475,7 +2505,13 @@ export class StudioChrome {
       this._actions.onToggleDirectEdit3d?.(next);
     });
 
-    strip.append(this._status3dPill, this._mood3dSelect, this._wonder3dStripBtn, this._directEdit3dBtn);
+    strip.append(
+      this._status3dPill,
+      this._mood3dSelect,
+      this._quality3dSelect,
+      this._wonder3dStripBtn,
+      this._directEdit3dBtn,
+    );
     return strip;
   }
 

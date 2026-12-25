@@ -1300,6 +1300,10 @@ async function bootStudio(): Promise<void> {
       viewport3d.setWonderPreview(enabled);
       chrome.setWonderPreview(enabled);
     },
+    onQualityChange: (tier) => {
+      const applied = viewport3d.setQuality(tier);
+      chrome.setQuality(applied);
+    },
     onToggleDirectEdit3d: (enabled) => {
       viewport3d.setDirectEditEnabled(enabled);
       chrome.setDirectEdit3d(enabled);
@@ -2034,6 +2038,7 @@ async function bootStudio(): Promise<void> {
   chrome.setViewMode(initialViewMode);
   chrome.setMotionSim(false);
   chrome.setWonderPreview(false);
+  chrome.setQuality(viewport3d.getQuality());
   chrome.setRulersVisible(canvas2d.isRulersVisible());
   chrome.setCameraPreset(viewport3d.getCameraPreset());
   viewport3d.setDirectEditGridSize(store.gridSizePx);
