@@ -7017,10 +7017,11 @@ function buildWaterfallPlungeFoam(
         vec3 goldenCol = tex.rgb * vec3(1.20, 1.10, 0.96) + vec3(0.12, 0.09, 0.05);
         vec3 col = mix(dayCol, goldenCol, uMoodWarmth * 0.65);
 
-        vec3 whimsyCol = tex.rgb * vec3(0.68, 1.24, 1.42) + vec3(0.06, 0.24, 0.34);
-        col = mix(col, whimsyCol, uWonderMode * 0.78);
+        vec3 whimsyCol = tex.rgb * vec3(0.36, 0.62, 1.18) + vec3(0.08, 0.14, 0.34);
+        col = mix(col, whimsyCol, uWonderMode * 0.92);
+        float outAlpha = alpha * mix(1.0, 0.64, uWonderMode);
 
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
+        gl_FragColor = vec4(col, clamp(outAlpha, 0.0, 0.96));
       }
     `,
   });

@@ -1114,8 +1114,8 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       max(feederMask * smoothstep(-2.8, -0.8, wz) * (0.42 + 0.26 * ripVal), plungePoolRing),
       max(max(feederShoreEdge * 0.72, riverJunctionFoam), cascadeRapidsFoam)
     );
-    vec3 foamCol = mix(uFoamColor, vec3(0.92, 0.94, 1.0), wonder * 0.45);
-    waterCol = mix(waterCol, foamCol, clamp(max(foamEdge, plungeFoam), 0.0, 0.90));
+    vec3 foamCol = mix(uFoamColor, vec3(0.46, 0.68, 0.98), wonder * 0.78);
+    waterCol = mix(waterCol, foamCol, clamp(max(foamEdge, plungeFoam), 0.0, mix(0.90, 0.66, wonder)));
 
     // Subtle sky reflection sheen (suppressed for emissive lava/cloud sea)
     waterCol = mix(waterCol, uSkyColor, (0.14 + 0.12 * riverFresnel) * (1.0 - step(0.5, uFluidMode) * 0.7));

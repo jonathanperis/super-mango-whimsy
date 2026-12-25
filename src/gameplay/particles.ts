@@ -1621,7 +1621,7 @@ export class ParticleSystem {
       p.age = 0;
       p.life = this._randRange(0.95, 1.48);
       p.size = this._randRange(0.42, 0.70);
-      p.maxOpacity = this._randRange(0.48, 0.68);
+      p.maxOpacity = wonderW > 0.35 ? this._randRange(0.28, 0.40) : this._randRange(0.48, 0.68);
       p.rot = this._randRange(0, Math.PI * 2);
       p.spin = this._randRange(-0.75, 0.75);
       p.drag = 1.22;
@@ -1633,7 +1633,7 @@ export class ParticleSystem {
       p.vy = this._randRange(0.18, 0.38);
       p.vz = this._randRange(0.08, 0.24);
       if (wonderW > 0.35) {
-        _tmpColor.setHex(i % 2 === 0 ? 0xe0f8ff : 0xe4c8ff);
+        _tmpColor.setHex(i % 2 === 0 ? 0x62a8ff : 0x947cf4);
       } else {
         _tmpColor.setHex(i % 2 === 0 ? 0xf6feff : 0xd4f7ff);
       }
@@ -2493,6 +2493,9 @@ export class ParticleSystem {
       const dPos = this._dustGeo.posScale;
       const dCol = this._dustGeo.colAlpha;
       const dRot = this._dustGeo.rot;
+      const dustWonderW = typeof this._scene?.userData?.getWonderMode === 'function'
+        ? Math.max(0, Math.min(1, Number(this._scene.userData.getWonderMode()) || 0))
+        : 0;
       for (let i = 0; i < DUST_POOL_SIZE; i++) {
         const p = this._dustPool[i];
         const o = i * 4;
@@ -2538,10 +2541,18 @@ export class ParticleSystem {
         dPos[o + 1] = p.y;
         dPos[o + 2] = p.z;
         dPos[o + 3] = p.size * expand;
-        dCol[o] = p.r;
-        dCol[o + 1] = p.g;
-        dCol[o + 2] = p.b;
-        dCol[o + 3] = p.maxOpacity * fadeIn * Math.max(0, fadeOut);
+        if (p.isMist && dustWonderW > 0.01) {
+          const wMix = dustWonderW * 0.78;
+          dCol[o] = p.r + (0.38 - p.r) * wMix;
+          dCol[o + 1] = p.g + (0.56 - p.g) * wMix;
+          dCol[o + 2] = p.b + (0.98 - p.b) * wMix;
+          dCol[o + 3] = p.maxOpacity * (1.0 - 0.42 * dustWonderW) * fadeIn * Math.max(0, fadeOut);
+        } else {
+          dCol[o] = p.r;
+          dCol[o + 1] = p.g;
+          dCol[o + 2] = p.b;
+          dCol[o + 3] = p.maxOpacity * fadeIn * Math.max(0, fadeOut);
+        }
         dRot[i] = p.rot;
       }
       if (dustDirty) {
