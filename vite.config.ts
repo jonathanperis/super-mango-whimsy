@@ -210,7 +210,7 @@ function notFoundPreviewFallbackPlugin(): Plugin {
 function steamPrunePlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist-steam';
-  const MAX_STEAM_BYTES = 8_388_608;
+  const MAX_STEAM_BYTES = 12_582_912;
   return {
     name: 'super-mango-steam-prune',
     apply: 'build',

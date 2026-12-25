@@ -37,6 +37,7 @@ import { PhysicsWorld } from '../physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../physics/validator';
 import { createDioramaScene, type DioramaSceneHandle } from '../render/dioramaScene';
 import { createDioramaComposer, type DioramaComposerHandle } from '../render/postProcess';
+import { GpuPerfOverlay, type GpuFrameTelemetry } from '../render/gpuProfiler';
 import { updateWaterTime } from '../render/waterShader';
 import {
   buildSandboxWorld,
@@ -485,6 +486,8 @@ export class StudioViewport3D {
   private _visualDragActive = false;
   private _gizmos: Viewport3DGizmoManager | null = null;
   private _debugOverlay: PhysicsDebugOverlay | null = null;
+  private _gpuPerfOverlay: GpuPerfOverlay | null = null;
+  private _gpuPerfExplicit = false;
   private _physicsDebugEnabled = false;
   private _playTimeScale: 1 | 0.5 | 0.25 = 1;
   private _playFramePaused = false;
@@ -785,11 +788,33 @@ export class StudioViewport3D {
       this._debugOverlay = new PhysicsDebugOverlay(this._container);
     }
     this._debugOverlay?.setEnabled(this._physicsDebugEnabled && this._isPlaying);
+    this._syncGpuPerfOverlayVisibility();
     if (!this._physicsDebugEnabled) {
       this._playFramePaused = false;
       this._pendingFrameSteps = 0;
     }
     this._markPreviewDirty();
+  }
+
+  private _syncGpuPerfOverlayVisibility(): void {
+    const show = this._gpuPerfExplicit || (this._physicsDebugEnabled && this._isPlaying);
+    if (show && !this._gpuPerfOverlay) {
+      this._gpuPerfOverlay = new GpuPerfOverlay(this._container, { topPx: 54, leftPx: 10 });
+    }
+    this._gpuPerfOverlay?.setVisible(show);
+  }
+
+  toggleGpuPerfOverlay(): boolean {
+    this._gpuPerfExplicit = !this._gpuPerfExplicit;
+    this._syncGpuPerfOverlayVisibility();
+    if (this._gpuPerfOverlay?.isVisible() && this._composer?.getTelemetry) {
+      this._gpuPerfOverlay.update(this._composer.getTelemetry());
+    }
+    return this._gpuPerfExplicit;
+  }
+
+  getGpuTelemetry(): GpuFrameTelemetry | null {
+    return this._composer?.getTelemetry?.() ?? null;
   }
 
   isPhysicsDebugEnabled(): boolean {
@@ -1670,6 +1695,7 @@ export class StudioViewport3D {
       protectTree(this._diorama.skyDome);
       if (this._diorama.scene.environment) texs.add(this._diorama.scene.environment);
       if (this._diorama.sunLight.shadow?.map?.texture) texs.add(this._diorama.sunLight.shadow.map.texture);
+      if (this._diorama.nearShadowLight?.shadow?.map?.texture) texs.add(this._diorama.nearShadowLight.shadow.map.texture);
     }
     if (this._gizmos) {
       this._gizmos.collectProtectedResources(geos, mats);
@@ -3152,6 +3178,9 @@ export class StudioViewport3D {
     }
 
     this._composer?.render();
+    if (this._gpuPerfOverlay?.isVisible() && this._composer?.getTelemetry) {
+      this._gpuPerfOverlay.update(this._composer.getTelemetry(), now);
+    }
     if (this._isPlaying && this._physicsDebugEnabled && this._debugOverlay && this._player && this._diorama?.camera) {
       const hb = this._player.getHitbox?.() ?? { x: this._player.getCenterX() - 12, y: this._player.getFeetY() - 28, w: 24, h: 28 };
       this._debugOverlay.render(this._diorama.camera, {
@@ -3227,11 +3256,14 @@ export class StudioViewport3D {
       });
       if (this._diorama.scene.environment) dioramaTexs.add(this._diorama.scene.environment);
       if (this._diorama.sunLight.shadow?.map?.texture) dioramaTexs.add(this._diorama.sunLight.shadow.map.texture);
+      if (this._diorama.nearShadowLight?.shadow?.map?.texture) dioramaTexs.add(this._diorama.nearShadowLight.shadow.map.texture);
     }
 
     this._disposeCurrentLevelScene(true);
     this._debugOverlay?.dispose();
     this._debugOverlay = null;
+    this._gpuPerfOverlay?.dispose();
+    this._gpuPerfOverlay = null;
     this._gizmos?.dispose();
     this._gizmos = null;
     clearSharedHeroPropsAtlasCache(this._texLoader);

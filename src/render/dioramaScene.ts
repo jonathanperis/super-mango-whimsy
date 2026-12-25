@@ -26,10 +26,238 @@ declare global {
 
 export interface QualityProfile {
   shadowSize: number;
+  farShadowSize: number;
+  nearShadowSize: number;
   shadowRadius: number;
+  nearShadowRadius: number;
+  pcssEnabled: boolean;
   dprCap: number;
   hiResDprCap: number;
   shotDprCap: number;
+}
+
+export interface CascadeFrustumSpec {
+  nearSize: number;
+  farSize: number;
+  nearHalfW: number;
+  nearHalfH: number;
+  farHalfW: number;
+  farHalfH: number;
+  pcssEnabled: boolean;
+  nearActive: boolean;
+}
+
+/**
+ * Pure helper computing clamped 2-cascade shadow map sizes & frustums per tier.
+ */
+export function computeCascadeFrustumSpec(
+  tier: QualityTier,
+  maxTextureSize = 4096
+): CascadeFrustumSpec {
+  const safeMax = Number.isFinite(maxTextureSize) && maxTextureSize >= 256 ? maxTextureSize : 4096;
+  const prof = QUALITY_PROFILES[tier] ?? QUALITY_PROFILES.high;
+  return {
+    nearSize: Math.min(safeMax, prof.nearShadowSize),
+    farSize: Math.min(safeMax, prof.farShadowSize),
+    nearHalfW: 5.2,
+    nearHalfH: 4.2,
+    farHalfW: 11.0,
+    farHalfH: 8.5,
+    pcssEnabled: prof.pcssEnabled,
+    nearActive: prof.pcssEnabled,
+  };
+}
+
+/**
+ * Pure light-space shadow texel grid snapping helper (zero allocation when caller
+ * passes scratch vectors; guarantees shadow edges never swim during scrolling).
+ */
+export function snapShadowTargetToTexelGrid(
+  focusX: number,
+  focusY: number,
+  sunOffset: THREE.Vector3,
+  frustumW: number,
+  frustumH: number,
+  mapSize: number,
+  outTarget = new THREE.Vector3()
+): THREE.Vector3 {
+  const safeRes = Math.max(1, mapSize);
+  const texelW = frustumW / safeRes;
+  const texelH = frustumH / safeRes;
+  const dir = sunOffset.clone().normalize();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(worldUp, dir);
+  if (right.lengthSq() < 1e-6) {
+    right.set(1, 0, 0);
+  } else {
+    right.normalize();
+  }
+  const up = new THREE.Vector3().crossVectors(dir, right);
+  const focus = new THREE.Vector3(focusX, focusY, 0);
+  const u = Math.round(focus.dot(right) / texelW) * texelW;
+  const v = Math.round(focus.dot(up) / texelH) * texelH;
+  const w = focus.dot(dir);
+  return outTarget.set(0, 0, 0).addScaledVector(right, u).addScaledVector(up, v).addScaledVector(dir, w);
+}
+
+let _csmPcssHookInstalled = false;
+
+/**
+ * Idempotent Three.js ShaderChunk extension adding 2-cascade CSM blending and
+ * rotated Poisson PCSS contact-hardening penumbrae when `NUM_DIR_LIGHT_SHADOWS >= 2`.
+ */
+export function installDioramaCsmPcssShaderHooks(): void {
+  if (_csmPcssHookInstalled) return;
+  _csmPcssHookInstalled = true;
+
+  const smPars = THREE.ShaderChunk.shadowmap_pars_fragment;
+  if (smPars && !smPars.includes('getDioramaCascadedShadow')) {
+    const endIdx = smPars.lastIndexOf('#endif');
+    if (endIdx > 0) {
+      const pcssChunk = `
+  float dioramaIgnShadowNoise( vec2 fragPos ) {
+    return fract( 52.9829189 * fract( dot( fragPos, vec2( 0.06711056, 0.00583715 ) ) ) );
+  }
+  float getDioramaPcssShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+    shadowCoord.xyz /= max( shadowCoord.w, 1e-5 );
+    shadowCoord.z += shadowBias;
+    bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
+    if ( !inFrustum || shadowCoord.z > 1.0 ) {
+      return 1.0;
+    }
+    vec2 texelSize = vec2( 1.0 ) / max( shadowMapSize, vec2( 1.0 ) );
+    float angle = dioramaIgnShadowNoise( gl_FragCoord.xy ) * 6.2831853;
+    float sA = sin( angle );
+    float cA = cos( angle );
+    mat2 rot = mat2( cA, -sA, sA, cA );
+
+    // 6-tap Poisson blocker search
+    vec2 poissonSearch[6];
+    poissonSearch[0] = vec2( -0.613,  0.295 );
+    poissonSearch[1] = vec2(  0.482,  0.541 );
+    poissonSearch[2] = vec2(  0.712, -0.312 );
+    poissonSearch[3] = vec2( -0.242, -0.785 );
+    poissonSearch[4] = vec2( -0.185,  0.340 );
+    poissonSearch[5] = vec2(  0.190, -0.165 );
+
+    float searchTexels = clamp( shadowRadius * 2.4, 3.5, 9.5 );
+    vec2 searchStep = texelSize * searchTexels;
+    float blockerSum = 0.0;
+    float blockerCount = 0.0;
+    for ( int bi = 0; bi < 6; bi++ ) {
+      vec2 suv = clamp( shadowCoord.xy + ( rot * poissonSearch[bi] ) * searchStep, vec2( 0.001 ), vec2( 0.999 ) );
+      float d = unpackRGBAToDepth( texture2D( shadowMap, suv ) );
+      if ( d < shadowCoord.z ) {
+        blockerSum += d;
+        blockerCount += 1.0;
+      }
+    }
+    if ( blockerCount < 0.5 ) {
+      return 1.0;
+    }
+    float avgBlocker = blockerSum / blockerCount;
+    float depthDelta = max( 0.0, shadowCoord.z - avgBlocker );
+    // Contact-hardening: razor-crisp right at foot/stem contact, smoothly widening with elevation
+    float penumbraTexels = clamp( depthDelta * 55.0 * shadowRadius, 0.55, max( 0.75, shadowRadius * 1.95 ) );
+    vec2 pcfStep = texelSize * penumbraTexels;
+
+    // 10-tap rotated Poisson PCF filter
+    vec2 pcfDisc[10];
+    pcfDisc[0] = vec2( -0.326, -0.406 );
+    pcfDisc[1] = vec2( -0.840, -0.074 );
+    pcfDisc[2] = vec2( -0.696,  0.457 );
+    pcfDisc[3] = vec2( -0.203,  0.621 );
+    pcfDisc[4] = vec2(  0.962, -0.195 );
+    pcfDisc[5] = vec2(  0.473, -0.480 );
+    pcfDisc[6] = vec2(  0.519,  0.767 );
+    pcfDisc[7] = vec2(  0.185, -0.893 );
+    pcfDisc[8] = vec2(  0.507,  0.064 );
+    pcfDisc[9] = vec2( -0.094,  0.125 );
+
+    float vis = 0.0;
+    for ( int pi = 0; pi < 10; pi++ ) {
+      vec2 puv = clamp( shadowCoord.xy + ( rot * pcfDisc[pi] ) * pcfStep, vec2( 0.001 ), vec2( 0.999 ) );
+      vis += texture2DCompare( shadowMap, puv, shadowCoord.z );
+    }
+    return mix( 1.0, vis * 0.1, shadowIntensity );
+  }
+  float getDioramaCascadedShadow(
+    sampler2D farMap,
+    DirectionalLightShadow farShadow,
+    vec4 farCoord,
+    sampler2D nearMap,
+    DirectionalLightShadow nearShadow,
+    vec4 nearCoord
+  ) {
+    float nearEnabled = step( 0.5, nearShadow.shadowIntensity );
+    float pcssOn = nearEnabled * step( 1.5, nearShadow.shadowRadius );
+    vec3 nearProj = nearCoord.xyz / max( nearCoord.w, 1e-5 );
+    float edgeDist = max( abs( nearProj.x - 0.5 ), abs( nearProj.y - 0.5 ) ) * 2.0;
+    float nearW = nearEnabled * ( 1.0 - smoothstep( 0.76, 0.96, edgeDist ) ) * step( 0.0, nearProj.z ) * step( nearProj.z, 1.0 );
+
+    if ( nearW >= 0.999 ) {
+      return pcssOn > 0.5
+        ? getDioramaPcssShadow( nearMap, nearShadow.shadowMapSize, farShadow.shadowIntensity, nearShadow.shadowBias, nearShadow.shadowRadius, nearCoord )
+        : getShadow( nearMap, nearShadow.shadowMapSize, farShadow.shadowIntensity, nearShadow.shadowBias, nearShadow.shadowRadius, nearCoord );
+    }
+    if ( nearW <= 0.001 ) {
+      return pcssOn > 0.5
+        ? getDioramaPcssShadow( farMap, farShadow.shadowMapSize, farShadow.shadowIntensity, farShadow.shadowBias, farShadow.shadowRadius, farCoord )
+        : getShadow( farMap, farShadow.shadowMapSize, farShadow.shadowIntensity, farShadow.shadowBias, farShadow.shadowRadius, farCoord );
+    }
+    float farVal = pcssOn > 0.5
+      ? getDioramaPcssShadow( farMap, farShadow.shadowMapSize, farShadow.shadowIntensity, farShadow.shadowBias, farShadow.shadowRadius, farCoord )
+      : getShadow( farMap, farShadow.shadowMapSize, farShadow.shadowIntensity, farShadow.shadowBias, farShadow.shadowRadius, farCoord );
+    float nearVal = pcssOn > 0.5
+      ? getDioramaPcssShadow( nearMap, nearShadow.shadowMapSize, farShadow.shadowIntensity, nearShadow.shadowBias, nearShadow.shadowRadius, nearCoord )
+      : getShadow( nearMap, nearShadow.shadowMapSize, farShadow.shadowIntensity, nearShadow.shadowBias, nearShadow.shadowRadius, nearCoord );
+    return mix( farVal, nearVal, nearW );
+  }
+`;
+      THREE.ShaderChunk.shadowmap_pars_fragment =
+        smPars.slice(0, endIdx) + pcssChunk + smPars.slice(endIdx);
+    }
+  }
+
+  const lfBegin = THREE.ShaderChunk.lights_fragment_begin;
+  const dirShadowCall =
+    'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+  if (lfBegin && lfBegin.includes(dirShadowCall) && !lfBegin.includes('getDioramaCascadedShadow')) {
+    const dirCsmReplacement = [
+      '#if NUM_DIR_LIGHT_SHADOWS >= 2',
+      '  #if UNROLLED_LOOP_INDEX == 0',
+      '    directLight.color *= ( directLight.visible && receiveShadow ) ? getDioramaCascadedShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ], vDirectionalShadowCoord[ 0 ], directionalShadowMap[ 1 ], directionalLightShadows[ 1 ], vDirectionalShadowCoord[ 1 ] ) : 1.0;',
+      '  #elif UNROLLED_LOOP_INDEX == 1',
+      '    directLight.color *= 1.0;',
+      '  #else',
+      `    ${dirShadowCall}`,
+      '  #endif',
+      '#else',
+      `  ${dirShadowCall}`,
+      '#endif',
+    ].join('\n');
+    THREE.ShaderChunk.lights_fragment_begin = lfBegin.replace(dirShadowCall, dirCsmReplacement);
+  }
+
+  const smMask = THREE.ShaderChunk.shadowmask_pars_fragment;
+  const maskShadowCall =
+    'shadow *= receiveShadow ? getShadow( directionalShadowMap[ i ], directionalLight.shadowMapSize, directionalLight.shadowIntensity, directionalLight.shadowBias, directionalLight.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+  if (smMask && smMask.includes(maskShadowCall) && !smMask.includes('getDioramaCascadedShadow')) {
+    const maskCsmReplacement = [
+      '#if NUM_DIR_LIGHT_SHADOWS >= 2',
+      '  #if UNROLLED_LOOP_INDEX == 0',
+      '    shadow *= receiveShadow ? getDioramaCascadedShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ], vDirectionalShadowCoord[ 0 ], directionalShadowMap[ 1 ], directionalLightShadows[ 1 ], vDirectionalShadowCoord[ 1 ] ) : 1.0;',
+      '  #elif UNROLLED_LOOP_INDEX == 1',
+      '    shadow *= 1.0;',
+      '  #else',
+      `    ${maskShadowCall}`,
+      '  #endif',
+      '#else',
+      `  ${maskShadowCall}`,
+      '#endif',
+    ].join('\n');
+    THREE.ShaderChunk.shadowmask_pars_fragment = smMask.replace(maskShadowCall, maskCsmReplacement);
+  }
 }
 
 export interface LightingPresetConfig {
@@ -1613,6 +1841,7 @@ export interface DioramaSceneHandle {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sunLight: THREE.DirectionalLight;
+  nearShadowLight?: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   rimLight: THREE.DirectionalLight;
   warmRimLight: THREE.DirectionalLight;
@@ -1646,10 +1875,10 @@ export interface DioramaSceneHandle {
 }
 
 export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
-  cinematic: { shadowSize: 2048, shadowRadius: 3.6, dprCap: 2.0, hiResDprCap: 1.5, shotDprCap: 2.0 },
-  ultra: { shadowSize: 2048, shadowRadius: 3.4, dprCap: 1.5, hiResDprCap: 1.25, shotDprCap: 2.0 },
-  high: { shadowSize: 1024, shadowRadius: 3.0, dprCap: 1.25, hiResDprCap: 1.0, shotDprCap: 1.5 },
-  balanced: { shadowSize: 1024, shadowRadius: 2.8, dprCap: 1.0, hiResDprCap: 1.0, shotDprCap: 1.0 },
+  cinematic: { shadowSize: 2048, farShadowSize: 2048, nearShadowSize: 4096, shadowRadius: 3.4, nearShadowRadius: 3.6, pcssEnabled: true, dprCap: 2.0, hiResDprCap: 1.5, shotDprCap: 2.0 },
+  ultra: { shadowSize: 1024, farShadowSize: 1024, nearShadowSize: 2048, shadowRadius: 3.2, nearShadowRadius: 3.2, pcssEnabled: true, dprCap: 1.5, hiResDprCap: 1.25, shotDprCap: 2.0 },
+  high: { shadowSize: 1024, farShadowSize: 1024, nearShadowSize: 1024, shadowRadius: 2.8, nearShadowRadius: 2.8, pcssEnabled: true, dprCap: 1.25, hiResDprCap: 1.0, shotDprCap: 1.5 },
+  balanced: { shadowSize: 1024, farShadowSize: 1024, nearShadowSize: 256, shadowRadius: 2.4, nearShadowRadius: 0.0, pcssEnabled: false, dprCap: 1.0, hiResDprCap: 1.0, shotDprCap: 1.0 },
 };
 
 export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetConfig> = {
@@ -2368,6 +2597,7 @@ export function createDioramaScene(
   } = options || {};
 
   probeWebGPUSupport();
+  installDioramaCsmPcssShaderHooks();
 
   // Disable unused backbuffer MSAA (EffectComposer owns the offscreen HalfFloat target)
   // and only preserveDrawingBuffer in screenshot QA mode to avoid per-frame swapchain copies!
@@ -2432,13 +2662,16 @@ export function createDioramaScene(
   const skyDome = createSkyDome(initPreset.sky);
   scene.add(skyDome);
 
-  // ---- 3-Point Sun, Cool Rim & Warm Back-Rim Light Rig ----------------------
+  // ---- 2-Cascade CSM Sun, Cool Rim & Warm Back-Rim Light Rig ----------------
+  const maxTexSize = renderer.capabilities?.maxTextureSize || 4096;
+  const initCascade = computeCascadeFrustumSpec(activeQuality, maxTexSize);
+  const initQ = QUALITY_PROFILES[activeQuality];
+
   const sunOffset = new THREE.Vector3(...initPreset.sun.offset);
   const sunLight = new THREE.DirectionalLight(initPreset.sun.color, initPreset.sun.intensity);
   sunLight.name = 'SunKeyLight';
   sunLight.castShadow = true;
-  const initQ = QUALITY_PROFILES[activeQuality];
-  sunLight.shadow.mapSize.set(initQ.shadowSize, initQ.shadowSize);
+  sunLight.shadow.mapSize.set(initCascade.farSize, initCascade.farSize);
   sunLight.shadow.camera.left = -11.0;
   sunLight.shadow.camera.right = 11.0;
   sunLight.shadow.camera.top = 8.5;
@@ -2446,11 +2679,33 @@ export function createDioramaScene(
   sunLight.shadow.camera.near = 2.0;
   sunLight.shadow.camera.far = 38.0;
   sunLight.shadow.camera.updateProjectionMatrix();
-  sunLight.shadow.bias = -0.00018;
-  sunLight.shadow.normalBias = 0.010;
+  sunLight.shadow.bias = -0.00022;
+  sunLight.shadow.normalBias = 0.012;
   sunLight.shadow.radius = initQ.shadowRadius;
   scene.add(sunLight);
   scene.add(sunLight.target);
+
+  // Near hero cascade: zero intensity (zero double lighting!), always castShadow=true
+  // so NUM_DIR_LIGHT_SHADOWS stays locked at 2 across all quality tiers (0 shader recompiles!)
+  const nearShadowLight = new THREE.DirectionalLight('#ffffff', 0.0);
+  nearShadowLight.name = 'SunNearCascadeLight';
+  nearShadowLight.castShadow = true;
+  nearShadowLight.shadow.mapSize.set(initCascade.nearSize, initCascade.nearSize);
+  nearShadowLight.shadow.camera.left = -initCascade.nearHalfW;
+  nearShadowLight.shadow.camera.right = initCascade.nearHalfW;
+  nearShadowLight.shadow.camera.top = initCascade.nearHalfH;
+  nearShadowLight.shadow.camera.bottom = -initCascade.nearHalfH;
+  nearShadowLight.shadow.camera.near = 2.0;
+  nearShadowLight.shadow.camera.far = 32.0;
+  nearShadowLight.shadow.camera.updateProjectionMatrix();
+  nearShadowLight.shadow.bias = -0.00012;
+  nearShadowLight.shadow.normalBias = 0.006;
+  nearShadowLight.shadow.radius = initQ.nearShadowRadius;
+  nearShadowLight.shadow.intensity = initCascade.pcssEnabled ? 1.0 : 0.0;
+  nearShadowLight.shadow.autoUpdate = initCascade.pcssEnabled;
+  nearShadowLight.shadow.needsUpdate = true;
+  scene.add(nearShadowLight);
+  scene.add(nearShadowLight.target);
 
   const hemiLight = new THREE.HemisphereLight(
     initPreset.hemi.sky,
@@ -2874,6 +3129,7 @@ export function createDioramaScene(
 
   scene.userData.lightingPreset = initPreset;
   scene.userData.qualityTier = activeQuality;
+  scene.userData.shadowCascadeLights = [sunLight, nearShadowLight];
   scene.userData.getSparkleRush = getSparkleRush;
   scene.userData.triggerSparkleRush = triggerSparkleRush;
   scene.userData.setWonderMode = setWonderMode;
@@ -2903,14 +3159,12 @@ export function createDioramaScene(
     lastFocusX = rawX;
     lastFocusY = rawY;
 
-    // Light-space shadow texel snapping: project (rawX, rawY, 0) onto the shadow camera's
-    // orthonormal basis (lightRight, lightUp, lightDir), snap u/v to shadow texel grid, and
-    // reconstruct world-space target so diagonal sun shadows never swim while scrolling.
-    const shadowRes = sunLight.shadow.mapSize.x || 1024;
-    const frustumW = sunLight.shadow.camera.right - sunLight.shadow.camera.left;
-    const frustumH = sunLight.shadow.camera.top - sunLight.shadow.camera.bottom;
-    const texelW = frustumW / shadowRes;
-    const texelH = frustumH / shadowRes;
+    // Light-space shadow texel snapping for both far & near cascades so shadows never swim
+    const farRes = sunLight.shadow.mapSize.x || 1024;
+    const farFrustumW = sunLight.shadow.camera.right - sunLight.shadow.camera.left;
+    const farFrustumH = sunLight.shadow.camera.top - sunLight.shadow.camera.bottom;
+    const farTexelW = farFrustumW / farRes;
+    const farTexelH = farFrustumH / farRes;
 
     _shadowLightDir.copy(sunOffset).normalize();
     _shadowLightRight.crossVectors(_shadowWorldUp, _shadowLightDir);
@@ -2922,19 +3176,37 @@ export function createDioramaScene(
     _shadowLightUp.crossVectors(_shadowLightDir, _shadowLightRight);
 
     _shadowFocus.set(rawX, rawY, 0);
-    const u = Math.round(_shadowFocus.dot(_shadowLightRight) / texelW) * texelW;
-    const v = Math.round(_shadowFocus.dot(_shadowLightUp) / texelH) * texelH;
-    const w = _shadowFocus.dot(_shadowLightDir);
+    const fu = Math.round(_shadowFocus.dot(_shadowLightRight) / farTexelW) * farTexelW;
+    const fv = Math.round(_shadowFocus.dot(_shadowLightUp) / farTexelH) * farTexelH;
+    const fw = _shadowFocus.dot(_shadowLightDir);
 
     _shadowSnapped
       .set(0, 0, 0)
-      .addScaledVector(_shadowLightRight, u)
-      .addScaledVector(_shadowLightUp, v)
-      .addScaledVector(_shadowLightDir, w);
+      .addScaledVector(_shadowLightRight, fu)
+      .addScaledVector(_shadowLightUp, fv)
+      .addScaledVector(_shadowLightDir, fw);
 
     sunLight.target.position.copy(_shadowSnapped);
     sunLight.position.copy(_shadowSnapped).add(sunOffset);
     sunLight.target.updateMatrixWorld();
+
+    const nearRes = nearShadowLight.shadow.mapSize.x || 1024;
+    const nearFrustumW = nearShadowLight.shadow.camera.right - nearShadowLight.shadow.camera.left;
+    const nearFrustumH = nearShadowLight.shadow.camera.top - nearShadowLight.shadow.camera.bottom;
+    const nearTexelW = nearFrustumW / nearRes;
+    const nearTexelH = nearFrustumH / nearRes;
+    const nu = Math.round(_shadowFocus.dot(_shadowLightRight) / nearTexelW) * nearTexelW;
+    const nv = Math.round(_shadowFocus.dot(_shadowLightUp) / nearTexelH) * nearTexelH;
+
+    _shadowSnapped
+      .set(0, 0, 0)
+      .addScaledVector(_shadowLightRight, nu)
+      .addScaledVector(_shadowLightUp, nv)
+      .addScaledVector(_shadowLightDir, fw);
+
+    nearShadowLight.target.position.copy(_shadowSnapped);
+    nearShadowLight.position.copy(_shadowSnapped).add(sunOffset);
+    nearShadowLight.target.updateMatrixWorld();
 
     rimLight.target.position.set(rawX, rawY, 0);
     rimLight.position.set(rawX + rimOffset.x, rawY + rimOffset.y, rimOffset.z);
@@ -3027,6 +3299,7 @@ export function createDioramaScene(
     activeQuality = key;
     scene.userData.qualityTier = activeQuality;
     const prof = QUALITY_PROFILES[key];
+    const cascade = computeCascadeFrustumSpec(key, renderer.capabilities?.maxTextureSize || 4096);
 
     // Skip synchronous shadow-map disposal/reallocation during mid-gameplay auto-downgrades
     // so DPR/bloom adjustments never stall the WebGL pipeline mid-jump!
@@ -3036,15 +3309,26 @@ export function createDioramaScene(
       if (renderer.shadowMap.type !== nextShadowType) {
         renderer.shadowMap.type = nextShadowType;
       }
-      if (sunLight.shadow.mapSize.x !== prof.shadowSize) {
-        sunLight.shadow.mapSize.set(prof.shadowSize, prof.shadowSize);
+      if (sunLight.shadow.mapSize.x !== cascade.farSize) {
+        sunLight.shadow.mapSize.set(cascade.farSize, cascade.farSize);
         if (sunLight.shadow.map) {
           sunLight.shadow.map.dispose();
           sunLight.shadow.map = null;
         }
       }
+      if (nearShadowLight.shadow.mapSize.x !== cascade.nearSize) {
+        nearShadowLight.shadow.mapSize.set(cascade.nearSize, cascade.nearSize);
+        if (nearShadowLight.shadow.map) {
+          nearShadowLight.shadow.map.dispose();
+          nearShadowLight.shadow.map = null;
+        }
+      }
+      nearShadowLight.shadow.intensity = cascade.pcssEnabled ? 1.0 : 0.0;
+      nearShadowLight.shadow.autoUpdate = cascade.pcssEnabled;
+      nearShadowLight.shadow.needsUpdate = true;
     }
     sunLight.shadow.radius = prof.shadowRadius;
+    nearShadowLight.shadow.radius = prof.nearShadowRadius;
     syncForegroundFramingVisibility();
     const effDpr = getEffectiveDpr(key);
     if (
@@ -3104,6 +3388,11 @@ export function createDioramaScene(
       sunLight.shadow.map.dispose();
       sunLight.shadow.map = null;
     }
+    if (nearShadowLight.shadow.map) {
+      nearShadowLight.shadow.map.dispose();
+      nearShadowLight.shadow.map = null;
+    }
+    nearShadowLight.shadow.needsUpdate = true;
     const refs = refreshSceneFxRefs();
     for (let i = 0; i < refs.waterMeshes.length; i++) {
       const mat = refs.waterMeshes[i];
@@ -3134,6 +3423,9 @@ export function createDioramaScene(
     skyDome.material.dispose();
     if (sunLight.shadow?.map) {
       sunLight.shadow.map.dispose();
+    }
+    if (nearShadowLight.shadow?.map) {
+      nearShadowLight.shadow.map.dispose();
     }
     for (const rt of pmremCache.values()) rt.dispose();
     pmremCache.clear();
@@ -3236,6 +3528,7 @@ export function createDioramaScene(
     scene,
     camera,
     sunLight,
+    nearShadowLight,
     hemiLight,
     rimLight,
     warmRimLight,

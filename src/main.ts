@@ -72,6 +72,7 @@ import { validateAndResolveWorldVolumes } from './physics/validator';
 import { AudioManager, isNonActivatingKeyEvent } from './audio/audioManager';
 import { createDioramaScene } from './render/dioramaScene';
 import { createDioramaComposer } from './render/postProcess';
+import { DrsController, GpuPerfOverlay, type GpuFrameTelemetry } from './render/gpuProfiler';
 import { buildSandboxWorld, updateWorldClouds, updateWorldFoliage } from './render/worldBuilder';
 import { updateWaterTime } from './render/waterShader';
 import { ParticleSystem } from './gameplay/particles';
@@ -124,6 +125,8 @@ declare global {
         }>;
       }>;
       setProbePose: (wxPx: number, wyPx?: number, wonderActive?: boolean) => void;
+      toggleGpuPerfOverlay?: () => boolean;
+      getGpuTelemetry?: () => GpuFrameTelemetry | null;
       getStats: () => Record<string, unknown>;
     };
   }
@@ -528,6 +531,25 @@ async function boot(): Promise<void> {
   const composer = createDioramaComposer(renderer, scene, camera, {
     quality: settings.quality,
   });
+  const isSoftwareGl = (() => {
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const unmasked = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+      const rendererStr = String(gl.getParameter(gl.RENDERER) ?? '');
+      return /swiftshader|llvmpipe|softpipe/i.test(`${unmasked} ${rendererStr}`);
+    } catch {
+      return false;
+    }
+  })();
+  const drsController = new DrsController({
+    minScale: 0.75,
+    maxScale: 1.0,
+    step: 0.025,
+    targetFps: 60,
+    minAdjustIntervalMs: 350,
+  });
+  const gpuPerfOverlay = new GpuPerfOverlay(document.body, { topPx: 68, leftPx: 14 });
   const dioramaFx = diorama as unknown as DioramaFxHandle;
 
   diorama.setLightingPreset?.(settings.lightingPreset);
@@ -1858,6 +1880,9 @@ async function boot(): Promise<void> {
       shCam.far = prevFar;
       shCam.updateProjectionMatrix();
       diorama.updateShadowFocus(cameraRig.camTarget.x, 2.0);
+      if (diorama.nearShadowLight?.shadow) {
+        diorama.nearShadowLight.shadow.needsUpdate = true;
+      }
 
       diorama.setWonderMode(false, 0, true);
       try {
@@ -2093,6 +2118,11 @@ async function boot(): Promise<void> {
       setPaused();
       return;
     }
+    if (e.code === 'F3' && !e.repeat) {
+      e.preventDefault();
+      gpuPerfOverlay.toggle();
+      return;
+    }
     if (e.code === 'F1' && !e.repeat) {
       e.preventDefault();
       if (state.paused) {
@@ -2249,6 +2279,8 @@ async function boot(): Promise<void> {
       player.step(1 / 240, { left: false, right: false, up: false, down: false, jump: false, run: false } as any, entities, cameraRig.camTarget.x);
       entities.step(FIXED_DT, player, state.hearts, cameraRig.camPx + GAME_W + 48, cameraRig.camTarget.x);
     },
+    toggleGpuPerfOverlay: () => gpuPerfOverlay.toggle(),
+    getGpuTelemetry: () => composer.getTelemetry?.() ?? null,
     getStats: () => {
       const audioState = audio.getState();
       return {
@@ -2304,6 +2336,7 @@ async function boot(): Promise<void> {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     hud.dispose();
+    gpuPerfOverlay.dispose();
     audio.dispose();
     inputCtrl.dispose();
     entities.dispose();
@@ -2578,9 +2611,14 @@ async function boot(): Promise<void> {
     }
     lastTs = now;
 
-    // Stutter-free Auto-Quality Governor: require sustained slowness (>= 120 frames with avgMs > 24.0,
-    // i.e., < 41.7 FPS for 2+ seconds, ignoring outlier spikes rawDt > 0.12) and preserve the shadow map
-    // so mid-gameplay quality step-downs never stall the WebGL pipeline mid-jump.
+    // Smooth Dynamic Resolution Scaling (75%-100% + FidelityFX CAS compensation) runs first;
+    // coarse tier step-down only triggers if DRS is already pinned at floor for 120 slow frames.
+    if (!state.paused && !shotMode && !isSoftwareGl && rawDt > 0 && rawDt <= 0.12) {
+      const drsRes = drsController.update(rawDt * 1000, now);
+      if (drsRes.changed) {
+        composer.setRenderScale?.(drsRes.scale);
+      }
+    }
     if (!state.paused && !qualityManuallySet && rawDt > 0 && rawDt <= 0.12) {
       govFrames++;
       govTimeAccum += rawDt;
@@ -2588,7 +2626,7 @@ async function boot(): Promise<void> {
         const avgMs = (govTimeAccum / govFrames) * 1000;
         govFrames = 0;
         govTimeAccum = 0;
-        if (avgMs > 24.0 && settings.quality !== 'balanced') {
+        if (avgMs > 26.0 && drsController.scale <= 0.76 && settings.quality !== 'balanced') {
           const nextTier: QualityTier =
             settings.quality === 'cinematic'
               ? 'ultra'
@@ -2623,9 +2661,15 @@ async function boot(): Promise<void> {
       // Interpolate camera at full display refresh rate (120 Hz ProMotion) to eliminate 60 Hz scrolling stutter
       cameraRig.applyRenderAlpha(alpha);
       composer.render();
+      if (gpuPerfOverlay.isVisible() && composer.getTelemetry) {
+        gpuPerfOverlay.update(composer.getTelemetry(), now);
+      }
       needsPausedRender = false;
     } else if (needsPausedRender) {
       composer.render();
+      if (gpuPerfOverlay.isVisible() && composer.getTelemetry) {
+        gpuPerfOverlay.update(composer.getTelemetry(), now);
+      }
       needsPausedRender = false;
     }
     rafId = requestAnimationFrame(frame);

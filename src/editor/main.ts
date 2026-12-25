@@ -2141,7 +2141,11 @@ async function bootStudio(): Promise<void> {
         pauseToEditHere();
       } else if (e.code === 'F3' && !e.repeat) {
         e.preventDefault();
-        viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
+        if (e.shiftKey) {
+          viewport3d.toggleGpuPerfOverlay();
+        } else {
+          viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
+        }
       } else if (e.code === 'Period') {
         e.preventDefault();
         viewport3d.stepPlaySingleFrame();
@@ -2252,7 +2256,11 @@ async function bootStudio(): Promise<void> {
       toggleFullscreenPlay();
     } else if (e.code === 'F3' && !e.repeat) {
       e.preventDefault();
-      viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
+      if (e.shiftKey) {
+        viewport3d.toggleGpuPerfOverlay();
+      } else {
+        viewport3d.setPhysicsDebugEnabled(!viewport3d.isPhysicsDebugEnabled());
+      }
     } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
       e.preventDefault();
       if (e.code === 'KeyP' && e.shiftKey && lastPausedPlayPos) {

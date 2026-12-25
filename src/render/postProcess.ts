@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import type { QualityTier } from '../level/types';
+import { GpuPassProfiler, type GpuFrameTelemetry } from './gpuProfiler';
 
 /**
  * Locked-60-FPS Pixar miniature diorama post-processing pipeline:
@@ -49,6 +50,10 @@ export interface DioramaComposerHandle {
   invalidateAOCache: () => void;
   getSceneRenderTarget: () => THREE.WebGLRenderTarget;
   getActiveMsaaSamples?: () => number;
+  setRenderScale?: (scale: number) => number;
+  getRenderScale?: () => number;
+  getGpuProfiler?: () => GpuPassProfiler;
+  getTelemetry?: () => GpuFrameTelemetry;
   handleContextRestored: () => void;
   setSize: (w?: number, h?: number) => void;
   resize: (w?: number, h?: number) => void;
@@ -67,6 +72,7 @@ export interface ComposerQualityConfig {
   allowBloom: boolean;
   msaaSamples: number;
   casStrength: number;
+  sscsStrength: number;
   useSplitDof: boolean;
   nearFarScale: number;
 }
@@ -83,6 +89,7 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     allowBloom: true,
     msaaSamples: 4,
     casStrength: 0.34,
+    sscsStrength: 0.58,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -97,6 +104,7 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     allowBloom: true,
     msaaSamples: 4,
     casStrength: 0.30,
+    sscsStrength: 0.52,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -111,6 +119,7 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     allowBloom: true,
     msaaSamples: 2,
     casStrength: 0.26,
+    sscsStrength: 0.42,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -125,6 +134,7 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     allowBloom: false,
     msaaSamples: 0,
     casStrength: 0.12,
+    sscsStrength: 0.0,
     useSplitDof: false,
     nearFarScale: 0.5,
   },
@@ -195,6 +205,7 @@ class DioramaScenePass extends Pass {
   skipCopy = false;
   private _rtType: THREE.TextureDataType;
   private _samples: number;
+  private _profiler: GpuPassProfiler | null;
   private _copyMat: THREE.ShaderMaterial | null = null;
   private _fsQuad: FullScreenQuad | null = null;
 
@@ -204,7 +215,8 @@ class DioramaScenePass extends Pass {
     width: number,
     height: number,
     rtType: THREE.TextureDataType = THREE.HalfFloatType,
-    samples = 0
+    samples = 0,
+    profiler: GpuPassProfiler | null = null
   ) {
     super();
     this.scene = scene;
@@ -212,6 +224,7 @@ class DioramaScenePass extends Pass {
     this.needsSwap = true;
     this._rtType = rtType;
     this._samples = Math.max(0, Math.floor(samples));
+    this._profiler = profiler;
 
     const w = Math.max(1, width);
     const h = Math.max(1, height);
@@ -304,11 +317,14 @@ class DioramaScenePass extends Pass {
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = true;
 
-    // 1. Sync oblique foreground framing visibility & render scene ONCE into dedicated offscreen RT
-    // (autoClear = true clears sceneRT color+depth cleanly right after the shadow pass — no redundant double clear!)
+    // 1. Sync oblique foreground framing visibility & render cascades + scene cleanly via Three.js
+    // (autoClear = true clears sceneRT color+depth cleanly right after the shadow pass — zero extra clear
+    //  and avoids calling renderer.shadowMap.render() while currentRenderState is null).
     this.scene?.userData?.syncForegroundFraming?.();
+    this._profiler?.beginPass('scene');
     renderer.setRenderTarget(this.sceneRT);
     renderer.render(this.scene, this.camera);
+    this._profiler?.endPass('scene');
 
     // 2. Zero-copy path: DioramaBokehPass reads sceneRT.texture directly (lazy-init copy quad only if ever needed)
     if (!this.skipCopy) {
@@ -320,6 +336,7 @@ class DioramaScenePass extends Pass {
 
     renderer.autoClear = prevAutoClear;
     renderer.setRenderTarget(prevTarget);
+    this._profiler?.endPass('bloom');
   }
 
   override dispose(): void {
@@ -359,6 +376,11 @@ const DioramaBokehShader = {
     tFarBlur: { value: null as THREE.Texture | null },
     tNearBlur: { value: null as THREE.Texture | null },
     uMicroAO: { value: 1.0 },
+    uSunDirView: { value: new THREE.Vector3(-0.68, 0.64, 0.35) },
+    uAspect: { value: 16 / 9 },
+    uTanHalfFov: { value: Math.tan(THREE.MathUtils.degToRad(13)) },
+    uSscsStrength: { value: 0.42 },
+    uSscsMaxDist: { value: 0.48 },
     tAO: { value: null as THREE.Texture | null },
     uUseFullAO: { value: 0.0 },
     uAOIntensity: { value: 0.88 },
@@ -399,6 +421,11 @@ const DioramaBokehShader = {
     uniform sampler2D tFarBlur;
     uniform sampler2D tNearBlur;
     uniform float uMicroAO;
+    uniform vec3 uSunDirView;
+    uniform float uAspect;
+    uniform float uTanHalfFov;
+    uniform float uSscsStrength;
+    uniform float uSscsMaxDist;
     uniform sampler2D tAO;
     uniform float uUseFullAO;
     uniform float uAOIntensity;
@@ -523,6 +550,49 @@ const DioramaBokehShader = {
       return 1.0 - clamp(occ * 0.095 * distFade, 0.0, 0.30);
     }
 
+    float sscsIgn(vec2 fragPos) {
+      return fract(52.9829189 * fract(dot(fragPos, vec2(0.06711056, 0.00583715))));
+    }
+
+    // 8-tap depth-buffer Screen-Space Contact Shadows (SSCS) grounding shoes, mushrooms,
+    // grass tufts, coins & ledges that shadow maps miss.
+    float computeContactShadow(vec2 uv, float centerRaw, float centerZ) {
+      if (uSscsStrength <= 0.005 || centerRaw >= 0.9995 || centerZ > uFocusDist + 4.8) {
+        return 1.0;
+      }
+      vec2 ndc = uv * 2.0 - 1.0;
+      vec3 viewPos = vec3(
+        ndc.x * centerZ * uTanHalfFov * uAspect,
+        ndc.y * centerZ * uTanHalfFov,
+        -centerZ
+      );
+      vec3 stepDir = normalize(uSunDirView);
+      float jitter = sscsIgn(gl_FragCoord.xy);
+      float stepLen = uSscsMaxDist / 8.0;
+      float occ = 0.0;
+      for (int i = 0; i < 8; i++) {
+        float t = (float(i) + 0.35 + jitter * 0.65) * stepLen;
+        vec3 rayPos = viewPos + stepDir * t;
+        float rayZ = -rayPos.z;
+        if (rayZ <= uCameraNear + 0.02 || rayZ >= uCameraFar) continue;
+        vec2 rayNdc = vec2(
+          rayPos.x / (rayZ * uTanHalfFov * uAspect),
+          rayPos.y / (rayZ * uTanHalfFov)
+        );
+        vec2 rayUv = rayNdc * 0.5 + 0.5;
+        if (rayUv.x < 0.002 || rayUv.x > 0.998 || rayUv.y < 0.002 || rayUv.y > 0.998) continue;
+        float sampleRaw = texture2D(tDepth, rayUv).r;
+        if (sampleRaw >= 0.9995) continue;
+        float sampleZ = linearizeDepth(sampleRaw);
+        float dz = rayZ - sampleZ;
+        float hit = smoothstep(0.015, 0.055, dz) * (1.0 - smoothstep(0.09, 0.24, dz));
+        float fade = 1.0 - smoothstep(0.15, 1.0, float(i + 1) / 8.0);
+        occ = max(occ, hit * fade);
+      }
+      float distFade = 1.0 - smoothstep(uFocusDist + 2.4, uFocusDist + 4.8, centerZ);
+      return 1.0 - clamp(occ * uSscsStrength * distFade, 0.0, 0.58);
+    }
+
     void main() {
       vec4 centerSample = texture2D(tDiffuse, vUv);
       float centerRaw = texture2D(tDepth, vUv).r;
@@ -544,11 +614,13 @@ const DioramaBokehShader = {
       } else {
         rawAo = computeMicroAO(vUv, centerRaw, centerZ);
       }
-      // Protect bright specular bevels, rim highlights & HDR emissives from screen-space AO darkening
+      // Protect bright specular bevels, rim highlights & HDR emissives from screen-space AO/SSCS darkening
       float hdrLuma = dot(max(centerSample.rgb, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
       float specProtect = 1.0 - smoothstep(0.92, 2.25, hdrLuma) * 0.80;
       float aoFactor = mix(1.0, rawAo, specProtect);
-      vec3 centerColor = centerSample.rgb * aoFactor;
+      float sscsFactor = mix(1.0, computeContactShadow(vUv, centerRaw, centerZ), specProtect);
+      vec3 sscsTint = mix(vec3(0.76, 0.80, 0.90), vec3(1.0), sscsFactor);
+      vec3 centerColor = centerSample.rgb * aoFactor * sscsTint;
 
       if (centerCoc <= 0.002 || centerCoc * uMaxBlurPx <= 0.45) {
         vec3 sharpCol = centerColor;
@@ -1081,6 +1153,7 @@ const FastBilateralAODenoiseShader = {
 class DioramaGTAOPass extends GTAOPass {
   private _scenePass: DioramaScenePass;
   private _bilateralMat: THREE.ShaderMaterial;
+  private _profiler: GpuPassProfiler | null;
   resolutionScale = 0.5;
   focusDist = 13.4;
 
@@ -1091,7 +1164,8 @@ class DioramaGTAOPass extends GTAOPass {
     width?: number,
     height?: number,
     aoParameters?: Record<string, unknown>,
-    pdParameters?: Record<string, unknown>
+    pdParameters?: Record<string, unknown>,
+    profiler: GpuPassProfiler | null = null
   ) {
     super(
       scene,
@@ -1101,6 +1175,7 @@ class DioramaGTAOPass extends GTAOPass {
       { depthTexture: scenePass.depthTexture, normalTexture: undefined }
     );
     this._scenePass = scenePass;
+    this._profiler = profiler;
     this.needsSwap = false;
     this.output = GTAOPass.OUTPUT.Off;
 
@@ -1203,6 +1278,7 @@ class DioramaGTAOPass extends GTAOPass {
       this.setGBuffer(this._scenePass.depthTexture, undefined);
     }
     const cam = this.camera as THREE.PerspectiveCamera;
+    this._profiler?.beginPass('ao_sscs');
 
     // 1. Half-res 8-sample GTAO pass reading sceneRT.depthTexture directly
     this.gtaoMaterial.uniforms.cameraNear.value = cam.near;
@@ -1219,6 +1295,7 @@ class DioramaGTAOPass extends GTAOPass {
     this._bilateralMat.uniforms.uCameraFar.value = cam.far;
     this._bilateralMat.uniforms.uFocusDist.value = this.focusDist;
     this.renderPass(renderer, this._bilateralMat, this.pdRenderTarget);
+    this._profiler?.endPass('ao_sscs');
   }
 
   override dispose(): void {
@@ -1262,6 +1339,8 @@ class DioramaBokehPass extends ShaderPass {
   private _nearDilateMat: THREE.ShaderMaterial;
   private _farGatherMat: THREE.ShaderMaterial;
   private _auxQuad: FullScreenQuad;
+  private _profiler: GpuPassProfiler | null;
+  private _sunVecTmp = new THREE.Vector3();
   readFromComposer = false;
   private _lastPresetId = '';
   private _lastBiomeId = '';
@@ -1275,13 +1354,15 @@ class DioramaBokehPass extends ShaderPass {
     scene: THREE.Scene,
     width = 1280,
     height = 720,
-    rtType: THREE.TextureDataType = THREE.HalfFloatType
+    rtType: THREE.TextureDataType = THREE.HalfFloatType,
+    profiler: GpuPassProfiler | null = null
   ) {
     super(DioramaBokehShader);
     this._camera = camera;
     this._scenePass = scenePass;
     this._scene = scene;
     this._rtType = rtType;
+    this._profiler = profiler;
     this.needsSwap = true;
 
     const hw = Math.max(1, Math.floor(width * this._nearFarScale));
@@ -1600,6 +1681,18 @@ class DioramaBokehPass extends ShaderPass {
     }
 
     const preset = this._scene?.userData?.lightingPreset;
+    // Zero-alloc view-space sun direction + projection scalars for 8-tap SSCS raymarch
+    const sunOff = preset?.sun?.offset as [number, number, number] | undefined;
+    if (sunOff && sunOff.length === 3) {
+      this._sunVecTmp.set(sunOff[0], sunOff[1], sunOff[2]).normalize();
+    } else {
+      this._sunVecTmp.set(-12.5, 11.5, 4.2).normalize();
+    }
+    this._sunVecTmp.transformDirection(this._camera.matrixWorldInverse);
+    this.uniforms.uSunDirView.value.copy(this._sunVecTmp);
+    this.uniforms.uAspect.value = Math.max(0.25, this._camera.aspect || 16 / 9);
+    this.uniforms.uTanHalfFov.value = Math.tan(THREE.MathUtils.degToRad((this._camera.fov || 26) * 0.5));
+    this._profiler?.beginPass('dof');
     const presetId = String(preset?.id || '');
     const biomeId = String(this._scene?.userData?.biomeId || '');
     const wonderW = typeof this._scene?.userData?.getWonderMode === 'function'
@@ -1712,6 +1805,7 @@ class DioramaBokehPass extends ShaderPass {
 
     // Zero-copy fast path: ALWAYS read scenePass.sceneRT directly (GTAO blends directly inside bokehPass!)
     super.render(renderer, writeBuffer, this._scenePass.sceneRT, deltaTime, maskActive);
+    this._profiler?.endPass('dof');
   }
 
   override dispose(): void {
@@ -1750,6 +1844,7 @@ class DualKawaseBloomPass extends Pass {
   private _rtType: THREE.TextureDataType;
   private _baseW: number;
   private _baseH: number;
+  private _profiler: GpuPassProfiler | null;
   private _prefilterDownMat: THREE.ShaderMaterial;
   private _downsampleMat: THREE.ShaderMaterial;
   private _upsampleMat: THREE.ShaderMaterial;
@@ -1758,13 +1853,15 @@ class DualKawaseBloomPass extends Pass {
   constructor(
     width: number,
     height: number,
-    rtType: THREE.TextureDataType = THREE.HalfFloatType
+    rtType: THREE.TextureDataType = THREE.HalfFloatType,
+    profiler: GpuPassProfiler | null = null
   ) {
     super();
     this.needsSwap = false;
     this._rtType = rtType;
     this._baseW = Math.max(2, Math.floor(width));
     this._baseH = Math.max(2, Math.floor(height));
+    this._profiler = profiler;
     this._allocateMips();
 
     const commonVert = /* glsl */ `
@@ -1983,6 +2080,7 @@ class DualKawaseBloomPass extends Pass {
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
+    this._profiler?.beginPass('bloom');
 
     // 1. Prefilter + Karis anti-firefly downsample -> downMips[0] (0.5x)
     this._prefilterDownMat.uniforms.tDiffuse.value = readBuffer.texture;
@@ -2024,6 +2122,7 @@ class DualKawaseBloomPass extends Pass {
 
     renderer.autoClear = prevAutoClear;
     renderer.setRenderTarget(prevTarget);
+    this._profiler?.endPass('bloom');
   }
 
   setTargetType(rtType: THREE.TextureDataType): void {
@@ -2060,15 +2159,18 @@ class DualKawaseBloomPass extends Pass {
 class FusedOutputGradePass extends ShaderPass {
   private _scene: THREE.Scene;
   private _bloom: DualKawaseBloomPass | null;
+  private _profiler: GpuPassProfiler | null;
   private _lastGradePresetId = '';
 
   constructor(
     scene: THREE.Scene,
-    bloom: DualKawaseBloomPass | null = null
+    bloom: DualKawaseBloomPass | null = null,
+    profiler: GpuPassProfiler | null = null
   ) {
     super(FusedOutputGradeShader);
     this._scene = scene;
     this._bloom = bloom;
+    this._profiler = profiler;
     this.needsSwap = true;
   }
 
@@ -2079,6 +2181,7 @@ class FusedOutputGradePass extends ShaderPass {
     deltaTime: number,
     maskActive: boolean
   ): void {
+    this._profiler?.beginPass('grade_cas');
     this.uniforms.uExposure.value = renderer.toneMappingExposure;
     const rushVal = typeof this._scene?.userData?.getSparkleRush === 'function'
       ? Number(this._scene.userData.getSparkleRush()) || 0
@@ -2137,6 +2240,10 @@ export function createDioramaComposer(
   const dpr = renderer.getPixelRatio();
   let lastW = Math.max(1, Math.floor(size.x || 1280));
   let lastH = Math.max(1, Math.floor(size.y || 720));
+  let renderScale = 1.0;
+  const gpuProfiler = new GpuPassProfiler(
+    typeof renderer?.getContext === 'function' ? renderer.getContext() : null
+  );
   let halfFloatType = selectRenderTargetType(renderer);
   const selectTierRtType = (tier: QualityTier): THREE.TextureDataType =>
     tier === 'balanced' ? THREE.UnsignedByteType : halfFloatType;
@@ -2172,7 +2279,8 @@ export function createDioramaComposer(
     initEffW,
     initEffH,
     rtType,
-    activeMsaaSamples
+    activeMsaaSamples,
+    gpuProfiler
   );
   composer.addPass(renderPass);
 
@@ -2212,7 +2320,8 @@ export function createDioramaComposer(
         radiusExponent: 1,
         rings: 2,
         samples: cfg.pdSamples,
-      }
+      },
+      gpuProfiler
     );
     gtaoPass.resolutionScale = cfg.gtaoScale;
     gtaoPass.blendIntensity = 0.90;
@@ -2227,12 +2336,13 @@ export function createDioramaComposer(
   // Pass 3: Split Near/Far Tilt-Shift Macro Bokeh + Valley Aerial Haze + Micro-AO / Fused GTAO
   const fallbackWhiteAoTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
   fallbackWhiteAoTex.needsUpdate = true;
-  const bokehPass = new DioramaBokehPass(camera, renderPass, scene, initEffW, initEffH, rtType);
+  const bokehPass = new DioramaBokehPass(camera, renderPass, scene, initEffW, initEffH, rtType, gpuProfiler);
   bokehPass.uniforms.tAO.value = fallbackWhiteAoTex;
   bokehPass.uniforms.uCameraNear.value = camera.near;
   bokehPass.uniforms.uCameraFar.value = camera.far;
   bokehPass.uniforms.uTapCount.value = qCfg.bokehTaps;
   bokehPass.uniforms.uMaxBlurPx.value = qCfg.maxBlurPx;
+  bokehPass.uniforms.uSscsStrength.value = qCfg.sscsStrength;
   bokehPass.uniforms.uUseSplitDof.value = qCfg.useSplitDof ? 1.0 : 0.0;
   composer.addPass(bokehPass);
 
@@ -2246,18 +2356,19 @@ export function createDioramaComposer(
   // Pass 6: Post-AgX/sRGB FidelityFX CAS (MSAA tiers) or FXAA 3.11 + light CAS (`samples === 0` fallback)
   const aaCasPass = new ShaderPass(PostSrgbAaCasShader);
   aaCasPass.needsSwap = true;
-  const outputGradePass = new FusedOutputGradePass(scene, null);
+  const outputGradePass = new FusedOutputGradePass(scene, null, gpuProfiler);
   composer.addPass(outputGradePass);
   composer.addPass(aaCasPass);
 
   const ensureBloomPass = (): DualKawaseBloomPass => {
     if (dualKawaseBloomPass) return dualKawaseBloomPass;
-    const curDpr = renderer.getPixelRatio();
+    const curDpr = renderer.getPixelRatio() * renderScale;
     const cfg = COMPOSER_QUALITY[activeQuality];
     dualKawaseBloomPass = new DualKawaseBloomPass(
       Math.max(2, Math.floor(lastW * curDpr)),
       Math.max(2, Math.floor(lastH * curDpr)),
-      halfFloatType
+      halfFloatType,
+      gpuProfiler
     );
     dualKawaseBloomPass.blurRadius = cfg.bloomRadius;
     const insertIdx = Math.max(1, composer.passes.indexOf(outputGradePass));
@@ -2286,6 +2397,7 @@ export function createDioramaComposer(
     bokehPass.readFromComposer = false;
     bokehPass.uniforms.uDofEnabled.value = toggles.dof ? 1.0 : 0.0;
     bokehPass.uniforms.uUseSplitDof.value = cfg.useSplitDof ? 1.0 : 0.0;
+    bokehPass.uniforms.uSscsStrength.value = cfg.sscsStrength;
     bokehPass.uniforms.uMicroAO.value = toggles.gtao ? 0.0 : 1.0;
     const allowBloom = toggles.bloom && cfg.allowBloom;
     if (allowBloom) {
@@ -2296,15 +2408,17 @@ export function createDioramaComposer(
       dualKawaseBloomPass.enabled = false;
     }
     const useFxaaFallback = renderPass.samples <= 0 ? 1.0 : 0.0;
+    const effCas = Math.min(0.68, cfg.casStrength + Math.max(0, 1.0 - renderScale) * 1.15);
     outputGradePass.uniforms.uFxaaEnabled.value = useFxaaFallback;
-    outputGradePass.uniforms.uCasStrength.value = cfg.casStrength;
+    outputGradePass.uniforms.uCasStrength.value = effCas;
     aaCasPass.uniforms.uFxaaEnabled.value = useFxaaFallback;
-    aaCasPass.uniforms.uCasStrength.value = cfg.casStrength;
+    aaCasPass.uniforms.uCasStrength.value = effCas;
   }
 
   let lastSyncedW = -1;
   let lastSyncedH = -1;
   let lastSyncedDpr = -1;
+  let lastSyncedScale = -1;
   let lastSyncedQuality: QualityTier | '' = '';
 
   function syncSizes(w?: number, h?: number): void {
@@ -2317,6 +2431,7 @@ export function createDioramaComposer(
       lastW === lastSyncedW &&
       lastH === lastSyncedH &&
       Math.abs(curDpr - lastSyncedDpr) < 1e-4 &&
+      Math.abs(renderScale - lastSyncedScale) < 1e-4 &&
       activeQuality === lastSyncedQuality
     ) {
       return;
@@ -2324,23 +2439,34 @@ export function createDioramaComposer(
     lastSyncedW = lastW;
     lastSyncedH = lastH;
     lastSyncedDpr = curDpr;
+    lastSyncedScale = renderScale;
     lastSyncedQuality = activeQuality;
 
-    const effW = Math.max(1, Math.floor(lastW * curDpr));
-    const effH = Math.max(1, Math.floor(lastH * curDpr));
+    const effDpr = curDpr * renderScale;
+    const effW = Math.max(1, Math.floor(lastW * effDpr));
+    const effH = Math.max(1, Math.floor(lastH * effDpr));
     const cfg = COMPOSER_QUALITY[activeQuality];
 
     if (gtaoPass) {
       gtaoPass.resolutionScale = cfg.gtaoScale;
     }
 
-    composer.setPixelRatio(curDpr);
+    composer.setPixelRatio(effDpr);
     composer.setSize(lastW, lastH);
 
     bokehPass.uniforms.uResolution.value.set(effW, effH);
-    bokehPass.uniforms.uPixelRatio.value = curDpr;
+    bokehPass.uniforms.uPixelRatio.value = effDpr;
     outputGradePass.uniforms.uTexelSize.value.set(1 / effW, 1 / effH);
     aaCasPass.uniforms.uTexelSize.value.set(1 / effW, 1 / effH);
+  }
+
+  function setRenderScale(scale: number): number {
+    const next = Math.max(0.75, Math.min(1.0, Number.isFinite(scale) ? scale : 1.0));
+    if (Math.abs(next - renderScale) < 1e-4) return renderScale;
+    renderScale = next;
+    syncPassFlags();
+    syncSizes(lastW, lastH);
+    return renderScale;
   }
 
   function setQuality(
@@ -2416,6 +2542,9 @@ export function createDioramaComposer(
    * bloom mip pyramid, split DoF buffers, and active lazy passes after WebGL context loss.
    */
   function handleContextRestored(): void {
+    gpuProfiler.handleContextRestored(
+      typeof renderer?.getContext === 'function' ? renderer.getContext() : null
+    );
     halfFloatType = selectRenderTargetType(renderer);
     rtType = selectTierRtType(activeQuality);
     activeMsaaSamples = resolveMsaaSamples(
@@ -2491,10 +2620,16 @@ export function createDioramaComposer(
     aaCasPass.uniforms.uFxaaEnabled.value = useFxaa;
     aaCasPass.uniforms.uCasStrength.value = casStr;
     aaCasPass.enabled = useFxaa >= 0.5 || casStr > 0.001;
-    composer.render();
+    gpuProfiler.beginFrame();
+    try {
+      composer.render();
+    } finally {
+      gpuProfiler.endFrame();
+    }
   }
 
   function dispose(): void {
+    gpuProfiler.dispose();
     bokehPass.uniforms.tDepth.value = null;
     bokehPass.uniforms.tDiffuse.value = null;
     bokehPass.uniforms.tAO.value = null;
@@ -2533,6 +2668,16 @@ export function createDioramaComposer(
     invalidateAOCache,
     getSceneRenderTarget: () => renderPass.sceneRT,
     getActiveMsaaSamples: () => renderPass.samples,
+    setRenderScale,
+    getRenderScale: () => renderScale,
+    getGpuProfiler: () => gpuProfiler,
+    getTelemetry: () =>
+      gpuProfiler.getTelemetry({
+        drsScale: renderScale,
+        casStrength: outputGradePass.uniforms.uCasStrength.value,
+        quality: activeQuality,
+        msaaSamples: renderPass.samples,
+      }),
     handleContextRestored,
     setSize,
     resize,
