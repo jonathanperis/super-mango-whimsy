@@ -59,6 +59,10 @@ import { buildStartHubOverlay } from './modals/startHub';
 import { renderValidatorModal as renderValidatorModalView } from './modals/validatorModal';
 import { resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
 import {
+  resolveBiomeEntityAccentColor,
+  resolveBiomeEntityIconSvg,
+} from './canvas/biomeStyle';
+import {
   ALL_LAYERS,
   EditorStore,
   canSnapEntityToGround,
@@ -2889,8 +2893,9 @@ export class StudioChrome {
 
   private _computeLeftSig(): string {
     const lockKey = this._store.isCreatorLocked ? ':locked' : '';
+    const biomeKey = `:${resolveLevelBiomeId(this._store.level)}:${resolveLevelFluidKind(this._store.level)}`;
     if (this._leftTab === 'assets') {
-      return `assets:${this._store.tool}:${this._store.activeBrushKind}:${this._assetSearch}${lockKey}`;
+      return `assets:${this._store.tool}:${this._store.activeBrushKind}:${this._assetSearch}${biomeKey}${lockKey}`;
     }
     if (this._leftTab === 'prefabs') {
       const selUsable = this._store.selection.some((r) => r.kind !== 'player_start' && r.kind !== 'last_star');
@@ -2898,14 +2903,14 @@ export class StudioChrome {
     }
     if (this._leftTab === 'outline') {
       const selSig = this._store.selection.map((s) => `${s.kind}:${s.index}`).join(',');
-      return `outline:${this._outlineSearch}:${selSig}:${this._store.undoStack.length}:${this._store.redoStack.length}:${this._store.level.id}:${this._store.level.screen_count}${lockKey}`;
+      return `outline:${this._outlineSearch}:${selSig}:${this._store.undoStack.length}:${this._store.redoStack.length}:${this._store.level.id}:${this._store.level.screen_count}${biomeKey}${lockKey}`;
     }
     if (this._leftTab === 'layers') {
       return `layers:${JSON.stringify(this._store.layerVisible)}:${JSON.stringify(this._store.layerLocked)}${lockKey}`;
     }
     const a = this._store.analytics;
     const lvl = this._store.level;
-    return `stats:${a.widthPx}:${a.totalCollectibles}:${a.totalEnemies}:${a.totalHazards}:${a.waterGapCount}:${a.difficultyScore}:${lvl.par_time}:${lvl.checkpoints?.length ?? 0}:${lvl.rails?.length ?? 0}:${Boolean(lvl.wonder_flower)}:${Boolean(lvl.wonder_seed)}:${Boolean(lvl.last_star)}${lockKey}`;
+    return `stats:${a.widthPx}:${a.totalCollectibles}:${a.totalEnemies}:${a.totalHazards}:${a.waterGapCount}:${a.difficultyScore}:${lvl.par_time}:${lvl.checkpoints?.length ?? 0}:${lvl.rails?.length ?? 0}:${Boolean(lvl.wonder_flower)}:${Boolean(lvl.wonder_seed)}:${Boolean(lvl.last_star)}${biomeKey}${lockKey}`;
   }
 
   private _renderLeftRailBody(): void {
@@ -2976,13 +2981,17 @@ export class StudioChrome {
   private _renderAssetCategories(container: HTMLElement): void {
     container.innerHTML = '';
     const q = this._assetSearch.trim().toLowerCase();
+    const biomeId = resolveLevelBiomeId(this._store.level);
+    const fluidKind = resolveLevelFluidKind(this._store.level);
 
     for (const cat of CATEGORY_ORDER) {
       const items = ENTITY_KINDS.map((k) => ENTITY_CATALOG[k]).filter((spec) => {
         if (spec.category !== cat.id) return false;
         if (!q) return true;
+        const biomeLabel = resolveBiomeEntityLabel(spec.kind, spec.label, biomeId, fluidKind);
         return (
           spec.label.toLowerCase().includes(q) ||
+          biomeLabel.toLowerCase().includes(q) ||
           spec.shortLabel.toLowerCase().includes(q) ||
           spec.kind.toLowerCase().includes(q) ||
           cat.label.toLowerCase().includes(q)
@@ -3015,18 +3024,21 @@ export class StudioChrome {
           const isArmed =
             this._store.activeBrushKind === spec.kind &&
             (this._store.tool === 'place' || this._store.tool === 'paint');
+          const displayLabel = resolveBiomeEntityLabel(spec.kind, spec.label, biomeId, fluidKind);
+          const accent = resolveBiomeEntityAccentColor(spec.kind, spec.accentColor, biomeId, fluidKind);
+          const iconSvg = resolveBiomeEntityIconSvg(spec.kind, biomeId, fluidKind) ?? spec.iconSvg;
           const tile = document.createElement('button');
           tile.type = 'button';
           tile.className = `smw-asset-tile${isArmed ? ' active' : ''}`;
           tile.setAttribute('data-testid', `asset-${spec.kind}`);
-          tile.title = `${spec.label}${spec.hotkey ? ` (Key ${spec.hotkey})` : ''}`;
-          tile.style.setProperty('--asset-accent', spec.accentColor);
+          tile.title = `${displayLabel}${spec.hotkey ? ` (Key ${spec.hotkey})` : ''}`;
+          tile.style.setProperty('--asset-accent', accent);
           if (locked) {
             tile.disabled = true;
             tile.setAttribute('aria-disabled', 'true');
           }
           tile.innerHTML = `
-            <span class="smw-asset-svg">${spec.iconSvg}</span>
+            <span class="smw-asset-svg">${iconSvg}</span>
             <span class="smw-asset-name">${escapeHtml(spec.shortLabel)}</span>
             ${spec.hotkey ? `<span class="smw-asset-hotkey">${spec.hotkey}</span>` : ''}
           `;
@@ -3208,8 +3220,17 @@ export class StudioChrome {
 
     const MAX_RENDER = 400;
     const slice = matches.slice(0, MAX_RENDER);
+    const biomeId = resolveLevelBiomeId(this._store.level);
+    const fluidKind = resolveLevelFluidKind(this._store.level);
     for (const item of slice) {
       const spec = ENTITY_CATALOG[item.kind];
+      const accent = resolveBiomeEntityAccentColor(
+        item.kind,
+        spec?.accentColor ?? '#ffb938',
+        biomeId,
+        fluidKind,
+      );
+      const iconSvg = resolveBiomeEntityIconSvg(item.kind, biomeId, fluidKind) ?? spec?.iconSvg ?? '';
       const isSelected = this._store.selection.some(
         (s) => s.kind === item.ref.kind && s.index === item.ref.index,
       );
@@ -3219,7 +3240,7 @@ export class StudioChrome {
       row.setAttribute('data-testid', `outline-item-${item.kind}-${item.ref.index}`);
       row.title = item.summary;
       row.innerHTML = `
-        <span class="smw-outline-icon" style="--item-accent:${spec?.accentColor ?? '#ffb938'}">${spec?.iconSvg ?? ''}</span>
+        <span class="smw-outline-icon" style="--item-accent:${accent}">${iconSvg}</span>
         <span class="smw-outline-main">
           <span class="smw-outline-label">${escapeHtml(item.label)}</span>
           <span class="smw-outline-coords">(${item.xPx}, ${item.yPx})</span>

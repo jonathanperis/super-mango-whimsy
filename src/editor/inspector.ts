@@ -22,6 +22,10 @@ import {
   resolveLevelFluidKind,
 } from '../themes/registry';
 import {
+  resolveBiomeEntityAccentColor,
+  resolveBiomeEntityIconSvg,
+} from './canvas/biomeStyle';
+import {
   ENGINE_PHYSICS_DEFAULTS,
   ENTITY_CATALOG,
   LIGHTING_MOOD_META,
@@ -598,10 +602,18 @@ export class PropertyInspector {
     const badgeRow = document.createElement('div');
     badgeRow.className = 'smw-insp-title-row';
 
+    const biomeId = resolveLevelBiomeId(this._store.level);
+    const fluidKind = resolveLevelFluidKind(this._store.level);
+
     const iconWrap = document.createElement('span');
     iconWrap.className = 'smw-insp-icon';
-    iconWrap.style.borderColor = spec.accentColor;
-    iconWrap.innerHTML = spec.iconSvg;
+    iconWrap.style.borderColor = resolveBiomeEntityAccentColor(
+      ref.kind,
+      spec.accentColor,
+      biomeId,
+      fluidKind,
+    );
+    iconWrap.innerHTML = resolveBiomeEntityIconSvg(ref.kind, biomeId, fluidKind) ?? spec.iconSvg;
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'smw-insp-title-text';
@@ -610,8 +622,8 @@ export class PropertyInspector {
     titleEl.textContent = resolveInspectorEntityLabel(
       ref.kind,
       spec.label,
-      resolveLevelBiomeId(this._store.level),
-      resolveLevelFluidKind(this._store.level),
+      biomeId,
+      fluidKind,
     );
     const subEl = document.createElement('div');
     subEl.className = 'smw-insp-sub';
