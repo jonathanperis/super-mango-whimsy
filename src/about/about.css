@@ -380,11 +380,11 @@ a {
 /* ---------- Hero: Unboxed Living Diorama + Collector's Postcard ---------- */
 .hero {
   position: relative;
-  min-height: max(760px, 100svh);
+  min-height: max(880px, 100svh);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding: 72px 20px 236px;
+  padding: 58px 20px 330px;
   isolation: isolate;
   overflow: clip;
 }
@@ -413,7 +413,7 @@ a {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 .hero-inner {
   display: grid;
@@ -2089,7 +2089,7 @@ a {
     margin-left: auto;
   }
   .hero {
-    padding-bottom: 248px;
+    padding-bottom: 268px;
   }
   .hero-inner,
   .vision-spread,
@@ -2135,7 +2135,7 @@ a {
     padding: 7px 10px;
   }
   .hero {
-    padding: 74px 14px 230px;
+    padding: 68px 14px 252px;
   }
   .hero-ctas .btn-lg {
     flex: 1 1 100%;
