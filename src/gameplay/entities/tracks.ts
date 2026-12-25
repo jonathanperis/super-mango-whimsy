@@ -5,6 +5,7 @@
  * Uses ONLY plain MeshStandardMaterial so WebGLPrograms delta = 0.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOOR_Y, GAME_H, TILE_SIZE } from '../../level/coordinates';
 import type { LevelData, Point2D, TrackRailData } from '../../level/types';
 
@@ -145,13 +146,29 @@ export function buildTrackRails3D(
   const b3 = new THREE.Vector3();
   const dir = new THREE.Vector3();
   const mid = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scale = new THREE.Vector3(1, 1, 1);
+  const mat4 = new THREE.Matrix4();
+  const brassGeos: THREE.BufferGeometry[] = [];
+  const rivetGeos: THREE.BufferGeometry[] = [];
+
+  const pushTransformed = (
+    target: THREE.BufferGeometry[],
+    src: THREE.BufferGeometry,
+    matrix: THREE.Matrix4,
+  ): void => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    g.applyMatrix4(matrix);
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+    }
+    target.push(g);
+  };
 
   for (const track of tracks) {
     const nodes = track.nodes;
     if (!Array.isArray(nodes) || nodes.length < 2) continue;
 
-    const tg = new THREE.Group();
-    tg.name = `TrackRail_${track.uid}`;
     const closed = track.mode === 'loop';
     const segCount = closed ? nodes.length : nodes.length - 1;
     const zRail = -0.34;
@@ -165,36 +182,60 @@ export function buildTrackRails3D(
       const len = dir.length();
       if (len < 1e-4) continue;
       mid.addVectors(a3, b3).multiplyScalar(0.5);
-      const bar = new THREE.Mesh(segUnitGeo, brassMat);
-      bar.position.copy(mid);
-      bar.scale.set(1, len, 1);
-      bar.quaternion.setFromUnitVectors(up, dir.normalize());
-      tg.add(bar);
+      quat.setFromUnitVectors(up, dir.normalize());
+      scale.set(1, len, 1);
+      mat4.compose(mid, quat, scale);
+      pushTransformed(brassGeos, segUnitGeo, mat4);
     }
 
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const nx = n.x / TILE_SIZE;
       const ny = (GAME_H - n.y) / TILE_SIZE;
-      const rivet = new THREE.Mesh(rivetGeo, rivetMat);
-      rivet.position.set(nx, ny, zRail + 0.02);
-      tg.add(rivet);
+      mid.set(nx, ny, zRail + 0.02);
+      quat.identity();
+      scale.set(1, 1, 1);
+      mat4.compose(mid, quat, scale);
+      pushTransformed(rivetGeos, rivetGeo, mat4);
 
       const isEnd = !closed && (i === 0 || i === nodes.length - 1);
       if (isEnd) {
         if (track.mode === 'open_drop' && i === nodes.length - 1) {
-          const sleeve = new THREE.Mesh(sleeveGeo, brassMat);
-          sleeve.position.set(nx, ny, zRail + 0.02);
-          sleeve.rotation.z = Math.PI * 0.5;
-          tg.add(sleeve);
+          quat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI * 0.5);
+          mat4.compose(mid, quat, scale);
+          pushTransformed(brassGeos, sleeveGeo, mat4);
         } else {
-          const ring = new THREE.Mesh(endRingGeo, brassMat);
-          ring.position.set(nx, ny, zRail + 0.02);
-          tg.add(ring);
+          quat.identity();
+          mat4.compose(mid, quat, scale);
+          pushTransformed(brassGeos, endRingGeo, mat4);
         }
       }
     }
+  }
 
+  const tg = new THREE.Group();
+  tg.name = 'TracksMergedGroup';
+  if (brassGeos.length > 0) {
+    const mergedBrass = brassGeos.length === 1 ? brassGeos[0] : mergeGeometries(brassGeos, false);
+    if (brassGeos.length > 1) for (const g of brassGeos) g.dispose();
+    if (mergedBrass) {
+      disposables.push(mergedBrass);
+      const brassMesh = new THREE.Mesh(mergedBrass, brassMat);
+      brassMesh.name = 'TracksBrass_Merged';
+      tg.add(brassMesh);
+    }
+  }
+  if (rivetGeos.length > 0) {
+    const mergedRivets = rivetGeos.length === 1 ? rivetGeos[0] : mergeGeometries(rivetGeos, false);
+    if (rivetGeos.length > 1) for (const g of rivetGeos) g.dispose();
+    if (mergedRivets) {
+      disposables.push(mergedRivets);
+      const rivetMesh = new THREE.Mesh(mergedRivets, rivetMat);
+      rivetMesh.name = 'TracksRivets_Merged';
+      tg.add(rivetMesh);
+    }
+  }
+  if (tg.children.length > 0) {
     parentGroup.add(tg);
   }
 }

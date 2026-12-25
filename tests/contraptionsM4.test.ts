@@ -81,7 +81,7 @@ describe('Milestone 4 — Multi-Node Track Rails', () => {
         expect(mat).toBeInstanceOf(THREE.MeshStandardMaterial);
       }
     });
-    expect(meshCount).toBeGreaterThanOrEqual(5);
+    expect(meshCount).toBe(2);
     disposables.forEach((d) => d.dispose?.());
   });
 });

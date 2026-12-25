@@ -640,6 +640,7 @@ export function spawnSpikeRows(ctx, rowsRaw) {
   });
   _trackHazardDisposable(ctx, spikeBedMat);
 
+  const staticBedGeos: THREE.BufferGeometry[] = [];
   for (const rItem of rowsRaw) {
     const rx = Number(rItem.x ?? 0);
     const rcount = Math.max(1, Math.floor(Number(rItem.tile_count ?? rItem.count ?? 1)));
@@ -651,13 +652,19 @@ export function spawnSpikeRows(ctx, rowsRaw) {
     // Biome-adapted pebble & trim pad beneath ground spike strip
     const rowW3 = (rcount * SPIKE_TILE_W) / TILE_SIZE;
     const bedGeo = _buildSpikeRockBedGeometry(rowW3, ctx._biomeTheme);
-    _trackHazardDisposable(ctx, bedGeo);
-    const bedMesh = new THREE.Mesh(bedGeo, spikeBedMat);
-    bedMesh.name = 'SpikeRockBed';
-    bedMesh.position.copy(to3D(rx + rcount * SPIKE_TILE_W * 0.5, FLOOR_Y, ACTOR_Z));
-    bedMesh.castShadow = false;
-    bedMesh.receiveShadow = true;
-    rowGroup.add(bedMesh);
+    const bedPos = to3D(rx + rcount * SPIKE_TILE_W * 0.5, FLOOR_Y, ACTOR_Z);
+    if (rItem.parentUid) {
+      _trackHazardDisposable(ctx, bedGeo);
+      const bedMesh = new THREE.Mesh(bedGeo, spikeBedMat);
+      bedMesh.name = 'SpikeRockBed';
+      bedMesh.position.copy(bedPos);
+      bedMesh.castShadow = false;
+      bedMesh.receiveShadow = true;
+      rowGroup.add(bedMesh);
+    } else {
+      bedGeo.translate(bedPos.x, bedPos.y, bedPos.z);
+      staticBedGeos.push(bedGeo);
+    }
 
     _appendInstancedSpikeTiles(
       ctx,
@@ -682,16 +689,30 @@ export function spawnSpikeRows(ctx, rowsRaw) {
       node: rowGroup,
     });
   }
+  if (staticBedGeos.length > 0) {
+    const mergedBedsGeo = _mergeStaticTrimParts(staticBedGeos);
+    for (const g of staticBedGeos) g.dispose();
+    if (mergedBedsGeo) {
+      _trackHazardDisposable(ctx, mergedBedsGeo);
+      const bedsMesh = new THREE.Mesh(mergedBedsGeo, spikeBedMat);
+      bedsMesh.name = 'SpikeRowBeds_Merged';
+      bedsMesh.castShadow = false;
+      bedsMesh.receiveShadow = true;
+      ctx.group.add(bedsMesh);
+    }
+  }
 }
 
 function _mergeStaticTrimParts(geos: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   if (geos.length === 0) return null;
   const allHaveUv = geos.every((g) => Boolean(g.getAttribute('uv')));
+  const allHaveColor = geos.every((g) => Boolean(g.getAttribute('color')));
   const norm = geos.map((src) => {
     const g = src.index ? src.toNonIndexed() : src.clone();
     for (const attr of Object.keys(g.attributes)) {
       if (attr === 'position' || attr === 'normal') continue;
       if (attr === 'uv' && allHaveUv) continue;
+      if (attr === 'color' && allHaveColor) continue;
       g.deleteAttribute(attr);
     }
     return g;
