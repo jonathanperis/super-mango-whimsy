@@ -11,8 +11,10 @@
     "smoke": "electron . --smoke-test --no-sandbox --disable-gpu-sandbox",
     "pack:linux": "electron-builder --linux dir --publish never",
     "pack:win": "electron-builder --win dir --publish never",
+    "pack:mac": "electron-builder --mac dir --publish never",
     "dist:linux": "electron-builder --linux AppImage dir --publish never",
-    "dist:win": "electron-builder --win nsis zip --publish never"
+    "dist:win": "electron-builder --win nsis zip --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "steamworks.js": "^0.4.0"
@@ -63,6 +65,15 @@
     "win": {
       "target": [
         "nsis",
+        "zip"
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.games",
+      "identity": null,
+      "target": [
+        "dir",
+        "dmg",
         "zip"
       ]
     }

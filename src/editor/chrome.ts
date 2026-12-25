@@ -8,6 +8,7 @@ import { assetUrl } from '../core/assetBase';
 import { escapeHtml } from '../core/htmlEscape';
 import { loadRawStorage, removeStorageItem, saveRawStorage } from '../core/storage';
 import {
+  getPlatformBridge,
   shouldShowExternalLinks,
   type SteamOverlayTarget,
   type SteamWorkshopItemSummary,
@@ -3713,6 +3714,78 @@ export class StudioChrome {
   // -------------------------------------------------------------------------
   // Modals: Library, Share/QR, Validator, Palette, Shortcuts
   // -------------------------------------------------------------------------
+
+  navigateModalFocus(dir: 'prev' | 'next'): void {
+    if (this._activeModal === null || this._modalBackdrop.classList.contains('hidden')) return;
+    const focusables = this._getFocusableElements(this._modalBackdrop);
+    if (focusables.length === 0) return;
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const prevIdx = active ? focusables.indexOf(active) : -1;
+    const nextIdx =
+      prevIdx < 0
+        ? dir === 'next' ? 0 : focusables.length - 1
+        : (prevIdx + (dir === 'next' ? 1 : -1) + focusables.length) % focusables.length;
+    for (let i = 0; i < focusables.length; i++) {
+      focusables[i].classList?.remove?.('smw-pad-focus');
+    }
+    const target = focusables[nextIdx];
+    target?.classList?.add?.('smw-pad-focus');
+    target?.focus?.();
+    target?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  activateModalFocusedElement(): void {
+    if (this._activeModal === null || this._modalBackdrop.classList.contains('hidden')) return;
+    const focusables = this._getFocusableElements(this._modalBackdrop);
+    if (focusables.length === 0) return;
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const el = active && focusables.includes(active) ? active : focusables[0];
+    const tag = el.tagName?.toUpperCase() ?? '';
+    if (tag === 'SELECT') {
+      const sel = el as HTMLSelectElement;
+      if (sel.options && sel.options.length > 0) {
+        sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
+    if ((tag === 'INPUT' || tag === 'TEXTAREA') && (el as HTMLInputElement).type !== 'checkbox' && (el as HTMLInputElement).type !== 'button') {
+      el.focus?.();
+      const bridge = getPlatformBridge();
+      if (bridge.isDesktop) {
+        const r = el.getBoundingClientRect();
+        void bridge.showFloatingGamepadTextInput({
+          mode: tag === 'TEXTAREA' ? 'multi' : (el as HTMLInputElement).type === 'number' ? 'numeric' : 'single',
+          x: r.x,
+          y: r.y,
+          width: r.width,
+          height: r.height,
+        });
+      }
+      return;
+    }
+    el.click?.();
+  }
+
+  cycleModalTab(delta: -1 | 1): void {
+    if (this._activeModal === null || this._modalBackdrop.classList.contains('hidden')) return;
+    const tabs = Array.from(
+      this._modalBackdrop.querySelectorAll?.('[role="tab"], .smw-lib-tab, .smw-tab-btn') ?? [],
+    ) as HTMLElement[];
+    if (tabs.length < 2) return;
+    const curIdx = tabs.findIndex(
+      (t) => t.classList?.contains('active') || t.getAttribute?.('aria-selected') === 'true',
+    );
+    const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + tabs.length) % tabs.length;
+    const target = tabs[nextIdx];
+    target.click?.();
+    const updatedTabs = Array.from(
+      this._modalBackdrop.querySelectorAll?.('[role="tab"], .smw-lib-tab, .smw-tab-btn') ?? [],
+    ) as HTMLElement[];
+    const ref = updatedTabs[nextIdx] ?? target;
+    ref?.classList?.add?.('smw-pad-focus');
+    ref?.focus?.();
+  }
 
   private _getFocusableElements(container: HTMLElement): HTMLElement[] {
     const result: HTMLElement[] = [];

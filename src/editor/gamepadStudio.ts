@@ -124,6 +124,9 @@ export interface GamepadStudioHost {
   isPlaying: () => boolean;
   isModalOpen: () => boolean;
   closeModal: () => void;
+  navigateModal?: (dir: 'prev' | 'next') => void;
+  activateModalFocus?: () => void;
+  cycleModalTab?: (delta: -1 | 1) => void;
   getGridSnapPx: () => number;
   moveCursor: (dxPx: number, dyPx: number) => void;
   panCamera: (dxPx: number) => void;
@@ -163,6 +166,8 @@ export class GamepadStudioController {
   private _isSteamDeck = false;
   private _padSeen = false;
   private _confirmHolding = false;
+  private _modalNavCooldownSec = 0;
+  private _prevModalNavDir = 0;
   private _onFocusIn: ((e: FocusEvent) => void) | null = null;
   private _onPadConnected: (() => void) | null = null;
   private _onPadDisconnected: (() => void) | null = null;
@@ -291,7 +296,7 @@ export class GamepadStudioController {
     const btn = (i: number) => Boolean(pad.buttons?.[i]?.pressed);
     const pressed = (i: number) => btn(i) && !this._prevButtons[i];
 
-    // Gate all editing/playtest inputs while a modal/radial wheel is open (only B closes modal; radial wheel accepts aim/confirm/close)
+    // Gate all editing/playtest inputs while a modal/radial wheel is open
     if (this._host.isModalOpen()) {
       if (!this._host.isPlaying() && this._host.isRadialWheelOpen?.()) {
         const deadzone = 0.22;
@@ -307,12 +312,45 @@ export class GamepadStudioController {
         } else if (pressed(1) || pressed(2)) {
           this._host.closeRadialWheel?.();
         }
-      } else if (pressed(1)) {
-        this._host.closeModal();
+        this._modalNavCooldownSec = 0;
+        this._prevModalNavDir = 0;
+      } else {
+        this._modalNavCooldownSec = Math.max(0, this._modalNavCooldownSec - dt);
+        const stickDead = 0.45;
+        const lx = Math.abs(pad.axes?.[0] ?? 0) > stickDead ? (pad.axes?.[0] ?? 0) : 0;
+        const ly = Math.abs(pad.axes?.[1] ?? 0) > stickDead ? (pad.axes?.[1] ?? 0) : 0;
+        const navDir =
+          btn(12) || btn(14) || ly < -stickDead || lx < -stickDead
+            ? -1
+            : btn(13) || btn(15) || ly > stickDead || lx > stickDead
+              ? 1
+              : 0;
+        if (navDir === 0) {
+          this._modalNavCooldownSec = 0;
+          this._prevModalNavDir = 0;
+        } else {
+          const isFresh = navDir !== this._prevModalNavDir;
+          if (isFresh || this._modalNavCooldownSec <= 0) {
+            this._host.navigateModal?.(navDir < 0 ? 'prev' : 'next');
+            this._modalNavCooldownSec = isFresh ? 0.28 : 0.14;
+            this._prevModalNavDir = navDir;
+          }
+        }
+        if (pressed(0)) {
+          this._host.activateModalFocus?.();
+        } else if (pressed(1)) {
+          this._host.closeModal();
+        } else if (pressed(4)) {
+          this._host.cycleModalTab?.(-1);
+        } else if (pressed(5)) {
+          this._host.cycleModalTab?.(1);
+        }
       }
       this._prevButtons = (pad.buttons || []).map((b) => Boolean(b?.pressed));
       return;
     }
+    this._modalNavCooldownSec = 0;
+    this._prevModalNavDir = 0;
 
     // Always allow Start/Menu (button 9) to toggle playtest
     if (pressed(9)) {

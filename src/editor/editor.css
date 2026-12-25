@@ -3978,6 +3978,13 @@ body,
   background: rgba(245, 158, 11, 0.14);
 }
 
+.smw-modal .smw-pad-focus,
+.smw-modal :focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.24);
+}
+
 .smw-steam-social-row {
   display: flex;
   flex-wrap: wrap;

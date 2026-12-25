@@ -2494,6 +2494,9 @@ async function bootStudio(): Promise<void> {
         if (chrome.isRadialWheelOpen()) chrome.closeRadialWheel();
         else chrome.openModal(null);
       },
+      navigateModal: (dir) => chrome.navigateModalFocus(dir),
+      activateModalFocus: () => chrome.activateModalFocusedElement(),
+      cycleModalTab: (delta) => chrome.cycleModalTab(delta),
       getGridSnapPx: () => store.gridSizePx || 16,
       moveCursor: (dx, dy) => {
         canvas2d.moveGamepadCursor(dx, dy);
