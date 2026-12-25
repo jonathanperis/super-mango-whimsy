@@ -118,6 +118,7 @@ export function createComputeParticleSystem(
   });
 
   const computeNode = computeFn().compute(count);
+  let disposed = false;
 
   return {
     count,
@@ -133,6 +134,12 @@ export function createComputeParticleSystem(
       uFocusX.value = Number.isFinite(focusX) ? focusX : 0;
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      (computeNode as { dispose?: () => void } | null)?.dispose?.();
+      (positions as { dispose?: () => void } | null)?.dispose?.();
+      (velocities as { dispose?: () => void } | null)?.dispose?.();
+      (meta as { dispose?: () => void } | null)?.dispose?.();
       void THREE;
     },
   };

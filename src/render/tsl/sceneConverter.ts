@@ -89,11 +89,21 @@ export function convertSceneMaterialsToTsl(scene: THREE.Scene): SceneTslConversi
     // 3. Stylized sculpted-clay mesh upgrade
     const lambert = rawMat as THREE.MeshLambertMaterial;
     if (lambert.isMeshLambertMaterial) {
+      const ud = lambert.userData ?? {};
       const clayMat = createTslClayMaterial({
         baseColor: lambert.color?.clone() ?? '#FFFFFF',
         side: lambert.side,
-        strataEnabled: Boolean(lambert.userData?.clayStrataBiome !== undefined),
-        charlieSheen: lambert.userData?.__clayShadingApplied ? 0.25 : 0.0,
+        transparent: lambert.transparent,
+        opacity: lambert.opacity,
+        depthWrite: lambert.depthWrite,
+        depthTest: lambert.depthTest,
+        alphaTest: lambert.alphaTest,
+        shadowTint: ud.uShadowTint ?? ud.shadowTint,
+        rimColor: ud.uRimColor ?? ud.rimColor,
+        strataPrimary: ud.uStrataPrimary ?? ud.strataPrimary,
+        strataSecondary: ud.uStrataSecondary ?? ud.strataSecondary,
+        strataEnabled: Boolean(ud.clayStrataBiome !== undefined),
+        charlieSheen: ud.__clayShadingApplied ? 0.25 : 0.0,
         snowGlint: scene.userData?.biomeId === 'frostbite_glacier' ? 1.0 : 0.0,
         iridescence: scene.userData?.biomeId === 'starlight_whimsy' ? 1.0 : 0.0,
       });

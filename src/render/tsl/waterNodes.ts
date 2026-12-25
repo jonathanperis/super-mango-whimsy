@@ -79,6 +79,14 @@ export function createTslWaterMaterial(opts: TslWaterMaterialOptions = {}): Mesh
     const iceRef = mix(baseCol, uSky, fresnel.mul(0.55));
     mat.colorNode = mix(iceRef, uFoam, smoothstep(0.84, 0.98, wave).mul(0.65));
     mat.emissiveNode = uShallow.mul(uEmissive.mul(0.25));
+  } else if (kind === 'cloud_sea') {
+    const billowA = sin(wp.x.mul(1.65).add(uTime.mul(0.42)).add(cos(wp.z.mul(1.3)).mul(0.8))).mul(0.5).add(0.5);
+    const billowB = cos(wp.x.mul(2.85).sub(uTime.mul(0.28)).add(wp.z.mul(1.95))).mul(0.5).add(0.5);
+    const puff = clamp(billowA.mul(0.62).add(billowB.mul(0.38)), 0.0, 1.0);
+    const cloudBody = mix(uDeep, uShallow, smoothstep(0.18, 0.82, puff));
+    const cloudCrest = mix(cloudBody, uFoam, smoothstep(0.62, 0.96, puff).mul(0.72));
+    mat.colorNode = mix(cloudCrest, uSky, fresnel.mul(0.26));
+    mat.emissiveNode = uFoam.mul(smoothstep(0.70, 0.98, puff).mul(uEmissive.max(0.12)));
   } else if (kind === 'starlight_nebula') {
     const ribbon = sin(wp.x.mul(3.6).sub(uTime.mul(1.1)).add(wp.z.mul(1.8))).mul(0.5).add(0.5);
     const goldThread = smoothstep(0.70, 0.95, sin(wp.x.mul(6.4).sub(uTime.mul(1.4)).add(sin(wp.z.mul(2.4)).mul(1.3))).mul(0.5).add(0.5));

@@ -70,6 +70,8 @@ export function createTslPostPipeline(
   postProcessing.outputNode = mix(mapped, mapped.mul(prismTint).mul(vig), 1.0);
   postProcessing.needsUpdate = true;
 
+  let disposed = false;
+
   return {
     postProcessing,
     setQuality(tier: QualityTier) {
@@ -96,9 +98,14 @@ export function createTslPostPipeline(
       return smoothedExposure;
     },
     render() {
+      if (disposed) return;
       postProcessing.render();
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      (bloomPass as { dispose?: () => void } | null)?.dispose?.();
+      (scenePass as { dispose?: () => void } | null)?.dispose?.();
       postProcessing.dispose();
     },
   };

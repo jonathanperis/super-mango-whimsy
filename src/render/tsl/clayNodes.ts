@@ -56,21 +56,31 @@ export interface TslClayMaterialOptions {
   localLightColor?: THREE.ColorRepresentation;
   localLightIntensity?: number;
   side?: THREE.Side;
+  transparent?: boolean;
+  opacity?: number;
+  depthWrite?: boolean;
+  depthTest?: boolean;
+  alphaTest?: number;
 }
 
 export function createTslClayMaterial(opts: TslClayMaterialOptions = {}): MeshLambertNodeMaterial | MeshStandardNodeMaterial {
+  const matFlags = {
+    color: opts.baseColor ?? '#FFFFFF',
+    side: opts.side ?? THREE.FrontSide,
+    transparent: opts.transparent ?? false,
+    opacity: opts.opacity ?? 1.0,
+    depthWrite: opts.depthWrite ?? true,
+    depthTest: opts.depthTest ?? true,
+    alphaTest: opts.alphaTest ?? 0.0,
+  };
   const useStandard = (opts.clearcoat ?? 0) > 0.01;
   const mat = useStandard
     ? new MeshStandardNodeMaterial({
-        color: opts.baseColor ?? '#FFFFFF',
+        ...matFlags,
         roughness: opts.clearcoatRoughness ?? 0.16,
         metalness: 0.0,
-        side: opts.side ?? THREE.FrontSide,
       })
-    : new MeshLambertNodeMaterial({
-        color: opts.baseColor ?? '#FFFFFF',
-        side: opts.side ?? THREE.FrontSide,
-      });
+    : new MeshLambertNodeMaterial(matFlags);
 
   const uBase = uniform(new THREE.Color(opts.baseColor ?? '#FFFFFF'));
   const uShadowTint = uniform(new THREE.Color(opts.shadowTint ?? '#58B8F2'));
@@ -106,10 +116,10 @@ export function createTslClayMaterial(opts: TslClayMaterialOptions = {}): MeshLa
   const fresnel = pow(oneMinusNV, float(2.8));
 
   const baseAlbedo = vec3(uBase);
-  const strataAlbedo = opts.strataEnabled
+  const uStrataA = opts.strataEnabled ? uniform(new THREE.Color(opts.strataPrimary ?? '#C86D3B')) : null;
+  const uStrataB = opts.strataEnabled ? uniform(new THREE.Color(opts.strataSecondary ?? '#7A3E24')) : null;
+  const strataAlbedo = uStrataA && uStrataB
     ? (() => {
-        const uStrataA = uniform(new THREE.Color(opts.strataPrimary ?? '#C86D3B'));
-        const uStrataB = uniform(new THREE.Color(opts.strataSecondary ?? '#7A3E24'));
         const wave = sin(positionWorld.y.mul(2.65).add(sin(positionWorld.x.mul(0.58)).mul(0.45))).mul(0.5).add(0.5);
         return baseAlbedo.mul(mix(uStrataB, uStrataA, smoothstep(0.16, 0.84, wave)));
       })()
@@ -167,7 +177,16 @@ export function createTslClayMaterial(opts: TslClayMaterialOptions = {}): MeshLa
     uSnowGlint,
     uIridescence,
     uWetDarken,
+    uSheen,
+    uSheenTint,
+    uSss,
+    uSssCol,
+    uRefract,
+    uRefractTint,
+    uLocCol,
+    uLocInt,
     uCoat,
+    ...(uStrataA && uStrataB ? { uStrataA, uStrataB } : {}),
   };
   return mat;
 }

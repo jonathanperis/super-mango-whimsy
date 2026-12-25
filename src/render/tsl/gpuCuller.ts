@@ -146,6 +146,7 @@ export function createGpuInstanceCuller(maxInstances = 16_384): GpuInstanceCulle
   });
 
   const computeNode = cullFn().compute(safeMax);
+  let disposed = false;
 
   return {
     maxInstances: safeMax,
@@ -157,6 +158,11 @@ export function createGpuInstanceCuller(maxInstances = 16_384): GpuInstanceCulle
       uBoundsMax.value.set(maxX, maxY, farZ);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      (computeNode as { dispose?: () => void } | null)?.dispose?.();
+      (boundsBuffer as { dispose?: () => void } | null)?.dispose?.();
+      (visibilityBuffer as { dispose?: () => void } | null)?.dispose?.();
       void vec3;
       void vec4;
     },

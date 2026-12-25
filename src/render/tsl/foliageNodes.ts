@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import {
   clamp,
   length,
-  mix,
   positionLocal,
   positionWorld,
   sin,
@@ -44,7 +43,7 @@ export function createTslFoliageWindNode(opts: TslFoliageWindOptions = {}): TslF
   let offset = vec3(swayX.mul(hMask), 0.0, swayZ.mul(hMask));
 
   if (opts.reactive !== false) {
-    const toBlade = positionWorld.xz.sub(uPlayer.xy);
+    const toBlade = positionWorld.xz.sub(uPlayer.xz);
     const distP = length(toBlade).max(0.001);
     const pushP = clamp(uPlayer.w.mul(0.35).add(0.45), 0.0, 1.0).mul(
       floatOneMinusSmoothstep(0.15, 1.35, distP),
@@ -60,7 +59,7 @@ export function createTslFoliageWindNode(opts: TslFoliageWindOptions = {}): TslF
   }
 
   return {
-    positionNode: positionLocal.add(mix(vec3(0.0), offset, hMask)),
+    positionNode: positionLocal.add(offset),
     timeUniform: uTime,
     playerUniform: uPlayer,
     impulseUniform: uImpulse,
