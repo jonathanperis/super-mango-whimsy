@@ -57,15 +57,15 @@ CDI = round((rawLoad * surfaceFactor + enduranceBonus) * 10) / 10
 ## 5. 3-Axis Progressive Difficulty Target Ladder (35 Stages)
 Difficulty rises **strictly** inside every world (`X-1 < X-2 < X-3 < X-4 < X-5` by `>= +3.0` CDI per step) AND **strictly** across worlds (`W-1` rising, `W-5` rising, `meanCDI` rising) in a classic Nintendo sawtooth wave (each world opener gives brief breathing room below the prior world's gauntlet while staying harder than the prior world's opener):
 
-| World | Biome | Stars (`X-1..X-5`) | Screens | Par Time (s) | Target CDI (`X-1 → X-5`) |
+| World | Biome | Stars (`X-1..X-5`) | Screens | Par Time (s) | Shipped CDI (`X-1 → X-5`, mean) |
 | :---: | --- | --- | --- | --- | --- |
-| 1 | Sunpetal Meadow | `1, 1, 2, 2, 3` | `5, 6, 6, 7, 8` | `40, 48, 54, 62, 72` | `15 → 33` |
-| 2 | Canopy Glade | `1, 2, 2, 3, 3` | `6, 6, 7, 7, 8` | `48, 54, 62, 70, 80` | `20 → 39` |
-| 3 | Magma Basalt Depths | `2, 2, 3, 3, 4` | `6, 7, 7, 8, 8` | `56, 64, 70, 78, 86` | `25 → 47` |
-| 4 | Cloudspire Skyway | `2, 3, 3, 4, 4` | `6, 7, 7, 8, 8` | `58, 66, 72, 80, 88` | `31 → 55` |
-| 5 | Obsidian Keep | `3, 3, 4, 4, 5` | `6, 7, 8, 8, 9` | `64, 72, 80, 88, 98` | `37 → 65` |
-| 6 | Frostbite Glacier | `3, 4, 4, 5, 5` | `6, 7, 8, 8, 9` | `66, 74, 82, 90, 100` | `44 → 75` |
-| 7 | Starlight Whimsy | `5, 5, 5, 5, 5` | `8, 8, 9, 9, 10` | `84, 92, 100, 108, 118` | `54 → 94` |
+| 1 | Sunpetal Meadow | `1, 1, 2, 2, 3` | `5, 6, 6, 7, 8` | `40, 48, 54, 62, 72` | `15.5 → 51.0` (`mean 33.0`) |
+| 2 | Canopy Glade | `1, 2, 2, 3, 3` | `6, 6, 7, 7, 8` | `48, 54, 62, 70, 80` | `19.9 → 54.2` (`mean 36.6`) |
+| 3 | Magma Basalt Depths | `2, 2, 3, 3, 4` | `6, 7, 7, 8, 8` | `56, 64, 70, 78, 86` | `33.2 → 84.3` (`mean 57.4`) |
+| 4 | Cloudspire Skyway | `2, 3, 3, 4, 4` | `6, 7, 7, 8, 8` | `60, 68, 74, 82, 90` | `43.1 → 93.8` (`mean 68.0`) |
+| 5 | Obsidian Keep | `3, 4, 4, 4, 5` | `6, 7, 8, 8, 9` | `66, 74, 82, 90, 100` | `51.0 → 107.0` (`mean 79.8`) |
+| 6 | Frostbite Glacier | `4, 4, 4, 5, 5` | `6, 7, 8, 8, 9` | `68, 76, 84, 92, 102` | `60.7 → 123.4` (`mean 92.6`) |
+| 7 | Starlight Whimsy | `5, 5, 5, 5, 5` | `8, 8, 9, 9, 10` | `88, 96, 104, 112, 124` | `72.5 → 146.0` (`mean 108.5`) |
 
 ## 6. Causal Contraption Rules
 - **Wonder Sequence:** Every `WONDER_WAVE` platform sits strictly inside `(wonder_flower.x, wonder_seed.x)`.
