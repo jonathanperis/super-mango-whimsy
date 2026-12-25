@@ -33,9 +33,11 @@ export const CLAY_PRESET_ENEMY: StylizedClayOptions = {
   bottomBounceColor: 0xffd2a8,
   bottomBounceStrength: 0.14,
   envFill: 0.16,
-  specStrength: 0.22,
-  specSharpness: 24.0,
-  bevelSpec: 0.08,
+  specStrength: 0.26,
+  specSharpness: 0.64,
+  bevelSpec: 0.14,
+  clearcoat: 0.32,
+  clearcoatRoughness: 0.20,
 };
 
 export const CLAY_PRESET_COLLECTIBLE: StylizedClayOptions = {
@@ -44,14 +46,16 @@ export const CLAY_PRESET_COLLECTIBLE: StylizedClayOptions = {
   shadowTintStrength: 0.20,
   rimColor: 0xfff0a8,
   coolRimColor: 0xffd8a4,
-  rimStrength: 0.36,
+  rimStrength: 0.38,
   rimPower: 2.15,
   bottomBounceColor: 0xffd996,
-  bottomBounceStrength: 0.22,
+  bottomBounceStrength: 0.24,
   envFill: 0.22,
-  specStrength: 0.36,
-  specSharpness: 32.0,
-  bevelSpec: 0.12,
+  specStrength: 0.38,
+  specSharpness: 0.72,
+  bevelSpec: 0.26,
+  clearcoat: 0.42,
+  clearcoatRoughness: 0.14,
 };
 
 export const CLAY_PRESET_GOLD: StylizedClayOptions = {
@@ -60,14 +64,16 @@ export const CLAY_PRESET_GOLD: StylizedClayOptions = {
   shadowTintStrength: 0.22,
   rimColor: 0xfff6b8,
   coolRimColor: 0xffd06e,
-  rimStrength: 0.42,
+  rimStrength: 0.44,
   rimPower: 2.0,
   bottomBounceColor: 0xffcf6a,
-  bottomBounceStrength: 0.26,
+  bottomBounceStrength: 0.28,
   envFill: 0.24,
-  specStrength: 0.48,
-  specSharpness: 38.0,
-  bevelSpec: 0.16,
+  specStrength: 0.52,
+  specSharpness: 0.80,
+  bevelSpec: 0.30,
+  clearcoat: 0.56,
+  clearcoatRoughness: 0.11,
 };
 
 export const CLAY_PRESET_HAZARD: StylizedClayOptions = {
@@ -76,14 +82,16 @@ export const CLAY_PRESET_HAZARD: StylizedClayOptions = {
   shadowTintStrength: 0.28,
   rimColor: 0xffd6b0,
   coolRimColor: 0x86c5ff,
-  rimStrength: 0.28,
-  rimPower: 2.5,
+  rimStrength: 0.32,
+  rimPower: 2.4,
   bottomBounceColor: 0xc2aa9a,
-  bottomBounceStrength: 0.12,
+  bottomBounceStrength: 0.14,
   envFill: 0.14,
-  specStrength: 0.34,
-  specSharpness: 34.0,
-  bevelSpec: 0.14,
+  specStrength: 0.42,
+  specSharpness: 0.82,
+  bevelSpec: 0.22,
+  clearcoat: 0.38,
+  clearcoatRoughness: 0.16,
 };
 
 const _DEFAULT_CLAY_SKIP_RE = /eyecatch|eyegloss|eyepupil|eyewhite|eyeglossy/i;
