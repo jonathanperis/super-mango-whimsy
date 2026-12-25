@@ -1006,6 +1006,7 @@ export function spawnAxeTraps(ctx, axesRaw) {
   _trackHazardDisposable(ctx, crestGeo);
   _trackHazardDisposable(ctx, smearGeo);
 
+  const axeBracketPositions: THREE.Vector3[] = [];
   for (const aItem of axesRaw) {
     const pillarX = Number(aItem.pillar_x ?? 256);
     const ay = axeTrapY(aItem);
@@ -1051,13 +1052,8 @@ export function spawnAxeTraps(ctx, axesRaw) {
     node.position.copy(pivotPos);
     ctx.group.add(node);
 
-    // Carved stone-and-timber arched mounting crest & bronze axle collar behind pivot
-    const bracket = new THREE.Mesh(crestGeo, crestMat);
-    bracket.name = 'AxeMountingBracket';
-    bracket.position.copy(pivotPos);
-    bracket.castShadow = false;
-    bracket.receiveShadow = true;
-    ctx.group.add(bracket);
+    // Collect mounting crest positions for single batched InstancedMesh across all axes
+    axeBracketPositions.push(pivotPos.clone());
 
     // Additive velocity-scaled crescent swing smear attached to blade pivot
     const smearMat = new THREE.MeshBasicMaterial({
@@ -1088,6 +1084,26 @@ export function spawnAxeTraps(ctx, axesRaw) {
       smear,
       smearMat,
     });
+  }
+
+  if (axeBracketPositions.length > 0) {
+    const bracketInst = new THREE.InstancedMesh(crestGeo, crestMat, axeBracketPositions.length);
+    bracketInst.name = 'Inst_AxeMountingBrackets';
+    bracketInst.castShadow = false;
+    bracketInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < axeBracketPositions.length; i++) {
+      dummy.position.copy(axeBracketPositions[i]);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bracketInst.setMatrixAt(i, dummy.matrix);
+    }
+    bracketInst.instanceMatrix.needsUpdate = true;
+    bracketInst.computeBoundingSphere();
+    if (bracketInst.boundingSphere) bracketInst.boundingSphere.radius += 1.0;
+    _trackHazardDisposable(ctx, bracketInst);
+    ctx.group.add(bracketInst);
   }
 }
 
@@ -1152,6 +1168,7 @@ export function spawnCircularSaws(ctx, sawsRaw) {
   _trackHazardDisposable(ctx, sawBedMat);
   _trackHazardDisposable(ctx, sawHaloGeo);
 
+  const sawBedGeos: THREE.BufferGeometry[] = [];
   for (const sItem of sawsRaw) {
     const sx = Number(sItem.x ?? 0);
     const sy = circularSawY(sItem);
@@ -1189,13 +1206,8 @@ export function spawnCircularSaws(ctx, sawsRaw) {
       sawTrimKind === 'ice',
       sawTrimKind === 'whimsy',
     );
-    _trackHazardDisposable(ctx, bedGeo);
-    const sawBed = new THREE.Mesh(bedGeo, sawBedMat);
-    sawBed.name = 'SawTrackSlot';
-    sawBed.position.set(trackMidX, groundY, SAW_Z);
-    sawBed.castShadow = false;
-    sawBed.receiveShadow = true;
-    ctx.group.add(sawBed);
+    bedGeo.translate(trackMidX, groundY, SAW_Z);
+    sawBedGeos.push(bedGeo);
 
     // Additive radial speed-blur halo
     const haloMat = new THREE.MeshBasicMaterial({
@@ -1237,6 +1249,22 @@ export function spawnCircularSaws(ctx, sawsRaw) {
       haloMat,
       hasSpinClip: Boolean(spinAct),
     });
+  }
+
+  if (sawBedGeos.length > 0) {
+    const mergedBedGeo =
+      sawBedGeos.length === 1 ? sawBedGeos[0] : _mergeStaticTrimParts(sawBedGeos);
+    if (sawBedGeos.length > 1) {
+      for (const g of sawBedGeos) g.dispose();
+    }
+    if (mergedBedGeo) {
+      _trackHazardDisposable(ctx, mergedBedGeo);
+      const sawBedsMesh = new THREE.Mesh(mergedBedGeo, sawBedMat);
+      sawBedsMesh.name = 'SawTrackSlots_Merged';
+      sawBedsMesh.castShadow = false;
+      sawBedsMesh.receiveShadow = true;
+      ctx.group.add(sawBedsMesh);
+    }
   }
 }
 
