@@ -55,7 +55,7 @@ describe('Milestone 2: 60fps 3D Drag, Gizmos, Brush Ghosts & Alt-Clone', () => {
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
     gizmos.collectProtectedResources(geos, mats);
-    expect(geos.size).toBe(4);
+    expect(geos.size).toBe(6); // unitPlane, ring, dot, backRing, backDot, handle
     expect(mats.size).toBeGreaterThanOrEqual(5);
     for (const m of mats) {
       expect(m).toBeInstanceOf(THREE.MeshBasicMaterial);

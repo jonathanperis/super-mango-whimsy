@@ -107,11 +107,21 @@ interface BoxFrameRig {
   bottomBar: THREE.Mesh;
   leftBar: THREE.Mesh;
   rightBar: THREE.Mesh;
+  backTopBar: THREE.Mesh;
+  backBottomBar: THREE.Mesh;
+  backLeftBar: THREE.Mesh;
+  backRightBar: THREE.Mesh;
   fillMat: THREE.MeshBasicMaterial;
   borderMat: THREE.MeshBasicMaterial;
 }
 
-function makeBoxFrame(unitGeo: THREE.BufferGeometry, colorHex: number, fillOpacity: number, z: number): BoxFrameRig {
+function makeBoxFrame(
+  unitGeo: THREE.BufferGeometry,
+  inkMat: THREE.MeshBasicMaterial,
+  colorHex: number,
+  fillOpacity: number,
+  z: number,
+): BoxFrameRig {
   const group = new THREE.Group();
   group.visible = false;
   group.renderOrder = 21;
@@ -132,16 +142,50 @@ function makeBoxFrame(unitGeo: THREE.BufferGeometry, colorHex: number, fillOpaci
     depthTest: false,
   });
   const fillMesh = new THREE.Mesh(unitGeo, fillMat);
+  fillMesh.renderOrder = 19;
+  const backTopBar = new THREE.Mesh(unitGeo, inkMat);
+  const backBottomBar = new THREE.Mesh(unitGeo, inkMat);
+  const backLeftBar = new THREE.Mesh(unitGeo, inkMat);
+  const backRightBar = new THREE.Mesh(unitGeo, inkMat);
+  for (const m of [backTopBar, backBottomBar, backLeftBar, backRightBar]) {
+    m.frustumCulled = false;
+    m.renderOrder = 20;
+  }
   const topBar = new THREE.Mesh(unitGeo, borderMat);
   const bottomBar = new THREE.Mesh(unitGeo, borderMat);
   const leftBar = new THREE.Mesh(unitGeo, borderMat);
   const rightBar = new THREE.Mesh(unitGeo, borderMat);
-  for (const m of [fillMesh, topBar, bottomBar, leftBar, rightBar]) {
+  fillMesh.frustumCulled = false;
+  for (const m of [topBar, bottomBar, leftBar, rightBar]) {
     m.frustumCulled = false;
+    m.renderOrder = 21;
   }
   group.position.z = z;
-  group.add(fillMesh, topBar, bottomBar, leftBar, rightBar);
-  return { group, fillMesh, topBar, bottomBar, leftBar, rightBar, fillMat, borderMat };
+  group.add(
+    fillMesh,
+    backTopBar,
+    backBottomBar,
+    backLeftBar,
+    backRightBar,
+    topBar,
+    bottomBar,
+    leftBar,
+    rightBar,
+  );
+  return {
+    group,
+    fillMesh,
+    topBar,
+    bottomBar,
+    leftBar,
+    rightBar,
+    backTopBar,
+    backBottomBar,
+    backLeftBar,
+    backRightBar,
+    fillMat,
+    borderMat,
+  };
 }
 
 function layoutBoxFrame(rig: BoxFrameRig, boundsPx: Rect2D, dxPx = 0, dyPx = 0, borderThickness = 0.055): void {
@@ -150,19 +194,30 @@ function layoutBoxFrame(rig: BoxFrameRig, boundsPx: Rect2D, dxPx = 0, dyPx = 0, 
   const cx3 = wx(boundsPx.x + dxPx + boundsPx.w * 0.5);
   const cy3 = wy(boundsPx.y + dyPx + boundsPx.h * 0.5);
   const t = borderThickness;
+  const bt = t + 0.045;
 
   rig.group.visible = true;
   rig.group.position.x = cx3;
   rig.group.position.y = cy3;
 
   rig.fillMesh.scale.set(w3, h3, 1);
-  rig.topBar.position.set(0, h3 * 0.5, 0.005);
+
+  rig.backTopBar.position.set(0, h3 * 0.5, 0.002);
+  rig.backTopBar.scale.set(w3 + bt, bt, 1);
+  rig.backBottomBar.position.set(0, -h3 * 0.5, 0.002);
+  rig.backBottomBar.scale.set(w3 + bt, bt, 1);
+  rig.backLeftBar.position.set(-w3 * 0.5, 0, 0.002);
+  rig.backLeftBar.scale.set(bt, h3 + bt, 1);
+  rig.backRightBar.position.set(w3 * 0.5, 0, 0.002);
+  rig.backRightBar.scale.set(bt, h3 + bt, 1);
+
+  rig.topBar.position.set(0, h3 * 0.5, 0.006);
   rig.topBar.scale.set(w3 + t, t, 1);
-  rig.bottomBar.position.set(0, -h3 * 0.5, 0.005);
+  rig.bottomBar.position.set(0, -h3 * 0.5, 0.006);
   rig.bottomBar.scale.set(w3 + t, t, 1);
-  rig.leftBar.position.set(-w3 * 0.5, 0, 0.005);
+  rig.leftBar.position.set(-w3 * 0.5, 0, 0.006);
   rig.leftBar.scale.set(t, h3 + t, 1);
-  rig.rightBar.position.set(w3 * 0.5, 0, 0.005);
+  rig.rightBar.position.set(w3 * 0.5, 0, 0.006);
   rig.rightBar.scale.set(t, h3 + t, 1);
 }
 
@@ -176,12 +231,16 @@ export class Viewport3DGizmoManager {
   private readonly _unitPlaneGeo: THREE.BufferGeometry;
   private readonly _ringGeo: THREE.BufferGeometry;
   private readonly _dotGeo: THREE.BufferGeometry;
+  private readonly _backRingGeo: THREE.BufferGeometry;
+  private readonly _backDotGeo: THREE.BufferGeometry;
   private readonly _handleGeo: THREE.BufferGeometry;
+  private readonly _inkMat: THREE.MeshBasicMaterial;
   private readonly _reticleMat: THREE.MeshBasicMaterial;
   private readonly _reticleGroup: THREE.Group;
   private readonly _selectionRig: BoxFrameRig;
   private readonly _ghostRig: BoxFrameRig;
   private readonly _handleMeshes: THREE.Mesh[] = [];
+  private readonly _handleBackMeshes: THREE.Mesh[] = [];
   private readonly _handleMats: THREE.MeshBasicMaterial[] = [];
   private readonly _signalArcGroup: THREE.Group;
   private readonly _signalArcSegPool: THREE.Mesh[] = [];
@@ -205,7 +264,19 @@ export class Viewport3DGizmoManager {
     this._unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
     this._ringGeo = new THREE.RingGeometry(0.32, 0.44, 24);
     this._dotGeo = new THREE.CircleGeometry(0.08, 12);
+    this._backRingGeo = new THREE.RingGeometry(0.285, 0.475, 24);
+    this._backDotGeo = new THREE.CircleGeometry(0.115, 12);
     this._handleGeo = new THREE.PlaneGeometry(0.24, 0.24);
+
+    // Shared high-contrast dark ink backing material (0 extra WebGLPrograms!)
+    this._inkMat = new THREE.MeshBasicMaterial({
+      color: 0x0b1020,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false,
+    });
 
     // 1. Bare reticle (shown in select/erase mode)
     this._reticleGroup = new THREE.Group();
@@ -219,19 +290,29 @@ export class Viewport3DGizmoManager {
       depthWrite: false,
       depthTest: false,
     });
+    const backRingMesh = new THREE.Mesh(this._backRingGeo, this._inkMat);
+    const backDotMesh = new THREE.Mesh(this._backDotGeo, this._inkMat);
+    backRingMesh.position.z = -0.003;
+    backDotMesh.position.z = -0.003;
+    backRingMesh.renderOrder = 21;
+    backDotMesh.renderOrder = 21;
+    backRingMesh.frustumCulled = false;
+    backDotMesh.frustumCulled = false;
     const ringMesh = new THREE.Mesh(this._ringGeo, this._reticleMat);
     const dotMesh = new THREE.Mesh(this._dotGeo, this._reticleMat);
+    ringMesh.renderOrder = 22;
+    dotMesh.renderOrder = 22;
     ringMesh.frustumCulled = false;
     dotMesh.frustumCulled = false;
-    this._reticleGroup.add(ringMesh, dotMesh);
+    this._reticleGroup.add(backRingMesh, backDotMesh, ringMesh, dotMesh);
 
-    // 2. Selection outline box (cyan #38bdf8)
-    this._selectionRig = makeBoxFrame(this._unitPlaneGeo, 0x38bdf8, 0.14, 0.1);
+    // 2. Selection outline box (cyan #38bdf8 + crisp dark ink border)
+    this._selectionRig = makeBoxFrame(this._unitPlaneGeo, this._inkMat, 0x38bdf8, 0.14, 0.1);
 
-    // 3. Translucent brush ghost preview (amber/emerald accent)
-    this._ghostRig = makeBoxFrame(this._unitPlaneGeo, 0xffd166, 0.22, 0.09);
+    // 3. Translucent brush ghost preview (amber/emerald accent + crisp dark ink border)
+    this._ghostRig = makeBoxFrame(this._unitPlaneGeo, this._inkMat, 0xffd166, 0.22, 0.09);
 
-    // 4. Pooled interactive resize/patrol handles (up to 8)
+    // 4. Pooled interactive resize/patrol handles (up to 8, with dark ink backing planes)
     for (let i = 0; i < MAX_GIZMO_HANDLES; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
@@ -241,14 +322,20 @@ export class Viewport3DGizmoManager {
         depthWrite: false,
         depthTest: false,
       });
+      const backMesh = new THREE.Mesh(this._handleGeo, this._inkMat);
+      backMesh.visible = false;
+      backMesh.frustumCulled = false;
+      backMesh.renderOrder = 23;
+      backMesh.position.z = 0.136;
       const mesh = new THREE.Mesh(this._handleGeo, mat);
       mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.renderOrder = 24;
       mesh.position.z = 0.14;
       this._handleMats.push(mat);
+      this._handleBackMeshes.push(backMesh);
       this._handleMeshes.push(mesh);
-      this.root.add(mesh);
+      this.root.add(backMesh, mesh);
     }
 
     this._signalArcGroup = new THREE.Group();
@@ -319,7 +406,10 @@ export class Viewport3DGizmoManager {
       const dy3 = -dy / TILE_SIZE;
       for (let i = 0; i < this._activeHandleCount; i++) {
         const h = this._lastHandles[i];
-        this._handleMeshes[i].position.set(wx(h.x) + dx3, wy(h.y) + dy3, 0.14);
+        const hx = wx(h.x) + dx3;
+        const hy = wy(h.y) + dy3;
+        this._handleBackMeshes[i].position.set(hx, hy, 0.136);
+        this._handleMeshes[i].position.set(hx, hy, 0.14);
       }
     }
   }
@@ -329,19 +419,28 @@ export class Viewport3DGizmoManager {
     this._activeHandleCount = Math.min(handles.length, MAX_GIZMO_HANDLES);
     if (this._disposed) return;
     for (let i = 0; i < MAX_GIZMO_HANDLES; i++) {
+      const backMesh = this._handleBackMeshes[i];
       const mesh = this._handleMeshes[i];
       const mat = this._handleMats[i];
       if (i >= this._activeHandleCount) {
+        backMesh.visible = false;
         mesh.visible = false;
         continue;
       }
       const h = handles[i];
       const isPatrol = h.kind === 'patrol_0' || h.kind === 'patrol_1';
       const isHovered = hoveredKind === h.kind;
-      mesh.visible = true;
-      mesh.position.set(wx(h.x), wy(h.y), 0.14);
-      mesh.rotation.z = isPatrol ? Math.PI * 0.25 : 0;
+      const hx = wx(h.x);
+      const hy = wy(h.y);
+      const rz = isPatrol ? Math.PI * 0.25 : 0;
       const s = isHovered ? 1.35 : 1.0;
+      backMesh.visible = true;
+      backMesh.position.set(hx, hy, 0.136);
+      backMesh.rotation.z = rz;
+      backMesh.scale.set(s * 1.32, s * 1.32, 1);
+      mesh.visible = true;
+      mesh.position.set(hx, hy, 0.14);
+      mesh.rotation.z = rz;
       mesh.scale.set(s, s, 1);
       mat.color.setHex(isHovered ? 0x34d399 : isPatrol ? 0xf59e0b : 0x38bdf8);
     }
@@ -434,7 +533,10 @@ export class Viewport3DGizmoManager {
     geos.add(this._unitPlaneGeo);
     geos.add(this._ringGeo);
     geos.add(this._dotGeo);
+    geos.add(this._backRingGeo);
+    geos.add(this._backDotGeo);
     geos.add(this._handleGeo);
+    mats.add(this._inkMat);
     mats.add(this._reticleMat);
     mats.add(this._selectionRig.fillMat);
     mats.add(this._selectionRig.borderMat);
@@ -455,7 +557,10 @@ export class Viewport3DGizmoManager {
     this._unitPlaneGeo.dispose();
     this._ringGeo.dispose();
     this._dotGeo.dispose();
+    this._backRingGeo.dispose();
+    this._backDotGeo.dispose();
     this._handleGeo.dispose();
+    this._inkMat.dispose();
     this._reticleMat.dispose();
     this._deathPinMat.dispose();
     this._selectionRig.fillMat.dispose();
