@@ -1290,12 +1290,10 @@ export class PropertyInspector {
     identitySec.className = 'smw-insp-section';
     identitySec.innerHTML = `<div class="smw-insp-section-title">Stage Identity</div>`;
 
-    // Name + Creator Name compact row
+    // Full-width Course Name so longer biome titles never clip mid-word, followed by Creator Name
     const vaultAuthor = getCreatorDisplayName();
-    const idPairTop = document.createElement('div');
-    idPairTop.className = 'smw-btn-grid-2';
-    idPairTop.appendChild(this._createMetaTextInput('name', 'Course Name', 'text', 'Title'));
-    idPairTop.appendChild(
+    identitySec.appendChild(this._createMetaTextInput('name', 'Course Name', 'text', 'Title'));
+    identitySec.appendChild(
       this._createMetaTextInput(
         'creatorName',
         'Creator Name',
@@ -1303,7 +1301,6 @@ export class PropertyInspector {
         vaultAuthor ? vaultAuthor : 'Optional',
       ),
     );
-    identitySec.appendChild(idPairTop);
     // Phase Code + World row
     const pairRow = document.createElement('div');
     pairRow.className = 'smw-btn-grid-2';

@@ -23,7 +23,11 @@ export interface ShortcutsModalContext {
 
 export function renderShortcutsModal(modalBackdrop: HTMLElement, ctx: ShortcutsModalContext): void {
   modalBackdrop.innerHTML = '';
-  const { body } = ctx.createModalShell('Studio Quick-Start & Keyboard Shortcuts', 'modal-shortcuts');
+  const { body } = ctx.createModalShell(
+    'Studio Quick-Start & Keyboard Shortcuts',
+    'modal-shortcuts',
+    'smw-modal-wide',
+  );
 
   const welcomeCard = document.createElement('div');
   welcomeCard.className = 'smw-welcome-card';
@@ -31,7 +35,7 @@ export function renderShortcutsModal(modalBackdrop: HTMLElement, ctx: ShortcutsM
   welcomeCard.innerHTML = `
     <div class="smw-welcome-head">
       <span class="smw-welcome-title">${ctx.sparklesIcon}<strong>Studio Pro Quick-Start</strong></span>
-      <span class="smw-badge">Wave 5 Pro</span>
+      <span class="smw-badge">Studio Pro</span>
     </div>
     <p class="smw-welcome-desc">Compose multi-act courses in Prefabs, search live entities in Outline or Ctrl+K, and package 1-5 stages in Library -&gt; Course Packs.</p>
   `;

@@ -2,7 +2,13 @@
  * Physics Validator & Course Balance Report modal builder extracted from StudioChrome.
  */
 import { escapeHtml } from '../../core/htmlEscape';
-import { supportsCoinArc, type BalanceReportItem, type EditorStore } from '../state';
+import { resolveLevelFluidKind } from '../../themes/registry';
+import {
+  resolveFluidGapStatsLabel,
+  supportsCoinArc,
+  type BalanceReportItem,
+  type EditorStore,
+} from '../state';
 import type { StudioHostActions, StudioModalKind } from '../chrome';
 
 export interface ValidatorModalIcons {
@@ -92,9 +98,10 @@ export function renderValidatorModal(modalBackdrop: HTMLElement, ctx: ValidatorM
   list.className = 'smw-val-list';
 
   if (issues.length === 0) {
+    const gapWord = resolveFluidGapStatsLabel(resolveLevelFluidKind(ctx.store.level)).toLowerCase();
     const ok = document.createElement('div');
     ok.className = 'smw-empty-state smw-val-ok';
-    ok.innerHTML = `<strong class="smw-val-ok-title">${ctx.icons.checkCircle}<span>100% Play-Ready!</span></strong><p>Zero overlaps, zero reachability blockers, and all water gaps &amp; rails are valid.</p>`;
+    ok.innerHTML = `<strong class="smw-val-ok-title">${ctx.icons.checkCircle}<span>100% Play-Ready!</span></strong><p>Zero overlaps, zero reachability blockers, and all ${escapeHtml(gapWord)} &amp; rails are valid.</p>`;
     list.appendChild(ok);
   } else {
     issues.forEach((issue, idx) => {
