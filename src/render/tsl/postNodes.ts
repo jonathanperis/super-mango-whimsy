@@ -8,8 +8,9 @@
 import * as THREE from 'three';
 import { PostProcessing, type Renderer } from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { clamp, length, mix, pass, smoothstep, toneMapping, uniform, uv, vec2 } from 'three/tsl';
+import { clamp, color, float, length, mix, pass, smoothstep, toneMapping, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { QualityTier } from '../../level/types';
+import { stepSmoothedExposure } from '../postProcess';
 import { createTslSsgiNode } from './ssgiNode';
 
 export interface TslPostPipelineOptions {
@@ -24,6 +25,7 @@ export interface TslPostPipelineHandle {
   setQuality: (tier: QualityTier) => QualityTier;
   getQuality: () => QualityTier;
   setExposure: (exposure: number) => void;
+  stepExposure: (targetExposure: number, dt: number) => number;
   render: () => void;
   dispose: () => void;
 }
@@ -48,7 +50,9 @@ export function createTslPostPipeline(
   const scenePass = pass(scene, camera);
   const sceneColor = scenePass.getTextureNode('output');
 
-  const uExposure = uniform(opts.exposure ?? 1.24);
+  let smoothedExposure = opts.exposure ?? 1.24;
+  let exposureInit = false;
+  const uExposure = uniform(smoothedExposure);
   const uVigStr = uniform(opts.vignetteStrength ?? 0.12);
 
   const bloomPass = bloom(sceneColor, cfg.strength, cfg.radius, cfg.threshold);
@@ -58,8 +62,12 @@ export function createTslPostPipeline(
 
   const mapped = toneMapping(THREE.AgXToneMapping, uExposure, hdrWithBloom);
   const centered = uv().sub(vec2(0.5, 0.5)).mul(vec2(1.12, 1.0));
-  const vig = clamp(smoothstep(0.48, 0.99, length(centered)).oneMinus().mul(uVigStr).add(1.0 - (opts.vignetteStrength ?? 0.12)), 0.0, 1.0);
-  postProcessing.outputNode = mix(mapped, mapped.mul(vig), 1.0);
+  const radialDist = length(centered);
+  // Subtle optical radial bokeh fringe strictly near far outer corners
+  const outerFringe = smoothstep(0.62, 1.04, radialDist).mul(0.06);
+  const prismTint = vec3(color('#FFE8E2')).mul(outerFringe).add(vec3(1.0).mul(float(1.0).sub(outerFringe)));
+  const vig = clamp(smoothstep(0.48, 0.99, radialDist).oneMinus().mul(uVigStr).add(1.0 - (opts.vignetteStrength ?? 0.12)), 0.0, 1.0);
+  postProcessing.outputNode = mix(mapped, mapped.mul(prismTint).mul(vig), 1.0);
   postProcessing.needsUpdate = true;
 
   return {
@@ -76,8 +84,16 @@ export function createTslPostPipeline(
     getQuality: () => activeQuality,
     setExposure(exposure: number) {
       if (Number.isFinite(exposure) && exposure > 0) {
+        smoothedExposure = exposure;
+        exposureInit = true;
         uExposure.value = exposure;
       }
+    },
+    stepExposure(targetExposure: number, dt: number) {
+      smoothedExposure = stepSmoothedExposure(smoothedExposure, targetExposure, dt, exposureInit);
+      exposureInit = true;
+      uExposure.value = smoothedExposure;
+      return smoothedExposure;
     },
     render() {
       postProcessing.render();

@@ -10,6 +10,7 @@ import {
   abs,
   cameraPosition,
   clamp,
+  color,
   cos,
   dot,
   float,
@@ -78,8 +79,11 @@ export function createTslWaterMaterial(opts: TslWaterMaterialOptions = {}): Mesh
     mat.emissiveNode = uShallow.mul(uEmissive.mul(0.25));
   } else if (kind === 'starlight_nebula') {
     const ribbon = sin(wp.x.mul(3.6).sub(uTime.mul(1.1)).add(wp.z.mul(1.8))).mul(0.5).add(0.5);
-    mat.colorNode = mix(uDeep, uShallow, ribbon);
-    mat.emissiveNode = mix(uShallow, uFoam, fresnel).mul(uEmissive.max(0.28));
+    const goldThread = smoothstep(0.70, 0.95, sin(wp.x.mul(6.4).sub(uTime.mul(1.4)).add(sin(wp.z.mul(2.4)).mul(1.3))).mul(0.5).add(0.5));
+    const nebBase = mix(uDeep, uShallow, ribbon);
+    const nebWithGold = mix(nebBase, color('#FFE47A'), goldThread.mul(0.68));
+    mat.colorNode = nebWithGold;
+    mat.emissiveNode = mix(uShallow, uFoam, fresnel).add(color('#FFE47A').mul(goldThread.mul(0.38))).mul(uEmissive.max(0.28));
   } else {
     const causticCol = baseCol.add(caustics.mul(0.28));
     const skyCol = mix(causticCol, uSky, fresnel.mul(0.32));
