@@ -4511,6 +4511,15 @@ export function computeFloorPropExclusions(level: Partial<LevelData> | null | un
       exclusions.push({ x0: sx0 - 0.22, x1: sx1 + 0.22 });
     }
   }
+  // Keep floor-level circular saw patrol rails strictly clear of crystals, stumps, boulders & flora
+  for (const saw of level?.circular_saws || []) {
+    if (!saw) continue;
+    if (Number(saw.y ?? FLOOR_Y) >= FLOOR_Y - 40) {
+      const sx0 = wx(Math.min(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+      const sx1 = wx(Math.max(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+      exclusions.push({ x0: sx0 - 0.35, x1: sx1 + 0.35 });
+    }
+  }
   // Keep floor-level health stars, Whimsy Flower, and low coins strictly clear of bushes & tall flora
   for (const s of [
     ...(level?.star_yellows || []),
@@ -6586,6 +6595,15 @@ function buildMeadowFloraCards(
       const sx0 = wx(Number(sr.x ?? 0));
       const sx1 = sx0 + Math.max(1, Number(sr.tile_count ?? 1));
       extraFloorEx.push({ x0: sx0 - 0.22, x1: sx1 + 0.22 });
+    }
+  }
+  // Keep floor-seated circular saw patrol rails clear of wildflower cards.
+  for (const saw of level?.circular_saws || []) {
+    if (!saw) continue;
+    if (Number(saw.y ?? FLOOR_Y) >= FLOOR_Y - 40) {
+      const sx0 = wx(Math.min(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+      const sx1 = wx(Math.max(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+      extraFloorEx.push({ x0: sx0 - 0.28, x1: sx1 + 0.28 });
     }
   }
   void floorExclusions;
@@ -10318,7 +10336,13 @@ export async function buildSandboxWorld(
         const pz = -1.54 + (hashUnit(1410 + i * 17 + ci, s, 3) - 0.5) * 0.42;
         const ts = 0.80 + hashUnit(1410 + i * 17 + ci, s, 7) * 0.38;
         if (isMagmaBiome) {
-          if (hashUnit(1410 + i, s, 45) > 0.45) {
+          const nearFloorSaw = (level?.circular_saws || []).some((saw) => {
+            if (!saw || Number(saw.y ?? FLOOR_Y) < FLOOR_Y - 40) return false;
+            const sx0 = wx(Math.min(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+            const sx1 = wx(Math.max(Number(saw.patrol_x0 ?? saw.x ?? 0), Number(saw.patrol_x1 ?? saw.x ?? 0)));
+            return px >= sx0 - 0.45 && px <= sx1 + 0.45;
+          });
+          if (!nearFloorSaw && hashUnit(1410 + i, s, 45) > 0.45) {
             batcher.add('obsidian_crystal', composeMatrix(px, tierATopY - 0.02, pz - 0.08, 0, hashUnit(1410 + i, s, 11) * Math.PI * 2, 0, ts * 0.78, ts * 0.78, ts * 0.78), {
               color: _whiteColor,
               castShadow: false,
@@ -10998,7 +11022,12 @@ export async function buildSandboxWorld(
           return kx >= sx0 - 0.55 && kx <= sx1 + 0.55;
         });
         const blockedByEx = pEx.some((iv) => kx + 0.25 >= iv.x0 && kx - 0.25 <= iv.x1);
-        if (!blockedBySaw && !blockedByEx) {
+        const goalStar = level?.last_star;
+        const blockedByGoal = goalStar
+          ? Math.abs(kx - wx(Number(goalStar.x ?? 0))) < 1.85 &&
+            Math.abs(platTopY - wy(Number(goalStar.y ?? 0))) < 1.85
+          : false;
+        if (!blockedBySaw && !blockedByEx && !blockedByGoal) {
           batcher.add(
             'glacier_crystal',
             composeMatrix(kx, platTopY - 0.02, kz, 0, -0.45, 0, 0.72, 0.72, 0.72),

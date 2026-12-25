@@ -54,6 +54,27 @@ export interface SharedFieldEntry {
 
 const EXCLUDED_BATCH_FIELD_PATHS = new Set(['x', 'id', 'patrol_x0', 'patrol_x1', 'label']);
 
+const BIOME_TERRACE_LABELS: Record<BiomeId, string> = {
+  sunpetal_meadow: 'Meadow Terrace',
+  canopy_glade: 'Canopy Terrace',
+  magma_basalt: 'Magma Terrace',
+  cloudspire_skyway: 'Cloudspire Terrace',
+  obsidian_keep: 'Obsidian Terrace',
+  frostbite_glacier: 'Glacier Terrace',
+  starlight_whimsy: 'Starlight Terrace',
+};
+
+export function resolveInspectorEntityLabel(
+  kind: string,
+  defaultLabel: string,
+  biomeId: BiomeId,
+): string {
+  if (kind === 'platform_terrace') {
+    return BIOME_TERRACE_LABELS[biomeId] ?? defaultLabel;
+  }
+  return defaultLabel;
+}
+
 function normalizeBatchValue(path: string, val: unknown): unknown {
   if (path === 'channel' && (val === undefined || val === null)) return 0;
   return val;
@@ -596,7 +617,11 @@ export class PropertyInspector {
     titleWrap.className = 'smw-insp-title-text';
     const titleEl = document.createElement('div');
     titleEl.className = 'smw-insp-title';
-    titleEl.textContent = spec.label;
+    titleEl.textContent = resolveInspectorEntityLabel(
+      ref.kind,
+      spec.label,
+      resolveLevelBiomeId(this._store.level),
+    );
     const subEl = document.createElement('div');
     subEl.className = 'smw-insp-sub';
     subEl.textContent = spec.singleton
