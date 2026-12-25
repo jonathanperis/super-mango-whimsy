@@ -61,7 +61,7 @@ function makeMagmaStage(spec: {
     ],
     platforms: [
       { x: 400, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
-      { x: 672, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
+      { x: 648, tile_height: 2, tile_width: 1, surface: 'pillar', material: 'lava_crust' },
       { x: 1120, tile_height: 2, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
       { x: 1520, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'lava_crust' },
       { x: goalBase - 48, tile_height: 1, tile_width: 1, surface: 'terrace', material: 'lava_crust' },
@@ -73,7 +73,7 @@ function makeMagmaStage(spec: {
       { x: 432, y: 164 },
       { x: 468, y: 152 },
       { x: 632, y: 140 },
-      { x: 916, y: 140 },
+      { x: 890, y: 132 },
       { x: 1136, y: 124 },
       { x: 1200, y: 124 },
       { x: 1532, y: 162 },
@@ -116,7 +116,7 @@ function makeMagmaStage(spec: {
     bouncepads_small: [{ x: 136, launch_vy: -420, pad_type: 'WOOD' }],
     bouncepads_medium: [{ x: 1468, launch_vy: -510, pad_type: 'WOOD' }],
     bouncepads_high: [],
-    vines: [{ x: 680, y: 172, tile_count: 3, vine_type: 'brown' }],
+    vines: [{ x: 656, y: 172, tile_count: 3, vine_type: 'brown' }],
     ladders: [{ x: 1092, y: 172, tile_count: 8 }],
     ropes: [],
     checkpoints: [

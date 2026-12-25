@@ -120,7 +120,7 @@ function makeGlacierStage(spec: {
       { x: goalBase - 220, y: 252 },
     ],
     wonder_coins: [
-      { id: 1, x: 560, y: 68 },
+      { id: 1, x: 584, y: 68 },
       { id: 2, x: 1036, y: 58 },
       { id: 3, x: 1460, y: 74 },
     ],
@@ -128,7 +128,7 @@ function makeGlacierStage(spec: {
       { x: 28, y: 232, reward: 'coins' },
       { x: goalBase - 180, y: 232, reward: 'sparkle' },
     ],
-    wonder_flower: { x: 880, y: 216 },
+    wonder_flower: { x: 856, y: 216 },
     wonder_seed: { x: goalBase - 140, y: 140 },
     secret_stashes: [],
     ...(hasTriggers ? { keys: [{ x: 1492, y: 148 }], p_switches: [{ x: 924, y: 200, duration: 8 }] } : {}),
