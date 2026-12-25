@@ -32,6 +32,8 @@ import {
 } from './core/assetLoader';
 import { sharedAssetVault } from './core/assetVault';
 import { disposeCraftTextures, setSteamCraftMaps } from './render/craftMaterials';
+import { sharedInteractionField } from './render/interactionField';
+import { resetSharedLocalLights } from './render/localLights';
 import { assetUrl } from './core/assetBase';
 import { resolveLevelBiomeId, resolveLevelFluidKind } from './themes/registry';
 import { loadJsonStorage, saveJsonStorage } from './core/storage';
@@ -2383,6 +2385,8 @@ async function boot(): Promise<void> {
     for (const k of steamCraftKeys) sharedAssetVault.releaseTexture(k);
     steamCraftKeys = [];
     disposeCraftTextures();
+    sharedInteractionField.reset();
+    resetSharedLocalLights();
     disposeSharedKtx2Loader();
     disposeSharedDracoLoader();
   };

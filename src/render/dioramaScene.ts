@@ -7,6 +7,8 @@ import {
   getSharedNeutralHeightMap,
   subscribeCraftMaps,
 } from './craftMaterials';
+import { sharedInteractionField } from './interactionField';
+import { sharedLocalLightManager } from './localLights';
 
 /**
  * High-performance Pixar / Nintendo miniature clay diorama scene:
@@ -543,6 +545,17 @@ const _wonderSharedUniforms = {
   uCraftClayMicroNormal: { value: getSharedClayDetailNormalMap() as THREE.Texture },
   uCraftFeltMicroNormal: { value: getSharedFeltDetailNormalMap() as THREE.Texture },
   uCraftThicknessMap: { value: getSharedCraftThicknessMap() as THREE.Texture },
+  // Clustered local multi-lighting (up to 128 lights, 64 X-band bins) + persistent 2D world-interaction field
+  uLocalLightTex: { value: sharedLocalLightManager.lightDataTex as THREE.Texture },
+  uLocalLightClusterTex: { value: sharedLocalLightManager.clusterIndexTex as THREE.Texture },
+  uLocalLightBounds: { value: sharedLocalLightManager.boundsUniform },
+  uHeroLightPos0: { value: sharedLocalLightManager.heroPosRadius[0] },
+  uHeroLightCol0: { value: sharedLocalLightManager.heroColorIntensity[0] },
+  uHeroLightPos1: { value: sharedLocalLightManager.heroPosRadius[1] },
+  uHeroLightCol1: { value: sharedLocalLightManager.heroColorIntensity[1] },
+  uInteractionFieldTex: { value: sharedInteractionField.texture as THREE.Texture },
+  uInteractionOrigin: { value: sharedInteractionField.originUniform },
+  uInteractionBiomeKind: sharedInteractionField.biomeKindUniform,
 };
 
 subscribeCraftMaps((maps) => {
@@ -679,6 +692,9 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
       uRefraction: { value: refraction },
       uRefractionTint: { value: new THREE.Color(refractionTint) },
       uCraftQualityLevel: _wonderSharedUniforms.uCraftQualityLevel,
+      uLocalLightTex: _wonderSharedUniforms.uLocalLightTex,
+      uLocalLightClusterTex: _wonderSharedUniforms.uLocalLightClusterTex,
+      uLocalLightBounds: _wonderSharedUniforms.uLocalLightBounds,
       uCloudTime: cloudTimeUniform || _emptyWindTime,
       uWindTime: wind?.timeUniform || _emptyWindTime,
       uWindHeight: { value: wind?.height ?? 1.4 },
@@ -806,6 +822,9 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
       uniform float uRefraction;
       uniform vec3 uRefractionTint;
       uniform float uCraftQualityLevel;
+      uniform sampler2D uLocalLightTex;
+      uniform sampler2D uLocalLightClusterTex;
+      uniform vec4 uLocalLightBounds;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec3 uHorizonGlow;
@@ -986,6 +1005,31 @@ export function createBackdropClayMaterial(opts: BackdropClayOptions): THREE.Sha
           vec3 wCol = mix(vec3(0.28, 0.96, 1.0), vec3(1.0, 0.44, 0.90), 0.5 + 0.5 * sin(wDist * 1.3 - uWonderTime * 6.0));
           col += wCol * ((rCore * 0.64 + trail * 0.16) * uWonderPulse);
         }
+        // Clustered local multi-lighting on backdrop arches, colonnade piers, spires & basalt ridges (first 8 lights/bin)
+        if (uLocalLightBounds.w > 0.5 && (uBackdropMode < 1.5 || uBackdropMode > 2.5)) {
+          float bBin = floor(clamp((vWorldPos.x - uLocalLightBounds.x) * uLocalLightBounds.z, 0.0, 63.0));
+          float bBinU = (bBin + 0.5) / 64.0;
+          vec3 bLocAccum = vec3(0.0);
+          for (int br = 0; br < 2; br++) {
+            vec4 bIdx4 = texture2D(uLocalLightClusterTex, vec2(bBinU, (float(br) + 0.5) * 0.25));
+            for (int bc = 0; bc < 4; bc++) {
+              float lIdx = bc == 0 ? bIdx4.x : (bc == 1 ? bIdx4.y : (bc == 2 ? bIdx4.z : bIdx4.w));
+              if (lIdx < -0.5) break;
+              float lU = (lIdx + 0.5) / 128.0;
+              vec4 lPosR = texture2D(uLocalLightTex, vec2(lU, 0.25));
+              vec3 lVec = lPosR.xyz - vWorldPos;
+              float lDist = length(lVec);
+              if (lDist < lPosR.w && lPosR.w > 0.05) {
+                vec4 lColI = texture2D(uLocalLightTex, vec2(lU, 0.75));
+                float dN = clamp(1.0 - lDist / lPosR.w, 0.0, 1.0);
+                float atten = (dN * dN) / (1.0 + lDist * lDist * 0.11);
+                float wrapF = clamp((dot(N, lVec / max(lDist, 0.001)) + 0.50) / 1.50, 0.0, 1.0);
+                bLocAccum += lColI.rgb * (lColI.a * atten * wrapF);
+              }
+            }
+          }
+          col += (albedo + vec3(0.055)) * min(bLocAccum * 1.15, vec3(1.85));
+        }
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -1124,6 +1168,17 @@ export function applyStylizedClayShading<T extends THREE.Material>(
     shader.uniforms.uClayThicknessSss = { value: thicknessSss };
     shader.uniforms.uClaySssColor = { value: new THREE.Color(sssColor) };
     shader.uniforms.uClaySssHueMode = { value: _sssHueModeToFloat[sssHueMode] ?? 1.0 };
+    // Bind clustered local multi-lights & persistent 2D world-interaction field (0 new programs!)
+    shader.uniforms.uLocalLightTex = _wonderSharedUniforms.uLocalLightTex;
+    shader.uniforms.uLocalLightClusterTex = _wonderSharedUniforms.uLocalLightClusterTex;
+    shader.uniforms.uLocalLightBounds = _wonderSharedUniforms.uLocalLightBounds;
+    shader.uniforms.uHeroLightPos0 = _wonderSharedUniforms.uHeroLightPos0;
+    shader.uniforms.uHeroLightCol0 = _wonderSharedUniforms.uHeroLightCol0;
+    shader.uniforms.uHeroLightPos1 = _wonderSharedUniforms.uHeroLightPos1;
+    shader.uniforms.uHeroLightCol1 = _wonderSharedUniforms.uHeroLightCol1;
+    shader.uniforms.uInteractionFieldTex = _wonderSharedUniforms.uInteractionFieldTex;
+    shader.uniforms.uInteractionOrigin = _wonderSharedUniforms.uInteractionOrigin;
+    shader.uniforms.uInteractionBiomeKind = _wonderSharedUniforms.uInteractionBiomeKind;
     shader.uniforms.uWaterGapXs = waterGapUniforms ? waterGapUniforms.xs : _emptyWaterGapXs;
     shader.uniforms.uWaterGapCount = waterGapUniforms ? waterGapUniforms.count : _emptyWaterGapCount;
     shader.uniforms.uClayBrickBaseY = { value: brickBaseY };
@@ -1201,6 +1256,8 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'uniform float uClayWindAmp;',
             'uniform float uClayWindFreq;',
             'uniform float uClayWindReactive;',
+            'uniform sampler2D uInteractionFieldTex;',
+            'uniform vec4 uInteractionOrigin;',
             'varying vec3 vClaySunDirView;',
             'varying vec3 vClayUpView;',
             'varying vec3 vClayWorldPos;',
@@ -1250,6 +1307,16 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '      transformed.x += cIDir.x * cImpA * cWBend;',
             '      transformed.z += cIDir.y * cImpA * 0.72 * cWBend;',
             '      transformed.y -= cImpA * 0.28 * cWBend;',
+            '    }',
+            '    vec2 cFieldUv = ( cWPos.xz - uInteractionOrigin.xy ) * uInteractionOrigin.zw;',
+            '    if ( cFieldUv.x > 0.02 && cFieldUv.x < 0.98 && cFieldUv.y > 0.02 && cFieldUv.y < 0.98 ) {',
+            '      vec4 cField = texture2D( uInteractionFieldTex, cFieldUv );',
+            '      vec2 cFieldBend = ( cField.rg * 2.0 - 1.0 ) * 0.28;',
+            '      float cFieldDepress = cField.b * 0.14;',
+            '      float cFieldRipple = sin( cField.a * 12.0 + uClayWindTime * 8.0 ) * cField.a * 0.055;',
+            '      transformed.x += ( cFieldBend.x + cFieldRipple ) * cWBend;',
+            '      transformed.z += cFieldBend.y * 0.85 * cWBend;',
+            '      transformed.y -= cFieldDepress * cWBend;',
             '    }',
             '  }',
             '}',
@@ -1369,6 +1436,16 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             'uniform float uClayThicknessSss;',
             'uniform vec3 uClaySssColor;',
             'uniform float uClaySssHueMode;',
+            'uniform sampler2D uLocalLightTex;',
+            'uniform sampler2D uLocalLightClusterTex;',
+            'uniform vec4 uLocalLightBounds;',
+            'uniform vec4 uHeroLightPos0;',
+            'uniform vec4 uHeroLightCol0;',
+            'uniform vec4 uHeroLightPos1;',
+            'uniform vec4 uHeroLightCol1;',
+            'uniform sampler2D uInteractionFieldTex;',
+            'uniform vec4 uInteractionOrigin;',
+            'uniform float uInteractionBiomeKind;',
             'uniform float uWaterGapXs[16];',
             'uniform int uWaterGapCount;',
             'uniform float uClayBrickBaseY;',
@@ -1500,6 +1577,17 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '  float gShoreWave = 0.04 * sin( gp.y * 6.5 + gp.x * 4.2 );',
             '  cWet = computeClayWaterMask( vClayWorldPos + vec3( gShoreWave, 0.0, 0.0 ), 1.38, 0.36, 0.98, 0.95, 1.32 );',
             '  diffuseColor.rgb *= mix( 1.0, 0.84, cWet );',
+            '  vec2 cTrailUv = ( vClayWorldPos.xz - uInteractionOrigin.xy ) * uInteractionOrigin.zw;',
+            '  if ( vClayWorldNormal.y > 0.55 && cTrailUv.x > 0.02 && cTrailUv.x < 0.98 && cTrailUv.y > 0.02 && cTrailUv.y < 0.98 ) {',
+            '    float cTrail = texture2D( uInteractionFieldTex, cTrailUv ).b;',
+            '    if ( cTrail > 0.02 ) {',
+            '      if ( uInteractionBiomeKind > 0.5 && uInteractionBiomeKind < 1.5 ) {',
+            '        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.68, 0.80, 0.95 ), cTrail * 0.58 );',
+            '      } else {',
+            '        diffuseColor.rgb *= mix( 1.0, 0.82, cTrail * 0.42 );',
+            '      }',
+            '    }',
+            '  }',
             '} else if ( uClayMode > 1.5 ) {',
             '  // Mode 2: Chunky mossy river boulders warm lift + cavity + Row 0 brick contact crease + waterfall wetness',
             '  float rVar = sin( vClayWorldPos.x * 0.95 + vClayWorldPos.y * 0.72 ) * 0.5 + 0.5;',
@@ -1620,6 +1708,13 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.78, 0.80, 0.72 ), cTerraceFoot * 0.70 );',
             '    cWet = computeClayWaterMask( vClayWorldPos, 1.25, 0.38, 1.06, 0.76, 1.18 );',
             '    diffuseColor.rgb *= mix( 1.0, 0.84, cWet );',
+            '  }',
+            '  if ( uInteractionBiomeKind > 1.5 && uInteractionBiomeKind < 2.5 && vClayWorldNormal.y > 0.55 ) {',
+            '    vec2 cAshUv = ( vClayWorldPos.xz - uInteractionOrigin.xy ) * uInteractionOrigin.zw;',
+            '    if ( cAshUv.x > 0.02 && cAshUv.x < 0.98 && cAshUv.y > 0.02 && cAshUv.y < 0.98 ) {',
+            '      float cAsh = texture2D( uInteractionFieldTex, cAshUv ).b;',
+            '      if ( cAsh > 0.02 ) cStrataCrystalGlow += vec3( 1.05, 0.38, 0.08 ) * ( cAsh * 0.42 );',
+            '    }',
             '  }',
             '} else {',
             '  diffuseColor.rgb *= mix( 1.0, 0.78, cCavity );',
@@ -1804,8 +1899,59 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    vec3 cAuroraRim = mix( vec3( 0.18, 0.98, 0.96 ), vec3( 0.96, 0.32, 0.98 ), cAuroraPhase );',
             '    outgoingLight += cAuroraRim * cFresnel * ( ( uWonderMode * 0.34 + uWonderPulse * 0.36 ) * ( 0.44 + 0.56 * cUpBias ) );',
             '  }',
-            '  if ( uClayOrganicStrata > 0.5 && uStrataSeamStrength > 0.001 ) {',
+            '  if ( ( uClayOrganicStrata > 0.5 && uStrataSeamStrength > 0.001 ) || ( uInteractionBiomeKind > 1.5 && uInteractionBiomeKind < 2.5 ) ) {',
             '    outgoingLight += cStrataCrystalGlow;',
+            '  }',
+            '  if ( uLocalLightBounds.w > 0.5 ) {',
+            '    float cBin = floor( clamp( ( vClayWorldPos.x - uLocalLightBounds.x ) * uLocalLightBounds.z, 0.0, 63.0 ) );',
+            '    float cBinU = ( cBin + 0.5 ) / 64.0;',
+            '    vec3 cLocDiff = vec3( 0.0 );',
+            '    vec3 cLocSpec = vec3( 0.0 );',
+            '    for ( int lr = 0; lr < 4; lr++ ) {',
+            '      vec4 cIdx4 = texture2D( uLocalLightClusterTex, vec2( cBinU, ( float( lr ) + 0.5 ) * 0.25 ) );',
+            '      bool cDone = false;',
+            '      for ( int lc = 0; lc < 4; lc++ ) {',
+            '        float lIdx = lc == 0 ? cIdx4.x : ( lc == 1 ? cIdx4.y : ( lc == 2 ? cIdx4.z : cIdx4.w ) );',
+            '        if ( lIdx < -0.5 ) { cDone = true; break; }',
+            '        float lU = ( lIdx + 0.5 ) / 128.0;',
+            '        vec4 lPosR = texture2D( uLocalLightTex, vec2( lU, 0.25 ) );',
+            '        vec3 lVec = lPosR.xyz - vClayWorldPos;',
+            '        float lDist = length( lVec );',
+            '        if ( lDist < lPosR.w && lPosR.w > 0.05 ) {',
+            '          vec4 lColI = texture2D( uLocalLightTex, vec2( lU, 0.75 ) );',
+            '          float dNorm = clamp( 1.0 - lDist / lPosR.w, 0.0, 1.0 );',
+            '          float atten = ( dNorm * dNorm ) / ( 1.0 + lDist * lDist * 0.11 );',
+            '          float wrapF = clamp( ( dot( vClayWorldNormal, lVec / max( lDist, 0.001 ) ) + 0.42 ) / 1.42, 0.0, 1.0 );',
+            '          float energy = lColI.a * atten;',
+            '          cLocDiff += lColI.rgb * ( energy * wrapF );',
+            '          if ( cRough < 0.78 ) {',
+            '            vec3 lDirV = normalize( ( viewMatrix * vec4( lVec, 0.0 ) ).xyz );',
+            '            vec3 lHv = normalize( lDirV + cV );',
+            '            float lNh = max( dot( cN, lHv ), 0.0 );',
+            '            float lNh4 = lNh * lNh * lNh * lNh;',
+            '            cLocSpec += lColI.rgb * ( energy * lNh4 * lNh4 * ( 0.18 + cMetal * 0.32 ) );',
+            '          }',
+            '        }',
+            '      }',
+            '      if ( cDone ) break;',
+            '    }',
+            '    if ( uCraftQualityLevel >= 2.5 ) {',
+            '      for ( int hi = 0; hi < 2; hi++ ) {',
+            '        vec4 hPosR = hi == 0 ? uHeroLightPos0 : uHeroLightPos1;',
+            '        if ( hPosR.w > 0.05 ) {',
+            '          vec3 hVec = hPosR.xyz - vClayWorldPos;',
+            '          float hDist = length( hVec );',
+            '          if ( hDist < hPosR.w ) {',
+            '            vec4 hColI = hi == 0 ? uHeroLightCol0 : uHeroLightCol1;',
+            '            float hN = clamp( 1.0 - hDist / hPosR.w, 0.0, 1.0 );',
+            '            vec3 hDirV = normalize( ( viewMatrix * vec4( hVec, 0.0 ) ).xyz );',
+            '            float hFace = clamp( ( dot( cN, hDirV ) + 0.25 ) / 1.25, 0.0, 1.0 );',
+            '            cLocDiff += hColI.rgb * ( hColI.a * hN * hN * hFace * 0.32 );',
+            '          }',
+            '        }',
+            '      }',
+            '    }',
+            '    outgoingLight += ( diffuseColor.rgb + vec3( 0.045 ) ) * min( cLocDiff * 1.05, vec3( 1.90 ) ) + min( cLocSpec, vec3( 0.95 ) );',
             '  }',
             '  if ( uWonderWaveRadius >= 0.0 && uWonderPulse > 0.002 ) {',
             '    float cWaveDist = distance( vClayWorldPos, uWonderOrigin );',

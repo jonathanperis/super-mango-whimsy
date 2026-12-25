@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { assetUrl } from '../core/assetBase';
 import { MAX_FLUID_GAPS } from '../level/coordinates';
 import type { FluidKind } from '../themes/registry';
+import { sharedInteractionField } from './interactionField';
 
 export interface FluidVisualConfig {
   kind?: FluidKind;
@@ -137,6 +138,8 @@ function acquireCascadeTexture(mat: THREE.ShaderMaterial): {
 const WATER_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uHeight;
+  uniform sampler2D uInteractionFieldTex;
+  uniform vec4 uInteractionOrigin;
 
   varying vec3 vWorldPos;
   varying vec3 vLocalPos;
@@ -158,6 +161,11 @@ const WATER_VERTEX_SHADER = /* glsl */ `
     float normY = clamp(pos.y / max(uHeight, 0.001) + 0.5, 0.0, 1.0);
     float topMask = smoothstep(0.55, 1.0, normY);
     float crestDisp = sampleWave(baseWorld.xz, t);
+    vec2 iwUv = (baseWorld.xz - uInteractionOrigin.xy) * uInteractionOrigin.zw;
+    if (topMask > 0.01 && iwUv.x > 0.02 && iwUv.x < 0.98 && iwUv.y > 0.02 && iwUv.y < 0.98) {
+      vec4 iField = texture2D(uInteractionFieldTex, iwUv);
+      crestDisp += iField.a * 0.055 * sin(t * 10.0 + baseWorld.x * 7.5 + baseWorld.z * 6.5) - iField.b * 0.022;
+    }
     pos.y += crestDisp * topMask;
 
     vec3 n = normal;
@@ -204,6 +212,8 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uEmissiveStrength;
   uniform sampler2D uCascadeTex;
   uniform float uHasCascadeTex;
+  uniform sampler2D uInteractionFieldTex;
+  uniform vec4 uInteractionOrigin;
 
   varying vec3 vWorldPos;
   varying vec3 vLocalPos;
@@ -303,6 +313,14 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       float lipFrost = max(isFrontFace * (1.0 - smoothstep(0.0, 0.22, distTop)), (1.0 - smoothstep(0.0, 0.16, distEdgeX)) * isTopFace);
       float edgeRime = (1.0 - smoothstep(0.0, 0.12, distEdgeX)) * 0.68;
       iceBase = mix(iceBase, uFoamColor, clamp(max(lipFrost * 0.72, edgeRime), 0.0, 0.92));
+      // Mirror-ice grazing Fresnel reflection sheen + crystalline sun sparkle
+      float iNv = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+      float iFres = iNv * iNv * iNv;
+      vec3 iAurora = mix(vec3(0.46, 0.96, 1.0), vec3(0.76, 0.56, 1.0), 0.5 + 0.5 * sin(vWorldPos.x * 0.45 + t * 0.6));
+      iceBase = mix(iceBase, mix(uSkyColor, iAurora, 0.45 + 0.25 * wonder), clamp(iFres * (0.28 + 0.34 * isTopFace), 0.0, 0.62));
+      vec3 iHalf = normalize(L + V);
+      float iSpec = pow(max(dot(N, iHalf), 0.0), 42.0);
+      iceBase += vec3(0.92, 0.98, 1.0) * (iSpec * (0.58 + 0.35 * isTopFace));
       iceBase += uShallowColor * uEmissiveStrength * 0.24;
       float iEdge = smoothstep(0.002, 0.040, distEdgeX);
       float iBack = mix(1.0, smoothstep(0.002, 0.050, halfD + vLocalPos.z), isTopFace);
@@ -442,20 +460,40 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       waterCol += poolAurora * (poolThread * 0.44 * isTopFace * wonder);
     }
 
-    // 5. Layered aqua caustics on top pool + frothy lower plunge-spray mist billowing along the base
+    // 5. Layered aqua caustics (chromatic RGB refracted dispersion!) + interactive ripple foam ring
     float warpA = sin(vWorldPos.y * 4.4 + t * 3.0 + vWorldPos.x * 3.6) * 0.42;
     float rib1 = 1.0 - abs(sin(vWorldPos.x * 7.6 + warpA + t * 1.9 + vWorldPos.z * 3.4));
     float rib2 = 1.0 - abs(sin((vWorldPos.x * 5.4 + vWorldPos.y * 3.2) + t * 3.9 + vWorldPos.z * 4.2));
     float causticNet = smoothstep(0.60, 0.94, rib1 * rib2);
 
     vec2 refractedXZ = vWorldPos.xz - V.xz * 0.14;
-    float deepRib1 = 1.0 - abs(sin(refractedXZ.x * 6.2 - t * 1.55 + refractedXZ.y * 4.8));
-    float deepRib2 = 1.0 - abs(cos(refractedXZ.x * 4.4 + t * 2.10 - refractedXZ.y * 6.0));
-    float causticDeep = smoothstep(0.58, 0.94, deepRib1 * deepRib2) * smoothstep(0.02, 0.55, shallowT) * isTopFace;
+    vec2 caustShiftR = vec2(0.018, 0.008);
+    vec2 caustShiftB = vec2(-0.018, -0.009);
+    float dR1 = 1.0 - abs(sin((refractedXZ.x + caustShiftR.x) * 6.2 - t * 1.55 + (refractedXZ.y + caustShiftR.y) * 4.8));
+    float dR2 = 1.0 - abs(cos((refractedXZ.x + caustShiftR.x) * 4.4 + t * 2.10 - (refractedXZ.y + caustShiftR.y) * 6.0));
+    float dG1 = 1.0 - abs(sin(refractedXZ.x * 6.2 - t * 1.55 + refractedXZ.y * 4.8));
+    float dG2 = 1.0 - abs(cos(refractedXZ.x * 4.4 + t * 2.10 - refractedXZ.y * 6.0));
+    float dB1 = 1.0 - abs(sin((refractedXZ.x + caustShiftB.x) * 6.2 - t * 1.55 + (refractedXZ.y + caustShiftB.y) * 4.8));
+    float dB2 = 1.0 - abs(cos((refractedXZ.x + caustShiftB.x) * 4.4 + t * 2.10 - (refractedXZ.y + caustShiftB.y) * 6.0));
+    vec3 causticRgb = vec3(
+      smoothstep(0.58, 0.94, dR1 * dR2),
+      smoothstep(0.58, 0.94, dG1 * dG2),
+      smoothstep(0.58, 0.94, dB1 * dB2)
+    ) * smoothstep(0.02, 0.55, shallowT) * isTopFace;
 
     vec3 causticCol = mix(vec3(0.08, 0.52, 0.62), vec3(0.32, 0.72, 1.0), wonder * 0.75);
-    vec3 deepCausticCol = mix(vec3(0.06, 0.62, 0.70), vec3(0.38, 0.86, 1.0), wonder * 0.72);
-    waterCol += causticCol * causticNet * (0.14 * isFrontFace + 0.34 * isTopFace) + deepCausticCol * causticDeep * 0.30;
+    vec3 deepCausticTint = mix(vec3(0.10, 0.70, 0.78), vec3(0.46, 0.88, 1.0), wonder * 0.72);
+    waterCol += causticCol * causticNet * (0.14 * isFrontFace + 0.34 * isTopFace) + causticRgb * deepCausticTint * 0.36;
+
+    // Interactive concentric splash/ripple foam ring driven by shared WorldInteractionField
+    vec2 iFragUv = (vWorldPos.xz - uInteractionOrigin.xy) * uInteractionOrigin.zw;
+    if (isTopFace > 0.25 && iFragUv.x > 0.02 && iFragUv.x < 0.98 && iFragUv.y > 0.02 && iFragUv.y < 0.98) {
+      float iRipple = texture2D(uInteractionFieldTex, iFragUv).a;
+      if (iRipple > 0.03) {
+        float iRing = smoothstep(0.35, 0.92, sin(iRipple * 20.0 - t * 9.0) * 0.5 + 0.5);
+        waterCol = mix(waterCol, uFoamColor, clamp(iRipple * (0.45 + 0.45 * iRing) * isTopFace, 0.0, 0.78));
+      }
+    }
 
     // Frothy luminous plunge-spray mist billowing cleanly at the lower waterfall base (matching vision_act1_sunlit!)
     // Keeps the mid-cascade jewel-aqua clear so the diagonal rainbow mist prism glows with crisp contrast,
@@ -738,6 +776,8 @@ export function createWaterMesh(
       uEmissiveStrength: { value: fluidConfig?.emissiveStrength ?? 0.0 },
       uCascadeTex: { value: null as THREE.Texture | null },
       uHasCascadeTex: { value: 0.0 },
+      uInteractionFieldTex: { value: sharedInteractionField.texture },
+      uInteractionOrigin: { value: sharedInteractionField.originUniform },
     },
     vertexShader: WATER_VERTEX_SHADER,
     fragmentShader: WATER_FRAGMENT_SHADER,
@@ -794,6 +834,8 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uGapXs[16];
   uniform sampler2D uCascadeTex;
   uniform float uHasCascadeTex;
+  uniform sampler2D uInteractionFieldTex;
+  uniform vec4 uInteractionOrigin;
 
   varying vec3 vWorldPos;
   varying vec2 vUv;
@@ -1031,12 +1073,13 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
     float cBandB = 1.0 - abs(sin(flowX * 1.9 - wz * 3.1 + cos(wx * 1.4 + t * 2.1) * 0.65));
     float riverCaustic = smoothstep(0.52, 0.92, cBandA * cBandB);
     float deepFlowX = (wx - viewDir.x * 0.22) * 1.35 - t * 1.05;
-    float cDeepA = 1.0 - abs(sin(deepFlowX * 3.1 - wz * 2.5 + t * 1.4));
-    float cDeepB = 1.0 - abs(cos(deepFlowX * 2.2 + wz * 3.4 - t * 1.7));
-    float riverCausticDeep = smoothstep(0.58, 0.94, cDeepA * cDeepB) * smoothstep(0.15, 0.85, deepFactor);
+    float rDeepR = smoothstep(0.58, 0.94, (1.0 - abs(sin((deepFlowX + 0.028) * 3.1 - wz * 2.5 + t * 1.4))) * (1.0 - abs(cos((deepFlowX + 0.028) * 2.2 + wz * 3.4 - t * 1.7))));
+    float rDeepG = smoothstep(0.58, 0.94, (1.0 - abs(sin(deepFlowX * 3.1 - wz * 2.5 + t * 1.4))) * (1.0 - abs(cos(deepFlowX * 2.2 + wz * 3.4 - t * 1.7))));
+    float rDeepB = smoothstep(0.58, 0.94, (1.0 - abs(sin((deepFlowX - 0.028) * 3.1 - wz * 2.5 + t * 1.4))) * (1.0 - abs(cos((deepFlowX - 0.028) * 2.2 + wz * 3.4 - t * 1.7))));
+    vec3 riverCausticDeep = vec3(rDeepR, rDeepG, rDeepB) * smoothstep(0.15, 0.85, deepFactor);
     float causticBoost = 0.40 + 0.54 * plungeCausticMask;
     vec3 riverCausticCol = mix(vec3(0.24, 0.84, 0.96), vec3(0.46, 0.86, 1.0), wonder * 0.75);
-    waterCol += riverCausticCol * (riverCaustic * causticBoost + riverCausticDeep * 0.30);
+    waterCol += riverCausticCol * (riverCaustic * causticBoost) + riverCausticDeep * riverCausticCol * 0.34;
 
     // Grazing Fresnel sky sheen & multi-band aurora reflection across canyon river bends
     float rf = 1.0 - clamp(viewDir.y, 0.0, 1.0);
@@ -1138,6 +1181,8 @@ export function createValleyRiverMesh(
       uGapXs: { value: gapXs },
       uCascadeTex: { value: null as THREE.Texture | null },
       uHasCascadeTex: { value: 0.0 },
+      uInteractionFieldTex: { value: sharedInteractionField.texture },
+      uInteractionOrigin: { value: sharedInteractionField.originUniform },
     },
     vertexShader: VALLEY_RIVER_VERTEX_SHADER,
     fragmentShader: VALLEY_RIVER_FRAGMENT_SHADER,

@@ -34,6 +34,8 @@ import {
   LIGHTING_PRESETS,
 } from './dioramaScene';
 import { createWaterMesh, createValleyRiverMesh } from './waterShader';
+import { sharedInteractionField } from './interactionField';
+import { sharedLocalLightManager, type LocalLightDescriptor } from './localLights';
 import { buildTrackRails3D } from '../gameplay/entities/tracks';
 import {
   buildCanopyArchTreeProto,
@@ -8192,6 +8194,7 @@ export function updateFoliagePlayer(
       pv.y += (clamp(rawVy, -6, 6) - pv.y) * 0.22;
       pv.z += (targetWake - pv.z) * 0.18;
     }
+    sharedInteractionField.stampPlayer(tx, ty, tz, sp, rawVx, rawVy, 1 / 60);
   }
 }
 
@@ -8209,6 +8212,12 @@ export function triggerFoliageImpulse(
     Number.isFinite(x3) ? x3 : 0,
     Number.isFinite(y3) ? y3 : 1,
     Number.isFinite(z3) ? z3 : FRONT_LANE_Z,
+    s
+  );
+  sharedInteractionField.stampImpulse(
+    Number.isFinite(x3) ? x3 : 0,
+    Number.isFinite(z3) ? z3 : FRONT_LANE_Z,
+    2.4 * s,
     s
   );
 }
@@ -8716,6 +8725,7 @@ export async function buildSandboxWorld(
   const isWhimsyBiome = phaseProfile.biomeId === 'starlight_whimsy';
   let whimsyOrreryProto: WhimsyProtoPair | null = null;
   const whimsyOrreryAnchors: Array<{ x: number; y: number; z: number; scale: number }> = [];
+  const localLightAnchors: LocalLightDescriptor[] = [];
   if (isCanopyBiomeGlobal) {
     models.canopy_arch_tree = buildCanopyArchTreeProto(textures, windUniform);
     models.canopy_overstory_bough = buildCanopyOverstoryBoughProto(textures, windUniform);
@@ -10244,6 +10254,7 @@ export async function buildSandboxWorld(
               castShadow: false,
               receiveShadow: true,
             });
+            localLightAnchors.push({ x: px, y: tierATopY + 0.36, z: pz - 0.04, radius: 3.8, color: '#B85CFF', intensity: 0.56, flickerAmp: 0.08, flickerFreq: 2.2 });
           } else {
             batcher.add('scorched_tuft', composeMatrix(px, tierATopY - 0.01, pz, 0, hashUnit(1410 + i, s, 11) * Math.PI * 2, 0, ts, ts, ts), {
               color: _whiteColor,
@@ -10269,6 +10280,7 @@ export async function buildSandboxWorld(
               castShadow: false,
               receiveShadow: true,
             });
+            localLightAnchors.push({ x: px, y: tierATopY + 0.40, z: pz - 0.04, radius: 4.0, color: '#78ECFF', intensity: 0.44, flickerAmp: 0.06, flickerFreq: 1.8 });
           }
           continue;
         }
@@ -10288,6 +10300,7 @@ export async function buildSandboxWorld(
               castShadow: false,
               receiveShadow: true,
             });
+            localLightAnchors.push({ x: px, y: tierATopY + 0.72 * ls, z: pz - 0.06, radius: 4.6, color: '#7CE8FF', intensity: 0.62, flickerAmp: 0.10, flickerFreq: 2.6 });
           }
           continue;
         }
@@ -11802,6 +11815,241 @@ export async function buildSandboxWorld(
     disposables.push(orreryInst, whimsyOrreryProto.geometry, whimsyOrreryProto.material);
   }
 
+  // Interactive GPU-bent 3D tapered grass blades on lush meadow & canopy worlds (shares 'clay-diorama-v1'!)
+  const hasInteractiveGrass =
+    phaseProfile.biomeId === 'sunpetal_meadow' ||
+    phaseProfile.biomeId === 'canopy_glade';
+  if (hasInteractiveGrass && floorSpans.length > 0) {
+    // 3-triangle curved tapered grass blade (5 verts, root-to-tip color gradient) -> lush silhouette & <260k W2 budget
+    const bladeGeo = new THREE.BufferGeometry();
+    const bVerts = new Float32Array([
+      -0.032, 0.00, 0.000,  0.032, 0.00, 0.000,
+      -0.019, 0.17, 0.024,  0.019, 0.17, 0.024,
+       0.000, 0.35, 0.068,
+    ]);
+    const bCols = new Float32Array([
+      0.20, 0.42, 0.16,  0.20, 0.42, 0.16,
+      0.44, 0.78, 0.28,  0.44, 0.78, 0.28,
+      0.78, 0.98, 0.46,
+    ]);
+    bladeGeo.setAttribute('position', new THREE.BufferAttribute(bVerts, 3));
+    bladeGeo.setAttribute('color', new THREE.BufferAttribute(bCols, 3));
+    bladeGeo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+    bladeGeo.computeVertexNormals();
+
+    const bladePlacements: Array<{ x: number; y: number; z: number; yaw: number; sx: number; sy: number; c: THREE.Color }> = [];
+    const targetBlades = 960;
+    const totalFloorLen = Math.max(1, floorSpans.reduce((acc, s) => acc + Math.max(0, wx(s.b) - wx(s.a)), 0));
+    const whimsyPalette = [new THREE.Color('#80E8FF'), new THREE.Color('#C892FF'), new THREE.Color('#92FFC8')];
+    for (let si = 0; si < floorSpans.length && bladePlacements.length < targetBlades; si++) {
+      const sp = floorSpans[si];
+      const spX0 = wx(sp.a);
+      const spX1 = wx(sp.b);
+      const sw = spX1 - spX0;
+      if (sw < 0.6) continue;
+      const count = Math.max(8, Math.min(200, Math.round((sw / totalFloorLen) * 760)));
+      for (let bi = 0; bi < count && bladePlacements.length < targetBlades; bi++) {
+        const bx = lerp(spX0 + 0.18, spX1 - 0.18, hashUnit(9101 + si, bi, 3));
+        const bz = hashUnit(9101 + si, bi, 5) > 0.32
+          ? FLOOR_Z_CENTER + (hashUnit(9101 + si, bi, 7) - 0.5) * 1.15
+          : -1.10 - hashUnit(9101 + si, bi, 11) * 0.85;
+        const by = bz < -0.95 ? tierATopY - 0.01 : floorTopY - 0.01;
+        const sy = 0.68 + hashUnit(9101 + si, bi, 13) * 0.72;
+        const sx = 0.85 + hashUnit(9101 + si, bi, 17) * 0.45;
+        const yaw = hashUnit(9101 + si, bi, 19) * Math.PI * 2;
+        const tint = isWhimsyBiome
+          ? whimsyPalette[(si + bi) % whimsyPalette.length]
+          : sampleActColorAtX(phaseProfile, 'turf', bx, worldW3d);
+        bladePlacements.push({ x: bx, y: by, z: bz, yaw, sx, sy, c: tint });
+      }
+    }
+
+    if (bladePlacements.length > 0) {
+      const bladeMat = new THREE.MeshLambertMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+      applyStylizedClayShading(bladeMat, {
+        mode: 'grass',
+        charlieSheen: 0.65,
+        charlieRoughness: 0.56,
+        thicknessSss: 0.70,
+        foliageSss: 0.52,
+        specStrength: 0.04,
+        wind: {
+          timeUniform: windUniform,
+          playerUniform,
+          playerVelUniform,
+          impulseUniform,
+          height: 0.34,
+          amp: 0.09,
+          freq: 2.3,
+          reactive: true,
+        },
+      });
+      const grassInst = new THREE.InstancedMesh(bladeGeo, bladeMat, bladePlacements.length);
+      grassInst.name = 'InteractiveGrassBlades';
+      grassInst.castShadow = false;
+      grassInst.receiveShadow = true;
+      grassInst.userData.excludeFromAO = true;
+      const gEuler = new THREE.Euler();
+      for (let i = 0; i < bladePlacements.length; i++) {
+        const bp = bladePlacements[i];
+        gEuler.set(0.08 * Math.sin(i * 1.7), bp.yaw, 0.06 * Math.cos(i * 2.3));
+        _spQuat.setFromEuler(gEuler);
+        _spMat.compose(_spPos.set(bp.x, bp.y, bp.z), _spQuat, _spScale.set(bp.sx, bp.sy, 1.0));
+        grassInst.setMatrixAt(i, _spMat);
+        grassInst.setColorAt(i, bp.c);
+      }
+      grassInst.instanceMatrix.needsUpdate = true;
+      if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+      grassInst.computeBoundingSphere();
+      worldGroup.add(grassInst);
+      disposables.push(grassInst, bladeGeo, bladeMat);
+    }
+  }
+
+  // Populate clustered DataTexture local lights (0 extra WebGLPrograms) + world interaction biome + SSR fluid config
+  const finalFluidKind = resolveLevelFluidKind(level);
+  if (isObsidianBiome) {
+    for (let i = 0; i < obsidianTorchAnchors.length; i++) {
+      const a = obsidianTorchAnchors[i];
+      localLightAnchors.push({
+        x: a.x,
+        y: a.y + 0.56 * a.s,
+        z: a.z + 0.34 * a.s,
+        radius: 7.4,
+        color: '#FF9436',
+        intensity: 1.55,
+        flickerAmp: 0.18,
+        flickerFreq: 5.4,
+        phase: i * 1.37,
+        heroShadow: i < 4,
+      });
+    }
+    for (let i = 0; i < gapCentersX.length; i++) {
+      localLightAnchors.push({
+        x: gapCentersX[i],
+        y: WATER_SURFACE_Y + 0.52,
+        z: FLOOR_Z_CENTER + 0.38,
+        radius: 6.4,
+        color: '#FF561E',
+        intensity: 1.45,
+        flickerAmp: 0.14,
+        flickerFreq: 3.1,
+        phase: i * 2.1,
+      });
+    }
+  } else if (isMagmaBiome) {
+    for (let i = 0; i < gapCentersX.length; i++) {
+      localLightAnchors.push({
+        x: gapCentersX[i],
+        y: WATER_SURFACE_Y + 0.55,
+        z: FLOOR_Z_CENTER + 0.12,
+        radius: 6.2,
+        color: '#FF5418',
+        intensity: 1.05,
+        flickerAmp: 0.14,
+        flickerFreq: 3.4,
+        phase: i * 1.9,
+        heroShadow: i < 2,
+      });
+    }
+    for (const z of level?.zones || []) {
+      if (z?.kind === 'wind' && Number(z.force_y ?? 0) < 0) {
+        localLightAnchors.push({
+          x: wx(Number(z.x ?? 0) + Number(z.w ?? 32) * 0.5),
+          y: wy(Number(z.y ?? 0) + Number(z.h ?? 64) * 0.5),
+          z: FRONT_LANE_Z + 0.15,
+          radius: 5.2,
+          color: '#FF7C24',
+          intensity: 0.72,
+          flickerAmp: 0.12,
+          flickerFreq: 4.5,
+        });
+      }
+    }
+  } else if (isWhimsyBiome) {
+    for (let i = 0; i < whimsyOrreryAnchors.length; i++) {
+      const a = whimsyOrreryAnchors[i];
+      localLightAnchors.push({
+        x: a.x,
+        y: a.y,
+        z: a.z + 0.4,
+        radius: 6.4,
+        color: '#FFD966',
+        intensity: 0.90,
+        flickerAmp: 0.08,
+        flickerFreq: 2.0,
+        heroShadow: i < 2,
+      });
+    }
+    for (let i = 0; i < gapCentersX.length; i++) {
+      const gx = gapCentersX[i];
+      localLightAnchors.push({
+        x: gx,
+        y: WATER_SURFACE_Y + 0.45,
+        z: FLOOR_Z_CENTER + 0.15,
+        radius: 5.6,
+        color: phaseProfile.fireGapXs.some((fx) => Math.abs(fx - gx) < 0.85) ? '#FF6AC8' : '#70C8FF',
+        intensity: 0.82,
+        flickerAmp: 0.10,
+        flickerFreq: 2.8,
+      });
+    }
+  } else if (isGlacierBiome) {
+    for (let i = 0; i < gapCentersX.length; i++) {
+      localLightAnchors.push({
+        x: gapCentersX[i],
+        y: WATER_SURFACE_Y + 0.42,
+        z: FLOOR_Z_CENTER + 0.18,
+        radius: 5.4,
+        color: '#62E4FF',
+        intensity: 0.56,
+        flickerAmp: 0.06,
+        flickerFreq: 1.6,
+      });
+    }
+  } else {
+    // Meadow / Canopy / Skyway gentle warm accents (protects daylight AgX balance)
+    const accentCol = isCanopyBiomeGlobal ? '#FFEBA0' : '#FFD984';
+    const accentInt = isCanopyBiomeGlobal ? 0.36 : 0.40;
+    for (let i = 0; i < floorSpans.length; i += 2) {
+      const sp = floorSpans[i];
+      const cx = (wx(sp.a) + wx(sp.b)) * 0.5;
+      localLightAnchors.push({ x: cx, y: floorTopY + 1.35, z: -0.2, radius: 6.2, color: accentCol, intensity: accentInt });
+    }
+    for (let i = 0; i < gapCentersX.length; i++) {
+      if (phaseProfile.fireGapXs.some((fx) => Math.abs(fx - gapCentersX[i]) < 0.85)) {
+        localLightAnchors.push({ x: gapCentersX[i], y: WATER_SURFACE_Y + 0.42, z: FLOOR_Z_CENTER + 0.14, radius: 4.8, color: '#FF6B28', intensity: 0.68, flickerAmp: 0.14, flickerFreq: 4.2 });
+      }
+    }
+  }
+  for (const cp of level?.checkpoints || []) {
+    localLightAnchors.push({ x: wx(Number(cp.x ?? 0)), y: wy(Number(cp.y ?? FLOOR_Y)) + 0.85, z: FRONT_LANE_Z + 0.25, radius: 4.4, color: '#FFE082', intensity: isObsidianBiome || isWhimsyBiome ? 0.68 : 0.40 });
+  }
+  if (level?.wonder_flower) {
+    localLightAnchors.push({ x: wx(Number(level.wonder_flower.x ?? 0) + 13), y: wy(Number(level.wonder_flower.y ?? FLOOR_Y)) + 0.4, z: FRONT_LANE_Z + 0.25, radius: 5.8, color: '#FF7CE0', intensity: isWhimsyBiome ? 0.92 : 0.58, flickerAmp: 0.08, flickerFreq: 3.0, heroShadow: true });
+  }
+  if (level?.wonder_seed) {
+    localLightAnchors.push({ x: wx(Number(level.wonder_seed.x ?? 0) + 12), y: wy(Number(level.wonder_seed.y ?? FLOOR_Y)) + 0.35, z: FRONT_LANE_Z + 0.25, radius: 5.8, color: '#6EE8FF', intensity: isWhimsyBiome ? 0.90 : 0.58, flickerAmp: 0.08, flickerFreq: 2.6, heroShadow: true });
+  }
+  if (level?.last_star) {
+    localLightAnchors.push({ x: wx(Number(level.last_star.x ?? 0) + 16), y: wy(Number(level.last_star.y ?? FLOOR_Y)) + 0.55, z: FRONT_LANE_Z + 0.25, radius: 6.8, color: isGlacierBiome ? '#B2F6FF' : '#FFE46C', intensity: isObsidianBiome || isWhimsyBiome ? 0.95 : 0.62, flickerAmp: 0.06, flickerFreq: 2.4, heroShadow: true });
+  }
+  sharedLocalLightManager.setLights(localLightAnchors, -2.0, worldW3d + 2.0);
+  worldGroup.userData.localLightCount = sharedLocalLightManager.getActiveCount();
+  sharedInteractionField.setBiome(phaseProfile.biomeId);
+  if (scene) {
+    scene.userData.ssrFluidConfig = {
+      enabled: finalFluidKind === 'water' || finalFluidKind === 'ice_chasm',
+      waterY: WATER_SURFACE_Y,
+      riverY: isObsidianBiome ? -0.52 : -2.22,
+      fluidKind: finalFluidKind,
+    };
+  }
+
   // Freeze static world matrices once at build time to eliminate per-frame matrixAutoUpdate traversal cost
   const dynamicNodes = new Set<THREE.Object3D>([worldGroup]);
   const markDynamicSubtree = (root: THREE.Object3D) => {
@@ -11858,6 +12106,7 @@ export async function buildSandboxWorld(
     updateSetpieces(t: number, focusX?: number | null, cullHalfWidth?: number) {
       const targetFocusX =
         typeof focusX === 'number' && Number.isFinite(focusX) ? focusX : playerUniform.value.x;
+      sharedLocalLightManager.update(t, targetFocusX);
       stepSetpieces(setpieces, t, setpieceState, scene, targetFocusX, cullHalfWidth);
     },
     setViewportAspect(aspect: number) {
@@ -11905,6 +12154,7 @@ export async function buildSandboxWorld(
       if (isObsidianBiome) disposeObsidianKeepCaches();
       if (isGlacierBiome) disposeFrostbiteGlacierCaches();
       if (isWhimsyBiome) disposeStarlightWhimsyCaches();
+      sharedInteractionField.reset();
       clouds.length = 0;
       waterMeshes.length = 0;
       swayingVines.length = 0;

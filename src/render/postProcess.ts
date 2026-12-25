@@ -6,6 +6,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import type { QualityTier } from '../level/types';
 import { GpuPassProfiler, type GpuFrameTelemetry } from './gpuProfiler';
+import { VolumetricShaftPass } from './volumetrics';
 
 /**
  * Locked-60-FPS Pixar miniature diorama post-processing pipeline:
@@ -73,6 +74,8 @@ export interface ComposerQualityConfig {
   msaaSamples: number;
   casStrength: number;
   sscsStrength: number;
+  ssrStrength: number;
+  volumetricQuality: number;
   useSplitDof: boolean;
   nearFarScale: number;
 }
@@ -90,6 +93,8 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     msaaSamples: 4,
     casStrength: 0.34,
     sscsStrength: 0.58,
+    ssrStrength: 0.72,
+    volumetricQuality: 3,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -105,6 +110,8 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     msaaSamples: 4,
     casStrength: 0.30,
     sscsStrength: 0.52,
+    ssrStrength: 0.58,
+    volumetricQuality: 2,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -120,6 +127,8 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     msaaSamples: 2,
     casStrength: 0.26,
     sscsStrength: 0.42,
+    ssrStrength: 0.42,
+    volumetricQuality: 1,
     useSplitDof: true,
     nearFarScale: 0.5,
   },
@@ -135,6 +144,8 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
     msaaSamples: 0,
     casStrength: 0.12,
     sscsStrength: 0.0,
+    ssrStrength: 0.0,
+    volumetricQuality: 0,
     useSplitDof: false,
     nearFarScale: 0.5,
   },
@@ -393,6 +404,17 @@ const DioramaBokehShader = {
     uSunShaftStrength: { value: 0.205 },
     uWonderMix: { value: 0.0 },
     uTime: { value: 0.0 },
+    tHiZ0: { value: null as THREE.Texture | null },
+    tHiZ1: { value: null as THREE.Texture | null },
+    tVolumetricShafts: { value: null as THREE.Texture | null },
+    uVolumetricMix: { value: 0.0 },
+    uSsrStrength: { value: 0.0 },
+    uSsrWaterY: { value: 0.72 },
+    uSsrRiverY: { value: -2.22 },
+    uSsrEnabled: { value: 0.0 },
+    uInvProjection: { value: new THREE.Matrix4() },
+    uCamMatrixWorld: { value: new THREE.Matrix4() },
+    uViewProjMatrix: { value: new THREE.Matrix4() },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -438,6 +460,17 @@ const DioramaBokehShader = {
     uniform float uSunShaftStrength;
     uniform float uWonderMix;
     uniform float uTime;
+    uniform sampler2D tHiZ0;
+    uniform sampler2D tHiZ1;
+    uniform sampler2D tVolumetricShafts;
+    uniform float uVolumetricMix;
+    uniform float uSsrStrength;
+    uniform float uSsrWaterY;
+    uniform float uSsrRiverY;
+    uniform float uSsrEnabled;
+    uniform mat4 uInvProjection;
+    uniform mat4 uCamMatrixWorld;
+    uniform mat4 uViewProjMatrix;
 
     varying vec2 vUv;
 
@@ -508,10 +541,77 @@ const DioramaBokehShader = {
       float verticalMask = smoothstep(0.30, 0.62, uv.y);
       float depthWeight = rawDepth >= 0.9999
         ? 0.48
-        : mix(0.0, 0.48, smoothstep(3.2, 24.0, max(0.0, zEye - uFocusDist)));
+        : mix(0.0, 0.48, smoothstep(1.2, 18.0, max(0.0, zEye - uFocusDist)));
 
       float scatter = rays * radialDecay * verticalMask * depthWeight * (0.28 + 0.72 * leftFanBias) * dayGate * 0.92;
+      if (uVolumetricMix > 0.5) {
+        vec3 raymarched = texture2D(tVolumetricShafts, uv).rgb;
+        return col + raymarched + uSunShaftColor * (scatter * 0.34);
+      }
       return col + uSunShaftColor * scatter;
+    }
+
+    // Hi-Z Screen-Space Reflections on horizontal crystal water & mirror-ice surfaces (early-outs on everything else)
+    vec3 applyHiZSsr(vec3 col, vec2 uv, float rawDepth, float zEye) {
+      if (uSsrEnabled < 0.5 || uSsrStrength <= 0.005 || uv.y > 0.68 || rawDepth >= 0.9999 || zEye > uFocusDist + 14.0) {
+        return col;
+      }
+      vec2 ndcXY = uv * 2.0 - 1.0;
+      vec3 viewPos = vec3(
+        ndcXY.x * zEye * uTanHalfFov * uAspect,
+        ndcXY.y * zEye * uTanHalfFov,
+        -zEye
+      );
+      vec3 wPos = (uCamMatrixWorld * vec4(viewPos, 1.0)).xyz;
+      float nearWater = 1.0 - smoothstep(0.08, 0.22, abs(wPos.y - uSsrWaterY));
+      float nearRiver = 1.0 - smoothstep(0.10, 0.26, abs(wPos.y - uSsrRiverY));
+      float bandMask = max(nearWater, nearRiver);
+      if (bandMask <= 0.02) {
+        return col;
+      }
+
+      vec3 camPos = (uCamMatrixWorld * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      vec3 V = normalize(wPos - camPos);
+      vec3 N = normalize(vec3(
+        sin(wPos.x * 5.2 + uTime * 2.4) * 0.032,
+        1.0,
+        cos(wPos.z * 4.8 - uTime * 2.1) * 0.032
+      ));
+      vec3 R = reflect(V, N);
+      if (R.y <= 0.02) {
+        return col;
+      }
+
+      vec3 marchPos = wPos + R * 0.16;
+      float hitFade = 0.0;
+      vec3 hitCol = col;
+      for (int i = 0; i < 12; i++) {
+        float stepLen = i < 4 ? 0.34 : (i < 8 ? 0.62 : 1.05);
+        marchPos += R * stepLen;
+        vec4 clip = uViewProjMatrix * vec4(marchPos, 1.0);
+        if (clip.w <= 0.01) break;
+        vec3 pNdc = clip.xyz / clip.w;
+        vec2 rUv = pNdc.xy * 0.5 + 0.5;
+        if (rUv.x < 0.01 || rUv.x > 0.99 || rUv.y < 0.01 || rUv.y > 0.99) break;
+        float rayLin = linearizeDepth(pNdc.z * 0.5 + 0.5);
+        float hzNorm = i < 6 ? texture2D(tHiZ0, rUv).r : texture2D(tHiZ1, rUv).r;
+        float hzLin = hzNorm * uCameraFar;
+        float dz = rayLin - hzLin;
+        if (dz > 0.06 && dz < 1.65 && hzNorm < 0.98) {
+          float edgeX = smoothstep(0.0, 0.10, min(rUv.x, 1.0 - rUv.x));
+          float edgeY = smoothstep(0.0, 0.10, min(rUv.y, 1.0 - rUv.y));
+          hitCol = texture2D(tDiffuse, rUv).rgb;
+          hitFade = edgeX * edgeY * (1.0 - smoothstep(0.0, 12.0, float(i)));
+          break;
+        }
+      }
+      if (hitFade <= 0.005) return col;
+      float ndotv = clamp(dot(N, -V), 0.0, 1.0);
+      float oneMinus = 1.0 - ndotv;
+      float om2 = oneMinus * oneMinus;
+      float fresnel = 0.08 + 0.92 * (om2 * om2);
+      float weight = clamp(hitFade * fresnel * bandMask * uSsrStrength * 0.82, 0.0, 0.62);
+      return mix(col, hitCol, weight);
     }
 
     // 2-ring (6px + 18px) horizon/depth contact AO for crisp brick-corner & prop grounding on High/Balanced
@@ -630,6 +730,7 @@ const DioramaBokehShader = {
           vec3 nearRgb = nearFg.rgb / max(nearFg.a, 0.001);
           sharpCol = mix(sharpCol, nearRgb, nearAlpha);
         }
+        sharpCol = applyHiZSsr(sharpCol, vUv, centerRaw, centerZ);
         sharpCol = applyValleyAerialHaze(sharpCol, centerRaw, centerZ, vUv);
         sharpCol = applyVolumetricSunbeams(sharpCol, centerRaw, centerZ, vUv);
         gl_FragColor = vec4(sharpCol, centerSample.a);
@@ -653,6 +754,7 @@ const DioramaBokehShader = {
           vec3 nearRgb = nearPremul.rgb / max(nearPremul.a, 0.001);
           finalColor = mix(finalColor, nearRgb, nearAlpha);
         }
+        finalColor = applyHiZSsr(finalColor, vUv, centerRaw, centerZ);
         finalColor = applyValleyAerialHaze(finalColor, centerRaw, centerZ, vUv);
         finalColor = applyVolumetricSunbeams(finalColor, centerRaw, centerZ, vUv);
         gl_FragColor = vec4(finalColor, centerSample.a);
@@ -1326,6 +1428,176 @@ const _biomeAtmoOverrides: Record<string, { haze: string; glow: string; shaftMul
   frostbite_glacier: { haze: '#8CC4EE', glow: '#D6F0FF' },
 };
 
+/**
+ * 4-level progressive min-depth Hi-Z pyramid storing normalized linear depth
+ * (`linZ / uCameraFar`) for Screen-Space Reflections.
+ */
+export class HiZDepthPyramid {
+  static readonly LEVEL_COUNT = 4;
+  levels: THREE.WebGLRenderTarget[] = [];
+  private _rtType: THREE.TextureDataType;
+  private _baseW: number;
+  private _baseH: number;
+  private _initMat: THREE.ShaderMaterial;
+  private _reduceMat: THREE.ShaderMaterial;
+  private _quad: FullScreenQuad;
+
+  constructor(width: number, height: number, rtType: THREE.TextureDataType = THREE.HalfFloatType) {
+    this._rtType = rtType;
+    this._baseW = Math.max(2, width);
+    this._baseH = Math.max(2, height);
+    const vert = /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `;
+    this._initMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tDepth: { value: null as THREE.Texture | null },
+        uTexel: { value: new THREE.Vector2(1 / this._baseW, 1 / this._baseH) },
+        uCameraNear: { value: 0.2 },
+        uCameraFar: { value: 90.0 },
+      },
+      vertexShader: vert,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDepth;
+        uniform vec2 uTexel;
+        uniform float uCameraNear;
+        uniform float uCameraFar;
+        varying vec2 vUv;
+        float linNorm(float d) {
+          float z = d * 2.0 - 1.0;
+          float lz = (2.0 * uCameraNear * uCameraFar) / max(0.0001, uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear));
+          return clamp(lz / max(uCameraFar, 1.0), 0.0, 1.0);
+        }
+        void main() {
+          vec2 h = uTexel * 0.5;
+          float d0 = linNorm(texture2D(tDepth, clamp(vUv + vec2(-h.x, -h.y), vec2(0.001), vec2(0.999))).r);
+          float d1 = linNorm(texture2D(tDepth, clamp(vUv + vec2( h.x, -h.y), vec2(0.001), vec2(0.999))).r);
+          float d2 = linNorm(texture2D(tDepth, clamp(vUv + vec2(-h.x,  h.y), vec2(0.001), vec2(0.999))).r);
+          float d3 = linNorm(texture2D(tDepth, clamp(vUv + vec2( h.x,  h.y), vec2(0.001), vec2(0.999))).r);
+          float m = min(min(d0, d1), min(d2, d3));
+          gl_FragColor = vec4(m, m, m, 1.0);
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
+    });
+    this._reduceMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tPrev: { value: null as THREE.Texture | null },
+        uTexel: { value: new THREE.Vector2(1 / this._baseW, 1 / this._baseH) },
+      },
+      vertexShader: vert,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tPrev;
+        uniform vec2 uTexel;
+        varying vec2 vUv;
+        void main() {
+          vec2 h = uTexel * 0.5;
+          float d0 = texture2D(tPrev, clamp(vUv + vec2(-h.x, -h.y), vec2(0.001), vec2(0.999))).r;
+          float d1 = texture2D(tPrev, clamp(vUv + vec2( h.x, -h.y), vec2(0.001), vec2(0.999))).r;
+          float d2 = texture2D(tPrev, clamp(vUv + vec2(-h.x,  h.y), vec2(0.001), vec2(0.999))).r;
+          float d3 = texture2D(tPrev, clamp(vUv + vec2( h.x,  h.y), vec2(0.001), vec2(0.999))).r;
+          float m = min(min(d0, d1), min(d2, d3));
+          gl_FragColor = vec4(m, m, m, 1.0);
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
+    });
+    this._quad = new FullScreenQuad(this._initMat);
+    this._allocate();
+  }
+
+  private _allocate(): void {
+    this._disposeLevels();
+    let lw = Math.max(1, Math.floor(this._baseW * 0.5));
+    let lh = Math.max(1, Math.floor(this._baseH * 0.5));
+    for (let i = 0; i < HiZDepthPyramid.LEVEL_COUNT; i++) {
+      this.levels.push(
+        new THREE.WebGLRenderTarget(lw, lh, {
+          type: this._rtType,
+          format: THREE.RGBAFormat,
+          minFilter: THREE.NearestFilter,
+          magFilter: THREE.NearestFilter,
+          wrapS: THREE.ClampToEdgeWrapping,
+          wrapT: THREE.ClampToEdgeWrapping,
+          depthBuffer: false,
+          stencilBuffer: false,
+        })
+      );
+      lw = Math.max(1, Math.floor(lw * 0.5));
+      lh = Math.max(1, Math.floor(lh * 0.5));
+    }
+  }
+
+  private _disposeLevels(): void {
+    for (const rt of this.levels) rt.dispose();
+    this.levels.length = 0;
+  }
+
+  setSize(fullWidth: number, fullHeight: number): void {
+    const nw = Math.max(2, Math.floor(fullWidth));
+    const nh = Math.max(2, Math.floor(fullHeight));
+    if (nw === this._baseW && nh === this._baseH && this.levels.length === HiZDepthPyramid.LEVEL_COUNT) return;
+    this._baseW = nw;
+    this._baseH = nh;
+    this._allocate();
+  }
+
+  rebuild(
+    sceneDepth: THREE.Texture,
+    renderer: THREE.WebGLRenderer,
+    cameraNear: number,
+    cameraFar: number
+  ): void {
+    if (this.levels.length < 2) return;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+
+    this._initMat.uniforms.tDepth.value = sceneDepth;
+    this._initMat.uniforms.uTexel.value.set(1 / this._baseW, 1 / this._baseH);
+    this._initMat.uniforms.uCameraNear.value = cameraNear;
+    this._initMat.uniforms.uCameraFar.value = cameraFar;
+    this._quad.material = this._initMat;
+    renderer.setRenderTarget(this.levels[0]);
+    this._quad.render(renderer);
+
+    this._quad.material = this._reduceMat;
+    for (let i = 1; i < this.levels.length; i++) {
+      const prev = this.levels[i - 1];
+      this._reduceMat.uniforms.tPrev.value = prev.texture;
+      this._reduceMat.uniforms.uTexel.value.set(1 / prev.width, 1 / prev.height);
+      renderer.setRenderTarget(this.levels[i]);
+      this._quad.render(renderer);
+    }
+
+    renderer.autoClear = prevAutoClear;
+    renderer.setRenderTarget(prevTarget);
+  }
+
+  handleContextRestored(rtType: THREE.TextureDataType): void {
+    this._rtType = rtType;
+    this._initMat.uniforms.tDepth.value = null;
+    this._reduceMat.uniforms.tPrev.value = null;
+    this._allocate();
+    this._initMat.needsUpdate = true;
+    this._reduceMat.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this._initMat.uniforms.tDepth.value = null;
+    this._reduceMat.uniforms.tPrev.value = null;
+    this._disposeLevels();
+    this._initMat.dispose();
+    this._reduceMat.dispose();
+    this._quad.dispose();
+  }
+}
+
 class DioramaBokehPass extends ShaderPass {
   private _camera: THREE.PerspectiveCamera;
   private _scenePass: DioramaScenePass;
@@ -1339,8 +1611,15 @@ class DioramaBokehPass extends ShaderPass {
   private _nearDilateMat: THREE.ShaderMaterial;
   private _farGatherMat: THREE.ShaderMaterial;
   private _auxQuad: FullScreenQuad;
+  private _hiZ: HiZDepthPyramid;
+  private _volumetrics: VolumetricShaftPass;
+  private _fallbackBlackTex: THREE.DataTexture;
   private _profiler: GpuPassProfiler | null;
   private _sunVecTmp = new THREE.Vector3();
+  private _sunWorldTmp = new THREE.Vector3();
+  private _invProjTmp = new THREE.Matrix4();
+  private _viewProjTmp = new THREE.Matrix4();
+  volumetricQuality = 1;
   readFromComposer = false;
   private _lastPresetId = '';
   private _lastBiomeId = '';
@@ -1610,6 +1889,13 @@ class DioramaBokehPass extends ShaderPass {
     });
 
     this._auxQuad = new FullScreenQuad(this._nearExtractMat);
+    this._hiZ = new HiZDepthPyramid(width, height, rtType);
+    this._volumetrics = new VolumetricShaftPass(width, height, rtType);
+    this._fallbackBlackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+    this._fallbackBlackTex.needsUpdate = true;
+    this.uniforms.tHiZ0.value = this._fallbackBlackTex;
+    this.uniforms.tHiZ1.value = this._fallbackBlackTex;
+    this.uniforms.tVolumetricShafts.value = this._fallbackBlackTex;
   }
 
   override setSize(width: number, height: number): void {
@@ -1625,6 +1911,8 @@ class DioramaBokehPass extends ShaderPass {
       this._rtNearDilated.setSize(hw, hh);
       this._rtFarBlur.setSize(hw, hh);
     }
+    this._hiZ.setSize(w, h);
+    this._volumetrics.setSize(w, h);
   }
 
   setTargetType(rtType: THREE.TextureDataType): void {
@@ -1660,6 +1948,12 @@ class DioramaBokehPass extends ShaderPass {
     this._nearExtractMat.needsUpdate = true;
     this._nearDilateMat.needsUpdate = true;
     this._farGatherMat.needsUpdate = true;
+    this._hiZ.handleContextRestored(rtType);
+    this._volumetrics.handleContextRestored(rtType);
+    this._fallbackBlackTex.needsUpdate = true;
+    this.uniforms.tHiZ0.value = this._fallbackBlackTex;
+    this.uniforms.tHiZ1.value = this._fallbackBlackTex;
+    this.uniforms.tVolumetricShafts.value = this._fallbackBlackTex;
   }
 
   override render(
@@ -1684,10 +1978,11 @@ class DioramaBokehPass extends ShaderPass {
     // Zero-alloc view-space sun direction + projection scalars for 8-tap SSCS raymarch
     const sunOff = preset?.sun?.offset as [number, number, number] | undefined;
     if (sunOff && sunOff.length === 3) {
-      this._sunVecTmp.set(sunOff[0], sunOff[1], sunOff[2]).normalize();
+      this._sunWorldTmp.set(sunOff[0], sunOff[1], sunOff[2]).normalize();
     } else {
-      this._sunVecTmp.set(-12.5, 11.5, 4.2).normalize();
+      this._sunWorldTmp.set(-12.5, 11.5, 4.2).normalize();
     }
+    this._sunVecTmp.copy(this._sunWorldTmp);
     this._sunVecTmp.transformDirection(this._camera.matrixWorldInverse);
     this.uniforms.uSunDirView.value.copy(this._sunVecTmp);
     this.uniforms.uAspect.value = Math.max(0.25, this._camera.aspect || 16 / 9);
@@ -1803,6 +2098,45 @@ class DioramaBokehPass extends ShaderPass {
       this.uniforms.tNearBlur.value = this._rtNearDilated.texture;
     }
 
+    // Half-res Shadow-Aware Volumetric God-Rays + Hi-Z Depth Pyramid for glossy water/ice SSR
+    const ssrCfg = this._scene?.userData?.ssrFluidConfig as
+      | { enabled?: boolean; waterY?: number; riverY?: number }
+      | undefined;
+    const ssrActive = Boolean(ssrCfg?.enabled && this.uniforms.uSsrStrength.value > 0.005);
+    this._invProjTmp.copy(this._camera.projectionMatrix).invert();
+    this._viewProjTmp.multiplyMatrices(this._camera.projectionMatrix, this._camera.matrixWorldInverse);
+    this.uniforms.uInvProjection.value.copy(this._invProjTmp);
+    this.uniforms.uCamMatrixWorld.value.copy(this._camera.matrixWorld);
+    this.uniforms.uViewProjMatrix.value.copy(this._viewProjTmp);
+    this.uniforms.uSsrEnabled.value = ssrActive ? 1.0 : 0.0;
+    this.uniforms.uSsrWaterY.value = typeof ssrCfg?.waterY === 'number' ? ssrCfg.waterY : 0.72;
+    this.uniforms.uSsrRiverY.value = typeof ssrCfg?.riverY === 'number' ? ssrCfg.riverY : -2.22;
+    if (ssrActive) {
+      this._hiZ.rebuild(this._scenePass.depthTexture, renderer, this._camera.near, this._camera.far);
+      this.uniforms.tHiZ0.value = this._hiZ.levels[0].texture;
+      this.uniforms.tHiZ1.value = this._hiZ.levels[1].texture;
+    } else {
+      this.uniforms.tHiZ0.value = this._fallbackBlackTex;
+      this.uniforms.tHiZ1.value = this._fallbackBlackTex;
+    }
+
+    const volActive = this.volumetricQuality >= 0.5 && this.uniforms.uSunShaftStrength.value > 0.001;
+    if (volActive) {
+      this._volumetrics.render(renderer, this._scenePass.depthTexture, this._camera, this._scene, {
+        qualityLevel: this.volumetricQuality,
+        sunDirWorld: this._sunWorldTmp,
+        shaftColor: this.uniforms.uSunShaftColor.value,
+        shaftStrength: this.uniforms.uSunShaftStrength.value,
+        wonderMix: wonderW,
+        timeSec: this.uniforms.uTime.value,
+      });
+      this.uniforms.tVolumetricShafts.value = this._volumetrics.getOutputTexture();
+      this.uniforms.uVolumetricMix.value = 1.0;
+    } else {
+      this.uniforms.tVolumetricShafts.value = this._fallbackBlackTex;
+      this.uniforms.uVolumetricMix.value = 0.0;
+    }
+
     // Zero-copy fast path: ALWAYS read scenePass.sceneRT directly (GTAO blends directly inside bokehPass!)
     super.render(renderer, writeBuffer, this._scenePass.sceneRT, deltaTime, maskActive);
     this._profiler?.endPass('dof');
@@ -1816,12 +2150,18 @@ class DioramaBokehPass extends ShaderPass {
     this._farGatherMat.uniforms.tDepth.value = null;
     this.uniforms.tFarBlur.value = null;
     this.uniforms.tNearBlur.value = null;
+    this.uniforms.tHiZ0.value = null;
+    this.uniforms.tHiZ1.value = null;
+    this.uniforms.tVolumetricShafts.value = null;
     this._rtNearRaw.dispose();
     this._rtNearDilated.dispose();
     this._rtFarBlur.dispose();
     this._nearExtractMat.dispose();
     this._nearDilateMat.dispose();
     this._farGatherMat.dispose();
+    this._hiZ.dispose();
+    this._volumetrics.dispose();
+    this._fallbackBlackTex.dispose();
     this._auxQuad.dispose();
     super.dispose();
   }
@@ -2343,6 +2683,8 @@ export function createDioramaComposer(
   bokehPass.uniforms.uTapCount.value = qCfg.bokehTaps;
   bokehPass.uniforms.uMaxBlurPx.value = qCfg.maxBlurPx;
   bokehPass.uniforms.uSscsStrength.value = qCfg.sscsStrength;
+  bokehPass.uniforms.uSsrStrength.value = qCfg.ssrStrength;
+  bokehPass.volumetricQuality = qCfg.volumetricQuality;
   bokehPass.uniforms.uUseSplitDof.value = qCfg.useSplitDof ? 1.0 : 0.0;
   composer.addPass(bokehPass);
 
@@ -2398,6 +2740,8 @@ export function createDioramaComposer(
     bokehPass.uniforms.uDofEnabled.value = toggles.dof ? 1.0 : 0.0;
     bokehPass.uniforms.uUseSplitDof.value = cfg.useSplitDof ? 1.0 : 0.0;
     bokehPass.uniforms.uSscsStrength.value = cfg.sscsStrength;
+    bokehPass.uniforms.uSsrStrength.value = cfg.ssrStrength;
+    bokehPass.volumetricQuality = cfg.volumetricQuality;
     bokehPass.uniforms.uMicroAO.value = toggles.gtao ? 0.0 : 1.0;
     const allowBloom = toggles.bloom && cfg.allowBloom;
     if (allowBloom) {

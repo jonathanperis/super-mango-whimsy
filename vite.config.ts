@@ -379,6 +379,9 @@ export default defineConfig(async ({ mode }) => {
             id.includes('/src/render/dioramaScene.') ||
             id.includes('/src/render/craftMaterials.') ||
             id.includes('/src/render/gpuProfiler.') ||
+            id.includes('/src/render/localLights.') ||
+            id.includes('/src/render/interactionField.') ||
+            id.includes('/src/render/volumetrics.') ||
             id.includes('/src/render/waterShader.') ||
             id.includes('/src/render/postProcess.')
           ) {

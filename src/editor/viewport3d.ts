@@ -12,6 +12,8 @@ import {
 } from '../core/assetLoader';
 import { sharedAssetVault } from '../core/assetVault';
 import { disposeCraftTextures, setSteamCraftMaps } from '../render/craftMaterials';
+import { sharedInteractionField } from '../render/interactionField';
+import { resetSharedLocalLights } from '../render/localLights';
 import {
   BASE_CAM_OFFSET_Y,
   BASE_CAM_OFFSET_Z,
@@ -3327,6 +3329,8 @@ export class StudioViewport3D {
     for (const k of this._steamCraftKeys) sharedAssetVault.releaseTexture(k);
     this._steamCraftKeys = [];
     disposeCraftTextures();
+    sharedInteractionField.reset();
+    resetSharedLocalLights();
     disposeSharedKtx2Loader();
     this._persistentSceneRoots.clear();
     this._texLoader = null;
