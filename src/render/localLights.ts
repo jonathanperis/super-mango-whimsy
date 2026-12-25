@@ -60,7 +60,8 @@ export class LocalLightManager {
   private _binCounts = new Uint8Array(LIGHT_CLUSTER_BINS);
   private _hasFlicker = false;
   private _tmpColor = new THREE.Color();
-  private _heroCandidates: Array<{ idx: number; score: number }> = [];
+  private _heroTopIdx = new Int16Array(HERO_LIGHT_SLOTS);
+  private _heroTopScore = new Float32Array(HERO_LIGHT_SLOTS);
   private _lastHeroFocusX = NaN;
   private _activeHeroCount = 0;
 
@@ -214,22 +215,37 @@ export class LocalLightManager {
   }
 
   private _refreshHeroLights(timeSec: number, focusX: number): void {
-    this._heroCandidates.length = 0;
+    let found = 0;
+    for (let s = 0; s < HERO_LIGHT_SLOTS; s++) {
+      this._heroTopIdx[s] = -1;
+      this._heroTopScore[s] = Infinity;
+    }
     for (let i = 0; i < this._lights.length; i++) {
       const l = this._lights[i];
       if (!l.heroShadow) continue;
       const dist = Math.abs(l.x - focusX);
       if (dist > 14.0 + l.radius) continue;
-      this._heroCandidates.push({
-        idx: i,
-        score: dist - l.priority * 0.85,
-      });
+      const score = dist - l.priority * 0.85;
+      // Zero-alloc top-K insertion into fixed-size scratch arrays
+      let pos = Math.min(found, HERO_LIGHT_SLOTS);
+      if (pos === HERO_LIGHT_SLOTS && score >= this._heroTopScore[HERO_LIGHT_SLOTS - 1]) continue;
+      while (pos > 0 && score < this._heroTopScore[pos - 1]) {
+        if (pos < HERO_LIGHT_SLOTS) {
+          this._heroTopIdx[pos] = this._heroTopIdx[pos - 1];
+          this._heroTopScore[pos] = this._heroTopScore[pos - 1];
+        }
+        pos--;
+      }
+      if (pos < HERO_LIGHT_SLOTS) {
+        this._heroTopIdx[pos] = i;
+        this._heroTopScore[pos] = score;
+        if (found < HERO_LIGHT_SLOTS) found++;
+      }
     }
-    this._heroCandidates.sort((a, b) => a.score - b.score);
-    this._activeHeroCount = Math.min(HERO_LIGHT_SLOTS, this._heroCandidates.length);
+    this._activeHeroCount = found;
     for (let s = 0; s < HERO_LIGHT_SLOTS; s++) {
       if (s < this._activeHeroCount) {
-        const l = this._lights[this._heroCandidates[s].idx];
+        const l = this._lights[this._heroTopIdx[s]];
         const flick = l.flickerAmp > 0.001
           ? 1.0 + l.flickerAmp * (
               Math.sin(timeSec * l.flickerFreq + l.phase) * 0.68 +

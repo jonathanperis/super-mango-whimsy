@@ -2471,7 +2471,7 @@ export class StudioViewport3D {
     this._quality = next;
     saveRawStorage(STUDIO_QUALITY_KEY, next);
     this._diorama?.setQuality(next);
-    this._composer?.setQuality(next);
+    this._composer?.setQuality(next, { preserveRenderTargets: true });
     this._composer?.setEffectToggles({
       gtao: next === 'ultra' || next === 'cinematic',
       dof: true,
@@ -3099,6 +3099,7 @@ export class StudioViewport3D {
     (this._entities as { _applyOffscreenCulling?: (x: number, d?: number) => void } | null)
       ?._applyOffscreenCulling?.(focusX3, previewCullW);
 
+    sharedInteractionField.stepDecay(dt);
     this._stepEnvironmentVisuals(dt, focusX3, previewCullW);
   }
 

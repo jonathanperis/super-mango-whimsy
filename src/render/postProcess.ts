@@ -152,6 +152,7 @@ export const COMPOSER_QUALITY: Record<QualityTier, ComposerQualityConfig> = {
 };
 
 const POST_TIME_WRAP_SEC = 3600;
+const _tmpComposerSize = new THREE.Vector2();
 
 /**
  * Probes WebGL2 floating-point color render target support before requesting `HalfFloatType`.
@@ -2614,7 +2615,7 @@ export function createDioramaComposer(
     bloom: activeQuality !== 'balanced',
   };
 
-  const size = renderer.getSize(new THREE.Vector2());
+  const size = renderer.getSize(_tmpComposerSize);
   const dpr = renderer.getPixelRatio();
   let lastW = Math.max(1, Math.floor(size.x || 1280));
   let lastH = Math.max(1, Math.floor(size.y || 720));
