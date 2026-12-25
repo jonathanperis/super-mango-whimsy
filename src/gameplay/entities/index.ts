@@ -180,6 +180,8 @@ export class SandboxEntities {
   _shadowTex: THREE.CanvasTexture;
   _shadowGeo: THREE.CircleGeometry;
   _shadowMat: THREE.MeshBasicMaterial;
+  _shadowInst: THREE.InstancedMesh | null;
+  _shadowCount: number;
   _levelCache: any;
   _worldW: number;
   _visualDragOriginals = new Map<
@@ -358,6 +360,11 @@ export class SandboxEntities {
       this._secretStashInst.mesh.dispose();
       this._secretStashInst = null;
     }
+    if (this._shadowInst) {
+      this._shadowInst.dispose();
+      this._shadowInst = null;
+    }
+    this._shadowCount = 0;
     this._secretStashes = [];
     this._wonderCoins = [];
     this._wonderBuds = [];
@@ -1305,6 +1312,11 @@ export class SandboxEntities {
       this._secretStashInst.mesh.dispose();
       this._secretStashInst = null;
     }
+    if (this._shadowInst) {
+      this._shadowInst.dispose();
+      this._shadowInst = null;
+    }
+    this._shadowCount = 0;
     this._secretStashes = [];
     this._wonderCoins = [];
     this._wonderBuds = [];

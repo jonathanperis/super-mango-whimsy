@@ -78,15 +78,78 @@ function _findGapWithMargin(ctx, cx: number, margin: number): number {
   return -1;
 }
 
-function _makeSpiderShadow(ctx) {
-  const m = new THREE.Mesh(ctx._shadowGeo, ctx._shadowMat);
-  m.name = 'SpiderContactShadow';
-  m.renderOrder = 2;
-  m.castShadow = false;
-  m.receiveShadow = false;
-  m.userData.excludeFromAO = true;
-  ctx.group.add(m);
-  return m;
+const _shadowQuat = new THREE.Quaternion();
+const _shadowMat4 = new THREE.Matrix4();
+const _shadowZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+
+function _syncShadowSlot(shadow: any): void {
+  const inst: THREE.InstancedMesh | null = shadow?._getInst ? shadow._getInst() : null;
+  if (!inst) return;
+  if (shadow._visible) {
+    _shadowMat4.compose(shadow.position, _shadowQuat, shadow.scale);
+    inst.setMatrixAt(shadow._slot, _shadowMat4);
+  } else {
+    inst.setMatrixAt(shadow._slot, _shadowZeroMat);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+}
+
+export function _makeSpiderShadow(ctx: any) {
+  const slot: number = ctx._shadowCount ?? 0;
+  ctx._shadowCount = slot + 1;
+
+  let inst: THREE.InstancedMesh | null = ctx._shadowInst ?? null;
+  if (!inst || slot >= inst.instanceMatrix.count) {
+    const oldInst = inst;
+    const oldCap = oldInst ? oldInst.instanceMatrix.count : 0;
+    const nextCap = Math.max(32, oldCap * 2, slot + 1);
+    const nextInst = new THREE.InstancedMesh(ctx._shadowGeo, ctx._shadowMat, nextCap);
+    nextInst.name = 'Inst_EnemyContactShadows';
+    nextInst.renderOrder = 2;
+    nextInst.castShadow = false;
+    nextInst.receiveShadow = false;
+    nextInst.frustumCulled = false;
+    nextInst.userData.excludeFromAO = true;
+    for (let i = 0; i < nextCap; i++) {
+      nextInst.setMatrixAt(i, _shadowZeroMat);
+    }
+    if (oldInst) {
+      const tmp = new THREE.Matrix4();
+      for (let i = 0; i < oldCap; i++) {
+        oldInst.getMatrixAt(i, tmp);
+        nextInst.setMatrixAt(i, tmp);
+      }
+      nextInst.count = oldInst.count;
+      oldInst.parent?.remove(oldInst);
+      oldInst.dispose();
+    } else {
+      nextInst.count = 0;
+    }
+    nextInst.instanceMatrix.needsUpdate = true;
+    ctx.group.add(nextInst);
+    ctx._shadowInst = nextInst;
+    inst = nextInst;
+  }
+  inst.count = Math.max(inst.count, slot + 1);
+
+  const proxy = {
+    _isShadowProxy: true,
+    _slot: slot,
+    _visible: true,
+    _getInst: () => (ctx._shadowInst as THREE.InstancedMesh | null) ?? null,
+    position: new THREE.Vector3(),
+    scale: new THREE.Vector3(1, 1, 1),
+    get visible() {
+      return this._visible;
+    },
+    set visible(v: boolean) {
+      const next = Boolean(v);
+      if (next === this._visible) return;
+      this._visible = next;
+      _syncShadowSlot(this);
+    },
+  };
+  return proxy;
 }
 
 export function placeShadow(shadow, x3, groundY3, z3, heightPx = 0) {
@@ -95,6 +158,9 @@ export function placeShadow(shadow, x3, groundY3, z3, heightPx = 0) {
   const s = 1.0 - t * 0.45;
   shadow.position.set(x3, groundY3 + 0.014, z3);
   shadow.scale.set(s, 1, s * 0.78);
+  if (shadow._isShadowProxy) {
+    _syncShadowSlot(shadow);
+  }
 }
 
 function _trackDisposable(ctx: any, item: { dispose?: () => void } | null | undefined) {

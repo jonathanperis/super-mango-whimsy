@@ -2096,12 +2096,34 @@ export function spawnFloatPlatforms(ctx, fpsRaw) {
     fpDisposables.push(skirtGeo);
     if (isCustomBiomeFloat && mode === 'RAIL') {
       const railYokeGeo = buildBiomeRailYokeGeometry(w3, ctx._biomeTheme.id);
-      const railYokeMesh = new THREE.Mesh(railYokeGeo, skirtClayMat);
-      railYokeMesh.name = 'FloatBiomeRailYoke';
-      railYokeMesh.castShadow = false;
-      railYokeMesh.receiveShadow = true;
-      fpGroup.add(railYokeMesh);
-      fpDisposables.push(railYokeGeo);
+      const pair = [skirtGeo, railYokeGeo];
+      const allHaveUv = pair.every((g) => Boolean(g.getAttribute('uv')));
+      const allHaveColor = pair.every((g) => Boolean(g.getAttribute('color')));
+      const normPair = pair.map((src) => {
+        const g = src.index ? src.toNonIndexed() : src.clone();
+        for (const attr of Object.keys(g.attributes)) {
+          if (attr === 'position' || attr === 'normal') continue;
+          if (attr === 'uv' && allHaveUv) continue;
+          if (attr === 'color' && allHaveColor) continue;
+          g.deleteAttribute(attr);
+        }
+        return g;
+      });
+      const mergedSkirt = mergeGeometries(normPair, false);
+      for (const g of normPair) g.dispose();
+      if (mergedSkirt) {
+        skirtGeo.dispose();
+        railYokeGeo.dispose();
+        skirtMesh.geometry = mergedSkirt;
+        fpDisposables[fpDisposables.length - 1] = mergedSkirt;
+      } else {
+        const railYokeMesh = new THREE.Mesh(railYokeGeo, skirtClayMat);
+        railYokeMesh.name = 'FloatBiomeRailYoke';
+        railYokeMesh.castShadow = false;
+        railYokeMesh.receiveShadow = true;
+        fpGroup.add(railYokeMesh);
+        fpDisposables.push(railYokeGeo);
+      }
     }
     if (!usedSkirtMat) {
       usedSkirtMat = true;
