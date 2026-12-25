@@ -468,7 +468,7 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
     crest.name = 'JumpingSpiderClayCrest';
     crest.position.set(0.02, 0.34, 0);
     crest.rotation.z = -0.34;
-    crest.castShadow = true;
+    crest.castShadow = false;
     crestHost.add(crest);
 
     // Telegraph warning eye-glint flare pair (zero draw calls unless telegraphTimer > 0)

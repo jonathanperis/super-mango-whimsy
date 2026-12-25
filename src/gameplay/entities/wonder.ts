@@ -245,7 +245,7 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
         pivot.rotation.z = 0.44;
         const petalMesh = new THREE.Mesh(ctx._budCrownPetalGeo, crownPetalMat);
         petalMesh.rotation.y = Math.PI * 0.5;
-        petalMesh.castShadow = true;
+        petalMesh.castShadow = false;
         pivot.add(petalMesh);
         crown.add(pivot);
         crownPivots.push(pivot);
@@ -406,12 +406,12 @@ export function spawnWonderFlower(ctx, raw) {
   plinthNode.add(baseMesh);
   const capMesh = new THREE.Mesh(capGeo, stoneMat);
   capMesh.position.y = 0.21;
-  capMesh.castShadow = true;
+  capMesh.castShadow = false;
   capMesh.receiveShadow = true;
   plinthNode.add(capMesh);
   const mossRing = new THREE.Mesh(mossGeo, mossMat);
   mossRing.position.y = 0.27;
-  mossRing.castShadow = true;
+  mossRing.castShadow = false;
   mossRing.receiveShadow = true;
   plinthNode.add(mossRing);
   ctx.group.add(plinthNode);

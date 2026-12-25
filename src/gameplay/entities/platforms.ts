@@ -1397,7 +1397,7 @@ export function spawnBridges(ctx, bridgesRaw) {
       const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.032, 7, false);
       registerRopeDeformer(tubeGeo, 0.72);
       const ropeMesh = new THREE.Mesh(tubeGeo, ropeMat);
-      ropeMesh.castShadow = true;
+      ropeMesh.castShadow = false;
       ropeMesh.receiveShadow = true;
       bridgeGroup.add(ropeMesh);
       disposables.push(tubeGeo);
