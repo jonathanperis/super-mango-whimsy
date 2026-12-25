@@ -3023,10 +3023,16 @@ function createSkyDome(
           float waveH = -0.26 + uWonderPulseProgress * 0.58;
           float waveDist = (h - waveH) * 9.5;
           float sweepBand = exp(-waveDist * waveDist);
+          float prismLeadDist = (h - (waveH + 0.042)) * 14.0;
+          float prismTrailDist = (h - (waveH - 0.048)) * 12.0;
+          float prismLead = exp(-prismLeadDist * prismLeadDist);
+          float prismTrail = exp(-prismTrailDist * prismTrailDist);
           float ph = (h + 0.14) * 7.5;
           float shimmer = 0.65 + 0.35 * sin(d.x * 18.0 + uTime * 4.5);
           vec3 pulseCol = mix(vec3(0.32, 0.98, 1.0), vec3(1.0, 0.56, 0.92), 0.5 + 0.5 * sin(d.x * 4.0 + uTime * 3.0));
-          col += pulseCol * (sweepBand * 0.42 * shimmer + exp(-ph * ph) * 0.18) * uWonderPulse;
+          vec3 leadCol = mix(vec3(1.0, 0.90, 0.46), vec3(0.42, 1.0, 0.96), 0.5 + 0.5 * cos(d.x * 5.2 - uTime * 3.4));
+          vec3 trailCol = vec3(0.92, 0.38, 1.0);
+          col += (pulseCol * sweepBand * 0.44 * shimmer + leadCol * prismLead * 0.28 + trailCol * prismTrail * 0.24 + pulseCol * exp(-ph * ph) * 0.18) * uWonderPulse;
         }
 
         gl_FragColor = vec4(col, 1.0);

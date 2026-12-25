@@ -744,6 +744,16 @@ const DioramaBokehShader = {
         if (centerIsNearSplit < 0.5) {
           vec4 farPremul = texture2D(tFarBlur, vUv);
           vec3 farRgb = farPremul.a > 0.001 ? (farPremul.rgb / farPremul.a) : centerColor;
+          // Subtle optical longitudinal chromatic aberration ONLY on high-CoC out-of-focus bokeh
+          if (centerCoc > 0.45 && farPremul.a > 0.08) {
+            float fringeAmt = clamp((centerCoc - 0.45) * 2.2, 0.0, 1.0);
+            vec2 caOff = (vUv - vec2(0.5)) * (0.0022 * fringeAmt);
+            vec4 farR = texture2D(tFarBlur, clamp(vUv + caOff, vec2(0.001), vec2(0.999)));
+            vec4 farB = texture2D(tFarBlur, clamp(vUv - caOff, vec2(0.001), vec2(0.999)));
+            vec3 rgbR = farR.a > 0.04 ? (farR.rgb / farR.a) : farRgb;
+            vec3 rgbB = farB.a > 0.04 ? (farB.rgb / farB.a) : farRgb;
+            farRgb = vec3(rgbR.r, farRgb.g, rgbB.b);
+          }
           // Guard background bokeh from leaking onto close midground ledges
           float farBlend = smoothstep(0.14, 0.56, centerCoc) * smoothstep(0.04, 0.42, farPremul.a);
           finalColor = mix(centerColor, farRgb, farBlend);
@@ -2496,11 +2506,32 @@ class DualKawaseBloomPass extends Pass {
   }
 }
 
+/**
+ * Smooth temporal iris exposure interpolation across mood changes and Wonder transitions.
+ * Snaps cleanly on initial boot or extreme jumps (> 0.65 EV) to prevent dark first frames.
+ */
+export function stepSmoothedExposure(
+  current: number,
+  target: number,
+  dt: number,
+  initialized: boolean,
+): number {
+  const safeTarget = Number.isFinite(target) ? Math.max(0.2, Math.min(4.0, target)) : 1.30;
+  if (!initialized || !Number.isFinite(current) || Math.abs(safeTarget - current) > 0.65) {
+    return safeTarget;
+  }
+  const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.25, dt) : 1 / 60;
+  const k = 1 - Math.exp(-safeDt * 4.2);
+  return current + (safeTarget - current) * k;
+}
+
 class FusedOutputGradePass extends ShaderPass {
   private _scene: THREE.Scene;
   private _bloom: DualKawaseBloomPass | null;
   private _profiler: GpuPassProfiler | null;
   private _lastGradePresetId = '';
+  private _smoothedExposure = 1.30;
+  private _exposureInitialized = false;
 
   constructor(
     scene: THREE.Scene,
@@ -2522,7 +2553,14 @@ class FusedOutputGradePass extends ShaderPass {
     maskActive: boolean
   ): void {
     this._profiler?.beginPass('grade_cas');
-    this.uniforms.uExposure.value = renderer.toneMappingExposure;
+    this._smoothedExposure = stepSmoothedExposure(
+      this._smoothedExposure,
+      renderer.toneMappingExposure,
+      deltaTime,
+      this._exposureInitialized,
+    );
+    this._exposureInitialized = true;
+    this.uniforms.uExposure.value = this._smoothedExposure;
     const rushVal = typeof this._scene?.userData?.getSparkleRush === 'function'
       ? Number(this._scene.userData.getSparkleRush()) || 0
       : 0;
