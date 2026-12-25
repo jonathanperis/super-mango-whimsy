@@ -7,11 +7,10 @@ const REPO_ROOT = path.resolve(import.meta.dir, '..');
 describe('Graphics Milestone 24 — Micro-Geometry Shadow-Call Pruning', () => {
   test('Wonder Bud micro petals, plinth trim ring/cap, bridge handrail ropes, and jspider horn crest skip redundant shadow draws', () => {
     const wonderSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/gameplay/entities/wonder.ts'), 'utf8');
-    expect(wonderSrc).toContain('petalMesh.castShadow = false;');
-    expect(wonderSrc).toContain('capMesh.castShadow = false;');
+    expect(wonderSrc).toContain('crownPetalInst.castShadow = false;');
     expect(wonderSrc).toContain('mossRing.castShadow = false;');
-    // Plinth base keeps grounded shadow intact
-    expect(wonderSrc).toContain('baseMesh.castShadow = true;');
+    // Merged plinth stone mesh keeps grounded shadow intact
+    expect(wonderSrc).toContain('stoneMesh.castShadow = true;');
 
     const platSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/gameplay/entities/platforms.ts'), 'utf8');
     expect(platSrc).toContain('ropeMesh.castShadow = false;');

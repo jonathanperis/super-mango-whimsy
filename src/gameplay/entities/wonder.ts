@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLOOR_Y, GAME_H, TILE_SIZE } from '../../level/coordinates';
 import { LAYER_PLATFORM_SOLID } from '../../physics/layers';
 import { PLAYER_FOOT_HALF_W } from '../../physics/physicsWorld';
@@ -15,6 +16,30 @@ import {
   CLAY_PRESET_GOLD,
 } from './platforms';
 import { applyStylizedClayShading } from '../../render/dioramaScene';
+
+const _budPetalMat4 = new THREE.Matrix4();
+const _budPetalPos = new THREE.Vector3();
+const _budPetalQuat = new THREE.Quaternion();
+const _budPetalQuatRotY = new THREE.Quaternion();
+const _budPetalQuatZ = new THREE.Quaternion();
+const _budPetalQuatHalfY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.5);
+const _budPetalScale = new THREE.Vector3(1, 1, 1);
+const _budYAxis = new THREE.Vector3(0, 1, 0);
+const _budZAxis = new THREE.Vector3(0, 0, 1);
+
+function _syncBudPetalInstances(inst: THREE.InstancedMesh, splay: number): void {
+  const count = inst.count;
+  _budPetalQuatZ.setFromAxisAngle(_budZAxis, splay);
+  for (let k = 0; k < count; k++) {
+    const ang = (k / count) * Math.PI * 2;
+    _budPetalPos.set(Math.cos(ang) * 0.052, 0.015, Math.sin(ang) * 0.052);
+    _budPetalQuatRotY.setFromAxisAngle(_budYAxis, -ang);
+    _budPetalQuat.copy(_budPetalQuatRotY).multiply(_budPetalQuatZ).multiply(_budPetalQuatHalfY);
+    _budPetalMat4.compose(_budPetalPos, _budPetalQuat, _budPetalScale);
+    inst.setMatrixAt(k, _budPetalMat4);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+}
 
 function _trackWonderDisposable(ctx: any, item: { dispose?: () => void } | null | undefined) {
   if (!item?.dispose) return;
@@ -203,6 +228,7 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
     // Procedural 5-petal clay bloom crown + glowing pollen pad that smoothly splays open when bloomed!
     let crown = node.getObjectByName('WonderBudCrown') as THREE.Group | undefined;
     let crownPivots: THREE.Group[] = [];
+    let crownPetalInst: THREE.InstancedMesh | null = null;
     let pollenMat: THREE.MeshLambertMaterial | null = null;
     if (!crown && ctx._budCrownPetalGeo && ctx._budPollenPadGeo) {
       crown = new THREE.Group();
@@ -237,19 +263,16 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
       pad.position.set(0, 0.03, 0);
       crown.add(pad);
 
-      for (let k = 0; k < 5; k++) {
-        const ang = (k / 5) * Math.PI * 2;
-        const pivot = new THREE.Group();
-        pivot.position.set(Math.cos(ang) * 0.052, 0.015, Math.sin(ang) * 0.052);
-        pivot.rotation.y = -ang;
-        pivot.rotation.z = 0.44;
-        const petalMesh = new THREE.Mesh(ctx._budCrownPetalGeo, crownPetalMat);
-        petalMesh.rotation.y = Math.PI * 0.5;
-        petalMesh.castShadow = false;
-        pivot.add(petalMesh);
-        crown.add(pivot);
-        crownPivots.push(pivot);
-      }
+      crownPetalInst = new THREE.InstancedMesh(ctx._budCrownPetalGeo, crownPetalMat, 5);
+      crownPetalInst.name = 'WonderBudCrownPetalsInst';
+      crownPetalInst.castShadow = false;
+      crownPetalInst.receiveShadow = false;
+      crownPetalInst.frustumCulled = false;
+      _syncBudPetalInstances(crownPetalInst, 0.44);
+      crown.add(crownPetalInst);
+      _trackWonderDisposable(ctx, crownPetalMat);
+      _trackWonderDisposable(ctx, pollenMat);
+      _trackWonderDisposable(ctx, crownPetalInst);
       node.add(crown);
     } else if (crown?.userData?.petalPivots) {
       crownPivots = crown.userData.petalPivots;
@@ -312,6 +335,7 @@ export function spawnWonderBuds(ctx, budsRaw = []) {
       node,
       crown,
       crownPivots,
+      crownPetalInst,
       pollenMat,
       idleAction: idleAct,
       bloomAction: bloomAct,
@@ -391,24 +415,25 @@ export function spawnWonderFlower(ctx, raw) {
   applyStylizedClayShading(stoneMat, { ...CLAY_PRESET_COLLECTIBLE, mode: 'terracotta', shadowTint: 0x303648 });
   applyStylizedClayShading(mossMat, { ...CLAY_PRESET_COLLECTIBLE, mode: 'grass', foliageSss: 0.45 });
   const baseGeo = new THREE.CylinderGeometry(0.32, 0.40, 0.14, 8);
+  baseGeo.translate(0, 0.07, 0);
   const capGeo = new THREE.CylinderGeometry(0.24, 0.29, 0.14, 8);
+  capGeo.translate(0, 0.21, 0);
+  const mergedStoneGeo = mergeGeometries([baseGeo, capGeo], false);
+  baseGeo.dispose();
+  capGeo.dispose();
   const mossGeo = new THREE.TorusGeometry(0.24, 0.044, 6, 12);
   mossGeo.rotateX(Math.PI * 0.5);
   _trackWonderDisposable(ctx, stoneMat);
   _trackWonderDisposable(ctx, mossMat);
-  _trackWonderDisposable(ctx, baseGeo);
-  _trackWonderDisposable(ctx, capGeo);
   _trackWonderDisposable(ctx, mossGeo);
-  const baseMesh = new THREE.Mesh(baseGeo, stoneMat);
-  baseMesh.position.y = 0.07;
-  baseMesh.castShadow = true;
-  baseMesh.receiveShadow = true;
-  plinthNode.add(baseMesh);
-  const capMesh = new THREE.Mesh(capGeo, stoneMat);
-  capMesh.position.y = 0.21;
-  capMesh.castShadow = false;
-  capMesh.receiveShadow = true;
-  plinthNode.add(capMesh);
+  if (mergedStoneGeo) {
+    _trackWonderDisposable(ctx, mergedStoneGeo);
+    const stoneMesh = new THREE.Mesh(mergedStoneGeo, stoneMat);
+    stoneMesh.name = 'WonderFlowerShrineStone';
+    stoneMesh.castShadow = true;
+    stoneMesh.receiveShadow = true;
+    plinthNode.add(stoneMesh);
+  }
   const mossRing = new THREE.Mesh(mossGeo, mossMat);
   mossRing.position.y = 0.27;
   mossRing.castShadow = false;
@@ -1029,7 +1054,10 @@ export function updateWonderEntities(ctx, dt = 0, player = null) {
         crown.scale.setScalar(0.58 + p * 0.62);
         crown.rotation.y = p * Math.PI * 1.75;
       }
-      if (bud.crownPivots) {
+      if (bud.crownPetalInst) {
+        const splay = 0.44 - p * 1.26 + Math.sin(p * Math.PI) * 0.14;
+        _syncBudPetalInstances(bud.crownPetalInst, splay);
+      } else if (bud.crownPivots) {
         const splay = 0.44 - p * 1.26 + Math.sin(p * Math.PI) * 0.14;
         for (let k = 0; k < bud.crownPivots.length; k++) {
           bud.crownPivots[k].rotation.z = splay;
@@ -1409,7 +1437,9 @@ export function resetWonderInPlace(ctx) {
       crown.scale.setScalar(0.58);
       crown.rotation.y = 0;
     }
-    if (bud.crownPivots) {
+    if (bud.crownPetalInst) {
+      _syncBudPetalInstances(bud.crownPetalInst, 0.44);
+    } else if (bud.crownPivots) {
       for (let k = 0; k < bud.crownPivots.length; k++) {
         bud.crownPivots[k].rotation.z = 0.44;
       }

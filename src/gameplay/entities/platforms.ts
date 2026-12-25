@@ -1371,18 +1371,12 @@ export function spawnBridges(ctx, bridgesRaw) {
 
     const ropeSamples = Math.max(10, bcount * 2);
     const ropeDeformers = [];
-    const registerRopeDeformer = (geo, scaleWeight) => {
-      const posAttr = geo.attributes.position;
-      const count = posAttr.count;
-      const baseY = new Float32Array(count);
-      const uSpan = new Float32Array(count);
-      const spanLen = Math.max(0.001, xRight3 - xLeft3 - 0.08);
-      for (let vi = 0; vi < count; vi++) {
-        baseY[vi] = posAttr.getY(vi);
-        const vx = posAttr.getX(vi);
-        uSpan[vi] = Math.max(0, Math.min(1, (vx - (xLeft3 + 0.04)) / spanLen));
-      }
-      ropeDeformers.push({ posAttr, baseY, uSpan, weight: scaleWeight });
+    const ropeGeos = [];
+    const ropeWeightsList = [];
+    const spanLen = Math.max(0.001, xRight3 - xLeft3 - 0.08);
+    const pushRopeGeo = (geo, scaleWeight) => {
+      ropeGeos.push(geo);
+      ropeWeightsList.push({ count: geo.attributes.position.count, weight: scaleWeight });
     };
 
     for (const zSide of zSides) {
@@ -1395,12 +1389,7 @@ export function spawnBridges(ctx, bridgesRaw) {
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.032, 7, false);
-      registerRopeDeformer(tubeGeo, 0.72);
-      const ropeMesh = new THREE.Mesh(tubeGeo, ropeMat);
-      ropeMesh.castShadow = false;
-      ropeMesh.receiveShadow = true;
-      bridgeGroup.add(ropeMesh);
-      disposables.push(tubeGeo);
+      pushRopeGeo(tubeGeo, 0.72);
 
       const lowPts = [];
       for (let s = 0; s <= ropeSamples; s++) {
@@ -1411,12 +1400,37 @@ export function spawnBridges(ctx, bridgesRaw) {
       }
       const lowCurve = new THREE.CatmullRomCurve3(lowPts);
       const lowGeo = new THREE.TubeGeometry(lowCurve, 18, 0.018, 6, false);
-      registerRopeDeformer(lowGeo, 1.0);
-      const lowTube = new THREE.Mesh(lowGeo, ropeMat);
-      // Under-plank suspension cable is occluded beneath solid planks -> skip redundant shadow pass
-      lowTube.castShadow = false;
-      bridgeGroup.add(lowTube);
-      disposables.push(lowGeo);
+      pushRopeGeo(lowGeo, 1.0);
+    }
+
+    const mergedRopeGeo = mergeGeometries(ropeGeos, false);
+    for (const g of ropeGeos) g.dispose();
+    if (mergedRopeGeo) {
+      const posAttr = mergedRopeGeo.attributes.position;
+      const count = posAttr.count;
+      const baseY = new Float32Array(count);
+      const uSpan = new Float32Array(count);
+      const weights = new Float32Array(count);
+      let cursor = 0;
+      for (let gi = 0; gi < ropeWeightsList.length; gi++) {
+        const seg = ropeWeightsList[gi];
+        for (let k = 0; k < seg.count; k++) {
+          weights[cursor + k] = seg.weight;
+        }
+        cursor += seg.count;
+      }
+      for (let vi = 0; vi < count; vi++) {
+        baseY[vi] = posAttr.getY(vi);
+        const vx = posAttr.getX(vi);
+        uSpan[vi] = Math.max(0, Math.min(1, (vx - (xLeft3 + 0.04)) / spanLen));
+      }
+      ropeDeformers.push({ posAttr, baseY, uSpan, weight: 1.0, weights });
+      const ropeMesh = new THREE.Mesh(mergedRopeGeo, ropeMat);
+      ropeMesh.name = `BridgeRopes_${ctx._bridges.length}`;
+      ropeMesh.castShadow = false;
+      ropeMesh.receiveShadow = true;
+      bridgeGroup.add(ropeMesh);
+      disposables.push(mergedRopeGeo);
     }
 
     // Batch all planks of this bridge into 1 InstancedMesh per sub-mesh (14-16 meshes -> 2 instanced calls!)
@@ -1797,7 +1811,7 @@ export function updateBridges(ctx, dt, player) {
       b._ropesDirty = maxAbsDip > 0.0005;
       for (let r = 0; r < b.ropeDeformers.length; r++) {
         const def = b.ropeDeformers[r];
-        const { posAttr, baseY, uSpan, weight } = def;
+        const { posAttr, baseY, uSpan, weight, weights } = def;
         for (let vi = 0; vi < posAttr.count; vi++) {
           const u = uSpan[vi];
           const fIdx = u * (n - 1);
@@ -1807,7 +1821,8 @@ export function updateBridges(ctx, dt, player) {
           const d0 = bricks[i0].active && !bricks[i0].falling ? bricks[i0].dipY : 0;
           const d1 = bricks[i1].active && !bricks[i1].falling ? bricks[i1].dipY : 0;
           const pinMask = Math.sin(u * Math.PI);
-          const dip = (d0 + (d1 - d0) * frac) * pinMask * weight;
+          const w = weights ? weights[vi] : weight;
+          const dip = (d0 + (d1 - d0) * frac) * pinMask * w;
           posAttr.setY(vi, baseY[vi] + dip);
         }
         posAttr.needsUpdate = true;
