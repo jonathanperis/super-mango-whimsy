@@ -104,6 +104,8 @@ export interface HudCallbacks {
   onResetBindings?: () => void;
   onBeginPadCapture?: () => void;
   onPollPadCapture?: () => number | null;
+  onToggleGpuPerf?: () => boolean;
+  getRendererBackendLabel?: () => string;
   suppressWelcome?: boolean;
   isShotMode?: boolean;
   minimalHud?: boolean;
@@ -262,6 +264,9 @@ export class HudUI {
   private _onResetBindings: (() => void) | null;
   private _onBeginPadCapture: (() => void) | null;
   private _onPollPadCapture: (() => number | null) | null;
+  private _onToggleGpuPerf: (() => boolean) | null;
+  private _getRendererBackendLabel: (() => string) | null;
+  private _backendBadgeEl: HTMLElement | null = null;
   private _touchMode: TouchMode = 'auto';
   private _reducedShake = false;
 
@@ -432,6 +437,8 @@ export class HudUI {
     this._onResetBindings = opts.onResetBindings || null;
     this._onBeginPadCapture = opts.onBeginPadCapture || null;
     this._onPollPadCapture = opts.onPollPadCapture || null;
+    this._onToggleGpuPerf = opts.onToggleGpuPerf || null;
+    this._getRendererBackendLabel = opts.getRendererBackendLabel || null;
     this._bindings = normalizeControlBindings(opts.initialBindings);
 
     this._welcomeDismissed = Boolean(opts.suppressWelcome);
@@ -1353,6 +1360,45 @@ export class HudUI {
     addToggle('bloom', 'Soft Bloom Glow', true);
     addToggle('timer', 'Show Speedrun Timer (T)', false);
     addToggle('reducedShake', 'Reduced Camera Shake', false);
+
+    // Graphics Backend readout & F3 GPU perf telemetry toggle
+    {
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'setting-label';
+      lbl.textContent = 'Renderer Backend';
+      const badge = document.createElement('span');
+      badge.className = 'setting-value';
+      badge.dataset.testid = 'settings-backend-badge';
+      badge.textContent = this._getRendererBackendLabel?.() ?? 'WebGL2 (Locked-60)';
+      this._backendBadgeEl = badge;
+      row.appendChild(lbl);
+      row.appendChild(badge);
+      settingsPanel.appendChild(row);
+    }
+    if (this._onToggleGpuPerf) {
+      const row = document.createElement('label');
+      row.className = 'setting-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'setting-label';
+      lbl.textContent = 'Show GPU Perf (F3)';
+      const inp = document.createElement('input');
+      inp.type = 'checkbox';
+      inp.className = 'setting-toggle';
+      inp.dataset.testid = 'settings-gpu-perf-toggle';
+      inp.addEventListener('change', () => {
+        this._clickSfx();
+        const visible = Boolean(this._onToggleGpuPerf?.());
+        inp.checked = visible;
+        if (this._backendBadgeEl && this._getRendererBackendLabel) {
+          this._backendBadgeEl.textContent = this._getRendererBackendLabel();
+        }
+      });
+      row.appendChild(lbl);
+      row.appendChild(inp);
+      settingsPanel.appendChild(row);
+    }
 
     // Touch Controls mode selector (Auto / Always / Off)
     {
@@ -2681,6 +2727,9 @@ export class HudUI {
     if (settings) {
       if (this._controls.quality && settings.quality) {
         (this._controls.quality as HTMLSelectElement).value = settings.quality as QualityTier;
+      }
+      if (this._backendBadgeEl && this._getRendererBackendLabel) {
+        this._backendBadgeEl.textContent = this._getRendererBackendLabel();
       }
       if (
         this._controls.lightingPreset &&

@@ -1273,6 +1273,13 @@ async function boot(): Promise<void> {
       else if ((channel as string) === 'ambience') audio.setAmbienceVolume?.(v);
     },
     onUiClick: () => audio.playUiClick?.(),
+    onToggleGpuPerf: () => gpuPerfOverlay.toggle(),
+    getRendererBackendLabel: () =>
+      getActiveRendererBackendInfo().kind === 'webgpu'
+        ? 'WebGPU (Dawn)'
+        : webgpuReady
+          ? 'WebGL2 (WebGPU Ready)'
+          : 'WebGL2 (Locked-60)',
     initialBindings: controlBindings,
     onBindingsChange: (nextBindings) => {
       controlBindings = cloneControlBindings(nextBindings);

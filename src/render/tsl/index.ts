@@ -32,3 +32,7 @@ export {
   type TslSsgiConfig,
   type TslSsgiHandle,
 } from './ssgiNode';
+export {
+  convertSceneMaterialsToTsl,
+  type SceneTslConversionReport,
+} from './sceneConverter';
