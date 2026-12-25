@@ -327,17 +327,17 @@ export function buildCastleLancetGlowProto(): ObsidianProtoPair {
   const ySpan = Math.max(0.001, bb.max.y - bb.min.y);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const cols = new Float32Array(pos.count * 3);
-  const cBot = new THREE.Color(0x4a5fb8);
-  const cMid = new THREE.Color(0xa66ee2);
-  const cTop = new THREE.Color(0x98e0ff);
-  const cRose = new THREE.Color(0xf092cc);
+  const cBot = new THREE.Color(0x526cc8);
+  const cMid = new THREE.Color(0xb47cee);
+  const cTop = new THREE.Color(0xb0ecff);
+  const cRose = new THREE.Color(0xf7a2d6);
   const tmp = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const t = Math.max(0, Math.min(1, (pos.getY(i) - bb.min.y) / ySpan));
     const cx = Math.abs(pos.getX(i)) / 0.96;
     if (t < 0.48) tmp.copy(cBot).lerp(cMid, t / 0.48);
     else tmp.copy(cMid).lerp(cTop, (t - 0.48) / 0.52);
-    tmp.lerp(cRose, (1.0 - cx) * Math.max(0, Math.sin(t * Math.PI)) * 0.34);
+    tmp.lerp(cRose, (1.0 - cx) * Math.max(0, Math.sin(t * Math.PI)) * 0.42);
     cols[i * 3] = tmp.r;
     cols[i * 3 + 1] = tmp.g;
     cols[i * 3 + 2] = tmp.b;
@@ -385,10 +385,11 @@ export function buildCastleTorchHaloProto(): {
       cv.height = sz;
       const ctx = cv.getContext('2d')!;
       const g = ctx.createRadialGradient(sz * 0.5, sz * 0.5, 2, sz * 0.5, sz * 0.5, sz * 0.5);
-      g.addColorStop(0.0, 'rgba(255, 224, 140, 0.88)');
-      g.addColorStop(0.32, 'rgba(255, 142, 48, 0.48)');
-      g.addColorStop(0.68, 'rgba(220, 74, 24, 0.14)');
-      g.addColorStop(1.0, 'rgba(180, 40, 12, 0.0)');
+      g.addColorStop(0.0, 'rgba(255, 240, 178, 0.94)');
+      g.addColorStop(0.18, 'rgba(255, 188, 86, 0.68)');
+      g.addColorStop(0.48, 'rgba(246, 114, 34, 0.30)');
+      g.addColorStop(0.78, 'rgba(204, 58, 18, 0.09)');
+      g.addColorStop(1.0, 'rgba(170, 34, 10, 0.0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, sz, sz);
       const tex = new THREE.CanvasTexture(cv);

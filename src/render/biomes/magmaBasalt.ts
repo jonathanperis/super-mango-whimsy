@@ -161,7 +161,7 @@ export function buildVolcanicCalderaPeakProto(
   ];
   for (let i = 0; i < plumeStops.length; i++) {
     const [px, py, pz, r, botHex, topHex] = plumeStops[i];
-    const p = new THREE.SphereGeometry(r, 9, 6);
+    const p = new THREE.SphereGeometry(r, 12, 8);
     const pp = p.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pp.count; k++) {
       const vx = pp.getX(k);
@@ -185,10 +185,10 @@ export function buildVolcanicCalderaPeakProto(
     wrap: 0.56,
     shadowTint: '#6B3424',
     shadowTintStrength: 0.24,
-    rimColor: '#FFBA75',
-    rimStrength: 0.36,
-    bottomBounceColor: '#FF6B14',
-    bottomBounceStrength: 0.12,
+    rimColor: '#FFD088',
+    rimStrength: 0.44,
+    bottomBounceColor: '#FF7B1C',
+    bottomBounceStrength: 0.24,
     envFill: 0.28,
   });
   return { geometry, material };
@@ -209,7 +209,7 @@ export function buildVolcanicBasaltRidgeProto(
   ];
   for (let i = 0; i < specs.length; i++) {
     const [cx, cy, cz, rx, ry, rz] = specs[i];
-    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    const g = new THREE.SphereGeometry(1.0, 14, 10);
     const gp = g.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < gp.count; k++) {
       let x = gp.getX(k);
@@ -826,7 +826,7 @@ export function buildVolcanicBoulderProto(
   ];
   for (let i = 0; i < specs.length; i++) {
     const [cx, cy, cz, rx, ry, rz] = specs[i];
-    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    const g = new THREE.SphereGeometry(1.0, 12, 9);
     const gp = g.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < gp.count; k++) {
       let x = gp.getX(k);
@@ -877,7 +877,7 @@ export function buildVolcanicCliffOutcropProto(
   ];
   for (let i = 0; i < chunks.length; i++) {
     const [cx, cy, cz, rx, ry, rz, rotZ, rotX] = chunks[i];
-    const g = new THREE.DodecahedronGeometry(1.0, 1);
+    const g = new THREE.SphereGeometry(1.0, 12, 9);
     const gp = g.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < gp.count; k++) {
       let x = gp.getX(k);

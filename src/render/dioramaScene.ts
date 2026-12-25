@@ -1840,6 +1840,19 @@ export function applyStylizedClayShading<T extends THREE.Material>(
             '    vec3 cDewCol = mix( cDewDay, vec3( 0.30, 0.96, 0.98 ), uWonderMode );',
             '    outgoingLight += cDewCol * cVelvet * ( 0.11 + 0.07 * cRimSun ) * mix( 0.55, 1.0, cLitGate ) * uClayVelvetSheen;',
             '  }',
+            '  if ( uClayMode > 2.5 && uInteractionBiomeKind > 0.5 && uInteractionBiomeKind < 1.5 && vClayWorldNormal.y > 0.6 ) {',
+            '    vec2 cSnowCell = floor( vClayWorldPos.xz * 26.0 );',
+            '    float cSnowRnd = fract( sin( dot( cSnowCell, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );',
+            '    float cSnowPhase = fract( cSnowRnd * 17.3 + dot( cV.xy, vec2( 3.7, 5.1 ) ) + vClayWorldPos.x * 0.65 );',
+            '    float cGlint = smoothstep( 0.91, 0.99, cSnowPhase ) * step( 0.80, cSnowRnd );',
+            '    outgoingLight += vec3( 0.88, 0.97, 1.0 ) * ( cGlint * 0.42 * mix( 0.45, 1.0, cLitGate ) );',
+            '  }',
+            '  if ( uClayMode > 2.5 && uInteractionBiomeKind > 2.5 && uInteractionBiomeKind < 3.5 ) {',
+            '    float cPearlBand = smoothstep( 0.15, 0.85, cNdotUp );',
+            '    float cPearlPhase = 0.5 + 0.5 * sin( dot( cN, cV ) * 4.5 + vClayWorldPos.x * 0.9 + vClayWorldPos.z * 0.7 );',
+            '    vec3 cPearlCol = mix( vec3( 0.82, 0.64, 1.0 ), vec3( 0.58, 0.94, 1.0 ), cPearlPhase );',
+            '    outgoingLight += cPearlCol * ( cFresnel * cPearlBand * 0.22 );',
+            '  }',
             '  if ( uClayCharlieSheen > 0.001 && uCraftQualityLevel >= 0.5 ) {',
             '    float cAlphaS = clamp( uClayCharlieRoughness, 0.15, 1.0 );',
             '    float cInvA = 1.0 / cAlphaS;',
@@ -2961,9 +2974,9 @@ function createSkyDome(
           vec3 skyTarget = mix(ceruleanBot, ceruleanTop, smoothstep(-0.24, 0.03, h));
           col = mix(col, skyTarget, uSunDiskStrength * 0.94 * (1.0 - uWonderMix * 0.94));
           float sunDiskDot = max(dot(d, normalize(vec3(0.0, -0.145, -1.0))), 0.0);
-          float diskCore = smoothstep(0.985, 0.9885, sunDiskDot);
-          float diskCorona = pow(sunDiskDot, 52.0) * 0.54 + pow(sunDiskDot, 20.0) * 0.14;
-          float haloRing = exp(-pow((sunDiskDot - 0.962) * 58.0, 2.0)) * 0.24;
+          float diskCore = smoothstep(0.980, 0.992, sunDiskDot) * 0.86;
+          float diskCorona = pow(sunDiskDot, 38.0) * 0.48 + pow(sunDiskDot, 14.0) * 0.20 + pow(sunDiskDot, 5.0) * 0.08;
+          float haloRing = exp(-pow((sunDiskDot - 0.956) * 42.0, 2.0)) * 0.16;
           vec3 coronaCol = vec3(1.0, 0.988, 0.86);
           vec3 diskCol = vec3(1.0, 0.999, 0.94);
           col = mix(col, coronaCol, clamp((diskCorona + haloRing) * uSunDiskStrength * (1.0 - uWonderMix * 0.92), 0.0, 0.74));

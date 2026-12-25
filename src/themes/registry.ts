@@ -778,7 +778,7 @@ const BIOME_WORLD_BASE_MODELS: Record<BiomeId, readonly string[]> = {
     'lilypad',
   ],
   magma_basalt: ['pebble', 'signpost'],
-  cloudspire_skyway: ['flower_cluster', 'pebble', 'signpost'],
+  cloudspire_skyway: ['flower_cluster', 'grass_tuft', 'meadow_bush', 'pebble', 'signpost'],
   obsidian_keep: ['pebble'],
   frostbite_glacier: ['pebble'],
   starlight_whimsy: ['pebble'],

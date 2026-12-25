@@ -160,8 +160,8 @@ export function buildGlacierPeakProto(_textures: GlacierTextureSet): GlacierProt
       cols[i * 3 + 2] = tmp.b;
     }
     cone.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    cone.computeVertexNormals();
     const nonIdx = cone.toNonIndexed();
-    nonIdx.computeVertexNormals();
     cone.dispose();
     parts.push(nonIdx);
   };

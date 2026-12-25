@@ -344,7 +344,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       vec3 goldBand = vec3(1.0, 0.88, 0.40);
       nebBase = mix(nebBase, magentaBand, smoothstep(0.22, 0.80, swirlA) * 0.68);
       nebBase = mix(nebBase, cyanBand, smoothstep(0.28, 0.86, swirlB) * 0.62);
-      nebBase = mix(nebBase, goldBand, goldThread * 0.86);
+      nebBase = mix(nebBase, goldBand, goldThread * 0.94);
       // Twinkling falling starlight specks
       vec2 spCell = floor(vec2(vWorldPos.x * 7.8, fall * 5.2));
       vec2 spFrac = fract(vec2(vWorldPos.x * 7.8, fall * 5.2)) - 0.5;
@@ -355,7 +355,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       float lipGold = max(isFrontFace * (1.0 - smoothstep(0.0, 0.22, distTop)), (1.0 - smoothstep(0.0, 0.14, distEdgeX)) * isTopFace);
       float edgeGlow = (1.0 - smoothstep(0.0, 0.14, distEdgeX)) * 0.68;
       nebBase = mix(nebBase, uFoamColor, clamp(max(lipGold * 0.72, edgeGlow * silk), 0.0, 0.92));
-      nebBase += (magentaBand * 0.22 + cyanBand * 0.22 + goldBand * goldThread * 0.20) * uEmissiveStrength;
+      nebBase += (magentaBand * 0.22 + cyanBand * 0.22 + goldBand * goldThread * 0.34) * uEmissiveStrength;
       float nEdge = smoothstep(0.002, 0.040, distEdgeX);
       float nBack = mix(1.0, smoothstep(0.002, 0.050, halfD + vLocalPos.z), isTopFace);
       float nAlpha = 0.95 * min(nEdge, nBack);
@@ -998,7 +998,7 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       vec3 seaBase = mix(vec3(0.06, 0.05, 0.24), vec3(0.22, 0.11, 0.46), silkWave);
       seaBase = mix(seaBase, vec3(0.72, 0.24, 0.72), smoothstep(0.38, 0.92, ribbonA) * 0.44);
       seaBase = mix(seaBase, vec3(0.20, 0.74, 0.92), smoothstep(0.46, 0.94, ribbonB) * 0.34);
-      seaBase = mix(seaBase, vec3(1.0, 0.82, 0.44), goldRiver * 0.40);
+      seaBase = mix(seaBase, vec3(1.0, 0.86, 0.48), goldRiver * 0.54);
       // Two scales of twinkling golden-white & cyan stars across the whole celestial sea
       vec2 sCell1 = floor(vec2((wx - t * 0.14) * 1.9, wz * 1.9));
       vec2 sFrac1 = fract(vec2((wx - t * 0.14) * 1.9, wz * 1.9)) - 0.5;
@@ -1017,8 +1017,8 @@ const VALLEY_RIVER_FRAGMENT_SHADER = /* glsl */ `
       vec3 nebCol = mix(uRiverDeep, vec3(0.28, 0.13, 0.52), smoothstep(0.08, 0.72, depthR));
       nebCol = mix(nebCol, vec3(0.92, 0.30, 0.84), smoothstep(0.30, 0.86, ribbonA) * 0.62);
       nebCol = mix(nebCol, uRiverShallow, smoothstep(0.34, 0.88, ribbonB) * 0.56);
-      nebCol = mix(nebCol, vec3(1.0, 0.86, 0.44), goldRiver * 0.84);
-      nebCol += (vec3(0.78, 0.30, 0.88) * 0.16 + uRiverShallow * 0.16) * uEmissiveStrength;
+      nebCol = mix(nebCol, vec3(1.0, 0.88, 0.48), goldRiver * 0.92);
+      nebCol += (vec3(0.78, 0.30, 0.88) * 0.16 + uRiverShallow * 0.16 + vec3(1.0, 0.90, 0.50) * goldRiver * 0.16) * uEmissiveStrength;
       nebCol += uFoamColor * sDot1 * 0.88;
 
       vec3 outN = mix(seaBase, nebCol, waterMask * 0.88);

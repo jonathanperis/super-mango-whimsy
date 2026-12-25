@@ -103,7 +103,7 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
   ];
   for (let i = 0; i < puffs.length; i++) {
     const [px, py, pz, rx, ry, rz] = puffs[i];
-    const g = new THREE.SphereGeometry(1, 9, 6);
+    const g = new THREE.SphereGeometry(1, 10, 7);
     g.scale(rx, ry, rz);
     g.translate(px, py, pz);
     parts.push(paintVertexGradient(g, 0xc4e0f4, 0xffffff));
@@ -114,11 +114,11 @@ export function buildSkyCloudBankProto(textures: CloudspireTextureSet): Cloudspi
     map: textures.cloudTurfAlbedo || null,
     normalMap: null,
     normalScale: 0,
-    wrap: 0.72,
-    shadowTint: '#8EBFE6',
-    rimColor: '#FFFDF4',
+    wrap: 0.78,
+    shadowTint: '#94C4EA',
+    rimColor: '#FFFDF6',
     bottomBounceColor: '#9CD2F6',
-    envFill: 0.44,
+    envFill: 0.52,
   });
   return { geometry, material };
 }
@@ -568,7 +568,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
     const u = puffCount === 1 ? 0 : i / (puffCount - 1) - 0.5;
     const px = u * (w3 - 0.34) + Math.sin(i * 2.7) * 0.05;
     const rad = 0.34 + 0.065 * Math.sin(i * 2.1 + 0.6);
-    const g = new THREE.SphereGeometry(rad, 9, 7);
+    const g = new THREE.SphereGeometry(rad, 12, 9);
     g.scale(1.24, 0.62, 1.38);
     g.translate(px, topY - 0.17 + (i % 2 === 0 ? 0.015 : -0.012), (i % 2 === 0 ? 1 : -1) * 0.06);
     parts.push(paintVertexGradient(g, 0xc4def8, 0xfffef4));
@@ -579,7 +579,7 @@ export function buildSkyCloudPlatformGeo(w3: number, h3: number): THREE.BufferGe
   for (let i = 0; i < underCount; i++) {
     const u = underCount === 1 ? 0 : i / (underCount - 1) - 0.5;
     const px = u * Math.max(0.2, w3 - 0.68);
-    const g = new THREE.SphereGeometry(0.37, 9, 7);
+    const g = new THREE.SphereGeometry(0.37, 12, 9);
     g.scale(1.36, 0.60, 1.08);
     g.translate(px, topY - 0.32, 0);
     parts.push(paintVertexGradient(g, 0xb4d4f2, 0xfdfcf2));
@@ -610,7 +610,7 @@ export function buildSkyCloudDeckGeo(
     const pz = zCenter + (hashU(411, i, 2) - 0.5) * 0.72;
     const py = topY - 0.19 + (hashU(411, i, 3) - 0.5) * 0.05;
     const r = 0.34 + hashU(411, i, 4) * 0.14;
-    const puff = new THREE.SphereGeometry(r, 9, 7);
+    const puff = new THREE.SphereGeometry(r, 12, 9);
     puff.scale(1.22, 0.62, 1.15);
     puff.translate(px, py, pz);
     parts.push(paintVertexGradient(puff, 0xa8c8ea, 0xfffdf2));
@@ -621,13 +621,13 @@ export function buildSkyCloudDeckGeo(
     const u = j / Math.max(1, Math.round(w * 1.6) - 1) - 0.5;
     const px = cx + u * Math.max(0.25, w - 0.30);
     const r = 0.30 + hashU(417, j, 1) * 0.11;
-    const lobe = new THREE.SphereGeometry(r, 9, 7);
+    const lobe = new THREE.SphereGeometry(r, 12, 9);
     lobe.scale(1.18, 0.64, 1.05);
     lobe.translate(px, topY - 0.30, zCenter + 0.34 + (hashU(417, j, 2) - 0.5) * 0.12);
     parts.push(paintVertexGradient(lobe, 0xa8cde8, 0xf2f8fe));
     lobe.dispose();
   }
-  const under = new THREE.SphereGeometry(0.46, 9, 7);
+  const under = new THREE.SphereGeometry(0.46, 12, 9);
   under.scale(Math.max(0.95, w * 0.82), 0.56, 1.18);
   under.translate(cx, topY - 0.48, zCenter);
   parts.push(paintVertexGradient(under, 0x9ec6e6, 0xe8f4fc));
@@ -640,7 +640,7 @@ export function buildSkyCloudDeckGeo(
       const t = s / Math.max(1, steps - 1);
       const py = topY - 0.60 - t * (spanY - 0.22);
       const rad = 0.54 * (1.0 - t * 0.32);
-      const lobe = new THREE.SphereGeometry(rad, 9, 6);
+      const lobe = new THREE.SphereGeometry(rad, 12, 8);
       lobe.scale(1.18, 0.72, 1.06);
       lobe.translate(cx + Math.sin(s * 1.9) * 0.09, py, zCenter);
       parts.push(paintVertexGradient(lobe, 0x9ac4e4, 0xf0f8fe));
