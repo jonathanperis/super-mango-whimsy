@@ -559,6 +559,70 @@ export const FLAME_APEX_Y = 60;
 export const FLAME_FLIP_DURATION = 0.12;
 export const FLAME_WAIT_DURATION = 1.5;
 
+function _appendInstancedSpikeTiles(
+  ctx: any,
+  group: THREE.Group,
+  count: number,
+  xStartPx: number,
+  yPx: number,
+  stepPx: number,
+  clayEnhance: boolean,
+  namePrefix: string,
+): void {
+  const { node: proto, isFallback } = ctx._instantiateAsset('spike', () => makeFallbackSpike());
+  if (clayEnhance) {
+    convertHierarchyToClay(proto, { ...CLAY_PRESET_HAZARD, specStrength: 0.44 });
+  }
+  proto.updateMatrixWorld(true);
+  const subs: Array<{
+    geometry: THREE.BufferGeometry;
+    material: THREE.Material | THREE.Material[];
+    localMat: THREE.Matrix4;
+    castShadow: boolean;
+    receiveShadow: boolean;
+  }> = [];
+  proto.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry || !obj.material) return;
+    const idxCount = obj.geometry.index ? obj.geometry.index.count : obj.geometry.attributes.position?.count ?? 0;
+    subs.push({
+      geometry: obj.geometry,
+      material: obj.material,
+      localMat: obj.matrixWorld.clone(),
+      // Tiny base rim/collar sub-meshes (<=500 indices) add redundant CSM shadow draws with zero visible shadow silhouette
+      castShadow: idxCount > 500,
+      receiveShadow: obj.receiveShadow !== false,
+    });
+    if (isFallback) _trackHazardDisposable(ctx, obj.geometry);
+    if (clayEnhance || isFallback) {
+      const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of ms) _trackHazardDisposable(ctx, m);
+    }
+  });
+  const tileMat = new THREE.Matrix4();
+  const instMat = new THREE.Matrix4();
+  for (let s = 0; s < subs.length; s++) {
+    const sub = subs[s];
+    const inst = new THREE.InstancedMesh(sub.geometry, sub.material, count);
+    inst.name = `${namePrefix}_${s}`;
+    inst.castShadow = sub.castShadow;
+    inst.receiveShadow = sub.receiveShadow;
+    for (let t = 0; t < count; t++) {
+      tileMat.makeTranslation(
+        (xStartPx + (t + 0.5) * stepPx) / TILE_SIZE,
+        (GAME_H - yPx) / TILE_SIZE,
+        ACTOR_Z,
+      );
+      instMat.multiplyMatrices(tileMat, sub.localMat);
+      inst.setMatrixAt(t, instMat);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    if (inst.boundingSphere) inst.boundingSphere.radius += 0.35;
+    group.add(inst);
+    _trackHazardDisposable(ctx, inst);
+  }
+}
+
 export function spawnSpikeRows(ctx, rowsRaw) {
   if (!Array.isArray(rowsRaw) || rowsRaw.length === 0) return;
   const spikeBedMat = new THREE.MeshLambertMaterial({
@@ -594,11 +658,16 @@ export function spawnSpikeRows(ctx, rowsRaw) {
     bedMesh.receiveShadow = true;
     rowGroup.add(bedMesh);
 
-    for (let t = 0; t < rcount; t++) {
-      const { node } = ctx._instantiateAsset('spike', () => makeFallbackSpike());
-      node.position.copy(to3D(rx + (t + 0.5) * SPIKE_TILE_W, FLOOR_Y, ACTOR_Z));
-      rowGroup.add(node);
-    }
+    _appendInstancedSpikeTiles(
+      ctx,
+      rowGroup,
+      rcount,
+      rx,
+      FLOOR_Y,
+      SPIKE_TILE_W,
+      false,
+      `Inst_SpikeRow_${ctx._spikeRows.length}`,
+    );
     ctx._spikeRows.push({
       uid: rItem.uid,
       parentUid: rItem.parentUid,
@@ -742,18 +811,16 @@ export function spawnSpikePlatforms(ctx, spsRaw) {
     if (chainInst.boundingSphere) chainInst.boundingSphere.radius += 0.5;
     spGroup.add(chainInst);
 
-    for (let t = 0; t < tc; t++) {
-      const { node } = ctx._instantiateAsset('spike', () => makeFallbackSpike());
-      convertHierarchyToClay(node, { ...CLAY_PRESET_HAZARD, specStrength: 0.44 });
-      node.traverse((obj: any) => {
-        if (obj.isMesh && obj.material) {
-          const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of ms) _trackHazardDisposable(ctx, m);
-        }
-      });
-      node.position.copy(to3D(sx + (t + 0.5) * SPIKE_PLAT_PIECE_W, sy, ACTOR_Z));
-      spGroup.add(node);
-    }
+    _appendInstancedSpikeTiles(
+      ctx,
+      spGroup,
+      tc,
+      sx,
+      sy,
+      SPIKE_PLAT_PIECE_W,
+      true,
+      `Inst_SpikePlat_${ctx._spikePlatforms.length}`,
+    );
 
     ctx._spikePlatforms.push({ x: sx, y: sy, w: sw, active: true, node: spGroup });
   }

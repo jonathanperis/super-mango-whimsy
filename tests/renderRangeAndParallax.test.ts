@@ -164,13 +164,13 @@ describe('Frustum-aware render range & camera cull bounds', () => {
     expect((entities as any)._bouncepads[3].node.visible).toBe(true); // +17m
     expect((entities as any)._lastStar.node.visible).toBe(false);
 
-    // SpikePlatform InstancedMesh rivets & chains must have valid boundingSphere near the platform center
+    // SpikePlatform InstancedMesh rivets, chains & spikes must have valid boundingSphere near the platform center
     const spGroup: THREE.Group = (entities as any)._spikePlatforms[0].node;
     const instMeshes: THREE.InstancedMesh[] = [];
     spGroup.traverse((obj: any) => {
       if (obj?.isInstancedMesh) instMeshes.push(obj);
     });
-    expect(instMeshes.length).toBe(2);
+    expect(instMeshes.length).toBe(3);
     for (const inst of instMeshes) {
       expect(inst.boundingSphere).not.toBeNull();
       expect(inst.boundingSphere!.center.x).toBeGreaterThan(15.0);
