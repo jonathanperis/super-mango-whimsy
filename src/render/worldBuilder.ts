@@ -6427,17 +6427,38 @@ function buildWetRiverStoneFoundation(
   // Portrait-only lower gorge mist & calm river-reflection apron below Y = -2.40m (replaces 42% cobblestone!)
   const gorgeSpanW = worldW3d + 28.0;
   const gorgeCenterX = worldW3d * 0.5;
+  const biomeId = phaseProfile?.biomeId;
+  const subPalette =
+    biomeId === 'obsidian_keep'
+      ? { basin: '#121428', shadow: '#0C0E1E', rim: '#282C4C', near: '#241B38', far: '#121024', nearOp: 0.36, farOp: 0.56 }
+      : biomeId === 'magma_basalt'
+        ? { basin: '#2A1412', shadow: '#1A0A0A', rim: '#8C3818', near: '#9C3B16', far: '#481810', nearOp: 0.44, farOp: 0.58 }
+        : biomeId === 'frostbite_glacier'
+          ? { basin: '#1C567A', shadow: '#286894', rim: '#A8E8FF', near: '#B0E6FA', far: '#6EAED2', nearOp: 0.46, farOp: 0.58 }
+          : biomeId === 'starlight_whimsy'
+            ? { basin: '#161238', shadow: '#100C2C', rim: '#6652A8', near: '#44327E', far: '#1C1646', nearOp: 0.44, farOp: 0.60 }
+            : biomeId === 'cloudspire_skyway'
+              ? { basin: '#C4DCF4', shadow: '#9ABCE0', rim: '#FFFFFF', near: '#EAF5FF', far: '#D2E8FF', nearOp: 0.52, farOp: 0.64 }
+              : {
+                  basin: phaseProfile?.phaseCode === '1-4' ? '#2A335C' : '#3E7E98',
+                  shadow: phaseProfile?.mistFar ?? '#709EC4',
+                  rim: phaseProfile?.mistNear ?? '#BCE8FA',
+                  near: phaseProfile?.mistNear ?? '#C8ECFF',
+                  far: phaseProfile?.mistFar ?? '#A8DAF8',
+                  nearOp: 0.52,
+                  farOp: 0.64,
+                };
   const gorgeBasinGeo = new THREE.PlaneGeometry(gorgeSpanW, 8.2);
   ensureWhiteVertexColors(gorgeBasinGeo);
   const gorgeBasinMat = createBackdropClayMaterial({
     mode: 'mountain',
-    color: phaseProfile?.phaseCode === '1-4' ? '#2A335C' : '#3E7E98',
+    color: subPalette.basin,
     map: null,
     normalMap: null,
     wrap: 0.45,
-    shadowTint: phaseProfile?.mistFar ?? '#709EC4',
+    shadowTint: subPalette.shadow,
     shadowTintStrength: 0.35,
-    rimColor: phaseProfile?.mistNear ?? '#BCE8FA',
+    rimColor: subPalette.rim,
     rimStrength: 0.14,
     envFill: 0.35,
   });
@@ -6459,8 +6480,8 @@ function buildWetRiverStoneFoundation(
     centerX: gorgeCenterX,
     centerY: -2.65,
     z: 0.55,
-    colorHex: phaseProfile?.mistNear ?? '#C8ECFF',
-    opacity: 0.52,
+    colorHex: subPalette.near,
+    opacity: subPalette.nearOp,
     driftSpeed: 0.11,
     tier: 'near',
   });
@@ -6470,8 +6491,8 @@ function buildWetRiverStoneFoundation(
     centerX: gorgeCenterX,
     centerY: -4.85,
     z: 0.15,
-    colorHex: phaseProfile?.mistFar ?? '#A8DAF8',
-    opacity: 0.64,
+    colorHex: subPalette.far,
+    opacity: subPalette.farOp,
     driftSpeed: 0.08,
     tier: 'far',
   });

@@ -3,32 +3,14 @@
  * for Super Mango Whimsy Studio.
  */
 import {
-  BRIDGE_TILE_W,
-  FLOAT_PLATFORM_PIECE_W,
-  FLOOR_GAP_W,
-  FLOOR_Y,
-  GAME_H,
-  GAME_W,
-  LADDER_H,
-  LADDER_STEP,
-  RAIL_TILE_H,
-  RAIL_TILE_W,
-  ROPE_H,
-  ROPE_STEP,
-  SPIKE_TILE_H,
-  SPIKE_TILE_W,
-  TILE_SIZE,
-  VINE_H,
-  VINE_STEP,
-  axeTrapY,
-  circularSawY,
-  effectiveSpawn,
-  fishSwimY,
-  platformTopY,
-  screenCount,
-  worldWidthPx,
+  BRIDGE_TILE_W, FLOAT_PLATFORM_PIECE_W, FLOOR_GAP_W, FLOOR_Y, GAME_H, GAME_W,
+  LADDER_H, LADDER_STEP, RAIL_TILE_H, RAIL_TILE_W, ROPE_H, ROPE_STEP,
+  SPIKE_TILE_H, SPIKE_TILE_W, TILE_SIZE, VINE_H, VINE_STEP,
+  axeTrapY, circularSawY, effectiveSpawn, fishSwimY, platformTopY, screenCount, worldWidthPx,
 } from '../level/coordinates';
-import { getBiomeTheme, resolveLevelBiomeId } from '../themes/registry';
+import { getBiomeTheme, resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
+import { get2DBiomeVisualStyle } from './canvas/biomeStyle';
+export { get2DBiomeVisualStyle, type BlueprintBiomeVisualStyle } from './canvas/biomeStyle';
 import type {
   AxeTrapData,
   BirdData,
@@ -2218,6 +2200,7 @@ export class BlueprintCanvas {
     isThumbnail: boolean,
   ): void {
     const gaps = mergeFloorGaps(level.floor_gaps, worldW);
+    const visual = get2DBiomeVisualStyle(resolveLevelBiomeId(level), resolveLevelFluidKind(level));
 
     // Build solid intervals between gaps
     const solids: Array<{ x0: number; x1: number }> = [];
@@ -2232,7 +2215,7 @@ export class BlueprintCanvas {
       solids.push({ x0: cursor, x1: worldW });
     }
 
-    // Draw solid sculpted clay strata ground segments
+    // Draw solid biome-themed floor segments
     const floorH = GAME_H - FLOOR_Y;
     for (const seg of solids) {
       if (seg.x1 < viewLeft - 16 || seg.x0 > viewRight + 16) continue;
@@ -2242,21 +2225,21 @@ export class BlueprintCanvas {
       if (w <= 0) continue;
 
       const clayGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H);
-      clayGrad.addColorStop(0, '#B8663B');
-      clayGrad.addColorStop(0.45, '#964B26');
-      clayGrad.addColorStop(1, '#683016');
+      clayGrad.addColorStop(0, visual.bodyStops[0]);
+      clayGrad.addColorStop(0.45, visual.bodyStops[1]);
+      clayGrad.addColorStop(1, visual.bodyStops[2]);
       ctx.fillStyle = clayGrad;
       ctx.fillRect(seg.x0, FLOOR_Y, w, floorH);
 
       // Subtle strata wave band & pebbles
-      ctx.fillStyle = 'rgba(255, 200, 145, 0.12)';
+      ctx.fillStyle = visual.seamStroke;
       ctx.fillRect(seg.x0, FLOOR_Y + 18, w, 6);
-      ctx.fillStyle = 'rgba(40, 14, 4, 0.22)';
+      ctx.fillStyle = 'rgba(20, 12, 18, 0.20)';
       ctx.fillRect(seg.x0, FLOOR_Y + 32, w, 5);
 
       const pebbleStart = Math.max(seg.x0 + 12, sx0);
       const pebbleEnd = Math.min(seg.x1 - 12, sx1);
-      ctx.fillStyle = 'rgba(220, 150, 96, 0.25)';
+      ctx.fillStyle = visual.pebbleFill;
       for (let px = Math.ceil(pebbleStart / 36) * 36; px <= pebbleEnd; px += 36) {
         const py = FLOOR_Y + 20 + ((px * 13) % 16);
         ctx.beginPath();
@@ -2264,31 +2247,31 @@ export class BlueprintCanvas {
         ctx.fill();
       }
 
-      // Lush beveled green grass turf cap
-      ctx.fillStyle = '#48AC38';
+      // Biome-themed beveled top cap
+      ctx.fillStyle = visual.capFill;
       ctx.fillRect(seg.x0, FLOOR_Y, w, 8);
-      ctx.fillStyle = '#7CE65C';
+      ctx.fillStyle = visual.capHi;
       ctx.fillRect(seg.x0, FLOOR_Y, w, 3);
-      ctx.fillStyle = '#256B1C';
+      ctx.fillStyle = visual.capEdge;
       ctx.fillRect(seg.x0, FLOOR_Y + 7.5, w, 1.5);
     }
 
-    // Draw animated waterfall columns at every floor_gaps range
+    // Draw animated fluid columns at every floor_gaps range
     for (let i = 0; i < gaps.length; i++) {
       const g = gaps[i];
       if (g.x1 < viewLeft - 24 || g.x0 > viewRight + 24) continue;
       const gw = g.x1 - g.x0;
       const wfGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H + 14);
-      wfGrad.addColorStop(0, '#5BE7FF');
-      wfGrad.addColorStop(0.25, '#25B6F2');
-      wfGrad.addColorStop(0.85, '#1270C4');
-      wfGrad.addColorStop(1, 'rgba(18, 112, 196, 0.12)');
+      wfGrad.addColorStop(0, visual.fluidStops[0]);
+      wfGrad.addColorStop(0.25, visual.fluidStops[1]);
+      wfGrad.addColorStop(0.85, visual.fluidStops[2]);
+      wfGrad.addColorStop(1, visual.fluidStops[3]);
       ctx.fillStyle = wfGrad;
       ctx.fillRect(g.x0, FLOOR_Y, gw, floorH + 14);
 
-      // Animated falling water streaks
+      // Animated falling fluid streaks
       const scroll = (simT * 84) % 24;
-      ctx.strokeStyle = 'rgba(228, 252, 255, 0.62)';
+      ctx.strokeStyle = visual.streakStroke;
       ctx.lineWidth = 1.6;
       for (let sx = g.x0 + 6; sx <= g.x1 - 5; sx += 9) {
         for (let sy = FLOOR_Y + scroll; sy < GAME_H + 8; sy += 24) {
@@ -2299,8 +2282,8 @@ export class BlueprintCanvas {
         }
       }
 
-      // Frothy foam crest at top lip
-      ctx.fillStyle = '#E6FCFF';
+      // Frothy foam/ember crest at top lip
+      ctx.fillStyle = visual.crestFill;
       ctx.beginPath();
       ctx.ellipse(g.x0 + gw * 0.25, FLOOR_Y + 2, 6, 3, 0, 0, Math.PI * 2);
       ctx.ellipse(g.x0 + gw * 0.55, FLOOR_Y + 1.5, 7, 3.2, 0, 0, Math.PI * 2);
@@ -2308,9 +2291,9 @@ export class BlueprintCanvas {
       ctx.fill();
 
       if (!isThumbnail && this.store.layerVisible.terrain) {
-        ctx.fillStyle = 'rgba(10, 26, 48, 0.72)';
+        ctx.fillStyle = visual.badgeBg;
         ctx.fillRect(g.x0 + 3, GAME_H - 14, gw - 6, 11);
-        ctx.fillStyle = '#7CEEFF';
+        ctx.fillStyle = visual.badgeText;
         ctx.font = '700 7.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -2562,17 +2545,18 @@ export class BlueprintCanvas {
       return;
     }
 
-    // Solid foreground terracotta terrace + vibrant grass turf cap
+    // Solid foreground biome-themed terrace + top cap (respects per-platform material override)
+    const pv = get2DBiomeVisualStyle(resolveLevelBiomeId(this.store.level), resolveLevelFluidKind(this.store.level), p.material);
     drawRoundedRectPath(ctx, x, topY, w, h, 5);
     const grad = ctx.createLinearGradient(x, topY, x, topY + h);
-    grad.addColorStop(0, '#D47F4B');
-    grad.addColorStop(0.6, '#AF5B2D');
-    grad.addColorStop(1, '#853D1B');
+    grad.addColorStop(0, pv.bodyStops[0]);
+    grad.addColorStop(0.6, pv.bodyStops[1]);
+    grad.addColorStop(1, pv.bodyStops[2]);
     ctx.fillStyle = grad;
     ctx.fill();
 
     // Subtle 48px vertical block seams & clay highlight
-    ctx.strokeStyle = 'rgba(90, 38, 12, 0.25)';
+    ctx.strokeStyle = pv.seamStroke;
     ctx.lineWidth = 1;
     for (let tx = x + TILE_SIZE; tx < x + w - 4; tx += TILE_SIZE) {
       ctx.beginPath();
@@ -2581,18 +2565,18 @@ export class BlueprintCanvas {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = '#5E2C12';
+    ctx.strokeStyle = pv.borderStroke;
     ctx.lineWidth = 1.8;
     drawRoundedRectPath(ctx, x, topY, w, h, 5);
     ctx.stroke();
 
-    // Lush grass turf top with scalloped overhangs
+    // Biome-themed top cap with scalloped highlight
     drawRoundedRectPath(ctx, x - 1, topY - 1, w + 2, 9, 4);
-    ctx.fillStyle = '#58C446';
+    ctx.fillStyle = pv.capFill;
     ctx.fill();
-    ctx.fillStyle = '#89F06A';
+    ctx.fillStyle = pv.capHi;
     ctx.fillRect(x + 2, topY, w - 4, 2.5);
-    ctx.strokeStyle = '#256B1C';
+    ctx.strokeStyle = pv.capEdge;
     ctx.lineWidth = 1.4;
     ctx.stroke();
   }

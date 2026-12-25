@@ -1387,7 +1387,9 @@ export class PropertyInspector {
             ? 'Molten Lava'
             : fk === 'cloud_sea'
               ? 'Cumulus Cloud Sea'
-              : 'Glacier Ice Chasm';
+              : fk === 'starlight_nebula'
+                ? 'Starlight Nebula'
+                : 'Glacier Ice Chasm';
       fluidSelect.appendChild(opt);
     }
     fluidSelect.addEventListener('change', () => {
