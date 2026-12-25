@@ -858,7 +858,10 @@ async function boot(): Promise<void> {
   function setPaused(wantPaused?: boolean, tab: DrawerTabId = 'pause'): void {
     if (shotMode || disposed) return;
     const next = typeof wantPaused === 'boolean' ? wantPaused : !state.paused;
-    if (state.paused === next && (!next || hud.isDrawerOpen())) return;
+    if (state.paused === next && (!next || hud.isDrawerOpen())) {
+      if (next && hud.isDrawerOpen()) hud.openDrawer(tab);
+      return;
+    }
     state.paused = next;
     needsPausedRender = true;
     audio.setPaused(state.paused);
