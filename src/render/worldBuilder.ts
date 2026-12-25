@@ -4502,6 +4502,14 @@ export function computeFloorPropExclusions(level: Partial<LevelData> | null | un
     const cx = wx(Number(r.x ?? 0) + 8);
     exclusions.push({ x0: cx - 0.32, x1: cx + 0.32 });
   }
+  // Keep floor-level spike rows 100% clear of grass tufts, flowers, mushrooms & pebbles
+  for (const sr of level?.spike_rows || []) {
+    if (Number(sr.y ?? FLOOR_Y) >= FLOOR_Y - 12) {
+      const sx0 = wx(Number(sr.x ?? 0));
+      const sx1 = sx0 + Math.max(1, Number(sr.tile_count ?? 1));
+      exclusions.push({ x0: sx0 - 0.14, x1: sx1 + 0.14 });
+    }
+  }
   // Keep floor-level health stars, Whimsy Flower, and low coins strictly clear of bushes & tall flora
   for (const s of [
     ...(level?.star_yellows || []),

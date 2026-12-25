@@ -1237,6 +1237,45 @@ body,
   flex-shrink: 0;
 }
 
+/* Lock 2D & 3D pane overlays onto crisp single rows in Steam Deck 1280x800 Split view */
+@media (max-width: 1360px) and (min-width: 769px) {
+  .smw-pane-overlay-2d,
+  .smw-2d-overlay,
+  .smw-pane-overlay-3d,
+  .smw-3d-overlay {
+    flex-wrap: nowrap;
+    gap: 3px;
+    padding: 3px 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .smw-pane-overlay-2d::-webkit-scrollbar,
+  .smw-2d-overlay::-webkit-scrollbar,
+  .smw-pane-overlay-3d::-webkit-scrollbar,
+  .smw-3d-overlay::-webkit-scrollbar {
+    display: none;
+  }
+
+  .smw-2d-overlay .smw-btn-xs,
+  .smw-3d-overlay .smw-btn-xs {
+    padding: 0 5px;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  .smw-3d-overlay .smw-select-xs {
+    padding: 0 3px;
+    font-size: 10px;
+    max-width: 82px;
+  }
+
+  .smw-3d-overlay .smw-3d-status-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+}
+
 .smw-3d-preset-dock {
   position: absolute;
   bottom: 10px;
