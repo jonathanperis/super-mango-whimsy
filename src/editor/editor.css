@@ -1309,6 +1309,7 @@ body,
   transition: opacity 0.16s ease;
 }
 
+.smw-split-stage.is-playing .smw-2d-overlay,
 .smw-split-stage.is-playing .smw-3d-overlay,
 .smw-split-stage.is-playing .smw-3d-preset-dock,
 .smw-3d-pane.is-playing .smw-3d-overlay,

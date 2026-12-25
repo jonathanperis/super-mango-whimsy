@@ -2977,8 +2977,24 @@ kbd.kbd-ico {
   }
 
   .title-badge {
-    top: calc(max(8px, env(safe-area-inset-top)) + 74px);
+    top: calc(max(8px, env(safe-area-inset-top)) + 84px);
     gap: 4px;
+  }
+
+  .controls-hint {
+    font-size: 9.5px;
+    padding: 3px 10px;
+    line-height: 1.2;
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-width: 1.5px;
+  }
+
+  .controls-hint kbd {
+    font-size: 8.5px;
+    padding: 1px 4px;
   }
 
   .title-hero-logo {
