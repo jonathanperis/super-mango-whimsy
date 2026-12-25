@@ -25,10 +25,15 @@ describe('Graphics Milestone 17 — Deep mid-level & goal-arch visual de-overlap
     }
   });
 
-  test('3-1 second checkpoint sits well clear of terrace 1856..1952 and gap 2016', () => {
-    const cp = WORLD3_PHASE_1.checkpoints[1];
-    expect(cp.x).toBeGreaterThanOrEqual(1980);
-    expect(cp.x).toBeLessThanOrEqual(1996);
+  test('3-1 checkpoints stay clear of terraces and floor gaps', () => {
+    for (const cp of WORLD3_PHASE_1.checkpoints) {
+      const inGap = WORLD3_PHASE_1.floor_gaps.some((g) => cp.x >= g && cp.x <= g + 32);
+      expect(inGap).toBe(false);
+      const inTerrace = WORLD3_PHASE_1.platforms.some(
+        (p) => p.surface === 'terrace' && cp.x >= p.x && cp.x <= p.x + p.tile_width * TILE_SIZE,
+      );
+      expect(inTerrace).toBe(false);
+    }
   });
 
   test('worldBuilder guards glacier_crystal against circular saws and keeps custom biome goal arches singular', () => {

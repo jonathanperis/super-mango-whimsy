@@ -664,7 +664,8 @@ describe('Phase 0 Multi-World Foundation', () => {
       searCalls++;
       return true;
     };
-    player.wx = 168;
+    const firstInteriorGap = tpl!.level.floor_gaps.find((g) => g > 0)!;
+    player.wx = firstInteriorGap;
     player.wy = 278;
     player.vy = 20;
     player.step(0.016, {} as any, null);
