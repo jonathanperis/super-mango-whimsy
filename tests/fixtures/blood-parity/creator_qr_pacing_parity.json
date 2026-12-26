@@ -1,0 +1,1590 @@
+{
+  "schemaVersion": 1,
+  "creatorAuth": {
+    "sha256Vectors": [
+      {
+        "input": "",
+        "digestHex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "input": "abc",
+        "digestHex": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      {
+        "input": "smw-creator-v1:smwk_golden_test_key_01",
+        "digestHex": "2b5f22eecfc27ace5d5c7811745777dfb4660ac944549c5c6229f1b2661e49c1"
+      }
+    ],
+    "sealVectors": [
+      {
+        "editKey": "smwk_golden_test_key_01",
+        "seal": "2b5f22eecfc27ace5d5c7811745777df",
+        "valid": true
+      },
+      {
+        "editKey": "smwk_golden_test_key_02",
+        "seal": "ae813e7bca0553692495e21ae0d1f9b9",
+        "valid": true
+      },
+      {
+        "editKey": "smwk_mango_studio_2026",
+        "seal": "05bbb78a3403d8ba3e3e0bc7eecbfeb5",
+        "valid": true
+      }
+    ],
+    "invalidSeals": [
+      {
+        "seal": "",
+        "valid": false
+      },
+      {
+        "seal": "1234",
+        "valid": false
+      },
+      {
+        "seal": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "valid": false
+      },
+      {
+        "seal": "0123456789abcdef0123456789abcde",
+        "valid": false
+      }
+    ],
+    "urlVectors": [
+      {
+        "url": "https://jonathanperis.dev/super-mango-whimsy/?level=abc&editKey=smwk_q1",
+        "extracted": "smwk_q1"
+      },
+      {
+        "url": "https://jonathanperis.dev/super-mango-whimsy/#editKey=smwk_h1",
+        "extracted": "smwk_h1"
+      },
+      {
+        "url": "https://jonathanperis.dev/super-mango-whimsy/#?level=abc&editKey=smwk_hq1",
+        "extracted": "smwk_hq1"
+      },
+      {
+        "url": "https://jonathanperis.dev/super-mango-whimsy/?EDITKEY=smwk_mc1",
+        "extracted": "smwk_mc1"
+      },
+      {
+        "url": "https://jonathanperis.dev/super-mango-whimsy/?level=abc",
+        "extracted": null
+      }
+    ],
+    "ownershipCases": [
+      {
+        "id": "unsealed",
+        "result": {
+          "sealed": false,
+          "isCreator": true
+        }
+      },
+      {
+        "id": "matching_key",
+        "result": {
+          "sealed": true,
+          "isCreator": true,
+          "unlockedVia": "key",
+          "editKey": "smwk_golden_test_key_01"
+        }
+      },
+      {
+        "id": "vault_lookup",
+        "result": {
+          "sealed": true,
+          "isCreator": true,
+          "unlockedVia": "vault",
+          "editKey": "smwk_golden_test_key_01"
+        }
+      },
+      {
+        "id": "wrong_key_other_seal",
+        "result": {
+          "sealed": true,
+          "isCreator": false
+        }
+      }
+    ]
+  },
+  "qr": {
+    "payloadCount": 4,
+    "matrices": [
+      {
+        "id": "short_stage_url",
+        "byteLength": 55,
+        "overflow": false,
+        "version": 4,
+        "size": 33,
+        "mask": 3,
+        "darkModuleCount": 567,
+        "matrixFnv1a64": "20f015a20feff07c"
+      },
+      {
+        "id": "medium_smw1z_url",
+        "byteLength": 1317,
+        "overflow": false,
+        "version": 26,
+        "size": 121,
+        "mask": 4,
+        "darkModuleCount": 7270,
+        "matrixFnv1a64": "ba47d93c613627dd"
+      },
+      {
+        "id": "long_20stage_smwp1z_url",
+        "byteLength": 1762,
+        "overflow": false,
+        "version": 31,
+        "size": 141,
+        "mask": 4,
+        "darkModuleCount": 10086,
+        "matrixFnv1a64": "d4b0012607a4b6ef"
+      },
+      {
+        "id": "overflow_5stage_campaign_url",
+        "byteLength": 4693,
+        "overflow": true,
+        "version": null,
+        "size": null,
+        "mask": null,
+        "darkModuleCount": null,
+        "matrixFnv1a64": null
+      }
+    ]
+  },
+  "pacingAndReachability": {
+    "campaignStageCount": 35,
+    "totalCampaignErrors": 0,
+    "campaignFnv1a64": "8f866ac038ba11ee",
+    "campaign": [
+      {
+        "id": "w1_p1",
+        "phaseCode": "1-1",
+        "screenCount": 5,
+        "intensities": [
+          6.6,
+          13.3,
+          14.2,
+          10.5,
+          7.6
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w1_p2",
+        "phaseCode": "1-2",
+        "screenCount": 6,
+        "intensities": [
+          8.1,
+          15.9,
+          14.6,
+          10.3,
+          11.1,
+          5.2
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w1_p3",
+        "phaseCode": "1-3",
+        "screenCount": 6,
+        "intensities": [
+          8.1,
+          14.8,
+          15.4,
+          10.8,
+          13.7,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w1_p4",
+        "phaseCode": "1-4",
+        "screenCount": 7,
+        "intensities": [
+          7.8,
+          14.5,
+          13.1,
+          14.7,
+          7.7,
+          11.8,
+          4.7
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "00_sandbox_01",
+        "phaseCode": "1-5",
+        "screenCount": 8,
+        "intensities": [
+          7.8,
+          11.7,
+          8.3,
+          16.5,
+          13.9,
+          13,
+          12.3,
+          4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w2_p1",
+        "phaseCode": "2-1",
+        "screenCount": 6,
+        "intensities": [
+          4.8,
+          13.3,
+          11.3,
+          9.1,
+          10.4,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w2_p2",
+        "phaseCode": "2-2",
+        "screenCount": 6,
+        "intensities": [
+          6,
+          15.9,
+          12.1,
+          13.6,
+          9.4,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w2_p3",
+        "phaseCode": "2-3",
+        "screenCount": 7,
+        "intensities": [
+          6,
+          16.9,
+          10.4,
+          10,
+          9.8,
+          9.1,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w2_p4",
+        "phaseCode": "2-4",
+        "screenCount": 7,
+        "intensities": [
+          7.8,
+          12.7,
+          11.7,
+          12.8,
+          15.6,
+          11.3,
+          4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w2_p5",
+        "phaseCode": "2-5",
+        "screenCount": 8,
+        "intensities": [
+          7.8,
+          13.8,
+          9.8,
+          19.6,
+          6.5,
+          13.3,
+          13.8,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w3_p1",
+        "phaseCode": "3-1",
+        "screenCount": 6,
+        "intensities": [
+          7.9,
+          15,
+          12,
+          11.1,
+          12.6,
+          4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w3_p2",
+        "phaseCode": "3-2",
+        "screenCount": 7,
+        "intensities": [
+          5.8,
+          12.2,
+          14.3,
+          12.1,
+          11.6,
+          6.6,
+          4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w3_p3",
+        "phaseCode": "3-3",
+        "screenCount": 7,
+        "intensities": [
+          7.8,
+          15.1,
+          10.2,
+          15.9,
+          13.2,
+          9.8,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w3_p4",
+        "phaseCode": "3-4",
+        "screenCount": 8,
+        "intensities": [
+          7.7,
+          16.3,
+          10.2,
+          14.7,
+          11.8,
+          12.8,
+          10.6,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w3_p5",
+        "phaseCode": "3-5",
+        "screenCount": 8,
+        "intensities": [
+          7.8,
+          14.5,
+          11.2,
+          15.2,
+          13.8,
+          13.9,
+          15,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w4_p1",
+        "phaseCode": "4-1",
+        "screenCount": 6,
+        "intensities": [
+          8.3,
+          15,
+          11,
+          10.9,
+          16.3,
+          3.5
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w4_p2",
+        "phaseCode": "4-2",
+        "screenCount": 7,
+        "intensities": [
+          5.9,
+          13.3,
+          9.6,
+          12.8,
+          15.1,
+          12.1,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w4_p3",
+        "phaseCode": "4-3",
+        "screenCount": 7,
+        "intensities": [
+          6,
+          20.2,
+          11,
+          15.1,
+          11,
+          13.1,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w4_p4",
+        "phaseCode": "4-4",
+        "screenCount": 8,
+        "intensities": [
+          5.7,
+          14.8,
+          7.9,
+          14.3,
+          13.2,
+          14.3,
+          10.1,
+          9.6
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w4_p5",
+        "phaseCode": "4-5",
+        "screenCount": 8,
+        "intensities": [
+          5.7,
+          14.5,
+          9.6,
+          16.5,
+          15.4,
+          14.4,
+          17.2,
+          5.4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w5_p1",
+        "phaseCode": "5-1",
+        "screenCount": 6,
+        "intensities": [
+          9.7,
+          12,
+          12.2,
+          14.9,
+          16.7,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w5_p2",
+        "phaseCode": "5-2",
+        "screenCount": 7,
+        "intensities": [
+          5.7,
+          17.6,
+          12.9,
+          15.4,
+          16.6,
+          14.6,
+          6.1
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w5_p3",
+        "phaseCode": "5-3",
+        "screenCount": 8,
+        "intensities": [
+          7.5,
+          14.5,
+          12.7,
+          9.3,
+          17.4,
+          10.4,
+          15.7,
+          5.9
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w5_p4",
+        "phaseCode": "5-4",
+        "screenCount": 8,
+        "intensities": [
+          5.7,
+          14.1,
+          17.3,
+          15.2,
+          12.5,
+          13.5,
+          15.9,
+          8.6
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w5_p5",
+        "phaseCode": "5-5",
+        "screenCount": 9,
+        "intensities": [
+          7.5,
+          15.2,
+          10.6,
+          14,
+          15.6,
+          14.7,
+          12.6,
+          13.3,
+          7
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w6_p1",
+        "phaseCode": "6-1",
+        "screenCount": 6,
+        "intensities": [
+          10.9,
+          12.5,
+          12.8,
+          17.6,
+          15.2,
+          3.5
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w6_p2",
+        "phaseCode": "6-2",
+        "screenCount": 7,
+        "intensities": [
+          5.7,
+          16.7,
+          9,
+          15.7,
+          13,
+          16.6,
+          4
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w6_p3",
+        "phaseCode": "6-3",
+        "screenCount": 8,
+        "intensities": [
+          7.5,
+          14.5,
+          12.7,
+          11.9,
+          13.8,
+          8.6,
+          19.6,
+          5.9
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w6_p4",
+        "phaseCode": "6-4",
+        "screenCount": 8,
+        "intensities": [
+          7.5,
+          8.2,
+          19.1,
+          17.2,
+          14.6,
+          11.5,
+          15.7,
+          8.6
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w6_p5",
+        "phaseCode": "6-5",
+        "screenCount": 9,
+        "intensities": [
+          5.7,
+          12.7,
+          14.5,
+          14,
+          15.6,
+          14,
+          12.6,
+          15.7,
+          9.1
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w7_p1",
+        "phaseCode": "7-1",
+        "screenCount": 8,
+        "intensities": [
+          8,
+          10.7,
+          4.4,
+          14.6,
+          13.7,
+          9.6,
+          11.4,
+          5.6
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w7_p2",
+        "phaseCode": "7-2",
+        "screenCount": 8,
+        "intensities": [
+          7.7,
+          14.5,
+          10.4,
+          10.1,
+          15.9,
+          11.5,
+          14.4,
+          5.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w7_p3",
+        "phaseCode": "7-3",
+        "screenCount": 9,
+        "intensities": [
+          11.6,
+          12.9,
+          11.1,
+          13.7,
+          14.8,
+          11.5,
+          16.8,
+          9.3,
+          3.5
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w7_p4",
+        "phaseCode": "7-4",
+        "screenCount": 9,
+        "intensities": [
+          9.5,
+          13.8,
+          8.4,
+          17,
+          12.5,
+          13.8,
+          15.8,
+          14.5,
+          3.8
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      },
+      {
+        "id": "w7_p5",
+        "phaseCode": "7-5",
+        "screenCount": 10,
+        "intensities": [
+          7.7,
+          12.7,
+          12.1,
+          14,
+          15.6,
+          15.7,
+          12.6,
+          13.9,
+          16.6,
+          5.2
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "findings": []
+      }
+    ],
+    "syntheticNegatives": [
+      {
+        "id": "synthetic_impossible_gap",
+        "floor_gaps": [
+          320,
+          384,
+          448,
+          512,
+          576,
+          640
+        ],
+        "findings": [
+          {
+            "severity": "error",
+            "kind": "gap",
+            "xPx": 320,
+            "screen": 1,
+            "measuredPx": 352,
+            "maxReachPx": 266,
+            "message": "Gap 1 is 352px wide - max run-jump is 266px",
+            "suggestion": "Narrow by 86px or add a bouncepad / float island."
+          }
+        ]
+      },
+      {
+        "id": "synthetic_impossible_cliff",
+        "platforms": [
+          {
+            "x": 400,
+            "tile_width": 3,
+            "tile_height": 4,
+            "surface": "terrace"
+          }
+        ],
+        "findings": [
+          {
+            "severity": "error",
+            "kind": "cliff",
+            "xPx": 400,
+            "screen": 2,
+            "measuredPx": 176,
+            "maxReachPx": 108,
+            "message": "Terrace 1 rises 176px above floor - max jump is 108px",
+            "suggestion": "Lower height or place a ladder, vine, bouncepad, or stepping ledge nearby."
+          }
+        ]
+      }
+    ]
+  },
+  "shareCard": {
+    "moodCount": 5,
+    "moods": [
+      {
+        "moodId": "sunny",
+        "verified": true,
+        "metadata": {
+          "eyebrow": "STUDIO COURSE CARD",
+          "title": "Sunpetal Outskirts",
+          "phaseCode": "1-1",
+          "descriptionTeaser": "Phase 1-1: Welcoming sunlit meadow with safe terrace jumps, a twin-pier creek bridge, gentle river fish, and a...",
+          "difficultyStars": 1,
+          "difficultyLabel": "Breezy",
+          "creatorVerified": true,
+          "verifiedLabel": "CREATOR VERIFIED",
+          "moodId": "sunny",
+          "moodLabel": "Sunny Alpine",
+          "moodShortLabel": "Sunny",
+          "moodPalette": {
+            "skyTopHex": "#2576D6",
+            "skyMidHex": "#4FA0EB",
+            "skyBottomHex": "#9BD2F8",
+            "accentHex": "#FFF0C2",
+            "swatchHexes": [
+              "#2576D6",
+              "#5CC6FF",
+              "#FFE054"
+            ],
+            "backdropTopHex": "#0b1c3a",
+            "backdropBottomHex": "#132e54",
+            "borderHex": "#5cc6ff"
+          },
+          "physicsPresetId": "classic_mango",
+          "physicsPresetName": "Classic Mango",
+          "screenCount": 5,
+          "widthMeters": 42,
+          "parTimeSec": 40,
+          "statChips": [
+            {
+              "id": "screens",
+              "label": "COURSE",
+              "value": "5 Scr (42m)",
+              "accentHex": "#38bdf8"
+            },
+            {
+              "id": "par",
+              "label": "PAR TIME",
+              "value": "40s",
+              "accentHex": "#ffb938"
+            },
+            {
+              "id": "coins",
+              "label": "COINS",
+              "value": "15",
+              "accentHex": "#facc15"
+            },
+            {
+              "id": "whimsy",
+              "label": "WHIMSY COINS",
+              "value": "3",
+              "accentHex": "#f472b6"
+            },
+            {
+              "id": "threats",
+              "label": "ENEMIES / HAZARDS",
+              "value": "4 / 0",
+              "accentHex": "#fb7185"
+            },
+            {
+              "id": "waterfalls",
+              "label": "WATERFALLS",
+              "value": "4/16",
+              "accentHex": "#2dd4bf"
+            },
+            {
+              "id": "mood",
+              "label": "MOOD",
+              "value": "Sunny Alpine",
+              "accentHex": "#5CC6FF"
+            },
+            {
+              "id": "physics",
+              "label": "PHYSICS",
+              "value": "Classic Mango",
+              "accentHex": "#a78bfa"
+            }
+          ],
+          "summaryLines": [
+            "Phase 1-1 | 1/5 Stars (Breezy) | 5 Screens (42m) | Par 40s",
+            "Coins: 15 | Whimsy Coins: 3 | Enemies: 4 | Hazards: 0",
+            "Waterfalls: 4/16 | Mood: Sunny Alpine | Physics: Classic Mango"
+          ],
+          "qrCaption": "Scan or open link to play on Web & Mobile"
+        }
+      },
+      {
+        "moodId": "misty_dawn",
+        "verified": false,
+        "metadata": {
+          "eyebrow": "STUDIO COURSE CARD",
+          "title": "Sunpetal Outskirts",
+          "phaseCode": "1-1",
+          "descriptionTeaser": "Phase 1-1: Welcoming sunlit meadow with safe terrace jumps, a twin-pier creek bridge, gentle river fish, and a...",
+          "difficultyStars": 1,
+          "difficultyLabel": "Breezy",
+          "creatorVerified": false,
+          "verifiedLabel": null,
+          "moodId": "misty_dawn",
+          "moodLabel": "Misty Dawn",
+          "moodShortLabel": "Misty",
+          "moodPalette": {
+            "skyTopHex": "#36529A",
+            "skyMidHex": "#7C8CD6",
+            "skyBottomHex": "#E8CCE8",
+            "accentHex": "#FFE0BC",
+            "swatchHexes": [
+              "#36529A",
+              "#C298E8",
+              "#FFD8C4"
+            ],
+            "backdropTopHex": "#171936",
+            "backdropBottomHex": "#2c254d",
+            "borderHex": "#c298e8"
+          },
+          "physicsPresetId": "classic_mango",
+          "physicsPresetName": "Classic Mango",
+          "screenCount": 5,
+          "widthMeters": 42,
+          "parTimeSec": 40,
+          "statChips": [
+            {
+              "id": "screens",
+              "label": "COURSE",
+              "value": "5 Scr (42m)",
+              "accentHex": "#38bdf8"
+            },
+            {
+              "id": "par",
+              "label": "PAR TIME",
+              "value": "40s",
+              "accentHex": "#ffb938"
+            },
+            {
+              "id": "coins",
+              "label": "COINS",
+              "value": "15",
+              "accentHex": "#facc15"
+            },
+            {
+              "id": "whimsy",
+              "label": "WHIMSY COINS",
+              "value": "3",
+              "accentHex": "#f472b6"
+            },
+            {
+              "id": "threats",
+              "label": "ENEMIES / HAZARDS",
+              "value": "4 / 0",
+              "accentHex": "#fb7185"
+            },
+            {
+              "id": "waterfalls",
+              "label": "WATERFALLS",
+              "value": "4/16",
+              "accentHex": "#2dd4bf"
+            },
+            {
+              "id": "mood",
+              "label": "MOOD",
+              "value": "Misty Dawn",
+              "accentHex": "#C298E8"
+            },
+            {
+              "id": "physics",
+              "label": "PHYSICS",
+              "value": "Classic Mango",
+              "accentHex": "#a78bfa"
+            }
+          ],
+          "summaryLines": [
+            "Phase 1-1 | 1/5 Stars (Breezy) | 5 Screens (42m) | Par 40s",
+            "Coins: 15 | Whimsy Coins: 3 | Enemies: 4 | Hazards: 0",
+            "Waterfalls: 4/16 | Mood: Misty Dawn | Physics: Classic Mango"
+          ],
+          "qrCaption": "Scan or open link to play on Web & Mobile"
+        }
+      },
+      {
+        "moodId": "golden_hour",
+        "verified": false,
+        "metadata": {
+          "eyebrow": "STUDIO COURSE CARD",
+          "title": "Sunpetal Outskirts",
+          "phaseCode": "1-1",
+          "descriptionTeaser": "Phase 1-1: Welcoming sunlit meadow with safe terrace jumps, a twin-pier creek bridge, gentle river fish, and a...",
+          "difficultyStars": 1,
+          "difficultyLabel": "Breezy",
+          "creatorVerified": false,
+          "verifiedLabel": null,
+          "moodId": "golden_hour",
+          "moodLabel": "Golden Hour",
+          "moodShortLabel": "Golden",
+          "moodPalette": {
+            "skyTopHex": "#1C3B78",
+            "skyMidHex": "#4C4F8E",
+            "skyBottomHex": "#F28A52",
+            "accentHex": "#FFB24A",
+            "swatchHexes": [
+              "#1C3B78",
+              "#F28A52",
+              "#FFC070"
+            ],
+            "backdropTopHex": "#121836",
+            "backdropBottomHex": "#331f2a",
+            "borderHex": "#ffb24a"
+          },
+          "physicsPresetId": "classic_mango",
+          "physicsPresetName": "Classic Mango",
+          "screenCount": 5,
+          "widthMeters": 42,
+          "parTimeSec": 40,
+          "statChips": [
+            {
+              "id": "screens",
+              "label": "COURSE",
+              "value": "5 Scr (42m)",
+              "accentHex": "#38bdf8"
+            },
+            {
+              "id": "par",
+              "label": "PAR TIME",
+              "value": "40s",
+              "accentHex": "#ffb938"
+            },
+            {
+              "id": "coins",
+              "label": "COINS",
+              "value": "15",
+              "accentHex": "#facc15"
+            },
+            {
+              "id": "whimsy",
+              "label": "WHIMSY COINS",
+              "value": "3",
+              "accentHex": "#f472b6"
+            },
+            {
+              "id": "threats",
+              "label": "ENEMIES / HAZARDS",
+              "value": "4 / 0",
+              "accentHex": "#fb7185"
+            },
+            {
+              "id": "waterfalls",
+              "label": "WATERFALLS",
+              "value": "4/16",
+              "accentHex": "#2dd4bf"
+            },
+            {
+              "id": "mood",
+              "label": "MOOD",
+              "value": "Golden Hour",
+              "accentHex": "#F28A52"
+            },
+            {
+              "id": "physics",
+              "label": "PHYSICS",
+              "value": "Classic Mango",
+              "accentHex": "#a78bfa"
+            }
+          ],
+          "summaryLines": [
+            "Phase 1-1 | 1/5 Stars (Breezy) | 5 Screens (42m) | Par 40s",
+            "Coins: 15 | Whimsy Coins: 3 | Enemies: 4 | Hazards: 0",
+            "Waterfalls: 4/16 | Mood: Golden Hour | Physics: Classic Mango"
+          ],
+          "qrCaption": "Scan or open link to play on Web & Mobile"
+        }
+      },
+      {
+        "moodId": "twilight_dusk",
+        "verified": false,
+        "metadata": {
+          "eyebrow": "STUDIO COURSE CARD",
+          "title": "Sunpetal Outskirts",
+          "phaseCode": "1-1",
+          "descriptionTeaser": "Phase 1-1: Welcoming sunlit meadow with safe terrace jumps, a twin-pier creek bridge, gentle river fish, and a...",
+          "difficultyStars": 1,
+          "difficultyLabel": "Breezy",
+          "creatorVerified": false,
+          "verifiedLabel": null,
+          "moodId": "twilight_dusk",
+          "moodLabel": "Twilight Dusk",
+          "moodShortLabel": "Twilight",
+          "moodPalette": {
+            "skyTopHex": "#18205C",
+            "skyMidHex": "#4C3D8C",
+            "skyBottomHex": "#DE8698",
+            "accentHex": "#98D4FF",
+            "swatchHexes": [
+              "#18205C",
+              "#8A5CA8",
+              "#F4A88E"
+            ],
+            "backdropTopHex": "#0f1333",
+            "backdropBottomHex": "#2a1a3d",
+            "borderHex": "#98d4ff"
+          },
+          "physicsPresetId": "classic_mango",
+          "physicsPresetName": "Classic Mango",
+          "screenCount": 5,
+          "widthMeters": 42,
+          "parTimeSec": 40,
+          "statChips": [
+            {
+              "id": "screens",
+              "label": "COURSE",
+              "value": "5 Scr (42m)",
+              "accentHex": "#38bdf8"
+            },
+            {
+              "id": "par",
+              "label": "PAR TIME",
+              "value": "40s",
+              "accentHex": "#ffb938"
+            },
+            {
+              "id": "coins",
+              "label": "COINS",
+              "value": "15",
+              "accentHex": "#facc15"
+            },
+            {
+              "id": "whimsy",
+              "label": "WHIMSY COINS",
+              "value": "3",
+              "accentHex": "#f472b6"
+            },
+            {
+              "id": "threats",
+              "label": "ENEMIES / HAZARDS",
+              "value": "4 / 0",
+              "accentHex": "#fb7185"
+            },
+            {
+              "id": "waterfalls",
+              "label": "WATERFALLS",
+              "value": "4/16",
+              "accentHex": "#2dd4bf"
+            },
+            {
+              "id": "mood",
+              "label": "MOOD",
+              "value": "Twilight Dusk",
+              "accentHex": "#8A5CA8"
+            },
+            {
+              "id": "physics",
+              "label": "PHYSICS",
+              "value": "Classic Mango",
+              "accentHex": "#a78bfa"
+            }
+          ],
+          "summaryLines": [
+            "Phase 1-1 | 1/5 Stars (Breezy) | 5 Screens (42m) | Par 40s",
+            "Coins: 15 | Whimsy Coins: 3 | Enemies: 4 | Hazards: 0",
+            "Waterfalls: 4/16 | Mood: Twilight Dusk | Physics: Classic Mango"
+          ],
+          "qrCaption": "Scan or open link to play on Web & Mobile"
+        }
+      },
+      {
+        "moodId": "alpenglow_sunset",
+        "verified": false,
+        "metadata": {
+          "eyebrow": "STUDIO COURSE CARD",
+          "title": "Sunpetal Outskirts",
+          "phaseCode": "1-1",
+          "descriptionTeaser": "Phase 1-1: Welcoming sunlit meadow with safe terrace jumps, a twin-pier creek bridge, gentle river fish, and a...",
+          "difficultyStars": 1,
+          "difficultyLabel": "Breezy",
+          "creatorVerified": false,
+          "verifiedLabel": null,
+          "moodId": "alpenglow_sunset",
+          "moodLabel": "Alpenglow Sunset",
+          "moodShortLabel": "Alpenglow",
+          "moodPalette": {
+            "skyTopHex": "#16164A",
+            "skyMidHex": "#6A307E",
+            "skyBottomHex": "#F45D68",
+            "accentHex": "#FFA274",
+            "swatchHexes": [
+              "#16164A",
+              "#F45D68",
+              "#FFC24D"
+            ],
+            "backdropTopHex": "#120d2e",
+            "backdropBottomHex": "#36152c",
+            "borderHex": "#f45d68"
+          },
+          "physicsPresetId": "classic_mango",
+          "physicsPresetName": "Classic Mango",
+          "screenCount": 5,
+          "widthMeters": 42,
+          "parTimeSec": 40,
+          "statChips": [
+            {
+              "id": "screens",
+              "label": "COURSE",
+              "value": "5 Scr (42m)",
+              "accentHex": "#38bdf8"
+            },
+            {
+              "id": "par",
+              "label": "PAR TIME",
+              "value": "40s",
+              "accentHex": "#ffb938"
+            },
+            {
+              "id": "coins",
+              "label": "COINS",
+              "value": "15",
+              "accentHex": "#facc15"
+            },
+            {
+              "id": "whimsy",
+              "label": "WHIMSY COINS",
+              "value": "3",
+              "accentHex": "#f472b6"
+            },
+            {
+              "id": "threats",
+              "label": "ENEMIES / HAZARDS",
+              "value": "4 / 0",
+              "accentHex": "#fb7185"
+            },
+            {
+              "id": "waterfalls",
+              "label": "WATERFALLS",
+              "value": "4/16",
+              "accentHex": "#2dd4bf"
+            },
+            {
+              "id": "mood",
+              "label": "MOOD",
+              "value": "Alpenglow Sunset",
+              "accentHex": "#F45D68"
+            },
+            {
+              "id": "physics",
+              "label": "PHYSICS",
+              "value": "Classic Mango",
+              "accentHex": "#a78bfa"
+            }
+          ],
+          "summaryLines": [
+            "Phase 1-1 | 1/5 Stars (Breezy) | 5 Screens (42m) | Par 40s",
+            "Coins: 15 | Whimsy Coins: 3 | Enemies: 4 | Hazards: 0",
+            "Waterfalls: 4/16 | Mood: Alpenglow Sunset | Physics: Classic Mango"
+          ],
+          "qrCaption": "Scan or open link to play on Web & Mobile"
+        }
+      }
+    ],
+    "physicsPresetChecks": [
+      {
+        "inputId": "classic_mango",
+        "detected": {
+          "id": "classic_mango",
+          "name": "Classic Mango"
+        }
+      },
+      {
+        "inputId": "tight_kaizo",
+        "detected": {
+          "id": "tight_kaizo",
+          "name": "Tight Kaizo"
+        }
+      },
+      {
+        "inputId": "floaty_moon",
+        "detected": {
+          "id": "floaty_moon",
+          "name": "Floaty Moon"
+        }
+      },
+      {
+        "inputId": "turbo_speedrun",
+        "detected": {
+          "id": "turbo_speedrun",
+          "name": "Turbo Speedrun"
+        }
+      },
+      {
+        "inputId": "glacier_slide",
+        "detected": {
+          "id": "glacier_slide",
+          "name": "Glacier Slide"
+        }
+      },
+      {
+        "inputId": "custom_override",
+        "detected": {
+          "id": "custom",
+          "name": "Custom Physics"
+        }
+      }
+    ]
+  },
+  "cloudMergeAndSteamProgress": {
+    "cloudMerge": {
+      "cases": [
+        {
+          "id": "pc_vs_deck_newer_wins",
+          "mergedKeys": {
+            "k_local_newer": "pc_v2",
+            "k_remote_newer": "deck_v3",
+            "k_remote_only": "deck_only"
+          }
+        },
+        {
+          "id": "corrupt_local_protects_cloud",
+          "mergedKeyCount": 0,
+          "flushCloudReturned": false,
+          "remoteWrites": 0,
+          "backupCreated": true
+        }
+      ]
+    },
+    "steamProgress": {
+      "achievementCount": 20,
+      "statCount": 11,
+      "achievements": [
+        {
+          "id": "ach_first_clear",
+          "category": "player",
+          "name": "First Star",
+          "description": "Clear any stage and claim the Goal Star."
+        },
+        {
+          "id": "ach_s_rank",
+          "category": "player",
+          "name": "Clay Virtuoso",
+          "description": "Earn an S-Rank on any stage."
+        },
+        {
+          "id": "ach_no_damage",
+          "category": "player",
+          "name": "Untouched",
+          "description": "Clear a stage without taking damage."
+        },
+        {
+          "id": "ach_speedrun_par",
+          "category": "player",
+          "name": "Ahead of Par",
+          "description": "Clear a stage at or under par time."
+        },
+        {
+          "id": "ach_all_wonder_coins",
+          "category": "player",
+          "name": "Coin Whisperer",
+          "description": "Collect every Wonder Coin in a single stage."
+        },
+        {
+          "id": "ach_wonder_seed",
+          "category": "player",
+          "name": "Whimsy Harvester",
+          "description": "Claim a Whimsy Wonder Seed."
+        },
+        {
+          "id": "ach_key_master",
+          "category": "player",
+          "name": "Key Master",
+          "description": "Collect a Golden Key to unlock a Goal Star."
+        },
+        {
+          "id": "ach_pswitch_pro",
+          "category": "player",
+          "name": "Switcheroo",
+          "description": "Activate a timed Blue Clay P-Switch."
+        },
+        {
+          "id": "ach_stomp_combo_25",
+          "category": "player",
+          "name": "Springy Boots",
+          "description": "Stomp 25 enemies across your runs."
+        },
+        {
+          "id": "ach_seven_worlds",
+          "category": "player",
+          "name": "World Hopper",
+          "description": "Clear at least one stage in all 7 Worlds."
+        },
+        {
+          "id": "ach_thirty_five_master",
+          "category": "player",
+          "name": "Grand Curator",
+          "description": "Clear all 35 official reference stages."
+        },
+        {
+          "id": "ach_celestial_finale",
+          "category": "player",
+          "name": "Dreamspire Crown",
+          "description": "Clear Stage 7-5: Celestial Grand Finale."
+        },
+        {
+          "id": "ach_first_save",
+          "category": "creator",
+          "name": "Blueprint Saved",
+          "description": "Save a custom stage inside Level Studio."
+        },
+        {
+          "id": "ach_verified_creator",
+          "category": "creator",
+          "name": "Proof Positive",
+          "description": "Clear-verify your own stage in Level Studio."
+        },
+        {
+          "id": "ach_workshop_publisher",
+          "category": "creator",
+          "name": "On the Workshop",
+          "description": "Publish a stage to Steam Workshop."
+        },
+        {
+          "id": "ach_workshop_remixer",
+          "category": "creator",
+          "name": "Remix Artist",
+          "description": "Remix a community stage from Steam Workshop."
+        },
+        {
+          "id": "ach_pack_architect",
+          "category": "creator",
+          "name": "Pack Architect",
+          "description": "Save or publish a Course Pack with 5+ stages."
+        },
+        {
+          "id": "ach_grand_pack_20",
+          "category": "creator",
+          "name": "Anthology Builder",
+          "description": "Save or publish a full 20-stage Course Pack."
+        },
+        {
+          "id": "ach_atmosphere_artist",
+          "category": "creator",
+          "name": "Mood Sculptor",
+          "description": "Save a stage with custom atmosphere or strata overrides."
+        },
+        {
+          "id": "ach_trigger_engineer",
+          "category": "creator",
+          "name": "Locksmith",
+          "description": "Save a stage featuring Keys or P-Switches."
+        }
+      ],
+      "stats": [
+        "stages_cleared",
+        "stages_saved",
+        "workshop_published",
+        "coins_collected",
+        "wonder_coins_collected",
+        "enemies_stomped",
+        "no_damage_clears",
+        "s_rank_clears",
+        "keys_collected",
+        "p_switches_triggered",
+        "packs_created"
+      ],
+      "transitions": [
+        {
+          "step": "clear_1_1_perfect",
+          "newlyUnlocked": [
+            "ach_first_clear",
+            "ach_s_rank",
+            "ach_no_damage",
+            "ach_speedrun_par",
+            "ach_all_wonder_coins",
+            "ach_wonder_seed",
+            "ach_key_master",
+            "ach_pswitch_pro"
+          ]
+        },
+        {
+          "step": "studio_save_atm_keys",
+          "newlyUnlocked": [
+            "ach_first_save",
+            "ach_atmosphere_artist",
+            "ach_trigger_engineer"
+          ]
+        },
+        {
+          "step": "studio_verified",
+          "newlyUnlocked": [
+            "ach_verified_creator"
+          ]
+        },
+        {
+          "step": "pack_created_20",
+          "newlyUnlocked": [
+            "ach_pack_architect",
+            "ach_grand_pack_20"
+          ]
+        },
+        {
+          "step": "workshop_published_pack_20",
+          "newlyUnlocked": [
+            "ach_workshop_publisher"
+          ]
+        },
+        {
+          "step": "workshop_remixed",
+          "newlyUnlocked": [
+            "ach_workshop_remixer"
+          ]
+        },
+        {
+          "step": "clear_7_5_finale",
+          "newlyUnlocked": [
+            "ach_celestial_finale"
+          ]
+        }
+      ],
+      "statTotals": {
+        "stages_cleared": 2,
+        "s_rank_clears": 1,
+        "no_damage_clears": 1,
+        "coins_collected": 10,
+        "wonder_coins_collected": 1,
+        "enemies_stomped": 1,
+        "keys_collected": 1,
+        "p_switches_triggered": 1,
+        "stages_saved": 1,
+        "packs_created": 1,
+        "workshop_published": 1
+      },
+      "finalSnapshot": {
+        "unlockedIds": [
+          "ach_first_clear",
+          "ach_s_rank",
+          "ach_no_damage",
+          "ach_speedrun_par",
+          "ach_all_wonder_coins",
+          "ach_wonder_seed",
+          "ach_key_master",
+          "ach_pswitch_pro",
+          "ach_first_save",
+          "ach_atmosphere_artist",
+          "ach_trigger_engineer",
+          "ach_verified_creator",
+          "ach_pack_architect",
+          "ach_grand_pack_20",
+          "ach_workshop_publisher",
+          "ach_workshop_remixer",
+          "ach_celestial_finale"
+        ],
+        "clearedOfficialStageIds": [
+          "w1_p1",
+          "w7_p5"
+        ],
+        "clearedWorlds": [
+          1,
+          7
+        ],
+        "enemiesStomped": 1,
+        "coinsCollected": 10,
+        "wonderCoinsCollected": 1,
+        "stagesCleared": 2,
+        "stagesSaved": 1,
+        "workshopPublished": 1,
+        "packsCreated": 1
+      }
+    }
+  }
+}

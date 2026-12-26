@@ -16,10 +16,19 @@
  *
  * Usage: bun scripts/export-blood-parity-kit.mjs
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+
+import {
+  ALL_AUDIO_STEMS,
+  BIOME_AUDIO_STEMS,
+  SOUND_STEMS,
+} from '../src/audio/audioManager.ts';
 
 import {
   BASE_CAM_OFFSET_Y,
@@ -30,7 +39,18 @@ import {
   DESKTOP_FOV,
   LIVE_CAM_YAW_DEG,
 } from '../src/core/cameraRig.ts';
+import { PHYSICS_PRESETS } from '../src/editor/catalog.ts';
 import { computeClearCheckDigest } from '../src/editor/clearCheck.ts';
+import {
+  analyzePacingByScreen,
+  auditLevelReachability,
+} from '../src/editor/pacingAnalyzer.ts';
+import { encodeQrMatrix } from '../src/editor/qr.ts';
+import {
+  buildShareCardMetadata,
+  detectPhysicsPreset,
+} from '../src/editor/shareCard.ts';
+import { computeCourseAnalytics } from '../src/editor/state.ts';
 import { SandboxEntities } from '../src/gameplay/entities/index.ts';
 import {
   ACTOR_Z,
@@ -96,10 +116,40 @@ import {
   platformTopY,
   worldWidthPx,
 } from '../src/level/coordinates.ts';
+import {
+  CREATOR_VAULT_STORAGE_KEY,
+  computeCreatorSeal,
+  extractEditKeyFromUrl,
+  isValidCreatorSeal,
+  sha256Hex,
+  verifyCreatorOwnership,
+} from '../src/level/creatorAuth.ts';
 import { CREATORS_PLAYGROUND } from '../src/level/creatorsPlayground.ts';
 import { encodePackShareCode, normalizeCoursePack } from '../src/level/packCodec.ts';
 import { ALL_CAMPAIGN_STAGES } from '../src/level/worlds.ts';
 import { WORLD1_PHASE_1 } from '../src/level/world1.ts';
+import {
+  resetPlatformBridge,
+  setPlatformBridgeForTest,
+} from '../src/platform/bridge.ts';
+import {
+  STEAM_ACHIEVEMENTS,
+  STEAM_STATS,
+  getSteamProgressSnapshot,
+  recordCoinCollected,
+  recordEnemyStomped,
+  recordKeyCollected,
+  recordPSwitchActivated,
+  recordPackCreated,
+  recordStageClear,
+  recordStudioSave,
+  recordStudioVerified,
+  recordWonderCoinCollected,
+  recordWonderSeedCollected,
+  recordWorkshopPublished,
+  recordWorkshopRemixed,
+  resetSteamProgressForTest,
+} from '../src/platform/steamProgress.ts';
 import { LAYER_TERRAIN_SOLID } from '../src/physics/layers.ts';
 import {
   CORNER_SLIP_MAX_PX,
@@ -123,8 +173,32 @@ import {
   QUALITY_PROFILES,
   computeCascadeFrustumSpec,
 } from '../src/render/dioramaScene.ts';
+import {
+  INTERACTION_FIELD_H,
+  INTERACTION_FIELD_W,
+  INTERACTION_SPAN_X,
+  INTERACTION_SPAN_Z,
+  WorldInteractionField,
+} from '../src/render/interactionField.ts';
+import {
+  HERO_LIGHT_SLOTS,
+  LIGHT_CLUSTER_BINS,
+  LocalLightManager,
+  MAX_LIGHTS_PER_BIN,
+  MAX_LOCAL_LIGHTS,
+} from '../src/render/localLights.ts';
 import { COMPOSER_QUALITY } from '../src/render/postProcess.ts';
-import { BIOME_THEMES, SURFACE_PHYSICS, resolveLevelBiomeId, resolveLevelFluidKind } from '../src/themes/registry.ts';
+import {
+  BIOME_THEMES,
+  SURFACE_PHYSICS,
+  VALID_BIOME_IDS,
+  VALID_SURFACE_MATERIALS,
+  resolveLevelBiomeId,
+  resolveLevelFluidKind,
+} from '../src/themes/registry.ts';
+
+const requireCjs = createRequire(import.meta.url);
+const { createCloudStore } = requireCjs('../desktop/src/cloudStore.cjs');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, '..');
@@ -178,7 +252,11 @@ function q(n) {
 
 /** Deterministic 64-bit FNV-1a hex digest over UTF-8 text. */
 export function fnv1a64Hex(text) {
-  const bytes = new TextEncoder().encode(text);
+  return fnv1a64BytesHex(new TextEncoder().encode(text));
+}
+
+/** Deterministic 64-bit FNV-1a hex digest over raw bytes. */
+export function fnv1a64BytesHex(bytes) {
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
   const mask = 0xffffffffffffffffn;
@@ -187,6 +265,74 @@ export function fnv1a64Hex(text) {
     hash = (hash * prime) & mask;
   }
   return hash.toString(16).padStart(16, '0');
+}
+
+function sha256FileHex(absPath) {
+  const buf = fs.readFileSync(absPath);
+  return {
+    bytes: buf.byteLength,
+    sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+  };
+}
+
+function makeIsolatedMemoryBridge() {
+  const store = new Map();
+  const unlocked = [];
+  const statDeltas = [];
+  const bridge = {
+    kind: 'steam-desktop',
+    isSteamBuild: true,
+    isDesktop: true,
+    allowExternalLinks: false,
+    allowServiceWorker: false,
+    async getSteamEnvironment() { return null; },
+    async isDlcInstalled() { return false; },
+    async getUserProfile() { return null; },
+    readStorageSync(key) { return store.has(key) ? store.get(key) : null; },
+    writeStorageSync(key, serialized) { store.set(key, String(serialized)); },
+    removeStorageSync(key) { store.delete(key); },
+    async flushCloudStorage() { return true; },
+    async getCloudStatus() { return null; },
+    async getStatInt() { return null; },
+    async setStatInt() { return true; },
+    async incrementStatInt(name, delta = 1) {
+      statDeltas.push({ name, delta });
+      return delta;
+    },
+    async storeStats() { return true; },
+    async isAchievementUnlocked(id) { return unlocked.includes(id); },
+    async unlockAchievement(id) {
+      if (!unlocked.includes(id)) unlocked.push(id);
+      return true;
+    },
+    async clearAchievement() { return true; },
+    async setRichPresence() { return true; },
+    async clearRichPresence() { return true; },
+    async openSteamOverlay() { return false; },
+    async getControllerType() { return 'Unknown'; },
+    async showGamepadTextInput() { return null; },
+    async showFloatingGamepadTextInput() { return false; },
+    async createShareLobby() { return { ok: false }; },
+    async leaveShareLobby() { return false; },
+    async readLobbyStage() { return null; },
+    async getAuthTicketHex() { return null; },
+    async publishWorkshopItem() { return { ok: false }; },
+    async listSubscribedWorkshopItems() { return []; },
+    async queryWorkshopItems() { return []; },
+    async subscribeWorkshopItem() { return false; },
+    async unsubscribeWorkshopItem() { return false; },
+    async voteWorkshopItem() { return false; },
+    async getWorkshopItemState() {
+      return { stateFlags: 0, installed: false, needsUpdate: false, downloading: false, folder: null };
+    },
+    async loadWorkshopItemContent() { return null; },
+    async exportProjectFile() { return false; },
+    async importProjectFile() { return null; },
+    async toggleFullscreen() { return false; },
+    onSteamEvent() { return () => {}; },
+    onWorkshopProgress() { return () => {}; },
+  };
+  return { bridge, store, unlocked, statDeltas };
 }
 
 function inspectDeflateBtype(shareCode, prefix, maxEncodedBytes) {
@@ -1265,11 +1411,608 @@ export function buildWorld1RenderParitySpec() {
   };
 }
 
+/** Build Phase 1 Fixture #4: creatorAuth, QR, pacing/reachability, shareCard, cloud merge, and steamProgress. */
+export async function buildCreatorQrPacingParityFixture(stages35Input) {
+  const stages35 = stages35Input ?? (await buildStages35Fixture());
+  const w1p1Entry = stages35.stages.find((s) => s.id === 'w1_p1');
+  if (!w1p1Entry) throw new Error('Missing w1_p1 in stages_35');
+
+  // 1. creatorAuth deterministic vectors inside isolated in-memory bridge
+  const authMem = makeIsolatedMemoryBridge();
+  let creatorAuth;
+  setPlatformBridgeForTest(authMem.bridge);
+  try {
+    authMem.bridge.removeStorageSync(CREATOR_VAULT_STORAGE_KEY);
+    const shaInputs = ['', 'abc', 'smw-creator-v1:smwk_golden_test_key_01'];
+    const sha256Vectors = shaInputs.map((input) => ({
+      input,
+      digestHex: sha256Hex(input),
+    }));
+
+    const sealKeys = [
+      'smwk_golden_test_key_01',
+      'smwk_golden_test_key_02',
+      'smwk_mango_studio_2026',
+    ];
+    const sealVectors = sealKeys.map((editKey) => {
+      const seal = computeCreatorSeal(editKey);
+      return { editKey, seal, valid: isValidCreatorSeal(seal) };
+    });
+    const invalidSeals = ['', '1234', 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', '0123456789abcdef0123456789abcde'].map(
+      (seal) => ({ seal, valid: isValidCreatorSeal(seal) }),
+    );
+
+    const urlVectors = [
+      'https://jonathanperis.dev/super-mango-whimsy/?level=abc&editKey=smwk_q1',
+      'https://jonathanperis.dev/super-mango-whimsy/#editKey=smwk_h1',
+      'https://jonathanperis.dev/super-mango-whimsy/#?level=abc&editKey=smwk_hq1',
+      'https://jonathanperis.dev/super-mango-whimsy/?EDITKEY=smwk_mc1',
+      'https://jonathanperis.dev/super-mango-whimsy/?level=abc',
+    ].map((url) => ({ url, extracted: extractEditKeyFromUrl(url) }));
+
+    const primarySeal = sealVectors[0].seal;
+    const secondarySeal = sealVectors[1].seal;
+    const ownershipCases = [
+      { id: 'unsealed', result: verifyCreatorOwnership(undefined, null) },
+      { id: 'matching_key', result: verifyCreatorOwnership(primarySeal, sealKeys[0]) },
+      { id: 'vault_lookup', result: verifyCreatorOwnership(primarySeal, null) },
+      { id: 'wrong_key_other_seal', result: verifyCreatorOwnership(secondarySeal, sealKeys[0]) },
+    ];
+    authMem.bridge.removeStorageSync(CREATOR_VAULT_STORAGE_KEY);
+    creatorAuth = {
+      sha256Vectors,
+      sealVectors,
+      invalidSeals,
+      urlVectors,
+      ownershipCases,
+    };
+  } finally {
+    resetPlatformBridge();
+  }
+
+  // 2. ISO/IEC 18004 QR code golden matrices (short URL, medium smw1z., long 20-stage smwp1z., + overflow boundary)
+  const twentyStages = [];
+  for (let i = 0; i < 20; i++) {
+    const b = createBlankLevel();
+    b.id = `qr_pack_s${i + 1}`;
+    b.name = `QR Stage ${i + 1}`;
+    b.coins = Array.from({ length: 8 }, (_v, j) => ({ x: 140 + j * 48 + i * 7, y: 180 - (j % 3) * 16 }));
+    b.platforms = [{ x: 180 + i * 19, tile_width: 2 + (i % 3), tile_height: 1 + (i % 2), surface: 'terrace' }];
+    twentyStages.push(b);
+  }
+  const long20Pack = normalizeCoursePack({
+    id: 'parity_qr_20',
+    title: 'QR 20-Stage Anthology',
+    author: 'Mango',
+    stages: twentyStages,
+    createdAt: PACK_FIXED_TS,
+    updatedAt: PACK_FIXED_TS,
+  });
+  const long20Smwp1z = await encodePackShareCode(long20Pack);
+
+  const qrPayloads = [
+    { id: 'short_stage_url', text: 'https://jonathanperis.dev/super-mango-whimsy/?stage=1-1', expectNull: false },
+    { id: 'medium_smw1z_url', text: `https://jonathanperis.dev/super-mango-whimsy/?level=${w1p1Entry.smw1z}`, expectNull: false },
+    { id: 'long_20stage_smwp1z_url', text: `https://jonathanperis.dev/super-mango-whimsy/?pack=${long20Smwp1z}`, expectNull: false },
+    { id: 'overflow_5stage_campaign_url', text: `https://jonathanperis.dev/super-mango-whimsy/?pack=${stages35.samplePack.smwp1z}`, expectNull: true },
+  ];
+  const qrMatrices = qrPayloads.map(({ id, text, expectNull }) => {
+    const res = encodeQrMatrix(text);
+    if (expectNull) {
+      if (res !== null) throw new Error(`Expected null QR overflow result for ${id} (${text.length} chars)`);
+      return {
+        id,
+        byteLength: new TextEncoder().encode(text).length,
+        overflow: true,
+        version: null,
+        size: null,
+        mask: null,
+        darkModuleCount: null,
+        matrixFnv1a64: null,
+      };
+    }
+    if (!res) throw new Error(`QR encoding returned null for ${id} (${text.length} chars)`);
+    const packed = new Uint8Array(res.size * res.size);
+    let darkModuleCount = 0;
+    for (let y = 0; y < res.size; y++) {
+      for (let x = 0; x < res.size; x++) {
+        const bit = res.modules[y][x] ? 1 : 0;
+        packed[y * res.size + x] = bit;
+        darkModuleCount += bit;
+      }
+    }
+    return {
+      id,
+      byteLength: res.byteLength,
+      overflow: false,
+      version: res.version,
+      size: res.size,
+      mask: res.mask,
+      darkModuleCount,
+      matrixFnv1a64: fnv1a64BytesHex(packed),
+    };
+  });
+
+  // 3. Pacing curve + reachability audit across all 35 campaign stages + 2 synthetic negatives
+  const campaignResults = ALL_CAMPAIGN_STAGES.map((raw) => {
+    const lvl = normalizeLevelData(raw);
+    const pacing = analyzePacingByScreen(lvl);
+    const findings = auditLevelReachability(lvl);
+    const errorCount = findings.filter((f) => f.severity === 'error').length;
+    const warnCount = findings.filter((f) => f.severity === 'warn').length;
+    return {
+      id: lvl.id,
+      phaseCode: lvl.phaseCode ?? lvl.id,
+      screenCount: pacing.length,
+      intensities: pacing.map((p) => p.intensity),
+      errorCount,
+      warnCount,
+      findings,
+    };
+  });
+  const totalCampaignErrors = campaignResults.reduce((acc, r) => acc + r.errorCount, 0);
+
+  const syntheticGapLevel = createBlankLevel();
+  syntheticGapLevel.id = 'synthetic_impossible_gap';
+  syntheticGapLevel.name = 'Synthetic Impossible Gap';
+  syntheticGapLevel.screen_count = 2;
+  syntheticGapLevel.floor_gaps = [320, 384, 448, 512, 576, 640];
+  const syntheticGapFindings = auditLevelReachability(syntheticGapLevel);
+
+  const syntheticCliffLevel = createBlankLevel();
+  syntheticCliffLevel.id = 'synthetic_impossible_cliff';
+  syntheticCliffLevel.name = 'Synthetic Impossible Cliff';
+  syntheticCliffLevel.screen_count = 2;
+  syntheticCliffLevel.platforms = [
+    { x: 400, tile_width: 3, tile_height: 4, surface: 'terrace' },
+  ];
+  const syntheticCliffFindings = auditLevelReachability(syntheticCliffLevel);
+
+  const pacingAndReachability = {
+    campaignStageCount: campaignResults.length,
+    totalCampaignErrors,
+    campaignFnv1a64: fnv1a64Hex(JSON.stringify(campaignResults)),
+    campaign: campaignResults,
+    syntheticNegatives: [
+      {
+        id: 'synthetic_impossible_gap',
+        floor_gaps: syntheticGapLevel.floor_gaps,
+        findings: syntheticGapFindings,
+      },
+      {
+        id: 'synthetic_impossible_cliff',
+        platforms: syntheticCliffLevel.platforms,
+        findings: syntheticCliffFindings,
+      },
+    ],
+  };
+
+  // 4. Share Card metadata across all 5 lighting moods + all physics presets
+  const moodOrder = ['sunny', 'misty_dawn', 'golden_hour', 'twilight_dusk', 'alpenglow_sunset'];
+  const shareCardMoods = moodOrder.map((moodId) => {
+    const clone = { ...normalizeLevelData(WORLD1_PHASE_1), defaultLighting: moodId };
+    const analytics = computeCourseAnalytics(clone);
+    return {
+      moodId,
+      verified: moodId === 'sunny',
+      metadata: buildShareCardMetadata(clone, analytics, moodId === 'sunny'),
+    };
+  });
+  const physicsPresetChecks = [
+    ...PHYSICS_PRESETS.map((p) => ({
+      inputId: p.id,
+      detected: detectPhysicsPreset(p.values),
+    })),
+    {
+      inputId: 'custom_override',
+      detected: detectPhysicsPreset({ run_max_speed: 311, ground_friction: 422 }),
+    },
+  ];
+
+  // 5. cloudStore.cjs per-key timestamp merge & corrupt fallback + steamProgress transitions
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-parity-cloud-'));
+  let cloudMerge;
+  try {
+    // Case A: PC vs Steam Deck newer-wins per-key merge
+    const dirA = path.join(tmpRoot, 'merge');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.writeFileSync(
+      path.join(dirA, 'storage.json'),
+      JSON.stringify({
+        _meta: {
+          version: 2,
+          updatedAt: 2000,
+          keys: { k_local_newer: 2000, k_remote_newer: 1000 },
+        },
+        k_local_newer: 'pc_v2',
+        k_remote_newer: 'pc_old',
+      }),
+      'utf8',
+    );
+    const remoteEnvelopeA = JSON.stringify({
+      _meta: {
+        version: 2,
+        updatedAt: 3000,
+        keys: { k_local_newer: 1500, k_remote_newer: 3000, k_remote_only: 2500 },
+      },
+      k_local_newer: 'deck_old',
+      k_remote_newer: 'deck_v3',
+      k_remote_only: 'deck_only',
+    });
+    const mockSteamA = {
+      isSteamActive: () => true,
+      cloudRead: () => remoteEnvelopeA,
+      cloudWrite: () => true,
+      cloudListFiles: () => [],
+    };
+    const storeA = createCloudStore({
+      baseDir: dirA,
+      steamBridge: mockSteamA,
+      localDebounceMs: 0,
+      cloudDebounceMs: 0,
+    });
+    const mergedA = storeA.loadAllSync();
+
+    // Case B: corrupt local file without clobbering remote cloud
+    const dirB = path.join(tmpRoot, 'corrupt');
+    fs.mkdirSync(dirB, { recursive: true });
+    fs.writeFileSync(path.join(dirB, 'storage.json'), '{corrupt', 'utf8');
+    let remoteWritesB = 0;
+    const mockSteamB = {
+      isSteamActive: () => true,
+      cloudRead: () => null,
+      cloudWrite: () => {
+        remoteWritesB++;
+        return true;
+      },
+      cloudListFiles: () => [],
+    };
+    const storeB = createCloudStore({
+      baseDir: dirB,
+      steamBridge: mockSteamB,
+      localDebounceMs: 0,
+      cloudDebounceMs: 0,
+    });
+    const mergedB = storeB.loadAllSync();
+    const flushedB = await storeB.flushCloud();
+    const backupCreated = fs.readdirSync(dirB).some((n) => n.startsWith('storage.json.corrupt.'));
+
+    cloudMerge = {
+      cases: [
+        {
+          id: 'pc_vs_deck_newer_wins',
+          mergedKeys: {
+            k_local_newer: mergedA.k_local_newer,
+            k_remote_newer: mergedA.k_remote_newer,
+            k_remote_only: mergedA.k_remote_only,
+          },
+        },
+        {
+          id: 'corrupt_local_protects_cloud',
+          mergedKeyCount: Object.keys(mergedB).length,
+          flushCloudReturned: flushedB,
+          remoteWrites: remoteWritesB,
+          backupCreated,
+        },
+      ],
+    };
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  const progMem = makeIsolatedMemoryBridge();
+  let steamProgress;
+  setPlatformBridgeForTest(progMem.bridge);
+  resetSteamProgressForTest();
+  try {
+    progMem.bridge.removeStorageSync('smw_steam_progress_v1');
+    const step1 = recordStageClear({
+      stageId: 'w1_p1',
+      phaseCode: '1-1',
+      worldNumber: 1,
+      rank: 'S',
+      noDamage: true,
+      underPar: true,
+      allWonderCoins: true,
+      hasWonderSeed: true,
+      usedKey: true,
+      usedPSwitch: true,
+    });
+    recordCoinCollected(10);
+    recordWonderCoinCollected();
+    recordWonderSeedCollected();
+    recordEnemyStomped();
+    recordKeyCollected();
+    recordPSwitchActivated();
+    const step2 = recordStudioSave({
+      atmosphere: { skyTopHex: '#112233' },
+      keys: [{ x: 100, y: 100 }],
+    });
+    const step3 = recordStudioVerified({
+      atmosphere: { skyTopHex: '#112233' },
+      keys: [{ x: 100, y: 100 }],
+    });
+    const step4 = recordPackCreated(20);
+    const step5 = recordWorkshopPublished('pack', 20);
+    const step6 = recordWorkshopRemixed();
+    const step7 = recordStageClear({
+      stageId: 'w7_p5',
+      phaseCode: '7-5',
+      worldNumber: 7,
+      rank: 'A',
+      noDamage: false,
+      underPar: false,
+      allWonderCoins: false,
+      hasWonderSeed: false,
+    });
+    const finalSnapshot = getSteamProgressSnapshot();
+    const statTotals = {};
+    for (const d of progMem.statDeltas) {
+      statTotals[d.name] = (statTotals[d.name] ?? 0) + d.delta;
+    }
+    steamProgress = {
+      achievementCount: STEAM_ACHIEVEMENTS.length,
+      statCount: STEAM_STATS.length,
+      achievements: STEAM_ACHIEVEMENTS,
+      stats: STEAM_STATS,
+      transitions: [
+        { step: 'clear_1_1_perfect', newlyUnlocked: step1 },
+        { step: 'studio_save_atm_keys', newlyUnlocked: step2 },
+        { step: 'studio_verified', newlyUnlocked: step3 },
+        { step: 'pack_created_20', newlyUnlocked: step4 },
+        { step: 'workshop_published_pack_20', newlyUnlocked: step5 },
+        { step: 'workshop_remixed', newlyUnlocked: step6 },
+        { step: 'clear_7_5_finale', newlyUnlocked: step7 },
+      ],
+      statTotals,
+      finalSnapshot,
+    };
+  } finally {
+    resetSteamProgressForTest();
+    resetPlatformBridge();
+  }
+
+  return {
+    schemaVersion: 1,
+    creatorAuth,
+    qr: {
+      payloadCount: qrMatrices.length,
+      matrices: qrMatrices,
+    },
+    pacingAndReachability,
+    shareCard: {
+      moodCount: shareCardMoods.length,
+      moods: shareCardMoods,
+      physicsPresetChecks,
+    },
+    cloudMergeAndSteamProgress: {
+      cloudMerge,
+      steamProgress,
+    },
+  };
+}
+
+/** Build Phase 1 Fixture #5: 7 biomes, interactionField, localLights, and 50-stem audio inventory. */
+export function buildWorldBiomesAndSystemsParityFixture() {
+  // 1. All 7 biomes, 10 surface materials, and 5 lighting presets
+  const biomes = VALID_BIOME_IDS.map((id) => BIOME_THEMES[id]);
+  const surfaces = VALID_SURFACE_MATERIALS.map((id) => SURFACE_PHYSICS[id]);
+
+  // 2. WorldInteractionField deterministic stamp + scroll + decay trace
+  const field = new WorldInteractionField();
+  let interactionField;
+  try {
+    field.setBiome('frostbite_glacier');
+    field.stampPlayer(0.0, 1.0, 0.0, 1.2, 0.8, 0.0, FIXED_DT);
+    const snap1 = {
+      step: 'stamp_origin',
+      windowMinX: q(field.getWindowMinX()),
+      sampleOrigin: field.sampleAtWorld(0.0, 0.0),
+      bufferFnv1a64: fnv1a64BytesHex(field.texture.image.data),
+    };
+
+    field.stampPlayer(1.5, 1.0, 0.0, 1.6, 1.2, 0.0, FIXED_DT);
+    const snap2 = {
+      step: 'stamp_scroll_1_5',
+      windowMinX: q(field.getWindowMinX()),
+      sample1_5: field.sampleAtWorld(1.5, 0.0),
+      bufferFnv1a64: fnv1a64BytesHex(field.texture.image.data),
+    };
+
+    field.stampImpulse(2.0, 0.0, 2.6, 1.0, false);
+    const snap3 = {
+      step: 'stamp_impulse_2_0',
+      windowMinX: q(field.getWindowMinX()),
+      sample2_0: field.sampleAtWorld(2.0, 0.0),
+      sample2_8: field.sampleAtWorld(2.8, 0.0),
+      bufferFnv1a64: fnv1a64BytesHex(field.texture.image.data),
+    };
+
+    field.stepDecay(0.5);
+    field.stepDecay(0.5);
+    const snap4 = {
+      step: 'decay_1s',
+      windowMinX: q(field.getWindowMinX()),
+      sample2_0: field.sampleAtWorld(2.0, 0.0),
+      bufferFnv1a64: fnv1a64BytesHex(field.texture.image.data),
+    };
+
+    interactionField = {
+      width: INTERACTION_FIELD_W,
+      height: INTERACTION_FIELD_H,
+      spanX: INTERACTION_SPAN_X,
+      spanZ: INTERACTION_SPAN_Z,
+      biomeKindFrostbite: field.biomeKindUniform.value,
+      steps: [snap1, snap2, snap3, snap4],
+    };
+  } finally {
+    field.dispose();
+  }
+
+  // 3. LocalLightManager 28-light deterministic clustering + hero-4 + nearest-12 culling
+  const lm = new LocalLightManager();
+  let localLights;
+  try {
+    const testLights = [];
+    for (let i = 0; i < 28; i++) {
+      const x = q(1.0 + i * 1.55);
+      const isHero = i % 5 === 0;
+      const palette = ['#ff9b42', '#ff5a36', '#72e2ff', '#ffe27a'];
+      testLights.push({
+        id: `light_${i}`,
+        x,
+        y: q(1.6 + (i % 3) * 0.8),
+        z: q((i % 2 === 0 ? 1 : -1) * 0.45),
+        radius: q(3.8 + (i % 4) * 0.9),
+        color: palette[i % palette.length],
+        intensity: q(1.4 + (i % 5) * 0.35),
+        flickerAmp: isHero ? 0.12 : 0.0,
+        flickerFreq: 4.0,
+        phase: q(i * 0.73),
+        priority: isHero ? 10 : 2 + (i % 3),
+        heroShadow: isHero,
+      });
+    }
+    const activeCount = lm.setLights(testLights, -2.0, 48.0);
+    const sampleBins = [4, 16, 32, 48].map((bin) => ({
+      bin,
+      count: lm.getClusterBinCount(bin),
+      indices: lm.getClusterBinIndices(bin),
+    }));
+
+    const captureFocus = (focusX, timeSec) => {
+      lm.update(timeSec, focusX);
+      const heroSlots = [];
+      for (let s = 0; s < HERO_LIGHT_SLOTS; s++) {
+        const pr = lm.heroPosRadius[s];
+        const ci = lm.heroColorIntensity[s];
+        heroSlots.push({
+          slot: s,
+          x: q(pr.x),
+          y: q(pr.y),
+          z: q(pr.z),
+          radius: q(pr.w),
+          r: q(ci.x),
+          g: q(ci.y),
+          b: q(ci.z),
+          intensity: q(ci.w),
+        });
+      }
+      // Nearest-12 culled X-window selection matching Fletch's 4+12=16 ExtraLights3D rig
+      const nearest12 = [...testLights]
+        .map((l) => ({ ...l, distX: q(Math.abs(l.x - focusX)) }))
+        .sort((a, b) => a.distX - b.distX || b.priority - a.priority)
+        .slice(0, 12)
+        .map((l) => ({ id: l.id, x: l.x, distX: l.distX, priority: l.priority }));
+      return {
+        focusX,
+        timeSec,
+        activeHeroCount: lm.getActiveHeroLights(),
+        heroSlots,
+        nearest12,
+      };
+    };
+
+    localLights = {
+      constants: {
+        MAX_LOCAL_LIGHTS,
+        LIGHT_CLUSTER_BINS,
+        MAX_LIGHTS_PER_BIN,
+        HERO_LIGHT_SLOTS,
+      },
+      activeCount,
+      sampleBins,
+      focusSnapshots: [captureFocus(6.0, 1.25), captureFocus(32.0, 1.25)],
+    };
+  } finally {
+    lm.dispose();
+  }
+
+  // 4. AudioManager full 50-stem MP3 inventory, bus routing, surface table, & World 1 mix curve
+  const bgmBaseSet = new Set(['bgm_rhythm_bass', 'bgm_melody_flute', 'bgm_sparkle_perc']);
+  const loopSet = new Set([...bgmBaseSet, 'amb_meadow_breeze', ...BIOME_AUDIO_STEMS, 'saw_whir']);
+  let totalMp3Bytes = 0;
+  const stems = [...ALL_AUDIO_STEMS].map((stem) => {
+    const absPath = path.join(REPO_ROOT, 'public/audio', `${stem}.mp3`);
+    const info = sha256FileHex(absPath);
+    totalMp3Bytes += info.bytes;
+    const bus = stem.startsWith('bgm_')
+      ? 'Music'
+      : stem.startsWith('amb_')
+        ? 'Ambience'
+        : 'Sfx';
+    return {
+      stem,
+      file: `audio/${stem}.mp3`,
+      bus,
+      loop: loopSet.has(stem),
+      isBiomeStem: BIOME_AUDIO_STEMS.includes(stem),
+      bytes: info.bytes,
+      sha256: info.sha256,
+    };
+  });
+
+  const surfaceAudioProfile = {
+    grass: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.0, gainMul: 1.0 },
+    wood: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.0, gainMul: 1.0 },
+    leaf: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.06, gainMul: 0.92 },
+    stone: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.18, gainMul: 1.04 },
+    brick: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.24, gainMul: 1.06 },
+    starlight: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.12, gainMul: 0.90 },
+    cloud: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.78, gainMul: 0.76 },
+    ice: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.38, gainMul: 0.94 },
+    snow: { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.86, gainMul: 0.88 },
+    lava_crust: { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 0.92, gainMul: 1.06 },
+  };
+
+  const evalCurve = (wonderMode) =>
+    [0, 0.25, 0.5, 0.75, 1.0].map((x) => {
+      const whimsyBoost = wonderMode ? 0.18 : 0.0;
+      const bass = q(0.78 + 0.16 * x);
+      const flute = q(0.45 + 0.55 * Math.min(1, x * 1.45));
+      const sparkleRaw = 0.06 + 0.9 * Math.pow(x, 1.25) + whimsyBoost;
+      const sparkle = q(Math.max(0.06, Math.min(1.02, sparkleRaw)));
+      return {
+        intensity: x,
+        playbackRate: wonderMode ? 1.12 : 1.0,
+        bgm_rhythm_bass: bass,
+        bgm_melody_flute: flute,
+        bgm_sparkle_perc: sparkle,
+      };
+    });
+
+  return {
+    schemaVersion: 1,
+    biomeCount: biomes.length,
+    surfaceCount: surfaces.length,
+    biomes,
+    surfaces,
+    lightingPresets: LIGHTING_PRESETS,
+    interactionField,
+    localLights,
+    audio: {
+      baseStemCount: SOUND_STEMS.length,
+      biomeStemCount: BIOME_AUDIO_STEMS.length,
+      stemCount: stems.length,
+      totalMp3Bytes,
+      budgetMaxBytes: 2_100_000,
+      stems,
+      surfaceAudioProfile,
+      world1IntensityCurve: {
+        normal: evalCurve(false),
+        wonder: evalCurve(true),
+      },
+    },
+  };
+}
+
 export async function exportAllFixtures() {
   fs.mkdirSync(FIXTURE_DIR, { recursive: true });
   const stages35 = await buildStages35Fixture();
   const physicsTraces = await runPhysicsTraceScenarios();
   const renderSpec = buildWorld1RenderParitySpec();
+  const creatorQrPacing = await buildCreatorQrPacingParityFixture(stages35);
+  const biomesAndSystems = buildWorldBiomesAndSystemsParityFixture();
 
   const writeJson = (name, data) => {
     const out = path.join(FIXTURE_DIR, name);
@@ -1281,8 +2024,17 @@ export async function exportAllFixtures() {
   const w1 = writeJson('stages_35.json', stages35);
   const w2 = writeJson('physics_traces_60hz.json', physicsTraces);
   const w3 = writeJson('world1_render_parity_spec.json', renderSpec);
+  const w4 = writeJson('creator_qr_pacing_parity.json', creatorQrPacing);
+  const w5 = writeJson('world_biomes_and_systems_parity.json', biomesAndSystems);
 
-  return { stages35, physicsTraces, renderSpec, files: [w1, w2, w3] };
+  return {
+    stages35,
+    physicsTraces,
+    renderSpec,
+    creatorQrPacing,
+    biomesAndSystems,
+    files: [w1, w2, w3, w4, w5],
+  };
 }
 
 if (import.meta.main) {
@@ -1300,4 +2052,13 @@ if (import.meta.main) {
   for (const sc of res.physicsTraces.scenarios) {
     console.log(`  - ${sc.id}: ${sc.frames.length}f fnv1a64=${sc.fnv1a64}`);
   }
+  console.log(
+    `[parity-kit] Reachability errors across ${res.creatorQrPacing.pacingAndReachability.campaignStageCount} stages: ${res.creatorQrPacing.pacingAndReachability.totalCampaignErrors}`,
+  );
+  console.log(
+    `[parity-kit] QR payloads=${res.creatorQrPacing.qr.payloadCount}, Achievements=${res.creatorQrPacing.cloudMergeAndSteamProgress.steamProgress.achievementCount}, Stats=${res.creatorQrPacing.cloudMergeAndSteamProgress.steamProgress.statCount}`,
+  );
+  console.log(
+    `[parity-kit] Biomes=${res.biomesAndSystems.biomeCount}, Surfaces=${res.biomesAndSystems.surfaceCount}, MP3 stems=${res.biomesAndSystems.audio.stemCount} (${(res.biomesAndSystems.audio.totalMp3Bytes / 1e6).toFixed(2)} MB)`,
+  );
 }

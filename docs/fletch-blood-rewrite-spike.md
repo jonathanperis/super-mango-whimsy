@@ -4,6 +4,7 @@
 - **Source Baseline:** `super-mango-whimsy` `main` @ `52f6b19450da17afbb70bae300c1ab42ba7f5475`
 - **Target Engine:** `jonathanperis/fletch` tag **`v0.1.0-alpha1`** (note: published as git tag `v0.1.0-alpha1` on `main`, not branch `version/0-1-0-alpha1`) pinned to **Blood `0.0.22`**
 - **Scope:** Research & feasibility spike only — zero rewrite code written yet.
+- **Follow-up contract & golden fixtures:** See [docs/blood-migration-contract.md](./blood-migration-contract.md) for the updated 95%/5% migration boundary, full 11-interface `pkg/mango_steam` C23 flat-API contract, verified `BC7+Zstd` asset pack metrics, and Round 4 exit gate, plus [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md) for all 5 deterministic parity fixtures.
 
 ---
 

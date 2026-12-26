@@ -11,6 +11,7 @@
     "steam:dev": "bun run build:steam && npm --prefix desktop run start",
     "steam:pack:linux": "bun run build:steam && npm --prefix desktop run pack:linux",
     "steam:bake:hd": "python3 scripts/textures/bake_steam_hd_ktx2.py && node scripts/models/pack_meshopt.mjs",
+    "blood:bake:assets": "python3 scripts/textures/bake_fletch_blood_pack.py",
     "steam:smoke": "bun run build:steam && env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",

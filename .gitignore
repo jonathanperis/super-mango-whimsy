@@ -9,6 +9,7 @@ desktop/assets-hd/textures/
 desktop/assets-hd/models/
 desktop/assets-hd/basis/
 desktop/assets-hd/manifest.json
+desktop/assets-blood/
 desktop/steam/capsules/
 .vite/
 *.tsbuildinfo

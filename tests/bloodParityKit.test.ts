@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  buildCreatorQrPacingParityFixture,
   buildStages35Fixture,
   buildWorld1RenderParitySpec,
+  buildWorldBiomesAndSystemsParityFixture,
   FIXTURE_DIR,
   runPhysicsTraceScenarios,
 } from '../scripts/export-blood-parity-kit.mjs';
@@ -128,5 +130,61 @@ describe('Blood/Fletch Cross-Engine Golden Parity Kit', () => {
     expect(saved.camera.baseTargetY).toBe(BASE_TARGET_Y);
     expect(saved.assets.modelCount).toBe(48);
     expect(saved.referencePoses.length).toBe(3);
+  });
+
+  test('creator_qr_pacing_parity.json matches live creatorAuth, QR, pacing, shareCard, cloudStore & steamProgress with zero drift', async () => {
+    const saved = readJson('creator_qr_pacing_parity.json');
+    const stages35 = await buildStages35Fixture();
+    const fresh = await buildCreatorQrPacingParityFixture(stages35);
+
+    expect(saved).toEqual(fresh);
+    expect(saved.creatorAuth.sha256Vectors[0].digestHex).toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    );
+    expect(saved.creatorAuth.ownershipCases.find((c: any) => c.id === 'matching_key').result.unlockedVia).toBe('key');
+    expect(saved.creatorAuth.ownershipCases.find((c: any) => c.id === 'wrong_key_other_seal').result.isCreator).toBe(false);
+
+    expect(saved.qr.payloadCount).toBe(4);
+    expect(saved.qr.matrices.find((m: any) => m.id === 'overflow_5stage_campaign_url').overflow).toBe(true);
+    expect(saved.qr.matrices.find((m: any) => m.id === 'long_20stage_smwp1z_url').version).toBeGreaterThanOrEqual(20);
+
+    expect(saved.pacingAndReachability.campaignStageCount).toBe(35);
+    expect(saved.pacingAndReachability.totalCampaignErrors).toBe(0);
+    const gapNeg = saved.pacingAndReachability.syntheticNegatives.find((n: any) => n.id === 'synthetic_impossible_gap');
+    const cliffNeg = saved.pacingAndReachability.syntheticNegatives.find((n: any) => n.id === 'synthetic_impossible_cliff');
+    expect(gapNeg.findings.some((f: any) => f.severity === 'error' && f.kind === 'gap')).toBe(true);
+    expect(cliffNeg.findings.some((f: any) => f.severity === 'error' && f.kind === 'cliff')).toBe(true);
+
+    expect(saved.shareCard.moodCount).toBe(5);
+    expect(saved.shareCard.physicsPresetChecks.find((p: any) => p.inputId === 'custom_override').detected.id).toBe('custom');
+
+    const mergeCase = saved.cloudMergeAndSteamProgress.cloudMerge.cases.find((c: any) => c.id === 'pc_vs_deck_newer_wins');
+    expect(mergeCase.mergedKeys).toEqual({
+      k_local_newer: 'pc_v2',
+      k_remote_newer: 'deck_v3',
+      k_remote_only: 'deck_only',
+    });
+    const corruptCase = saved.cloudMergeAndSteamProgress.cloudMerge.cases.find((c: any) => c.id === 'corrupt_local_protects_cloud');
+    expect(corruptCase.flushCloudReturned).toBe(false);
+    expect(corruptCase.remoteWrites).toBe(0);
+    expect(corruptCase.backupCreated).toBe(true);
+    expect(saved.cloudMergeAndSteamProgress.steamProgress.achievementCount).toBe(20);
+    expect(saved.cloudMergeAndSteamProgress.steamProgress.statCount).toBe(11);
+  });
+
+  test('world_biomes_and_systems_parity.json matches all 7 biomes, interactionField, localLights & 50-stem MP3 inventory', () => {
+    const saved = readJson('world_biomes_and_systems_parity.json');
+    const fresh = buildWorldBiomesAndSystemsParityFixture();
+
+    expect(saved).toEqual(fresh);
+    expect(saved.biomeCount).toBe(7);
+    expect(saved.surfaceCount).toBe(10);
+    expect(Object.keys(saved.lightingPresets).length).toBe(5);
+    expect(saved.interactionField.steps.length).toBe(4);
+    expect(saved.localLights.activeCount).toBe(28);
+    expect(saved.localLights.focusSnapshots.every((f: any) => f.nearest12.length === 12)).toBe(true);
+    expect(saved.audio.stemCount).toBe(50);
+    expect(saved.audio.totalMp3Bytes).toBeLessThanOrEqual(2_100_000);
+    expect(saved.audio.world1IntensityCurve.wonder[0].playbackRate).toBe(1.12);
   });
 });
