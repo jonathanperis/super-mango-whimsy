@@ -1,0 +1,702 @@
+namespace mango_core
+
+pub const EV_JUMP: u32 = 1u32
+pub const EV_LAND: u32 = 2u32
+pub const EV_GP: u32 = 4u32
+pub const EV_BOUNCE_SMALL: u32 = 8u32
+pub const EV_BOUNCE_MEDIUM: u32 = 16u32
+pub const EV_BOUNCE_HIGH: u32 = 32u32
+pub const EV_KEY: u32 = 64u32
+pub const EV_SPLASH: u32 = 128u32
+pub const EV_FELL: u32 = 256u32
+pub const EV_LAVA_SEAR: u32 = 512u32
+pub const EV_BRIDGE_BREAK: u32 = 1024u32
+
+pub const FLOAT_PLATFORM_H: f64 = 16.0
+pub const CRUMBLE_STAND_LIMIT: f64 = 0.75
+pub const BRIDGE_FALL_DELAY: f64 = 0.2
+pub const BOUNCEPAD_SRC_H: f64 = 18.0
+pub const BOUNCEPAD_ART_X: f64 = 16.0
+pub const BOUNCEPAD_ART_W: f64 = 16.0
+priv const PLANK_MESH_THICKNESS: f64 = 0.12
+priv const KEY_W: f64 = 22.0
+priv const KEY_H: f64 = 26.0
+priv const PSWITCH_W: f64 = 28.0
+priv const PSWITCH_H: f64 = 20.0
+
+@derive(Copy)
+pub struct StepEvents {
+    pub bits: u32
+}
+
+@derive(Copy)
+pub struct EntityStepResult {
+    pub carry_dx: f64
+    pub carry_dy: f64
+    pub has_carry_slot: bool
+    pub carry_slot: u64
+    pub events_bits: u32
+}
+
+@derive(Copy, Eq, Show)
+pub enum FloatPlatformMode {
+    Static
+    Crumble
+    Rail
+    WonderWave
+}
+
+@derive(Copy)
+pub struct RailTile {
+    pub x: f64
+    pub y: f64
+}
+
+pub struct RailData {
+    pub tiles: Vec<RailTile>
+    pub closed: bool
+}
+
+pub struct FloatPlatformState {
+    pub mode: FloatPlatformMode
+    pub channel: u8
+    pub p_switch_solid: bool
+    pub active: bool
+    pub falling: bool
+    pub init_x: f64
+    pub init_y: f64
+    pub x: f64
+    pub y: f64
+    pub prev_x: f64
+    pub prev_y: f64
+    pub w: f64
+    pub h: f64
+    pub stand_timer: f64
+    pub respawn_delay: f64
+    pub debris_life: f64
+    pub rail_index: i32
+    pub t: f64
+    pub speed: f64
+    pub direction: f64
+    pub collider_slot: u64
+    pub collider_hy: f64
+}
+
+@derive(Copy)
+pub struct BridgeBrick {
+    pub active: bool
+    pub falling: bool
+    pub fall_delay: f64
+    pub debris_life: f64
+    pub collider_slot: u64
+}
+
+pub struct BridgeState {
+    pub x: f64
+    pub base_y: f64
+    pub brick_count: u64
+    pub bricks: Vec<BridgeBrick>
+    pub settled: bool
+}
+
+@derive(Copy)
+pub struct BouncepadState {
+    pub x: f64
+    pub y: f64
+    pub launch_vy: f64
+    pub tier: u8 // 0=small, 1=medium, 2=high
+}
+
+@derive(Copy)
+pub struct KeyState {
+    pub x: f64
+    pub y: f64
+    pub active: bool
+}
+
+@derive(Copy)
+pub struct PSwitchState {
+    pub x: f64
+    pub y: f64
+    pub duration: f64
+    pub channel: u8
+    pub pressed: bool
+}
+
+pub struct SandboxEntities {
+    pub rails: Vec<RailData>
+    pub float_platforms: Vec<FloatPlatformState>
+    pub bridges: Vec<BridgeState>
+    pub bouncepads: Vec<BouncepadState>
+    pub keys: Vec<KeyState>
+    pub p_switches: Vec<PSwitchState>
+    pub p_switch_timer: f64
+    pub p_switch_channels_mask: u32
+    pub keys_collected: u32
+}
+
+priv fn ent_doc_f64_or(obj: std.json.DocNode, key: str, fallback: f64) -> f64 {
+    match obj.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(fv) => if std.f64.is_finite(fv) { fv } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn ent_doc_str_or(obj: std.json.DocNode, key: str, fallback: str) -> str {
+    match obj.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn ent_rects_intersect(ax: f64, ay: f64, aw: f64, ah: f64, bx: f64, by: f64, bw: f64, bh: f64) -> bool {
+    ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+priv fn pos_mod_f64(n: f64, m: f64) -> f64 {
+    let r = n - std.f64.floor(n / m) * m
+    if r < 0.0 { r + m } else { r }
+}
+
+priv fn rail_world_pos(rail: view RailData, t_in: f64) -> (f64, f64) {
+    let count = rail.tiles.len()
+    if count == 0u64 { return (0.0, 0.0) }
+    let cf = count.to_f64()
+    let t = if rail.closed { pos_mod_f64(t_in, cf) } else { std.f64.clamp(t_in, 0.0, cf - 1.0) }
+    let i_raw = std.f64.floor(t).to_i64()
+    let i = std.num.clamp(i_raw, 0i64, (count - 1u64).to_i64()).to_u64()
+    let j = if rail.closed { (i + 1u64) % count } else { std.num.min(i + 1u64, count - 1u64) }
+    let frac = t - i.to_f64()
+    let ti = rail.tiles[i]
+    let tj = rail.tiles[j]
+    let cix = ti.x + RAIL_TILE_W * 0.5
+    let ciy = ti.y + RAIL_TILE_H * 0.5
+    let cjx = tj.x + RAIL_TILE_W * 0.5
+    let cjy = tj.y + RAIL_TILE_H * 0.5
+    (cix + (cjx - cix) * frac, ciy + (cjy - ciy) * frac)
+}
+
+priv fn parse_fp_mode(s: str) -> FloatPlatformMode {
+    if s == "CRUMBLE" || s == "crumble" { .Crumble }
+    else if s == "RAIL" || s == "rail" { .Rail }
+    else if s == "WONDER_WAVE" || s == "wonder_wave" { .WonderWave }
+    else { .Static }
+}
+
+priv fn spawn_bouncepad_group(
+    mut bouncepads: Vec<BouncepadState>,
+    phys: view PhysicsWorld,
+    root: std.json.DocNode,
+    key: str,
+    default_vy: f64,
+    tier: u8,
+) {
+    match root.get(key) {
+        .Some(arr) => {
+            if !arr.is_array() { return }
+            let it = arr.elems()
+            while true {
+                match it.next(arr) {
+                    .Some(bp) => {
+                        let px = ent_doc_f64_or(bp, "x", 0.0)
+                        let launch_vy = ent_doc_f64_or(bp, "launch_vy", default_vy)
+                        let x3 = (px + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5) / TILE_SIZE
+                        let from_y3 = (GAME_H - FLOOR_Y) / TILE_SIZE + 3.0
+                        let bp_surface_y = match phys.raycast_ground_y(x3, from_y3, FRONT_LANE_Z, 12.0, LAYER_TERRAIN_SOLID) {
+                            .Some(gy) => GAME_H - gy * TILE_SIZE,
+                            .None => FLOOR_Y,
+                        }
+                        bouncepads.push(BouncepadState {
+                            x: px,
+                            y: bp_surface_y - BOUNCEPAD_SRC_H,
+                            launch_vy,
+                            tier,
+                        })
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
+}
+
+pub fn SandboxEntities.empty() -> SandboxEntities {
+    SandboxEntities {
+        rails: [],
+        float_platforms: [],
+        bridges: [],
+        bouncepads: [],
+        keys: [],
+        p_switches: [],
+        p_switch_timer: 0.0,
+        p_switch_channels_mask: 0u32,
+        keys_collected: 0u32,
+    }
+}
+
+pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsWorld) -> SandboxEntities {
+    // 1. Rails
+    let rails: Vec<RailData> = []
+    match root.get("rails") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(r) => {
+                            let layout = ent_doc_str_or(r, "layout", "RECT")
+                            let x0 = std.f64.floor(ent_doc_f64_or(r, "x", 0.0))
+                            let y0 = std.f64.floor(ent_doc_f64_or(r, "y", 0.0))
+                            let w_tiles = std.f64.max(2.0, std.f64.floor(ent_doc_f64_or(r, "w", 2.0))).to_i64()
+                            let h_tiles = std.f64.max(2.0, std.f64.floor(ent_doc_f64_or(r, "h", 2.0))).to_i64()
+                            let tiles: Vec<RailTile> = []
+                            let closed = layout == "RECT" || layout == "rect"
+                            if closed {
+                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * RAIL_TILE_W, y: y0 }) }
+                                if h_tiles > 2i64 {
+                                    for j in 1i64..(h_tiles - 1i64) {
+                                        tiles.push(RailTile { x: x0 + (w_tiles - 1i64).to_f64() * RAIL_TILE_W, y: y0 + j.to_f64() * RAIL_TILE_H })
+                                    }
+                                }
+                                let rev_i = w_tiles - 1i64
+                                while rev_i >= 0i64 {
+                                    tiles.push(RailTile { x: x0 + rev_i.to_f64() * RAIL_TILE_W, y: y0 + (h_tiles - 1i64).to_f64() * RAIL_TILE_H })
+                                    rev_i = rev_i - 1i64
+                                }
+                                let rev_j = h_tiles - 2i64
+                                while rev_j >= 1i64 {
+                                    tiles.push(RailTile { x: x0, y: y0 + rev_j.to_f64() * RAIL_TILE_H })
+                                    rev_j = rev_j - 1i64
+                                }
+                            } else {
+                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * RAIL_TILE_W, y: y0 }) }
+                            }
+                            rails.push(RailData { tiles, closed })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // 2. Float platforms
+    let float_platforms: Vec<FloatPlatformState> = []
+    match root.get("float_platforms") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(fp) => {
+                            let mode = parse_fp_mode(ent_doc_str_or(fp, "mode", "STATIC"))
+                            let tile_count = std.f64.max(2.0, std.f64.floor(ent_doc_f64_or(fp, "tile_count", 3.0)))
+                            let w_px = tile_count * FLOAT_PLATFORM_PIECE_W
+                            let h_px = FLOAT_PLATFORM_H
+                            let x_px = ent_doc_f64_or(fp, "x", 0.0)
+                            let y_px = ent_doc_f64_or(fp, "y", 180.0)
+                            let rail_index = std.f64.floor(ent_doc_f64_or(fp, "rail_index", 0.0)).to_i32()
+                            let t_offset = ent_doc_f64_or(fp, "t_offset", 0.0)
+                            let speed = ent_doc_f64_or(fp, "speed", 0.0)
+                            if mode == .Rail && rail_index >= 0 && rail_index.to_u64() < rails.len() {
+                                let cpos = rail_world_pos(rails[rail_index.to_u64()], t_offset)
+                                x_px = cpos.0 - w_px * 0.5
+                                y_px = cpos.1 - h_px * 0.5
+                            }
+                            let ch_raw = ent_doc_f64_or(fp, "channel", 0.0).to_i32()
+                            let channel: u8 = if ch_raw >= 1 && ch_raw <= 4 { ch_raw.to_u8() } else { 0u8 }
+                            let init_solid = channel != 1u8 && channel != 3u8
+                            let w3 = w_px / TILE_SIZE
+                            let h3 = h_px / TILE_SIZE
+                            let fp_hy = std.f64.max(h3 * 0.5, 0.18)
+                            let init_x3 = (x_px + w_px * 0.5) / TILE_SIZE
+                            let init_y3 = (GAME_H - y_px) / TILE_SIZE
+                            let slot = phys.register_kinematic_box(init_x3, init_y3 - fp_hy, 0.0, w3 * 0.5, fp_hy, 0.80, LAYER_PLATFORM_SOLID)
+                            if !init_solid {
+                                phys.set_kinematic_enabled(slot, false)
+                                phys.set_kinematic_player_solid(slot, false)
+                            }
+                            float_platforms.push(FloatPlatformState {
+                                mode,
+                                channel,
+                                p_switch_solid: init_solid,
+                                active: true,
+                                falling: false,
+                                init_x: x_px,
+                                init_y: y_px,
+                                x: x_px,
+                                y: y_px,
+                                prev_x: x_px,
+                                prev_y: y_px,
+                                w: w_px,
+                                h: h_px,
+                                stand_timer: 0.0,
+                                respawn_delay: 0.0,
+                                debris_life: 0.0,
+                                rail_index,
+                                t: t_offset,
+                                speed,
+                                direction: 1.0,
+                                collider_slot: slot,
+                                collider_hy: fp_hy,
+                            })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // 3. Bridges
+    let bridges: Vec<BridgeState> = []
+    match root.get("bridges") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(br_node) => {
+                            let bx = ent_doc_f64_or(br_node, "x", 0.0)
+                            let by = ent_doc_f64_or(br_node, "y", 172.0)
+                            let bcount = std.f64.max(1.0, std.f64.floor(ent_doc_f64_or(br_node, "brick_count", 1.0))).to_u64()
+                            let span_w3 = (bcount.to_f64() * BRIDGE_TILE_W) / TILE_SIZE
+                            let y_top3 = (GAME_H - by) / TILE_SIZE
+                            let sag_depth = std.f64.clamp(span_w3 * 0.048, 0.065, 0.15)
+                            let plank_hx = (BRIDGE_TILE_W * 0.5) / TILE_SIZE
+                            let bricks: Vec<BridgeBrick> = Vec.with_capacity(bcount)
+                            for k in 0..bcount {
+                                let u = (k.to_f64() + 0.5) / bcount.to_f64()
+                                let sag_y = -std.f64.sin(u * std.f64.PI) * sag_depth
+                                let px3 = (bx + (k.to_f64() + 0.5) * BRIDGE_TILE_W) / TILE_SIZE
+                                let plank_hy = (PLANK_MESH_THICKNESS - sag_y) * 0.5
+                                let slot = phys.register_kinematic_box(px3, y_top3 - plank_hy, 0.0, plank_hx, plank_hy, 0.80, LAYER_PLATFORM_SOLID)
+                                bricks.push(BridgeBrick {
+                                    active: true,
+                                    falling: false,
+                                    fall_delay: -1.0,
+                                    debris_life: 0.0,
+                                    collider_slot: slot,
+                                })
+                            }
+                            bridges.push(BridgeState { x: bx, base_y: by, brick_count: bcount, bricks, settled: true })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // 4. Bouncepads
+    let bouncepads: Vec<BouncepadState> = []
+    spawn_bouncepad_group(mut bouncepads, phys, root, "bouncepads_small", -380.0, 0u8)
+    spawn_bouncepad_group(mut bouncepads, phys, root, "bouncepads_medium", -536.25, 1u8)
+    spawn_bouncepad_group(mut bouncepads, phys, root, "bouncepads_high", -700.0, 2u8)
+
+    // 5. Keys & P-Switches
+    let keys: Vec<KeyState> = []
+    match root.get("keys") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(kn) => {
+                            keys.push(KeyState { x: ent_doc_f64_or(kn, "x", 0.0), y: ent_doc_f64_or(kn, "y", 0.0), active: true })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let p_switches: Vec<PSwitchState> = []
+    match root.get("p_switches") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(sw) => {
+                            let sx = ent_doc_f64_or(sw, "x", 0.0)
+                            let sy = ent_doc_f64_or(sw, "y", FLOOR_Y - PSWITCH_H)
+                            let dur = std.f64.clamp(ent_doc_f64_or(sw, "duration", 8.0), 2.0, 30.0)
+                            let ch_raw = ent_doc_f64_or(sw, "channel", 0.0).to_i32()
+                            let ch: u8 = if ch_raw >= 1 && ch_raw <= 4 { ch_raw.to_u8() } else { 0u8 }
+                            p_switches.push(PSwitchState { x: sx, y: sy, duration: dur, channel: ch, pressed: false })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    SandboxEntities {
+        rails,
+        float_platforms,
+        bridges,
+        bouncepads,
+        keys,
+        p_switches,
+        p_switch_timer: 0.0,
+        p_switch_channels_mask: 0u32,
+        keys_collected: 0u32,
+    }
+}
+
+pub fn SandboxEntities.bridge_has_solid_at(e: view SandboxEntities, bridge_idx: u64, check_x: f64) -> bool {
+    if bridge_idx >= e.bridges.len() { return false }
+    let b: view BridgeState = e.bridges[bridge_idx]
+    if check_x < b.x || check_x >= b.x + b.brick_count.to_f64() * BRIDGE_TILE_W { return false }
+    let idx = std.f64.floor((check_x - b.x) / BRIDGE_TILE_W).to_i64()
+    if idx < 0i64 || idx.to_u64() >= b.bricks.len() { return false }
+    let br = b.bricks[idx.to_u64()]
+    br.active && !br.falling
+}
+
+priv fn is_channel_visible(p_switch_timer: f64, p_switch_channels_mask: u32, channel: u8) -> bool {
+    if channel == 0u8 { return true }
+    let p_active = p_switch_timer > 0.0
+    let bit = 1u32 << channel.to_u32()
+    let ch_active = p_active && ((p_switch_channels_mask & bit) != 0u32 || channel <= 2u8)
+    if channel == 1u8 || channel == 3u8 { ch_active }
+    else if channel == 2u8 || channel == 4u8 { !ch_active }
+    else { true }
+}
+
+pub fn SandboxEntities.step_before_player(
+    mut e: SandboxEntities,
+    mut phys: PhysicsWorld,
+    dt: f64,
+    landed_fp_idx: i32,
+    landed_bridge_idx: i32,
+    player_cx: f64,
+    player_drowning: bool,
+    phit_x: f64,
+    phit_y: f64,
+    phit_w: f64,
+    phit_h: f64,
+) -> EntityStepResult {
+    let carry_dx = 0.0
+    let carry_dy = 0.0
+    let has_carry_slot = false
+    let carry_slot: u64 = 0u64
+    let events_bits: u32 = 0u32
+
+    // 1. Update float platforms
+    for i in 0..e.float_platforms.len() {
+        let fp_active = e.float_platforms[i].active
+        let fp_mode = e.float_platforms[i].mode
+        if !fp_active {
+            if fp_mode == .Crumble && e.float_platforms[i].respawn_delay > 0.0 {
+                let next_d = std.f64.max(0.0, e.float_platforms[i].respawn_delay - dt)
+                e.float_platforms[i].respawn_delay = next_d
+                if next_d == 0.0 {
+                    let want = is_channel_visible(e.p_switch_timer, e.p_switch_channels_mask, e.float_platforms[i].channel)
+                    e.float_platforms[i].active = true
+                    e.float_platforms[i].falling = false
+                    e.float_platforms[i].stand_timer = 0.0
+                    e.float_platforms[i].x = e.float_platforms[i].init_x
+                    e.float_platforms[i].y = e.float_platforms[i].init_y
+                    e.float_platforms[i].prev_x = e.float_platforms[i].init_x
+                    e.float_platforms[i].prev_y = e.float_platforms[i].init_y
+                    e.float_platforms[i].p_switch_solid = want
+                    let slot = e.float_platforms[i].collider_slot
+                    let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / TILE_SIZE
+                    let y3 = (GAME_H - e.float_platforms[i].y) / TILE_SIZE
+                    phys.set_kinematic_pos(slot, x3, y3 - e.float_platforms[i].collider_hy, 0.0)
+                    phys.set_kinematic_enabled(slot, want)
+                    phys.set_kinematic_player_solid(slot, want)
+                }
+            }
+            continue
+        }
+
+        let ch = e.float_platforms[i].channel
+        if ch >= 1u8 && ch <= 4u8 {
+            let want = is_channel_visible(e.p_switch_timer, e.p_switch_channels_mask, ch)
+            if want != e.float_platforms[i].p_switch_solid {
+                e.float_platforms[i].p_switch_solid = want
+                let slot = e.float_platforms[i].collider_slot
+                phys.set_kinematic_enabled(slot, want)
+                phys.set_kinematic_player_solid(slot, want)
+            }
+            if !want { continue }
+        }
+
+        let prev_x = e.float_platforms[i].x
+        let prev_y = e.float_platforms[i].y
+        e.float_platforms[i].prev_x = prev_x
+        e.float_platforms[i].prev_y = prev_y
+
+        if fp_mode == .Crumble {
+            if !e.float_platforms[i].falling {
+                if landed_fp_idx >= 0 && landed_fp_idx.to_u64() == i {
+                    let st = e.float_platforms[i].stand_timer + dt
+                    e.float_platforms[i].stand_timer = st
+                    if st >= CRUMBLE_STAND_LIMIT {
+                        e.float_platforms[i].falling = true
+                        e.float_platforms[i].debris_life = 0.0
+                        phys.set_kinematic_enabled(e.float_platforms[i].collider_slot, false)
+                    }
+                } else {
+                    e.float_platforms[i].stand_timer = std.f64.max(0.0, e.float_platforms[i].stand_timer - dt * 2.4)
+                }
+            } else {
+                let dl = e.float_platforms[i].debris_life + dt
+                e.float_platforms[i].debris_life = dl
+                if dl >= 1.2 {
+                    e.float_platforms[i].active = false
+                    e.float_platforms[i].respawn_delay = 3.8
+                }
+                continue
+            }
+        } else if fp_mode == .Rail {
+            let r_idx = e.float_platforms[i].rail_index
+            if r_idx >= 0 && r_idx.to_u64() < e.rails.len() {
+                let ru = r_idx.to_u64()
+                let count = e.rails[ru].tiles.len()
+                let closed = e.rails[ru].closed
+                let next_t = e.float_platforms[i].t
+                let next_dir = e.float_platforms[i].direction
+                if closed {
+                    next_t = pos_mod_f64(next_t + e.float_platforms[i].speed * dt, count.to_f64())
+                } else {
+                    next_t = next_t + e.float_platforms[i].speed * next_dir * dt
+                    let max_t = (count - 1u64).to_f64()
+                    if next_t >= max_t {
+                        next_t = max_t
+                        next_dir = -1.0
+                    } else if next_t <= 0.0 {
+                        next_t = 0.0
+                        next_dir = 1.0
+                    }
+                }
+                e.float_platforms[i].t = next_t
+                e.float_platforms[i].direction = next_dir
+                let t_safe = if !closed && next_t >= (count - 1u64).to_f64() {
+                    (count - 1u64).to_f64() - 0.0001
+                } else {
+                    next_t
+                }
+                let cpos = rail_world_pos(e.rails[ru], t_safe)
+                e.float_platforms[i].x = cpos.0 - e.float_platforms[i].w * 0.5
+                e.float_platforms[i].y = cpos.1 - e.float_platforms[i].h * 0.5
+            }
+        }
+
+        if landed_fp_idx >= 0 && landed_fp_idx.to_u64() == i && e.float_platforms[i].p_switch_solid {
+            let dx = e.float_platforms[i].x - prev_x
+            let dy = e.float_platforms[i].y - prev_y
+            if std.f64.abs(dx) > 0.0001 || std.f64.abs(dy) > 0.0001 {
+                carry_dx = dx
+                carry_dy = dy
+                has_carry_slot = true
+                carry_slot = e.float_platforms[i].collider_slot
+            }
+        }
+
+        if fp_mode == .Rail || fp_mode == .WonderWave {
+            let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / TILE_SIZE
+            let y3 = (GAME_H - e.float_platforms[i].y) / TILE_SIZE
+            phys.set_kinematic_pos(e.float_platforms[i].collider_slot, x3, y3 - e.float_platforms[i].collider_hy, 0.0)
+        }
+    }
+
+    // 2. Update bridges
+    for bi in 0..e.bridges.len() {
+        let is_rider = landed_bridge_idx >= 0 && landed_bridge_idx.to_u64() == bi
+        if !is_rider && e.bridges[bi].settled { continue }
+        let n = e.bridges[bi].bricks.len()
+        if is_rider {
+            let idx = std.f64.floor((player_cx - e.bridges[bi].x) / BRIDGE_TILE_W).to_i64()
+            if idx >= 0i64 && idx.to_u64() < n {
+                let ui = idx.to_u64()
+                let br = e.bridges[bi].bricks[ui]
+                if br.active && !br.falling && br.fall_delay < 0.0 {
+                    e.bridges[bi].bricks[ui] = BridgeBrick { fall_delay: 0.0, ..br }
+                    e.bridges[bi].settled = false
+                }
+            }
+        }
+        let any_moving = false
+        for k in 0..n {
+            let br = e.bridges[bi].bricks[k]
+            if !br.active { continue }
+            if !br.falling {
+                if br.fall_delay >= 0.0 {
+                    any_moving = true
+                    let nd = br.fall_delay + dt
+                    if nd >= BRIDGE_FALL_DELAY {
+                        phys.set_kinematic_enabled(br.collider_slot, false)
+                        e.bridges[bi].bricks[k] = BridgeBrick { fall_delay: nd, falling: true, debris_life: 0.0, ..br }
+                    } else {
+                        e.bridges[bi].bricks[k] = BridgeBrick { fall_delay: nd, ..br }
+                    }
+                }
+            } else {
+                any_moving = true
+                let dl = br.debris_life + dt
+                if dl >= 1.2 {
+                    e.bridges[bi].bricks[k] = BridgeBrick { active: false, debris_life: dl, ..br }
+                } else {
+                    e.bridges[bi].bricks[k] = BridgeBrick { debris_life: dl, ..br }
+                }
+            }
+        }
+        e.bridges[bi].settled = !is_rider && !any_moving
+    }
+
+    // 3. Update triggers timer
+    if e.p_switch_timer > 0.0 {
+        let nt = std.f64.max(0.0, e.p_switch_timer - dt)
+        e.p_switch_timer = nt
+        if nt == 0.0 {
+            e.p_switch_channels_mask = 0u32
+            for si in 0..e.p_switches.len() {
+                let sw = e.p_switches[si]
+                if sw.pressed {
+                    e.p_switches[si] = PSwitchState { pressed: false, ..sw }
+                }
+            }
+        }
+    }
+
+    // 4. Trigger collisions (after player check guard matches entities/index.ts:1595)
+    if !player_drowning {
+        for ki in 0..e.keys.len() {
+            let k = e.keys[ki]
+            if !k.active { continue }
+            if ent_rects_intersect(phit_x, phit_y, phit_w, phit_h, k.x, k.y, KEY_W, KEY_H) {
+                e.keys[ki] = KeyState { active: false, ..k }
+                e.keys_collected = e.keys_collected + 1u32
+                events_bits = events_bits | EV_KEY
+            }
+        }
+        for si in 0..e.p_switches.len() {
+            let sw = e.p_switches[si]
+            if sw.pressed { continue }
+            if ent_rects_intersect(phit_x, phit_y, phit_w, phit_h, sw.x, sw.y, PSWITCH_W, PSWITCH_H) {
+                e.p_switches[si] = PSwitchState { pressed: true, ..sw }
+                if sw.channel >= 1u8 && sw.channel <= 4u8 {
+                    e.p_switch_channels_mask = e.p_switch_channels_mask | (1u32 << sw.channel.to_u32())
+                }
+                e.p_switch_timer = sw.duration
+            }
+        }
+    }
+
+    EntityStepResult { carry_dx, carry_dy, has_carry_slot, carry_slot, events_bits }
+}

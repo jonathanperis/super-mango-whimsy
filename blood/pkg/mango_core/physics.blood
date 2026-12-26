@@ -1,0 +1,858 @@
+namespace mango_core
+
+pub const LAYER_TERRAIN_SOLID: u32 = 1u32
+pub const LAYER_PLATFORM_SOLID: u32 = 2u32
+pub const LAYER_ALL_SOLID: u32 = 3u32
+pub const PLAYER_SOLID_MASK: u32 = 3u32
+
+pub const FRONT_LANE_Z: f64 = 0.52
+pub const PILLAR_TOP_Z: f64 = -0.18
+pub const PILLAR_Z_CENTER: f64 = -0.34
+pub const PILLAR_HALF_Z: f64 = 0.46
+pub const PILLAR_VISUAL_FRONT_Z: f64 = 0.12
+pub const VINE_ROPE_FRONT_Z: f64 = 0.18
+pub const PLAYER_CLIMB_Z: f64 = 0.28
+pub const LADDER_FRONT_Z: f64 = 0.54
+
+pub const PLAYER_WALL_HALF_W: f64 = 0.36
+pub const PLAYER_FOOT_HALF_W: f64 = 0.20
+pub const PLAYER_COLLIDER_HZ: f64 = 0.16
+pub const CORNER_SLIP_MAX_PX: f64 = 8.0
+pub const PLATFORM_LIP_PAD_X: f64 = 0.10
+
+priv const FLOOR_Z_CENTER: f64 = 0.08
+priv const FLOOR_HALF_Z: f64 = 0.84
+priv const PLATFORM_HALF_Z: f64 = 0.82
+priv const WATER_GAP_CLAMP_FEET_Y3: f64 = (300.0 - (252.0 + 2.0)) / 48.0
+priv const WATER_GAP_WALL_HALF_W: f64 = (32.0 * 0.5 - 2.5) / 48.0 // 0.28125 > 0.20 -> clamped to 0.20
+
+priv const SKIN: f64 = 0.0002
+priv const Z_EPS: f64 = 0.0001
+priv const HORIZ_OVERLAP_TOL: f64 = 0.0001
+priv const VERT_OVERLAP_TOL: f64 = 0.004
+priv const HORIZ_PEN_TOL: f64 = 0.008
+priv const VERT_DEPEN_TOL: f64 = 0.024
+
+@derive(Copy)
+pub struct SolidAabb {
+    pub cx: f64
+    pub cy: f64
+    pub cz: f64
+    pub hx: f64
+    pub hy: f64
+    pub hz: f64
+    pub layer: u32
+    pub enabled: bool
+    pub player_solid: bool
+    pub surface: SurfaceMaterialId
+}
+
+@derive(Copy)
+pub struct WaterVolume {
+    pub x0_px: f64
+    pub x1_px: f64
+    pub x0: f64
+    pub x1: f64
+    pub y_top: f64
+    pub fluid: FluidKind
+}
+
+@derive(Copy)
+pub struct HazardZone {
+    pub x0_px: f64
+    pub x1_px: f64
+    pub y0_px: f64
+    pub y1_px: f64
+    pub force_x: f64
+    pub force_y: f64
+    pub is_wind: bool
+}
+
+@derive(Copy)
+pub struct SolidPillarPx {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+    pub max_z: f64
+    pub is_terrace: bool
+}
+
+@derive(Copy)
+pub struct LadderBoxPx {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+@derive(Copy)
+pub struct PlayerMoveResult {
+    pub x3: f64
+    pub y3: f64
+    pub grounded: bool
+    pub hit_ceiling: bool
+    pub hit_wall_left: bool
+    pub hit_wall_right: bool
+    pub grounded_surface: SurfaceMaterialId
+}
+
+@derive(Copy)
+pub struct CornerSlipResult {
+    pub slipped: bool
+    pub dir: i32
+    pub x3: f64
+    pub y3: f64
+    pub offset3: f64
+}
+
+@derive(Copy)
+pub struct WindForce {
+    pub fx: f64
+    pub fy: f64
+}
+
+pub struct PhysicsWorld {
+    pub static_boxes: Vec<SolidAabb>
+    pub kinematic_boxes: Vec<SolidAabb>
+    pub water_volumes: Vec<WaterVolume>
+    pub hazard_zones: Vec<HazardZone>
+    pub solid_pillars: Vec<SolidPillarPx>
+    pub ladders: Vec<LadderBoxPx>
+    pub default_surface: SurfaceMaterialId
+    pub step_count: u64
+}
+
+priv fn phys_doc_f64_or(obj: std.json.DocNode, key: str, fallback: f64) -> f64 {
+    match obj.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(fv) => if std.f64.is_finite(fv) { fv } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn phys_doc_str_or(obj: std.json.DocNode, key: str, fallback: str) -> str {
+    match obj.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fallback },
+        .None => fallback,
+    }
+}
+
+pub fn is_terrace_platform_fields(surface_str: str, tile_width: f64) -> bool {
+    if surface_str == "terrace" { return true }
+    if surface_str == "pillar" { return false }
+    std.f64.max(1.0, tile_width) >= 2.0
+}
+
+/// Loop-proved horizontal swept-AABB slice solver (`--prove` target).
+pub fn sweep_horiz_aabb_slice(
+    boxes: [SolidAabb],
+    cur_x3: f64,
+    cur_y3: f64,
+    cur_z3: f64,
+    dx: f64,
+    half_w: f64,
+    half_h: f64,
+    init_dx: f64,
+) -> (f64, bool, bool) {
+    let allowed_dx = init_dx
+    let hit_left = false
+    let hit_right = false
+    let player_bot = cur_y3 - half_h + VERT_OVERLAP_TOL
+    let player_top = cur_y3 + half_h - VERT_OVERLAP_TOL
+    let moving_right = dx > 0.0
+
+    for b in boxes {
+        if !b.enabled || !b.player_solid || (b.layer & PLAYER_SOLID_MASK) == 0u32 { continue }
+        if std.f64.abs(cur_z3 - b.cz) >= PLAYER_COLLIDER_HZ + b.hz - Z_EPS { continue }
+        if player_top <= b.cy - b.hy || player_bot >= b.cy + b.hy { continue }
+
+        let sum_x = half_w + b.hx
+        if moving_right {
+            let left_face = b.cx - sum_x
+            if cur_x3 <= left_face + HORIZ_PEN_TOL {
+                if cur_x3 + allowed_dx > left_face - SKIN {
+                    let clamped = left_face - SKIN - cur_x3
+                    let next_allowed = if clamped > 0.0 { clamped } else { 0.0 }
+                    if next_allowed < allowed_dx { allowed_dx = next_allowed }
+                    hit_right = true
+                }
+            } else if cur_x3 < b.cx {
+                if allowed_dx > 0.0 { allowed_dx = 0.0 }
+                hit_right = true
+            }
+        } else {
+            let right_face = b.cx + sum_x
+            if cur_x3 >= right_face - HORIZ_PEN_TOL {
+                if cur_x3 + allowed_dx < right_face + SKIN {
+                    let clamped = right_face + SKIN - cur_x3
+                    let next_allowed = if clamped < 0.0 { clamped } else { 0.0 }
+                    if next_allowed > allowed_dx { allowed_dx = next_allowed }
+                    hit_left = true
+                }
+            } else if cur_x3 > b.cx {
+                if allowed_dx < 0.0 { allowed_dx = 0.0 }
+                hit_left = true
+            }
+        }
+    }
+    (allowed_dx, hit_left, hit_right)
+}
+
+pub fn sweep_vert_aabb_slice(
+    boxes: [SolidAabb],
+    cur_x3: f64,
+    cur_y3: f64,
+    cur_z3: f64,
+    dy: f64,
+    half_w: f64,
+    half_h: f64,
+    init_dy: f64,
+    default_surf: SurfaceMaterialId,
+) -> (f64, bool, SurfaceMaterialId, bool) {
+    let allowed_dy = init_dy
+    let grounded = false
+    let grounded_surf = default_surf
+    let hit_ceiling = false
+    let player_left = cur_x3 - half_w + HORIZ_OVERLAP_TOL
+    let player_right = cur_x3 + half_w - HORIZ_OVERLAP_TOL
+
+    for b in boxes {
+        if !b.enabled || !b.player_solid || (b.layer & PLAYER_SOLID_MASK) == 0u32 { continue }
+        if std.f64.abs(cur_z3 - b.cz) >= PLAYER_COLLIDER_HZ + b.hz - Z_EPS { continue }
+        if player_right <= b.cx - b.hx || player_left >= b.cx + b.hx { continue }
+
+        if dy < -1.0e-7 {
+            let top_face = b.cy + b.hy + half_h
+            if cur_y3 >= top_face - VERT_DEPEN_TOL {
+                let target_y = top_face + SKIN
+                if cur_y3 + allowed_dy <= target_y {
+                    let cand_dy = target_y - cur_y3
+                    if cand_dy >= allowed_dy {
+                        allowed_dy = cand_dy
+                        grounded = true
+                        grounded_surf = b.surface
+                    }
+                }
+            } else if cur_y3 >= b.cy + b.hy * 0.25 {
+                if allowed_dy < 0.0 { allowed_dy = 0.0 }
+                grounded = true
+                grounded_surf = b.surface
+            }
+        } else if dy > 1.0e-7 {
+            let bot_face = b.cy - b.hy - half_h
+            if cur_y3 <= bot_face + VERT_DEPEN_TOL {
+                let target_y = bot_face - SKIN
+                if cur_y3 + allowed_dy >= target_y {
+                    let cand_dy = target_y - cur_y3
+                    let clamped = if cand_dy < 0.0 { 0.0 } else { cand_dy }
+                    if clamped <= allowed_dy {
+                        allowed_dy = clamped
+                        hit_ceiling = true
+                    }
+                }
+            } else if cur_y3 < b.cy {
+                if allowed_dy > 0.0 { allowed_dy = 0.0 }
+                hit_ceiling = true
+            }
+        } else {
+            let top_face = b.cy + b.hy + half_h
+            if std.f64.abs(cur_y3 - top_face) <= 0.01 {
+                grounded = true
+                grounded_surf = b.surface
+            }
+        }
+    }
+    (allowed_dy, grounded, grounded_surf, hit_ceiling)
+}
+
+pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
+    let sc_f = phys_doc_f64_or(root, "screen_count", 4.0)
+    let sc_u = if sc_f >= 1.0 { std.f64.floor(sc_f).to_u32() } else { DEFAULT_SCREEN_COUNT }
+    let world_w = world_width_px(sc_u)
+
+    let biome_str = phys_doc_str_or(root, "biome", "sunpetal_meadow")
+    let biome_id = parse_biome_id(biome_str)
+    let biome_info = get_biome_info(biome_id)
+    let default_surface = biome_info.default_ground_surface
+    let fluid_kind = match root.get("fluid") {
+        .Some(fn_node) => match fn_node.as_str() {
+            .Some(fs) => match parse_fluid_kind(fs) {
+                .Some(fk) => fk,
+                .None => biome_info.default_fluid,
+            },
+            .None => biome_info.default_fluid,
+        },
+        .None => biome_info.default_fluid,
+    }
+
+    let floor_top_y = wy(FLOOR_Y)
+    let floor_half_h = 3.0
+    let floor_center_y = floor_top_y - floor_half_h
+    let water_top_y = wy(FLOOR_Y + 6.0)
+
+    let gaps: Vec<f64> = []
+    match root.get("floor_gaps") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(gn) => {
+                            match gn.as_f64() {
+                                .Some(gx) => {
+                                    if std.f64.is_finite(gx) { gaps.push(gx) }
+                                }
+                                .None => {}
+                            }
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    for i in 1..gaps.len() {
+        let j = i
+        while j > 0u64 && gaps[j] < gaps[j - 1u64] {
+            gaps.swap(j, j - 1u64)
+            j = j - 1u64
+        }
+    }
+
+    let water_volumes: Vec<WaterVolume> = []
+    for i in 0..gaps.len() {
+        let gx = gaps[i]
+        let x0_px = gx
+        let x1_px = gx + FLOOR_GAP_W
+        water_volumes.push(WaterVolume {
+            x0_px,
+            x1_px,
+            x0: wx(x0_px),
+            x1: wx(x1_px),
+            y_top: water_top_y,
+            fluid: fluid_kind,
+        })
+    }
+
+    let hazard_zones: Vec<HazardZone> = []
+    match root.get("zones") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(zn) => {
+                            let x0_px = phys_doc_f64_or(zn, "x", 0.0)
+                            let y0_px = phys_doc_f64_or(zn, "y", 0.0)
+                            let w_px = std.f64.max(0.0, phys_doc_f64_or(zn, "w", 0.0))
+                            let h_px = std.f64.max(0.0, phys_doc_f64_or(zn, "h", 0.0))
+                            if w_px <= 0.0 || h_px <= 0.0 { continue }
+                            let kind_s = phys_doc_str_or(zn, "kind", "")
+                            let fx = phys_doc_f64_or(zn, "force_x", 0.0)
+                            let fy = phys_doc_f64_or(zn, "force_y", 0.0)
+                            hazard_zones.push(HazardZone {
+                                x0_px,
+                                x1_px: x0_px + w_px,
+                                y0_px,
+                                y1_px: y0_px + h_px,
+                                force_x: fx,
+                                force_y: fy,
+                                is_wind: kind_s == "wind",
+                            })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let static_boxes: Vec<SolidAabb> = []
+    let cursor = 0.0
+    for i in 0..gaps.len() {
+        let clamped = std.f64.clamp(gaps[i], 0.0, world_w)
+        if clamped > cursor && clamped - cursor > 0.5 {
+            let x0 = wx(cursor)
+            let x1 = wx(clamped)
+            static_boxes.push(SolidAabb {
+                cx: 0.5 * (x0 + x1),
+                cy: floor_center_y,
+                cz: FLOOR_Z_CENTER,
+                hx: 0.5 * (x1 - x0),
+                hy: floor_half_h,
+                hz: FLOOR_HALF_Z,
+                layer: LAYER_TERRAIN_SOLID,
+                enabled: true,
+                player_solid: true,
+                surface: default_surface,
+            })
+        }
+        cursor = std.f64.max(cursor, clamped + FLOOR_GAP_W)
+    }
+    if cursor < world_w && world_w - cursor > 0.5 {
+        let x0 = wx(cursor)
+        let x1 = wx(world_w)
+        static_boxes.push(SolidAabb {
+            cx: 0.5 * (x0 + x1),
+            cy: floor_center_y,
+            cz: FLOOR_Z_CENTER,
+            hx: 0.5 * (x1 - x0),
+            hy: floor_half_h,
+            hz: FLOOR_HALF_Z,
+            layer: LAYER_TERRAIN_SOLID,
+            enabled: true,
+            player_solid: true,
+            surface: default_surface,
+        })
+    }
+
+    let solid_pillars: Vec<SolidPillarPx> = []
+    match root.get("platforms") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(p) => {
+                            let px0 = phys_doc_f64_or(p, "x", 0.0)
+                            let tw = std.f64.max(1.0, phys_doc_f64_or(p, "tile_width", 1.0))
+                            let th = std.f64.max(1.0, phys_doc_f64_or(p, "tile_height", 1.0))
+                            let pw = tw * TILE_SIZE
+                            let py_top = platform_top_y(th)
+                            let ph = std.f64.max(4.0, FLOOR_Y - py_top)
+                            let surf_str = phys_doc_str_or(p, "surface", "")
+                            let is_terrace = is_terrace_platform_fields(surf_str, tw)
+                            let plat_z = if is_terrace { FLOOR_Z_CENTER } else { PILLAR_Z_CENTER }
+                            let plat_hz = if is_terrace { PLATFORM_HALF_Z } else { PILLAR_HALF_Z }
+                            let mat_surf = match parse_surface_id(phys_doc_str_or(p, "material", "")) {
+                                .Some(ms) => ms,
+                                .None => default_surface,
+                            }
+                            solid_pillars.push(SolidPillarPx {
+                                x: px0, y: py_top, w: pw, h: ph, max_z: plat_z + plat_hz, is_terrace,
+                            })
+                            let x0 = wx(px0)
+                            let x1 = wx(px0 + pw)
+                            let y_top = wy(py_top)
+                            let y_bot = wy(FLOOR_Y)
+                            static_boxes.push(SolidAabb {
+                                cx: 0.5 * (x0 + x1),
+                                cy: 0.5 * (y_top + y_bot),
+                                cz: plat_z,
+                                hx: 0.5 * (x1 - x0) + PLATFORM_LIP_PAD_X,
+                                hy: 0.5 * (y_top - y_bot),
+                                hz: plat_hz,
+                                layer: LAYER_TERRAIN_SOLID,
+                                enabled: true,
+                                player_solid: true,
+                                surface: mat_surf,
+                            })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let ladders: Vec<LadderBoxPx> = []
+    match root.get("ladders") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(l) => {
+                            let tc = std.f64.max(1.0, phys_doc_f64_or(l, "tile_count", 1.0))
+                            ladders.push(LadderBoxPx {
+                                x: phys_doc_f64_or(l, "x", 0.0),
+                                y: phys_doc_f64_or(l, "y", 0.0),
+                                w: 16.0,
+                                h: (tc - 1.0) * 8.0 + 22.0,
+                            })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    PhysicsWorld {
+        static_boxes,
+        kinematic_boxes: [],
+        water_volumes,
+        hazard_zones,
+        solid_pillars,
+        ladders,
+        default_surface,
+        step_count: 0u64,
+    }
+}
+
+pub fn PhysicsWorld.register_kinematic_box(
+    mut w: PhysicsWorld,
+    cx: f64,
+    cy: f64,
+    cz: f64,
+    hx: f64,
+    hy: f64,
+    hz: f64,
+    layer: u32,
+) -> u64 {
+    let slot = w.kinematic_boxes.len()
+    let surf: SurfaceMaterialId = if layer == LAYER_PLATFORM_SOLID { .Wood } else { w.default_surface }
+    w.kinematic_boxes.push(SolidAabb {
+        cx,
+        cy,
+        cz,
+        hx: std.f64.max(0.01, hx),
+        hy: std.f64.max(0.01, hy),
+        hz: std.f64.max(0.01, hz),
+        layer,
+        enabled: true,
+        player_solid: true,
+        surface: surf,
+    })
+    slot
+}
+
+pub fn PhysicsWorld.set_kinematic_pos(mut w: PhysicsWorld, slot: u64, cx: f64, cy: f64, cz: f64) {
+    if slot >= w.kinematic_boxes.len() { return }
+    let b = w.kinematic_boxes[slot]
+    w.kinematic_boxes[slot] = SolidAabb { cx, cy, cz, ..b }
+}
+
+pub fn PhysicsWorld.set_kinematic_enabled(mut w: PhysicsWorld, slot: u64, enabled: bool) {
+    if slot >= w.kinematic_boxes.len() { return }
+    let b = w.kinematic_boxes[slot]
+    w.kinematic_boxes[slot] = SolidAabb { enabled, ..b }
+}
+
+pub fn PhysicsWorld.set_kinematic_player_solid(mut w: PhysicsWorld, slot: u64, player_solid: bool) {
+    if slot >= w.kinematic_boxes.len() { return }
+    let b = w.kinematic_boxes[slot]
+    w.kinematic_boxes[slot] = SolidAabb { player_solid, ..b }
+}
+
+priv fn sweep_horiz_world(
+    w: view PhysicsWorld,
+    cur_x3: f64,
+    cur_y3: f64,
+    cur_z3: f64,
+    dx: f64,
+    half_w: f64,
+    half_h: f64,
+) -> (f64, bool, bool) {
+    if std.f64.abs(dx) <= 1.0e-6 { return (0.0, false, false) }
+    let r1 = sweep_horiz_aabb_slice(w.static_boxes, cur_x3, cur_y3, cur_z3, dx, half_w, half_h, dx)
+    let r2 = sweep_horiz_aabb_slice(w.kinematic_boxes, cur_x3, cur_y3, cur_z3, dx, half_w, half_h, r1.0)
+    (r2.0, r1.1 || r2.1, r1.2 || r2.2)
+}
+
+priv fn sweep_vert_world(
+    w: view PhysicsWorld,
+    cur_x3: f64,
+    cur_y3: f64,
+    cur_z3: f64,
+    dy: f64,
+    half_w: f64,
+    half_h: f64,
+) -> (f64, bool, SurfaceMaterialId, bool) {
+    let r1 = sweep_vert_aabb_slice(w.static_boxes, cur_x3, cur_y3, cur_z3, dy, half_w, half_h, dy, w.default_surface)
+    let r2 = sweep_vert_aabb_slice(w.kinematic_boxes, cur_x3, cur_y3, cur_z3, dy, half_w, half_h, r1.0, w.default_surface)
+    let grounded = r1.1 || r2.1
+    let surf = if r2.1 { r2.2 } else if r1.1 { r1.2 } else { w.default_surface }
+    (r2.0, grounded, surf, r1.3 || r2.3)
+}
+
+pub fn PhysicsWorld.is_in_water_gap_px(w: view PhysicsWorld, x_px: f64, margin_px: f64) -> bool {
+    for wv in w.water_volumes {
+        if x_px >= wv.x0_px + margin_px && x_px <= wv.x1_px - margin_px {
+            return true
+        }
+    }
+    false
+}
+
+pub fn PhysicsWorld.move_player(
+    w: view PhysicsWorld,
+    cur_x3: f64,
+    cur_y3: f64,
+    dx3: f64,
+    dy3: f64,
+    half_w3: f64,
+    half_h3: f64,
+    cur_z3: f64,
+    vert_z3: f64,
+) -> PlayerMoveResult {
+    let safe_dx3 = std.f64.clamp(dx3, -2.0, 2.0)
+    let safe_dy3 = std.f64.clamp(dy3, -2.0, 2.0)
+    let safe_half_h = std.f64.max(0.05, half_h3)
+    let wall_half_w = std.f64.max(0.05, half_w3)
+    let gap_clamp_w = std.f64.min(PLAYER_FOOT_HALF_W, WATER_GAP_WALL_HALF_W)
+    if cur_y3 - safe_half_h < WATER_GAP_CLAMP_FEET_Y3 && w.is_in_water_gap_px(cur_x3 * TILE_SIZE, -2.0) {
+        wall_half_w = std.f64.min(wall_half_w, gap_clamp_w)
+    }
+    let foot_half_w = std.f64.min(wall_half_w, PLAYER_FOOT_HALF_W)
+
+    let hr = sweep_horiz_world(w, cur_x3, cur_y3, cur_z3, safe_dx3, wall_half_w, safe_half_h)
+    let next_x3 = cur_x3 + hr.0
+    let vr = sweep_vert_world(w, next_x3, cur_y3, vert_z3, safe_dy3, foot_half_w, safe_half_h)
+    let next_y3 = cur_y3 + vr.0
+    let hit_ceil = vr.3 || (safe_dy3 > 0.0001 && vr.0 < safe_dy3 - 0.001)
+
+    PlayerMoveResult {
+        x3: next_x3,
+        y3: next_y3,
+        grounded: vr.1,
+        hit_ceiling: hit_ceil,
+        hit_wall_left: hr.1,
+        hit_wall_right: hr.2,
+        grounded_surface: if vr.1 { vr.2 } else { w.default_surface },
+    }
+}
+
+pub fn PhysicsWorld.try_ceiling_corner_slip(
+    w: view PhysicsWorld,
+    cur_x3: f64,
+    cur_y3: f64,
+    dy3: f64,
+    half_w3: f64,
+    half_h3: f64,
+    cur_z3: f64,
+    max_slip3: f64,
+    preferred_dir: i32,
+) -> CornerSlipResult {
+    if dy3 <= 0.00001 || max_slip3 <= 0.0001 {
+        return CornerSlipResult { slipped: false, dir: 0, x3: cur_x3, y3: cur_y3, offset3: 0.0 }
+    }
+    let wall_half_w = std.f64.max(0.05, half_w3)
+    let foot_half_w = std.f64.min(wall_half_w, PLAYER_FOOT_HALF_W)
+    let safe_half_h = std.f64.max(0.05, half_h3)
+
+    let first_dir = if preferred_dir > 0 { 1 } else { -1 }
+    let second_dir = -first_dir
+    let dirs: [i32; 2] = [first_dir, second_dir]
+    let viable: [bool; 2] = [false, false]
+    let max_reach: [f64; 2] = [0.0, 0.0]
+    let max_next_y: [f64; 2] = [0.0, 0.0]
+
+    for d_idx in 0..2u64 {
+        let dir = dirs[d_idx]
+        let hr = sweep_horiz_world(w, cur_x3, cur_y3, cur_z3, dir.to_f64() * max_slip3, wall_half_w, safe_half_h)
+        let abs_reach = std.f64.abs(hr.0)
+        if abs_reach < 0.001 { continue }
+        let vr = sweep_vert_world(w, cur_x3 + hr.0, cur_y3, cur_z3, dy3, foot_half_w, safe_half_h)
+        if !vr.3 && vr.0 >= dy3 - 0.001 {
+            viable[d_idx] = true
+            max_reach[d_idx] = abs_reach
+            max_next_y[d_idx] = cur_y3 + vr.0
+        }
+    }
+
+    if viable[0u64] || viable[1u64] {
+        for s in 1..=8u64 {
+            let shift3 = (s.to_f64() / 8.0) * max_slip3
+            for d_idx in 0..2u64 {
+                if !viable[d_idx] { continue }
+                if shift3 > max_reach[d_idx] + 0.001 { continue }
+                let dir = dirs[d_idx]
+                if s == 8u64 && max_reach[d_idx] >= max_slip3 - 0.001 {
+                    return CornerSlipResult {
+                        slipped: true,
+                        dir,
+                        x3: cur_x3 + dir.to_f64() * max_reach[d_idx],
+                        y3: max_next_y[d_idx],
+                        offset3: max_reach[d_idx],
+                    }
+                }
+                let hr = sweep_horiz_world(w, cur_x3, cur_y3, cur_z3, dir.to_f64() * shift3, wall_half_w, safe_half_h)
+                if std.f64.abs(hr.0) < shift3 - 0.001 { continue }
+                let test_x3 = cur_x3 + hr.0
+                let vr = sweep_vert_world(w, test_x3, cur_y3, cur_z3, dy3, foot_half_w, safe_half_h)
+                if !vr.3 && vr.0 >= dy3 - 0.001 {
+                    return CornerSlipResult {
+                        slipped: true,
+                        dir,
+                        x3: test_x3,
+                        y3: cur_y3 + vr.0,
+                        offset3: std.f64.abs(hr.0),
+                    }
+                }
+            }
+        }
+    }
+    CornerSlipResult { slipped: false, dir: 0, x3: cur_x3, y3: cur_y3, offset3: 0.0 }
+}
+
+priv fn has_overlap_slice(
+    boxes: [SolidAabb],
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    cur_z3: f64,
+) -> bool {
+    for b in boxes {
+        if !b.enabled || !b.player_solid || (b.layer & PLAYER_SOLID_MASK) == 0u32 { continue }
+        if std.f64.abs(cur_z3 - b.cz) >= PLAYER_COLLIDER_HZ + b.hz - Z_EPS { continue }
+        if max_x <= b.cx - b.hx || min_x >= b.cx + b.hx { continue }
+        if max_y <= b.cy - b.hy || min_y >= b.cy + b.hy { continue }
+        return true
+    }
+    false
+}
+
+pub fn PhysicsWorld.has_headroom_at(
+    w: view PhysicsWorld,
+    x3: f64,
+    feet_y3: f64,
+    half_w3: f64,
+    half_h3: f64,
+    cur_z3: f64,
+) -> bool {
+    let foot_half_w = std.f64.min(std.f64.max(0.05, half_w3), PLAYER_FOOT_HALF_W)
+    let safe_half_h = std.f64.max(0.05, half_h3)
+    let min_x = x3 - foot_half_w + HORIZ_OVERLAP_TOL
+    let max_x = x3 + foot_half_w - HORIZ_OVERLAP_TOL
+    let min_y = feet_y3 + 0.012
+    let max_y = feet_y3 + safe_half_h * 2.0 + 0.044
+    if has_overlap_slice(w.static_boxes, min_x, max_x, min_y, max_y, cur_z3) { return false }
+    if has_overlap_slice(w.kinematic_boxes, min_x, max_x, min_y, max_y, cur_z3) { return false }
+    true
+}
+
+priv fn raycast_slice(
+    boxes: [SolidAabb],
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    ndx: f64,
+    ndy: f64,
+    ndz: f64,
+    filter_mask: u32,
+    best_toi: f64,
+) -> (bool, f64) {
+    let abs_x = std.f64.abs(ndx)
+    let abs_y = std.f64.abs(ndy)
+    let abs_z = std.f64.abs(ndz)
+    let inv_x = if abs_x >= 1.0e-12 { 1.0 / ndx } else { 0.0 }
+    let inv_y = if abs_y >= 1.0e-12 { 1.0 / ndy } else { 0.0 }
+    let inv_z = if abs_z >= 1.0e-12 { 1.0 / ndz } else { 0.0 }
+    let cur_toi = best_toi
+    let hit = false
+
+    for b in boxes {
+        if !b.enabled || (b.layer & filter_mask) == 0u32 { continue }
+        let tmin = 0.0
+        let tmax = cur_toi
+
+        let min_x = b.cx - b.hx
+        let max_x = b.cx + b.hx
+        if abs_x < 1.0e-12 {
+            if ox < min_x || ox > max_x { continue }
+        } else {
+            let t1 = (min_x - ox) * inv_x
+            let t2 = (max_x - ox) * inv_x
+            if t1 > t2 { let tmp = t1; t1 = t2; t2 = tmp }
+            if t1 > tmin { tmin = t1 }
+            if t2 < tmax { tmax = t2 }
+            if tmin > tmax { continue }
+        }
+
+        let min_y = b.cy - b.hy
+        let max_y = b.cy + b.hy
+        if abs_y < 1.0e-12 {
+            if oy < min_y || oy > max_y { continue }
+        } else {
+            let t1 = (min_y - oy) * inv_y
+            let t2 = (max_y - oy) * inv_y
+            if t1 > t2 { let tmp = t1; t1 = t2; t2 = tmp }
+            if t1 > tmin { tmin = t1 }
+            if t2 < tmax { tmax = t2 }
+            if tmin > tmax { continue }
+        }
+
+        let min_z = b.cz - b.hz
+        let max_z = b.cz + b.hz
+        if abs_z < 1.0e-12 {
+            if oz < min_z || oz > max_z { continue }
+        } else {
+            let t1 = (min_z - oz) * inv_z
+            let t2 = (max_z - oz) * inv_z
+            if t1 > t2 { let tmp = t1; t1 = t2; t2 = tmp }
+            if t1 > tmin { tmin = t1 }
+            if t2 < tmax { tmax = t2 }
+            if tmin > tmax { continue }
+        }
+
+        if tmin >= 0.0 && tmin <= cur_toi {
+            cur_toi = tmin
+            hit = true
+        }
+    }
+    (hit, cur_toi)
+}
+
+pub fn PhysicsWorld.raycast_ground_y(
+    w: view PhysicsWorld,
+    x3: f64,
+    from_y3: f64,
+    z3: f64,
+    max_dist: f64,
+    filter_mask: u32,
+) -> Option<f64> {
+    if max_dist <= 0.0 { return .None }
+    let r1 = raycast_slice(w.static_boxes, x3, from_y3, z3, 0.0, -1.0, 0.0, filter_mask, max_dist)
+    let r2 = raycast_slice(w.kinematic_boxes, x3, from_y3, z3, 0.0, -1.0, 0.0, filter_mask, r1.1)
+    if r1.0 || r2.0 {
+        .Some(from_y3 - r2.1)
+    } else {
+        .None
+    }
+}
+
+pub fn PhysicsWorld.sample_wind_force_at_px(w: view PhysicsWorld, cx_px: f64, cy_px: f64) -> WindForce {
+    let fx = 0.0
+    let fy = 0.0
+    for z in w.hazard_zones {
+        if !z.is_wind { continue }
+        if cx_px >= z.x0_px && cx_px <= z.x1_px && cy_px >= z.y0_px && cy_px <= z.y1_px {
+            fx = fx + z.force_x
+            fy = fy + z.force_y
+        }
+    }
+    WindForce { fx, fy }
+}
+
+pub fn PhysicsWorld.get_climbable_front_z(
+    w: view PhysicsWorld,
+    x_px: f64,
+    y_px: f64,
+    fallback_z: f64,
+) -> f64 {
+    for l in w.ladders {
+        if x_px >= l.x - 16.0 && x_px <= l.x + l.w + 16.0 && y_px >= l.y - 12.0 && y_px <= l.y + l.h + 12.0 {
+            return LADDER_FRONT_Z
+        }
+    }
+    for p in w.solid_pillars {
+        if x_px >= p.x - 12.0 && x_px <= p.x + p.w + 12.0 && y_px >= p.y - 6.0 && y_px <= p.y + p.h + 6.0 {
+            return std.f64.max(VINE_ROPE_FRONT_Z, p.max_z + 0.06)
+        }
+    }
+    fallback_z
+}
+
+pub fn PhysicsWorld.step(mut w: PhysicsWorld, dt: f64) {
+    if !(dt > 0.0) { return }
+    w.step_count = w.step_count + 1u64
+}

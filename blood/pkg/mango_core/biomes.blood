@@ -1,0 +1,277 @@
+namespace mango_core
+
+@derive(Copy, Eq, Show)
+pub enum BiomeId {
+    SunpetalMeadow
+    CanopyGlade
+    MagmaBasalt
+    CloudspireSkyway
+    ObsidianKeep
+    FrostbiteGlacier
+    StarlightWhimsy
+}
+
+@derive(Copy, Eq, Show)
+pub enum FluidKind {
+    Water
+    Lava
+    CloudSea
+    IceChasm
+    StarlightNebula
+}
+
+@derive(Copy, Eq, Show)
+pub enum SurfaceMaterialId {
+    Grass
+    Wood
+    Leaf
+    Stone
+    Brick
+    Cloud
+    Ice
+    Snow
+    LavaCrust
+    Starlight
+}
+
+@derive(Copy, Eq, Show)
+pub enum LightingPreset {
+    Sunny
+    MistyDawn
+    GoldenHour
+    TwilightDusk
+    AlpenglowSunset
+}
+
+@derive(Copy, Eq, Show)
+pub enum AudioBusKind {
+    Music
+    Ambience
+    Sfx
+}
+
+pub struct SurfacePhysicsSpec {
+    pub id: SurfaceMaterialId
+    pub label: str
+    pub friction_mul: f64
+    pub accel_mul: f64
+    pub counter_accel_mul: f64
+    pub bounce_restitution: f64
+    pub step_audio: str
+    pub land_audio: str
+}
+
+pub struct SurfaceAudioProfile {
+    pub step_stem: str
+    pub land_stem: str
+    pub rate_mul: f64
+    pub gain_mul: f64
+}
+
+pub struct BiomeInfo {
+    pub id: BiomeId
+    pub world_number: u32
+    pub label: str
+    pub short_label: str
+    pub default_lighting: LightingPreset
+    pub default_fluid: FluidKind
+    pub default_ground_surface: SurfaceMaterialId
+    pub strata_humus: str
+    pub strata_clay: str
+    pub strata_loam: str
+    pub strata_umber: str
+    pub bgm_primary: str
+    pub ambience_stem: str
+}
+
+@derive(Copy)
+pub struct IntensityMixPoint {
+    pub intensity: f64
+    pub playback_rate: f64
+    pub bgm_rhythm_bass: f64
+    pub bgm_melody_flute: f64
+    pub bgm_sparkle_perc: f64
+}
+
+pub fn biome_id_to_str(b: BiomeId) -> str {
+    match b {
+        .SunpetalMeadow => "sunpetal_meadow",
+        .CanopyGlade => "canopy_glade",
+        .MagmaBasalt => "magma_basalt",
+        .CloudspireSkyway => "cloudspire_skyway",
+        .ObsidianKeep => "obsidian_keep",
+        .FrostbiteGlacier => "frostbite_glacier",
+        .StarlightWhimsy => "starlight_whimsy",
+    }
+}
+
+pub fn parse_biome_id(s: str) -> BiomeId {
+    if s == "canopy_glade" { .CanopyGlade }
+    else if s == "magma_basalt" { .MagmaBasalt }
+    else if s == "cloudspire_skyway" { .CloudspireSkyway }
+    else if s == "obsidian_keep" { .ObsidianKeep }
+    else if s == "frostbite_glacier" { .FrostbiteGlacier }
+    else if s == "starlight_whimsy" { .StarlightWhimsy }
+    else { .SunpetalMeadow }
+}
+
+pub fn fluid_kind_to_str(f: FluidKind) -> str {
+    match f {
+        .Water => "water",
+        .Lava => "lava",
+        .CloudSea => "cloud_sea",
+        .IceChasm => "ice_chasm",
+        .StarlightNebula => "starlight_nebula",
+    }
+}
+
+pub fn parse_fluid_kind(s: str) -> Option<FluidKind> {
+    if s == "water" { .Some(.Water) }
+    else if s == "lava" { .Some(.Lava) }
+    else if s == "cloud_sea" { .Some(.CloudSea) }
+    else if s == "ice_chasm" { .Some(.IceChasm) }
+    else if s == "starlight_nebula" { .Some(.StarlightNebula) }
+    else { .None }
+}
+
+pub fn surface_id_to_str(s: SurfaceMaterialId) -> str {
+    match s {
+        .Grass => "grass",
+        .Wood => "wood",
+        .Leaf => "leaf",
+        .Stone => "stone",
+        .Brick => "brick",
+        .Cloud => "cloud",
+        .Ice => "ice",
+        .Snow => "snow",
+        .LavaCrust => "lava_crust",
+        .Starlight => "starlight",
+    }
+}
+
+pub fn parse_surface_id(s: str) -> Option<SurfaceMaterialId> {
+    if s == "grass" { .Some(.Grass) }
+    else if s == "wood" { .Some(.Wood) }
+    else if s == "leaf" { .Some(.Leaf) }
+    else if s == "stone" { .Some(.Stone) }
+    else if s == "brick" { .Some(.Brick) }
+    else if s == "cloud" { .Some(.Cloud) }
+    else if s == "ice" { .Some(.Ice) }
+    else if s == "snow" { .Some(.Snow) }
+    else if s == "lava_crust" { .Some(.LavaCrust) }
+    else if s == "starlight" { .Some(.Starlight) }
+    else { .None }
+}
+
+pub fn lighting_preset_to_str(p: LightingPreset) -> str {
+    match p {
+        .Sunny => "sunny",
+        .MistyDawn => "misty_dawn",
+        .GoldenHour => "golden_hour",
+        .TwilightDusk => "twilight_dusk",
+        .AlpenglowSunset => "alpenglow_sunset",
+    }
+}
+
+pub fn parse_lighting_preset(s: str) -> LightingPreset {
+    if s == "misty_dawn" { .MistyDawn }
+    else if s == "golden_hour" { .GoldenHour }
+    else if s == "twilight_dusk" { .TwilightDusk }
+    else if s == "alpenglow_sunset" { .AlpenglowSunset }
+    else { .Sunny }
+}
+
+pub fn get_surface_physics(s: SurfaceMaterialId) -> SurfacePhysicsSpec {
+    match s {
+        .Grass => SurfacePhysicsSpec { id: .Grass, label: "Meadow Turf", friction_mul: 1.0, accel_mul: 1.0, counter_accel_mul: 1.0, bounce_restitution: 0.0, step_audio: "mango_step_grass", land_audio: "mango_land_grass" },
+        .Wood => SurfacePhysicsSpec { id: .Wood, label: "Carved Wood", friction_mul: 1.0, accel_mul: 1.0, counter_accel_mul: 1.0, bounce_restitution: 0.0, step_audio: "mango_step_wood", land_audio: "mango_land_wood" },
+        .Leaf => SurfacePhysicsSpec { id: .Leaf, label: "Canopy Leaf", friction_mul: 0.96, accel_mul: 1.0, counter_accel_mul: 1.0, bounce_restitution: 0.0, step_audio: "mango_step_grass", land_audio: "mango_land_grass" },
+        .Stone => SurfacePhysicsSpec { id: .Stone, label: "Chiseled Stone", friction_mul: 1.04, accel_mul: 1.02, counter_accel_mul: 1.05, bounce_restitution: 0.0, step_audio: "mango_step_wood", land_audio: "mango_land_wood" },
+        .Brick => SurfacePhysicsSpec { id: .Brick, label: "Fortress Brick", friction_mul: 1.05, accel_mul: 1.02, counter_accel_mul: 1.06, bounce_restitution: 0.0, step_audio: "mango_step_wood", land_audio: "mango_land_wood" },
+        .Cloud => SurfacePhysicsSpec { id: .Cloud, label: "Cushion Cloud", friction_mul: 0.88, accel_mul: 0.96, counter_accel_mul: 0.92, bounce_restitution: 0.24, step_audio: "mango_step_grass", land_audio: "mango_land_grass" },
+        .Ice => SurfacePhysicsSpec { id: .Ice, label: "Glacier Ice", friction_mul: 0.22, accel_mul: 0.42, counter_accel_mul: 0.28, bounce_restitution: 0.0, step_audio: "mango_step_wood", land_audio: "mango_land_wood" },
+        .Snow => SurfacePhysicsSpec { id: .Snow, label: "Packed Snow", friction_mul: 0.84, accel_mul: 0.92, counter_accel_mul: 0.88, bounce_restitution: 0.0, step_audio: "mango_step_grass", land_audio: "mango_land_grass" },
+        .LavaCrust => SurfacePhysicsSpec { id: .LavaCrust, label: "Scorched Basalt", friction_mul: 1.02, accel_mul: 1.0, counter_accel_mul: 1.02, bounce_restitution: 0.0, step_audio: "mango_step_wood", land_audio: "mango_land_wood" },
+        .Starlight => SurfacePhysicsSpec { id: .Starlight, label: "Velvet Starlight", friction_mul: 0.92, accel_mul: 1.12, counter_accel_mul: 1.08, bounce_restitution: 0.28, step_audio: "mango_step_grass", land_audio: "mango_land_grass" },
+    }
+}
+
+pub fn get_surface_audio_profile(s: SurfaceMaterialId) -> SurfaceAudioProfile {
+    match s {
+        .Grass => SurfaceAudioProfile { step_stem: "mango_step_grass", land_stem: "mango_land_grass", rate_mul: 1.0, gain_mul: 1.0 },
+        .Wood => SurfaceAudioProfile { step_stem: "mango_step_wood", land_stem: "mango_land_wood", rate_mul: 1.0, gain_mul: 1.0 },
+        .Leaf => SurfaceAudioProfile { step_stem: "mango_step_grass", land_stem: "mango_land_grass", rate_mul: 1.06, gain_mul: 0.92 },
+        .Stone => SurfaceAudioProfile { step_stem: "mango_step_wood", land_stem: "mango_land_wood", rate_mul: 1.18, gain_mul: 1.04 },
+        .Brick => SurfaceAudioProfile { step_stem: "mango_step_wood", land_stem: "mango_land_wood", rate_mul: 1.24, gain_mul: 1.06 },
+        .Starlight => SurfaceAudioProfile { step_stem: "mango_step_grass", land_stem: "mango_land_grass", rate_mul: 1.12, gain_mul: 0.90 },
+        .Cloud => SurfaceAudioProfile { step_stem: "mango_step_grass", land_stem: "mango_land_grass", rate_mul: 0.78, gain_mul: 0.76 },
+        .Ice => SurfaceAudioProfile { step_stem: "mango_step_wood", land_stem: "mango_land_wood", rate_mul: 1.38, gain_mul: 0.94 },
+        .Snow => SurfaceAudioProfile { step_stem: "mango_step_grass", land_stem: "mango_land_grass", rate_mul: 0.86, gain_mul: 0.88 },
+        .LavaCrust => SurfaceAudioProfile { step_stem: "mango_step_wood", land_stem: "mango_land_wood", rate_mul: 0.92, gain_mul: 1.06 },
+    }
+}
+
+pub fn get_biome_info(b: BiomeId) -> BiomeInfo {
+    match b {
+        .SunpetalMeadow => BiomeInfo {
+            id: .SunpetalMeadow, world_number: 1u32, label: "Sunpetal Meadow", short_label: "Meadow",
+            default_lighting: .Sunny, default_fluid: .Water, default_ground_surface: .Grass,
+            strata_humus: "#8A614C", strata_clay: "#FFDDC0", strata_loam: "#FFFBDC", strata_umber: "#C79175",
+            bgm_primary: "bgm_rhythm_bass", ambience_stem: "amb_meadow_breeze",
+        },
+        .CanopyGlade => BiomeInfo {
+            id: .CanopyGlade, world_number: 2u32, label: "Canopy Glade", short_label: "Canopy",
+            default_lighting: .Sunny, default_fluid: .Water, default_ground_surface: .Leaf,
+            strata_humus: "#583824", strata_clay: "#C87E4A", strata_loam: "#F6D69C", strata_umber: "#6B4730",
+            bgm_primary: "bgm_canopy_glade", ambience_stem: "amb_canopy_rustle",
+        },
+        .MagmaBasalt => BiomeInfo {
+            id: .MagmaBasalt, world_number: 3u32, label: "Magma Basalt Depths", short_label: "Volcanic",
+            default_lighting: .AlpenglowSunset, default_fluid: .Lava, default_ground_surface: .LavaCrust,
+            strata_humus: "#BA5C36", strata_clay: "#7E8496", strata_loam: "#D47240", strata_umber: "#4E5262",
+            bgm_primary: "bgm_volcanic_forge", ambience_stem: "amb_volcanic_lava",
+        },
+        .CloudspireSkyway => BiomeInfo {
+            id: .CloudspireSkyway, world_number: 4u32, label: "Cloudspire Skyway", short_label: "Skyway",
+            default_lighting: .Sunny, default_fluid: .CloudSea, default_ground_surface: .Cloud,
+            strata_humus: "#6A7686", strata_clay: "#A4B0BE", strata_loam: "#CBD5E0", strata_umber: "#546070",
+            bgm_primary: "bgm_cloudspire_skyway", ambience_stem: "amb_cloudspire_winds",
+        },
+        .ObsidianKeep => BiomeInfo {
+            id: .ObsidianKeep, world_number: 5u32, label: "Obsidian Keep", short_label: "Keep",
+            default_lighting: .TwilightDusk, default_fluid: .Lava, default_ground_surface: .Brick,
+            strata_humus: "#9EB0CC", strata_clay: "#DCE6F6", strata_loam: "#EEF4FF", strata_umber: "#B4C4DF",
+            bgm_primary: "bgm_obsidian_keep", ambience_stem: "amb_obsidian_echo",
+        },
+        .FrostbiteGlacier => BiomeInfo {
+            id: .FrostbiteGlacier, world_number: 6u32, label: "Frostbite Glacier", short_label: "Glacier",
+            default_lighting: .Sunny, default_fluid: .IceChasm, default_ground_surface: .Ice,
+            strata_humus: "#A0C4DF", strata_clay: "#D2E9F8", strata_loam: "#EEF8FF", strata_umber: "#7B9EBC",
+            bgm_primary: "bgm_frostbite_glacier", ambience_stem: "amb_frostbite_wind",
+        },
+        .StarlightWhimsy => BiomeInfo {
+            id: .StarlightWhimsy, world_number: 7u32, label: "Starlight Whimsy", short_label: "Whimsy",
+            default_lighting: .TwilightDusk, default_fluid: .StarlightNebula, default_ground_surface: .Starlight,
+            strata_humus: "#9A84D8", strata_clay: "#C8B0F8", strata_loam: "#84D8FA", strata_umber: "#705BB4",
+            bgm_primary: "bgm_whimsy_dreamscape", ambience_stem: "amb_whimsy_chimes",
+        },
+    }
+}
+
+pub fn eval_world1_intensity_curve(intensity: f64, wonder_mode: bool) -> IntensityMixPoint {
+    let x = if intensity < 0.0 { 0.0 } else if intensity > 1.0 { 1.0 } else { intensity }
+    let whimsy_boost = if wonder_mode { 0.18 } else { 0.0 }
+    let bass = 0.78 + 0.16 * x
+    let fm = if x * 1.45 < 1.0 { x * 1.45 } else { 1.0 }
+    let flute = 0.45 + 0.55 * fm
+    let sp_raw = 0.06 + 0.9 * std.f64.pow(x, 1.25) + whimsy_boost
+    let sparkle = if sp_raw < 0.06 { 0.06 } else if sp_raw > 1.02 { 1.02 } else { sp_raw }
+    let rate = if wonder_mode { 1.12 } else { 1.0 }
+    IntensityMixPoint {
+        intensity: x,
+        playback_rate: rate,
+        bgm_rhythm_bass: bass,
+        bgm_melody_flute: flute,
+        bgm_sparkle_perc: sparkle,
+    }
+}

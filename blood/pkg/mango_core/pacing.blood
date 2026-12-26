@@ -1,0 +1,662 @@
+namespace mango_core
+
+@derive(Copy)
+pub struct ScreenPacingPoint {
+    pub screen: u32
+    pub x_start: f64
+    pub x_center: f64
+    pub action: f64
+    pub hazard: f64
+    pub reward: f64
+    pub intensity: f64
+}
+
+pub struct ReachabilityFinding {
+    pub is_error: bool
+    pub is_gap: bool
+    pub x_px: i64
+    pub screen: u32
+    pub measured_px: i64
+    pub max_reach_px: i64
+    pub message: str
+    pub suggestion: str
+}
+
+@derive(Copy)
+priv struct HelperSpan {
+    x0: f64
+    x1: f64
+    top_y: f64
+}
+
+@derive(Copy)
+priv struct GapSpan {
+    x0: f64
+    x1: f64
+}
+
+priv fn pacing_js_round(x: f64) -> f64 {
+    std.f64.floor(x + 0.5)
+}
+
+priv fn screen_count_of(root: std.json.DocNode) -> u32 {
+    match root.get("screen_count") {
+        .Some(v) => {
+            match v.as_f64() {
+                .Some(fv) => {
+                    let fl = std.f64.floor(fv).to_i64()
+                    if fl >= 1i64 { fl.to_u32() } else { 1u32 }
+                }
+                .None => 1u32,
+            }
+        }
+        .None => 4u32,
+    }
+}
+
+priv fn screen_index_of(x: f64, total_screens: u32) -> u32 {
+    let clamped_x = if x > 0.0 { x } else { 0.0 }
+    let s = std.f64.floor(clamped_x / GAME_W).to_i64() + 1i64
+    let ts = total_screens.to_i64()
+    if s < 1i64 { 1u32 } else if s > ts { total_screens } else { s.to_u32() }
+}
+
+priv fn doc_f64_or(obj: std.json.DocNode, key: str, fallback: f64) -> f64 {
+    match obj.get(key) {
+        .Some(v) => {
+            match v.as_f64() {
+                .Some(fv) => if std.f64.is_finite(fv) { fv } else { fallback },
+                .None => fallback,
+            }
+        }
+        .None => fallback,
+    }
+}
+
+priv fn bump_pacing_array(
+    mut pts: Vec<ScreenPacingPoint>,
+    total_screens: u32,
+    root: std.json.DocNode,
+    key: str,
+    x_field: str,
+    kind: u8,
+    weight: f64,
+) {
+    match root.get(key) {
+        .Some(arr) => {
+            if !arr.is_array() { return }
+            let it = arr.elems()
+            while true {
+                match it.next(arr) {
+                    .Some(item) => {
+                        let x = doc_f64_or(item, x_field, 0.0)
+                        let idx = (screen_index_of(x, total_screens) - 1u32).to_u64()
+                        let p = pts[idx]
+                        if kind == 0u8 {
+                            pts[idx] = ScreenPacingPoint { action: p.action + weight, ..p }
+                        } else if kind == 1u8 {
+                            pts[idx] = ScreenPacingPoint { hazard: p.hazard + weight, ..p }
+                        } else {
+                            pts[idx] = ScreenPacingPoint { reward: p.reward + weight, ..p }
+                        }
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
+}
+
+priv fn bump_pacing_point(
+    mut pts: Vec<ScreenPacingPoint>,
+    total_screens: u32,
+    x: f64,
+    kind: u8,
+    weight: f64,
+) {
+    let idx = (screen_index_of(x, total_screens) - 1u32).to_u64()
+    let p = pts[idx]
+    if kind == 0u8 {
+        pts[idx] = ScreenPacingPoint { action: p.action + weight, ..p }
+    } else if kind == 1u8 {
+        pts[idx] = ScreenPacingPoint { hazard: p.hazard + weight, ..p }
+    } else {
+        pts[idx] = ScreenPacingPoint { reward: p.reward + weight, ..p }
+    }
+}
+
+/// Exact port of `analyzePacingByScreen` (`src/editor/pacingAnalyzer.ts:44-91`).
+pub fn analyze_pacing_by_screen_from_doc(root: std.json.DocNode) -> Vec<ScreenPacingPoint> {
+    let total_screens = screen_count_of(root)
+    let pts: Vec<ScreenPacingPoint> = Vec.with_capacity(total_screens.to_u64())
+    for s in 1..=total_screens {
+        let x_start = (s - 1u32).to_f64() * GAME_W
+        pts.push(ScreenPacingPoint {
+            screen: s,
+            x_start,
+            x_center: x_start + GAME_W * 0.5,
+            action: 0.0,
+            hazard: 0.0,
+            reward: 0.0,
+            intensity: 0.0,
+        })
+    }
+
+    // Action (kind = 0)
+    bump_pacing_array(mut pts, total_screens, root, "platforms", "x", 0u8, 1.0)
+    bump_pacing_array(mut pts, total_screens, root, "bridges", "x", 0u8, 1.5)
+    bump_pacing_array(mut pts, total_screens, root, "float_platforms", "x", 0u8, 1.4)
+    bump_pacing_array(mut pts, total_screens, root, "bouncepads_small", "x", 0u8, 1.5)
+    bump_pacing_array(mut pts, total_screens, root, "bouncepads_medium", "x", 0u8, 1.5)
+    bump_pacing_array(mut pts, total_screens, root, "bouncepads_high", "x", 0u8, 1.5)
+    bump_pacing_array(mut pts, total_screens, root, "vines", "x", 0u8, 1.2)
+    bump_pacing_array(mut pts, total_screens, root, "ladders", "x", 0u8, 1.2)
+    bump_pacing_array(mut pts, total_screens, root, "ropes", "x", 0u8, 1.2)
+    match root.get("tracks") {
+        .Some(tracks) => {
+            if tracks.is_array() {
+                let it = tracks.elems()
+                while true {
+                    match it.next(tracks) {
+                        .Some(tr) => {
+                            let tx = match tr.get("nodes") {
+                                .Some(ns) => {
+                                    match ns.at(0u64) {
+                                        .Some(n0) => doc_f64_or(n0, "x", 0.0),
+                                        .None => 0.0,
+                                    }
+                                }
+                                .None => 0.0,
+                            }
+                            bump_pacing_point(mut pts, total_screens, tx, 0u8, 1.5)
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // Hazards (kind = 1)
+    match root.get("floor_gaps") {
+        .Some(gaps) => {
+            if gaps.is_array() {
+                let it = gaps.elems()
+                while true {
+                    match it.next(gaps) {
+                        .Some(g) => {
+                            let gx = match g.as_f64() {
+                                .Some(fv) => fv,
+                                .None => 0.0,
+                            }
+                            bump_pacing_point(mut pts, total_screens, gx, 1u8, 1.4)
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    bump_pacing_array(mut pts, total_screens, root, "spiders", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "jumping_spiders", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "birds", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "faster_birds", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "fish", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "faster_fish", "x", 1u8, 1.6)
+    bump_pacing_array(mut pts, total_screens, root, "circular_saws", "x", 1u8, 1.8)
+    bump_pacing_array(mut pts, total_screens, root, "spike_rows", "x", 1u8, 1.8)
+    bump_pacing_array(mut pts, total_screens, root, "spike_platforms", "x", 1u8, 1.8)
+    bump_pacing_array(mut pts, total_screens, root, "blue_flames", "x", 1u8, 1.8)
+    bump_pacing_array(mut pts, total_screens, root, "fire_flames", "x", 1u8, 1.8)
+    bump_pacing_array(mut pts, total_screens, root, "axe_traps", "pillar_x", 1u8, 2.2)
+    match root.get("spike_blocks") {
+        .Some(sbs) => {
+            if sbs.is_array() {
+                let it = sbs.elems()
+                while true {
+                    match it.next(sbs) {
+                        .Some(sb) => {
+                            let r_idx_f = doc_f64_or(sb, "rail_index", -1.0)
+                            let rx = if r_idx_f >= 0.0 {
+                                let ri = r_idx_f.to_u64()
+                                match root.get("rails") {
+                                    .Some(rails) => {
+                                        match rails.at(ri) {
+                                            .Some(r) => doc_f64_or(r, "x", 0.0),
+                                            .None => 0.0,
+                                        }
+                                    }
+                                    .None => 0.0,
+                                }
+                            } else {
+                                0.0
+                            }
+                            bump_pacing_point(mut pts, total_screens, rx, 1u8, 1.8)
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // Rewards (kind = 2)
+    bump_pacing_array(mut pts, total_screens, root, "coins", "x", 2u8, 0.45)
+    bump_pacing_array(mut pts, total_screens, root, "star_yellows", "x", 2u8, 2.0)
+    bump_pacing_array(mut pts, total_screens, root, "star_greens", "x", 2u8, 2.0)
+    bump_pacing_array(mut pts, total_screens, root, "star_reds", "x", 2u8, 2.0)
+    bump_pacing_array(mut pts, total_screens, root, "wonder_coins", "x", 2u8, 3.0)
+    bump_pacing_array(mut pts, total_screens, root, "wonder_buds", "x", 2u8, 1.5)
+    bump_pacing_array(mut pts, total_screens, root, "secret_stashes", "x", 2u8, 2.5)
+    bump_pacing_array(mut pts, total_screens, root, "keys", "x", 2u8, 2.5)
+    match root.get("wonder_flower") {
+        .Some(wf) => {
+            if wf.is_object() {
+                bump_pacing_point(mut pts, total_screens, doc_f64_or(wf, "x", 0.0), 2u8, 3.0)
+            }
+        }
+        .None => {}
+    }
+    match root.get("wonder_seed") {
+        .Some(ws) => {
+            if ws.is_object() {
+                bump_pacing_point(mut pts, total_screens, doc_f64_or(ws, "x", 0.0), 2u8, 3.0)
+            }
+        }
+        .None => {}
+    }
+
+    for p in mut pts {
+        let inten = pacing_js_round((p.action + p.hazard * 1.3 + p.reward * 0.6) * 10.0) / 10.0
+        p = ScreenPacingPoint { intensity: inten, ..p }
+    }
+    pts
+}
+
+priv fn push_bouncepad_helpers(mut helpers: Vec<HelperSpan>, root: std.json.DocNode, key: str) {
+    match root.get(key) {
+        .Some(arr) => {
+            if !arr.is_array() { return }
+            let it = arr.elems()
+            while true {
+                match it.next(arr) {
+                    .Some(bp) => {
+                        let x = doc_f64_or(bp, "x", 0.0)
+                        helpers.push(HelperSpan { x0: x - 110.0, x1: x + 150.0, top_y: FLOOR_Y - 190.0 })
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
+}
+
+priv fn push_climbable_helpers(mut helpers: Vec<HelperSpan>, root: std.json.DocNode, key: str) {
+    match root.get(key) {
+        .Some(arr) => {
+            if !arr.is_array() { return }
+            let it = arr.elems()
+            while true {
+                match it.next(arr) {
+                    .Some(cl) => {
+                        let x = doc_f64_or(cl, "x", 0.0)
+                        let y = doc_f64_or(cl, "y", 0.0)
+                        helpers.push(HelperSpan { x0: x - 72.0, x1: x + 96.0, top_y: y })
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
+}
+
+@derive(Copy)
+priv struct PlatGeom {
+    px0: f64
+    px1: f64
+    top_y: f64
+    is_pillar: bool
+}
+
+/// Exact port of `auditLevelReachability` (`src/editor/pacingAnalyzer.ts:99-215`).
+pub fn audit_level_reachability_from_doc(root: std.json.DocNode) -> Vec<ReachabilityFinding> {
+    let findings: Vec<ReachabilityFinding> = []
+    let total_screens = screen_count_of(root)
+
+    let run_max_speed = 250.0
+    match root.get("physics") {
+        .Some(phys) => {
+            if phys.is_object() {
+                match phys.get("run_max_speed") {
+                    .Some(rv) => {
+                        match rv.as_f64() {
+                            .Some(fv) => {
+                                if std.f64.is_finite(fv) && fv >= 0.0 {
+                                    run_max_speed = fv
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let airtime_sec = (2.0 * 325.0) / 800.0
+    let sprint_max_reach_px = pacing_js_round(run_max_speed * airtime_sec * 1.15 + 32.0).to_i64()
+    let max_jump_height_px = pacing_js_round(((325.0 * 325.0) / (2.0 * 800.0)) * 1.55).to_i64()
+    let max_safe_climb_px = std.num.max(max_jump_height_px, 108i64)
+
+    let helpers: Vec<HelperSpan> = []
+    match root.get("bridges") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(b) => {
+                            let bx = doc_f64_or(b, "x", 0.0)
+                            let by = doc_f64_or(b, "y", 0.0)
+                            let bc = std.f64.max(1.0, doc_f64_or(b, "brick_count", 1.0))
+                            helpers.push(HelperSpan { x0: bx - 40.0, x1: bx + bc * BRIDGE_TILE_W + 40.0, top_y: by })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    match root.get("float_platforms") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(fp) => {
+                            let fx = doc_f64_or(fp, "x", 0.0)
+                            let fy = doc_f64_or(fp, "y", 0.0)
+                            let tc = std.f64.max(2.0, doc_f64_or(fp, "tile_count", 2.0))
+                            let w = tc * FLOAT_PLATFORM_PIECE_W
+                            helpers.push(HelperSpan { x0: fx - 72.0, x1: fx + w + 72.0, top_y: fy })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    match root.get("rails") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(r) => {
+                            let rx = doc_f64_or(r, "x", 0.0)
+                            let ry = doc_f64_or(r, "y", 0.0)
+                            let rw = std.f64.max(1.0, doc_f64_or(r, "w", 1.0))
+                            helpers.push(HelperSpan { x0: rx - 64.0, x1: rx + rw * 16.0 + 64.0, top_y: ry })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    match root.get("tracks") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(tr) => {
+                            let min_x = 1.0e30
+                            let max_x = -1.0e30
+                            let min_y = FLOOR_Y
+                            let saw_any = false
+                            match tr.get("nodes") {
+                                .Some(ns) => {
+                                    if ns.is_array() {
+                                        let nit = ns.elems()
+                                        while true {
+                                            match nit.next(ns) {
+                                                .Some(n) => {
+                                                    let nx = doc_f64_or(n, "x", 0.0)
+                                                    let ny = doc_f64_or(n, "y", FLOOR_Y)
+                                                    if nx < min_x { min_x = nx }
+                                                    if nx > max_x { max_x = nx }
+                                                    if ny < min_y { min_y = ny }
+                                                    saw_any = true
+                                                }
+                                                .None => { break }
+                                            }
+                                        }
+                                    }
+                                }
+                                .None => {}
+                            }
+                            if saw_any {
+                                helpers.push(HelperSpan { x0: min_x - 64.0, x1: max_x + 64.0, top_y: min_y })
+                            }
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    push_bouncepad_helpers(mut helpers, root, "bouncepads_small")
+    push_bouncepad_helpers(mut helpers, root, "bouncepads_medium")
+    push_bouncepad_helpers(mut helpers, root, "bouncepads_high")
+    match root.get("wonder_buds") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(wb) => {
+                            let is_bounce = match wb.get("reward") {
+                                .Some(rv) => {
+                                    match rv.as_str() {
+                                        .Some(rs) => rs == "bounce",
+                                        .None => false,
+                                    }
+                                }
+                                .None => false,
+                            }
+                            if is_bounce {
+                                let wx = doc_f64_or(wb, "x", 0.0)
+                                let wy = doc_f64_or(wb, "y", 0.0)
+                                helpers.push(HelperSpan { x0: wx - 90.0, x1: wx + 120.0, top_y: wy - 160.0 })
+                            }
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    push_climbable_helpers(mut helpers, root, "ladders")
+    push_climbable_helpers(mut helpers, root, "vines")
+    push_climbable_helpers(mut helpers, root, "ropes")
+
+    // Parse platforms
+    let plats: Vec<PlatGeom> = []
+    match root.get("platforms") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(p) => {
+                            let px = doc_f64_or(p, "x", 0.0)
+                            let tw = std.f64.max(1.0, doc_f64_or(p, "tile_width", 1.0))
+                            let th = std.f64.max(1.0, doc_f64_or(p, "tile_height", 1.0))
+                            let is_pillar = match p.get("surface") {
+                                .Some(sv) => {
+                                    match sv.as_str() {
+                                        .Some(ss) => ss == "pillar",
+                                        .None => false,
+                                    }
+                                }
+                                .None => false,
+                            }
+                            plats.push(PlatGeom {
+                                px0: px,
+                                px1: px + tw * TILE_SIZE,
+                                top_y: platform_top_y(th),
+                                is_pillar,
+                            })
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+
+    // 1. Contiguous unassisted pit gap spans
+    let sorted_gaps: Vec<f64> = []
+    match root.get("floor_gaps") {
+        .Some(arr) => {
+            if arr.is_array() {
+                let it = arr.elems()
+                while true {
+                    match it.next(arr) {
+                        .Some(g) => {
+                            match g.as_f64() {
+                                .Some(fv) => {
+                                    if std.f64.is_finite(fv) && fv >= 0.0 {
+                                        sorted_gaps.push(fv)
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                        .None => { break }
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    for i in 1..sorted_gaps.len() {
+        let j = i
+        while j > 0u64 && sorted_gaps[j] < sorted_gaps[j - 1u64] {
+            sorted_gaps.swap(j, j - 1u64)
+            j = j - 1u64
+        }
+    }
+
+    let gap_spans: Vec<GapSpan> = []
+    for i in 0..sorted_gaps.len() {
+        let gx = sorted_gaps[i]
+        let end_x = gx + FLOOR_GAP_W
+        let n_spans = gap_spans.len()
+        if n_spans > 0u64 && gx <= gap_spans[n_spans - 1u64].x1 + 36.0 {
+            let prev = gap_spans[n_spans - 1u64]
+            let new_x1 = std.f64.max(prev.x1, end_x)
+            gap_spans[n_spans - 1u64] = GapSpan { x0: prev.x0, x1: new_x1 }
+        } else {
+            gap_spans.push(GapSpan { x0: gx, x1: end_x })
+        }
+    }
+
+    for i in 0..gap_spans.len() {
+        let gs = gap_spans[i]
+        let width = pacing_js_round(gs.x1 - gs.x0).to_i64()
+        if width <= sprint_max_reach_px { continue }
+        let covered_helper = for hi in 0..helpers.len() {
+            let h = helpers[hi]
+            if h.x0 <= gs.x1 - 24.0 && h.x1 >= gs.x0 + 24.0 {
+                break true
+            }
+        } else {
+            false
+        }
+        let covered_plat = false
+        if !covered_helper {
+            for pi in 0..plats.len() {
+                let p = plats[pi]
+                if p.px0 <= gs.x1 - 20.0 && p.px1 >= gs.x0 + 20.0 {
+                    covered_plat = true
+                    break
+                }
+            }
+        }
+        if !covered_helper && !covered_plat {
+            let delta = width - sprint_max_reach_px
+            let g_num = i + 1u64
+            findings.push(ReachabilityFinding {
+                is_error: true,
+                is_gap: true,
+                x_px: pacing_js_round(gs.x0).to_i64(),
+                screen: screen_index_of(gs.x0, total_screens),
+                measured_px: width,
+                max_reach_px: sprint_max_reach_px,
+                message: "Gap ${g_num} is ${width}px wide - max run-jump is ${sprint_max_reach_px}px",
+                suggestion: "Narrow by ${delta}px or add a bouncepad / float island.",
+            })
+        }
+    }
+
+    // 2. Elevated solid cliffs lacking a reachable step / helper
+    let reach_margin = sprint_max_reach_px.to_f64() * 0.75
+    for i in 0..plats.len() {
+        let p = plats[i]
+        if p.is_pillar { continue }
+        let rise_from_floor = pacing_js_round(FLOOR_Y - p.top_y).to_i64()
+        if rise_from_floor <= max_safe_climb_px { continue }
+
+        let has_step = for j in 0..plats.len() {
+            if j == i { continue }
+            let o = plats[j]
+            let close_x = o.px1 >= p.px0 - reach_margin && o.px0 <= p.px1 + reach_margin
+            if close_x && o.top_y > p.top_y && o.top_y - p.top_y <= max_safe_climb_px.to_f64() {
+                break true
+            }
+        } else {
+            false
+        }
+        let has_helper = false
+        if !has_step {
+            for hi in 0..helpers.len() {
+                let h = helpers[hi]
+                if h.x1 >= p.px0 - 120.0 && h.x0 <= p.px1 + 120.0 && h.top_y <= p.top_y + max_safe_climb_px.to_f64() {
+                    has_helper = true
+                    break
+                }
+            }
+        }
+        if !has_step && !has_helper {
+            let t_num = i + 1u64
+            findings.push(ReachabilityFinding {
+                is_error: true,
+                is_gap: false,
+                x_px: pacing_js_round(p.px0).to_i64(),
+                screen: screen_index_of(p.px0, total_screens),
+                measured_px: rise_from_floor,
+                max_reach_px: max_safe_climb_px,
+                message: "Terrace ${t_num} rises ${rise_from_floor}px above floor - max jump is ${max_safe_climb_px}px",
+                suggestion: "Lower height or place a ladder, vine, bouncepad, or stepping ledge nearby.",
+            })
+        }
+    }
+
+    findings
+}

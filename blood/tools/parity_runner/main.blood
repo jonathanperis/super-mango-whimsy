@@ -24,6 +24,127 @@ priv fn read_fixture(filename: str) -> str needs { std.sys.Fs } fails { std.sys.
     }
 }
 
+priv fn doc_str_or(n: std.json.DocNode, key: str, fallback: str) -> str {
+    match n.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn doc_f64_or(n: std.json.DocNode, key: str, fallback: f64) -> f64 {
+    match n.get(key) {
+        .Some(v) => match v.as_f64() { .Some(x) => x, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn doc_u64_or(n: std.json.DocNode, key: str, fallback: u64) -> u64 {
+    match n.get(key) {
+        .Some(v) => match v.as_u64() {
+            .Some(x) => x,
+            .None => match v.as_f64() { .Some(f) => f.to_u64(), .None => fallback },
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_i64_or(n: std.json.DocNode, key: str, fallback: i64) -> i64 {
+    match n.get(key) {
+        .Some(v) => match v.as_i64() {
+            .Some(x) => x,
+            .None => match v.as_f64() { .Some(f) => f.to_i64(), .None => fallback },
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_bool_or(n: std.json.DocNode, key: str, fallback: bool) -> bool {
+    match n.get(key) {
+        .Some(v) => match v.as_bool() { .Some(b) => b, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn f64_close(a: f64, b: f64, tol: f64) -> bool {
+    std.f64.abs(a - b) <= tol
+}
+
+priv fn check_eq_u32(got: u32, want: u32, mut fails: Vec<str>, label: str) {
+    if got != want {
+        fails.push("${label}: got ${got}, want ${want}")
+    }
+}
+
+priv fn check_eq_u64(got: u64, want: u64, mut fails: Vec<str>, label: str) {
+    if got != want {
+        fails.push("${label}: got ${got}, want ${want}")
+    }
+}
+
+priv fn check_eq_i64(got: i64, want: i64, mut fails: Vec<str>, label: str) {
+    if got != want {
+        fails.push("${label}: got ${got}, want ${want}")
+    }
+}
+
+priv fn check_eq_str(got: str, want: str, mut fails: Vec<str>, label: str) {
+    if got != want {
+        fails.push("${label}: got '${got}', want '${want}'")
+    }
+}
+
+priv fn check_eq_bool(got: bool, want: bool, mut fails: Vec<str>, label: str) {
+    if got != want {
+        fails.push("${label}: got ${got}, want ${want}")
+    }
+}
+
+priv fn check_close_f64(got: f64, want: f64, tol: f64, mut fails: Vec<str>, label: str) {
+    if !f64_close(got, want, tol) {
+        fails.push("${label}: got ${got}, want ${want}")
+    }
+}
+
+priv fn check_entity_counts(got: mango_core.LevelEntityCounts, ec: std.json.DocNode, mut fails: Vec<str>, sid: str) {
+    check_eq_u32(got.floor_gaps, doc_u64_or(ec, "floor_gaps", 0u64).to_u32(), mut fails, "${sid}.ec.floor_gaps")
+    check_eq_u32(got.platforms, doc_u64_or(ec, "platforms", 0u64).to_u32(), mut fails, "${sid}.ec.platforms")
+    check_eq_u32(got.coins, doc_u64_or(ec, "coins", 0u64).to_u32(), mut fails, "${sid}.ec.coins")
+    check_eq_u32(got.wonder_coins, doc_u64_or(ec, "wonder_coins", 0u64).to_u32(), mut fails, "${sid}.ec.wonder_coins")
+    check_eq_u32(got.wonder_buds, doc_u64_or(ec, "wonder_buds", 0u64).to_u32(), mut fails, "${sid}.ec.wonder_buds")
+    check_eq_u32(got.star_yellows, doc_u64_or(ec, "star_yellows", 0u64).to_u32(), mut fails, "${sid}.ec.star_yellows")
+    check_eq_u32(got.star_greens, doc_u64_or(ec, "star_greens", 0u64).to_u32(), mut fails, "${sid}.ec.star_greens")
+    check_eq_u32(got.star_reds, doc_u64_or(ec, "star_reds", 0u64).to_u32(), mut fails, "${sid}.ec.star_reds")
+    check_eq_u32(got.spiders, doc_u64_or(ec, "spiders", 0u64).to_u32(), mut fails, "${sid}.ec.spiders")
+    check_eq_u32(got.jumping_spiders, doc_u64_or(ec, "jumping_spiders", 0u64).to_u32(), mut fails, "${sid}.ec.jumping_spiders")
+    check_eq_u32(got.birds, doc_u64_or(ec, "birds", 0u64).to_u32(), mut fails, "${sid}.ec.birds")
+    check_eq_u32(got.faster_birds, doc_u64_or(ec, "faster_birds", 0u64).to_u32(), mut fails, "${sid}.ec.faster_birds")
+    check_eq_u32(got.fish, doc_u64_or(ec, "fish", 0u64).to_u32(), mut fails, "${sid}.ec.fish")
+    check_eq_u32(got.faster_fish, doc_u64_or(ec, "faster_fish", 0u64).to_u32(), mut fails, "${sid}.ec.faster_fish")
+    check_eq_u32(got.axe_traps, doc_u64_or(ec, "axe_traps", 0u64).to_u32(), mut fails, "${sid}.ec.axe_traps")
+    check_eq_u32(got.circular_saws, doc_u64_or(ec, "circular_saws", 0u64).to_u32(), mut fails, "${sid}.ec.circular_saws")
+    check_eq_u32(got.spike_rows, doc_u64_or(ec, "spike_rows", 0u64).to_u32(), mut fails, "${sid}.ec.spike_rows")
+    check_eq_u32(got.spike_platforms, doc_u64_or(ec, "spike_platforms", 0u64).to_u32(), mut fails, "${sid}.ec.spike_platforms")
+    check_eq_u32(got.spike_blocks, doc_u64_or(ec, "spike_blocks", 0u64).to_u32(), mut fails, "${sid}.ec.spike_blocks")
+    check_eq_u32(got.blue_flames, doc_u64_or(ec, "blue_flames", 0u64).to_u32(), mut fails, "${sid}.ec.blue_flames")
+    check_eq_u32(got.fire_flames, doc_u64_or(ec, "fire_flames", 0u64).to_u32(), mut fails, "${sid}.ec.fire_flames")
+    check_eq_u32(got.float_platforms, doc_u64_or(ec, "float_platforms", 0u64).to_u32(), mut fails, "${sid}.ec.float_platforms")
+    check_eq_u32(got.bridges, doc_u64_or(ec, "bridges", 0u64).to_u32(), mut fails, "${sid}.ec.bridges")
+    check_eq_u32(got.bouncepads_small, doc_u64_or(ec, "bouncepads_small", 0u64).to_u32(), mut fails, "${sid}.ec.bouncepads_small")
+    check_eq_u32(got.bouncepads_medium, doc_u64_or(ec, "bouncepads_medium", 0u64).to_u32(), mut fails, "${sid}.ec.bouncepads_medium")
+    check_eq_u32(got.bouncepads_high, doc_u64_or(ec, "bouncepads_high", 0u64).to_u32(), mut fails, "${sid}.ec.bouncepads_high")
+    check_eq_u32(got.vines, doc_u64_or(ec, "vines", 0u64).to_u32(), mut fails, "${sid}.ec.vines")
+    check_eq_u32(got.ladders, doc_u64_or(ec, "ladders", 0u64).to_u32(), mut fails, "${sid}.ec.ladders")
+    check_eq_u32(got.ropes, doc_u64_or(ec, "ropes", 0u64).to_u32(), mut fails, "${sid}.ec.ropes")
+    check_eq_u32(got.checkpoints, doc_u64_or(ec, "checkpoints", 0u64).to_u32(), mut fails, "${sid}.ec.checkpoints")
+    check_eq_u32(got.keys, doc_u64_or(ec, "keys", 0u64).to_u32(), mut fails, "${sid}.ec.keys")
+    check_eq_u32(got.p_switches, doc_u64_or(ec, "p_switches", 0u64).to_u32(), mut fails, "${sid}.ec.p_switches")
+    check_eq_u32(got.tracks, doc_u64_or(ec, "tracks", 0u64).to_u32(), mut fails, "${sid}.ec.tracks")
+    check_eq_u32(got.wires, doc_u64_or(ec, "wires", 0u64).to_u32(), mut fails, "${sid}.ec.wires")
+    check_eq_u32(got.sensors, doc_u64_or(ec, "sensors", 0u64).to_u32(), mut fails, "${sid}.ec.sensors")
+    check_eq_u32(got.zones, doc_u64_or(ec, "zones", 0u64).to_u32(), mut fails, "${sid}.ec.zones")
+    check_eq_u32(got.props, doc_u64_or(ec, "props", 0u64).to_u32(), mut fails, "${sid}.ec.props")
+}
+
 pub fn verify_all_fixture_headers() -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let files: [str; 5] = [
         "stages_35.json",
@@ -45,6 +166,1145 @@ pub fn verify_all_fixture_headers() -> u64 needs { std.sys.Fs } fails { std.sys.
     valid_count
 }
 
+pub fn verify_stages_35() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, fletch.CodecError } {
+    let fails: Vec<str> = []
+    let text = read_fixture("stages_35.json")?
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+
+    let want_count = doc_u64_or(root, "stageCount", 0u64)
+    check_eq_u64(want_count, 36u64, mut fails, "stages_35.stageCount")
+
+    match root.get("stages") {
+        .Some(stages_node) => {
+            check_eq_u64(stages_node.len(), 36u64, mut fails, "stages_35.stages.len")
+            let it = stages_node.elems()
+            let idx: u64 = 0u64
+            while true {
+                match it.next(stages_node) {
+                    .Some(st) => {
+                        let sid = doc_str_or(st, "id", "idx_${idx}")
+                        let want_digest = doc_str_or(st, "clearCheckDigest", "")
+                        let smw1z = doc_str_or(st, "smw1z", "")
+                        let inflated = mango_core.decode_smw1z_json(smw1z)?
+                        let got_digest_raw = mango_core.compute_clear_check_digest_from_json(inflated)?
+                        check_eq_str(got_digest_raw, want_digest, mut fails, "${sid}.digest_from_smw1z")
+
+                        match st.get("level") {
+                            .Some(lvl) => {
+                                let got_digest_lvl = mango_core.compute_clear_check_digest_from_doc_node(lvl)
+                                check_eq_str(got_digest_lvl, want_digest, mut fails, "${sid}.digest_from_level")
+                                match st.get("entityCounts") {
+                                    .Some(ec) => {
+                                        let got_ec = mango_core.count_level_entities_from_doc(lvl)
+                                        check_entity_counts(got_ec, ec, mut fails, sid)
+                                    }
+                                    .None => { fails.push("${sid}: missing entityCounts") }
+                                }
+                            }
+                            .None => { fails.push("${sid}: missing level") }
+                        }
+
+                        // Re-encode -> decode round-trip must preserve digest
+                        let reencoded = mango_core.encode_smw1z_json(inflated)
+                        let redecoded = mango_core.decode_smw1z_json(reencoded)?
+                        let got_digest_rt = mango_core.compute_clear_check_digest_from_json(redecoded)?
+                        check_eq_str(got_digest_rt, want_digest, mut fails, "${sid}.digest_roundtrip")
+                        idx = idx + 1u64
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => { fails.push("stages_35: missing stages array") }
+    }
+
+    match root.get("samplePack") {
+        .Some(sp) => {
+            let smwp1z = doc_str_or(sp, "smwp1z", "")
+            let pack_bytes = mango_core.decode_smwp1z_json(smwp1z)?
+            let pack_doc = std.json.Doc.parse_bytes(pack_bytes)?
+            let pack_root = pack_doc.root()
+            match pack_root.get("stages") {
+                .Some(pstages) => {
+                    check_eq_u64(pstages.len(), 5u64, mut fails, "samplePack.stages.len")
+                    match sp.get("stageIds") {
+                        .Some(sids) => {
+                            check_eq_u64(sids.len(), 5u64, mut fails, "samplePack.stageIds.len")
+                            for i in 0..5u64 {
+                                let want_id = match sids.at(i) {
+                                    .Some(n) => match n.as_str() { .Some(s) => s, .None => "" },
+                                    .None => "",
+                                }
+                                let got_id = match pstages.at(i) {
+                                    .Some(n) => doc_str_or(n, "id", ""),
+                                    .None => "",
+                                }
+                                check_eq_str(got_id, want_id, mut fails, "samplePack.stageIds[${i}]")
+                            }
+                        }
+                        .None => { fails.push("samplePack: missing stageIds") }
+                    }
+                }
+                .None => { fails.push("samplePack: decoded JSON missing stages") }
+            }
+        }
+        .None => { fails.push("stages_35: missing samplePack") }
+    }
+
+    fails
+}
+
+priv fn check_str_vec_eq(got: [str], want_node: std.json.DocNode, mut fails: Vec<str>, label: str) {
+    let want_len = if want_node.is_array() { want_node.len() } else { 0u64 }
+    if got.len() != want_len {
+        fails.push("${label}.len: got ${got.len()}, want ${want_len}")
+        return
+    }
+    for i in 0..want_len {
+        let w = match want_node.at(i) {
+            .Some(n) => match n.as_str() { .Some(s) => s, .None => "" },
+            .None => "",
+        }
+        if got[i] != w {
+            fails.push("${label}[${i}]: got '${got[i]}', want '${w}'")
+        }
+    }
+}
+
+priv fn physics_preset_from_str(s: str) -> mango_core.PhysicsPresetId {
+    if s == "tight_kaizo" { .TightKaizo }
+    else if s == "floaty_moon" { .FloatyMoon }
+    else if s == "turbo_speedrun" { .TurboSpeedrun }
+    else if s == "glacier_slide" { .GlacierSlide }
+    else if s == "custom_override" { .Custom }
+    else { .ClassicMango }
+}
+
+priv fn physics_overrides_for_id(id: str) -> mango_core.PhysicsOverrides {
+    let auto_p = mango_core.PhysicsOverrides.auto()
+    if id == "tight_kaizo" {
+        mango_core.PhysicsOverrides {
+            walk_max_speed: 215.0, run_max_speed: 268.0, walk_ground_accel: 1200.0, run_ground_accel: 1050.0,
+            ground_friction: 950.0, ground_counter_accel: 820.0, air_accel_walk: 520.0, air_accel_run: 380.0,
+            air_friction: 140.0, cam_lookahead_vx_factor: 0.3, cam_lookahead_max: 76.0,
+        }
+    } else if id == "floaty_moon" {
+        mango_core.PhysicsOverrides {
+            walk_max_speed: 190.0, run_max_speed: 240.0, walk_ground_accel: 540.0, run_ground_accel: 460.0,
+            ground_friction: 320.0, ground_counter_accel: 280.0, air_accel_walk: 420.0, air_accel_run: 320.0,
+            air_friction: 24.0, cam_lookahead_vx_factor: 0.4, cam_lookahead_max: 104.0,
+        }
+    } else if id == "turbo_speedrun" {
+        mango_core.PhysicsOverrides {
+            walk_max_speed: 255.0, run_max_speed: 335.0, walk_ground_accel: 980.0, run_ground_accel: 880.0,
+            ground_friction: 620.0, ground_counter_accel: 540.0, air_accel_walk: 440.0, air_accel_run: 290.0,
+            air_friction: 60.0, cam_lookahead_vx_factor: 0.48, cam_lookahead_max: 128.0,
+        }
+    } else if id == "glacier_slide" {
+        mango_core.PhysicsOverrides {
+            walk_max_speed: 205.0, run_max_speed: 265.0, walk_ground_accel: 360.0, run_ground_accel: 310.0,
+            ground_friction: 110.0, ground_counter_accel: 190.0, air_accel_walk: 260.0, air_accel_run: 160.0,
+            air_friction: 32.0, cam_lookahead_vx_factor: 0.38, cam_lookahead_max: 96.0,
+        }
+    } else if id == "custom_override" {
+        mango_core.PhysicsOverrides { run_max_speed: 311.0, ground_friction: 422.0, ..auto_p }
+    } else {
+        mango_core.PhysicsOverrides.defaults()
+    }
+}
+
+pub fn verify_creator_qr_pacing() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fails: Vec<str> = []
+    let cqp_text = read_fixture("creator_qr_pacing_parity.json")?
+    let cqp_doc = std.json.Doc.parse(cqp_text)?
+    let root = cqp_doc.root()
+
+    let s35_text = read_fixture("stages_35.json")?
+    let s35_doc = std.json.Doc.parse(s35_text)?
+    let s35_root = s35_doc.root()
+
+    // 1. creatorAuth
+    match root.get("creatorAuth") {
+        .Some(ca) => {
+            match ca.get("sha256Vectors") {
+                .Some(arr) => {
+                    check_eq_u64(arr.len(), 3u64, mut fails, "creatorAuth.sha256Vectors.len")
+                    for i in 0..arr.len() {
+                        match arr.at(i) {
+                            .Some(v) => {
+                                let inp = doc_str_or(v, "input", "")
+                                let want = doc_str_or(v, "digestHex", "")
+                                let ib: [u8] = inp
+                                check_eq_str(fletch.sha256_hex(ib), want, mut fails, "sha256[${i}]")
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("creatorAuth: missing sha256Vectors") }
+            }
+            let seal0 = ""
+            let seal1 = ""
+            let key0 = ""
+            match ca.get("sealVectors") {
+                .Some(arr) => {
+                    check_eq_u64(arr.len(), 3u64, mut fails, "creatorAuth.sealVectors.len")
+                    for i in 0..arr.len() {
+                        match arr.at(i) {
+                            .Some(v) => {
+                                let ek = doc_str_or(v, "editKey", "")
+                                let ws = doc_str_or(v, "seal", "")
+                                let wv = doc_bool_or(v, "valid", false)
+                                let got = mango_core.compute_creator_seal(ek)
+                                check_eq_str(got, ws, mut fails, "seal[${i}]")
+                                check_eq_bool(mango_core.is_valid_creator_seal(got), wv, mut fails, "seal_valid[${i}]")
+                                if i == 0u64 { seal0 = ws.clone(); key0 = ek.clone() }
+                                if i == 1u64 { seal1 = ws.clone() }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("creatorAuth: missing sealVectors") }
+            }
+            match ca.get("invalidSeals") {
+                .Some(arr) => {
+                    check_eq_u64(arr.len(), 4u64, mut fails, "creatorAuth.invalidSeals.len")
+                    for i in 0..arr.len() {
+                        match arr.at(i) {
+                            .Some(v) => {
+                                let s = doc_str_or(v, "seal", "")
+                                let wv = doc_bool_or(v, "valid", false)
+                                check_eq_bool(mango_core.is_valid_creator_seal(s), wv, mut fails, "invalidSeal[${i}]")
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("creatorAuth: missing invalidSeals") }
+            }
+            match ca.get("urlVectors") {
+                .Some(arr) => {
+                    check_eq_u64(arr.len(), 5u64, mut fails, "creatorAuth.urlVectors.len")
+                    for i in 0..arr.len() {
+                        match arr.at(i) {
+                            .Some(v) => {
+                                let u = doc_str_or(v, "url", "")
+                                let got = mango_core.extract_edit_key_from_url(u)
+                                match v.get("extracted") {
+                                    .Some(en) => {
+                                        if en.is_null() {
+                                            check_eq_bool(got.is_none(), true, mut fails, "url[${i}].is_none")
+                                        } else {
+                                            let w = match en.as_str() { .Some(s) => s, .None => "" }
+                                            check_eq_bool(got == .Some(w), true, mut fails, "url[${i}]")
+                                        }
+                                    }
+                                    .None => { check_eq_bool(got.is_none(), true, mut fails, "url[${i}].missing") }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("creatorAuth: missing urlVectors") }
+            }
+            let vault = mango_core.CreatorVault.new()
+            let c0 = mango_core.verify_creator_ownership(mut vault, .None, .None)
+            check_eq_bool(!c0.sealed && c0.is_creator, true, mut fails, "ownership.unsealed")
+            let c1 = mango_core.verify_creator_ownership(mut vault, .Some(seal0.clone()), .Some(key0.clone()))
+            check_eq_bool(c1.sealed && c1.is_creator && c1.unlocked_via == .Key, true, mut fails, "ownership.matching_key")
+            let c2 = mango_core.verify_creator_ownership(mut vault, .Some(seal0), .None)
+            check_eq_bool(c2.sealed && c2.is_creator && c2.unlocked_via == .Vault, true, mut fails, "ownership.vault_lookup")
+            let c3 = mango_core.verify_creator_ownership(mut vault, .Some(seal1), .Some(key0))
+            check_eq_bool(c3.sealed && !c3.is_creator, true, mut fails, "ownership.wrong_key")
+        }
+        .None => { fails.push("creator_qr_pacing: missing creatorAuth") }
+    }
+
+    // 2. QR matrices (short URL, medium w1_p1 smw1z URL, overflow 5-stage pack URL)
+    let w1p1_smw1z = ""
+    match s35_root.get("stages") {
+        .Some(st_arr) => {
+            for i in 0..st_arr.len() {
+                match st_arr.at(i) {
+                    .Some(st) => {
+                        if doc_str_or(st, "id", "") == "w1_p1" {
+                            w1p1_smw1z = doc_str_or(st, "smw1z", "")
+                            break
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => {}
+    }
+    let sample_pack_smwp1z = match s35_root.get("samplePack") {
+        .Some(sp) => doc_str_or(sp, "smwp1z", ""),
+        .None => "",
+    }
+    match root.get("qr") {
+        .Some(qrn) => {
+            match qrn.get("matrices") {
+                .Some(mats) => {
+                    for i in 0..mats.len() {
+                        match mats.at(i) {
+                            .Some(m) => {
+                                let mid = doc_str_or(m, "id", "")
+                                if mid == "short_stage_url" || mid == "medium_smw1z_url" || mid == "overflow_5stage_campaign_url" {
+                                    let payload_str = if mid == "short_stage_url" {
+                                        "https://jonathanperis.dev/super-mango-whimsy/?stage=1-1"
+                                    } else if mid == "medium_smw1z_url" {
+                                        "https://jonathanperis.dev/super-mango-whimsy/?level=${w1p1_smw1z}"
+                                    } else {
+                                        "https://jonathanperis.dev/super-mango-whimsy/?pack=${sample_pack_smwp1z}"
+                                    }
+                                    let pb: [u8] = payload_str
+                                    let want_overflow = doc_bool_or(m, "overflow", false)
+                                    let res = mango_core.encode_qr_matrix(pb)
+                                    if want_overflow {
+                                        check_eq_bool(res.is_none(), true, mut fails, "qr.${mid}.overflow")
+                                    } else {
+                                        match res {
+                                            .Some(qm) => {
+                                                check_eq_u32(qm.version, doc_u64_or(m, "version", 0u64).to_u32(), mut fails, "qr.${mid}.version")
+                                                check_eq_u32(qm.size, doc_u64_or(m, "size", 0u64).to_u32(), mut fails, "qr.${mid}.size")
+                                                check_eq_u32(qm.mask, doc_u64_or(m, "mask", 0u64).to_u32(), mut fails, "qr.${mid}.mask")
+                                                let dark: u64 = 0u64
+                                                for bi in 0..qm.modules.len() {
+                                                    if qm.modules[bi] != 0u8 { dark = dark + 1u64 }
+                                                }
+                                                check_eq_u64(dark, doc_u64_or(m, "darkModuleCount", 0u64), mut fails, "qr.${mid}.dark")
+                                                check_eq_str(mango_core.fnv1a_64_hex(qm.modules), doc_str_or(m, "matrixFnv1a64", ""), mut fails, "qr.${mid}.fnv1a")
+                                            }
+                                            .None => { fails.push("qr.${mid}: unexpectedly returned None") }
+                                        }
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("qr: missing matrices") }
+            }
+        }
+        .None => { fails.push("creator_qr_pacing: missing qr") }
+    }
+
+    // 3. Pacing & reachability across all 35 campaign stages + 2 synthetic negatives
+    match root.get("pacingAndReachability") {
+        .Some(pr) => {
+            check_eq_u64(doc_u64_or(pr, "totalCampaignErrors", 99u64), 0u64, mut fails, "pacing.fixtureErrors")
+            match pr.get("campaign") {
+                .Some(carr) => {
+                    check_eq_u64(carr.len(), 35u64, mut fails, "pacing.campaign.len")
+                    for i in 0..carr.len() {
+                        match carr.at(i) {
+                            .Some(entry) => {
+                                let cid = doc_str_or(entry, "id", "")
+                                let found = false
+                                match s35_root.get("stages") {
+                                    .Some(st_arr) => {
+                                        for si in 0..st_arr.len() {
+                                            match st_arr.at(si) {
+                                                .Some(st) => {
+                                                    if doc_str_or(st, "id", "") == cid {
+                                                        match st.get("level") {
+                                                            .Some(lvl) => {
+                                                                let pts = mango_core.analyze_pacing_by_screen_from_doc(lvl)
+                                                                let want_sc = doc_u64_or(entry, "screenCount", 0u64)
+                                                                check_eq_u64(pts.len(), want_sc, mut fails, "pacing.${cid}.screenCount")
+                                                                match entry.get("intensities") {
+                                                                    .Some(iarr) => {
+                                                                        for s in 0..std.num.min(pts.len(), iarr.len()) {
+                                                                            let wi = match iarr.at(s) {
+                                                                                .Some(iv) => match iv.as_f64() { .Some(fv) => fv, .None => -1.0 },
+                                                                                .None => -1.0,
+                                                                            }
+                                                                            check_close_f64(pts[s].intensity, wi, 0.000001, mut fails, "pacing.${cid}.s${s}")
+                                                                        }
+                                                                    }
+                                                                    .None => { fails.push("pacing.${cid}: missing intensities") }
+                                                                }
+                                                                let rf = mango_core.audit_level_reachability_from_doc(lvl)
+                                                                check_eq_u64(rf.len(), 0u64, mut fails, "reach.${cid}.findings")
+                                                                found = true
+                                                            }
+                                                            .None => {}
+                                                        }
+                                                        break
+                                                    }
+                                                }
+                                                .None => {}
+                                            }
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                                if !found { fails.push("pacing: stage '${cid}' not found in stages_35.json") }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("pacing: missing campaign") }
+            }
+            match pr.get("syntheticNegatives") {
+                .Some(negs) => {
+                    check_eq_u64(negs.len(), 2u64, mut fails, "pacing.syntheticNegatives.len")
+                    for i in 0..negs.len() {
+                        match negs.at(i) {
+                            .Some(neg) => {
+                                let nid = doc_str_or(neg, "id", "")
+                                let rf = mango_core.audit_level_reachability_from_doc(neg)
+                                check_eq_u64(rf.len(), 1u64, mut fails, "neg.${nid}.len")
+                                if rf.len() == 1u64 {
+                                    match neg.get("findings") {
+                                        .Some(wfarr) => {
+                                            match wfarr.at(0u64) {
+                                                .Some(wf) => {
+                                                    let want_gap = doc_str_or(wf, "kind", "") == "gap"
+                                                    check_eq_bool(rf[0u64].is_gap, want_gap, mut fails, "neg.${nid}.is_gap")
+                                                    check_eq_i64(rf[0u64].x_px, doc_i64_or(wf, "xPx", -1i64), mut fails, "neg.${nid}.xPx")
+                                                    check_eq_u32(rf[0u64].screen, doc_u64_or(wf, "screen", 0u64).to_u32(), mut fails, "neg.${nid}.screen")
+                                                    check_eq_i64(rf[0u64].measured_px, doc_i64_or(wf, "measuredPx", -1i64), mut fails, "neg.${nid}.measuredPx")
+                                                    check_eq_i64(rf[0u64].max_reach_px, doc_i64_or(wf, "maxReachPx", -1i64), mut fails, "neg.${nid}.maxReachPx")
+                                                }
+                                                .None => {}
+                                            }
+                                        }
+                                        .None => {}
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("pacing: missing syntheticNegatives") }
+            }
+        }
+        .None => { fails.push("creator_qr_pacing: missing pacingAndReachability") }
+    }
+
+    // 4. Share Card moods & physics preset checks
+    match root.get("shareCard") {
+        .Some(sc) => {
+            match sc.get("moods") {
+                .Some(marr) => {
+                    check_eq_u64(marr.len(), 5u64, mut fails, "shareCard.moods.len")
+                    for i in 0..marr.len() {
+                        match marr.at(i) {
+                            .Some(me) => {
+                                let mid_str = doc_str_or(me, "moodId", "sunny")
+                                let verified = doc_bool_or(me, "verified", false)
+                                let mood = mango_core.parse_lighting_preset(mid_str)
+                                let meta = mango_core.build_share_card_metadata(
+                                    "Sunpetal Outskirts",
+                                    "1-1",
+                                    1u32,
+                                    mood,
+                                    mango_core.PhysicsOverrides.auto(),
+                                    5u32,
+                                    40u32,
+                                    verified,
+                                )
+                                match me.get("metadata") {
+                                    .Some(wm) => {
+                                        check_eq_str(meta.mood.label, doc_str_or(wm, "moodLabel", ""), mut fails, "share.${mid_str}.label")
+                                        check_eq_str(meta.mood.short_label, doc_str_or(wm, "moodShortLabel", ""), mut fails, "share.${mid_str}.short")
+                                        check_eq_str(meta.verified_label, doc_str_or(wm, "verifiedLabel", ""), mut fails, "share.${mid_str}.verified")
+                                        match wm.get("moodPalette") {
+                                            .Some(mp) => {
+                                                check_eq_str(meta.mood.sky_top_hex, doc_str_or(mp, "skyTopHex", ""), mut fails, "share.${mid_str}.skyTop")
+                                                check_eq_str(meta.mood.accent_hex, doc_str_or(mp, "accentHex", ""), mut fails, "share.${mid_str}.accent")
+                                            }
+                                            .None => {}
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("shareCard: missing moods") }
+            }
+            match sc.get("physicsPresetChecks") {
+                .Some(parr) => {
+                    check_eq_u64(parr.len(), 6u64, mut fails, "shareCard.physicsPresetChecks.len")
+                    for i in 0..parr.len() {
+                        match parr.at(i) {
+                            .Some(pe) => {
+                                let iid = doc_str_or(pe, "inputId", "")
+                                let ov = physics_overrides_for_id(iid)
+                                let got = mango_core.detect_physics_preset(ov)
+                                let want = physics_preset_from_str(iid)
+                                check_eq_bool(got == want, true, mut fails, "physicsPreset.${iid}")
+                                match pe.get("detected") {
+                                    .Some(det) => {
+                                        check_eq_str(mango_core.physics_preset_id_str(got), doc_str_or(det, "id", ""), mut fails, "physicsPreset.${iid}.id")
+                                        check_eq_str(mango_core.physics_preset_name(got), doc_str_or(det, "name", ""), mut fails, "physicsPreset.${iid}.name")
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("shareCard: missing physicsPresetChecks") }
+            }
+        }
+        .None => { fails.push("creator_qr_pacing: missing shareCard") }
+    }
+
+    // 5. Cloud merge + SteamProgress
+    match root.get("cloudMergeAndSteamProgress") {
+        .Some(cs) => {
+            let loc = b"{\"_meta\":{\"version\":2,\"updatedAt\":2000,\"keys\":{\"k_local_newer\":2000,\"k_remote_newer\":1000}},\"k_local_newer\":\"pc_v2\",\"k_remote_newer\":\"pc_old\"}"
+            let rem = b"{\"_meta\":{\"version\":2,\"updatedAt\":3000,\"keys\":{\"k_local_newer\":1500,\"k_remote_newer\":3000,\"k_remote_only\":2500}},\"k_local_newer\":\"deck_old\",\"k_remote_newer\":\"deck_v3\",\"k_remote_only\":\"deck_only\"}"
+            let m = mango_core.merge_cloud_envelopes(loc, rem)
+            check_eq_bool(m.get_value("k_local_newer") == .Some("pc_v2"), true, mut fails, "cloud.k_local_newer")
+            check_eq_bool(m.get_value("k_remote_newer") == .Some("deck_v3"), true, mut fails, "cloud.k_remote_newer")
+            check_eq_bool(m.get_value("k_remote_only") == .Some("deck_only"), true, mut fails, "cloud.k_remote_only")
+            let mc = mango_core.merge_cloud_envelopes(b"{corrupt", b"")
+            check_eq_u64(mc.entries.len(), 0u64, mut fails, "cloud.corrupt.len")
+            check_eq_bool(mc.suppress_empty_cloud_overwrite, true, mut fails, "cloud.corrupt.suppress")
+            check_eq_bool(mc.backup_needed, true, mut fails, "cloud.corrupt.backup")
+            check_eq_u32(mc.remote_writes, 0u32, mut fails, "cloud.corrupt.remote_writes")
+
+            match cs.get("steamProgress") {
+                .Some(sp) => {
+                    let achs = mango_core.all_steam_achievement_ids()
+                    let stats = mango_core.all_steam_stat_names()
+                    check_eq_u64(achs.len(), doc_u64_or(sp, "achievementCount", 0u64), mut fails, "steam.achCount")
+                    check_eq_u64(stats.len(), doc_u64_or(sp, "statCount", 0u64), mut fails, "steam.statCount")
+
+                    let tr = mango_core.SteamProgressTracker.new()
+                    let s1 = tr.record_stage_clear(mango_core.StageClearInput {
+                        stage_id: "w1_p1", phase_code: "1-1", world_number: 1u32,
+                        is_custom_stage: false, is_s_rank: true, no_damage: true, under_par: true,
+                        all_wonder_coins: true, has_wonder_seed: true, used_key: true, used_p_switch: true,
+                    })
+                    tr.record_coin_collected(10u32)
+                    tr.record_wonder_coin_collected()
+                    let _ = tr.record_wonder_seed_collected()
+                    let _ = tr.record_enemy_stomped()
+                    let _ = tr.record_key_collected()
+                    let _ = tr.record_p_switch_activated()
+                    let sf = mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: true }
+                    let s2 = tr.record_studio_save(sf)
+                    let s3 = tr.record_studio_verified(sf)
+                    let s4 = tr.record_pack_created(20u32)
+                    let s5 = tr.record_workshop_published(true, 20u32)
+                    let s6 = tr.record_workshop_remixed()
+                    let s7 = tr.record_stage_clear(mango_core.StageClearInput {
+                        stage_id: "w7_p5", phase_code: "7-5", world_number: 7u32,
+                        is_custom_stage: false, is_s_rank: false, no_damage: false, under_par: false,
+                        all_wonder_coins: false, has_wonder_seed: false, used_key: false, used_p_switch: false,
+                    })
+
+                    match sp.get("transitions") {
+                        .Some(tarr) => {
+                            check_eq_u64(tarr.len(), 7u64, mut fails, "steam.transitions.len")
+                            let got_steps: [Vec<str>; 7] = [s1, s2, s3, s4, s5, s6, s7]
+                            for ti in 0..7u64 {
+                                match tarr.at(ti) {
+                                    .Some(te) => {
+                                        match te.get("newlyUnlocked") {
+                                            .Some(nu) => {
+                                                check_str_vec_eq(got_steps[ti], nu, mut fails, "steam.trans[${ti}]")
+                                            }
+                                            .None => {}
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                        }
+                        .None => { fails.push("steamProgress: missing transitions") }
+                    }
+
+                    match sp.get("statTotals") {
+                        .Some(st) => {
+                            check_eq_u32(tr.stat_stages_cleared, doc_u64_or(st, "stages_cleared", 99u64).to_u32(), mut fails, "steam.stat.stages_cleared")
+                            check_eq_u32(tr.stat_s_rank_clears, doc_u64_or(st, "s_rank_clears", 99u64).to_u32(), mut fails, "steam.stat.s_rank_clears")
+                            check_eq_u32(tr.stat_no_damage_clears, doc_u64_or(st, "no_damage_clears", 99u64).to_u32(), mut fails, "steam.stat.no_damage_clears")
+                            check_eq_u32(tr.stat_coins_collected, doc_u64_or(st, "coins_collected", 99u64).to_u32(), mut fails, "steam.stat.coins_collected")
+                            check_eq_u32(tr.stat_wonder_coins_collected, doc_u64_or(st, "wonder_coins_collected", 99u64).to_u32(), mut fails, "steam.stat.wonder_coins_collected")
+                            check_eq_u32(tr.stat_enemies_stomped, doc_u64_or(st, "enemies_stomped", 99u64).to_u32(), mut fails, "steam.stat.enemies_stomped")
+                            check_eq_u32(tr.stat_keys_collected, doc_u64_or(st, "keys_collected", 99u64).to_u32(), mut fails, "steam.stat.keys_collected")
+                            check_eq_u32(tr.stat_p_switches_triggered, doc_u64_or(st, "p_switches_triggered", 99u64).to_u32(), mut fails, "steam.stat.p_switches_triggered")
+                            check_eq_u32(tr.stat_stages_saved, doc_u64_or(st, "stages_saved", 99u64).to_u32(), mut fails, "steam.stat.stages_saved")
+                            check_eq_u32(tr.stat_packs_created, doc_u64_or(st, "packs_created", 99u64).to_u32(), mut fails, "steam.stat.packs_created")
+                            check_eq_u32(tr.stat_workshop_published, doc_u64_or(st, "workshop_published", 99u64).to_u32(), mut fails, "steam.stat.workshop_published")
+                        }
+                        .None => { fails.push("steamProgress: missing statTotals") }
+                    }
+                }
+                .None => { fails.push("cloudMergeAndSteamProgress: missing steamProgress") }
+            }
+        }
+        .None => { fails.push("creator_qr_pacing: missing cloudMergeAndSteamProgress") }
+    }
+
+    fails
+}
+
+priv fn round6(v: f64) -> f64 {
+    std.f64.floor(v * 1000000.0 + 0.5) / 1000000.0
+}
+
+pub fn verify_world_biomes_and_systems() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fails: Vec<str> = []
+    let text = read_fixture("world_biomes_and_systems_parity.json")?
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+
+    // 1. All 7 biomes
+    match root.get("biomes") {
+        .Some(barr) => {
+            check_eq_u64(barr.len(), 7u64, mut fails, "biomes.len")
+            for i in 0..barr.len() {
+                match barr.at(i) {
+                    .Some(bn) => {
+                        let bid = doc_str_or(bn, "id", "")
+                        let info = mango_core.get_biome_info(mango_core.parse_biome_id(bid))
+                        check_eq_u32(info.world_number, doc_u64_or(bn, "worldNumber", 0u64).to_u32(), mut fails, "biome.${bid}.world")
+                        check_eq_str(info.label, doc_str_or(bn, "label", ""), mut fails, "biome.${bid}.label")
+                        check_eq_str(info.short_label, doc_str_or(bn, "shortLabel", ""), mut fails, "biome.${bid}.short")
+                        check_eq_str(mango_core.lighting_preset_to_str(info.default_lighting), doc_str_or(bn, "defaultLighting", ""), mut fails, "biome.${bid}.lighting")
+                        check_eq_str(mango_core.fluid_kind_to_str(info.default_fluid), doc_str_or(bn, "defaultFluid", ""), mut fails, "biome.${bid}.fluid")
+                        check_eq_str(mango_core.surface_id_to_str(info.default_ground_surface), doc_str_or(bn, "defaultGroundSurface", ""), mut fails, "biome.${bid}.surface")
+                        match bn.get("strata") {
+                            .Some(st) => {
+                                check_eq_str(info.strata_humus, doc_str_or(st, "humus", ""), mut fails, "biome.${bid}.humus")
+                                check_eq_str(info.strata_clay, doc_str_or(st, "clay", ""), mut fails, "biome.${bid}.clay")
+                                check_eq_str(info.strata_loam, doc_str_or(st, "loam", ""), mut fails, "biome.${bid}.loam")
+                                check_eq_str(info.strata_umber, doc_str_or(st, "umber", ""), mut fails, "biome.${bid}.umber")
+                            }
+                            .None => {}
+                        }
+                        match bn.get("audio") {
+                            .Some(au) => {
+                                check_eq_str(info.ambience_stem, doc_str_or(au, "ambienceStem", ""), mut fails, "biome.${bid}.amb")
+                                match au.get("bgmStems") {
+                                    .Some(bs) => {
+                                        let want_b0 = match bs.at(0u64) { .Some(v) => match v.as_str() { .Some(s) => s, .None => "" }, .None => "" }
+                                        check_eq_str(info.bgm_primary, want_b0, mut fails, "biome.${bid}.bgm0")
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => { fails.push("biomes_systems: missing biomes") }
+    }
+
+    // 2. All 10 surfaces
+    match root.get("surfaces") {
+        .Some(sarr) => {
+            check_eq_u64(sarr.len(), 10u64, mut fails, "surfaces.len")
+            for i in 0..sarr.len() {
+                match sarr.at(i) {
+                    .Some(sn) => {
+                        let sid = doc_str_or(sn, "id", "")
+                        match mango_core.parse_surface_id(sid) {
+                            .Some(sp_id) => {
+                                let sp = mango_core.get_surface_physics(sp_id)
+                                check_eq_str(sp.label, doc_str_or(sn, "label", ""), mut fails, "surf.${sid}.label")
+                                check_close_f64(sp.friction_mul, doc_f64_or(sn, "frictionMul", -1.0), 0.000001, mut fails, "surf.${sid}.fric")
+                                check_close_f64(sp.accel_mul, doc_f64_or(sn, "accelMul", -1.0), 0.000001, mut fails, "surf.${sid}.acc")
+                                check_close_f64(sp.counter_accel_mul, doc_f64_or(sn, "counterAccelMul", -1.0), 0.000001, mut fails, "surf.${sid}.cacc")
+                                check_close_f64(sp.bounce_restitution, doc_f64_or(sn, "bounceRestitution", -1.0), 0.000001, mut fails, "surf.${sid}.bounce")
+                                check_eq_str(sp.step_audio, doc_str_or(sn, "stepAudio", ""), mut fails, "surf.${sid}.step")
+                                check_eq_str(sp.land_audio, doc_str_or(sn, "landAudio", ""), mut fails, "surf.${sid}.land")
+                            }
+                            .None => { fails.push("surf: unknown id '${sid}'") }
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => { fails.push("biomes_systems: missing surfaces") }
+    }
+
+    // 3. WorldInteractionField 4 steps
+    match root.get("interactionField") {
+        .Some(ifn) => {
+            match ifn.get("steps") {
+                .Some(steps) => {
+                    check_eq_u64(steps.len(), 4u64, mut fails, "ifield.steps.len")
+                    let f = mango_core.WorldInteractionField.new()
+                    f.set_biome("frostbite_glacier")
+                    let dt = 1.0 / 60.0
+                    f.stamp_player(0.0, 1.0, 0.0, 1.2, 0.8, 0.0, dt)
+                    let h0 = f.buffer_fnv1a_hex()
+                    f.stamp_player(1.5, 1.0, 0.0, 1.6, 1.2, 0.0, dt)
+                    let h1 = f.buffer_fnv1a_hex()
+                    f.stamp_impulse(2.0, 0.0, 2.6, 1.0, false)
+                    let h2 = f.buffer_fnv1a_hex()
+                    f.step_decay(0.5)
+                    f.step_decay(0.5)
+                    let h3 = f.buffer_fnv1a_hex()
+                    let hs: [str; 4] = [h0, h1, h2, h3]
+                    for i in 0..4u64 {
+                        match steps.at(i) {
+                            .Some(sn) => {
+                                check_eq_str(hs[i], doc_str_or(sn, "bufferFnv1a64", ""), mut fails, "ifield.step[${i}].fnv1a")
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("interactionField: missing steps") }
+            }
+        }
+        .None => { fails.push("biomes_systems: missing interactionField") }
+    }
+
+    // 4. LocalLightManager 28 lights + 4 bins + 2 focus snapshots
+    match root.get("localLights") {
+        .Some(ll) => {
+            let lm = mango_core.LocalLightManager.new()
+            let inputs: Vec<mango_core.LocalLightInput> = []
+            let pal: [str; 4] = ["#ff9b42", "#ff5a36", "#72e2ff", "#ffe27a"]
+            for i in 0..28u64 {
+                let is_hero = (i % 5u64) == 0u64
+                inputs.push(mango_core.LocalLightInput {
+                    id: "light_${i}",
+                    x: round6(1.0 + i.to_f64() * 1.55),
+                    y: round6(1.6 + (i % 3u64).to_f64() * 0.8),
+                    z: round6((if (i % 2u64) == 0u64 { 1.0 } else { -1.0 }) * 0.45),
+                    radius: round6(3.8 + (i % 4u64).to_f64() * 0.9),
+                    color_hex: pal[i % 4u64].clone(),
+                    intensity: round6(1.4 + (i % 5u64).to_f64() * 0.35),
+                    flicker_amp: if is_hero { 0.12 } else { 0.0 },
+                    flicker_freq: 4.0,
+                    phase: round6(i.to_f64() * 0.73),
+                    priority: if is_hero { 10.0 } else { (2u64 + (i % 3u64)).to_f64() },
+                    hero_shadow: is_hero,
+                })
+            }
+            let ac = lm.set_lights(inputs, -2.0, 48.0)
+            check_eq_u64(ac, doc_u64_or(ll, "activeCount", 0u64), mut fails, "lights.activeCount")
+            match ll.get("sampleBins") {
+                .Some(sbarr) => {
+                    for bi in 0..sbarr.len() {
+                        match sbarr.at(bi) {
+                            .Some(sb) => {
+                                let bin = doc_u64_or(sb, "bin", 0u64)
+                                check_eq_u64(lm.get_bin_count(bin), doc_u64_or(sb, "count", 99u64), mut fails, "lights.bin[${bin}].count")
+                                let got_idx = lm.get_bin_indices(bin)
+                                match sb.get("indices") {
+                                    .Some(wi) => {
+                                        for k in 0..std.num.min(got_idx.len(), wi.len()) {
+                                            let wv = match wi.at(k) { .Some(n) => match n.as_i64() { .Some(x) => x, .None => -99i64 }, .None => -99i64 }
+                                            check_eq_i64(got_idx[k].to_i64(), wv, mut fails, "lights.bin[${bin}][${k}]")
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => {}
+            }
+            match ll.get("focusSnapshots") {
+                .Some(farr) => {
+                    for fi in 0..farr.len() {
+                        match farr.at(fi) {
+                            .Some(fsn) => {
+                                let fx = doc_f64_or(fsn, "focusX", 0.0)
+                                let ts = doc_f64_or(fsn, "timeSec", 0.0)
+                                lm.update(ts, fx)
+                                check_eq_u64(lm.active_hero_count, doc_u64_or(fsn, "activeHeroCount", 0u64), mut fails, "lights.focus[${fi}].heroCount")
+                                match fsn.get("heroSlots") {
+                                    .Some(harr) => {
+                                        for s in 0..harr.len() {
+                                            match harr.at(s) {
+                                                .Some(hs) => {
+                                                    let gs = lm.hero_slots[s]
+                                                    check_close_f64(gs.x, doc_f64_or(hs, "x", -99.0), 0.00001, mut fails, "lights.f[${fi}].h[${s}].x")
+                                                    check_close_f64(gs.r, doc_f64_or(hs, "r", -99.0), 0.00001, mut fails, "lights.f[${fi}].h[${s}].r")
+                                                    check_close_f64(gs.g, doc_f64_or(hs, "g", -99.0), 0.00001, mut fails, "lights.f[${fi}].h[${s}].g")
+                                                    check_close_f64(gs.b, doc_f64_or(hs, "b", -99.0), 0.00001, mut fails, "lights.f[${fi}].h[${s}].b")
+                                                    check_close_f64(gs.intensity, doc_f64_or(hs, "intensity", -99.0), 0.00001, mut fails, "lights.f[${fi}].h[${s}].int")
+                                                }
+                                                .None => {}
+                                            }
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                                let n12 = lm.select_nearest_12(fx)
+                                match fsn.get("nearest12") {
+                                    .Some(narr) => {
+                                        check_eq_u64(n12.len(), narr.len(), mut fails, "lights.f[${fi}].n12.len")
+                                        for k in 0..std.num.min(n12.len(), narr.len()) {
+                                            match narr.at(k) {
+                                                .Some(ne) => {
+                                                    check_eq_str(n12[k].id.clone(), doc_str_or(ne, "id", ""), mut fails, "lights.f[${fi}].n12[${k}].id")
+                                                    check_close_f64(n12[k].dist_x, doc_f64_or(ne, "distX", -1.0), 0.00001, mut fails, "lights.f[${fi}].n12[${k}].d")
+                                                }
+                                                .None => {}
+                                            }
+                                        }
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+        .None => { fails.push("biomes_systems: missing localLights") }
+    }
+
+    // 5. Audio stem count, budget, surface profiles, World 1 curve
+    match root.get("audio") {
+        .Some(au) => {
+            let sc = doc_u64_or(au, "stemCount", 0u64)
+            let tb = doc_u64_or(au, "totalMp3Bytes", 99999999u64)
+            let max_b = doc_u64_or(au, "budgetMaxBytes", 2100000u64)
+            check_eq_u64(sc, 50u64, mut fails, "audio.stemCount")
+            check_eq_bool(tb <= max_b, true, mut fails, "audio.budget")
+            match au.get("surfaceAudioProfile") {
+                .Some(sap) => {
+                    let sids: [str; 10] = ["grass", "wood", "leaf", "stone", "brick", "starlight", "cloud", "ice", "snow", "lava_crust"]
+                    for i in 0..10u64 {
+                        match mango_core.parse_surface_id(sids[i]) {
+                            .Some(sid_enum) => {
+                                let prof = mango_core.get_surface_audio_profile(sid_enum)
+                                match sap.get(sids[i]) {
+                                    .Some(wp) => {
+                                        check_eq_str(prof.step_stem, doc_str_or(wp, "step", ""), mut fails, "audio.surf.${sids[i]}.step")
+                                        check_eq_str(prof.land_stem, doc_str_or(wp, "land", ""), mut fails, "audio.surf.${sids[i]}.land")
+                                        check_close_f64(prof.rate_mul, doc_f64_or(wp, "rateMul", -1.0), 0.00001, mut fails, "audio.surf.${sids[i]}.rate")
+                                        check_close_f64(prof.gain_mul, doc_f64_or(wp, "gainMul", -1.0), 0.00001, mut fails, "audio.surf.${sids[i]}.gain")
+                                    }
+                                    .None => { fails.push("audio.surf: missing '${sids[i]}'") }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => { fails.push("audio: missing surfaceAudioProfile") }
+            }
+            match au.get("world1IntensityCurve") {
+                .Some(wc) => {
+                    let xs: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0]
+                    match wc.get("normal") {
+                        .Some(narr) => {
+                            for i in 0..5u64 {
+                                let got = mango_core.eval_world1_intensity_curve(xs[i], false)
+                                match narr.at(i) {
+                                    .Some(wn) => {
+                                        check_close_f64(got.playback_rate, doc_f64_or(wn, "playbackRate", -1.0), 0.00001, mut fails, "curve.n[${i}].rate")
+                                        check_close_f64(got.bgm_rhythm_bass, doc_f64_or(wn, "bgm_rhythm_bass", -1.0), 0.00001, mut fails, "curve.n[${i}].bass")
+                                        check_close_f64(got.bgm_melody_flute, doc_f64_or(wn, "bgm_melody_flute", -1.0), 0.00001, mut fails, "curve.n[${i}].flute")
+                                        check_close_f64(got.bgm_sparkle_perc, doc_f64_or(wn, "bgm_sparkle_perc", -1.0), 0.00001, mut fails, "curve.n[${i}].sparkle")
+                                    }
+                                    .None => {}
+                                }
+                            }
+                        }
+                        .None => {}
+                    }
+                    match wc.get("wonder") {
+                        .Some(warr) => {
+                            for i in 0..5u64 {
+                                let got = mango_core.eval_world1_intensity_curve(xs[i], true)
+                                match warr.at(i) {
+                                    .Some(wn) => {
+                                        check_close_f64(got.playback_rate, doc_f64_or(wn, "playbackRate", -1.0), 0.00001, mut fails, "curve.w[${i}].rate")
+                                        check_close_f64(got.bgm_rhythm_bass, doc_f64_or(wn, "bgm_rhythm_bass", -1.0), 0.00001, mut fails, "curve.w[${i}].bass")
+                                        check_close_f64(got.bgm_melody_flute, doc_f64_or(wn, "bgm_melody_flute", -1.0), 0.00001, mut fails, "curve.w[${i}].flute")
+                                        check_close_f64(got.bgm_sparkle_perc, doc_f64_or(wn, "bgm_sparkle_perc", -1.0), 0.00001, mut fails, "curve.w[${i}].sparkle")
+                                    }
+                                    .None => {}
+                                }
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+                .None => { fails.push("audio: missing world1IntensityCurve") }
+            }
+        }
+        .None => { fails.push("biomes_systems: missing audio") }
+    }
+
+    fails
+}
+
+priv fn q6_str(v: f64) -> str {
+    if !std.f64.is_finite(v) { return "0" }
+    let scaled = std.f64.floor(v * 1000000.0 + 0.5)
+    let m = scaled.to_i64()
+    if m == 0i64 { return "0" }
+    let neg = m < 0i64
+    let mag: u64 = if neg { std.f64.abs(scaled).to_u64() } else { m.to_u64() }
+    let whole = mag / 1000000u64
+    let frac = mag % 1000000u64
+    let out: Vec<u8> = Vec.with_capacity_u8(24u64)
+    if neg { out.push('-') }
+    if whole == 0u64 {
+        out.push('0')
+    } else {
+        let digs: Vec<u8> = Vec.with_capacity_u8(20u64)
+        let cur = whole
+        while cur > 0u64 {
+            digs.push('0' + (cur % 10u64).to_u8())
+            cur = cur / 10u64
+        }
+        let di = digs.len()
+        while di > 0u64 {
+            di = di - 1u64
+            out.push(digs[di])
+        }
+    }
+    if frac != 0u64 {
+        out.push('.')
+        let fdigits: [u8; 6] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+        let fcur = frac
+        let k = 6u64
+        while k > 0u64 {
+            k = k - 1u64
+            fdigits[k] = '0' + (fcur % 10u64).to_u8()
+            fcur = fcur / 10u64
+        }
+        let end_k = 6u64
+        while end_k > 0u64 && fdigits[end_k - 1u64] == '0' {
+            end_k = end_k - 1u64
+        }
+        for fi in 0..end_k {
+            out.push(fdigits[fi])
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn build_trace_line(
+    f_idx: u64,
+    inp_mask: u32,
+    p: view mango_core.MangoPlayer,
+    ev_bits: u32,
+    cb_order_key_first: bool,
+) -> str {
+    let flags: Vec<str> = []
+    if p.on_vine { flags.push("vine") }
+    if p.is_ground_pounding { flags.push("ground_pound") }
+    if p.wall_slide_dir < 0 { flags.push("wall_slide_l") }
+    else if p.wall_slide_dir > 0 { flags.push("wall_slide_r") }
+    if p.is_crouching { flags.push("crouch") }
+    if p.is_rolling { flags.push("roll") }
+    if cb_order_key_first && (ev_bits & mango_core.EV_KEY) != 0u32 { flags.push("cb_key") }
+    if (ev_bits & mango_core.EV_JUMP) != 0u32 { flags.push("cb_jump") }
+    if (ev_bits & mango_core.EV_BOUNCE_SMALL) != 0u32 { flags.push("cb_bounce_small") }
+    if (ev_bits & mango_core.EV_BOUNCE_MEDIUM) != 0u32 { flags.push("cb_bounce_medium") }
+    if (ev_bits & mango_core.EV_BOUNCE_HIGH) != 0u32 { flags.push("cb_bounce_high") }
+    if (ev_bits & mango_core.EV_GP) != 0u32 { flags.push("cb_gp") }
+    if (ev_bits & mango_core.EV_LAND) != 0u32 { flags.push("cb_land") }
+    if (ev_bits & mango_core.EV_LAVA_SEAR) != 0u32 { flags.push("cb_lava_sear") }
+    if (ev_bits & mango_core.EV_SPLASH) != 0u32 { flags.push("cb_splash") }
+    if (ev_bits & mango_core.EV_FELL) != 0u32 { flags.push("cb_fell") }
+    if !cb_order_key_first && (ev_bits & mango_core.EV_KEY) != 0u32 { flags.push("cb_key") }
+
+    let flags_csv = ""
+    for i in 0..flags.len() {
+        if i > 0u64 { flags_csv.push(",") }
+        flags_csv.push(flags[i])
+    }
+    let og = if p.on_ground { "1" } else { "0" }
+    "${f_idx}|${inp_mask}|${q6_str(p.wx)}|${q6_str(p.wy)}|${q6_str(p.vx)}|${q6_str(p.vy)}|${og}|grass|${q6_str(p.current_z)}|${flags_csv}"
+}
+
+pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fails: Vec<str> = []
+    let text = read_fixture("physics_traces_60hz.json")?
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+    let dt = 1.0 / 60.0
+
+    check_eq_u64(doc_u64_or(root, "scenarioCount", 0u64), 18u64, mut fails, "physics.scenarioCount")
+    match root.get("scenarios") {
+        .Some(sarr) => {
+            check_eq_u64(sarr.len(), 18u64, mut fails, "physics.scenarios.len")
+            for si in 0..sarr.len() {
+                match sarr.at(si) {
+                    .Some(sc) => {
+                        let sid = doc_str_or(sc, "id", "sc_${si}")
+                        let want_fnv = doc_str_or(sc, "fnv1a64", "")
+                        let lvl = match sc.get("level") { .Some(l) => l, .None => { fails.push("${sid}: missing level"); continue } }
+                        let phys = mango_core.PhysicsWorld.from_level_doc(lvl)
+                        match sc.get("extraBoxes") {
+                            .Some(ebs) => {
+                                if ebs.is_array() {
+                                    for bi in 0..ebs.len() {
+                                        match ebs.at(bi) {
+                                            .Some(eb) => {
+                                                let _ = phys.register_kinematic_box(
+                                                    doc_f64_or(eb, "cx", 0.0),
+                                                    doc_f64_or(eb, "cy", 0.0),
+                                                    doc_f64_or(eb, "cz", 0.52),
+                                                    doc_f64_or(eb, "hx", 0.5),
+                                                    doc_f64_or(eb, "hy", 0.5),
+                                                    doc_f64_or(eb, "hz", 0.5),
+                                                    doc_u64_or(eb, "layer", 1u64).to_u32(),
+                                                )
+                                            }
+                                            .None => {}
+                                        }
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                        let use_ents = sid == "bouncepad_launch" || sid == "moving_platform_carry" ||
+                                       sid == "crumble_bridge_collapse" || sid == "p_switch_toggle" ||
+                                       sid == "key_door_unlock"
+                        let ents = if use_ents {
+                            mango_core.SandboxEntities.from_level_doc(lvl, mut phys)
+                        } else {
+                            mango_core.SandboxEntities.empty()
+                        }
+                        let player = mango_core.MangoPlayer.from_level_doc(lvl)
+
+                        // Per-scenario exact setup overrides from export-blood-parity-kit.mjs
+                        if sid == "jump_buffer" {
+                            player.wy = mango_core.FLOOR_Y - 110.0
+                            player.vy = 20.0
+                            player.on_ground = false
+                            player.was_on_ground = false
+                            player.coyote_timer = 0.0
+                        } else if sid == "corner_slip" {
+                            player.wx = 51.5 - 24.0
+                            player.wy = mango_core.FLOOR_Y - 32.0
+                            player.vx = 0.0
+                            player.vy = 0.0
+                            player.on_ground = true
+                            player.was_on_ground = true
+                        } else if sid == "wall_slide_and_wall_jump" {
+                            player.wx = 228.0
+                            player.wy = mango_core.FLOOR_Y - 120.0
+                            player.vx = 90.0
+                            player.vy = 40.0
+                            player.on_ground = false
+                            player.was_on_ground = false
+                            player.coyote_timer = 0.0
+                        } else if sid == "mantle_ledge_grab" {
+                            player.wx = 168.0
+                            player.wy = mango_core.platform_top_y(2.0) + 28.0
+                            player.vy = 0.0
+                            player.on_ground = false
+                            player.last_vine_mantled = false
+                        } else if sid == "bouncepad_launch" {
+                            player.wx = 200.0
+                            player.wy = mango_core.FLOOR_Y - 72.0
+                            player.vy = 40.0
+                            player.on_ground = false
+                            player.was_on_ground = false
+                        } else if sid == "moving_platform_carry" {
+                            let fp0_x = if ents.float_platforms.len() > 0u64 { ents.float_platforms[0u64].x } else { 160.0 }
+                            let fp0_y = if ents.float_platforms.len() > 0u64 { ents.float_platforms[0u64].y } else { 184.0 }
+                            player.wx = fp0_x + 16.0
+                            player.wy = fp0_y - 30.0
+                            player.vx = 0.0
+                            player.vy = 0.0
+                            player.on_ground = true
+                            player.was_on_ground = true
+                        } else if sid == "crumble_bridge_collapse" {
+                            player.wx = 148.0
+                            player.wy = mango_core.platform_top_y(2.0) - 31.0
+                            player.vx = 0.0
+                            player.vy = 0.0
+                            player.on_ground = true
+                            player.was_on_ground = true
+                            player.active_lane_z = mango_core.PILLAR_TOP_Z
+                            player.current_z = mango_core.PILLAR_TOP_Z
+                        } else if sid == "ice_traction_and_fluid_hazard" {
+                            player.wx = 80.0
+                            player.wy = mango_core.platform_top_y(1.0) - 32.0
+                            player.vx = 200.0
+                            player.on_ground = true
+                            player.was_on_ground = true
+                            player.grounded_surface = .Ice
+                        }
+
+                        match sc.get("frames") {
+                            .Some(farr) => {
+                                let lines = ""
+                                let first_diff = ""
+                                for fi in 0..farr.len() {
+                                    match farr.at(fi) {
+                                        .Some(fr) => {
+                                            let mask = doc_u64_or(fr, "input", 0u64).to_u32()
+                                            let inp = mango_core.PlayerInput.from_bitmask(mask)
+                                            let ev_bits = mango_core.step_simulation_tick(mut player, mut phys, mut ents, dt, inp)
+                                            let line = build_trace_line(fi, mask, player, ev_bits, true)
+                                            if fi > 0u64 { lines.push("\n") }
+                                            lines.push(line)
+
+                                            if first_diff == "" {
+                                                let wf_flags = ""
+                                                match fr.get("flags") {
+                                                    .Some(fl) => {
+                                                        for fk in 0..fl.len() {
+                                                            if fk > 0u64 { wf_flags.push(",") }
+                                                            match fl.at(fk) {
+                                                                .Some(fn_s) => match fn_s.as_str() { .Some(s) => wf_flags.push(s), .None => {} },
+                                                                .None => {}
+                                                            }
+                                                        }
+                                                    }
+                                                    .None => {}
+                                                }
+                                                let w_og = if doc_bool_or(fr, "onGround", false) { "1" } else { "0" }
+                                                let w_line = "${fi}|${mask}|${q6_str(doc_f64_or(fr, "x", 0.0))}|${q6_str(doc_f64_or(fr, "y", 0.0))}|${q6_str(doc_f64_or(fr, "vx", 0.0))}|${q6_str(doc_f64_or(fr, "vy", 0.0))}|${w_og}|${doc_str_or(fr, "surface", "grass")}|${q6_str(doc_f64_or(fr, "z", 0.0))}|${wf_flags}"
+                                                if line != w_line {
+                                                    first_diff = "f${fi}: got=[${line}] want=[${w_line}]"
+                                                }
+                                            }
+                                        }
+                                        .None => {}
+                                    }
+                                }
+                                let lb: [u8] = lines
+                                let got_fnv = mango_core.fnv1a_64_hex(lb)
+                                if got_fnv != want_fnv {
+                                    fails.push("${sid}: fnv1a got '${got_fnv}', want '${want_fnv}' (${first_diff})")
+                                }
+                            }
+                            .None => { fails.push("${sid}: missing frames") }
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => { fails.push("physics_traces_60hz: missing scenarios") }
+    }
+    fails
+}
+
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let n = verify_all_fixture_headers()?
@@ -52,7 +1312,20 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             std.sys.Stdio.eprintln("[parity_runner] FAIL: expected 5 non-empty JSON fixtures, got ${n}")
             return 1u8
         }
-        out_line("[parity_runner] M0 fixtures parsed=${n}/5 engine=${mango_core.ENGINE_VERSION}")
+        let f1 = verify_stages_35()?
+        let f2 = verify_physics_traces_60hz()?
+        let f4 = verify_creator_qr_pacing()?
+        let f5 = verify_world_biomes_and_systems()?
+        let total = f1.len() + f2.len() + f4.len() + f5.len()
+        if total > 0u64 {
+            for i in 0..f1.len() { std.sys.Stdio.eprintln("[parity_runner] F1 FAIL: ${f1[i]}") }
+            for i in 0..f2.len() { std.sys.Stdio.eprintln("[parity_runner] F2 FAIL: ${f2[i]}") }
+            for i in 0..f4.len() { std.sys.Stdio.eprintln("[parity_runner] F4 FAIL: ${f4[i]}") }
+            for i in 0..f5.len() { std.sys.Stdio.eprintln("[parity_runner] F5 FAIL: ${f5[i]}") }
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: ${total} mismatches")
+            return 1u8
+        }
+        out_line("[parity_runner] PASS headers=${n}/5 stages_35=36/36+pack physics_traces=18/18 creator_qr_pacing=OK biomes_systems=OK engine=${mango_core.ENGINE_VERSION}")
         0u8
     } catch {
         std.sys.IoError { .. } => {
@@ -65,6 +1338,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
         std.json.Bad { .. } => {
             std.sys.Stdio.eprintln("[parity_runner] FAIL: json.Bad")
+            1u8
+        }
+        _ => {
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: CodecError")
             1u8
         }
     }

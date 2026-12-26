@@ -1,0 +1,250 @@
+namespace mango_core
+
+priv const CREATOR_SEAL_DOMAIN: str = "smw-creator-v1:"
+
+pub struct CreatorVault {
+    pub author_name: str
+    pub keys_by_seal: Vec<(str, str)>
+}
+
+pub fn CreatorVault.new() -> CreatorVault {
+    CreatorVault { author_name: "", keys_by_seal: [] }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OwnershipUnlockVia {
+    None
+    Key
+    Vault
+}
+
+pub struct CreatorOwnershipResult {
+    pub sealed: bool
+    pub is_creator: bool
+    pub unlocked_via: OwnershipUnlockVia
+    pub edit_key: Option<str>
+}
+
+priv fn to_lower_ascii(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+priv fn is_hex_byte(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+priv fn hex_val(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { (b - '0').to_i32() }
+    else if b >= 'a' && b <= 'f' { (b - 'a' + 10u8).to_i32() }
+    else if b >= 'A' && b <= 'F' { (b - 'A' + 10u8).to_i32() }
+    else { -1 }
+}
+
+priv fn lowercase_str(s: str) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = Vec.with_capacity(sb.len())
+    for i in 0..sb.len() { out.push(to_lower_ascii(sb[i])) }
+    str_from_ascii_bytes(out)
+}
+
+priv fn trim_ascii(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0u64
+    let hi = sb.len()
+    while lo < hi && (sb[lo] == ' ' || sb[lo] == '\t' || sb[lo] == '\r' || sb[lo] == '\n') { lo = lo + 1u64 }
+    while hi > lo && (sb[hi - 1u64] == ' ' || sb[hi - 1u64] == '\t' || sb[hi - 1u64] == '\r' || sb[hi - 1u64] == '\n') { hi = hi - 1u64 }
+    let out: Vec<u8> = Vec.with_capacity(hi - lo)
+    for i in lo..hi { out.push(sb[i]) }
+    str_from_ascii_bytes(out)
+}
+
+priv fn slice_str(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let lo = std.num.min(start, sb.len())
+    let hi = std.num.min(end, sb.len())
+    let out: Vec<u8> = []
+    if lo < hi {
+        for i in lo..hi { out.push(sb[i]) }
+    }
+    str_from_ascii_bytes(out)
+}
+
+pub fn compute_creator_seal(edit_key: str) -> str {
+    let msg = "${CREATOR_SEAL_DOMAIN}${edit_key}"
+    let mb: [u8] = msg
+    let full = fletch.sha256_hex(mb)
+    slice_str(full, 0u64, 32u64)
+}
+
+pub fn is_valid_creator_seal(seal: str) -> bool {
+    let sb: [u8] = seal
+    if sb.len() != 32u64 { return false }
+    for i in 0..32u64 {
+        if !is_hex_byte(sb[i]) { return false }
+    }
+    true
+}
+
+priv fn percent_decode(bytes: [u8]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    let i: u64 = 0u64
+    let n = bytes.len()
+    while i < n {
+        let b = bytes[i]
+        if b == '+' {
+            out.push(' ')
+            i = i + 1u64
+        } else if b == '%' && i + 2u64 < n {
+            let hi = hex_val(bytes[i + 1u64])
+            let lo = hex_val(bytes[i + 2u64])
+            if hi >= 0 && lo >= 0 {
+                out.push(((hi << 4) | lo).to_u8())
+                i = i + 3u64
+            } else {
+                out.push(b)
+                i = i + 1u64
+            }
+        } else {
+            out.push(b)
+            i = i + 1u64
+        }
+    }
+    str_from_ascii_bytes(out)
+}
+
+priv fn find_param_icase(query: [u8], want_lower: [u8]) -> Option<str> {
+    let n = query.len()
+    let i: u64 = 0u64
+    while i < n {
+        let seg_start = i
+        while i < n && query[i] != '&' { i = i + 1u64 }
+        let seg_end = i
+        if i < n { i = i + 1u64 }
+        if seg_end <= seg_start { continue }
+        let eq = seg_end
+        for k in seg_start..seg_end {
+            if query[k] == '=' {
+                eq = k
+                break
+            }
+        }
+        let klen = eq - seg_start
+        if klen == want_lower.len() {
+            let matched = for j in 0..klen {
+            if to_lower_ascii(query[seg_start + j]) != want_lower[j] {
+                break false
+            }
+        } else {
+            true
+        }
+            if matched {
+                let v_start = if eq < seg_end { eq + 1u64 } else { seg_end }
+                let vb: Vec<u8> = []
+                for vi in v_start..seg_end { vb.push(query[vi]) }
+                let decoded = trim_ascii(percent_decode(vb))
+                let db: [u8] = decoded
+                if db.len() > 0u64 { return .Some(decoded) }
+            }
+        }
+    }
+    .None
+}
+
+/// Exact port of `extractEditKeyFromUrl` (checks query, `#editKey=`, `#?level=...&editKey=`, case-insensitive).
+pub fn extract_edit_key_from_url(url: str) -> Option<str> {
+    let ub: [u8] = url
+    let n = ub.len()
+    let want: [u8; 7] = ['e', 'd', 'i', 't', 'k', 'e', 'y']
+
+    let hash_pos = n
+    let q_pos = n
+    for i in 0..n {
+        if ub[i] == '#' && hash_pos == n { hash_pos = i }
+        if ub[i] == '?' && q_pos == n && i < hash_pos { q_pos = i }
+    }
+
+    if q_pos < hash_pos {
+        let qs: Vec<u8> = []
+        for i in (q_pos + 1u64)..hash_pos { qs.push(ub[i]) }
+        let found = find_param_icase(qs, want)
+        if found.is_some() { return found }
+    }
+
+    if hash_pos < n {
+        let frag_start = hash_pos + 1u64
+        if frag_start < n && ub[frag_start] == '?' {
+            frag_start = frag_start + 1u64
+        }
+        let fq_pos = n
+        for i in frag_start..n {
+            if ub[i] == '?' {
+                fq_pos = i
+                break
+            }
+        }
+        if fq_pos < n {
+            let fs: Vec<u8> = []
+            for i in (fq_pos + 1u64)..n { fs.push(ub[i]) }
+            let found = find_param_icase(fs, want)
+            if found.is_some() { return found }
+        }
+        let fs2: Vec<u8> = []
+        for i in frag_start..n { fs2.push(ub[i]) }
+        let found2 = find_param_icase(fs2, want)
+        if found2.is_some() { return found2 }
+    }
+    .None
+}
+
+pub fn CreatorVault.register(mut v: CreatorVault, edit_key: str) -> str {
+    let clean = trim_ascii(edit_key)
+    let seal = compute_creator_seal(clean)
+    for i in 0..v.keys_by_seal.len() {
+        if v.keys_by_seal[i].0 == seal {
+            v.keys_by_seal[i] = (seal.clone(), clean)
+            return seal
+        }
+    }
+    v.keys_by_seal.push((seal.clone(), clean))
+    seal
+}
+
+pub fn CreatorVault.lookup(v: view CreatorVault, seal: str) -> Option<str> {
+    if !is_valid_creator_seal(seal) { return .None }
+    let norm = lowercase_str(seal)
+    for i in 0..v.keys_by_seal.len() {
+        if v.keys_by_seal[i].0 == norm {
+            let k = v.keys_by_seal[i].1.clone()
+            if compute_creator_seal(k) == norm {
+                return .Some(k)
+            }
+        }
+    }
+    .None
+}
+
+pub fn verify_creator_ownership(mut vault: CreatorVault, seal_opt: Option<str>, provided_key_opt: Option<str>) -> CreatorOwnershipResult {
+    let raw_seal = match seal_opt {
+        .Some(s) => trim_ascii(s),
+        .None => "",
+    }
+    if !is_valid_creator_seal(raw_seal) {
+        return CreatorOwnershipResult { sealed: false, is_creator: true, unlocked_via: .None, edit_key: .None }
+    }
+    let norm_seal = lowercase_str(raw_seal)
+    match provided_key_opt {
+        .Some(pk) => {
+            let clean = trim_ascii(pk)
+            let cb: [u8] = clean
+            if cb.len() > 0u64 && compute_creator_seal(clean) == norm_seal {
+                let _ = vault.register(clean)
+                return CreatorOwnershipResult { sealed: true, is_creator: true, unlocked_via: .Key, edit_key: .Some(clean) }
+            }
+        }
+        .None => {}
+    }
+    match vault.lookup(norm_seal) {
+        .Some(vk) => CreatorOwnershipResult { sealed: true, is_creator: true, unlocked_via: .Vault, edit_key: .Some(vk) },
+        .None => CreatorOwnershipResult { sealed: true, is_creator: false, unlocked_via: .None, edit_key: .None },
+    }
+}

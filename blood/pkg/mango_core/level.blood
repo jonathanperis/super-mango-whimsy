@@ -1,0 +1,554 @@
+namespace mango_core
+
+@derive(Copy, Eq, Show)
+pub enum ClearConditionKind {
+    ReachGoal
+    AllWonderCoins
+    NoDamage
+    SpeedrunPar
+    ClearAllEnemies
+}
+
+@derive(Copy)
+pub struct ClearConditionRunState {
+    pub keys_collected: u32
+    pub total_keys: u32
+    pub wonder_coins_collected: u32
+    pub total_wonder_coins: u32
+    pub damage_taken: u32
+    pub elapsed_sec: f64
+    pub enemies_remaining: u32
+}
+
+pub struct ClearConditionCheckResult {
+    pub allowed: bool
+    pub condition: ClearConditionKind
+    pub reason: str
+}
+
+pub struct LevelEntityCounts {
+    pub floor_gaps: u32
+    pub platforms: u32
+    pub coins: u32
+    pub wonder_coins: u32
+    pub wonder_buds: u32
+    pub star_yellows: u32
+    pub star_greens: u32
+    pub star_reds: u32
+    pub spiders: u32
+    pub jumping_spiders: u32
+    pub birds: u32
+    pub faster_birds: u32
+    pub fish: u32
+    pub faster_fish: u32
+    pub axe_traps: u32
+    pub circular_saws: u32
+    pub spike_rows: u32
+    pub spike_platforms: u32
+    pub spike_blocks: u32
+    pub blue_flames: u32
+    pub fire_flames: u32
+    pub float_platforms: u32
+    pub bridges: u32
+    pub bouncepads_small: u32
+    pub bouncepads_medium: u32
+    pub bouncepads_high: u32
+    pub vines: u32
+    pub ladders: u32
+    pub ropes: u32
+    pub checkpoints: u32
+    pub keys: u32
+    pub p_switches: u32
+    pub tracks: u32
+    pub wires: u32
+    pub sensors: u32
+    pub zones: u32
+    pub props: u32
+}
+
+pub fn normalize_clear_condition(val: str) -> ClearConditionKind {
+    let trimmed = std.text.trim(val)
+    if trimmed == "all_wonder_coins" { .AllWonderCoins }
+    else if trimmed == "no_damage" { .NoDamage }
+    else if trimmed == "speedrun_par" { .SpeedrunPar }
+    else if trimmed == "clear_all_enemies" { .ClearAllEnemies }
+    else { .ReachGoal }
+}
+
+pub fn evaluate_clear_condition(
+    condition: ClearConditionKind,
+    par_time: f64,
+    state: view ClearConditionRunState,
+) -> ClearConditionCheckResult {
+    if state.total_keys > 0u32 && state.keys_collected < state.total_keys {
+        let left = state.total_keys - state.keys_collected
+        let suffix = if left == 1u32 { "" } else { "s" }
+        return ClearConditionCheckResult {
+            allowed: false,
+            condition,
+            reason: "Find ${left} more Key${suffix} to unlock the Goal Star!",
+        }
+    }
+
+    match condition {
+        .AllWonderCoins => {
+            if state.total_wonder_coins > 0u32 && state.wonder_coins_collected < state.total_wonder_coins {
+                let left = state.total_wonder_coins - state.wonder_coins_collected
+                let suffix = if left == 1u32 { "" } else { "s" }
+                ClearConditionCheckResult {
+                    allowed: false,
+                    condition,
+                    reason: "Collect ${left} more Wonder Coin${suffix}!",
+                }
+            } else {
+                ClearConditionCheckResult { allowed: true, condition, reason: "" }
+            }
+        }
+        .NoDamage => {
+            if state.damage_taken > 0u32 {
+                ClearConditionCheckResult {
+                    allowed: false,
+                    condition,
+                    reason: "No-Damage condition failed — retry without taking hits!",
+                }
+            } else {
+                ClearConditionCheckResult { allowed: true, condition, reason: "" }
+            }
+        }
+        .SpeedrunPar => {
+            let par = if std.f64.is_finite(par_time) && par_time > 0.0 { par_time } else { 60.0 }
+            if !std.f64.is_finite(state.elapsed_sec) || state.elapsed_sec > par {
+                let par_str = format_js_rounded_3(par)
+                ClearConditionCheckResult {
+                    allowed: false,
+                    condition,
+                    reason: "Missed Par Time (${par_str}s) — go faster!",
+                }
+            } else {
+                ClearConditionCheckResult { allowed: true, condition, reason: "" }
+            }
+        }
+        .ClearAllEnemies => {
+            if state.enemies_remaining > 0u32 {
+                let suffix = if state.enemies_remaining == 1u32 { "y" } else { "ies" }
+                ClearConditionCheckResult {
+                    allowed: false,
+                    condition,
+                    reason: "Defeat ${state.enemies_remaining} more enem${suffix}!",
+                }
+            } else {
+                ClearConditionCheckResult { allowed: true, condition, reason: "" }
+            }
+        }
+        .ReachGoal => ClearConditionCheckResult { allowed: true, condition, reason: "" },
+    }
+}
+
+pub fn decode_smw1z_json(code: str) -> Vec<u8> fails { fletch.CodecError } {
+    fletch.decode_share_code_capped(code, "smw1z.", 196608u64, 262144u64)?
+}
+
+pub fn encode_smw1z_json(json_bytes: [u8]) -> str {
+    fletch.encode_share_code("smw1z.", json_bytes)
+}
+
+pub fn decode_smwp1z_json(code: str) -> Vec<u8> fails { fletch.CodecError } {
+    fletch.decode_share_code_capped(code, "smwp1z.", 786432u64, 1572864u64)?
+}
+
+pub fn encode_smwp1z_json(json_bytes: [u8]) -> str {
+    fletch.encode_share_code("smwp1z.", json_bytes)
+}
+
+priv fn push_u64_dec(mut out: Vec<u8>, v: u64) {
+    if v == 0u64 {
+        out.push('0')
+        return
+    }
+    let digits: Vec<u8> = Vec.with_capacity_u8(20u64)
+    let cur = v
+    while cur > 0u64 {
+        digits.push('0' + (cur % 10u64).to_u8())
+        cur = cur / 10u64
+    }
+    let i = digits.len()
+    while i > 0u64 {
+        i = i - 1u64
+        out.push(digits[i])
+    }
+}
+
+priv fn push_canonical_number(mut out: Vec<u8>, v: f64) {
+    if !std.f64.is_finite(v) {
+        out.push_str("null")
+        return
+    }
+    let m = std.f64.floor(v * 1000.0 + 0.5).to_i64()
+    if m == 0i64 {
+        out.push('0')
+        return
+    }
+    let neg = m < 0i64
+    let mag: u64 = if neg {
+        // Safe even for i64::MIN via wrapping negation in unsigned space
+        let abs_v = std.f64.abs(std.f64.floor(v * 1000.0 + 0.5))
+        abs_v.to_u64()
+    } else {
+        m.to_u64()
+    }
+    if neg {
+        out.push('-')
+    }
+    let whole = mag / 1000u64
+    let frac = mag % 1000u64
+    push_u64_dec(mut out, whole)
+    if frac != 0u64 {
+        out.push('.')
+        let d1 = (frac / 100u64).to_u8()
+        let d2 = ((frac / 10u64) % 10u64).to_u8()
+        let d3 = (frac % 10u64).to_u8()
+        out.push('0' + d1)
+        if d2 != 0u8 || d3 != 0u8 {
+            out.push('0' + d2)
+            if d3 != 0u8 {
+                out.push('0' + d3)
+            }
+        }
+    }
+}
+
+priv fn format_js_rounded_3(v: f64) -> str {
+    let buf: Vec<u8> = Vec.with_capacity_u8(24u64)
+    push_canonical_number(mut buf, v)
+    std.text.from_utf8_lossy(buf)
+}
+
+priv fn str_bytes_less(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let min_len = std.num.min(ab.len(), bb.len())
+    for i in 0..min_len {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn push_json_str(mut out: Vec<u8>, s: str) {
+    out.push('"')
+    let sb: [u8] = s
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b == '"' {
+            out.push('\\')
+            out.push('"')
+        } else if b == '\\' {
+            out.push('\\')
+            out.push('\\')
+        } else if b == '\n' {
+            out.push('\\')
+            out.push('n')
+        } else if b == '\r' {
+            out.push('\\')
+            out.push('r')
+        } else if b == '\t' {
+            out.push('\\')
+            out.push('t')
+        } else if b == 8u8 {
+            out.push('\\')
+            out.push('b')
+        } else if b == 12u8 {
+            out.push('\\')
+            out.push('f')
+        } else if b < 32u8 {
+            let hex: [u8; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f']
+            out.push_str("\\u00")
+            out.push(hex[(b >> 4u8).to_u64()])
+            out.push(hex[(b & 0xFu8).to_u64()])
+        } else {
+            out.push(b)
+        }
+    }
+    out.push('"')
+}
+
+priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode) {
+    if node.is_null() {
+        out.push_str("null")
+    } else if node.is_bool() {
+        match node.as_bool() {
+            .Some(bv) => {
+                if bv { out.push_str("true") } else { out.push_str("false") }
+            }
+            .None => out.push_str("false"),
+        }
+    } else if node.is_number() {
+        match node.as_f64() {
+            .Some(fv) => push_canonical_number(mut out, fv),
+            .None => out.push_str("null"),
+        }
+    } else if node.is_str() {
+        match node.as_str() {
+            .Some(sv) => push_json_str(mut out, sv),
+            .None => out.push_str("\"\""),
+        }
+    } else if node.is_array() {
+        out.push('[')
+        let it = node.elems()
+        let first = true
+        while true {
+            match it.next(node) {
+                .Some(el) => {
+                    if !first { out.push(',') }
+                    first = false
+                    push_canonical_doc_node(mut out, el)
+                }
+                .None => { break }
+            }
+        }
+        out.push(']')
+    } else if node.is_object() {
+        let keys: Vec<str> = []
+        let it = node.fields()
+        while true {
+            match it.next(node) {
+                .Some(fld) => {
+                    keys.push(fld.key_str())
+                }
+                .None => { break }
+            }
+        }
+        // Insertion sort keys ascending (exact match to JS `.sort()`)
+        for i in 1..keys.len() {
+            let j = i
+            while j > 0u64 && str_bytes_less(keys[j].clone(), keys[j - 1u64].clone()) {
+                keys.swap(j, j - 1u64)
+                j = j - 1u64
+            }
+        }
+        out.push('{')
+        let first = true
+        for i in 0..keys.len() {
+            let k = keys[i].clone()
+            match node.get(k.clone()) {
+                .Some(val) => {
+                    if !first { out.push(',') }
+                    first = false
+                    push_json_str(mut out, k)
+                    out.push(':')
+                    push_canonical_doc_node(mut out, val)
+                }
+                .None => {}
+            }
+        }
+        out.push('}')
+    } else {
+        out.push_str("null")
+    }
+}
+
+priv fn emit_field_key(mut out: Vec<u8>, key: str, first: bool) {
+    if !first { out.push(',') }
+    push_json_str(mut out, key)
+    out.push(':')
+}
+
+priv fn emit_array_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, first: bool) {
+    emit_field_key(mut out, key, first)
+    match root.get(key) {
+        .Some(v) => {
+            if v.is_null() { out.push_str("[]") } else { push_canonical_doc_node(mut out, v) }
+        }
+        .None => out.push_str("[]"),
+    }
+}
+
+priv fn emit_nullable_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, first: bool) {
+    emit_field_key(mut out, key, first)
+    match root.get(key) {
+        .Some(v) => push_canonical_doc_node(mut out, v),
+        .None => out.push_str("null"),
+    }
+}
+
+priv fn emit_str_default_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, fallback: str, first: bool) {
+    emit_field_key(mut out, key, first)
+    match root.get(key) {
+        .Some(v) => {
+            if v.is_null() { push_json_str(mut out, fallback) }
+            else { push_canonical_doc_node(mut out, v) }
+        }
+        .None => push_json_str(mut out, fallback),
+    }
+}
+
+priv fn emit_num_default_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, fallback: f64, first: bool) {
+    emit_field_key(mut out, key, first)
+    match root.get(key) {
+        .Some(v) => {
+            if v.is_null() { push_canonical_number(mut out, fallback) }
+            else { push_canonical_doc_node(mut out, v) }
+        }
+        .None => push_canonical_number(mut out, fallback),
+    }
+}
+
+priv fn emit_physics_field(mut out: Vec<u8>, root: std.json.DocNode) {
+    let phys_keys: [str; 11] = [
+        "air_accel_run",
+        "air_accel_walk",
+        "air_friction",
+        "cam_lookahead_max",
+        "cam_lookahead_vx_factor",
+        "ground_counter_accel",
+        "ground_friction",
+        "run_ground_accel",
+        "run_max_speed",
+        "walk_ground_accel",
+        "walk_max_speed",
+    ]
+    emit_field_key(mut out, "physics", false)
+    out.push('{')
+    match root.get("physics") {
+        .Some(phys) => {
+            if phys.is_object() {
+                for i in 0..11u64 {
+                    let pk = phys_keys[i]
+                    emit_field_key(mut out, pk, i == 0u64)
+                    match phys.get(pk) {
+                        .Some(pv) => push_canonical_doc_node(mut out, pv),
+                        .None => out.push_str("-1"),
+                    }
+                }
+            } else {
+                for i in 0..11u64 {
+                    emit_field_key(mut out, phys_keys[i], i == 0u64)
+                    out.push_str("-1")
+                }
+            }
+        }
+        .None => {
+            for i in 0..11u64 {
+                emit_field_key(mut out, phys_keys[i], i == 0u64)
+                out.push_str("-1")
+            }
+        }
+    }
+    out.push('}')
+}
+
+/// Exact canonical 50-key ClearCheck digest matching `src/editor/clearCheck.ts:146-243`.
+pub fn compute_clear_check_digest_from_doc_node(root: std.json.DocNode) -> str {
+    let out: Vec<u8> = Vec.with_capacity_u8(2048u64)
+    out.push('{')
+    emit_array_field(mut out, root, "axe_traps", true)
+    emit_str_default_field(mut out, root, "biome", "sunpetal_meadow", false)
+    emit_array_field(mut out, root, "birds", false)
+    emit_array_field(mut out, root, "blue_flames", false)
+    emit_array_field(mut out, root, "bouncepads_high", false)
+    emit_array_field(mut out, root, "bouncepads_medium", false)
+    emit_array_field(mut out, root, "bouncepads_small", false)
+    emit_array_field(mut out, root, "bridges", false)
+    emit_array_field(mut out, root, "checkpoints", false)
+    emit_array_field(mut out, root, "circular_saws", false)
+    emit_str_default_field(mut out, root, "clear_condition", "reach_goal", false)
+    emit_array_field(mut out, root, "coins", false)
+    emit_array_field(mut out, root, "faster_birds", false)
+    emit_array_field(mut out, root, "faster_fish", false)
+    emit_array_field(mut out, root, "fire_flames", false)
+    emit_array_field(mut out, root, "fish", false)
+    emit_array_field(mut out, root, "float_platforms", false)
+    emit_array_field(mut out, root, "floor_gaps", false)
+    emit_num_default_field(mut out, root, "initial_hearts", 3.0, false)
+    emit_num_default_field(mut out, root, "initial_lives", 3.0, false)
+    emit_array_field(mut out, root, "jumping_spiders", false)
+    emit_array_field(mut out, root, "keys", false)
+    emit_array_field(mut out, root, "ladders", false)
+    emit_nullable_field(mut out, root, "last_star", false)
+    emit_array_field(mut out, root, "p_switches", false)
+    emit_num_default_field(mut out, root, "par_time", 60.0, false)
+    emit_physics_field(mut out, root)
+    emit_array_field(mut out, root, "platforms", false)
+    emit_num_default_field(mut out, root, "player_start_x", 0.0, false)
+    emit_num_default_field(mut out, root, "player_start_y", 0.0, false)
+    emit_array_field(mut out, root, "rails", false)
+    emit_array_field(mut out, root, "ropes", false)
+    emit_num_default_field(mut out, root, "screen_count", 4.0, false)
+    emit_array_field(mut out, root, "secret_stashes", false)
+    emit_array_field(mut out, root, "sensors", false)
+    emit_array_field(mut out, root, "spiders", false)
+    emit_array_field(mut out, root, "spike_blocks", false)
+    emit_array_field(mut out, root, "spike_platforms", false)
+    emit_array_field(mut out, root, "spike_rows", false)
+    emit_array_field(mut out, root, "star_greens", false)
+    emit_array_field(mut out, root, "star_reds", false)
+    emit_array_field(mut out, root, "star_yellows", false)
+    emit_array_field(mut out, root, "tracks", false)
+    emit_array_field(mut out, root, "vines", false)
+    emit_array_field(mut out, root, "wires", false)
+    emit_array_field(mut out, root, "wonder_buds", false)
+    emit_array_field(mut out, root, "wonder_coins", false)
+    emit_nullable_field(mut out, root, "wonder_flower", false)
+    emit_nullable_field(mut out, root, "wonder_seed", false)
+    emit_array_field(mut out, root, "zones", false)
+    out.push('}')
+    fnv1a_pair_hex(out)
+}
+
+pub fn compute_clear_check_digest_from_json(json_bytes: [u8]) -> str fails { std.json.Bad } {
+    let doc = std.json.Doc.parse_bytes(json_bytes)?
+    let root = doc.root()
+    compute_clear_check_digest_from_doc_node(root)
+}
+
+priv fn count_arr_field(root: std.json.DocNode, key: str) -> u32 {
+    match root.get(key) {
+        .Some(v) => {
+            if v.is_array() { v.len().to_u32() } else { 0u32 }
+        }
+        .None => 0u32,
+    }
+}
+
+pub fn count_level_entities_from_doc(root: std.json.DocNode) -> LevelEntityCounts {
+    LevelEntityCounts {
+        floor_gaps: count_arr_field(root, "floor_gaps"),
+        platforms: count_arr_field(root, "platforms"),
+        coins: count_arr_field(root, "coins"),
+        wonder_coins: count_arr_field(root, "wonder_coins"),
+        wonder_buds: count_arr_field(root, "wonder_buds"),
+        star_yellows: count_arr_field(root, "star_yellows"),
+        star_greens: count_arr_field(root, "star_greens"),
+        star_reds: count_arr_field(root, "star_reds"),
+        spiders: count_arr_field(root, "spiders"),
+        jumping_spiders: count_arr_field(root, "jumping_spiders"),
+        birds: count_arr_field(root, "birds"),
+        faster_birds: count_arr_field(root, "faster_birds"),
+        fish: count_arr_field(root, "fish"),
+        faster_fish: count_arr_field(root, "faster_fish"),
+        axe_traps: count_arr_field(root, "axe_traps"),
+        circular_saws: count_arr_field(root, "circular_saws"),
+        spike_rows: count_arr_field(root, "spike_rows"),
+        spike_platforms: count_arr_field(root, "spike_platforms"),
+        spike_blocks: count_arr_field(root, "spike_blocks"),
+        blue_flames: count_arr_field(root, "blue_flames"),
+        fire_flames: count_arr_field(root, "fire_flames"),
+        float_platforms: count_arr_field(root, "float_platforms"),
+        bridges: count_arr_field(root, "bridges"),
+        bouncepads_small: count_arr_field(root, "bouncepads_small"),
+        bouncepads_medium: count_arr_field(root, "bouncepads_medium"),
+        bouncepads_high: count_arr_field(root, "bouncepads_high"),
+        vines: count_arr_field(root, "vines"),
+        ladders: count_arr_field(root, "ladders"),
+        ropes: count_arr_field(root, "ropes"),
+        checkpoints: count_arr_field(root, "checkpoints"),
+        keys: count_arr_field(root, "keys"),
+        p_switches: count_arr_field(root, "p_switches"),
+        tracks: count_arr_field(root, "tracks"),
+        wires: count_arr_field(root, "wires"),
+        sensors: count_arr_field(root, "sensors"),
+        zones: count_arr_field(root, "zones"),
+        props: count_arr_field(root, "props"),
+    }
+}

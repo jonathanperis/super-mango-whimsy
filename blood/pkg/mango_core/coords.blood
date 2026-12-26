@@ -1,0 +1,159 @@
+namespace mango_core
+
+pub const TILE_SIZE: f64 = 48.0
+pub const GAME_W: f64 = 400.0
+pub const GAME_H: f64 = 300.0
+pub const FLOOR_Y: f64 = 252.0
+pub const FLOOR_GAP_W: f64 = 32.0
+pub const MAX_FLUID_GAPS: u32 = 16u32
+
+pub const RAIL_TILE_W: f64 = 16.0
+pub const RAIL_TILE_H: f64 = 16.0
+pub const BRIDGE_TILE_W: f64 = 16.0
+pub const FLOAT_PLATFORM_PIECE_W: f64 = 16.0
+pub const SPIKE_TILE_W: f64 = 16.0
+pub const SPIKE_TILE_H: f64 = 16.0
+
+pub const LADDER_W: f64 = 16.0
+pub const LADDER_H: f64 = 22.0
+pub const LADDER_STEP: f64 = 8.0
+pub const VINE_W: f64 = 16.0
+pub const VINE_H: f64 = 32.0
+pub const VINE_STEP: f64 = 19.0
+pub const ROPE_W: f64 = 16.0
+pub const ROPE_H: f64 = 36.0
+pub const ROPE_STEP: f64 = 23.0
+
+pub const DEFAULT_SCREEN_COUNT: u32 = 4u32
+
+pub fn wx(x_px: f64) -> f64 {
+    x_px / TILE_SIZE
+}
+
+pub fn wy(y_px: f64) -> f64 {
+    (GAME_H - y_px) / TILE_SIZE
+}
+
+pub fn wsize(px: f64) -> f64 {
+    px / TILE_SIZE
+}
+
+pub fn platform_top_y(h_tiles: f64) -> f64 {
+    FLOOR_Y - h_tiles * TILE_SIZE + 16.0
+}
+
+pub fn world_width_px(screen_count: u32) -> f64 {
+    let sc = if screen_count > 0u32 { screen_count } else { DEFAULT_SCREEN_COUNT }
+    sc.to_f64() * GAME_W
+}
+
+pub fn world_width_3d(screen_count: u32) -> f64 {
+    wx(world_width_px(screen_count))
+}
+
+pub fn effective_spawn(start_x: f64, start_y: f64) -> (f64, f64) {
+    if std.f64.is_finite(start_x) && std.f64.is_finite(start_y) && (start_x != 0.0 || start_y != 0.0) {
+        (start_x, start_y)
+    } else {
+        (80.0, platform_top_y(2.0))
+    }
+}
+
+priv fn hex_nibble(n: u64) -> u8 {
+    let d = (n & 0xFu64).to_u8()
+    if d < 10u8 { 48u8 + d } else { 87u8 + d }
+}
+
+priv fn u64_to_hex16(v: u64) -> str {
+    let out: Vec<u8> = Vec.with_capacity(16u64)
+    for i in 0..16u64 {
+        let shift = (15u64 - i) * 4u64
+        out.push(hex_nibble(v >> shift))
+    }
+    str_from_ascii_bytes(out)
+}
+
+priv fn u32_to_hex8(v: u32) -> str {
+    let out: Vec<u8> = Vec.with_capacity(8u64)
+    for i in 0..8u64 {
+        let shift = ((7u64 - i) * 4u64).to_u32()
+        out.push(hex_nibble((v >> shift).to_u64()))
+    }
+    str_from_ascii_bytes(out)
+}
+
+pub fn str_from_ascii_bytes(bytes: [u8]) -> str {
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// Loop-proved 64-bit FNV-1a hash matching `fnv1a64BytesHex` in `export-blood-parity-kit.mjs`.
+@overflow(wrap)
+pub fn fnv1a_64_bytes(bytes: [u8]) -> u64 {
+    let hash: u64 = 0xcbf29ce484222325u64
+    let prime: u64 = 0x100000001b3u64
+    for b in bytes {
+        hash = hash ^ b.to_u64()
+        hash = hash * prime
+    }
+    hash
+}
+
+pub fn fnv1a_64_hex(bytes: [u8]) -> str {
+    u64_to_hex16(fnv1a_64_bytes(bytes))
+}
+
+/// Exact port of `fnv1aPairHex` from `src/editor/clearCheck.ts:169-179` (UTF-16 code units).
+@overflow(wrap)
+pub fn fnv1a_pair_hex(utf8_bytes: [u8]) -> str {
+    let h1: u32 = 0x811c9dc5u32
+    let h2: u32 = 0x050c5d1fu32
+    let prime: u32 = 0x01000193u32
+    let idx: u32 = 0u32
+    let i: u64 = 0u64
+    let n = utf8_bytes.len()
+    while i < n {
+        let b0 = utf8_bytes[i].to_u32()
+        if b0 < 0x80u32 {
+            h1 = (h1 ^ b0) * prime
+            h2 = (h2 ^ (b0 ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            i = i + 1u64
+        } else if (b0 & 0xE0u32) == 0xC0u32 && i + 1u64 < n {
+            let b1 = utf8_bytes[i + 1u64].to_u32()
+            let cp = ((b0 & 0x1Fu32) << 6u32) | (b1 & 0x3Fu32)
+            h1 = (h1 ^ cp) * prime
+            h2 = (h2 ^ (cp ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            i = i + 2u64
+        } else if (b0 & 0xF0u32) == 0xE0u32 && i + 2u64 < n {
+            let b1 = utf8_bytes[i + 1u64].to_u32()
+            let b2 = utf8_bytes[i + 2u64].to_u32()
+            let cp = ((b0 & 0x0Fu32) << 12u32) | ((b1 & 0x3Fu32) << 6u32) | (b2 & 0x3Fu32)
+            h1 = (h1 ^ cp) * prime
+            h2 = (h2 ^ (cp ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            i = i + 3u64
+        } else if (b0 & 0xF8u32) == 0xF0u32 && i + 3u64 < n {
+            let b1 = utf8_bytes[i + 1u64].to_u32()
+            let b2 = utf8_bytes[i + 2u64].to_u32()
+            let b3 = utf8_bytes[i + 3u64].to_u32()
+            let cp = ((b0 & 0x07u32) << 18u32) | ((b1 & 0x3Fu32) << 12u32) | ((b2 & 0x3Fu32) << 6u32) | (b3 & 0x3Fu32)
+            let adj = cp - 0x10000u32
+            let hi = 0xD800u32 + (adj >> 10u32)
+            let lo = 0xDC00u32 + (adj & 0x3FFu32)
+            h1 = (h1 ^ hi) * prime
+            h2 = (h2 ^ (hi ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            h1 = (h1 ^ lo) * prime
+            h2 = (h2 ^ (lo ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            i = i + 4u64
+        } else {
+            h1 = (h1 ^ b0) * prime
+            h2 = (h2 ^ (b0 ^ (idx & 0xffu32))) * prime
+            idx = idx + 1u32
+            i = i + 1u64
+        }
+    }
+    "${u32_to_hex8(h1)}${u32_to_hex8(h2)}"
+}

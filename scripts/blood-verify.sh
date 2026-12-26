@@ -16,10 +16,16 @@ echo "=== [3/6] blood test --skip-tag display (blood/) ==="
 echo "=== [4/6] blood test --asan pkg/mango_steam/ ==="
 (cd "$ROOT_DIR/blood" && blood test --asan pkg/mango_steam/)
 
-echo "=== [5/6] blood profile --prove (mango_core.sum_clamped_spans) ==="
+echo "=== [5/6] blood profile --prove (sum_clamped_spans, fnv1a_64_bytes, sweep_horiz_aabb_slice) ==="
 PROVE_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_core.sum_clamped_spans --prove)"
 echo "$PROVE_OUT"
 echo "$PROVE_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
+PROVE_FNV_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_core.fnv1a_64_bytes --prove)"
+echo "$PROVE_FNV_OUT"
+echo "$PROVE_FNV_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
+PROVE_SWEEP_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_core.sweep_horiz_aabb_slice --prove)"
+echo "$PROVE_SWEEP_OUT"
+echo "$PROVE_SWEEP_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
 
 echo "=== [6/6] tools/round4_probe/ regression check ==="
 (cd "$ROOT_DIR/tools/round4_probe" && blood check && blood lint main.blood round4_probe_tests.blood && blood test)

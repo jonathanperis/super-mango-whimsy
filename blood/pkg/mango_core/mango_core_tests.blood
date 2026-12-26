@@ -8,3 +8,265 @@ test "M0 mango_core constants and sum_clamped_spans" {
     let xs: [u32; 4] = [3u32, 10u32, 0u32, 7u32]
     assert sum_clamped_spans(xs, 6u32) == 15u64
 }
+
+test "M1A coords and FNV-1a hashes" {
+    assert std.f64.abs(wx(48.0) - 1.0) < 0.000001
+    assert std.f64.abs(wy(300.0)) < 0.000001
+    assert std.f64.abs(platform_top_y(2.0) - 172.0) < 0.000001
+    let sp = effective_spawn(0.0, 0.0)
+    assert std.f64.abs(sp.0 - 80.0) < 0.000001
+    assert std.f64.abs(sp.1 - 172.0) < 0.000001
+    assert fnv1a_64_hex(b"") == "cbf29ce484222325"
+    assert fnv1a_64_hex(b"hello") == "a430d84680aabd0b"
+    assert fnv1a_pair_hex(b"").len() == 16u64
+}
+
+test "M1A biomes, surfaces, lighting, and World 1 mix curve" {
+    let b1 = get_biome_info(.SunpetalMeadow)
+    let b7 = get_biome_info(.StarlightWhimsy)
+    assert b1.world_number == 1u32
+    assert b7.world_number == 7u32
+    assert parse_biome_id(biome_id_to_str(.FrostbiteGlacier)) == .FrostbiteGlacier
+    assert parse_fluid_kind(fluid_kind_to_str(.StarlightNebula)) == .Some(.StarlightNebula)
+    assert parse_surface_id(surface_id_to_str(.Ice)) == .Some(.Ice)
+    assert parse_lighting_preset(lighting_preset_to_str(.AlpenglowSunset)) == .AlpenglowSunset
+    let ice = get_surface_physics(.Ice)
+    assert std.f64.abs(ice.friction_mul - 0.22) < 0.000001
+    let ia = get_surface_audio_profile(.Ice)
+    assert std.f64.abs(ia.rate_mul - 1.38) < 0.000001
+    let c0 = eval_world1_intensity_curve(0.0, false)
+    let cw = eval_world1_intensity_curve(1.0, true)
+    assert std.f64.abs(c0.bgm_rhythm_bass - 0.78) < 0.000001
+    assert std.f64.abs(cw.playback_rate - 1.12) < 0.000001
+    assert std.f64.abs(cw.bgm_sparkle_perc - 1.02) < 0.000001
+}
+
+test "M1A creator_auth seal, URL extraction, and ownership" {
+    let seal = compute_creator_seal("smwk_golden_test_key_01")
+    assert is_valid_creator_seal(seal)
+    assert !is_valid_creator_seal("short")
+    assert extract_edit_key_from_url("https://jonathanperis.dev/super-mango-whimsy/?level=abc&editKey=smwk_q1") == .Some("smwk_q1")
+    assert extract_edit_key_from_url("https://jonathanperis.dev/super-mango-whimsy/#?level=abc&editKey=smwk_hq1") == .Some("smwk_hq1")
+    assert extract_edit_key_from_url("https://jonathanperis.dev/super-mango-whimsy/?EDITKEY=smwk_mc1") == .Some("smwk_mc1")
+    assert extract_edit_key_from_url("https://jonathanperis.dev/super-mango-whimsy/?level=abc") == .None
+    let vault = CreatorVault.new()
+    let r_open = verify_creator_ownership(mut vault, .None, .None)
+    assert !r_open.sealed && r_open.is_creator
+    let r_key = verify_creator_ownership(mut vault, .Some(seal.clone()), .Some("smwk_golden_test_key_01"))
+    assert r_key.sealed && r_key.is_creator && r_key.unlocked_via == .Key
+    let r_vault = verify_creator_ownership(mut vault, .Some(seal), .None)
+    assert r_vault.sealed && r_vault.is_creator && r_vault.unlocked_via == .Vault
+}
+
+test "M1A qr encoder short URL and empty guard" {
+    assert encode_qr_matrix(b"").is_none()
+    match encode_qr_matrix(b"https://jonathanperis.dev/super-mango-whimsy/?stage=1-1") {
+        .Some(q) => {
+            assert q.version == 4u32
+            assert q.size == 33u32
+            assert q.mask == 3u32
+            let dark: u64 = 0u64
+            for i in 0..q.modules.len() {
+                if q.modules[i] != 0u8 { dark = dark + 1u64 }
+            }
+            assert dark == 567u64
+            assert fnv1a_64_hex(q.modules) == "20f015a20feff07c"
+        }
+        .None => { assert false }
+    }
+}
+
+test "M1A share_card moods and physics preset detection" {
+    let auto_p = PhysicsOverrides.auto()
+    assert detect_physics_preset(auto_p) == .ClassicMango
+    let kaizo = PhysicsOverrides {
+        walk_max_speed: 215.0, run_max_speed: 268.0, walk_ground_accel: 1200.0, run_ground_accel: 1050.0,
+        ground_friction: 950.0, ground_counter_accel: 820.0, air_accel_walk: 520.0, air_accel_run: 380.0,
+        air_friction: 140.0, cam_lookahead_vx_factor: 0.3, cam_lookahead_max: 76.0,
+    }
+    assert detect_physics_preset(kaizo) == .TightKaizo
+    let custom = PhysicsOverrides { run_max_speed: 311.0, ground_friction: 422.0, ..auto_p }
+    assert detect_physics_preset(custom) == .Custom
+    let meta = build_share_card_metadata("Test", "1-1", 3u32, .AlpenglowSunset, kaizo, 5u32, 60u32, true)
+    assert meta.verified_label == "CREATOR VERIFIED"
+    assert meta.mood.short_label == "Alpenglow"
+    assert meta.physics_preset == .TightKaizo
+}
+
+test "M1A cloud_steam merge, corrupt guard, and tracker schema" {
+    let loc = b"{\"_meta\":{\"version\":2,\"updatedAt\":2000,\"keys\":{\"a\":2000,\"b\":1000}},\"a\":\"loc\",\"b\":\"old\"}"
+    let rem = b"{\"_meta\":{\"version\":2,\"updatedAt\":3000,\"keys\":{\"a\":1500,\"b\":3000,\"c\":2500}},\"a\":\"stale\",\"b\":\"new\",\"c\":\"only\"}"
+    let m = merge_cloud_envelopes(loc, rem)
+    assert m.get_value("a") == .Some("loc")
+    assert m.get_value("b") == .Some("new")
+    assert m.get_value("c") == .Some("only")
+    let mc = merge_cloud_envelopes(b"{corrupt", b"")
+    assert mc.entries.len() == 0u64
+    assert mc.suppress_empty_cloud_overwrite
+    assert mc.backup_needed
+    assert mc.remote_writes == 0u32
+    let achs = all_steam_achievement_ids()
+    let stats = all_steam_stat_names()
+    assert achs.len() == STEAM_ACHIEVEMENT_COUNT
+    assert stats.len() == STEAM_STAT_COUNT
+}
+
+test "M1A interaction_field 4-step golden FNV-1a hashes" {
+    let f = WorldInteractionField.new()
+    f.set_biome("frostbite_glacier")
+    let dt = 1.0 / 60.0
+    f.stamp_player(0.0, 1.0, 0.0, 1.2, 0.8, 0.0, dt)
+    assert f.buffer_fnv1a_hex() == "3ffa7700bec5adef"
+    f.stamp_player(1.5, 1.0, 0.0, 1.6, 1.2, 0.0, dt)
+    assert f.buffer_fnv1a_hex() == "1c51b827fc267faf"
+    f.stamp_impulse(2.0, 0.0, 2.6, 1.0, false)
+    assert f.buffer_fnv1a_hex() == "f44d0275713da00e"
+    f.step_decay(0.5)
+    f.step_decay(0.5)
+    assert f.buffer_fnv1a_hex() == "6f5b2d1475cc3d30"
+}
+
+test "M1A local_lights 28-light clustering and nearest-12 selection" {
+    let lm = LocalLightManager.new()
+    let inputs: Vec<LocalLightInput> = []
+    let pal: [str; 4] = ["#ff9b42", "#ff5a36", "#72e2ff", "#ffe27a"]
+    for i in 0..28u64 {
+        let is_hero = (i % 5u64) == 0u64
+        inputs.push(LocalLightInput {
+            id: "light_${i}",
+            x: 1.0 + i.to_f64() * 1.55,
+            y: 1.6 + (i % 3u64).to_f64() * 0.8,
+            z: if (i % 2u64) == 0u64 { 0.45 } else { -0.45 },
+            radius: 3.8 + (i % 4u64).to_f64() * 0.9,
+            color_hex: pal[i % 4u64].clone(),
+            intensity: 1.4 + (i % 5u64).to_f64() * 0.35,
+            flicker_amp: if is_hero { 0.12 } else { 0.0 },
+            flicker_freq: 4.0,
+            phase: i.to_f64() * 0.73,
+            priority: if is_hero { 10.0 } else { (2u64 + (i % 3u64)).to_f64() },
+            hero_shadow: is_hero,
+        })
+    }
+    assert lm.set_lights(inputs, -2.0, 48.0) == 28u64
+    assert lm.get_bin_count(4u64) == 4u64
+    lm.update(1.25, 6.0)
+    assert lm.active_hero_count == 4u64
+    let n12 = lm.select_nearest_12(6.0)
+    assert n12.len() == 12u64
+    assert n12[0u64].id == "light_3"
+}
+
+test "M1A level share-code round-trip, clear conditions, and pacing negatives" {
+    let sample = b"{\"screen_count\":2,\"player_start_x\":64,\"player_start_y\":172,\"floor_gaps\":[320,384,448,512,576,640]}"
+    let code = encode_smw1z_json(sample)
+    let roundtrip = try {
+        decode_smw1z_json(code)?
+    } catch {
+        _ => { assert false; return }
+    }
+    assert roundtrip.len() == sample.len()
+    let d1 = compute_clear_check_digest_from_json(sample)?
+    let d2 = compute_clear_check_digest_from_json(roundtrip)?
+    assert d1.len() == 16u64
+    assert d1 == d2
+
+    let rs_blocked = ClearConditionRunState {
+        keys_collected: 0u32, total_keys: 1u32, wonder_coins_collected: 0u32, total_wonder_coins: 3u32,
+        damage_taken: 0u32, elapsed_sec: 10.0, enemies_remaining: 0u32,
+    }
+    assert !evaluate_clear_condition(.ReachGoal, 60.0, rs_blocked).allowed
+    let rs_ok = ClearConditionRunState {
+        keys_collected: 1u32, total_keys: 1u32, wonder_coins_collected: 3u32, total_wonder_coins: 3u32,
+        damage_taken: 0u32, elapsed_sec: 42.0, enemies_remaining: 0u32,
+    }
+    assert evaluate_clear_condition(.SpeedrunPar, 60.0, rs_ok).allowed
+
+    let gap_doc = try { std.json.Doc.parse_bytes(sample)? } catch { _ => { assert false; return } }
+    let gf = audit_level_reachability_from_doc(gap_doc.root())
+    assert gf.len() == 1u64
+    assert gf[0u64].is_gap && gf[0u64].measured_px == 352i64 && gf[0u64].max_reach_px == 266i64
+
+    let cliff_json = b"{\"screen_count\":2,\"platforms\":[{\"x\":400,\"tile_width\":3,\"tile_height\":4,\"surface\":\"terrace\"}]}"
+    let cliff_doc = try { std.json.Doc.parse_bytes(cliff_json)? } catch { _ => { assert false; return } }
+    let cf = audit_level_reachability_from_doc(cliff_doc.root())
+    assert cf.len() == 1u64
+    assert !cf[0u64].is_gap && cf[0u64].measured_px == 176i64 && cf[0u64].max_reach_px == 108i64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn hot_step_zero_alloc(
+    mut player: MangoPlayer,
+    mut phys: PhysicsWorld,
+    mut ents: SandboxEntities,
+    inp: PlayerInput,
+) -> u32 {
+    step_simulation_tick(mut player, mut phys, mut ents, 1.0 / 60.0, inp)
+}
+
+test "M1B physics step enforces @budget(max_heap_allocs: 0) over 60 ticks" {
+    let lvl = b"{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[]}"
+    let doc = std.json.Doc.parse_bytes(lvl)?
+    let phys = PhysicsWorld.from_level_doc(doc.root())
+    let ents = SandboxEntities.from_level_doc(doc.root(), mut phys)
+    let player = MangoPlayer.from_level_doc(doc.root())
+    // Warm-up tick
+    let _ = step_simulation_tick(mut player, mut phys, mut ents, 1.0 / 60.0, PlayerInput.from_bitmask(2u32))
+    let total_ev: u32 = 0u32
+    for f in 0..60u32 {
+        let mask = if f < 40u32 { 34u32 } else { 0u32 }
+        total_ev = total_ev | hot_step_zero_alloc(mut player, mut phys, mut ents, PlayerInput.from_bitmask(mask))
+    }
+    assert player.wx > 150.0
+    assert player.on_ground
+}
+
+priv fn replay_frame_to_input(rf: fletch.ReplayFrame) -> PlayerInput {
+    PlayerInput {
+        left: rf.key_down(.Left),
+        right: rf.key_down(.Right),
+        up: rf.key_down(.Up),
+        down: rf.key_down(.Down),
+        jump: rf.key_down(.Space),
+        run: rf.key_down(.LeftShift),
+    }
+}
+
+test "M1B FRPL binary replay round-trip reproduces sprint_accel_counter_decel bit-for-bit" {
+    let lvl = b"{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[]}"
+    let doc = std.json.Doc.parse_bytes(lvl)?
+    let rec = fletch.InputRecorder.new(42u64)
+    let dt_f32: f32 = 1.0f32 / 60.0f32
+    for f in 0..110u32 {
+        let rf = fletch.ReplayFrame.zero(dt_f32)
+        if f < 45u32 {
+            rf.press_key(.Right)
+            rf.press_key(.LeftShift)
+        } else if f < 80u32 {
+            rf.press_key(.Left)
+            rf.press_key(.LeftShift)
+        }
+        rec.record_frame(rf)
+    }
+    let replay = rec.finish()
+    let raw = replay.to_bytes()
+    assert raw.len() == 20u64 + 110u64 * 44u64
+    assert raw[0u64] == 'F' && raw[1u64] == 'R' && raw[2u64] == 'P' && raw[3u64] == 'L'
+    let decoded = fletch.InputReplay.from_bytes(raw)?
+    assert decoded.frames.len() == 110u64
+
+    let p1 = MangoPlayer.from_level_doc(doc.root())
+    let ph1 = PhysicsWorld.from_level_doc(doc.root())
+    let e1 = SandboxEntities.empty()
+    let p2 = MangoPlayer.from_level_doc(doc.root())
+    let ph2 = PhysicsWorld.from_level_doc(doc.root())
+    let e2 = SandboxEntities.empty()
+    let dt = 1.0 / 60.0
+    for i in 0..110u64 {
+        let _ = step_simulation_tick(mut p1, mut ph1, mut e1, dt, replay_frame_to_input(replay.frames[i]))
+        let _ = step_simulation_tick(mut p2, mut ph2, mut e2, dt, replay_frame_to_input(decoded.frames[i]))
+    }
+    assert std.f64.abs(p1.wx - p2.wx) == 0.0
+    assert std.f64.abs(p1.wy - p2.wy) == 0.0
+    assert std.f64.abs(p1.vx - p2.vx) == 0.0
+    assert std.f64.abs(p1.vy - p2.vy) == 0.0
+}
