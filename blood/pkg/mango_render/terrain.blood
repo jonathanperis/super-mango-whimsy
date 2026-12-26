@@ -184,6 +184,7 @@ pub fn build_sculpted_cliff(
     z_center: f32,
     scale_z: f32,
     seed: i32,
+    is_meadow: bool,
 ) -> fletch.Mesh3D {
     let verts: Vec<fletch.Vertex3D> = []
     let idxs: Vec<u32> = []
@@ -203,21 +204,23 @@ pub fn build_sculpted_cliff(
         let yb = sy_top + (bot_y - sy_top) * fy1
         let bulge_a = 0.045f32 * std.f32.sin(fy0 * 3.14159f32) - (if ry == 0u32 { 0.065f32 } else { 0.0f32 })
         let bulge_b = 0.045f32 * std.f32.sin(fy1 * 3.14159f32) + (if ry + 1u32 == y_segs { 0.065f32 } else { 0.0f32 })
-        let tint_a = strata_vertex_tint(fy0)
-        let tint_b = strata_vertex_tint(fy1)
+        let tint_a = strata_vertex_tint(fy0, is_meadow)
+        let tint_b = strata_vertex_tint(fy1, is_meadow)
 
         for ix in 0..x_segs {
             let xa = x0 + ix.to_f32() * dx
             let xb = xa + dx
-            let ripple_a = 0.03f32 * std.f32.sin(xa * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
-            let ripple_b = 0.03f32 * std.f32.sin(xb * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
+            let ripple_aa = 0.03f32 * std.f32.sin(xa * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
+            let ripple_ab = 0.03f32 * std.f32.sin(xb * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
+            let ripple_ba = 0.03f32 * std.f32.sin(xa * 1.9f32 + yb * 1.1f32 + seed.to_f32() * 0.2f32)
+            let ripple_bb = 0.03f32 * std.f32.sin(xb * 1.9f32 + yb * 1.1f32 + seed.to_f32() * 0.2f32)
             let n_front = math.Vec3.new(0.0f32, 0.08f32, 0.996f32).normalize_or_zero()
             push_quad(
                 mut verts, mut idxs,
-                math.Vec3.new(xa, yb, z1 + bulge_b + ripple_a),
-                math.Vec3.new(xb, yb, z1 + bulge_b + ripple_b),
-                math.Vec3.new(xb, ya, z1 + bulge_a + ripple_b),
-                math.Vec3.new(xa, ya, z1 + bulge_a + ripple_a),
+                math.Vec3.new(xa, yb, z1 + bulge_b + ripple_ba),
+                math.Vec3.new(xb, yb, z1 + bulge_b + ripple_bb),
+                math.Vec3.new(xb, ya, z1 + bulge_a + ripple_ab),
+                math.Vec3.new(xa, ya, z1 + bulge_a + ripple_aa),
                 math.Vec2.new(xa * 0.35f32, yb * 0.35f32),
                 math.Vec2.new(xb * 0.35f32, yb * 0.35f32),
                 math.Vec2.new(xb * 0.35f32, ya * 0.35f32),
@@ -270,8 +273,12 @@ pub fn build_sculpted_cliff(
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
-priv fn strata_vertex_tint(fy: f32) -> fletch.Rgba {
-    if fy < 0.22f32 { fletch.Rgba.rgb(168u8, 122u8, 92u8) }
+priv fn strata_vertex_tint(fy: f32, is_meadow: bool) -> fletch.Rgba {
+    if !is_meadow {
+        if fy < 0.22f32 { fletch.Rgba.rgb(218u8, 218u8, 224u8) }
+        else if fy < 0.55f32 { fletch.Rgba.rgb(248u8, 248u8, 252u8) }
+        else { fletch.Rgba.rgb(228u8, 228u8, 236u8) }
+    } else if fy < 0.22f32 { fletch.Rgba.rgb(168u8, 122u8, 92u8) }
     else if fy < 0.48f32 { fletch.Rgba.rgb(238u8, 198u8, 162u8) }
     else if fy < 0.72f32 { fletch.Rgba.rgb(248u8, 224u8, 186u8) }
     else { fletch.Rgba.rgb(186u8, 134u8, 102u8) }
@@ -438,6 +445,8 @@ pub fn build_stage_terrain_gpu(
     let fluid_top = vec4_lin_to_srgb_rgba(palette.water_shallow, 236u8)
     let fluid_deep = vec4_lin_to_srgb_rgba(palette.water_deep, 244u8)
 
+    let is_meadow = palette.biome_id == "sunpetal_meadow"
+    let is_lush = is_meadow || palette.biome_id == "canopy_glade" || palette.biome_id == "cloudspire_skyway"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
     let water_acc = build_valley_river_mesh(world_w3d, fluid_top)
@@ -461,7 +470,7 @@ pub fn build_stage_terrain_gpu(
             let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
             let x1 = mango_core.wx(gx.to_f64()).to_f32()
             let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, palette.turf_tint)
-            let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+            let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, is_meadow)
             append_mesh(mut turf_acc, tcap)
             append_mesh(mut cliff_acc, cliff)
             span_seed = span_seed + 17i32
@@ -479,7 +488,7 @@ pub fn build_stage_terrain_gpu(
         let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
         let x1 = mango_core.wx(end_px.to_f64()).to_f32()
         let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, palette.turf_tint)
-        let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+        let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, is_meadow)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
     }
@@ -498,11 +507,11 @@ pub fn build_stage_terrain_gpu(
         let zc = if p.is_pillar { PILLAR_Z_CENTER } else { FLOOR_Z_CENTER }
         let sz = if p.is_pillar { PILLAR_SCALE_Z } else { FLOOR_SCALE_Z }
         let tcap = build_sculpted_turf_cap(x0, x1, top_y, zc, sz, 300i32 + pi.to_i32() * 23i32, palette.turf_tint)
-        let cliff = build_sculpted_cliff(x0, x1, top_y, floor_top_y - 0.12f32, zc, sz, 300i32 + pi.to_i32() * 23i32)
+        let cliff = build_sculpted_cliff(x0, x1, top_y, floor_top_y - 0.12f32, zc, sz, 300i32 + pi.to_i32() * 23i32, is_meadow)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
         // Lush vine climbing down the left recessed mid-valley pillar (Stage 1-1 parity)
-        if p.is_pillar && pi == 1u64 {
+        if is_lush && p.is_pillar && pi == 1u64 {
             let vx = x0 + 0.14f32
             let vz = zc + PILLAR_SCALE_Z * 0.80f32
             add_prop(mut foliage_groups, "vine_segment", compose_trs(vx, floor_top_y + 0.12f32, vz, 0.08f32, 0.72f32, 0.78f32, 0.72f32), fletch.WHITE)
@@ -532,7 +541,7 @@ pub fn build_stage_terrain_gpu(
         idx_a = idx_a + 1i32
     }
 
-    // 2. Multi-plane striped pastoral hills + slope tree groves
+    // 2. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/castle/glacier/whimsy)
     let x_h: f32 = -2.0f32
     let idx_h: i32 = 0i32
     while x_h <= world_w3d + 4.0f32 {
@@ -546,16 +555,21 @@ pub fn build_stage_terrain_gpu(
         let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
         let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
         let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
-        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
-
-        let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
-        for ci in 0..2i32 {
-            let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
-            let tx = x_h + flank_sign * hs_x * offset_frac
-            let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
-            let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
-            let ts = 0.82f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
-            add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), fletch.WHITE)
+        if is_lush {
+            add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
+            let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+            for ci in 0..2i32 {
+                let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
+                let tx = x_h + flank_sign * hs_x * offset_frac
+                let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
+                let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
+                let ts = 0.82f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
+                let f_tint = if is_meadow { fletch.WHITE } else { palette.hill_tint }
+                add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), f_tint)
+            }
+        } else {
+            // Non-lush worlds use biome-tinted crag foothills so zero meadow-green hills bleed through
+            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(x_h, hy - 2.35f32, hz - 1.2f32, yaw_h * 3.0f32, hs_x * 1.12f32, hs_y * 2.15f32, hs_x * 0.95f32), palette.hill_tint)
         }
         x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
         idx_h = idx_h + 1i32
@@ -587,11 +601,13 @@ pub fn build_stage_terrain_gpu(
         idx_c = idx_c + 1i32
     }
 
-    // 5. Foreground flora, fences, pebbles, and spawn signpost (matching worldBuilder.ts:4952,4961)
-    add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    // 5. Foreground flora, fences, pebbles, and spawn signpost (meadow/lush flora omitted in harsh biomes)
+    if is_lush {
+        add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    }
     let x_d: f32 = 0.8f32
     let idx_d: i32 = 0i32
     while x_d < world_w3d - 0.8f32 {
@@ -599,16 +615,18 @@ pub fn build_stage_terrain_gpu(
             if std.f32.abs(x_d - gap_centers_x[gi]) < 0.72f32 { break true }
         } else { false }
         if !near_gap {
-            let pick = idx_d % 4i32
-            let d_key = if pick == 0i32 { "meadow_bush" }
-                        else if pick == 1i32 { "flower_cluster" }
-                        else if pick == 2i32 { "grass_tuft" }
-                        else { "mushroom_red" }
-            let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
-            add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), fletch.WHITE)
+            if is_lush {
+                let pick = idx_d % 4i32
+                let d_key = if pick == 0i32 { "meadow_bush" }
+                            else if pick == 1i32 { "flower_cluster" }
+                            else if pick == 2i32 { "grass_tuft" }
+                            else { "mushroom_red" }
+                let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
+                add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), if is_meadow { fletch.WHITE } else { palette.hill_tint })
+            }
             if idx_d % 2i32 == 0i32 {
                 let ps = 0.65f32 + hash_unit(911i32, idx_d, 13i32) * 0.45f32
-                add_prop(mut foreground_groups, "pebble", compose_trs(x_d + 0.3f32, floor_top_y - 0.85f32 - hash_unit(911i32, idx_d, 17i32) * 1.1f32, FLOOR_Z_CENTER + 0.94f32, hash_unit(911i32, idx_d, 19i32) * 6.28318f32, ps * 1.1f32, ps * 0.85f32, ps * 0.75f32), fletch.WHITE)
+                add_prop(mut foreground_groups, "pebble", compose_trs(x_d + 0.3f32, floor_top_y - 0.85f32 - hash_unit(911i32, idx_d, 17i32) * 1.1f32, FLOOR_Z_CENTER + 0.94f32, hash_unit(911i32, idx_d, 19i32) * 6.28318f32, ps * 1.1f32, ps * 0.85f32, ps * 0.75f32), palette.mountain_tint)
             }
         }
         x_d = x_d + 2.4f32 + hash_unit(911i32, idx_d, 23i32) * 1.4f32
