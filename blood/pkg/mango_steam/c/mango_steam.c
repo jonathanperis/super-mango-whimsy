@@ -35,10 +35,16 @@ typedef struct {
 
 typedef struct {
     int32_t used;
+    char key[48];
+    char val[MANGO_STEAM_MAX_SHARE_CODE + 1u];
+} MangoLobbyKvPair;
+
+typedef struct {
+    int32_t used;
     uint64_t id;
     int32_t joined;
     int32_t max_members;
-    MangoKvPair data[MANGO_STEAM_MAX_LOBBY_KEYS];
+    MangoLobbyKvPair data[MANGO_STEAM_MAX_LOBBY_KEYS];
 } MangoLobby;
 
 typedef struct {
