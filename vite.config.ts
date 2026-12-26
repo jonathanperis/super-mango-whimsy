@@ -9,19 +9,146 @@ function googleAnalyticsPlugin(rawId: string): Plugin {
       const trimmed = rawId.trim();
       if (!GA_ID_PATTERN.test(trimmed)) return html;
       const gaId = trimmed.toUpperCase();
-      const snippet = `    <script>
-      if (!location.search.includes('shot=')) {
-        window.dataLayer = window.dataLayer || [];
-        window.gtag = function gtag() { window.dataLayer.push(arguments); };
-        window.gtag('js', new Date());
-        window.gtag('config', '${gaId}');
-        var s = document.createElement('script');
-        s.async = true;
-        s.src = 'https://www.googletagmanager.com/gtag/js?id=${gaId}';
-        document.head.appendChild(s);
+      const styleSnippet = `    <style>
+      .analytics-consent {
+        position: fixed;
+        right: max(1rem, env(safe-area-inset-right));
+        bottom: max(1rem, env(safe-area-inset-bottom));
+        z-index: 9999;
+        box-sizing: border-box;
+        width: min(23rem, calc(100vw - 2rem));
+        padding: 1rem 1.1rem 1.1rem;
+        border: 2px solid #f4f1ea;
+        background: #16181f;
+        color: #f4f1ea;
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+        font-family: system-ui, -apple-system, sans-serif;
       }
+      .analytics-consent[hidden] { display: none; }
+      .analytics-consent-title { margin: 0 0 0.35rem; font: 700 1.05rem/1.2 inherit; }
+      .analytics-consent-text { margin: 0 0 0.9rem; font-size: 0.92rem; line-height: 1.45; }
+      .analytics-consent-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+      .analytics-consent-actions button {
+        min-height: 44px;
+        padding: 0.5rem 1rem;
+        border: 2px solid #f4f1ea;
+        border-radius: 4px;
+        font: 700 0.95rem/1 inherit;
+        cursor: pointer;
+      }
+      .analytics-consent-accept { background: #f5c542; color: #16181f; }
+      .analytics-consent-decline { background: #16181f; color: #f4f1ea; }
+      .analytics-settings-btn {
+        background: none;
+        border: 0;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+    </style>`;
+      const bodySnippet = `    <section id="analytics-consent" class="analytics-consent" aria-labelledby="analytics-consent-title" hidden>
+      <p id="analytics-consent-title" class="analytics-consent-title">Analytics</p>
+      <p class="analytics-consent-text">
+        Can we count your visit with Google Analytics? It stays off, with no cookies, unless you accept.
+      </p>
+      <div class="analytics-consent-actions">
+        <button type="button" class="analytics-consent-accept" data-consent="granted">Accept</button>
+        <button type="button" class="analytics-consent-decline" data-consent="denied">Decline</button>
+      </div>
+    </section>
+    <script data-ga-id="${gaId}">
+      (() => {
+        const scriptEl = document.currentScript;
+        const id = scriptEl && scriptEl.dataset ? (scriptEl.dataset.gaId || '').trim() : '';
+        if (!/^G-[A-Z0-9]+$/i.test(id)) return;
+        if (location.search.includes('shot=')) return;
+        const STORAGE_KEY = 'jonathanperis.analytics-consent';
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { window.dataLayer.push(arguments); }
+        gtag('consent', 'default', {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+          functionality_storage: 'denied',
+          personalization_storage: 'denied',
+          security_storage: 'denied',
+        });
+
+        let loaded = false;
+        const load = () => {
+          if (loaded) return;
+          loaded = true;
+          window.gtag = gtag;
+          gtag('js', new Date());
+          gtag('config', id);
+          const s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+          document.head.appendChild(s);
+        };
+        const read = () => {
+          try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+        };
+        const write = (value) => {
+          try { localStorage.setItem(STORAGE_KEY, value); } catch { /* Ask again next visit. */ }
+        };
+        const clearCookies = () => {
+          for (const cookie of document.cookie.split(';')) {
+            const name = cookie.split('=')[0].trim();
+            if (name === '_ga' || name.startsWith('_ga_')) {
+              for (const domain of ['', '; domain=' + location.hostname, '; domain=.' + location.hostname]) {
+                document.cookie = name + '=; max-age=0; path=/' + domain;
+              }
+            }
+          }
+        };
+
+        const banner = document.getElementById('analytics-consent');
+        const apply = (choice) => {
+          if (choice === 'granted') {
+            gtag('consent', 'update', { analytics_storage: 'granted' });
+            load();
+          } else if (loaded) {
+            gtag('consent', 'update', { analytics_storage: 'denied' });
+            delete window.gtag;
+            clearCookies();
+          }
+        };
+
+        const saved = read();
+        if (saved === 'granted' || saved === 'denied') apply(saved);
+        else if (banner) banner.hidden = false;
+
+        if (banner) {
+          banner.addEventListener('click', (event) => {
+            const target = event.target instanceof Element ? event.target.closest('[data-consent]') : null;
+            const choice = target && target.getAttribute('data-consent');
+            if (!choice) return;
+            write(choice);
+            apply(choice);
+            banner.hidden = true;
+          });
+          banner.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') banner.hidden = true;
+          });
+        }
+        for (const button of document.querySelectorAll('[data-analytics-settings]')) {
+          button.hidden = false;
+          button.addEventListener('click', () => {
+            if (!banner) return;
+            banner.hidden = false;
+            const first = banner.querySelector('[data-consent]');
+            if (first instanceof HTMLElement) first.focus();
+          });
+        }
+      })();
     </script>`;
-      return html.replace('</head>', `${snippet}\n  </head>`);
+      return html
+        .replace('</head>', () => `${styleSnippet}\n  </head>`)
+        .replace('</body>', () => `${bodySnippet}\n  </body>`);
     },
   };
 }
