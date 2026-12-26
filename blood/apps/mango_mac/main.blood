@@ -302,11 +302,48 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     let a_sync = audio.synced_count
     let a_fail = audio.load_failures
 
+    // Diagnostic phase timings (30 frames each, zero extra RT allocation)
+    let ts0 = fletch_mac.MacSys.now_ns()
+    for fi in 0..30u32 {
+        let tsec = 2.0f32 + fi.to_f32() / 60.0f32
+        if bank.find_skinned_idx("mango") is .Some(mi) { bank.skinned[mi].update_pose(tsec) }
+        if bank.find_skinned_idx("spider") is .Some(spi) { bank.skinned[spi].update_pose(tsec) }
+        if bank.find_skinned_idx("fish") is .Some(fsi) { bank.skinned[fsi].update_pose(tsec) }
+    }
+    let ts1 = fletch_mac.MacSys.now_ns()
+    let skin_ms = ((ts1 - ts0).to_f64() / 30.0) / 1000000.0
+
+    let saved_dof = renderer.config.enable_dof
+    renderer.config.enable_dof = false
+    let td0 = fletch_mac.MacSys.now_ns()
+    for fi in 0..30u32 {
+        let cx = 4.35f32 + fi.to_f32() * 0.5f32
+        renderer.render_frame(mut bank, cx, 64.0 + fi.to_f64() * 24.0, 220.0, 3.0f32 + fi.to_f32() / 60.0f32, 0.0f32)
+        fletch_mac.Offscreen.present()
+    }
+    let td1 = fletch_mac.MacSys.now_ns()
+    let no_dof_ms = ((td1 - td0).to_f64() / 30.0) / 1000000.0
+    renderer.config.enable_dof = saved_dof
+
+    let saved_csm = renderer.config.enable_csm
+    renderer.config.enable_csm = false
+    renderer.config.enable_dof = false
+    let tc0 = fletch_mac.MacSys.now_ns()
+    for fi in 0..30u32 {
+        let cx = 4.35f32 + fi.to_f32() * 0.5f32
+        renderer.render_frame(mut bank, cx, 64.0 + fi.to_f64() * 24.0, 220.0, 4.0f32 + fi.to_f32() / 60.0f32, 0.0f32)
+        fletch_mac.Offscreen.present()
+    }
+    let tc1 = fletch_mac.MacSys.now_ns()
+    let no_dof_csm_ms = ((tc1 - tc0).to_f64() / 30.0) / 1000000.0
+    renderer.config.enable_csm = saved_csm
+    renderer.config.enable_dof = saved_dof
+
     audio.unload()
     renderer.unload()
     bank.unload()
 
-    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
+    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} fps=${fps} skin_ms=${skin_ms} no_dof_ms=${no_dof_ms} no_dof_csm_ms=${no_dof_csm_ms} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
 }
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
