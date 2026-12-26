@@ -64,7 +64,7 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         sun_intensity: 2.55f32,
         hemi_sky: fletch.Rgba.rgb(124u8, 190u8, 246u8),
         hemi_ground: fletch.Rgba.rgb(148u8, 96u8, 52u8),
-        hemi_intensity: 0.11f32,
+        hemi_intensity: 0.15f32,
         rim_color: fletch.Rgba.rgb(198u8, 230u8, 255u8),
         rim_intensity: 0.16f32,
         warm_rim_color: fletch.Rgba.rgb(255u8, 224u8, 152u8),
@@ -188,8 +188,9 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let spec = pow(max(dot(n, h), 0.0), 48.0) * (0.30 + fresnel * 0.55);
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.10 * is_front;
   let fall_streak = smoothstep(0.68, 0.95, 0.5 + 0.5 * sin(wpos.x * 7.5 + sin(wpos.y * 2.2 + t * 1.6) * 0.4)) * is_front;
-  let lip_foam = smoothstep(0.76, 0.98, uv.y) * 0.58 * is_front;
-  let foam = clamp(fall_streak * params.foam_strength * 0.55 + lip_foam + edge_foam, 0.0, 0.72);
+  let lip_foam = smoothstep(0.70, 0.96, uv.y) * 0.72 * is_front;
+  let top_foam = smoothstep(0.55, 0.92, ripple) * (1.0 - is_front) * 0.22;
+  let foam = clamp(fall_streak * params.foam_strength * 0.55 + lip_foam + top_foam + edge_foam, 0.0, 0.80);
   let lit = casc_tint * (u3d.light_color.w + max(dot(n, l), 0.0) * (0.32 + 0.68 * sh) * 0.78) + u3d.light_color.xyz * spec * sh * 0.55 + vec3f(0.84, 0.95, 1.0) * foam;
   return vec4f(apply_fog(lit, wpos), 0.92);
 }

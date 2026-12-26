@@ -519,7 +519,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fletch.RenderTextureId.NONE
     }
     let bloom = if config.enable_hdr_postfx && config.enable_bloom {
-        fletch.DualKawaseBloomChain.create(config.width, config.height, 3u32)
+        fletch.DualKawaseBloomChain.create(config.width, config.height, 2u32)
     } else {
         fletch.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
@@ -581,7 +581,7 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool) -> fle
 
 priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch.Skybox3D {
     let ibl_sky_srgb = fletch.Rgba.rgb(90u8, 140u8, 200u8)
-    let ibl_earth_srgb = fletch.Rgba.rgb(48u8, 36u8, 22u8)
+    let ibl_earth_srgb = fletch.Rgba.rgb(88u8, 76u8, 44u8)
     let zen = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
     let hor = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
     let gnd = if linearize { rgba_srgb_to_linear_rgba(ibl_earth_srgb) } else { ibl_earth_srgb }
@@ -590,7 +590,7 @@ priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch
         horizon: hor,
         ground: gnd,
         sun_dir: pal.sun_dir,
-        ibl_strength: 0.03f32,
+        ibl_strength: 0.045f32,
         sun_glow: 0.0f32,
     }
 }
@@ -655,7 +655,7 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
         let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
         if bx >= lo && bx <= hi {
             let sc: f32 = if bp.is_medium { 1.18f32 } else { 0.96f32 }
-            let tint = if bp.is_medium { fletch.Rgba.rgb(220u8, 178u8, 128u8) } else { fletch.WHITE }
+            let tint = if bp.is_medium { fletch.Rgba.rgb(255u8, 212u8, 72u8) } else { fletch.Rgba.rgb(98u8, 224u8, 92u8) }
             insts.push(fletch.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.08f32, FLOOR_Z_CENTER + 0.06f32)),
                 tint,
@@ -976,12 +976,12 @@ priv fn draw_opaque_scene_contents(
     let grass_tex = bank.find_texture("grass_turf_albedo")
     let grass_nrm = bank.find_texture("grass_turf_normal")
     fletch.set_material_3d(fletch.Material3D {
-        albedo: fletch.WHITE,
+        albedo: fletch.Rgba.rgb(255u8, 255u8, 224u8),
         metallic: 0.0f32,
         roughness: 0.82f32,
         specular: 0.14f32,
-        emissive: fletch.BLACK,
-        emissive_strength: 0.0f32,
+        emissive: fletch.Rgba.rgb(42u8, 86u8, 18u8),
+        emissive_strength: 0.14f32,
     })
     fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
         normal_map: grass_nrm,
@@ -991,7 +991,7 @@ priv fn draw_opaque_scene_contents(
         occlusion_strength: 1.0f32,
         use_mr_ao: false,
     })
-    fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(199u8, 245u8, 82u8), 0.28f32, 0.45f32))
+    fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(199u8, 245u8, 82u8), 0.42f32, 0.55f32))
     fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
 
     // Sculpted stratified clay cliffs
@@ -1078,7 +1078,7 @@ pub fn DioramaRenderer.render_frame(
             r.config.shadow_map_size,
             0.0025f32,
             0.52f32,
-            1.6f32,
+            0.0f32,
         )
         let lo = cam_x - 15.0f32
         let hi = cam_x + 15.0f32
