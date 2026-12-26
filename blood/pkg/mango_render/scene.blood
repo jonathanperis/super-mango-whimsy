@@ -1061,7 +1061,6 @@ pub fn DioramaRenderer.render_frame(
 
     let mx3 = mango_core.wx(mango_x_px)
     let my3 = mango_core.wy(mango_y_px + 32.0)
-    r.interaction.step_decay(1.0 / 60.0)
     r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), 0.0, 0.0, 0.0, 1.0 / 60.0)
     let moved_far = std.f64.abs(mx3 - r.last_interaction_x) > 0.05
     if !r.interaction_tex.is_none() && (r.frame_count == 0u64 || (moved_far && (r.frame_count % 4u64 == 0u64))) {
