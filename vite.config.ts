@@ -7,7 +7,7 @@ function googleAnalyticsPlugin(rawId: string): Plugin {
     name: 'super-mango-ga4',
     transformIndexHtml(html) {
       const trimmed = rawId.trim();
-      if (!GA_ID_PATTERN.test(trimmed)) return html;
+      if (!GA_ID_PATTERN.test(trimmed) || /^G-X+$/i.test(trimmed)) return html;
       const gaId = trimmed.toUpperCase();
       const styleSnippet = `    <style>
       .analytics-consent {
@@ -109,11 +109,14 @@ function googleAnalyticsPlugin(rawId: string): Plugin {
         const banner = document.getElementById('analytics-consent');
         const apply = (choice) => {
           if (choice === 'granted') {
+            window.gtag = gtag;
             gtag('consent', 'update', { analytics_storage: 'granted' });
             load();
-          } else if (loaded) {
-            gtag('consent', 'update', { analytics_storage: 'denied' });
-            delete window.gtag;
+          } else {
+            if (loaded) {
+              gtag('consent', 'update', { analytics_storage: 'denied' });
+              delete window.gtag;
+            }
             clearCookies();
           }
         };
