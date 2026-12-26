@@ -422,11 +422,11 @@ pub fn build_stage_terrain_gpu(
     let cliff_acc = empty_mesh()
     let water_acc = build_valley_river_mesh(world_w3d)
 
-    // Floor spans split by floor_gaps (ignoring 0 sentinel)
+    // Floor spans split by floor_gaps (treat x=0 as a real opening waterfall gap)
     let gap_xs: Vec<f32> = []
     for i in 0..floor_gaps_px.len() {
         let gx = floor_gaps_px[i]
-        if gx > 1.0f32 {
+        if gx >= -1.0f32 {
             gap_xs.push(gx)
         }
     }
@@ -464,6 +464,10 @@ pub fn build_stage_terrain_gpu(
         append_mesh(mut cliff_acc, cliff)
     }
 
+    let backdrop_groups: Vec<PropInstanceGroup> = []
+    let foliage_groups: Vec<PropInstanceGroup> = []
+    let foreground_groups: Vec<PropInstanceGroup> = []
+
     // Elevated terraces and recessed climbable pillars
     for pi in 0..platforms.len() {
         let p = platforms[pi]
@@ -477,11 +481,14 @@ pub fn build_stage_terrain_gpu(
         let cliff = build_sculpted_cliff(x0, x1, top_y, floor_top_y - 0.12f32, zc, sz, 300i32 + pi.to_i32() * 23i32)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
+        // Lush vine climbing down the left recessed mid-valley pillar (Stage 1-1 parity)
+        if p.is_pillar && pi == 1u64 {
+            let vx = x0 + 0.14f32
+            let vz = zc + PILLAR_SCALE_Z * 0.80f32
+            add_prop(mut foliage_groups, "vine_segment", compose_trs(vx, floor_top_y + 0.12f32, vz, 0.08f32, 0.72f32, 0.78f32, 0.72f32), fletch.WHITE)
+            add_prop(mut foliage_groups, "vine_segment", compose_trs(vx + 0.04f32, floor_top_y + 0.78f32, vz, -0.06f32, 0.68f32, 0.76f32, 0.68f32), fletch.WHITE)
+        }
     }
-
-    let backdrop_groups: Vec<PropInstanceGroup> = []
-    let foliage_groups: Vec<PropInstanceGroup> = []
-    let foreground_groups: Vec<PropInstanceGroup> = []
 
     // 1. Snow-capped Alpine Peaks (matching worldBuilder.ts:7750-7820)
     let cur_x: f32 = -4.2f32
@@ -519,7 +526,7 @@ pub fn build_stage_terrain_gpu(
         let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
         let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
         let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
-        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), fletch.WHITE)
+        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), fletch.Rgba.rgb(218u8, 245u8, 204u8))
 
         let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
         for ci in 0..2i32 {
@@ -560,9 +567,11 @@ pub fn build_stage_terrain_gpu(
         idx_c = idx_c + 1i32
     }
 
-    // 5. Foreground flora, fences, pebbles, and spawn signpost
-    add_prop(mut foreground_groups, "signpost", compose_trs(2.2f32, floor_top_y, -0.46f32, 0.18f32, 0.95f32, 0.95f32, 0.95f32), fletch.WHITE)
-    add_prop(mut foreground_groups, "wooden_fence", compose_trs(1.1f32, floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    // 5. Foreground flora, fences, pebbles, and spawn signpost (matching worldBuilder.ts:4952,4961)
+    add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(54.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
     let x_d: f32 = 0.8f32
     let idx_d: i32 = 0i32
     while x_d < world_w3d - 0.8f32 {
