@@ -1221,8 +1221,10 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Hazards & Climbables (axes, circular saws, spikes, flames, ladders, ropes, birds, jumping spiders, faster fish)
+    // Hazards & Climbables (axes + mounting arch, circular saws, spikes, flames, ladders, ropes, birds, jumping spiders, faster fish)
     if r.stage.axe_traps.len() > 0u64 {
+        let arch_opt = bank.find_model_idx("stone_arch")
+        let arch_insts: Vec<fletch.Instance3D> = []
         if bank.find_model_idx("axe_trap") is .Some(axid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.axe_traps.len() {
@@ -1233,8 +1235,10 @@ priv fn draw_stage_entities(
                     let ang = if ax.is_spin { time_sec * 2.1f32 } else { std.f32.sin(time_sec * 2.2f32 + i.to_f32() * 1.1f32) * 0.92f32 }
                     let q = math.Quat.from_axis_angle(math.Vec3.Z, ang)
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32)), fletch.WHITE))
+                    arch_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
                 }
             }
+            if arch_opt is .Some(aid) && arch_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[aid], arch_insts) }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[axid], insts) }
         }
     }
@@ -1304,7 +1308,7 @@ priv fn draw_stage_entities(
                 let x = mango_core.wx(r.stage.fire_flames[i].to_f64()).to_f32()
                 if x >= lo && x <= hi {
                     let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 1.4f32
-                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(255u8, 174u8, 64u8)))
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(255u8, 96u8, 12u8)))
                 }
             }
             for i in 0..r.stage.blue_flames.len() {
