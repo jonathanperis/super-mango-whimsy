@@ -954,6 +954,18 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
     insts
 }
 
+priv fn reset_procedural_material_state() needs { fletch.Draw3D } {
+    fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
+        normal_map: fletch.TextureId.NONE,
+        metallic_roughness_map: fletch.TextureId.NONE,
+        emissive_map: fletch.TextureId.NONE,
+        normal_scale: 1.0f32,
+        occlusion_strength: 1.0f32,
+        use_mr_ao: false,
+    })
+    fletch.set_material_ext_3d(fletch.Material3DExt.default())
+}
+
 priv fn draw_stage_entities(
     r: view DioramaRenderer,
     bank: view AssetBank,
@@ -1074,6 +1086,7 @@ priv fn draw_stage_entities(
                     emissive: fletch.Rgba.rgb(255u8, 212u8, 72u8),
                     emissive_strength: 0.90f32,
                 })
+                reset_procedural_material_state()
                 let hq = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 0.45f32)
                 fletch.draw_mesh_gpu(r.kit.goal_halo_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), hq, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.02f32)), fletch.TextureId.NONE, fletch.WHITE)
             }
@@ -1353,6 +1366,7 @@ priv fn draw_stage_entities(
             emissive: fletch.Rgba.rgb(255u8, 168u8, 48u8),
             emissive_strength: 0.95f32,
         })
+        reset_procedural_material_state()
         for i in 0..r.stage.fire_flames.len() {
             let x = mango_core.wx(r.stage.fire_flames[i].to_f64()).to_f32()
             if x >= lo && x <= hi {
@@ -1581,15 +1595,7 @@ priv fn draw_opaque_scene_contents(
             emissive: fletch.BLACK,
             emissive_strength: 0.0f32,
         })
-        fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
-            normal_map: fletch.TextureId.NONE,
-            metallic_roughness_map: fletch.TextureId.NONE,
-            emissive_map: fletch.TextureId.NONE,
-            normal_scale: 1.0f32,
-            occlusion_strength: 1.0f32,
-            use_mr_ao: false,
-        })
-        fletch.set_material_ext_3d(fletch.Material3DExt.default())
+        reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
     }
     if !r.kit.emissive_gpu.is_none() {
@@ -1608,6 +1614,7 @@ priv fn draw_opaque_scene_contents(
             emissive: rgba_srgb_to_linear_rgba(em_tint),
             emissive_strength: 0.22f32,
         })
+        reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.kit.emissive_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
     }
     if !r.kit.ambient_motes_gpu.is_none() {
@@ -1624,6 +1631,7 @@ priv fn draw_opaque_scene_contents(
             emissive: rgba_srgb_to_linear_rgba(m_tint),
             emissive_strength: 0.36f32,
         })
+        reset_procedural_material_state()
         let mote_y = std.f32.sin(time_sec * 1.2f32) * 0.18f32
         fletch.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch.TextureId.NONE, fletch.WHITE)
     }
@@ -1746,6 +1754,7 @@ pub fn DioramaRenderer.render_frame(
             }
             fletch.begin_shader_mode_3d(r.shaders.water, time_sec)
         }
+        reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
         if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
         fletch.end_render_state_3d()
@@ -1779,6 +1788,7 @@ pub fn DioramaRenderer.render_frame(
         }
         fletch.begin_shader_mode_3d(r.shaders.water, time_sec)
     }
+    reset_procedural_material_state()
     fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
     if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
     fletch.end_render_state_3d()
