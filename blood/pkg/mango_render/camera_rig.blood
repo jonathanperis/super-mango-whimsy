@@ -1,0 +1,97 @@
+namespace mango_render
+
+/// Camera framing constants matching `src/core/cameraRig.ts` & `world1_render_parity_spec.json`.
+pub const DESKTOP_FOV: f32 = 28.0f32
+pub const BASE_CAM_OFFSET_Y: f32 = 3.20f32
+pub const BASE_CAM_OFFSET_Z: f32 = 13.0f32
+pub const BASE_TARGET_Y: f32 = 2.40f32
+pub const LIVE_CAM_YAW_DEG: f32 = 3.0f32
+pub const CONCEPT_CAM_YAW_DEG: f32 = 4.5f32
+pub const CAMERA_NEAR: f32 = 0.1f32
+pub const CAMERA_FAR: f32 = 180.0f32
+pub const DEFAULT_ACTOR_FOCUS_Z: f32 = 0.52f32
+
+/// Exact diorama camera pose matching `CameraRig.applyPose(tx, BASE_TARGET_Y, BASE_CAM_OFFSET_Y, BASE_CAM_OFFSET_Z, LIVE_CAM_YAW_DEG)`.
+@derive(Copy, Eq)
+pub struct CameraRig3D {
+    pub cam_x: f32
+    pub target_y: f32
+    pub offset_y: f32
+    pub offset_z: f32
+    pub yaw_deg: f32
+    pub fovy: f32
+    pub lookahead_x: f32
+    pub shake_amp: f32
+}
+
+pub fn CameraRig3D.default_stage() -> CameraRig3D {
+    CameraRig3D {
+        cam_x: 4.35f32,
+        target_y: BASE_TARGET_Y,
+        offset_y: BASE_CAM_OFFSET_Y,
+        offset_z: BASE_CAM_OFFSET_Z,
+        yaw_deg: LIVE_CAM_YAW_DEG,
+        fovy: DESKTOP_FOV,
+        lookahead_x: 0.0f32,
+        shake_amp: 0.0f32,
+    }
+}
+
+pub fn CameraRig3D.pose_at_x(cam_x: f32) -> fletch.Camera3D {
+    let yaw_rad = LIVE_CAM_YAW_DEG * fletch.DEG_TO_RAD
+    let pos_x = cam_x + std.f32.sin(yaw_rad) * BASE_CAM_OFFSET_Z
+    let pos_y = BASE_TARGET_Y + BASE_CAM_OFFSET_Y
+    let pos_z = std.f32.cos(yaw_rad) * BASE_CAM_OFFSET_Z
+    fletch.Camera3D {
+        position: math.Vec3.new(pos_x, pos_y, pos_z),
+        target: math.Vec3.new(cam_x, BASE_TARGET_Y, 0.0f32),
+        up: math.Vec3.Y,
+        fovy: DESKTOP_FOV,
+        projection: .Perspective,
+        z_near: CAMERA_NEAR,
+        z_far: CAMERA_FAR,
+    }
+}
+
+pub fn CameraRig3D.to_camera(rig: CameraRig3D) -> fletch.Camera3D {
+    let yaw_rad = rig.yaw_deg * fletch.DEG_TO_RAD
+    let tx = rig.cam_x
+    let pos_x = tx + std.f32.sin(yaw_rad) * rig.offset_z
+    let pos_y = rig.target_y + rig.offset_y
+    let pos_z = std.f32.cos(yaw_rad) * rig.offset_z
+    fletch.Camera3D {
+        position: math.Vec3.new(pos_x, pos_y, pos_z),
+        target: math.Vec3.new(tx, rig.target_y, 0.0f32),
+        up: math.Vec3.Y,
+        fovy: rig.fovy,
+        projection: .Perspective,
+        z_near: CAMERA_NEAR,
+        z_far: CAMERA_FAR,
+    }
+}
+
+/// Smoothly follows Mango horizontally while clamping within `[half_span, world_w3d - half_span]`.
+pub fn CameraRig3D.step(
+    mut rig: CameraRig3D,
+    dt: f32,
+    player_x3: f32,
+    player_vx_px: f32,
+    world_w3d: f32,
+) {
+    let clamped_dt = std.f32.clamp(dt, 0.0f32, 0.05f32)
+    let desired_look = std.f32.clamp(player_vx_px * 0.0045f32, -1.2f32, 1.2f32)
+    let look_alpha = 1.0f32 - std.f32.exp(-4.0f32 * clamped_dt)
+    rig.lookahead_x = rig.lookahead_x + (desired_look - rig.lookahead_x) * look_alpha
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    let min_x = half_span
+    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    let desired_x = std.f32.clamp(player_x3 + rig.lookahead_x, min_x, max_x)
+    let follow_alpha = 1.0f32 - std.f32.exp(-6.5f32 * clamped_dt)
+    rig.cam_x = rig.cam_x + (desired_x - rig.cam_x) * follow_alpha
+    rig.shake_amp = std.f32.max(0.0f32, rig.shake_amp - clamped_dt * 3.5f32)
+}
+
+/// Stage 1-1 parity pose IDs matching `tests/fixtures/blood-parity/world1_render_parity_spec.json`.
+pub fn stage_1_1_spawn_cam_x() -> f32 { 4.35f32 }
+pub fn stage_1_1_mid_valley_cam_x() -> f32 { 12.2f32 }
+pub fn stage_1_1_goal_cam_x() -> f32 { 36.6f32 }

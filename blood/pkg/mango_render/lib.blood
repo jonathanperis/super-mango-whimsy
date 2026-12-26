@@ -16,3 +16,32 @@ pub fn render_clear_preview(vp: RenderViewport, bg: fletch.Rgba) -> fletch.Rgba 
         fletch.Headless.get_pixel(w / 2u32, h / 2u32)
     }
 }
+
+/// Pure helper rendering one `Stage 1-1` frame on `Headless.Software` with procedural fallbacks.
+pub fn render_stage_1_1_software(width: u32, height: u32, cam_x: f32, mango_x_px: f64, mango_y_px: f64) -> image.Image {
+    let w = if width > 0u32 { width } else { 160u32 }
+    let h = if height > 0u32 { height } else { 90u32 }
+    provide { fletch.Headless.Software(w, h) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let stage = builtin_stage_1_1_visual()
+        let cfg = RenderPipelineConfig {
+            width: w,
+            height: h,
+            msaa_samples: 1u32,
+            shadow_map_size: 256u32,
+            enable_csm: false,
+            enable_hdr_postfx: false,
+            enable_god_rays: false,
+            enable_dof: false,
+            enable_bloom: false,
+            enable_cas: false,
+        }
+        let renderer = DioramaRenderer.create(cfg, move stage)
+        renderer.render_frame(mut bank, cam_x, mango_x_px, mango_y_px, 0.5f32, 0.0f32)
+        let img = fletch.Headless.snapshot_image()
+        renderer.unload()
+        bank.unload()
+        img
+    }
+}

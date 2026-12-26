@@ -6,3 +6,71 @@ test "M0 mango_render clear preview matches background RGBA" {
     let got = render_clear_preview(vp, bg)
     assert got == bg
 }
+
+test "M2 all 4 SMW Shader3D WGSL shaders emit all 5 GPU targets (20/20)" {
+    let rep = verify_all_shaders_5_targets()
+    assert rep.shaders_parsed == 4u32
+    assert rep.targets_emitted == 20u32
+    assert rep.all_ok
+}
+
+test "M2 CameraRig3D Stage 1-1 poses match world1_render_parity_spec.json" {
+    let spawn = CameraRig3D.pose_at_x(stage_1_1_spawn_cam_x())
+    assert std.f32.abs(spawn.fovy - 28.0f32) < 0.001f32
+    assert std.f32.abs(spawn.position.y - 5.60f32) < 0.001f32
+    assert std.f32.abs(spawn.target.y - 2.40f32) < 0.001f32
+    assert std.f32.abs(spawn.target.x - 4.35f32) < 0.001f32
+    assert spawn.position.z > 12.95f32 && spawn.position.z < 13.01f32
+
+    let mid = CameraRig3D.pose_at_x(stage_1_1_mid_valley_cam_x())
+    assert std.f32.abs(mid.target.x - 12.2f32) < 0.001f32
+
+    let goal = CameraRig3D.pose_at_x(stage_1_1_goal_cam_x())
+    assert std.f32.abs(goal.target.x - 36.6f32) < 0.001f32
+}
+
+test "M2 Headless.Software renders Stage 1-1 poses deterministically" {
+    let spawn_a = render_stage_1_1_software(160u32, 90u32, stage_1_1_spawn_cam_x(), 64.0, 220.0)
+    let spawn_b = render_stage_1_1_software(160u32, 90u32, stage_1_1_spawn_cam_x(), 64.0, 220.0)
+    let rep = image.diff(spawn_a, spawn_b, image.DiffOptions.within(0u8))?
+    assert rep.passed()
+    assert rep.mismatched == 0u64
+
+    // Sky top pixel should be predominantly blue-alpine
+    let sky_px = fletch.image_get_pixel(spawn_a, 80u32, 6u32)
+    assert sky_px.b > sky_px.r
+
+    // Mid-valley & goal frames render non-empty distinct scenes
+    let mid_img = render_stage_1_1_software(160u32, 90u32, stage_1_1_mid_valley_cam_x(), 416.0, 220.0)
+    let goal_img = render_stage_1_1_software(160u32, 90u32, stage_1_1_goal_cam_x(), 1648.0, 188.0)
+    let diff_sm = image.diff(spawn_a, mid_img, image.DiffOptions.within(2u8))?
+    assert diff_sm.mismatched > 100u64
+    let diff_sg = image.diff(spawn_a, goal_img, image.DiffOptions.within(2u8))?
+    assert diff_sg.mismatched > 100u64
+}
+
+test "M2 WorldInteractionField texture and 12-slot ExtraLights3D mapping" {
+    let stage = builtin_stage_1_1_visual()
+    let mgr = mango_core.LocalLightManager.new()
+    populate_stage_local_lights(stage, mut mgr)
+    let (_extra, cnt) = build_extra_lights_for_focus(mgr, 12.2)
+    assert cnt > 0u64 && cnt <= 12u64
+
+    let field = mango_core.WorldInteractionField.new()
+    field.stamp_player(4.0, 0.2, 0.08, 1.0, 0.0, 0.0, 1.0 / 60.0)
+    let img = interaction_field_to_image(field)
+    assert img.w == 128u32 && img.h == 64u32
+    assert img.pixels.len() == 128u64 * 64u64 * 4u64
+}
+
+test "M2 WorldAudioState ducking, Wonder 1.12x pitch, and rumble specs" {
+    provide { fletch.Headless.Audio(48000u32) } {
+        let st = WorldAudioState.load_and_start_world1([], [], [], [])
+        st.apply_mix(0.85, true)
+        assert st.wonder_active
+        assert std.f32.abs(st.current_pitch - 1.12f32) < 0.001f32
+        st.unload()
+    }
+    let burst = rumble_spec_for(.WonderBurst)
+    assert burst.left_motor > 0.5f32 && burst.right_motor > 0.5f32 && burst.duration_sec > 0.2f32
+}

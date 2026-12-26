@@ -1,0 +1,215 @@
+namespace mango_render
+
+@derive(Copy, Eq, Show)
+pub enum RumbleEvent {
+    Jump
+    Land
+    Coin
+    Bounce
+    Stomp
+    WonderBurst
+    Hurt
+}
+
+@derive(Copy)
+pub struct RumbleSpec {
+    pub left_motor: f32
+    pub right_motor: f32
+    pub duration_sec: f32
+}
+
+pub fn rumble_spec_for(ev: RumbleEvent) -> RumbleSpec {
+    match ev {
+        .Jump => RumbleSpec { left_motor: 0.14f32, right_motor: 0.22f32, duration_sec: 0.06f32 },
+        .Land => RumbleSpec { left_motor: 0.24f32, right_motor: 0.12f32, duration_sec: 0.07f32 },
+        .Coin => RumbleSpec { left_motor: 0.08f32, right_motor: 0.26f32, duration_sec: 0.05f32 },
+        .Bounce => RumbleSpec { left_motor: 0.45f32, right_motor: 0.52f32, duration_sec: 0.14f32 },
+        .Stomp => RumbleSpec { left_motor: 0.58f32, right_motor: 0.36f32, duration_sec: 0.12f32 },
+        .WonderBurst => RumbleSpec { left_motor: 0.72f32, right_motor: 0.85f32, duration_sec: 0.28f32 },
+        .Hurt => RumbleSpec { left_motor: 0.90f32, right_motor: 0.76f32, duration_sec: 0.24f32 },
+    }
+}
+
+pub fn trigger_rumble(pad: u32, ev: RumbleEvent) -> bool needs { fletch.Input } {
+    let sp = rumble_spec_for(ev)
+    fletch.set_gamepad_vibration(pad, sp.left_motor, sp.right_motor, sp.duration_sec)
+}
+
+/// Phase-locked streaming 3-stem BGM + ambience + Wonder pitch & ducking controller.
+pub struct WorldAudioState {
+    pub bass_id: fletch.MusicId
+    pub flute_id: fletch.MusicId
+    pub perc_id: fletch.MusicId
+    pub ambience_id: fletch.MusicId
+    pub sfx_coin_id: fletch.SoundId
+    pub synced_count: u32
+    pub wonder_active: bool
+    pub current_pitch: f32
+    pub current_intensity: f32
+    pub load_failures: u32
+}
+
+pub fn WorldAudioState.empty() -> WorldAudioState {
+    WorldAudioState {
+        bass_id: fletch.MusicId.NONE,
+        flute_id: fletch.MusicId.NONE,
+        perc_id: fletch.MusicId.NONE,
+        ambience_id: fletch.MusicId.NONE,
+        sfx_coin_id: fletch.SoundId.NONE,
+        synced_count: 0u32,
+        wonder_active: false,
+        current_pitch: 1.0f32,
+        current_intensity: 0.35f32,
+        load_failures: 0u32,
+    }
+}
+
+priv fn load_music_safe(bytes: [u8]) -> (fletch.MusicId, bool) needs { fletch.Audio } {
+    if bytes.len() == 0u64 { return (fletch.MusicId.NONE, false) }
+    try {
+        (fletch.load_music_mp3(bytes)?, false)
+    } catch {
+        fletch.AudioError.InvalidMp3 => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidMusic => (fletch.MusicId.NONE, true),
+        fletch.AudioError.UnsupportedFormat => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidWav => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidQoa => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidFlac => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidOgg => (fletch.MusicId.NONE, true),
+        fletch.AudioError.InvalidSound => (fletch.MusicId.NONE, true),
+    }
+}
+
+/// Loads the 3 World 1 MP3 BGM stems + ambience and starts the 3 stems phase-locked via `play_music_sync`.
+pub fn WorldAudioState.load_and_start_world1(
+    bass_mp3: [u8],
+    flute_mp3: [u8],
+    perc_mp3: [u8],
+    ambience_mp3: [u8],
+) -> WorldAudioState needs { fletch.Audio } {
+    let (bass_id, b_err) = load_music_safe(bass_mp3)
+    let (flute_id, f_err) = load_music_safe(flute_mp3)
+    let (perc_id, p_err) = load_music_safe(perc_mp3)
+    let (ambience_id, a_err) = load_music_safe(ambience_mp3)
+    let load_failures: u32 =
+        (if b_err { 1u32 } else { 0u32 }) +
+        (if f_err { 1u32 } else { 0u32 }) +
+        (if p_err { 1u32 } else { 0u32 }) +
+        (if a_err { 1u32 } else { 0u32 })
+
+    fletch.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
+    fletch.set_bus_volume(.Music, 0.72f32)
+    fletch.set_bus_volume(.Ambience, 0.34f32)
+
+    let ids: Vec<fletch.MusicId> = []
+    if !bass_id.is_none() {
+        fletch.set_music_bus(bass_id, .Music)
+        fletch.set_music_looping(bass_id, true)
+        ids.push(bass_id)
+    }
+    if !flute_id.is_none() {
+        fletch.set_music_bus(flute_id, .Music)
+        fletch.set_music_looping(flute_id, true)
+        ids.push(flute_id)
+    }
+    if !perc_id.is_none() {
+        fletch.set_music_bus(perc_id, .Music)
+        fletch.set_music_looping(perc_id, true)
+        ids.push(perc_id)
+    }
+
+    let synced: u32 = if ids.len() > 0u64 {
+        fletch.play_music_sync(ids)
+    } else { 0u32 }
+
+    if !ambience_id.is_none() {
+        fletch.set_music_bus(ambience_id, .Ambience)
+        fletch.set_music_looping(ambience_id, true)
+        fletch.set_music_volume(ambience_id, 0.36f32)
+        fletch.play_music(ambience_id)
+    }
+
+    let st = WorldAudioState {
+        bass_id,
+        flute_id,
+        perc_id,
+        ambience_id,
+        sfx_coin_id: fletch.SoundId.NONE,
+        synced_count: synced,
+        wonder_active: false,
+        current_pitch: 1.0f32,
+        current_intensity: 0.35f32,
+        load_failures,
+    }
+    st.apply_mix(0.35f64, false)
+    st
+}
+
+pub fn WorldAudioState.apply_mix(mut st: WorldAudioState, intensity: f64, wonder_mode: bool) needs { fletch.Audio } {
+    let curve = mango_core.eval_world1_intensity_curve(intensity, wonder_mode)
+    let pitch = curve.playback_rate.to_f32()
+    st.wonder_active = wonder_mode
+    st.current_pitch = pitch
+    st.current_intensity = curve.intensity.to_f32()
+    if !st.bass_id.is_none() {
+        fletch.set_music_volume(st.bass_id, curve.bgm_rhythm_bass.to_f32())
+        fletch.set_music_pitch(st.bass_id, pitch)
+    }
+    if !st.flute_id.is_none() {
+        fletch.set_music_volume(st.flute_id, curve.bgm_melody_flute.to_f32())
+        fletch.set_music_pitch(st.flute_id, pitch)
+    }
+    if !st.perc_id.is_none() {
+        fletch.set_music_volume(st.perc_id, curve.bgm_sparkle_perc.to_f32())
+        fletch.set_music_pitch(st.perc_id, pitch)
+    }
+}
+
+pub fn WorldAudioState.update_streams(st: view WorldAudioState, cam_pos: math.Vec3) needs { fletch.Audio } {
+    fletch.set_listener_3d(fletch.AudioListener3D {
+        position: cam_pos,
+        forward: math.Vec3.NEG_Z,
+        up: math.Vec3.Y,
+        velocity: math.Vec3.ZERO,
+        speed_of_sound: 343.0f32,
+    })
+    if !st.bass_id.is_none() { fletch.update_music_stream(st.bass_id) }
+    if !st.flute_id.is_none() { fletch.update_music_stream(st.flute_id) }
+    if !st.perc_id.is_none() { fletch.update_music_stream(st.perc_id) }
+    if !st.ambience_id.is_none() { fletch.update_music_stream(st.ambience_id) }
+}
+
+pub fn WorldAudioState.play_sfx_at(st: view WorldAudioState, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
+    if st.sfx_coin_id.is_none() { return -1 }
+    fletch.play_sound_3d_on_bus(
+        st.sfx_coin_id,
+        .Sfx,
+        fletch.AudioSource3D.at(pos),
+        volume,
+        false,
+    )
+}
+
+pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch.Audio } {
+    if !st.bass_id.is_none() {
+        let _ = fletch.unload_music(st.bass_id)
+        st.bass_id = fletch.MusicId.NONE
+    }
+    if !st.flute_id.is_none() {
+        let _ = fletch.unload_music(st.flute_id)
+        st.flute_id = fletch.MusicId.NONE
+    }
+    if !st.perc_id.is_none() {
+        let _ = fletch.unload_music(st.perc_id)
+        st.perc_id = fletch.MusicId.NONE
+    }
+    if !st.ambience_id.is_none() {
+        let _ = fletch.unload_music(st.ambience_id)
+        st.ambience_id = fletch.MusicId.NONE
+    }
+    if !st.sfx_coin_id.is_none() {
+        let _ = fletch.unload_sound(st.sfx_coin_id)
+        st.sfx_coin_id = fletch.SoundId.NONE
+    }
+    st.synced_count = 0u32
+}
