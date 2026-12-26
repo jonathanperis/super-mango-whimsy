@@ -142,4 +142,4 @@ scripts/
 
 ## License
 
-Project source code (`src/`, `scripts/`, `tests/`): MIT — see [LICENSE](LICENSE). Creative assets (CC BY 4.0, with AI-generation provenance) and third-party components (`three`, Fredoka under SIL OFL 1.1): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Project source code and creative assets: All Rights Reserved (source-available for viewing and reference only) — see [LICENSE](LICENSE). Third-party components (`three`, `steamworks.js`, Fredoka under SIL OFL 1.1) and provenance notes: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
