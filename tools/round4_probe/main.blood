@@ -1389,7 +1389,7 @@ pub fn probe_meshopt_glb_deep_sanity() -> DeepGlbReport needs { std.sys.Fs } fai
 // ---------------------------------------------------------------------------
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio } {
-    out_line("=== Round 5 Real-Asset Probe (Fletch b8516ec / v0.1.0-beta.3) ===")
+    out_line("=== Round 5 Real-Asset Probe (Fletch c161585 / v0.1.0-beta.4) ===")
 
     try {
         let c = probe_smw_codecs()?

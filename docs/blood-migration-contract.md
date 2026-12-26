@@ -1,9 +1,9 @@
 # Blood / Fletch Migration Contract & Steam Flat-C ABI Spec
 
-- **Status:** Round 5 Verified — Phase 1 (`mango_core`) & Phase 2 (`mango_render`) UNBLOCKED; Web cutover pending `R5-01`/`R5-02`
-- **Baseline:** `super-mango-whimsy` `main` (post-`5a8be5d`) against Fletch `v0.1.0-beta.3` (`b8516ec`)
+- **Status:** Round 6 Verified — Fletch `v0.1.0-beta.4` (`c161585`) pinned; Linux Clang 18 build, `R5-01`, and `R5-02` CLOSED
+- **Baseline:** `super-mango-whimsy` `main` (post-`f3d7e69`) against Fletch `v0.1.0-beta.4` (`c1615857cb235f86cd21f55d62fcc580ea926ea5`)
 - **Companion Docs:** [fletch-blood-rewrite-spike.md](./fletch-blood-rewrite-spike.md) · [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md)
-- **Read-Only External Trees:** Fletch `v0.1.0-beta.3` (`b8516ec`) Round 5 audit is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
+- **Read-Only External Trees:** Fletch `v0.1.0-beta.4` (`c161585`) Round 6 verification is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
 
 ---
 
@@ -118,19 +118,14 @@ blood run
 [P9 glb+]   mango_parts=2 bounds_ok=true ext=[1.3436689,2.0] norm_err=1.1920929e-7 morph_max=7 morph_sum=14 skins=1 joints=10 clips=13 samples=39 nf_mats=0 nf_verts=0 | axe_parts=3 bounds_ok=true ext=[0.20006277,1.368] norm_err=1.1920929e-7 nf_verts=0
 ```
 
-### 4.2 Round 5 New Findings (`v0.1.0-beta.3` / `b8516ec`)
+### 4.2 Round 5 -> Round 6 Resolution (`v0.1.0-beta.4` / `c161585`)
 
-- **`R5-01` (P1 — Web Cutover Blocker):** `pkg/fletch_web/web/bridge.mjs:6179-6192` copies raw W3C Standard Gamepad `gp.buttons[0..15].pressed` and `gp.axes[0..5]` straight into `WebInputPacketEx`, and `pkg/fletch_web/web_host.blood:133-141` decodes them 1:1 into `fletch.GamepadButton` / `fletch.GamepadAxis` (`core.blood:577-607`). Verified via read-only Node repro against `attachWebInputListeners`:
-  - W3C `LT(6)` -> Fletch `Select(6)` (`1`), W3C `RT(7)` -> Fletch `Start(7)` (`1`), W3C `Select(8)` -> Fletch `Guide(8)` (`1`), W3C `Start(9)` -> Fletch `LeftThumb(9)` (`1`).
-  - Isolated W3C `DpadUp(12)` -> Fletch `DpadRight(12)` (`1`) while Fletch `DpadUp(11)` remains `0`.
-  - W3C `DpadRight(15)` -> Fletch `Misc(15)` (`1`), W3C `Guide(16)` dropped (`Math.min(16, ...)`).
-  - Analog `gp.buttons[6].value = 0.75` and `gp.buttons[7].value = 1.0` leave Fletch `LeftTrigger(4)` and `RightTrigger(5)` axes at `0.0`.
-- **`R5-02` (P2 — Web):** `pkg/fletch_web/web/bridge.mjs:6085-6097` fallback `1 << ev.button` (when `ev.buttons` is absent) swaps `MouseButton.Right` (`bit 1`, DOM `button=2`) and `MouseButton.Middle` (`bit 2`, DOM `button=1`) against `web_host.blood:111` / `core.blood:542-557`. Verified via Node repro: Right-click (`ev.button=2`) yields `u32[9]=4` (`Right=0, Middle=1`), Middle-click (`ev.button=1`) yields `u32[9]=2` (`Right=1, Middle=0`).
+- **Linux `.deplibs` `-fno-gnu-inline-asm` compile bug — CLOSED:** Verified external `.Git` build `(cd blood && blood build mango_linux.main --dev)` succeeds cleanly on VPS Linux Clang 18 (`7.0 MB` dev binary) and `tools/round4_probe` passes `9/9` (`0` lint findings).
+- **`R5-01` (P1 — Web) — CLOSED:** `W3C_STD_BTN_FOR_FLETCH = [0, 1, 2, 3, 4, 5, 8, 9, 16, 10, 11, 12, 15, 13, 14, 17]` and `gp.buttons[6..7].value -> axes[4..5]` verified via Node assertion on `c161585`'s `bridge.mjs`.
+- **`R5-02` (P2 — Web) — CLOSED:** `DOM_BTN_TO_MASK` maps `ev.button=2 -> bit 1 (Right)`, `ev.button=1 -> bit 2 (Middle)`, and ignores out-of-range button indices (verified via Node assertion).
+- **Open for Phase 5 Web cutover (`R5-03` — P2 Web):** dedicated `draw_shader_texture_depth` on WebGPU/WebGL2 remains tracked upstream; native desktop targets (`mango_mac`, `mango_linux`) are unaffected.
 - **Minor P3 polish notes:**
-  - `bridge.mjs:907`: `mountFletchWeb` compacts gamepad slots via `Array.from(navigator.getGamepads()).filter(Boolean)` instead of preserving indices `0..3` like `attachWebInputListeners.pollGamepads()`.
-  - `bridge.mjs:6170`: `u32[9]` ORs bit `0` (`MouseButton.Left`) while `inp.touches.size > 0`.
-  - `pkg/fletch_linux/linux/fletch_linux.c` (`FocusOut:5723` / `wl_kb_leave:950`) and `pkg/fletch_mac/mac/fletch_mac.m` (`windowDidResignKey:1170`) do not stop active rumble/haptics on focus loss (unlike `fletch_win.c` `WM_KILLFOCUS`).
-  - `pkg/fletch_android/android/fletch_android.c:7624`: rumble remains a stub returning `0`.
+  - `pkg/fletch_android/android/fletch_android.c`: rumble remains a stub returning `0`.
 
 ### 4.3 Native Steam Desktop Exit Gate (Phases 0–4)
 
@@ -147,6 +142,6 @@ blood run
 - [x] **Multi-gamepad forwarding:** Single-slot cap lifted; `attachWebInputListeners.pollGamepads()` and `web_host.blood` forward slots `0..3`.
 - [x] **`location.hash` & `history.replaceState` helper:** `createWebHostHelpers()` adds hash-aware `urlParams`, `urlHash`, `setUrlHash`, and origin-checked `replaceUrl`.
 - [x] **Tuned M15 GPU staging limits:** `M15_DEFAULT_LIMITS` raised (`maxD3=256`, `maxU3=256`, `maxTd=64`, `maxTp=4194304`, `maxSd3=128`, `maxD3x=256`, `maxInst=512`).
-- [ ] **Fix `R5-01` (P1 Web):** Remap W3C Standard Gamepad buttons (`8->Select(6)`, `9->Start(7)`, `16->Guide(8)`, `10->LeftThumb(9)`, `11->RightThumb(10)`, `12->DpadUp(11)`, `15->DpadRight(12)`, `13->DpadDown(13)`, `14->DpadLeft(14)`, `17->Misc(15)`) and forward `gp.buttons[6..7].value` to `axes[4..5]` (`LeftTrigger`/`RightTrigger`).
-- [ ] **Fix `R5-02` (P2 Web):** Map DOM `ev.button` fallback (`0->bit0 Left`, `2->bit1 Right`, `1->bit2 Middle`, `3->bit3 Side`, `4->bit4 Extra`) when `ev.buttons` is absent.
+- [x] **Fix `R5-01` (P1 Web):** Verified in `v0.1.0-beta.4` (`c161585`): `W3C_STD_BTN_FOR_FLETCH` + `gp.buttons[6..7].value -> axes[4..5]` pass Node assertion checks.
+- [x] **Fix `R5-02` (P2 Web):** Verified in `v0.1.0-beta.4` (`c161585`): `DOM_BTN_TO_MASK` maps `ev.button=2 -> Right`, `ev.button=1 -> Middle`, and ignores out-of-range button indices.
 - [ ] **Budgets & wrapper intact:** Release Wasm32 (`clang 23` + `lld 23` ThinLTO) + minified `bridge.mjs` + World 1 assets remain `< 4.0 MB` initial payload and `< 12.0 MB` total `dist/` across desktop Chromium, Firefox, iOS Safari, and Android Chrome, while `src/about/`, `public/404.html`, `public/sw.js`, `public/manifest.webmanifest`, and GA4 Consent Mode v2 remain untouched static web assets.

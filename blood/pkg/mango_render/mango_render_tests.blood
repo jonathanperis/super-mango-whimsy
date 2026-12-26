@@ -125,3 +125,37 @@ test "M2 Bugbot regressions: authored extra lights and morph->skin order" {
     assert std.f32.abs(dst_both[0].pos.x - 6.0f32) < 0.001f32
     assert std.f32.abs(dst_both[0].pos.y - 3.5f32) < 0.001f32
 }
+
+test "M3 all 7 biome palettes and 5 lighting moods produce distinct linear HDR settings" {
+    let biomes: [mango_core.BiomeId; 7] = [
+        .SunpetalMeadow, .CanopyGlade, .MagmaBasalt, .CloudspireSkyway,
+        .ObsidianKeep, .FrostbiteGlacier, .StarlightWhimsy,
+    ]
+    for i in 0..7u64 {
+        let pal = palette_for_biome(biomes[i])
+        assert pal.turf_tex_key.len() > 0u64
+        assert pal.cliff_tex_key.len() > 0u64
+        assert pal.exposure > 1.0f32 && pal.exposure < 2.0f32
+    }
+    let w1 = palette_for_biome(.SunpetalMeadow)
+    assert w1.turf_tint.r >= 245u8 && w1.turf_tint.g >= 250u8
+    assert w1.fluid_emissive == 0.0f32
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.fluid_emissive > 0.7f32 && w3.seam_glow_strength > 0.7f32
+    let w5 = palette_for_biome(.ObsidianKeep)
+    assert w5.turf_tex_key == "castle_cap_albedo" && w5.fluid_emissive > 0.7f32
+    let w6 = palette_for_biome(.FrostbiteGlacier)
+    assert w6.turf_tex_key == "glacier_snow_albedo" && w6.seam_glow_strength > 0.2f32
+    let w7 = palette_for_biome(.StarlightWhimsy)
+    assert w7.turf_tex_key == "whimsy_cap_albedo" && w7.fluid_emissive > 0.5f32
+
+    let presets: [mango_core.LightingPreset; 5] = [
+        .Sunny, .GoldenHour, .AlpenglowSunset, .TwilightDusk, .MistyDawn,
+    ]
+    for i in 0..5u64 {
+        let p = palette_for_biome_and_lighting(.SunpetalMeadow, presets[i])
+        assert p.exposure > 1.0f32
+    }
+    let dusk = palette_for_biome_and_lighting(.SunpetalMeadow, .TwilightDusk)
+    assert dusk.sky_zenith.b < w1.sky_zenith.b
+}

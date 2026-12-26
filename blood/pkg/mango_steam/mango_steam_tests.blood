@@ -1,14 +1,186 @@
 namespace mango_steam
 
-test "M0 mango_steam offline mock lifecycle" {
+priv fn bytes_slice(s: str) -> [u8] {
+    let b: [u8] = s
+    b
+}
+
+priv fn read_str_from(len: i32, buf: [u8]) -> str {
+    if len <= 0 { return "" }
+    let out: Vec<u8> = Vec.with_capacity_u8(len.to_u64())
+    for i in 0..len.to_u64() {
+        out.push(buf[i])
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+test "M3 mango_steam full 11-interface C23 contract under ASan" {
     provide { MangoSteamSys } {
+        // 1. Lifecycle & bounded ManualDispatch (<= 64 callbacks/frame)
+        assert MangoSteamSys.init(480u32, 0) == 0
         assert init_offline(480u32)
         assert is_initialized()
         assert !is_online()
         assert app_id() == 480u32
-        assert run_frame() == 0u32
+        assert MangoSteamSys.restart_app_if_necessary(480u32, 1, 0, 0) == 0
+
+        for i in 0..80u32 {
+            let cb = if i == 0u32 { 1 } else { 8 }
+            assert MangoSteamSys.push_mock_callback(cb, 0, bytes_slice("12345"), bytes_slice("76561198")) == 1
+        }
+        assert run_frame() == 64u32
+        assert is_online()
+        assert run_frame() == 16u32
+
+        let cb_out: [i32; 1] = [0]
+        let rs_out: [i32; 1] = [0]
+        let lb_out: [u8; 32] = [0u8; 32]
+        let fr_out: [u8; 32] = [0u8; 32]
+        assert MangoSteamSys.poll_event(mut cb_out, mut rs_out, mut lb_out, mut fr_out) == 1
+        assert cb_out[0] == 1
+
+        // 2. ISteamApps
+        assert MangoSteamSys.apps_build_id() == 0u32
+        let lang_buf: [u8; 32] = [0u8; 32]
+        let ll = MangoSteamSys.apps_language(mut lang_buf)
+        assert read_str_from(ll, lang_buf) == "english"
+        assert MangoSteamSys.apps_is_subscribed() == 0
+        assert MangoSteamSys.apps_is_low_violence() == 0
+        assert MangoSteamSys.apps_is_dlc_installed(999u32) == 0
+
+        // 3. ISteamUser (tracked HAuthTicket cancel-on-shutdown)
+        let sid_buf: [u8; 32] = [0u8; 32]
+        let sl = MangoSteamSys.user_get_steam_id(mut sid_buf)
+        assert read_str_from(sl, sid_buf).len() > 0u64
+        let h1: [u32; 1] = [0u32]
+        let h2: [u32; 1] = [0u32]
+        let hx: [u8; 32] = [0u8; 32]
+        assert MangoSteamSys.user_get_auth_ticket(bytes_slice("super-mango-whimsy"), mut h1, mut hx) == 1
+        assert MangoSteamSys.user_get_auth_ticket(bytes_slice("super-mango-whimsy"), mut h2, mut hx) == 1
+        assert MangoSteamSys.user_active_auth_ticket_count() == 2u32
+        assert MangoSteamSys.user_cancel_auth_ticket(h1[0]) == 1
+        assert MangoSteamSys.user_active_auth_ticket_count() == 1u32
+
+        // 4. ISteamRemoteStorage + Cloud merge + fault injection + path-traversal rejection
+        MangoSteamSys.cloud_set_mock_enabled(1, 1)
+        assert MangoSteamSys.cloud_enabled_account() == 1
+        assert MangoSteamSys.cloud_enabled_app() == 1
+        assert MangoSteamSys.cloud_file_write(bytes_slice("../escape.json"), bytes_slice("{}")) == 0
+        let loc_json = bytes_slice("{\"_meta\":{\"version\":2,\"updatedAt\":2000,\"keys\":{\"k\":2000}},\"k\":\"pc_v2\"}")
+        let rem_json = bytes_slice("{\"_meta\":{\"version\":2,\"updatedAt\":3000,\"keys\":{\"k\":1500,\"r\":3000}},\"k\":\"deck_old\",\"r\":\"deck_only\"}")
+        assert MangoSteamSys.cloud_file_write(bytes_slice("storage.json"), loc_json) == 1
+        assert MangoSteamSys.cloud_file_exists(bytes_slice("storage.json")) == 1
+        let cbuf: [u8; 256] = [0u8; 256]
+        let clen = MangoSteamSys.cloud_file_read(bytes_slice("storage.json"), mut cbuf)
+        assert clen > 0
+        let read_vec: Vec<u8> = Vec.with_capacity_u8(clen.to_u64())
+        for i in 0..clen.to_u64() { read_vec.push(cbuf[i]) }
+        let merged = mango_core.merge_cloud_envelopes(read_vec, rem_json)
+        assert merged.get_value("k") == .Some("pc_v2")
+        assert merged.get_value("r") == .Some("deck_only")
+        MangoSteamSys.cloud_inject_fault(1, 1)
+        assert MangoSteamSys.cloud_file_write(bytes_slice("fail.json"), bytes_slice("{}")) == 0
+        assert MangoSteamSys.cloud_file_read(bytes_slice("storage.json"), mut cbuf) == -1
+        assert MangoSteamSys.cloud_get_file_count() == 1
+        assert MangoSteamSys.cloud_file_delete(bytes_slice("storage.json")) == 1
+
+        // 5. ISteamInput
+        assert MangoSteamSys.input_init() == 1
+        MangoSteamSys.input_set_mock_controller(0u32, 1) // SteamDeck
+        assert MangoSteamSys.input_get_connected_count() == 1u32
+        assert MangoSteamSys.input_get_controller_type(0u32) == 1
+        assert MangoSteamSys.input_trigger_vibration(0u32, 18000u32, 32000u32) == 1
+        assert MangoSteamSys.input_last_vibration_left() == 18000u32
+        assert MangoSteamSys.input_last_vibration_right() == 32000u32
+
+        // 6. ISteamFriends + Overlay + Rich Presence
+        assert MangoSteamSys.friends_set_rich_presence(bytes_slice("biome"), bytes_slice("starlight_whimsy")) == 1
+        assert MangoSteamSys.friends_set_rich_presence(bytes_slice("bad_key"), bytes_slice("x")) == 0
+        let rp_buf: [u8; 64] = [0u8; 64]
+        let rpl = MangoSteamSys.friends_get_rich_presence(bytes_slice("biome"), mut rp_buf)
+        assert read_str_from(rpl, rp_buf) == "starlight_whimsy"
+        assert MangoSteamSys.overlay_activate(9, bytes_slice("")) == 1
+        assert MangoSteamSys.overlay_last_target() == 9
+        assert MangoSteamSys.overlay_activate(8, bytes_slice("")) == 0
+        assert MangoSteamSys.overlay_activate(8, bytes_slice("123456")) == 1
+        MangoSteamSys.friends_clear_rich_presence()
+
+        // 7. ISteamMatchmaking (Share Lobbies + +connect_lobby)
+        let lid: [u64; 1] = [0u64]
+        assert MangoSteamSys.lobby_create(8, mut lid) == 1
+        assert lid[0] > 0u64
+        assert MangoSteamSys.lobby_set_data(lid[0], bytes_slice("stageName"), bytes_slice("Sunpetal Outskirts")) == 1
+        let ld_buf: [u8; 64] = [0u8; 64]
+        let ldl = MangoSteamSys.lobby_get_data(lid[0], bytes_slice("stageName"), mut ld_buf)
+        assert read_str_from(ldl, ld_buf) == "Sunpetal Outskirts"
+        let big_code: Vec<u8> = Vec.filled(4001u64, 'a')
+        assert MangoSteamSys.lobby_set_data(lid[0], bytes_slice("shareCode"), big_code) == 0
+        let parsed_lid: [u64; 1] = [0u64]
+        assert MangoSteamSys.lobby_parse_connect_arg(bytes_slice("+connect_lobby 109775240000000042"), mut parsed_lid) == 1
+        assert parsed_lid[0] == 109775240000000042u64
+        assert MangoSteamSys.lobby_parse_connect_arg(bytes_slice("--connect_lobby=98765"), mut parsed_lid) == 1
+        assert parsed_lid[0] == 98765u64
+        assert MangoSteamSys.lobby_leave(lid[0]) == 1
+
+        // 8. ISteamUserStats (11 canonical stats)
+        let all_stats = mango_core.all_steam_stat_names()
+        let sv: [i32; 1] = [0]
+        for i in 0..all_stats.len() {
+            assert MangoSteamSys.stats_set_i32(bytes_slice(all_stats[i]), (i + 1u64).to_i32()) == 1
+            assert MangoSteamSys.stats_get_i32(bytes_slice(all_stats[i]), mut sv) == 1
+            assert sv[0] == (i + 1u64).to_i32()
+        }
+        assert MangoSteamSys.stats_set_i32(bytes_slice("unknown_stat"), 1) == 0
+        assert MangoSteamSys.stats_store() == 1
+        assert MangoSteamSys.stats_store_count() == 1u32
+
+        // 9. ISteamUserStats (20 canonical achievements)
+        let all_achs = mango_core.all_steam_achievement_ids()
+        for i in 0..all_achs.len() {
+            assert MangoSteamSys.ach_set(bytes_slice(all_achs[i])) == 1
+            assert MangoSteamSys.ach_get(bytes_slice(all_achs[i])) == 1
+        }
+        assert MangoSteamSys.ach_unlocked_count() == 20u32
+        assert MangoSteamSys.ach_clear(bytes_slice("ach_first_clear")) == 1
+        assert MangoSteamSys.ach_unlocked_count() == 19u32
+
+        // 10. ISteamUtils + Deck OSK clamping
+        MangoSteamSys.utils_set_mock_steam_deck(1)
+        assert MangoSteamSys.utils_is_steam_deck() == 1
+        let osk_buf: [u8; 64] = [0u8; 64]
+        let olen = MangoSteamSys.utils_show_gamepad_text_input(0, 0, bytes_slice("Stage Name"), 99999, bytes_slice("Whimsy"), mut osk_buf)
+        assert MangoSteamSys.utils_last_osk_max_chars() == 2048
+        assert read_str_from(olen, osk_buf) == "Whimsy"
+        let _ = MangoSteamSys.utils_show_gamepad_text_input(0, 0, bytes_slice("X"), -5, bytes_slice("AB"), mut osk_buf)
+        assert MangoSteamSys.utils_last_osk_max_chars() == 1
+        assert MangoSteamSys.utils_show_floating_osk(2, 10, 20, 320, 40) == 1
+        assert MangoSteamSys.utils_last_floating_osk_mode() == 2
+        assert MangoSteamSys.utils_show_floating_osk(9, 10, 20, 320, 40) == 0
+
+        // 11. ISteamUGC (Workshop cap, visibility, legal redirect, vote, subscribe)
+        let fid: [u64; 1] = [0u64]
+        assert MangoSteamSys.ugc_create_item(mut fid) == 1
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Bad"), bytes_slice("stage"), 9, 10u32, bytes_slice("{}")) == 0
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Huge"), bytes_slice("stage"), 0, 2097153u32, bytes_slice("{}")) == 0
+        MangoSteamSys.ugc_set_needs_legal_agreement(1)
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("NeedsLegal"), bytes_slice("stage"), 0, 2u32, bytes_slice("{}")) == -2
+        assert MangoSteamSys.overlay_last_target() == 9
+        MangoSteamSys.ugc_set_needs_legal_agreement(0)
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Skyway Remix"), bytes_slice("cloudspire_skyway,stage"), 0, 14u32, bytes_slice("{\"id\":\"rmx1\"}")) == 1
+        assert MangoSteamSys.ugc_query_count(3) == 1
+        let tbuf: [u8; 64] = [0u8; 64]
+        let tl = MangoSteamSys.ugc_get_item_title(fid[0], mut tbuf)
+        assert read_str_from(tl, tbuf) == "Skyway Remix"
+        assert MangoSteamSys.ugc_vote(fid[0], 1) == 1
+        assert MangoSteamSys.ugc_get_votes(fid[0]) == 2
+        assert MangoSteamSys.ugc_get_item_state(fid[0]) == 5
+        assert MangoSteamSys.ugc_unsubscribe(fid[0]) == 1
+        assert MangoSteamSys.ugc_subscribe(fid[0]) == 1
+
+        // Shutdown cancels remaining active auth ticket cleanly
         shutdown()
         assert !is_initialized()
+        assert MangoSteamSys.user_active_auth_ticket_count() == 0u32
         assert app_id() == 0u32
     }
 }

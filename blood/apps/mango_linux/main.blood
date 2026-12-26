@@ -27,7 +27,7 @@ priv fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {
     }
 }
 
-priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
+priv fn load_stage_visual_by_id(target_id: str) -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
     let json_text = try {
         std.sys.Fs.read_text("tests/fixtures/blood-parity/stages_35.json")?
     } catch {
@@ -65,7 +65,7 @@ priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.
         for i in 0..stages.len() {
             if stages.at(i) is .Some(entry) {
                 if entry.get("id") is .Some(idv) {
-                    if idv.as_str() is .Some(id_s) && id_s == "w1_p1" {
+                    if idv.as_str() is .Some(id_s) && id_s == target_id {
                         if entry.get("level") is .Some(lvl) {
                             return mango_render.stage_visual_from_doc_node(lvl)
                         }
@@ -75,6 +75,10 @@ priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.
         }
     }
     mango_render.builtin_stage_1_1_visual()
+}
+
+priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
+    load_stage_visual_by_id("w1_p1")
 }
 
 priv fn ensure_dir(path: str) needs { std.sys.Fs } {
@@ -270,8 +274,131 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     out_line("[mango_linux] CAPTURE_1_1 vk=${vk_active} pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} avg_frame_ms=${avg_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
 }
 
+priv fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
+    let extra_glbs: [(str, str); 12] = [
+        ("axe_trap", "models/world/axe_trap.glb"),
+        ("circular_saw", "models/world/circular_saw.glb"),
+        ("spike", "models/world/spike.glb"),
+        ("spike_block", "models/world/spike_block.glb"),
+        ("flame", "models/world/flame.glb"),
+        ("ladder_rail_post", "models/world/ladder_rail_post.glb"),
+        ("ladder_rung", "models/world/ladder_rung.glb"),
+        ("rope_segment", "models/world/rope_segment.glb"),
+        ("bird", "models/characters/bird.glb"),
+        ("faster_bird", "models/characters/faster_bird.glb"),
+        ("jumping_spider", "models/characters/jumping_spider.glb"),
+        ("faster_fish", "models/characters/faster_fish.glb"),
+    ]
+    for i in 0..12u64 {
+        let bytes = read_asset_bytes(extra_glbs[i].1)
+        if bytes.len() > 0u64 {
+            let _ = bank.register_glb(extra_glbs[i].0, bytes)
+        }
+    }
+    let biome_ktx: [(str, str); 24] = [
+        ("canopy_leaf_albedo", "textures/canopy_leaf_albedo.ktx2"),
+        ("canopy_leaf_normal", "textures/canopy_leaf_normal.ktx2"),
+        ("canopy_bark_albedo", "textures/canopy_bark_albedo.ktx2"),
+        ("canopy_bark_height", "textures/canopy_bark_height.ktx2"),
+        ("basalt_cap_albedo", "textures/basalt_cap_albedo.ktx2"),
+        ("basalt_cap_normal", "textures/basalt_cap_normal.ktx2"),
+        ("basalt_cliff_albedo", "textures/basalt_cliff_albedo.ktx2"),
+        ("basalt_cliff_height", "textures/basalt_cliff_height.ktx2"),
+        ("cloud_turf_albedo", "textures/cloud_turf_albedo.ktx2"),
+        ("cloud_turf_normal", "textures/cloud_turf_normal.ktx2"),
+        ("limestone_cliff_albedo", "textures/limestone_cliff_albedo.ktx2"),
+        ("limestone_cliff_height", "textures/limestone_cliff_height.ktx2"),
+        ("castle_cap_albedo", "textures/castle_cap_albedo.ktx2"),
+        ("castle_cap_normal", "textures/castle_cap_normal.ktx2"),
+        ("castle_brick_albedo", "textures/castle_brick_albedo.ktx2"),
+        ("castle_brick_height", "textures/castle_brick_height.ktx2"),
+        ("glacier_snow_albedo", "textures/glacier_snow_albedo.ktx2"),
+        ("glacier_snow_normal", "textures/glacier_snow_normal.ktx2"),
+        ("glacier_cliff_albedo", "textures/glacier_cliff_albedo.ktx2"),
+        ("glacier_cliff_height", "textures/glacier_cliff_height.ktx2"),
+        ("whimsy_cap_albedo", "textures/whimsy_cap_albedo.ktx2"),
+        ("whimsy_cap_normal", "textures/whimsy_cap_normal.ktx2"),
+        ("whimsy_cliff_albedo", "textures/whimsy_cliff_albedo.ktx2"),
+        ("whimsy_cliff_height", "textures/whimsy_cliff_height.ktx2"),
+    ]
+    for i in 0..24u64 {
+        let bytes = read_asset_bytes(biome_ktx[i].1)
+        if bytes.len() > 0u64 {
+            let _ = bank.register_ktx2(biome_ktx[i].0, bytes)
+        }
+    }
+}
+
+priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_linux.LinuxSys, fletch_linux.OffscreenControl } {
+    ensure_dir(out_dir)
+    let vk_active = fletch_linux.OffscreenControl.vulkan_is_active()
+    let bank = mango_render.AssetBank.new()
+    register_world1_assets(mut bank)
+    register_extra_biome_assets(mut bank)
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+
+    let specs: [(str, str, str, str, f32, f64); 7] = [
+        ("w1_p1", "1_1.png", "", "audio/amb_meadow_breeze.mp3", 12.2f32, 416.0),
+        ("w2_p1", "2_1.png", "audio/bgm_canopy_glade.mp3", "audio/amb_canopy_rustle.mp3", 11.4f32, 390.0),
+        ("w3_p1", "3_1.png", "audio/bgm_volcanic_forge.mp3", "audio/amb_volcanic_lava.mp3", 11.4f32, 390.0),
+        ("w4_p1", "4_1.png", "audio/bgm_cloudspire_skyway.mp3", "audio/amb_cloudspire_winds.mp3", 11.4f32, 390.0),
+        ("w5_p1", "5_1.png", "audio/bgm_obsidian_keep.mp3", "audio/amb_obsidian_echo.mp3", 11.4f32, 390.0),
+        ("w6_p1", "6_1.png", "audio/bgm_frostbite_glacier.mp3", "audio/amb_frostbite_wind.mp3", 11.4f32, 390.0),
+        ("w7_p1", "7_1.png", "audio/bgm_whimsy_dreamscape.mp3", "audio/amb_whimsy_chimes.mp3", 12.8f32, 420.0),
+    ]
+    let ok_count: u32 = 0u32
+    let audio_ok: u32 = 0u32
+    let audio_fail: u32 = 0u32
+    let t0 = fletch_linux.LinuxSys.now_ns()
+    for i in 0..7u64 {
+        let sp = specs[i]
+        let stage = load_stage_visual_by_id(sp.0)
+        let audio = if i == 0u64 {
+            mango_render.WorldAudioState.load_and_start_world1(
+                read_asset_bytes("audio/bgm_rhythm_bass.mp3"),
+                read_asset_bytes("audio/bgm_melody_flute.mp3"),
+                read_asset_bytes("audio/bgm_sparkle_perc.mp3"),
+                read_asset_bytes(sp.3),
+            )
+        } else {
+            mango_render.WorldAudioState.load_and_start_biome(
+                read_asset_bytes(sp.2),
+                read_asset_bytes(sp.3),
+            )
+        }
+        audio_ok = audio_ok + audio.synced_count
+        audio_fail = audio_fail + audio.load_failures
+        let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+        renderer.render_frame(mut bank, sp.4, sp.5, 220.0, 0.9f32, 0.0f32)
+        let img = fletch_linux.OffscreenControl.snapshot_image()
+        if save_png("${out_dir}/${sp.1}", img) { ok_count = ok_count + 1u32 }
+        renderer.unload()
+        audio.unload()
+    }
+    let dt_ms = (fletch_linux.LinuxSys.now_ns() - t0).to_f64() / 1000000.0
+    let frame_failed = fletch_linux.OffscreenControl.last_frame_failed()
+    let models_n = bank.models.len()
+    let tex_n = bank.textures.len()
+    let m_fail = bank.model_load_failures
+    let t_fail = bank.tex_load_failures
+    bank.unload()
+    out_line("[mango_linux] CAPTURE_WORLDS vk=${vk_active} pngs=${ok_count}/7 total_ms=${dt_ms} frame_failed=${frame_failed} models=${models_n} textures=${tex_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${audio_ok} audio_fail=${audio_fail}")
+}
+
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
+    if args.len() >= 2u64 && args[0u64] == "--capture-worlds" {
+        provide { fletch_linux.LinuxSys, fletch_linux.Offscreen(1280u32, 720u32), fletch_linux.AudioOutput(48000u32, true) } {
+            run_capture_worlds(args[1u64])
+        }
+        return
+    }
+    if args.len() >= 3u64 && args[1u64] == "--capture-worlds" {
+        provide { fletch_linux.LinuxSys, fletch_linux.Offscreen(1280u32, 720u32), fletch_linux.AudioOutput(48000u32, true) } {
+            run_capture_worlds(args[2u64])
+        }
+        return
+    }
     if args.len() >= 2u64 && args[0u64] == "--capture-1-1" {
         provide { fletch_linux.LinuxSys, fletch_linux.Offscreen(1280u32, 720u32), fletch_linux.AudioOutput(48000u32, true) } {
             run_capture_1_1(args[1u64])
@@ -295,5 +422,5 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
         app_id = mango_steam.app_id()
         mango_steam.shutdown()
     }
-    out_line("[mango_linux] M2 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
+    out_line("[mango_linux] M3 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
 }
