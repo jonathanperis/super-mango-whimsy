@@ -1,0 +1,1057 @@
+{
+  "schemaVersion": 1,
+  "stage": {
+    "id": "w1_p1",
+    "phaseCode": "1-1",
+    "name": "Sunpetal Outskirts",
+    "biome": "sunpetal_meadow",
+    "fluid": "water",
+    "defaultLighting": "sunny",
+    "screenCount": 5,
+    "worldWidthPx": 2000,
+    "floorY": 252,
+    "floorGapWidthPx": 32,
+    "tileSizePx": 48,
+    "maxFluidGaps": 16,
+    "entityCounts": {
+      "floor_gaps": 4,
+      "platforms": 7,
+      "coins": 15,
+      "wonder_coins": 3,
+      "wonder_buds": 3,
+      "star_yellows": 1,
+      "star_greens": 0,
+      "star_reds": 0,
+      "spiders": 2,
+      "jumping_spiders": 0,
+      "birds": 0,
+      "faster_birds": 0,
+      "fish": 2,
+      "faster_fish": 0,
+      "axe_traps": 0,
+      "circular_saws": 0,
+      "spike_rows": 0,
+      "spike_platforms": 0,
+      "spike_blocks": 0,
+      "blue_flames": 0,
+      "fire_flames": 0,
+      "float_platforms": 5,
+      "bridges": 1,
+      "bouncepads_small": 1,
+      "bouncepads_medium": 1,
+      "bouncepads_high": 0,
+      "vines": 1,
+      "ladders": 0,
+      "ropes": 0,
+      "checkpoints": 1,
+      "keys": 0,
+      "p_switches": 0,
+      "tracks": 0,
+      "wires": 0,
+      "sensors": 0,
+      "zones": 0,
+      "props": 0
+    }
+  },
+  "camera": {
+    "fovDeg": 28,
+    "baseOffsetY": 3.2,
+    "baseOffsetZ": 13,
+    "baseTargetY": 2.4,
+    "liveYawDeg": 3,
+    "conceptYawDeg": 4.5,
+    "focusZ": 0.52,
+    "nearClip": 0.1,
+    "farClip": 180
+  },
+  "lighting": {
+    "activePreset": "sunny",
+    "sunny": {
+      "id": "sunny",
+      "label": "Sunny Alpine",
+      "bgHex": "#3D96E6",
+      "exposure": 1.3,
+      "envIntensity": 0.44,
+      "sky": {
+        "zenith": "#2576D6",
+        "mid": "#4FA0EB",
+        "horizon": "#9BD2F8",
+        "valley": "#C8E6FE",
+        "sunGlow": "#FFF4D2",
+        "sunGlowStrength": 0.095,
+        "sunDir": [
+          -0.64,
+          0.16,
+          -0.75
+        ]
+      },
+      "pmrem": {
+        "topSky": "#3A94E8",
+        "horizonSky": "#AADBF8",
+        "rightFill": "#A8DCFE",
+        "groundBounce": "#A6723B",
+        "groundDeep": "#7A4F26",
+        "keyColor": "#FFF3D4",
+        "keyIntensity": 13.5,
+        "rimColor": "#E2F2FF",
+        "rimIntensity": 6.4
+      },
+      "sun": {
+        "color": "#FFF0C2",
+        "intensity": 3.75,
+        "offset": [
+          -12.5,
+          11.5,
+          4.2
+        ]
+      },
+      "hemi": {
+        "sky": "#80C2F8",
+        "ground": "#9A6838",
+        "intensity": 0.36
+      },
+      "rim": {
+        "color": "#CDEAFF",
+        "intensity": 0.34,
+        "offset": [
+          6,
+          7,
+          -8
+        ]
+      },
+      "warmRim": {
+        "color": "#FFE4A0",
+        "intensity": 0.78,
+        "offset": [
+          -7,
+          9,
+          -9
+        ]
+      },
+      "hazeColor": "#A8D6F8",
+      "haze": {
+        "start": 2,
+        "range": 28,
+        "strength": 0.25
+      },
+      "horizonGlow": "#FFF0CA",
+      "mistNear": "#CAEBF8",
+      "mistFar": "#B4E0FC",
+      "sunShaftColor": "#FFF6D8",
+      "sunShaftOpacity": 0.195,
+      "grade": {
+        "shadowTint": [
+          0.935,
+          0.968,
+          1.062
+        ],
+        "highlightTint": [
+          1.068,
+          1.024,
+          0.938
+        ],
+        "saturation": 1.12
+      }
+    },
+    "allPresets": {
+      "sunny": {
+        "id": "sunny",
+        "label": "Sunny Alpine",
+        "bgHex": "#3D96E6",
+        "exposure": 1.3,
+        "envIntensity": 0.44,
+        "sky": {
+          "zenith": "#2576D6",
+          "mid": "#4FA0EB",
+          "horizon": "#9BD2F8",
+          "valley": "#C8E6FE",
+          "sunGlow": "#FFF4D2",
+          "sunGlowStrength": 0.095,
+          "sunDir": [
+            -0.64,
+            0.16,
+            -0.75
+          ]
+        },
+        "pmrem": {
+          "topSky": "#3A94E8",
+          "horizonSky": "#AADBF8",
+          "rightFill": "#A8DCFE",
+          "groundBounce": "#A6723B",
+          "groundDeep": "#7A4F26",
+          "keyColor": "#FFF3D4",
+          "keyIntensity": 13.5,
+          "rimColor": "#E2F2FF",
+          "rimIntensity": 6.4
+        },
+        "sun": {
+          "color": "#FFF0C2",
+          "intensity": 3.75,
+          "offset": [
+            -12.5,
+            11.5,
+            4.2
+          ]
+        },
+        "hemi": {
+          "sky": "#80C2F8",
+          "ground": "#9A6838",
+          "intensity": 0.36
+        },
+        "rim": {
+          "color": "#CDEAFF",
+          "intensity": 0.34,
+          "offset": [
+            6,
+            7,
+            -8
+          ]
+        },
+        "warmRim": {
+          "color": "#FFE4A0",
+          "intensity": 0.78,
+          "offset": [
+            -7,
+            9,
+            -9
+          ]
+        },
+        "hazeColor": "#A8D6F8",
+        "haze": {
+          "start": 2,
+          "range": 28,
+          "strength": 0.25
+        },
+        "horizonGlow": "#FFF0CA",
+        "mistNear": "#CAEBF8",
+        "mistFar": "#B4E0FC",
+        "sunShaftColor": "#FFF6D8",
+        "sunShaftOpacity": 0.195,
+        "grade": {
+          "shadowTint": [
+            0.935,
+            0.968,
+            1.062
+          ],
+          "highlightTint": [
+            1.068,
+            1.024,
+            0.938
+          ],
+          "saturation": 1.12
+        }
+      },
+      "golden_hour": {
+        "id": "golden_hour",
+        "label": "Golden Hour",
+        "bgHex": "#1C3B78",
+        "exposure": 1.28,
+        "envIntensity": 0.48,
+        "sky": {
+          "zenith": "#1C3B78",
+          "mid": "#4C4F8E",
+          "horizon": "#F28A52",
+          "valley": "#FFC070",
+          "sunGlow": "#FFB84D",
+          "sunGlowStrength": 0.185,
+          "sunDir": [
+            -0.74,
+            0.05,
+            -0.67
+          ]
+        },
+        "pmrem": {
+          "topSky": "#1C3B78",
+          "horizonSky": "#F09458",
+          "rightFill": "#7482C6",
+          "groundBounce": "#B85428",
+          "groundDeep": "#5C2A1A",
+          "keyColor": "#FFBA54",
+          "keyIntensity": 14.5,
+          "rimColor": "#FFAC46",
+          "rimIntensity": 8.6
+        },
+        "sun": {
+          "color": "#FFB24A",
+          "intensity": 3.9,
+          "offset": [
+            -14.5,
+            6.2,
+            3.8
+          ]
+        },
+        "hemi": {
+          "sky": "#5E6CC0",
+          "ground": "#8C4426",
+          "intensity": 0.34
+        },
+        "rim": {
+          "color": "#8EA2F2",
+          "intensity": 0.32,
+          "offset": [
+            6,
+            7,
+            -8
+          ]
+        },
+        "warmRim": {
+          "color": "#FFA838",
+          "intensity": 1.28,
+          "offset": [
+            -8,
+            8.5,
+            -8.5
+          ]
+        },
+        "hazeColor": "#C88492",
+        "haze": {
+          "start": 1.85,
+          "range": 25,
+          "strength": 0.34
+        },
+        "horizonGlow": "#FFBC68",
+        "mistNear": "#F8BE8C",
+        "mistFar": "#B488A6",
+        "sunShaftColor": "#FFC462",
+        "sunShaftOpacity": 0.235,
+        "grade": {
+          "shadowTint": [
+            0.895,
+            0.885,
+            1.115
+          ],
+          "highlightTint": [
+            1.135,
+            1.015,
+            0.825
+          ],
+          "saturation": 1.14
+        }
+      },
+      "alpenglow_sunset": {
+        "id": "alpenglow_sunset",
+        "label": "Alpenglow",
+        "bgHex": "#16164A",
+        "exposure": 1.29,
+        "envIntensity": 0.5,
+        "sky": {
+          "zenith": "#16164A",
+          "mid": "#6A307E",
+          "horizon": "#F45D68",
+          "valley": "#FFB680",
+          "sunGlow": "#FF9278",
+          "sunGlowStrength": 0.16,
+          "sunDir": [
+            -0.68,
+            0.06,
+            -0.73
+          ]
+        },
+        "pmrem": {
+          "topSky": "#24226E",
+          "horizonSky": "#F26B74",
+          "rightFill": "#8E6EC8",
+          "groundBounce": "#AE4C3E",
+          "groundDeep": "#5C2426",
+          "keyColor": "#FFA676",
+          "keyIntensity": 13.4,
+          "rimColor": "#FF7896",
+          "rimIntensity": 8
+        },
+        "sun": {
+          "color": "#FFA274",
+          "intensity": 3.45,
+          "offset": [
+            -14,
+            7.6,
+            3.9
+          ]
+        },
+        "hemi": {
+          "sky": "#6E66C8",
+          "ground": "#9A423C",
+          "intensity": 0.38
+        },
+        "rim": {
+          "color": "#B4A2FF",
+          "intensity": 0.38,
+          "offset": [
+            6,
+            7,
+            -8
+          ]
+        },
+        "warmRim": {
+          "color": "#FF7090",
+          "intensity": 1.08,
+          "offset": [
+            -7.5,
+            8.5,
+            -8.5
+          ]
+        },
+        "hazeColor": "#DF889E",
+        "haze": {
+          "start": 1.9,
+          "range": 26,
+          "strength": 0.32
+        },
+        "horizonGlow": "#FFA28A",
+        "mistNear": "#FFB6AC",
+        "mistFar": "#DE889C",
+        "sunShaftColor": "#FFA688",
+        "sunShaftOpacity": 0.185,
+        "grade": {
+          "shadowTint": [
+            0.905,
+            0.895,
+            1.115
+          ],
+          "highlightTint": [
+            1.11,
+            0.965,
+            0.905
+          ],
+          "saturation": 1.14
+        }
+      },
+      "twilight_dusk": {
+        "id": "twilight_dusk",
+        "label": "Twilight Dusk",
+        "bgHex": "#1A215C",
+        "exposure": 1.31,
+        "envIntensity": 0.5,
+        "sky": {
+          "zenith": "#18205C",
+          "mid": "#4C3D8C",
+          "horizon": "#DE8698",
+          "valley": "#F6BEA4",
+          "sunGlow": "#FFB48A",
+          "sunGlowStrength": 0.155,
+          "sunDir": [
+            -0.72,
+            0.06,
+            -0.69
+          ]
+        },
+        "pmrem": {
+          "topSky": "#1E286E",
+          "horizonSky": "#D8829E",
+          "rightFill": "#7878D4",
+          "groundBounce": "#844C62",
+          "groundDeep": "#3E2446",
+          "keyColor": "#FFBC88",
+          "keyIntensity": 13,
+          "rimColor": "#98D4FF",
+          "rimIntensity": 9.2
+        },
+        "sun": {
+          "color": "#FFC08C",
+          "intensity": 3.35,
+          "offset": [
+            -14.2,
+            6.8,
+            4
+          ]
+        },
+        "hemi": {
+          "sky": "#6E72D2",
+          "ground": "#78465C",
+          "intensity": 0.42
+        },
+        "rim": {
+          "color": "#9AD6FF",
+          "intensity": 0.54,
+          "offset": [
+            6,
+            7,
+            -8
+          ]
+        },
+        "warmRim": {
+          "color": "#FF90A8",
+          "intensity": 1.05,
+          "offset": [
+            -7.5,
+            8.5,
+            -8.5
+          ]
+        },
+        "hazeColor": "#9682C8",
+        "haze": {
+          "start": 1.8,
+          "range": 24.5,
+          "strength": 0.36
+        },
+        "horizonGlow": "#FFAE94",
+        "mistNear": "#B8A6E8",
+        "mistFar": "#8678C4",
+        "sunShaftColor": "#FFBA98",
+        "sunShaftOpacity": 0.165,
+        "grade": {
+          "shadowTint": [
+            0.875,
+            0.895,
+            1.145
+          ],
+          "highlightTint": [
+            1.085,
+            0.995,
+            0.955
+          ],
+          "saturation": 1.13
+        }
+      },
+      "misty_dawn": {
+        "id": "misty_dawn",
+        "label": "Misty Dawn",
+        "bgHex": "#36529A",
+        "exposure": 1.3,
+        "envIntensity": 0.52,
+        "sky": {
+          "zenith": "#36529A",
+          "mid": "#7C8CD6",
+          "horizon": "#E8CCE8",
+          "valley": "#FFE8D6",
+          "sunGlow": "#FFDDB8",
+          "sunGlowStrength": 0.135,
+          "sunDir": [
+            -0.52,
+            0.18,
+            -0.84
+          ]
+        },
+        "pmrem": {
+          "topSky": "#4B67B2",
+          "horizonSky": "#E6D0EC",
+          "rightFill": "#D4DDF8",
+          "groundBounce": "#AE826C",
+          "groundDeep": "#7A5A50",
+          "keyColor": "#FFE4C2",
+          "keyIntensity": 11.8,
+          "rimColor": "#EADFFF",
+          "rimIntensity": 6.8
+        },
+        "sun": {
+          "color": "#FFE0BC",
+          "intensity": 3.12,
+          "offset": [
+            -11.5,
+            10.5,
+            4.4
+          ]
+        },
+        "hemi": {
+          "sky": "#C5B8EE",
+          "ground": "#9E7868",
+          "intensity": 0.44
+        },
+        "rim": {
+          "color": "#D8CEFF",
+          "intensity": 0.42,
+          "offset": [
+            6,
+            7,
+            -8
+          ]
+        },
+        "warmRim": {
+          "color": "#FFE4C0",
+          "intensity": 0.72,
+          "offset": [
+            -7,
+            9,
+            -9
+          ]
+        },
+        "hazeColor": "#DAC4EE",
+        "haze": {
+          "start": 1.7,
+          "range": 22,
+          "strength": 0.44
+        },
+        "horizonGlow": "#FFECDC",
+        "mistNear": "#ECD8F5",
+        "mistFar": "#D4C0EC",
+        "sunShaftColor": "#FFECD2",
+        "sunShaftOpacity": 0.18,
+        "grade": {
+          "shadowTint": [
+            0.935,
+            0.925,
+            1.095
+          ],
+          "highlightTint": [
+            1.075,
+            1.015,
+            0.965
+          ],
+          "saturation": 1.06
+        }
+      }
+    }
+  },
+  "quality": {
+    "referenceTier": "high",
+    "profile": {
+      "shadowSize": 1024,
+      "farShadowSize": 1024,
+      "nearShadowSize": 1024,
+      "shadowRadius": 2.8,
+      "nearShadowRadius": 2.8,
+      "pcssEnabled": true,
+      "dprCap": 1.25,
+      "hiResDprCap": 1,
+      "shotDprCap": 1.5
+    },
+    "cascadeFrustum": {
+      "nearSize": 1024,
+      "farSize": 1024,
+      "nearHalfW": 5.2,
+      "nearHalfH": 4.2,
+      "farHalfW": 11,
+      "farHalfH": 8.5,
+      "pcssEnabled": true,
+      "nearActive": true
+    },
+    "composer": {
+      "gtaoScale": 0.5,
+      "gtaoSamples": 8,
+      "pdSamples": 6,
+      "bokehTaps": 6,
+      "maxBlurPx": 6.4,
+      "bloomRadius": 1.05,
+      "bloomStrengthScale": 1,
+      "allowBloom": true,
+      "msaaSamples": 2,
+      "casStrength": 0.26,
+      "sscsStrength": 0.42,
+      "ssrStrength": 0.42,
+      "volumetricQuality": 1,
+      "useSplitDof": true,
+      "nearFarScale": 0.5
+    },
+    "allProfiles": {
+      "cinematic": {
+        "shadowSize": 2048,
+        "farShadowSize": 2048,
+        "nearShadowSize": 4096,
+        "shadowRadius": 3.4,
+        "nearShadowRadius": 3.6,
+        "pcssEnabled": true,
+        "dprCap": 2,
+        "hiResDprCap": 1.5,
+        "shotDprCap": 2
+      },
+      "ultra": {
+        "shadowSize": 1024,
+        "farShadowSize": 1024,
+        "nearShadowSize": 2048,
+        "shadowRadius": 3.2,
+        "nearShadowRadius": 3.2,
+        "pcssEnabled": true,
+        "dprCap": 1.5,
+        "hiResDprCap": 1.25,
+        "shotDprCap": 2
+      },
+      "high": {
+        "shadowSize": 1024,
+        "farShadowSize": 1024,
+        "nearShadowSize": 1024,
+        "shadowRadius": 2.8,
+        "nearShadowRadius": 2.8,
+        "pcssEnabled": true,
+        "dprCap": 1.25,
+        "hiResDprCap": 1,
+        "shotDprCap": 1.5
+      },
+      "balanced": {
+        "shadowSize": 1024,
+        "farShadowSize": 1024,
+        "nearShadowSize": 256,
+        "shadowRadius": 2.4,
+        "nearShadowRadius": 0,
+        "pcssEnabled": false,
+        "dprCap": 1,
+        "hiResDprCap": 1,
+        "shotDprCap": 1
+      }
+    }
+  },
+  "biome": {
+    "id": "sunpetal_meadow",
+    "worldNumber": 1,
+    "label": "Sunpetal Meadow",
+    "shortLabel": "Meadow",
+    "description": "Sunlit alpine clay meadows, stratified terracotta cliffs, crystal waterfalls & cedar mills.",
+    "implemented": true,
+    "defaultLighting": "sunny",
+    "defaultFluid": "water",
+    "defaultGroundSurface": "grass",
+    "strata": {
+      "humus": "#8A614C",
+      "clay": "#FFDDC0",
+      "loam": "#FFFBDC",
+      "umber": "#C79175"
+    },
+    "turfTint": "#FFFFFF",
+    "foliageSssTint": "#C7F552",
+    "bottomBounceColor": "#74CE52",
+    "accentSwatch": "#5AC54F",
+    "hazardBed": {
+      "slabColor": 7766155,
+      "pebbleColors": [
+        9016478,
+        7174276
+      ],
+      "accentTrimColor": 5814338,
+      "trimKind": "moss",
+      "bounceColor": "#74CE52"
+    },
+    "fluidVisuals": {
+      "shallow": "#22BAE8",
+      "deep": "#0C65A0",
+      "foam": "#EFFBFF",
+      "bankPrimary": "#57B03A",
+      "bankSecondary": "#3B8B38",
+      "bankShore": "#7C848E",
+      "haze": "#ACD8F8",
+      "emissiveStrength": 0
+    },
+    "atmosphere": {
+      "mistNear": "#C2EBFF",
+      "mistFar": "#B2E2FF",
+      "sunShaft": "#FFF4CE",
+      "sunShaftOpacity": 0.105,
+      "petalTint": "#FFF3F8",
+      "moteKind": "meadow_butterfly",
+      "moteColors": [
+        16774866,
+        16765050,
+        11069183,
+        16759008
+      ]
+    },
+    "audio": {
+      "bgmStems": [
+        "bgm_rhythm_bass",
+        "bgm_melody_flute",
+        "bgm_sparkle_perc"
+      ],
+      "ambienceStem": "amb_meadow_breeze",
+      "defaultStepSurface": "grass"
+    }
+  },
+  "surfacePhysics": {
+    "grass": {
+      "id": "grass",
+      "label": "Meadow Turf",
+      "frictionMul": 1,
+      "accelMul": 1,
+      "counterAccelMul": 1,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_grass",
+      "landAudio": "mango_land_grass",
+      "dustPalette": [
+        16775142,
+        15920082,
+        15267284,
+        16179906
+      ]
+    },
+    "wood": {
+      "id": "wood",
+      "label": "Carved Wood",
+      "frictionMul": 1,
+      "accelMul": 1,
+      "counterAccelMul": 1,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_wood",
+      "landAudio": "mango_land_wood",
+      "dustPalette": [
+        12746310,
+        11035956,
+        14195034
+      ]
+    },
+    "leaf": {
+      "id": "leaf",
+      "label": "Canopy Leaf",
+      "frictionMul": 0.96,
+      "accelMul": 1,
+      "counterAccelMul": 1,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_grass",
+      "landAudio": "mango_land_grass",
+      "dustPalette": [
+        10085983,
+        5948751,
+        4165435,
+        16771226
+      ]
+    },
+    "stone": {
+      "id": "stone",
+      "label": "Chiseled Stone",
+      "frictionMul": 1.04,
+      "accelMul": 1.02,
+      "counterAccelMul": 1.05,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_wood",
+      "landAudio": "mango_land_wood",
+      "dustPalette": [
+        10003122,
+        7766155,
+        12765910
+      ]
+    },
+    "brick": {
+      "id": "brick",
+      "label": "Fortress Brick",
+      "frictionMul": 1.05,
+      "accelMul": 1.02,
+      "counterAccelMul": 1.06,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_wood",
+      "landAudio": "mango_land_wood",
+      "dustPalette": [
+        7240606,
+        4410992,
+        11056326
+      ]
+    },
+    "cloud": {
+      "id": "cloud",
+      "label": "Cushion Cloud",
+      "frictionMul": 0.88,
+      "accelMul": 0.96,
+      "counterAccelMul": 0.92,
+      "bounceRestitution": 0.24,
+      "stepAudio": "mango_step_grass",
+      "landAudio": "mango_land_grass",
+      "dustPalette": [
+        16777215,
+        15267071,
+        16184042
+      ]
+    },
+    "ice": {
+      "id": "ice",
+      "label": "Glacier Ice",
+      "frictionMul": 0.22,
+      "accelMul": 0.42,
+      "counterAccelMul": 0.28,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_wood",
+      "landAudio": "mango_land_wood",
+      "dustPalette": [
+        14481151,
+        9099519,
+        16777215
+      ]
+    },
+    "snow": {
+      "id": "snow",
+      "label": "Packed Snow",
+      "frictionMul": 0.84,
+      "accelMul": 0.92,
+      "counterAccelMul": 0.88,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_grass",
+      "landAudio": "mango_land_grass",
+      "dustPalette": [
+        16777215,
+        15003900,
+        13033461
+      ]
+    },
+    "lava_crust": {
+      "id": "lava_crust",
+      "label": "Scorched Basalt",
+      "frictionMul": 1.02,
+      "accelMul": 1,
+      "counterAccelMul": 1.02,
+      "bounceRestitution": 0,
+      "stepAudio": "mango_step_wood",
+      "landAudio": "mango_land_wood",
+      "dustPalette": [
+        5524044,
+        9128240,
+        16746547
+      ]
+    },
+    "starlight": {
+      "id": "starlight",
+      "label": "Velvet Starlight",
+      "frictionMul": 0.92,
+      "accelMul": 1.12,
+      "counterAccelMul": 1.08,
+      "bounceRestitution": 0.28,
+      "stepAudio": "mango_step_grass",
+      "landAudio": "mango_land_grass",
+      "dustPalette": [
+        16769126,
+        16743397,
+        7795967,
+        16181503
+      ]
+    }
+  },
+  "assets": {
+    "modelCount": 48,
+    "models": [
+      "public/models/characters/bird.glb",
+      "public/models/characters/coin.glb",
+      "public/models/characters/faster_bird.glb",
+      "public/models/characters/faster_fish.glb",
+      "public/models/characters/fish.glb",
+      "public/models/characters/jumping_spider.glb",
+      "public/models/characters/last_star.glb",
+      "public/models/characters/mango.glb",
+      "public/models/characters/spider.glb",
+      "public/models/characters/star.glb",
+      "public/models/characters/wonder_bud.glb",
+      "public/models/characters/wonder_coin.glb",
+      "public/models/characters/wonder_flower.glb",
+      "public/models/characters/wonder_seed.glb",
+      "public/models/world/axe_trap.glb",
+      "public/models/world/bouncepad.glb",
+      "public/models/world/bridge_anchor_bracket.glb",
+      "public/models/world/bridge_plank.glb",
+      "public/models/world/bridge_post.glb",
+      "public/models/world/butterfly.glb",
+      "public/models/world/checkpoint_flag.glb",
+      "public/models/world/circular_saw.glb",
+      "public/models/world/cloud_puff.glb",
+      "public/models/world/fg_fern_frond.glb",
+      "public/models/world/flame.glb",
+      "public/models/world/float_platform.glb",
+      "public/models/world/flower_cluster.glb",
+      "public/models/world/grass_tuft.glb",
+      "public/models/world/hill_mound_striped.glb",
+      "public/models/world/ladder_rail_post.glb",
+      "public/models/world/ladder_rung.glb",
+      "public/models/world/lilypad.glb",
+      "public/models/world/meadow_bush.glb",
+      "public/models/world/mountain_alpine.glb",
+      "public/models/world/mushroom_red.glb",
+      "public/models/world/mushroom_tan.glb",
+      "public/models/world/pebble.glb",
+      "public/models/world/pine_tree.glb",
+      "public/models/world/rope_segment.glb",
+      "public/models/world/signpost.glb",
+      "public/models/world/spike_block.glb",
+      "public/models/world/spike.glb",
+      "public/models/world/stone_arch.glb",
+      "public/models/world/tree_round_canopy.glb",
+      "public/models/world/vine_segment.glb",
+      "public/models/world/waterfall_rocks.glb",
+      "public/models/world/waterwheel.glb",
+      "public/models/world/wooden_fence.glb"
+    ],
+    "textureCount": 56,
+    "textures": [
+      "public/textures/basalt_cap_albedo.webp",
+      "public/textures/basalt_cap_normal.webp",
+      "public/textures/basalt_cap_rough.webp",
+      "public/textures/basalt_cliff_albedo.webp",
+      "public/textures/basalt_cliff_normal.webp",
+      "public/textures/canopy_bark_albedo.webp",
+      "public/textures/canopy_bark_normal.webp",
+      "public/textures/canopy_leaf_albedo.webp",
+      "public/textures/canopy_leaf_normal.webp",
+      "public/textures/canopy_leaf_rough.webp",
+      "public/textures/carved_wood_albedo.webp",
+      "public/textures/carved_wood_normal.webp",
+      "public/textures/carved_wood_rough.webp",
+      "public/textures/castle_brick_albedo.webp",
+      "public/textures/castle_brick_normal.webp",
+      "public/textures/castle_brick_rough.webp",
+      "public/textures/castle_cap_albedo.webp",
+      "public/textures/castle_cap_normal.webp",
+      "public/textures/chiseled_mountain_normal.webp",
+      "public/textures/cloud_turf_albedo.webp",
+      "public/textures/cloud_turf_normal.webp",
+      "public/textures/cloud_turf_rough.webp",
+      "public/textures/felt_wool_albedo.webp",
+      "public/textures/felt_wool_normal.webp",
+      "public/textures/glacier_cliff_albedo.webp",
+      "public/textures/glacier_cliff_normal.webp",
+      "public/textures/glacier_snow_albedo.webp",
+      "public/textures/glacier_snow_normal.webp",
+      "public/textures/glacier_snow_rough.webp",
+      "public/textures/grass_turf_albedo.webp",
+      "public/textures/grass_turf_normal.webp",
+      "public/textures/grass_turf_rough.webp",
+      "public/textures/hero_props_atlas_mask.webp",
+      "public/textures/hero_props_atlas_normal.webp",
+      "public/textures/hero_props_atlas.webp",
+      "public/textures/limestone_cliff_albedo.webp",
+      "public/textures/limestone_cliff_normal.webp",
+      "public/textures/meadow_flora_atlas.webp",
+      "public/textures/mossy_stone_albedo.webp",
+      "public/textures/mossy_stone_normal.webp",
+      "public/textures/mossy_stone_rough.webp",
+      "public/textures/organic_earth_albedo.webp",
+      "public/textures/organic_earth_normal.webp",
+      "public/textures/organic_earth_rough.webp",
+      "public/textures/river_boulders_albedo.webp",
+      "public/textures/river_boulders_normal.webp",
+      "public/textures/river_boulders_rough.webp",
+      "public/textures/terracotta_clay_albedo.webp",
+      "public/textures/terracotta_clay_normal.webp",
+      "public/textures/terracotta_clay_rough.webp",
+      "public/textures/waterfall_cascade.webp",
+      "public/textures/whimsy_cap_albedo.webp",
+      "public/textures/whimsy_cap_normal.webp",
+      "public/textures/whimsy_cap_rough.webp",
+      "public/textures/whimsy_cliff_albedo.webp",
+      "public/textures/whimsy_cliff_normal.webp"
+    ],
+    "world1Audio": {
+      "bgmStems": [
+        "bgm_rhythm_bass",
+        "bgm_melody_flute",
+        "bgm_sparkle_perc"
+      ],
+      "ambienceStem": "amb_meadow_breeze",
+      "availableOggCount": 50,
+      "codecNote": "Web .ogg assets are Ogg Opus (48 kHz stereo); Fletch native uses MP3 or QOA/Vorbis."
+    }
+  },
+  "referencePoses": [
+    {
+      "id": "spawn_vista",
+      "file": "parity_1_1_spawn.png",
+      "width": 1280,
+      "height": 720,
+      "stage": "1-1",
+      "camX": 4.35,
+      "wx": 64,
+      "wy": 220,
+      "description": "Opening meadow vista: spawn, first terrace, wonder bud, and green bouncepad."
+    },
+    {
+      "id": "mid_valley_waterfall",
+      "file": "parity_1_1_mid_valley.png",
+      "width": 1280,
+      "height": 720,
+      "stage": "1-1",
+      "camX": 12.2,
+      "wx": 416,
+      "wy": 220,
+      "description": "Mid-valley gap waterfall, twin recessed vine pillars, wooden creek bridge, and fish."
+    },
+    {
+      "id": "goal_arch",
+      "file": "parity_1_1_goal.png",
+      "width": 1280,
+      "height": 720,
+      "stage": "1-1",
+      "camX": 36.6,
+      "wx": 1648,
+      "wy": 188,
+      "description": "Finale approach: exit terrace, wood bouncepad, stepping ledge, and Goal Star arch."
+    }
+  ]
+}
