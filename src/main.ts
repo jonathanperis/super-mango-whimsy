@@ -103,6 +103,7 @@ import {
 } from './gameplay/player';
 import { SandboxEntities } from './gameplay/entities/index';
 import { HudUI, type DrawerTabId, type StageClearPayload, type StageRank } from './ui/hud';
+import { createThemeColorSync } from './ui/themeColorSync';
 
 declare global {
   interface Window {
@@ -546,6 +547,11 @@ async function boot(): Promise<void> {
     onContextLost: () => onCtxLostHandler?.(),
     onContextRestored: () => onCtxRestoredHandler?.(),
   });
+  const themeColorSync = createThemeColorSync();
+  const syncBrowserThemeColor = (force = false, nowMs?: number): void => {
+    const hex = diorama.getEffectiveSkyTopHex?.();
+    if (hex) themeColorSync.sync(hex, { force, nowMs });
+  };
   const { renderer, scene, camera } = diorama;
   // Steam HD Craft Pack (no-op on Web: 0 network requests, 0 dynamic KTX2Loader chunk load)
   let steamCraftKeys: string[] = [];
@@ -600,6 +606,7 @@ async function boot(): Promise<void> {
   const dioramaFx = diorama as unknown as DioramaFxHandle;
 
   diorama.setLightingPreset?.(settings.lightingPreset);
+  syncBrowserThemeColor(true);
   composer.setEffectToggles?.({
     gtao: settings.gtao,
     dof: settings.dof,
@@ -795,6 +802,7 @@ async function boot(): Promise<void> {
         const resolved = level.defaultLighting ?? 'sunny';
         settings.lightingPreset = resolved;
         diorama.setLightingPreset?.(resolved);
+        syncBrowserThemeColor(true);
         hud.syncSettingsUi(settings);
       } else if (typeof value === 'string' && VALID_PRESETS.has(value)) {
         const nextPreset = value as LightingPreset;
@@ -802,6 +810,7 @@ async function boot(): Promise<void> {
         settings.lightingOverride = true;
         settings.lightingPreset = nextPreset;
         diorama.setLightingPreset?.(nextPreset);
+        syncBrowserThemeColor(true);
         hud.syncSettingsUi(settings);
       }
       saveJsonStorage(SETTINGS_KEY, settings);
@@ -916,6 +925,7 @@ async function boot(): Promise<void> {
     pendingClearPayload = null;
     pendingClearShown = false;
     diorama.setWonderMode(false, 0, true);
+    syncBrowserThemeColor(true);
     audio.setWonderTempo(false);
     cameraRig.resetEffects();
     dampedPlayerVx = 0;
@@ -977,6 +987,7 @@ async function boot(): Promise<void> {
     accumulator = 0;
     diorama.setWonderMode(false, 0, true);
     diorama.setLightingPreset?.(settings.lightingPreset);
+    syncBrowserThemeColor(true);
     audio.resetPlaybackState();
     audio.setMusicIntensity(0.35);
     cameraRig.resetEffects();
@@ -1483,6 +1494,7 @@ async function boot(): Promise<void> {
       onSensorMoodChange(mood: { lightingPreset?: LightingPreset; cameraZoom?: number }) {
         if (mood.lightingPreset) {
           diorama.setLightingPreset?.(mood.lightingPreset);
+          syncBrowserThemeColor(true);
         }
         if (typeof mood.cameraZoom === 'number' && Number.isFinite(mood.cameraZoom)) {
           cameraRig.setZoneZoom(mood.cameraZoom);
@@ -1778,6 +1790,7 @@ async function boot(): Promise<void> {
 
   entities.buildLevel(level);
   diorama.applyAtmosphereOverrides?.(level.atmosphere);
+  syncBrowserThemeColor(true);
   prewarmMistForPhase();
   entities.setCullingEnabled(false);
   // Keep NUM_POINT_LIGHTS constant (0) across the entire course so offscreen culling or
@@ -1818,6 +1831,7 @@ async function boot(): Promise<void> {
     particlesFx.handleContextRestored?.();
     handleResize();
     diorama.setLightingPreset?.(settings.lightingPreset);
+    syncBrowserThemeColor(true);
     composer.setEffectToggles?.({
       gtao: settings.gtao,
       dof: settings.dof,
@@ -2118,6 +2132,7 @@ async function boot(): Promise<void> {
       particles.clearDynamic();
       prewarmMistForPhase();
       diorama.setWonderMode(false, 0, true);
+      syncBrowserThemeColor(true);
 
       if (!shotMode) {
         updateGameRichPresence(getHudPhaseCode(), level.name, resolveLevelBiomeId(level));
@@ -2270,6 +2285,7 @@ async function boot(): Promise<void> {
     closeDrawer: () => setPaused(false),
     setLightingPreset: (preset) => {
       applySettings('lightingPreset', preset);
+      syncBrowserThemeColor(true);
       hud.syncSettingsUi(settings);
     },
     setQuality: (q) => {
@@ -2398,6 +2414,7 @@ async function boot(): Promise<void> {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     hud.dispose();
+    themeColorSync.dispose();
     gpuPerfOverlay.dispose();
     audio.dispose();
     inputCtrl.dispose();
@@ -2729,12 +2746,14 @@ async function boot(): Promise<void> {
       // Interpolate camera at full display refresh rate (120 Hz ProMotion) to eliminate 60 Hz scrolling stutter
       cameraRig.applyRenderAlpha(alpha);
       composer.render();
+      syncBrowserThemeColor(false, now);
       if (gpuPerfOverlay.isVisible() && composer.getTelemetry) {
         gpuPerfOverlay.update(composer.getTelemetry(), now);
       }
       needsPausedRender = false;
     } else if (needsPausedRender) {
       composer.render();
+      syncBrowserThemeColor(false, now);
       if (gpuPerfOverlay.isVisible() && composer.getTelemetry) {
         gpuPerfOverlay.update(composer.getTelemetry(), now);
       }

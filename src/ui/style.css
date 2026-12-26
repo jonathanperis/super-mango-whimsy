@@ -54,6 +54,7 @@ body {
   height: 100dvh;
   overflow: hidden;
   background: #1c88eb;
+  transition: background-color 0.24s ease;
   font-family: var(--font-display);
   color: var(--text-main);
   -webkit-font-smoothing: antialiased;
@@ -3218,7 +3219,9 @@ kbd.kbd-ico {
   .phase-wipe-emblem,
   .mood-pill,
   .phase-card,
-  #loading-screen {
+  #loading-screen,
+  html,
+  body {
     transition-duration: 0.01ms;
   }
 }

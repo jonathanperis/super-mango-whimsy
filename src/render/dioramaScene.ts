@@ -9,6 +9,7 @@ import {
 } from './craftMaterials';
 import { sharedInteractionField } from './interactionField';
 import { sharedLocalLightManager } from './localLights';
+import { computeEffectiveSkyTopHex } from '../ui/themeColorSync';
 
 /**
  * High-performance Pixar / Nintendo miniature clay diorama scene:
@@ -2315,6 +2316,7 @@ export interface DioramaSceneHandle {
     overrides?: LevelAtmosphereOverrides,
     fallbackStrata?: { humus: string; clay: string; loam: string; umber: string },
   ) => void;
+  getEffectiveSkyTopHex?: () => string;
   getLightingPreset: () => LightingPreset;
   setWonderMode: (active: boolean, intensity?: number, immediate?: boolean) => void;
   setWonderOrigin: (x: number, y: number, z?: number) => void;
@@ -3994,6 +3996,80 @@ export function createDioramaScene(
     }
   }
 
+  // Cached zero-allocation sky-top hex reader for browser theme-color synchronization
+  const _skyZenithRgb: [number, number, number] = [0, 0, 0];
+  const _biomeZenithRgb: [number, number, number] = [0, 0, 0];
+  let _skyHexCached = '';
+  let _skyHexZr = NaN;
+  let _skyHexZg = NaN;
+  let _skyHexZb = NaN;
+  let _skyHexBMix = NaN;
+  let _skyHexBr = NaN;
+  let _skyHexBg = NaN;
+  let _skyHexBb = NaN;
+  let _skyHexSunDisk = NaN;
+  let _skyHexWMix = NaN;
+  let _skyHexBiomeId = '';
+  let _skyHexHasCustomTop = false;
+
+  function getEffectiveSkyTopHex(): string {
+    const su = skyDome.material.uniforms;
+    const zCol = su.uZenithColor.value as THREE.Color;
+    const bCol = su.uBiomeZenith.value as THREE.Color;
+    const bMix = Number(su.uBiomeSkyMix?.value ?? 0);
+    const sunDisk = Number(su.uSunDiskStrength?.value ?? 0);
+    const wMix = Number(su.uWonderMix?.value ?? 0);
+    const biomeId = typeof scene.userData.biomeId === 'string' ? scene.userData.biomeId : '';
+    const hasCustomSkyTop = Boolean(activeAtmoOverrides?.skyTop);
+
+    if (
+      _skyHexCached &&
+      zCol.r === _skyHexZr &&
+      zCol.g === _skyHexZg &&
+      zCol.b === _skyHexZb &&
+      bMix === _skyHexBMix &&
+      bCol.r === _skyHexBr &&
+      bCol.g === _skyHexBg &&
+      bCol.b === _skyHexBb &&
+      sunDisk === _skyHexSunDisk &&
+      wMix === _skyHexWMix &&
+      biomeId === _skyHexBiomeId &&
+      hasCustomSkyTop === _skyHexHasCustomTop
+    ) {
+      return _skyHexCached;
+    }
+
+    _skyHexZr = zCol.r;
+    _skyHexZg = zCol.g;
+    _skyHexZb = zCol.b;
+    _skyHexBMix = bMix;
+    _skyHexBr = bCol.r;
+    _skyHexBg = bCol.g;
+    _skyHexBb = bCol.b;
+    _skyHexSunDisk = sunDisk;
+    _skyHexWMix = wMix;
+    _skyHexBiomeId = biomeId;
+    _skyHexHasCustomTop = hasCustomSkyTop;
+
+    _skyZenithRgb[0] = zCol.r;
+    _skyZenithRgb[1] = zCol.g;
+    _skyZenithRgb[2] = zCol.b;
+    _biomeZenithRgb[0] = bCol.r;
+    _biomeZenithRgb[1] = bCol.g;
+    _biomeZenithRgb[2] = bCol.b;
+
+    _skyHexCached = computeEffectiveSkyTopHex({
+      zenithLinear: _skyZenithRgb,
+      biomeId,
+      biomeSkyMix: bMix,
+      biomeZenithLinear: _biomeZenithRgb,
+      sunDiskStrength: sunDisk,
+      wonderMix: wMix,
+      hasCustomSkyTop,
+    });
+    return _skyHexCached;
+  }
+
   return {
     renderer,
     scene,
@@ -4007,6 +4083,7 @@ export function createDioramaScene(
     updateShadowFocus,
     setLightingPreset,
     applyAtmosphereOverrides,
+    getEffectiveSkyTopHex,
     getLightingPreset: () => activePresetName,
     setWonderMode,
     setWonderOrigin,
