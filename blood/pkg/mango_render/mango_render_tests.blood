@@ -85,3 +85,43 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
     assert pal.exposure > 1.1f32 && pal.exposure < 1.6f32
     assert RenderPipelineConfig.gpu_1280x720().msaa_samples == 1u32
 }
+
+test "M2 Bugbot regressions: authored extra lights and morph->skin order" {
+    let stage = builtin_stage_1_1_visual()
+    let mgr = mango_core.LocalLightManager.new()
+    populate_stage_local_lights(stage, mut mgr)
+    let (extra, cnt) = build_extra_lights_for_focus(mgr, mango_core.wx(stage.stars[0].x_px.to_f64()))
+    assert cnt > 0u64 && cnt <= 12u64
+    let star_ref = mgr.find_light_by_id("star_0")
+    assert star_ref is .Some(_)
+    let found_star = false
+    for i in 0..cnt {
+        let lt = extra.lights[i]
+        if std.f32.abs(lt.range - 3.6f32) < 0.01f32 && std.f32.abs(lt.intensity - 1.5f32) < 0.01f32 {
+            assert lt.color.r > 240u8 && lt.color.g > 200u8 && lt.color.b < 120u8
+            assert std.f32.abs(lt.position.y - mango_core.wy(stage.stars[0].y_px.to_f64()).to_f32()) < 0.01f32
+            found_star = true
+        }
+    }
+    assert found_star
+
+    let v0 = fletch.Vertex3D.new(math.Vec3.new(1.0f32, 2.0f32, 3.0f32), math.Vec3.Y, math.Vec2.ZERO, fletch.WHITE)
+    let base = fletch.Mesh3D { vertices: [v0], indices: [] }
+    let mt = fletch.MorphTarget {
+        pos_deltas: [math.Vec3.new(0.0f32, 1.5f32, 0.0f32)],
+        normal_deltas: [math.Vec3.ZERO],
+    }
+    let no_skin = fletch.SkinWeights { joints: [], weights: [] }
+    let dst_morph_only: Vec<fletch.Vertex3D> = [v0]
+    let upd_m = eval_part_morph_and_skin(base, [mt.clone()], [1.0f32], no_skin, [], mut dst_morph_only)
+    assert upd_m
+    assert std.f32.abs(dst_morph_only[0].pos.y - 3.5f32) < 0.001f32
+
+    let skin = fletch.SkinWeights { joints: [[0u16, 0u16, 0u16, 0u16]], weights: [[1.0f32, 0.0f32, 0.0f32, 0.0f32]] }
+    let tx_mat = math.Mat4.from_translation(math.Vec3.new(5.0f32, 0.0f32, 0.0f32))
+    let dst_both: Vec<fletch.Vertex3D> = [v0]
+    let upd_b = eval_part_morph_and_skin(base, [mt], [1.0f32], skin, [tx_mat], mut dst_both)
+    assert upd_b
+    assert std.f32.abs(dst_both[0].pos.x - 6.0f32) < 0.001f32
+    assert std.f32.abs(dst_both[0].pos.y - 3.5f32) < 0.001f32
+}
