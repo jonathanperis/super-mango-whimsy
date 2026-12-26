@@ -111,7 +111,7 @@ priv fn save_png(path: str, img: image.Image) -> bool needs { std.sys.Fs, std.sy
 }
 
 priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
-    let static_models: [(str, str); 26] = [
+    let static_models: [(str, str); 27] = [
         ("mountain_alpine", "models/world/mountain_alpine.glb"),
         ("hill_mound_striped", "models/world/hill_mound_striped.glb"),
         ("cloud_puff", "models/world/cloud_puff.glb"),
@@ -136,24 +136,24 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys
         ("bridge_post", "models/world/bridge_post.glb"),
         ("float_platform", "models/world/float_platform.glb"),
         ("checkpoint_flag", "models/world/checkpoint_flag.glb"),
+        ("vine_segment", "models/world/vine_segment.glb"),
         ("coin", "models/characters/coin.glb"),
         ("star", "models/characters/star.glb"),
     ]
-    for i in 0..26u64 {
+    for i in 0..27u64 {
         let bytes = read_asset_bytes(static_models[i].1)
         if bytes.len() > 0u64 {
             let _ = bank.register_glb(static_models[i].0, bytes)
         }
     }
-    let extra_models: [(str, str); 6] = [
+    let extra_models: [(str, str); 5] = [
         ("last_star", "models/characters/last_star.glb"),
         ("wonder_coin", "models/characters/wonder_coin.glb"),
         ("wonder_bud", "models/characters/wonder_bud.glb"),
         ("wonder_flower", "models/characters/wonder_flower.glb"),
         ("wonder_seed", "models/characters/wonder_seed.glb"),
-        ("fish", "models/characters/fish.glb"),
     ]
-    for i in 0..6u64 {
+    for i in 0..5u64 {
         let bytes = read_asset_bytes(extra_models[i].1)
         if bytes.len() > 0u64 {
             let _ = bank.register_glb(extra_models[i].0, bytes)
@@ -161,11 +161,23 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys
     }
     let mango_bytes = read_asset_bytes("models/characters/mango.glb")
     if mango_bytes.len() > 0u64 {
-        let _ = bank.register_animated_glb("mango", mango_bytes)
+        if bank.register_animated_glb("mango", mango_bytes) {
+            let _ = bank.select_skinned_clip("mango", "Idle")
+        }
     }
     let spider_bytes = read_asset_bytes("models/characters/spider.glb")
     if spider_bytes.len() > 0u64 {
-        let _ = bank.register_animated_glb("spider", spider_bytes)
+        if bank.register_animated_glb("spider", spider_bytes) {
+            let _ = bank.select_skinned_clip("spider", "Idle")
+        }
+    }
+    let fish_bytes = read_asset_bytes("models/characters/fish.glb")
+    if fish_bytes.len() > 0u64 {
+        if bank.register_animated_glb("fish", fish_bytes) {
+            if !bank.select_skinned_clip("fish", "Breach") {
+                let _ = bank.select_skinned_clip("fish", "Swim")
+            }
+        }
     }
 
     let ktx_textures: [(str, str); 13] = [
@@ -260,6 +272,12 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
+    if args.len() >= 2u64 && args[0u64] == "--capture-1-1" {
+        provide { fletch_linux.LinuxSys, fletch_linux.Offscreen(1280u32, 720u32), fletch_linux.AudioOutput(48000u32, true) } {
+            run_capture_1_1(args[1u64])
+        }
+        return
+    }
     if args.len() >= 3u64 && args[1u64] == "--capture-1-1" {
         provide { fletch_linux.LinuxSys, fletch_linux.Offscreen(1280u32, 720u32), fletch_linux.AudioOutput(48000u32, true) } {
             run_capture_1_1(args[2u64])

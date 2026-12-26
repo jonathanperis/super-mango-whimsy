@@ -110,8 +110,9 @@ priv fn save_png(path: str, img: image.Image) -> bool needs { std.sys.Fs, std.sy
     }
 }
 
-priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
-    let static_models: [(str, str); 26] = [
+priv fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D, fletch_mac.MacSys } {
+    let tg0 = fletch_mac.MacSys.now_ns()
+    let static_models: [(str, str); 27] = [
         ("mountain_alpine", "models/world/mountain_alpine.glb"),
         ("hill_mound_striped", "models/world/hill_mound_striped.glb"),
         ("cloud_puff", "models/world/cloud_puff.glb"),
@@ -136,37 +137,51 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys
         ("bridge_post", "models/world/bridge_post.glb"),
         ("float_platform", "models/world/float_platform.glb"),
         ("checkpoint_flag", "models/world/checkpoint_flag.glb"),
+        ("vine_segment", "models/world/vine_segment.glb"),
         ("coin", "models/characters/coin.glb"),
         ("star", "models/characters/star.glb"),
     ]
-    for i in 0..26u64 {
+    for i in 0..27u64 {
         let bytes = read_asset_bytes(static_models[i].1)
         if bytes.len() > 0u64 {
             let _ = bank.register_glb(static_models[i].0, bytes)
         }
     }
-    let extra_models: [(str, str); 6] = [
+    let extra_models: [(str, str); 5] = [
         ("last_star", "models/characters/last_star.glb"),
         ("wonder_coin", "models/characters/wonder_coin.glb"),
         ("wonder_bud", "models/characters/wonder_bud.glb"),
         ("wonder_flower", "models/characters/wonder_flower.glb"),
         ("wonder_seed", "models/characters/wonder_seed.glb"),
-        ("fish", "models/characters/fish.glb"),
     ]
-    for i in 0..6u64 {
+    for i in 0..5u64 {
         let bytes = read_asset_bytes(extra_models[i].1)
         if bytes.len() > 0u64 {
             let _ = bank.register_glb(extra_models[i].0, bytes)
         }
     }
+    // Load skinned KHR_mesh_quantization characters via register_animated_glb so IBM scales apply
     let mango_bytes = read_asset_bytes("models/characters/mango.glb")
     if mango_bytes.len() > 0u64 {
-        let _ = bank.register_animated_glb("mango", mango_bytes)
+        if bank.register_animated_glb("mango", mango_bytes) {
+            let _ = bank.select_skinned_clip("mango", "Idle")
+        }
     }
     let spider_bytes = read_asset_bytes("models/characters/spider.glb")
     if spider_bytes.len() > 0u64 {
-        let _ = bank.register_animated_glb("spider", spider_bytes)
+        if bank.register_animated_glb("spider", spider_bytes) {
+            let _ = bank.select_skinned_clip("spider", "Idle")
+        }
     }
+    let fish_bytes = read_asset_bytes("models/characters/fish.glb")
+    if fish_bytes.len() > 0u64 {
+        if bank.register_animated_glb("fish", fish_bytes) {
+            if !bank.select_skinned_clip("fish", "Breach") {
+                let _ = bank.select_skinned_clip("fish", "Swim")
+            }
+        }
+    }
+    let tg1 = fletch_mac.MacSys.now_ns()
 
     let ktx_textures: [(str, str); 13] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
@@ -189,6 +204,23 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys
             let _ = bank.register_ktx2(ktx_textures[i].0, bytes)
         }
     }
+    let tk1 = fletch_mac.MacSys.now_ns()
+    (tg1 - tg0, tk1 - tg1)
+}
+
+priv fn sort_f64_asc(mut xs: Vec<f64>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] {
+                let tmp = xs[i]
+                xs[i] = xs[j]
+                xs[j] = tmp
+            }
+            j = j + 1u64
+        }
+    }
 }
 
 priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_mac.MacSys, fletch_mac.OffscreenControl } {
@@ -201,12 +233,18 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
 
     let t0 = fletch_mac.MacSys.now_ns()
     let bank = mango_render.AssetBank.new()
-    register_world1_assets(mut bank)
+    let (glb_ns, ktx_ns) = register_world1_assets(mut bank)
+    let ta0 = fletch_mac.MacSys.now_ns()
     let audio = mango_render.WorldAudioState.load_and_start_world1(bass_mp3, flute_mp3, perc_mp3, amb_mp3)
+    let ta1 = fletch_mac.MacSys.now_ns()
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
     let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
     let t_ready = fletch_mac.MacSys.now_ns()
     let cold_start_ms = (t_ready - t0).to_f64() / 1000000.0
+    let glb_ms = glb_ns.to_f64() / 1000000.0
+    let ktx2_ms = ktx_ns.to_f64() / 1000000.0
+    let audio_ms = (ta1 - ta0).to_f64() / 1000000.0
+    let setup_ms = (t_ready - ta1).to_f64() / 1000000.0
 
     // Capture 3 exact Stage 1-1 parity poses
     renderer.render_frame(mut bank, mango_render.stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
@@ -226,18 +264,32 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     let shaders_loaded = renderer.shaders.loaded_count
     let frame_failed = fletch_mac.Offscreen.last_frame_failed()
 
-    // 60-frame sweep benchmark
+    // 60-frame sweep benchmark (separate render-only vs present timings)
+    let frame_samples: Vec<f64> = []
+    let render_ns_sum: u64 = 0u64
+    let present_ns_sum: u64 = 0u64
     let tb0 = fletch_mac.MacSys.now_ns()
     for fi in 0..60u32 {
         let cx = 4.35f32 + fi.to_f32() * 0.5f32
         let mx = 64.0 + fi.to_f64() * 24.0
         let tsec = fi.to_f32() / 60.0f32
+        let tf0 = fletch_mac.MacSys.now_ns()
         renderer.render_frame(mut bank, cx, mx, 220.0, tsec, 0.0f32)
+        let tf1 = fletch_mac.MacSys.now_ns()
         fletch_mac.Offscreen.present()
+        let tf2 = fletch_mac.MacSys.now_ns()
+        render_ns_sum = render_ns_sum + (tf1 - tf0)
+        present_ns_sum = present_ns_sum + (tf2 - tf1)
+        frame_samples.push((tf2 - tf0).to_f64() / 1000000.0)
     }
     let tb1 = fletch_mac.MacSys.now_ns()
+    sort_f64_asc(mut frame_samples)
+    let p50_ms = frame_samples[30u64]
+    let p95_ms = frame_samples[57u64]
     let bench_ms = (tb1 - tb0).to_f64() / 1000000.0
     let avg_ms = bench_ms / 60.0
+    let render_avg_ms = (render_ns_sum.to_f64() / 60.0) / 1000000.0
+    let present_avg_ms = (present_ns_sum.to_f64() / 60.0) / 1000000.0
     let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
     let bench_failed = fletch_mac.Offscreen.last_frame_failed()
 
@@ -254,11 +306,17 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     renderer.unload()
     bank.unload()
 
-    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} avg_frame_ms=${avg_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
+    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
 }
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
+    if args.len() >= 2u64 && args[0u64] == "--capture-1-1" {
+        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
+            run_capture_1_1(args[1u64])
+        }
+        return
+    }
     if args.len() >= 3u64 && args[1u64] == "--capture-1-1" {
         provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
             run_capture_1_1(args[2u64])

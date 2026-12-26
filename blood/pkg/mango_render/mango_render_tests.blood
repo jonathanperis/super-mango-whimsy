@@ -74,3 +74,13 @@ test "M2 WorldAudioState ducking, Wonder 1.12x pitch, and rumble specs" {
     let burst = rumble_spec_for(.WonderBurst)
     assert burst.left_motor > 0.5f32 && burst.right_motor > 0.5f32 && burst.duration_sec > 0.2f32
 }
+
+test "M2 linear HDR color conversion helper matches sRGB curve" {
+    let sky_lin = rgba_srgb_to_linear_rgba(fletch.Rgba.rgb(128u8, 255u8, 0u8))
+    assert sky_lin.r > 50u8 && sky_lin.r < 60u8
+    assert sky_lin.g == 255u8
+    assert sky_lin.b == 0u8
+    assert sky_lin.a == 255u8
+    let pal = world1_sunny_palette()
+    assert pal.exposure > 0.9f32 && pal.exposure < 1.15f32
+}

@@ -44,6 +44,7 @@ pub struct SkinnedAsset {
     pub world_mats: Vec<math.Mat4>
     pub skin_mats: Vec<math.Mat4>
     pub active_clip_idx: u64
+    pub last_skin_time: f32
 }
 
 pub struct TextureEntry {
@@ -124,11 +125,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
     for i in 0..model.parts.len() {
         let p: view fletch.ModelPart = model.parts[i]
         let gid = fletch.load_mesh_gpu(p.mesh)
+        let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch.Material3DExt.ggx() }
         gparts.push(GpuModelPart {
             gpu_mesh: gid,
             material: p.material,
             pbr_maps: p.pbr_maps,
-            material_ext: p.material_ext,
+            material_ext: upgraded_ext,
             texture: p.texture,
             transform: p.transform,
         })
@@ -187,6 +189,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             .Some(w) => w.clone(),
             .None => fletch.SkinWeights { joints: [], weights: [] },
         }
+        let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch.Material3DExt.ggx() }
         rparts.push(SkinnedPartRuntime {
             gpu_mesh: gid,
             base_mesh: anim.parts[i].base_mesh.clone(),
@@ -196,7 +199,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             scratch_verts: move sv,
             material: anim.parts[i].material,
             pbr_maps: anim.parts[i].pbr_maps,
-            material_ext: anim.parts[i].material_ext,
+            material_ext: upgraded_ext,
             texture: anim.parts[i].texture,
             transform: anim.parts[i].transform,
             node_index: anim.parts[i].node_index,
@@ -217,8 +220,27 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         world_mats,
         skin_mats,
         active_clip_idx: 0u64,
+        last_skin_time: -9999.0f32,
     })
     true
+}
+
+pub fn SkinnedAsset.select_clip_by_name(mut asset: SkinnedAsset, name: str) -> bool {
+    for i in 0..asset.clips.len() {
+        if asset.clips[i].name == name {
+            asset.active_clip_idx = i
+            asset.last_skin_time = -9999.0f32
+            return true
+        }
+    }
+    false
+}
+
+pub fn AssetBank.select_skinned_clip(mut bank: AssetBank, key: str, clip_name: str) -> bool {
+    if bank.find_skinned_idx(key) is .Some(idx) {
+        return bank.skinned[idx].select_clip_by_name(clip_name)
+    }
+    false
 }
 
 /// Parses and uploads a 2K `BC7+Zstd` KTX2 texture via Fletch (native BC7 on GPU, CPU fallback on Software).
@@ -250,6 +272,8 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
 pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { fletch.Draw3D } {
     let ncount = asset.skeleton.nodes.len()
     if ncount == 0u64 || asset.clips.len() == 0u64 { return }
+    if std.f32.abs(time_sec - asset.last_skin_time) < 0.0001f32 { return }
+    asset.last_skin_time = time_sec
     let ci = if asset.active_clip_idx < asset.clips.len() { asset.active_clip_idx } else { 0u64 }
     let clip_opt: Option<view fletch.AnimationClip> = .Some(asset.clips[ci])
     fletch.sample_skeleton_pose_into(asset.skeleton, clip_opt, time_sec, true, mut asset.pose)
