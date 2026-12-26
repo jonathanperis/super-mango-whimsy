@@ -287,6 +287,15 @@ priv fn round6_light(v: f64) -> f64 {
     std.f64.floor(v * 1000000.0 + 0.5) / 1000000.0
 }
 
+pub fn LocalLightManager.find_light_by_id(m: view LocalLightManager, id: str) -> Option<InternalLocalLight> {
+    for i in 0..m.lights.len() {
+        if m.lights[i].id == id {
+            return .Some(m.lights[i].clone())
+        }
+    }
+    .None
+}
+
 pub fn LocalLightManager.select_nearest_12(m: view LocalLightManager, focus_x: f64) -> Vec<CulledLightRef> {
     let all: Vec<CulledLightRef> = []
     for i in 0..m.lights.len() {

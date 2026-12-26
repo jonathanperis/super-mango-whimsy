@@ -103,6 +103,7 @@ pub const SMW_CLAY_STRATA_WGSL: str = "struct Params {
   clay_color: vec4f,
   loam_color: vec4f,
   umber_color: vec4f,
+  interact_origin: vec4f,
   strata_scale: f32,
   pom_depth: f32,
   sss_strength: f32,
@@ -111,7 +112,8 @@ pub const SMW_CLAY_STRATA_WGSL: str = "struct Params {
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n = normalize(normal);
-  let interact = sample_aux(0, uv);
+  let iuv = clamp((wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
+  let interact = sample_aux(0, iuv);
   let detail_n = sample_aux(1, uv * 2.4);
   let h_sample = sample_aux(2, uv * 1.4);
   let h_off = (h_sample.x - 0.5) * params.pom_depth;
@@ -199,6 +201,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 pub const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
   tip_color: vec4f,
   base_color: vec4f,
+  interact_origin: vec4f,
   sway_amp: f32,
   sway_speed: f32,
   sway_freq: f32,
@@ -207,7 +210,9 @@ pub const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
 
 fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
   let weight = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
-  let interact = sample_aux(0, uv);
+  let wp = world_pos(pos);
+  let iuv = clamp((wp.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
+  let interact = sample_aux(0, iuv);
   let bend = (interact.x - 0.5) * 0.52;
   let phase = u3d.camera_pos.w * params.sway_speed + pos.x * params.sway_freq + pos.z * params.sway_freq * 0.7;
   let sx = (sin(phase) * params.sway_amp + bend) * weight;
@@ -432,6 +437,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "clay_color", pal.strata_clay)
         let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "loam_color", pal.strata_loam)
         let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "umber_color", pal.strata_umber)
+        let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "interact_origin", math.Vec4.new(-12.0f32, -6.0f32, 24.0f32, 12.0f32))
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "strata_scale", 0.58f32)
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "pom_depth", 0.24f32)
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "sss_strength", 0.34f32)
@@ -448,6 +454,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
     if !bank.foliage_wind.is_none() {
         let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "tip_color", pal.turf_tip)
         let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "base_color", pal.turf_base)
+        let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "interact_origin", math.Vec4.new(-12.0f32, -6.0f32, 24.0f32, 12.0f32))
         let _ = fletch.set_shader_3d_f32(bank.foliage_wind, "sway_amp", 0.085f32)
         let _ = fletch.set_shader_3d_f32(bank.foliage_wind, "sway_speed", 1.85f32)
         let _ = fletch.set_shader_3d_f32(bank.foliage_wind, "sway_freq", 1.1f32)

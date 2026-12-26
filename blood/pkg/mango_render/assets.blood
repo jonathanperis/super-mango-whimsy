@@ -281,6 +281,38 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
     true
 }
 
+/// Evaluates morph-target blending and skeletal skinning in the right order (`morph -> skin`),
+/// returning `true` when `dst_verts` was updated and should be uploaded to the GPU mesh.
+pub fn eval_part_morph_and_skin(
+    base_mesh: view fletch.Mesh3D,
+    morph_targets: [fletch.MorphTarget],
+    morph_weights: [f32],
+    skin: view fletch.SkinWeights,
+    skin_mats: [math.Mat4],
+    mut dst_verts: [fletch.Vertex3D],
+) -> bool {
+    let has_morphs = morph_targets.len() > 0u64 && morph_weights.len() > 0u64
+    let has_skin = skin.joints.len() > 0u64 && skin_mats.len() > 0u64
+    if has_morphs && has_skin {
+        fletch.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
+        let morphed_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(dst_verts.len())
+        for vi in 0..dst_verts.len() {
+            morphed_verts.push(dst_verts[vi])
+        }
+        let morphed_mesh = fletch.Mesh3D { vertices: move morphed_verts, indices: [] }
+        fletch.skin_mesh_into(morphed_mesh, skin, skin_mats, mut dst_verts)
+        true
+    } else if has_morphs {
+        fletch.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
+        true
+    } else if has_skin {
+        fletch.skin_mesh_into(base_mesh, skin, skin_mats, mut dst_verts)
+        true
+    } else {
+        false
+    }
+}
+
 /// Evaluates animation clip at `time_sec` and updates each part's dynamic `GpuMeshId`.
 pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { fletch.Draw3D } {
     let ncount = asset.skeleton.nodes.len()
@@ -291,32 +323,26 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
     let clip_opt: Option<view fletch.AnimationClip> = .Some(asset.clips[ci])
     fletch.sample_skeleton_pose_into(asset.skeleton, clip_opt, time_sec, true, mut asset.pose)
     fletch.compute_skin_matrices_into(asset.skeleton, asset.pose, mut asset.local_mats, mut asset.world_mats, mut asset.skin_mats)
-    for pi in 0..asset.parts.len() {
-        if asset.parts[pi].morph_targets.len() > 0u64 && asset.parts[pi].morph_weights.len() > 0u64 {
-            fletch.blend_morph_targets_into(
-                asset.parts[pi].base_mesh,
-                asset.parts[pi].morph_targets,
-                asset.parts[pi].morph_weights,
-                mut asset.parts[pi].scratch_verts,
-            )
+    for part in mut asset.parts {
+        let updated_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
+        for vi in 0..part.base_mesh.vertices.len() {
+            updated_verts.push(part.base_mesh.vertices[vi])
         }
-        if asset.parts[pi].skin.joints.len() > 0u64 && asset.skin_mats.len() > 0u64 {
-            fletch.skin_mesh_into(
-                asset.parts[pi].base_mesh,
-                asset.parts[pi].skin,
-                asset.skin_mats,
-                mut asset.parts[pi].scratch_verts,
-            )
-            let updated_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(asset.parts[pi].scratch_verts.len())
-            for vi in 0..asset.parts[pi].scratch_verts.len() {
-                updated_verts.push(asset.parts[pi].scratch_verts[vi])
-            }
-            let updated_idxs: Vec<u32> = Vec.with_capacity(asset.parts[pi].base_mesh.indices.len())
-            for ii in 0..asset.parts[pi].base_mesh.indices.len() {
-                updated_idxs.push(asset.parts[pi].base_mesh.indices[ii])
+        let changed = eval_part_morph_and_skin(
+            part.base_mesh,
+            part.morph_targets,
+            part.morph_weights,
+            part.skin,
+            asset.skin_mats,
+            mut updated_verts,
+        )
+        if changed {
+            let updated_idxs: Vec<u32> = Vec.with_capacity(part.base_mesh.indices.len())
+            for ii in 0..part.base_mesh.indices.len() {
+                updated_idxs.push(part.base_mesh.indices[ii])
             }
             let tmp_mesh = fletch.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
-            let _ = fletch.update_mesh_gpu(asset.parts[pi].gpu_mesh, tmp_mesh)
+            let _ = fletch.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
         }
     }
 }
