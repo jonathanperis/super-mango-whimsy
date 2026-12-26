@@ -1,9 +1,9 @@
 # Blood / Fletch Migration Contract & Steam Flat-C ABI Spec
 
-- **Status:** Locked pre-cutover contract (pre-Round 4)
-- **Baseline:** `super-mango-whimsy` `main` @ `38ba49e`
+- **Status:** Round 5 Verified — Phase 1 (`mango_core`) & Phase 2 (`mango_render`) UNBLOCKED; Web cutover pending `R5-01`/`R5-02`
+- **Baseline:** `super-mango-whimsy` `main` (post-`5a8be5d`) against Fletch `v0.1.0-beta.3` (`b8516ec`)
 - **Companion Docs:** [fletch-blood-rewrite-spike.md](./fletch-blood-rewrite-spike.md) · [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md)
-- **Read-Only External Trees:** `super-mango-editor` and the `fletch` worktree are strictly read-only from this repository until Round 4 handback (`v0.1.0-beta.2`).
+- **Read-Only External Trees:** Fletch `v0.1.0-beta.3` (`b8516ec`) Round 5 audit is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
 
 ---
 
@@ -72,27 +72,27 @@ Two local gitignored asset packs coexist so Electron stays untouched while Blood
 | `desktop/assets-hd/` | `bun run steam:bake:hd` | `72` KTX2 **Basis UASTC** (`vkFormat = 0`, `supercompressionScheme = 2` Zstd) + `basis/` transcoder | `48/48` `EXT_meshopt_compression` GLBs (`0` Draco) | Uses `dist-steam/audio/*.ogg` (Opus) | `132.77 MB` / `250 MB` | Electron (`bun run steam:smoke` -> `hdPackOk: true`) |
 | `desktop/assets-blood/` | `bun run blood:bake:assets` | `72` KTX2 **direct BC7 + Zstd** (`50` `vkFormat = 145` `BC7_UNORM_BLOCK` + `22` `vkFormat = 146` `BC7_SRGB_BLOCK`, `supercompressionScheme = 2`, **`0` `vkFormat = 0`**) | `48/48` `EXT_meshopt_compression` GLBs (`1.79 MB`, `0` Draco) | `50/50` `.mp3` stems (`1.97 MB`, `0` Opus `.ogg`) | **`112.31 MB` / `250 MB`** | Fletch native (`ktx2.blood`, `meshopt.blood`, `audio.blood`) |
 
-**Audio RAM discipline:** Fletch `audio.blood` streams `Qoa` and `Wav` (`MusicKind`), while `load_music_mp3` decodes full PCM into memory (`~7.6 MB` per 20s 48 kHz stereo loop). Keep only the **active biome's** BGM stem(s) decoded in RAM on native desktop (or add a `.qoa` encode step in `scripts/audio/generate.py` if total resident music RAM matters on constrained devices). On Web, dropping duplicate `.ogg` Opus saves `2.09 MB` (`4.06 MB → 1.97 MB`).
+**Audio RAM discipline:** Fletch `v0.1.0-beta.3` (`b8516ec`) added zero-alloc streaming `Mp3Stream`, `Mixer.load_music_mp3`, and atomic frame-0 `Mixer.play_music_sync(ids)`. Proven on all `50/50` real SMW `.mp3` stems: **`1,970,928 B` (`1.97 MB`)** compressed resident vs **`96,827,528 B` (`96.83 MB`)** eager PCM (**`49.1×` RAM reduction**), bit-exact (`0.0` max abs diff) streaming and midpoint `seek_frame` parity, and `0.0`-frame drift across World 1's 3-stem BGM (`1.0x` -> `1.12x` Wonder Mode -> `16.0s` loop wraparound). On Web, dropping duplicate `.ogg` Opus saves `2.09 MB` (`4.06 MB → 1.97 MB`).
 
 **Local light mapping:** Fletch exposes `4 + 12 = 16` hardware lights (`LightRig` + `ExtraLights3D`) without `RGBA32F` float `DataTexture` uploads. `mango_render` replaces SMW's `128x2` float atlas with per-frame nearest-12 X-window culling + top-4 hero lights (golden vectors locked in `world_biomes_and_systems_parity.json`).
 
 ---
 
-## 4. Round 4 Fletch Verification & Pre-Cutover Exit Gate
+## 4. Round 5 Fletch Verification & Pre-Cutover Exit Gate
 
-Run this gate immediately once Fletch tags `v0.1.0-beta.2` and reports back for Audit Round 4. Do **not** cut over a target until every box in its section passes.
+Audited against Fletch `v0.1.0-beta.3` (`b8516ecc3b99c11a7b985b51d94432348587e128`). Do **not** cut over a target until every box in its section passes.
 
-### 4.1 Round 4 Adversarial Defect & Gate Scorecard (`R4-01`..`R4-07` vs Fletch `v0.1.0-beta.2` / `bc22ebf`)
+### 4.1 Round 4 -> Round 5 Scorecard (`R4-01`..`R4-07` vs Fletch `v0.1.0-beta.3` / `b8516ec`)
 
-| ID | Axis | Severity | Requirement / Stress Check | Status |
+| ID | Axis | Severity | Requirement / Stress Check | Round 5 Status (`b8516ec`) |
 | --- | --- | --- | --- | --- |
-| `R4-01` | Gamepad Rumble / Haptics | P1 | Cross-OS `set_gamepad_rumble(pad, low, high, duration_ms)` (`XInputSetState`, Linux `evdev FF_RUMBLE`, Apple `CHHapticEngine`/GameController, Web `vibrationActuator`) **or** explicit `ISteamInput::TriggerVibration` delegation in `pkg/mango_steam`. | **GAP CONFIRMED** — 0 rumble/haptics APIs across all 7 `pkg/*` packages (`bc22ebf`) |
-| `R4-02` | `fletch_web` Input & Staging | P0 (Web) | Wire multi-touch (`touchstart`/`touchmove`/`touchend`/`touchcancel` -> `set_touch_point`/`clear_touch_point`), multi-gamepad forwarding (lift `gamepads[0]` cap), `location.hash`/`history.replaceState` helper, and tuned M15 GPU staging limits (`maxInst`, `maxD3`, `maxD3x`, `maxV3`, `maxI3`, `maxTp`). | **GAP CONFIRMED** — `bridge.mjs` has 0 touch listeners, `urlParams()` (`:5944`) reads `location.search` only, `web_host.blood:3,102-111` caps forwarding to `gamepads[0]`, and `M15_DEFAULT_LIMITS` (`:1427-1442`) defaults to `maxTp=262144` (256 KB), `maxInst=64`, `maxD3=64` |
-| `R4-03` | Shadow-Aware Volumetrics | P1 | Confirm World 1 cathedral god-rays via fullscreen `Shader3D` raymarch using `sample_shadow(wpos)` + `sample_scene_depth` (or shadow sampling added to `PostFxPass`), matching `parity_1_1_*.png`. | **PARTIAL / WORKAROUND READY** — `PostFxPass` (`postfx.blood`) exposes `sample_depth` only; fullscreen `Shader3D` raymarch with `sample_shadow` + `sample_scene_depth` compiles across all 5 GPU targets (`P5` pass) |
-| `R4-04` | Audio BGM RAM & 3-Stem Sync | P1 | Measure decoded PCM RAM of `load_music_mp3` vs streaming `.qoa`, and verify World 1's 3-stem BGM (`bgm_rhythm_bass` + `bgm_melody_flute` + `bgm_sparkle_perc`) stays sample-locked across intensity ramps, `AutoOnSfx` ducking, and Wonder Mode `1.12x` pitch glide. | **MEASURED / GAP** — `load_music_mp3` eager-decodes full PCM into RAM (`96,827,528 B` across 50 stems; `18,432,000 B` for World 1 3-stem BGM). `load_music_qoa` streams gaplessly + `set_music_pitch` works (`1.0x`/`1.12x`), but no sample-locked multi-stem start helper (`play_music_sync`) |
-| `R4-05` | Executable Real-Asset Proof | P0 | Run `tools/round4_probe/` directly against real SMW production assets: `36/36` `smw1z.` + `smwp1z.` dynamic Huffman codecs + SHA-256, `48/48` `EXT_meshopt_compression` GLBs + `7` animated skins, `72/72` 2K `BC7+Zstd` KTX2 (`vkFormat` `145`/`146`), `50/50` `.mp3` stems, and `4` SMW `Shader3D` shaders emitted across all 5 GPU targets + CPU evaluator. | **FAIL (P0 BLOCKER in `bc22ebf`)** — `5/6` probes pass (`P1`: `36/36` + `3/3` SHA-256; `P3`: `72/72` KTX2 `50` unorm / `22` sRGB + `3/3` decode/upload; `P4`: `50/50` MP3 `0` non-finite; `P5`: `4/4` `Shader3D` × `20/20` targets `359,115 B` + CPU finite; `P6`: `4/4` resize + `4/4` depth copy + `8/8` unload); **`P2` FAIL (`23/48` GLBs)**: `pkg/fletch/meshopt.blood:706` checks `if codetri == 0xFFu8 && codeaux == 0u8 { next = 0u32 }` instead of `if codeaux == 0u8 { next = 0u32 }` (missing `codetri == 0xFE`, `meshoptimizer` `decodeIndexBuffer` spec line 388), breaking **all `25/48` multi-primitive GLBs (`13/13` characters incl. `mango.glb` + `12/35` world props)** with `ModelError.OutOfBounds` at `model.blood:1203`. Secondary P2: `model.blood:493` collapses `MeshoptError` into `ModelError.InvalidGlb`. |
-| `R4-06` | Steam Overlay & ASan Shims | P0 (Steam) | Verify `Shift+Tab` overlay swapchain hooks on Vulkan, Metal, and D3D11 (focus loss/resume) plus `--asan` Lavapipe/Xvfb/Weston verification across `mango_steam` + Fletch native backends. | **SHIMS VERIFIED / HARDWARE GATE OPEN** — `copy_render_texture_depth`, Vulkan MSAA `depth_res_fb` resolve, and `pending_clear` preservation verified clean in `fletch_linux.c:6734-6929`; live Steam Overlay (`Shift+Tab`) swapchain validation on Vulkan/Metal/D3D11 remains open for Phase 3/4 |
-| `R4-07` | Studio Dual-Viewport, Depth & Metal | P1 | Stress `4x MSAA` HDR `RenderTextureId` + `copy_render_texture_depth` + `ui_studio` split-pane/color-picker/multiline layout across repeated `1280×720` ↔ `1280×800` ↔ `1920×620` ↔ `390×844` resize churn, verify 2.5D clip-Z (`near = 0.1`, `far = 180.0`) & winding parity, and run the same probe on Apple Silicon Metal hardware. | **HEADLESS PASS / METAL GATE OPEN** — `P6` headless resize churn (`4/4`), depth copies (`4/4`), unloads (`8/8`), and `ktx2.blood` KTX 2.0 reverse mip layout passed; Apple Silicon Metal parity check remains open for Phase 2 |
+| `R4-01` | Gamepad Rumble / Haptics | P1 | Cross-OS `set_gamepad_vibration(pad, left_motor, right_motor, duration_sec)` (`XInputSetState`, Linux `evdev FF_RUMBLE`, Apple `CoreHaptics`, Web `vibrationActuator`). | **RESOLVED** — Implemented across Win (`XInputSetState`), Linux (`evdev FF_RUMBLE`), Apple (`CoreHaptics`), and Web (`vibrationActuator`). `P8` passes `5/5` `InputState` checks (`disconn_rej=true clamp=true nan_san=true zero_stop=true disconn_rst=true`). Minor focus-loss/Android polish noted in 4.2. |
+| `R4-02` | `fletch_web` Input & Staging | P0 (Web) | Multi-touch (`touchstart`/`touchmove`/`touchend`/`touchcancel`), multi-gamepad forwarding (`4` pads), `location.hash`/`history.replaceState` helpers, and raised `M15_DEFAULT_LIMITS`. | **PARTIAL — REOPENED BY `R5-01`/`R5-02`** — `308 B` `WebInputPacketEx`, `10`-touch, `4`-gamepad, hash-aware `urlParams`/`urlHash`/`setUrlHash`/`replaceUrl`, `playGamepadRumble`, and raised `M15_DEFAULT_LIMITS` landed, but W3C standard gamepad button/trigger mapping and fallback `ev.button` Right/Middle order are broken in `bridge.mjs`. |
+| `R4-03` | Shadow-Aware Volumetrics | P1 | Confirm World 1 cathedral god-rays via `Shader3D` raymarch using `sample_shadow(wpos)` + `sample_scene_depth` and/or `sample_shadow(uv)` in `draw_shader_texture_depth`. | **RESOLVED** — `sample_shadow(uv)` + `draw_shader_texture_depth` added across CPU/Metal/Vulkan/D3D11. `P8` software combo rendered `RGBA=(128,255,64,255)` (`shader_ok=true`), and `P5` `4/4` SMW `Shader3D` shaders emit `20/20` targets (`359,115 B`, CPU finite `4/4`). |
+| `R4-04` | Streaming MP3 & 3-Stem Sync | P1 | Zero-alloc streaming MP3 (`Mp3Stream` + `load_music_mp3`) and atomic frame-0 multi-stem sync (`play_music_sync`) across intensity ramps, `AutoOnSfx` ducking, and Wonder Mode `1.12x` pitch glide. | **RESOLVED** — `P7`: `50/50` streaming MP3s (`1,970,928 B` compressed vs `96,827,528 B` eager PCM = `49.1×` RAM reduction), `w1_parity=3/3` (`w1_max_diff=0.0`), `play_music_sync` `3/3` started & active after `16.0s` loop wraparound at `1.12x` Wonder pitch (`t_bass=4.4117336/16.0`, `max_pos_diff_frames=0.0`, `sync_nf=0`), midpoint `seek_frame` (`seek_ok=true`, `seek_max_diff=0.0`). |
+| `R4-05` | Executable Real-Asset Proof (`R4-05b` mapping) | P0 | Run `tools/round4_probe/` directly against real SMW production assets (`P1`–`P9`): codecs, `48/48` meshopt GLBs + skins + deep `mango`/`axe_trap` sanity, `72/72` 2K `BC7+Zstd` KTX2, `50/50` MP3s, `4/4` `Shader3D` × `5` targets, Studio resize churn. | **RESOLVED (`9/9` PASS)** — `meshopt.blood:709` `0xFE 0x00` reset fixed (`R4-P2` moved from `23/48` fail on `bc22ebf` to `48/48` pass on `b8516ec`): `parts=99`, `verts=69,810`, `idxs=333,462`, `non_finite=0`, `clearcoat=45`, `emissive=27`, `anim=14`, `skins=7`, `clips=44`, `skin_nf=0`. `P9` deep sanity passes on `mango.glb` (`2` parts, ext `[1.3436689, 2.0]`, `norm_err=1.1920929e-7`, `7` morph targets/part / `14` sum, `1` skin / `10` joints, `13` clips × `3` timestamps = `39` samples, `0` non-finite mats/verts) and `axe_trap.glb` (`3` parts, ext `[0.20006277, 1.368]`, `norm_err=1.1920929e-7`, `0` non-finite). `model.blood:435-525` maps `MeshoptError` semantically. |
+| `R4-06` | Steam Overlay & ASan Shims | P0 (Steam) | Verify `Shift+Tab` overlay swapchain hooks on Vulkan, Metal, and D3D11 (focus loss/resume) plus `--asan` Lavapipe/Xvfb/Weston verification across `mango_steam` + Fletch native backends. | **SHIMS VERIFIED / PHASE 3–4 RUNTIME GATE** — Native depth copy, Vulkan MSAA `depth_res_fb` resolve, and `pending_clear` preservation verified clean; live Steam Overlay (`Shift+Tab`) swapchain validation on Vulkan/Metal/D3D11 remains open for Phases 3–4. |
+| `R4-07` | Studio Dual-Viewport, Depth & Metal | P1 | Stress `4x MSAA` HDR `RenderTextureId` + `copy_render_texture_depth` + `ui_studio` split-pane/color-picker/multiline layout across repeated `1280×720` ↔ `1280×800` ↔ `1920×620` ↔ `390×844` resize churn, plus Apple Silicon Metal parity. | **HEADLESS PASS (`P6` `4/4`) / PHASE 2 HARDWARE GATE** — `P6` headless resize churn (`4/4`), depth copies (`4/4`), and unloads (`8/8`) pass; Apple Silicon Metal parity check remains open for Phase 2. |
 
 **Running the executable probe (zero impact on `dist/` or `dist-steam/`):**
 
@@ -104,19 +104,49 @@ blood test
 blood run
 ```
 
-### 4.2 Native Steam Desktop Exit Gate (Phases 0–4)
+**Latest Round 5 stdout (`Fletch b8516ec / v0.1.0-beta.3`):**
 
-- [ ] **Real asset decode:** `fletch/ktx2.blood` (`parse_ktx2_bytes` + `load_texture_ktx2_bytes`) decodes `72/72` `desktop/assets-blood/textures/*.ktx2` (`BC7+Zstd`, `vkFormat 145/146`, `supercompressionScheme = 2`), and `fletch/meshopt.blood` + `model.blood` decode `48/48` `desktop/assets-blood/models/*.glb` (`0` Draco). *(Blocked on `pkg/fletch/meshopt.blood:706` `0xFE 0x00` reset bug in `bc22ebf`.)*
-- [ ] **Gamepad rumble / haptics:** Either land `set_gamepad_rumble(pad, low, high, duration_ms)` in Fletch (`XInputSetState`, Linux `evdev FF_RUMBLE`, Apple `CHHapticEngine`/GameController) or route rumble via `ISteamInput::TriggerVibration` inside `pkg/mango_steam`.
-- [ ] **Shadow-aware volumetric god-rays:** Confirm World 1 cathedral sunbeams match `parity_1_1_spawn.png` / `parity_1_1_mid_valley.png` / `parity_1_1_goal.png` via either a fullscreen `Shader3D` raymarch pass calling `sample_shadow(wpos)` or shadow-map sampling added to `PostFxPass`.
-- [ ] **Lazy per-biome MP3/QOA music + 3-stem phase sync:** Verify World 1's `bgm_rhythm_bass`, `bgm_melody_flute`, and `bgm_sparkle_perc` stay sample-locked during intensity modulation and Wonder Mode (`1.12x`), without decoding all 9 BGM stems into RAM simultaneously.
+```text
+[P1 codecs] stages=36 rt=36 pack_ok=true pack_rt=true sha256=3/3
+[P2 glbs]   files=48/48 parts=99 verts=69810 idxs=333462 non_finite=0 clearcoat=45 emissive=27 anim=14 skins=7 clips=44 skin_nf=0
+[P3 ktx2]   files=72 bc7_unorm=50 bc7_srgb=22 other=0 decoded=3/3 uploaded=3/3
+[P4 mp3]    files=50 non_finite=0 total_pcm_bytes=96827528 w1_3stem_pcm_bytes=18432000 mix1x=true mixWonder=true mix_nf=0
+[P5 sh3d]   compiled=4/4 targets=20/20 cpu_finite=4/4 bytes=359115
+[P6 studio] resizes=4/4 depth_copies=4/4 rts_unloaded=8/8
+[P7 stream] files=50/50 comp_bytes=1970928 eager_pcm_bytes=96827528 w1_parity=3/3 w1_max_diff=0.0 sync_started=3/3 active_after_wrap=true max_pos_diff_frames=0.0 sync_nf=0 t_bass=4.4117336/16.0 seek_ok=true seek_max_diff=0.0
+[P8 rmb/fx] disconn_rej=true clamp=true nan_san=true zero_stop=true disconn_rst=true rgba=(128,255,64,255) shader_ok=true
+[P9 glb+]   mango_parts=2 bounds_ok=true ext=[1.3436689,2.0] norm_err=1.1920929e-7 morph_max=7 morph_sum=14 skins=1 joints=10 clips=13 samples=39 nf_mats=0 nf_verts=0 | axe_parts=3 bounds_ok=true ext=[0.20006277,1.368] norm_err=1.1920929e-7 nf_verts=0
+```
+
+### 4.2 Round 5 New Findings (`v0.1.0-beta.3` / `b8516ec`)
+
+- **`R5-01` (P1 — Web Cutover Blocker):** `pkg/fletch_web/web/bridge.mjs:6179-6192` copies raw W3C Standard Gamepad `gp.buttons[0..15].pressed` and `gp.axes[0..5]` straight into `WebInputPacketEx`, and `pkg/fletch_web/web_host.blood:133-141` decodes them 1:1 into `fletch.GamepadButton` / `fletch.GamepadAxis` (`core.blood:577-607`). Verified via read-only Node repro against `attachWebInputListeners`:
+  - W3C `LT(6)` -> Fletch `Select(6)` (`1`), W3C `RT(7)` -> Fletch `Start(7)` (`1`), W3C `Select(8)` -> Fletch `Guide(8)` (`1`), W3C `Start(9)` -> Fletch `LeftThumb(9)` (`1`).
+  - Isolated W3C `DpadUp(12)` -> Fletch `DpadRight(12)` (`1`) while Fletch `DpadUp(11)` remains `0`.
+  - W3C `DpadRight(15)` -> Fletch `Misc(15)` (`1`), W3C `Guide(16)` dropped (`Math.min(16, ...)`).
+  - Analog `gp.buttons[6].value = 0.75` and `gp.buttons[7].value = 1.0` leave Fletch `LeftTrigger(4)` and `RightTrigger(5)` axes at `0.0`.
+- **`R5-02` (P2 — Web):** `pkg/fletch_web/web/bridge.mjs:6085-6097` fallback `1 << ev.button` (when `ev.buttons` is absent) swaps `MouseButton.Right` (`bit 1`, DOM `button=2`) and `MouseButton.Middle` (`bit 2`, DOM `button=1`) against `web_host.blood:111` / `core.blood:542-557`. Verified via Node repro: Right-click (`ev.button=2`) yields `u32[9]=4` (`Right=0, Middle=1`), Middle-click (`ev.button=1`) yields `u32[9]=2` (`Right=1, Middle=0`).
+- **Minor P3 polish notes:**
+  - `bridge.mjs:907`: `mountFletchWeb` compacts gamepad slots via `Array.from(navigator.getGamepads()).filter(Boolean)` instead of preserving indices `0..3` like `attachWebInputListeners.pollGamepads()`.
+  - `bridge.mjs:6170`: `u32[9]` ORs bit `0` (`MouseButton.Left`) while `inp.touches.size > 0`.
+  - `pkg/fletch_linux/linux/fletch_linux.c` (`FocusOut:5723` / `wl_kb_leave:950`) and `pkg/fletch_mac/mac/fletch_mac.m` (`windowDidResignKey:1170`) do not stop active rumble/haptics on focus loss (unlike `fletch_win.c` `WM_KILLFOCUS`).
+  - `pkg/fletch_android/android/fletch_android.c:7624`: rumble remains a stub returning `0`.
+
+### 4.3 Native Steam Desktop Exit Gate (Phases 0–4)
+
+- [x] **Real asset decode:** `fletch/ktx2.blood` (`parse_ktx2_bytes` + `load_texture_ktx2_bytes`) decodes `72/72` `desktop/assets-blood/textures/*.ktx2` (`BC7+Zstd`, `50` `vkFormat=145` / `22` `vkFormat=146`, `supercompressionScheme = 2`), `fletch/meshopt.blood` + `model.blood` decode `48/48` `desktop/assets-blood/models/*.glb` (`0` Draco, `0` non-finite), and `P9` deep sanity passes on `mango.glb` and `axe_trap.glb`.
+- [x] **Gamepad rumble / haptics:** `set_gamepad_vibration` implemented across Windows (`XInputSetState`), Linux (`evdev FF_RUMBLE`), Apple (`CoreHaptics`), and Web (`vibrationActuator`); `P8` passes `5/5` `InputState` checks.
+- [x] **Lazy streaming MP3 + 3-stem phase sync:** `Mp3Stream` + `Mixer.load_music_mp3` + `Mixer.play_music_sync` verified across `50/50` MP3s (`1.97 MB` compressed vs `96.83 MB` eager PCM = `49.1×`), bit-exact streaming/seek parity (`0.0`), and `0.0`-frame drift across `16.0s` wrap at `1.12x` Wonder pitch.
+- [ ] **Shadow-aware volumetric god-rays (hardware parity):** Confirm World 1 cathedral sunbeams match `parity_1_1_spawn.png` / `parity_1_1_mid_valley.png` / `parity_1_1_goal.png` on Apple Silicon Metal hardware (`P5` + `P8` software combo already pass).
 - [ ] **Live Steam Overlay & Deck check:** Verify `Shift+Tab` overlay, floating Deck OSK, Workshop publish/query/subscribe/download, Share Lobbies (`+connect_lobby`), and Cloud `_meta.keys` merge against real Metal, Vulkan (Linux/SteamOS), and D3D11 swapchains.
 - [ ] **Parity suite green:** `mango_core`, `mango_render`, and `mango_studio` match all 5 JSON fixtures under `tests/fixtures/blood-parity/` (`stages_35.json`, `physics_traces_60hz.json`, `world1_render_parity_spec.json`, `creator_qr_pacing_parity.json`, `world_biomes_and_systems_parity.json`).
 
-### 4.3 Web Cutover Exit Gate (Phase 5 — `mango_web` Wasm32)
+### 4.4 Web Cutover Exit Gate (Phase 5 — `mango_web` Wasm32)
 
-- [ ] **Multi-touch input:** Wire `touchstart` / `touchmove` / `touchend` / `touchcancel` (or pointer equivalents) in `pkg/fletch_web/web/bridge.mjs` -> `set_touch_point` / `clear_touch_point` so mobile virtual thumb-pad and buttons work identically to `src/ui/hud.ts`.
-- [ ] **Multi-gamepad forwarding:** Lift the single-slot (`gamepads[0]`) limitation in `pkg/fletch_web/web_host.blood` to merge all connected controllers (`navigator.getGamepads()`).
-- [ ] **`location.hash` & `history.replaceState` helper:** Extend `bridge.mjs` `createWebHostHelpers()` (currently `location.search` only) so `#editKey=` extraction and non-reloading stripping work identically to `creatorAuth.ts`.
-- [ ] **Tuned M15 GPU staging limits:** Size `resolveM15Limits` (`maxInst`, `maxD3`, `maxD3x`, `maxV3`, `maxI3`, `maxTp`) for World 1–7 diorama peak loads and verify zero overflow/OOM on desktop Chromium, Firefox, iOS Safari, and Android Chrome.
-- [ ] **Budgets & wrapper intact:** Release Wasm32 (`clang 23` + `lld 23` ThinLTO) + minified `bridge.mjs` + World 1 assets remain `< 4.0 MB` initial payload and `< 12.0 MB` total `dist/`, while `src/about/`, `public/404.html`, `public/sw.js`, `public/manifest.webmanifest`, and GA4 Consent Mode v2 remain untouched static web assets.
+- [x] **Multi-touch input:** `touchstart` / `touchmove` / `touchend` / `touchcancel` wired in `bridge.mjs` (`10`-point `WebInputPacketEx`) -> `set_touch_point` / `clear_touch_point`.
+- [x] **Multi-gamepad forwarding:** Single-slot cap lifted; `attachWebInputListeners.pollGamepads()` and `web_host.blood` forward slots `0..3`.
+- [x] **`location.hash` & `history.replaceState` helper:** `createWebHostHelpers()` adds hash-aware `urlParams`, `urlHash`, `setUrlHash`, and origin-checked `replaceUrl`.
+- [x] **Tuned M15 GPU staging limits:** `M15_DEFAULT_LIMITS` raised (`maxD3=256`, `maxU3=256`, `maxTd=64`, `maxTp=4194304`, `maxSd3=128`, `maxD3x=256`, `maxInst=512`).
+- [ ] **Fix `R5-01` (P1 Web):** Remap W3C Standard Gamepad buttons (`8->Select(6)`, `9->Start(7)`, `16->Guide(8)`, `10->LeftThumb(9)`, `11->RightThumb(10)`, `12->DpadUp(11)`, `15->DpadRight(12)`, `13->DpadDown(13)`, `14->DpadLeft(14)`, `17->Misc(15)`) and forward `gp.buttons[6..7].value` to `axes[4..5]` (`LeftTrigger`/`RightTrigger`).
+- [ ] **Fix `R5-02` (P2 Web):** Map DOM `ev.button` fallback (`0->bit0 Left`, `2->bit1 Right`, `1->bit2 Middle`, `3->bit3 Side`, `4->bit4 Extra`) when `ev.buttons` is absent.
+- [ ] **Budgets & wrapper intact:** Release Wasm32 (`clang 23` + `lld 23` ThinLTO) + minified `bridge.mjs` + World 1 assets remain `< 4.0 MB` initial payload and `< 12.0 MB` total `dist/` across desktop Chromium, Firefox, iOS Safari, and Android Chrome, while `src/about/`, `public/404.html`, `public/sw.js`, `public/manifest.webmanifest`, and GA4 Consent Mode v2 remain untouched static web assets.

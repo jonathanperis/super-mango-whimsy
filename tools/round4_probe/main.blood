@@ -909,11 +909,487 @@ pub fn probe_studio_dual_viewport_resize_churn() -> StudioChurnReport {
 }
 
 // ---------------------------------------------------------------------------
+// Probe 7 — Streaming MP3 (50/50) + W1 3-Stem play_music_sync + seek_frame
+// ---------------------------------------------------------------------------
+
+pub struct Mp3StreamSyncReport {
+    pub files_opened: u64
+    pub total_compressed_bytes: u64
+    pub total_eager_pcm_bytes: u64
+    pub w1_parity_stems_ok: u64
+    pub w1_max_abs_diff: f32
+    pub sync_started: u32
+    pub sync_all_active_after_wrap: bool
+    pub sync_max_pos_diff_frames: f32
+    pub sync_non_finite: u64
+    pub sync_t_bass: f32
+    pub sync_t_len: f32
+    pub seek_ok: bool
+    pub seek_max_abs_diff: f32
+}
+
+priv fn abs_f32(x: f32) -> f32 {
+    if x < 0.0f32 { -x } else { x }
+}
+
+priv fn max_f32(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+pub fn probe_mp3_streaming_and_sync() -> Mp3StreamSyncReport needs { std.sys.Fs } fails { std.sys.IoError, fletch.AudioError } {
+    let mp3_files = collect_files_with_suffix("../../public/audio", ".mp3")?
+    let files_opened: u64 = 0u64
+    let total_compressed_bytes: u64 = 0u64
+    let total_eager_pcm_bytes: u64 = 0u64
+
+    for i in 0..mp3_files.len() {
+        let raw = std.sys.Fs.read(mp3_files[i])?
+        let st = fletch.Mp3Stream.open(raw)?
+        if st.total_frames == 0u64 {
+            fail fletch.AudioError.InvalidMp3
+        }
+        total_compressed_bytes = total_compressed_bytes + st.data.len()
+        total_eager_pcm_bytes = total_eager_pcm_bytes + st.total_frames * 8u64
+        files_opened = files_opened + 1u64
+    }
+
+    let w1_paths: [str; 3] = [
+        "../../public/audio/bgm_rhythm_bass.mp3",
+        "../../public/audio/bgm_melody_flute.mp3",
+        "../../public/audio/bgm_sparkle_perc.mp3",
+    ]
+    let w1_parity_stems_ok: u64 = 0u64
+    let w1_max_abs_diff: f32 = 0.0f32
+    let scratch: Vec<f32> = Vec.filled(2304u64, 0.0f32)
+
+    for si in 0..3u64 {
+        let raw = std.sys.Fs.read(w1_paths[si])?
+        let eager = fletch.SoundClip.from_mp3_bytes(raw)?
+        let st = fletch.Mp3Stream.open(raw)?
+        let frame_cursor: u64 = 0u64
+        let stem_max: f32 = 0.0f32
+        let ok = st.total_frames == eager.frames() && st.sample_rate == eager.sample_rate
+        while true {
+            let got = st.decode_next_frame(mut scratch)
+            if got == 0u64 { break }
+            let nfloats = got * 2u64
+            let base = frame_cursor * 2u64
+            if base + nfloats <= eager.samples.len() {
+                for fi in 0..nfloats {
+                    let d = abs_f32(scratch[fi] - eager.samples[base + fi])
+                    if d > stem_max { stem_max = d }
+                }
+            } else {
+                ok = false
+            }
+            frame_cursor = frame_cursor + got
+        }
+        if frame_cursor != eager.frames() { ok = false }
+        if stem_max > w1_max_abs_diff { w1_max_abs_diff = stem_max }
+        if ok && stem_max < 0.0001f32 {
+            w1_parity_stems_ok = w1_parity_stems_ok + 1u64
+        }
+    }
+
+    let bass_b = std.sys.Fs.read("../../public/audio/bgm_rhythm_bass.mp3")?
+    let flute_b = std.sys.Fs.read("../../public/audio/bgm_melody_flute.mp3")?
+    let spark_b = std.sys.Fs.read("../../public/audio/bgm_sparkle_perc.mp3")?
+
+    let mixer = fletch.Mixer.new(48000u32)
+    let id_bass = mixer.load_music_mp3(bass_b.clone())?
+    let id_flute = mixer.load_music_mp3(flute_b)?
+    let id_spark = mixer.load_music_mp3(spark_b)?
+    mixer.set_music_looping(id_bass, true)
+    mixer.set_music_looping(id_flute, true)
+    mixer.set_music_looping(id_spark, true)
+    mixer.set_music_volume(id_bass, 0.86f32)
+    mixer.set_music_volume(id_flute, 0.85f32)
+    mixer.set_music_volume(id_spark, 0.90f32)
+
+    let sync_started = mixer.play_music_sync([id_bass, id_flute, id_spark])
+    let chunk: Vec<f32> = Vec.filled(8192u64, 0.0f32)
+    let sync_non_finite: u64 = 0u64
+    let sync_max_pos_diff_frames: f32 = 0.0f32
+    let sr_f: f32 = 48000.0f32
+
+    for _ci in 0..60u64 {
+        let _ = mixer.render_interleaved(mut chunk)
+        for k in 0..chunk.len() {
+            if !is_finite_f32(chunk[k]) { sync_non_finite = sync_non_finite + 1u64 }
+        }
+        let pb = mixer.get_music_time_played(id_bass)
+        let pf = mixer.get_music_time_played(id_flute)
+        let ps = mixer.get_music_time_played(id_spark)
+        let d_bf = abs_f32(pb - pf) * sr_f
+        let d_bs = abs_f32(pb - ps) * sr_f
+        let d_fs = abs_f32(pf - ps) * sr_f
+        sync_max_pos_diff_frames = max_f32(sync_max_pos_diff_frames, max_f32(d_bf, max_f32(d_bs, d_fs)))
+    }
+
+    // Wonder Mode 1.12x pitch across 20s loop wraparound (60*4096/48000 = 5.12s + 160*4096*1.12/48000 = 15.29s -> 20.41s)
+    mixer.set_music_pitch(id_bass, 1.12f32)
+    mixer.set_music_pitch(id_flute, 1.12f32)
+    mixer.set_music_pitch(id_spark, 1.12f32)
+    for _ci in 0..160u64 {
+        let _ = mixer.render_interleaved(mut chunk)
+        for k in 0..chunk.len() {
+            if !is_finite_f32(chunk[k]) { sync_non_finite = sync_non_finite + 1u64 }
+        }
+        let pb = mixer.get_music_time_played(id_bass)
+        let pf = mixer.get_music_time_played(id_flute)
+        let ps = mixer.get_music_time_played(id_spark)
+        let d_bf = abs_f32(pb - pf) * sr_f
+        let d_bs = abs_f32(pb - ps) * sr_f
+        let d_fs = abs_f32(pf - ps) * sr_f
+        sync_max_pos_diff_frames = max_f32(sync_max_pos_diff_frames, max_f32(d_bf, max_f32(d_bs, d_fs)))
+    }
+    let sync_all_active_after_wrap =
+        mixer.is_music_playing(id_bass) &&
+        mixer.is_music_playing(id_flute) &&
+        mixer.is_music_playing(id_spark)
+    let sync_t_bass = mixer.get_music_time_played(id_bass)
+    let sync_t_len = mixer.get_music_time_length(id_bass)
+
+    // seek_frame convergence vs continuous decode at midpoint of bgm_rhythm_bass.mp3
+    let ref_st = fletch.Mp3Stream.open(bass_b.clone())?
+    let target = ref_st.total_frames / 2u64
+    let cmp_frames: u64 = 2048u64
+    let ref_slice: Vec<f32> = Vec.with_capacity(cmp_frames * 2u64)
+    let cur: u64 = 0u64
+    while ref_slice.len() < cmp_frames * 2u64 {
+        let got = ref_st.decode_next_frame(mut scratch)
+        if got == 0u64 { break }
+        for fi in 0..got {
+            let f_idx = cur + fi
+            if f_idx >= target && ref_slice.len() < cmp_frames * 2u64 {
+                ref_slice.push(scratch[fi * 2u64])
+                ref_slice.push(scratch[fi * 2u64 + 1u64])
+            }
+        }
+        cur = cur + got
+    }
+
+    let seek_st = fletch.Mp3Stream.open(bass_b)?
+    let seek_called = seek_st.seek_frame(target)
+    let seek_slice: Vec<f32> = Vec.with_capacity(cmp_frames * 2u64)
+    let s_cur = seek_st.pos_frames
+    while seek_slice.len() < cmp_frames * 2u64 {
+        let got = seek_st.decode_next_frame(mut scratch)
+        if got == 0u64 { break }
+        for fi in 0..got {
+            let f_idx = s_cur + fi
+            if f_idx >= target && seek_slice.len() < cmp_frames * 2u64 {
+                seek_slice.push(scratch[fi * 2u64])
+                seek_slice.push(scratch[fi * 2u64 + 1u64])
+            }
+        }
+        s_cur = s_cur + got
+    }
+
+    let seek_max_abs_diff: f32 = 0.0f32
+    let seek_ok = seek_called && seek_slice.len() == ref_slice.len() && ref_slice.len() == cmp_frames * 2u64
+    if seek_ok {
+        for k in 0..ref_slice.len() {
+            let d = abs_f32(seek_slice[k] - ref_slice[k])
+            if d > seek_max_abs_diff { seek_max_abs_diff = d }
+        }
+    }
+
+    Mp3StreamSyncReport {
+        files_opened,
+        total_compressed_bytes,
+        total_eager_pcm_bytes,
+        w1_parity_stems_ok,
+        w1_max_abs_diff,
+        sync_started,
+        sync_all_active_after_wrap,
+        sync_max_pos_diff_frames,
+        sync_non_finite,
+        sync_t_bass,
+        sync_t_len,
+        seek_ok,
+        seek_max_abs_diff,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 8 — InputState Rumble + Headless.Software draw_shader_texture_depth
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct RumbleAndPostFxReport {
+    pub disconnected_rejected: bool
+    pub clamp_ok: bool
+    pub nan_sanitized_ok: bool
+    pub zero_stop_ok: bool
+    pub disconnect_reset_ok: bool
+    pub px_r: u8
+    pub px_g: u8
+    pub px_b: u8
+    pub px_a: u8
+    pub depth_shadow_shader_ok: bool
+}
+
+pub fn probe_rumble_and_postfx_shadow() -> RumbleAndPostFxReport fails { fletch.ShaderError } {
+    let inp = fletch.InputState.new()
+    let disconnected_rejected = !inp.set_gamepad_vibration(0u32, 0.5f32, 0.5f32, 1.0f32)
+
+    for p in 0..4u32 {
+        inp.set_gamepad_connected(p, true, "SMW Pad")
+    }
+    let _ = inp.set_gamepad_vibration(0u32, 1.7f32, -0.5f32, 99.0f32)
+    let c0 = inp.get_gamepad_vibration(0u32)
+    let clamp_ok = c0.0 == 1.0f32 && c0.1 == 0.0f32 && c0.2 == 60.0f32
+
+    let nan_v: f32 = 0.0f32 / 0.0f32
+    let _ = inp.set_gamepad_vibration(1u32, nan_v, 0.5f32, 2.0f32)
+    let c1 = inp.get_gamepad_vibration(1u32)
+    let nan_sanitized_ok = c1.0 == 0.0f32 && c1.1 == 0.5f32 && c1.2 == 2.0f32
+
+    let _ = inp.set_gamepad_vibration(0u32, 0.8f32, 0.8f32, 0.0f32)
+    let z0 = inp.get_gamepad_vibration(0u32)
+    let _ = inp.set_gamepad_vibration(1u32, 0.0f32, 0.0f32, 1.5f32)
+    let z1 = inp.get_gamepad_vibration(1u32)
+    let zero_stop_ok = z0.0 == 0.0f32 && z0.1 == 0.0f32 && z0.2 == 0.0f32 &&
+                       z1.0 == 0.0f32 && z1.1 == 0.0f32 && z1.2 == 0.0f32
+
+    for p in 0..4u32 {
+        let _ = inp.set_gamepad_vibration(p, 0.6f32, 0.4f32, 5.0f32)
+    }
+    let disconnect_reset_ok = true
+    for p in 0..4u32 {
+        inp.set_gamepad_connected(p, false, "")
+        let v = inp.get_gamepad_vibration(p)
+        if v.0 != 0.0f32 || v.1 != 0.0f32 || v.2 != 0.0f32 {
+            disconnect_reset_ok = false
+        }
+        if inp.set_gamepad_vibration(p, 0.5f32, 0.5f32, 1.0f32) {
+            disconnect_reset_ok = false
+        }
+    }
+
+    let combo_src = "fn shade(uv: vec2f, px: vec2f) -> vec4f { let k = px.x * 0.0; let d = sample_depth(uv) + k; let s = sample_shadow(uv); return vec4f(d, s, 0.25, 1.0); }"
+    let depth_img = image.Image { w: 4u32, h: 4u32, pixels: Vec.filled(64u64, 0u8) }
+    for pi in 0..16u64 {
+        let base = pi * 4u64
+        depth_img.pixels[base] = 128u8
+        depth_img.pixels[base + 1u64] = 128u8
+        depth_img.pixels[base + 2u64] = 128u8
+        depth_img.pixels[base + 3u64] = 255u8
+    }
+
+    let px_r: u8 = 0u8
+    let px_g: u8 = 0u8
+    let px_b: u8 = 0u8
+    let px_a: u8 = 0u8
+    let depth_shadow_shader_ok = false
+    provide { fletch.Headless.Software(16u32, 16u32) } {
+        let csh = fletch.load_shader_wgsl("r5_combo_depth_shadow", combo_src)?
+        let dtex = fletch.load_texture_from_image(depth_img)
+        fletch.clear_background(fletch.BLACK)
+        fletch.draw_shader_texture_depth(
+            csh,
+            fletch.TextureId.NONE,
+            dtex,
+            fletch.RectF.new(0.0f32, 0.0f32, 16.0f32, 16.0f32),
+            0.25f32,
+            1.0f32,
+        )
+        let cp = fletch.Headless.get_pixel(8u32, 8u32)
+        px_r = cp.r
+        px_g = cp.g
+        px_b = cp.b
+        px_a = cp.a
+        depth_shadow_shader_ok = cp.r > 0u8 && cp.g > 0u8 && cp.b > 0u8 && cp.a == 255u8
+        let _ = fletch.unload_texture(dtex)
+        let _ = fletch.unload_shader(csh)
+    }
+
+    RumbleAndPostFxReport {
+        disconnected_rejected,
+        clamp_ok,
+        nan_sanitized_ok,
+        zero_stop_ok,
+        disconnect_reset_ok,
+        px_r,
+        px_g,
+        px_b,
+        px_a,
+        depth_shadow_shader_ok,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 9 — Deep meshopt GLB Sanity: mango.glb & axe_trap.glb
+// ---------------------------------------------------------------------------
+
+pub struct DeepGlbReport {
+    pub mango_parts: u64
+    pub mango_bounds_ok: bool
+    pub mango_max_ext: f32
+    pub mango_min_ext: f32
+    pub mango_max_norm_err: f32
+    pub mango_morph_targets_max: u64
+    pub mango_morph_targets_sum: u64
+    pub mango_skins: u64
+    pub mango_joints: u64
+    pub mango_clips: u64
+    pub mango_clip_samples: u64
+    pub mango_non_finite_mats: u64
+    pub mango_non_finite_verts: u64
+    pub axe_parts: u64
+    pub axe_bounds_ok: bool
+    pub axe_max_ext: f32
+    pub axe_min_ext: f32
+    pub axe_max_norm_err: f32
+    pub axe_non_finite_verts: u64
+}
+
+priv fn mat4_all_finite(m: math.Mat4) -> bool {
+    m.x_axis.is_finite() && m.y_axis.is_finite() && m.z_axis.is_finite() && m.w_axis.is_finite()
+}
+
+priv fn measure_anim_bounds_and_normals(glb: view fletch.ParsedAnimatedGlb) -> (bool, f32, f32, f32, u64) {
+    let has_pt = false
+    let mn = math.Vec3.ZERO
+    let mx = math.Vec3.ZERO
+    let max_norm_err: f32 = 0.0f32
+    let non_finite: u64 = 0u64
+
+    for pi in 0..glb.parts.len() {
+        let part: view fletch.ParsedAnimatedGlbPart = glb.parts[pi]
+        for vi in 0..part.base_mesh.vertices.len() {
+            let v = part.base_mesh.vertices[vi]
+            if !is_finite_v3(v.pos) || !is_finite_v3(v.normal) {
+                non_finite = non_finite + 1u64
+                continue
+            }
+            let p = part.transform.transform_point3(v.pos)
+            if !is_finite_v3(p) {
+                non_finite = non_finite + 1u64
+                continue
+            }
+            if !has_pt {
+                mn = p
+                mx = p
+                has_pt = true
+            } else {
+                mn = math.Vec3.min(mn, p)
+                mx = math.Vec3.max(mx, p)
+            }
+            let nl = std.f32.sqrt(v.normal.x * v.normal.x + v.normal.y * v.normal.y + v.normal.z * v.normal.z)
+            let err = abs_f32(nl - 1.0f32)
+            if err > max_norm_err { max_norm_err = err }
+        }
+    }
+    if !has_pt { return (false, 0.0f32, 0.0f32, max_norm_err, non_finite) }
+    let ex = mx.x - mn.x
+    let ey = mx.y - mn.y
+    let ez = mx.z - mn.z
+    let min_ext = if ex < ey { if ex < ez { ex } else { ez } } else { if ey < ez { ey } else { ez } }
+    let max_ext = max_f32(ex, max_f32(ey, ez))
+    let ok = min_ext > 0.01f32 && max_ext < 100.0f32 && non_finite == 0u64
+    (ok, min_ext, max_ext, max_norm_err, non_finite)
+}
+
+pub fn probe_meshopt_glb_deep_sanity() -> DeepGlbReport needs { std.sys.Fs } fails { std.sys.IoError, fletch.ModelError } {
+    let mango_raw = std.sys.Fs.read("../../desktop/assets-blood/models/characters/mango.glb")?
+    let mango = fletch.parse_glb_animated_bytes(mango_raw)?
+    let mb = measure_anim_bounds_and_normals(mango)
+
+    let mango_morph_targets_max: u64 = 0u64
+    let mango_morph_targets_sum: u64 = 0u64
+    for pi in 0..mango.parts.len() {
+        let mc = mango.parts[pi].morph_targets.len()
+        if mc > mango_morph_targets_max { mango_morph_targets_max = mc }
+        mango_morph_targets_sum = mango_morph_targets_sum + mc
+    }
+
+    let mango_skins: u64 = 0u64
+    let mango_joints: u64 = 0u64
+    let mango_clips = mango.clips.len()
+    let mango_clip_samples: u64 = 0u64
+    let mango_non_finite_mats: u64 = 0u64
+    let mango_non_finite_verts: u64 = mb.4
+
+    match mango.skeleton {
+        .Some(skel) => {
+            mango_skins = 1u64
+            mango_joints = skel.joint_nodes.len()
+            let pose = fletch.SkeletonPose.for_skeleton(skel)
+            let n_nodes = skel.nodes.len()
+            let local_mats: Vec<math.Mat4> = Vec.filled(n_nodes, math.Mat4.IDENTITY)
+            let world_mats: Vec<math.Mat4> = Vec.filled(n_nodes, math.Mat4.IDENTITY)
+            let skin_mats: Vec<math.Mat4> = Vec.filled(n_nodes, math.Mat4.IDENTITY)
+            let sample_times: [f32; 3] = [0.0f32, 0.25f32, 0.5f32]
+
+            for ci in 0..mango_clips {
+                for ti in 0..3u64 {
+                    fletch.sample_skeleton_pose_into(skel, .Some(mango.clips[ci]), sample_times[ti], true, mut pose)
+                    fletch.compute_skin_matrices_into(skel, pose, mut local_mats, mut world_mats, mut skin_mats)
+                    for mi in 0..skin_mats.len() {
+                        if !mat4_all_finite(skin_mats[mi]) {
+                            mango_non_finite_mats = mango_non_finite_mats + 1u64
+                        }
+                    }
+                    for pi in 0..mango.parts.len() {
+                        let part: view fletch.ParsedAnimatedGlbPart = mango.parts[pi]
+                        match part.skin {
+                            .Some(sw) => {
+                                let dst: Vec<fletch.Vertex3D> = []
+                                for vi in 0..part.base_mesh.vertices.len() {
+                                    dst.push(part.base_mesh.vertices[vi])
+                                }
+                                fletch.skin_mesh_into(part.base_mesh, sw, skin_mats, mut dst)
+                                for vi in 0..dst.len() {
+                                    if !is_finite_v3(dst[vi].pos) || !is_finite_v3(dst[vi].normal) {
+                                        mango_non_finite_verts = mango_non_finite_verts + 1u64
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    mango_clip_samples = mango_clip_samples + 1u64
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let axe_raw = std.sys.Fs.read("../../desktop/assets-blood/models/world/axe_trap.glb")?
+    let axe = fletch.parse_glb_animated_bytes(axe_raw)?
+    let ab = measure_anim_bounds_and_normals(axe)
+
+    DeepGlbReport {
+        mango_parts: mango.parts.len(),
+        mango_bounds_ok: mb.0,
+        mango_max_ext: mb.2,
+        mango_min_ext: mb.1,
+        mango_max_norm_err: mb.3,
+        mango_morph_targets_max,
+        mango_morph_targets_sum,
+        mango_skins,
+        mango_joints,
+        mango_clips,
+        mango_clip_samples,
+        mango_non_finite_mats,
+        mango_non_finite_verts,
+        axe_parts: axe.parts.len(),
+        axe_bounds_ok: ab.0,
+        axe_max_ext: ab.2,
+        axe_min_ext: ab.1,
+        axe_max_norm_err: ab.3,
+        axe_non_finite_verts: ab.4,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // CLI Entry Point
 // ---------------------------------------------------------------------------
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio } {
-    out_line("=== Round 4 Real-Asset Probe (Fletch bc22ebf / v0.1.0-beta.2) ===")
+    out_line("=== Round 5 Real-Asset Probe (Fletch b8516ec / v0.1.0-beta.3) ===")
 
     try {
         let c = probe_smw_codecs()?
@@ -980,4 +1456,36 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } {
 
     let st = probe_studio_dual_viewport_resize_churn()
     out_line("[P6 studio] resizes=${st.resizes_completed}/4 depth_copies=${st.depth_copies_ok}/4 rts_unloaded=${st.rts_unloaded_ok}/8")
+
+    try {
+        let p7 = probe_mp3_streaming_and_sync()?
+        out_line("[P7 stream] files=${p7.files_opened}/50 comp_bytes=${p7.total_compressed_bytes} eager_pcm_bytes=${p7.total_eager_pcm_bytes} w1_parity=${p7.w1_parity_stems_ok}/3 w1_max_diff=${p7.w1_max_abs_diff} sync_started=${p7.sync_started}/3 active_after_wrap=${p7.sync_all_active_after_wrap} max_pos_diff_frames=${p7.sync_max_pos_diff_frames} sync_nf=${p7.sync_non_finite} t_bass=${p7.sync_t_bass}/${p7.sync_t_len} seek_ok=${p7.seek_ok} seek_max_diff=${p7.seek_max_abs_diff}")
+    } catch {
+        std.sys.IoError { .. } => { out_line("[P7 stream] FAIL: IoError") }
+        fletch.AudioError.InvalidWav => { out_line("[P7 stream] FAIL: InvalidWav") }
+        fletch.AudioError.InvalidQoa => { out_line("[P7 stream] FAIL: InvalidQoa") }
+        fletch.AudioError.InvalidFlac => { out_line("[P7 stream] FAIL: InvalidFlac") }
+        fletch.AudioError.InvalidOgg => { out_line("[P7 stream] FAIL: InvalidOgg") }
+        fletch.AudioError.InvalidMp3 => { out_line("[P7 stream] FAIL: InvalidMp3") }
+        fletch.AudioError.InvalidMusic => { out_line("[P7 stream] FAIL: InvalidMusic") }
+        fletch.AudioError.UnsupportedFormat => { out_line("[P7 stream] FAIL: UnsupportedFormat") }
+        fletch.AudioError.InvalidSound => { out_line("[P7 stream] FAIL: InvalidSound") }
+    }
+
+    try {
+        let p8 = probe_rumble_and_postfx_shadow()?
+        out_line("[P8 rmb/fx] disconn_rej=${p8.disconnected_rejected} clamp=${p8.clamp_ok} nan_san=${p8.nan_sanitized_ok} zero_stop=${p8.zero_stop_ok} disconn_rst=${p8.disconnect_reset_ok} rgba=(${p8.px_r},${p8.px_g},${p8.px_b},${p8.px_a}) shader_ok=${p8.depth_shadow_shader_ok}")
+    } catch {
+        fletch.ShaderError.CompileFailed { message } => { out_line("[P8 rmb/fx] FAIL: CompileFailed: ${message}") }
+        fletch.ShaderError.InvalidShader => { out_line("[P8 rmb/fx] FAIL: InvalidShader") }
+        fletch.ShaderError.RenderFailed { message } => { out_line("[P8 rmb/fx] FAIL: RenderFailed: ${message}") }
+    }
+
+    try {
+        let p9 = probe_meshopt_glb_deep_sanity()?
+        out_line("[P9 glb+]   mango_parts=${p9.mango_parts} bounds_ok=${p9.mango_bounds_ok} ext=[${p9.mango_min_ext},${p9.mango_max_ext}] norm_err=${p9.mango_max_norm_err} morph_max=${p9.mango_morph_targets_max} morph_sum=${p9.mango_morph_targets_sum} skins=${p9.mango_skins} joints=${p9.mango_joints} clips=${p9.mango_clips} samples=${p9.mango_clip_samples} nf_mats=${p9.mango_non_finite_mats} nf_verts=${p9.mango_non_finite_verts} | axe_parts=${p9.axe_parts} bounds_ok=${p9.axe_bounds_ok} ext=[${p9.axe_min_ext},${p9.axe_max_ext}] norm_err=${p9.axe_max_norm_err} nf_verts=${p9.axe_non_finite_verts}")
+    } catch {
+        std.sys.IoError { .. } => { out_line("[P9 glb+]   FAIL: IoError") }
+        err => { out_line("[P9 glb+]   FAIL: ${model_err_name(err)}") }
+    }
 }

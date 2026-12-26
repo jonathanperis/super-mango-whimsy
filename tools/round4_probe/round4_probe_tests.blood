@@ -64,3 +64,48 @@ test "R4-P6 Studio dual-viewport HDR RT + depth copy + UI resize churn" {
     assert r.depth_copies_ok == 4u64
     assert r.rts_unloaded_ok == 8u64
 }
+
+test "R5-P7 streaming MP3 50/50 + W1 3-stem play_music_sync + seek_frame convergence" {
+    provide { std.sys.SystemFs } {
+        let r = probe_mp3_streaming_and_sync()?
+        assert r.files_opened == 50u64
+        assert r.total_compressed_bytes > 0u64
+        assert r.total_compressed_bytes < r.total_eager_pcm_bytes / 10u64
+        assert r.w1_parity_stems_ok == 3u64
+        assert r.w1_max_abs_diff < 0.0001f32
+        assert r.sync_started == 3u32
+        assert r.sync_all_active_after_wrap
+        assert r.sync_non_finite == 0u64
+        assert r.seek_ok
+        assert r.seek_max_abs_diff < 0.0001f32
+    }
+}
+
+test "R5-P8 InputState rumble clamping/reset + Headless draw_shader_texture_depth" {
+    let r = probe_rumble_and_postfx_shadow()?
+    assert r.disconnected_rejected
+    assert r.clamp_ok
+    assert r.nan_sanitized_ok
+    assert r.zero_stop_ok
+    assert r.disconnect_reset_ok
+    assert r.depth_shadow_shader_ok
+}
+
+test "R5-P9 deep meshopt GLB sanity: mango.glb & axe_trap.glb" {
+    provide { std.sys.SystemFs } {
+        let r = probe_meshopt_glb_deep_sanity()?
+        assert r.mango_bounds_ok
+        assert r.mango_max_norm_err <= 0.05f32
+        assert r.mango_morph_targets_max == 7u64
+        assert r.mango_skins == 1u64
+        assert r.mango_joints == 10u64
+        assert r.mango_clips == 13u64
+        assert r.mango_clip_samples == 39u64
+        assert r.mango_non_finite_mats == 0u64
+        assert r.mango_non_finite_verts == 0u64
+        assert r.axe_parts == 3u64
+        assert r.axe_bounds_ok
+        assert r.axe_max_norm_err <= 0.05f32
+        assert r.axe_non_finite_verts == 0u64
+    }
+}
