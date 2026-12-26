@@ -115,6 +115,12 @@ test "M3 mango_steam full 11-interface C23 contract under ASan" {
         assert read_str_from(ldl, ld_buf) == "Sunpetal Outskirts"
         let big_code: Vec<u8> = Vec.filled(4001u64, 'a')
         assert MangoSteamSys.lobby_set_data(lid[0], bytes_slice("shareCode"), big_code) == 0
+        let valid_code: Vec<u8> = Vec.filled(1024u64, 'b')
+        assert MangoSteamSys.lobby_set_data(lid[0], bytes_slice("shareCode"), valid_code) == 1
+        let sc_buf: Vec<u8> = Vec.filled(1024u64, 0u8)
+        let scl = MangoSteamSys.lobby_get_data(lid[0], bytes_slice("shareCode"), mut sc_buf)
+        assert scl == 1024
+        assert sc_buf[0] == 'b' && sc_buf[1023] == 'b'
         let parsed_lid: [u64; 1] = [0u64]
         assert MangoSteamSys.lobby_parse_connect_arg(bytes_slice("+connect_lobby 109775240000000042"), mut parsed_lid) == 1
         assert parsed_lid[0] == 109775240000000042u64
@@ -176,6 +182,14 @@ test "M3 mango_steam full 11-interface C23 contract under ASan" {
         assert MangoSteamSys.ugc_get_item_state(fid[0]) == 5
         assert MangoSteamSys.ugc_unsubscribe(fid[0]) == 1
         assert MangoSteamSys.ugc_subscribe(fid[0]) == 1
+
+        // 100 KiB Workshop payload (> 64 KiB old cap, <= 2 MiB contract) round-trips intact
+        let big_ugc: Vec<u8> = Vec.filled(102400u64, 'w')
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Large Course"), bytes_slice("pack"), 0, 102400u32, big_ugc) == 1
+        let ugc_out: Vec<u8> = Vec.filled(102400u64, 0u8)
+        let ulen = MangoSteamSys.ugc_read_item_content(fid[0], mut ugc_out)
+        assert ulen == 102400
+        assert ugc_out[0] == 'w' && ugc_out[102399] == 'w'
 
         // Shutdown cancels remaining active auth ticket cleanly
         shutdown()

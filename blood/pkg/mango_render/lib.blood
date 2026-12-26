@@ -36,6 +36,9 @@ pub fn render_stage_1_1_software(width: u32, height: u32, cam_x: f32, mango_x_px
             enable_dof: false,
             enable_bloom: false,
             enable_cas: false,
+            enable_ssao: false,
+            enable_mist: false,
+            enable_vignette: false,
         }
         let renderer = DioramaRenderer.create(cfg, move stage)
         renderer.render_frame(mut bank, cam_x, mango_x_px, mango_y_px, 0.5f32, 0.0f32)

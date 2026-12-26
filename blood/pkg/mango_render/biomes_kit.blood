@@ -1,0 +1,851 @@
+namespace mango_render
+
+/// Bespoke pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).
+/// Consumes only 2 draw calls per stage (`opaque_gpu` + `emissive_gpu`) plus shared
+/// orange fire flame, starburst goal halo, and ambient motes.
+pub struct BiomeKitGpu {
+    pub opaque_gpu: fletch.GpuMeshId
+    pub emissive_gpu: fletch.GpuMeshId
+    pub fire_flame_gpu: fletch.GpuMeshId
+    pub goal_halo_gpu: fletch.GpuMeshId
+    pub ambient_motes_gpu: fletch.GpuMeshId
+    pub opaque_verts: u64
+    pub emissive_verts: u64
+    pub extra_lights: Vec<mango_core.LocalLightInput>
+}
+
+pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch.Draw3D } {
+    if !k.opaque_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch.GpuMeshId.NONE }
+    if !k.emissive_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.emissive_gpu); k.emissive_gpu = fletch.GpuMeshId.NONE }
+    if !k.fire_flame_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.fire_flame_gpu); k.fire_flame_gpu = fletch.GpuMeshId.NONE }
+    if !k.goal_halo_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.goal_halo_gpu); k.goal_halo_gpu = fletch.GpuMeshId.NONE }
+    if !k.ambient_motes_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.ambient_motes_gpu); k.ambient_motes_gpu = fletch.GpuMeshId.NONE }
+    k.extra_lights.clear()
+}
+
+priv fn bk_empty() -> fletch.Mesh3D {
+    fletch.Mesh3D { vertices: [], indices: [] }
+}
+
+@overflow(wrap)
+priv fn bk_hash(seed: i32, a: i32, b: i32) -> f32 {
+    let h = seed * 374761393i32 + a * 668265263i32 + b * 1274126177i32
+    let x = (h ^ (h >> 13i32)) * 1103515245i32
+    let u = ((x ^ (x >> 16i32)) & 0x7FFFFFFFi32).to_u32()
+    u.to_f32() / 2147483647.0f32
+}
+
+priv fn bk_lerp_rgba(a: fletch.Rgba, b: fletch.Rgba, t: f32) -> fletch.Rgba {
+    let k = std.f32.clamp(t, 0.0f32, 1.0f32)
+    let r = (a.r.to_f32() + (b.r.to_f32() - a.r.to_f32()) * k).to_u8()
+    let g = (a.g.to_f32() + (b.g.to_f32() - a.g.to_f32()) * k).to_u8()
+    let bl = (a.b.to_f32() + (b.b.to_f32() - a.b.to_f32()) * k).to_u8()
+    let al = (a.a.to_f32() + (b.a.to_f32() - a.a.to_f32()) * k).to_u8()
+    fletch.Rgba.new(r, g, bl, al)
+}
+
+priv fn bk_quad(
+    mut m: fletch.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3, p3: math.Vec3,
+    n: math.Vec3,
+    c0: fletch.Rgba, c1: fletch.Rgba, c2: fletch.Rgba, c3: fletch.Rgba,
+) {
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch.Vertex3D.new(p0, n, math.Vec2.new(0.0f32, 0.0f32), rgba_srgb_to_linear_rgba(c0)))
+    m.vertices.push(fletch.Vertex3D.new(p1, n, math.Vec2.new(1.0f32, 0.0f32), rgba_srgb_to_linear_rgba(c1)))
+    m.vertices.push(fletch.Vertex3D.new(p2, n, math.Vec2.new(1.0f32, 1.0f32), rgba_srgb_to_linear_rgba(c2)))
+    m.vertices.push(fletch.Vertex3D.new(p3, n, math.Vec2.new(0.0f32, 1.0f32), rgba_srgb_to_linear_rgba(c3)))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+    m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
+}
+
+priv fn bk_tri(
+    mut m: fletch.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3,
+    n: math.Vec3,
+    c0: fletch.Rgba, c1: fletch.Rgba, c2: fletch.Rgba,
+) {
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch.Vertex3D.new(p0, n, math.Vec2.ZERO, rgba_srgb_to_linear_rgba(c0)))
+    m.vertices.push(fletch.Vertex3D.new(p1, n, math.Vec2.new(1.0f32, 0.0f32), rgba_srgb_to_linear_rgba(c1)))
+    m.vertices.push(fletch.Vertex3D.new(p2, n, math.Vec2.new(0.5f32, 1.0f32), rgba_srgb_to_linear_rgba(c2)))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+}
+
+priv fn bk_box(mut m: fletch.Mesh3D, c: math.Vec3, he: math.Vec3, col: fletch.Rgba) {
+    let x0 = c.x - he.x; let x1 = c.x + he.x
+    let y0 = c.y - he.y; let y1 = c.y + he.y
+    let z0 = c.z - he.z; let z1 = c.z + he.z
+    let top_c = bk_lerp_rgba(col, fletch.WHITE, 0.14f32)
+    let bot_c = bk_lerp_rgba(col, fletch.BLACK, 0.24f32)
+    let side_c = bk_lerp_rgba(col, fletch.BLACK, 0.10f32)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z1), math.Vec3.new(x1, y0, z1), math.Vec3.new(x1, y1, z1), math.Vec3.new(x0, y1, z1), math.Vec3.Z, bot_c, bot_c, top_c, top_c)
+    bk_quad(mut m, math.Vec3.new(x1, y0, z0), math.Vec3.new(x0, y0, z0), math.Vec3.new(x0, y1, z0), math.Vec3.new(x1, y1, z0), math.Vec3.NEG_Z, bot_c, bot_c, side_c, side_c)
+    bk_quad(mut m, math.Vec3.new(x0, y1, z1), math.Vec3.new(x1, y1, z1), math.Vec3.new(x1, y1, z0), math.Vec3.new(x0, y1, z0), math.Vec3.Y, top_c, top_c, top_c, top_c)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z0), math.Vec3.new(x1, y0, z0), math.Vec3.new(x1, y0, z1), math.Vec3.new(x0, y0, z1), math.Vec3.NEG_Y, bot_c, bot_c, bot_c, bot_c)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z0), math.Vec3.new(x0, y0, z1), math.Vec3.new(x0, y1, z1), math.Vec3.new(x0, y1, z0), math.Vec3.NEG_X, bot_c, bot_c, side_c, side_c)
+    bk_quad(mut m, math.Vec3.new(x1, y0, z1), math.Vec3.new(x1, y0, z0), math.Vec3.new(x1, y1, z0), math.Vec3.new(x1, y1, z1), math.Vec3.X, bot_c, bot_c, side_c, side_c)
+}
+
+priv fn bk_box_rotz(mut m: fletch.Mesh3D, c: math.Vec3, he: math.Vec3, ang: f32, col: fletch.Rgba) {
+    let cs = std.f32.cos(ang)
+    let sn = std.f32.sin(ang)
+    let dx = math.Vec3.new(cs * he.x, sn * he.x, 0.0f32)
+    let dy = math.Vec3.new(-sn * he.y, cs * he.y, 0.0f32)
+    let ux = math.Vec3.new(cs, sn, 0.0f32)
+    let uy = math.Vec3.new(-sn, cs, 0.0f32)
+    let neg_ux = math.Vec3.new(-cs, -sn, 0.0f32)
+    let neg_uy = math.Vec3.new(sn, -cs, 0.0f32)
+    let p_a = math.Vec3.new(c.x - dx.x - dy.x, c.y - dx.y - dy.y, c.z + he.z)
+    let p_b = math.Vec3.new(c.x + dx.x - dy.x, c.y + dx.y - dy.y, c.z + he.z)
+    let p_c = math.Vec3.new(c.x + dx.x + dy.x, c.y + dx.y + dy.y, c.z + he.z)
+    let p_d = math.Vec3.new(c.x - dx.x + dy.x, c.y - dx.y + dy.y, c.z + he.z)
+    let p_e = math.Vec3.new(c.x - dx.x - dy.x, c.y - dx.y - dy.y, c.z - he.z)
+    let p_f = math.Vec3.new(c.x + dx.x - dy.x, c.y + dx.y - dy.y, c.z - he.z)
+    let p_g = math.Vec3.new(c.x + dx.x + dy.x, c.y + dx.y + dy.y, c.z - he.z)
+    let p_h = math.Vec3.new(c.x - dx.x + dy.x, c.y - dx.y + dy.y, c.z - he.z)
+    let top_c = bk_lerp_rgba(col, fletch.WHITE, 0.14f32)
+    bk_quad(mut m, p_a, p_b, p_c, p_d, math.Vec3.Z, col, col, top_c, top_c)
+    bk_quad(mut m, p_f, p_e, p_h, p_g, math.Vec3.NEG_Z, col, col, col, col)
+    bk_quad(mut m, p_d, p_c, p_g, p_h, uy, top_c, top_c, top_c, top_c)
+    bk_quad(mut m, p_e, p_f, p_b, p_a, neg_uy, col, col, col, col)
+    bk_quad(mut m, p_e, p_a, p_d, p_h, neg_ux, col, col, col, col)
+    bk_quad(mut m, p_b, p_f, p_g, p_c, ux, col, col, col, col)
+}
+
+priv fn bk_taper_cyl(
+    mut m: fletch.Mesh3D,
+    base: math.Vec3,
+    r_bot: f32,
+    r_top: f32,
+    height: f32,
+    segs: u32,
+    col_bot: fletch.Rgba,
+    col_top: fletch.Rgba,
+) {
+    let nsegs = if segs < 3u32 { 3u32 } else { segs }
+    let two_pi = 6.2831853f32
+    let inv_s = 1.0f32 / nsegs.to_f32()
+    for i in 0..nsegs {
+        let a0 = i.to_f32() * inv_s * two_pi
+        let a1 = (i + 1u32).to_f32() * inv_s * two_pi
+        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
+        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
+        let p0 = math.Vec3.new(base.x + ca0 * r_bot, base.y, base.z + sa0 * r_bot)
+        let p1 = math.Vec3.new(base.x + ca1 * r_bot, base.y, base.z + sa1 * r_bot)
+        let p2 = math.Vec3.new(base.x + ca1 * r_top, base.y + height, base.z + sa1 * r_top)
+        let p3 = math.Vec3.new(base.x + ca0 * r_top, base.y + height, base.z + sa0 * r_top)
+        let nm = math.Vec3.new((ca0 + ca1) * 0.5f32, 0.22f32, (sa0 + sa1) * 0.5f32).normalize_or_zero()
+        bk_quad(mut m, p0, p1, p2, p3, nm, col_bot, col_bot, col_top, col_top)
+    }
+}
+
+priv fn bk_cone(
+    mut m: fletch.Mesh3D,
+    base: math.Vec3,
+    radius: f32,
+    height: f32,
+    segs: u32,
+    col_bot: fletch.Rgba,
+    col_top: fletch.Rgba,
+) {
+    let nsegs = if segs < 3u32 { 3u32 } else { segs }
+    let two_pi = 6.2831853f32
+    let inv_s = 1.0f32 / nsegs.to_f32()
+    let apex = math.Vec3.new(base.x, base.y + height, base.z)
+    let ny = if height >= 0.0f32 { 0.35f32 } else { -0.35f32 }
+    for i in 0..nsegs {
+        let a0 = i.to_f32() * inv_s * two_pi
+        let a1 = (i + 1u32).to_f32() * inv_s * two_pi
+        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
+        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
+        let p0 = math.Vec3.new(base.x + ca0 * radius, base.y, base.z + sa0 * radius)
+        let p1 = math.Vec3.new(base.x + ca1 * radius, base.y, base.z + sa1 * radius)
+        let nm = math.Vec3.new((ca0 + ca1) * 0.5f32, ny, (sa0 + sa1) * 0.5f32).normalize_or_zero()
+        if height >= 0.0f32 {
+            bk_tri(mut m, p0, p1, apex, nm, col_bot, col_bot, col_top)
+        } else {
+            bk_tri(mut m, p1, p0, apex, nm, col_bot, col_bot, col_top)
+        }
+    }
+}
+
+priv fn bk_sphere(
+    mut m: fletch.Mesh3D,
+    center: math.Vec3,
+    rx: f32, ry: f32, rz: f32,
+    rings: u32, slices: u32,
+    col_bot: fletch.Rgba, col_top: fletch.Rgba,
+) {
+    let pi = 3.14159265f32
+    let two_pi = 6.2831853f32
+    let nr = if rings < 3u32 { 3u32 } else { rings }
+    let ns = if slices < 4u32 { 4u32 } else { slices }
+    for ri in 0..nr {
+        let v0 = ri.to_f32() / nr.to_f32()
+        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
+        let th0 = v0 * pi; let th1 = v1 * pi
+        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
+        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
+        let c0 = bk_lerp_rgba(col_bot, col_top, v0)
+        let c1 = bk_lerp_rgba(col_bot, col_top, v1)
+        for si in 0..ns {
+            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
+            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
+            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
+            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
+            let p0 = math.Vec3.new(center.x + sr0 * cp0 * rx, center.y + sy0 * ry, center.z + sr0 * sp0 * rz)
+            let p1 = math.Vec3.new(center.x + sr0 * cp1 * rx, center.y + sy0 * ry, center.z + sr0 * sp1 * rz)
+            let p2 = math.Vec3.new(center.x + sr1 * cp1 * rx, center.y + sy1 * ry, center.z + sr1 * sp1 * rz)
+            let p3 = math.Vec3.new(center.x + sr1 * cp0 * rx, center.y + sy1 * ry, center.z + sr1 * sp0 * rz)
+            let nm = math.Vec3.new((sr0 + sr1) * 0.5f32 * (cp0 + cp1) * 0.5f32, (sy0 + sy1) * 0.5f32, (sr0 + sr1) * 0.5f32 * (sp0 + sp1) * 0.5f32).normalize_or_zero()
+            bk_quad(mut m, p0, p1, p2, p3, nm, c0, c0, c1, c1)
+        }
+    }
+}
+
+priv fn bk_arch_ring(
+    mut m: fletch.Mesh3D,
+    center: math.Vec3,
+    r_in: f32, r_out: f32, depth: f32,
+    segs: u32, start_a: f32, end_a: f32,
+    col: fletch.Rgba,
+) {
+    let n = if segs < 3u32 { 3u32 } else { segs }
+    let hz = depth * 0.5f32
+    let hi_c = bk_lerp_rgba(col, fletch.WHITE, 0.16f32)
+    let lo_c = bk_lerp_rgba(col, fletch.BLACK, 0.22f32)
+    for i in 0..n {
+        let t0 = i.to_f32() / n.to_f32()
+        let t1 = (i + 1u32).to_f32() / n.to_f32()
+        let a0 = start_a + (end_a - start_a) * t0
+        let a1 = start_a + (end_a - start_a) * t1
+        let c0 = std.f32.cos(a0); let s0 = std.f32.sin(a0)
+        let c1 = std.f32.cos(a1); let s1 = std.f32.sin(a1)
+        let i0f = math.Vec3.new(center.x + c0 * r_in, center.y + s0 * r_in, center.z + hz)
+        let o0f = math.Vec3.new(center.x + c0 * r_out, center.y + s0 * r_out, center.z + hz)
+        let o1f = math.Vec3.new(center.x + c1 * r_out, center.y + s1 * r_out, center.z + hz)
+        let i1f = math.Vec3.new(center.x + c1 * r_in, center.y + s1 * r_in, center.z + hz)
+        let i0b = math.Vec3.new(i0f.x, i0f.y, center.z - hz)
+        let o0b = math.Vec3.new(o0f.x, o0f.y, center.z - hz)
+        let o1b = math.Vec3.new(o1f.x, o1f.y, center.z - hz)
+        let i1b = math.Vec3.new(i1f.x, i1f.y, center.z - hz)
+        bk_quad(mut m, i0f, o0f, o1f, i1f, math.Vec3.Z, lo_c, hi_c, hi_c, lo_c)
+        bk_quad(mut m, o0f, o0b, o1b, o1f, math.Vec3.new(c0 + c1, s0 + s1, 0.0f32).normalize_or_zero(), hi_c, col, col, hi_c)
+        bk_quad(mut m, i0b, i0f, i1f, i1b, math.Vec3.new(-(c0 + c1), -(s0 + s1), 0.0f32).normalize_or_zero(), lo_c, lo_c, lo_c, lo_c)
+    }
+}
+
+priv fn bk_biome_axe_arch(
+    mut op: fletch.Mesh3D,
+    mut em: fletch.Mesh3D,
+    cx: f32, cy: f32, cz: f32,
+    stone_col: fletch.Rgba,
+    trim_col: fletch.Rgba,
+    accent_col: fletch.Rgba,
+) {
+    let r = 1.38f32
+    let pier_h = 2.6f32
+    let pier_y0 = cy - pier_h * 0.5f32
+    bk_box(mut op, math.Vec3.new(cx - r, pier_y0, cz), math.Vec3.new(0.24f32, pier_h * 0.5f32, 0.24f32), stone_col)
+    bk_box(mut op, math.Vec3.new(cx + r, pier_y0, cz), math.Vec3.new(0.24f32, pier_h * 0.5f32, 0.24f32), stone_col)
+    bk_box(mut op, math.Vec3.new(cx - r, pier_y0 - pier_h * 0.5f32 + 0.14f32, cz), math.Vec3.new(0.32f32, 0.14f32, 0.30f32), trim_col)
+    bk_box(mut op, math.Vec3.new(cx + r, pier_y0 - pier_h * 0.5f32 + 0.14f32, cz), math.Vec3.new(0.32f32, 0.14f32, 0.30f32), trim_col)
+    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.12f32, cz), r - 0.16f32, r + 0.16f32, 0.44f32, 12u32, 0.0f32, 3.14159265f32, stone_col)
+    bk_box(mut op, math.Vec3.new(cx, cy + r - 0.08f32, cz + 0.14f32), math.Vec3.new(0.32f32, 0.26f32, 0.22f32), trim_col)
+    bk_sphere(mut em, math.Vec3.new(cx, cy - 0.02f32, cz + 0.28f32), 0.16f32, 0.16f32, 0.12f32, 4u32, 6u32, accent_col, fletch.WHITE)
+}
+
+priv fn bk_star5(mut m: fletch.Mesh3D, center: math.Vec3, r_out: f32, r_in: f32, hz: f32, col: fletch.Rgba) {
+    let tip_c = bk_lerp_rgba(col, fletch.WHITE, 0.22f32)
+    let front_c = math.Vec3.new(center.x, center.y, center.z + hz)
+    let pi = 3.14159265f32
+    for i in 0..10u32 {
+        let a0 = i.to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let a1 = (i + 1u32).to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let rad0 = if i % 2u32 == 0u32 { r_out } else { r_in }
+        let rad1 = if i % 2u32 == 0u32 { r_in } else { r_out }
+        let p0 = math.Vec3.new(center.x + std.f32.cos(a0) * rad0, center.y + std.f32.sin(a0) * rad0, center.z + hz * 0.15f32)
+        let p1 = math.Vec3.new(center.x + std.f32.cos(a1) * rad1, center.y + std.f32.sin(a1) * rad1, center.z + hz * 0.15f32)
+        bk_tri(mut m, front_c, p0, p1, math.Vec3.Z, tip_c, col, col)
+    }
+}
+
+priv fn bk_ribbon_strip(
+    mut m: fletch.Mesh3D,
+    x0: f32, x1: f32, y_base: f32, z: f32,
+    amp: f32, freq: f32, height: f32, segs: u32,
+    col_bot: fletch.Rgba, col_top: fletch.Rgba,
+) {
+    let dx = (x1 - x0) / segs.to_f32()
+    for i in 0..segs {
+        let xa = x0 + i.to_f32() * dx
+        let xb = xa + dx
+        let ya = y_base + std.f32.sin(xa * freq) * amp
+        let yb = y_base + std.f32.sin(xb * freq) * amp
+        let za = z + std.f32.cos(xa * freq * 0.6f32) * 0.45f32
+        let zb = z + std.f32.cos(xb * freq * 0.6f32) * 0.45f32
+        bk_quad(
+            mut m,
+            math.Vec3.new(xa, ya, za),
+            math.Vec3.new(xb, yb, zb),
+            math.Vec3.new(xb, yb + height, zb),
+            math.Vec3.new(xa, ya + height, za),
+            math.Vec3.Z,
+            col_bot, col_bot, col_top, col_top,
+        )
+    }
+}
+
+priv fn bk_chain(mut m: fletch.Mesh3D, x0: f32, y0: f32, x1: f32, y1: f32, z: f32, sag: f32, links: u32, col: fletch.Rgba) {
+    for i in 0..links {
+        let t = (i.to_f32() + 0.5f32) / links.to_f32()
+        let lx = x0 + (x1 - x0) * t
+        let ly = y0 + (y1 - y0) * t - std.f32.sin(t * 3.14159265f32) * sag
+        let tilt = if i % 2u32 == 0u32 { 0.15f32 } else { -0.15f32 }
+        bk_box_rotz(mut m, math.Vec3.new(lx, ly, z), math.Vec3.new(0.14f32, 0.08f32, 0.07f32), tilt, col)
+    }
+}
+
+priv fn bk_banner(mut op: fletch.Mesh3D, cx: f32, top_y: f32, z: f32, w: f32, h: f32, cloth: fletch.Rgba, gold: fletch.Rgba) {
+    bk_box(mut op, math.Vec3.new(cx, top_y, z + 0.04f32), math.Vec3.new(w * 0.62f32, 0.07f32, 0.08f32), gold)
+    bk_box(mut op, math.Vec3.new(cx, top_y - h * 0.45f32, z), math.Vec3.new(w * 0.46f32, h * 0.45f32, 0.03f32), cloth)
+    bk_tri(
+        mut op,
+        math.Vec3.new(cx - w * 0.46f32, top_y - h * 0.90f32, z + 0.03f32),
+        math.Vec3.new(cx, top_y - h * 1.16f32, z + 0.03f32),
+        math.Vec3.new(cx + w * 0.46f32, top_y - h * 0.90f32, z + 0.03f32),
+        math.Vec3.Z,
+        cloth, gold, cloth,
+    )
+    // Gold diamond emblem
+    let dy = top_y - h * 0.46f32
+    let dsz = w * 0.22f32
+    bk_box_rotz(mut op, math.Vec3.new(cx, dy, z + 0.05f32), math.Vec3.new(dsz, dsz, 0.02f32), 0.7854f32, gold)
+}
+
+priv fn bk_crystal_cluster(mut op: fletch.Mesh3D, mut em: fletch.Mesh3D, base: math.Vec3, scale: f32, body_col: fletch.Rgba, tip_col: fletch.Rgba) {
+    bk_cone(mut em, base, 0.16f32 * scale, 0.78f32 * scale, 5u32, body_col, tip_col)
+    bk_cone(mut op, math.Vec3.new(base.x - 0.18f32 * scale, base.y - 0.04f32, base.z + 0.05f32), 0.12f32 * scale, 0.52f32 * scale, 5u32, body_col, tip_col)
+    bk_cone(mut em, math.Vec3.new(base.x + 0.19f32 * scale, base.y - 0.03f32, base.z - 0.04f32), 0.13f32 * scale, 0.60f32 * scale, 5u32, body_col, tip_col)
+}
+
+priv fn bk_snow_pine(mut op: fletch.Mesh3D, base: math.Vec3, s: f32) {
+    let trunk_c = fletch.Rgba.rgb(88u8, 58u8, 42u8)
+    let pine_c = fletch.Rgba.rgb(34u8, 86u8, 68u8)
+    let snow_b = fletch.Rgba.rgb(212u8, 232u8, 248u8)
+    let snow_t = fletch.Rgba.rgb(252u8, 254u8, 255u8)
+    bk_taper_cyl(mut op, base, 0.24f32 * s, 0.16f32 * s, 0.95f32 * s, 6u32, trunk_c, trunk_c)
+    let tiers: [f32; 3] = [0.78f32, 1.56f32, 2.28f32]
+    let rads: [f32; 3] = [1.28f32, 1.00f32, 0.72f32]
+    let hs: [f32; 3] = [1.18f32, 1.04f32, 0.94f32]
+    for i in 0..3u64 {
+        let ty = base.y + tiers[i] * s
+        bk_cone(mut op, math.Vec3.new(base.x, ty, base.z), rads[i] * s, hs[i] * s, 7u32, pine_c, bk_lerp_rgba(pine_c, snow_b, 0.25f32))
+        bk_cone(mut op, math.Vec3.new(base.x, ty + hs[i] * 0.42f32 * s, base.z), rads[i] * 0.80f32 * s, hs[i] * 0.62f32 * s, 7u32, snow_b, snow_t)
+    }
+}
+
+priv fn bk_whimsy_dream_tree(mut op: fletch.Mesh3D, mut em: fletch.Mesh3D, base: math.Vec3, s: f32, seed: i32) {
+    let trunk_bot = fletch.Rgba.rgb(74u8, 52u8, 108u8)
+    let trunk_top = fletch.Rgba.rgb(122u8, 88u8, 168u8)
+    bk_taper_cyl(mut op, base, 0.26f32 * s, 0.14f32 * s, 1.95f32 * s, 6u32, trunk_bot, trunk_top)
+    let c_mint_b = fletch.Rgba.rgb(138u8, 224u8, 206u8)
+    let c_mint_t = fletch.Rgba.rgb(212u8, 250u8, 238u8)
+    let c_peach_b = fletch.Rgba.rgb(248u8, 168u8, 188u8)
+    let c_peach_t = fletch.Rgba.rgb(255u8, 222u8, 214u8)
+    let c_lav_b = fletch.Rgba.rgb(168u8, 148u8, 238u8)
+    let c_lav_t = fletch.Rgba.rgb(228u8, 214u8, 255u8)
+    let cy = base.y + 2.25f32 * s
+    if seed % 2i32 == 0i32 {
+        bk_sphere(mut op, math.Vec3.new(base.x, cy + 0.16f32 * s, base.z), 0.92f32 * s, 0.86f32 * s, 0.84f32 * s, 5u32, 8u32, c_mint_b, c_mint_t)
+        bk_sphere(mut op, math.Vec3.new(base.x - 0.62f32 * s, cy - 0.22f32 * s, base.z + 0.18f32 * s), 0.56f32 * s, 0.54f32 * s, 0.54f32 * s, 4u32, 7u32, c_peach_b, c_peach_t)
+        bk_sphere(mut op, math.Vec3.new(base.x + 0.60f32 * s, cy - 0.18f32 * s, base.z + 0.14f32 * s), 0.52f32 * s, 0.50f32 * s, 0.50f32 * s, 4u32, 7u32, c_lav_b, c_lav_t)
+    } else {
+        bk_sphere(mut op, math.Vec3.new(base.x, cy + 0.12f32 * s, base.z), 0.88f32 * s, 0.84f32 * s, 0.82f32 * s, 5u32, 8u32, c_lav_b, c_lav_t)
+        bk_sphere(mut op, math.Vec3.new(base.x - 0.58f32 * s, cy - 0.20f32 * s, base.z + 0.18f32 * s), 0.54f32 * s, 0.52f32 * s, 0.52f32 * s, 4u32, 7u32, c_mint_b, c_mint_t)
+        bk_sphere(mut op, math.Vec3.new(base.x + 0.60f32 * s, cy - 0.20f32 * s, base.z + 0.12f32 * s), 0.56f32 * s, 0.54f32 * s, 0.52f32 * s, 4u32, 7u32, c_peach_b, c_peach_t)
+    }
+    bk_star5(mut em, math.Vec3.new(base.x, cy + 1.12f32 * s, base.z + 0.10f32), 0.20f32 * s, 0.09f32 * s, 0.06f32, fletch.Rgba.rgb(255u8, 224u8, 92u8))
+}
+
+priv fn build_fire_flame_mesh() -> fletch.Mesh3D {
+    let m = bk_empty()
+    let c_base = fletch.Rgba.rgb(220u8, 42u8, 12u8)
+    let c_mid = fletch.Rgba.rgb(255u8, 134u8, 18u8)
+    let c_tip = fletch.Rgba.rgb(255u8, 240u8, 132u8)
+    bk_cone(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.34f32, 1.05f32, 7u32, c_base, c_mid)
+    bk_cone(mut m, math.Vec3.new(-0.14f32, 0.08f32, 0.05f32), 0.22f32, 0.72f32, 6u32, c_base, c_mid)
+    bk_cone(mut m, math.Vec3.new(0.16f32, 0.05f32, -0.04f32), 0.20f32, 0.66f32, 6u32, c_base, c_mid)
+    bk_cone(mut m, math.Vec3.new(0.0f32, 0.12f32, 0.04f32), 0.18f32, 0.78f32, 6u32, c_mid, c_tip)
+    m
+}
+
+priv fn build_goal_halo_mesh() -> fletch.Mesh3D {
+    let m = bk_empty()
+    let c_in = fletch.Rgba.rgb(255u8, 244u8, 172u8)
+    let c_out = fletch.Rgba.new(255u8, 200u8, 62u8, 180u8)
+    let rays = 10u32
+    let two_pi = 6.2831853f32
+    for i in 0..rays {
+        let a = i.to_f32() * (two_pi / rays.to_f32())
+        let ca = std.f32.cos(a); let sa = std.f32.sin(a)
+        let pa = math.Vec3.new(-sa * 0.10f32, ca * 0.10f32, 0.0f32)
+        let pb = math.Vec3.new(sa * 0.10f32, -ca * 0.10f32, 0.0f32)
+        let tip = math.Vec3.new(ca * 1.08f32, sa * 1.08f32, 0.0f32)
+        bk_tri(mut m, pa, pb, tip, math.Vec3.Z, c_in, c_in, c_out)
+    }
+    m
+}
+
+priv fn build_ambient_motes_mesh(stage: view StageVisualData, world_w3d: f32) -> fletch.Mesh3D {
+    let m = bk_empty()
+    let show = match stage.biome {
+        .MagmaBasalt => true,
+        .ObsidianKeep => true,
+        .FrostbiteGlacier => true,
+        .StarlightWhimsy => true,
+        _ => false,
+    }
+    if !show { return m }
+    let col = match stage.biome {
+        .MagmaBasalt => fletch.Rgba.rgb(255u8, 128u8, 24u8),
+        .ObsidianKeep => fletch.Rgba.rgb(255u8, 146u8, 36u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(232u8, 248u8, 255u8),
+        .StarlightWhimsy => fletch.Rgba.rgb(255u8, 218u8, 96u8),
+        _ => fletch.Rgba.rgb(255u8, 232u8, 162u8),
+    }
+    let count = 56i32
+    for i in 0..count {
+        let x = bk_hash(701i32, i, 3i32) * world_w3d
+        let y = 0.6f32 + bk_hash(701i32, i, 7i32) * 5.8f32
+        let z = -2.8f32 + bk_hash(701i32, i, 11i32) * 3.8f32
+        let r = 0.026f32 + bk_hash(701i32, i, 13i32) * 0.028f32
+        bk_quad(
+            mut m,
+            math.Vec3.new(x - r, y, z),
+            math.Vec3.new(x, y - r, z),
+            math.Vec3.new(x + r, y, z),
+            math.Vec3.new(x, y + r, z),
+            math.Vec3.Z,
+            col, col, col, col,
+        )
+    }
+    m
+}
+
+priv fn sort_gaps_bk(mut xs: Vec<f32>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] { let t = xs[i]; xs[i] = xs[j]; xs[j] = t }
+            j = j + 1u64
+        }
+    }
+}
+
+/// Builds the complete merged procedural kit for the stage's biome (`opaque_gpu` + `emissive_gpu`).
+pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { fletch.Draw3D } {
+    let op = bk_empty()
+    let em = bk_empty()
+    let extra_lights: Vec<mango_core.LocalLightInput> = []
+    let world_w3d = mango_core.world_width_3d(stage.screen_count).to_f32()
+    let floor_top = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    let front_z = FLOOR_Z_CENTER + 0.94f32
+
+    let gap_xs: Vec<f32> = []
+    for i in 0..stage.floor_gaps_px.len() {
+        if stage.floor_gaps_px[i] >= -1.0f32 { gap_xs.push(stage.floor_gaps_px[i]) }
+    }
+    sort_gaps_bk(mut gap_xs)
+    let gap_w = mango_core.FLOOR_GAP_W.to_f32()
+
+    match stage.biome {
+        .SunpetalMeadow => {
+            // Hanging clay roots + lush front grass fringe under every overhang lip
+            let root_c = fletch.Rgba.rgb(92u8, 56u8, 34u8)
+            let grass_b = fletch.Rgba.rgb(52u8, 138u8, 30u8)
+            let grass_t = fletch.Rgba.rgb(132u8, 208u8, 62u8)
+            let rx: f32 = 0.4f32
+            let ri: i32 = 0i32
+            while rx < world_w3d {
+                let in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if rx >= gx0 - 0.15f32 && rx <= gx1 + 0.15f32 { break true }
+                } else { false }
+                if !in_gap {
+                    if ri % 3i32 == 0i32 {
+                        let rlen = -0.34f32 - bk_hash(101i32, ri, 5i32) * 0.36f32
+                        bk_cone(mut op, math.Vec3.new(rx, floor_top - 0.08f32, front_z + 0.02f32), 0.05f32, rlen, 4u32, root_c, root_c)
+                    }
+                    let bh = 0.11f32 + bk_hash(101i32, ri, 9i32) * 0.08f32
+                    let jx = (bk_hash(101i32, ri, 13i32) - 0.5f32) * 0.18f32
+                    bk_cone(mut op, math.Vec3.new(rx + jx, floor_top - 0.03f32, front_z - 0.12f32), 0.055f32, bh, 4u32, grass_b, grass_t)
+                    bk_cone(mut op, math.Vec3.new(rx + 0.22f32 - jx, floor_top - 0.03f32, front_z - 0.22f32), 0.048f32, bh * 0.85f32, 4u32, grass_b, grass_t)
+                }
+                rx = rx + 0.55f32
+                ri = ri + 1i32
+            }
+            // Fluffy white waterfall splash foam clouds at every gap base
+            let foam_b = fletch.Rgba.rgb(186u8, 232u8, 250u8)
+            let foam_t = fletch.Rgba.rgb(252u8, 254u8, 255u8)
+            for gi in 0..gap_xs.len() {
+                let gcx = mango_core.wx((gap_xs[gi] + gap_w * 0.5f32).to_f64()).to_f32()
+                bk_sphere(mut em, math.Vec3.new(gcx, VALLEY_RIVER_Y + 0.12f32, 0.35f32), 0.52f32, 0.26f32, 0.36f32, 4u32, 6u32, foam_b, foam_t)
+                bk_sphere(mut em, math.Vec3.new(gcx - 0.42f32, VALLEY_RIVER_Y + 0.05f32, 0.48f32), 0.32f32, 0.20f32, 0.28f32, 4u32, 6u32, foam_b, foam_t)
+                bk_sphere(mut em, math.Vec3.new(gcx + 0.40f32, VALLEY_RIVER_Y + 0.08f32, 0.45f32), 0.34f32, 0.22f32, 0.28f32, 4u32, 6u32, foam_b, foam_t)
+            }
+        }
+        .CanopyGlade => {
+            // Giant fluted woodland tree trunks & overarching canopy boughs in backdrop
+            let bark_b = fletch.Rgba.rgb(66u8, 42u8, 28u8)
+            let bark_t = fletch.Rgba.rgb(112u8, 72u8, 46u8)
+            let leaf_b = fletch.Rgba.rgb(48u8, 118u8, 56u8)
+            let leaf_t = fletch.Rgba.rgb(138u8, 206u8, 86u8)
+            let tx: f32 = 1.5f32
+            let ti: i32 = 0i32
+            while tx <= world_w3d + 3.0f32 {
+                let tz = -5.8f32 - bk_hash(202i32, ti, 3i32) * 2.2f32
+                let rad = 0.72f32 + bk_hash(202i32, ti, 5i32) * 0.42f32
+                bk_taper_cyl(mut op, math.Vec3.new(tx, -3.5f32, tz), rad * 1.45f32, rad * 0.78f32, 11.5f32, 8u32, bark_b, bark_t)
+                bk_sphere(mut op, math.Vec3.new(tx + 0.4f32, 6.2f32, tz + 0.8f32), 3.4f32, 1.35f32, 2.2f32, 4u32, 7u32, leaf_b, leaf_t)
+                bk_sphere(mut op, math.Vec3.new(tx - 1.6f32, 5.4f32, tz + 1.0f32), 2.4f32, 1.10f32, 1.8f32, 4u32, 6u32, leaf_b, leaf_t)
+                tx = tx + 6.4f32 + bk_hash(202i32, ti, 7i32) * 2.2f32
+                ti = ti + 1i32
+            }
+            // Chunky 3D overhanging leaf petals & gnarled cliff roots along front edge
+            let petal_b = fletch.Rgba.rgb(66u8, 152u8, 62u8)
+            let petal_t = fletch.Rgba.rgb(168u8, 228u8, 92u8)
+            let lx: f32 = 0.5f32
+            let li: i32 = 0i32
+            while lx < world_w3d {
+                let in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if lx >= gx0 - 0.15f32 && lx <= gx1 + 0.15f32 { break true }
+                } else { false }
+                if !in_gap {
+                    let ps = 0.78f32 + bk_hash(202i32, li, 13i32) * 0.42f32
+                    let py_off = -0.10f32 - bk_hash(202i32, li, 17i32) * 0.06f32
+                    bk_sphere(mut op, math.Vec3.new(lx, floor_top + py_off, front_z + 0.04f32), 0.22f32 * ps, 0.14f32 * ps, 0.09f32, 3u32, 6u32, petal_b, petal_t)
+                    if li % 4i32 == 0i32 {
+                        bk_cone(mut op, math.Vec3.new(lx, floor_top - 0.20f32, front_z + 0.03f32), 0.08f32, -0.68f32, 5u32, bark_b, bark_t)
+                    }
+                }
+                lx = lx + 0.44f32
+                li = li + 1i32
+            }
+        }
+        .MagmaBasalt => {
+            // Jagged obsidian caldera peaks with glowing molten crater rims + obsidian crystals
+            let peak_b = fletch.Rgba.rgb(42u8, 34u8, 44u8)
+            let peak_t = fletch.Rgba.rgb(86u8, 56u8, 62u8)
+            let lava_b = fletch.Rgba.rgb(220u8, 52u8, 12u8)
+            let lava_t = fletch.Rgba.rgb(255u8, 206u8, 68u8)
+            let px: f32 = 2.0f32
+            let pi: i32 = 0i32
+            while px <= world_w3d + 4.0f32 {
+                let ph = 4.6f32 + bk_hash(303i32, pi, 3i32) * 2.2f32
+                let pz = -10.5f32 - bk_hash(303i32, pi, 5i32) * 3.5f32
+                bk_taper_cyl(mut op, math.Vec3.new(px, -3.5f32, pz), 3.6f32, 0.72f32, ph, 7u32, peak_b, peak_t)
+                bk_sphere(mut em, math.Vec3.new(px, -3.5f32 + ph, pz), 0.78f32, 0.28f32, 0.58f32, 3u32, 7u32, lava_b, lava_t)
+                px = px + 10.4f32
+                pi = pi + 1i32
+            }
+            let cry_b = fletch.Rgba.rgb(138u8, 62u8, 204u8)
+            let cry_t = fletch.Rgba.rgb(228u8, 178u8, 255u8)
+            for ci in 0..10i32 {
+                let cx = 2.2f32 + ci.to_f32() * (world_w3d / 10.0f32)
+                let in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if cx >= gx0 - 0.5f32 && cx <= gx1 + 0.5f32 { break true }
+                } else { false }
+                if !in_gap {
+                    bk_crystal_cluster(mut op, mut em, math.Vec3.new(cx, floor_top, -0.52f32), 0.78f32 + bk_hash(303i32, ci, 11i32) * 0.45f32, cry_b, cry_t)
+                }
+            }
+            for ai in 0..stage.axe_traps.len() {
+                let ax = stage.axe_traps[ai]
+                bk_biome_axe_arch(
+                    mut op, mut em,
+                    mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(),
+                    mango_core.wy(ax.y_px.to_f64()).to_f32(),
+                    -0.22f32,
+                    fletch.Rgba.rgb(66u8, 56u8, 64u8),
+                    fletch.Rgba.rgb(112u8, 72u8, 58u8),
+                    fletch.Rgba.rgb(255u8, 132u8, 32u8),
+                )
+            }
+        }
+        .CloudspireSkyway => {
+            // Billowing sunlit cloud banks beneath canyon + floating marble sky islands + lanterns
+            let cl_b = fletch.Rgba.rgb(198u8, 224u8, 246u8)
+            let cl_t = fletch.Rgba.rgb(252u8, 254u8, 255u8)
+            let marble_b = fletch.Rgba.rgb(176u8, 192u8, 212u8)
+            let marble_t = fletch.Rgba.rgb(238u8, 244u8, 252u8)
+            let mint = fletch.Rgba.rgb(154u8, 228u8, 168u8)
+            let bx: f32 = -1.0f32
+            let bi: i32 = 0i32
+            while bx <= world_w3d + 4.0f32 {
+                bk_sphere(mut op, math.Vec3.new(bx, -1.65f32, -4.8f32 - bk_hash(404i32, bi, 3i32) * 2.2f32), 2.8f32, 0.92f32, 1.8f32, 4u32, 7u32, cl_b, cl_t)
+                if bi % 2i32 == 0i32 {
+                    let iy = 2.6f32 + bk_hash(404i32, bi, 9i32) * 1.4f32
+                    let iz = -7.6f32 - bk_hash(404i32, bi, 11i32) * 2.0f32
+                    bk_cone(mut op, math.Vec3.new(bx, iy, iz), 1.45f32, -1.8f32, 6u32, marble_b, marble_t)
+                    bk_sphere(mut op, math.Vec3.new(bx, iy + 0.14f32, iz), 1.52f32, 0.34f32, 1.1f32, 3u32, 7u32, mint, cl_t)
+                    bk_taper_cyl(mut op, math.Vec3.new(bx - 0.55f32, iy + 0.34f32, iz), 0.12f32, 0.10f32, 1.2f32, 5u32, marble_b, marble_t)
+                    bk_taper_cyl(mut op, math.Vec3.new(bx + 0.55f32, iy + 0.34f32, iz), 0.12f32, 0.10f32, 1.2f32, 5u32, marble_b, marble_t)
+                }
+                bx = bx + 4.8f32
+                bi = bi + 1i32
+            }
+            for ai in 0..stage.axe_traps.len() {
+                let ax = stage.axe_traps[ai]
+                bk_biome_axe_arch(
+                    mut op, mut em,
+                    mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(),
+                    mango_core.wy(ax.y_px.to_f64()).to_f32(),
+                    -0.22f32,
+                    fletch.Rgba.rgb(218u8, 228u8, 240u8),
+                    fletch.Rgba.rgb(242u8, 204u8, 92u8),
+                    fletch.Rgba.rgb(122u8, 232u8, 255u8),
+                )
+            }
+        }
+        .ObsidianKeep => {
+            // Full Gothic cathedral interior: stone back wall, lancet moonlight windows, piers, banners, chains, torches
+            let wall_c = fletch.Rgba.rgb(22u8, 26u8, 48u8)
+            let pier_c = fletch.Rgba.rgb(46u8, 52u8, 78u8)
+            let iron_c = fletch.Rgba.rgb(34u8, 38u8, 52u8)
+            let win_b = fletch.Rgba.rgb(88u8, 118u8, 206u8)
+            let win_t = fletch.Rgba.rgb(196u8, 222u8, 255u8)
+            let banner_red = fletch.Rgba.rgb(176u8, 28u8, 38u8)
+            let gold = fletch.Rgba.rgb(232u8, 184u8, 66u8)
+            let torch_b = fletch.Rgba.rgb(235u8, 72u8, 16u8)
+            let torch_t = fletch.Rgba.rgb(255u8, 224u8, 96u8)
+
+            // Continuous back wall enclosing the cathedral interior
+            bk_box(mut op, math.Vec3.new(world_w3d * 0.5f32, 2.5f32, -6.2f32), math.Vec3.new(world_w3d * 0.5f32 + 12.0f32, 9.0f32, 0.45f32), wall_c)
+
+            let bay_x: f32 = -2.0f32
+            let bi: i32 = 0i32
+            while bay_x <= world_w3d + 4.0f32 {
+                // Stone colonnade pier
+                bk_box(mut op, math.Vec3.new(bay_x, 2.2f32, -5.2f32), math.Vec3.new(0.46f32, 7.6f32, 0.58f32), pier_c)
+                bk_box(mut op, math.Vec3.new(bay_x, 5.1f32, -5.0f32), math.Vec3.new(0.64f32, 0.24f32, 0.72f32), pier_c)
+                // Vaulted dark Gothic rib spanning across bay
+                bk_arch_ring(mut op, math.Vec3.new(bay_x + 3.2f32, 5.0f32, -5.1f32), 2.8f32, 3.28f32, 0.55f32, 10u32, 0.0f32, 3.14159265f32, pier_c)
+                // Draped iron chain between piers
+                bk_chain(mut op, bay_x + 0.45f32, 3.4f32, bay_x + 5.95f32, 3.4f32, -4.65f32, 0.75f32, 11u32, iron_c)
+                // Glowing pale blue-lavender pointed lancet window centered in bay
+                let wx_mid = bay_x + 3.2f32
+                bk_box(mut em, math.Vec3.new(wx_mid, 2.4f32, -5.68f32), math.Vec3.new(0.95f32, 1.55f32, 0.06f32), bk_lerp_rgba(win_b, win_t, 0.65f32))
+                bk_cone(mut em, math.Vec3.new(wx_mid, 3.92f32, -5.68f32), 0.96f32, 1.15f32, 4u32, win_b, win_t)
+                // Dark stone mullions over lancet glass
+                bk_box(mut op, math.Vec3.new(wx_mid, 2.85f32, -5.56f32), math.Vec3.new(0.08f32, 2.05f32, 0.12f32), wall_c)
+                bk_box(mut op, math.Vec3.new(wx_mid, 2.35f32, -5.56f32), math.Vec3.new(1.00f32, 0.08f32, 0.12f32), wall_c)
+                bk_box(mut op, math.Vec3.new(wx_mid, 3.45f32, -5.56f32), math.Vec3.new(0.96f32, 0.08f32, 0.12f32), wall_c)
+                // Scarlet banner on every other pier
+                if bi % 2i32 == 0i32 {
+                    bk_banner(mut op, bay_x, 4.45f32, -4.45f32, 1.12f32, 2.05f32, banner_red, gold)
+                }
+                // Stone brazier sconce + blazing orange-gold flame + warm point light on piers
+                let ty = 2.05f32
+                bk_taper_cyl(mut op, math.Vec3.new(bay_x, ty - 0.55f32, -4.35f32), 0.12f32, 0.34f32, 0.45f32, 6u32, iron_c, pier_c)
+                bk_cone(mut em, math.Vec3.new(bay_x, ty - 0.12f32, -4.35f32), 0.28f32, 0.88f32, 6u32, torch_b, torch_t)
+                extra_lights.push(mango_core.LocalLightInput {
+                    id: "keep_torch_${bi}",
+                    x: bay_x.to_f64(),
+                    y: (ty + 0.5f32).to_f64(),
+                    z: -2.2,
+                    radius: 7.5,
+                    color_hex: "#FF8C24",
+                    intensity: 3.2,
+                    flicker_amp: 0.18,
+                    flicker_freq: 4.5,
+                    phase: bi.to_f64() * 0.7,
+                    priority: 3.2,
+                    hero_shadow: false,
+                })
+                bay_x = bay_x + 6.4f32
+                bi = bi + 1i32
+            }
+            // Riveted iron-stone axe arches
+            for ai in 0..stage.axe_traps.len() {
+                let ax = stage.axe_traps[ai]
+                bk_biome_axe_arch(
+                    mut op, mut em,
+                    mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(),
+                    mango_core.wy(ax.y_px.to_f64()).to_f32(),
+                    -0.22f32,
+                    fletch.Rgba.rgb(72u8, 78u8, 104u8),
+                    fletch.Rgba.rgb(42u8, 46u8, 64u8),
+                    fletch.Rgba.rgb(255u8, 142u8, 42u8),
+                )
+            }
+        }
+        .FrostbiteGlacier => {
+            // Snow-draped evergreen pines, sparkling icicle fringes, glowing cyan ice crystals, aurora ribbon
+            let ic_b = fletch.Rgba.rgb(122u8, 224u8, 250u8)
+            let ic_t = fletch.Rgba.rgb(242u8, 252u8, 255u8)
+            let px: f32 = 1.6f32
+            let pi: i32 = 0i32
+            while px <= world_w3d + 3.0f32 {
+                bk_snow_pine(mut op, math.Vec3.new(px, -0.55f32, -4.6f32 - bk_hash(606i32, pi, 3i32) * 2.4f32), 0.92f32 + bk_hash(606i32, pi, 7i32) * 0.42f32)
+                if pi % 2i32 == 0i32 {
+                    let in_gap = for gi in 0..gap_xs.len() {
+                        let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                        let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                        if px >= gx0 - 0.5f32 && px <= gx1 + 0.5f32 { break true }
+                    } else { false }
+                    if !in_gap {
+                        bk_crystal_cluster(mut op, mut em, math.Vec3.new(px + 0.5f32, floor_top, -0.52f32), 0.85f32, ic_b, ic_t)
+                    }
+                }
+                px = px + 4.8f32
+                pi = pi + 1i32
+            }
+            // Icicles hanging under every front floor lip
+            let ix: f32 = 0.4f32
+            let ii: i32 = 0i32
+            while ix < world_w3d {
+                let in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if ix >= gx0 - 0.15f32 && ix <= gx1 + 0.15f32 { break true }
+                } else { false }
+                if !in_gap {
+                    let ilen = -0.28f32 - bk_hash(606i32, ii, 13i32) * 0.48f32
+                    bk_cone(mut em, math.Vec3.new(ix, floor_top - 0.08f32, front_z + 0.04f32), 0.075f32, ilen, 4u32, ic_t, ic_b)
+                }
+                ix = ix + 0.52f32
+                ii = ii + 1i32
+            }
+            // Subtle teal-cyan aurora ribbon high across sky
+            bk_ribbon_strip(mut em, -8.0f32, world_w3d + 10.0f32, 5.2f32, -13.0f32, 0.72f32, 0.24f32, 1.45f32, 32u32, fletch.Rgba.new(54u8, 224u8, 212u8, 120u8), fletch.Rgba.new(124u8, 248u8, 255u8, 40u8))
+            // Riveted steel & ice axe arches
+            for ai in 0..stage.axe_traps.len() {
+                let ax = stage.axe_traps[ai]
+                bk_biome_axe_arch(
+                    mut op, mut em,
+                    mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(),
+                    mango_core.wy(ax.y_px.to_f64()).to_f32(),
+                    -0.22f32,
+                    fletch.Rgba.rgb(122u8, 152u8, 184u8),
+                    fletch.Rgba.rgb(66u8, 88u8, 118u8),
+                    fletch.Rgba.rgb(98u8, 232u8, 255u8),
+                )
+            }
+        }
+        .StarlightWhimsy => {
+            // Dual aurora ribbons + twinkling stars + cotton-candy dream trees + star lamps + rim stars + crown portal
+            let gold = fletch.Rgba.rgb(255u8, 214u8, 84u8)
+            let gold_hi = fletch.Rgba.rgb(255u8, 244u8, 178u8)
+            let plum_b = fletch.Rgba.rgb(62u8, 42u8, 108u8)
+            let plum_t = fletch.Rgba.rgb(126u8, 92u8, 188u8)
+
+            bk_ribbon_strip(mut em, -10.0f32, world_w3d + 12.0f32, 4.6f32, -12.6f32, 0.85f32, 0.22f32, 1.35f32, 36u32, fletch.Rgba.new(64u8, 238u8, 206u8, 140u8), fletch.Rgba.new(138u8, 198u8, 255u8, 45u8))
+            bk_ribbon_strip(mut em, -10.0f32, world_w3d + 12.0f32, 5.4f32, -13.4f32, 0.65f32, 0.19f32, 1.05f32, 32u32, fletch.Rgba.new(244u8, 118u8, 218u8, 120u8), fletch.Rgba.new(196u8, 144u8, 255u8, 40u8))
+            for si in 0..48i32 {
+                let sx = -4.0f32 + bk_hash(707i32, si, 3i32) * (world_w3d + 10.0f32)
+                let sy = 2.6f32 + bk_hash(707i32, si, 7i32) * 5.2f32
+                let sr = 0.08f32 + bk_hash(707i32, si, 11i32) * 0.10f32
+                bk_star5(mut em, math.Vec3.new(sx, sy, -11.5f32), sr, sr * 0.44f32, 0.02f32, gold_hi)
+            }
+
+            // Pastel cotton-candy dream trees + floating violet sky islands
+            let tx: f32 = 1.4f32
+            let ti: i32 = 0i32
+            while tx <= world_w3d + 3.0f32 {
+                bk_whimsy_dream_tree(mut op, mut em, math.Vec3.new(tx, -0.35f32, -4.4f32 - bk_hash(707i32, ti, 17i32) * 1.8f32), 0.92f32 + bk_hash(707i32, ti, 19i32) * 0.36f32, ti)
+                if ti % 2i32 == 0i32 {
+                    let iy = 3.8f32 + bk_hash(707i32, ti, 23i32) * 1.2f32
+                    let iz = -7.2f32 - bk_hash(707i32, ti, 29i32) * 2.0f32
+                    bk_cone(mut op, math.Vec3.new(tx + 2.2f32, iy, iz), 1.32f32, -1.55f32, 6u32, plum_b, plum_t)
+                    bk_sphere(mut op, math.Vec3.new(tx + 2.2f32, iy + 0.14f32, iz), 1.38f32, 0.30f32, 1.0f32, 3u32, 7u32, fletch.Rgba.rgb(184u8, 138u8, 242u8), fletch.Rgba.rgb(242u8, 206u8, 255u8))
+                }
+                // Golden curved star-lamp post every ~9 units
+                if ti % 2i32 == 1i32 {
+                    let lx = tx + 1.4f32
+                    bk_taper_cyl(mut op, math.Vec3.new(lx, floor_top - 0.1f32, -0.78f32), 0.06f32, 0.045f32, 2.2f32, 5u32, gold, gold_hi)
+                    bk_star5(mut em, math.Vec3.new(lx + 0.24f32, floor_top + 2.0f32, -0.70f32), 0.26f32, 0.11f32, 0.08f32, gold_hi)
+                    extra_lights.push(mango_core.LocalLightInput {
+                        id: "whimsy_lamp_${ti}",
+                        x: (lx + 0.24f32).to_f64(),
+                        y: (floor_top + 2.0f32).to_f64(),
+                        z: 0.2,
+                        radius: 5.5,
+                        color_hex: "#FFD45A",
+                        intensity: 2.2,
+                        flicker_amp: 0.10,
+                        flicker_freq: 2.6,
+                        phase: ti.to_f64(),
+                        priority: 2.6,
+                        hero_shadow: false,
+                    })
+                }
+                tx = tx + 4.8f32
+                ti = ti + 1i32
+            }
+
+            // Golden 5-point rim stars embedded along front floor lips
+            let sx_rim: f32 = 0.8f32
+            while sx_rim < world_w3d {
+                let in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if sx_rim >= gx0 - 0.15f32 && sx_rim <= gx1 + 0.15f32 { break true }
+                } else { false }
+                if !in_gap {
+                    bk_star5(mut em, math.Vec3.new(sx_rim, floor_top - 0.10f32, front_z + 0.08f32), 0.14f32, 0.06f32, 0.05f32, gold)
+                }
+                sx_rim = sx_rim + 1.45f32
+            }
+
+            // Lavender & gold ornate axe arches
+            for ai in 0..stage.axe_traps.len() {
+                let ax = stage.axe_traps[ai]
+                bk_biome_axe_arch(
+                    mut op, mut em,
+                    mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(),
+                    mango_core.wy(ax.y_px.to_f64()).to_f32(),
+                    -0.22f32,
+                    fletch.Rgba.rgb(184u8, 152u8, 224u8),
+                    gold,
+                    gold_hi,
+                )
+            }
+
+            // Golden crown portal arch behind Goal Star
+            if stage.has_last_star {
+                let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()
+                let gy = mango_core.wy(stage.last_star.y_px.to_f64()).to_f32()
+                bk_arch_ring(mut em, math.Vec3.new(gx, gy, -0.30f32), 1.02f32, 1.24f32, 0.24f32, 16u32, 0.0f32, 6.2831853f32, gold)
+                bk_star5(mut em, math.Vec3.new(gx, gy + 1.38f32, -0.22f32), 0.34f32, 0.15f32, 0.08f32, gold_hi)
+            }
+        }
+    }
+
+    let op_verts = op.vertices.len()
+    let em_verts = em.vertices.len()
+    let opaque_gpu = if op_verts > 0u64 { fletch.load_mesh_gpu(op) } else { fletch.GpuMeshId.NONE }
+    let emissive_gpu = if em_verts > 0u64 { fletch.load_mesh_gpu(em) } else { fletch.GpuMeshId.NONE }
+    let fire_flame_gpu = fletch.load_mesh_gpu(build_fire_flame_mesh())
+    let goal_halo_gpu = fletch.load_mesh_gpu(build_goal_halo_mesh())
+    let motes_m = build_ambient_motes_mesh(stage, world_w3d)
+    let ambient_motes_gpu = if motes_m.vertices.len() > 0u64 { fletch.load_mesh_gpu(motes_m) } else { fletch.GpuMeshId.NONE }
+
+    BiomeKitGpu {
+        opaque_gpu,
+        emissive_gpu,
+        fire_flame_gpu,
+        goal_halo_gpu,
+        ambient_motes_gpu,
+        opaque_verts: op_verts,
+        emissive_verts: em_verts,
+        extra_lights,
+    }
+}

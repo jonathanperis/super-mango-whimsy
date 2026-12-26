@@ -326,6 +326,28 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
     }
     apply_lighting_preset(mut p, lighting)
+    // Preserve signature dark Gothic cathedral interior & cosmic aurora sky gradients on default mood
+    if biome == .ObsidianKeep && lighting == .TwilightDusk {
+        p.sky_zenith = fletch.Rgba.rgb(10u8, 12u8, 28u8)
+        p.sky_mid = fletch.Rgba.rgb(16u8, 20u8, 42u8)
+        p.sky_horizon = fletch.Rgba.rgb(24u8, 28u8, 58u8)
+        p.sky_valley = fletch.Rgba.rgb(18u8, 16u8, 36u8)
+        p.bg_clear = fletch.Rgba.rgb(12u8, 14u8, 32u8)
+        p.fog_color = fletch.Rgba.rgb(24u8, 26u8, 52u8)
+        p.sun_intensity = 1.65f32
+        p.hemi_intensity = 0.20f32
+        p.exposure = 1.42f32
+    } else if biome == .StarlightWhimsy && lighting == .TwilightDusk {
+        p.sky_zenith = fletch.Rgba.rgb(16u8, 12u8, 52u8)
+        p.sky_mid = fletch.Rgba.rgb(48u8, 30u8, 108u8)
+        p.sky_horizon = fletch.Rgba.rgb(96u8, 62u8, 158u8)
+        p.sky_valley = fletch.Rgba.rgb(38u8, 24u8, 78u8)
+        p.bg_clear = fletch.Rgba.rgb(22u8, 16u8, 64u8)
+        p.fog_color = fletch.Rgba.rgb(72u8, 48u8, 128u8)
+        p.sun_intensity = 1.95f32
+        p.hemi_intensity = 0.26f32
+        p.exposure = 1.42f32
+    }
     p
 }
 

@@ -446,6 +446,7 @@ pub fn build_stage_terrain_gpu(
     let fluid_deep = vec4_lin_to_srgb_rgba(palette.water_deep, 244u8)
 
     let is_meadow = palette.biome_id == "sunpetal_meadow"
+    let is_interior = palette.biome_id == "obsidian_keep"
     let is_lush = is_meadow || palette.biome_id == "canopy_glade" || palette.biome_id == "cloudspire_skyway"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
@@ -519,10 +520,11 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 1. Snow-capped Alpine Peaks (biome-tinted)
+    // 1. Snow-capped Alpine Peaks (omitted inside Obsidian Keep cathedral interior)
     let cur_x: f32 = -4.2f32
     let idx_a: i32 = 0i32
     let max_x = world_w3d + 6.0f32
+    if !is_interior {
     while cur_x <= max_x {
         let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
         let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
@@ -540,10 +542,12 @@ pub fn build_stage_terrain_gpu(
         cur_x = cur_x + 11.4f32 + hash_unit(401i32, idx_a, 23i32) * 3.4f32
         idx_a = idx_a + 1i32
     }
+    }
 
-    // 2. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/castle/glacier/whimsy)
+    // 2. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/glacier/whimsy)
     let x_h: f32 = -2.0f32
     let idx_h: i32 = 0i32
+    if !is_interior {
     while x_h <= world_w3d + 4.0f32 {
         let band = idx_h % 3i32
         let hz = if band == 0i32 { -6.4f32 - hash_unit(641i32, idx_h, 5i32) * 1.9f32 }
@@ -574,17 +578,22 @@ pub fn build_stage_terrain_gpu(
         x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
         idx_h = idx_h + 1i32
     }
+    }
 
-    // 3. Mossy Limestone Viaduct Arches behind each waterfall gap
+    // 3. Mossy Limestone Viaduct Arches behind each waterfall gap (lush worlds only)
+    let use_moss_arch = is_lush
     for ai in 0..gap_centers_x.len() {
         let ax = gap_centers_x[ai] + (if ai % 2u64 == 0u64 { 0.35f32 } else { -0.35f32 })
         let az = -4.9f32 - (ai % 2u64).to_f32() * 1.45f32
         let asc = 1.55f32 + (ai % 2u64).to_f32() * 0.25f32
-        add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.18f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.WHITE)
-        add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
+        if use_moss_arch {
+            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.18f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
+        }
     }
 
-    // 4. Clustered Cumulus Clouds
+    // 4. Clustered Cumulus Clouds (omitted inside Obsidian Keep cathedral interior)
+    if !is_interior {
     let x_c: f32 = -2.5f32
     let idx_c: i32 = 0i32
     while x_c <= world_w3d + 3.5f32 {
@@ -599,6 +608,7 @@ pub fn build_stage_terrain_gpu(
         }
         x_c = x_c + 5.1f32 + hash_unit(727i32, idx_c, 23i32) * 2.6f32
         idx_c = idx_c + 1i32
+    }
     }
 
     // 5. Foreground flora, fences, pebbles, and spawn signpost (meadow/lush flora omitted in harsh biomes)

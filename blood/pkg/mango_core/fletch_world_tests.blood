@@ -103,3 +103,23 @@ test "M3 MangoFletchWorld ice slipperiness, water, bouncepad, crumble bridge, ke
     assert srep.stomps == 1u32
     assert !w.enemies[0].alive
 }
+
+test "M3 MangoFletchWorld Bugbot regressions: spawn feet height and ladder climb volume" {
+    let json = "{\"screen_count\":2,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"ladders\":[{\"x\":240,\"y\":172,\"tile_count\":4}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    let floor_y = wy(FLOOR_Y).to_f32()
+    assert w.char_state.pos.y >= floor_y
+    let rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert rep.grounded && rep.player_pos.y >= floor_y - 0.02f32
+
+    // Ladder y=172, tile_count=4 spans downward 64px to y=236 -> midpoint wy(204)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(240.0).to_f32(), wy(204.0).to_f32(), 0.08f32))
+    let lrep = w.step(MangoFletchInput { climb_y: 1.0f32 }, 1.0f32 / 60.0f32)
+    assert lrep.on_climbable
+
+    // Above top of ladder (y=156) must NOT be inside the climbable trigger
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(240.0).to_f32(), wy(156.0).to_f32(), 0.08f32))
+    let top_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert !top_rep.on_climbable
+}

@@ -371,10 +371,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     let floor_top = wy(FLOOR_Y).to_f32()
     let world_w_px = world_width_px(sc).to_f32()
 
-    // Spawn player at stage start
+    // Spawn player at stage start (`player_start_y` is already the floor contact feet Y in fixtures)
     let sx_px = fw_doc_f32(lvl, "player_start_x", 64.0f32)
-    let sy_px = fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32() - 32.0f32)
-    let sp = math.Vec3.new(wx(sx_px.to_f64()).to_f32(), wy((sy_px + 32.0f32).to_f64()).to_f32() + 0.02f32, 0.08f32)
+    let sy_px = fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32())
+    let sp = math.Vec3.new(wx(sx_px.to_f64()).to_f32(), wy(sy_px.to_f64()).to_f32() + 0.02f32, 0.08f32)
     w.char_state = fletch.CharacterState3D.at(sp)
     let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(sp.x, sp.y + 0.34f32, sp.z), math.Quat.IDENTITY)
 
@@ -508,16 +508,18 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // 5. Climbables (ladders, ropes, vines)
+    // 5. Climbables (ladders step downward 16px = 0.5 world units per tile from top `y`)
     if lvl.get("ladders") is .Some(lads) {
         for i in 0..lads.len() {
             if lads.at(i) is .Some(lv) {
                 let lx = wx(fw_doc_f32(lv, "x", 0.0f32).to_f64()).to_f32()
-                let ly = wy(fw_doc_f32(lv, "y", 200.0f32).to_f64()).to_f32()
+                let ly_px = fw_doc_f32(lv, "y", 200.0f32)
                 let tc = fw_doc_u32(lv, "tile_count", 3u32).to_f32()
-                let hh = std.f32.max(0.5f32, tc * 0.5f32)
+                let span_h = std.f32.max(0.5f32, wsize((tc * 16.0f32).to_f64()).to_f32())
+                let hh = span_h * 0.5f32
+                let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
                 let _ = w.cw.spawn(
-                    fletch.Collider3DDef.trigger_box(math.Vec3.new(lx, ly + hh * 0.5f32, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
+                    fletch.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
                         .with_surface(w.climb_surface_id),
                 )
             }

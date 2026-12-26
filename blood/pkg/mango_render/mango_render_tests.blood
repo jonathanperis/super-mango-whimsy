@@ -52,7 +52,8 @@ test "M2 Headless.Software renders Stage 1-1 poses deterministically" {
 test "M2 WorldInteractionField texture and 12-slot ExtraLights3D mapping" {
     let stage = builtin_stage_1_1_visual()
     let mgr = mango_core.LocalLightManager.new()
-    populate_stage_local_lights(stage, mut mgr)
+    let no_lights: Vec<mango_core.LocalLightInput> = []
+    populate_stage_local_lights(stage, no_lights, mut mgr)
     let (_extra, cnt) = build_extra_lights_for_focus(mgr, 12.2)
     assert cnt > 0u64 && cnt <= 12u64
 
@@ -89,7 +90,8 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
 test "M2 Bugbot regressions: authored extra lights and morph->skin order" {
     let stage = builtin_stage_1_1_visual()
     let mgr = mango_core.LocalLightManager.new()
-    populate_stage_local_lights(stage, mut mgr)
+    let no_lights: Vec<mango_core.LocalLightInput> = []
+    populate_stage_local_lights(stage, no_lights, mut mgr)
     let (extra, cnt) = build_extra_lights_for_focus(mgr, mango_core.wx(stage.stars[0].x_px.to_f64()))
     assert cnt > 0u64 && cnt <= 12u64
     let star_ref = mgr.find_light_by_id("star_0")
