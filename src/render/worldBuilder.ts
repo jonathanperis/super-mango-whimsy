@@ -7669,7 +7669,7 @@ function enqueuePanoramicBackdrop(
 
   if (phaseProfile?.biomeId === 'frostbite_glacier') {
     enqueueFrostbiteGlacierBackdrop(batcher, worldW3d, composeMatrix);
-    const mistSpanW = worldW3d + 36.0;
+    const mistSpanW = worldW3d + 72.0;
     const mistCenterX = worldW3d * 0.5;
     const nearMist = createValleyMistPlane({
       width: mistSpanW,
@@ -7717,7 +7717,7 @@ function enqueuePanoramicBackdrop(
     if (whimsyOrreryOut) {
       for (const a of orreryAnchors) whimsyOrreryOut.push(a);
     }
-    const mistSpanW = worldW3d + 36.0;
+    const mistSpanW = worldW3d + 72.0;
     const mistCenterX = worldW3d * 0.5;
     const nearMist = createValleyMistPlane({
       width: mistSpanW,

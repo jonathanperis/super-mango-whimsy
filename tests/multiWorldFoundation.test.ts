@@ -965,6 +965,14 @@ describe('Phase 0 Multi-World Foundation', () => {
     icePlatGeo.dispose();
     const aurora = buildGlacierAuroraRibbonMesh(48);
     assertFiniteGeo(aurora.mesh.geometry);
+    expect(aurora.texture.wrapS).toBe(THREE.RepeatWrapping);
+    const gParams = (aurora.mesh.geometry as THREE.PlaneGeometry).parameters;
+    expect(gParams.width).toBeGreaterThanOrEqual(48 + 72);
+    const gImg = aurora.texture.image as { data: Uint8Array; width: number; height: number };
+    for (let x = 0; x < gImg.width; x++) {
+      expect(gImg.data[(0 * gImg.width + x) * 4 + 3]).toBe(0);
+      expect(gImg.data[((gImg.height - 1) * gImg.width + x) * 4 + 3]).toBe(0);
+    }
     aurora.mesh.geometry.dispose();
     (aurora.mesh.material as THREE.Material).dispose();
     aurora.texture.dispose();
@@ -1064,6 +1072,13 @@ describe('Phase 0 Multi-World Foundation', () => {
     const aurora = buildWhimsyAuroraRibbonMesh(66);
     assertFiniteGeo(aurora.mesh.geometry);
     expect(aurora.texture.wrapS).toBe(THREE.RepeatWrapping);
+    const wParams = (aurora.mesh.geometry as THREE.PlaneGeometry).parameters;
+    expect(wParams.width).toBeGreaterThanOrEqual(66 + 72);
+    const wImg = aurora.texture.image as { data: Uint8Array; width: number; height: number };
+    for (let x = 0; x < wImg.width; x++) {
+      expect(wImg.data[(0 * wImg.width + x) * 4 + 3]).toBe(0);
+      expect(wImg.data[((wImg.height - 1) * wImg.width + x) * 4 + 3]).toBe(0);
+    }
     aurora.mesh.geometry.dispose();
     (aurora.mesh.material as THREE.Material).dispose();
     aurora.texture.dispose();

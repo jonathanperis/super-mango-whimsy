@@ -993,7 +993,10 @@ function getWhimsyAuroraTexture(): THREE.DataTexture {
       data[idx] = Math.round(s0[1] + (s1[1] - s0[1]) * f);
       data[idx + 1] = Math.round(s0[2] + (s1[2] - s0[2]) * f);
       data[idx + 2] = Math.round(s0[3] + (s1[3] - s0[3]) * f);
-      const a = (s0[4] + (s1[4] - s0[4]) * f) * intensity;
+      const edgeBot = Math.min(1, vRaw / 0.10);
+      const edgeTop = Math.min(1, (1 - vRaw) / 0.10);
+      const edgeFade = edgeBot * edgeBot * (3 - 2 * edgeBot) * (edgeTop * edgeTop * (3 - 2 * edgeTop));
+      const a = (s0[4] + (s1[4] - s0[4]) * f) * intensity * edgeFade;
       data[idx + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
     }
   }
@@ -1019,10 +1022,10 @@ export function buildWhimsyAuroraRibbonMesh(worldW3d: number): {
   tex.needsUpdate = true;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  const width = Math.max(40, worldW3d + 28);
+  const width = Math.max(84, worldW3d + 72);
   tex.repeat.set(Math.max(1.5, width / 22.0), 1);
 
-  const geo = new THREE.PlaneGeometry(width, 7.2, 32, 1);
+  const geo = new THREE.PlaneGeometry(width, 7.2, 48, 1);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i);
@@ -1068,7 +1071,7 @@ export function enqueueStarlightWhimsyBackdrop(
   const orreryAnchors: Array<{ x: number; y: number; z: number; scale: number }> = [];
 
   // Far cathedral silhouette row of crescent observatory spires
-  for (let gx = -6.0, gi = 0; gx <= worldW3d + 12.0; gx += 12.4, gi++) {
+  for (let gx = -18.0, gi = 0; gx <= worldW3d + 12.0; gx += 12.4, gi++) {
     const sc = 0.86 + hashU(7101, gi, 1) * 0.34;
     const gz = -22.2 - hashU(7101, gi, 2) * 3.4;
     batcher.add(
@@ -1079,7 +1082,7 @@ export function enqueueStarlightWhimsyBackdrop(
   }
 
   // Hero mid-distance observatory spires sporting animated rotating brass orrery rings!
-  for (let mx = 4.5, mi = 0; mx <= worldW3d + 6.0; mx += 13.8, mi++) {
+  for (let mx = -9.3, mi = 0; mx <= worldW3d + 6.0; mx += 13.8, mi++) {
     const sc = 0.92 + hashU(7133, mi, 1) * 0.24;
     const baseY = -3.8 + hashU(7133, mi, 2) * 0.55;
     const mz = -14.8 - hashU(7133, mi, 3) * 2.2;
@@ -1094,7 +1097,7 @@ export function enqueueStarlightWhimsyBackdrop(
   }
 
   // Floating amethyst-and-velvet dream sky-islands drifting across upper parallax planes
-  for (let ix = 1.5, ii = 0; ix <= worldW3d + 6.0; ix += 9.4, ii++) {
+  for (let ix = -17.3, ii = 0; ix <= worldW3d + 6.0; ix += 9.4, ii++) {
     const sc = 0.62 + hashU(7177, ii, 1) * 0.44;
     const iy = 2.6 + hashU(7177, ii, 2) * 2.3;
     const iz = -10.8 - hashU(7177, ii, 3) * 7.6;

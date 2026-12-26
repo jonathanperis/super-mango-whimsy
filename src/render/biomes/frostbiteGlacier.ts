@@ -747,7 +747,10 @@ function getAuroraTexture(): THREE.DataTexture {
       data[idx] = Math.round(s0[1] + (s1[1] - s0[1]) * f);
       data[idx + 1] = Math.round(s0[2] + (s1[2] - s0[2]) * f);
       data[idx + 2] = Math.round(s0[3] + (s1[3] - s0[3]) * f);
-      const a = (s0[4] + (s1[4] - s0[4]) * f) * intensity;
+      const edgeBot = Math.min(1, vRaw / 0.10);
+      const edgeTop = Math.min(1, (1 - vRaw) / 0.10);
+      const edgeFade = edgeBot * edgeBot * (3 - 2 * edgeBot) * (edgeTop * edgeTop * (3 - 2 * edgeTop));
+      const a = (s0[4] + (s1[4] - s0[4]) * f) * intensity * edgeFade;
       data[idx + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
     }
   }
@@ -771,11 +774,12 @@ export function buildGlacierAuroraRibbonMesh(worldW3d: number): {
 } {
   const tex = getAuroraTexture().clone();
   tex.needsUpdate = true;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
 
-  const width = Math.max(36, worldW3d + 24);
-  const geo = new THREE.PlaneGeometry(width, 5.0, 24, 1);
+  const width = Math.max(84, worldW3d + 72);
+  tex.repeat.set(Math.max(1.5, width / 26.0), 1);
+  const geo = new THREE.PlaneGeometry(width, 5.0, 48, 1);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i);

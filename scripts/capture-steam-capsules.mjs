@@ -63,10 +63,34 @@ const outDir = path.resolve(REPO_ROOT, 'desktop/steam/capsules');
 fs.mkdirSync(outDir, { recursive: true });
 
 const CAPSULES = [
-  { file: 'header_920x430.png', width: 920, height: 430, stage: '1-1', query: 'shot=title' },
-  { file: 'main_1232x706.png', width: 1232, height: 706, stage: '7-5', query: 'shot=title' },
-  { file: 'small_462x174.png', width: 462, height: 174, stage: '4-1', query: 'shot=title' },
-  { file: 'library_hero_1920x620.png', width: 1920, height: 620, stage: '7-1', query: 'shot=title' },
+  {
+    file: 'header_920x430.png',
+    width: 920,
+    height: 430,
+    stage: '1-1',
+    query: 'shot=start&camX=5.35&wx=216&wy=188',
+  },
+  {
+    file: 'main_1232x706.png',
+    width: 1232,
+    height: 706,
+    stage: '7-5',
+    query: 'shot=start&camX=4.6&wx=204&wy=188',
+  },
+  {
+    file: 'small_462x174.png',
+    width: 462,
+    height: 174,
+    stage: '4-1',
+    query: 'shot=start&camX=3.65&wx=92&wy=220',
+  },
+  {
+    file: 'library_hero_1920x620.png',
+    width: 1920,
+    height: 620,
+    stage: '7-1',
+    query: 'shot=start&camX=6.2&wx=196&wy=188',
+  },
 ];
 
 function loadParityShots() {
