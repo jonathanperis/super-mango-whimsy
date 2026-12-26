@@ -53,22 +53,22 @@ pub fn rgba_srgb_to_linear_rgba(c: fletch.Rgba) -> fletch.Rgba {
 pub fn world1_sunny_palette() -> BiomeRenderPalette {
     BiomeRenderPalette {
         biome_id: "sunpetal_meadow",
-        sky_zenith: fletch.Rgba.rgb(22u8, 102u8, 208u8),
+        sky_zenith: fletch.Rgba.rgb(18u8, 92u8, 206u8),
         sky_mid: fletch.Rgba.rgb(66u8, 152u8, 232u8),
-        sky_horizon: fletch.Rgba.rgb(128u8, 196u8, 246u8),
-        sky_valley: fletch.Rgba.rgb(182u8, 222u8, 252u8),
+        sky_horizon: fletch.Rgba.rgb(108u8, 184u8, 244u8),
+        sky_valley: fletch.Rgba.rgb(34u8, 96u8, 152u8),
         bg_clear: fletch.Rgba.rgb(44u8, 134u8, 224u8),
         fog_color: fletch.Rgba.rgb(152u8, 208u8, 246u8),
         sun_color: fletch.Rgba.rgb(255u8, 238u8, 190u8),
         sun_dir: math.Vec3.new(-12.5f32, 11.5f32, 4.2f32).normalize_or_zero(),
-        sun_intensity: 2.35f32,
+        sun_intensity: 2.55f32,
         hemi_sky: fletch.Rgba.rgb(124u8, 190u8, 246u8),
         hemi_ground: fletch.Rgba.rgb(148u8, 96u8, 52u8),
-        hemi_intensity: 0.22f32,
+        hemi_intensity: 0.11f32,
         rim_color: fletch.Rgba.rgb(198u8, 230u8, 255u8),
-        rim_intensity: 0.20f32,
+        rim_intensity: 0.16f32,
         warm_rim_color: fletch.Rgba.rgb(255u8, 224u8, 152u8),
-        warm_rim_intensity: 0.28f32,
+        warm_rim_intensity: 0.22f32,
         // #7A503C humus, #F4B98A clay, #FFE8BC loam, #B27658 umber (linearized for HDR + AgX)
         strata_humus: rgba_to_linear_vec4(fletch.Rgba.rgb(122u8, 80u8, 60u8)),
         strata_clay: rgba_to_linear_vec4(fletch.Rgba.rgb(244u8, 185u8, 138u8)),
@@ -82,8 +82,8 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         // #FFF6D8 warm shafts
         sun_shaft_color: rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 246u8, 216u8)),
         sun_shaft_opacity: 0.045f32,
-        exposure: 1.48f32,
-        saturation: 1.32f32,
+        exposure: 1.32f32,
+        saturation: 1.26f32,
     }
 }
 
@@ -131,7 +131,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let sh = sample_shadow(wpos);
   let rim = pow(1.0 - max(dot(perturbed, v), 0.0), 3.0) * params.sss_strength;
   let extra = eval_extra_lights_pbr(wpos, perturbed, base, 0.02, params.roughness);
-  let lit = base * (u3d.light_color.w + u3d.light_color.xyz * wrap * (0.32 + 0.68 * sh)) + extra + params.clay_color.xyz * rim * 0.16;
+  let lit = base * (u3d.light_color.w + u3d.light_color.xyz * wrap * (0.18 + 0.82 * sh)) + extra + params.clay_color.xyz * rim * 0.16;
   return vec4f(apply_fog(lit, wpos), color.w);
 }
 "
@@ -188,7 +188,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let spec = pow(max(dot(n, h), 0.0), 48.0) * (0.30 + fresnel * 0.55);
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.10 * is_front;
   let fall_streak = smoothstep(0.68, 0.95, 0.5 + 0.5 * sin(wpos.x * 7.5 + sin(wpos.y * 2.2 + t * 1.6) * 0.4)) * is_front;
-  let lip_foam = smoothstep(0.84, 0.98, uv.y) * 0.42 * is_front;
+  let lip_foam = smoothstep(0.76, 0.98, uv.y) * 0.58 * is_front;
   let foam = clamp(fall_streak * params.foam_strength * 0.55 + lip_foam + edge_foam, 0.0, 0.72);
   let lit = casc_tint * (u3d.light_color.w + max(dot(n, l), 0.0) * (0.32 + 0.68 * sh) * 0.78) + u3d.light_color.xyz * spec * sh * 0.55 + vec3f(0.84, 0.95, 1.0) * foam;
   return vec4f(apply_fog(lit, wpos), 0.92);

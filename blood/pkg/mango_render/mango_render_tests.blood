@@ -82,5 +82,6 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
     assert sky_lin.b == 0u8
     assert sky_lin.a == 255u8
     let pal = world1_sunny_palette()
-    assert pal.exposure > 1.2f32 && pal.exposure < 1.8f32
+    assert pal.exposure > 1.1f32 && pal.exposure < 1.6f32
+    assert RenderPipelineConfig.gpu_1280x720().msaa_samples == 1u32
 }
