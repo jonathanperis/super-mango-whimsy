@@ -1,0 +1,13 @@
+Package {
+    name: "mango_core"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "b8516ecc3b99c11a7b985b51d94432348587e128", path: "pkg/fletch" } },
+        Dep { name: "math", source: .Blood },
+        Dep { name: "color", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "noise", source: .Blood },
+    ]
+}

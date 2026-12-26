@@ -1,0 +1,8 @@
+namespace parity_runner
+
+test "M0 parity_runner verifies all 5 golden parity JSON fixtures exist and parse" {
+    provide { std.sys.SystemFs } {
+        let n = verify_all_fixture_headers()?
+        assert n == 5u64
+    }
+}
