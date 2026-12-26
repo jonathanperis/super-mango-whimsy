@@ -1,0 +1,621 @@
+namespace mango_render
+
+/// Shared world layout constants matching `src/render/worldBuilder.ts`.
+pub const FLOOR_Z_CENTER: f32 = 0.08f32
+pub const FLOOR_SCALE_Z: f32 = 1.18f32
+pub const PILLAR_Z_CENTER: f32 = -0.34f32
+pub const PILLAR_SCALE_Z: f32 = 0.56f32
+pub const GRASS_CAP_HALF_Z: f32 = 0.82f32
+pub const WATER_SURFACE_Y: f32 = 0.72f32
+pub const WATER_BODY_H: f32 = 5.8f32
+pub const VALLEY_RIVER_Y: f32 = -1.75f32
+pub const FLOOR_BOTTOM_Y: f32 = -4.2f32
+
+@overflow(wrap)
+priv fn hash_unit(seed: i32, a: i32, b: i32) -> f32 {
+    let h = seed * 374761393i32 + a * 668265263i32 + b * 1274126177i32
+    let x = (h ^ (h >> 13i32)) * 1103515245i32
+    let u = ((x ^ (x >> 16i32)) & 0x7FFFFFFFi32).to_u32()
+    u.to_f32() / 2147483647.0f32
+}
+
+priv fn push_quad(
+    mut verts: Vec<fletch.Vertex3D>,
+    mut idxs: Vec<u32>,
+    p0: math.Vec3,
+    p1: math.Vec3,
+    p2: math.Vec3,
+    p3: math.Vec3,
+    uv0: math.Vec2,
+    uv1: math.Vec2,
+    uv2: math.Vec2,
+    uv3: math.Vec2,
+    n: math.Vec3,
+    c0: fletch.Rgba,
+    c1: fletch.Rgba,
+    c2: fletch.Rgba,
+    c3: fletch.Rgba,
+) {
+    let base = verts.len().to_u32()
+    verts.push(fletch.Vertex3D.new(p0, n, uv0, c0))
+    verts.push(fletch.Vertex3D.new(p1, n, uv1, c1))
+    verts.push(fletch.Vertex3D.new(p2, n, uv2, c2))
+    verts.push(fletch.Vertex3D.new(p3, n, uv3, c3))
+    idxs.push(base); idxs.push(base + 1u32); idxs.push(base + 2u32)
+    idxs.push(base); idxs.push(base + 2u32); idxs.push(base + 3u32)
+}
+
+priv fn append_mesh(mut dst: fletch.Mesh3D, src: view fletch.Mesh3D) {
+    let base = dst.vertices.len().to_u32()
+    for i in 0..src.vertices.len() {
+        dst.vertices.push(src.vertices[i])
+    }
+    for i in 0..src.indices.len() {
+        dst.indices.push(base + src.indices[i])
+    }
+}
+
+priv fn empty_mesh() -> fletch.Mesh3D {
+    fletch.Mesh3D { vertices: [], indices: [] }
+}
+
+/// Pure sculpted clay turf cap with rounded front/side overhang and scalloped lush skirt lip.
+pub fn build_sculpted_turf_cap(
+    x0: f32,
+    x1: f32,
+    top_y: f32,
+    z_center: f32,
+    scale_z: f32,
+    seed: i32,
+) -> fletch.Mesh3D {
+    let verts: Vec<fletch.Vertex3D> = []
+    let idxs: Vec<u32> = []
+    let pad_x = 0.055f32
+    let ax0 = x0 - pad_x
+    let ax1 = x1 + pad_x
+    let hz = GRASS_CAP_HALF_Z * scale_z
+    let z0 = z_center - hz - 0.04f32
+    let z1 = z_center + hz + 0.055f32
+    let span_x = std.f32.max(0.25f32, ax1 - ax0)
+    let segs = std.num.clamp(std.f32.ceil(span_x / 0.36f32).to_u32(), 2u32, 48u32)
+
+    let top_col = fletch.Rgba.rgb(122u8, 224u8, 66u8)
+    let mid_col = fletch.Rgba.rgb(86u8, 196u8, 52u8)
+    let lip_col = fletch.Rgba.rgb(52u8, 148u8, 42u8)
+
+    let dx = span_x / segs.to_f32()
+    for i in 0..segs {
+        let xa = ax0 + i.to_f32() * dx
+        let xb = xa + dx
+        let ua = xa * 0.48f32
+        let ub = xb * 0.48f32
+        // Top walkable pillowed grass cap
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(xa, top_y, z1),
+            math.Vec3.new(xb, top_y, z1),
+            math.Vec3.new(xb, top_y + 0.015f32, z0),
+            math.Vec3.new(xa, top_y + 0.015f32, z0),
+            math.Vec2.new(ua, 0.0f32),
+            math.Vec2.new(ub, 0.0f32),
+            math.Vec2.new(ub, (z1 - z0) * 0.48f32),
+            math.Vec2.new(ua, (z1 - z0) * 0.48f32),
+            math.Vec3.Y,
+            mid_col, mid_col, top_col, top_col,
+        )
+        // Front scalloped overhanging skirt lip
+        let drop_a = 0.19f32 + 0.11f32 * std.f32.abs(std.f32.sin(xa * 4.4f32 + seed.to_f32() * 0.37f32))
+        let drop_b = 0.19f32 + 0.11f32 * std.f32.abs(std.f32.sin(xb * 4.4f32 + seed.to_f32() * 0.37f32))
+        let lip_n = math.Vec3.new(0.0f32, 0.18f32, 0.98f32).normalize_or_zero()
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(xa, top_y - drop_a, z1 + 0.015f32),
+            math.Vec3.new(xb, top_y - drop_b, z1 + 0.015f32),
+            math.Vec3.new(xb, top_y, z1),
+            math.Vec3.new(xa, top_y, z1),
+            math.Vec2.new(ua, 0.0f32),
+            math.Vec2.new(ub, 0.0f32),
+            math.Vec2.new(ub, 0.35f32),
+            math.Vec2.new(ua, 0.35f32),
+            lip_n,
+            lip_col, lip_col, mid_col, mid_col,
+        )
+        // Back overhang lip
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(xb, top_y - 0.16f32, z0),
+            math.Vec3.new(xa, top_y - 0.16f32, z0),
+            math.Vec3.new(xa, top_y + 0.015f32, z0),
+            math.Vec3.new(xb, top_y + 0.015f32, z0),
+            math.Vec2.new(ub, 0.0f32),
+            math.Vec2.new(ua, 0.0f32),
+            math.Vec2.new(ua, 0.3f32),
+            math.Vec2.new(ub, 0.3f32),
+            math.Vec3.NEG_Z,
+            lip_col, lip_col, top_col, top_col,
+        )
+    }
+    // Left and right rounded overhanging cheeks
+    let side_drop = 0.22f32
+    push_quad(
+        mut verts, mut idxs,
+        math.Vec3.new(ax0, top_y - side_drop, z0),
+        math.Vec3.new(ax0, top_y - side_drop, z1),
+        math.Vec3.new(ax0, top_y, z1),
+        math.Vec3.new(ax0, top_y, z0),
+        math.Vec2.new(0.0f32, 0.0f32),
+        math.Vec2.new(0.8f32, 0.0f32),
+        math.Vec2.new(0.8f32, 0.32f32),
+        math.Vec2.new(0.0f32, 0.32f32),
+        math.Vec3.NEG_X,
+        lip_col, lip_col, mid_col, top_col,
+    )
+    push_quad(
+        mut verts, mut idxs,
+        math.Vec3.new(ax1, top_y - side_drop, z1),
+        math.Vec3.new(ax1, top_y - side_drop, z0),
+        math.Vec3.new(ax1, top_y, z0),
+        math.Vec3.new(ax1, top_y, z1),
+        math.Vec2.new(0.0f32, 0.0f32),
+        math.Vec2.new(0.8f32, 0.0f32),
+        math.Vec2.new(0.8f32, 0.32f32),
+        math.Vec2.new(0.0f32, 0.32f32),
+        math.Vec3.X,
+        lip_col, lip_col, top_col, mid_col,
+    )
+    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Pure sculpted stratified cliff block with top undercut, organic belly contour, and foot flare.
+pub fn build_sculpted_cliff(
+    x0: f32,
+    x1: f32,
+    top_y: f32,
+    bot_y: f32,
+    z_center: f32,
+    scale_z: f32,
+    seed: i32,
+) -> fletch.Mesh3D {
+    let verts: Vec<fletch.Vertex3D> = []
+    let idxs: Vec<u32> = []
+    let sy_top = top_y - 0.05f32
+    let hz = (GRASS_CAP_HALF_Z - 0.045f32) * scale_z
+    let z0 = z_center - hz
+    let z1 = z_center + hz
+    let span_x = std.f32.max(0.20f32, x1 - x0)
+    let x_segs = std.num.clamp(std.f32.ceil(span_x / 0.55f32).to_u32(), 1u32, 36u32)
+    let y_segs = 5u32
+
+    let dx = span_x / x_segs.to_f32()
+    for ry in 0..y_segs {
+        let fy0 = ry.to_f32() / y_segs.to_f32()
+        let fy1 = (ry + 1u32).to_f32() / y_segs.to_f32()
+        let ya = sy_top + (bot_y - sy_top) * fy0
+        let yb = sy_top + (bot_y - sy_top) * fy1
+        let bulge_a = 0.045f32 * std.f32.sin(fy0 * 3.14159f32) - (if ry == 0u32 { 0.065f32 } else { 0.0f32 })
+        let bulge_b = 0.045f32 * std.f32.sin(fy1 * 3.14159f32) + (if ry + 1u32 == y_segs { 0.065f32 } else { 0.0f32 })
+        let tint_a = strata_vertex_tint(fy0)
+        let tint_b = strata_vertex_tint(fy1)
+
+        for ix in 0..x_segs {
+            let xa = x0 + ix.to_f32() * dx
+            let xb = xa + dx
+            let ripple_a = 0.03f32 * std.f32.sin(xa * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
+            let ripple_b = 0.03f32 * std.f32.sin(xb * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
+            let n_front = math.Vec3.new(0.0f32, 0.08f32, 0.996f32).normalize_or_zero()
+            push_quad(
+                mut verts, mut idxs,
+                math.Vec3.new(xa, yb, z1 + bulge_b + ripple_a),
+                math.Vec3.new(xb, yb, z1 + bulge_b + ripple_b),
+                math.Vec3.new(xb, ya, z1 + bulge_a + ripple_b),
+                math.Vec3.new(xa, ya, z1 + bulge_a + ripple_a),
+                math.Vec2.new(xa * 0.35f32, yb * 0.35f32),
+                math.Vec2.new(xb * 0.35f32, yb * 0.35f32),
+                math.Vec2.new(xb * 0.35f32, ya * 0.35f32),
+                math.Vec2.new(xa * 0.35f32, ya * 0.35f32),
+                n_front,
+                tint_b, tint_b, tint_a, tint_a,
+            )
+            push_quad(
+                mut verts, mut idxs,
+                math.Vec3.new(xb, yb, z0 - bulge_b),
+                math.Vec3.new(xa, yb, z0 - bulge_b),
+                math.Vec3.new(xa, ya, z0 - bulge_a),
+                math.Vec3.new(xb, ya, z0 - bulge_a),
+                math.Vec2.new(xb * 0.35f32, yb * 0.35f32),
+                math.Vec2.new(xa * 0.35f32, yb * 0.35f32),
+                math.Vec2.new(xa * 0.35f32, ya * 0.35f32),
+                math.Vec2.new(xb * 0.35f32, ya * 0.35f32),
+                math.Vec3.NEG_Z,
+                tint_b, tint_b, tint_a, tint_a,
+            )
+        }
+        // Left & right cliff cheeks
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(x0, yb, z0 - bulge_b),
+            math.Vec3.new(x0, yb, z1 + bulge_b),
+            math.Vec3.new(x0, ya, z1 + bulge_a),
+            math.Vec3.new(x0, ya, z0 - bulge_a),
+            math.Vec2.new(0.0f32, yb * 0.35f32),
+            math.Vec2.new(0.7f32, yb * 0.35f32),
+            math.Vec2.new(0.7f32, ya * 0.35f32),
+            math.Vec2.new(0.0f32, ya * 0.35f32),
+            math.Vec3.NEG_X,
+            tint_b, tint_b, tint_a, tint_a,
+        )
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(x1, yb, z1 + bulge_b),
+            math.Vec3.new(x1, yb, z0 - bulge_b),
+            math.Vec3.new(x1, ya, z0 - bulge_a),
+            math.Vec3.new(x1, ya, z1 + bulge_a),
+            math.Vec2.new(0.0f32, yb * 0.35f32),
+            math.Vec2.new(0.7f32, yb * 0.35f32),
+            math.Vec2.new(0.7f32, ya * 0.35f32),
+            math.Vec2.new(0.0f32, ya * 0.35f32),
+            math.Vec3.X,
+            tint_b, tint_b, tint_a, tint_a,
+        )
+    }
+    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+priv fn strata_vertex_tint(fy: f32) -> fletch.Rgba {
+    if fy < 0.22f32 { fletch.Rgba.rgb(168u8, 122u8, 92u8) }
+    else if fy < 0.48f32 { fletch.Rgba.rgb(238u8, 198u8, 162u8) }
+    else if fy < 0.72f32 { fletch.Rgba.rgb(248u8, 224u8, 186u8) }
+    else { fletch.Rgba.rgb(186u8, 134u8, 102u8) }
+}
+
+/// Crystal waterfall gap block spanning `[cx - w*0.5, cx + w*0.5]` at `WATER_SURFACE_Y`.
+pub fn build_water_gap_block(cx: f32, width: f32) -> fletch.Mesh3D {
+    let verts: Vec<fletch.Vertex3D> = []
+    let idxs: Vec<u32> = []
+    let hw = width * 0.5f32
+    let x0 = cx - hw
+    let x1 = cx + hw
+    let top_y = WATER_SURFACE_Y
+    let bot_y = WATER_SURFACE_Y - WATER_BODY_H
+    let z0 = FLOOR_Z_CENTER - 0.84f32
+    let z1 = FLOOR_Z_CENTER + 0.84f32
+    let top_c = fletch.Rgba.new(96u8, 224u8, 248u8, 232u8)
+    let deep_c = fletch.Rgba.new(22u8, 122u8, 190u8, 242u8)
+
+    push_quad(
+        mut verts, mut idxs,
+        math.Vec3.new(x0, top_y, z1),
+        math.Vec3.new(x1, top_y, z1),
+        math.Vec3.new(x1, top_y, z0),
+        math.Vec3.new(x0, top_y, z0),
+        math.Vec2.new(0.0f32, 0.0f32),
+        math.Vec2.new(width * 0.8f32, 0.0f32),
+        math.Vec2.new(width * 0.8f32, 1.0f32),
+        math.Vec2.new(0.0f32, 1.0f32),
+        math.Vec3.Y,
+        top_c, top_c, top_c, top_c,
+    )
+    push_quad(
+        mut verts, mut idxs,
+        math.Vec3.new(x0, bot_y, z1),
+        math.Vec3.new(x1, bot_y, z1),
+        math.Vec3.new(x1, top_y, z1),
+        math.Vec3.new(x0, top_y, z1),
+        math.Vec2.new(0.0f32, 0.0f32),
+        math.Vec2.new(width * 0.8f32, 0.0f32),
+        math.Vec2.new(width * 0.8f32, 1.0f32),
+        math.Vec2.new(0.0f32, 1.0f32),
+        math.Vec3.Z,
+        deep_c, deep_c, top_c, top_c,
+    )
+    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Wide canyon valley river spanning behind the foreground diorama floor.
+pub fn build_valley_river_mesh(world_w3d: f32) -> fletch.Mesh3D {
+    let verts: Vec<fletch.Vertex3D> = []
+    let idxs: Vec<u32> = []
+    let x0 = -12.0f32
+    let x1 = world_w3d + 14.0f32
+    let c = fletch.Rgba.new(48u8, 178u8, 224u8, 238u8)
+    push_quad(
+        mut verts, mut idxs,
+        math.Vec3.new(x0, VALLEY_RIVER_Y, -3.2f32),
+        math.Vec3.new(x1, VALLEY_RIVER_Y, -3.2f32),
+        math.Vec3.new(x1, VALLEY_RIVER_Y, -14.8f32),
+        math.Vec3.new(x0, VALLEY_RIVER_Y, -14.8f32),
+        math.Vec2.new(0.0f32, 0.0f32),
+        math.Vec2.new(12.0f32, 0.0f32),
+        math.Vec2.new(12.0f32, 2.0f32),
+        math.Vec2.new(0.0f32, 2.0f32),
+        math.Vec3.Y,
+        c, c, c, c,
+    )
+    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Simple pure platform descriptor passed from `StageVisualData` to terrain builder.
+@derive(Copy, Eq)
+pub struct TerrainPlatformDesc {
+    pub x_px: f32
+    pub tile_width: u32
+    pub tile_height: u32
+    pub is_pillar: bool
+}
+
+/// Named instanced prop batch for efficient GPU instanced drawing.
+pub struct PropInstanceGroup {
+    pub model_key: str
+    pub instances: Vec<fletch.Instance3D>
+}
+
+/// Retained GPU meshes + backdrop instance batches generated for a stage.
+pub struct TerrainGpuBuffers {
+    pub turf_mesh_gpu: fletch.GpuMeshId
+    pub cliff_mesh_gpu: fletch.GpuMeshId
+    pub water_mesh_gpu: fletch.GpuMeshId
+    pub backdrop_groups: Vec<PropInstanceGroup>
+    pub foliage_groups: Vec<PropInstanceGroup>
+    pub foreground_groups: Vec<PropInstanceGroup>
+    pub gap_centers_x: Vec<f32>
+}
+
+pub fn TerrainGpuBuffers.empty() -> TerrainGpuBuffers {
+    TerrainGpuBuffers {
+        turf_mesh_gpu: fletch.GpuMeshId.NONE,
+        cliff_mesh_gpu: fletch.GpuMeshId.NONE,
+        water_mesh_gpu: fletch.GpuMeshId.NONE,
+        backdrop_groups: [],
+        foliage_groups: [],
+        foreground_groups: [],
+        gap_centers_x: [],
+    }
+}
+
+priv fn add_prop(mut groups: Vec<PropInstanceGroup>, key: str, m: math.Mat4, tint: fletch.Rgba) {
+    let inst = fletch.Instance3D.from_transform(m, tint)
+    let found_idx: i32 = -1i32
+    for i in 0..groups.len() {
+        if groups[i].model_key == key {
+            found_idx = i.to_i32()
+            break
+        }
+    }
+    if found_idx >= 0i32 {
+        groups[found_idx.to_u64()].instances.push(inst)
+    } else {
+        groups.push(PropInstanceGroup { model_key: key.clone(), instances: [inst] })
+    }
+}
+
+priv fn compose_trs(x: f32, y: f32, z: f32, yaw_rad: f32, sx: f32, sy: f32, sz: f32) -> math.Mat4 {
+    let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw_rad)
+    math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, sz), q, math.Vec3.new(x, y, z))
+}
+
+priv fn sort_f32_asc(mut xs: Vec<f32>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] {
+                let tmp = xs[i]
+                xs[i] = xs[j]
+                xs[j] = tmp
+            }
+            j = j + 1u64
+        }
+    }
+}
+
+/// Builds sculpted terrain GPU meshes + alpine diorama backdrop & flora instance batches.
+pub fn build_stage_terrain_gpu(
+    screen_count: u32,
+    floor_gaps_px: [f32],
+    platforms: [TerrainPlatformDesc],
+) -> TerrainGpuBuffers needs { fletch.Draw3D } {
+    let world_w_px = mango_core.world_width_px(screen_count).to_f32()
+    let world_w3d = world_w_px / mango_core.TILE_SIZE.to_f32()
+    let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+
+    let turf_acc = empty_mesh()
+    let cliff_acc = empty_mesh()
+    let water_acc = build_valley_river_mesh(world_w3d)
+
+    // Floor spans split by floor_gaps (ignoring 0 sentinel)
+    let gap_xs: Vec<f32> = []
+    for i in 0..floor_gaps_px.len() {
+        let gx = floor_gaps_px[i]
+        if gx > 1.0f32 {
+            gap_xs.push(gx)
+        }
+    }
+    sort_f32_asc(mut gap_xs)
+
+    let gap_centers_x: Vec<f32> = []
+    let cursor_px: f32 = -48.0f32
+    let span_seed: i32 = 101i32
+    for gi in 0..gap_xs.len() {
+        let gx = gap_xs[gi]
+        if gx > cursor_px + 4.0f32 {
+            let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
+            let x1 = mango_core.wx(gx.to_f64()).to_f32()
+            let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+            let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+            append_mesh(mut turf_acc, tcap)
+            append_mesh(mut cliff_acc, cliff)
+            span_seed = span_seed + 17i32
+        }
+        let gw_px = mango_core.FLOOR_GAP_W.to_f32()
+        let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
+        let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
+        gap_centers_x.push(gcx)
+        let wblock = build_water_gap_block(gcx, gw3 + 0.08f32)
+        append_mesh(mut water_acc, wblock)
+        cursor_px = gx + gw_px
+    }
+    let end_px = world_w_px + 96.0f32
+    if end_px > cursor_px {
+        let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
+        let x1 = mango_core.wx(end_px.to_f64()).to_f32()
+        let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+        let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed)
+        append_mesh(mut turf_acc, tcap)
+        append_mesh(mut cliff_acc, cliff)
+    }
+
+    // Elevated terraces and recessed climbable pillars
+    for pi in 0..platforms.len() {
+        let p = platforms[pi]
+        let x0 = mango_core.wx(p.x_px.to_f64()).to_f32()
+        let w3 = p.tile_width.to_f32()
+        let x1 = x0 + w3
+        let top_y = mango_core.wy(mango_core.platform_top_y(p.tile_height.to_f64())).to_f32()
+        let zc = if p.is_pillar { PILLAR_Z_CENTER } else { FLOOR_Z_CENTER }
+        let sz = if p.is_pillar { PILLAR_SCALE_Z } else { FLOOR_SCALE_Z }
+        let tcap = build_sculpted_turf_cap(x0, x1, top_y, zc, sz, 300i32 + pi.to_i32() * 23i32)
+        let cliff = build_sculpted_cliff(x0, x1, top_y, floor_top_y - 0.12f32, zc, sz, 300i32 + pi.to_i32() * 23i32)
+        append_mesh(mut turf_acc, tcap)
+        append_mesh(mut cliff_acc, cliff)
+    }
+
+    let backdrop_groups: Vec<PropInstanceGroup> = []
+    let foliage_groups: Vec<PropInstanceGroup> = []
+    let foreground_groups: Vec<PropInstanceGroup> = []
+
+    // 1. Snow-capped Alpine Peaks (matching worldBuilder.ts:7750-7820)
+    let cur_x: f32 = -4.2f32
+    let idx_a: i32 = 0i32
+    let max_x = world_w3d + 6.0f32
+    while cur_x <= max_x {
+        let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
+        let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
+        let sx_a = 5.0f32 + hash_unit(401i32, idx_a, 11i32) * 2.8f32
+        let base_y_a = -5.7f32 + hash_unit(401i32, idx_a, 13i32) * 0.65f32
+        let yaw_a = (hash_unit(401i32, idx_a, 19i32) - 0.5f32) * 6.28318f32
+        add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(cur_x, base_y_a, z_a, yaw_a, sx_a, sy_a, sx_a * 0.90f32), fletch.WHITE)
+        if hash_unit(401i32, idx_a, 27i32) > 0.36f32 {
+            let f_side: f32 = if idx_a % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+            let fx = cur_x + f_side * (2.6f32 + hash_unit(401i32, idx_a, 31i32) * 1.4f32)
+            let fsx = sx_a * 0.62f32
+            let fsy = sy_a * 0.60f32
+            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(fx, base_y_a - 0.55f32, z_a + 1.8f32, yaw_a + 1.2f32, fsx, fsy, fsx * 0.88f32), fletch.Rgba.rgb(228u8, 240u8, 255u8))
+        }
+        cur_x = cur_x + 11.4f32 + hash_unit(401i32, idx_a, 23i32) * 3.4f32
+        idx_a = idx_a + 1i32
+    }
+
+    // 2. Multi-plane striped pastoral hills + slope tree groves
+    let x_h: f32 = -2.0f32
+    let idx_h: i32 = 0i32
+    while x_h <= world_w3d + 4.0f32 {
+        let band = idx_h % 3i32
+        let hz = if band == 0i32 { -6.4f32 - hash_unit(641i32, idx_h, 5i32) * 1.9f32 }
+                 else if band == 1i32 { -9.4f32 - hash_unit(641i32, idx_h, 3i32) * 2.4f32 }
+                 else { -11.8f32 - hash_unit(641i32, idx_h, 3i32) * 2.8f32 }
+        let hy = if band == 0i32 { -2.84f32 + hash_unit(641i32, idx_h, 11i32) * 0.42f32 }
+                 else if band == 1i32 { -2.54f32 + hash_unit(641i32, idx_h, 7i32) * 0.54f32 }
+                 else { -2.28f32 + hash_unit(641i32, idx_h, 7i32) * 0.64f32 }
+        let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
+        let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
+        let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
+        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), fletch.WHITE)
+
+        let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+        for ci in 0..2i32 {
+            let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
+            let tx = x_h + flank_sign * hs_x * offset_frac
+            let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
+            let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
+            let ts = 0.82f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
+            add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), fletch.WHITE)
+        }
+        x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
+        idx_h = idx_h + 1i32
+    }
+
+    // 3. Mossy Limestone Viaduct Arches behind each waterfall gap
+    for ai in 0..gap_centers_x.len() {
+        let ax = gap_centers_x[ai] + (if ai % 2u64 == 0u64 { 0.35f32 } else { -0.35f32 })
+        let az = -4.9f32 - (ai % 2u64).to_f32() * 1.45f32
+        let asc = 1.55f32 + (ai % 2u64).to_f32() * 0.25f32
+        add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.18f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.WHITE)
+        add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
+    }
+
+    // 4. Clustered Cumulus Clouds
+    let x_c: f32 = -2.5f32
+    let idx_c: i32 = 0i32
+    while x_c <= world_w3d + 3.5f32 {
+        let base_s = 0.80f32 + hash_unit(727i32, idx_c, 11i32) * 0.52f32
+        let cy = 3.85f32 + hash_unit(727i32, idx_c, 7i32) * 1.45f32
+        let cz = -9.6f32 - hash_unit(727i32, idx_c, 3i32) * 7.0f32
+        add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c, cy, cz, 0.0f32, base_s * 1.24f32, base_s * 0.84f32, base_s), fletch.WHITE)
+        if hash_unit(727i32, idx_c, 29i32) > 0.34f32 {
+            let sub_s = base_s * 0.58f32
+            let side: f32 = if idx_c % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+            add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c + side * 1.3f32, cy - 0.18f32, cz + 0.9f32, 0.0f32, sub_s * 1.15f32, sub_s * 0.86f32, sub_s), fletch.WHITE)
+        }
+        x_c = x_c + 5.1f32 + hash_unit(727i32, idx_c, 23i32) * 2.6f32
+        idx_c = idx_c + 1i32
+    }
+
+    // 5. Foreground flora, fences, pebbles, and spawn signpost
+    add_prop(mut foreground_groups, "signpost", compose_trs(2.2f32, floor_top_y, -0.46f32, 0.18f32, 0.95f32, 0.95f32, 0.95f32), fletch.WHITE)
+    add_prop(mut foreground_groups, "wooden_fence", compose_trs(1.1f32, floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    let x_d: f32 = 0.8f32
+    let idx_d: i32 = 0i32
+    while x_d < world_w3d - 0.8f32 {
+        let near_gap = for gi in 0..gap_centers_x.len() {
+            if std.f32.abs(x_d - gap_centers_x[gi]) < 0.72f32 { break true }
+        } else { false }
+        if !near_gap {
+            let pick = idx_d % 4i32
+            let d_key = if pick == 0i32 { "meadow_bush" }
+                        else if pick == 1i32 { "flower_cluster" }
+                        else if pick == 2i32 { "grass_tuft" }
+                        else { "mushroom_red" }
+            let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
+            add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), fletch.WHITE)
+            if idx_d % 2i32 == 0i32 {
+                let ps = 0.65f32 + hash_unit(911i32, idx_d, 13i32) * 0.45f32
+                add_prop(mut foreground_groups, "pebble", compose_trs(x_d + 0.3f32, floor_top_y - 0.85f32 - hash_unit(911i32, idx_d, 17i32) * 1.1f32, FLOOR_Z_CENTER + 0.94f32, hash_unit(911i32, idx_d, 19i32) * 6.28318f32, ps * 1.1f32, ps * 0.85f32, ps * 0.75f32), fletch.WHITE)
+            }
+        }
+        x_d = x_d + 2.4f32 + hash_unit(911i32, idx_d, 23i32) * 1.4f32
+        idx_d = idx_d + 1i32
+    }
+
+    let turf_mesh_gpu = fletch.load_mesh_gpu(turf_acc)
+    let cliff_mesh_gpu = fletch.load_mesh_gpu(cliff_acc)
+    let water_mesh_gpu = fletch.load_mesh_gpu(water_acc)
+
+    TerrainGpuBuffers {
+        turf_mesh_gpu,
+        cliff_mesh_gpu,
+        water_mesh_gpu,
+        backdrop_groups,
+        foliage_groups,
+        foreground_groups,
+        gap_centers_x,
+    }
+}
+
+pub fn TerrainGpuBuffers.unload(mut buf: TerrainGpuBuffers) needs { fletch.Draw3D } {
+    if !buf.turf_mesh_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.turf_mesh_gpu)
+        buf.turf_mesh_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.cliff_mesh_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.cliff_mesh_gpu)
+        buf.cliff_mesh_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.water_mesh_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.water_mesh_gpu)
+        buf.water_mesh_gpu = fletch.GpuMeshId.NONE
+    }
+    buf.backdrop_groups.clear()
+    buf.foliage_groups.clear()
+    buf.foreground_groups.clear()
+    buf.gap_centers_x.clear()
+}

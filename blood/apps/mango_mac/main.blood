@@ -11,7 +11,260 @@ priv fn out_line(msg: str) needs { std.sys.Stdio } {
     }
 }
 
-pub fn main() needs { std.sys.Stdio } {
+priv fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {
+    let from_root = "desktop/assets-blood/${rel}"
+    let from_blood = "../desktop/assets-blood/${rel}"
+    try {
+        std.sys.Fs.read(from_root)?
+    } catch {
+        std.sys.IoError { .. } => {
+            try {
+                std.sys.Fs.read(from_blood)?
+            } catch {
+                std.sys.IoError { .. } => []
+            }
+        }
+    }
+}
+
+priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
+    let json_text = try {
+        std.sys.Fs.read_text("tests/fixtures/blood-parity/stages_35.json")?
+    } catch {
+        std.sys.IoError { .. } => {
+            try {
+                std.sys.Fs.read_text("../tests/fixtures/blood-parity/stages_35.json")?
+            } catch {
+                std.sys.IoError { .. } => {
+                    out_line("[mango_mac] stages_35.json missing; using builtin")
+                    ""
+                },
+                std.Malformed { .. } => {
+                    out_line("[mango_mac] stages_35.json malformed UTF-8; using builtin")
+                    ""
+                }
+            }
+        },
+        std.Malformed { .. } => {
+            out_line("[mango_mac] stages_35.json malformed UTF-8; using builtin")
+            ""
+        }
+    }
+    if json_text.len() == 0u64 {
+        return mango_render.builtin_stage_1_1_visual()
+    }
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse(json_text)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    let .Some(doc) = parsed else {
+        return mango_render.builtin_stage_1_1_visual()
+    }
+    if doc.root().get("stages") is .Some(stages) {
+        for i in 0..stages.len() {
+            if stages.at(i) is .Some(entry) {
+                if entry.get("id") is .Some(idv) {
+                    if idv.as_str() is .Some(id_s) && id_s == "w1_p1" {
+                        if entry.get("level") is .Some(lvl) {
+                            return mango_render.stage_visual_from_doc_node(lvl)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    mango_render.builtin_stage_1_1_visual()
+}
+
+priv fn ensure_dir(path: str) needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.create_dir(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            let _ = path
+        }
+    }
+}
+
+priv fn save_png(path: str, img: image.Image) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let encoded: Option<Vec<u8>> = try {
+        .Some(image.png_encode(img)?)
+    } catch {
+        image.Error.Malformed => { out_line("[mango_mac] png encode malformed: ${path}"); .None },
+        image.Error.Unsupported => { out_line("[mango_mac] png encode unsupported: ${path}"); .None },
+        image.Error.PixelLimit { .. } => { out_line("[mango_mac] png encode pixel limit: ${path}"); .None },
+    }
+    let .Some(bytes) = encoded else {
+        out_line("[mango_mac] png encode failed: ${path}")
+        return false
+    }
+    try {
+        std.sys.Fs.write_atomic(path, bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            out_line("[mango_mac] write failed: ${path}")
+            false
+        }
+    }
+}
+
+priv fn register_world1_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
+    let static_models: [(str, str); 26] = [
+        ("mountain_alpine", "models/world/mountain_alpine.glb"),
+        ("hill_mound_striped", "models/world/hill_mound_striped.glb"),
+        ("cloud_puff", "models/world/cloud_puff.glb"),
+        ("pine_tree", "models/world/pine_tree.glb"),
+        ("tree_round_canopy", "models/world/tree_round_canopy.glb"),
+        ("meadow_bush", "models/world/meadow_bush.glb"),
+        ("flower_cluster", "models/world/flower_cluster.glb"),
+        ("grass_tuft", "models/world/grass_tuft.glb"),
+        ("mushroom_red", "models/world/mushroom_red.glb"),
+        ("mushroom_tan", "models/world/mushroom_tan.glb"),
+        ("pebble", "models/world/pebble.glb"),
+        ("stone_arch", "models/world/stone_arch.glb"),
+        ("waterfall_rocks", "models/world/waterfall_rocks.glb"),
+        ("waterwheel", "models/world/waterwheel.glb"),
+        ("wooden_fence", "models/world/wooden_fence.glb"),
+        ("signpost", "models/world/signpost.glb"),
+        ("lilypad", "models/world/lilypad.glb"),
+        ("butterfly", "models/world/butterfly.glb"),
+        ("fg_fern_frond", "models/world/fg_fern_frond.glb"),
+        ("bouncepad", "models/world/bouncepad.glb"),
+        ("bridge_plank", "models/world/bridge_plank.glb"),
+        ("bridge_post", "models/world/bridge_post.glb"),
+        ("float_platform", "models/world/float_platform.glb"),
+        ("checkpoint_flag", "models/world/checkpoint_flag.glb"),
+        ("coin", "models/characters/coin.glb"),
+        ("star", "models/characters/star.glb"),
+    ]
+    for i in 0..26u64 {
+        let bytes = read_asset_bytes(static_models[i].1)
+        if bytes.len() > 0u64 {
+            let _ = bank.register_glb(static_models[i].0, bytes)
+        }
+    }
+    let extra_models: [(str, str); 6] = [
+        ("last_star", "models/characters/last_star.glb"),
+        ("wonder_coin", "models/characters/wonder_coin.glb"),
+        ("wonder_bud", "models/characters/wonder_bud.glb"),
+        ("wonder_flower", "models/characters/wonder_flower.glb"),
+        ("wonder_seed", "models/characters/wonder_seed.glb"),
+        ("fish", "models/characters/fish.glb"),
+    ]
+    for i in 0..6u64 {
+        let bytes = read_asset_bytes(extra_models[i].1)
+        if bytes.len() > 0u64 {
+            let _ = bank.register_glb(extra_models[i].0, bytes)
+        }
+    }
+    let mango_bytes = read_asset_bytes("models/characters/mango.glb")
+    if mango_bytes.len() > 0u64 {
+        let _ = bank.register_animated_glb("mango", mango_bytes)
+    }
+    let spider_bytes = read_asset_bytes("models/characters/spider.glb")
+    if spider_bytes.len() > 0u64 {
+        let _ = bank.register_animated_glb("spider", spider_bytes)
+    }
+
+    let ktx_textures: [(str, str); 13] = [
+        ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
+        ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
+        ("grass_turf_rough", "textures/grass_turf_rough.ktx2"),
+        ("organic_earth_albedo", "textures/organic_earth_albedo.ktx2"),
+        ("organic_earth_normal", "textures/organic_earth_normal.ktx2"),
+        ("organic_earth_height", "textures/organic_earth_height.ktx2"),
+        ("terracotta_clay_albedo", "textures/terracotta_clay_albedo.ktx2"),
+        ("carved_wood_albedo", "textures/carved_wood_albedo.ktx2"),
+        ("mossy_stone_albedo", "textures/mossy_stone_albedo.ktx2"),
+        ("waterfall_cascade", "textures/waterfall_cascade.ktx2"),
+        ("craft_clay_detail_normal", "textures/micro_clay_detail_normal.ktx2"),
+        ("craft_felt_detail_normal", "textures/micro_felt_detail_normal.ktx2"),
+        ("craft_thickness_sss", "textures/craft_thickness_sss.ktx2"),
+    ]
+    for i in 0..13u64 {
+        let bytes = read_asset_bytes(ktx_textures[i].1)
+        if bytes.len() > 0u64 {
+            let _ = bank.register_ktx2(ktx_textures[i].0, bytes)
+        }
+    }
+}
+
+priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_mac.MacSys, fletch_mac.OffscreenControl } {
+    ensure_dir(out_dir)
+    let stage = load_stage_1_1_visual()
+    let bass_mp3 = read_asset_bytes("audio/bgm_rhythm_bass.mp3")
+    let flute_mp3 = read_asset_bytes("audio/bgm_melody_flute.mp3")
+    let perc_mp3 = read_asset_bytes("audio/bgm_sparkle_perc.mp3")
+    let amb_mp3 = read_asset_bytes("audio/amb_meadow_breeze.mp3")
+
+    let t0 = fletch_mac.MacSys.now_ns()
+    let bank = mango_render.AssetBank.new()
+    register_world1_assets(mut bank)
+    let audio = mango_render.WorldAudioState.load_and_start_world1(bass_mp3, flute_mp3, perc_mp3, amb_mp3)
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+    let t_ready = fletch_mac.MacSys.now_ns()
+    let cold_start_ms = (t_ready - t0).to_f64() / 1000000.0
+
+    // Capture 3 exact Stage 1-1 parity poses
+    renderer.render_frame(mut bank, mango_render.stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+    let spawn_img = fletch_mac.Offscreen.snapshot_image()
+    let ok1 = save_png("${out_dir}/1_1_spawn.png", spawn_img)
+
+    renderer.render_frame(mut bank, mango_render.stage_1_1_mid_valley_cam_x(), 416.0, 220.0, 0.8f32, 0.0f32)
+    let mid_img = fletch_mac.Offscreen.snapshot_image()
+    let ok2 = save_png("${out_dir}/1_1_mid_valley.png", mid_img)
+
+    renderer.render_frame(mut bank, mango_render.stage_1_1_goal_cam_x(), 1648.0, 188.0, 1.1f32, 0.0f32)
+    let goal_img = fletch_mac.Offscreen.snapshot_image()
+    let ok3 = save_png("${out_dir}/1_1_goal.png", goal_img)
+
+    let depth_copy_ok = renderer.last_depth_copy_ok
+    let extra_lights = renderer.last_extra_light_count
+    let shaders_loaded = renderer.shaders.loaded_count
+    let frame_failed = fletch_mac.Offscreen.last_frame_failed()
+
+    // 60-frame sweep benchmark
+    let tb0 = fletch_mac.MacSys.now_ns()
+    for fi in 0..60u32 {
+        let cx = 4.35f32 + fi.to_f32() * 0.5f32
+        let mx = 64.0 + fi.to_f64() * 24.0
+        let tsec = fi.to_f32() / 60.0f32
+        renderer.render_frame(mut bank, cx, mx, 220.0, tsec, 0.0f32)
+        fletch_mac.Offscreen.present()
+    }
+    let tb1 = fletch_mac.MacSys.now_ns()
+    let bench_ms = (tb1 - tb0).to_f64() / 1000000.0
+    let avg_ms = bench_ms / 60.0
+    let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
+    let bench_failed = fletch_mac.Offscreen.last_frame_failed()
+
+    let models_n = bank.models.len()
+    let skinned_n = bank.skinned.len()
+    let textures_n = bank.textures.len()
+    let m_fail = bank.model_load_failures
+    let t_fail = bank.tex_load_failures
+    let last_err = bank.last_load_error.clone()
+    let a_sync = audio.synced_count
+    let a_fail = audio.load_failures
+
+    audio.unload()
+    renderer.unload()
+    bank.unload()
+
+    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} avg_frame_ms=${avg_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() >= 3u64 && args[1u64] == "--capture-1-1" {
+        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
+            run_capture_1_1(args[2u64])
+        }
+        return
+    }
     let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
     let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
     let px = mango_render.render_clear_preview(vp, bg)
@@ -23,5 +276,5 @@ pub fn main() needs { std.sys.Stdio } {
         app_id = mango_steam.app_id()
         mango_steam.shutdown()
     }
-    out_line("[mango_mac] M0 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
+    out_line("[mango_mac] M2 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
 }

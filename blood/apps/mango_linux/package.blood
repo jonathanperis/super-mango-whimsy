@@ -2,7 +2,7 @@ Package {
     name: "mango_linux"
     version: "0.1.0"
     entry: "mango_linux.main"
-    caps: [.Fs, .Stdio]
+    caps: [.Fs, .Stdio, .Env]
     test_caps: [.Fs, .Stdio]
     deps: [
         Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "b8516ecc3b99c11a7b985b51d94432348587e128", path: "pkg/fletch" } },

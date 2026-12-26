@@ -1,0 +1,1032 @@
+namespace mango_render
+
+@derive(Copy)
+pub struct StagePos2D {
+    pub x_px: f32
+    pub y_px: f32
+}
+
+@derive(Copy)
+pub struct StageBridgeDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub brick_count: u32
+}
+
+@derive(Copy)
+pub struct StageFloatPlatDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub tile_count: u32
+}
+
+@derive(Copy)
+pub struct StageBouncepadDesc {
+    pub x_px: f32
+    pub is_medium: bool
+}
+
+/// Pure parsed stage geometry & entity snapshot driving `DioramaRenderer` (`caps: []`).
+pub struct StageVisualData {
+    pub id: str
+    pub biome: mango_core.BiomeId
+    pub screen_count: u32
+    pub floor_gaps_px: Vec<f32>
+    pub platforms: Vec<TerrainPlatformDesc>
+    pub coins: Vec<StagePos2D>
+    pub stars: Vec<StagePos2D>
+    pub wonder_coins: Vec<StagePos2D>
+    pub wonder_buds: Vec<StagePos2D>
+    pub has_wonder_flower: bool
+    pub wonder_flower: StagePos2D
+    pub has_wonder_seed: bool
+    pub wonder_seed: StagePos2D
+    pub has_last_star: bool
+    pub last_star: StagePos2D
+    pub spiders: Vec<StagePos2D>
+    pub fish: Vec<StagePos2D>
+    pub bridges: Vec<StageBridgeDesc>
+    pub float_platforms: Vec<StageFloatPlatDesc>
+    pub bouncepads: Vec<StageBouncepadDesc>
+    pub checkpoints: Vec<StagePos2D>
+}
+
+priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => n.to_f32(),
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s.clone(),
+            .None => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) -> Vec<StagePos2D> {
+    let out: Vec<StagePos2D> = []
+    if root.get(key) is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                out.push(StagePos2D {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", default_y),
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
+    let id = doc_str(root, "id", "w1_p1")
+    let biome_s = doc_str(root, "biome", "sunpetal_meadow")
+    let biome = mango_core.parse_biome_id(biome_s)
+    let screen_count = doc_u32(root, "screen_count", 5u32)
+
+    let floor_gaps_px: Vec<f32> = []
+    if root.get("floor_gaps") is .Some(gaps) {
+        for i in 0..gaps.len() {
+            if gaps.at(i) is .Some(gv) {
+                if gv.as_f64() is .Some(gn) {
+                    floor_gaps_px.push(gn.to_f32())
+                }
+            }
+        }
+    }
+
+    let platforms: Vec<TerrainPlatformDesc> = []
+    if root.get("platforms") is .Some(plats) {
+        for i in 0..plats.len() {
+            if plats.at(i) is .Some(pv) {
+                let surf = doc_str(pv, "surface", "terrace")
+                platforms.push(TerrainPlatformDesc {
+                    x_px: doc_f32(pv, "x", 0.0f32),
+                    tile_width: doc_u32(pv, "tile_width", 1u32),
+                    tile_height: doc_u32(pv, "tile_height", 1u32),
+                    is_pillar: surf == "pillar",
+                })
+            }
+        }
+    }
+
+    let coins = parse_pos_list(root, "coins", 160.0f32)
+    let stars = parse_pos_list(root, "star_yellows", 140.0f32)
+    let wonder_coins = parse_pos_list(root, "wonder_coins", 110.0f32)
+    let wonder_buds = parse_pos_list(root, "wonder_buds", 232.0f32)
+    let spiders = parse_pos_list(root, "spiders", 240.0f32)
+    let fish = parse_pos_list(root, "fish", 290.0f32)
+    let checkpoints = parse_pos_list(root, "checkpoints", 252.0f32)
+
+    let has_wonder_flower = false
+    let wonder_flower = StagePos2D { x_px: 0.0f32, y_px: 0.0f32 }
+    if root.get("wonder_flower") is .Some(wf) {
+        if wf.get("x") is .Some(_) {
+            has_wonder_flower = true
+            wonder_flower = StagePos2D { x_px: doc_f32(wf, "x", 0.0f32), y_px: doc_f32(wf, "y", 216.0f32) }
+        }
+    }
+    let has_wonder_seed = false
+    let wonder_seed = StagePos2D { x_px: 0.0f32, y_px: 0.0f32 }
+    if root.get("wonder_seed") is .Some(ws) {
+        if ws.get("x") is .Some(_) {
+            has_wonder_seed = true
+            wonder_seed = StagePos2D { x_px: doc_f32(ws, "x", 0.0f32), y_px: doc_f32(ws, "y", 152.0f32) }
+        }
+    }
+    let has_last_star = false
+    let last_star = StagePos2D { x_px: 1900.0f32, y_px: 126.0f32 }
+    if root.get("last_star") is .Some(ls) {
+        if ls.get("x") is .Some(_) {
+            has_last_star = true
+            last_star = StagePos2D { x_px: doc_f32(ls, "x", 1900.0f32), y_px: doc_f32(ls, "y", 126.0f32) }
+        }
+    }
+
+    let bridges: Vec<StageBridgeDesc> = []
+    if root.get("bridges") is .Some(brs) {
+        for i in 0..brs.len() {
+            if brs.at(i) is .Some(bv) {
+                bridges.push(StageBridgeDesc {
+                    x_px: doc_f32(bv, "x", 0.0f32),
+                    y_px: doc_f32(bv, "y", 172.0f32),
+                    brick_count: doc_u32(bv, "brick_count", 5u32),
+                })
+            }
+        }
+    }
+
+    let float_platforms: Vec<StageFloatPlatDesc> = []
+    if root.get("float_platforms") is .Some(fps) {
+        for i in 0..fps.len() {
+            if fps.at(i) is .Some(fpv) {
+                float_platforms.push(StageFloatPlatDesc {
+                    x_px: doc_f32(fpv, "x", 0.0f32),
+                    y_px: doc_f32(fpv, "y", 180.0f32),
+                    tile_count: doc_u32(fpv, "tile_count", 3u32),
+                })
+            }
+        }
+    }
+
+    let bouncepads: Vec<StageBouncepadDesc> = []
+    if root.get("bouncepads_small") is .Some(bps) {
+        for i in 0..bps.len() {
+            if bps.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false })
+            }
+        }
+    }
+    if root.get("bouncepads_medium") is .Some(bpm) {
+        for i in 0..bpm.len() {
+            if bpm.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true })
+            }
+        }
+    }
+
+    StageVisualData {
+        id,
+        biome,
+        screen_count,
+        floor_gaps_px,
+        platforms,
+        coins,
+        stars,
+        wonder_coins,
+        wonder_buds,
+        has_wonder_flower,
+        wonder_flower,
+        has_wonder_seed,
+        wonder_seed,
+        has_last_star,
+        last_star,
+        spiders,
+        fish,
+        bridges,
+        float_platforms,
+        bouncepads,
+        checkpoints,
+    }
+}
+
+/// Hardcoded canonical Stage `1-1` (`w1_p1` Sunpetal Outskirts) snapshot matching `src/level/phases/w1_p1.ts`
+/// so pure `Headless.Software` tests run with zero filesystem access.
+pub fn builtin_stage_1_1_visual() -> StageVisualData {
+    StageVisualData {
+        id: "w1_p1",
+        biome: .SunpetalMeadow,
+        screen_count: 5u32,
+        floor_gaps_px: [0.0f32, 560.0f32, 960.0f32, 1280.0f32],
+        platforms: [
+            TerrainPlatformDesc { x_px: 168.0f32, tile_width: 3u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 472.0f32, tile_width: 1u32, tile_height: 2u32, is_pillar: true },
+            TerrainPlatformDesc { x_px: 600.0f32, tile_width: 1u32, tile_height: 2u32, is_pillar: true },
+            TerrainPlatformDesc { x_px: 808.0f32, tile_width: 2u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1568.0f32, tile_width: 3u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1808.0f32, tile_width: 1u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1856.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false },
+        ],
+        coins: [
+            StagePos2D { x_px: 136.0f32, y_px: 192.0f32 },
+            StagePos2D { x_px: 184.0f32, y_px: 164.0f32 },
+            StagePos2D { x_px: 228.0f32, y_px: 152.0f32 },
+            StagePos2D { x_px: 272.0f32, y_px: 164.0f32 },
+            StagePos2D { x_px: 344.0f32, y_px: 148.0f32 },
+            StagePos2D { x_px: 528.0f32, y_px: 134.0f32 },
+            StagePos2D { x_px: 592.0f32, y_px: 124.0f32 },
+            StagePos2D { x_px: 700.0f32, y_px: 196.0f32 },
+            StagePos2D { x_px: 840.0f32, y_px: 174.0f32 },
+            StagePos2D { x_px: 964.0f32, y_px: 126.0f32 },
+            StagePos2D { x_px: 1296.0f32, y_px: 132.0f32 },
+            StagePos2D { x_px: 1396.0f32, y_px: 118.0f32 },
+            StagePos2D { x_px: 1496.0f32, y_px: 126.0f32 },
+            StagePos2D { x_px: 1600.0f32, y_px: 176.0f32 },
+            StagePos2D { x_px: 1748.0f32, y_px: 112.0f32 },
+        ],
+        stars: [StagePos2D { x_px: 856.0f32, y_px: 142.0f32 }],
+        wonder_coins: [
+            StagePos2D { x_px: 548.0f32, y_px: 92.0f32 },
+            StagePos2D { x_px: 1392.0f32, y_px: 66.0f32 },
+            StagePos2D { x_px: 1732.0f32, y_px: 148.0f32 },
+        ],
+        wonder_buds: [
+            StagePos2D { x_px: 112.0f32, y_px: 232.0f32 },
+            StagePos2D { x_px: 1112.0f32, y_px: 232.0f32 },
+            StagePos2D { x_px: 1444.0f32, y_px: 232.0f32 },
+        ],
+        has_wonder_flower: true,
+        wonder_flower: StagePos2D { x_px: 1036.0f32, y_px: 216.0f32 },
+        has_wonder_seed: true,
+        wonder_seed: StagePos2D { x_px: 1632.0f32, y_px: 152.0f32 },
+        has_last_star: true,
+        last_star: StagePos2D { x_px: 1900.0f32, y_px: 126.0f32 },
+        spiders: [
+            StagePos2D { x_px: 688.0f32, y_px: 244.0f32 },
+            StagePos2D { x_px: 1172.0f32, y_px: 244.0f32 },
+        ],
+        fish: [
+            StagePos2D { x_px: 576.0f32, y_px: 292.0f32 },
+            StagePos2D { x_px: 976.0f32, y_px: 292.0f32 },
+        ],
+        bridges: [StageBridgeDesc { x_px: 520.0f32, y_px: 172.0f32, brick_count: 5u32 }],
+        float_platforms: [
+            StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32 },
+            StageFloatPlatDesc { x_px: 1096.0f32, y_px: 164.0f32, tile_count: 3u32 },
+            StageFloatPlatDesc { x_px: 1272.0f32, y_px: 182.0f32, tile_count: 4u32 },
+            StageFloatPlatDesc { x_px: 1372.0f32, y_px: 164.0f32, tile_count: 4u32 },
+            StageFloatPlatDesc { x_px: 1472.0f32, y_px: 174.0f32, tile_count: 4u32 },
+        ],
+        bouncepads: [
+            StageBouncepadDesc { x_px: 332.0f32, is_medium: false },
+            StageBouncepadDesc { x_px: 1732.0f32, is_medium: true },
+        ],
+        checkpoints: [StagePos2D { x_px: 924.0f32, y_px: 252.0f32 }],
+    }
+}
+
+@derive(Copy, Eq)
+pub struct RenderPipelineConfig {
+    pub width: u32
+    pub height: u32
+    pub msaa_samples: u32
+    pub shadow_map_size: u32
+    pub enable_csm: bool
+    pub enable_hdr_postfx: bool
+    pub enable_god_rays: bool
+    pub enable_dof: bool
+    pub enable_bloom: bool
+    pub enable_cas: bool
+}
+
+pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
+    RenderPipelineConfig {
+        width: 1280u32,
+        height: 720u32,
+        msaa_samples: 4u32,
+        shadow_map_size: 1024u32,
+        enable_csm: true,
+        enable_hdr_postfx: true,
+        enable_god_rays: true,
+        enable_dof: true,
+        enable_bloom: true,
+        enable_cas: true,
+    }
+}
+
+pub fn RenderPipelineConfig.software_320x180() -> RenderPipelineConfig {
+    RenderPipelineConfig {
+        width: 320u32,
+        height: 180u32,
+        msaa_samples: 1u32,
+        shadow_map_size: 256u32,
+        enable_csm: false,
+        enable_hdr_postfx: false,
+        enable_god_rays: false,
+        enable_dof: false,
+        enable_bloom: false,
+        enable_cas: false,
+    }
+}
+
+/// Complete multi-pass 2.5D clay diorama renderer (`caps: []`).
+pub struct DioramaRenderer {
+    pub config: RenderPipelineConfig
+    pub palette: BiomeRenderPalette
+    pub shaders: ShaderBank
+    pub terrain: TerrainGpuBuffers
+    pub stage: StageVisualData
+    pub light_mgr: mango_core.LocalLightManager
+    pub interaction: mango_core.WorldInteractionField
+    pub interaction_tex: fletch.TextureId
+    pub rt_scene: fletch.RenderTextureId
+    pub rt_depth_snap: fletch.RenderTextureId
+    pub rt_post_a: fletch.RenderTextureId
+    pub rt_post_b: fletch.RenderTextureId
+    pub bloom: fletch.DualKawaseBloomChain
+    pub last_extra_light_count: u64
+    pub last_depth_copy_ok: bool
+    pub frame_count: u64
+}
+
+priv fn populate_stage_local_lights(stage: view StageVisualData, mut mgr: mango_core.LocalLightManager) {
+    let inputs: Vec<mango_core.LocalLightInput> = []
+    for i in 0..stage.wonder_coins.len() {
+        let wc = stage.wonder_coins[i]
+        inputs.push(mango_core.LocalLightInput {
+            id: "wc_${i}",
+            x: mango_core.wx(wc.x_px.to_f64()),
+            y: mango_core.wy(wc.y_px.to_f64()),
+            z: 0.25,
+            radius: 3.4,
+            color_hex: "#C87CFF",
+            intensity: 1.45,
+            flicker_amp: 0.12,
+            flicker_freq: 3.2,
+            phase: i.to_f64() * 0.9,
+            priority: 2.0,
+            hero_shadow: false,
+        })
+    }
+    if stage.has_wonder_flower {
+        inputs.push(mango_core.LocalLightInput {
+            id: "wonder_flower",
+            x: mango_core.wx(stage.wonder_flower.x_px.to_f64()),
+            y: mango_core.wy(stage.wonder_flower.y_px.to_f64()),
+            z: 0.25,
+            radius: 4.5,
+            color_hex: "#60E4FF",
+            intensity: 1.85,
+            flicker_amp: 0.16,
+            flicker_freq: 2.8,
+            phase: 0.4,
+            priority: 3.0,
+            hero_shadow: false,
+        })
+    }
+    if stage.has_wonder_seed {
+        inputs.push(mango_core.LocalLightInput {
+            id: "wonder_seed",
+            x: mango_core.wx(stage.wonder_seed.x_px.to_f64()),
+            y: mango_core.wy(stage.wonder_seed.y_px.to_f64()),
+            z: 0.25,
+            radius: 4.2,
+            color_hex: "#AEFF8A",
+            intensity: 1.7,
+            flicker_amp: 0.12,
+            flicker_freq: 3.0,
+            phase: 1.1,
+            priority: 2.8,
+            hero_shadow: false,
+        })
+    }
+    for i in 0..stage.stars.len() {
+        let st = stage.stars[i]
+        inputs.push(mango_core.LocalLightInput {
+            id: "star_${i}",
+            x: mango_core.wx(st.x_px.to_f64()),
+            y: mango_core.wy(st.y_px.to_f64()),
+            z: 0.25,
+            radius: 3.6,
+            color_hex: "#FFE04C",
+            intensity: 1.5,
+            flicker_amp: 0.08,
+            flicker_freq: 4.0,
+            phase: 0.2,
+            priority: 2.2,
+            hero_shadow: false,
+        })
+    }
+    if stage.has_last_star {
+        inputs.push(mango_core.LocalLightInput {
+            id: "goal_star",
+            x: mango_core.wx(stage.last_star.x_px.to_f64()),
+            y: mango_core.wy(stage.last_star.y_px.to_f64()),
+            z: 0.3,
+            radius: 6.0,
+            color_hex: "#FFD848",
+            intensity: 2.6,
+            flicker_amp: 0.10,
+            flicker_freq: 2.2,
+            phase: 0.0,
+            priority: 4.0,
+            hero_shadow: true,
+        })
+    }
+    let world_w3d = mango_core.world_width_3d(stage.screen_count)
+    let _ = mgr.set_lights(inputs, -2.0, world_w3d + 4.0)
+}
+
+pub fn build_extra_lights_for_focus(mgr: view mango_core.LocalLightManager, focus_x: f64) -> (fletch.ExtraLights3D, u64) {
+    let refs = mgr.select_nearest_12(focus_x)
+    let extra = fletch.ExtraLights3D.empty()
+    let count: u64 = 0u64
+    for i in 0..refs.len() {
+        let r: view mango_core.CulledLightRef = refs[i]
+        let lx = r.x.to_f32()
+        let ly: f32 = 2.6f32
+        let col = if r.id == "goal_star" { fletch.Rgba.rgb(255u8, 216u8, 72u8) }
+                  else if r.id == "wonder_flower" { fletch.Rgba.rgb(96u8, 228u8, 255u8) }
+                  else if r.id == "wonder_seed" { fletch.Rgba.rgb(174u8, 255u8, 138u8) }
+                  else { fletch.Rgba.rgb(212u8, 148u8, 255u8) }
+        if extra.push(fletch.Light3D.point(math.Vec3.new(lx, ly, 0.35f32), col, 1.85f32, 5.2f32)) {
+            count = count + 1u64
+        }
+    }
+    (extra, count)
+}
+
+pub fn interaction_field_to_image(field: view mango_core.WorldInteractionField) -> image.Image {
+    let w = mango_core.INTERACTION_FIELD_W.to_u32()
+    let h = mango_core.INTERACTION_FIELD_H.to_u32()
+    let px: Vec<u8> = Vec.with_capacity_u8(field.data.len())
+    for i in 0..field.data.len() {
+        px.push(field.data[i])
+    }
+    image.Image { w, h, pixels: move px }
+}
+
+pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch.Draw, fletch.Draw3D } {
+    let palette = palette_for_biome(stage.biome)
+    let shaders = ShaderBank.load()
+    shaders.apply_biome_palette(palette)
+    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms)
+    let light_mgr = mango_core.LocalLightManager.new()
+    populate_stage_local_lights(stage, mut light_mgr)
+    let interaction = mango_core.WorldInteractionField.new()
+    interaction.set_biome(mango_core.biome_id_to_str(stage.biome))
+    let interaction_tex = fletch.load_texture_from_image(interaction_field_to_image(interaction))
+    fletch.set_texture_wrap(interaction_tex, .Clamp)
+    fletch.set_texture_filter(interaction_tex, .Bilinear)
+
+    let rt_scene = if config.enable_hdr_postfx {
+        fletch.load_render_texture_hdr(config.width, config.height, config.msaa_samples)
+    } else {
+        fletch.RenderTextureId.NONE
+    }
+    let rt_depth_snap = if config.enable_hdr_postfx {
+        fletch.load_render_texture_hdr(config.width, config.height, 1u32)
+    } else {
+        fletch.RenderTextureId.NONE
+    }
+    let rt_post_a = if config.enable_hdr_postfx {
+        fletch.load_render_texture_hdr(config.width, config.height, 1u32)
+    } else {
+        fletch.RenderTextureId.NONE
+    }
+    let rt_post_b = if config.enable_hdr_postfx {
+        fletch.load_render_texture_hdr(config.width, config.height, 1u32)
+    } else {
+        fletch.RenderTextureId.NONE
+    }
+    let bloom = if config.enable_hdr_postfx && config.enable_bloom {
+        fletch.DualKawaseBloomChain.create(config.width, config.height, 4u32)
+    } else {
+        fletch.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
+    }
+
+    DioramaRenderer {
+        config,
+        palette,
+        shaders,
+        terrain,
+        stage,
+        light_mgr,
+        interaction,
+        interaction_tex,
+        rt_scene,
+        rt_depth_snap,
+        rt_post_a,
+        rt_post_b,
+        bloom,
+        last_extra_light_count: 0u64,
+        last_depth_copy_ok: false,
+        frame_count: 0u64,
+    }
+}
+
+priv fn make_light_rig(pal: view BiomeRenderPalette) -> fletch.LightRig {
+    fletch.LightRig {
+        lights: [
+            fletch.Light3D.directional(pal.sun_dir, pal.sun_color, pal.sun_intensity),
+            fletch.Light3D.directional(math.Vec3.new(6.0f32, 7.0f32, -8.0f32).normalize_or_zero(), pal.rim_color, pal.rim_intensity),
+            fletch.Light3D.directional(math.Vec3.new(-7.0f32, 9.0f32, -9.0f32).normalize_or_zero(), pal.warm_rim_color, pal.warm_rim_intensity),
+            fletch.Light3D.directional(math.Vec3.new(0.0f32, -1.0f32, 0.35f32).normalize_or_zero(), pal.hemi_ground, pal.hemi_intensity * 0.6f32),
+        ],
+        ambient_color: pal.hemi_sky,
+        ambient_strength: pal.hemi_intensity,
+    }
+}
+
+priv fn make_skybox(pal: view BiomeRenderPalette) -> fletch.Skybox3D {
+    fletch.Skybox3D {
+        zenith: pal.sky_zenith,
+        horizon: pal.sky_horizon,
+        ground: pal.sky_valley,
+        sun_dir: pal.sun_dir,
+        ibl_strength: 0.44f32,
+        sun_glow: 0.14f32,
+    }
+}
+
+priv fn draw_prop_groups(groups: [PropInstanceGroup], bank: view AssetBank) needs { fletch.Draw3D } {
+    for gi in 0..groups.len() {
+        let g: view PropInstanceGroup = groups[gi]
+        if bank.find_model_idx(g.model_key) is .Some(mid) {
+            draw_gpu_model_instanced(bank.models[mid], g.instances)
+        }
+    }
+}
+
+priv fn draw_stage_entities(
+    r: view DioramaRenderer,
+    mut bank: AssetBank,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+) needs { fletch.Draw3D } {
+    let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    let spin_q = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.4f32)
+    let bob = std.f32.sin(time_sec * 3.2f32) * 0.08f32
+
+    // Coins
+    if bank.find_model_idx("coin") is .Some(cid) {
+        let insts: Vec<fletch.Instance3D> = []
+        for i in 0..r.stage.coins.len() {
+            let c = r.stage.coins[i]
+            let x = mango_core.wx(c.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(c.y_px.to_f64()).to_f32() + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
+            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), spin_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
+            insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
+        }
+        draw_gpu_model_instanced(bank.models[cid], insts)
+    }
+
+    // Wonder Coins
+    if bank.find_model_idx("wonder_coin") is .Some(wcid) {
+        let insts: Vec<fletch.Instance3D> = []
+        for i in 0..r.stage.wonder_coins.len() {
+            let c = r.stage.wonder_coins[i]
+            let x = mango_core.wx(c.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(c.y_px.to_f64()).to_f32() + bob
+            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), spin_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
+            insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
+        }
+        draw_gpu_model_instanced(bank.models[wcid], insts)
+    }
+
+    // Stars
+    if bank.find_model_idx("star") is .Some(sid) {
+        for i in 0..r.stage.stars.len() {
+            let s = r.stage.stars[i]
+            let x = mango_core.wx(s.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(s.y_px.to_f64()).to_f32() + bob
+            draw_gpu_model(bank.models[sid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), spin_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
+        }
+    }
+
+    // Wonder Buds, Flower, Seed
+    if bank.find_model_idx("wonder_bud") is .Some(bid) {
+        for i in 0..r.stage.wonder_buds.len() {
+            let b = r.stage.wonder_buds[i]
+            let x = mango_core.wx(b.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(b.y_px.to_f64()).to_f32()
+            draw_gpu_model(bank.models[bid], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), fletch.WHITE)
+        }
+    }
+    if r.stage.has_wonder_flower {
+        if bank.find_model_idx("wonder_flower") is .Some(wfid) {
+            let x = mango_core.wx(r.stage.wonder_flower.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(r.stage.wonder_flower.y_px.to_f64()).to_f32() + bob * 0.6f32
+            draw_gpu_model(bank.models[wfid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), spin_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
+        }
+    }
+    if r.stage.has_wonder_seed {
+        if bank.find_model_idx("wonder_seed") is .Some(wsid) {
+            let x = mango_core.wx(r.stage.wonder_seed.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(r.stage.wonder_seed.y_px.to_f64()).to_f32() + bob * 0.6f32
+            draw_gpu_model(bank.models[wsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), spin_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
+        }
+    }
+
+    // Goal Star + Stone Arch
+    if r.stage.has_last_star {
+        let gx = mango_core.wx(r.stage.last_star.x_px.to_f64()).to_f32()
+        let gy = mango_core.wy(r.stage.last_star.y_px.to_f64()).to_f32()
+        if bank.find_model_idx("stone_arch") is .Some(aid) {
+            draw_gpu_model(bank.models[aid], math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32, 0.9f32), math.Quat.IDENTITY, math.Vec3.new(gx, gy - 0.85f32, -0.35f32)), fletch.WHITE)
+        }
+        if bank.find_model_idx("last_star") is .Some(lsid) {
+            draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), spin_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch.WHITE)
+        }
+    }
+
+    // Wooden creek bridges + spinning waterwheel
+    if bank.find_model_idx("bridge_plank") is .Some(bpid) {
+        let insts: Vec<fletch.Instance3D> = []
+        for bi in 0..r.stage.bridges.len() {
+            let br = r.stage.bridges[bi]
+            for k in 0..br.brick_count {
+                let px = mango_core.wx((br.x_px + k.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                let sag = -0.10f32 * std.f32.sin((k.to_f32() / std.f32.max(1.0f32, br.brick_count.to_f32())) * 3.14159f32)
+                let py = mango_core.wy(br.y_px.to_f64()).to_f32() + sag
+                insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), fletch.WHITE))
+            }
+            if bank.find_model_idx("waterwheel") is .Some(wwid) {
+                let wx_wheel = mango_core.wx((br.x_px + 42.0f32).to_f64()).to_f32()
+                let wy_wheel = mango_core.wy((br.y_px + 28.0f32).to_f64()).to_f32()
+                let wrot = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 1.15f32)
+                draw_gpu_model(bank.models[wwid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -0.58f32)), fletch.WHITE)
+            }
+        }
+        draw_gpu_model_instanced(bank.models[bpid], insts)
+    }
+
+    // Floating platforms
+    if bank.find_model_idx("float_platform") is .Some(fpid) {
+        let insts: Vec<fletch.Instance3D> = []
+        for fi in 0..r.stage.float_platforms.len() {
+            let fp = r.stage.float_platforms[fi]
+            for k in 0..fp.tile_count {
+                let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                let py = mango_core.wy(fp.y_px.to_f64()).to_f32()
+                insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), fletch.WHITE))
+            }
+        }
+        draw_gpu_model_instanced(bank.models[fpid], insts)
+    }
+
+    // Bouncepads & Checkpoints
+    if bank.find_model_idx("bouncepad") is .Some(bpad) {
+        for i in 0..r.stage.bouncepads.len() {
+            let bp = r.stage.bouncepads[i]
+            let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
+            let sc: f32 = if bp.is_medium { 1.18f32 } else { 0.96f32 }
+            let tint = if bp.is_medium { fletch.Rgba.rgb(220u8, 178u8, 128u8) } else { fletch.WHITE }
+            draw_gpu_model(bank.models[bpad], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.08f32, FLOOR_Z_CENTER + 0.06f32)), tint)
+        }
+    }
+    if bank.find_model_idx("checkpoint_flag") is .Some(cfid) {
+        for i in 0..r.stage.checkpoints.len() {
+            let cp = r.stage.checkpoints[i]
+            let cx = mango_core.wx(cp.x_px.to_f64()).to_f32()
+            let cy = mango_core.wy(cp.y_px.to_f64()).to_f32()
+            draw_gpu_model(bank.models[cfid], math.Mat4.from_translation(math.Vec3.new(cx, cy + 0.45f32, FLOOR_Z_CENTER - 0.14f32)), fletch.WHITE)
+        }
+    }
+
+    // Enemies (Spiders + Fish)
+    if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
+        bank.skinned[sp_s_idx].update_pose(time_sec)
+        for i in 0..r.stage.spiders.len() {
+            let sp = r.stage.spiders[i]
+            let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(sp.y_px.to_f64()).to_f32()
+            draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(122u8, 224u8, 86u8), 0.25f32, 0.4f32))
+        }
+    } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
+        for i in 0..r.stage.spiders.len() {
+            let sp = r.stage.spiders[i]
+            let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
+            let y = mango_core.wy(sp.y_px.to_f64()).to_f32()
+            draw_gpu_model(bank.models[sp_m_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE)
+        }
+    }
+    if bank.find_model_idx("fish") is .Some(fmid) {
+        for i in 0..r.stage.fish.len() {
+            let fs = r.stage.fish[i]
+            let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
+            let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 1.9f32 + i.to_f32() * 1.7f32)) * 1.4f32
+            let y = WATER_SURFACE_Y - 0.1f32 + hop
+            draw_gpu_model(bank.models[fmid], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE)
+        }
+    }
+
+    // Mango Hero (skinned GLB with clearcoat sheen or procedural fallback)
+    let mx = mango_core.wx(mango_x_px).to_f32()
+    let my = mango_core.wy(mango_y_px).to_f32()
+    let hero_world = math.Mat4.from_scale_rotation_translation(
+        math.Vec3.splat(1.0f32),
+        math.Quat.from_axis_angle(math.Vec3.Y, 1.570796f32),
+        math.Vec3.new(mx, my, FLOOR_Z_CENTER + 0.14f32),
+    )
+    let hero_ext = fletch.Material3DExt.clearcoat(0.35f32, 0.25f32)
+    if bank.find_skinned_idx("mango") is .Some(mi) {
+        bank.skinned[mi].update_pose(time_sec)
+        draw_skinned_asset(bank.skinned[mi], hero_world, fletch.WHITE, hero_ext)
+    } else if bank.find_model_idx("mango") is .Some(mi) {
+        fletch.set_material_ext_3d(hero_ext)
+        draw_gpu_model(bank.models[mi], math.Mat4.from_translation(math.Vec3.new(mx, my, FLOOR_Z_CENTER + 0.14f32)), fletch.WHITE)
+    }
+}
+
+priv fn draw_opaque_scene_contents(
+    r: view DioramaRenderer,
+    mut bank: AssetBank,
+    cam: fletch.Camera3D,
+    rig: view fletch.LightRig,
+    extra: view fletch.ExtraLights3D,
+    sky: fletch.Skybox3D,
+    fog: fletch.Fog3D,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+) needs { fletch.Draw3D } {
+    fletch.begin_mode_3d(cam)
+    fletch.set_ibl_3d(sky)
+    fletch.draw_skybox_3d(sky)
+    fletch.set_light_rig_3d(rig)
+    fletch.set_extra_lights_3d(extra)
+    fletch.set_fog_3d(fog)
+
+    // Backdrop mountains, hills, clouds, viaduct arches
+    draw_prop_groups(r.terrain.backdrop_groups, bank)
+    draw_prop_groups(r.terrain.foreground_groups, bank)
+
+    // Foliage with interactive wind shader when loaded
+    let use_foliage_sh = !r.shaders.foliage_wind.is_none()
+    if use_foliage_sh {
+        let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
+        fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
+    }
+    draw_prop_groups(r.terrain.foliage_groups, bank)
+    if use_foliage_sh {
+        fletch.end_shader_mode_3d()
+    }
+
+    // Sculpted turf caps
+    let grass_tex = bank.find_texture("grass_turf_albedo")
+    let grass_nrm = bank.find_texture("grass_turf_normal")
+    fletch.set_material_3d(fletch.Material3D {
+        albedo: fletch.WHITE,
+        metallic: 0.0f32,
+        roughness: 0.82f32,
+        specular: 0.14f32,
+        emissive: fletch.BLACK,
+        emissive_strength: 0.0f32,
+    })
+    fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
+        normal_map: grass_nrm,
+        metallic_roughness_map: fletch.TextureId.NONE,
+        emissive_map: fletch.TextureId.NONE,
+        normal_scale: 0.7f32,
+        occlusion_strength: 1.0f32,
+        use_mr_ao: false,
+    })
+    fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(199u8, 245u8, 82u8), 0.28f32, 0.45f32))
+    fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
+
+    // Sculpted stratified clay cliffs
+    let earth_tex = bank.find_texture("organic_earth_albedo")
+    let clay_nrm = bank.find_texture("craft_clay_detail_normal")
+    let earth_h = bank.find_texture("organic_earth_height")
+    let use_clay_sh = !r.shaders.clay_strata.is_none()
+    if use_clay_sh {
+        let _ = fletch.set_shader_3d_texture_slot(r.shaders.clay_strata, 0u32, r.interaction_tex)
+        if !clay_nrm.is_none() {
+            let _ = fletch.set_shader_3d_texture_slot(r.shaders.clay_strata, 1u32, clay_nrm)
+        }
+        if !earth_h.is_none() {
+            let _ = fletch.set_shader_3d_texture_slot(r.shaders.clay_strata, 2u32, earth_h)
+        }
+        fletch.begin_shader_mode_3d(r.shaders.clay_strata, time_sec)
+    }
+    fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, earth_tex, fletch.WHITE)
+    if use_clay_sh {
+        fletch.end_shader_mode_3d()
+    }
+
+    draw_stage_entities(r, mut bank, mango_x_px, mango_y_px, time_sec)
+    fletch.end_mode_3d()
+}
+
+/// Renders one complete frame of the active stage (shadow cascades -> opaque HDR -> depth snapshot -> water -> post-FX).
+pub fn DioramaRenderer.render_frame(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam_x: f32,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+    wonder_mix: f32,
+) needs { fletch.Draw, fletch.Draw3D } {
+    let mx3 = mango_core.wx(mango_x_px)
+    let my3 = mango_core.wy(mango_y_px)
+    r.interaction.step_decay(1.0 / 60.0)
+    r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), 0.0, 0.0, 0.0, 1.0 / 60.0)
+    if !r.interaction_tex.is_none() {
+        let _ = fletch.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
+    }
+
+    let (extra, extra_cnt) = build_extra_lights_for_focus(r.light_mgr, cam_x.to_f64())
+    r.last_extra_light_count = extra_cnt
+
+    let cam = CameraRig3D.pose_at_x(cam_x)
+    let rig = make_light_rig(r.palette)
+    let sky = make_skybox(r.palette)
+    let fog = fletch.Fog3D.height_mist(r.palette.fog_color, 14.0f32, 72.0f32, -1.2f32, 0.35f32, 0.32f32)
+    let dst = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
+
+    // Optional 2-cascade CSM + PCSS shadow pass
+    if r.config.enable_csm {
+        let csm = fletch.CsmShadowConfig.ortho_cascades(
+            r.palette.sun_dir,
+            math.Vec3.new(cam_x, 1.4f32, 0.0f32),
+            5.2f32,
+            11.0f32,
+            14.0f32,
+            r.config.shadow_map_size,
+            0.004f32,
+            0.48f32,
+            2.8f32,
+        )
+        fletch.begin_shadow_cascade_3d(0u32, csm)
+        fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+        fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+        fletch.end_shadow_pass_3d()
+        fletch.begin_shadow_cascade_3d(1u32, csm)
+        fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+        fletch.end_shadow_pass_3d()
+    }
+
+    let casc_tex = bank.find_texture("waterfall_cascade")
+    let use_hdr = r.config.enable_hdr_postfx && !r.rt_scene.is_none()
+
+    if !use_hdr {
+        fletch.clear_background(r.palette.bg_clear)
+        draw_opaque_scene_contents(r, mut bank, cam, rig, extra, sky, fog, mango_x_px, mango_y_px, time_sec)
+        fletch.begin_mode_3d(cam)
+        fletch.begin_render_state_3d(fletch.RenderState3D.translucent())
+        if !r.shaders.water.is_none() {
+            if !casc_tex.is_none() {
+                let _ = fletch.set_shader_3d_texture_slot(r.shaders.water, 0u32, casc_tex)
+            }
+            fletch.begin_shader_mode_3d(r.shaders.water, time_sec)
+        }
+        fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
+        if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+        fletch.end_render_state_3d()
+        fletch.end_mode_3d()
+        r.frame_count = r.frame_count + 1u64
+        return
+    }
+
+    // 1. Opaque HDR scene pass
+    fletch.begin_texture_mode(r.rt_scene)
+    fletch.clear_background(r.palette.bg_clear)
+    draw_opaque_scene_contents(r, mut bank, cam, rig, extra, sky, fog, mango_x_px, mango_y_px, time_sec)
+    fletch.end_texture_mode()
+
+    // 2. Snapshot opaque depth for water soft shoreline foam
+    let depth_ok = fletch.copy_render_texture_depth(r.rt_scene, r.rt_depth_snap)
+    r.last_depth_copy_ok = depth_ok
+
+    // 3. Translucent water pass into HDR scene target (using depth snapshot)
+    fletch.begin_texture_mode(r.rt_scene)
+    fletch.begin_mode_3d(cam)
+    fletch.set_light_rig_3d(rig)
+    fletch.set_fog_3d(fog)
+    fletch.begin_render_state_3d(fletch.RenderState3D.translucent())
+    if !r.shaders.water.is_none() {
+        if depth_ok {
+            let _ = fletch.set_shader_3d_scene_depth(r.shaders.water, fletch.render_texture_depth(r.rt_depth_snap))
+        }
+        if !casc_tex.is_none() {
+            let _ = fletch.set_shader_3d_texture_slot(r.shaders.water, 0u32, casc_tex)
+        }
+        fletch.begin_shader_mode_3d(r.shaders.water, time_sec)
+    }
+    fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
+    if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+    fletch.end_render_state_3d()
+    fletch.end_mode_3d()
+    fletch.end_texture_mode()
+
+    // 4. Dual-Kawase bloom
+    if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
+        let _ = r.bloom.render(fletch.render_texture_color(r.rt_scene), 1.05f32, 0.45f32, 1.15f32)
+        fletch.begin_texture_mode(r.rt_scene)
+        r.bloom.composite(dst, 0.24f32, 1.15f32)
+        fletch.end_texture_mode()
+    }
+
+    // 5. Depth-aware 2D crepuscular god-rays -> rt_post_a
+    let post_tex = fletch.render_texture_color(r.rt_scene)
+    if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() {
+        let _ = fletch.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
+        fletch.begin_texture_mode(r.rt_post_a)
+        fletch.clear_background(fletch.BLACK)
+        fletch.draw_shader_texture_depth(
+            r.shaders.god_rays_2d,
+            post_tex,
+            fletch.render_texture_depth(r.rt_scene),
+            dst,
+            time_sec,
+            0.0f32,
+        )
+        fletch.end_texture_mode()
+        post_tex = fletch.render_texture_color(r.rt_post_a)
+    }
+
+    // 6. Depth-aware tilt-shift DoF -> rt_post_b
+    if r.config.enable_dof && !r.rt_post_b.is_none() {
+        fletch.begin_texture_mode(r.rt_post_b)
+        fletch.clear_background(fletch.BLACK)
+        fletch.draw_postfx_depth(
+            fletch.PostFxPass.tilt_shift_dof(0.92f32, 0.14f32, 3.6f32, 0.30f32),
+            post_tex,
+            fletch.render_texture_depth(r.rt_scene),
+            dst,
+            time_sec,
+        )
+        fletch.end_texture_mode()
+        post_tex = fletch.render_texture_color(r.rt_post_b)
+    }
+
+    // 7. AgX tonemapping -> rt_post_a
+    if !r.rt_post_a.is_none() {
+        fletch.begin_texture_mode(r.rt_post_a)
+        fletch.clear_background(fletch.BLACK)
+        fletch.draw_postfx(
+            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.06f32),
+            post_tex,
+            dst,
+            time_sec,
+        )
+        fletch.end_texture_mode()
+        post_tex = fletch.render_texture_color(r.rt_post_a)
+    }
+
+    // 8. Final CAS micro-contrast sharpen to default framebuffer
+    fletch.clear_background(fletch.BLACK)
+    if r.config.enable_cas {
+        fletch.draw_postfx(fletch.PostFxPass.cas_sharpen(0.24f32), post_tex, dst, time_sec)
+    } else {
+        fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, dst, time_sec)
+    }
+    r.frame_count = r.frame_count + 1u64
+}
+
+pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch.Draw, fletch.Draw3D } {
+    r.bloom.unload()
+    r.shaders.unload()
+    r.terrain.unload()
+    if !r.interaction_tex.is_none() {
+        let _ = fletch.unload_texture(r.interaction_tex)
+        r.interaction_tex = fletch.TextureId.NONE
+    }
+    if !r.rt_scene.is_none() {
+        let _ = fletch.unload_render_texture(r.rt_scene)
+        r.rt_scene = fletch.RenderTextureId.NONE
+    }
+    if !r.rt_depth_snap.is_none() {
+        let _ = fletch.unload_render_texture(r.rt_depth_snap)
+        r.rt_depth_snap = fletch.RenderTextureId.NONE
+    }
+    if !r.rt_post_a.is_none() {
+        let _ = fletch.unload_render_texture(r.rt_post_a)
+        r.rt_post_a = fletch.RenderTextureId.NONE
+    }
+    if !r.rt_post_b.is_none() {
+        let _ = fletch.unload_render_texture(r.rt_post_b)
+        r.rt_post_b = fletch.RenderTextureId.NONE
+    }
+}
