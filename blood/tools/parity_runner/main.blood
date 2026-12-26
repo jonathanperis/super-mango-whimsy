@@ -45,13 +45,27 @@ pub fn verify_all_fixture_headers() -> u64 needs { std.sys.Fs } fails { std.sys.
     valid_count
 }
 
-pub fn main() needs { std.sys.Fs, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let n = verify_all_fixture_headers()?
+        if n != 5u64 {
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: expected 5 non-empty JSON fixtures, got ${n}")
+            return 1u8
+        }
         out_line("[parity_runner] M0 fixtures parsed=${n}/5 engine=${mango_core.ENGINE_VERSION}")
+        0u8
     } catch {
-        std.sys.IoError { .. } => { out_line("[parity_runner] FAIL: IoError") }
-        std.Malformed { .. } => { out_line("[parity_runner] FAIL: Malformed") }
-        std.json.Bad { .. } => { out_line("[parity_runner] FAIL: json.Bad") }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: IoError")
+            1u8
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: Malformed")
+            1u8
+        }
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("[parity_runner] FAIL: json.Bad")
+            1u8
+        }
     }
 }
