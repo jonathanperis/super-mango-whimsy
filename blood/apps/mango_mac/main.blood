@@ -264,6 +264,12 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     let shaders_loaded = renderer.shaders.loaded_count
     let frame_failed = fletch_mac.Offscreen.last_frame_failed()
 
+    // Warm-up 3 frames so one-time Metal PSO/resource init never skews p95
+    for wi in 0..3u32 {
+        renderer.render_frame(mut bank, 4.35f32 + wi.to_f32() * 0.25f32, 64.0 + wi.to_f64() * 8.0, 220.0, 0.2f32 + wi.to_f32() / 60.0f32, 0.0f32)
+        fletch_mac.Offscreen.present()
+    }
+
     // 60-frame sweep benchmark (separate render-only vs present timings)
     let frame_samples: Vec<f64> = []
     let render_ns_sum: u64 = 0u64
@@ -284,8 +290,10 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     }
     let tb1 = fletch_mac.MacSys.now_ns()
     sort_f64_asc(mut frame_samples)
+    let min_ms = frame_samples[0u64]
     let p50_ms = frame_samples[30u64]
     let p95_ms = frame_samples[57u64]
+    let max_ms = frame_samples[59u64]
     let bench_ms = (tb1 - tb0).to_f64() / 1000000.0
     let avg_ms = bench_ms / 60.0
     let render_avg_ms = (render_ns_sum.to_f64() / 60.0) / 1000000.0
@@ -343,7 +351,7 @@ priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.
     renderer.unload()
     bank.unload()
 
-    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} fps=${fps} skin_ms=${skin_ms} no_dof_ms=${no_dof_ms} no_dof_csm_ms=${no_dof_csm_ms} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
+    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${min_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} max_ms=${max_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} skin_ms=${skin_ms} no_dof_ms=${no_dof_ms} no_dof_csm_ms=${no_dof_csm_ms} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
 }
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {

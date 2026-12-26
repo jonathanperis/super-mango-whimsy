@@ -526,7 +526,7 @@ pub fn build_stage_terrain_gpu(
         let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
         let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
         let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
-        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), fletch.Rgba.rgb(218u8, 245u8, 204u8))
+        add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), fletch.Rgba.rgb(168u8, 206u8, 162u8))
 
         let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
         for ci in 0..2i32 {
@@ -568,7 +568,7 @@ pub fn build_stage_terrain_gpu(
     }
 
     // 5. Foreground flora, fences, pebbles, and spawn signpost (matching worldBuilder.ts:4952,4961)
-    add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(54.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+    add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
     add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
     add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
     add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
