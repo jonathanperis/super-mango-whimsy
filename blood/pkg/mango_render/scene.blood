@@ -519,7 +519,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fletch.RenderTextureId.NONE
     }
     let bloom = if config.enable_hdr_postfx && config.enable_bloom {
-        fletch.DualKawaseBloomChain.create(config.width, config.height, 4u32)
+        fletch.DualKawaseBloomChain.create(config.width, config.height, 3u32)
     } else {
         fletch.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
@@ -699,9 +699,9 @@ priv fn draw_stage_entities(
             post_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y, FLOOR_Z_CENTER - 0.34f32)), fletch.WHITE))
             if bank.find_model_idx("waterwheel") is .Some(wwid) {
                 let wx_wheel = mango_core.wx((br.x_px + 42.0f32).to_f64()).to_f32()
-                let wy_wheel = mango_core.wy((br.y_px + 28.0f32).to_f64()).to_f32()
+                let wy_wheel = mango_core.wy((br.y_px + 58.0f32).to_f64()).to_f32()
                 let wrot = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 1.15f32)
-                draw_gpu_model(bank.models[wwid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -0.58f32)), fletch.WHITE)
+                draw_gpu_model(bank.models[wwid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -0.92f32)), fletch.WHITE)
             }
         }
         draw_gpu_model_instanced(bank.models[bpid], insts)
@@ -919,7 +919,7 @@ pub fn DioramaRenderer.render_frame(
     let clear_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.bg_clear) } else { r.palette.bg_clear }
     let dst = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
 
-    // Optional 2-cascade CSM + PCSS shadow pass (Cascade 0 includes foreground props, foliage, and entities)
+    // Optional 2-cascade CSM + PCSS shadow pass (lightweight casters only — avoid tree/grass shadow bloat)
     if r.config.enable_csm {
         let csm = fletch.CsmShadowConfig.ortho_cascades(
             r.palette.sun_dir,
@@ -929,19 +929,20 @@ pub fn DioramaRenderer.render_frame(
             14.0f32,
             r.config.shadow_map_size,
             0.0025f32,
-            0.55f32,
-            2.0f32,
+            0.52f32,
+            1.6f32,
         )
         fletch.begin_shadow_cascade_3d(0u32, csm)
         fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
-        draw_prop_groups(r.terrain.foreground_groups, bank)
-        draw_prop_groups(r.terrain.foliage_groups, bank)
-        draw_stage_entities(r, bank, mango_x_px, mango_y_px, time_sec)
+        let mx_sh = mango_core.wx(mango_x_px).to_f32()
+        let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32()
+        if bank.find_skinned_idx("mango") is .Some(mi) {
+            draw_skinned_asset(bank.skinned[mi], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), math.Quat.from_axis_angle(math.Vec3.Y, -0.86f32), math.Vec3.new(mx_sh, my_sh, FLOOR_Z_CENTER + 0.14f32)), fletch.WHITE, fletch.Material3DExt.default())
+        }
         fletch.end_shadow_pass_3d()
         fletch.begin_shadow_cascade_3d(1u32, csm)
         fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
-        fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         fletch.end_shadow_pass_3d()
     }
 
@@ -997,19 +998,22 @@ pub fn DioramaRenderer.render_frame(
     fletch.end_mode_3d()
     fletch.end_texture_mode()
 
-    // 4. Dual-Kawase bloom (tight HDR threshold so only bright glints bloom)
-    if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
-        let _ = r.bloom.render(fletch.render_texture_color(r.rt_scene), 1.65f32, 0.35f32, 1.0f32)
-        fletch.begin_texture_mode(r.rt_scene)
-        r.bloom.composite(dst, 0.10f32, 1.0f32)
+    // 4. Dual-Kawase bloom composited directly into non-MSAA rt_post_a (avoids a 3rd 4x MSAA resolve pass)
+    let post_tex = fletch.render_texture_color(r.rt_scene)
+    if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() {
+        let _ = r.bloom.render(post_tex, 1.85f32, 0.35f32, 1.0f32)
+        fletch.begin_texture_mode(r.rt_post_a)
+        fletch.clear_background(fletch.BLACK)
+        fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, dst, time_sec)
+        r.bloom.composite(dst, 0.08f32, 1.0f32)
         fletch.end_texture_mode()
+        post_tex = fletch.render_texture_color(r.rt_post_a)
     }
 
-    // 5. Depth-aware 2D crepuscular god-rays -> rt_post_a
-    let post_tex = fletch.render_texture_color(r.rt_scene)
-    if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() {
+    // 5. Depth-aware 2D crepuscular god-rays -> rt_post_b
+    if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_b.is_none() {
         let _ = fletch.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
-        fletch.begin_texture_mode(r.rt_post_a)
+        fletch.begin_texture_mode(r.rt_post_b)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_shader_texture_depth(
             r.shaders.god_rays_2d,
@@ -1020,12 +1024,12 @@ pub fn DioramaRenderer.render_frame(
             0.0f32,
         )
         fletch.end_texture_mode()
-        post_tex = fletch.render_texture_color(r.rt_post_a)
+        post_tex = fletch.render_texture_color(r.rt_post_b)
     }
 
-    // 6. Depth-aware tilt-shift DoF -> rt_post_b
-    if r.config.enable_dof && !r.rt_post_b.is_none() {
-        fletch.begin_texture_mode(r.rt_post_b)
+    // 6. Depth-aware tilt-shift DoF -> rt_post_a
+    if r.config.enable_dof && !r.rt_post_a.is_none() {
+        fletch.begin_texture_mode(r.rt_post_a)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx_depth(
             fletch.PostFxPass.tilt_shift_dof(0.92f32, 0.14f32, 3.6f32, 0.30f32),
@@ -1035,21 +1039,21 @@ pub fn DioramaRenderer.render_frame(
             time_sec,
         )
         fletch.end_texture_mode()
-        post_tex = fletch.render_texture_color(r.rt_post_b)
+        post_tex = fletch.render_texture_color(r.rt_post_a)
     }
 
-    // 7. AgX tonemapping -> rt_post_a
-    if !r.rt_post_a.is_none() {
-        fletch.begin_texture_mode(r.rt_post_a)
+    // 7. AgX tonemapping -> rt_post_b (gamma=1.0 because agx_poly already outputs display sRGB!)
+    if !r.rt_post_b.is_none() {
+        fletch.begin_texture_mode(r.rt_post_b)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.08f32),
+            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 1.0f32, 1.24f32),
             post_tex,
             dst,
             time_sec,
         )
         fletch.end_texture_mode()
-        post_tex = fletch.render_texture_color(r.rt_post_a)
+        post_tex = fletch.render_texture_color(r.rt_post_b)
     }
 
     // 8. Final CAS micro-contrast sharpen to default framebuffer
