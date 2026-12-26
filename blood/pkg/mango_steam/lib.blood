@@ -1,0 +1,35 @@
+namespace mango_steam
+
+/// Thin C23 flat-API boundary over `steam_api_flat.h` (offline mock in M0).
+pub extern service MangoSteamSys {
+    fn init(app_id: u32, allow_offline: i32) -> i32 = "mango_steam_init"
+    fn shutdown() = "mango_steam_shutdown"
+    fn is_initialized() -> i32 = "mango_steam_is_initialized"
+    fn is_online() -> i32 = "mango_steam_is_online"
+    fn run_frame() -> u32 = "mango_steam_run_frame"
+    fn get_app_id() -> u32 = "mango_steam_get_app_id"
+}
+
+pub fn init_offline(app_id: u32) -> bool needs { MangoSteamSys } {
+    MangoSteamSys.init(app_id, 1) != 0
+}
+
+pub fn shutdown() needs { MangoSteamSys } {
+    MangoSteamSys.shutdown()
+}
+
+pub fn is_initialized() -> bool needs { MangoSteamSys } {
+    MangoSteamSys.is_initialized() != 0
+}
+
+pub fn is_online() -> bool needs { MangoSteamSys } {
+    MangoSteamSys.is_online() != 0
+}
+
+pub fn run_frame() -> u32 needs { MangoSteamSys } {
+    MangoSteamSys.run_frame()
+}
+
+pub fn app_id() -> u32 needs { MangoSteamSys } {
+    MangoSteamSys.get_app_id()
+}

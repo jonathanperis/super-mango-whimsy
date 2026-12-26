@@ -1,0 +1,17 @@
+Package {
+    name: "mango_mac"
+    version: "0.1.0"
+    entry: "mango_mac.main"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "b8516ecc3b99c11a7b985b51d94432348587e128", path: "pkg/fletch" } },
+        Dep { name: "fletch_mac", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "b8516ecc3b99c11a7b985b51d94432348587e128", path: "pkg/fletch_mac" }, allow_ffi: true },
+        Dep { name: "mango_core" },
+        Dep { name: "mango_render" },
+        Dep { name: "mango_studio" },
+        Dep { name: "mango_steam", allow_ffi: true },
+        Dep { name: "math", source: .Blood },
+        Dep { name: "image", source: .Blood },
+    ]
+}

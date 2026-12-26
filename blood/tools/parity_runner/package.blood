@@ -1,0 +1,12 @@
+Package {
+    name: "parity_runner"
+    version: "0.1.0"
+    entry: "parity_runner.main"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "b8516ecc3b99c11a7b985b51d94432348587e128", path: "pkg/fletch" } },
+        Dep { name: "mango_core" },
+        Dep { name: "mango_render" },
+    ]
+}

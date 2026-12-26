@@ -1,0 +1,27 @@
+namespace mango_mac
+
+priv fn out_line(msg: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(msg)?
+        std.sys.Stdio.write_out("\n")?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("[mango_mac] stdout write failed")
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
+    let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
+    let px = mango_render.render_clear_preview(vp, bg)
+    let editing = mango_studio.StudioMode.Edit.is_editing()
+    let steam_ok = false
+    let app_id: u32 = 0u32
+    provide { mango_steam.MangoSteamSys } {
+        steam_ok = mango_steam.init_offline(480u32)
+        app_id = mango_steam.app_id()
+        mango_steam.shutdown()
+    }
+    out_line("[mango_mac] M0 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
+}

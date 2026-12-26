@@ -1,0 +1,23 @@
+Package {
+    name: "mango_steam"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "mango_core" },
+        Dep { name: "abi", source: .Blood },
+    ]
+    ffi: Ffi {
+        symbols: ["mango_steam_*"]
+        linux: Link {
+            c_sources: ["c/mango_steam.c"]
+            include_dirs: ["c"]
+            c_flags: ["-std=c23", "-Wall", "-Wextra", "-Werror"]
+        }
+        macos: Link {
+            c_sources: ["c/mango_steam.c"]
+            include_dirs: ["c"]
+            c_flags: ["-std=c23", "-Wall", "-Wextra", "-Werror"]
+        }
+    }
+}

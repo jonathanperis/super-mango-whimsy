@@ -1,0 +1,18 @@
+namespace mango_render
+
+@derive(Copy, Eq)
+pub struct RenderViewport {
+    pub width: u32
+    pub height: u32
+    pub msaa_samples: u32
+}
+
+/// Renders a solid clear preview via `Headless.Software` and samples the center pixel.
+pub fn render_clear_preview(vp: RenderViewport, bg: fletch.Rgba) -> fletch.Rgba {
+    let w = if vp.width > 0u32 { vp.width } else { 1u32 }
+    let h = if vp.height > 0u32 { vp.height } else { 1u32 }
+    provide { fletch.Headless.Software(w, h) } {
+        fletch.clear_background(bg)
+        fletch.Headless.get_pixel(w / 2u32, h / 2u32)
+    }
+}

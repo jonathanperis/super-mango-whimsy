@@ -1,0 +1,8 @@
+namespace mango_render
+
+test "M0 mango_render clear preview matches background RGBA" {
+    let vp = RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
+    let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
+    let got = render_clear_preview(vp, bg)
+    assert got == bg
+}

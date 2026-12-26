@@ -1,0 +1,14 @@
+namespace mango_steam
+
+test "M0 mango_steam offline mock lifecycle" {
+    provide { MangoSteamSys } {
+        assert init_offline(480u32)
+        assert is_initialized()
+        assert !is_online()
+        assert app_id() == 480u32
+        assert run_frame() == 0u32
+        shutdown()
+        assert !is_initialized()
+        assert app_id() == 0u32
+    }
+}

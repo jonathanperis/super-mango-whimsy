@@ -1,0 +1,7 @@
+namespace mango_studio
+
+test "M0 mango_studio StudioMode transitions" {
+    assert StudioMode.Edit.is_editing()
+    assert !StudioMode.Playtest.is_editing()
+    assert !StudioMode.Share.is_editing()
+}
