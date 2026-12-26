@@ -1,0 +1,66 @@
+namespace round4_probe
+
+test "R4-P1 real SMW codecs: 36/36 smw1z BTYPE=10 + 5-stage smwp1z + SHA-256 vectors" {
+    provide { std.sys.SystemFs } {
+        let r = probe_smw_codecs()?
+        assert r.stages_decoded == 36u64
+        assert r.stages_roundtripped == 36u64
+        assert r.pack_decoded_ok
+        assert r.pack_roundtripped_ok
+        assert r.sha256_matches == r.sha256_total
+        assert r.sha256_total >= 3u64
+    }
+}
+
+test "R4-P2 real meshopt GLBs: 48/48 parsed, finite geometry, animated skins sampled" {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
+        let r = probe_meshopt_glbs_and_skinning(true)?
+        assert r.files_parsed == 48u64
+        assert r.total_verts > 50000u64
+        assert r.total_indices > 200000u64
+        assert r.non_finite_verts == 0u64
+        assert r.clearcoat_parts > 0u64
+        assert r.animated_files > 0u64
+        assert r.skinned_models >= 7u64
+        assert r.skin_non_finite == 0u64
+    }
+}
+
+test "R4-P3 real 2K BC7+Zstd KTX2: 72/72 parsed, zero Basis UASTC, decode + upload OK" {
+    provide { std.sys.SystemFs } {
+        let r = probe_bc7_zstd_ktx2()?
+        assert r.files_parsed == 72u64
+        assert r.bc7_unorm_count == 50u64
+        assert r.bc7_srgb_count == 22u64
+        assert r.other_format_count == 0u64
+        assert r.decoded_samples_ok == 3u64
+        assert r.uploaded_ok == 3u64
+    }
+}
+
+test "R4-P4 real 50 MP3 stems + World 1 3-stem BGM mix + Wonder 1.12x glide" {
+    provide { std.sys.SystemFs } {
+        let r = probe_mp3_50_stems_and_3stem_bgm()?
+        assert r.files_decoded == 50u64
+        assert r.non_finite_samples == 0u64
+        assert r.w1_three_stem_pcm_bytes > 0u64
+        assert r.mix_1x_nonzero
+        assert r.mix_wonder_nonzero
+        assert r.mix_non_finite == 0u64
+    }
+}
+
+test "R4-P5 real SMW Shader3D shaders compile across all 5 GPU targets + CPU eval" {
+    let r = probe_smw_shader3d_5_targets()?
+    assert r.shaders_compiled == 4u64
+    assert r.targets_emitted == 20u64
+    assert r.cpu_evals_finite == 4u64
+    assert r.total_emitted_bytes > 10000u64
+}
+
+test "R4-P6 Studio dual-viewport HDR RT + depth copy + UI resize churn" {
+    let r = probe_studio_dual_viewport_resize_churn()
+    assert r.resizes_completed == 4u64
+    assert r.depth_copies_ok == 4u64
+    assert r.rts_unloaded_ok == 8u64
+}

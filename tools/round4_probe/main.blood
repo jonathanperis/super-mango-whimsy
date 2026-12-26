@@ -1,0 +1,983 @@
+namespace round4_probe
+
+// ---------------------------------------------------------------------------
+// SMW Real-Asset Production Shaders (WGSL for fletch.parse_shader_3d_wgsl)
+// ---------------------------------------------------------------------------
+
+const SMW_CLAY_STRATA_WGSL: str = "struct Params {
+  humus_color: vec4f,
+  clay_color: vec4f,
+  loam_color: vec4f,
+  umber_color: vec4f,
+  strata_scale: f32,
+  pom_depth: f32,
+  sss_strength: f32,
+  roughness: f32,
+};
+
+fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  let n = normalize(normal);
+  let interact = sample_aux(0, uv);
+  let detail_n = sample_aux(1, uv * 4.0);
+  let h_sample = sample_aux(2, uv * 2.0);
+  let h_off = (h_sample.x - 0.5) * params.pom_depth;
+  let y_band = fract((wpos.y + h_off) * params.strata_scale);
+  let c01 = mix(params.humus_color.xyz, params.clay_color.xyz, smoothstep(0.18, 0.34, y_band));
+  let c23 = mix(params.loam_color.xyz, params.umber_color.xyz, smoothstep(0.62, 0.80, y_band));
+  let base = mix(c01, c23, smoothstep(0.42, 0.58, y_band)) * (0.92 + 0.08 * interact.z);
+  let perturbed = normalize(n + (detail_n.xyz * 2.0 - vec3f(1.0)) * 0.14);
+  let l = normalize(u3d.light_dir.xyz);
+  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let wrap = clamp((dot(perturbed, l) + 0.35) / 1.35, 0.0, 1.0);
+  let sh = sample_shadow(wpos);
+  let rim = pow(1.0 - max(dot(perturbed, v), 0.0), 3.0) * params.sss_strength;
+  let extra = eval_extra_lights_pbr(wpos, perturbed, base, 0.04, params.roughness);
+  let lit = base * (u3d.light_color.w + u3d.light_color.xyz * wrap * sh) + extra + vec3f(rim * 0.32);
+  return vec4f(apply_fog(lit, wpos), color.w);
+}
+"
+
+const SMW_WATER_WGSL: str = "struct Params {
+  deep_color: vec4f,
+  shallow_color: vec4f,
+  wave_amp: f32,
+  wave_freq: f32,
+  wave_speed: f32,
+  foam_strength: f32,
+};
+
+fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
+  let t = u3d.camera_pos.w * params.wave_speed;
+  let w1 = sin(pos.x * params.wave_freq + t);
+  let w2 = cos(pos.z * params.wave_freq * 0.8 - t * 1.15);
+  let h = (w1 * 0.6 + w2 * 0.4) * params.wave_amp;
+  return vec3f(pos.x, pos.y + h, pos.z);
+}
+
+fn displace_normal(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
+  let t = u3d.camera_pos.w * params.wave_speed;
+  let dx = cos(pos.x * params.wave_freq + t) * params.wave_freq * params.wave_amp * 0.6;
+  let dz = -sin(pos.z * params.wave_freq * 0.8 - t * 1.15) * params.wave_freq * 0.8 * params.wave_amp * 0.4;
+  return normalize(vec3f(-dx, 1.0, -dz));
+}
+
+fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  let n = normalize(normal);
+  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let l = normalize(u3d.light_dir.xyz);
+  let suv = screen_uv();
+  let scene_d = sample_scene_depth(suv);
+  let fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+  let t = u3d.camera_pos.w * params.wave_speed;
+  let ripple = 0.5 + 0.5 * sin(wpos.x * params.wave_freq * 2.1 + wpos.z * params.wave_freq * 1.7 + t * 1.8);
+  let edge_foam = smoothstep(0.0, 0.06, 1.0 - clamp(scene_d, 0.0, 1.0));
+  let base = mix(params.deep_color.xyz, params.shallow_color.xyz, clamp(fresnel * 0.85 + ripple * 0.18, 0.0, 1.0));
+  let sh = sample_shadow(wpos);
+  let h = normalize(l + v);
+  let spec = pow(max(dot(n, h), 0.0), 48.0) * (0.45 + fresnel * 0.9);
+  let foam = clamp(smoothstep(0.68, 0.96, ripple) * params.foam_strength + edge_foam * 0.25, 0.0, 1.0);
+  let lit = base * (u3d.light_color.w + max(dot(n, l), 0.0) * sh * 0.85) + u3d.light_color.xyz * spec * sh + vec3f(foam);
+  return vec4f(apply_fog(lit, wpos), 0.92);
+}
+"
+
+const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
+  tip_color: vec4f,
+  base_color: vec4f,
+  sway_amp: f32,
+  sway_speed: f32,
+  sway_freq: f32,
+  sss_boost: f32,
+};
+
+fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
+  let weight = clamp(pos.y * 0.5 + uv.y * 0.5, 0.0, 1.0);
+  let interact = sample_aux(0, uv);
+  let bend = (interact.x - 0.5) * 0.65;
+  let phase = u3d.camera_pos.w * params.sway_speed + pos.x * params.sway_freq + pos.z * params.sway_freq * 0.7;
+  let sx = (sin(phase) * params.sway_amp + bend) * weight;
+  let sz = cos(phase * 0.83) * params.sway_amp * 0.55 * weight;
+  return vec3f(pos.x + sx, pos.y, pos.z + sz);
+}
+
+fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  let n = normalize(normal);
+  let l = normalize(u3d.light_dir.xyz);
+  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let tex = sample_albedo(uv);
+  let tint = mix(params.base_color.xyz, params.tip_color.xyz, clamp(uv.y, 0.0, 1.0));
+  let alb = tint * tex.xyz;
+  let sh = sample_shadow(wpos);
+  let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0);
+  let back = pow(max(dot(v, -l), 0.0), 2.0) * params.sss_boost;
+  let lit = alb * (u3d.light_color.w + u3d.light_color.xyz * (wrap * sh + back));
+  return vec4f(apply_fog(lit, wpos), tex.w * color.w);
+}
+"
+
+const SMW_VOLUMETRIC_RAYS_WGSL: str = "struct Params {
+  shaft_color: vec4f,
+  strength: f32,
+  wonder_mix: f32,
+  time_sec: f32,
+  falloff: f32,
+};
+
+fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  let suv = screen_uv();
+  let raw_d = sample_scene_depth(suv);
+  let day_gate = params.strength * (1.0 - smoothstep(0.0, 0.85, params.wonder_mix));
+  let jitter = fract(52.9829189 * fract(dot(suv * 1280.0, vec2f(0.06711056, 0.00583715))));
+  let step_t0 = 0.20 + jitter * 0.15;
+  let p0 = mix(u3d.camera_pos.xyz, wpos, step_t0);
+  let p1 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.25);
+  let p2 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.50);
+  let p3 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.75);
+  let v0 = sample_shadow(p0) * exp(-max(p0.y - 0.55, 0.0) * params.falloff);
+  let v1 = sample_shadow(p1) * exp(-max(p1.y - 0.55, 0.0) * params.falloff);
+  let v2 = sample_shadow(p2) * exp(-max(p2.y - 0.55, 0.0) * params.falloff);
+  let v3 = sample_shadow(p3) * exp(-max(p3.y - 0.55, 0.0) * params.falloff);
+  let vis = (v0 + v1 + v2 + v3) * 0.25;
+  let depth_gate = clamp(raw_d, 0.1, 1.0);
+  let upper = smoothstep(0.16, 0.72, suv.y);
+  let shaft = clamp(vis * upper * depth_gate * day_gate * 1.45, 0.0, 0.26);
+  return vec4f(params.shaft_color.xyz * shaft, 1.0);
+}
+"
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+priv fn out_line(msg: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(msg)?
+        std.sys.Stdio.write_out("\n")?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("[round4_probe] stdout write failed")
+        }
+    }
+}
+
+priv fn has_suffix(s: str, suf: str) -> bool {
+    let sb: [u8] = s
+    let pb: [u8] = suf
+    if sb.len() < pb.len() { return false }
+    let off = sb.len() - pb.len()
+    for i in 0..pb.len() {
+        if sb[off + i] != pb[i] { return false }
+    }
+    true
+}
+
+priv fn is_finite_v3(v: math.Vec3) -> bool {
+    std.f32.is_finite(v.x) && std.f32.is_finite(v.y) && std.f32.is_finite(v.z)
+}
+
+priv fn is_finite_f32(x: f32) -> bool {
+    std.f32.is_finite(x)
+}
+
+priv fn collect_files_with_suffix(dir: str, suf: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(dir)?
+    let out: Vec<str> = []
+    for i in 0..entries.len() {
+        let name = entries[i].name
+        if has_suffix(name, suf) {
+            out.push("${dir}/${name}")
+        }
+    }
+    out
+}
+
+priv fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Probe 1 — Codecs: 36/36 real smw1z. + 5-stage smwp1z. + SHA-256 vectors
+// ---------------------------------------------------------------------------
+
+priv fn model_err_name(e: fletch.ModelError) -> str {
+    match e {
+        .InvalidObj => "InvalidObj",
+        .InvalidGlb => "InvalidGlb",
+        .InvalidJson => "InvalidJson",
+        .UnsupportedFormat => "UnsupportedFormat",
+        .OutOfBounds => "OutOfBounds",
+        .ImageDecodeFailed => "ImageDecodeFailed",
+    }
+}
+
+@derive(Copy)
+pub struct CodecProbeReport {
+    pub stages_decoded: u64
+    pub stages_roundtripped: u64
+    pub pack_decoded_ok: bool
+    pub pack_roundtripped_ok: bool
+    pub sha256_matches: u64
+    pub sha256_total: u64
+}
+
+pub fn probe_smw_codecs() -> CodecProbeReport needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, fletch.CodecError } {
+    let stages_text = std.sys.Fs.read_text("../../tests/fixtures/blood-parity/stages_35.json")?
+    let stages_bytes: [u8] = stages_text
+    let root = std.json.Cursor.new(stages_bytes)
+    let stages_arr = root.field("stages")?
+
+    let stages_decoded: u64 = 0u64
+    let stages_roundtripped: u64 = 0u64
+    let done_stages = false
+    while !done_stages {
+        match stages_arr.next_elem()? {
+            .Some(entry) => {
+                let code = entry.field("smw1z")?.as_str()?
+                let expected_id = entry.field("id")?.as_str()?
+                let raw_json = fletch.decode_share_code(code, "smw1z.", 262144u64)?
+                let parsed = std.json.Cursor.new(raw_json)
+                let decoded_id = parsed.field("id")?.as_str()?
+                if decoded_id != expected_id {
+                    fail fletch.CodecError.ChecksumMismatch
+                }
+                stages_decoded = stages_decoded + 1u64
+                let reencoded = fletch.encode_share_code("smw1z.", raw_json)
+                let redecoded = fletch.decode_share_code(reencoded, "smw1z.", 262144u64)?
+                if !bytes_equal(raw_json, redecoded) {
+                    fail fletch.CodecError.ChecksumMismatch
+                }
+                stages_roundtripped = stages_roundtripped + 1u64
+            }
+            .None => {
+                done_stages = true
+            }
+        }
+    }
+
+    let pack_obj = root.field("samplePack")?
+    let pack_code = pack_obj.field("smwp1z")?.as_str()?
+    let pack_raw = fletch.decode_share_code(pack_code, "smwp1z.", 524288u64)?
+    let pack_parsed = std.json.Cursor.new(pack_raw)
+    let pack_stages = pack_parsed.field("stages")?
+    let pack_count: u64 = 0u64
+    let done_pack = false
+    while !done_pack {
+        match pack_stages.next_elem()? {
+            .Some(_s) => {
+                pack_count = pack_count + 1u64
+            }
+            .None => {
+                done_pack = true
+            }
+        }
+    }
+    let pack_decoded_ok = pack_count == 5u64
+    let pack_re = fletch.encode_share_code("smwp1z.", pack_raw)
+    let pack_re_raw = fletch.decode_share_code(pack_re, "smwp1z.", 524288u64)?
+    let pack_roundtripped_ok = bytes_equal(pack_raw, pack_re_raw)
+
+    let creator_text = std.sys.Fs.read_text("../../tests/fixtures/blood-parity/creator_qr_pacing_parity.json")?
+    let creator_bytes: [u8] = creator_text
+    let croot = std.json.Cursor.new(creator_bytes)
+    let sha_arr = croot.field("creatorAuth")?.field("sha256Vectors")?
+    let sha256_total: u64 = 0u64
+    let sha256_matches: u64 = 0u64
+    let done_sha = false
+    while !done_sha {
+        match sha_arr.next_elem()? {
+            .Some(v) => {
+                let inp = v.field("input")?.as_str()?
+                let exp_hex = v.field("digestHex")?.as_str()?
+                let inp_b: [u8] = inp
+                let got_hex = fletch.sha256_hex(inp_b)
+                sha256_total = sha256_total + 1u64
+                if got_hex == exp_hex {
+                    sha256_matches = sha256_matches + 1u64
+                }
+            }
+            .None => {
+                done_sha = true
+            }
+        }
+    }
+
+    CodecProbeReport {
+        stages_decoded,
+        stages_roundtripped,
+        pack_decoded_ok,
+        pack_roundtripped_ok,
+        sha256_matches,
+        sha256_total,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 2 — 48/48 EXT_meshopt_compression GLBs + Animated Skinning
+// ---------------------------------------------------------------------------
+
+pub struct GlbProbeReport {
+    pub files_parsed: u64
+    pub total_parts: u64
+    pub total_verts: u64
+    pub total_indices: u64
+    pub non_finite_verts: u64
+    pub clearcoat_parts: u64
+    pub emissive_parts: u64
+    pub animated_files: u64
+    pub skinned_models: u64
+    pub skin_non_finite: u64
+    pub total_clips: u64
+}
+
+pub fn probe_meshopt_glbs_and_skinning(log_failures: bool) -> GlbProbeReport needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let char_files = collect_files_with_suffix("../../desktop/assets-blood/models/characters", ".glb")?
+    let world_files = collect_files_with_suffix("../../desktop/assets-blood/models/world", ".glb")?
+
+    let all_files: Vec<str> = []
+    for i in 0..char_files.len() { all_files.push(char_files[i].clone()) }
+    for i in 0..world_files.len() { all_files.push(world_files[i].clone()) }
+
+    let files_parsed: u64 = 0u64
+    let total_parts: u64 = 0u64
+    let total_verts: u64 = 0u64
+    let total_indices: u64 = 0u64
+    let non_finite_verts: u64 = 0u64
+    let clearcoat_parts: u64 = 0u64
+    let emissive_parts: u64 = 0u64
+
+    for fi in 0..all_files.len() {
+        let path_s = all_files[fi].clone()
+        let raw = std.sys.Fs.read(path_s)?
+        let parsed_opt: Option<fletch.ParsedGlb> = try {
+            .Some(fletch.parse_glb_bytes(raw)?)
+        } catch {
+            err => {
+                if log_failures {
+                    out_line("  [P2 parse_glb_bytes FAIL] ${path_s}: ${model_err_name(err)}")
+                }
+                .None
+            }
+        }
+        match parsed_opt {
+            .Some(parsed) => {
+                files_parsed = files_parsed + 1u64
+                for pi in 0..parsed.parts.len() {
+                    let p: view fletch.ParsedGlbPart = parsed.parts[pi]
+                    total_parts = total_parts + 1u64
+                    let vn = p.mesh.vertices.len()
+                    total_verts = total_verts + vn
+                    total_indices = total_indices + p.mesh.indices.len()
+                    if p.material_ext.clearcoat > 0.0f32 {
+                        clearcoat_parts = clearcoat_parts + 1u64
+                    }
+                    if p.material.emissive_strength > 0.0f32 {
+                        emissive_parts = emissive_parts + 1u64
+                    }
+                    for vi in 0..vn {
+                        let v = p.mesh.vertices[vi]
+                        if !is_finite_v3(v.pos) || !is_finite_v3(v.normal) {
+                            non_finite_verts = non_finite_verts + 1u64
+                        }
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+
+    let animated_files: u64 = 0u64
+    let skinned_models: u64 = 0u64
+    let skin_non_finite: u64 = 0u64
+    let total_clips: u64 = 0u64
+
+    for ci in 0..char_files.len() {
+        let cpath = char_files[ci].clone()
+        let raw = std.sys.Fs.read(cpath)?
+        let anim_opt: Option<fletch.ParsedAnimatedGlb> = try {
+            .Some(fletch.parse_glb_animated_bytes(raw)?)
+        } catch {
+            err => {
+                if log_failures {
+                    out_line("  [P2 parse_glb_animated_bytes FAIL] ${cpath}: ${model_err_name(err)}")
+                }
+                .None
+            }
+        }
+        match anim_opt {
+            .Some(anim_glb) => {
+                if anim_glb.clips.len() > 0u64 {
+                    animated_files = animated_files + 1u64
+                    total_clips = total_clips + anim_glb.clips.len()
+                }
+                match anim_glb.skeleton {
+                    .Some(skel) => {
+                        skinned_models = skinned_models + 1u64
+                        let pose = fletch.SkeletonPose.for_skeleton(skel)
+                        let clip_opt: Option<view fletch.AnimationClip> = if anim_glb.clips.len() > 0u64 {
+                            .Some(anim_glb.clips[0u64])
+                        } else {
+                            .None
+                        }
+                        fletch.sample_skeleton_pose_into(skel, clip_opt, 0.25f32, true, mut pose)
+                        let n_nodes = skel.nodes.len()
+                        let local_mats: Vec<math.Mat4> = []
+                        let world_mats: Vec<math.Mat4> = []
+                        let skin_mats: Vec<math.Mat4> = []
+                        for _k in 0..n_nodes {
+                            local_mats.push(math.Mat4.IDENTITY)
+                            world_mats.push(math.Mat4.IDENTITY)
+                            skin_mats.push(math.Mat4.IDENTITY)
+                        }
+                        fletch.compute_skin_matrices_into(skel, pose, mut local_mats, mut world_mats, mut skin_mats)
+                        for pi in 0..anim_glb.parts.len() {
+                            let part: view fletch.ParsedAnimatedGlbPart = anim_glb.parts[pi]
+                            match part.skin {
+                                .Some(sw) => {
+                                    let dst: Vec<fletch.Vertex3D> = []
+                                    for vi in 0..part.base_mesh.vertices.len() {
+                                        dst.push(part.base_mesh.vertices[vi])
+                                    }
+                                    fletch.skin_mesh_into(part.base_mesh, sw, skin_mats, mut dst)
+                                    for vi in 0..dst.len() {
+                                        if !is_finite_v3(dst[vi].pos) || !is_finite_v3(dst[vi].normal) {
+                                            skin_non_finite = skin_non_finite + 1u64
+                                        }
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    }
+
+    GlbProbeReport {
+        files_parsed,
+        total_parts,
+        total_verts,
+        total_indices,
+        non_finite_verts,
+        clearcoat_parts,
+        emissive_parts,
+        animated_files,
+        skinned_models,
+        skin_non_finite,
+        total_clips,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 3 — 72/72 2K BC7+Zstd KTX2 + Representative Decode & Software Upload
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Ktx2ProbeReport {
+    pub files_parsed: u64
+    pub bc7_unorm_count: u64
+    pub bc7_srgb_count: u64
+    pub other_format_count: u64
+    pub decoded_samples_ok: u64
+    pub uploaded_ok: u64
+}
+
+pub fn probe_bc7_zstd_ktx2() -> Ktx2ProbeReport needs { std.sys.Fs } fails { std.sys.IoError, fletch.Ktx2Error } {
+    let files = collect_files_with_suffix("../../desktop/assets-blood/textures", ".ktx2")?
+    let files_parsed: u64 = 0u64
+    let bc7_unorm_count: u64 = 0u64
+    let bc7_srgb_count: u64 = 0u64
+    let other_format_count: u64 = 0u64
+
+    for i in 0..files.len() {
+        let raw = std.sys.Fs.read(files[i])?
+        let k = fletch.parse_ktx2_bytes(raw)?
+        if k.levels.len() == 0u64 || (k.width != 1024u32 && k.width != 2048u32) {
+            fail fletch.Ktx2Error.InvalidDimensions
+        }
+        match k.format {
+            .Bc7Unorm => { bc7_unorm_count = bc7_unorm_count + 1u64 }
+            .Bc7Srgb => { bc7_srgb_count = bc7_srgb_count + 1u64 }
+            _ => { other_format_count = other_format_count + 1u64 }
+        }
+        files_parsed = files_parsed + 1u64
+    }
+
+    let sample_paths: [str; 3] = [
+        "../../desktop/assets-blood/textures/grass_turf_albedo.ktx2",
+        "../../desktop/assets-blood/textures/grass_turf_normal.ktx2",
+        "../../desktop/assets-blood/textures/organic_earth_height.ktx2",
+    ]
+    let decoded_samples_ok: u64 = 0u64
+    let uploaded_ok: u64 = 0u64
+
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        for si in 0..3u64 {
+            let raw = std.sys.Fs.read(sample_paths[si])?
+            let k = fletch.parse_ktx2_bytes(raw)?
+            let img = k.decode_rgba()?
+            let any_nonzero = false
+            let check_lim = std.num.min(img.pixels.len(), 65536u64)
+            for bi in 0..check_lim {
+                if img.pixels[bi] != 0u8 {
+                    any_nonzero = true
+                    break
+                }
+            }
+            if img.w == k.width && img.h == k.height && any_nonzero {
+                decoded_samples_ok = decoded_samples_ok + 1u64
+            }
+            let tid = fletch.load_texture_ktx2_bytes(raw)?
+            if !tid.is_none() {
+                uploaded_ok = uploaded_ok + 1u64
+            }
+        }
+    }
+
+    Ktx2ProbeReport {
+        files_parsed,
+        bc7_unorm_count,
+        bc7_srgb_count,
+        other_format_count,
+        decoded_samples_ok,
+        uploaded_ok,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 4 — 50/50 MP3 Stems + World 1 3-Stem Phase Lock & Wonder 1.12x
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Mp3ProbeReport {
+    pub files_decoded: u64
+    pub non_finite_samples: u64
+    pub total_decoded_bytes: u64
+    pub w1_three_stem_pcm_bytes: u64
+    pub mix_1x_nonzero: bool
+    pub mix_wonder_nonzero: bool
+    pub mix_non_finite: u64
+}
+
+pub fn probe_mp3_50_stems_and_3stem_bgm() -> Mp3ProbeReport needs { std.sys.Fs } fails { std.sys.IoError, fletch.AudioError } {
+    let mp3_files = collect_files_with_suffix("../../public/audio", ".mp3")?
+    let files_decoded: u64 = 0u64
+    let non_finite_samples: u64 = 0u64
+    let total_decoded_bytes: u64 = 0u64
+
+    for i in 0..mp3_files.len() {
+        let raw = std.sys.Fs.read(mp3_files[i])?
+        let clip = fletch.SoundClip.from_mp3_bytes(raw)?
+        if clip.frames() == 0u64 {
+            fail fletch.AudioError.InvalidMp3
+        }
+        total_decoded_bytes = total_decoded_bytes + clip.samples.len() * 4u64
+        for si in 0..clip.samples.len() {
+            if !is_finite_f32(clip.samples[si]) {
+                non_finite_samples = non_finite_samples + 1u64
+            }
+        }
+        files_decoded = files_decoded + 1u64
+    }
+
+    let bass_b = std.sys.Fs.read("../../public/audio/bgm_rhythm_bass.mp3")?
+    let flute_b = std.sys.Fs.read("../../public/audio/bgm_melody_flute.mp3")?
+    let spark_b = std.sys.Fs.read("../../public/audio/bgm_sparkle_perc.mp3")?
+    let coin_b = std.sys.Fs.read("../../public/audio/coin_pickup.mp3")?
+
+    let bass_c = fletch.SoundClip.from_mp3_bytes(bass_b)?
+    let flute_c = fletch.SoundClip.from_mp3_bytes(flute_b)?
+    let spark_c = fletch.SoundClip.from_mp3_bytes(spark_b)?
+    let coin_c = fletch.SoundClip.from_mp3_bytes(coin_b)?
+
+    let w1_three_stem_pcm_bytes = (bass_c.samples.len() + flute_c.samples.len() + spark_c.samples.len()) * 4u64
+
+    let mixer = fletch.Mixer.new(48000u32)
+    let id_bass = mixer.load_sound(move bass_c)
+    let id_flute = mixer.load_sound(move flute_c)
+    let id_spark = mixer.load_sound(move spark_c)
+    let id_coin = mixer.load_sound(move coin_c)
+
+    mixer.set_bus_volume(.Music, 0.9f32)
+    mixer.set_bus_volume(.Sfx, 1.0f32)
+    mixer.set_bus_ducking(.Music, .AutoOnSfx, 0.55f32, 0.02f32, 0.25f32)
+    mixer.set_bus_effect(.Music, 0u32, fletch.AudioEffect.LowPass { cutoff_hz: 16000.0f32 })
+    mixer.set_master_effect(0u32, fletch.AudioEffect.SoftClip { drive: 1.05f32 })
+
+    let v_bass = mixer.play_on_bus(id_bass, .Music, 0.86f32, 0.0f32, 1.0f32, true)
+    let v_flute = mixer.play_on_bus(id_flute, .Music, 0.85f32, 0.0f32, 1.0f32, true)
+    let v_spark = mixer.play_on_bus(id_spark, .Music, 0.44f32, 0.0f32, 1.0f32, true)
+    let _v_coin = mixer.play_on_bus(id_coin, .Sfx, 0.9f32, 0.2f32, 1.0f32, false)
+
+    let buf_1x: Vec<f32> = []
+    for _k in 0..8192u64 { buf_1x.push(0.0f32) }
+    let _n1 = mixer.render_interleaved(mut buf_1x)
+    let mix_non_finite: u64 = 0u64
+    let mix_1x_nonzero = false
+    for k in 0..buf_1x.len() {
+        if !is_finite_f32(buf_1x[k]) {
+            mix_non_finite = mix_non_finite + 1u64
+        } else if std.f32.abs(buf_1x[k]) > 0.0001f32 {
+            mix_1x_nonzero = true
+        }
+    }
+
+    // Wonder Mode 1.12x pitch glide
+    mixer.set_voice_pitch(v_bass, 1.12f32)
+    mixer.set_voice_pitch(v_flute, 1.12f32)
+    mixer.set_voice_pitch(v_spark, 1.12f32)
+    mixer.set_voice_volume(v_spark, 0.92f32)
+    let buf_w: Vec<f32> = []
+    for _k in 0..8192u64 { buf_w.push(0.0f32) }
+    let _nw = mixer.render_interleaved(mut buf_w)
+    let mix_wonder_nonzero = false
+    for k in 0..buf_w.len() {
+        if !is_finite_f32(buf_w[k]) {
+            mix_non_finite = mix_non_finite + 1u64
+        } else if std.f32.abs(buf_w[k]) > 0.0001f32 {
+            mix_wonder_nonzero = true
+        }
+    }
+
+    Mp3ProbeReport {
+        files_decoded,
+        non_finite_samples,
+        total_decoded_bytes,
+        w1_three_stem_pcm_bytes,
+        mix_1x_nonzero,
+        mix_wonder_nonzero,
+        mix_non_finite,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 5 — 4 Real SMW Shader3D Shaders Across All 5 GPU Targets + CPU Eval
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct Shader3dProbeReport {
+    pub shaders_compiled: u64
+    pub targets_emitted: u64
+    pub cpu_evals_finite: u64
+    pub total_emitted_bytes: u64
+}
+
+pub fn probe_smw_shader3d_5_targets() -> Shader3dProbeReport fails { fletch.ShaderError } {
+    let sources: [str; 4] = [
+        SMW_CLAY_STRATA_WGSL,
+        SMW_WATER_WGSL,
+        SMW_FOLIAGE_WIND_WGSL,
+        SMW_VOLUMETRIC_RAYS_WGSL,
+    ]
+    let names: [str; 4] = [
+        "smw_clay_strata",
+        "smw_water",
+        "smw_foliage_wind",
+        "smw_volumetric_rays",
+    ]
+    let slots = fletch.Shader3DSlotMap.new()
+    let tex_map = fletch.TextureSlotMap.new()
+    let white_img = fletch.gen_image_color(4u32, 4u32, fletch.Rgba.new(128u8, 128u8, 255u8, 255u8))
+    let aux_tex = tex_map.insert(move white_img)
+
+    let rig = fletch.LightRig.default()
+    let shadow = fletch.ShadowConfig.default()
+    let fog = fletch.Fog3D.exp2(fletch.Rgba.rgb(180u8, 210u8, 240u8), 0.02f32)
+    let scene = fletch.Shader3DSceneUniforms.pack(
+        math.Mat4.IDENTITY,
+        math.Mat4.IDENTITY,
+        math.Vec3.new(0.0f32, 2.5f32, 12.0f32),
+        1.25f32,
+        rig,
+        shadow,
+        fog,
+        true,
+    )
+
+    let shaders_compiled: u64 = 0u64
+    let targets_emitted: u64 = 0u64
+    let cpu_evals_finite: u64 = 0u64
+    let total_emitted_bytes: u64 = 0u64
+
+    for i in 0..4u64 {
+        let sid = slots.load_wgsl(names[i], sources[i])?
+        shaders_compiled = shaders_compiled + 1u64
+        let _ = slots.set_aux_texture_slot(sid, 0u32, aux_tex)
+        let _ = slots.set_aux_texture_slot(sid, 1u32, aux_tex)
+        let _ = slots.set_aux_texture_slot(sid, 2u32, aux_tex)
+        let _ = slots.set_scene_depth_texture(sid, aux_tex)
+
+        match slots.emit_wgsl(sid) {
+            .Some(s) => {
+                let b: [u8] = s
+                if b.len() > 0u64 {
+                    targets_emitted = targets_emitted + 1u64
+                    total_emitted_bytes = total_emitted_bytes + b.len()
+                }
+            }
+            .None => {}
+        }
+        match slots.emit_msl(sid) {
+            .Some(s) => {
+                let b: [u8] = s
+                if b.len() > 0u64 {
+                    targets_emitted = targets_emitted + 1u64
+                    total_emitted_bytes = total_emitted_bytes + b.len()
+                }
+            }
+            .None => {}
+        }
+        match slots.emit_glsl450(sid) {
+            .Some(pair) => {
+                let vb: [u8] = pair.0
+                let fb: [u8] = pair.1
+                if vb.len() > 0u64 && fb.len() > 0u64 {
+                    targets_emitted = targets_emitted + 1u64
+                    total_emitted_bytes = total_emitted_bytes + vb.len() + fb.len()
+                }
+            }
+            .None => {}
+        }
+        match slots.emit_glsl300(sid) {
+            .Some(pair) => {
+                let vb: [u8] = pair.0
+                let fb: [u8] = pair.1
+                if vb.len() > 0u64 && fb.len() > 0u64 {
+                    targets_emitted = targets_emitted + 1u64
+                    total_emitted_bytes = total_emitted_bytes + vb.len() + fb.len()
+                }
+            }
+            .None => {}
+        }
+        match slots.emit_hlsl50(sid) {
+            .Some(s) => {
+                let b: [u8] = s
+                if b.len() > 0u64 {
+                    targets_emitted = targets_emitted + 1u64
+                    total_emitted_bytes = total_emitted_bytes + b.len()
+                }
+            }
+            .None => {}
+        }
+
+        let vout = slots.eval_vertex(
+            sid,
+            math.Vec3.new(1.0f32, 2.0f32, 0.5f32),
+            math.Vec3.new(0.0f32, 1.0f32, 0.0f32),
+            math.Vec2.new(0.5f32, 0.5f32),
+            fletch.WHITE,
+            scene,
+            tex_map,
+        )
+        let fout = slots.eval_fragment(
+            sid,
+            vout.0,
+            vout.1,
+            math.Vec2.new(0.5f32, 0.5f32),
+            (1.0f32, 1.0f32, 1.0f32, 1.0f32),
+            scene,
+            aux_tex,
+            tex_map,
+            1.0f32,
+        )
+        if is_finite_v3(vout.0) && is_finite_v3(vout.1) &&
+           is_finite_f32(fout.0) && is_finite_f32(fout.1) && is_finite_f32(fout.2) && is_finite_f32(fout.3) {
+            cpu_evals_finite = cpu_evals_finite + 1u64
+        }
+    }
+
+    Shader3dProbeReport {
+        shaders_compiled,
+        targets_emitted,
+        cpu_evals_finite,
+        total_emitted_bytes,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Probe 6 — Studio Dual-Viewport HDR RT + Depth Copy + UI Resize Churn
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+pub struct StudioChurnReport {
+    pub resizes_completed: u64
+    pub depth_copies_ok: u64
+    pub rts_unloaded_ok: u64
+}
+
+pub fn probe_studio_dual_viewport_resize_churn() -> StudioChurnReport {
+    let widths: [u32; 4] = [1280u32, 1280u32, 1920u32, 390u32]
+    let heights: [u32; 4] = [720u32, 800u32, 620u32, 844u32]
+    let resizes_completed: u64 = 0u64
+    let depth_copies_ok: u64 = 0u64
+    let rts_unloaded_ok: u64 = 0u64
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        let cp_state = fletch.UiColorPickerState.new()
+        let ml_state = fletch.UiMultilineState.new()
+        let color = fletch.Rgba.rgb(255u8, 162u8, 64u8)
+        let notes: str = "Stage 1-1: Sunpetal Outskirts"
+
+        for i in 0..4u64 {
+            let w = widths[i]
+            let h = heights[i]
+            let rt_hdr = fletch.load_render_texture_hdr(w, h, 4u32)
+            let rt_depth_dst = fletch.load_render_texture_hdr(w, h, 1u32)
+            if fletch.is_render_texture_valid(rt_hdr) && fletch.is_render_texture_valid(rt_depth_dst) {
+                fletch.begin_texture_mode(rt_hdr)
+                fletch.clear_background(fletch.Rgba.rgb(120u8, 180u8, 255u8))
+                let cam = fletch.Camera3D {
+                    position: math.Vec3.new(0.0f32, 3.0f32, 12.0f32),
+                    target: math.Vec3.new(0.0f32, 1.0f32, 0.0f32),
+                    up: math.Vec3.Y,
+                    fovy: 38.0f32,
+                    projection: .Perspective,
+                    z_near: 0.1f32,
+                    z_far: 180.0f32,
+                }
+                fletch.begin_mode_3d(cam)
+                fletch.draw_cube(math.Vec3.ZERO, 2.0f32, 2.0f32, 2.0f32, fletch.Rgba.rgb(245u8, 140u8, 48u8))
+                fletch.end_mode_3d()
+                fletch.end_texture_mode()
+
+                if fletch.copy_render_texture_depth(rt_hdr, rt_depth_dst) {
+                    depth_copies_ok = depth_copies_ok + 1u64
+                }
+
+                let raw = fletch.UiRawInput {
+                    mouse: math.Vec2.new(20.0f32, 20.0f32),
+                    wheel_y: 0.0f32,
+                    mouse_down: false,
+                    mouse_pressed: false,
+                    mouse_released: false,
+                    key_backspace: false,
+                    key_enter: false,
+                    key_escape: false,
+                }
+                let no_chars: [u32; 0] = []
+                ui.begin_frame_raw(raw, no_chars)
+                let split = fletch.ui_split_pane(
+                    mut ui,
+                    1u32,
+                    fletch.Rect { x: 0, y: 0, w: w.to_i32(), h: h.to_i32() },
+                    .Horizontal,
+                    0.72f32,
+                    0.3f32,
+                    0.85f32,
+                    6,
+                )
+                let _ = fletch.ui_color_picker(
+                    mut ui,
+                    2u32,
+                    fletch.Rect { x: split.second.x + 8, y: 8, w: 180, h: 160 },
+                    mut color,
+                    mut cp_state,
+                )
+                let _ = fletch.ui_multiline_textbox(
+                    mut ui,
+                    3u32,
+                    fletch.Rect { x: split.second.x + 8, y: 180, w: 180, h: 72 },
+                    mut notes,
+                    mut ml_state,
+                    256u64,
+                )
+                ui.end_frame()
+
+                resizes_completed = resizes_completed + 1u64
+            }
+            if fletch.unload_render_texture(rt_depth_dst) {
+                rts_unloaded_ok = rts_unloaded_ok + 1u64
+            }
+            if fletch.unload_render_texture(rt_hdr) {
+                rts_unloaded_ok = rts_unloaded_ok + 1u64
+            }
+        }
+    }
+
+    StudioChurnReport {
+        resizes_completed,
+        depth_copies_ok,
+        rts_unloaded_ok,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CLI Entry Point
+// ---------------------------------------------------------------------------
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } {
+    out_line("=== Round 4 Real-Asset Probe (Fletch bc22ebf / v0.1.0-beta.2) ===")
+
+    try {
+        let c = probe_smw_codecs()?
+        out_line("[P1 codecs] stages=${c.stages_decoded} rt=${c.stages_roundtripped} pack_ok=${c.pack_decoded_ok} pack_rt=${c.pack_roundtripped_ok} sha256=${c.sha256_matches}/${c.sha256_total}")
+    } catch {
+        fletch.CodecError.InvalidBase64 => { out_line("[P1 codecs] FAIL: InvalidBase64") }
+        fletch.CodecError.DeflateFailed => { out_line("[P1 codecs] FAIL: DeflateFailed") }
+        fletch.CodecError.ZstdFailed => { out_line("[P1 codecs] FAIL: ZstdFailed") }
+        fletch.CodecError.OutputLimitExceeded => { out_line("[P1 codecs] FAIL: OutputLimitExceeded") }
+        fletch.CodecError.InvalidPrefix => { out_line("[P1 codecs] FAIL: InvalidPrefix") }
+        fletch.CodecError.ChecksumMismatch => { out_line("[P1 codecs] FAIL: ChecksumMismatch") }
+        fletch.CodecError.Truncated => { out_line("[P1 codecs] FAIL: Truncated") }
+        fletch.CodecError.UnsupportedFormat => { out_line("[P1 codecs] FAIL: UnsupportedFormat") }
+        std.sys.IoError { .. } => { out_line("[P1 codecs] FAIL: IoError") }
+        std.Malformed { .. } => { out_line("[P1 codecs] FAIL: Malformed") }
+        std.json.Bad { .. } => { out_line("[P1 codecs] FAIL: json.Bad") }
+    }
+
+    try {
+        let g = probe_meshopt_glbs_and_skinning(true)?
+        out_line("[P2 glbs]   files=${g.files_parsed}/48 parts=${g.total_parts} verts=${g.total_verts} idxs=${g.total_indices} non_finite=${g.non_finite_verts} clearcoat=${g.clearcoat_parts} emissive=${g.emissive_parts} anim=${g.animated_files} skins=${g.skinned_models} clips=${g.total_clips} skin_nf=${g.skin_non_finite}")
+    } catch {
+        std.sys.IoError { .. } => { out_line("[P2 glbs]   FAIL: IoError") }
+    }
+
+    try {
+        let k = probe_bc7_zstd_ktx2()?
+        out_line("[P3 ktx2]   files=${k.files_parsed} bc7_unorm=${k.bc7_unorm_count} bc7_srgb=${k.bc7_srgb_count} other=${k.other_format_count} decoded=${k.decoded_samples_ok}/3 uploaded=${k.uploaded_ok}/3")
+    } catch {
+        std.sys.IoError { .. } => { out_line("[P3 ktx2]   FAIL: IoError") }
+        fletch.Ktx2Error.InvalidMagic => { out_line("[P3 ktx2]   FAIL: InvalidMagic") }
+        fletch.Ktx2Error.UnsupportedFormat => { out_line("[P3 ktx2]   FAIL: UnsupportedFormat") }
+        fletch.Ktx2Error.UnsupportedSupercompression => { out_line("[P3 ktx2]   FAIL: UnsupportedSupercompression") }
+        fletch.Ktx2Error.InvalidDimensions => { out_line("[P3 ktx2]   FAIL: InvalidDimensions") }
+        fletch.Ktx2Error.Truncated => { out_line("[P3 ktx2]   FAIL: Truncated") }
+        fletch.Ktx2Error.OutOfBounds => { out_line("[P3 ktx2]   FAIL: OutOfBounds") }
+        fletch.Ktx2Error.DecompressFailed => { out_line("[P3 ktx2]   FAIL: DecompressFailed") }
+        fletch.Ktx2Error.OutputLimitExceeded => { out_line("[P3 ktx2]   FAIL: OutputLimitExceeded") }
+    }
+
+    try {
+        let a = probe_mp3_50_stems_and_3stem_bgm()?
+        out_line("[P4 mp3]    files=${a.files_decoded} non_finite=${a.non_finite_samples} total_pcm_bytes=${a.total_decoded_bytes} w1_3stem_pcm_bytes=${a.w1_three_stem_pcm_bytes} mix1x=${a.mix_1x_nonzero} mixWonder=${a.mix_wonder_nonzero} mix_nf=${a.mix_non_finite}")
+    } catch {
+        std.sys.IoError { .. } => { out_line("[P4 mp3]    FAIL: IoError") }
+        fletch.AudioError.InvalidWav => { out_line("[P4 mp3]    FAIL: InvalidWav") }
+        fletch.AudioError.InvalidQoa => { out_line("[P4 mp3]    FAIL: InvalidQoa") }
+        fletch.AudioError.InvalidFlac => { out_line("[P4 mp3]    FAIL: InvalidFlac") }
+        fletch.AudioError.InvalidOgg => { out_line("[P4 mp3]    FAIL: InvalidOgg") }
+        fletch.AudioError.InvalidMp3 => { out_line("[P4 mp3]    FAIL: InvalidMp3") }
+        fletch.AudioError.InvalidMusic => { out_line("[P4 mp3]    FAIL: InvalidMusic") }
+        fletch.AudioError.UnsupportedFormat => { out_line("[P4 mp3]    FAIL: UnsupportedFormat") }
+        fletch.AudioError.InvalidSound => { out_line("[P4 mp3]    FAIL: InvalidSound") }
+    }
+
+    try {
+        let s = probe_smw_shader3d_5_targets()?
+        out_line("[P5 sh3d]   compiled=${s.shaders_compiled}/4 targets=${s.targets_emitted}/20 cpu_finite=${s.cpu_evals_finite}/4 bytes=${s.total_emitted_bytes}")
+    } catch {
+        fletch.ShaderError.CompileFailed { message } => { out_line("[P5 sh3d]   FAIL: CompileFailed: ${message}") }
+        fletch.ShaderError.InvalidShader => { out_line("[P5 sh3d]   FAIL: InvalidShader") }
+        fletch.ShaderError.RenderFailed { message } => { out_line("[P5 sh3d]   FAIL: RenderFailed: ${message}") }
+    }
+
+    let st = probe_studio_dual_viewport_resize_churn()
+    out_line("[P6 studio] resizes=${st.resizes_completed}/4 depth_copies=${st.depth_copies_ok}/4 rts_unloaded=${st.rts_unloaded_ok}/8")
+}

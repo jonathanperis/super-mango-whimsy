@@ -11,6 +11,8 @@ desktop/assets-hd/basis/
 desktop/assets-hd/manifest.json
 desktop/assets-blood/
 desktop/steam/capsules/
+tools/round4_probe/.blood/
+tools/round4_probe/round4_probe
 .vite/
 *.tsbuildinfo
 

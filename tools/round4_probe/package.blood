@@ -1,0 +1,13 @@
+Package {
+    name: "round4_probe"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "round4_probe.main"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "bc22ebfc82b48fd961cb5a6e5bf3cbde2be0649c", path: "pkg/fletch" } },
+        Dep { name: "math", source: .Blood },
+        Dep { name: "image", source: .Blood },
+    ]
+}
