@@ -145,6 +145,47 @@ pub fn WorldAudioState.load_and_start_world1(
     st
 }
 
+/// Lazy single-BGM + ambience streaming loader for Worlds 2–7 (`CanopyGlade..StarlightWhimsy`).
+pub fn WorldAudioState.load_and_start_biome(
+    bgm_mp3: [u8],
+    ambience_mp3: [u8],
+) -> WorldAudioState needs { fletch.Audio } {
+    let (bass_id, b_err) = load_music_safe(bgm_mp3)
+    let (ambience_id, a_err) = load_music_safe(ambience_mp3)
+    let load_failures: u32 = (if b_err { 1u32 } else { 0u32 }) + (if a_err { 1u32 } else { 0u32 })
+    fletch.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
+    fletch.set_bus_volume(.Music, 0.72f32)
+    fletch.set_bus_volume(.Ambience, 0.34f32)
+
+    let started: u32 = 0u32
+    if !bass_id.is_none() {
+        fletch.set_music_bus(bass_id, .Music)
+        fletch.set_music_looping(bass_id, true)
+        fletch.set_music_volume(bass_id, 0.85f32)
+        fletch.play_music(bass_id)
+        started = 1u32
+    }
+    if !ambience_id.is_none() {
+        fletch.set_music_bus(ambience_id, .Ambience)
+        fletch.set_music_looping(ambience_id, true)
+        fletch.set_music_volume(ambience_id, 0.36f32)
+        fletch.play_music(ambience_id)
+    }
+
+    WorldAudioState {
+        bass_id,
+        flute_id: fletch.MusicId.NONE,
+        perc_id: fletch.MusicId.NONE,
+        ambience_id,
+        sfx_coin_id: fletch.SoundId.NONE,
+        synced_count: started,
+        wonder_active: false,
+        current_pitch: 1.0f32,
+        current_intensity: 0.5f32,
+        load_failures,
+    }
+}
+
 pub fn WorldAudioState.apply_mix(mut st: WorldAudioState, intensity: f64, wonder_mode: bool) needs { fletch.Audio } {
     let curve = mango_core.eval_world1_intensity_curve(intensity, wonder_mode)
     let pitch = curve.playback_rate.to_f32()

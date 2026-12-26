@@ -24,17 +24,51 @@ pub struct StageFloatPlatDesc {
 pub struct StageBouncepadDesc {
     pub x_px: f32
     pub is_medium: bool
+    pub is_high: bool
+}
+
+@derive(Copy)
+pub struct StageAxeDesc {
+    pub pillar_x_px: f32
+    pub y_px: f32
+    pub is_spin: bool
+}
+
+@derive(Copy)
+pub struct StageSawDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub patrol_x0: f32
+    pub patrol_x1: f32
+}
+
+@derive(Copy)
+pub struct StageRowDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub tile_count: u32
+}
+
+@derive(Copy)
+pub struct StageBirdDesc {
+    pub x_px: f32
+    pub base_y_px: f32
+    pub patrol_x0: f32
+    pub patrol_x1: f32
+    pub fast: bool
 }
 
 /// Pure parsed stage geometry & entity snapshot driving `DioramaRenderer` (`caps: []`).
 pub struct StageVisualData {
     pub id: str
     pub biome: mango_core.BiomeId
+    pub lighting: mango_core.LightingPreset
     pub screen_count: u32
     pub floor_gaps_px: Vec<f32>
     pub platforms: Vec<TerrainPlatformDesc>
     pub coins: Vec<StagePos2D>
     pub stars: Vec<StagePos2D>
+    pub green_stars: Vec<StagePos2D>
     pub wonder_coins: Vec<StagePos2D>
     pub wonder_buds: Vec<StagePos2D>
     pub has_wonder_flower: bool
@@ -44,7 +78,21 @@ pub struct StageVisualData {
     pub has_last_star: bool
     pub last_star: StagePos2D
     pub spiders: Vec<StagePos2D>
+    pub jumping_spiders: Vec<StagePos2D>
     pub fish: Vec<StagePos2D>
+    pub faster_fish: Vec<StagePos2D>
+    pub birds: Vec<StageBirdDesc>
+    pub axe_traps: Vec<StageAxeDesc>
+    pub circular_saws: Vec<StageSawDesc>
+    pub spike_rows: Vec<StageRowDesc>
+    pub spike_platforms: Vec<StageRowDesc>
+    pub spike_blocks: Vec<StagePos2D>
+    pub fire_flames: Vec<f32>
+    pub blue_flames: Vec<f32>
+    pub keys: Vec<StagePos2D>
+    pub p_switches: Vec<StagePos2D>
+    pub ladders: Vec<StageRowDesc>
+    pub ropes: Vec<StageRowDesc>
     pub bridges: Vec<StageBridgeDesc>
     pub float_platforms: Vec<StageFloatPlatDesc>
     pub bouncepads: Vec<StageBouncepadDesc>
@@ -100,6 +148,14 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     let id = doc_str(root, "id", "w1_p1")
     let biome_s = doc_str(root, "biome", "sunpetal_meadow")
     let biome = mango_core.parse_biome_id(biome_s)
+    let def_light = mango_core.get_biome_info(biome).default_lighting
+    let lighting = match root.get("defaultLighting") {
+        .Some(lv) => match lv.as_str() {
+            .Some(ls) => mango_core.parse_lighting_preset(ls),
+            .None => def_light,
+        },
+        .None => def_light,
+    }
     let screen_count = doc_u32(root, "screen_count", 5u32)
 
     let floor_gaps_px: Vec<f32> = []
@@ -130,11 +186,140 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
 
     let coins = parse_pos_list(root, "coins", 160.0f32)
     let stars = parse_pos_list(root, "star_yellows", 140.0f32)
+    let green_stars = parse_pos_list(root, "star_greens", 140.0f32)
     let wonder_coins = parse_pos_list(root, "wonder_coins", 110.0f32)
     let wonder_buds = parse_pos_list(root, "wonder_buds", 232.0f32)
     let spiders = parse_pos_list(root, "spiders", 240.0f32)
+    let jumping_spiders = parse_pos_list(root, "jumping_spiders", 240.0f32)
     let fish = parse_pos_list(root, "fish", 290.0f32)
+    let faster_fish = parse_pos_list(root, "faster_fish", 290.0f32)
+    let keys = parse_pos_list(root, "keys", 160.0f32)
+    let p_switches = parse_pos_list(root, "p_switches", 232.0f32)
     let checkpoints = parse_pos_list(root, "checkpoints", 252.0f32)
+
+    let birds: Vec<StageBirdDesc> = []
+    if root.get("birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let bx = doc_f32(item, "x", 0.0f32)
+                birds.push(StageBirdDesc {
+                    x_px: bx,
+                    base_y_px: doc_f32(item, "base_y", 72.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", bx - 80.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", bx + 80.0f32),
+                    fast: false,
+                })
+            }
+        }
+    }
+    if root.get("faster_birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let bx = doc_f32(item, "x", 0.0f32)
+                birds.push(StageBirdDesc {
+                    x_px: bx,
+                    base_y_px: doc_f32(item, "base_y", 64.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", bx - 96.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", bx + 96.0f32),
+                    fast: true,
+                })
+            }
+        }
+    }
+
+    let axe_traps: Vec<StageAxeDesc> = []
+    if root.get("axe_traps") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let mode = doc_str(item, "mode", "PENDULUM")
+                axe_traps.push(StageAxeDesc {
+                    pillar_x_px: doc_f32(item, "pillar_x", 0.0f32),
+                    y_px: doc_f32(item, "y", 124.0f32),
+                    is_spin: mode == "SPIN",
+                })
+            }
+        }
+    }
+
+    let circular_saws: Vec<StageSawDesc> = []
+    if root.get("circular_saws") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let sx = doc_f32(item, "x", 0.0f32)
+                circular_saws.push(StageSawDesc {
+                    x_px: sx,
+                    y_px: doc_f32(item, "y", 160.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", sx - 32.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", sx + 32.0f32),
+                })
+            }
+        }
+    }
+
+    let spike_rows: Vec<StageRowDesc> = []
+    if root.get("spike_rows") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                spike_rows.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 236.0f32),
+                    tile_count: doc_u32(item, "tile_count", 2u32),
+                })
+            }
+        }
+    }
+    let spike_platforms: Vec<StageRowDesc> = []
+    if root.get("spike_platforms") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                spike_platforms.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 180.0f32),
+                    tile_count: doc_u32(item, "tile_count", 2u32),
+                })
+            }
+        }
+    }
+    let ladders: Vec<StageRowDesc> = []
+    if root.get("ladders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                ladders.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 172.0f32),
+                    tile_count: doc_u32(item, "tile_count", 4u32),
+                })
+            }
+        }
+    }
+    let ropes: Vec<StageRowDesc> = []
+    if root.get("ropes") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                ropes.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 172.0f32),
+                    tile_count: doc_u32(item, "tile_count", 3u32),
+                })
+            }
+        }
+    }
+    let fire_flames: Vec<f32> = []
+    if root.get("fire_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                fire_flames.push(doc_f32(item, "x", 0.0f32))
+            }
+        }
+    }
+    let blue_flames: Vec<f32> = []
+    if root.get("blue_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                blue_flames.push(doc_f32(item, "x", 0.0f32))
+            }
+        }
+    }
 
     let has_wonder_flower = false
     let wonder_flower = StagePos2D { x_px: 0.0f32, y_px: 0.0f32 }
@@ -187,18 +372,38 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         }
     }
 
+    let spike_blocks: Vec<StagePos2D> = []
+    if root.get("spike_blocks") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let ridx = doc_u32(item, "rail_index", 0u32).to_u64()
+                if ridx < float_platforms.len() {
+                    let fp = float_platforms[ridx]
+                    spike_blocks.push(StagePos2D { x_px: fp.x_px + 24.0f32, y_px: fp.y_px - 20.0f32 })
+                }
+            }
+        }
+    }
+
     let bouncepads: Vec<StageBouncepadDesc> = []
     if root.get("bouncepads_small") is .Some(bps) {
         for i in 0..bps.len() {
             if bps.at(i) is .Some(bpv) {
-                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false })
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: false })
             }
         }
     }
     if root.get("bouncepads_medium") is .Some(bpm) {
         for i in 0..bpm.len() {
             if bpm.at(i) is .Some(bpv) {
-                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true })
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true, is_high: false })
+            }
+        }
+    }
+    if root.get("bouncepads_high") is .Some(bph) {
+        for i in 0..bph.len() {
+            if bph.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: true })
             }
         }
     }
@@ -206,11 +411,13 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     StageVisualData {
         id,
         biome,
+        lighting,
         screen_count,
         floor_gaps_px,
         platforms,
         coins,
         stars,
+        green_stars,
         wonder_coins,
         wonder_buds,
         has_wonder_flower,
@@ -220,7 +427,21 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         has_last_star,
         last_star,
         spiders,
+        jumping_spiders,
         fish,
+        faster_fish,
+        birds,
+        axe_traps,
+        circular_saws,
+        spike_rows,
+        spike_platforms,
+        spike_blocks,
+        fire_flames,
+        blue_flames,
+        keys,
+        p_switches,
+        ladders,
+        ropes,
         bridges,
         float_platforms,
         bouncepads,
@@ -234,6 +455,7 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
     StageVisualData {
         id: "w1_p1",
         biome: .SunpetalMeadow,
+        lighting: .Sunny,
         screen_count: 5u32,
         floor_gaps_px: [0.0f32, 560.0f32, 960.0f32, 1280.0f32],
         platforms: [
@@ -263,6 +485,7 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
             StagePos2D { x_px: 1748.0f32, y_px: 112.0f32 },
         ],
         stars: [StagePos2D { x_px: 856.0f32, y_px: 142.0f32 }],
+        green_stars: [],
         wonder_coins: [
             StagePos2D { x_px: 548.0f32, y_px: 92.0f32 },
             StagePos2D { x_px: 1392.0f32, y_px: 66.0f32 },
@@ -283,10 +506,24 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
             StagePos2D { x_px: 688.0f32, y_px: 244.0f32 },
             StagePos2D { x_px: 1172.0f32, y_px: 244.0f32 },
         ],
+        jumping_spiders: [],
         fish: [
             StagePos2D { x_px: 576.0f32, y_px: 292.0f32 },
             StagePos2D { x_px: 976.0f32, y_px: 292.0f32 },
         ],
+        faster_fish: [],
+        birds: [],
+        axe_traps: [],
+        circular_saws: [],
+        spike_rows: [],
+        spike_platforms: [],
+        spike_blocks: [],
+        fire_flames: [],
+        blue_flames: [],
+        keys: [],
+        p_switches: [],
+        ladders: [],
+        ropes: [],
         bridges: [StageBridgeDesc { x_px: 520.0f32, y_px: 172.0f32, brick_count: 5u32 }],
         float_platforms: [
             StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32 },
@@ -296,8 +533,8 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
             StageFloatPlatDesc { x_px: 1472.0f32, y_px: 174.0f32, tile_count: 4u32 },
         ],
         bouncepads: [
-            StageBouncepadDesc { x_px: 332.0f32, is_medium: false },
-            StageBouncepadDesc { x_px: 1732.0f32, is_medium: true },
+            StageBouncepadDesc { x_px: 332.0f32, is_medium: false, is_high: false },
+            StageBouncepadDesc { x_px: 1732.0f32, is_medium: true, is_high: false },
         ],
         checkpoints: [StagePos2D { x_px: 924.0f32, y_px: 252.0f32 }],
     }
@@ -494,10 +731,10 @@ pub fn interaction_field_to_image(field: view mango_core.WorldInteractionField) 
 }
 
 pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch.Draw, fletch.Draw3D } {
-    let palette = palette_for_biome(stage.biome)
+    let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     let shaders = ShaderBank.load()
     shaders.apply_biome_palette(palette)
-    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms)
+    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, mut light_mgr)
     let interaction = mango_core.WorldInteractionField.new()
@@ -600,8 +837,9 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool) -> fle
 }
 
 priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch.Skybox3D {
-    let ibl_sky_srgb = fletch.Rgba.rgb(90u8, 140u8, 200u8)
-    let ibl_earth_srgb = fletch.Rgba.rgb(88u8, 76u8, 44u8)
+    let is_meadow = pal.biome_id == "sunpetal_meadow"
+    let ibl_sky_srgb = if is_meadow { fletch.Rgba.rgb(90u8, 140u8, 200u8) } else { pal.hemi_sky }
+    let ibl_earth_srgb = if is_meadow { fletch.Rgba.rgb(88u8, 76u8, 44u8) } else { pal.hemi_ground }
     let zen = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
     let hor = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
     let gnd = if linearize { rgba_srgb_to_linear_rgba(ibl_earth_srgb) } else { ibl_earth_srgb }
@@ -610,7 +848,7 @@ priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch
         horizon: hor,
         ground: gnd,
         sun_dir: pal.sun_dir,
-        ibl_strength: 0.045f32,
+        ibl_strength: if is_meadow { 0.045f32 } else { 0.06f32 },
         sun_glow: 0.0f32,
     }
 }
@@ -674,8 +912,8 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
         let bp = r.stage.bouncepads[i]
         let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
         if bx >= lo && bx <= hi {
-            let sc: f32 = if bp.is_medium { 1.18f32 } else { 0.96f32 }
-            let tint = if bp.is_medium { fletch.Rgba.rgb(255u8, 212u8, 72u8) } else { fletch.Rgba.rgb(98u8, 224u8, 92u8) }
+            let sc: f32 = if bp.is_high { 1.32f32 } else if bp.is_medium { 1.18f32 } else { 0.96f32 }
+            let tint = if bp.is_high { fletch.Rgba.rgb(255u8, 88u8, 96u8) } else if bp.is_medium { fletch.Rgba.rgb(255u8, 212u8, 72u8) } else { fletch.Rgba.rgb(98u8, 224u8, 92u8) }
             insts.push(fletch.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.08f32, FLOOR_Z_CENTER + 0.06f32)),
                 tint,
@@ -793,14 +1031,58 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Goal Star
+    // Goal Star (warm golden beacon tint)
     if r.stage.has_last_star {
         let gx = mango_core.wx(r.stage.last_star.x_px.to_f64()).to_f32()
         if gx >= lo && gx <= hi {
             let gy = mango_core.wy(r.stage.last_star.y_px.to_f64()).to_f32()
             if bank.find_model_idx("last_star") is .Some(lsid) {
-                draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), gentle_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch.WHITE)
+                draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), gentle_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch.Rgba.rgb(255u8, 224u8, 108u8))
             }
+        }
+    }
+
+    // Green Stars, Keys & P-Switches
+    if r.stage.green_stars.len() > 0u64 {
+        if bank.find_model_idx("star") is .Some(sid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.green_stars.len() {
+                let s = r.stage.green_stars[i]
+                let x = mango_core.wx(s.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(s.y_px.to_f64()).to_f32() + bob
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(92u8, 244u8, 134u8)))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], insts) }
+        }
+    }
+    if r.stage.keys.len() > 0u64 {
+        if bank.find_model_idx("wonder_coin") is .Some(kid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.keys.len() {
+                let k = r.stage.keys[i]
+                let x = mango_core.wx(k.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(k.y_px.to_f64()).to_f32() + bob
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(255u8, 224u8, 72u8)))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[kid], insts) }
+        }
+    }
+    if r.stage.p_switches.len() > 0u64 {
+        if bank.find_model_idx("bouncepad") is .Some(pid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.p_switches.len() {
+                let ps = r.stage.p_switches[i]
+                let x = mango_core.wx(ps.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(ps.y_px.to_f64()).to_f32()
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(74u8, 168u8, 255u8)))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[pid], insts) }
         }
     }
 
@@ -939,6 +1221,194 @@ priv fn draw_stage_entities(
         }
     }
 
+    // Hazards & Climbables (axes, circular saws, spikes, flames, ladders, ropes, birds, jumping spiders, faster fish)
+    if r.stage.axe_traps.len() > 0u64 {
+        if bank.find_model_idx("axe_trap") is .Some(axid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.axe_traps.len() {
+                let ax = r.stage.axe_traps[i]
+                let x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(ax.y_px.to_f64()).to_f32()
+                    let ang = if ax.is_spin { time_sec * 2.1f32 } else { std.f32.sin(time_sec * 2.2f32 + i.to_f32() * 1.1f32) * 0.92f32 }
+                    let q = math.Quat.from_axis_angle(math.Vec3.Z, ang)
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[axid], insts) }
+        }
+    }
+    if r.stage.circular_saws.len() > 0u64 {
+        if bank.find_model_idx("circular_saw") is .Some(csid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.circular_saws.len() {
+                let sw = r.stage.circular_saws[i]
+                let mid = (sw.patrol_x0 + sw.patrol_x1) * 0.5f32
+                let amp = (sw.patrol_x1 - sw.patrol_x0) * 0.5f32
+                let sx_px = mid + amp * std.f32.sin(time_sec * 1.4f32 + i.to_f32())
+                let x = mango_core.wx(sx_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(sw.y_px.to_f64()).to_f32()
+                    let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
+        }
+    }
+    if r.stage.spike_rows.len() > 0u64 || r.stage.spike_platforms.len() > 0u64 {
+        if bank.find_model_idx("spike") is .Some(spid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.spike_rows.len() {
+                let sr = r.stage.spike_rows[i]
+                for k in 0..sr.tile_count {
+                    let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
+                    if x >= lo && x <= hi {
+                        let y = mango_core.wy(sr.y_px.to_f64()).to_f32()
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                    }
+                }
+            }
+            for i in 0..r.stage.spike_platforms.len() {
+                let sr = r.stage.spike_platforms[i]
+                for k in 0..sr.tile_count {
+                    let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
+                    if x >= lo && x <= hi {
+                        let y = mango_core.wy(sr.y_px.to_f64()).to_f32()
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                    }
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[spid], insts) }
+        }
+    }
+    if r.stage.spike_blocks.len() > 0u64 {
+        if bank.find_model_idx("spike_block") is .Some(sbid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.spike_blocks.len() {
+                let sb = r.stage.spike_blocks[i]
+                let x = mango_core.wx(sb.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let y = mango_core.wy(sb.y_px.to_f64()).to_f32()
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
+        }
+    }
+    if r.stage.fire_flames.len() > 0u64 || r.stage.blue_flames.len() > 0u64 {
+        if bank.find_model_idx("flame") is .Some(flid) {
+            let insts: Vec<fletch.Instance3D> = []
+            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+            for i in 0..r.stage.fire_flames.len() {
+                let x = mango_core.wx(r.stage.fire_flames[i].to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 1.4f32
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(255u8, 174u8, 64u8)))
+                }
+            }
+            for i in 0..r.stage.blue_flames.len() {
+                let x = mango_core.wx(r.stage.blue_flames[i].to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + i.to_f32() + 0.8f32)) * 1.6f32
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(92u8, 224u8, 255u8)))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[flid], insts) }
+        }
+    }
+    if r.stage.ladders.len() > 0u64 {
+        let rail_opt = bank.find_model_idx("ladder_rail_post")
+        let rung_opt = bank.find_model_idx("ladder_rung")
+        let rail_insts: Vec<fletch.Instance3D> = []
+        let rung_insts: Vec<fletch.Instance3D> = []
+        for i in 0..r.stage.ladders.len() {
+            let ld = r.stage.ladders[i]
+            let x = mango_core.wx(ld.x_px.to_f64()).to_f32()
+            if x >= lo && x <= hi {
+                for k in 0..ld.tile_count {
+                    let y = mango_core.wy((ld.y_px + k.to_f32() * 16.0f32).to_f64()).to_f32()
+                    rung_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER - 0.10f32)), fletch.WHITE))
+                    if k % 2u32 == 0u32 {
+                        rail_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x - 0.22f32, y, FLOOR_Z_CENTER - 0.10f32)), fletch.WHITE))
+                        rail_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x + 0.22f32, y, FLOOR_Z_CENTER - 0.10f32)), fletch.WHITE))
+                    }
+                }
+            }
+        }
+        if rail_opt is .Some(rid) && rail_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[rid], rail_insts) }
+        if rung_opt is .Some(gid) && rung_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[gid], rung_insts) }
+    }
+    if r.stage.ropes.len() > 0u64 {
+        if bank.find_model_idx("rope_segment") is .Some(rpid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.ropes.len() {
+                let rp = r.stage.ropes[i]
+                let x = mango_core.wx(rp.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    for k in 0..rp.tile_count {
+                        let y = mango_core.wy((rp.y_px + k.to_f32() * 16.0f32).to_f64()).to_f32()
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER - 0.08f32)), fletch.WHITE))
+                    }
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[rpid], insts) }
+        }
+    }
+    if r.stage.jumping_spiders.len() > 0u64 {
+        if bank.find_model_idx("jumping_spider") is .Some(jsid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.jumping_spiders.len() {
+                let sp = r.stage.jumping_spiders[i]
+                let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 3.1f32 + i.to_f32())) * 0.65f32
+                    let y = mango_core.wy(sp.y_px.to_f64()).to_f32() + hop
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
+        }
+    }
+    if r.stage.faster_fish.len() > 0u64 {
+        if bank.find_model_idx("faster_fish") is .Some(ffid) {
+            let insts: Vec<fletch.Instance3D> = []
+            let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32)
+            for i in 0..r.stage.faster_fish.len() {
+                let fs = r.stage.faster_fish[i]
+                let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 2.6f32 + i.to_f32() * 1.4f32)) * 0.92f32
+                    let y = WATER_SURFACE_Y - 0.16f32 + hop
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.42f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[ffid], insts) }
+        }
+    }
+    if r.stage.birds.len() > 0u64 {
+        let bird_opt = bank.find_model_idx("bird")
+        let fast_opt = bank.find_model_idx("faster_bird")
+        let b_insts: Vec<fletch.Instance3D> = []
+        let fb_insts: Vec<fletch.Instance3D> = []
+        for i in 0..r.stage.birds.len() {
+            let bd = r.stage.birds[i]
+            let mid = (bd.patrol_x0 + bd.patrol_x1) * 0.5f32
+            let amp = (bd.patrol_x1 - bd.patrol_x0) * 0.5f32
+            let spd = if bd.fast { 1.35f32 } else { 0.85f32 }
+            let bx_px = mid + amp * std.f32.sin(time_sec * spd + i.to_f32())
+            let x = mango_core.wx(bx_px.to_f64()).to_f32()
+            if x >= lo && x <= hi {
+                let y = mango_core.wy(bd.base_y_px.to_f64()).to_f32() + std.f32.sin(time_sec * 3.4f32 + i.to_f32()) * 0.16f32
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, -1.57f32)
+                let tr = fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)
+                if bd.fast { fb_insts.push(tr) } else { b_insts.push(tr) }
+            }
+        }
+        if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
+        if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
+    }
+
     // Mango Hero (feet-grounded at y+32, 3/4 front-right RIGHT_YAW = -0.86 rad)
     let mx = mango_core.wx(mango_x_px).to_f32()
     let my = mango_core.wy(mango_y_px + 32.0).to_f32()
@@ -992,16 +1462,21 @@ priv fn draw_opaque_scene_contents(
         fletch.end_shader_mode_3d()
     }
 
-    // Sculpted turf caps
-    let grass_tex = bank.find_texture("grass_turf_albedo")
-    let grass_nrm = bank.find_texture("grass_turf_normal")
+    // Sculpted turf / biome cap meshes (fallback to World 1 meadow textures if a biome KTX2 is absent)
+    let raw_turf_tex = bank.find_texture(r.palette.turf_tex_key)
+    let grass_tex = if !raw_turf_tex.is_none() { raw_turf_tex } else { bank.find_texture("grass_turf_albedo") }
+    let raw_turf_nrm = bank.find_texture(r.palette.turf_norm_key)
+    let grass_nrm = if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
+    let is_meadow = r.stage.biome == .SunpetalMeadow
+    let cap_emissive = if is_meadow { fletch.Rgba.rgb(42u8, 86u8, 18u8) } else { r.palette.turf_tint }
+    let cap_em_str = if is_meadow { 0.14f32 } else { 0.06f32 }
     fletch.set_material_3d(fletch.Material3D {
-        albedo: fletch.Rgba.rgb(255u8, 255u8, 224u8),
+        albedo: if is_meadow { fletch.Rgba.rgb(255u8, 255u8, 224u8) } else { r.palette.turf_tint },
         metallic: 0.0f32,
-        roughness: 0.82f32,
-        specular: 0.14f32,
-        emissive: fletch.Rgba.rgb(42u8, 86u8, 18u8),
-        emissive_strength: 0.14f32,
+        roughness: if r.stage.biome == .FrostbiteGlacier { 0.34f32 } else { 0.82f32 },
+        specular: if r.stage.biome == .FrostbiteGlacier { 0.42f32 } else { 0.14f32 },
+        emissive: cap_emissive,
+        emissive_strength: cap_em_str,
     })
     fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
         normal_map: grass_nrm,
@@ -1011,13 +1486,16 @@ priv fn draw_opaque_scene_contents(
         occlusion_strength: 1.0f32,
         use_mr_ao: false,
     })
-    fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(199u8, 245u8, 82u8), 0.42f32, 0.55f32))
+    let sss_tint = if is_meadow { fletch.Rgba.rgb(199u8, 245u8, 82u8) } else { r.palette.turf_tint }
+    fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(sss_tint, 0.42f32, 0.55f32))
     fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
 
-    // Sculpted stratified clay cliffs
-    let earth_tex = bank.find_texture("organic_earth_albedo")
+    // Sculpted stratified clay/rock cliffs (biome-keyed KTX2 with World 1 fallback)
+    let raw_cliff_tex = bank.find_texture(r.palette.cliff_tex_key)
+    let earth_tex = if !raw_cliff_tex.is_none() { raw_cliff_tex } else { bank.find_texture("organic_earth_albedo") }
     let clay_nrm = bank.find_texture("craft_clay_detail_normal")
-    let earth_h = bank.find_texture("organic_earth_height")
+    let raw_cliff_h = bank.find_texture(r.palette.cliff_height_key)
+    let earth_h = if !raw_cliff_h.is_none() { raw_cliff_h } else { bank.find_texture("organic_earth_height") }
     let use_clay_sh = !r.shaders.clay_strata.is_none()
     if use_clay_sh {
         let _ = fletch.set_shader_3d_texture_slot(r.shaders.clay_strata, 0u32, r.interaction_tex)
@@ -1265,6 +1743,18 @@ pub fn DioramaRenderer.render_frame(
         fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, dst, time_sec)
     }
     r.frame_count = r.frame_count + 1u64
+}
+
+/// Draws `CollisionWorld3D.debug_draw` wireframe bounds for solid/sensor/water volumes (Studio & dev QA overlay).
+pub fn draw_collision_debug_3d(cam_x: f32, cw: view fletch.CollisionWorld3D) needs { fletch.Draw3D } {
+    let cam = CameraRig3D.pose_at_x(cam_x)
+    fletch.begin_mode_3d(cam)
+    cw.debug_draw(
+        fletch.Rgba.new(96u8, 240u8, 128u8, 200u8),
+        fletch.Rgba.new(255u8, 212u8, 64u8, 200u8),
+        fletch.Rgba.new(64u8, 204u8, 255u8, 200u8),
+    )
+    fletch.end_mode_3d()
 }
 
 pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch.Draw, fletch.Draw3D } {

@@ -1,13 +1,108 @@
 namespace mango_steam
 
-/// Thin C23 flat-API boundary over `steam_api_flat.h` (offline mock in M0).
+/// Full 11-interface C23 flat-API boundary over `steam_api_flat.h` + `SteamAPI_ManualDispatch`
+/// (verified offline under `--asan` with zero heap allocations / zero leaks).
 pub extern service MangoSteamSys {
+    // 1. Lifecycle & Manual Dispatch
     fn init(app_id: u32, allow_offline: i32) -> i32 = "mango_steam_init"
     fn shutdown() = "mango_steam_shutdown"
     fn is_initialized() -> i32 = "mango_steam_is_initialized"
     fn is_online() -> i32 = "mango_steam_is_online"
-    fn run_frame() -> u32 = "mango_steam_run_frame"
+    fn restart_app_if_necessary(app_id: u32, is_packaged: i32, is_smoke: i32, allow_offline: i32) -> i32 = "mango_steam_restart_app_if_necessary"
     fn get_app_id() -> u32 = "mango_steam_get_app_id"
+    fn push_mock_callback(cb_id: i32, reason: i32, lobby: [u8], friend_id: [u8]) -> i32 = "mango_steam_push_mock_callback"
+    fn run_frame() -> u32 = "mango_steam_run_frame"
+    fn poll_event(mut out_cb_id: [i32], mut out_reason: [i32], mut out_lobby: [u8], mut out_friend: [u8]) -> i32 = "mango_steam_poll_event"
+
+    // 2. ISteamApps
+    fn apps_build_id() -> u32 = "mango_steam_apps_build_id"
+    fn apps_language(mut out_buf: [u8]) -> i32 = "mango_steam_apps_language"
+    fn apps_available_languages(mut out_buf: [u8]) -> i32 = "mango_steam_apps_available_languages"
+    fn apps_beta_name(mut out_buf: [u8]) -> i32 = "mango_steam_apps_beta_name"
+    fn apps_is_subscribed() -> i32 = "mango_steam_apps_is_subscribed"
+    fn apps_is_low_violence() -> i32 = "mango_steam_apps_is_low_violence"
+    fn apps_is_dlc_installed(dlc_app_id: u32) -> i32 = "mango_steam_apps_is_dlc_installed"
+
+    // 3. ISteamUser
+    fn user_get_steam_id(mut out_buf: [u8]) -> i32 = "mango_steam_user_get_steam_id"
+    fn user_get_auth_ticket(identity: [u8], mut out_handle: [u32], mut out_hex: [u8]) -> i32 = "mango_steam_user_get_auth_ticket"
+    fn user_cancel_auth_ticket(handle: u32) -> i32 = "mango_steam_user_cancel_auth_ticket"
+    fn user_active_auth_ticket_count() -> u32 = "mango_steam_user_active_auth_ticket_count"
+
+    // 4. ISteamRemoteStorage
+    fn cloud_enabled_account() -> i32 = "mango_steam_cloud_enabled_account"
+    fn cloud_enabled_app() -> i32 = "mango_steam_cloud_enabled_app"
+    fn cloud_set_mock_enabled(account_on: i32, app_on: i32) = "mango_steam_cloud_set_mock_enabled"
+    fn cloud_inject_fault(fail_next_write: i32, fail_next_read: i32) = "mango_steam_cloud_inject_fault"
+    fn cloud_file_write(name: [u8], data: [u8]) -> i32 = "mango_steam_cloud_file_write"
+    fn cloud_file_exists(name: [u8]) -> i32 = "mango_steam_cloud_file_exists"
+    fn cloud_file_read(name: [u8], mut out_buf: [u8]) -> i32 = "mango_steam_cloud_file_read"
+    fn cloud_file_delete(name: [u8]) -> i32 = "mango_steam_cloud_file_delete"
+    fn cloud_get_file_count() -> i32 = "mango_steam_cloud_get_file_count"
+    fn cloud_get_file_name_and_size(idx: i32, mut out_name: [u8], mut out_size: [u32]) -> i32 = "mango_steam_cloud_get_file_name_and_size"
+
+    // 5. ISteamInput
+    fn input_init() -> i32 = "mango_steam_input_init"
+    fn input_shutdown() = "mango_steam_input_shutdown"
+    fn input_get_connected_count() -> u32 = "mango_steam_input_get_connected_count"
+    fn input_get_controller_type(idx: u32) -> i32 = "mango_steam_input_get_controller_type"
+    fn input_set_mock_controller(idx: u32, kind: i32) = "mango_steam_input_set_mock_controller"
+    fn input_trigger_vibration(idx: u32, left_u16: u32, right_u16: u32) -> i32 = "mango_steam_input_trigger_vibration"
+    fn input_last_vibration_left() -> u32 = "mango_steam_input_last_vibration_left"
+    fn input_last_vibration_right() -> u32 = "mango_steam_input_last_vibration_right"
+
+    // 6. ISteamFriends + Overlay
+    fn friends_persona_name(mut out_buf: [u8]) -> i32 = "mango_steam_friends_persona_name"
+    fn friends_steam_level() -> i32 = "mango_steam_friends_steam_level"
+    fn friends_set_rich_presence(key: [u8], val: [u8]) -> i32 = "mango_steam_friends_set_rich_presence"
+    fn friends_get_rich_presence(key: [u8], mut out_buf: [u8]) -> i32 = "mango_steam_friends_get_rich_presence"
+    fn friends_clear_rich_presence() = "mango_steam_friends_clear_rich_presence"
+    fn overlay_activate(target_id: i32, arg: [u8]) -> i32 = "mango_steam_overlay_activate"
+    fn overlay_activate_invite(lobby_id: u64) -> i32 = "mango_steam_overlay_activate_invite"
+    fn overlay_last_target() -> i32 = "mango_steam_overlay_last_target"
+
+    // 7. ISteamMatchmaking
+    fn lobby_create(max_members: i32, mut out_lobby_id: [u64]) -> i32 = "mango_steam_lobby_create"
+    fn lobby_set_data(lobby_id: u64, key: [u8], val: [u8]) -> i32 = "mango_steam_lobby_set_data"
+    fn lobby_get_data(lobby_id: u64, key: [u8], mut out_buf: [u8]) -> i32 = "mango_steam_lobby_get_data"
+    fn lobby_join(lobby_id: u64) -> i32 = "mango_steam_lobby_join"
+    fn lobby_leave(lobby_id: u64) -> i32 = "mango_steam_lobby_leave"
+    fn lobby_parse_connect_arg(arg: [u8], mut out_lobby_id: [u64]) -> i32 = "mango_steam_lobby_parse_connect_arg"
+
+    // 8. ISteamUserStats (Stats)
+    fn stats_get_i32(name: [u8], mut out_val: [i32]) -> i32 = "mango_steam_stats_get_i32"
+    fn stats_set_i32(name: [u8], val: i32) -> i32 = "mango_steam_stats_set_i32"
+    fn stats_store() -> i32 = "mango_steam_stats_store"
+    fn stats_store_count() -> u32 = "mango_steam_stats_store_count"
+
+    // 9. ISteamUserStats (Achievements)
+    fn ach_get(id: [u8]) -> i32 = "mango_steam_ach_get"
+    fn ach_set(id: [u8]) -> i32 = "mango_steam_ach_set"
+    fn ach_clear(id: [u8]) -> i32 = "mango_steam_ach_clear"
+    fn ach_unlocked_count() -> u32 = "mango_steam_ach_unlocked_count"
+
+    // 10. ISteamUtils + Deck OSK
+    fn utils_is_steam_deck() -> i32 = "mango_steam_utils_is_steam_deck"
+    fn utils_set_mock_steam_deck(on: i32) = "mango_steam_utils_set_mock_steam_deck"
+    fn utils_server_real_time() -> u64 = "mango_steam_utils_server_real_time"
+    fn utils_show_gamepad_text_input(input_mode: i32, line_mode: i32, desc: [u8], max_chars: i32, existing: [u8], mut out_buf: [u8]) -> i32 = "mango_steam_utils_show_gamepad_text_input"
+    fn utils_last_osk_max_chars() -> i32 = "mango_steam_utils_last_osk_max_chars"
+    fn utils_show_floating_osk(mode: i32, x: i32, y: i32, w: i32, h: i32) -> i32 = "mango_steam_utils_show_floating_osk"
+    fn utils_last_floating_osk_mode() -> i32 = "mango_steam_utils_last_floating_osk_mode"
+
+    // 11. ISteamUGC (Workshop)
+    fn ugc_set_needs_legal_agreement(needs_agree: i32) = "mango_steam_ugc_set_needs_legal_agreement"
+    fn ugc_set_dir(dir: [u8]) -> i32 = "mango_steam_ugc_set_dir"
+    fn ugc_create_item(mut out_file_id: [u64]) -> i32 = "mango_steam_ugc_create_item"
+    fn ugc_submit_item(file_id: u64, title: [u8], tags_csv: [u8], visibility: i32, declared_bytes: u32, content: [u8]) -> i32 = "mango_steam_ugc_submit_item"
+    fn ugc_query_count(sort_mode: i32) -> i32 = "mango_steam_ugc_query_count"
+    fn ugc_get_item_title(file_id: u64, mut out_buf: [u8]) -> i32 = "mango_steam_ugc_get_item_title"
+    fn ugc_read_item_content(file_id: u64, mut out_buf: [u8]) -> i32 = "mango_steam_ugc_read_item_content"
+    fn ugc_subscribe(file_id: u64) -> i32 = "mango_steam_ugc_subscribe"
+    fn ugc_unsubscribe(file_id: u64) -> i32 = "mango_steam_ugc_unsubscribe"
+    fn ugc_vote(file_id: u64, vote_up: i32) -> i32 = "mango_steam_ugc_vote"
+    fn ugc_get_item_state(file_id: u64) -> i32 = "mango_steam_ugc_get_item_state"
+    fn ugc_get_votes(file_id: u64) -> i32 = "mango_steam_ugc_get_votes"
 }
 
 pub fn init_offline(app_id: u32) -> bool needs { MangoSteamSys } {

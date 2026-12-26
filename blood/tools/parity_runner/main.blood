@@ -1305,6 +1305,49 @@ pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std
     fails
 }
 
+pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fails: Vec<str> = []
+    let text = read_fixture("stages_35.json")?
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+    match root.get("stages") {
+        .Some(stages_node) => {
+            let it = stages_node.elems()
+            let idx: u64 = 0u64
+            while true {
+                match it.next(stages_node) {
+                    .Some(st) => {
+                        let sid = doc_str_or(st, "id", "idx_${idx}")
+                        if st.get("level") is .Some(lvl) {
+                            let fw = mango_core.MangoFletchWorld.from_doc_node(lvl)
+                            for tick in 0..60u32 {
+                                let inp = mango_core.MangoFletchInput {
+                                    wish_x: if tick < 40u32 { 1.0f32 } else { -0.5f32 },
+                                    jump_pressed: tick == 10u32 || tick == 35u32,
+                                    jump_held: (tick >= 10u32 && tick <= 18u32) || (tick >= 35u32 && tick <= 42u32),
+                                    climb_y: 0.0f32,
+                                }
+                                let rep = fw.step(inp, 1.0f32 / 60.0f32)
+                                if !std.f32.is_finite(rep.player_pos.x) || !std.f32.is_finite(rep.player_pos.y) ||
+                                   !std.f32.is_finite(rep.player_vel.x) || !std.f32.is_finite(rep.player_vel.y) {
+                                    fails.push("fletch_world.${sid}.t${tick}: non-finite state")
+                                    break
+                                }
+                            }
+                        } else {
+                            fails.push("fletch_world.${sid}: missing level")
+                        }
+                        idx = idx + 1u64
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => { fails.push("fletch_world: missing stages") }
+    }
+    fails
+}
+
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let n = verify_all_fixture_headers()?
@@ -1316,16 +1359,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         let f2 = verify_physics_traces_60hz()?
         let f4 = verify_creator_qr_pacing()?
         let f5 = verify_world_biomes_and_systems()?
-        let total = f1.len() + f2.len() + f4.len() + f5.len()
+        let f6 = verify_fletch_world_35_stages()?
+        let total = f1.len() + f2.len() + f4.len() + f5.len() + f6.len()
         if total > 0u64 {
             for i in 0..f1.len() { std.sys.Stdio.eprintln("[parity_runner] F1 FAIL: ${f1[i]}") }
             for i in 0..f2.len() { std.sys.Stdio.eprintln("[parity_runner] F2 FAIL: ${f2[i]}") }
             for i in 0..f4.len() { std.sys.Stdio.eprintln("[parity_runner] F4 FAIL: ${f4[i]}") }
             for i in 0..f5.len() { std.sys.Stdio.eprintln("[parity_runner] F5 FAIL: ${f5[i]}") }
+            for i in 0..f6.len() { std.sys.Stdio.eprintln("[parity_runner] F6 FAIL: ${f6[i]}") }
             std.sys.Stdio.eprintln("[parity_runner] FAIL: ${total} mismatches")
             return 1u8
         }
-        out_line("[parity_runner] PASS headers=${n}/5 stages_35=36/36+pack physics_traces=18/18 creator_qr_pacing=OK biomes_systems=OK engine=${mango_core.ENGINE_VERSION}")
+        out_line("[parity_runner] PASS headers=${n}/5 stages_35=36/36+pack physics_traces=18/18 fletch_world=36/36x60t creator_qr_pacing=OK biomes_systems=OK engine=${mango_core.ENGINE_VERSION}")
         0u8
     } catch {
         std.sys.IoError { .. } => {
