@@ -161,3 +161,47 @@ test "M3 all 7 biome palettes and 5 lighting moods produce distinct linear HDR s
     let dusk = palette_for_biome_and_lighting(.SunpetalMeadow, .TwilightDusk)
     assert dusk.sky_zenith.b < w1.sky_zenith.b
 }
+
+test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
+    provide { fletch.Headless.Software(160u32, 90u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let stage = builtin_stage_1_1_visual()
+        stage.fire_flames.push(160.0f32)
+        let cfg = RenderPipelineConfig {
+            width: 160u32,
+            height: 90u32,
+            msaa_samples: 1u32,
+            shadow_map_size: 256u32,
+            enable_csm: false,
+            enable_hdr_postfx: false,
+            enable_god_rays: false,
+            enable_dof: false,
+            enable_bloom: false,
+            enable_cas: false,
+            enable_ssao: false,
+            enable_mist: false,
+            enable_vignette: false,
+        }
+        let renderer = DioramaRenderer.create(cfg, move stage)
+        // Seed non-default maps + GGX ext before rendering procedural fire_flame_gpu, goal_halo_gpu, kit.*, and water_mesh_gpu
+        fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
+            normal_map: renderer.interaction_tex,
+            metallic_roughness_map: renderer.interaction_tex,
+            emissive_map: renderer.interaction_tex,
+            normal_scale: 2.0f32,
+            occlusion_strength: 0.5f32,
+            use_mr_ao: true,
+        })
+        fletch.set_material_ext_3d(fletch.Material3DExt.ggx())
+        renderer.render_frame(mut bank, stage_1_1_goal_cam_x(), 1648.0, 188.0, 0.5f32, 0.0f32)
+        let (_mat, maps, ext) = fletch.get_material_state_3d()
+        assert maps.normal_map.is_none()
+        assert maps.metallic_roughness_map.is_none()
+        assert maps.emissive_map.is_none()
+        assert !maps.use_mr_ao
+        assert !ext.is_active()
+        renderer.unload()
+        bank.unload()
+    }
+}
