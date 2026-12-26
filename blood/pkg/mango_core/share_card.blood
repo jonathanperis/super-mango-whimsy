@@ -1,0 +1,224 @@
+namespace mango_core
+
+@derive(Copy, Eq, Show)
+pub enum PhysicsPresetId {
+    ClassicMango
+    TightKaizo
+    FloatyMoon
+    TurboSpeedrun
+    GlacierSlide
+    Custom
+}
+
+pub fn physics_preset_id_str(id: PhysicsPresetId) -> str {
+    match id {
+        .ClassicMango => "classic_mango",
+        .TightKaizo => "tight_kaizo",
+        .FloatyMoon => "floaty_moon",
+        .TurboSpeedrun => "turbo_speedrun",
+        .GlacierSlide => "glacier_slide",
+        .Custom => "custom",
+    }
+}
+
+pub fn physics_preset_name(id: PhysicsPresetId) -> str {
+    match id {
+        .ClassicMango => "Classic Mango",
+        .TightKaizo => "Tight Kaizo",
+        .FloatyMoon => "Floaty Moon",
+        .TurboSpeedrun => "Turbo Speedrun",
+        .GlacierSlide => "Glacier Slide",
+        .Custom => "Custom Physics",
+    }
+}
+
+/// Effective physics overrides (negative means unset / auto).
+pub struct PhysicsOverrides {
+    pub walk_max_speed: f64
+    pub run_max_speed: f64
+    pub walk_ground_accel: f64
+    pub run_ground_accel: f64
+    pub ground_friction: f64
+    pub ground_counter_accel: f64
+    pub air_accel_walk: f64
+    pub air_accel_run: f64
+    pub air_friction: f64
+    pub cam_lookahead_vx_factor: f64
+    pub cam_lookahead_max: f64
+}
+
+pub fn PhysicsOverrides.auto() -> PhysicsOverrides {
+    PhysicsOverrides {
+        walk_max_speed: -1.0,
+        run_max_speed: -1.0,
+        walk_ground_accel: -1.0,
+        run_ground_accel: -1.0,
+        ground_friction: -1.0,
+        ground_counter_accel: -1.0,
+        air_accel_walk: -1.0,
+        air_accel_run: -1.0,
+        air_friction: -1.0,
+        cam_lookahead_vx_factor: -1.0,
+        cam_lookahead_max: -1.0,
+    }
+}
+
+pub fn PhysicsOverrides.defaults() -> PhysicsOverrides {
+    PhysicsOverrides {
+        walk_max_speed: 100.0,
+        run_max_speed: 250.0,
+        walk_ground_accel: 750.0,
+        run_ground_accel: 600.0,
+        ground_friction: 550.0,
+        ground_counter_accel: 100.0,
+        air_accel_walk: 350.0,
+        air_accel_run: 180.0,
+        air_friction: 80.0,
+        cam_lookahead_vx_factor: 0.20,
+        cam_lookahead_max: 50.0,
+    }
+}
+
+priv fn approx_eq(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) <= 0.001
+}
+
+priv fn eff_ov(raw: f64, def_v: f64) -> f64 {
+    if !std.f64.is_finite(raw) || raw < 0.0 { def_v } else { raw }
+}
+
+priv fn matches_preset(p: view PhysicsOverrides, d: view PhysicsOverrides, t: view PhysicsOverrides) -> bool {
+    approx_eq(eff_ov(p.walk_max_speed, d.walk_max_speed), t.walk_max_speed) &&
+    approx_eq(eff_ov(p.run_max_speed, d.run_max_speed), t.run_max_speed) &&
+    approx_eq(eff_ov(p.walk_ground_accel, d.walk_ground_accel), t.walk_ground_accel) &&
+    approx_eq(eff_ov(p.run_ground_accel, d.run_ground_accel), t.run_ground_accel) &&
+    approx_eq(eff_ov(p.ground_friction, d.ground_friction), t.ground_friction) &&
+    approx_eq(eff_ov(p.ground_counter_accel, d.ground_counter_accel), t.ground_counter_accel) &&
+    approx_eq(eff_ov(p.air_accel_walk, d.air_accel_walk), t.air_accel_walk) &&
+    approx_eq(eff_ov(p.air_accel_run, d.air_accel_run), t.air_accel_run) &&
+    approx_eq(eff_ov(p.air_friction, d.air_friction), t.air_friction) &&
+    approx_eq(eff_ov(p.cam_lookahead_vx_factor, d.cam_lookahead_vx_factor), t.cam_lookahead_vx_factor) &&
+    approx_eq(eff_ov(p.cam_lookahead_max, d.cam_lookahead_max), t.cam_lookahead_max)
+}
+
+pub fn detect_physics_preset(p: view PhysicsOverrides) -> PhysicsPresetId {
+    let d = PhysicsOverrides.defaults()
+    let all_auto = p.walk_max_speed < 0.0 && p.run_max_speed < 0.0 && p.walk_ground_accel < 0.0 &&
+                   p.run_ground_accel < 0.0 && p.ground_friction < 0.0 && p.ground_counter_accel < 0.0 &&
+                   p.air_accel_walk < 0.0 && p.air_accel_run < 0.0 && p.air_friction < 0.0 &&
+                   p.cam_lookahead_vx_factor < 0.0 && p.cam_lookahead_max < 0.0
+    if all_auto || matches_preset(p, d, d) { return .ClassicMango }
+
+    let kaizo = PhysicsOverrides {
+        walk_max_speed: 215.0, run_max_speed: 268.0, walk_ground_accel: 1200.0, run_ground_accel: 1050.0,
+        ground_friction: 950.0, ground_counter_accel: 820.0, air_accel_walk: 520.0, air_accel_run: 380.0,
+        air_friction: 140.0, cam_lookahead_vx_factor: 0.3, cam_lookahead_max: 76.0,
+    }
+    if matches_preset(p, d, kaizo) { return .TightKaizo }
+
+    let moon = PhysicsOverrides {
+        walk_max_speed: 190.0, run_max_speed: 240.0, walk_ground_accel: 540.0, run_ground_accel: 460.0,
+        ground_friction: 320.0, ground_counter_accel: 280.0, air_accel_walk: 420.0, air_accel_run: 320.0,
+        air_friction: 24.0, cam_lookahead_vx_factor: 0.4, cam_lookahead_max: 104.0,
+    }
+    if matches_preset(p, d, moon) { return .FloatyMoon }
+
+    let turbo = PhysicsOverrides {
+        walk_max_speed: 255.0, run_max_speed: 335.0, walk_ground_accel: 980.0, run_ground_accel: 880.0,
+        ground_friction: 620.0, ground_counter_accel: 540.0, air_accel_walk: 440.0, air_accel_run: 290.0,
+        air_friction: 60.0, cam_lookahead_vx_factor: 0.48, cam_lookahead_max: 128.0,
+    }
+    if matches_preset(p, d, turbo) { return .TurboSpeedrun }
+
+    let glacier = PhysicsOverrides {
+        walk_max_speed: 205.0, run_max_speed: 265.0, walk_ground_accel: 360.0, run_ground_accel: 310.0,
+        ground_friction: 110.0, ground_counter_accel: 190.0, air_accel_walk: 260.0, air_accel_run: 160.0,
+        air_friction: 32.0, cam_lookahead_vx_factor: 0.38, cam_lookahead_max: 96.0,
+    }
+    if matches_preset(p, d, glacier) { return .GlacierSlide }
+
+    .Custom
+}
+
+pub struct ShareCardMoodInfo {
+    pub mood_id: LightingPreset
+    pub label: str
+    pub short_label: str
+    pub sky_top_hex: str
+    pub sky_mid_hex: str
+    pub sky_bottom_hex: str
+    pub accent_hex: str
+    pub backdrop_top_hex: str
+    pub backdrop_bottom_hex: str
+    pub border_hex: str
+}
+
+pub fn get_share_card_mood(mood: LightingPreset) -> ShareCardMoodInfo {
+    match mood {
+        .Sunny => ShareCardMoodInfo {
+            mood_id: .Sunny, label: "Sunny Alpine", short_label: "Sunny",
+            sky_top_hex: "#2576D6", sky_mid_hex: "#4FA0EB", sky_bottom_hex: "#9BD2F8", accent_hex: "#FFF0C2",
+            backdrop_top_hex: "#0b1c3a", backdrop_bottom_hex: "#132e54", border_hex: "#5cc6ff",
+        },
+        .MistyDawn => ShareCardMoodInfo {
+            mood_id: .MistyDawn, label: "Misty Dawn", short_label: "Misty",
+            sky_top_hex: "#36529A", sky_mid_hex: "#7C8CD6", sky_bottom_hex: "#E8CCE8", accent_hex: "#FFE0BC",
+            backdrop_top_hex: "#171936", backdrop_bottom_hex: "#2c254d", border_hex: "#c298e8",
+        },
+        .GoldenHour => ShareCardMoodInfo {
+            mood_id: .GoldenHour, label: "Golden Hour", short_label: "Golden",
+            sky_top_hex: "#1C3B78", sky_mid_hex: "#4C4F8E", sky_bottom_hex: "#F28A52", accent_hex: "#FFB24A",
+            backdrop_top_hex: "#121836", backdrop_bottom_hex: "#331f2a", border_hex: "#ffb24a",
+        },
+        .TwilightDusk => ShareCardMoodInfo {
+            mood_id: .TwilightDusk, label: "Twilight Dusk", short_label: "Twilight",
+            sky_top_hex: "#18205C", sky_mid_hex: "#4C3D8C", sky_bottom_hex: "#DE8698", accent_hex: "#98D4FF",
+            backdrop_top_hex: "#0f1333", backdrop_bottom_hex: "#2a1a3d", border_hex: "#98d4ff",
+        },
+        .AlpenglowSunset => ShareCardMoodInfo {
+            mood_id: .AlpenglowSunset, label: "Alpenglow Sunset", short_label: "Alpenglow",
+            sky_top_hex: "#16164A", sky_mid_hex: "#6A307E", sky_bottom_hex: "#F45D68", accent_hex: "#FFA274",
+            backdrop_top_hex: "#120d2e", backdrop_bottom_hex: "#36152c", border_hex: "#f45d68",
+        },
+    }
+}
+
+pub struct ShareCardMetadata {
+    pub eyebrow: str
+    pub title: str
+    pub phase_code: str
+    pub difficulty_stars: u32
+    pub creator_verified: bool
+    pub verified_label: str
+    pub mood: ShareCardMoodInfo
+    pub physics_preset: PhysicsPresetId
+    pub screen_count: u32
+    pub par_time_sec: u32
+}
+
+pub fn build_share_card_metadata(
+    title: str,
+    phase_code: str,
+    difficulty: u32,
+    mood: LightingPreset,
+    physics: view PhysicsOverrides,
+    screen_count: u32,
+    par_time_sec: u32,
+    creator_verified: bool,
+) -> ShareCardMetadata {
+    let stars = if difficulty < 1u32 { 1u32 } else if difficulty > 5u32 { 5u32 } else { difficulty }
+    let sc = if screen_count < 1u32 { 1u32 } else { screen_count }
+    let par = if par_time_sec < 1u32 { 45u32 } else { par_time_sec }
+    ShareCardMetadata {
+        eyebrow: "STUDIO COURSE CARD",
+        title: title.clone(),
+        phase_code: phase_code.clone(),
+        difficulty_stars: stars,
+        creator_verified,
+        verified_label: if creator_verified { "CREATOR VERIFIED" } else { "" },
+        mood: get_share_card_mood(mood),
+        physics_preset: detect_physics_preset(physics),
+        screen_count: sc,
+        par_time_sec: par,
+    }
+}

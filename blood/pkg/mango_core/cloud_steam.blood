@@ -1,0 +1,404 @@
+namespace mango_core
+
+// ---------------------------------------------------------------------------
+// Cloud `_meta.keys` v2 Timestamp Merge (matches desktop/src/cloudStore.cjs)
+// ---------------------------------------------------------------------------
+
+pub struct CloudKvEntry {
+    pub key: str
+    pub value: str
+    pub ts: i64
+}
+
+pub struct CloudEnvelope {
+    pub ok: bool
+    pub entries: Vec<CloudKvEntry>
+}
+
+priv fn is_safe_cloud_key(k: str) -> bool {
+    if k == "" || k == "_meta" || k == "__proto__" || k == "constructor" || k == "prototype" {
+        return false
+    }
+    true
+}
+
+pub fn parse_cloud_envelope(raw_bytes: [u8]) -> CloudEnvelope {
+    if raw_bytes.len() == 0u64 {
+        return CloudEnvelope { ok: false, entries: [] }
+    }
+    let res: Option<CloudEnvelope> = try {
+        let doc = std.json.Doc.parse_bytes(raw_bytes)?
+        let root = doc.root()
+        if !root.is_object() {
+            .Some(CloudEnvelope { ok: false, entries: [] })
+        } else {
+            let meta_updated: i64 = 0i64
+            match root.get("_meta") {
+                .Some(m) => {
+                    if m.is_object() {
+                        match m.get("updatedAt") {
+                            .Some(u) => {
+                                match u.as_f64() {
+                                    .Some(fv) => { if std.f64.is_finite(fv) { meta_updated = fv.to_i64() } }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                .None => {}
+            }
+            let entries: Vec<CloudKvEntry> = []
+            let fit = root.fields()
+            while true {
+                match fit.next(root) {
+                    .Some(fld) => {
+                        let k = fld.key_str()
+                        if !is_safe_cloud_key(k) { continue }
+                        match root.get(k.clone()) {
+                            .Some(vn) => {
+                                match vn.as_str() {
+                                    .Some(vs) => {
+                                        let ts = meta_updated
+                                        match root.get("_meta") {
+                                            .Some(m) => {
+                                                match m.get("keys") {
+                                                    .Some(ks) => {
+                                                        if ks.is_object() {
+                                                            match ks.get(k.clone()) {
+                                                                .Some(kv) => {
+                                                                    match kv.as_f64() {
+                                                                        .Some(tv) => {
+                                                                            if std.f64.is_finite(tv) { ts = tv.to_i64() }
+                                                                        }
+                                                                        .None => {}
+                                                                    }
+                                                                }
+                                                                .None => {}
+                                                            }
+                                                        }
+                                                    }
+                                                    .None => {}
+                                                }
+                                            }
+                                            .None => {}
+                                        }
+                                        entries.push(CloudKvEntry { key: k, value: vs, ts })
+                                    }
+                                    .None => {}
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => { break }
+                }
+            }
+            .Some(CloudEnvelope { ok: true, entries })
+        }
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match res {
+        .Some(env) => env,
+        .None => CloudEnvelope { ok: false, entries: [] },
+    }
+}
+
+pub struct CloudMergeResult {
+    pub entries: Vec<CloudKvEntry>
+    pub suppress_empty_cloud_overwrite: bool
+    pub backup_needed: bool
+    pub remote_writes: u32
+}
+
+pub fn merge_cloud_envelopes(local_raw: [u8], remote_raw: [u8]) -> CloudMergeResult {
+    let local_had_bytes = local_raw.len() > 0u64
+    let loc = parse_cloud_envelope(local_raw)
+    let rem = parse_cloud_envelope(remote_raw)
+    let local_corrupt = local_had_bytes && !loc.ok
+
+    let merged: Vec<CloudKvEntry> = []
+    if loc.ok {
+        for i in 0..loc.entries.len() {
+            merged.push(loc.entries[i].clone())
+        }
+    }
+    if rem.ok {
+        for i in 0..rem.entries.len() {
+            let re: view CloudKvEntry = rem.entries[i]
+            let found = for j in 0..merged.len() {
+                if merged[j].key == re.key {
+                    if re.ts >= merged[j].ts {
+                        merged[j] = CloudKvEntry { key: re.key.clone(), value: re.value.clone(), ts: re.ts }
+                    }
+                    break true
+                }
+            } else {
+                false
+            }
+            if !found {
+                merged.push(CloudKvEntry { key: re.key.clone(), value: re.value.clone(), ts: re.ts })
+            }
+        }
+    }
+    let suppress = local_corrupt && merged.len() == 0u64
+    CloudMergeResult {
+        entries: merged,
+        suppress_empty_cloud_overwrite: suppress,
+        backup_needed: local_corrupt,
+        remote_writes: 0u32,
+    }
+}
+
+pub fn CloudMergeResult.get_value(r: view CloudMergeResult, key: str) -> Option<str> {
+    for i in 0..r.entries.len() {
+        if r.entries[i].key == key {
+            return .Some(r.entries[i].value.clone())
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Steam Progress Tracker (20 Achievements + 11 Stats)
+// ---------------------------------------------------------------------------
+
+pub const STEAM_ACHIEVEMENT_COUNT: u64 = 20u64
+pub const STEAM_STAT_COUNT: u64 = 11u64
+
+pub fn all_steam_achievement_ids() -> [str; 20] {
+    [
+        "ach_first_clear",
+        "ach_s_rank",
+        "ach_no_damage",
+        "ach_speedrun_par",
+        "ach_all_wonder_coins",
+        "ach_wonder_seed",
+        "ach_key_master",
+        "ach_pswitch_pro",
+        "ach_stomp_combo_25",
+        "ach_seven_worlds",
+        "ach_thirty_five_master",
+        "ach_celestial_finale",
+        "ach_first_save",
+        "ach_verified_creator",
+        "ach_workshop_publisher",
+        "ach_workshop_remixer",
+        "ach_pack_architect",
+        "ach_grand_pack_20",
+        "ach_atmosphere_artist",
+        "ach_trigger_engineer",
+    ]
+}
+
+pub fn all_steam_stat_names() -> [str; 11] {
+    [
+        "stages_cleared",
+        "stages_saved",
+        "workshop_published",
+        "coins_collected",
+        "wonder_coins_collected",
+        "enemies_stomped",
+        "no_damage_clears",
+        "s_rank_clears",
+        "keys_collected",
+        "p_switches_triggered",
+        "packs_created",
+    ]
+}
+
+pub struct SteamProgressTracker {
+    pub unlocked_ids: Vec<str>
+    pub cleared_official_ids: Vec<str>
+    pub cleared_worlds: Vec<u32>
+    pub stat_stages_cleared: u32
+    pub stat_stages_saved: u32
+    pub stat_workshop_published: u32
+    pub stat_coins_collected: u32
+    pub stat_wonder_coins_collected: u32
+    pub stat_enemies_stomped: u32
+    pub stat_no_damage_clears: u32
+    pub stat_s_rank_clears: u32
+    pub stat_keys_collected: u32
+    pub stat_p_switches_triggered: u32
+    pub stat_packs_created: u32
+    pending_coins: u32
+}
+
+pub fn SteamProgressTracker.new() -> SteamProgressTracker {
+    SteamProgressTracker {
+        unlocked_ids: [],
+        cleared_official_ids: [],
+        cleared_worlds: [],
+        stat_stages_cleared: 0u32,
+        stat_stages_saved: 0u32,
+        stat_workshop_published: 0u32,
+        stat_coins_collected: 0u32,
+        stat_wonder_coins_collected: 0u32,
+        stat_enemies_stomped: 0u32,
+        stat_no_damage_clears: 0u32,
+        stat_s_rank_clears: 0u32,
+        stat_keys_collected: 0u32,
+        stat_p_switches_triggered: 0u32,
+        stat_packs_created: 0u32,
+        pending_coins: 0u32,
+    }
+}
+
+priv fn unlock_one(mut t: SteamProgressTracker, id: str, mut newly: Vec<str>) {
+    for i in 0..t.unlocked_ids.len() {
+        if t.unlocked_ids[i] == id { return }
+    }
+    t.unlocked_ids.push(id.clone())
+    newly.push(id.clone())
+}
+
+priv fn flush_pending_coins(mut t: SteamProgressTracker) {
+    if t.pending_coins > 0u32 {
+        t.stat_coins_collected = t.stat_coins_collected + t.pending_coins
+        t.pending_coins = 0u32
+    }
+}
+
+pub struct StageClearInput {
+    pub stage_id: str
+    pub phase_code: str
+    pub world_number: u32
+    pub is_custom_stage: bool
+    pub is_s_rank: bool
+    pub no_damage: bool
+    pub under_par: bool
+    pub all_wonder_coins: bool
+    pub has_wonder_seed: bool
+    pub used_key: bool
+    pub used_p_switch: bool
+}
+
+pub fn SteamProgressTracker.record_stage_clear(mut t: SteamProgressTracker, inp: view StageClearInput) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_stages_cleared = t.stat_stages_cleared + 1u32
+    unlock_one(mut t, "ach_first_clear", mut newly)
+    if inp.is_s_rank {
+        t.stat_s_rank_clears = t.stat_s_rank_clears + 1u32
+        unlock_one(mut t, "ach_s_rank", mut newly)
+    }
+    if inp.no_damage {
+        t.stat_no_damage_clears = t.stat_no_damage_clears + 1u32
+        unlock_one(mut t, "ach_no_damage", mut newly)
+    }
+    if inp.under_par { unlock_one(mut t, "ach_speedrun_par", mut newly) }
+    if inp.all_wonder_coins { unlock_one(mut t, "ach_all_wonder_coins", mut newly) }
+    if inp.has_wonder_seed { unlock_one(mut t, "ach_wonder_seed", mut newly) }
+    if inp.used_key { unlock_one(mut t, "ach_key_master", mut newly) }
+    if inp.used_p_switch { unlock_one(mut t, "ach_pswitch_pro", mut newly) }
+
+    if !inp.is_custom_stage {
+        let seen_s = for i in 0..t.cleared_official_ids.len() {
+            if t.cleared_official_ids[i] == inp.stage_id { break true }
+        } else {
+            false
+        }
+        if !seen_s && inp.stage_id != "" { t.cleared_official_ids.push(inp.stage_id.clone()) }
+        if inp.world_number >= 1u32 && inp.world_number <= 7u32 {
+            let seen_w = for i in 0..t.cleared_worlds.len() {
+                if t.cleared_worlds[i] == inp.world_number { break true }
+            } else {
+                false
+            }
+            if !seen_w { t.cleared_worlds.push(inp.world_number) }
+        }
+        if t.cleared_worlds.len() >= 7u64 { unlock_one(mut t, "ach_seven_worlds", mut newly) }
+        if t.cleared_official_ids.len() >= 35u64 { unlock_one(mut t, "ach_thirty_five_master", mut newly) }
+        if inp.phase_code == "7-5" || inp.stage_id == "w7_p5" { unlock_one(mut t, "ach_celestial_finale", mut newly) }
+    }
+    flush_pending_coins(mut t)
+    newly
+}
+
+pub fn SteamProgressTracker.record_coin_collected(mut t: SteamProgressTracker, count: u32) {
+    if count == 0u32 { return }
+    t.pending_coins = t.pending_coins + count
+    if t.pending_coins >= 10u32 { flush_pending_coins(mut t) }
+}
+
+pub fn SteamProgressTracker.record_wonder_coin_collected(mut t: SteamProgressTracker) {
+    t.stat_wonder_coins_collected = t.stat_wonder_coins_collected + 1u32
+    flush_pending_coins(mut t)
+}
+
+pub fn SteamProgressTracker.record_wonder_seed_collected(mut t: SteamProgressTracker) -> Vec<str> {
+    let newly: Vec<str> = []
+    unlock_one(mut t, "ach_wonder_seed", mut newly)
+    newly
+}
+
+pub fn SteamProgressTracker.record_enemy_stomped(mut t: SteamProgressTracker) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_enemies_stomped = t.stat_enemies_stomped + 1u32
+    if t.stat_enemies_stomped >= 25u32 { unlock_one(mut t, "ach_stomp_combo_25", mut newly) }
+    newly
+}
+
+pub fn SteamProgressTracker.record_key_collected(mut t: SteamProgressTracker) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_keys_collected = t.stat_keys_collected + 1u32
+    unlock_one(mut t, "ach_key_master", mut newly)
+    newly
+}
+
+pub fn SteamProgressTracker.record_p_switch_activated(mut t: SteamProgressTracker) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_p_switches_triggered = t.stat_p_switches_triggered + 1u32
+    unlock_one(mut t, "ach_pswitch_pro", mut newly)
+    newly
+}
+
+@derive(Copy)
+pub struct StudioSaveFlags {
+    pub has_atmosphere: bool
+    pub has_triggers: bool
+}
+
+pub fn SteamProgressTracker.record_studio_save(mut t: SteamProgressTracker, flags: StudioSaveFlags) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_stages_saved = t.stat_stages_saved + 1u32
+    unlock_one(mut t, "ach_first_save", mut newly)
+    if flags.has_atmosphere { unlock_one(mut t, "ach_atmosphere_artist", mut newly) }
+    if flags.has_triggers { unlock_one(mut t, "ach_trigger_engineer", mut newly) }
+    newly
+}
+
+pub fn SteamProgressTracker.record_studio_verified(mut t: SteamProgressTracker, flags: StudioSaveFlags) -> Vec<str> {
+    let newly: Vec<str> = []
+    unlock_one(mut t, "ach_verified_creator", mut newly)
+    if flags.has_atmosphere { unlock_one(mut t, "ach_atmosphere_artist", mut newly) }
+    if flags.has_triggers { unlock_one(mut t, "ach_trigger_engineer", mut newly) }
+    newly
+}
+
+pub fn SteamProgressTracker.record_pack_created(mut t: SteamProgressTracker, stage_count: u32) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_packs_created = t.stat_packs_created + 1u32
+    if stage_count >= 5u32 { unlock_one(mut t, "ach_pack_architect", mut newly) }
+    if stage_count >= 20u32 { unlock_one(mut t, "ach_grand_pack_20", mut newly) }
+    newly
+}
+
+pub fn SteamProgressTracker.record_workshop_published(mut t: SteamProgressTracker, is_pack: bool, stage_count: u32) -> Vec<str> {
+    let newly: Vec<str> = []
+    t.stat_workshop_published = t.stat_workshop_published + 1u32
+    unlock_one(mut t, "ach_workshop_publisher", mut newly)
+    if is_pack {
+        if stage_count >= 5u32 { unlock_one(mut t, "ach_pack_architect", mut newly) }
+        if stage_count >= 20u32 { unlock_one(mut t, "ach_grand_pack_20", mut newly) }
+    }
+    newly
+}
+
+pub fn SteamProgressTracker.record_workshop_remixed(mut t: SteamProgressTracker) -> Vec<str> {
+    let newly: Vec<str> = []
+    unlock_one(mut t, "ach_workshop_remixer", mut newly)
+    newly
+}

@@ -6,3 +6,31 @@ test "M0 parity_runner verifies all 5 golden parity JSON fixtures exist and pars
         assert n == 5u64
     }
 }
+
+test "M1A parity_runner Fixture #1 stages_35 36/36 smw1z + clearCheckDigest + samplePack" {
+    provide { std.sys.SystemFs } {
+        let fails = verify_stages_35()?
+        assert fails.len() == 0u64
+    }
+}
+
+test "M1B parity_runner Fixture #2 physics_traces_60hz 18/18 traces" {
+    provide { std.sys.SystemFs } {
+        let fails = verify_physics_traces_60hz()?
+        assert fails.len() == 0u64
+    }
+}
+
+test "M1A parity_runner Fixture #4 creator_qr_pacing_parity" {
+    provide { std.sys.SystemFs } {
+        let fails = verify_creator_qr_pacing()?
+        assert fails.len() == 0u64
+    }
+}
+
+test "M1A parity_runner Fixture #5 world_biomes_and_systems_parity" {
+    provide { std.sys.SystemFs } {
+        let fails = verify_world_biomes_and_systems()?
+        assert fails.len() == 0u64
+    }
+}
