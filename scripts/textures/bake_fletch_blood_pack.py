@@ -117,7 +117,7 @@ def transcode_and_verify_one(
     category: str,
     logical_key: str,
     rel_hd_path: str,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, str, dict[str, Any]]:
     if not rel_hd_path.startswith("hd/"):
         raise RuntimeError(f"Unexpected hd manifest path: {rel_hd_path}")
     src_rel = rel_hd_path[3:]
@@ -181,7 +181,7 @@ def transcode_and_verify_one(
         raise RuntimeError(f"{dst_path.name}: invalid levelCount={hdr['levelCount']}")
 
     size_bytes, digest = sha256_file(dst_path)
-    return logical_key, {
+    return category, logical_key, {
         "category": category,
         "file": src_rel.replace("\\", "/"),
         "bytes": size_bytes,
@@ -260,6 +260,13 @@ def main() -> int:
     workers = min(8, os.cpu_count() or 4)
     print(f"[blood-pack] Transcoding {len(tex_jobs)} KTX2 textures to BC7+Zstd (workers={workers})...")
     textures_out: dict[str, dict[str, Any]] = {}
+    heights_out: dict[str, dict[str, Any]] = {}
+    craft_out: dict[str, dict[str, Any]] = {}
+    cat_buckets = {
+        "textures": textures_out,
+        "heights": heights_out,
+        "craftMaps": craft_out,
+    }
     vk_counts: dict[int, int] = {}
     tex_total_bytes = 0
 
@@ -270,13 +277,29 @@ def main() -> int:
         ]
         done = 0
         for fut in as_completed(futs):
-            logical_key, meta = fut.result()
-            textures_out[logical_key] = meta
+            category, logical_key, meta = fut.result()
+            if category not in cat_buckets:
+                raise RuntimeError(f"Unknown texture category: {category}")
+            bucket = cat_buckets[category]
+            if logical_key in bucket:
+                raise RuntimeError(f"Duplicate logical key in {category}: {logical_key}")
+            bucket[logical_key] = meta
             vk_counts[meta["vkFormat"]] = vk_counts.get(meta["vkFormat"], 0) + 1
             tex_total_bytes += meta["bytes"]
             done += 1
             if done % 18 == 0 or done == len(tex_jobs):
                 print(f"  [ktx2] {done}/{len(tex_jobs)} verified ({tex_total_bytes / 1_000_000:.2f} MB)")
+
+    if len(textures_out) != 56 or len(heights_out) != 13 or len(craft_out) != 3:
+        raise RuntimeError(
+            f"Unexpected KTX2 category counts: textures={len(textures_out)} (exp 56), "
+            f"heights={len(heights_out)} (exp 13), craftMaps={len(craft_out)} (exp 3)"
+        )
+    ktx2_total = len(textures_out) + len(heights_out) + len(craft_out)
+    if ktx2_total != EXPECTED_TEXTURE_COUNT or sum(vk_counts.values()) != EXPECTED_TEXTURE_COUNT:
+        raise RuntimeError(
+            f"KTX2 count mismatch: total={ktx2_total}, vk_sum={sum(vk_counts.values())}, expected={EXPECTED_TEXTURE_COUNT}"
+        )
 
     # Link & validate all 48 EXT_meshopt_compression GLBs
     models_section = hd_manifest.get("models", {})
@@ -352,6 +375,9 @@ def main() -> int:
         "supercompressionScheme": EXPECTED_SUPERCOMP,
         "counts": {
             "textures": len(textures_out),
+            "heights": len(heights_out),
+            "craftMaps": len(craft_out),
+            "ktx2Total": ktx2_total,
             "models": len(models_out),
             "audio": len(audio_out),
         },
@@ -364,6 +390,8 @@ def main() -> int:
             "ceiling": MAX_PACK_BYTES,
         },
         "textures": dict(sorted(textures_out.items())),
+        "heights": dict(sorted(heights_out.items())),
+        "craftMaps": dict(sorted(craft_out.items())),
         "models": dict(sorted(models_out.items())),
         "audio": dict(sorted(audio_out.items())),
     }
