@@ -505,6 +505,18 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     let interaction_tex = fletch.load_texture_from_image(interaction_field_to_image(interaction))
     fletch.set_texture_wrap(interaction_tex, .Clamp)
     fletch.set_texture_filter(interaction_tex, .Bilinear)
+    let init_origin = math.Vec4.new(
+        interaction.min_x.to_f32(),
+        interaction.min_z.to_f32(),
+        mango_core.INTERACTION_SPAN_X.to_f32(),
+        mango_core.INTERACTION_SPAN_Z.to_f32(),
+    )
+    if !shaders.clay_strata.is_none() {
+        let _ = fletch.set_shader_3d_vec4(shaders.clay_strata, "interact_origin", init_origin)
+    }
+    if !shaders.foliage_wind.is_none() {
+        let _ = fletch.set_shader_3d_vec4(shaders.foliage_wind, "interact_origin", init_origin)
+    }
 
     let rt_scene = if config.enable_hdr_postfx {
         fletch.load_render_texture_hdr(config.width, config.height, config.msaa_samples)
@@ -1055,18 +1067,18 @@ pub fn DioramaRenderer.render_frame(
     if !r.interaction_tex.is_none() && (r.frame_count == 0u64 || (moved_far && (r.frame_count % 4u64 == 0u64))) {
         let _ = fletch.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
         r.last_interaction_x = mx3
-    }
-    let interact_origin = math.Vec4.new(
-        r.interaction.min_x.to_f32(),
-        r.interaction.min_z.to_f32(),
-        mango_core.INTERACTION_SPAN_X.to_f32(),
-        mango_core.INTERACTION_SPAN_Z.to_f32(),
-    )
-    if !r.shaders.clay_strata.is_none() {
-        let _ = fletch.set_shader_3d_vec4(r.shaders.clay_strata, "interact_origin", interact_origin)
-    }
-    if !r.shaders.foliage_wind.is_none() {
-        let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
+        let interact_origin = math.Vec4.new(
+            r.interaction.min_x.to_f32(),
+            r.interaction.min_z.to_f32(),
+            mango_core.INTERACTION_SPAN_X.to_f32(),
+            mango_core.INTERACTION_SPAN_Z.to_f32(),
+        )
+        if !r.shaders.clay_strata.is_none() {
+            let _ = fletch.set_shader_3d_vec4(r.shaders.clay_strata, "interact_origin", interact_origin)
+        }
+        if !r.shaders.foliage_wind.is_none() {
+            let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
+        }
     }
 
     let (extra, extra_cnt) = build_extra_lights_for_focus(r.light_mgr, cam_x.to_f64())
