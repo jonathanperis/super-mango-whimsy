@@ -181,8 +181,14 @@ export interface BloodWebQaApi {
   inStudio: boolean;
   paused: boolean;
   coins: number;
+  totalCoins: number;
   hearts: number;
   wonderCoins: number;
+  wonderMix: number;
+  wonderActive: boolean;
+  wonderSeedCollected: boolean;
+  score: number;
+  lives: number;
   playerX: number;
   wasmMemoryBytes: number;
   meshSyncCount: number;
@@ -626,8 +632,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     inStudio: opts.startInStudio,
     paused: false,
     coins: 0,
+    totalCoins: 0,
     hearts: 3,
     wonderCoins: 0,
+    wonderMix: 0,
+    wonderActive: false,
+    wonderSeedCollected: false,
+    score: 0,
+    lives: 3,
     playerX: 0,
     wasmMemoryBytes: 0,
     meshSyncCount: 0,
@@ -1750,6 +1762,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
 
           const hSnap = readHudSnapshot();
+          qa.totalCoins = hSnap.totalCoins;
+          qa.wonderMix = hSnap.wonderMix;
+          qa.wonderActive = hSnap.wonderActive;
+          qa.wonderSeedCollected = hSnap.wonderSeedCollected;
+          qa.score = hSnap.score;
+          qa.lives = hSnap.lives;
           if (hudUi) {
             if (!hudEventsInit) {
               resetHudEventTrackers(hSnap);

@@ -204,9 +204,81 @@ async function capturePng(cdp, outPath) {
   fs.writeFileSync(outPath, Buffer.from(r.data, 'base64'));
 }
 
+const CANVAS_CLIP = { x: 240, y: 140, width: 800, height: 440, scale: 1 };
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function measurePngMeanY(pngBuf) {
+  if (!pngBuf || pngBuf.length < 33) return 0;
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idat = [];
+  while (off + 8 <= pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.toString('ascii', off + 4, off + 8);
+    const data = pngBuf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    off += 12 + len;
+  }
+  if (!width || !height || bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) return 0;
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const cur = new Uint8Array(stride);
+  const prev = new Uint8Array(stride);
+  let sumY = 0;
+  let count = 0;
+  let rOff = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[rOff++];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[rOff++];
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      if (filter === 0) cur[x] = v;
+      else if (filter === 1) cur[x] = (v + a) & 0xff;
+      else if (filter === 2) cur[x] = (v + b) & 0xff;
+      else if (filter === 3) cur[x] = (v + ((a + b) >> 1)) & 0xff;
+      else cur[x] = (v + paethPredictor(a, b, c)) & 0xff;
+    }
+    for (let x = 0; x < width; x++) {
+      const p = x * bpp;
+      sumY += 0.2126 * cur[p] + 0.7152 * cur[p + 1] + 0.0722 * cur[p + 2];
+      count++;
+    }
+    prev.set(cur);
+  }
+  return count > 0 ? sumY / count : 0;
+}
+
+async function captureCanvasClipPng(cdp) {
+  const r = await cdp.send('Page.captureScreenshot', { format: 'png', clip: CANVAS_CLIP });
+  return r.data || '';
+}
+
 async function hashCanvasSample(cdp) {
-  const r = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  const d = r.data || '';
+  const d = await captureCanvasClipPng(cdp);
   let h = 2166136261;
   for (let i = 0; i < d.length; i += 7) {
     h ^= d.charCodeAt(i);
@@ -237,7 +309,15 @@ async function main() {
     'about:blank',
   ];
   const proc = spawn(CHROME, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const gpuErrors = [];
+  proc.stderr?.on('data', (chunk) => {
+    const txt = chunk.toString('utf8');
+    if (/WebGPU|Invalid (RenderPipeline|CommandBuffer|BindGroup)|minBindingSize/i.test(txt) && gpuErrors.length < 20) {
+      gpuErrors.push(txt.trim().slice(0, 240));
+    }
+  });
   let cdp = null;
+  let exitCode = 1;
   try {
     const targets = await waitForJson(`http://127.0.0.1:${CDP_PORT}/json/list`, 20000);
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
@@ -261,6 +341,12 @@ async function main() {
       if (p.type === 'error') consoleErrors.push(p.args.map((a) => a.value ?? a.description ?? '').join(' '));
     });
     cdp.on('Runtime.exceptionThrown', (p) => pageErrors.push(p.exceptionDetails?.text || 'exception'));
+    cdp.on('Log.entryAdded', (p) => {
+      const txt = p.entry?.text || '';
+      if (/WebGPU|Invalid (RenderPipeline|CommandBuffer|BindGroup)|minBindingSize|shader.*error/i.test(txt)) {
+        if (gpuErrors.length < 20) gpuErrors.push(txt);
+      }
+    });
     cdp.on('Network.requestWillBeSent', (p) => {
       if (trackingW1 && p.request?.url?.startsWith(assetRootUrl)) {
         reqMeta.set(p.requestId, p.request.url);
@@ -281,6 +367,26 @@ async function main() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
+    await cdp.send('Log.enable');
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.__SMW_WGPU_ERRORS__ = [];
+        if (typeof GPUAdapter !== 'undefined' && GPUAdapter.prototype.requestDevice) {
+          const orig = GPUAdapter.prototype.requestDevice;
+          GPUAdapter.prototype.requestDevice = async function(...args) {
+            const dev = await orig.apply(this, args);
+            try {
+              dev.addEventListener('uncapturederror', (ev) => {
+                if (window.__SMW_WGPU_ERRORS__.length < 20) {
+                  window.__SMW_WGPU_ERRORS__.push(ev?.error?.message || String(ev));
+                }
+              });
+            } catch {}
+            return dev;
+          };
+        }
+      })();`,
+    });
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 
     const q = new URLSearchParams();
@@ -299,9 +405,13 @@ async function main() {
     }
     if (!qa?.ready) throw new Error(`App did not reach ready state: ${JSON.stringify(qa)} console=${JSON.stringify(consoleErrors)} page=${JSON.stringify(pageErrors)} net=${JSON.stringify(failedRequests)}`);
 
+    let canvasMeanY = 0;
+    let canvasNonBlack = false;
     await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(20)');
     trackingW1 = false;
     const leakedNonW1Assets = [...w1Assets].filter((u) => NON_W1_BIOME_KEYS.some((k) => u.includes(k)));
+    canvasMeanY = Number(measurePngMeanY(Buffer.from(await captureCanvasClipPng(cdp), 'base64')).toFixed(2));
+    canvasNonBlack = canvasMeanY > 12;
 
     // Steady-state 120-frame timing & JS heap sample
     const perf = await evalJs(cdp, `(async () => {
@@ -361,6 +471,12 @@ async function main() {
       inputMotionOk = Number.isFinite(xBefore) && Number.isFinite(xAfter) && (xAfter - xBefore) > 0.25 && hBefore !== hAfter;
     }
 
+    // Capture game-page uncaptured WebGPU errors before navigating to /editor/
+    const gameWgpuErrors = await evalJs(cdp, 'Array.isArray(window.__SMW_WGPU_ERRORS__) ? window.__SMW_WGPU_ERRORS__ : []', false);
+    for (const msg of gameWgpuErrors || []) {
+      if (gpuErrors.length < 20 && !gpuErrors.includes(msg)) gpuErrors.push(msg);
+    }
+
     // Check /editor/ route (preserve explicit ?backend= for A/B testing)
     const editorQuery = BACKEND && BACKEND !== 'auto' ? `?backend=${encodeURIComponent(BACKEND)}` : '';
     const editorUrl = new URL(`editor/${editorQuery}`, baseUrl).toString();
@@ -380,11 +496,16 @@ async function main() {
       await capturePng(cdp, path.join(SHOT_DIR, 'editor_studio.png'));
     }
 
+    const wgpuUncaptured = await evalJs(cdp, 'Array.isArray(window.__SMW_WGPU_ERRORS__) ? window.__SMW_WGPU_ERRORS__ : []', false);
+    for (const msg of wgpuUncaptured || []) {
+      if (gpuErrors.length < 20 && !gpuErrors.includes(msg)) gpuErrors.push(msg);
+    }
+
     const aboutUrl = /\/blood\/$/.test(baseUrl) ? new URL('../about/', baseUrl).toString() : new URL('about/', baseUrl).toString();
     const aboutRes = await fetch(aboutUrl);
     const nfRes = await fetch(new URL('nonexistent-404-check', baseUrl).toString());
     const report = {
-      ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0 && leakedNonW1Assets.length === 0 && qa.errors.length === 0 && inputMotionOk && aboutRes.status === 200 && nfRes.status === 404,
+      ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0 && gpuErrors.length === 0 && canvasNonBlack && leakedNonW1Assets.length === 0 && qa.errors.length === 0 && inputMotionOk && aboutRes.status === 200 && nfRes.status === 404,
       url: baseUrl,
       backend: qa.backend,
       editorBackend: editorQa.backend,
@@ -398,23 +519,27 @@ async function main() {
       modelsLoaded: qa.modelsLoaded,
       skinnedLoaded: qa.skinnedLoaded,
       texturesLoaded: qa.texturesLoaded,
+      canvasMeanY,
+      canvasNonBlack,
       inputMotionOk,
       playerDeltaX,
       aboutStatus: aboutRes.status,
       notFoundStatus: nfRes.status,
       qaErrors: qa.errors,
+      gpuErrors,
       consoleErrors,
       pageErrors,
       failedRequests,
       screenshotsDir: SHOT_DIR,
     };
     console.log(JSON.stringify(report, null, 2));
-    if (!report.ok) process.exitCode = 1;
+    exitCode = report.ok ? 0 : 1;
   } finally {
     if (cdp) cdp.close();
-    proc.kill('SIGTERM');
+    try { proc.kill('SIGKILL'); } catch {}
     if (server) server.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
+    process.exit(exitCode);
   }
 }
 

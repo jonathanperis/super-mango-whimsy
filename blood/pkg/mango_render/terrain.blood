@@ -380,7 +380,7 @@ priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
             arr[j]
         },
         .BasaltSlab => {
-            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.03f32, 0.105f32, 0.115f32, 0.072f32, -0.015f32, -0.065f32]
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.025f32, 0.088f32, 0.095f32, 0.052f32, -0.045f32, -0.115f32]
             arr[j]
         },
         .SnowCap | .WhimsyCap | .CloudMarble => {
@@ -461,7 +461,7 @@ pub fn build_sculpted_cap_styled(
                        else if j == 5u64 { top_y - 0.044f32 - drop * 0.46f32 }
                        else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
                        else if j == 7u64 { top_y - 0.044f32 - drop }
-                       else { top_y - 0.044f32 - drop * (if is_basalt { 0.65f32 } else { 0.86f32 }) }
+                       else { top_y - 0.044f32 - drop * (if is_basalt { 0.92f32 } else { 0.86f32 }) }
             verts.push(fletch.Vertex3D.new(
                 math.Vec3.new(wx_p, wy_p, wz_p),
                 math.Vec3.Y,
@@ -1114,10 +1114,9 @@ pub fn build_stage_terrain_gpu(
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-            // Soft overhanging leafy framing fronds near top-left/top-right screen margin (matches Three.js diorama framing)
+            // Soft overhanging leafy framing frond anchored at the top-left screen margin
             let bough_q = math.Quat.from_axis_angle(math.Vec3.Z, -0.65f32).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.35f32))
-            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(12.0).to_f32(), 4.55f32, 3.6f32, bough_q, 1.15f32, 1.15f32, 1.15f32), if is_meadow { fletch.Rgba.rgb(162u8, 224u8, 108u8) } else { fletch.Rgba.rgb(122u8, 198u8, 92u8) })
-            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(480.0).to_f32(), 4.65f32, 3.8f32, bough_q, 1.10f32, 1.10f32, 1.10f32), if is_meadow { fletch.Rgba.rgb(154u8, 218u8, 98u8) } else { fletch.Rgba.rgb(112u8, 188u8, 86u8) })
+            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(-18.0).to_f32(), 4.55f32, 3.4f32, bough_q, 1.15f32, 1.15f32, 1.15f32), if is_meadow { fletch.Rgba.rgb(162u8, 224u8, 108u8) } else { fletch.Rgba.rgb(122u8, 198u8, 92u8) })
         }
     }
 

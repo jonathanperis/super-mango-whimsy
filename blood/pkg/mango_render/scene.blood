@@ -656,8 +656,8 @@ pub fn DioramaRenderer.trigger_bloom_hop(mut r: DioramaRenderer, x: f32, y: f32)
 }
 
 priv fn build_sky_dome_mesh(radius: f32) -> fletch.Mesh3D {
-    let rings: u32 = 20u32
-    let slices: u32 = 32u32
+    let rings: u32 = 12u32
+    let slices: u32 = 20u32
     let pi = 3.14159265f32
     let two_pi = 6.2831853f32
     let verts: Vec<fletch.Vertex3D> = []
@@ -1506,14 +1506,14 @@ priv fn draw_stage_entities(
 
     // Bouncepads (sculpted metallic silver helical coil spring + blue steel base + green/gold/coral cap!)
     if !r.kit.spring_coil_gpu.is_none() && !r.kit.spring_cap_gpu.is_none() {
-        let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
             let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
             if bx >= lo && bx <= hi {
+                let bp_y = surface_top_y_at_px(r.stage, bp.x_px)
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                 let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 86u8, 92u8) } else if bp.is_medium { fletch.Rgba.rgb(242u8, 186u8, 68u8) } else { fletch.Rgba.rgb(88u8, 214u8, 96u8) }
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.06f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, bp_y + 0.04f32, FLOOR_Z_CENTER + 0.14f32))
                 fletch.set_material_3d(fletch.Material3D {
                     albedo: fletch.WHITE, metallic: 0.72f32, roughness: 0.28f32, specular: 0.65f32,
                     emissive: fletch.BLACK, emissive_strength: 0.0f32,
@@ -2044,7 +2044,8 @@ priv fn draw_opaque_scene_contents(
             emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
-        if !r.shaders.backdrop_clay.is_none() {
+        let use_backdrop_sh = !r.shaders.backdrop_clay.is_none() && (r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy)
+        if use_backdrop_sh {
             let _ = fletch.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", tex_mix)
             fletch.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch.WHITE)
@@ -2144,8 +2145,9 @@ priv fn draw_opaque_scene_contents(
     fletch.set_extra_lights_3d(fletch.ExtraLights3D.empty())
     draw_prop_groups_culled(r.terrain.backdrop_groups, bank, cam_x, 32.0f32)
 
-    // 7. Inward-facing Sky Dome LAST via SMW_SKY_DOME_WGSL (falls back to built-in Skybox3D)
-    if !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none() {
+    // 7. Custom twilight/whimsy Sky Dome when active, fast built-in Skybox3D on daytime frames
+    let use_sky_dome = !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none() && (wonder_mix > 0.01f32 || r.stage.biome == .StarlightWhimsy)
+    if use_sky_dome {
         fletch.set_fog_3d(fletch.Fog3D.off())
         let _ = fletch.set_shader_3d_f32(r.shaders.sky_dome, "wonder_mix", wonder_mix)
         fletch.begin_shader_mode_3d(r.shaders.sky_dome, time_sec)
@@ -2452,15 +2454,14 @@ priv fn render_frame_core(
         if !r.kit.opaque_gpu.is_none() {
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         }
-        if !r.kit.spring_coil_gpu.is_none() && !r.kit.spring_cap_gpu.is_none() {
-            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+        if !r.kit.spring_cap_gpu.is_none() {
             for i in 0..r.stage.bouncepads.len() {
                 let bp = r.stage.bouncepads[i]
                 let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
                 if bx >= lo && bx <= hi {
+                    let bp_y = surface_top_y_at_px(r.stage, bp.x_px)
                     let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
-                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.06f32))
-                    fletch.draw_mesh_gpu(r.kit.spring_coil_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
+                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, bp_y + 0.04f32, FLOOR_Z_CENTER + 0.14f32))
                     fletch.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
                 }
             }

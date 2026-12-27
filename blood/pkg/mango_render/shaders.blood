@@ -753,7 +753,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let magma = mix(params.deep_color.xyz, params.shallow_color.xyz, vein);
     let hot = mix(magma, params.foam_color.xyz, smoothstep(0.76, 0.96, cell));
     let lit_lava = mix(crust, hot * params.fluid_emissive * 0.85, 0.35 + 0.65 * vein);
-    return vec4f(apply_fog(lit_lava, wpos), 0.98);
+    let l_fade = smoothstep(-8.0, -23.0, wpos.z) * (1.0 - is_front);
+    return vec4f(mix(apply_fog(lit_lava, wpos), u3d.fog_color.xyz, l_fade * 0.85), mix(0.98, 0.0, l_fade));
   }
 
   if (params.fluid_mode >= 1.5 && params.fluid_mode < 2.5) {
