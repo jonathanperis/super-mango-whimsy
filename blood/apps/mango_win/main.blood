@@ -953,14 +953,34 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
     mango_steam.shutdown()
 }
 
+priv fn default_capture_dir() -> str needs { std.sys.Env } {
+    let base = match std.sys.Env.var_non_empty("TEMP") {
+        .Some(v) => v,
+        .None => match std.sys.Env.var_non_empty("TMP") {
+            .Some(v) => v,
+            .None => match std.sys.Env.var_non_empty("LOCALAPPDATA") {
+                .Some(v) => v,
+                .None => ".",
+            },
+        },
+    }
+    if base.len() > 0u64 {
+        let last = base.byte(base.len() - 1u64)
+        if last == 92u8 || last == 47u8 {
+            return "${base}smw_out"
+        }
+    }
+    "${base}/smw_out"
+}
+
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     let flag = if args.len() >= 1u64 { args[0u64] } else { "" }
     let flag2 = if args.len() >= 2u64 { args[1u64] } else { "" }
     let arg_path = if flag == "--capture-worlds" || flag == "--capture-1-1" || flag == "--capture-studio" {
-        if args.len() >= 2u64 { args[1u64] } else { "/tmp/smw_out" }
+        if args.len() >= 2u64 { args[1u64].clone() } else { default_capture_dir() }
     } else {
-        if args.len() >= 3u64 { args[2u64] } else { "/tmp/smw_out" }
+        if args.len() >= 3u64 { args[2u64].clone() } else { default_capture_dir() }
     }
     if flag == "--capture-worlds" || flag2 == "--capture-worlds" {
         provide { fletch_win.WinSys, fletch_win.Offscreen(1280u32, 720u32), fletch_win.WasapiAudio(48000u32, true) } { run_capture_worlds(arg_path) }

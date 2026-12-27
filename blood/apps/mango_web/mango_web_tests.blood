@@ -17,7 +17,7 @@ priv fn empty_state() -> MangoWebState {
         audio_phase: 0.0f32,
         audio_chime_env: 0.0f32,
         audio_chime_freq: 0.0f32,
-        pad0: 0u32,
+        audio_chime_phase: 0.0f32,
     }
 }
 
@@ -76,6 +76,17 @@ test "mango_web exports World 1 and World 7 frames, steps movement/jump, and mix
     assert(st.world_idx == 6u32)
     assert(ehdr.d3_ex_count > 5u32)
 
+    // Camera advances past Stage 1-1 goal framing (36.6) up to 5-screen bound (37.5)
+    let end_st = empty_state()
+    mango_web_init(0u32, mut end_st)
+    end_st.player_x_px = 1900.0f32
+    end_st.cam_x = 36.4f32
+    let idle_inp = fletch_web.WebInputPacket { key_mask: 0u32, key_pressed_mask: 0u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
+    let ok_end = mango_web_frame(mut end_st, idle_inp, 0.05f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
+    assert(ok_end == 1u32)
+    assert(end_st.cam_x > mango_render.stage_1_1_goal_cam_x())
+    assert(end_st.cam_x <= 37.5f32)
+
     // Audio mixer emits finite non-silent stereo PCM
     let pcm: Vec<f32> = Vec.filled(512u64, 0.0f32)
     let nf = mango_web_mix_audio(mut st, 48000u32, mut pcm)
@@ -88,4 +99,24 @@ test "mango_web exports World 1 and World 7 frames, steps movement/jump, and mix
         if a > peak { peak = a }
     }
     assert(peak > 0.01f32)
+
+    // Active jump chime (587.33 Hz) stays phase-continuous across pad phase wrap
+    let chime_st = empty_state()
+    mango_web_init(0u32, mut chime_st)
+    chime_st.audio_phase = 2.0f32 * TAU_F32 - 0.05f32
+    chime_st.audio_chime_env = 0.72f32
+    chime_st.audio_chime_freq = 587.33f32
+    chime_st.audio_chime_phase = 0.0f32
+    let pcm_chime: Vec<f32> = Vec.filled(1024u64, 0.0f32)
+    let nf_chime = mango_web_mix_audio(mut chime_st, 48000u32, mut pcm_chime)
+    assert(nf_chime == 512u32)
+    for si in 0..1024u64 {
+        assert(std.f32.is_finite(pcm_chime[si]))
+    }
+    for ci in 0..1022u64 {
+        let diff = std.f32.abs(pcm_chime[ci + 2u64] - pcm_chime[ci])
+        assert(diff < 0.05f32)
+    }
+    assert(chime_st.audio_chime_phase > 0.0f32)
+    assert(chime_st.audio_chime_phase < TAU_F32)
 }
