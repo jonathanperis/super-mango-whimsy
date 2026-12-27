@@ -993,7 +993,7 @@ pub fn build_stage_terrain_gpu(
             append_mesh(mut turf_acc, icap)
             append_mesh(mut cliff_acc, ibowl)
             // Mini tree & mushroom accent on each floating island
-            let tree_k = if ii % 3i32 == 1i32 { "pine_tree" } else { "tree_round_canopy" }
+            let tree_k = if is_meadow && ii % 3i32 == 1i32 { "pine_tree" } else { "tree_round_canopy" }
             let ts = 0.62f32 + hash_unit(521i32, ii, 13i32) * 0.16f32
             add_prop(mut foliage_groups, tree_k, compose_trs(ix - 0.22f32, iy, iz, hash_unit(521i32, ii, 17i32) * 6.28318f32, ts, ts, ts), if is_meadow { fletch.WHITE } else { palette.hill_tint })
             add_prop(mut foliage_groups, "mushroom_red", compose_trs(ix + 0.48f32, iy, iz + 0.14f32, 0.5f32, 0.55f32, 0.55f32, 0.55f32), fletch.WHITE)
@@ -1059,18 +1059,18 @@ pub fn build_stage_terrain_gpu(
     // 4. Distant misty limestone viaduct arches (Sunpetal Meadow only) & waterfall rocks (lush worlds)
     for ai in 0..gap_centers_x.len() {
         let ax = gap_centers_x[ai] + (if ai % 2u64 == 0u64 { 0.35f32 } else { -0.35f32 })
-        let az = -6.8f32 - (ai % 2u64).to_f32() * 1.4f32
-        let asc = 1.35f32
+        let az = -5.8f32 - (ai % 2u64).to_f32() * 1.1f32
+        let asc = 1.48f32
         if is_meadow {
-            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.45f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(218u8, 224u8, 232u8))
+            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -1.45f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(216u8, 222u8, 232u8))
         }
         if is_lush {
             add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
         }
     }
 
-    // 5. Clustered Cumulus Clouds (omitted inside Obsidian Keep & Magma Basalt)
-    if !is_interior && biome_id != "magma_basalt" {
+    // 5. Clustered Cumulus Clouds (omitted inside Obsidian Keep, Magma Basalt, and Canopy Glade)
+    if !is_interior && biome_id != "magma_basalt" && biome_id != "canopy_glade" {
         let x_c: f32 = -2.5f32
         let idx_c: i32 = 0i32
         while x_c <= world_w3d + 3.5f32 {

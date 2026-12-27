@@ -458,7 +458,8 @@ priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, flet
         audio_ok = audio_ok + audio.synced_count
         audio_fail = audio_fail + audio.load_failures
         let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
-        renderer.render_frame(mut bank, sp.3, sp.4, sp.5, 0.9f32, 0.0f32)
+        let cap_t = if sp.0 == "w4_p1" { 4.6f32 } else { 0.9f32 }
+        renderer.render_frame(mut bank, sp.3, sp.4, sp.5, cap_t, 0.0f32)
         if save_png("${out_dir}/${sp.1}", fletch_linux.OffscreenControl.snapshot_image()) { ok_count = ok_count + 1u32 }
         renderer.unload(); audio.unload()
     }
