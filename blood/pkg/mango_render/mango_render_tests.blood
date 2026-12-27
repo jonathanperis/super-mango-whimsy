@@ -318,3 +318,29 @@ test "M7A CameraRig3D.snap_to_player resets stale camera, lookahead, and shake w
     rig.snap_to_player(999.0f32, world_w3d)
     assert std.f32.abs(rig.cam_x - (world_w3d - half_span)) < 0.001f32
 }
+
+test "M7B AssetBank.register_rgba8_retained replaces fallback textures cleanly" {
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let tex_count_before = bank.textures.len()
+        let old_id = bank.find_texture("grass_turf_albedo")
+        assert !old_id.is_none()
+
+        let rgba: Vec<u8> = Vec.filled(4u64 * 4u64 * 4u64, 180u8)
+        assert bank.register_rgba8_retained("grass_turf_albedo", 4u32, 4u32, true, rgba)
+        assert bank.textures.len() == tex_count_before
+        let new_id = bank.find_texture("grass_turf_albedo")
+        assert !new_id.is_none()
+        assert new_id != old_id
+        assert !fletch.is_texture_valid(old_id)
+        assert fletch.is_texture_valid(new_id)
+
+        // Reject mismatched pixel length without overwriting live texture
+        let bad_rgba: Vec<u8> = Vec.filled(8u64, 0u8)
+        assert !bank.register_rgba8_retained("grass_turf_albedo", 4u32, 4u32, true, bad_rgba)
+        assert bank.find_texture("grass_turf_albedo") == new_id
+
+        bank.unload()
+    }
+}
