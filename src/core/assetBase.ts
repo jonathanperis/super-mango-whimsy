@@ -6,11 +6,13 @@
  * while remaining safe when `window` is undefined in headless unit tests.
  */
 
-const SUBPAGE_PATH_RE = /\/(?:editor|about)(?:\/(?:index\.html)?)?$/i;
+const BLOOD_EDITOR_PATH_RE = /\/blood\/editor(?:\/(?:index\.html)?)?$/i;
+const SUBPAGE_PATH_RE = /\/(?:editor|about|blood)(?:\/(?:index\.html)?)?$/i;
 const EXTERNAL_URL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 /**
- * Return the relative asset root prefix (`'../'` inside `/editor/` or `/about/`, `'./'` otherwise).
+ * Return the relative asset root prefix (`'../../'` inside `/blood/editor/`,
+ * `'../'` inside `/editor/`, `/about/`, or `/blood/`, `'./'` otherwise).
  */
 export function getAssetRoot(pathname?: string): string {
   const rawPath =
@@ -20,6 +22,7 @@ export function getAssetRoot(pathname?: string): string {
         ? String(window.location?.pathname ?? '')
         : '';
   const cleanPath = rawPath.split(/[?#]/, 1)[0];
+  if (BLOOD_EDITOR_PATH_RE.test(cleanPath)) return '../../';
   return SUBPAGE_PATH_RE.test(cleanPath) ? '../' : './';
 }
 

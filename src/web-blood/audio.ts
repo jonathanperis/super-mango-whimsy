@@ -46,6 +46,7 @@ export class BloodWebAudio {
   private activeMusic: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
   private activeBiome = -1;
   private muted = false;
+  private masterVolume = 0.72;
   private unlocked = false;
   private loadingBiome = -1;
   private biomeRetryAt = new Map<number, number>();
@@ -67,7 +68,7 @@ export class BloodWebAudio {
       if (!AC) return;
       this.ctx = new AC();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.72;
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
       this.masterGain.connect(this.ctx.destination);
       this.unlocked = true;
       void this.preloadSfx();
@@ -84,9 +85,17 @@ export class BloodWebAudio {
   toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.03);
     }
     return this.muted;
+  }
+
+  setMasterVolume(vol: number): void {
+    const clamped = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.72;
+    this.masterVolume = clamped;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.03);
+    }
   }
 
   setPaused(paused: boolean): void {

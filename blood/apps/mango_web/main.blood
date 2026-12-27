@@ -86,6 +86,8 @@ pub struct MangoWebSession {
     pub qa_cam_x: f32
     pub qa_player_x_px: f32
     pub qa_player_y_px: f32
+    pub ui_overlay_enabled: bool
+    pub total_coins: u32
     pub frame_seq: u32
 }
 
@@ -206,7 +208,16 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.prev_goal = false
 }
 
+priv fn count_doc_coins(doc: view mango_studio.StudioDoc) -> u32 {
+    let c = 0u32
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].kind == .Coin { c = c + 1u32 }
+    }
+    c
+}
+
 priv fn reload_world_from_doc(mut sess: MangoWebSession) needs { fletch.Draw, fletch.Draw3D } {
+    sess.total_coins = count_doc_coins(sess.st.doc)
     sess.renderer.reload_stage(sess.st.doc.to_stage_visual())
     sess.fw = sess.st.doc.to_fletch_world()
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
@@ -355,6 +366,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         bank.populate_procedural_fallbacks()
         let init_vis = mango_render.builtin_stage_1_1_visual()
         let doc = mango_studio.StudioDoc.new_template(init_vis.biome, "w1_p1", "Sunpetal Outskirts")
+        let init_coins = count_doc_coins(doc)
         let fw = doc.to_fletch_world()
         let renderer = mango_render.DioramaRenderer.create(web_gpu_pipeline_config(cw, ch), move init_vis)
         let st = mango_studio.StudioAppState.new_with_doc(move doc)
@@ -403,6 +415,8 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             qa_cam_x: 4.35f32,
             qa_player_x_px: 64.0f32,
             qa_player_y_px: 220.0f32,
+            ui_overlay_enabled: true,
+            total_coins: init_coins,
             frame_seq: 0u32,
         }
     }
@@ -637,6 +651,163 @@ pub fn mango_web_get_player_x(handle: u64) -> f32 {
     x
 }
 
+@export("mango_web_set_ui_overlay")
+pub fn mango_web_set_ui_overlay(handle: u64, enabled: u32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.ui_overlay_enabled = enabled != 0u32
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_set_paused")
+pub fn mango_web_set_paused(handle: u64, paused: u32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    if !sess.hud.victory && !sess.hud.game_over {
+        sess.hud.paused = paused != 0u32
+    }
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_restart_stage")
+pub fn mango_web_restart_stage(handle: u64) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.fw = sess.st.doc.to_fletch_world()
+    sess.total_coins = count_doc_coins(sess.st.doc)
+    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+    let (fr, sx, sy, cl) = reset_mango_anim(mut sess.bank)
+    sess.mango_facing_right = fr; sess.mango_sx = sx; sess.mango_sy = sy; sess.active_clip = cl
+    reset_edge_trackers(mut sess)
+    sess.hud.hearts = sess.fw.hearts
+    sess.hud.max_hearts = sess.fw.max_hearts
+    sess.hud.coins = 0u32
+    sess.hud.wonder_coins = 0u32
+    sess.hud.green_stars = 0u32
+    sess.hud.timer_sec = 0.0f32
+    sess.hud.paused = false
+    sess.hud.victory = false
+    sess.hud.game_over = false
+    sess.qa_cam_active = false
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_next_stage")
+pub fn mango_web_next_stage(handle: u64) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    let sid = mango_studio.next_campaign_stage_id(sess.hud.active_world, sess.hud.active_phase).2
+    sess.pack_runner.stop()
+    sess.endless.stop()
+    sess.hud.endless_mode = false
+    let keep_snap = sess.st.doc.grid_snap
+    sess.st.doc = find_campaign_doc(sess, sid)
+    sess.st.doc.grid_snap = keep_snap
+    sess.st.undo = mango_studio.StudioUndoStack.new(sess.st.doc.to_json_string())
+    mango_studio.sync_creator_lock(mut sess.st)
+    provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        reload_world_from_doc(mut sess)
+    }
+    sync_hud_to_doc(mut sess, sid)
+    sess.qa_cam_active = false
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_set_lighting_mood")
+pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.st.doc.lighting = match preset_idx {
+        1u32 => .MistyDawn,
+        2u32 => .GoldenHour,
+        3u32 => .TwilightDusk,
+        4u32 => .AlpenglowSunset,
+        _ => .Sunny,
+    }
+    provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        sess.renderer.reload_stage(sess.st.doc.to_stage_visual())
+    }
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_set_studio_viewport")
+pub fn mango_web_set_studio_viewport(handle: u64, playing: u32, pan_x_px: f32, debug_overlay: u32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.st.show_collision_debug = debug_overlay != 0u32
+    sess.st.pan_x_px = clamp_finite(pan_x_px, 0.0f32, 24000.0f32, 0.0f32)
+    let want_play = playing != 0u32
+    if want_play && sess.st.mode != .Playtest {
+        sess.st.mode = .Playtest
+        sess.fw = sess.st.doc.to_fletch_world()
+        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+        let (fr, sx, sy, cl) = reset_mango_anim(mut sess.bank)
+        sess.mango_facing_right = fr; sess.mango_sx = sx; sess.mango_sy = sy; sess.active_clip = cl
+        reset_edge_trackers(mut sess)
+        sess.st.playtest_time_sec = 0.0f32
+        sess.st.playtest_coins = 0u32
+        sess.st.playtest_wonder_coins = 0u32
+        sess.st.playtest_grounded = true
+        sess.st.playtest_goal_reached = false
+        sess.st.playtest_player_x = sess.fw.char_state.pos.x
+        sess.st.playtest_player_y = sess.fw.char_state.pos.y
+    } else if !want_play && sess.st.mode != .Edit {
+        sess.st.mode = .Edit
+    }
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_get_hud_state")
+pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u32]) -> u32 {
+    if handle == 0u64 || out_f32.len() < 8u64 || out_u32.len() < 12u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    let player_x_px = mango_core.px_from_wx(sess.fw.char_state.pos.x.to_f64()).to_f32()
+    let player_y_px = (mango_core.py_from_wy(sess.fw.char_state.pos.y.to_f64()) - 32.0).to_f32()
+    let world_w_px = std.f32.max(1.0f32, sess.st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32())
+    let progress_01 = std.f32.clamp(player_x_px / world_w_px, 0.0f32, 1.0f32)
+    let start_wx = mango_core.wx(sess.st.doc.player_start_x.to_f64()).to_f32()
+    let score = sess.fw.coins_collected * 100u32 + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32
+    let lives = if sess.endless.is_active() { sess.hud.endless_lives } else { 3u32 }
+    let hflags = 0u32
+    if sess.hud.paused { hflags = hflags | 1u32 }
+    if sess.hud.victory { hflags = hflags | 2u32 }
+    if sess.hud.game_over { hflags = hflags | 4u32 }
+    if sess.fw.wonder_active { hflags = hflags | 8u32 }
+    if sess.fw.respawn_pos.x > start_wx + 0.5f32 { hflags = hflags | 16u32 }
+    if sess.fw.keys_collected > 0u32 { hflags = hflags | 32u32 }
+    if sess.fw.hurt_count == 0u32 { hflags = hflags | 64u32 }
+    if sess.st.playtest_goal_reached { hflags = hflags | 128u32 }
+    if sess.st.mode == .Playtest { hflags = hflags | 256u32 }
+    out_f32[0u64] = sess.hud.timer_sec
+    out_f32[1u64] = progress_01
+    out_f32[2u64] = player_x_px
+    out_f32[3u64] = player_y_px
+    out_f32[4u64] = sess.fw.par_time_sec
+    out_f32[5u64] = sess.fw.star_power_timer
+    out_f32[6u64] = sess.fw.p_switch_timer
+    out_f32[7u64] = sess.st.playtest_time_sec
+    out_u32[0u64] = sess.fw.hearts
+    out_u32[1u64] = sess.fw.max_hearts
+    out_u32[2u64] = sess.fw.coins_collected
+    out_u32[3u64] = sess.total_coins
+    out_u32[4u64] = sess.fw.wonder_coins_collected
+    out_u32[5u64] = sess.fw.total_wonder_coins
+    out_u32[6u64] = sess.fw.green_stars_collected
+    out_u32[7u64] = sess.hud.active_world
+    out_u32[8u64] = sess.hud.active_phase
+    out_u32[9u64] = score
+    out_u32[10u64] = lives
+    out_u32[11u64] = hflags
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
 @export("mango_web_load_cloud_save")
 pub fn mango_web_load_cloud_save(handle: u64, bytes: [u8]) -> u32 {
     if handle == 0u64 || bytes.len() == 0u64 { return 0u32 }
@@ -813,6 +984,65 @@ pub fn mango_web_step_and_render(
             fletch_web.FrameControl.reset_frame()
             sess.ui.begin_frame()
             if sess.in_studio {
+                if !sess.ui_overlay_enabled {
+                    if sess.st.mode == .Playtest {
+                        let (p_inp, _) = read_web_gameplay_input()
+                        let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                        p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                        let was_grounded = sess.st.playtest_grounded
+                        let rep = sess.fw.step(p_inp, dt)
+                        sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep)
+                        if p_inp.wish_x > 0.1f32 { sess.mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { sess.mango_facing_right = false }
+                        if rep.jumped { sess.mango_sx = 0.84f32; sess.mango_sy = 1.18f32 }
+                        else if rep.ground_pound_landed { sess.mango_sx = 1.32f32; sess.mango_sy = 0.68f32 }
+                        else if !was_grounded && rep.grounded { sess.mango_sx = 1.16f32; sess.mango_sy = 0.84f32 }
+                        let desired_clip = if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
+                        if desired_clip != sess.active_clip {
+                            if sess.bank.select_skinned_clip("mango", desired_clip) { sess.active_clip = desired_clip }
+                        }
+                        if rep.game_over {
+                            sess.fw = sess.st.doc.to_fletch_world()
+                            sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                            let (fr, sx, sy, cl) = reset_mango_anim(mut sess.bank)
+                            sess.mango_facing_right = fr; sess.mango_sx = sx; sess.mango_sy = sy; sess.active_clip = cl
+                            reset_edge_trackers(mut sess)
+                            sess.st.playtest_time_sec = 0.0f32
+                            sess.st.playtest_coins = 0u32
+                            sess.st.playtest_wonder_coins = 0u32
+                            sess.st.playtest_grounded = true
+                            sess.st.playtest_goal_reached = false
+                            sess.st.playtest_player_x = sess.fw.char_state.pos.x
+                            sess.st.playtest_player_y = sess.fw.char_state.pos.y
+                        } else {
+                            sess.st.playtest_player_x = rep.player_pos.x
+                            sess.st.playtest_player_y = rep.player_pos.y
+                            sess.st.playtest_player_vx = rep.player_vel.x
+                            sess.st.playtest_player_vy = rep.player_vel.y
+                            sess.st.playtest_grounded = rep.grounded
+                            sess.st.playtest_coins = rep.coins_collected
+                            sess.st.playtest_wonder_coins = rep.wonder_coins_collected
+                            sess.st.playtest_time_sec = sess.st.playtest_time_sec + dt
+                            sess.st.playtest_goal_reached = rep.goal_reached
+                        }
+                        sess.cam_rig.add_shake(rep.shake_impulse)
+                    }
+                    sess.mango_sx = sess.mango_sx + (1.0f32 - sess.mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
+                    sess.mango_sy = sess.mango_sy + (1.0f32 - sess.mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
+                    let focus_x = if sess.st.mode == .Playtest { sess.st.playtest_player_x } else { mango_core.wx(sess.st.doc.player_start_x.to_f64()).to_f32() }
+                    sess.cam_rig.step(dt, focus_x, sess.fw.char_state.vel.x * 48.0f32, sess.fw.world_w3d)
+                    sess.renderer.shake_amp = sess.cam_rig.shake_amp
+                    let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
+                    let draw_mx_px = if sess.st.mode == .Playtest { mango_core.px_from_wx(sess.st.playtest_player_x.to_f64()) } else { sess.st.doc.player_start_x.to_f64() }
+                    let draw_my_px = if sess.st.mode == .Playtest { mango_core.py_from_wy(sess.st.playtest_player_y.to_f64()) - 32.0 } else { (sess.st.doc.player_start_y - 32.0f32).to_f64() }
+                    if sess.st.mode == .Playtest {
+                        let mpose = mango_render.MangoVisualPose { x_px: draw_mx_px, y_px: draw_my_px, facing_right: sess.mango_facing_right, scale_x: sess.mango_sx, scale_y: sess.mango_sy }
+                        let wm: f32 = if sess.fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                        sess.renderer.render_frame_live(mut sess.bank, sess.cam_rig.cam_x, mpose, sess.t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.st.show_collision_debug }, sess.fw)
+                    } else {
+                        let edit_cam = std.f32.max(4.35f32, mango_core.wx((sess.st.pan_x_px + 240.0f32).to_f64()).to_f32())
+                        sess.renderer.render_frame_to_rect_debug(mut sess.bank, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, 0.0f32, full_vp, true, sess.st.show_collision_debug, sess.fw.cw)
+                    }
+                } else {
                 let sr = mango_studio.draw_studio_frame(mut sess.ui, vp, mut sess.st)
                 let gp_nav = read_web_studio_gamepad_nav(dt)
                 let trig_now = gp_nav.toggle_playtest
@@ -983,6 +1213,7 @@ pub fn mango_web_step_and_render(
                         }
                     }
                 }
+                }
             } else {
                 let (p_inp, pause_pressed) = read_web_gameplay_input()
                 if pause_pressed && !sess.hud.victory && !sess.hud.game_over {
@@ -1113,6 +1344,7 @@ pub fn mango_web_step_and_render(
                 } else {
                     sess.renderer.render_frame_live(mut sess.bank, draw_cam, mpose, sess.t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, sess.fw)
                 }
+                if sess.ui_overlay_enabled {
                 let hr = mango_studio.draw_campaign_hud(mut sess.ui, vp, mut sess.hud)
                 if hr.switch_to_studio {
                     sess.pack_runner.stop()
@@ -1244,6 +1476,7 @@ pub fn mango_web_step_and_render(
                     sess.doc_replaced_in_campaign = true
                     reload_world_from_doc(mut sess)
                     sync_hud_to_doc(mut sess, sid)
+                }
                 }
             }
             sess.ui.end_frame()

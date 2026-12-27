@@ -610,6 +610,13 @@ export default defineConfig(async ({ mode }) => {
           if (id.includes('/src/themes/')) {
             return 'engine-themes';
           }
+          if (
+            id.includes('/src/core/cameraRig.') ||
+            id.includes('/src/core/assetLoader.') ||
+            id.includes('/src/core/assetVault.')
+          ) {
+            return 'engine-render';
+          }
           if (id.includes('/src/core/') || id.includes('/src/level/') || id.includes('/src/platform/')) {
             return 'engine-core';
           }
