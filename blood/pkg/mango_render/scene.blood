@@ -70,6 +70,7 @@ pub struct StageVisualData {
     pub coins: Vec<StagePos2D>
     pub stars: Vec<StagePos2D>
     pub green_stars: Vec<StagePos2D>
+    pub red_stars: Vec<StagePos2D>
     pub wonder_coins: Vec<StagePos2D>
     pub wonder_buds: Vec<StagePos2D>
     pub has_wonder_flower: bool
@@ -188,6 +189,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     let coins = parse_pos_list(root, "coins", 160.0f32)
     let stars = parse_pos_list(root, "star_yellows", 140.0f32)
     let green_stars = parse_pos_list(root, "star_greens", 140.0f32)
+    let red_stars = parse_pos_list(root, "star_reds", 140.0f32)
     let wonder_coins = parse_pos_list(root, "wonder_coins", 110.0f32)
     let wonder_buds = parse_pos_list(root, "wonder_buds", 232.0f32)
     let spiders = parse_pos_list(root, "spiders", 240.0f32)
@@ -365,11 +367,12 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         for i in 0..fps.len() {
             if fps.at(i) is .Some(fpv) {
                 let fmode = doc_str(fpv, "mode", "STATIC")
+                let ftrack = doc_str(fpv, "trackId", "")
                 float_platforms.push(StageFloatPlatDesc {
                     x_px: doc_f32(fpv, "x", 0.0f32),
                     y_px: doc_f32(fpv, "y", 180.0f32),
                     tile_count: doc_u32(fpv, "tile_count", 3u32),
-                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE",
+                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64,
                 })
             }
         }
@@ -377,10 +380,21 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
 
     let spike_blocks: Vec<StagePos2D> = []
     if root.get("spike_blocks") is .Some(arr) {
+        let rails_opt = root.get("rails")
         for i in 0..arr.len() {
             if arr.at(i) is .Some(item) {
                 let ridx = doc_u32(item, "rail_index", 0u32).to_u64()
-                if ridx < float_platforms.len() {
+                let placed = false
+                if rails_opt is .Some(rarr) {
+                    if rarr.at(ridx) is .Some(rn) {
+                        spike_blocks.push(StagePos2D {
+                            x_px: doc_f32(rn, "x", 0.0f32) + 8.0f32,
+                            y_px: doc_f32(rn, "y", 0.0f32) + 8.0f32,
+                        })
+                        placed = true
+                    }
+                }
+                if !placed && ridx < float_platforms.len() {
                     let fp = float_platforms[ridx]
                     spike_blocks.push(StagePos2D { x_px: fp.x_px + 24.0f32, y_px: fp.y_px - 20.0f32 })
                 }
@@ -421,6 +435,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         coins,
         stars,
         green_stars,
+        red_stars,
         wonder_coins,
         wonder_buds,
         has_wonder_flower,
@@ -489,6 +504,7 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
         ],
         stars: [StagePos2D { x_px: 856.0f32, y_px: 142.0f32 }],
         green_stars: [],
+        red_stars: [],
         wonder_coins: [
             StagePos2D { x_px: 548.0f32, y_px: 92.0f32 },
             StagePos2D { x_px: 1392.0f32, y_px: 66.0f32 },
@@ -1118,7 +1134,7 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Stars (batched & culled)
+    // Stars (batched & culled; live mode hides collected stars)
     let gentle_q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.6f32) * 0.24f32)
     if bank.find_model_idx("star") is .Some(sid) {
         let insts: Vec<fletch.Instance3D> = []
@@ -1126,7 +1142,9 @@ priv fn draw_stage_entities(
             let s = r.stage.stars[i]
             let x = mango_core.wx(s.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let y = mango_core.wy(s.y_px.to_f64()).to_f32() + bob
+                let raw_y = mango_core.wy(s.y_px.to_f64()).to_f32()
+                if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_STAR_POWER, x, raw_y) { continue }
+                let y = raw_y + bob
                 insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
             }
         }
@@ -1135,7 +1153,7 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Wonder Buds (batched & culled)
+    // Wonder Buds (batched & culled; live mode shows bloomed buds taller & golden-tinted)
     if bank.find_model_idx("wonder_bud") is .Some(bid) {
         let insts: Vec<fletch.Instance3D> = []
         for i in 0..r.stage.wonder_buds.len() {
@@ -1143,7 +1161,11 @@ priv fn draw_stage_entities(
             let x = mango_core.wx(b.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
                 let y = mango_core.wy(b.y_px.to_f64()).to_f32()
-                insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), fletch.WHITE))
+                let sx_b = mango_core.wx((b.x_px + 11.0f32).to_f64()).to_f32()
+                let bloomed = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, sx_b, y)
+                let sc_v = if bloomed { math.Vec3.new(1.15f32, 1.25f32, 1.15f32) } else { math.Vec3.splat(1.0f32) }
+                let tint = if bloomed { fletch.Rgba.rgb(255u8, 236u8, 132u8) } else { fletch.WHITE }
+                insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sc_v, math.Quat.IDENTITY, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), tint))
             }
         }
         if insts.len() > 0u64 {
@@ -1201,7 +1223,7 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Green Stars, Keys & P-Switches
+    // Green Stars, Red Stars, Keys & P-Switches
     if r.stage.green_stars.len() > 0u64 {
         if bank.find_model_idx("star") is .Some(sid) {
             let insts: Vec<fletch.Instance3D> = []
@@ -1209,8 +1231,26 @@ priv fn draw_stage_entities(
                 let s = r.stage.green_stars[i]
                 let x = mango_core.wx(s.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    let y = mango_core.wy(s.y_px.to_f64()).to_f32() + bob
+                    let raw_y = mango_core.wy(s.y_px.to_f64()).to_f32()
+                    if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_GREEN_STAR, x, raw_y) { continue }
+                    let y = raw_y + bob
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(92u8, 244u8, 134u8)))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], insts) }
+        }
+    }
+    if r.stage.red_stars.len() > 0u64 {
+        if bank.find_model_idx("star") is .Some(sid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..r.stage.red_stars.len() {
+                let s = r.stage.red_stars[i]
+                let x = mango_core.wx(s.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let raw_y = mango_core.wy(s.y_px.to_f64()).to_f32()
+                    if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_RED_STAR, x, raw_y) { continue }
+                    let y = raw_y + bob
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.08f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(244u8, 68u8, 86u8)))
                 }
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], insts) }
@@ -1493,7 +1533,20 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[axid], insts) }
         }
     }
-    if r.stage.circular_saws.len() > 0u64 {
+    if use_live && fw.saws.len() > 0u64 {
+        if bank.find_model_idx("circular_saw") is .Some(csid) {
+            let insts: Vec<fletch.Instance3D> = []
+            let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
+            for i in 0..fw.saws.len() {
+                let sw = fw.saws[i]
+                if !sw.active { continue }
+                if sw.pos.x >= lo && sw.pos.x <= hi {
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(sw.pos.x, sw.pos.y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
+        }
+    } else if r.stage.circular_saws.len() > 0u64 {
         if bank.find_model_idx("circular_saw") is .Some(csid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.circular_saws.len() {
@@ -1537,7 +1590,20 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[spid], insts) }
         }
     }
-    if r.stage.spike_blocks.len() > 0u64 {
+    if use_live && fw.spike_blocks.len() > 0u64 {
+        if bank.find_model_idx("spike_block") is .Some(sbid) {
+            let insts: Vec<fletch.Instance3D> = []
+            let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 2.8f32)
+            for i in 0..fw.spike_blocks.len() {
+                let sb = fw.spike_blocks[i]
+                if !sb.active { continue }
+                if sb.pos.x >= lo && sb.pos.x <= hi {
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(sb.pos.x, sb.pos.y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
+        }
+    } else if r.stage.spike_blocks.len() > 0u64 {
         if bank.find_model_idx("spike_block") is .Some(sbid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.spike_blocks.len() {
