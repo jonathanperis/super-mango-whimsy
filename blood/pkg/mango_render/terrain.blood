@@ -1058,11 +1058,11 @@ pub fn build_stage_terrain_gpu(
 
     // 4. Distant misty limestone viaduct arches (Sunpetal Meadow only) & waterfall rocks (lush worlds)
     for ai in 0..gap_centers_x.len() {
-        let ax = gap_centers_x[ai] + (if ai == 0u64 { -0.45f32 } else if ai == 1u64 { 2.35f32 } else if ai % 2u64 == 0u64 { 0.85f32 } else { -0.95f32 })
-        let az = -7.6f32 - (ai % 2u64).to_f32() * 1.0f32
-        let asc = 1.48f32
-        if is_meadow {
-            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -0.82f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(196u8, 212u8, 232u8))
+        if is_meadow && ai != 1u64 {
+            let ax = gap_centers_x[ai] + (if ai == 0u64 { -0.45f32 } else if ai % 2u64 == 0u64 { 0.85f32 } else { -0.95f32 })
+            let az = -9.0f32 - (ai % 2u64).to_f32() * 1.0f32
+            let asc = 1.44f32
+            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -1.10f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(196u8, 212u8, 232u8))
         }
         if is_lush {
             add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)

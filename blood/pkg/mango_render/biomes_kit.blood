@@ -7,6 +7,7 @@ pub struct BiomeKitGpu {
     pub opaque_gpu: fletch.GpuMeshId
     pub emissive_warm_gpu: fletch.GpuMeshId
     pub emissive_cool_gpu: fletch.GpuMeshId
+    pub aurora_gpu: fletch.GpuMeshId
     pub fire_flame_gpu: fletch.GpuMeshId
     pub goal_halo_gpu: fletch.GpuMeshId
     pub ambient_motes_gpu: fletch.GpuMeshId
@@ -19,6 +20,7 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch.Draw3D } {
     if !k.opaque_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch.GpuMeshId.NONE }
     if !k.emissive_warm_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.emissive_warm_gpu); k.emissive_warm_gpu = fletch.GpuMeshId.NONE }
     if !k.emissive_cool_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.emissive_cool_gpu); k.emissive_cool_gpu = fletch.GpuMeshId.NONE }
+    if !k.aurora_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.aurora_gpu); k.aurora_gpu = fletch.GpuMeshId.NONE }
     if !k.fire_flame_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.fire_flame_gpu); k.fire_flame_gpu = fletch.GpuMeshId.NONE }
     if !k.goal_halo_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.goal_halo_gpu); k.goal_halo_gpu = fletch.GpuMeshId.NONE }
     if !k.ambient_motes_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.ambient_motes_gpu); k.ambient_motes_gpu = fletch.GpuMeshId.NONE }
@@ -678,72 +680,56 @@ priv fn build_goal_halo_mesh() -> fletch.Mesh3D {
     m
 }
 
-priv fn bk_aurora_curtain(
-    mut op: fletch.Mesh3D,
-    mut em: fletch.Mesh3D,
-    x0: f32, x1: f32, base_y: f32, z: f32,
+priv fn bk_rgba_alpha(c: fletch.Rgba, a_f: f32) -> fletch.Rgba {
+    let a = std.num.clamp(std.f32.round(a_f).to_i32(), 0i32, 255i32).to_u8()
+    fletch.Rgba.new(c.r, c.g, c.b, a)
+}
+
+priv fn bk_translucent_aurora(
+    mut au: fletch.Mesh3D,
+    x0: f32, x1: f32, base_y: f32, height: f32, z: f32,
     amp_y: f32, phase: f32,
-    col_core: fletch.Rgba, col_edge: fletch.Rgba,
+    col_bot: fletch.Rgba, col_top: fletch.Rgba,
+    max_alpha: f32,
 ) {
-    let segs: u32 = 44u32
+    let segs: u32 = 64u32
     let pi = 3.14159265f32
     let span = x1 - x0
+    let col_mid = bk_lerp_rgba(col_bot, col_top, 0.55f32)
     for k in 0..segs {
         let t0 = k.to_f32() / segs.to_f32()
         let t1 = (k + 1u32).to_f32() / segs.to_f32()
         let xa = x0 + span * t0
         let xb = x0 + span * t1
-        let sya = base_y + std.f32.sin(xa * 0.24f32 + phase) * amp_y + std.f32.cos(xa * 0.52f32 - phase * 0.7f32) * (amp_y * 0.35f32)
-        let syb = base_y + std.f32.sin(xb * 0.24f32 + phase) * amp_y + std.f32.cos(xb * 0.52f32 - phase * 0.7f32) * (amp_y * 0.35f32)
-        let tapa = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t0 * pi)), 0.65f32)
-        let tapb = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t1 * pi)), 0.65f32)
+        let sya = base_y + std.f32.sin(xa * 0.24f32 + phase) * amp_y + std.f32.cos(xa * 0.50f32 - phase * 0.7f32) * (amp_y * 0.35f32)
+        let syb = base_y + std.f32.sin(xb * 0.24f32 + phase) * amp_y + std.f32.cos(xb * 0.50f32 - phase * 0.7f32) * (amp_y * 0.35f32)
+        let tapa = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t0 * pi)), 0.70f32)
+        let tapb = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t1 * pi)), 0.70f32)
 
-        // Soft vertex-colored veil in opaque mesh blending gracefully into sky
-        let zv = z - 0.15f32
-        bk_quad(
-            mut op,
-            math.Vec3.new(xa, sya - 0.38f32 * tapa, zv),
-            math.Vec3.new(xb, syb - 0.38f32 * tapb, zv),
-            math.Vec3.new(xb, syb, zv),
-            math.Vec3.new(xa, sya, zv),
-            math.Vec3.Z,
-            col_edge, col_edge, col_core, col_core,
-        )
-        bk_quad(
-            mut op,
-            math.Vec3.new(xa, sya, zv),
-            math.Vec3.new(xb, syb, zv),
-            math.Vec3.new(xb, syb + 0.95f32 * tapb, zv),
-            math.Vec3.new(xa, sya + 0.95f32 * tapa, zv),
-            math.Vec3.Z,
-            col_core, col_core, col_edge, col_edge,
-        )
+        let fa_raw = 0.5f32 + 0.5f32 * std.f32.sin(xa * 1.20f32 + phase) * std.f32.cos(xa * 2.55f32 - phase * 0.6f32)
+        let fb_raw = 0.5f32 + 0.5f32 * std.f32.sin(xb * 1.20f32 + phase) * std.f32.cos(xb * 2.55f32 - phase * 0.6f32)
+        let folda = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fa_raw), 1.5f32)
+        let foldb = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fb_raw), 1.5f32)
 
-        // Narrow luminous ribbon filaments in emissive mesh for soft Dual-Kawase bloom
-        let hha = (0.08f32 + 0.10f32 * (0.5f32 + 0.5f32 * std.f32.sin(xa * 0.65f32 + phase))) * tapa
-        let hhb = (0.08f32 + 0.10f32 * (0.5f32 + 0.5f32 * std.f32.sin(xb * 0.65f32 + phase))) * tapb
-        bk_quad(
-            mut em,
-            math.Vec3.new(xa, sya - hha, z),
-            math.Vec3.new(xb, syb - hhb, z),
-            math.Vec3.new(xb, syb + hhb, z),
-            math.Vec3.new(xa, sya + hha, z),
-            math.Vec3.Z,
-            col_core, col_core, col_core, col_core,
-        )
-        let uha = 0.055f32 * tapa
-        let uhb = 0.055f32 * tapb
-        let ua = sya + 0.42f32
-        let ub = syb + 0.42f32
-        bk_quad(
-            mut em,
-            math.Vec3.new(xa, ua - uha, z + 0.02f32),
-            math.Vec3.new(xb, ub - uhb, z + 0.02f32),
-            math.Vec3.new(xb, ub + uhb, z + 0.02f32),
-            math.Vec3.new(xa, ua + uha, z + 0.02f32),
-            math.Vec3.Z,
-            col_core, col_core, col_core, col_core,
-        )
+        let y0a = sya - 0.25f32 * tapa
+        let y1a = sya + 0.14f32 * tapa
+        let y2a = sya + height * 0.60f32 * tapa
+        let y3a = sya + height * tapa
+        let y0b = syb - 0.25f32 * tapb
+        let y1b = syb + 0.14f32 * tapb
+        let y2b = syb + height * 0.60f32 * tapb
+        let y3b = syb + height * tapb
+
+        let b0 = bk_rgba_alpha(col_bot, 0.0f32)
+        let b1a = bk_rgba_alpha(col_bot, max_alpha * folda * tapa)
+        let b1b = bk_rgba_alpha(col_bot, max_alpha * foldb * tapb)
+        let m2a = bk_rgba_alpha(col_mid, max_alpha * 0.50f32 * folda * tapa)
+        let m2b = bk_rgba_alpha(col_mid, max_alpha * 0.50f32 * foldb * tapb)
+        let t3 = bk_rgba_alpha(col_top, 0.0f32)
+
+        bk_quad(mut au, math.Vec3.new(xa, y0a, z), math.Vec3.new(xb, y0b, z), math.Vec3.new(xb, y1b, z), math.Vec3.new(xa, y1a, z), math.Vec3.Z, b0, b0, b1b, b1a)
+        bk_quad(mut au, math.Vec3.new(xa, y1a, z), math.Vec3.new(xb, y1b, z), math.Vec3.new(xb, y2b, z), math.Vec3.new(xa, y2a, z), math.Vec3.Z, b1a, b1b, m2b, m2a)
+        bk_quad(mut au, math.Vec3.new(xa, y2a, z), math.Vec3.new(xb, y2b, z), math.Vec3.new(xb, y3b, z), math.Vec3.new(xa, y3a, z), math.Vec3.Z, m2a, m2b, t3, t3)
     }
 }
 
@@ -817,6 +803,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     let op = bk_empty()
     let em_warm = bk_empty()
     let em_cool = bk_empty()
+    let aurora = bk_empty()
     let extra_lights: Vec<mango_core.LocalLightInput> = []
     let world_w3d = mango_core.world_width_3d(stage.screen_count).to_f32()
     let floor_top = mango_core.wy(mango_core.FLOOR_Y).to_f32()
@@ -1149,10 +1136,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         .FrostbiteGlacier => {
             let ic_b = fletch.Rgba.rgb(24u8, 178u8, 248u8)
             let ic_t = fletch.Rgba.rgb(220u8, 252u8, 255u8)
-            let aur_core = fletch.Rgba.rgb(72u8, 255u8, 206u8)
-            let aur_edge = fletch.Rgba.rgb(36u8, 98u8, 174u8)
-            bk_aurora_curtain(mut op, mut em_cool, -8.0f32, world_w3d + 8.0f32, 4.35f32, -16.8f32, 0.58f32, 0.4f32, aur_core, aur_edge)
-            bk_aurora_curtain(mut op, mut em_cool, -8.0f32, world_w3d + 8.0f32, 5.15f32, -18.2f32, 0.46f32, 2.1f32, aur_core, aur_edge)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 2.35f32, -16.8f32, 0.52f32, 0.4f32, fletch.Rgba.rgb(58u8, 255u8, 198u8), fletch.Rgba.rgb(92u8, 174u8, 255u8), 140.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.45f32, 2.10f32, -18.2f32, 0.44f32, 2.1f32, fletch.Rgba.rgb(86u8, 232u8, 255u8), fletch.Rgba.rgb(138u8, 152u8, 255u8), 108.0f32)
             bk_sky_stars(mut em_warm, mut em_cool, world_w3d, 36i32, 619i32)
             let px: f32 = 1.6f32
             let pi: i32 = 0i32
@@ -1202,11 +1187,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let gold_hi = fletch.Rgba.rgb(255u8, 248u8, 198u8)
             let plum_b = fletch.Rgba.rgb(62u8, 42u8, 108u8)
             let plum_t = fletch.Rgba.rgb(126u8, 92u8, 188u8)
-            let aur_cyan = fletch.Rgba.rgb(104u8, 236u8, 255u8)
-            let aur_mag = fletch.Rgba.rgb(230u8, 118u8, 255u8)
-            let aur_edge = fletch.Rgba.rgb(34u8, 24u8, 92u8)
-            bk_aurora_curtain(mut op, mut em_cool, -8.0f32, world_w3d + 8.0f32, 4.25f32, -16.6f32, 0.62f32, 0.9f32, aur_cyan, aur_edge)
-            bk_aurora_curtain(mut op, mut em_cool, -8.0f32, world_w3d + 8.0f32, 5.10f32, -18.0f32, 0.50f32, 2.7f32, aur_mag, aur_edge)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.55f32, 2.45f32, -16.6f32, 0.58f32, 0.9f32, fletch.Rgba.rgb(78u8, 234u8, 255u8), fletch.Rgba.rgb(198u8, 108u8, 255u8), 152.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.40f32, 2.25f32, -18.0f32, 0.48f32, 2.7f32, fletch.Rgba.rgb(236u8, 104u8, 255u8), fletch.Rgba.rgb(96u8, 168u8, 255u8), 118.0f32)
             bk_sky_stars(mut em_warm, mut em_cool, world_w3d, 76i32, 719i32)
             let tx: f32 = 1.4f32
             let ti: i32 = 0i32
@@ -1309,16 +1291,18 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     let op_verts = op.vertices.len()
     let ew_verts = em_warm.vertices.len()
     let ec_verts = em_cool.vertices.len()
+    let au_verts = aurora.vertices.len()
     let opaque_gpu = if op_verts > 0u64 { fletch.load_mesh_gpu(op) } else { fletch.GpuMeshId.NONE }
     let emissive_warm_gpu = if ew_verts > 0u64 { fletch.load_mesh_gpu(em_warm) } else { fletch.GpuMeshId.NONE }
     let emissive_cool_gpu = if ec_verts > 0u64 { fletch.load_mesh_gpu(em_cool) } else { fletch.GpuMeshId.NONE }
+    let aurora_gpu = if au_verts > 0u64 { fletch.load_mesh_gpu(aurora) } else { fletch.GpuMeshId.NONE }
     let fire_flame_gpu = fletch.load_mesh_gpu(build_fire_flame_mesh())
     let goal_halo_gpu = fletch.load_mesh_gpu(build_goal_halo_mesh())
     let motes_m = build_ambient_motes_mesh(stage, world_w3d)
     let ambient_motes_gpu = if motes_m.vertices.len() > 0u64 { fletch.load_mesh_gpu(motes_m) } else { fletch.GpuMeshId.NONE }
 
     BiomeKitGpu {
-        opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
+        opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,
     }
 }

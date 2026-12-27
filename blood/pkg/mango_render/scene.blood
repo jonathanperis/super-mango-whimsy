@@ -573,7 +573,7 @@ pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
         enable_bloom: true,
         enable_cas: true,
         enable_ssao: true,
-        enable_mist: true,
+        enable_mist: false,
         enable_vignette: true,
     }
 }
@@ -1084,7 +1084,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) { continue }
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.32f32)
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
             }
@@ -1104,7 +1105,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_COIN, x, raw_y) { continue }
                 let y = raw_y + bob
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.32f32)
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
             }
@@ -1811,7 +1813,7 @@ priv fn draw_opaque_scene_contents(
         }
         let ew_str = match r.stage.biome {
             .MagmaBasalt | .ObsidianKeep => 2.15f32,
-            .StarlightWhimsy => 1.95f32,
+            .StarlightWhimsy => 1.50f32,
             .CloudspireSkyway => 1.55f32,
             .SunpetalMeadow => 1.45f32,
             _ => 1.25f32,
@@ -1957,7 +1959,7 @@ priv fn render_frame_core(
     let sky_visual = make_skybox_visual(r.palette, use_hdr, time_sec)
     let sky_ibl = make_skybox_ibl(r.palette, use_hdr)
     let fog_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.fog_color) } else { r.palette.fog_color }
-    let fog = fletch.Fog3D.linear(fog_col, 24.0f32, 68.0f32)
+    let fog = fletch.Fog3D.linear(fog_col, 22.0f32, 64.0f32)
     let clear_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.bg_clear) } else { r.palette.bg_clear }
     let full_dst = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
 
@@ -2027,6 +2029,22 @@ priv fn render_frame_core(
         reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
         if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+        if !r.kit.aurora_gpu.is_none() {
+            fletch.set_fog_3d(fletch.Fog3D.off())
+            let au_tint = match r.stage.biome {
+                .FrostbiteGlacier => fletch.Rgba.rgb(72u8, 255u8, 212u8),
+                _ => fletch.Rgba.rgb(122u8, 214u8, 255u8),
+            }
+            fletch.set_material_3d(fletch.Material3D {
+                albedo: fletch.WHITE,
+                metallic: 0.0f32, roughness: 0.8f32, specular: 0.0f32,
+                emissive: if use_hdr { rgba_srgb_to_linear_rgba(au_tint) } else { au_tint },
+                emissive_strength: 1.30f32,
+            })
+            reset_procedural_material_state()
+            fletch.draw_mesh_gpu(r.kit.aurora_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+            fletch.set_fog_3d(fog)
+        }
         if use_live && fw.emitter.active_count > 0u64 {
             fw.emitter.draw_billboards(cam, fletch.TextureId.NONE)
         }
@@ -2072,6 +2090,22 @@ priv fn render_frame_core(
     reset_procedural_material_state()
     fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
     if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+    if !r.kit.aurora_gpu.is_none() {
+        fletch.set_fog_3d(fletch.Fog3D.off())
+        let au_tint = match r.stage.biome {
+            .FrostbiteGlacier => fletch.Rgba.rgb(72u8, 255u8, 212u8),
+            _ => fletch.Rgba.rgb(122u8, 214u8, 255u8),
+        }
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE,
+            metallic: 0.0f32, roughness: 0.8f32, specular: 0.0f32,
+            emissive: if use_hdr { rgba_srgb_to_linear_rgba(au_tint) } else { au_tint },
+            emissive_strength: 1.30f32,
+        })
+        reset_procedural_material_state()
+        fletch.draw_mesh_gpu(r.kit.aurora_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+        fletch.set_fog_3d(fog)
+    }
     if use_live && fw.emitter.active_count > 0u64 {
         fw.emitter.draw_billboards(cam, fletch.TextureId.NONE)
     }
