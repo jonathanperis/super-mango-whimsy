@@ -1461,7 +1461,7 @@ priv fn draw_stage_entities(
         .MagmaBasalt => fletch.Rgba.rgb(122u8, 96u8, 94u8),
         .CloudspireSkyway => fletch.Rgba.rgb(244u8, 240u8, 224u8),
         .ObsidianKeep => fletch.Rgba.rgb(112u8, 118u8, 148u8),
-        .FrostbiteGlacier => fletch.Rgba.rgb(92u8, 206u8, 255u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(112u8, 186u8, 255u8),
         .StarlightWhimsy => fletch.Rgba.rgb(198u8, 168u8, 238u8),
     }
     let wave_base_tint = match r.stage.biome {
@@ -1553,6 +1553,7 @@ priv fn draw_stage_entities(
                     emissive: fletch.BLACK, emissive_strength: 0.0f32,
                 })
                 reset_procedural_material_state()
+                fletch.set_material_ext_3d(fletch.Material3DExt.ggx())
                 fletch.draw_mesh_gpu(r.kit.spring_coil_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
                 fletch.set_material_3d(fletch.Material3D {
                     albedo: cap_c, metallic: 0.08f32, roughness: 0.42f32, specular: 0.32f32,
@@ -2019,8 +2020,8 @@ priv fn draw_opaque_scene_contents(
     let raw_turf_nrm = bank.find_texture(r.palette.turf_norm_key)
     let grass_nrm = if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
     let is_meadow = r.stage.biome == .SunpetalMeadow
-    let cap_emissive = if is_meadow { fletch.Rgba.rgb(86u8, 152u8, 42u8) } else if r.stage.biome == .CanopyGlade { fletch.Rgba.rgb(72u8, 164u8, 38u8) } else if r.stage.biome == .ObsidianKeep { fletch.Rgba.rgb(122u8, 128u8, 178u8) } else { r.palette.turf_tint }
-    let cap_em_str = if is_meadow { 0.03f32 } else if r.stage.biome == .CanopyGlade { 0.08f32 } else if r.stage.biome == .ObsidianKeep { 0.09f32 } else { 0.06f32 }
+    let cap_emissive = if is_meadow { fletch.Rgba.rgb(84u8, 158u8, 66u8) } else if r.stage.biome == .CanopyGlade { fletch.Rgba.rgb(72u8, 164u8, 38u8) } else if r.stage.biome == .ObsidianKeep { fletch.Rgba.rgb(122u8, 128u8, 178u8) } else { r.palette.turf_tint }
+    let cap_em_str = if is_meadow { 0.055f32 } else if r.stage.biome == .CanopyGlade { 0.08f32 } else if r.stage.biome == .ObsidianKeep { 0.09f32 } else { 0.06f32 }
     fletch.set_material_3d(fletch.Material3D {
         albedo: if is_meadow { fletch.Rgba.rgb(228u8, 242u8, 206u8) } else { r.palette.turf_tint },
         metallic: 0.0f32,
@@ -2033,11 +2034,11 @@ priv fn draw_opaque_scene_contents(
         normal_map: grass_nrm,
         metallic_roughness_map: fletch.TextureId.NONE,
         emissive_map: fletch.TextureId.NONE,
-        normal_scale: 0.28f32,
+        normal_scale: if is_meadow { 0.18f32 } else { 0.28f32 },
         occlusion_strength: 1.0f32,
         use_mr_ao: false,
     })
-    let sss_tint = if is_meadow { fletch.Rgba.rgb(162u8, 216u8, 78u8) } else { r.palette.turf_tint }
+    let sss_tint = if is_meadow { fletch.Rgba.rgb(154u8, 218u8, 96u8) } else { r.palette.turf_tint }
     fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(sss_tint, 0.36f32, 0.55f32))
     fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
 
@@ -2556,7 +2557,7 @@ priv fn render_frame_core(
         )
         let lo = cam_x - 10.5f32
         let hi = cam_x + 10.5f32
-        let skip_secondary_sh = r.config.msaa_samples >= 4u32
+        let skip_secondary_sh = r.config.shadow_map_size <= 768u32 || r.config.msaa_samples >= 4u32
         fletch.begin_shadow_cascade_3d(0u32, csm)
         fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
@@ -2580,7 +2581,7 @@ priv fn render_frame_core(
                 draw_gpu_model_instanced(bank.models[bpad], bp_insts)
             }
         }
-        if !skip_secondary_sh && bank.find_model_idx("stone_arch") is .Some(aid) {
+        if bank.find_model_idx("stone_arch") is .Some(aid) {
             let arch_insts = collect_arch_instances(r, lo, hi)
             if arch_insts.len() > 0u64 {
                 draw_gpu_model_instanced(bank.models[aid], arch_insts)
@@ -2681,8 +2682,9 @@ priv fn render_frame_core(
             }
             if br_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bpid], br_insts) }
         }
-        let foliage_sh_r = if skip_secondary_sh { 6.5f32 } else { 10.5f32 }
-        draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, foliage_sh_r)
+        if !skip_secondary_sh {
+            draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
+        }
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32()
         if bank.find_skinned_idx("mango") is .Some(mi) {

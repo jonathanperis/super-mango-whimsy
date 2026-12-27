@@ -92,6 +92,7 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_create: (w: number, h: number, startStudio: number, compTexMask: number) => bigint;
   mango_web_destroy: (handle: bigint) => number;
   mango_web_resize: (handle: bigint, w: number, h: number) => number;
+  mango_web_invalidate_gpu_caches: (handle: bigint) => number;
   mango_web_load_campaign_json: (handle: bigint, ptr: number, len: number) => number;
   mango_web_select_stage: (handle: bigint, ptr: number, len: number) => number;
   mango_web_import_level: (handle: bigint, ptr: number, len: number) => number;
@@ -611,11 +612,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const requestedLevel = params.get('level');
   const shotParam = params.get('shot');
 
-  const canvas = opts.canvas ?? (document.getElementById('game-canvas') as HTMLCanvasElement | null);
-  if (!canvas) {
+  const initialCanvas = opts.canvas ?? (document.getElementById('game-canvas') as HTMLCanvasElement | null);
+  if (!initialCanvas) {
     showFallback('Canvas Missing', 'Game canvas element could not be initialized.', opts.onError);
     return;
   }
+  let activeCanvas: HTMLCanvasElement = initialCanvas;
+  let webgpuUnavailable = false;
+  let fallbackInFlight = false;
+  let gpuErrorCount = 0;
+  let renderedFrameCount = 0;
+  const effectivePreferredBackend = (): 'auto' | 'webgpu' | 'webgl2' =>
+    webgpuUnavailable && preferredBackend === 'auto' ? 'webgl2' : preferredBackend;
 
   const qa: BloodWebQaApi = {
     ready: false,
@@ -649,7 +657,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     setStudioMode: () => {},
     setQaCamera: () => {},
     waitFrames: async () => {},
-    getCanvasSize: () => ({ width: canvas.width, height: canvas.height }),
+    getCanvasSize: () => ({ width: activeCanvas.width, height: activeCanvas.height }),
   };
   window.__SMW_BLOOD_WEB__ = qa;
 
@@ -704,7 +712,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     setLoadingProgress(24, 'Initializing GPU renderer…');
     const computeSize = () => {
-      const host = canvas.parentElement ?? canvas;
+      const host = activeCanvas.parentElement ?? activeCanvas;
       const rect = host.getBoundingClientRect();
       const rawW = opts.canvas ? rect.width || window.innerWidth : window.innerWidth || rect.width;
       const rawH = opts.canvas ? rect.height || window.innerHeight : window.innerHeight || rect.height;
@@ -712,15 +720,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const h = Math.max(160, Math.min(1080, Math.round(rawH || 720)));
       return { w, h, dpr: 1 };
     };
+    let onDeviceLost: ((info: unknown) => void) | undefined;
+    let onGpuError: ((message: string) => void) | undefined;
     const initSize = computeSize();
     const initRenderer = await createM15WebRenderer({
-      canvas,
+      canvas: activeCanvas,
       width: initSize.w,
       height: initSize.h,
-      preferredBackend,
+      preferredBackend: effectivePreferredBackend(),
+      onDeviceLost: (info) => onDeviceLost?.(info),
+      onGpuError: (msg) => onGpuError?.(msg),
     });
     renderer = initRenderer;
     qa.backend = initRenderer.backend;
+    if (initRenderer.backend === 'webgl2') webgpuUnavailable = true;
 
     scratch = allocM15Scratch(e, LIMITS);
     const inpBlk = trackBlk(e, WEB_INPUT_PACKET_EX_BYTES);
@@ -945,7 +958,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       e.mango_web_set_qa_camera(handle, 1, 4.35, 64.0, 220.0);
     }
 
-    const inputCtrl = attachWebInputListeners(canvas);
+    let inputCtrl = attachWebInputListeners(activeCanvas);
     const hudRoot = !opts.startInStudio && disableOverlay ? document.getElementById('hud-root') : null;
     const savedSettings = shotParam
       ? ({} as Partial<GameSettings> & { touchMode?: TouchMode })
@@ -1034,8 +1047,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const dy = wy - cy;
       const dz = wz - cz;
       const zCam = dx * fnx + dy * fny + dz * fnz;
-      const w = canvas.clientWidth || window.innerWidth || 1280;
-      const h = canvas.clientHeight || window.innerHeight || 720;
+      const w = activeCanvas.clientWidth || window.innerWidth || 1280;
+      const h = activeCanvas.clientHeight || window.innerHeight || 720;
       if (zCam <= 0.1) return { x: w * 0.5, y: h * 0.42 };
       const xCam = dx * rnx + dz * rnz;
       const yCam = dx * unx + dy * uny + dz * unz;
@@ -1350,7 +1363,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
     const onFirstGesture = () => audio.unlock(qa.biome);
     window.addEventListener('keydown', onKeyDownText);
-    canvas.addEventListener('pointerdown', onFirstGesture);
+    activeCanvas.addEventListener('pointerdown', onFirstGesture);
 
     const knownC3dKeys = new Set<string>();
     const knownC2dKeys = new Set<string>();
@@ -1406,20 +1419,119 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       errors.push('compressed texture export exceeded buffer growth limit');
     };
 
+    const replaceCanvasForBackendSwitch = () => {
+      const fresh = activeCanvas.cloneNode(false) as HTMLCanvasElement;
+      fresh.width = activeCanvas.width;
+      fresh.height = activeCanvas.height;
+      activeCanvas.removeEventListener('pointerdown', onFirstGesture);
+      inputCtrl.dispose();
+      activeCanvas.replaceWith(fresh);
+      activeCanvas = fresh;
+      inputCtrl = attachWebInputListeners(activeCanvas);
+      activeCanvas.addEventListener('pointerdown', onFirstGesture);
+    };
+
+    const fallbackToWebGl2 = async (reason: string) => {
+      if (disposed || fallbackInFlight || !exportsObj || !handle || preferredBackend === 'webgpu' || qa.backend === 'webgl2') return;
+      fallbackInFlight = true;
+      webgpuUnavailable = true;
+      resizing = true;
+      console.warn(`[blood-web] falling back to WebGL2 (${reason})`);
+      try {
+        const curSize = computeSize();
+        const curW = activeCanvas.width || curSize.w;
+        const curH = activeCanvas.height || curSize.h;
+        renderer?.dispose();
+        renderer = null;
+        replaceCanvasForBackendSwitch();
+        const next = await createM15WebRenderer({
+          canvas: activeCanvas,
+          width: curW,
+          height: curH,
+          preferredBackend: 'webgl2',
+        });
+        renderer = next;
+        qa.backend = next.backend;
+        e.mango_web_resize(handle, curW, curH);
+        e.mango_web_invalidate_gpu_caches(handle);
+        knownC3dKeys.clear();
+        knownC2dKeys.clear();
+        syncGpuMeshes();
+        syncCompTextures();
+      } catch (err) {
+        errors.push(`webgl2 fallback: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        resizing = false;
+        fallbackInFlight = false;
+        if (pendingResize) {
+          const pr = pendingResize;
+          pendingResize = null;
+          void applyResize(pr.w, pr.h);
+        }
+      }
+    };
+
+    onDeviceLost = (info) => {
+      const msg =
+        info && typeof info === 'object' && 'message' in info
+          ? String((info as { message?: unknown }).message || 'device lost')
+          : 'device lost';
+      if (preferredBackend === 'auto' && qa.backend === 'webgpu') {
+        void fallbackToWebGl2(`WebGPU device lost: ${msg}`);
+      } else if (!disposed) {
+        errors.push(`WebGPU device lost: ${msg}`);
+      }
+    };
+
+    onGpuError = (message) => {
+      gpuErrorCount += 1;
+      if (preferredBackend === 'auto' && qa.backend === 'webgpu' && renderedFrameCount <= 30 && gpuErrorCount >= 3) {
+        void fallbackToWebGl2(`WebGPU uncaptured errors (${gpuErrorCount}): ${message}`);
+      }
+    };
+
     const applyResize = async (w: number, h: number) => {
       if (disposed || !exportsObj) return;
-      if (resizing) {
+      if (resizing || fallbackInFlight) {
         pendingResize = { w, h };
         return;
       }
       resizing = true;
       try {
-        if (w !== canvas.width || h !== canvas.height) {
+        if (w !== activeCanvas.width || h !== activeCanvas.height) {
+          const prevBackend = qa.backend;
           renderer?.dispose();
-          const next = await createM15WebRenderer({ canvas, width: w, height: h, preferredBackend });
+          renderer = null;
+          let next: M15WebRenderer;
+          try {
+            next = await createM15WebRenderer({
+              canvas: activeCanvas,
+              width: w,
+              height: h,
+              preferredBackend: prevBackend === 'webgpu' ? 'webgpu' : effectivePreferredBackend(),
+              onDeviceLost,
+              onGpuError,
+            });
+          } catch (resizeErr) {
+            if (prevBackend === 'webgpu' && preferredBackend === 'auto') {
+              console.warn(`[blood-web] WebGPU resize failed, falling back to WebGL2 (${resizeErr instanceof Error ? resizeErr.message : String(resizeErr)})`);
+              webgpuUnavailable = true;
+              replaceCanvasForBackendSwitch();
+              next = await createM15WebRenderer({
+                canvas: activeCanvas,
+                width: w,
+                height: h,
+                preferredBackend: 'webgl2',
+              });
+            } else {
+              throw resizeErr;
+            }
+          }
           renderer = next;
           qa.backend = next.backend;
+          if (next.backend === 'webgl2') webgpuUnavailable = true;
           e.mango_web_resize(handle, w, h);
+          e.mango_web_invalidate_gpu_caches(handle);
           knownC3dKeys.clear();
           knownC2dKeys.clear();
           syncGpuMeshes();
@@ -1442,12 +1554,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       void applyResize(sz.w, sz.h);
     };
     window.addEventListener('resize', onResize);
-    const resizeTarget = canvas.parentElement ?? canvas;
+    const resizeTarget = activeCanvas.parentElement ?? activeCanvas;
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
             const sz = computeSize();
-            if (sz.w !== canvas.width || sz.h !== canvas.height) {
+            if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
               void applyResize(sz.w, sz.h);
             }
           })
@@ -1501,13 +1613,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       });
 
     const stepFrame = () => {
-      if (disposed || !renderer || !scratch || !exportsObj) return;
+      if (disposed || !scratch || !exportsObj) return;
       const now = performance.now();
       const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
       try {
-        if (!resizing) {
+        if (!resizing && !fallbackInFlight && renderer) {
+        if (renderer.isLost?.() && qa.backend === 'webgpu' && preferredBackend === 'auto') {
+          void fallbackToWebGl2('device lost');
+          return;
+        }
         if (hudUi) {
           const physKeys = inputCtrl.state.keys;
           const physPressed = inputCtrl.state.pressed;
@@ -1703,6 +1819,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
 
           renderer.renderPrepared(e, scratch);
+          renderedFrameCount += 1;
 
           // Lazy-load biome textures & models (and retry after backoff if a previous attempt failed).
           if (!loadedBiomes.has(biome)) {
@@ -2000,7 +2117,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
-      canvas.removeEventListener('pointerdown', onFirstGesture);
+      activeCanvas.removeEventListener('pointerdown', onFirstGesture);
       inputCtrl.dispose();
       hudUi?.dispose();
       popupRoot?.remove();

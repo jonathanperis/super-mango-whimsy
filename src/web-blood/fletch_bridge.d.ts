@@ -102,6 +102,7 @@ export interface M15TangentMeshDesc {
 export interface M15WebRenderer {
   backend: 'webgpu' | 'webgl2';
   compressedTexMask: number;
+  isLost?: () => boolean;
   syncMeshes: (descs: M15MeshDesc[], vertsBytes: Uint8Array, indicesBytes: Uint8Array) => void;
   syncCompressedTextures: (descs: M15CompressedTexDesc[], bytes: Uint8Array) => void;
   setExt3D: (bytes: Uint8Array) => void;
@@ -157,4 +158,6 @@ export function createM15WebRenderer(opts: {
   width?: number;
   height?: number;
   preferredBackend?: 'auto' | 'webgpu' | 'webgl2';
+  onDeviceLost?: (info: unknown) => void;
+  onGpuError?: (message: string) => void;
 }): Promise<M15WebRenderer>;
