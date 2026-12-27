@@ -85,6 +85,7 @@ test "M3 MangoFletchWorld ice slipperiness, water, bouncepad, crumble bridge, ke
         collider: br_cid, base_pos: br_pos, cur_pos: br_pos, half_ext: math.Vec3.new(1.0f32, 0.1f32, 0.8f32),
         amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
         is_crumble: true, is_bridge: true, triggered: false, timer: 0.0f32, active: true,
+        prev_pos: br_pos,
     })
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(36.0f32, floor_y + 1.11f32, 0.08f32))
     for _ in 0..32u32 {
@@ -258,4 +259,139 @@ test "M5 Bugbot regressions: wall coyote cleared on landing, bounce cooldown, sa
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(12.0f32, floor_y + 0.2f32, 0.08f32))
     let gd = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
     assert gd.game_over && !gd.goal_reached
+}
+
+test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, buds, rails, tracks, wonder_wave, saws, spike_blocks, spike_platforms, zones" {
+    let json = "{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"initial_hearts\":4,\"physics\":{\"walk_max_speed\":270,\"run_max_speed\":378,\"gravity\":768,\"jump_speed\":384},\"floor_gaps\":[],\"star_greens\":[{\"x\":120,\"y\":232}],\"star_yellows\":[{\"x\":200,\"y\":232}],\"star_reds\":[{\"x\":280,\"y\":232}],\"wonder_buds\":[{\"x\":440,\"y\":232,\"reward\":\"coins\"},{\"x\":520,\"y\":232,\"reward\":\"bounce\"},{\"x\":600,\"y\":232,\"reward\":\"sparkle\"}],\"secret_stashes\":[{\"x\":680,\"y\":232,\"reward_score\":500}],\"rails\":[{\"layout\":\"HORIZ\",\"x\":760,\"y\":180,\"w\":6,\"h\":1,\"end_cap\":1},{\"layout\":\"VERT\",\"x\":880,\"y\":120,\"w\":1,\"h\":5,\"end_cap\":1},{\"layout\":\"RECT\",\"x\":960,\"y\":100,\"w\":4,\"h\":3,\"end_cap\":1}],\"tracks\":[{\"uid\":\"t_pp\",\"nodes\":[{\"x\":1120,\"y\":180},{\"x\":1200,\"y\":150},{\"x\":1280,\"y\":180}],\"mode\":\"ping_pong\",\"speed\":2.5},{\"uid\":\"t_lp\",\"nodes\":[{\"x\":1360,\"y\":160},{\"x\":1440,\"y\":160},{\"x\":1440,\"y\":200}],\"mode\":\"loop\",\"speed\":48}],\"float_platforms\":[{\"mode\":\"RAIL\",\"x\":760,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.0},{\"mode\":\"WONDER_WAVE\",\"x\":1520,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.2},{\"mode\":\"STATIC\",\"x\":1120,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":0,\"trackId\":\"t_pp\",\"trackOffset\":0.0}],\"circular_saws\":[{\"x\":1660,\"y\":232,\"patrol_x0\":1620,\"patrol_x1\":1700,\"direction\":1}],\"spike_blocks\":[{\"rail_index\":2,\"t_offset\":0.0,\"speed\":3.0}],\"spike_platforms\":[{\"x\":1780,\"y\":236,\"tile_count\":3}],\"zones\":[{\"kind\":\"wind\",\"x\":1880,\"y\":60,\"w\":100,\"h\":192,\"force_x\":240,\"force_y\":-620},{\"kind\":\"low_grav\",\"x\":2000,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"ice\",\"x\":2120,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"water\",\"x\":2240,\"y\":180,\"w\":80,\"h\":72},{\"kind\":\"lava\",\"x\":2340,\"y\":220,\"w\":40,\"h\":32}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. initial_hearts & physics overrides
+    assert w.hearts == 4u32 && w.max_hearts == 4u32
+    assert w.walk_speed_scale > 1.2f32 && w.run_speed_scale > 1.2f32
+    assert std.f32.abs(w.char_cfg.gravity - 16.0f32) < 0.1f32
+    assert std.f32.abs(w.char_cfg.jump_speed - 8.0f32) < 0.1f32
+    assert w.rails.len() == 3u64 && w.rails[2].closed
+    assert w.tracks.len() == 2u64 && w.tracks[0].mode == FW_TRACK_PING_PONG && w.tracks[1].mode == FW_TRACK_LOOP
+    assert w.moving_plats.len() == 3u64
+    assert w.saws.len() == 1u64 && w.spike_blocks.len() == 1u64 && w.zones.len() == 5u64
+
+    // 2. star_greens, star_yellows, star_reds (heal + full-heart bonus)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(120.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let rg = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert rg.green_stars_collected == 1u32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let ry = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert ry.star_power_timer > 5.0f32
+    w.hearts = 2u32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(280.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let rr = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert rr.red_stars_collected == 1u32 && rr.hearts == 3u32
+
+    // Full-heart red star bonus (+5 coins)
+    w.hearts = w.max_hearts
+    let pre_full_coins = w.coins_collected
+    spawn_sensor_box(mut w, wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32, 0.42f32, 0.42f32, 0.5f32, FW_SENSOR_RED_STAR, 1.0f32)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let rr2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert rr2.red_stars_collected == 2u32 && rr2.coins_collected == pre_full_coins + 5u32
+
+    // 3. wonder_buds (coins, bounce, sparkle) & secret_stashes
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(451.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let wb0 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert wb0.wonder_buds_bloomed == 1u32 && wb0.coins_collected >= pre_full_coins + 8u32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(531.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let wb1 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert wb1.wonder_buds_bloomed == 2u32 && wb1.bounced && wb1.player_vel.y > 8.5f32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(611.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let wb2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert wb2.wonder_buds_bloomed == 3u32
+    let pre_stash = w.coins_collected
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(680.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let ss_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert ss_rep.coins_collected == pre_stash + 5u32
+
+    // 4. Rails, tracks, WONDER_WAVE surge, circular_saws & spike_blocks motion
+    let rail_x0 = w.moving_plats[0].cur_pos.x
+    let tr_x0 = w.moving_plats[2].cur_pos.x
+    let saw_x0 = w.saws[0].pos.x
+    let sb_p0 = w.spike_blocks[0].pos
+    w.wonder_active = true
+    for _ in 0..30u32 {
+        let _ = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    }
+    assert std.f32.abs(w.moving_plats[0].cur_pos.x - rail_x0) > 0.2f32
+    assert w.moving_plats[1].wave_amp_px > 15.0f32
+    assert std.f32.abs(w.moving_plats[2].cur_pos.x - tr_x0) > 0.2f32
+    assert std.f32.abs(w.saws[0].pos.x - saw_x0) > 0.1f32
+    assert std.f32.abs(w.spike_blocks[0].pos.x - sb_p0.x) > 0.1f32 || std.f32.abs(w.spike_blocks[0].pos.y - sb_p0.y) > 0.1f32
+
+    // Player carry on track platform
+    let tp_now = w.moving_plats[2].cur_pos
+    let tp_top = tp_now.y + w.moving_plats[2].half_ext.y
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(tp_now.x, tp_top, 0.08f32))
+    w.char_state.grounded = true
+    let px_before_carry = w.char_state.pos.x
+    let _ = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert std.f32.abs(w.char_state.pos.x - px_before_carry) > 0.005f32
+
+    // 5. Dynamic hazard damage (circular saw, spike block, spike platform)
+    w.star_power_timer = 0.0f32
+    w.invuln_timer = 0.0f32
+    w.hearts = 4u32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(w.saws[0].pos.x, w.saws[0].pos.y - 0.2f32, 0.08f32))
+    let saw_dmg = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert saw_dmg.hurt && saw_dmg.hearts == 3u32
+
+    w.invuln_timer = 0.0f32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(w.spike_blocks[0].pos.x, w.spike_blocks[0].pos.y - 0.2f32, 0.08f32))
+    let sb_dmg = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert sb_dmg.hurt && sb_dmg.hearts == 2u32
+
+    w.invuln_timer = 0.0f32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(1804.0).to_f32(), wy(236.0).to_f32() - 0.1f32, 0.08f32))
+    let sp_dmg = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert sp_dmg.hurt && sp_dmg.hearts == 1u32
+
+    // 6. Zones: wind thermal boost + horizontal gust, strong updraft (-900), low_grav, ice, water, lava
+    w.hearts = 4u32
+    w.invuln_timer = 0.0f32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(1930.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    w.char_state.grounded = true
+    let w_g = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert w_g.player_vel.x > 0.02f32
+    w.char_state.vel.y = 7.0f32
+    w.char_state.grounded = false
+    let w_air = w.step(MangoFletchInput { jump_held: true }, 1.0f32 / 60.0f32)
+    assert w_air.player_vel.y > 6.85f32 // -620 px/s^2 thermal glide opposes gravity sharply
+
+    // Strong updraft (-900 px/s^2 = +18.75 m/s^2 > 16.0 gravity) lifts off ground
+    w.zones.push(FwZone { kind: FW_ZONE_WIND, min_x: wx(1880.0).to_f32(), max_x: wx(1980.0).to_f32(), min_y: wy(252.0).to_f32(), max_y: wy(60.0).to_f32(), force_x: 0.0f32, force_y: -wsize(-280.0).to_f32() })
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(1930.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    w.char_state.grounded = true
+    let lift = 0.0f32
+    for _ in 0..10u32 {
+        let lr = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+        if lr.player_vel.y > lift { lift = lr.player_vel.y }
+    }
+    assert lift > 0.3f32
+
+    // low_grav reduces downward acceleration while airborne
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(2050.0).to_f32(), floor_y + 2.0f32, 0.08f32))
+    w.char_state.grounded = false
+    w.char_state.vel.y = 0.0f32
+    let lg_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert lg_rep.player_vel.y > -0.22f32
+
+    // water zone activates native Fletch in_water
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(2280.0).to_f32(), wy(220.0).to_f32(), 0.08f32))
+    let wz_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert wz_rep.in_water
+
+    // lava zone damages player
+    w.invuln_timer = 0.0f32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(2360.0).to_f32(), wy(236.0).to_f32(), 0.08f32))
+    let lz_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert lz_rep.hurt && lz_rep.hearts == 3u32
 }

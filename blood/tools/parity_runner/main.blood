@@ -1313,35 +1313,53 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
     match root.get("stages") {
         .Some(stages_node) => {
             let it = stages_node.elems()
-            let idx: u64 = 0u64
-            while true {
-                match it.next(stages_node) {
-                    .Some(st) => {
-                        let sid = doc_str_or(st, "id", "idx_${idx}")
-                        if st.get("level") is .Some(lvl) {
-                            let fw = mango_core.MangoFletchWorld.from_doc_node(lvl)
-                            for tick in 0..60u32 {
-                                let inp = mango_core.MangoFletchInput {
-                                    wish_x: if tick < 40u32 { 1.0f32 } else { -0.5f32 },
-                                    jump_pressed: tick == 10u32 || tick == 35u32,
-                                    jump_held: (tick >= 10u32 && tick <= 18u32) || (tick >= 35u32 && tick <= 42u32),
-                                    climb_y: 0.0f32,
-                                }
-                                let rep = fw.step(inp, 1.0f32 / 60.0f32)
-                                if !std.f32.is_finite(rep.player_pos.x) || !std.f32.is_finite(rep.player_pos.y) ||
-                                   !std.f32.is_finite(rep.player_vel.x) || !std.f32.is_finite(rep.player_vel.y) {
-                                    fails.push("fletch_world.${sid}.t${tick}: non-finite state")
-                                    break
-                                }
-                            }
-                        } else {
-                            fails.push("fletch_world.${sid}: missing level")
+    let idx: u64 = 0u64
+    let sum_rails: u64 = 0u64
+    let sum_tracks: u64 = 0u64
+    let sum_zones: u64 = 0u64
+    let sum_saws: u64 = 0u64
+    let sum_spike_blocks: u64 = 0u64
+    let sum_sensors: u64 = 0u64
+    while true {
+        match it.next(stages_node) {
+            .Some(st) => {
+                let sid = doc_str_or(st, "id", "idx_${idx}")
+                if st.get("level") is .Some(lvl) {
+                    let fw = mango_core.MangoFletchWorld.from_doc_node(lvl)
+                    sum_rails = sum_rails + fw.rails.len()
+                    sum_tracks = sum_tracks + fw.tracks.len()
+                    sum_zones = sum_zones + fw.zones.len()
+                    sum_saws = sum_saws + fw.saws.len()
+                    sum_spike_blocks = sum_spike_blocks + fw.spike_blocks.len()
+                    sum_sensors = sum_sensors + fw.sensors.len()
+                    for tick in 0..60u32 {
+                        let inp = mango_core.MangoFletchInput {
+                            wish_x: if tick < 40u32 { 1.0f32 } else { -0.5f32 },
+                            jump_pressed: tick == 10u32 || tick == 35u32,
+                            jump_held: (tick >= 10u32 && tick <= 18u32) || (tick >= 35u32 && tick <= 42u32),
+                            climb_y: 0.0f32,
                         }
-                        idx = idx + 1u64
+                        let rep = fw.step(inp, 1.0f32 / 60.0f32)
+                        if !std.f32.is_finite(rep.player_pos.x) || !std.f32.is_finite(rep.player_pos.y) ||
+                           !std.f32.is_finite(rep.player_vel.x) || !std.f32.is_finite(rep.player_vel.y) {
+                            fails.push("fletch_world.${sid}.t${tick}: non-finite state")
+                            break
+                        }
                     }
-                    .None => { break }
+                } else {
+                    fails.push("fletch_world.${sid}: missing level")
                 }
+                idx = idx + 1u64
             }
+            .None => { break }
+        }
+    }
+    if sum_rails == 0u64 { fails.push("fletch_world: expected non-zero rails across 36 stages") }
+    if sum_tracks == 0u64 { fails.push("fletch_world: expected non-zero tracks across 36 stages") }
+    if sum_zones == 0u64 { fails.push("fletch_world: expected non-zero zones across 36 stages") }
+    if sum_saws == 0u64 { fails.push("fletch_world: expected non-zero saws across 36 stages") }
+    if sum_spike_blocks == 0u64 { fails.push("fletch_world: expected non-zero spike_blocks across 36 stages") }
+    if sum_sensors == 0u64 { fails.push("fletch_world: expected non-zero sensors across 36 stages") }
         }
         .None => { fails.push("fletch_world: missing stages") }
     }

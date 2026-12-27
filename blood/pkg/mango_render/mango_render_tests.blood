@@ -232,6 +232,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
             half_ext: math.Vec3.new(0.75f32, 0.25f32, 0.5f32),
             amp_x: 0.5f32, amp_y: 0.2f32, speed: 1.0f32, phase: 0.0f32,
             is_crumble: false, is_bridge: false, triggered: false, timer: 0.0f32, active: true,
+            prev_pos: math.Vec3.new(5.0f32, 2.0f32, 0.08f32),
         })
         let cid_gate = fw.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(6.0f32, 1.5f32, 0.08f32), math.Vec3.new(0.25f32, 1.0f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
         fw.gates.push(mango_core.FwGate {
