@@ -98,7 +98,7 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         fluid_emissive: 0.0f32,
         sun_shaft_color: rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 248u8, 222u8)),
         sun_shaft_opacity: 0.045f32,
-        exposure: 1.24f32,
+        exposure: 1.12f32,
         saturation: 1.24f32,
         turf_tex_key: "grass_turf_albedo",
         turf_norm_key: "grass_turf_normal",
@@ -128,7 +128,7 @@ priv fn apply_lighting_preset(mut p: BiomeRenderPalette, lighting: mango_core.Li
             p.warm_rim_color = fletch.Rgba.rgb(255u8, 172u8, 62u8)
             p.warm_rim_intensity = 0.36f32
             p.sun_shaft_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 196u8, 98u8))
-            p.exposure = 1.15f32
+            p.exposure = 1.06f32
         }
         .AlpenglowSunset => {
             p.sky_zenith = fletch.Rgba.rgb(34u8, 24u8, 88u8)
@@ -148,7 +148,7 @@ priv fn apply_lighting_preset(mut p: BiomeRenderPalette, lighting: mango_core.Li
             p.warm_rim_color = fletch.Rgba.rgb(255u8, 118u8, 138u8)
             p.warm_rim_intensity = 0.34f32
             p.sun_shaft_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 166u8, 136u8))
-            p.exposure = 1.18f32
+            p.exposure = 1.10f32
         }
         .TwilightDusk => {
             p.sky_zenith = fletch.Rgba.rgb(26u8, 36u8, 98u8)
@@ -168,7 +168,7 @@ priv fn apply_lighting_preset(mut p: BiomeRenderPalette, lighting: mango_core.Li
             p.warm_rim_color = fletch.Rgba.rgb(255u8, 148u8, 176u8)
             p.warm_rim_intensity = 0.34f32
             p.sun_shaft_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 192u8, 164u8))
-            p.exposure = 1.22f32
+            p.exposure = 1.14f32
         }
         .MistyDawn => {
             p.sky_zenith = fletch.Rgba.rgb(54u8, 82u8, 154u8)
@@ -188,7 +188,7 @@ priv fn apply_lighting_preset(mut p: BiomeRenderPalette, lighting: mango_core.Li
             p.warm_rim_color = fletch.Rgba.rgb(255u8, 228u8, 192u8)
             p.warm_rim_intensity = 0.24f32
             p.sun_shaft_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 236u8, 210u8))
-            p.exposure = 1.16f32
+            p.exposure = 1.08f32
         }
     }
 }
@@ -232,7 +232,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.water_deep = rgba_to_linear_vec4(fletch.Rgba.rgb(156u8, 18u8, 12u8))
             p.water_shallow = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 110u8, 16u8))
             p.foam_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 216u8, 82u8))
-            p.fluid_emissive = 0.85f32
+            p.fluid_emissive = 1.25f32
             p.turf_tex_key = "basalt_cap_albedo"
             p.turf_norm_key = "basalt_cap_normal"
             p.cliff_tex_key = "basalt_cliff_albedo"
@@ -274,7 +274,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.water_deep = rgba_to_linear_vec4(fletch.Rgba.rgb(156u8, 18u8, 14u8))
             p.water_shallow = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 108u8, 18u8))
             p.foam_color = rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 212u8, 80u8))
-            p.fluid_emissive = 0.88f32
+            p.fluid_emissive = 1.25f32
             p.turf_tex_key = "castle_cap_albedo"
             p.turf_norm_key = "castle_cap_normal"
             p.cliff_tex_key = "castle_brick_albedo"
@@ -282,10 +282,11 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .FrostbiteGlacier => {
             p.biome_id = "frostbite_glacier"
-            p.sky_zenith = fletch.Rgba.rgb(42u8, 122u8, 212u8)
-            p.sky_horizon = fletch.Rgba.rgb(203u8, 232u8, 250u8)
+            p.sky_zenith = fletch.Rgba.rgb(22u8, 62u8, 138u8)
+            p.sky_mid = fletch.Rgba.rgb(56u8, 118u8, 194u8)
+            p.sky_horizon = fletch.Rgba.rgb(172u8, 216u8, 246u8)
             p.fog_color = fletch.Rgba.rgb(198u8, 228u8, 248u8)
-            p.bg_clear = fletch.Rgba.rgb(88u8, 168u8, 232u8)
+            p.bg_clear = fletch.Rgba.rgb(34u8, 86u8, 162u8)
             p.strata_humus = rgba_to_linear_vec4(fletch.Rgba.rgb(160u8, 196u8, 223u8))
             p.strata_clay = rgba_to_linear_vec4(fletch.Rgba.rgb(210u8, 233u8, 248u8))
             p.strata_loam = rgba_to_linear_vec4(fletch.Rgba.rgb(238u8, 248u8, 255u8))
@@ -336,17 +337,17 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.fog_color = fletch.Rgba.rgb(24u8, 26u8, 52u8)
         p.sun_intensity = 1.65f32
         p.hemi_intensity = 0.20f32
-        p.exposure = 1.20f32
+        p.exposure = 1.12f32
     } else if biome == .StarlightWhimsy && lighting == .TwilightDusk {
-        p.sky_zenith = fletch.Rgba.rgb(16u8, 12u8, 52u8)
-        p.sky_mid = fletch.Rgba.rgb(48u8, 30u8, 108u8)
-        p.sky_horizon = fletch.Rgba.rgb(96u8, 62u8, 158u8)
+        p.sky_zenith = fletch.Rgba.rgb(10u8, 8u8, 38u8)
+        p.sky_mid = fletch.Rgba.rgb(34u8, 22u8, 86u8)
+        p.sky_horizon = fletch.Rgba.rgb(76u8, 48u8, 138u8)
         p.sky_valley = fletch.Rgba.rgb(38u8, 24u8, 78u8)
-        p.bg_clear = fletch.Rgba.rgb(22u8, 16u8, 64u8)
-        p.fog_color = fletch.Rgba.rgb(72u8, 48u8, 128u8)
+        p.bg_clear = fletch.Rgba.rgb(14u8, 10u8, 46u8)
+        p.fog_color = fletch.Rgba.rgb(52u8, 34u8, 98u8)
         p.sun_intensity = 1.95f32
         p.hemi_intensity = 0.26f32
-        p.exposure = 1.20f32
+        p.exposure = 1.12f32
     }
     p
 }

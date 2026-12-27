@@ -568,8 +568,8 @@ pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
         shadow_map_size: 1024u32,
         enable_csm: true,
         enable_hdr_postfx: true,
-        enable_god_rays: true,
-        enable_dof: true,
+        enable_god_rays: false,
+        enable_dof: false,
         enable_bloom: true,
         enable_cas: true,
         enable_ssao: true,
@@ -874,8 +874,8 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_s
             sun_dir: pal.sun_dir,
             ibl_strength: 0.03f32,
             sun_glow: glow,
-            star_density: 0.18f32,
-            aurora_strength: 0.55f32,
+            star_density: 0.55f32,
+            aurora_strength: 2.2f32,
             aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
             aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
             time_sec,
@@ -891,8 +891,8 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_s
             sun_dir: pal.sun_dir,
             ibl_strength: 0.03f32,
             sun_glow: glow,
-            star_density: 0.72f32,
-            aurora_strength: 0.78f32,
+            star_density: 1.0f32,
+            aurora_strength: 2.6f32,
             aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
             aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
             time_sec,
@@ -913,8 +913,8 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_s
 
 priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_res: bool) -> fletch.TextureId needs { fletch.Draw } {
     let sky_env = make_skybox_ibl(pal, linearize)
-    let w = if high_res { 128u32 } else { 32u32 }
-    let h = if high_res { 64u32 } else { 16u32 }
+    let w = if high_res { 64u32 } else { 32u32 }
+    let h = if high_res { 32u32 } else { 16u32 }
     let raw = fletch.gen_env_equirect_from_skybox(sky_env, w, h)
     let pref = fletch.prefilter_env_equirect(raw, 0.28f32)
     let tid = fletch.load_texture_srgb(pref)
@@ -927,17 +927,19 @@ priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_
 
 priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch.Skybox3D {
     let is_meadow = pal.biome_id == "sunpetal_meadow"
-    let ibl_sky_srgb = if is_meadow { fletch.Rgba.rgb(90u8, 140u8, 200u8) } else { pal.hemi_sky }
-    let ibl_earth_srgb = if is_meadow { fletch.Rgba.rgb(88u8, 76u8, 44u8) } else { pal.hemi_ground }
+    let is_keep = pal.biome_id == "obsidian_keep"
+    let ibl_sky_srgb = if is_meadow { fletch.Rgba.rgb(148u8, 196u8, 242u8) } else { pal.hemi_sky }
+    let ibl_hor_srgb = if is_meadow { fletch.Rgba.rgb(252u8, 232u8, 186u8) } else if is_keep { pal.hemi_sky } else { pal.sun_color }
+    let ibl_earth_srgb = if is_meadow { fletch.Rgba.rgb(148u8, 118u8, 72u8) } else { pal.hemi_ground }
     let zen = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
-    let hor = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
+    let hor = if linearize { rgba_srgb_to_linear_rgba(ibl_hor_srgb) } else { ibl_hor_srgb }
     let gnd = if linearize { rgba_srgb_to_linear_rgba(ibl_earth_srgb) } else { ibl_earth_srgb }
     fletch.Skybox3D {
         zenith: zen,
         horizon: hor,
         ground: gnd,
         sun_dir: pal.sun_dir,
-        ibl_strength: if is_meadow { 0.045f32 } else { 0.06f32 },
+        ibl_strength: if is_meadow { 0.24f32 } else if is_keep { 0.14f32 } else { 0.26f32 },
         sun_glow: 0.0f32,
     }
 }
@@ -1537,7 +1539,7 @@ priv fn draw_stage_entities(
             albedo: fletch.WHITE,
             metallic: 0.0f32, roughness: 0.30f32, specular: 0.0f32,
             emissive: rgba_srgb_to_linear_rgba(fletch.Rgba.rgb(255u8, 86u8, 12u8)),
-            emissive_strength: 1.15f32,
+            emissive_strength: 2.05f32,
         })
         reset_procedural_material_state()
         for i in 0..r.stage.fire_flames.len() {
@@ -1660,7 +1662,7 @@ priv fn draw_stage_entities(
         if bank.find_model_idx("butterfly") is .Some(bfid) {
             let bf_insts: Vec<fletch.Instance3D> = []
             for bi in 0..8i32 {
-                let bx = 3.45f32 + bi.to_f32() * 4.4f32 + std.f32.sin(time_sec * 0.7f32 + bi.to_f32() * 1.9f32) * 0.9f32
+                let bx = 4.55f32 + bi.to_f32() * 4.75f32 + std.f32.sin(time_sec * 0.7f32 + bi.to_f32() * 1.9f32) * 0.9f32
                 if bx >= lo && bx <= hi {
                     let by = 2.55f32 + (bi % 3i32).to_f32() * 0.55f32 + std.f32.sin(time_sec * 2.8f32 + bi.to_f32() * 2.3f32) * 0.28f32
                     let bz = -1.2f32 - (bi % 2i32).to_f32() * 1.4f32
@@ -1808,11 +1810,11 @@ priv fn draw_opaque_scene_contents(
             _ => fletch.Rgba.rgb(255u8, 200u8, 80u8),
         }
         let ew_str = match r.stage.biome {
-            .MagmaBasalt | .ObsidianKeep => 1.35f32,
-            .StarlightWhimsy => 1.25f32,
-            .CloudspireSkyway => 1.10f32,
-            .SunpetalMeadow => 0.95f32,
-            _ => 0.90f32,
+            .MagmaBasalt | .ObsidianKeep => 2.15f32,
+            .StarlightWhimsy => 1.95f32,
+            .CloudspireSkyway => 1.55f32,
+            .SunpetalMeadow => 1.45f32,
+            _ => 1.25f32,
         }
         fletch.set_material_3d(fletch.Material3D {
             albedo: fletch.WHITE,
@@ -1829,14 +1831,16 @@ priv fn draw_opaque_scene_contents(
         let ec_tint = match r.stage.biome {
             .MagmaBasalt => fletch.Rgba.rgb(176u8, 68u8, 255u8),
             .FrostbiteGlacier => fletch.Rgba.rgb(68u8, 218u8, 255u8),
+            .StarlightWhimsy => fletch.Rgba.rgb(92u8, 226u8, 255u8),
             .ObsidianKeep => fletch.Rgba.rgb(118u8, 164u8, 255u8),
             .SunpetalMeadow | .CanopyGlade => fletch.Rgba.rgb(240u8, 252u8, 255u8),
             _ => fletch.Rgba.rgb(220u8, 240u8, 255u8),
         }
         let ec_str = match r.stage.biome {
-            .MagmaBasalt | .FrostbiteGlacier | .ObsidianKeep => 1.15f32,
-            .SunpetalMeadow | .CanopyGlade => 0.65f32,
-            _ => 0.80f32,
+            .MagmaBasalt | .ObsidianKeep => 1.85f32,
+            .FrostbiteGlacier | .StarlightWhimsy => 1.65f32,
+            .SunpetalMeadow | .CanopyGlade => 1.15f32,
+            _ => 1.10f32,
         }
         fletch.set_material_3d(fletch.Material3D {
             albedo: fletch.WHITE,
@@ -1889,15 +1893,38 @@ priv fn render_frame_core(
 ) needs { fletch.Draw, fletch.Draw3D } {
     let mango_x_px = pose.x_px
     let mango_y_px = pose.y_px
-    // Update all skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
+    // Update all visible skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
+    let skin_lo = cam_x - 16.0f32
+    let skin_hi = cam_x + 16.0f32
     if bank.find_skinned_idx("mango") is .Some(mi) {
         bank.skinned[mi].update_pose(time_sec)
     }
     if bank.find_skinned_idx("spider") is .Some(spi) {
-        bank.skinned[spi].update_pose(time_sec)
+        let spider_vis = if use_live && fw.enemies.len() > 0u64 {
+            for ei in 0..fw.enemies.len() {
+                let en = fw.enemies[ei]
+                if !en.alive { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+            } else { false }
+        } else {
+            for si in 0..r.stage.spiders.len() {
+                let sx = mango_core.wx(r.stage.spiders[si].x_px.to_f64()).to_f32()
+                if sx >= skin_lo && sx <= skin_hi { break true }
+            } else { false }
+        }
+        if spider_vis {
+            bank.skinned[spi].update_pose(time_sec)
+        }
     }
     if bank.find_skinned_idx("fish") is .Some(fsi) {
-        bank.skinned[fsi].update_pose(time_sec)
+        let fish_vis = for fi in 0..r.stage.fish.len() {
+            let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
+            if fx >= skin_lo && fx <= skin_hi { break true }
+        } else { false }
+        if fish_vis {
+            bank.skinned[fsi].update_pose(time_sec)
+        }
     }
 
     let mx3 = mango_core.wx(mango_x_px)
@@ -2084,10 +2111,11 @@ priv fn render_frame_core(
     if r.config.enable_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
             .SunpetalMeadow => 0.14f32,
-            .CanopyGlade => 0.30f32,
-            .ObsidianKeep => 0.18f32,
-            .StarlightWhimsy => 0.16f32,
-            _ => 0.22f32,
+            .CanopyGlade => 0.28f32,
+            .ObsidianKeep => 0.16f32,
+            .FrostbiteGlacier => 0.08f32,
+            .StarlightWhimsy => 0.05f32,
+            _ => 0.20f32,
         }
         let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
         fletch.begin_texture_mode(next_rt)
@@ -2106,12 +2134,12 @@ priv fn render_frame_core(
 
     // 4c. Dual-Kawase bloom
     if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let _ = r.bloom.render(post_tex, 1.45f32, 0.42f32, 1.0f32)
+        let _ = r.bloom.render(post_tex, 1.25f32, 0.42f32, 1.0f32)
         let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
-        r.bloom.composite(full_dst, 0.10f32, 1.0f32)
+        r.bloom.composite(full_dst, 0.14f32, 1.0f32)
         fletch.end_texture_mode()
         post_tex = fletch.render_texture_color(next_rt)
         cur_is_a = !cur_is_a
@@ -2159,7 +2187,7 @@ priv fn render_frame_core(
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.06f32),
+            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.18f32),
             post_tex,
             full_dst,
             time_sec,
@@ -2176,7 +2204,7 @@ priv fn render_frame_core(
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.vignette_grade(1.0f32, 1.04f32, 1.03f32, vig, fletch.WHITE),
+            fletch.PostFxPass.vignette_grade(1.12f32, 1.06f32, 1.02f32, vig, fletch.WHITE),
             post_tex,
             full_dst,
             time_sec,
