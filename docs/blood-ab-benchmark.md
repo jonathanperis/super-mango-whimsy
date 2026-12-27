@@ -1,73 +1,90 @@
 # Super Mango Whimsy — A/B Benchmark Report (TS/Three.js/Electron vs Native Blood + Fletch)
 
 - **Baseline Stack:** TypeScript + Three.js + WebGL2 + Electron (`dist/` / `dist-steam/` / `desktop/assets-hd/`)
-- **Native Stack:** Blood `0.0.22` + Fletch `v0.1.0-beta.5` (`373097e47ee2451da82a6a521a7af1cc3daf5405`) (`blood/` / `desktop/assets-blood/`)
+- **Native Stack:** Blood `0.0.22` + Fletch `v0.1.0-beta.6` (`a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a`) (`blood/` / `desktop/assets-blood/`)
+- **Measured Commits:** Apple Silicon M1 Metal on `main` @ `a4dea98` · Linux x64 compute & `mango_web.wasm` verified on `c97ffe0` (`PR #13`)
 - **Spend:** `$0.00` (zero paid API calls)
 - **Live Web Budget Impact:** `dist/` unchanged at `11,358,073 B` (`< 12.0 MB`), `0` new `WebGLPrograms` delta
 
 ## 1. Footprint, Codebase & Memory (RSS)
 
-| Metric | TS / Three.js / Electron | Native Blood + Fletch | Ratio / Delta |
+| Metric | TS / Three.js / Electron | Native Blood + Fletch (`v0.1.0-beta.6`) | Ratio / Delta |
 | --- | ---: | ---: | ---: |
-| Runtime binary / shell | `287,860,535 B` (`274.5 MiB` Electron dist, symlink-free `lstatSync`) | `5,061,680 B` (`4.83 MiB` Linux) · `4,534,538 B` (`4.32 MiB` macOS) | **56.9× – 63.5× smaller** |
+| Runtime binary / shell | `287,860,535 B` (`274.5 MiB` Electron dist, symlink-free `lstatSync`) | `5,258,928 B` (`5.02 MiB` Linux) · `4,751,146 B` (`4.53 MiB` macOS) | **54.7× – 60.6× smaller** |
+| Freestanding Wasm32 (`mango_web.wasm`, `--release --opt z`) | `11,358,073 B` (`dist/` bundle) | `495,742 B` (`484.1 KiB`, `0` Wasm imports, `caps: []`) | **8.1×** under `4.0 MB` initial web budget |
 | Web bundle (`dist/`) | `11,358,073 B` (`10.83 MiB`) | Unchanged (static shell kept) | `0 B` regression |
 | Steam web assets (`dist-steam/`) | `8,907,573 B` (`8.49 MiB`, `0` `.mp3`, `0` `/about/`) | Eliminated for native desktop | **−8.49 MiB** |
 | Asset pack (textures + GLBs + audio) | `132,777,730 B` (`assets-hd/`, Basis UASTC) | `112,360,632 B` (`assets-blood/`, direct BC7+Zstd + MP3) | **−20.42 MB (−15.4%)** |
 | Audio stems (`50` MP3 vs uncompressed PCM) | `96,827,528 B` eager PCM | `1,973,128 B` streaming MP3 | **49.1× RAM reduction** |
-| Source LOC | `125,553` LOC (`src/` TS/CSS) | `20,753` LOC (`blood/` Blood/C23) | **6.0× smaller** |
-| Peak RSS (full compute bench) | `138,260,480 B` (`131.9 MiB` Bun w/ `THREE.Scene`) | `15,728,640 B` (`15.0 MiB` native Linux) | **8.8× lower RSS** |
+| Source LOC | `125,431` LOC (`src/` TS/CSS) | `23,835` LOC (`blood/` Blood/C23, all 4 targets) | **5.3× smaller** |
+| Peak RSS — Linux x64 compute bench | `137,404,416 B` (`131.04 MiB` Bun `1.4.3`) | `15,728,640 B` (`15.00 MiB` native Linux) | **8.7× lower RSS** |
+| Peak RSS — Apple Silicon M1 compute bench | `150,602,712 B` (`143.63 MiB` Bun `1.5.0`) | `11,124,736 B` (`10.61 MiB` RSS; `3.19 MiB` macOS peak footprint) | **13.54× lower RSS** |
 
-## 2. Cold-Start & Asset Decode
+## 2. Cold-Start & Asset Decode (`v0.1.0-beta.6` on Apple Silicon M1 Metal @ `a4dea98`)
 
-| Metric | Native Linux (`mango_linux`, Lavapipe) | Native macOS (`mango_mac`, M1 Metal `v0.1.0-beta.5`) |
+| Metric | Native macOS (`mango_mac`, M1 Metal `v0.1.0-beta.6`) | Native Linux (`mango_linux`, x64) |
 | --- | ---: | ---: |
-| Stage `1-1` cold start (GLB+KTX2+audio+setup) | `2,770.13 ms` (software Vulkan) | `154.80 ms` |
-| World 1 meshopt GLBs decode (`32` models) | — | `15.69 ms` |
-| World 1 BC7+Zstd KTX2 decode (`13` textures) | — | `114.80 ms` |
-| `4` streaming MP3 stems init | — | `16.53 ms` |
-| Renderer setup (shaders, terrain, HDR RTs) | — | `7.78 ms` |
-| `parity_runner --release` (all 5 suites) | `50 ms` (`5,120 KB` peak RSS) | — |
+| Stage `1-1` cold start (cold PSO) | `181.88 ms` | `2,770.13 ms` (Lavapipe software Vulkan) |
+| Stage `1-1` cold start (warm PSO) | **`177.14 ms`** | — |
+| World 1 meshopt GLBs decode (`32` models, warm PSO) | `16.09 ms` | — |
+| World 1 BC7+Zstd KTX2 decode (`13` textures, warm PSO) | `110.59 ms` | — |
+| `3` synced streaming MP3 stems init (warm PSO) | `14.28 ms` | — |
+| Renderer setup (shaders, terrain, HDR RTs, warm PSO) | `36.17 ms` | — |
+| 7-world sweep (`CAPTURE_WORLDS`, `7/7` PNGs @ `1280×720`, `44` models, `37` textures, `9` audio stems, `0` fails) | **`660.14 ms`** | — |
+| `parity_runner --release` (all 5 JSON suites) | — | **`50 ms`** (`4,992 KiB` / `4.88 MiB` peak RSS) |
 
 ## 3. Core Compute (Reproducible via `scripts/run-ab-benchmark.mjs`)
 
-| Workload | TS / Bun `v1.4.3` | Native Blood Linux x64 (`--release`) | Native Blood macOS ARM64 (`--release`) | Speedup |
-| --- | ---: | ---: | ---: | ---: |
-| `smw1z.` raw wire inflate+deflate (36 stages, 5× avg) | `6.999 ms` | `1.296 ms` | `2.044 ms` | **5.4×** (Linux) · **3.4×** (Mac) |
-| ClearCheck + Pacing + Audit (36 stages, 10× avg) | `5.682 ms` | `1.076 ms` | `1.358 ms` | **5.3×** (Linux) · **4.2×** (Mac) |
-| Stage `1-1` QR matrix encode (10× avg) | `13.199 ms` | `2.656 ms` | `2.876 ms` | **5.0×** (Linux) · **4.6×** (Mac) |
-| Full 2.5D sim (`PhysicsWorld` + `SandboxEntities` + `MangoPlayer`, `36 × 60 = 2,160` steps)* | `1,304.341 ms` (`603.862 µs/step`) | `0.611 ms` (`0.283 µs/step`) | `0.672 ms` (`0.311 µs/step`) | **2,136×** (Linux) · **1,940×** (Mac) |
-| Fletch-native 3D `MangoFletchWorld` (`2,160` steps) | N/A (no 3D engine physics) | `37.403 ms` (`17.316 µs/step`) | `43.840 ms` (`20.296 µs/step`) | Full 3D collision + joints + particles at `0.10%–0.12%` of 60 Hz frame |
+| Workload | TS / Bun `1.4.3` (Linux) | Blood Linux x64 (`--release`) | TS / Bun `1.5.0` (M1) | Blood macOS ARM64 (`--release`, warm Mach-O) | Speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `smw1z.` raw wire inflate+deflate (36 stages, 5× avg) | `6.248 ms` | `1.193 ms` | `3.857 ms` | `1.971 ms` (`1.957 ms` standalone) | **5.2×** (Linux) · **2.0×** (Mac) |
+| ClearCheck + Pacing + Audit (36 stages, 10× avg) | `4.823 ms` | `1.118 ms` | `4.548 ms` | `1.357 ms` | **4.3×** (Linux) · **3.4×** (Mac) |
+| Stage `1-1` QR matrix encode (10× avg) | `12.907 ms` | `2.705 ms` | `11.824 ms` | `2.823 ms` | **4.8×** (Linux) · **4.2×** (Mac) |
+| Full 2.5D sim (`PhysicsWorld` + `SandboxEntities` + `MangoPlayer`, `36 × 60 = 2,160` steps)* | `1,276.356 ms` (`590.906 µs/step`) | `0.706 ms` (`0.327 µs/step`; `0.612 ms` standalone) | `892.925 ms` (`413.391 µs/step`) | `0.632 ms` (`0.292 µs/step`) | **1,808×** (Linux) · **1,413×** (Mac) |
+| Fletch-native 3D `MangoFletchWorld` (`2,160` steps) | N/A (no 3D engine physics) | `40.406 ms` (`18.706 µs/step`) | N/A (no 3D engine physics) | `41.328 ms` (`19.133 µs/step`) | **21.6× faster** than TS 2.5D sim (`0.11%` of 60 Hz frame budget) |
 
-*\*Methodology note: Both sides construct all 36 stages and execute 60 fixed-timestep (`1/60s`) walk ticks per stage (`2,160` steps). TypeScript `SandboxEntities`/`MangoPlayer` couple `THREE.Scene` object construction directly into simulation setup, whereas Blood `mango_core` cleanly decouples pure `caps: []` simulation from `mango_render`. `smw1z.` measures raw base64url + `deflate-raw` inflate/deflate on both sides (matching native `decode_smw1z_json` / `encode_smw1z_json`).*
+*\*Methodology note: Both sides construct all 36 stages and execute 60 fixed-timestep (`1/60s`) walk ticks per stage (`2,160` steps). TypeScript `SandboxEntities`/`MangoPlayer` couple `THREE.Scene` object construction directly into simulation setup, whereas Blood `mango_core` cleanly decouples pure `caps: []` simulation from `mango_render`. `smw1z.` measures raw base64url + `deflate-raw` inflate/deflate on both sides (matching native `decode_smw1z_json` / `encode_smw1z_json`). Mac standalone Mach-O warm runs remove macOS first-launch AMFI page-in overhead.*
 
-## 4. GPU `1280×720` Frame Pacing
+## 4. GPU `1280×720` HDR Frame Pacing (Metal M1 Progression)
 
-| Backend | Avg Frame (ms) | Render (ms) | Present (ms) | FPS | Notes |
+| Backend / Build | Avg Frame (ms) | Render (ms) | Present (ms) | FPS | Notes |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Linux Lavapipe (CPU Vulkan, Stage `1-1`, `4b7f832`) | `752.79 ms` | — | — | `1.33` | Software rasterizer (CI/smoke only, `shaders=5/5`, `depth_copy_ok=true`) |
-| macOS M1 Metal (`v0.1.0-beta.4`, Stage `1-1`) | `23.68 ms` | `3.74 ms` | `19.94 ms` | `42.22` | Bound by Fletch per-draw `MTLRenderCommandEncoder` |
-| macOS M1 Metal (`v0.1.0-beta.5`, Stage `1-1`, `ff06efe`) | `24.52 ms` (`p50=24.92`, `p95=26.94`) | `4.99 ms` | `19.54 ms` | `40.78` | `shaders=5/5`, `depth_copy_ok=true`, `m_fail=0`, `t_fail=0`, `audio_fail=0` |
-| macOS M1 Metal Studio (`v0.1.0-beta.5`, `4b7f832`) | — | — | — | — | `CAPTURE_STUDIO` `pngs=true,true,true,true`, `share_card_bytes=10066`, `studio_playtest.png` `169,980 B` (full UI chrome + HDR 3D + wireframes) |
+| macOS M1 Metal `v0.1.0-beta.4` (Stage `1-1`) | `23.68 ms` | `3.74 ms` | `19.94 ms` | `42.22` | Unbatched per-draw `MTLRenderCommandEncoder` |
+| macOS M1 Metal `v0.1.0-beta.5` (`7383bee`, 7-world parity) | `25.71 ms` | `5.44 ms` | `20.27 ms` | `38.89` | Unbatched encoders, full 7-world scene complexity |
+| macOS M1 Metal `v0.1.0-beta.6` (encoder coalescing, pre-Early-Z) | `18.85 ms` | `5.07 ms` | `13.78 ms` | `53.04` | Coalesced `encoders=4` |
+| **macOS M1 Metal `v0.1.0-beta.6` (`a4dea98`, Cold PSO)** | **`14.72 ms`** (`min=10.22`, `p50=15.18`, `p95=16.24`, `max=16.69`) | `3.73 ms` | **`10.99 ms`** (`91.0 FPS` GPU-only) | **`67.94`** | Early-Z front-to-back + backdrop light cull + `shadow_map=768`, `encoders=4` |
+| **macOS M1 Metal `v0.1.0-beta.6` (`a4dea98`, Warm PSO)** | **`14.79 ms`** (`min=10.00`, `p50=15.00`, `p95=16.54`, `max=16.94`) | `3.74 ms` | `11.05 ms` | **`67.63`** | `shaders=5/5`, `depth_copy_ok=true`, `m_fail=0`, `t_fail=0`, `audio_fail=0` |
+| macOS M1 Metal Studio (`CAPTURE_STUDIO`) | — | — | — | — | `pngs=4/4`, `share_card_bytes=10066`, `studio_playtest.png` `169,980 B` |
 
-## 5. Safety, Capabilities & Verification
+## 5. Visual Parity Verification (`>= 1:1` Across Worlds 1–7 on Apple Silicon Metal)
+
+Verified on Fletch `v0.1.0-beta.6` (`a4dea98`) with zero model, texture, shader, or audio failures (`models=44`, `textures=37`, `audio_synced=9`):
+
+- **Linearized `AgxTonemap` (`gamma = 2.2`, `punch = 1.18`):** Replaced the temporary `gamma = 1.0` workaround; crisp white headroom `Y_max = 244.9–254.6` across all 10 shots (`<= 0.02%` pixels `> 240`, zero black crush).
+- **F0-tinted `64×32` equirect sky-IBL + 24k metallic gold:** Untextured gold props (coins, stars, crowns) reflect warm gold (`G/R = 0.66–0.73`) across all outdoor worlds instead of grey/blue wash.
+- **Per-vertex `vec4` tangents (`TBN`) & `Fog3D.height_mist`:** Wired `compute_tangents()` + `tangent_to_world()` across sculpted clay/strata/foliage shaders; added Canopy Glade height mist at `0.0 ms` extra pass cost.
+- **Translucent rayed aurora & volcanic horizon glow:** `128`-segment `RenderState3D.translucent()` aurora behind Nordic cobalt-twilight sky in `6-1` (`ΔY = +86.6..+119.2`, `2.25–2.72×` luma contrast); flush molten-ember band in `3-1` (`base_y = -3.35, h = 5.55`, zero plum horizon gap).
+- **Landmark silhouette clearances:** Verified across `1-1` (butterfly & viaduct), `3-1` (lava sea horizon), `4-1` (terrace capture pose), `5-1` (moonlit indigo lancet windows & banners), `6-1` (cobalt aurora backdrop), and `7-1` (Star-Lamp amber orb & spike clearance).
+
+## 6. 4-Platform Target Matrix, Safety & Verification
+
+| Target | Graphics / Audio / Platform | Status |
+| --- | --- | --- |
+| `blood/apps/mango_linux` | Vulkan + ALSA + Steam (`mango_steam`) | Release binary `5,258,928 B` (`5.02 MiB`), Lavapipe smoke green |
+| `blood/apps/mango_mac` | Metal + CoreAudio + Steam (`mango_steam`) | Release binary `4,751,146 B` (`4.53 MiB`), `67.94 FPS` M1 Metal (`encoders=4`), 7/7 worlds verified |
+| `blood/apps/mango_win` | D3D11 + WASAPI + Steam (`mango_steam`) | Landed on `main` (`PR #13` / `c97ffe0`), Windows temp-dir capture defaults & `d3d_is_active()` guard |
+| `blood/apps/mango_web` | Freestanding Wasm32 (`caps: []`, `test_caps: []`, `0` imports) | Landed on `main` (`PR #13` / `c97ffe0`), `495,742 B` (`484.1 KiB`), 64 B `@repr(C)` state, phase-continuous stereo audio |
 
 | Gate | TS / Web | Native Blood + Fletch |
 | --- | ---: | ---: |
-| Pure package isolation | Runtime JS (ambient DOM/FS) | `mango_core`, `mango_render`, `mango_studio`, `mango_steam`: `caps: []`, `test_caps: []` |
+| Pure package isolation | Runtime JS (ambient DOM/FS) | `mango_core`, `mango_render`, `mango_studio`, `mango_steam`, `mango_web`: `caps: []`, `test_caps: []` |
 | Formal loop bounds proofs | None | `3/3 --prove` kernels (`2 proved, 0 checked` each) |
-| Blood unit + software render tests | `519/519` Bun tests | `40/40` Blood tests Linux · `mango_studio` `8/8` macOS (`0` fail, `0` refused) |
-| AddressSanitizer / leak check | None | **`35/35` `--asan` tests across all 4 `mango_*` packages**, `0` leaks on Linux (`mango_steam` `1/1` on macOS) |
-| Golden parity fixtures | Producer (`519/519` Bun tests) | `parity_runner`: `5/5` headers, `36/36` `smw1z.` + pack, `18/18` traces, `36/36×60t` `MangoFletchWorld`, `creator/QR/pacing`, `biomes/systems` |
+| Unit + software render tests | `519/519` Bun tests (`0` TS errors) | `42/42` Blood tests (`0` fail, `0` refused) |
+| AddressSanitizer / leak check | None | **`37/37` `--asan` tests across all 5 packages (`mango_core`, `mango_render`, `mango_steam`, `mango_studio`, `mango_web`)**, `0` leaks |
+| Golden parity fixtures | Producer (`519/519` Bun tests) | `parity_runner`: `5/5` suites (`36/36` `smw1z.` + pack, `18/18` traces, `36/36×60t` `MangoFletchWorld`, `creator/QR/pacing`, `biomes/systems`) |
 | Real-asset probe (`tools/round4_probe`) | N/A | `9/9` passed (`48/48` meshopt GLBs, `72/72` BC7+Zstd KTX2, `50/50` MP3s, `4/4` `Shader3D` × 5 targets) |
 
-## 6. Visual Parity Roadmap (Queued Fletch `M85` / `v0.1.0-beta.6` Upgrades)
-
-To hit **>= 1:1 visual parity** vs the live Three.js diorama AND **60–120 FPS** on Apple Silicon Metal, these 4 Fletch-side upgrades are already queued in `docs/ROADMAP.md` (`M85`):
-1. **Metal `MTLRenderCommandEncoder` per-pass batching** (`fletch_mac.m`) — eliminates the `19.54 ms` present/TBDR overhead.
-2. **F0-tinted sky-IBL + prefiltered PMREM / equirectangular env map** — crisp metallic/gold/ice specular pop.
-3. **`Shader3D` per-vertex `vec4` tangents (`TBN`)** — full tangent-space normal perturbation.
-4. **Procedural sky shader hook** — seamless cosmic aurora / twilight / arctic domes.
-
 ## 7. Remaining External Gates
-1. **Steamworks KYC approval:** live production AppID, `Shift+Tab` overlay on real Steam client, and physical Steam Deck verification.
-2. **Windows D3D11 (`apps/mango_win`, Phase 4B) & Web Wasm32 (`apps/mango_web`, Phase 5):** gated behind Windows runner and upstream `R5-03` (`GpuPassCanvas` custom 2D PostFX on Web).
+1. **Steamworks KYC approval:** live production AppID, real `Shift+Tab` Steam Overlay validation, and physical Steam Deck test (automated 4-hour Mac Mini KYC watcher active).
+2. **Hardware Windows D3D11 & Browser Wasm32 shell integration:** GPU capture on a Windows D3D11 runner for `mango_win`, and wiring `mango_web.wasm` (`495,742 B`, `0` imports) into the minified `bridge.mjs` + `AudioWorklet` shell while keeping static `src/about/`, `public/sw.js`, `public/404.html`, and GA4 Consent Mode v2 untouched.
