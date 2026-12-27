@@ -707,6 +707,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
             if sr.reload_3d_stage {
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -718,6 +723,8 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
                 mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 st.playtest_time_sec = 0.0f32
                 st.playtest_coins = 0u32
                 st.playtest_wonder_coins = 0u32
@@ -754,6 +761,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                             st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
                             renderer.reload_stage(st.doc.to_stage_visual())
                             fw = st.doc.to_fletch_world()
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            active_clip = "Idle"
+                            mango_facing_right = true
+                            mango_sx = 1.0f32
+                            mango_sy = 1.0f32
                             if st.doc.biome != active_audio_biome {
                                 audio.unload()
                                 audio = load_audio_for_biome(st.doc.biome)
@@ -767,6 +779,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 st.doc = load_studio_doc_by_id(sid)
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -779,6 +796,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 st.modal = .None
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -839,7 +861,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                     if st.mode == .Playtest {
                         let mpose = mango_render.MangoVisualPose { x_px: draw_mx_px, y_px: draw_my_px, facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
                         let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
-                        renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, pr, false, st.show_collision_debug, fw)
+                        renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
                     } else {
                         renderer.render_frame_to_rect_debug(mut bank, cam_x, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, false, fw.cw)
                     }
@@ -870,7 +892,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
             let mpose = mango_render.MangoVisualPose { x_px: (ppos.x / 0.03125f32).to_f64(), y_px: (220.0f32 - (ppos.y - 1.0f32) / 0.03125f32).to_f64(), facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
             let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
             let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
-            renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, full_vp, true, false, fw)
+            renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
                 in_studio = true
@@ -882,6 +904,8 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
                 mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 hud.coins = 0u32
                 hud.wonder_coins = 0u32
                 hud.timer_sec = 0.0f32
@@ -898,6 +922,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 st.doc = load_studio_doc_by_id(sid)
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
+                mango_sx = 1.0f32
+                mango_sy = 1.0f32
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
