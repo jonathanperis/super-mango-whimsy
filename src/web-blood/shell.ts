@@ -803,7 +803,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const uploadTexture = async (def: TextureAssetDef): Promise<boolean> => {
       if (loadedTexKeys.has(def.key)) return true;
       try {
-        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url));
+        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url), Boolean(def.flipY));
         const keyBytes = encoder.encode(def.key);
         const ok = withTempBytes(e, keyBytes, (kp, kn) =>
           withTempBytes(e, img.rgba, (bp, bn) =>

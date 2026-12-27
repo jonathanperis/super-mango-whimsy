@@ -8,6 +8,7 @@ export interface TextureAssetDef {
   key: string;
   url: string;
   srgb: boolean;
+  flipY?: boolean;
 }
 
 // World 1 (Sunpetal Meadow) core assets only — zero leaked non-World-1 biome textures/models.
@@ -77,7 +78,7 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'waterfall_cascade', url: './textures/waterfall_cascade.webp', srgb: true },
   { key: 'craft_clay_detail_normal', url: './textures/terracotta_clay_normal.webp', srgb: false },
   { key: 'craft_felt_detail_normal', url: './textures/felt_wool_normal.webp', srgb: false },
-  { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true },
+  { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true, flipY: true },
 ];
 
 // Lazy-loaded biome PBR textures keyed by biome index (`0..6`).
@@ -135,7 +136,7 @@ export interface DecodedRgbaImage {
 
 const MAX_TEX_DIM = 512;
 
-export async function decodeWebpToRgba(url: string): Promise<DecodedRgbaImage> {
+export async function decodeWebpToRgba(url: string, flipY = false): Promise<DecodedRgbaImage> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`texture fetch failed (${res.status}): ${url}`);
   const blob = await res.blob();
@@ -157,7 +158,15 @@ export async function decodeWebpToRgba(url: string): Promise<DecodedRgbaImage> {
     bmp.close();
     throw new Error(`2D canvas context unavailable for ${url}`);
   }
-  ctx.drawImage(bmp, 0, 0, w, h);
+  if (flipY) {
+    ctx.save();
+    ctx.translate(0, h);
+    ctx.scale(1, -1);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    ctx.restore();
+  } else {
+    ctx.drawImage(bmp, 0, 0, w, h);
+  }
   bmp.close();
   const id = ctx.getImageData(0, 0, w, h);
   return {

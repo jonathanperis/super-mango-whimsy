@@ -845,11 +845,23 @@ pub fn interaction_field_to_image(field: view mango_core.WorldInteractionField) 
     image.Image { w, h, pixels: move px }
 }
 
+priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..stage.bouncepads.len() {
+        out.push(stage.bouncepads[i].x_px + 24.0f32)
+    }
+    for i in 0..stage.checkpoints.len() {
+        out.push(stage.checkpoints[i].x_px)
+    }
+    out
+}
+
 pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch.Draw, fletch.Draw3D } {
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     let shaders = ShaderBank.load()
     shaders.apply_biome_palette(palette)
-    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette)
+    let avoid_xs = collect_flora_avoid_xs_px(stage)
+    let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
     let kit = build_biome_kit_gpu(stage)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
@@ -1442,9 +1454,26 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Floating / moving / crumbling platforms (warm wood/bronze tones, never blinding white-yellow Lego slabs!)
-    let static_plat_tint = fletch.Rgba.rgb(218u8, 198u8, 164u8)
-    let wave_plat_tint = lerp_rgba_s(fletch.Rgba.rgb(168u8, 134u8, 96u8), fletch.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
+    // Floating / moving / crumbling platforms (per-biome sculptural craft palettes!)
+    let static_plat_tint = match r.stage.biome {
+        .SunpetalMeadow => fletch.Rgba.rgb(226u8, 198u8, 152u8),
+        .CanopyGlade => fletch.Rgba.rgb(164u8, 194u8, 146u8),
+        .MagmaBasalt => fletch.Rgba.rgb(122u8, 96u8, 94u8),
+        .CloudspireSkyway => fletch.Rgba.rgb(244u8, 240u8, 224u8),
+        .ObsidianKeep => fletch.Rgba.rgb(112u8, 118u8, 148u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(184u8, 222u8, 246u8),
+        .StarlightWhimsy => fletch.Rgba.rgb(198u8, 168u8, 238u8),
+    }
+    let wave_base_tint = match r.stage.biome {
+        .SunpetalMeadow => fletch.Rgba.rgb(168u8, 134u8, 96u8),
+        .CanopyGlade => fletch.Rgba.rgb(118u8, 166u8, 98u8),
+        .MagmaBasalt => fletch.Rgba.rgb(218u8, 118u8, 54u8),
+        .CloudspireSkyway => fletch.Rgba.rgb(238u8, 212u8, 136u8),
+        .ObsidianKeep => fletch.Rgba.rgb(138u8, 144u8, 186u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(134u8, 212u8, 248u8),
+        .StarlightWhimsy => fletch.Rgba.rgb(188u8, 138u8, 246u8),
+    }
+    let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
     if bank.find_model_idx("float_platform") is .Some(fpid) {
         let insts: Vec<fletch.Instance3D> = []
         if use_live {
@@ -1514,8 +1543,13 @@ priv fn draw_stage_entities(
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                 let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 86u8, 92u8) } else if bp.is_medium { fletch.Rgba.rgb(242u8, 186u8, 68u8) } else { fletch.Rgba.rgb(88u8, 214u8, 96u8) }
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
+                let coil_c = match r.stage.biome {
+                    .MagmaBasalt | .ObsidianKeep => fletch.Rgba.rgb(224u8, 174u8, 126u8),
+                    .CloudspireSkyway | .StarlightWhimsy => fletch.Rgba.rgb(244u8, 218u8, 132u8),
+                    _ => fletch.WHITE,
+                }
                 fletch.set_material_3d(fletch.Material3D {
-                    albedo: fletch.WHITE, metallic: 0.72f32, roughness: 0.28f32, specular: 0.65f32,
+                    albedo: coil_c, metallic: 0.72f32, roughness: 0.28f32, specular: 0.65f32,
                     emissive: fletch.BLACK, emissive_strength: 0.0f32,
                 })
                 reset_procedural_material_state()
@@ -1999,7 +2033,7 @@ priv fn draw_opaque_scene_contents(
         normal_map: grass_nrm,
         metallic_roughness_map: fletch.TextureId.NONE,
         emissive_map: fletch.TextureId.NONE,
-        normal_scale: 0.7f32,
+        normal_scale: 0.45f32,
         occlusion_strength: 1.0f32,
         use_mr_ao: false,
     })
@@ -2532,13 +2566,13 @@ priv fn render_frame_core(
         )
         let lo = cam_x - 10.5f32
         let hi = cam_x + 10.5f32
+        let skip_secondary_sh = r.config.msaa_samples >= 4u32
         fletch.begin_shadow_cascade_3d(0u32, csm)
         fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
-        if !r.kit.opaque_gpu.is_none() {
+        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() {
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         }
-        let skip_secondary_sh = r.config.msaa_samples >= 4u32
         if !skip_secondary_sh && !r.kit.spring_cap_gpu.is_none() {
             let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
             for i in 0..r.stage.bouncepads.len() {
@@ -2556,7 +2590,7 @@ priv fn render_frame_core(
                 draw_gpu_model_instanced(bank.models[bpad], bp_insts)
             }
         }
-        if bank.find_model_idx("stone_arch") is .Some(aid) {
+        if !skip_secondary_sh && bank.find_model_idx("stone_arch") is .Some(aid) {
             let arch_insts = collect_arch_instances(r, lo, hi)
             if arch_insts.len() > 0u64 {
                 draw_gpu_model_instanced(bank.models[aid], arch_insts)
@@ -2657,7 +2691,8 @@ priv fn render_frame_core(
             }
             if br_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bpid], br_insts) }
         }
-        draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
+        let foliage_sh_r = if skip_secondary_sh { 6.5f32 } else { 10.5f32 }
+        draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, foliage_sh_r)
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32()
         if bank.find_skinned_idx("mango") is .Some(mi) {
@@ -2942,7 +2977,8 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.kit.unload()
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     r.shaders.apply_biome_palette(palette)
-    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette)
+    let avoid_xs = collect_flora_avoid_xs_px(stage)
+    let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
     let kit = build_biome_kit_gpu(stage)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
