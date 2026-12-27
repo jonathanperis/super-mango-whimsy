@@ -433,13 +433,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const stageCount = withTempBytes(e, campBytes, (p, n) => e.mango_web_load_campaign_json(handle, p, n));
     if (stageCount < 35) errors.push(`Expected 35 campaign stages, got ${stageCount}`);
 
-    // Track loaded lazy assets so each model/texture downloads at most once.
+    // Track loaded lazy assets so each model/texture downloads at most once and failed loads retry after backoff.
     const loadedBiomes = new Set<number>();
+    const loadedModelKeys = new Set<string>();
+    const loadedTexKeys = new Set<string>();
+    const biomeRetryAt = new Map<number, number>();
     let extraModelsLoaded = false;
-    let extraModelsPromise: Promise<void> | null = null;
+    let extraModelsRetryAt = 0;
+    let extraModelsPromise: Promise<boolean> | null = null;
     const biomePromises = new Map<number, Promise<void>>();
 
-    const uploadModel = async (def: ModelAssetDef): Promise<void> => {
+    const uploadModel = async (def: ModelAssetDef): Promise<boolean> => {
+      if (loadedModelKeys.has(def.key)) return true;
       try {
         const res = await fetch(resolveUrl(basePath, def.url));
         if (!res.ok) throw new Error(`model HTTP ${res.status}`);
@@ -448,13 +453,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         const ok = withTempBytes(e, keyBytes, (kp, kn) =>
           withTempBytes(e, bytes, (bp, bn) => e.mango_web_load_glb(handle, kp, kn, def.animated ? 1 : 0, bp, bn)),
         );
-        if (!ok) errors.push(`load_glb failed: ${def.key}`);
+        if (!ok) {
+          errors.push(`load_glb failed: ${def.key}`);
+          return false;
+        }
+        loadedModelKeys.add(def.key);
+        return true;
       } catch (err) {
         errors.push(`model ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
       }
     };
 
-    const uploadTexture = async (def: TextureAssetDef): Promise<void> => {
+    const uploadTexture = async (def: TextureAssetDef): Promise<boolean> => {
+      if (loadedTexKeys.has(def.key)) return true;
       try {
         const img = await decodeWebpToRgba(resolveUrl(basePath, def.url));
         const keyBytes = encoder.encode(def.key);
@@ -463,18 +475,36 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             e.mango_web_load_texture_rgba(handle, kp, kn, img.width, img.height, def.srgb ? 1 : 0, bp, bn),
           ),
         );
-        if (!ok) errors.push(`load_texture_rgba failed: ${def.key}`);
+        if (!ok) {
+          errors.push(`load_texture_rgba failed: ${def.key}`);
+          return false;
+        }
+        loadedTexKeys.add(def.key);
+        return true;
       } catch (err) {
         errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
       }
     };
 
-    const ensureExtraModels = (): Promise<void> => {
-      if (extraModelsLoaded) return Promise.resolve();
+    const ensureExtraModels = (): Promise<boolean> => {
+      if (extraModelsLoaded) return Promise.resolve(true);
       if (extraModelsPromise) return extraModelsPromise;
-      extraModelsPromise = Promise.all(EXTRA_BIOME_MODELS.map(uploadModel)).then(() => {
-        extraModelsLoaded = true;
-      });
+      if (performance.now() < extraModelsRetryAt) return Promise.resolve(false);
+      extraModelsPromise = Promise.all(EXTRA_BIOME_MODELS.map(uploadModel))
+        .then((results) => {
+          const allOk = results.every(Boolean);
+          if (allOk) {
+            extraModelsLoaded = true;
+            extraModelsRetryAt = 0;
+          } else {
+            extraModelsRetryAt = performance.now() + 5000;
+          }
+          return allOk;
+        })
+        .finally(() => {
+          extraModelsPromise = null;
+        });
       return extraModelsPromise;
     };
 
@@ -483,35 +513,49 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (loadedBiomes.has(bi)) return Promise.resolve();
       const pending = biomePromises.get(bi);
       if (pending) return pending;
+      if (performance.now() < (biomeRetryAt.get(bi) ?? 0)) return Promise.resolve();
       const defs = BIOME_TEXTURES[bi] ?? [];
       const p = Promise.all([
-        ...defs.map(uploadTexture),
-        bi > 0 ? ensureExtraModels() : Promise.resolve(),
-      ]).then(() => {
-        loadedBiomes.add(bi);
-        biomePromises.delete(bi);
-      });
+        Promise.all(defs.map(uploadTexture)).then((rs) => rs.every(Boolean)),
+        bi > 0 ? ensureExtraModels() : Promise.resolve(true),
+      ])
+        .then(([texOk, modOk]) => {
+          if (texOk && modOk) {
+            loadedBiomes.add(bi);
+            biomeRetryAt.delete(bi);
+          } else {
+            biomeRetryAt.set(bi, performance.now() + 5000);
+          }
+        })
+        .finally(() => {
+          biomePromises.delete(bi);
+        });
       biomePromises.set(bi, p);
       return p;
     };
 
     setLoadingProgress(40, 'Sculpting Sunpetal Meadow…');
     // World 1 initial boot: fetch ONLY World 1 models + World 1 textures (0 leaked biome assets).
-    const initialTasks: Array<Promise<void>> = [
+    const initialTasks: Array<Promise<boolean>> = [
       ...WORLD1_MODELS.map(uploadModel),
       ...WORLD1_TEXTURES.map(uploadTexture),
     ];
     let doneCount = 0;
     const totalCount = initialTasks.length;
-    await Promise.all(
+    const initialResults = await Promise.all(
       initialTasks.map((t) =>
-        t.then(() => {
+        t.then((ok) => {
           doneCount += 1;
           setLoadingProgress(40 + Math.round((doneCount / totalCount) * 52), 'Sculpting clay diorama…');
+          return ok;
         }),
       ),
     );
-    loadedBiomes.add(0);
+    if (initialResults.every(Boolean)) {
+      loadedBiomes.add(0);
+    } else {
+      biomeRetryAt.set(0, performance.now() + 5000);
+    }
 
     // Apply URL stage/level overrides before first frame (lazy-loading that biome first if non-W1).
     if (requestedLevel) {
@@ -704,7 +748,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           ext3Blk.p,
           c3dDescBlk.p, MAX_C3D_DESCS, c3dDrawBlk.p, MAX_C3D_DRAWS, c3dSrcBlk.p, MAX_C3D_SRC,
           c2dDescBlk.p, MAX_C2D_DESCS, c2dDrawBlk.p, MAX_C2D_DRAWS, c2dSrcBlk.p, MAX_C2D_SRC,
-          v3tBlk.p, LIMITS.maxV3 * 4, tmdBlk.p, MAX_TANG_DESCS, tmtBlk.p, MAX_TANG_FLOATS, tcBlk.p, 4,
+          v3tBlk.p, LIMITS.maxV3 * 4, tmdBlk.p, MAX_TANG_DESCS * 4, tmtBlk.p, MAX_TANG_FLOATS, tcBlk.p, 4,
           statusBlk.p, 16,
         );
         if (ok) {

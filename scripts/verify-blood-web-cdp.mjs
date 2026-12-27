@@ -89,21 +89,35 @@ function startStaticServer(rootDir, port) {
     if (filePath !== rootDir && !filePath.startsWith(rootDir + path.sep)) {
       res.writeHead(403); res.end('Forbidden'); return;
     }
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(filePath, 'index.html');
-    }
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      const nf = path.join(rootDir, '404.html');
-      if (fs.existsSync(nf) && !path.extname(u.pathname)) {
-        const body = fs.readFileSync(nf);
-        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.byteLength });
-        res.end(body);
-        return;
+    let raw;
+    try {
+      raw = fs.readFileSync(filePath);
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : '';
+      if (code === 'EISDIR') {
+        filePath = path.join(filePath, 'index.html');
+        try {
+          raw = fs.readFileSync(filePath);
+        } catch {
+          res.writeHead(404); res.end('Not found'); return;
+        }
+      } else if (code === 'ENOENT' || code === 'ENOTDIR') {
+        if (!path.extname(u.pathname)) {
+          try {
+            const body = fs.readFileSync(path.join(rootDir, '404.html'));
+            res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.byteLength });
+            res.end(body);
+            return;
+          } catch {
+            // Fall through to plain 404
+          }
+        }
+        res.writeHead(404); res.end('Not found'); return;
+      } else {
+        res.writeHead(500); res.end('Internal error'); return;
       }
-      res.writeHead(404); res.end('Not found'); return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    const raw = fs.readFileSync(filePath);
     const acceptEnc = String(req.headers['accept-encoding'] || '');
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' };
     if (COMPRESSIBLE.has(ext) && acceptEnc.includes('gzip') && raw.byteLength > 256) {

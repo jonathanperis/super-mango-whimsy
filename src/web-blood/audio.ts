@@ -47,6 +47,7 @@ export class BloodWebAudio {
   private muted = false;
   private unlocked = false;
   private loadingBiome = -1;
+  private biomeRetryAt = new Map<number, number>();
   private sfxLoading = false;
 
   unlock(biomeIdx: number): void {
@@ -123,40 +124,50 @@ export class BloodWebAudio {
     const idx = Math.max(0, Math.min(6, biomeIdx | 0));
     if (!this.unlocked || !this.ctx || !this.masterGain) return;
     if (this.activeBiome === idx || this.loadingBiome === idx) return;
+    if (performance.now() < (this.biomeRetryAt.get(idx) ?? 0)) return;
     this.loadingBiome = idx;
-    const [stems, ambUrl] = BIOME_TRACKS[idx];
-    const [stemBufs, ambBuf] = await Promise.all([
-      Promise.all(stems.map((u) => this.fetchBuffer(u))),
-      this.fetchBuffer(ambUrl),
-    ]);
-    if (this.loadingBiome !== idx || !this.ctx || !this.masterGain) return;
-    this.stopMusic();
-    const startAt = this.ctx.currentTime + 0.05;
-    stemBufs.forEach((buf, si) => {
-      if (!buf || !this.ctx || !this.masterGain) return;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      const g = this.ctx.createGain();
-      g.gain.value = si === 0 ? 0.55 : si === 1 ? 0.42 : 0.34;
-      src.connect(g);
-      g.connect(this.masterGain);
-      src.start(startAt);
-      this.activeMusic.push({ src, gain: g });
-    });
-    if (ambBuf) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = ambBuf;
-      src.loop = true;
-      const g = this.ctx.createGain();
-      g.gain.value = 0.25;
-      src.connect(g);
-      g.connect(this.masterGain);
-      src.start(startAt);
-      this.activeMusic.push({ src, gain: g });
+    try {
+      const [stems, ambUrl] = BIOME_TRACKS[idx];
+      const [stemBufs, ambBuf] = await Promise.all([
+        Promise.all(stems.map((u) => this.fetchBuffer(u))),
+        this.fetchBuffer(ambUrl),
+      ]);
+      if (this.loadingBiome !== idx || !this.ctx || !this.masterGain) return;
+      const hasAny = stemBufs.some(Boolean) || Boolean(ambBuf);
+      if (!hasAny) {
+        this.biomeRetryAt.set(idx, performance.now() + 5000);
+        return;
+      }
+      this.stopMusic();
+      const startAt = this.ctx.currentTime + 0.05;
+      stemBufs.forEach((buf, si) => {
+        if (!buf || !this.ctx || !this.masterGain) return;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.value = si === 0 ? 0.55 : si === 1 ? 0.42 : 0.34;
+        src.connect(g);
+        g.connect(this.masterGain);
+        src.start(startAt);
+        this.activeMusic.push({ src, gain: g });
+      });
+      if (ambBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = ambBuf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.25;
+        src.connect(g);
+        g.connect(this.masterGain);
+        src.start(startAt);
+        this.activeMusic.push({ src, gain: g });
+      }
+      this.biomeRetryAt.delete(idx);
+      this.activeBiome = idx;
+    } finally {
+      if (this.loadingBiome === idx) this.loadingBiome = -1;
     }
-    this.activeBiome = idx;
-    this.loadingBiome = -1;
   }
 
   setWonderActive(wonder: boolean): void {
