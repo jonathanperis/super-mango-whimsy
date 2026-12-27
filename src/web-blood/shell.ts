@@ -1433,7 +1433,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
 
     const fallbackToWebGl2 = async (reason: string) => {
-      if (disposed || fallbackInFlight || !exportsObj || !handle || preferredBackend === 'webgpu' || qa.backend === 'webgl2') return;
+      if (disposed || fallbackInFlight || !exportsObj || !handle || preferredBackend === 'webgpu' || qa.backend === 'webgl2') {
+        if (!disposed && !resizing && !fallbackInFlight && pendingResize) {
+          const pr = pendingResize;
+          pendingResize = null;
+          void applyResize(pr.w, pr.h);
+        }
+        return;
+      }
       if (resizing) {
         pendingFallbackReason = reason;
         return;
@@ -1547,9 +1554,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         errors.push(`resize: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         resizing = false;
-        if (pendingFallbackReason) {
-          const fr = pendingFallbackReason;
-          pendingFallbackReason = null;
+        const fr = pendingFallbackReason;
+        pendingFallbackReason = null;
+        if (fr && !disposed && !fallbackInFlight && exportsObj && handle && preferredBackend === 'auto' && qa.backend === 'webgpu') {
           void fallbackToWebGl2(fr);
         } else if (pendingResize) {
           const pr = pendingResize;
