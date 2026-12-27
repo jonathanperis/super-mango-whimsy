@@ -1121,6 +1121,8 @@ pub fn build_stage_terrain_gpu(
         idx_d = idx_d + 1i32
     }
 
+    turf_acc.compute_tangents()
+    cliff_acc.compute_tangents()
     let turf_mesh_gpu = fletch.load_mesh_gpu(turf_acc)
     let cliff_mesh_gpu = fletch.load_mesh_gpu(cliff_acc)
     let water_mesh_gpu = fletch.load_mesh_gpu(water_acc)
