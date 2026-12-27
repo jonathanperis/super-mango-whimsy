@@ -1345,7 +1345,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         if (hudUi) {
           const physKeys = inputCtrl.state.keys;
           const physPressed = inputCtrl.state.pressed;
-          const prevGamepads = inputCtrl.state.gamepads;
           const effKeys = new Set<string>();
           const effPressed = new Set<string>();
           const boundCodes = new Set<string>();
@@ -1396,7 +1395,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const canonCode = CANONICAL_ACTION_KEYS[action];
             const allowArrowFallback =
               (action === 'left' || action === 'right' || action === 'up' || action === 'down') &&
-              boundCode === DEFAULT_CONTROL_BINDINGS.keys[action] &&
               !boundCodes.has(canonCode);
             const tOn = touchActive[action];
             const pOn = padActive[action];
@@ -1415,14 +1413,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           for (const a of nextPadActions) prevPadActions.add(a);
           inputCtrl.state.keys = effKeys;
           inputCtrl.state.pressed = effPressed;
-          inputCtrl.state.gamepads = [];
           try {
             inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
+            // Clear repolled native gamepad packet words so only remapped HUD gamepad bindings reach Wasm.
+            const pktU32 = new Uint32Array(e.memory.buffer, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
+            pktU32[16] = (pktU32[16] & ~8) >>> 0;
+            pktU32[17] = 0;
+            pktU32.fill(0, 18, 46);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
             inputCtrl.state.pressed = physPressed;
-            inputCtrl.state.gamepads = prevGamepads;
           }
         } else {
           inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
