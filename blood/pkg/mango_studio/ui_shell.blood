@@ -44,6 +44,7 @@ pub struct StudioAppState {
     pub creator_locked: bool = false
     pub minimap_dragging: bool = false
     pub pack_scroll_row: u64 = 0u64
+    pub viewport_vis_w_px: f32 = 800.0f32
 }
 
 pub fn StudioAppState.new_with_doc(move doc: StudioDoc) -> StudioAppState {
@@ -129,7 +130,8 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
     }
     if st.mode != .Edit { return (reload, restart) }
     if std.f32.abs(nav.pan_x) > 0.01f32 {
-        let max_pan = std.f32.max(0.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 320.0f32)
+        let world_w = std.f32.max(mango_core.GAME_W.to_f32(), st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32())
+        let max_pan = std.f32.max(0.0f32, world_w - st.viewport_vis_w_px)
         st.pan_x_px = std.f32.clamp(st.pan_x_px + nav.pan_x, 0.0f32, max_pan)
     }
     if !st.creator_locked {
@@ -283,6 +285,7 @@ priv fn draw_minimap_scrubber(
 
     let z = std.f32.clamp(st.zoom, 0.25f32, 1.5f32)
     let vis_w_px = std.f32.min(world_w, canvas_w.to_f32() / z)
+    st.viewport_vis_w_px = vis_w_px
     let max_pan = std.f32.max(0.0f32, world_w - vis_w_px)
     st.pan_x_px = std.f32.clamp(st.pan_x_px, 0.0f32, max_pan)
     let bx = rect.x + (st.pan_x_px * sx).to_i32()
@@ -977,21 +980,32 @@ pub fn draw_studio_frame(
             if st.pack_scroll_row > max_scroll { st.pack_scroll_row = max_scroll }
             let py = mb.y + 104
             let end_ps = std.num.min(total_ps, st.pack_scroll_row + 6u64)
+            let pending_del: Option<u64> = .None
+            let pending_move_idx: Option<u64> = .None
+            let pending_move_delta: i32 = 0
             for i in st.pack_scroll_row..end_ps {
                 if py + 32 > mb.y + mh - 76 { break }
                 let ps: view mango_core.PackStageRef = st.pack_draft.stages[i]
                 fletch.draw_rectangle(mb.x + 16, py, mw - 32, 28, fletch.Rgba.rgb(34u8, 42u8, 58u8))
                 ui.draw_text_at("${i + 1u64}. ${ps.name} (${ps.biome})", mb.x + 24, py + 7, fletch.WHITE)
                 if fletch.ui_button(mut ui, 820u32 + i.to_u32() * 3u32, fletch.Rect { x: mb.x + mw - 166, y: py + 2, w: 42, h: 24 }, "Up") {
-                    let _ = st.pack_draft.move_stage(i, -1)
+                    pending_move_idx = .Some(i)
+                    pending_move_delta = -1
                 }
                 if fletch.ui_button(mut ui, 821u32 + i.to_u32() * 3u32, fletch.Rect { x: mb.x + mw - 120, y: py + 2, w: 42, h: 24 }, "Dn") {
-                    let _ = st.pack_draft.move_stage(i, 1)
+                    pending_move_idx = .Some(i)
+                    pending_move_delta = 1
                 }
                 if fletch.ui_button(mut ui, 822u32 + i.to_u32() * 3u32, fletch.Rect { x: mb.x + mw - 74, y: py + 2, w: 50, h: 24 }, "Del") {
-                    let _ = st.pack_draft.remove_stage(i)
+                    pending_del = .Some(i)
                 }
                 py = py + 32
+            }
+            if pending_move_idx is .Some(mi) {
+                let _ = st.pack_draft.move_stage(mi, pending_move_delta)
+            }
+            if pending_del is .Some(di) {
+                let _ = st.pack_draft.remove_stage(di)
             }
             let page_lbl = if total_ps == 0u64 { "Code: ${st.pack_draft.last_pack_code.len()}B smwp1z." } else { "Rows ${st.pack_scroll_row + 1u64}-${end_ps}/${total_ps}   ${st.pack_draft.last_pack_code.len()}B smwp1z." }
             ui.draw_text_at(page_lbl, mb.x + 16, mb.y + mh - 70, fletch.Rgba.rgb(156u8, 224u8, 255u8))
@@ -1035,16 +1049,17 @@ pub fn draw_studio_frame(
             ui.draw_text_at("Creator Edit Key:", mb.x + 16, mb.y + 72, fletch.Rgba.rgb(184u8, 198u8, 224u8))
             let _ = fletch.ui_multiline_textbox(mut ui, 910u32, fletch.Rect { x: mb.x + 16, y: mb.y + 92, w: mw - 32, h: 52 }, mut st.creator_key_input, mut st.creator_key_state, 128u64)
             if fletch.ui_button(mut ui, 911u32, fletch.Rect { x: mb.x + 16, y: mb.y + 162, w: 124, h: 32 }, "Seal Stage") {
-                if st.creator_key_input.len() > 0u64 {
-                    if st.creator_locked {
-                        st.status_banner = "Unlock existing seal first"
-                    } else {
-                        let seal = st.creator_vault.register(st.creator_key_input)
-                        st.doc.creator_seal = seal
-                        push_undo_snapshot(mut st)
-                        st.creator_locked = false
-                        st.status_banner = "Stage sealed with SHA-256 creator key"
-                    }
+                let trimmed_key = trim_ascii_str(st.creator_key_input)
+                if trimmed_key.len() == 0u64 {
+                    st.status_banner = "Enter a non-empty creator key"
+                } else if st.creator_locked {
+                    st.status_banner = "Unlock existing seal first"
+                } else {
+                    let seal = st.creator_vault.register(trimmed_key)
+                    st.doc.creator_seal = seal
+                    push_undo_snapshot(mut st)
+                    st.creator_locked = false
+                    st.status_banner = "Stage sealed with SHA-256 creator key"
                 }
             }
             if fletch.ui_button(mut ui, 912u32, fletch.Rect { x: mb.x + 148, y: mb.y + 162, w: 124, h: 32 }, "Unlock") {

@@ -282,6 +282,9 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
     let sdoc_opt = decode_pack_stage_doc(pack.stages[0])
     assert sdoc_opt is .Some(sd) && sd.id == "m6_g"
 
+    // Whitespace-only creator key is rejected without sealing
+    assert doc.apply_creator_key("   \t\n  ") == ""
+    assert doc.creator_seal == ""
     // Creator seal trims whitespace matching CreatorVault.register
     let vault = mango_core.CreatorVault.new()
     let seal = doc.apply_creator_key("  secret-m6-key  ")
