@@ -9,13 +9,13 @@
 
 | Metric | TS / Three.js / Electron | Native Blood + Fletch | Ratio / Delta |
 | --- | ---: | ---: | ---: |
-| Runtime binary / shell | `287,860,535 B` (`274.5 MiB` Electron dist) | `5,061,680 B` (`4.83 MiB` Linux) · `4,534,538 B` (`4.32 MiB` macOS) | **56.9× – 63.5× smaller** |
+| Runtime binary / shell | `287,860,535 B` (`274.5 MiB` Electron dist, symlink-free `lstatSync`) | `5,061,680 B` (`4.83 MiB` Linux) · `4,534,538 B` (`4.32 MiB` macOS) | **56.9× – 63.5× smaller** |
 | Web bundle (`dist/`) | `11,358,073 B` (`10.83 MiB`) | Unchanged (static shell kept) | `0 B` regression |
 | Steam web assets (`dist-steam/`) | `8,907,573 B` (`8.49 MiB`, `0` `.mp3`, `0` `/about/`) | Eliminated for native desktop | **−8.49 MiB** |
 | Asset pack (textures + GLBs + audio) | `132,777,730 B` (`assets-hd/`, Basis UASTC) | `112,360,632 B` (`assets-blood/`, direct BC7+Zstd + MP3) | **−20.42 MB (−15.4%)** |
 | Audio stems (`50` MP3 vs uncompressed PCM) | `96,827,528 B` eager PCM | `1,973,128 B` streaming MP3 | **49.1× RAM reduction** |
 | Source LOC | `125,553` LOC (`src/` TS/CSS) | `20,753` LOC (`blood/` Blood/C23) | **6.0× smaller** |
-| Peak RSS (compute bench) | `69,427,200 B` (`66.2 MiB` Bun) | `15,728,640 B` (`15.0 MiB` native Linux) | **4.4× lower RSS** |
+| Peak RSS (full compute bench) | `138,260,480 B` (`131.9 MiB` Bun w/ `THREE.Scene`) | `15,728,640 B` (`15.0 MiB` native Linux) | **8.8× lower RSS** |
 
 ## 2. Cold-Start & Asset Decode
 
@@ -32,11 +32,13 @@
 
 | Workload | TS / Bun `v1.4.3` | Native Blood Linux x64 (`--release`) | Native Blood macOS ARM64 (`--release`) | Speedup |
 | --- | ---: | ---: | ---: | ---: |
-| `smw1z.` 36-stage round-trip (5× avg) | `23.955 ms` | `1.316 ms` | `2.044 ms` | **18.2×** (Linux) · **11.7×** (Mac) |
-| ClearCheck + Pacing + Audit (36 stages, 10× avg) | `6.337 ms` | `1.133 ms` | `1.358 ms` | **5.6×** (Linux) · **4.7×** (Mac) |
-| Stage `1-1` QR matrix encode (10× avg) | `13.282 ms` | `2.625 ms` | `2.876 ms` | **5.1×** (Linux) · **4.6×** (Mac) |
-| Legacy 2.5D Physics (`36 × 60 = 2,160` steps) | `5.688 ms` (`2.633 µs/step`) | `0.697 ms` (`0.323 µs/step`) | `0.672 ms` (`0.311 µs/step`) | **8.2×** (Linux) · **8.5×** (Mac) |
-| Fletch-native 3D `MangoFletchWorld` (`2,160` steps) | N/A (no 3D engine physics) | `37.636 ms` (`17.424 µs/step`) | `43.840 ms` (`20.296 µs/step`) | Full 3D collision + joints + particles at `0.10%–0.12%` of 60 Hz frame |
+| `smw1z.` raw wire inflate+deflate (36 stages, 5× avg) | `6.999 ms` | `1.296 ms` | `2.044 ms` | **5.4×** (Linux) · **3.4×** (Mac) |
+| ClearCheck + Pacing + Audit (36 stages, 10× avg) | `5.682 ms` | `1.076 ms` | `1.358 ms` | **5.3×** (Linux) · **4.2×** (Mac) |
+| Stage `1-1` QR matrix encode (10× avg) | `13.199 ms` | `2.656 ms` | `2.876 ms` | **5.0×** (Linux) · **4.6×** (Mac) |
+| Full 2.5D sim (`PhysicsWorld` + `SandboxEntities` + `MangoPlayer`, `36 × 60 = 2,160` steps)* | `1,304.341 ms` (`603.862 µs/step`) | `0.611 ms` (`0.283 µs/step`) | `0.672 ms` (`0.311 µs/step`) | **2,136×** (Linux) · **1,940×** (Mac) |
+| Fletch-native 3D `MangoFletchWorld` (`2,160` steps) | N/A (no 3D engine physics) | `37.403 ms` (`17.316 µs/step`) | `43.840 ms` (`20.296 µs/step`) | Full 3D collision + joints + particles at `0.10%–0.12%` of 60 Hz frame |
+
+*\*Methodology note: Both sides construct all 36 stages and execute 60 fixed-timestep (`1/60s`) walk ticks per stage (`2,160` steps). TypeScript `SandboxEntities`/`MangoPlayer` couple `THREE.Scene` object construction directly into simulation setup, whereas Blood `mango_core` cleanly decouples pure `caps: []` simulation from `mango_render`. `smw1z.` measures raw base64url + `deflate-raw` inflate/deflate on both sides (matching native `decode_smw1z_json` / `encode_smw1z_json`).*
 
 ## 4. GPU `1280×720` Frame Pacing
 

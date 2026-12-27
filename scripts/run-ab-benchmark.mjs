@@ -4,8 +4,15 @@
  * Compares live TypeScript/Three.js/Electron+WebGL2 baseline vs Native Blood+Fletch (Metal/Vulkan).
  * Zero runtime edits, zero paid spend ($0.00).
  *
+ * Workloads match native `<blood-bin> --bench-ab` apples-to-apples:
+ *   1. `smw1z.` raw wire codec: base64url + deflate-raw inflate & re-deflate across all 36 stages.
+ *   2. ClearCheck + pacing + reachability audit across all 36 stages (10x avg).
+ *   3. Stage 1-1 ISO/IEC 18004 QR matrix encode (10x avg).
+ *   4. Full 2.5D simulation (`PhysicsWorld` + `SandboxEntities` + `MangoPlayer` walk loop, 36 x 60 ticks).
+ *   5. Native-only: Fletch 3D `MangoFletchWorld` (`CollisionWorld3D` + joints + sensors + particles, 36 x 60 ticks).
+ *
  * Usage:
- *   node scripts/run-ab-benchmark.mjs [--blood-bin /tmp/mango_linux_m4]
+ *   node scripts/run-ab-benchmark.mjs [--blood-bin /tmp/mango_linux_ab]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,12 +20,25 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT = process.cwd();
 const bloodBinIdx = process.argv.indexOf('--blood-bin');
-const bloodBin = bloodBinIdx !== -1 && bloodBinIdx + 1 < process.argv.length ? process.argv[bloodBinIdx + 1] : '';
+const hasBloodFlag = bloodBinIdx !== -1;
+const bloodBin =
+  hasBloodFlag && bloodBinIdx + 1 < process.argv.length ? process.argv[bloodBinIdx + 1] : '';
+
+if (hasBloodFlag && (!bloodBin || bloodBin.startsWith('--'))) {
+  console.error('Error: --blood-bin requires a path to a compiled native binary.');
+  process.exit(1);
+}
 
 function dirSizeBytes(p) {
-  if (!fs.existsSync(p)) return 0;
-  const st = fs.statSync(p);
+  let st;
+  try {
+    st = fs.lstatSync(p);
+  } catch {
+    return 0;
+  }
+  if (st.isSymbolicLink()) return 0;
   if (st.isFile()) return st.size;
+  if (!st.isDirectory()) return 0;
   let total = 0;
   for (const entry of fs.readdirSync(p)) {
     total += dirSizeBytes(path.join(p, entry));
@@ -55,23 +75,42 @@ const footprints = {
 
 const bunBenchScript = `
 import { readFileSync } from "fs";
-import { decodeLevelShareCode, encodeLevelShareCode } from "./src/level/codec.ts";
+import * as THREE from "three";
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  deflateRaw,
+  inflateRawWithLimit,
+  MAX_LEVEL_ENCODED_BYTES,
+  MAX_LEVEL_INFLATED_BYTES,
+} from "./src/level/codecShared.ts";
+import { TILE_SIZE } from "./src/level/coordinates.ts";
 import { computeClearCheckDigest } from "./src/editor/clearCheck.ts";
 import { encodeQrMatrix } from "./src/editor/qr.ts";
 import { analyzePacingByScreen, auditLevelReachability } from "./src/editor/pacingAnalyzer.ts";
+import { SandboxEntities } from "./src/gameplay/entities/index.ts";
+import { MangoPlayer } from "./src/gameplay/player.ts";
 import { PhysicsWorld } from "./src/physics/physicsWorld.ts";
-const stages = JSON.parse(readFileSync("tests/fixtures/blood-parity/stages_35.json", "utf8")).stages;
 
+const stages = JSON.parse(readFileSync("tests/fixtures/blood-parity/stages_35.json", "utf8")).stages;
+const audioStub = new Proxy({}, { get() { return () => {}; } });
+const walkInput = { left: false, right: true, up: false, down: false, jump: false, run: false };
+
+// 1. Raw smw1z. wire inflate + deflate round-trip (matches native decode_smw1z_json / encode_smw1z_json)
 const tc0 = performance.now();
 for (let r = 0; r < 5; r++) {
   for (const s of stages) {
-    const dec = await decodeLevelShareCode(s.smw1z);
-    const enc = await encodeLevelShareCode(dec);
+    const raw = base64UrlToBytes(s.smw1z.slice(6), MAX_LEVEL_ENCODED_BYTES, "smw1z.");
+    const inflated = await inflateRawWithLimit(raw, MAX_LEVEL_INFLATED_BYTES, "smw1z.");
+    const deflated = await deflateRaw(inflated);
+    if (!deflated) throw new Error("deflateRaw unavailable");
+    const enc = "smw1z." + bytesToBase64Url(deflated);
     if (!enc.startsWith("smw1z.")) throw new Error("codec fail");
   }
 }
 const codec_36_ms = (performance.now() - tc0) / 5;
 
+// 2. ClearCheck + pacing + reachability audit (10x avg)
 const tp0 = performance.now();
 for (let r = 0; r < 10; r++) {
   for (const s of stages) {
@@ -82,16 +121,33 @@ for (let r = 0; r < 10; r++) {
 }
 const pacing_36_ms = (performance.now() - tp0) / 10;
 
+// 3. Stage 1-1 QR matrix encode (10x avg)
 const tq0 = performance.now();
 for (let r = 0; r < 10; r++) encodeQrMatrix(stages[0].smw1z);
 const qr_1_1_ms = (performance.now() - tq0) / 10;
 
+// 4. Full 2.5D simulation (PhysicsWorld + SandboxEntities + MangoPlayer, 36 x 60 ticks)
 const ts0 = performance.now();
 let steps = 0;
 for (const s of stages) {
-  const pw = new PhysicsWorld(s.level);
+  const physics = await PhysicsWorld.create(s.level);
+  const scene = new THREE.Scene();
+  const entities = new SandboxEntities(scene, {
+    physics,
+    audio: audioStub,
+    callbacks: {},
+  });
+  entities.buildLevel(s.level);
+  const player = new MangoPlayer(scene, {
+    physics,
+    audio: audioStub,
+    callbacks: {},
+  });
+  player.configureLevel(s.level);
   for (let i = 0; i < 60; i++) {
-    pw.step(1 / 60);
+    entities.step(1 / 60, player, 3, 2000, player.getCenterX() / TILE_SIZE);
+    player.step(1 / 60, walkInput, entities);
+    physics.step(1 / 60);
     steps++;
   }
 }
@@ -113,15 +169,21 @@ const tsBench = JSON.parse(
 );
 
 let bloodBench = null;
-if (bloodBin && fs.existsSync(bloodBin)) {
+if (hasBloodFlag) {
+  if (!fs.existsSync(bloodBin) || !fs.statSync(bloodBin).isFile()) {
+    console.error(`Error: --blood-bin path does not exist or is not a file: ${bloodBin}`);
+    process.exit(1);
+  }
   const out = execFileSync(bloodBin, ['--bench-ab'], { cwd: ROOT, encoding: 'utf8' });
   const m = out.match(/BENCH_AB\s+(.+)/);
-  if (m) {
-    bloodBench = { binary_bytes: fs.statSync(bloodBin).size };
-    for (const tok of m[1].trim().split(/\s+/)) {
-      const [k, v] = tok.split('=');
-      bloodBench[k] = Number.isNaN(Number(v)) ? v : Number(v);
-    }
+  if (!m) {
+    console.error(`Error: ${bloodBin} --bench-ab did not emit a parseable BENCH_AB line.`);
+    process.exit(1);
+  }
+  bloodBench = { binary_bytes: fs.statSync(bloodBin).size };
+  for (const tok of m[1].trim().split(/\s+/)) {
+    const [k, v] = tok.split('=');
+    bloodBench[k] = Number.isNaN(Number(v)) ? v : Number(v);
   }
 }
 
