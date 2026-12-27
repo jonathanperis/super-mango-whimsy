@@ -273,6 +273,20 @@ priv fn push_json_str(mut out: Vec<u8>, s: str) {
     out.push('"')
 }
 
+/// Quotes a UTF-8 string as RFC 8259 JSON, preserving multi-byte UTF-8 bytes intact.
+pub fn json_quote_str(s: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity_u8(s.len() + 2u64)
+    push_json_str(mut out, s)
+    std.text.from_utf8_lossy(out)
+}
+
+/// Serializes any `std.json.DocNode` deterministically to UTF-8 JSON.
+pub fn canonical_doc_node_to_json(node: std.json.DocNode) -> str {
+    let out: Vec<u8> = Vec.with_capacity_u8(256u64)
+    push_canonical_doc_node(mut out, node)
+    std.text.from_utf8_lossy(out)
+}
+
 priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode) {
     if node.is_null() {
         out.push_str("null")

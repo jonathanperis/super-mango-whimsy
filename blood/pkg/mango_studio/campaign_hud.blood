@@ -26,6 +26,28 @@ pub fn CampaignHudState.new(stage_name: str, biome: mango_core.BiomeId, world: u
     }
 }
 
+/// Parses canonical campaign stage ids (`"w1_p1"` .. `"w7_p5"`) into `(world, phase)`.
+pub fn parse_campaign_stage_id(sid: str) -> Option<(u32, u32)> {
+    let b: [u8] = sid
+    if b.len() != 5u64 { return .None }
+    if b[0] != 'w' || b[2] != '_' || b[3] != 'p' { return .None }
+    if b[1] < '1' || b[1] > '7' || b[4] < '1' || b[4] > '5' { return .None }
+    .Some(((b[1] - '0').to_u32(), (b[4] - '0').to_u32()))
+}
+
+/// Advances `(world, phase)` sequentially through `1-1 .. 7-5`, wrapping to `1-1`.
+pub fn next_campaign_stage_id(world: u32, phase: u32) -> (u32, u32, str) {
+    let nw = if world >= 1u32 && world <= 7u32 { world } else { 1u32 }
+    let np = if phase >= 1u32 && phase <= 5u32 { phase } else { 1u32 }
+    if np < 5u32 {
+        (nw, np + 1u32, "w${nw}_p${np + 1u32}")
+    } else if nw < 7u32 {
+        (nw + 1u32, 1u32, "w${nw + 1u32}_p1")
+    } else {
+        (1u32, 1u32, "w1_p1")
+    }
+}
+
 pub struct CampaignHudResult {
     pub switch_to_studio: bool = false
     pub toggle_pause: bool = false

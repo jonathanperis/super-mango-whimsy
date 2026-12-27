@@ -71,6 +71,13 @@ pub struct StudioEntity {
     pub tile_w: u32
     pub tile_h: u32
     pub is_pillar: bool
+    pub variant_flag: bool = false
+    pub is_crumble: bool = false
+    pub patrol_x0: f32 = 0.0f32
+    pub patrol_x1: f32 = 0.0f32
+    pub speed: f32 = 0.0f32
+    pub rail_index: u32 = 0u32
+    pub t_offset: f32 = 0.0f32
 }
 
 @derive(Copy, Eq, Show)
@@ -119,6 +126,7 @@ pub struct StudioDoc {
     pub clear_check_digest: str
     pub last_share_code: str
     pub dirty_3d: bool
+    pub extra_json_fields: Vec<(str, str)>
 }
 
 pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: str) -> StudioDoc {
@@ -152,6 +160,7 @@ pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: st
         clear_check_digest: "",
         last_share_code: "",
         dirty_3d: true,
+        extra_json_fields: [],
     }
     doc.refresh_codes()
     doc
@@ -219,15 +228,57 @@ pub fn StudioDoc.selected_idx(d: view StudioDoc) -> Option<u64> {
     .None
 }
 
+priv fn studio_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => n.to_f32(),
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn studio_doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn studio_doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s.clone(),
+            .None => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn is_studio_owned_key(k: str) -> bool {
+    k == "id" || k == "name" || k == "description" || k == "biome" || k == "defaultLighting" ||
+    k == "screen_count" || k == "par_time" || k == "difficulty" ||
+    k == "player_start_x" || k == "player_start_y" ||
+    k == "floor_gaps" || k == "platforms" || k == "bridges" || k == "float_platforms" ||
+    k == "ladders" || k == "bouncepads_small" || k == "bouncepads_medium" || k == "bouncepads_high" ||
+    k == "fire_flames" || k == "axe_traps" || k == "coins" || k == "wonder_coins" ||
+    k == "wonder_buds" || k == "star_yellows" || k == "spiders" || k == "jumping_spiders" ||
+    k == "fish" || k == "birds" || k == "faster_birds" || k == "keys" ||
+    k == "p_switches" || k == "checkpoints" || k == "last_star"
+}
+
 pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let vis = mango_render.stage_visual_from_doc_node(lvl.clone())
-    let id = match lvl.get("id") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "custom" }, .None => "custom" }
-    let name = match lvl.get("name") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "Untitled Stage" }, .None => "Untitled Stage" }
-    let desc = match lvl.get("description") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "" }, .None => "" }
+    let id = studio_doc_str(lvl, "id", "custom")
+    let name = studio_doc_str(lvl, "name", "Untitled Stage")
+    let desc = studio_doc_str(lvl, "description", "")
     let par = match lvl.get("par_time") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 45u32 }, .None => 45u32 }, .None => 45u32 }
     let diff = match lvl.get("difficulty") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 1u32 }, .None => 1u32 }, .None => 1u32 }
-    let sx = match lvl.get("player_start_x") { .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => 64.0f32 }, .None => 64.0f32 }
-    let sy = match lvl.get("player_start_y") { .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => 252.0f32 }, .None => 252.0f32 }
+    let sx = studio_doc_f32(lvl, "player_start_x", 64.0f32)
+    let sy = studio_doc_f32(lvl, "player_start_y", 252.0f32)
 
     let ents: Vec<StudioEntity> = []
     let nid = 1u32
@@ -242,9 +293,27 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         let b = vis.bridges[i]
         ents.push(StudioEntity { id: nid, kind: .Bridge, x_px: b.x_px, y_px: b.y_px, tile_w: b.brick_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
-    for i in 0..vis.float_platforms.len() {
-        let fp = vis.float_platforms[i]
-        ents.push(StudioEntity { id: nid, kind: .FloatPlatform, x_px: fp.x_px, y_px: fp.y_px, tile_w: fp.tile_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("float_platforms") is .Some(fps) {
+        for i in 0..fps.len() {
+            if fps.at(i) is .Some(fpv) {
+                let mode = studio_doc_str(fpv, "mode", "STATIC")
+                ents.push(StudioEntity {
+                    id: nid,
+                    kind: .FloatPlatform,
+                    x_px: studio_doc_f32(fpv, "x", 0.0f32),
+                    y_px: studio_doc_f32(fpv, "y", 180.0f32),
+                    tile_w: studio_doc_u32(fpv, "tile_count", 3u32),
+                    tile_h: 1u32,
+                    is_pillar: false,
+                    variant_flag: mode == "RAIL",
+                    is_crumble: mode == "CRUMBLE",
+                    speed: studio_doc_f32(fpv, "speed", 0.0f32),
+                    rail_index: studio_doc_u32(fpv, "rail_index", 0u32),
+                    t_offset: studio_doc_f32(fpv, "t_offset", 0.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
     }
     for i in 0..vis.bouncepads.len() {
         let bp = vis.bouncepads[i]
@@ -263,20 +332,83 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     for i in 0..vis.stars.len() {
         let c = vis.stars[i]; ents.push(StudioEntity { id: nid, kind: .Star, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
-    for i in 0..vis.spiders.len() {
-        let c = vis.spiders[i]; ents.push(StudioEntity { id: nid, kind: .Spider, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("spiders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let x = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Spider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", x - 40.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", x + 40.0f32),
+                    speed: studio_doc_f32(it, "vx", 36.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.jumping_spiders.len() {
-        let c = vis.jumping_spiders[i]; ents.push(StudioEntity { id: nid, kind: .JumpingSpider, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("jumping_spiders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let x = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity {
+                    id: nid, kind: .JumpingSpider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", x - 40.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", x + 40.0f32),
+                    speed: studio_doc_f32(it, "vx", 46.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.fish.len() {
-        let c = vis.fish[i]; ents.push(StudioEntity { id: nid, kind: .Fish, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("fish") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let x = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Fish, x_px: x, y_px: studio_doc_f32(it, "y", 290.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", x - 12.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", x + 12.0f32),
+                    speed: studio_doc_f32(it, "vx", 36.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.birds.len() {
-        let c = vis.birds[i]; ents.push(StudioEntity { id: nid, kind: .Bird, x_px: c.x_px, y_px: c.base_y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let bx = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 72.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: false,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", bx - 80.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", bx + 80.0f32),
+                    speed: studio_doc_f32(it, "vx", -44.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("faster_birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let bx = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 64.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: true,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", bx - 96.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", bx + 96.0f32),
+                    speed: studio_doc_f32(it, "vx", -70.0f32),
+                })
+                nid = nid + 1u32
+            }
+        }
     }
     for i in 0..vis.axe_traps.len() {
-        let c = vis.axe_traps[i]; ents.push(StudioEntity { id: nid, kind: .AxeTrap, x_px: c.pillar_x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+        let c = vis.axe_traps[i]; ents.push(StudioEntity { id: nid, kind: .AxeTrap, x_px: c.pillar_x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: c.is_spin }); nid = nid + 1u32
     }
     for i in 0..vis.fire_flames.len() {
         ents.push(StudioEntity { id: nid, kind: .FireFlame, x_px: vis.fire_flames[i], y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
@@ -297,6 +429,26 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         ents.push(StudioEntity { id: nid, kind: .GoalStar, x_px: vis.last_star.x_px, y_px: vis.last_star.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
 
+    // Preserve all non-palette top-level campaign fields (vines, ropes, star_greens, star_reds,
+    // faster_fish, circular_saws, spike_rows, spike_platforms, spike_blocks, blue_flames,
+    // wonder_flower, wonder_seed, rails, tracks, wires, sensors, zones, physics, etc.) losslessly.
+    let extra_json_fields: Vec<(str, str)> = []
+    let root_copy = lvl.clone()
+    let it = root_copy.fields()
+    while true {
+        match it.next(root_copy) {
+            .Some(fld) => {
+                let k = fld.key_str()
+                if !is_studio_owned_key(k) {
+                    if root_copy.get(k.clone()) is .Some(val) {
+                        extra_json_fields.push((k, mango_core.canonical_doc_node_to_json(val)))
+                    }
+                }
+            }
+            .None => { break }
+        }
+    }
+
     let doc = StudioDoc {
         id, name, description: desc, biome: vis.biome, lighting: vis.lighting,
         screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
@@ -305,23 +457,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         entities: ents, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", last_share_code: "", dirty_3d: true,
+        extra_json_fields,
     }
     doc.refresh_codes()
     doc
-}
-
-priv fn json_esc(s: str) -> str {
-    let out = ""
-    let b: [u8] = s
-    for i in 0..b.len() {
-        let ch = b[i]
-        if ch == '"' { out.push("\\\"") }
-        else if ch == '\\' { out.push("\\\\") }
-        else if ch == '\n' { out.push("\\n") }
-        else if ch == '\r' { out.push("\\r") }
-        else if ch >= 32u8 { out.push(std.text.from_scalar(ch.to_u32())) }
-    }
-    out
 }
 
 priv fn push_xy_array(mut out: str, key: str, d: view StudioDoc, target: StudioEntityKind) {
@@ -338,12 +477,48 @@ priv fn push_xy_array(mut out: str, key: str, d: view StudioDoc, target: StudioE
     out.push("]")
 }
 
+priv fn push_patrol_enemy_array(mut out: str, key: str, d: view StudioDoc, target: StudioEntityKind) {
+    out.push("\"${key}\":[")
+    let first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == target {
+            if !first { out.push(",") }
+            first = false
+            if e.patrol_x1 > e.patrol_x0 {
+                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"vx\":${e.speed.to_i32()},\"patrol_x0\":${e.patrol_x0.to_i32()},\"patrol_x1\":${e.patrol_x1.to_i32()}}")
+            } else {
+                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+            }
+        }
+    }
+    out.push("]")
+}
+
+priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool) {
+    out.push("\"${key}\":[")
+    let first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Bird && e.variant_flag == is_fast {
+            if !first { out.push(",") }
+            first = false
+            let def_span = if is_fast { 96.0f32 } else { 80.0f32 }
+            let p0 = if e.patrol_x1 > e.patrol_x0 { e.patrol_x0 } else { e.x_px - def_span }
+            let p1 = if e.patrol_x1 > e.patrol_x0 { e.patrol_x1 } else { e.x_px + def_span }
+            let vx = if e.speed != 0.0f32 { e.speed } else if is_fast { -70.0f32 } else { -44.0f32 }
+            out.push("{\"x\":${e.x_px.to_i32()},\"base_y\":${e.y_px.to_i32()},\"vx\":${vx.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()}}")
+        }
+    }
+    out.push("]")
+}
+
 /// Serializes the active Studio stage into canonical JSON compatible with `stages_35.json`,
 /// `mango_core`, and `mango_render`.
 pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     let bname = mango_core.biome_id_to_str(d.biome)
     let lname = mango_core.lighting_preset_to_str(d.lighting)
-    let out = "{\"id\":\"${json_esc(d.id)}\",\"name\":\"${json_esc(d.name)}\",\"description\":\"${json_esc(d.description)}\",\"biome\":\"${bname}\",\"defaultLighting\":\"${lname}\",\"screen_count\":${d.screen_count},\"par_time\":${d.par_time_sec},\"difficulty\":${d.difficulty},\"player_start_x\":${d.player_start_x.to_i32()},\"player_start_y\":${d.player_start_y.to_i32()}"
+    let out = "{\"id\":${mango_core.json_quote_str(d.id)},\"name\":${mango_core.json_quote_str(d.name)},\"description\":${mango_core.json_quote_str(d.description)},\"biome\":\"${bname}\",\"defaultLighting\":\"${lname}\",\"screen_count\":${d.screen_count},\"par_time\":${d.par_time_sec},\"difficulty\":${d.difficulty},\"player_start_x\":${d.player_start_x.to_i32()},\"player_start_y\":${d.player_start_y.to_i32()}"
 
     out.push(",\"floor_gaps\":[")
     let fg_first = true
@@ -388,7 +563,8 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .FloatPlatform {
             if !fp_first { out.push(",") }
             fp_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_w}}")
+            let mode = if e.is_crumble { "CRUMBLE" } else if e.variant_flag { "RAIL" } else { "STATIC" }
+            out.push("{\"mode\":\"${mode}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_w},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${e.speed}}")
         }
     }
     out.push("]")
@@ -412,7 +588,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadSmall {
             if !b1_first { out.push(",") }
             b1_first = false
-            out.push("${e.x_px.to_i32()}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-410,\"pad_type\":\"GREEN\"}")
         }
     }
     out.push("]")
@@ -424,7 +600,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadMedium {
             if !b2_first { out.push(",") }
             b2_first = false
-            out.push("${e.x_px.to_i32()}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-510,\"pad_type\":\"WOOD\"}")
         }
     }
     out.push("]")
@@ -436,7 +612,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadHigh {
             if !b3_first { out.push(",") }
             b3_first = false
-            out.push("${e.x_px.to_i32()}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-620,\"pad_type\":\"RED\"}")
         }
     }
     out.push("]")
@@ -448,7 +624,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .FireFlame {
             if !ff_first { out.push(",") }
             ff_first = false
-            out.push("${e.x_px.to_i32()}")
+            out.push("{\"x\":${e.x_px.to_i32()}}")
         }
     }
     out.push("]")
@@ -460,19 +636,31 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .AxeTrap {
             if !ax_first { out.push(",") }
             ax_first = false
-            out.push("{\"pillar_x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+            let mode = if e.variant_flag { "SPIN" } else { "PENDULUM" }
+            out.push("{\"pillar_x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"mode\":\"${mode}\"}")
         }
     }
     out.push("]")
 
     out.push(","); push_xy_array(mut out, "coins", d, .Coin)
-    out.push(","); push_xy_array(mut out, "wonder_coins", d, .WonderCoin)
+    out.push(",\"wonder_coins\":[")
+    let wc_idx = 0u32
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .WonderCoin {
+            if wc_idx > 0u32 { out.push(",") }
+            wc_idx = wc_idx + 1u32
+            out.push("{\"id\":${wc_idx},\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+        }
+    }
+    out.push("]")
     out.push(","); push_xy_array(mut out, "wonder_buds", d, .WonderBud)
     out.push(","); push_xy_array(mut out, "star_yellows", d, .Star)
-    out.push(","); push_xy_array(mut out, "spiders", d, .Spider)
-    out.push(","); push_xy_array(mut out, "jumping_spiders", d, .JumpingSpider)
-    out.push(","); push_xy_array(mut out, "fish", d, .Fish)
-    out.push(","); push_xy_array(mut out, "birds", d, .Bird)
+    out.push(","); push_patrol_enemy_array(mut out, "spiders", d, .Spider)
+    out.push(","); push_patrol_enemy_array(mut out, "jumping_spiders", d, .JumpingSpider)
+    out.push(","); push_patrol_enemy_array(mut out, "fish", d, .Fish)
+    out.push(","); push_bird_array(mut out, "birds", d, false)
+    out.push(","); push_bird_array(mut out, "faster_birds", d, true)
     out.push(","); push_xy_array(mut out, "keys", d, .Key)
     out.push(","); push_xy_array(mut out, "p_switches", d, .PSwitch)
     out.push(","); push_xy_array(mut out, "checkpoints", d, .Checkpoint)
@@ -491,6 +679,12 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         out.push(",\"last_star\":{\"x\":${gx},\"y\":${gy}}")
     } else {
         out.push(",\"last_star\":null")
+    }
+
+    for i in 0..d.extra_json_fields.len() {
+        let ek = d.extra_json_fields[i].0.clone()
+        let ev = d.extra_json_fields[i].1.clone()
+        out.push(",${mango_core.json_quote_str(ek)}:${ev}")
     }
     out.push("}")
     out
@@ -570,6 +764,10 @@ pub fn StudioUndoStack.new(initial_json: str) -> StudioUndoStack {
 }
 
 pub fn StudioUndoStack.push(mut s: StudioUndoStack, json_snap: str) {
+    // Check duplicate BEFORE discarding the redo tail
+    if s.snapshots.len() > 0u64 && s.snapshots[s.cursor] == json_snap {
+        return
+    }
     // Discard redo tail when pushing a new mutation
     if s.snapshots.len() > s.cursor + 1u64 {
         let kept: Vec<str> = []
@@ -580,9 +778,6 @@ pub fn StudioUndoStack.push(mut s: StudioUndoStack, json_snap: str) {
         }
         s.snapshots = kept
         s.total_bytes = kept_bytes
-    }
-    if s.snapshots.len() > 0u64 && s.snapshots[s.cursor] == json_snap {
-        return
     }
     s.total_bytes = s.total_bytes + json_snap.len()
     s.snapshots.push(json_snap.clone())
