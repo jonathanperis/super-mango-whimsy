@@ -1,0 +1,18 @@
+Package {
+    name: "mango_web"
+    version: "0.1.0"
+    entry: "mango_web.root"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a", path: "pkg/fletch" } },
+        Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a", path: "pkg/fletch_web" } },
+        Dep { name: "mango_core" },
+        Dep { name: "mango_render" },
+        Dep { name: "math", source: .Blood },
+        Dep { name: "color", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "abi", source: .Blood },
+    ]
+    ffi: Ffi { symbols: ["mango_web_*"] }
+}

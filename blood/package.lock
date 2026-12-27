@@ -57,6 +57,25 @@ Lock {
       allow_ffi: true
     }
     LockedDep {
+      name: "fletch_web"
+      url: "https://github.com/jonathanperis/fletch.git"
+      version: "0.1.0-beta.6"
+      commit: "a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a"
+      hash: "blake3:d5e8e96c1dbcb1fd8d0ec45a434adf23dd017a250ca4f59067a71a8836dcf7f0"
+      path: "pkg/fletch_web"
+      deps: ["abi", "fletch", "image", "math"]
+    }
+    LockedDep {
+      name: "fletch_win"
+      url: "https://github.com/jonathanperis/fletch.git"
+      version: "0.1.0-beta.6"
+      commit: "a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a"
+      hash: "blake3:5d7505444b0d2dd62f61a8ae68f4085652ea7ef5ca608a4e6c481171bccf73c1"
+      path: "pkg/fletch_win"
+      deps: ["abi", "fletch", "image", "math"]
+      allow_ffi: true
+    }
+    LockedDep {
       name: "image"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
