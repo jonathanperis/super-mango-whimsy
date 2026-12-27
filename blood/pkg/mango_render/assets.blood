@@ -126,15 +126,15 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let p: view fletch.ModelPart = model.parts[i]
         let gid = fletch.load_mesh_gpu(p.mesh)
         let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch.Material3DExt.ggx() }
-        // Keep high-metal untextured gold props warm (Fletch sky IBL reflection isn't f0-tinted for metals)
+        // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for true metallic gold reflections
         let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
             fletch.Material3D {
                 albedo: p.material.albedo,
-                metallic: 0.38f32,
-                roughness: 0.20f32,
+                metallic: 0.78f32,
+                roughness: 0.22f32,
                 specular: 0.85f32,
                 emissive: fletch.Rgba.rgb(255u8, 196u8, 42u8),
-                emissive_strength: 0.10f32,
+                emissive_strength: 0.04f32,
             }
         } else {
             p.material

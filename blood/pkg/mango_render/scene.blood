@@ -607,6 +607,7 @@ pub struct DioramaRenderer {
     pub light_mgr: mango_core.LocalLightManager
     pub interaction: mango_core.WorldInteractionField
     pub interaction_tex: fletch.TextureId
+    pub env_map_tex: fletch.TextureId
     pub rt_scene: fletch.RenderTextureId
     pub rt_depth_snap: fletch.RenderTextureId
     pub rt_post_a: fletch.RenderTextureId
@@ -814,6 +815,8 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fletch.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
 
+    let env_map_tex = build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
+
     DioramaRenderer {
         config,
         palette,
@@ -824,6 +827,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         light_mgr,
         interaction,
         interaction_tex,
+        env_map_tex,
         rt_scene,
         rt_depth_snap,
         rt_post_a,
@@ -855,11 +859,45 @@ priv fn make_light_rig(pal: view BiomeRenderPalette, linearize: bool) -> fletch.
     }
 }
 
-priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool) -> fletch.Skybox3D {
+priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_sec: f32) -> fletch.Skybox3D {
     let zen = if linearize { rgba_srgb_to_linear_rgba(pal.sky_zenith) } else { pal.sky_zenith }
     let hor = if linearize { rgba_srgb_to_linear_rgba(pal.sky_horizon) } else { pal.sky_horizon }
     let gnd = if linearize { rgba_srgb_to_linear_rgba(pal.sky_valley) } else { pal.sky_valley }
     let glow = if linearize { 0.10f32 } else { 0.14f32 }
+    if pal.biome_id == "frostbite_glacier" {
+        let aa_raw = fletch.Rgba.rgb(42u8, 240u8, 178u8)
+        let ab_raw = fletch.Rgba.rgb(98u8, 148u8, 255u8)
+        return fletch.Skybox3D {
+            zenith: zen,
+            horizon: hor,
+            ground: gnd,
+            sun_dir: pal.sun_dir,
+            ibl_strength: 0.03f32,
+            sun_glow: glow,
+            star_density: 0.18f32,
+            aurora_strength: 0.55f32,
+            aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
+            aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
+            time_sec,
+        }
+    }
+    if pal.biome_id == "starlight_whimsy" {
+        let aa_raw = fletch.Rgba.rgb(84u8, 224u8, 255u8)
+        let ab_raw = fletch.Rgba.rgb(214u8, 86u8, 255u8)
+        return fletch.Skybox3D {
+            zenith: zen,
+            horizon: hor,
+            ground: gnd,
+            sun_dir: pal.sun_dir,
+            ibl_strength: 0.03f32,
+            sun_glow: glow,
+            star_density: 0.72f32,
+            aurora_strength: 0.78f32,
+            aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
+            aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
+            time_sec,
+        }
+    }
     fletch.Skybox3D {
         zenith: zen,
         horizon: hor,
@@ -867,7 +905,24 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool) -> fle
         sun_dir: pal.sun_dir,
         ibl_strength: 0.03f32,
         sun_glow: glow,
+        star_density: 0.0f32,
+        aurora_strength: 0.0f32,
+        time_sec,
     }
+}
+
+priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_res: bool) -> fletch.TextureId needs { fletch.Draw } {
+    let sky_env = make_skybox_ibl(pal, linearize)
+    let w = if high_res { 128u32 } else { 32u32 }
+    let h = if high_res { 64u32 } else { 16u32 }
+    let raw = fletch.gen_env_equirect_from_skybox(sky_env, w, h)
+    let pref = fletch.prefilter_env_equirect(raw, 0.28f32)
+    let tid = fletch.load_texture_srgb(pref)
+    if !tid.is_none() {
+        fletch.set_texture_wrap(tid, .Repeat)
+        fletch.set_texture_filter(tid, .Bilinear)
+    }
+    tid
 }
 
 priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch.Skybox3D {
@@ -1655,6 +1710,7 @@ priv fn draw_opaque_scene_contents(
 ) needs { fletch.Draw3D } {
     fletch.begin_mode_3d(cam)
     fletch.set_ibl_3d(sky_ibl)
+    fletch.set_env_map_3d(r.env_map_tex)
     fletch.draw_skybox_3d(sky_visual)
     fletch.set_light_rig_3d(rig)
     fletch.set_extra_lights_3d(extra)
@@ -1871,7 +1927,7 @@ priv fn render_frame_core(
     let use_hdr = r.config.enable_hdr_postfx && !r.rt_scene.is_none()
     let cam = CameraRig3D.pose_at_x(cam_x)
     let rig = make_light_rig(r.palette, use_hdr)
-    let sky_visual = make_skybox_visual(r.palette, use_hdr)
+    let sky_visual = make_skybox_visual(r.palette, use_hdr, time_sec)
     let sky_ibl = make_skybox_ibl(r.palette, use_hdr)
     let fog_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.fog_color) } else { r.palette.fog_color }
     let fog = fletch.Fog3D.linear(fog_col, 24.0f32, 68.0f32)
@@ -2097,13 +2153,13 @@ priv fn render_frame_core(
         cur_is_a = !cur_is_a
     }
 
-    // 7. AgX tonemapping (gamma=1.0 because agx_poly already outputs display sRGB!)
+    // 7. Linearized AgX tonemapping (Fletch v0.1.0-beta.6 linearizes agxDefaultContrastApprox before pow(1/gamma))
     if !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 1.0f32, 1.18f32),
+            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.06f32),
             post_tex,
             full_dst,
             time_sec,
@@ -2213,6 +2269,10 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
     r.interaction.set_biome(mango_core.biome_id_to_str(stage.biome))
+    if !r.env_map_tex.is_none() {
+        let _ = fletch.unload_texture(r.env_map_tex)
+    }
+    r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
     r.palette = palette
     r.terrain = terrain
     r.kit = kit
@@ -2239,6 +2299,11 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch.Draw, fletc
     r.shaders.unload()
     r.terrain.unload()
     r.kit.unload()
+    fletch.set_env_map_3d(fletch.TextureId.NONE)
+    if !r.env_map_tex.is_none() {
+        let _ = fletch.unload_texture(r.env_map_tex)
+        r.env_map_tex = fletch.TextureId.NONE
+    }
     if !r.interaction_tex.is_none() {
         let _ = fletch.unload_texture(r.interaction_tex)
         r.interaction_tex = fletch.TextureId.NONE
