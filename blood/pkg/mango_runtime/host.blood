@@ -613,6 +613,7 @@ pub fn run_interactive(
     let saved_campaign_stage_id = "w1_p1"
     let saved_campaign_doc_json = ""
     let saved_studio_doc: Option<mango_studio.StudioDoc> = .None
+    let doc_replaced_in_campaign = false
     let init_streak = 0u32
     let init_lives = 0u32
     let init_score = 0u32
@@ -822,6 +823,7 @@ pub fn run_interactive(
             }
             if sr.switch_to_campaign {
                 in_studio = false
+                doc_replaced_in_campaign = false
                 st.mode = .Edit
                 st.modal = .None
                 renderer.reload_stage(st.doc.to_stage_visual())
@@ -1055,9 +1057,11 @@ pub fn run_interactive(
                         }
                     }
                     mango_studio.sync_creator_lock(mut st)
-                } else {
+                    doc_replaced_in_campaign = false
+                } else if doc_replaced_in_campaign {
                     st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
                     mango_studio.sync_creator_lock(mut st)
+                    doc_replaced_in_campaign = false
                 }
                 in_studio = true
                 st.mode = .Edit
@@ -1081,6 +1085,7 @@ pub fn run_interactive(
                         .Some(d) => d,
                         .None => load_studio_doc_by_id(tag, saved_campaign_stage_id),
                     }
+                    doc_replaced_in_campaign = true
                     saved_campaign_doc_json = ""
                     renderer.reload_stage(st.doc.to_stage_visual())
                     fw = st.doc.to_fletch_world()
@@ -1119,6 +1124,7 @@ pub fn run_interactive(
                         hud.endless_lives = esn.lives_remaining
                         hud.endless_score = esn.score
                         st.doc = load_studio_doc_by_id(tag, esn.stage_id)
+                        doc_replaced_in_campaign = true
                         renderer.reload_stage(st.doc.to_stage_visual())
                         fw = st.doc.to_fletch_world()
                         afb = mango_render.AudioFeedbackTracker.new()
@@ -1152,6 +1158,7 @@ pub fn run_interactive(
                             let keep_snap = st.doc.grid_snap
                             st.doc = pdoc
                             st.doc.grid_snap = keep_snap
+                            doc_replaced_in_campaign = true
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             if st.doc.biome != active_audio_biome {
@@ -1174,6 +1181,7 @@ pub fn run_interactive(
                         hud.endless_lives = esn.lives_remaining
                         hud.endless_score = esn.score
                         st.doc = load_studio_doc_by_id(tag, esn.stage_id)
+                        doc_replaced_in_campaign = true
                         renderer.reload_stage(st.doc.to_stage_visual())
                         if st.doc.biome != active_audio_biome {
                             audio.unload()
@@ -1203,6 +1211,7 @@ pub fn run_interactive(
                                 let keep_snap = st.doc.grid_snap
                                 st.doc = pdoc
                                 st.doc.grid_snap = keep_snap
+                                doc_replaced_in_campaign = true
                                 mango_studio.sync_creator_lock(mut st)
                                 renderer.reload_stage(st.doc.to_stage_visual())
                                 fw = st.doc.to_fletch_world()
@@ -1241,6 +1250,7 @@ pub fn run_interactive(
                             }
                             mango_studio.sync_creator_lock(mut st)
                         }
+                        doc_replaced_in_campaign = false
                         in_studio = true
                         st.mode = .Edit
                         st.modal = .PackComposer
@@ -1258,6 +1268,7 @@ pub fn run_interactive(
             }
             if load_sid is .Some(sid) {
                 st.doc = load_studio_doc_by_id(tag, sid)
+                doc_replaced_in_campaign = true
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
