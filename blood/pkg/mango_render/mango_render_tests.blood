@@ -290,4 +290,11 @@ test "M7A stage_visual_from_doc_node previews track spike blocks without snappin
     assert std.f32.abs(vis.spike_blocks[0].y_px - 140.0f32) < 0.5f32
     assert std.f32.abs(vis.spike_blocks[1].x_px - 140.0f32) < 0.5f32
     assert std.f32.abs(vis.spike_blocks[1].y_px - 168.0f32) < 0.5f32
+
+    let stale_json = "{\"id\":\"m7a_stale\",\"biome\":\"obsidian_keep\",\"screen_count\":4,\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":1}],\"spike_blocks\":[{\"trackId\":\"missing_t\",\"rail_index\":0,\"t_offset\":2.0}]}"
+    let stale_doc = std.json.Doc.parse(stale_json)?
+    let stale_vis = stage_visual_from_doc_node(stale_doc.root())
+    assert stale_vis.spike_blocks.len() == 1u64
+    assert std.f32.abs(stale_vis.spike_blocks[0].x_px - 140.0f32) < 0.5f32
+    assert std.f32.abs(stale_vis.spike_blocks[0].y_px - 168.0f32) < 0.5f32
 }

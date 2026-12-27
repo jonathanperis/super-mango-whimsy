@@ -9,6 +9,7 @@ pub struct MangoFletchInput {
     pub sprint: bool = false
     pub ground_pound_pressed: bool = false
     pub duck_held: bool = false
+    pub reveal_x_px: f32 = -1.0f32
 }
 
 pub struct MangoFletchStepReport {
@@ -468,7 +469,8 @@ priv fn parse_track_doc(tv: view std.json.DocNode) -> FwTrack {
 }
 
 /// Resolves the initial preview center `(x_px, y_px)` for a `spike_blocks` entry using its
-/// `trackId` + `trackOffset` (preferred) or `rail_index` + `t_offset`.
+/// `trackId` + `trackOffset` (preferred), falling back to `rail_index` + `t_offset`, or `(200, 160)`
+/// when a non-empty `trackId` cannot be resolved.
 pub fn resolve_spike_block_preview_px(root: view std.json.DocNode, item: view std.json.DocNode) -> Option<(f32, f32)> {
     let tid = fw_doc_str(item, "trackId", "")
     if tid.len() > 0u64 {
@@ -483,7 +485,6 @@ pub fn resolve_spike_block_preview_px(root: view std.json.DocNode, item: view st
                 }
             }
         }
-        return .None
     }
     let ridx = fw_doc_i32(item, "rail_index", 0i32)
     if ridx >= 0i32 {
@@ -493,6 +494,9 @@ pub fn resolve_spike_block_preview_px(root: view std.json.DocNode, item: view st
                 return .Some(eval_rail_px(rail, fw_doc_f32(item, "t_offset", 0.0f32)))
             }
         }
+    }
+    if tid.len() > 0u64 {
+        return .Some((200.0f32, 160.0f32))
     }
     .None
 }
@@ -1412,11 +1416,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let r_idx = fw_doc_i32(sb, "rail_index", 0i32)
                 let toff = fw_doc_f32(sb, "t_offset", 0.0f32)
                 let spd = std.f32.abs(fw_doc_f32(sb, "speed", 2.0f32))
-                let tid = find_track_index(w.tracks, fw_doc_str(sb, "trackId", ""))
+                let raw_track_id = fw_doc_str(sb, "trackId", "")
+                let tid = find_track_index(w.tracks, raw_track_id)
                 let tr_off = fw_doc_f32(sb, "trackOffset", 0.0f32)
+                let waiting = if r_idx >= 0i32 && r_idx.to_u64() < w.rails.len() {
+                    !w.rails[r_idx.to_u64()].closed && w.rails[r_idx.to_u64()].end_cap == 0i32
+                } else {
+                    false
+                }
                 let p_x = 0.0f32
                 let p_y = 0.0f32
-                let waiting = false
                 let valid = false
                 if tid >= 0i32 {
                     let (tpx, tpy, _) = eval_track_px(w.tracks[tid.to_u64()], 0.0f32, tr_off)
@@ -1428,7 +1437,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     let (rpx, rpy) = eval_rail_px(w.rails[ru], toff)
                     p_x = wx(rpx.to_f64()).to_f32()
                     p_y = wy(rpy.to_f64()).to_f32()
-                    waiting = !w.rails[ru].closed && w.rails[ru].end_cap == 0i32
+                    valid = true
+                } else if raw_track_id.len() > 0u64 {
+                    p_x = wx(200.0).to_f32()
+                    p_y = wy(160.0).to_f32()
                     valid = true
                 }
                 if valid {
@@ -1651,8 +1663,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             else { sw.pos.x = nx }
         }
     }
-    let cam_px = std.f32.max(0.0f32, px_from_wx(w.char_state.pos.x.to_f64()).to_f32() - GAME_W.to_f32() * 0.4f32)
-    let reveal_x_px = cam_px + GAME_W.to_f32() + 48.0f32
+    let fallback_cam_px = std.f32.clamp(
+        px_from_wx(w.char_state.pos.x.to_f64()).to_f32() - GAME_W.to_f32() * 0.4f32,
+        0.0f32,
+        std.f32.max(0.0f32, px_from_wx(w.world_w3d.to_f64()).to_f32() - GAME_W.to_f32()),
+    )
+    let reveal_x_px = if inp.reveal_x_px >= 0.0f32 { inp.reveal_x_px } else { fallback_cam_px + GAME_W.to_f32() + 48.0f32 }
     for sb in mut w.spike_blocks {
         if !sb.active { continue }
         if sb.waiting {

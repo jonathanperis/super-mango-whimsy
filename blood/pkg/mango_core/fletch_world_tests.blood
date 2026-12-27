@@ -463,4 +463,31 @@ test "M7A Bugbot parity regressions: saw 180px/s top-left+default, wind once unc
             assert resolve_spike_block_preview_px(off_doc.root(), sb_rl) is .Some(p2) && std.f32.abs(p2.0 - 140.0f32) < 0.5f32 && std.f32.abs(p2.1 - 168.0f32) < 0.5f32
         }
     }
+
+    // 8. Round 2 Bugbot regressions: explicit reveal_x_px, track spike block open-rail waiting, missing trackId fallback
+    let r2_doc = std.json.Doc.parse("{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"rails\":[{\"layout\":\"HORIZ\",\"x\":1100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":0}],\"tracks\":[{\"uid\":\"t_open\",\"nodes\":[{\"x\":1100,\"y\":160},{\"x\":1260,\"y\":160}],\"mode\":\"ping_pong\",\"speed\":60}],\"spike_blocks\":[{\"rail_index\":0,\"t_offset\":0,\"speed\":2.0,\"trackId\":\"t_open\",\"trackOffset\":0.0}]}")?
+    let r2_w = MangoFletchWorld.from_doc_node(r2_doc.root())
+    assert r2_w.spike_blocks.len() == 1u64 && r2_w.spike_blocks[0].waiting
+    let r2_x0 = r2_w.spike_blocks[0].pos.x
+    // Player near block, but explicit live camera reveal_x_px is still left of block -> stays waiting
+    r2_w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(1050.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = r2_w.step(MangoFletchInput { reveal_x_px: 500.0f32 }, dt)
+    assert r2_w.spike_blocks[0].waiting && r2_w.spike_blocks[0].pos.x == r2_x0
+    // Explicit live camera reveal_x_px crosses past sb_left_px -> wakes & advances along track
+    let _ = r2_w.step(MangoFletchInput { reveal_x_px: 1200.0f32 }, dt)
+    assert !r2_w.spike_blocks[0].waiting
+    assert r2_w.spike_blocks[0].pos.x > r2_x0 + 0.01f32
+
+    let stale_doc = std.json.Doc.parse("{\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":1}],\"spike_blocks\":[{\"trackId\":\"missing_t\",\"rail_index\":0,\"t_offset\":2.0}]}")?
+    if stale_doc.root().get("spike_blocks") is .Some(st_arr) {
+        if st_arr.at(0u64) is .Some(st_sb) {
+            assert resolve_spike_block_preview_px(stale_doc.root(), st_sb) is .Some(sp_fb) && std.f32.abs(sp_fb.0 - 140.0f32) < 0.5f32 && std.f32.abs(sp_fb.1 - 168.0f32) < 0.5f32
+        }
+    }
+    let no_rail_doc = std.json.Doc.parse("{\"spike_blocks\":[{\"trackId\":\"missing_t\",\"rail_index\":0}]}")?
+    if no_rail_doc.root().get("spike_blocks") is .Some(nr_arr) {
+        if nr_arr.at(0u64) is .Some(nr_sb) {
+            assert resolve_spike_block_preview_px(no_rail_doc.root(), nr_sb) is .Some(sp_def) && std.f32.abs(sp_def.0 - 200.0f32) < 0.5f32 && std.f32.abs(sp_def.1 - 160.0f32) < 0.5f32
+        }
+    }
 }
