@@ -22,7 +22,7 @@ pub struct MangoWebState {
     pub audio_phase: f32
     pub audio_chime_env: f32
     pub audio_chime_freq: f32
-    pub pad0: u32
+    pub audio_chime_phase: f32
 }
 
 priv fn clamp_finite(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -97,11 +97,13 @@ priv fn step_player(mut s: MangoWebState, input: fletch_web.WebInputPacket, dt: 
         reset_player(mut s)
         s.audio_chime_env = 0.65f32
         s.audio_chime_freq = 440.0f32
+        s.audio_chime_phase = 0.0f32
     } else if (kp & 16u32) != 0u32 {
         s.world_idx = (s.world_idx + 1u32) % 7u32
         reset_player(mut s)
         s.audio_chime_env = 0.65f32
         s.audio_chime_freq = 523.25f32
+        s.audio_chime_phase = 0.0f32
     }
     if (kp & 32u32) != 0u32 { s.flags = s.flags ^ FLAG_PAUSED }
     if (kp & 64u32) != 0u32 {
@@ -130,6 +132,7 @@ priv fn step_player(mut s: MangoWebState, input: fletch_web.WebInputPacket, dt: 
         s.grounded = 0u32
         s.audio_chime_env = 0.72f32
         s.audio_chime_freq = 587.33f32
+        s.audio_chime_phase = 0.0f32
     }
 
     s.player_vy = std.f32.min(s.player_vy + 760.0f32 * dt, 420.0f32)
@@ -141,7 +144,9 @@ priv fn step_player(mut s: MangoWebState, input: fletch_web.WebInputPacket, dt: 
         s.grounded = 1u32
     }
 
-    let target_cam = std.f32.clamp(mango_core.wx(s.player_x_px.to_f64()).to_f32() + 2.0f32, 4.35f32, 36.0f32)
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    let max_cam = mango_core.world_width_3d(5u32).to_f32() - half_span
+    let target_cam = std.f32.clamp(mango_core.wx(s.player_x_px.to_f64()).to_f32() + 2.0f32, mango_render.stage_1_1_spawn_cam_x(), max_cam)
     s.cam_x = s.cam_x + (target_cam - s.cam_x) * std.f32.min(1.0f32, dt * 6.0f32)
     s.time_sec = s.time_sec + dt
     s.step_count = s.step_count + 1u32
@@ -201,7 +206,7 @@ pub fn mango_web_init(seed: u32, mut out_state: MangoWebState) {
         audio_phase: 0.0f32,
         audio_chime_env: 0.0f32,
         audio_chime_freq: 523.25f32,
-        pad0: 0u32,
+        audio_chime_phase: 0.0f32,
     }
 }
 
@@ -279,23 +284,29 @@ pub fn mango_web_mix_audio(
     let frames = out_pcm.len() / 2u64
     if frames == 0u64 { return 0u32 }
     let sr_f = sr.to_f32()
-    let ph = clamp_finite(state.audio_phase, 0.0f32, TAU_F32, 0.0f32)
+    let pad_wrap = 2.0f32 * TAU_F32
+    let ph = clamp_finite(state.audio_phase, 0.0f32, pad_wrap, 0.0f32)
     let env = clamp_finite(state.audio_chime_env, 0.0f32, 1.0f32, 0.0f32)
     let cf = clamp_finite(state.audio_chime_freq, 110.0f32, 1760.0f32, 523.25f32)
+    let cph = clamp_finite(state.audio_chime_phase, 0.0f32, TAU_F32, 0.0f32)
     let d_base = TAU_F32 * 261.63f32 / sr_f
+    let d_chime = TAU_F32 * cf / sr_f
     let decay = 1.0f32 - std.f32.clamp(5.2f32 / sr_f, 0.00001f32, 0.01f32)
     for fi in 0..frames {
-        let pad = 0.05f32 * std.f32.sin(ph) + 0.02f32 * std.f32.sin(ph * 1.498f32)
-        let chime = env * 0.16f32 * std.f32.sin(ph * (cf / 261.63f32))
+        let pad = 0.05f32 * std.f32.sin(ph) + 0.02f32 * std.f32.sin(ph * 1.5f32)
+        let chime = env * 0.16f32 * std.f32.sin(cph)
         let v = std.f32.clamp(pad + chime, -0.5f32, 0.5f32)
         out_pcm[fi * 2u64] = v
         out_pcm[fi * 2u64 + 1u64] = v * 0.96f32 + 0.012f32 * std.f32.sin(ph * 2.0f32)
         ph = ph + d_base
-        if ph >= TAU_F32 { ph = ph - TAU_F32 }
+        if ph >= pad_wrap { ph = ph - pad_wrap }
+        cph = cph + d_chime
+        if cph >= TAU_F32 { cph = cph - TAU_F32 }
         env = env * decay
     }
     state.audio_phase = ph
     state.audio_chime_env = env
+    state.audio_chime_phase = cph
     frames.to_u32()
 }
 
