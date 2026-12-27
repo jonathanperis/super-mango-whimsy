@@ -399,4 +399,20 @@ test "PR29 CameraRig3D.step_full vertical lead, kinetic pull-back, Victory orbit
     let nxt = step_morph_weights_7(cur, goal, 1.0f32 / 60.0f32)
     assert nxt[0] > 0.20f32 && nxt[0] < 0.26f32
     assert std.f32.abs(nxt[2] - goal[2] * (14.0f32 / 60.0f32)) < 0.005f32
+
+    // Ground-Pound Bloom Hop stretches upward instead of squashing flat
+    let pd = MangoPoseDriver.new()
+    let rep_bh = mango_core.MangoFletchStepReport {
+        player_pos: math.Vec3.ZERO,
+        player_vel: math.Vec3.new(0.0f32, 9.4f32, 0.0f32),
+        grounded: false, in_water: false, on_slippery: false, on_climbable: false,
+        jumped: false, stepped_up: false,
+        world_contacts: 0u32, body_contacts: 0u32, sensor_events: 1u32,
+        coins_collected: 0u32, wonder_coins_collected: 0u32, keys_collected: 0u32,
+        p_switches_triggered: 0u32, stomps: 0u32, hurt: false, goal_reached: false,
+        particles_active: 0u64, fnv1a_state: 0u64,
+        ground_pound_landed: true, bounced: true, bloom_hop_triggered: true,
+    }
+    pd.on_step(rep_bh, 1.0f32, dt)
+    assert pd.sy > 1.1f32 && pd.sx < 0.9f32
 }

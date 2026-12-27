@@ -1912,7 +1912,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     // Detect airborne double-tap Down or Down+Sprint or explicit ground_pound_pressed -> Ground-Pound (0.095s windup)
     let trig_gp = inp.ground_pound_pressed
-    if !was_grounded && w.ground_pound_state == 0u8 {
+    if w.on_climbable {
+        w.air_down_tap_timer = 0.0f32
+    } else if !was_grounded && w.ground_pound_state == 0u8 {
         if duck_pressed {
             if w.air_down_tap_timer > 0.0f32 {
                 trig_gp = true
@@ -1925,7 +1927,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             trig_gp = true
         }
     }
-    if !was_grounded && w.ground_pound_state == 0u8 && trig_gp {
+    if !was_grounded && !w.on_climbable && w.ground_pound_state == 0u8 && trig_gp {
         w.ground_pound_state = 1u8
         w.ground_pound_timer = 0.095f32
         w.is_fast_falling = false
@@ -1937,8 +1939,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.char_state.vel = math.Vec3.ZERO
     }
 
-    // Fast-Fall when holding Down in air (without triggering Ground-Pound)
-    if !was_grounded && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
+    // Fast-Fall when holding Down in air (without triggering Ground-Pound or climbing)
+    if !was_grounded && !w.on_climbable && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
         w.is_fast_falling = true
     } else {
         w.is_fast_falling = false
