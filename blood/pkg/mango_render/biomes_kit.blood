@@ -960,7 +960,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         }
         .MagmaBasalt => {
             // Subtle molten-ember horizon glow feathering smoothly into deep plum-burgundy sky above
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, -0.35f32, 2.75f32, -19.5f32, 0.20f32, 0.5f32, fletch.Rgba.rgb(255u8, 108u8, 24u8), fletch.Rgba.rgb(148u8, 36u8, 52u8), 165.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, -1.65f32, 3.85f32, -19.5f32, 0.20f32, 0.5f32, fletch.Rgba.rgb(255u8, 108u8, 24u8), fletch.Rgba.rgb(148u8, 36u8, 52u8), 165.0f32)
             // Smooth caldera cones with dark jagged crater collars + recessed molten lava discs + faceted amber-ruby crystals
             let peak_b = fletch.Rgba.rgb(46u8, 34u8, 44u8)
             let peak_t = fletch.Rgba.rgb(92u8, 52u8, 56u8)
