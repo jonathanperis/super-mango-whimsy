@@ -474,14 +474,14 @@ priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, flet
     let (_gns, _kns) = register_world1_assets(mut bank)
     register_extra_biome_assets(mut bank)
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
-    let specs: [(str, str, mango_core.BiomeId, f32, f64); 7] = [
-        ("w1_p1", "1_1.png", .SunpetalMeadow, 12.2f32, 416.0),
-        ("w2_p1", "2_1.png", .CanopyGlade, 11.4f32, 390.0),
-        ("w3_p1", "3_1.png", .MagmaBasalt, 11.4f32, 390.0),
-        ("w4_p1", "4_1.png", .CloudspireSkyway, 11.4f32, 390.0),
-        ("w5_p1", "5_1.png", .ObsidianKeep, 11.4f32, 390.0),
-        ("w6_p1", "6_1.png", .FrostbiteGlacier, 11.4f32, 390.0),
-        ("w7_p1", "7_1.png", .StarlightWhimsy, 12.8f32, 420.0),
+    let specs: [(str, str, mango_core.BiomeId, f32, f64, f64); 7] = [
+        ("w1_p1", "1_1.png", .SunpetalMeadow, 12.2f32, 416.0, 220.0),
+        ("w2_p1", "2_1.png", .CanopyGlade, 11.4f32, 390.0, 220.0),
+        ("w3_p1", "3_1.png", .MagmaBasalt, 10.6f32, 272.0, 220.0),
+        ("w4_p1", "4_1.png", .CloudspireSkyway, 11.8f32, 352.0, 220.0),
+        ("w5_p1", "5_1.png", .ObsidianKeep, 12.6f32, 392.0, 220.0),
+        ("w6_p1", "6_1.png", .FrostbiteGlacier, 14.0f32, 438.0, 220.0),
+        ("w7_p1", "7_1.png", .StarlightWhimsy, 16.4f32, 536.0, 156.0),
     ]
     let ok_count = 0u32
     let audio_ok = 0u32
@@ -494,7 +494,7 @@ priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, flet
         audio_ok = audio_ok + audio.synced_count
         audio_fail = audio_fail + audio.load_failures
         let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
-        renderer.render_frame(mut bank, sp.3, sp.4, 220.0, 0.9f32, 0.0f32)
+        renderer.render_frame(mut bank, sp.3, sp.4, sp.5, 0.9f32, 0.0f32)
         if save_png("${out_dir}/${sp.1}", fletch_mac.Offscreen.snapshot_image()) { ok_count = ok_count + 1u32 }
         renderer.unload(); audio.unload()
     }

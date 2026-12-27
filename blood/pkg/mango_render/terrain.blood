@@ -873,7 +873,8 @@ pub fn build_stage_terrain_gpu(
     let style = cap_style_for_biome(biome_id)
     let is_meadow = biome_id == "sunpetal_meadow"
     let is_interior = biome_id == "obsidian_keep"
-    let is_lush = is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway"
+    let is_skyway = biome_id == "cloudspire_skyway"
+    let is_lush = is_meadow || biome_id == "canopy_glade"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
     let water_acc = build_valley_river_mesh(world_w3d, fluid_top)
@@ -902,18 +903,10 @@ pub fn build_stage_terrain_gpu(
             let cliff = build_sculpted_cliff_kind(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.22f32, .Floor, 0.36f32, 0.50f32, span_seed, biome_id)
             append_mesh(mut turf_acc, tcap)
             append_mesh(mut cliff_acc, cliff)
-            // Embedded clay face river cobbles across meadow/canopy cliff walls
+            // Grounded cobbles tucked along water/floor toe edge (never glued mid-air on vertical cliff walls!)
             if is_meadow || biome_id == "canopy_glade" {
-                let cx_peb = x0 + 0.55f32
-                let pi_p: i32 = 0i32
-                while cx_peb < x1 - 0.45f32 {
-                    let py = floor_top_y - 0.58f32 - hash_unit(span_seed + 37i32, pi_p, 5i32) * 1.95f32
-                    let ps = 0.72f32 + hash_unit(span_seed + 37i32, pi_p, 9i32) * 0.52f32
-                    let rot_y = hash_unit(span_seed + 37i32, pi_p, 13i32) * 6.28318f32
-                    add_prop(mut foreground_groups, "pebble", compose_trs(cx_peb, py, FLOOR_Z_CENTER + 0.90f32, rot_y, ps * 1.25f32, ps * 0.78f32, ps * 0.62f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
-                    cx_peb = cx_peb + 1.45f32 + hash_unit(span_seed + 37i32, pi_p, 17i32) * 1.1f32
-                    pi_p = pi_p + 1i32
-                }
+                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 0.5f32, 0.85f32, 0.55f32, 0.58f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 2.1f32, 0.82f32, 0.52f32, 0.58f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
             }
             span_seed = span_seed + 17i32
         }
@@ -974,8 +967,8 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 1. Midground floating grass/biome islands (Stage 1-1 signature depth!)
-    if !is_interior && (is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway") {
+    // 1. Midground floating grass/biome islands (Stage 1-1 & Canopy Glade signature depth!)
+    if !is_interior && (is_meadow || biome_id == "canopy_glade") {
         let ix: f32 = 3.2f32
         let ii: i32 = 0i32
         while ix < world_w3d - 1.5f32 {
@@ -997,11 +990,11 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 2. Snow-capped Alpine Peaks (omitted inside Obsidian Keep cathedral interior)
+    // 2. Snow-capped Alpine Peaks (omitted inside Obsidian Keep & Cloudspire Skyway)
     let cur_x: f32 = -4.2f32
     let idx_a: i32 = 0i32
     let max_x = world_w3d + 6.0f32
-    if !is_interior {
+    if !is_interior && !is_skyway {
         while cur_x <= max_x {
             let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
             let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
@@ -1021,10 +1014,10 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 3. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/glacier/whimsy)
+    // 3. Multi-plane hills (lush biomes) or sculpted crags/spires (omitted in Obsidian Keep & Cloudspire Skyway!)
     let x_h: f32 = -2.0f32
     let idx_h: i32 = 0i32
-    if !is_interior {
+    if !is_interior && !is_skyway {
         while x_h <= world_w3d + 4.0f32 {
             let band = idx_h % 3i32
             let hz = if band == 0i32 { -6.8f32 - hash_unit(641i32, idx_h, 5i32) * 1.8f32 }
@@ -1086,16 +1079,12 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 6. Foreground flora, fences, upper hanging boughs, and spawn signpost
+    // 6. Foreground flora, fences, and spawn signpost (orphan sky-dangling vines removed!)
     if is_lush {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-        // Upper framing hanging vine/leaf accents matching parity_1_1_spawn & parity_1_1_goal
-        let q_hang = math.Quat.from_axis_angle(math.Vec3.Z, -0.45f32)
-        add_prop(mut foliage_groups, "vine_segment", compose_trs_rot(1.9f32, 4.95f32, 1.2f32, q_hang, 0.85f32, 0.90f32, 0.85f32), fletch.WHITE)
-        add_prop(mut foliage_groups, "vine_segment", compose_trs_rot(36.2f32, 4.92f32, 1.2f32, math.Quat.from_axis_angle(math.Vec3.Z, 0.42f32), 0.88f32, 0.92f32, 0.88f32), fletch.WHITE)
     }
 
     let x_d: f32 = 0.8f32

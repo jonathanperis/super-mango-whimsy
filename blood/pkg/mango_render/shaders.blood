@@ -98,8 +98,8 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         fluid_emissive: 0.0f32,
         sun_shaft_color: rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 248u8, 222u8)),
         sun_shaft_opacity: 0.045f32,
-        exposure: 1.36f32,
-        saturation: 1.28f32,
+        exposure: 1.56f32,
+        saturation: 1.24f32,
         turf_tex_key: "grass_turf_albedo",
         turf_norm_key: "grass_turf_normal",
         cliff_tex_key: "organic_earth_albedo",
@@ -262,12 +262,12 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .ObsidianKeep => {
             p.biome_id = "obsidian_keep"
-            p.strata_humus = rgba_to_linear_vec4(fletch.Rgba.rgb(158u8, 176u8, 204u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch.Rgba.rgb(220u8, 230u8, 246u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch.Rgba.rgb(238u8, 244u8, 255u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch.Rgba.rgb(180u8, 196u8, 223u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch.Rgba.rgb(28u8, 32u8, 48u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch.Rgba.rgb(44u8, 50u8, 72u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch.Rgba.rgb(66u8, 74u8, 102u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch.Rgba.rgb(34u8, 38u8, 56u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch.Rgba.rgb(109u8, 136u8, 196u8))
-            p.seam_glow_strength = 0.16f32
+            p.seam_glow_strength = 0.14f32
             p.turf_tint = fletch.Rgba.rgb(214u8, 222u8, 238u8)
             p.hill_tint = fletch.Rgba.rgb(92u8, 102u8, 148u8)
             p.mountain_tint = fletch.Rgba.rgb(124u8, 136u8, 182u8)
@@ -387,9 +387,12 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let c01 = mix(params.humus_color.xyz, params.clay_color.xyz, smoothstep(0.10, 0.28, y_band));
   let c23 = mix(params.loam_color.xyz, params.umber_color.xyz, smoothstep(0.56, 0.78, y_band));
   let strata = mix(c01, c23, smoothstep(0.36, 0.52, y_band));
-  let vein_w = sin(wpos.x * 2.4 + wpos.y * 1.1 + sin(wpos.y * 4.2) * 0.45);
-  let vein_b = cos(wpos.x * 3.7 - wpos.y * 1.9 + sin(wpos.x * 1.6) * 0.55);
-  let fissure = (1.0 - smoothstep(0.0, 0.085, abs(vein_w))) * smoothstep(0.25, 0.85, abs(vein_b));
+  let warp_x = wpos.x + sin(wpos.y * 1.9 + wpos.x * 0.45) * 0.36;
+  let warp_y = wpos.y + cos(wpos.x * 1.3 - wpos.y * 0.7) * 0.28;
+  let crack_a = sin(warp_x * 2.15 + sin(warp_y * 3.1) * 0.95);
+  let crack_b = cos(warp_y * 2.65 - cos(warp_x * 1.85) * 1.05);
+  let fork_mask = smoothstep(0.32, 0.88, abs(sin(warp_x * 0.82 - warp_y * 1.15)));
+  let fissure = (1.0 - smoothstep(0.0, 0.075, abs(crack_a + crack_b * 0.45))) * fork_mask;
   let is_fissured = smoothstep(0.18, 0.45, params.seam_glow_strength);
   let seam_line = mix(1.0 - smoothstep(0.0, 0.055, abs(fract(y_band * 2.0) - 0.5)), fissure, is_fissured);
   let alb = sample_albedo(uv).xyz;
@@ -447,7 +450,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let scene_d = sample_scene_depth(suv);
   let t = u3d.camera_pos.w * params.wave_speed;
   let is_front = smoothstep(0.25, 0.85, n.z);
-  let casc_uv = vec2f(uv.x * 1.65 + sin(wpos.y * 4.8 + t * 2.4) * 0.024, uv.y * 1.35 + t * 0.55 * is_front);
+  let casc_uv = vec2f(uv.x * 1.65 + sin(wpos.y * 4.8 + t * 2.4) * 0.024, fract(wpos.y * 0.42 + t * 0.55 * is_front));
   let casc = sample_aux(0, casc_uv);
   let fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
   let w_a = sin(wpos.x * 1.45 + t) * cos(wpos.z * 1.15 - t * 0.72);
@@ -455,22 +458,22 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let ripple = clamp(0.5 + 0.35 * w_a + 0.15 * w_b, 0.0, 1.0);
   let depth_grad = clamp((wpos.z + 14.8) / 11.6, 0.0, 1.0);
   let base_flat = mix(params.deep_color.xyz, params.shallow_color.xyz, clamp(0.32 + depth_grad * 0.36 + fresnel * 0.24 + ripple * 0.14, 0.0, 1.0));
-  let base_fall = mix(params.deep_color.xyz, params.shallow_color.xyz, clamp(0.38 + ripple * 0.34, 0.0, 1.0));
+  let base_fall = mix(params.deep_color.xyz, params.shallow_color.xyz, clamp(0.45 + ripple * 0.34, 0.0, 1.0));
   let base = mix(base_flat, base_fall, is_front);
-  let casc_tint = mix(base, base * 0.55 + casc.xyz * 0.62, 0.36 * is_front * (1.0 - params.fluid_emissive * 0.8));
+  let casc_tint = mix(base, base * 0.62 + casc.xyz * 0.56, 0.32 * is_front * (1.0 - params.fluid_emissive * 0.8));
   let sh = sample_shadow(wpos);
   let h = normalize(l + v);
-  let spec = pow(max(dot(n, h), 0.0), 64.0) * (0.42 + fresnel * 0.52);
+  let spec = pow(max(dot(n, h), 0.0), 64.0) * (0.48 + fresnel * 0.52);
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.14 * is_front;
-  let fall_ribbon_a = smoothstep(0.60, 0.90, 0.5 + 0.5 * sin(uv.x * 26.0 + sin(wpos.y * 2.6 + t * 2.1) * 0.6)) * is_front;
-  let fall_ribbon_b = smoothstep(0.74, 0.96, 0.5 + 0.5 * sin(uv.x * 48.0 - t * 0.8 + sin(wpos.y * 3.8 + t * 2.8) * 0.4)) * is_front;
-  let lip_foam = smoothstep(0.84, 0.99, uv.y) * 0.88 * is_front;
-  let side_foam = (smoothstep(0.0, 0.10, 0.10 - uv.x) + smoothstep(0.0, 0.10, uv.x - 0.90)) * 0.46 * is_front;
+  let fall_ribbon_a = smoothstep(0.55, 0.88, 0.5 + 0.5 * sin(uv.x * 26.0 + sin(wpos.y * 2.8 + t * 2.2) * 0.65)) * is_front;
+  let fall_ribbon_b = smoothstep(0.68, 0.94, 0.5 + 0.5 * sin(uv.x * 48.0 - t * 0.9 + sin(wpos.y * 4.1 + t * 2.9) * 0.45)) * is_front;
+  let lip_foam = smoothstep(0.86, 0.99, uv.y) * 0.92 * is_front;
+  let side_foam = (smoothstep(0.0, 0.12, 0.12 - uv.x) + smoothstep(0.0, 0.12, uv.x - 0.88)) * 0.52 * is_front;
   let top_foam = smoothstep(0.55, 0.92, ripple) * (1.0 - is_front) * 0.24;
-  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.58 + fall_ribbon_b * 0.45 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.92);
-  let emiss = base * params.fluid_emissive * (0.65 + 0.72 * ripple);
-  let lit = casc_tint * (u3d.light_color.w + max(dot(n, l), 0.0) * (0.38 + 0.62 * sh) * 0.82) + emiss + u3d.light_color.xyz * spec * sh * 0.65 + params.foam_color.xyz * foam * (1.0 - params.fluid_emissive * 0.45);
-  return vec4f(apply_fog(lit, wpos), 0.92);
+  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.72 + fall_ribbon_b * 0.52 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.96);
+  let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple);
+  let lit = casc_tint * (0.42 + max(dot(n, l), 0.0) * (0.38 + 0.62 * sh) * 0.82) + emiss + u3d.light_color.xyz * spec * sh * 0.72 + params.foam_color.xyz * foam * (1.0 - params.fluid_emissive * 0.35);
+  return vec4f(apply_fog(lit, wpos), 0.94);
 }
 "
 
