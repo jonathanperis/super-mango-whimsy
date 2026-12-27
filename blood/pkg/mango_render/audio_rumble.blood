@@ -35,6 +35,86 @@ pub fn trigger_rumble(pad: u32, ev: RumbleEvent) -> bool needs { fletch.Input } 
     fletch.set_gamepad_vibration(pad, sp.left_motor, sp.right_motor, sp.duration_sec)
 }
 
+/// Tracks previous-frame counters so `apply_step_feedback` triggers haptic rumble,
+/// dynamic intensity crossfade, and 1.12x Wonder Mode pitch glide cleanly on edges.
+@derive(Copy)
+pub struct AudioFeedbackTracker {
+    pub prev_grounded: bool
+    pub prev_coins: u32
+    pub prev_wonder_coins: u32
+    pub prev_keys: u32
+    pub prev_p_switches: u32
+    pub prev_stomps: u32
+    pub prev_hurt: u32
+    pub prev_wonder_active: bool
+    pub prev_goal: bool
+}
+
+pub fn AudioFeedbackTracker.new() -> AudioFeedbackTracker {
+    AudioFeedbackTracker {
+        prev_grounded: true,
+        prev_coins: 0u32,
+        prev_wonder_coins: 0u32,
+        prev_keys: 0u32,
+        prev_p_switches: 0u32,
+        prev_stomps: 0u32,
+        prev_hurt: 0u32,
+        prev_wonder_active: false,
+        prev_goal: false,
+    }
+}
+
+pub fn WorldAudioState.apply_step_feedback(
+    mut st: WorldAudioState,
+    mut tr: AudioFeedbackTracker,
+    rep: view mango_core.MangoFletchStepReport,
+    wonder_active: bool,
+    hurt_total: u32,
+    pad: u32,
+) needs { fletch.Audio, fletch.Input } {
+    if rep.jumped {
+        let _ = trigger_rumble(pad, .Jump)
+    } else if !tr.prev_grounded && rep.grounded && rep.player_vel.y > -0.2f32 {
+        let _ = trigger_rumble(pad, .Land)
+    }
+    if rep.coins_collected > tr.prev_coins {
+        let _ = trigger_rumble(pad, .Coin)
+        let _ = st.play_sfx_at(rep.player_pos, 0.80f32)
+    }
+    if rep.wonder_coins_collected > tr.prev_wonder_coins {
+        let _ = trigger_rumble(pad, .WonderBurst)
+    }
+    if rep.stomps > tr.prev_stomps {
+        let _ = trigger_rumble(pad, .Stomp)
+    }
+    if rep.hurt || hurt_total > tr.prev_hurt {
+        let _ = trigger_rumble(pad, .Hurt)
+    }
+    if wonder_active && !tr.prev_wonder_active {
+        let _ = trigger_rumble(pad, .WonderBurst)
+    }
+    if rep.goal_reached && !tr.prev_goal {
+        let _ = trigger_rumble(pad, .WonderBurst)
+    }
+
+    let speed_factor = std.f32.clamp(std.f32.abs(rep.player_vel.x) / 4.5f32, 0.0f32, 1.0f32)
+    let action_boost = if rep.stomps > 0u32 || wonder_active { 0.35f32 } else { 0.0f32 }
+    let intensity = std.f32.clamp(0.32f32 + speed_factor * 0.45f32 + action_boost, 0.25f32, 1.0f32)
+    if wonder_active != tr.prev_wonder_active || std.f32.abs(intensity - st.current_intensity) > 0.08f32 {
+        st.apply_mix(intensity.to_f64(), wonder_active)
+    }
+
+    tr.prev_grounded = rep.grounded
+    tr.prev_coins = rep.coins_collected
+    tr.prev_wonder_coins = rep.wonder_coins_collected
+    tr.prev_keys = rep.keys_collected
+    tr.prev_p_switches = rep.p_switches_triggered
+    tr.prev_stomps = rep.stomps
+    tr.prev_hurt = hurt_total
+    tr.prev_wonder_active = wonder_active
+    tr.prev_goal = rep.goal_reached
+}
+
 /// Phase-locked streaming 3-stem BGM + ambience + Wonder pitch & ducking controller.
 pub struct WorldAudioState {
     pub bass_id: fletch.MusicId
