@@ -115,6 +115,7 @@ interface MangoWasmExports extends Record<string, unknown> {
   ) => number;
   mango_web_get_player_x: (handle: bigint) => number;
   mango_web_set_ui_overlay: (handle: bigint, enabled: number) => number;
+  mango_web_set_reduced_shake: (handle: bigint, enabled: number) => number;
   mango_web_set_paused: (handle: bigint, paused: number) => number;
   mango_web_restart_stage: (handle: bigint) => number;
   mango_web_next_stage: (handle: bigint) => number;
@@ -269,6 +270,56 @@ const CANONICAL_ACTION_KEYS: Record<InputAction, string> = {
   jump: 'Space',
   run: 'ShiftLeft',
 };
+const DEFAULT_WASM_GAMEPLAY_KEYS = new Set<string>([
+  'KeyA',
+  'KeyD',
+  'KeyW',
+  'KeyS',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Space',
+  'ShiftLeft',
+  'ShiftRight',
+]);
+const GAMEPAD_ACTIONS: readonly InputAction[] = ['left', 'right', 'up', 'down', 'jump', 'run'];
+
+function isPadButtonDown(gp: Gamepad, idx: number): boolean {
+  const b = gp.buttons[idx];
+  return Boolean(b && (b.pressed || b.value > 0.5));
+}
+
+function getFirstConnectedGamepad(): Gamepad | null {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+  const pads = navigator.getGamepads();
+  if (!pads) return null;
+  for (let i = 0; i < pads.length; i += 1) {
+    const p = pads[i];
+    if (p && p.connected) return p;
+  }
+  return null;
+}
+
+function isSafeRecordKey(k: string): boolean {
+  return Boolean(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+}
+
+function loadRecordMap(key: string): Map<string, StageRecord> {
+  const out = new Map<string, StageRecord>();
+  const raw = loadJsonStorage<unknown>(key, null);
+  if (!isPlainRecord(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (isSafeRecordKey(k) && isPlainRecord(v)) {
+      out.set(k, v as StageRecord);
+    }
+  }
+  return out;
+}
+
+function saveRecordMap(key: string, map: Map<string, StageRecord>): void {
+  saveJsonStorage(key, Object.fromEntries(map.entries()));
+}
 const VALID_LIGHTING_PRESETS = new Set<string>([
   'sunny',
   'misty_dawn',
@@ -279,18 +330,6 @@ const VALID_LIGHTING_PRESETS = new Set<string>([
 
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function loadRecordTable(key: string): Record<string, StageRecord> {
-  const out: Record<string, StageRecord> = {};
-  const raw = loadJsonStorage<unknown>(key, null);
-  if (!isPlainRecord(raw)) return out;
-  for (const [k, v] of Object.entries(raw)) {
-    if (k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && isPlainRecord(v)) {
-      out[k] = v as StageRecord;
-    }
-  }
-  return out;
 }
 
 function computeClearRank(allCoins: boolean, noDamage: boolean, underPar: boolean, wonderCoins: number, wonderTotal: number, hasSeed: boolean): 'S' | 'A' | 'B' | 'C' {
@@ -342,7 +381,7 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
 
 function buildCampaignWorldTabs(
   activeStageId: string,
-  records: Record<string, StageRecord> = {},
+  records: Map<string, StageRecord> = new Map(),
 ): CampaignWorldTabInfo[] {
   return CAMPAIGN_WORLDS.map((w) => ({
     worldNumber: w.number,
@@ -362,7 +401,7 @@ function buildCampaignWorldTabs(
       defaultLighting: p.defaultLighting,
       wonderCoinsTotal: (p.wonder_coins || []).length,
       hasWonderSeedGoal: Boolean(p.wonder_seed),
-      record: records[p.id] ?? null,
+      record: records.get(p.id) ?? null,
       active: p.id === activeStageId || p.phaseCode === activeStageId,
     })),
   }));
@@ -907,8 +946,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let controlBindings: ControlBindings = shotParam
       ? cloneControlBindings(DEFAULT_CONTROL_BINDINGS)
       : loadControlBindings();
-    const world1Records: Record<string, StageRecord> = shotParam ? {} : loadRecordTable(WORLD1_RECORDS_KEY);
-    const customRecords: Record<string, StageRecord> = shotParam ? {} : loadRecordTable(CUSTOM_RECORDS_KEY);
+    const world1RecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(WORLD1_RECORDS_KEY);
+    const customRecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(CUSTOM_RECORDS_KEY);
+    e.mango_web_set_reduced_shake(handle, currentSettings.reducedShake ? 1 : 0);
 
     let hudUi: HudUI | null = null;
     let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
@@ -919,6 +959,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevHudPhase = 1;
     let touchFallbackEl: HTMLElement | null = null;
     const prevTouchActions = new Set<InputAction>();
+    const prevPadActions = new Set<InputAction>();
+    let prevPadPause = false;
+    const padCaptureBaseline = new Set<number>();
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
@@ -974,7 +1017,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const syncHudStageMeta = (stageId: string) => {
       if (!hudUi) return;
       if (activeCustomLevel) {
-        hudUi.setCampaignWorlds(buildCampaignWorldTabs('', world1Records), 1);
+        hudUi.setCampaignWorlds(buildCampaignWorldTabs('', world1RecordsMap), 1);
         hudUi.setCustomStageMode(true, './editor/', { canEditInStudio: true });
         hudUi.setPhaseMeta({
           phaseCode: activeCustomLevel.phaseCode || 'CUST',
@@ -982,19 +1025,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           difficulty: (activeCustomLevel.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
           worldName: 'Custom Stage',
         });
-        hudUi.updatePersonalBest(customRecords[activeCustomLevel.id] ?? null, activeCustomLevel.par_time || 40);
+        hudUi.updatePersonalBest(customRecordsMap.get(activeCustomLevel.id) ?? null, activeCustomLevel.par_time || 40);
         return;
       }
       hudUi.setCustomStageMode(false);
       const meta = getWorldAndPhaseForStage(stageId);
-      hudUi.setCampaignWorlds(buildCampaignWorldTabs(stageId, world1Records), meta.worldNum);
+      hudUi.setCampaignWorlds(buildCampaignWorldTabs(stageId, world1RecordsMap), meta.worldNum);
       hudUi.setPhaseMeta({
         phaseCode: meta.phaseCode,
         name: meta.name,
         difficulty: meta.difficulty,
         worldName: meta.worldName,
       });
-      hudUi.updatePersonalBest(world1Records[stageId] ?? null, meta.parTime);
+      hudUi.updatePersonalBest(world1RecordsMap.get(stageId) ?? null, meta.parTime);
     };
 
     const restartCurrentStage = () => {
@@ -1025,6 +1068,27 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         onResetBindings: () => {
           controlBindings = cloneControlBindings(DEFAULT_CONTROL_BINDINGS);
           if (!shotParam) saveControlBindings(controlBindings);
+        },
+        onBeginPadCapture: () => {
+          padCaptureBaseline.clear();
+          const gp = getFirstConnectedGamepad();
+          if (!gp) return;
+          for (let i = 0; i < gp.buttons.length; i += 1) {
+            if (isPadButtonDown(gp, i)) padCaptureBaseline.add(i);
+          }
+        },
+        onPollPadCapture: () => {
+          const gp = getFirstConnectedGamepad();
+          if (!gp) return null;
+          for (const prev of Array.from(padCaptureBaseline)) {
+            if (!isPadButtonDown(gp, prev)) padCaptureBaseline.delete(prev);
+          }
+          for (let i = 0; i < gp.buttons.length; i += 1) {
+            if (isPadButtonDown(gp, i) && !padCaptureBaseline.has(i)) {
+              return i;
+            }
+          }
+          return null;
         },
         onUiClick: () => audio.unlock(qa.biome),
         onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
@@ -1079,9 +1143,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               currentSettings.lightingPreset = userLightingSelection as LightingPreset;
             }
             applyEffectiveLighting();
-          } else {
-            (currentSettings as Record<string, unknown>)[key] = value;
-            if (key === 'timer') hudUi?.setTimerVisible(Boolean(value));
+          } else if (key === 'timer') {
+            currentSettings.timer = Boolean(value);
+            hudUi?.setTimerVisible(currentSettings.timer);
+          } else if (key === 'reducedShake') {
+            currentSettings.reducedShake = Boolean(value);
+            e.mango_web_set_reduced_shake(handle, currentSettings.reducedShake ? 1 : 0);
+          } else if (key === 'quality') {
+            currentSettings.quality = value as GameSettings['quality'];
+          } else if (key === 'gtao') {
+            currentSettings.gtao = Boolean(value);
+          } else if (key === 'dof') {
+            currentSettings.dof = Boolean(value);
+          } else if (key === 'bloom') {
+            currentSettings.bloom = Boolean(value);
           }
           if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
         },
@@ -1270,16 +1345,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         if (hudUi) {
           const physKeys = inputCtrl.state.keys;
           const physPressed = inputCtrl.state.pressed;
+          const prevGamepads = inputCtrl.state.gamepads;
           const effKeys = new Set<string>();
           const effPressed = new Set<string>();
           const boundCodes = new Set<string>();
           for (const code of Object.values(controlBindings.keys)) boundCodes.add(code);
-          // Pass through non-rebound physical keys (e.g. Escape, arrow keys unless bound elsewhere).
+          // Pass through only non-gameplay physical keys (e.g. Escape); rebound default keys stop firing old actions.
           for (const k of physKeys) {
-            if (!boundCodes.has(k)) effKeys.add(k);
+            if (!boundCodes.has(k) && !DEFAULT_WASM_GAMEPLAY_KEYS.has(k)) effKeys.add(k);
           }
           for (const k of physPressed) {
-            if (!boundCodes.has(k)) effPressed.add(k);
+            if (!boundCodes.has(k) && !DEFAULT_WASM_GAMEPLAY_KEYS.has(k)) effPressed.add(k);
           }
           const ti = hudUi.getTouchInput();
           const touchActive: Record<InputAction, boolean> = {
@@ -1290,28 +1366,63 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             jump: ti.jump,
             run: ti.run,
           };
+          const gp = getFirstConnectedGamepad();
+          const dz = Number.isFinite(controlBindings.deadZone) ? Math.max(0.05, Math.min(0.85, controlBindings.deadZone)) : 0.24;
+          const lx = gp && gp.axes.length > 0 ? gp.axes[0] : 0;
+          const ly = gp && gp.axes.length > 1 ? gp.axes[1] : 0;
+          const padActive: Record<InputAction, boolean> = gp
+            ? {
+                left: lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || isPadButtonDown(gp, 14),
+                right: lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || isPadButtonDown(gp, 15),
+                up: ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || isPadButtonDown(gp, 12),
+                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || isPadButtonDown(gp, 13),
+                jump: isPadButtonDown(gp, controlBindings.buttons.jump),
+                run: isPadButtonDown(gp, controlBindings.buttons.run),
+              }
+            : { left: false, right: false, up: false, down: false, jump: false, run: false };
+          const padPauseNow = gp ? isPadButtonDown(gp, 9) : false;
+          if (padPauseNow && !prevPadPause) {
+            effKeys.add('Escape');
+            effPressed.add('Escape');
+          } else if (padPauseNow) {
+            effKeys.add('Escape');
+          }
+          prevPadPause = padPauseNow;
+
           const nextTouchActions = new Set<InputAction>();
-          for (const action of ['left', 'right', 'up', 'down', 'jump', 'run'] as const) {
+          const nextPadActions = new Set<InputAction>();
+          for (const action of GAMEPAD_ACTIONS) {
             const boundCode = controlBindings.keys[action];
             const canonCode = CANONICAL_ACTION_KEYS[action];
+            const allowArrowFallback =
+              (action === 'left' || action === 'right' || action === 'up' || action === 'down') &&
+              boundCode === DEFAULT_CONTROL_BINDINGS.keys[action] &&
+              !boundCodes.has(canonCode);
             const tOn = touchActive[action];
+            const pOn = padActive[action];
             if (tOn) nextTouchActions.add(action);
-            const kDown = physKeys.has(boundCode);
-            const kPressed = physPressed.has(boundCode);
+            if (pOn) nextPadActions.add(action);
+            const kDown = physKeys.has(boundCode) || (allowArrowFallback && physKeys.has(canonCode));
+            const kPressed = physPressed.has(boundCode) || (allowArrowFallback && physPressed.has(canonCode));
             const tPressed = tOn && !prevTouchActions.has(action);
-            if (kDown || tOn) effKeys.add(canonCode);
-            if (kPressed || tPressed) effPressed.add(canonCode);
+            const pPressed = pOn && !prevPadActions.has(action);
+            if (kDown || tOn || pOn) effKeys.add(canonCode);
+            if (kPressed || tPressed || pPressed) effPressed.add(canonCode);
           }
           prevTouchActions.clear();
           for (const a of nextTouchActions) prevTouchActions.add(a);
+          prevPadActions.clear();
+          for (const a of nextPadActions) prevPadActions.add(a);
           inputCtrl.state.keys = effKeys;
           inputCtrl.state.pressed = effPressed;
+          inputCtrl.state.gamepads = [];
           try {
             inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
             inputCtrl.state.pressed = physPressed;
+            inputCtrl.state.gamepads = prevGamepads;
           }
         } else {
           inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
@@ -1499,16 +1610,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               const isCustom = Boolean(activeCustomLevel);
               const meta = isCustom ? null : getWorldAndPhaseForStage(qa.stageId);
               const recKey = isCustom ? activeCustomLevel!.id : qa.stageId;
-              const recTable = isCustom ? customRecords : world1Records;
-              const prevRec = recTable[recKey];
+              const recMap = isCustom ? customRecordsMap : world1RecordsMap;
+              const prevRec = recMap.get(recKey);
               const prevBestTimeSec = typeof prevRec?.bestTime === 'number' && Number.isFinite(prevRec.bestTime) ? prevRec.bestTime : undefined;
               const isNewPb = prevBestTimeSec === undefined || hSnap.timerSec < prevBestTimeSec;
               const wonderTotal = Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins);
               const hasSeed = isCustom ? Boolean(activeCustomLevel?.wonder_seed) : Boolean(meta?.hasWonderSeed);
               const rank = computeClearRank(allCoins, noDamage, underPar, hSnap.wonderCoins, wonderTotal, hasSeed);
-              if (!shotParam) {
+              if (!shotParam && isSafeRecordKey(recKey)) {
                 const bestRank = prevRec?.bestRank && RANK_ORDER[prevRec.bestRank] > RANK_ORDER[rank] ? prevRec.bestRank : rank;
-                recTable[recKey] = {
+                recMap.set(recKey, {
                   cleared: true,
                   bestTime: isNewPb ? hSnap.timerSec : prevBestTimeSec,
                   bestScore: Math.max(prevRec?.bestScore ?? 0, hSnap.score),
@@ -1518,8 +1629,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   bestRank,
                   wonderCoins: Math.max(prevRec?.wonderCoins ?? 0, hSnap.wonderCoins),
                   hasWonderSeed: Boolean(prevRec?.hasWonderSeed || hasSeed),
-                };
-                saveJsonStorage(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recTable);
+                });
+                saveRecordMap(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recMap);
                 syncHudStageMeta(qa.stageId);
               }
               hudUi.showStageClear({
