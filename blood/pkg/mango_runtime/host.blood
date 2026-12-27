@@ -157,6 +157,10 @@ priv fn handle_workshop_actions(
         }
     }
     if sr.workshop_publish_requested {
+        if !st.doc.is_clear_check_valid() {
+            st.status_banner = "ClearCheck required before publishing"
+            return
+        }
         let out_id: [u64; 1] = [0u64]
         if mango_steam.MangoSteamSys.ugc_create_item(mut out_id) != 0 && out_id[0] != 0u64 {
             let title_b: [u8] = st.doc.name
@@ -240,6 +244,35 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
         ground_pound_pressed: gp_pressed,
         duck_held,
     }, pause_pressed)
+}
+
+priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs { fletch.Input } {
+    if !fletch.is_gamepad_available(0u32) {
+        return mango_studio.StudioGamepadNav {}
+    }
+    let tab_delta = (if fletch.is_gamepad_button_pressed(0u32, .RightBumper) { 1 } else { 0 })
+        - (if fletch.is_gamepad_button_pressed(0u32, .LeftBumper) { 1 } else { 0 })
+    let toggle_playtest = fletch.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.7f32
+        && !fletch.is_gamepad_button_down(0u32, .LeftBumper)
+    let ax = fletch.get_gamepad_axis_movement(0u32, .LeftX)
+    let ay = fletch.get_gamepad_axis_movement(0u32, .LeftY)
+    let dx = if std.f32.abs(ax) > 0.25f32 { ax } else if fletch.is_gamepad_button_down(0u32, .DpadRight) { 1.0f32 } else if fletch.is_gamepad_button_down(0u32, .DpadLeft) { -1.0f32 } else { 0.0f32 }
+    let dy = if std.f32.abs(ay) > 0.25f32 { ay } else if fletch.is_gamepad_button_down(0u32, .DpadDown) { 1.0f32 } else if fletch.is_gamepad_button_down(0u32, .DpadUp) { -1.0f32 } else { 0.0f32 }
+    let nudging = fletch.is_gamepad_button_down(0u32, .FaceLeft)
+    let nudge_x = if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadRight) { 16.0f32 } else if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadLeft) { -16.0f32 } else { 0.0f32 }
+    let nudge_y = if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadDown) { 16.0f32 } else if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadUp) { -16.0f32 } else { 0.0f32 }
+    let pan_x = if !nudging { dx * 240.0f32 * dt } else { 0.0f32 }
+    let _ = dy
+    mango_studio.StudioGamepadNav {
+        tab_delta,
+        toggle_playtest,
+        nudge_x,
+        nudge_y,
+        pan_x,
+        confirm_place: fletch.is_gamepad_button_pressed(0u32, .FaceDown),
+        delete_or_back: fletch.is_gamepad_button_pressed(0u32, .FaceRight),
+        open_stages: fletch.is_gamepad_button_pressed(0u32, .Start),
+    }
 }
 
 priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) {
@@ -574,6 +607,8 @@ pub fn run_interactive(
     register_extra_biome_assets(mut bank)
     let in_studio = options.start_in_studio
     let endless = mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64)
+    let pack_runner = mango_core.CoursePackRunner.new()
+    let prev_gp_toggle = false
     let init_sid = "w1_p1"
     let saved_campaign_stage_id = "w1_p1"
     let saved_campaign_doc_json = ""
@@ -647,7 +682,49 @@ pub fn run_interactive(
         if in_studio {
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
             handle_workshop_actions(mut st, sr, mut tracker)
-            if sr.reload_3d_stage {
+            let gp_nav = read_studio_gamepad_nav(dt)
+            let trig_now = gp_nav.toggle_playtest
+            gp_nav.toggle_playtest = trig_now && !prev_gp_toggle
+            prev_gp_toggle = trig_now
+            let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
+            if sr.copy_pack_code { let _ = fletch.clipboard_set_text(st.pack_draft.last_pack_code) }
+            if sr.start_pack_playtest && st.pack_draft.stages.len() > 0u64 {
+                let first_doc_opt = mango_studio.decode_pack_stage_doc(st.pack_draft.stages[0u64])
+                if first_doc_opt is .Some(pdoc) {
+                    let p_stages: Vec<mango_core.PackStageRef> = []
+                    for pi in 0..st.pack_draft.stages.len() { p_stages.push(st.pack_draft.stages[pi].clone()) }
+                    if pack_runner.start(st.pack_draft.pack_id, st.pack_draft.pack_name, move p_stages, st.pack_draft.shared_lives, st.pack_draft.score_per_life) is .Some(psn) {
+                        endless.stop()
+                        hud.endless_mode = false
+                        st.doc = pdoc
+                        in_studio = false
+                        st.mode = .Edit
+                        st.modal = .None
+                        renderer.reload_stage(st.doc.to_stage_visual())
+                        fw = st.doc.to_fletch_world()
+                        afb = mango_render.AudioFeedbackTracker.new()
+                        let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                        mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        if st.doc.biome != active_audio_biome {
+                            audio.unload()
+                            audio = load_audio_for_biome(st.doc.biome)
+                            active_audio_biome = st.doc.biome
+                        }
+                        hud.active_world = 0u32; hud.active_phase = 0u32
+                        hud.stage_name = "${psn.pack_name} (1/${psn.total_stages})"
+                        hud.biome = st.doc.biome
+                        hud.hearts = fw.hearts; hud.max_hearts = fw.max_hearts
+                        hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                        hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
+                        hud.toast_text = "Pack 1/${psn.total_stages} - Lives ${psn.lives_remaining}"
+                        toast_timer = 2.4f32
+                        update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                    }
+                } else {
+                    st.status_banner = "Pack stage decode failed"
+                }
+            }
+            if sr.reload_3d_stage || gp_reload {
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
@@ -659,7 +736,7 @@ pub fn run_interactive(
                     active_audio_biome = st.doc.biome
                 }
             }
-            if sr.restart_playtest {
+            if sr.restart_playtest || gp_restart {
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
@@ -702,6 +779,7 @@ pub fn run_interactive(
                         let parsed_opt: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(loaded)?) } catch { std.json.Bad { .. } => .None }
                         if parsed_opt is .Some(jd) {
                             st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                            mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             fw = st.doc.to_fletch_world()
                             afb = mango_render.AudioFeedbackTracker.new()
@@ -718,6 +796,7 @@ pub fn run_interactive(
             }
             if sr.requested_stage_id is .Some(sid) {
                 st.doc = load_studio_doc_by_id(tag, sid)
+                mango_studio.sync_creator_lock(mut st)
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
@@ -799,10 +878,12 @@ pub fn run_interactive(
                         st.playtest_wonder_coins = rep.wonder_coins_collected
                         st.playtest_time_sec = st.playtest_time_sec + dt
                         if rep.goal_reached && !st.playtest_goal_reached {
+                            st.doc.mark_clear_checked()
                             let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
                             sync_steam_achievements(newly)
                             flush_steam_stats(tracker)
                             persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
+                            st.status_banner = "ClearCheck VERIFIED! Ready to publish"
                         }
                         st.playtest_goal_reached = rep.goal_reached
                     }
@@ -872,7 +953,17 @@ pub fn run_interactive(
                 hud.star_power_sec = rep.star_power_timer
                 hud.timer_sec = hud.timer_sec + dt
                 if rep.game_over {
-                    if endless.is_active() {
+                    if pack_runner.is_active() {
+                        let (go, left) = pack_runner.on_player_death()
+                        hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
+                        toast_timer = 2.4f32
+                        if go { hud.game_over = true }
+                        else {
+                            fw = st.doc.to_fletch_world()
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            hud.hearts = fw.hearts
+                        }
+                    } else if endless.is_active() {
                         let (go, left) = endless.on_player_death()
                         hud.endless_lives = left
                         if go { hud.game_over = true }
@@ -902,7 +993,13 @@ pub fn run_interactive(
                     flush_steam_stats(tracker)
                     persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
                     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
-                    if endless.is_active() {
+                    if pack_runner.is_active() {
+                        let (done, psn_opt) = pack_runner.on_stage_cleared(hud.timer_sec, rep.coins_collected)
+                        if psn_opt is .Some(psn) {
+                            hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
+                            toast_timer = 2.6f32
+                        }
+                    } else if endless.is_active() {
                         if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
                             hud.endless_streak = esn.streak
                             hud.endless_lives = esn.lives_remaining
@@ -929,11 +1026,13 @@ pub fn run_interactive(
             renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
+                pack_runner.stop()
                 in_studio = true
                 st.mode = .Edit
                 st.modal = .None
             }
             if hr.start_endless_clicked {
+                pack_runner.stop()
                 if endless.is_active() {
                     endless.stop()
                     hud.endless_mode = false
@@ -1009,7 +1108,29 @@ pub fn run_interactive(
                 }
             }
             if hr.replay_clicked {
-                if hud.game_over && endless.is_active() {
+                if hud.game_over && pack_runner.is_active() {
+                    let p_stages: Vec<mango_core.PackStageRef> = []
+                    for pi in 0..pack_runner.stages.len() { p_stages.push(pack_runner.stages[pi].clone()) }
+                    let pid = pack_runner.pack_id.clone()
+                    let pname = pack_runner.pack_name.clone()
+                    let plives = st.pack_draft.shared_lives
+                    let pspl = pack_runner.score_per_life
+                    if pack_runner.start(pid, pname, move p_stages, plives, pspl) is .Some(psn) {
+                        if mango_studio.decode_pack_stage_doc(pack_runner.stages[0u64]) is .Some(pdoc) {
+                            st.doc = pdoc
+                            renderer.reload_stage(st.doc.to_stage_visual())
+                            if st.doc.biome != active_audio_biome {
+                                audio.unload()
+                                audio = load_audio_for_biome(st.doc.biome)
+                                active_audio_biome = st.doc.biome
+                            }
+                            hud.active_world = 0u32; hud.active_phase = 0u32
+                            hud.stage_name = "${psn.pack_name} (1/${psn.total_stages})"
+                            hud.biome = st.doc.biome
+                            update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                        }
+                    }
+                } else if hud.game_over && endless.is_active() {
                     let pool = load_all_endless_entries(tag)
                     if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 13u64) is .Some(esn) {
                         hud.active_world = 0u32
@@ -1039,13 +1160,45 @@ pub fn run_interactive(
                 hud.paused = false; hud.victory = false; hud.game_over = false
             }
             let load_sid: Option<str> = if hr.next_stage_clicked {
-                if endless.is_active() {
+                if pack_runner.is_active() {
+                    if pack_runner.advance_to_next_stage() is .Some(_) {
+                        let pidx = pack_runner.stage_index.to_u64()
+                        if pidx < pack_runner.stages.len() {
+                            if mango_studio.decode_pack_stage_doc(pack_runner.stages[pidx]) is .Some(pdoc) {
+                                st.doc = pdoc
+                                renderer.reload_stage(st.doc.to_stage_visual())
+                                fw = st.doc.to_fletch_world()
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                                if st.doc.biome != active_audio_biome {
+                                    audio.unload()
+                                    audio = load_audio_for_biome(st.doc.biome)
+                                    active_audio_biome = st.doc.biome
+                                }
+                                hud.active_world = 0u32; hud.active_phase = 0u32
+                                hud.stage_name = "${pack_runner.pack_name} (${pidx + 1u64}/${pack_runner.stages.len()})"
+                                hud.biome = st.doc.biome
+                                hud.hearts = fw.hearts; hud.max_hearts = fw.max_hearts
+                                hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                                hud.paused = false; hud.victory = false; hud.game_over = false
+                            }
+                        }
+                    } else {
+                        pack_runner.stop()
+                        in_studio = true
+                        st.mode = .Edit
+                        st.modal = .PackComposer
+                    }
+                    .None
+                } else if endless.is_active() {
                     endless.advance_to_next_stage()
                 } else {
                     let nxt = mango_studio.next_campaign_stage_id(hud.active_world, hud.active_phase)
                     .Some(nxt.2)
                 }
             } else {
+                if hr.selected_stage_id is .Some(_) { pack_runner.stop() }
                 hr.selected_stage_id
             }
             if load_sid is .Some(sid) {
