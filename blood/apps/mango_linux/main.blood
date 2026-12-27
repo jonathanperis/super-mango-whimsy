@@ -328,28 +328,36 @@ priv fn handle_workshop_actions(mut st: mango_studio.StudioAppState, sr: view ma
         for i in 0..st.workshop_items.len() {
             if st.workshop_items[i].file_id == tid {
                 let next_sub = !st.workshop_items[i].subscribed
-                let _ = if next_sub {
+                let ok = if next_sub {
                     mango_steam.MangoSteamSys.ugc_subscribe(tid)
                 } else {
                     mango_steam.MangoSteamSys.ugc_unsubscribe(tid)
                 }
-                st.workshop_items[i].subscribed = next_sub
-                st.status_banner = if next_sub { "Subscribed: ${st.workshop_items[i].title}" } else { "Unsubscribed: ${st.workshop_items[i].title}" }
+                if ok != 0 {
+                    st.workshop_items[i].subscribed = next_sub
+                    st.status_banner = if next_sub { "Subscribed: ${st.workshop_items[i].title}" } else { "Unsubscribed: ${st.workshop_items[i].title}" }
+                } else {
+                    st.status_banner = "Workshop subscribe failed"
+                }
             }
         }
     }
     if sr.workshop_vote_id != 0u64 {
         let vid = sr.workshop_vote_id
         let ok = mango_steam.MangoSteamSys.ugc_vote(vid, 1)
-        let steam_votes = mango_steam.MangoSteamSys.ugc_get_votes(vid)
+        let steam_votes = if ok != 0 { mango_steam.MangoSteamSys.ugc_get_votes(vid) } else { 0 }
         for i in 0..st.workshop_items.len() {
             if st.workshop_items[i].file_id == vid {
-                if ok != 0 && steam_votes > st.workshop_items[i].votes {
-                    st.workshop_items[i].votes = steam_votes
+                if ok != 0 {
+                    if steam_votes > st.workshop_items[i].votes {
+                        st.workshop_items[i].votes = steam_votes
+                    } else {
+                        st.workshop_items[i].votes = st.workshop_items[i].votes + 1
+                    }
+                    st.status_banner = "Voted up: ${st.workshop_items[i].title}"
                 } else {
-                    st.workshop_items[i].votes = st.workshop_items[i].votes + 1
+                    st.status_banner = "Workshop vote failed"
                 }
-                st.status_banner = "Voted up: ${st.workshop_items[i].title}"
             }
         }
     }
@@ -748,9 +756,15 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                     audio = load_audio_for_biome(st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
-                if mango_studio.parse_campaign_stage_id(st.doc.id) is .Some(wp) {
-                    hud.active_world = wp.0
-                    hud.active_phase = wp.1
+                match mango_studio.parse_campaign_stage_id(st.doc.id) {
+                    .Some(wp) => {
+                        hud.active_world = wp.0
+                        hud.active_phase = wp.1
+                    }
+                    .None => {
+                        hud.active_world = 0u32
+                        hud.active_phase = 0u32
+                    }
                 }
                 hud.stage_name = st.doc.name.clone()
                 hud.biome = st.doc.biome
@@ -828,9 +842,15 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                     audio = load_audio_for_biome(st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
-                if mango_studio.parse_campaign_stage_id(sid) is .Some(wp) {
-                    hud.active_world = wp.0
-                    hud.active_phase = wp.1
+                match mango_studio.parse_campaign_stage_id(sid) {
+                    .Some(wp) => {
+                        hud.active_world = wp.0
+                        hud.active_phase = wp.1
+                    }
+                    .None => {
+                        hud.active_world = 0u32
+                        hud.active_phase = 0u32
+                    }
                 }
                 hud.stage_name = st.doc.name.clone()
                 hud.biome = st.doc.biome

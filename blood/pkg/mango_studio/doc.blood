@@ -75,7 +75,9 @@ pub struct StudioEntity {
     pub is_crumble: bool = false
     pub patrol_x0: f32 = 0.0f32
     pub patrol_x1: f32 = 0.0f32
+    pub has_patrol: bool = false
     pub speed: f32 = 0.0f32
+    pub has_speed: bool = false
     pub rail_index: u32 = 0u32
     pub t_offset: f32 = 0.0f32
 }
@@ -336,12 +338,16 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let x = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Spider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", x - 40.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", x + 40.0f32),
+                    has_patrol,
                     speed: studio_doc_f32(it, "vx", 36.0f32),
+                    has_speed,
                 })
                 nid = nid + 1u32
             }
@@ -351,12 +357,16 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let x = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .JumpingSpider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", x - 40.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", x + 40.0f32),
+                    has_patrol,
                     speed: studio_doc_f32(it, "vx", 46.0f32),
+                    has_speed,
                 })
                 nid = nid + 1u32
             }
@@ -366,12 +376,16 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let x = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Fish, x_px: x, y_px: studio_doc_f32(it, "y", 290.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", x - 12.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", x + 12.0f32),
+                    has_patrol,
                     speed: studio_doc_f32(it, "vx", 36.0f32),
+                    has_speed,
                 })
                 nid = nid + 1u32
             }
@@ -381,12 +395,16 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let bx = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 72.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: false,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", bx - 80.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", bx + 80.0f32),
+                    has_patrol,
                     speed: studio_doc_f32(it, "vx", -44.0f32),
+                    has_speed,
                 })
                 nid = nid + 1u32
             }
@@ -396,12 +414,16 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let bx = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 64.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: true,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", bx - 96.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", bx + 96.0f32),
+                    has_patrol,
                     speed: studio_doc_f32(it, "vx", -70.0f32),
+                    has_speed,
                 })
                 nid = nid + 1u32
             }
@@ -485,11 +507,14 @@ priv fn push_patrol_enemy_array(mut out: str, key: str, d: view StudioDoc, targe
         if e.kind == target {
             if !first { out.push(",") }
             first = false
-            if e.patrol_x1 > e.patrol_x0 {
-                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"vx\":${e.speed.to_i32()},\"patrol_x0\":${e.patrol_x0.to_i32()},\"patrol_x1\":${e.patrol_x1.to_i32()}}")
-            } else {
-                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            if e.has_speed {
+                out.push(",\"vx\":${e.speed.to_i32()}")
             }
+            if e.has_patrol {
+                out.push(",\"patrol_x0\":${e.patrol_x0.to_i32()},\"patrol_x1\":${e.patrol_x1.to_i32()}")
+            }
+            out.push("}")
         }
     }
     out.push("]")
@@ -504,9 +529,9 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
             if !first { out.push(",") }
             first = false
             let def_span = if is_fast { 96.0f32 } else { 80.0f32 }
-            let p0 = if e.patrol_x1 > e.patrol_x0 { e.patrol_x0 } else { e.x_px - def_span }
-            let p1 = if e.patrol_x1 > e.patrol_x0 { e.patrol_x1 } else { e.x_px + def_span }
-            let vx = if e.speed != 0.0f32 { e.speed } else if is_fast { -70.0f32 } else { -44.0f32 }
+            let p0 = if e.has_patrol { e.patrol_x0 } else { e.x_px - def_span }
+            let p1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + def_span }
+            let vx = if e.has_speed { e.speed } else if is_fast { -70.0f32 } else { -44.0f32 }
             out.push("{\"x\":${e.x_px.to_i32()},\"base_y\":${e.y_px.to_i32()},\"vx\":${vx.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()}}")
         }
     }
