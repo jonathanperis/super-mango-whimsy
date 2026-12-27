@@ -1506,14 +1506,14 @@ priv fn draw_stage_entities(
 
     // Bouncepads (sculpted metallic silver helical coil spring + blue steel base + green/gold/coral cap!)
     if !r.kit.spring_coil_gpu.is_none() && !r.kit.spring_cap_gpu.is_none() {
+        let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
             let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
             if bx >= lo && bx <= hi {
-                let bp_y = surface_top_y_at_px(r.stage, bp.x_px)
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                 let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 86u8, 92u8) } else if bp.is_medium { fletch.Rgba.rgb(242u8, 186u8, 68u8) } else { fletch.Rgba.rgb(88u8, 214u8, 96u8) }
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, bp_y + 0.04f32, FLOOR_Z_CENTER + 0.14f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                 fletch.set_material_3d(fletch.Material3D {
                     albedo: fletch.WHITE, metallic: 0.72f32, roughness: 0.28f32, specular: 0.65f32,
                     emissive: fletch.BLACK, emissive_strength: 0.0f32,
@@ -2455,13 +2455,13 @@ priv fn render_frame_core(
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         }
         if !r.kit.spring_cap_gpu.is_none() {
+            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
             for i in 0..r.stage.bouncepads.len() {
                 let bp = r.stage.bouncepads[i]
                 let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
                 if bx >= lo && bx <= hi {
-                    let bp_y = surface_top_y_at_px(r.stage, bp.x_px)
                     let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
-                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, bp_y + 0.04f32, FLOOR_Z_CENTER + 0.14f32))
+                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                     fletch.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
                 }
             }
