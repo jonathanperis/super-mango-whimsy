@@ -304,15 +304,16 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
             else { rgb_f(0.44f32, 0.32f32, 0.68f32) }
         },
         .CloudMarble => {
-            if j == 0u64 { rgb_f(0.84f32, 0.99f32, 0.72f32) }
-            else if j == 1u64 { rgb_f(0.82f32, 0.98f32, 0.68f32) }
-            else if j == 2u64 { rgb_f(0.76f32, 0.96f32, 0.60f32) }
-            else if j == 3u64 { rgb_f(0.68f32, 0.92f32, 0.50f32) }
-            else if j == 4u64 { rgb_f(0.58f32, 0.86f32, 0.42f32) }
-            else if j == 5u64 { rgb_f(0.50f32, 0.78f32, 0.36f32) }
-            else if j == 6u64 { rgb_f(0.86f32, 0.84f32, 0.74f32) }
-            else if j == 7u64 { rgb_f(0.78f32, 0.80f32, 0.78f32) }
-            else { rgb_f(0.72f32, 0.78f32, 0.86f32) }
+            // Emerald-on-limestone sky islands: single-tinted turf crown above pale marble rim
+            if j == 0u64 { rgb_f(0.86f32, 0.99f32, 0.76f32) }
+            else if j == 1u64 { rgb_f(0.84f32, 0.98f32, 0.72f32) }
+            else if j == 2u64 { rgb_f(0.78f32, 0.96f32, 0.64f32) }
+            else if j == 3u64 { rgb_f(0.72f32, 0.92f32, 0.56f32) }
+            else if j == 4u64 { rgb_f(0.64f32, 0.88f32, 0.48f32) }
+            else if j == 5u64 { rgb_f(0.58f32, 0.84f32, 0.44f32) }
+            else if j == 6u64 { rgb_f(0.90f32, 0.89f32, 0.84f32) }
+            else if j == 7u64 { rgb_f(0.83f32, 0.85f32, 0.86f32) }
+            else { rgb_f(0.76f32, 0.80f32, 0.86f32) }
         },
         .SnowCap => {
             if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
@@ -412,7 +413,7 @@ pub fn build_sculpted_cap_styled(
     let is_castle = style == .CastleCapstone
     let is_basalt = style == .BasaltSlab
     let is_leaf = style == .LeafScallop
-    let apply_tint = style != .SnowCap && style != .WhimsyCap
+    let apply_tint = style != .SnowCap && style != .WhimsyCap && style != .CloudMarble
 
     let verts: Vec<fletch.Vertex3D> = Vec.with_capacity(cols * profile_n)
     let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (profile_n - 1u64) * 6u64)

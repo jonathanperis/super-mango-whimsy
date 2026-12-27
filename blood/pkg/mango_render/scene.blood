@@ -2221,12 +2221,14 @@ priv fn draw_translucent_fx_pass(
         let au_tint = match r.stage.biome {
             .FrostbiteGlacier => fletch.Rgba.rgb(42u8, 255u8, 192u8),
             .MagmaBasalt => fletch.Rgba.rgb(255u8, 108u8, 28u8),
+            .ObsidianKeep => fletch.Rgba.rgb(255u8, 152u8, 52u8),
             .SunpetalMeadow | .CanopyGlade => fletch.Rgba.rgb(244u8, 252u8, 255u8),
             _ => fletch.Rgba.rgb(122u8, 214u8, 255u8),
         }
         let au_str = match r.stage.biome {
             .FrostbiteGlacier => 1.65f32,
             .MagmaBasalt => 1.45f32,
+            .ObsidianKeep => 1.35f32,
             .SunpetalMeadow | .CanopyGlade => 0.72f32,
             _ => 1.15f32,
         }
@@ -2450,7 +2452,19 @@ priv fn render_frame_core(
         if !r.kit.opaque_gpu.is_none() {
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         }
-        if bank.find_model_idx("bouncepad") is .Some(bpad) {
+        if !r.kit.spring_coil_gpu.is_none() && !r.kit.spring_cap_gpu.is_none() {
+            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+            for i in 0..r.stage.bouncepads.len() {
+                let bp = r.stage.bouncepads[i]
+                let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
+                if bx >= lo && bx <= hi {
+                    let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
+                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.06f32))
+                    fletch.draw_mesh_gpu(r.kit.spring_coil_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
+                    fletch.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
+                }
+            }
+        } else if bank.find_model_idx("bouncepad") is .Some(bpad) {
             let bp_insts = collect_bouncepad_instances(r, lo, hi)
             if bp_insts.len() > 0u64 {
                 draw_gpu_model_instanced(bank.models[bpad], bp_insts)
@@ -2464,13 +2478,52 @@ priv fn render_frame_core(
         }
         if bank.find_model_idx("float_platform") is .Some(fpid) {
             let fp_insts: Vec<fletch.Instance3D> = []
-            for fi in 0..r.stage.float_platforms.len() {
-                let fp = r.stage.float_platforms[fi]
-                let fy = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                for k in 0..fp.tile_count {
-                    let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
-                    if px >= lo && px <= hi {
-                        fp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch.WHITE))
+            if use_live {
+                for mi in 0..fw.moving_plats.len() {
+                    let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
+                    if !mp.active || mp.is_bridge { continue }
+                    let x_l = mp.cur_pos.x - mp.half_ext.x
+                    let x_r = mp.cur_pos.x + mp.half_ext.x
+                    if x_r >= lo && x_l <= hi {
+                        let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
+                        let top_y = mp.cur_pos.y + mp.half_ext.y
+                        for k in 0..count {
+                            let px = x_l + (k.to_f32() + 0.5f32) * ((mp.half_ext.x * 2.0f32) / count.to_f32())
+                            fp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), fletch.WHITE))
+                        }
+                    }
+                }
+                for fi in 0..r.stage.float_platforms.len() {
+                    let fp = r.stage.float_platforms[fi]
+                    if fp.is_dynamic { continue }
+                    let fy = mango_core.wy(fp.y_px.to_f64()).to_f32()
+                    for k in 0..fp.tile_count {
+                        let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                        if px >= lo && px <= hi {
+                            fp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch.WHITE))
+                        }
+                    }
+                }
+                if fw.gates.len() > 0u64 {
+                    for gi in 0..fw.gates.len() {
+                        let g = fw.gates[gi]
+                        if g.open { continue }
+                        if g.pos.x >= lo - 2.0f32 && g.pos.x <= hi + 2.0f32 {
+                            let sx = std.f32.max(0.5f32, g.half_ext.x * 2.8f32)
+                            let sy = std.f32.max(0.5f32, g.half_ext.y * 2.8f32)
+                            fp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), fletch.WHITE))
+                        }
+                    }
+                }
+            } else {
+                for fi in 0..r.stage.float_platforms.len() {
+                    let fp = r.stage.float_platforms[fi]
+                    let fy = mango_core.wy(fp.y_px.to_f64()).to_f32()
+                    for k in 0..fp.tile_count {
+                        let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                        if px >= lo && px <= hi {
+                            fp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch.WHITE))
+                        }
                     }
                 }
             }
@@ -2480,11 +2533,39 @@ priv fn render_frame_core(
             let br_insts: Vec<fletch.Instance3D> = []
             for bi in 0..r.stage.bridges.len() {
                 let br = r.stage.bridges[bi]
-                let by = mango_core.wy(br.y_px.to_f64()).to_f32() - 0.06f32
-                for k in 0..br.brick_count {
-                    let px = mango_core.wx((br.x_px + k.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() + 8.0f32).to_f64()).to_f32()
-                    if px >= lo && px <= hi {
-                        br_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, by, FLOOR_Z_CENTER)), fletch.WHITE))
+                let x_l = mango_core.wx(br.x_px.to_f64()).to_f32()
+                let x_r = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32()).to_f64()).to_f32()
+                if x_r >= lo && x_l <= hi {
+                    let base_y = mango_core.wy(br.y_px.to_f64()).to_f32() - 0.06f32
+                    let br_cx = (x_l + x_r) * 0.5f32
+                    let mp_found = false
+                    let mp_active = true
+                    let mp_trig = false
+                    let mp_fall_y = 0.0f32
+                    if use_live {
+                        for mi in 0..fw.moving_plats.len() {
+                            let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
+                            if mp.is_bridge && std.f32.abs(mp.base_pos.x - br_cx) < 0.8f32 && std.f32.abs(mp.base_pos.y - base_y) < 0.8f32 {
+                                mp_found = true
+                                mp_active = mp.active
+                                mp_trig = mp.triggered
+                                mp_fall_y = mp.fall_y
+                                break
+                            }
+                        }
+                    }
+                    if !use_live || !mp_found || mp_active || mp_fall_y > -5.5f32 {
+                        for k in 0..br.brick_count {
+                            let px = mango_core.wx((br.x_px + k.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                            let sag = -0.06f32 * std.f32.sin((k.to_f32() / std.f32.max(1.0f32, br.brick_count.to_f32())) * 3.14159f32)
+                            let jitter_y = if mp_trig && mp_active { std.f32.sin(time_sec * 38.0f32 + k.to_f32() * 1.4f32) * 0.04f32 } else { 0.0f32 }
+                            let fall_off = if !mp_active { mp_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
+                            let rot_z = if !mp_active { mp_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if mp_trig { std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { 0.0f32 }
+                            let py = base_y + sag + jitter_y + fall_off
+                            let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
+                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.72f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
+                            br_insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
+                        }
                     }
                 }
             }
