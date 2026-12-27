@@ -21,9 +21,9 @@ Lock {
     LockedDep {
       name: "fletch"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.4"
-      commit: "c1615857cb235f86cd21f55d62fcc580ea926ea5"
-      hash: "blake3:45724c03f038c8b261871f4e680f7801930eec2962b69e91a9b71e23eaa04f1a"
+      version: "0.1.0-beta.5"
+      commit: "373097e47ee2451da82a6a521a7af1cc3daf5405"
+      hash: "blake3:e478246a6e3b28debe1bded192efe21ae855352d79b83567a0c218dd65729ef2"
       path: "pkg/fletch"
       deps: ["color", "flac", "image", "materials", "math", "noise", "shader"]
     }

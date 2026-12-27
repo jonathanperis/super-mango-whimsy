@@ -1,7 +1,128 @@
 namespace mango_studio
 
+priv fn empty_ui_raw_input() -> fletch.UiRawInput {
+    fletch.UiRawInput {
+        mouse: math.Vec2.ZERO,
+        wheel_y: 0.0f32,
+        mouse_down: false,
+        mouse_pressed: false,
+        mouse_released: false,
+        key_backspace: false,
+        key_enter: false,
+        key_escape: false,
+    }
+}
+
 test "M0 mango_studio StudioMode transitions" {
     assert StudioMode.Edit.is_editing()
     assert !StudioMode.Playtest.is_editing()
     assert !StudioMode.Share.is_editing()
+}
+
+test "M4 StudioDoc JSON, smw1z., ClearCheck, StageVisualData, and MangoFletchWorld round-trip" {
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "m4_test", "M4 Studio Sample")
+    assert doc.last_share_code.starts_with("smw1z.")
+    assert doc.clear_check_digest.len() == 16u64
+
+    let json_s = doc.to_json_string()
+    let jb: [u8] = json_s
+    let dec = mango_core.decode_smw1z_json(doc.last_share_code)?
+    assert dec.len() == jb.len()
+
+    let vis = doc.to_stage_visual()
+    assert vis.biome == .SunpetalMeadow
+    assert vis.screen_count == 4u32
+    assert vis.has_last_star
+
+    let fw = doc.to_fletch_world()
+    let rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32 }, 1.0f32 / 60.0f32)
+    assert rep.player_pos.x.is_finite()
+    assert rep.player_pos.y.is_finite()
+
+    let (_pacing, findings) = doc.analyze_pacing()
+    let err_cnt = 0u32
+    for i in 0..findings.len() {
+        if findings[i].is_error { err_cnt = err_cnt + 1u32 }
+    }
+    assert err_cnt == 0u32
+}
+
+test "M4 StudioUndoStack undo, redo, branch truncation, and 64-entry cap" {
+    let u = StudioUndoStack.new("v0")
+    assert !u.can_undo()
+    assert !u.can_redo()
+    u.push("v1")
+    u.push("v2")
+    assert u.can_undo()
+    assert u.undo() is .Some("v1")
+    assert u.can_redo()
+    assert u.redo() is .Some("v2")
+    assert u.undo() is .Some("v1")
+    u.push("v3")
+    assert !u.can_redo()
+    for i in 0..80u32 {
+        u.push("snap_${i}")
+    }
+    assert u.snapshots.len() <= 64u64
+}
+
+test "M4 ShareCard PNG encode produces valid PNG header with QR matrix" {
+    let doc = StudioDoc.new_template(.FrostbiteGlacier, "m4_card", "Glacier Test")
+    let png_bytes = render_share_card_png(doc, doc.last_share_code)?
+    assert png_bytes.len() > 200u64
+    assert png_bytes[0] == 137u8
+    assert png_bytes[1] == 80u8
+    assert png_bytes[2] == 78u8
+    assert png_bytes[3] == 71u8
+}
+
+test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resize churn" {
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let doc = StudioDoc.new_template(.StarlightWhimsy, "m4_ui", "Whimsy Edit")
+        let st = StudioAppState.new_with_doc(move doc)
+        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        let sizes: [(i32, i32); 5] = [
+            (1280, 720), (1280, 800), (1920, 620), (390, 844), (1280, 720),
+        ]
+        for i in 0..5u64 {
+            let vp = fletch.Rect { x: 0, y: 0, w: sizes[i].0, h: sizes[i].1 }
+            let inp = empty_ui_raw_input()
+            ui.begin_frame_raw(inp, [])
+            let r = draw_studio_frame(mut ui, vp, mut st)
+            ui.end_frame()
+            assert r.split_first.w > 0
+            assert r.split_second.w > 0
+        }
+
+        // Playtest mode frame
+        st.mode = .Playtest
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rp = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert rp.preview_rect.w > 0
+
+        // SharePack modal open + zero-mouse gamepad focus trap + nav_cancel close
+        st.modal = .SharePack
+        let nav_inp = empty_ui_raw_input()
+        nav_inp.nav_down = true
+        ui.begin_frame_raw(nav_inp, [])
+        let rs = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert rs.background_gated
+        assert fletch.ui_is_blocked_by_modal(ui) || st.modal == .SharePack
+
+        let cancel_inp = empty_ui_raw_input()
+        cancel_inp.nav_cancel = true
+        ui.begin_frame_raw(cancel_inp, [])
+        let _ = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert st.modal == .None
+
+        // Campaign HUD smoke test
+        let hud = CampaignHudState.new("Sunpetal Outskirts", .SunpetalMeadow, 1u32, 1u32)
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let hres = draw_campaign_hud(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut hud)
+        ui.end_frame()
+        assert !hres.switch_to_studio
+    }
 }

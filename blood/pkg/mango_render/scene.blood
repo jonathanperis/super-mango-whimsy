@@ -1640,8 +1640,8 @@ priv fn draw_opaque_scene_contents(
     fletch.end_mode_3d()
 }
 
-/// Renders one complete frame of the active stage (pre-pass skin/interaction -> shadows -> opaque HDR -> depth snapshot -> water -> post-FX).
-pub fn DioramaRenderer.render_frame(
+/// Renders one complete frame of the active stage into `dst` (with optional `CollisionWorld3D` debug wireframes drawn into the scene pass).
+priv fn render_frame_core(
     mut r: DioramaRenderer,
     mut bank: AssetBank,
     cam_x: f32,
@@ -1649,6 +1649,10 @@ pub fn DioramaRenderer.render_frame(
     mango_y_px: f64,
     time_sec: f32,
     wonder_mix: f32,
+    dst: fletch.RectF,
+    clear_bg: bool,
+    draw_debug: bool,
+    cw: view fletch.CollisionWorld3D,
 ) needs { fletch.Draw, fletch.Draw3D } {
     // Update all skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
     if bank.find_skinned_idx("mango") is .Some(mi) {
@@ -1693,10 +1697,10 @@ pub fn DioramaRenderer.render_frame(
     let fog_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.fog_color) } else { r.palette.fog_color }
     let fog = fletch.Fog3D.linear(fog_col, 24.0f32, 68.0f32)
     let clear_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.bg_clear) } else { r.palette.bg_clear }
-    let dst = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
+    let full_dst = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
 
     // Begin/clear default framebuffer ONCE before any offscreen pass so Step 8 never stalls mid-frame
-    if use_hdr {
+    if use_hdr && clear_bg {
         fletch.clear_background(fletch.BLACK)
     }
 
@@ -1744,7 +1748,11 @@ pub fn DioramaRenderer.render_frame(
     let casc_tex = bank.find_texture("waterfall_cascade")
 
     if !use_hdr {
-        fletch.clear_background(clear_col)
+        if !clear_bg {
+            fletch.begin_scissor_mode(dst.x.to_i32(), dst.y.to_i32(), std.num.max(1, dst.w.to_i32()), std.num.max(1, dst.h.to_i32()))
+        } else {
+            fletch.clear_background(clear_col)
+        }
         draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, mango_x_px, mango_y_px, time_sec)
         fletch.begin_mode_3d(cam)
         fletch.begin_render_state_3d(fletch.RenderState3D.translucent())
@@ -1758,7 +1766,15 @@ pub fn DioramaRenderer.render_frame(
         fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
         if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
         fletch.end_render_state_3d()
+        if draw_debug {
+            cw.debug_draw(
+                fletch.Rgba.new(96u8, 240u8, 128u8, 200u8),
+                fletch.Rgba.new(255u8, 212u8, 64u8, 200u8),
+                fletch.Rgba.new(64u8, 204u8, 255u8, 200u8),
+            )
+        }
         fletch.end_mode_3d()
+        if !clear_bg { fletch.end_scissor_mode() }
         r.frame_count = r.frame_count + 1u64
         return
     }
@@ -1792,6 +1808,13 @@ pub fn DioramaRenderer.render_frame(
     fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
     if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
     fletch.end_render_state_3d()
+    if draw_debug {
+        cw.debug_draw(
+            fletch.Rgba.new(96u8, 240u8, 128u8, 200u8),
+            fletch.Rgba.new(255u8, 212u8, 64u8, 200u8),
+            fletch.Rgba.new(64u8, 204u8, 255u8, 200u8),
+        )
+    }
     fletch.end_mode_3d()
     fletch.end_texture_mode()
 
@@ -1808,7 +1831,7 @@ pub fn DioramaRenderer.render_frame(
             fletch.PostFxPass.ssao_contact(7.0f32, 0.0028f32, 0.44f32, 0.30f32),
             post_tex,
             fletch.render_texture_depth(r.rt_scene),
-            dst,
+            full_dst,
             time_sec,
         )
         fletch.end_texture_mode()
@@ -1832,7 +1855,7 @@ pub fn DioramaRenderer.render_frame(
             fletch.PostFxPass.volumetric_mist(mist_density, 0.85f32, 0.14f32, 2.2f32, fog_col),
             post_tex,
             fletch.render_texture_depth(r.rt_scene),
-            dst,
+            full_dst,
             time_sec,
         )
         fletch.end_texture_mode()
@@ -1846,8 +1869,8 @@ pub fn DioramaRenderer.render_frame(
         let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
-        fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, dst, time_sec)
-        r.bloom.composite(dst, 0.10f32, 1.0f32)
+        fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
+        r.bloom.composite(full_dst, 0.10f32, 1.0f32)
         fletch.end_texture_mode()
         post_tex = fletch.render_texture_color(next_rt)
         cur_is_a = !cur_is_a
@@ -1863,7 +1886,7 @@ pub fn DioramaRenderer.render_frame(
             r.shaders.god_rays_2d,
             post_tex,
             fletch.render_texture_depth(r.rt_scene),
-            dst,
+            full_dst,
             time_sec,
             0.0f32,
         )
@@ -1881,7 +1904,7 @@ pub fn DioramaRenderer.render_frame(
             fletch.PostFxPass.tilt_shift_dof(0.92f32, 0.14f32, 3.6f32, 0.30f32),
             post_tex,
             fletch.render_texture_depth(r.rt_scene),
-            dst,
+            full_dst,
             time_sec,
         )
         fletch.end_texture_mode()
@@ -1897,7 +1920,7 @@ pub fn DioramaRenderer.render_frame(
         fletch.draw_postfx(
             fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 1.0f32, 1.18f32),
             post_tex,
-            dst,
+            full_dst,
             time_sec,
         )
         fletch.end_texture_mode()
@@ -1914,20 +1937,87 @@ pub fn DioramaRenderer.render_frame(
         fletch.draw_postfx(
             fletch.PostFxPass.vignette_grade(1.0f32, 1.04f32, 1.03f32, vig, fletch.WHITE),
             post_tex,
-            dst,
+            full_dst,
             time_sec,
         )
         fletch.end_texture_mode()
         post_tex = fletch.render_texture_color(next_rt)
     }
 
-    // 8. Final CAS micro-contrast sharpen to default framebuffer (already cleared at top of render_frame)
+    // 8. Final CAS micro-contrast sharpen directly into `dst` (full screen or Studio preview rect)
     if r.config.enable_cas {
         fletch.draw_postfx(fletch.PostFxPass.cas_sharpen(0.22f32), post_tex, dst, time_sec)
     } else {
         fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, dst, time_sec)
     }
     r.frame_count = r.frame_count + 1u64
+}
+
+/// Renders one complete frame of the active stage into `dst` (Studio split-pane or full-screen).
+pub fn DioramaRenderer.render_frame_to_rect(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam_x: f32,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+    wonder_mix: f32,
+    dst: fletch.RectF,
+    clear_bg: bool,
+) needs { fletch.Draw, fletch.Draw3D } {
+    let empty_cw = fletch.CollisionWorld3D.new(0u64)
+    render_frame_core(mut r, mut bank, cam_x, mango_x_px, mango_y_px, time_sec, wonder_mix, dst, clear_bg, false, empty_cw)
+}
+
+/// Renders one complete frame into `dst` with optional aligned `CollisionWorld3D` debug wireframes inside the scene pass.
+pub fn DioramaRenderer.render_frame_to_rect_debug(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam_x: f32,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+    wonder_mix: f32,
+    dst: fletch.RectF,
+    clear_bg: bool,
+    draw_debug: bool,
+    cw: view fletch.CollisionWorld3D,
+) needs { fletch.Draw, fletch.Draw3D } {
+    render_frame_core(mut r, mut bank, cam_x, mango_x_px, mango_y_px, time_sec, wonder_mix, dst, clear_bg, draw_debug, cw)
+}
+
+/// Renders one complete full-viewport frame of the active stage.
+pub fn DioramaRenderer.render_frame(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam_x: f32,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+    wonder_mix: f32,
+) needs { fletch.Draw, fletch.Draw3D } {
+    let full = fletch.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
+    r.render_frame_to_rect(mut bank, cam_x, mango_x_px, mango_y_px, time_sec, wonder_mix, full, true)
+}
+
+/// Rebuilds terrain, biome kit, palette, shaders, and local lights in-place without reallocating HDR targets.
+pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVisualData) needs { fletch.Draw, fletch.Draw3D } {
+    r.terrain.unload()
+    r.kit.unload()
+    let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
+    r.shaders.apply_biome_palette(palette)
+    let terrain = build_stage_terrain_gpu(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette)
+    let kit = build_biome_kit_gpu(stage)
+    let light_mgr = mango_core.LocalLightManager.new()
+    populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
+    r.interaction.set_biome(mango_core.biome_id_to_str(stage.biome))
+    r.palette = palette
+    r.terrain = terrain
+    r.kit = kit
+    r.light_mgr = light_mgr
+    r.stage = move stage
+    r.last_interaction_x = -9999.0
+    r.frame_count = 0u64
 }
 
 /// Draws `CollisionWorld3D.debug_draw` wireframe bounds for solid/sensor/water volumes (Studio & dev QA overlay).
