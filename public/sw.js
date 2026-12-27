@@ -232,6 +232,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Unhashed Wasm binaries and campaign manifests: network-first with cache fallback
+  // so deploys never pair a stale cached .wasm.gz with a newer hashed JS shell.
+  if (/\.wasm(?:\.gz)?$/i.test(url.pathname) || /\/data\/[^/]+\.json(?:\.gz)?$/i.test(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        fetch(req)
+          .then((res) => {
+            if (res && res.ok && res.type === 'basic') {
+              cache.put(req, res.clone()).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cache.match(req).then((cached) => cached || offlineResponse())),
+      ),
+    );
+    return;
+  }
+
   const isAsset = CACHEABLE_EXT.test(url.pathname) || url.pathname.includes('/audio/');
   if (!isAsset) return;
 

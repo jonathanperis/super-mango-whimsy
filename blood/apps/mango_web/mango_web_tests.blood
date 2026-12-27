@@ -55,16 +55,16 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
         l2_pos_kind: [0.0f32; 4], l2_dir_range: [0.0f32; 4], l2_color_int: [0.0f32; 4], l2_cone: [0.0f32; 4],
         l3_pos_kind: [0.0f32; 4], l3_dir_range: [0.0f32; 4], l3_color_int: [0.0f32; 4], l3_cone: [0.0f32; 4],
     })
-    let v2: Vec<fletch_web.WebVertex2D> = Vec.filled(8192u64, fletch_web.WebVertex2D { px: 0.0f32, py: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
-    let i2: Vec<u32> = Vec.filled(24576u64, 0u32)
-    let d2: Vec<fletch_web.WebDraw2DItem> = Vec.filled(128u64, fletch_web.WebDraw2DItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32 })
+    let v2: Vec<fletch_web.WebVertex2D> = Vec.filled(49152u64, fletch_web.WebVertex2D { px: 0.0f32, py: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let i2: Vec<u32> = Vec.filled(147456u64, 0u32)
+    let d2: Vec<fletch_web.WebDraw2DItem> = Vec.filled(1024u64, fletch_web.WebDraw2DItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32 })
     let td: Vec<fletch_web.WebTexUpload> = Vec.filled(64u64, fletch_web.WebTexUpload { slot: 0u32, width: 0u32, height: 0u32, byte_offset: 0u32 })
     let tp: Vec<u8> = Vec.filled(1048576u64, 0u8)
     let hdr = zero_hdr()
     let sd3: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(512u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
     let d3x: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(1024u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
     let inst: Vec<fletch_web.WebInstance3D> = Vec.filled(2048u64, fletch_web.WebInstance3D { model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], tint: [0.0f32; 4] })
-    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(512u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
+    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(1024u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
     let rtd: Vec<fletch_web.WebRtDesc> = Vec.filled(16u64, fletch_web.WebRtDesc { rt_slot: 0u32, tex_slot: 0u32, width: 0u32, height: 0u32, clear_rgba: 0u32, samples: 0u32, pad0: 0u32, pad1: 0u32 })
     let pfx: Vec<fletch_web.WebPostFxCmd> = Vec.filled(24u64, fletch_web.WebPostFxCmd { kind: 0u32, src_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, p0: 0.0f32, p1: 0.0f32, p2: 0.0f32, p3: 0.0f32, tint_r: 0.0f32, tint_g: 0.0f32, tint_b: 0.0f32, time_sec: 0.0f32 })
     let env = zero_env()
@@ -122,6 +122,41 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     assert(status[14] == 0u32)
     assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
     assert(mcnt[1] == 0u32 && mcnt[2] == 0u32)
+
+    // Resize twice (1916x925 -> 1920x1010) and confirm retained GPU meshes re-export and post RTs recycle safely
+    assert(mango_web_resize(h, 1916u32, 925u32) == 1u32)
+    let ok_rs1 = mango_web_step_and_render(
+        h, pkt, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    )
+    assert(ok_rs1 == 1u32)
+    assert(ehdr.rt_count > 0u32 && ehdr.rt_count <= 16u32)
+    assert(status[14] == 1u32)
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32 && mcnt[2] > 0u32)
+
+    assert(mango_web_resize(h, 1920u32, 1010u32) == 1u32)
+    let ok_rs2 = mango_web_step_and_render(
+        h, pkt, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    )
+    assert(ok_rs2 == 1u32)
+    assert(ehdr.rt_count > 0u32 && ehdr.rt_count <= 16u32)
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32 && mcnt[2] > 0u32)
+
+    // Same-size cache invalidation (used on WebGPU -> WebGL2 backend fallback) re-exports retained meshes & textures
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[1] == 0u32 && mcnt[2] == 0u32)
+    assert(mango_web_invalidate_gpu_caches(h) == 1u32)
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32 && mcnt[2] > 0u32)
 
     // Switch to World 2 (CanopyGlade) by "2-1" alias and toggle Studio mode
     let w2_b: [u8] = "2-1"

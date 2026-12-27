@@ -460,6 +460,25 @@ pub fn mango_web_destroy(handle: u64) -> u32 {
     if std.hot.try_box_drop<MangoWebSession>(handle) { 1u32 } else { 0u32 }
 }
 
+priv fn invalidate_web_gpu_caches(mut sess: MangoWebSession) {
+    if std.hot.try_box_take<fletch_web.WebGpuRecorder>(sess.rec) is .Some(r) {
+        for i in 0..r.mesh_uploaded_gen.len() {
+            r.mesh_uploaded_gen[i] = 0u32
+        }
+        let _ = std.hot.try_box_put(sess.rec, move r)
+    }
+    sess.comp_tex_dirty = true
+}
+
+@export("mango_web_invalidate_gpu_caches")
+pub fn mango_web_invalidate_gpu_caches(handle: u64) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    invalidate_web_gpu_caches(mut sess)
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
 @export("mango_web_resize")
 pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
     if handle == 0u64 || w == 0u32 || h == 0u32 { return 0u32 }
@@ -477,8 +496,10 @@ pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
         provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
             let vis = sess.st.doc.to_stage_visual()
             sess.renderer.unload()
+            fletch_web.FrameControl.reset_frame()
             sess.renderer = mango_render.DioramaRenderer.create(web_gpu_pipeline_config(cw, ch), move vis)
         }
+        invalidate_web_gpu_caches(mut sess)
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
