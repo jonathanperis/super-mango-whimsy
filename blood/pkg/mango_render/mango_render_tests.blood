@@ -369,3 +369,34 @@ test "M7C 7-world visual parity palette and lighting bounds" {
     let glacier = palette_for_biome(.FrostbiteGlacier)
     assert glacier.sky_zenith.b < glacier.sky_horizon.b
 }
+
+test "PR29 CameraRig3D.step_full vertical lead, kinetic pull-back, Victory orbit, and morph smoothing" {
+    let rig = CameraRig3D.default_stage()
+    let dt = 1.0f32 / 60.0f32
+    rig.snap_to_player(8.0f32, 40.0f32)
+    let base_z = rig.offset_z
+    let _ = rig.step_full(dt, 0.5f32, 10.0f32, 4.2f32, 260.0f32, -260.0f32, false, false, 40.0f32, 36.0f32, 2.0f32, true, true, false, 0.0f32, false)
+    for _ in 0..30u32 {
+        let _ = rig.step_full(dt, 1.0f32, 12.0f32, 4.2f32, 260.0f32, -260.0f32, false, false, 40.0f32, 36.0f32, 2.0f32, true, true, false, 0.0f32, false)
+    }
+    assert rig.target_y > BASE_TARGET_Y + 0.25f32
+    assert rig.offset_z > base_z + 0.3f32
+
+    // Impulses affect dip/FOV/punch
+    rig.add_impulse(-1.2f32, 0.4f32, 0.9f32, 0.2f32, false)
+    assert rig.fov_punch > 0.5f32 && rig.punch_z > 0.3f32 && rig.shake_amp >= 0.2f32
+
+    // Victory close-up orbit zooms in toward 9.4m
+    let cam_v = rig.step_full(dt, 2.0f32, 36.0f32, 2.0f32, 0.0f32, 0.0f32, true, false, 40.0f32, 36.0f32, 2.0f32, true, false, true, 0.8f32, false)
+    for _ in 0..60u32 {
+        cam_v = rig.step_full(dt, 2.5f32, 36.0f32, 2.0f32, 0.0f32, 0.0f32, true, false, 40.0f32, 36.0f32, 2.0f32, true, false, true, 1.2f32, false)
+    }
+    assert rig.offset_z < 10.6f32 && std.f32.abs(cam_v.target.x - 36.0f32) < 1.5f32
+
+    // Morph smoothing advances smoothly at min(1, dt * 14)
+    let cur: [f32; 7] = [0.0f32; 7]
+    let goal: [f32; 7] = [1.0f32, 0.5f32, 0.8f32, 0.0f32, 0.6f32, 0.4f32, 0.9f32]
+    let nxt = step_morph_weights_7(cur, goal, 1.0f32 / 60.0f32)
+    assert nxt[0] > 0.20f32 && nxt[0] < 0.26f32
+    assert std.f32.abs(nxt[2] - goal[2] * (14.0f32 / 60.0f32)) < 0.005f32
+}

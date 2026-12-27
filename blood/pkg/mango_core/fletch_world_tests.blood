@@ -544,3 +544,85 @@ test "PR22 Whimsy Flower/Seed separation, Wonder Bud bonus score isolation, and 
     }
     assert !w.moving_plats[0].active && w.moving_plats[0].fall_y < -0.2f32
 }
+
+test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fall vs double-tap GP + AoE, bounce hold-jump, Water Skim, Teeter" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Roll & Roll-Jump
+    let w = MangoFletchWorld.new_empty(4u32)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    let r_roll = w.step(MangoFletchInput { wish_x: 1.0f32, duck_held: true, sprint: true }, dt)
+    assert r_roll.is_rolling && r_roll.player_vel.x > 5.0f32
+    let r_rj = w.step(MangoFletchInput { wish_x: 1.0f32, jump_pressed: true, jump_held: true }, dt)
+    assert r_rj.is_roll_jumping && r_rj.jumped && r_rj.player_vel.y > 7.4f32 && r_rj.player_vel.x > 7.0f32
+
+    // 2. Crouch & Backflip
+    let w2 = MangoFletchWorld.new_empty(4u32)
+    w2.char_state = fletch.CharacterState3D.at(math.Vec3.new(3.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w2.step(MangoFletchInput {}, dt)
+    let r_cr = w2.step(MangoFletchInput { duck_held: true }, dt)
+    assert r_cr.is_crouching
+    let r_bf = w2.step(MangoFletchInput { duck_held: true, jump_pressed: true, jump_held: true }, dt)
+    assert r_bf.is_backflipping && r_bf.jumped && r_bf.player_vel.y > 8.0f32 && r_bf.player_vel.x < -1.0f32
+
+    // 3. Skid & Side-Flip
+    let w3 = MangoFletchWorld.new_empty(4u32)
+    w3.char_state = fletch.CharacterState3D.at(math.Vec3.new(4.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w3.step(MangoFletchInput {}, dt)
+    w3.move_vx = 5.5f32
+    let r_sk = w3.step(MangoFletchInput { wish_x: -1.0f32 }, dt)
+    assert r_sk.is_skidding
+    let r_sf = w3.step(MangoFletchInput { wish_x: -1.0f32, jump_pressed: true, jump_held: true }, dt)
+    assert r_sf.is_side_flipping && r_sf.jumped && r_sf.player_vel.y > 7.8f32
+
+    // 4. Single-hold Down in air = Fast-Fall (NOT Ground-Pound); double-tap Down = Ground-Pound + AoE shockwave
+    let w4 = MangoFletchWorld.new_empty(4u32)
+    let ebid = w4.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(6.1f32, floor_y + 0.28f32, 0.08f32), mass: 1.0f32 })
+    let ecid = w4.cw.spawn_from_body3d(w4.pw, ebid, fletch.CollisionFilter.npc(), w4.surface_ids[0])
+    w4.enemies.push(FwEnemy { collider: ecid, body: ebid, x0: 6.1f32, x1: 6.1f32, y: floor_y + 0.28f32, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: floor_y + 0.28f32, phase: 0.0f32 })
+    spawn_sensor_box(mut w4, 3.9f32, floor_y + 0.25f32, 0.08f32, 0.34f32, 0.42f32, 0.5f32, FW_SENSOR_WONDER_BUD, 0.0f32)
+    w4.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 2.2f32, 0.08f32))
+    w4.char_state.grounded = false
+    let r_ff = w4.step(MangoFletchInput { duck_held: true }, dt)
+    assert r_ff.is_fast_falling && !r_ff.ground_pounding
+    let _ = w4.step(MangoFletchInput { duck_held: false }, dt)
+    let r_gp = w4.step(MangoFletchInput { duck_held: true }, dt)
+    assert r_gp.ground_pounding
+    let saw_land = false
+    for _ in 0..25u32 {
+        let rr = w4.step(MangoFletchInput {}, dt)
+        if rr.ground_pound_landed { saw_land = true }
+    }
+    assert saw_land && !w4.enemies[0].alive && w4.wonder_buds_bloomed == 1u32
+
+    // 5. Bouncepad hold-jump boost (1.18x)
+    let w5 = MangoFletchWorld.new_empty(4u32)
+    spawn_sensor_box(mut w5, 3.0f32, floor_y + 0.25f32, 0.08f32, 0.6f32, 0.4f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, 9.6f32)
+    w5.char_state = fletch.CharacterState3D.at(math.Vec3.new(3.0f32, floor_y + 0.25f32, 0.08f32))
+    let r_bp = w5.step(MangoFletchInput { jump_held: true }, dt)
+    assert r_bp.bounced && r_bp.player_vel.y > 11.0f32
+
+    // 6. Water skim window
+    let w6 = MangoFletchWorld.new_empty(4u32)
+    let _ = w6.cw.spawn(
+        fletch.Collider3DDef.water_box(math.Vec3.new(5.0f32, floor_y + 0.4f32, 0.08f32), math.Vec3.new(2.0f32, 1.0f32, 1.0f32))
+            .with_surface(w6.water_surface_id),
+    )
+    w6.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.4f32, 0.08f32))
+    w6.char_state.grounded = false
+    w6.char_state.vel = math.Vec3.new(4.5f32, -3.5f32, 0.0f32)
+    w6.move_vx = 4.5f32
+    let r_in = w6.step(MangoFletchInput { wish_x: 1.0f32 }, dt)
+    assert r_in.in_water && w6.water_skim_timer > 0.0f32
+    let r_skm = w6.step(MangoFletchInput { wish_x: 1.0f32, jump_pressed: true, jump_held: true }, dt)
+    assert r_skm.water_skimmed && r_skm.player_vel.y > 7.4f32
+
+    // 7. Cliff-edge teeter rays
+    let w7 = MangoFletchWorld.new_empty(4u32)
+    let _ = spawn_static_box(mut w7, 10.0f32, floor_y + 1.0f32, 0.08f32, 1.0f32, 1.0f32, 1.0f32, w7.surface_ids[0])
+    w7.char_state = fletch.CharacterState3D.at(math.Vec3.new(10.95f32, floor_y + 2.02f32, 0.08f32))
+    let r_tt = w7.step(MangoFletchInput {}, dt)
+    assert r_tt.grounded && r_tt.is_teetering && r_tt.teeter_dir == 1i8
+}

@@ -216,7 +216,7 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
     let jump_pressed = fletch.is_key_pressed(.Space)
     let jump_held = fletch.is_key_down(.Space)
     let sprint = fletch.is_key_down(.LeftShift) || fletch.is_key_down(.RightShift)
-    let gp_pressed = fletch.is_key_pressed(.S) || fletch.is_key_pressed(.Down)
+    let gp_pressed = false
     let duck_held = fletch.is_key_down(.S) || fletch.is_key_down(.Down)
     let pause_pressed = fletch.is_key_pressed(.Escape)
     if gp {
@@ -276,7 +276,8 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
 }
 
 priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) {
-    let _ = bank.select_skinned_clip("mango", "Idle")
+    let _ = bank.crossfade_skinned_clip("mango", "Idle", 0.0f32, true, 1.0f32)
+    bank.set_skinned_morphs_7("mango", [0.0f32, 0.0f32, 0.35f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32])
     (true, 1.0f32, 1.0f32, "Idle")
 }
 
@@ -659,6 +660,7 @@ pub fn run_interactive(
     let mango_facing_right = true
     let mango_sx = 1.0f32
     let mango_sy = 1.0f32
+    let pose_driver = mango_render.MangoPoseDriver.new()
     let active_clip = "Idle"
 
     while !fletch.window_should_close() {
@@ -713,6 +715,7 @@ pub fn run_interactive(
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
                             audio.unload()
                             audio = load_audio_for_biome(st.doc.biome)
@@ -738,6 +741,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -749,6 +753,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 st.playtest_time_sec = 0.0f32
                 st.playtest_coins = 0u32
                 st.playtest_wonder_coins = 0u32
@@ -796,6 +801,7 @@ pub fn run_interactive(
                             afb = mango_render.AudioFeedbackTracker.new()
                             let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                             mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                            pose_driver.reset()
                             if st.doc.biome != active_audio_biome {
                                 audio.unload()
                                 audio = load_audio_for_biome(st.doc.biome)
@@ -816,6 +822,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -832,6 +839,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)
@@ -859,22 +867,22 @@ pub fn run_interactive(
                     let (p_inp, _) = read_live_gameplay_input()
                     let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
                     p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                    let was_grounded = st.playtest_grounded
                     let rep = fw.step(p_inp, dt)
                     audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
-                    if p_inp.wish_x > 0.1f32 { mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { mango_facing_right = false }
-                    if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
-                    else if rep.ground_pound_landed { mango_sx = 1.32f32; mango_sy = 0.68f32 }
-                    else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
-                    let desired_clip = if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
-                    if desired_clip != active_clip {
-                        if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
-                    }
+                    mango_facing_right = rep.facing_dir >= 0i8
+                    pose_driver.on_step(rep, t_sec, dt)
+                    mango_sx = pose_driver.sx; mango_sy = pose_driver.sy
+                    mango_render.update_mango_animation_and_morphs(mut bank, rep, p_inp.sprint, t_sec)
+                    if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, false) }
+                    else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, false) }
+                    else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, false) }
+                    else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, false) }
                     if rep.game_over {
                         fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        pose_driver.reset()
                         st.playtest_time_sec = 0.0f32
                         st.playtest_coins = 0u32
                         st.playtest_wonder_coins = 0u32
@@ -904,12 +912,14 @@ pub fn run_interactive(
                         }
                         st.playtest_goal_reached = rep.goal_reached
                     }
-                    cam_rig.add_shake(rep.shake_impulse)
+                    if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, false) }
                 }
-                mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
-                mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
-                cam_rig.step(dt, if st.mode == .Playtest { st.playtest_player_x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }, fw.char_state.vel.x * 48.0f32, fw.world_w3d)
-                renderer.shake_amp = cam_rig.shake_amp
+                let focus_x = if st.mode == .Playtest { st.playtest_player_x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }
+                let focus_y = if st.mode == .Playtest { st.playtest_player_y } else { mango_core.wy(st.doc.player_start_y.to_f64()).to_f32() }
+                let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
+                let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
+                let live_cam = cam_rig.step_full(dt, t_sec, focus_x, focus_y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
+                renderer.shake_amp = 0.0f32
                 if st.modal == .None && sr.preview_rect.w > 64 {
                     let pr_h = std.num.max(64, sr.preview_rect.h - 36).to_f32()
                     let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
@@ -918,9 +928,9 @@ pub fn run_interactive(
                     let draw_mx_px = if st.mode == .Playtest { mango_core.px_from_wx(st.playtest_player_x.to_f64()) } else { st.doc.player_start_x.to_f64() }
                     let draw_my_px = if st.mode == .Playtest { mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0 } else { (st.doc.player_start_y - 32.0f32).to_f64() }
                     if st.mode == .Playtest {
-                        let mpose = mango_render.MangoVisualPose { x_px: draw_mx_px, y_px: draw_my_px, facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
+                        let mpose = pose_driver.to_pose(draw_mx_px, draw_my_px, mango_facing_right)
                         let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
-                        renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
+                        renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
                     } else {
                         let edit_cam = std.f32.max(4.35f32, mango_core.wx((st.pan_x_px + st.doc.player_start_x).to_f64()).to_f32() + 2.35f32)
                         renderer.render_frame_to_rect_debug(mut bank, edit_cam, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, false, fw.cw)
@@ -935,7 +945,6 @@ pub fn run_interactive(
             if hit_stop_timer > 0.0f32 {
                 hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - dt)
             } else if !hud.paused && !hud.victory && !hud.game_over && !hud.stage_picker_open {
-                let was_grounded = fw.char_state.grounded
                 let prev_coins = fw.coins_collected
                 let prev_wc = fw.wonder_coins_collected
                 let prev_stomps = fw.stomps
@@ -945,20 +954,20 @@ pub fn run_interactive(
                 p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                 let rep = fw.step(p_inp, dt)
                 audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
-                if p_inp.wish_x > 0.1f32 { mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { mango_facing_right = false }
-                if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
-                else if rep.ground_pound_landed { mango_sx = 1.32f32; mango_sy = 0.68f32 }
-                else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
-                let desired_clip = if rep.goal_reached { "Win" } else if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
-                if desired_clip != active_clip {
-                    if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
-                }
+                mango_facing_right = rep.facing_dir >= 0i8
+                pose_driver.on_step(rep, t_sec, dt)
+                mango_sx = pose_driver.sx; mango_sy = pose_driver.sy
+                mango_render.update_mango_animation_and_morphs(mut bank, rep, p_inp.sprint, t_sec)
+                if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, false) }
+                else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, false) }
+                else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, false) }
+                else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, false) }
                 if rep.coins_collected > prev_coins { tracker.record_coin_collected(rep.coins_collected - prev_coins) }
                 if rep.wonder_coins_collected > prev_wc { tracker.record_wonder_coin_collected() }
                 if rep.stomps > prev_stomps { sync_steam_achievements(tracker.record_enemy_stomped()) }
                 if rep.keys_collected > prev_keys { sync_steam_achievements(tracker.record_key_collected()) }
                 if rep.p_switches_triggered > prev_ps { sync_steam_achievements(tracker.record_p_switch_activated()) }
-                if rep.shake_impulse > 0.0f32 { cam_rig.add_shake(rep.shake_impulse) }
+                if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, false) }
                 if rep.hit_stop_sec > hit_stop_timer { hit_stop_timer = rep.hit_stop_sec }
                 if rep.goal_blocked_reason.len() > 0u64 {
                     hud.toast_text = rep.goal_blocked_reason
@@ -1027,22 +1036,24 @@ pub fn run_interactive(
                     }
                     hud.victory = true
                 }
+            } else if hud.victory && !hud.paused {
+                pose_driver.step_victory(dt)
+                mango_sx = pose_driver.sx; mango_sy = pose_driver.sy
+                bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
             }
-            mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
-            mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
             let ppos = fw.char_state.pos
-            cam_rig.step(dt, ppos.x, fw.char_state.vel.x * 48.0f32, fw.world_w3d)
-            renderer.shake_amp = cam_rig.shake_amp
-            let mpose = mango_render.MangoVisualPose {
-                x_px: mango_core.px_from_wx(ppos.x.to_f64()),
-                y_px: mango_core.py_from_wy(ppos.y.to_f64()) - 32.0,
-                facing_right: mango_facing_right,
-                scale_x: mango_sx,
-                scale_y: mango_sy,
-            }
+            let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
+            let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
+            let live_cam = cam_rig.step_full(dt, t_sec, ppos.x, ppos.y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
+            renderer.shake_amp = 0.0f32
+            let mpose = pose_driver.to_pose(
+                mango_core.px_from_wx(ppos.x.to_f64()),
+                mango_core.py_from_wy(ppos.y.to_f64()) - 32.0,
+                mango_facing_right,
+            )
             let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
             let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
-            renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
+            renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
                 pack_runner.stop()
@@ -1055,6 +1066,7 @@ pub fn run_interactive(
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
                             audio.unload()
                             audio = load_audio_for_biome(st.doc.biome)
@@ -1097,6 +1109,7 @@ pub fn run_interactive(
                     afb = mango_render.AudioFeedbackTracker.new()
                     let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                     mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                    pose_driver.reset()
                     if st.doc.biome != active_audio_biome {
                         audio.unload()
                         audio = load_audio_for_biome(st.doc.biome)
@@ -1135,6 +1148,7 @@ pub fn run_interactive(
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
                             audio.unload()
                             audio = load_audio_for_biome(st.doc.biome)
@@ -1202,6 +1216,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 hud.hearts = fw.hearts
                 hud.max_hearts = fw.max_hearts
                 hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
@@ -1223,6 +1238,7 @@ pub fn run_interactive(
                                 afb = mango_render.AudioFeedbackTracker.new()
                                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                                pose_driver.reset()
                                 if st.doc.biome != active_audio_biome {
                                     audio.unload()
                                     audio = load_audio_for_biome(st.doc.biome)
@@ -1247,6 +1263,7 @@ pub fn run_interactive(
                                 afb = mango_render.AudioFeedbackTracker.new()
                                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                                pose_driver.reset()
                                 if st.doc.biome != active_audio_biome {
                                     audio.unload()
                                     audio = load_audio_for_biome(st.doc.biome)
@@ -1279,6 +1296,7 @@ pub fn run_interactive(
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
                     audio.unload()
                     audio = load_audio_for_biome(st.doc.biome)

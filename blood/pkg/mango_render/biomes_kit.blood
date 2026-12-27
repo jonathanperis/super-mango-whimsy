@@ -1871,11 +1871,22 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 let ax = stage.axe_traps[ai]
                 bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, fletch.Rgba.rgb(66u8, 56u8, 64u8), fletch.Rgba.rgb(112u8, 72u8, 58u8), fletch.Rgba.rgb(255u8, 152u8, 42u8))
             }
-            // Forged iron anchor chains draped across the caldera cavern + glowing volcanic lava vent chimneys
+            // Forged iron anchor chains draped between masonry piers + iron wall-ring bosses + glowing volcanic lava vent chimneys
             let chain_c = fletch.Rgba.rgb(74u8, 64u8, 76u8)
+            let pier_b = fletch.Rgba.rgb(48u8, 42u8, 52u8)
+            let pier_t = fletch.Rgba.rgb(88u8, 78u8, 92u8)
             let ch_x: f32 = 1.0f32
             while ch_x < world_w3d + 2.0f32 {
-                bk_chain(mut op, ch_x, 3.15f32, ch_x + 6.8f32, 3.05f32, -2.8f32, 0.68f32, 20u32, chain_c)
+                let ch_end = ch_x + 6.8f32
+                // Anchor pier & iron wall-ring boss at left end
+                bk_taper_cyl(mut op, math.Vec3.new(ch_x, floor_top - 1.6f32, -2.86f32), 0.36f32, 0.28f32, 5.15f32, 8u32, pier_b, pier_t)
+                bk_box(mut op, math.Vec3.new(ch_x, 3.60f32, -2.86f32), math.Vec3.new(0.36f32, 0.16f32, 0.36f32), pier_t)
+                bk_arch_ring(mut op, math.Vec3.new(ch_x, 3.15f32, -2.76f32), 0.11f32, 0.19f32, 0.08f32, 12u32, 0.0f32, 6.2831853f32, chain_c)
+                // Anchor pier & iron wall-ring boss at right end
+                bk_taper_cyl(mut op, math.Vec3.new(ch_end, floor_top - 1.6f32, -2.86f32), 0.36f32, 0.28f32, 5.05f32, 8u32, pier_b, pier_t)
+                bk_box(mut op, math.Vec3.new(ch_end, 3.50f32, -2.86f32), math.Vec3.new(0.36f32, 0.16f32, 0.36f32), pier_t)
+                bk_arch_ring(mut op, math.Vec3.new(ch_end, 3.05f32, -2.76f32), 0.11f32, 0.19f32, 0.08f32, 12u32, 0.0f32, 6.2831853f32, chain_c)
+                bk_chain(mut op, ch_x, 3.15f32, ch_end, 3.05f32, -2.8f32, 0.68f32, 20u32, chain_c)
                 ch_x = ch_x + 7.4f32
             }
             let placed_v3: Vec<f32> = []
@@ -1982,10 +1993,18 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 bk_box(mut op, math.Vec3.new(wx_mid, 2.65f32, -5.56f32), math.Vec3.new(0.08f32, 1.85f32, 0.12f32), mullion_c)
                 bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -5.56f32), math.Vec3.new(0.96f32, 0.08f32, 0.12f32), mullion_c)
                 bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -5.56f32), math.Vec3.new(0.92f32, 0.08f32, 0.12f32), mullion_c)
-                // Gothic rose-window stone tracery medallion + warm amber side lancet glow strips
+                // Gothic rose-window stone tracery medallion + framed warm amber side lancet windows (mullions + caps)
                 bk_arch_ring(mut op, math.Vec3.new(wx_mid, 3.68f32, -5.54f32), 0.34f32, 0.44f32, 0.12f32, 16u32, 0.0f32, 6.2831853f32, pier_c)
-                bk_box(mut em_warm, math.Vec3.new(wx_mid - 1.56f32, 2.30f32, -5.58f32), math.Vec3.new(0.14f32, 0.92f32, 0.05f32), bk_lerp_rgba(torch_b, torch_t, 0.55f32))
-                bk_box(mut em_warm, math.Vec3.new(wx_mid + 1.56f32, 2.30f32, -5.58f32), math.Vec3.new(0.14f32, 0.92f32, 0.05f32), bk_lerp_rgba(torch_b, torch_t, 0.55f32))
+                for lsi in 0..2i32 {
+                    let lx = if lsi == 0i32 { wx_mid - 1.56f32 } else { wx_mid + 1.56f32 }
+                    bk_box(mut op, math.Vec3.new(lx, 2.30f32, -5.66f32), math.Vec3.new(0.18f32, 1.02f32, 0.08f32), mullion_c)
+                    bk_box(mut em_warm, math.Vec3.new(lx, 2.30f32, -5.58f32), math.Vec3.new(0.085f32, 0.88f32, 0.05f32), bk_lerp_rgba(torch_b, torch_t, 0.55f32))
+                    bk_box(mut op, math.Vec3.new(lx - 0.12f32, 2.30f32, -5.54f32), math.Vec3.new(0.045f32, 0.98f32, 0.10f32), pier_c)
+                    bk_box(mut op, math.Vec3.new(lx + 0.12f32, 2.30f32, -5.54f32), math.Vec3.new(0.045f32, 0.98f32, 0.10f32), pier_c)
+                    bk_box(mut op, math.Vec3.new(lx, 2.30f32, -5.54f32), math.Vec3.new(0.16f32, 0.04f32, 0.10f32), mullion_c)
+                    bk_box(mut op, math.Vec3.new(lx, 1.32f32, -5.52f32), math.Vec3.new(0.22f32, 0.08f32, 0.12f32), pier_c)
+                    bk_pointed_gothic_arch(mut op, lx, 3.22f32, -5.52f32, 0.16f32, 0.28f32, 0.055f32, 0.10f32, 6u32, pier_c)
+                }
                 if bi % 2i32 == 0i32 {
                     bk_banner(mut op, bay_x + 4.18f32, 4.90f32, -4.45f32, 1.06f32, 1.25f32, banner_red, gold)
                 }

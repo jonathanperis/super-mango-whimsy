@@ -45,6 +45,13 @@ pub struct SkinnedAsset {
     pub skin_mats: Vec<math.Mat4>
     pub active_clip_idx: u64
     pub last_skin_time: f32
+    pub blender: fletch.AnimBlender3D
+    pub pose_a: fletch.SkeletonPose
+    pub pose_b: fletch.SkeletonPose
+    pub morph_goal: [f32; 7]
+    pub morph_current: [f32; 7]
+    pub use_blender: bool = false
+    pub desired_clip_name: str = ""
 }
 
 pub struct TextureEntry {
@@ -275,6 +282,9 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     }
     let ncount = skeleton.nodes.len()
     let pose = fletch.SkeletonPose.for_skeleton(skeleton)
+    let pose_a = fletch.SkeletonPose.for_skeleton(skeleton)
+    let pose_b = fletch.SkeletonPose.for_skeleton(skeleton)
+    let blender = fletch.AnimBlender3D.new(0u32, true)
     let local_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
     let world_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
@@ -323,6 +333,13 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         skin_mats,
         active_clip_idx: 0u64,
         last_skin_time: -9999.0f32,
+        blender,
+        pose_a,
+        pose_b,
+        morph_goal: [0.0f32; 7],
+        morph_current: [0.0f32; 7],
+        use_blender: false,
+        desired_clip_name: if anim.clips.len() > 0u64 { anim.clips[0].name.clone() } else { "" },
     })
     true
 }
@@ -343,6 +360,120 @@ pub fn AssetBank.select_skinned_clip(mut bank: AssetBank, key: str, clip_name: s
         return bank.skinned[idx].select_clip_by_name(clip_name)
     }
     false
+}
+
+/// Crossfades a skinned asset to `name` via `AnimBlender3D` without restarting if already active.
+pub fn SkinnedAsset.crossfade_clip_by_name(
+    mut asset: SkinnedAsset,
+    name: str,
+    fade_sec: f32,
+    looping: bool,
+    speed: f32,
+) -> bool {
+    asset.use_blender = true
+    let safe_spd = if std.f32.is_finite(speed) { std.f32.clamp(speed, 0.0f32, 4.0f32) } else { 1.0f32 }
+    asset.blender.set_speed(safe_spd)
+    if asset.desired_clip_name == name {
+        return true
+    }
+    for i in 0..asset.clips.len() {
+        if asset.clips[i].name == name {
+            asset.active_clip_idx = i
+            asset.desired_clip_name = name.clone()
+            asset.blender.crossfade_to(i.to_u32(), fade_sec, looping)
+            return true
+        }
+    }
+    false
+}
+
+/// Sets goal weights for the 7 GLB facial morph targets in exact `mango.glb` index order:
+/// `[EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]`.
+pub fn SkinnedAsset.set_morph_targets_7(mut asset: SkinnedAsset, goals: [f32; 7]) {
+    for i in 0..7u64 {
+        let g = goals[i]
+        asset.morph_goal[i] = if std.f32.is_finite(g) { std.f32.clamp(g, 0.0f32, 1.0f32) } else { 0.0f32 }
+    }
+}
+
+pub fn AssetBank.crossfade_skinned_clip(
+    mut bank: AssetBank,
+    key: str,
+    clip_name: str,
+    fade_sec: f32,
+    looping: bool,
+    speed: f32,
+) -> bool {
+    if bank.find_skinned_idx(key) is .Some(idx) {
+        return bank.skinned[idx].crossfade_clip_by_name(clip_name, fade_sec, looping, speed)
+    }
+    false
+}
+
+pub fn AssetBank.set_skinned_morphs_7(mut bank: AssetBank, key: str, goals: [f32; 7]) {
+    if bank.find_skinned_idx(key) is .Some(idx) {
+        bank.skinned[idx].set_morph_targets_7(goals)
+    }
+}
+
+/// Pure helper interpolating 7 morph weights toward their goals at TS rate `min(1, dt * 14)`.
+pub fn step_morph_weights_7(cur: [f32; 7], goal: [f32; 7], dt: f32) -> [f32; 7] {
+    let rate = std.f32.clamp(dt * 14.0f32, 0.0f32, 1.0f32)
+    let out: [f32; 7] = [0.0f32; 7]
+    for i in 0..7u64 {
+        out[i] = cur[i] + (goal[i] - cur[i]) * rate
+    }
+    out
+}
+
+/// Advances `AnimBlender3D`, smoothly interpolates the 7 facial morphs, evaluates morph -> skin,
+/// and uploads updated vertex buffers to the GPU mesh.
+pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) needs { fletch.Draw3D } {
+    let ncount = asset.skeleton.nodes.len()
+    if ncount == 0u64 || asset.clips.len() == 0u64 { return }
+    let dt = if std.f32.is_finite(raw_dt) && raw_dt > 0.0f32 { std.f32.min(raw_dt, 0.05f32) } else { 1.0f32 / 60.0f32 }
+    asset.morph_current = step_morph_weights_7(asset.morph_current, asset.morph_goal, dt)
+    asset.blender.update(dt, asset.clips)
+    let b = asset.blender
+    b.evaluate_into(
+        asset.skeleton,
+        asset.clips,
+        mut asset.pose_a,
+        mut asset.pose_b,
+        mut asset.pose,
+        mut asset.local_mats,
+        mut asset.world_mats,
+        mut asset.skin_mats,
+    )
+    for part in mut asset.parts {
+        let mlen = part.morph_weights.len()
+        if mlen > 0u64 {
+            let cap = if mlen < 7u64 { mlen } else { 7u64 }
+            for mi in 0..cap {
+                part.morph_weights[mi] = asset.morph_current[mi]
+            }
+        }
+        let updated_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
+        for vi in 0..part.base_mesh.vertices.len() {
+            updated_verts.push(part.base_mesh.vertices[vi])
+        }
+        let changed = eval_part_morph_and_skin(
+            part.base_mesh,
+            part.morph_targets,
+            part.morph_weights,
+            part.skin,
+            asset.skin_mats,
+            mut updated_verts,
+        )
+        if changed {
+            let updated_idxs: Vec<u32> = Vec.with_capacity(part.base_mesh.indices.len())
+            for ii in 0..part.base_mesh.indices.len() {
+                updated_idxs.push(part.base_mesh.indices[ii])
+            }
+            let tmp_mesh = fletch.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
+            let _ = fletch.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+        }
+    }
 }
 
 /// Parses and uploads a 2K `BC7+Zstd` KTX2 texture via Fletch (native BC7 on GPU, CPU fallback on Software).

@@ -22,6 +22,15 @@ pub struct CameraRig3D {
     pub fovy: f32
     pub lookahead_x: f32
     pub shake_amp: f32
+    pub vert_anchor_y: f32 = 1.35f32
+    pub vert_lead_y: f32 = 0.0f32
+    pub dip_y: f32 = 0.0f32
+    pub dip_vel: f32 = 0.0f32
+    pub punch_z: f32 = 0.0f32
+    pub kinetic_z: f32 = 0.0f32
+    pub fov_punch: f32 = 0.0f32
+    pub fov_punch_vel: f32 = 0.0f32
+    pub shake_phase: f32 = 0.0f32
 }
 
 pub fn CameraRig3D.default_stage() -> CameraRig3D {
@@ -97,8 +106,177 @@ pub fn CameraRig3D.snap_to_player(mut rig: CameraRig3D, player_x3: f32, world_w3
     let min_x = half_span
     let max_x = std.f32.max(min_x, world_w3d - half_span)
     rig.cam_x = std.f32.clamp(player_x3, min_x, max_x)
+    rig.target_y = BASE_TARGET_Y
+    rig.offset_y = BASE_CAM_OFFSET_Y
+    rig.offset_z = BASE_CAM_OFFSET_Z
+    rig.yaw_deg = LIVE_CAM_YAW_DEG
+    rig.fovy = DESKTOP_FOV
     rig.lookahead_x = 0.0f32
     rig.shake_amp = 0.0f32
+    rig.vert_anchor_y = 1.35f32
+    rig.vert_lead_y = 0.0f32
+    rig.dip_y = 0.0f32
+    rig.dip_vel = 0.0f32
+    rig.punch_z = 0.0f32
+    rig.kinetic_z = 0.0f32
+    rig.fov_punch = 0.0f32
+    rig.fov_punch_vel = 0.0f32
+    rig.shake_phase = 0.0f32
+}
+
+pub fn CameraRig3D.add_impulse(
+    mut rig: CameraRig3D,
+    dip_vel: f32,
+    punch_z: f32,
+    fov_punch: f32,
+    shake: f32,
+    reduced_shake: bool,
+) {
+    let motion_scale = if reduced_shake { 0.55f32 } else { 1.0f32 }
+    if std.f32.is_finite(dip_vel) && dip_vel != 0.0f32 {
+        rig.dip_vel = std.f32.clamp(rig.dip_vel + dip_vel * motion_scale, -1.6f32, 1.4f32)
+    }
+    if std.f32.is_finite(punch_z) && punch_z != 0.0f32 {
+        rig.punch_z = std.f32.clamp(rig.punch_z + punch_z * motion_scale, -0.35f32, 0.72f32)
+    }
+    if std.f32.is_finite(fov_punch) && fov_punch != 0.0f32 {
+        rig.fov_punch = std.f32.clamp(rig.fov_punch + fov_punch * motion_scale, -0.6f32, 1.65f32)
+    }
+    if std.f32.is_finite(shake) && shake > 0.0f32 {
+        let clamped_s = if reduced_shake { std.f32.min(shake, 0.06f32) } else { std.f32.min(shake, 0.45f32) }
+        if clamped_s > rig.shake_amp { rig.shake_amp = clamped_s }
+    }
+}
+
+/// Full 1:1 port of `CameraRig.step` (`src/core/cameraRig.ts`) with vertical deadzone + lead,
+/// velocity yaw + Wonder sway, kinetic Z pull-back, Goal Star zoom-in, spring-damped dip/FOV,
+/// and Victory close-up orbit.
+pub fn CameraRig3D.step_full(
+    mut rig: CameraRig3D,
+    dt_raw: f32,
+    elapsed_sec: f32,
+    player_x3: f32,
+    player_y3: f32,
+    player_vx_px: f32,
+    player_vy_px: f32,
+    grounded: bool,
+    on_climb: bool,
+    world_w3d: f32,
+    goal_x3: f32,
+    goal_y3: f32,
+    has_goal: bool,
+    wonder_active: bool,
+    is_victory: bool,
+    victory_time: f32,
+    reduced_shake: bool,
+) -> fletch.Camera3D {
+    let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
+    let dip_accel = -95.0f32 * rig.dip_y - 14.0f32 * rig.dip_vel
+    rig.dip_vel = rig.dip_vel + dip_accel * dt
+    rig.dip_y = std.f32.clamp(rig.dip_y + rig.dip_vel * dt, -0.22f32, 0.22f32)
+    rig.punch_z = rig.punch_z * std.f32.max(0.0f32, 1.0f32 - 6.5f32 * dt)
+
+    let fov_accel = -68.0f32 * rig.fov_punch - 12.0f32 * rig.fov_punch_vel
+    rig.fov_punch_vel = rig.fov_punch_vel + fov_accel * dt
+    rig.fov_punch = std.f32.clamp(rig.fov_punch + rig.fov_punch_vel * dt, -0.6f32, 1.8f32)
+    if std.f32.abs(rig.fov_punch) < 0.005f32 && std.f32.abs(rig.fov_punch_vel) < 0.01f32 {
+        rig.fov_punch = 0.0f32
+        rig.fov_punch_vel = 0.0f32
+    }
+    rig.fovy = DESKTOP_FOV + rig.fov_punch
+
+    if rig.shake_amp > 0.0f32 {
+        rig.shake_amp = std.f32.max(0.0f32, rig.shake_amp - dt * 0.92f32)
+        rig.shake_phase = rig.shake_phase + dt * 62.0f32
+    }
+    let shake_mul = if reduced_shake { 0.25f32 } else { 1.0f32 }
+    let shake_x = if rig.shake_amp > 0.001f32 { std.f32.sin(rig.shake_phase * 1.15f32) * rig.shake_amp * 0.42f32 * shake_mul } else { 0.0f32 }
+    let shake_y = if rig.shake_amp > 0.001f32 { std.f32.cos(rig.shake_phase * 1.45f32) * rig.shake_amp * 0.34f32 * shake_mul } else { 0.0f32 }
+
+    if is_victory {
+        let a_v = 1.0f32 - std.f32.exp(-3.0f32 * dt)
+        rig.cam_x = rig.cam_x + (player_x3 - rig.cam_x) * a_v
+        let tgt_y = std.f32.max(2.1f32, player_y3 + 0.35f32)
+        rig.target_y = rig.target_y + (tgt_y - rig.target_y) * a_v
+        let orbit_deg = CONCEPT_CAM_YAW_DEG + std.f32.sin(victory_time * 0.65f32) * 9.5f32
+        rig.yaw_deg = rig.yaw_deg + (orbit_deg - rig.yaw_deg) * a_v
+        rig.offset_z = rig.offset_z + (9.4f32 - rig.offset_z) * a_v
+        rig.offset_y = rig.offset_y + (2.05f32 - rig.offset_y) * a_v
+        return rig.to_camera()
+    }
+
+    // Horizontal lookahead + exponential damping matching `CameraRig._computeFollowTargetPx`
+    let desired_look_px = std.f32.clamp(player_vx_px * 0.20f32, -50.0f32, 50.0f32)
+    let look_a = 1.0f32 - std.f32.exp(-5.0f32 * dt)
+    let look_units = desired_look_px / mango_core.TILE_SIZE.to_f32()
+    rig.lookahead_x = rig.lookahead_x + (look_units - rig.lookahead_x) * look_a
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    let min_x = half_span
+    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    let desired_x = std.f32.clamp(player_x3 + rig.lookahead_x, min_x, max_x)
+    let follow_a = 1.0f32 - std.f32.exp(-8.0f32 * dt)
+    rig.cam_x = rig.cam_x + (desired_x - rig.cam_x) * follow_a
+
+    // Vertical deadzone anchor & vertical lead (screen-Y down sign convention: rising is vy_px < 0)
+    let vert_dz = if on_climb { 0.12f32 } else { 0.28f32 }
+    let dy_anc = player_y3 - rig.vert_anchor_y
+    let rising_high = !grounded && (player_vy_px < -180.0f32 || player_y3 > 2.35f32)
+    if std.f32.abs(dy_anc) > vert_dz {
+        let sign_dy = if dy_anc > 0.0f32 { 1.0f32 } else { -1.0f32 }
+        let pull_tgt = player_y3 - sign_dy * vert_dz
+        let rate = if on_climb { 5.2f32 } else if grounded { 5.6f32 } else if rising_high { 4.4f32 } else { 2.8f32 }
+        rig.vert_anchor_y = rig.vert_anchor_y + (pull_tgt - rig.vert_anchor_y) * (1.0f32 - std.f32.exp(-rate * dt))
+    } else if grounded && std.f32.abs(player_y3 - 1.35f32) < 0.35f32 {
+        rig.vert_anchor_y = rig.vert_anchor_y + (1.35f32 - rig.vert_anchor_y) * (1.0f32 - std.f32.exp(-2.8f32 * dt))
+    }
+    let desired_lead = if on_climb {
+        0.18f32
+    } else if !grounded && player_vy_px < -150.0f32 {
+        std.f32.clamp((-player_vy_px - 150.0f32) / 360.0f32, 0.0f32, 1.0f32) * 0.48f32
+    } else if !grounded && player_vy_px > 130.0f32 && player_y3 > 2.2f32 {
+        -std.f32.clamp((player_vy_px - 130.0f32) / 360.0f32, 0.0f32, 1.0f32) * 0.16f32
+    } else {
+        0.0f32
+    }
+    rig.vert_lead_y = rig.vert_lead_y + (desired_lead - rig.vert_lead_y) * (1.0f32 - std.f32.exp(-4.2f32 * dt))
+
+    let climb_w = if on_climb { 0.58f32 } else if player_y3 > 2.25f32 { 0.44f32 } else { 0.25f32 }
+    let sway_scale = if reduced_shake { 0.35f32 } else { 1.0f32 }
+    let wonder_sway_y = if wonder_active { std.f32.sin(elapsed_sec * 1.45f32) * 0.04f32 * sway_scale } else { 0.0f32 }
+    let wonder_sway_yaw = if wonder_active { std.f32.sin(elapsed_sec * 0.9f32) * 0.9f32 * sway_scale } else { 0.0f32 }
+    let desired_ty = BASE_TARGET_Y + std.f32.clamp((rig.vert_anchor_y - 1.35f32) * climb_w + rig.vert_lead_y, -0.14f32, 1.8f32) + std.f32.sin(elapsed_sec * 1.1f32) * 0.012f32 + wonder_sway_y
+    rig.target_y = rig.target_y + (desired_ty - rig.target_y) * (1.0f32 - std.f32.exp(-4.8f32 * dt))
+
+    let desired_yaw = LIVE_CAM_YAW_DEG + std.f32.clamp(player_vx_px / 250.0f32, -1.0f32, 1.0f32) * 0.45f32 + wonder_sway_yaw
+    rig.yaw_deg = rig.yaw_deg + (desired_yaw - rig.yaw_deg) * (1.0f32 - std.f32.exp(-3.0f32 * dt))
+
+    // Kinetic Z pull-back & Goal Star zoom-in
+    let sprint_pull = std.f32.clamp((std.f32.abs(player_vx_px) - 165.0f32) / 85.0f32, 0.0f32, 1.0f32) * 0.22f32
+    let high_climb_pull = if on_climb { std.f32.clamp((player_y3 - 2.2f32) / 2.4f32, 0.0f32, 1.0f32) * 0.62f32 } else { 0.0f32 }
+    let high_air_pull = if !grounded { std.f32.clamp((player_y3 - 2.35f32) / 2.2f32, 0.0f32, 1.0f32) * 0.28f32 } else { 0.0f32 }
+    let wonder_pull = if wonder_active { 0.44f32 } else { 0.0f32 }
+    let desired_kz = std.f32.max(sprint_pull, std.f32.max(high_climb_pull, high_air_pull)) + wonder_pull
+    if has_goal {
+        let gdx = (player_x3 - goal_x3) * mango_core.TILE_SIZE.to_f32()
+        let gdy = (player_y3 - goal_y3) * mango_core.TILE_SIZE.to_f32()
+        let gdist_px = std.f32.sqrt(gdx * gdx + gdy * gdy)
+        if gdist_px < 190.0f32 {
+            desired_kz = desired_kz - 0.45f32 * std.f32.clamp(1.0f32 - gdist_px / 190.0f32, 0.0f32, 1.0f32)
+        }
+    }
+    rig.kinetic_z = rig.kinetic_z + (desired_kz - rig.kinetic_z) * (1.0f32 - std.f32.exp(-3.4f32 * dt))
+
+    let eff_z = BASE_CAM_OFFSET_Z + rig.punch_z + rig.kinetic_z
+    let eff_y = BASE_CAM_OFFSET_Y + rig.dip_y
+    rig.offset_y = rig.offset_y + (eff_y - rig.offset_y) * (1.0f32 - std.f32.exp(-7.2f32 * dt))
+    rig.offset_z = rig.offset_z + (eff_z - rig.offset_z) * (1.0f32 - std.f32.exp(-6.2f32 * dt))
+
+    let cam = rig.to_camera()
+    cam.position.x = cam.position.x + shake_x
+    cam.position.y = cam.position.y + shake_y * 0.35f32
+    cam.target.x = cam.target.x + shake_x
+    cam.target.y = cam.target.y + rig.dip_y * 0.5f32 + shake_y * 0.5f32
+    cam
 }
 
 pub fn CameraRig3D.add_shake(mut rig: CameraRig3D, amp: f32) {
