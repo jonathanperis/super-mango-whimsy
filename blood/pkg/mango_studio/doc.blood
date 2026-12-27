@@ -1,0 +1,613 @@
+namespace mango_studio
+
+@derive(Copy, Eq, Show)
+pub enum StudioEntityKind {
+    Coin
+    WonderCoin
+    WonderBud
+    Star
+    Spider
+    JumpingSpider
+    Fish
+    Bird
+    BouncepadSmall
+    BouncepadMedium
+    BouncepadHigh
+    Platform
+    FloatPlatform
+    Bridge
+    Ladder
+    FloorGap
+    Key
+    PSwitch
+    Checkpoint
+    AxeTrap
+    FireFlame
+    GoalStar
+}
+
+pub fn studio_entity_kind_label(k: StudioEntityKind) -> str {
+    match k {
+        .Coin => "Coin",
+        .WonderCoin => "Wonder Coin",
+        .WonderBud => "Wonder Bud",
+        .Star => "Star",
+        .Spider => "Spider",
+        .JumpingSpider => "Jump Spider",
+        .Fish => "Fish",
+        .Bird => "Bird",
+        .BouncepadSmall => "Bounce S",
+        .BouncepadMedium => "Bounce M",
+        .BouncepadHigh => "Bounce H",
+        .Platform => "Terrace",
+        .FloatPlatform => "Float Plat",
+        .Bridge => "Bridge",
+        .Ladder => "Ladder",
+        .FloorGap => "Floor Gap",
+        .Key => "Key",
+        .PSwitch => "P-Switch",
+        .Checkpoint => "Checkpoint",
+        .AxeTrap => "Axe Trap",
+        .FireFlame => "Fire Flame",
+        .GoalStar => "Goal Star",
+    }
+}
+
+pub fn studio_palette_kinds() -> [StudioEntityKind; 22] {
+    [
+        .Coin, .WonderCoin, .WonderBud, .Star, .Spider, .JumpingSpider,
+        .Fish, .Bird, .BouncepadSmall, .BouncepadMedium, .BouncepadHigh,
+        .Platform, .FloatPlatform, .Bridge, .Ladder, .FloorGap,
+        .Key, .PSwitch, .Checkpoint, .AxeTrap, .FireFlame, .GoalStar,
+    ]
+}
+
+@derive(Copy)
+pub struct StudioEntity {
+    pub id: u32
+    pub kind: StudioEntityKind
+    pub x_px: f32
+    pub y_px: f32
+    pub tile_w: u32
+    pub tile_h: u32
+    pub is_pillar: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum StudioTab {
+    Palette
+    Inspector
+    Layers
+    Pacing
+    Share
+    Workshop
+}
+
+@derive(Copy, Eq, Show)
+pub enum StudioModal {
+    None
+    SharePack
+    WorkshopBrowser
+    StagePicker
+}
+
+pub struct WorkshopItemView {
+    pub file_id: u64
+    pub title: str
+    pub author: str
+    pub biome: str
+    pub subscribed: bool
+    pub votes: i32
+}
+
+pub struct StudioDoc {
+    pub id: str
+    pub name: str
+    pub description: str
+    pub biome: mango_core.BiomeId
+    pub lighting: mango_core.LightingPreset
+    pub screen_count: u32
+    pub par_time_sec: u32
+    pub difficulty: u32
+    pub player_start_x: f32
+    pub player_start_y: f32
+    pub accent_color: fletch.Rgba
+    pub entities: Vec<StudioEntity>
+    pub next_entity_id: u32
+    pub selected_entity_id: u32
+    pub creator_verified: bool
+    pub clear_check_digest: str
+    pub last_share_code: str
+    pub dirty_3d: bool
+}
+
+pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: str) -> StudioDoc {
+    let ents: Vec<StudioEntity> = [
+        StudioEntity { id: 1u32, kind: .Platform, x_px: 192.0f32, y_px: 220.0f32, tile_w: 3u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 2u32, kind: .Coin, x_px: 224.0f32, y_px: 188.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 3u32, kind: .Coin, x_px: 256.0f32, y_px: 188.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 4u32, kind: .BouncepadSmall, x_px: 384.0f32, y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 5u32, kind: .FloorGap, x_px: 560.0f32, y_px: 252.0f32, tile_w: 4u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 6u32, kind: .Bridge, x_px: 560.0f32, y_px: 252.0f32, tile_w: 8u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 7u32, kind: .Spider, x_px: 760.0f32, y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 8u32, kind: .WonderCoin, x_px: 960.0f32, y_px: 168.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+        StudioEntity { id: 9u32, kind: .GoalStar, x_px: 1408.0f32, y_px: 212.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false },
+    ]
+    let doc = StudioDoc {
+        id: stage_id.clone(),
+        name: name.clone(),
+        description: "Crafted in Super Mango Studio (native Blood + Fletch).",
+        biome,
+        lighting: .Sunny,
+        screen_count: 4u32,
+        par_time_sec: 45u32,
+        difficulty: 2u32,
+        player_start_x: 64.0f32,
+        player_start_y: 252.0f32,
+        accent_color: fletch.Rgba.rgb(255u8, 206u8, 72u8),
+        entities: ents,
+        next_entity_id: 10u32,
+        selected_entity_id: 2u32,
+        creator_verified: false,
+        clear_check_digest: "",
+        last_share_code: "",
+        dirty_3d: true,
+    }
+    doc.refresh_codes()
+    doc
+}
+
+pub fn snap_to_grid_16(v: f32) -> f32 {
+    std.f32.round(v / 16.0f32) * 16.0f32
+}
+
+pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32, y_px: f32) -> u32 {
+    let id = d.next_entity_id
+    d.next_entity_id = d.next_entity_id + 1u32
+    let tw = match kind {
+        .Platform => 2u32,
+        .FloatPlatform => 3u32,
+        .Bridge => 6u32,
+        .FloorGap => 4u32,
+        _ => 1u32,
+    }
+    let th = match kind {
+        .Ladder => 4u32,
+        _ => 1u32,
+    }
+    d.entities.push(StudioEntity {
+        id,
+        kind,
+        x_px: std.f32.max(0.0f32, snap_to_grid_16(x_px)),
+        y_px: std.f32.clamp(snap_to_grid_16(y_px), 32.0f32, 252.0f32),
+        tile_w: tw,
+        tile_h: th,
+        is_pillar: false,
+    })
+    d.selected_entity_id = id
+    d.creator_verified = false
+    d.dirty_3d = true
+    id
+}
+
+pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
+    if d.selected_entity_id == 0u32 { return false }
+    let next: Vec<StudioEntity> = []
+    let removed = false
+    for i in 0..d.entities.len() {
+        if d.entities[i].id == d.selected_entity_id {
+            removed = true
+        } else {
+            next.push(d.entities[i])
+        }
+    }
+    if removed {
+        d.entities = next
+        d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
+        d.creator_verified = false
+        d.dirty_3d = true
+    }
+    removed
+}
+
+pub fn StudioDoc.selected_idx(d: view StudioDoc) -> Option<u64> {
+    for i in 0..d.entities.len() {
+        if d.entities[i].id == d.selected_entity_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
+    let vis = mango_render.stage_visual_from_doc_node(lvl.clone())
+    let id = match lvl.get("id") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "custom" }, .None => "custom" }
+    let name = match lvl.get("name") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "Untitled Stage" }, .None => "Untitled Stage" }
+    let desc = match lvl.get("description") { .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => "" }, .None => "" }
+    let par = match lvl.get("par_time") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 45u32 }, .None => 45u32 }, .None => 45u32 }
+    let diff = match lvl.get("difficulty") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 1u32 }, .None => 1u32 }, .None => 1u32 }
+    let sx = match lvl.get("player_start_x") { .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => 64.0f32 }, .None => 64.0f32 }
+    let sy = match lvl.get("player_start_y") { .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => 252.0f32 }, .None => 252.0f32 }
+
+    let ents: Vec<StudioEntity> = []
+    let nid = 1u32
+    for i in 0..vis.floor_gaps_px.len() {
+        ents.push(StudioEntity { id: nid, kind: .FloorGap, x_px: vis.floor_gaps_px[i], y_px: 252.0f32, tile_w: 4u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.platforms.len() {
+        let p = vis.platforms[i]
+        ents.push(StudioEntity { id: nid, kind: .Platform, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 32.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
+    }
+    for i in 0..vis.bridges.len() {
+        let b = vis.bridges[i]
+        ents.push(StudioEntity { id: nid, kind: .Bridge, x_px: b.x_px, y_px: b.y_px, tile_w: b.brick_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.float_platforms.len() {
+        let fp = vis.float_platforms[i]
+        ents.push(StudioEntity { id: nid, kind: .FloatPlatform, x_px: fp.x_px, y_px: fp.y_px, tile_w: fp.tile_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.bouncepads.len() {
+        let bp = vis.bouncepads[i]
+        let bk = if bp.is_high { StudioEntityKind.BouncepadHigh } else if bp.is_medium { StudioEntityKind.BouncepadMedium } else { StudioEntityKind.BouncepadSmall }
+        ents.push(StudioEntity { id: nid, kind: bk, x_px: bp.x_px, y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.coins.len() {
+        let c = vis.coins[i]; ents.push(StudioEntity { id: nid, kind: .Coin, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.wonder_coins.len() {
+        let c = vis.wonder_coins[i]; ents.push(StudioEntity { id: nid, kind: .WonderCoin, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.wonder_buds.len() {
+        let c = vis.wonder_buds[i]; ents.push(StudioEntity { id: nid, kind: .WonderBud, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.stars.len() {
+        let c = vis.stars[i]; ents.push(StudioEntity { id: nid, kind: .Star, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.spiders.len() {
+        let c = vis.spiders[i]; ents.push(StudioEntity { id: nid, kind: .Spider, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.jumping_spiders.len() {
+        let c = vis.jumping_spiders[i]; ents.push(StudioEntity { id: nid, kind: .JumpingSpider, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.fish.len() {
+        let c = vis.fish[i]; ents.push(StudioEntity { id: nid, kind: .Fish, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.birds.len() {
+        let c = vis.birds[i]; ents.push(StudioEntity { id: nid, kind: .Bird, x_px: c.x_px, y_px: c.base_y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.axe_traps.len() {
+        let c = vis.axe_traps[i]; ents.push(StudioEntity { id: nid, kind: .AxeTrap, x_px: c.pillar_x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.fire_flames.len() {
+        ents.push(StudioEntity { id: nid, kind: .FireFlame, x_px: vis.fire_flames[i], y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.keys.len() {
+        let c = vis.keys[i]; ents.push(StudioEntity { id: nid, kind: .Key, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.p_switches.len() {
+        let c = vis.p_switches[i]; ents.push(StudioEntity { id: nid, kind: .PSwitch, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.ladders.len() {
+        let c = vis.ladders[i]; ents.push(StudioEntity { id: nid, kind: .Ladder, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: c.tile_count, is_pillar: false }); nid = nid + 1u32
+    }
+    for i in 0..vis.checkpoints.len() {
+        let c = vis.checkpoints[i]; ents.push(StudioEntity { id: nid, kind: .Checkpoint, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+    if vis.has_last_star {
+        ents.push(StudioEntity { id: nid, kind: .GoalStar, x_px: vis.last_star.x_px, y_px: vis.last_star.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    }
+
+    let doc = StudioDoc {
+        id, name, description: desc, biome: vis.biome, lighting: vis.lighting,
+        screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
+        player_start_x: sx, player_start_y: sy,
+        accent_color: fletch.Rgba.rgb(255u8, 206u8, 72u8),
+        entities: ents, next_entity_id: nid,
+        selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
+        creator_verified: false, clear_check_digest: "", last_share_code: "", dirty_3d: true,
+    }
+    doc.refresh_codes()
+    doc
+}
+
+priv fn json_esc(s: str) -> str {
+    let out = ""
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let ch = b[i]
+        if ch == '"' { out.push("\\\"") }
+        else if ch == '\\' { out.push("\\\\") }
+        else if ch == '\n' { out.push("\\n") }
+        else if ch == '\r' { out.push("\\r") }
+        else if ch >= 32u8 { out.push(std.text.from_scalar(ch.to_u32())) }
+    }
+    out
+}
+
+priv fn push_xy_array(mut out: str, key: str, d: view StudioDoc, target: StudioEntityKind) {
+    out.push("\"${key}\":[")
+    let first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == target {
+            if !first { out.push(",") }
+            first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+        }
+    }
+    out.push("]")
+}
+
+/// Serializes the active Studio stage into canonical JSON compatible with `stages_35.json`,
+/// `mango_core`, and `mango_render`.
+pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
+    let bname = mango_core.biome_id_to_str(d.biome)
+    let lname = mango_core.lighting_preset_to_str(d.lighting)
+    let out = "{\"id\":\"${json_esc(d.id)}\",\"name\":\"${json_esc(d.name)}\",\"description\":\"${json_esc(d.description)}\",\"biome\":\"${bname}\",\"defaultLighting\":\"${lname}\",\"screen_count\":${d.screen_count},\"par_time\":${d.par_time_sec},\"difficulty\":${d.difficulty},\"player_start_x\":${d.player_start_x.to_i32()},\"player_start_y\":${d.player_start_y.to_i32()}"
+
+    out.push(",\"floor_gaps\":[")
+    let fg_first = true
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .FloorGap {
+            if !fg_first { out.push(",") }
+            fg_first = false
+            out.push("${d.entities[i].x_px.to_i32()}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"platforms\":[")
+    let pl_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Platform {
+            if !pl_first { out.push(",") }
+            pl_first = false
+            let surf = if e.is_pillar { "pillar" } else { "terrace" }
+            out.push("{\"x\":${e.x_px.to_i32()},\"tile_width\":${e.tile_w},\"tile_height\":${e.tile_h},\"surface\":\"${surf}\"}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"bridges\":[")
+    let br_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Bridge {
+            if !br_first { out.push(",") }
+            br_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"brick_count\":${e.tile_w}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"float_platforms\":[")
+    let fp_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .FloatPlatform {
+            if !fp_first { out.push(",") }
+            fp_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_w}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"ladders\":[")
+    let ld_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Ladder {
+            if !ld_first { out.push(",") }
+            ld_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"bouncepads_small\":[")
+    let b1_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .BouncepadSmall {
+            if !b1_first { out.push(",") }
+            b1_first = false
+            out.push("${e.x_px.to_i32()}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"bouncepads_medium\":[")
+    let b2_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .BouncepadMedium {
+            if !b2_first { out.push(",") }
+            b2_first = false
+            out.push("${e.x_px.to_i32()}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"bouncepads_high\":[")
+    let b3_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .BouncepadHigh {
+            if !b3_first { out.push(",") }
+            b3_first = false
+            out.push("${e.x_px.to_i32()}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"fire_flames\":[")
+    let ff_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .FireFlame {
+            if !ff_first { out.push(",") }
+            ff_first = false
+            out.push("${e.x_px.to_i32()}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"axe_traps\":[")
+    let ax_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .AxeTrap {
+            if !ax_first { out.push(",") }
+            ax_first = false
+            out.push("{\"pillar_x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+        }
+    }
+    out.push("]")
+
+    out.push(","); push_xy_array(mut out, "coins", d, .Coin)
+    out.push(","); push_xy_array(mut out, "wonder_coins", d, .WonderCoin)
+    out.push(","); push_xy_array(mut out, "wonder_buds", d, .WonderBud)
+    out.push(","); push_xy_array(mut out, "star_yellows", d, .Star)
+    out.push(","); push_xy_array(mut out, "spiders", d, .Spider)
+    out.push(","); push_xy_array(mut out, "jumping_spiders", d, .JumpingSpider)
+    out.push(","); push_xy_array(mut out, "fish", d, .Fish)
+    out.push(","); push_xy_array(mut out, "birds", d, .Bird)
+    out.push(","); push_xy_array(mut out, "keys", d, .Key)
+    out.push(","); push_xy_array(mut out, "p_switches", d, .PSwitch)
+    out.push(","); push_xy_array(mut out, "checkpoints", d, .Checkpoint)
+
+    let has_goal = false
+    let gx = 0
+    let gy = 212
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .GoalStar {
+            has_goal = true
+            gx = d.entities[i].x_px.to_i32()
+            gy = d.entities[i].y_px.to_i32()
+        }
+    }
+    if has_goal {
+        out.push(",\"last_star\":{\"x\":${gx},\"y\":${gy}}")
+    } else {
+        out.push(",\"last_star\":null")
+    }
+    out.push("}")
+    out
+}
+
+pub fn StudioDoc.refresh_codes(mut d: StudioDoc) {
+    let j = d.to_json_string()
+    let jb: [u8] = j
+    d.last_share_code = mango_core.encode_smw1z_json(jb)
+    d.clear_check_digest = try {
+        mango_core.compute_clear_check_digest_from_json(jb)?
+    } catch {
+        std.json.Bad { .. } => "0000000000000000"
+    }
+}
+
+pub fn StudioDoc.to_stage_visual(d: view StudioDoc) -> mango_render.StageVisualData {
+    let j = d.to_json_string()
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse(j)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(doc) => mango_render.stage_visual_from_doc_node(doc.root()),
+        .None => mango_render.builtin_stage_1_1_visual(),
+    }
+}
+
+pub fn StudioDoc.to_fletch_world(d: view StudioDoc) -> mango_core.MangoFletchWorld {
+    let j = d.to_json_string()
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse(j)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(doc) => mango_core.MangoFletchWorld.from_doc_node(doc.root()),
+        .None => mango_core.MangoFletchWorld.new_empty(d.screen_count),
+    }
+}
+
+pub fn StudioDoc.analyze_pacing(d: view StudioDoc) -> (Vec<mango_core.ScreenPacingPoint>, Vec<mango_core.ReachabilityFinding>) {
+    let j = d.to_json_string()
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse(j)?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+    match parsed {
+        .Some(doc) => (
+            mango_core.analyze_pacing_by_screen_from_doc(doc.root()),
+            mango_core.audit_level_reachability_from_doc(doc.root()),
+        ),
+        .None => ([], []),
+    }
+}
+
+/// Cached JSON snapshot undo/redo stack (bounded to 64 entries / 1 MiB).
+pub struct StudioUndoStack {
+    pub snapshots: Vec<str>
+    pub cursor: u64
+    pub max_entries: u64
+    pub total_bytes: u64
+    pub max_bytes: u64
+}
+
+pub fn StudioUndoStack.new(initial_json: str) -> StudioUndoStack {
+    let bl = initial_json.len()
+    StudioUndoStack {
+        snapshots: [initial_json.clone()],
+        cursor: 0u64,
+        max_entries: 64u64,
+        total_bytes: bl,
+        max_bytes: 1048576u64,
+    }
+}
+
+pub fn StudioUndoStack.push(mut s: StudioUndoStack, json_snap: str) {
+    // Discard redo tail when pushing a new mutation
+    if s.snapshots.len() > s.cursor + 1u64 {
+        let kept: Vec<str> = []
+        let kept_bytes = 0u64
+        for i in 0..=s.cursor {
+            kept_bytes = kept_bytes + s.snapshots[i].len()
+            kept.push(s.snapshots[i].clone())
+        }
+        s.snapshots = kept
+        s.total_bytes = kept_bytes
+    }
+    if s.snapshots.len() > 0u64 && s.snapshots[s.cursor] == json_snap {
+        return
+    }
+    s.total_bytes = s.total_bytes + json_snap.len()
+    s.snapshots.push(json_snap.clone())
+    s.cursor = s.snapshots.len() - 1u64
+    while (s.snapshots.len() > s.max_entries || s.total_bytes > s.max_bytes) && s.snapshots.len() > 1u64 {
+        let drop_len = s.snapshots[0].len()
+        if s.total_bytes >= drop_len { s.total_bytes = s.total_bytes - drop_len } else { s.total_bytes = 0u64 }
+        let next: Vec<str> = []
+        for i in 1..s.snapshots.len() { next.push(s.snapshots[i].clone()) }
+        s.snapshots = next
+        if s.cursor > 0u64 { s.cursor = s.cursor - 1u64 }
+    }
+}
+
+pub fn StudioUndoStack.can_undo(s: view StudioUndoStack) -> bool { s.cursor > 0u64 }
+pub fn StudioUndoStack.can_redo(s: view StudioUndoStack) -> bool { s.cursor + 1u64 < s.snapshots.len() }
+
+pub fn StudioUndoStack.undo(mut s: StudioUndoStack) -> Option<str> {
+    if s.cursor == 0u64 { return .None }
+    s.cursor = s.cursor - 1u64
+    .Some(s.snapshots[s.cursor].clone())
+}
+
+pub fn StudioUndoStack.redo(mut s: StudioUndoStack) -> Option<str> {
+    if s.cursor + 1u64 >= s.snapshots.len() { return .None }
+    s.cursor = s.cursor + 1u64
+    .Some(s.snapshots[s.cursor].clone())
+}

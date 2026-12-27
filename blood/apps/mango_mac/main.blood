@@ -27,8 +27,8 @@ priv fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {
     }
 }
 
-priv fn load_stage_visual_by_id(target_id: str) -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
-    let json_text = try {
+priv fn load_stages_json_text() -> str needs { std.sys.Fs, std.sys.Stdio } {
+    try {
         std.sys.Fs.read_text("tests/fixtures/blood-parity/stages_35.json")?
     } catch {
         std.sys.IoError { .. } => {
@@ -50,17 +50,13 @@ priv fn load_stage_visual_by_id(target_id: str) -> mango_render.StageVisualData 
             ""
         }
     }
-    if json_text.len() == 0u64 {
-        return mango_render.builtin_stage_1_1_visual()
-    }
-    let parsed: Option<std.json.Doc> = try {
-        .Some(std.json.Doc.parse(json_text)?)
-    } catch {
-        std.json.Bad { .. } => .None
-    }
-    let .Some(doc) = parsed else {
-        return mango_render.builtin_stage_1_1_visual()
-    }
+}
+
+priv fn load_stage_visual_by_id(target_id: str) -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
+    let json_text = load_stages_json_text()
+    if json_text.len() == 0u64 { return mango_render.builtin_stage_1_1_visual() }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(doc) = parsed else { return mango_render.builtin_stage_1_1_visual() }
     if doc.root().get("stages") is .Some(stages) {
         for i in 0..stages.len() {
             if stages.at(i) is .Some(entry) {
@@ -77,6 +73,29 @@ priv fn load_stage_visual_by_id(target_id: str) -> mango_render.StageVisualData 
     mango_render.builtin_stage_1_1_visual()
 }
 
+priv fn load_studio_doc_by_id(target_id: str) -> mango_studio.StudioDoc needs { std.sys.Fs, std.sys.Stdio } {
+    let json_text = load_stages_json_text()
+    if json_text.len() > 0u64 {
+        let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
+        if parsed is .Some(doc) {
+            if doc.root().get("stages") is .Some(stages) {
+                for i in 0..stages.len() {
+                    if stages.at(i) is .Some(entry) {
+                        if entry.get("id") is .Some(idv) {
+                            if idv.as_str() is .Some(id_s) && id_s == target_id {
+                                if entry.get("level") is .Some(lvl) {
+                                    return mango_studio.StudioDoc.from_doc_node(lvl)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    mango_studio.StudioDoc.new_template(.SunpetalMeadow, target_id, "Sunpetal Outskirts")
+}
+
 priv fn load_stage_1_1_visual() -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {
     load_stage_visual_by_id("w1_p1")
 }
@@ -85,8 +104,18 @@ priv fn ensure_dir(path: str) needs { std.sys.Fs } {
     try {
         std.sys.Fs.create_dir(path)?
     } catch {
+        std.sys.IoError { .. } => { let _ = path }
+    }
+}
+
+priv fn save_bytes(path: str, bytes: [u8]) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Fs.write_atomic(path, bytes)?
+        true
+    } catch {
         std.sys.IoError { .. } => {
-            let _ = path
+            out_line("[mango_mac] write failed: ${path}")
+            false
         }
     }
 }
@@ -103,14 +132,19 @@ priv fn save_png(path: str, img: image.Image) -> bool needs { std.sys.Fs, std.sy
         out_line("[mango_mac] png encode failed: ${path}")
         return false
     }
-    try {
-        std.sys.Fs.write_atomic(path, bytes)?
-        true
-    } catch {
-        std.sys.IoError { .. } => {
-            out_line("[mango_mac] write failed: ${path}")
-            false
-        }
+    save_bytes(path, bytes)
+}
+
+priv fn empty_ui_raw_input() -> fletch.UiRawInput {
+    fletch.UiRawInput {
+        mouse: math.Vec2.ZERO,
+        wheel_y: 0.0f32,
+        mouse_down: false,
+        mouse_pressed: false,
+        mouse_released: false,
+        key_backspace: false,
+        key_enter: false,
+        key_escape: false,
     }
 }
 
@@ -147,9 +181,7 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) n
     ]
     for i in 0..27u64 {
         let bytes = read_asset_bytes(static_models[i].1)
-        if bytes.len() > 0u64 {
-            let _ = bank.register_glb(static_models[i].0, bytes)
-        }
+        if bytes.len() > 0u64 { let _ = bank.register_glb(static_models[i].0, bytes) }
     }
     let extra_models: [(str, str); 5] = [
         ("last_star", "models/characters/last_star.glb"),
@@ -160,33 +192,23 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) n
     ]
     for i in 0..5u64 {
         let bytes = read_asset_bytes(extra_models[i].1)
-        if bytes.len() > 0u64 {
-            let _ = bank.register_glb(extra_models[i].0, bytes)
-        }
+        if bytes.len() > 0u64 { let _ = bank.register_glb(extra_models[i].0, bytes) }
     }
-    // Load skinned KHR_mesh_quantization characters via register_animated_glb so IBM scales apply
     let mango_bytes = read_asset_bytes("models/characters/mango.glb")
     if mango_bytes.len() > 0u64 {
-        if bank.register_animated_glb("mango", mango_bytes) {
-            let _ = bank.select_skinned_clip("mango", "Idle")
-        }
+        if bank.register_animated_glb("mango", mango_bytes) { let _ = bank.select_skinned_clip("mango", "Idle") }
     }
     let spider_bytes = read_asset_bytes("models/characters/spider.glb")
     if spider_bytes.len() > 0u64 {
-        if bank.register_animated_glb("spider", spider_bytes) {
-            let _ = bank.select_skinned_clip("spider", "Idle")
-        }
+        if bank.register_animated_glb("spider", spider_bytes) { let _ = bank.select_skinned_clip("spider", "Idle") }
     }
     let fish_bytes = read_asset_bytes("models/characters/fish.glb")
     if fish_bytes.len() > 0u64 {
         if bank.register_animated_glb("fish", fish_bytes) {
-            if !bank.select_skinned_clip("fish", "Breach") {
-                let _ = bank.select_skinned_clip("fish", "Swim")
-            }
+            if !bank.select_skinned_clip("fish", "Breach") { let _ = bank.select_skinned_clip("fish", "Swim") }
         }
     }
     let tg1 = fletch_mac.MacSys.now_ns()
-
     let ktx_textures: [(str, str); 13] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
         ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
@@ -204,178 +226,10 @@ priv fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) n
     ]
     for i in 0..13u64 {
         let bytes = read_asset_bytes(ktx_textures[i].1)
-        if bytes.len() > 0u64 {
-            let _ = bank.register_ktx2(ktx_textures[i].0, bytes)
-        }
+        if bytes.len() > 0u64 { let _ = bank.register_ktx2(ktx_textures[i].0, bytes) }
     }
     let tk1 = fletch_mac.MacSys.now_ns()
     (tg1 - tg0, tk1 - tg1)
-}
-
-priv fn sort_f64_asc(mut xs: Vec<f64>) {
-    if xs.len() < 2u64 { return }
-    for i in 0..xs.len() {
-        let j = i + 1u64
-        while j < xs.len() {
-            if xs[j] < xs[i] {
-                let tmp = xs[i]
-                xs[i] = xs[j]
-                xs[j] = tmp
-            }
-            j = j + 1u64
-        }
-    }
-}
-
-priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_mac.MacSys, fletch_mac.OffscreenControl } {
-    ensure_dir(out_dir)
-    let stage = load_stage_1_1_visual()
-    let bass_mp3 = read_asset_bytes("audio/bgm_rhythm_bass.mp3")
-    let flute_mp3 = read_asset_bytes("audio/bgm_melody_flute.mp3")
-    let perc_mp3 = read_asset_bytes("audio/bgm_sparkle_perc.mp3")
-    let amb_mp3 = read_asset_bytes("audio/amb_meadow_breeze.mp3")
-
-    let t0 = fletch_mac.MacSys.now_ns()
-    let bank = mango_render.AssetBank.new()
-    let (glb_ns, ktx_ns) = register_world1_assets(mut bank)
-    let ta0 = fletch_mac.MacSys.now_ns()
-    let audio = mango_render.WorldAudioState.load_and_start_world1(bass_mp3, flute_mp3, perc_mp3, amb_mp3)
-    let ta1 = fletch_mac.MacSys.now_ns()
-    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
-    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
-    let t_ready = fletch_mac.MacSys.now_ns()
-    let cold_start_ms = (t_ready - t0).to_f64() / 1000000.0
-    let glb_ms = glb_ns.to_f64() / 1000000.0
-    let ktx2_ms = ktx_ns.to_f64() / 1000000.0
-    let audio_ms = (ta1 - ta0).to_f64() / 1000000.0
-    let setup_ms = (t_ready - ta1).to_f64() / 1000000.0
-
-    // Capture 3 exact Stage 1-1 parity poses
-    renderer.render_frame(mut bank, mango_render.stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
-    let spawn_img = fletch_mac.Offscreen.snapshot_image()
-    let ok1 = save_png("${out_dir}/1_1_spawn.png", spawn_img)
-
-    renderer.render_frame(mut bank, mango_render.stage_1_1_mid_valley_cam_x(), 416.0, 220.0, 0.8f32, 0.0f32)
-    let mid_img = fletch_mac.Offscreen.snapshot_image()
-    let ok2 = save_png("${out_dir}/1_1_mid_valley.png", mid_img)
-
-    renderer.render_frame(mut bank, mango_render.stage_1_1_goal_cam_x(), 1648.0, 188.0, 1.1f32, 0.0f32)
-    let goal_img = fletch_mac.Offscreen.snapshot_image()
-    let ok3 = save_png("${out_dir}/1_1_goal.png", goal_img)
-
-    let depth_copy_ok = renderer.last_depth_copy_ok
-    let extra_lights = renderer.last_extra_light_count
-    let shaders_loaded = renderer.shaders.loaded_count
-    let frame_failed = fletch_mac.Offscreen.last_frame_failed()
-
-    // Warm-up 3 frames so one-time Metal PSO/resource init never skews p95
-    for wi in 0..3u32 {
-        renderer.render_frame(mut bank, 4.35f32 + wi.to_f32() * 0.25f32, 64.0 + wi.to_f64() * 8.0, 220.0, 0.2f32 + wi.to_f32() / 60.0f32, 0.0f32)
-        fletch_mac.Offscreen.present()
-    }
-
-    // 60-frame sweep benchmark (separate render-only vs present timings)
-    let frame_samples: Vec<f64> = []
-    let render_ns_sum: u64 = 0u64
-    let present_ns_sum: u64 = 0u64
-    let tb0 = fletch_mac.MacSys.now_ns()
-    for fi in 0..60u32 {
-        let cx = 4.35f32 + fi.to_f32() * 0.5f32
-        let mx = 64.0 + fi.to_f64() * 24.0
-        let tsec = fi.to_f32() / 60.0f32
-        let tf0 = fletch_mac.MacSys.now_ns()
-        renderer.render_frame(mut bank, cx, mx, 220.0, tsec, 0.0f32)
-        let tf1 = fletch_mac.MacSys.now_ns()
-        fletch_mac.Offscreen.present()
-        let tf2 = fletch_mac.MacSys.now_ns()
-        render_ns_sum = render_ns_sum + (tf1 - tf0)
-        present_ns_sum = present_ns_sum + (tf2 - tf1)
-        frame_samples.push((tf2 - tf0).to_f64() / 1000000.0)
-    }
-    let tb1 = fletch_mac.MacSys.now_ns()
-    sort_f64_asc(mut frame_samples)
-    let min_ms = frame_samples[0u64]
-    let p50_ms = frame_samples[30u64]
-    let p95_ms = frame_samples[57u64]
-    let max_ms = frame_samples[59u64]
-    let bench_ms = (tb1 - tb0).to_f64() / 1000000.0
-    let avg_ms = bench_ms / 60.0
-    let render_avg_ms = (render_ns_sum.to_f64() / 60.0) / 1000000.0
-    let present_avg_ms = (present_ns_sum.to_f64() / 60.0) / 1000000.0
-    let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
-    let bench_failed = fletch_mac.Offscreen.last_frame_failed()
-
-    let models_n = bank.models.len()
-    let skinned_n = bank.skinned.len()
-    let textures_n = bank.textures.len()
-    let m_fail = bank.model_load_failures
-    let t_fail = bank.tex_load_failures
-    let last_err = bank.last_load_error.clone()
-    let a_sync = audio.synced_count
-    let a_fail = audio.load_failures
-
-    // Diagnostic phase timings (30 frames each, zero extra RT allocation)
-    let ts0 = fletch_mac.MacSys.now_ns()
-    for fi in 0..30u32 {
-        let tsec = 2.0f32 + fi.to_f32() / 60.0f32
-        if bank.find_skinned_idx("mango") is .Some(mi) { bank.skinned[mi].update_pose(tsec) }
-        if bank.find_skinned_idx("spider") is .Some(spi) { bank.skinned[spi].update_pose(tsec) }
-        if bank.find_skinned_idx("fish") is .Some(fsi) { bank.skinned[fsi].update_pose(tsec) }
-    }
-    let ts1 = fletch_mac.MacSys.now_ns()
-    let skin_ms = ((ts1 - ts0).to_f64() / 30.0) / 1000000.0
-
-    let saved_dof = renderer.config.enable_dof
-    renderer.config.enable_dof = false
-    let td0 = fletch_mac.MacSys.now_ns()
-    for fi in 0..30u32 {
-        let cx = 4.35f32 + fi.to_f32() * 0.5f32
-        renderer.render_frame(mut bank, cx, 64.0 + fi.to_f64() * 24.0, 220.0, 3.0f32 + fi.to_f32() / 60.0f32, 0.0f32)
-        fletch_mac.Offscreen.present()
-    }
-    let td1 = fletch_mac.MacSys.now_ns()
-    let no_dof_ms = ((td1 - td0).to_f64() / 30.0) / 1000000.0
-    renderer.config.enable_dof = saved_dof
-
-    let saved_csm = renderer.config.enable_csm
-    renderer.config.enable_csm = false
-    renderer.config.enable_dof = false
-    let tc0 = fletch_mac.MacSys.now_ns()
-    for fi in 0..30u32 {
-        let cx = 4.35f32 + fi.to_f32() * 0.5f32
-        renderer.render_frame(mut bank, cx, 64.0 + fi.to_f64() * 24.0, 220.0, 4.0f32 + fi.to_f32() / 60.0f32, 0.0f32)
-        fletch_mac.Offscreen.present()
-    }
-    let tc1 = fletch_mac.MacSys.now_ns()
-    let no_dof_csm_ms = ((tc1 - tc0).to_f64() / 30.0) / 1000000.0
-    renderer.config.enable_csm = saved_csm
-    renderer.config.enable_dof = saved_dof
-
-    let saved_bloom = renderer.config.enable_bloom
-    let saved_rays = renderer.config.enable_god_rays
-    let saved_cas = renderer.config.enable_cas
-    renderer.config.enable_bloom = false
-    renderer.config.enable_god_rays = false
-    renderer.config.enable_dof = false
-    renderer.config.enable_cas = false
-    let tr0 = fletch_mac.MacSys.now_ns()
-    for fi in 0..30u32 {
-        let cx = 4.35f32 + fi.to_f32() * 0.5f32
-        renderer.render_frame(mut bank, cx, 64.0 + fi.to_f64() * 24.0, 220.0, 5.0f32 + fi.to_f32() / 60.0f32, 0.0f32)
-        fletch_mac.Offscreen.present()
-    }
-    let tr1 = fletch_mac.MacSys.now_ns()
-    let raw_no_post_ms = ((tr1 - tr0).to_f64() / 30.0) / 1000000.0
-    renderer.config.enable_bloom = saved_bloom
-    renderer.config.enable_god_rays = saved_rays
-    renderer.config.enable_dof = saved_dof
-    renderer.config.enable_cas = saved_cas
-
-    audio.unload()
-    renderer.unload()
-    bank.unload()
-
-    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${min_ms} p50_ms=${p50_ms} p95_ms=${p95_ms} max_ms=${max_ms} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} skin_ms=${skin_ms} no_dof_ms=${no_dof_ms} no_dof_csm_ms=${no_dof_csm_ms} raw_no_post_ms=${raw_no_post_ms} frame_failed=${frame_failed} bench_failed=${bench_failed} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${models_n} skinned=${skinned_n} textures=${textures_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${a_sync} audio_fail=${a_fail} last_err='${last_err}'")
 }
 
 priv fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
@@ -395,9 +249,7 @@ priv fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { st
     ]
     for i in 0..12u64 {
         let bytes = read_asset_bytes(extra_glbs[i].1)
-        if bytes.len() > 0u64 {
-            let _ = bank.register_glb(extra_glbs[i].0, bytes)
-        }
+        if bytes.len() > 0u64 { let _ = bank.register_glb(extra_glbs[i].0, bytes) }
     }
     let biome_ktx: [(str, str); 24] = [
         ("canopy_leaf_albedo", "textures/canopy_leaf_albedo.ktx2"),
@@ -427,10 +279,100 @@ priv fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { st
     ]
     for i in 0..24u64 {
         let bytes = read_asset_bytes(biome_ktx[i].1)
-        if bytes.len() > 0u64 {
-            let _ = bank.register_ktx2(biome_ktx[i].0, bytes)
+        if bytes.len() > 0u64 { let _ = bank.register_ktx2(biome_ktx[i].0, bytes) }
+    }
+}
+
+priv fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudioState needs { std.sys.Fs, fletch.Audio } {
+    match biome {
+        .SunpetalMeadow => mango_render.WorldAudioState.load_and_start_world1(
+            read_asset_bytes("audio/bgm_rhythm_bass.mp3"),
+            read_asset_bytes("audio/bgm_melody_flute.mp3"),
+            read_asset_bytes("audio/bgm_sparkle_perc.mp3"),
+            read_asset_bytes("audio/amb_meadow_breeze.mp3"),
+        ),
+        .CanopyGlade => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_canopy_glade.mp3"), read_asset_bytes("audio/amb_canopy_rustle.mp3")),
+        .MagmaBasalt => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_volcanic_forge.mp3"), read_asset_bytes("audio/amb_volcanic_lava.mp3")),
+        .CloudspireSkyway => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_cloudspire_skyway.mp3"), read_asset_bytes("audio/amb_cloudspire_winds.mp3")),
+        .ObsidianKeep => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_obsidian_keep.mp3"), read_asset_bytes("audio/amb_obsidian_echo.mp3")),
+        .FrostbiteGlacier => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_frostbite_glacier.mp3"), read_asset_bytes("audio/amb_frostbite_wind.mp3")),
+        .StarlightWhimsy => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_whimsy_dreamscape.mp3"), read_asset_bytes("audio/amb_whimsy_chimes.mp3")),
+    }
+}
+
+priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) {
+    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: 1001u64, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42 })
+    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: 1002u64, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29 })
+}
+
+priv fn sort_f64_asc(mut xs: Vec<f64>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] { let tmp = xs[i]; xs[i] = xs[j]; xs[j] = tmp }
+            j = j + 1u64
         }
     }
+}
+
+priv fn run_capture_1_1(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_mac.MacSys, fletch_mac.OffscreenControl } {
+    ensure_dir(out_dir)
+    let stage = load_stage_1_1_visual()
+    let t0 = fletch_mac.MacSys.now_ns()
+    let bank = mango_render.AssetBank.new()
+    let (glb_ns, ktx_ns) = register_world1_assets(mut bank)
+    let ta0 = fletch_mac.MacSys.now_ns()
+    let audio = load_audio_for_biome(.SunpetalMeadow)
+    let ta1 = fletch_mac.MacSys.now_ns()
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+    let t_ready = fletch_mac.MacSys.now_ns()
+    let cold_start_ms = (t_ready - t0).to_f64() / 1000000.0
+    let glb_ms = glb_ns.to_f64() / 1000000.0
+    let ktx2_ms = ktx_ns.to_f64() / 1000000.0
+    let audio_ms = (ta1 - ta0).to_f64() / 1000000.0
+    let setup_ms = (t_ready - ta1).to_f64() / 1000000.0
+
+    renderer.render_frame(mut bank, mango_render.stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+    let ok1 = save_png("${out_dir}/1_1_spawn.png", fletch_mac.Offscreen.snapshot_image())
+    renderer.render_frame(mut bank, mango_render.stage_1_1_mid_valley_cam_x(), 416.0, 220.0, 0.8f32, 0.0f32)
+    let ok2 = save_png("${out_dir}/1_1_mid_valley.png", fletch_mac.Offscreen.snapshot_image())
+    renderer.render_frame(mut bank, mango_render.stage_1_1_goal_cam_x(), 1648.0, 188.0, 1.1f32, 0.0f32)
+    let ok3 = save_png("${out_dir}/1_1_goal.png", fletch_mac.Offscreen.snapshot_image())
+
+    let depth_copy_ok = renderer.last_depth_copy_ok
+    let extra_lights = renderer.last_extra_light_count
+    let shaders_loaded = renderer.shaders.loaded_count
+    let frame_failed = fletch_mac.Offscreen.last_frame_failed()
+
+    for wi in 0..3u32 {
+        renderer.render_frame(mut bank, 4.35f32 + wi.to_f32() * 0.25f32, 64.0 + wi.to_f64() * 8.0, 220.0, 0.2f32 + wi.to_f32() / 60.0f32, 0.0f32)
+        fletch_mac.Offscreen.present()
+    }
+    let frame_samples: Vec<f64> = []
+    let render_ns_sum = 0u64
+    let present_ns_sum = 0u64
+    let tb0 = fletch_mac.MacSys.now_ns()
+    for fi in 0..60u32 {
+        let tf0 = fletch_mac.MacSys.now_ns()
+        renderer.render_frame(mut bank, 4.35f32 + fi.to_f32() * 0.5f32, 64.0 + fi.to_f64() * 24.0, 220.0, fi.to_f32() / 60.0f32, 0.0f32)
+        let tf1 = fletch_mac.MacSys.now_ns()
+        fletch_mac.Offscreen.present()
+        let tf2 = fletch_mac.MacSys.now_ns()
+        render_ns_sum = render_ns_sum + (tf1 - tf0)
+        present_ns_sum = present_ns_sum + (tf2 - tf1)
+        frame_samples.push((tf2 - tf0).to_f64() / 1000000.0)
+    }
+    let bench_ms = (fletch_mac.MacSys.now_ns() - tb0).to_f64() / 1000000.0
+    sort_f64_asc(mut frame_samples)
+    let avg_ms = bench_ms / 60.0
+    let render_avg_ms = (render_ns_sum.to_f64() / 60.0) / 1000000.0
+    let present_avg_ms = (present_ns_sum.to_f64() / 60.0) / 1000000.0
+    let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
+
+    out_line("[mango_mac] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} frame_failed=${frame_failed} bench_failed=${fletch_mac.Offscreen.last_frame_failed()} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    audio.unload(); renderer.unload(); bank.unload()
 }
 
 priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch_mac.MacSys, fletch_mac.OffscreenControl } {
@@ -439,79 +381,348 @@ priv fn run_capture_worlds(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, flet
     let (_gns, _kns) = register_world1_assets(mut bank)
     register_extra_biome_assets(mut bank)
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
-
-    let specs: [(str, str, str, str, f32, f64); 7] = [
-        ("w1_p1", "1_1.png", "", "audio/amb_meadow_breeze.mp3", 12.2f32, 416.0),
-        ("w2_p1", "2_1.png", "audio/bgm_canopy_glade.mp3", "audio/amb_canopy_rustle.mp3", 11.4f32, 390.0),
-        ("w3_p1", "3_1.png", "audio/bgm_volcanic_forge.mp3", "audio/amb_volcanic_lava.mp3", 11.4f32, 390.0),
-        ("w4_p1", "4_1.png", "audio/bgm_cloudspire_skyway.mp3", "audio/amb_cloudspire_winds.mp3", 11.4f32, 390.0),
-        ("w5_p1", "5_1.png", "audio/bgm_obsidian_keep.mp3", "audio/amb_obsidian_echo.mp3", 11.4f32, 390.0),
-        ("w6_p1", "6_1.png", "audio/bgm_frostbite_glacier.mp3", "audio/amb_frostbite_wind.mp3", 11.4f32, 390.0),
-        ("w7_p1", "7_1.png", "audio/bgm_whimsy_dreamscape.mp3", "audio/amb_whimsy_chimes.mp3", 12.8f32, 420.0),
+    let specs: [(str, str, mango_core.BiomeId, f32, f64); 7] = [
+        ("w1_p1", "1_1.png", .SunpetalMeadow, 12.2f32, 416.0),
+        ("w2_p1", "2_1.png", .CanopyGlade, 11.4f32, 390.0),
+        ("w3_p1", "3_1.png", .MagmaBasalt, 11.4f32, 390.0),
+        ("w4_p1", "4_1.png", .CloudspireSkyway, 11.4f32, 390.0),
+        ("w5_p1", "5_1.png", .ObsidianKeep, 11.4f32, 390.0),
+        ("w6_p1", "6_1.png", .FrostbiteGlacier, 11.4f32, 390.0),
+        ("w7_p1", "7_1.png", .StarlightWhimsy, 12.8f32, 420.0),
     ]
-    let ok_count: u32 = 0u32
-    let audio_ok: u32 = 0u32
-    let audio_fail: u32 = 0u32
+    let ok_count = 0u32
+    let audio_ok = 0u32
+    let audio_fail = 0u32
     let t0 = fletch_mac.MacSys.now_ns()
     for i in 0..7u64 {
         let sp = specs[i]
         let stage = load_stage_visual_by_id(sp.0)
-        let audio = if i == 0u64 {
-            mango_render.WorldAudioState.load_and_start_world1(
-                read_asset_bytes("audio/bgm_rhythm_bass.mp3"),
-                read_asset_bytes("audio/bgm_melody_flute.mp3"),
-                read_asset_bytes("audio/bgm_sparkle_perc.mp3"),
-                read_asset_bytes(sp.3),
-            )
-        } else {
-            mango_render.WorldAudioState.load_and_start_biome(
-                read_asset_bytes(sp.2),
-                read_asset_bytes(sp.3),
-            )
-        }
+        let audio = load_audio_for_biome(sp.2)
         audio_ok = audio_ok + audio.synced_count
         audio_fail = audio_fail + audio.load_failures
         let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
-        renderer.render_frame(mut bank, sp.4, sp.5, 220.0, 0.9f32, 0.0f32)
-        let img = fletch_mac.Offscreen.snapshot_image()
-        if save_png("${out_dir}/${sp.1}", img) { ok_count = ok_count + 1u32 }
-        renderer.unload()
-        audio.unload()
+        renderer.render_frame(mut bank, sp.3, sp.4, 220.0, 0.9f32, 0.0f32)
+        if save_png("${out_dir}/${sp.1}", fletch_mac.Offscreen.snapshot_image()) { ok_count = ok_count + 1u32 }
+        renderer.unload(); audio.unload()
     }
     let dt_ms = (fletch_mac.MacSys.now_ns() - t0).to_f64() / 1000000.0
-    let frame_failed = fletch_mac.Offscreen.last_frame_failed()
-    let models_n = bank.models.len()
-    let tex_n = bank.textures.len()
-    let m_fail = bank.model_load_failures
-    let t_fail = bank.tex_load_failures
+    out_line("[mango_mac] CAPTURE_WORLDS pngs=${ok_count}/7 total_ms=${dt_ms} frame_failed=${fletch_mac.Offscreen.last_frame_failed()} models=${bank.models.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio_ok} audio_fail=${audio_fail}")
     bank.unload()
-    out_line("[mango_mac] CAPTURE_WORLDS pngs=${ok_count}/7 total_ms=${dt_ms} frame_failed=${frame_failed} models=${models_n} textures=${tex_n} m_fail=${m_fail} t_fail=${t_fail} audio_synced=${audio_ok} audio_fail=${audio_fail}")
+}
+
+priv fn run_capture_studio(out_dir: str) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch_mac.MacSys, fletch_mac.OffscreenControl, mango_steam.MangoSteamSys } {
+    ensure_dir(out_dir)
+    let steam_ok = mango_steam.init_offline(480u32)
+    let bank = mango_render.AssetBank.new()
+    let (_gns, _kns) = register_world1_assets(mut bank)
+    let doc = load_studio_doc_by_id("w1_p1")
+    let stage = doc.to_stage_visual()
+    let fw = doc.to_fletch_world()
+    let st = mango_studio.StudioAppState.new_with_doc(move doc)
+    seed_mock_workshop(mut st)
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let r1 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let pr1_h = std.num.max(64, r1.preview_rect.h - 36).to_f32()
+    let pr1_w = std.f32.min(std.num.max(64, r1.preview_rect.w - 4).to_f32(), pr1_h * (16.0f32 / 9.0f32))
+    let pr1_x = r1.preview_rect.x.to_f32() + (r1.preview_rect.w.to_f32() - pr1_w) * 0.5f32
+    let pr1 = fletch.RectF.new(pr1_x, r1.preview_rect.y.to_f32() + 32.0f32, pr1_w, pr1_h)
+    renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr1, false)
+    let ok1 = save_png("${out_dir}/studio_split.png", fletch_mac.Offscreen.snapshot_image())
+
+    st.mode = .Playtest
+    st.show_collision_debug = true
+    for _ti in 0..30u32 {
+        let rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32, jump_pressed: _ti == 8u32, jump_held: _ti >= 8u32 && _ti <= 18u32 }, 1.0f32 / 60.0f32)
+        st.playtest_player_x = rep.player_pos.x
+        st.playtest_player_y = rep.player_pos.y
+        st.playtest_player_vx = rep.player_vel.x
+        st.playtest_player_vy = rep.player_vel.y
+        st.playtest_grounded = rep.grounded
+        st.playtest_coins = rep.coins_collected
+        st.playtest_wonder_coins = rep.wonder_coins_collected
+        st.playtest_goal_reached = rep.goal_reached
+        st.playtest_time_sec = st.playtest_time_sec + 1.0f32 / 60.0f32
+    }
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let r2 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let pr2_h = std.num.max(64, r2.preview_rect.h - 36).to_f32()
+    let pr2_w = std.f32.min(std.num.max(64, r2.preview_rect.w - 4).to_f32(), pr2_h * (16.0f32 / 9.0f32))
+    let pr2_x = r2.preview_rect.x.to_f32() + (r2.preview_rect.w.to_f32() - pr2_w) * 0.5f32
+    let pr2 = fletch.RectF.new(pr2_x, r2.preview_rect.y.to_f32() + 32.0f32, pr2_w, pr2_h)
+    let mx_px = (st.playtest_player_x / 0.03125f32).to_f64()
+    let my_px = (252.0f32 - (st.playtest_player_y - 1.0f32) / 0.03125f32).to_f64()
+    let cam_x_play = std.f32.max(4.35f32, st.playtest_player_x + 2.0f32)
+    renderer.render_frame_to_rect_debug(mut bank, cam_x_play, mx_px, my_px, 1.2f32, 0.0f32, pr2, false, true, fw.cw)
+    let ok2 = save_png("${out_dir}/studio_playtest.png", fletch_mac.Offscreen.snapshot_image())
+
+    st.mode = .Edit
+    st.modal = .SharePack
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let _r3 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let ok3 = save_png("${out_dir}/studio_share_qr.png", fletch_mac.Offscreen.snapshot_image())
+
+    let card_bytes: Vec<u8> = try {
+        mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)?
+    } catch {
+        image.Error.Malformed => [],
+        image.Error.Unsupported => [],
+        image.Error.PixelLimit { .. } => [],
+    }
+    let ok4 = if card_bytes.len() > 0u64 { save_bytes("${out_dir}/share_card.png", card_bytes) } else { false }
+    let frame_failed = fletch_mac.Offscreen.last_frame_failed()
+    mango_steam.shutdown()
+    out_line("[mango_mac] CAPTURE_STUDIO pngs=${ok1},${ok2},${ok3},${ok4} share_card_bytes=${card_bytes.len()} steam_ok=${steam_ok} workshop_items=${st.workshop_items.len()} frame_failed=${frame_failed}")
+    renderer.unload(); bank.unload()
+}
+
+priv fn run_bench_ab() needs { std.sys.Fs, std.sys.Stdio, fletch_mac.MacSys } {
+    let json_text = load_stages_json_text()
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(doc) = parsed else { out_line("[mango_mac] BENCH_AB failed: stages_35.json unreadable"); return }
+    let .Some(stages) = doc.root().get("stages") else { out_line("[mango_mac] BENCH_AB failed: missing stages"); return }
+
+    let tc0 = fletch_mac.MacSys.now_ns()
+    for _r in 0..5u32 {
+        for i in 0..stages.len() {
+            if stages.at(i) is .Some(entry) {
+                if entry.get("smw1z") is .Some(sv) {
+                    if sv.as_str() is .Some(code) {
+                        let dec: Vec<u8> = try { mango_core.decode_smw1z_json(code)? } catch { err => { out_line("[mango_mac] BENCH_AB decode err: ${err}"); [] } }
+                        let _enc = mango_core.encode_smw1z_json(dec)
+                    }
+                }
+            }
+        }
+    }
+    let codec_36_ms = ((fletch_mac.MacSys.now_ns() - tc0).to_f64() / 1000000.0) / 5.0
+
+    let tp0 = fletch_mac.MacSys.now_ns()
+    for _r in 0..10u32 {
+        for i in 0..stages.len() {
+            if stages.at(i) is .Some(entry) {
+                if entry.get("level") is .Some(lvl) {
+                    let _dg = mango_core.compute_clear_check_digest_from_doc_node(lvl)
+                    let _pc = mango_core.analyze_pacing_by_screen_from_doc(lvl)
+                    let _fd = mango_core.audit_level_reachability_from_doc(lvl)
+                }
+            }
+        }
+    }
+    let pacing_36_ms = ((fletch_mac.MacSys.now_ns() - tp0).to_f64() / 1000000.0) / 10.0
+
+    let qr_payload = ""
+    if stages.at(0u64) is .Some(s0) {
+        if s0.get("smw1z") is .Some(sv) {
+            if sv.as_str() is .Some(c) { qr_payload = c.clone() }
+        }
+    }
+    let qb: [u8] = qr_payload
+    let tq0 = fletch_mac.MacSys.now_ns()
+    for _r in 0..10u32 { let _q = mango_core.encode_qr_matrix(qb) }
+    let qr_1_1_ms = ((fletch_mac.MacSys.now_ns() - tq0).to_f64() / 1000000.0) / 10.0
+
+    let sim_steps = 0u64
+    let ts0 = fletch_mac.MacSys.now_ns()
+    for i in 0..stages.len() {
+        if stages.at(i) is .Some(entry) {
+            if entry.get("level") is .Some(lvl) {
+                let player = mango_core.MangoPlayer.from_level_doc(lvl)
+                let phys = mango_core.PhysicsWorld.from_level_doc(lvl)
+                let ents = mango_core.SandboxEntities.from_level_doc(lvl, mut phys)
+                let inp = mango_core.PlayerInput.from_bitmask(2u32)
+                for _t in 0..60u32 {
+                    let _ev = mango_core.step_simulation_tick(mut player, mut phys, mut ents, 1.0 / 60.0, inp)
+                    sim_steps = sim_steps + 1u64
+                }
+            }
+        }
+    }
+    let sim_36x60_ms = (fletch_mac.MacSys.now_ns() - ts0).to_f64() / 1000000.0
+    let sim_us = if sim_steps > 0u64 { (sim_36x60_ms * 1000.0) / sim_steps.to_f64() } else { 0.0 }
+
+    let fw_steps = 0u64
+    let tf0 = fletch_mac.MacSys.now_ns()
+    for i in 0..stages.len() {
+        if stages.at(i) is .Some(entry) {
+            if entry.get("level") is .Some(lvl) {
+                let fw = mango_core.MangoFletchWorld.from_doc_node(lvl)
+                for _t in 0..60u32 {
+                    let _rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32 }, 1.0f32 / 60.0f32)
+                    fw_steps = fw_steps + 1u64
+                }
+            }
+        }
+    }
+    let fw_36x60_ms = (fletch_mac.MacSys.now_ns() - tf0).to_f64() / 1000000.0
+    let fw_us = if fw_steps > 0u64 { (fw_36x60_ms * 1000.0) / fw_steps.to_f64() } else { 0.0 }
+
+    out_line("[mango_mac] BENCH_AB codec_36_ms=${codec_36_ms} pacing_36_ms=${pacing_36_ms} qr_1_1_ms=${qr_1_1_ms} sim_36x60_ms=${sim_36x60_ms} sim_us_per_step=${sim_us} fletch_world_36x60_ms=${fw_36x60_ms} fletch_world_us_per_step=${fw_us} stages=${stages.len()} steps=${fw_steps}")
+}
+
+priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch.Input, fletch.Time, fletch.WindowControl, fletch.Clipboard, fletch.FileDialog, fletch_mac.MacSys, mango_steam.MangoSteamSys } {
+    let steam_ok = mango_steam.init_offline(480u32)
+    let bank = mango_render.AssetBank.new()
+    let (_gns, _kns) = register_world1_assets(mut bank)
+    register_extra_biome_assets(mut bank)
+    let in_studio = start_in_studio
+    let doc = load_studio_doc_by_id("w1_p1")
+    let fw = doc.to_fletch_world()
+    let vis = doc.to_stage_visual()
+    let renderer = mango_render.DioramaRenderer.create(mango_render.RenderPipelineConfig.gpu_1280x720(), move vis)
+    let audio = load_audio_for_biome(doc.biome)
+    let st = mango_studio.StudioAppState.new_with_doc(move doc)
+    seed_mock_workshop(mut st)
+    let hud = mango_studio.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
+    hud.steam_online = mango_steam.is_online()
+    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let t_sec = 0.0f32
+
+    while !fletch.window_should_close() {
+        fletch.poll_events()
+        let _cb = mango_steam.run_frame()
+        let dt = std.f32.clamp(fletch.get_frame_time(), 0.001f32, 0.05f32)
+        t_sec = t_sec + dt
+        audio.update_streams(math.Vec3.new(st.playtest_player_x, st.playtest_player_y, 0.0f32))
+
+        fletch.begin_drawing()
+        ui.begin_frame()
+        if in_studio {
+            let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+            if sr.switch_to_campaign { in_studio = false }
+            if sr.reload_3d_stage {
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+            }
+            if sr.restart_playtest { fw = st.doc.to_fletch_world() }
+            if sr.copy_share_code { let _ = fletch.clipboard_set_text(st.doc.last_share_code) }
+            if sr.export_share_card {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("PNG Image", ["png"])]
+                if fletch.save_file_dialog("Export ShareCard", ".", "share_card.png", filters) is .Some(p) {
+                    let bytes: Vec<u8> = try { mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)? } catch { image.Error.Malformed => [], image.Error.Unsupported => [], image.Error.PixelLimit { .. } => [] }
+                    if bytes.len() > 0u64 { let _ = save_bytes(p, bytes) }
+                }
+            }
+            if sr.save_json_requested {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
+                if fletch.save_file_dialog("Save Stage JSON", ".", "${st.doc.id}.json", filters) is .Some(p) {
+                    let jb: [u8] = st.doc.to_json_string()
+                    let _ = save_bytes(p, jb)
+                }
+            }
+            if sr.load_json_requested {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
+                if fletch.open_file_dialog("Load Stage JSON", ".", filters) is .Some(p) {
+                    let loaded = try { std.sys.Fs.read_text(p)? } catch {
+                        std.sys.IoError { .. } => { out_line("[mango_mac] load json io error: ${p}"); "" },
+                        std.Malformed { .. } => { out_line("[mango_mac] load json utf8 error: ${p}"); "" },
+                    }
+                    if loaded.len() > 0u64 {
+                        let parsed_opt: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(loaded)?) } catch { std.json.Bad { .. } => .None }
+                        if parsed_opt is .Some(jd) {
+                            st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                            renderer.reload_stage(st.doc.to_stage_visual())
+                            fw = st.doc.to_fletch_world()
+                        }
+                    }
+                }
+            }
+            if sr.requested_stage_id is .Some(sid) {
+                st.doc = load_studio_doc_by_id(sid)
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+            }
+            if st.mode == .Playtest {
+                let wx_in = (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 }) - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+                let rep = fw.step(mango_core.MangoFletchInput { wish_x: wx_in, jump_pressed: fletch.is_key_pressed(.Space), jump_held: fletch.is_key_down(.Space) }, dt)
+                if rep.coins_collected > st.playtest_coins { let _ = mango_render.trigger_rumble(0u32, .Coin) }
+                st.playtest_player_x = rep.player_pos.x
+                st.playtest_player_y = rep.player_pos.y
+                st.playtest_grounded = rep.grounded
+                st.playtest_coins = rep.coins_collected
+                st.playtest_wonder_coins = rep.wonder_coins_collected
+                st.playtest_goal_reached = rep.goal_reached
+            }
+            if st.modal == .None && sr.preview_rect.w > 64 {
+                let pr_h = std.num.max(64, sr.preview_rect.h - 36).to_f32()
+                let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
+                let pr_x = sr.preview_rect.x.to_f32() + (sr.preview_rect.w.to_f32() - pr_w) * 0.5f32
+                let pr = fletch.RectF.new(pr_x, sr.preview_rect.y.to_f32() + 32.0f32, pr_w, pr_h)
+                let cam_x = std.f32.max(4.35f32, st.playtest_player_x + 2.0f32)
+                renderer.render_frame_to_rect_debug(mut bank, cam_x, (st.playtest_player_x / 0.03125f32).to_f64(), (252.0f32 - (st.playtest_player_y - 1.0f32) / 0.03125f32).to_f64(), t_sec, 0.0f32, pr, false, st.show_collision_debug && st.mode == .Playtest, fw.cw)
+            }
+        } else {
+            let wx_in = if !hud.paused && !hud.victory && !hud.stage_picker_open {
+                (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 }) - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+            } else { 0.0f32 }
+            let rep = fw.step(mango_core.MangoFletchInput { wish_x: wx_in, jump_pressed: fletch.is_key_pressed(.Space), jump_held: fletch.is_key_down(.Space) }, dt)
+            hud.coins = rep.coins_collected
+            hud.wonder_coins = rep.wonder_coins_collected
+            hud.timer_sec = hud.timer_sec + dt
+            if rep.goal_reached { hud.victory = true }
+            let cam_x = std.f32.max(4.35f32, rep.player_pos.x + 2.0f32)
+            renderer.render_frame(mut bank, cam_x, (rep.player_pos.x / 0.03125f32).to_f64(), (252.0f32 - (rep.player_pos.y - 1.0f32) / 0.03125f32).to_f64(), t_sec, 0.0f32)
+            let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
+            if hr.switch_to_studio { in_studio = true }
+            if hr.replay_clicked { fw = st.doc.to_fletch_world(); hud.timer_sec = 0.0f32 }
+            if hr.selected_stage_id is .Some(sid) {
+                st.doc = load_studio_doc_by_id(sid)
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+                audio.unload()
+                audio = load_audio_for_biome(st.doc.biome)
+                hud.stage_name = st.doc.name.clone()
+                hud.biome = st.doc.biome
+                hud.timer_sec = 0.0f32
+            }
+        }
+        ui.end_frame()
+        fletch.end_drawing()
+    }
+    audio.unload(); renderer.unload(); bank.unload()
+    let _ = steam_ok
+    mango_steam.shutdown()
 }
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
-    if args.len() >= 2u64 && args[0u64] == "--capture-worlds" {
-        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
-            run_capture_worlds(args[1u64])
-        }
+    let flag = if args.len() >= 1u64 { args[0u64] } else { "" }
+    let flag2 = if args.len() >= 2u64 { args[1u64] } else { "" }
+    let arg_path = if flag == "--capture-worlds" || flag == "--capture-1-1" || flag == "--capture-studio" {
+        if args.len() >= 2u64 { args[1u64] } else { "/tmp/smw_out" }
+    } else {
+        if args.len() >= 3u64 { args[2u64] } else { "/tmp/smw_out" }
+    }
+    if flag == "--capture-worlds" || flag2 == "--capture-worlds" {
+        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } { run_capture_worlds(arg_path) }
         return
     }
-    if args.len() >= 3u64 && args[1u64] == "--capture-worlds" {
-        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
-            run_capture_worlds(args[2u64])
-        }
+    if flag == "--capture-1-1" || flag2 == "--capture-1-1" {
+        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } { run_capture_1_1(arg_path) }
         return
     }
-    if args.len() >= 2u64 && args[0u64] == "--capture-1-1" {
-        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
-            run_capture_1_1(args[1u64])
-        }
+    if flag == "--capture-studio" || flag2 == "--capture-studio" {
+        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true), mango_steam.MangoSteamSys } { run_capture_studio(arg_path) }
         return
     }
-    if args.len() >= 3u64 && args[1u64] == "--capture-1-1" {
-        provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
-            run_capture_1_1(args[2u64])
-        }
+    if flag == "--bench-ab" || flag2 == "--bench-ab" {
+        provide { fletch_mac.MacSys } { run_bench_ab() }
+        return
+    }
+    if flag == "--play" || flag2 == "--play" {
+        provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Whimsy", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } { run_interactive(false) }
+        return
+    }
+    if flag == "--studio" || flag2 == "--studio" {
+        provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Studio", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } { run_interactive(true) }
         return
     }
     let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
@@ -525,5 +736,5 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
         app_id = mango_steam.app_id()
         mango_steam.shutdown()
     }
-    out_line("[mango_mac] M3 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
+    out_line("[mango_mac] M4 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
 }

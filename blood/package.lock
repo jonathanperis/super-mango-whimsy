@@ -30,18 +30,18 @@ Lock {
     LockedDep {
       name: "fletch"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.4"
-      commit: "c1615857cb235f86cd21f55d62fcc580ea926ea5"
-      hash: "blake3:45724c03f038c8b261871f4e680f7801930eec2962b69e91a9b71e23eaa04f1a"
+      version: "0.1.0-beta.5"
+      commit: "373097e47ee2451da82a6a521a7af1cc3daf5405"
+      hash: "blake3:e478246a6e3b28debe1bded192efe21ae855352d79b83567a0c218dd65729ef2"
       path: "pkg/fletch"
       deps: ["color", "flac", "image", "materials", "math", "noise", "shader"]
     }
     LockedDep {
       name: "fletch_linux"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.4"
-      commit: "c1615857cb235f86cd21f55d62fcc580ea926ea5"
-      hash: "blake3:596da22d97e35522834a101f79f787194432c5c0abf2b93a3e794314273ee6fb"
+      version: "0.1.0-beta.5"
+      commit: "373097e47ee2451da82a6a521a7af1cc3daf5405"
+      hash: "blake3:68c0907f726ce3cad80899d1cc72c87df5b4d8333fd04c9f6f5e93b03634bc3f"
       path: "pkg/fletch_linux"
       deps: ["abi", "fletch", "image", "math"]
       allow_ffi: true
@@ -49,9 +49,9 @@ Lock {
     LockedDep {
       name: "fletch_mac"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.4"
-      commit: "c1615857cb235f86cd21f55d62fcc580ea926ea5"
-      hash: "blake3:87bbe8088739381848513b16cea68a97c787f7527b7f712f0fa928ea485ec625"
+      version: "0.1.0-beta.5"
+      commit: "373097e47ee2451da82a6a521a7af1cc3daf5405"
+      hash: "blake3:90ce06f311b8cd3849b87d32cb2cd1ea2b15078933be5269da864d77674cabd6"
       path: "pkg/fletch_mac"
       deps: ["abi", "fletch", "image", "math"]
       allow_ffi: true
