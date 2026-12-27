@@ -262,7 +262,7 @@ test "M5 Bugbot regressions: wall coyote cleared on landing, bounce cooldown, sa
 }
 
 test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, buds, rails, tracks, wonder_wave, saws, spike_blocks, spike_platforms, zones" {
-    let json = "{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"initial_hearts\":4,\"physics\":{\"walk_max_speed\":270,\"run_max_speed\":378,\"gravity\":768,\"jump_speed\":384},\"floor_gaps\":[],\"star_greens\":[{\"x\":120,\"y\":232}],\"star_yellows\":[{\"x\":200,\"y\":232}],\"star_reds\":[{\"x\":280,\"y\":232}],\"wonder_buds\":[{\"x\":440,\"y\":232,\"reward\":\"coins\"},{\"x\":520,\"y\":232,\"reward\":\"bounce\"},{\"x\":600,\"y\":232,\"reward\":\"sparkle\"}],\"secret_stashes\":[{\"x\":680,\"y\":232,\"reward_score\":500}],\"rails\":[{\"layout\":\"HORIZ\",\"x\":760,\"y\":180,\"w\":6,\"h\":1,\"end_cap\":1},{\"layout\":\"VERT\",\"x\":880,\"y\":120,\"w\":1,\"h\":5,\"end_cap\":1},{\"layout\":\"RECT\",\"x\":960,\"y\":100,\"w\":4,\"h\":3,\"end_cap\":1}],\"tracks\":[{\"uid\":\"t_pp\",\"nodes\":[{\"x\":1120,\"y\":180},{\"x\":1200,\"y\":150},{\"x\":1280,\"y\":180}],\"mode\":\"ping_pong\",\"speed\":2.5},{\"uid\":\"t_lp\",\"nodes\":[{\"x\":1360,\"y\":160},{\"x\":1440,\"y\":160},{\"x\":1440,\"y\":200}],\"mode\":\"loop\",\"speed\":48}],\"float_platforms\":[{\"mode\":\"RAIL\",\"x\":760,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.0},{\"mode\":\"WONDER_WAVE\",\"x\":1520,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.2},{\"mode\":\"STATIC\",\"x\":1120,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":0,\"trackId\":\"t_pp\",\"trackOffset\":0.0}],\"circular_saws\":[{\"x\":1660,\"y\":232,\"patrol_x0\":1620,\"patrol_x1\":1700,\"direction\":1}],\"spike_blocks\":[{\"rail_index\":2,\"t_offset\":0.0,\"speed\":3.0}],\"spike_platforms\":[{\"x\":1780,\"y\":236,\"tile_count\":3}],\"zones\":[{\"kind\":\"wind\",\"x\":1880,\"y\":60,\"w\":100,\"h\":192,\"force_x\":240,\"force_y\":-620},{\"kind\":\"low_grav\",\"x\":2000,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"ice\",\"x\":2120,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"water\",\"x\":2240,\"y\":180,\"w\":80,\"h\":72},{\"kind\":\"lava\",\"x\":2340,\"y\":220,\"w\":40,\"h\":32}]}"
+    let json = "{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"initial_hearts\":4,\"physics\":{\"walk_max_speed\":270,\"run_max_speed\":378,\"gravity\":768,\"jump_speed\":384},\"floor_gaps\":[],\"star_greens\":[{\"x\":120,\"y\":232}],\"star_yellows\":[{\"x\":200,\"y\":232}],\"star_reds\":[{\"x\":280,\"y\":232}],\"wonder_buds\":[{\"x\":440,\"y\":232,\"reward\":\"coins\"},{\"x\":520,\"y\":232,\"reward\":\"bounce\"},{\"x\":600,\"y\":232,\"reward\":\"sparkle\"}],\"secret_stashes\":[{\"x\":680,\"y\":232,\"reward_score\":500}],\"rails\":[{\"layout\":\"HORIZ\",\"x\":760,\"y\":180,\"w\":6,\"h\":1,\"end_cap\":1},{\"layout\":\"VERT\",\"x\":880,\"y\":120,\"w\":1,\"h\":5,\"end_cap\":1},{\"layout\":\"RECT\",\"x\":960,\"y\":100,\"w\":4,\"h\":3,\"end_cap\":1}],\"tracks\":[{\"uid\":\"t_pp\",\"nodes\":[{\"x\":1120,\"y\":180},{\"x\":1200,\"y\":150},{\"x\":1280,\"y\":180}],\"mode\":\"ping_pong\",\"speed\":78},{\"uid\":\"t_lp\",\"nodes\":[{\"x\":1360,\"y\":160},{\"x\":1440,\"y\":160},{\"x\":1440,\"y\":200}],\"mode\":\"loop\",\"speed\":48}],\"float_platforms\":[{\"mode\":\"RAIL\",\"x\":760,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.0},{\"mode\":\"WONDER_WAVE\",\"x\":1520,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":2.2},{\"mode\":\"STATIC\",\"x\":1120,\"y\":180,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0.0,\"speed\":0,\"trackId\":\"t_pp\",\"trackOffset\":0.0}],\"circular_saws\":[{\"x\":1660,\"y\":232,\"patrol_x0\":1620,\"patrol_x1\":1700,\"direction\":1}],\"spike_blocks\":[{\"rail_index\":2,\"t_offset\":0.0,\"speed\":3.0}],\"spike_platforms\":[{\"x\":1780,\"y\":236,\"tile_count\":3}],\"zones\":[{\"kind\":\"wind\",\"x\":1880,\"y\":60,\"w\":100,\"h\":192,\"force_x\":240,\"force_y\":-620},{\"kind\":\"low_grav\",\"x\":2000,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"ice\",\"x\":2120,\"y\":60,\"w\":100,\"h\":192},{\"kind\":\"water\",\"x\":2240,\"y\":180,\"w\":80,\"h\":72},{\"kind\":\"lava\",\"x\":2340,\"y\":220,\"w\":40,\"h\":32}]}"
     let doc = std.json.Doc.parse(json)?
     let w = MangoFletchWorld.from_doc_node(doc.root())
     let floor_y = wy(FLOOR_Y).to_f32()
@@ -394,4 +394,73 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(2360.0).to_f32(), wy(236.0).to_f32(), 0.08f32))
     let lz_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
     assert lz_rep.hurt && lz_rep.hearts == 3u32
+}
+
+test "M7A Bugbot parity regressions: saw 180px/s top-left+default, wind once uncapped, open-end wait, track speed, spike preview" {
+    let json = "{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":1},{\"layout\":\"HORIZ\",\"x\":1100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":0}],\"tracks\":[{\"uid\":\"t_slow\",\"nodes\":[{\"x\":600,\"y\":140},{\"x\":700,\"y\":140}],\"mode\":\"ping_pong\",\"speed\":2.5}],\"float_platforms\":[{\"mode\":\"STATIC\",\"x\":600,\"y\":140,\"tile_count\":3,\"rail_index\":0,\"t_offset\":0,\"speed\":0,\"trackId\":\"t_slow\",\"trackOffset\":0}],\"circular_saws\":[{\"x\":300,\"y\":220,\"direction\":0}],\"spike_blocks\":[{\"rail_index\":1,\"t_offset\":0,\"speed\":3.0},{\"trackId\":\"t_slow\",\"trackOffset\":0.5}],\"zones\":[{\"kind\":\"wind\",\"x\":800,\"y\":60,\"w\":160,\"h\":192,\"force_x\":240,\"force_y\":-960}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    let floor_y = wy(FLOOR_Y).to_f32()
+    let dt = 1.0f32 / 60.0f32
+
+    // 1. Saw: top-left (300,220) -> center (316,236), omitted patrol_x1 -> 300+96=396 (center 412), direction 0 -> +1, speed 180 px/s
+    let saw_x0 = w.saws[0].pos.x
+    assert std.f32.abs(saw_x0 - wx(316.0).to_f32()) < 0.005f32
+    assert std.f32.abs(w.saws[0].pos.y - wy(236.0).to_f32()) < 0.005f32
+    assert std.f32.abs(w.saws[0].x1 - wx(412.0).to_f32()) < 0.005f32
+    assert std.f32.abs(w.saws[0].speed - wsize(180.0).to_f32()) < 0.005f32
+    assert w.saws[0].dir == 1.0f32
+
+    // 2. Open-end spike block (end_cap=0) starts waiting and stays frozen while player is far left
+    let sb_open_x0 = w.spike_blocks[0].pos.x
+    assert w.spike_blocks[0].waiting
+
+    // 3. Step once -> saw advances ~3px (180/60), slow track moves ~0.0417px (2.5/60, NOT 16x), open spike block still waiting
+    let tr_x0 = w.moving_plats[0].cur_pos.x
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert std.f32.abs((w.saws[0].pos.x - saw_x0) - wsize(3.0).to_f32()) < 0.005f32
+    assert std.f32.abs((w.moving_plats[0].cur_pos.x - tr_x0) - wsize(2.5 / 60.0).to_f32()) < 0.0005f32
+    assert w.spike_blocks[0].waiting && w.spike_blocks[0].pos.x == sb_open_x0
+
+    // 4. Reveal open-end spike block by moving player within revealX -> unfreezes & moves
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(950.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert !w.spike_blocks[0].waiting
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.spike_blocks[0].pos.x > sb_open_x0 + 0.01f32
+
+    // 5. Horizontal wind applied ONCE as force_x*dt (240/48=5.0 m/s^2 -> +0.0833 m/s per tick, NO 0.25 unscaled spike)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(860.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    w.char_state.vel = math.Vec3.ZERO
+    w.char_state.grounded = true
+    let w_rep = w.step(MangoFletchInput {}, dt)
+    assert std.f32.abs(w_rep.player_vel.x - (5.0f32 * dt)) < 0.02f32
+
+    // 6. Vertical updraft is NOT capped at 9.5 m/s
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(860.0).to_f32(), floor_y + 1.5f32, 0.08f32))
+    w.char_state.grounded = false
+    w.char_state.vel = math.Vec3.new(0.0f32, 9.4f32, 0.0f32)
+    let up_rep = w.step(MangoFletchInput { jump_held: true }, dt)
+    assert up_rep.player_vel.y > 9.45f32
+    // Step several ticks to confirm it rises cleanly past 9.5
+    let vy_peak = up_rep.player_vel.y
+    for _ in 0..8u32 {
+        let ur = w.step(MangoFletchInput { jump_held: true }, dt)
+        if ur.player_vel.y > vy_peak { vy_peak = ur.player_vel.y }
+    }
+    assert vy_peak > 9.5f32
+
+    // 7. resolve_spike_block_preview_px resolves trackId (ignoring rail 0) & rail t_offset
+    let root = doc.root()
+    if root.get("spike_blocks") is .Some(sbs) {
+        if sbs.at(1u64) is .Some(sb_tr) {
+            assert resolve_spike_block_preview_px(root, sb_tr) is .Some(p) && std.f32.abs(p.0 - 650.0f32) < 0.5f32 && std.f32.abs(p.1 - 140.0f32) < 0.5f32
+        }
+    }
+    let off_doc = std.json.Doc.parse("{\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":1}],\"spike_blocks\":[{\"rail_index\":0,\"t_offset\":2.0}]}")?
+    if off_doc.root().get("spike_blocks") is .Some(sbs2) {
+        if sbs2.at(0u64) is .Some(sb_rl) {
+            assert resolve_spike_block_preview_px(off_doc.root(), sb_rl) is .Some(p2) && std.f32.abs(p2.0 - 140.0f32) < 0.5f32 && std.f32.abs(p2.1 - 168.0f32) < 0.5f32
+        }
+    }
 }
