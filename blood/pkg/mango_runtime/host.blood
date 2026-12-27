@@ -36,23 +36,30 @@ priv fn update_rich_presence(stage_name: str, biome: mango_core.BiomeId, endless
     let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("stage_name", nb)
 }
 
-priv fn read_cloud_storage_bytes() -> Vec<u8> needs { mango_steam.MangoSteamSys } {
+priv fn read_cloud_storage_bytes() -> (bool, Vec<u8>) needs { mango_steam.MangoSteamSys } {
+    if mango_steam.MangoSteamSys.cloud_file_exists("storage.json") == 0 {
+        return (true, [])
+    }
     let buf: [u8; 32768] = [0u8; 32768]
     let n = mango_steam.MangoSteamSys.cloud_file_read("storage.json", mut buf)
-    let out: Vec<u8> = []
-    if n > 0 {
-        let cl = std.num.min(n.to_u64(), 32768u64)
-        for i in 0..cl { out.push(buf[i]) }
+    if n < 0 || n >= 32768 {
+        return (false, [])
     }
-    out
+    let out: Vec<u8> = []
+    for i in 0..n.to_u64() { out.push(buf[i]) }
+    (true, out)
 }
 
 priv fn persist_cloud_progress(
     mut cloud_entries: Vec<mango_core.CloudKvEntry>,
-    tracker: view mango_core.SteamProgressTracker,
+    mut tracker: mango_core.SteamProgressTracker,
     last_stage_id: str,
 ) needs { mango_steam.MangoSteamSys, std.sys.Clock } {
-    let remote_raw = read_cloud_storage_bytes()
+    let (read_ok, remote_raw) = read_cloud_storage_bytes()
+    if !read_ok { return }
+    if remote_raw.len() > 0u64 && !mango_core.parse_cloud_envelope(remote_raw).ok {
+        return
+    }
     let prev_ts: i64 = (std.sys.Clock.now() / 1000000u64).to_i64()
     for i in 0..cloud_entries.len() {
         if cloud_entries[i].ts >= prev_ts { prev_ts = cloud_entries[i].ts + 1i64 }
@@ -61,6 +68,10 @@ priv fn persist_cloud_progress(
     let local_raw: [u8] = local_raw_s
     let merged = mango_core.merge_cloud_envelopes(local_raw, remote_raw)
     if merged.suppress_empty_cloud_overwrite { return }
+    if merged.get_value("smw_blood_progress_v1") is .Some(rem_prog) {
+        tracker.hydrate_from_progress_json(rem_prog)
+        sync_steam_achievements(tracker.unlocked_ids)
+    }
     let next_entries = merged.entries
     let next_ts = prev_ts
     for i in 0..next_entries.len() {
@@ -539,9 +550,9 @@ pub fn run_interactive(
     let steam_ok = mango_steam.init_offline(480u32)
     let tracker = mango_core.SteamProgressTracker.new()
     // Read & hydrate Cloud Save envelope if present on boot
-    let boot_remote = read_cloud_storage_bytes()
+    let (boot_ok, boot_remote) = read_cloud_storage_bytes()
     let cloud_entries: Vec<mango_core.CloudKvEntry> = []
-    if boot_remote.len() > 0u64 {
+    if boot_ok && boot_remote.len() > 0u64 {
         let merged = mango_core.merge_cloud_envelopes([], boot_remote)
         if merged.get_value("smw_blood_progress_v1") is .Some(prog_json) {
             tracker.hydrate_from_progress_json(prog_json)
@@ -565,6 +576,7 @@ pub fn run_interactive(
     let endless = mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64)
     let init_sid = "w1_p1"
     let saved_campaign_stage_id = "w1_p1"
+    let saved_campaign_doc_json = ""
     let init_streak = 0u32
     let init_lives = 0u32
     let init_score = 0u32
@@ -790,7 +802,7 @@ pub fn run_interactive(
                             let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
                             sync_steam_achievements(newly)
                             flush_steam_stats(tracker)
-                            persist_cloud_progress(mut cloud_entries, tracker, st.doc.id)
+                            persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
                         }
                         st.playtest_goal_reached = rep.goal_reached
                     }
@@ -888,7 +900,7 @@ pub fn run_interactive(
                     })
                     sync_steam_achievements(newly)
                     flush_steam_stats(tracker)
-                    persist_cloud_progress(mut cloud_entries, tracker, st.doc.id)
+                    persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
                     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
                     if endless.is_active() {
                         if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
@@ -925,7 +937,20 @@ pub fn run_interactive(
                 if endless.is_active() {
                     endless.stop()
                     hud.endless_mode = false
-                    st.doc = load_studio_doc_by_id(tag, saved_campaign_stage_id)
+                    let restored_doc: Option<mango_studio.StudioDoc> = if saved_campaign_doc_json.len() > 0u64 {
+                        let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(saved_campaign_doc_json)?) } catch { std.json.Bad { .. } => .None }
+                        match parsed {
+                            .Some(jd) => .Some(mango_studio.StudioDoc.from_doc_node(jd.root())),
+                            .None => .None,
+                        }
+                    } else {
+                        .None
+                    }
+                    st.doc = match restored_doc {
+                        .Some(d) => d,
+                        .None => load_studio_doc_by_id(tag, saved_campaign_stage_id),
+                    }
+                    saved_campaign_doc_json = ""
                     renderer.reload_stage(st.doc.to_stage_visual())
                     fw = st.doc.to_fletch_world()
                     afb = mango_render.AudioFeedbackTracker.new()
@@ -936,9 +961,9 @@ pub fn run_interactive(
                         audio = load_audio_for_biome(st.doc.biome)
                         active_audio_biome = st.doc.biome
                     }
-                    match mango_studio.parse_campaign_stage_id(saved_campaign_stage_id) {
+                    match mango_studio.parse_campaign_stage_id(st.doc.id) {
                         .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
-                        .None => { hud.active_world = 1u32; hud.active_phase = 1u32 }
+                        .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
                     }
                     hud.stage_name = st.doc.name.clone()
                     hud.biome = st.doc.biome
@@ -953,6 +978,7 @@ pub fn run_interactive(
                     } else {
                         st.doc.id.clone()
                     }
+                    saved_campaign_doc_json = st.doc.to_json_string()
                     let pool = load_all_endless_entries(tag)
                     if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 7u64) is .Some(esn) {
                         hud.endless_mode = true

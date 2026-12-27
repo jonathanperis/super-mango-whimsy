@@ -299,4 +299,13 @@ test "M5 cloud envelope serialization preserves foreign keys and hydrates SteamP
     assert t2.stat_stages_cleared == 5u32
     assert t2.stat_coins_collected == 120u32
     assert t2.unlocked_ids.len() == 2u64
+
+    // Pending coins (< 10) included in snapshot and flushed on Studio verify/save
+    t2.record_coin_collected(4u32)
+    let snap_with_pending = t2.to_progress_json("w1_p2")
+    let t3 = SteamProgressTracker.new()
+    t3.hydrate_from_progress_json(snap_with_pending)
+    assert t3.stat_coins_collected == 124u32
+    let _ = t2.record_studio_verified(StudioSaveFlags { has_atmosphere: false, has_triggers: false })
+    assert t2.stat_coins_collected == 124u32
 }
