@@ -82,10 +82,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         provide { fletch_win.WinSys, fletch_win.Window("Super Mango Whimsy", 1280u32, 720u32), fletch_win.Platform, fletch_win.WasapiAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive(
                 "mango_win",
-                false,
-                false,
+                mango_runtime.InteractiveLaunchOptions { backend_active: fletch_win.WindowControl.d3d_is_active() },
                 lobby_arg,
-                fletch_win.WindowControl.d3d_is_active(),
                 { => { let _ = fletch_win.AudioControl.pump_audio(2400u64) } },
             )
         }
@@ -95,10 +93,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         provide { fletch_win.WinSys, fletch_win.Window("Super Mango Whimsy - Endless", 1280u32, 720u32), fletch_win.Platform, fletch_win.WasapiAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive(
                 "mango_win",
-                false,
-                true,
+                mango_runtime.InteractiveLaunchOptions { start_endless: true, backend_active: fletch_win.WindowControl.d3d_is_active() },
                 lobby_arg,
-                fletch_win.WindowControl.d3d_is_active(),
                 { => { let _ = fletch_win.AudioControl.pump_audio(2400u64) } },
             )
         }
@@ -108,10 +104,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         provide { fletch_win.WinSys, fletch_win.Window("Super Mango Studio", 1280u32, 720u32), fletch_win.Platform, fletch_win.WasapiAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive(
                 "mango_win",
-                true,
-                false,
+                mango_runtime.InteractiveLaunchOptions { start_in_studio: true, backend_active: fletch_win.WindowControl.d3d_is_active() },
                 lobby_arg,
-                fletch_win.WindowControl.d3d_is_active(),
                 { => { let _ = fletch_win.AudioControl.pump_audio(2400u64) } },
             )
         }

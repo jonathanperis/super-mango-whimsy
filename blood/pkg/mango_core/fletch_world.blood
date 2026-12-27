@@ -177,6 +177,7 @@ pub struct MangoFletchWorld {
     pub ground_pound_timer: f32
     pub bounced_this_air: bool
     pub jump_cut_applied: bool
+    pub bounce_cooldown: f32
     pub last_goal_blocked_reason: str
 }
 
@@ -353,6 +354,7 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         ground_pound_timer: 0.0f32,
         bounced_this_air: false,
         jump_cut_applied: false,
+        bounce_cooldown: 0.0f32,
         last_goal_blocked_reason: "",
     }
 }
@@ -932,6 +934,7 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
     } else {
         w.hearts = 0u32
         w.game_over = true
+        w.goal_reached = false
         w.ground_pound_state = 0u8
         (true, 0.38f32, 0.06f32)
     }
@@ -963,6 +966,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if w.invuln_timer > 0.0f32 { w.invuln_timer = std.f32.max(0.0f32, w.invuln_timer - dt) }
     if w.star_power_timer > 0.0f32 { w.star_power_timer = std.f32.max(0.0f32, w.star_power_timer - dt) }
     if w.wall_coyote_timer > 0.0f32 { w.wall_coyote_timer = std.f32.max(0.0f32, w.wall_coyote_timer - dt) }
+    if w.bounce_cooldown > 0.0f32 { w.bounce_cooldown = std.f32.max(0.0f32, w.bounce_cooldown - dt) }
     let hurt_this_tick = false
     let wall_sliding = false
     let wall_jumped = false
@@ -1068,7 +1072,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
     let jump_consumed_by_wall = false
-    if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
+    if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && w.wall_slide_dir != 0i8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
         let push_dir: f32 = if w.wall_slide_dir > 0i8 { -1.0f32 } else { 1.0f32 }
         w.char_state.vel.x = push_dir * 5.4f32
         w.char_state.vel.y = 7.4f32
@@ -1106,6 +1110,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.bounced_this_air = false
         w.jump_cut_applied = false
         w.wall_slide_dir = 0i8
+        w.wall_coyote_timer = 0.0f32
     } else if !inp.jump_held && w.char_state.vel.y > 2.2f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
         w.char_state.vel.y = w.char_state.vel.y * 0.55f32
         w.jump_cut_applied = true
@@ -1188,36 +1193,41 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 }
             }
         } else if s.kind == FW_SENSOR_BOUNCE_SMALL || s.kind == FW_SENSOR_BOUNCE_MEDIUM || s.kind == FW_SENSOR_BOUNCE_HIGH {
-            let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else { 1.0f32 }
-            w.char_state.vel.y = s.value * mul
-            w.char_state.grounded = false
-            w.ground_pound_state = 0u8
-            w.bounced_this_air = true
-            w.jump_cut_applied = false
-            bounced = true
-            if mul > 1.1f32 && 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
-            w.emitter.config.origin = s.pos
-            let _ = w.emitter.emit_burst(8u32)
-        } else if s.kind == FW_SENSOR_GOAL {
-            let cc = evaluate_clear_condition(
-                w.clear_condition,
-                w.par_time_sec.to_f64(),
-                ClearConditionRunState {
-                    keys_collected: w.keys_collected,
-                    total_keys: w.total_keys,
-                    wonder_coins_collected: w.wonder_coins_collected,
-                    total_wonder_coins: w.total_wonder_coins,
-                    damage_taken: w.hurt_count,
-                    elapsed_sec: w.time_sec.to_f64(),
-                    enemies_remaining: enemies_rem,
-                },
-            )
-            if cc.allowed {
-                w.goal_reached = true
+            if w.bounce_cooldown <= 0.0f32 {
+                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else { 1.0f32 }
+                w.char_state.vel.y = s.value * mul
+                w.char_state.grounded = false
+                w.ground_pound_state = 0u8
+                w.bounced_this_air = true
+                w.jump_cut_applied = false
+                w.bounce_cooldown = 0.14f32
+                bounced = true
+                if mul > 1.1f32 && 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
                 w.emitter.config.origin = s.pos
-                let _ = w.emitter.emit_burst(16u32)
-            } else {
-                w.last_goal_blocked_reason = cc.reason
+                let _ = w.emitter.emit_burst(8u32)
+            }
+        } else if s.kind == FW_SENSOR_GOAL {
+            if !pending_sensor_dmg && !w.game_over {
+                let cc = evaluate_clear_condition(
+                    w.clear_condition,
+                    w.par_time_sec.to_f64(),
+                    ClearConditionRunState {
+                        keys_collected: w.keys_collected,
+                        total_keys: w.total_keys,
+                        wonder_coins_collected: w.wonder_coins_collected,
+                        total_wonder_coins: w.total_wonder_coins,
+                        damage_taken: w.hurt_count,
+                        elapsed_sec: w.time_sec.to_f64(),
+                        enemies_remaining: enemies_rem,
+                    },
+                )
+                if cc.allowed {
+                    w.goal_reached = true
+                    w.emitter.config.origin = s.pos
+                    let _ = w.emitter.emit_burst(16u32)
+                } else {
+                    w.last_goal_blocked_reason = cc.reason
+                }
             }
         } else if s.kind == FW_SENSOR_LAVA {
             pending_sensor_dmg = true

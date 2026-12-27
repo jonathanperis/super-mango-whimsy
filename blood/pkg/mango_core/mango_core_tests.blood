@@ -270,3 +270,33 @@ test "M1B FRPL binary replay round-trip reproduces sprint_accel_counter_decel bi
     assert std.f64.abs(p1.vx - p2.vx) == 0.0
     assert std.f64.abs(p1.vy - p2.vy) == 0.0
 }
+
+test "M5 cloud envelope serialization preserves foreign keys and hydrates SteamProgressTracker" {
+    let remote_json = "{\"_meta\":{\"v\":2,\"updatedAt\":1000,\"keys\":{\"other_key\":1000,\"smw_blood_progress_v1\":1000}},\"other_key\":\"keep_me\",\"smw_blood_progress_v1\":\"{\\\"stages_cleared\\\":4,\\\"coins_collected\\\":120,\\\"unlocked_ids\\\":[\\\"ach_first_clear\\\",\\\"ach_key_master\\\"],\\\"cleared_official_ids\\\":[\\\"w1_p1\\\"],\\\"cleared_worlds\\\":[1]}\"}"
+    let rb: [u8] = remote_json
+    let merged0 = merge_cloud_envelopes([], rb)
+    let tracker = SteamProgressTracker.new()
+    if merged0.get_value("smw_blood_progress_v1") is .Some(pj) {
+        tracker.hydrate_from_progress_json(pj)
+    }
+    let entries = merged0.entries
+    assert tracker.stat_stages_cleared == 4u32
+    assert tracker.stat_coins_collected == 120u32
+    assert tracker.unlocked_ids.len() == 2u64
+    assert tracker.cleared_official_ids.len() == 1u64
+    assert tracker.cleared_worlds.len() == 1u64
+
+    tracker.stat_stages_cleared = 5u32
+    upsert_cloud_entry(mut entries, "smw_blood_progress_v1", tracker.to_progress_json("w1_p2"), 2000i64)
+    let out_json = serialize_cloud_envelope(entries, 2000i64)
+    let ob: [u8] = out_json
+    let merged1 = merge_cloud_envelopes(ob, rb)
+    assert merged1.get_value("other_key") is .Some("keep_me")
+    let t2 = SteamProgressTracker.new()
+    if merged1.get_value("smw_blood_progress_v1") is .Some(pj2) {
+        t2.hydrate_from_progress_json(pj2)
+    }
+    assert t2.stat_stages_cleared == 5u32
+    assert t2.stat_coins_collected == 120u32
+    assert t2.unlocked_ids.len() == 2u64
+}

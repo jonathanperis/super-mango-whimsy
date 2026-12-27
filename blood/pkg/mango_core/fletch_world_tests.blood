@@ -226,3 +226,36 @@ test "M5 CoursePackRunner and EndlessWorkshopRunner state machines" {
     let (dead, left) = er.on_player_death()
     assert !dead && left == 5u32
 }
+
+test "M5 Bugbot regressions: wall coyote cleared on landing, bounce cooldown, same-frame goal+death" {
+    let w = MangoFletchWorld.new_empty(4u32)
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Landing clears wall coyote so later airborne jump cannot phantom wall-jump
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    w.wall_slide_dir = 1i8
+    w.wall_coyote_timer = 0.10f32
+    let land = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert land.grounded && w.wall_coyote_timer == 0.0f32 && w.wall_slide_dir == 0i8
+    w.char_state.pos.y = floor_y + 1.0f32
+    w.char_state.grounded = false
+    let air_j = w.step(MangoFletchInput { jump_pressed: true, jump_held: true }, 1.0f32 / 60.0f32)
+    assert !air_j.wall_jumped
+
+    // 2. Overlapping bounce pad triggers once during cooldown window
+    spawn_sensor_box(mut w, 6.0f32, floor_y + 0.5f32, 0.08f32, 0.8f32, 0.8f32, 0.8f32, FW_SENSOR_BOUNCE_SMALL, 9.6f32)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(6.0f32, floor_y + 0.4f32, 0.08f32))
+    let b1 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    let b2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert b1.bounced && !b2.bounced
+
+    // 3. Same-frame goal + lethal hazard yields game_over and clears goal_reached
+    w.hearts = 1u32
+    w.invuln_timer = 0.0f32
+    w.star_power_timer = 0.0f32
+    spawn_sensor_box(mut w, 12.0f32, floor_y + 0.4f32, 0.08f32, 0.8f32, 0.8f32, 0.8f32, FW_SENSOR_GOAL, 1.0f32)
+    spawn_sensor_box(mut w, 12.0f32, floor_y + 0.4f32, 0.08f32, 0.8f32, 0.8f32, 0.8f32, FW_SENSOR_HAZARD, 1.0f32)
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(12.0f32, floor_y + 0.2f32, 0.08f32))
+    let gd = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert gd.game_over && !gd.goal_reached
+}
