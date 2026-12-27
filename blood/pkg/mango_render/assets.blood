@@ -129,12 +129,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for true metallic gold reflections
         let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
             fletch.Material3D {
-                albedo: p.material.albedo,
-                metallic: 0.64f32,
-                roughness: 0.24f32,
-                specular: 0.88f32,
-                emissive: fletch.Rgba.rgb(255u8, 204u8, 52u8),
-                emissive_strength: 0.11f32,
+                albedo: fletch.Rgba.rgb(255u8, 182u8, 28u8),
+                metallic: 0.62f32,
+                roughness: 0.22f32,
+                specular: 0.90f32,
+                emissive: fletch.Rgba.rgb(255u8, 156u8, 18u8),
+                emissive_strength: 0.14f32,
             }
         } else {
             p.material
