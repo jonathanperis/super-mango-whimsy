@@ -282,11 +282,11 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .FrostbiteGlacier => {
             p.biome_id = "frostbite_glacier"
-            p.sky_zenith = fletch.Rgba.rgb(22u8, 62u8, 138u8)
-            p.sky_mid = fletch.Rgba.rgb(56u8, 118u8, 194u8)
-            p.sky_horizon = fletch.Rgba.rgb(172u8, 216u8, 246u8)
+            p.sky_zenith = fletch.Rgba.rgb(14u8, 42u8, 108u8)
+            p.sky_mid = fletch.Rgba.rgb(38u8, 86u8, 162u8)
+            p.sky_horizon = fletch.Rgba.rgb(148u8, 198u8, 236u8)
             p.fog_color = fletch.Rgba.rgb(198u8, 228u8, 248u8)
-            p.bg_clear = fletch.Rgba.rgb(34u8, 86u8, 162u8)
+            p.bg_clear = fletch.Rgba.rgb(24u8, 64u8, 136u8)
             p.strata_humus = rgba_to_linear_vec4(fletch.Rgba.rgb(160u8, 196u8, 223u8))
             p.strata_clay = rgba_to_linear_vec4(fletch.Rgba.rgb(210u8, 233u8, 248u8))
             p.strata_loam = rgba_to_linear_vec4(fletch.Rgba.rgb(238u8, 248u8, 255u8))
@@ -348,6 +348,13 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sun_intensity = 1.95f32
         p.hemi_intensity = 0.26f32
         p.exposure = 1.12f32
+    } else if biome == .MagmaBasalt && lighting == .AlpenglowSunset {
+        p.sky_zenith = fletch.Rgba.rgb(26u8, 12u8, 34u8)
+        p.sky_mid = fletch.Rgba.rgb(88u8, 26u8, 44u8)
+        p.sky_horizon = fletch.Rgba.rgb(214u8, 72u8, 36u8)
+        p.sky_valley = fletch.Rgba.rgb(122u8, 38u8, 24u8)
+        p.bg_clear = fletch.Rgba.rgb(38u8, 16u8, 38u8)
+        p.fog_color = fletch.Rgba.rgb(168u8, 56u8, 36u8)
     }
     p
 }
