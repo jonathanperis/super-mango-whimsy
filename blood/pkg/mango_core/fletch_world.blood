@@ -57,6 +57,25 @@ pub struct MangoFletchStepReport {
     pub wonder_seed_triggered: bool = false
     pub bloom_hop_triggered: bool = false
     pub bud_bloom_reward: u8 = 0u8
+    pub is_rolling: bool = false
+    pub is_roll_jumping: bool = false
+    pub is_crouching: bool = false
+    pub is_backflipping: bool = false
+    pub is_skidding: bool = false
+    pub is_side_flipping: bool = false
+    pub is_fast_falling: bool = false
+    pub is_teetering: bool = false
+    pub teeter_dir: i8 = 0i8
+    pub facing_dir: i8 = 1i8
+    pub landed: bool = false
+    pub water_skimmed: bool = false
+    pub roll_progress: f32 = 0.0f32
+    pub flip_progress: f32 = 0.0f32
+    pub land_anim_timer: f32 = 0.0f32
+    pub idle_timer: f32 = 0.0f32
+    pub hurt_anim_timer: f32 = 0.0f32
+    pub victory_timer: f32 = 0.0f32
+    pub stomp_combo: u32 = 0u32
 }
 
 pub const FW_SENSOR_COIN: u8 = 1u8
@@ -289,6 +308,35 @@ pub struct MangoFletchWorld {
     pub jump_cut_applied: bool
     pub bounce_cooldown: f32
     pub last_goal_blocked_reason: str
+    pub move_vx: f32 = 0.0f32
+    pub facing_dir: i8 = 1i8
+    pub is_rolling: bool = false
+    pub roll_dir: i8 = 1i8
+    pub roll_timer: f32 = 0.0f32
+    pub roll_cooldown: f32 = 0.0f32
+    pub roll_coyote_timer: f32 = 0.0f32
+    pub is_roll_jumping: bool = false
+    pub is_crouching: bool = false
+    pub is_backflipping: bool = false
+    pub is_skidding: bool = false
+    pub skid_grace_timer: f32 = 0.0f32
+    pub is_side_flipping: bool = false
+    pub is_fast_falling: bool = false
+    pub is_teetering: bool = false
+    pub teeter_dir: i8 = 0i8
+    pub can_water_skim: bool = false
+    pub water_skim_timer: f32 = 0.0f32
+    pub duck_prev: bool = false
+    pub sprint_prev: bool = false
+    pub air_down_tap_timer: f32 = 0.0f32
+    pub stomp_combo: u32 = 0u32
+    pub land_anim_timer: f32 = 0.0f32
+    pub idle_timer: f32 = 0.0f32
+    pub hurt_anim_timer: f32 = 0.0f32
+    pub victory_timer: f32 = 0.0f32
+    pub flip_timer: f32 = 0.0f32
+    pub flip_dur: f32 = 0.32f32
+    pub on_climbable: bool = false
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -1556,8 +1604,25 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
     if w.hearts > 1u32 {
         w.hearts = w.hearts - 1u32
         w.invuln_timer = 1.25f32
+        w.hurt_anim_timer = 0.34f32
         w.ground_pound_state = 0u8
+        w.is_rolling = false
+        w.is_roll_jumping = false
+        w.is_crouching = false
+        w.is_backflipping = false
+        w.is_skidding = false
+        w.is_side_flipping = false
+        w.is_fast_falling = false
+        w.is_teetering = false
+        w.teeter_dir = 0i8
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.roll_coyote_timer = 0.0f32
+        w.stomp_combo = 0u32
+        w.flip_timer = 0.0f32
         if force_respawn {
+            w.move_vx = 0.0f32
+            w.on_climbable = false
             w.char_state = fletch.CharacterState3D.at(w.respawn_pos)
             let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
         } else {
@@ -1569,7 +1634,12 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         w.hearts = 0u32
         w.game_over = true
         w.goal_reached = false
+        w.hurt_anim_timer = 0.34f32
         w.ground_pound_state = 0u8
+        w.is_rolling = false
+        w.is_crouching = false
+        w.is_fast_falling = false
+        w.flip_timer = 0.0f32
         (true, 0.38f32, 0.06f32)
     }
 }
@@ -1601,6 +1671,19 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if w.star_power_timer > 0.0f32 { w.star_power_timer = std.f32.max(0.0f32, w.star_power_timer - dt) }
     if w.wall_coyote_timer > 0.0f32 { w.wall_coyote_timer = std.f32.max(0.0f32, w.wall_coyote_timer - dt) }
     if w.bounce_cooldown > 0.0f32 { w.bounce_cooldown = std.f32.max(0.0f32, w.bounce_cooldown - dt) }
+    if w.roll_cooldown > 0.0f32 { w.roll_cooldown = std.f32.max(0.0f32, w.roll_cooldown - dt) }
+    if w.roll_coyote_timer > 0.0f32 { w.roll_coyote_timer = std.f32.max(0.0f32, w.roll_coyote_timer - dt) }
+    if w.skid_grace_timer > 0.0f32 { w.skid_grace_timer = std.f32.max(0.0f32, w.skid_grace_timer - dt) }
+    if w.air_down_tap_timer > 0.0f32 { w.air_down_tap_timer = std.f32.max(0.0f32, w.air_down_tap_timer - dt) }
+    if w.water_skim_timer > 0.0f32 { w.water_skim_timer = std.f32.max(0.0f32, w.water_skim_timer - dt) }
+    if w.land_anim_timer > 0.0f32 { w.land_anim_timer = std.f32.max(0.0f32, w.land_anim_timer - dt) }
+    if w.hurt_anim_timer > 0.0f32 { w.hurt_anim_timer = std.f32.max(0.0f32, w.hurt_anim_timer - dt) }
+    if w.flip_timer > 0.0f32 { w.flip_timer = std.f32.max(0.0f32, w.flip_timer - dt) }
+    if w.goal_reached { w.victory_timer = w.victory_timer + dt }
+    let duck_pressed = inp.duck_held && !w.duck_prev
+    let sprint_pressed = inp.sprint && !w.sprint_prev
+    w.duck_prev = inp.duck_held
+    w.sprint_prev = inp.sprint
     let hurt_this_tick = false
     let wall_sliding = false
     let wall_jumped = false
@@ -1611,6 +1694,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let wonder_seed_triggered = false
     let bloom_hop_triggered = false
     let bud_bloom_reward: u8 = 0u8
+    let landed_this_tick = false
+    let water_skimmed = false
     let shake_impulse = 0.0f32
     let hit_stop_sec = 0.0f32
     w.last_goal_blocked_reason = ""
@@ -1811,18 +1896,78 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     // 3. Step Fletch unified physics + collision world (pendulum axe joints + enemy sync + sensors)
     let pstats = w.pw.step_with_collision(mut w.cw, dt, 6u32)
 
-    // 4. Pre-step Ground-Pound state machine & Sprint speed
+    // 4. Pre-step 1:1 moveset (Roll, Crouch, Fast-Fall vs double-tap Ground-Pound, smooth inertia, Skid, Backflip, Side-Flip, Roll-Jump)
     let qf = fletch.QueryFilter3D.default().with_ignore_collider(w.player_collider)
     let was_grounded = w.char_state.grounded
-    if !was_grounded && w.ground_pound_state == 0u8 && inp.ground_pound_pressed {
+    let pre_step_vy = w.char_state.vel.y
+    if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
+    else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
+
+    // Detect airborne double-tap Down or Down+Sprint or explicit ground_pound_pressed -> Ground-Pound (0.095s windup)
+    let trig_gp = inp.ground_pound_pressed
+    if !was_grounded && w.ground_pound_state == 0u8 {
+        if duck_pressed {
+            if w.air_down_tap_timer > 0.0f32 {
+                trig_gp = true
+                w.air_down_tap_timer = 0.0f32
+            } else {
+                w.air_down_tap_timer = 0.24f32
+            }
+        }
+        if inp.duck_held && sprint_pressed {
+            trig_gp = true
+        }
+    }
+    if !was_grounded && w.ground_pound_state == 0u8 && trig_gp {
         w.ground_pound_state = 1u8
-        w.ground_pound_timer = 0.11f32
+        w.ground_pound_timer = 0.095f32
+        w.is_fast_falling = false
+        w.is_rolling = false
+        w.is_backflipping = false
+        w.is_side_flipping = false
+        w.is_roll_jumping = false
+        w.move_vx = 0.0f32
         w.char_state.vel = math.Vec3.ZERO
     }
-    let move_speed = if inp.sprint { 6.3f32 * w.run_speed_scale } else { 4.5f32 * w.walk_speed_scale }
-    let wish_vx = if w.ground_pound_state != 0u8 { 0.0f32 } else { inp.wish_x * move_speed }
-    let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 { inp.climb_y * 3.2f32 } else { 0.0f32 }
-    // Ice zone glide (smoothly blend horizontal velocity with low traction when grounded inside an ice zone)
+
+    // Fast-Fall when holding Down in air (without triggering Ground-Pound)
+    if !was_grounded && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
+        w.is_fast_falling = true
+    } else {
+        w.is_fast_falling = false
+    }
+
+    // Roll (Down+Sprint on ground) & Crouch (Down on ground)
+    if was_grounded && w.ground_pound_state == 0u8 {
+        if inp.duck_held && sprint_pressed && w.roll_cooldown <= 0.0f32 && !w.is_rolling {
+            w.is_rolling = true
+            w.is_crouching = false
+            w.roll_dir = if inp.wish_x > 0.1f32 { 1i8 } else if inp.wish_x < -0.1f32 { -1i8 } else { w.facing_dir }
+            w.facing_dir = w.roll_dir
+            w.roll_timer = 0.34f32
+            w.roll_cooldown = 0.28f32
+            w.move_vx = w.roll_dir.to_f32() * 6.77f32
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(5u32)
+        }
+        if w.is_rolling {
+            w.roll_timer = w.roll_timer - dt
+            w.roll_coyote_timer = 0.18f32
+            if w.roll_timer <= 0.0f32 {
+                w.is_rolling = false
+                w.roll_timer = 0.0f32
+            }
+        }
+        w.is_crouching = inp.duck_held && !w.is_rolling
+    } else {
+        if w.is_rolling {
+            w.is_rolling = false
+            w.roll_timer = 0.0f32
+        }
+        w.is_crouching = false
+    }
+
+    // Environmental zone check (Ice)
     let z_probe_x = w.char_state.pos.x
     let z_probe_y = w.char_state.pos.y + 0.34f32
     let in_ice_zone = false
@@ -1834,9 +1979,52 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         }
     }
-    if in_ice_zone && was_grounded && w.ground_pound_state == 0u8 {
-        wish_vx = w.char_state.vel.x + (wish_vx - w.char_state.vel.x) * 0.08f32
+
+    // Smooth horizontal inertia matching src/gameplay/player.ts
+    let base_max_speed = if inp.sprint { 6.3f32 * w.run_speed_scale } else { 4.5f32 * w.walk_speed_scale }
+    let move_speed = if w.is_crouching { 0.94f32 } else { base_max_speed }
+    let prev_skid = w.is_skidding
+    w.is_skidding = false
+    let wish_vx = 0.0f32
+    if w.ground_pound_state != 0u8 {
+        w.move_vx = 0.0f32
+        wish_vx = 0.0f32
+    } else if w.is_rolling {
+        w.move_vx = w.roll_dir.to_f32() * 6.77f32
+        wish_vx = w.move_vx
+    } else {
+        let target_vx = inp.wish_x * move_speed
+        let has_input = std.f32.abs(inp.wish_x) > 0.05f32
+        let reversing = has_input && ((inp.wish_x > 0.0f32 && w.move_vx < -0.15f32) || (inp.wish_x < 0.0f32 && w.move_vx > 0.15f32))
+        if was_grounded && reversing && std.f32.abs(w.move_vx) > 2.4f32 && !w.is_crouching {
+            w.is_skidding = true
+            w.skid_grace_timer = 0.08f32
+            if !prev_skid {
+                w.emitter.config.origin = w.char_state.pos
+                let _ = w.emitter.emit_burst(4u32)
+            }
+        }
+        let rate = if in_ice_zone && was_grounded {
+            if has_input { 4.2f32 } else { 2.4f32 }
+        } else if w.is_skidding {
+            38.0f32
+        } else if was_grounded {
+            if has_input { 30.0f32 } else { 24.0f32 }
+        } else {
+            if has_input { 18.0f32 } else { 4.5f32 }
+        }
+        let dv = target_vx - w.move_vx
+        let max_step = rate * dt
+        if std.f32.abs(dv) <= max_step {
+            w.move_vx = target_vx
+        } else if dv > 0.0f32 {
+            w.move_vx = w.move_vx + max_step
+        } else {
+            w.move_vx = w.move_vx - max_step
+        }
+        wish_vx = w.move_vx
     }
+    let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 { inp.climb_y * 3.2f32 } else { 0.0f32 }
     if w.ground_pound_state == 1u8 {
         w.ground_pound_timer = w.ground_pound_timer - dt
         w.char_state.vel = math.Vec3.ZERO
@@ -1866,49 +2054,214 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if w.char_state.vel.y < -2.6f32 { w.char_state.vel.y = -2.6f32 }
         }
     }
-    let jump_consumed_by_wall = false
-    if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && w.wall_slide_dir != 0i8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
+    let jump_consumed_special = false
+    if inp.jump_pressed && w.water_skim_timer > 0.0f32 && w.ground_pound_state == 0u8 {
+        w.char_state.vel.y = 7.65f32
+        w.char_state.grounded = false
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.roll_coyote_timer = 0.0f32
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        water_skimmed = true
+        jump_consumed_special = true
+        w.emitter.config.origin = w.char_state.pos
+        let _ = w.emitter.emit_burst(8u32)
+    } else if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && w.wall_slide_dir != 0i8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
         let push_dir: f32 = if w.wall_slide_dir > 0i8 { -1.0f32 } else { 1.0f32 }
         w.char_state.vel.x = push_dir * 5.4f32
+        w.move_vx = w.char_state.vel.x
         w.char_state.vel.y = 7.4f32
         w.wall_coyote_timer = 0.0f32
+        w.roll_coyote_timer = 0.0f32
         w.wall_slide_dir = 0i8
         w.jump_cut_applied = false
         w.bounced_this_air = false
         wall_jumped = true
-        jump_consumed_by_wall = true
+        jump_consumed_special = true
         w.emitter.config.origin = w.char_state.pos
         let _ = w.emitter.emit_burst(6u32)
+    } else if inp.jump_pressed && w.ground_pound_state == 0u8 && !w.is_roll_jumping && (w.is_rolling || w.roll_coyote_timer > 0.0f32) {
+        w.is_rolling = false
+        w.roll_timer = 0.0f32
+        w.roll_coyote_timer = 0.0f32
+        w.is_roll_jumping = true
+        w.flip_dur = 0.24f32
+        w.flip_timer = 0.24f32
+        w.move_vx = std.f32.clamp(w.move_vx * 1.15f32, -8.2f32, 8.2f32)
+        wish_vx = w.move_vx
+        w.char_state.vel.x = w.move_vx
+        w.char_state.vel.y = 7.85f32
+        w.char_state.grounded = false
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        jump_consumed_special = true
+        w.emitter.config.origin = w.char_state.pos
+        let _ = w.emitter.emit_burst(6u32)
+    } else if inp.jump_pressed && was_grounded && w.ground_pound_state == 0u8 {
+        if w.is_crouching {
+            w.is_crouching = false
+            w.is_backflipping = true
+            w.flip_dur = 0.42f32
+            w.flip_timer = 0.42f32
+            w.move_vx = -w.facing_dir.to_f32() * 1.71f32
+            wish_vx = w.move_vx
+            w.char_state.vel.x = w.move_vx
+            w.char_state.vel.y = 8.45f32
+            w.char_state.grounded = false
+            w.roll_coyote_timer = 0.0f32
+            w.jump_cut_applied = false
+            w.bounced_this_air = false
+            jump_consumed_special = true
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(6u32)
+        } else if w.is_skidding || w.skid_grace_timer > 0.0f32 {
+            w.is_skidding = false
+            w.skid_grace_timer = 0.0f32
+            w.is_side_flipping = true
+            w.flip_dur = 0.32f32
+            w.flip_timer = 0.32f32
+            w.char_state.vel.y = 8.25f32
+            w.char_state.grounded = false
+            w.roll_coyote_timer = 0.0f32
+            w.jump_cut_applied = false
+            w.bounced_this_air = false
+            jump_consumed_special = true
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(6u32)
+        }
     }
 
     let c_inp = fletch.CharacterInput3D {
         wish_vel: math.Vec3.new(if wall_jumped { w.char_state.vel.x } else { wish_vx }, wish_y, 0.0f32),
-        jump_pressed: inp.jump_pressed && !jump_consumed_by_wall && w.ground_pound_state == 0u8,
+        jump_pressed: inp.jump_pressed && !jump_consumed_special && w.ground_pound_state == 0u8,
         jump_held: inp.jump_held && w.ground_pound_state == 0u8,
     }
     let pre_vel_y = w.char_state.vel.y
     let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
+    w.on_climbable = cstep.on_climbable
+    if water_skimmed {
+        // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
+        w.char_state.vel.y = 7.65f32
+        w.char_state.grounded = false
+    }
     if cstep.jumped {
+        w.roll_coyote_timer = 0.0f32
+    }
+    let jumped_any = cstep.jumped || wall_jumped || water_skimmed || (jump_consumed_special && w.char_state.vel.y > 5.0f32)
+    if jumped_any {
         w.jump_cut_applied = false
         w.bounced_this_air = false
     }
+
+    // Water skim window when hitting water surface at speed
+    if cstep.in_water && !was_grounded && pre_step_vy < -2.0f32 && std.f32.abs(w.move_vx) > 3.2f32 && w.water_skim_timer <= 0.0f32 {
+        w.can_water_skim = true
+        w.water_skim_timer = 0.18f32
+    } else if !cstep.in_water && w.water_skim_timer <= 0.0f32 {
+        w.can_water_skim = false
+    }
+
+    // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
+    if !w.char_state.grounded && !cstep.in_water && !cstep.on_climbable && w.ground_pound_state == 0u8 {
+        if w.is_fast_falling {
+            w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.65f32 * dt
+            if w.char_state.vel.y < -13.33f32 { w.char_state.vel.y = -13.33f32 }
+        } else if std.f32.abs(w.char_state.vel.y) < 1.0f32 {
+            w.char_state.vel.y = w.char_state.vel.y + w.char_cfg.gravity * 0.12f32 * dt
+        } else if w.char_state.vel.y < -0.5f32 {
+            w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.05f32 * dt
+        }
+    }
+
+    // Sync inertia velocity if stopped by a wall
+    if w.ground_pound_state == 0u8 && !w.is_rolling && !wall_jumped && std.f32.abs(w.char_state.vel.x) < std.f32.abs(wish_vx) * 0.5f32 {
+        w.move_vx = w.char_state.vel.x
+    }
+
     if w.char_state.grounded {
+        if !was_grounded {
+            landed_this_tick = true
+            if pre_step_vy < -2.2f32 {
+                w.land_anim_timer = 0.18f32
+            }
+            w.stomp_combo = 0u32
+        }
         if w.ground_pound_state == 2u8 {
             gp_landed = true
             shake_impulse = 0.24f32
             hit_stop_sec = 0.03f32
             w.emitter.config.origin = w.char_state.pos
             let _ = w.emitter.emit_burst(14u32)
+            // Ground-Pound AoE shockwave defeats nearby enemies & pops nearby Wonder Buds
+            let gp_x = w.char_state.pos.x
+            let gp_y = w.char_state.pos.y
+            for en in mut w.enemies {
+                if !en.alive { continue }
+                if w.pw.position(en.body) is .Some(ep) {
+                    if std.f32.abs(ep.x - gp_x) <= 1.65f32 && std.f32.abs(ep.y - gp_y) <= 0.95f32 {
+                        en.alive = false
+                        w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                        w.stomps = w.stomps + 1u32
+                        if w.stomp_combo > 1u32 {
+                            w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                        }
+                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
+                        w.emitter.config.origin = ep
+                        let _ = w.emitter.emit_burst(8u32)
+                    }
+                }
+            }
+            for s in mut w.sensors {
+                if !s.active || s.kind != FW_SENSOR_WONDER_BUD { continue }
+                if std.f32.abs(s.pos.x - gp_x) <= 1.65f32 && std.f32.abs(s.pos.y - gp_y) <= 0.95f32 {
+                    s.active = false
+                    w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
+                    let bud_bonus: u32 = if s.value >= 1.5f32 { 300u32 } else { 500u32 }
+                    w.bonus_score = w.bonus_score + bud_bonus
+                    w.emitter.config.origin = s.pos
+                    let _ = w.emitter.emit_burst(10u32)
+                }
+            }
         }
         w.ground_pound_state = 0u8
         w.ground_pound_timer = 0.0f32
         w.bounced_this_air = false
         w.jump_cut_applied = false
+        w.is_fast_falling = false
+        w.is_roll_jumping = false
+        w.is_backflipping = false
+        w.is_side_flipping = false
+        w.flip_timer = 0.0f32
         w.wall_slide_dir = 0i8
         w.wall_coyote_timer = 0.0f32
-    } else if !inp.jump_held && w.char_state.vel.y > 2.2f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
-        w.char_state.vel.y = w.char_state.vel.y * 0.55f32
-        w.jump_cut_applied = true
+        if std.f32.abs(w.move_vx) < 0.15f32 && !w.is_crouching && !w.is_rolling {
+            w.idle_timer = w.idle_timer + dt
+        } else {
+            w.idle_timer = 0.0f32
+        }
+    } else {
+        w.idle_timer = 0.0f32
+        if !inp.jump_held && w.char_state.vel.y > 2.2f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
+            w.char_state.vel.y = w.char_state.vel.y * 0.48f32
+            w.jump_cut_applied = true
+        }
+    }
+
+    // Cliff-edge teeter rays (+/-0.18m, length 0.32m) when standing near an edge
+    w.is_teetering = false
+    w.teeter_dir = 0i8
+    if w.char_state.grounded && std.f32.abs(w.move_vx) < 0.25f32 && !w.is_crouching && !w.is_rolling {
+        let feet_probe_y = w.char_state.pos.y + 0.08f32
+        let hit_l = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x - 0.18f32, feet_probe_y, 0.08f32), math.Vec3.NEG_Y, 0.32f32, qf).hit
+        let hit_r = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x + 0.18f32, feet_probe_y, 0.08f32), math.Vec3.NEG_Y, 0.32f32, qf).hit
+        if hit_l && !hit_r {
+            w.is_teetering = true
+            w.teeter_dir = 1i8
+        } else if hit_r && !hit_l {
+            w.is_teetering = true
+            w.teeter_dir = -1i8
+        }
     }
 
     // Apply authored wind corridors & low-gravity zones (1:1 screen-Y-up negated force matching player.ts)
@@ -2061,10 +2414,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         } else if s.kind == FW_SENSOR_BOUNCE_SMALL || s.kind == FW_SENSOR_BOUNCE_MEDIUM || s.kind == FW_SENSOR_BOUNCE_HIGH {
             if w.bounce_cooldown <= 0.0f32 {
-                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else { 1.0f32 }
+                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else if inp.jump_held { 1.18f32 } else { 1.0f32 }
                 w.char_state.vel.y = s.value * mul
                 w.char_state.grounded = false
                 w.ground_pound_state = 0u8
+                w.is_fast_falling = false
                 w.bounced_this_air = true
                 w.jump_cut_applied = false
                 w.bounce_cooldown = 0.14f32
@@ -2144,7 +2498,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let stomp_ok = w.star_power_timer > 0.0f32 || w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
                 if stomp_ok {
                     en.alive = false
+                    w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                     w.stomps = w.stomps + 1u32
+                    if w.stomp_combo > 1u32 {
+                        w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                    }
                     if w.star_power_timer <= 0.0f32 && w.ground_pound_state != 2u8 {
                         w.char_state.vel.y = 6.2f32
                         w.char_state.grounded = false
@@ -2183,6 +2541,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     h = hash_mix_f32(h, w.char_state.vel.x)
     h = hash_mix_f32(h, w.char_state.vel.y)
 
+    let roll_progress = if w.is_rolling { 1.0f32 - std.f32.clamp(w.roll_timer / 0.34f32, 0.0f32, 1.0f32) } else { 0.0f32 }
+    let flip_progress = if w.flip_timer > 0.0f32 && w.flip_dur > 0.01f32 { 1.0f32 - std.f32.clamp(w.flip_timer / w.flip_dur, 0.0f32, 1.0f32) } else { 0.0f32 }
+
     MangoFletchStepReport {
         player_pos: w.char_state.pos,
         player_vel: w.char_state.vel,
@@ -2190,7 +2551,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         in_water: cstep.in_water,
         on_slippery: cstep.on_slippery,
         on_climbable: cstep.on_climbable,
-        jumped: cstep.jumped || wall_jumped,
+        jumped: jumped_any,
         stepped_up: cstep.stepped_up,
         world_contacts: pstats.world_contact_count,
         body_contacts: pstats.body_contact_count,
@@ -2228,5 +2589,24 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         wonder_seed_triggered,
         bloom_hop_triggered,
         bud_bloom_reward,
+        is_rolling: w.is_rolling,
+        is_roll_jumping: w.is_roll_jumping,
+        is_crouching: w.is_crouching,
+        is_backflipping: w.is_backflipping,
+        is_skidding: w.is_skidding,
+        is_side_flipping: w.is_side_flipping,
+        is_fast_falling: w.is_fast_falling,
+        is_teetering: w.is_teetering,
+        teeter_dir: w.teeter_dir,
+        facing_dir: w.facing_dir,
+        landed: landed_this_tick,
+        water_skimmed,
+        roll_progress,
+        flip_progress,
+        land_anim_timer: w.land_anim_timer,
+        idle_timer: w.idle_timer,
+        hurt_anim_timer: w.hurt_anim_timer,
+        victory_timer: w.victory_timer,
+        stomp_combo: w.stomp_combo,
     }
 }
