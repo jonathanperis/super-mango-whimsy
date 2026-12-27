@@ -101,6 +101,12 @@ describe('assetBase & Multi-Page Asset Root Resolution', () => {
     expect(getAssetRoot('/about/')).toBe('../');
     expect(getAssetRoot('/about/index.html')).toBe('../');
     expect(getAssetRoot('/super-mango-whimsy/about/')).toBe('../');
+    expect(getAssetRoot('/blood/')).toBe('../');
+    expect(getAssetRoot('/blood/index.html')).toBe('../');
+    expect(getAssetRoot('/super-mango-whimsy/blood/')).toBe('../');
+    expect(getAssetRoot('/blood/editor/')).toBe('../../');
+    expect(getAssetRoot('/blood/editor/index.html')).toBe('../../');
+    expect(getAssetRoot('/super-mango-whimsy/blood/editor/')).toBe('../../');
 
     installMockWindow('/editor/');
     expect(getAssetRoot()).toBe('../');

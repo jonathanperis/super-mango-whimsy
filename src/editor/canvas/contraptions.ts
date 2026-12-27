@@ -7,7 +7,7 @@
  *   - Output plug hit-testing & live rubber-band wire preview
  *   - 3D wire arc descriptor builder
  */
-import { evalTrackPointPx } from '../../gameplay/entities/tracks';
+import { evalTrackPointPx } from '../../level/trackMath';
 import type { LevelData, SignalWireData, WireAction } from '../../level/types';
 import {
   findEntityRefByUid,

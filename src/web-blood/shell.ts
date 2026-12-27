@@ -8,6 +8,8 @@ import {
   type TextureAssetDef,
 } from './assets';
 import { BloodWebAudio } from './audio';
+import { CAMPAIGN_WORLDS, findCampaignStage } from '../level/worlds';
+import { HudUI, type CampaignWorldTabInfo, type DrawerTabId } from '../ui/hud';
 import {
   WEB_INPUT_PACKET_EX_BYTES,
   allocM15Scratch,
@@ -100,6 +102,13 @@ interface MangoWasmExports extends Record<string, unknown> {
     playerYPx: number,
   ) => number;
   mango_web_get_player_x: (handle: bigint) => number;
+  mango_web_set_ui_overlay: (handle: bigint, enabled: number) => number;
+  mango_web_set_paused: (handle: bigint, paused: number) => number;
+  mango_web_restart_stage: (handle: bigint) => number;
+  mango_web_next_stage: (handle: bigint) => number;
+  mango_web_set_lighting_mood: (handle: bigint, presetIdx: number) => number;
+  mango_web_set_studio_viewport: (handle: bigint, playing: number, panXPx: number, debugOverlay: number) => number;
+  mango_web_get_hud_state: (handle: bigint, outF32Ptr: number, outF32Cap: number, outU32Ptr: number, outU32Cap: number) => number;
   mango_web_load_cloud_save: (handle: bigint, ptr: number, len: number) => number;
   mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_push_text: (handle: bigint, ptr: number, len: number) => number;
@@ -178,9 +187,175 @@ declare global {
   }
 }
 
+export interface BloodHudSnapshot {
+  timerSec: number;
+  progress01: number;
+  playerXPx: number;
+  playerYPx: number;
+  parTimeSec: number;
+  starPowerSec: number;
+  pSwitchSec: number;
+  playtestTimeSec: number;
+  hearts: number;
+  maxHearts: number;
+  coins: number;
+  totalCoins: number;
+  wonderCoins: number;
+  totalWonderCoins: number;
+  greenStars: number;
+  activeWorld: number;
+  activePhase: number;
+  score: number;
+  lives: number;
+  paused: boolean;
+  victory: boolean;
+  gameOver: boolean;
+  wonderActive: boolean;
+  checkpointActive: boolean;
+  hasKey: boolean;
+  noDamage: boolean;
+  playtestGoalReached: boolean;
+  inPlaytest: boolean;
+}
+
+export interface BloodWebController {
+  qa: BloodWebQaApi;
+  audio: BloodWebAudio;
+  importLevelJson: (json: string) => boolean;
+  setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => void;
+  setLightingMood: (presetIdx: number) => void;
+  getHudSnapshot: () => BloodHudSnapshot;
+  resizeNow: () => void;
+  dispose: () => void;
+}
+
 export interface BootOptions {
   startInStudio: boolean;
   basePath?: string;
+  canvas?: HTMLCanvasElement;
+  disableWasmUiOverlay?: boolean;
+  onReady?: (controller: BloodWebController) => void;
+}
+
+const LIGHTING_PRESET_INDEX: Record<string, number> = {
+  sunny: 0,
+  misty_dawn: 1,
+  golden_hour: 2,
+  twilight_dusk: 3,
+  alpenglow_sunset: 4,
+};
+
+const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
+  timerSec: 0,
+  progress01: 0,
+  playerXPx: 0,
+  playerYPx: 0,
+  parTimeSec: 28,
+  starPowerSec: 0,
+  pSwitchSec: 0,
+  playtestTimeSec: 0,
+  hearts: 3,
+  maxHearts: 3,
+  coins: 0,
+  totalCoins: 14,
+  wonderCoins: 0,
+  totalWonderCoins: 3,
+  greenStars: 0,
+  activeWorld: 1,
+  activePhase: 1,
+  score: 0,
+  lives: 3,
+  paused: false,
+  victory: false,
+  gameOver: false,
+  wonderActive: false,
+  checkpointActive: false,
+  hasKey: false,
+  noDamage: true,
+  playtestGoalReached: false,
+  inPlaytest: false,
+};
+
+function buildCampaignWorldTabs(activeStageId: string): CampaignWorldTabInfo[] {
+  return CAMPAIGN_WORLDS.map((w) => ({
+    worldNumber: w.number,
+    biome: w.biome,
+    name: w.name,
+    shortName: w.shortName,
+    subtitle: w.subtitle,
+    accentColor: w.accentColor,
+    phases: w.phases.map((p) => ({
+      id: p.id,
+      selectKey: p.phaseCode || p.id,
+      phaseCode: p.phaseCode || `${w.number}-1`,
+      name: p.name,
+      difficulty: p.difficulty || 1,
+      parTime: p.par_time,
+      screenCount: p.screen_count,
+      defaultLighting: p.defaultLighting,
+      wonderCoinsTotal: (p.wonder_coins || []).length,
+      hasWonderSeedGoal: Boolean(p.wonder_seed),
+      record: null,
+      active: p.id === activeStageId || p.phaseCode === activeStageId,
+    })),
+  }));
+}
+
+function getWorldAndPhaseForStage(stageId: string): {
+  worldNum: number;
+  worldName: string;
+  phaseCode: string;
+  name: string;
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  defaultLighting: string;
+  totalCoins: number;
+  parTime: number;
+  wonderCoinsTotal: number;
+  hasWonderSeed: boolean;
+  nextPhaseCode: string | null;
+  nextPhaseName: string | null;
+} {
+  const norm = normalizeStageParam(stageId) ?? stageId;
+  for (let wi = 0; wi < CAMPAIGN_WORLDS.length; wi += 1) {
+    const w = CAMPAIGN_WORLDS[wi];
+    for (let pi = 0; pi < w.phases.length; pi += 1) {
+      const p = w.phases[pi];
+      if (p.id === norm || p.phaseCode === norm) {
+        const nextInWorld = w.phases[pi + 1];
+        const nextWorld = CAMPAIGN_WORLDS[wi + 1];
+        const nextPhase = nextInWorld ?? nextWorld?.phases[0] ?? null;
+        return {
+          worldNum: w.number,
+          worldName: w.name,
+          phaseCode: p.phaseCode || `${w.number}-${pi + 1}`,
+          name: p.name,
+          difficulty: (p.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
+          defaultLighting: p.defaultLighting || 'sunny',
+          totalCoins: (p.coins || []).length,
+          parTime: p.par_time,
+          wonderCoinsTotal: (p.wonder_coins || []).length,
+          hasWonderSeed: Boolean(p.wonder_seed),
+          nextPhaseCode: nextPhase?.phaseCode ?? null,
+          nextPhaseName: nextPhase?.name ?? null,
+        };
+      }
+    }
+  }
+  const fallback = findCampaignStage(norm);
+  return {
+    worldNum: fallback?.world ?? 1,
+    worldName: 'Sunpetal Meadow',
+    phaseCode: fallback?.phaseCode ?? '1-1',
+    name: fallback?.name ?? 'Sunpetal Outskirts',
+    difficulty: (fallback?.difficulty ?? 1) as 1 | 2 | 3 | 4 | 5,
+    defaultLighting: fallback?.defaultLighting ?? 'sunny',
+    totalCoins: (fallback?.coins || []).length || 14,
+    parTime: fallback?.par_time ?? 28,
+    wonderCoinsTotal: (fallback?.wonder_coins || []).length || 3,
+    hasWonderSeed: Boolean(fallback?.wonder_seed),
+    nextPhaseCode: null,
+    nextPhaseName: null,
+  };
 }
 
 function allocBlk(e: MangoWasmExports, bytes: number): WasmBlock {
@@ -307,7 +482,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const requestedLevel = params.get('level');
   const shotParam = params.get('shot');
 
-  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  const canvas = opts.canvas ?? (document.getElementById('game-canvas') as HTMLCanvasElement | null);
   if (!canvas) {
     showFallback('Canvas Missing', 'Game canvas element could not be initialized.');
     return;
@@ -393,8 +568,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     setLoadingProgress(24, 'Initializing GPU renderer…');
     const computeSize = () => {
-      const w = Math.max(320, Math.min(1920, Math.round(window.innerWidth || 1280)));
-      const h = Math.max(200, Math.min(1080, Math.round(window.innerHeight || 720)));
+      const host = canvas.parentElement ?? canvas;
+      const rect = host.getBoundingClientRect();
+      const rawW = opts.canvas ? rect.width || window.innerWidth : window.innerWidth || rect.width;
+      const rawH = opts.canvas ? rect.height || window.innerHeight : window.innerHeight || rect.height;
+      const w = Math.max(240, Math.min(1920, Math.round(rawW || 1280)));
+      const h = Math.max(160, Math.min(1080, Math.round(rawH || 720)));
       return { w, h, dpr: 1 };
     };
     const initSize = computeSize();
@@ -427,10 +606,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     const ioBlk = trackBlk(e, MAX_IO_BYTES);
+    const hudF32Blk = trackBlk(e, 32);
+    const hudU32Blk = trackBlk(e, 48);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
 
     handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
+    const disableOverlay = opts.disableWasmUiOverlay ?? true;
+    e.mango_web_set_ui_overlay(handle, disableOverlay ? 0 : 1);
 
     // Hydrate CloudSave v2 from localStorage if present
     try {
@@ -606,7 +789,143 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     const inputCtrl = attachWebInputListeners(canvas);
-    const touchEl = installTouchControls(inputCtrl.state, !opts.startInStudio);
+    const hudRoot = !opts.startInStudio && disableOverlay ? document.getElementById('hud-root') : null;
+    let hudUi: HudUI | null = null;
+    let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
+    let prevHudPaused = false;
+    let prevHudVictory = false;
+    let prevHudGameOver = false;
+    let prevHudWorld = 1;
+    let prevHudPhase = 1;
+    let touchFallbackEl: HTMLElement | null = null;
+    const prevTouchKeys = new Set<string>();
+
+    const readHudSnapshot = (): BloodHudSnapshot => {
+      if (!handle || !exportsObj) return latestHud;
+      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 8, hudU32Blk.p, 12);
+      if (!okHud) return latestHud;
+      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 8);
+      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 12);
+      const hf = u[11];
+      latestHud = {
+        timerSec: f[0],
+        progress01: f[1],
+        playerXPx: f[2],
+        playerYPx: f[3],
+        parTimeSec: f[4],
+        starPowerSec: f[5],
+        pSwitchSec: f[6],
+        playtestTimeSec: f[7],
+        hearts: u[0],
+        maxHearts: u[1],
+        coins: u[2],
+        totalCoins: u[3],
+        wonderCoins: u[4],
+        totalWonderCoins: u[5],
+        greenStars: u[6],
+        activeWorld: u[7],
+        activePhase: u[8],
+        score: u[9],
+        lives: u[10],
+        paused: (hf & 1) !== 0,
+        victory: (hf & 2) !== 0,
+        gameOver: (hf & 4) !== 0,
+        wonderActive: (hf & 8) !== 0,
+        checkpointActive: (hf & 16) !== 0,
+        hasKey: (hf & 32) !== 0,
+        noDamage: (hf & 64) !== 0,
+        playtestGoalReached: (hf & 128) !== 0,
+        inPlaytest: (hf & 256) !== 0,
+      };
+      return latestHud;
+    };
+
+    const syncHudStageMeta = (stageId: string) => {
+      if (!hudUi) return;
+      const meta = getWorldAndPhaseForStage(stageId);
+      hudUi.setCampaignWorlds(buildCampaignWorldTabs(stageId), meta.worldNum);
+      hudUi.setPhaseMeta({
+        phaseCode: meta.phaseCode,
+        name: meta.name,
+        difficulty: meta.difficulty,
+        worldName: meta.worldName,
+      });
+    };
+
+    const setLightingByName = (preset: string) => {
+      const target = preset === 'auto' ? getWorldAndPhaseForStage(qa.stageId).defaultLighting : preset;
+      const idx = LIGHTING_PRESET_INDEX[target] ?? 0;
+      e.mango_web_set_lighting_mood(handle, idx);
+    };
+
+    if (hudRoot) {
+      hudUi = new HudUI(hudRoot, {
+        suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel),
+        isShotMode: Boolean(shotParam),
+        onUiClick: () => audio.unlock(qa.biome),
+        onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
+          const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
+          e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
+          if (nextPaused) hudUi?.openDrawer(tab ?? 'pause');
+          else hudUi?.closeDrawer();
+          prevHudPaused = nextPaused;
+          audio.setPaused(nextPaused);
+        },
+        onRestart: () => {
+          e.mango_web_restart_stage(handle);
+          hudUi?.hideModal();
+          hudUi?.closeDrawer();
+          prevHudPaused = false;
+          prevHudVictory = false;
+          prevHudGameOver = false;
+          audio.setPaused(false);
+        },
+        onSelectStage: (stageId: string) => {
+          void qa.selectStage(stageId).then((ok) => {
+            if (ok) {
+              syncHudStageMeta(qa.stageId);
+              hudUi?.hideModal();
+              hudUi?.closeDrawer();
+              prevHudPaused = false;
+              prevHudVictory = false;
+              prevHudGameOver = false;
+            }
+          });
+        },
+        onNextStage: () => {
+          const cur = getWorldAndPhaseForStage(qa.stageId);
+          const nextKey = cur.nextPhaseCode ?? '1-1';
+          void qa.selectStage(nextKey).then((ok) => {
+            if (ok) {
+              syncHudStageMeta(qa.stageId);
+              hudUi?.hideModal();
+              hudUi?.closeDrawer();
+              prevHudPaused = false;
+              prevHudVictory = false;
+              prevHudGameOver = false;
+            }
+          });
+        },
+        onOpenStudio: () => {
+          window.location.href = './editor/';
+        },
+        onSettingsChange: (key, value) => {
+          if (key === 'lightingPreset') {
+            setLightingByName(String(value));
+          }
+        },
+        onVolumeChange: (channel, value) => {
+          if (channel === 'master') audio.setMasterVolume(value);
+        },
+        getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
+      });
+      hudRoot.querySelectorAll<HTMLAnchorElement>('a[href="./about/"]').forEach((a) => {
+        a.setAttribute('href', '../about/');
+      });
+      syncHudStageMeta(qa.stageId);
+    } else if (!opts.startInStudio) {
+      touchFallbackEl = installTouchControls(inputCtrl.state, true);
+    }
 
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -712,6 +1031,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       void applyResize(sz.w, sz.h);
     };
     window.addEventListener('resize', onResize);
+    const resizeTarget = canvas.parentElement ?? canvas;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            const sz = computeSize();
+            if (sz.w !== canvas.width || sz.h !== canvas.height) {
+              void applyResize(sz.w, sz.h);
+            }
+          })
+        : null;
+    resizeObserver?.observe(resizeTarget);
 
     qa.selectStage = async (stageId: string): Promise<boolean> => {
       const norm = normalizeStageParam(stageId) ?? stageId;
@@ -722,6 +1052,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.stageId = norm;
         qa.biome = bi;
         void audio.setBiome(bi);
+        syncHudStageMeta(norm);
       }
       return ok !== 0;
     };
@@ -752,6 +1083,31 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
       try {
         if (!resizing) {
+        if (hudUi) {
+          const ti = hudUi.getTouchInput();
+          const wantKeys: Array<[boolean, string]> = [
+            [ti.left, 'ArrowLeft'],
+            [ti.right, 'ArrowRight'],
+            [ti.up, 'ArrowUp'],
+            [ti.down, 'ArrowDown'],
+            [ti.jump, 'Space'],
+            [ti.run, 'ShiftLeft'],
+          ];
+          const activeNow = new Set<string>();
+          for (const [on, code] of wantKeys) {
+            if (on) {
+              activeNow.add(code);
+              if (!prevTouchKeys.has(code) && !inputCtrl.state.keys.has(code)) {
+                inputCtrl.state.pressed.add(code);
+              }
+              inputCtrl.state.keys.add(code);
+            } else if (prevTouchKeys.has(code)) {
+              inputCtrl.state.keys.delete(code);
+            }
+          }
+          prevTouchKeys.clear();
+          for (const k of activeNow) prevTouchKeys.add(k);
+        }
         inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
         const t0 = performance.now();
         const ok = e.mango_web_step_and_render(
@@ -896,12 +1252,97 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             }
           }
 
+          const hSnap = readHudSnapshot();
+          if (hudUi) {
+            if (hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
+              prevHudWorld = hSnap.activeWorld;
+              prevHudPhase = hSnap.activePhase;
+              syncHudStageMeta(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
+            }
+            hudUi.updateStats({
+              hearts: hSnap.hearts,
+              maxHearts: hSnap.maxHearts,
+              lives: hSnap.lives,
+              score: hSnap.score,
+              coinsCollected: hSnap.coins,
+              totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+              checkpointActive: hSnap.checkpointActive,
+            });
+            hudUi.updateProgress(hSnap.progress01, {
+              checkpoint: hSnap.checkpointActive,
+              whimsy: hSnap.wonderActive,
+              goal: hSnap.victory,
+            });
+            hudUi.setWonderProgress(
+              hSnap.wonderCoins,
+              Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins),
+              hSnap.greenStars > 0,
+              hSnap.wonderActive,
+            );
+            if (hSnap.timerSec > 0.05) hudUi.updateTimer(hSnap.timerSec);
+            if (hSnap.paused !== prevHudPaused) {
+              prevHudPaused = hSnap.paused;
+              if (hSnap.paused) hudUi.openDrawer('pause');
+              else hudUi.closeDrawer();
+            }
+            if (hSnap.victory && !prevHudVictory) {
+              const meta = getWorldAndPhaseForStage(qa.stageId);
+              hudUi.showStageClear({
+                score: hSnap.score,
+                coinsCollected: hSnap.coins,
+                totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+                timeSec: hSnap.timerSec,
+                wonderCoinsCollected: hSnap.wonderCoins,
+                wonderCoinsTotal: Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins),
+                hasWonderSeed: meta.hasWonderSeed,
+                phaseCode: meta.phaseCode,
+                phaseName: meta.name,
+                nextPhaseCode: meta.nextPhaseCode,
+                nextPhaseName: meta.nextPhaseName,
+                mastery: {
+                  allCoins: hSnap.totalCoins > 0 && hSnap.coins >= hSnap.totalCoins,
+                  noDamage: hSnap.noDamage,
+                  underPar: hSnap.timerSec <= hSnap.parTimeSec,
+                  parTime: hSnap.parTimeSec,
+                },
+              });
+            }
+            if (hSnap.gameOver && !prevHudGameOver) {
+              hudUi.showGameOver({
+                score: hSnap.score,
+                coinsCollected: hSnap.coins,
+                totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+              });
+            }
+            prevHudVictory = hSnap.victory;
+            prevHudGameOver = hSnap.gameOver;
+          }
+
           if (!firstFrameDone) {
             firstFrameDone = true;
             qa.coldStartMs = performance.now() - bootT0;
             qa.ready = true;
             setLoadingProgress(100, 'Ready!');
             hideLoadingScreen();
+            opts.onReady?.({
+              qa,
+              audio,
+              importLevelJson: (json: string) => {
+                if (!handle || !exportsObj) return false;
+                return withTempBytes(e, encoder.encode(json), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
+              },
+              setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => {
+                if (!handle || !exportsObj) return;
+                e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, debugOverlay ? 1 : 0);
+              },
+              setLightingMood: (presetIdx: number) => {
+                if (!handle || !exportsObj) return;
+                e.mango_web_set_lighting_mood(handle, presetIdx);
+              },
+              getHudSnapshot: () => readHudSnapshot(),
+              resizeNow: () => onResize(),
+              dispose: cleanup,
+            });
           }
 
           const frameMs = performance.now() - t0;
@@ -934,11 +1375,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
       canvas.removeEventListener('pointerdown', onFirstGesture);
       inputCtrl.dispose();
-      touchEl?.remove();
+      hudUi?.dispose();
+      touchFallbackEl?.remove();
       audio.dispose();
       renderer?.dispose();
       if (handle && exportsObj) {
