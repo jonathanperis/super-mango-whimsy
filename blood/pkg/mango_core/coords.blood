@@ -34,6 +34,14 @@ pub fn wy(y_px: f64) -> f64 {
     (GAME_H - y_px) / TILE_SIZE
 }
 
+pub fn px_from_wx(x3: f64) -> f64 {
+    x3 * TILE_SIZE
+}
+
+pub fn py_from_wy(y3: f64) -> f64 {
+    GAME_H - y3 * TILE_SIZE
+}
+
 pub fn wsize(px: f64) -> f64 {
     px / TILE_SIZE
 }

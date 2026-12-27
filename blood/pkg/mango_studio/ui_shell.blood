@@ -180,9 +180,10 @@ priv fn draw_blueprint_canvas(
         }
     }
 
-    // Screen boundary markers (640px each)
+    // Screen boundary markers (400px each matching GAME_W)
+    let screen_w_px = mango_core.GAME_W.to_f32()
     for si in 0..=st.doc.screen_count {
-        let sx = (origin_x + si.to_f32() * 640.0f32 * z).to_i32()
+        let sx = (origin_x + si.to_f32() * screen_w_px * z).to_i32()
         if sx >= canvas_r.x && sx <= canvas_r.x + canvas_r.w {
             fletch.draw_line(sx, canvas_r.y, sx, canvas_r.y + canvas_r.h, fletch.Rgba.new(120u8, 180u8, 255u8, 130u8))
             ui.draw_text_at("S${si + 1u32}", sx + 4, canvas_r.y + 6, fletch.Rgba.rgb(168u8, 210u8, 255u8))
@@ -190,7 +191,7 @@ priv fn draw_blueprint_canvas(
     }
 
     // Ground band
-    let world_px_w = st.doc.screen_count.to_f32() * 640.0f32 * z
+    let world_px_w = st.doc.screen_count.to_f32() * screen_w_px * z
     fletch.draw_rectangle(origin_x.to_i32(), floor_screen_y.to_i32(), world_px_w.to_i32(), 42, fletch.Rgba.rgb(74u8, 146u8, 66u8))
     fletch.draw_rectangle(origin_x.to_i32(), floor_screen_y.to_i32() + 8, world_px_w.to_i32(), 34, fletch.Rgba.rgb(122u8, 78u8, 48u8))
 
@@ -230,10 +231,10 @@ priv fn draw_blueprint_canvas(
         }
     }
 
-    // Playtest live Mango marker on blueprint
+    // Playtest live Mango marker on blueprint (exact 48px TILE_SIZE inverse)
     if st.mode == .Playtest {
-        let px_px = st.playtest_player_x / 0.03125f32
-        let py_px = 252.0f32 - (st.playtest_player_y - 1.0f32) / 0.03125f32
+        let px_px = mango_core.px_from_wx(st.playtest_player_x.to_f64()).to_f32()
+        let py_px = mango_core.py_from_wy(st.playtest_player_y.to_f64()).to_f32()
         let mx = (origin_x + px_px * z).to_i32()
         let my = (floor_screen_y - (252.0f32 - py_px) * z).to_i32()
         fletch.draw_circle(mx, my - 8, 8.0f32, fletch.Rgba.rgb(255u8, 64u8, 192u8))

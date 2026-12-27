@@ -1,0 +1,15 @@
+Package {
+    name: "mango_runtime"
+    version: "0.1.0"
+    caps: [.Fs, .Stdio, .Env, .Clock]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "444440365ccb9010fcf01fd7aa1713c098d4c3d6", path: "pkg/fletch" } },
+        Dep { name: "mango_core" },
+        Dep { name: "mango_render" },
+        Dep { name: "mango_studio" },
+        Dep { name: "mango_steam", allow_ffi: true },
+        Dep { name: "math", source: .Blood },
+        Dep { name: "image", source: .Blood },
+    ]
+}
