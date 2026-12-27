@@ -567,6 +567,7 @@ pub struct RenderPipelineConfig {
     pub enable_ssao: bool
     pub enable_mist: bool
     pub enable_vignette: bool
+    pub use_unique_post_rts: bool
 }
 
 pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
@@ -584,6 +585,7 @@ pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
         enable_ssao: true,
         enable_mist: false,
         enable_vignette: true,
+        use_unique_post_rts: false,
     }
 }
 
@@ -602,6 +604,7 @@ pub fn RenderPipelineConfig.software_320x180() -> RenderPipelineConfig {
         enable_ssao: false,
         enable_mist: false,
         enable_vignette: false,
+        use_unique_post_rts: false,
     }
 }
 
@@ -621,6 +624,7 @@ pub struct DioramaRenderer {
     pub rt_depth_snap: fletch.RenderTextureId
     pub rt_post_a: fletch.RenderTextureId
     pub rt_post_b: fletch.RenderTextureId
+    pub rt_post_extra: Vec<fletch.RenderTextureId>
     pub bloom: fletch.DualKawaseBloomChain
     pub last_extra_light_count: u64
     pub last_depth_copy_ok: bool
@@ -819,8 +823,16 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     } else {
         fletch.RenderTextureId.NONE
     }
+    let rt_post_extra: Vec<fletch.RenderTextureId> = []
+    if config.enable_hdr_postfx && config.use_unique_post_rts {
+        rt_post_extra.push(fletch.load_render_texture_hdr(config.width, config.height, 1u32))
+        rt_post_extra.push(fletch.load_render_texture_hdr(config.width, config.height, 1u32))
+        rt_post_extra.push(fletch.load_render_texture(config.width, config.height))
+        rt_post_extra.push(fletch.load_render_texture(config.width, config.height))
+    }
     let bloom = if config.enable_hdr_postfx && config.enable_bloom {
-        fletch.DualKawaseBloomChain.create(config.width, config.height, 2u32)
+        let bloom_mips = if config.use_unique_post_rts { 1u32 } else { 2u32 }
+        fletch.DualKawaseBloomChain.create(config.width, config.height, bloom_mips)
     } else {
         fletch.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
@@ -842,6 +854,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         rt_depth_snap,
         rt_post_a,
         rt_post_b,
+        rt_post_extra,
         bloom,
         last_extra_light_count: 0u64,
         last_depth_copy_ok: false,
@@ -2265,13 +2278,15 @@ priv fn render_frame_core(
     fletch.end_mode_3d()
     fletch.end_texture_mode()
 
-    // 4-8. Dynamic ping-pong between rt_post_a / rt_post_b so toggling any pass never aliases src == dst
+    // 4-8. Dynamic ping-pong between rt_post_a / rt_post_b natively, or unique DAG targets on Web (`use_unique_post_rts`).
     let post_tex = fletch.render_texture_color(r.rt_scene)
     let cur_is_a = false
+    let web_post_idx: u64 = 0u64
 
     // 4a. SSAO + screen-space contact shadows (real clay diorama grounding!)
     if r.config.enable_ssao && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx_depth(
@@ -2296,7 +2311,8 @@ priv fn render_frame_core(
             .StarlightWhimsy => 0.05f32,
             _ => 0.20f32,
         }
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx_depth(
@@ -2314,7 +2330,8 @@ priv fn render_frame_core(
     // 4c. Dual-Kawase bloom
     if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let _ = r.bloom.render(post_tex, 1.25f32, 0.42f32, 1.0f32)
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
@@ -2326,7 +2343,8 @@ priv fn render_frame_core(
 
     // 5. Depth-aware 2D crepuscular god-rays
     if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         let _ = fletch.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
@@ -2345,7 +2363,8 @@ priv fn render_frame_core(
 
     // 6. Depth-aware tilt-shift DoF
     if r.config.enable_dof && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx_depth(
@@ -2362,7 +2381,8 @@ priv fn render_frame_core(
 
     // 7. Linearized AgX tonemapping (Fletch v0.1.0-beta.6 linearizes agxDefaultContrastApprox before pow(1/gamma))
     if !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
@@ -2379,7 +2399,7 @@ priv fn render_frame_core(
     // 7b. Subtle vignette framing (stronger on interior Obsidian Keep & cosmic Starlight Whimsy)
     if r.config.enable_vignette && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let vig = if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.26f32 } else { 0.12f32 }
-        let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
@@ -2501,6 +2521,18 @@ pub fn draw_collision_debug_3d(cam_x: f32, cw: view fletch.CollisionWorld3D) nee
     fletch.end_mode_3d()
 }
 
+priv fn pick_post_rt(r: view DioramaRenderer, cur_is_a: bool, web_post_idx: u64) -> fletch.RenderTextureId {
+    if r.config.use_unique_post_rts {
+        if web_post_idx == 0u64 { return r.rt_post_a }
+        if web_post_idx == 1u64 { return r.rt_post_b }
+        let ei = web_post_idx - 2u64
+        if ei < r.rt_post_extra.len() && !r.rt_post_extra[ei].is_none() {
+            return r.rt_post_extra[ei]
+        }
+    }
+    if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+}
+
 pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch.Draw, fletch.Draw3D } {
     r.bloom.unload()
     r.shaders.unload()
@@ -2531,4 +2563,10 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch.Draw, fletc
         let _ = fletch.unload_render_texture(r.rt_post_b)
         r.rt_post_b = fletch.RenderTextureId.NONE
     }
+    for i in 0..r.rt_post_extra.len() {
+        if !r.rt_post_extra[i].is_none() {
+            let _ = fletch.unload_render_texture(r.rt_post_extra[i])
+        }
+    }
+    r.rt_post_extra.clear()
 }
