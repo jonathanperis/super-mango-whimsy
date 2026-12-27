@@ -1,0 +1,176 @@
+namespace mango_studio
+
+pub struct StudioPackDraft {
+    pub pack_id: str
+    pub pack_name: str
+    pub shared_lives: u32 = 3u32
+    pub score_per_life: u32 = 1000u32
+    pub stages: Vec<mango_core.PackStageRef>
+    pub verify_sig: str = ""
+    pub last_pack_code: str = ""
+}
+
+pub fn StudioPackDraft.new(pack_id: str, pack_name: str) -> StudioPackDraft {
+    let draft = StudioPackDraft {
+        pack_id: pack_id.clone(),
+        pack_name: pack_name.clone(),
+        stages: [],
+    }
+    draft.refresh_pack_code()
+    draft
+}
+
+pub fn StudioPackDraft.add_stage_from_doc(mut p: StudioPackDraft, doc: view StudioDoc) {
+    if p.stages.len() >= 20u64 { return }
+    let j = doc.to_json_string()
+    let jb: [u8] = j
+    let code = mango_core.encode_smw1z_json(jb)
+    let digest = try {
+        mango_core.compute_clear_check_digest_from_json(jb)?
+    } catch {
+        std.json.Bad { .. } => "0000000000000000",
+    }
+    p.stages.push(mango_core.PackStageRef {
+        id: doc.id.clone(),
+        name: doc.name.clone(),
+        biome: mango_core.biome_id_to_str(doc.biome),
+        smw1z_code: code,
+        clear_digest: digest,
+    })
+    p.refresh_pack_code()
+}
+
+pub fn StudioPackDraft.remove_stage(mut p: StudioPackDraft, idx: u64) -> bool {
+    if idx >= p.stages.len() { return false }
+    let next: Vec<mango_core.PackStageRef> = []
+    for i in 0..p.stages.len() {
+        if i != idx { next.push(p.stages[i].clone()) }
+    }
+    p.stages = next
+    p.refresh_pack_code()
+    true
+}
+
+pub fn StudioPackDraft.move_stage(mut p: StudioPackDraft, idx: u64, delta: i32) -> bool {
+    if idx >= p.stages.len() || delta == 0 { return false }
+    let target_i = idx.to_i64() + delta.to_i64()
+    if target_i < 0i64 || target_i >= p.stages.len().to_i64() { return false }
+    let ti = target_i.to_u64()
+    let tmp = p.stages[idx].clone()
+    p.stages[idx] = p.stages[ti].clone()
+    p.stages[ti] = tmp
+    p.refresh_pack_code()
+    true
+}
+
+pub fn StudioPackDraft.to_json_string(p: view StudioPackDraft) -> str {
+    let out = "{\"v\":1,\"id\":${mango_core.json_quote_str(p.pack_id)},\"name\":${mango_core.json_quote_str(p.pack_name)},\"sharedLives\":${p.shared_lives},\"scorePerLife\":${p.score_per_life},\"verifySig\":${mango_core.json_quote_str(p.verify_sig)},\"stages\":["
+    for i in 0..p.stages.len() {
+        if i > 0u64 { out.push(",") }
+        let s: view mango_core.PackStageRef = p.stages[i]
+        out.push("{\"id\":${mango_core.json_quote_str(s.id)},\"name\":${mango_core.json_quote_str(s.name)},\"biome\":${mango_core.json_quote_str(s.biome)},\"smw1z\":${mango_core.json_quote_str(s.smw1z_code)},\"clearDigest\":${mango_core.json_quote_str(s.clear_digest)}}")
+    }
+    out.push("]}")
+    out
+}
+
+pub fn StudioPackDraft.refresh_pack_code(mut p: StudioPackDraft) {
+    let digests: Vec<str> = []
+    for i in 0..p.stages.len() {
+        digests.push(p.stages[i].clear_digest.clone())
+    }
+    p.verify_sig = mango_core.compute_pack_verify_signature(digests)
+    let j = p.to_json_string()
+    let jb: [u8] = j
+    p.last_pack_code = mango_core.encode_smwp1z_json(jb)
+}
+
+priv fn pack_str_field(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => fallback.clone() },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn pack_u32_field(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if std.f64.is_finite(n) && n >= 0.0 { n.to_u32() } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+pub fn StudioPackDraft.from_smwp1z(code: str) -> Option<StudioPackDraft> {
+    let raw: Vec<u8> = try {
+        mango_core.decode_smwp1z_json(code)?
+    } catch {
+        fletch.CodecError.InvalidBase64
+        | fletch.CodecError.DeflateFailed
+        | fletch.CodecError.ZstdFailed
+        | fletch.CodecError.OutputLimitExceeded
+        | fletch.CodecError.InvalidPrefix
+        | fletch.CodecError.ChecksumMismatch
+        | fletch.CodecError.Truncated
+        | fletch.CodecError.UnsupportedFormat => { return .None },
+    }
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse_bytes(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let .Some(doc) = parsed else { return .None }
+    let root = doc.root()
+    if !root.is_object() { return .None }
+    let stages: Vec<mango_core.PackStageRef> = []
+    if root.get("stages") is .Some(arr) {
+        for i in 0..arr.len() {
+            if stages.len() >= 20u64 { break }
+            if arr.at(i) is .Some(it) && it.is_object() {
+                stages.push(mango_core.PackStageRef {
+                    id: pack_str_field(it, "id", "stage_${i + 1u64}"),
+                    name: pack_str_field(it, "name", "Stage ${i + 1u64}"),
+                    biome: pack_str_field(it, "biome", "sunpetal_meadow"),
+                    smw1z_code: pack_str_field(it, "smw1z", ""),
+                    clear_digest: pack_str_field(it, "clearDigest", ""),
+                })
+            }
+        }
+    }
+    let draft = StudioPackDraft {
+        pack_id: pack_str_field(root, "id", "pack_local"),
+        pack_name: pack_str_field(root, "name", "Untitled Pack"),
+        shared_lives: std.num.clamp(pack_u32_field(root, "sharedLives", 3u32), 1u32, 99u32),
+        score_per_life: std.num.clamp(pack_u32_field(root, "scorePerLife", 1000u32), 100u32, 50000u32),
+        stages,
+    }
+    draft.refresh_pack_code()
+    .Some(draft)
+}
+
+/// Decodes a pack stage ref's `smw1z_code` into a live `StudioDoc`.
+pub fn decode_pack_stage_doc(s: view mango_core.PackStageRef) -> Option<StudioDoc> {
+    if s.smw1z_code.len() == 0u64 { return .None }
+    let raw: Vec<u8> = try {
+        mango_core.decode_smw1z_json(s.smw1z_code)?
+    } catch {
+        fletch.CodecError.InvalidBase64
+        | fletch.CodecError.DeflateFailed
+        | fletch.CodecError.ZstdFailed
+        | fletch.CodecError.OutputLimitExceeded
+        | fletch.CodecError.InvalidPrefix
+        | fletch.CodecError.ChecksumMismatch
+        | fletch.CodecError.Truncated
+        | fletch.CodecError.UnsupportedFormat => { return .None },
+    }
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse_bytes(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match parsed {
+        .Some(doc) => .Some(StudioDoc.from_doc_node(doc.root())),
+        .None => .None,
+    }
+}

@@ -216,3 +216,117 @@ test "M4 StudioDoc preserves stationary patrols and zero bird velocity" {
         assert false
     }
 }
+
+test "M6 ClearCheck gate preserves on rename, invalidates on structural edit, and gates Workshop publish" {
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "m6_cc", "Initial Name")
+    assert !doc.is_clear_check_valid()
+    doc.mark_clear_checked()
+    assert doc.is_clear_check_valid()
+    // Display-only rename keeps ClearCheck valid
+    doc.name = "Renamed Stage"
+    doc.refresh_codes()
+    assert doc.is_clear_check_valid()
+    // Structural edit invalidates ClearCheck
+    let _ = doc.add_entity(.Coin, 300.0f32, 180.0f32)
+    doc.refresh_codes()
+    assert !doc.is_clear_check_valid()
+
+    // Workshop publish button stays gated while unverified
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let st = StudioAppState.new_with_doc(move doc)
+        st.modal = .WorkshopBrowser
+        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let sr = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert sr.background_gated
+        assert !sr.workshop_publish_requested
+    }
+}
+
+test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator seal, and gamepad nav" {
+    let doc = StudioDoc.new_template(.CanopyGlade, "m6_full", "Canopy Lab")
+    let base_count = doc.entities.len()
+    doc.grid_snap = false
+    let free_id = doc.add_entity(.Coin, 123.4f32, 177.2f32)
+    let .Some(fi) = doc.selected_idx() else { assert false; return }
+    assert doc.entities[fi].id == free_id
+    assert doc.entities[fi].x_px == 123.0f32
+    assert doc.entities[fi].y_px == 177.0f32
+
+    // Duplicate offsets +32px and invalidates ClearCheck
+    doc.mark_clear_checked()
+    let dup = doc.duplicate_selected()
+    assert dup is .Some(_)
+    assert doc.entities.len() == base_count + 2u64
+    assert !doc.is_clear_check_valid()
+
+    // Built-in & custom prefab capture/insert
+    let builtins = builtin_studio_prefabs()
+    assert builtins.len() == 4u64
+    let inserted = insert_prefab_into_doc(mut doc, builtins[0], 400.0f32, 200.0f32)
+    assert inserted == 4u32
+    let captured = capture_prefab_from_selection("My Stamp", doc, 100.0f32)
+    assert captured is .Some(pf) && pf.entities.len() >= 1u64
+
+    // Course Pack composer smwp1z. round-trip + verify signature
+    let pack = StudioPackDraft.new("pk_m6", "M6 Pack")
+    pack.add_stage_from_doc(doc)
+    pack.add_stage_from_doc(StudioDoc.new_template(.FrostbiteGlacier, "m6_g", "Glacier"))
+    assert pack.stages.len() == 2u64
+    assert pack.move_stage(0u64, 1)
+    assert pack.stages[0].id == "m6_g"
+    assert pack.last_pack_code.starts_with("smwp1z.")
+    let decoded_pack = StudioPackDraft.from_smwp1z(pack.last_pack_code)
+    assert decoded_pack is .Some(dp) && dp.stages.len() == 2u64 && dp.verify_sig == pack.verify_sig
+    let sdoc_opt = decode_pack_stage_doc(pack.stages[0])
+    assert sdoc_opt is .Some(sd) && sd.id == "m6_g"
+
+    // Creator seal lock & unlock
+    let vault = mango_core.CreatorVault.new()
+    let seal = doc.apply_creator_key("secret-m6-key")
+    assert mango_core.is_valid_creator_seal(seal)
+    let locked_res = mango_core.verify_creator_ownership(mut vault, .Some(seal.clone()), .Some("wrong"))
+    assert locked_res.sealed && !locked_res.is_creator
+    let unlocked_res = mango_core.verify_creator_ownership(mut vault, .Some(seal.clone()), .Some("secret-m6-key"))
+    assert unlocked_res.sealed && unlocked_res.is_creator
+
+    // Gamepad nav + Headless.Software render of all new tabs/modals + minimap scrub
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let st = StudioAppState.new_with_doc(move doc)
+        st.pack_draft = pack
+        // Sealed doc starts locked until creator key is registered in st.creator_vault
+        assert st.creator_locked
+        let (rl, _) = apply_studio_gamepad_nav(mut st, StudioGamepadNav { confirm_place: true })
+        assert !rl
+        let _ = st.creator_vault.register("secret-m6-key")
+        sync_creator_lock(mut st)
+        assert !st.creator_locked
+        let (r0, _) = apply_studio_gamepad_nav(mut st, StudioGamepadNav { tab_delta: -1, pan_x: 120.0f32, confirm_place: true })
+        assert r0 && st.tab == .Prefabs && st.pan_x_px == 120.0f32
+        let (_, rp0) = apply_studio_gamepad_nav(mut st, StudioGamepadNav { toggle_playtest: true })
+        assert rp0 && st.mode == .Playtest
+        let _ = apply_studio_gamepad_nav(mut st, StudioGamepadNav { toggle_playtest: true })
+        assert st.mode == .Edit
+
+        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        // Prefabs tab + PackComposer + CreatorAuth modals
+        st.tab = .Prefabs
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+
+        st.modal = .PackComposer
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rp = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert rp.background_gated
+
+        st.modal = .CreatorAuth
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let ra = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert ra.background_gated
+    }
+}

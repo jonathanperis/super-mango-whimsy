@@ -85,6 +85,7 @@ pub struct StudioEntity {
 @derive(Copy, Eq, Show)
 pub enum StudioTab {
     Palette
+    Prefabs
     Inspector
     Layers
     Pacing
@@ -98,6 +99,8 @@ pub enum StudioModal {
     SharePack
     WorkshopBrowser
     StagePicker
+    PackComposer
+    CreatorAuth
 }
 
 pub struct WorkshopItemView {
@@ -126,6 +129,9 @@ pub struct StudioDoc {
     pub selected_entity_id: u32
     pub creator_verified: bool
     pub clear_check_digest: str
+    pub clear_check_verified_digest: str = ""
+    pub creator_seal: str = ""
+    pub grid_snap: bool = true
     pub last_share_code: str
     pub dirty_3d: bool
     pub extra_json_fields: Vec<(str, str)>
@@ -172,6 +178,10 @@ pub fn snap_to_grid_16(v: f32) -> f32 {
     std.f32.round(v / 16.0f32) * 16.0f32
 }
 
+pub fn snap_coord(v: f32, snap: bool) -> f32 {
+    if snap { snap_to_grid_16(v) } else { std.f32.round(v) }
+}
+
 pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32, y_px: f32) -> u32 {
     let id = d.next_entity_id
     d.next_entity_id = d.next_entity_id + 1u32
@@ -189,16 +199,66 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
     d.entities.push(StudioEntity {
         id,
         kind,
-        x_px: std.f32.max(0.0f32, snap_to_grid_16(x_px)),
-        y_px: std.f32.clamp(snap_to_grid_16(y_px), 32.0f32, 252.0f32),
+        x_px: std.f32.max(0.0f32, snap_coord(x_px, d.grid_snap)),
+        y_px: std.f32.clamp(snap_coord(y_px, d.grid_snap), 32.0f32, 252.0f32),
         tile_w: tw,
         tile_h: th,
         is_pillar: false,
     })
     d.selected_entity_id = id
     d.creator_verified = false
+    d.clear_check_verified_digest = ""
     d.dirty_3d = true
     id
+}
+
+pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
+    let .Some(si) = d.selected_idx() else { return .None }
+    let src = d.entities[si]
+    let id = d.next_entity_id
+    d.next_entity_id = d.next_entity_id + 1u32
+    let max_x = std.f32.max(64.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+    let nx = std.f32.clamp(snap_coord(src.x_px + 32.0f32, d.grid_snap), 0.0f32, max_x)
+    d.entities.push(StudioEntity {
+        id,
+        kind: src.kind,
+        x_px: nx,
+        y_px: src.y_px,
+        tile_w: src.tile_w,
+        tile_h: src.tile_h,
+        is_pillar: src.is_pillar,
+        variant_flag: src.variant_flag,
+        is_crumble: src.is_crumble,
+        patrol_x0: if src.has_patrol { src.patrol_x0 + 32.0f32 } else { 0.0f32 },
+        patrol_x1: if src.has_patrol { src.patrol_x1 + 32.0f32 } else { 0.0f32 },
+        has_patrol: src.has_patrol,
+        speed: src.speed,
+        has_speed: src.has_speed,
+        rail_index: src.rail_index,
+        t_offset: src.t_offset,
+    })
+    d.selected_entity_id = id
+    d.creator_verified = false
+    d.clear_check_verified_digest = ""
+    d.dirty_3d = true
+    .Some(id)
+}
+
+pub fn StudioDoc.mark_clear_checked(mut d: StudioDoc) {
+    d.refresh_codes()
+    d.clear_check_verified_digest = d.clear_check_digest.clone()
+    d.creator_verified = true
+}
+
+pub fn StudioDoc.is_clear_check_valid(d: view StudioDoc) -> bool {
+    d.creator_verified && d.clear_check_digest.len() > 0u64 && d.clear_check_verified_digest == d.clear_check_digest
+}
+
+pub fn StudioDoc.apply_creator_key(mut d: StudioDoc, edit_key: str) -> str {
+    let seal = mango_core.compute_creator_seal(edit_key)
+    d.creator_seal = seal.clone()
+    d.refresh_codes()
+    seal
 }
 
 pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
@@ -216,6 +276,7 @@ pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
         d.entities = next
         d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
         d.creator_verified = false
+        d.clear_check_verified_digest = ""
         d.dirty_3d = true
     }
     removed
@@ -262,7 +323,7 @@ priv fn studio_doc_str(node: view std.json.DocNode, key: str, fallback: str) -> 
 
 priv fn is_studio_owned_key(k: str) -> bool {
     k == "id" || k == "name" || k == "description" || k == "biome" || k == "defaultLighting" ||
-    k == "screen_count" || k == "par_time" || k == "difficulty" ||
+    k == "screen_count" || k == "par_time" || k == "difficulty" || k == "creatorSeal" ||
     k == "player_start_x" || k == "player_start_y" ||
     k == "floor_gaps" || k == "platforms" || k == "bridges" || k == "float_platforms" ||
     k == "ladders" || k == "bouncepads_small" || k == "bouncepads_medium" || k == "bouncepads_high" ||
@@ -277,6 +338,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let id = studio_doc_str(lvl, "id", "custom")
     let name = studio_doc_str(lvl, "name", "Untitled Stage")
     let desc = studio_doc_str(lvl, "description", "")
+    let seal = studio_doc_str(lvl, "creatorSeal", "")
     let par = match lvl.get("par_time") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 45u32 }, .None => 45u32 }, .None => 45u32 }
     let diff = match lvl.get("difficulty") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 1u32 }, .None => 1u32 }, .None => 1u32 }
     let sx = studio_doc_f32(lvl, "player_start_x", 64.0f32)
@@ -478,7 +540,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         accent_color: fletch.Rgba.rgb(255u8, 206u8, 72u8),
         entities: ents, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
-        creator_verified: false, clear_check_digest: "", last_share_code: "", dirty_3d: true,
+        creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
     }
     doc.refresh_codes()
@@ -706,6 +768,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         out.push(",\"last_star\":null")
     }
 
+    if d.creator_seal.len() > 0u64 {
+        out.push(",\"creatorSeal\":${mango_core.json_quote_str(d.creator_seal)}")
+    }
     for i in 0..d.extra_json_fields.len() {
         let ek = d.extra_json_fields[i].0.clone()
         let ev = d.extra_json_fields[i].1.clone()
@@ -724,6 +789,7 @@ pub fn StudioDoc.refresh_codes(mut d: StudioDoc) {
     } catch {
         std.json.Bad { .. } => "0000000000000000"
     }
+    d.creator_verified = d.clear_check_verified_digest.len() > 0u64 && d.clear_check_verified_digest == d.clear_check_digest
 }
 
 pub fn StudioDoc.to_stage_visual(d: view StudioDoc) -> mango_render.StageVisualData {

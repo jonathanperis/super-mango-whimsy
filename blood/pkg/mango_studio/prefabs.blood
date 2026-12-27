@@ -1,0 +1,144 @@
+namespace mango_studio
+
+@derive(Copy)
+pub struct StudioPrefabEntity {
+    pub dx_px: f32
+    pub dy_px: f32
+    pub kind: StudioEntityKind
+    pub tile_w: u32
+    pub tile_h: u32
+    pub is_pillar: bool = false
+    pub variant_flag: bool = false
+    pub is_crumble: bool = false
+}
+
+pub struct StudioPrefab {
+    pub id: str
+    pub name: str
+    pub subtitle: str
+    pub entities: Vec<StudioPrefabEntity>
+    pub is_builtin: bool = false
+}
+
+pub fn builtin_studio_prefabs() -> Vec<StudioPrefab> {
+    [
+        StudioPrefab {
+            id: "prefab_terrace_arc",
+            name: "Sunlit Terrace Arc",
+            subtitle: "3-tile terrace with welcoming 5-coin jump arc",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 0.0f32, kind: .Platform, tile_w: 3u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: -48.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 32.0f32, dy_px: -64.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: -48.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
+        StudioPrefab {
+            id: "prefab_bridge_gorge",
+            name: "Timber Bridge Gorge",
+            subtitle: "4-tile floor gap spanned by bridge + lurking fish",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 32.0f32, kind: .FloorGap, tile_w: 4u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 32.0f32, kind: .Bridge, tile_w: 8u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: 0.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: 32.0f32, kind: .Fish, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
+        StudioPrefab {
+            id: "prefab_bounce_spire",
+            name: "Bounce Wonder Spire",
+            subtitle: "Medium bouncepad leading to floating ledge & Wonder Coin",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 32.0f32, kind: .BouncepadMedium, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: -64.0f32, kind: .FloatPlatform, tile_w: 3u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 96.0f32, dy_px: -96.0f32, kind: .WonderCoin, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
+        StudioPrefab {
+            id: "prefab_key_vault",
+            name: "Key & Checkpoint",
+            subtitle: "Checkpoint flag paired with elevated key + spider guard",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 32.0f32, kind: .Checkpoint, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: 0.0f32, kind: .Platform, tile_w: 2u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 80.0f32, dy_px: -48.0f32, kind: .Key, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 128.0f32, dy_px: 32.0f32, kind: .Spider, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
+    ]
+}
+
+/// Captures the currently selected entity plus nearby neighbors within `radius_px`
+/// as a reusable personal prefab stamp normalized around the selected entity.
+pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: f32) -> Option<StudioPrefab> {
+    let .Some(si) = doc.selected_idx() else { return .None }
+    let anchor = doc.entities[si]
+    let rad = std.f32.max(16.0f32, radius_px)
+    let captured: Vec<StudioPrefabEntity> = []
+    for i in 0..doc.entities.len() {
+        let e = doc.entities[i]
+        if e.kind == .GoalStar { continue }
+        let dx = e.x_px - anchor.x_px
+        let dy = e.y_px - anchor.y_px
+        if std.f32.abs(dx) <= rad && std.f32.abs(dy) <= rad {
+            captured.push(StudioPrefabEntity {
+                dx_px: dx,
+                dy_px: dy,
+                kind: e.kind,
+                tile_w: e.tile_w,
+                tile_h: e.tile_h,
+                is_pillar: e.is_pillar,
+                variant_flag: e.variant_flag,
+                is_crumble: e.is_crumble,
+            })
+        }
+    }
+    if captured.len() == 0u64 { return .None }
+    let label = if name.len() > 0u64 { name.clone() } else { "Custom Stamp" }
+    .Some(StudioPrefab {
+        id: "custom_${doc.next_entity_id}_${captured.len()}",
+        name: label,
+        subtitle: "${captured.len()} captured entit(ies)",
+        entities: captured,
+        is_builtin: false,
+    })
+}
+
+/// Inserts every entity in `prefab` into `doc` anchored at `(anchor_x_px, anchor_y_px)`
+/// respecting `doc.grid_snap` and invalidating ClearCheck. Returns inserted count.
+pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anchor_x_px: f32, anchor_y_px: f32) -> u32 {
+    let inserted = 0u32
+    let last_id = doc.selected_entity_id
+    let max_x = std.f32.max(64.0f32, doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+    for i in 0..prefab.entities.len() {
+        let pe = prefab.entities[i]
+        let id = doc.next_entity_id
+        doc.next_entity_id = doc.next_entity_id + 1u32
+        let nx = std.f32.clamp(snap_coord(anchor_x_px + pe.dx_px, doc.grid_snap), 0.0f32, max_x)
+        let ny = std.f32.clamp(snap_coord(anchor_y_px + pe.dy_px, doc.grid_snap), 32.0f32, 252.0f32)
+        doc.entities.push(StudioEntity {
+            id,
+            kind: pe.kind,
+            x_px: nx,
+            y_px: ny,
+            tile_w: pe.tile_w,
+            tile_h: pe.tile_h,
+            is_pillar: pe.is_pillar,
+            variant_flag: pe.variant_flag,
+            is_crumble: pe.is_crumble,
+        })
+        last_id = id
+        inserted = inserted + 1u32
+    }
+    if inserted > 0u32 {
+        doc.selected_entity_id = last_id
+        doc.creator_verified = false
+        doc.clear_check_verified_digest = ""
+        doc.dirty_3d = true
+    }
+    inserted
+}
