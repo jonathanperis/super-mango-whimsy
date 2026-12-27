@@ -39,7 +39,6 @@ function getSharedDracoLoader(): DRACOLoader {
   if (!_sharedDracoLoader) {
     _sharedDracoLoader = new DRACOLoader();
     _sharedDracoLoader.setDecoderPath(assetUrl('draco/'));
-    _sharedDracoLoader.preload();
   }
   return _sharedDracoLoader;
 }
