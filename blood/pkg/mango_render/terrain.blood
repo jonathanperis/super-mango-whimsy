@@ -1310,11 +1310,6 @@ pub fn build_stage_terrain_gpu_ex(
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         }
-        if is_meadow {
-            // Soft overhanging leafy framing frond anchored off the top-left screen margin (Meadow only)
-            let bough_q = math.Quat.from_axis_angle(math.Vec3.Z, -0.65f32).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.35f32))
-            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(-32.0).to_f32(), 4.55f32, 3.4f32, bough_q, 1.15f32, 1.15f32, 1.15f32), fletch.Rgba.rgb(162u8, 224u8, 108u8))
-        }
     }
 
     let x_d: f32 = 0.8f32

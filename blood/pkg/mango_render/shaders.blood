@@ -116,7 +116,7 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         sun_shaft_color: rgba_to_linear_vec4(fletch.Rgba.rgb(255u8, 244u8, 206u8)),
         sun_shaft_opacity: 0.075f32,
         exposure: 1.12f32,
-        saturation: 1.24f32,
+        saturation: 1.14f32,
         turf_tex_key: "grass_turf_albedo",
         turf_norm_key: "grass_turf_normal",
         cliff_tex_key: "organic_earth_albedo",
