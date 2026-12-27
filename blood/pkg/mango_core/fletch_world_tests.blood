@@ -703,4 +703,16 @@ test "PR29 Bugbot regressions: held-sprint roll/GP, air Down tap cleared on land
     assert r_cl0.on_climbable
     let r_cl_dn = w5.step(MangoFletchInput { climb_y: -1.0f32, duck_held: true, sprint: true }, dt)
     assert !r_cl_dn.ground_pounding && !r_cl_dn.is_fast_falling && w5.air_down_tap_timer == 0.0f32
+
+    // 6. First-frame climb contact suppresses Ground-Pound / Fast-Fall even when previous frame was not climbing
+    let w6 = MangoFletchWorld.new_empty(4u32)
+    let _ = w6.cw.spawn(
+        fletch.Collider3DDef.trigger_box(math.Vec3.new(5.0f32, floor_y + 1.5f32, 0.08f32), math.Vec3.new(0.4f32, 1.5f32, 0.8f32))
+            .with_surface(w6.climb_surface_id),
+    )
+    w6.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.5f32, 0.08f32))
+    w6.char_state.grounded = false
+    assert !w6.on_climbable
+    let r_cl_first = w6.step(MangoFletchInput { climb_y: -1.0f32, duck_held: true, sprint: true, ground_pound_pressed: true }, dt)
+    assert r_cl_first.on_climbable && !r_cl_first.ground_pounding && !r_cl_first.is_fast_falling && w6.air_down_tap_timer == 0.0f32
 }
