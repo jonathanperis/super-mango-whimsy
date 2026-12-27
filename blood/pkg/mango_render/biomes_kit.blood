@@ -1543,8 +1543,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     }
     for tsi in 0..stage.tracks.len() {
         let seg = stage.tracks[tsi]
-        let p0 = math.Vec2.new(mango_core.wx((seg.x0_px + 8.0f32).to_f64()).to_f32(), mango_core.wy((seg.y0_px + 8.0f32).to_f64()).to_f32())
-        let p1 = math.Vec2.new(mango_core.wx((seg.x1_px + 8.0f32).to_f64()).to_f32(), mango_core.wy((seg.y1_px + 8.0f32).to_f64()).to_f32())
+        let p0 = math.Vec2.new(mango_core.wx(seg.x0_px.to_f64()).to_f32(), mango_core.wy(seg.y0_px.to_f64()).to_f32())
+        let p1 = math.Vec2.new(mango_core.wx(seg.x1_px.to_f64()).to_f32(), mango_core.wy(seg.y1_px.to_f64()).to_f32())
         bk_rail_bar(mut op, p0, p1, rail_z, twin_off_z)
         bk_rail_end_cap(mut op, p0.x, p0.y, rail_z)
         bk_rail_end_cap(mut op, p1.x, p1.y, rail_z)
