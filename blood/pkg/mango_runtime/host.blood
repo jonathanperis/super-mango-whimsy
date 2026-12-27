@@ -612,6 +612,8 @@ pub fn run_interactive(
     let init_sid = "w1_p1"
     let saved_campaign_stage_id = "w1_p1"
     let saved_campaign_doc_json = ""
+    let saved_studio_doc_json = ""
+    let saved_studio_grid_snap = true
     let init_streak = 0u32
     let init_lives = 0u32
     let init_score = 0u32
@@ -694,9 +696,13 @@ pub fn run_interactive(
                     let p_stages: Vec<mango_core.PackStageRef> = []
                     for pi in 0..st.pack_draft.stages.len() { p_stages.push(st.pack_draft.stages[pi].clone()) }
                     if pack_runner.start(st.pack_draft.pack_id, st.pack_draft.pack_name, move p_stages, st.pack_draft.shared_lives, st.pack_draft.score_per_life) is .Some(psn) {
+                        saved_studio_doc_json = st.doc.to_json_string()
+                        saved_studio_grid_snap = st.doc.grid_snap
                         endless.stop()
                         hud.endless_mode = false
                         st.doc = pdoc
+                        st.doc.grid_snap = saved_studio_grid_snap
+                        mango_studio.sync_creator_lock(mut st)
                         in_studio = false
                         st.mode = .Edit
                         st.modal = .None
@@ -778,7 +784,9 @@ pub fn run_interactive(
                     if loaded.len() > 0u64 {
                         let parsed_opt: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(loaded)?) } catch { std.json.Bad { .. } => .None }
                         if parsed_opt is .Some(jd) {
+                            let keep_snap = st.doc.grid_snap
                             st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                            st.doc.grid_snap = keep_snap
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             fw = st.doc.to_fletch_world()
@@ -795,7 +803,9 @@ pub fn run_interactive(
                 }
             }
             if sr.requested_stage_id is .Some(sid) {
+                let keep_snap = st.doc.grid_snap
                 st.doc = load_studio_doc_by_id(tag, sid)
+                st.doc.grid_snap = keep_snap
                 mango_studio.sync_creator_lock(mut st)
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world()
@@ -1026,7 +1036,27 @@ pub fn run_interactive(
             renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
+                let was_pack = pack_runner.is_active()
                 pack_runner.stop()
+                if was_pack && saved_studio_doc_json.len() > 0u64 {
+                    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(saved_studio_doc_json)?) } catch { std.json.Bad { .. } => .None }
+                    if parsed is .Some(jd) {
+                        st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                        st.doc.grid_snap = saved_studio_grid_snap
+                        renderer.reload_stage(st.doc.to_stage_visual())
+                        fw = st.doc.to_fletch_world()
+                        afb = mango_render.AudioFeedbackTracker.new()
+                        let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                        mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        if st.doc.biome != active_audio_biome {
+                            audio.unload()
+                            audio = load_audio_for_biome(st.doc.biome)
+                            active_audio_biome = st.doc.biome
+                        }
+                    }
+                    saved_studio_doc_json = ""
+                    mango_studio.sync_creator_lock(mut st)
+                }
                 in_studio = true
                 st.mode = .Edit
                 st.modal = .None
@@ -1118,6 +1148,8 @@ pub fn run_interactive(
                     if pack_runner.start(pid, pname, move p_stages, plives, pspl) is .Some(psn) {
                         if mango_studio.decode_pack_stage_doc(pack_runner.stages[0u64]) is .Some(pdoc) {
                             st.doc = pdoc
+                            st.doc.grid_snap = saved_studio_grid_snap
+                            mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             if st.doc.biome != active_audio_biome {
                                 audio.unload()
@@ -1166,6 +1198,8 @@ pub fn run_interactive(
                         if pidx < pack_runner.stages.len() {
                             if mango_studio.decode_pack_stage_doc(pack_runner.stages[pidx]) is .Some(pdoc) {
                                 st.doc = pdoc
+                                st.doc.grid_snap = saved_studio_grid_snap
+                                mango_studio.sync_creator_lock(mut st)
                                 renderer.reload_stage(st.doc.to_stage_visual())
                                 fw = st.doc.to_fletch_world()
                                 afb = mango_render.AudioFeedbackTracker.new()
@@ -1186,6 +1220,25 @@ pub fn run_interactive(
                         }
                     } else {
                         pack_runner.stop()
+                        if saved_studio_doc_json.len() > 0u64 {
+                            let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(saved_studio_doc_json)?) } catch { std.json.Bad { .. } => .None }
+                            if parsed is .Some(jd) {
+                                st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                                st.doc.grid_snap = saved_studio_grid_snap
+                                renderer.reload_stage(st.doc.to_stage_visual())
+                                fw = st.doc.to_fletch_world()
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                                if st.doc.biome != active_audio_biome {
+                                    audio.unload()
+                                    audio = load_audio_for_biome(st.doc.biome)
+                                    active_audio_biome = st.doc.biome
+                                }
+                            }
+                            saved_studio_doc_json = ""
+                            mango_studio.sync_creator_lock(mut st)
+                        }
                         in_studio = true
                         st.mode = .Edit
                         st.modal = .PackComposer

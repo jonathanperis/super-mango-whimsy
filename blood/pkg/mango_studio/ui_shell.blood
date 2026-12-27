@@ -43,6 +43,7 @@ pub struct StudioAppState {
     pub creator_key_state: fletch.UiMultilineState
     pub creator_locked: bool = false
     pub minimap_dragging: bool = false
+    pub pack_scroll_row: u64 = 0u64
 }
 
 pub fn StudioAppState.new_with_doc(move doc: StudioDoc) -> StudioAppState {
@@ -240,7 +241,9 @@ priv fn apply_json_snapshot(mut st: StudioAppState, json_s: str) {
         std.json.Bad { .. } => .None
     }
     if parsed is .Some(d) {
+        let keep_snap = st.doc.grid_snap
         st.doc = StudioDoc.from_doc_node(d.root())
+        st.doc.grid_snap = keep_snap
         st.doc.dirty_3d = true
         sync_creator_lock(mut st)
     }
@@ -280,7 +283,8 @@ priv fn draw_minimap_scrubber(
 
     let z = std.f32.clamp(st.zoom, 0.25f32, 1.5f32)
     let vis_w_px = std.f32.min(world_w, canvas_w.to_f32() / z)
-    let max_pan = std.f32.max(0.0f32, world_w - vis_w_px * 0.5f32)
+    let max_pan = std.f32.max(0.0f32, world_w - vis_w_px)
+    st.pan_x_px = std.f32.clamp(st.pan_x_px, 0.0f32, max_pan)
     let bx = rect.x + (st.pan_x_px * sx).to_i32()
     let bw = std.num.max(18, (vis_w_px * sx).to_i32())
     fletch.draw_rectangle_lines(bx, rect.y + 1, std.num.min(bw, rect.x + rect.w - bx), rect.h - 2, fletch.Rgba.rgb(255u8, 224u8, 108u8))
@@ -290,8 +294,12 @@ priv fn draw_minimap_scrubber(
     if over && ui.mouse_pressed { st.minimap_dragging = true }
     if st.minimap_dragging {
         if ui.mouse_down && !blocked {
-            let norm = std.f32.clamp((mpos.x - rect.x.to_f32()) / rect.w.to_f32(), 0.0f32, 1.0f32)
-            st.pan_x_px = std.f32.clamp(norm * world_w - vis_w_px * 0.5f32, 0.0f32, max_pan)
+            if max_pan > 0.0f32 {
+                let norm = std.f32.clamp((mpos.x - rect.x.to_f32()) / rect.w.to_f32(), 0.0f32, 1.0f32)
+                st.pan_x_px = std.f32.clamp(norm * world_w - vis_w_px * 0.5f32, 0.0f32, max_pan)
+            } else {
+                st.pan_x_px = 0.0f32
+            }
         } else {
             st.minimap_dragging = false
         }
@@ -735,21 +743,37 @@ pub fn draw_studio_frame(
                 y = y + 32
                 let diff_i = fletch.ui_stepper_i32(mut ui, 323u32, fletch.Rect { x: inner.x, y, w: inner.w, h: 26 }, "Stars", st.doc.difficulty.to_i32(), 1, 5)
                 if diff_i.to_u32() != st.doc.difficulty {
-                    st.doc.difficulty = diff_i.to_u32()
-                    st.doc.refresh_codes()
+                    if st.creator_locked {
+                        st.status_banner = "Locked by Creator Seal"
+                    } else {
+                        st.doc.difficulty = diff_i.to_u32()
+                        push_undo_snapshot(mut st)
+                    }
                 }
                 y = y + 32
                 let par_i = fletch.ui_stepper_i32(mut ui, 324u32, fletch.Rect { x: inner.x, y, w: inner.w, h: 26 }, "Par (s)", st.doc.par_time_sec.to_i32(), 10, 300)
                 if par_i.to_u32() != st.doc.par_time_sec {
-                    st.doc.par_time_sec = par_i.to_u32()
-                    st.doc.refresh_codes()
+                    if st.creator_locked {
+                        st.status_banner = "Locked by Creator Seal"
+                    } else {
+                        st.doc.par_time_sec = par_i.to_u32()
+                        push_undo_snapshot(mut st)
+                    }
                 }
                 y = y + 34
                 ui.draw_text_at("Card Accent", inner.x, y, fletch.Rgba.rgb(184u8, 198u8, 224u8))
                 let _ = fletch.ui_color_picker(mut ui, 325u32, fletch.Rect { x: inner.x, y: y + 16, w: inner.w, h: 120 }, mut st.doc.accent_color, mut st.color_state)
                 y = y + 144
                 ui.draw_text_at("Notes", inner.x, y, fletch.Rgba.rgb(184u8, 198u8, 224u8))
-                let _ = fletch.ui_multiline_textbox(mut ui, 326u32, fletch.Rect { x: inner.x, y: y + 16, w: inner.w, h: 64 }, mut st.doc.description, mut st.desc_state, 240u64)
+                let prev_desc = st.doc.description.clone()
+                if fletch.ui_multiline_textbox(mut ui, 326u32, fletch.Rect { x: inner.x, y: y + 16, w: inner.w, h: 64 }, mut st.doc.description, mut st.desc_state, 240u64) {
+                    if st.creator_locked {
+                        st.doc.description = prev_desc
+                        st.status_banner = "Locked by Creator Seal"
+                    } else {
+                        st.doc.refresh_codes()
+                    }
+                }
                 y = y + 88
                 if st.doc.selected_idx() is .Some(si) && y + 54 <= inner.y + inner.h {
                     let e = st.doc.entities[si]
@@ -892,9 +916,11 @@ pub fn draw_studio_frame(
                 fletch.draw_rectangle(mb.x + 16, mb.y + 72, mw - 32, 24, fletch.Rgba.rgb(168u8, 92u8, 32u8))
                 ui.draw_text_at("Accept Steam Workshop legal agreement to publish.", mb.x + 24, mb.y + 78, fletch.WHITE)
             }
+            let cc_ok = st.doc.is_clear_check_valid()
+            let list_bottom = if cc_ok { mb.y + mh - 56 } else { mb.y + mh - 86 }
             let wy = mb.y + 104
             for i in 0..st.workshop_items.len() {
-                if wy + 34 > mb.y + mh - 56 { break }
+                if wy + 34 > list_bottom { break }
                 let it = st.workshop_items[i]
                 if st.workshop_sort_tab == 2 && !it.subscribed { continue }
                 fletch.draw_rectangle(mb.x + 16, wy, mw - 32, 30, fletch.Rgba.rgb(34u8, 42u8, 58u8))
@@ -907,7 +933,6 @@ pub fn draw_studio_frame(
                 }
                 wy = wy + 36
             }
-            let cc_ok = st.doc.is_clear_check_valid()
             if !cc_ok {
                 fletch.draw_rectangle(mb.x + 16, mb.y + mh - 80, mw - 32, 26, fletch.Rgba.rgb(168u8, 98u8, 32u8))
                 ui.draw_text_at("ClearCheck required: beat stage in Playtest before publishing.", mb.x + 24, mb.y + mh - 72, fletch.WHITE)
@@ -947,8 +972,12 @@ pub fn draw_studio_frame(
                 st.pack_draft.add_stage_from_doc(st.doc)
                 st.status_banner = "Added ${st.doc.name} to pack"
             }
+            let total_ps = st.pack_draft.stages.len()
+            let max_scroll = if total_ps > 6u64 { total_ps - 6u64 } else { 0u64 }
+            if st.pack_scroll_row > max_scroll { st.pack_scroll_row = max_scroll }
             let py = mb.y + 104
-            for i in 0..st.pack_draft.stages.len() {
+            let end_ps = std.num.min(total_ps, st.pack_scroll_row + 6u64)
+            for i in st.pack_scroll_row..end_ps {
                 if py + 32 > mb.y + mh - 76 { break }
                 let ps: view mango_core.PackStageRef = st.pack_draft.stages[i]
                 fletch.draw_rectangle(mb.x + 16, py, mw - 32, 28, fletch.Rgba.rgb(34u8, 42u8, 58u8))
@@ -964,7 +993,16 @@ pub fn draw_studio_frame(
                 }
                 py = py + 32
             }
-            ui.draw_text_at("Code: ${st.pack_draft.last_pack_code.len()}B smwp1z.", mb.x + 16, mb.y + mh - 70, fletch.Rgba.rgb(156u8, 224u8, 255u8))
+            let page_lbl = if total_ps == 0u64 { "Code: ${st.pack_draft.last_pack_code.len()}B smwp1z." } else { "Rows ${st.pack_scroll_row + 1u64}-${end_ps}/${total_ps}   ${st.pack_draft.last_pack_code.len()}B smwp1z." }
+            ui.draw_text_at(page_lbl, mb.x + 16, mb.y + mh - 70, fletch.Rgba.rgb(156u8, 224u8, 255u8))
+            if total_ps > 6u64 {
+                if fletch.ui_button(mut ui, 886u32, fletch.Rect { x: mb.x + mw - 238, y: mb.y + mh - 74, w: 56, h: 24 }, "Prev") && st.pack_scroll_row > 0u64 {
+                    st.pack_scroll_row = if st.pack_scroll_row >= 6u64 { st.pack_scroll_row - 6u64 } else { 0u64 }
+                }
+                if fletch.ui_button(mut ui, 887u32, fletch.Rect { x: mb.x + mw - 176, y: mb.y + mh - 74, w: 56, h: 24 }, "Next") && st.pack_scroll_row < max_scroll {
+                    st.pack_scroll_row = std.num.min(max_scroll, st.pack_scroll_row + 6u64)
+                }
+            }
             if fletch.ui_button(mut ui, 890u32, fletch.Rect { x: mb.x + 16, y: mb.y + mh - 44, w: 148, h: 30 }, "Copy smwp1z.") {
                 st.pack_draft.refresh_pack_code()
                 res.copy_pack_code = true
@@ -1001,8 +1039,9 @@ pub fn draw_studio_frame(
                     if st.creator_locked {
                         st.status_banner = "Unlock existing seal first"
                     } else {
-                        let _ = st.creator_vault.register(st.creator_key_input)
-                        let _ = st.doc.apply_creator_key(st.creator_key_input)
+                        let seal = st.creator_vault.register(st.creator_key_input)
+                        st.doc.creator_seal = seal
+                        push_undo_snapshot(mut st)
                         st.creator_locked = false
                         st.status_banner = "Stage sealed with SHA-256 creator key"
                     }

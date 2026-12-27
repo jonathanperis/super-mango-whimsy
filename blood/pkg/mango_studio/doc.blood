@@ -255,7 +255,13 @@ pub fn StudioDoc.is_clear_check_valid(d: view StudioDoc) -> bool {
 }
 
 pub fn StudioDoc.apply_creator_key(mut d: StudioDoc, edit_key: str) -> str {
-    let seal = mango_core.compute_creator_seal(edit_key)
+    let kb: [u8] = edit_key
+    let lo: u64 = 0u64
+    let hi = kb.len()
+    while lo < hi && (kb[lo] == ' ' || kb[lo] == '\t' || kb[lo] == '\r' || kb[lo] == '\n') { lo = lo + 1u64 }
+    while hi > lo && (kb[hi - 1u64] == ' ' || kb[hi - 1u64] == '\t' || kb[hi - 1u64] == '\r' || kb[hi - 1u64] == '\n') { hi = hi - 1u64 }
+    let trimmed = if lo < hi { edit_key[lo..hi].clone() } else { "" }
+    let seal = mango_core.compute_creator_seal(trimmed)
     d.creator_seal = seal.clone()
     d.refresh_codes()
     seal
