@@ -1907,13 +1907,16 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let qf = fletch.QueryFilter3D.default().with_ignore_collider(w.player_collider)
     let was_grounded = w.char_state.grounded
     let pre_step_vy = w.char_state.vel.y
+    let (pre_fc, pre_fs, _pre_col) = w.cw.point_contents_filtered(w.char_state.pos.add(math.Vec3.new(0.0f32, 0.12f32, 0.0f32)), qf)
+    let pre_on_climb = w.on_climbable || (pre_fc & fletch.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch.SURF_CLIMBABLE) != 0u32
     if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
     else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
 
     // Detect airborne double-tap Down or Down+Sprint or explicit ground_pound_pressed -> Ground-Pound (0.095s windup)
     let trig_gp = inp.ground_pound_pressed
-    if w.on_climbable {
+    if pre_on_climb {
         w.air_down_tap_timer = 0.0f32
+        trig_gp = false
     } else if !was_grounded && w.ground_pound_state == 0u8 {
         if duck_pressed {
             if w.air_down_tap_timer > 0.0f32 {
@@ -1927,7 +1930,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             trig_gp = true
         }
     }
-    if !was_grounded && !w.on_climbable && w.ground_pound_state == 0u8 && trig_gp {
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && trig_gp {
         w.ground_pound_state = 1u8
         w.ground_pound_timer = 0.095f32
         w.is_fast_falling = false
@@ -1940,7 +1943,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // Fast-Fall when holding Down in air (without triggering Ground-Pound or climbing)
-    if !was_grounded && !w.on_climbable && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
         w.is_fast_falling = true
     } else {
         w.is_fast_falling = false
@@ -2150,6 +2153,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
     w.on_climbable = cstep.on_climbable
     w.in_water_prev = cstep.in_water
+    if cstep.on_climbable {
+        w.ground_pound_state = 0u8
+        w.ground_pound_timer = 0.0f32
+        w.is_fast_falling = false
+        w.air_down_tap_timer = 0.0f32
+    }
     if water_skimmed {
         // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
         w.char_state.vel.y = 7.65f32
