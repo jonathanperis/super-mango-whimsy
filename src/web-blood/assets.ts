@@ -1,0 +1,161 @@
+export interface ModelAssetDef {
+  key: string;
+  url: string;
+  animated: boolean;
+}
+
+export interface TextureAssetDef {
+  key: string;
+  url: string;
+  srgb: boolean;
+}
+
+// World 1 (Sunpetal Meadow) core assets only — zero leaked non-World-1 biome textures/models.
+export const WORLD1_MODELS: readonly ModelAssetDef[] = [
+  { key: 'mountain_alpine', url: './models/world/mountain_alpine.glb', animated: false },
+  { key: 'hill_mound_striped', url: './models/world/hill_mound_striped.glb', animated: false },
+  { key: 'cloud_puff', url: './models/world/cloud_puff.glb', animated: false },
+  { key: 'pine_tree', url: './models/world/pine_tree.glb', animated: false },
+  { key: 'tree_round_canopy', url: './models/world/tree_round_canopy.glb', animated: false },
+  { key: 'meadow_bush', url: './models/world/meadow_bush.glb', animated: false },
+  { key: 'flower_cluster', url: './models/world/flower_cluster.glb', animated: false },
+  { key: 'grass_tuft', url: './models/world/grass_tuft.glb', animated: false },
+  { key: 'mushroom_red', url: './models/world/mushroom_red.glb', animated: false },
+  { key: 'mushroom_tan', url: './models/world/mushroom_tan.glb', animated: false },
+  { key: 'pebble', url: './models/world/pebble.glb', animated: false },
+  { key: 'stone_arch', url: './models/world/stone_arch.glb', animated: false },
+  { key: 'waterfall_rocks', url: './models/world/waterfall_rocks.glb', animated: false },
+  { key: 'waterwheel', url: './models/world/waterwheel.glb', animated: false },
+  { key: 'wooden_fence', url: './models/world/wooden_fence.glb', animated: false },
+  { key: 'signpost', url: './models/world/signpost.glb', animated: false },
+  { key: 'lilypad', url: './models/world/lilypad.glb', animated: false },
+  { key: 'butterfly', url: './models/world/butterfly.glb', animated: false },
+  { key: 'fg_fern_frond', url: './models/world/fg_fern_frond.glb', animated: false },
+  { key: 'bouncepad', url: './models/world/bouncepad.glb', animated: false },
+  { key: 'bridge_plank', url: './models/world/bridge_plank.glb', animated: false },
+  { key: 'bridge_post', url: './models/world/bridge_post.glb', animated: false },
+  { key: 'float_platform', url: './models/world/float_platform.glb', animated: false },
+  { key: 'checkpoint_flag', url: './models/world/checkpoint_flag.glb', animated: false },
+  { key: 'vine_segment', url: './models/world/vine_segment.glb', animated: false },
+  { key: 'coin', url: './models/characters/coin.glb', animated: false },
+  { key: 'star', url: './models/characters/star.glb', animated: false },
+  { key: 'last_star', url: './models/characters/last_star.glb', animated: false },
+  { key: 'wonder_coin', url: './models/characters/wonder_coin.glb', animated: false },
+  { key: 'wonder_bud', url: './models/characters/wonder_bud.glb', animated: false },
+  { key: 'wonder_flower', url: './models/characters/wonder_flower.glb', animated: false },
+  { key: 'wonder_seed', url: './models/characters/wonder_seed.glb', animated: false },
+  { key: 'mango', url: './models/characters/mango.glb', animated: true },
+  { key: 'spider', url: './models/characters/spider.glb', animated: true },
+  { key: 'fish', url: './models/characters/fish.glb', animated: true },
+];
+
+export const EXTRA_BIOME_MODELS: readonly ModelAssetDef[] = [
+  { key: 'axe_trap', url: './models/world/axe_trap.glb', animated: false },
+  { key: 'circular_saw', url: './models/world/circular_saw.glb', animated: false },
+  { key: 'spike', url: './models/world/spike.glb', animated: false },
+  { key: 'spike_block', url: './models/world/spike_block.glb', animated: false },
+  { key: 'flame', url: './models/world/flame.glb', animated: false },
+  { key: 'ladder_rail_post', url: './models/world/ladder_rail_post.glb', animated: false },
+  { key: 'ladder_rung', url: './models/world/ladder_rung.glb', animated: false },
+  { key: 'rope_segment', url: './models/world/rope_segment.glb', animated: false },
+  { key: 'bird', url: './models/characters/bird.glb', animated: false },
+  { key: 'faster_bird', url: './models/characters/faster_bird.glb', animated: false },
+  { key: 'jumping_spider', url: './models/characters/jumping_spider.glb', animated: false },
+  { key: 'faster_fish', url: './models/characters/faster_fish.glb', animated: false },
+];
+
+export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
+  { key: 'grass_turf_albedo', url: './textures/grass_turf_albedo.webp', srgb: true },
+  { key: 'grass_turf_normal', url: './textures/grass_turf_normal.webp', srgb: false },
+  { key: 'grass_turf_rough', url: './textures/grass_turf_rough.webp', srgb: false },
+  { key: 'organic_earth_albedo', url: './textures/organic_earth_albedo.webp', srgb: true },
+  { key: 'organic_earth_normal', url: './textures/organic_earth_normal.webp', srgb: false },
+  { key: 'organic_earth_height', url: './textures/organic_earth_rough.webp', srgb: false },
+  { key: 'terracotta_clay_albedo', url: './textures/terracotta_clay_albedo.webp', srgb: true },
+  { key: 'carved_wood_albedo', url: './textures/carved_wood_albedo.webp', srgb: true },
+  { key: 'mossy_stone_albedo', url: './textures/mossy_stone_albedo.webp', srgb: true },
+  { key: 'waterfall_cascade', url: './textures/waterfall_cascade.webp', srgb: true },
+  { key: 'craft_clay_detail_normal', url: './textures/terracotta_clay_normal.webp', srgb: false },
+  { key: 'craft_felt_detail_normal', url: './textures/felt_wool_normal.webp', srgb: false },
+];
+
+// Lazy-loaded biome PBR textures keyed by biome index (`0..6`).
+export const BIOME_TEXTURES: Record<number, readonly TextureAssetDef[]> = {
+  0: WORLD1_TEXTURES,
+  1: [
+    { key: 'canopy_leaf_albedo', url: './textures/canopy_leaf_albedo.webp', srgb: true },
+    { key: 'canopy_leaf_normal', url: './textures/canopy_leaf_normal.webp', srgb: false },
+    { key: 'canopy_bark_albedo', url: './textures/canopy_bark_albedo.webp', srgb: true },
+    { key: 'canopy_bark_height', url: './textures/canopy_leaf_rough.webp', srgb: false },
+  ],
+  2: [
+    { key: 'basalt_cap_albedo', url: './textures/basalt_cap_albedo.webp', srgb: true },
+    { key: 'basalt_cap_normal', url: './textures/basalt_cap_normal.webp', srgb: false },
+    { key: 'basalt_cliff_albedo', url: './textures/basalt_cliff_albedo.webp', srgb: true },
+    { key: 'basalt_cliff_height', url: './textures/basalt_cap_rough.webp', srgb: false },
+  ],
+  3: [
+    { key: 'cloud_turf_albedo', url: './textures/cloud_turf_albedo.webp', srgb: true },
+    { key: 'cloud_turf_normal', url: './textures/cloud_turf_normal.webp', srgb: false },
+    { key: 'limestone_cliff_albedo', url: './textures/limestone_cliff_albedo.webp', srgb: true },
+    { key: 'limestone_cliff_height', url: './textures/cloud_turf_rough.webp', srgb: false },
+  ],
+  4: [
+    { key: 'castle_cap_albedo', url: './textures/castle_cap_albedo.webp', srgb: true },
+    { key: 'castle_cap_normal', url: './textures/castle_cap_normal.webp', srgb: false },
+    { key: 'castle_brick_albedo', url: './textures/castle_brick_albedo.webp', srgb: true },
+    { key: 'castle_brick_height', url: './textures/castle_brick_rough.webp', srgb: false },
+  ],
+  5: [
+    { key: 'glacier_snow_albedo', url: './textures/glacier_snow_albedo.webp', srgb: true },
+    { key: 'glacier_snow_normal', url: './textures/glacier_snow_normal.webp', srgb: false },
+    { key: 'glacier_cliff_albedo', url: './textures/glacier_cliff_albedo.webp', srgb: true },
+    { key: 'glacier_cliff_height', url: './textures/glacier_snow_rough.webp', srgb: false },
+  ],
+  6: [
+    { key: 'whimsy_cap_albedo', url: './textures/whimsy_cap_albedo.webp', srgb: true },
+    { key: 'whimsy_cap_normal', url: './textures/whimsy_cap_normal.webp', srgb: false },
+    { key: 'whimsy_cliff_albedo', url: './textures/whimsy_cliff_albedo.webp', srgb: true },
+    { key: 'whimsy_cliff_height', url: './textures/whimsy_cap_rough.webp', srgb: false },
+  ],
+};
+
+export interface DecodedRgbaImage {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+}
+
+const MAX_TEX_DIM = 512;
+
+export async function decodeWebpToRgba(url: string): Promise<DecodedRgbaImage> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`texture fetch failed (${res.status}): ${url}`);
+  const blob = await res.blob();
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, MAX_TEX_DIM / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const oc = new OffscreenCanvas(w, h);
+    ctx = oc.getContext('2d');
+  } else {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    ctx = c.getContext('2d');
+  }
+  if (!ctx) {
+    bmp.close();
+    throw new Error(`2D canvas context unavailable for ${url}`);
+  }
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  const id = ctx.getImageData(0, 0, w, h);
+  return {
+    width: w,
+    height: h,
+    rgba: new Uint8Array(id.data.buffer, id.data.byteOffset, id.data.byteLength),
+  };
+}

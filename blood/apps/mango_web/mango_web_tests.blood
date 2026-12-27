@@ -1,34 +1,48 @@
 namespace mango_web
 
-priv fn empty_state() -> MangoWebState {
-    MangoWebState {
-        world_idx: 0u32,
-        flags: 0u32,
-        step_count: 0u32,
-        coins: 0u32,
-        time_sec: 0.0f32,
-        player_x_px: 0.0f32,
-        player_y_px: 0.0f32,
-        player_vx: 0.0f32,
-        player_vy: 0.0f32,
-        cam_x: 0.0f32,
-        facing_right: 0u32,
-        grounded: 0u32,
-        audio_phase: 0.0f32,
-        audio_chime_env: 0.0f32,
-        audio_chime_freq: 0.0f32,
-        audio_chime_phase: 0.0f32,
+priv fn zero_hdr() -> fletch_web.WebSceneHeader {
+    fletch_web.WebSceneHeader {
+        v3_count: 0u32, i3_count: 0u32, d3_count: 0u32, u3_count: 0u32,
+        v2_count: 0u32, i2_count: 0u32, d2_count: 0u32, tex_count: 0u32,
+        tex_bytes: 0u32, clear_rgba: 0u32, width: 0u32, height: 0u32,
+        score: 0u32, shield_pct: 0u32, cam_mode: 0u32, dsp_preset: 0u32,
     }
 }
 
-test "mango_web exports World 1 and World 7 frames, steps movement/jump, and mixes stereo audio" {
-    assert(mango_web_state_bytes() == 64u32)
+priv fn zero_env() -> fletch_web.WebEnvShadowUniforms {
+    fletch_web.WebEnvShadowUniforms {
+        light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4],
+        shadow_params: [0.0f32; 4], sky_zenith: [0.0f32; 4], sky_horizon: [0.0f32; 4], sky_ground: [0.0f32; 4], sun_dir_ibl: [0.0f32; 4],
+    }
+}
 
-    let st = empty_state()
-    mango_web_init(0u32, mut st)
-    assert(st.world_idx == 0u32)
-    assert(st.player_x_px == 64.0f32)
-    assert(st.grounded == 1u32)
+priv fn zero_sky() -> fletch_web.WebSkyboxUniforms {
+    fletch_web.WebSkyboxUniforms {
+        inv_vp_x: [0.0f32; 4], inv_vp_y: [0.0f32; 4], inv_vp_z: [0.0f32; 4], inv_vp_w: [0.0f32; 4],
+        cam_pos: [0.0f32; 4], fx_params: [0.0f32; 4], aurora_a: [0.0f32; 4], aurora_b: [0.0f32; 4],
+    }
+}
+
+priv fn zero_ehdr() -> fletch_web.WebM15ExtHeader {
+    fletch_web.WebM15ExtHeader {
+        shadow_d3_count: 0u32, d3_ex_count: 0u32, inst_count: 0u32, d2_ex_count: 0u32,
+        rt_count: 0u32, postfx_count: 0u32, has_skybox: 0u32, has_shadow: 0u32,
+        shadow_map_size: 0u32, pad0: 0u32, pad1: 0u32, pad2: 0u32, pad3: 0u32, pad4: 0u32, pad5: 0u32, pad6: 0u32,
+    }
+}
+
+test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retains meshes/textures, enters Studio, and destroys cleanly" {
+    let h = mango_web_create(320u32, 180u32, 0u32, 3u32)
+    assert(h != 0u64)
+
+    // Load compact campaign manifest with 2 worlds
+    let camp: [u8] = "{\"stages\":[{\"id\":\"w1_p1\",\"level\":{\"id\":\"w1_p1\",\"name\":\"Sunpetal Outskirts\",\"biome\":\"sunpetal_meadow\",\"screen_count\":5}},{\"id\":\"w2_p1\",\"level\":{\"id\":\"w2_p1\",\"name\":\"Canopy Crossing\",\"biome\":\"canopy_glade\",\"screen_count\":5}}]}"
+    assert(mango_web_load_campaign_json(h, camp) == 2u32)
+
+    // Upload a retained RGBA8 texture replacing procedural fallback
+    let rgba: Vec<u8> = Vec.filled(4u64 * 4u64 * 4u64, 200u8)
+    let key_b: [u8] = "grass_turf_albedo"
+    assert(mango_web_load_texture_rgba(h, key_b, 4u32, 4u32, 1u32, rgba) == 1u32)
 
     let v3: Vec<fletch_web.WebVertex3D> = Vec.filled(65536u64, fletch_web.WebVertex3D { px: 0.0f32, py: 0.0f32, pz: 0.0f32, nx: 0.0f32, ny: 1.0f32, nz: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
     let i3: Vec<u32> = Vec.filled(196608u64, 0u32)
@@ -46,77 +60,95 @@ test "mango_web exports World 1 and World 7 frames, steps movement/jump, and mix
     let d2: Vec<fletch_web.WebDraw2DItem> = Vec.filled(128u64, fletch_web.WebDraw2DItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32 })
     let td: Vec<fletch_web.WebTexUpload> = Vec.filled(64u64, fletch_web.WebTexUpload { slot: 0u32, width: 0u32, height: 0u32, byte_offset: 0u32 })
     let tp: Vec<u8> = Vec.filled(1048576u64, 0u8)
-    let hdr = fletch_web.WebSceneHeader { v3_count: 0u32, i3_count: 0u32, d3_count: 0u32, u3_count: 0u32, v2_count: 0u32, i2_count: 0u32, d2_count: 0u32, tex_count: 0u32, tex_bytes: 0u32, clear_rgba: 0u32, width: 0u32, height: 0u32, score: 0u32, shield_pct: 0u32, cam_mode: 0u32, dsp_preset: 0u32 }
-    let sd3: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(256u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
-    let d3x: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(512u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
-    let inst: Vec<fletch_web.WebInstance3D> = Vec.filled(512u64, fletch_web.WebInstance3D { model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], tint: [0.0f32; 4] })
-    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(128u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
+    let hdr = zero_hdr()
+    let sd3: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(512u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let d3x: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(1024u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let inst: Vec<fletch_web.WebInstance3D> = Vec.filled(2048u64, fletch_web.WebInstance3D { model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], tint: [0.0f32; 4] })
+    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(512u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
     let rtd: Vec<fletch_web.WebRtDesc> = Vec.filled(16u64, fletch_web.WebRtDesc { rt_slot: 0u32, tex_slot: 0u32, width: 0u32, height: 0u32, clear_rgba: 0u32, samples: 0u32, pad0: 0u32, pad1: 0u32 })
     let pfx: Vec<fletch_web.WebPostFxCmd> = Vec.filled(24u64, fletch_web.WebPostFxCmd { kind: 0u32, src_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, p0: 0.0f32, p1: 0.0f32, p2: 0.0f32, p3: 0.0f32, tint_r: 0.0f32, tint_g: 0.0f32, tint_b: 0.0f32, time_sec: 0.0f32 })
-    let env = fletch_web.WebEnvShadowUniforms { light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], shadow_params: [0.0f32; 4], sky_zenith: [0.0f32; 4], sky_horizon: [0.0f32; 4], sky_ground: [0.0f32; 4], sun_dir_ibl: [0.0f32; 4] }
-    let skyu = fletch_web.WebSkyboxUniforms { inv_vp_x: [0.0f32; 4], inv_vp_y: [0.0f32; 4], inv_vp_z: [0.0f32; 4], inv_vp_w: [0.0f32; 4], cam_pos: [0.0f32; 4], fx_params: [0.0f32; 4], aurora_a: [0.0f32; 4], aurora_b: [0.0f32; 4] }
-    let ehdr = fletch_web.WebM15ExtHeader { shadow_d3_count: 0u32, d3_ex_count: 0u32, inst_count: 0u32, d2_ex_count: 0u32, rt_count: 0u32, postfx_count: 0u32, has_skybox: 0u32, has_shadow: 0u32, shadow_map_size: 0u32, pad0: 0u32, pad1: 0u32, pad2: 0u32, pad3: 0u32, pad4: 0u32, pad5: 0u32, pad6: 0u32 }
+    let env = zero_env()
+    let skyu = zero_sky()
+    let ehdr = zero_ehdr()
     let ext3d = fletch_web.WebExt3DUniforms.default()
+    let c3desc: Vec<fletch_web.WebShader3DDesc> = Vec.filled(16u64, fletch_web.WebShader3DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, vs_off: 0u32, vs_len: 0u32, vsi_off: 0u32, vsi_len: 0u32, fs_off: 0u32, fs_len: 0u32 })
+    let c3draw: Vec<fletch_web.WebShader3DDraw> = Vec.filled(128u64, fletch_web.WebShader3DDraw { shader_slot: 0u32, shader_gen: 0u32, aux_tex_slots: [0u32; 8], scene_depth_slot: 0u32, flags: 0u32, scene: fletch_web.WebShader3DScene { vp_x: [0.0f32; 4], vp_y: [0.0f32; 4], vp_z: [0.0f32; 4], vp_w: [0.0f32; 4], model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], camera_pos: [0.0f32; 4], light_dir: [0.0f32; 4], light_color: [0.0f32; 4], fog_color: [0.0f32; 4], fog_params: [0.0f32; 4], env_params: [0.0f32; 4], rig_lights: [[0.0f32; 4]; 12] }, params: [[0u32; 4]; 64] })
+    let c3src: Vec<u8> = Vec.filled(262144u64, 0u8)
+    let c2desc: Vec<fletch_web.WebShader2DDesc> = Vec.filled(8u64, fletch_web.WebShader2DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, glsl_off: 0u32, glsl_len: 0u32, flags: 0u32, pad0: 0u32 })
+    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw { shader_slot: 0u32, shader_gen: 0u32, src_tex_slot: 0u32, depth_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0, pad0: 0u32, pad1: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, frame_u: [[0u32; 4]; 2], params_u: [[0u32; 4]; 16] })
+    let c2src: Vec<u8> = Vec.filled(65536u64, 0u8)
+    let v3t: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    let tmd: Vec<u32> = Vec.filled(256u64, 0u32)
+    let tmt: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    let tc: Vec<u32> = Vec.filled(4u64, 0u32)
+    let status: Vec<u32> = Vec.filled(16u64, 0u32)
 
-    // Right + Jump on World 1 (SunpetalMeadow)
-    let move_inp = fletch_web.WebInputPacket { key_mask: 2u32 | 4u32, key_pressed_mask: 4u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
-    let ok1 = mango_web_frame(mut st, move_inp, 1.0f32 / 60.0f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
+    let pkt = fletch_web.WebInputPacketEx.zero()
+    let ok1 = mango_web_step_and_render(
+        h, pkt, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    )
     assert(ok1 == 1u32)
-    assert(st.player_x_px > 64.0f32)
-    assert(st.player_y_px < 220.0f32)
-    assert(st.grounded == 0u32)
-    assert(hdr.v3_count > 100u32)
     assert(ehdr.d3_ex_count > 5u32)
-    assert((ehdr.has_skybox & 1u32) == 1u32)
+    assert(ehdr.pad1 > 0u32)
+    assert(status[11] == 1u32)
+    assert(status[14] == 1u32)
 
-    // Switch backwards once from World 0 -> World 6 (StarlightWhimsy)
-    let prev_inp = fletch_web.WebInputPacket { key_mask: 0u32, key_pressed_mask: 8u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
-    let ok7 = mango_web_frame(mut st, prev_inp, 1.0f32 / 60.0f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
-    assert(ok7 == 1u32)
-    assert(st.world_idx == 6u32)
-    assert(ehdr.d3_ex_count > 5u32)
+    // Export retained GPU meshes once, then verify 2nd frame transmits 0 dirty vertices for static meshes
+    let mdesc: Vec<fletch_web.WebMeshDesc> = Vec.filled(256u64, fletch_web.WebMeshDesc { mesh_slot: 0u32, gen: 0u32, vert_off: 0u32, vert_count: 0u32, idx_off: 0u32, idx_count: 0u32, flags: 0u32, pad0: 0u32 })
+    let mverts: Vec<fletch_web.WebVertex3D> = Vec.filled(65536u64, fletch_web.WebVertex3D { px: 0.0f32, py: 0.0f32, pz: 0.0f32, nx: 0.0f32, ny: 1.0f32, nz: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let midx: Vec<u32> = Vec.filled(196608u64, 0u32)
+    let mcnt: Vec<u32> = Vec.filled(4u64, 0u32)
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32)
 
-    // Camera advances past Stage 1-1 goal framing (36.6) up to 5-screen bound (37.5)
-    let end_st = empty_state()
-    mango_web_init(0u32, mut end_st)
-    end_st.player_x_px = 1900.0f32
-    end_st.cam_x = 36.4f32
-    let idle_inp = fletch_web.WebInputPacket { key_mask: 0u32, key_pressed_mask: 0u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
-    let ok_end = mango_web_frame(mut end_st, idle_inp, 0.05f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
-    assert(ok_end == 1u32)
-    assert(end_st.cam_x > mango_render.stage_1_1_goal_cam_x())
-    assert(end_st.cam_x <= 37.5f32)
+    let ctd: Vec<fletch_web.WebCompressedTexDesc> = Vec.filled(64u64, fletch_web.WebCompressedTexDesc { slot: 0u32, width: 0u32, height: 0u32, fmt: 0u32, mip_count: 0u32, byte_offset: 0u32, byte_len: 0u32, pad: 0u32 })
+    let ctb: Vec<u8> = Vec.filled(65536u64, 0u8)
+    let ct_cnt = mango_web_export_compressed_textures(h, mut ctd, mut ctb)
+    assert(ct_cnt == 1u32)
 
-    // Audio mixer emits finite non-silent stereo PCM
+    // 2nd frame clears comp_tex_dirty and keeps 0 dirty mesh vertex re-uploads
+    let ok2 = mango_web_step_and_render(
+        h, pkt, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    )
+    assert(ok2 == 1u32)
+    assert(status[14] == 0u32)
+    assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
+    assert(mcnt[1] == 0u32 && mcnt[2] == 0u32)
+
+    // Switch to World 2 (CanopyGlade) by "2-1" alias and toggle Studio mode
+    let w2_b: [u8] = "2-1"
+    assert(mango_web_select_stage(h, w2_b) == 1u32)
+    assert(mango_web_set_studio_mode(h, 1u32) == 1u32)
+    let ok3 = mango_web_step_and_render(
+        h, pkt, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    )
+    assert(ok3 == 1u32)
+    assert(status[0] == 1u32)
+    assert((status[2] & FLAG_IN_STUDIO) != 0u32)
+
+    // Procedural audio fallback remains finite and non-silent
+    let ph: Vec<f32> = [0.0f32, 0.72f32, 587.33f32, 0.0f32]
     let pcm: Vec<f32> = Vec.filled(512u64, 0.0f32)
-    let nf = mango_web_mix_audio(mut st, 48000u32, mut pcm)
-    assert(nf == 256u32)
+    assert(mango_web_mix_audio(mut ph, 48000u32, mut pcm) == 256u32)
     let peak = 0.0f32
     for si in 0..512u64 {
-        let s = pcm[si]
-        assert(std.f32.is_finite(s))
-        let a = std.f32.abs(s)
+        assert(std.f32.is_finite(pcm[si]))
+        let a = std.f32.abs(pcm[si])
         if a > peak { peak = a }
     }
     assert(peak > 0.01f32)
 
-    // Active jump chime (587.33 Hz) stays phase-continuous across pad phase wrap
-    let chime_st = empty_state()
-    mango_web_init(0u32, mut chime_st)
-    chime_st.audio_phase = 2.0f32 * TAU_F32 - 0.05f32
-    chime_st.audio_chime_env = 0.72f32
-    chime_st.audio_chime_freq = 587.33f32
-    chime_st.audio_chime_phase = 0.0f32
-    let pcm_chime: Vec<f32> = Vec.filled(1024u64, 0.0f32)
-    let nf_chime = mango_web_mix_audio(mut chime_st, 48000u32, mut pcm_chime)
-    assert(nf_chime == 512u32)
-    for si in 0..1024u64 {
-        assert(std.f32.is_finite(pcm_chime[si]))
-    }
-    for ci in 0..1022u64 {
-        let diff = std.f32.abs(pcm_chime[ci + 2u64] - pcm_chime[ci])
-        assert(diff < 0.05f32)
-    }
-    assert(chime_st.audio_chime_phase > 0.0f32)
-    assert(chime_st.audio_chime_phase < TAU_F32)
+    assert(mango_web_destroy(h) == 1u32)
 }

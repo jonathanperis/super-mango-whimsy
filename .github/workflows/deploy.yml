@@ -37,6 +37,43 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install LLVM/LLD for Wasm32 ThinLTO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Cache Blood 0.0.22 toolchain and packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.blood
+          key: blood-0.0.22-${{ runner.os }}-${{ hashFiles('blood/workspace.blood', 'blood/package.lock') }}
+
+      - name: Install Blood 0.0.22
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.blood/bin/blood" ]; then
+            URL="https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz"
+            EXPECTED="f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b"
+            curl -fsSL "$URL" -o /tmp/blood.tar.gz
+            echo "${EXPECTED}  /tmp/blood.tar.gz" | sha256sum -c -
+            mkdir -p "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/bin" /tmp/blood-extract
+            tar -xzf /tmp/blood.tar.gz -C /tmp/blood-extract
+            if [ -f /tmp/blood-extract/blood ]; then
+              mv /tmp/blood-extract/* "$HOME/.blood/toolchains/v0.0.22/"
+            else
+              mv /tmp/blood-extract/*/* "$HOME/.blood/toolchains/v0.0.22/"
+            fi
+            rm -rf /tmp/blood.tar.gz /tmp/blood-extract
+            ln -sf "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/default"
+            ln -sf "$HOME/.blood/default/blood" "$HOME/.blood/bin/blood"
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Fetch Blood dependencies
+        working-directory: blood
+        run: blood pkg fetch
+
       - name: Typecheck
         run: bun run typecheck
 
@@ -47,6 +84,32 @@ jobs:
         env:
           PUBLIC_GA_ID: ${{ secrets.PUBLIC_GA_ID }}
         run: bun run build
+
+      - name: Verify web bundle budgets & zero Three.js leakage
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dist = path.resolve("dist");
+            const wasmPath = path.join(dist, "wasm/mango_web.wasm");
+            if (!fs.existsSync(wasmPath)) throw new Error("missing dist/wasm/mango_web.wasm");
+            const wb = fs.readFileSync(wasmPath);
+            const imports = WebAssembly.Module.imports(new WebAssembly.Module(wb));
+            if (imports.length !== 0) throw new Error("expected 0 wasm imports, got " + imports.length);
+            if (wb.byteLength > 4_000_000) throw new Error("wasm exceeds 4 MB: " + wb.byteLength);
+            if (fs.existsSync(path.join(dist, "draco"))) throw new Error("unexpected dist/draco/");
+            for (const f of fs.readdirSync(path.join(dist, "audio"))) {
+              if (f.endsWith(".ogg")) throw new Error("unexpected .ogg in dist/audio: " + f);
+            }
+            for (const f of fs.readdirSync(path.join(dist, "assets"))) {
+              if (f.startsWith("vendor-three")) throw new Error("unexpected Three.js chunk: " + f);
+            }
+            let total = 0;
+            const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); const s = fs.statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } };
+            walk(dist);
+            if (total > 12_000_000) throw new Error("dist exceeds 12 MB: " + total);
+            console.log(`web budgets OK: dist=${total} B, wasm=${wb.byteLength} B, imports=0`);
+          '
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

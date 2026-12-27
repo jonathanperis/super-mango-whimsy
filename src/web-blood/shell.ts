@@ -1,0 +1,891 @@
+import {
+  BIOME_TEXTURES,
+  EXTRA_BIOME_MODELS,
+  WORLD1_MODELS,
+  WORLD1_TEXTURES,
+  decodeWebpToRgba,
+  type ModelAssetDef,
+  type TextureAssetDef,
+} from './assets';
+import { BloodWebAudio } from './audio';
+import {
+  WEB_INPUT_PACKET_EX_BYTES,
+  allocM15Scratch,
+  attachWebInputListeners,
+  createM15WebRenderer,
+  freeM15Scratch,
+  readM15CompressedTexDescs,
+  readM15Ext3D,
+  readM15MeshDescs,
+  readM15Shader2DDescs,
+  readM15Shader2DDraws,
+  readM15Shader3DDescs,
+  readM15Shader3DDraws,
+  readM15TangentMeshDescs,
+  type M15Limits,
+  type M15Scratch,
+  type M15WebRenderer,
+  type WasmBlock,
+} from './fletch_bridge.js';
+
+const FLAG_IN_STUDIO = 1;
+const FLAG_PAUSED = 2;
+const FLAG_WONDER_ACTIVE = 16;
+const FLAG_CLOUD_DIRTY = 64;
+const FLAG_CLIPBOARD_DIRTY = 128;
+const FLAG_DOWNLOAD_DIRTY = 256;
+
+const CLOUD_KEY = 'smw_blood_cloud_v2';
+const MAX_C3D_DESCS = 16;
+const MAX_C3D_DRAWS = 256;
+const MAX_C3D_SRC = 393216;
+const MAX_C2D_DESCS = 8;
+const MAX_C2D_DRAWS = 16;
+const MAX_C2D_SRC = 131072;
+const MAX_TANG_DESCS = 256;
+const MAX_TANG_FLOATS = 524288;
+const MAX_MESH_DESCS = 256;
+const MAX_MESH_VERTS = 196608;
+const MAX_MESH_INDICES = 786432;
+const MAX_COMP_TEX_DESCS = 64;
+const INIT_COMP_TEX_BYTES = 16 * 1024 * 1024;
+const MAX_IO_BYTES = 65536;
+
+const LIMITS: M15Limits = {
+  maxV3: 65536,
+  maxI3: 196608,
+  maxD3: 256,
+  maxU3: 256,
+  maxV2: 49152,
+  maxI2: 147456,
+  maxD2: 1024,
+  maxTd: 64,
+  maxTp: 262144,
+  maxSd3: 256,
+  maxD3x: 512,
+  maxInst: 2048,
+  maxD2x: 1024,
+  maxRtd: 16,
+  maxPfx: 32,
+};
+
+interface MangoWasmExports extends Record<string, unknown> {
+  memory: WebAssembly.Memory;
+  __wasm_call_ctors?: () => void;
+  blood_alloc: (bytes: number, align: number) => number;
+  blood_free: (ptr: number, bytes: number) => void;
+  mango_web_create: (w: number, h: number, startStudio: number, compTexMask: number) => bigint;
+  mango_web_destroy: (handle: bigint) => number;
+  mango_web_resize: (handle: bigint, w: number, h: number) => number;
+  mango_web_load_campaign_json: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_select_stage: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_import_level: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_load_glb: (handle: bigint, keyPtr: number, keyLen: number, animated: number, ptr: number, len: number) => number;
+  mango_web_load_texture_rgba: (
+    handle: bigint,
+    keyPtr: number,
+    keyLen: number,
+    w: number,
+    h: number,
+    srgb: number,
+    ptr: number,
+    len: number,
+  ) => number;
+  mango_web_set_studio_mode: (handle: bigint, inStudio: number) => number;
+  mango_web_set_qa_camera: (
+    handle: bigint,
+    active: number,
+    camX: number,
+    playerXPx: number,
+    playerYPx: number,
+  ) => number;
+  mango_web_load_cloud_save: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
+  mango_web_push_text: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_set_clipboard: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_take_clipboard: (handle: bigint, outPtr: number, outLen: number) => number;
+  mango_web_take_download_meta: (handle: bigint, outPtr: number, outLen: number) => number;
+  mango_web_take_download_bytes: (handle: bigint, outPtr: number, outLen: number) => number;
+  mango_web_export_gpu_meshes: (
+    handle: bigint,
+    descPtr: number,
+    descCap: number,
+    vertsPtr: number,
+    vertsCap: number,
+    idxPtr: number,
+    idxCap: number,
+    cntPtr: number,
+    cntCap: number,
+  ) => number;
+  mango_web_export_compressed_textures: (
+    handle: bigint,
+    descPtr: number,
+    descCap: number,
+    bytesPtr: number,
+    bytesCap: number,
+  ) => number;
+  mango_web_step_and_render: (
+    handle: bigint,
+    inpPtr: number,
+    dt: number,
+    v3p: number, v3c: number, i3p: number, i3c: number, d3p: number, d3c: number, u3p: number, u3c: number,
+    v2p: number, v2c: number, i2p: number, i2c: number, d2p: number, d2c: number,
+    tdp: number, tdc: number, tpp: number, tpc: number, hdrp: number,
+    sd3p: number, sd3c: number, d3xp: number, d3xc: number, instp: number, instc: number,
+    d2xp: number, d2xc: number, rtdp: number, rtdc: number, pfxp: number, pfxc: number,
+    envp: number, skyp: number, ehdrp: number,
+    ext3p: number,
+    c3dp: number, c3dc: number, c3rp: number, c3rc: number, c3sp: number, c3sc: number,
+    c2dp: number, c2dc: number, c2rp: number, c2rc: number, c2sp: number, c2sc: number,
+    v3tp: number, v3tc: number, tmdp: number, tmdc: number, tmtp: number, tmtc: number, tcp: number, tcc: number,
+    stp: number, stc: number,
+  ) => number;
+}
+
+export interface BloodWebQaApi {
+  ready: boolean;
+  backend: 'webgpu' | 'webgl2' | 'none';
+  wasmBytes: number;
+  fps: number;
+  avgFrameMs: number;
+  coldStartMs: number;
+  modelsLoaded: number;
+  skinnedLoaded: number;
+  texturesLoaded: number;
+  stageId: string;
+  biome: number;
+  inStudio: boolean;
+  paused: boolean;
+  coins: number;
+  hearts: number;
+  wonderCoins: number;
+  wasmMemoryBytes: number;
+  meshSyncCount: number;
+  texSyncCount: number;
+  errors: string[];
+  selectStage: (stageId: string) => Promise<boolean>;
+  setStudioMode: (inStudio: boolean) => void;
+  setQaCamera: (active: boolean, camX: number, playerXPx: number, playerYPx: number) => void;
+  waitFrames: (count: number) => Promise<void>;
+  getCanvasSize: () => { width: number; height: number };
+}
+
+declare global {
+  interface Window {
+    __SMW_BLOOD_WEB__?: BloodWebQaApi;
+  }
+}
+
+export interface BootOptions {
+  startInStudio: boolean;
+  basePath?: string;
+}
+
+function allocBlk(e: MangoWasmExports, bytes: number): WasmBlock {
+  const size = Math.max(16, bytes >>> 0);
+  const p = e.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error(`blood_alloc(${size}) failed`);
+  return { p, bytes: size };
+}
+
+function freeBlk(e: MangoWasmExports, b: WasmBlock | null): void {
+  if (b && b.p) e.blood_free(b.p, b.bytes);
+}
+
+function withTempBytes<T>(e: MangoWasmExports, bytes: Uint8Array, fn: (ptr: number, len: number) => T): T {
+  const blk = allocBlk(e, bytes.byteLength);
+  try {
+    new Uint8Array(e.memory.buffer, blk.p, bytes.byteLength).set(bytes);
+    return fn(blk.p, bytes.byteLength);
+  } finally {
+    freeBlk(e, blk);
+  }
+}
+
+function normalizeStageParam(raw: string | null): string | null {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase();
+  if (/^[1-7]-[1-5]$/.test(s)) return `w${s[0]}_p${s[2]}`;
+  if (/^w[1-7]_p[1-5]$/.test(s)) return s;
+  return null;
+}
+
+function biomeFromStageId(stageId: string): number {
+  const m = /^w([1-7])_p[1-5]$/.exec(stageId);
+  return m ? Math.max(0, Math.min(6, Number(m[1]) - 1)) : 0;
+}
+
+function resolveUrl(basePath: string, rel: string): string {
+  if (rel.startsWith('./')) return `${basePath}${rel.slice(2)}`;
+  return `${basePath}${rel}`;
+}
+
+function setLoadingProgress(pct: number, text: string): void {
+  const fill = document.getElementById('loading-bar-fill');
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  const status = document.getElementById('loading-status');
+  if (status) status.textContent = text;
+}
+
+function hideLoadingScreen(): void {
+  const el = document.getElementById('loading-screen');
+  if (!el) return;
+  el.classList.add('fade-out');
+  el.style.opacity = '0';
+  el.style.pointerEvents = 'none';
+  window.setTimeout(() => el.remove(), 350);
+}
+
+function showFallback(title: string, message: string): void {
+  const el = document.getElementById('webgl-fallback');
+  if (el) {
+    el.classList.remove('hidden');
+    el.style.display = 'flex';
+    const t = el.querySelector('.win-modal-title');
+    if (t) t.textContent = title;
+    const s = el.querySelector('.win-modal-stats');
+    if (s) s.textContent = message;
+  }
+}
+
+function installTouchControls(
+  inputState: { keys: Set<string>; pressed: Set<string> },
+  visible: boolean,
+): HTMLElement | null {
+  if (!visible || !window.matchMedia('(pointer: coarse)').matches) return null;
+  const bar = document.createElement('div');
+  bar.id = 'blood-touch-controls';
+  bar.style.cssText =
+    'position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom)) 0;display:flex;justify-content:space-between;align-items:flex-end;padding:0 16px;pointer-events:none;z-index:20;user-select:none;-webkit-user-select:none;';
+  const makeBtn = (label: string, code: string, size = 56) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.setAttribute('aria-label', label);
+    b.style.cssText = `width:${size}px;height:${size}px;border-radius:999px;border:2px solid rgba(255,255,255,0.65);background:rgba(16,24,40,0.52);color:#fff;font:700 20px/1 system-ui,sans-serif;pointer-events:auto;touch-action:none;backdrop-filter:blur(6px);`;
+    const down = (ev: PointerEvent) => {
+      ev.preventDefault();
+      if (!inputState.keys.has(code)) inputState.pressed.add(code);
+      inputState.keys.add(code);
+      b.style.background = 'rgba(245,197,66,0.75)';
+    };
+    const up = (ev: PointerEvent) => {
+      ev.preventDefault();
+      inputState.keys.delete(code);
+      b.style.background = 'rgba(16,24,40,0.52)';
+    };
+    b.addEventListener('pointerdown', down);
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerleave', up);
+    return b;
+  };
+  const left = document.createElement('div');
+  left.style.cssText = 'display:flex;gap:10px;';
+  left.append(makeBtn('◀', 'ArrowLeft'), makeBtn('▶', 'ArrowRight'));
+  const right = document.createElement('div');
+  right.style.cssText = 'display:flex;gap:10px;align-items:center;';
+  right.append(makeBtn('▼', 'ArrowDown', 48), makeBtn('▲', 'Space', 64));
+  bar.append(left, right);
+  document.body.appendChild(bar);
+  return bar;
+}
+
+export async function bootBloodWeb(opts: BootOptions): Promise<void> {
+  const bootT0 = performance.now();
+  const basePath = opts.basePath ?? './';
+  const errors: string[] = [];
+  const params = new URLSearchParams(window.location.search);
+  const preferredParam = params.get('backend');
+  const preferredBackend: 'auto' | 'webgpu' | 'webgl2' =
+    preferredParam === 'webgpu' || preferredParam === 'webgl2' ? preferredParam : 'auto';
+  const requestedStage =
+    normalizeStageParam(params.get('stage')) ??
+    (params.get('world') && /^[1-7]$/.test(params.get('world')!) ? `w${params.get('world')}_p1` : null);
+  const requestedLevel = params.get('level');
+  const shotParam = params.get('shot');
+
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  if (!canvas) {
+    showFallback('Canvas Missing', 'Game canvas element could not be initialized.');
+    return;
+  }
+
+  const qa: BloodWebQaApi = {
+    ready: false,
+    backend: 'none',
+    wasmBytes: 0,
+    fps: 0,
+    avgFrameMs: 0,
+    coldStartMs: 0,
+    modelsLoaded: 0,
+    skinnedLoaded: 0,
+    texturesLoaded: 0,
+    stageId: requestedStage ?? 'w1_p1',
+    biome: requestedStage ? biomeFromStageId(requestedStage) : 0,
+    inStudio: opts.startInStudio,
+    paused: false,
+    coins: 0,
+    hearts: 3,
+    wonderCoins: 0,
+    wasmMemoryBytes: 0,
+    meshSyncCount: 0,
+    texSyncCount: 0,
+    errors,
+    selectStage: async () => false,
+    setStudioMode: () => {},
+    setQaCamera: () => {},
+    waitFrames: async () => {},
+    getCanvasSize: () => ({ width: canvas.width, height: canvas.height }),
+  };
+  window.__SMW_BLOOD_WEB__ = qa;
+
+  let renderer: M15WebRenderer | null = null;
+  let exportsObj: MangoWasmExports | null = null;
+  let scratch: M15Scratch | null = null;
+  let handle = 0n;
+  let disposed = false;
+  let rafId = 0;
+
+  const extraBlks: WasmBlock[] = [];
+  const audio = new BloodWebAudio();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  const trackBlk = (e: MangoWasmExports, bytes: number): WasmBlock => {
+    const b = allocBlk(e, bytes);
+    extraBlks.push(b);
+    return b;
+  };
+
+  try {
+    setLoadingProgress(8, 'Loading Blood Wasm32 engine…');
+    const wasmUrl = `${basePath}wasm/mango_web.wasm`;
+    const [wasmRes, campRes] = await Promise.all([
+      fetch(wasmUrl),
+      fetch(`${basePath}data/campaign_stages.json`),
+    ]);
+    if (!wasmRes.ok) throw new Error(`Failed to fetch ${wasmUrl} (${wasmRes.status})`);
+    if (!campRes.ok) throw new Error(`Failed to fetch campaign_stages.json (${campRes.status})`);
+    const [wasmBytes, campBuf] = await Promise.all([wasmRes.arrayBuffer(), campRes.arrayBuffer()]);
+    qa.wasmBytes = wasmBytes.byteLength;
+
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    const e = instance.exports as MangoWasmExports;
+    exportsObj = e;
+    if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors();
+
+    setLoadingProgress(24, 'Initializing GPU renderer…');
+    const computeSize = () => {
+      const w = Math.max(320, Math.min(1920, Math.round(window.innerWidth || 1280)));
+      const h = Math.max(200, Math.min(1080, Math.round(window.innerHeight || 720)));
+      return { w, h, dpr: 1 };
+    };
+    const initSize = computeSize();
+    const initRenderer = await createM15WebRenderer({
+      canvas,
+      width: initSize.w,
+      height: initSize.h,
+      preferredBackend,
+    });
+    renderer = initRenderer;
+    qa.backend = initRenderer.backend;
+
+    scratch = allocM15Scratch(e, LIMITS);
+    const inpBlk = trackBlk(e, WEB_INPUT_PACKET_EX_BYTES);
+    const ext3Blk = trackBlk(e, 944);
+    const c3dDescBlk = trackBlk(e, MAX_C3D_DESCS * 40);
+    const c3dDrawBlk = trackBlk(e, MAX_C3D_DRAWS * 1552);
+    const c3dSrcBlk = trackBlk(e, MAX_C3D_SRC);
+    const c2dDescBlk = trackBlk(e, MAX_C2D_DESCS * 32);
+    const c2dDrawBlk = trackBlk(e, MAX_C2D_DRAWS * 352);
+    const c2dSrcBlk = trackBlk(e, MAX_C2D_SRC);
+    const v3tBlk = trackBlk(e, LIMITS.maxV3 * 16);
+    const tmdBlk = trackBlk(e, MAX_TANG_DESCS * 16);
+    const tmtBlk = trackBlk(e, MAX_TANG_FLOATS * 4);
+    const tcBlk = trackBlk(e, 16);
+    const statusBlk = trackBlk(e, 64);
+    const mdescBlk = trackBlk(e, MAX_MESH_DESCS * 32);
+    const mvertsBlk = trackBlk(e, MAX_MESH_VERTS * 36);
+    const midxBlk = trackBlk(e, MAX_MESH_INDICES * 4);
+    const mcntBlk = trackBlk(e, 16);
+    const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
+    const ioBlk = trackBlk(e, MAX_IO_BYTES);
+    let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
+
+    handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
+    if (!handle) throw new Error('mango_web_create returned 0');
+
+    // Hydrate CloudSave v2 from localStorage if present
+    try {
+      const savedCloud = localStorage.getItem(CLOUD_KEY);
+      if (savedCloud) {
+        withTempBytes(e, encoder.encode(savedCloud), (p, n) => {
+          e.mango_web_load_cloud_save(handle, p, n);
+        });
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+
+    // Load campaign stages JSON (all 35 stages, compact)
+    const campBytes = new Uint8Array(campBuf);
+    const stageCount = withTempBytes(e, campBytes, (p, n) => e.mango_web_load_campaign_json(handle, p, n));
+    if (stageCount < 35) errors.push(`Expected 35 campaign stages, got ${stageCount}`);
+
+    // Track loaded lazy assets so each model/texture downloads at most once.
+    const loadedBiomes = new Set<number>();
+    let extraModelsLoaded = false;
+    let extraModelsPromise: Promise<void> | null = null;
+    const biomePromises = new Map<number, Promise<void>>();
+
+    const uploadModel = async (def: ModelAssetDef): Promise<void> => {
+      try {
+        const res = await fetch(resolveUrl(basePath, def.url));
+        if (!res.ok) throw new Error(`model HTTP ${res.status}`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const keyBytes = encoder.encode(def.key);
+        const ok = withTempBytes(e, keyBytes, (kp, kn) =>
+          withTempBytes(e, bytes, (bp, bn) => e.mango_web_load_glb(handle, kp, kn, def.animated ? 1 : 0, bp, bn)),
+        );
+        if (!ok) errors.push(`load_glb failed: ${def.key}`);
+      } catch (err) {
+        errors.push(`model ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+
+    const uploadTexture = async (def: TextureAssetDef): Promise<void> => {
+      try {
+        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url));
+        const keyBytes = encoder.encode(def.key);
+        const ok = withTempBytes(e, keyBytes, (kp, kn) =>
+          withTempBytes(e, img.rgba, (bp, bn) =>
+            e.mango_web_load_texture_rgba(handle, kp, kn, img.width, img.height, def.srgb ? 1 : 0, bp, bn),
+          ),
+        );
+        if (!ok) errors.push(`load_texture_rgba failed: ${def.key}`);
+      } catch (err) {
+        errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+
+    const ensureExtraModels = (): Promise<void> => {
+      if (extraModelsLoaded) return Promise.resolve();
+      if (extraModelsPromise) return extraModelsPromise;
+      extraModelsPromise = Promise.all(EXTRA_BIOME_MODELS.map(uploadModel)).then(() => {
+        extraModelsLoaded = true;
+      });
+      return extraModelsPromise;
+    };
+
+    const ensureBiomeTextures = (biomeIdx: number): Promise<void> => {
+      const bi = Math.max(0, Math.min(6, biomeIdx | 0));
+      if (loadedBiomes.has(bi)) return Promise.resolve();
+      const pending = biomePromises.get(bi);
+      if (pending) return pending;
+      const defs = BIOME_TEXTURES[bi] ?? [];
+      const p = Promise.all([
+        ...defs.map(uploadTexture),
+        bi > 0 ? ensureExtraModels() : Promise.resolve(),
+      ]).then(() => {
+        loadedBiomes.add(bi);
+        biomePromises.delete(bi);
+      });
+      biomePromises.set(bi, p);
+      return p;
+    };
+
+    setLoadingProgress(40, 'Sculpting Sunpetal Meadow…');
+    // World 1 initial boot: fetch ONLY World 1 models + World 1 textures (0 leaked biome assets).
+    const initialTasks: Array<Promise<void>> = [
+      ...WORLD1_MODELS.map(uploadModel),
+      ...WORLD1_TEXTURES.map(uploadTexture),
+    ];
+    let doneCount = 0;
+    const totalCount = initialTasks.length;
+    await Promise.all(
+      initialTasks.map((t) =>
+        t.then(() => {
+          doneCount += 1;
+          setLoadingProgress(40 + Math.round((doneCount / totalCount) * 52), 'Sculpting clay diorama…');
+        }),
+      ),
+    );
+    loadedBiomes.add(0);
+
+    // Apply URL stage/level overrides before first frame (lazy-loading that biome first if non-W1).
+    if (requestedLevel) {
+      await ensureExtraModels();
+      await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
+      withTempBytes(e, encoder.encode(requestedLevel), (p, n) => {
+        const ok = e.mango_web_import_level(handle, p, n);
+        if (!ok) errors.push('URL ?level= import failed');
+      });
+    } else if (requestedStage && requestedStage !== 'w1_p1') {
+      const targetBiome = biomeFromStageId(requestedStage);
+      if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
+      withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
+        e.mango_web_select_stage(handle, p, n);
+      });
+    }
+
+    // Studio loads extra models in background so editing tools have all entities ready.
+    if (opts.startInStudio) {
+      void ensureExtraModels();
+      void Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
+    }
+
+    if (shotParam === 'mid_valley') {
+      e.mango_web_set_qa_camera(handle, 1, 14.0, 620.0, 220.0);
+    } else if (shotParam === 'goal') {
+      e.mango_web_set_qa_camera(handle, 1, 26.8, 1280.0, 220.0);
+    } else if (shotParam === 'spawn') {
+      e.mango_web_set_qa_camera(handle, 1, 4.35, 64.0, 220.0);
+    }
+
+    const inputCtrl = attachWebInputListeners(canvas);
+    const touchEl = installTouchControls(inputCtrl.state, !opts.startInStudio);
+
+    const onKeyDownText = (ev: KeyboardEvent) => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
+        if (!qa.inStudio) ev.preventDefault();
+      }
+      if (ev.key.length === 1) {
+        withTempBytes(e, encoder.encode(ev.key), (p, n) => e.mango_web_push_text(handle, p, n));
+      }
+      audio.unlock(qa.biome);
+    };
+    const onFirstGesture = () => audio.unlock(qa.biome);
+    window.addEventListener('keydown', onKeyDownText);
+    canvas.addEventListener('pointerdown', onFirstGesture);
+
+    const knownC3dKeys = new Set<string>();
+    const knownC2dKeys = new Set<string>();
+    let firstFrameDone = false;
+    let lastTime = performance.now();
+    let frameTimes: number[] = [];
+    let frameWaiters: Array<() => void> = [];
+    let resizing = false;
+    let pendingResize: { w: number; h: number } | null = null;
+
+    const syncGpuMeshes = () => {
+      if (!renderer || !exportsObj) return;
+      const ok = e.mango_web_export_gpu_meshes(
+        handle,
+        mdescBlk.p, MAX_MESH_DESCS,
+        mvertsBlk.p, MAX_MESH_VERTS,
+        midxBlk.p, MAX_MESH_INDICES,
+        mcntBlk.p, 4,
+      );
+      if (!ok) {
+        errors.push('mango_web_export_gpu_meshes failed');
+        return;
+      }
+      const cnt = new Uint32Array(e.memory.buffer, mcntBlk.p, 4);
+      const descCount = cnt[0];
+      const vertCount = cnt[1];
+      const idxCount = cnt[2];
+      const descs = readM15MeshDescs(e.memory, mdescBlk.p, descCount);
+      const vertsBytes = new Uint8Array(e.memory.buffer, mvertsBlk.p, vertCount * 36);
+      const idxBytes = new Uint8Array(e.memory.buffer, midxBlk.p, idxCount * 4);
+      renderer.syncMeshes(descs, vertsBytes, idxBytes);
+      qa.meshSyncCount += 1;
+    };
+
+    const syncCompTextures = () => {
+      if (!renderer || !exportsObj) return;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, MAX_COMP_TEX_DESCS, ctbBlk.p, ctbBlk.bytes);
+        if (cnt === 0xFFFFFFFF) {
+          const nextCap = ctbBlk.bytes * 2;
+          freeBlk(e, ctbBlk);
+          ctbBlk = allocBlk(e, nextCap);
+          continue;
+        }
+        const descs = readM15CompressedTexDescs(e.memory, ctdBlk.p, cnt);
+        let maxEnd = 0;
+        for (const d of descs) maxEnd = Math.max(maxEnd, d.byteOffset + d.byteLen);
+        const bytes = new Uint8Array(e.memory.buffer, ctbBlk.p, maxEnd).slice();
+        renderer.syncCompressedTextures(descs, bytes);
+        qa.texSyncCount += 1;
+        return;
+      }
+      errors.push('compressed texture export exceeded buffer growth limit');
+    };
+
+    const applyResize = async (w: number, h: number) => {
+      if (disposed || !exportsObj) return;
+      if (resizing) {
+        pendingResize = { w, h };
+        return;
+      }
+      resizing = true;
+      try {
+        if (w !== canvas.width || h !== canvas.height) {
+          renderer?.dispose();
+          const next = await createM15WebRenderer({ canvas, width: w, height: h, preferredBackend });
+          renderer = next;
+          qa.backend = next.backend;
+          e.mango_web_resize(handle, w, h);
+          knownC3dKeys.clear();
+          knownC2dKeys.clear();
+          syncGpuMeshes();
+          syncCompTextures();
+        }
+      } catch (err) {
+        errors.push(`resize: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        resizing = false;
+        if (pendingResize) {
+          const pr = pendingResize;
+          pendingResize = null;
+          void applyResize(pr.w, pr.h);
+        }
+      }
+    };
+
+    const onResize = () => {
+      const sz = computeSize();
+      void applyResize(sz.w, sz.h);
+    };
+    window.addEventListener('resize', onResize);
+
+    qa.selectStage = async (stageId: string): Promise<boolean> => {
+      const norm = normalizeStageParam(stageId) ?? stageId;
+      const bi = biomeFromStageId(norm);
+      if (bi > 0) await ensureBiomeTextures(bi);
+      const ok = withTempBytes(e, encoder.encode(norm), (p, n) => e.mango_web_select_stage(handle, p, n));
+      if (ok) {
+        qa.stageId = norm;
+        qa.biome = bi;
+        void audio.setBiome(bi);
+      }
+      return ok !== 0;
+    };
+    qa.setStudioMode = (inStudio: boolean) => {
+      e.mango_web_set_studio_mode(handle, inStudio ? 1 : 0);
+      qa.inStudio = inStudio;
+      if (inStudio) void ensureExtraModels();
+    };
+    qa.setQaCamera = (active: boolean, camX: number, playerXPx: number, playerYPx: number) => {
+      e.mango_web_set_qa_camera(handle, active ? 1 : 0, camX, playerXPx, playerYPx);
+    };
+    qa.waitFrames = (count: number) =>
+      new Promise<void>((resolve) => {
+        let left = Math.max(1, count | 0);
+        const tick = () => {
+          left -= 1;
+          if (left <= 0) resolve();
+          else frameWaiters.push(tick);
+        };
+        frameWaiters.push(tick);
+      });
+
+    const stepFrame = () => {
+      if (disposed || !renderer || !scratch || !exportsObj) return;
+      const now = performance.now();
+      const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (!resizing) {
+        inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
+        const t0 = performance.now();
+        const ok = e.mango_web_step_and_render(
+          handle,
+          inpBlk.p,
+          dt,
+          scratch.v3.p, LIMITS.maxV3, scratch.i3.p, LIMITS.maxI3, scratch.d3.p, LIMITS.maxD3, scratch.u3.p, LIMITS.maxU3,
+          scratch.v2.p, LIMITS.maxV2, scratch.i2.p, LIMITS.maxI2, scratch.d2.p, LIMITS.maxD2,
+          scratch.td.p, LIMITS.maxTd, scratch.tp.p, LIMITS.maxTp, scratch.hdr.p,
+          scratch.sd3.p, LIMITS.maxSd3, scratch.d3x.p, LIMITS.maxD3x, scratch.inst.p, LIMITS.maxInst,
+          scratch.d2x.p, LIMITS.maxD2x, scratch.rtd.p, LIMITS.maxRtd, scratch.pfx.p, LIMITS.maxPfx,
+          scratch.env.p, scratch.sky.p, scratch.ehdr.p,
+          ext3Blk.p,
+          c3dDescBlk.p, MAX_C3D_DESCS, c3dDrawBlk.p, MAX_C3D_DRAWS, c3dSrcBlk.p, MAX_C3D_SRC,
+          c2dDescBlk.p, MAX_C2D_DESCS, c2dDrawBlk.p, MAX_C2D_DRAWS, c2dSrcBlk.p, MAX_C2D_SRC,
+          v3tBlk.p, LIMITS.maxV3 * 4, tmdBlk.p, MAX_TANG_DESCS, tmtBlk.p, MAX_TANG_FLOATS, tcBlk.p, 4,
+          statusBlk.p, 16,
+        );
+        if (ok) {
+          const st = new Uint32Array(e.memory.buffer, statusBlk.p, 16);
+          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
+          const biome = st[0];
+          const sfxMask = st[1];
+          const flags = st[2];
+          const c3dOk = st[11] !== 0;
+          const c2dOk = st[12] !== 0;
+          const tangOk = st[13] !== 0;
+          const compTexDirty = st[14] !== 0;
+
+          syncGpuMeshes();
+          if (!firstFrameDone || compTexDirty) {
+            syncCompTextures();
+          }
+
+          if ((ehdr[9] & 1) !== 0) {
+            renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p));
+          }
+          if (c3dOk) {
+            const descCount = ehdr[10];
+            const drawCount = ehdr[11];
+            const srcBytesLen = ehdr[12];
+            const descs = readM15Shader3DDescs(e.memory, c3dDescBlk.p, descCount);
+            let needSrc = false;
+            const alive = new Set<string>();
+            for (const d of descs) {
+              const k = `${d.slot}:${d.gen}`;
+              alive.add(k);
+              if (!knownC3dKeys.has(k)) needSrc = true;
+            }
+            const srcBytes = needSrc
+              ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen)
+              : new Uint8Array(0);
+            knownC3dKeys.clear();
+            for (const k of alive) knownC3dKeys.add(k);
+            const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount);
+            renderer.syncShaders3D(descs, srcBytes, drawBytes);
+          }
+          if (c2dOk) {
+            const descCount = ehdr[14] & 0xFFFF;
+            const drawCount = ehdr[14] >>> 16;
+            const srcBytesLen = ehdr[15];
+            const descs = readM15Shader2DDescs(e.memory, c2dDescBlk.p, descCount);
+            let needSrc = false;
+            const alive = new Set<string>();
+            for (const d of descs) {
+              const k = `${d.slot}:${d.gen}`;
+              alive.add(k);
+              if (!knownC2dKeys.has(k)) needSrc = true;
+            }
+            const srcBytes = needSrc
+              ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen)
+              : new Uint8Array(0);
+            knownC2dKeys.clear();
+            for (const k of alive) knownC2dKeys.add(k);
+            const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount);
+            renderer.syncShaders2D(descs, srcBytes, drawBytes);
+          }
+          if (tangOk) {
+            const tc = new Uint32Array(e.memory.buffer, tcBlk.p, 4);
+            const v3t = tc[0] > 0 ? new Float32Array(e.memory.buffer, v3tBlk.p, tc[0]).slice() : null;
+            const md = readM15TangentMeshDescs(e.memory, tmdBlk.p, tc[1]);
+            const mt = tc[2] > 0 ? new Float32Array(e.memory.buffer, tmtBlk.p, tc[2]).slice() : null;
+            renderer.syncTangents3D(v3t, md, mt);
+          }
+
+          renderer.renderPrepared(e, scratch);
+
+          // Lazy-load biome textures & extra models whenever the active biome changes in-game.
+          if (biome !== qa.biome && !loadedBiomes.has(biome)) {
+            void ensureBiomeTextures(biome);
+          }
+          qa.biome = biome;
+          qa.inStudio = (flags & FLAG_IN_STUDIO) !== 0;
+          qa.paused = (flags & FLAG_PAUSED) !== 0;
+          qa.coins = st[3];
+          qa.hearts = st[4];
+          qa.wonderCoins = st[5];
+          qa.modelsLoaded = st[8];
+          qa.texturesLoaded = st[9];
+          qa.skinnedLoaded = st[15];
+          qa.wasmMemoryBytes = e.memory.buffer.byteLength;
+          if (st[6] > 0 && st[7] > 0) qa.stageId = `w${st[6]}_p${st[7]}`;
+
+          if (sfxMask) audio.playSfxMask(sfxMask);
+          audio.setPaused(qa.paused);
+          void audio.setBiome(biome);
+          audio.setWonderActive((flags & FLAG_WONDER_ACTIVE) !== 0);
+
+          if ((flags & FLAG_CLOUD_DIRTY) !== 0) {
+            const n = e.mango_web_take_cloud_save(handle, ioBlk.p, ioBlk.bytes);
+            if (n > 0) {
+              try {
+                localStorage.setItem(CLOUD_KEY, decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, n)));
+              } catch {
+                // Ignore storage quota errors
+              }
+            }
+          }
+          if ((flags & FLAG_CLIPBOARD_DIRTY) !== 0) {
+            const n = e.mango_web_take_clipboard(handle, ioBlk.p, ioBlk.bytes);
+            if (n > 0 && navigator.clipboard?.writeText) {
+              const txt = decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, n));
+              void navigator.clipboard.writeText(txt).catch(() => {});
+            }
+          }
+          if ((flags & FLAG_DOWNLOAD_DIRTY) !== 0) {
+            const nameLen = e.mango_web_take_download_meta(handle, ioBlk.p, Math.min(256, ioBlk.bytes));
+            const fileName = nameLen > 0 ? decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, nameLen)) : 'mango_stage.json';
+            const dataLen = e.mango_web_take_download_bytes(handle, ioBlk.p, ioBlk.bytes);
+            if (dataLen > 0) {
+              const payload = new Uint8Array(e.memory.buffer, ioBlk.p, dataLen).slice();
+              const mime = fileName.endsWith('.png') ? 'image/png' : 'application/json';
+              const blobUrl = URL.createObjectURL(new Blob([payload], { type: mime }));
+              const a = document.createElement('a');
+              a.href = blobUrl;
+              a.download = fileName;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            }
+          }
+
+          if (!firstFrameDone) {
+            firstFrameDone = true;
+            qa.coldStartMs = performance.now() - bootT0;
+            qa.ready = true;
+            setLoadingProgress(100, 'Ready!');
+            hideLoadingScreen();
+          }
+
+          const frameMs = performance.now() - t0;
+          frameTimes.push(frameMs);
+          if (frameTimes.length > 60) frameTimes.shift();
+          const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
+          qa.avgFrameMs = avg;
+          qa.fps = dt > 0 ? Math.min(240, qa.fps === 0 ? 1 / dt : qa.fps * 0.9 + (1 / dt) * 0.1) : 0;
+
+          if (frameWaiters.length > 0) {
+            const batch = frameWaiters;
+            frameWaiters = [];
+            for (const fn of batch) fn();
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(stepFrame);
+    };
+
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDownText);
+      canvas.removeEventListener('pointerdown', onFirstGesture);
+      inputCtrl.dispose();
+      touchEl?.remove();
+      audio.dispose();
+      renderer?.dispose();
+      if (handle && exportsObj) {
+        exportsObj.mango_web_destroy(handle);
+        handle = 0n;
+      }
+      if (exportsObj) {
+        if (scratch) freeM15Scratch(exportsObj, scratch);
+        freeBlk(exportsObj, ctbBlk);
+        for (const b of extraBlks) freeBlk(exportsObj, b);
+      }
+    };
+    window.addEventListener('pagehide', cleanup, { once: true });
+
+    rafId = requestAnimationFrame(stepFrame);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errors.push(msg);
+    setLoadingProgress(100, 'Unable to start');
+    showFallback('Graphics Engine Unavailable', `Super Mango Whimsy could not initialize WebGPU or WebGL2: ${msg}`);
+  }
+}

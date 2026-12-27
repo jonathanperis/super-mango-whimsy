@@ -101,8 +101,97 @@ pub fn AssetBank.find_texture(bank: view AssetBank, key: str) -> fletch.TextureI
     fletch.TextureId.NONE
 }
 
-pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch.TextureId) {
+pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch.TextureId) needs { fletch.Draw } {
+    for i in 0..bank.textures.len() {
+        if bank.textures[i].key == key {
+            if !bank.textures[i].id.is_none() && bank.textures[i].id != id {
+                let _ = fletch.unload_texture(bank.textures[i].id)
+            }
+            bank.textures[i].id = id
+            return
+        }
+    }
     bank.textures.push(TextureEntry { key: key.clone(), id })
+}
+
+priv fn unload_model_resources(m: view GpuModel) needs { fletch.Draw, fletch.Draw3D } {
+    for pi in 0..m.parts.len() {
+        if !m.parts[pi].gpu_mesh.is_none() {
+            let _ = fletch.unload_mesh_gpu(m.parts[pi].gpu_mesh)
+        }
+    }
+    for ti in 0..m.owned_textures.len() {
+        if !m.owned_textures[ti].is_none() {
+            let _ = fletch.unload_texture(m.owned_textures[ti])
+        }
+    }
+}
+
+priv fn unload_skinned_resources(s: view SkinnedAsset) needs { fletch.Draw, fletch.Draw3D } {
+    for pi in 0..s.parts.len() {
+        if !s.parts[pi].gpu_mesh.is_none() {
+            let _ = fletch.unload_mesh_gpu(s.parts[pi].gpu_mesh)
+        }
+    }
+    for ti in 0..s.owned_textures.len() {
+        if !s.owned_textures[ti].is_none() {
+            let _ = fletch.unload_texture(s.owned_textures[ti])
+        }
+    }
+}
+
+priv fn remove_static_model_by_key(mut bank: AssetBank, key: str) needs { fletch.Draw, fletch.Draw3D } {
+    let keep: Vec<GpuModel> = []
+    while bank.models.len() > 0u64 {
+        match bank.models.try_pop() {
+            .Some(m) => {
+                if m.key == key {
+                    unload_model_resources(m)
+                } else {
+                    keep.push(move m)
+                }
+            }
+            .None => break,
+        }
+    }
+    while keep.len() > 0u64 {
+        match keep.try_pop() {
+            .Some(m) => bank.models.push(move m),
+            .None => break,
+        }
+    }
+}
+
+priv fn upsert_model(mut bank: AssetBank, move model: GpuModel) needs { fletch.Draw, fletch.Draw3D } {
+    let target = model.key.clone()
+    remove_static_model_by_key(mut bank, target)
+    bank.models.push(move model)
+}
+
+priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fletch.Draw, fletch.Draw3D } {
+    let target = asset.key.clone()
+    // Remove any static procedural fallback sharing this key (e.g. "mango", "spider", "fish").
+    remove_static_model_by_key(mut bank, target)
+    let keep: Vec<SkinnedAsset> = []
+    while bank.skinned.len() > 0u64 {
+        match bank.skinned.try_pop() {
+            .Some(s) => {
+                if s.key == target {
+                    unload_skinned_resources(s)
+                } else {
+                    keep.push(move s)
+                }
+            }
+            .None => break,
+        }
+    }
+    while keep.len() > 0u64 {
+        match keep.try_pop() {
+            .Some(s) => bank.skinned.push(move s),
+            .None => break,
+        }
+    }
+    bank.skinned.push(move asset)
 }
 
 /// Parses and uploads a binary glTF 2.0 (`.glb`, including `EXT_meshopt_compression`) into retained GPU meshes.
@@ -152,7 +241,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
     for i in 0..model.owned_textures.len() {
         owned.push(model.owned_textures[i])
     }
-    bank.models.push(GpuModel {
+    upsert_model(mut bank, GpuModel {
         key: key.clone(),
         parts: move gparts,
         owned_textures: move owned,
@@ -222,7 +311,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     for i in 0..anim.owned_textures.len() {
         owned.push(anim.owned_textures[i])
     }
-    bank.skinned.push(SkinnedAsset {
+    upsert_skinned(mut bank, SkinnedAsset {
         key: key.clone(),
         parts: move rparts,
         skeleton,
@@ -277,7 +366,53 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
     fletch.set_texture_wrap(tid, .Repeat)
     fletch.set_texture_filter(tid, .Trilinear)
     fletch.set_texture_anisotropy(tid, 4u32)
-    bank.textures.push(TextureEntry { key: key.clone(), id: tid })
+    bank.register_texture_id(key, tid)
+    true
+}
+
+/// Uploads decoded RGBA8 pixels as a retained GPU texture (`Rgba8Srgb` / `Rgba8Unorm`),
+/// replacing any existing texture registered under `key` (such as procedural fallbacks).
+/// On `fletch_web`, `load_texture_compressed` stores entries in the persistent GPU `texCache`
+/// so static PBR maps upload once instead of re-streaming every frame.
+pub fn AssetBank.register_rgba8_retained(
+    mut bank: AssetBank,
+    key: str,
+    width: u32,
+    height: u32,
+    srgb: bool,
+    rgba: [u8],
+) -> bool needs { fletch.Draw } {
+    if width == 0u32 || height == 0u32 {
+        bank.tex_load_failures = bank.tex_load_failures + 1u32
+        bank.last_load_error = "RgbaInvalidDims"
+        return false
+    }
+    let expect = width.to_u64() * height.to_u64() * 4u64
+    if rgba.len() != expect {
+        bank.tex_load_failures = bank.tex_load_failures + 1u32
+        bank.last_load_error = "RgbaBadLen"
+        return false
+    }
+    let fmt: fletch.CompressedTextureFormat = if srgb { .Rgba8Srgb } else { .Rgba8Unorm }
+    let offs: [u64; 1] = [0u64]
+    let sizes: [u64; 1] = [expect]
+    let tid = fletch.load_texture_compressed(width, height, fmt, rgba, offs, sizes)
+    if tid.is_none() {
+        // Fallback to standard texture upload on hosts without Rgba8 compressed caps.
+        let px: Vec<u8> = Vec.with_capacity_u8(expect)
+        for i in 0..expect { px.push(rgba[i]) }
+        let img = image.Image { w: width, h: height, pixels: move px }
+        tid = if srgb { fletch.load_texture_srgb(img) } else { fletch.load_texture_from_image(img) }
+    }
+    if tid.is_none() {
+        bank.tex_load_failures = bank.tex_load_failures + 1u32
+        bank.last_load_error = "RgbaUploadFailed"
+        return false
+    }
+    fletch.set_texture_wrap(tid, .Repeat)
+    fletch.set_texture_filter(tid, .Trilinear)
+    fletch.set_texture_anisotropy(tid, 4u32)
+    bank.register_texture_id(key, tid)
     true
 }
 

@@ -351,6 +351,106 @@ function notFoundPreviewFallbackPlugin(): Plugin {
   };
 }
 
+function entrySwitchPlugin(): Plugin {
+  return {
+    name: 'super-mango-blood-web-entry',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        return html
+          .replace(/src="\/src\/main\.ts"/, 'src="/src/web-blood/main.ts"')
+          .replace(/src="\/src\/editor\/main\.ts"/, 'src="/src/web-blood/editor.ts"');
+      },
+    },
+  };
+}
+
+function webPrunePlugin(): Plugin {
+  let rootDir = '.';
+  let outDir = 'dist';
+  const MAX_WEB_BYTES = 12_000_000;
+  return {
+    name: 'super-mango-blood-web-prune',
+    apply: 'build',
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = config.build.outDir;
+    },
+    async closeBundle() {
+      const fsMod = 'node:' + 'fs';
+      const pathMod = 'node:' + 'path';
+      const fs = (await import(/* @vite-ignore */ fsMod)) as {
+        existsSync(p: string): boolean;
+        readdirSync(p: string): string[];
+        statSync(p: string): { isDirectory(): boolean; size: number };
+        readFileSync(p: string, enc: string): string;
+        writeFileSync(p: string, data: string, enc: string): void;
+        unlinkSync(p: string): void;
+        rmSync(p: string, opts?: { recursive?: boolean; force?: boolean }): void;
+      };
+      const path = (await import(/* @vite-ignore */ pathMod)) as {
+        resolve(...segs: string[]): string;
+        join(...segs: string[]): string;
+      };
+      const outRoot = path.resolve(rootDir, outDir);
+      if (!fs.existsSync(outRoot)) return;
+
+      // Remove unused Three.js Draco decoder and duplicate .ogg stems (web Blood build uses meshopt GLBs + .mp3).
+      const dracoDir = path.join(outRoot, 'draco');
+      if (fs.existsSync(dracoDir)) fs.rmSync(dracoDir, { recursive: true, force: true });
+      const swPath = path.join(outRoot, 'sw.js');
+      if (fs.existsSync(swPath)) {
+        const swSrc = fs.readFileSync(swPath, 'utf8');
+        const nextSw = swSrc
+          .replace("'./draco/draco_decoder.wasm'", "'./wasm/mango_web.wasm'")
+          .replace("'./draco/draco_wasm_wrapper.js'", "'./data/campaign_stages.json'");
+        if (nextSw !== swSrc) fs.writeFileSync(swPath, nextSw, 'utf8');
+      }
+      const audioDir = path.join(outRoot, 'audio');
+      if (fs.existsSync(audioDir)) {
+        for (const entry of fs.readdirSync(audioDir)) {
+          if (entry.toLowerCase().endsWith('.ogg')) {
+            fs.unlinkSync(path.join(audioDir, entry));
+          }
+        }
+      }
+
+      // Guard against accidental Three.js leakage into the web dist bundle.
+      const assetsDir = path.join(outRoot, 'assets');
+      if (fs.existsSync(assetsDir)) {
+        for (const entry of fs.readdirSync(assetsDir)) {
+          if (entry.startsWith('vendor-three')) {
+            throw new Error(`[web-build] unexpected Three.js chunk in ${outDir}/assets/: ${entry}`);
+          }
+        }
+      }
+
+      let totalBytes = 0;
+      let fileCount = 0;
+      const walk = (dir: string) => {
+        for (const name of fs.readdirSync(dir)) {
+          const full = path.join(dir, name);
+          const st = fs.statSync(full);
+          if (st.isDirectory()) walk(full);
+          else {
+            totalBytes += st.size;
+            fileCount += 1;
+          }
+        }
+      };
+      walk(outRoot);
+      const mb = (totalBytes / 1_000_000).toFixed(2);
+      console.log(`[web-build] ${outDir}: ${totalBytes} bytes (${mb} MB, ${fileCount} files)`);
+      if (totalBytes > MAX_WEB_BYTES) {
+        throw new Error(
+          `[web-build] ${outDir} exceeded 12.0 MB budget (${mb} MB > 12.00 MB)`,
+        );
+      }
+    },
+  };
+}
+
 function steamPrunePlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist-steam';
@@ -417,6 +517,8 @@ function steamPrunePlugin(): Plugin {
         'ui/icon_192.png',
         'ui/icon_512.png',
         'about',
+        'wasm',
+        'data',
       ];
       for (const rel of webOnlyRelPaths) {
         const target = path.join(outRoot, rel);
@@ -477,7 +579,7 @@ export default defineConfig(async ({ mode }) => {
       notFoundPreviewFallbackPlugin(),
       ...(isSteamMode
         ? [steamPrunePlugin()]
-        : [googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
+        : [entrySwitchPlugin(), webPrunePlugin(), googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
     ],
   assetsInclude: ['**/*.glb', '**/*.wasm'],
   server: {
