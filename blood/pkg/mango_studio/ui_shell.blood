@@ -339,7 +339,7 @@ pub fn draw_studio_frame(
     ui.set_viewport(viewport)
     let vw = std.num.max(320, viewport.w)
     let vh = std.num.max(240, viewport.h)
-    fletch.draw_rectangle(0, 0, vw, vh, fletch.Rgba.rgb(22u8, 26u8, 36u8))
+    fletch.clear_background(fletch.Rgba.rgb(22u8, 26u8, 36u8))
 
     let (pacing, findings) = st.doc.analyze_pacing()
     let err_cnt = 0u32
@@ -651,6 +651,7 @@ pub fn draw_studio_frame(
             for i in 0..st.workshop_items.len() {
                 if wy + 34 > mb.y + mh - 56 { break }
                 let it = st.workshop_items[i]
+                if st.workshop_sort_tab == 2 && !it.subscribed { continue }
                 fletch.draw_rectangle(mb.x + 16, wy, mw - 32, 30, fletch.Rgba.rgb(34u8, 42u8, 58u8))
                 ui.draw_text_at("${it.title}  (${it.biome})  +${it.votes}", mb.x + 24, wy + 9, fletch.WHITE)
                 if fletch.ui_button(mut ui, 620u32 + i.to_u32() * 2u32, fletch.Rect { x: mb.x + mw - 184, y: wy + 3, w: 80, h: 24 }, if it.subscribed { "Subbed" } else { "Sub" }) {
