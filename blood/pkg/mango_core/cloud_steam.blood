@@ -397,6 +397,7 @@ pub fn SteamProgressTracker.record_studio_save(mut t: SteamProgressTracker, flag
     unlock_one(mut t, "ach_first_save", mut newly)
     if flags.has_atmosphere { unlock_one(mut t, "ach_atmosphere_artist", mut newly) }
     if flags.has_triggers { unlock_one(mut t, "ach_trigger_engineer", mut newly) }
+    flush_pending_coins(mut t)
     newly
 }
 
@@ -405,6 +406,7 @@ pub fn SteamProgressTracker.record_studio_verified(mut t: SteamProgressTracker, 
     unlock_one(mut t, "ach_verified_creator", mut newly)
     if flags.has_atmosphere { unlock_one(mut t, "ach_atmosphere_artist", mut newly) }
     if flags.has_triggers { unlock_one(mut t, "ach_trigger_engineer", mut newly) }
+    flush_pending_coins(mut t)
     newly
 }
 
@@ -462,7 +464,8 @@ priv fn read_progress_u32(root: view std.json.DocNode, key: str, current: u32) -
 }
 
 pub fn SteamProgressTracker.to_progress_json(t: view SteamProgressTracker, last_stage_id: str) -> str {
-    let out = "{\"stages_cleared\":${t.stat_stages_cleared},\"stages_saved\":${t.stat_stages_saved},\"workshop_published\":${t.stat_workshop_published},\"coins_collected\":${t.stat_coins_collected},\"wonder_coins_collected\":${t.stat_wonder_coins_collected},\"enemies_stomped\":${t.stat_enemies_stomped},\"no_damage_clears\":${t.stat_no_damage_clears},\"s_rank_clears\":${t.stat_s_rank_clears},\"keys_collected\":${t.stat_keys_collected},\"p_switches_triggered\":${t.stat_p_switches_triggered},\"packs_created\":${t.stat_packs_created},\"last_stage\":${json_quote_str(last_stage_id)}"
+    let total_coins = t.stat_coins_collected + t.pending_coins
+    let out = "{\"stages_cleared\":${t.stat_stages_cleared},\"stages_saved\":${t.stat_stages_saved},\"workshop_published\":${t.stat_workshop_published},\"coins_collected\":${total_coins},\"wonder_coins_collected\":${t.stat_wonder_coins_collected},\"enemies_stomped\":${t.stat_enemies_stomped},\"no_damage_clears\":${t.stat_no_damage_clears},\"s_rank_clears\":${t.stat_s_rank_clears},\"keys_collected\":${t.stat_keys_collected},\"p_switches_triggered\":${t.stat_p_switches_triggered},\"packs_created\":${t.stat_packs_created},\"last_stage\":${json_quote_str(last_stage_id)}"
     out.push(",\"unlocked_ids\":[")
     for i in 0..t.unlocked_ids.len() {
         if i > 0u64 { out.push(",") }
