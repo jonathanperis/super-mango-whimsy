@@ -1412,7 +1412,7 @@ pub fn MangoPoseDriver.on_step(
         d.roll_rad = d.roll_rad + (target_roll - d.roll_rad) * std.f32.min(1.0f32, dt * 12.0f32)
     }
 
-    if rep.jumped {
+    if rep.jumped || rep.bounced || rep.bloom_hop_triggered {
         d.sx = 0.84f32; d.sy = 1.18f32
     } else if rep.ground_pound_landed {
         d.sx = 1.32f32; d.sy = 0.68f32
