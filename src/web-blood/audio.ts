@@ -37,16 +37,26 @@ const BIOME_TRACKS: ReadonlyArray<readonly [readonly string[], string]> = [
   [['./audio/bgm_whimsy_dreamscape.mp3'], './audio/amb_whimsy_chimes.mp3'],
 ];
 
+export type AudioVolumeChannel = 'master' | 'music' | 'sfx' | 'ambience';
+
 export class BloodWebAudio {
   private basePath: string;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private ambienceGain: GainNode | null = null;
   private sfxBuffers = new Map<number, AudioBuffer>();
   private musicCache = new Map<string, AudioBuffer>();
   private activeMusic: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
   private activeBiome = -1;
   private muted = false;
-  private masterVolume = 0.72;
+  private volumes: Record<AudioVolumeChannel, number> = {
+    master: 0.72,
+    music: 1.0,
+    sfx: 1.0,
+    ambience: 1.0,
+  };
   private unlocked = false;
   private loadingBiome = -1;
   private biomeRetryAt = new Map<number, number>();
@@ -68,8 +78,17 @@ export class BloodWebAudio {
       if (!AC) return;
       this.ctx = new AC();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+      this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
       this.masterGain.connect(this.ctx.destination);
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.volumes.music;
+      this.musicGain.connect(this.masterGain);
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.volumes.sfx;
+      this.sfxGain.connect(this.masterGain);
+      this.ambienceGain = this.ctx.createGain();
+      this.ambienceGain.gain.value = this.volumes.ambience;
+      this.ambienceGain.connect(this.masterGain);
       this.unlocked = true;
       void this.preloadSfx();
       void this.setBiome(biomeIdx);
@@ -85,17 +104,33 @@ export class BloodWebAudio {
   toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, this.ctx.currentTime, 0.03);
     }
     return this.muted;
   }
 
-  setMasterVolume(vol: number): void {
-    const clamped = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.72;
-    this.masterVolume = clamped;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.03);
+  getVolumes(): Record<AudioVolumeChannel, number> {
+    return { ...this.volumes };
+  }
+
+  setChannelVolume(channel: AudioVolumeChannel, vol: number): void {
+    const fallback = channel === 'master' ? 0.72 : 1.0;
+    const clamped = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : fallback;
+    this.volumes[channel] = clamped;
+    if (!this.ctx) return;
+    if (channel === 'master' && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : clamped, this.ctx.currentTime, 0.03);
+    } else if (channel === 'music' && this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03);
+    } else if (channel === 'sfx' && this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03);
+    } else if (channel === 'ambience' && this.ambienceGain) {
+      this.ambienceGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03);
     }
+  }
+
+  setMasterVolume(vol: number): void {
+    this.setChannelVolume('master', vol);
   }
 
   setPaused(paused: boolean): void {
@@ -156,25 +191,25 @@ export class BloodWebAudio {
       this.stopMusic();
       const startAt = this.ctx.currentTime + 0.05;
       stemBufs.forEach((buf, si) => {
-        if (!buf || !this.ctx || !this.masterGain) return;
+        if (!buf || !this.ctx || !this.musicGain) return;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         src.loop = true;
         const g = this.ctx.createGain();
         g.gain.value = si === 0 ? 0.55 : si === 1 ? 0.42 : 0.34;
         src.connect(g);
-        g.connect(this.masterGain);
+        g.connect(this.musicGain);
         src.start(startAt);
         this.activeMusic.push({ src, gain: g });
       });
-      if (ambBuf) {
+      if (ambBuf && this.ambienceGain) {
         const src = this.ctx.createBufferSource();
         src.buffer = ambBuf;
         src.loop = true;
         const g = this.ctx.createGain();
         g.gain.value = 0.25;
         src.connect(g);
-        g.connect(this.masterGain);
+        g.connect(this.ambienceGain);
         src.start(startAt);
         this.activeMusic.push({ src, gain: g });
       }
@@ -197,7 +232,7 @@ export class BloodWebAudio {
   }
 
   playSfxMask(mask: number): void {
-    if (!mask || this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    if (!mask || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
     for (const [bit, , vol] of SFX_FILES) {
       if ((mask & bit) === 0) continue;
       const buf = this.sfxBuffers.get(bit);
@@ -207,7 +242,7 @@ export class BloodWebAudio {
       const g = this.ctx.createGain();
       g.gain.value = vol;
       src.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.sfxGain);
       src.start();
     }
   }
