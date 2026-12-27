@@ -175,15 +175,38 @@ if (hasBloodFlag) {
     process.exit(1);
   }
   const out = execFileSync(bloodBin, ['--bench-ab'], { cwd: ROOT, encoding: 'utf8' });
-  const m = out.match(/BENCH_AB\s+(.+)/);
-  if (!m) {
-    console.error(`Error: ${bloodBin} --bench-ab did not emit a parseable BENCH_AB line.`);
+  if (/BENCH_AB\s+(failed:|decode err:)/.test(out)) {
+    console.error(`Error: ${bloodBin} --bench-ab reported a native benchmark error.`);
+    console.error(out.trim());
     process.exit(1);
   }
+  const metricsLine = out.split(/\r?\n/).find((l) => /BENCH_AB\s+codec_36_ms=/.test(l));
+  if (!metricsLine) {
+    console.error(`Error: ${bloodBin} --bench-ab did not emit a parseable BENCH_AB metrics line.`);
+    process.exit(1);
+  }
+  const payload = metricsLine.replace(/^.*BENCH_AB\s+/, '');
   bloodBench = { binary_bytes: fs.statSync(bloodBin).size };
-  for (const tok of m[1].trim().split(/\s+/)) {
+  for (const tok of payload.trim().split(/\s+/)) {
     const [k, v] = tok.split('=');
-    bloodBench[k] = Number.isNaN(Number(v)) ? v : Number(v);
+    const num = Number(v);
+    bloodBench[k] = v !== '' && Number.isFinite(num) ? num : v;
+  }
+  const requiredKeys = [
+    'codec_36_ms',
+    'pacing_36_ms',
+    'qr_1_1_ms',
+    'sim_36x60_ms',
+    'fletch_world_36x60_ms',
+    'stages',
+    'steps',
+  ];
+  const missing = requiredKeys.filter(
+    (k) => typeof bloodBench[k] !== 'number' || !Number.isFinite(bloodBench[k])
+  );
+  if (missing.length > 0) {
+    console.error(`Error: ${bloodBin} --bench-ab missing or non-numeric keys: ${missing.join(', ')}`);
+    process.exit(1);
   }
 }
 
