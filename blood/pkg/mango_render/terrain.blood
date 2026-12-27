@@ -462,10 +462,11 @@ pub fn build_sculpted_cap_styled(
                        else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
                        else if j == 7u64 { top_y - 0.044f32 - drop }
                        else { top_y - 0.044f32 - drop * (if is_basalt { 0.92f32 } else { 0.86f32 }) }
+            let v_uv = wz_p * 0.42f32 + (if j >= 4u64 { (top_y - wy_p) * 0.42f32 } else { 0.0f32 })
             verts.push(fletch.Vertex3D.new(
                 math.Vec3.new(wx_p, wy_p, wz_p),
                 math.Vec3.Y,
-                math.Vec2.new(wx_p * 0.42f32, wz_p * 0.42f32),
+                math.Vec2.new(wx_p * 0.42f32, v_uv),
                 col,
             ))
         }
@@ -731,14 +732,12 @@ priv fn vec4_lin_to_srgb_rgba(v: math.Vec4, a: u8) -> fletch.Rgba {
     fletch.Rgba.new(lin_f32_to_srgb_byte(v.x), lin_f32_to_srgb_byte(v.y), lin_f32_to_srgb_byte(v.z), a)
 }
 
-/// Crystal waterfall gap block spanning `[cx - w*0.5, cx + w*0.5]` at `WATER_SURFACE_Y`.
-pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch.Rgba, deep_c: fletch.Rgba) -> fletch.Mesh3D {
+priv fn build_water_gap_block_styled(cx: f32, width: f32, top_y: f32, top_c: fletch.Rgba, deep_c: fletch.Rgba) -> fletch.Mesh3D {
     let verts: Vec<fletch.Vertex3D> = []
     let idxs: Vec<u32> = []
     let hw = width * 0.5f32
     let x0 = cx - hw
-    let top_y = WATER_SURFACE_Y
-    let bot_y = WATER_SURFACE_Y - WATER_BODY_H
+    let bot_y = top_y - WATER_BODY_H
     let z0 = FLOOR_Z_CENTER - 0.84f32
     let z1 = FLOOR_Z_CENTER + 0.84f32
     let segs_x: u32 = 8u32
@@ -768,6 +767,11 @@ pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch.Rgba, deep_c: fl
         )
     }
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Crystal waterfall gap block spanning `[cx - w*0.5, cx + w*0.5]` at `WATER_SURFACE_Y`.
+pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch.Rgba, deep_c: fletch.Rgba) -> fletch.Mesh3D {
+    build_water_gap_block_styled(cx, width, WATER_SURFACE_Y, top_c, deep_c)
 }
 
 /// Wide canyon valley fluid sheet extending cleanly past edges and horizon (`x=[-28, w+28], z=[+3.5, -24.0]`).
@@ -871,16 +875,18 @@ priv fn append_ao_pad(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, rx: f32, r
     }
 }
 
-priv fn append_grass_shell_span(mut m: fletch.Mesh3D, x0: f32, x1: f32, top_y: f32, zc: f32, sz: f32) {
+priv fn append_grass_shell_span(mut m: fletch.Mesh3D, raw_x0: f32, raw_x1: f32, top_y: f32, zc: f32, sz: f32, world_w3d: f32) {
+    let x0 = std.f32.max(raw_x0, -3.0f32)
+    let x1 = std.f32.min(raw_x1, world_w3d + 3.0f32)
     if x1 - x0 < 0.25f32 { return }
-    let heights: [f32; 3] = [0.008f32, 0.017f32, 0.026f32]
-    let shell_ts: [f32; 3] = [0.28f32, 0.62f32, 1.0f32]
+    let heights: [f32; 2] = [0.011f32, 0.024f32]
+    let shell_ts: [f32; 2] = [0.34f32, 0.84f32]
     let max_z: f32 = 0.72f32
     let seg_z: u64 = 6u64
     let seg_x: u64 = std.num.clamp(((x1 - x0) / 1.5f32).to_u64(), 2u64, 16u64)
     let cols = seg_x + 1u64
     let rows = seg_z + 1u64
-    for li in 0..3u64 {
+    for li in 0..2u64 {
         let h = heights[li]
         let st_u8 = clamp_u8_f32(shell_ts[li] * 255.0f32)
         let base_v = m.vertices.len().to_u32()
@@ -920,12 +926,12 @@ priv fn append_flora_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, sx: f3
     let b = m.vertices.len().to_u32()
     let hw = sx * 0.5f32
     let u0_raw = if quad_idx == 1i32 { 0.5f32 } else { 0.0f32 }
-    let v0_raw = if quad_idx == 2i32 { 0.5f32 } else { 0.0f32 }
+    let v0_raw = if quad_idx == 2i32 { 0.0f32 } else { 0.5f32 }
     let pad: f32 = 0.008f32
     let u_min = u0_raw + pad
     let u_max = u0_raw + 0.5f32 - pad
-    let v_top = v0_raw + pad
-    let v_bot = v0_raw + 0.5f32 - pad
+    let v_bot = v0_raw + pad
+    let v_top = v0_raw + 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let tz = -0.20f32 * sy
@@ -944,8 +950,8 @@ priv fn append_plunge_foam_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, 
     let pad: f32 = 0.010f32
     let u_min = 0.5f32 + pad
     let u_max = 1.0f32 - pad
-    let v_top = 0.5f32 + pad
-    let v_bot = 1.0f32 - pad
+    let v_bot = pad
+    let v_top = 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let c = fletch.Rgba.new(255u8, 255u8, 255u8, 224u8)
@@ -1004,6 +1010,17 @@ pub fn build_stage_terrain_gpu(
     platforms: [TerrainPlatformDesc],
     palette: view BiomeRenderPalette,
 ) -> TerrainGpuBuffers needs { fletch.Draw3D } {
+    let empty_avoid: Vec<f32> = []
+    build_stage_terrain_gpu_ex(screen_count, floor_gaps_px, platforms, palette, empty_avoid)
+}
+
+pub fn build_stage_terrain_gpu_ex(
+    screen_count: u32,
+    floor_gaps_px: [f32],
+    platforms: [TerrainPlatformDesc],
+    palette: view BiomeRenderPalette,
+    avoid_xs_px: [f32],
+) -> TerrainGpuBuffers needs { fletch.Draw3D } {
     let world_w_px = mango_core.world_width_px(screen_count).to_f32()
     let world_w3d = world_w_px / mango_core.TILE_SIZE.to_f32()
     let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
@@ -1055,7 +1072,7 @@ pub fn build_stage_terrain_gpu(
             append_mesh(mut turf_acc, tcap)
             append_mesh(mut cliff_acc, cliff)
             if has_velvet_turf {
-                append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z)
+                append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, world_w3d)
             }
             if is_lush {
                 let fx_s = std.f32.max(x0 + 0.36f32, -2.2f32)
@@ -1063,12 +1080,16 @@ pub fn build_stage_terrain_gpu(
                 let f_idx: i32 = 0i32
                 while fx_s < fx_e {
                     let near_spawn = std.f32.abs(fx_s - spawn_x3_f) < 0.50f32
+                    let near_avoid = for ai_av in 0..avoid_xs_px.len() {
+                        let ax_av = mango_core.wx(avoid_xs_px[ai_av].to_f64()).to_f32()
+                        if std.f32.abs(fx_s - ax_av) < 0.62f32 { break true }
+                    } else { false }
                     let near_plat = for ppi in 0..platforms.len() {
                         let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - 0.25f32
                         let px_r = px_l + platforms[ppi].tile_width.to_f32() + 0.50f32
                         if fx_s >= px_l && fx_s <= px_r { break true }
                     } else { false }
-                    if !near_spawn && !near_plat && hash_unit(4100i32 + span_seed, f_idx, 11i32) > 0.14f32 {
+                    if !near_spawn && !near_avoid && !near_plat && hash_unit(4100i32 + span_seed, f_idx, 11i32) > 0.14f32 {
                         let hk = hash_unit(4100i32 + span_seed, f_idx, 17i32)
                         let qi: i32 = if hk < 0.34f32 { 0i32 } else if hk < 0.68f32 { 1i32 } else { 2i32 }
                         let front = hash_unit(4100i32 + span_seed, f_idx, 19i32) > 0.50f32
@@ -1077,12 +1098,12 @@ pub fn build_stage_terrain_gpu(
                         let ftint = if is_meadow { fletch.WHITE } else { fletch.Rgba.rgb(198u8, 240u8, 176u8) }
                         append_flora_card(mut flora_cards_acc, fx_s, floor_top_y + 0.01f32, fz, sc, sc * 0.94f32, qi, hash_unit(4100i32 + span_seed, f_idx, 89i32) > 0.5f32, ftint)
                     }
-                    fx_s = fx_s + 0.62f32 + hash_unit(4100i32 + span_seed, f_idx, 13i32) * 0.28f32
+                    fx_s = fx_s + 0.78f32 + hash_unit(4100i32 + span_seed, f_idx, 13i32) * 0.34f32
                     f_idx = f_idx + 1i32
                 }
             }
-            // Grounded cobbles tucked along water/floor toe edge (never glued mid-air on vertical cliff walls!)
-            if is_meadow || biome_id == "canopy_glade" {
+            // Grounded cobbles tucked along water/floor toe edge (Meadow only so dark pebbles never overlap Canopy roots)
+            if is_meadow {
                 add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 0.5f32, 0.85f32, 0.55f32, 0.58f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
                 add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 2.1f32, 0.82f32, 0.52f32, 0.58f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
             }
@@ -1092,7 +1113,8 @@ pub fn build_stage_terrain_gpu(
         let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)
-        append_mesh(mut water_acc, build_water_gap_block(gcx, gw3 + 0.08f32, fluid_top, fluid_deep))
+        let gap_top_y = if biome_id == "magma_basalt" { WATER_SURFACE_Y - 0.18f32 } else { WATER_SURFACE_Y }
+        append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, gap_top_y, fluid_top, fluid_deep))
         if is_lush {
             append_plunge_foam_card(mut plunge_foam_acc, gcx, -0.58f32, 1.06f32, gw3 * 1.42f32, 0.78f32, gi % 2u64 == 1u64)
             append_plunge_foam_card(mut plunge_foam_acc, gcx, WATER_SURFACE_Y - 0.12f32, 0.92f32, gw3 * 1.24f32, 0.52f32, gi % 2u64 == 0u64)
@@ -1108,7 +1130,7 @@ pub fn build_stage_terrain_gpu(
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
         if has_velvet_turf {
-            append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z)
+            append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, world_w3d)
         }
     }
 
@@ -1131,7 +1153,7 @@ pub fn build_stage_terrain_gpu(
         append_mesh(mut cliff_acc, cliff)
         append_ao_pad(mut contact_ao_acc, x0 + w3 * 0.5f32, floor_top_y + 0.025f32, zc, w3 * 0.56f32 + 0.18f32, 0.92f32 * sz, ao_col)
         if has_velvet_turf && !p.is_pillar {
-            append_grass_shell_span(mut grass_shells_acc, x0, x1, top_y, zc, sz)
+            append_grass_shell_span(mut grass_shells_acc, x0, x1, top_y, zc, sz, world_w3d)
         }
         if is_lush && !p.is_pillar && w3 >= 1.5f32 {
             let pf_x = x0 + 0.34f32

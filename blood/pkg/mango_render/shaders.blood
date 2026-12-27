@@ -819,7 +819,7 @@ pub const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
 
 fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
   let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
-  let card_tip = clamp(1.0 - fract(uv.y * 2.0), 0.0, 1.0);
+  let card_tip = clamp(fract(uv.y * 2.0), 0.0, 1.0);
   let glb_w = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
   let weight = mix(glb_w, card_tip * card_tip * 0.65, is_card);
   let wp = world_pos(pos);
@@ -839,7 +839,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let tex = sample_albedo(uv);
   if (tex.w < 0.35) { discard; }
   let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
-  let card_tip = clamp(1.0 - fract(uv.y * 2.0), 0.0, 1.0);
+  let card_tip = clamp(fract(uv.y * 2.0), 0.0, 1.0);
   let tip_t = mix(clamp(uv.y * 0.8 + 0.2, 0.0, 1.0), clamp(card_tip * 0.8 + 0.2, 0.0, 1.0), is_card);
   let tint = mix(params.base_color.xyz, params.tip_color.xyz, tip_t);
   let glb_alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
@@ -882,13 +882,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let tuv = (wpos.xz - disp) * 0.42 + uv * 0.0;
   let tex_a = sample_albedo(tuv).xyz;
-  let tex_b = sample_albedo(tuv * 2.12 + vec2f(0.37, 0.61)).xyz;
-  let turf_base = mix(tex_a, tex_b, 0.20) * vec3f(0.92, 1.02, 0.84);
+  let turf_base = tex_a * vec3f(0.92, 1.02, 0.84);
   let lum_a = dot(tex_a, vec3f(0.28, 0.62, 0.10));
-  let lum_b = dot(tex_b, vec3f(0.28, 0.62, 0.10));
+  let micro = 0.5 + 0.5 * sin(tuv.x * 38.0 + sin(tuv.y * 29.0)) * cos(tuv.y * 34.0);
   let h_a = smoothstep(0.18, 0.64, sqrt(max(lum_a, 0.0)));
-  let h_b = smoothstep(0.20, 0.62, sqrt(max(lum_b, 0.0)));
-  let tuft_h = clamp(h_a * 0.72 + h_b * 0.28 + 0.14, 0.0, 1.0);
+  let tuft_h = clamp(h_a * 0.78 + micro * 0.22 + 0.14, 0.0, 1.0);
 
   let pile_sdf = tuft_h - shell_t * 0.76;
   let alpha = smoothstep(-0.15, 0.17, pile_sdf) * mix(0.82, 0.52, shell_t) * rim_fade;
@@ -900,10 +898,9 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let whimsy_alb = day_alb * vec3f(0.36, 0.78, 1.12) + vec3f(0.014, 0.044, 0.070) * (0.5 + 0.5 * shell_t);
   let alb = mix(day_alb, whimsy_alb, wm * 0.85);
 
-  let sh = sample_shadow(wpos);
   let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0);
   let rim = pow(1.0 - max(dot(n, v), 0.0), 2.5) * params.sss_boost * (0.4 + 0.6 * shell_t);
-  let shade = mix(params.shadow_tint.xyz, vec3f(1.0), wrap * (0.30 + 0.70 * sh));
+  let shade = mix(params.shadow_tint.xyz, vec3f(1.0), wrap * 0.72 + 0.28);
   let lit = alb * (u3d.light_color.w + params.env_fill * 0.55 + u3d.light_color.xyz * shade * 0.72 + rim);
   return vec4f(apply_fog(lit, wpos), alpha);
 }
