@@ -282,14 +282,34 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
     let sdoc_opt = decode_pack_stage_doc(pack.stages[0])
     assert sdoc_opt is .Some(sd) && sd.id == "m6_g"
 
-    // Creator seal lock & unlock
+    // Creator seal trims whitespace matching CreatorVault.register
     let vault = mango_core.CreatorVault.new()
-    let seal = doc.apply_creator_key("secret-m6-key")
+    let seal = doc.apply_creator_key("  secret-m6-key  ")
     assert mango_core.is_valid_creator_seal(seal)
     let locked_res = mango_core.verify_creator_ownership(mut vault, .Some(seal.clone()), .Some("wrong"))
     assert locked_res.sealed && !locked_res.is_creator
     let unlocked_res = mango_core.verify_creator_ownership(mut vault, .Some(seal.clone()), .Some("secret-m6-key"))
     assert unlocked_res.sealed && unlocked_res.is_creator
+
+    // Custom prefab preserves patrol bounds & speed on capture/insert
+    let sp_id = doc.add_entity(.Spider, 600.0f32, 240.0f32)
+    doc.selected_entity_id = sp_id
+    if doc.selected_idx() is .Some(spi) {
+        doc.entities[spi].has_patrol = true
+        doc.entities[spi].patrol_x0 = 560.0f32
+        doc.entities[spi].patrol_x1 = 680.0f32
+        doc.entities[spi].has_speed = true
+        doc.entities[spi].speed = 55.0f32
+    }
+    let sp_pf_opt = capture_prefab_from_selection("Patrol Spider", doc, 16.0f32)
+    assert sp_pf_opt is .Some(sp_pf) && sp_pf.entities.len() == 1u64 && sp_pf.entities[0].has_patrol && sp_pf.entities[0].speed == 55.0f32
+    if sp_pf_opt is .Some(sp_pf2) {
+        let _ = insert_prefab_into_doc(mut doc, sp_pf2, 800.0f32, 240.0f32)
+        if doc.selected_idx() is .Some(nsi) {
+            assert doc.entities[nsi].has_patrol && doc.entities[nsi].patrol_x0 == 760.0f32 && doc.entities[nsi].patrol_x1 == 880.0f32
+            assert doc.entities[nsi].has_speed && doc.entities[nsi].speed == 55.0f32
+        } else { assert false }
+    }
 
     // Gamepad nav + Headless.Software render of all new tabs/modals + minimap scrub
     provide { fletch.Headless.Software(1280u32, 720u32) } {

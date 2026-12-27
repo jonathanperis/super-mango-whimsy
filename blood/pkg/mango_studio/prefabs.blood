@@ -10,6 +10,13 @@ pub struct StudioPrefabEntity {
     pub is_pillar: bool = false
     pub variant_flag: bool = false
     pub is_crumble: bool = false
+    pub patrol_dx0: f32 = 0.0f32
+    pub patrol_dx1: f32 = 0.0f32
+    pub has_patrol: bool = false
+    pub speed: f32 = 0.0f32
+    pub has_speed: bool = false
+    pub rail_index: u32 = 0u32
+    pub t_offset: f32 = 0.0f32
 }
 
 pub struct StudioPrefab {
@@ -94,6 +101,13 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
                 is_pillar: e.is_pillar,
                 variant_flag: e.variant_flag,
                 is_crumble: e.is_crumble,
+                patrol_dx0: if e.has_patrol { e.patrol_x0 - e.x_px } else { 0.0f32 },
+                patrol_dx1: if e.has_patrol { e.patrol_x1 - e.x_px } else { 0.0f32 },
+                has_patrol: e.has_patrol,
+                speed: e.speed,
+                has_speed: e.has_speed,
+                rail_index: e.rail_index,
+                t_offset: e.t_offset,
             })
         }
     }
@@ -130,6 +144,13 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
             is_pillar: pe.is_pillar,
             variant_flag: pe.variant_flag,
             is_crumble: pe.is_crumble,
+            patrol_x0: if pe.has_patrol { nx + pe.patrol_dx0 } else { 0.0f32 },
+            patrol_x1: if pe.has_patrol { nx + pe.patrol_dx1 } else { 0.0f32 },
+            has_patrol: pe.has_patrol,
+            speed: pe.speed,
+            has_speed: pe.has_speed,
+            rail_index: pe.rail_index,
+            t_offset: pe.t_offset,
         })
         last_id = id
         inserted = inserted + 1u32
