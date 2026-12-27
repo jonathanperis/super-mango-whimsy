@@ -818,7 +818,10 @@ pub const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
 };
 
 fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
-  let weight = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
+  let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
+  let card_tip = clamp(1.0 - fract(uv.y * 2.0), 0.0, 1.0);
+  let glb_w = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
+  let weight = mix(glb_w, card_tip * card_tip * 0.65, is_card);
   let wp = world_pos(pos);
   let iuv = clamp((wp.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
   let interact = sample_aux(0, iuv);
@@ -835,8 +838,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let tex = sample_albedo(uv);
   if (tex.w < 0.35) { discard; }
-  let tint = mix(params.base_color.xyz, params.tip_color.xyz, clamp(uv.y * 0.8 + 0.2, 0.0, 1.0));
-  let alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
+  let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
+  let card_tip = clamp(1.0 - fract(uv.y * 2.0), 0.0, 1.0);
+  let tip_t = mix(clamp(uv.y * 0.8 + 0.2, 0.0, 1.0), clamp(card_tip * 0.8 + 0.2, 0.0, 1.0), is_card);
+  let tint = mix(params.base_color.xyz, params.tip_color.xyz, tip_t);
+  let glb_alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
+  let card_alb = color.xyz * mix(vec3f(0.84, 0.88, 0.80), vec3f(1.06, 1.05, 1.02), tip_t) * tex.xyz;
+  let alb = mix(glb_alb, card_alb, is_card);
   let sh = sample_shadow(wpos);
   let wrap = clamp((dot(n, l) + 0.52) / 1.52, 0.0, 1.0);
   let back = pow(max(dot(v, -l), 0.0), 2.0) * params.sss_boost;
@@ -1171,7 +1179,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
     }
     if !bank.foliage_wind.is_none() {
         let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "tip_color", pal.turf_tip)
-        let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "base_color", pal.turf_base)
+        let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "base_color", math.Vec4.new(pal.turf_base.x, pal.turf_base.y, pal.turf_base.z, 1.0f32))
         let _ = fletch.set_shader_3d_vec4(bank.foliage_wind, "interact_origin", math.Vec4.new(-12.0f32, -6.0f32, 24.0f32, 12.0f32))
         let _ = fletch.set_shader_3d_f32(bank.foliage_wind, "sway_amp", 0.085f32)
         let _ = fletch.set_shader_3d_f32(bank.foliage_wind, "sway_speed", 1.85f32)
