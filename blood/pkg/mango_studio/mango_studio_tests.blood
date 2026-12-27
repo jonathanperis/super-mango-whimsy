@@ -184,4 +184,35 @@ test "M4 Campaign stage id parsing and sequential progression" {
     assert n2.0 == 2u32 && n2.1 == 1u32 && n2.2 == "w2_p1"
     let n3 = next_campaign_stage_id(7u32, 5u32)
     assert n3.0 == 1u32 && n3.1 == 1u32 && n3.2 == "w1_p1"
+    let n4 = next_campaign_stage_id(0u32, 0u32)
+    assert n4.0 == 1u32 && n4.1 == 1u32 && n4.2 == "w1_p1"
+}
+
+test "M4 StudioDoc preserves stationary patrols and zero bird velocity" {
+    let raw = "{\"id\":\"custom_hover\",\"name\":\"Hover Test\",\"biome\":\"sunpetal_meadow\",\"screen_count\":2,\"spiders\":[{\"x\":688,\"y\":244,\"vx\":0,\"patrol_x0\":688,\"patrol_x1\":688}],\"birds\":[{\"x\":1180,\"base_y\":96,\"vx\":0,\"patrol_x0\":1180,\"patrol_x1\":1180}],\"faster_birds\":[{\"x\":1400,\"base_y\":64,\"vx\":0,\"patrol_x0\":1500,\"patrol_x1\":1300}]}"
+    let parsed = std.json.Doc.parse(raw)?
+    let doc = StudioDoc.from_doc_node(parsed.root())
+    let rt = std.json.Doc.parse(doc.to_json_string())?
+    if rt.root().get("spiders") is .Some(sp_arr) && sp_arr.at(0u64) is .Some(sp) {
+        assert (match sp.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
+        assert (match sp.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 688.0
+        assert (match sp.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 688.0
+    } else {
+        assert false
+    }
+    if rt.root().get("birds") is .Some(bd_arr) && bd_arr.at(0u64) is .Some(bd) {
+        assert (match bd.get("base_y") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 96.0
+        assert (match bd.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
+        assert (match bd.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1180.0
+        assert (match bd.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1180.0
+    } else {
+        assert false
+    }
+    if rt.root().get("faster_birds") is .Some(fb_arr) && fb_arr.at(0u64) is .Some(fb) {
+        assert (match fb.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
+        assert (match fb.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1500.0
+        assert (match fb.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1300.0
+    } else {
+        assert false
+    }
 }

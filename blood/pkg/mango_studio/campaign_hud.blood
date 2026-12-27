@@ -37,6 +37,9 @@ pub fn parse_campaign_stage_id(sid: str) -> Option<(u32, u32)> {
 
 /// Advances `(world, phase)` sequentially through `1-1 .. 7-5`, wrapping to `1-1`.
 pub fn next_campaign_stage_id(world: u32, phase: u32) -> (u32, u32, str) {
+    if world == 0u32 || phase == 0u32 {
+        return (1u32, 1u32, "w1_p1")
+    }
     let nw = if world >= 1u32 && world <= 7u32 { world } else { 1u32 }
     let np = if phase >= 1u32 && phase <= 5u32 { phase } else { 1u32 }
     if np < 5u32 {
@@ -75,7 +78,11 @@ pub fn draw_campaign_hud(
     fletch.draw_rectangle(0, 0, vw, bar_h, fletch.Rgba.new(12u8, 18u8, 34u8, 212u8))
     fletch.draw_rectangle(0, bar_h - 2, vw, 2, fletch.Rgba.rgb(255u8, 204u8, 64u8))
 
-    let phase_lbl = "${hud.active_world}-${hud.active_phase}  ${hud.stage_name}"
+    let phase_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
+        "Custom  ${hud.stage_name}"
+    } else {
+        "${hud.active_world}-${hud.active_phase}  ${hud.stage_name}"
+    }
     fletch.ui_label(ui, fletch.Rect { x: 10, y: 6, w: 280, h: 28 }, phase_lbl)
 
     let biome_lbl = mango_core.biome_id_to_str(hud.biome)
@@ -140,7 +147,12 @@ pub fn draw_campaign_hud(
         let mh = 186
         let mb = fletch.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
         fletch.ui_begin_modal(mut ui, mb, "Stage Clear!", viewport)
-        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 24 }, "${hud.active_world}-${hud.active_phase} ${hud.stage_name}")
+        let vic_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
+            "Custom ${hud.stage_name}"
+        } else {
+            "${hud.active_world}-${hud.active_phase} ${hud.stage_name}"
+        }
+        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 24 }, vic_lbl)
         fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Coins ${hud.coins}   Wonder ${hud.wonder_coins}/3   ${hud.timer_sec.to_i32()}s")
         if fletch.ui_button(mut ui, 9301u32, fletch.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Replay") {
             hud.victory = false
