@@ -642,7 +642,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const syncCompTextures = () => {
       if (!renderer || !exportsObj) return;
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, MAX_COMP_TEX_DESCS, ctbBlk.p, ctbBlk.bytes);
+        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, MAX_COMP_TEX_DESCS, ctbBlk.p, ctbBlk.bytes) >>> 0;
         if (cnt === 0xFFFFFFFF) {
           const nextCap = ctbBlk.bytes * 2;
           freeBlk(e, ctbBlk);
@@ -734,7 +734,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (!resizing) {
+      try {
+        if (!resizing) {
         inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
         const t0 = performance.now();
         const ok = e.mango_web_step_and_render(
@@ -899,9 +900,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             for (const fn of batch) fn();
           }
         }
+        }
+      } catch (err) {
+        errors.push(`stepFrame: ${err instanceof Error ? err.message : String(err)}`);
+        if (frameWaiters.length > 0) {
+          const batch = frameWaiters;
+          frameWaiters = [];
+          for (const fn of batch) fn();
+        }
+      } finally {
+        if (!disposed) rafId = requestAnimationFrame(stepFrame);
       }
-
-      rafId = requestAnimationFrame(stepFrame);
     };
 
     const cleanup = () => {

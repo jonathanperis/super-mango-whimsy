@@ -354,8 +354,9 @@ async function main() {
       inputMotionOk = hBefore !== hAfter;
     }
 
-    // Check /editor/ route
-    await cdp.send('Page.navigate', { url: `${baseUrl}editor/` });
+    // Check /editor/ route (preserve explicit ?backend= for A/B testing)
+    const editorQuery = BACKEND && BACKEND !== 'auto' ? `?backend=${encodeURIComponent(BACKEND)}` : '';
+    await cdp.send('Page.navigate', { url: `${baseUrl}editor/${editorQuery}` });
     let editorQa = null;
     const tEd = Date.now();
     while (Date.now() - tEd < readyTimeoutMs) {

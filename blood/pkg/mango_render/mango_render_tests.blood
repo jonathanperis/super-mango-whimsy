@@ -182,6 +182,7 @@ test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
             enable_ssao: false,
             enable_mist: false,
             enable_vignette: false,
+            use_unique_post_rts: false,
         }
         let renderer = DioramaRenderer.create(cfg, move stage)
         // Seed non-default maps + GGX ext before rendering procedural fire_flame_gpu, goal_halo_gpu, kit.*, and water_mesh_gpu
@@ -252,7 +253,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
         let renderer = DioramaRenderer.create(RenderPipelineConfig {
             width: 160u32, height: 90u32, msaa_samples: cfg.msaa_samples, shadow_map_size: cfg.shadow_map_size,
             enable_csm: false, enable_hdr_postfx: false, enable_god_rays: false, enable_dof: false,
-            enable_bloom: false, enable_cas: false, enable_ssao: false, enable_mist: false, enable_vignette: false,
+            enable_bloom: false, enable_cas: false, enable_ssao: false, enable_mist: false, enable_vignette: false, use_unique_post_rts: false,
         }, move stage)
         let full = fletch.RectF.new(0.0f32, 0.0f32, 160.0f32, 90.0f32)
         renderer.render_frame_live(mut bank, stage_1_1_spawn_cam_x(), MangoVisualPose { x_px: 64.0, y_px: 220.0, facing_right: false, scale_x: 0.9f32, scale_y: 1.1f32 }, 0.6f32, 1.0f32, full, LiveFrameOptions { clear_bg: true, draw_debug: true }, fw)
