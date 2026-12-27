@@ -692,7 +692,7 @@ priv fn bk_translucent_aurora(
     col_bot: fletch.Rgba, col_top: fletch.Rgba,
     max_alpha: f32,
 ) {
-    let segs: u32 = 64u32
+    let segs: u32 = 128u32
     let pi = 3.14159265f32
     let span = x1 - x0
     let col_mid = bk_lerp_rgba(col_bot, col_top, 0.55f32)
@@ -706,8 +706,8 @@ priv fn bk_translucent_aurora(
         let tapa = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t0 * pi)), 0.70f32)
         let tapb = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t1 * pi)), 0.70f32)
 
-        let fa_raw = 0.5f32 + 0.5f32 * std.f32.sin(xa * 1.20f32 + phase) * std.f32.cos(xa * 2.55f32 - phase * 0.6f32)
-        let fb_raw = 0.5f32 + 0.5f32 * std.f32.sin(xb * 1.20f32 + phase) * std.f32.cos(xb * 2.55f32 - phase * 0.6f32)
+        let fa_raw = 0.5f32 + 0.5f32 * std.f32.sin(xa * 0.85f32 + phase) * std.f32.cos(xa * 1.75f32 - phase * 0.6f32)
+        let fb_raw = 0.5f32 + 0.5f32 * std.f32.sin(xb * 0.85f32 + phase) * std.f32.cos(xb * 1.75f32 - phase * 0.6f32)
         let folda = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fa_raw), 1.5f32)
         let foldb = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fb_raw), 1.5f32)
 
@@ -875,7 +875,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 }
             }
             // Billowing snowy-white primary waterfall plunge foam visible inside bottom of frame
-            let foam_b = fletch.Rgba.rgb(218u8, 246u8, 255u8)
+            let foam_b = fletch.Rgba.rgb(238u8, 252u8, 255u8)
             let foam_t = fletch.Rgba.rgb(255u8, 255u8, 255u8)
             for gi in 0..gap_xs.len() {
                 let gcx = mango_core.wx((gap_xs[gi] + gap_w * 0.5f32).to_f64()).to_f32()
@@ -949,7 +949,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 lx = lx + 2.6f32
                 li = li + 1i32
             }
-            let foam_b = fletch.Rgba.rgb(186u8, 242u8, 236u8)
+            let foam_b = fletch.Rgba.rgb(220u8, 252u8, 248u8)
             let foam_t = fletch.Rgba.rgb(252u8, 255u8, 254u8)
             for gi in 0..gap_xs.len() {
                 let gcx = mango_core.wx((gap_xs[gi] + gap_w * 0.5f32).to_f64()).to_f32()
@@ -976,9 +976,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 px = px + 10.4f32
                 pi = pi + 1i32
             }
-            // Prominent faceted lavender crystal clusters on open floor spans & flanking platforms
-            let cry_b = fletch.Rgba.rgb(138u8, 48u8, 228u8)
-            let cry_t = fletch.Rgba.rgb(232u8, 168u8, 255u8)
+            // Prominent faceted volcanic amber-ruby crystal clusters on open floor spans & flanking platforms
+            let cry_b = fletch.Rgba.rgb(196u8, 52u8, 22u8)
+            let cry_t = fletch.Rgba.rgb(255u8, 184u8, 76u8)
             for ci in 0..12i32 {
                 let cx = 2.0f32 + ci.to_f32() * (world_w3d / 12.0f32)
                 let in_gap = for gi in 0..gap_xs.len() {
@@ -987,7 +987,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if cx >= gx0 - 0.5f32 && cx <= gx1 + 0.5f32 { break true }
                 } else { false }
                 if !in_gap {
-                    bk_crystal_cluster(mut op, mut em_cool, math.Vec3.new(cx, floor_top, -0.52f32), 1.25f32 + bk_hash(303i32, ci, 11i32) * 0.50f32, cry_b, cry_t)
+                    bk_crystal_cluster(mut op, mut em_warm, math.Vec3.new(cx, floor_top, -0.52f32), 1.25f32 + bk_hash(303i32, ci, 11i32) * 0.50f32, cry_b, cry_t)
                 }
             }
             for pi_c in 0..stage.platforms.len() {
@@ -995,7 +995,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 if !pl.is_pillar && pl.tile_width >= 2u32 && pi_c % 2u64 == 0u64 {
                     let p_x = mango_core.wx((pl.x_px + 22.0f32).to_f64()).to_f32()
                     let p_y = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
-                    bk_crystal_cluster(mut op, mut em_cool, math.Vec3.new(p_x, p_y, -0.56f32), 1.25f32, cry_b, cry_t)
+                    bk_crystal_cluster(mut op, mut em_warm, math.Vec3.new(p_x, p_y, -0.56f32), 1.25f32, cry_b, cry_t)
                 }
             }
             // Cast-iron brazier cauldrons under every floor fire_flame
@@ -1079,8 +1079,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let wall_c = fletch.Rgba.rgb(18u8, 22u8, 42u8)
             let pier_c = fletch.Rgba.rgb(42u8, 48u8, 72u8)
             let iron_c = fletch.Rgba.rgb(34u8, 38u8, 52u8)
-            let win_b = fletch.Rgba.rgb(92u8, 128u8, 224u8)
-            let win_t = fletch.Rgba.rgb(214u8, 234u8, 255u8)
+            let win_b = fletch.Rgba.rgb(36u8, 42u8, 112u8)
+            let win_t = fletch.Rgba.rgb(104u8, 118u8, 214u8)
             let banner_red = fletch.Rgba.rgb(186u8, 28u8, 42u8)
             let gold = fletch.Rgba.rgb(242u8, 194u8, 72u8)
             let torch_b = fletch.Rgba.rgb(245u8, 56u8, 8u8)
@@ -1136,13 +1136,19 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         .FrostbiteGlacier => {
             let ic_b = fletch.Rgba.rgb(24u8, 178u8, 248u8)
             let ic_t = fletch.Rgba.rgb(220u8, 252u8, 255u8)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 2.35f32, -16.8f32, 0.52f32, 0.4f32, fletch.Rgba.rgb(58u8, 255u8, 198u8), fletch.Rgba.rgb(92u8, 174u8, 255u8), 140.0f32)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.45f32, 2.10f32, -18.2f32, 0.44f32, 2.1f32, fletch.Rgba.rgb(86u8, 232u8, 255u8), fletch.Rgba.rgb(138u8, 152u8, 255u8), 108.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 2.35f32, -16.8f32, 0.52f32, 0.4f32, fletch.Rgba.rgb(58u8, 255u8, 198u8), fletch.Rgba.rgb(92u8, 174u8, 255u8), 195.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.45f32, 2.10f32, -18.2f32, 0.44f32, 2.1f32, fletch.Rgba.rgb(86u8, 232u8, 255u8), fletch.Rgba.rgb(138u8, 152u8, 255u8), 155.0f32)
             bk_sky_stars(mut em_warm, mut em_cool, world_w3d, 36i32, 619i32)
             let px: f32 = 1.6f32
             let pi: i32 = 0i32
             while px <= world_w3d + 3.0f32 {
-                bk_snow_pine(mut op, math.Vec3.new(px, -0.55f32, -4.6f32 - bk_hash(606i32, pi, 3i32) * 2.4f32), 0.92f32 + bk_hash(606i32, pi, 7i32) * 0.42f32)
+                let pine_hits_axe = for ai_p in 0..stage.axe_traps.len() {
+                    let ax_x = mango_core.wx(stage.axe_traps[ai_p].pillar_x_px.to_f64()).to_f32()
+                    if std.f32.abs(px - ax_x) < 1.85f32 { break true }
+                } else { false }
+                if !pine_hits_axe {
+                    bk_snow_pine(mut op, math.Vec3.new(px, -0.55f32, -4.6f32 - bk_hash(606i32, pi, 3i32) * 2.4f32), 0.92f32 + bk_hash(606i32, pi, 7i32) * 0.42f32)
+                }
                 px = px + 4.8f32
                 pi = pi + 1i32
             }
@@ -1252,7 +1258,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 let lamp_h = if on_plat { 1.95f32 } else { 2.55f32 }
                 if !hits_arch && !hits_medal && lx_use >= 1.0f32 && lx_use <= world_w3d - 1.0f32 && (on_plat || !in_gap) {
                     bk_taper_cyl(mut op, math.Vec3.new(lx_use, base_y - 0.08f32, -0.95f32), 0.075f32, 0.052f32, lamp_h, 8u32, gold, gold_hi)
-                    bk_sphere(mut em_warm, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.88f32), 0.24f32, 0.24f32, 0.20f32, 7u32, 12u32, gold, gold_hi)
+                    bk_sphere(mut op, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.88f32), 0.24f32, 0.24f32, 0.20f32, 7u32, 12u32, fletch.Rgba.rgb(218u8, 128u8, 22u8), fletch.Rgba.rgb(248u8, 178u8, 52u8))
                     bk_star5(mut em_warm, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.68f32), 0.34f32, 0.15f32, 0.06f32, gold_hi)
                     extra_lights.push(mango_core.LocalLightInput {
                         id: "whimsy_lamp_${li}", x: (lx_use + 0.18f32).to_f64(), y: (base_y + lamp_h - 0.08f32).to_f64(), z: 0.2,
