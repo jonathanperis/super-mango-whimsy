@@ -271,10 +271,18 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const chrome = new StudioChrome(root, store, actions);
-  // Rewrite /about/ anchor inside /blood/editor/ so it resolves cleanly to ../../about/.
-  root.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
-    a.setAttribute('href', '../../about/');
-  });
+  // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) inside /blood/editor/ -> ../../about/.
+  const rewriteAboutLinks = () => {
+    document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
+      a.setAttribute('href', '../../about/');
+    });
+  };
+  rewriteAboutLinks();
+  const aboutObserver =
+    typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => rewriteAboutLinks())
+      : null;
+  aboutObserver?.observe(document.body, { childList: true, subtree: true });
 
   const slots = chrome.getSlots();
   canvas2d = new BlueprintCanvas(slots.canvas2dHost, store, {
@@ -334,6 +342,7 @@ export async function bootBloodStudio(): Promise<void> {
     () => {
       window.cancelAnimationFrame(statsRaf);
       if (syncTimer !== null) window.clearTimeout(syncTimer);
+      aboutObserver?.disconnect();
       unsubStore();
       canvas2d?.dispose();
       chrome.dispose();
@@ -346,6 +355,25 @@ export async function bootBloodStudio(): Promise<void> {
     basePath: '../../',
     canvas: gameCanvas,
     disableWasmUiOverlay: true,
+    onError: (title, message) => {
+      badge.textContent = 'Blood Wasm32 · Error';
+      gameCanvas.style.display = 'none';
+      const existing = slots.viewport3dHost.querySelector('[data-blood-studio-error]');
+      existing?.remove();
+      const card = document.createElement('div');
+      card.setAttribute('role', 'alert');
+      card.setAttribute('data-blood-studio-error', 'true');
+      card.style.cssText =
+        'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0d131f;color:#f1f5f9;font-family:Fredoka,system-ui,sans-serif;z-index:8;';
+      const t = document.createElement('div');
+      t.style.cssText = 'font-size:18px;font-weight:700;margin-bottom:8px;color:#fb7185;';
+      t.textContent = title;
+      const m = document.createElement('div');
+      m.style.cssText = 'font-size:13px;max-width:420px;opacity:0.88;line-height:1.45;';
+      m.textContent = message;
+      card.append(t, m);
+      slots.viewport3dHost.appendChild(card);
+    },
     onReady: (ctrl) => {
       controller = ctrl;
       badge.textContent = `Blood Wasm32 · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`;

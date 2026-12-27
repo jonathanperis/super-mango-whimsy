@@ -7,9 +7,21 @@ import {
   type ModelAssetDef,
   type TextureAssetDef,
 } from './assets';
-import { BloodWebAudio } from './audio';
+import { BloodWebAudio, type AudioVolumeChannel } from './audio';
+import {
+  DEFAULT_CONTROL_BINDINGS,
+  cloneControlBindings,
+  loadControlBindings,
+  normalizeControlBindings,
+  saveControlBindings,
+  type ControlBindings,
+  type InputAction,
+} from '../core/inputBindings';
+import { loadJsonStorage, saveJsonStorage } from '../core/storage';
+import { decodeLevelShareCode, importLevelFromJson } from '../level/codec';
+import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageRecord } from '../level/types';
 import { CAMPAIGN_WORLDS, findCampaignStage } from '../level/worlds';
-import { HudUI, type CampaignWorldTabInfo, type DrawerTabId } from '../ui/hud';
+import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
 import {
   WEB_INPUT_PACKET_EX_BYTES,
   allocM15Scratch,
@@ -234,7 +246,59 @@ export interface BootOptions {
   basePath?: string;
   canvas?: HTMLCanvasElement;
   disableWasmUiOverlay?: boolean;
+  onError?: (title: string, message: string) => void;
   onReady?: (controller: BloodWebController) => void;
+}
+
+const SETTINGS_KEY = 'smw_settings_v2';
+const VOLUMES_KEY = 'smw_audio_volumes_v1';
+const WORLD1_RECORDS_KEY = 'smw_world1_records_v1';
+const CUSTOM_RECORDS_KEY = 'smw_custom_records_v1';
+const DEFAULT_VOLUMES: Record<AudioVolumeChannel, number> = {
+  master: 0.72,
+  music: 1.0,
+  sfx: 1.0,
+  ambience: 1.0,
+};
+const RANK_ORDER: Record<'S' | 'A' | 'B' | 'C', number> = { C: 1, B: 2, A: 3, S: 4 };
+const CANONICAL_ACTION_KEYS: Record<InputAction, string> = {
+  left: 'ArrowLeft',
+  right: 'ArrowRight',
+  up: 'ArrowUp',
+  down: 'ArrowDown',
+  jump: 'Space',
+  run: 'ShiftLeft',
+};
+const VALID_LIGHTING_PRESETS = new Set<string>([
+  'sunny',
+  'misty_dawn',
+  'golden_hour',
+  'twilight_dusk',
+  'alpenglow_sunset',
+]);
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function loadRecordTable(key: string): Record<string, StageRecord> {
+  const out: Record<string, StageRecord> = {};
+  const raw = loadJsonStorage<unknown>(key, null);
+  if (!isPlainRecord(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && isPlainRecord(v)) {
+      out[k] = v as StageRecord;
+    }
+  }
+  return out;
+}
+
+function computeClearRank(allCoins: boolean, noDamage: boolean, underPar: boolean, wonderCoins: number, wonderTotal: number, hasSeed: boolean): 'S' | 'A' | 'B' | 'C' {
+  const stars = (allCoins ? 1 : 0) + (noDamage ? 1 : 0) + (underPar ? 1 : 0);
+  if (stars === 3 && (wonderTotal === 0 || wonderCoins >= wonderTotal) && hasSeed) return 'S';
+  if (stars >= 2) return 'A';
+  if (stars >= 1) return 'B';
+  return 'C';
 }
 
 const LIGHTING_PRESET_INDEX: Record<string, number> = {
@@ -276,7 +340,10 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   inPlaytest: false,
 };
 
-function buildCampaignWorldTabs(activeStageId: string): CampaignWorldTabInfo[] {
+function buildCampaignWorldTabs(
+  activeStageId: string,
+  records: Record<string, StageRecord> = {},
+): CampaignWorldTabInfo[] {
   return CAMPAIGN_WORLDS.map((w) => ({
     worldNumber: w.number,
     biome: w.biome,
@@ -295,7 +362,7 @@ function buildCampaignWorldTabs(activeStageId: string): CampaignWorldTabInfo[] {
       defaultLighting: p.defaultLighting,
       wonderCoinsTotal: (p.wonder_coins || []).length,
       hasWonderSeedGoal: Boolean(p.wonder_seed),
-      record: null,
+      record: records[p.id] ?? null,
       active: p.id === activeStageId || p.phaseCode === activeStageId,
     })),
   }));
@@ -413,7 +480,8 @@ function hideLoadingScreen(): void {
   window.setTimeout(() => el.remove(), 350);
 }
 
-function showFallback(title: string, message: string): void {
+function showFallback(title: string, message: string, onError?: (t: string, m: string) => void): void {
+  onError?.(title, message);
   const el = document.getElementById('webgl-fallback');
   if (el) {
     el.classList.remove('hidden');
@@ -484,7 +552,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
   const canvas = opts.canvas ?? (document.getElementById('game-canvas') as HTMLCanvasElement | null);
   if (!canvas) {
-    showFallback('Canvas Missing', 'Game canvas element could not be initialized.');
+    showFallback('Canvas Missing', 'Game canvas element could not be initialized.', opts.onError);
     return;
   }
 
@@ -759,13 +827,34 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     // Apply URL stage/level overrides before first frame (lazy-loading that biome first if non-W1).
+    let activeCustomLevel: LevelData | null = null;
     if (requestedLevel) {
       await ensureExtraModels();
       await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
-      withTempBytes(e, encoder.encode(requestedLevel), (p, n) => {
-        const ok = e.mango_web_import_level(handle, p, n);
-        if (!ok) errors.push('URL ?level= import failed');
-      });
+      let decodedLevel: LevelData | null = null;
+      try {
+        decodedLevel = await decodeLevelShareCode(requestedLevel);
+      } catch {
+        // Not a share code; try raw JSON below.
+      }
+      if (!decodedLevel) {
+        try {
+          decodedLevel = importLevelFromJson(requestedLevel);
+        } catch {
+          // Fall through to raw import attempt error reporting.
+        }
+      }
+      const importPayload = decodedLevel ? JSON.stringify(decodedLevel) : requestedLevel;
+      const ok = withTempBytes(e, encoder.encode(importPayload), (p, n) => e.mango_web_import_level(handle, p, n));
+      if (!ok) {
+        errors.push('URL ?level= import failed');
+      } else if (decodedLevel) {
+        activeCustomLevel = decodedLevel;
+        qa.stageId = decodedLevel.id || 'custom_stage';
+      } else {
+        activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
+        qa.stageId = 'custom_stage';
+      }
     } else if (requestedStage && requestedStage !== 'w1_p1') {
       const targetBiome = biomeFromStageId(requestedStage);
       if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
@@ -790,6 +879,37 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const inputCtrl = attachWebInputListeners(canvas);
     const hudRoot = !opts.startInStudio && disableOverlay ? document.getElementById('hud-root') : null;
+    const savedSettings = shotParam
+      ? ({} as Partial<GameSettings> & { touchMode?: TouchMode })
+      : loadJsonStorage<Partial<GameSettings> & { touchMode?: TouchMode }>(SETTINGS_KEY, {});
+    const currentSettings: Partial<GameSettings> & { touchMode?: TouchMode } = {
+      timer: false,
+      reducedShake: false,
+      touchMode: 'auto',
+      ...savedSettings,
+    };
+    const rawVolumes = shotParam
+      ? DEFAULT_VOLUMES
+      : loadJsonStorage<Partial<Record<AudioVolumeChannel, number>>>(VOLUMES_KEY, {});
+    const currentVolumes: Record<AudioVolumeChannel, number> = {
+      master: typeof rawVolumes.master === 'number' && Number.isFinite(rawVolumes.master) ? Math.max(0, Math.min(1, rawVolumes.master)) : DEFAULT_VOLUMES.master,
+      music: typeof rawVolumes.music === 'number' && Number.isFinite(rawVolumes.music) ? Math.max(0, Math.min(1, rawVolumes.music)) : DEFAULT_VOLUMES.music,
+      sfx: typeof rawVolumes.sfx === 'number' && Number.isFinite(rawVolumes.sfx) ? Math.max(0, Math.min(1, rawVolumes.sfx)) : DEFAULT_VOLUMES.sfx,
+      ambience: typeof rawVolumes.ambience === 'number' && Number.isFinite(rawVolumes.ambience) ? Math.max(0, Math.min(1, rawVolumes.ambience)) : DEFAULT_VOLUMES.ambience,
+    };
+    for (const ch of ['master', 'music', 'sfx', 'ambience'] as const) {
+      audio.setChannelVolume(ch, currentVolumes[ch]);
+    }
+    let userLightingSelection: LightingSelection =
+      savedSettings.lightingOverride && savedSettings.lightingPreset && VALID_LIGHTING_PRESETS.has(savedSettings.lightingPreset)
+        ? savedSettings.lightingPreset
+        : 'auto';
+    let controlBindings: ControlBindings = shotParam
+      ? cloneControlBindings(DEFAULT_CONTROL_BINDINGS)
+      : loadControlBindings();
+    const world1Records: Record<string, StageRecord> = shotParam ? {} : loadRecordTable(WORLD1_RECORDS_KEY);
+    const customRecords: Record<string, StageRecord> = shotParam ? {} : loadRecordTable(CUSTOM_RECORDS_KEY);
+
     let hudUi: HudUI | null = null;
     let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
     let prevHudPaused = false;
@@ -798,7 +918,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevHudWorld = 1;
     let prevHudPhase = 1;
     let touchFallbackEl: HTMLElement | null = null;
-    const prevTouchKeys = new Set<string>();
+    const prevTouchActions = new Set<InputAction>();
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
@@ -840,28 +960,72 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return latestHud;
     };
 
+    const setLightingByName = (preset: string) => {
+      const stageDefault = activeCustomLevel?.defaultLighting || getWorldAndPhaseForStage(qa.stageId).defaultLighting;
+      const target = preset === 'auto' ? stageDefault : preset;
+      const idx = LIGHTING_PRESET_INDEX[target] ?? 0;
+      e.mango_web_set_lighting_mood(handle, idx);
+    };
+
+    const applyEffectiveLighting = () => {
+      setLightingByName(userLightingSelection);
+    };
+
     const syncHudStageMeta = (stageId: string) => {
       if (!hudUi) return;
+      if (activeCustomLevel) {
+        hudUi.setCampaignWorlds(buildCampaignWorldTabs('', world1Records), 1);
+        hudUi.setCustomStageMode(true, './editor/', { canEditInStudio: true });
+        hudUi.setPhaseMeta({
+          phaseCode: activeCustomLevel.phaseCode || 'CUST',
+          name: activeCustomLevel.name || 'Custom Stage',
+          difficulty: (activeCustomLevel.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
+          worldName: 'Custom Stage',
+        });
+        hudUi.updatePersonalBest(customRecords[activeCustomLevel.id] ?? null, activeCustomLevel.par_time || 40);
+        return;
+      }
+      hudUi.setCustomStageMode(false);
       const meta = getWorldAndPhaseForStage(stageId);
-      hudUi.setCampaignWorlds(buildCampaignWorldTabs(stageId), meta.worldNum);
+      hudUi.setCampaignWorlds(buildCampaignWorldTabs(stageId, world1Records), meta.worldNum);
       hudUi.setPhaseMeta({
         phaseCode: meta.phaseCode,
         name: meta.name,
         difficulty: meta.difficulty,
         worldName: meta.worldName,
       });
+      hudUi.updatePersonalBest(world1Records[stageId] ?? null, meta.parTime);
     };
 
-    const setLightingByName = (preset: string) => {
-      const target = preset === 'auto' ? getWorldAndPhaseForStage(qa.stageId).defaultLighting : preset;
-      const idx = LIGHTING_PRESET_INDEX[target] ?? 0;
-      e.mango_web_set_lighting_mood(handle, idx);
+    const restartCurrentStage = () => {
+      e.mango_web_restart_stage(handle);
+      applyEffectiveLighting();
+      hudUi?.updateTimer(0);
+      hudUi?.hideModal();
+      hudUi?.closeDrawer();
+      prevHudPaused = false;
+      prevHudVictory = false;
+      prevHudGameOver = false;
+      audio.setPaused(false);
     };
+
+    if (!opts.startInStudio && (requestedLevel || requestedStage || userLightingSelection !== 'auto')) {
+      applyEffectiveLighting();
+    }
 
     if (hudRoot) {
       hudUi = new HudUI(hudRoot, {
         suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel),
         isShotMode: Boolean(shotParam),
+        initialBindings: controlBindings,
+        onBindingsChange: (next) => {
+          controlBindings = normalizeControlBindings(next);
+          if (!shotParam) saveControlBindings(controlBindings);
+        },
+        onResetBindings: () => {
+          controlBindings = cloneControlBindings(DEFAULT_CONTROL_BINDINGS);
+          if (!shotParam) saveControlBindings(controlBindings);
+        },
         onUiClick: () => audio.unlock(qa.biome),
         onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
           const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
@@ -871,19 +1035,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           prevHudPaused = nextPaused;
           audio.setPaused(nextPaused);
         },
-        onRestart: () => {
-          e.mango_web_restart_stage(handle);
-          hudUi?.hideModal();
-          hudUi?.closeDrawer();
-          prevHudPaused = false;
-          prevHudVictory = false;
-          prevHudGameOver = false;
-          audio.setPaused(false);
-        },
+        onRestart: restartCurrentStage,
         onSelectStage: (stageId: string) => {
           void qa.selectStage(stageId).then((ok) => {
             if (ok) {
-              syncHudStageMeta(qa.stageId);
               hudUi?.hideModal();
               hudUi?.closeDrawer();
               prevHudPaused = false;
@@ -893,11 +1048,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           });
         },
         onNextStage: () => {
+          if (activeCustomLevel) {
+            restartCurrentStage();
+            return;
+          }
           const cur = getWorldAndPhaseForStage(qa.stageId);
-          const nextKey = cur.nextPhaseCode ?? '1-1';
-          void qa.selectStage(nextKey).then((ok) => {
+          if (!cur.nextPhaseCode) {
+            restartCurrentStage();
+            return;
+          }
+          void qa.selectStage(cur.nextPhaseCode).then((ok) => {
             if (ok) {
-              syncHudStageMeta(qa.stageId);
               hudUi?.hideModal();
               hudUi?.closeDrawer();
               prevHudPaused = false;
@@ -911,17 +1072,37 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         },
         onSettingsChange: (key, value) => {
           if (key === 'lightingPreset') {
-            setLightingByName(String(value));
+            const sel = String(value) as LightingSelection;
+            userLightingSelection = sel === 'auto' || VALID_LIGHTING_PRESETS.has(sel) ? sel : 'auto';
+            currentSettings.lightingOverride = userLightingSelection !== 'auto';
+            if (userLightingSelection !== 'auto') {
+              currentSettings.lightingPreset = userLightingSelection as LightingPreset;
+            }
+            applyEffectiveLighting();
+          } else {
+            (currentSettings as Record<string, unknown>)[key] = value;
+            if (key === 'timer') hudUi?.setTimerVisible(Boolean(value));
           }
+          if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
+        },
+        onTouchModeChange: (mode: TouchMode) => {
+          currentSettings.touchMode = mode;
+          hudUi?.setTouchMode(mode);
+          if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
         },
         onVolumeChange: (channel, value) => {
-          if (channel === 'master') audio.setMasterVolume(value);
+          const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : channel === 'master' ? 0.72 : 1.0;
+          currentVolumes[channel] = v;
+          audio.setChannelVolume(channel, v);
+          if (!shotParam) saveJsonStorage(VOLUMES_KEY, currentVolumes);
         },
         getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
       });
       hudRoot.querySelectorAll<HTMLAnchorElement>('a[href="./about/"]').forEach((a) => {
         a.setAttribute('href', '../about/');
       });
+      hudUi.setTimerVisible(Boolean(currentSettings.timer));
+      hudUi.syncSettingsUi(currentSettings, currentVolumes);
       syncHudStageMeta(qa.stageId);
     } else if (!opts.startInStudio) {
       touchFallbackEl = installTouchControls(inputCtrl.state, true);
@@ -1049,10 +1230,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (bi > 0) await ensureBiomeTextures(bi);
       const ok = withTempBytes(e, encoder.encode(norm), (p, n) => e.mango_web_select_stage(handle, p, n));
       if (ok) {
+        activeCustomLevel = null;
         qa.stageId = norm;
         qa.biome = bi;
+        applyEffectiveLighting();
         void audio.setBiome(bi);
         syncHudStageMeta(norm);
+        hudUi?.updateTimer(0);
       }
       return ok !== 0;
     };
@@ -1084,31 +1268,54 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       try {
         if (!resizing) {
         if (hudUi) {
-          const ti = hudUi.getTouchInput();
-          const wantKeys: Array<[boolean, string]> = [
-            [ti.left, 'ArrowLeft'],
-            [ti.right, 'ArrowRight'],
-            [ti.up, 'ArrowUp'],
-            [ti.down, 'ArrowDown'],
-            [ti.jump, 'Space'],
-            [ti.run, 'ShiftLeft'],
-          ];
-          const activeNow = new Set<string>();
-          for (const [on, code] of wantKeys) {
-            if (on) {
-              activeNow.add(code);
-              if (!prevTouchKeys.has(code) && !inputCtrl.state.keys.has(code)) {
-                inputCtrl.state.pressed.add(code);
-              }
-              inputCtrl.state.keys.add(code);
-            } else if (prevTouchKeys.has(code)) {
-              inputCtrl.state.keys.delete(code);
-            }
+          const physKeys = inputCtrl.state.keys;
+          const physPressed = inputCtrl.state.pressed;
+          const effKeys = new Set<string>();
+          const effPressed = new Set<string>();
+          const boundCodes = new Set<string>();
+          for (const code of Object.values(controlBindings.keys)) boundCodes.add(code);
+          // Pass through non-rebound physical keys (e.g. Escape, arrow keys unless bound elsewhere).
+          for (const k of physKeys) {
+            if (!boundCodes.has(k)) effKeys.add(k);
           }
-          prevTouchKeys.clear();
-          for (const k of activeNow) prevTouchKeys.add(k);
+          for (const k of physPressed) {
+            if (!boundCodes.has(k)) effPressed.add(k);
+          }
+          const ti = hudUi.getTouchInput();
+          const touchActive: Record<InputAction, boolean> = {
+            left: ti.left,
+            right: ti.right,
+            up: ti.up,
+            down: ti.down,
+            jump: ti.jump,
+            run: ti.run,
+          };
+          const nextTouchActions = new Set<InputAction>();
+          for (const action of ['left', 'right', 'up', 'down', 'jump', 'run'] as const) {
+            const boundCode = controlBindings.keys[action];
+            const canonCode = CANONICAL_ACTION_KEYS[action];
+            const tOn = touchActive[action];
+            if (tOn) nextTouchActions.add(action);
+            const kDown = physKeys.has(boundCode);
+            const kPressed = physPressed.has(boundCode);
+            const tPressed = tOn && !prevTouchActions.has(action);
+            if (kDown || tOn) effKeys.add(canonCode);
+            if (kPressed || tPressed) effPressed.add(canonCode);
+          }
+          prevTouchActions.clear();
+          for (const a of nextTouchActions) prevTouchActions.add(a);
+          inputCtrl.state.keys = effKeys;
+          inputCtrl.state.pressed = effPressed;
+          try {
+            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
+          } finally {
+            physPressed.clear();
+            inputCtrl.state.keys = physKeys;
+            inputCtrl.state.pressed = physPressed;
+          }
+        } else {
+          inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
         }
-        inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
         const t0 = performance.now();
         const ok = e.mango_web_step_and_render(
           handle,
@@ -1210,7 +1417,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.texturesLoaded = st[9];
           qa.skinnedLoaded = st[15];
           qa.wasmMemoryBytes = e.memory.buffer.byteLength;
-          if (st[6] > 0 && st[7] > 0) qa.stageId = `w${st[6]}_p${st[7]}`;
+          if (!activeCustomLevel && st[6] > 0 && st[7] > 0) qa.stageId = `w${st[6]}_p${st[7]}`;
 
           if (sfxMask) audio.playSfxMask(sfxMask);
           audio.setPaused(qa.paused);
@@ -1254,7 +1461,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           const hSnap = readHudSnapshot();
           if (hudUi) {
-            if (hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
+            if (!activeCustomLevel && hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
               prevHudWorld = hSnap.activeWorld;
               prevHudPhase = hSnap.activePhase;
               syncHudStageMeta(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
@@ -1279,30 +1486,62 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               hSnap.greenStars > 0,
               hSnap.wonderActive,
             );
-            if (hSnap.timerSec > 0.05) hudUi.updateTimer(hSnap.timerSec);
+            hudUi.updateTimer(hSnap.timerSec);
             if (hSnap.paused !== prevHudPaused) {
               prevHudPaused = hSnap.paused;
               if (hSnap.paused) hudUi.openDrawer('pause');
               else hudUi.closeDrawer();
             }
             if (hSnap.victory && !prevHudVictory) {
-              const meta = getWorldAndPhaseForStage(qa.stageId);
+              const allCoins = hSnap.totalCoins > 0 && hSnap.coins >= hSnap.totalCoins;
+              const noDamage = hSnap.noDamage;
+              const underPar = hSnap.timerSec <= hSnap.parTimeSec;
+              const isCustom = Boolean(activeCustomLevel);
+              const meta = isCustom ? null : getWorldAndPhaseForStage(qa.stageId);
+              const recKey = isCustom ? activeCustomLevel!.id : qa.stageId;
+              const recTable = isCustom ? customRecords : world1Records;
+              const prevRec = recTable[recKey];
+              const prevBestTimeSec = typeof prevRec?.bestTime === 'number' && Number.isFinite(prevRec.bestTime) ? prevRec.bestTime : undefined;
+              const isNewPb = prevBestTimeSec === undefined || hSnap.timerSec < prevBestTimeSec;
+              const wonderTotal = Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins);
+              const hasSeed = isCustom ? Boolean(activeCustomLevel?.wonder_seed) : Boolean(meta?.hasWonderSeed);
+              const rank = computeClearRank(allCoins, noDamage, underPar, hSnap.wonderCoins, wonderTotal, hasSeed);
+              if (!shotParam) {
+                const bestRank = prevRec?.bestRank && RANK_ORDER[prevRec.bestRank] > RANK_ORDER[rank] ? prevRec.bestRank : rank;
+                recTable[recKey] = {
+                  cleared: true,
+                  bestTime: isNewPb ? hSnap.timerSec : prevBestTimeSec,
+                  bestScore: Math.max(prevRec?.bestScore ?? 0, hSnap.score),
+                  allCoins: Boolean(prevRec?.allCoins || allCoins),
+                  noDamage: Boolean(prevRec?.noDamage || noDamage),
+                  underPar: Boolean(prevRec?.underPar || underPar),
+                  bestRank,
+                  wonderCoins: Math.max(prevRec?.wonderCoins ?? 0, hSnap.wonderCoins),
+                  hasWonderSeed: Boolean(prevRec?.hasWonderSeed || hasSeed),
+                };
+                saveJsonStorage(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recTable);
+                syncHudStageMeta(qa.stageId);
+              }
               hudUi.showStageClear({
                 score: hSnap.score,
                 coinsCollected: hSnap.coins,
                 totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
                 timeSec: hSnap.timerSec,
+                bestTimeSec: isNewPb ? hSnap.timerSec : prevBestTimeSec,
+                prevBestTimeSec,
+                isNewPb,
+                isCustomStage: isCustom,
                 wonderCoinsCollected: hSnap.wonderCoins,
-                wonderCoinsTotal: Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins),
-                hasWonderSeed: meta.hasWonderSeed,
-                phaseCode: meta.phaseCode,
-                phaseName: meta.name,
-                nextPhaseCode: meta.nextPhaseCode,
-                nextPhaseName: meta.nextPhaseName,
+                wonderCoinsTotal: wonderTotal,
+                hasWonderSeed: hasSeed,
+                phaseCode: isCustom ? activeCustomLevel?.phaseCode || 'CUST' : meta?.phaseCode,
+                phaseName: isCustom ? activeCustomLevel?.name || 'Custom Stage' : meta?.name,
+                nextPhaseCode: isCustom ? null : meta?.nextPhaseCode ?? null,
+                nextPhaseName: isCustom ? null : meta?.nextPhaseName ?? null,
                 mastery: {
-                  allCoins: hSnap.totalCoins > 0 && hSnap.coins >= hSnap.totalCoins,
-                  noDamage: hSnap.noDamage,
-                  underPar: hSnap.timerSec <= hSnap.parTimeSec,
+                  allCoins,
+                  noDamage,
+                  underPar,
                   parTime: hSnap.parTimeSec,
                 },
               });
@@ -1401,6 +1640,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const msg = err instanceof Error ? err.message : String(err);
     errors.push(msg);
     setLoadingProgress(100, 'Unable to start');
-    showFallback('Graphics Engine Unavailable', `Super Mango Whimsy could not initialize WebGPU or WebGL2: ${msg}`);
+    showFallback('Graphics Engine Unavailable', `Super Mango Whimsy could not initialize WebGPU or WebGL2: ${msg}`, opts.onError);
   }
 }
