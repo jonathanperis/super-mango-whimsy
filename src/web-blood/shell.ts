@@ -1376,9 +1376,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 left: lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || (!boundPadButtons.has(14) && isPadButtonDown(gp, 14)),
                 right: lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || (!boundPadButtons.has(15) && isPadButtonDown(gp, 15)),
                 up: ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || (!boundPadButtons.has(12) && isPadButtonDown(gp, 12)),
-                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || (!boundPadButtons.has(13) && isPadButtonDown(gp, 13)) || (!boundPadButtons.has(1) && isPadButtonDown(gp, 1)),
-                jump: isPadButtonDown(gp, controlBindings.buttons.jump),
-                run: isPadButtonDown(gp, controlBindings.buttons.run) || (!boundPadButtons.has(2) && isPadButtonDown(gp, 2)) || (!boundPadButtons.has(7) && (((gp.buttons[7]?.value ?? 0) > 0.35) || isPadButtonDown(gp, 7))),
+                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || (!boundPadButtons.has(13) && isPadButtonDown(gp, 13)),
+                jump:
+                  isPadButtonDown(gp, controlBindings.buttons.jump) ||
+                  (controlBindings.buttons.jump === DEFAULT_CONTROL_BINDINGS.buttons.jump &&
+                    !boundPadButtons.has(1) &&
+                    isPadButtonDown(gp, 1)),
+                run:
+                  isPadButtonDown(gp, controlBindings.buttons.run) ||
+                  (controlBindings.buttons.run === DEFAULT_CONTROL_BINDINGS.buttons.run &&
+                    ((!boundPadButtons.has(2) && isPadButtonDown(gp, 2)) ||
+                      (!boundPadButtons.has(3) && isPadButtonDown(gp, 3)) ||
+                      (!boundPadButtons.has(7) &&
+                        ((gp.buttons[7]?.value ?? 0) > 0.35 || isPadButtonDown(gp, 7))))),
               }
             : { left: false, right: false, up: false, down: false, jump: false, run: false };
           const padPauseNow = gp ? isPadButtonDown(gp, 9) : false;
@@ -1396,12 +1406,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const boundCode = controlBindings.keys[action];
             const canonCode = CANONICAL_ACTION_KEYS[action];
             const fallbacks = FIXED_FALLBACK_KEYS[action];
+            const extraKeys =
+              action === 'jump' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.jump
+                ? ['KeyZ', 'KeyK']
+                : action === 'run' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.run
+                  ? ['KeyX', 'KeyJ']
+                  : [];
             const tOn = touchActive[action];
             const pOn = padActive[action];
             if (tOn) nextTouchActions.add(action);
             if (pOn) nextPadActions.add(action);
-            const kDown = physKeys.has(boundCode) || fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc));
-            const kPressed = physPressed.has(boundCode) || fallbacks.some((fc) => !boundCodes.has(fc) && physPressed.has(fc));
+            const kDown =
+              physKeys.has(boundCode) ||
+              fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc)) ||
+              extraKeys.some((ec) => !boundCodes.has(ec) && physKeys.has(ec));
+            const kPressed =
+              physPressed.has(boundCode) ||
+              fallbacks.some((fc) => !boundCodes.has(fc) && physPressed.has(fc)) ||
+              extraKeys.some((ec) => !boundCodes.has(ec) && physPressed.has(ec));
             const tPressed = tOn && !prevTouchActions.has(action);
             const pPressed = pOn && !prevPadActions.has(action);
             if (kDown || tOn || pOn) effKeys.add(canonCode);
