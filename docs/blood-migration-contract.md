@@ -1,9 +1,9 @@
 # Blood / Fletch Migration Contract & Steam Flat-C ABI Spec
 
-- **Status:** Round 8/9 Verified — Fletch `v0.1.0-beta.6` (`a87ae2a`) pinned; Metal `1-1` + 7-World Parity (`67.94 FPS`, `encoders=4`), `mango_win`, and Zero-Import `mango_web` (`484.1 KiB`) Landed on `main`
-- **Baseline:** `super-mango-whimsy` `main` (`c97ffe0`) against Fletch `v0.1.0-beta.6` (`a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a`)
+- **Status:** Round 9 Verified — Fletch `v0.1.0-beta.7` (`4444403`) pinned; Stall-Free Metal Dynamic Mesh Ring (`68.62 FPS`, `encoders=4`), 7-World Parity, `mango_win`, and Zero-Import `mango_web` (`484.1 KiB`) Verified
+- **Baseline:** `super-mango-whimsy` `main` (`c97ffe0`) + `v0.1.0-beta.7` pin (`444440365ccb9010fcf01fd7aa1713c098d4c3d6`)
 - **Companion Docs:** [fletch-blood-rewrite-spike.md](./fletch-blood-rewrite-spike.md) · [blood-ab-benchmark.md](./blood-ab-benchmark.md) · [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md)
-- **Read-Only External Trees:** Fletch `v0.1.0-beta.6` (`a87ae2a`) verification is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
+- **Read-Only External Trees:** Fletch `v0.1.0-beta.7` (`4444403`) verification is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
 
 ---
 
@@ -127,7 +127,7 @@ blood run
 - **Minor P3 polish notes:**
   - `pkg/fletch_android/android/fletch_android.c`: rumble remains a stub returning `0`.
 
-### 4.2b Round 7–9 Resolution (`v0.1.0-beta.5` -> `v0.1.0-beta.6` / `a87ae2a`)
+### 4.2b Round 7–9 Resolution (`v0.1.0-beta.5` -> `v0.1.0-beta.7` / `4444403`)
 
 - **Metal / iOS TBDR `MTLRenderCommandEncoder` batching — CLOSED:** Compatible consecutive 3D draws coalesce into `encoders=4`; combined with Early-Z front-to-back draw order, backdrop extra-light culling, and `shadow_map_size = 768`, Stage `1-1` on Apple Silicon M1 reaches **`67.94 FPS` cold / `67.63 FPS` warm serialized** (`present_ms = 10.99 ms` = `91.0 FPS` GPU-only).
 - **F0-tinted sky-IBL + equirectangular env maps — CLOSED:** `64×32` equirect sky-IBL + warm 24k metallic gold tuning eliminated grey/blue sky wash (`G/R = 0.66–0.73` across outdoor worlds).
@@ -135,13 +135,14 @@ blood run
 - **Procedural `Skybox3D` aurora/starfield + linearized `AgxTonemap` (`gamma = 2.2`) — CLOSED:** Removed the temporary `gamma = 1.0` workaround; 7-world sweep passes `7/7` PNGs (`660.14 ms`, `0` model/texture/audio failures, `Y_max = 244.9–254.6`, Nordic cobalt-twilight `6-1` aurora contrast `2.25–2.72×`, flush `3-1` molten-ember horizon glow).
 - **Web `R5-03` (`draw_shader_texture_depth`) — CLOSED:** Wired into `GpuPassCanvas` + `bridge.mjs` WebGPU/WebGL2.
 - **4-Platform targets landed (`PR #13` / `c97ffe0`):** Added `blood/apps/mango_win` (Windows D3D11 + WASAPI + Steam) and `blood/apps/mango_web` (freestanding zero-import Wasm32, `495,742 B` / `484.1 KiB`, `caps: []`, `test_caps: []`, `0` imports, phase-continuous stereo audio).
+- **Stall-free Metal dynamic mesh ring (`v0.1.0-beta.7` / `4444403`) — CLOSED:** Added ARC-retained `FletchEpoch` and triple-buffered `vbufRing`/`ibufRing` storage on `FletchMeshSlot`, removing `sync_gpu_before_tex_mutate` from `fletch_mac_mesh_update` and `fletch_mac_mesh_set_tangents`. Verified on Apple Silicon M1 (`5708bd6`): **`68.62 FPS` cold / `67.23 FPS` warm**, `render_ms = 3.55 ms` (`−4.8%` vs `beta.6`), `encoders = 4`, `7/7` worlds (`665.64 ms`), zero vertex corruption across `mango`/`fish`/`spider`, `mango_steam --asan` `1/1` macOS, `37/37` ASan Linux, and `495,742 B` `0`-import `mango_web.wasm`.
 
 ### 4.3 Native Steam Desktop Exit Gate (Phases 0–4)
 
 - [x] **Real asset decode:** `fletch/ktx2.blood` (`parse_ktx2_bytes` + `load_texture_ktx2_bytes`) decodes `72/72` `desktop/assets-blood/textures/*.ktx2` (`BC7+Zstd`, `50` `vkFormat=145` / `22` `vkFormat=146`, `supercompressionScheme = 2`), `fletch/meshopt.blood` + `model.blood` decode `48/48` `desktop/assets-blood/models/*.glb` (`0` Draco, `0` non-finite), and `P9` deep sanity passes on `mango.glb` and `axe_trap.glb`.
 - [x] **Gamepad rumble / haptics:** `set_gamepad_vibration` implemented across Windows (`XInputSetState`), Linux (`evdev FF_RUMBLE`), Apple (`CoreHaptics`), and Web (`vibrationActuator`); `P8` passes `5/5` `InputState` checks.
 - [x] **Lazy streaming MP3 + 3-stem phase sync:** `Mp3Stream` + `Mixer.load_music_mp3` + `Mixer.play_music_sync` verified across `50/50` MP3s (`1.97 MB` compressed vs `96.83 MB` eager PCM = `49.1×`), bit-exact streaming/seek parity (`0.0`), and `0.0`-frame drift across `16.0s` wrap at `1.12x` Wonder pitch.
-- [x] **Hardware Metal visual parity across Worlds 1–7 (`>= 1:1`, `67.94 FPS`):** Verified on Apple Silicon M1 Metal (`v0.1.0-beta.6` / `a4dea98`): Stage `1-1` `67.94 FPS` cold / `67.63 FPS` warm (`present_ms = 10.99 ms` = `91.0 FPS` GPU-only, `encoders = 4`), `7/7` worlds (`660.14 ms`, `0` fails), linearized `AgxTonemap` (`gamma = 2.2`), equirect sky-IBL gold (`G/R = 0.66–0.73`), `TBN`, translucent 128-seg aurora (`6-1`), and flush ember horizon (`3-1`).
+- [x] **Hardware Metal visual parity across Worlds 1–7 (`>= 1:1`, `68.62 FPS`):** Verified on Apple Silicon M1 Metal (`v0.1.0-beta.7` / `5708bd6`): Stage `1-1` `68.62 FPS` cold / `67.23 FPS` warm (`render_ms = 3.55 ms`, `encoders = 4`), `7/7` worlds (`665.64 ms`, `0` fails), zero vertex corruption on `mango`/`fish`/`spider`, linearized `AgxTonemap` (`gamma = 2.2`), equirect sky-IBL gold (`G/R = 0.66–0.73`), `TBN`, translucent 128-seg aurora (`6-1`), and flush ember horizon (`3-1`).
 - [ ] **Live Steam Overlay & Deck check:** Verify `Shift+Tab` overlay, floating Deck OSK, Workshop publish/query/subscribe/download, Share Lobbies (`+connect_lobby`), and Cloud `_meta.keys` merge against real Metal, Vulkan (Linux/SteamOS), and D3D11 swapchains (gated on Steamworks KYC approval).
 - [x] **Parity suite green:** `parity_runner` passes `5/5` JSON fixtures (`stages_35.json`, `physics_traces_60hz.json`, `world1_render_parity_spec.json`, `creator_qr_pacing_parity.json`, `world_biomes_and_systems_parity.json`) in `50 ms` (`4,992 KiB` RSS), plus `42/42` Blood tests, `37/37` `--asan` tests (`0` leaks), `3/3 --prove` kernels (`2 proved, 0 checked` each), and `9/9 round4_probe`.
 
