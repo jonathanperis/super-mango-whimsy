@@ -328,6 +328,7 @@ async function main() {
     })()`, true);
 
     let inputMotionOk = true;
+    let playerDeltaX = 0;
     if (!SMOKE_ONLY) {
       if (SHOT_DIR) {
         await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 4.35, 64, 220); window.__SMW_BLOOD_WEB__.waitFrames(8);');
@@ -343,15 +344,18 @@ async function main() {
         await evalJs(cdp, `window.__SMW_BLOOD_WEB__.selectStage('w1_p1').then(() => window.__SMW_BLOOD_WEB__.waitFrames(8))`);
       }
 
-      // Live input motion check
+      // Live input motion check (assert real physics displacement + presented frame change)
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(false, 0, 0, 0); window.__SMW_BLOOD_WEB__.waitFrames(6);');
+      const xBefore = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.playerX', false);
       const hBefore = await hashCanvasSample(cdp);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39 });
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(45)');
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39 });
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)');
+      const xAfter = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.playerX', false);
       const hAfter = await hashCanvasSample(cdp);
-      inputMotionOk = hBefore !== hAfter;
+      playerDeltaX = Number((xAfter - xBefore).toFixed(3));
+      inputMotionOk = Number.isFinite(xBefore) && Number.isFinite(xAfter) && (xAfter - xBefore) > 0.5 && hBefore !== hAfter;
     }
 
     // Check /editor/ route (preserve explicit ?backend= for A/B testing)
@@ -390,6 +394,7 @@ async function main() {
       skinnedLoaded: qa.skinnedLoaded,
       texturesLoaded: qa.texturesLoaded,
       inputMotionOk,
+      playerDeltaX,
       aboutStatus: aboutRes.status,
       notFoundStatus: nfRes.status,
       qaErrors: qa.errors,
