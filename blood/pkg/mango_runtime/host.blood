@@ -1,0 +1,971 @@
+namespace mango_runtime
+
+priv fn sync_steam_achievements(newly: [str]) needs { mango_steam.MangoSteamSys } {
+    for i in 0..newly.len() {
+        let ab: [u8] = newly[i]
+        let _ = mango_steam.MangoSteamSys.ach_set(ab)
+    }
+}
+
+priv fn flush_steam_stats(tracker: view mango_core.SteamProgressTracker) needs { mango_steam.MangoSteamSys } {
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("stages_cleared", tracker.stat_stages_cleared.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("stages_saved", tracker.stat_stages_saved.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("workshop_published", tracker.stat_workshop_published.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("coins_collected", tracker.stat_coins_collected.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("wonder_coins_collected", tracker.stat_wonder_coins_collected.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("enemies_stomped", tracker.stat_enemies_stomped.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("no_damage_clears", tracker.stat_no_damage_clears.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("s_rank_clears", tracker.stat_s_rank_clears.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("keys_collected", tracker.stat_keys_collected.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("p_switches_triggered", tracker.stat_p_switches_triggered.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_store()
+}
+
+priv fn update_rich_presence(stage_name: str, biome: mango_core.BiomeId, endless_streak: u32) needs { mango_steam.MangoSteamSys } {
+    let biome_s = mango_core.biome_id_to_str(biome)
+    let status = if endless_streak > 0u32 {
+        "Endless Streak ${endless_streak} - ${stage_name}"
+    } else {
+        "Playing ${stage_name}"
+    }
+    let sb: [u8] = status
+    let bb: [u8] = biome_s
+    let nb: [u8] = stage_name
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("status", sb)
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("biome", bb)
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("stage_name", nb)
+}
+
+priv fn persist_cloud_progress(tracker: view mango_core.SteamProgressTracker, last_stage_id: str) needs { mango_steam.MangoSteamSys } {
+    let payload = "{\"_meta\":{\"v\":2},\"stages_cleared\":${tracker.stat_stages_cleared},\"coins\":${tracker.stat_coins_collected},\"wonder_coins\":${tracker.stat_wonder_coins_collected},\"last_stage\":\"${last_stage_id}\"}"
+    let pb: [u8] = payload
+    let _ = mango_steam.MangoSteamSys.cloud_file_write("storage.json", pb)
+}
+
+priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_steam.MangoSteamSys } {
+    let existing = mango_steam.MangoSteamSys.ugc_query_count(0)
+    if existing > 0 { return }
+    let out1: [u64; 1] = [0u64]
+    let fid1 = 1001u64
+    if mango_steam.MangoSteamSys.ugc_create_item(mut out1) != 0 && out1[0] != 0u64 {
+        let t1: [u8] = "Sunpetal Speedrun"
+        let tg1: [u8] = "sunpetal_meadow"
+        let c1: [u8] = "{\"id\":\"ws_1\"}"
+        if mango_steam.MangoSteamSys.ugc_submit_item(out1[0], t1, tg1, 0, c1.len().to_u32(), c1) > 0 {
+            fid1 = out1[0]
+        }
+    }
+    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: fid1, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42 })
+    let out2: [u64; 1] = [0u64]
+    let fid2 = 1002u64
+    if mango_steam.MangoSteamSys.ugc_create_item(mut out2) != 0 && out2[0] != 0u64 {
+        let t2: [u8] = "Glacier Crown Ascent"
+        let tg2: [u8] = "frostbite_glacier"
+        let c2: [u8] = "{\"id\":\"ws_2\"}"
+        if mango_steam.MangoSteamSys.ugc_submit_item(out2[0], t2, tg2, 0, c2.len().to_u32(), c2) > 0 {
+            let _ = mango_steam.MangoSteamSys.ugc_unsubscribe(out2[0])
+            fid2 = out2[0]
+        }
+    }
+    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: fid2, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29 })
+}
+
+priv fn handle_workshop_actions(
+    mut st: mango_studio.StudioAppState,
+    sr: view mango_studio.StudioFrameResult,
+    mut tracker: mango_core.SteamProgressTracker,
+) needs { mango_steam.MangoSteamSys } {
+    if sr.workshop_subscribe_id != 0u64 {
+        let tid = sr.workshop_subscribe_id
+        for i in 0..st.workshop_items.len() {
+            if st.workshop_items[i].file_id == tid {
+                let next_sub = !st.workshop_items[i].subscribed
+                let ok = if next_sub {
+                    mango_steam.MangoSteamSys.ugc_subscribe(tid)
+                } else {
+                    mango_steam.MangoSteamSys.ugc_unsubscribe(tid)
+                }
+                if ok != 0 {
+                    st.workshop_items[i].subscribed = next_sub
+                    st.status_banner = if next_sub { "Subscribed: ${st.workshop_items[i].title}" } else { "Unsubscribed: ${st.workshop_items[i].title}" }
+                } else {
+                    st.status_banner = "Workshop subscribe failed"
+                }
+            }
+        }
+    }
+    if sr.workshop_vote_id != 0u64 {
+        let vid = sr.workshop_vote_id
+        let ok = mango_steam.MangoSteamSys.ugc_vote(vid, 1)
+        let steam_votes = if ok != 0 { mango_steam.MangoSteamSys.ugc_get_votes(vid) } else { 0 }
+        for i in 0..st.workshop_items.len() {
+            if st.workshop_items[i].file_id == vid {
+                if ok != 0 {
+                    if steam_votes > st.workshop_items[i].votes {
+                        st.workshop_items[i].votes = steam_votes
+                    } else {
+                        st.workshop_items[i].votes = st.workshop_items[i].votes + 1
+                    }
+                    st.status_banner = "Voted up: ${st.workshop_items[i].title}"
+                } else {
+                    st.status_banner = "Workshop vote failed"
+                }
+            }
+        }
+    }
+    if sr.workshop_publish_requested {
+        let out_id: [u64; 1] = [0u64]
+        if mango_steam.MangoSteamSys.ugc_create_item(mut out_id) != 0 && out_id[0] != 0u64 {
+            let title_b: [u8] = st.doc.name
+            let biome_s = mango_core.biome_id_to_str(st.doc.biome)
+            let tags_b: [u8] = biome_s
+            let content_s = st.doc.to_json_string()
+            let content_b: [u8] = content_s
+            let rc = mango_steam.MangoSteamSys.ugc_submit_item(out_id[0], title_b, tags_b, 0, content_b.len().to_u32(), content_b)
+            if rc == -2 {
+                st.workshop_needs_legal = true
+                st.status_banner = "Accept Workshop legal agreement"
+            } else if rc > 0 {
+                st.workshop_needs_legal = false
+                let v = mango_steam.MangoSteamSys.ugc_get_votes(out_id[0])
+                st.workshop_items.push(mango_studio.WorkshopItemView {
+                    file_id: out_id[0],
+                    title: st.doc.name.clone(),
+                    author: "Local Creator",
+                    biome: biome_s,
+                    subscribed: true,
+                    votes: if v > 0 { v } else { 1 },
+                })
+                let newly = tracker.record_workshop_published(false, 1u32)
+                sync_steam_achievements(newly)
+                flush_steam_stats(tracker)
+                st.status_banner = "Published to Workshop"
+            } else {
+                st.status_banner = "Workshop publish failed (${rc})"
+            }
+        } else {
+            st.status_banner = "Workshop create failed"
+        }
+    }
+}
+
+priv fn sort_f64_asc(mut xs: Vec<f64>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] { let tmp = xs[i]; xs[i] = xs[j]; xs[j] = tmp }
+            j = j + 1u64
+        }
+    }
+}
+
+priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs { fletch.Input } {
+    let gp = fletch.is_gamepad_available(0u32)
+    let wx = (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 })
+        - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+    let climb_y = (if fletch.is_key_down(.W) || fletch.is_key_down(.Up) { 1.0f32 } else { 0.0f32 })
+        - (if fletch.is_key_down(.S) || fletch.is_key_down(.Down) { 1.0f32 } else { 0.0f32 })
+    let jump_pressed = fletch.is_key_pressed(.Space)
+    let jump_held = fletch.is_key_down(.Space)
+    let sprint = fletch.is_key_down(.LeftShift) || fletch.is_key_down(.RightShift)
+    let gp_pressed = fletch.is_key_pressed(.S) || fletch.is_key_pressed(.Down)
+    let duck_held = fletch.is_key_down(.S) || fletch.is_key_down(.Down)
+    let pause_pressed = fletch.is_key_pressed(.Escape)
+    if gp {
+        let ax = fletch.get_gamepad_axis_movement(0u32, .LeftX)
+        if std.f32.abs(ax) > 0.2f32 { wx = std.f32.clamp(ax, -1.0f32, 1.0f32) }
+        else if fletch.is_gamepad_button_down(0u32, .DpadRight) { wx = 1.0f32 }
+        else if fletch.is_gamepad_button_down(0u32, .DpadLeft) { wx = -1.0f32 }
+        let ay = fletch.get_gamepad_axis_movement(0u32, .LeftY)
+        if std.f32.abs(ay) > 0.3f32 { climb_y = std.f32.clamp(-ay, -1.0f32, 1.0f32) }
+        else if fletch.is_gamepad_button_down(0u32, .DpadUp) { climb_y = 1.0f32 }
+        else if fletch.is_gamepad_button_down(0u32, .DpadDown) { climb_y = -1.0f32 }
+        if fletch.is_gamepad_button_pressed(0u32, .FaceDown) { jump_pressed = true }
+        if fletch.is_gamepad_button_down(0u32, .FaceDown) { jump_held = true }
+        if fletch.is_gamepad_button_down(0u32, .FaceLeft) || fletch.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
+        if fletch.is_gamepad_button_pressed(0u32, .FaceRight) { gp_pressed = true }
+        if fletch.is_gamepad_button_down(0u32, .DpadDown) { duck_held = true }
+        if fletch.is_gamepad_button_pressed(0u32, .Start) { pause_pressed = true }
+    }
+    (mango_core.MangoFletchInput {
+        wish_x: wx,
+        jump_pressed,
+        jump_held,
+        climb_y,
+        sprint,
+        ground_pound_pressed: gp_pressed,
+        duck_held,
+    }, pause_pressed)
+}
+
+priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) needs { fletch.Draw3D } {
+    let _ = bank.select_skinned_clip("mango", "Idle")
+    (true, 1.0f32, 1.0f32, "Idle")
+}
+
+pub fn run_capture_1_1(
+    tag: str,
+    out_dir: str,
+    present: () -> (),
+    snapshot: () -> image.Image,
+    last_failed: () -> bool,
+    encoder_count: () -> u32,
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio } {
+    ensure_dir(out_dir)
+    let stage = load_stage_1_1_visual(tag)
+    let t0 = std.time.Timer.start()
+    let bank = mango_render.AssetBank.new()
+    let (glb_ns, ktx_ns) = register_world1_assets(mut bank)
+    let ta0 = std.time.Timer.start()
+    let audio = load_audio_for_biome(.SunpetalMeadow)
+    let audio_ns = ta0.elapsed_ns()
+    let ts0 = std.time.Timer.start()
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+    let setup_ns = ts0.elapsed_ns()
+    let cold_start_ms = t0.elapsed_ns().to_f64() / 1000000.0
+    let glb_ms = glb_ns.to_f64() / 1000000.0
+    let ktx2_ms = ktx_ns.to_f64() / 1000000.0
+    let audio_ms = audio_ns.to_f64() / 1000000.0
+    let setup_ms = setup_ns.to_f64() / 1000000.0
+
+    renderer.render_frame(mut bank, mango_render.stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+    let ok1 = save_png(tag, "${out_dir}/1_1_spawn.png", snapshot())
+    renderer.render_frame(mut bank, mango_render.stage_1_1_mid_valley_cam_x(), 416.0, 220.0, 0.8f32, 0.0f32)
+    let ok2 = save_png(tag, "${out_dir}/1_1_mid_valley.png", snapshot())
+    renderer.render_frame(mut bank, mango_render.stage_1_1_goal_cam_x(), 1648.0, 188.0, 1.1f32, 0.0f32)
+    let ok3 = save_png(tag, "${out_dir}/1_1_goal.png", snapshot())
+
+    let depth_copy_ok = renderer.last_depth_copy_ok
+    let extra_lights = renderer.last_extra_light_count
+    let shaders_loaded = renderer.shaders.loaded_count
+    let frame_failed = last_failed()
+
+    for wi in 0..3u32 {
+        renderer.render_frame(mut bank, 4.35f32 + wi.to_f32() * 0.25f32, 64.0 + wi.to_f64() * 8.0, 220.0, 0.2f32 + wi.to_f32() / 60.0f32, 0.0f32)
+        present()
+    }
+    let frame_samples: Vec<f64> = []
+    let render_ns_sum = 0u64
+    let present_ns_sum = 0u64
+    let tb0 = std.time.Timer.start()
+    for fi in 0..60u32 {
+        let tf0 = std.time.Timer.start()
+        renderer.render_frame(mut bank, 4.35f32 + fi.to_f32() * 0.5f32, 64.0 + fi.to_f64() * 24.0, 220.0, fi.to_f32() / 60.0f32, 0.0f32)
+        let r_ns = tf0.elapsed_ns()
+        let tp0 = std.time.Timer.start()
+        present()
+        let p_ns = tp0.elapsed_ns()
+        render_ns_sum = render_ns_sum + r_ns
+        present_ns_sum = present_ns_sum + p_ns
+        frame_samples.push((r_ns + p_ns).to_f64() / 1000000.0)
+    }
+    let bench_ms = tb0.elapsed_ns().to_f64() / 1000000.0
+    sort_f64_asc(mut frame_samples)
+    let avg_ms = bench_ms / 60.0
+    let render_avg_ms = (render_ns_sum.to_f64() / 60.0) / 1000000.0
+    let present_avg_ms = (present_ns_sum.to_f64() / 60.0) / 1000000.0
+    let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
+    let encoders = encoder_count()
+
+    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/5 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    audio.unload(); renderer.unload(); bank.unload()
+}
+
+pub fn run_capture_worlds(
+    tag: str,
+    out_dir: str,
+    snapshot: () -> image.Image,
+    last_failed: () -> bool,
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio } {
+    ensure_dir(out_dir)
+    let bank = mango_render.AssetBank.new()
+    let (_gns, _kns) = register_world1_assets(mut bank)
+    register_extra_biome_assets(mut bank)
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let specs: [(str, str, mango_core.BiomeId, f32, f64, f64); 7] = [
+        ("w1_p1", "1_1.png", .SunpetalMeadow, 12.2f32, 416.0, 220.0),
+        ("w2_p1", "2_1.png", .CanopyGlade, 11.4f32, 390.0, 220.0),
+        ("w3_p1", "3_1.png", .MagmaBasalt, 8.8f32, 216.0, 188.0),
+        ("w4_p1", "4_1.png", .CloudspireSkyway, 11.8f32, 448.0, 188.0),
+        ("w5_p1", "5_1.png", .ObsidianKeep, 12.6f32, 392.0, 220.0),
+        ("w6_p1", "6_1.png", .FrostbiteGlacier, 11.2f32, 438.0, 220.0),
+        ("w7_p1", "7_1.png", .StarlightWhimsy, 16.4f32, 536.0, 140.0),
+    ]
+    let ok_count = 0u32
+    let audio_ok = 0u32
+    let audio_fail = 0u32
+    let t0 = std.time.Timer.start()
+    for i in 0..7u64 {
+        let sp = specs[i]
+        let stage = load_stage_visual_by_id(tag, sp.0)
+        let audio = load_audio_for_biome(sp.2)
+        audio_ok = audio_ok + audio.synced_count
+        audio_fail = audio_fail + audio.load_failures
+        let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+        let cap_t = if sp.0 == "w4_p1" { 4.6f32 } else { 0.9f32 }
+        renderer.render_frame(mut bank, sp.3, sp.4, sp.5, cap_t, 0.0f32)
+        if save_png(tag, "${out_dir}/${sp.1}", snapshot()) { ok_count = ok_count + 1u32 }
+        renderer.unload(); audio.unload()
+    }
+    let dt_ms = t0.elapsed_ns().to_f64() / 1000000.0
+    out_line(tag, "[${tag}] CAPTURE_WORLDS pngs=${ok_count}/7 total_ms=${dt_ms} frame_failed=${last_failed()} models=${bank.models.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio_ok} audio_fail=${audio_fail}")
+    bank.unload()
+}
+
+pub fn run_capture_studio(
+    tag: str,
+    out_dir: str,
+    snapshot: () -> image.Image,
+    last_failed: () -> bool,
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, mango_steam.MangoSteamSys } {
+    ensure_dir(out_dir)
+    let steam_ok = mango_steam.init_offline(480u32)
+    let bank = mango_render.AssetBank.new()
+    let (_gns, _kns) = register_world1_assets(mut bank)
+    let doc = load_studio_doc_by_id(tag, "w1_p1")
+    let stage = doc.to_stage_visual()
+    let fw = doc.to_fletch_world()
+    let st = mango_studio.StudioAppState.new_with_doc(move doc)
+    seed_mock_workshop(mut st)
+    let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
+    let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
+    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let r1 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let pr1_h = std.num.max(64, r1.preview_rect.h - 36).to_f32()
+    let pr1_w = std.f32.min(std.num.max(64, r1.preview_rect.w - 4).to_f32(), pr1_h * (16.0f32 / 9.0f32))
+    let pr1_x = r1.preview_rect.x.to_f32() + (r1.preview_rect.w.to_f32() - pr1_w) * 0.5f32
+    let pr1 = fletch.RectF.new(pr1_x, r1.preview_rect.y.to_f32() + 32.0f32, pr1_w, pr1_h)
+    renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr1, false)
+    let ok1 = save_png(tag, "${out_dir}/studio_split.png", snapshot())
+
+    st.mode = .Playtest
+    st.show_collision_debug = true
+    for _ti in 0..30u32 {
+        let rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32, jump_pressed: _ti == 8u32, jump_held: _ti >= 8u32 && _ti <= 18u32 }, 1.0f32 / 60.0f32)
+        st.playtest_player_x = rep.player_pos.x
+        st.playtest_player_y = rep.player_pos.y
+        st.playtest_player_vx = rep.player_vel.x
+        st.playtest_player_vy = rep.player_vel.y
+        st.playtest_grounded = rep.grounded
+        st.playtest_coins = rep.coins_collected
+        st.playtest_wonder_coins = rep.wonder_coins_collected
+        st.playtest_goal_reached = rep.goal_reached
+        st.playtest_time_sec = st.playtest_time_sec + 1.0f32 / 60.0f32
+    }
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let r2 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let pr2_h = std.num.max(64, r2.preview_rect.h - 36).to_f32()
+    let pr2_w = std.f32.min(std.num.max(64, r2.preview_rect.w - 4).to_f32(), pr2_h * (16.0f32 / 9.0f32))
+    let pr2_x = r2.preview_rect.x.to_f32() + (r2.preview_rect.w.to_f32() - pr2_w) * 0.5f32
+    let pr2 = fletch.RectF.new(pr2_x, r2.preview_rect.y.to_f32() + 32.0f32, pr2_w, pr2_h)
+    let mx_px = mango_core.px_from_wx(st.playtest_player_x.to_f64())
+    let my_px = mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0
+    let cam_x_play = std.f32.max(4.35f32, st.playtest_player_x + 2.0f32)
+    renderer.render_frame_to_rect_debug(mut bank, cam_x_play, mx_px, my_px, 1.2f32, 0.0f32, pr2, false, true, fw.cw)
+    let ok2 = save_png(tag, "${out_dir}/studio_playtest.png", snapshot())
+
+    st.mode = .Edit
+    st.modal = .SharePack
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let _r3 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    ui.end_frame()
+    let ok3 = save_png(tag, "${out_dir}/studio_share_qr.png", snapshot())
+
+    let card_bytes: Vec<u8> = try {
+        mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)?
+    } catch {
+        image.Error.Malformed => [],
+        image.Error.Unsupported => [],
+        image.Error.PixelLimit { .. } => [],
+    }
+    let ok4 = if card_bytes.len() > 0u64 { save_bytes(tag, "${out_dir}/share_card.png", card_bytes) } else { false }
+    let frame_failed = last_failed()
+    mango_steam.shutdown()
+    out_line(tag, "[${tag}] CAPTURE_STUDIO pngs=${ok1},${ok2},${ok3},${ok4} share_card_bytes=${card_bytes.len()} steam_ok=${steam_ok} workshop_items=${st.workshop_items.len()} frame_failed=${frame_failed}")
+    renderer.unload(); bank.unload()
+}
+
+pub fn run_bench_ab(tag: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let json_text = load_stages_json_text(tag)
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(doc) = parsed else { out_line(tag, "[${tag}] BENCH_AB failed: stages_35.json unreadable"); return }
+    let .Some(stages) = doc.root().get("stages") else { out_line(tag, "[${tag}] BENCH_AB failed: missing stages"); return }
+
+    let tc0 = std.time.Timer.start()
+    for _r in 0..5u32 {
+        for i in 0..stages.len() {
+            if stages.at(i) is .Some(entry) {
+                if entry.get("smw1z") is .Some(sv) {
+                    if sv.as_str() is .Some(code) {
+                        let dec: Vec<u8> = try { mango_core.decode_smw1z_json(code)? } catch { err => { out_line(tag, "[${tag}] BENCH_AB decode err: ${err}"); [] } }
+                        let _enc = mango_core.encode_smw1z_json(dec)
+                    }
+                }
+            }
+        }
+    }
+    let codec_36_ms = (tc0.elapsed_ns().to_f64() / 1000000.0) / 5.0
+
+    let tp0 = std.time.Timer.start()
+    for _r in 0..10u32 {
+        for i in 0..stages.len() {
+            if stages.at(i) is .Some(entry) {
+                if entry.get("level") is .Some(lvl) {
+                    let _dg = mango_core.compute_clear_check_digest_from_doc_node(lvl)
+                    let _pc = mango_core.analyze_pacing_by_screen_from_doc(lvl)
+                    let _fd = mango_core.audit_level_reachability_from_doc(lvl)
+                }
+            }
+        }
+    }
+    let pacing_36_ms = (tp0.elapsed_ns().to_f64() / 1000000.0) / 10.0
+
+    let qr_payload = ""
+    if stages.at(0u64) is .Some(s0) {
+        if s0.get("smw1z") is .Some(sv) {
+            if sv.as_str() is .Some(c) { qr_payload = c.clone() }
+        }
+    }
+    let qb: [u8] = qr_payload
+    let tq0 = std.time.Timer.start()
+    for _r in 0..10u32 { let _q = mango_core.encode_qr_matrix(qb) }
+    let qr_1_1_ms = (tq0.elapsed_ns().to_f64() / 1000000.0) / 10.0
+
+    let sim_steps = 0u64
+    let ts0 = std.time.Timer.start()
+    for i in 0..stages.len() {
+        if stages.at(i) is .Some(entry) {
+            if entry.get("level") is .Some(lvl) {
+                let player = mango_core.MangoPlayer.from_level_doc(lvl)
+                let phys = mango_core.PhysicsWorld.from_level_doc(lvl)
+                let ents = mango_core.SandboxEntities.from_level_doc(lvl, mut phys)
+                let inp = mango_core.PlayerInput.from_bitmask(2u32)
+                for _t in 0..60u32 {
+                    let _ev = mango_core.step_simulation_tick(mut player, mut phys, mut ents, 1.0 / 60.0, inp)
+                    sim_steps = sim_steps + 1u64
+                }
+            }
+        }
+    }
+    let sim_36x60_ms = ts0.elapsed_ns().to_f64() / 1000000.0
+    let sim_us = if sim_steps > 0u64 { (sim_36x60_ms * 1000.0) / sim_steps.to_f64() } else { 0.0 }
+
+    let fw_steps = 0u64
+    let tf0 = std.time.Timer.start()
+    for i in 0..stages.len() {
+        if stages.at(i) is .Some(entry) {
+            if entry.get("level") is .Some(lvl) {
+                let fw = mango_core.MangoFletchWorld.from_doc_node(lvl)
+                for _t in 0..60u32 {
+                    let _rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32 }, 1.0f32 / 60.0f32)
+                    fw_steps = fw_steps + 1u64
+                }
+            }
+        }
+    }
+    let fw_36x60_ms = tf0.elapsed_ns().to_f64() / 1000000.0
+    let fw_us = if fw_steps > 0u64 { (fw_36x60_ms * 1000.0) / fw_steps.to_f64() } else { 0.0 }
+
+    out_line(tag, "[${tag}] BENCH_AB codec_36_ms=${codec_36_ms} pacing_36_ms=${pacing_36_ms} qr_1_1_ms=${qr_1_1_ms} sim_36x60_ms=${sim_36x60_ms} sim_us_per_step=${sim_us} fletch_world_36x60_ms=${fw_36x60_ms} fletch_world_us_per_step=${fw_us} stages=${stages.len()} steps=${fw_steps}")
+}
+
+pub fn run_smoke(tag: str) needs { std.sys.Stdio, mango_steam.MangoSteamSys } {
+    let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
+    let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
+    let px = mango_render.render_clear_preview(vp, bg)
+    let editing = mango_studio.StudioMode.Edit.is_editing()
+    let steam_ok = mango_steam.init_offline(480u32)
+    let app_id = mango_steam.app_id()
+    mango_steam.shutdown()
+    out_line(tag, "[${tag}] M5 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
+}
+
+pub fn run_interactive(
+    tag: str,
+    start_in_studio: bool,
+    start_endless: bool,
+    connect_lobby_arg: str,
+    backend_active: bool,
+    pump_audio: () -> (),
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch.Input, fletch.Time, fletch.WindowControl, fletch.Clipboard, fletch.FileDialog, mango_steam.MangoSteamSys } {
+    if !backend_active {
+        out_line(tag, "[${tag}] GPU backend unavailable for interactive window.")
+        return
+    }
+    let steam_ok = mango_steam.init_offline(480u32)
+    let tracker = mango_core.SteamProgressTracker.new()
+    // Read Cloud Save envelope if present on boot
+    let cloud_buf: [u8; 8192] = [0u8; 8192]
+    let cloud_n = mango_steam.MangoSteamSys.cloud_file_read("storage.json", mut cloud_buf)
+    if cloud_n > 0 {
+        let cl = std.num.min(cloud_n.to_u64(), 8192u64)
+        let _merged = mango_core.merge_cloud_envelopes([], cloud_buf[0u64..cl])
+    }
+    // Parse +connect_lobby Steam invite arg if passed
+    if connect_lobby_arg.len() > 0u64 {
+        let lob_out: [u64; 1] = [0u64]
+        let lb: [u8] = connect_lobby_arg
+        if mango_steam.MangoSteamSys.lobby_parse_connect_arg(lb, mut lob_out) != 0 && lob_out[0] != 0u64 {
+            let _ = mango_steam.MangoSteamSys.lobby_join(lob_out[0])
+        }
+    }
+
+    let bank = mango_render.AssetBank.new()
+    let (_gns, _kns) = register_world1_assets(mut bank)
+    register_extra_biome_assets(mut bank)
+    let in_studio = start_in_studio
+    let endless = mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64)
+    let init_sid = "w1_p1"
+    let init_streak = 0u32
+    let init_lives = 0u32
+    let init_score = 0u32
+    if start_endless {
+        let pool = load_all_endless_entries(tag)
+        if endless.start(move pool, 0x534D5732303236u64) is .Some(esn) {
+            init_sid = esn.stage_id
+            init_streak = esn.streak
+            init_lives = esn.lives_remaining
+            init_score = esn.score
+        }
+    }
+
+    let doc = load_studio_doc_by_id(tag, init_sid)
+    let fw = doc.to_fletch_world()
+    let vis = doc.to_stage_visual()
+    let renderer = mango_render.DioramaRenderer.create(mango_render.RenderPipelineConfig.gpu_1280x720(), move vis)
+    let active_audio_biome = doc.biome
+    let audio = load_audio_for_biome(active_audio_biome)
+    let st = mango_studio.StudioAppState.new_with_doc(move doc)
+    seed_mock_workshop(mut st)
+    let hud = mango_studio.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
+    hud.steam_online = mango_steam.is_online()
+    hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
+    hud.endless_mode = endless.is_active()
+    if endless.is_active() {
+        hud.active_world = 0u32
+        hud.active_phase = 0u32
+        hud.endless_streak = init_streak
+        hud.endless_lives = init_lives
+        hud.endless_score = init_score
+    }
+    update_rich_presence(st.doc.name, st.doc.biome, endless.streak)
+
+    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let cam_rig = mango_render.CameraRig3D.default_stage()
+    let t_sec = 0.0f32
+    let hit_stop_timer = 0.0f32
+    let toast_timer = 0.0f32
+    let afb = mango_render.AudioFeedbackTracker.new()
+    let mango_facing_right = true
+    let mango_sx = 1.0f32
+    let mango_sy = 1.0f32
+    let active_clip = "Idle"
+
+    while !fletch.window_should_close() {
+        fletch.poll_events()
+        pump_audio()
+        let _cb = mango_steam.run_frame()
+        let dt = std.f32.clamp(fletch.get_frame_time(), 0.001f32, 0.05f32)
+        t_sec = t_sec + dt
+        if toast_timer > 0.0f32 {
+            toast_timer = std.f32.max(0.0f32, toast_timer - dt)
+            if toast_timer <= 0.0f32 { hud.toast_text = "" }
+        }
+        let audio_pos = if !in_studio {
+            fw.char_state.pos
+        } else if st.mode == .Playtest {
+            math.Vec3.new(st.playtest_player_x, st.playtest_player_y, 0.0f32)
+        } else {
+            math.Vec3.new(mango_core.wx(st.doc.player_start_x.to_f64()).to_f32(), mango_core.wy(st.doc.player_start_y.to_f64()).to_f32(), 0.0f32)
+        }
+        audio.update_streams(audio_pos)
+
+        fletch.begin_drawing()
+        ui.begin_frame()
+        if in_studio {
+            let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+            handle_workshop_actions(mut st, sr, mut tracker)
+            if sr.reload_3d_stage {
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                if st.doc.biome != active_audio_biome {
+                    audio.unload()
+                    audio = load_audio_for_biome(st.doc.biome)
+                    active_audio_biome = st.doc.biome
+                }
+            }
+            if sr.restart_playtest {
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                st.playtest_time_sec = 0.0f32
+                st.playtest_coins = 0u32
+                st.playtest_wonder_coins = 0u32
+                st.playtest_grounded = true
+                st.playtest_goal_reached = false
+                st.playtest_player_x = fw.char_state.pos.x
+                st.playtest_player_y = fw.char_state.pos.y
+            }
+            if sr.copy_share_code { let _ = fletch.clipboard_set_text(st.doc.last_share_code) }
+            if sr.export_share_card {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("PNG Image", ["png"])]
+                if fletch.save_file_dialog("Export ShareCard", ".", "share_card.png", filters) is .Some(p) {
+                    let bytes: Vec<u8> = try { mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)? } catch { image.Error.Malformed => [], image.Error.Unsupported => [], image.Error.PixelLimit { .. } => [] }
+                    if bytes.len() > 0u64 { let _ = save_bytes(tag, p, bytes) }
+                }
+            }
+            if sr.save_json_requested {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
+                if fletch.save_file_dialog("Save Stage JSON", ".", "${st.doc.id}.json", filters) is .Some(p) {
+                    let jb: [u8] = st.doc.to_json_string()
+                    if save_bytes(tag, p, jb) {
+                        let newly = tracker.record_studio_save(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                        sync_steam_achievements(newly)
+                        flush_steam_stats(tracker)
+                    }
+                }
+            }
+            if sr.load_json_requested {
+                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
+                if fletch.open_file_dialog("Load Stage JSON", ".", filters) is .Some(p) {
+                    let loaded = try { std.sys.Fs.read_text(p)? } catch {
+                        std.sys.IoError { .. } => { out_line(tag, "[${tag}] load json io error: ${p}"); "" },
+                        std.Malformed { .. } => { out_line(tag, "[${tag}] load json utf8 error: ${p}"); "" },
+                    }
+                    if loaded.len() > 0u64 {
+                        let parsed_opt: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(loaded)?) } catch { std.json.Bad { .. } => .None }
+                        if parsed_opt is .Some(jd) {
+                            st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                            renderer.reload_stage(st.doc.to_stage_visual())
+                            fw = st.doc.to_fletch_world()
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                            mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                            if st.doc.biome != active_audio_biome {
+                                audio.unload()
+                                audio = load_audio_for_biome(st.doc.biome)
+                                active_audio_biome = st.doc.biome
+                            }
+                        }
+                    }
+                }
+            }
+            if sr.requested_stage_id is .Some(sid) {
+                st.doc = load_studio_doc_by_id(tag, sid)
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                if st.doc.biome != active_audio_biome {
+                    audio.unload()
+                    audio = load_audio_for_biome(st.doc.biome)
+                    active_audio_biome = st.doc.biome
+                }
+            }
+            if sr.switch_to_campaign {
+                in_studio = false
+                st.mode = .Edit
+                st.modal = .None
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                if st.doc.biome != active_audio_biome {
+                    audio.unload()
+                    audio = load_audio_for_biome(st.doc.biome)
+                    active_audio_biome = st.doc.biome
+                }
+                match mango_studio.parse_campaign_stage_id(st.doc.id) {
+                    .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
+                    .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
+                }
+                hud.stage_name = st.doc.name.clone()
+                hud.biome = st.doc.biome
+                hud.hearts = fw.hearts
+                hud.max_hearts = fw.max_hearts
+                hud.coins = 0u32
+                hud.wonder_coins = 0u32
+                hud.green_stars = 0u32
+                hud.timer_sec = 0.0f32
+                hud.paused = false
+                hud.victory = false
+                hud.game_over = false
+                hud.stage_picker_open = false
+                update_rich_presence(hud.stage_name, hud.biome, if endless.is_active() { endless.streak } else { 0u32 })
+            } else {
+                if st.mode == .Playtest && st.modal == .None {
+                    let (p_inp, _) = read_live_gameplay_input()
+                    let was_grounded = st.playtest_grounded
+                    let rep = fw.step(p_inp, dt)
+                    audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                    if p_inp.wish_x > 0.1f32 { mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { mango_facing_right = false }
+                    if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
+                    else if rep.ground_pound_landed { mango_sx = 1.32f32; mango_sy = 0.68f32 }
+                    else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
+                    let desired_clip = if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
+                    if desired_clip != active_clip {
+                        if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
+                    }
+                    st.playtest_player_x = rep.player_pos.x
+                    st.playtest_player_y = rep.player_pos.y
+                    st.playtest_player_vx = rep.player_vel.x
+                    st.playtest_player_vy = rep.player_vel.y
+                    st.playtest_grounded = rep.grounded
+                    st.playtest_coins = rep.coins_collected
+                    st.playtest_wonder_coins = rep.wonder_coins_collected
+                    st.playtest_time_sec = st.playtest_time_sec + dt
+                    if rep.goal_reached && !st.playtest_goal_reached {
+                        let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                        sync_steam_achievements(newly)
+                        flush_steam_stats(tracker)
+                    }
+                    st.playtest_goal_reached = rep.goal_reached
+                    cam_rig.add_shake(rep.shake_impulse)
+                }
+                mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
+                mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
+                cam_rig.step(dt, if st.mode == .Playtest { st.playtest_player_x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }, fw.char_state.vel.x * 48.0f32, fw.world_w3d)
+                renderer.shake_amp = cam_rig.shake_amp
+                if st.modal == .None && sr.preview_rect.w > 64 {
+                    let pr_h = std.num.max(64, sr.preview_rect.h - 36).to_f32()
+                    let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
+                    let pr_x = sr.preview_rect.x.to_f32() + (sr.preview_rect.w.to_f32() - pr_w) * 0.5f32
+                    let pr = fletch.RectF.new(pr_x, sr.preview_rect.y.to_f32() + 32.0f32, pr_w, pr_h)
+                    let draw_mx_px = if st.mode == .Playtest { mango_core.px_from_wx(st.playtest_player_x.to_f64()) } else { st.doc.player_start_x.to_f64() }
+                    let draw_my_px = if st.mode == .Playtest { mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0 } else { (st.doc.player_start_y - 32.0f32).to_f64() }
+                    if st.mode == .Playtest {
+                        let mpose = mango_render.MangoVisualPose { x_px: draw_mx_px, y_px: draw_my_px, facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
+                        let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                        renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
+                    } else {
+                        let edit_cam = std.f32.max(4.35f32, mango_core.wx((st.pan_x_px + st.doc.player_start_x).to_f64()).to_f32() + 2.35f32)
+                        renderer.render_frame_to_rect_debug(mut bank, edit_cam, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, false, fw.cw)
+                    }
+                }
+            }
+        } else {
+            let (p_inp, pause_pressed) = read_live_gameplay_input()
+            if pause_pressed && !hud.victory && !hud.game_over {
+                hud.paused = !hud.paused
+            }
+            if hit_stop_timer > 0.0f32 {
+                hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - dt)
+            } else if !hud.paused && !hud.victory && !hud.game_over && !hud.stage_picker_open {
+                let was_grounded = fw.char_state.grounded
+                let prev_coins = fw.coins_collected
+                let prev_wc = fw.wonder_coins_collected
+                let prev_stomps = fw.stomps
+                let prev_keys = fw.keys_collected
+                let prev_ps = fw.p_switches_triggered
+                let rep = fw.step(p_inp, dt)
+                audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                if p_inp.wish_x > 0.1f32 { mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { mango_facing_right = false }
+                if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
+                else if rep.ground_pound_landed { mango_sx = 1.32f32; mango_sy = 0.68f32 }
+                else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
+                let desired_clip = if rep.goal_reached { "Win" } else if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
+                if desired_clip != active_clip {
+                    if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
+                }
+                if rep.coins_collected > prev_coins { tracker.record_coin_collected(rep.coins_collected - prev_coins) }
+                if rep.wonder_coins_collected > prev_wc { tracker.record_wonder_coin_collected() }
+                if rep.stomps > prev_stomps { sync_steam_achievements(tracker.record_enemy_stomped()) }
+                if rep.keys_collected > prev_keys { sync_steam_achievements(tracker.record_key_collected()) }
+                if rep.p_switches_triggered > prev_ps { sync_steam_achievements(tracker.record_p_switch_activated()) }
+                if rep.shake_impulse > 0.0f32 { cam_rig.add_shake(rep.shake_impulse) }
+                if rep.hit_stop_sec > hit_stop_timer { hit_stop_timer = rep.hit_stop_sec }
+                if rep.goal_blocked_reason.len() > 0u64 {
+                    hud.toast_text = rep.goal_blocked_reason
+                    toast_timer = 2.6f32
+                }
+                hud.hearts = rep.hearts
+                hud.max_hearts = rep.max_hearts
+                hud.coins = rep.coins_collected
+                hud.wonder_coins = rep.wonder_coins_collected
+                hud.green_stars = rep.green_stars_collected
+                hud.star_power_sec = rep.star_power_timer
+                hud.timer_sec = hud.timer_sec + dt
+                if rep.game_over {
+                    if endless.is_active() {
+                        let (go, left) = endless.on_player_death()
+                        hud.endless_lives = left
+                        if go { hud.game_over = true }
+                        else {
+                            fw = st.doc.to_fletch_world()
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            hud.hearts = fw.hearts
+                        }
+                    } else {
+                        hud.game_over = true
+                    }
+                }
+                if rep.goal_reached {
+                    let newly = tracker.record_stage_clear(mango_core.StageClearInput {
+                        stage_id: st.doc.id.clone(),
+                        phase_code: "${hud.active_world}-${hud.active_phase}",
+                        world_number: hud.active_world,
+                        is_custom_stage: hud.active_world == 0u32,
+                        is_s_rank: rep.wonder_coins_collected >= fw.total_wonder_coins && fw.hurt_count == 0u32,
+                        no_damage: fw.hurt_count == 0u32,
+                        under_par: hud.timer_sec <= fw.par_time_sec,
+                        all_wonder_coins: fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= fw.total_wonder_coins,
+                        has_wonder_seed: fw.wonder_active,
+                        used_key: fw.keys_collected > 0u32,
+                        used_p_switch: fw.p_switches_triggered > 0u32,
+                    })
+                    sync_steam_achievements(newly)
+                    flush_steam_stats(tracker)
+                    persist_cloud_progress(tracker, st.doc.id)
+                    hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
+                    if endless.is_active() {
+                        if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
+                            hud.endless_streak = esn.streak
+                            hud.endless_lives = esn.lives_remaining
+                            hud.endless_score = esn.score
+                        }
+                    }
+                    hud.victory = true
+                }
+            }
+            mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
+            mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
+            let ppos = fw.char_state.pos
+            cam_rig.step(dt, ppos.x, fw.char_state.vel.x * 48.0f32, fw.world_w3d)
+            renderer.shake_amp = cam_rig.shake_amp
+            let mpose = mango_render.MangoVisualPose {
+                x_px: mango_core.px_from_wx(ppos.x.to_f64()),
+                y_px: mango_core.py_from_wy(ppos.y.to_f64()) - 32.0,
+                facing_right: mango_facing_right,
+                scale_x: mango_sx,
+                scale_y: mango_sy,
+            }
+            let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
+            let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
+            renderer.render_frame_live(mut bank, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
+            let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
+            if hr.switch_to_studio {
+                in_studio = true
+                st.mode = .Edit
+                st.modal = .None
+            }
+            if hr.start_endless_clicked {
+                if endless.is_active() {
+                    endless.stop()
+                    hud.endless_mode = false
+                    update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                } else {
+                    let pool = load_all_endless_entries(tag)
+                    if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 7u64) is .Some(esn) {
+                        hud.endless_mode = true
+                        hud.active_world = 0u32
+                        hud.active_phase = 0u32
+                        hud.endless_streak = esn.streak
+                        hud.endless_lives = esn.lives_remaining
+                        hud.endless_score = esn.score
+                        st.doc = load_studio_doc_by_id(tag, esn.stage_id)
+                        renderer.reload_stage(st.doc.to_stage_visual())
+                        fw = st.doc.to_fletch_world()
+                        afb = mango_render.AudioFeedbackTracker.new()
+                        let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                        mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        if st.doc.biome != active_audio_biome {
+                            audio.unload()
+                            audio = load_audio_for_biome(st.doc.biome)
+                            active_audio_biome = st.doc.biome
+                        }
+                        hud.stage_name = st.doc.name.clone()
+                        hud.biome = st.doc.biome
+                        hud.hearts = fw.hearts
+                        hud.max_hearts = fw.max_hearts
+                        hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                        hud.paused = false; hud.victory = false; hud.game_over = false
+                        update_rich_presence(hud.stage_name, hud.biome, endless.streak)
+                    }
+                }
+            }
+            if hr.replay_clicked {
+                if hud.game_over && endless.is_active() {
+                    let pool = load_all_endless_entries(tag)
+                    if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 13u64) is .Some(esn) {
+                        hud.active_world = 0u32
+                        hud.active_phase = 0u32
+                        hud.endless_streak = esn.streak
+                        hud.endless_lives = esn.lives_remaining
+                        hud.endless_score = esn.score
+                        st.doc = load_studio_doc_by_id(tag, esn.stage_id)
+                        renderer.reload_stage(st.doc.to_stage_visual())
+                        if st.doc.biome != active_audio_biome {
+                            audio.unload()
+                            audio = load_audio_for_biome(st.doc.biome)
+                            active_audio_biome = st.doc.biome
+                        }
+                        hud.stage_name = st.doc.name.clone()
+                        hud.biome = st.doc.biome
+                        update_rich_presence(hud.stage_name, hud.biome, endless.streak)
+                    }
+                }
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                hud.hearts = fw.hearts
+                hud.max_hearts = fw.max_hearts
+                hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                hud.paused = false; hud.victory = false; hud.game_over = false
+            }
+            let load_sid: Option<str> = if hr.next_stage_clicked {
+                if endless.is_active() {
+                    endless.advance_to_next_stage()
+                } else {
+                    let nxt = mango_studio.next_campaign_stage_id(hud.active_world, hud.active_phase)
+                    .Some(nxt.2)
+                }
+            } else {
+                hr.selected_stage_id
+            }
+            if load_sid is .Some(sid) {
+                st.doc = load_studio_doc_by_id(tag, sid)
+                renderer.reload_stage(st.doc.to_stage_visual())
+                fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                if st.doc.biome != active_audio_biome {
+                    audio.unload()
+                    audio = load_audio_for_biome(st.doc.biome)
+                    active_audio_biome = st.doc.biome
+                }
+                match mango_studio.parse_campaign_stage_id(sid) {
+                    .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
+                    .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
+                }
+                hud.stage_name = st.doc.name.clone()
+                hud.biome = st.doc.biome
+                hud.hearts = fw.hearts
+                hud.max_hearts = fw.max_hearts
+                hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
+                update_rich_presence(hud.stage_name, hud.biome, if endless.is_active() { endless.streak } else { 0u32 })
+            }
+        }
+        ui.end_frame()
+        fletch.end_drawing()
+    }
+    audio.unload(); renderer.unload(); bank.unload()
+    let _ = steam_ok
+    mango_steam.shutdown()
+}

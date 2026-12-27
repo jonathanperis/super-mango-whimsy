@@ -1,0 +1,457 @@
+namespace mango_core
+
+@derive(Copy, Eq, Show)
+pub enum PackRunnerStatus {
+    Idle
+    Playing
+    StageClear
+    PackClear
+    GameOver
+}
+
+pub struct PackStageRef {
+    pub id: str
+    pub name: str
+    pub biome: str
+    pub smw1z_code: str
+    pub clear_digest: str
+}
+
+pub struct PackRunnerSnapshot {
+    pub status: PackRunnerStatus
+    pub pack_id: str
+    pub pack_name: str
+    pub stage_index: u32
+    pub total_stages: u32
+    pub stage_name: str
+    pub lives_remaining: u32
+    pub score: u32
+    pub next_extra_life_at: u32
+    pub total_time_sec: f32
+    pub total_coins: u32
+    pub last_stage_time_sec: f32
+    pub last_stage_coins: u32
+    pub got_extra_life: bool
+}
+
+@overflow(wrap)
+pub fn compute_pack_verify_signature(digests: [str]) -> str {
+    let h: u32 = 2166136261u32
+    let prime: u32 = 16777619u32
+    h = (h ^ 91u32) * prime // '['
+    for di in 0..digests.len() {
+        if di > 0u64 { h = (h ^ 44u32) * prime } // ','
+        h = (h ^ 34u32) * prime // '"'
+        let d = digests[di]
+        for bi in 0..d.len() {
+            h = (h ^ d.byte(bi).to_u32()) * prime
+        }
+        h = (h ^ 34u32) * prime // '"'
+    }
+    h = (h ^ 93u32) * prime // ']'
+    let hex_digits = "0123456789abcdef"
+    let out: Vec<u8> = []
+    out.push(112u8) // 'p'
+    out.push(118u8) // 'v'
+    out.push(49u8)  // '1'
+    out.push(95u8)  // '_'
+    let started = false
+    for ni in 0..8u32 {
+        let shift = (7u32 - ni) * 4u32
+        let nib = ((h >> shift) & 0xFu32).to_u64()
+        if nib != 0u64 || started || ni == 7u32 {
+            started = true
+            out.push(hex_digits.byte(nib))
+        }
+    }
+    str_from_ascii_bytes(out)
+}
+
+pub struct CoursePackRunner {
+    pub pack_id: str
+    pub pack_name: str
+    pub stages: Vec<PackStageRef>
+    pub stage_index: u32
+    pub lives: u32
+    pub score: u32
+    pub score_per_life: u32
+    pub next_extra_life_at: u32
+    pub total_time_sec: f32
+    pub total_coins: u32
+    pub last_stage_time_sec: f32
+    pub last_stage_coins: u32
+    pub got_extra_life: bool
+    pub status: PackRunnerStatus
+}
+
+pub fn CoursePackRunner.new() -> CoursePackRunner {
+    CoursePackRunner {
+        pack_id: "",
+        pack_name: "",
+        stages: [],
+        stage_index: 0u32,
+        lives: 3u32,
+        score: 0u32,
+        score_per_life: 1000u32,
+        next_extra_life_at: 1000u32,
+        total_time_sec: 0.0f32,
+        total_coins: 0u32,
+        last_stage_time_sec: 0.0f32,
+        last_stage_coins: 0u32,
+        got_extra_life: false,
+        status: .Idle,
+    }
+}
+
+pub fn CoursePackRunner.start(
+    mut r: CoursePackRunner,
+    pack_id: str,
+    pack_name: str,
+    move stages: Vec<PackStageRef>,
+    shared_lives: u32,
+    score_per_life: u32,
+) -> Option<PackRunnerSnapshot> {
+    if stages.len() == 0u64 { return .None }
+    r.pack_id = pack_id.clone()
+    r.pack_name = pack_name.clone()
+    r.stages = move stages
+    r.stage_index = 0u32
+    r.lives = std.num.clamp(shared_lives, 1u32, 99u32)
+    r.score_per_life = std.num.clamp(score_per_life, 100u32, 50000u32)
+    r.score = 0u32
+    r.next_extra_life_at = r.score_per_life
+    r.total_time_sec = 0.0f32
+    r.total_coins = 0u32
+    r.last_stage_time_sec = 0.0f32
+    r.last_stage_coins = 0u32
+    r.got_extra_life = false
+    r.status = .Playing
+    r.snapshot()
+}
+
+pub fn CoursePackRunner.is_active(r: view CoursePackRunner) -> bool {
+    r.stages.len() > 0u64 && r.status != .Idle
+}
+
+pub fn CoursePackRunner.current_stage_id(r: view CoursePackRunner) -> Option<str> {
+    if !r.is_active() { return .None }
+    let idx = r.stage_index.to_u64()
+    if idx < r.stages.len() { .Some(r.stages[idx].id.clone()) } else { .None }
+}
+
+pub fn CoursePackRunner.snapshot(r: view CoursePackRunner) -> Option<PackRunnerSnapshot> {
+    if !r.is_active() { return .None }
+    let idx = r.stage_index.to_u64()
+    let sname = if idx < r.stages.len() { r.stages[idx].name.clone() } else { "Stage ${r.stage_index + 1u32}" }
+    .Some(PackRunnerSnapshot {
+        status: r.status,
+        pack_id: r.pack_id.clone(),
+        pack_name: r.pack_name.clone(),
+        stage_index: r.stage_index,
+        total_stages: r.stages.len().to_u32(),
+        stage_name: sname,
+        lives_remaining: r.lives,
+        score: r.score,
+        next_extra_life_at: r.next_extra_life_at,
+        total_time_sec: r.total_time_sec,
+        total_coins: r.total_coins,
+        last_stage_time_sec: r.last_stage_time_sec,
+        last_stage_coins: r.last_stage_coins,
+        got_extra_life: r.got_extra_life,
+    })
+}
+
+pub fn CoursePackRunner.on_stage_cleared(mut r: CoursePackRunner, time_sec: f32, coins: u32) -> (bool, Option<PackRunnerSnapshot>) {
+    if !r.is_active() || r.status != .Playing { return (false, r.snapshot()) }
+    let safe_t = if std.f32.is_finite(time_sec) && time_sec > 0.0f32 { time_sec } else { 0.0f32 }
+    r.last_stage_time_sec = safe_t
+    r.last_stage_coins = coins
+    r.total_time_sec = r.total_time_sec + safe_t
+    r.total_coins = r.total_coins + coins
+    r.score = r.score + coins * 100u32 + 500u32
+    r.got_extra_life = false
+    while r.score >= r.next_extra_life_at {
+        r.lives = std.num.min(99u32, r.lives + 1u32)
+        r.next_extra_life_at = r.next_extra_life_at + r.score_per_life
+        r.got_extra_life = true
+    }
+    if (r.stage_index + 1u32).to_u64() < r.stages.len() {
+        r.status = .StageClear
+        (false, r.snapshot())
+    } else {
+        r.status = .PackClear
+        (true, r.snapshot())
+    }
+}
+
+pub fn CoursePackRunner.advance_to_next_stage(mut r: CoursePackRunner) -> Option<str> {
+    if !r.is_active() || r.status != .StageClear { return .None }
+    if (r.stage_index + 1u32).to_u64() >= r.stages.len() {
+        r.status = .PackClear
+        return .None
+    }
+    r.stage_index = r.stage_index + 1u32
+    r.got_extra_life = false
+    r.status = .Playing
+    r.current_stage_id()
+}
+
+pub fn CoursePackRunner.on_player_death(mut r: CoursePackRunner) -> (bool, u32) {
+    if !r.is_active() || r.status != .Playing { return (false, r.lives) }
+    r.lives = if r.lives > 0u32 { r.lives - 1u32 } else { 0u32 }
+    let game_over = r.lives == 0u32
+    if game_over { r.status = .GameOver }
+    (game_over, r.lives)
+}
+
+pub fn CoursePackRunner.stop(mut r: CoursePackRunner) {
+    r.stages = []
+    r.stage_index = 0u32
+    r.status = .Idle
+    r.got_extra_life = false
+}
+
+// =========================================================================
+// Endless Workshop Runner (1:1 port of src/editor/endlessWorkshop.ts)
+// =========================================================================
+
+pub const ENDLESS_INITIAL_LIVES: u32 = 5u32
+pub const ENDLESS_SCORE_PER_LIFE: u32 = 1500u32
+
+@derive(Copy, Eq, Show)
+pub enum EndlessRunStatus {
+    Idle
+    Playing
+    StageClear
+    GameOver
+}
+
+@derive(Copy)
+pub struct EndlessStatsRecord {
+    pub best_streak: u32
+    pub high_score: u32
+    pub total_clears: u32
+    pub runs_played: u32
+}
+
+pub fn EndlessStatsRecord.empty() -> EndlessStatsRecord {
+    EndlessStatsRecord { best_streak: 0u32, high_score: 0u32, total_clears: 0u32, runs_played: 0u32 }
+}
+
+pub struct EndlessStageEntry {
+    pub id: str
+    pub title: str
+    pub author_name: str
+    pub biome: str
+    pub is_workshop: bool
+    pub workshop_file_id: u64
+    pub stage_json: str
+}
+
+pub struct EndlessRunSnapshot {
+    pub status: EndlessRunStatus
+    pub stage_id: str
+    pub stage_title: str
+    pub author_name: str
+    pub biome: str
+    pub is_workshop: bool
+    pub workshop_file_id: u64
+    pub streak: u32
+    pub best_streak: u32
+    pub lives_remaining: u32
+    pub score: u32
+    pub high_score: u32
+    pub last_stage_time_sec: f32
+    pub last_stage_coins: u32
+    pub got_extra_life: bool
+    pub upvoted_current: bool
+    pub pool_size: u32
+}
+
+@overflow(wrap)
+priv fn xorshift64(mut s: u64) -> u64 {
+    let x = if s == 0u64 { 0x9E3779B97F4A7C15u64 } else { s }
+    x = x ^ (x << 13u64)
+    x = x ^ (x >> 7u64)
+    x = x ^ (x << 17u64)
+    s = x
+    x
+}
+
+priv fn shuffle_endless_indices(n: u64, mut rng_state: u64) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..n { order.push(i) }
+    if n < 2u64 { return order }
+    let i = n - 1u64
+    while i > 0u64 {
+        let j = xorshift64(mut rng_state) % (i + 1u64)
+        let tmp = order[i]
+        order[i] = order[j]
+        order[j] = tmp
+        i = i - 1u64
+    }
+    order
+}
+
+pub struct EndlessWorkshopRunner {
+    pub pool: Vec<EndlessStageEntry>
+    pub order: Vec<u64>
+    pub index: u64
+    pub lives: u32
+    pub streak: u32
+    pub score: u32
+    pub next_extra_life_at: u32
+    pub last_stage_time_sec: f32
+    pub last_stage_coins: u32
+    pub got_extra_life: bool
+    pub upvoted_ids: Vec<str>
+    pub stats: EndlessStatsRecord
+    pub status: EndlessRunStatus
+    pub rng_state: u64
+}
+
+pub fn EndlessWorkshopRunner.new(seed: u64) -> EndlessWorkshopRunner {
+    EndlessWorkshopRunner {
+        pool: [],
+        order: [],
+        index: 0u64,
+        lives: ENDLESS_INITIAL_LIVES,
+        streak: 0u32,
+        score: 0u32,
+        next_extra_life_at: ENDLESS_SCORE_PER_LIFE,
+        last_stage_time_sec: 0.0f32,
+        last_stage_coins: 0u32,
+        got_extra_life: false,
+        upvoted_ids: [],
+        stats: EndlessStatsRecord.empty(),
+        status: .Idle,
+        rng_state: if seed == 0u64 { 0x534D57454E444C53u64 } else { seed },
+    }
+}
+
+pub fn EndlessWorkshopRunner.start(mut r: EndlessWorkshopRunner, move pool: Vec<EndlessStageEntry>, seed: u64) -> Option<EndlessRunSnapshot> {
+    if pool.len() == 0u64 { return .None }
+    if seed != 0u64 { r.rng_state = seed }
+    let n = pool.len()
+    r.pool = move pool
+    r.order = shuffle_endless_indices(n, mut r.rng_state)
+    r.index = 0u64
+    r.lives = ENDLESS_INITIAL_LIVES
+    r.streak = 0u32
+    r.score = 0u32
+    r.next_extra_life_at = ENDLESS_SCORE_PER_LIFE
+    r.last_stage_time_sec = 0.0f32
+    r.last_stage_coins = 0u32
+    r.got_extra_life = false
+    r.upvoted_ids = []
+    r.stats.runs_played = r.stats.runs_played + 1u32
+    r.status = .Playing
+    r.snapshot()
+}
+
+pub fn EndlessWorkshopRunner.is_active(r: view EndlessWorkshopRunner) -> bool {
+    r.pool.len() > 0u64 && r.order.len() > 0u64 && r.status != .Idle
+}
+
+priv fn endless_cur_idx(r: view EndlessWorkshopRunner) -> u64 {
+    r.order[r.index % r.order.len()]
+}
+
+pub fn EndlessWorkshopRunner.current_stage_id(r: view EndlessWorkshopRunner) -> Option<str> {
+    if !r.is_active() { return .None }
+    .Some(r.pool[endless_cur_idx(r)].id.clone())
+}
+
+pub fn EndlessWorkshopRunner.current_stage_json(r: view EndlessWorkshopRunner) -> Option<str> {
+    if !r.is_active() { return .None }
+    .Some(r.pool[endless_cur_idx(r)].stage_json.clone())
+}
+
+priv fn endless_has_upvoted(r: view EndlessWorkshopRunner, sid: str) -> bool {
+    for i in 0..r.upvoted_ids.len() {
+        if r.upvoted_ids[i] == sid { return true }
+    }
+    false
+}
+
+pub fn EndlessWorkshopRunner.snapshot(r: view EndlessWorkshopRunner) -> Option<EndlessRunSnapshot> {
+    if !r.is_active() { return .None }
+    let e = r.pool[endless_cur_idx(r)]
+    .Some(EndlessRunSnapshot {
+        status: r.status,
+        stage_id: e.id.clone(),
+        stage_title: e.title.clone(),
+        author_name: e.author_name.clone(),
+        biome: e.biome.clone(),
+        is_workshop: e.is_workshop,
+        workshop_file_id: e.workshop_file_id,
+        streak: r.streak,
+        best_streak: r.stats.best_streak,
+        lives_remaining: r.lives,
+        score: r.score,
+        high_score: r.stats.high_score,
+        last_stage_time_sec: r.last_stage_time_sec,
+        last_stage_coins: r.last_stage_coins,
+        got_extra_life: r.got_extra_life,
+        upvoted_current: endless_has_upvoted(r, e.id),
+        pool_size: r.pool.len().to_u32(),
+    })
+}
+
+pub fn EndlessWorkshopRunner.on_stage_cleared(mut r: EndlessWorkshopRunner, time_sec: f32, coins: u32) -> Option<EndlessRunSnapshot> {
+    if !r.is_active() || r.status != .Playing { return r.snapshot() }
+    let safe_t = if std.f32.is_finite(time_sec) && time_sec > 0.0f32 { time_sec } else { 0.0f32 }
+    r.last_stage_time_sec = safe_t
+    r.last_stage_coins = coins
+    r.streak = r.streak + 1u32
+    r.score = r.score + coins * 100u32 + 500u32 + r.streak * 150u32
+    r.got_extra_life = false
+    while r.score >= r.next_extra_life_at {
+        r.lives = std.num.min(99u32, r.lives + 1u32)
+        r.next_extra_life_at = r.next_extra_life_at + ENDLESS_SCORE_PER_LIFE
+        r.got_extra_life = true
+    }
+    r.stats.total_clears = r.stats.total_clears + 1u32
+    if r.streak > r.stats.best_streak { r.stats.best_streak = r.streak }
+    if r.score > r.stats.high_score { r.stats.high_score = r.score }
+    r.status = .StageClear
+    r.snapshot()
+}
+
+pub fn EndlessWorkshopRunner.advance_to_next_stage(mut r: EndlessWorkshopRunner) -> Option<str> {
+    if !r.is_active() || r.status != .StageClear { return .None }
+    r.index = r.index + 1u64
+    if r.index >= r.order.len() {
+        r.order = shuffle_endless_indices(r.pool.len(), mut r.rng_state)
+        r.index = 0u64
+    }
+    r.got_extra_life = false
+    r.status = .Playing
+    r.current_stage_id()
+}
+
+pub fn EndlessWorkshopRunner.on_player_death(mut r: EndlessWorkshopRunner) -> (bool, u32) {
+    if !r.is_active() || r.status != .Playing { return (false, r.lives) }
+    r.lives = if r.lives > 0u32 { r.lives - 1u32 } else { 0u32 }
+    let game_over = r.lives == 0u32
+    if game_over {
+        r.status = .GameOver
+        if r.score > r.stats.high_score { r.stats.high_score = r.score }
+        if r.streak > r.stats.best_streak { r.stats.best_streak = r.streak }
+    }
+    (game_over, r.lives)
+}
+
+pub fn EndlessWorkshopRunner.mark_current_upvoted(mut r: EndlessWorkshopRunner) {
+    if !r.is_active() { return }
+    let sid = r.pool[endless_cur_idx(r)].id.clone()
+    if !endless_has_upvoted(r, sid) { r.upvoted_ids.push(sid) }
+}
+
+pub fn EndlessWorkshopRunner.stop(mut r: EndlessWorkshopRunner) {
+    r.pool = []
+    r.order = []
+    r.index = 0u64
+    r.status = .Idle
+    r.got_extra_life = false
+}

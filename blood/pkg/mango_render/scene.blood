@@ -617,6 +617,7 @@ pub struct DioramaRenderer {
     pub last_depth_copy_ok: bool
     pub last_interaction_x: f64
     pub frame_count: u64
+    pub shake_amp: f32
 }
 
 priv fn populate_stage_local_lights(
@@ -837,6 +838,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         last_depth_copy_ok: false,
         last_interaction_x: -9999.0,
         frame_count: 0u64,
+        shake_amp: 0.0f32,
     }
 }
 
@@ -1356,6 +1358,7 @@ priv fn draw_stage_entities(
             draw_gpu_model_instanced(bank.models[bpad], bp_insts)
         }
     }
+    // Checkpoints (emerald-gold tint once activated in live play!)
     if bank.find_model_idx("checkpoint_flag") is .Some(cfid) {
         let cp_insts: Vec<fletch.Instance3D> = []
         for i in 0..r.stage.checkpoints.len() {
@@ -1363,7 +1366,9 @@ priv fn draw_stage_entities(
             let cx = mango_core.wx(cp.x_px.to_f64()).to_f32()
             if cx >= lo && cx <= hi {
                 let cy = mango_core.wy(cp.y_px.to_f64()).to_f32()
-                cp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(cx, cy + 0.45f32, FLOOR_Z_CENTER - 0.14f32)), fletch.WHITE))
+                let activated = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_CHECKPOINT, cx, cy + 0.55f32)
+                let cp_tint = if activated { fletch.Rgba.rgb(112u8, 255u8, 152u8) } else { fletch.WHITE }
+                cp_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(cx, cy + 0.45f32, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
             }
         }
         if cp_insts.len() > 0u64 {
@@ -1371,12 +1376,12 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Enemies (Spiders + Skinned Fish — live positions & alive flags when running MangoFletchWorld!)
+    // Enemies (Spiders + Skinned Fish — filtered by `en.kind` & alive flags in live mode!)
     if use_live && fw.enemies.len() > 0u64 {
         if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
-                if !en.alive { continue }
+                if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
                     draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(122u8, 224u8, 86u8), 0.25f32, 0.4f32))
@@ -1386,7 +1391,7 @@ priv fn draw_stage_entities(
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
-                if !en.alive { continue }
+                if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
@@ -1417,7 +1422,19 @@ priv fn draw_stage_entities(
             draw_gpu_model_instanced(bank.models[sp_m_idx], insts)
         }
     }
-    if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
+    if use_live && fw.enemies.len() > 0u64 {
+        if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
+            let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32)
+            for i in 0..fw.enemies.len() {
+                let en = fw.enemies[i]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi {
+                    draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                }
+            }
+        }
+    } else if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
         let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32)
         for i in 0..r.stage.fish.len() {
             let fs = r.stage.fish[i]
@@ -1605,7 +1622,20 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[rpid], insts) }
         }
     }
-    if r.stage.jumping_spiders.len() > 0u64 {
+    if use_live && fw.enemies.len() > 0u64 {
+        if bank.find_model_idx("jumping_spider") is .Some(jsid) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..fw.enemies.len() {
+                let en = fw.enemies[i]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi {
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
+        }
+    } else if r.stage.jumping_spiders.len() > 0u64 {
         if bank.find_model_idx("jumping_spider") is .Some(jsid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.jumping_spiders.len() {
@@ -1620,7 +1650,7 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
         }
     }
-    if r.stage.faster_fish.len() > 0u64 {
+    if !use_live && r.stage.faster_fish.len() > 0u64 {
         if bank.find_model_idx("faster_fish") is .Some(ffid) {
             let insts: Vec<fletch.Instance3D> = []
             let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32)
@@ -1636,7 +1666,24 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[ffid], insts) }
         }
     }
-    if r.stage.birds.len() > 0u64 {
+    if use_live && fw.enemies.len() > 0u64 {
+        let bird_opt = bank.find_model_idx("bird")
+        let fast_opt = bank.find_model_idx("faster_bird")
+        let b_insts: Vec<fletch.Instance3D> = []
+        let fb_insts: Vec<fletch.Instance3D> = []
+        let q = math.Quat.from_axis_angle(math.Vec3.Y, -1.57f32)
+        for i in 0..fw.enemies.len() {
+            let en = fw.enemies[i]
+            if !en.alive || (en.kind != mango_core.FW_ENEMY_BIRD && en.kind != mango_core.FW_ENEMY_FAST_BIRD) { continue }
+            let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+            if ep.x >= lo && ep.x <= hi {
+                let tr = fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)
+                if en.kind == mango_core.FW_ENEMY_FAST_BIRD { fb_insts.push(tr) } else { b_insts.push(tr) }
+            }
+        }
+        if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
+        if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
+    } else if r.stage.birds.len() > 0u64 {
         let bird_opt = bank.find_model_idx("bird")
         let fast_opt = bank.find_model_idx("faster_bird")
         let b_insts: Vec<fletch.Instance3D> = []
@@ -1679,7 +1726,7 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Mango Hero (feet-grounded at y+32, dynamic left/right yaw + squash-and-stretch)
+    // Mango Hero (feet-grounded at y+32, dynamic left/right yaw + squash-and-stretch + invuln/Star Power tint)
     let mx = mango_core.wx(pose.x_px).to_f32()
     let my = mango_core.wy(pose.y_px + 32.0).to_f32()
     let hero_yaw = if pose.facing_right { -0.86f32 } else { 0.86f32 }
@@ -1688,12 +1735,20 @@ priv fn draw_stage_entities(
         math.Quat.from_axis_angle(math.Vec3.Y, hero_yaw),
         math.Vec3.new(mx, my, FLOOR_Z_CENTER + 0.14f32),
     )
+    let hero_tint = if use_live && fw.star_power_timer > 0.0f32 {
+        let pulse = 0.5f32 + 0.5f32 * std.f32.sin(time_sec * 18.0f32)
+        fletch.Rgba.rgb(255u8, (210.0f32 + pulse * 45.0f32).to_u8(), (96.0f32 + pulse * 140.0f32).to_u8())
+    } else if use_live && fw.invuln_timer > 0.0f32 && ((time_sec * 16.0f32).to_i32() % 2 == 0) {
+        fletch.Rgba.rgb(255u8, 178u8, 178u8)
+    } else {
+        fletch.WHITE
+    }
     let hero_ext = fletch.Material3DExt.clearcoat(0.35f32, 0.25f32)
     if bank.find_skinned_idx("mango") is .Some(mi) {
-        draw_skinned_asset(bank.skinned[mi], hero_world, fletch.WHITE, hero_ext)
+        draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, hero_ext)
     } else if bank.find_model_idx("mango") is .Some(mi) {
         fletch.set_material_ext_3d(hero_ext)
-        draw_gpu_model(bank.models[mi], hero_world, fletch.WHITE)
+        draw_gpu_model(bank.models[mi], hero_world, hero_tint)
     }
 }
 
@@ -1962,6 +2017,14 @@ priv fn render_frame_core(
 
     let use_hdr = r.config.enable_hdr_postfx && !r.rt_scene.is_none()
     let cam = CameraRig3D.pose_at_x(cam_x)
+    if r.shake_amp > 0.001f32 {
+        let sx = std.f32.sin(time_sec * 57.0f32) * r.shake_amp * 0.45f32
+        let sy = std.f32.cos(time_sec * 69.0f32) * r.shake_amp * 0.35f32
+        cam.position.x = cam.position.x + sx
+        cam.position.y = cam.position.y + sy
+        cam.target.x = cam.target.x + sx
+        cam.target.y = cam.target.y + sy
+    }
     let rig = make_light_rig(r.palette, use_hdr)
     let sky_visual = make_skybox_visual(r.palette, use_hdr, time_sec)
     let sky_ibl = make_skybox_ibl(r.palette, use_hdr)

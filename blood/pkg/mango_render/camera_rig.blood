@@ -91,6 +91,25 @@ pub fn CameraRig3D.step(
     rig.shake_amp = std.f32.max(0.0f32, rig.shake_amp - clamped_dt * 3.5f32)
 }
 
+pub fn CameraRig3D.add_shake(mut rig: CameraRig3D, amp: f32) {
+    if amp > 0.0f32 && std.f32.is_finite(amp) {
+        rig.shake_amp = std.f32.min(0.45f32, rig.shake_amp + amp)
+    }
+}
+
+pub fn CameraRig3D.to_camera_at_time(rig: CameraRig3D, time_sec: f32) -> fletch.Camera3D {
+    let cam = rig.to_camera()
+    if rig.shake_amp > 0.001f32 {
+        let sx = std.f32.sin(time_sec * 57.0f32) * rig.shake_amp * 0.45f32
+        let sy = std.f32.cos(time_sec * 69.0f32) * rig.shake_amp * 0.35f32
+        cam.position.x = cam.position.x + sx
+        cam.position.y = cam.position.y + sy
+        cam.target.x = cam.target.x + sx
+        cam.target.y = cam.target.y + sy
+    }
+    cam
+}
+
 /// Stage 1-1 parity pose IDs matching `tests/fixtures/blood-parity/world1_render_parity_spec.json`.
 pub fn stage_1_1_spawn_cam_x() -> f32 { 4.35f32 }
 pub fn stage_1_1_mid_valley_cam_x() -> f32 { 12.2f32 }
