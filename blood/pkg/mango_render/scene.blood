@@ -1461,7 +1461,7 @@ priv fn draw_stage_entities(
         .MagmaBasalt => fletch.Rgba.rgb(122u8, 96u8, 94u8),
         .CloudspireSkyway => fletch.Rgba.rgb(244u8, 240u8, 224u8),
         .ObsidianKeep => fletch.Rgba.rgb(112u8, 118u8, 148u8),
-        .FrostbiteGlacier => fletch.Rgba.rgb(184u8, 222u8, 246u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(92u8, 206u8, 255u8),
         .StarlightWhimsy => fletch.Rgba.rgb(198u8, 168u8, 238u8),
     }
     let wave_base_tint = match r.stage.biome {
@@ -1470,7 +1470,7 @@ priv fn draw_stage_entities(
         .MagmaBasalt => fletch.Rgba.rgb(218u8, 118u8, 54u8),
         .CloudspireSkyway => fletch.Rgba.rgb(238u8, 212u8, 136u8),
         .ObsidianKeep => fletch.Rgba.rgb(138u8, 144u8, 186u8),
-        .FrostbiteGlacier => fletch.Rgba.rgb(134u8, 212u8, 248u8),
+        .FrostbiteGlacier => fletch.Rgba.rgb(72u8, 224u8, 255u8),
         .StarlightWhimsy => fletch.Rgba.rgb(188u8, 138u8, 246u8),
     }
     let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
@@ -1541,15 +1541,15 @@ priv fn draw_stage_entities(
             let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
             if bx >= lo && bx <= hi {
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
-                let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 86u8, 92u8) } else if bp.is_medium { fletch.Rgba.rgb(242u8, 186u8, 68u8) } else { fletch.Rgba.rgb(88u8, 214u8, 96u8) }
+                let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 72u8, 82u8) } else if bp.is_medium { fletch.Rgba.rgb(246u8, 178u8, 38u8) } else { fletch.Rgba.rgb(54u8, 204u8, 68u8) }
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                 let coil_c = match r.stage.biome {
                     .MagmaBasalt | .ObsidianKeep => fletch.Rgba.rgb(224u8, 174u8, 126u8),
                     .CloudspireSkyway | .StarlightWhimsy => fletch.Rgba.rgb(244u8, 218u8, 132u8),
-                    _ => fletch.WHITE,
+                    _ => fletch.Rgba.rgb(186u8, 206u8, 228u8),
                 }
                 fletch.set_material_3d(fletch.Material3D {
-                    albedo: coil_c, metallic: 0.72f32, roughness: 0.28f32, specular: 0.65f32,
+                    albedo: coil_c, metallic: 0.38f32, roughness: 0.34f32, specular: 0.65f32,
                     emissive: fletch.BLACK, emissive_strength: 0.0f32,
                 })
                 reset_procedural_material_state()
@@ -2033,7 +2033,7 @@ priv fn draw_opaque_scene_contents(
         normal_map: grass_nrm,
         metallic_roughness_map: fletch.TextureId.NONE,
         emissive_map: fletch.TextureId.NONE,
-        normal_scale: 0.45f32,
+        normal_scale: 0.28f32,
         occlusion_strength: 1.0f32,
         use_mr_ao: false,
     })
@@ -2164,31 +2164,13 @@ priv fn draw_opaque_scene_contents(
         fletch.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch.TextureId.NONE, fletch.WHITE)
     }
 
-    // 4. Foreground small props + textured Meadow/Canopy wildflower cards (X-culled)
+    // 4. Foreground small props (X-culled)
     draw_prop_groups_culled(r.terrain.foreground_groups, bank, cam_x, 15.0f32)
-    let flora_tex = bank.find_texture("meadow_flora_atlas")
-    if !r.terrain.flora_cards_gpu.is_none() && !flora_tex.is_none() {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.08f32,
-            emissive: fletch.BLACK, emissive_strength: 0.0f32,
-        })
-        reset_procedural_material_state()
-        if !r.shaders.foliage_wind.is_none() {
-            let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
-            let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "base_color", math.Vec4.new(r.palette.turf_base.x, r.palette.turf_base.y, r.palette.turf_base.z, 0.0f32))
-            fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
-            fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
-            fletch.end_shader_mode_3d()
-        } else {
-            fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
-        }
-    }
 
-    // 5. Midground wind-swayed foliage (X-culled)
+    // 5. Midground wind-swayed foliage (X-culled, pure opaque for Apple M1 TBDR Early-Z / HSR)
     let use_foliage_sh = !r.shaders.foliage_wind.is_none()
     if use_foliage_sh {
         let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
-        let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "base_color", math.Vec4.new(r.palette.turf_base.x, r.palette.turf_base.y, r.palette.turf_base.z, 1.0f32))
         fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
     }
     draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 15.0f32)
@@ -2246,6 +2228,14 @@ priv fn draw_translucent_fx_pass(
         fletch.begin_shader_mode_3d(r.shaders.grass_shells, time_sec)
         fletch.draw_mesh_gpu(r.terrain.grass_shells_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
         fletch.end_shader_mode_3d()
+    }
+    if !r.terrain.flora_cards_gpu.is_none() && !flora_tex.is_none() {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.06f32,
+            emissive: fletch.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
     }
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
         fletch.set_material_3d(fletch.Material3D {
