@@ -351,7 +351,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   let rafId = 0;
 
   const extraBlks: WasmBlock[] = [];
-  const audio = new BloodWebAudio();
+  const audio = new BloodWebAudio(basePath);
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
@@ -361,16 +361,29 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     return b;
   };
 
+  const fetchMaybeGzipped = async (url: string, label: string): Promise<ArrayBuffer> => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to fetch ${label} (${res.status})`);
+    const buf = await res.arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    if (u8.byteLength >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+      if (typeof DecompressionStream !== 'function') {
+        throw new Error(`Browser lacks DecompressionStream needed to decode ${label}`);
+      }
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Response(stream).arrayBuffer();
+    }
+    return buf;
+  };
+
   try {
     setLoadingProgress(8, 'Loading Blood Wasm32 engine…');
-    const wasmUrl = `${basePath}wasm/mango_web.wasm`;
-    const [wasmRes, campRes] = await Promise.all([
-      fetch(wasmUrl),
-      fetch(`${basePath}data/campaign_stages.json`),
+    const wasmUrl = `${basePath}wasm/mango_web.wasm.gz`;
+    const campUrl = `${basePath}data/campaign_stages.json.gz`;
+    const [wasmBytes, campBuf] = await Promise.all([
+      fetchMaybeGzipped(wasmUrl, wasmUrl),
+      fetchMaybeGzipped(campUrl, campUrl),
     ]);
-    if (!wasmRes.ok) throw new Error(`Failed to fetch ${wasmUrl} (${wasmRes.status})`);
-    if (!campRes.ok) throw new Error(`Failed to fetch campaign_stages.json (${campRes.status})`);
-    const [wasmBytes, campBuf] = await Promise.all([wasmRes.arrayBuffer(), campRes.arrayBuffer()]);
     qa.wasmBytes = wasmBytes.byteLength;
 
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});

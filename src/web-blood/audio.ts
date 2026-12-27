@@ -38,6 +38,7 @@ const BIOME_TRACKS: ReadonlyArray<readonly [readonly string[], string]> = [
 ];
 
 export class BloodWebAudio {
+  private basePath: string;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxBuffers = new Map<number, AudioBuffer>();
@@ -49,6 +50,10 @@ export class BloodWebAudio {
   private loadingBiome = -1;
   private biomeRetryAt = new Map<number, number>();
   private sfxLoading = false;
+
+  constructor(basePath = './') {
+    this.basePath = basePath;
+  }
 
   unlock(biomeIdx: number): void {
     if (this.unlocked) {
@@ -95,14 +100,15 @@ export class BloodWebAudio {
 
   private async fetchBuffer(url: string): Promise<AudioBuffer | null> {
     if (!this.ctx) return null;
-    const hit = this.musicCache.get(url);
+    const resolved = url.startsWith('./') ? `${this.basePath}${url.slice(2)}` : `${this.basePath}${url}`;
+    const hit = this.musicCache.get(resolved);
     if (hit) return hit;
     try {
-      const res = await fetch(url);
+      const res = await fetch(resolved);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
       const buf = await this.ctx.decodeAudioData(arr);
-      this.musicCache.set(url, buf);
+      this.musicCache.set(resolved, buf);
       return buf;
     } catch {
       return null;

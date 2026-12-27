@@ -20,6 +20,7 @@ blood/apps/mango_linux/mango_linux
 blood/apps/mango_mac/mango_mac
 blood/tools/parity_runner/parity_runner
 public/wasm/
+public/data/*.gz
 .vite/
 *.tsbuildinfo
 

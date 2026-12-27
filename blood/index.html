@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Super Mango Whimsy — Blood + Fletch Wasm32 Preview</title>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#1c88eb" id="meta-theme-color" />
+    <link rel="icon" type="image/png" sizes="192x192" href="../ui/icon_192.png" />
+    <link rel="icon" type="image/svg+xml" href="../ui/icon_mango.svg" />
+    <link rel="preload" href="../fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas
+        id="game-canvas"
+        role="application"
+        aria-label="Super Mango Whimsy Blood Wasm32 Preview"
+        tabindex="0"
+      ></canvas>
+
+      <div id="hud-root"></div>
+
+      <div id="loading-screen" role="status" aria-live="polite" aria-label="Loading diorama">
+        <div class="loading-card">
+          <img
+            class="loading-logo"
+            src="../ui/super_mango_whimsy_logo.webp"
+            alt="Super Mango Whimsy"
+            draggable="false"
+          />
+          <div class="loading-mango-row">
+            <img
+              class="loading-mango"
+              src="../ui/icon_mango.svg"
+              width="52"
+              height="52"
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+            />
+            <div class="loading-title">Blood + Fletch Preview</div>
+          </div>
+          <div class="loading-bar" aria-hidden="true">
+            <div id="loading-bar-fill"></div>
+          </div>
+          <div id="loading-status" class="loading-status">Loading Wasm32 engine…</div>
+        </div>
+      </div>
+
+      <div id="webgl-fallback" class="webgl-fallback hidden" role="alert">
+        <div class="win-modal-card">
+          <div class="win-modal-title gameover">Graphics Unavailable</div>
+          <div class="win-modal-stats">
+            Super Mango Whimsy requires WebGPU or hardware-accelerated WebGL2.
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/web-blood/main.ts"></script>
+  </body>
+</html>
