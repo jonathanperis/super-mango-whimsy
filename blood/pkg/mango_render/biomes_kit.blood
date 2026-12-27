@@ -1066,7 +1066,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 if !pl.is_pillar && pl.tile_width >= 2u32 && pi_c % 2u64 == 0u64 {
                     let p_x = mango_core.wx((pl.x_px + 22.0f32).to_f64()).to_f32()
                     let p_y = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
-                    let plat_blocked = (for ai_p in 0..stage.axe_traps.len() {
+                    let plat_blocked = (std.f32.abs(p_x - spawn_x3) < 1.15f32) || (for ai_p in 0..stage.axe_traps.len() {
                         let ax_x = mango_core.wx(stage.axe_traps[ai_p].pillar_x_px.to_f64()).to_f32()
                         if std.f32.abs(p_x - ax_x) < 1.85f32 { break true }
                     } else { false }) || (for bdi_p in 0..stage.wonder_buds.len() {
