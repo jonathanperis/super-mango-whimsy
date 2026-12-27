@@ -98,7 +98,7 @@ pub fn WorldAudioState.apply_step_feedback(
     }
 
     let speed_factor = std.f32.clamp(std.f32.abs(rep.player_vel.x) / 4.5f32, 0.0f32, 1.0f32)
-    let action_boost = if rep.stomps > 0u32 || wonder_active { 0.35f32 } else { 0.0f32 }
+    let action_boost = if rep.stomps > tr.prev_stomps || wonder_active { 0.35f32 } else { 0.0f32 }
     let intensity = std.f32.clamp(0.32f32 + speed_factor * 0.45f32 + action_boost, 0.25f32, 1.0f32)
     if wonder_active != tr.prev_wonder_active || std.f32.abs(intensity - st.current_intensity) > 0.08f32 {
         st.apply_mix(intensity.to_f64(), wonder_active)
@@ -209,12 +209,13 @@ pub fn WorldAudioState.load_and_start_world1(
         fletch.play_music(ambience_id)
     }
 
+    let sfx_coin_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin))
     let st = WorldAudioState {
         bass_id,
         flute_id,
         perc_id,
         ambience_id,
-        sfx_coin_id: fletch.SoundId.NONE,
+        sfx_coin_id,
         synced_count: synced,
         wonder_active: false,
         current_pitch: 1.0f32,
@@ -252,12 +253,13 @@ pub fn WorldAudioState.load_and_start_biome(
         fletch.play_music(ambience_id)
     }
 
+    let sfx_coin_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin))
     WorldAudioState {
         bass_id,
         flute_id: fletch.MusicId.NONE,
         perc_id: fletch.MusicId.NONE,
         ambience_id,
-        sfx_coin_id: fletch.SoundId.NONE,
+        sfx_coin_id,
         synced_count: started,
         wonder_active: false,
         current_pitch: 1.0f32,

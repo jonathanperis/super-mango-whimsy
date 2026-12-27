@@ -710,6 +710,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32
@@ -723,6 +724,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32
@@ -764,6 +766,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                             fw = st.doc.to_fletch_world()
                             afb = mango_render.AudioFeedbackTracker.new()
                             active_clip = "Idle"
+                            let _ = bank.select_skinned_clip("mango", "Idle")
                             mango_facing_right = true
                             mango_sx = 1.0f32
                             mango_sy = 1.0f32
@@ -782,6 +785,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32
@@ -799,6 +803,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32
@@ -904,6 +909,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32
@@ -925,6 +931,7 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                 fw = st.doc.to_fletch_world()
                 afb = mango_render.AudioFeedbackTracker.new()
                 active_clip = "Idle"
+                let _ = bank.select_skinned_clip("mango", "Idle")
                 mango_facing_right = true
                 mango_sx = 1.0f32
                 mango_sy = 1.0f32

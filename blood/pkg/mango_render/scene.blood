@@ -1230,18 +1230,38 @@ priv fn draw_stage_entities(
     // Floating / moving / crumbling platforms (live positions & active flags from MangoFletchWorld when running)
     if bank.find_model_idx("float_platform") is .Some(fpid) {
         let insts: Vec<fletch.Instance3D> = []
-        if use_live && fw.moving_plats.len() > 0u64 {
+        if use_live {
             for mi in 0..fw.moving_plats.len() {
                 let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                if !mp.active { continue }
+                if !mp.active || mp.is_bridge { continue }
                 let x_l = mp.cur_pos.x - mp.half_ext.x
                 let x_r = mp.cur_pos.x + mp.half_ext.x
                 if x_r >= lo && x_l <= hi {
                     let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
                     let tint = if mp.is_crumble && mp.triggered { fletch.Rgba.rgb(255u8, 174u8, 128u8) } else { fletch.WHITE }
+                    let top_y = mp.cur_pos.y + mp.half_ext.y
                     for k in 0..count {
                         let px = x_l + (k.to_f32() + 0.5f32) * ((mp.half_ext.x * 2.0f32) / count.to_f32())
-                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, mp.cur_pos.y, FLOOR_Z_CENTER)), tint))
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), tint))
+                    }
+                }
+            }
+            for fi in 0..r.stage.float_platforms.len() {
+                let fp = r.stage.float_platforms[fi]
+                let fp_half_w = std.f32.max(0.25f32, mango_core.wsize((fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
+                let fp_cx = mango_core.wx(fp.x_px.to_f64()).to_f32() + fp_half_w
+                let fp_y = mango_core.wy(fp.y_px.to_f64()).to_f32()
+                let is_dynamic = for mi in 0..fw.moving_plats.len() {
+                    let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
+                    if !mp.is_bridge && std.f32.abs(mp.base_pos.x - fp_cx) < 0.35f32 && std.f32.abs((mp.base_pos.y + mp.half_ext.y) - fp_y) < 0.25f32 {
+                        break true
+                    }
+                } else { false }
+                if is_dynamic { continue }
+                for k in 0..fp.tile_count {
+                    let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                    if px >= lo && px <= hi {
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fp_y, FLOOR_Z_CENTER)), fletch.WHITE))
                     }
                 }
             }
@@ -1384,9 +1404,9 @@ priv fn draw_stage_entities(
                 if x >= lo && x <= hi {
                     let y = mango_core.wy(ax.y_px.to_f64()).to_f32()
                     let ang = if ax.is_spin { time_sec * 2.1f32 } else { std.f32.sin(time_sec * 2.2f32 + i.to_f32() * 1.1f32) * 0.92f32 }
-                    let q = if use_live && i < fw.axes.len() {
-                        match fw.pw.rotation(fw.axes[i].body) {
-                            .Some(rq) => rq,
+                    let q = if !ax.is_spin && use_live && i < fw.axes.len() {
+                        match fw.pw.position(fw.axes[i].body) {
+                            .Some(bp) => math.Quat.from_axis_angle(math.Vec3.Z, std.f32.atan2(bp.x - fw.axes[i].pivot.x, fw.axes[i].pivot.y - bp.y)),
                             .None => math.Quat.from_axis_angle(math.Vec3.Z, ang),
                         }
                     } else {
