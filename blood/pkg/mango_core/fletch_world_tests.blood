@@ -289,28 +289,29 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     let rr = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
     assert rr.red_stars_collected == 1u32 && rr.hearts == 3u32
 
-    // Full-heart red star bonus (+5 coins)
+    // Full-heart red star bonus (+300 bonus_score, zero coin denominator corruption)
     w.hearts = w.max_hearts
     let pre_full_coins = w.coins_collected
+    let pre_full_bonus = w.bonus_score
     spawn_sensor_box(mut w, wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32, 0.42f32, 0.42f32, 0.5f32, FW_SENSOR_RED_STAR, 1.0f32)
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rr2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rr2.red_stars_collected == 2u32 && rr2.coins_collected == pre_full_coins + 5u32
+    assert rr2.red_stars_collected == 2u32 && rr2.coins_collected == pre_full_coins && rr2.bonus_score == pre_full_bonus + 300u32
 
-    // 3. wonder_buds (coins, bounce, sparkle) & secret_stashes
+    // 3. wonder_buds (coins->+500 bonus, bounce->BLOOM HOP, sparkle->+300 bonus) & secret_stashes (+500 bonus)
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(451.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let wb0 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert wb0.wonder_buds_bloomed == 1u32 && wb0.coins_collected >= pre_full_coins + 8u32
+    assert wb0.wonder_buds_bloomed == 1u32 && wb0.coins_collected == pre_full_coins && wb0.bonus_score == pre_full_bonus + 800u32
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(531.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let wb1 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert wb1.wonder_buds_bloomed == 2u32 && wb1.bounced && wb1.player_vel.y > 8.5f32
+    assert wb1.wonder_buds_bloomed == 2u32 && wb1.bounced && wb1.bloom_hop_triggered && wb1.player_vel.y > 8.5f32
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(611.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let wb2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert wb2.wonder_buds_bloomed == 3u32
-    let pre_stash = w.coins_collected
+    assert wb2.wonder_buds_bloomed == 3u32 && wb2.bonus_score == pre_full_bonus + 1100u32
+    let pre_stash = w.bonus_score
     w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(680.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let ss_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert ss_rep.coins_collected == pre_stash + 5u32
+    assert ss_rep.coins_collected == pre_full_coins && ss_rep.bonus_score == pre_stash + 500u32
 
     // 4. Rails, tracks, WONDER_WAVE surge, circular_saws & spike_blocks motion
     let rail_x0 = w.moving_plats[0].cur_pos.x
@@ -490,4 +491,56 @@ test "M7A Bugbot parity regressions: saw 180px/s top-left+default, wind once unc
             assert resolve_spike_block_preview_px(no_rail_doc.root(), nr_sb) is .Some(sp_def) && std.f32.abs(sp_def.0 - 200.0f32) < 0.5f32 && std.f32.abs(sp_def.1 - 160.0f32) < 0.5f32
         }
     }
+}
+
+test "PR22 Whimsy Flower/Seed separation, Wonder Bud bonus score isolation, and bridge fall_y" {
+    let w = MangoFletchWorld.new_empty(5u32)
+    let floor_y = wy(FLOOR_Y).to_f32()
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let dt = 1.0f32 / 60.0f32
+
+    // 1. Wonder Buds add bonus_score / bloom_hop WITHOUT corrupting coins_collected
+    spawn_sensor_box(mut w, 2.0f32, floor_y + 0.2f32, 0.08f32, 0.5f32, 0.5f32, 0.5f32, FW_SENSOR_WONDER_BUD, 0.0f32)
+    let r_coins = w.step(MangoFletchInput {}, dt)
+    assert r_coins.coins_collected == 0u32 && r_coins.bonus_score == 500u32 && r_coins.bud_bloom_reward == 1u8
+
+    spawn_sensor_box(mut w, 3.0f32, floor_y + 0.2f32, 0.08f32, 0.5f32, 0.5f32, 0.5f32, FW_SENSOR_WONDER_BUD, 2.0f32)
+    w.char_state.pos = math.Vec3.new(3.0f32, floor_y + 0.02f32, 0.08f32)
+    let r_spark = w.step(MangoFletchInput {}, dt)
+    assert r_spark.coins_collected == 0u32 && r_spark.bonus_score == 800u32 && r_spark.bud_bloom_reward == 3u8
+
+    spawn_sensor_box(mut w, 4.0f32, floor_y + 0.2f32, 0.08f32, 0.5f32, 0.5f32, 0.5f32, FW_SENSOR_WONDER_BUD, 1.0f32)
+    w.char_state.pos = math.Vec3.new(4.0f32, floor_y + 0.02f32, 0.08f32)
+    let r_bounce = w.step(MangoFletchInput {}, dt)
+    assert r_bounce.bloom_hop_triggered && r_bounce.bud_bloom_reward == 2u8 && r_bounce.player_vel.y > 8.0f32
+
+    // 2. Wonder Flower activates wonder_active; Wonder Seed clears wonder_active, sets collected & +1000 bonus
+    spawn_sensor_box(mut w, 6.0f32, floor_y + 0.3f32, 0.08f32, 0.5f32, 0.5f32, 0.5f32, FW_SENSOR_WONDER_FLOWER, 1.0f32)
+    w.char_state.pos = math.Vec3.new(6.0f32, floor_y + 0.02f32, 0.08f32)
+    w.char_state.vel = math.Vec3.ZERO
+    let r_wf = w.step(MangoFletchInput {}, dt)
+    assert w.wonder_active && r_wf.wonder_flower_triggered && !w.wonder_seed_collected
+
+    spawn_sensor_box(mut w, 8.0f32, floor_y + 0.3f32, 0.08f32, 0.5f32, 0.5f32, 0.5f32, FW_SENSOR_WONDER_SEED, 1.0f32)
+    w.char_state.pos = math.Vec3.new(8.0f32, floor_y + 0.02f32, 0.08f32)
+    let r_ws = w.step(MangoFletchInput {}, dt)
+    assert !w.wonder_active && w.wonder_seed_collected && r_ws.wonder_seed_triggered && r_ws.bonus_score == 1800u32
+
+    // 3. Crumbling bridge plank falls cleanly below 0 after deactivation
+    let br_pos = math.Vec3.new(12.0f32, floor_y + 1.0f32, 0.08f32)
+    let br_cid = w.cw.spawn(
+        fletch.Collider3DDef.static_box(br_pos, math.Vec3.new(1.0f32, 0.1f32, 0.8f32))
+            .with_motion(.Kinematic).with_surface(w.surface_ids[1]),
+    )
+    w.moving_plats.push(FwMovingPlat {
+        collider: br_cid, base_pos: br_pos, cur_pos: br_pos, half_ext: math.Vec3.new(1.0f32, 0.1f32, 0.8f32),
+        amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
+        is_crumble: true, is_bridge: true, triggered: false, timer: 0.0f32, active: true,
+        prev_pos: br_pos,
+    })
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(12.0f32, floor_y + 1.12f32, 0.08f32))
+    for _ in 0..42u32 {
+        let _ = w.step(MangoFletchInput {}, dt)
+    }
+    assert !w.moving_plats[0].active && w.moving_plats[0].fall_y < -0.2f32
 }

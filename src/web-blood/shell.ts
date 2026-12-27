@@ -52,8 +52,8 @@ const FLAG_DOWNLOAD_DIRTY = 256;
 
 const CLOUD_KEY = 'smw_blood_cloud_v2';
 const MAX_C3D_DESCS = 16;
-const MAX_C3D_DRAWS = 256;
-const MAX_C3D_SRC = 393216;
+const MAX_C3D_DRAWS = 512;
+const MAX_C3D_SRC = 786432;
 const MAX_C2D_DESCS = 8;
 const MAX_C2D_DRAWS = 16;
 const MAX_C2D_SRC = 131072;
@@ -211,6 +211,8 @@ export interface BloodHudSnapshot {
   starPowerSec: number;
   pSwitchSec: number;
   playtestTimeSec: number;
+  camX: number;
+  wonderMix: number;
   hearts: number;
   maxHearts: number;
   coins: number;
@@ -226,11 +228,16 @@ export interface BloodHudSnapshot {
   victory: boolean;
   gameOver: boolean;
   wonderActive: boolean;
+  wonderSeedCollected: boolean;
   checkpointActive: boolean;
   hasKey: boolean;
   noDamage: boolean;
   playtestGoalReached: boolean;
   inPlaytest: boolean;
+  wonderBudsBloomed: number;
+  yellowStars: number;
+  stomps: number;
+  lastBudReward: number;
 }
 
 export interface BloodWebController {
@@ -359,6 +366,8 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   starPowerSec: 0,
   pSwitchSec: 0,
   playtestTimeSec: 0,
+  camX: 4.35,
+  wonderMix: 0,
   hearts: 3,
   maxHearts: 3,
   coins: 0,
@@ -374,11 +383,16 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   victory: false,
   gameOver: false,
   wonderActive: false,
+  wonderSeedCollected: false,
   checkpointActive: false,
   hasKey: false,
   noDamage: true,
   playtestGoalReached: false,
   inPlaytest: false,
+  wonderBudsBloomed: 0,
+  yellowStars: 0,
+  stomps: 0,
+  lastBudReward: 0,
 };
 
 function buildCampaignWorldTabs(
@@ -716,8 +730,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     const ioBlk = trackBlk(e, MAX_IO_BYTES);
-    const hudF32Blk = trackBlk(e, 32);
-    const hudU32Blk = trackBlk(e, 48);
+    const hudF32Blk = trackBlk(e, 48);
+    const hudU32Blk = trackBlk(e, 64);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
 
     handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
@@ -960,6 +974,120 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevHudGameOver = false;
     let prevHudWorld = 1;
     let prevHudPhase = 1;
+    let welcomeDismissed = Boolean(shotParam || requestedStage || requestedLevel);
+    let startPlayerXPx: number | null = null;
+    let hudEventsInit = false;
+    let prevEvtCoins = 0;
+    let prevEvtWonderCoins = 0;
+    let prevEvtWonderActive = false;
+    let prevEvtWonderSeed = false;
+    let prevEvtCheckpoint = false;
+    let prevEvtBuds = 0;
+    let prevEvtYellowStars = 0;
+    let prevEvtLives = 3;
+    let prevEvtStomps = 0;
+    let popupRoot: HTMLDivElement | null = null;
+    if (!opts.startInStudio && disableOverlay) {
+      const existingPopups = document.getElementById('blood-world-popups');
+      if (existingPopups) existingPopups.remove();
+      popupRoot = document.createElement('div');
+      popupRoot.id = 'blood-world-popups';
+      popupRoot.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:12;';
+      document.body.appendChild(popupRoot);
+    }
+    const clearWorldPopups = () => {
+      if (popupRoot) popupRoot.innerHTML = '';
+    };
+    const projectWorldToScreen = (wx: number, wy: number, wz: number, camX: number): { x: number; y: number } => {
+      const yawRad = (3.0 * Math.PI) / 180.0;
+      const cx = camX + Math.sin(yawRad) * 13.0;
+      const cy = 5.6;
+      const cz = Math.cos(yawRad) * 13.0;
+      const fx = camX - cx;
+      const fy = 2.4 - cy;
+      const fz = -cz;
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      const fnx = fx / fl;
+      const fny = fy / fl;
+      const fnz = fz / fl;
+      // right = normalize(cross(forward, (0,1,0))) = normalize((-fnz, 0, fnx))
+      const rl = Math.hypot(-fnz, fnx) || 1;
+      const rnx = -fnz / rl;
+      const rnz = fnx / rl;
+      // up = cross(right, forward)
+      const unx = -rnz * fny;
+      const uny = rnz * fnx - rnx * fnz;
+      const unz = rnx * fny;
+      const dx = wx - cx;
+      const dy = wy - cy;
+      const dz = wz - cz;
+      const zCam = dx * fnx + dy * fny + dz * fnz;
+      const w = canvas.clientWidth || window.innerWidth || 1280;
+      const h = canvas.clientHeight || window.innerHeight || 720;
+      if (zCam <= 0.1) return { x: w * 0.5, y: h * 0.42 };
+      const xCam = dx * rnx + dz * rnz;
+      const yCam = dx * unx + dy * uny + dz * unz;
+      const tanHalfFov = Math.tan((14.0 * Math.PI) / 180.0);
+      const aspect = w / Math.max(1, h);
+      const ndcX = xCam / (zCam * tanHalfFov * aspect);
+      const ndcY = yCam / (zCam * tanHalfFov);
+      return {
+        x: Math.max(48, Math.min(w - 48, (ndcX * 0.5 + 0.5) * w)),
+        y: Math.max(64, Math.min(h - 64, (0.5 - ndcY * 0.5) * h)),
+      };
+    };
+    const spawnWorldPopup = (text: string, color: string, playerXPx: number, playerYPx: number, camX: number, scale = 1.0) => {
+      if (!popupRoot) return;
+      const pos = projectWorldToScreen(playerXPx / 48.0, (300.0 - playerYPx) / 48.0 + 0.65, 0.22, camX);
+      const el = document.createElement('div');
+      el.textContent = text;
+      el.style.cssText = [
+        'position:absolute',
+        `left:${Math.round(pos.x)}px`,
+        `top:${Math.round(pos.y)}px`,
+        `color:${color}`,
+        `font:900 ${Math.round(18 * scale)}px/1 system-ui,-apple-system,sans-serif`,
+        'letter-spacing:0.03em',
+        'white-space:nowrap',
+        'text-shadow:0 2px 0 rgba(12,18,32,0.92),0 -1px 0 rgba(12,18,32,0.85),2px 0 0 rgba(12,18,32,0.85),-2px 0 0 rgba(12,18,32,0.85),0 6px 14px rgba(0,0,0,0.45)',
+        'transform:translate(-50%,-50%) scale(0.82)',
+        'opacity:1',
+        'will-change:transform,opacity',
+      ].join(';');
+      popupRoot.appendChild(el);
+      if (typeof el.animate === 'function') {
+        const anim = el.animate(
+          [
+            { transform: 'translate(-50%,-50%) scale(0.82)', opacity: 1 },
+            { transform: 'translate(-50%,-115%) scale(1.08)', opacity: 1, offset: 0.28 },
+            { transform: 'translate(-50%,-210%) scale(0.96)', opacity: 0 },
+          ],
+          { duration: 950, easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)', fill: 'forwards' },
+        );
+        anim.onfinish = () => el.remove();
+      } else {
+        window.setTimeout(() => el.remove(), 950);
+      }
+    };
+    const resetHudEventTrackers = (snap?: BloodHudSnapshot) => {
+      hudEventsInit = Boolean(snap);
+      startPlayerXPx = snap ? snap.playerXPx : null;
+      prevEvtCoins = snap?.coins ?? 0;
+      prevEvtWonderCoins = snap?.wonderCoins ?? 0;
+      prevEvtWonderActive = snap?.wonderActive ?? false;
+      prevEvtWonderSeed = snap?.wonderSeedCollected ?? false;
+      prevEvtCheckpoint = snap?.checkpointActive ?? false;
+      prevEvtBuds = snap?.wonderBudsBloomed ?? 0;
+      prevEvtYellowStars = snap?.yellowStars ?? 0;
+      prevEvtLives = snap?.lives ?? 3;
+      prevEvtStomps = snap?.stomps ?? 0;
+      clearWorldPopups();
+    };
+    const dismissWelcomeOnce = () => {
+      if (welcomeDismissed || !hudUi) return;
+      welcomeDismissed = true;
+      hudUi.dismissWelcome();
+    };
     let touchFallbackEl: HTMLElement | null = null;
     const prevTouchActions = new Set<InputAction>();
     const prevPadActions = new Set<InputAction>();
@@ -968,10 +1096,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
-      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 8, hudU32Blk.p, 12);
+      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 12, hudU32Blk.p, 16);
       if (!okHud) return latestHud;
-      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 8);
-      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 12);
+      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 12);
+      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 16);
       const hf = u[11];
       latestHud = {
         timerSec: f[0],
@@ -982,6 +1110,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         starPowerSec: f[5],
         pSwitchSec: f[6],
         playtestTimeSec: f[7],
+        camX: f[8],
+        wonderMix: f[9],
         hearts: u[0],
         maxHearts: u[1],
         coins: u[2],
@@ -1002,6 +1132,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         noDamage: (hf & 64) !== 0,
         playtestGoalReached: (hf & 128) !== 0,
         inPlaytest: (hf & 256) !== 0,
+        wonderSeedCollected: (hf & 512) !== 0,
+        wonderBudsBloomed: u[12],
+        yellowStars: u[13],
+        stomps: u[14],
+        lastBudReward: u[15] & 0xFF,
       };
       return latestHud;
     };
@@ -1038,7 +1173,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         phaseCode: meta.phaseCode,
         name: meta.name,
         difficulty: meta.difficulty,
-        worldName: meta.worldName,
+        worldName: `World ${meta.worldNum}: ${meta.worldName}`,
       });
       hudUi.updatePersonalBest(world1RecordsMap.get(stageId) ?? null, meta.parTime);
     };
@@ -1052,7 +1187,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       prevHudPaused = false;
       prevHudVictory = false;
       prevHudGameOver = false;
+      audio.setStageClearDucked(false);
       audio.setPaused(false);
+      resetHudEventTrackers(readHudSnapshot());
     };
 
     if (!opts.startInStudio && (requestedLevel || requestedStage || userLightingSelection !== 'auto')) {
@@ -1191,6 +1328,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
         if (!qa.inStudio) ev.preventDefault();
       }
+      if (!qa.inStudio && (DEFAULT_WASM_GAMEPLAY_KEYS.has(ev.code) || Object.values(controlBindings.keys).includes(ev.code))) {
+        dismissWelcomeOnce();
+      }
       if (ev.key.length === 1) {
         withTempBytes(e, encoder.encode(ev.key), (p, n) => e.mango_web_push_text(handle, p, n));
       }
@@ -1313,8 +1453,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.biome = bi;
         applyEffectiveLighting();
         void audio.setBiome(bi);
+        audio.setStageClearDucked(false);
         syncHudStageMeta(norm);
         hudUi?.updateTimer(0);
+        prevHudPaused = false;
+        prevHudVictory = false;
+        prevHudGameOver = false;
+        resetHudEventTrackers(readHudSnapshot());
       }
       return ok !== 0;
     };
@@ -1435,7 +1580,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const tPressed = tOn && !prevTouchActions.has(action);
             const pPressed = pOn && !prevPadActions.has(action);
             if (kDown || tOn || pOn) effKeys.add(canonCode);
-            if (kPressed || tPressed || pPressed) effPressed.add(canonCode);
+            if (kPressed || tPressed || pPressed) {
+              effPressed.add(canonCode);
+              dismissWelcomeOnce();
+            }
           }
           prevTouchActions.clear();
           for (const a of nextTouchActions) prevTouchActions.add(a);
@@ -1603,6 +1751,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           const hSnap = readHudSnapshot();
           if (hudUi) {
+            if (!hudEventsInit) {
+              resetHudEventTrackers(hSnap);
+            }
+            if (startPlayerXPx === null) startPlayerXPx = hSnap.playerXPx;
+            if (!welcomeDismissed && (Math.abs(hSnap.playerXPx - startPlayerXPx) > 3.0 || hSnap.victory || hSnap.gameOver || hSnap.paused)) {
+              dismissWelcomeOnce();
+            }
             if (!activeCustomLevel && hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
               prevHudWorld = hSnap.activeWorld;
               prevHudPhase = hSnap.activePhase;
@@ -1614,27 +1769,94 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               lives: hSnap.lives,
               score: hSnap.score,
               coinsCollected: hSnap.coins,
-              totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+              totalCoins: hSnap.totalCoins,
               checkpointActive: hSnap.checkpointActive,
             });
             hudUi.updateProgress(hSnap.progress01, {
               checkpoint: hSnap.checkpointActive,
-              whimsy: hSnap.wonderActive,
+              whimsy: hSnap.wonderActive || hSnap.wonderSeedCollected,
               goal: hSnap.victory,
             });
             hudUi.setWonderProgress(
               hSnap.wonderCoins,
-              Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins),
-              hSnap.greenStars > 0,
+              hSnap.totalWonderCoins,
+              hSnap.wonderSeedCollected,
               hSnap.wonderActive,
             );
             hudUi.updateTimer(hSnap.timerSec);
+
+            // World-space floating popups + bottom toast notifications on monotonic gameplay transitions
+            if (hudEventsInit) {
+              if (hSnap.coins > prevEvtCoins) {
+                spawnWorldPopup('+100', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
+                hudUi.popScore();
+              }
+              if (hSnap.wonderBudsBloomed > prevEvtBuds) {
+                if (hSnap.lastBudReward === 2) {
+                  spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                } else if (hSnap.lastBudReward === 3) {
+                  spawnWorldPopup('+300 SPARKLE!', '#7ceeff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.05);
+                  hudUi.popScore();
+                } else {
+                  spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                  hudUi.popScore();
+                }
+              }
+              if (hSnap.yellowStars > prevEvtYellowStars) {
+                spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                hudUi.popScore();
+              }
+              if (hSnap.stomps > prevEvtStomps) {
+                spawnWorldPopup('+200', '#ffd266', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
+                hudUi.popScore();
+              }
+              if (hSnap.checkpointActive && !prevEvtCheckpoint) {
+                spawnWorldPopup('CHECKPOINT!', '#66f0ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.12);
+                hudUi.showToast('Checkpoint Reached!', 1600, 'checkpoint');
+              }
+              if (hSnap.wonderCoins > prevEvtWonderCoins) {
+                const wcTotal = Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins);
+                const wcTxt = wcTotal > 0 && hSnap.wonderCoins >= wcTotal
+                  ? `ALL ${hSnap.wonderCoins}/${wcTotal} WHIMSY`
+                  : `WHIMSY ${hSnap.wonderCoins}/${wcTotal}!`;
+                spawnWorldPopup(wcTxt, '#d892ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.15);
+                hudUi.showToast(`Whimsy Coin ${hSnap.wonderCoins}/${wcTotal}!`, 1600, 'whimsy');
+                hudUi.popScore();
+              }
+              if (hSnap.wonderActive && !prevEvtWonderActive) {
+                spawnWorldPopup('WHIMSY BLOOM!', '#7cf4ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.24);
+                hudUi.showToast('WHIMSY BLOOM! Ride the Wave!', 2200, 'whimsy');
+              }
+              if (hSnap.wonderSeedCollected && !prevEvtWonderSeed) {
+                spawnWorldPopup('WHIMSY SEED! +1000', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.22);
+                hudUi.showToast('WHIMSY SEED! +1000', 2200, 'whimsy');
+                hudUi.popScore();
+              }
+              if (hSnap.lives > prevEvtLives) {
+                const diff = hSnap.lives - prevEvtLives;
+                spawnWorldPopup(diff > 1 ? `${diff}-UP!` : '1-UP!', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.20);
+                hudUi.showToast(diff > 1 ? `${diff}-UP! Extra Lives!` : '1-UP! Extra Life!', 1600, 'life');
+                hudUi.popHearts();
+              }
+            }
+            prevEvtCoins = hSnap.coins;
+            prevEvtWonderCoins = hSnap.wonderCoins;
+            prevEvtWonderActive = hSnap.wonderActive;
+            prevEvtWonderSeed = hSnap.wonderSeedCollected;
+            prevEvtCheckpoint = hSnap.checkpointActive;
+            prevEvtBuds = hSnap.wonderBudsBloomed;
+            prevEvtYellowStars = hSnap.yellowStars;
+            prevEvtLives = hSnap.lives;
+            prevEvtStomps = hSnap.stomps;
+
             if (hSnap.paused !== prevHudPaused) {
               prevHudPaused = hSnap.paused;
               if (hSnap.paused) hudUi.openDrawer('pause');
               else hudUi.closeDrawer();
             }
             if (hSnap.victory && !prevHudVictory) {
+              dismissWelcomeOnce();
+              audio.setStageClearDucked(true);
               const allCoins = hSnap.totalCoins > 0 && hSnap.coins >= hSnap.totalCoins;
               const noDamage = hSnap.noDamage;
               const underPar = hSnap.timerSec <= hSnap.parTimeSec;
@@ -1645,8 +1867,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               const prevRec = recMap.get(recKey);
               const prevBestTimeSec = typeof prevRec?.bestTime === 'number' && Number.isFinite(prevRec.bestTime) ? prevRec.bestTime : undefined;
               const isNewPb = prevBestTimeSec === undefined || hSnap.timerSec < prevBestTimeSec;
-              const wonderTotal = Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins);
-              const hasSeed = isCustom ? Boolean(activeCustomLevel?.wonder_seed) : Boolean(meta?.hasWonderSeed);
+              const wonderTotal = hSnap.totalWonderCoins;
+              const hasSeed = hSnap.wonderSeedCollected;
               const rank = computeClearRank(allCoins, noDamage, underPar, hSnap.wonderCoins, wonderTotal, hasSeed);
               if (!shotParam && isSafeRecordKey(recKey)) {
                 const bestRank = prevRec?.bestRank && RANK_ORDER[prevRec.bestRank] > RANK_ORDER[rank] ? prevRec.bestRank : rank;
@@ -1667,7 +1889,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               hudUi.showStageClear({
                 score: hSnap.score,
                 coinsCollected: hSnap.coins,
-                totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+                totalCoins: hSnap.totalCoins,
                 timeSec: hSnap.timerSec,
                 bestTimeSec: isNewPb ? hSnap.timerSec : prevBestTimeSec,
                 prevBestTimeSec,
@@ -1692,7 +1914,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               hudUi.showGameOver({
                 score: hSnap.score,
                 coinsCollected: hSnap.coins,
-                totalCoins: Math.max(hSnap.totalCoins, hSnap.coins),
+                totalCoins: hSnap.totalCoins,
               });
             }
             prevHudVictory = hSnap.victory;
@@ -1763,6 +1985,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       canvas.removeEventListener('pointerdown', onFirstGesture);
       inputCtrl.dispose();
       hudUi?.dispose();
+      popupRoot?.remove();
       touchFallbackEl?.remove();
       audio.dispose();
       renderer?.dispose();

@@ -5,7 +5,8 @@ const GA_ID_PATTERN = /^G-[A-Z0-9]+$/i;
 function googleAnalyticsPlugin(rawId: string): Plugin {
   return {
     name: 'super-mango-ga4',
-    transformIndexHtml(html) {
+    transformIndexHtml(html, ctx) {
+      if (/\/blood\//.test(ctx?.path || '') || /[\\/]blood[\\/]/.test(ctx?.filename || '')) return html;
       const trimmed = rawId.trim();
       if (!GA_ID_PATTERN.test(trimmed) || /^G-X+$/i.test(trimmed)) return html;
       const gaId = trimmed.toUpperCase();

@@ -50,6 +50,13 @@ pub struct MangoFletchStepReport {
     pub hit_stop_sec: f32 = 0.0f32
     pub red_stars_collected: u32 = 0u32
     pub wonder_buds_bloomed: u32 = 0u32
+    pub wonder_seed_collected: bool = false
+    pub bonus_score: u32 = 0u32
+    pub yellow_stars_collected: u32 = 0u32
+    pub wonder_flower_triggered: bool = false
+    pub wonder_seed_triggered: bool = false
+    pub bloom_hop_triggered: bool = false
+    pub bud_bloom_reward: u8 = 0u8
 }
 
 pub const FW_SENSOR_COIN: u8 = 1u8
@@ -126,6 +133,8 @@ pub struct FwMovingPlat {
     pub wave_amp_px: f32 = 5.0f32
     pub wave_phase: f32 = 0.0f32
     pub prev_pos: math.Vec3
+    pub fall_y: f32 = 0.0f32
+    pub fall_vel_y: f32 = 0.0f32
 }
 
 pub struct FwRail {
@@ -251,6 +260,7 @@ pub struct MangoFletchWorld {
     pub stomps: u32
     pub hurt_count: u32
     pub wonder_active: bool
+    pub wonder_seed_collected: bool
     pub goal_reached: bool
     pub world_w3d: f32
     pub fluid: FluidKind
@@ -264,7 +274,10 @@ pub struct MangoFletchWorld {
     pub total_wonder_coins: u32
     pub green_stars_collected: u32
     pub red_stars_collected: u32
+    pub yellow_stars_collected: u32
     pub wonder_buds_bloomed: u32
+    pub bonus_score: u32
+    pub last_bud_reward: u8
     pub walk_speed_scale: f32
     pub run_speed_scale: f32
     pub game_over: bool
@@ -639,6 +652,7 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         stomps: 0u32,
         hurt_count: 0u32,
         wonder_active: false,
+        wonder_seed_collected: false,
         goal_reached: false,
         world_w3d: world_width_3d(screen_count).to_f32(),
         fluid,
@@ -652,7 +666,10 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         total_wonder_coins: 0u32,
         green_stars_collected: 0u32,
         red_stars_collected: 0u32,
+        yellow_stars_collected: 0u32,
         wonder_buds_bloomed: 0u32,
+        bonus_score: 0u32,
+        last_bud_reward: 0u8,
         walk_speed_scale: 1.0f32,
         run_speed_scale: 1.0f32,
         game_over: false,
@@ -1278,7 +1295,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
-                let base_y = floor_top - 0.18f32
+                let base_y = 0.36f32
                 let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 1.9f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.7f32 })
@@ -1289,7 +1306,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
-                let base_y = floor_top - 0.16f32
+                let base_y = 0.38f32
                 let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 2.6f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.4f32 })
@@ -1558,6 +1575,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let gp_landed = false
     let bounced = false
     let cp_activated = false
+    let wonder_flower_triggered = false
+    let wonder_seed_triggered = false
+    let bloom_hop_triggered = false
+    let bud_bloom_reward: u8 = 0u8
     let shake_impulse = 0.0f32
     let hit_stop_sec = 0.0f32
     w.last_goal_blocked_reason = ""
@@ -1568,17 +1589,25 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let carry_dx = 0.0f32
     let carry_dy = 0.0f32
     for mp in mut w.moving_plats {
-        if !mp.active { continue }
+        if !mp.active {
+            if mp.is_bridge && mp.fall_y > -6.0f32 {
+                mp.fall_vel_y = mp.fall_vel_y - 16.0f32 * dt
+                mp.fall_y = mp.fall_y + mp.fall_vel_y * dt
+            }
+            continue
+        }
         mp.prev_pos = mp.cur_pos
+        let on_top_tol = if mp.is_bridge { 0.24f32 } else { 0.16f32 }
         let on_top =
             std.f32.abs(p_feet.x - mp.prev_pos.x) <= mp.half_ext.x + 0.22f32 &&
-            std.f32.abs(p_feet.y - (mp.prev_pos.y + mp.half_ext.y)) <= 0.16f32
+            std.f32.abs(p_feet.y - (mp.prev_pos.y + mp.half_ext.y)) <= on_top_tol
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
             if on_top { mp.triggered = true }
             if mp.triggered {
                 mp.timer = mp.timer + dt
                 if mp.timer >= 0.45f32 {
                     mp.active = false
+                    mp.fall_vel_y = -1.2f32
                     let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
                 }
             }
@@ -1725,7 +1754,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if !en.alive { continue }
         if w.pw.position(en.body) is .Some(pos) {
             if en.kind == FW_ENEMY_FISH {
-                let hop = std.f32.max(0.0f32, std.f32.sin(w.time_sec * en.vx + en.phase)) * 0.85f32
+                let hop = std.f32.max(0.0f32, std.f32.sin(w.time_sec * en.vx + en.phase)) * 0.95f32
                 w.pw.set_position(en.body, math.Vec3.new(en.x0, en.base_y + hop, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
                 let mid = (en.x0 + en.x1) * 0.5f32
@@ -1913,7 +1942,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if w.hearts < w.max_hearts {
                 w.hearts = w.hearts + 1u32
             } else {
-                w.coins_collected = w.coins_collected + 5u32
+                w.bonus_score = w.bonus_score + 300u32
             }
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(12u32)
@@ -1929,22 +1958,31 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 w.bounced_this_air = true
                 w.jump_cut_applied = false
                 bounced = true
+                bloom_hop_triggered = true
+                bud_bloom_reward = 2u8
+                w.last_bud_reward = 2u8
             } else if s.value >= 1.5f32 {
-                w.coins_collected = w.coins_collected + 1u32
+                w.bonus_score = w.bonus_score + 300u32
+                bud_bloom_reward = 3u8
+                w.last_bud_reward = 3u8
                 if w.char_state.vel.y < 6.4f32 { w.char_state.vel.y = 6.4f32 }
                 w.char_state.grounded = false
             } else {
-                w.coins_collected = w.coins_collected + 3u32
+                w.bonus_score = w.bonus_score + 500u32
+                bud_bloom_reward = 1u8
+                w.last_bud_reward = 1u8
                 if w.char_state.vel.y < 5.2f32 { w.char_state.vel.y = 5.2f32 }
                 w.char_state.grounded = false
             }
         } else if s.kind == FW_SENSOR_SECRET_STASH {
             s.active = false
-            w.coins_collected = w.coins_collected + s.value.to_u32()
+            w.bonus_score = w.bonus_score + (s.value.to_u32() * 100u32)
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(14u32)
         } else if s.kind == FW_SENSOR_STAR_POWER {
             s.active = false
+            w.yellow_stars_collected = w.yellow_stars_collected + 1u32
+            w.bonus_score = w.bonus_score + 300u32
             w.star_power_timer = if s.value > 1.0f32 { s.value } else { 8.0f32 }
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(12u32)
@@ -1954,11 +1992,20 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             cp_activated = true
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(10u32)
-        } else if s.kind == FW_SENSOR_WONDER_FLOWER || s.kind == FW_SENSOR_WONDER_SEED {
+        } else if s.kind == FW_SENSOR_WONDER_FLOWER {
             s.active = false
             w.wonder_active = true
+            wonder_flower_triggered = true
             w.emitter.config.origin = s.pos
-            let _ = w.emitter.emit_burst(12u32)
+            let _ = w.emitter.emit_burst(16u32)
+        } else if s.kind == FW_SENSOR_WONDER_SEED {
+            s.active = false
+            w.wonder_active = false
+            w.wonder_seed_collected = true
+            wonder_seed_triggered = true
+            w.bonus_score = w.bonus_score + 1000u32
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(20u32)
         } else if s.kind == FW_SENSOR_KEY {
             s.active = false
             w.keys_collected = w.keys_collected + 1u32
@@ -2142,5 +2189,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         hit_stop_sec,
         red_stars_collected: w.red_stars_collected,
         wonder_buds_bloomed: w.wonder_buds_bloomed,
+        wonder_seed_collected: w.wonder_seed_collected,
+        bonus_score: w.bonus_score,
+        yellow_stars_collected: w.yellow_stars_collected,
+        wonder_flower_triggered,
+        wonder_seed_triggered,
+        bloom_hop_triggered,
+        bud_bloom_reward,
     }
 }

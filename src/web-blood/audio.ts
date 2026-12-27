@@ -51,6 +51,7 @@ export class BloodWebAudio {
   private activeMusic: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
   private activeBiome = -1;
   private muted = false;
+  private stageClearDucked = false;
   private volumes: Record<AudioVolumeChannel, number> = {
     master: 0.72,
     music: 1.0,
@@ -121,7 +122,8 @@ export class BloodWebAudio {
     if (channel === 'master' && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : clamped, this.ctx.currentTime, 0.03);
     } else if (channel === 'music' && this.musicGain) {
-      this.musicGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03);
+      const target = this.stageClearDucked ? clamped * 0.28 : clamped;
+      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
     } else if (channel === 'sfx' && this.sfxGain) {
       this.sfxGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.03);
     } else if (channel === 'ambience' && this.ambienceGain) {
@@ -218,6 +220,13 @@ export class BloodWebAudio {
     } finally {
       if (this.loadingBiome === idx) this.loadingBiome = -1;
     }
+  }
+
+  setStageClearDucked(ducked: boolean): void {
+    this.stageClearDucked = Boolean(ducked);
+    if (!this.musicGain || !this.ctx) return;
+    const target = this.stageClearDucked ? this.volumes.music * 0.28 : this.volumes.music;
+    this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.22);
   }
 
   setWonderActive(wonder: boolean): void {
