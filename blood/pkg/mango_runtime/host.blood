@@ -651,6 +651,7 @@ pub fn run_interactive(
     let ui = fletch.UiContext.new(fletch.UiStyle.dark())
     let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
     let cam_rig = mango_render.CameraRig3D.default_stage()
+    cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
     let t_sec = 0.0f32
     let hit_stop_timer = 0.0f32
     let toast_timer = 0.0f32
@@ -708,7 +709,7 @@ pub fn run_interactive(
                         st.mode = .Edit
                         st.modal = .None
                         renderer.reload_stage(st.doc.to_stage_visual())
-                        fw = st.doc.to_fletch_world()
+                        fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -733,7 +734,7 @@ pub fn run_interactive(
             }
             if sr.reload_3d_stage || gp_reload {
                 renderer.reload_stage(st.doc.to_stage_visual())
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -744,7 +745,7 @@ pub fn run_interactive(
                 }
             }
             if sr.restart_playtest || gp_restart {
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -791,7 +792,7 @@ pub fn run_interactive(
                             st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
-                            fw = st.doc.to_fletch_world()
+                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                             afb = mango_render.AudioFeedbackTracker.new()
                             let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                             mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -811,7 +812,7 @@ pub fn run_interactive(
                 st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
                 mango_studio.sync_creator_lock(mut st)
                 renderer.reload_stage(st.doc.to_stage_visual())
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -827,7 +828,7 @@ pub fn run_interactive(
                 st.mode = .Edit
                 st.modal = .None
                 renderer.reload_stage(st.doc.to_stage_visual())
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -870,7 +871,7 @@ pub fn run_interactive(
                         if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
                     }
                     if rep.game_over {
-                        fw = st.doc.to_fletch_world()
+                        fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -977,7 +978,7 @@ pub fn run_interactive(
                         toast_timer = 2.4f32
                         if go { hud.game_over = true }
                         else {
-                            fw = st.doc.to_fletch_world()
+                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                             afb = mango_render.AudioFeedbackTracker.new()
                             hud.hearts = fw.hearts
                         }
@@ -986,7 +987,7 @@ pub fn run_interactive(
                         hud.endless_lives = left
                         if go { hud.game_over = true }
                         else {
-                            fw = st.doc.to_fletch_world()
+                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                             afb = mango_render.AudioFeedbackTracker.new()
                             hud.hearts = fw.hearts
                         }
@@ -1050,7 +1051,7 @@ pub fn run_interactive(
                     if orig_opt is .Some(orig_doc) {
                         st.doc = orig_doc
                         renderer.reload_stage(st.doc.to_stage_visual())
-                        fw = st.doc.to_fletch_world()
+                        fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1092,7 +1093,7 @@ pub fn run_interactive(
                     doc_replaced_in_campaign = true
                     saved_campaign_doc_json = ""
                     renderer.reload_stage(st.doc.to_stage_visual())
-                    fw = st.doc.to_fletch_world()
+                    fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                     afb = mango_render.AudioFeedbackTracker.new()
                     let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                     mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1130,7 +1131,7 @@ pub fn run_interactive(
                         st.doc = load_studio_doc_by_id(tag, esn.stage_id)
                         doc_replaced_in_campaign = true
                         renderer.reload_stage(st.doc.to_stage_visual())
-                        fw = st.doc.to_fletch_world()
+                        fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                         afb = mango_render.AudioFeedbackTracker.new()
                         let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                         mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1197,7 +1198,7 @@ pub fn run_interactive(
                         update_rich_presence(hud.stage_name, hud.biome, endless.streak)
                     }
                 }
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1218,7 +1219,7 @@ pub fn run_interactive(
                                 doc_replaced_in_campaign = true
                                 mango_studio.sync_creator_lock(mut st)
                                 renderer.reload_stage(st.doc.to_stage_visual())
-                                fw = st.doc.to_fletch_world()
+                                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                                 afb = mango_render.AudioFeedbackTracker.new()
                                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1242,7 +1243,7 @@ pub fn run_interactive(
                             if orig_opt is .Some(orig_doc) {
                                 st.doc = orig_doc
                                 renderer.reload_stage(st.doc.to_stage_visual())
-                                fw = st.doc.to_fletch_world()
+                                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                                 afb = mango_render.AudioFeedbackTracker.new()
                                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
@@ -1274,7 +1275,7 @@ pub fn run_interactive(
                 st.doc = load_studio_doc_by_id(tag, sid)
                 doc_replaced_in_campaign = true
                 renderer.reload_stage(st.doc.to_stage_visual())
-                fw = st.doc.to_fletch_world()
+                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
                 mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
