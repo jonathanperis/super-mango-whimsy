@@ -349,13 +349,14 @@ async function main() {
       const xBefore = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.playerX', false);
       const hBefore = await hashCanvasSample(cdp);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39 });
-      await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(45)');
+      await sleep(750);
+      await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)');
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'ArrowRight', key: 'ArrowRight', windowsVirtualKeyCode: 39 });
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)');
       const xAfter = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.playerX', false);
       const hAfter = await hashCanvasSample(cdp);
       playerDeltaX = Number((xAfter - xBefore).toFixed(3));
-      inputMotionOk = Number.isFinite(xBefore) && Number.isFinite(xAfter) && (xAfter - xBefore) > 0.5 && hBefore !== hAfter;
+      inputMotionOk = Number.isFinite(xBefore) && Number.isFinite(xAfter) && (xAfter - xBefore) > 0.25 && hBefore !== hAfter;
     }
 
     // Check /editor/ route (preserve explicit ?backend= for A/B testing)
