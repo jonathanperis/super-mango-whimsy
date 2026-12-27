@@ -633,11 +633,11 @@ priv fn bk_sun_viaduct_arch(mut op: fletch.Mesh3D, mut em: fletch.Mesh3D, cx: f3
         bk_sphere(mut em, math.Vec3.new(lx, base_y + 1.46f32, cz + 0.04f32), 0.075f32, 0.095f32, 0.075f32, 6u32, 10u32, gold, gold_hi)
     }
     bk_arch_ring(mut op, math.Vec3.new(cx, base_y + 1.32f32, cz), 0.68f32, 0.94f32, 0.34f32, 18u32, 0.0f32, 3.14159265f32, stone_b)
-    // Lower sun medallion: burnished bronze-gold opaque disc behind proud glowing 5-point star
+    // Lower sun medallion: burnished bronze-gold opaque disc framing glowing 5-point star
     let sy = base_y + 2.22f32
     let sz = cz + 0.20f32
-    bk_sphere(mut op, math.Vec3.new(cx, sy, sz), 0.25f32, 0.25f32, 0.09f32, 7u32, 12u32, fletch.Rgba.rgb(184u8, 118u8, 24u8), fletch.Rgba.rgb(226u8, 162u8, 42u8))
-    bk_star5(mut em, math.Vec3.new(cx, sy, sz + 0.10f32), 0.34f32, 0.18f32, 0.05f32, fletch.Rgba.rgb(255u8, 224u8, 92u8))
+    bk_sphere(mut op, math.Vec3.new(cx, sy, sz), 0.40f32, 0.40f32, 0.10f32, 7u32, 12u32, fletch.Rgba.rgb(122u8, 74u8, 18u8), fletch.Rgba.rgb(168u8, 108u8, 26u8))
+    bk_star5(mut em, math.Vec3.new(cx, sy, sz + 0.11f32), 0.28f32, 0.14f32, 0.05f32, fletch.Rgba.rgb(255u8, 226u8, 98u8))
 }
 
 /// Compact Rune Shrine Portal grounded cleanly inside its platform footprint.
@@ -1027,7 +1027,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -5.56f32), math.Vec3.new(0.96f32, 0.08f32, 0.12f32), wall_c)
                 bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -5.56f32), math.Vec3.new(0.92f32, 0.08f32, 0.12f32), wall_c)
                 if bi % 2i32 == 0i32 {
-                    bk_banner(mut op, bay_x + 1.85f32, 4.65f32, -4.45f32, 1.06f32, 1.65f32, banner_red, gold)
+                    bk_banner(mut op, bay_x + 3.85f32, 4.90f32, -4.45f32, 1.06f32, 1.25f32, banner_red, gold)
                 }
                 let ty = 2.05f32
                 bk_taper_cyl(mut op, math.Vec3.new(bay_x, ty - 0.55f32, -4.35f32), 0.14f32, 0.34f32, 0.45f32, 10u32, iron_c, pier_c)
@@ -1120,17 +1120,21 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 tx = tx + 4.8f32
                 ti = ti + 1i32
             }
-            // Tall golden star-lamp posts avoiding axe arches and capped lower on elevated platforms
+            // Tall golden star-lamp posts clearing full axe-arch span [ax_x - 2.35, ax_x + 2.35] and lower on platforms
             let lx: f32 = 2.6f32
             let li: i32 = 0i32
             while lx < world_w3d - 1.0f32 {
                 let lx_use = lx
                 for ai_l in 0..stage.axe_traps.len() {
                     let ax_x = mango_core.wx(stage.axe_traps[ai_l].pillar_x_px.to_f64()).to_f32()
-                    if std.f32.abs(lx_use - ax_x) < 2.4f32 {
-                        lx_use = lx_use + 2.4f32
+                    if std.f32.abs(lx_use - ax_x) < 2.35f32 {
+                        lx_use = if lx_use <= ax_x { ax_x - 2.45f32 } else { ax_x + 2.45f32 }
                     }
                 }
+                let hits_arch = for ai_c in 0..stage.axe_traps.len() {
+                    let ax_x = mango_core.wx(stage.axe_traps[ai_c].pillar_x_px.to_f64()).to_f32()
+                    if std.f32.abs(lx_use - ax_x) < 2.25f32 { break true }
+                } else { false }
                 let on_plat = false
                 let base_y = floor_top
                 for pi_l in 0..stage.platforms.len() {
@@ -1153,7 +1157,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if lx_use >= gx0 - 0.25f32 && lx_use <= gx1 + 0.25f32 { break true }
                 } else { false }
                 let lamp_h = if on_plat { 1.95f32 } else { 2.55f32 }
-                if on_plat || !in_gap {
+                if !hits_arch && lx_use >= 1.0f32 && lx_use <= world_w3d - 1.0f32 && (on_plat || !in_gap) {
                     bk_taper_cyl(mut op, math.Vec3.new(lx_use, base_y - 0.08f32, -0.95f32), 0.075f32, 0.052f32, lamp_h, 8u32, gold, gold_hi)
                     bk_sphere(mut em_warm, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.88f32), 0.24f32, 0.24f32, 0.20f32, 7u32, 12u32, gold, gold_hi)
                     bk_star5(mut em_warm, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.68f32), 0.34f32, 0.15f32, 0.06f32, gold_hi)
