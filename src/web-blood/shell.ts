@@ -99,6 +99,7 @@ interface MangoWasmExports extends Record<string, unknown> {
     playerXPx: number,
     playerYPx: number,
   ) => number;
+  mango_web_get_player_x: (handle: bigint) => number;
   mango_web_load_cloud_save: (handle: bigint, ptr: number, len: number) => number;
   mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_push_text: (handle: bigint, ptr: number, len: number) => number;
@@ -159,6 +160,7 @@ export interface BloodWebQaApi {
   coins: number;
   hearts: number;
   wonderCoins: number;
+  playerX: number;
   wasmMemoryBytes: number;
   meshSyncCount: number;
   texSyncCount: number;
@@ -328,6 +330,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     coins: 0,
     hearts: 3,
     wonderCoins: 0,
+    playerX: 0,
     wasmMemoryBytes: 0,
     meshSyncCount: 0,
     texSyncCount: 0,
@@ -833,6 +836,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.coins = st[3];
           qa.hearts = st[4];
           qa.wonderCoins = st[5];
+          qa.playerX = e.mango_web_get_player_x(handle);
           qa.modelsLoaded = st[8];
           qa.texturesLoaded = st[9];
           qa.skinnedLoaded = st[15];

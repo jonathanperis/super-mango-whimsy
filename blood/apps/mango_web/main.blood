@@ -628,6 +628,15 @@ pub fn mango_web_set_qa_camera(handle: u64, active: u32, cam_x: f32, player_x_px
     1u32
 }
 
+@export("mango_web_get_player_x")
+pub fn mango_web_get_player_x(handle: u64) -> f32 {
+    if handle == 0u64 { return 0.0f32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0.0f32 }
+    let x = sess.fw.char_state.pos.x
+    let _ = std.hot.try_box_put(handle, move sess)
+    x
+}
+
 @export("mango_web_load_cloud_save")
 pub fn mango_web_load_cloud_save(handle: u64, bytes: [u8]) -> u32 {
     if handle == 0u64 || bytes.len() == 0u64 { return 0u32 }
