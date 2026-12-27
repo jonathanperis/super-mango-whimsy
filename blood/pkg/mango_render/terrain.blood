@@ -5,11 +5,43 @@ pub const FLOOR_Z_CENTER: f32 = 0.08f32
 pub const FLOOR_SCALE_Z: f32 = 1.18f32
 pub const PILLAR_Z_CENTER: f32 = -0.34f32
 pub const PILLAR_SCALE_Z: f32 = 0.56f32
-pub const GRASS_CAP_HALF_Z: f32 = 0.82f32
+pub const PILLAR_VISUAL_FRONT_Z: f32 = 0.12f32
+pub const GRASS_CAP_HALF_Z: f32 = 0.785f32
+pub const GRASS_CAP_BEVEL_R: f32 = 0.130f32
+pub const GRASS_CAP_TOP_OFFSET: f32 = 0.015f32
 pub const WATER_SURFACE_Y: f32 = 0.72f32
 pub const WATER_BODY_H: f32 = 5.8f32
 pub const VALLEY_RIVER_Y: f32 = -1.75f32
 pub const FLOOR_BOTTOM_Y: f32 = -4.2f32
+
+@derive(Copy, Eq)
+pub enum CapStyle {
+    Turf,
+    LeafScallop,
+    BasaltSlab,
+    CastleCapstone,
+    SnowCap,
+    WhimsyCap,
+}
+
+@derive(Copy, Eq)
+pub enum CliffKind {
+    Floor,
+    Terrace,
+    Pillar,
+    Island,
+}
+
+@derive(Copy)
+struct PerimeterPt {
+    x: f32
+    z: f32
+    sx: f32
+    sz: f32
+    nx: f32
+    nz: f32
+    arc_u: f32
+}
 
 @overflow(wrap)
 priv fn hash_unit(seed: i32, a: i32, b: i32) -> f32 {
@@ -19,22 +51,219 @@ priv fn hash_unit(seed: i32, a: i32, b: i32) -> f32 {
     u.to_f32() / 2147483647.0f32
 }
 
+priv fn smoothstep_f32(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let span = edge1 - edge0
+    if std.f32.abs(span) < 0.000001f32 {
+        return if x >= edge1 { 1.0f32 } else { 0.0f32 }
+    }
+    let t = std.f32.clamp((x - edge0) / span, 0.0f32, 1.0f32)
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+priv fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+priv fn clamp_u8_f32(x: f32) -> u8 {
+    std.num.clamp(std.f32.round(x).to_i32(), 0i32, 255i32).to_u8()
+}
+
+priv fn rgb_f(r: f32, g: f32, b: f32) -> fletch.Rgba {
+    fletch.Rgba.rgb(clamp_u8_f32(r * 255.0f32), clamp_u8_f32(g * 255.0f32), clamp_u8_f32(b * 255.0f32))
+}
+
+priv fn mul_rgba(c: fletch.Rgba, tint: fletch.Rgba) -> fletch.Rgba {
+    let r = (c.r.to_f32() * tint.r.to_f32() / 255.0f32)
+    let g = (c.g.to_f32() * tint.g.to_f32() / 255.0f32)
+    let b = (c.b.to_f32() * tint.b.to_f32() / 255.0f32)
+    fletch.Rgba.rgb(clamp_u8_f32(r), clamp_u8_f32(g), clamp_u8_f32(b))
+}
+
+priv fn scale_rgba(c: fletch.Rgba, mul: f32) -> fletch.Rgba {
+    fletch.Rgba.rgb(clamp_u8_f32(c.r.to_f32() * mul), clamp_u8_f32(c.g.to_f32() * mul), clamp_u8_f32(c.b.to_f32() * mul))
+}
+
+priv fn cap_style_for_biome(biome_id: str) -> CapStyle {
+    if biome_id == "canopy_glade" { .LeafScallop }
+    else if biome_id == "magma_basalt" { .BasaltSlab }
+    else if biome_id == "obsidian_keep" { .CastleCapstone }
+    else if biome_id == "frostbite_glacier" { .SnowCap }
+    else if biome_id == "starlight_whimsy" { .WhimsyCap }
+    else { .Turf }
+}
+
+priv fn sample_grass_cap_local_top_y(gz: f32) -> f32 {
+    let abs_z = std.f32.min(GRASS_CAP_HALF_Z, std.f32.abs(gz))
+    let dz_open = GRASS_CAP_HALF_Z - abs_z
+    let rz_in = std.f32.max(0.0f32, GRASS_CAP_BEVEL_R - dz_open)
+    let edge_t = std.f32.min(1.0f32, rz_in / GRASS_CAP_BEVEL_R)
+    let crown_z = std.f32.pow(std.f32.cos(1.5707963f32 * (abs_z / GRASS_CAP_HALF_Z)), 1.35f32)
+    let top_cushion = 0.023f32 * crown_z
+    let pillow_ridge = 0.017f32 + top_cushion + 0.015f32 * std.f32.sin(3.14159265f32 * std.f32.pow(edge_t, 0.85f32))
+    let top_roll = 0.032f32 * std.f32.pow(edge_t, 2.4f32)
+    pillow_ridge - top_roll
+}
+
+priv fn scallop_drop_at(wx_pos: f32, seed: i32, base_drop: f32, amp: f32) -> f32 {
+    let p = wx_pos * 1.04f32 + seed.to_f32() * 0.37f32
+    let w_a = 0.5f32 + 0.5f32 * std.f32.sin(p * 3.1f32 + 0.65f32 * std.f32.sin(p * 1.37f32 + 0.4f32))
+    let w_b = 0.5f32 + 0.5f32 * std.f32.cos(p * 5.3f32 - 0.55f32 * std.f32.cos(p * 2.13f32 - 0.9f32))
+    let w_c = 0.5f32 + 0.5f32 * std.f32.sin(p * 8.9f32 + seed.to_f32() * 1.1f32)
+    let macro = 0.80f32 + 0.20f32 * std.f32.sin(wx_pos * 0.68f32 + seed.to_f32() * 0.51f32)
+    let lobe = std.f32.pow(std.f32.clamp(w_a * 0.56f32 + w_b * 0.30f32 + w_c * 0.14f32, 0.0f32, 1.0f32), 1.35f32)
+    base_drop + amp * lobe * macro
+}
+
+priv fn eval_cliff_belly_offset(wx_pos: f32, wy_pos: f32, top_y: f32, seed: i32, kind: CliffKind) -> f32 {
+    let depth = std.f32.max(0.0f32, top_y - wy_pos)
+    let neck_t = smoothstep_f32(0.03f32, 0.24f32, depth)
+    let neck_recess = lerp_f32(-0.092f32, 0.036f32, neck_t)
+    let belly_mask = smoothstep_f32(0.08f32, 0.32f32, depth)
+    let strata_scale = if kind == .Island { 0.65f32 } else { 1.0f32 }
+    let s_f = seed.to_f32()
+    let strata_wave = 0.018f32 * std.f32.sin(wy_pos * 5.1f32 + 0.85f32 * std.f32.sin(wx_pos * 0.92f32 + s_f * 0.3f32))
+    let clay_swell = 0.040f32 * std.f32.sin(wx_pos * 1.14f32 + wy_pos * 1.48f32 + s_f * 0.71f32)
+        + 0.022f32 * std.f32.cos(wx_pos * 2.42f32 - wy_pos * 2.15f32 + s_f * 1.37f32)
+    neck_recess + belly_mask * strata_scale * (strata_wave + clay_swell)
+}
+
+priv fn rr_push_pt(
+    mut pts: Vec<PerimeterPt>,
+    cx: f32, cz: f32,
+    spine_hx: f32, spine_hz: f32, x_spine_mode: bool,
+    lx: f32, lz: f32, nx: f32, nz: f32,
+    mut arc_accum: f32,
+) -> f32 {
+    let sx = cx + (if x_spine_mode { std.f32.clamp(lx, -spine_hx, spine_hx) } else { 0.0f32 })
+    let sz = cz + (if x_spine_mode { 0.0f32 } else { std.f32.clamp(lz, -spine_hz, spine_hz) })
+    let wx_p = cx + lx
+    let wz_p = cz + lz
+    let n = pts.len()
+    if n > 0u64 {
+        let prev = pts[n - 1u64]
+        let dx = wx_p - prev.x
+        let dz = wz_p - prev.z
+        arc_accum = arc_accum + std.f32.sqrt(dx * dx + dz * dz)
+    }
+    pts.push(PerimeterPt { x: wx_p, z: wz_p, sx, sz, nx, nz, arc_u: arc_accum })
+    arc_accum
+}
+
+priv fn rr_add_seg(
+    mut pts: Vec<PerimeterPt>,
+    cx: f32, cz: f32,
+    spine_hx: f32, spine_hz: f32, x_spine_mode: bool,
+    x0: f32, z0: f32, x1: f32, z1: f32,
+    nx: f32, nz: f32, step: f32,
+    include_start: bool,
+    mut arc_accum: f32,
+) -> f32 {
+    let dx = x1 - x0
+    let dz = z1 - z0
+    let len = std.f32.sqrt(dx * dx + dz * dz)
+    let n_seg = std.num.max(1i32, std.f32.round(len / std.f32.max(0.08f32, step)).to_i32())
+    let k = if include_start { 0i32 } else { 1i32 }
+    while k <= n_seg {
+        let t = k.to_f32() / n_seg.to_f32()
+        arc_accum = rr_push_pt(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, lerp_f32(x0, x1, t), lerp_f32(z0, z1, t), nx, nz, mut arc_accum)
+        k = k + 1i32
+    }
+    arc_accum
+}
+
+priv fn rr_add_arc(
+    mut pts: Vec<PerimeterPt>,
+    cx: f32, cz: f32,
+    spine_hx: f32, spine_hz: f32, x_spine_mode: bool,
+    ax: f32, az: f32, cr: f32,
+    a0: f32, a1: f32, n_arc: i32,
+    mut arc_accum: f32,
+) -> f32 {
+    let k: i32 = 1i32
+    while k <= n_arc {
+        let ang = lerp_f32(a0, a1, k.to_f32() / n_arc.to_f32())
+        let ca = std.f32.cos(ang)
+        let sa = std.f32.sin(ang)
+        arc_accum = rr_push_pt(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, ax + ca * cr, az + sa * cr, ca, sa, mut arc_accum)
+        k = k + 1i32
+    }
+    arc_accum
+}
+
+priv fn sample_rounded_rect_ring(
+    cx: f32, cz: f32, hx: f32, hz: f32, corner_r: f32,
+    step_front: f32, step_side: f32, step_back: f32,
+) -> Vec<PerimeterPt> {
+    let cr = std.f32.min(corner_r, std.f32.min(hx * 0.45f32, hz * 0.45f32))
+    let ihx = std.f32.max(0.002f32, hx - cr)
+    let ihz = std.f32.max(0.002f32, hz - cr)
+    let x_spine_mode = hx >= hz
+    let spine_hx = if x_spine_mode { std.f32.max(0.0f32, hx - hz) } else { 0.0f32 }
+    let spine_hz = if x_spine_mode { 0.0f32 } else { std.f32.max(0.0f32, hz - hx) }
+    let pts: Vec<PerimeterPt> = []
+    let arc_accum: f32 = 0.0f32
+    let n_arc: i32 = 4i32
+    let pi: f32 = 3.14159265f32
+    let hpi: f32 = 1.5707963f32
+    arc_accum = rr_add_seg(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, 0.0f32, -hz, -ihx, -hz, 0.0f32, -1.0f32, step_back, true, mut arc_accum)
+    arc_accum = rr_add_arc(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, -ihx, -ihz, cr, -hpi, -pi, n_arc, mut arc_accum)
+    arc_accum = rr_add_seg(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, -hx, -ihz, -hx, ihz, -1.0f32, 0.0f32, step_side, false, mut arc_accum)
+    arc_accum = rr_add_arc(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, -ihx, ihz, cr, pi, hpi, n_arc, mut arc_accum)
+    arc_accum = rr_add_seg(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, -ihx, hz, ihx, hz, 0.0f32, 1.0f32, step_front, false, mut arc_accum)
+    arc_accum = rr_add_arc(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, ihx, ihz, cr, hpi, 0.0f32, n_arc, mut arc_accum)
+    arc_accum = rr_add_seg(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, hx, ihz, hx, -ihz, 1.0f32, 0.0f32, step_side, false, mut arc_accum)
+    arc_accum = rr_add_arc(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, ihx, -ihz, cr, 0.0f32, -hpi, n_arc, mut arc_accum)
+    let _ = rr_add_seg(mut pts, cx, cz, spine_hx, spine_hz, x_spine_mode, ihx, -hz, 0.0f32, -hz, 0.0f32, -1.0f32, step_back, false, mut arc_accum)
+    pts
+}
+
+priv fn compute_smooth_normals_and_stitch(mut verts: Vec<fletch.Vertex3D>, idxs: [u32], cols: u64, rows: u64) {
+    let vn = verts.len()
+    let acc: Vec<math.Vec3> = Vec.filled(vn, math.Vec3.ZERO)
+    let tri_end = (idxs.len() / 3u64) * 3u64
+    let k: u64 = 0u64
+    while k + 2u64 < tri_end {
+        let i0 = idxs[k].to_u64()
+        let i1 = idxs[k + 1u64].to_u64()
+        let i2 = idxs[k + 2u64].to_u64()
+        if i0 < vn && i1 < vn && i2 < vn {
+            let p0 = verts[i0].pos
+            let p1 = verts[i1].pos
+            let p2 = verts[i2].pos
+            let fn_raw = p1.sub(p0).cross(p2.sub(p0))
+            acc[i0] = acc[i0].add(fn_raw)
+            acc[i1] = acc[i1].add(fn_raw)
+            acc[i2] = acc[i2].add(fn_raw)
+        }
+        k = k + 3u64
+    }
+    for i in 0..vn {
+        let n = acc[i].normalize_or_zero()
+        verts[i].normal = if n.dot(n) > 0.01f32 { n } else { math.Vec3.Y }
+    }
+    // Stitch closed seam between column 0 and column cols - 1
+    if cols >= 2u64 {
+        for r in 0..rows {
+            let ia = r * cols
+            let ib = ia + (cols - 1u64)
+            if ib < vn {
+                let s = verts[ia].normal.add(verts[ib].normal).normalize_or_zero()
+                if s.dot(s) > 0.01f32 {
+                    verts[ia].normal = s
+                    verts[ib].normal = s
+                }
+            }
+        }
+    }
+}
+
 priv fn push_quad(
     mut verts: Vec<fletch.Vertex3D>,
     mut idxs: Vec<u32>,
-    p0: math.Vec3,
-    p1: math.Vec3,
-    p2: math.Vec3,
-    p3: math.Vec3,
-    uv0: math.Vec2,
-    uv1: math.Vec2,
-    uv2: math.Vec2,
-    uv3: math.Vec2,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3, p3: math.Vec3,
+    uv0: math.Vec2, uv1: math.Vec2, uv2: math.Vec2, uv3: math.Vec2,
     n: math.Vec3,
-    c0: fletch.Rgba,
-    c1: fletch.Rgba,
-    c2: fletch.Rgba,
-    c3: fletch.Rgba,
+    c0: fletch.Rgba, c1: fletch.Rgba, c2: fletch.Rgba, c3: fletch.Rgba,
 ) {
     let base = verts.len().to_u32()
     verts.push(fletch.Vertex3D.new(p0, n, uv0, c0))
@@ -59,235 +288,429 @@ priv fn empty_mesh() -> fletch.Mesh3D {
     fletch.Mesh3D { vertices: [], indices: [] }
 }
 
-priv fn scale_rgba(c: fletch.Rgba, mul: f32) -> fletch.Rgba {
-    let r = std.num.clamp(std.f32.round(c.r.to_f32() * mul).to_i32(), 0i32, 255i32).to_u8()
-    let g = std.num.clamp(std.f32.round(c.g.to_f32() * mul).to_i32(), 0i32, 255i32).to_u8()
-    let b = std.num.clamp(std.f32.round(c.b.to_f32() * mul).to_i32(), 0i32, 255i32).to_u8()
-    fletch.Rgba.rgb(r, g, b)
+priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
+    match style {
+        .WhimsyCap => {
+            if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
+            else if j == 1u64 { rgb_f(0.98f32, 0.96f32, 1.00f32) }
+            else if j == 2u64 { rgb_f(0.95f32, 0.91f32, 1.00f32) }
+            else if j == 3u64 { rgb_f(0.88f32, 0.82f32, 0.99f32) }
+            else if j == 4u64 { rgb_f(0.82f32, 0.74f32, 0.96f32) }
+            else if j == 5u64 { rgb_f(0.74f32, 0.64f32, 0.92f32) }
+            else if j == 6u64 { rgb_f(0.98f32, 0.80f32, 0.34f32) }
+            else if j == 7u64 { rgb_f(0.88f32, 0.66f32, 0.22f32) }
+            else { rgb_f(0.44f32, 0.32f32, 0.68f32) }
+        },
+        .SnowCap => {
+            if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
+            else if j == 1u64 { rgb_f(0.98f32, 0.99f32, 1.00f32) }
+            else if j == 2u64 { rgb_f(0.95f32, 0.98f32, 1.00f32) }
+            else if j == 3u64 { rgb_f(0.88f32, 0.95f32, 1.00f32) }
+            else if j == 4u64 { rgb_f(0.80f32, 0.91f32, 0.99f32) }
+            else if j == 5u64 { rgb_f(0.70f32, 0.86f32, 0.98f32) }
+            else if j == 6u64 { rgb_f(0.58f32, 0.78f32, 0.95f32) }
+            else if j == 7u64 { rgb_f(0.48f32, 0.70f32, 0.90f32) }
+            else { rgb_f(0.36f32, 0.58f32, 0.82f32) }
+        },
+        .CastleCapstone => {
+            if j == 0u64 { rgb_f(0.96f32, 0.98f32, 1.00f32) }
+            else if j == 1u64 { rgb_f(0.92f32, 0.95f32, 0.99f32) }
+            else if j == 2u64 { rgb_f(0.88f32, 0.91f32, 0.96f32) }
+            else if j == 3u64 { rgb_f(0.80f32, 0.84f32, 0.92f32) }
+            else if j == 4u64 { rgb_f(0.72f32, 0.76f32, 0.86f32) }
+            else if j == 5u64 { rgb_f(0.60f32, 0.65f32, 0.76f32) }
+            else if j == 6u64 { rgb_f(0.46f32, 0.50f32, 0.62f32) }
+            else if j == 7u64 { rgb_f(0.36f32, 0.40f32, 0.52f32) }
+            else { rgb_f(0.28f32, 0.31f32, 0.42f32) }
+        },
+        .BasaltSlab => {
+            if j == 0u64 { rgb_f(0.92f32, 0.94f32, 0.98f32) }
+            else if j == 1u64 { rgb_f(0.90f32, 0.92f32, 0.96f32) }
+            else if j == 2u64 { rgb_f(0.84f32, 0.87f32, 0.92f32) }
+            else if j == 3u64 { rgb_f(0.78f32, 0.80f32, 0.86f32) }
+            else if j == 4u64 { rgb_f(0.66f32, 0.69f32, 0.78f32) }
+            else if j == 5u64 { rgb_f(0.54f32, 0.56f32, 0.66f32) }
+            else if j == 6u64 { rgb_f(0.78f32, 0.42f32, 0.28f32) }
+            else if j == 7u64 { rgb_f(0.62f32, 0.32f32, 0.22f32) }
+            else { rgb_f(0.42f32, 0.22f32, 0.16f32) }
+        },
+        .LeafScallop => {
+            if j == 0u64 { rgb_f(0.96f32, 1.00f32, 0.78f32) }
+            else if j == 1u64 { rgb_f(0.96f32, 1.00f32, 0.76f32) }
+            else if j == 2u64 { rgb_f(0.90f32, 0.98f32, 0.68f32) }
+            else if j == 3u64 { rgb_f(0.80f32, 0.94f32, 0.56f32) }
+            else if j == 4u64 { rgb_f(0.68f32, 0.89f32, 0.44f32) }
+            else if j == 5u64 { rgb_f(0.54f32, 0.81f32, 0.34f32) }
+            else if j == 6u64 { rgb_f(0.40f32, 0.69f32, 0.26f32) }
+            else if j == 7u64 { rgb_f(0.30f32, 0.56f32, 0.21f32) }
+            else { rgb_f(0.22f32, 0.48f32, 0.18f32) }
+        },
+        .Turf => {
+            if j == 0u64 { rgb_f(1.00f32, 1.00f32, 0.88f32) }
+            else if j == 1u64 { rgb_f(1.00f32, 1.00f32, 0.88f32) }
+            else if j == 2u64 { rgb_f(0.98f32, 1.00f32, 0.84f32) }
+            else if j == 3u64 { rgb_f(0.90f32, 0.96f32, 0.70f32) }
+            else if j == 4u64 { rgb_f(0.80f32, 0.93f32, 0.56f32) }
+            else if j == 5u64 { rgb_f(0.68f32, 0.87f32, 0.44f32) }
+            else if j == 6u64 { rgb_f(0.54f32, 0.78f32, 0.34f32) }
+            else if j == 7u64 { rgb_f(0.42f32, 0.66f32, 0.25f32) }
+            else { rgb_f(0.24f32, 0.44f32, 0.16f32) }
+        },
+    }
 }
 
-/// Pure sculpted clay turf cap with rounded front/side overhang and scalloped lush skirt lip.
-/// Uses bright biome `turf_tint` vertex colors so `grass_turf_albedo` never double-darkens (`green^2`).
-pub fn build_sculpted_turf_cap(
-    x0: f32,
-    x1: f32,
-    top_y: f32,
-    z_center: f32,
-    scale_z: f32,
-    seed: i32,
-    turf_tint: fletch.Rgba,
+priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
+    match style {
+        .CastleCapstone => {
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.025f32, 0.095f32, 0.098f32, 0.088f32, 0.015f32, -0.090f32]
+            arr[j]
+        },
+        .BasaltSlab => {
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.03f32, 0.105f32, 0.115f32, 0.072f32, -0.025f32, -0.115f32]
+            arr[j]
+        },
+        .SnowCap | .WhimsyCap => {
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.062f32, 0.072f32, 0.048f32, 0.004f32, -0.075f32]
+            arr[j]
+        },
+        .Turf | .LeafScallop => {
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.038f32, 0.056f32, 0.040f32, 0.006f32, -0.072f32]
+            arr[j]
+        },
+    }
+}
+
+/// True 9-ring closed rounded-rectangle clay cap matching `src/render/worldBuilder.ts:buildSculptedTurfCapGeo`.
+pub fn build_sculpted_cap_styled(
+    x0: f32, x1: f32, top_y: f32,
+    z_center: f32, scale_z: f32,
+    overhang_x: f32, corner_r: f32, drop_scale: f32,
+    step_front: f32, step_back: f32,
+    seed: i32, style: CapStyle, turf_tint: fletch.Rgba,
 ) -> fletch.Mesh3D {
-    let verts: Vec<fletch.Vertex3D> = []
-    let idxs: Vec<u32> = []
-    let pad_x = 0.055f32
-    let ax0 = x0 - pad_x
-    let ax1 = x1 + pad_x
+    let cx = (x0 + x1) * 0.5f32
+    let hx = std.f32.max(0.24f32, (x1 - x0) * 0.5f32 + overhang_x)
     let hz = GRASS_CAP_HALF_Z * scale_z
-    let z0 = z_center - hz - 0.04f32
-    let z1 = z_center + hz + 0.055f32
-    let span_x = std.f32.max(0.25f32, ax1 - ax0)
-    let segs = std.num.clamp(std.f32.ceil(span_x / 0.36f32).to_u32(), 2u32, 48u32)
+    let ring = sample_rounded_rect_ring(cx, z_center, hx, hz, corner_r, step_front, 0.22f32, step_back)
+    let cols = ring.len()
+    let profile_n: u64 = 9u64
+    let t_inward: [f32; 9] = [0.0f32, 0.52f32, 0.80f32, 0.94f32, 1.0f32, 1.0f32, 1.0f32, 0.96f32, 0.82f32]
 
-    let top_col = turf_tint
-    let mid_col = scale_rgba(turf_tint, 0.92f32)
-    let lip_col = scale_rgba(turf_tint, 0.78f32)
+    let is_castle = style == .CastleCapstone
+    let is_basalt = style == .BasaltSlab
+    let is_leaf = style == .LeafScallop
+    let apply_tint = style != .SnowCap && style != .WhimsyCap
 
-    let dx = span_x / segs.to_f32()
-    for i in 0..segs {
-        let xa = ax0 + i.to_f32() * dx
-        let xb = xa + dx
-        let ua = xa * 0.48f32
-        let ub = xb * 0.48f32
-        // Top walkable pillowed grass cap
-        push_quad(
-            mut verts, mut idxs,
-            math.Vec3.new(xa, top_y, z1),
-            math.Vec3.new(xb, top_y, z1),
-            math.Vec3.new(xb, top_y + 0.015f32, z0),
-            math.Vec3.new(xa, top_y + 0.015f32, z0),
-            math.Vec2.new(ua, 0.0f32),
-            math.Vec2.new(ub, 0.0f32),
-            math.Vec2.new(ub, (z1 - z0) * 0.48f32),
-            math.Vec2.new(ua, (z1 - z0) * 0.48f32),
-            math.Vec3.Y,
-            mid_col, mid_col, top_col, top_col,
-        )
-        // Front scalloped overhanging skirt lip
-        let drop_a = 0.19f32 + 0.11f32 * std.f32.abs(std.f32.sin(xa * 4.4f32 + seed.to_f32() * 0.37f32))
-        let drop_b = 0.19f32 + 0.11f32 * std.f32.abs(std.f32.sin(xb * 4.4f32 + seed.to_f32() * 0.37f32))
-        let lip_n = math.Vec3.new(0.0f32, 0.18f32, 0.98f32).normalize_or_zero()
-        push_quad(
-            mut verts, mut idxs,
-            math.Vec3.new(xa, top_y - drop_a, z1 + 0.015f32),
-            math.Vec3.new(xb, top_y - drop_b, z1 + 0.015f32),
-            math.Vec3.new(xb, top_y, z1),
-            math.Vec3.new(xa, top_y, z1),
-            math.Vec2.new(ua, 0.0f32),
-            math.Vec2.new(ub, 0.0f32),
-            math.Vec2.new(ub, 0.35f32),
-            math.Vec2.new(ua, 0.35f32),
-            lip_n,
-            lip_col, lip_col, mid_col, mid_col,
-        )
-        // Back overhang lip
-        push_quad(
-            mut verts, mut idxs,
-            math.Vec3.new(xb, top_y - 0.16f32, z0),
-            math.Vec3.new(xa, top_y - 0.16f32, z0),
-            math.Vec3.new(xa, top_y + 0.015f32, z0),
-            math.Vec3.new(xb, top_y + 0.015f32, z0),
-            math.Vec2.new(ub, 0.0f32),
-            math.Vec2.new(ua, 0.0f32),
-            math.Vec2.new(ua, 0.3f32),
-            math.Vec2.new(ub, 0.3f32),
-            math.Vec3.NEG_Z,
-            lip_col, lip_col, top_col, top_col,
-        )
-    }
-    // Left and right rounded overhanging cheeks
-    let side_drop = 0.22f32
-    push_quad(
-        mut verts, mut idxs,
-        math.Vec3.new(ax0, top_y - side_drop, z0),
-        math.Vec3.new(ax0, top_y - side_drop, z1),
-        math.Vec3.new(ax0, top_y, z1),
-        math.Vec3.new(ax0, top_y, z0),
-        math.Vec2.new(0.0f32, 0.0f32),
-        math.Vec2.new(0.8f32, 0.0f32),
-        math.Vec2.new(0.8f32, 0.32f32),
-        math.Vec2.new(0.0f32, 0.32f32),
-        math.Vec3.NEG_X,
-        lip_col, lip_col, mid_col, top_col,
-    )
-    push_quad(
-        mut verts, mut idxs,
-        math.Vec3.new(ax1, top_y - side_drop, z1),
-        math.Vec3.new(ax1, top_y - side_drop, z0),
-        math.Vec3.new(ax1, top_y, z0),
-        math.Vec3.new(ax1, top_y, z1),
-        math.Vec2.new(0.0f32, 0.0f32),
-        math.Vec2.new(0.8f32, 0.0f32),
-        math.Vec2.new(0.8f32, 0.32f32),
-        math.Vec2.new(0.0f32, 0.32f32),
-        math.Vec3.X,
-        lip_col, lip_col, top_col, mid_col,
-    )
-    fletch.Mesh3D { vertices: move verts, indices: move idxs }
-}
+    let verts: Vec<fletch.Vertex3D> = Vec.with_capacity(cols * profile_n)
+    let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (profile_n - 1u64) * 6u64)
+    let s_f = seed.to_f32()
 
-/// Pure sculpted stratified cliff block with top undercut, organic belly contour, and foot flare.
-pub fn build_sculpted_cliff(
-    x0: f32,
-    x1: f32,
-    top_y: f32,
-    bot_y: f32,
-    z_center: f32,
-    scale_z: f32,
-    seed: i32,
-    is_meadow: bool,
-) -> fletch.Mesh3D {
-    let verts: Vec<fletch.Vertex3D> = []
-    let idxs: Vec<u32> = []
-    let sy_top = top_y - 0.05f32
-    let hz = (GRASS_CAP_HALF_Z - 0.045f32) * scale_z
-    let z0 = z_center - hz
-    let z1 = z_center + hz
-    let span_x = std.f32.max(0.20f32, x1 - x0)
-    let x_segs = std.num.clamp(std.f32.ceil(span_x / 0.55f32).to_u32(), 1u32, 36u32)
-    let y_segs = 5u32
+    for j in 0..profile_n {
+        let t_in = t_inward[j]
+        let out_base = cap_out_meters(style, j)
+        let base_c = cap_ring_rgb(style, j)
+        let col = if apply_tint { mul_rgba(base_c, turf_tint) } else { base_c }
+        for i in 0..cols {
+            let p = ring[i]
+            let is_front_or_side = p.nz > -0.35f32
+            let base_scallop = scallop_drop_at(p.x + p.z * 0.45f32, seed, 0.12f32, 0.245f32) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
+            let drop = if is_castle {
+                0.185f32
+            } else if is_basalt {
+                let s_val = std.f32.sin(p.x * 3.1f32 + s_f)
+                let sgn: f32 = if s_val >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                let facet = 0.84f32 + 0.30f32 * sgn * std.f32.pow(std.f32.abs(s_val), 0.45f32) + 0.14f32 * std.f32.cos(p.x * 6.8f32 + s_f * 1.3f32)
+                std.f32.max(0.16f32, base_scallop * 1.48f32 * facet)
+            } else if is_leaf {
+                let lw = (0.52f32 + 0.48f32 * std.f32.abs(std.f32.sin((p.x + p.z * 0.35f32) * 9.8f32 + s_f * 0.7f32)))
+                    * (0.84f32 + 0.16f32 * std.f32.abs(std.f32.sin((p.x - p.z * 0.25f32) * 19.6f32 + s_f * 1.1f32)))
+                base_scallop * 0.88f32 * lw
+            } else {
+                base_scallop
+            }
+            let pillow_out = if !is_castle && j >= 4u64 && j <= 6u64 {
+                (0.018f32 + 0.028f32 * std.f32.clamp((drop - 0.095f32) / 0.215f32, 0.0f32, 1.0f32))
+                    * (if j == 6u64 { 0.65f32 } else { 1.0f32 })
+                    * (if is_leaf { 0.72f32 } else { 1.0f32 })
+            } else { 0.0f32 }
 
-    let dx = span_x / x_segs.to_f32()
-    for ry in 0..y_segs {
-        let fy0 = ry.to_f32() / y_segs.to_f32()
-        let fy1 = (ry + 1u32).to_f32() / y_segs.to_f32()
-        let ya = sy_top + (bot_y - sy_top) * fy0
-        let yb = sy_top + (bot_y - sy_top) * fy1
-        let bulge_a = 0.045f32 * std.f32.sin(fy0 * 3.14159f32) - (if ry == 0u32 { 0.065f32 } else { 0.0f32 })
-        let bulge_b = 0.045f32 * std.f32.sin(fy1 * 3.14159f32) + (if ry + 1u32 == y_segs { 0.065f32 } else { 0.0f32 })
-        let tint_a = strata_vertex_tint(fy0, is_meadow)
-        let tint_b = strata_vertex_tint(fy1, is_meadow)
-
-        for ix in 0..x_segs {
-            let xa = x0 + ix.to_f32() * dx
-            let xb = xa + dx
-            let ripple_aa = 0.03f32 * std.f32.sin(xa * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
-            let ripple_ab = 0.03f32 * std.f32.sin(xb * 1.9f32 + ya * 1.1f32 + seed.to_f32() * 0.2f32)
-            let ripple_ba = 0.03f32 * std.f32.sin(xa * 1.9f32 + yb * 1.1f32 + seed.to_f32() * 0.2f32)
-            let ripple_bb = 0.03f32 * std.f32.sin(xb * 1.9f32 + yb * 1.1f32 + seed.to_f32() * 0.2f32)
-            let n_front = math.Vec3.new(0.0f32, 0.08f32, 0.996f32).normalize_or_zero()
-            push_quad(
-                mut verts, mut idxs,
-                math.Vec3.new(xa, yb, z1 + bulge_b + ripple_ba),
-                math.Vec3.new(xb, yb, z1 + bulge_b + ripple_bb),
-                math.Vec3.new(xb, ya, z1 + bulge_a + ripple_ab),
-                math.Vec3.new(xa, ya, z1 + bulge_a + ripple_aa),
-                math.Vec2.new(xa * 0.35f32, yb * 0.35f32),
-                math.Vec2.new(xb * 0.35f32, yb * 0.35f32),
-                math.Vec2.new(xb * 0.35f32, ya * 0.35f32),
-                math.Vec2.new(xa * 0.35f32, ya * 0.35f32),
-                n_front,
-                tint_b, tint_b, tint_a, tint_a,
-            )
-            push_quad(
-                mut verts, mut idxs,
-                math.Vec3.new(xb, yb, z0 - bulge_b),
-                math.Vec3.new(xa, yb, z0 - bulge_b),
-                math.Vec3.new(xa, ya, z0 - bulge_a),
-                math.Vec3.new(xb, ya, z0 - bulge_a),
-                math.Vec2.new(xb * 0.35f32, yb * 0.35f32),
-                math.Vec2.new(xa * 0.35f32, yb * 0.35f32),
-                math.Vec2.new(xa * 0.35f32, ya * 0.35f32),
-                math.Vec2.new(xb * 0.35f32, ya * 0.35f32),
-                math.Vec3.NEG_Z,
-                tint_b, tint_b, tint_a, tint_a,
-            )
+            let out_m = out_base + pillow_out
+            let wx_p = lerp_f32(p.sx, p.x, t_in) + p.nx * out_m
+            let wz_p = lerp_f32(p.sz, p.z, t_in) + p.nz * out_m
+            let local_gz = (wz_p - z_center) / std.f32.max(0.01f32, scale_z)
+            let rx_t = smoothstep_f32(hx - 0.16f32, hx, std.f32.abs(wx_p - cx))
+            let roll_x = 0.016f32 * rx_t * rx_t
+            let top_surf_y = top_y - GRASS_CAP_TOP_OFFSET + sample_grass_cap_local_top_y(local_gz) - roll_x
+            let wy_p = if j <= 2u64 { top_surf_y }
+                       else if j == 3u64 { top_surf_y - 0.014f32 }
+                       else if j == 4u64 { top_y - 0.036f32 - roll_x * 0.5f32 }
+                       else if j == 5u64 { top_y - 0.044f32 - drop * 0.46f32 }
+                       else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
+                       else if j == 7u64 { top_y - 0.044f32 - drop }
+                       else { top_y - 0.044f32 - drop * 0.86f32 }
+            verts.push(fletch.Vertex3D.new(
+                math.Vec3.new(wx_p, wy_p, wz_p),
+                math.Vec3.Y,
+                math.Vec2.new(wx_p * 0.42f32, wz_p * 0.42f32),
+                col,
+            ))
         }
-        // Left & right cliff cheeks
-        push_quad(
-            mut verts, mut idxs,
-            math.Vec3.new(x0, yb, z0 - bulge_b),
-            math.Vec3.new(x0, yb, z1 + bulge_b),
-            math.Vec3.new(x0, ya, z1 + bulge_a),
-            math.Vec3.new(x0, ya, z0 - bulge_a),
-            math.Vec2.new(0.0f32, yb * 0.35f32),
-            math.Vec2.new(0.7f32, yb * 0.35f32),
-            math.Vec2.new(0.7f32, ya * 0.35f32),
-            math.Vec2.new(0.0f32, ya * 0.35f32),
-            math.Vec3.NEG_X,
-            tint_b, tint_b, tint_a, tint_a,
-        )
-        push_quad(
-            mut verts, mut idxs,
-            math.Vec3.new(x1, yb, z1 + bulge_b),
-            math.Vec3.new(x1, yb, z0 - bulge_b),
-            math.Vec3.new(x1, ya, z0 - bulge_a),
-            math.Vec3.new(x1, ya, z1 + bulge_a),
-            math.Vec2.new(0.0f32, yb * 0.35f32),
-            math.Vec2.new(0.7f32, yb * 0.35f32),
-            math.Vec2.new(0.7f32, ya * 0.35f32),
-            math.Vec2.new(0.0f32, ya * 0.35f32),
-            math.Vec3.X,
-            tint_b, tint_b, tint_a, tint_a,
-        )
+    }
+
+    for j in 0..(profile_n - 1u64) {
+        for i in 0..(cols - 1u64) {
+            let a = (j * cols + i).to_u32()
+            let b = a + 1u32
+            let c = a + cols.to_u32()
+            let d = c + 1u32
+            idxs.push(a); idxs.push(c); idxs.push(b)
+            idxs.push(b); idxs.push(c); idxs.push(d)
+        }
+    }
+    compute_smooth_normals_and_stitch(mut verts, idxs, cols, profile_n)
+    // Stabilize medial spine normals upward so flat tops gleam evenly
+    for i in 0..cols {
+        if verts[i].normal.y < 0.70f32 {
+            verts[i].normal = math.Vec3.Y
+        }
     }
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
-priv fn strata_vertex_tint(fy: f32, is_meadow: bool) -> fletch.Rgba {
-    if !is_meadow {
-        if fy < 0.22f32 { fletch.Rgba.rgb(218u8, 218u8, 224u8) }
-        else if fy < 0.55f32 { fletch.Rgba.rgb(248u8, 248u8, 252u8) }
-        else { fletch.Rgba.rgb(228u8, 228u8, 236u8) }
-    } else if fy < 0.22f32 { fletch.Rgba.rgb(168u8, 122u8, 92u8) }
-    else if fy < 0.48f32 { fletch.Rgba.rgb(238u8, 198u8, 162u8) }
-    else if fy < 0.72f32 { fletch.Rgba.rgb(248u8, 224u8, 186u8) }
-    else { fletch.Rgba.rgb(186u8, 134u8, 102u8) }
+/// Convenience meadow turf cap preserving public signature.
+pub fn build_sculpted_turf_cap(
+    x0: f32, x1: f32, top_y: f32,
+    z_center: f32, scale_z: f32, seed: i32, turf_tint: fletch.Rgba,
+) -> fletch.Mesh3D {
+    build_sculpted_cap_styled(x0, x1, top_y, z_center, scale_z, 0.06f32, 0.24f32, 1.0f32, 0.24f32, 0.34f32, seed, .Turf, turf_tint)
+}
+
+/// True rounded-rectangle sculpted clay/rock cliff matching `src/render/worldBuilder.ts:buildSculptedCliffGeo`.
+pub fn build_sculpted_cliff_kind(
+    x0: f32, x1: f32, surf_top_y: f32, bot_y: f32, floor_top_y: f32,
+    z_center: f32, scale_z: f32, corner_r: f32,
+    kind: CliffKind, step_front: f32, step_back: f32,
+    seed: i32, biome_id: str,
+) -> fletch.Mesh3D {
+    let top_y = surf_top_y - 0.05f32
+    let cx = (x0 + x1) * 0.5f32
+    let base_hx = std.f32.max(0.20f32, (x1 - x0) * 0.5f32 - (if kind == .Floor { 0.015f32 } else { 0.01f32 }))
+    let base_hz = if kind == .Pillar {
+        std.f32.min(0.39f32, (GRASS_CAP_HALF_Z - 0.05f32) * scale_z)
+    } else {
+        (GRASS_CAP_HALF_Z - 0.045f32) * scale_z
+    }
+    let ring = sample_rounded_rect_ring(cx, z_center, base_hx, base_hz, corner_r, step_front, 0.22f32, step_back)
+    let cols = ring.len()
+
+    let is_floor = kind == .Floor
+    let is_island = kind == .Island
+    let is_meadow = biome_id == "sunpetal_meadow"
+    let is_magma = biome_id == "magma_basalt"
+    let is_canopy = biome_id == "canopy_glade"
+    let is_skyway = biome_id == "cloudspire_skyway"
+    let is_obsidian = biome_id == "obsidian_keep"
+    let s_f = seed.to_f32()
+    let uv_scale: f32 = 0.55f32
+    let uv_seed_off = (seed % 97i32).to_f32() * 0.13f32
+
+    let row_fracs: Vec<f32> = if is_floor {
+        [0.0f32, 0.025f32, 0.06f32, 0.11f32, 0.18f32, 0.27f32, 0.38f32, 0.50f32, 0.62f32, 0.74f32, 0.87f32, 1.0f32]
+    } else if is_island {
+        [0.0f32, 0.10f32, 0.26f32, 0.48f32, 0.74f32, 1.0f32]
+    } else {
+        [0.0f32, 0.045f32, 0.11f32, 0.20f32, 0.34f32, 0.50f32, 0.68f32, 0.85f32, 1.0f32]
+    }
+    let rows = row_fracs.len()
+    let extra_v: u64 = if is_island { 1u64 } else { 0u64 }
+    let verts: Vec<fletch.Vertex3D> = Vec.with_capacity(cols * rows + extra_v)
+    let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (rows - 1u64) * 6u64 + (if is_island { (cols - 1u64) * 3u64 } else { 0u64 }))
+
+    for r in 0..rows {
+        let fy = row_fracs[r]
+        let wy_p = lerp_f32(top_y, bot_y, fy)
+        let depth = std.f32.max(0.0f32, top_y - wy_p)
+        let h_from_floor = std.f32.max(0.0f32, surf_top_y - floor_top_y)
+        let h_frac = if h_from_floor > 0.05f32 { std.f32.clamp((wy_p - floor_top_y) / h_from_floor, 0.0f32, 1.0f32) } else { 1.0f32 - fy }
+
+        for i in 0..cols {
+            let p = ring[i]
+            let belly = eval_cliff_belly_offset(p.x, wy_p, top_y, seed, kind)
+            let wx_p = p.x + p.nx * belly
+            let wz_p = p.z + p.nz * belly
+
+            match kind {
+                .Floor => {
+                    if is_magma {
+                        let flank_taper = smoothstep_f32(0.12f32, 0.96f32, fy) * 0.24f32
+                        if std.f32.abs(p.nx) > 0.30f32 { wx_p = wx_p - p.nx * flank_taper }
+                        let lip_cut = -0.10f32 * (1.0f32 - smoothstep_f32(0.04f32, 0.26f32, depth))
+                        let d_a = (depth - 0.65f32) / 0.22f32
+                        let d_b = (depth - 1.50f32) / 0.28f32
+                        let ledge_a = 0.11f32 * std.f32.exp(-(d_a * d_a))
+                        let ledge_b = 0.13f32 * std.f32.exp(-(d_b * d_b))
+                        let crag = 0.055f32 * (1.0f32 - std.f32.abs(std.f32.sin(p.x * 2.1f32 + wy_p * 0.9f32 + s_f)))
+                        let rel = lip_cut + ledge_a + ledge_b + crag
+                        wx_p = wx_p + p.nx * rel * 0.55f32
+                        wz_p = wz_p + p.nz * rel
+                    } else if is_skyway {
+                        let flank_taper = smoothstep_f32(0.06f32, 0.96f32, fy) * 0.56f32
+                        if std.f32.abs(p.nx) > 0.24f32 { wx_p = wx_p - p.nx * flank_taper }
+                        let belly_taper = smoothstep_f32(0.32f32, 0.98f32, fy) * 0.34f32
+                        if std.f32.abs(p.nz) > 0.24f32 { wz_p = wz_p - p.nz * belly_taper }
+                        let lip_cut = -0.10f32 * (1.0f32 - smoothstep_f32(0.04f32, 0.24f32, depth))
+                        let d_a = (depth - 0.58f32) / 0.22f32
+                        let d_b = (depth - 1.32f32) / 0.24f32
+                        let ledge_a = 0.11f32 * std.f32.exp(-(d_a * d_a))
+                        let ledge_b = 0.12f32 * std.f32.exp(-(d_b * d_b))
+                        let facet = 0.055f32 * (1.0f32 - std.f32.abs(std.f32.sin(p.x * 2.2f32 + wy_p * 0.8f32 + s_f)))
+                        let rel = lip_cut + ledge_a + ledge_b + facet
+                        wx_p = wx_p + p.nx * rel * 0.62f32
+                        wz_p = wz_p + p.nz * rel
+                    } else if is_canopy {
+                        let flank_taper = smoothstep_f32(0.12f32, 0.96f32, fy) * 0.16f32
+                        if std.f32.abs(p.nx) > 0.30f32 { wx_p = wx_p - p.nx * flank_taper }
+                        let lip_cut = -0.085f32 * (1.0f32 - smoothstep_f32(0.04f32, 0.25f32, depth))
+                        let d_a = (depth - 0.62f32) / 0.24f32
+                        let d_b = (depth - 1.45f32) / 0.30f32
+                        let ledge_a = 0.085f32 * std.f32.exp(-(d_a * d_a))
+                        let ledge_b = 0.105f32 * std.f32.exp(-(d_b * d_b))
+                        let soil = 0.036f32 * std.f32.sin(p.x * 1.9f32 + wy_p * 0.8f32 + s_f)
+                        let rel = lip_cut + ledge_a + ledge_b + soil
+                        wx_p = wx_p + p.nx * rel * 0.52f32
+                        wz_p = wz_p + p.nz * rel
+                    } else if is_obsidian {
+                        let lip_cut = -0.045f32 * (1.0f32 - smoothstep_f32(0.03f32, 0.18f32, depth))
+                        wz_p = wz_p + p.nz * lip_cut
+                    } else {
+                        let foot_flare = (1.0f32 - smoothstep_f32(-2.35f32, -1.35f32, wy_p)) * 0.075f32
+                        wx_p = wx_p + p.nx * foot_flare * 0.52f32
+                        wz_p = wz_p + p.nz * foot_flare
+                    }
+                },
+                .Terrace => {
+                    if is_obsidian {
+                        let lip_cut = -0.035f32 * (1.0f32 - smoothstep_f32(0.03f32, 0.16f32, depth))
+                        wz_p = wz_p + p.nz * lip_cut
+                    } else {
+                        let mound_slope = lerp_f32(0.036f32, -0.042f32, smoothstep_f32(0.08f32, 0.94f32, h_frac))
+                        let base_toe = 1.0f32 - smoothstep_f32(floor_top_y - 0.04f32, floor_top_y + 0.68f32, wy_p)
+                        if p.nz < -0.25f32 { wz_p = wz_p + p.nz * 0.28f32 * base_toe }
+                        else if p.nz > 0.25f32 { wz_p = wz_p + p.nz * (0.055f32 * base_toe + std.f32.max(-0.04f32, mound_slope * 0.55f32)) }
+                        if std.f32.abs(p.nx) > 0.30f32 {
+                            wx_p = wx_p + p.nx * (mound_slope + 0.03f32 * base_toe)
+                        }
+                        if is_magma {
+                            let st = 0.065f32 * std.f32.sin(h_frac * 3.14159f32 * 3.5f32)
+                            let fac = 0.042f32 * (1.0f32 - std.f32.abs(std.f32.sin(p.x * 2.4f32 - wy_p * 1.1f32 + s_f)))
+                            wx_p = wx_p + p.nx * (st + fac) * 0.68f32
+                            wz_p = wz_p + p.nz * (st + fac) * 0.72f32
+                        } else if is_skyway {
+                            let st = 0.052f32 * std.f32.sin(h_frac * 3.14159f32 * 3.5f32)
+                            let fac = 0.036f32 * (1.0f32 - std.f32.abs(std.f32.sin(p.x * 2.5f32 - wy_p * 1.1f32 + s_f)))
+                            wx_p = wx_p + p.nx * (st + fac) * 0.66f32
+                            wz_p = wz_p + p.nz * (st + fac) * 0.68f32
+                        } else if is_canopy {
+                            let st = 0.048f32 * std.f32.sin(h_frac * 3.14159f32 * 3.5f32)
+                            let rib = 0.028f32 * std.f32.cos(p.x * 2.1f32 - wy_p * 1.0f32 + s_f)
+                            wx_p = wx_p + p.nx * (st + rib) * 0.62f32
+                            wz_p = wz_p + p.nz * (st + rib) * 0.64f32
+                        }
+                    }
+                },
+                .Pillar => {
+                    if is_obsidian {
+                        let lip_cut = -0.032f32 * (1.0f32 - smoothstep_f32(0.03f32, 0.16f32, depth))
+                        wz_p = std.f32.min(wz_p + p.nz * lip_cut, PILLAR_VISUAL_FRONT_Z - 0.022f32)
+                    } else {
+                        let waist = -0.062f32 * std.f32.sin(3.14159265f32 * h_frac) + 0.045f32 * (1.0f32 - h_frac)
+                        let theta = std.f32.atan2(p.z - z_center, p.x - cx)
+                        let strata_rib = 0.024f32 * std.f32.sin(h_frac * 3.14159265f32 * 5.0f32)
+                        let rock_rib = 0.028f32 * std.f32.cos(theta * 4.0f32 + wy_p * 2.2f32 + s_f * 0.5f32) + strata_rib
+                        wx_p = wx_p + p.nx * (waist + rock_rib)
+                        wz_p = std.f32.min(wz_p + p.nz * (waist + rock_rib * 0.65f32), PILLAR_VISUAL_FRONT_Z - 0.022f32)
+                    }
+                },
+                .Island => {
+                    let rad_scale = lerp_f32(0.94f32, 0.22f32, std.f32.pow(fy, 1.25f32))
+                    let theta = std.f32.atan2(p.z - z_center, p.x - cx)
+                    let facet = 1.0f32 + 0.06f32 * std.f32.cos(theta * 5.0f32 + wy_p * 3.0f32 + s_f)
+                    wx_p = cx + (wx_p - cx) * rad_scale * facet
+                    wz_p = z_center + (wz_p - z_center) * rad_scale * facet
+                },
+            }
+
+            let neck_ao = lerp_f32(if is_canopy { 0.68f32 } else { 0.56f32 }, 0.98f32, smoothstep_f32(0.02f32, 0.26f32, depth))
+            let deep_shade = lerp_f32(1.0f32, 0.80f32, smoothstep_f32(0.60f32, 1.0f32, fy))
+            let micro = 0.97f32 + 0.04f32 * std.f32.sin(wx_p * 1.7f32 + wy_p * 2.3f32 + s_f)
+            let sh = neck_ao * deep_shade * micro
+            let cr = sh
+            let cg = sh
+            let cb = sh
+            if kind == .Pillar {
+                let mix = 0.32f32
+                cr = lerp_f32(cr, 0.80f32, mix)
+                cg = lerp_f32(cg, 0.84f32, mix)
+                cb = lerp_f32(cb, 0.87f32, mix)
+            } else if is_meadow {
+                // Warm sunlit clay tint blending nicely with terracotta strata shader
+                cr = cr * 1.02f32
+                cg = cg * 0.92f32
+                cb = cb * 0.84f32
+            }
+            verts.push(fletch.Vertex3D.new(
+                math.Vec3.new(wx_p, wy_p, wz_p),
+                math.Vec3.Z,
+                math.Vec2.new((p.arc_u + uv_seed_off) * uv_scale, wy_p * uv_scale),
+                rgb_f(cr, cg, cb),
+            ))
+        }
+    }
+
+    for r in 0..(rows - 1u64) {
+        for i in 0..(cols - 1u64) {
+            let a = (r * cols + i).to_u32()
+            let b = a + 1u32
+            let c = a + cols.to_u32()
+            let d = c + 1u32
+            idxs.push(a); idxs.push(c); idxs.push(b)
+            idxs.push(b); idxs.push(c); idxs.push(d)
+        }
+    }
+
+    if is_island {
+        let bot_idx = verts.len().to_u32()
+        verts.push(fletch.Vertex3D.new(
+            math.Vec3.new(cx, bot_y - 0.06f32, z_center),
+            math.Vec3.NEG_Y,
+            math.Vec2.new(cx * uv_scale, bot_y * uv_scale),
+            rgb_f(0.58f32, 0.50f32, 0.44f32),
+        ))
+        let c_last = ((rows - 1u64) * cols).to_u32()
+        for i in 0..(cols - 1u64) {
+            idxs.push(c_last + i.to_u32())
+            idxs.push(bot_idx)
+            idxs.push(c_last + i.to_u32() + 1u32)
+        }
+    }
+
+    compute_smooth_normals_and_stitch(mut verts, idxs, cols, rows)
+    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Convenience sculpted cliff preserving public signature.
+pub fn build_sculpted_cliff(
+    x0: f32, x1: f32, top_y: f32, bot_y: f32,
+    z_center: f32, scale_z: f32, seed: i32, is_meadow: bool,
+) -> fletch.Mesh3D {
+    let biome = if is_meadow { "sunpetal_meadow" } else { "generic" }
+    build_sculpted_cliff_kind(x0, x1, top_y, bot_y, top_y, z_center, scale_z, 0.22f32, .Floor, 0.36f32, 0.48f32, seed, biome)
 }
 
 priv fn lin_f32_to_srgb_byte(x: f32) -> u8 {
     let c = std.f32.clamp(x, 0.0f32, 1.0f32)
     let s = if c <= 0.0031308f32 { c * 12.92f32 } else { 1.055f32 * std.f32.pow(c, 1.0f32 / 2.4f32) - 0.055f32 }
-    std.num.clamp(std.f32.round(s * 255.0f32).to_i32(), 0i32, 255i32).to_u8()
+    clamp_u8_f32(s * 255.0f32)
 }
 
 priv fn vec4_lin_to_srgb_rgba(v: math.Vec4, a: u8) -> fletch.Rgba {
@@ -300,38 +723,36 @@ pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch.Rgba, deep_c: fl
     let idxs: Vec<u32> = []
     let hw = width * 0.5f32
     let x0 = cx - hw
-    let x1 = cx + hw
     let top_y = WATER_SURFACE_Y
     let bot_y = WATER_SURFACE_Y - WATER_BODY_H
     let z0 = FLOOR_Z_CENTER - 0.84f32
     let z1 = FLOOR_Z_CENTER + 0.84f32
-
-    push_quad(
-        mut verts, mut idxs,
-        math.Vec3.new(x0, top_y, z1),
-        math.Vec3.new(x1, top_y, z1),
-        math.Vec3.new(x1, top_y, z0),
-        math.Vec3.new(x0, top_y, z0),
-        math.Vec2.new(0.0f32, 0.0f32),
-        math.Vec2.new(width * 0.8f32, 0.0f32),
-        math.Vec2.new(width * 0.8f32, 1.0f32),
-        math.Vec2.new(0.0f32, 1.0f32),
-        math.Vec3.Y,
-        top_c, top_c, top_c, top_c,
-    )
-    push_quad(
-        mut verts, mut idxs,
-        math.Vec3.new(x0, bot_y, z1),
-        math.Vec3.new(x1, bot_y, z1),
-        math.Vec3.new(x1, top_y, z1),
-        math.Vec3.new(x0, top_y, z1),
-        math.Vec2.new(0.0f32, 0.0f32),
-        math.Vec2.new(width * 0.8f32, 0.0f32),
-        math.Vec2.new(width * 0.8f32, 1.0f32),
-        math.Vec2.new(0.0f32, 1.0f32),
-        math.Vec3.Z,
-        deep_c, deep_c, top_c, top_c,
-    )
+    let segs_x: u32 = 8u32
+    let dx = width / segs_x.to_f32()
+    for i in 0..segs_x {
+        let xa = x0 + i.to_f32() * dx
+        let xb = xa + dx
+        let ua = i.to_f32() / segs_x.to_f32()
+        let ub = (i + 1u32).to_f32() / segs_x.to_f32()
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(xa, top_y, z1), math.Vec3.new(xb, top_y, z1),
+            math.Vec3.new(xb, top_y, z0), math.Vec3.new(xa, top_y, z0),
+            math.Vec2.new(ua, 0.0f32), math.Vec2.new(ub, 0.0f32),
+            math.Vec2.new(ub, 1.0f32), math.Vec2.new(ua, 1.0f32),
+            math.Vec3.Y,
+            top_c, top_c, top_c, top_c,
+        )
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(xa, bot_y, z1), math.Vec3.new(xb, bot_y, z1),
+            math.Vec3.new(xb, top_y, z1), math.Vec3.new(xa, top_y, z1),
+            math.Vec2.new(ua, 0.0f32), math.Vec2.new(ub, 0.0f32),
+            math.Vec2.new(ub, 1.0f32), math.Vec2.new(ua, 1.0f32),
+            math.Vec3.Z,
+            deep_c, deep_c, top_c, top_c,
+        )
+    }
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
@@ -341,7 +762,6 @@ pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch.Rgba) -> fletch.M
     let idxs: Vec<u32> = []
     let x0 = -12.0f32
     let x1 = world_w3d + 14.0f32
-    let c = river_c
     push_quad(
         mut verts, mut idxs,
         math.Vec3.new(x0, VALLEY_RIVER_Y, -3.2f32),
@@ -353,7 +773,7 @@ pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch.Rgba) -> fletch.M
         math.Vec2.new(12.0f32, 2.0f32),
         math.Vec2.new(0.0f32, 2.0f32),
         math.Vec3.Y,
-        c, c, c, c,
+        river_c, river_c, river_c, river_c,
     )
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
@@ -417,6 +837,10 @@ priv fn compose_trs(x: f32, y: f32, z: f32, yaw_rad: f32, sx: f32, sy: f32, sz: 
     math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, sz), q, math.Vec3.new(x, y, z))
 }
 
+priv fn compose_trs_rot(x: f32, y: f32, z: f32, q: math.Quat, sx: f32, sy: f32, sz: f32) -> math.Mat4 {
+    math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, sz), q, math.Vec3.new(x, y, z))
+}
+
 priv fn sort_f32_asc(mut xs: Vec<f32>) {
     if xs.len() < 2u64 { return }
     for i in 0..xs.len() {
@@ -432,7 +856,7 @@ priv fn sort_f32_asc(mut xs: Vec<f32>) {
     }
 }
 
-/// Builds sculpted terrain GPU meshes + biome-tinted alpine diorama backdrop & flora instance batches.
+/// Builds sculpted terrain GPU meshes + biome-tinted alpine diorama backdrop, floating islands, cobbles & flora.
 pub fn build_stage_terrain_gpu(
     screen_count: u32,
     floor_gaps_px: [f32],
@@ -445,24 +869,28 @@ pub fn build_stage_terrain_gpu(
     let fluid_top = vec4_lin_to_srgb_rgba(palette.water_shallow, 236u8)
     let fluid_deep = vec4_lin_to_srgb_rgba(palette.water_deep, 244u8)
 
-    let is_meadow = palette.biome_id == "sunpetal_meadow"
-    let is_interior = palette.biome_id == "obsidian_keep"
-    let is_lush = is_meadow || palette.biome_id == "canopy_glade" || palette.biome_id == "cloudspire_skyway"
+    let biome_id = palette.biome_id
+    let style = cap_style_for_biome(biome_id)
+    let is_meadow = biome_id == "sunpetal_meadow"
+    let is_interior = biome_id == "obsidian_keep"
+    let is_lush = is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
     let water_acc = build_valley_river_mesh(world_w3d, fluid_top)
 
-    // Floor spans split by floor_gaps (treat x=0 as a real opening waterfall gap)
     let gap_xs: Vec<f32> = []
     for i in 0..floor_gaps_px.len() {
         let gx = floor_gaps_px[i]
-        if gx >= -1.0f32 {
-            gap_xs.push(gx)
-        }
+        if gx >= -1.0f32 { gap_xs.push(gx) }
     }
     sort_f32_asc(mut gap_xs)
 
+    let backdrop_groups: Vec<PropInstanceGroup> = []
+    let foliage_groups: Vec<PropInstanceGroup> = []
+    let foreground_groups: Vec<PropInstanceGroup> = []
     let gap_centers_x: Vec<f32> = []
+
+    // Floor spans split by floor_gaps (treat x=0 as a real opening waterfall gap)
     let cursor_px: f32 = -48.0f32
     let span_seed: i32 = 101i32
     for gi in 0..gap_xs.len() {
@@ -470,33 +898,41 @@ pub fn build_stage_terrain_gpu(
         if gx > cursor_px + 4.0f32 {
             let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
             let x1 = mango_core.wx(gx.to_f64()).to_f32()
-            let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, palette.turf_tint)
-            let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, is_meadow)
+            let tcap = build_sculpted_cap_styled(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.06f32, 0.24f32, 1.0f32, 0.24f32, 0.36f32, span_seed, style, palette.turf_tint)
+            let cliff = build_sculpted_cliff_kind(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.22f32, .Floor, 0.36f32, 0.50f32, span_seed, biome_id)
             append_mesh(mut turf_acc, tcap)
             append_mesh(mut cliff_acc, cliff)
+            // Embedded clay face river cobbles across meadow/canopy cliff walls
+            if is_meadow || biome_id == "canopy_glade" {
+                let cx_peb = x0 + 0.55f32
+                let pi_p: i32 = 0i32
+                while cx_peb < x1 - 0.45f32 {
+                    let py = floor_top_y - 0.58f32 - hash_unit(span_seed + 37i32, pi_p, 5i32) * 1.95f32
+                    let ps = 0.72f32 + hash_unit(span_seed + 37i32, pi_p, 9i32) * 0.52f32
+                    let rot_y = hash_unit(span_seed + 37i32, pi_p, 13i32) * 6.28318f32
+                    add_prop(mut foreground_groups, "pebble", compose_trs(cx_peb, py, FLOOR_Z_CENTER + 0.90f32, rot_y, ps * 1.25f32, ps * 0.78f32, ps * 0.62f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
+                    cx_peb = cx_peb + 1.45f32 + hash_unit(span_seed + 37i32, pi_p, 17i32) * 1.1f32
+                    pi_p = pi_p + 1i32
+                }
+            }
             span_seed = span_seed + 17i32
         }
         let gw_px = mango_core.FLOOR_GAP_W.to_f32()
         let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)
-        let wblock = build_water_gap_block(gcx, gw3 + 0.08f32, fluid_top, fluid_deep)
-        append_mesh(mut water_acc, wblock)
+        append_mesh(mut water_acc, build_water_gap_block(gcx, gw3 + 0.08f32, fluid_top, fluid_deep))
         cursor_px = gx + gw_px
     }
     let end_px = world_w_px + 96.0f32
     if end_px > cursor_px {
         let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
         let x1 = mango_core.wx(end_px.to_f64()).to_f32()
-        let tcap = build_sculpted_turf_cap(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, palette.turf_tint)
-        let cliff = build_sculpted_cliff(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, span_seed, is_meadow)
+        let tcap = build_sculpted_cap_styled(x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.06f32, 0.24f32, 1.0f32, 0.24f32, 0.36f32, span_seed, style, palette.turf_tint)
+        let cliff = build_sculpted_cliff_kind(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.22f32, .Floor, 0.36f32, 0.50f32, span_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
     }
-
-    let backdrop_groups: Vec<PropInstanceGroup> = []
-    let foliage_groups: Vec<PropInstanceGroup> = []
-    let foreground_groups: Vec<PropInstanceGroup> = []
 
     // Elevated terraces and recessed climbable pillars
     for pi in 0..platforms.len() {
@@ -507,117 +943,161 @@ pub fn build_stage_terrain_gpu(
         let top_y = mango_core.wy(mango_core.platform_top_y(p.tile_height.to_f64())).to_f32()
         let zc = if p.is_pillar { PILLAR_Z_CENTER } else { FLOOR_Z_CENTER }
         let sz = if p.is_pillar { PILLAR_SCALE_Z } else { FLOOR_SCALE_Z }
-        let tcap = build_sculpted_turf_cap(x0, x1, top_y, zc, sz, 300i32 + pi.to_i32() * 23i32, palette.turf_tint)
-        let cliff = build_sculpted_cliff(x0, x1, top_y, floor_top_y - 0.12f32, zc, sz, 300i32 + pi.to_i32() * 23i32, is_meadow)
+        let kind: CliffKind = if p.is_pillar { .Pillar } else { .Terrace }
+        let cr = if p.is_pillar { 0.14f32 } else { 0.24f32 }
+        let ov_x = if p.is_pillar { 0.04f32 } else { 0.08f32 }
+        let p_seed = 300i32 + pi.to_i32() * 23i32
+        let tcap = build_sculpted_cap_styled(x0, x1, top_y, zc, sz, ov_x, cr, 1.0f32, 0.22f32, 0.30f32, p_seed, style, palette.turf_tint)
+        let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, 0.26f32, 0.36f32, p_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
-        // Lush vine climbing down the left recessed mid-valley pillar (Stage 1-1 parity)
+
+        // Terrace base cobbles + top tuft dressing matching Stage 1-1 parity
+        if is_meadow && !p.is_pillar {
+            let n_cob = std.num.clamp(p.tile_width.to_i32(), 1i32, 4i32)
+            for ci in 0..n_cob {
+                let fx = x0 + 0.35f32 + (w3 - 0.70f32) * (if n_cob > 1i32 { ci.to_f32() / (n_cob - 1i32).to_f32() } else { 0.5f32 })
+                add_prop(mut foreground_groups, "pebble", compose_trs(fx, floor_top_y + 0.03f32, zc + 0.90f32, ci.to_f32() * 1.4f32, 1.15f32, 0.72f32, 0.78f32), fletch.Rgba.rgb(188u8, 168u8, 148u8))
+            }
+            if w3 >= 2.5f32 {
+                add_prop(mut foliage_groups, "mushroom_red", compose_trs(x1 - 0.55f32, top_y, zc - 0.18f32, 0.35f32, 0.72f32, 0.72f32, 0.72f32), fletch.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + 0.48f32, top_y, zc - 0.14f32, 0.8f32, 0.78f32, 0.82f32, 0.78f32), fletch.WHITE)
+                add_prop(mut foliage_groups, "flower_cluster", compose_trs(x0 + w3 * 0.48f32, top_y, zc - 0.22f32, 0.4f32, 0.75f32, 0.75f32, 0.75f32), fletch.WHITE)
+            }
+        }
+        // Lush vine climbing down recessed mid-valley pillar (Stage 1-1 parity)
         if is_lush && p.is_pillar && pi == 1u64 {
             let vx = x0 + 0.14f32
-            let vz = zc + PILLAR_SCALE_Z * 0.80f32
+            let vz = zc + PILLAR_SCALE_Z * 0.78f32
             add_prop(mut foliage_groups, "vine_segment", compose_trs(vx, floor_top_y + 0.12f32, vz, 0.08f32, 0.72f32, 0.78f32, 0.72f32), fletch.WHITE)
             add_prop(mut foliage_groups, "vine_segment", compose_trs(vx + 0.04f32, floor_top_y + 0.78f32, vz, -0.06f32, 0.68f32, 0.76f32, 0.68f32), fletch.WHITE)
         }
     }
 
-    // 1. Snow-capped Alpine Peaks (omitted inside Obsidian Keep cathedral interior)
+    // 1. Midground floating grass/biome islands (Stage 1-1 signature depth!)
+    if !is_interior && (is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway") {
+        let ix: f32 = 3.2f32
+        let ii: i32 = 0i32
+        while ix < world_w3d - 1.5f32 {
+            let iw = 2.0f32 + hash_unit(521i32, ii, 3i32) * 0.7f32
+            let iy = 1.68f32 + hash_unit(521i32, ii, 7i32) * 0.58f32
+            let iz = -5.1f32 - hash_unit(521i32, ii, 11i32) * 1.4f32
+            let iseed = 521i32 + ii * 31i32
+            let icap = build_sculpted_cap_styled(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iz, 0.74f32, 0.04f32, 0.24f32, 0.72f32, 0.28f32, 0.34f32, iseed, style, palette.turf_tint)
+            let ibowl = build_sculpted_cliff_kind(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iy - 0.78f32, iy - 0.78f32, iz, 0.74f32, 0.22f32, .Island, 0.32f32, 0.38f32, iseed, biome_id)
+            append_mesh(mut turf_acc, icap)
+            append_mesh(mut cliff_acc, ibowl)
+            // Mini tree & mushroom accent on each floating island
+            let tree_k = if ii % 3i32 == 1i32 { "pine_tree" } else { "tree_round_canopy" }
+            let ts = 0.62f32 + hash_unit(521i32, ii, 13i32) * 0.16f32
+            add_prop(mut foliage_groups, tree_k, compose_trs(ix - 0.22f32, iy, iz, hash_unit(521i32, ii, 17i32) * 6.28318f32, ts, ts, ts), if is_meadow { fletch.WHITE } else { palette.hill_tint })
+            add_prop(mut foliage_groups, "mushroom_red", compose_trs(ix + 0.48f32, iy, iz + 0.14f32, 0.5f32, 0.55f32, 0.55f32, 0.55f32), fletch.WHITE)
+            ix = ix + 9.2f32 + hash_unit(521i32, ii, 19i32) * 2.4f32
+            ii = ii + 1i32
+        }
+    }
+
+    // 2. Snow-capped Alpine Peaks (omitted inside Obsidian Keep cathedral interior)
     let cur_x: f32 = -4.2f32
     let idx_a: i32 = 0i32
     let max_x = world_w3d + 6.0f32
     if !is_interior {
-    while cur_x <= max_x {
-        let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
-        let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
-        let sx_a = 5.0f32 + hash_unit(401i32, idx_a, 11i32) * 2.8f32
-        let base_y_a = -5.7f32 + hash_unit(401i32, idx_a, 13i32) * 0.65f32
-        let yaw_a = (hash_unit(401i32, idx_a, 19i32) - 0.5f32) * 6.28318f32
-        add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(cur_x, base_y_a, z_a, yaw_a, sx_a, sy_a, sx_a * 0.90f32), palette.mountain_tint)
-        if hash_unit(401i32, idx_a, 27i32) > 0.36f32 {
-            let f_side: f32 = if idx_a % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
-            let fx = cur_x + f_side * (2.6f32 + hash_unit(401i32, idx_a, 31i32) * 1.4f32)
-            let fsx = sx_a * 0.62f32
-            let fsy = sy_a * 0.60f32
-            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(fx, base_y_a - 0.55f32, z_a + 1.8f32, yaw_a + 1.2f32, fsx, fsy, fsx * 0.88f32), scale_rgba(palette.mountain_tint, 0.92f32))
+        while cur_x <= max_x {
+            let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
+            let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
+            let sx_a = 5.0f32 + hash_unit(401i32, idx_a, 11i32) * 2.8f32
+            let base_y_a = -5.7f32 + hash_unit(401i32, idx_a, 13i32) * 0.65f32
+            let yaw_a = (hash_unit(401i32, idx_a, 19i32) - 0.5f32) * 6.28318f32
+            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(cur_x, base_y_a, z_a, yaw_a, sx_a, sy_a, sx_a * 0.90f32), palette.mountain_tint)
+            if hash_unit(401i32, idx_a, 27i32) > 0.36f32 {
+                let f_side: f32 = if idx_a % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+                let fx = cur_x + f_side * (2.6f32 + hash_unit(401i32, idx_a, 31i32) * 1.4f32)
+                let fsx = sx_a * 0.62f32
+                let fsy = sy_a * 0.60f32
+                add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(fx, base_y_a - 0.55f32, z_a + 1.8f32, yaw_a + 1.2f32, fsx, fsy, fsx * 0.88f32), scale_rgba(palette.mountain_tint, 0.92f32))
+            }
+            cur_x = cur_x + 11.4f32 + hash_unit(401i32, idx_a, 23i32) * 3.4f32
+            idx_a = idx_a + 1i32
         }
-        cur_x = cur_x + 11.4f32 + hash_unit(401i32, idx_a, 23i32) * 3.4f32
-        idx_a = idx_a + 1i32
-    }
     }
 
-    // 2. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/glacier/whimsy)
+    // 3. Multi-plane hills (lush biomes) or sculpted crags/spires (volcanic/glacier/whimsy)
     let x_h: f32 = -2.0f32
     let idx_h: i32 = 0i32
     if !is_interior {
-    while x_h <= world_w3d + 4.0f32 {
-        let band = idx_h % 3i32
-        let hz = if band == 0i32 { -6.4f32 - hash_unit(641i32, idx_h, 5i32) * 1.9f32 }
-                 else if band == 1i32 { -9.4f32 - hash_unit(641i32, idx_h, 3i32) * 2.4f32 }
-                 else { -11.8f32 - hash_unit(641i32, idx_h, 3i32) * 2.8f32 }
-        let hy = if band == 0i32 { -2.84f32 + hash_unit(641i32, idx_h, 11i32) * 0.42f32 }
-                 else if band == 1i32 { -2.54f32 + hash_unit(641i32, idx_h, 7i32) * 0.54f32 }
-                 else { -2.28f32 + hash_unit(641i32, idx_h, 7i32) * 0.64f32 }
-        let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
-        let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
-        let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
-        if is_lush {
-            add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
-            let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
-            for ci in 0..2i32 {
-                let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
-                let tx = x_h + flank_sign * hs_x * offset_frac
-                let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
-                let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
-                let ts = 0.82f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
-                let f_tint = if is_meadow { fletch.WHITE } else { palette.hill_tint }
-                add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), f_tint)
+        while x_h <= world_w3d + 4.0f32 {
+            let band = idx_h % 3i32
+            let hz = if band == 0i32 { -6.8f32 - hash_unit(641i32, idx_h, 5i32) * 1.8f32 }
+                     else if band == 1i32 { -9.6f32 - hash_unit(641i32, idx_h, 3i32) * 2.2f32 }
+                     else { -12.0f32 - hash_unit(641i32, idx_h, 3i32) * 2.6f32 }
+            let hy = if band == 0i32 { -2.84f32 + hash_unit(641i32, idx_h, 11i32) * 0.42f32 }
+                     else if band == 1i32 { -2.54f32 + hash_unit(641i32, idx_h, 7i32) * 0.54f32 }
+                     else { -2.28f32 + hash_unit(641i32, idx_h, 7i32) * 0.64f32 }
+            let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
+            let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
+            let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
+            if is_lush {
+                add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
+                let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+                for ci in 0..2i32 {
+                    let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
+                    let tx = x_h + flank_sign * hs_x * offset_frac
+                    let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
+                    let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
+                    let ts = 0.84f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
+                    let f_tint = if is_meadow { fletch.WHITE } else { palette.hill_tint }
+                    add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), f_tint)
+                }
+            } else {
+                add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(x_h, hy - 2.35f32, hz - 1.2f32, yaw_h * 3.0f32, hs_x * 1.12f32, hs_y * 2.15f32, hs_x * 0.95f32), palette.hill_tint)
             }
-        } else {
-            // Non-lush worlds use biome-tinted crag foothills so zero meadow-green hills bleed through
-            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(x_h, hy - 2.35f32, hz - 1.2f32, yaw_h * 3.0f32, hs_x * 1.12f32, hs_y * 2.15f32, hs_x * 0.95f32), palette.hill_tint)
+            x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
+            idx_h = idx_h + 1i32
         }
-        x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
-        idx_h = idx_h + 1i32
-    }
     }
 
-    // 3. Mossy Limestone Viaduct Arches behind each waterfall gap (lush worlds only)
-    let use_moss_arch = is_lush
+    // 4. Mossy Limestone Viaduct Arches behind each waterfall gap (lush worlds only)
     for ai in 0..gap_centers_x.len() {
         let ax = gap_centers_x[ai] + (if ai % 2u64 == 0u64 { 0.35f32 } else { -0.35f32 })
         let az = -4.9f32 - (ai % 2u64).to_f32() * 1.45f32
         let asc = 1.55f32 + (ai % 2u64).to_f32() * 0.25f32
-        if use_moss_arch {
+        if is_lush {
             add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.18f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.WHITE)
             add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
         }
     }
 
-    // 4. Clustered Cumulus Clouds (omitted inside Obsidian Keep cathedral interior)
+    // 5. Clustered Cumulus Clouds (omitted inside Obsidian Keep cathedral interior)
     if !is_interior {
-    let x_c: f32 = -2.5f32
-    let idx_c: i32 = 0i32
-    while x_c <= world_w3d + 3.5f32 {
-        let base_s = 0.80f32 + hash_unit(727i32, idx_c, 11i32) * 0.52f32
-        let cy = 3.85f32 + hash_unit(727i32, idx_c, 7i32) * 1.45f32
-        let cz = -9.6f32 - hash_unit(727i32, idx_c, 3i32) * 7.0f32
-        add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c, cy, cz, 0.0f32, base_s * 1.24f32, base_s * 0.84f32, base_s), fletch.WHITE)
-        if hash_unit(727i32, idx_c, 29i32) > 0.34f32 {
-            let sub_s = base_s * 0.58f32
-            let side: f32 = if idx_c % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
-            add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c + side * 1.3f32, cy - 0.18f32, cz + 0.9f32, 0.0f32, sub_s * 1.15f32, sub_s * 0.86f32, sub_s), fletch.WHITE)
+        let x_c: f32 = -2.5f32
+        let idx_c: i32 = 0i32
+        while x_c <= world_w3d + 3.5f32 {
+            let base_s = 0.80f32 + hash_unit(727i32, idx_c, 11i32) * 0.52f32
+            let cy = 3.85f32 + hash_unit(727i32, idx_c, 7i32) * 1.45f32
+            let cz = -9.6f32 - hash_unit(727i32, idx_c, 3i32) * 7.0f32
+            add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c, cy, cz, 0.0f32, base_s * 1.24f32, base_s * 0.84f32, base_s), fletch.WHITE)
+            if hash_unit(727i32, idx_c, 29i32) > 0.34f32 {
+                let sub_s = base_s * 0.58f32
+                let side: f32 = if idx_c % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+                add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c + side * 1.3f32, cy - 0.18f32, cz + 0.9f32, 0.0f32, sub_s * 1.15f32, sub_s * 0.86f32, sub_s), fletch.WHITE)
+            }
+            x_c = x_c + 5.1f32 + hash_unit(727i32, idx_c, 23i32) * 2.6f32
+            idx_c = idx_c + 1i32
         }
-        x_c = x_c + 5.1f32 + hash_unit(727i32, idx_c, 23i32) * 2.6f32
-        idx_c = idx_c + 1i32
-    }
     }
 
-    // 5. Foreground flora, fences, pebbles, and spawn signpost (meadow/lush flora omitted in harsh biomes)
+    // 6. Foreground flora, fences, upper hanging boughs, and spawn signpost
     if is_lush {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        // Upper framing hanging vine/leaf accents matching parity_1_1_spawn & parity_1_1_goal
+        let q_hang = math.Quat.from_axis_angle(math.Vec3.Z, -0.45f32)
+        add_prop(mut foliage_groups, "vine_segment", compose_trs_rot(1.9f32, 4.95f32, 1.2f32, q_hang, 0.85f32, 0.90f32, 0.85f32), fletch.WHITE)
+        add_prop(mut foliage_groups, "vine_segment", compose_trs_rot(36.2f32, 4.92f32, 1.2f32, math.Quat.from_axis_angle(math.Vec3.Z, 0.42f32), 0.88f32, 0.92f32, 0.88f32), fletch.WHITE)
     }
+
     let x_d: f32 = 0.8f32
     let idx_d: i32 = 0i32
     while x_d < world_w3d - 0.8f32 {
@@ -634,12 +1114,12 @@ pub fn build_stage_terrain_gpu(
                 let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
                 add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), if is_meadow { fletch.WHITE } else { palette.hill_tint })
             }
-            if idx_d % 2i32 == 0i32 {
-                let ps = 0.65f32 + hash_unit(911i32, idx_d, 13i32) * 0.45f32
-                add_prop(mut foreground_groups, "pebble", compose_trs(x_d + 0.3f32, floor_top_y - 0.85f32 - hash_unit(911i32, idx_d, 17i32) * 1.1f32, FLOOR_Z_CENTER + 0.94f32, hash_unit(911i32, idx_d, 19i32) * 6.28318f32, ps * 1.1f32, ps * 0.85f32, ps * 0.75f32), palette.mountain_tint)
+            if is_meadow && idx_d % 2i32 == 0i32 {
+                // Lush upright grass tufts right along mid-ground meadow surface (replaces pale cones!)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.35f32, floor_top_y, FLOOR_Z_CENTER + 0.44f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.78f32, 0.86f32, 0.78f32), fletch.WHITE)
             }
         }
-        x_d = x_d + 2.4f32 + hash_unit(911i32, idx_d, 23i32) * 1.4f32
+        x_d = x_d + 2.1f32 + hash_unit(911i32, idx_d, 23i32) * 1.2f32
         idx_d = idx_d + 1i32
     }
 

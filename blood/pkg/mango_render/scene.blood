@@ -913,6 +913,10 @@ priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBan
 
 priv fn collect_arch_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch.Instance3D> {
     let insts: Vec<fletch.Instance3D> = []
+    if r.stage.biome == .SunpetalMeadow {
+        // SunpetalMeadow uses bespoke bk_shrine_portal & bk_sun_viaduct_arch inside BiomeKitGpu
+        return insts
+    }
     if r.stage.has_wonder_seed {
         let sx = mango_core.wx(r.stage.wonder_seed.x_px.to_f64()).to_f32()
         if sx >= lo && sx <= hi {
@@ -966,13 +970,38 @@ priv fn reset_procedural_material_state() needs { fletch.Draw3D } {
     fletch.set_material_ext_3d(fletch.Material3DExt.default())
 }
 
+/// Visual orientation & squash-stretch parameters for Mango during live gameplay.
+@derive(Copy)
+pub struct MangoVisualPose {
+    pub x_px: f64
+    pub y_px: f64
+    pub facing_right: bool
+    pub scale_x: f32
+    pub scale_y: f32
+}
+
+pub fn MangoVisualPose.at_px(x_px: f64, y_px: f64) -> MangoVisualPose {
+    MangoVisualPose { x_px, y_px, facing_right: true, scale_x: 1.0f32, scale_y: 1.0f32 }
+}
+
+priv fn fw_sensor_visible(fw: view mango_core.MangoFletchWorld, kind: u8, wx_p: f32, wy_p: f32) -> bool {
+    for i in 0..fw.sensors.len() {
+        let s = fw.sensors[i]
+        if s.kind == kind && std.f32.abs(s.pos.x - wx_p) < 0.25f32 && std.f32.abs(s.pos.y - wy_p) < 0.25f32 {
+            return s.active
+        }
+    }
+    true
+}
+
 priv fn draw_stage_entities(
     r: view DioramaRenderer,
     bank: view AssetBank,
     cam_x: f32,
-    mango_x_px: f64,
-    mango_y_px: f64,
+    pose: MangoVisualPose,
     time_sec: f32,
+    use_live: bool,
+    fw: view mango_core.MangoFletchWorld,
 ) needs { fletch.Draw3D } {
     let lo = cam_x - 15.0f32
     let hi = cam_x + 15.0f32
@@ -985,7 +1014,9 @@ priv fn draw_stage_entities(
             let c = r.stage.coins[i]
             let x = mango_core.wx(c.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let y = mango_core.wy(c.y_px.to_f64()).to_f32() + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
+                let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
+                if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) { continue }
+                let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.32f32)
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
@@ -1003,7 +1034,9 @@ priv fn draw_stage_entities(
             let c = r.stage.wonder_coins[i]
             let x = mango_core.wx(c.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let y = mango_core.wy(c.y_px.to_f64()).to_f32() + bob
+                let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
+                if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_COIN, x, raw_y) { continue }
+                let y = raw_y + bob
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.32f32)
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch.Instance3D.from_transform(m, fletch.WHITE))
@@ -1048,9 +1081,10 @@ priv fn draw_stage_entities(
     }
     if r.stage.has_wonder_flower {
         let x = mango_core.wx(r.stage.wonder_flower.x_px.to_f64()).to_f32()
-        if x >= lo && x <= hi {
+        let raw_y = mango_core.wy(r.stage.wonder_flower.y_px.to_f64()).to_f32()
+        if x >= lo && x <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_FLOWER, x, raw_y)) {
             if bank.find_model_idx("wonder_flower") is .Some(wfid) {
-                let y = mango_core.wy(r.stage.wonder_flower.y_px.to_f64()).to_f32() + bob * 0.6f32
+                let y = raw_y + bob * 0.6f32
                 draw_gpu_model(bank.models[wfid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
             }
         }
@@ -1066,10 +1100,10 @@ priv fn draw_stage_entities(
 
     if r.stage.has_wonder_seed {
         let sx = mango_core.wx(r.stage.wonder_seed.x_px.to_f64()).to_f32()
-        if sx >= lo && sx <= hi {
-            let sy = mango_core.wy(r.stage.wonder_seed.y_px.to_f64()).to_f32()
+        let raw_sy = mango_core.wy(r.stage.wonder_seed.y_px.to_f64()).to_f32()
+        if sx >= lo && sx <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_SEED, sx, raw_sy)) {
             if bank.find_model_idx("wonder_seed") is .Some(wsid) {
-                draw_gpu_model(bank.models[wsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(sx, sy + bob * 0.6f32, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
+                draw_gpu_model(bank.models[wsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(sx, raw_sy + bob * 0.6f32, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE)
             }
         }
     }
@@ -1117,8 +1151,9 @@ priv fn draw_stage_entities(
             for i in 0..r.stage.keys.len() {
                 let k = r.stage.keys[i]
                 let x = mango_core.wx(k.x_px.to_f64()).to_f32()
-                if x >= lo && x <= hi {
-                    let y = mango_core.wy(k.y_px.to_f64()).to_f32() + bob
+                let raw_y = mango_core.wy(k.y_px.to_f64()).to_f32()
+                if x >= lo && x <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_KEY, x, raw_y)) {
+                    let y = raw_y + bob
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(255u8, 224u8, 72u8)))
                 }
             }
@@ -1131,8 +1166,8 @@ priv fn draw_stage_entities(
             for i in 0..r.stage.p_switches.len() {
                 let ps = r.stage.p_switches[i]
                 let x = mango_core.wx(ps.x_px.to_f64()).to_f32()
-                if x >= lo && x <= hi {
-                    let y = mango_core.wy(ps.y_px.to_f64()).to_f32()
+                let y = mango_core.wy(ps.y_px.to_f64()).to_f32()
+                if x >= lo && x <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_P_SWITCH, x, y)) {
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch.Rgba.rgb(74u8, 168u8, 255u8)))
                 }
             }
@@ -1223,8 +1258,30 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Enemies (Spiders + Skinned Fish — culled, pose updates already ran before render passes)
-    if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
+    // Enemies (Spiders + Skinned Fish — live positions & alive flags when running MangoFletchWorld!)
+    if use_live && fw.enemies.len() > 0u64 {
+        if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
+            for i in 0..fw.enemies.len() {
+                let en = fw.enemies[i]
+                if !en.alive { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi {
+                    draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(122u8, 224u8, 86u8), 0.25f32, 0.4f32))
+                }
+            }
+        } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
+            let insts: Vec<fletch.Instance3D> = []
+            for i in 0..fw.enemies.len() {
+                let en = fw.enemies[i]
+                if !en.alive { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi {
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
+                }
+            }
+            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sp_m_idx], insts) }
+        }
+    } else if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
         for i in 0..r.stage.spiders.len() {
             let sp = r.stage.spiders[i]
             let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
@@ -1482,12 +1539,31 @@ priv fn draw_stage_entities(
         if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
     }
 
-    // Mango Hero (feet-grounded at y+32, 3/4 front-right RIGHT_YAW = -0.86 rad)
-    let mx = mango_core.wx(mango_x_px).to_f32()
-    let my = mango_core.wy(mango_y_px + 32.0).to_f32()
+    // Butterflies fluttering across lush meadow valley (parity_1_1_spawn/mid_valley!)
+    if r.stage.biome == .SunpetalMeadow {
+        if bank.find_model_idx("butterfly") is .Some(bfid) {
+            let bf_insts: Vec<fletch.Instance3D> = []
+            for bi in 0..8i32 {
+                let bx = 2.8f32 + bi.to_f32() * 4.4f32 + std.f32.sin(time_sec * 0.7f32 + bi.to_f32() * 1.9f32) * 0.9f32
+                if bx >= lo && bx <= hi {
+                    let by = 2.0f32 + (bi % 3i32).to_f32() * 0.65f32 + std.f32.sin(time_sec * 2.8f32 + bi.to_f32() * 2.3f32) * 0.28f32
+                    let bz = -1.2f32 - (bi % 2i32).to_f32() * 1.4f32
+                    let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.55f32 + std.f32.sin(time_sec * 1.5f32 + bi.to_f32()) * 0.5f32)
+                    let tint = if bi % 3i32 == 0i32 { fletch.Rgba.rgb(255u8, 224u8, 128u8) } else if bi % 3i32 == 1i32 { fletch.Rgba.rgb(164u8, 232u8, 255u8) } else { fletch.Rgba.rgb(255u8, 186u8, 224u8) }
+                    bf_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.75f32), q, math.Vec3.new(bx, by, bz)), tint))
+                }
+            }
+            if bf_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bfid], bf_insts) }
+        }
+    }
+
+    // Mango Hero (feet-grounded at y+32, dynamic left/right yaw + squash-and-stretch)
+    let mx = mango_core.wx(pose.x_px).to_f32()
+    let my = mango_core.wy(pose.y_px + 32.0).to_f32()
+    let hero_yaw = if pose.facing_right { -0.86f32 } else { 0.86f32 }
     let hero_world = math.Mat4.from_scale_rotation_translation(
-        math.Vec3.splat(1.0f32),
-        math.Quat.from_axis_angle(math.Vec3.Y, -0.86f32),
+        math.Vec3.new(pose.scale_x, pose.scale_y, pose.scale_x),
+        math.Quat.from_axis_angle(math.Vec3.Y, hero_yaw),
         math.Vec3.new(mx, my, FLOOR_Z_CENTER + 0.14f32),
     )
     let hero_ext = fletch.Material3DExt.clearcoat(0.35f32, 0.25f32)
@@ -1509,9 +1585,10 @@ priv fn draw_opaque_scene_contents(
     sky_visual: fletch.Skybox3D,
     sky_ibl: fletch.Skybox3D,
     fog: fletch.Fog3D,
-    mango_x_px: f64,
-    mango_y_px: f64,
+    pose: MangoVisualPose,
     time_sec: f32,
+    use_live: bool,
+    fw: view mango_core.MangoFletchWorld,
 ) needs { fletch.Draw3D } {
     fletch.begin_mode_3d(cam)
     fletch.set_ibl_3d(sky_ibl)
@@ -1541,12 +1618,12 @@ priv fn draw_opaque_scene_contents(
     let raw_turf_nrm = bank.find_texture(r.palette.turf_norm_key)
     let grass_nrm = if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
     let is_meadow = r.stage.biome == .SunpetalMeadow
-    let cap_emissive = if is_meadow { fletch.Rgba.rgb(42u8, 86u8, 18u8) } else { r.palette.turf_tint }
-    let cap_em_str = if is_meadow { 0.14f32 } else { 0.06f32 }
+    let cap_emissive = if is_meadow { fletch.Rgba.rgb(104u8, 178u8, 42u8) } else { r.palette.turf_tint }
+    let cap_em_str = if is_meadow { 0.10f32 } else { 0.06f32 }
     fletch.set_material_3d(fletch.Material3D {
-        albedo: if is_meadow { fletch.Rgba.rgb(255u8, 255u8, 224u8) } else { r.palette.turf_tint },
+        albedo: if is_meadow { fletch.Rgba.rgb(255u8, 255u8, 234u8) } else { r.palette.turf_tint },
         metallic: 0.0f32,
-        roughness: if r.stage.biome == .FrostbiteGlacier { 0.34f32 } else { 0.82f32 },
+        roughness: if r.stage.biome == .FrostbiteGlacier { 0.34f32 } else { 0.80f32 },
         specular: if r.stage.biome == .FrostbiteGlacier { 0.42f32 } else { 0.14f32 },
         emissive: cap_emissive,
         emissive_strength: cap_em_str,
@@ -1636,24 +1713,27 @@ priv fn draw_opaque_scene_contents(
         fletch.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch.TextureId.NONE, fletch.WHITE)
     }
 
-    draw_stage_entities(r, bank, cam_x, mango_x_px, mango_y_px, time_sec)
+    draw_stage_entities(r, bank, cam_x, pose, time_sec, use_live, fw)
     fletch.end_mode_3d()
 }
 
-/// Renders one complete frame of the active stage into `dst` (with optional `CollisionWorld3D` debug wireframes drawn into the scene pass).
+/// Renders one complete frame of the active stage into `dst` (with optional live `MangoFletchWorld` sync & debug wireframes).
 priv fn render_frame_core(
     mut r: DioramaRenderer,
     mut bank: AssetBank,
     cam_x: f32,
-    mango_x_px: f64,
-    mango_y_px: f64,
+    pose: MangoVisualPose,
     time_sec: f32,
     wonder_mix: f32,
     dst: fletch.RectF,
     clear_bg: bool,
     draw_debug: bool,
     cw: view fletch.CollisionWorld3D,
+    use_live: bool,
+    fw: view mango_core.MangoFletchWorld,
 ) needs { fletch.Draw, fletch.Draw3D } {
+    let mango_x_px = pose.x_px
+    let mango_y_px = pose.y_px
     // Update all skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
     if bank.find_skinned_idx("mango") is .Some(mi) {
         bank.skinned[mi].update_pose(time_sec)
@@ -1753,7 +1833,7 @@ priv fn render_frame_core(
         } else {
             fletch.clear_background(clear_col)
         }
-        draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, mango_x_px, mango_y_px, time_sec)
+        draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, use_live, fw)
         fletch.begin_mode_3d(cam)
         fletch.begin_render_state_3d(fletch.RenderState3D.translucent())
         if !r.shaders.water.is_none() {
@@ -1765,6 +1845,9 @@ priv fn render_frame_core(
         reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
         if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+        if use_live && fw.emitter.active_count > 0u64 {
+            fw.emitter.draw_billboards(cam, fletch.TextureId.NONE)
+        }
         fletch.end_render_state_3d()
         if draw_debug {
             cw.debug_draw(
@@ -1782,14 +1865,14 @@ priv fn render_frame_core(
     // 1. Opaque HDR scene pass (linear)
     fletch.begin_texture_mode(r.rt_scene)
     fletch.clear_background(clear_col)
-    draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, mango_x_px, mango_y_px, time_sec)
+    draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, use_live, fw)
     fletch.end_texture_mode()
 
     // 2. Snapshot opaque depth for water soft shoreline foam
     let depth_ok = fletch.copy_render_texture_depth(r.rt_scene, r.rt_depth_snap)
     r.last_depth_copy_ok = depth_ok
 
-    // 3. Translucent water pass into HDR scene target (using depth snapshot)
+    // 3. Translucent water + live particle pass into HDR scene target (using depth snapshot)
     fletch.begin_texture_mode(r.rt_scene)
     fletch.begin_mode_3d(cam)
     fletch.set_light_rig_3d(rig)
@@ -1807,6 +1890,9 @@ priv fn render_frame_core(
     reset_procedural_material_state()
     fletch.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch.Rgba.new(255u8, 255u8, 255u8, 224u8))
     if !r.shaders.water.is_none() { fletch.end_shader_mode_3d() }
+    if use_live && fw.emitter.active_count > 0u64 {
+        fw.emitter.draw_billboards(cam, fletch.TextureId.NONE)
+    }
     fletch.end_render_state_3d()
     if draw_debug {
         cw.debug_draw(
@@ -1842,11 +1928,11 @@ priv fn render_frame_core(
     // 4b. Depth-aware exponential mist + aerial perspective
     if r.config.enable_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
-            .SunpetalMeadow => 0.38f32,
-            .CanopyGlade => 0.55f32,
-            .ObsidianKeep => 0.20f32,
-            .StarlightWhimsy => 0.20f32,
-            _ => 0.32f32,
+            .SunpetalMeadow => 0.14f32,
+            .CanopyGlade => 0.30f32,
+            .ObsidianKeep => 0.18f32,
+            .StarlightWhimsy => 0.16f32,
+            _ => 0.22f32,
         }
         let next_rt = if cur_is_a { r.rt_post_b } else { r.rt_post_a }
         fletch.begin_texture_mode(next_rt)
@@ -1965,8 +2051,8 @@ pub fn DioramaRenderer.render_frame_to_rect(
     dst: fletch.RectF,
     clear_bg: bool,
 ) needs { fletch.Draw, fletch.Draw3D } {
-    let empty_cw = fletch.CollisionWorld3D.new(0u64)
-    render_frame_core(mut r, mut bank, cam_x, mango_x_px, mango_y_px, time_sec, wonder_mix, dst, clear_bg, false, empty_cw)
+    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
+    render_frame_core(mut r, mut bank, cam_x, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, false, empty_fw.cw, false, empty_fw)
 }
 
 /// Renders one complete frame into `dst` with optional aligned `CollisionWorld3D` debug wireframes inside the scene pass.
@@ -1983,7 +2069,25 @@ pub fn DioramaRenderer.render_frame_to_rect_debug(
     draw_debug: bool,
     cw: view fletch.CollisionWorld3D,
 ) needs { fletch.Draw, fletch.Draw3D } {
-    render_frame_core(mut r, mut bank, cam_x, mango_x_px, mango_y_px, time_sec, wonder_mix, dst, clear_bg, draw_debug, cw)
+    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
+    render_frame_core(mut r, mut bank, cam_x, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, draw_debug, cw, false, empty_fw)
+}
+
+/// Renders one complete live-synced frame directly from `MangoFletchWorld` (hides collected sensors,
+/// moves live enemies, renders live 3D particle billboards, and applies Mango facing/squash-stretch).
+pub fn DioramaRenderer.render_frame_live(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam_x: f32,
+    pose: MangoVisualPose,
+    time_sec: f32,
+    wonder_mix: f32,
+    dst: fletch.RectF,
+    clear_bg: bool,
+    draw_debug: bool,
+    fw: view mango_core.MangoFletchWorld,
+) needs { fletch.Draw, fletch.Draw3D } {
+    render_frame_core(mut r, mut bank, cam_x, pose, time_sec, wonder_mix, dst, clear_bg, draw_debug, fw.cw, true, fw)
 }
 
 /// Renders one complete full-viewport frame of the active stage.

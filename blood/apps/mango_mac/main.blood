@@ -679,6 +679,11 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
     let ui = fletch.UiContext.new(fletch.UiStyle.dark())
     let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
     let t_sec = 0.0f32
+    let afb = mango_render.AudioFeedbackTracker.new()
+    let mango_facing_right = true
+    let mango_sx = 1.0f32
+    let mango_sy = 1.0f32
+    let active_clip = "Idle"
 
     while !fletch.window_should_close() {
         fletch.poll_events()
@@ -710,6 +715,9 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
             }
             if sr.restart_playtest {
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
                 st.playtest_time_sec = 0.0f32
                 st.playtest_coins = 0u32
                 st.playtest_wonder_coins = 0u32
@@ -797,8 +805,16 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
             } else {
                 if st.mode == .Playtest && st.modal == .None {
                     let wx_in = (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 }) - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+                    let was_grounded = st.playtest_grounded
                     let rep = fw.step(mango_core.MangoFletchInput { wish_x: wx_in, jump_pressed: fletch.is_key_pressed(.Space), jump_held: fletch.is_key_down(.Space) }, dt)
-                    if rep.coins_collected > st.playtest_coins { let _ = mango_render.trigger_rumble(0u32, .Coin) }
+                    audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                    if wx_in > 0.1f32 { mango_facing_right = true } else if wx_in < -0.1f32 { mango_facing_right = false }
+                    if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
+                    else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
+                    let desired_clip = if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
+                    if desired_clip != active_clip {
+                        if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
+                    }
                     st.playtest_player_x = rep.player_pos.x
                     st.playtest_player_y = rep.player_pos.y
                     st.playtest_grounded = rep.grounded
@@ -806,6 +822,8 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                     st.playtest_wonder_coins = rep.wonder_coins_collected
                     st.playtest_goal_reached = rep.goal_reached
                 }
+                mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
+                mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
                 if st.modal == .None && sr.preview_rect.w > 64 {
                     let pr_h = std.num.max(64, sr.preview_rect.h - 36).to_f32()
                     let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
@@ -818,21 +836,41 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
                     }
                     let draw_mx_px = if st.mode == .Playtest { (st.playtest_player_x / 0.03125f32).to_f64() } else { st.doc.player_start_x.to_f64() }
                     let draw_my_px = if st.mode == .Playtest { (220.0f32 - (st.playtest_player_y - 1.0f32) / 0.03125f32).to_f64() } else { (st.doc.player_start_y - 32.0f32).to_f64() }
-                    renderer.render_frame_to_rect_debug(mut bank, cam_x, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, st.show_collision_debug && st.mode == .Playtest, fw.cw)
+                    if st.mode == .Playtest {
+                        let mpose = mango_render.MangoVisualPose { x_px: draw_mx_px, y_px: draw_my_px, facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
+                        let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                        renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, pr, false, st.show_collision_debug, fw)
+                    } else {
+                        renderer.render_frame_to_rect_debug(mut bank, cam_x, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, false, fw.cw)
+                    }
                 }
             }
         } else {
             if !hud.paused && !hud.victory && !hud.stage_picker_open {
                 let wx_in = (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 }) - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+                let was_grounded = fw.char_state.grounded
                 let rep = fw.step(mango_core.MangoFletchInput { wish_x: wx_in, jump_pressed: fletch.is_key_pressed(.Space), jump_held: fletch.is_key_down(.Space) }, dt)
+                audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                if wx_in > 0.1f32 { mango_facing_right = true } else if wx_in < -0.1f32 { mango_facing_right = false }
+                if rep.jumped { mango_sx = 0.84f32; mango_sy = 1.18f32 }
+                else if !was_grounded && rep.grounded { mango_sx = 1.16f32; mango_sy = 0.84f32 }
+                let desired_clip = if rep.goal_reached { "Win" } else if !rep.grounded { if rep.player_vel.y > 0.2f32 { "Jump" } else { "Fall" } } else if std.f32.abs(rep.player_vel.x) > 0.35f32 { "Run" } else { "Idle" }
+                if desired_clip != active_clip {
+                    if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
+                }
                 hud.coins = rep.coins_collected
                 hud.wonder_coins = rep.wonder_coins_collected
                 hud.timer_sec = hud.timer_sec + dt
                 if rep.goal_reached { hud.victory = true }
             }
+            mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
+            mango_sy = mango_sy + (1.0f32 - mango_sy) * std.f32.min(1.0f32, dt * 12.0f32)
             let ppos = fw.char_state.pos
             let cam_x = std.f32.max(4.35f32, ppos.x + 2.0f32)
-            renderer.render_frame(mut bank, cam_x, (ppos.x / 0.03125f32).to_f64(), (220.0f32 - (ppos.y - 1.0f32) / 0.03125f32).to_f64(), t_sec, 0.0f32)
+            let mpose = mango_render.MangoVisualPose { x_px: (ppos.x / 0.03125f32).to_f64(), y_px: (220.0f32 - (ppos.y - 1.0f32) / 0.03125f32).to_f64(), facing_right: mango_facing_right, scale_x: mango_sx, scale_y: mango_sy }
+            let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
+            let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
+            renderer.render_frame_live(mut bank, cam_x, mpose, t_sec, wm, full_vp, true, false, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
                 in_studio = true
@@ -841,6 +879,9 @@ priv fn run_interactive(start_in_studio: bool) needs { std.sys.Fs, std.sys.Stdio
             }
             if hr.replay_clicked {
                 fw = st.doc.to_fletch_world()
+                afb = mango_render.AudioFeedbackTracker.new()
+                active_clip = "Idle"
+                mango_facing_right = true
                 hud.coins = 0u32
                 hud.wonder_coins = 0u32
                 hud.timer_sec = 0.0f32
