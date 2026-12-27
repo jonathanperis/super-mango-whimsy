@@ -204,14 +204,14 @@ async function capturePng(cdp, outPath) {
 }
 
 async function hashCanvasSample(cdp) {
-  return evalJs(cdp, `(() => {
-    const c = document.getElementById('game-canvas');
-    if (!c) return 'missing';
-    const d = c.toDataURL('image/png');
-    let h = 2166136261;
-    for (let i = 0; i < d.length; i += 7) { h ^= d.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return (h >>> 0).toString(16) + ':' + d.length;
-  })()`, false);
+  const r = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const d = r.data || '';
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i += 7) {
+    h ^= d.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${(h >>> 0).toString(16)}:${d.length}`;
 }
 
 async function main() {
