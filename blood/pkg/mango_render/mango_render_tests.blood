@@ -280,3 +280,14 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
         bank.unload()
     }
 }
+
+test "M7A stage_visual_from_doc_node previews track spike blocks without snapping to rail 0" {
+    let json = "{\"id\":\"m7a_sb\",\"biome\":\"obsidian_keep\",\"screen_count\":4,\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":6,\"h\":1,\"end_cap\":1}],\"tracks\":[{\"uid\":\"t1\",\"nodes\":[{\"x\":600,\"y\":140},{\"x\":700,\"y\":140}],\"mode\":\"ping_pong\",\"speed\":2.5}],\"spike_blocks\":[{\"trackId\":\"t1\",\"trackOffset\":0.5},{\"rail_index\":0,\"t_offset\":2.0}]}"
+    let doc = std.json.Doc.parse(json)?
+    let vis = stage_visual_from_doc_node(doc.root())
+    assert vis.spike_blocks.len() == 2u64
+    assert std.f32.abs(vis.spike_blocks[0].x_px - 650.0f32) < 0.5f32
+    assert std.f32.abs(vis.spike_blocks[0].y_px - 140.0f32) < 0.5f32
+    assert std.f32.abs(vis.spike_blocks[1].x_px - 140.0f32) < 0.5f32
+    assert std.f32.abs(vis.spike_blocks[1].y_px - 168.0f32) < 0.5f32
+}

@@ -170,6 +170,7 @@ pub struct FwSpikeBlock {
     pub vel_x: f32
     pub vel_y: f32
     pub active: bool
+    pub waiting: bool = false
 }
 
 @derive(Copy)
@@ -390,6 +391,110 @@ priv fn find_track_index(tracks: view Vec<FwTrack>, uid: str) -> i32 {
         }
     }
     found
+}
+
+priv fn parse_rail_doc(rv: view std.json.DocNode) -> FwRail {
+    let layout = fw_doc_str(rv, "layout", "RECT")
+    let x0 = fw_doc_f32(rv, "x", 0.0f32)
+    let y0 = fw_doc_f32(rv, "y", 0.0f32)
+    let wt = std.num.max(2u32, fw_doc_u32(rv, "w", 2u32))
+    let ht = std.num.max(2u32, fw_doc_u32(rv, "h", 2u32))
+    let end_cap = fw_doc_i32(rv, "end_cap", 0i32)
+    let tiles_x: Vec<f32> = []
+    let tiles_y: Vec<f32> = []
+    let closed = false
+    if layout == "RECT" {
+        closed = true
+        end_cap = 1i32
+        for ti in 0..wt { tiles_x.push(x0 + ti.to_f32() * 16.0f32); tiles_y.push(y0) }
+        if ht > 2u32 {
+            for tj in 1..(ht - 1u32) {
+                tiles_x.push(x0 + (wt - 1u32).to_f32() * 16.0f32)
+                tiles_y.push(y0 + tj.to_f32() * 16.0f32)
+            }
+        }
+        let bi = wt
+        while bi > 0u32 {
+            bi = bi - 1u32
+            tiles_x.push(x0 + bi.to_f32() * 16.0f32)
+            tiles_y.push(y0 + (ht - 1u32).to_f32() * 16.0f32)
+        }
+        if ht > 2u32 {
+            let lj = ht - 1u32
+            while lj > 1u32 {
+                lj = lj - 1u32
+                tiles_x.push(x0)
+                tiles_y.push(y0 + lj.to_f32() * 16.0f32)
+            }
+        }
+    } else if layout == "VERT" {
+        for tj in 0..ht { tiles_x.push(x0); tiles_y.push(y0 + tj.to_f32() * 16.0f32) }
+    } else {
+        for ti in 0..wt { tiles_x.push(x0 + ti.to_f32() * 16.0f32); tiles_y.push(y0) }
+    }
+    FwRail { tiles_x, tiles_y, closed, end_cap }
+}
+
+priv fn parse_track_doc(tv: view std.json.DocNode) -> FwTrack {
+    let uid = fw_doc_str(tv, "uid", "")
+    let mode_s = fw_doc_str(tv, "mode", "ping_pong")
+    let mode = if mode_s == "loop" { FW_TRACK_LOOP } else if mode_s == "open_drop" { FW_TRACK_OPEN_DROP } else { FW_TRACK_PING_PONG }
+    let speed_px = std.f32.abs(fw_doc_f32(tv, "speed", 0.0f32))
+    let nodes_x: Vec<f32> = []
+    let nodes_y: Vec<f32> = []
+    if tv.get("nodes") is .Some(narr) {
+        for ni in 0..narr.len() {
+            if narr.at(ni) is .Some(nv) {
+                nodes_x.push(fw_doc_f32(nv, "x", 0.0f32))
+                nodes_y.push(fw_doc_f32(nv, "y", 0.0f32))
+            }
+        }
+    }
+    let seg_lens: Vec<f32> = []
+    let total_len = 0.0f32
+    let n_nodes = nodes_x.len()
+    if n_nodes >= 2u64 {
+        let count = if mode == FW_TRACK_LOOP { n_nodes } else { n_nodes - 1u64 }
+        for si in 0..count {
+            let nxt = (si + 1u64) % n_nodes
+            let dx = nodes_x[nxt] - nodes_x[si]
+            let dy = nodes_y[nxt] - nodes_y[si]
+            let sl = std.f32.sqrt(dx * dx + dy * dy)
+            seg_lens.push(sl)
+            total_len = total_len + sl
+        }
+    }
+    FwTrack { uid, nodes_x, nodes_y, seg_lens, total_len, mode, speed_px }
+}
+
+/// Resolves the initial preview center `(x_px, y_px)` for a `spike_blocks` entry using its
+/// `trackId` + `trackOffset` (preferred) or `rail_index` + `t_offset`.
+pub fn resolve_spike_block_preview_px(root: view std.json.DocNode, item: view std.json.DocNode) -> Option<(f32, f32)> {
+    let tid = fw_doc_str(item, "trackId", "")
+    if tid.len() > 0u64 {
+        if root.get("tracks") is .Some(tarr) {
+            for ti in 0..tarr.len() {
+                if tarr.at(ti) is .Some(tn) {
+                    if fw_doc_str(tn, "uid", "") == tid {
+                        let tr = parse_track_doc(tn)
+                        let (tpx, tpy, _dropped) = eval_track_px(tr, 0.0f32, fw_doc_f32(item, "trackOffset", 0.0f32))
+                        return .Some((tpx, tpy))
+                    }
+                }
+            }
+        }
+        return .None
+    }
+    let ridx = fw_doc_i32(item, "rail_index", 0i32)
+    if ridx >= 0i32 {
+        if root.get("rails") is .Some(rarr) {
+            if rarr.at(ridx.to_u64()) is .Some(rn) {
+                let rail = parse_rail_doc(rn)
+                return .Some(eval_rail_px(rail, fw_doc_f32(item, "t_offset", 0.0f32)))
+            }
+        }
+    }
+    .None
 }
 
 priv fn surface_index(s: SurfaceMaterialId) -> u64 {
@@ -674,81 +779,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     if lvl.get("rails") is .Some(rarr) {
         for i in 0..rarr.len() {
             if rarr.at(i) is .Some(rv) {
-                let layout = fw_doc_str(rv, "layout", "RECT")
-                let x0 = fw_doc_f32(rv, "x", 0.0f32)
-                let y0 = fw_doc_f32(rv, "y", 0.0f32)
-                let wt = std.num.max(2u32, fw_doc_u32(rv, "w", 2u32))
-                let ht = std.num.max(2u32, fw_doc_u32(rv, "h", 2u32))
-                let end_cap = fw_doc_i32(rv, "end_cap", 0i32)
-                let tiles_x: Vec<f32> = []
-                let tiles_y: Vec<f32> = []
-                let closed = false
-                if layout == "RECT" {
-                    closed = true
-                    end_cap = 1i32
-                    for ti in 0..wt { tiles_x.push(x0 + ti.to_f32() * 16.0f32); tiles_y.push(y0) }
-                    if ht > 2u32 {
-                        for tj in 1..(ht - 1u32) {
-                            tiles_x.push(x0 + (wt - 1u32).to_f32() * 16.0f32)
-                            tiles_y.push(y0 + tj.to_f32() * 16.0f32)
-                        }
-                    }
-                    let bi = wt
-                    while bi > 0u32 {
-                        bi = bi - 1u32
-                        tiles_x.push(x0 + bi.to_f32() * 16.0f32)
-                        tiles_y.push(y0 + (ht - 1u32).to_f32() * 16.0f32)
-                    }
-                    if ht > 2u32 {
-                        let lj = ht - 1u32
-                        while lj > 1u32 {
-                            lj = lj - 1u32
-                            tiles_x.push(x0)
-                            tiles_y.push(y0 + lj.to_f32() * 16.0f32)
-                        }
-                    }
-                } else if layout == "VERT" {
-                    for tj in 0..ht { tiles_x.push(x0); tiles_y.push(y0 + tj.to_f32() * 16.0f32) }
-                } else {
-                    for ti in 0..wt { tiles_x.push(x0 + ti.to_f32() * 16.0f32); tiles_y.push(y0) }
-                }
-                w.rails.push(FwRail { tiles_x, tiles_y, closed, end_cap })
+                w.rails.push(parse_rail_doc(rv))
             }
         }
     }
     if lvl.get("tracks") is .Some(tarr) {
         for i in 0..tarr.len() {
             if tarr.at(i) is .Some(tv) {
-                let uid = fw_doc_str(tv, "uid", "")
-                let mode_s = fw_doc_str(tv, "mode", "ping_pong")
-                let mode = if mode_s == "loop" { FW_TRACK_LOOP } else if mode_s == "open_drop" { FW_TRACK_OPEN_DROP } else { FW_TRACK_PING_PONG }
-                let raw_spd = std.f32.abs(fw_doc_f32(tv, "speed", 2.0f32))
-                let speed_px = if raw_spd > 0.0f32 && raw_spd < 10.0f32 { raw_spd * 16.0f32 } else { raw_spd }
-                let nodes_x: Vec<f32> = []
-                let nodes_y: Vec<f32> = []
-                if tv.get("nodes") is .Some(narr) {
-                    for ni in 0..narr.len() {
-                        if narr.at(ni) is .Some(nv) {
-                            nodes_x.push(fw_doc_f32(nv, "x", 0.0f32))
-                            nodes_y.push(fw_doc_f32(nv, "y", 0.0f32))
-                        }
-                    }
-                }
-                let seg_lens: Vec<f32> = []
-                let total_len = 0.0f32
-                let n_nodes = nodes_x.len()
-                if n_nodes >= 2u64 {
-                    let count = if mode == FW_TRACK_LOOP { n_nodes } else { n_nodes - 1u64 }
-                    for si in 0..count {
-                        let nxt = (si + 1u64) % n_nodes
-                        let dx = nodes_x[nxt] - nodes_x[si]
-                        let dy = nodes_y[nxt] - nodes_y[si]
-                        let sl = std.f32.sqrt(dx * dx + dy * dy)
-                        seg_lens.push(sl)
-                        total_len = total_len + sl
-                    }
-                }
-                w.tracks.push(FwTrack { uid, nodes_x, nodes_y, seg_lens, total_len, mode, speed_px })
+                w.tracks.push(parse_track_doc(tv))
             }
         }
     }
@@ -1331,34 +1369,34 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // 12. Circular saws (horizontal patrol or track-bound)
+    // 12. Circular saws (horizontal patrol or track-bound; top-left x/y + 16px half-size center, SAW_PATROL_SPEED = 180 px/s)
     if lvl.get("circular_saws") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(sw) {
                 let sx_px = fw_doc_f32(sw, "x", 0.0f32)
                 let sy_px = fw_doc_f32(sw, "y", 140.0f32)
                 let x0_px = fw_doc_f32(sw, "patrol_x0", sx_px)
-                let x1_px = fw_doc_f32(sw, "patrol_x1", sx_px)
-                let dir_i = fw_doc_i32(sw, "direction", 1i32)
-                let dir = if dir_i < 0i32 { -1.0f32 } else { 1.0f32 }
+                let x1_px = fw_doc_f32(sw, "patrol_x1", sx_px + 96.0f32)
+                let raw_dir = fw_doc_i32(sw, "direction", 1i32)
+                let dir = if raw_dir < 0i32 { -1.0f32 } else { 1.0f32 }
                 let tid = find_track_index(w.tracks, fw_doc_str(sw, "trackId", ""))
                 let toff = fw_doc_f32(sw, "trackOffset", 0.0f32)
-                let p_x = wx(sx_px.to_f64()).to_f32()
-                let p_y = wy(sy_px.to_f64()).to_f32()
+                let p_x = wx((sx_px + 16.0f32).to_f64()).to_f32()
+                let p_y = wy((sy_px + 16.0f32).to_f64()).to_f32()
                 if tid >= 0i32 {
                     let (tpx, tpy, _) = eval_track_px(w.tracks[tid.to_u64()], 0.0f32, toff)
                     p_x = wx(tpx.to_f64()).to_f32()
                     p_y = wy(tpy.to_f64()).to_f32()
                 }
-                let lo_x = wx(std.f32.min(x0_px, x1_px).to_f64()).to_f32()
-                let hi_x = wx(std.f32.max(x0_px, x1_px).to_f64()).to_f32()
+                let lo_x = wx((std.f32.min(x0_px, x1_px) + 16.0f32).to_f64()).to_f32()
+                let hi_x = wx((std.f32.max(x0_px, x1_px) + 16.0f32).to_f64()).to_f32()
                 w.saws.push(FwSaw {
                     pos: math.Vec3.new(p_x, p_y, 0.08f32),
                     x0: lo_x,
                     x1: hi_x,
                     dir,
-                    speed: wsize(52.0).to_f32(),
-                    radius: 0.28f32,
+                    speed: wsize(180.0).to_f32(),
+                    radius: wsize(12.0).to_f32(),
                     track_index: tid,
                     track_offset: toff,
                     active: true,
@@ -1378,6 +1416,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let tr_off = fw_doc_f32(sb, "trackOffset", 0.0f32)
                 let p_x = 0.0f32
                 let p_y = 0.0f32
+                let waiting = false
                 let valid = false
                 if tid >= 0i32 {
                     let (tpx, tpy, _) = eval_track_px(w.tracks[tid.to_u64()], 0.0f32, tr_off)
@@ -1385,9 +1424,11 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     p_y = wy(tpy.to_f64()).to_f32()
                     valid = true
                 } else if r_idx >= 0i32 && r_idx.to_u64() < w.rails.len() {
-                    let (rpx, rpy) = eval_rail_px(w.rails[r_idx.to_u64()], toff)
+                    let ru = r_idx.to_u64()
+                    let (rpx, rpy) = eval_rail_px(w.rails[ru], toff)
                     p_x = wx(rpx.to_f64()).to_f32()
                     p_y = wy(rpy.to_f64()).to_f32()
+                    waiting = !w.rails[ru].closed && w.rails[ru].end_cap == 0i32
                     valid = true
                 }
                 if valid {
@@ -1403,6 +1444,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         vel_x: 0.0f32,
                         vel_y: 0.0f32,
                         active: true,
+                        waiting,
                     })
                 }
             }
@@ -1609,8 +1651,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             else { sw.pos.x = nx }
         }
     }
+    let cam_px = std.f32.max(0.0f32, px_from_wx(w.char_state.pos.x.to_f64()).to_f32() - GAME_W.to_f32() * 0.4f32)
+    let reveal_x_px = cam_px + GAME_W.to_f32() + 48.0f32
     for sb in mut w.spike_blocks {
         if !sb.active { continue }
+        if sb.waiting {
+            let sb_left_px = px_from_wx(sb.pos.x.to_f64()).to_f32() - 12.0f32
+            if sb_left_px < reveal_x_px {
+                sb.waiting = false
+            } else {
+                continue
+            }
+        }
         if sb.detached {
             sb.vel_y = sb.vel_y - 16.666f32 * dt
             sb.pos.x = sb.pos.x + sb.vel_x * dt
@@ -1697,22 +1749,16 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let z_probe_x = w.char_state.pos.x
     let z_probe_y = w.char_state.pos.y + 0.34f32
     let in_ice_zone = false
-    let wind_fx_pre = 0.0f32
     for zi in 0..w.zones.len() {
         let z = w.zones[zi]
         if z_probe_x >= z.min_x && z_probe_x <= z.max_x && z_probe_y >= z.min_y && z_probe_y <= z.max_y {
             if z.kind == FW_ZONE_ICE {
                 in_ice_zone = true
-            } else if z.kind == FW_ZONE_WIND {
-                wind_fx_pre = wind_fx_pre + z.force_x
             }
         }
     }
     if in_ice_zone && was_grounded && w.ground_pound_state == 0u8 {
         wish_vx = w.char_state.vel.x + (wish_vx - w.char_state.vel.x) * 0.08f32
-    }
-    if wind_fx_pre != 0.0f32 && w.ground_pound_state == 0u8 {
-        wish_vx = wish_vx + wind_fx_pre * 0.25f32
     }
     if w.ground_pound_state == 1u8 {
         w.ground_pound_timer = w.ground_pound_timer - dt
@@ -1796,7 +1842,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if zcx_now >= z.min_x && zcx_now <= z.max_x && zcy_now >= z.min_y && zcy_now <= z.max_y {
             if z.kind == FW_ZONE_WIND {
                 w.char_state.vel.x = w.char_state.vel.x + z.force_x * dt
-                w.char_state.vel.y = std.f32.min(9.5f32, w.char_state.vel.y + z.force_y * dt)
+                w.char_state.vel.y = w.char_state.vel.y + z.force_y * dt
                 if z.force_y > 0.5f32 && w.char_state.vel.y > 0.25f32 {
                     w.char_state.grounded = false
                 }
