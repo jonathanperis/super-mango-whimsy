@@ -813,6 +813,37 @@ priv fn sort_gaps_bk(mut xs: Vec<f32>) {
     }
 }
 
+priv fn magma_crystal_blocked(
+    x: f32,
+    world_w3d: f32,
+    spawn_x3: f32,
+    gap_xs: [f32],
+    gap_w: f32,
+    stage: view StageVisualData,
+    placed_cx: [f32],
+) -> bool {
+    if x >= world_w3d - 1.0f32 || std.f32.abs(x - spawn_x3) < 1.15f32 {
+        return true
+    }
+    for gi in 0..gap_xs.len() {
+        let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+        let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+        if x >= gx0 - 0.5f32 && x <= gx1 + 0.5f32 { return true }
+    }
+    for bdi in 0..stage.wonder_buds.len() {
+        let bx = mango_core.wx(stage.wonder_buds[bdi].x_px.to_f64()).to_f32()
+        if std.f32.abs(x - bx) < 1.15f32 { return true }
+    }
+    for ai in 0..stage.axe_traps.len() {
+        let ax_x = mango_core.wx(stage.axe_traps[ai].pillar_x_px.to_f64()).to_f32()
+        if std.f32.abs(x - ax_x) < 1.85f32 { return true }
+    }
+    for pi in 0..placed_cx.len() {
+        if std.f32.abs(x - placed_cx[pi]) < 1.25f32 { return true }
+    }
+    false
+}
+
 /// Builds the complete smooth-shaded merged procedural kit for the stage's biome.
 pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { fletch.Draw3D } {
     let op = bk_empty()
@@ -1019,29 +1050,15 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let cry_b = fletch.Rgba.rgb(196u8, 52u8, 22u8)
             let cry_t = fletch.Rgba.rgb(255u8, 184u8, 76u8)
             let spawn_x3 = mango_core.wx(64.0).to_f32()
+            let placed_cx: Vec<f32> = []
             for ci in 0..12i32 {
                 let cx = 2.0f32 + ci.to_f32() * (world_w3d / 12.0f32)
-                let blocked_once = (std.f32.abs(cx - spawn_x3) < 1.15f32) || (for gi in 0..gap_xs.len() {
-                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
-                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
-                    if cx >= gx0 - 0.5f32 && cx <= gx1 + 0.5f32 { break true }
-                } else { false }) || (for bdi in 0..stage.wonder_buds.len() {
-                    let bx = mango_core.wx(stage.wonder_buds[bdi].x_px.to_f64()).to_f32()
-                    if std.f32.abs(cx - bx) < 1.15f32 { break true }
-                } else { false })
-                if blocked_once {
+                if magma_crystal_blocked(cx, world_w3d, spawn_x3, gap_xs, gap_w, stage, placed_cx) {
                     cx = cx + 1.35f32
                 }
-                let blocked_final = cx >= world_w3d - 1.0f32 || (std.f32.abs(cx - spawn_x3) < 1.15f32) || (for gi in 0..gap_xs.len() {
-                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
-                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
-                    if cx >= gx0 - 0.5f32 && cx <= gx1 + 0.5f32 { break true }
-                } else { false }) || (for bdi in 0..stage.wonder_buds.len() {
-                    let bx = mango_core.wx(stage.wonder_buds[bdi].x_px.to_f64()).to_f32()
-                    if std.f32.abs(cx - bx) < 1.15f32 { break true }
-                } else { false })
-                if !blocked_final {
+                if !magma_crystal_blocked(cx, world_w3d, spawn_x3, gap_xs, gap_w, stage, placed_cx) {
                     bk_crystal_cluster(mut em_warm, math.Vec3.new(cx, floor_top, -0.52f32), 1.25f32 + bk_hash(303i32, ci, 11i32) * 0.50f32, cry_b, cry_t)
+                    placed_cx.push(cx)
                 }
             }
             for pi_c in 0..stage.platforms.len() {
@@ -1049,7 +1066,16 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 if !pl.is_pillar && pl.tile_width >= 2u32 && pi_c % 2u64 == 0u64 {
                     let p_x = mango_core.wx((pl.x_px + 22.0f32).to_f64()).to_f32()
                     let p_y = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
-                    bk_crystal_cluster(mut em_warm, math.Vec3.new(p_x, p_y, -0.56f32), 1.25f32, cry_b, cry_t)
+                    let plat_blocked = (for ai_p in 0..stage.axe_traps.len() {
+                        let ax_x = mango_core.wx(stage.axe_traps[ai_p].pillar_x_px.to_f64()).to_f32()
+                        if std.f32.abs(p_x - ax_x) < 1.85f32 { break true }
+                    } else { false }) || (for bdi_p in 0..stage.wonder_buds.len() {
+                        let bx = mango_core.wx(stage.wonder_buds[bdi_p].x_px.to_f64()).to_f32()
+                        if std.f32.abs(p_x - bx) < 1.15f32 { break true }
+                    } else { false })
+                    if !plat_blocked {
+                        bk_crystal_cluster(mut em_warm, math.Vec3.new(p_x, p_y, -0.56f32), 1.25f32, cry_b, cry_t)
+                    }
                 }
             }
             // Cast-iron brazier cauldrons under every floor fire_flame
