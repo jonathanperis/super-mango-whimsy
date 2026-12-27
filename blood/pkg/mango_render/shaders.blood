@@ -348,13 +348,19 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sun_intensity = 1.95f32
         p.hemi_intensity = 0.26f32
         p.exposure = 1.12f32
+    } else if biome == .FrostbiteGlacier && lighting == .Sunny {
+        p.sky_zenith = fletch.Rgba.rgb(10u8, 32u8, 96u8)
+        p.sky_mid = fletch.Rgba.rgb(34u8, 78u8, 154u8)
+        p.sky_horizon = fletch.Rgba.rgb(126u8, 182u8, 228u8)
+        p.sky_valley = fletch.Rgba.rgb(92u8, 148u8, 198u8)
+        p.bg_clear = fletch.Rgba.rgb(20u8, 56u8, 126u8)
     } else if biome == .MagmaBasalt && lighting == .AlpenglowSunset {
-        p.sky_zenith = fletch.Rgba.rgb(26u8, 12u8, 34u8)
-        p.sky_mid = fletch.Rgba.rgb(88u8, 26u8, 44u8)
-        p.sky_horizon = fletch.Rgba.rgb(214u8, 72u8, 36u8)
-        p.sky_valley = fletch.Rgba.rgb(122u8, 38u8, 24u8)
-        p.bg_clear = fletch.Rgba.rgb(38u8, 16u8, 38u8)
-        p.fog_color = fletch.Rgba.rgb(168u8, 56u8, 36u8)
+        p.sky_zenith = fletch.Rgba.rgb(16u8, 10u8, 34u8)
+        p.sky_mid = fletch.Rgba.rgb(68u8, 24u8, 48u8)
+        p.sky_horizon = fletch.Rgba.rgb(124u8, 42u8, 56u8)
+        p.sky_valley = fletch.Rgba.rgb(86u8, 28u8, 26u8)
+        p.bg_clear = fletch.Rgba.rgb(28u8, 14u8, 38u8)
+        p.fog_color = fletch.Rgba.rgb(132u8, 46u8, 42u8)
     }
     p
 }

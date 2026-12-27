@@ -959,7 +959,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             }
         }
         .MagmaBasalt => {
-            // Smooth caldera cones with dark jagged crater collars + recessed molten lava discs + faceted lavender crystals
+            // Subtle molten-ember horizon glow feathering smoothly into deep plum-burgundy sky above
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, -0.35f32, 2.75f32, -19.5f32, 0.20f32, 0.5f32, fletch.Rgba.rgb(255u8, 108u8, 24u8), fletch.Rgba.rgb(148u8, 36u8, 52u8), 165.0f32)
+            // Smooth caldera cones with dark jagged crater collars + recessed molten lava discs + faceted amber-ruby crystals
             let peak_b = fletch.Rgba.rgb(46u8, 34u8, 44u8)
             let peak_t = fletch.Rgba.rgb(92u8, 52u8, 56u8)
             let crater_b = fletch.Rgba.rgb(32u8, 22u8, 32u8)
@@ -1136,8 +1138,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         .FrostbiteGlacier => {
             let ic_b = fletch.Rgba.rgb(24u8, 178u8, 248u8)
             let ic_t = fletch.Rgba.rgb(220u8, 252u8, 255u8)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 2.35f32, -16.8f32, 0.52f32, 0.4f32, fletch.Rgba.rgb(58u8, 255u8, 198u8), fletch.Rgba.rgb(92u8, 174u8, 255u8), 195.0f32)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.45f32, 2.10f32, -18.2f32, 0.44f32, 2.1f32, fletch.Rgba.rgb(86u8, 232u8, 255u8), fletch.Rgba.rgb(138u8, 152u8, 255u8), 155.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 2.35f32, -22.2f32, 0.52f32, 0.4f32, fletch.Rgba.rgb(58u8, 255u8, 198u8), fletch.Rgba.rgb(92u8, 174u8, 255u8), 195.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.45f32, 2.10f32, -23.6f32, 0.44f32, 2.1f32, fletch.Rgba.rgb(86u8, 232u8, 255u8), fletch.Rgba.rgb(138u8, 152u8, 255u8), 155.0f32)
             bk_sky_stars(mut em_warm, mut em_cool, world_w3d, 36i32, 619i32)
             let px: f32 = 1.6f32
             let pi: i32 = 0i32
@@ -1193,8 +1195,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let gold_hi = fletch.Rgba.rgb(255u8, 248u8, 198u8)
             let plum_b = fletch.Rgba.rgb(62u8, 42u8, 108u8)
             let plum_t = fletch.Rgba.rgb(126u8, 92u8, 188u8)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.55f32, 2.45f32, -16.6f32, 0.58f32, 0.9f32, fletch.Rgba.rgb(78u8, 234u8, 255u8), fletch.Rgba.rgb(198u8, 108u8, 255u8), 152.0f32)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.40f32, 2.25f32, -18.0f32, 0.48f32, 2.7f32, fletch.Rgba.rgb(236u8, 104u8, 255u8), fletch.Rgba.rgb(96u8, 168u8, 255u8), 118.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.55f32, 2.45f32, -22.0f32, 0.58f32, 0.9f32, fletch.Rgba.rgb(78u8, 234u8, 255u8), fletch.Rgba.rgb(198u8, 108u8, 255u8), 152.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 4.40f32, 2.25f32, -23.4f32, 0.48f32, 2.7f32, fletch.Rgba.rgb(236u8, 104u8, 255u8), fletch.Rgba.rgb(96u8, 168u8, 255u8), 118.0f32)
             bk_sky_stars(mut em_warm, mut em_cool, world_w3d, 76i32, 719i32)
             let tx: f32 = 1.4f32
             let ti: i32 = 0i32
@@ -1234,6 +1236,12 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if std.f32.abs(lamp_head_x - stx) < 1.15f32 { break true }
                 } else { false }
                 let hits_medal = hits_wc || hits_star
+                let hits_spike = for sri in 0..stage.spike_rows.len() {
+                    let sr = stage.spike_rows[sri]
+                    let sx0 = mango_core.wx(sr.x_px.to_f64()).to_f32()
+                    let sx1 = mango_core.wx((sr.x_px + sr.tile_count.to_f32() * 16.0f32).to_f64()).to_f32()
+                    if lx_use >= sx0 - 0.55f32 && lx_use <= sx1 + 0.55f32 { break true }
+                } else { false }
                 let on_plat = false
                 let base_y = floor_top
                 for pi_l in 0..stage.platforms.len() {
@@ -1256,7 +1264,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if lx_use >= gx0 - 0.25f32 && lx_use <= gx1 + 0.25f32 { break true }
                 } else { false }
                 let lamp_h = if on_plat { 1.95f32 } else { 2.55f32 }
-                if !hits_arch && !hits_medal && lx_use >= 1.0f32 && lx_use <= world_w3d - 1.0f32 && (on_plat || !in_gap) {
+                if !hits_arch && !hits_medal && !hits_spike && lx_use >= 1.0f32 && lx_use <= world_w3d - 1.0f32 && (on_plat || !in_gap) {
                     bk_taper_cyl(mut op, math.Vec3.new(lx_use, base_y - 0.08f32, -0.95f32), 0.075f32, 0.052f32, lamp_h, 8u32, gold, gold_hi)
                     bk_sphere(mut op, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.88f32), 0.24f32, 0.24f32, 0.20f32, 7u32, 12u32, fletch.Rgba.rgb(218u8, 128u8, 22u8), fletch.Rgba.rgb(248u8, 178u8, 52u8))
                     bk_star5(mut em_warm, math.Vec3.new(lx_use + 0.18f32, base_y + lamp_h - 0.08f32, -0.68f32), 0.34f32, 0.15f32, 0.06f32, gold_hi)
