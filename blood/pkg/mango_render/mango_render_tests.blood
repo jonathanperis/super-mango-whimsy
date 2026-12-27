@@ -345,3 +345,25 @@ test "M7B AssetBank.register_rgba8_retained replaces fallback textures cleanly" 
         bank.unload()
     }
 }
+
+test "M7C 7-world visual parity palette and lighting bounds" {
+    let keep = palette_for_biome(.ObsidianKeep)
+    assert keep.strata_clay.x > 0.14f32
+    assert keep.hemi_intensity >= 0.40f32
+    assert keep.fluid_emissive >= 2.0f32
+    assert keep.exposure >= 1.20f32
+
+    let canopy = palette_for_biome(.CanopyGlade)
+    assert canopy.strata_clay.x > canopy.strata_clay.z * 3.0f32
+    assert canopy.turf_tint.g >= 245u8 && canopy.turf_tint.b <= 150u8
+
+    let whimsy = palette_for_biome(.StarlightWhimsy)
+    assert whimsy.sky_horizon.b >= 160u8
+    assert whimsy.hemi_intensity >= 0.30f32
+
+    let magma = palette_for_biome(.MagmaBasalt)
+    assert magma.fluid_emissive >= 1.75f32
+
+    let glacier = palette_for_biome(.FrostbiteGlacier)
+    assert glacier.sky_zenith.b < glacier.sky_horizon.b
+}

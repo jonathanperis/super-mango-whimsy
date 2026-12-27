@@ -332,9 +332,9 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
             else if j == 3u64 { rgb_f(0.80f32, 0.84f32, 0.92f32) }
             else if j == 4u64 { rgb_f(0.72f32, 0.76f32, 0.86f32) }
             else if j == 5u64 { rgb_f(0.60f32, 0.65f32, 0.76f32) }
-            else if j == 6u64 { rgb_f(0.46f32, 0.50f32, 0.62f32) }
-            else if j == 7u64 { rgb_f(0.36f32, 0.40f32, 0.52f32) }
-            else { rgb_f(0.28f32, 0.31f32, 0.42f32) }
+            else if j == 6u64 { rgb_f(0.58f32, 0.62f32, 0.74f32) }
+            else if j == 7u64 { rgb_f(0.48f32, 0.52f32, 0.64f32) }
+            else { rgb_f(0.38f32, 0.42f32, 0.54f32) }
         },
         .BasaltSlab => {
             if j == 0u64 { rgb_f(0.92f32, 0.94f32, 0.98f32) }
@@ -1104,13 +1104,17 @@ pub fn build_stage_terrain_gpu(
         } else { false }
         if !near_gap {
             if is_lush {
-                let pick = idx_d % 4i32
-                let d_key = if pick == 0i32 { "meadow_bush" }
-                            else if pick == 1i32 { "flower_cluster" }
-                            else if pick == 2i32 { "grass_tuft" }
-                            else { "mushroom_red" }
-                let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
-                add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), if is_meadow { fletch.WHITE } else { palette.hill_tint })
+                let skip_canopy_spawn = biome_id == "canopy_glade" && std.f32.abs(x_d - mango_core.wx(64.0).to_f32()) < 0.90f32
+                if !skip_canopy_spawn {
+                    let pick = idx_d % 4i32
+                    let d_key = if pick == 0i32 { "meadow_bush" }
+                                else if pick == 1i32 { "flower_cluster" }
+                                else if pick == 2i32 { "grass_tuft" }
+                                else { "mushroom_red" }
+                    let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
+                    let flora_tint = if is_meadow { fletch.WHITE } else { fletch.Rgba.rgb(168u8, 238u8, 118u8) }
+                    add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), flora_tint)
+                }
             }
             if is_meadow && idx_d % 2i32 == 0i32 {
                 // Lush upright grass tufts right along mid-ground meadow surface (replaces pale cones!)
