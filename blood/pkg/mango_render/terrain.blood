@@ -506,7 +506,7 @@ pub fn build_sculpted_cliff_kind(
     kind: CliffKind, step_front: f32, step_back: f32,
     seed: i32, biome_id: str,
 ) -> fletch.Mesh3D {
-    let top_y = surf_top_y - 0.05f32
+    let top_y = if biome_id == "magma_basalt" { surf_top_y + 0.08f32 } else { surf_top_y - 0.05f32 }
     let cx = (x0 + x1) * 0.5f32
     let base_hx = std.f32.max(0.20f32, (x1 - x0) * 0.5f32 - (if kind == .Floor { 0.015f32 } else { 0.01f32 }))
     let base_hz = if kind == .Pillar {
@@ -828,6 +828,10 @@ pub struct TerrainGpuBuffers {
     pub turf_mesh_gpu: fletch.GpuMeshId
     pub cliff_mesh_gpu: fletch.GpuMeshId
     pub water_mesh_gpu: fletch.GpuMeshId
+    pub grass_shells_gpu: fletch.GpuMeshId
+    pub flora_cards_gpu: fletch.GpuMeshId
+    pub plunge_foam_gpu: fletch.GpuMeshId
+    pub contact_ao_gpu: fletch.GpuMeshId
     pub backdrop_groups: Vec<PropInstanceGroup>
     pub foliage_groups: Vec<PropInstanceGroup>
     pub foreground_groups: Vec<PropInstanceGroup>
@@ -839,11 +843,118 @@ pub fn TerrainGpuBuffers.empty() -> TerrainGpuBuffers {
         turf_mesh_gpu: fletch.GpuMeshId.NONE,
         cliff_mesh_gpu: fletch.GpuMeshId.NONE,
         water_mesh_gpu: fletch.GpuMeshId.NONE,
+        grass_shells_gpu: fletch.GpuMeshId.NONE,
+        flora_cards_gpu: fletch.GpuMeshId.NONE,
+        plunge_foam_gpu: fletch.GpuMeshId.NONE,
+        contact_ao_gpu: fletch.GpuMeshId.NONE,
         backdrop_groups: [],
         foliage_groups: [],
         foreground_groups: [],
         gap_centers_x: [],
     }
+}
+
+priv fn append_ao_pad(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, rx: f32, rz: f32, col: fletch.Rgba) {
+    let b = m.vertices.len().to_u32()
+    let edge_c = fletch.Rgba.new(col.r, col.g, col.b, 0u8)
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx, y, cz), math.Vec3.Y, math.Vec2.new(0.5f32, 0.5f32), col))
+    let slices: u32 = 12u32
+    let step = 6.2831853f32 / slices.to_f32()
+    for si in 0..slices {
+        let a = si.to_f32() * step
+        m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + std.f32.cos(a) * rx, y, cz + std.f32.sin(a) * rz), math.Vec3.Y, math.Vec2.new(0.5f32 + std.f32.cos(a) * 0.5f32, 0.5f32 + std.f32.sin(a) * 0.5f32), edge_c))
+    }
+    for si in 0..slices {
+        let i0 = b + 1u32 + si
+        let i1 = b + 1u32 + ((si + 1u32) % slices)
+        m.indices.push(b); m.indices.push(i1); m.indices.push(i0)
+    }
+}
+
+priv fn append_grass_shell_span(mut m: fletch.Mesh3D, x0: f32, x1: f32, top_y: f32, zc: f32, sz: f32) {
+    if x1 - x0 < 0.25f32 { return }
+    let heights: [f32; 3] = [0.008f32, 0.017f32, 0.026f32]
+    let shell_ts: [f32; 3] = [0.28f32, 0.62f32, 1.0f32]
+    let max_z: f32 = 0.72f32
+    let seg_z: u64 = 6u64
+    let seg_x: u64 = std.num.clamp(((x1 - x0) / 1.5f32).to_u64(), 2u64, 16u64)
+    let cols = seg_x + 1u64
+    let rows = seg_z + 1u64
+    for li in 0..3u64 {
+        let h = heights[li]
+        let st_u8 = clamp_u8_f32(shell_ts[li] * 255.0f32)
+        let base_v = m.vertices.len().to_u32()
+        for iz in 0..rows {
+            let vf = iz.to_f32() / seg_z.to_f32()
+            let gz = (vf * 2.0f32 - 1.0f32) * max_z
+            let y_surf = top_y - GRASS_CAP_TOP_OFFSET + sample_grass_cap_local_top_y(gz)
+            let edge_taper = 1.0f32 - std.f32.clamp((std.f32.abs(gz) - 0.56f32) / 0.16f32, 0.0f32, 1.0f32) * 0.24f32
+            let rim_fade = 1.0f32 - smoothstep_f32(0.76f32, 1.0f32, std.f32.abs(gz / max_z))
+            let vcol = fletch.Rgba.new(st_u8, clamp_u8_f32(edge_taper * 255.0f32), clamp_u8_f32(rim_fade * 255.0f32), 255u8)
+            for ix in 0..cols {
+                let uf = ix.to_f32() / seg_x.to_f32()
+                let wx_p = lerp_f32(x0 + 0.08f32, x1 - 0.08f32, uf)
+                let wz_p = zc + gz * sz
+                m.vertices.push(fletch.Vertex3D.new(
+                    math.Vec3.new(wx_p, y_surf + h * edge_taper, wz_p),
+                    math.Vec3.Y,
+                    math.Vec2.new(wx_p * 0.42f32, wz_p * 0.42f32),
+                    vcol,
+                ))
+            }
+        }
+        for iz in 0..seg_z {
+            for ix in 0..seg_x {
+                let a = base_v + (iz * cols + ix).to_u32()
+                let b = a + 1u32
+                let c = a + cols.to_u32()
+                let d = c + 1u32
+                m.indices.push(a); m.indices.push(c); m.indices.push(b)
+                m.indices.push(b); m.indices.push(c); m.indices.push(d)
+            }
+        }
+    }
+}
+
+priv fn append_flora_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, sx: f32, sy: f32, quad_idx: i32, flip_x: bool, tint: fletch.Rgba) {
+    let b = m.vertices.len().to_u32()
+    let hw = sx * 0.5f32
+    let u0_raw = if quad_idx == 1i32 { 0.5f32 } else { 0.0f32 }
+    let v0_raw = if quad_idx == 2i32 { 0.0f32 } else { 0.5f32 }
+    let pad: f32 = 0.008f32
+    let u_min = u0_raw + pad
+    let u_max = u0_raw + 0.5f32 - pad
+    let v_min = v0_raw + pad
+    let v_max = v0_raw + 0.5f32 - pad
+    let ul = if flip_x { u_max } else { u_min }
+    let ur = if flip_x { u_min } else { u_max }
+    let tz = -0.20f32 * sy
+    let n = math.Vec3.new(0.0f32, 0.20f32, 0.98f32)
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y - 0.02f32, cz), n, math.Vec2.new(ul, v_min), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y - 0.02f32, cz), n, math.Vec2.new(ur, v_min), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ur, v_max), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ul, v_max), tint))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+    m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
+}
+
+priv fn append_plunge_foam_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, sx: f32, sy: f32, flip_x: bool) {
+    let b = m.vertices.len().to_u32()
+    let hw = sx * 0.5f32
+    let pad: f32 = 0.010f32
+    let u_min = 0.5f32 + pad
+    let u_max = 1.0f32 - pad
+    let v_min = pad
+    let v_max = 0.5f32 - pad
+    let ul = if flip_x { u_max } else { u_min }
+    let ur = if flip_x { u_min } else { u_max }
+    let c = fletch.Rgba.new(255u8, 255u8, 255u8, 224u8)
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y, cz), math.Vec3.Z, math.Vec2.new(ul, v_min), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y, cz), math.Vec3.Z, math.Vec2.new(ur, v_min), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ur, v_max), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ul, v_max), c))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+    m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
 }
 
 priv fn add_prop(mut groups: Vec<PropInstanceGroup>, key: str, m: math.Mat4, tint: fletch.Rgba) {
@@ -907,6 +1018,17 @@ pub fn build_stage_terrain_gpu(
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
     let water_acc = build_valley_river_mesh(world_w3d, fluid_top)
+    let grass_shells_acc = empty_mesh()
+    let flora_cards_acc = empty_mesh()
+    let plunge_foam_acc = empty_mesh()
+    let contact_ao_acc = empty_mesh()
+    let has_velvet_turf = is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway"
+    let ao_col = if is_interior || biome_id == "magma_basalt" || biome_id == "starlight_whimsy" {
+        fletch.Rgba.new(10u8, 12u8, 24u8, 118u8)
+    } else {
+        fletch.Rgba.new(14u8, 24u8, 8u8, 108u8)
+    }
+    let spawn_x3_f = mango_core.wx(64.0).to_f32()
 
     let gap_xs: Vec<f32> = []
     for i in 0..floor_gaps_px.len() {
@@ -932,6 +1054,33 @@ pub fn build_stage_terrain_gpu(
             let cliff = build_sculpted_cliff_kind(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.22f32, .Floor, 0.36f32, 0.50f32, span_seed, biome_id)
             append_mesh(mut turf_acc, tcap)
             append_mesh(mut cliff_acc, cliff)
+            if has_velvet_turf {
+                append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z)
+            }
+            if is_lush {
+                let fx_s = std.f32.max(x0 + 0.36f32, -2.2f32)
+                let fx_e = std.f32.min(x1 - 0.36f32, world_w3d + 2.0f32)
+                let f_idx: i32 = 0i32
+                while fx_s < fx_e {
+                    let near_spawn = std.f32.abs(fx_s - spawn_x3_f) < 0.50f32
+                    let near_plat = for ppi in 0..platforms.len() {
+                        let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - 0.25f32
+                        let px_r = px_l + platforms[ppi].tile_width.to_f32() + 0.50f32
+                        if fx_s >= px_l && fx_s <= px_r { break true }
+                    } else { false }
+                    if !near_spawn && !near_plat && hash_unit(4100i32 + span_seed, f_idx, 11i32) > 0.14f32 {
+                        let hk = hash_unit(4100i32 + span_seed, f_idx, 17i32)
+                        let qi: i32 = if hk < 0.34f32 { 0i32 } else if hk < 0.68f32 { 1i32 } else { 2i32 }
+                        let front = hash_unit(4100i32 + span_seed, f_idx, 19i32) > 0.50f32
+                        let fz = if front { FLOOR_Z_CENTER + 0.44f32 + hash_unit(4100i32 + span_seed, f_idx, 23i32) * 0.18f32 } else { FLOOR_Z_CENTER - 0.12f32 - hash_unit(4100i32 + span_seed, f_idx, 23i32) * 0.32f32 }
+                        let sc = 0.38f32 + hash_unit(4100i32 + span_seed, f_idx, 71i32) * 0.14f32
+                        let ftint = if is_meadow { fletch.WHITE } else { fletch.Rgba.rgb(198u8, 240u8, 176u8) }
+                        append_flora_card(mut flora_cards_acc, fx_s, floor_top_y + 0.01f32, fz, sc, sc * 0.94f32, qi, hash_unit(4100i32 + span_seed, f_idx, 89i32) > 0.5f32, ftint)
+                    }
+                    fx_s = fx_s + 0.62f32 + hash_unit(4100i32 + span_seed, f_idx, 13i32) * 0.28f32
+                    f_idx = f_idx + 1i32
+                }
+            }
             // Grounded cobbles tucked along water/floor toe edge (never glued mid-air on vertical cliff walls!)
             if is_meadow || biome_id == "canopy_glade" {
                 add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 0.5f32, 0.85f32, 0.55f32, 0.58f32), fletch.Rgba.rgb(186u8, 166u8, 146u8))
@@ -944,6 +1093,10 @@ pub fn build_stage_terrain_gpu(
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)
         append_mesh(mut water_acc, build_water_gap_block(gcx, gw3 + 0.08f32, fluid_top, fluid_deep))
+        if is_lush {
+            append_plunge_foam_card(mut plunge_foam_acc, gcx, -0.58f32, 1.06f32, gw3 * 1.42f32, 0.78f32, gi % 2u64 == 1u64)
+            append_plunge_foam_card(mut plunge_foam_acc, gcx, WATER_SURFACE_Y - 0.12f32, 0.92f32, gw3 * 1.24f32, 0.52f32, gi % 2u64 == 0u64)
+        }
         cursor_px = gx + gw_px
     }
     let end_px = world_w_px + 360.0f32
@@ -954,6 +1107,9 @@ pub fn build_stage_terrain_gpu(
         let cliff = build_sculpted_cliff_kind(x0, x1, floor_top_y, FLOOR_BOTTOM_Y, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z, 0.22f32, .Floor, 0.36f32, 0.50f32, span_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
+        if has_velvet_turf {
+            append_grass_shell_span(mut grass_shells_acc, x0, x1, floor_top_y, FLOOR_Z_CENTER, FLOOR_SCALE_Z)
+        }
     }
 
     // Elevated terraces and recessed climbable pillars
@@ -973,6 +1129,21 @@ pub fn build_stage_terrain_gpu(
         let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, 0.26f32, 0.36f32, p_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
+        append_ao_pad(mut contact_ao_acc, x0 + w3 * 0.5f32, floor_top_y + 0.025f32, zc, w3 * 0.56f32 + 0.18f32, 0.92f32 * sz, ao_col)
+        if has_velvet_turf && !p.is_pillar {
+            append_grass_shell_span(mut grass_shells_acc, x0, x1, top_y, zc, sz)
+        }
+        if is_lush && !p.is_pillar && w3 >= 1.5f32 {
+            let pf_x = x0 + 0.34f32
+            let pf_i: i32 = 0i32
+            while pf_x < x1 - 0.28f32 {
+                let qi: i32 = (pi.to_i32() + pf_i) % 3i32
+                let sc = 0.36f32 + hash_unit(4700i32 + p_seed, pf_i, 71i32) * 0.10f32
+                append_flora_card(mut flora_cards_acc, pf_x, top_y + 0.01f32, zc - 0.16f32, sc, sc * 0.92f32, qi, pf_i % 2i32 == 1i32, if is_meadow { fletch.WHITE } else { fletch.Rgba.rgb(198u8, 240u8, 176u8) })
+                pf_x = pf_x + 0.68f32
+                pf_i = pf_i + 1i32
+            }
+        }
 
         // Terrace base cobbles + top tuft dressing matching Stage 1-1 parity
         if is_meadow && !p.is_pillar {
@@ -1110,13 +1281,10 @@ pub fn build_stage_terrain_gpu(
     let is_skyway = biome_id == "cloudspire_skyway"
     if is_meadow || biome_id == "canopy_glade" || is_skyway {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-        if is_meadow || biome_id == "canopy_glade" {
-            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-            // Soft overhanging leafy framing frond anchored at the top-left screen margin
+        if is_meadow {
+            // Soft overhanging leafy framing frond anchored off the top-left screen margin (Meadow only)
             let bough_q = math.Quat.from_axis_angle(math.Vec3.Z, -0.65f32).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.35f32))
-            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(-18.0).to_f32(), 4.55f32, 3.4f32, bough_q, 1.15f32, 1.15f32, 1.15f32), if is_meadow { fletch.Rgba.rgb(162u8, 224u8, 108u8) } else { fletch.Rgba.rgb(122u8, 198u8, 92u8) })
+            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(-32.0).to_f32(), 4.55f32, 3.4f32, bough_q, 1.15f32, 1.15f32, 1.15f32), fletch.Rgba.rgb(162u8, 224u8, 108u8))
         }
     }
 
@@ -1155,11 +1323,19 @@ pub fn build_stage_terrain_gpu(
     let turf_mesh_gpu = fletch.load_mesh_gpu(turf_acc)
     let cliff_mesh_gpu = fletch.load_mesh_gpu(cliff_acc)
     let water_mesh_gpu = fletch.load_mesh_gpu(water_acc)
+    let grass_shells_gpu = if grass_shells_acc.vertices.len() > 0u64 { fletch.load_mesh_gpu(grass_shells_acc) } else { fletch.GpuMeshId.NONE }
+    let flora_cards_gpu = if flora_cards_acc.vertices.len() > 0u64 { fletch.load_mesh_gpu(flora_cards_acc) } else { fletch.GpuMeshId.NONE }
+    let plunge_foam_gpu = if plunge_foam_acc.vertices.len() > 0u64 { fletch.load_mesh_gpu(plunge_foam_acc) } else { fletch.GpuMeshId.NONE }
+    let contact_ao_gpu = if contact_ao_acc.vertices.len() > 0u64 { fletch.load_mesh_gpu(contact_ao_acc) } else { fletch.GpuMeshId.NONE }
 
     TerrainGpuBuffers {
         turf_mesh_gpu,
         cliff_mesh_gpu,
         water_mesh_gpu,
+        grass_shells_gpu,
+        flora_cards_gpu,
+        plunge_foam_gpu,
+        contact_ao_gpu,
         backdrop_groups,
         foliage_groups,
         foreground_groups,
@@ -1179,6 +1355,22 @@ pub fn TerrainGpuBuffers.unload(mut buf: TerrainGpuBuffers) needs { fletch.Draw3
     if !buf.water_mesh_gpu.is_none() {
         let _ = fletch.unload_mesh_gpu(buf.water_mesh_gpu)
         buf.water_mesh_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.grass_shells_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.grass_shells_gpu)
+        buf.grass_shells_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.flora_cards_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.flora_cards_gpu)
+        buf.flora_cards_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.plunge_foam_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.plunge_foam_gpu)
+        buf.plunge_foam_gpu = fletch.GpuMeshId.NONE
+    }
+    if !buf.contact_ao_gpu.is_none() {
+        let _ = fletch.unload_mesh_gpu(buf.contact_ao_gpu)
+        buf.contact_ao_gpu = fletch.GpuMeshId.NONE
     }
     buf.backdrop_groups.clear()
     buf.foliage_groups.clear()

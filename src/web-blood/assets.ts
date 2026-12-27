@@ -77,6 +77,7 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'waterfall_cascade', url: './textures/waterfall_cascade.webp', srgb: true },
   { key: 'craft_clay_detail_normal', url: './textures/terracotta_clay_normal.webp', srgb: false },
   { key: 'craft_felt_detail_normal', url: './textures/felt_wool_normal.webp', srgb: false },
+  { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true },
 ];
 
 // Lazy-loaded biome PBR textures keyed by biome index (`0..6`).

@@ -7,10 +7,10 @@ test "M0 mango_render clear preview matches background RGBA" {
     assert got == bg
 }
 
-test "M2 all 6 SMW Shader3D WGSL shaders emit all 5 GPU targets (30/30)" {
+test "M2 all 7 SMW Shader3D WGSL shaders emit all 5 GPU targets (35/35)" {
     let rep = verify_all_shaders_5_targets()
-    assert rep.shaders_parsed == 6u32
-    assert rep.targets_emitted == 30u32
+    assert rep.shaders_parsed == 7u32
+    assert rep.targets_emitted == 35u32
     assert rep.all_ok
 }
 

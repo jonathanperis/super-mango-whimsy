@@ -112,6 +112,14 @@ priv fn bk_quad(
     bk_quad_smooth(mut m, p0, p1, p2, p3, n, n, n, n, c0, c1, c2, c3)
 }
 
+priv fn bk_mist_plane(mut m: fletch.Mesh3D, x0: f32, x1: f32, cy: f32, h: f32, z: f32, col: fletch.Rgba, peak_alpha: u8) {
+    let hh = h * 0.5f32
+    let edge = fletch.Rgba.new(col.r, col.g, col.b, 0u8)
+    let mid = fletch.Rgba.new(col.r, col.g, col.b, peak_alpha)
+    bk_quad(mut m, math.Vec3.new(x0, cy - hh, z), math.Vec3.new(x1, cy - hh, z), math.Vec3.new(x1, cy, z), math.Vec3.new(x0, cy, z), math.Vec3.Z, edge, edge, mid, mid)
+    bk_quad(mut m, math.Vec3.new(x0, cy, z), math.Vec3.new(x1, cy, z), math.Vec3.new(x1, cy + hh, z), math.Vec3.new(x0, cy + hh, z), math.Vec3.Z, mid, mid, edge, edge)
+}
+
 priv fn bk_soft_halo_disc(
     mut m: fletch.Mesh3D,
     center: math.Vec3,
@@ -1174,7 +1182,17 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 bk_arch_ring(mut op, math.Vec3.new(b_cx, b_by - 0.56f32, -1.42f32), 0.72f32, 1.02f32, 0.44f32, 16u32, 0.0f32, 3.14159265f32, arch_moss_b)
                 bk_box(mut op, math.Vec3.new(b_cx - 0.86f32, b_by - 1.18f32, -1.42f32), math.Vec3.new(0.18f32, 0.65f32, 0.24f32), arch_moss_a)
                 bk_box(mut op, math.Vec3.new(b_cx + 0.86f32, b_by - 1.18f32, -1.42f32), math.Vec3.new(0.18f32, 0.65f32, 0.24f32), arch_moss_a)
+                // Sculpted Timber Mill Gable behind waterwheel + stacked cedar log pile on bank
+                bk_box(mut op, math.Vec3.new(b_cx, b_by + 0.16f32, -1.78f32), math.Vec3.new(0.76f32, 0.46f32, 0.26f32), crate_a)
+                bk_box_rotz(mut op, math.Vec3.new(b_cx - 0.42f32, b_by + 0.76f32, -1.72f32), math.Vec3.new(0.56f32, 0.08f32, 0.34f32), 0.52f32, fletch.Rgba.rgb(118u8, 76u8, 44u8))
+                bk_box_rotz(mut op, math.Vec3.new(b_cx + 0.42f32, b_by + 0.76f32, -1.72f32), math.Vec3.new(0.56f32, 0.08f32, 0.34f32), -0.52f32, fletch.Rgba.rgb(118u8, 76u8, 44u8))
+                bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.09f32, -0.46f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.09f32, -0.46f32), 0.09f32, 0.09f32, 8u32, crate_a, crate_b)
+                bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.24f32, -0.48f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.24f32, -0.48f32), 0.085f32, 0.085f32, 8u32, crate_b, crate_a)
             }
+            // Layered alpine valley mist planes separating foreground, hills & distant peaks
+            bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -1.35f32, 5.2f32, -10.2f32, fletch.Rgba.rgb(218u8, 236u8, 250u8), 44u8)
+            bk_mist_plane(mut aurora, -20.0f32, world_w3d + 20.0f32, -0.45f32, 6.8f32, -15.4f32, fletch.Rgba.rgb(206u8, 230u8, 250u8), 58u8)
+            bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -2.55f32, 3.2f32, 0.48f32, fletch.Rgba.rgb(208u8, 234u8, 252u8), 48u8)
             // Wet dark-stone top sluice basin rims + translucent billowing waterfall mist plumes (in `aurora`!)
             let sluice_c = fletch.Rgba.rgb(122u8, 128u8, 126u8)
             let foam_b = fletch.Rgba.new(236u8, 250u8, 255u8, 165u8)
@@ -1224,8 +1242,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             while fx <= world_w3d + 6.0f32 {
                 let fz = -11.5f32 - bk_hash(209i32, fi, 3i32) * 3.0f32
                 let frad = 0.95f32 + bk_hash(209i32, fi, 5i32) * 0.42f32
-                bk_taper_cyl(mut op, math.Vec3.new(fx, -4.5f32, fz), frad * 1.35f32, frad * 0.82f32, 11.4f32, 10u32, far_bark_b, far_bark_t)
-                bk_sphere(mut op, math.Vec3.new(fx, 5.4f32 + bk_hash(209i32, fi, 7i32) * 0.55f32, fz + 0.6f32), 4.1f32, 1.85f32, 2.4f32, 7u32, 12u32, far_leaf_b, far_leaf_t)
+                bk_taper_cyl(mut op, math.Vec3.new(fx, -4.5f32, fz), frad * 1.35f32, frad * 0.82f32, 9.6f32, 10u32, far_bark_b, far_bark_t)
+                bk_sphere(mut op, math.Vec3.new(fx, 4.15f32 + bk_hash(209i32, fi, 7i32) * 0.40f32, fz + 0.6f32), 3.8f32, 1.25f32, 2.2f32, 7u32, 12u32, far_leaf_b, far_leaf_t)
                 fx = fx + 5.8f32 + bk_hash(209i32, fi, 11i32) * 1.8f32
                 fi = fi + 1i32
             }
@@ -1239,14 +1257,16 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             while tx <= world_w3d + 3.0f32 {
                 let tz = -5.8f32 - bk_hash(202i32, ti, 3i32) * 2.2f32
                 let rad = 0.72f32 + bk_hash(202i32, ti, 5i32) * 0.36f32
-                bk_taper_cyl(mut op, math.Vec3.new(tx, -3.5f32, tz), rad * 1.40f32, rad * 0.78f32, 9.4f32, 12u32, bark_b, bark_t)
-                bk_sphere(mut op, math.Vec3.new(tx + 0.3f32, 5.25f32, tz + 0.7f32), 3.3f32, 1.32f32, 2.2f32, 8u32, 14u32, leaf_b, leaf_t)
-                bk_sphere(mut op, math.Vec3.new(tx - 1.7f32, 4.65f32, tz + 0.9f32), 2.3f32, 1.12f32, 1.8f32, 7u32, 12u32, leaf_b, leaf_t)
-                bk_sphere(mut op, math.Vec3.new(tx + 2.0f32, 4.55f32, tz + 0.9f32), 2.1f32, 1.05f32, 1.7f32, 7u32, 12u32, leaf_b, leaf_t)
-                bk_chain(mut op, tx + 0.6f32, 4.35f32, tx + 6.4f32, 4.35f32, tz + 1.0f32, 1.05f32, 18u32, leaf_b)
+                bk_taper_cyl(mut op, math.Vec3.new(tx, -3.5f32, tz), rad * 1.40f32, rad * 0.78f32, 7.8f32, 12u32, bark_b, bark_t)
+                bk_sphere(mut op, math.Vec3.new(tx + 0.3f32, 3.95f32, tz + 0.7f32), 3.0f32, 1.00f32, 2.0f32, 8u32, 14u32, leaf_b, leaf_t)
+                bk_sphere(mut op, math.Vec3.new(tx - 1.7f32, 3.50f32, tz + 0.9f32), 2.1f32, 0.88f32, 1.6f32, 7u32, 12u32, leaf_b, leaf_t)
+                bk_sphere(mut op, math.Vec3.new(tx + 2.0f32, 3.45f32, tz + 0.9f32), 1.9f32, 0.84f32, 1.5f32, 7u32, 12u32, leaf_b, leaf_t)
+                bk_chain(mut op, tx + 0.6f32, 3.35f32, tx + 6.4f32, 3.35f32, tz + 1.0f32, 0.85f32, 18u32, leaf_b)
                 tx = tx + 6.8f32 + bk_hash(202i32, ti, 7i32) * 1.8f32
                 ti = ti + 1i32
             }
+            bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -1.65f32, 5.8f32, -10.4f32, fletch.Rgba.rgb(168u8, 224u8, 198u8), 38u8)
+            bk_mist_plane(mut aurora, -20.0f32, world_w3d + 20.0f32, -0.85f32, 6.4f32, -15.6f32, fletch.Rgba.rgb(154u8, 214u8, 196u8), 52u8)
             // Staggered organic sculpted emerald leaf-cluster trim puffs along solid floor lips
             let px_lf: f32 = 0.25f32
             let pi_lf: i32 = 0i32
@@ -1558,7 +1578,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             while tx <= world_w3d + 3.0f32 {
                 bk_whimsy_dream_tree(mut op, mut em_warm, math.Vec3.new(tx, -0.35f32, -4.4f32 - bk_hash(707i32, ti, 17i32) * 1.8f32), 0.92f32 + bk_hash(707i32, ti, 19i32) * 0.36f32, ti)
                 if ti % 2i32 == 0i32 {
-                    let iy = 3.8f32 + bk_hash(707i32, ti, 23i32) * 1.2f32
+                    let iy = 2.65f32 + bk_hash(707i32, ti, 23i32) * 0.55f32
                     let iz = -7.2f32 - bk_hash(707i32, ti, 29i32) * 2.0f32
                     bk_cone(mut op, math.Vec3.new(tx + 2.2f32, iy, iz), 1.32f32, -1.55f32, 10u32, plum_b, plum_t)
                     bk_taper_cyl(mut op, math.Vec3.new(tx + 2.2f32, iy - 0.04f32, iz), 1.36f32, 1.36f32, 0.09f32, 12u32, gold, gold_hi)
@@ -1645,9 +1665,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if sx_rim >= gx0 - 0.15f32 && sx_rim <= gx1 + 0.15f32 { break true }
                 } else { false }
                 if !in_gap {
-                    bk_star5(mut em_warm, math.Vec3.new(sx_rim, floor_top - 0.10f32, front_z + 0.08f32), 0.14f32, 0.06f32, 0.05f32, gold_hi)
+                    bk_star5(mut em_warm, math.Vec3.new(sx_rim, floor_top - 0.10f32, front_z + 0.02f32), 0.09f32, 0.04f32, 0.04f32, gold_hi)
                 }
-                sx_rim = sx_rim + 1.45f32
+                sx_rim = sx_rim + 2.10f32
             }
             for ai in 0..stage.axe_traps.len() {
                 let ax = stage.axe_traps[ai]
