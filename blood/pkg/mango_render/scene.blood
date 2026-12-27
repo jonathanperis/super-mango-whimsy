@@ -1110,7 +1110,7 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
     let insts: Vec<fletch.Instance3D> = []
     for i in 0..r.stage.bouncepads.len() {
         let bp = r.stage.bouncepads[i]
-        let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
+        let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
         if bx >= lo && bx <= hi {
             let sc: f32 = if bp.is_high { 1.32f32 } else if bp.is_medium { 1.18f32 } else { 0.96f32 }
             let tint = if bp.is_high { fletch.Rgba.rgb(255u8, 88u8, 96u8) } else if bp.is_medium { fletch.Rgba.rgb(255u8, 212u8, 72u8) } else { fletch.Rgba.rgb(98u8, 224u8, 92u8) }
@@ -1509,7 +1509,7 @@ priv fn draw_stage_entities(
         let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
-            let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
+            let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
             if bx >= lo && bx <= hi {
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                 let cap_c = if bp.is_high { fletch.Rgba.rgb(248u8, 86u8, 92u8) } else if bp.is_medium { fletch.Rgba.rgb(242u8, 186u8, 68u8) } else { fletch.Rgba.rgb(88u8, 214u8, 96u8) }
@@ -1577,9 +1577,10 @@ priv fn draw_stage_entities(
     } else if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
         for i in 0..r.stage.spiders.len() {
             let sp = r.stage.spiders[i]
-            let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
+            let sx_px = sp.x_px + 16.0f32
+            let x = mango_core.wx(sx_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let y = mango_core.wy(sp.y_px.to_f64()).to_f32()
+                let y = surface_top_y_at_px(r.stage, sx_px) + 0.04f32
                 draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.Rgba.rgb(198u8, 242u8, 238u8), fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
             }
         }
@@ -1587,9 +1588,10 @@ priv fn draw_stage_entities(
         let insts: Vec<fletch.Instance3D> = []
         for i in 0..r.stage.spiders.len() {
             let sp = r.stage.spiders[i]
-            let x = mango_core.wx(sp.x_px.to_f64()).to_f32()
+            let sx_px = sp.x_px + 16.0f32
+            let x = mango_core.wx(sx_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let y = mango_core.wy(sp.y_px.to_f64()).to_f32()
+                let y = surface_top_y_at_px(r.stage, sx_px) + 0.04f32
                 insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
             }
         }
@@ -2127,8 +2129,24 @@ priv fn draw_opaque_scene_contents(
         fletch.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch.TextureId.NONE, fletch.WHITE)
     }
 
-    // 4. Foreground small props (X-culled)
+    // 4. Foreground small props + textured Meadow/Canopy wildflower cards (X-culled)
     draw_prop_groups_culled(r.terrain.foreground_groups, bank, cam_x, 15.0f32)
+    let flora_tex = bank.find_texture("meadow_flora_atlas")
+    if !r.terrain.flora_cards_gpu.is_none() && !flora_tex.is_none() {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.08f32,
+            emissive: fletch.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        if !r.shaders.foliage_wind.is_none() {
+            let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
+            fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
+            fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
+            fletch.end_shader_mode_3d()
+        } else {
+            fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
+        }
+    }
 
     // 5. Midground wind-swayed foliage (X-culled)
     let use_foliage_sh = !r.shaders.foliage_wind.is_none()
@@ -2163,7 +2181,10 @@ priv fn draw_opaque_scene_contents(
 priv fn draw_translucent_fx_pass(
     r: view DioramaRenderer,
     casc_tex: fletch.TextureId,
+    grass_tex: fletch.TextureId,
+    flora_tex: fletch.TextureId,
     fog: fletch.Fog3D,
+    cam_x: f32,
     pose: MangoVisualPose,
     time_sec: f32,
     wonder_mix: f32,
@@ -2172,6 +2193,32 @@ priv fn draw_translucent_fx_pass(
     fw: view mango_core.MangoFletchWorld,
     cam: fletch.Camera3D,
 ) needs { fletch.Draw3D } {
+    // Ground contact AO skirts + dome-hugging fluffy velvet grass shells + textured plunge foam
+    if !r.terrain.contact_ao_gpu.is_none() {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 1.0f32, specular: 0.0f32,
+            emissive: fletch.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch.draw_mesh_gpu(r.terrain.contact_ao_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+    }
+    if !r.terrain.grass_shells_gpu.is_none() && !r.shaders.grass_shells.is_none() && !grass_tex.is_none() {
+        let _ = fletch.set_shader_3d_texture_slot(r.shaders.grass_shells, 0u32, r.interaction_tex)
+        let _ = fletch.set_shader_3d_f32(r.shaders.grass_shells, "wonder_mix", wonder_mix)
+        reset_procedural_material_state()
+        fletch.begin_shader_mode_3d(r.shaders.grass_shells, time_sec)
+        fletch.draw_mesh_gpu(r.terrain.grass_shells_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
+        fletch.end_shader_mode_3d()
+    }
+    if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.72f32, specular: 0.06f32,
+            emissive: fletch.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
+    }
+
     if !r.shaders.water.is_none() {
         if !casc_tex.is_none() {
             let _ = fletch.set_shader_3d_texture_slot(r.shaders.water, 0u32, casc_tex)
@@ -2288,6 +2335,37 @@ priv fn draw_translucent_fx_pass(
     if use_live && fw.emitter.active_count > 0u64 {
         fw.emitter.draw_billboards(cam, fletch.TextureId.NONE)
     }
+    // Lightweight fluttering butterflies & drifting golden sun petals in Sunpetal Meadow
+    if r.stage.biome == .SunpetalMeadow {
+        let lo_p = cam_x - 11.0f32
+        let hi_p = cam_x + 11.0f32
+        let bf_cols: [fletch.Rgba; 3] = [
+            fletch.Rgba.new(255u8, 224u8, 108u8, 232u8),
+            fletch.Rgba.new(255u8, 168u8, 214u8, 232u8),
+            fletch.Rgba.new(138u8, 224u8, 255u8, 232u8),
+        ]
+        for bi in 0..8i32 {
+            let bx = 2.5f32 + bi.to_f32() * 5.2f32 + std.f32.sin(time_sec * 0.9f32 + bi.to_f32() * 1.7f32) * 1.15f32
+            if bx >= lo_p && bx <= hi_p {
+                let by = 2.1f32 + std.f32.sin(time_sec * 2.1f32 + bi.to_f32() * 2.3f32) * 0.45f32 + (bi % 3i32).to_f32() * 0.38f32
+                let bz = FLOOR_Z_CENTER + 0.18f32 + std.f32.cos(time_sec * 1.2f32 + bi.to_f32()) * 0.14f32
+                let flap = 0.045f32 + std.f32.abs(std.f32.sin(time_sec * 14.0f32 + bi.to_f32() * 1.9f32)) * 0.045f32
+                let col = bf_cols[(bi % 3i32).to_u64()]
+                fletch.draw_sphere(math.Vec3.new(bx - flap, by, bz), 0.042f32, 4u32, 6u32, col)
+                fletch.draw_sphere(math.Vec3.new(bx + flap, by, bz), 0.042f32, 4u32, 6u32, col)
+            }
+        }
+        let petal_c = fletch.Rgba.new(255u8, 238u8, 178u8, 185u8)
+        for pi in 0..16i32 {
+            let base_x = 1.2f32 + pi.to_f32() * 2.75f32
+            let px = base_x + std.f32.sin(time_sec * 0.55f32 + pi.to_f32() * 1.3f32) * 0.85f32
+            if px >= lo_p && px <= hi_p {
+                let py_raw = 4.6f32 - ((time_sec * 0.32f32 + pi.to_f32() * 0.47f32) % 3.8f32)
+                let pz = FLOOR_Z_CENTER + 0.45f32 - (pi % 4i32).to_f32() * 0.32f32
+                fletch.draw_sphere(math.Vec3.new(px, py_raw, pz), 0.032f32, 4u32, 5u32, petal_c)
+            }
+        }
+    }
 }
 
 /// Renders one complete frame of the active stage into `dst` (with optional live `MangoFletchWorld` sync & debug wireframes).
@@ -2359,6 +2437,9 @@ priv fn render_frame_core(
         }
         if !r.shaders.foliage_wind.is_none() {
             let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
+        }
+        if !r.shaders.grass_shells.is_none() {
+            let _ = fletch.set_shader_3d_vec4(r.shaders.grass_shells, "interact_origin", interact_origin)
         }
     }
 
@@ -2446,26 +2527,27 @@ priv fn render_frame_core(
             0.52f32,
             0.0f32,
         )
-        let lo = cam_x - 15.0f32
-        let hi = cam_x + 15.0f32
+        let lo = cam_x - 10.5f32
+        let hi = cam_x + 10.5f32
         fletch.begin_shadow_cascade_3d(0u32, csm)
         fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         fletch.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         if !r.kit.opaque_gpu.is_none() {
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
         }
-        if !r.kit.spring_cap_gpu.is_none() {
+        let skip_secondary_sh = r.config.msaa_samples >= 4u32
+        if !skip_secondary_sh && !r.kit.spring_cap_gpu.is_none() {
             let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
             for i in 0..r.stage.bouncepads.len() {
                 let bp = r.stage.bouncepads[i]
-                let bx = mango_core.wx(bp.x_px.to_f64()).to_f32()
+                let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
                 if bx >= lo && bx <= hi {
                     let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                     let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                     fletch.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch.TextureId.NONE, fletch.WHITE)
                 }
             }
-        } else if bank.find_model_idx("bouncepad") is .Some(bpad) {
+        } else if !skip_secondary_sh && bank.find_model_idx("bouncepad") is .Some(bpad) {
             let bp_insts = collect_bouncepad_instances(r, lo, hi)
             if bp_insts.len() > 0u64 {
                 draw_gpu_model_instanced(bank.models[bpad], bp_insts)
@@ -2477,7 +2559,7 @@ priv fn render_frame_core(
                 draw_gpu_model_instanced(bank.models[aid], arch_insts)
             }
         }
-        if bank.find_model_idx("float_platform") is .Some(fpid) {
+        if !skip_secondary_sh && bank.find_model_idx("float_platform") is .Some(fpid) {
             let fp_insts: Vec<fletch.Instance3D> = []
             if use_live {
                 for mi in 0..fw.moving_plats.len() {
@@ -2530,7 +2612,7 @@ priv fn render_frame_core(
             }
             if fp_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fpid], fp_insts) }
         }
-        if bank.find_model_idx("bridge_plank") is .Some(bpid) {
+        if !skip_secondary_sh && bank.find_model_idx("bridge_plank") is .Some(bpid) {
             let br_insts: Vec<fletch.Instance3D> = []
             for bi in 0..r.stage.bridges.len() {
                 let br = r.stage.bridges[bi]
@@ -2572,7 +2654,7 @@ priv fn render_frame_core(
             }
             if br_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bpid], br_insts) }
         }
-        draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 15.0f32)
+        draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32()
         if bank.find_skinned_idx("mango") is .Some(mi) {
@@ -2585,6 +2667,9 @@ priv fn render_frame_core(
     }
 
     let casc_tex = bank.find_texture("waterfall_cascade")
+    let raw_turf_tex_fx = bank.find_texture(r.palette.turf_tex_key)
+    let grass_tex_fx = if !raw_turf_tex_fx.is_none() { raw_turf_tex_fx } else { bank.find_texture("grass_turf_albedo") }
+    let flora_tex_fx = bank.find_texture("meadow_flora_atlas")
 
     if !use_hdr {
         if !clear_bg {
@@ -2595,7 +2680,7 @@ priv fn render_frame_core(
         draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, fw)
         fletch.begin_mode_3d(cam)
         fletch.begin_render_state_3d(fletch.RenderState3D.translucent())
-        draw_translucent_fx_pass(r, casc_tex, fog, pose, time_sec, wm, use_hdr, use_live, fw, cam)
+        draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
         fletch.end_render_state_3d()
         if draw_debug {
             cw.debug_draw(
@@ -2629,7 +2714,7 @@ priv fn render_frame_core(
     if !r.shaders.water.is_none() && depth_ok {
         let _ = fletch.set_shader_3d_scene_depth(r.shaders.water, fletch.render_texture_depth(r.rt_depth_snap))
     }
-    draw_translucent_fx_pass(r, casc_tex, fog, pose, time_sec, wm, use_hdr, use_live, fw, cam)
+    draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
     fletch.end_render_state_3d()
     if draw_debug {
         cw.debug_draw(

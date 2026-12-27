@@ -80,10 +80,10 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         sky_valley: fletch.Rgba.rgb(184u8, 218u8, 236u8),
         bg_clear: fletch.Rgba.rgb(102u8, 176u8, 238u8),
         fog_color: fletch.Rgba.rgb(218u8, 232u8, 242u8),
-        sun_color: fletch.Rgba.rgb(255u8, 242u8, 200u8),
+        sun_color: fletch.Rgba.rgb(255u8, 240u8, 194u8),
         sun_dir: math.Vec3.new(-12.5f32, 11.5f32, 4.2f32).normalize_or_zero(),
-        sun_intensity: 2.65f32,
-        hemi_sky: fletch.Rgba.rgb(148u8, 204u8, 248u8),
+        sun_intensity: 2.85f32,
+        hemi_sky: fletch.Rgba.rgb(138u8, 196u8, 244u8),
         hemi_ground: fletch.Rgba.rgb(168u8, 116u8, 72u8),
         hemi_intensity: 0.20f32,
         rim_color: fletch.Rgba.rgb(212u8, 236u8, 255u8),
@@ -106,10 +106,10 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         foam_color: rgba_to_linear_vec4(fletch.Rgba.rgb(239u8, 251u8, 255u8)),
         fluid_emissive: 0.0f32,
         fluid_mode: 0.0f32,
-        shadow_tint: rgba_to_linear_vec4(fletch.Rgba.rgb(100u8, 178u8, 236u8)),
+        shadow_tint: rgba_to_linear_vec4(fletch.Rgba.rgb(88u8, 152u8, 224u8)),
         bottom_bounce_color: rgba_to_linear_vec4(fletch.Rgba.rgb(116u8, 206u8, 82u8)),
         bottom_bounce_strength: 0.14f32,
-        env_fill: 0.48f32,
+        env_fill: 0.42f32,
         sun_disk_strength: 0.0f32,
         sky_star_strength: 0.0f32,
         sky_aurora_strength: 0.0f32,
@@ -834,13 +834,70 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let tex = sample_albedo(uv);
+  if (tex.w < 0.35) { discard; }
   let tint = mix(params.base_color.xyz, params.tip_color.xyz, clamp(uv.y * 0.8 + 0.2, 0.0, 1.0));
-  let alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.45);
+  let alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
   let sh = sample_shadow(wpos);
   let wrap = clamp((dot(n, l) + 0.52) / 1.52, 0.0, 1.0);
   let back = pow(max(dot(v, -l), 0.0), 2.0) * params.sss_boost;
   let lit = alb * (u3d.light_color.w + u3d.light_color.xyz * (wrap * (0.45 + 0.55 * sh) + back));
   return vec4f(apply_fog(lit, wpos), tex.w * color.w);
+}
+"
+
+/// Multi-layer dome-hugging fluffy velvet grass fur shells matching `src/render/worldBuilder.ts:buildFluffyGrassShells`.
+pub const SMW_GRASS_SHELLS_WGSL: str = "struct Params {
+  shadow_tint: vec4f,
+  turf_tint: vec4f,
+  interact_origin: vec4f,
+  wonder_mix: f32,
+  wind_amp: f32,
+  env_fill: f32,
+  sss_boost: f32,
+};
+
+fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  let n = normalize(normal);
+  let l = normalize(u3d.light_dir.xyz);
+  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let shell_t = clamp(color.x, 0.0, 1.0);
+  let rim_fade = clamp(color.z, 0.0, 1.0);
+  let bend_t = shell_t * shell_t;
+  let t = u3d.camera_pos.w;
+
+  let gust = 0.78 + 0.34 * sin(t * 0.62 - wpos.x * 0.32 + wpos.z * 0.18);
+  let wave = (sin(t * 2.35 + wpos.x * 1.55 + wpos.z * 1.05) + 0.42 * sin(t * 3.95 - wpos.x * 2.35)) * gust;
+  let iuv = clamp((wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
+  let interact = sample_aux(0, iuv);
+  let wake = (interact.x - 0.5) * 0.08;
+  let disp = vec2f(wave * params.wind_amp + wake, wave * params.wind_amp * 0.42) * bend_t;
+
+  let tuv = (wpos.xz - disp) * 0.42 + uv * 0.0;
+  let tex_a = sample_albedo(tuv).xyz;
+  let tex_b = sample_albedo(tuv * 2.12 + vec2f(0.37, 0.61)).xyz;
+  let turf_base = mix(tex_a, tex_b, 0.20) * vec3f(0.92, 1.02, 0.84);
+  let lum_a = dot(tex_a, vec3f(0.28, 0.62, 0.10));
+  let lum_b = dot(tex_b, vec3f(0.28, 0.62, 0.10));
+  let h_a = smoothstep(0.18, 0.64, sqrt(max(lum_a, 0.0)));
+  let h_b = smoothstep(0.20, 0.62, sqrt(max(lum_b, 0.0)));
+  let tuft_h = clamp(h_a * 0.72 + h_b * 0.28 + 0.14, 0.0, 1.0);
+
+  let pile_sdf = tuft_h - shell_t * 0.76;
+  let alpha = smoothstep(-0.15, 0.17, pile_sdf) * mix(0.82, 0.52, shell_t) * rim_fade;
+  if (alpha < 0.025) { discard; }
+
+  let depth_lift = mix(vec3f(0.76, 0.84, 0.74), vec3f(1.16, 1.18, 0.92), smoothstep(0.20, 1.0, shell_t));
+  let wm = clamp(params.wonder_mix, 0.0, 1.0);
+  let day_alb = turf_base * depth_lift * params.turf_tint.xyz;
+  let whimsy_alb = day_alb * vec3f(0.36, 0.78, 1.12) + vec3f(0.014, 0.044, 0.070) * (0.5 + 0.5 * shell_t);
+  let alb = mix(day_alb, whimsy_alb, wm * 0.85);
+
+  let sh = sample_shadow(wpos);
+  let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0);
+  let rim = pow(1.0 - max(dot(n, v), 0.0), 2.5) * params.sss_boost * (0.4 + 0.6 * shell_t);
+  let shade = mix(params.shadow_tint.xyz, vec3f(1.0), wrap * (0.30 + 0.70 * sh));
+  let lit = alb * (u3d.light_color.w + params.env_fill * 0.55 + u3d.light_color.xyz * shade * 0.72 + rim);
+  return vec4f(apply_fog(lit, wpos), alpha);
 }
 "
 
@@ -918,19 +975,20 @@ pub struct ShaderCompileReport {
     pub all_ok: bool
 }
 
-/// Parses all 6 custom SMW 3D WGSL shaders and verifies non-empty emission across all 5 GPU targets.
+/// Parses all 7 custom SMW 3D WGSL shaders and verifies non-empty emission across all 5 GPU targets.
 pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
-    let sources: [str; 6] = [
+    let sources: [str; 7] = [
         SMW_CLAY_STRATA_WGSL,
         SMW_WATER_WGSL,
         SMW_FOLIAGE_WIND_WGSL,
         SMW_VOLUMETRIC_RAYS_WGSL,
         SMW_BACKDROP_CLAY_WGSL,
         SMW_SKY_DOME_WGSL,
+        SMW_GRASS_SHELLS_WGSL,
     ]
     let parsed: u32 = 0u32
     let emitted: u32 = 0u32
-    for i in 0..6u64 {
+    for i in 0..7u64 {
         let ok = try {
             let prog = fletch.parse_shader_3d_wgsl(sources[i])?
             let wgsl = fletch.emit_wgsl_3d(prog)
@@ -960,7 +1018,7 @@ pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
             return ShaderCompileReport {
                 shaders_parsed: parsed,
                 targets_emitted: emitted,
-                targets_expected: 30u32,
+                targets_expected: 35u32,
                 all_ok: false,
             }
         }
@@ -968,8 +1026,8 @@ pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
     ShaderCompileReport {
         shaders_parsed: parsed,
         targets_emitted: emitted,
-        targets_expected: 30u32,
-        all_ok: parsed == 6u32 && emitted == 30u32,
+        targets_expected: 35u32,
+        all_ok: parsed == 7u32 && emitted == 35u32,
     }
 }
 
@@ -982,6 +1040,7 @@ pub struct ShaderBank {
     pub volumetric_rays: fletch.Shader3DId
     pub backdrop_clay: fletch.Shader3DId
     pub sky_dome: fletch.Shader3DId
+    pub grass_shells: fletch.Shader3DId
     pub god_rays_2d: fletch.ShaderId
     pub loaded_count: u32
 }
@@ -994,6 +1053,7 @@ pub fn ShaderBank.empty() -> ShaderBank {
         volumetric_rays: fletch.Shader3DId.NONE,
         backdrop_clay: fletch.Shader3DId.NONE,
         sky_dome: fletch.Shader3DId.NONE,
+        grass_shells: fletch.Shader3DId.NONE,
         god_rays_2d: fletch.ShaderId.NONE,
         loaded_count: 0u32,
     }
@@ -1038,6 +1098,7 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch.Draw, fletch.Draw3D } {
     let (volumetric_rays, _v_err) = load_s3d_safe("smw_volumetric_rays", SMW_VOLUMETRIC_RAYS_WGSL)
     let (backdrop_clay, _b_err) = load_s3d_safe("smw_backdrop_clay", SMW_BACKDROP_CLAY_WGSL)
     let (sky_dome, _s_err) = load_s3d_safe("smw_sky_dome", SMW_SKY_DOME_WGSL)
+    let (grass_shells, _gs_err) = load_s3d_safe("smw_grass_shells", SMW_GRASS_SHELLS_WGSL)
     let (god_rays_2d, _g_err) = load_s2d_safe("smw_god_rays_2d", SMW_GOD_RAYS_2D_WGSL)
     let count: u32 = 0u32
     if !clay_strata.is_none() { count = count + 1u32 }
@@ -1046,8 +1107,9 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch.Draw, fletch.Draw3D } {
     if !volumetric_rays.is_none() { count = count + 1u32 }
     if !backdrop_clay.is_none() { count = count + 1u32 }
     if !sky_dome.is_none() { count = count + 1u32 }
+    if !grass_shells.is_none() { count = count + 1u32 }
     if !god_rays_2d.is_none() { count = count + 1u32 }
-    ShaderBank { clay_strata, water, foliage_wind, volumetric_rays, backdrop_clay, sky_dome, god_rays_2d, loaded_count: count }
+    ShaderBank { clay_strata, water, foliage_wind, volumetric_rays, backdrop_clay, sky_dome, grass_shells, god_rays_2d, loaded_count: count }
 }
 
 pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRenderPalette) needs { fletch.Draw, fletch.Draw3D } {
@@ -1123,6 +1185,15 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch.set_shader_3d_f32(bank.volumetric_rays, "time_sec", 0.0f32)
         let _ = fletch.set_shader_3d_f32(bank.volumetric_rays, "falloff", 0.22f32)
     }
+    if !bank.grass_shells.is_none() {
+        let _ = fletch.set_shader_3d_vec4(bank.grass_shells, "shadow_tint", pal.shadow_tint)
+        let _ = fletch.set_shader_3d_vec4(bank.grass_shells, "turf_tint", rgba_to_linear_vec4(pal.turf_tint))
+        let _ = fletch.set_shader_3d_vec4(bank.grass_shells, "interact_origin", math.Vec4.new(-12.0f32, -6.0f32, 24.0f32, 12.0f32))
+        let _ = fletch.set_shader_3d_f32(bank.grass_shells, "wonder_mix", 0.0f32)
+        let _ = fletch.set_shader_3d_f32(bank.grass_shells, "wind_amp", 0.024f32)
+        let _ = fletch.set_shader_3d_f32(bank.grass_shells, "env_fill", pal.env_fill)
+        let _ = fletch.set_shader_3d_f32(bank.grass_shells, "sss_boost", 0.24f32)
+    }
     if !bank.god_rays_2d.is_none() {
         let _ = fletch.set_shader_f32(bank.god_rays_2d, "strength", pal.sun_shaft_opacity)
         let _ = fletch.set_shader_f32(bank.god_rays_2d, "wonder_mix", 0.0f32)
@@ -1156,6 +1227,10 @@ pub fn ShaderBank.unload(mut bank: ShaderBank) needs { fletch.Draw, fletch.Draw3
     if !bank.sky_dome.is_none() {
         let _ = fletch.unload_shader_3d(bank.sky_dome)
         bank.sky_dome = fletch.Shader3DId.NONE
+    }
+    if !bank.grass_shells.is_none() {
+        let _ = fletch.unload_shader_3d(bank.grass_shells)
+        bank.grass_shells = fletch.Shader3DId.NONE
     }
     if !bank.god_rays_2d.is_none() {
         let _ = fletch.unload_shader(bank.god_rays_2d)
