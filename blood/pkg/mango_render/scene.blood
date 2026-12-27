@@ -2141,6 +2141,7 @@ priv fn draw_opaque_scene_contents(
         reset_procedural_material_state()
         if !r.shaders.foliage_wind.is_none() {
             let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
+            let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "base_color", math.Vec4.new(r.palette.turf_base.x, r.palette.turf_base.y, r.palette.turf_base.z, 0.0f32))
             fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
             fletch.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch.WHITE)
             fletch.end_shader_mode_3d()
@@ -2153,6 +2154,7 @@ priv fn draw_opaque_scene_contents(
     let use_foliage_sh = !r.shaders.foliage_wind.is_none()
     if use_foliage_sh {
         let _ = fletch.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
+        let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "base_color", math.Vec4.new(r.palette.turf_base.x, r.palette.turf_base.y, r.palette.turf_base.z, 1.0f32))
         fletch.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
     }
     draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 15.0f32)
