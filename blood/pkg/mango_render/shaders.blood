@@ -216,7 +216,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.turf_tex_key = "canopy_leaf_albedo"
             p.turf_norm_key = "canopy_leaf_normal"
             p.cliff_tex_key = "canopy_bark_albedo"
-            p.cliff_height_key = "canopy_bark_height"
+            p.cliff_height_key = "organic_earth_height"
         }
         .MagmaBasalt => {
             p.biome_id = "magma_basalt"
@@ -719,7 +719,8 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "seam_glow_color", pal.seam_glow_color)
         let _ = fletch.set_shader_3d_vec4(bank.clay_strata, "interact_origin", math.Vec4.new(-12.0f32, -6.0f32, 24.0f32, 12.0f32))
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "strata_scale", 1.38f32)
-        let _ = fletch.set_shader_3d_f32(bank.clay_strata, "pom_depth", 0.20f32)
+        let pom_depth = if pal.biome_id == "canopy_glade" { 0.05f32 } else if pal.biome_id == "obsidian_keep" { 0.04f32 } else { 0.14f32 }
+        let _ = fletch.set_shader_3d_f32(bank.clay_strata, "pom_depth", pom_depth)
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "sss_strength", 0.28f32)
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "roughness", 0.84f32)
         let _ = fletch.set_shader_3d_f32(bank.clay_strata, "seam_glow_strength", pal.seam_glow_strength)
