@@ -91,6 +91,16 @@ pub fn CameraRig3D.step(
     rig.shake_amp = std.f32.max(0.0f32, rig.shake_amp - clamped_dt * 3.5f32)
 }
 
+/// Snaps camera immediately to `player_x3` (clamped within stage bounds) and clears lookahead/shake.
+pub fn CameraRig3D.snap_to_player(mut rig: CameraRig3D, player_x3: f32, world_w3d: f32) {
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    let min_x = half_span
+    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    rig.cam_x = std.f32.clamp(player_x3, min_x, max_x)
+    rig.lookahead_x = 0.0f32
+    rig.shake_amp = 0.0f32
+}
+
 pub fn CameraRig3D.add_shake(mut rig: CameraRig3D, amp: f32) {
     if amp > 0.0f32 && std.f32.is_finite(amp) {
         rig.shake_amp = std.f32.min(0.45f32, rig.shake_amp + amp)

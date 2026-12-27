@@ -298,3 +298,23 @@ test "M7A stage_visual_from_doc_node previews track spike blocks without snappin
     assert std.f32.abs(stale_vis.spike_blocks[0].x_px - 140.0f32) < 0.5f32
     assert std.f32.abs(stale_vis.spike_blocks[0].y_px - 168.0f32) < 0.5f32
 }
+
+test "M7A CameraRig3D.snap_to_player resets stale camera, lookahead, and shake within stage bounds" {
+    let rig = CameraRig3D {
+        cam_x: 34.0f32,
+        target_y: BASE_TARGET_Y,
+        offset_y: BASE_CAM_OFFSET_Y,
+        offset_z: BASE_CAM_OFFSET_Z,
+        yaw_deg: LIVE_CAM_YAW_DEG,
+        fovy: DESKTOP_FOV,
+        lookahead_x: 1.1f32,
+        shake_amp: 0.35f32,
+    }
+    let world_w3d = mango_core.world_width_3d(5u32).to_f32()
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    rig.snap_to_player(1.25f32, world_w3d)
+    assert std.f32.abs(rig.cam_x - half_span) < 0.001f32
+    assert rig.lookahead_x == 0.0f32 && rig.shake_amp == 0.0f32
+    rig.snap_to_player(999.0f32, world_w3d)
+    assert std.f32.abs(rig.cam_x - (world_w3d - half_span)) < 0.001f32
+}
