@@ -205,3 +205,77 @@ test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
         bank.unload()
     }
 }
+
+test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracker" {
+    provide { fletch.Headless.Software(160u32, 90u32), fletch.Headless.Audio(48000u32), fletch.Input.Test } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let stage = builtin_stage_1_1_visual()
+        let first_coin = stage.coins[0]
+        let cx = mango_core.wx(first_coin.x_px.to_f64()).to_f32()
+        let cy = mango_core.wy(first_coin.y_px.to_f64()).to_f32()
+        let fw = mango_core.MangoFletchWorld.new_empty(5u32)
+        let cid_coin = fw.cw.spawn(fletch.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, 0.08f32), math.Vec3.new(0.4f32, 0.4f32, 0.5f32)).with_filter(fletch.CollisionFilter.trigger()))
+        fw.sensors.push(mango_core.FwSensor {
+            collider: cid_coin,
+            pos: math.Vec3.new(cx, cy, 0.08f32),
+            half_ext: math.Vec3.new(0.4f32, 0.4f32, 0.5f32),
+            kind: mango_core.FW_SENSOR_COIN,
+            value: 1.0f32,
+            active: true,
+        })
+        let cid_plat = fw.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(5.0f32, 2.0f32, 0.08f32), math.Vec3.new(0.75f32, 0.25f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
+        fw.moving_plats.push(mango_core.FwMovingPlat {
+            collider: cid_plat,
+            base_pos: math.Vec3.new(5.0f32, 2.0f32, 0.08f32),
+            cur_pos: math.Vec3.new(5.5f32, 2.2f32, 0.08f32),
+            half_ext: math.Vec3.new(0.75f32, 0.25f32, 0.5f32),
+            amp_x: 0.5f32, amp_y: 0.2f32, speed: 1.0f32, phase: 0.0f32,
+            is_crumble: false, triggered: false, timer: 0.0f32, active: true,
+        })
+        let cid_gate = fw.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(6.0f32, 1.5f32, 0.08f32), math.Vec3.new(0.25f32, 1.0f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
+        fw.gates.push(mango_core.FwGate {
+            collider: cid_gate,
+            pos: math.Vec3.new(6.0f32, 1.5f32, 0.08f32),
+            half_ext: math.Vec3.new(0.25f32, 1.0f32, 0.5f32),
+            is_key_gate: true,
+            open: false,
+        })
+        let _ = fw.emitter.emit_burst(4u32)
+
+        assert fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, cx, cy)
+        fw.sensors[0].active = false
+        assert !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, cx, cy)
+
+        let cfg = RenderPipelineConfig.software_320x180()
+        let renderer = DioramaRenderer.create(RenderPipelineConfig {
+            width: 160u32, height: 90u32, msaa_samples: cfg.msaa_samples, shadow_map_size: cfg.shadow_map_size,
+            enable_csm: false, enable_hdr_postfx: false, enable_god_rays: false, enable_dof: false,
+            enable_bloom: false, enable_cas: false, enable_ssao: false, enable_mist: false, enable_vignette: false,
+        }, move stage)
+        let full = fletch.RectF.new(0.0f32, 0.0f32, 160.0f32, 90.0f32)
+        renderer.render_frame_live(mut bank, stage_1_1_spawn_cam_x(), MangoVisualPose { x_px: 64.0, y_px: 220.0, facing_right: false, scale_x: 0.9f32, scale_y: 1.1f32 }, 0.6f32, 1.0f32, full, LiveFrameOptions { clear_bg: true, draw_debug: true }, fw)
+        let img = fletch.Headless.snapshot_image()
+        assert img.w == 160u32 && img.h == 90u32
+
+        let audio = WorldAudioState.load_and_start_world1([], [], [], [])
+        let tr = AudioFeedbackTracker.new()
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.new(cx, cy, 0.08f32),
+            player_vel: math.Vec3.new(3.0f32, 4.0f32, 0.0f32),
+            grounded: false, in_water: false, on_slippery: false, on_climbable: false,
+            jumped: true, stepped_up: false,
+            world_contacts: 0u32, body_contacts: 0u32, sensor_events: 1u32,
+            coins_collected: 1u32, wonder_coins_collected: 0u32, keys_collected: 0u32,
+            p_switches_triggered: 0u32, stomps: 0u32, hurt: false, goal_reached: false,
+            particles_active: 4u64, fnv1a_state: 0u64,
+        }
+        audio.apply_step_feedback(mut tr, rep, true, 0u32, 0u32)
+        assert tr.prev_coins == 1u32 && tr.prev_wonder_active && audio.wonder_active
+        assert std.f32.abs(audio.current_pitch - 1.12f32) < 0.001f32
+
+        audio.unload()
+        renderer.unload()
+        bank.unload()
+    }
+}

@@ -970,6 +970,13 @@ priv fn reset_procedural_material_state() needs { fletch.Draw3D } {
     fletch.set_material_ext_3d(fletch.Material3DExt.default())
 }
 
+/// Display flags for `DioramaRenderer.render_frame_live`.
+@derive(Copy, Eq)
+pub struct LiveFrameOptions {
+    pub clear_bg: bool
+    pub draw_debug: bool
+}
+
 /// Visual orientation & squash-stretch parameters for Mango during live gameplay.
 @derive(Copy)
 pub struct MangoVisualPose {
@@ -1218,16 +1225,46 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Floating platforms (culled)
+    // Floating / moving / crumbling platforms (live positions & active flags from MangoFletchWorld when running)
     if bank.find_model_idx("float_platform") is .Some(fpid) {
         let insts: Vec<fletch.Instance3D> = []
-        for fi in 0..r.stage.float_platforms.len() {
-            let fp = r.stage.float_platforms[fi]
-            for k in 0..fp.tile_count {
-                let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
-                if px >= lo && px <= hi {
-                    let py = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), fletch.WHITE))
+        if use_live && fw.moving_plats.len() > 0u64 {
+            for mi in 0..fw.moving_plats.len() {
+                let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
+                if !mp.active { continue }
+                let x_l = mp.cur_pos.x - mp.half_ext.x
+                let x_r = mp.cur_pos.x + mp.half_ext.x
+                if x_r >= lo && x_l <= hi {
+                    let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
+                    let tint = if mp.is_crumble && mp.triggered { fletch.Rgba.rgb(255u8, 174u8, 128u8) } else { fletch.WHITE }
+                    for k in 0..count {
+                        let px = x_l + (k.to_f32() + 0.5f32) * ((mp.half_ext.x * 2.0f32) / count.to_f32())
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, mp.cur_pos.y, FLOOR_Z_CENTER)), tint))
+                    }
+                }
+            }
+        } else {
+            for fi in 0..r.stage.float_platforms.len() {
+                let fp = r.stage.float_platforms[fi]
+                for k in 0..fp.tile_count {
+                    let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
+                    if px >= lo && px <= hi {
+                        let py = mango_core.wy(fp.y_px.to_f64()).to_f32()
+                        insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), fletch.WHITE))
+                    }
+                }
+            }
+        }
+        // Closed key-gates and P-switch barriers (disappear as soon as `gate.open == true`)
+        if use_live && fw.gates.len() > 0u64 {
+            for gi in 0..fw.gates.len() {
+                let g = fw.gates[gi]
+                if g.open { continue }
+                if g.pos.x >= lo - 2.0f32 && g.pos.x <= hi + 2.0f32 {
+                    let g_tint = if g.is_key_gate { fletch.Rgba.rgb(255u8, 212u8, 68u8) } else { fletch.Rgba.rgb(78u8, 178u8, 255u8) }
+                    let sx = std.f32.max(0.5f32, g.half_ext.x * 2.8f32)
+                    let sy = std.f32.max(0.5f32, g.half_ext.y * 2.8f32)
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), g_tint))
                 }
             }
         }
@@ -1345,7 +1382,14 @@ priv fn draw_stage_entities(
                 if x >= lo && x <= hi {
                     let y = mango_core.wy(ax.y_px.to_f64()).to_f32()
                     let ang = if ax.is_spin { time_sec * 2.1f32 } else { std.f32.sin(time_sec * 2.2f32 + i.to_f32() * 1.1f32) * 0.92f32 }
-                    let q = math.Quat.from_axis_angle(math.Vec3.Z, ang)
+                    let q = if use_live && i < fw.axes.len() {
+                        match fw.pw.rotation(fw.axes[i].body) {
+                            .Some(rq) => rq,
+                            .None => math.Quat.from_axis_angle(math.Vec3.Z, ang),
+                        }
+                    } else {
+                        math.Quat.from_axis_angle(math.Vec3.Z, ang)
+                    }
                     insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32)), fletch.WHITE))
                     if use_moss_arch {
                         arch_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
@@ -2083,11 +2127,10 @@ pub fn DioramaRenderer.render_frame_live(
     time_sec: f32,
     wonder_mix: f32,
     dst: fletch.RectF,
-    clear_bg: bool,
-    draw_debug: bool,
+    options: LiveFrameOptions,
     fw: view mango_core.MangoFletchWorld,
 ) needs { fletch.Draw, fletch.Draw3D } {
-    render_frame_core(mut r, mut bank, cam_x, pose, time_sec, wonder_mix, dst, clear_bg, draw_debug, fw.cw, true, fw)
+    render_frame_core(mut r, mut bank, cam_x, pose, time_sec, wonder_mix, dst, options.clear_bg, options.draw_debug, fw.cw, true, fw)
 }
 
 /// Renders one complete full-viewport frame of the active stage.
