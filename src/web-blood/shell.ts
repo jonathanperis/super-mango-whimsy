@@ -92,7 +92,7 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_create: (w: number, h: number, startStudio: number, compTexMask: number) => bigint;
   mango_web_destroy: (handle: bigint) => number;
   mango_web_resize: (handle: bigint, w: number, h: number) => number;
-  mango_web_invalidate_gpu_caches: (handle: bigint) => number;
+  mango_web_invalidate_gpu_caches?: (handle: bigint) => number;
   mango_web_load_campaign_json: (handle: bigint, ptr: number, len: number) => number;
   mango_web_select_stage: (handle: bigint, ptr: number, len: number) => number;
   mango_web_import_level: (handle: bigint, ptr: number, len: number) => number;
@@ -1373,6 +1373,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let frameWaiters: Array<() => void> = [];
     let resizing = false;
     let pendingResize: { w: number; h: number } | null = null;
+    let pendingFallbackReason: string | null = null;
 
     const syncGpuMeshes = () => {
       if (!renderer || !exportsObj) return;
@@ -1433,6 +1434,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const fallbackToWebGl2 = async (reason: string) => {
       if (disposed || fallbackInFlight || !exportsObj || !handle || preferredBackend === 'webgpu' || qa.backend === 'webgl2') return;
+      if (resizing) {
+        pendingFallbackReason = reason;
+        return;
+      }
       fallbackInFlight = true;
       webgpuUnavailable = true;
       resizing = true;
@@ -1453,7 +1458,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         renderer = next;
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
-        e.mango_web_invalidate_gpu_caches(handle);
+        e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         syncGpuMeshes();
@@ -1463,6 +1468,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       } finally {
         resizing = false;
         fallbackInFlight = false;
+        pendingFallbackReason = null;
         if (pendingResize) {
           const pr = pendingResize;
           pendingResize = null;
@@ -1531,7 +1537,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.backend = next.backend;
           if (next.backend === 'webgl2') webgpuUnavailable = true;
           e.mango_web_resize(handle, w, h);
-          e.mango_web_invalidate_gpu_caches(handle);
+          e.mango_web_invalidate_gpu_caches?.(handle);
           knownC3dKeys.clear();
           knownC2dKeys.clear();
           syncGpuMeshes();
@@ -1541,7 +1547,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         errors.push(`resize: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         resizing = false;
-        if (pendingResize) {
+        if (pendingFallbackReason) {
+          const fr = pendingFallbackReason;
+          pendingFallbackReason = null;
+          void fallbackToWebGl2(fr);
+        } else if (pendingResize) {
           const pr = pendingResize;
           pendingResize = null;
           void applyResize(pr.w, pr.h);
