@@ -1556,7 +1556,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         resizing = false;
         const fr = pendingFallbackReason;
         pendingFallbackReason = null;
-        if (fr && !disposed && !fallbackInFlight && exportsObj && handle && preferredBackend === 'auto' && qa.backend === 'webgpu') {
+        if (fr && !disposed && !fallbackInFlight && handle && preferredBackend === 'auto' && qa.backend === 'webgpu') {
           void fallbackToWebGl2(fr);
         } else if (pendingResize) {
           const pr = pendingResize;
