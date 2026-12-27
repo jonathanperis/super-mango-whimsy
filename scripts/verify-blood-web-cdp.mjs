@@ -308,11 +308,12 @@ async function main() {
       : ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']),
     'about:blank',
   ];
+  const WGPU_ERR_RE = /Invalid (RenderPipeline|CommandBuffer|BindGroup|Texture|ShaderModule)|minBindingSize|Device lost|Failed to create.*pipeline|WebGPU.*(error|fail|invalid)/i;
   const proc = spawn(CHROME, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
   const gpuErrors = [];
   proc.stderr?.on('data', (chunk) => {
     const txt = chunk.toString('utf8');
-    if (/WebGPU|Invalid (RenderPipeline|CommandBuffer|BindGroup)|minBindingSize/i.test(txt) && gpuErrors.length < 20) {
+    if (WGPU_ERR_RE.test(txt) && gpuErrors.length < 20) {
       gpuErrors.push(txt.trim().slice(0, 240));
     }
   });
@@ -343,7 +344,7 @@ async function main() {
     cdp.on('Runtime.exceptionThrown', (p) => pageErrors.push(p.exceptionDetails?.text || 'exception'));
     cdp.on('Log.entryAdded', (p) => {
       const txt = p.entry?.text || '';
-      if (/WebGPU|Invalid (RenderPipeline|CommandBuffer|BindGroup)|minBindingSize|shader.*error/i.test(txt)) {
+      if (WGPU_ERR_RE.test(txt) || (p.entry?.level === 'error' && /WebGPU|Dawn|shader|pipeline/i.test(txt))) {
         if (gpuErrors.length < 20) gpuErrors.push(txt);
       }
     });
