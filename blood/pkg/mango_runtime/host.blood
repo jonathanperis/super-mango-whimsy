@@ -856,6 +856,8 @@ pub fn run_interactive(
             } else {
                 if st.mode == .Playtest && st.modal == .None {
                     let (p_inp, _) = read_live_gameplay_input()
+                    let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                    p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                     let was_grounded = st.playtest_grounded
                     let rep = fw.step(p_inp, dt)
                     audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
@@ -938,6 +940,8 @@ pub fn run_interactive(
                 let prev_stomps = fw.stomps
                 let prev_keys = fw.keys_collected
                 let prev_ps = fw.p_switches_triggered
+                let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                 let rep = fw.step(p_inp, dt)
                 audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
                 if p_inp.wish_x > 0.1f32 { mango_facing_right = true } else if p_inp.wish_x < -0.1f32 { mango_facing_right = false }
