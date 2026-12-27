@@ -2044,10 +2044,12 @@ priv fn render_frame_core(
             fletch.set_fog_3d(fletch.Fog3D.off())
             let au_tint = match r.stage.biome {
                 .FrostbiteGlacier => fletch.Rgba.rgb(42u8, 255u8, 192u8),
+                .MagmaBasalt => fletch.Rgba.rgb(255u8, 108u8, 28u8),
                 _ => fletch.Rgba.rgb(122u8, 214u8, 255u8),
             }
             let au_str = match r.stage.biome {
                 .FrostbiteGlacier => 1.65f32,
+                .MagmaBasalt => 1.45f32,
                 _ => 1.30f32,
             }
             fletch.set_material_3d(fletch.Material3D {
@@ -2109,10 +2111,12 @@ priv fn render_frame_core(
         fletch.set_fog_3d(fletch.Fog3D.off())
         let au_tint = match r.stage.biome {
             .FrostbiteGlacier => fletch.Rgba.rgb(42u8, 255u8, 192u8),
+            .MagmaBasalt => fletch.Rgba.rgb(255u8, 108u8, 28u8),
             _ => fletch.Rgba.rgb(122u8, 214u8, 255u8),
         }
         let au_str = match r.stage.biome {
             .FrostbiteGlacier => 1.65f32,
+            .MagmaBasalt => 1.45f32,
             _ => 1.30f32,
         }
         fletch.set_material_3d(fletch.Material3D {
