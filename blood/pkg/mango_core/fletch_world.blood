@@ -64,6 +64,7 @@ pub struct FwMovingPlat {
     pub speed: f32
     pub phase: f32
     pub is_crumble: bool
+    pub is_bridge: bool
     pub triggered: bool
     pub timer: f32
     pub active: bool
@@ -474,6 +475,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         speed: if spd > 0.05f32 { spd } else { 1.0f32 },
                         phase: toff,
                         is_crumble,
+                        is_bridge: false,
                         triggered: false,
                         timer: 0.0f32,
                         active: true,
@@ -502,7 +504,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 w.moving_plats.push(FwMovingPlat {
                     collider: cid, base_pos: bpos, cur_pos: bpos, half_ext: he,
                     amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
-                    is_crumble: true, triggered: false, timer: 0.0f32, active: true,
+                    is_crumble: true, is_bridge: true, triggered: false, timer: 0.0f32, active: true,
                 })
             }
         }
