@@ -7,11 +7,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'tests/fixtures/blood-parity/stages_35.json');
 const OUT = path.join(ROOT, 'public/data/campaign_stages.json');
+const OUT_GZ = path.join(ROOT, 'public/data/campaign_stages.json.gz');
 
 const data = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 const seen = new Set();
@@ -31,5 +33,9 @@ if (slim.stages.length !== 35) {
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 const outText = JSON.stringify(slim);
+const gzBuf = zlib.gzipSync(Buffer.from(outText, 'utf8'), { level: 9 });
 fs.writeFileSync(OUT, outText, 'utf8');
-console.log(`[export-web-stages] wrote ${slim.stages.length} stages -> ${path.relative(ROOT, OUT)} (${Buffer.byteLength(outText, 'utf8')} bytes)`);
+fs.writeFileSync(OUT_GZ, gzBuf);
+console.log(
+  `[export-web-stages] wrote ${slim.stages.length} stages -> ${path.relative(ROOT, OUT)} (${Buffer.byteLength(outText, 'utf8')} B raw, ${gzBuf.byteLength} B gz)`,
+);

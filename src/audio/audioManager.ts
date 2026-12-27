@@ -186,6 +186,9 @@ function jitterRate(pct = 0.06): number {
 }
 
 function detectPreferredExt(): 'ogg' | 'mp3' {
+  // Steam Electron keeps Opus .ogg; web builds prune duplicate .ogg stems and use universal .mp3.
+  const isSteam = Boolean((globalThis as Record<string, unknown>).__SMW_STEAM_MODE__);
+  if (!isSteam) return 'mp3';
   if (typeof document === 'undefined') return 'ogg';
   try {
     const el = document.createElement('audio');

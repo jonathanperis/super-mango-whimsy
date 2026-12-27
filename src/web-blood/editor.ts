@@ -22,11 +22,4 @@ root.innerHTML = `
   </div>
 `;
 
-// Register offline SW at parent scope cleanly (skip during ?shot= QA captures)
-if ('serviceWorker' in navigator && !location.search.includes('shot=')) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
-  });
-}
-
-void bootBloodWeb({ startInStudio: true, basePath: '../' });
+void bootBloodWeb({ startInStudio: true, basePath: '../../' });

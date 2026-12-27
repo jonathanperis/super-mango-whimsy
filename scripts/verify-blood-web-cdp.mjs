@@ -57,6 +57,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.gz': 'application/gzip',
   '.glb': 'model/gltf-binary',
   '.webp': 'image/webp',
   '.png': 'image/png',
@@ -215,7 +216,8 @@ async function hashCanvasSample(cdp) {
 }
 
 async function main() {
-  const baseUrl = LIVE_URL || `http://127.0.0.1:${PORT}/`;
+  const baseUrl = LIVE_URL || `http://127.0.0.1:${PORT}/blood/`;
+  const assetRootUrl = /\/blood\/$/.test(baseUrl) ? new URL('../', baseUrl).toString() : baseUrl;
   const server = DIST_DIR ? await startStaticServer(DIST_DIR, PORT) : null;
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-blood-cdp-'));
   const chromeArgs = [
@@ -260,9 +262,9 @@ async function main() {
     });
     cdp.on('Runtime.exceptionThrown', (p) => pageErrors.push(p.exceptionDetails?.text || 'exception'));
     cdp.on('Network.requestWillBeSent', (p) => {
-      if (trackingW1 && p.request?.url?.startsWith(baseUrl)) {
+      if (trackingW1 && p.request?.url?.startsWith(assetRootUrl)) {
         reqMeta.set(p.requestId, p.request.url);
-        w1Assets.add(p.request.url.slice(baseUrl.length));
+        w1Assets.add(p.request.url.slice(assetRootUrl.length));
       }
     });
     cdp.on('Network.responseReceived', (p) => {
@@ -361,7 +363,8 @@ async function main() {
 
     // Check /editor/ route (preserve explicit ?backend= for A/B testing)
     const editorQuery = BACKEND && BACKEND !== 'auto' ? `?backend=${encodeURIComponent(BACKEND)}` : '';
-    await cdp.send('Page.navigate', { url: `${baseUrl}editor/${editorQuery}` });
+    const editorUrl = new URL(`editor/${editorQuery}`, baseUrl).toString();
+    await cdp.send('Page.navigate', { url: editorUrl });
     let editorQa = null;
     const tEd = Date.now();
     while (Date.now() - tEd < readyTimeoutMs) {
@@ -377,8 +380,9 @@ async function main() {
       await capturePng(cdp, path.join(SHOT_DIR, 'editor_studio.png'));
     }
 
-    const aboutRes = await fetch(`${baseUrl}about/`);
-    const nfRes = await fetch(`${baseUrl}nonexistent-404-check`);
+    const aboutUrl = /\/blood\/$/.test(baseUrl) ? new URL('../about/', baseUrl).toString() : new URL('about/', baseUrl).toString();
+    const aboutRes = await fetch(aboutUrl);
+    const nfRes = await fetch(new URL('nonexistent-404-check', baseUrl).toString());
     const report = {
       ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0 && leakedNonW1Assets.length === 0 && qa.errors.length === 0 && inputMotionOk && aboutRes.status === 200 && nfRes.status === 404,
       url: baseUrl,

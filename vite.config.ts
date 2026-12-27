@@ -249,7 +249,7 @@ function editorTrailingSlashPlugin(): Plugin {
       const qIdx = url.indexOf('?');
       const pathname = qIdx >= 0 ? url.slice(0, qIdx) : url;
       const search = qIdx >= 0 ? url.slice(qIdx) : '';
-      if (pathname === '/editor' || pathname === '/about') {
+      if (pathname === '/editor' || pathname === '/about' || pathname === '/blood' || pathname === '/blood/editor') {
         res.statusCode = 302;
         res.setHeader('Location', `${pathname}/${search}`);
         res.end();
@@ -351,27 +351,12 @@ function notFoundPreviewFallbackPlugin(): Plugin {
   };
 }
 
-function entrySwitchPlugin(): Plugin {
-  return {
-    name: 'super-mango-blood-web-entry',
-    apply: 'build',
-    transformIndexHtml: {
-      order: 'pre',
-      handler(html) {
-        return html
-          .replace(/src="\/src\/main\.ts"/, 'src="/src/web-blood/main.ts"')
-          .replace(/src="\/src\/editor\/main\.ts"/, 'src="/src/web-blood/editor.ts"');
-      },
-    },
-  };
-}
-
 function webPrunePlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist';
   const MAX_WEB_BYTES = 12_000_000;
   return {
-    name: 'super-mango-blood-web-prune',
+    name: 'super-mango-web-prune',
     apply: 'build',
     configResolved(config) {
       rootDir = config.root;
@@ -396,15 +381,18 @@ function webPrunePlugin(): Plugin {
       const outRoot = path.resolve(rootDir, outDir);
       if (!fs.existsSync(outRoot)) return;
 
-      // Remove unused Three.js Draco decoder and duplicate .ogg stems (web Blood build uses meshopt GLBs + .mp3).
+      // Remove Draco decoder (48 meshopt GLBs decode via MeshoptDecoder on Three.js and natively on Blood),
+      // duplicate Opus .ogg stems (web uses universal .mp3), and raw campaign_stages.json (Blood fetches .json.gz).
       const dracoDir = path.join(outRoot, 'draco');
       if (fs.existsSync(dracoDir)) fs.rmSync(dracoDir, { recursive: true, force: true });
+      const rawStages = path.join(outRoot, 'data/campaign_stages.json');
+      if (fs.existsSync(rawStages)) fs.unlinkSync(rawStages);
       const swPath = path.join(outRoot, 'sw.js');
       if (fs.existsSync(swPath)) {
         const swSrc = fs.readFileSync(swPath, 'utf8');
         const nextSw = swSrc
-          .replace("'./draco/draco_decoder.wasm'", "'./wasm/mango_web.wasm'")
-          .replace("'./draco/draco_wasm_wrapper.js'", "'./data/campaign_stages.json'");
+          .replace("  './draco/draco_decoder.wasm',\n", '')
+          .replace("  './draco/draco_wasm_wrapper.js',\n", '');
         if (nextSw !== swSrc) fs.writeFileSync(swPath, nextSw, 'utf8');
       }
       const audioDir = path.join(outRoot, 'audio');
@@ -412,16 +400,6 @@ function webPrunePlugin(): Plugin {
         for (const entry of fs.readdirSync(audioDir)) {
           if (entry.toLowerCase().endsWith('.ogg')) {
             fs.unlinkSync(path.join(audioDir, entry));
-          }
-        }
-      }
-
-      // Guard against accidental Three.js leakage into the web dist bundle.
-      const assetsDir = path.join(outRoot, 'assets');
-      if (fs.existsSync(assetsDir)) {
-        for (const entry of fs.readdirSync(assetsDir)) {
-          if (entry.startsWith('vendor-three')) {
-            throw new Error(`[web-build] unexpected Three.js chunk in ${outDir}/assets/: ${entry}`);
           }
         }
       }
@@ -517,6 +495,7 @@ function steamPrunePlugin(): Plugin {
         'ui/icon_192.png',
         'ui/icon_512.png',
         'about',
+        'blood',
         'wasm',
         'data',
       ];
@@ -569,7 +548,13 @@ export default defineConfig(async ({ mode }) => {
   const inputs: Record<string, string> = {
     main: resolve(__dirname, 'index.html'),
     editor: resolve(__dirname, 'editor/index.html'),
-    ...(isSteamMode ? {} : { about: resolve(__dirname, 'about/index.html') }),
+    ...(isSteamMode
+      ? {}
+      : {
+          about: resolve(__dirname, 'about/index.html'),
+          blood: resolve(__dirname, 'blood/index.html'),
+          bloodEditor: resolve(__dirname, 'blood/editor/index.html'),
+        }),
   };
   return {
     appType: 'mpa' as const,
@@ -579,7 +564,7 @@ export default defineConfig(async ({ mode }) => {
       notFoundPreviewFallbackPlugin(),
       ...(isSteamMode
         ? [steamPrunePlugin()]
-        : [entrySwitchPlugin(), webPrunePlugin(), googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
+        : [webPrunePlugin(), googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
     ],
   assetsInclude: ['**/*.glb', '**/*.wasm'],
   server: {

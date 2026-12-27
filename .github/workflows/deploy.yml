@@ -85,30 +85,34 @@ jobs:
           PUBLIC_GA_ID: ${{ secrets.PUBLIC_GA_ID }}
         run: bun run build
 
-      - name: Verify web bundle budgets & zero Three.js leakage
+      - name: Verify web bundle budgets & Blood preview hygiene
         run: |
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
+            const zlib = require("node:zlib");
             const dist = path.resolve("dist");
-            const wasmPath = path.join(dist, "wasm/mango_web.wasm");
-            if (!fs.existsSync(wasmPath)) throw new Error("missing dist/wasm/mango_web.wasm");
-            const wb = fs.readFileSync(wasmPath);
-            const imports = WebAssembly.Module.imports(new WebAssembly.Module(wb));
+            for (const reqHtml of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html"]) {
+              if (!fs.existsSync(path.join(dist, reqHtml))) throw new Error("missing dist/" + reqHtml);
+            }
+            const wasmGzPath = path.join(dist, "wasm/mango_web.wasm.gz");
+            if (!fs.existsSync(wasmGzPath)) throw new Error("missing dist/wasm/mango_web.wasm.gz");
+            const rawWasm = zlib.gunzipSync(fs.readFileSync(wasmGzPath));
+            const imports = WebAssembly.Module.imports(new WebAssembly.Module(rawWasm));
             if (imports.length !== 0) throw new Error("expected 0 wasm imports, got " + imports.length);
-            if (wb.byteLength > 4_000_000) throw new Error("wasm exceeds 4 MB: " + wb.byteLength);
+            if (rawWasm.byteLength > 4_000_000) throw new Error("wasm exceeds 4 MB: " + rawWasm.byteLength);
+            if (fs.existsSync(path.join(dist, "wasm/mango_web.wasm"))) throw new Error("unexpected uncompressed mango_web.wasm");
+            if (fs.existsSync(path.join(dist, "data/campaign_stages.json"))) throw new Error("unexpected raw campaign_stages.json");
+            if (!fs.existsSync(path.join(dist, "data/campaign_stages.json.gz"))) throw new Error("missing campaign_stages.json.gz");
             if (fs.existsSync(path.join(dist, "draco"))) throw new Error("unexpected dist/draco/");
             for (const f of fs.readdirSync(path.join(dist, "audio"))) {
               if (f.endsWith(".ogg")) throw new Error("unexpected .ogg in dist/audio: " + f);
-            }
-            for (const f of fs.readdirSync(path.join(dist, "assets"))) {
-              if (f.startsWith("vendor-three")) throw new Error("unexpected Three.js chunk: " + f);
             }
             let total = 0;
             const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); const s = fs.statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } };
             walk(dist);
             if (total > 12_000_000) throw new Error("dist exceeds 12 MB: " + total);
-            console.log(`web budgets OK: dist=${total} B, wasm=${wb.byteLength} B, imports=0`);
+            console.log(`web budgets OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0`);
           '
 
       - name: Upload Pages artifact

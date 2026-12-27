@@ -1,3 +1,3 @@
 import { bootBloodWeb } from './shell';
 
-void bootBloodWeb({ startInStudio: false, basePath: './' });
+void bootBloodWeb({ startInStudio: false, basePath: '../' });
