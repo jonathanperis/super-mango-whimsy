@@ -22,6 +22,7 @@ pub enum CapStyle {
     CastleCapstone,
     SnowCap,
     WhimsyCap,
+    CloudMarble,
 }
 
 @derive(Copy, Eq)
@@ -86,6 +87,7 @@ priv fn scale_rgba(c: fletch.Rgba, mul: f32) -> fletch.Rgba {
 priv fn cap_style_for_biome(biome_id: str) -> CapStyle {
     if biome_id == "canopy_glade" { .LeafScallop }
     else if biome_id == "magma_basalt" { .BasaltSlab }
+    else if biome_id == "cloudspire_skyway" { .CloudMarble }
     else if biome_id == "obsidian_keep" { .CastleCapstone }
     else if biome_id == "frostbite_glacier" { .SnowCap }
     else if biome_id == "starlight_whimsy" { .WhimsyCap }
@@ -301,6 +303,17 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
             else if j == 7u64 { rgb_f(0.88f32, 0.66f32, 0.22f32) }
             else { rgb_f(0.44f32, 0.32f32, 0.68f32) }
         },
+        .CloudMarble => {
+            if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
+            else if j == 1u64 { rgb_f(0.99f32, 0.99f32, 1.00f32) }
+            else if j == 2u64 { rgb_f(0.97f32, 0.98f32, 1.00f32) }
+            else if j == 3u64 { rgb_f(0.94f32, 0.96f32, 0.99f32) }
+            else if j == 4u64 { rgb_f(0.90f32, 0.93f32, 0.97f32) }
+            else if j == 5u64 { rgb_f(0.86f32, 0.90f32, 0.96f32) }
+            else if j == 6u64 { rgb_f(0.95f32, 0.89f32, 0.72f32) }
+            else if j == 7u64 { rgb_f(0.86f32, 0.82f32, 0.74f32) }
+            else { rgb_f(0.76f32, 0.82f32, 0.90f32) }
+        },
         .SnowCap => {
             if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
             else if j == 1u64 { rgb_f(0.98f32, 0.99f32, 1.00f32) }
@@ -369,7 +382,7 @@ priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
             let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.03f32, 0.105f32, 0.115f32, 0.072f32, -0.025f32, -0.115f32]
             arr[j]
         },
-        .SnowCap | .WhimsyCap => {
+        .SnowCap | .WhimsyCap | .CloudMarble => {
             let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.062f32, 0.072f32, 0.048f32, 0.004f32, -0.075f32]
             arr[j]
         },
@@ -399,7 +412,7 @@ pub fn build_sculpted_cap_styled(
     let is_castle = style == .CastleCapstone
     let is_basalt = style == .BasaltSlab
     let is_leaf = style == .LeafScallop
-    let apply_tint = style != .SnowCap && style != .WhimsyCap
+    let apply_tint = style != .SnowCap && style != .WhimsyCap && style != .CloudMarble
 
     let verts: Vec<fletch.Vertex3D> = Vec.with_capacity(cols * profile_n)
     let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (profile_n - 1u64) * 6u64)
@@ -873,7 +886,6 @@ pub fn build_stage_terrain_gpu(
     let style = cap_style_for_biome(biome_id)
     let is_meadow = biome_id == "sunpetal_meadow"
     let is_interior = biome_id == "obsidian_keep"
-    let is_skyway = biome_id == "cloudspire_skyway"
     let is_lush = is_meadow || biome_id == "canopy_glade"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
@@ -990,11 +1002,11 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 2. Snow-capped Alpine Peaks (omitted inside Obsidian Keep & Cloudspire Skyway)
+    // 2. Snow-capped Alpine Peaks (Sunpetal Meadow & Frostbite Glacier only)
     let cur_x: f32 = -4.2f32
     let idx_a: i32 = 0i32
     let max_x = world_w3d + 6.0f32
-    if !is_interior && !is_skyway {
+    if is_meadow || biome_id == "frostbite_glacier" {
         while cur_x <= max_x {
             let z_a = -16.4f32 - hash_unit(401i32, idx_a, 3i32) * 4.4f32
             let sy_a = 5.8f32 + hash_unit(401i32, idx_a, 7i32) * 3.4f32
@@ -1014,10 +1026,10 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 3. Multi-plane hills (lush biomes) or sculpted crags/spires (omitted in Obsidian Keep & Cloudspire Skyway!)
+    // 3. Multi-plane hills + hill trees (Sunpetal Meadow only)
     let x_h: f32 = -2.0f32
     let idx_h: i32 = 0i32
-    if !is_interior && !is_skyway {
+    if is_meadow {
         while x_h <= world_w3d + 4.0f32 {
             let band = idx_h % 3i32
             let hz = if band == 0i32 { -6.8f32 - hash_unit(641i32, idx_h, 5i32) * 1.8f32 }
@@ -1029,39 +1041,36 @@ pub fn build_stage_terrain_gpu(
             let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
             let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
             let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
-            if is_lush {
-                add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
-                let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
-                for ci in 0..2i32 {
-                    let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
-                    let tx = x_h + flank_sign * hs_x * offset_frac
-                    let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
-                    let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
-                    let ts = 0.84f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
-                    let f_tint = if is_meadow { fletch.WHITE } else { palette.hill_tint }
-                    add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), f_tint)
-                }
-            } else {
-                add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(x_h, hy - 2.35f32, hz - 1.2f32, yaw_h * 3.0f32, hs_x * 1.12f32, hs_y * 2.15f32, hs_x * 0.95f32), palette.hill_tint)
+            add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
+            let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+            for ci in 0..2i32 {
+                let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
+                let tx = x_h + flank_sign * hs_x * offset_frac
+                let slope_y = hy + 1.12f32 * hs_y * std.f32.max(0.45f32, 1.0f32 - offset_frac * offset_frac * 0.85f32) - 0.14f32
+                let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
+                let ts = 0.84f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
+                add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), fletch.WHITE)
             }
             x_h = x_h + 3.9f32 + hash_unit(641i32, idx_h, 43i32) * 2.0f32
             idx_h = idx_h + 1i32
         }
     }
 
-    // 4. Mossy Limestone Viaduct Arches behind each waterfall gap (lush worlds only)
+    // 4. Distant misty limestone viaduct arches (Sunpetal Meadow only) & waterfall rocks (lush worlds)
     for ai in 0..gap_centers_x.len() {
         let ax = gap_centers_x[ai] + (if ai % 2u64 == 0u64 { 0.35f32 } else { -0.35f32 })
-        let az = -4.9f32 - (ai % 2u64).to_f32() * 1.45f32
-        let asc = 1.55f32 + (ai % 2u64).to_f32() * 0.25f32
+        let az = -6.8f32 - (ai % 2u64).to_f32() * 1.4f32
+        let asc = 1.35f32
+        if is_meadow {
+            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.45f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(218u8, 224u8, 232u8))
+        }
         if is_lush {
-            add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.18f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.WHITE)
             add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
         }
     }
 
-    // 5. Clustered Cumulus Clouds (omitted inside Obsidian Keep cathedral interior)
-    if !is_interior {
+    // 5. Clustered Cumulus Clouds (omitted inside Obsidian Keep & Magma Basalt)
+    if !is_interior && biome_id != "magma_basalt" {
         let x_c: f32 = -2.5f32
         let idx_c: i32 = 0i32
         while x_c <= world_w3d + 3.5f32 {
@@ -1079,8 +1088,8 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 6. Foreground flora, fences, and spawn signpost (orphan sky-dangling vines removed!)
-    if is_lush {
+    // 6. Foreground flora, fences, and spawn signpost (Sunpetal Meadow only)
+    if is_meadow {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
         add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)

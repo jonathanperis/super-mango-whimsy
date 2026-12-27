@@ -1204,10 +1204,12 @@ priv fn draw_stage_entities(
                 post_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y, FLOOR_Z_CENTER + 0.34f32)), fletch.WHITE))
                 post_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y, FLOOR_Z_CENTER - 0.34f32)), fletch.WHITE))
                 post_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y, FLOOR_Z_CENTER - 0.34f32)), fletch.WHITE))
-                let wx_wheel = mango_core.wx((br.x_px + 42.0f32).to_f64()).to_f32()
-                let wy_wheel = mango_core.wy((br.y_px + 58.0f32).to_f64()).to_f32()
-                let wrot = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 1.15f32)
-                wheel_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.66f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -1.16f32)), fletch.WHITE))
+                if r.stage.biome == .SunpetalMeadow {
+                    let wx_wheel = mango_core.wx((br.x_px + 42.0f32).to_f64()).to_f32()
+                    let wy_wheel = mango_core.wy((br.y_px + 58.0f32).to_f64()).to_f32()
+                    let wrot = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 1.15f32)
+                    wheel_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.66f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -1.16f32)), fletch.WHITE))
+                }
             }
         }
         if insts.len() > 0u64 {
@@ -1458,20 +1460,20 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
         }
     }
-    // Fire flames use sculpted orange-gold procedural mesh (avoiding cyan emissive flame.glb); blue flames keep flame.glb
+    // Fire flames use sculpted orange-gold procedural mesh seated cleanly inside brazier cauldrons
     if r.stage.fire_flames.len() > 0u64 && !r.kit.fire_flame_gpu.is_none() {
         let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         fletch.set_material_3d(fletch.Material3D {
             albedo: fletch.WHITE,
             metallic: 0.0f32, roughness: 0.30f32, specular: 0.0f32,
-            emissive: fletch.Rgba.rgb(255u8, 168u8, 48u8),
-            emissive_strength: 0.95f32,
+            emissive: rgba_srgb_to_linear_rgba(fletch.Rgba.rgb(255u8, 86u8, 12u8)),
+            emissive_strength: 1.15f32,
         })
         reset_procedural_material_state()
         for i in 0..r.stage.fire_flames.len() {
             let x = mango_core.wx(r.stage.fire_flames[i].to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let fy = floor_top_y - 0.14f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 0.28f32
+                let fy = floor_top_y + 0.04f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 0.22f32
                 let flicker = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 11.0f32 + i.to_f32() * 1.7f32)
                 fletch.draw_mesh_gpu(r.kit.fire_flame_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.68f32, 0.72f32 * flicker, 0.68f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch.TextureId.NONE, fletch.WHITE)
             }
@@ -1594,7 +1596,7 @@ priv fn draw_stage_entities(
                     let bz = -1.2f32 - (bi % 2i32).to_f32() * 1.4f32
                     let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.55f32 + std.f32.sin(time_sec * 1.5f32 + bi.to_f32()) * 0.5f32)
                     let tint = if bi % 3i32 == 0i32 { fletch.Rgba.rgb(255u8, 224u8, 128u8) } else if bi % 3i32 == 1i32 { fletch.Rgba.rgb(164u8, 232u8, 255u8) } else { fletch.Rgba.rgb(255u8, 186u8, 224u8) }
-                    bf_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.18f32), q, math.Vec3.new(bx, by, bz)), tint))
+                    bf_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.65f32), q, math.Vec3.new(bx, by, bz)), tint))
                 }
             }
             if bf_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bfid], bf_insts) }
@@ -1662,15 +1664,17 @@ priv fn draw_opaque_scene_contents(
         fletch.TextureId.NONE
     } else if !raw_turf_tex.is_none() { raw_turf_tex } else { bank.find_texture("grass_turf_albedo") }
     let raw_turf_nrm = bank.find_texture(r.palette.turf_norm_key)
-    let grass_nrm = if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
+    let grass_nrm = if r.stage.biome == .FrostbiteGlacier || r.stage.biome == .CloudspireSkyway {
+        fletch.TextureId.NONE
+    } else if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
     let is_meadow = r.stage.biome == .SunpetalMeadow
     let cap_emissive = if is_meadow { fletch.Rgba.rgb(104u8, 178u8, 42u8) } else { r.palette.turf_tint }
     let cap_em_str = if is_meadow { 0.10f32 } else { 0.06f32 }
     fletch.set_material_3d(fletch.Material3D {
         albedo: if is_meadow { fletch.Rgba.rgb(255u8, 255u8, 234u8) } else { r.palette.turf_tint },
         metallic: 0.0f32,
-        roughness: if r.stage.biome == .FrostbiteGlacier { 0.34f32 } else { 0.80f32 },
-        specular: if r.stage.biome == .FrostbiteGlacier { 0.42f32 } else { 0.14f32 },
+        roughness: if r.stage.biome == .FrostbiteGlacier { 0.62f32 } else { 0.80f32 },
+        specular: if r.stage.biome == .FrostbiteGlacier { 0.20f32 } else { 0.14f32 },
         emissive: cap_emissive,
         emissive_strength: cap_em_str,
     })
@@ -1721,29 +1725,56 @@ priv fn draw_opaque_scene_contents(
         reset_procedural_material_state()
         fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
     }
-    if !r.kit.emissive_gpu.is_none() {
-        let em_tint = match r.stage.biome {
-            .ObsidianKeep => fletch.Rgba.rgb(255u8, 196u8, 96u8),
-            .MagmaBasalt => fletch.Rgba.rgb(255u8, 168u8, 56u8),
-            .StarlightWhimsy => fletch.Rgba.rgb(255u8, 238u8, 148u8),
-            .FrostbiteGlacier => fletch.Rgba.rgb(168u8, 242u8, 255u8),
-            _ => fletch.Rgba.rgb(255u8, 255u8, 255u8),
+    if !r.kit.emissive_warm_gpu.is_none() {
+        let ew_tint = match r.stage.biome {
+            .MagmaBasalt => fletch.Rgba.rgb(255u8, 108u8, 18u8),
+            .ObsidianKeep => fletch.Rgba.rgb(255u8, 118u8, 24u8),
+            .StarlightWhimsy => fletch.Rgba.rgb(255u8, 214u8, 72u8),
+            .SunpetalMeadow => fletch.Rgba.rgb(255u8, 198u8, 48u8),
+            .CloudspireSkyway => fletch.Rgba.rgb(255u8, 148u8, 62u8),
+            _ => fletch.Rgba.rgb(255u8, 200u8, 80u8),
         }
-        let em_str = match r.stage.biome {
-            .MagmaBasalt | .ObsidianKeep | .StarlightWhimsy => 1.85f32,
-            .FrostbiteGlacier => 1.15f32,
-            _ => 1.35f32,
+        let ew_str = match r.stage.biome {
+            .MagmaBasalt | .ObsidianKeep => 1.35f32,
+            .StarlightWhimsy => 1.25f32,
+            .CloudspireSkyway => 1.10f32,
+            .SunpetalMeadow => 0.95f32,
+            _ => 0.90f32,
         }
         fletch.set_material_3d(fletch.Material3D {
             albedo: fletch.WHITE,
             metallic: 0.0f32,
             roughness: 0.30f32,
             specular: 0.0f32,
-            emissive: rgba_srgb_to_linear_rgba(em_tint),
-            emissive_strength: em_str,
+            emissive: rgba_srgb_to_linear_rgba(ew_tint),
+            emissive_strength: ew_str,
         })
         reset_procedural_material_state()
-        fletch.draw_mesh_gpu(r.kit.emissive_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+        fletch.draw_mesh_gpu(r.kit.emissive_warm_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
+    }
+    if !r.kit.emissive_cool_gpu.is_none() {
+        let ec_tint = match r.stage.biome {
+            .MagmaBasalt => fletch.Rgba.rgb(176u8, 68u8, 255u8),
+            .FrostbiteGlacier => fletch.Rgba.rgb(68u8, 218u8, 255u8),
+            .ObsidianKeep => fletch.Rgba.rgb(118u8, 164u8, 255u8),
+            .SunpetalMeadow | .CanopyGlade => fletch.Rgba.rgb(240u8, 252u8, 255u8),
+            _ => fletch.Rgba.rgb(220u8, 240u8, 255u8),
+        }
+        let ec_str = match r.stage.biome {
+            .MagmaBasalt | .FrostbiteGlacier | .ObsidianKeep => 1.15f32,
+            .SunpetalMeadow | .CanopyGlade => 0.65f32,
+            _ => 0.80f32,
+        }
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE,
+            metallic: 0.0f32,
+            roughness: 0.30f32,
+            specular: 0.0f32,
+            emissive: rgba_srgb_to_linear_rgba(ec_tint),
+            emissive_strength: ec_str,
+        })
+        reset_procedural_material_state()
+        fletch.draw_mesh_gpu(r.kit.emissive_cool_gpu, math.Mat4.IDENTITY, fletch.TextureId.NONE, fletch.WHITE)
     }
     if !r.kit.ambient_motes_gpu.is_none() {
         let m_tint = match r.stage.biome {
