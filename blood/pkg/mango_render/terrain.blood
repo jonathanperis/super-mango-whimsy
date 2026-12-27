@@ -936,8 +936,9 @@ priv fn append_flora_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, sx: f3
     let ur = if flip_x { u_min } else { u_max }
     let tz = -0.20f32 * sy
     let n = math.Vec3.new(0.0f32, 0.20f32, 0.98f32)
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y - 0.02f32, cz), n, math.Vec2.new(ul, v_bot), tint))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y - 0.02f32, cz), n, math.Vec2.new(ur, v_bot), tint))
+    let bot_tint = scale_rgba(tint, 0.84f32)
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y - 0.02f32, cz), n, math.Vec2.new(ul, v_bot), bot_tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y - 0.02f32, cz), n, math.Vec2.new(ur, v_bot), bot_tint))
     m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ur, v_top), tint))
     m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ul, v_top), tint))
     m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
@@ -1082,7 +1083,7 @@ pub fn build_stage_terrain_gpu_ex(
                     let near_spawn = std.f32.abs(fx_s - spawn_x3_f) < 0.50f32
                     let near_avoid = for ai_av in 0..avoid_xs_px.len() {
                         let ax_av = mango_core.wx(avoid_xs_px[ai_av].to_f64()).to_f32()
-                        if std.f32.abs(fx_s - ax_av) < 0.62f32 { break true }
+                        if std.f32.abs(fx_s - ax_av) < 0.78f32 { break true }
                     } else { false }
                     let near_plat = for ppi in 0..platforms.len() {
                         let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - 0.25f32
@@ -1113,8 +1114,9 @@ pub fn build_stage_terrain_gpu_ex(
         let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)
-        let gap_top_y = if biome_id == "magma_basalt" { WATER_SURFACE_Y - 0.18f32 } else { WATER_SURFACE_Y }
-        append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, gap_top_y, fluid_top, fluid_deep))
+        if biome_id != "magma_basalt" {
+            append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, WATER_SURFACE_Y, fluid_top, fluid_deep))
+        }
         if is_lush {
             append_plunge_foam_card(mut plunge_foam_acc, gcx, -0.58f32, 1.06f32, gw3 * 1.42f32, 0.78f32, gi % 2u64 == 1u64)
             append_plunge_foam_card(mut plunge_foam_acc, gcx, WATER_SURFACE_Y - 0.12f32, 0.92f32, gw3 * 1.24f32, 0.52f32, gi % 2u64 == 0u64)

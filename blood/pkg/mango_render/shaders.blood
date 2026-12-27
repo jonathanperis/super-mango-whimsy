@@ -247,7 +247,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.cliff_tex_key = "canopy_bark_albedo"
             p.cliff_norm_key = "canopy_bark_normal"
             p.cliff_height_key = "canopy_bark_height"
-            p.kit_tex_key = "canopy_bark_albedo"
+            p.kit_tex_key = ""
         }
         .MagmaBasalt => {
             p.biome_id = "magma_basalt"
@@ -818,10 +818,7 @@ pub const SMW_FOLIAGE_WIND_WGSL: str = "struct Params {
 };
 
 fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
-  let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
-  let card_tip = clamp(fract(uv.y * 2.0), 0.0, 1.0);
-  let glb_w = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
-  let weight = mix(glb_w, card_tip * card_tip * 0.65, is_card);
+  let weight = clamp(pos.y * 0.45 + uv.y * 0.35, 0.0, 1.0);
   let wp = world_pos(pos);
   let iuv = clamp((wp.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
   let interact = sample_aux(0, iuv);
@@ -837,19 +834,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let tex = sample_albedo(uv);
-  if (tex.w < 0.35) { discard; }
-  let is_card = clamp(1.0 - params.base_color.w, 0.0, 1.0);
-  let card_tip = clamp(fract(uv.y * 2.0), 0.0, 1.0);
-  let tip_t = mix(clamp(uv.y * 0.8 + 0.2, 0.0, 1.0), clamp(card_tip * 0.8 + 0.2, 0.0, 1.0), is_card);
-  let tint = mix(params.base_color.xyz, params.tip_color.xyz, tip_t);
-  let glb_alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
-  let card_alb = color.xyz * mix(vec3f(0.84, 0.88, 0.80), vec3f(1.06, 1.05, 1.02), tip_t) * tex.xyz;
-  let alb = mix(glb_alb, card_alb, is_card);
+  let tint = mix(params.base_color.xyz, params.tip_color.xyz, clamp(uv.y * 0.8 + 0.2, 0.0, 1.0));
+  let alb = mix(tint, color.xyz, 0.55) * mix(vec3f(1.0), tex.xyz, 0.85);
   let sh = sample_shadow(wpos);
   let wrap = clamp((dot(n, l) + 0.52) / 1.52, 0.0, 1.0);
   let back = pow(max(dot(v, -l), 0.0), 2.0) * params.sss_boost;
   let lit = alb * (u3d.light_color.w + u3d.light_color.xyz * (wrap * (0.45 + 0.55 * sh) + back));
-  return vec4f(apply_fog(lit, wpos), tex.w * color.w);
+  return vec4f(apply_fog(lit, wpos), 1.0);
 }
 "
 
@@ -890,7 +881,6 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let pile_sdf = tuft_h - shell_t * 0.76;
   let alpha = smoothstep(-0.15, 0.17, pile_sdf) * mix(0.82, 0.52, shell_t) * rim_fade;
-  if (alpha < 0.025) { discard; }
 
   let depth_lift = mix(vec3f(0.76, 0.84, 0.74), vec3f(1.16, 1.18, 0.92), smoothstep(0.20, 1.0, shell_t));
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
