@@ -517,7 +517,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const defs = BIOME_TEXTURES[bi] ?? [];
       const p = Promise.all([
         Promise.all(defs.map(uploadTexture)).then((rs) => rs.every(Boolean)),
-        bi > 0 ? ensureExtraModels() : Promise.resolve(true),
+        bi > 0
+          ? ensureExtraModels()
+          : Promise.all(WORLD1_MODELS.map(uploadModel)).then((rs) => rs.every(Boolean)),
       ])
         .then(([texOk, modOk]) => {
           if (texOk && modOk) {
@@ -820,8 +822,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           renderer.renderPrepared(e, scratch);
 
-          // Lazy-load biome textures & extra models whenever the active biome changes in-game.
-          if (biome !== qa.biome && !loadedBiomes.has(biome)) {
+          // Lazy-load biome textures & models (and retry after backoff if a previous attempt failed).
+          if (!loadedBiomes.has(biome)) {
             void ensureBiomeTextures(biome);
           }
           qa.biome = biome;
