@@ -337,6 +337,7 @@ pub struct MangoFletchWorld {
     pub flip_timer: f32 = 0.0f32
     pub flip_dur: f32 = 0.32f32
     pub on_climbable: bool = false
+    pub in_water_prev: bool = false
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -1617,6 +1618,8 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         w.teeter_dir = 0i8
         w.water_skim_timer = 0.0f32
         w.can_water_skim = false
+        w.in_water_prev = false
+        w.air_down_tap_timer = 0.0f32
         w.roll_coyote_timer = 0.0f32
         w.stomp_combo = 0u32
         w.flip_timer = 0.0f32
@@ -1636,6 +1639,10 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         w.goal_reached = false
         w.hurt_anim_timer = 0.34f32
         w.ground_pound_state = 0u8
+        w.air_down_tap_timer = 0.0f32
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.in_water_prev = false
         w.is_rolling = false
         w.is_crouching = false
         w.is_fast_falling = false
@@ -1914,7 +1921,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 w.air_down_tap_timer = 0.24f32
             }
         }
-        if inp.duck_held && sprint_pressed {
+        if (inp.duck_held && sprint_pressed) || (duck_pressed && inp.sprint) {
             trig_gp = true
         }
     }
@@ -1939,7 +1946,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     // Roll (Down+Sprint on ground) & Crouch (Down on ground)
     if was_grounded && w.ground_pound_state == 0u8 {
-        if inp.duck_held && sprint_pressed && w.roll_cooldown <= 0.0f32 && !w.is_rolling {
+        if ((inp.duck_held && sprint_pressed) || (duck_pressed && inp.sprint)) && w.roll_cooldown <= 0.0f32 && !w.is_rolling {
             w.is_rolling = true
             w.is_crouching = false
             w.roll_dir = if inp.wish_x > 0.1f32 { 1i8 } else if inp.wish_x < -0.1f32 { -1i8 } else { w.facing_dir }
@@ -2055,7 +2062,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
     let jump_consumed_special = false
-    if inp.jump_pressed && w.water_skim_timer > 0.0f32 && w.ground_pound_state == 0u8 {
+    if inp.jump_pressed && !was_grounded && w.in_water_prev && w.water_skim_timer > 0.0f32 && w.ground_pound_state == 0u8 {
         w.char_state.vel.y = 7.65f32
         w.char_state.grounded = false
         w.water_skim_timer = 0.0f32
@@ -2140,6 +2147,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pre_vel_y = w.char_state.vel.y
     let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
     w.on_climbable = cstep.on_climbable
+    w.in_water_prev = cstep.in_water
     if water_skimmed {
         // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
         w.char_state.vel.y = 7.65f32
@@ -2154,12 +2162,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.bounced_this_air = false
     }
 
-    // Water skim window when hitting water surface at speed
-    if cstep.in_water && !was_grounded && pre_step_vy < -2.0f32 && std.f32.abs(w.move_vx) > 3.2f32 && w.water_skim_timer <= 0.0f32 {
+    // Water skim window only remains active while airborne inside water contact
+    if !cstep.in_water || w.char_state.grounded {
+        w.can_water_skim = false
+        w.water_skim_timer = 0.0f32
+    } else if !was_grounded && pre_step_vy < -2.0f32 && std.f32.abs(w.move_vx) > 3.2f32 && w.water_skim_timer <= 0.0f32 {
         w.can_water_skim = true
         w.water_skim_timer = 0.18f32
-    } else if !cstep.in_water && w.water_skim_timer <= 0.0f32 {
-        w.can_water_skim = false
     }
 
     // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
@@ -2217,16 +2226,35 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if std.f32.abs(s.pos.x - gp_x) <= 1.65f32 && std.f32.abs(s.pos.y - gp_y) <= 0.95f32 {
                     s.active = false
                     w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
-                    let bud_bonus: u32 = if s.value >= 1.5f32 { 300u32 } else { 500u32 }
-                    w.bonus_score = w.bonus_score + bud_bonus
                     w.emitter.config.origin = s.pos
-                    let _ = w.emitter.emit_burst(10u32)
+                    let _ = w.emitter.emit_burst(12u32)
+                    if s.value > 0.5f32 && s.value < 1.5f32 {
+                        w.char_state.vel.y = 9.4f32
+                        w.char_state.grounded = false
+                        w.bounced_this_air = true
+                        w.jump_cut_applied = false
+                        bounced = true
+                        bloom_hop_triggered = true
+                        bud_bloom_reward = 2u8
+                        w.last_bud_reward = 2u8
+                    } else if s.value >= 1.5f32 {
+                        w.bonus_score = w.bonus_score + 300u32
+                        bud_bloom_reward = 3u8
+                        w.last_bud_reward = 3u8
+                    } else {
+                        w.bonus_score = w.bonus_score + 500u32
+                        bud_bloom_reward = 1u8
+                        w.last_bud_reward = 1u8
+                    }
                 }
             }
         }
         w.ground_pound_state = 0u8
         w.ground_pound_timer = 0.0f32
-        w.bounced_this_air = false
+        w.air_down_tap_timer = 0.0f32
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        if !bounced { w.bounced_this_air = false }
         w.jump_cut_applied = false
         w.is_fast_falling = false
         w.is_roll_jumping = false
