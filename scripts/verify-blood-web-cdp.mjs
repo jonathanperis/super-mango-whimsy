@@ -335,9 +335,9 @@ async function main() {
       if (SHOT_DIR) {
         await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 4.35, 64, 220); window.__SMW_BLOOD_WEB__.waitFrames(8);');
         await capturePng(cdp, path.join(SHOT_DIR, '1_1_spawn.png'));
-        await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 14.0, 620, 220); window.__SMW_BLOOD_WEB__.waitFrames(8);');
+        await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 12.2, 416, 220); window.__SMW_BLOOD_WEB__.waitFrames(8);');
         await capturePng(cdp, path.join(SHOT_DIR, '1_1_mid_valley.png'));
-        await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 26.8, 1280, 220); window.__SMW_BLOOD_WEB__.waitFrames(8);');
+        await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 36.6, 1648, 188); window.__SMW_BLOOD_WEB__.waitFrames(8);');
         await capturePng(cdp, path.join(SHOT_DIR, '1_1_goal.png'));
         for (let w = 2; w <= 7; w += 1) {
           await evalJs(cdp, `window.__SMW_BLOOD_WEB__.selectStage('w${w}_p1').then(() => window.__SMW_BLOOD_WEB__.waitFrames(18))`);

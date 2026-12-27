@@ -271,6 +271,7 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const chrome = new StudioChrome(root, store, actions);
+  chrome.set3dStatus('loading', 'Loading Blood Wasm32…');
   // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) inside /blood/editor/ -> ../../about/.
   const rewriteAboutLinks = () => {
     document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
@@ -307,14 +308,8 @@ export async function bootBloodStudio(): Promise<void> {
   gameCanvas.setAttribute('aria-label', 'Super Mango Whimsy Blood 3D Viewport');
   gameCanvas.tabIndex = 0;
   gameCanvas.style.cssText = 'display:block;width:100%;height:100%;outline:none;';
-  slots.viewport3dHost.appendChild(gameCanvas);
-
-  const badge = document.createElement('div');
-  badge.style.cssText =
-    'position:absolute;right:10px;bottom:10px;padding:3px 8px;border-radius:999px;background:rgba(13,19,31,0.78);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;font:600 11px/1.2 Fredoka,system-ui,sans-serif;pointer-events:none;z-index:6;';
-  badge.textContent = 'Blood Wasm32 · Loading…';
   slots.viewport3dHost.style.position = 'relative';
-  slots.viewport3dHost.appendChild(badge);
+  slots.viewport3dHost.appendChild(gameCanvas);
 
   const unsubStore = store.subscribe(() => {
     scheduleSyncToWasm(false);
@@ -356,7 +351,7 @@ export async function bootBloodStudio(): Promise<void> {
     canvas: gameCanvas,
     disableWasmUiOverlay: true,
     onError: (title, message) => {
-      badge.textContent = 'Blood Wasm32 · Error';
+      chrome.set3dStatus('error', title);
       gameCanvas.style.display = 'none';
       const existing = slots.viewport3dHost.querySelector('[data-blood-studio-error]');
       existing?.remove();
@@ -376,7 +371,7 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onReady: (ctrl) => {
       controller = ctrl;
-      badge.textContent = `Blood Wasm32 · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`;
+      chrome.set3dStatus('ready', `Blood Wasm32 · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`);
       scheduleSyncToWasm(true);
     },
   });

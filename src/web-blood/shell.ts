@@ -191,6 +191,7 @@ export interface BloodWebQaApi {
   selectStage: (stageId: string) => Promise<boolean>;
   setStudioMode: (inStudio: boolean) => void;
   setQaCamera: (active: boolean, camX: number, playerXPx: number, playerYPx: number) => void;
+  setLoopPaused?: (paused: boolean) => void;
   waitFrames: (count: number) => Promise<void>;
   getCanvasSize: () => { width: number; height: number };
 }
@@ -631,6 +632,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   let scratch: M15Scratch | null = null;
   let handle = 0n;
   let disposed = false;
+  let loopPaused = false;
   let rafId = 0;
 
   const extraBlks: WasmBlock[] = [];
@@ -910,9 +912,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     if (shotParam === 'mid_valley') {
-      e.mango_web_set_qa_camera(handle, 1, 14.0, 620.0, 220.0);
+      e.mango_web_set_qa_camera(handle, 1, 12.2, 416.0, 220.0);
     } else if (shotParam === 'goal') {
-      e.mango_web_set_qa_camera(handle, 1, 26.8, 1280.0, 220.0);
+      e.mango_web_set_qa_camera(handle, 1, 36.6, 1648.0, 188.0);
     } else if (shotParam === 'spawn') {
       e.mango_web_set_qa_camera(handle, 1, 4.35, 64.0, 220.0);
     }
@@ -1323,6 +1325,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
     qa.setQaCamera = (active: boolean, camX: number, playerXPx: number, playerYPx: number) => {
       e.mango_web_set_qa_camera(handle, active ? 1 : 0, camX, playerXPx, playerYPx);
+    };
+    qa.setLoopPaused = (paused: boolean) => {
+      loopPaused = Boolean(paused);
+      if (!loopPaused && !disposed && rafId === 0) {
+        rafId = requestAnimationFrame(stepFrame);
+      }
     };
     qa.waitFrames = (count: number) =>
       new Promise<void>((resolve) => {
@@ -1740,7 +1748,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           for (const fn of batch) fn();
         }
       } finally {
-        if (!disposed) rafId = requestAnimationFrame(stepFrame);
+        if (!disposed && !loopPaused) rafId = requestAnimationFrame(stepFrame);
+        else rafId = 0;
       }
     };
 
