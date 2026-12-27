@@ -36,10 +36,42 @@ priv fn update_rich_presence(stage_name: str, biome: mango_core.BiomeId, endless
     let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("stage_name", nb)
 }
 
-priv fn persist_cloud_progress(tracker: view mango_core.SteamProgressTracker, last_stage_id: str) needs { mango_steam.MangoSteamSys } {
-    let payload = "{\"_meta\":{\"v\":2},\"stages_cleared\":${tracker.stat_stages_cleared},\"coins\":${tracker.stat_coins_collected},\"wonder_coins\":${tracker.stat_wonder_coins_collected},\"last_stage\":\"${last_stage_id}\"}"
+priv fn read_cloud_storage_bytes() -> Vec<u8> needs { mango_steam.MangoSteamSys } {
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = mango_steam.MangoSteamSys.cloud_file_read("storage.json", mut buf)
+    let out: Vec<u8> = []
+    if n > 0 {
+        let cl = std.num.min(n.to_u64(), 32768u64)
+        for i in 0..cl { out.push(buf[i]) }
+    }
+    out
+}
+
+priv fn persist_cloud_progress(
+    mut cloud_entries: Vec<mango_core.CloudKvEntry>,
+    tracker: view mango_core.SteamProgressTracker,
+    last_stage_id: str,
+) needs { mango_steam.MangoSteamSys, std.sys.Clock } {
+    let remote_raw = read_cloud_storage_bytes()
+    let prev_ts: i64 = (std.sys.Clock.now() / 1000000u64).to_i64()
+    for i in 0..cloud_entries.len() {
+        if cloud_entries[i].ts >= prev_ts { prev_ts = cloud_entries[i].ts + 1i64 }
+    }
+    let local_raw_s = mango_core.serialize_cloud_envelope(cloud_entries, prev_ts)
+    let local_raw: [u8] = local_raw_s
+    let merged = mango_core.merge_cloud_envelopes(local_raw, remote_raw)
+    if merged.suppress_empty_cloud_overwrite { return }
+    let next_entries = merged.entries
+    let next_ts = prev_ts
+    for i in 0..next_entries.len() {
+        if next_entries[i].ts >= next_ts { next_ts = next_entries[i].ts + 1i64 }
+    }
+    let prog_json = tracker.to_progress_json(last_stage_id)
+    mango_core.upsert_cloud_entry(mut next_entries, "smw_blood_progress_v1", prog_json, next_ts)
+    let payload = mango_core.serialize_cloud_envelope(next_entries, next_ts)
     let pb: [u8] = payload
     let _ = mango_steam.MangoSteamSys.cloud_file_write("storage.json", pb)
+    cloud_entries = next_entries
 }
 
 priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_steam.MangoSteamSys } {
@@ -199,7 +231,7 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
     }, pause_pressed)
 }
 
-priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) needs { fletch.Draw3D } {
+priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) {
     let _ = bank.select_skinned_clip("mango", "Idle")
     (true, 1.0f32, 1.0f32, "Idle")
 }
@@ -487,26 +519,35 @@ pub fn run_smoke(tag: str) needs { std.sys.Stdio, mango_steam.MangoSteamSys } {
     out_line(tag, "[${tag}] M5 engine=${mango_core.ENGINE_VERSION} worlds=${mango_core.WORLD_COUNT} stages=${mango_core.CAMPAIGN_STAGE_COUNT} edit=${editing} clear_ok=${px == bg} steam_offline=${steam_ok} app_id=${app_id}")
 }
 
+@derive(Copy)
+pub struct InteractiveLaunchOptions {
+    pub start_in_studio: bool = false
+    pub start_endless: bool = false
+    pub backend_active: bool = true
+}
+
 pub fn run_interactive(
     tag: str,
-    start_in_studio: bool,
-    start_endless: bool,
+    options: InteractiveLaunchOptions,
     connect_lobby_arg: str,
-    backend_active: bool,
     pump_audio: () -> (),
 ) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch.Input, fletch.Time, fletch.WindowControl, fletch.Clipboard, fletch.FileDialog, mango_steam.MangoSteamSys } {
-    if !backend_active {
+    if !options.backend_active {
         out_line(tag, "[${tag}] GPU backend unavailable for interactive window.")
         return
     }
     let steam_ok = mango_steam.init_offline(480u32)
     let tracker = mango_core.SteamProgressTracker.new()
-    // Read Cloud Save envelope if present on boot
-    let cloud_buf: [u8; 8192] = [0u8; 8192]
-    let cloud_n = mango_steam.MangoSteamSys.cloud_file_read("storage.json", mut cloud_buf)
-    if cloud_n > 0 {
-        let cl = std.num.min(cloud_n.to_u64(), 8192u64)
-        let _merged = mango_core.merge_cloud_envelopes([], cloud_buf[0u64..cl])
+    // Read & hydrate Cloud Save envelope if present on boot
+    let boot_remote = read_cloud_storage_bytes()
+    let cloud_entries: Vec<mango_core.CloudKvEntry> = []
+    if boot_remote.len() > 0u64 {
+        let merged = mango_core.merge_cloud_envelopes([], boot_remote)
+        if merged.get_value("smw_blood_progress_v1") is .Some(prog_json) {
+            tracker.hydrate_from_progress_json(prog_json)
+            sync_steam_achievements(tracker.unlocked_ids)
+        }
+        cloud_entries = merged.entries
     }
     // Parse +connect_lobby Steam invite arg if passed
     if connect_lobby_arg.len() > 0u64 {
@@ -520,13 +561,14 @@ pub fn run_interactive(
     let bank = mango_render.AssetBank.new()
     let (_gns, _kns) = register_world1_assets(mut bank)
     register_extra_biome_assets(mut bank)
-    let in_studio = start_in_studio
+    let in_studio = options.start_in_studio
     let endless = mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64)
     let init_sid = "w1_p1"
+    let saved_campaign_stage_id = "w1_p1"
     let init_streak = 0u32
     let init_lives = 0u32
     let init_score = 0u32
-    if start_endless {
+    if options.start_endless {
         let pool = load_all_endless_entries(tag)
         if endless.start(move pool, 0x534D5732303236u64) is .Some(esn) {
             init_sid = esn.stage_id
@@ -720,20 +762,38 @@ pub fn run_interactive(
                     if desired_clip != active_clip {
                         if bank.select_skinned_clip("mango", desired_clip) { active_clip = desired_clip }
                     }
-                    st.playtest_player_x = rep.player_pos.x
-                    st.playtest_player_y = rep.player_pos.y
-                    st.playtest_player_vx = rep.player_vel.x
-                    st.playtest_player_vy = rep.player_vel.y
-                    st.playtest_grounded = rep.grounded
-                    st.playtest_coins = rep.coins_collected
-                    st.playtest_wonder_coins = rep.wonder_coins_collected
-                    st.playtest_time_sec = st.playtest_time_sec + dt
-                    if rep.goal_reached && !st.playtest_goal_reached {
-                        let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
-                        sync_steam_achievements(newly)
-                        flush_steam_stats(tracker)
+                    if rep.game_over {
+                        fw = st.doc.to_fletch_world()
+                        afb = mango_render.AudioFeedbackTracker.new()
+                        let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                        mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                        st.playtest_time_sec = 0.0f32
+                        st.playtest_coins = 0u32
+                        st.playtest_wonder_coins = 0u32
+                        st.playtest_grounded = true
+                        st.playtest_goal_reached = false
+                        st.playtest_player_x = fw.char_state.pos.x
+                        st.playtest_player_y = fw.char_state.pos.y
+                        st.playtest_player_vx = 0.0f32
+                        st.playtest_player_vy = 0.0f32
+                        st.status_banner = "Playtest: Out of hearts - restarted"
+                    } else {
+                        st.playtest_player_x = rep.player_pos.x
+                        st.playtest_player_y = rep.player_pos.y
+                        st.playtest_player_vx = rep.player_vel.x
+                        st.playtest_player_vy = rep.player_vel.y
+                        st.playtest_grounded = rep.grounded
+                        st.playtest_coins = rep.coins_collected
+                        st.playtest_wonder_coins = rep.wonder_coins_collected
+                        st.playtest_time_sec = st.playtest_time_sec + dt
+                        if rep.goal_reached && !st.playtest_goal_reached {
+                            let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                            sync_steam_achievements(newly)
+                            flush_steam_stats(tracker)
+                            persist_cloud_progress(mut cloud_entries, tracker, st.doc.id)
+                        }
+                        st.playtest_goal_reached = rep.goal_reached
                     }
-                    st.playtest_goal_reached = rep.goal_reached
                     cam_rig.add_shake(rep.shake_impulse)
                 }
                 mango_sx = mango_sx + (1.0f32 - mango_sx) * std.f32.min(1.0f32, dt * 12.0f32)
@@ -812,8 +872,7 @@ pub fn run_interactive(
                     } else {
                         hud.game_over = true
                     }
-                }
-                if rep.goal_reached {
+                } else if rep.goal_reached {
                     let newly = tracker.record_stage_clear(mango_core.StageClearInput {
                         stage_id: st.doc.id.clone(),
                         phase_code: "${hud.active_world}-${hud.active_phase}",
@@ -829,7 +888,7 @@ pub fn run_interactive(
                     })
                     sync_steam_achievements(newly)
                     flush_steam_stats(tracker)
-                    persist_cloud_progress(tracker, st.doc.id)
+                    persist_cloud_progress(mut cloud_entries, tracker, st.doc.id)
                     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
                     if endless.is_active() {
                         if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
@@ -866,8 +925,34 @@ pub fn run_interactive(
                 if endless.is_active() {
                     endless.stop()
                     hud.endless_mode = false
+                    st.doc = load_studio_doc_by_id(tag, saved_campaign_stage_id)
+                    renderer.reload_stage(st.doc.to_stage_visual())
+                    fw = st.doc.to_fletch_world()
+                    afb = mango_render.AudioFeedbackTracker.new()
+                    let (fr, sx, sy, cl) = reset_mango_anim(mut bank)
+                    mango_facing_right = fr; mango_sx = sx; mango_sy = sy; active_clip = cl
+                    if st.doc.biome != active_audio_biome {
+                        audio.unload()
+                        audio = load_audio_for_biome(st.doc.biome)
+                        active_audio_biome = st.doc.biome
+                    }
+                    match mango_studio.parse_campaign_stage_id(saved_campaign_stage_id) {
+                        .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
+                        .None => { hud.active_world = 1u32; hud.active_phase = 1u32 }
+                    }
+                    hud.stage_name = st.doc.name.clone()
+                    hud.biome = st.doc.biome
+                    hud.hearts = fw.hearts
+                    hud.max_hearts = fw.max_hearts
+                    hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                    hud.paused = false; hud.victory = false; hud.game_over = false
                     update_rich_presence(hud.stage_name, hud.biome, 0u32)
                 } else {
+                    saved_campaign_stage_id = if hud.active_world > 0u32 && hud.active_phase > 0u32 {
+                        "w${hud.active_world}_p${hud.active_phase}"
+                    } else {
+                        st.doc.id.clone()
+                    }
                     let pool = load_all_endless_entries(tag)
                     if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 7u64) is .Some(esn) {
                         hud.endless_mode = true

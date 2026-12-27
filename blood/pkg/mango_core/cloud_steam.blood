@@ -161,6 +161,36 @@ pub fn CloudMergeResult.get_value(r: view CloudMergeResult, key: str) -> Option<
     .None
 }
 
+pub fn upsert_cloud_entry(mut entries: Vec<CloudKvEntry>, key: str, value: str, ts: i64) {
+    for i in 0..entries.len() {
+        if entries[i].key == key {
+            entries[i] = CloudKvEntry { key: key.clone(), value: value.clone(), ts }
+            return
+        }
+    }
+    entries.push(CloudKvEntry { key: key.clone(), value: value.clone(), ts })
+}
+
+pub fn serialize_cloud_envelope(entries: [CloudKvEntry], updated_at: i64) -> str {
+    let out = "{\"_meta\":{\"v\":2,\"updatedAt\":${updated_at},\"keys\":{"
+    let first = true
+    for i in 0..entries.len() {
+        let e: view CloudKvEntry = entries[i]
+        if !is_safe_cloud_key(e.key) { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("${json_quote_str(e.key)}:${e.ts}")
+    }
+    out.push("}}")
+    for i in 0..entries.len() {
+        let e: view CloudKvEntry = entries[i]
+        if !is_safe_cloud_key(e.key) { continue }
+        out.push(",${json_quote_str(e.key)}:${json_quote_str(e.value)}")
+    }
+    out.push("}")
+    out
+}
+
 // ---------------------------------------------------------------------------
 // Steam Progress Tracker (20 Achievements + 11 Stats)
 // ---------------------------------------------------------------------------
@@ -401,4 +431,98 @@ pub fn SteamProgressTracker.record_workshop_remixed(mut t: SteamProgressTracker)
     let newly: Vec<str> = []
     unlock_one(mut t, "ach_workshop_remixer", mut newly)
     newly
+}
+
+priv fn push_unique_str(mut xs: Vec<str>, s: str) {
+    if s == "" { return }
+    for i in 0..xs.len() {
+        if xs[i] == s { return }
+    }
+    xs.push(s.clone())
+}
+
+priv fn push_unique_u32(mut xs: Vec<u32>, v: u32) {
+    for i in 0..xs.len() {
+        if xs[i] == v { return }
+    }
+    xs.push(v)
+}
+
+priv fn read_progress_u32(root: view std.json.DocNode, key: str, current: u32) -> u32 {
+    match root.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if std.f64.is_finite(n) && n >= 0.0 {
+                let parsed = n.to_u32()
+                if parsed > current { parsed } else { current }
+            } else { current },
+            .None => current,
+        },
+        .None => current,
+    }
+}
+
+pub fn SteamProgressTracker.to_progress_json(t: view SteamProgressTracker, last_stage_id: str) -> str {
+    let out = "{\"stages_cleared\":${t.stat_stages_cleared},\"stages_saved\":${t.stat_stages_saved},\"workshop_published\":${t.stat_workshop_published},\"coins_collected\":${t.stat_coins_collected},\"wonder_coins_collected\":${t.stat_wonder_coins_collected},\"enemies_stomped\":${t.stat_enemies_stomped},\"no_damage_clears\":${t.stat_no_damage_clears},\"s_rank_clears\":${t.stat_s_rank_clears},\"keys_collected\":${t.stat_keys_collected},\"p_switches_triggered\":${t.stat_p_switches_triggered},\"packs_created\":${t.stat_packs_created},\"last_stage\":${json_quote_str(last_stage_id)}"
+    out.push(",\"unlocked_ids\":[")
+    for i in 0..t.unlocked_ids.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(json_quote_str(t.unlocked_ids[i]))
+    }
+    out.push("],\"cleared_official_ids\":[")
+    for i in 0..t.cleared_official_ids.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(json_quote_str(t.cleared_official_ids[i]))
+    }
+    out.push("],\"cleared_worlds\":[")
+    for i in 0..t.cleared_worlds.len() {
+        if i > 0u64 { out.push(",") }
+        out.push("${t.cleared_worlds[i]}")
+    }
+    out.push("]}")
+    out
+}
+
+pub fn SteamProgressTracker.hydrate_from_progress_json(mut t: SteamProgressTracker, raw_json: str) {
+    let parsed: Option<std.json.Doc> = try {
+        .Some(std.json.Doc.parse(raw_json)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let .Some(doc) = parsed else { return }
+    let root = doc.root()
+    if !root.is_object() { return }
+    t.stat_stages_cleared = read_progress_u32(root, "stages_cleared", t.stat_stages_cleared)
+    t.stat_stages_saved = read_progress_u32(root, "stages_saved", t.stat_stages_saved)
+    t.stat_workshop_published = read_progress_u32(root, "workshop_published", t.stat_workshop_published)
+    t.stat_coins_collected = read_progress_u32(root, "coins_collected", t.stat_coins_collected)
+    t.stat_wonder_coins_collected = read_progress_u32(root, "wonder_coins_collected", t.stat_wonder_coins_collected)
+    t.stat_enemies_stomped = read_progress_u32(root, "enemies_stomped", t.stat_enemies_stomped)
+    t.stat_no_damage_clears = read_progress_u32(root, "no_damage_clears", t.stat_no_damage_clears)
+    t.stat_s_rank_clears = read_progress_u32(root, "s_rank_clears", t.stat_s_rank_clears)
+    t.stat_keys_collected = read_progress_u32(root, "keys_collected", t.stat_keys_collected)
+    t.stat_p_switches_triggered = read_progress_u32(root, "p_switches_triggered", t.stat_p_switches_triggered)
+    t.stat_packs_created = read_progress_u32(root, "packs_created", t.stat_packs_created)
+    if root.get("unlocked_ids") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) && it.as_str() is .Some(s) {
+                push_unique_str(mut t.unlocked_ids, s)
+            }
+        }
+    }
+    if root.get("cleared_official_ids") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) && it.as_str() is .Some(s) {
+                push_unique_str(mut t.cleared_official_ids, s)
+            }
+        }
+    }
+    if root.get("cleared_worlds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) && it.as_f64() is .Some(n) {
+                if std.f64.is_finite(n) && n >= 1.0 && n <= 7.0 {
+                    push_unique_u32(mut t.cleared_worlds, n.to_u32())
+                }
+            }
+        }
+    }
 }
