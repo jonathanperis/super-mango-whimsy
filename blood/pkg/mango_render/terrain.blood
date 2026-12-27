@@ -304,15 +304,15 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
             else { rgb_f(0.44f32, 0.32f32, 0.68f32) }
         },
         .CloudMarble => {
-            if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
-            else if j == 1u64 { rgb_f(0.99f32, 0.99f32, 1.00f32) }
-            else if j == 2u64 { rgb_f(0.97f32, 0.98f32, 1.00f32) }
-            else if j == 3u64 { rgb_f(0.94f32, 0.96f32, 0.99f32) }
-            else if j == 4u64 { rgb_f(0.90f32, 0.93f32, 0.97f32) }
-            else if j == 5u64 { rgb_f(0.86f32, 0.90f32, 0.96f32) }
-            else if j == 6u64 { rgb_f(0.95f32, 0.89f32, 0.72f32) }
-            else if j == 7u64 { rgb_f(0.86f32, 0.82f32, 0.74f32) }
-            else { rgb_f(0.76f32, 0.82f32, 0.90f32) }
+            if j == 0u64 { rgb_f(0.84f32, 0.99f32, 0.72f32) }
+            else if j == 1u64 { rgb_f(0.82f32, 0.98f32, 0.68f32) }
+            else if j == 2u64 { rgb_f(0.76f32, 0.96f32, 0.60f32) }
+            else if j == 3u64 { rgb_f(0.68f32, 0.92f32, 0.50f32) }
+            else if j == 4u64 { rgb_f(0.58f32, 0.86f32, 0.42f32) }
+            else if j == 5u64 { rgb_f(0.50f32, 0.78f32, 0.36f32) }
+            else if j == 6u64 { rgb_f(0.86f32, 0.84f32, 0.74f32) }
+            else if j == 7u64 { rgb_f(0.78f32, 0.80f32, 0.78f32) }
+            else { rgb_f(0.72f32, 0.78f32, 0.86f32) }
         },
         .SnowCap => {
             if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
@@ -379,7 +379,7 @@ priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
             arr[j]
         },
         .BasaltSlab => {
-            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.03f32, 0.105f32, 0.115f32, 0.072f32, -0.025f32, -0.115f32]
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.03f32, 0.105f32, 0.115f32, 0.072f32, -0.015f32, -0.065f32]
             arr[j]
         },
         .SnowCap | .WhimsyCap | .CloudMarble => {
@@ -412,7 +412,7 @@ pub fn build_sculpted_cap_styled(
     let is_castle = style == .CastleCapstone
     let is_basalt = style == .BasaltSlab
     let is_leaf = style == .LeafScallop
-    let apply_tint = style != .SnowCap && style != .WhimsyCap && style != .CloudMarble
+    let apply_tint = style != .SnowCap && style != .WhimsyCap
 
     let verts: Vec<fletch.Vertex3D> = Vec.with_capacity(cols * profile_n)
     let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (profile_n - 1u64) * 6u64)
@@ -460,7 +460,7 @@ pub fn build_sculpted_cap_styled(
                        else if j == 5u64 { top_y - 0.044f32 - drop * 0.46f32 }
                        else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
                        else if j == 7u64 { top_y - 0.044f32 - drop }
-                       else { top_y - 0.044f32 - drop * 0.86f32 }
+                       else { top_y - 0.044f32 - drop * (if is_basalt { 0.65f32 } else { 0.86f32 }) }
             verts.push(fletch.Vertex3D.new(
                 math.Vec3.new(wx_p, wy_p, wz_p),
                 math.Vec3.Y,
@@ -557,7 +557,7 @@ pub fn build_sculpted_cliff_kind(
                     if is_magma {
                         let flank_taper = smoothstep_f32(0.12f32, 0.96f32, fy) * 0.24f32
                         if std.f32.abs(p.nx) > 0.30f32 { wx_p = wx_p - p.nx * flank_taper }
-                        let lip_cut = -0.10f32 * (1.0f32 - smoothstep_f32(0.04f32, 0.26f32, depth))
+                        let lip_cut = -0.04f32 * (1.0f32 - smoothstep_f32(0.04f32, 0.26f32, depth))
                         let d_a = (depth - 0.65f32) / 0.22f32
                         let d_b = (depth - 1.50f32) / 0.28f32
                         let ledge_a = 0.11f32 * std.f32.exp(-(d_a * d_a))
@@ -769,25 +769,41 @@ pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch.Rgba, deep_c: fl
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
-/// Wide canyon valley river spanning behind the foreground diorama floor.
+/// Wide canyon valley fluid sheet extending cleanly past edges and horizon (`x=[-28, w+28], z=[+3.5, -24.0]`).
 pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch.Rgba) -> fletch.Mesh3D {
     let verts: Vec<fletch.Vertex3D> = []
     let idxs: Vec<u32> = []
-    let x0 = -12.0f32
-    let x1 = world_w3d + 14.0f32
-    push_quad(
-        mut verts, mut idxs,
-        math.Vec3.new(x0, VALLEY_RIVER_Y, -3.2f32),
-        math.Vec3.new(x1, VALLEY_RIVER_Y, -3.2f32),
-        math.Vec3.new(x1, VALLEY_RIVER_Y, -14.8f32),
-        math.Vec3.new(x0, VALLEY_RIVER_Y, -14.8f32),
-        math.Vec2.new(0.0f32, 0.0f32),
-        math.Vec2.new(12.0f32, 0.0f32),
-        math.Vec2.new(12.0f32, 2.0f32),
-        math.Vec2.new(0.0f32, 2.0f32),
-        math.Vec3.Y,
-        river_c, river_c, river_c, river_c,
-    )
+    let x0 = -28.0f32
+    let x1 = world_w3d + 28.0f32
+    let z0 = 3.5f32
+    let z1 = -24.0f32
+    let segs_x: u32 = 8u32
+    let segs_z: u32 = 6u32
+    for iz in 0..segs_z {
+        let tz0 = iz.to_f32() / segs_z.to_f32()
+        let tz1 = (iz + 1u32).to_f32() / segs_z.to_f32()
+        let za = lerp_f32(z0, z1, tz0)
+        let zb = lerp_f32(z0, z1, tz1)
+        for ix in 0..segs_x {
+            let tx0 = ix.to_f32() / segs_x.to_f32()
+            let tx1 = (ix + 1u32).to_f32() / segs_x.to_f32()
+            let xa = lerp_f32(x0, x1, tx0)
+            let xb = lerp_f32(x0, x1, tx1)
+            push_quad(
+                mut verts, mut idxs,
+                math.Vec3.new(xa, VALLEY_RIVER_Y, za),
+                math.Vec3.new(xb, VALLEY_RIVER_Y, za),
+                math.Vec3.new(xb, VALLEY_RIVER_Y, zb),
+                math.Vec3.new(xa, VALLEY_RIVER_Y, zb),
+                math.Vec2.new(tx0 * 16.0f32, tz0 * 4.0f32),
+                math.Vec2.new(tx1 * 16.0f32, tz0 * 4.0f32),
+                math.Vec2.new(tx1 * 16.0f32, tz1 * 4.0f32),
+                math.Vec2.new(tx0 * 16.0f32, tz1 * 4.0f32),
+                math.Vec3.Y,
+                river_c, river_c, river_c, river_c,
+            )
+        }
+    }
     fletch.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
@@ -903,8 +919,8 @@ pub fn build_stage_terrain_gpu(
     let foreground_groups: Vec<PropInstanceGroup> = []
     let gap_centers_x: Vec<f32> = []
 
-    // Floor spans split by floor_gaps (treat x=0 as a real opening waterfall gap)
-    let cursor_px: f32 = -48.0f32
+    // Floor spans split by floor_gaps with lush scenic border banks extending +-7.5m beyond playable range
+    let cursor_px: f32 = -360.0f32
     let span_seed: i32 = 101i32
     for gi in 0..gap_xs.len() {
         let gx = gap_xs[gi]
@@ -929,7 +945,7 @@ pub fn build_stage_terrain_gpu(
         append_mesh(mut water_acc, build_water_gap_block(gcx, gw3 + 0.08f32, fluid_top, fluid_deep))
         cursor_px = gx + gw_px
     }
-    let end_px = world_w_px + 96.0f32
+    let end_px = world_w_px + 360.0f32
     if end_px > cursor_px {
         let x0 = mango_core.wx(cursor_px.to_f64()).to_f32()
         let x1 = mango_core.wx(end_px.to_f64()).to_f32()
@@ -979,25 +995,23 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 1. Midground floating grass/biome islands (Stage 1-1 & Canopy Glade signature depth!)
+    // 1. Distant fogged floating islands pushed cleanly behind play lane so depth reads unmistakably
     if !is_interior && (is_meadow || biome_id == "canopy_glade") {
-        let ix: f32 = 3.2f32
+        let ix: f32 = 4.2f32
         let ii: i32 = 0i32
         while ix < world_w3d - 1.5f32 {
-            let iw = 2.0f32 + hash_unit(521i32, ii, 3i32) * 0.7f32
-            let iy = 1.68f32 + hash_unit(521i32, ii, 7i32) * 0.58f32
-            let iz = -5.1f32 - hash_unit(521i32, ii, 11i32) * 1.4f32
+            let iw = 1.32f32 + hash_unit(521i32, ii, 3i32) * 0.44f32
+            let iy = 2.05f32 + hash_unit(521i32, ii, 7i32) * 0.72f32
+            let iz = -12.0f32 - hash_unit(521i32, ii, 11i32) * 4.5f32
             let iseed = 521i32 + ii * 31i32
-            let icap = build_sculpted_cap_styled(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iz, 0.74f32, 0.04f32, 0.24f32, 0.72f32, 0.28f32, 0.34f32, iseed, style, palette.turf_tint)
-            let ibowl = build_sculpted_cliff_kind(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iy - 0.78f32, iy - 0.78f32, iz, 0.74f32, 0.22f32, .Island, 0.32f32, 0.38f32, iseed, biome_id)
+            let icap = build_sculpted_cap_styled(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iz, 0.58f32, 0.04f32, 0.22f32, 0.65f32, 0.28f32, 0.34f32, iseed, style, palette.turf_tint)
+            let ibowl = build_sculpted_cliff_kind(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iy - 0.58f32, iy - 0.58f32, iz, 0.58f32, 0.20f32, .Island, 0.32f32, 0.38f32, iseed, biome_id)
             append_mesh(mut turf_acc, icap)
             append_mesh(mut cliff_acc, ibowl)
-            // Mini tree & mushroom accent on each floating island
             let tree_k = if is_meadow && ii % 3i32 == 1i32 { "pine_tree" } else { "tree_round_canopy" }
-            let ts = 0.62f32 + hash_unit(521i32, ii, 13i32) * 0.16f32
-            add_prop(mut foliage_groups, tree_k, compose_trs(ix - 0.22f32, iy, iz, hash_unit(521i32, ii, 17i32) * 6.28318f32, ts, ts, ts), if is_meadow { fletch.WHITE } else { palette.hill_tint })
-            add_prop(mut foliage_groups, "mushroom_red", compose_trs(ix + 0.48f32, iy, iz + 0.14f32, 0.5f32, 0.55f32, 0.55f32, 0.55f32), fletch.WHITE)
-            ix = ix + 9.2f32 + hash_unit(521i32, ii, 19i32) * 2.4f32
+            let ts = 0.48f32 + hash_unit(521i32, ii, 13i32) * 0.14f32
+            add_prop(mut backdrop_groups, tree_k, compose_trs(ix - 0.16f32, iy, iz, hash_unit(521i32, ii, 17i32) * 6.28318f32, ts, ts, ts), if is_meadow { fletch.WHITE } else { palette.hill_tint })
+            ix = ix + 10.6f32 + hash_unit(521i32, ii, 19i32) * 2.8f32
             ii = ii + 1i32
         }
     }
@@ -1056,7 +1070,7 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 4. Distant misty limestone viaduct arches (Sunpetal Meadow only) & waterfall rocks (lush worlds)
+    // 4. Distant misty limestone viaduct arches (Sunpetal Meadow only) & paired flanking waterfall rocks (lush worlds)
     for ai in 0..gap_centers_x.len() {
         if is_meadow && ai != 1u64 {
             let ax = gap_centers_x[ai] + (if ai == 0u64 { -0.45f32 } else if ai % 2u64 == 0u64 { 0.85f32 } else { -0.95f32 })
@@ -1065,7 +1079,10 @@ pub fn build_stage_terrain_gpu(
             add_prop(mut backdrop_groups, "stone_arch", compose_trs(ax, -2.25f32, az, 0.06f32, asc * 1.08f32, asc, asc * 0.95f32), fletch.Rgba.rgb(196u8, 212u8, 232u8))
         }
         if is_lush {
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gap_centers_x[ai], WATER_SURFACE_Y - 0.12f32, -0.58f32, 0.4f32, 1.05f32, 0.92f32, 1.0f32), fletch.WHITE)
+            let gcx = gap_centers_x[ai]
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx - 0.52f32, floor_top_y - 0.12f32, 0.58f32, 0.3f32, 0.88f32, 0.84f32, 0.92f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx + 0.52f32, floor_top_y - 0.12f32, 0.62f32, 2.7f32, 0.86f32, 0.80f32, 0.90f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx, WATER_SURFACE_Y - 0.18f32, -0.58f32, 0.4f32, 1.10f32, 0.96f32, 1.05f32), fletch.WHITE)
         }
     }
 
@@ -1088,12 +1105,19 @@ pub fn build_stage_terrain_gpu(
         }
     }
 
-    // 6. Foreground flora, fences, and spawn signpost (Sunpetal Meadow only)
-    if is_meadow {
+    // 6. Foreground flora, fences, signposts, overhanging framing boughs (Meadow, Canopy, Cloudspire)
+    let is_skyway = biome_id == "cloudspire_skyway"
+    if is_meadow || biome_id == "canopy_glade" || is_skyway {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
-        add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        if is_meadow || biome_id == "canopy_glade" {
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+            // Soft overhanging leafy framing fronds near top-left/top-right screen margin (matches Three.js diorama framing)
+            let bough_q = math.Quat.from_axis_angle(math.Vec3.Z, -0.65f32).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.35f32))
+            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(12.0).to_f32(), 4.55f32, 3.6f32, bough_q, 1.15f32, 1.15f32, 1.15f32), if is_meadow { fletch.Rgba.rgb(162u8, 224u8, 108u8) } else { fletch.Rgba.rgb(122u8, 198u8, 92u8) })
+            add_prop(mut foreground_groups, "fg_fern_frond", compose_trs_rot(mango_core.wx(480.0).to_f32(), 4.65f32, 3.8f32, bough_q, 1.10f32, 1.10f32, 1.10f32), if is_meadow { fletch.Rgba.rgb(154u8, 218u8, 98u8) } else { fletch.Rgba.rgb(112u8, 188u8, 86u8) })
+        }
     }
 
     let x_d: f32 = 0.8f32
@@ -1103,25 +1127,26 @@ pub fn build_stage_terrain_gpu(
             if std.f32.abs(x_d - gap_centers_x[gi]) < 0.72f32 { break true }
         } else { false }
         if !near_gap {
-            if is_lush {
+            if is_lush || is_skyway {
                 let skip_canopy_spawn = biome_id == "canopy_glade" && std.f32.abs(x_d - mango_core.wx(64.0).to_f32()) < 0.90f32
                 if !skip_canopy_spawn {
-                    let pick = idx_d % 4i32
+                    let pick = idx_d % 5i32
                     let d_key = if pick == 0i32 { "meadow_bush" }
                                 else if pick == 1i32 { "flower_cluster" }
                                 else if pick == 2i32 { "grass_tuft" }
-                                else { "mushroom_red" }
-                    let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.34f32
-                    let flora_tint = if is_meadow { fletch.WHITE } else { fletch.Rgba.rgb(168u8, 238u8, 118u8) }
+                                else if pick == 3i32 { "mushroom_red" }
+                                else { "mushroom_tan" }
+                    let ds = 0.72f32 + hash_unit(911i32, idx_d, 5i32) * 0.36f32
+                    let flora_tint = if is_meadow || is_skyway { fletch.WHITE } else { fletch.Rgba.rgb(168u8, 238u8, 118u8) }
                     add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), flora_tint)
                 }
             }
             if is_meadow && idx_d % 2i32 == 0i32 {
-                // Lush upright grass tufts right along mid-ground meadow surface (replaces pale cones!)
+                // Lush upright grass tufts right along mid-ground meadow surface
                 add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.35f32, floor_top_y, FLOOR_Z_CENTER + 0.44f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.78f32, 0.86f32, 0.78f32), fletch.WHITE)
             }
         }
-        x_d = x_d + 2.1f32 + hash_unit(911i32, idx_d, 23i32) * 1.2f32
+        x_d = x_d + 1.85f32 + hash_unit(911i32, idx_d, 23i32) * 1.1f32
         idx_d = idx_d + 1i32
     }
 

@@ -271,7 +271,7 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const chrome = new StudioChrome(root, store, actions);
-  chrome.set3dStatus('loading', 'Loading Blood Wasm32…');
+  chrome.set3dStatus('loading', '3D Loading…');
   // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) inside /blood/editor/ -> ../../about/.
   const rewriteAboutLinks = () => {
     document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
@@ -351,7 +351,7 @@ export async function bootBloodStudio(): Promise<void> {
     canvas: gameCanvas,
     disableWasmUiOverlay: true,
     onError: (title, message) => {
-      chrome.set3dStatus('error', title);
+      chrome.set3dStatus('error', '3D Error');
       gameCanvas.style.display = 'none';
       const existing = slots.viewport3dHost.querySelector('[data-blood-studio-error]');
       existing?.remove();
@@ -371,7 +371,7 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onReady: (ctrl) => {
       controller = ctrl;
-      chrome.set3dStatus('ready', `Blood Wasm32 · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`);
+      chrome.set3dStatus('ready', `3D · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`);
       scheduleSyncToWasm(true);
     },
   });

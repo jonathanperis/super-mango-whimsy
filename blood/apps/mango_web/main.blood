@@ -66,6 +66,12 @@ pub struct MangoWebSession {
     pub mango_sy: f32
     pub active_clip: str
     pub t_sec: f32
+    pub wonder_mix: f32
+    pub score: u32
+    pub lives: u32
+    pub next_life_score: u32
+    pub last_bud_reward_packed: u32
+    pub bloom_hop_count: u32
     pub hit_stop_timer: f32
     pub toast_timer: f32
     pub prev_gp_toggle: bool
@@ -140,12 +146,12 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         shadow_map_size: 1024u32,
         enable_csm: true,
         enable_hdr_postfx: true,
-        enable_god_rays: false,
+        enable_god_rays: true,
         enable_dof: false,
         enable_bloom: true,
         enable_cas: true,
         enable_ssao: true,
-        enable_mist: false,
+        enable_mist: true,
         enable_vignette: true,
         use_unique_post_rts: true,
     }
@@ -207,6 +213,12 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.prev_hurts = sess.fw.hurt_count
     sess.prev_wonder = sess.fw.wonder_active
     sess.prev_goal = false
+    sess.wonder_mix = 0.0f32
+    sess.score = 0u32
+    sess.lives = 3u32
+    sess.next_life_score = 1000u32
+    sess.last_bud_reward_packed = 0u32
+    sess.bloom_hop_count = 0u32
 }
 
 priv fn count_doc_coins(doc: view mango_studio.StudioDoc) -> u32 {
@@ -396,6 +408,12 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             mango_sy: 1.0f32,
             active_clip: "Idle",
             t_sec: 0.0f32,
+            wonder_mix: 0.0f32,
+            score: 0u32,
+            lives: 3u32,
+            next_life_score: 1000u32,
+            last_bud_reward_packed: 0u32,
+            bloom_hop_count: 0u32,
             hit_stop_timer: 0.0f32,
             toast_timer: 0.0f32,
             prev_gp_toggle: false,
@@ -776,15 +794,15 @@ pub fn mango_web_set_studio_viewport(handle: u64, playing: u32, pan_x_px: f32, d
 
 @export("mango_web_get_hud_state")
 pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u32]) -> u32 {
-    if handle == 0u64 || out_f32.len() < 8u64 || out_u32.len() < 12u64 { return 0u32 }
+    if handle == 0u64 || out_f32.len() < 10u64 || out_u32.len() < 16u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     let player_x_px = mango_core.px_from_wx(sess.fw.char_state.pos.x.to_f64()).to_f32()
     let player_y_px = (mango_core.py_from_wy(sess.fw.char_state.pos.y.to_f64()) - 32.0).to_f32()
     let world_w_px = std.f32.max(1.0f32, sess.st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32())
     let progress_01 = std.f32.clamp(player_x_px / world_w_px, 0.0f32, 1.0f32)
     let start_wx = mango_core.wx(sess.st.doc.player_start_x.to_f64()).to_f32()
-    let score = sess.fw.coins_collected * 100u32 + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32
-    let lives = if sess.endless.is_active() { sess.hud.endless_lives } else { 3u32 }
+    let score = sess.score
+    let lives = if sess.endless.is_active() { sess.hud.endless_lives } else { sess.lives }
     let hflags = 0u32
     if sess.hud.paused { hflags = hflags | 1u32 }
     if sess.hud.victory { hflags = hflags | 2u32 }
@@ -795,6 +813,8 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     if sess.fw.hurt_count == 0u32 { hflags = hflags | 64u32 }
     if sess.st.playtest_goal_reached { hflags = hflags | 128u32 }
     if sess.st.mode == .Playtest { hflags = hflags | 256u32 }
+    if sess.fw.wonder_seed_collected { hflags = hflags | 512u32 }
+    if sess.fw.wonder_buds_bloomed > 0u32 { hflags = hflags | 1024u32 }
     out_f32[0u64] = sess.hud.timer_sec
     out_f32[1u64] = progress_01
     out_f32[2u64] = player_x_px
@@ -803,6 +823,8 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     out_f32[5u64] = sess.fw.star_power_timer
     out_f32[6u64] = sess.fw.p_switch_timer
     out_f32[7u64] = sess.st.playtest_time_sec
+    out_f32[8u64] = sess.cam_rig.cam_x
+    out_f32[9u64] = sess.wonder_mix
     out_u32[0u64] = sess.fw.hearts
     out_u32[1u64] = sess.fw.max_hearts
     out_u32[2u64] = sess.fw.coins_collected
@@ -815,6 +837,10 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     out_u32[9u64] = score
     out_u32[10u64] = lives
     out_u32[11u64] = hflags
+    out_u32[12u64] = sess.fw.wonder_buds_bloomed
+    out_u32[13u64] = sess.fw.yellow_stars_collected
+    out_u32[14u64] = sess.fw.stomps
+    out_u32[15u64] = sess.last_bud_reward_packed
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
@@ -1257,6 +1283,19 @@ pub fn mango_web_step_and_render(
                         if rep.stomps > prev_stomps { let _ = sess.tracker.record_enemy_stomped() }
                         if rep.keys_collected > prev_keys { let _ = sess.tracker.record_key_collected() }
                         if rep.p_switches_triggered > prev_ps { let _ = sess.tracker.record_p_switch_activated() }
+                        if rep.bud_bloom_reward != 0u8 {
+                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                        }
+                        if rep.bloom_hop_triggered {
+                            sess.bloom_hop_count = sess.bloom_hop_count + 1u32
+                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                            sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
+                        }
+                        sess.score = sess.fw.coins_collected * 100u32 + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
+                        while sess.score >= sess.next_life_score {
+                            sess.lives = sess.lives + 1u32
+                            sess.next_life_score = sess.next_life_score + 1000u32
+                        }
                         if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_shake(rep.shake_impulse) }
                         if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
                         if rep.goal_blocked_reason.len() > 0u64 {
@@ -1303,7 +1342,7 @@ pub fn mango_web_step_and_render(
                                 no_damage: sess.fw.hurt_count == 0u32,
                                 under_par: sess.hud.timer_sec <= sess.fw.par_time_sec,
                                 all_wonder_coins: sess.fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= sess.fw.total_wonder_coins,
-                                has_wonder_seed: sess.fw.wonder_active,
+                                has_wonder_seed: sess.fw.wonder_seed_collected,
                                 used_key: sess.fw.keys_collected > 0u32,
                                 used_p_switch: sess.fw.p_switches_triggered > 0u32,
                             })
@@ -1349,7 +1388,14 @@ pub fn mango_web_step_and_render(
                     }
                 }
                 let draw_cam = if sess.qa_cam_active { sess.qa_cam_x } else { sess.cam_rig.cam_x }
-                let wm: f32 = if sess.fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                let target_wm: f32 = if sess.fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                let wm_step = dt * 1.4f32
+                if sess.wonder_mix < target_wm {
+                    sess.wonder_mix = std.f32.min(target_wm, sess.wonder_mix + wm_step)
+                } else if sess.wonder_mix > target_wm {
+                    sess.wonder_mix = std.f32.max(target_wm, sess.wonder_mix - wm_step)
+                }
+                let wm: f32 = sess.wonder_mix
                 let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
                 if sess.qa_cam_active {
                     sess.renderer.render_frame_to_rect(mut sess.bank, draw_cam, mpose.x_px, mpose.y_px, sess.t_sec, wm, full_vp, true)
