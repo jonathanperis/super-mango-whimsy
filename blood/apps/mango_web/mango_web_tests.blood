@@ -1,0 +1,91 @@
+namespace mango_web
+
+priv fn empty_state() -> MangoWebState {
+    MangoWebState {
+        world_idx: 0u32,
+        flags: 0u32,
+        step_count: 0u32,
+        coins: 0u32,
+        time_sec: 0.0f32,
+        player_x_px: 0.0f32,
+        player_y_px: 0.0f32,
+        player_vx: 0.0f32,
+        player_vy: 0.0f32,
+        cam_x: 0.0f32,
+        facing_right: 0u32,
+        grounded: 0u32,
+        audio_phase: 0.0f32,
+        audio_chime_env: 0.0f32,
+        audio_chime_freq: 0.0f32,
+        pad0: 0u32,
+    }
+}
+
+test "mango_web exports World 1 and World 7 frames, steps movement/jump, and mixes stereo audio" {
+    assert(mango_web_state_bytes() == 64u32)
+
+    let st = empty_state()
+    mango_web_init(0u32, mut st)
+    assert(st.world_idx == 0u32)
+    assert(st.player_x_px == 64.0f32)
+    assert(st.grounded == 1u32)
+
+    let v3: Vec<fletch_web.WebVertex3D> = Vec.filled(65536u64, fletch_web.WebVertex3D { px: 0.0f32, py: 0.0f32, pz: 0.0f32, nx: 0.0f32, ny: 1.0f32, nz: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let i3: Vec<u32> = Vec.filled(196608u64, 0u32)
+    let d3: Vec<fletch_web.WebDraw3DItem> = Vec.filled(512u64, fletch_web.WebDraw3DItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32 })
+    let u3: Vec<fletch_web.WebUniforms3D> = Vec.filled(512u64, fletch_web.WebUniforms3D {
+        mvp_x: [0.0f32; 4], mvp_y: [0.0f32; 4], mvp_z: [0.0f32; 4], mvp_w: [0.0f32; 4],
+        camera_pos: [0.0f32; 4], ambient: [0.0f32; 4], mat_albedo: [0.0f32; 4], mat_pbr: [0.0f32; 4], mat_emissive: [0.0f32; 4],
+        l0_pos_kind: [0.0f32; 4], l0_dir_range: [0.0f32; 4], l0_color_int: [0.0f32; 4], l0_cone: [0.0f32; 4],
+        l1_pos_kind: [0.0f32; 4], l1_dir_range: [0.0f32; 4], l1_color_int: [0.0f32; 4], l1_cone: [0.0f32; 4],
+        l2_pos_kind: [0.0f32; 4], l2_dir_range: [0.0f32; 4], l2_color_int: [0.0f32; 4], l2_cone: [0.0f32; 4],
+        l3_pos_kind: [0.0f32; 4], l3_dir_range: [0.0f32; 4], l3_color_int: [0.0f32; 4], l3_cone: [0.0f32; 4],
+    })
+    let v2: Vec<fletch_web.WebVertex2D> = Vec.filled(8192u64, fletch_web.WebVertex2D { px: 0.0f32, py: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let i2: Vec<u32> = Vec.filled(24576u64, 0u32)
+    let d2: Vec<fletch_web.WebDraw2DItem> = Vec.filled(128u64, fletch_web.WebDraw2DItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32 })
+    let td: Vec<fletch_web.WebTexUpload> = Vec.filled(64u64, fletch_web.WebTexUpload { slot: 0u32, width: 0u32, height: 0u32, byte_offset: 0u32 })
+    let tp: Vec<u8> = Vec.filled(1048576u64, 0u8)
+    let hdr = fletch_web.WebSceneHeader { v3_count: 0u32, i3_count: 0u32, d3_count: 0u32, u3_count: 0u32, v2_count: 0u32, i2_count: 0u32, d2_count: 0u32, tex_count: 0u32, tex_bytes: 0u32, clear_rgba: 0u32, width: 0u32, height: 0u32, score: 0u32, shield_pct: 0u32, cam_mode: 0u32, dsp_preset: 0u32 }
+    let sd3: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(256u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let d3x: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(512u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let inst: Vec<fletch_web.WebInstance3D> = Vec.filled(512u64, fletch_web.WebInstance3D { model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], tint: [0.0f32; 4] })
+    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(128u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
+    let rtd: Vec<fletch_web.WebRtDesc> = Vec.filled(16u64, fletch_web.WebRtDesc { rt_slot: 0u32, tex_slot: 0u32, width: 0u32, height: 0u32, clear_rgba: 0u32, samples: 0u32, pad0: 0u32, pad1: 0u32 })
+    let pfx: Vec<fletch_web.WebPostFxCmd> = Vec.filled(24u64, fletch_web.WebPostFxCmd { kind: 0u32, src_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, p0: 0.0f32, p1: 0.0f32, p2: 0.0f32, p3: 0.0f32, tint_r: 0.0f32, tint_g: 0.0f32, tint_b: 0.0f32, time_sec: 0.0f32 })
+    let env = fletch_web.WebEnvShadowUniforms { light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], shadow_params: [0.0f32; 4], sky_zenith: [0.0f32; 4], sky_horizon: [0.0f32; 4], sky_ground: [0.0f32; 4], sun_dir_ibl: [0.0f32; 4] }
+    let skyu = fletch_web.WebSkyboxUniforms { inv_vp_x: [0.0f32; 4], inv_vp_y: [0.0f32; 4], inv_vp_z: [0.0f32; 4], inv_vp_w: [0.0f32; 4], cam_pos: [0.0f32; 4], fx_params: [0.0f32; 4], aurora_a: [0.0f32; 4], aurora_b: [0.0f32; 4] }
+    let ehdr = fletch_web.WebM15ExtHeader { shadow_d3_count: 0u32, d3_ex_count: 0u32, inst_count: 0u32, d2_ex_count: 0u32, rt_count: 0u32, postfx_count: 0u32, has_skybox: 0u32, has_shadow: 0u32, shadow_map_size: 0u32, pad0: 0u32, pad1: 0u32, pad2: 0u32, pad3: 0u32, pad4: 0u32, pad5: 0u32, pad6: 0u32 }
+    let ext3d = fletch_web.WebExt3DUniforms.default()
+
+    // Right + Jump on World 1 (SunpetalMeadow)
+    let move_inp = fletch_web.WebInputPacket { key_mask: 2u32 | 4u32, key_pressed_mask: 4u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
+    let ok1 = mango_web_frame(mut st, move_inp, 1.0f32 / 60.0f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
+    assert(ok1 == 1u32)
+    assert(st.player_x_px > 64.0f32)
+    assert(st.player_y_px < 220.0f32)
+    assert(st.grounded == 0u32)
+    assert(hdr.v3_count > 100u32)
+    assert(ehdr.d3_ex_count > 5u32)
+    assert((ehdr.has_skybox & 1u32) == 1u32)
+
+    // Switch backwards once from World 0 -> World 6 (StarlightWhimsy)
+    let prev_inp = fletch_web.WebInputPacket { key_mask: 0u32, key_pressed_mask: 8u32, mouse_x: 0.0f32, mouse_y: 0.0f32, mouse_buttons: 0u32, gp_axes_x: 0.0f32, gp_axes_y: 0.0f32, gp_buttons: 0u32 }
+    let ok7 = mango_web_frame(mut st, prev_inp, 1.0f32 / 60.0f32, 320u32, 180u32, mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr, mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d)
+    assert(ok7 == 1u32)
+    assert(st.world_idx == 6u32)
+    assert(ehdr.d3_ex_count > 5u32)
+
+    // Audio mixer emits finite non-silent stereo PCM
+    let pcm: Vec<f32> = Vec.filled(512u64, 0.0f32)
+    let nf = mango_web_mix_audio(mut st, 48000u32, mut pcm)
+    assert(nf == 256u32)
+    let peak = 0.0f32
+    for si in 0..512u64 {
+        let s = pcm[si]
+        assert(std.f32.is_finite(s))
+        let a = std.f32.abs(s)
+        if a > peak { peak = a }
+    }
+    assert(peak > 0.01f32)
+}
