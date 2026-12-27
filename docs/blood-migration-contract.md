@@ -1,9 +1,9 @@
 # Blood / Fletch Migration Contract & Steam Flat-C ABI Spec
 
-- **Status:** Round 6 Verified — Fletch `v0.1.0-beta.4` (`c161585`) pinned; Linux Clang 18 build, `R5-01`, and `R5-02` CLOSED
-- **Baseline:** `super-mango-whimsy` `main` (post-`f3d7e69`) against Fletch `v0.1.0-beta.4` (`c1615857cb235f86cd21f55d62fcc580ea926ea5`)
-- **Companion Docs:** [fletch-blood-rewrite-spike.md](./fletch-blood-rewrite-spike.md) · [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md)
-- **Read-Only External Trees:** Fletch `v0.1.0-beta.4` (`c161585`) Round 6 verification is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
+- **Status:** Round 8/9 Verified — Fletch `v0.1.0-beta.6` (`a87ae2a`) pinned; Metal `1-1` + 7-World Parity (`67.94 FPS`, `encoders=4`), `mango_win`, and Zero-Import `mango_web` (`484.1 KiB`) Landed on `main`
+- **Baseline:** `super-mango-whimsy` `main` (`c97ffe0`) against Fletch `v0.1.0-beta.6` (`a87ae2a87a4dfbf46c5d0beff03eca5c8c7c908a`)
+- **Companion Docs:** [fletch-blood-rewrite-spike.md](./fletch-blood-rewrite-spike.md) · [blood-ab-benchmark.md](./blood-ab-benchmark.md) · [tests/fixtures/blood-parity/README.md](../tests/fixtures/blood-parity/README.md)
+- **Read-Only External Trees:** Fletch `v0.1.0-beta.6` (`a87ae2a`) verification is complete; both `super-mango-editor` and the `fletch` repository/worktree remain strictly read-only from this repository.
 
 ---
 
@@ -127,14 +127,23 @@ blood run
 - **Minor P3 polish notes:**
   - `pkg/fletch_android/android/fletch_android.c`: rumble remains a stub returning `0`.
 
+### 4.2b Round 7–9 Resolution (`v0.1.0-beta.5` -> `v0.1.0-beta.6` / `a87ae2a`)
+
+- **Metal / iOS TBDR `MTLRenderCommandEncoder` batching — CLOSED:** Compatible consecutive 3D draws coalesce into `encoders=4`; combined with Early-Z front-to-back draw order, backdrop extra-light culling, and `shadow_map_size = 768`, Stage `1-1` on Apple Silicon M1 reaches **`67.94 FPS` cold / `67.63 FPS` warm serialized** (`present_ms = 10.99 ms` = `91.0 FPS` GPU-only).
+- **F0-tinted sky-IBL + equirectangular env maps — CLOSED:** `64×32` equirect sky-IBL + warm 24k metallic gold tuning eliminated grey/blue sky wash (`G/R = 0.66–0.73` across outdoor worlds).
+- **Per-vertex `vec4` tangents (`TBN`) — CLOSED:** Wired through glTF `TANGENT`, `skin_tangents_into`, `compute_tangents()`, and `tangent_to_world()` across all 5 GPU emitters.
+- **Procedural `Skybox3D` aurora/starfield + linearized `AgxTonemap` (`gamma = 2.2`) — CLOSED:** Removed the temporary `gamma = 1.0` workaround; 7-world sweep passes `7/7` PNGs (`660.14 ms`, `0` model/texture/audio failures, `Y_max = 244.9–254.6`, Nordic cobalt-twilight `6-1` aurora contrast `2.25–2.72×`, flush `3-1` molten-ember horizon glow).
+- **Web `R5-03` (`draw_shader_texture_depth`) — CLOSED:** Wired into `GpuPassCanvas` + `bridge.mjs` WebGPU/WebGL2.
+- **4-Platform targets landed (`PR #13` / `c97ffe0`):** Added `blood/apps/mango_win` (Windows D3D11 + WASAPI + Steam) and `blood/apps/mango_web` (freestanding zero-import Wasm32, `495,742 B` / `484.1 KiB`, `caps: []`, `test_caps: []`, `0` imports, phase-continuous stereo audio).
+
 ### 4.3 Native Steam Desktop Exit Gate (Phases 0–4)
 
 - [x] **Real asset decode:** `fletch/ktx2.blood` (`parse_ktx2_bytes` + `load_texture_ktx2_bytes`) decodes `72/72` `desktop/assets-blood/textures/*.ktx2` (`BC7+Zstd`, `50` `vkFormat=145` / `22` `vkFormat=146`, `supercompressionScheme = 2`), `fletch/meshopt.blood` + `model.blood` decode `48/48` `desktop/assets-blood/models/*.glb` (`0` Draco, `0` non-finite), and `P9` deep sanity passes on `mango.glb` and `axe_trap.glb`.
 - [x] **Gamepad rumble / haptics:** `set_gamepad_vibration` implemented across Windows (`XInputSetState`), Linux (`evdev FF_RUMBLE`), Apple (`CoreHaptics`), and Web (`vibrationActuator`); `P8` passes `5/5` `InputState` checks.
 - [x] **Lazy streaming MP3 + 3-stem phase sync:** `Mp3Stream` + `Mixer.load_music_mp3` + `Mixer.play_music_sync` verified across `50/50` MP3s (`1.97 MB` compressed vs `96.83 MB` eager PCM = `49.1×`), bit-exact streaming/seek parity (`0.0`), and `0.0`-frame drift across `16.0s` wrap at `1.12x` Wonder pitch.
-- [ ] **Shadow-aware volumetric god-rays (hardware parity):** Confirm World 1 cathedral sunbeams match `parity_1_1_spawn.png` / `parity_1_1_mid_valley.png` / `parity_1_1_goal.png` on Apple Silicon Metal hardware (`P5` + `P8` software combo already pass).
-- [ ] **Live Steam Overlay & Deck check:** Verify `Shift+Tab` overlay, floating Deck OSK, Workshop publish/query/subscribe/download, Share Lobbies (`+connect_lobby`), and Cloud `_meta.keys` merge against real Metal, Vulkan (Linux/SteamOS), and D3D11 swapchains.
-- [ ] **Parity suite green:** `mango_core`, `mango_render`, and `mango_studio` match all 5 JSON fixtures under `tests/fixtures/blood-parity/` (`stages_35.json`, `physics_traces_60hz.json`, `world1_render_parity_spec.json`, `creator_qr_pacing_parity.json`, `world_biomes_and_systems_parity.json`).
+- [x] **Hardware Metal visual parity across Worlds 1–7 (`>= 1:1`, `67.94 FPS`):** Verified on Apple Silicon M1 Metal (`v0.1.0-beta.6` / `a4dea98`): Stage `1-1` `67.94 FPS` cold / `67.63 FPS` warm (`present_ms = 10.99 ms` = `91.0 FPS` GPU-only, `encoders = 4`), `7/7` worlds (`660.14 ms`, `0` fails), linearized `AgxTonemap` (`gamma = 2.2`), equirect sky-IBL gold (`G/R = 0.66–0.73`), `TBN`, translucent 128-seg aurora (`6-1`), and flush ember horizon (`3-1`).
+- [ ] **Live Steam Overlay & Deck check:** Verify `Shift+Tab` overlay, floating Deck OSK, Workshop publish/query/subscribe/download, Share Lobbies (`+connect_lobby`), and Cloud `_meta.keys` merge against real Metal, Vulkan (Linux/SteamOS), and D3D11 swapchains (gated on Steamworks KYC approval).
+- [x] **Parity suite green:** `parity_runner` passes `5/5` JSON fixtures (`stages_35.json`, `physics_traces_60hz.json`, `world1_render_parity_spec.json`, `creator_qr_pacing_parity.json`, `world_biomes_and_systems_parity.json`) in `50 ms` (`4,992 KiB` RSS), plus `42/42` Blood tests, `37/37` `--asan` tests (`0` leaks), `3/3 --prove` kernels (`2 proved, 0 checked` each), and `9/9 round4_probe`.
 
 ### 4.4 Web Cutover Exit Gate (Phase 5 — `mango_web` Wasm32)
 
@@ -144,4 +153,6 @@ blood run
 - [x] **Tuned M15 GPU staging limits:** `M15_DEFAULT_LIMITS` raised (`maxD3=256`, `maxU3=256`, `maxTd=64`, `maxTp=4194304`, `maxSd3=128`, `maxD3x=256`, `maxInst=512`).
 - [x] **Fix `R5-01` (P1 Web):** Verified in `v0.1.0-beta.4` (`c161585`): `W3C_STD_BTN_FOR_FLETCH` + `gp.buttons[6..7].value -> axes[4..5]` pass Node assertion checks.
 - [x] **Fix `R5-02` (P2 Web):** Verified in `v0.1.0-beta.4` (`c161585`): `DOM_BTN_TO_MASK` maps `ev.button=2 -> Right`, `ev.button=1 -> Middle`, and ignores out-of-range button indices.
-- [ ] **Budgets & wrapper intact:** Release Wasm32 (`clang 23` + `lld 23` ThinLTO) + minified `bridge.mjs` + World 1 assets remain `< 4.0 MB` initial payload and `< 12.0 MB` total `dist/` across desktop Chromium, Firefox, iOS Safari, and Android Chrome, while `src/about/`, `public/404.html`, `public/sw.js`, `public/manifest.webmanifest`, and GA4 Consent Mode v2 remain untouched static web assets.
+- [x] **Fix `R5-03` (P2 Web):** `draw_shader_texture_depth` wired into `GpuPassCanvas` + `bridge.mjs` WebGPU/WebGL2 in Fletch `v0.1.0-beta.6` (`a87ae2a`).
+- [x] **Freestanding `mango_web.wasm` build (`PR #13` / `c97ffe0`):** Release Wasm32 (`--emit cdylib --release --opt z`) builds to **`495,742 B` (`484.1 KiB`)** with **`0` Wasm imports**, `caps: []`, `test_caps: []`, and `64`-byte `@repr(C)` `MangoWebState`.
+- [ ] **Browser shell cutover & multi-browser QA:** Wire `mango_web.wasm` into minified `bridge.mjs` + `AudioWorklet` and verify World 1 payload `< 4.0 MB` and total `dist/ < 12.0 MB` across desktop Chromium, Firefox, iOS Safari, and Android Chrome, while keeping `src/about/`, `public/404.html`, `public/sw.js`, `public/manifest.webmanifest`, and GA4 Consent Mode v2 untouched static web assets.
