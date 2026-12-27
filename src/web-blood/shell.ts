@@ -10,6 +10,7 @@ import {
 import { BloodWebAudio, type AudioVolumeChannel } from './audio';
 import {
   DEFAULT_CONTROL_BINDINGS,
+  FIXED_FALLBACK_KEYS,
   cloneControlBindings,
   loadControlBindings,
   normalizeControlBindings,
@@ -1366,17 +1367,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             run: ti.run,
           };
           const gp = getFirstConnectedGamepad();
+          const boundPadButtons = new Set<number>(Object.values(controlBindings.buttons));
           const dz = Number.isFinite(controlBindings.deadZone) ? Math.max(0.05, Math.min(0.85, controlBindings.deadZone)) : 0.24;
           const lx = gp && gp.axes.length > 0 ? gp.axes[0] : 0;
           const ly = gp && gp.axes.length > 1 ? gp.axes[1] : 0;
           const padActive: Record<InputAction, boolean> = gp
             ? {
-                left: lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || isPadButtonDown(gp, 14),
-                right: lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || isPadButtonDown(gp, 15),
-                up: ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || isPadButtonDown(gp, 12),
-                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || isPadButtonDown(gp, 13),
+                left: lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || (!boundPadButtons.has(14) && isPadButtonDown(gp, 14)),
+                right: lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || (!boundPadButtons.has(15) && isPadButtonDown(gp, 15)),
+                up: ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || (!boundPadButtons.has(12) && isPadButtonDown(gp, 12)),
+                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || (!boundPadButtons.has(13) && isPadButtonDown(gp, 13)) || (!boundPadButtons.has(1) && isPadButtonDown(gp, 1)),
                 jump: isPadButtonDown(gp, controlBindings.buttons.jump),
-                run: isPadButtonDown(gp, controlBindings.buttons.run),
+                run: isPadButtonDown(gp, controlBindings.buttons.run) || (!boundPadButtons.has(2) && isPadButtonDown(gp, 2)) || (!boundPadButtons.has(7) && (((gp.buttons[7]?.value ?? 0) > 0.35) || isPadButtonDown(gp, 7))),
               }
             : { left: false, right: false, up: false, down: false, jump: false, run: false };
           const padPauseNow = gp ? isPadButtonDown(gp, 9) : false;
@@ -1393,15 +1395,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           for (const action of GAMEPAD_ACTIONS) {
             const boundCode = controlBindings.keys[action];
             const canonCode = CANONICAL_ACTION_KEYS[action];
-            const allowArrowFallback =
-              (action === 'left' || action === 'right' || action === 'up' || action === 'down') &&
-              !boundCodes.has(canonCode);
+            const fallbacks = FIXED_FALLBACK_KEYS[action];
             const tOn = touchActive[action];
             const pOn = padActive[action];
             if (tOn) nextTouchActions.add(action);
             if (pOn) nextPadActions.add(action);
-            const kDown = physKeys.has(boundCode) || (allowArrowFallback && physKeys.has(canonCode));
-            const kPressed = physPressed.has(boundCode) || (allowArrowFallback && physPressed.has(canonCode));
+            const kDown = physKeys.has(boundCode) || fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc));
+            const kPressed = physPressed.has(boundCode) || fallbacks.some((fc) => !boundCodes.has(fc) && physPressed.has(fc));
             const tPressed = tOn && !prevTouchActions.has(action);
             const pPressed = pOn && !prevPadActions.has(action);
             if (kDown || tOn || pOn) effKeys.add(canonCode);
