@@ -338,6 +338,7 @@ pub struct MangoFletchWorld {
     pub flip_dur: f32 = 0.32f32
     pub on_climbable: bool = false
     pub in_water_prev: bool = false
+    pub climb_detach_timer: f32 = 0.0f32
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -1619,6 +1620,7 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         w.water_skim_timer = 0.0f32
         w.can_water_skim = false
         w.in_water_prev = false
+        w.climb_detach_timer = 0.0f32
         w.air_down_tap_timer = 0.0f32
         w.roll_coyote_timer = 0.0f32
         w.stomp_combo = 0u32
@@ -1643,6 +1645,7 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         w.water_skim_timer = 0.0f32
         w.can_water_skim = false
         w.in_water_prev = false
+        w.climb_detach_timer = 0.0f32
         w.is_rolling = false
         w.is_crouching = false
         w.is_fast_falling = false
@@ -1677,6 +1680,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if w.invuln_timer > 0.0f32 { w.invuln_timer = std.f32.max(0.0f32, w.invuln_timer - dt) }
     if w.star_power_timer > 0.0f32 { w.star_power_timer = std.f32.max(0.0f32, w.star_power_timer - dt) }
     if w.wall_coyote_timer > 0.0f32 { w.wall_coyote_timer = std.f32.max(0.0f32, w.wall_coyote_timer - dt) }
+    if w.climb_detach_timer > 0.0f32 { w.climb_detach_timer = std.f32.max(0.0f32, w.climb_detach_timer - dt) }
     if w.bounce_cooldown > 0.0f32 { w.bounce_cooldown = std.f32.max(0.0f32, w.bounce_cooldown - dt) }
     if w.roll_cooldown > 0.0f32 { w.roll_cooldown = std.f32.max(0.0f32, w.roll_cooldown - dt) }
     if w.roll_coyote_timer > 0.0f32 { w.roll_coyote_timer = std.f32.max(0.0f32, w.roll_coyote_timer - dt) }
@@ -1908,7 +1912,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let was_grounded = w.char_state.grounded
     let pre_step_vy = w.char_state.vel.y
     let (pre_fc, pre_fs, _pre_col) = w.cw.point_contents_filtered(w.char_state.pos.add(math.Vec3.new(0.0f32, 0.12f32, 0.0f32)), qf)
-    let pre_on_climb = w.on_climbable || (pre_fc & fletch.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch.SURF_CLIMBABLE) != 0u32
+    let touching_climb = (pre_fc & fletch.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch.SURF_CLIMBABLE) != 0u32
+    let pre_on_climb = w.climb_detach_timer <= 0.0f32 && touching_climb && (w.on_climbable || std.f32.abs(inp.climb_y) > 0.1f32)
     if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
     else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
 
@@ -2151,14 +2156,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
     let pre_vel_y = w.char_state.vel.y
     let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
-    w.on_climbable = cstep.on_climbable
     w.in_water_prev = cstep.in_water
-    if cstep.on_climbable {
-        w.ground_pound_state = 0u8
-        w.ground_pound_timer = 0.0f32
-        w.is_fast_falling = false
-        w.air_down_tap_timer = 0.0f32
-    }
     if water_skimmed {
         // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
         w.char_state.vel.y = 7.65f32
@@ -2171,6 +2169,15 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if jumped_any {
         w.jump_cut_applied = false
         w.bounced_this_air = false
+        if w.on_climbable || touching_climb {
+            w.climb_detach_timer = 0.16f32
+            w.on_climbable = false
+        }
+    }
+    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any
+    if w.on_climbable {
+        w.is_fast_falling = false
+        w.air_down_tap_timer = 0.0f32
     }
 
     // Water skim window only remains active while airborne inside water contact
@@ -2183,7 +2190,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
-    if !w.char_state.grounded && !cstep.in_water && !cstep.on_climbable && w.ground_pound_state == 0u8 {
+    if !w.char_state.grounded && !cstep.in_water && !w.on_climbable && w.ground_pound_state == 0u8 {
         if w.is_fast_falling {
             w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.65f32 * dt
             if w.char_state.vel.y < -13.33f32 { w.char_state.vel.y = -13.33f32 }
@@ -2589,7 +2596,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         grounded: w.char_state.grounded,
         in_water: cstep.in_water,
         on_slippery: cstep.on_slippery,
-        on_climbable: cstep.on_climbable,
+        on_climbable: w.on_climbable,
         jumped: jumped_any,
         stepped_up: cstep.stepped_up,
         world_contacts: pstats.world_contact_count,
