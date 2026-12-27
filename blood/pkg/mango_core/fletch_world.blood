@@ -1243,6 +1243,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 if lvl.get("platforms") is .Some(plats) {
                     for pi in 0..plats.len() {
                         if plats.at(pi) is .Some(pv) {
+                            if fw_doc_str(pv, "surface", "") == "pillar" { continue }
                             let px0 = fw_doc_f32(pv, "x", 0.0f32)
                             let pw = fw_doc_u32(pv, "tile_width", 1u32).to_f32() * TILE_SIZE.to_f32()
                             let th = fw_doc_u32(pv, "tile_height", 1u32).to_f32()
@@ -1274,6 +1275,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 if lvl.get("platforms") is .Some(plats) {
                     for pi in 0..plats.len() {
                         if plats.at(pi) is .Some(pv) {
+                            if fw_doc_str(pv, "surface", "") == "pillar" { continue }
                             let px0 = fw_doc_f32(pv, "x", 0.0f32)
                             let pw = fw_doc_u32(pv, "tile_width", 1u32).to_f32() * TILE_SIZE.to_f32()
                             let th = fw_doc_u32(pv, "tile_height", 1u32).to_f32()

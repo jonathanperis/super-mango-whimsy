@@ -380,7 +380,7 @@ priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
             arr[j]
         },
         .BasaltSlab => {
-            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.025f32, 0.088f32, 0.095f32, 0.052f32, -0.045f32, -0.115f32]
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.025f32, 0.088f32, 0.095f32, 0.052f32, -0.045f32, -0.22f32]
             arr[j]
         },
         .SnowCap | .WhimsyCap | .CloudMarble => {
@@ -506,7 +506,7 @@ pub fn build_sculpted_cliff_kind(
     kind: CliffKind, step_front: f32, step_back: f32,
     seed: i32, biome_id: str,
 ) -> fletch.Mesh3D {
-    let top_y = if biome_id == "magma_basalt" { surf_top_y + 0.08f32 } else { surf_top_y - 0.05f32 }
+    let top_y = surf_top_y - 0.05f32
     let cx = (x0 + x1) * 0.5f32
     let base_hx = std.f32.max(0.20f32, (x1 - x0) * 0.5f32 - (if kind == .Floor { 0.015f32 } else { 0.01f32 }))
     let base_hz = if kind == .Pillar {
@@ -920,20 +920,20 @@ priv fn append_flora_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, sx: f3
     let b = m.vertices.len().to_u32()
     let hw = sx * 0.5f32
     let u0_raw = if quad_idx == 1i32 { 0.5f32 } else { 0.0f32 }
-    let v0_raw = if quad_idx == 2i32 { 0.0f32 } else { 0.5f32 }
+    let v0_raw = if quad_idx == 2i32 { 0.5f32 } else { 0.0f32 }
     let pad: f32 = 0.008f32
     let u_min = u0_raw + pad
     let u_max = u0_raw + 0.5f32 - pad
-    let v_min = v0_raw + pad
-    let v_max = v0_raw + 0.5f32 - pad
+    let v_top = v0_raw + pad
+    let v_bot = v0_raw + 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let tz = -0.20f32 * sy
     let n = math.Vec3.new(0.0f32, 0.20f32, 0.98f32)
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y - 0.02f32, cz), n, math.Vec2.new(ul, v_min), tint))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y - 0.02f32, cz), n, math.Vec2.new(ur, v_min), tint))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ur, v_max), tint))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ul, v_max), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y - 0.02f32, cz), n, math.Vec2.new(ul, v_bot), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y - 0.02f32, cz), n, math.Vec2.new(ur, v_bot), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ur, v_top), tint))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy - 0.02f32, cz + tz), n, math.Vec2.new(ul, v_top), tint))
     m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
     m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
 }
@@ -944,15 +944,15 @@ priv fn append_plunge_foam_card(mut m: fletch.Mesh3D, cx: f32, y: f32, cz: f32, 
     let pad: f32 = 0.010f32
     let u_min = 0.5f32 + pad
     let u_max = 1.0f32 - pad
-    let v_min = pad
-    let v_max = 0.5f32 - pad
+    let v_top = 0.5f32 + pad
+    let v_bot = 1.0f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let c = fletch.Rgba.new(255u8, 255u8, 255u8, 224u8)
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y, cz), math.Vec3.Z, math.Vec2.new(ul, v_min), c))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y, cz), math.Vec3.Z, math.Vec2.new(ur, v_min), c))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ur, v_max), c))
-    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ul, v_max), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y, cz), math.Vec3.Z, math.Vec2.new(ul, v_bot), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y, cz), math.Vec3.Z, math.Vec2.new(ur, v_bot), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx + hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ur, v_top), c))
+    m.vertices.push(fletch.Vertex3D.new(math.Vec3.new(cx - hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ul, v_top), c))
     m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
     m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
 }
@@ -1281,6 +1281,11 @@ pub fn build_stage_terrain_gpu(
     let is_skyway = biome_id == "cloudspire_skyway"
     if is_meadow || biome_id == "canopy_glade" || is_skyway {
         add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(26.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        if is_meadow || biome_id == "canopy_glade" {
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+            add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(1540.0).to_f32(), floor_top_y, -0.62f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch.WHITE)
+        }
         if is_meadow {
             // Soft overhanging leafy framing frond anchored off the top-left screen margin (Meadow only)
             let bough_q = math.Quat.from_axis_angle(math.Vec3.Z, -0.65f32).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.35f32))

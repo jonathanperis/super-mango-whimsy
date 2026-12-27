@@ -55,6 +55,21 @@ pub fn surface_top_y_at_px(stage: view StageVisualData, x_px: f32) -> f32 {
     best_y
 }
 
+pub fn terrace_top_y_at_px(stage: view StageVisualData, x_px: f32) -> f32 {
+    let best_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    for i in 0..stage.platforms.len() {
+        let pl = stage.platforms[i]
+        if pl.is_pillar { continue }
+        let x0 = pl.x_px - 2.0f32
+        let x1 = pl.x_px + pl.tile_width.to_f32() * 48.0f32 + 2.0f32
+        if x_px >= x0 && x_px <= x1 {
+            let py = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+            if py > best_y { best_y = py }
+        }
+    }
+    best_y
+}
+
 priv fn bk_empty() -> fletch.Mesh3D {
     fletch.Mesh3D { vertices: [], indices: [] }
 }
