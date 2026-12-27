@@ -18,6 +18,7 @@ pub struct StageFloatPlatDesc {
     pub x_px: f32
     pub y_px: f32
     pub tile_count: u32
+    pub is_dynamic: bool
 }
 
 @derive(Copy)
@@ -363,10 +364,12 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     if root.get("float_platforms") is .Some(fps) {
         for i in 0..fps.len() {
             if fps.at(i) is .Some(fpv) {
+                let fmode = doc_str(fpv, "mode", "STATIC")
                 float_platforms.push(StageFloatPlatDesc {
                     x_px: doc_f32(fpv, "x", 0.0f32),
                     y_px: doc_f32(fpv, "y", 180.0f32),
                     tile_count: doc_u32(fpv, "tile_count", 3u32),
+                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE",
                 })
             }
         }
@@ -526,11 +529,11 @@ pub fn builtin_stage_1_1_visual() -> StageVisualData {
         ropes: [],
         bridges: [StageBridgeDesc { x_px: 520.0f32, y_px: 172.0f32, brick_count: 5u32 }],
         float_platforms: [
-            StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32 },
-            StageFloatPlatDesc { x_px: 1096.0f32, y_px: 164.0f32, tile_count: 3u32 },
-            StageFloatPlatDesc { x_px: 1272.0f32, y_px: 182.0f32, tile_count: 4u32 },
-            StageFloatPlatDesc { x_px: 1372.0f32, y_px: 164.0f32, tile_count: 4u32 },
-            StageFloatPlatDesc { x_px: 1472.0f32, y_px: 174.0f32, tile_count: 4u32 },
+            StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1096.0f32, y_px: 164.0f32, tile_count: 3u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1272.0f32, y_px: 182.0f32, tile_count: 4u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1372.0f32, y_px: 164.0f32, tile_count: 4u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1472.0f32, y_px: 174.0f32, tile_count: 4u32, is_dynamic: false },
         ],
         bouncepads: [
             StageBouncepadDesc { x_px: 332.0f32, is_medium: false, is_high: false },
@@ -1248,16 +1251,8 @@ priv fn draw_stage_entities(
             }
             for fi in 0..r.stage.float_platforms.len() {
                 let fp = r.stage.float_platforms[fi]
-                let fp_half_w = std.f32.max(0.25f32, mango_core.wsize((fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
-                let fp_cx = mango_core.wx(fp.x_px.to_f64()).to_f32() + fp_half_w
+                if fp.is_dynamic { continue }
                 let fp_y = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                let is_dynamic = for mi in 0..fw.moving_plats.len() {
-                    let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                    if !mp.is_bridge && std.f32.abs(mp.base_pos.x - fp_cx) < 0.35f32 && std.f32.abs((mp.base_pos.y + mp.half_ext.y) - fp_y) < 0.25f32 {
-                        break true
-                    }
-                } else { false }
-                if is_dynamic { continue }
                 for k in 0..fp.tile_count {
                     let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                     if px >= lo && px <= hi {
