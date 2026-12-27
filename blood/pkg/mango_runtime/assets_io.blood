@@ -266,7 +266,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     }
     let glb_ns = tg_timer.elapsed_ns()
     let tk_timer = std.time.Timer.start()
-    let ktx_textures: [(str, str); 13] = [
+    let ktx_textures: [(str, str); 14] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
         ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
         ("grass_turf_rough", "textures/grass_turf_rough.ktx2"),
@@ -280,8 +280,9 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("craft_clay_detail_normal", "textures/micro_clay_detail_normal.ktx2"),
         ("craft_felt_detail_normal", "textures/micro_felt_detail_normal.ktx2"),
         ("craft_thickness_sss", "textures/craft_thickness_sss.ktx2"),
+        ("meadow_flora_atlas", "textures/meadow_flora_atlas.ktx2"),
     ]
-    for i in 0..13u64 {
+    for i in 0..14u64 {
         let bytes = read_asset_bytes(ktx_textures[i].1)
         if bytes.len() > 0u64 { let _ = bank.register_ktx2(ktx_textures[i].0, bytes) }
     }
