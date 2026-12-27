@@ -1590,7 +1590,7 @@ priv fn draw_stage_entities(
         if bank.find_model_idx("butterfly") is .Some(bfid) {
             let bf_insts: Vec<fletch.Instance3D> = []
             for bi in 0..8i32 {
-                let bx = 2.8f32 + bi.to_f32() * 4.4f32 + std.f32.sin(time_sec * 0.7f32 + bi.to_f32() * 1.9f32) * 0.9f32
+                let bx = 3.45f32 + bi.to_f32() * 4.4f32 + std.f32.sin(time_sec * 0.7f32 + bi.to_f32() * 1.9f32) * 0.9f32
                 if bx >= lo && bx <= hi {
                     let by = 2.55f32 + (bi % 3i32).to_f32() * 0.55f32 + std.f32.sin(time_sec * 2.8f32 + bi.to_f32() * 2.3f32) * 0.28f32
                     let bz = -1.2f32 - (bi % 2i32).to_f32() * 1.4f32
