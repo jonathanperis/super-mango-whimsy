@@ -130,11 +130,11 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
             fletch.Material3D {
                 albedo: p.material.albedo,
-                metallic: 0.78f32,
-                roughness: 0.22f32,
-                specular: 0.85f32,
-                emissive: fletch.Rgba.rgb(255u8, 196u8, 42u8),
-                emissive_strength: 0.04f32,
+                metallic: 0.64f32,
+                roughness: 0.24f32,
+                specular: 0.88f32,
+                emissive: fletch.Rgba.rgb(255u8, 204u8, 52u8),
+                emissive_strength: 0.11f32,
             }
         } else {
             p.material
