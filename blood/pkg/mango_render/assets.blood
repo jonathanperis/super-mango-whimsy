@@ -107,14 +107,55 @@ pub fn sculpt_craggy_mountain_mesh(mut m: fletch_3d.Mesh3D) {
         let az = std.f32.atan2(p.z, p.x)
         let env = std.f32.sin(h * 3.14159265f32) * (1.0f32 - 0.30f32 * h)
         let r_scale = 1.0f32 + env * (
-            0.14f32 * std.f32.sin(az * 3.0f32 + h * 1.9f32) +
-            0.09f32 * std.f32.cos(az * 5.0f32 - h * 2.7f32) +
-            0.06f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(az * 4.0f32 + 0.7f32)))
+            0.16f32 * std.f32.sin(az * 3.0f32 + h * 1.9f32) +
+            0.11f32 * std.f32.cos(az * 5.0f32 - h * 2.7f32) +
+            0.09f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(az * 4.0f32 + 0.7f32)))
         )
-        let dy = env * 0.07f32 * std.f32.sin(az * 3.0f32 + 0.6f32)
-        m.vertices[vi].pos = math.Vec3.new(p.x * r_scale, p.y + dy, p.z * r_scale)
+        let ct = std.f32.clamp((h - 0.68f32) / 0.32f32, 0.0f32, 1.0f32)
+        let crown_pinch = 1.0f32 - 0.24f32 * (ct * ct * (3.0f32 - 2.0f32 * ct))
+        let eff_r = r_scale * crown_pinch
+        let dy = env * 0.09f32 * std.f32.sin(az * 3.0f32 + 0.6f32)
+        m.vertices[vi].pos = math.Vec3.new(p.x * eff_r, p.y + dy, p.z * eff_r)
     }
     recompute_mesh_normals(mut m)
+}
+
+/// Tints coin recessed inner faces warm amber-gold and outer bezel/raised emblem bright sunlit gold.
+pub fn sculpt_coin_bezel_contrast(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let sum_x: f32 = 0.0f32
+    let sum_y: f32 = 0.0f32
+    for vi in 0..vlen {
+        sum_x = sum_x + m.vertices[vi].pos.x
+        sum_y = sum_y + m.vertices[vi].pos.y
+    }
+    let inv_n = 1.0f32 / vlen.to_f32()
+    let cx = sum_x * inv_n
+    let cy = sum_y * inv_n
+    let max_r: f32 = 0.001f32
+    let max_z: f32 = 0.001f32
+    for vi in 0..vlen {
+        let p = m.vertices[vi].pos
+        let dx = p.x - cx
+        let dy = p.y - cy
+        let r = std.f32.sqrt(dx * dx + dy * dy)
+        let az = std.f32.abs(p.z)
+        if r > max_r { max_r = r }
+        if az > max_z { max_z = az }
+    }
+    let inner_col = fletch_core.Rgba.rgb(232u8, 166u8, 36u8)
+    let rim_col = fletch_core.Rgba.rgb(255u8, 232u8, 118u8)
+    for vi in 0..vlen {
+        let p = m.vertices[vi].pos
+        let dx = p.x - cx
+        let dy = p.y - cy
+        let rn = std.f32.clamp(std.f32.sqrt(dx * dx + dy * dy) / max_r, 0.0f32, 1.0f32)
+        let zn = std.f32.clamp(std.f32.abs(p.z) / max_z, 0.0f32, 1.0f32)
+        let rim_t = std.f32.clamp(std.f32.max((rn - 0.68f32) / 0.24f32, (zn - 0.72f32) / 0.24f32), 0.0f32, 1.0f32)
+        let c = lerp_carapace_rgba(inner_col, rim_col, rim_t)
+        m.vertices[vi].color = fletch_core.Rgba.new(c.r, c.g, c.b, m.vertices[vi].color.a)
+    }
 }
 
 pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D) {
@@ -404,6 +445,10 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 bm.vertices[vi].color = fletch_core.Rgba.new(cr, cg, cb, bm.vertices[vi].color.a)
             }
             fletch_3d.load_mesh_gpu(bm)
+        } else if (key == "coin" || key == "wonder_coin") && p.texture.is_none() {
+            let cm = p.mesh.clone()
+            sculpt_coin_bezel_contrast(mut cm)
+            fletch_3d.load_mesh_gpu(cm)
         } else {
             fletch_3d.load_mesh_gpu(p.mesh)
         }
@@ -534,14 +579,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.95f32 } else { 0.75f32 }, if is_coin { 0.04f32 } else { 0.10f32 })
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 1.0f32 } else { 0.75f32 }, if is_coin { 0.04f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 226u8, 86u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.42f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.16f32 } else { 0.16f32 },
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 194u8, 34u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.30f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.14f32 } else { 0.16f32 },
                     specular: if is_coin { 1.0f32 } else { 0.95f32 },
-                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 198u8, 42u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
-                    emissive_strength: if is_coin { 0.18f32 } else { 0.24f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 146u8, 12u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.32f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
@@ -840,7 +885,7 @@ pub fn step_morph_weights_7(cur: [f32; 7], goal: [f32; 7], dt: f32) -> [f32; 7] 
     let out: [f32; 7] = [0.0f32; 7]
     for i in 0..7u64 {
         let d = goal[i] - cur[i]
-        out[i] = if std.f32.abs(d) < 0.008f32 { goal[i] } else { cur[i] + d * rate }
+        out[i] = if std.f32.abs(d) < 0.025f32 { goal[i] } else { cur[i] + d * rate }
     }
     out
 }
@@ -878,7 +923,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.018f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.055f32 {
                         morph_dirty = true
                         break
                     }
@@ -1044,7 +1089,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.018f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.055f32 {
                         morph_dirty = true
                         break
                     }

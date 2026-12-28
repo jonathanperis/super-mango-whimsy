@@ -1154,6 +1154,8 @@ pub fn build_stage_terrain_gpu_ex(
             if is_meadow {
                 add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 0.5f32, 1.18f32, 0.76f32, 0.80f32), fletch_core.Rgba.rgb(152u8, 114u8, 84u8))
                 add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 2.1f32, 1.14f32, 0.72f32, 0.80f32), fletch_core.Rgba.rgb(132u8, 96u8, 70u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 1.3f32, 0.96f32, 0.64f32, 0.72f32), fletch_core.Rgba.rgb(142u8, 106u8, 78u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 2.8f32, 0.94f32, 0.62f32, 0.72f32), fletch_core.Rgba.rgb(124u8, 90u8, 66u8))
                 append_meadow_cliff_pebbles(mut foreground_groups, x0, x1, floor_top_y, world_w3d, span_seed)
             }
             span_seed = span_seed + 17i32
@@ -1170,8 +1172,8 @@ pub fn build_stage_terrain_gpu_ex(
             let half_w = gw3 * 0.5f32
             let l_ox: [f32; 4] = [-0.60f32, -0.18f32, 0.22f32, 0.62f32]
             let l_py: [f32; 4] = [-1.52f32, -1.42f32, -1.48f32, -1.56f32]
-            let l_sx: [f32; 4] = [0.86f32, 1.02f32, 0.98f32, 0.84f32]
-            let l_sy: [f32; 4] = [0.58f32, 0.68f32, 0.64f32, 0.56f32]
+            let l_sx: [f32; 4] = [0.96f32, 1.14f32, 1.10f32, 0.94f32]
+            let l_sy: [f32; 4] = [0.65f32, 0.76f32, 0.72f32, 0.63f32]
             for pf in 0..4u64 {
                 append_plunge_foam_card(mut plunge_foam_acc, gcx + l_ox[pf] * half_w, l_py[pf], 1.02f32 + (pf % 2u64).to_f32() * 0.04f32, l_sx[pf], l_sy[pf], (gi + pf) % 2u64 == 1u64)
             }

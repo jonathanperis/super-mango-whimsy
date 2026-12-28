@@ -160,6 +160,76 @@ export class BloodWebAudio {
     this.basePath = basePath;
   }
 
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    const ctx = new AC();
+    this.ctx = ctx;
+
+    // Safety dynamics limiter before destination so stacked SFX/stems never clip
+    let dest: AudioNode = ctx.destination;
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -3;
+      lim.knee.value = 12;
+      lim.ratio.value = 10;
+      lim.attack.value = 0.004;
+      lim.release.value = 0.14;
+      lim.connect(ctx.destination);
+      this.limiter = lim;
+      dest = lim;
+    }
+
+    this.masterGain = ctx.createGain();
+    this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
+    this.masterGain.connect(dest);
+
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = this.stageClearDucked ? this.volumes.music * 0.28 : this.volumes.music;
+    this.musicGain.connect(this.masterGain);
+
+    this.musicDuck = ctx.createGain();
+    this.musicDuck.gain.value = this.paused ? 0.34 : 1.0;
+    this.musicDuck.connect(this.musicGain);
+
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.value = this.effectiveMusicCutoff();
+      flt.Q.value = this.effectiveMusicQ();
+      flt.connect(this.musicDuck);
+      this.musicFilter = flt;
+    }
+
+    this.sfxGain = ctx.createGain();
+    this.sfxGain.gain.value = this.volumes.sfx;
+    this.sfxGain.connect(this.masterGain);
+
+    this.ambienceGain = ctx.createGain();
+    this.ambienceGain.gain.value = this.effectiveAmbienceGain();
+    this.ambienceGain.connect(this.masterGain);
+
+    if (typeof ctx.createBuffer === 'function') {
+      const sr = ctx.sampleRate || 48000;
+      const nb = ctx.createBuffer(1, Math.max(1024, Math.round(sr * 0.25)), sr);
+      const ch = nb.getChannelData(0);
+      for (let i = 0; i < ch.length; i += 1) ch[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = nb;
+    }
+
+    return ctx;
+  }
+
+  /** Pre-creates AudioContext & DSP graph during loading so first key gesture never stalls ~175 ms. */
+  prewarm(): void {
+    try {
+      this.ensureContext();
+    } catch {
+      // Ignore autoplay/environment errors; unlock() will retry on gesture
+    }
+  }
+
   unlock(biomeIdx: number): void {
     if (this.unlocked) {
       if (this.ctx?.state === 'suspended') {
@@ -168,60 +238,10 @@ export class BloodWebAudio {
       return;
     }
     try {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return;
-      const ctx = new AC();
-      this.ctx = ctx;
-
-      // Safety dynamics limiter before destination so stacked SFX/stems never clip
-      let dest: AudioNode = ctx.destination;
-      if (typeof ctx.createDynamicsCompressor === 'function') {
-        const lim = ctx.createDynamicsCompressor();
-        lim.threshold.value = -3;
-        lim.knee.value = 12;
-        lim.ratio.value = 10;
-        lim.attack.value = 0.004;
-        lim.release.value = 0.14;
-        lim.connect(ctx.destination);
-        this.limiter = lim;
-        dest = lim;
-      }
-
-      this.masterGain = ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
-      this.masterGain.connect(dest);
-
-      this.musicGain = ctx.createGain();
-      this.musicGain.gain.value = this.stageClearDucked ? this.volumes.music * 0.28 : this.volumes.music;
-      this.musicGain.connect(this.masterGain);
-
-      this.musicDuck = ctx.createGain();
-      this.musicDuck.gain.value = this.paused ? 0.34 : 1.0;
-      this.musicDuck.connect(this.musicGain);
-
-      if (typeof ctx.createBiquadFilter === 'function') {
-        const flt = ctx.createBiquadFilter();
-        flt.type = 'lowpass';
-        flt.frequency.value = this.effectiveMusicCutoff();
-        flt.Q.value = this.effectiveMusicQ();
-        flt.connect(this.musicDuck);
-        this.musicFilter = flt;
-      }
-
-      this.sfxGain = ctx.createGain();
-      this.sfxGain.gain.value = this.volumes.sfx;
-      this.sfxGain.connect(this.masterGain);
-
-      this.ambienceGain = ctx.createGain();
-      this.ambienceGain.gain.value = this.effectiveAmbienceGain();
-      this.ambienceGain.connect(this.masterGain);
-
-      if (typeof ctx.createBuffer === 'function') {
-        const sr = ctx.sampleRate || 48000;
-        const nb = ctx.createBuffer(1, Math.max(1024, Math.round(sr * 0.25)), sr);
-        const ch = nb.getChannelData(0);
-        for (let i = 0; i < ch.length; i += 1) ch[i] = Math.random() * 2 - 1;
-        this.noiseBuffer = nb;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
       }
 
       this.unlocked = true;
