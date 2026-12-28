@@ -3910,19 +3910,19 @@ priv fn draw_translucent_fx_pass(
         fletch_3d.set_fog_3d(fletch_3d.Fog3D.off())
         let au_tint = match r.stage.biome {
             .FrostbiteGlacier => fletch_core.Rgba.rgb(42u8, 255u8, 192u8),
-            .MagmaBasalt => fletch_core.Rgba.rgb(255u8, 108u8, 28u8),
+            .MagmaBasalt => fletch_core.Rgba.rgb(64u8, 38u8, 48u8),
             .ObsidianKeep => fletch_core.Rgba.rgb(255u8, 152u8, 52u8),
             .SunpetalMeadow | .CanopyGlade => fletch_core.Rgba.rgb(244u8, 252u8, 255u8),
             _ => fletch_core.Rgba.rgb(122u8, 214u8, 255u8),
         }
         let au_str = match r.stage.biome {
             .FrostbiteGlacier => 1.65f32,
-            .MagmaBasalt => 1.45f32,
+            .MagmaBasalt => 0.22f32,
             .ObsidianKeep => 1.35f32,
             .SunpetalMeadow | .CanopyGlade => 0.72f32,
             _ => 1.15f32,
         }
-        let use_add_aurora = r.stage.biome == .FrostbiteGlacier || r.stage.biome == .StarlightWhimsy || r.stage.biome == .ObsidianKeep || r.stage.biome == .MagmaBasalt
+        let use_add_aurora = r.stage.biome == .FrostbiteGlacier || r.stage.biome == .StarlightWhimsy || r.stage.biome == .ObsidianKeep
         if use_add_aurora { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive()) }
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,

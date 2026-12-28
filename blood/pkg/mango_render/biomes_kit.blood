@@ -758,56 +758,6 @@ priv fn bk_spire_belfry(mut op: fletch_3d.Mesh3D, cx: f32, top_y: f32, cz: f32) 
     bk_arch_ring(mut op, math.Vec3.new(cx - 0.46f32, top_y + 0.68f32, cz + 0.14f32), 0.12f32, 0.19f32, 0.06f32, 10u32, 0.0f32, 6.2831853f32, fletch_core.Rgba.rgb(112u8, 124u8, 140u8))
 }
 
-/// Organic bumpy volcanic ash puff matching `src/render/biomes/magmaBasalt.ts`.
-priv fn bk_ash_puff(
-    mut m: fletch_3d.Mesh3D,
-    center: math.Vec3,
-    rx: f32, ry: f32, rz: f32,
-    seed_i: i32,
-    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
-) {
-    let pi = 3.14159265f32
-    let two_pi = 6.2831853f32
-    let nr: u32 = 8u32
-    let ns: u32 = 12u32
-    let fi = seed_i.to_f32()
-    let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
-    let inv_ry = 1.0f32 / std.f32.max(0.001f32, ry)
-    let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
-    for ri in 0..nr {
-        let v0 = ri.to_f32() / nr.to_f32()
-        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
-        let th0 = v0 * pi; let th1 = v1 * pi
-        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
-        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
-        let c0 = bk_lerp_rgba(col_bot, col_top, v0)
-        let c1 = bk_lerp_rgba(col_bot, col_top, v1)
-        for si in 0..ns {
-            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
-            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
-            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
-            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
-            let dx0 = sr0 * cp0; let dy0 = sy0; let dz0 = sr0 * sp0
-            let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
-            let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
-            let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
-            let k0 = 1.0f32 + 0.11f32 * std.f32.sin(dx0 * 3.1f32 + fi * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - fi * 1.3f32)
-            let k1 = 1.0f32 + 0.11f32 * std.f32.sin(dx1 * 3.1f32 + fi * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - fi * 1.3f32)
-            let k2 = 1.0f32 + 0.11f32 * std.f32.sin(dx2 * 3.1f32 + fi * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - fi * 1.3f32)
-            let k3 = 1.0f32 + 0.11f32 * std.f32.sin(dx3 * 3.1f32 + fi * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - fi * 1.3f32)
-            let p0 = math.Vec3.new(center.x + dx0 * rx * k0, center.y + dy0 * ry * k0, center.z + dz0 * rz * k0)
-            let p1 = math.Vec3.new(center.x + dx1 * rx * k1, center.y + dy0 * ry * k1, center.z + dz1 * rz * k1)
-            let p2 = math.Vec3.new(center.x + dx2 * rx * k2, center.y + dy2 * ry * k2, center.z + dz2 * rz * k2)
-            let p3 = math.Vec3.new(center.x + dx3 * rx * k3, center.y + dy2 * ry * k3, center.z + dz3 * rz * k3)
-            let n0 = math.Vec3.new(dx0 * inv_rx, dy0 * inv_ry, dz0 * inv_rz).normalize_or_zero()
-            let n1 = math.Vec3.new(dx1 * inv_rx, dy0 * inv_ry, dz1 * inv_rz).normalize_or_zero()
-            let n2 = math.Vec3.new(dx2 * inv_rx, dy2 * inv_ry, dz2 * inv_rz).normalize_or_zero()
-            let n3 = math.Vec3.new(dx3 * inv_rx, dy2 * inv_ry, dz3 * inv_rz).normalize_or_zero()
-            bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
-        }
-    }
-}
-
 priv fn bk_sculpted_torch_flame(mut em_warm: fletch_3d.Mesh3D, base: math.Vec3, seed_i: i32) {
     let ember_b = fletch_core.Rgba.rgb(236u8, 78u8, 22u8)
     let ember_t = fletch_core.Rgba.rgb(255u8, 168u8, 48u8)
@@ -980,42 +930,40 @@ priv fn bk_caldera_peak(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D,
     }
     // Glowing molten crater core cap recessed inside caldera lip
     bk_sphere(mut em_warm, math.Vec3.new(cx, base_y + h - 0.12f32, pz), 1.04f32, 0.24f32, 1.04f32, 6u32, 12u32, fletch_core.Rgba.rgb(255u8, 178u8, 48u8), fletch_core.Rgba.rgb(255u8, 224u8, 112u8))
-    // Soft translucent updraft crater glow + trailing dark-slate ash wisps
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 0.10f32, base_y + h + 0.62f32, pz + 0.55f32), 2.35f32, 1.65f32, 20u32, fletch_core.Rgba.new(255u8, 126u8, 36u8, 52u8), fletch_core.Rgba.new(182u8, 62u8, 28u8, 0u8))
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 1.85f32, base_y + h + 2.35f32, pz + 0.35f32), 2.60f32, 1.40f32, 18u32, fletch_core.Rgba.new(72u8, 64u8, 78u8, 46u8), fletch_core.Rgba.new(72u8, 64u8, 78u8, 0u8))
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 3.65f32, base_y + h + 3.05f32, pz + 0.25f32), 2.95f32, 1.50f32, 18u32, fletch_core.Rgba.new(78u8, 70u8, 86u8, 38u8), fletch_core.Rgba.new(78u8, 70u8, 86u8, 0u8))
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 5.10f32, base_y + h + 3.65f32, pz + 0.10f32), 3.10f32, 1.55f32, 18u32, fletch_core.Rgba.new(84u8, 72u8, 92u8, 32u8), fletch_core.Rgba.new(84u8, 72u8, 92u8, 0u8))
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 0.95f32, base_y + h + 2.90f32, pz + 0.45f32), 2.20f32, 1.25f32, 16u32, fletch_core.Rgba.new(98u8, 64u8, 74u8, 34u8), fletch_core.Rgba.new(78u8, 60u8, 78u8, 0u8))
-    // 9-puff lighter caldera ash plume (scaled down so translucent wisps read airy)
-    let pl_x: [f32; 9] = [0.08f32, 0.48f32, 1.12f32, 2.02f32, 3.12f32, 4.18f32, -0.48f32, 1.56f32, 2.64f32]
-    let pl_y: [f32; 9] = [0.48f32, 1.18f32, 1.92f32, 2.56f32, 2.98f32, 3.20f32, 0.88f32, 2.26f32, 2.78f32]
-    let pl_z: [f32; 9] = [0.0f32, -0.14f32, -0.22f32, -0.32f32, -0.44f32, -0.52f32, 0.22f32, 0.48f32, 0.42f32]
-    let pl_r: [f32; 9] = [0.63f32, 0.80f32, 0.97f32, 1.10f32, 1.17f32, 0.98f32, 0.53f32, 0.73f32, 0.84f32]
-    let pl_bot: [fletch_core.Rgba; 9] = [
-        fletch_core.Rgba.rgb(212u8, 92u8, 32u8),
-        fletch_core.Rgba.rgb(182u8, 74u8, 34u8),
-        fletch_core.Rgba.rgb(144u8, 62u8, 38u8),
-        fletch_core.Rgba.rgb(112u8, 58u8, 52u8),
-        fletch_core.Rgba.rgb(92u8, 56u8, 60u8),
-        fletch_core.Rgba.rgb(84u8, 62u8, 72u8),
-        fletch_core.Rgba.rgb(186u8, 78u8, 38u8),
-        fletch_core.Rgba.rgb(118u8, 60u8, 50u8),
-        fletch_core.Rgba.rgb(94u8, 58u8, 62u8),
+    // Soft warm crater mouth glow + 10 layered radial-feathered translucent ash wisps (zero hard opaque spheres)
+    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 0.08f32, base_y + h + 0.48f32, pz + 0.56f32), 2.15f32, 1.48f32, 20u32, fletch_core.Rgba.new(255u8, 132u8, 42u8, 74u8), fletch_core.Rgba.new(182u8, 62u8, 28u8, 0u8))
+    let wx: [f32; 10] = [-0.28f32, 0.24f32, 0.78f32, 1.38f32, 2.02f32, 2.75f32, 3.48f32, 4.25f32, 5.05f32, 1.85f32]
+    let wy: [f32; 10] = [0.68f32, 1.12f32, 1.62f32, 2.12f32, 2.52f32, 2.86f32, 3.16f32, 3.48f32, 3.74f32, 3.08f32]
+    let wz: [f32; 10] = [0.46f32, 0.42f32, 0.38f32, 0.34f32, 0.30f32, 0.26f32, 0.22f32, 0.18f32, 0.14f32, 0.44f32]
+    let wrx: [f32; 10] = [1.35f32, 1.65f32, 2.05f32, 2.38f32, 2.65f32, 2.88f32, 3.10f32, 3.25f32, 3.40f32, 2.40f32]
+    let wry: [f32; 10] = [0.95f32, 1.12f32, 1.30f32, 1.42f32, 1.50f32, 1.55f32, 1.62f32, 1.65f32, 1.70f32, 1.32f32]
+    let w_center: [fletch_core.Rgba; 10] = [
+        fletch_core.Rgba.new(148u8, 66u8, 48u8, 76u8),
+        fletch_core.Rgba.new(136u8, 62u8, 48u8, 74u8),
+        fletch_core.Rgba.new(112u8, 56u8, 54u8, 70u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 68u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 62u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 56u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 50u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 44u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 38u8),
+        fletch_core.Rgba.new(76u8, 58u8, 74u8, 44u8),
     ]
-    let pl_top: [fletch_core.Rgba; 9] = [
-        fletch_core.Rgba.rgb(74u8, 62u8, 74u8),
-        fletch_core.Rgba.rgb(72u8, 62u8, 76u8),
-        fletch_core.Rgba.rgb(70u8, 60u8, 76u8),
-        fletch_core.Rgba.rgb(68u8, 60u8, 76u8),
-        fletch_core.Rgba.rgb(72u8, 64u8, 80u8),
-        fletch_core.Rgba.rgb(82u8, 74u8, 90u8),
-        fletch_core.Rgba.rgb(76u8, 64u8, 76u8),
-        fletch_core.Rgba.rgb(72u8, 62u8, 78u8),
-        fletch_core.Rgba.rgb(70u8, 62u8, 78u8),
+    let w_edge: [fletch_core.Rgba; 10] = [
+        fletch_core.Rgba.new(92u8, 52u8, 56u8, 0u8),
+        fletch_core.Rgba.new(92u8, 52u8, 56u8, 0u8),
+        fletch_core.Rgba.new(82u8, 52u8, 62u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
+        fletch_core.Rgba.new(68u8, 56u8, 74u8, 0u8),
     ]
-    for pi in 0..9u64 {
-        let r = pl_r[pi]
-        bk_ash_puff(mut op, math.Vec3.new(cx + pl_x[pi], base_y + h + pl_y[pi], pz + pl_z[pi]), r * 1.12f32, r * 0.80f32, r * 0.90f32, seed * 11i32 + pi.to_i32(), pl_bot[pi], pl_top[pi])
+    for wi in 0..10u64 {
+        let jx = (bk_hash(389i32, seed, wi.to_i32()) - 0.5f32) * 0.24f32
+        bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + wx[wi] + jx, base_y + h + wy[wi], pz + wz[wi]), wrx[wi], wry[wi], 20u32, w_center[wi], w_edge[wi])
     }
 }
 

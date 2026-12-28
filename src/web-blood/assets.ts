@@ -136,7 +136,7 @@ export interface DecodedRgbaImage {
 
 const MAX_TEX_DIM = 512;
 
-export async function decodeWebpToRgba(url: string, flipY = false): Promise<DecodedRgbaImage> {
+export async function decodeWebpToRgba(url: string, flipY = true): Promise<DecodedRgbaImage> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`texture fetch failed (${res.status}): ${url}`);
   const blob = await res.blob();
