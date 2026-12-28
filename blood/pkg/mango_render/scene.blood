@@ -48,6 +48,7 @@ pub struct StageRowDesc {
     pub x_px: f32
     pub y_px: f32
     pub tile_count: u32
+    pub is_brown: bool = false
 }
 
 @derive(Copy)
@@ -359,6 +360,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 168.0f32),
                     tile_count: doc_u32(item, "tile_count", 3u32),
+                    is_brown: doc_str(item, "vine_type", "green") == "brown",
                 })
             }
         }
@@ -424,11 +426,12 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
             if fps.at(i) is .Some(fpv) {
                 let fmode = doc_str(fpv, "mode", "STATIC")
                 let ftrack = doc_str(fpv, "trackId", "")
+                let fch = doc_u32(fpv, "channel", 0u32)
                 float_platforms.push(StageFloatPlatDesc {
                     x_px: doc_f32(fpv, "x", 0.0f32),
                     y_px: doc_f32(fpv, "y", 180.0f32),
                     tile_count: doc_u32(fpv, "tile_count", 3u32),
-                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64,
+                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64 || fch > 0u32,
                 })
             }
         }
@@ -1993,7 +1996,7 @@ priv fn fw_sensor_visible(fw: view mango_core.MangoFletchWorld, kind: u8, wx_p: 
     for i in 0..fw.sensors.len() {
         let s = fw.sensors[i]
         if s.kind == kind && std.f32.abs(s.pos.x - wx_p) < 0.25f32 && std.f32.abs(s.pos.y - wy_p) < 0.25f32 {
-            return s.active
+            return s.active && (kind == mango_core.FW_SENSOR_P_SWITCH || mango_core.fw_channel_visible(fw, s.channel))
         }
     }
     true
@@ -2336,7 +2339,7 @@ priv fn draw_stage_entities(
         if use_live {
             for mi in 0..fw.moving_plats.len() {
                 let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                if !mp.active || mp.is_bridge { continue }
+                if !mp.active || mp.is_bridge || !mango_core.fw_channel_visible(fw, mp.channel) { continue }
                 let x_l = mp.cur_pos.x - mp.half_ext.x
                 let x_r = mp.cur_pos.x + mp.half_ext.x
                 if x_r >= lo && x_l <= hi {
@@ -2778,7 +2781,7 @@ priv fn draw_stage_entities(
                 let x0 = mango_core.wx(vn.x_px.to_f64()).to_f32()
                 if x0 >= lo && x0 <= hi {
                     let sway_phase = std.f32.sin(time_sec * 1.6f32 + i.to_f32() * 1.1f32)
-                    let vine_tint = fletch.Rgba.rgb(92u8, 212u8, 86u8)
+                    let vine_tint = if vn.is_brown { fletch.Rgba.rgb(142u8, 96u8, 56u8) } else { fletch.Rgba.rgb(92u8, 212u8, 86u8) }
                     for k in 0..vn.tile_count {
                         let frac = k.to_f32() / std.f32.max(1.0f32, vn.tile_count.to_f32())
                         let sx = x0 + sway_phase * 0.08f32 * frac
@@ -3846,7 +3849,7 @@ priv fn render_frame_core(
             if use_live {
                 for mi in 0..fw.moving_plats.len() {
                     let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                    if !mp.active || mp.is_bridge { continue }
+                    if !mp.active || mp.is_bridge || !mango_core.fw_channel_visible(fw, mp.channel) { continue }
                     let x_l = mp.cur_pos.x - mp.half_ext.x
                     let x_r = mp.cur_pos.x + mp.half_ext.x
                     if x_r >= lo && x_l <= hi {

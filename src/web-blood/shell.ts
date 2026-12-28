@@ -126,6 +126,10 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_next_stage: (handle: bigint) => number;
   mango_web_set_lighting_mood: (handle: bigint, presetIdx: number) => number;
   mango_web_set_studio_viewport: (handle: bigint, playing: number, panXPx: number, debugOverlay: number) => number;
+  mango_web_set_studio_wonder_preview?: (handle: bigint, enabled: number) => number;
+  mango_web_set_studio_timescale?: (handle: bigint, scale: number) => number;
+  mango_web_step_studio_frame?: (handle: bigint) => number;
+  mango_web_start_playtest_at?: (handle: bigint, xPx: number, yPx: number, debugOverlay: number) => number;
   mango_web_get_hud_state: (handle: bigint, outF32Ptr: number, outF32Cap: number, outU32Ptr: number, outU32Cap: number) => number;
   mango_web_load_cloud_save: (handle: bigint, ptr: number, len: number) => number;
   mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
@@ -257,6 +261,10 @@ export interface BloodWebController {
   audio: BloodWebAudio;
   importLevelJson: (json: string) => boolean;
   setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => void;
+  startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => void;
+  setStudioWonderPreview: (enabled: boolean) => void;
+  setStudioTimeScale: (scale: number) => void;
+  stepStudioSingleFrame: () => void;
   setLightingMood: (presetIdx: number) => void;
   getHudSnapshot: () => BloodHudSnapshot;
   resizeNow: () => void;
@@ -2124,6 +2132,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => {
                 if (!handle || !exportsObj) return;
                 e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, debugOverlay ? 1 : 0);
+              },
+              startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => {
+                if (!handle || !exportsObj) return;
+                if (typeof e.mango_web_start_playtest_at === 'function') {
+                  e.mango_web_start_playtest_at(handle, xPx, yPx, debugOverlay ? 1 : 0);
+                } else {
+                  e.mango_web_set_studio_viewport(handle, 1, Math.max(0, xPx - 200), debugOverlay ? 1 : 0);
+                }
+              },
+              setStudioWonderPreview: (enabled: boolean) => {
+                if (!handle || !exportsObj || typeof e.mango_web_set_studio_wonder_preview !== 'function') return;
+                e.mango_web_set_studio_wonder_preview(handle, enabled ? 1 : 0);
+              },
+              setStudioTimeScale: (scale: number) => {
+                if (!handle || !exportsObj || typeof e.mango_web_set_studio_timescale !== 'function') return;
+                e.mango_web_set_studio_timescale(handle, scale);
+              },
+              stepStudioSingleFrame: () => {
+                if (!handle || !exportsObj || typeof e.mango_web_step_studio_frame !== 'function') return;
+                e.mango_web_step_studio_frame(handle);
               },
               setLightingMood: (presetIdx: number) => {
                 if (!handle || !exportsObj) return;

@@ -2,9 +2,13 @@
  * Super Mango Whimsy — Pro Studio DOM Shell driving Blood + Fletch Wasm32 (zero Three.js).
  */
 import { BlueprintCanvas } from '../editor/canvas2d';
-import { cloneWorld1Phase } from '../editor/catalog';
+import { cloneLevelData, cloneWorld1Phase, STARTER_TEMPLATES } from '../editor/catalog';
 import { StudioChrome, type ShareLinksBundle, type StudioHostActions, type StudioViewMode } from '../editor/chrome';
-import { EditorStore } from '../editor/state';
+import { ClearCheckTracker } from '../editor/clearCheck';
+import { addCustomPrefab, buildCustomPrefabFromSelection, loadCustomPrefabs } from '../editor/customPrefabs';
+import { CoursePackRunner } from '../editor/packRunner';
+import { renderShareCardPngBlob } from '../editor/shareCard';
+import { EditorStore, type EntityRef } from '../editor/state';
 import {
   createBlankLevel,
   decodeLevelShareCode,
@@ -15,9 +19,42 @@ import {
   loadStageFromLibrary,
   saveStageToLibrary,
 } from '../level/codec';
+import type { CoursePack } from '../level/packCodec';
 import type { LevelData } from '../level/types';
 import { findCampaignStage } from '../level/worlds';
 import { bootBloodWeb, type BloodWebController } from './shell';
+
+const STUDIO_LAYOUT_KEY = 'smw_studio_layout_v1';
+
+function resolveTemplateById(idOrKey: string): LevelData | null {
+  const norm = idOrKey.trim().toLowerCase();
+  if (!norm) return null;
+  const starter = STARTER_TEMPLATES.find(
+    (t) => t.id.toLowerCase() === norm || t.name.toLowerCase() === norm,
+  );
+  if (starter) return structuredClone(starter.level);
+  const campaignMatch = findCampaignStage(norm);
+  if (campaignMatch) return cloneLevelData(campaignMatch);
+  return null;
+}
+
+function slugifyFilename(name: string): string {
+  const clean = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return clean || 'mango-studio-stage';
+}
+
+function saveStudioLayoutPrefs(patch: Record<string, unknown>): void {
+  try {
+    const raw = window.localStorage.getItem(STUDIO_LAYOUT_KEY);
+    const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    window.localStorage.setItem(STUDIO_LAYOUT_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
 
 const LIGHTING_PRESET_INDEX: Record<string, number> = {
   sunny: 0,
@@ -77,13 +114,60 @@ export async function bootBloodStudio(): Promise<void> {
   }
 
   const store = new EditorStore(initialLevel);
+  const clearCheck = new ClearCheckTracker(store.level, false, { persist: true });
+  const packRunner = new CoursePackRunner();
   let controller: BloodWebController | null = null;
   let canvas2d: BlueprintCanvas | null = null;
   let playing = false;
+  let prevGoalReached = false;
+  let fullscreenPlay = false;
+  let slowMoScale: 1 | 0.5 | 0.25 = 1;
+  let wonderPreview = false;
   let debugOverlay = false;
   let lastPanXPx = 0;
   let syncTimer: number | null = null;
   let statsRaf = 0;
+
+  const stopPlaytestCommon = () => {
+    playing = false;
+    prevGoalReached = false;
+    slowMoScale = 1;
+    controller?.setStudioTimeScale(1);
+    controller?.setStudioViewport(false, lastPanXPx, debugOverlay);
+    chrome.setPlaytestState(false);
+    clearCheck.endAttempt();
+  };
+
+  const startPackStagePlay = (stage: LevelData) => {
+    store.setLevel(stage, { resetHistory: true, markDirty: false });
+    canvas2d?.fitCourse();
+    playing = true;
+    prevGoalReached = false;
+    slowMoScale = 1;
+    scheduleSyncToWasm(true);
+    controller?.setStudioTimeScale(1);
+    controller?.startPlaytestAt(0, 0, debugOverlay);
+    const snap = packRunner.getSnapshot();
+    chrome.setPackRunnerState(snap);
+    chrome.setPlaytestState(true, {
+      hearts: 3,
+      coins: 0,
+      timeSec: 0,
+      xPx: store.level.player_start_x,
+      yPx: store.level.player_start_y,
+      wonder: false,
+    });
+    const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+    gameCanvas?.focus();
+  };
+
+  const startPackRun = (pack: CoursePack) => {
+    if (!pack.stages || pack.stages.length === 0) return;
+    packRunner.start(pack);
+    const first = packRunner.getCurrentStage();
+    if (!first) return;
+    startPackStagePlay(first);
+  };
 
   const scheduleSyncToWasm = (immediate = false) => {
     if (syncTimer !== null) {
@@ -112,30 +196,184 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.setViewMode(mode);
       window.requestAnimationFrame(() => controller?.resizeNow());
     },
-    onStartPlaytest: () => {
+    onStartPlaytest: (fromCursor?: { x: number; y: number }) => {
       if (!controller) return;
       playing = true;
+      prevGoalReached = false;
+      slowMoScale = 1;
+      clearCheck.syncLevel(store.level);
+      clearCheck.beginAttempt(fromCursor ?? null);
       scheduleSyncToWasm(true);
+      controller.setStudioTimeScale(1);
+      controller.startPlaytestAt(fromCursor?.x ?? 0, fromCursor?.y ?? 0, debugOverlay);
       chrome.setPlaytestState(true, {
         hearts: 3,
         coins: 0,
         timeSec: 0,
-        xPx: store.level.player_start_x,
-        yPx: store.level.player_start_y,
-        wonder: false,
+        xPx: fromCursor?.x ?? store.level.player_start_x,
+        yPx: fromCursor?.y ?? store.level.player_start_y,
+        wonder: wonderPreview,
       });
       const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
       gameCanvas?.focus();
     },
     onStopPlaytest: () => {
-      playing = false;
+      stopPlaytestCommon();
+    },
+    onEditHerePlaytest: () => {
+      const snap = controller?.getHudSnapshot();
+      const xPx = snap ? Math.max(0, snap.playerXPx) : lastPanXPx;
+      stopPlaytestCommon();
+      lastPanXPx = Math.max(0, xPx);
+      canvas2d?.panToX(lastPanXPx);
       controller?.setStudioViewport(false, lastPanXPx, debugOverlay);
-      chrome.setPlaytestState(false);
     },
     onTogglePhysicsDebug: () => {
       debugOverlay = !debugOverlay;
       controller?.setStudioViewport(playing, lastPanXPx, debugOverlay);
       return debugOverlay;
+    },
+    onCycleSlowMo: () => {
+      slowMoScale = slowMoScale === 1 ? 0.5 : slowMoScale === 0.5 ? 0.25 : 1;
+      controller?.setStudioTimeScale(slowMoScale);
+      chrome.setSavedToast(slowMoScale === 1 ? 'Play speed 1x' : `Slow-mo ${slowMoScale}x`, 'default');
+      return slowMoScale;
+    },
+    onStepSingleFrame: () => {
+      controller?.stepStudioSingleFrame();
+    },
+    onToggleFullscreenPlay: () => {
+      fullscreenPlay = !fullscreenPlay;
+      chrome.setFullscreenPlay(fullscreenPlay);
+      window.requestAnimationFrame(() => controller?.resizeNow());
+    },
+    onToggleWonderPreview: (enabled: boolean) => {
+      wonderPreview = enabled;
+      controller?.setStudioWonderPreview(enabled);
+      chrome.setWonderPreview(enabled);
+    },
+    onLayoutChange: (patch) => {
+      saveStudioLayoutPrefs(patch as Record<string, unknown>);
+    },
+    onSaveCustomPrefab: (refs) => {
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast('Creator-protected phase is read-only.', 'warn');
+        return;
+      }
+      const existingCount = loadCustomPrefabs().length;
+      const defaultName = `Custom Kit #${existingCount + 1}`;
+      const chosenName = window.prompt('Name this Custom Prefab:', defaultName);
+      if (chosenName === null) return;
+      const entry = buildCustomPrefabFromSelection(store.level, refs as EntityRef[], chosenName || defaultName);
+      if (!entry) {
+        chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
+        return;
+      }
+      addCustomPrefab(entry);
+      controller?.audio.unlock(0);
+      controller?.audio.playUiClick();
+      chrome.refreshLeftRail();
+      chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
+    },
+    onExportShareCardPng: async (opts) => {
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast('Creator-protected phase is read-only.', 'warn');
+        return;
+      }
+      const thumb = canvas2d?.renderThumbnailDataUrl(788, 240);
+      const use3dShot = Boolean(opts?.use3dShot);
+      const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+      let dioramaUrl: string | null = null;
+      if (use3dShot && gameCanvas) {
+        try {
+          dioramaUrl = gameCanvas.toDataURL('image/png');
+        } catch {
+          dioramaUrl = null;
+        }
+      }
+      const qrSvg = root.querySelector('.qr-box svg');
+      const links = await makeShareLinks();
+      const blob = await renderShareCardPngBlob({
+        level: store.level,
+        analytics: store.analytics,
+        thumbUrl: thumb,
+        dioramaUrl,
+        shotMode: dioramaUrl ? '3d' : '2d',
+        qrSvgElement: qrSvg instanceof SVGElement ? qrSvg : null,
+        qrUrlFallback: links.playUrl,
+        creatorVerified: clearCheck.isVerified(),
+        logoUrl: '../../ui/super_mango_whimsy_logo.webp',
+      });
+      const filename = `${slugifyFilename(store.level.name)}-share-card.png`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      chrome.setSavedToast('Downloaded Studio Share Card PNG!', 'ok');
+    },
+    onEntityAudioCue: (_cue) => {
+      controller?.audio.unlock(0);
+      controller?.audio.playUiClick();
+    },
+    isCurrentStageVerified: () => {
+      clearCheck.syncLevel(store.level);
+      return clearCheck.isVerified();
+    },
+    getClearCheckStatus: () => {
+      clearCheck.syncLevel(store.level);
+      return clearCheck.getStatus();
+    },
+    onStartClearCheckSegment: (segmentId: string) => {
+      if (!controller) return;
+      clearCheck.syncLevel(store.level);
+      const spawn = clearCheck.getSegmentSpawn(segmentId);
+      playing = true;
+      prevGoalReached = false;
+      slowMoScale = 1;
+      clearCheck.beginAttempt(spawn ?? null, segmentId);
+      scheduleSyncToWasm(true);
+      controller.setStudioTimeScale(1);
+      controller.startPlaytestAt(spawn?.x ?? 0, spawn?.y ?? 0, debugOverlay);
+      chrome.setPlaytestState(true, {
+        hearts: 3,
+        coins: 0,
+        timeSec: 0,
+        xPx: spawn?.x ?? store.level.player_start_x,
+        yPx: spawn?.y ?? store.level.player_start_y,
+        wonder: wonderPreview,
+      });
+      const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+      gameCanvas?.focus();
+    },
+    onPlayCoursePack: (pack: CoursePack) => {
+      startPackRun(pack);
+    },
+    onPackRunnerAction: (action) => {
+      if (action === 'exit') {
+        packRunner.stop();
+        chrome.setPackRunnerState(null);
+        stopPlaytestCommon();
+        return;
+      }
+      if (action === 'retry') {
+        const currentPack = packRunner.getPack();
+        if (currentPack) startPackRun(currentPack);
+        return;
+      }
+      if (action === 'next') {
+        const nextStage = packRunner.advanceToNextStage();
+        if (nextStage) {
+          startPackStagePlay(nextStage);
+        } else {
+          packRunner.stop();
+          chrome.setPackRunnerState(null);
+          stopPlaytestCommon();
+        }
+      }
     },
     onToggleMotionSim: (enabled: boolean) => {
       canvas2d?.setMotionSimEnabled(enabled);
@@ -164,9 +402,19 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.setSavedToast('Saved to Library', 'ok');
     },
     onLoadFromLibrary: (entryId: string) => {
+      const tpl = resolveTemplateById(entryId);
+      if (tpl) {
+        store.setLevel(tpl, { resetHistory: true, markDirty: false });
+        clearCheck.syncLevel(store.level, { forceReset: true });
+        canvas2d?.fitCourse();
+        scheduleSyncToWasm(true);
+        chrome.setSavedToast(`Loaded "${tpl.name}"`, 'ok');
+        return;
+      }
       const entry = loadStageFromLibrary(entryId);
       if (!entry) return;
       store.setLevel(entry.level, { resetHistory: true, markDirty: false });
+      clearCheck.syncLevel(store.level, { preverified: Boolean(entry.creatorVerified), forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);
       chrome.setSavedToast(`Loaded ${entry.level.name}`, 'ok');
@@ -312,6 +560,7 @@ export async function bootBloodStudio(): Promise<void> {
   slots.viewport3dHost.appendChild(gameCanvas);
 
   const unsubStore = store.subscribe(() => {
+    clearCheck.syncLevel(store.level);
     scheduleSyncToWasm(false);
   });
 
@@ -327,6 +576,27 @@ export async function bootBloodStudio(): Promise<void> {
         wonder: s.wonderActive,
         cleared: s.playtestGoalReached,
       });
+      if (s.playtestGoalReached && !prevGoalReached) {
+        if (packRunner.isActive()) {
+          const res = packRunner.onStageCleared(s.playtestTimeSec, s.coins);
+          chrome.setPackRunnerState(res.snapshot);
+          chrome.setSavedToast(
+            res.done ? `Pack Clear! Score ${res.snapshot.score}` : `Cleared! Next stage ready`,
+            'ok',
+          );
+        } else {
+          const cc = clearCheck.recordClear(s.playtestTimeSec);
+          if (cc.allCleared) {
+            chrome.setSavedToast(`Course Clear-Check Sealed! (${cc.clearedCount}/${cc.totalCount})`, 'ok');
+          } else if (cc.counted && cc.nextPending) {
+            chrome.setSavedToast(
+              `Cleared ${cc.segmentLabel} (${cc.clearedCount}/${cc.totalCount}) - Beat ${cc.nextPending.label}!`,
+              'ok',
+            );
+          }
+        }
+      }
+      prevGoalReached = s.playtestGoalReached;
     }
     statsRaf = window.requestAnimationFrame(tickPlaytestStats);
   };
