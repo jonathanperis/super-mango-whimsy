@@ -533,8 +533,8 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             fletch_3d.Material3D {
                 albedo: p.material.albedo,
                 metallic: 0.0f32,
-                roughness: std.f32.max(0.86f32, p.material.roughness),
-                specular: 0.10f32,
+                roughness: std.f32.max(0.94f32, p.material.roughness),
+                specular: 0.04f32,
                 emissive: fletch_core.BLACK,
                 emissive_strength: 0.0f32,
             }

@@ -156,6 +156,7 @@ interface MangoWasmExports extends Record<string, unknown> {
     playerXPx: number,
     playerYPx: number,
   ) => number;
+  mango_web_set_qa_wonder: (handle: bigint, mix: number) => number;
   mango_web_get_player_x: (handle: bigint) => number;
   mango_web_get_player_y?: (handle: bigint) => number;
   mango_web_set_ui_overlay: (handle: bigint, enabled: number) => number;
@@ -260,6 +261,7 @@ export interface BloodWebQaApi {
   selectStage: (stageId: string) => Promise<boolean>;
   setStudioMode: (inStudio: boolean) => void;
   setQaCamera: (active: boolean, camX: number, playerXPx: number, playerYPx: number) => void;
+  setQaWonder: (mix: number) => void;
   setLoopPaused?: (paused: boolean) => void;
   waitFrames: (count: number) => Promise<void>;
   getCanvasSize: () => { width: number; height: number };
@@ -726,6 +728,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     selectStage: async () => false,
     setStudioMode: () => {},
     setQaCamera: () => {},
+    setQaWonder: () => {},
     waitFrames: async () => {},
     getCanvasSize: () => ({ width: activeCanvas.width, height: activeCanvas.height }),
   };
@@ -1078,6 +1081,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       e.mango_web_set_qa_camera(handle, 1, 36.6, 1648.0, 188.0);
     } else if (shotParam === 'spawn') {
       e.mango_web_set_qa_camera(handle, 1, 4.35, 64.0, 220.0);
+    } else if (shotParam === 'wonder') {
+      e.mango_web_set_qa_wonder(handle, 1.0);
+      qa.wonderMix = 1.0;
     }
 
     let inputCtrl = attachWebInputListeners(activeCanvas);
@@ -1960,6 +1966,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
     qa.setQaCamera = (active: boolean, camX: number, playerXPx: number, playerYPx: number) => {
       e.mango_web_set_qa_camera(handle, active ? 1 : 0, camX, playerXPx, playerYPx);
+    };
+    qa.setQaWonder = (mix: number) => {
+      e.mango_web_set_qa_wonder(handle, mix);
+      if (Number.isFinite(mix) && mix >= 0) {
+        qa.wonderMix = Math.max(0, Math.min(1, mix));
+      }
     };
     qa.setLoopPaused = (paused: boolean) => {
       loopPaused = Boolean(paused);

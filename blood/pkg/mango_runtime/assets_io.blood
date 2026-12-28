@@ -11,6 +11,23 @@ pub fn out_line(tag: str, msg: str) needs { std.sys.Stdio } {
     }
 }
 
+pub fn desktop_pack_has_rgb_normals() -> bool needs { std.sys.Fs } {
+    let txt = try {
+        std.sys.Fs.read_text("desktop/assets-blood/manifest.json")?
+    } catch {
+        std.sys.IoError { .. } => {
+            try {
+                std.sys.Fs.read_text("../desktop/assets-blood/manifest.json")?
+            } catch {
+                std.sys.IoError { .. } => "",
+                std.Malformed { .. } => "",
+            }
+        },
+        std.Malformed { .. } => "",
+    }
+    txt.contains("rgb_xyz_v2")
+}
+
 pub fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {
     let from_root = "desktop/assets-blood/${rel}"
     let from_blood = "../desktop/assets-blood/${rel}"
@@ -292,9 +309,14 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("hero_props_atlas", "textures/hero_props_atlas.ktx2"),
         ("hero_props_atlas_normal", "textures/hero_props_atlas_normal.ktx2"),
     ]
+    let allow_prop_normals = desktop_pack_has_rgb_normals()
     for i in 0..21u64 {
+        let key = ktx_textures[i].0
+        if !allow_prop_normals && (key == "river_boulders_normal" || key == "mossy_stone_normal" || key == "hero_props_atlas_normal") {
+            continue
+        }
         let bytes = read_asset_bytes(ktx_textures[i].1)
-        if bytes.len() > 0u64 { let _ = bank.register_ktx2(ktx_textures[i].0, bytes) }
+        if bytes.len() > 0u64 { let _ = bank.register_ktx2(key, bytes) }
     }
     let ktx_ns = tk_timer.elapsed_ns()
     (glb_ns, ktx_ns)

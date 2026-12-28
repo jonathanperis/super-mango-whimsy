@@ -114,7 +114,7 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
     assert sky_lin.a == 255u8
     let pal = world1_sunny_palette()
     assert pal.exposure > 0.90f32 && pal.exposure < 1.15f32
-    assert pal.sky_horizon.r == 155u8 && pal.sky_horizon.g == 210u8 && pal.sky_horizon.b == 248u8
+    assert pal.sky_horizon.r == 168u8 && pal.sky_horizon.g == 216u8 && pal.sky_horizon.b == 246u8
     assert RenderPipelineConfig.gpu_1280x720().msaa_samples == 1u32
 }
 
@@ -388,7 +388,7 @@ test "M7C 7-world visual parity palette and lighting bounds" {
 
     let canopy = palette_for_biome(.CanopyGlade)
     assert canopy.strata_clay.x > canopy.strata_clay.z * 3.0f32
-    assert canopy.turf_tint.g >= 245u8 && canopy.turf_tint.b <= 150u8
+    assert canopy.turf_tint.g >= 220u8 && canopy.turf_tint.b <= 150u8
 
     let whimsy = palette_for_biome(.StarlightWhimsy)
     assert whimsy.sky_horizon.b >= 100u8
@@ -537,7 +537,7 @@ test "PR32 wind zones, phaseCode act progression, Cloudspire pinwheel rotor, and
     assert p4.fog_color != p1.fog_color
 
     let magma = palette_for_biome_and_lighting(.MagmaBasalt, .AlpenglowSunset)
-    assert magma.sky_zenith.r == 38u8 && magma.sky_horizon.r == 201u8
+    assert magma.sky_zenith.r == 28u8 && magma.sky_horizon.r == 188u8
 
     let json = "{\"id\":\"w4_p1\",\"phaseCode\":\"4-1\",\"biome\":\"cloudspire_skyway\",\"screen_count\":4,\"floor_gaps\":[],\"zones\":[{\"kind\":\"wind\",\"x\":320,\"y\":96,\"w\":72,\"h\":156,\"force_x\":0,\"force_y\":-620}]}"
     let doc = std.json.Doc.parse(json)?
@@ -926,5 +926,28 @@ test "PR50 non-inverted WGSL smoothstep edges in water and god rays" {
     assert SMW_WATER_WGSL.contains("smoothstep(-5.5, -1.5, wpos.z)")
     assert !SMW_WATER_WGSL.contains("smoothstep(-1.5, -5.5,")
     assert !SMW_WATER_WGSL.contains("smoothstep(-2.0, -18.0,")
+}
+
+test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow strength" {
+    let w1 = world1_sunny_palette()
+    assert w1.sky_zenith.r <= 30u8 && w1.sky_zenith.b >= 200u8
+    assert w1.sky_valley.r >= 245u8 && w1.sky_valley.g >= 225u8 && w1.sky_valley.b <= 200u8
+
+    let w2 = palette_for_biome(.CanopyGlade)
+    assert w2.turf_tint.r == 142u8 && w2.turf_tint.g == 224u8 && w2.turf_tint.b == 96u8
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.strata_clay.x < w1.strata_clay.x
+    assert w3.sky_zenith.r == 28u8 && w3.sky_horizon.r == 188u8
+
+    let w4 = palette_for_biome(.CloudspireSkyway)
+    assert w4.sky_valley.r >= 240u8 && w4.sky_valley.g >= 232u8
+
+    assert SMW_WATER_WGSL.contains("let lip_crest = smoothstep(0.35, 0.85, n.z) * smoothstep(0.15, 0.85, n.y);")
+    assert SMW_GRASS_SHELLS_WGSL.contains("shadow_tint.xyz * 0.62")
+    assert SMW_GRASS_SHELLS_WGSL.contains("wrap * (0.08 + 0.92 * sh)")
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
 }
 
