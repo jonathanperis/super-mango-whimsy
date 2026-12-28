@@ -59,6 +59,7 @@ pub struct DesktopSfxBankBytes {
     pub water_splash_mp3: Vec<u8> = []
     pub bridge_creak_mp3: Vec<u8> = []
     pub crumble_mp3: Vec<u8> = []
+    pub float_crumble_mp3: Vec<u8> = []
     pub voice_hop_mp3: Vec<u8> = []
     pub voice_ouch_mp3: Vec<u8> = []
     pub voice_yay_mp3: Vec<u8> = []
@@ -202,6 +203,9 @@ pub fn WorldAudioState.apply_step_feedback(
     if rep.crumble_triggered {
         let _ = st.play_sfx_pitch_at(st.sfx_crumble_id, rep.player_pos, 0.62f32, 1.0f32)
     }
+    if rep.float_crumbled {
+        let _ = st.play_sfx_pitch_at(st.sfx_float_crumble_id, rep.player_pos, 0.60f32, 1.0f32)
+    }
 
     if rep.coins_collected > tr.prev_coins {
         let _ = trigger_rumble(pad, .Coin)
@@ -316,6 +320,7 @@ pub struct WorldAudioState {
     pub sfx_water_splash_id: fletch.SoundId
     pub sfx_bridge_creak_id: fletch.SoundId
     pub sfx_crumble_id: fletch.SoundId
+    pub sfx_float_crumble_id: fletch.SoundId
     pub sfx_voice_hop_id: fletch.SoundId
     pub sfx_voice_ouch_id: fletch.SoundId
     pub sfx_voice_yay_id: fletch.SoundId
@@ -359,6 +364,7 @@ pub fn WorldAudioState.empty() -> WorldAudioState {
         sfx_water_splash_id: fletch.SoundId.NONE,
         sfx_bridge_creak_id: fletch.SoundId.NONE,
         sfx_crumble_id: fletch.SoundId.NONE,
+        sfx_float_crumble_id: fletch.SoundId.NONE,
         sfx_voice_hop_id: fletch.SoundId.NONE,
         sfx_voice_ouch_id: fletch.SoundId.NONE,
         sfx_voice_yay_id: fletch.SoundId.NONE,
@@ -451,6 +457,7 @@ priv fn make_default_sfx_state(
     st.sfx_water_splash_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
     st.sfx_bridge_creak_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
     st.sfx_crumble_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_float_crumble_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
     st.sfx_voice_hop_id = fletch.SoundId.NONE
     st.sfx_voice_ouch_id = fletch.SoundId.NONE
     st.sfx_voice_yay_id = fletch.SoundId.NONE
@@ -487,6 +494,7 @@ pub fn WorldAudioState.load_mp3_sfx_pack(mut st: WorldAudioState, pack: view Des
     errs = errs + replace_sfx_slot(mut st.sfx_water_splash_id, pack.water_splash_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_bridge_creak_id, pack.bridge_creak_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_crumble_id, pack.crumble_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_float_crumble_id, pack.float_crumble_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_voice_hop_id, pack.voice_hop_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_voice_ouch_id, pack.voice_ouch_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_voice_yay_id, pack.voice_yay_mp3)
@@ -705,6 +713,7 @@ pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch.Audio } {
     unload_sound_slot(mut st.sfx_water_splash_id)
     unload_sound_slot(mut st.sfx_bridge_creak_id)
     unload_sound_slot(mut st.sfx_crumble_id)
+    unload_sound_slot(mut st.sfx_float_crumble_id)
     unload_sound_slot(mut st.sfx_voice_hop_id)
     unload_sound_slot(mut st.sfx_voice_ouch_id)
     unload_sound_slot(mut st.sfx_voice_yay_id)

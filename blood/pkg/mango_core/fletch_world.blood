@@ -80,6 +80,7 @@ pub struct MangoFletchStepReport {
     pub bounce_super: bool = false
     pub bridge_creaked: bool = false
     pub crumble_triggered: bool = false
+    pub float_crumbled: bool = false
     pub on_wood_surface: bool = false
     pub secret_stash_found: bool = false
 }
@@ -1710,6 +1711,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let bounce_super = false
     let bridge_creaked = false
     let crumble_triggered = false
+    let float_crumbled = false
     let stood_on_mp = false
     let secret_stash_found = false
     let cp_activated = false
@@ -1745,14 +1747,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
             if on_top && !mp.triggered {
                 mp.triggered = true
-                if mp.is_bridge { bridge_creaked = true } else { crumble_triggered = true }
+                if mp.is_bridge { bridge_creaked = true } else { float_crumbled = true }
             }
             if mp.triggered {
                 mp.timer = mp.timer + dt
                 if mp.timer >= 0.45f32 {
                     mp.active = false
                     mp.fall_vel_y = -1.2f32
-                    crumble_triggered = true
+                    if mp.is_bridge { crumble_triggered = true }
                     let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
                 }
             }
@@ -2678,6 +2680,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         bounce_super,
         bridge_creaked,
         crumble_triggered,
+        float_crumbled,
         on_wood_surface: w.char_state.grounded && stood_on_mp,
         secret_stash_found,
     }

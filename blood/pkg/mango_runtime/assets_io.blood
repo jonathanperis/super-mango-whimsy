@@ -379,6 +379,7 @@ pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudi
         water_splash_mp3: read_asset_bytes("audio/water_splash.mp3"),
         bridge_creak_mp3: read_asset_bytes("audio/bridge_creak.mp3"),
         crumble_mp3: read_asset_bytes("audio/bridge_crumble.mp3"),
+        float_crumble_mp3: read_asset_bytes("audio/float_crumble.mp3"),
         voice_hop_mp3: read_asset_bytes("audio/mango_voice_hop.mp3"),
         voice_ouch_mp3: read_asset_bytes("audio/mango_voice_ouch.mp3"),
         voice_yay_mp3: read_asset_bytes("audio/mango_voice_yay.mp3"),

@@ -267,4 +267,39 @@ describe('BloodWebAudio PR #30 parity', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  test('distinct bridge/crumble cues and stomp combo pitch + hop voice escalation', () => {
+    const env = createMockAudioEnv();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: env.MockAudioContext };
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.unlock(0);
+      const played: Array<{ key: string; rate?: number }> = [];
+      (audio as unknown as { playBuffer: (k: string, opts?: { rate?: number }) => void }).playBuffer = (k, opts) => {
+        played.push({ key: k, rate: opts?.rate });
+      };
+
+      // Distinct bridge creak, floating platform crumble, and bridge collapse cues
+      audio.playSfxMask(0, { bridgeCreak: true });
+      audio.playSfxMask(0, { floatCrumble: true });
+      audio.playSfxMask(SFX_BRIDGE_CRUMBLE);
+      expect(played.map((p) => p.key)).toEqual(['bridge_creak', 'float_crumble', 'bridge_crumble']);
+
+      // Chained stomp combo (step 2 = +2 semitones + hop voice layer)
+      played.length = 0;
+      audio.playSfxMask(SFX_STOMP, { stompCombo: 3 });
+      expect(played.map((p) => p.key)).toEqual(['stomp_bounce', 'mango_voice_hop']);
+      const baseRate = Math.pow(2, 2 / 12);
+      expect(played[0].rate).toBeGreaterThan(baseRate * 0.97);
+      expect(played[0].rate).toBeLessThan(baseRate * 1.03);
+
+      audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

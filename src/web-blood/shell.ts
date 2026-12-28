@@ -50,6 +50,8 @@ const FLAG_CLOUD_DIRTY = 64;
 const FLAG_CLIPBOARD_DIRTY = 128;
 const FLAG_DOWNLOAD_DIRTY = 256;
 const FLAG_IN_WATER = 1024;
+const FLAG_SFX_BRIDGE_CREAK = 2048;
+const FLAG_SFX_FLOAT_CRUMBLE = 4096;
 
 const CLOUD_KEY = 'smw_blood_cloud_v2';
 const MAX_C3D_DESCS = 16;
@@ -1871,10 +1873,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           const hSnap = readHudSnapshot();
           const inWater = (flags & FLAG_IN_WATER) !== 0;
+          const bridgeCreak = (flags & FLAG_SFX_BRIDGE_CREAK) !== 0;
+          const floatCrumble = (flags & FLAG_SFX_FLOAT_CRUMBLE) !== 0;
+          const stompCombo = (flags >>> 16) & 0x0f;
           const stereoPan = Math.max(-0.75, Math.min(0.75, (hSnap.playerXPx / 48.0 - hSnap.camX) / 5.5));
-          if (sfxMask) {
+          if (sfxMask || bridgeCreak || floatCrumble) {
             audio.playSfxMask(sfxMask, {
               pan: stereoPan,
+              stompCombo,
+              bridgeCreak,
+              floatCrumble,
               wonderCoins: hSnap.wonderCoins,
               totalWonderCoins: hSnap.totalWonderCoins,
             });
