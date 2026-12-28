@@ -918,6 +918,18 @@ priv fn step_bridge_sag_physics(mut r: DioramaRenderer, mx: f32, my: f32, ground
     }
 }
 
+priv fn scene_climb_span_px(y_px: f32, step_px: f32, tile_h_px: f32, tile_count: u32) -> (f32, f32) {
+    let count = if tile_count < 1u32 { 1u32 } else { tile_count }
+    let eff: u32 = 0u32
+    for t in 0..count {
+        if y_px + t.to_f32() * step_px >= mango_core.FLOOR_Y.to_f32() { break }
+        eff = eff + 1u32
+    }
+    if eff == 0u32 { return (y_px, y_px) }
+    let bot = std.f32.min(mango_core.FLOOR_Y.to_f32(), y_px + (eff - 1u32).to_f32() * step_px + tile_h_px)
+    (y_px, bot)
+}
+
 priv fn draw_bridge_rope_seg(
     mesh: fletch_core.GpuMeshId,
     p0: math.Vec3,
@@ -3054,17 +3066,26 @@ priv fn draw_stage_entities(
         let rung_opt = bank.find_model_idx("ladder_rung")
         let rail_insts: Vec<fletch_3d.Instance3D> = []
         let rung_insts: Vec<fletch_3d.Instance3D> = []
+        let floor_wy = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+        let lz = FLOOR_Z_CENTER - 0.10f32
         for i in 0..r.stage.ladders.len() {
             let ld = r.stage.ladders[i]
-            let x = mango_core.wx(ld.x_px.to_f64()).to_f32()
-            if x >= lo && x <= hi {
-                for k in 0..ld.tile_count {
-                    let y = mango_core.wy((ld.y_px + k.to_f32() * 16.0f32).to_f64()).to_f32()
-                    rung_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER - 0.10f32)), fletch_core.WHITE))
-                    if k % 2u32 == 0u32 {
-                        rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x - 0.22f32, y, FLOOR_Z_CENTER - 0.10f32)), fletch_core.WHITE))
-                        rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x + 0.22f32, y, FLOOR_Z_CENTER - 0.10f32)), fletch_core.WHITE))
-                    }
+            let span = scene_climb_span_px(ld.y_px, 8.0f32, 22.0f32, ld.tile_count)
+            if span.1 <= span.0 + 1.0f32 { continue }
+            let cx = mango_core.wx((ld.x_px + 8.0f32).to_f64()).to_f32()
+            if cx >= lo && cx <= hi {
+                let top_y = mango_core.wy(span.0.to_f64()).to_f32()
+                let bot_y = std.f32.max(floor_wy, mango_core.wy(span.1.to_f64()).to_f32())
+                let total_h = std.f32.max(0.25f32, top_y - bot_y)
+                let q_right = math.Quat.from_axis_angle(math.Vec3.Y, 3.14159265f32)
+                let rail_sc = math.Vec3.new(1.0f32, total_h, 1.0f32)
+                rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, math.Quat.IDENTITY, math.Vec3.new(cx - 0.145f32, bot_y, lz)), fletch_core.WHITE))
+                rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, q_right, math.Vec3.new(cx + 0.145f32, bot_y, lz)), fletch_core.WHITE))
+                let n_rungs = std.num.max(2i32, std.f32.floor(total_h / 0.24f32).to_i32())
+                let rung_denom = std.f32.max(1.0f32, (n_rungs - 1i32).to_f32())
+                for ri in 0..n_rungs {
+                    let ry = bot_y + 0.14f32 + ri.to_f32() * ((total_h - 0.26f32) / rung_denom)
+                    rung_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(cx, ry, lz)), fletch_core.WHITE))
                 }
             }
         }
@@ -3076,11 +3097,19 @@ priv fn draw_stage_entities(
             let insts: Vec<fletch_3d.Instance3D> = []
             for i in 0..r.stage.ropes.len() {
                 let rp = r.stage.ropes[i]
-                let x = mango_core.wx(rp.x_px.to_f64()).to_f32()
-                if x >= lo && x <= hi {
-                    for k in 0..rp.tile_count {
-                        let y = mango_core.wy((rp.y_px + k.to_f32() * 16.0f32).to_f64()).to_f32()
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER - 0.08f32)), fletch_core.WHITE))
+                let span = scene_climb_span_px(rp.y_px, 23.0f32, 36.0f32, rp.tile_count)
+                if span.1 <= span.0 + 1.0f32 { continue }
+                let cx = mango_core.wx((rp.x_px + 8.0f32).to_f64()).to_f32()
+                if cx >= lo && cx <= hi {
+                    let top_y = mango_core.wy(span.0.to_f64()).to_f32()
+                    let bot_y = mango_core.wy(span.1.to_f64()).to_f32()
+                    let total_h = std.f32.max(0.25f32, top_y - bot_y)
+                    let n_segs = std.num.max(1i32, std.f32.round(total_h / 0.72f32).to_i32())
+                    let step_h = total_h / n_segs.to_f32()
+                    for si in 0..n_segs {
+                        let by = top_y - (si + 1i32).to_f32() * step_h
+                        let rq = math.Quat.from_axis_angle(math.Vec3.Y, si.to_f32() * 0.9f32)
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, step_h, 1.0f32), rq, math.Vec3.new(cx, by, FLOOR_Z_CENTER - 0.08f32)), fletch_core.WHITE))
                     }
                 }
             }
@@ -3094,9 +3123,16 @@ priv fn draw_stage_entities(
             let insts: Vec<fletch_3d.Instance3D> = []
             for i in 0..r.stage.vines.len() {
                 let vn = r.stage.vines[i]
+                let span = scene_climb_span_px(vn.y_px, 19.0f32, 32.0f32, vn.tile_count)
+                if span.1 <= span.0 + 1.0f32 { continue }
                 let cx_px = vn.x_px + 8.0f32
                 let x0 = mango_core.wx(cx_px.to_f64()).to_f32()
                 if x0 >= lo && x0 <= hi {
+                    let top_y = mango_core.wy(span.0.to_f64()).to_f32()
+                    let bot_y = mango_core.wy(span.1.to_f64()).to_f32()
+                    let total_h = std.f32.max(0.25f32, top_y - bot_y)
+                    let n_segs = std.num.max(1i32, std.f32.round(total_h).to_i32())
+                    let step_h = total_h / n_segs.to_f32()
                     let on_pillar = for pi in 0..r.stage.platforms.len() {
                         let pl = r.stage.platforms[pi]
                         if pl.is_pillar {
@@ -3105,15 +3141,16 @@ priv fn draw_stage_entities(
                             if cx_px >= px0 && cx_px <= px1 { break true }
                         }
                     } else { false }
-                    let vz: f32 = if on_pillar { FLOOR_Z_CENTER + 0.36f32 } else { FLOOR_Z_CENTER - 0.08f32 }
+                    let vz: f32 = if on_pillar { FLOOR_Z_CENTER + 0.24f32 } else { FLOOR_Z_CENTER - 0.08f32 }
                     let sway_phase = std.f32.sin(time_sec * 1.6f32 + i.to_f32() * 1.1f32)
                     let vine_tint = if vn.is_brown { fletch_core.Rgba.rgb(142u8, 96u8, 56u8) } else { fletch_core.Rgba.rgb(92u8, 212u8, 86u8) }
-                    for k in 0..vn.tile_count {
-                        let frac = k.to_f32() / std.f32.max(1.0f32, vn.tile_count.to_f32())
-                        let sx = x0 + sway_phase * 0.06f32 * frac
-                        let y = mango_core.wy((vn.y_px + k.to_f32() * 16.0f32).to_f64()).to_f32()
-                        let rq = math.Quat.from_axis_angle(math.Vec3.Z, sway_phase * 0.06f32 * frac)
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.08f32, 1.0f32, 1.08f32), rq, math.Vec3.new(sx, y, vz)), vine_tint))
+                    for si in 0..n_segs {
+                        let frac = (si.to_f32() + 0.5f32) / n_segs.to_f32()
+                        let sx = x0 + std.f32.sin(si.to_f32() * 1.4f32) * 0.014f32 + sway_phase * 0.05f32 * frac
+                        let sy = top_y - (si + 1i32).to_f32() * step_h
+                        let y_yaw: f32 = if si % 2i32 == 0i32 { 0.0f32 } else { 3.14159265f32 }
+                        let rq = math.Quat.from_axis_angle(math.Vec3.Y, y_yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, sway_phase * 0.05f32 * frac))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.06f32, step_h, 1.06f32), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
                     }
                 }
             }

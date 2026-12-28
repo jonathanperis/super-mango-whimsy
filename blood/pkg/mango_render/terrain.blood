@@ -550,7 +550,12 @@ pub fn build_sculpted_cliff_kind(
 
         for i in 0..cols {
             let p = ring[i]
-            let belly = eval_cliff_belly_offset(p.x, wy_p, top_y, seed, kind)
+            let belly = if is_obsidian {
+                let neck_t = smoothstep_f32(0.02f32, 0.14f32, depth)
+                lerp_f32(-0.024f32, 0.0f32, neck_t)
+            } else {
+                eval_cliff_belly_offset(p.x, wy_p, top_y, seed, kind)
+            }
             let wx_p = p.x + p.nx * belly
             let wz_p = p.z + p.nz * belly
 
@@ -1381,9 +1386,9 @@ pub fn build_stage_terrain_gpu_ex(
             add_prop(mut foliage_groups, "meadow_bush", compose_trs(mango_core.wx(198.0).to_f32(), floor_top_y, -0.56f32, 2.2f32, 0.88f32, 0.84f32, 0.88f32), fletch_core.WHITE)
             add_prop(mut foliage_groups, "mushroom_red", compose_trs(mango_core.wx(182.0).to_f32(), floor_top_y, -0.44f32, 0.6f32, 0.88f32, 0.88f32, 0.88f32), fletch_core.WHITE)
         }
-        // Bottom-edge parallax foreground fern framing clusters (kept >= 1.4m from origin and >= 0.55m outside gaps)
+        // Bottom-edge parallax foreground fern framing clusters (kept clear of spawn & goal edges on Web & Metal)
         if is_meadow || biome_id == "canopy_glade" {
-            let x_f: f32 = 2.4f32
+            let x_f: f32 = 3.8f32
             let idx_f: i32 = 0i32
             while x_f <= world_w3d - 1.4f32 {
                 let anchor_x = x_f
@@ -1393,12 +1398,12 @@ pub fn build_stage_terrain_gpu_ex(
                         anchor_x = if anchor_x <= gmid { gmid - 1.05f32 } else { gmid + 1.05f32 }
                     }
                 }
-                if anchor_x >= 1.4f32 && anchor_x <= world_w3d - 1.2f32 {
+                if anchor_x >= 3.8f32 && anchor_x <= world_w3d - 1.4f32 {
                     for kf in 0..2i32 {
                         let sub_x = anchor_x + (kf.to_f32() - 0.5f32) * 0.42f32 + (hash_unit(863i32, idx_f * 5i32 + kf, 2i32) - 0.5f32) * 0.12f32
-                        let fy = -0.14f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.14f32
-                        let fz = 3.18f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.18f32
-                        let fs = 0.72f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.20f32
+                        let fy = -0.30f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.10f32
+                        let fz = 3.05f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.15f32
+                        let fs = 0.64f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.14f32
                         let yaw = (if kf == 0i32 { 0.24f32 } else { -0.28f32 }) + (hash_unit(863i32, idx_f * 5i32 + kf, 11i32) - 0.5f32) * 0.20f32
                         let rz = (kf.to_f32() - 0.5f32) * 0.18f32
                         let f_tint = if is_meadow { fletch_core.Rgba.rgb(196u8, 224u8, 178u8) } else { fletch_core.Rgba.rgb(148u8, 212u8, 128u8) }
