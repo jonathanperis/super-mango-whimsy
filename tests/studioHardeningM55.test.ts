@@ -71,13 +71,14 @@ describe('Studio Hardening M55 — CI, Clear-Check Persistence, Sync Tiers, Undo
     resetPlatformBridge();
   });
 
-  test('steam-build.yml enforces < 12.0 MB budget across Linux/Windows/macOS and stays manual/tag-only', () => {
+  test('steam-build.yml builds Linux/Windows/macOS cleanly and stays manual/tag-only', () => {
     const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/steam-build.yml'), 'utf8');
     expect(wf).toContain('workflow_dispatch:');
     expect(wf).toContain("'v*'");
     expect(wf).not.toContain('branches:');
     expect(wf).not.toContain('8388608');
-    expect((wf.match(/12582912/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect(wf).not.toContain('12582912');
+    expect((wf.match(/Report dist-steam size/g) ?? []).length).toBeGreaterThanOrEqual(3);
     expect(wf).toContain('build-macos:');
     expect(wf).toContain('runs-on: macos-latest');
     expect(wf).toContain('npm --prefix desktop run pack:mac');

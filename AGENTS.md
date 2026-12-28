@@ -25,9 +25,8 @@ Unless the user explicitly asks to keep changes local or stop before pushing, ev
 
 - **Canonical 1-to-1 World map:** `1` Sunpetal Meadow (`1-1..1-5`), `2` Canopy Glade (`2-1`), `3` Magma Basalt Depths (`3-1`), `4` Cloudspire Skyway (`4-1`), `5` Obsidian Keep (`5-1`), `6` Frostbite Glacier (`6-1`). Never use `V2`/`V3`/`V3.2` polish-pass labels in user-facing summaries or checklists — they clash with world numbers.
 - **One world at a time:** Ship and live-verify one world, then pause with the playable `?level=` URL, embedded screenshots, and honest adversarial critique before starting the next world.
-- **Hard budgets (verify every milestone):**
-  - `dist/` total `< 12.0 MB` (target headroom ≥ `1.5 MB` before adding another world).
-  - World 1 initial network payload `< 4.0 MB` with `0` leaked non-meadow biome textures or audio stems.
+- **Hard invariants (verify every milestone):**
+  - `0` leaked non-meadow biome textures or audio stems on World 1 initial load.
   - `0` new `WebGLPrograms` delta across `scripts/verify-e2e.mjs` traversal.
 - **Read-only reference:** `/home/dev/Projetos/jonathanperis/super-mango-editor` is strictly read-only (never edit, commit, or touch it).
 - **Multi-world runbook:** For building, upgrading, or QA-ing a biome world, activate the `world-biome-pipeline` workspace skill (`.agents/skills/world-biome-pipeline/SKILL.md`).

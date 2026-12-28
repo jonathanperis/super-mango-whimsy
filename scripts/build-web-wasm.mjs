@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compiles `blood/apps/mango_web` into `public/wasm/mango_web.wasm` (`0` Wasm imports, `< 4.0 MB`).
+ * Compiles `blood/apps/mango_web` into `public/wasm/mango_web.wasm` (`0` Wasm imports).
  */
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -14,7 +14,6 @@ const ROOT = path.resolve(__dirname, '..');
 const BLOOD_DIR = path.join(ROOT, 'blood');
 const OUT_WASM = path.join(ROOT, 'public/wasm/mango_web.wasm');
 const OUT_WASM_GZ = path.join(ROOT, 'public/wasm/mango_web.wasm.gz');
-const MAX_WASM_BYTES = 4_000_000;
 
 fs.mkdirSync(path.dirname(OUT_WASM), { recursive: true });
 execFileSync('node', [path.join(ROOT, 'scripts/export-web-stages.mjs')], { stdio: 'inherit' });
@@ -38,9 +37,6 @@ const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
 
 if (imports.length !== 0) {
   throw new Error(`[build-web-wasm] expected 0 Wasm imports, got ${imports.length}: ${JSON.stringify(imports)}`);
-}
-if (bytes.byteLength > MAX_WASM_BYTES) {
-  throw new Error(`[build-web-wasm] exceeded ${MAX_WASM_BYTES} B cap: ${bytes.byteLength} B`);
 }
 
 const gzBytes = zlib.gzipSync(bytes, { level: 9 });

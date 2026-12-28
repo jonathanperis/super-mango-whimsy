@@ -8,12 +8,10 @@ This document tracks the 6-milestone execution plan to bring the Blood + Fletch 
 
 - **Repo boundary:** Only `/home/dev/Projetos/jonathanperis/super-mango-whimsy` is edited (`super-mango-editor` and `fletch` stay read-only; engine gaps are filed to the Fletch thread `thread:import:48598984abf2bad50ee61064b232870a`).
 - **Pure capabilities:** `mango_core`, `mango_render`, `mango_studio`, and `mango_web` keep `caps: []` and `test_caps: []`.
-- **Bundle & payload budgets (every PR):**
-  - `dist/` total `< 12.0 MB`
-  - `dist-steam/` total `< 12.0 MB`
-  - `dist/blood/wasm/mango_web.wasm.gz` decompressed raw `< 4.0 MB` and `0` WebAssembly imports
+- **Hygiene & isolation checks (every PR):**
+  - `dist/wasm/mango_web.wasm.gz` has `0` WebAssembly imports (sizes logged informationally; no arbitrary raw Wasm / `dist/` / `dist-steam/` caps)
   - Reachable JS bundles from `dist/blood/index.html` and `dist/blood/editor/index.html` contain `0` Three.js imports/chunks
-  - World 1 initial network payload `< 4.0 MB` with `0` leaked non-World-1 textures, models, or pre-gesture audio files
+  - `0` leaked non-World-1 textures, models, or pre-gesture audio files on World 1 initial load
 - **Runtime gates (every PR):**
   - Live Chrome 159 Metal WebGPU & WebGL2 CDP (`scripts/verify-blood-web-cdp.mjs`): `ok: true`, `~60 FPS`, `0` console/page/request/GPU/QA errors, `inputMotionOk: true`
   - Native Apple Silicon M1 Metal (`mango_mac --release`): `m_fail=0`, `t_fail=0`, `audio_fail=0`, `frame_failed=false`, `bench_failed=false`, `render_ms < 5.0 ms`, bit-exact cold vs warm

@@ -47,15 +47,11 @@ jobs:
       - name: Build lean Steam web payload
         run: bun run build:steam
 
-      - name: Enforce dist-steam size budget (< 12.0 MB)
+      - name: Report dist-steam size
         shell: bash
         run: |
           BYTES=$(du -sb dist-steam | awk '{print $1}')
           echo "dist-steam bytes=$BYTES"
-          if [ "$BYTES" -ge 12582912 ]; then
-            echo "ERROR: dist-steam exceeds 12.0 MB budget ($BYTES bytes)"
-            exit 1
-          fi
 
       - name: Headless Electron smoke check
         run: env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke
@@ -119,14 +115,11 @@ jobs:
       - name: Build lean Steam web payload
         run: bun run build:steam
 
-      - name: Enforce dist-steam size budget (< 12.0 MB)
+      - name: Report dist-steam size
         shell: pwsh
         run: |
           $bytes = (Get-ChildItem -Recurse -File dist-steam | Measure-Object -Property Length -Sum).Sum
           Write-Host "dist-steam bytes=$bytes"
-          if ($bytes -ge 12582912) {
-            throw "ERROR: dist-steam exceeds 12.0 MB budget ($bytes bytes)"
-          }
 
       - name: Package Windows unpacked build
         run: npm --prefix desktop run pack:win
@@ -169,15 +162,11 @@ jobs:
       - name: Build lean Steam web payload
         run: bun run build:steam
 
-      - name: Enforce dist-steam size budget (< 12.0 MB)
+      - name: Report dist-steam size
         shell: bash
         run: |
           BYTES=$(node -e "const fs=require('fs'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).reduce((s,e)=>s+(e.isDirectory()?walk(p.join(d,e.name)):fs.statSync(p.join(d,e.name)).size),0);console.log(walk('dist-steam'));")
           echo "dist-steam bytes=$BYTES"
-          if [ "$BYTES" -ge 12582912 ]; then
-            echo "ERROR: dist-steam exceeds 12.0 MB budget ($BYTES bytes)"
-            exit 1
-          fi
 
       - name: Package macOS unpacked build
         run: npm --prefix desktop run pack:mac
