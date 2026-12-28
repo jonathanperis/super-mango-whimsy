@@ -845,3 +845,61 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     let r_ss = w4.step(MangoFletchInput {}, dt)
     assert r_ss.secret_stash_found && w4.bonus_score == 500u32
 }
+
+test "PR34 P-Switch channels (1 reveal, 2 hide, timer re-arm) and authored bouncepad launch_vy" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+    let json = "{\"screen_count\":4,\"floor_gaps\":[],\"p_switches\":[{\"x\":144,\"y\":232,\"duration\":0.2,\"channel\":1}],\"coins\":[{\"x\":192,\"y\":232,\"channel\":1},{\"x\":240,\"y\":232,\"channel\":2}],\"float_platforms\":[{\"x\":288,\"y\":196,\"tile_count\":3,\"mode\":\"STATIC\",\"channel\":1}],\"bouncepads_small\":[{\"x\":336,\"launch_vy\":-420}],\"bouncepads_medium\":[{\"x\":432,\"launch_vy\":-510}],\"bouncepads_high\":[{\"x\":528,\"launch_vy\":-620}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+
+    assert !fw_channel_visible(w, 1u8)
+    assert fw_channel_visible(w, 2u8)
+    assert w.moving_plats.len() == 1u64
+    assert w.moving_plats[0].channel == 1u8
+
+    // Walking through channel-1 coin before pressing P-Switch does NOT collect it
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(192.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.coins_collected == 0u32
+
+    // Press P-Switch -> channel 1 reveals, channel 2 hides
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(144.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.p_switches_triggered == 1u32
+    assert fw_channel_visible(w, 1u8)
+    assert !fw_channel_visible(w, 2u8)
+
+    // Channel-1 coin now collects, channel-2 coin stays hidden
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(192.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.coins_collected == 1u32
+    w.char_state = fletch.CharacterState3D.at(math.Vec3.new(wx(240.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.coins_collected == 1u32
+
+    // Let P-Switch expire -> channel 1 hides again, channel 2 restores, switch re-arms
+    for _ in 0..16u32 {
+        let _ = w.step(MangoFletchInput {}, dt)
+    }
+    assert w.p_switch_timer == 0.0f32
+    assert w.p_switch_channel_mask == 0u8
+    assert !fw_channel_visible(w, 1u8)
+    assert fw_channel_visible(w, 2u8)
+    let ps_rearmed = for s in w.sensors {
+        if s.kind == FW_SENSOR_P_SWITCH { break s.active }
+    } else { false }
+    assert ps_rearmed
+
+    // Authored bouncepad launch_vy values convert via wsize(-raw_vy)
+    let saw_s = false
+    let saw_m = false
+    let saw_h = false
+    for s in w.sensors {
+        if s.kind == FW_SENSOR_BOUNCE_SMALL && std.f32.abs(s.value - wsize(420.0).to_f32()) < 0.01f32 { saw_s = true }
+        if s.kind == FW_SENSOR_BOUNCE_MEDIUM && std.f32.abs(s.value - wsize(510.0).to_f32()) < 0.01f32 { saw_m = true }
+        if s.kind == FW_SENSOR_BOUNCE_HIGH && std.f32.abs(s.value - wsize(620.0).to_f32()) < 0.01f32 { saw_h = true }
+    }
+    assert saw_s && saw_m && saw_h
+    assert floor_y > 0.0f32
+}

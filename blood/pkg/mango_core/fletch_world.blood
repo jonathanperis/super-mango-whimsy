@@ -134,6 +134,7 @@ pub struct FwSensor {
     pub kind: u8
     pub value: f32
     pub active: bool
+    pub channel: u8 = 0u8
 }
 
 pub struct FwMovingPlat {
@@ -161,6 +162,7 @@ pub struct FwMovingPlat {
     pub prev_pos: math.Vec3
     pub fall_y: f32 = 0.0f32
     pub fall_vel_y: f32 = 0.0f32
+    pub channel: u8 = 0u8
 }
 
 pub struct FwRail {
@@ -278,6 +280,7 @@ pub struct MangoFletchWorld {
     pub zones: Vec<FwZone>
     pub time_sec: f32
     pub p_switch_timer: f32
+    pub p_switch_channel_mask: u8 = 0u8
     pub coins_collected: u32
     pub wonder_coins_collected: u32
     pub keys_collected: u32
@@ -701,6 +704,7 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         zones: [],
         time_sec: 0.0f32,
         p_switch_timer: 0.0f32,
+        p_switch_channel_mask: 0u8,
         coins_collected: 0u32,
         wonder_coins_collected: 0u32,
         keys_collected: 0u32,
@@ -773,7 +777,19 @@ priv fn spawn_static_box(
     )
 }
 
-priv fn spawn_sensor_box(
+pub fn fw_channel_visible_raw(p_switch_timer: f32, p_switch_channel_mask: u8, ch: u8) -> bool {
+    if ch == 0u8 { return true }
+    let ch_active = p_switch_timer > 0.0f32 && (((p_switch_channel_mask & (1u8 << ch)) != 0u8) || ch <= 2u8)
+    if ch == 1u8 || ch == 3u8 { ch_active }
+    else if ch == 2u8 || ch == 4u8 { !ch_active }
+    else { true }
+}
+
+pub fn fw_channel_visible(w: view MangoFletchWorld, ch: u8) -> bool {
+    fw_channel_visible_raw(w.p_switch_timer, w.p_switch_channel_mask, ch)
+}
+
+priv fn spawn_sensor_box_ch(
     mut w: MangoFletchWorld,
     cx: f32,
     cy: f32,
@@ -783,6 +799,7 @@ priv fn spawn_sensor_box(
     hz: f32,
     kind: u8,
     value: f32,
+    channel: u8,
 ) {
     let cid = w.cw.spawn(
         fletch.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
@@ -796,7 +813,22 @@ priv fn spawn_sensor_box(
         kind,
         value,
         active: true,
+        channel,
     })
+}
+
+priv fn spawn_sensor_box(
+    mut w: MangoFletchWorld,
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    hx: f32,
+    hy: f32,
+    hz: f32,
+    kind: u8,
+    value: f32,
+) {
+    spawn_sensor_box_ch(mut w, cx, cy, cz, hx, hy, hz, kind, value, 0u8)
 }
 
 pub fn MangoFletchWorld.new_empty(screen_count: u32) -> MangoFletchWorld {
@@ -988,13 +1020,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let r_idx = fw_doc_i32(fpv, "rail_index", -1i32)
                 let track_id = fw_doc_str(fpv, "trackId", "")
                 let track_off = fw_doc_f32(fpv, "trackOffset", 0.0f32)
+                let f_ch = fw_doc_u32(fpv, "channel", 0u32).to_u8()
                 let t_idx = find_track_index(w.tracks, track_id)
                 let half_w = std.f32.max(0.25f32, wsize((tc * FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
                 let he = math.Vec3.new(half_w, 0.14f32, 0.8f32)
                 let cx = wx(px.to_f64()).to_f32() + half_w
                 let cy = wy(py.to_f64()).to_f32() - 0.14f32
                 let plat_kind = FW_PLAT_SINE
-                let is_dynamic = false
+                let is_dynamic = f_ch > 0u8
                 let is_crumble = false
                 let bound_rail = -1i32
                 let plat_phase = toff
@@ -1027,9 +1060,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     is_crumble = true
                 }
                 let bpos = math.Vec3.new(cx, cy, 0.08f32)
+                let spawn_bpos = if fw_channel_visible(w, f_ch) { bpos } else { math.Vec3.new(bpos.x, -99.0f32, bpos.z) }
                 let motion: fletch.ColliderMotion = if is_dynamic { .Kinematic } else { .Static }
                 let cid = w.cw.spawn(
-                    fletch.Collider3DDef.static_box(bpos, he)
+                    fletch.Collider3DDef.static_box(spawn_bpos, he)
                         .with_motion(motion)
                         .with_surface(w.surface_ids[1])
                         .with_filter(fletch.CollisionFilter.world_solid()),
@@ -1058,6 +1092,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         wave_amp_px: 5.0f32,
                         wave_phase: toff,
                         prev_pos: bpos,
+                        channel: f_ch,
                     })
                 }
             }
@@ -1141,12 +1176,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // 6. Bouncepads (small/medium/high — centered at x+24px matching Three.js visual art)
+    // 6. Bouncepads (small/medium/high — centered at x+24px matching Three.js visual art, honoring authored launch_vy)
     if lvl.get("bouncepads_small") is .Some(bps) {
         for i in 0..bps.len() {
             if bps.at(i) is .Some(bp) {
                 let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                spawn_sensor_box(mut w, bx, floor_top + 0.18f32, 0.08f32, 0.42f32, 0.22f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, 9.6f32)
+                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
+                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 9.6f32 }
+                spawn_sensor_box(mut w, bx, floor_top + 0.18f32, 0.08f32, 0.42f32, 0.22f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, launch)
             }
         }
     }
@@ -1154,7 +1191,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..bps.len() {
             if bps.at(i) is .Some(bp) {
                 let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                spawn_sensor_box(mut w, bx, floor_top + 0.20f32, 0.08f32, 0.48f32, 0.24f32, 0.6f32, FW_SENSOR_BOUNCE_MEDIUM, 11.4f32)
+                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
+                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 11.4f32 }
+                spawn_sensor_box(mut w, bx, floor_top + 0.20f32, 0.08f32, 0.48f32, 0.24f32, 0.6f32, FW_SENSOR_BOUNCE_MEDIUM, launch)
             }
         }
     }
@@ -1162,7 +1201,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..bps.len() {
             if bps.at(i) is .Some(bp) {
                 let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                spawn_sensor_box(mut w, bx, floor_top + 0.22f32, 0.08f32, 0.52f32, 0.26f32, 0.6f32, FW_SENSOR_BOUNCE_HIGH, 13.2f32)
+                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
+                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 13.2f32 }
+                spawn_sensor_box(mut w, bx, floor_top + 0.22f32, 0.08f32, 0.52f32, 0.26f32, 0.6f32, FW_SENSOR_BOUNCE_HIGH, launch)
             }
         }
     }
@@ -1171,7 +1212,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     if lvl.get("coins") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(c) {
-                spawn_sensor_box(mut w, wx(fw_doc_f32(c, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(c, "y", 160.0f32).to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32)
+                let ch = fw_doc_u32(c, "channel", 0u32).to_u8()
+                spawn_sensor_box_ch(mut w, wx(fw_doc_f32(c, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(c, "y", 160.0f32).to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch)
             }
         }
     }
@@ -1269,7 +1311,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(ps) {
                 let dur = fw_doc_f32(ps, "duration", 8.0f32)
-                spawn_sensor_box(mut w, wx(fw_doc_f32(ps, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(ps, "y", 220.0f32).to_f64()).to_f32(), 0.08f32, 0.42f32, 0.30f32, 0.5f32, FW_SENSOR_P_SWITCH, dur)
+                let ch = fw_doc_u32(ps, "channel", 0u32).to_u8()
+                spawn_sensor_box_ch(mut w, wx(fw_doc_f32(ps, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(ps, "y", 220.0f32).to_f64()).to_f32(), 0.08f32, 0.42f32, 0.30f32, 0.5f32, FW_SENSOR_P_SWITCH, dur, ch)
             }
         }
     }
@@ -1730,12 +1773,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let was_grounded_pre = w.char_state.grounded
     let carry_dx = 0.0f32
     let carry_dy = 0.0f32
+    let mp_ps_timer = w.p_switch_timer
+    let mp_ps_mask = w.p_switch_channel_mask
     for mp in mut w.moving_plats {
         if !mp.active {
             if mp.is_bridge && mp.fall_y > -6.0f32 {
                 mp.fall_vel_y = mp.fall_vel_y - 16.0f32 * dt
                 mp.fall_y = mp.fall_y + mp.fall_vel_y * dt
             }
+            continue
+        }
+        if !fw_channel_visible_raw(mp_ps_timer, mp_ps_mask, mp.channel) {
+            let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
             continue
         }
         mp.prev_pos = mp.cur_pos
@@ -2368,8 +2417,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let enemies_rem = count_alive_enemies(w)
     let pending_sensor_dmg = false
     let pending_sensor_respawn = false
+    let s_ps_timer = w.p_switch_timer
+    let s_ps_mask = w.p_switch_channel_mask
     for s in mut w.sensors {
         if !s.active { continue }
+        if s.kind != FW_SENSOR_P_SWITCH && !fw_channel_visible_raw(s_ps_timer, s_ps_mask, s.channel) { continue }
         if !aabb_overlap_3d(p_center, p_he, s.pos, s.half_ext) { continue }
         if s.kind == FW_SENSOR_COIN {
             s.active = false
@@ -2472,6 +2524,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             s.active = false
             w.p_switches_triggered = w.p_switches_triggered + 1u32
             w.p_switch_timer = s.value
+            if s.channel >= 1u8 && s.channel <= 4u8 {
+                w.p_switch_channel_mask = w.p_switch_channel_mask | (1u8 << s.channel)
+            }
             for g in mut w.gates {
                 if !g.is_key_gate {
                     g.open = true
@@ -2598,6 +2653,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     if w.p_switch_timer > 0.0f32 {
         w.p_switch_timer = std.f32.max(0.0f32, w.p_switch_timer - dt)
+        if w.p_switch_timer == 0.0f32 {
+            w.p_switch_channel_mask = 0u8
+            for s in mut w.sensors {
+                if s.kind == FW_SENSOR_P_SWITCH {
+                    s.active = true
+                }
+            }
+        }
     }
 
     // 7. World-colliding particles
