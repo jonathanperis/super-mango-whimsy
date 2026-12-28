@@ -80,6 +80,7 @@ pub struct StudioEntity {
     pub has_speed: bool = false
     pub rail_index: u32 = 0u32
     pub t_offset: f32 = 0.0f32
+    pub reward_kind: u8 = 0u8
 }
 
 @derive(Copy, Eq, Show)
@@ -402,7 +403,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         let c = vis.wonder_coins[i]; ents.push(StudioEntity { id: nid, kind: .WonderCoin, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
     for i in 0..vis.wonder_buds.len() {
-        let c = vis.wonder_buds[i]; ents.push(StudioEntity { id: nid, kind: .WonderBud, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+        let c = vis.wonder_buds[i]; ents.push(StudioEntity { id: nid, kind: .WonderBud, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false, reward_kind: c.reward_kind }); nid = nid + 1u32
     }
     for i in 0..vis.stars.len() {
         let c = vis.stars[i]; ents.push(StudioEntity { id: nid, kind: .Star, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
@@ -752,7 +753,18 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         }
     }
     out.push("]")
-    out.push(","); push_xy_array(mut out, "wonder_buds", d, .WonderBud)
+    out.push(",\"wonder_buds\":[")
+    let wb_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .WonderBud {
+            if !wb_first { out.push(",") }
+            wb_first = false
+            let rw = if e.reward_kind == 1u8 { "bounce" } else if e.reward_kind == 2u8 { "sparkle" } else { "coins" }
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"reward\":\"${rw}\"}")
+        }
+    }
+    out.push("]")
     out.push(","); push_xy_array(mut out, "star_yellows", d, .Star)
     out.push(","); push_patrol_enemy_array(mut out, "spiders", d, .Spider)
     out.push(","); push_patrol_enemy_array(mut out, "jumping_spiders", d, .JumpingSpider)

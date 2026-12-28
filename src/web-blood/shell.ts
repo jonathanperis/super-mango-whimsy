@@ -1460,6 +1460,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       hudUi.setTimerVisible(Boolean(currentSettings.timer));
       hudUi.syncSettingsUi(currentSettings, currentVolumes);
       syncHudStageMeta(qa.stageId);
+      if (shotParam) {
+        hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
+      }
     } else if (!opts.startInStudio) {
       touchFallbackEl = installTouchControls(inputCtrl.state, true);
     }

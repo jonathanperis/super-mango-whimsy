@@ -74,12 +74,12 @@ pub fn rgba_srgb_to_linear_rgba(c: fletch_core.Rgba) -> fletch_core.Rgba {
 pub fn world1_sunny_palette() -> BiomeRenderPalette {
     BiomeRenderPalette {
         biome_id: "sunpetal_meadow",
-        sky_zenith: fletch_core.Rgba.rgb(28u8, 108u8, 214u8),
-        sky_mid: fletch_core.Rgba.rgb(64u8, 152u8, 236u8),
-        sky_horizon: fletch_core.Rgba.rgb(155u8, 210u8, 248u8),
-        sky_valley: fletch_core.Rgba.rgb(200u8, 230u8, 254u8),
-        bg_clear: fletch_core.Rgba.rgb(61u8, 150u8, 230u8),
-        fog_color: fletch_core.Rgba.rgb(168u8, 214u8, 248u8),
+        sky_zenith: fletch_core.Rgba.rgb(32u8, 112u8, 214u8),
+        sky_mid: fletch_core.Rgba.rgb(56u8, 146u8, 236u8),
+        sky_horizon: fletch_core.Rgba.rgb(178u8, 220u8, 248u8),
+        sky_valley: fletch_core.Rgba.rgb(252u8, 240u8, 206u8),
+        bg_clear: fletch_core.Rgba.rgb(74u8, 158u8, 232u8),
+        fog_color: fletch_core.Rgba.rgb(188u8, 222u8, 246u8),
         sun_color: fletch_core.Rgba.rgb(255u8, 240u8, 194u8),
         sun_dir: math.Vec3.new(-12.5f32, 11.5f32, 4.2f32).normalize_or_zero(),
         sun_intensity: 1.65f32,
@@ -90,15 +90,15 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         rim_intensity: 0.24f32,
         warm_rim_color: fletch_core.Rgba.rgb(255u8, 228u8, 160u8),
         warm_rim_intensity: 0.42f32,
-        strata_humus: math.Vec4.new(0.26f32, 0.13f32, 0.08f32, 1.0f32),
-        strata_clay: math.Vec4.new(1.06f32, 0.64f32, 0.42f32, 1.0f32),
-        strata_loam: math.Vec4.new(1.16f32, 0.86f32, 0.56f32, 1.0f32),
-        strata_umber: math.Vec4.new(0.60f32, 0.33f32, 0.20f32, 1.0f32),
+        strata_humus: math.Vec4.new(0.18f32, 0.09f32, 0.05f32, 1.0f32),
+        strata_clay: math.Vec4.new(0.94f32, 0.50f32, 0.28f32, 1.0f32),
+        strata_loam: math.Vec4.new(1.08f32, 0.76f32, 0.44f32, 1.0f32),
+        strata_umber: math.Vec4.new(0.44f32, 0.22f32, 0.12f32, 1.0f32),
         seam_glow_color: math.Vec4.ZERO,
         seam_glow_strength: 0.0f32,
-        turf_base: rgba_to_linear_vec4(fletch_core.Rgba.rgb(78u8, 168u8, 48u8)),
-        turf_tip: rgba_to_linear_vec4(fletch_core.Rgba.rgb(154u8, 214u8, 78u8)),
-        turf_tint: fletch_core.Rgba.rgb(228u8, 244u8, 206u8),
+        turf_base: rgba_to_linear_vec4(fletch_core.Rgba.rgb(60u8, 146u8, 40u8)),
+        turf_tip: rgba_to_linear_vec4(fletch_core.Rgba.rgb(146u8, 206u8, 72u8)),
+        turf_tint: fletch_core.Rgba.rgb(212u8, 234u8, 186u8),
         hill_tint: fletch_core.Rgba.rgb(220u8, 232u8, 226u8),
         mountain_tint: fletch_core.Rgba.rgb(242u8, 248u8, 255u8),
         water_deep: rgba_to_linear_vec4(fletch_core.Rgba.rgb(12u8, 101u8, 160u8)),
@@ -581,16 +581,16 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let scallop_drop = 0.72 + 0.06 * sin(wpos.x * 11.4 + 0.4) + 0.03 * cos(wpos.x * 5.2);
   let under_lip = smoothstep(scallop_drop, 0.96, wpos.y) * (1.0 - smoothstep(0.985, 1.035, wpos.y));
   let undercut = 1.0 - smoothstep(-0.45, 0.16, n.y);
-  let humus_lip = clamp(max(under_lip * 0.85, undercut * 0.65), 0.0, 1.0);
-  base = mix(base, base * params.humus_color.xyz * 0.72, humus_lip * 0.88);
+  let humus_lip = clamp(max(under_lip * 0.88, undercut * 0.72), 0.0, 1.0);
+  base = mix(base, base * params.humus_color.xyz * 0.56, humus_lip * 0.92);
   let terrace_foot = smoothstep(0.96, 1.02, wpos.y) * (1.0 - smoothstep(1.04, 1.30, wpos.y));
-  base = base * mix(vec3f(1.0), vec3f(0.74, 0.78, 0.68), terrace_foot * 0.64);
+  base = base * mix(vec3f(1.0), vec3f(0.70, 0.74, 0.64), terrace_foot * 0.70);
 
   let shore_ripple = 0.055 * sin(wpos.y * 5.4 + wpos.x * 3.1);
   let c_wet = compute_clay_water_mask(wpos + vec3f(shore_ripple, 0.0, 0.0), 1.32, 0.42, 1.24, 0.78, 1.24);
   let is_magma_wet = smoothstep(0.55, 0.78, params.seam_glow_strength);
-  let wet_tint = mix(vec3f(0.46, 0.56, 0.62), vec3f(0.58, 0.42, 0.38), is_magma_wet);
-  base = base * mix(vec3f(1.0), wet_tint, c_wet * 0.88);
+  let wet_tint = mix(vec3f(0.34, 0.42, 0.48), vec3f(0.50, 0.36, 0.32), is_magma_wet);
+  base = base * mix(vec3f(1.0), wet_tint, c_wet * 0.94);
 
   var glow = vec3f(0.0);
   var crystal_glow = vec3f(0.0);
@@ -646,6 +646,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let sh = sample_shadow(wpos);
   let shade_mix = mix(params.shadow_tint.xyz, vec3f(1.0), wrap * (0.16 + 0.84 * sh));
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
+  let w_base_c = base * mix(vec3f(1.0), vec3f(0.36, 0.32, 0.62), wm * 0.84);
   let w_shade = mix(shade_mix, mix(vec3f(0.16, 0.24, 0.58), vec3f(0.62, 0.76, 1.0), wrap), wm * 0.72);
   let hemi_lift = mix(0.76, 1.10, clamp(perturbed.y * 0.5 + 0.5, 0.0, 1.0)) * params.env_fill;
   let bounce = params.bounce_color.xyz * (max(-perturbed.y, 0.0) * 0.65 + 0.35 * (1.0 - smoothstep(-2.4, 0.4, wpos.y))) * params.bounce_strength;
@@ -663,8 +664,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let wet_spec = c_wet * 0.30 * mix(nh4, nh16, 0.75) * (0.35 + 0.65 * sh);
   let bevel_spec = bevel_band * (0.06 * rim_f + 0.10 * nh16) * sun_mask;
   let spec_col = mix(vec3f(1.0, 0.96, 0.86), vec3f(0.58, 0.96, 1.0), wm * 0.60);
-  let extra = eval_extra_lights_pbr(wpos, perturbed, base, 0.02, params.roughness);
-  let lit = base * (u3d.light_color.w * 0.68 + hemi_lift * 0.78 + u3d.light_color.xyz * w_shade * 1.15 + params.shadow_tint.xyz * penumbra * 0.20 + bounce) + extra + dual_rim_col * rim_f * params.sss_strength * 0.24 + spec_col * (wet_spec + bevel_spec) + w_rim_col * rim_f * wm * 0.22 + glow + crystal_glow;
+  let extra = eval_extra_lights_pbr(wpos, perturbed, w_base_c, 0.02, params.roughness);
+  let lit = w_base_c * ((u3d.light_color.w * 0.68 + hemi_lift * 0.78) * (1.0 - wm * 0.48) + u3d.light_color.xyz * w_shade * 1.15 + params.shadow_tint.xyz * penumbra * 0.20 + bounce) + extra + dual_rim_col * rim_f * params.sss_strength * 0.24 + spec_col * (wet_spec + bevel_spec) + w_rim_col * rim_f * wm * 0.28 + glow + crystal_glow;
   return vec4f(apply_fog(lit, wpos), color.w);
 }
 "
@@ -730,7 +731,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let g_fine = sin(gp.x * 3.1 - gp.y * 2.7 + 1.4) * 0.6 + sin(gp.y * 5.3 + gp.x * 1.8) * 0.4;
     let gn = clamp((g_broad * 0.72 + g_fine * 0.28) * 0.5 + 0.5, 0.0, 1.0);
     base = base * mix(vec3f(0.78, 0.95, 0.82), vec3f(1.12, 1.06, 0.74), smoothstep(0.12, 0.88, gn));
-    base = base * mix(0.88, 1.05, smoothstep(0.18, 0.92, clamp(perturbed.y, 0.0, 1.0)));
+    base = base * mix(0.58, 1.06, smoothstep(-0.12, 0.86, clamp(perturbed.y, 0.0, 1.0)));
     base = base * mix(1.0, 0.74, c_wet);
     if (perturbed.y > 0.55 && trail > 0.02) {
       base = base * mix(1.0, 0.82, trail * 0.42);
@@ -777,8 +778,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let bevel_band = smoothstep(0.38, 0.78, perturbed.y) * (1.0 - smoothstep(0.88, 0.99, perturbed.y));
   let wet_spec = vec3f(0.96, 0.99, 1.0) * (c_wet * 0.14 * nh16 * (0.35 + 0.65 * sh) + bevel_band * 0.08 * nh16 * sun_mask);
   let extra = eval_extra_lights_pbr(wpos, perturbed, base, 0.01, 0.78);
-  let w_base = mix(base, base * vec3f(0.54, 0.82, 1.14), wm * 0.52);
-  let lit = w_base * (u3d.light_color.w * 0.72 + hemi_lift * 0.82 + u3d.light_color.xyz * w_shade * 1.12 + bounce) + extra + rim_col * fresnel * rear_fade * params.rim_strength * 0.22 + velvet + wet_spec + extra_glow;
+  let w_base = mix(base, base * vec3f(0.30, 0.62, 0.94), wm * 0.84);
+  let lit = w_base * ((u3d.light_color.w * 0.72 + hemi_lift * 0.82) * (1.0 - wm * 0.44) + u3d.light_color.xyz * w_shade * 1.12 + bounce) + extra + rim_col * fresnel * rear_fade * params.rim_strength * 0.22 + velvet + wet_spec + extra_glow;
   return vec4f(apply_fog(lit, wpos), color.w);
 }
 "
@@ -820,7 +821,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let wool_dapple = 0.5 + 0.5 * sin(wpos.x * 4.8 + sin(wpos.y * 5.2) * 1.4) * cos(wpos.y * 6.4 - wpos.x * 2.1);
     styled_base = mix(soft_hill * mix(0.92, 1.05, contour) * mix(0.95, 1.05, wool_dapple), vec3f(0.32, 0.54, 0.58), base_mist * 0.24);
   }
-  let base = mix(styled_base, styled_base * vec3f(0.58, 0.68, 1.08), wm * 0.45);
+  let base = mix(styled_base, styled_base * vec3f(0.24, 0.36, 0.86), wm * 0.84);
   let ndl = dot(n, l);
   let eff_wrap = select(select(params.wrap, 0.36, params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5), 0.22, params.backdrop_mode > 2.5);
   let wrap_ndl = clamp((ndl + eff_wrap) / (1.0 + eff_wrap), 0.0, 1.0);
@@ -863,7 +864,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     rim = rim + mix(params.warm_rim_color.xyz, vec3f(1.0, 0.98, 0.94), 0.55) * peak_rim;
   }
   let extra = eval_extra_lights_pbr(wpos, n, base, 0.02, 0.78);
-  let lit = base * (u3d.light_color.w * amb_scale + hemi_lift * hemi_scale + u3d.light_color.xyz * w_sun_mix * key_scale + bounce) + rim + extra;
+  let lit = base * ((u3d.light_color.w * amb_scale + hemi_lift * hemi_scale) * (1.0 - wm * 0.46) + u3d.light_color.xyz * w_sun_mix * key_scale + bounce) + rim + extra;
   return vec4f(apply_fog(lit, wpos), color.w);
 }
 "
@@ -889,13 +890,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let t = u3d.camera_pos.w;
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
 
-  let z_col = mix(params.zenith_color.xyz, vec3f(0.005, 0.008, 0.048), wm);
-  let m_col = mix(params.mid_color.xyz, vec3f(0.018, 0.015, 0.105), wm);
-  let h_col = mix(params.horizon_color.xyz, vec3f(0.115, 0.036, 0.155), wm);
-  let v_col = mix(params.valley_color.xyz, vec3f(0.155, 0.055, 0.175), wm);
-  let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.065, 0.042, 0.220), wm);
+  let z_col = mix(params.zenith_color.xyz, vec3f(0.006, 0.008, 0.055), wm);
+  let m_col = mix(params.mid_color.xyz, vec3f(0.028, 0.016, 0.135), wm);
+  let h_col = mix(params.horizon_color.xyz, vec3f(0.260, 0.058, 0.250), wm);
+  let v_col = mix(params.valley_color.xyz, vec3f(0.300, 0.075, 0.260), wm);
+  let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.110, 0.058, 0.280), wm);
   let eff_stars = max(params.star_strength, wm * 1.45);
-  let eff_aurora = max(params.aurora_strength, wm * 0.90);
+  let eff_aurora = max(params.aurora_strength, wm * 1.45);
   let eff_disk = params.sun_disk_strength * (1.0 - wm);
 
   let t_low = smoothstep(-0.34, -0.18, h);
@@ -934,33 +935,51 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let az = d.x / max(abs(d.z) + 0.35, 0.35);
   if (eff_aurora > 0.01) {
-    let w1 = -0.02 + az * 0.14 + 0.045 * sin(az * 2.6 + t * 0.24 + 0.55);
+    let w1 = -0.05 + az * 0.08 + 0.042 * sin(az * 2.4 + t * 0.24 + 0.55);
     let dh1 = h - w1;
-    let le1 = smoothstep(-0.016, 0.008, dh1);
-    let rf1 = exp(-max(0.0, dh1) * 14.5);
+    let le1 = smoothstep(-0.018, 0.010, dh1);
+    let rf1 = exp(-max(0.0, dh1) * 10.5);
     let r1 = pow(0.5 + 0.5 * sin(az * 16.0 + t * 0.45 + dh1 * 4.5), 2.0);
-    let cur1 = mix(vec3f(0.18, 1.25, 0.84), vec3f(0.76, 0.30, 1.12), clamp(dh1 * 9.0, 0.0, 1.0)) * (le1 * rf1 * (0.25 + 0.75 * r1));
+    let cur1 = mix(vec3f(0.16, 1.28, 0.86), vec3f(0.76, 0.30, 1.15), clamp(dh1 * 7.5, 0.0, 1.0)) * (le1 * rf1 * (0.28 + 0.72 * r1));
 
-    let w2 = 0.04 - az * 0.10 + 0.038 * cos(az * 3.1 - t * 0.20 + 2.4);
+    let w2 = 0.01 - az * 0.09 + 0.038 * cos(az * 2.9 - t * 0.20 + 2.4);
     let dh2 = h - w2;
-    let le2 = smoothstep(-0.018, 0.008, dh2);
-    let rf2 = exp(-max(0.0, dh2) * 16.0);
+    let le2 = smoothstep(-0.020, 0.010, dh2);
+    let rf2 = exp(-max(0.0, dh2) * 11.5);
     let r2 = pow(0.5 + 0.5 * cos(az * 20.0 - t * 0.36 + 1.1), 2.0);
-    let cur2 = mix(vec3f(0.24, 0.92, 1.15), vec3f(0.96, 0.32, 0.96), clamp(dh2 * 10.0, 0.0, 1.0)) * (le2 * rf2 * (0.22 + 0.78 * r2));
+    let cur2 = mix(vec3f(0.24, 0.96, 1.18), vec3f(0.96, 0.34, 1.00), clamp(dh2 * 8.0, 0.0, 1.0)) * (le2 * rf2 * (0.25 + 0.75 * r2));
 
-    let mask_a = smoothstep(-0.18, -0.06, h);
-    col = col + (cur1 * 0.44 + cur2 * 0.34) * mask_a * eff_aurora;
+    let w3 = 0.06 + az * 0.05 + 0.032 * sin(az * 3.4 + t * 0.16 + 4.1);
+    let dh3 = h - w3;
+    let le3 = smoothstep(-0.016, 0.012, dh3);
+    let rf3 = exp(-max(0.0, dh3) * 12.5);
+    let r3 = pow(0.5 + 0.5 * sin(az * 12.0 - t * 0.28 + 2.8), 2.0);
+    let cur3 = mix(vec3f(0.22, 1.15, 0.92), vec3f(0.62, 0.38, 1.18), clamp(dh3 * 8.5, 0.0, 1.0)) * (le3 * rf3 * (0.20 + 0.80 * r3));
+
+    let mask_a = smoothstep(-0.20, -0.05, h);
+    col = col + (cur1 * 0.50 + cur2 * 0.40 + cur3 * 0.28) * mask_a * eff_aurora;
   }
 
   if (eff_stars > 0.01) {
-    let suv = vec2f(az * 14.0, h * 22.0);
-    let id = floor(suv);
-    let gv = fract(suv) - vec2f(0.5);
-    let rnd = fract(sin(dot(id, vec2f(127.1, 311.7))) * 43758.5453);
-    let star_d = length(gv - vec2f((rnd - 0.5) * 0.45, (fract(rnd * 17.3) - 0.5) * 0.45));
-    let twinkle = 0.65 + 0.35 * sin(t * 2.8 + rnd * 37.0);
-    let star = (1.0 - smoothstep(0.0, 0.085, star_d)) * select(0.0, 1.0, rnd > 0.72) * twinkle;
-    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.76), rnd) * star * smoothstep(-0.18, -0.04, h) * eff_stars * 1.45;
+    let suv1 = vec2f(az * 54.0, h * 76.0);
+    let id1 = floor(suv1);
+    let gv1 = fract(suv1) - vec2f(0.5);
+    let rnd1 = fract(sin(dot(id1, vec2f(127.1, 311.7))) * 43758.5453);
+    let star_d1 = length(gv1 - vec2f((rnd1 - 0.5) * 0.56, (fract(rnd1 * 17.3) - 0.5) * 0.56));
+    let twinkle1 = 0.62 + 0.38 * sin(t * 3.2 + rnd1 * 43.0);
+    let star1 = (1.0 - smoothstep(0.0, 0.032, star_d1)) * select(0.0, 1.0, rnd1 > 0.78) * twinkle1;
+
+    let suv2 = vec2f(az * 112.0 + 17.3, h * 150.0 + 9.1);
+    let id2 = floor(suv2);
+    let gv2 = fract(suv2) - vec2f(0.5);
+    let rnd2 = fract(sin(dot(id2, vec2f(269.5, 183.3))) * 43758.5453);
+    let star_d2 = length(gv2 - vec2f((rnd2 - 0.5) * 0.50, (fract(rnd2 * 23.7) - 0.5) * 0.50));
+    let twinkle2 = 0.55 + 0.45 * sin(t * 2.4 + rnd2 * 59.0);
+    let star2 = (1.0 - smoothstep(0.0, 0.024, star_d2)) * select(0.0, 1.0, rnd2 > 0.82) * twinkle2;
+
+    let star_mask = smoothstep(-0.18, -0.02, h) * eff_stars;
+    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.74), rnd1) * star1 * star_mask * 1.95;
+    col = col + mix(vec3f(0.76, 0.90, 1.0), vec3f(1.0, 0.95, 0.86), rnd2) * star2 * star_mask * 0.85;
   }
 
   return vec4f(max(col + vec3f(k), vec3f(0.0)), 1.0);
@@ -1116,16 +1135,17 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.20 * is_front;
   let fall_ribbon_a = smoothstep(0.42, 0.82, 0.5 + 0.5 * sin(uv.x * 26.0 + sin(wpos.y * 2.8 + t * 2.2) * 0.65)) * is_front;
   let fall_ribbon_b = smoothstep(0.56, 0.90, 0.5 + 0.5 * sin(uv.x * 48.0 - t * 0.9 + sin(wpos.y * 4.1 + t * 2.9) * 0.45)) * is_front;
-  let lip_foam = smoothstep(0.76, 0.99, uv.y) * 1.05 * is_front;
-  let side_foam = (smoothstep(0.0, 0.13, 0.13 - uv.x) + smoothstep(0.0, 0.13, uv.x - 0.87)) * 0.58 * is_front;
+  let lip_foam = smoothstep(0.76, 0.99, uv.y) * 0.68 * is_front;
+  let side_foam = (smoothstep(0.0, 0.13, 0.13 - uv.x) + smoothstep(0.0, 0.13, uv.x - 0.87)) * 0.32 * is_front;
   let top_foam = smoothstep(0.55, 0.92, ripple) * is_top * 0.24;
   let rib1 = 1.0 - abs(sin(wpos.x * 6.8 - t * 1.6 + wpos.z * 4.2));
   let rib2 = 1.0 - abs(cos(wpos.x * 4.6 + t * 2.1 - wpos.z * 5.8));
   let caustic = smoothstep(0.58, 0.94, rib1 * rib2) * is_top * 0.28;
-  let foam = clamp(fall_ribbon_a * params.foam_strength * 1.05 + fall_ribbon_b * 0.80 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.99);
-  let w_tint = mix(vec3f(0.14, 0.11, 0.38), vec3f(0.24, 0.88, 0.98), clamp(fresnel * 0.85 + ripple * 0.45, 0.0, 1.0));
-  let eff_casc = mix(casc_tint, mix(casc_tint, w_tint, 0.68), wm) + mix(vec3f(0.10, 0.68, 0.78), vec3f(0.46, 0.88, 1.0), wm * 0.72) * caustic;
-  let eff_foam = mix(params.foam_color.xyz, vec3f(0.86, 0.62, 1.0), wm * 0.55);
+  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.42 + fall_ribbon_b * 0.28 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.88);
+  let w_streak = 0.5 + 0.5 * sin(uv.x * 18.0 + wpos.y * 3.8 + t * 2.4);
+  let w_tint = mix(vec3f(0.10, 0.12, 0.48), vec3f(0.24, 0.88, 1.0), clamp(fresnel * 0.75 + ripple * 0.40 + w_streak * 0.42, 0.0, 1.0));
+  let eff_casc = mix(casc_tint, mix(casc_tint, w_tint, 0.76), wm) + mix(vec3f(0.10, 0.68, 0.78), vec3f(0.46, 0.88, 1.0), wm * 0.78) * caustic;
+  let eff_foam = mix(params.foam_color.xyz, mix(vec3f(0.52, 0.92, 1.0), vec3f(0.90, 0.48, 1.0), w_streak), wm * 0.72);
   let iuv = (wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0));
   let irip = sample_aux(1, clamp(iuv, vec2f(0.0), vec2f(1.0))).a;
   var wake_foam = 0.0;
@@ -1133,11 +1153,12 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let iring = smoothstep(0.35, 0.92, 0.5 + 0.5 * sin(irip * 20.0 - t * 9.0));
     wake_foam = clamp(irip * (0.45 + 0.45 * iring) * is_top, 0.0, 0.78);
   }
-  let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple) + w_tint * wm * (0.18 + 0.24 * fresnel);
+  let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple) + w_tint * wm * (0.34 + 0.30 * w_streak + 0.26 * fresnel);
   let lit_base = eff_casc * (0.42 + max(dot(n, l), 0.0) * (0.38 + 0.62 * sh) * 0.82) + emiss + u3d.light_color.xyz * spec * sh * 0.72 + eff_foam * foam * (1.0 - params.fluid_emissive * 0.35);
   let lit = mix(lit_base, eff_foam, wake_foam);
   let horiz_fade = smoothstep(-8.0, -22.0, wpos.z) * is_top;
-  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.88), mix(0.94, 0.0, horiz_fade));
+  let chute_edge = mix(1.0, smoothstep(0.0, 0.14, uv.x) * smoothstep(0.0, 0.14, 1.0 - uv.x), is_front);
+  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.88), mix(0.90, 0.0, horiz_fade) * mix(0.84, 1.0, foam) * chute_edge);
 }
 "
 
@@ -1226,13 +1247,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let depth_lift = mix(vec3f(0.76, 0.84, 0.74), vec3f(1.16, 1.18, 0.92), smoothstep(0.20, 1.0, shell_t));
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let day_alb = turf_base * depth_lift * params.turf_tint.xyz;
-  let whimsy_alb = day_alb * vec3f(0.36, 0.78, 1.12) + vec3f(0.014, 0.044, 0.070) * (0.5 + 0.5 * shell_t);
+  let whimsy_alb = day_alb * vec3f(0.24, 0.58, 0.92) + vec3f(0.014, 0.044, 0.070) * (0.5 + 0.5 * shell_t);
   let alb = mix(day_alb, whimsy_alb, wm * 0.85);
 
   let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0);
   let rim = pow(1.0 - max(dot(n, v), 0.0), 2.5) * params.sss_boost * (0.4 + 0.6 * shell_t);
   let shade = mix(params.shadow_tint.xyz, vec3f(1.0), wrap * 0.72 + 0.28);
-  let lit = alb * (u3d.light_color.w + params.env_fill * 0.55 + u3d.light_color.xyz * shade * 0.72 + rim);
+  let lit = alb * ((u3d.light_color.w + params.env_fill * 0.55) * (1.0 - wm * 0.48) + u3d.light_color.xyz * shade * 0.72 + rim);
   return vec4f(apply_fog(lit, wpos), alpha);
 }
 "
@@ -1492,7 +1513,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "seam_glow_strength", pal.seam_glow_strength)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "env_fill", pal.env_fill)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "bounce_strength", pal.bottom_bounce_strength)
-        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "magma_basalt" || pal.biome_id == "sunpetal_meadow" { 0.72f32 } else { 0.62f32 }
+        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "sunpetal_meadow" { 0.86f32 } else if pal.biome_id == "magma_basalt" { 0.72f32 } else { 0.62f32 }
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "norm_strength", nstr)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "wonder_mix", 0.0f32)
     }
@@ -1547,7 +1568,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_vec4(bank.sky_dome, "valley_color", rgba_to_linear_vec4(pal.sky_valley))
         let _ = fletch_3d.set_shader_3d_vec4(bank.sky_dome, "sun_glow_color", pal.sun_shaft_color)
         let _ = fletch_3d.set_shader_3d_vec4(bank.sky_dome, "sun_dir", math.Vec4.new(pal.sun_dir.x, pal.sun_dir.y, pal.sun_dir.z, 0.0f32))
-        let _ = fletch_3d.set_shader_3d_f32(bank.sky_dome, "sun_glow_strength", 0.24f32)
+        let _ = fletch_3d.set_shader_3d_f32(bank.sky_dome, "sun_glow_strength", 0.36f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.sky_dome, "sun_disk_strength", pal.sun_disk_strength)
         let _ = fletch_3d.set_shader_3d_f32(bank.sky_dome, "star_strength", pal.sky_star_strength)
         let _ = fletch_3d.set_shader_3d_f32(bank.sky_dome, "aurora_strength", pal.sky_aurora_strength)
