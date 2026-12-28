@@ -2204,7 +2204,7 @@ pub fn update_mango_animation_and_morphs(
     } else if rep.idle_timer > 1.8f32 {
         m[0] = 0.20f32; m[2] = 0.44f32; m[6] = 0.18f32
     } else {
-        m[2] = 0.35f32 + 0.04f32 * std.f32.sin(elapsed_sec * 1.6f32)
+        m[2] = 0.36f32
         m[6] = 0.16f32
     }
     bank.set_skinned_morphs_7("mango", m)
@@ -2222,7 +2222,7 @@ priv fn fw_sensor_visible(fw: view mango_core.MangoFletchWorld, kind: u8, wx_p: 
 
 priv fn draw_stage_entities(
     r: view DioramaRenderer,
-    bank: view AssetBank,
+    mut bank: AssetBank,
     cam_x: f32,
     pose: MangoVisualPose,
     time_sec: f32,
@@ -2821,7 +2821,7 @@ priv fn draw_stage_entities(
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     let sm = math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32))
-                    draw_skinned_asset_at_phase(bank.skinned[sp_s_idx], sm, fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), (fw.time_sec + en.phase) * 1.25f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[sp_s_idx], sm, fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), (fw.time_sec + en.phase) * 1.25f32)
                 }
             }
         } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2846,7 +2846,7 @@ priv fn draw_stage_entities(
                 let y = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32
                 let yaw: f32 = if sp.init_vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                 let sm = math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32))
-                draw_skinned_asset_at_phase(bank.skinned[sp_s_idx], sm, fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), (time_sec + i.to_f32() * 0.73f32) * 1.25f32)
+                draw_skinned_asset_at_phase(mut bank.skinned[sp_s_idx], sm, fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), (time_sec + i.to_f32() * 0.73f32) * 1.25f32)
             }
         }
     } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2887,7 +2887,7 @@ priv fn draw_stage_entities(
                     let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(fw.time_sec * 8.5f32 + en.phase) * 0.08f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
                 }
             }
         }
@@ -2914,7 +2914,7 @@ priv fn draw_stage_entities(
                         let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                         let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
                             .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                        draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                        draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                     }
                 }
             }
@@ -3215,7 +3215,7 @@ priv fn draw_stage_entities(
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32))
-                    draw_skinned_asset_at_phase(bank.skinned[js_s_idx], jm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), (fw.time_sec + en.phase) * 1.25f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[js_s_idx], jm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), (fw.time_sec + en.phase) * 1.25f32)
                 }
             }
         } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
@@ -3242,7 +3242,7 @@ priv fn draw_stage_entities(
                     let y = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32 + hop
                     let yaw: f32 = if sp.init_vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32))
-                    draw_skinned_asset_at_phase(bank.skinned[js_s_idx], jm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), (time_sec + i.to_f32() * 0.73f32) * 1.25f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[js_s_idx], jm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), (time_sec + i.to_f32() * 0.73f32) * 1.25f32)
                 }
             }
         } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
@@ -3274,7 +3274,7 @@ priv fn draw_stage_entities(
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
                     let y = WATER_SURFACE_Y - 0.16f32 + hop
-                    draw_skinned_asset_at_phase(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
@@ -3316,10 +3316,10 @@ priv fn draw_stage_entities(
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32))
                 if en.kind == mango_core.FW_ENEMY_FAST_BIRD {
-                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
+                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(mut bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
                     else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 } else {
-                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
+                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }
@@ -3349,10 +3349,10 @@ priv fn draw_stage_entities(
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32))
                 if bd.fast {
-                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
+                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(mut bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
                     else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 } else {
-                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
+                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }
@@ -3436,7 +3436,7 @@ priv fn draw_stage_entities(
 
 priv fn draw_opaque_scene_contents(
     r: view DioramaRenderer,
-    bank: view AssetBank,
+    mut bank: AssetBank,
     cam: fletch_3d.Camera3D,
     cam_x: f32,
     rig: view fletch_3d.LightRig,
@@ -3523,7 +3523,7 @@ priv fn draw_opaque_scene_contents(
     }
 
     // 2. Foreground stage entities
-    draw_stage_entities(r, bank, cam_x, pose, time_sec, wonder_mix, use_live, fw)
+    draw_stage_entities(r, mut bank, cam_x, pose, time_sec, wonder_mix, use_live, fw)
 
     // 3. Bespoke pre-merged biome architecture kits via SMW_BACKDROP_CLAY_WGSL (world triplanar UVs + env_fill + bounce!)
     if !r.kit.opaque_gpu.is_none() {
@@ -4299,7 +4299,7 @@ priv fn render_frame_core(
     let p_vy = if use_live { fw.char_state.vel.y.to_f64() } else { 0.0 }
     let p_spd = std.f64.hypot(p_vx, p_vy)
     r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), p_spd, p_vx, p_vy, step_fx.to_f64())
-    let need_upload = r.frame_count == 0u64 || r.interaction_force_upload || (r.interaction.dirty && (r.frame_count % 2u64 == 0u64))
+    let need_upload = r.frame_count == 0u64 || r.interaction_force_upload || (r.interaction.dirty && (r.frame_count % 4u64 == 0u64))
     if !r.interaction_tex.is_none() && need_upload {
         let _ = fletch_2d.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
         r.interaction.dirty = false
@@ -4758,7 +4758,7 @@ priv fn render_frame_core(
         } else {
             fletch_2d.clear_background(clear_col)
         }
-        draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
+        draw_opaque_scene_contents(r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
         fletch_3d.begin_mode_3d(cam)
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
@@ -4779,7 +4779,7 @@ priv fn render_frame_core(
     // 1. Opaque HDR scene pass (linear)
     fletch_2d.begin_texture_mode(r.rt_scene)
     fletch_2d.clear_background(clear_col)
-    draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
+    draw_opaque_scene_contents(r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
     fletch_2d.end_texture_mode()
 
     // 2. Snapshot opaque depth for water soft shoreline foam
@@ -5086,10 +5086,18 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.bridge_vel = Vec.filled(stage.bridges.len() * 16u64, 0.0f32)
     r.bridge_last_rider = Vec.filled(stage.bridges.len(), -1i32)
     r.fx_fish_prev_y = []
-    if !r.env_map_tex.is_none() {
-        let _ = fletch_2d.unload_texture(r.env_map_tex)
+    let same_env = !r.env_map_tex.is_none()
+        && r.palette.biome_id == palette.biome_id
+        && r.palette.sky_zenith == palette.sky_zenith
+        && r.palette.sky_mid == palette.sky_mid
+        && r.palette.sky_horizon == palette.sky_horizon
+        && r.palette.sky_valley == palette.sky_valley
+    if !same_env {
+        if !r.env_map_tex.is_none() {
+            let _ = fletch_2d.unload_texture(r.env_map_tex)
+        }
+        r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
     }
-    r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
     r.palette = palette
     r.terrain = terrain
     r.kit = kit
