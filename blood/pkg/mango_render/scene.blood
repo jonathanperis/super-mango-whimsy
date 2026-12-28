@@ -3265,7 +3265,7 @@ priv fn draw_translucent_fx_pass(
             reset_procedural_material_state()
             fletch.draw_mesh_gpu(
                 r.kit.shadow_ring_gpu,
-                math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc, 1.0f32, sc), math.Quat.IDENTITY, math.Vec3.new(mx, tr.end_pos.y + 0.025f32, FLOOR_Z_CENTER + 0.08f32)),
+                math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc, 1.0f32, sc), math.Quat.IDENTITY, math.Vec3.new(mx, tr.end_pos.y + 0.032f32, FLOOR_Z_CENTER + 0.08f32)),
                 fletch.TextureId.NONE,
                 fletch.WHITE,
             )
@@ -3285,7 +3285,7 @@ priv fn draw_translucent_fx_pass(
                 if ep.x >= lo_e && ep.x <= hi_e {
                     let lift = std.f32.max(0.0f32, ep.y - en.base_y)
                     let sc = std.f32.clamp(0.86f32 - lift * 0.22f32, 0.36f32, 0.90f32)
-                    e_sh.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc, 1.0f32, sc), math.Quat.IDENTITY, math.Vec3.new(ep.x, en.base_y + 0.02f32, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
+                    e_sh.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc, 1.0f32, sc), math.Quat.IDENTITY, math.Vec3.new(ep.x, en.base_y - 0.28f32 + 0.032f32, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
                 }
             }
         } else {
@@ -3293,7 +3293,7 @@ priv fn draw_translucent_fx_pass(
                 let sx_px = r.stage.spiders[si].x_px + 16.0f32
                 let ex = mango_core.wx(sx_px.to_f64()).to_f32()
                 if ex >= lo_e && ex <= hi_e {
-                    let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32
+                    let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.032f32
                     e_sh.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.82f32, 1.0f32, 0.82f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
                 }
             }
@@ -3301,7 +3301,7 @@ priv fn draw_translucent_fx_pass(
                 let sx_px = r.stage.jumping_spiders[ji].x_px + 16.0f32
                 let ex = mango_core.wx(sx_px.to_f64()).to_f32()
                 if ex >= lo_e && ex <= hi_e {
-                    let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32
+                    let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.032f32
                     e_sh.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.76f32, 1.0f32, 0.76f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch.WHITE))
                 }
             }
