@@ -3181,7 +3181,12 @@ priv fn draw_opaque_scene_contents(
             emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
-        let use_backdrop_sh = !r.shaders.backdrop_clay.is_none() && (r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy)
+        let use_backdrop_sh = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none() && (
+            r.stage.biome == .ObsidianKeep ||
+            r.stage.biome == .StarlightWhimsy ||
+            r.stage.biome == .MagmaBasalt ||
+            r.stage.biome == .CloudspireSkyway
+        )
         if use_backdrop_sh {
             let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", tex_mix)
             let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "wonder_mix", wonder_mix)
@@ -3225,13 +3230,13 @@ priv fn draw_opaque_scene_contents(
             .MagmaBasalt => fletch_core.Rgba.rgb(176u8, 68u8, 255u8),
             .FrostbiteGlacier => fletch_core.Rgba.rgb(68u8, 218u8, 255u8),
             .StarlightWhimsy => fletch_core.Rgba.rgb(92u8, 226u8, 255u8),
-            .ObsidianKeep => fletch_core.Rgba.rgb(186u8, 208u8, 255u8),
+            .ObsidianKeep => fletch_core.Rgba.rgb(104u8, 124u8, 224u8),
             .SunpetalMeadow | .CanopyGlade => fletch_core.Rgba.rgb(240u8, 252u8, 255u8),
             _ => fletch_core.Rgba.rgb(220u8, 240u8, 255u8),
         }
         let ec_str = match r.stage.biome {
             .MagmaBasalt => 1.85f32,
-            .ObsidianKeep => 1.75f32,
+            .ObsidianKeep => 0.95f32,
             .FrostbiteGlacier | .StarlightWhimsy => 1.65f32,
             .SunpetalMeadow | .CanopyGlade => 1.55f32,
             _ => 1.10f32,
@@ -3403,7 +3408,7 @@ priv fn draw_translucent_fx_pass(
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.72f32, specular: 0.06f32,
-            emissive: fletch_core.Rgba.rgb(232u8, 248u8, 255u8), emissive_strength: 0.48f32,
+            emissive: fletch_core.Rgba.rgb(236u8, 250u8, 255u8), emissive_strength: 0.58f32,
         })
         reset_procedural_material_state()
         fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
@@ -3574,8 +3579,8 @@ priv fn draw_translucent_fx_pass(
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
                 metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
-                emissive: fletch_core.Rgba.rgb(255u8, 212u8, 72u8),
-                emissive_strength: 0.90f32,
+                emissive: fletch_core.Rgba.rgb(255u8, 206u8, 56u8),
+                emissive_strength: 0.45f32,
             })
             reset_procedural_material_state()
             let hq_outer = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 0.45f32)
@@ -3827,7 +3832,7 @@ priv fn render_frame_core(
     }
     let vp_aspect = dst.w / std.f32.max(1.0f32, dst.h)
     cam = apply_viewport_aspect_to_camera(cam, vp_aspect)
-    if use_live && vp_aspect < 1.0f32 {
+    if vp_aspect < 1.0f32 {
         let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
         cam = apply_portrait_horizontal_framing(cam, vp_aspect, mango_core.wx(pose.x_px).to_f32(), pose.facing_right, world_w3d)
     }

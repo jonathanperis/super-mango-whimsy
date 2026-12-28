@@ -455,7 +455,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sky_valley = fletch_core.Rgba.rgb(184u8, 62u8, 24u8)
         p.bg_clear = fletch_core.Rgba.rgb(44u8, 25u8, 40u8)
         p.fog_color = fletch_core.Rgba.rgb(158u8, 68u8, 52u8)
-        p.env_fill = 0.30f32
+        p.env_fill = 0.36f32
         p.exposure = 1.02f32
     } else if biome == .CloudspireSkyway {
         p.sky_zenith = fletch_core.Rgba.rgb(26u8, 94u8, 206u8)
@@ -473,18 +473,18 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sky_horizon = fletch_core.Rgba.rgb(83u8, 74u8, 122u8)
         p.sky_valley = fletch_core.Rgba.rgb(88u8, 48u8, 60u8)
         p.bg_clear = fletch_core.Rgba.rgb(19u8, 22u8, 58u8)
-        p.fog_color = fletch_core.Rgba.rgb(68u8, 66u8, 118u8)
+        p.fog_color = fletch_core.Rgba.rgb(52u8, 50u8, 96u8)
         p.sun_color = fletch_core.Rgba.rgb(218u8, 226u8, 255u8)
         p.sun_intensity = 1.78f32
         p.hemi_sky = fletch_core.Rgba.rgb(154u8, 166u8, 236u8)
         p.hemi_ground = fletch_core.Rgba.rgb(255u8, 134u8, 48u8)
-        p.hemi_intensity = 0.34f32
+        p.hemi_intensity = 0.28f32
         p.rim_color = fletch_core.Rgba.rgb(186u8, 210u8, 255u8)
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch_core.Rgba.rgb(255u8, 152u8, 68u8)
         p.warm_rim_intensity = 0.44f32
-        p.env_fill = 0.42f32
-        p.exposure = 1.04f32
+        p.env_fill = 0.34f32
+        p.exposure = 1.00f32
     } else if biome == .FrostbiteGlacier {
         p.sky_zenith = fletch_core.Rgba.rgb(26u8, 78u8, 152u8)
         p.sky_mid = fletch_core.Rgba.rgb(78u8, 146u8, 212u8)
@@ -834,10 +834,10 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let cloud_top = smoothstep(-0.35, 0.72, n.y);
     let cloud_lit = smoothstep(0.06, 0.88, wrap_ndl) * (0.32 + 0.68 * cloud_top);
-    sun_mix = mix(vec3f(0.14, 0.20, 0.34), vec3f(1.28, 1.20, 1.06), cloud_lit);
-    amb_scale = 0.26;
-    hemi_scale = 0.34;
-    key_scale = 1.12;
+    sun_mix = mix(vec3f(0.10, 0.16, 0.30), vec3f(1.48, 1.38, 1.18), cloud_lit);
+    amb_scale = 0.20;
+    hemi_scale = 0.28;
+    key_scale = 1.18;
   } else if (params.backdrop_mode > 2.5) {
     key_scale = 1.28;
   }
@@ -1012,39 +1012,46 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let is_top = 1.0 - is_front;
 
   if (params.fluid_mode >= 0.5 && params.fluid_mode < 1.5) {
-    let w_a = sin(wpos.x * 1.55 + t * 0.65) * cos(wpos.z * 1.25 - t * 0.52);
-    let w_b = sin(wpos.x * 3.4 - wpos.z * 2.6 + t * 0.85);
+    let fall_y = is_front * (wpos.y * 1.4 + t * 1.1) + is_top * (-wpos.z * 1.25 + t * 0.52);
+    let w_a = sin(wpos.x * (1.55 + is_front * 1.45) + t * 0.65) * cos(fall_y);
+    let w_b = sin(wpos.x * 3.4 + fall_y * 1.85 + t * 0.85);
     let cell = clamp(0.5 + 0.35 * w_a + 0.25 * w_b, 0.0, 1.0);
-    let crust_plate = smoothstep(0.54, 0.80, cell);
+    let crust_plate = smoothstep(0.54 - is_front * 0.06, 0.80 - is_front * 0.08, cell);
     let hot_crack = 1.0 - smoothstep(0.10, 0.46, cell);
-    let blister = smoothstep(0.84, 0.98, 0.5 + 0.5 * sin(wpos.x * 6.8 + t * 2.8) * cos(wpos.z * 6.2 - t * 2.1));
+    let blister = smoothstep(0.84, 0.98, 0.5 + 0.5 * sin(wpos.x * 6.8 + t * 2.8) * cos(fall_y * 2.2 - t * 2.1));
     let surge = 0.88 + 0.12 * sin(t * 2.6 + wpos.x * 1.4);
     let l_deep = mix(params.deep_color.xyz * 0.92, vec3f(0.28, 0.04, 0.38), wm * 0.86);
     let l_mid = mix(params.shallow_color.xyz, vec3f(0.92, 0.20, 0.78), wm * 0.82);
     let l_core = mix(params.foam_color.xyz, vec3f(1.0, 0.74, 0.98), wm * 0.78);
     let crust = mix(vec3f(0.16, 0.09, 0.10), vec3f(0.10, 0.06, 0.18), wm * 0.75);
     var lava = mix(l_mid, l_deep, smoothstep(0.24, 0.62, cell));
-    lava = mix(lava, crust, crust_plate * 0.80);
-    lava = mix(lava, l_core, clamp(hot_crack * 0.90 + blister * 0.72, 0.0, 1.0));
+    lava = mix(lava, crust, crust_plate * (0.80 + is_front * 0.12));
+    lava = mix(lava, l_core, clamp(hot_crack * (0.90 - is_front * 0.16) + blister * 0.72, 0.0, 1.0));
     let lip_glow = smoothstep(0.82, 0.99, uv.y) * is_front;
-    lava = lava + l_core * lip_glow * 0.36 * surge;
+    lava = lava + l_core * lip_glow * 0.32 * surge;
     let lit_lava = lava * (0.72 + 0.30 * max(params.fluid_emissive, 0.65) * surge);
     let l_fade = smoothstep(-8.0, -23.0, wpos.z) * is_top;
     return vec4f(mix(apply_fog(lit_lava, wpos), u3d.fog_color.xyz, l_fade * 0.85), mix(0.98, 0.0, l_fade));
   }
 
   if (params.fluid_mode >= 1.5 && params.fluid_mode < 2.5) {
-    let cu = vec2f(wpos.x * 1.15 - t * 0.14, (wpos.y * is_front + wpos.z * is_top) * 1.22 - t * 0.06);
-    let b1 = 0.5 + 0.5 * sin(cu.x * 2.1 + cos(cu.y * 2.3 + t * 0.25) * 0.85);
-    let b2 = 0.5 + 0.5 * cos(cu.x * 3.9 - sin(cu.y * 3.3 - t * 0.18) * 0.75);
-    let b3 = 0.5 + 0.5 * sin((cu.x - cu.y) * 5.8 + t * 0.30);
-    let puff = clamp(b1 * 0.50 + b2 * 0.32 + b3 * 0.18, 0.0, 1.0);
-    let sunlit_top = smoothstep(0.28, 0.82, puff + is_top * 0.18);
-    var day_c = mix(params.deep_color.xyz, params.shallow_color.xyz, sunlit_top);
-    day_c = mix(day_c, params.foam_color.xyz, smoothstep(0.68, 0.96, puff) * 0.72);
-    let whimsy_c = mix(vec3f(0.32, 0.28, 0.56), vec3f(0.86, 0.74, 0.96), sunlit_top);
-    let lit_c = mix(day_c, whimsy_c, wm * 0.85) * (0.76 + 0.24 * max(dot(n, l), 0.0));
-    return vec4f(apply_fog(lit_c, wpos), 0.94);
+    let cu = vec2f(wpos.x * 0.34 - t * 0.08, (wpos.y * is_front + wpos.z * is_top) * 0.38 - t * 0.04);
+    let warp = vec2f(sin(cu.y * 2.1 + t * 0.12) * 0.45, cos(cu.x * 1.8 - t * 0.09) * 0.40);
+    let p = cu + warp;
+    let o1 = 0.5 + 0.5 * sin(p.x * 1.7 + cos(p.y * 1.5 + t * 0.07) * 0.9);
+    let o2 = 0.5 + 0.5 * cos(p.x * 3.1 - sin(p.y * 2.7 - t * 0.10) * 0.8);
+    let o3 = 0.5 + 0.5 * sin((p.x + p.y * 0.85) * 4.8 + t * 0.14);
+    let puff = clamp(o1 * 0.54 + o2 * 0.30 + o3 * 0.16, 0.0, 1.0);
+    let sunlit_top = smoothstep(0.24, 0.78, puff + is_top * 0.12);
+    let trough_c = vec3f(0.62, 0.78, 0.95);
+    let cream_c = vec3f(1.0, 0.99, 0.94);
+    let gold_scatter = smoothstep(0.60, 0.96, puff) * 0.28;
+    var day_c = mix(trough_c, cream_c, sunlit_top);
+    day_c = day_c + vec3f(1.0, 0.92, 0.72) * gold_scatter;
+    let whimsy_c = mix(vec3f(0.32, 0.28, 0.56), vec3f(0.88, 0.76, 0.98), sunlit_top);
+    let lit_c = mix(day_c, whimsy_c, wm * 0.85) * (0.82 + 0.22 * max(dot(n, l), 0.0));
+    let c_fade = smoothstep(-6.0, -24.0, wpos.z);
+    return vec4f(mix(apply_fog(lit_c, wpos), u3d.fog_color.xyz, c_fade * 0.78), 0.95);
   }
 
   if (params.fluid_mode >= 2.5 && params.fluid_mode < 3.5) {
