@@ -833,3 +833,47 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
     }
 }
 
+test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk aurora shader" {
+    assert SMW_SKY_DOME_WGSL.contains("eval_silk_aurora")
+    assert SMW_WATER_WGSL.contains("plunge_fade")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("ridge_val")
+    let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
+    assert mdark.r < 60u8 && mbright.r < 100u8 && mbright.b >= mbright.r
+
+    let mt = fletch_3d.gen_mesh_cone(1.0f32, 1.8f32, 12u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8))
+    let mt_v = mt.vertices.len()
+    let mt_i = mt.indices.len()
+    sculpt_craggy_mountain_mesh(mut mt)
+    assert mt.vertices.len() == mt_v && mt.indices.len() == mt_i
+    for vi in 0..mt.vertices.len() {
+        let n = mt.vertices[vi].normal
+        let l = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
+    }
+
+    let bd = fletch_3d.gen_mesh_sphere(0.6f32, 8u32, 10u32, fletch_core.Rgba.rgb(148u8, 148u8, 148u8))
+    let bd_v = bd.vertices.len()
+    let bd_i = bd.indices.len()
+    sculpt_chiseled_boulder_mesh(mut bd)
+    assert bd.vertices.len() == bd_v && bd.indices.len() == bd_i
+    for vi in 0..bd.vertices.len() {
+        let n = bd.vertices[vi].normal
+        let l = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
+    }
+
+    let report = verify_all_shaders_5_targets()
+    assert report.all_ok
+    assert report.shaders_parsed == 8u32 && report.targets_emitted == 40u32
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert !sb.dof_2d.is_none()
+        assert !sb.god_rays_2d.is_none()
+        assert !sb.sky_dome.is_none()
+        assert !sb.water.is_none()
+        assert !sb.backdrop_clay.is_none()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+    }
+}
+

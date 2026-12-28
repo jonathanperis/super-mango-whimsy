@@ -2244,8 +2244,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) { continue }
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
-                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.34f32 + std.f32.sin(time_sec * 2.1f32 + i.to_f32() * 0.65f32) * 0.42f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.22f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.66f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
@@ -2265,8 +2265,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_COIN, x, raw_y) { continue }
                 let y = raw_y + bob
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
-                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.34f32 + std.f32.sin(time_sec * 2.1f32 + i.to_f32() * 0.65f32) * 0.42f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.22f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.78f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
@@ -2887,7 +2887,7 @@ priv fn draw_stage_entities(
                     let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(fw.time_sec * 8.5f32 + en.phase) * 0.08f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase)
+                    draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
                 }
             }
         }
@@ -2914,7 +2914,7 @@ priv fn draw_stage_entities(
                         let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                         let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
                             .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                        draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32)
+                        draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                     }
                 }
             }
@@ -3274,7 +3274,7 @@ priv fn draw_stage_entities(
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
                     let y = WATER_SURFACE_Y - 0.16f32 + hop
-                    draw_skinned_asset_at_phase(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32)
+                    draw_skinned_asset_at_phase(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
@@ -3529,15 +3529,19 @@ priv fn draw_opaque_scene_contents(
     if !r.kit.opaque_gpu.is_none() {
         let kit_tex = if r.palette.kit_tex_key.len() > 0u64 { bank.find_texture(r.palette.kit_tex_key) } else { fletch_core.TextureId.NONE }
         let tex_mix: f32 = if !kit_tex.is_none() { if r.stage.biome == .ObsidianKeep { 0.78f32 } else { 0.45f32 } } else { 0.0f32 }
+        let is_lush_kit = r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
             metallic: 0.0f32,
-            roughness: 0.78f32,
-            specular: 0.18f32,
+            roughness: if is_lush_kit { 0.88f32 } else { 0.80f32 },
+            specular: if is_lush_kit { 0.09f32 } else { 0.14f32 },
             emissive: fletch_core.BLACK,
             emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
+        if is_lush_kit {
+            fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(112u8, 128u8, 92u8), 0.18f32, 0.42f32))
+        }
         let use_backdrop_sh = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none() && (
             r.stage.biome == .ObsidianKeep ||
             r.stage.biome == .StarlightWhimsy ||
@@ -4479,7 +4483,7 @@ priv fn render_frame_core(
                 if prev_y > -900.0f32 && ep.x >= fx_lo && ep.x <= fx_hi && ((prev_y < WATER_SURFACE_Y && ep.y >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && ep.y < WATER_SURFACE_Y)) {
                     let is_fast = en.vx >= 2.3f32
                     r.particles.emit_water_bubbles(ep.x, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, if is_fast { 5u32 } else { 4u32 })
-                    r.particles.emit_splash(ep.x, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, if is_fast { 7u32 } else { 6u32 })
+                    r.particles.emit_splash(ep.x, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, if is_fast { 11u32 } else { 10u32 })
                     r.interaction.stamp_impulse(ep.x.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
                     r.interaction_force_upload = true
                 }
@@ -4500,7 +4504,7 @@ priv fn render_frame_core(
                 let prev_y = r.fx_fish_prev_y[fi]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 4u32)
-                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 6u32)
+                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 10u32)
                     r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
                     r.interaction_force_upload = true
                 }
@@ -4515,7 +4519,7 @@ priv fn render_frame_core(
                 let prev_y = r.fx_fish_prev_y[slot]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 5u32)
-                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 7u32)
+                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 11u32)
                     r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
                     r.interaction_force_upload = true
                 }
