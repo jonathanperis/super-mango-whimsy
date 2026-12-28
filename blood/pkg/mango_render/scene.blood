@@ -3692,8 +3692,8 @@ priv fn draw_opaque_scene_contents(
         }
     }
 
-    // 6. Distant backdrop mountains, hills, drifting parallax clouds, viaduct arches (skip foreground point lights!)
-    fletch_3d.set_extra_lights_3d(fletch_3d.ExtraLights3D.empty())
+    // 6. Distant backdrop mountains, hills, drifting parallax clouds, viaduct arches
+    // Backdrops gate point lights in SMW_BACKDROP_CLAY_WGSL so Fletch's frame-wide last_ext3d never clobbers foreground lights.
     let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
     draw_backdrop_groups_culled_ex(r, r.terrain.backdrop_groups, bank, cam_x, 32.0f32, time_sec * 0.14f32, cloud_span, time_sec, wonder_mix)
 

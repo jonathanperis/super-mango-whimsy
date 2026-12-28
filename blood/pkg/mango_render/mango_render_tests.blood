@@ -537,7 +537,7 @@ test "PR32 wind zones, phaseCode act progression, Cloudspire pinwheel rotor, and
     assert p4.fog_color != p1.fog_color
 
     let magma = palette_for_biome_and_lighting(.MagmaBasalt, .AlpenglowSunset)
-    assert magma.sky_zenith.r == 44u8 && magma.sky_horizon.r == 201u8
+    assert magma.sky_zenith.r == 38u8 && magma.sky_horizon.r == 201u8
 
     let json = "{\"id\":\"w4_p1\",\"phaseCode\":\"4-1\",\"biome\":\"cloudspire_skyway\",\"screen_count\":4,\"floor_gaps\":[],\"zones\":[{\"kind\":\"wind\",\"x\":320,\"y\":96,\"w\":72,\"h\":156,\"force_x\":0,\"force_y\":-620}]}"
     let doc = std.json.Doc.parse(json)?
@@ -879,11 +879,15 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
 
 test "PR48 step_morph_weights_7 snaps near goal to prevent continuous GPU uploads" {
     let goal: [f32; 7] = [1.0f32, 0.5f32, 0.36f32, 0.0f32, 0.25f32, 0.8f32, 0.16f32]
-    let near: [f32; 7] = [0.994f32, 0.506f32, 0.354f32, 0.007f32, 0.255f32, 0.793f32, 0.165f32]
+    let near: [f32; 7] = [0.980f32, 0.520f32, 0.340f32, 0.021f32, 0.270f32, 0.780f32, 0.180f32]
     let snapped = step_morph_weights_7(near, goal, 1.0f32 / 60.0f32)
     for i in 0..7u64 {
         assert snapped[i] == goal[i]
     }
+
+    let far: [f32; 7] = [0.90f32, 0.50f32, 0.36f32, 0.0f32, 0.25f32, 0.8f32, 0.16f32]
+    let stepped = step_morph_weights_7(far, goal, 1.0f32 / 60.0f32)
+    assert stepped[0] > 0.90f32 && stepped[0] < 1.0f32
 
     let cur: [f32; 7] = [0.0f32; 7]
     for _ in 0..30u32 {
@@ -892,5 +896,28 @@ test "PR48 step_morph_weights_7 snaps near goal to prevent continuous GPU upload
     for i in 0..7u64 {
         assert cur[i] == goal[i]
     }
+}
+
+test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
+    let w7 = palette_for_biome(.StarlightWhimsy)
+    assert w7.seam_glow_strength < 0.55f32
+    assert SMW_BACKDROP_CLAY_WGSL.contains("params.backdrop_mode <= 0.5")
+
+    let coin = fletch_3d.gen_mesh_sphere(0.4f32, 8u32, 12u32, fletch_core.Rgba.new(180u8, 160u8, 90u8, 222u8))
+    let v_cnt = coin.vertices.len()
+    sculpt_coin_bezel_contrast(mut coin)
+    assert coin.vertices.len() == v_cnt
+    let saw_rim = false
+    let saw_inner = false
+    for vi in 0..v_cnt {
+        assert coin.vertices[vi].color.a == 222u8
+        if coin.vertices[vi].color.r >= 250u8 && coin.vertices[vi].color.g >= 220u8 {
+            saw_rim = true
+        }
+        if coin.vertices[vi].color.r <= 240u8 && coin.vertices[vi].color.g <= 185u8 {
+            saw_inner = true
+        }
+    }
+    assert saw_rim && saw_inner
 }
 

@@ -1794,13 +1794,17 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
     }
     if ps.scratch_ambient.len() > 0u64 {
-        let amb_add = ps.biome == .MagmaBasalt || ps.biome == .ObsidianKeep || ps.biome == .StarlightWhimsy
+        let amb_add = ps.biome == .MagmaBasalt || ps.biome == .ObsidianKeep || ps.biome == .StarlightWhimsy || ps.last_wonder_mix > 0.25f32
         if amb_add { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive()) }
-        let amb_em = match ps.biome {
-            .MagmaBasalt | .ObsidianKeep => 1.05f32,
-            .StarlightWhimsy => 1.10f32,
-            .FrostbiteGlacier => 0.55f32,
-            _ => 0.45f32,
+        let amb_em = if ps.last_wonder_mix > 0.25f32 {
+            1.18f32
+        } else {
+            match ps.biome {
+                .MagmaBasalt | .ObsidianKeep => 1.05f32,
+                .StarlightWhimsy => 1.10f32,
+                .FrostbiteGlacier => 0.55f32,
+                _ => 0.45f32,
+            }
         }
         let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway || ((ps.biome == .SunpetalMeadow || ps.biome == .CanopyGlade) && ps.last_wonder_mix < 0.35f32) { ps.puff_tex } else { ps.glint_tex }
         fletch_3d.set_material_3d(fletch_3d.Material3D {

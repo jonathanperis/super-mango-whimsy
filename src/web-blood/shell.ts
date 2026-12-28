@@ -1503,6 +1503,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       touchFallbackEl = installTouchControls(inputCtrl.state, true);
     }
 
+    // Pre-create AudioContext & DSP graph during boot so the first movement key never stalls ~175 ms.
+    audio.prewarm();
+
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {

@@ -302,4 +302,39 @@ describe('BloodWebAudio PR #30 parity', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  test('prewarm constructs AudioContext once with zero fetches and unlock reuses + resumes it', async () => {
+    const env = createMockAudioEnv();
+    let ctorCount = 0;
+    class CountingAudioContext extends env.MockAudioContext {
+      constructor() {
+        super();
+        this.state = 'suspended';
+        ctorCount += 1;
+      }
+    }
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: CountingAudioContext };
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.prewarm();
+      expect(ctorCount).toBe(1);
+      expect(env.getFetchCalls()).toBe(0);
+      expect(env.getResumeCalls()).toBe(0);
+
+      await audio.setBiome(0);
+      expect(env.getFetchCalls()).toBe(0);
+
+      audio.unlock(0);
+      expect(ctorCount).toBe(1);
+      expect(env.getResumeCalls()).toBe(1);
+
+      audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });
