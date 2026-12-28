@@ -765,3 +765,33 @@ test "PR38 beta.14 Metal parity config and GPU skeletal skinning" {
     }
 }
 
+test "PR39 apply_viewport_aspect_to_camera matches Three.js portrait framing" {
+    let base = CameraRig3D.pose_at_x(stage_1_1_spawn_cam_x())
+
+    let land = apply_viewport_aspect_to_camera(base, 16.0f32 / 9.0f32)
+    assert std.f32.abs(land.fovy - 28.0f32) < 0.001f32
+    assert std.f32.abs(land.target.y - 2.40f32) < 0.001f32
+    assert std.f32.abs(land.position.z - base.position.z) < 0.001f32
+
+    let port = apply_viewport_aspect_to_camera(base, 393.0f32 / 852.0f32)
+    assert std.f32.abs(port.fovy - 35.0f32) < 0.01f32
+    assert std.f32.abs(port.target.y - 3.50f32) < 0.01f32
+    let port_pitch = std.f32.atan2(port.position.y - port.target.y, port.position.z - port.target.z)
+    let port_half_v = (port.fovy * 0.5f32) * fletch_core.DEG_TO_RAD
+    let port_bot_y_z0 = port.position.y - port.position.z * std.f32.tan(port_half_v + port_pitch)
+    assert port_bot_y_z0 > FLOOR_BOTTOM_Y
+
+    let split = apply_viewport_aspect_to_camera(base, 341.0f32 / 565.0f32)
+    let split_pitch = std.f32.atan2(split.position.y - split.target.y, split.position.z - split.target.z)
+    let split_half_v = (split.fovy * 0.5f32) * fletch_core.DEG_TO_RAD
+    let split_bot_y_z0 = split.position.y - split.position.z * std.f32.tan(split_half_v + split_pitch)
+    assert split_bot_y_z0 > FLOOR_BOTTOM_Y
+
+    let port_framed = apply_portrait_horizontal_framing(port, 393.0f32 / 852.0f32, 1.33f32, true, 40.0f32)
+    assert std.f32.abs(port_framed.target.x - 2.56f32) < 0.05f32
+    assert port_framed.position.x < port.position.x
+
+    let land_framed = apply_portrait_horizontal_framing(land, 16.0f32 / 9.0f32, 1.33f32, true, 40.0f32)
+    assert std.f32.abs(land_framed.target.x - land.target.x) < 0.001f32
+}
+
