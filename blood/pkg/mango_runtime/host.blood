@@ -380,9 +380,22 @@ pub fn run_capture_worlds(
         let audio = load_audio_for_biome(sp.2)
         audio_ok = audio_ok + audio.synced_count
         audio_fail = audio_fail + audio.load_failures
+        let stand_top_px = mango_core.FLOOR_Y
+        for pi_s in 0..stage.platforms.len() {
+            let pl_s = stage.platforms[pi_s]
+            if !pl_s.is_pillar {
+                let p_x0 = pl_s.x_px.to_f64()
+                let p_x1 = p_x0 + pl_s.tile_width.to_f64() * 48.0
+                if sp.4 >= p_x0 && sp.4 <= p_x1 {
+                    let pt_y = mango_core.platform_top_y(pl_s.tile_height.to_f64())
+                    if pt_y < stand_top_px { stand_top_px = pt_y }
+                }
+            }
+        }
+        let mango_y_px = stand_top_px - 32.0
         let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
         let cap_t = if sp.0 == "w4_p1" { 4.6f32 } else { 0.9f32 }
-        renderer.render_frame(mut bank, sp.3, sp.4, sp.5, cap_t, 0.0f32)
+        renderer.render_frame(mut bank, sp.3, sp.4, mango_y_px, cap_t, 0.0f32)
         if save_png(tag, "${out_dir}/${sp.1}", snapshot()) { ok_count = ok_count + 1u32 }
         renderer.unload(); audio.unload()
     }

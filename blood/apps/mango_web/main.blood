@@ -133,6 +133,7 @@ pub struct MangoWebSession {
     pub qa_cam_x: f32
     pub qa_player_x_px: f32
     pub qa_player_y_px: f32
+    pub qa_wonder_override: f32 = -1.0f32
     pub ui_overlay_enabled: bool
     pub reduced_shake: bool
     pub total_coins: u32
@@ -834,6 +835,21 @@ pub fn mango_web_set_qa_camera(handle: u64, active: u32, cam_x: f32, player_x_px
     sess.qa_player_x_px = clamp_finite(player_x_px, 0.0f32, 8000.0f32, 64.0f32)
     sess.qa_player_y_px = clamp_finite(player_y_px, 0.0f32, 600.0f32, 220.0f32)
     if sess.qa_cam_active { sess.cam_rig.cam_x = sess.qa_cam_x }
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_set_qa_wonder")
+pub fn mango_web_set_qa_wonder(handle: u64, mix: f32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    if mix < 0.0f32 || !std.f32.is_finite(mix) {
+        sess.qa_wonder_override = -1.0f32
+    } else {
+        let clamped = std.f32.clamp(mix, 0.0f32, 1.0f32)
+        sess.qa_wonder_override = clamped
+        sess.wonder_mix = clamped
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
@@ -1711,12 +1727,16 @@ pub fn mango_web_step_and_render(
                     )
                 }
                 let draw_cam = if sess.qa_cam_active { sess.qa_cam_x } else { sess.cam_rig.cam_x }
-                let target_wm: f32 = if sess.fw.wonder_active { 1.0f32 } else { 0.0f32 }
-                let wm_step = dt * 1.4f32
-                if sess.wonder_mix < target_wm {
-                    sess.wonder_mix = std.f32.min(target_wm, sess.wonder_mix + wm_step)
-                } else if sess.wonder_mix > target_wm {
-                    sess.wonder_mix = std.f32.max(target_wm, sess.wonder_mix - wm_step)
+                if sess.qa_wonder_override >= 0.0f32 {
+                    sess.wonder_mix = sess.qa_wonder_override
+                } else {
+                    let target_wm: f32 = if sess.fw.wonder_active { 1.0f32 } else { 0.0f32 }
+                    let wm_step = dt * 1.4f32
+                    if sess.wonder_mix < target_wm {
+                        sess.wonder_mix = std.f32.min(target_wm, sess.wonder_mix + wm_step)
+                    } else if sess.wonder_mix > target_wm {
+                        sess.wonder_mix = std.f32.max(target_wm, sess.wonder_mix - wm_step)
+                    }
                 }
                 let wm: f32 = sess.wonder_mix
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())

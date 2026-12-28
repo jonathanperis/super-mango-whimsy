@@ -17,15 +17,21 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
+
+import numpy as np
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HD_DIR = REPO_ROOT / "desktop" / "assets-hd"
 HD_MANIFEST = HD_DIR / "manifest.json"
 OUT_DIR = REPO_ROOT / "desktop" / "assets-blood"
 PUBLIC_AUDIO_DIR = REPO_ROOT / "public" / "audio"
+PUBLIC_TEX_DIR = REPO_ROOT / "public" / "textures"
+NORMAL_ENCODING_VERSION = "rgb_xyz_v2"
 
 KTX2_MAGIC = b"\xabKTX 20\xbb\r\n\x1a\n"
 ALLOWED_VK_FORMATS = {145: "BC7_UNORM_BLOCK", 146: "BC7_SRGB_BLOCK"}
@@ -111,8 +117,71 @@ def parse_ktx2_header(path: Path) -> dict[str, int]:
     }
 
 
+def _find_toktx_bin(ktx_bin: Path) -> Path:
+    toktx_bin = ktx_bin.with_name("toktx")
+    if toktx_bin.is_file() and os.access(toktx_bin, os.X_OK):
+        return toktx_bin
+    which_toktx = shutil.which("toktx")
+    if which_toktx:
+        return Path(which_toktx)
+    raise RuntimeError("Khronos `toktx` not found beside `ktx`.")
+
+
+def _bake_rgb_normal_png(src_rel: str, dst_png: Path) -> None:
+    """Build an unswizzled linear tangent-space RGB (X, Y, Z) normal PNG (no RRRG swizzle)."""
+    scripts_tex_dir = Path(__file__).resolve().parent
+    if str(scripts_tex_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_tex_dir))
+    import bake_steam_hd_ktx2 as hd_baker
+
+    stem = Path(src_rel).stem
+    if stem == "micro_clay_detail_normal":
+        craft_size = 1024
+        y = np.linspace(0.0, 2.0 * np.pi, craft_size, endpoint=False, dtype=np.float32)[:, None]
+        x = np.linspace(0.0, 2.0 * np.pi, craft_size, endpoint=False, dtype=np.float32)[None, :]
+        warp = hd_baker._periodic_fbm(craft_size, 1301, ((6, 0.65), (14, 0.35))) * 1.5
+        ridge = np.sin(x * 18.0 + y * 14.0 + warp * 3.8) * 0.5 + 0.5
+        tooth = hd_baker._periodic_fbm(craft_size, 1302, ((72, 0.55), (160, 0.45))) * 0.5 + 0.5
+        clay_h = 0.58 * ridge + 0.42 * tooth
+        n_rgb = np.clip(hd_baker._height_to_normal(clay_h, strength=3.4) * 0.5 + 0.5, 0.0, 1.0)
+        Image.fromarray((n_rgb * 255.0 + 0.5).astype(np.uint8), mode="RGB").save(dst_png, format="PNG")
+        return
+    if stem == "micro_felt_detail_normal":
+        craft_size = 1024
+        weft_a = hd_baker._periodic_aniso_grain(craft_size, 2401, fx=14, fy=148)
+        weft_b = hd_baker._periodic_aniso_grain(craft_size, 2402, fx=148, fy=14)
+        tuft = hd_baker._periodic_fbm(craft_size, 2403, ((64, 0.5), (150, 0.5)))
+        felt_h = (0.34 * weft_a + 0.34 * weft_b + 0.32 * tuft) * 0.5 + 0.5
+        n_rgb = np.clip(hd_baker._height_to_normal(felt_h, strength=3.8) * 0.5 + 0.5, 0.0, 1.0)
+        Image.fromarray((n_rgb * 255.0 + 0.5).astype(np.uint8), mode="RGB").save(dst_png, format="PNG")
+        return
+
+    src_webp = PUBLIC_TEX_DIR / f"{stem}.webp"
+    if not src_webp.is_file():
+        raise RuntimeError(f"Missing source WebP for RGB normal map: {src_webp}")
+    size = 2048
+    img = Image.open(src_webp).convert("RGB")
+    if img.size != (size, size):
+        img = img.resize((size, size), Image.Resampling.LANCZOS)
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    n = arr * 2.0 - 1.0
+    n[:, :, 2] = np.maximum(n[:, :, 2], 0.15)
+    if "atlas" not in stem:
+        kind = hd_baker._classify_surface_kind(stem)
+        seed = hd_baker._seed_from_name(stem)
+        micro_h = hd_baker._make_micro_height(size, kind, seed)
+        micro_n = hd_baker._height_to_normal(micro_h, strength=1.15 if kind == "felt" else 0.85)
+        n[:, :, 0] += micro_n[:, :, 0] * 0.22
+        n[:, :, 1] += micro_n[:, :, 1] * 0.22
+        n[:, :, 2] = np.maximum(n[:, :, 2], 0.20)
+    inv = 1.0 / np.sqrt(np.maximum(np.sum(n * n, axis=-1, keepdims=True), 1e-8))
+    arr_out = np.clip((n * inv) * 0.5 + 0.5, 0.0, 1.0)
+    Image.fromarray((arr_out * 255.0 + 0.5).astype(np.uint8), mode="RGB").save(dst_png, format="PNG")
+
+
 def transcode_and_verify_one(
     ktx_bin: Path,
+    toktx_bin: Path,
     check_bin: Path,
     category: str,
     logical_key: str,
@@ -131,22 +200,83 @@ def transcode_and_verify_one(
     if tmp_path.exists():
         tmp_path.unlink()
 
-    res = subprocess.run(
-        [
-            str(ktx_bin),
-            "transcode",
-            "--target",
-            "bc7",
-            "--zstd",
-            "18",
-            "--testrun",
-            str(src_path),
-            str(tmp_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    is_normal = logical_key.lower().endswith("normal") or src_rel.endswith("_normal.ktx2")
+    if is_normal:
+        with tempfile.TemporaryDirectory(prefix="smw_rgb_nrm_") as td:
+            td_path = Path(td)
+            png_path = td_path / "nrm.png"
+            uastc_path = td_path / "nrm_uastc.ktx2"
+            _bake_rgb_normal_png(src_rel, png_path)
+            enc = subprocess.run(
+                [
+                    str(toktx_bin),
+                    "--t2",
+                    "--threads",
+                    "1",
+                    "--encode",
+                    "uastc",
+                    "--uastc_quality",
+                    "1",
+                    "--zcmp",
+                    "5",
+                    "--genmipmap",
+                    "--lower_left_maps_to_s0t0",
+                    "--assign_oetf",
+                    "linear",
+                    "--target_type",
+                    "RGB",
+                    str(uastc_path),
+                    str(png_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if enc.returncode != 0:
+                raise RuntimeError(
+                    f"toktx RGB normal encode failed for {src_path.name}: {enc.stderr.strip() or enc.stdout.strip()}"
+                )
+            u_info = subprocess.run(
+                [str(ktx_bin), "info", str(uastc_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if "KHR_DF_CHANNEL_UASTC_RRRG" in (u_info.stdout + u_info.stderr):
+                raise RuntimeError(f"{src_path.name}: unexpected RRRG swizzle on intermediate UASTC normal")
+            res = subprocess.run(
+                [
+                    str(ktx_bin),
+                    "transcode",
+                    "--target",
+                    "bc7",
+                    "--zstd",
+                    "18",
+                    "--testrun",
+                    str(uastc_path),
+                    str(tmp_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+    else:
+        res = subprocess.run(
+            [
+                str(ktx_bin),
+                "transcode",
+                "--target",
+                "bc7",
+                "--zstd",
+                "18",
+                "--testrun",
+                str(src_path),
+                str(tmp_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     if res.returncode != 0:
         if tmp_path.exists():
             tmp_path.unlink()
@@ -172,6 +302,8 @@ def transcode_and_verify_one(
         raise RuntimeError(
             f"{dst_path.name}: disallowed vkFormat={vk_fmt} (expected 145 or 146)"
         )
+    if is_normal and vk_fmt != 145:
+        raise RuntimeError(f"{dst_path.name}: normal map must be BC7_UNORM (145), got {vk_fmt}")
     if hdr["supercompressionScheme"] != EXPECTED_SUPERCOMP:
         raise RuntimeError(
             f"{dst_path.name}: disallowed supercompressionScheme={hdr['supercompressionScheme']} "
@@ -237,6 +369,7 @@ def main() -> int:
         )
 
     ktx_bin, check_bin = find_ktx_tools()
+    toktx_bin = _find_toktx_bin(ktx_bin)
     hd_manifest = json.loads(HD_MANIFEST.read_text(encoding="utf-8"))
 
     tex_jobs: list[tuple[str, str, str]] = []
@@ -272,7 +405,7 @@ def main() -> int:
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = [
-            pool.submit(transcode_and_verify_one, ktx_bin, check_bin, cat, key, rel)
+            pool.submit(transcode_and_verify_one, ktx_bin, toktx_bin, check_bin, cat, key, rel)
             for cat, key, rel in tex_jobs
         ]
         done = 0
@@ -372,6 +505,7 @@ def main() -> int:
     manifest = {
         "version": 1,
         "format": "ktx2-bc7-zstd",
+        "normalEncoding": NORMAL_ENCODING_VERSION,
         "supercompressionScheme": EXPECTED_SUPERCOMP,
         "counts": {
             "textures": len(textures_out),

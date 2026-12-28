@@ -3812,7 +3812,7 @@ priv fn draw_translucent_fx_pass(
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.72f32, specular: 0.06f32,
-            emissive: fletch_core.Rgba.rgb(232u8, 248u8, 255u8), emissive_strength: 0.76f32,
+            emissive: fletch_core.Rgba.rgb(248u8, 253u8, 255u8), emissive_strength: 0.92f32,
         })
         reset_procedural_material_state()
         fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
@@ -4589,12 +4589,12 @@ priv fn render_frame_core(
         let csm = fletch_3d.CsmShadowConfig.ortho_cascades(
             r.palette.sun_dir,
             math.Vec3.new(cam_x, 1.4f32, 0.0f32),
-            5.2f32,
-            11.0f32,
-            14.0f32,
+            7.8f32,
+            16.0f32,
+            21.5f32,
             r.config.shadow_map_size,
-            0.0014f32,
-            0.74f32,
+            0.0012f32,
+            0.80f32,
             1.5f32,
         )
         let lo = cam_x - 10.5f32
@@ -4795,6 +4795,10 @@ priv fn render_frame_core(
         fletch_3d.end_shadow_pass_3d()
         fletch_3d.begin_shadow_cascade_3d(1u32, csm)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        }
         fletch_3d.end_shadow_pass_3d()
     }
 
