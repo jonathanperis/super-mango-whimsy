@@ -76,6 +76,12 @@ pub struct MangoFletchStepReport {
     pub hurt_anim_timer: f32 = 0.0f32
     pub victory_timer: f32 = 0.0f32
     pub stomp_combo: u32 = 0u32
+    pub bounce_tier: u8 = 0u8
+    pub bounce_super: bool = false
+    pub bridge_creaked: bool = false
+    pub crumble_triggered: bool = false
+    pub on_wood_surface: bool = false
+    pub secret_stash_found: bool = false
 }
 
 pub const FW_SENSOR_COIN: u8 = 1u8
@@ -1700,6 +1706,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let wall_jumped = false
     let gp_landed = false
     let bounced = false
+    let bounce_tier: u8 = 0u8
+    let bounce_super = false
+    let bridge_creaked = false
+    let crumble_triggered = false
+    let stood_on_mp = false
+    let secret_stash_found = false
     let cp_activated = false
     let wonder_flower_triggered = false
     let wonder_seed_triggered = false
@@ -1729,13 +1741,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let on_top =
             std.f32.abs(p_feet.x - mp.prev_pos.x) <= mp.half_ext.x + 0.22f32 &&
             std.f32.abs(p_feet.y - (mp.prev_pos.y + mp.half_ext.y)) <= on_top_tol
+        if on_top { stood_on_mp = true }
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
-            if on_top { mp.triggered = true }
+            if on_top && !mp.triggered {
+                mp.triggered = true
+                if mp.is_bridge { bridge_creaked = true } else { crumble_triggered = true }
+            }
             if mp.triggered {
                 mp.timer = mp.timer + dt
                 if mp.timer >= 0.45f32 {
                     mp.active = false
                     mp.fall_vel_y = -1.2f32
+                    crumble_triggered = true
                     let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
                 }
             }
@@ -2407,6 +2424,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         } else if s.kind == FW_SENSOR_SECRET_STASH {
             s.active = false
+            secret_stash_found = true
             w.bonus_score = w.bonus_score + (s.value.to_u32() * 100u32)
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(14u32)
@@ -2469,7 +2487,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 w.jump_cut_applied = false
                 w.bounce_cooldown = 0.14f32
                 bounced = true
-                if mul > 1.1f32 && 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
+                bounce_tier = if s.kind == FW_SENSOR_BOUNCE_HIGH { 3u8 } else if s.kind == FW_SENSOR_BOUNCE_MEDIUM { 2u8 } else { 1u8 }
+                bounce_super = mul > 1.1f32
+                if bounce_super && 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
                 w.emitter.config.origin = s.pos
                 let _ = w.emitter.emit_burst(8u32)
             }
@@ -2654,5 +2674,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         hurt_anim_timer: w.hurt_anim_timer,
         victory_timer: w.victory_timer,
         stomp_combo: w.stomp_combo,
+        bounce_tier,
+        bounce_super,
+        bridge_creaked,
+        crumble_triggered,
+        on_wood_surface: w.char_state.grounded && stood_on_mp,
+        secret_stash_found,
     }
 }

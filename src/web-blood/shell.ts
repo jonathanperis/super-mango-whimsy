@@ -49,6 +49,7 @@ const FLAG_WONDER_ACTIVE = 16;
 const FLAG_CLOUD_DIRTY = 64;
 const FLAG_CLIPBOARD_DIRTY = 128;
 const FLAG_DOWNLOAD_DIRTY = 256;
+const FLAG_IN_WATER = 1024;
 
 const CLOUD_KEY = 'smw_blood_cloud_v2';
 const MAX_C3D_DESCS = 16;
@@ -220,6 +221,8 @@ export interface BloodHudSnapshot {
   playtestTimeSec: number;
   camX: number;
   wonderMix: number;
+  playerVx: number;
+  playerVy: number;
   hearts: number;
   maxHearts: number;
   coins: number;
@@ -375,6 +378,8 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   playtestTimeSec: 0,
   camX: 4.35,
   wonderMix: 0,
+  playerVx: 0,
+  playerVy: 0,
   hearts: 3,
   maxHearts: 3,
   coins: 0,
@@ -1137,6 +1142,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         playtestTimeSec: f[7],
         camX: f[8],
         wonderMix: f[9],
+        playerVx: f[10],
+        playerVy: f[11],
         hearts: u[0],
         maxHearts: u[1],
         coins: u[2],
@@ -1255,12 +1262,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           return null;
         },
-        onUiClick: () => audio.unlock(qa.biome),
+        onUiClick: () => {
+          audio.unlock(qa.biome);
+          audio.playUiClick();
+        },
         onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
           const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
           e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
-          if (nextPaused) hudUi?.openDrawer(tab ?? 'pause');
-          else hudUi?.closeDrawer();
+          if (nextPaused) {
+            hudUi?.openDrawer(tab ?? 'pause');
+            audio.playPauseOpen();
+          } else {
+            hudUi?.closeDrawer();
+          }
           prevHudPaused = nextPaused;
           audio.setPaused(nextPaused);
         },
@@ -1855,10 +1869,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.wasmMemoryBytes = e.memory.buffer.byteLength;
           if (!activeCustomLevel && st[6] > 0 && st[7] > 0) qa.stageId = `w${st[6]}_p${st[7]}`;
 
-          if (sfxMask) audio.playSfxMask(sfxMask);
+          const hSnap = readHudSnapshot();
+          const inWater = (flags & FLAG_IN_WATER) !== 0;
+          const stereoPan = Math.max(-0.75, Math.min(0.75, (hSnap.playerXPx / 48.0 - hSnap.camX) / 5.5));
+          if (sfxMask) {
+            audio.playSfxMask(sfxMask, {
+              pan: stereoPan,
+              wonderCoins: hSnap.wonderCoins,
+              totalWonderCoins: hSnap.totalWonderCoins,
+            });
+          }
           audio.setPaused(qa.paused);
+          audio.setUnderwater(inWater);
           void audio.setBiome(biome);
-          audio.setWonderActive((flags & FLAG_WONDER_ACTIVE) !== 0);
+          audio.setDynamicMix(
+            Math.min(1, Math.abs(hSnap.playerVx) / 4.5),
+            hSnap.starPowerSec > 0,
+            (flags & FLAG_WONDER_ACTIVE) !== 0,
+          );
 
           if ((flags & FLAG_CLOUD_DIRTY) !== 0) {
             const n = e.mango_web_take_cloud_save(handle, ioBlk.p, ioBlk.bytes);
@@ -1895,7 +1923,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             }
           }
 
-          const hSnap = readHudSnapshot();
           qa.totalCoins = hSnap.totalCoins;
           qa.wonderMix = hSnap.wonderMix;
           qa.wonderActive = hSnap.wonderActive;

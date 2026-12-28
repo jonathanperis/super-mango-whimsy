@@ -346,7 +346,7 @@ pub fn run_capture_1_1(
     let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
     let encoders = encoder_count()
 
-    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/8 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/9 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
     audio.unload(); renderer.unload(); bank.unload()
 }
 
@@ -680,6 +680,7 @@ pub fn run_interactive(
         } else {
             math.Vec3.new(mango_core.wx(st.doc.player_start_x.to_f64()).to_f32(), mango_core.wy(st.doc.player_start_y.to_f64()).to_f32(), 0.0f32)
         }
+        audio.set_filter_state(!in_studio && hud.paused, fw.in_water_prev)
         audio.update_streams(audio_pos)
 
         fletch.begin_drawing()
@@ -941,6 +942,10 @@ pub fn run_interactive(
             let (p_inp, pause_pressed) = read_live_gameplay_input()
             if pause_pressed && !hud.victory && !hud.game_over {
                 hud.paused = !hud.paused
+                audio.set_filter_state(hud.paused, fw.in_water_prev)
+                if hud.paused {
+                    let _ = audio.play_sfx_id_at(audio.sfx_pause_open_id, fw.char_state.pos, 0.56f32)
+                }
             }
             if hit_stop_timer > 0.0f32 {
                 hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - dt)

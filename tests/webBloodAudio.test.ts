@@ -1,0 +1,270 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  BloodWebAudio,
+  COIN_COMBO_SEMITONES,
+  SFX_BACKFLIP,
+  SFX_BOUNCE,
+  SFX_BOUNCE_HIGH,
+  SFX_BOUNCE_SMALL,
+  SFX_BRIDGE_CRUMBLE,
+  SFX_CHECKPOINT,
+  SFX_CLIMB,
+  SFX_COIN,
+  SFX_EXTRA_LIFE,
+  SFX_FAST_FALL,
+  SFX_GAME_OVER,
+  SFX_GOAL_WIN,
+  SFX_GROUND_POUND,
+  SFX_HURT,
+  SFX_JUMP,
+  SFX_KEY_SWITCH,
+  SFX_LAND_GRASS,
+  SFX_LAND_WOOD,
+  SFX_ROLL_JUMP,
+  SFX_SIDE_FLIP,
+  SFX_SKID,
+  SFX_STAR,
+  SFX_STEP_GRASS,
+  SFX_STEP_WOOD,
+  SFX_STOMP,
+  SFX_SUPER_BOOST,
+  SFX_UI_CLICK,
+  SFX_WALL_JUMP,
+  SFX_WATER_SKIM,
+  SFX_WATER_SPLASH,
+  SFX_WONDER_BLOOM,
+  SFX_WONDER_COIN,
+  computeCoinComboSemitones,
+  computeStereoPan,
+  evalWorld1StemGains,
+} from '../src/web-blood/audio';
+
+interface ParamMock {
+  value: number;
+  targets: Array<[number, number, number]>;
+  setTargetAtTime: (target: number, startTime: number, timeConst: number) => void;
+  setValueAtTime: (value: number, time: number) => void;
+  cancelScheduledValues: (time: number) => void;
+  linearRampToValueAtTime: (value: number, time: number) => void;
+  exponentialRampToValueAtTime: (value: number, time: number) => void;
+}
+
+function makeParam(initial: number): ParamMock {
+  const p: ParamMock = {
+    value: initial,
+    targets: [],
+    setTargetAtTime(target, startTime, timeConst) {
+      p.value = target;
+      p.targets.push([target, startTime, timeConst]);
+    },
+    setValueAtTime(value) {
+      p.value = value;
+    },
+    cancelScheduledValues() {},
+    linearRampToValueAtTime(value) {
+      p.value = value;
+    },
+    exponentialRampToValueAtTime(value) {
+      p.value = value;
+    },
+  };
+  return p;
+}
+
+function createMockAudioEnv() {
+  const gains: Array<{ gain: ParamMock }> = [];
+  const filters: Array<{ type: string; frequency: ParamMock; Q: ParamMock }> = [];
+  let suspendCalls = 0;
+  let resumeCalls = 0;
+  let fetchCalls = 0;
+
+  class MockAudioContext {
+    state: AudioContextState = 'running';
+    currentTime = 1.0;
+    sampleRate = 48000;
+    destination = { connect() {} };
+    createGain() {
+      const g = { gain: makeParam(1), connect() {}, disconnect() {} };
+      gains.push(g);
+      return g;
+    }
+    createBiquadFilter() {
+      const f = { type: 'lowpass', frequency: makeParam(18000), Q: makeParam(0.7), connect() {}, disconnect() {} };
+      filters.push(f);
+      return f;
+    }
+    createDynamicsCompressor() {
+      return {
+        threshold: makeParam(-3),
+        knee: makeParam(12),
+        ratio: makeParam(10),
+        attack: makeParam(0.004),
+        release: makeParam(0.14),
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBuffer(_ch: number, len: number, _sr: number) {
+      const arr = new Float32Array(len);
+      return { getChannelData: () => arr };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        playbackRate: makeParam(1),
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    }
+    createStereoPanner() {
+      return { pan: makeParam(0), connect() {}, disconnect() {} };
+    }
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: makeParam(440),
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    }
+    async decodeAudioData() {
+      return {};
+    }
+    async suspend() {
+      suspendCalls += 1;
+      this.state = 'suspended';
+    }
+    async resume() {
+      resumeCalls += 1;
+      this.state = 'running';
+    }
+    async close() {
+      this.state = 'closed';
+    }
+  }
+
+  return {
+    MockAudioContext,
+    gains,
+    filters,
+    getSuspendCalls: () => suspendCalls,
+    getResumeCalls: () => resumeCalls,
+    getFetchCalls: () => fetchCalls,
+    mockFetch: async () => {
+      fetchCalls += 1;
+      return new Response(new Uint8Array([0]), { status: 404 });
+    },
+  };
+}
+
+describe('BloodWebAudio PR #30 parity', () => {
+  test('all 32 SFX bit constants are unique powers of two covering bits 0..31', () => {
+    const bits = [
+      SFX_JUMP, SFX_COIN, SFX_STOMP, SFX_BOUNCE, SFX_HURT, SFX_CHECKPOINT, SFX_STAR, SFX_GOAL_WIN,
+      SFX_GROUND_POUND, SFX_GAME_OVER, SFX_UI_CLICK, SFX_BOUNCE_SMALL, SFX_BOUNCE_HIGH, SFX_SUPER_BOOST,
+      SFX_LAND_GRASS, SFX_LAND_WOOD, SFX_STEP_GRASS, SFX_STEP_WOOD, SFX_SKID, SFX_CLIMB,
+      SFX_ROLL_JUMP, SFX_BACKFLIP, SFX_SIDE_FLIP, SFX_FAST_FALL, SFX_WALL_JUMP, SFX_WATER_SPLASH,
+      SFX_WATER_SKIM, SFX_WONDER_COIN, SFX_WONDER_BLOOM, SFX_BRIDGE_CRUMBLE, SFX_EXTRA_LIFE, SFX_KEY_SWITCH,
+    ];
+    expect(bits.length).toBe(32);
+    const seen = new Set<number>();
+    for (let i = 0; i < 32; i += 1) {
+      expect(bits[i]).toBe(2 ** i);
+      expect(seen.has(bits[i])).toBe(false);
+      seen.add(bits[i]);
+    }
+    // Bit 31 is signed negative under JS bitwise `&`; verify `!== 0` matches cleanly
+    expect((SFX_KEY_SWITCH & SFX_KEY_SWITCH) !== 0).toBe(true);
+    expect((SFX_KEY_SWITCH & SFX_KEY_SWITCH) > 0).toBe(false);
+  });
+
+  test('pure helpers match coin escalation, stereo pan clamping, and stem curve', () => {
+    expect(COIN_COMBO_SEMITONES.length).toBe(9);
+    expect(computeCoinComboSemitones(-3)).toBe(0);
+    expect(computeCoinComboSemitones(0)).toBe(0);
+    expect(computeCoinComboSemitones(4)).toBe(5);
+    expect(computeCoinComboSemitones(99)).toBe(12);
+
+    expect(computeStereoPan(4.35, 4.35)).toBe(0);
+    expect(computeStereoPan(100, 4.35)).toBe(0.75);
+    expect(computeStereoPan(-100, 4.35)).toBe(-0.75);
+
+    const low = evalWorld1StemGains(0.2, false);
+    const high = evalWorld1StemGains(1.0, true);
+    expect(high[0]).toBeGreaterThan(low[0]);
+    expect(high[1]).toBeGreaterThan(low[1]);
+    expect(high[2]).toBeGreaterThan(low[2]);
+  });
+
+  test('pre-gesture isolation: zero network fetches before unlock()', async () => {
+    const env = createMockAudioEnv();
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.setPaused(true);
+      audio.setUnderwater(true);
+      audio.setDynamicMix(1.0, true, true);
+      audio.playSfxMask(SFX_COIN | SFX_KEY_SWITCH);
+      await audio.setBiome(0);
+      expect(env.getFetchCalls()).toBe(0);
+      audio.dispose();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('pause uses low-pass filter + gain duck (never suspend) and takes precedence over underwater', () => {
+    const env = createMockAudioEnv();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: env.MockAudioContext };
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.unlock(0);
+      expect(env.filters.length).toBeGreaterThanOrEqual(1);
+      const flt = env.filters[0];
+      expect(flt.frequency.value).toBe(18000);
+
+      audio.setUnderwater(true);
+      expect(flt.frequency.value).toBe(620);
+      expect(flt.Q.value).toBe(1.2);
+
+      // Pause overrides underwater cutoff & ducks music gain without suspending AudioContext
+      audio.setPaused(true);
+      expect(env.getSuspendCalls()).toBe(0);
+      expect(flt.frequency.value).toBe(950);
+      expect(flt.Q.value).toBe(0.65);
+
+      // Unpausing while still submerged returns to underwater cutoff
+      audio.setPaused(false);
+      expect(flt.frequency.value).toBe(620);
+
+      // Exiting water restores full bright bandwidth
+      audio.setUnderwater(false);
+      expect(flt.frequency.value).toBe(18000);
+
+      // Channel volume, mute toggle, and stage-clear ducking remain functional
+      audio.setChannelVolume('music', 0.8);
+      audio.setStageClearDucked(true);
+      expect(audio.getVolumes().music).toBe(0.8);
+      expect(env.gains[1].gain.value).toBeCloseTo(0.8 * 0.28, 4);
+
+      expect(audio.toggleMute()).toBe(true);
+      expect(env.gains[0].gain.value).toBe(0);
+      expect(audio.toggleMute()).toBe(false);
+      expect(env.gains[0].gain.value).toBe(0.72);
+
+      audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
+});
