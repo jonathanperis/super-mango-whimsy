@@ -37,6 +37,8 @@ import {
   readM15Shader2DDraws,
   readM15Shader3DDescs,
   readM15Shader3DDraws,
+  readM15SkinBindings,
+  readM15SkinMeshDescs,
   readM15TangentMeshDescs,
   type M15Limits,
   type M15Scratch,
@@ -68,7 +70,23 @@ const MAX_MESH_VERTS = 196608;
 const MAX_MESH_INDICES = 786432;
 const MAX_COMP_TEX_DESCS = 64;
 const INIT_COMP_TEX_BYTES = 16 * 1024 * 1024;
+const INIT_SKIN_DESCS = 64;
+const INIT_SKIN_VERTS = 16384;
+const INIT_SKIN_PALS = 32;
+const INIT_SKIN_BINDS = 256;
 const MAX_IO_BYTES = 65536;
+
+function extractGpuErrorMessage(ev: unknown): string {
+  if (typeof ev === 'string') return ev;
+  if (ev && typeof ev === 'object' && 'error' in ev) {
+    const err = (ev as { error?: unknown }).error;
+    if (err && typeof err === 'object' && 'message' in err) {
+      return String((err as { message?: unknown }).message || err);
+    }
+    return String(err ?? 'WebGPU uncapturederror');
+  }
+  return String(ev || 'WebGPU uncapturederror');
+}
 
 const LIMITS: M15Limits = {
   maxV3: 65536,
@@ -156,6 +174,21 @@ interface MangoWasmExports extends Record<string, unknown> {
     descCap: number,
     bytesPtr: number,
     bytesCap: number,
+  ) => number;
+  mango_web_export_skins_3d?: (
+    handle: bigint,
+    meshDescPtr: number,
+    meshDescCap: number,
+    jointsPtr: number,
+    jointsCap: number,
+    weightsPtr: number,
+    weightsCap: number,
+    palPtr: number,
+    palCap: number,
+    bindPtr: number,
+    bindCap: number,
+    cntPtr: number,
+    cntCap: number,
   ) => number;
   mango_web_step_and_render: (
     handle: bigint,
@@ -737,7 +770,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       height: initSize.h,
       preferredBackend: effectivePreferredBackend(),
       onDeviceLost: (info) => onDeviceLost?.(info),
-      onGpuError: (msg) => onGpuError?.(msg),
+      onUncapturedError: (ev) => onGpuError?.(extractGpuErrorMessage(ev)),
     });
     renderer = initRenderer;
     qa.backend = initRenderer.backend;
@@ -765,7 +798,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const ioBlk = trackBlk(e, MAX_IO_BYTES);
     const hudF32Blk = trackBlk(e, 48);
     const hudU32Blk = trackBlk(e, 64);
+    const skinCntBlk = trackBlk(e, 16);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
+    let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
+    let skinJointBlk = allocBlk(e, INIT_SKIN_VERTS * 4);
+    let skinWeightBlk = allocBlk(e, INIT_SKIN_VERTS * 16);
+    let skinPalBlk = allocBlk(e, INIT_SKIN_PALS * 4096);
+    let skinBindBlk = allocBlk(e, INIT_SKIN_BINDS * 12);
 
     handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
@@ -1416,6 +1455,70 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       qa.meshSyncCount += 1;
     };
 
+    const syncGpuSkins = () => {
+      if (!renderer || !exportsObj || typeof e.mango_web_export_skins_3d !== 'function') return;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const mdCapU32 = skinDescBlk.bytes >>> 2;
+        const jCapU8 = skinJointBlk.bytes;
+        const wCapF32 = skinWeightBlk.bytes >>> 2;
+        const pCapF32 = skinPalBlk.bytes >>> 2;
+        const bCapU32 = skinBindBlk.bytes >>> 2;
+        const ok = e.mango_web_export_skins_3d(
+          handle,
+          skinDescBlk.p, mdCapU32,
+          skinJointBlk.p, jCapU8,
+          skinWeightBlk.p, wCapF32,
+          skinPalBlk.p, pCapF32,
+          skinBindBlk.p, bCapU32,
+          skinCntBlk.p, 4,
+        );
+        const cnt = new Uint32Array(e.memory.buffer, skinCntBlk.p, 4);
+        const mdCnt = cnt[0];
+        const svCnt = cnt[1];
+        const palCnt = cnt[2];
+        const bindCnt = cnt[3];
+        if (!ok) {
+          const needMd = mdCnt * 16;
+          const needJ = svCnt * 4;
+          const needW = svCnt * 16;
+          const needP = palCnt * 4096;
+          const needB = bindCnt * 12;
+          let grew = false;
+          if (needMd > skinDescBlk.bytes) {
+            const next = Math.max(skinDescBlk.bytes * 2, needMd);
+            freeBlk(e, skinDescBlk); skinDescBlk = allocBlk(e, next); grew = true;
+          }
+          if (needJ > skinJointBlk.bytes) {
+            const next = Math.max(skinJointBlk.bytes * 2, needJ);
+            freeBlk(e, skinJointBlk); skinJointBlk = allocBlk(e, next); grew = true;
+          }
+          if (needW > skinWeightBlk.bytes) {
+            const next = Math.max(skinWeightBlk.bytes * 2, needW);
+            freeBlk(e, skinWeightBlk); skinWeightBlk = allocBlk(e, next); grew = true;
+          }
+          if (needP > skinPalBlk.bytes) {
+            const next = Math.max(skinPalBlk.bytes * 2, needP);
+            freeBlk(e, skinPalBlk); skinPalBlk = allocBlk(e, next); grew = true;
+          }
+          if (needB > skinBindBlk.bytes) {
+            const next = Math.max(skinBindBlk.bytes * 2, needB);
+            freeBlk(e, skinBindBlk); skinBindBlk = allocBlk(e, next); grew = true;
+          }
+          if (grew) continue;
+          errors.push('mango_web_export_skins_3d failed');
+          return;
+        }
+        const meshDescs = mdCnt > 0 ? readM15SkinMeshDescs(e.memory, skinDescBlk.p, mdCnt) : [];
+        const joints = svCnt > 0 ? new Uint8Array(e.memory.buffer, skinJointBlk.p, svCnt * 4) : null;
+        const weights = svCnt > 0 ? new Float32Array(e.memory.buffer, skinWeightBlk.p, svCnt * 4) : null;
+        const palettes = palCnt > 0 ? new Float32Array(e.memory.buffer, skinPalBlk.p, palCnt * 1024) : null;
+        const bindings = bindCnt > 0 ? readM15SkinBindings(e.memory, skinBindBlk.p, bindCnt) : [];
+        renderer.syncSkins3D(meshDescs, joints, weights, palettes, bindings);
+        return;
+      }
+      errors.push('skin export exceeded buffer growth limit');
+    };
+
     const syncCompTextures = () => {
       if (!renderer || !exportsObj) return;
       for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -1486,6 +1589,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         syncGpuMeshes();
+        syncGpuSkins();
         syncCompTextures();
       } catch (err) {
         errors.push(`webgl2 fallback: ${err instanceof Error ? err.message : String(err)}`);
@@ -1540,7 +1644,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               height: h,
               preferredBackend: prevBackend === 'webgpu' ? 'webgpu' : effectivePreferredBackend(),
               onDeviceLost,
-              onGpuError,
+              onUncapturedError: (ev) => onGpuError?.(extractGpuErrorMessage(ev)),
             });
           } catch (resizeErr) {
             if (prevBackend === 'webgpu' && preferredBackend === 'auto') {
@@ -1797,6 +1901,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const compTexDirty = st[14] !== 0;
 
           syncGpuMeshes();
+          syncGpuSkins();
           if (!firstFrameDone || compTexDirty) {
             syncCompTextures();
           }
@@ -2204,6 +2309,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (exportsObj) {
         if (scratch) freeM15Scratch(exportsObj, scratch);
         freeBlk(exportsObj, ctbBlk);
+        freeBlk(exportsObj, skinDescBlk);
+        freeBlk(exportsObj, skinJointBlk);
+        freeBlk(exportsObj, skinWeightBlk);
+        freeBlk(exportsObj, skinPalBlk);
+        freeBlk(exportsObj, skinBindBlk);
         for (const b of extraBlks) freeBlk(exportsObj, b);
       }
     };

@@ -173,6 +173,24 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     assert(status[0] == 1u32)
     assert((status[2] & FLAG_IN_STUDIO) != 0u32)
 
+    // PR38: Studio Wonder preview mirrors wonderMix in HUD state & export_skins_3d succeeds
+    let hud_f: Vec<f32> = Vec.filled(12u64, 0.0f32)
+    let hud_u: Vec<u32> = Vec.filled(16u64, 0u32)
+    assert(mango_web_set_studio_wonder_preview(h, 1u32) == 1u32)
+    assert(mango_web_get_hud_state(h, mut hud_f, mut hud_u) == 1u32)
+    assert(hud_f[9u64] > 0.99f32)
+    assert(mango_web_set_studio_wonder_preview(h, 0u32) == 1u32)
+    assert(mango_web_get_hud_state(h, mut hud_f, mut hud_u) == 1u32)
+    assert(hud_f[9u64] < 0.01f32)
+
+    let sk_md: Vec<u32> = Vec.filled(64u64, 0u32)
+    let sk_j: Vec<u8> = Vec.filled(4096u64, 0u8)
+    let sk_w: Vec<f32> = Vec.filled(4096u64, 0.0f32)
+    let sk_p: Vec<f32> = Vec.filled(16384u64, 0.0f32)
+    let sk_b: Vec<u32> = Vec.filled(1024u64, 0u32)
+    let sk_c: Vec<u32> = Vec.filled(4u64, 0u32)
+    assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
+
     // Procedural audio fallback remains finite and non-silent
     let ph: Vec<f32> = [0.0f32, 0.72f32, 587.33f32, 0.0f32]
     let pcm: Vec<f32> = Vec.filled(512u64, 0.0f32)

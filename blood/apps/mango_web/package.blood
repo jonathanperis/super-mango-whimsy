@@ -5,8 +5,8 @@ Package {
     caps: []
     test_caps: []
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "1fe2599ed35bd610e3390b82f52c28652a766518", path: "pkg/fletch" } },
-        Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "1fe2599ed35bd610e3390b82f52c28652a766518", path: "pkg/fletch_web" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "5033d3fa4583dc3b10a410a43a49802aa713f0c7", path: "pkg/fletch" } },
+        Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "5033d3fa4583dc3b10a410a43a49802aa713f0c7", path: "pkg/fletch_web" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
         Dep { name: "mango_studio" },
