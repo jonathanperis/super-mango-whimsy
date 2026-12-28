@@ -1,5 +1,17 @@
 namespace mango_core
 
+priv fn fw_climb_span_px(y_px: f32, step_px: f32, tile_h_px: f32, tile_count: u32) -> (f32, f32) {
+    let count = if tile_count < 1u32 { 1u32 } else { tile_count }
+    let eff: u32 = 0u32
+    for t in 0..count {
+        if y_px + t.to_f32() * step_px >= FLOOR_Y.to_f32() { break }
+        eff = eff + 1u32
+    }
+    if eff == 0u32 { return (y_px, y_px) }
+    let bot = std.f32.min(FLOOR_Y.to_f32(), y_px + (eff - 1u32).to_f32() * step_px + tile_h_px)
+    (y_px, bot)
+}
+
 @derive(Copy)
 pub struct MangoFletchInput {
     pub wish_x: f32 = 0.0f32
@@ -1127,52 +1139,67 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // 5. Climbables (ladders, vines, ropes step downward 16px = 0.5 world units per tile from top `y`)
+    // 5. Climbables (exact Three.js constants from src/level/coordinates.ts + effectiveClimbSpanPx)
     if lvl.get("ladders") is .Some(lads) {
         for i in 0..lads.len() {
             if lads.at(i) is .Some(lv) {
-                let lx = wx(fw_doc_f32(lv, "x", 0.0f32).to_f64()).to_f32()
+                let lx_px = fw_doc_f32(lv, "x", 0.0f32)
                 let ly_px = fw_doc_f32(lv, "y", 200.0f32)
-                let tc = fw_doc_u32(lv, "tile_count", 3u32).to_f32()
-                let span_h = std.f32.max(0.5f32, wsize((tc * 16.0f32).to_f64()).to_f32())
-                let hh = span_h * 0.5f32
-                let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
-                let _ = w.cw.spawn(
-                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
-                        .with_surface(w.climb_surface_id),
-                )
+                let tc = fw_doc_u32(lv, "tile_count", 3u32)
+                let span = fw_climb_span_px(ly_px, 8.0f32, 22.0f32, tc)
+                if span.1 > span.0 + 1.0f32 {
+                    let lx = wx((lx_px + 8.0f32).to_f64()).to_f32()
+                    let top_y = wy(span.0.to_f64()).to_f32()
+                    let bot_y = wy(span.1.to_f64()).to_f32()
+                    let hh = std.f32.max(0.25f32, (top_y - bot_y) * 0.5f32)
+                    let cy = (top_y + bot_y) * 0.5f32
+                    let _ = w.cw.spawn(
+                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
+                            .with_surface(w.climb_surface_id),
+                    )
+                }
             }
         }
     }
     if lvl.get("vines") is .Some(vs) {
         for i in 0..vs.len() {
             if vs.at(i) is .Some(vv) {
-                let lx = wx(fw_doc_f32(vv, "x", 0.0f32).to_f64()).to_f32()
-                let ly_px = fw_doc_f32(vv, "y", 172.0f32)
-                let tc = fw_doc_u32(vv, "tile_count", 3u32).to_f32()
-                let span_h = std.f32.max(0.5f32, wsize((tc * 16.0f32).to_f64()).to_f32())
-                let hh = span_h * 0.5f32
-                let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
-                let _ = w.cw.spawn(
-                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
-                        .with_surface(w.climb_surface_id),
-                )
+                let vx_px = fw_doc_f32(vv, "x", 0.0f32)
+                let vy_px = fw_doc_f32(vv, "y", 172.0f32)
+                let tc = fw_doc_u32(vv, "tile_count", 3u32)
+                let span = fw_climb_span_px(vy_px, 19.0f32, 32.0f32, tc)
+                if span.1 > span.0 + 1.0f32 {
+                    let lx = wx((vx_px + 8.0f32).to_f64()).to_f32()
+                    let top_y = wy(span.0.to_f64()).to_f32()
+                    let bot_y = wy(span.1.to_f64()).to_f32()
+                    let hh = std.f32.max(0.25f32, (top_y - bot_y) * 0.5f32)
+                    let cy = (top_y + bot_y) * 0.5f32
+                    let _ = w.cw.spawn(
+                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
+                            .with_surface(w.climb_surface_id),
+                    )
+                }
             }
         }
     }
     if lvl.get("ropes") is .Some(rps) {
         for i in 0..rps.len() {
             if rps.at(i) is .Some(rv) {
-                let lx = wx(fw_doc_f32(rv, "x", 0.0f32).to_f64()).to_f32()
-                let ly_px = fw_doc_f32(rv, "y", 172.0f32)
-                let tc = fw_doc_u32(rv, "tile_count", 3u32).to_f32()
-                let span_h = std.f32.max(0.5f32, wsize((tc * 16.0f32).to_f64()).to_f32())
-                let hh = span_h * 0.5f32
-                let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
-                let _ = w.cw.spawn(
-                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
-                        .with_surface(w.climb_surface_id),
-                )
+                let rx_px = fw_doc_f32(rv, "x", 0.0f32)
+                let ry_px = fw_doc_f32(rv, "y", 172.0f32)
+                let tc = fw_doc_u32(rv, "tile_count", 3u32)
+                let span = fw_climb_span_px(ry_px, 23.0f32, 36.0f32, tc)
+                if span.1 > span.0 + 1.0f32 {
+                    let lx = wx((rx_px + 8.0f32).to_f64()).to_f32()
+                    let top_y = wy(span.0.to_f64()).to_f32()
+                    let bot_y = wy(span.1.to_f64()).to_f32()
+                    let hh = std.f32.max(0.25f32, (top_y - bot_y) * 0.5f32)
+                    let cy = (top_y + bot_y) * 0.5f32
+                    let _ = w.cw.spawn(
+                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
+                            .with_surface(w.climb_surface_id),
+                    )
+                }
             }
         }
     }
