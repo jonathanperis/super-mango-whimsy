@@ -795,3 +795,28 @@ test "PR39 apply_viewport_aspect_to_camera matches Three.js portrait framing" {
     assert std.f32.abs(land_framed.target.x - land.target.x) < 0.001f32
 }
 
+test "PR40 camera depth, shaders, palette calibration, and cutaway cliff pebbles" {
+    assert CAMERA_NEAR == 0.2f32 && CAMERA_FAR == 90.0f32
+    let w1_pal = world1_sunny_palette()
+    assert w1_pal.saturation >= 1.18f32
+    assert w1_pal.exposure >= 0.90f32 && w1_pal.exposure <= 1.05f32
+    assert SMW_FOLIAGE_WIND_WGSL.contains("pow(max(color.xyz")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("backdrop_mode")
+    let report = verify_all_shaders_5_targets()
+    assert report.all_ok
+    assert report.shaders_parsed == 8u32 && report.targets_emitted == 40u32
+
+    let st1 = builtin_stage_1_1_visual()
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let terr = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, w1_pal)
+        let pebble_count: u64 = 0u64
+        for gi in 0..terr.foreground_groups.len() {
+            if terr.foreground_groups[gi].model_key == "pebble" {
+                pebble_count = pebble_count + terr.foreground_groups[gi].instances.len()
+            }
+        }
+        assert pebble_count >= 12u64
+        terr.unload()
+    }
+}
+

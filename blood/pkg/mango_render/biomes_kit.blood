@@ -2509,12 +2509,12 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         }
         .ObsidianKeep => {
             // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
-            let wall_c = fletch_core.Rgba.rgb(36u8, 43u8, 72u8)
-            let vault_c = fletch_core.Rgba.rgb(26u8, 32u8, 56u8)
-            let pier_c = fletch_core.Rgba.rgb(62u8, 72u8, 110u8)
+            let wall_c = fletch_core.Rgba.rgb(78u8, 86u8, 126u8)
+            let vault_c = fletch_core.Rgba.rgb(64u8, 72u8, 110u8)
+            let pier_c = fletch_core.Rgba.rgb(92u8, 102u8, 146u8)
             let iron_c = fletch_core.Rgba.rgb(62u8, 68u8, 92u8)
             let bronze_c = fletch_core.Rgba.rgb(186u8, 142u8, 76u8)
-            let mullion_c = fletch_core.Rgba.rgb(36u8, 43u8, 66u8)
+            let mullion_c = fletch_core.Rgba.rgb(68u8, 76u8, 112u8)
             let win_b = fletch_core.Rgba.rgb(82u8, 108u8, 200u8)
             let win_m = fletch_core.Rgba.rgb(180u8, 124u8, 238u8)
             let win_t = fletch_core.Rgba.rgb(176u8, 236u8, 255u8)

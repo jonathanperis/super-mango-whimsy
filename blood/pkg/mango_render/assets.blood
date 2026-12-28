@@ -246,29 +246,35 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let p: view fletch_3d.ModelPart = model.parts[i]
         let gid = fletch_3d.load_mesh_gpu(p.mesh)
         let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch_3d.Material3DExt.ggx() }
-        // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for gold coins/stars while keeping silver steel cool
+        // Match Three.js CLAY_PRESET_GOLD so coins gleam bright sunlit gold instead of muddy khaki under SDR skybox IBL
         let is_gold_metal = p.material.albedo.r.to_i32() > p.material.albedo.b.to_i32() + 25i32 || key == "coin" || key == "wonder_coin" || key == "star" || key == "last_star" || key == "wonder_seed"
-        let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
+        let is_glossy_prop = key == "mushroom_red" || key == "mushroom_tan" || key == "wonder_flower" || key == "wonder_bud" || key == "star" || key == "last_star"
+        let adj_mat = if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.68f32, 0.11f32)
                 fletch_3d.Material3D {
-                    albedo: fletch_core.Rgba.rgb(255u8, 162u8, 16u8),
-                    metallic: 0.56f32,
-                    roughness: 0.22f32,
-                    specular: 0.90f32,
-                    emissive: fletch_core.Rgba.rgb(255u8, 136u8, 10u8),
-                    emissive_strength: 0.16f32,
+                    albedo: fletch_core.Rgba.rgb(255u8, 212u8, 44u8),
+                    metallic: 0.20f32,
+                    roughness: 0.18f32,
+                    specular: 0.95f32,
+                    emissive: fletch_core.Rgba.rgb(255u8, 188u8, 32u8),
+                    emissive_strength: 0.22f32,
                 }
             } else {
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
                 fletch_3d.Material3D {
                     albedo: p.material.albedo,
-                    metallic: 0.58f32,
-                    roughness: 0.24f32,
+                    metallic: 0.38f32,
+                    roughness: 0.22f32,
                     specular: 0.92f32,
                     emissive: fletch_core.BLACK,
                     emissive_strength: 0.0f32,
                 }
             }
         } else {
+            if is_glossy_prop && p.material.metallic <= 0.65f32 && p.material.emissive_strength < 0.5f32 {
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.34f32, 0.16f32)
+            }
             p.material
         }
         gparts.push(GpuModelPart {

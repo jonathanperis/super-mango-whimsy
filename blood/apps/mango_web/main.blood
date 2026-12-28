@@ -196,7 +196,7 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         enable_bloom: true,
         enable_cas: true,
         enable_ssao: true,
-        enable_mist: true,
+        enable_mist: false,
         enable_vignette: true,
         use_unique_post_rts: true,
     }

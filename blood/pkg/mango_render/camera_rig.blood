@@ -7,8 +7,8 @@ pub const BASE_CAM_OFFSET_Z: f32 = 13.0f32
 pub const BASE_TARGET_Y: f32 = 2.40f32
 pub const LIVE_CAM_YAW_DEG: f32 = 3.0f32
 pub const CONCEPT_CAM_YAW_DEG: f32 = 4.5f32
-pub const CAMERA_NEAR: f32 = 0.1f32
-pub const CAMERA_FAR: f32 = 180.0f32
+pub const CAMERA_NEAR: f32 = 0.2f32
+pub const CAMERA_FAR: f32 = 90.0f32
 pub const DEFAULT_ACTOR_FOCUS_Z: f32 = 0.52f32
 
 /// Exact diorama camera pose matching `CameraRig.applyPose(tx, BASE_TARGET_Y, BASE_CAM_OFFSET_Y, BASE_CAM_OFFSET_Z, LIVE_CAM_YAW_DEG)`.
