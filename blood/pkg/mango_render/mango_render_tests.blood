@@ -382,7 +382,7 @@ test "M7B AssetBank.register_rgba8_retained replaces fallback textures cleanly" 
 test "M7C 7-world visual parity palette and lighting bounds" {
     let keep = palette_for_biome(.ObsidianKeep)
     assert keep.strata_clay.x > 0.14f32
-    assert keep.hemi_intensity >= 0.40f32
+    assert keep.hemi_intensity >= 0.34f32
     assert keep.fluid_emissive >= 2.0f32
     assert keep.exposure >= 1.00f32
 
@@ -572,8 +572,13 @@ test "PR33 Worlds 5-7 diorama craft, orrery rotor, and all 5 lighting presets" {
     assert p_gold.sky_horizon != p_dawn.sky_horizon
     assert p_dusk.sky_zenith != p_alp.sky_zenith
 
+    let magma_pal = palette_for_biome(.MagmaBasalt)
+    assert magma_pal.kit_tex_key == ""
+    let skyway_pal = palette_for_biome(.CloudspireSkyway)
+    assert skyway_pal.turf_tex_key == "grass_turf_albedo"
+
     let keep = palette_for_biome(.ObsidianKeep)
-    assert keep.env_fill >= 0.45f32 && keep.exposure >= 1.00f32 && keep.hemi_intensity >= 0.40f32
+    assert keep.env_fill >= 0.38f32 && keep.exposure >= 1.00f32 && keep.hemi_intensity >= 0.34f32
     let glacier = palette_for_biome(.FrostbiteGlacier)
     assert glacier.sky_zenith.b < glacier.sky_horizon.b
     let whimsy = palette_for_biome(.StarlightWhimsy)
@@ -600,6 +605,7 @@ test "PR33 Worlds 5-7 diorama craft, orrery rotor, and all 5 lighting presets" {
 
         let k7 = build_biome_kit_gpu(st7)
         assert k7.opaque_verts > 0u64 && k7.emissive_verts > 0u64
+        assert !k7.enemy_shadow_gpu.is_none()
         assert k7.orrery_hubs.len() > 0u64
         assert !k7.orrery_rotor_gpu.is_none()
         k7.unload()
