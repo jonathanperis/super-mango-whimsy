@@ -4,7 +4,7 @@ Package {
     caps: []
     test_caps: []
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "c9e4d2890487db915df4d00a7b2b04b2eecd7958", path: "pkg/fletch" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "1fe2599ed35bd610e3390b82f52c28652a766518", path: "pkg/fletch" } },
         Dep { name: "mango_core" },
         Dep { name: "math", source: .Blood },
         Dep { name: "color", source: .Blood },

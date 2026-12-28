@@ -1326,8 +1326,9 @@ pub fn mango_web_step_and_render(
                         let wm: f32 = if sess.fw.wonder_active || sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
                         sess.renderer.render_frame_live_cam(mut sess.bank, live_cam, sess.cam_rig.cam_x, mpose, sess.t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.st.show_collision_debug }, sess.fw)
                     } else {
-                        let spawn_off: f32 = if vp.w < vp.h { 112.0f32 } else { 200.0f32 }
-                        let edit_cam = std.f32.max(2.90f32, mango_core.wx((sess.st.pan_x_px + spawn_off).to_f64()).to_f32())
+                        let spawn_off: f32 = if vp.w < vp.h { 192.0f32 } else { 200.0f32 }
+                        let edit_min_x: f32 = if vp.w < vp.h { 3.45f32 } else { 2.90f32 }
+                        let edit_cam = std.f32.max(edit_min_x, mango_core.wx((sess.st.pan_x_px + spawn_off).to_f64()).to_f32())
                         let edit_wm: f32 = if sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
                         sess.renderer.render_frame_to_rect_debug(mut sess.bank, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, full_vp, true, sess.st.show_collision_debug, sess.fw.cw)
                     }
