@@ -757,9 +757,6 @@ pub struct DioramaRenderer {
     pub interaction_force_upload: bool
     pub bounce_timers: Vec<f32>
     pub checkpoint_pop_timers: Vec<f32>
-    pub fx_prev_x: f32
-    pub fx_prev_y: f32
-    pub fx_prev_grounded: bool
     pub fx_prev_in_water: bool
     pub fx_prev_goal: bool
     pub fx_step_t: f32
@@ -949,7 +946,7 @@ pub fn DioramaRenderer.on_step_fx(
         if found_bp && best_i < r.bounce_timers.len() {
             r.bounce_timers[best_i] = 0.52f32
         }
-        let bcol = if rep.bounce_tier >= 2u8 { fletch.Rgba.rgb(255u8, 96u8, 108u8) } else if rep.bounce_tier == 1u8 { fletch.Rgba.rgb(255u8, 224u8, 72u8) } else { fletch.Rgba.rgb(92u8, 236u8, 108u8) }
+        let bcol = if rep.bounce_tier >= 3u8 { fletch.Rgba.rgb(255u8, 96u8, 108u8) } else if rep.bounce_tier == 2u8 { fletch.Rgba.rgb(255u8, 224u8, 72u8) } else { fletch.Rgba.rgb(92u8, 236u8, 108u8) }
         r.particles.emit_dust(px, py, pz, 7u32, if rep.bounce_super { 1.22f32 } else { 0.96f32 }, surf)
         r.particles.emit_star_burst_glints(px, py + 0.16f32, pz, if rep.bounce_super { 10u32 } else { 6u32 }, bcol, if rep.bounce_super { 1.28f32 } else { 0.96f32 })
         if rep.bounce_super {
@@ -1029,9 +1026,6 @@ pub fn DioramaRenderer.on_step_fx(
         r.shake_amp = std.f32.max(r.shake_amp, 0.28f32)
     }
 
-    r.fx_prev_x = px
-    r.fx_prev_y = py
-    r.fx_prev_grounded = rep.grounded
     r.fx_prev_in_water = rep.in_water
     r.fx_prev_goal = rep.goal_reached
     r.fx_prev_coins = rep.coins_collected
@@ -1291,7 +1285,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     }
     let bounce_timers: Vec<f32> = Vec.filled(stage.bouncepads.len(), 0.0f32)
     let checkpoint_pop_timers: Vec<f32> = Vec.filled(stage.checkpoints.len(), 0.0f32)
-    let fx_fish_prev_y: Vec<f32> = Vec.filled(stage.fish.len() + stage.faster_fish.len(), WATER_SURFACE_Y - 0.36f32)
+    let fx_fish_prev_y: Vec<f32> = []
 
     let rt_scene = if config.enable_hdr_postfx {
         fletch.load_render_texture_hdr(config.width, config.height, config.msaa_samples)
@@ -1362,9 +1356,6 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         interaction_force_upload: true,
         bounce_timers,
         checkpoint_pop_timers,
-        fx_prev_x: 0.0f32,
-        fx_prev_y: 0.0f32,
-        fx_prev_grounded: true,
         fx_prev_in_water: false,
         fx_prev_goal: false,
         fx_step_t: 0.0f32,
@@ -3578,58 +3569,61 @@ priv fn render_frame_core(
     r.fx_fish_t = r.fx_fish_t + step_fx
     if r.fx_fish_t >= 0.05f32 {
         r.fx_fish_t = 0.0f32
-        let f_idx: u64 = 0u64
         if use_live && fw.enemies.len() > 0u64 {
             for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
-                while r.fx_fish_prev_y.len() <= f_idx {
-                    r.fx_fish_prev_y.push(WATER_SURFACE_Y - 0.36f32)
+                while r.fx_fish_prev_y.len() <= ei {
+                    r.fx_fish_prev_y.push(-999.0f32)
                 }
-                let prev_y = r.fx_fish_prev_y[f_idx]
-                if ep.x >= fx_lo && ep.x <= fx_hi && ((prev_y < WATER_SURFACE_Y && ep.y >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && ep.y < WATER_SURFACE_Y)) {
+                let en = fw.enemies[ei]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_FISH {
+                    r.fx_fish_prev_y[ei] = -999.0f32
+                    continue
+                }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let prev_y = r.fx_fish_prev_y[ei]
+                if prev_y > -900.0f32 && ep.x >= fx_lo && ep.x <= fx_hi && ((prev_y < WATER_SURFACE_Y && ep.y >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && ep.y < WATER_SURFACE_Y)) {
                     let is_fast = en.vx >= 2.3f32
                     r.particles.emit_water_bubbles(ep.x, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, if is_fast { 5u32 } else { 4u32 })
                     r.particles.emit_splash(ep.x, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, if is_fast { 7u32 } else { 6u32 })
                     r.interaction.stamp_impulse(ep.x.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
                     r.interaction_force_upload = true
                 }
-                r.fx_fish_prev_y[f_idx] = ep.y
-                f_idx = f_idx + 1u64
+                r.fx_fish_prev_y[ei] = ep.y
             }
         } else {
             for fi in 0..r.stage.fish.len() {
+                while r.fx_fish_prev_y.len() <= fi {
+                    r.fx_fish_prev_y.push(-999.0f32)
+                }
                 let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
                 let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 1.9f32 + fi.to_f32() * 1.7f32)) * 0.72f32
                 let fy = WATER_SURFACE_Y - 0.36f32 + hop
-                if f_idx < r.fx_fish_prev_y.len() {
-                    let prev_y = r.fx_fish_prev_y[f_idx]
-                    if fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
-                        r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 4u32)
-                        r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 6u32)
-                        r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
-                        r.interaction_force_upload = true
-                    }
-                    r.fx_fish_prev_y[f_idx] = fy
+                let prev_y = r.fx_fish_prev_y[fi]
+                if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
+                    r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 4u32)
+                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 6u32)
+                    r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
+                    r.interaction_force_upload = true
                 }
-                f_idx = f_idx + 1u64
+                r.fx_fish_prev_y[fi] = fy
             }
+            let base_fast = r.stage.fish.len()
             for fi in 0..r.stage.faster_fish.len() {
+                let slot = base_fast + fi
+                while r.fx_fish_prev_y.len() <= slot {
+                    r.fx_fish_prev_y.push(-999.0f32)
+                }
                 let fx = mango_core.wx(r.stage.faster_fish[fi].x_px.to_f64()).to_f32()
                 let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 2.6f32 + fi.to_f32() * 1.4f32)) * 0.92f32
                 let fy = WATER_SURFACE_Y - 0.16f32 + hop
-                if f_idx < r.fx_fish_prev_y.len() {
-                    let prev_y = r.fx_fish_prev_y[f_idx]
-                    if fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
-                        r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 5u32)
-                        r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 7u32)
-                        r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
-                        r.interaction_force_upload = true
-                    }
-                    r.fx_fish_prev_y[f_idx] = fy
+                let prev_y = r.fx_fish_prev_y[slot]
+                if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
+                    r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 5u32)
+                    r.particles.emit_splash(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 7u32)
+                    r.interaction.stamp_impulse(fx.to_f64(), FLOOR_Z_CENTER.to_f64(), 0.9, 0.65, false)
+                    r.interaction_force_upload = true
                 }
-                f_idx = f_idx + 1u64
+                r.fx_fish_prev_y[slot] = fy
             }
         }
     }
@@ -4128,7 +4122,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     }
     r.bounce_timers = Vec.filled(stage.bouncepads.len(), 0.0f32)
     r.checkpoint_pop_timers = Vec.filled(stage.checkpoints.len(), 0.0f32)
-    r.fx_fish_prev_y = Vec.filled(stage.fish.len() + stage.faster_fish.len(), WATER_SURFACE_Y - 0.36f32)
+    r.fx_fish_prev_y = []
     if !r.env_map_tex.is_none() {
         let _ = fletch.unload_texture(r.env_map_tex)
     }
@@ -4144,9 +4138,6 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.bloom_rings.clear()
     r.trail_pts.clear()
     r.interaction_force_upload = true
-    r.fx_prev_x = 0.0f32
-    r.fx_prev_y = 0.0f32
-    r.fx_prev_grounded = true
     r.fx_prev_in_water = false
     r.fx_prev_goal = false
     r.fx_step_t = 0.0f32
