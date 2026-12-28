@@ -21,6 +21,7 @@ pub struct BiomeKitGpu {
     pub pinwheel_rotor_gpu: fletch_core.GpuMeshId
     pub wind_ribbon_gpu: fletch_core.GpuMeshId
     pub orrery_rotor_gpu: fletch_core.GpuMeshId
+    pub bridge_rope_gpu: fletch_core.GpuMeshId
     pub pinwheel_hubs: Vec<math.Vec3>
     pub orrery_hubs: Vec<math.Vec3>
     pub opaque_verts: u64
@@ -46,6 +47,7 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
     if !k.pinwheel_rotor_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.pinwheel_rotor_gpu); k.pinwheel_rotor_gpu = fletch_core.GpuMeshId.NONE }
     if !k.wind_ribbon_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wind_ribbon_gpu); k.wind_ribbon_gpu = fletch_core.GpuMeshId.NONE }
     if !k.orrery_rotor_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.orrery_rotor_gpu); k.orrery_rotor_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.bridge_rope_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.bridge_rope_gpu); k.bridge_rope_gpu = fletch_core.GpuMeshId.NONE }
     k.pinwheel_hubs.clear()
     k.orrery_hubs.clear()
     k.extra_lights.clear()
@@ -2549,31 +2551,40 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let cl_t = fletch_core.Rgba.rgb(255u8, 253u8, 246u8)
             let spawn_x4 = mango_core.wx(64.0).to_f32()
             let placed_pw4: Vec<f32> = []
-            // Match worldBuilder.ts: scan raised platforms first so spawn/mid hills showcase spinning rainbow pinwheels
+            // Match worldBuilder.ts: scan raised platforms first so spawn/mid hills showcase spinning rainbow pinwheels clear of coins
             for pli4 in 0..stage.platforms.len() {
                 if pinwheel_hubs.len() >= 3u64 { break }
                 let pl4 = stage.platforms[pli4]
                 if !pl4.is_pillar && pl4.tile_width >= 2u32 {
-                    let px_cand = mango_core.wx((pl4.x_px + 28.0f32).to_f64()).to_f32()
+                    let pl_x = mango_core.wx(pl4.x_px.to_f64()).to_f32()
+                    let pl_w = pl4.tile_width.to_f32() * mango_core.TILE_SIZE.to_f32() / mango_core.TILE_SIZE.to_f32()
+                    let cand_list: [f32; 2] = [pl_x + pl_w - 0.35f32, pl_x + 0.35f32]
                     let py_cand = mango_core.wy(mango_core.platform_top_y(pl4.tile_height.to_f64())).to_f32()
-                    let p_near_ladder = for ldi in 0..stage.ladders.len() {
-                        if std.f32.abs(px_cand - mango_core.wx(stage.ladders[ldi].x_px.to_f64()).to_f32()) < 1.20f32 { break true }
-                    } else { false }
-                    let p_near_wf = stage.has_wonder_flower && std.f32.abs(px_cand - mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()) < 1.20f32
-                    let p_near_sp = for spi in 0..stage.spiders.len() {
-                        if std.f32.abs(px_cand - mango_core.wx((stage.spiders[spi].x_px + 16.0f32).to_f64()).to_f32()) < 1.20f32 { break true }
-                    } else { false }
-                    let p_near_jp = for jpi in 0..stage.jumping_spiders.len() {
-                        if std.f32.abs(px_cand - mango_core.wx((stage.jumping_spiders[jpi].x_px + 16.0f32).to_f64()).to_f32()) < 1.20f32 { break true }
-                    } else { false }
-                    let p_near_spawn = std.f32.abs(px_cand - spawn_x4) < 1.20f32
-                    let p_near_pw = for pi_e in 0..placed_pw4.len() {
-                        if std.f32.abs(px_cand - placed_pw4[pi_e]) < 3.6f32 { break true }
-                    } else { false }
-                    if !p_near_ladder && !p_near_wf && !p_near_sp && !p_near_jp && !p_near_spawn && !p_near_pw {
-                        let hub = bk_pinwheel_post(mut op, math.Vec3.new(px_cand, py_cand - 0.04f32, -0.58f32), 0.98f32)
-                        pinwheel_hubs.push(hub)
-                        placed_pw4.push(px_cand)
+                    for ci4 in 0..2u64 {
+                        let px_cand = cand_list[ci4]
+                        let p_near_ladder = for ldi in 0..stage.ladders.len() {
+                            if std.f32.abs(px_cand - mango_core.wx(stage.ladders[ldi].x_px.to_f64()).to_f32()) < 1.20f32 { break true }
+                        } else { false }
+                        let p_near_wf = stage.has_wonder_flower && std.f32.abs(px_cand - mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()) < 1.20f32
+                        let p_near_sp = for spi in 0..stage.spiders.len() {
+                            if std.f32.abs(px_cand - mango_core.wx((stage.spiders[spi].x_px + 16.0f32).to_f64()).to_f32()) < 1.20f32 { break true }
+                        } else { false }
+                        let p_near_jp = for jpi in 0..stage.jumping_spiders.len() {
+                            if std.f32.abs(px_cand - mango_core.wx((stage.jumping_spiders[jpi].x_px + 16.0f32).to_f64()).to_f32()) < 1.20f32 { break true }
+                        } else { false }
+                        let p_near_coin = for coi in 0..stage.coins.len() {
+                            if std.f32.abs(px_cand - mango_core.wx(stage.coins[coi].x_px.to_f64()).to_f32()) < 0.75f32 { break true }
+                        } else { false }
+                        let p_near_spawn = std.f32.abs(px_cand - spawn_x4) < 1.20f32
+                        let p_near_pw = for pi_e in 0..placed_pw4.len() {
+                            if std.f32.abs(px_cand - placed_pw4[pi_e]) < 3.6f32 { break true }
+                        } else { false }
+                        if !p_near_ladder && !p_near_wf && !p_near_sp && !p_near_jp && !p_near_coin && !p_near_spawn && !p_near_pw {
+                            let hub = bk_pinwheel_post(mut op, math.Vec3.new(px_cand, py_cand - 0.04f32, -0.58f32), 0.98f32)
+                            pinwheel_hubs.push(hub)
+                            placed_pw4.push(px_cand)
+                            break
+                        }
                     }
                 }
             }
@@ -3002,11 +3013,18 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     let pinwheel_rotor_gpu = if pinwheel_hubs.len() > 0u64 { fletch_3d.load_mesh_gpu(build_pinwheel_rotor_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let wind_ribbon_gpu = if stage.wind_zones.len() > 0u64 { fletch_3d.load_mesh_gpu(build_wind_ribbon_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let orrery_rotor_gpu = if orrery_hubs.len() > 0u64 { fletch_3d.load_mesh_gpu(build_orrery_rotor_mesh()) } else { fletch_core.GpuMeshId.NONE }
+    let bridge_rope_gpu = if stage.bridges.len() > 0u64 {
+        let rm = fletch_3d.Mesh3D { vertices: [], indices: [] }
+        bk_box_rotz(mut rm, math.Vec3.ZERO, math.Vec3.new(0.5f32, 0.028f32, 0.028f32), 0.0f32, fletch_core.Rgba.rgb(168u8, 126u8, 78u8))
+        fletch_3d.load_mesh_gpu(rm)
+    } else {
+        fletch_core.GpuMeshId.NONE
+    }
 
     BiomeKitGpu {
         opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
         wonder_ribbons_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
-        pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, pinwheel_hubs, orrery_hubs,
+        pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,
     }
 }

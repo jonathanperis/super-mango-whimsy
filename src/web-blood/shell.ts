@@ -307,6 +307,7 @@ export interface BloodHudSnapshot {
   yellowStars: number;
   stomps: number;
   lastBudReward: number;
+  bloomHopCount: number;
 }
 
 export interface BloodWebController {
@@ -460,6 +461,7 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   yellowStars: 0,
   stomps: 0,
   lastBudReward: 0,
+  bloomHopCount: 0,
 };
 
 function buildCampaignWorldTabs(
@@ -1097,9 +1099,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevEvtWonderSeed = false;
     let prevEvtCheckpoint = false;
     let prevEvtBuds = 0;
+    let prevEvtBloomHops = 0;
     let prevEvtYellowStars = 0;
     let prevEvtLives = 3;
     let prevEvtStomps = 0;
+    const activePopups: Array<{ x: number; y: number; t: number }> = [];
     let popupRoot: HTMLDivElement | null = null;
     if (!opts.startInStudio && disableOverlay) {
       const existingPopups = document.getElementById('blood-world-popups');
@@ -1110,6 +1114,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       document.body.appendChild(popupRoot);
     }
     const clearWorldPopups = () => {
+      activePopups.length = 0;
       if (popupRoot) popupRoot.innerHTML = '';
     };
     const projectWorldToScreen = (wx: number, wy: number, wz: number, camX: number): { x: number; y: number } => {
@@ -1152,7 +1157,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
     const spawnWorldPopup = (text: string, color: string, playerXPx: number, playerYPx: number, camX: number, scale = 1.0) => {
       if (!popupRoot) return;
+      const nowMs = performance.now();
+      for (let i = activePopups.length - 1; i >= 0; i--) {
+        if (nowMs - activePopups[i].t >= 700) activePopups.splice(i, 1);
+      }
       const pos = projectWorldToScreen(playerXPx / 48.0, (300.0 - playerYPx) / 48.0 + 0.65, 0.22, camX);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const collides = activePopups.some((p) => Math.abs(p.x - pos.x) < 140 && Math.abs(p.y - pos.y) < 28);
+        if (!collides) break;
+        pos.y = Math.max(54, pos.y - 28);
+      }
+      activePopups.push({ x: pos.x, y: pos.y, t: nowMs });
+      if (activePopups.length > 12) activePopups.shift();
       const el = document.createElement('div');
       el.textContent = text;
       el.style.cssText = [
@@ -1192,6 +1208,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       prevEvtWonderSeed = snap?.wonderSeedCollected ?? false;
       prevEvtCheckpoint = snap?.checkpointActive ?? false;
       prevEvtBuds = snap?.wonderBudsBloomed ?? 0;
+      prevEvtBloomHops = snap?.bloomHopCount ?? 0;
       prevEvtYellowStars = snap?.yellowStars ?? 0;
       prevEvtLives = snap?.lives ?? 3;
       prevEvtStomps = snap?.stomps ?? 0;
@@ -1253,6 +1270,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         yellowStars: u[13],
         stomps: u[14],
         lastBudReward: u[15] & 0xFF,
+        bloomHopCount: u[15] >>> 8,
       };
       return latestHud;
     };
@@ -2210,6 +2228,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
                   hudUi.popScore();
                 }
+              } else if (hSnap.bloomHopCount > prevEvtBloomHops) {
+                spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.04);
               }
               if (hSnap.yellowStars > prevEvtYellowStars) {
                 spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
@@ -2254,6 +2274,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             prevEvtWonderSeed = hSnap.wonderSeedCollected;
             prevEvtCheckpoint = hSnap.checkpointActive;
             prevEvtBuds = hSnap.wonderBudsBloomed;
+            prevEvtBloomHops = hSnap.bloomHopCount;
             prevEvtYellowStars = hSnap.yellowStars;
             prevEvtLives = hSnap.lives;
             prevEvtStomps = hSnap.stomps;

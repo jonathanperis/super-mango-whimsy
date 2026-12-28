@@ -1250,12 +1250,9 @@ pub fn build_stage_terrain_gpu_ex(
                 add_prop(mut foliage_groups, "flower_cluster", compose_trs(x0 + w3 * 0.48f32, top_y, zc - 0.22f32, 0.4f32, 0.75f32, 0.75f32, 0.75f32), fletch_core.WHITE)
             }
         }
-        // Lush vine climbing down recessed mid-valley pillar (Stage 1-1 parity)
+        // Skip decorative duplicate vine when stage already authors a real climbable vine on this pillar
         if is_lush && p.is_pillar && pi == 1u64 {
-            let vx = x0 + 0.14f32
-            let vz = zc + PILLAR_SCALE_Z * 0.78f32
-            add_prop(mut foliage_groups, "vine_segment", compose_trs(vx, floor_top_y + 0.12f32, vz, 0.08f32, 0.72f32, 0.78f32, 0.72f32), fletch_core.WHITE)
-            add_prop(mut foliage_groups, "vine_segment", compose_trs(vx + 0.04f32, floor_top_y + 0.78f32, vz, -0.06f32, 0.68f32, 0.76f32, 0.68f32), fletch_core.WHITE)
+            let _ = x0
         }
     }
 
@@ -1383,6 +1380,39 @@ pub fn build_stage_terrain_gpu_ex(
             add_prop(mut foliage_groups, "meadow_bush", compose_trs(mango_core.wx(14.0).to_f32(), floor_top_y, -0.58f32, 0.4f32, 0.96f32, 0.92f32, 0.96f32), fletch_core.WHITE)
             add_prop(mut foliage_groups, "meadow_bush", compose_trs(mango_core.wx(198.0).to_f32(), floor_top_y, -0.56f32, 2.2f32, 0.88f32, 0.84f32, 0.88f32), fletch_core.WHITE)
             add_prop(mut foliage_groups, "mushroom_red", compose_trs(mango_core.wx(182.0).to_f32(), floor_top_y, -0.44f32, 0.6f32, 0.88f32, 0.88f32, 0.88f32), fletch_core.WHITE)
+        }
+        // Bottom-edge parallax foreground fern framing clusters (kept >= 1.4m from origin and >= 0.55m outside gaps)
+        if is_meadow || biome_id == "canopy_glade" {
+            let x_f: f32 = 2.4f32
+            let idx_f: i32 = 0i32
+            while x_f <= world_w3d - 1.4f32 {
+                let anchor_x = x_f
+                for gi in 0..gap_centers_x.len() {
+                    let gmid = gap_centers_x[gi]
+                    if anchor_x >= gmid - 0.95f32 && anchor_x <= gmid + 0.95f32 {
+                        anchor_x = if anchor_x <= gmid { gmid - 1.05f32 } else { gmid + 1.05f32 }
+                    }
+                }
+                if anchor_x >= 1.4f32 && anchor_x <= world_w3d - 1.2f32 {
+                    for kf in 0..2i32 {
+                        let sub_x = anchor_x + (kf.to_f32() - 0.5f32) * 0.42f32 + (hash_unit(863i32, idx_f * 5i32 + kf, 2i32) - 0.5f32) * 0.12f32
+                        let fy = -0.14f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.14f32
+                        let fz = 3.18f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.18f32
+                        let fs = 0.72f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.20f32
+                        let yaw = (if kf == 0i32 { 0.24f32 } else { -0.28f32 }) + (hash_unit(863i32, idx_f * 5i32 + kf, 11i32) - 0.5f32) * 0.20f32
+                        let rz = (kf.to_f32() - 0.5f32) * 0.18f32
+                        let f_tint = if is_meadow { fletch_core.Rgba.rgb(196u8, 224u8, 178u8) } else { fletch_core.Rgba.rgb(148u8, 212u8, 128u8) }
+                        let fm = math.Mat4.from_scale_rotation_translation(
+                            math.Vec3.splat(fs),
+                            math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, rz)).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.10f32)),
+                            math.Vec3.new(sub_x, fy, fz),
+                        )
+                        add_prop(mut foreground_groups, "fg_fern_frond", fm, f_tint)
+                    }
+                }
+                x_f = x_f + 7.4f32 + hash_unit(863i32, idx_f, 13i32) * 2.8f32
+                idx_f = idx_f + 1i32
+            }
         }
     }
 
