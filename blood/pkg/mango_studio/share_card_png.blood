@@ -1,6 +1,6 @@
 namespace mango_studio
 
-priv fn px_blend(mut img: image.Image, x: i32, y: i32, c: fletch.Rgba) {
+priv fn px_blend(mut img: image.Image, x: i32, y: i32, c: fletch_core.Rgba) {
     if x < 0 || y < 0 || x >= img.w.to_i32() || y >= img.h.to_i32() { return }
     let idx = (y.to_u64() * img.w.to_u64() + x.to_u64()) * 4u64
     let a = c.a.to_u32()
@@ -19,7 +19,7 @@ priv fn px_blend(mut img: image.Image, x: i32, y: i32, c: fletch.Rgba) {
     }
 }
 
-priv fn fill_rect_img(mut img: image.Image, x0: i32, y0: i32, w: i32, h: i32, c: fletch.Rgba) {
+priv fn fill_rect_img(mut img: image.Image, x0: i32, y0: i32, w: i32, h: i32, c: fletch_core.Rgba) {
     for yy in y0..(y0 + h) {
         for xx in x0..(x0 + w) {
             px_blend(mut img, xx, yy, c)
@@ -27,15 +27,15 @@ priv fn fill_rect_img(mut img: image.Image, x0: i32, y0: i32, w: i32, h: i32, c:
     }
 }
 
-priv fn stroke_rect_img(mut img: image.Image, x0: i32, y0: i32, w: i32, h: i32, thick: i32, c: fletch.Rgba) {
+priv fn stroke_rect_img(mut img: image.Image, x0: i32, y0: i32, w: i32, h: i32, thick: i32, c: fletch_core.Rgba) {
     fill_rect_img(mut img, x0, y0, w, thick, c)
     fill_rect_img(mut img, x0, y0 + h - thick, w, thick, c)
     fill_rect_img(mut img, x0, y0, thick, h, c)
     fill_rect_img(mut img, x0 + w - thick, y0, thick, h, c)
 }
 
-priv fn hex_to_rgba(hex: str, fallback: fletch.Rgba) -> fletch.Rgba {
-    match fletch.parse_rgba_hex(hex) {
+priv fn hex_to_rgba(hex: str, fallback: fletch_core.Rgba) -> fletch_core.Rgba {
+    match fletch_ui.parse_rgba_hex(hex) {
         .Some(c) => c,
         .None => fallback,
     }
@@ -47,13 +47,13 @@ priv fn draw_qr_into_image(mut img: image.Image, qr: view mango_core.QrMatrix, x
     let total = qr.size.to_i32() + qz * 2
     let cell = std.num.max(1, max_px / total)
     let box_sz = total * cell
-    fill_rect_img(mut img, x0, y0, box_sz, box_sz, fletch.WHITE)
+    fill_rect_img(mut img, x0, y0, box_sz, box_sz, fletch_core.WHITE)
     let sz_i = qr.size.to_i32()
     for r in 0..sz_i {
         for c in 0..sz_i {
             let idx = (r.to_u64() * qr.size.to_u64() + c.to_u64())
             if idx < qr.modules.len() && qr.modules[idx] != 0u8 {
-                fill_rect_img(mut img, x0 + (c + qz) * cell, y0 + (r + qz) * cell, cell, cell, fletch.Rgba.rgb(18u8, 22u8, 38u8))
+                fill_rect_img(mut img, x0 + (c + qz) * cell, y0 + (r + qz) * cell, cell, cell, fletch_core.Rgba.rgb(18u8, 22u8, 38u8))
             }
         }
     }
@@ -79,19 +79,19 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
         doc.par_time_sec,
         doc.creator_verified,
     )
-    let top_c = hex_to_rgba(meta.mood.backdrop_top_hex, fletch.Rgba.rgb(11u8, 28u8, 58u8))
-    let bot_c = hex_to_rgba(meta.mood.backdrop_bottom_hex, fletch.Rgba.rgb(19u8, 46u8, 84u8))
-    let border_c = hex_to_rgba(meta.mood.border_hex, fletch.Rgba.rgb(92u8, 198u8, 255u8))
-    let accent_c = hex_to_rgba(meta.mood.accent_hex, fletch.Rgba.rgb(255u8, 240u8, 194u8))
-    let sky_top = hex_to_rgba(meta.mood.sky_top_hex, fletch.Rgba.rgb(37u8, 118u8, 214u8))
-    let sky_bot = hex_to_rgba(meta.mood.sky_bottom_hex, fletch.Rgba.rgb(155u8, 210u8, 248u8))
+    let top_c = hex_to_rgba(meta.mood.backdrop_top_hex, fletch_core.Rgba.rgb(11u8, 28u8, 58u8))
+    let bot_c = hex_to_rgba(meta.mood.backdrop_bottom_hex, fletch_core.Rgba.rgb(19u8, 46u8, 84u8))
+    let border_c = hex_to_rgba(meta.mood.border_hex, fletch_core.Rgba.rgb(92u8, 198u8, 255u8))
+    let accent_c = hex_to_rgba(meta.mood.accent_hex, fletch_core.Rgba.rgb(255u8, 240u8, 194u8))
+    let sky_top = hex_to_rgba(meta.mood.sky_top_hex, fletch_core.Rgba.rgb(37u8, 118u8, 214u8))
+    let sky_bot = hex_to_rgba(meta.mood.sky_bottom_hex, fletch_core.Rgba.rgb(155u8, 210u8, 248u8))
 
     for y in 0..h.to_i32() {
         let t = y.to_f32() / (h - 1u32).to_f32()
         let r = (top_c.r.to_f32() + (bot_c.r.to_f32() - top_c.r.to_f32()) * t).to_u8()
         let g = (top_c.g.to_f32() + (bot_c.g.to_f32() - top_c.g.to_f32()) * t).to_u8()
         let b = (top_c.b.to_f32() + (bot_c.b.to_f32() - top_c.b.to_f32()) * t).to_u8()
-        let row_c = fletch.Rgba.rgb(r, g, b)
+        let row_c = fletch_core.Rgba.rgb(r, g, b)
         for x in 0..w.to_i32() {
             px_blend(mut img, x, y, row_c)
         }
@@ -103,7 +103,7 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
         let r = (sky_top.r.to_f32() + (sky_bot.r.to_f32() - sky_top.r.to_f32()) * t).to_u8()
         let g = (sky_top.g.to_f32() + (sky_bot.g.to_f32() - sky_top.g.to_f32()) * t).to_u8()
         let b = (sky_top.b.to_f32() + (sky_bot.b.to_f32() - sky_top.b.to_f32()) * t).to_u8()
-        let sc = fletch.Rgba.rgb(r, g, b)
+        let sc = fletch_core.Rgba.rgb(r, g, b)
         for x in 28i32..372i32 {
             px_blend(mut img, x, y, sc)
         }
@@ -111,19 +111,19 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
 
     // Mini silhouette of authored platforms & goal inside card preview
     let span_px = std.f32.max(640.0f32, doc.screen_count.to_f32() * 640.0f32)
-    fill_rect_img(mut img, 28, 174, 344, 22, fletch.Rgba.rgb(86u8, 168u8, 66u8))
+    fill_rect_img(mut img, 28, 174, 344, 22, fletch_core.Rgba.rgb(86u8, 168u8, 66u8))
     for i in 0..doc.entities.len() {
         let e = doc.entities[i]
         let mx = 28 + ((e.x_px / span_px) * 340.0f32).to_i32()
         let my = 48 + ((e.y_px / 280.0f32) * 140.0f32).to_i32()
         match e.kind {
             .FloorGap => fill_rect_img(mut img, mx, 174, 14, 22, sky_bot),
-            .Platform => fill_rect_img(mut img, mx, my, std.num.max(8, e.tile_w.to_i32() * 6), std.num.max(6, e.tile_h.to_i32() * 10), fletch.Rgba.rgb(168u8, 118u8, 68u8)),
-            .Bridge => fill_rect_img(mut img, mx, my, std.num.max(12, e.tile_w.to_i32() * 4), 5, fletch.Rgba.rgb(142u8, 92u8, 44u8)),
-            .GoalStar => fill_rect_img(mut img, mx - 4, my - 4, 9, 9, fletch.Rgba.rgb(255u8, 218u8, 64u8)),
-            .Coin => fill_rect_img(mut img, mx - 2, my - 2, 4, 4, fletch.Rgba.rgb(255u8, 210u8, 48u8)),
-            .WonderCoin => fill_rect_img(mut img, mx - 3, my - 3, 6, 6, fletch.Rgba.rgb(255u8, 128u8, 220u8)),
-            .Spider => fill_rect_img(mut img, mx - 2, my - 2, 5, 5, fletch.Rgba.rgb(214u8, 56u8, 68u8)),
+            .Platform => fill_rect_img(mut img, mx, my, std.num.max(8, e.tile_w.to_i32() * 6), std.num.max(6, e.tile_h.to_i32() * 10), fletch_core.Rgba.rgb(168u8, 118u8, 68u8)),
+            .Bridge => fill_rect_img(mut img, mx, my, std.num.max(12, e.tile_w.to_i32() * 4), 5, fletch_core.Rgba.rgb(142u8, 92u8, 44u8)),
+            .GoalStar => fill_rect_img(mut img, mx - 4, my - 4, 9, 9, fletch_core.Rgba.rgb(255u8, 218u8, 64u8)),
+            .Coin => fill_rect_img(mut img, mx - 2, my - 2, 4, 4, fletch_core.Rgba.rgb(255u8, 210u8, 48u8)),
+            .WonderCoin => fill_rect_img(mut img, mx - 3, my - 3, 6, 6, fletch_core.Rgba.rgb(255u8, 128u8, 220u8)),
+            .Spider => fill_rect_img(mut img, mx - 2, my - 2, 5, 5, fletch_core.Rgba.rgb(214u8, 56u8, 68u8)),
             _ => {}
         }
     }
@@ -131,13 +131,13 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
 
     // Difficulty pips & verified badge stripe
     for s in 0..5u32 {
-        let pip_c = if s < meta.difficulty_stars { accent_c } else { fletch.Rgba.rgb(64u8, 72u8, 96u8) }
+        let pip_c = if s < meta.difficulty_stars { accent_c } else { fletch_core.Rgba.rgb(64u8, 72u8, 96u8) }
         fill_rect_img(mut img, 28 + s.to_i32() * 26, 224, 18, 18, pip_c)
     }
     if meta.creator_verified {
-        fill_rect_img(mut img, 28, 260, 148, 28, fletch.Rgba.rgb(42u8, 184u8, 112u8))
+        fill_rect_img(mut img, 28, 260, 148, 28, fletch_core.Rgba.rgb(42u8, 184u8, 112u8))
     } else {
-        fill_rect_img(mut img, 28, 260, 148, 28, fletch.Rgba.rgb(72u8, 86u8, 118u8))
+        fill_rect_img(mut img, 28, 260, 148, 28, fletch_core.Rgba.rgb(72u8, 86u8, 118u8))
     }
     fill_rect_img(mut img, 28, 304, 344, 24, doc.accent_color)
 
@@ -146,8 +146,8 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
     if mango_core.encode_qr_matrix(qb) is .Some(qr) {
         draw_qr_into_image(mut img, qr, 398, 48, 214)
     } else {
-        fill_rect_img(mut img, 398, 48, 214, 214, fletch.WHITE)
-        stroke_rect_img(mut img, 404, 54, 202, 202, 4, fletch.Rgba.rgb(180u8, 64u8, 64u8))
+        fill_rect_img(mut img, 398, 48, 214, 214, fletch_core.WHITE)
+        stroke_rect_img(mut img, 404, 54, 202, 202, 4, fletch_core.Rgba.rgb(180u8, 64u8, 64u8))
     }
     stroke_rect_img(mut img, 6, 6, w.to_i32() - 12, h.to_i32() - 12, 4, border_c)
     img

@@ -71,12 +71,12 @@ pub struct CampaignHudResult {
 }
 
 /// Renders the Campaign top HUD bar plus optional World 1-7 picker, Pause, and Victory modals.
-/// Pure immediate-mode (`needs { fletch.Draw }`), keeping `mango_studio` strictly `caps: []`.
+/// Pure immediate-mode (`needs { fletch_2d.Draw }`), keeping `mango_studio` strictly `caps: []`.
 pub fn draw_campaign_hud(
-    mut ui: fletch.UiContext,
-    viewport: fletch.Rect,
+    mut ui: fletch_ui.UiContext,
+    viewport: fletch_core.Rect,
     mut hud: CampaignHudState,
-) -> CampaignHudResult needs { fletch.Draw } {
+) -> CampaignHudResult needs { fletch_2d.Draw } {
     let res = CampaignHudResult {}
     ui.set_viewport(viewport)
     let vw = std.num.max(320, viewport.w)
@@ -84,24 +84,24 @@ pub fn draw_campaign_hud(
 
     // Translucent top pill bar
     let bar_h = 40
-    fletch.draw_rectangle(0, 0, vw, bar_h, fletch.Rgba.new(12u8, 18u8, 34u8, 212u8))
-    fletch.draw_rectangle(0, bar_h - 2, vw, 2, fletch.Rgba.rgb(255u8, 204u8, 64u8))
+    fletch_2d.draw_rectangle(0, 0, vw, bar_h, fletch_core.Rgba.new(12u8, 18u8, 34u8, 212u8))
+    fletch_2d.draw_rectangle(0, bar_h - 2, vw, 2, fletch_core.Rgba.rgb(255u8, 204u8, 64u8))
 
     let phase_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
         "Custom  ${hud.stage_name}"
     } else {
         "${hud.active_world}-${hud.active_phase}  ${hud.stage_name}"
     }
-    fletch.ui_label(ui, fletch.Rect { x: 10, y: 6, w: 280, h: 28 }, phase_lbl)
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: 10, y: 6, w: 280, h: 28 }, phase_lbl)
 
     let biome_lbl = mango_core.biome_id_to_str(hud.biome)
-    fletch.ui_label(ui, fletch.Rect { x: 296, y: 6, w: 148, h: 28 }, biome_lbl)
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: 296, y: 6, w: 148, h: 28 }, biome_lbl)
 
     // Hearts & counters
     for h in 0..hud.max_hearts {
         let hx = 456 + h.to_i32() * 20
-        let hc = if h < hud.hearts { fletch.Rgba.rgb(240u8, 72u8, 86u8) } else { fletch.Rgba.rgb(68u8, 74u8, 92u8) }
-        fletch.draw_circle(hx, 20, 7.0f32, hc)
+        let hc = if h < hud.hearts { fletch_core.Rgba.rgb(240u8, 72u8, 86u8) } else { fletch_core.Rgba.rgb(68u8, 74u8, 92u8) }
+        fletch_2d.draw_circle(hx, 20, 7.0f32, hc)
     }
 
     let stats_lbl = if hud.endless_mode {
@@ -111,21 +111,21 @@ pub fn draw_campaign_hud(
     } else {
         "C:${hud.coins} W:${hud.wonder_coins}/3 G:${hud.green_stars} ${hud.timer_sec.to_i32()}s"
     }
-    fletch.ui_label(ui, fletch.Rect { x: 528, y: 6, w: 268, h: 28 }, stats_lbl)
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: 528, y: 6, w: 268, h: 28 }, stats_lbl)
 
     // Right-side controls
     let rx = vw - 10
-    if fletch.ui_button(mut ui, 9001u32, fletch.Rect { x: rx - 78, y: 6, w: 78, h: 28 }, "Studio") {
+    if fletch_ui.ui_button(mut ui, 9001u32, fletch_core.Rect { x: rx - 78, y: 6, w: 78, h: 28 }, "Studio") {
         res.switch_to_studio = true
     }
-    if fletch.ui_button(mut ui, 9002u32, fletch.Rect { x: rx - 158, y: 6, w: 74, h: 28 }, "Stages") {
+    if fletch_ui.ui_button(mut ui, 9002u32, fletch_core.Rect { x: rx - 158, y: 6, w: 74, h: 28 }, "Stages") {
         hud.stage_picker_open = !hud.stage_picker_open
         res.open_picker_clicked = true
     }
-    if fletch.ui_button(mut ui, 9004u32, fletch.Rect { x: rx - 242, y: 6, w: 78, h: 28 }, if hud.endless_mode { "Camp" } else { "Endless" }) {
+    if fletch_ui.ui_button(mut ui, 9004u32, fletch_core.Rect { x: rx - 242, y: 6, w: 78, h: 28 }, if hud.endless_mode { "Camp" } else { "Endless" }) {
         res.start_endless_clicked = true
     }
-    if fletch.ui_button(mut ui, 9003u32, fletch.Rect { x: rx - 318, y: 6, w: 70, h: 28 }, if hud.paused { "Resume" } else { "Pause" }) {
+    if fletch_ui.ui_button(mut ui, 9003u32, fletch_core.Rect { x: rx - 318, y: 6, w: 70, h: 28 }, if hud.paused { "Resume" } else { "Pause" }) {
         hud.paused = !hud.paused
         res.toggle_pause = true
     }
@@ -133,21 +133,21 @@ pub fn draw_campaign_hud(
     if hud.toast_text.len() > 0u64 {
         let tw = std.num.min(vw - 40, 520)
         let tx = (vw - tw) / 2
-        fletch.draw_rectangle(tx, bar_h + 10, tw, 30, fletch.Rgba.new(186u8, 48u8, 52u8, 226u8))
-        fletch.ui_label(ui, fletch.Rect { x: tx + 10, y: bar_h + 14, w: tw - 20, h: 22 }, hud.toast_text)
+        fletch_2d.draw_rectangle(tx, bar_h + 10, tw, 30, fletch_core.Rgba.new(186u8, 48u8, 52u8, 226u8))
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: tx + 10, y: bar_h + 14, w: tw - 20, h: 22 }, hud.toast_text)
     }
 
     // Subtle Steam status pill bottom-left
     let st_lbl = if hud.steam_online { "Steam Online  Ach ${hud.ach_unlocked}/20" } else { "Steam Offline Mock  Ach ${hud.ach_unlocked}/20" }
-    fletch.draw_rectangle(10, vh - 30, 260, 22, fletch.Rgba.new(14u8, 22u8, 40u8, 180u8))
-    fletch.ui_label(ui, fletch.Rect { x: 14, y: vh - 29, w: 252, h: 20 }, st_lbl)
+    fletch_2d.draw_rectangle(10, vh - 30, 260, 22, fletch_core.Rgba.new(14u8, 22u8, 40u8, 180u8))
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: 14, y: vh - 29, w: 252, h: 20 }, st_lbl)
 
     // Stage Picker modal (Worlds 1-7 x Phases 1-5)
     if hud.stage_picker_open {
         let mw = std.num.min(540, vw - 32)
         let mh = std.num.min(340, vh - 60)
-        let mb = fletch.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-        fletch.ui_begin_modal(mut ui, mb, "Campaign Stages (Worlds 1-7)", viewport)
+        let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+        fletch_ui.ui_begin_modal(mut ui, mb, "Campaign Stages (Worlds 1-7)", viewport)
         let cell_w = (mw - 48) / 5
         let row_h = 34
         for wi in 0..7u32 {
@@ -157,81 +157,81 @@ pub fn draw_campaign_hud(
                 let pnum = pi + 1u32
                 let rx_c = mb.x + 14 + pi.to_i32() * (cell_w + 5)
                 let btn_id = 9100u32 + wnum * 10u32 + pnum
-                if fletch.ui_button(mut ui, btn_id, fletch.Rect { x: rx_c, y: ry, w: cell_w, h: row_h }, "${wnum}-${pnum}") {
+                if fletch_ui.ui_button(mut ui, btn_id, fletch_core.Rect { x: rx_c, y: ry, w: cell_w, h: row_h }, "${wnum}-${pnum}") {
                     res.selected_stage_id = .Some("w${wnum}_p${pnum}")
                     hud.stage_picker_open = false
                 }
             }
         }
-        if fletch.ui_button(mut ui, 9299u32, fletch.Rect { x: mb.x + mw - 104, y: mb.y + mh - 38, w: 90, h: 28 }, "Close") {
+        if fletch_ui.ui_button(mut ui, 9299u32, fletch_core.Rect { x: mb.x + mw - 104, y: mb.y + mh - 38, w: 90, h: 28 }, "Close") {
             hud.stage_picker_open = false
         }
-        fletch.ui_end_modal(mut ui)
+        fletch_ui.ui_end_modal(mut ui)
     } else if hud.game_over {
         let mw = std.num.min(380, vw - 32)
         let mh = 186
-        let mb = fletch.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-        fletch.ui_begin_modal(mut ui, mb, "Game Over", viewport)
-        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 44, w: mw - 32, h: 24 }, "${hud.stage_name}  Coins ${hud.coins}")
-        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Out of hearts - retry or pick a stage.")
-        if fletch.ui_button(mut ui, 9501u32, fletch.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Retry") {
+        let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+        fletch_ui.ui_begin_modal(mut ui, mb, "Game Over", viewport)
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 44, w: mw - 32, h: 24 }, "${hud.stage_name}  Coins ${hud.coins}")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Out of hearts - retry or pick a stage.")
+        if fletch_ui.ui_button(mut ui, 9501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Retry") {
             hud.game_over = false
             res.replay_clicked = true
         }
-        if fletch.ui_button(mut ui, 9502u32, fletch.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Stages") {
+        if fletch_ui.ui_button(mut ui, 9502u32, fletch_core.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Stages") {
             hud.game_over = false
             hud.stage_picker_open = true
         }
-        if fletch.ui_button(mut ui, 9503u32, fletch.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
+        if fletch_ui.ui_button(mut ui, 9503u32, fletch_core.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
             hud.game_over = false
             res.switch_to_studio = true
         }
-        fletch.ui_end_modal(mut ui)
+        fletch_ui.ui_end_modal(mut ui)
     } else if hud.victory {
         let mw = std.num.min(380, vw - 32)
         let mh = 186
-        let mb = fletch.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-        fletch.ui_begin_modal(mut ui, mb, "Stage Clear!", viewport)
+        let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+        fletch_ui.ui_begin_modal(mut ui, mb, "Stage Clear!", viewport)
         let vic_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
             "Custom ${hud.stage_name}"
         } else {
             "${hud.active_world}-${hud.active_phase} ${hud.stage_name}"
         }
-        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 24 }, vic_lbl)
-        fletch.ui_label(ui, fletch.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Coins ${hud.coins}   Wonder ${hud.wonder_coins}/3   ${hud.timer_sec.to_i32()}s")
-        if fletch.ui_button(mut ui, 9301u32, fletch.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Replay") {
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 24 }, vic_lbl)
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Coins ${hud.coins}   Wonder ${hud.wonder_coins}/3   ${hud.timer_sec.to_i32()}s")
+        if fletch_ui.ui_button(mut ui, 9301u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Replay") {
             hud.victory = false
             res.replay_clicked = true
         }
-        if fletch.ui_button(mut ui, 9302u32, fletch.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Next") {
+        if fletch_ui.ui_button(mut ui, 9302u32, fletch_core.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Next") {
             hud.victory = false
             res.next_stage_clicked = true
         }
-        if fletch.ui_button(mut ui, 9303u32, fletch.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
+        if fletch_ui.ui_button(mut ui, 9303u32, fletch_core.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
             hud.victory = false
             res.switch_to_studio = true
         }
-        fletch.ui_end_modal(mut ui)
+        fletch_ui.ui_end_modal(mut ui)
     } else if hud.paused {
         let mw = std.num.min(340, vw - 32)
         let mh = 180
-        let mb = fletch.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-        fletch.ui_begin_modal(mut ui, mb, "Paused", viewport)
-        if fletch.ui_button(mut ui, 9401u32, fletch.Rect { x: mb.x + 24, y: mb.y + 46, w: mw - 48, h: 32 }, "Resume") {
+        let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+        fletch_ui.ui_begin_modal(mut ui, mb, "Paused", viewport)
+        if fletch_ui.ui_button(mut ui, 9401u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 46, w: mw - 48, h: 32 }, "Resume") {
             hud.paused = false
             res.resume_clicked = true
         }
-        if fletch.ui_button(mut ui, 9402u32, fletch.Rect { x: mb.x + 24, y: mb.y + 88, w: mw - 48, h: 32 }, "Restart Stage") {
+        if fletch_ui.ui_button(mut ui, 9402u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 88, w: mw - 48, h: 32 }, "Restart Stage") {
             hud.paused = false
             res.replay_clicked = true
         }
-        if fletch.ui_button(mut ui, 9403u32, fletch.Rect { x: mb.x + 24, y: mb.y + 130, w: mw - 48, h: 32 }, "Open in Studio") {
+        if fletch_ui.ui_button(mut ui, 9403u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 130, w: mw - 48, h: 32 }, "Open in Studio") {
             hud.paused = false
             res.switch_to_studio = true
         }
-        fletch.ui_end_modal(mut ui)
+        fletch_ui.ui_end_modal(mut ui)
     }
 
-    fletch.ui_draw_overlays(mut ui, viewport)
+    fletch_ui.ui_draw_overlays(mut ui, viewport)
     res
 }

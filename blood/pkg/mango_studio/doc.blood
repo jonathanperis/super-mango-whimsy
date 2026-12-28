@@ -123,7 +123,7 @@ pub struct StudioDoc {
     pub difficulty: u32
     pub player_start_x: f32
     pub player_start_y: f32
-    pub accent_color: fletch.Rgba
+    pub accent_color: fletch_core.Rgba
     pub entities: Vec<StudioEntity>
     pub next_entity_id: u32
     pub selected_entity_id: u32
@@ -160,7 +160,7 @@ pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: st
         difficulty: 2u32,
         player_start_x: 64.0f32,
         player_start_y: 252.0f32,
-        accent_color: fletch.Rgba.rgb(255u8, 206u8, 72u8),
+        accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
         entities: ents,
         next_entity_id: 10u32,
         selected_entity_id: 2u32,
@@ -548,7 +548,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         id, name, description: desc, biome: vis.biome, lighting: vis.lighting,
         screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
         player_start_x: sx, player_start_y: sy,
-        accent_color: fletch.Rgba.rgb(255u8, 206u8, 72u8),
+        accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
         entities: ents, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,

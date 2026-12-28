@@ -1,7 +1,7 @@
 namespace mango_studio
 
-priv fn empty_ui_raw_input() -> fletch.UiRawInput {
-    fletch.UiRawInput {
+priv fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
+    fletch_ui.UiRawInput {
         mouse: math.Vec2.ZERO,
         wheel_y: 0.0f32,
         mouse_down: false,
@@ -80,12 +80,12 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
     provide { fletch.Headless.Software(1280u32, 720u32) } {
         let doc = StudioDoc.new_template(.StarlightWhimsy, "m4_ui", "Whimsy Edit")
         let st = StudioAppState.new_with_doc(move doc)
-        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
         let sizes: [(i32, i32); 5] = [
             (1280, 720), (1280, 800), (1920, 620), (390, 844), (1280, 720),
         ]
         for i in 0..5u64 {
-            let vp = fletch.Rect { x: 0, y: 0, w: sizes[i].0, h: sizes[i].1 }
+            let vp = fletch_core.Rect { x: 0, y: 0, w: sizes[i].0, h: sizes[i].1 }
             let inp = empty_ui_raw_input()
             ui.begin_frame_raw(inp, [])
             let r = draw_studio_frame(mut ui, vp, mut st)
@@ -97,7 +97,7 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
         // Playtest mode frame
         st.mode = .Playtest
         ui.begin_frame_raw(empty_ui_raw_input(), [])
-        let rp = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        let rp = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
         ui.end_frame()
         assert rp.preview_rect.w > 0
 
@@ -106,22 +106,22 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
         let nav_inp = empty_ui_raw_input()
         nav_inp.nav_down = true
         ui.begin_frame_raw(nav_inp, [])
-        let rs = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        let rs = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
         ui.end_frame()
         assert rs.background_gated
-        assert fletch.ui_is_blocked_by_modal(ui) || st.modal == .SharePack
+        assert fletch_ui.ui_is_blocked_by_modal(ui) || st.modal == .SharePack
 
         let cancel_inp = empty_ui_raw_input()
         cancel_inp.nav_cancel = true
         ui.begin_frame_raw(cancel_inp, [])
-        let _ = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        let _ = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
         ui.end_frame()
         assert st.modal == .None
 
         // Campaign HUD smoke test
         let hud = CampaignHudState.new("Sunpetal Outskirts", .SunpetalMeadow, 1u32, 1u32)
         ui.begin_frame_raw(empty_ui_raw_input(), [])
-        let hres = draw_campaign_hud(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut hud)
+        let hres = draw_campaign_hud(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut hud)
         ui.end_frame()
         assert !hres.switch_to_studio
     }
@@ -235,9 +235,9 @@ test "M6 ClearCheck gate preserves on rename, invalidates on structural edit, an
     provide { fletch.Headless.Software(1280u32, 720u32) } {
         let st = StudioAppState.new_with_doc(move doc)
         st.modal = .WorkshopBrowser
-        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
         ui.begin_frame_raw(empty_ui_raw_input(), [])
-        let sr = draw_studio_frame(mut ui, fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        let sr = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
         ui.end_frame()
         assert sr.background_gated
         assert !sr.workshop_publish_requested
@@ -332,8 +332,8 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
         let _ = apply_studio_gamepad_nav(mut st, StudioGamepadNav { toggle_playtest: true })
         assert st.mode == .Edit
 
-        let ui = fletch.UiContext.new(fletch.UiStyle.dark())
-        let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
         // Prefabs tab + PackComposer + CreatorAuth modals
         st.tab = .Prefabs
         ui.begin_frame_raw(empty_ui_raw_input(), [])

@@ -106,14 +106,14 @@ pub fn StudioPackDraft.from_smwp1z(code: str) -> Option<StudioPackDraft> {
     let raw: Vec<u8> = try {
         mango_core.decode_smwp1z_json(code)?
     } catch {
-        fletch.CodecError.InvalidBase64
-        | fletch.CodecError.DeflateFailed
-        | fletch.CodecError.ZstdFailed
-        | fletch.CodecError.OutputLimitExceeded
-        | fletch.CodecError.InvalidPrefix
-        | fletch.CodecError.ChecksumMismatch
-        | fletch.CodecError.Truncated
-        | fletch.CodecError.UnsupportedFormat => { return .None },
+        fletch_core.CodecError.InvalidBase64
+        | fletch_core.CodecError.DeflateFailed
+        | fletch_core.CodecError.ZstdFailed
+        | fletch_core.CodecError.OutputLimitExceeded
+        | fletch_core.CodecError.InvalidPrefix
+        | fletch_core.CodecError.ChecksumMismatch
+        | fletch_core.CodecError.Truncated
+        | fletch_core.CodecError.UnsupportedFormat => { return .None },
     }
     let parsed: Option<std.json.Doc> = try {
         .Some(std.json.Doc.parse_bytes(raw)?)
@@ -155,14 +155,14 @@ pub fn decode_pack_stage_doc(s: view mango_core.PackStageRef) -> Option<StudioDo
     let raw: Vec<u8> = try {
         mango_core.decode_smw1z_json(s.smw1z_code)?
     } catch {
-        fletch.CodecError.InvalidBase64
-        | fletch.CodecError.DeflateFailed
-        | fletch.CodecError.ZstdFailed
-        | fletch.CodecError.OutputLimitExceeded
-        | fletch.CodecError.InvalidPrefix
-        | fletch.CodecError.ChecksumMismatch
-        | fletch.CodecError.Truncated
-        | fletch.CodecError.UnsupportedFormat => { return .None },
+        fletch_core.CodecError.InvalidBase64
+        | fletch_core.CodecError.DeflateFailed
+        | fletch_core.CodecError.ZstdFailed
+        | fletch_core.CodecError.OutputLimitExceeded
+        | fletch_core.CodecError.InvalidPrefix
+        | fletch_core.CodecError.ChecksumMismatch
+        | fletch_core.CodecError.Truncated
+        | fletch_core.CodecError.UnsupportedFormat => { return .None },
     }
     let parsed: Option<std.json.Doc> = try {
         .Some(std.json.Doc.parse_bytes(raw)?)

@@ -8,6 +8,7 @@ import {
   type TextureAssetDef,
 } from './assets';
 import { BloodWebAudio, type AudioVolumeChannel } from './audio';
+import { computeClearRank } from './rank';
 import {
   DEFAULT_CONTROL_BINDINGS,
   FIXED_FALLBACK_KEYS,
@@ -359,14 +360,6 @@ const VALID_LIGHTING_PRESETS = new Set<string>([
 
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function computeClearRank(allCoins: boolean, noDamage: boolean, underPar: boolean, wonderCoins: number, wonderTotal: number, hasSeed: boolean): 'S' | 'A' | 'B' | 'C' {
-  const stars = (allCoins ? 1 : 0) + (noDamage ? 1 : 0) + (underPar ? 1 : 0);
-  if (stars === 3 && (wonderTotal === 0 || wonderCoins >= wonderTotal) && hasSeed) return 'S';
-  if (stars >= 2) return 'A';
-  if (stars >= 1) return 'B';
-  return 'C';
 }
 
 const LIGHTING_PRESET_INDEX: Record<string, number> = {
