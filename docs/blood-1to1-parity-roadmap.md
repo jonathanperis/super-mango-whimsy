@@ -24,12 +24,20 @@ This document tracks the 6-milestone execution plan to bring the Blood + Fletch 
 
 | Milestone | PR | Target Parity | Scope | Status |
 | --- | --- | --- | --- | --- |
-| 1 | PR #30 | ~55% → ~68% | 1:1 Web + Desktop Audio (`audioManager.ts`), `SMW_TURF_CLAY_WGSL` + upgraded `SMW_CLAY_STRATA_WGSL` / `SMW_BACKDROP_CLAY_WGSL`, waterline wetness, `7-1` fish scale `0.48`, `3-1` shared `7.2m` chain piers | `in_progress` |
-| 2 | PR #31 | ~68% → ~78% | 1:1 Particles & VFX (`particles.ts`, 22 emitters + 7-biome weather), interactive water wake (`waterShader.ts` + `interactionField.ts`), kinetic entity animations (bouncepad recoil, bridge impulse/shatter, checkpoint unfurl, Goal sunburst, enemy/hazard telegraphs, key trail) | `pending` |
-| 3 | PR #32 | ~78% → ~88% | Handcrafted World 1 (`worldBuilder.ts`: act color progression, spillway/mill/belfry/gantry/shrine/viaduct setpieces, animated waterwheels & clouds, full grass shell & flora density) + Worlds 2–4 (`canopyGlade.ts`, `magmaBasalt.ts`, `cloudspireSkyway.ts`) | `pending` |
-| 4 | PR #33 | ~88% → ~95% | Handcrafted Worlds 5–7 (`obsidianKeep.ts`, `frostbiteGlacier.ts`, `starlightWhimsy.ts`) + PostFX, lighting & all 5 mood presets (`postProcess.ts`, `volumetrics.ts`, `dioramaScene.ts`) | `pending` |
+| 1 | PR #30 | ~55% → ~68% | 1:1 Web + Desktop Audio (`audioManager.ts`), `SMW_TURF_CLAY_WGSL` + upgraded `SMW_CLAY_STRATA_WGSL` / `SMW_BACKDROP_CLAY_WGSL`, waterline wetness, `7-1` fish scale `0.48`, `3-1` shared `7.2m` chain piers | `done` (`e6c24ed`, M1 **PASS**: `60.08 fps` WGPU / `60.04 fps` WGL2, `2.76 MB` W1, `3.35 ms` Metal, `9/9` shaders, `0.27%` `5_1.png` dark px, `0.0000` MAE) |
+| 2 | PR #31 | ~68% → ~78% | 1:1 Particles & VFX (`particles.ts`, 22 emitters + 7-biome weather), interactive water wake (`waterShader.ts` + `interactionField.ts`), kinetic entity animations (bouncepad recoil, bridge impulse/shatter, checkpoint unfurl, Goal sunburst, enemy/hazard telegraphs, key trail) | `in_progress` |
+| 3 | PR #32 | ~78% → ~88% | Handcrafted World 1 (`worldBuilder.ts`: act color progression, spillway/mill/belfry/gantry/shrine/viaduct setpieces, animated waterwheels & clouds, dense 3D grass blades, ruined mossy arches/mushrooms/bushes, remove anomalous lower-cliff green rock) + Worlds 2–4 (`canopyGlade.ts` organic trunks/vines/soil cutaway, `magmaBasalt.ts` dusk gradient/smoke plumes/glowing lava domes/warm basalt, `cloudspireSkyway.ts` emerald-on-limestone `CloudMarble`) | `pending` |
+| 4 | PR #33 | ~88% → ~95% | Handcrafted Worlds 5–7 (`obsidianKeep.ts`, `frostbiteGlacier.ts`, `starlightWhimsy.ts` cotton-candy swirl trees/crystals/curved star-lanterns/ringed islands/gold rim stars) + PostFX, lighting & all 5 mood presets (`postProcess.ts` exposure/ACES contrast/cerulean sky/grounded shadows, `volumetrics.ts` translucent cyan waterfalls + deeper shoreline wetness, `dioramaScene.ts`, Goal volumetric starburst rays) | `pending` |
 | 5 | PR #34 | ~95% → ~98% | All 35 campaign stages parity audit (`1-1..7-5`), Studio `/blood/editor/` 1:1 parity, HUD/control/gamepad/touch/responsive edge parity | `pending` |
 | 6 | PR #35 | ~98% → 100% (flip gate) | Fletch upgrades (additive blend mode, GPU/instanced skinning, Round 12 Metal color/stippling/encoder fixes), paired `/` vs `/blood/` A/B dossier in `docs/blood-ab-benchmark.md` — **STOP before flipping `/`** | `pending` |
+
+## PR #30 Mac Mini M1 Side-by-Side Visual Deltas (Tracked into Milestones 3–4)
+
+1. **[P0 — Global]** Over-exposed tone curve, pale sky zenith (`RGB 211/211/210` vs Three.js cerulean `157/173/185`), bright terrain/cliffs (`+45–70%`), and weak grounded contact/cast shadows (makes `5-1` read pale lilac-grey instead of moody Obsidian Keep).
+2. **[P0 — Worlds 2, 3, 7]** Backdrop & hero-prop silhouette parity: W2 organic trunks/hanging vines/layered leaf overhangs/soil cliff cutaway; W3 violet-to-amber dusk gradient/volumetric smoke plumes/lava domes/burgundy-lit basalt; W7 starry aurora sky/swirl trees/curved star-lanterns/ringed floating islands/gold 3D rim stars.
+3. **[P1 — World 1]** Dense wind-swaying 3D grass blades, red spotted mushrooms, bushes, ruined mossy stone archways, textured checkpoint/goal arches, and remove anomalous lone green-topped rock centered on the lower dirt cliff face.
+4. **[P1 — Fluid & Atmosphere]** Translucent cyan waterfall sheets with misty spray foam + wider/deeper `compute_clay_water_mask` shoreline wetness contrast once exposure drops.
+5. **[P2 — Goal & World 4]** Volumetric starburst rays behind the Goal Star and fresher emerald-on-limestone `CloudMarble` contrast in `4-1`.
 
 ## Pending Fletch Thread Dependencies (`thread:import:48598984abf2bad50ee61064b232870a`)
 
