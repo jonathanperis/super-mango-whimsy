@@ -47,6 +47,9 @@ pub const FLAG_CLIPBOARD_DIRTY: u32 = 128u32
 pub const FLAG_DOWNLOAD_DIRTY: u32 = 256u32
 pub const FLAG_ENDLESS_MODE: u32 = 512u32
 pub const FLAG_IN_WATER: u32 = 1024u32
+pub const FLAG_SFX_BRIDGE_CREAK: u32 = 2048u32
+pub const FLAG_SFX_FLOAT_CRUMBLE: u32 = 4096u32
+pub const FLAG_STOMP_COMBO_SHIFT: u32 = 16u32
 
 pub struct CampaignStageEntry {
     pub id: str
@@ -125,6 +128,7 @@ pub struct MangoWebSession {
     pub prev_lives: u32
     pub step_cadence_t: f32
     pub climb_cadence_t: f32
+    pub sfx_aux_flags: u32
     pub qa_cam_active: bool
     pub qa_cam_x: f32
     pub qa_player_x_px: f32
@@ -434,7 +438,9 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     }
     if rep.water_skimmed { m = m | SFX_WATER_SKIM }
     else if rep.in_water != sess.prev_in_water { m = m | SFX_WATER_SPLASH }
-    if rep.bridge_creaked || rep.crumble_triggered { m = m | SFX_BRIDGE_CRUMBLE }
+    if rep.bridge_creaked { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_BRIDGE_CREAK }
+    if rep.float_crumbled { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_FLOAT_CRUMBLE }
+    if rep.crumble_triggered { m = m | SFX_BRIDGE_CRUMBLE }
     if rep.bounced {
         if rep.bounce_tier >= 3u8 { m = m | SFX_BOUNCE_HIGH }
         else if rep.bounce_tier == 1u8 { m = m | SFX_BOUNCE_SMALL }
@@ -556,6 +562,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             prev_lives: 3u32,
             step_cadence_t: 0.0f32,
             climb_cadence_t: 0.0f32,
+            sfx_aux_flags: 0u32,
             qa_cam_active: false,
             qa_cam_x: 4.35f32,
             qa_player_x_px: 64.0f32,
@@ -1157,6 +1164,7 @@ pub fn mango_web_step_and_render(
     let dt = clamp_finite(dt_in, 0.0f32, 0.05f32, 1.0f32 / 60.0f32)
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     let sfx_mask = 0u32
+    sess.sfx_aux_flags = 0u32
     sess.frame_seq = sess.frame_seq + 1u32
     sess.t_sec = sess.t_sec + dt
     if sess.toast_timer > 0.0f32 {
@@ -1744,6 +1752,8 @@ pub fn mango_web_step_and_render(
             if sess.pending_download_bytes.len() > 0u64 { flags = flags | FLAG_DOWNLOAD_DIRTY }
             if sess.hud.endless_mode { flags = flags | FLAG_ENDLESS_MODE }
             if sess.fw.in_water_prev { flags = flags | FLAG_IN_WATER }
+            flags = flags | sess.sfx_aux_flags
+            flags = flags | (std.num.min(15u32, sess.fw.stomp_combo) << FLAG_STOMP_COMBO_SHIFT)
             out_status[0u64] = biome_to_u32(sess.st.doc.biome)
             out_status[1u64] = sfx_mask
             out_status[2u64] = flags

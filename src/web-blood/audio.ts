@@ -84,6 +84,8 @@ export type AudioVolumeChannel = 'master' | 'music' | 'sfx' | 'ambience';
 export interface SfxMaskContext {
   pan?: number;
   stompCombo?: number;
+  bridgeCreak?: boolean;
+  floatCrumble?: boolean;
   wonderCoins?: number;
   totalWonderCoins?: number;
 }
@@ -670,7 +672,7 @@ export class BloodWebAudio {
   }
 
   playSfxMask(mask: number, sfxCtx: SfxMaskContext = {}): void {
-    if (!mask || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
+    if ((!mask && !sfxCtx.bridgeCreak && !sfxCtx.floatCrumble) || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
     const pan = clamp(Number.isFinite(sfxCtx.pan) ? sfxCtx.pan! : 0, -0.85, 0.85);
 
     if ((mask & SFX_UI_CLICK) !== 0) this.playUiClick();
@@ -713,6 +715,12 @@ export class BloodWebAudio {
       this.playBuffer('water_splash', { gain: 0.62, rate: jitterRate(0.05), pan });
     }
 
+    if (sfxCtx.bridgeCreak && this.allowTrigger('bridge_creak', 90)) {
+      this.playBuffer('bridge_creak', { gain: 0.56, rate: jitterRate(0.06), pan });
+    }
+    if (sfxCtx.floatCrumble && this.allowTrigger('float_crumble', 90)) {
+      this.playBuffer('float_crumble', { gain: 0.60, rate: jitterRate(0.05), pan });
+    }
     if ((mask & SFX_BRIDGE_CRUMBLE) !== 0 && this.allowTrigger('bridge_crumble', 80)) {
       this.playBuffer('bridge_crumble', { gain: 0.64, rate: jitterRate(0.06), pan });
     }
