@@ -805,7 +805,7 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     }
     assert saw_wood && creak_count == 1u32 && collapse_count == 1u32
 
-    // 4. Non-bridge crumbling float platform emits float_crumbled ONCE on first step, never double-triggers crumble_triggered
+    // 4. Non-bridge crumbling float platform emits bridge_creaked on first step and float_crumbled ONCE on collapse
     let w3b = MangoFletchWorld.new_empty(4u32)
     let cid_fc = w3b.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32), math.Vec3.new(0.8f32, 0.16f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
     w3b.moving_plats.push(FwMovingPlat {
@@ -819,14 +819,24 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     })
     w3b.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.16f32, 0.08f32))
     w3b.char_state.grounded = true
+    let fc_creak_count: u32 = 0u32
     let fc_count: u32 = 0u32
     let fc_collapse_count: u32 = 0u32
-    for _ in 0..35u32 {
+    let fc_creak_step: u32 = 999u32
+    let fc_crumble_step: u32 = 0u32
+    for si in 0..35u32 {
         let rf = w3b.step(MangoFletchInput {}, dt)
-        if rf.float_crumbled { fc_count = fc_count + 1u32 }
+        if rf.bridge_creaked {
+            fc_creak_count = fc_creak_count + 1u32
+            fc_creak_step = si
+        }
+        if rf.float_crumbled {
+            fc_count = fc_count + 1u32
+            fc_crumble_step = si
+        }
         if rf.crumble_triggered { fc_collapse_count = fc_collapse_count + 1u32 }
     }
-    assert fc_count == 1u32 && fc_collapse_count == 0u32
+    assert fc_creak_count == 1u32 && fc_count == 1u32 && fc_collapse_count == 0u32 && fc_creak_step < fc_crumble_step
 
     // 5. Secret stash sensor emits secret_stash_found once
     let w4 = MangoFletchWorld.new_empty(4u32)

@@ -1747,14 +1747,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
             if on_top && !mp.triggered {
                 mp.triggered = true
-                if mp.is_bridge { bridge_creaked = true } else { float_crumbled = true }
+                bridge_creaked = true
             }
             if mp.triggered {
                 mp.timer = mp.timer + dt
                 if mp.timer >= 0.45f32 {
                     mp.active = false
                     mp.fall_vel_y = -1.2f32
-                    if mp.is_bridge { crumble_triggered = true }
+                    if mp.is_bridge { crumble_triggered = true } else { float_crumbled = true }
                     let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
                 }
             }
