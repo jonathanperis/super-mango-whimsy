@@ -2041,7 +2041,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
         wish_vx = w.move_vx
     }
-    let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 { inp.climb_y * 3.2f32 } else { 0.0f32 }
+    let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 { inp.climb_y * 3.2f32 } else { 0.0f32 }
     if w.ground_pound_state == 1u8 {
         w.ground_pound_timer = w.ground_pound_timer - dt
         w.char_state.vel = math.Vec3.ZERO
@@ -2169,12 +2169,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if jumped_any {
         w.jump_cut_applied = false
         w.bounced_this_air = false
-        if w.on_climbable || touching_climb {
+        if w.on_climbable {
             w.climb_detach_timer = 0.16f32
             w.on_climbable = false
         }
     }
-    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any
+    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
     if w.on_climbable {
         w.is_fast_falling = false
         w.air_down_tap_timer = 0.0f32
