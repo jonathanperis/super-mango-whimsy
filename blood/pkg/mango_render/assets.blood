@@ -8,6 +8,7 @@ pub struct GpuModelPart {
     pub material_ext: fletch_3d.Material3DExt
     pub texture: fletch_core.TextureId
     pub transform: math.Mat4
+    pub is_petal: bool = false
 }
 
 pub struct GpuModel {
@@ -249,7 +250,19 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         // Match Three.js CLAY_PRESET_GOLD so coins gleam bright sunlit gold instead of muddy khaki under SDR skybox IBL
         let is_gold_metal = p.material.albedo.r.to_i32() > p.material.albedo.b.to_i32() + 25i32 || key == "coin" || key == "wonder_coin" || key == "star" || key == "last_star" || key == "wonder_seed"
         let is_glossy_prop = key == "mushroom_red" || key == "mushroom_tan" || key == "wonder_flower" || key == "wonder_bud" || key == "star" || key == "last_star"
-        let adj_mat = if p.material.metallic > 0.65f32 && p.texture.is_none() {
+        let is_bud_petal = key == "wonder_bud" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 30i32
+        let is_seed_crystal = key == "wonder_seed" && p.material.albedo.b.to_i32() >= p.material.albedo.r.to_i32()
+        let adj_mat = if is_seed_crystal {
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.95f32, 0.06f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(216u8, 252u8, 255u8),
+                metallic: 0.14f32,
+                roughness: 0.10f32,
+                specular: 0.96f32,
+                emissive: fletch_core.Rgba.rgb(74u8, 240u8, 232u8),
+                emissive_strength: 0.55f32,
+            }
+        } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.75f32, 0.10f32)
                 fletch_3d.Material3D {
@@ -284,6 +297,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             material_ext: upgraded_ext,
             texture: p.texture,
             transform: p.transform,
+            is_petal: is_bud_petal,
         })
     }
     let owned: Vec<fletch_core.TextureId> = []
@@ -789,6 +803,34 @@ pub fn draw_gpu_model(m: view GpuModel, world: math.Mat4, tint: fletch_core.Rgba
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(p.material_ext)
         fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
+    }
+}
+
+pub fn draw_wonder_bud_model(
+    m: view GpuModel,
+    world: math.Mat4,
+    petal_albedo: fletch_core.Rgba,
+    petal_emissive: fletch_core.Rgba,
+    petal_em_str: f32,
+) needs { fletch_3d.Draw3D } {
+    for i in 0..m.parts.len() {
+        let p: view GpuModelPart = m.parts[i]
+        let mat = if p.is_petal {
+            fletch_3d.Material3D {
+                albedo: petal_albedo,
+                metallic: 0.04f32,
+                roughness: 0.42f32,
+                specular: 0.34f32,
+                emissive: petal_emissive,
+                emissive_strength: petal_em_str,
+            }
+        } else {
+            p.material
+        }
+        fletch_3d.set_material_3d(mat)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(p.material_ext)
+        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, fletch_core.WHITE)
     }
 }
 

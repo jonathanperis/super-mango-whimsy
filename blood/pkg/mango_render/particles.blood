@@ -188,8 +188,9 @@ pub struct ParticleSystem3D {
     drop_gpu: fletch_core.GpuMeshId
     chip_gpu: fletch_core.GpuMeshId
     ring_gpu: fletch_core.GpuMeshId
-    puff_tex: fletch_core.TextureId
-    glint_tex: fletch_core.TextureId
+    pub puff_tex: fletch_core.TextureId
+    pub glint_tex: fletch_core.TextureId
+    last_wonder_mix: f32
     dust_pool: Vec<DustParticle>
     glint_pool: Vec<GlintParticle>
     sparkle_pool: Vec<SparkleParticle>
@@ -506,7 +507,7 @@ priv fn build_unit_ring_mesh(segs: u32, r_inner: f32, r_outer: f32) -> fletch_3d
 
 priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
     let out: Vec<AmbientMote> = Vec.with_capacity(AMBIENT_WEATHER_COUNT)
-    let meadow_cols: [u32; 4] = [0xFFF3B0u32, 0xFFF7D6u32, 0xFFD6EBu32, 0xB8EAFFu32]
+    let meadow_cols: [u32; 4] = [0xFFE894u32, 0xFFF2BEu32, 0xFFD984u32, 0xFFEEC2u32]
     let canopy_cols: [u32; 4] = [0xA8F274u32, 0xFFE97Du32, 0x7CE89Cu32, 0xE6FFACu32]
     let magma_cols: [u32; 4] = [0xFF8C24u32, 0xFFD052u32, 0xFF5A1Fu32, 0xFFA84Au32]
     let sky_cols: [u32; 4] = [0xFFFFFFu32, 0xDCEEFFu32, 0xFFF8DCu32, 0xE8F6FFu32]
@@ -522,7 +523,7 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
         let h2 = hash01(iu * 73u32 + 29u32)
         let h3 = hash01(iu * 101u32 + 43u32)
         let seed_x = (h0 - 0.5f32) * (AMBIENT_WRAP_HALF * 2.0f32)
-        let seed_y = 0.65f32 + h1 * 4.2f32
+        let seed_y = if biome == .SunpetalMeadow { 0.55f32 + h1 * 2.30f32 } else { 0.65f32 + h1 * 4.2f32 }
         let seed_z = -2.4f32 + h2 * 3.1f32
         let kind: u8 = match biome {
             .SunpetalMeadow => if i % 6u64 == 0u64 { 2u8 } else if i % 2u64 == 0u64 { 1u8 } else { 0u8 },
@@ -575,6 +576,7 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
             .CloudspireSkyway => 0.48f32 + h2 * 0.26f32,
             .ObsidianKeep => 0.48f32 + h2 * 0.28f32,
             .StarlightWhimsy => 0.66f32 + h2 * 0.28f32,
+            .SunpetalMeadow => if kind == 2u8 { 0.72f32 } else { 0.36f32 + h2 * 0.16f32 },
             _ => if kind == 2u8 { 0.88f32 } else { 0.56f32 + h2 * 0.28f32 },
         }
         out.push(AmbientMote {
@@ -615,6 +617,7 @@ pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D ne
         ring_gpu,
         puff_tex,
         glint_tex,
+        last_wonder_mix: 0.0f32,
         dust_pool: Vec.filled(DUST_POOL_SIZE, DustParticle {}),
         glint_pool: Vec.filled(GLINT_POOL_SIZE, GlintParticle {}),
         sparkle_pool: Vec.filled(SPARKLE_POOL_SIZE, SparkleParticle {}),
@@ -1470,6 +1473,7 @@ pub fn ParticleSystem3D.step_and_collect(
     let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
     ps.sim_time = (ps.sim_time + dt) % 3600.0f32
     let wm = std.f32.clamp(wonder_mix, 0.0f32, 1.0f32)
+    ps.last_wonder_mix = wm
     ps.drift_time = ps.drift_time + dt * (1.0f32 - 0.35f32 * wm)
     ps.bfly_drift_time = ps.bfly_drift_time + dt * (1.0f32 - 0.15f32 * wm)
     let (right, up) = billboard_basis(cam_pos, cam_target)
@@ -1798,7 +1802,7 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D
             .FrostbiteGlacier => 0.55f32,
             _ => 0.45f32,
         }
-        let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway { ps.puff_tex } else { ps.glint_tex }
+        let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway || ((ps.biome == .SunpetalMeadow || ps.biome == .CanopyGlade) && ps.last_wonder_mix < 0.35f32) { ps.puff_tex } else { ps.glint_tex }
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
             emissive: fletch_core.Rgba.rgb(255u8, 248u8, 224u8), emissive_strength: amb_em,

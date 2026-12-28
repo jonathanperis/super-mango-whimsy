@@ -999,15 +999,15 @@ priv fn append_meadow_cliff_pebbles(mut foreground_groups: Vec<PropInstanceGroup
     let px1 = std.f32.min(x1 - 0.30f32, world_w3d + 2.5f32)
     if px1 - px0 < 0.45f32 { return }
     let front_base_z = FLOOR_Z_CENTER + (GRASS_CAP_HALF_Z - 0.045f32) * FLOOR_SCALE_Z
-    let stone_a = fletch_core.Rgba.rgb(255u8, 224u8, 186u8)
-    let stone_b = fletch_core.Rgba.rgb(242u8, 212u8, 180u8)
-    let stone_c = fletch_core.Rgba.rgb(255u8, 232u8, 196u8)
+    let stone_a = fletch_core.Rgba.rgb(152u8, 114u8, 84u8)
+    let stone_b = fletch_core.Rgba.rgb(132u8, 96u8, 70u8)
+    let stone_c = fletch_core.Rgba.rgb(168u8, 128u8, 94u8)
     let sx = px0
     let si: i32 = 0i32
     while sx <= px1 {
         let bx = sx + (hash_unit(span_seed, si, 11i32) - 0.5f32) * 0.14f32
         let by = -0.64f32 - hash_unit(span_seed, si, 13i32) * 0.52f32
-        let bz = front_base_z + eval_cliff_belly_offset(bx, by, floor_top_y, span_seed, .Floor) + 0.015f32
+        let bz = front_base_z + eval_cliff_belly_offset(bx, by, floor_top_y, span_seed, .Floor) - 0.015f32
         let bsx = 1.35f32 + hash_unit(span_seed, si, 19i32) * 0.70f32
         let bsy = 0.86f32 + hash_unit(span_seed, si, 23i32) * 0.39f32
         let bsz = 0.82f32 + hash_unit(span_seed, si, 29i32) * 0.26f32
@@ -1022,7 +1022,7 @@ priv fn append_meadow_cliff_pebbles(mut foreground_groups: Vec<PropInstanceGroup
     let mi: i32 = 0i32
     while mx <= px1 {
         let py = -0.32f32 + hash_unit(span_seed, mi, 47i32) * 0.66f32
-        let pz = front_base_z + eval_cliff_belly_offset(mx, py, floor_top_y, span_seed, .Floor) - 0.012f32
+        let pz = front_base_z + eval_cliff_belly_offset(mx, py, floor_top_y, span_seed, .Floor) - 0.036f32
         let psx = 1.02f32 + hash_unit(span_seed, mi, 53i32) * 0.50f32
         let psy = 0.66f32 + hash_unit(span_seed, mi, 59i32) * 0.34f32
         let psz = 0.60f32 + hash_unit(span_seed, mi, 61i32) * 0.22f32
@@ -1151,8 +1151,8 @@ pub fn build_stage_terrain_gpu_ex(
             }
             // Grounded cobbles & embedded cutaway cliff pebbles (Meadow only so Canopy roots stay clear)
             if is_meadow {
-                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 0.5f32, 1.18f32, 0.76f32, 0.80f32), fletch_core.Rgba.rgb(255u8, 224u8, 186u8))
-                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.88f32, 2.1f32, 1.14f32, 0.72f32, 0.80f32), fletch_core.Rgba.rgb(242u8, 212u8, 180u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 0.5f32, 1.18f32, 0.76f32, 0.80f32), fletch_core.Rgba.rgb(152u8, 114u8, 84u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 2.1f32, 1.14f32, 0.72f32, 0.80f32), fletch_core.Rgba.rgb(132u8, 96u8, 70u8))
                 append_meadow_cliff_pebbles(mut foreground_groups, x0, x1, floor_top_y, world_w3d, span_seed)
             }
             span_seed = span_seed + 17i32
@@ -1247,7 +1247,7 @@ pub fn build_stage_terrain_gpu_ex(
             let n_cob = std.num.clamp(p.tile_width.to_i32(), 1i32, 4i32)
             for ci in 0..n_cob {
                 let fx = x0 + 0.35f32 + (w3 - 0.70f32) * (if n_cob > 1i32 { ci.to_f32() / (n_cob - 1i32).to_f32() } else { 0.5f32 })
-                add_prop(mut foreground_groups, "pebble", compose_trs(fx, floor_top_y + 0.03f32, zc + 0.90f32, ci.to_f32() * 1.4f32, 1.56f32, 0.98f32, 1.06f32), fletch_core.Rgba.rgb(255u8, 224u8, 186u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(fx, floor_top_y + 0.02f32, zc + 0.86f32, ci.to_f32() * 1.4f32, 1.56f32, 0.98f32, 1.06f32), fletch_core.Rgba.rgb(152u8, 114u8, 84u8))
             }
             if w3 >= 2.5f32 {
                 add_prop(mut foliage_groups, "mushroom_red", compose_trs(x1 - 0.55f32, top_y, zc - 0.18f32, 0.35f32, 0.72f32, 0.72f32, 0.72f32), fletch_core.WHITE)
