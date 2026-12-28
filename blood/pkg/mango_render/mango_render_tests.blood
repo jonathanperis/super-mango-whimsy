@@ -759,7 +759,7 @@ test "PR38 beta.14 Metal parity config and GPU skeletal skinning" {
         }
         asset.update_pose(0.25f32)
         draw_skinned_asset(asset, math.Mat4.IDENTITY, fletch_core.WHITE, fletch_3d.Material3DExt.default())
-        draw_skinned_asset_at_phase(asset, math.Mat4.IDENTITY, fletch_core.WHITE, fletch_3d.Material3DExt.default(), 0.75f32)
+        draw_skinned_asset_at_phase(mut asset, math.Mat4.IDENTITY, fletch_core.WHITE, fletch_3d.Material3DExt.default(), 0.75f32)
         fletch_3d.end_mode_3d()
         let _ = fletch_3d.unload_mesh_gpu(gid)
     }
@@ -874,6 +874,23 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
         assert !sb.backdrop_clay.is_none()
         assert sb.loaded_count == 10u32
         sb.unload()
+    }
+}
+
+test "PR48 step_morph_weights_7 snaps near goal to prevent continuous GPU uploads" {
+    let goal: [f32; 7] = [1.0f32, 0.5f32, 0.36f32, 0.0f32, 0.25f32, 0.8f32, 0.16f32]
+    let near: [f32; 7] = [0.994f32, 0.506f32, 0.354f32, 0.007f32, 0.255f32, 0.793f32, 0.165f32]
+    let snapped = step_morph_weights_7(near, goal, 1.0f32 / 60.0f32)
+    for i in 0..7u64 {
+        assert snapped[i] == goal[i]
+    }
+
+    let cur: [f32; 7] = [0.0f32; 7]
+    for _ in 0..30u32 {
+        cur = step_morph_weights_7(cur, goal, 1.0f32 / 60.0f32)
+    }
+    for i in 0..7u64 {
+        assert cur[i] == goal[i]
     }
 }
 

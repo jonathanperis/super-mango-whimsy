@@ -218,15 +218,19 @@ export class BloodWebAudio {
 
       if (typeof ctx.createBuffer === 'function') {
         const sr = ctx.sampleRate || 48000;
-        const nb = ctx.createBuffer(1, sr, sr);
+        const nb = ctx.createBuffer(1, Math.max(1024, Math.round(sr * 0.25)), sr);
         const ch = nb.getChannelData(0);
         for (let i = 0; i < ch.length; i += 1) ch[i] = Math.random() * 2 - 1;
         this.noiseBuffer = nb;
       }
 
       this.unlocked = true;
-      void this.preloadSfx();
-      void this.setBiome(biomeIdx);
+      setTimeout(() => {
+        if (this.unlocked && this.activeBiome < 0 && this.loadingBiome < 0) void this.setBiome(biomeIdx);
+      }, 0);
+      setTimeout(() => {
+        if (this.unlocked) void this.preloadSfx();
+      }, 180);
     } catch {
       // Ignore autoplay errors until next gesture
     }
@@ -399,12 +403,26 @@ export class BloodWebAudio {
   private async preloadSfx(): Promise<void> {
     if (this.sfxLoading || !this.ctx) return;
     this.sfxLoading = true;
-    await Promise.all(
-      SFX_ASSET_FILES.map(async ([key, url]) => {
-        const buf = await this.fetchBuffer(url);
-        if (buf) this.sfxBuffers.set(key, buf);
-      }),
-    );
+    try {
+      const chunkSize = 3;
+      for (let i = 0; i < SFX_ASSET_FILES.length; i += chunkSize) {
+        if (!this.ctx || !this.unlocked) return;
+        const chunk = SFX_ASSET_FILES.slice(i, i + chunkSize);
+        await Promise.all(
+          chunk.map(async ([key, url]) => {
+            const buf = await this.fetchBuffer(url);
+            if (buf) this.sfxBuffers.set(key, buf);
+          }),
+        );
+        if (i + chunkSize < SFX_ASSET_FILES.length && this.unlocked) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 28);
+          });
+        }
+      }
+    } finally {
+      this.sfxLoading = false;
+    }
   }
 
   async setBiome(biomeIdx: number): Promise<void> {
@@ -596,6 +614,7 @@ export class BloodWebAudio {
         if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
           const ns = ctx.createBufferSource();
           ns.buffer = this.noiseBuffer;
+          ns.loop = true;
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
           bp.frequency.setValueAtTime(2100, now);
@@ -608,7 +627,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
-          ns.start(now, Math.random() * 0.4, 0.15);
+          ns.start(now, Math.random() * 0.2, 0.15);
         }
       } else if (kind === 'wall_jump') {
         const kick = ctx.createOscillator();
@@ -640,6 +659,7 @@ export class BloodWebAudio {
         if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
           const ns = ctx.createBufferSource();
           ns.buffer = this.noiseBuffer;
+          ns.loop = true;
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
           bp.frequency.setValueAtTime(2350, now);
@@ -651,7 +671,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
-          ns.start(now, Math.random() * 0.4, 0.18);
+          ns.start(now, Math.random() * 0.2, 0.18);
         }
       } else if (kind === 'wonder_bloom') {
         this.playToneBurst([523.25, 659.25, 783.99, 1046.5, 1318.51], 0.04, 0.3, 0.072, 'triangle', pan);

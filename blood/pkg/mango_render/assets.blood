@@ -839,7 +839,8 @@ pub fn step_morph_weights_7(cur: [f32; 7], goal: [f32; 7], dt: f32) -> [f32; 7] 
     let rate = std.f32.clamp(dt * 14.0f32, 0.0f32, 1.0f32)
     let out: [f32; 7] = [0.0f32; 7]
     for i in 0..7u64 {
-        out[i] = cur[i] + (goal[i] - cur[i]) * rate
+        let d = goal[i] - cur[i]
+        out[i] = if std.f32.abs(d) < 0.008f32 { goal[i] } else { cur[i] + d * rate }
     }
     out
 }
@@ -877,7 +878,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.001f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.018f32 {
                         morph_dirty = true
                         break
                     }
@@ -1043,7 +1044,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.001f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.018f32 {
                         morph_dirty = true
                         break
                     }
@@ -1173,9 +1174,9 @@ pub fn draw_skinned_asset(asset: view SkinnedAsset, world: math.Mat4, tint: flet
     draw_skinned_asset_with_mats(asset, world, tint, ext_override, asset.skin_mats)
 }
 
-/// Draws a GPU-skinned asset at an independent animation phase `anim_time` (zero CPU vertex re-uploads).
+/// Draws a GPU-skinned asset at an independent animation phase `anim_time` (zero CPU vertex re-uploads or Vec churn).
 pub fn draw_skinned_asset_at_phase(
-    asset: view SkinnedAsset,
+    mut asset: SkinnedAsset,
     world: math.Mat4,
     tint: fletch_core.Rgba,
     ext_override: fletch_3d.Material3DExt,
@@ -1195,13 +1196,10 @@ pub fn draw_skinned_asset_at_phase(
     }
     let ci = if asset.active_clip_idx < asset.clips.len() { asset.active_clip_idx } else { 0u64 }
     let clip_opt: Option<view fletch_3d.AnimationClip> = .Some(asset.clips[ci])
-    let pose = fletch_3d.SkeletonPose.for_skeleton(asset.skeleton)
-    let local_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
-    let world_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
-    let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
-    fletch_3d.sample_skeleton_pose_into(asset.skeleton, clip_opt, anim_time, true, mut pose)
-    fletch_3d.compute_skin_matrices_into(asset.skeleton, pose, mut local_mats, mut world_mats, mut skin_mats)
-    draw_skinned_asset_with_mats(asset, world, tint, ext_override, skin_mats)
+    fletch_3d.sample_skeleton_pose_into(asset.skeleton, clip_opt, anim_time, true, mut asset.pose)
+    fletch_3d.compute_skin_matrices_into(asset.skeleton, asset.pose, mut asset.local_mats, mut asset.world_mats, mut asset.skin_mats)
+    asset.last_skin_time = anim_time
+    draw_skinned_asset_with_mats(asset, world, tint, ext_override, asset.skin_mats)
 }
 
 priv fn make_single_part_model(key: str, mesh: fletch_3d.Mesh3D, albedo: fletch_core.Rgba, rough: f32) -> GpuModel needs { fletch_3d.Draw3D } {

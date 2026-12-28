@@ -912,26 +912,42 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
 
-    const uploadTexture = async (def: TextureAssetDef): Promise<boolean> => {
-      if (loadedTexKeys.has(def.key)) return true;
+    const fetchDecodedTexture = async (
+      def: TextureAssetDef,
+    ): Promise<{ def: TextureAssetDef; img: Awaited<ReturnType<typeof decodeWebpToRgba>> | null } | null> => {
+      if (loadedTexKeys.has(def.key)) return { def, img: null };
       try {
         const img = await decodeWebpToRgba(resolveUrl(basePath, def.url), Boolean(def.flipY));
-        const keyBytes = encoder.encode(def.key);
-        const ok = withTempBytes(e, keyBytes, (kp, kn) =>
-          withTempBytes(e, img.rgba, (bp, bn) =>
-            e.mango_web_load_texture_rgba(handle, kp, kn, img.width, img.height, def.srgb ? 1 : 0, bp, bn),
-          ),
-        );
-        if (!ok) {
-          errors.push(`load_texture_rgba failed: ${def.key}`);
-          return false;
-        }
-        loadedTexKeys.add(def.key);
-        return true;
+        return { def, img };
       } catch (err) {
         errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    };
+
+    const commitDecodedTexture = (
+      def: TextureAssetDef,
+      img: Awaited<ReturnType<typeof decodeWebpToRgba>> | null,
+    ): boolean => {
+      if (loadedTexKeys.has(def.key) || !img) return loadedTexKeys.has(def.key);
+      const keyBytes = encoder.encode(def.key);
+      const ok = withTempBytes(e, keyBytes, (kp, kn) =>
+        withTempBytes(e, img.rgba, (bp, bn) =>
+          e.mango_web_load_texture_rgba(handle, kp, kn, img.width, img.height, def.srgb ? 1 : 0, bp, bn),
+        ),
+      );
+      if (!ok) {
+        errors.push(`load_texture_rgba failed: ${def.key}`);
         return false;
       }
+      loadedTexKeys.add(def.key);
+      return true;
+    };
+
+    const uploadTexture = async (def: TextureAssetDef): Promise<boolean> => {
+      const entry = await fetchDecodedTexture(def);
+      if (!entry) return false;
+      return commitDecodedTexture(entry.def, entry.img);
     };
 
     const ensureExtraModels = (): Promise<boolean> => {
@@ -963,12 +979,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (performance.now() < (biomeRetryAt.get(bi) ?? 0)) return Promise.resolve();
       const defs = BIOME_TEXTURES[bi] ?? [];
       const p = Promise.all([
-        Promise.all(defs.map(uploadTexture)).then((rs) => rs.every(Boolean)),
+        Promise.all(defs.map(fetchDecodedTexture)),
         bi > 0
           ? ensureExtraModels()
           : Promise.all(WORLD1_MODELS.map(uploadModel)).then((rs) => rs.every(Boolean)),
       ])
-        .then(([texOk, modOk]) => {
+        .then(([decodedList, modOk]) => {
+          // Commit all decoded biome textures synchronously in one batch so Wasm flushes once instead of N times.
+          let texOk = true;
+          for (const entry of decodedList) {
+            if (!entry || !commitDecodedTexture(entry.def, entry.img)) {
+              texOk = false;
+            }
+          }
           if (texOk && modOk) {
             loadedBiomes.add(bi);
             biomeRetryAt.delete(bi);
@@ -1511,6 +1534,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const knownC3dKeys = new Set<string>();
     const knownC2dKeys = new Set<string>();
+    let lastMeshDescSig: number | null = null;
+    let lastTangV3Count = -1;
+    let lastTangMeshCount = -1;
+    let lastTangMeshFloats = -1;
     let firstFrameDone = false;
     let lastTime = performance.now();
     let frameTimes: number[] = [];
@@ -1519,8 +1546,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let pendingResize: { w: number; h: number } | null = null;
     let pendingFallbackReason: string | null = null;
 
-    const syncGpuMeshes = () => {
-      if (!renderer || !exportsObj) return;
+    const syncGpuMeshes = (): boolean => {
+      if (!renderer || !exportsObj) return false;
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const descCap = Math.floor(mdescBlk.bytes / 32);
         const vertCap = Math.floor(mvertsBlk.bytes / 36);
@@ -1555,16 +1582,28 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           if (grew) continue;
           errors.push('mango_web_export_gpu_meshes failed');
-          return;
+          return false;
         }
         const descs = readM15MeshDescs(e.memory, mdescBlk.p, descCount);
+        let sig = descCount | 0;
+        let hasDirty = false;
+        for (let i = 0; i < descs.length; i += 1) {
+          const d = descs[i];
+          if ((d.flags & 1) !== 0) hasDirty = true;
+          sig = (Math.imul(sig, 31) ^ (d.meshSlot | 0) ^ ((d.gen | 0) << 5) ^ ((d.vertCount | 0) << 11) ^ ((d.idxCount | 0) << 17)) | 0;
+        }
+        if (firstFrameDone && lastMeshDescSig !== null && sig === lastMeshDescSig && !hasDirty) {
+          return false;
+        }
         const vertsBytes = new Uint8Array(e.memory.buffer, mvertsBlk.p, vertCount * 36);
         const idxBytes = new Uint8Array(e.memory.buffer, midxBlk.p, idxCount * 4);
         renderer.syncMeshes(descs, vertsBytes, idxBytes);
+        lastMeshDescSig = sig;
         qa.meshSyncCount += 1;
-        return;
+        return true;
       }
       errors.push('mango_web_export_gpu_meshes failed');
+      return false;
     };
 
     const syncGpuSkins = () => {
@@ -1636,7 +1675,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, MAX_COMP_TEX_DESCS, ctbBlk.p, ctbBlk.bytes) >>> 0;
         if (cnt === 0xFFFFFFFF) {
-          const nextCap = ctbBlk.bytes * 2;
+          const nextCap = Math.max(ctbBlk.bytes + 8 * 1024 * 1024, Math.ceil(ctbBlk.bytes * 1.5));
           freeBlk(e, ctbBlk);
           ctbBlk = allocBlk(e, nextCap);
           continue;
@@ -1644,7 +1683,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         const descs = readM15CompressedTexDescs(e.memory, ctdBlk.p, cnt);
         let maxEnd = 0;
         for (const d of descs) maxEnd = Math.max(maxEnd, d.byteOffset + d.byteLen);
-        const bytes = new Uint8Array(e.memory.buffer, ctbBlk.p, maxEnd).slice();
+        const bytes = new Uint8Array(e.memory.buffer, ctbBlk.p, maxEnd);
         renderer.syncCompressedTextures(descs, bytes);
         qa.texSyncCount += 1;
         return;
@@ -1695,6 +1734,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
+        lastMeshDescSig = null;
+        lastTangV3Count = -1;
+        lastTangMeshCount = -1;
+        lastTangMeshFloats = -1;
         syncGpuMeshes();
         syncGpuSkins();
         syncCompTextures();
@@ -1755,6 +1798,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
+        lastMeshDescSig = null;
+        lastTangV3Count = -1;
+        lastTangMeshCount = -1;
+        lastTangMeshFloats = -1;
         syncGpuMeshes();
         syncGpuSkins();
         syncCompTextures();
@@ -1838,6 +1885,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           e.mango_web_invalidate_gpu_caches?.(handle);
           knownC3dKeys.clear();
           knownC2dKeys.clear();
+          lastMeshDescSig = null;
+          lastTangV3Count = -1;
+          lastTangMeshCount = -1;
+          lastTangMeshFloats = -1;
           syncGpuMeshes();
           syncGpuSkins();
           syncCompTextures();
@@ -2064,22 +2115,32 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           statusBlk.p, 16,
         );
         if (ok) {
-          const st = new Uint32Array(e.memory.buffer, statusBlk.p, 16);
-          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
-          const biome = st[0];
-          const sfxMask = st[1];
-          const flags = st[2];
-          const c3dOk = st[11] !== 0;
-          const c2dOk = st[12] !== 0;
-          const tangOk = st[13] !== 0;
-          const compTexDirty = st[14] !== 0;
+          // Copy status scalars out before any export call that can trigger `memory.grow()` and detach views.
+          const st0 = new Uint32Array(e.memory.buffer, statusBlk.p, 16);
+          const biome = st0[0];
+          const sfxMask = st0[1];
+          const flags = st0[2];
+          const stCoins = st0[3];
+          const stHearts = st0[4];
+          const stWonderCoins = st0[5];
+          const stWorld = st0[6];
+          const stPhase = st0[7];
+          const stModelsLoaded = st0[8];
+          const stTexturesLoaded = st0[9];
+          const c3dOk = st0[11] !== 0;
+          const c2dOk = st0[12] !== 0;
+          const tangOk = st0[13] !== 0;
+          const compTexDirty = st0[14] !== 0;
+          const stSkinnedLoaded = st0[15];
 
-          syncGpuMeshes();
+          const meshesChanged = syncGpuMeshes();
           syncGpuSkins();
           if (!firstFrameDone || compTexDirty) {
             syncCompTextures();
           }
 
+          // Read `ehdr` strictly after `syncGpuMeshes`/`syncGpuSkins`/`syncCompTextures` so `memory.grow()` cannot detach it.
+          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
           if ((ehdr[9] & 1) !== 0) {
             renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p));
           }
@@ -2125,10 +2186,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           if (tangOk) {
             const tc = new Uint32Array(e.memory.buffer, tcBlk.p, 4);
-            const v3t = tc[0] > 0 ? new Float32Array(e.memory.buffer, v3tBlk.p, tc[0]).slice() : null;
-            const md = readM15TangentMeshDescs(e.memory, tmdBlk.p, tc[1]);
-            const mt = tc[2] > 0 ? new Float32Array(e.memory.buffer, tmtBlk.p, tc[2]).slice() : null;
-            renderer.syncTangents3D(v3t, md, mt);
+            if (!firstFrameDone || meshesChanged || lastTangMeshCount < 0 || tc[0] > 0 || tc[0] !== lastTangV3Count || tc[1] !== lastTangMeshCount || tc[2] !== lastTangMeshFloats) {
+              const v3t = tc[0] > 0 ? new Float32Array(e.memory.buffer, v3tBlk.p, tc[0]) : null;
+              const md = readM15TangentMeshDescs(e.memory, tmdBlk.p, tc[1]);
+              const mt = tc[2] > 0 ? new Float32Array(e.memory.buffer, tmtBlk.p, tc[2]) : null;
+              renderer.syncTangents3D(v3t, md, mt);
+              lastTangV3Count = tc[0];
+              lastTangMeshCount = tc[1];
+              lastTangMeshFloats = tc[2];
+            }
           }
 
           renderer.renderPrepared(e, scratch);
@@ -2141,16 +2207,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.biome = biome;
           qa.inStudio = (flags & FLAG_IN_STUDIO) !== 0;
           qa.paused = (flags & FLAG_PAUSED) !== 0;
-          qa.coins = st[3];
-          qa.hearts = st[4];
-          qa.wonderCoins = st[5];
+          qa.coins = stCoins;
+          qa.hearts = stHearts;
+          qa.wonderCoins = stWonderCoins;
           qa.playerX = e.mango_web_get_player_x(handle);
           qa.playerY = typeof e.mango_web_get_player_y === 'function' ? e.mango_web_get_player_y(handle) : 0;
-          qa.modelsLoaded = st[8];
-          qa.texturesLoaded = st[9];
-          qa.skinnedLoaded = st[15];
+          qa.modelsLoaded = stModelsLoaded;
+          qa.texturesLoaded = stTexturesLoaded;
+          qa.skinnedLoaded = stSkinnedLoaded;
           qa.wasmMemoryBytes = e.memory.buffer.byteLength;
-          if (!activeCustomLevel && st[6] > 0 && st[7] > 0) qa.stageId = `w${st[6]}_p${st[7]}`;
+          if (!activeCustomLevel && stWorld > 0 && stPhase > 0) qa.stageId = `w${stWorld}_p${stPhase}`;
 
           const hSnap = readHudSnapshot();
           const inWater = (flags & FLAG_IN_WATER) !== 0;
