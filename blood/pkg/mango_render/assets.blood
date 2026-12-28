@@ -144,8 +144,8 @@ pub fn sculpt_coin_bezel_contrast(mut m: fletch_3d.Mesh3D) {
         if r > max_r { max_r = r }
         if az > max_z { max_z = az }
     }
-    let inner_col = fletch_core.Rgba.rgb(206u8, 134u8, 18u8)
-    let rim_col = fletch_core.Rgba.rgb(255u8, 236u8, 114u8)
+    let inner_col = fletch_core.Rgba.rgb(224u8, 160u8, 28u8)
+    let rim_col = fletch_core.Rgba.rgb(255u8, 246u8, 148u8)
     for vi in 0..vlen {
         let p = m.vertices[vi].pos
         let dx = p.x - cx
@@ -438,6 +438,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_signpost = key == "signpost"
         let is_flag_banner = key == "checkpoint_flag" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 60i32
         let is_flag_finial = key == "checkpoint_flag" && p.material.metallic > 0.5f32
+        let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket"
         let gid = if is_mountain {
             let mm = p.mesh.clone()
             sculpt_craggy_mountain_mesh(mut mm)
@@ -445,6 +446,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if is_waterfall_rock {
             let rm = p.mesh.clone()
             sculpt_chiseled_boulder_mesh(mut rm, p.texture.is_none())
+            rm.compute_tangents()
             fletch_3d.load_mesh_gpu(rm)
         } else if is_cloud_puff {
             let clm = p.mesh.clone()
@@ -475,6 +477,10 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             let cm = p.mesh.clone()
             sculpt_coin_bezel_contrast(mut cm)
             fletch_3d.load_mesh_gpu(cm)
+        } else if needs_tangents {
+            let tm = p.mesh.clone()
+            tm.compute_tangents()
+            fletch_3d.load_mesh_gpu(tm)
         } else {
             fletch_3d.load_mesh_gpu(p.mesh)
         }
@@ -523,7 +529,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 emissive_strength: 0.0f32,
             }
         } else if is_matte_foliage {
-            upgraded_ext = fletch_3d.Material3DExt.clay_sss(p.material.albedo, 0.24f32, 0.55f32)
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(p.material.albedo, 0.16f32, 0.36f32)
             fletch_3d.Material3D {
                 albedo: p.material.albedo,
                 metallic: 0.0f32,
@@ -608,12 +614,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 let is_coin = key == "coin" || key == "wonder_coin"
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 1.0f32 } else { 0.75f32 }, if is_coin { 0.04f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 194u8, 34u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.30f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.14f32 } else { 0.16f32 },
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 224u8, 68u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.34f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.12f32 } else { 0.16f32 },
                     specular: if is_coin { 1.0f32 } else { 0.95f32 },
-                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 146u8, 12u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
-                    emissive_strength: if is_coin { 0.32f32 } else { 0.24f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 190u8, 36u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.38f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)

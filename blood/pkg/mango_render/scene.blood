@@ -2581,10 +2581,10 @@ priv fn draw_stage_entities(
                 anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), math.Quat.IDENTITY, math.Vec3.new(x_l - 0.04f32, base_y + 0.06f32, PILLAR_Z_CENTER + 0.24f32)), fletch_core.WHITE))
                 anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), anchor_q_r, math.Vec3.new(x_r + 0.04f32, base_y + 0.06f32, PILLAR_Z_CENTER + 0.24f32)), fletch_core.WHITE))
                 if r.stage.biome == .SunpetalMeadow {
-                    let wx_wheel = x_l + 0.62f32
+                    let wx_wheel = x_l + 0.66f32
                     let wy_wheel = 0.44f32
                     let wrot = math.Quat.from_axis_angle(math.Vec3.Y, 0.12f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 0.85f32))
-                    wheel_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.28f32)), fletch_core.Rgba.rgb(218u8, 166u8, 114u8)))
+                    wheel_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.96f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.02f32)), fletch_core.Rgba.rgb(228u8, 174u8, 118u8)))
                 }
             }
         }
@@ -3812,7 +3812,7 @@ priv fn draw_translucent_fx_pass(
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.72f32, specular: 0.06f32,
-            emissive: fletch_core.Rgba.rgb(236u8, 250u8, 255u8), emissive_strength: 0.58f32,
+            emissive: fletch_core.Rgba.rgb(232u8, 248u8, 255u8), emissive_strength: 0.76f32,
         })
         reset_procedural_material_state()
         fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
@@ -4593,8 +4593,8 @@ priv fn render_frame_core(
             11.0f32,
             14.0f32,
             r.config.shadow_map_size,
-            0.0025f32,
-            0.68f32,
+            0.0014f32,
+            0.74f32,
             1.5f32,
         )
         let lo = cam_x - 10.5f32
@@ -4767,6 +4767,25 @@ priv fn render_frame_core(
         if !skip_secondary_sh {
             draw_prop_groups_culled_filtered(r.terrain.foreground_groups, bank, cam_x, 10.5f32, false)
             draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
+            if bank.find_model_idx("wonder_bud") is .Some(bid) {
+                let bud_insts: Vec<fletch_3d.Instance3D> = []
+                for bi_s in 0..r.stage.wonder_buds.len() {
+                    let b = r.stage.wonder_buds[bi_s]
+                    let cx_px = b.x_px + 11.0f32
+                    let bx = mango_core.wx(cx_px.to_f64()).to_f32()
+                    if bx >= lo && bx <= hi {
+                        let sy_b = mango_core.wy(b.y_px.to_f64()).to_f32()
+                        let bloomed = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, bx, sy_b)
+                        if bloomed && b.reward_kind != 1u8 { continue }
+                        let draw_y = if b.y_px >= 216.0f32 && b.y_px <= 258.0f32 { terrace_top_y_at_px(r.stage, cx_px) } else { sy_b }
+                        let bud_sc = if bloomed { 0.94f32 } else { 0.86f32 }
+                        bud_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(bud_sc), math.Quat.IDENTITY, math.Vec3.new(bx, draw_y, FLOOR_Z_CENTER - 0.16f32)), fletch_core.WHITE))
+                    }
+                }
+                if bud_insts.len() > 0u64 {
+                    draw_gpu_model_instanced(bank.models[bid], bud_insts)
+                }
+            }
         }
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32() + pose.pivot_lift_y
@@ -4864,7 +4883,7 @@ priv fn render_frame_core(
     }
 
     // 4b. Dynamic depth-aware exponential mist + aerial perspective (tracks camera pull-back distance on portrait mobile!)
-    if r.config.enable_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    if r.config.enable_mist && r.stage.biome != .SunpetalMeadow && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
             .SunpetalMeadow => 9.5f32,
             .CanopyGlade => 22.0f32,
