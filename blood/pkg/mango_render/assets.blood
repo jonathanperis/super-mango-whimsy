@@ -247,6 +247,8 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let p: view fletch_3d.ModelPart = model.parts[i]
         let is_last_star_inner = key == "last_star" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 80i32 && p.material.metallic < 0.05f32
         let is_butterfly_wing = key == "butterfly" && p.material.albedo.r > 128u8
+        let is_butterfly_body = key == "butterfly" && !is_butterfly_wing
+        let is_matte_foliage = key == "pine_tree" || key == "tree_round_canopy" || key == "meadow_bush"
         let is_float_rune = key == "float_platform" && p.material.albedo.b.to_i32() > p.material.albedo.r.to_i32() + 40i32
         let is_float_gold_trim = key == "float_platform" && p.material.metallic > 0.5f32
         let is_wonder_coin_violet = key == "wonder_coin" && p.material.albedo.b.to_i32() > p.material.albedo.r.to_i32() + 40i32
@@ -302,12 +304,31 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             }
         } else if is_butterfly_wing {
             fletch_3d.Material3D {
-                albedo: fletch_core.Rgba.rgb(255u8, 252u8, 250u8),
+                albedo: fletch_core.WHITE,
                 metallic: 0.0f32,
-                roughness: 0.42f32,
-                specular: 0.18f32,
-                emissive: fletch_core.Rgba.rgb(255u8, 250u8, 245u8),
-                emissive_strength: 0.22f32,
+                roughness: 0.55f32,
+                specular: 0.12f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_butterfly_body {
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(202u8, 168u8, 134u8),
+                metallic: 0.0f32,
+                roughness: 0.78f32,
+                specular: 0.10f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_matte_foliage {
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(p.material.albedo, 0.24f32, 0.55f32)
+            fletch_3d.Material3D {
+                albedo: p.material.albedo,
+                metallic: 0.0f32,
+                roughness: std.f32.max(0.86f32, p.material.roughness),
+                specular: 0.10f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
             }
         } else if is_float_rune {
             upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32)
@@ -342,14 +363,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.75f32, 0.10f32)
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.92f32 } else { 0.75f32 }, if is_coin { 0.05f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: fletch_core.Rgba.rgb(255u8, 204u8, 48u8),
-                    metallic: if is_coin { 0.46f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.12f32 } else { 0.16f32 },
-                    specular: 0.95f32,
-                    emissive: fletch_core.Rgba.rgb(255u8, 178u8, 28u8),
-                    emissive_strength: 0.24f32,
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 222u8, 74u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.74f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.10f32 } else { 0.16f32 },
+                    specular: if is_coin { 1.0f32 } else { 0.95f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 192u8, 46u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.28f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
@@ -450,6 +471,12 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
                     carapace_h.push(t_h)
                     let nc = lerp_carapace_rgba(sp_dark, sp_bright, t_h)
                     base_m.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, col.a)
+                } else if rf > gf * 1.45f32 && rf > bf * 1.45f32 && col.r > 80u8 {
+                    carapace_h.push(-1.0f32)
+                    let nr = std.num.min(col.r, 208u8)
+                    let ng = std.num.max(col.g, 84u8)
+                    let nb = std.num.max(col.b, 58u8)
+                    base_m.vertices[vi].color = fletch_core.Rgba.new(nr, ng, nb, col.a)
                 } else {
                     carapace_h.push(-1.0f32)
                 }
@@ -480,11 +507,12 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch_3d.Material3DExt.ggx() }
         let sp_mat = anim.parts[i].material
         if (key == "spider" || key == "jumping_spider") && sp_mat.roughness > 0.08f32 {
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(96u8, 178u8, 172u8), 0.26f32, 0.48f32)
             sp_mat = fletch_3d.Material3D {
                 albedo: sp_mat.albedo,
                 metallic: sp_mat.metallic,
-                roughness: 0.54f32,
-                specular: 0.28f32,
+                roughness: 0.58f32,
+                specular: 0.22f32,
                 emissive: sp_mat.emissive,
                 emissive_strength: sp_mat.emissive_strength,
             }

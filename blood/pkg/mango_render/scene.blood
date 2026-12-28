@@ -1702,6 +1702,28 @@ priv fn draw_prop_groups_culled_ex(groups: [PropInstanceGroup], bank: view Asset
     }
 }
 
+priv fn draw_prop_groups_culled_filtered(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32, include_fg_ferns: bool) needs { fletch_3d.Draw3D } {
+    let lo = cam_x - half_span
+    let hi = cam_x + half_span
+    for gi in 0..groups.len() {
+        let g: view PropInstanceGroup = groups[gi]
+        if !include_fg_ferns && g.model_key == "fg_fern_frond" { continue }
+        if bank.find_model_idx(g.model_key) is .Some(mid) {
+            let vis: Vec<fletch_3d.Instance3D> = []
+            for ii in 0..g.instances.len() {
+                let src = g.instances[ii]
+                let ix = src.model_w[0]
+                if ix >= lo && ix <= hi {
+                    vis.push(src)
+                }
+            }
+            if vis.len() > 0u64 {
+                draw_gpu_model_instanced(bank.models[mid], vis)
+            }
+        }
+    }
+}
+
 priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32) needs { fletch_3d.Draw3D } {
     draw_prop_groups_culled_ex(groups, bank, cam_x, half_span, 0.0f32, 0.0f32)
 }
@@ -2224,7 +2246,7 @@ priv fn draw_stage_entities(
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.80f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.66f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
@@ -2245,7 +2267,7 @@ priv fn draw_stage_entities(
                 let y = raw_y + bob
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.78f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
@@ -3339,30 +3361,30 @@ priv fn draw_stage_entities(
         if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
     }
 
-    // Multi-layered fluttering butterflies across 3 depth layers (Meadow valley)
+    // Multi-layered fluttering pastel butterflies across 3 depth layers (Meadow valley)
     if r.stage.biome == .SunpetalMeadow {
         if bank.find_model_idx("butterfly") is .Some(bfid) {
             let bf_insts: Vec<fletch_3d.Instance3D> = []
             let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
-            let layer_zs: [f32; 3] = [-0.38f32, -1.18f32, -2.25f32]
-            for bi in 0..12i32 {
-                let bf_t = time_sec * (0.85f32 + (bi % 3i32).to_f32() * 0.15f32) + bi.to_f32() * 1.9f32
-                let base_x = 2.6f32 + (bi.to_f32() / 12.0f32) * std.f32.max(12.0f32, world_w3d - 4.0f32)
-                let bx = base_x + std.f32.sin(bf_t) * 0.92f32
+            let layer_zs: [f32; 3] = [-0.38f32, -1.25f32, -2.55f32]
+            for bi in 0..18i32 {
+                let bf_t = time_sec * (0.80f32 + (bi % 3i32).to_f32() * 0.14f32) + bi.to_f32() * 1.9f32
+                let base_x = 1.8f32 + (bi.to_f32() / 18.0f32) * std.f32.max(12.0f32, world_w3d - 3.2f32)
+                let bx = base_x + std.f32.sin(bf_t) * 0.96f32
                 if bx >= lo && bx <= hi {
                     let layer = bi % 3i32
-                    let by = 1.95f32 + layer.to_f32() * 0.58f32 + std.f32.sin(bf_t * 2.0f32) * 0.30f32
+                    let by = 1.80f32 + layer.to_f32() * 0.56f32 + std.f32.sin(bf_t * 2.0f32) * 0.32f32
                     let bz = layer_zs[layer.to_u64()]
-                    let b_sc = 1.12f32 + (bi % 4i32).to_f32() * 0.10f32
-                    let flap = 0.42f32 + 0.58f32 * std.f32.abs(std.f32.sin(time_sec * 11.5f32 + bi.to_f32() * 2.1f32))
-                    let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.32f32 + std.f32.cos(bf_t) * 0.42f32)
-                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.36f32))
-                        .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(bf_t * 2.0f32) * 0.24f32))
-                    let tint = if bi % 5i32 == 0i32 { fletch_core.Rgba.rgb(255u8, 188u8, 218u8) }
-                               else if bi % 5i32 == 1i32 { fletch_core.Rgba.rgb(255u8, 242u8, 158u8) }
-                               else if bi % 5i32 == 2i32 { fletch_core.Rgba.rgb(172u8, 238u8, 255u8) }
-                               else if bi % 5i32 == 3i32 { fletch_core.Rgba.rgb(224u8, 198u8, 255u8) }
-                               else { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) }
+                    let b_sc = 1.25f32 + (bi % 4i32).to_f32() * 0.10f32
+                    let flap = 0.62f32 + 0.38f32 * std.f32.abs(std.f32.sin(time_sec * 9.5f32 + bi.to_f32() * 2.1f32))
+                    let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.20f32 + std.f32.cos(bf_t) * 0.32f32)
+                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 1.28f32))
+                        .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(bf_t * 2.0f32) * 0.22f32))
+                    let tint = if bi % 5i32 == 0i32 { fletch_core.Rgba.rgb(255u8, 146u8, 198u8) }
+                               else if bi % 5i32 == 1i32 { fletch_core.Rgba.rgb(255u8, 224u8, 92u8) }
+                               else if bi % 5i32 == 2i32 { fletch_core.Rgba.rgb(124u8, 218u8, 255u8) }
+                               else if bi % 5i32 == 3i32 { fletch_core.Rgba.rgb(202u8, 158u8, 255u8) }
+                               else { fletch_core.Rgba.rgb(255u8, 186u8, 136u8) }
                     bf_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(b_sc * flap, b_sc, b_sc), q, math.Vec3.new(bx, by, bz)), tint))
                 }
             }
@@ -3426,6 +3448,7 @@ priv fn draw_opaque_scene_contents(
     time_sec: f32,
     wonder_mix: f32,
     use_live: bool,
+    vp_aspect: f32,
     fw: view mango_core.MangoFletchWorld,
 ) needs { fletch_3d.Draw3D } {
     fletch_3d.begin_mode_3d(cam)
@@ -3605,8 +3628,8 @@ priv fn draw_opaque_scene_contents(
         fletch_3d.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
     }
 
-    // 4. Foreground small props (X-culled)
-    draw_prop_groups_culled(r.terrain.foreground_groups, bank, cam_x, 15.0f32)
+    // 4. Foreground small props (X-culled; skip bottom bokeh ferns on narrow portrait viewports where water shows below)
+    draw_prop_groups_culled_filtered(r.terrain.foreground_groups, bank, cam_x, 15.0f32, vp_aspect >= 0.80f32)
 
     // 5. Midground wind-swayed foliage (X-culled, pure opaque for Apple M1 TBDR Early-Z / HSR)
     let use_foliage_sh = !r.shaders.foliage_wind.is_none()
@@ -3669,6 +3692,22 @@ priv fn draw_opaque_scene_contents(
     fletch_3d.set_extra_lights_3d(fletch_3d.ExtraLights3D.empty())
     let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
     draw_backdrop_groups_culled_ex(r, r.terrain.backdrop_groups, bank, cam_x, 32.0f32, time_sec * 0.14f32, cloud_span, time_sec, wonder_mix)
+
+    // 6b. Foreground overhead parallax framing boughs (skipped on narrow portrait phones where HUD pills fill the top)
+    if vp_aspect >= 0.80f32 && !r.kit.fg_boughs_gpu.is_none() {
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE,
+            metallic: 0.0f32,
+            roughness: 0.76f32,
+            specular: 0.12f32,
+            emissive: fletch_core.BLACK,
+            emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(86u8, 168u8, 62u8), 0.24f32, 0.50f32))
+        let sway_x = std.f32.sin(time_sec * 1.35f32) * 0.045f32
+        fletch_3d.draw_mesh_gpu(r.kit.fg_boughs_gpu, math.Mat4.from_translation(math.Vec3.new(sway_x, 0.0f32, 0.0f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
+    }
 
     // 7. Custom SMW Sky Dome across all biomes & daytime frames (already compiled in ShaderBank — 0 extra programs)
     let use_sky_dome = !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none() && r.config.enable_hdr_postfx
@@ -3793,7 +3832,7 @@ priv fn draw_translucent_fx_pass(
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo_e && ep.x <= hi_e {
                     let lift = std.f32.max(0.0f32, ep.y - en.base_y)
-                    let sc = std.f32.clamp(0.86f32 - lift * 0.22f32, 0.36f32, 0.90f32)
+                    let sc = std.f32.clamp(0.96f32 - lift * 0.22f32, 0.42f32, 1.00f32)
                     e_sh.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc, 1.0f32, sc), math.Quat.IDENTITY, math.Vec3.new(ep.x, en.base_y - 0.28f32 + 0.032f32, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
@@ -3803,7 +3842,7 @@ priv fn draw_translucent_fx_pass(
                 let ex = mango_core.wx(sx_px.to_f64()).to_f32()
                 if ex >= lo_e && ex <= hi_e {
                     let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.032f32
-                    e_sh.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.82f32, 1.0f32, 0.82f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    e_sh.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.96f32, 1.0f32, 0.96f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
             for ji in 0..r.stage.jumping_spiders.len() {
@@ -3811,7 +3850,7 @@ priv fn draw_translucent_fx_pass(
                 let ex = mango_core.wx(sx_px.to_f64()).to_f32()
                 if ex >= lo_e && ex <= hi_e {
                     let ey = terrace_top_y_at_px(r.stage, sx_px) + 0.032f32
-                    e_sh.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.76f32, 1.0f32, 0.76f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    e_sh.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.90f32, 1.0f32, 0.90f32), math.Quat.IDENTITY, math.Vec3.new(ex, ey, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
         }
@@ -3825,16 +3864,42 @@ priv fn draw_translucent_fx_pass(
         }
     }
 
-    // Translucent airborne jump motion arc beads behind Mango
-    if use_live && r.trail_pts.len() >= 2u64 {
+    // Tapered additive peach comet ribbon trailing Mango's airborne arcs
+    if use_live && r.trail_pts.len() >= 2u64 && !r.kit.comet_seg_gpu.is_none() {
         let tn = r.trail_pts.len()
+        let denom = std.f32.max(1.0f32, (tn - 1u64).to_f32())
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 178u8, 146u8), emissive_strength: 0.95f32,
+        })
+        reset_procedural_material_state()
         for ti in 0..(tn - 1u64) {
-            let t_frac = (ti + 1u64).to_f32() / tn.to_f32()
-            let tp = r.trail_pts[ti]
-            let rad = 0.04f32 + t_frac * 0.10f32
-            let alpha = (t_frac * 155.0f32).to_u8()
-            fletch_3d.draw_sphere(math.Vec3.new(tp.x, tp.y, FLOOR_Z_CENTER + 0.04f32), rad, 6u32, 8u32, fletch_core.Rgba.new(255u8, 176u8, 148u8, alpha))
+            let p0 = r.trail_pts[ti]
+            let p1 = r.trail_pts[ti + 1u64]
+            let dx = p1.x - p0.x
+            let dy = p1.y - p0.y
+            let seg_len = std.f32.sqrt(dx * dx + dy * dy)
+            if seg_len < 0.005f32 { continue }
+            let t_frac = (ti + 1u64).to_f32() / denom
+            let ang = std.f32.atan2(dy, dx)
+            let seg_q = math.Quat.from_axis_angle(math.Vec3.Z, ang)
+            let outer_w = 0.03f32 + t_frac * 0.19f32
+            let inner_w = 0.015f32 + t_frac * 0.085f32
+            fletch_3d.draw_mesh_gpu(
+                r.kit.comet_seg_gpu,
+                math.Mat4.from_scale_rotation_translation(math.Vec3.new(seg_len * 1.15f32, outer_w, 1.0f32), seg_q, math.Vec3.new(p0.x, p0.y, FLOOR_Z_CENTER + 0.04f32)),
+                fletch_core.TextureId.NONE,
+                fletch_core.Rgba.new(255u8, 158u8, 128u8, (t_frac * 175.0f32).to_u8()),
+            )
+            fletch_3d.draw_mesh_gpu(
+                r.kit.comet_seg_gpu,
+                math.Mat4.from_scale_rotation_translation(math.Vec3.new(seg_len * 1.15f32, inner_w, 1.0f32), seg_q, math.Vec3.new(p0.x, p0.y, FLOOR_Z_CENTER + 0.05f32)),
+                fletch_core.TextureId.NONE,
+                fletch_core.Rgba.new(255u8, 236u8, 210u8, (t_frac * 215.0f32).to_u8()),
+            )
         }
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
     }
 
     if !r.kit.aurora_gpu.is_none() {
@@ -3978,7 +4043,7 @@ priv fn draw_translucent_fx_pass(
                 albedo: fletch_core.WHITE,
                 metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
                 emissive: fletch_core.Rgba.rgb(255u8, 228u8, 128u8),
-                emissive_strength: 1.05f32,
+                emissive_strength: 1.45f32,
             })
             reset_procedural_material_state()
             fletch_3d.draw_mesh_gpu(
@@ -4294,7 +4359,7 @@ priv fn render_frame_core(
         if !fw.char_state.grounded {
             let tx = mango_core.wx(mango_x_px).to_f32()
             let ty = mango_core.wy(mango_y_px + 16.0).to_f32()
-            if r.trail_pts.len() >= 12u64 {
+            if r.trail_pts.len() >= 16u64 {
                 let kept_t: Vec<math.Vec2> = []
                 for ti in 1..r.trail_pts.len() {
                     kept_t.push(r.trail_pts[ti])
@@ -4494,8 +4559,8 @@ priv fn render_frame_core(
             14.0f32,
             r.config.shadow_map_size,
             0.0025f32,
-            0.52f32,
-            0.0f32,
+            0.58f32,
+            1.5f32,
         )
         let lo = cam_x - 10.5f32
         let hi = cam_x + 10.5f32
@@ -4689,7 +4754,7 @@ priv fn render_frame_core(
         } else {
             fletch_2d.clear_background(clear_col)
         }
-        draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, fw)
+        draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
         fletch_3d.begin_mode_3d(cam)
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
@@ -4710,7 +4775,7 @@ priv fn render_frame_core(
     // 1. Opaque HDR scene pass (linear)
     fletch_2d.begin_texture_mode(r.rt_scene)
     fletch_2d.clear_background(clear_col)
-    draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, fw)
+    draw_opaque_scene_contents(r, bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
     fletch_2d.end_texture_mode()
 
     // 2. Snapshot opaque depth for water soft shoreline foam
@@ -4739,6 +4804,7 @@ priv fn render_frame_core(
     fletch_2d.end_texture_mode()
 
     // 4-8. Dynamic ping-pong between rt_post_a / rt_post_b natively, or unique DAG targets on Web (`use_unique_post_rts`).
+    let focus_dist = cam.position.sub(cam.target).length()
     let post_tex = fletch_2d.render_texture_color(r.rt_scene)
     let cur_is_a = false
     let web_post_idx: u64 = 0u64
@@ -4761,7 +4827,7 @@ priv fn render_frame_core(
         cur_is_a = !cur_is_a
     }
 
-    // 4b. Depth-aware exponential mist + aerial perspective (calibrated for raw NDC depth: z_near=0.2, z_far=90, play=0.9873)
+    // 4b. Dynamic depth-aware exponential mist + aerial perspective (tracks camera pull-back distance on portrait mobile!)
     if r.config.enable_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
             .SunpetalMeadow => 13.0f32,
@@ -4772,12 +4838,16 @@ priv fn render_frame_core(
             .FrostbiteGlacier => 14.0f32,
             .StarlightWhimsy => 7.0f32,
         }
+        let mist_dist = focus_dist + 5.2f32
+        let mist_start_ndc = (cam.z_far / (cam.z_far - cam.z_near)) * (1.0f32 - cam.z_near / mist_dist)
+        let dist_ratio = focus_dist / 15.6f32
+        let eff_mist_density = mist_density * dist_ratio * dist_ratio
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
         fletch_2d.clear_background(fletch_core.BLACK)
         fletch_2d.draw_postfx_depth(
-            fletch_2d.PostFxPass.volumetric_mist(mist_density, 0.9895f32, 0.035f32, 2.6f32, fog_col),
+            fletch_2d.PostFxPass.volumetric_mist(eff_mist_density, mist_start_ndc, 0.035f32, 2.6f32, fog_col),
             post_tex,
             fletch_2d.render_texture_depth(r.rt_scene),
             full_dst,
@@ -4824,20 +4894,39 @@ priv fn render_frame_core(
         cur_is_a = !cur_is_a
     }
 
-    // 6. Depth-aware tilt-shift DoF
+    // 6. 16-tap Golden-Angle Vogel-disk linear-depth DoF (eliminates portrait blur & diagonal x star stipples!)
     if r.config.enable_dof && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
         fletch_2d.clear_background(fletch_core.BLACK)
-        let dof_blur = if r.stage.biome == .ObsidianKeep { 1.2f32 } else { 3.2f32 }
-        fletch_2d.draw_postfx_depth(
-            fletch_2d.PostFxPass.tilt_shift_dof(0.9873f32, 0.0065f32, dof_blur, 0.14f32),
-            post_tex,
-            fletch_2d.render_texture_depth(r.rt_scene),
-            full_dst,
-            time_sec,
-        )
+        let dof_blur = if r.stage.biome == .ObsidianKeep { 1.3f32 } else { 3.8f32 - wm * 1.1f32 }
+        let eff_blur = dof_blur * std.f32.clamp(r.config.height.to_f32() / 720.0f32, 0.75f32, 2.0f32)
+        if !r.shaders.dof_2d.is_none() {
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "focus_dist", focus_dist)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "near_range", 2.6f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "far_range", 13.5f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "max_blur_px", eff_blur)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_near", cam.z_near)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_far", cam.z_far)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "wonder_mix", wm)
+            fletch_2d.draw_shader_texture_depth(
+                r.shaders.dof_2d,
+                post_tex,
+                fletch_2d.render_texture_depth(r.rt_scene),
+                full_dst,
+                time_sec,
+                0.0f32,
+            )
+        } else {
+            fletch_2d.draw_postfx_depth(
+                fletch_2d.PostFxPass.tilt_shift_dof(0.9873f32, 0.0065f32, eff_blur, 0.14f32),
+                post_tex,
+                fletch_2d.render_texture_depth(r.rt_scene),
+                full_dst,
+                time_sec,
+            )
+        }
         fletch_2d.end_texture_mode()
         post_tex = fletch_2d.render_texture_color(next_rt)
         cur_is_a = !cur_is_a

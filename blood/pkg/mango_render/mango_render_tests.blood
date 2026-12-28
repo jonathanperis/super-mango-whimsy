@@ -820,3 +820,16 @@ test "PR40 camera depth, shaders, palette calibration, and cutaway cliff pebbles
     }
 }
 
+test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon" {
+    assert SMW_DOF_2D_WGSL.contains("focus_dist")
+    assert SMW_DOF_2D_WGSL.contains("firefly_scale")
+    assert SMW_GOD_RAYS_2D_WGSL.contains("beam_mod")
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert !sb.dof_2d.is_none()
+        assert !sb.god_rays_2d.is_none()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+    }
+}
+

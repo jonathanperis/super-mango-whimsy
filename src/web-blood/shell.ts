@@ -157,6 +157,7 @@ interface MangoWasmExports extends Record<string, unknown> {
     playerYPx: number,
   ) => number;
   mango_web_get_player_x: (handle: bigint) => number;
+  mango_web_get_player_y?: (handle: bigint) => number;
   mango_web_set_ui_overlay: (handle: bigint, enabled: number) => number;
   mango_web_set_reduced_shake: (handle: bigint, enabled: number) => number;
   mango_web_set_paused: (handle: bigint, paused: number) => number;
@@ -251,6 +252,7 @@ export interface BloodWebQaApi {
   score: number;
   lives: number;
   playerX: number;
+  playerY: number;
   wasmMemoryBytes: number;
   meshSyncCount: number;
   texSyncCount: number;
@@ -716,6 +718,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     score: 0,
     lives: 3,
     playerX: 0,
+    playerY: 0,
     wasmMemoryBytes: 0,
     meshSyncCount: 0,
     texSyncCount: 0,
@@ -783,9 +786,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const rect = host.getBoundingClientRect();
       const rawW = opts.canvas ? rect.width || window.innerWidth : window.innerWidth || rect.width;
       const rawH = opts.canvas ? rect.height || window.innerHeight : window.innerHeight || rect.height;
-      const w = Math.max(240, Math.min(1920, Math.round(rawW || 1280)));
-      const h = Math.max(160, Math.min(1080, Math.round(rawH || 720)));
-      return { w, h, dpr: 1 };
+      const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
+      const targetW = (rawW || 1280) * dpr;
+      const targetH = (rawH || 720) * dpr;
+      const maxEdge = Math.max(targetW, targetH);
+      const fit = maxEdge > 1920 ? 1920 / maxEdge : 1;
+      const w = Math.max(240, Math.round(targetW * fit));
+      const h = Math.max(160, Math.round(targetH * fit));
+      return { w, h, dpr };
     };
     let onDeviceLost: ((info: unknown) => void) | undefined;
     let onGpuError: ((message: string) => void) | undefined;
@@ -1217,6 +1225,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       clearWorldPopups();
     };
     const dismissWelcomeOnce = () => {
+      if (hudRoot) {
+        hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
+      }
       if (welcomeDismissed || !hudUi) return;
       welcomeDismissed = true;
       hudUi.dismissWelcome();
@@ -2110,6 +2121,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.hearts = st[4];
           qa.wonderCoins = st[5];
           qa.playerX = e.mango_web_get_player_x(handle);
+          qa.playerY = typeof e.mango_web_get_player_y === 'function' ? e.mango_web_get_player_y(handle) : 0;
           qa.modelsLoaded = st[8];
           qa.texturesLoaded = st[9];
           qa.skinnedLoaded = st[15];
@@ -2189,6 +2201,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             if (startPlayerXPx === null) startPlayerXPx = hSnap.playerXPx;
             if (!welcomeDismissed && (Math.abs(hSnap.playerXPx - startPlayerXPx) > 3.0 || hSnap.victory || hSnap.gameOver || hSnap.paused)) {
               dismissWelcomeOnce();
+            }
+            if (!qa.inStudio && hudRoot && (hSnap.timerSec > 4.5 || hSnap.wonderActive)) {
+              hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
             }
             if (!activeCustomLevel && hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
               prevHudWorld = hSnap.activeWorld;
