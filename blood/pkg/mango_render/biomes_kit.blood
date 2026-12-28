@@ -1247,93 +1247,141 @@ priv fn bk_curled_root_cluster(mut op: fletch_3d.Mesh3D, origin: math.Vec3, s: f
     bk_tube_seg(mut op, c2, c3, 0.018f32 * s, 0.009f32 * s, 6u32, deep_tip, deep_tip)
 }
 
-/// Sculpted sandstone Sun-Crested Goal Viaduct Arch with deep plinth, embossed sunburst medallion, blossom vines & lantern crate.
+/// Sculpted 4-column stepped sandstone-brick Sun-Crested Goal Viaduct Arch with lintels, slender blossom vines & 12-ray Sun medallion.
 priv fn bk_sun_viaduct_arch(mut op: fletch_3d.Mesh3D, mut em: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32) {
-    let stone_a = fletch_core.Rgba.rgb(212u8, 202u8, 174u8)
-    let stone_b = fletch_core.Rgba.rgb(236u8, 228u8, 202u8)
-    let stone_dais = fletch_core.Rgba.rgb(186u8, 176u8, 148u8)
-    let gold = fletch_core.Rgba.rgb(248u8, 208u8, 92u8)
-    let gold_hi = fletch_core.Rgba.rgb(255u8, 246u8, 178u8)
-    let vine_g = fletch_core.Rgba.rgb(66u8, 154u8, 48u8)
-    let leaf_g = fletch_core.Rgba.rgb(108u8, 198u8, 74u8)
-    let blossom_p = fletch_core.Rgba.rgb(255u8, 168u8, 196u8)
-    let acx = cx + 0.16f32
-    // Deep masonry dais anchored -1.5m below terrace surface so arch sits cleanly inside upper terrace
-    bk_box(mut op, math.Vec3.new(acx, base_y - 0.72f32, cz), math.Vec3.new(1.02f32, 0.78f32, 0.42f32), stone_dais)
-    bk_box(mut op, math.Vec3.new(acx, base_y + 0.05f32, cz), math.Vec3.new(0.98f32, 0.08f32, 0.36f32), stone_b)
+    let stone_a = fletch_core.Rgba.rgb(210u8, 188u8, 152u8)
+    let stone_b = fletch_core.Rgba.rgb(232u8, 212u8, 178u8)
+    let mortar = fletch_core.Rgba.rgb(164u8, 142u8, 110u8)
+    let stone_dais = fletch_core.Rgba.rgb(178u8, 158u8, 126u8)
+    let gold = fletch_core.Rgba.rgb(246u8, 198u8, 72u8)
+    let gold_hi = fletch_core.Rgba.rgb(255u8, 240u8, 158u8)
+    let vine_g = fletch_core.Rgba.rgb(58u8, 138u8, 44u8)
+    let leaf_g = fletch_core.Rgba.rgb(102u8, 188u8, 66u8)
+    let blossom_p = fletch_core.Rgba.rgb(255u8, 142u8, 168u8)
+    let blossom_c = fletch_core.Rgba.rgb(255u8, 232u8, 212u8)
+    let acx = cx + 0.20f32
+    // Deep weathered sandstone masonry dais anchored inside the Goal terrace
+    bk_box(mut op, math.Vec3.new(acx, base_y - 0.72f32, cz), math.Vec3.new(1.06f32, 0.78f32, 0.42f32), stone_dais)
+    bk_box(mut op, math.Vec3.new(acx, base_y + 0.05f32, cz), math.Vec3.new(1.02f32, 0.07f32, 0.36f32), stone_b)
+    bk_box(mut op, math.Vec3.new(acx, base_y + 0.11f32, cz), math.Vec3.new(1.04f32, 0.02f32, 0.38f32), mortar)
     for si in 0..2i32 {
         let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        // Inner arch columns with stepped ashlar course bands
         let px = acx + side * 0.68f32
-        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 0.08f32, cz), 0.21f32, 0.18f32, 0.18f32, 10u32, stone_a, stone_b)
-        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 0.26f32, cz), 0.16f32, 0.14f32, 1.04f32, 10u32, stone_a, stone_b)
-        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 1.28f32, cz), 0.16f32, 0.22f32, 0.18f32, 10u32, stone_a, stone_b)
-        let wx = acx + side * 0.94f32
-        bk_taper_cyl(mut op, math.Vec3.new(wx, base_y + 0.08f32, cz), 0.15f32, 0.12f32, 0.72f32, 10u32, stone_a, stone_b)
-        bk_sphere(mut op, math.Vec3.new(wx, base_y + 0.84f32, cz), 0.18f32, 0.11f32, 0.16f32, 6u32, 10u32, vine_g, leaf_g)
-        // Lush leafy vine clusters + blossoms wrapping haunches
-        let v0 = math.Vec3.new(wx, base_y + 0.86f32, cz + 0.18f32)
-        let v1 = math.Vec3.new(acx + side * 0.82f32, base_y + 1.24f32, cz + 0.20f32)
-        let v2 = math.Vec3.new(acx + side * 0.64f32, base_y + 1.62f32, cz + 0.21f32)
-        let v3 = math.Vec3.new(acx + side * 0.38f32, base_y + 1.94f32, cz + 0.20f32)
-        bk_tube_seg(mut op, v0, v1, 0.048f32, 0.044f32, 6u32, vine_g, leaf_g)
-        bk_tube_seg(mut op, v1, v2, 0.044f32, 0.040f32, 6u32, vine_g, leaf_g)
-        bk_tube_seg(mut op, v2, v3, 0.040f32, 0.036f32, 6u32, vine_g, leaf_g)
-        bk_sphere(mut op, math.Vec3.new(acx + side * 0.84f32, base_y + 1.08f32, cz + 0.22f32), 0.13f32, 0.10f32, 0.11f32, 6u32, 10u32, vine_g, leaf_g)
-        bk_sphere(mut op, math.Vec3.new(acx + side * 0.72f32, base_y + 1.44f32, cz + 0.22f32), 0.14f32, 0.11f32, 0.11f32, 6u32, 10u32, vine_g, leaf_g)
-        bk_sphere(mut op, math.Vec3.new(acx + side * 0.50f32, base_y + 1.78f32, cz + 0.22f32), 0.13f32, 0.10f32, 0.10f32, 6u32, 10u32, vine_g, leaf_g)
-        bk_sphere(mut op, v1, 0.085f32, 0.075f32, 0.06f32, 6u32, 10u32, blossom_p, fletch_core.Rgba.rgb(255u8, 240u8, 244u8))
-        bk_sphere(mut op, v2, 0.075f32, 0.065f32, 0.055f32, 6u32, 10u32, blossom_p, gold_hi)
-        bk_sphere(mut op, v3, 0.085f32, 0.075f32, 0.06f32, 6u32, 10u32, fletch_core.Rgba.rgb(255u8, 224u8, 102u8), gold_hi)
-        // Hanging brass lantern inside haunch
+        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 0.10f32, cz), 0.20f32, 0.17f32, 0.16f32, 10u32, stone_a, stone_b)
+        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 0.26f32, cz), 0.155f32, 0.135f32, 1.04f32, 10u32, stone_a, stone_b)
+        for ci in 0..4i32 {
+            let cy = base_y + 0.42f32 + ci.to_f32() * 0.24f32
+            bk_taper_cyl(mut op, math.Vec3.new(px, cy, cz), 0.156f32, 0.156f32, 0.024f32, 10u32, mortar, mortar)
+        }
+        bk_taper_cyl(mut op, math.Vec3.new(px, base_y + 1.28f32, cz), 0.155f32, 0.21f32, 0.16f32, 10u32, stone_a, stone_b)
+        // Outer twin shorter columns + stepped horizontal sandstone lintel connecting inner & outer piers
+        let ox = acx + side * 1.02f32
+        bk_taper_cyl(mut op, math.Vec3.new(ox, base_y + 0.10f32, cz), 0.16f32, 0.135f32, 0.12f32, 10u32, stone_a, stone_b)
+        bk_taper_cyl(mut op, math.Vec3.new(ox, base_y + 0.22f32, cz), 0.12f32, 0.105f32, 0.78f32, 10u32, stone_a, stone_b)
+        for ci in 0..3i32 {
+            let cy = base_y + 0.40f32 + ci.to_f32() * 0.22f32
+            bk_taper_cyl(mut op, math.Vec3.new(ox, cy, cz), 0.122f32, 0.122f32, 0.022f32, 10u32, mortar, mortar)
+        }
+        bk_box(mut op, math.Vec3.new(ox, base_y + 1.02f32, cz), math.Vec3.new(0.15f32, 0.055f32, 0.18f32), stone_b)
+        // Horizontal stone lintel tying outer column cleanly into inner arch pier
+        let lx_mid = acx + side * 0.85f32
+        bk_box(mut op, math.Vec3.new(lx_mid, base_y + 1.09f32, cz), math.Vec3.new(0.27f32, 0.065f32, 0.21f32), stone_a)
+        bk_box(mut op, math.Vec3.new(lx_mid, base_y + 1.16f32, cz), math.Vec3.new(0.29f32, 0.030f32, 0.23f32), stone_b)
+        bk_sphere(mut op, math.Vec3.new(ox, base_y + 1.18f32, cz + 0.04f32), 0.11f32, 0.055f32, 0.10f32, 6u32, 8u32, vine_g, leaf_g)
+        // Slender winding leafy vine tendrils + small almond leaves & coral-pink blossoms
+        let v0 = math.Vec3.new(ox, base_y + 1.16f32, cz + 0.17f32)
+        let v1 = math.Vec3.new(acx + side * 0.80f32, base_y + 1.38f32, cz + 0.20f32)
+        let v2 = math.Vec3.new(acx + side * 0.61f32, base_y + 1.70f32, cz + 0.21f32)
+        let v3 = math.Vec3.new(acx + side * 0.36f32, base_y + 1.97f32, cz + 0.20f32)
+        bk_tube_seg(mut op, v0, v1, 0.022f32, 0.020f32, 6u32, vine_g, leaf_g)
+        bk_tube_seg(mut op, v1, v2, 0.020f32, 0.017f32, 6u32, vine_g, leaf_g)
+        bk_tube_seg(mut op, v2, v3, 0.017f32, 0.015f32, 6u32, vine_g, leaf_g)
+        for li in 0..5i32 {
+            let lt = (li.to_f32() + 0.3f32) / 5.0f32
+            let l_ang = 0.28f32 + lt * 0.96f32
+            let l_side = if li % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+            let l_pos = math.Vec3.new(acx + side * (std.f32.cos(l_ang) * 0.72f32 + l_side * 0.055f32), base_y + 1.24f32 + std.f32.sin(l_ang) * 0.74f32, cz + 0.21f32)
+            bk_sphere(mut op, l_pos, 0.062f32, 0.030f32, 0.024f32, 5u32, 8u32, vine_g, leaf_g)
+        }
+        bk_sphere(mut op, v1, 0.038f32, 0.036f32, 0.032f32, 5u32, 8u32, blossom_p, blossom_c)
+        bk_sphere(mut op, v2, 0.036f32, 0.034f32, 0.030f32, 5u32, 8u32, blossom_p, gold_hi)
+        bk_sphere(mut op, v3, 0.038f32, 0.036f32, 0.032f32, 5u32, 8u32, gold, gold_hi)
+        // Warm glowing brass lantern hanging under each arch haunch
         let lx = acx + side * 0.48f32
-        bk_tube_seg(mut op, math.Vec3.new(lx, base_y + 1.76f32, cz + 0.04f32), math.Vec3.new(lx, base_y + 1.54f32, cz + 0.04f32), 0.016f32, 0.016f32, 6u32, fletch_core.Rgba.rgb(142u8, 108u8, 54u8), gold)
-        bk_sphere(mut em, math.Vec3.new(lx, base_y + 1.44f32, cz + 0.04f32), 0.080f32, 0.100f32, 0.080f32, 6u32, 10u32, gold, gold_hi)
+        bk_tube_seg(mut op, math.Vec3.new(lx, base_y + 1.76f32, cz + 0.04f32), math.Vec3.new(lx, base_y + 1.54f32, cz + 0.04f32), 0.014f32, 0.014f32, 6u32, mortar, gold)
+        bk_sphere(mut em, math.Vec3.new(lx, base_y + 1.44f32, cz + 0.04f32), 0.072f32, 0.092f32, 0.072f32, 6u32, 10u32, gold, gold_hi)
     }
-    bk_arch_ring(mut op, math.Vec3.new(acx, base_y + 1.32f32, cz), 0.58f32, 0.84f32, 0.36f32, 20u32, 0.0f32, 3.14159265f32, stone_b)
-    // Embossed warm limestone & burnished-gold sunburst medallion (never dark brown!)
-    let sy = base_y + 2.18f32
+    bk_arch_ring(mut op, math.Vec3.new(acx, base_y + 1.32f32, cz), 0.58f32, 0.84f32, 0.36f32, 22u32, 0.0f32, 3.14159265f32, stone_b)
+    bk_arch_ring(mut op, math.Vec3.new(acx, base_y + 1.32f32, cz + 0.16f32), 0.62f32, 0.78f32, 0.06f32, 22u32, 0.0f32, 3.14159265f32, mortar)
+    // Refined warm sandstone-and-gold Sun medallion with 12 pointed protruding golden rays & warm emissive center
+    let sy = base_y + 2.22f32
     let sz = cz + 0.21f32
-    bk_sphere(mut op, math.Vec3.new(acx, sy, sz), 0.40f32, 0.40f32, 0.10f32, 8u32, 14u32, fletch_core.Rgba.rgb(236u8, 206u8, 128u8), fletch_core.Rgba.rgb(255u8, 228u8, 132u8))
-    bk_arch_ring(mut op, math.Vec3.new(acx, sy, sz + 0.06f32), 0.32f32, 0.39f32, 0.06f32, 18u32, 0.0f32, 6.2831853f32, gold)
-    for ri in 0..8u32 {
-        let ang = ri.to_f32() * 0.78539816f32
-        bk_box_rotz(mut op, math.Vec3.new(acx + std.f32.cos(ang) * 0.25f32, sy + std.f32.sin(ang) * 0.25f32, sz + 0.10f32), math.Vec3.new(0.11f32, 0.032f32, 0.025f32), ang, fletch_core.Rgba.rgb(246u8, 196u8, 68u8))
+    bk_sphere(mut op, math.Vec3.new(acx, sy, sz), 0.30f32, 0.30f32, 0.085f32, 8u32, 14u32, stone_b, gold_hi)
+    bk_arch_ring(mut op, math.Vec3.new(acx, sy, sz + 0.05f32), 0.26f32, 0.32f32, 0.055f32, 20u32, 0.0f32, 6.2831853f32, gold)
+    for ri in 0..12u32 {
+        let ang = ri.to_f32() * (6.2831853f32 / 12.0f32)
+        let r_len: f32 = if ri % 2u32 == 0u32 { 0.14f32 } else { 0.10f32 }
+        let ca = std.f32.cos(ang); let sa = std.f32.sin(ang)
+        let p0 = math.Vec3.new(acx + ca * 0.29f32, sy + sa * 0.29f32, sz + 0.04f32)
+        let p1 = math.Vec3.new(acx + ca * (0.29f32 + r_len), sy + sa * (0.29f32 + r_len), sz + 0.04f32)
+        bk_tube_seg(mut op, p0, p1, 0.036f32, 0.006f32, 5u32, gold, gold_hi)
     }
-    bk_star5(mut op, math.Vec3.new(acx, sy, sz + 0.12f32), 0.25f32, 0.12f32, 0.05f32, fletch_core.Rgba.rgb(255u8, 224u8, 108u8))
+    bk_sphere(mut em, math.Vec3.new(acx, sy, sz + 0.075f32), 0.18f32, 0.18f32, 0.035f32, 7u32, 12u32, gold, gold_hi)
+    bk_star5(mut op, math.Vec3.new(acx, sy, sz + 0.105f32), 0.19f32, 0.095f32, 0.04f32, fletch_core.Rgba.rgb(255u8, 224u8, 108u8))
 }
 
-/// Sculpted brick-and-stone Whimsy Rune Shrine Portal with deep grounded dais (-1.90m) & optional amethyst pedestal.
-priv fn bk_shrine_portal(mut op: fletch_3d.Mesh3D, mut em: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32, add_pedestal: bool) {
-    let stone_dais = fletch_core.Rgba.rgb(164u8, 160u8, 146u8)
-    let stone_a = fletch_core.Rgba.rgb(192u8, 186u8, 166u8)
-    let stone_b = fletch_core.Rgba.rgb(228u8, 222u8, 198u8)
-    let rune_c = fletch_core.Rgba.rgb(42u8, 188u8, 224u8)
-    let rune_hi = fletch_core.Rgba.rgb(92u8, 226u8, 248u8)
+/// Sculpted sandstone ashlar Whimsy Rune Shrine Portal with stepped masonry courses, glowing cyan runes & blossom moss crown.
+priv fn bk_shrine_portal(mut op: fletch_3d.Mesh3D, mut em: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32, add_pedestal: bool, tall_plinth: bool) {
+    let stone_dais = fletch_core.Rgba.rgb(172u8, 150u8, 118u8)
+    let stone_a = fletch_core.Rgba.rgb(192u8, 168u8, 134u8)
+    let stone_b = fletch_core.Rgba.rgb(216u8, 194u8, 158u8)
+    let mortar = fletch_core.Rgba.rgb(156u8, 136u8, 108u8)
+    let rune_c = fletch_core.Rgba.rgb(56u8, 242u8, 255u8)
     let moss_b = fletch_core.Rgba.rgb(66u8, 152u8, 50u8)
     let moss_t = fletch_core.Rgba.rgb(112u8, 202u8, 76u8)
-    // Solid stepped masonry dais extending -1.90m below terrace/floor surface so shrine NEVER floats (tightened <= 0.72m half-width for clear platform margin)
+    let petal_p = fletch_core.Rgba.rgb(255u8, 156u8, 184u8)
+    let petal_c = fletch_core.Rgba.rgb(255u8, 244u8, 220u8)
+    // Solid stepped sandstone-brick dais (extra tall plinth on entrance shrine!)
+    let plinth_top = if tall_plinth { 0.22f32 } else { 0.06f32 }
     bk_box(mut op, math.Vec3.new(cx, base_y - 0.95f32, cz), math.Vec3.new(0.72f32, 0.95f32, 0.30f32), stone_dais)
-    bk_box(mut op, math.Vec3.new(cx, base_y + 0.06f32, cz), math.Vec3.new(0.68f32, 0.08f32, 0.27f32), stone_b)
-    bk_box(mut op, math.Vec3.new(cx, base_y + 0.14f32, cz), math.Vec3.new(0.62f32, 0.05f32, 0.24f32), stone_a)
+    if tall_plinth {
+        bk_box(mut op, math.Vec3.new(cx, base_y + 0.06f32, cz), math.Vec3.new(0.70f32, 0.11f32, 0.28f32), stone_a)
+        bk_box(mut op, math.Vec3.new(cx, base_y + 0.14f32, cz), math.Vec3.new(0.71f32, 0.024f32, 0.29f32), mortar)
+        bk_box(mut op, math.Vec3.new(cx, base_y + 0.19f32, cz), math.Vec3.new(0.66f32, 0.055f32, 0.26f32), stone_b)
+    } else {
+        bk_box(mut op, math.Vec3.new(cx, base_y + 0.06f32, cz), math.Vec3.new(0.68f32, 0.08f32, 0.27f32), stone_b)
+        bk_box(mut op, math.Vec3.new(cx, base_y + 0.14f32, cz), math.Vec3.new(0.62f32, 0.05f32, 0.24f32), stone_a)
+    }
+    let pier_base = base_y + plinth_top
     for si in 0..2i32 {
         let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
         let px = cx + side * 0.54f32
-        bk_box(mut op, math.Vec3.new(px, base_y + 0.24f32, cz), math.Vec3.new(0.16f32, 0.10f32, 0.22f32), stone_b)
-        bk_box(mut op, math.Vec3.new(px, base_y + 0.72f32, cz), math.Vec3.new(0.13f32, 0.50f32, 0.18f32), stone_a)
-        bk_box(mut op, math.Vec3.new(px, base_y + 1.24f32, cz), math.Vec3.new(0.17f32, 0.08f32, 0.22f32), stone_b)
-        // Carved turquoise rune inlays along both piers (in `op` so daylight never clips to flat white)
-        bk_box(mut op, math.Vec3.new(px, base_y + 0.72f32, cz + 0.185f32), math.Vec3.new(0.042f32, 0.30f32, 0.022f32), rune_c)
-        bk_box(mut op, math.Vec3.new(px, base_y + 0.96f32, cz + 0.185f32), math.Vec3.new(0.078f32, 0.030f32, 0.022f32), rune_hi)
+        bk_box(mut op, math.Vec3.new(px, pier_base + 0.06f32, cz), math.Vec3.new(0.16f32, 0.09f32, 0.22f32), stone_b)
+        bk_box(mut op, math.Vec3.new(px, pier_base + 0.54f32, cz), math.Vec3.new(0.13f32, 0.48f32, 0.18f32), stone_a)
+        for ci in 0..4i32 {
+            let cy = pier_base + 0.22f32 + ci.to_f32() * 0.22f32
+            bk_box(mut op, math.Vec3.new(px, cy, cz + 0.005f32), math.Vec3.new(0.136f32, 0.018f32, 0.186f32), mortar)
+        }
+        bk_box(mut op, math.Vec3.new(px, pier_base + 1.04f32, cz), math.Vec3.new(0.17f32, 0.08f32, 0.22f32), stone_b)
+        // Luminous cyan rune inlays along both piers in emissive mesh
+        bk_box(mut em, math.Vec3.new(px, pier_base + 0.54f32, cz + 0.185f32), math.Vec3.new(0.042f32, 0.30f32, 0.022f32), rune_c)
+        bk_box(mut em, math.Vec3.new(px, pier_base + 0.78f32, cz + 0.185f32), math.Vec3.new(0.078f32, 0.030f32, 0.022f32), rune_c)
     }
-    // Beveled stone arch voussoirs + raised keystone framing turquoise diamond inlay + subtle aqua core
-    bk_arch_ring(mut op, math.Vec3.new(cx, base_y + 1.24f32, cz), 0.43f32, 0.67f32, 0.34f32, 18u32, 0.0f32, 3.14159265f32, stone_b)
-    bk_arch_ring(mut op, math.Vec3.new(cx, base_y + 1.24f32, cz + 0.15f32), 0.47f32, 0.61f32, 0.07f32, 18u32, 0.0f32, 3.14159265f32, stone_a)
-    bk_box(mut op, math.Vec3.new(cx, base_y + 1.82f32, cz + 0.03f32), math.Vec3.new(0.15f32, 0.20f32, 0.21f32), stone_b)
-    bk_box_rotz(mut op, math.Vec3.new(cx, base_y + 1.82f32, cz + 0.25f32), math.Vec3.new(0.105f32, 0.14f32, 0.05f32), 0.7854f32, rune_c)
-    bk_box_rotz(mut em, math.Vec3.new(cx, base_y + 1.82f32, cz + 0.28f32), math.Vec3.new(0.048f32, 0.072f32, 0.030f32), 0.7854f32, rune_c)
-    // Lush moss cushion shoulders on shrine crown
-    bk_sphere(mut op, math.Vec3.new(cx - 0.38f32, base_y + 1.68f32, cz + 0.04f32), 0.19f32, 0.09f32, 0.16f32, 6u32, 10u32, moss_b, moss_t)
-    bk_sphere(mut op, math.Vec3.new(cx + 0.38f32, base_y + 1.66f32, cz + 0.04f32), 0.18f32, 0.085f32, 0.15f32, 6u32, 10u32, moss_b, moss_t)
+    let arch_y = pier_base + 1.04f32
+    // Beveled sandstone arch voussoirs + raised keystone framing luminous cyan diamond inlay
+    bk_arch_ring(mut op, math.Vec3.new(cx, arch_y, cz), 0.43f32, 0.67f32, 0.34f32, 18u32, 0.0f32, 3.14159265f32, stone_b)
+    bk_arch_ring(mut op, math.Vec3.new(cx, arch_y, cz + 0.15f32), 0.47f32, 0.61f32, 0.07f32, 18u32, 0.0f32, 3.14159265f32, mortar)
+    bk_box(mut op, math.Vec3.new(cx, arch_y + 0.58f32, cz + 0.03f32), math.Vec3.new(0.15f32, 0.20f32, 0.21f32), stone_b)
+    bk_box_rotz(mut op, math.Vec3.new(cx, arch_y + 0.58f32, cz + 0.24f32), math.Vec3.new(0.115f32, 0.15f32, 0.045f32), 0.7854f32, mortar)
+    bk_box_rotz(mut em, math.Vec3.new(cx, arch_y + 0.58f32, cz + 0.275f32), math.Vec3.new(0.088f32, 0.115f32, 0.030f32), 0.7854f32, rune_c)
+    // Lush moss cushion shoulders dotted with tiny coral-pink & cream blossoms
+    bk_sphere(mut op, math.Vec3.new(cx - 0.38f32, arch_y + 0.44f32, cz + 0.04f32), 0.19f32, 0.09f32, 0.16f32, 6u32, 10u32, moss_b, moss_t)
+    bk_sphere(mut op, math.Vec3.new(cx + 0.38f32, arch_y + 0.42f32, cz + 0.04f32), 0.18f32, 0.085f32, 0.15f32, 6u32, 10u32, moss_b, moss_t)
+    bk_sphere(mut op, math.Vec3.new(cx - 0.44f32, arch_y + 0.51f32, cz + 0.12f32), 0.036f32, 0.034f32, 0.030f32, 5u32, 8u32, petal_p, petal_c)
+    bk_sphere(mut op, math.Vec3.new(cx - 0.30f32, arch_y + 0.52f32, cz + 0.10f32), 0.032f32, 0.030f32, 0.028f32, 5u32, 8u32, petal_c, petal_c)
+    bk_sphere(mut op, math.Vec3.new(cx + 0.34f32, arch_y + 0.50f32, cz + 0.12f32), 0.036f32, 0.034f32, 0.030f32, 5u32, 8u32, petal_p, petal_c)
+    bk_sphere(mut op, math.Vec3.new(cx + 0.45f32, arch_y + 0.48f32, cz + 0.10f32), 0.030f32, 0.028f32, 0.026f32, 5u32, 8u32, petal_c, petal_p)
     // Optional sculpted amethyst-purple pedestal beneath the Whimsy Flower
     if add_pedestal {
         let ame_b = fletch_core.Rgba.rgb(108u8, 62u8, 168u8)
@@ -1536,14 +1584,14 @@ priv fn build_enemy_shadow_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_spring_coil_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let base_b = fletch_core.Rgba.rgb(42u8, 86u8, 152u8)
-    let base_t = fletch_core.Rgba.rgb(74u8, 134u8, 212u8)
-    let silver_b = fletch_core.Rgba.rgb(168u8, 178u8, 192u8)
-    let silver_t = fletch_core.Rgba.rgb(236u8, 242u8, 250u8)
-    // Blue steel base plate
-    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, -0.06f32, 0.0f32), 0.38f32, 0.34f32, 0.09f32, 14u32, base_b, base_t)
-    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, 0.03f32, 0.0f32), 0.22f32, 0.20f32, 0.04f32, 12u32, base_t, silver_b)
-    // Coiled metallic silver helical spring (3 full turns across 24 smooth segments)
+    let base_b = fletch_core.Rgba.rgb(46u8, 82u8, 126u8)
+    let base_t = fletch_core.Rgba.rgb(88u8, 134u8, 184u8)
+    let silver_b = fletch_core.Rgba.rgb(222u8, 232u8, 244u8)
+    let silver_t = fletch_core.Rgba.rgb(255u8, 255u8, 255u8)
+    // Solid chunky bevelled steel-blue base plate seated cleanly atop turf (zero floating wireframe hoop!)
+    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, -0.01f32, 0.0f32), 0.39f32, 0.34f32, 0.08f32, 16u32, base_b, base_t)
+    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, 0.07f32, 0.0f32), 0.24f32, 0.21f32, 0.04f32, 14u32, base_t, silver_b)
+    // Coiled metallic silver-chrome helical spring (3 full turns across 24 smooth segments)
     let segs: u32 = 24u32
     let two_pi = 6.2831853f32
     for i in 0..segs {
@@ -1551,8 +1599,8 @@ priv fn build_spring_coil_mesh() -> fletch_3d.Mesh3D {
         let t1 = (i + 1u32).to_f32() / segs.to_f32()
         let a0 = t0 * two_pi * 3.0f32
         let a1 = t1 * two_pi * 3.0f32
-        let p0 = math.Vec3.new(std.f32.cos(a0) * 0.20f32, 0.07f32 + t0 * 0.30f32, std.f32.sin(a0) * 0.20f32)
-        let p1 = math.Vec3.new(std.f32.cos(a1) * 0.20f32, 0.07f32 + t1 * 0.30f32, std.f32.sin(a1) * 0.20f32)
+        let p0 = math.Vec3.new(std.f32.cos(a0) * 0.20f32, 0.09f32 + t0 * 0.28f32, std.f32.sin(a0) * 0.20f32)
+        let p1 = math.Vec3.new(std.f32.cos(a1) * 0.20f32, 0.09f32 + t1 * 0.28f32, std.f32.sin(a1) * 0.20f32)
         bk_tube_seg(mut m, p0, p1, 0.038f32, 0.038f32, 6u32, silver_b, silver_t)
     }
     m
@@ -1569,23 +1617,24 @@ priv fn build_spring_cap_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_goal_halo_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let c_in = fletch_core.Rgba.new(255u8, 224u8, 96u8, 125u8)
-    let c_out = fletch_core.Rgba.new(255u8, 192u8, 42u8, 0u8)
+    let c_in = fletch_core.Rgba.new(255u8, 228u8, 108u8, 135u8)
+    let c_out = fletch_core.Rgba.new(255u8, 194u8, 46u8, 0u8)
     bk_soft_halo_disc(
         mut m,
         math.Vec3.new(0.0f32, 0.0f32, -0.01f32),
-        0.48f32, 0.48f32, 18u32,
-        fletch_core.Rgba.new(255u8, 228u8, 112u8, 110u8),
-        fletch_core.Rgba.new(255u8, 196u8, 48u8, 0u8),
+        0.62f32, 0.62f32, 22u32,
+        fletch_core.Rgba.new(255u8, 232u8, 124u8, 140u8),
+        fletch_core.Rgba.new(255u8, 198u8, 52u8, 0u8),
     )
-    let rays = 10u32
+    let rays = 16u32
     let two_pi = 6.2831853f32
     for i in 0..rays {
         let a = i.to_f32() * (two_pi / rays.to_f32())
         let ca = std.f32.cos(a); let sa = std.f32.sin(a)
-        let pa = math.Vec3.new(-sa * 0.11f32, ca * 0.11f32, 0.0f32)
-        let pb = math.Vec3.new(sa * 0.11f32, -ca * 0.11f32, 0.0f32)
-        let tip = math.Vec3.new(ca * 0.72f32, sa * 0.72f32, 0.0f32)
+        let r_len: f32 = if i % 2u32 == 0u32 { 0.86f32 } else { 0.66f32 }
+        let pa = math.Vec3.new(-sa * 0.062f32, ca * 0.062f32, 0.0f32)
+        let pb = math.Vec3.new(sa * 0.062f32, -ca * 0.062f32, 0.0f32)
+        let tip = math.Vec3.new(ca * r_len, sa * r_len, 0.0f32)
         bk_tri(mut m, pa, pb, tip, math.Vec3.Z, c_in, c_in, c_out)
     }
     m
@@ -1824,37 +1873,44 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
 }
 
 priv fn bk_spillway_culvert(mut op: fletch_3d.Mesh3D, gcx: f32, hw: f32) {
-    let chute_c = fletch_core.Rgba.rgb(152u8, 170u8, 184u8)
-    let weir_c = fletch_core.Rgba.rgb(188u8, 198u8, 207u8)
-    let stone_cols: [fletch_core.Rgba; 6] = [
-        fletch_core.Rgba.rgb(146u8, 160u8, 172u8),
-        fletch_core.Rgba.rgb(154u8, 166u8, 176u8),
-        fletch_core.Rgba.rgb(138u8, 150u8, 162u8),
-        fletch_core.Rgba.rgb(154u8, 162u8, 158u8),
-        fletch_core.Rgba.rgb(154u8, 168u8, 180u8),
-        fletch_core.Rgba.rgb(146u8, 160u8, 156u8),
-    ]
-    let moss_b = fletch_core.Rgba.rgb(74u8, 162u8, 52u8)
-    let moss_t = fletch_core.Rgba.rgb(112u8, 202u8, 76u8)
-    // Recessed sunlit limestone chute backing + curved weir sill
-    bk_box(mut op, math.Vec3.new(gcx, -1.25f32, -0.66f32), math.Vec3.new(hw + 0.08f32, 1.32f32, 0.14f32), chute_c)
+    let chute_c = fletch_core.Rgba.rgb(104u8, 118u8, 126u8)
+    let stone_d = fletch_core.Rgba.rgb(78u8, 86u8, 80u8)
+    let stone_m = fletch_core.Rgba.rgb(116u8, 126u8, 114u8)
+    let stone_l = fletch_core.Rgba.rgb(134u8, 140u8, 128u8)
+    let moss_b = fletch_core.Rgba.rgb(64u8, 148u8, 48u8)
+    let moss_t = fletch_core.Rgba.rgb(116u8, 206u8, 72u8)
+    let mist_c = fletch_core.Rgba.rgb(228u8, 246u8, 255u8)
+    // Recessed weathered mossy-stone spillway culvert arch spanning creek right behind the weir lip
+    bk_box(mut op, math.Vec3.new(gcx, -1.25f32, -0.78f32), math.Vec3.new(hw + 0.12f32, 1.32f32, 0.16f32), chute_c)
+    bk_arch_ring(mut op, math.Vec3.new(gcx, WATER_SURFACE_Y - 0.10f32, -0.74f32), hw * 0.78f32, hw * 0.78f32 + 0.24f32, 0.24f32, 14u32, 0.0f32, 3.14159265f32, stone_l)
+    bk_arch_ring(mut op, math.Vec3.new(gcx, WATER_SURFACE_Y - 0.10f32, -0.64f32), hw * 0.80f32, hw * 0.80f32 + 0.18f32, 0.06f32, 14u32, 0.0f32, 3.14159265f32, stone_d)
+    bk_sphere(mut op, math.Vec3.new(gcx - hw * 0.42f32, WATER_SURFACE_Y + 0.44f32, -0.72f32), 0.22f32, 0.075f32, 0.16f32, 6u32, 9u32, moss_b, moss_t)
+    bk_sphere(mut op, math.Vec3.new(gcx + hw * 0.36f32, WATER_SURFACE_Y + 0.42f32, -0.72f32), 0.20f32, 0.07f32, 0.15f32, 6u32, 9u32, moss_b, moss_t)
     bk_tube_seg(
         mut op,
-        math.Vec3.new(gcx - hw - 0.14f32, WATER_SURFACE_Y - 0.08f32, -0.56f32),
-        math.Vec3.new(gcx + hw + 0.14f32, WATER_SURFACE_Y - 0.08f32, -0.56f32),
-        0.13f32, 0.13f32, 10u32, weir_c, weir_c,
+        math.Vec3.new(gcx - hw - 0.14f32, WATER_SURFACE_Y - 0.08f32, -0.58f32),
+        math.Vec3.new(gcx + hw + 0.14f32, WATER_SURFACE_Y - 0.08f32, -0.58f32),
+        0.13f32, 0.13f32, 10u32, stone_m, stone_l,
     )
-    // 6 rounded creek-bank boulders flanking chute mouth
-    let bank_dx = hw + 0.12f32
-    bk_sphere(mut op, math.Vec3.new(gcx - bank_dx, WATER_SURFACE_Y - 0.04f32, -0.54f32), 0.19f32, 0.15f32, 0.22f32, 6u32, 10u32, stone_cols[0], weir_c)
-    bk_sphere(mut op, math.Vec3.new(gcx + bank_dx, WATER_SURFACE_Y - 0.04f32, -0.54f32), 0.19f32, 0.15f32, 0.22f32, 6u32, 10u32, stone_cols[1], weir_c)
-    bk_sphere(mut op, math.Vec3.new(gcx - bank_dx - 0.02f32, WATER_SURFACE_Y - 0.24f32, 0.18f32), 0.16f32, 0.22f32, 0.36f32, 6u32, 10u32, stone_cols[2], weir_c)
-    bk_sphere(mut op, math.Vec3.new(gcx + bank_dx + 0.02f32, WATER_SURFACE_Y - 0.24f32, 0.18f32), 0.16f32, 0.22f32, 0.36f32, 6u32, 10u32, stone_cols[3], weir_c)
-    bk_sphere(mut op, math.Vec3.new(gcx - bank_dx, WATER_SURFACE_Y + 0.02f32, 0.48f32), 0.15f32, 0.11f32, 0.19f32, 6u32, 10u32, stone_cols[4], weir_c)
-    bk_sphere(mut op, math.Vec3.new(gcx + bank_dx, WATER_SURFACE_Y + 0.02f32, 0.48f32), 0.15f32, 0.11f32, 0.19f32, 6u32, 10u32, stone_cols[5], weir_c)
-    // Twin lush moss cushions perched on back bank boulders
-    bk_sphere(mut op, math.Vec3.new(gcx - bank_dx + 0.02f32, WATER_SURFACE_Y + 0.11f32, -0.54f32), 0.17f32, 0.075f32, 0.20f32, 6u32, 10u32, moss_b, moss_t)
-    bk_sphere(mut op, math.Vec3.new(gcx + bank_dx - 0.02f32, WATER_SURFACE_Y + 0.11f32, -0.54f32), 0.17f32, 0.075f32, 0.20f32, 6u32, 10u32, moss_b, moss_t)
+    // Sculpted multi-faceted carved mossy sluice-head rocks flanking both banks
+    let bank_dx = hw + 0.13f32
+    for si in 0..2i32 {
+        let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        let bx = gcx + side * bank_dx
+        // Rear carved sluice-head boulder + dark crevice plinth + moss crown
+        bk_box_rotz(mut op, math.Vec3.new(bx, WATER_SURFACE_Y - 0.12f32, -0.50f32), math.Vec3.new(0.18f32, 0.18f32, 0.22f32), side * 0.10f32, stone_d)
+        bk_box_rotz(mut op, math.Vec3.new(bx - side * 0.02f32, WATER_SURFACE_Y + 0.02f32, -0.48f32), math.Vec3.new(0.16f32, 0.14f32, 0.20f32), side * -0.08f32, stone_m)
+        bk_sphere(mut op, math.Vec3.new(bx, WATER_SURFACE_Y + 0.16f32, -0.48f32), 0.17f32, 0.075f32, 0.19f32, 6u32, 9u32, moss_b, moss_t)
+        // Mid bank faceted buttress rock
+        bk_box_rotz(mut op, math.Vec3.new(bx + side * 0.02f32, WATER_SURFACE_Y - 0.24f32, 0.16f32), math.Vec3.new(0.16f32, 0.20f32, 0.34f32), side * 0.06f32, stone_m)
+        bk_sphere(mut op, math.Vec3.new(bx + side * 0.01f32, WATER_SURFACE_Y - 0.04f32, 0.16f32), 0.15f32, 0.065f32, 0.28f32, 5u32, 8u32, moss_b, moss_t)
+        // Front sluice cheek stone + moss cap
+        bk_box_rotz(mut op, math.Vec3.new(bx, WATER_SURFACE_Y - 0.02f32, 0.48f32), math.Vec3.new(0.15f32, 0.11f32, 0.18f32), side * -0.12f32, stone_l)
+        bk_sphere(mut op, math.Vec3.new(bx - side * 0.01f32, WATER_SURFACE_Y + 0.08f32, 0.46f32), 0.13f32, 0.048f32, 0.14f32, 5u32, 8u32, moss_b, moss_t)
+    }
+    // Subtle frothy white crest-lip mist puffs nestled right at the weir sill
+    bk_sphere(mut op, math.Vec3.new(gcx - hw * 0.38f32, WATER_SURFACE_Y - 0.06f32, 0.72f32), 0.18f32, 0.085f32, 0.14f32, 5u32, 8u32, fletch_core.Rgba.rgb(188u8, 228u8, 248u8), mist_c)
+    bk_sphere(mut op, math.Vec3.new(gcx + hw * 0.36f32, WATER_SURFACE_Y - 0.05f32, 0.74f32), 0.16f32, 0.075f32, 0.13f32, 5u32, 8u32, fletch_core.Rgba.rgb(188u8, 228u8, 248u8), mist_c)
 }
 
 priv fn bk_story_barrel(mut op: fletch_3d.Mesh3D, base: math.Vec3) {
@@ -2442,11 +2498,14 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     vx = vx + 1.2f32
                 }
             }
-            // Wooden crate prop beside left bridge pillar + mossy stone arch behind waterwheel
+            // Wooden crate prop beside left bridge pillar + deeply recessed mossy viaduct arch & dark aqueduct trough behind waterwheel
             let crate_a = fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
             let crate_b = fletch_core.Rgba.rgb(184u8, 132u8, 82u8)
-            let arch_moss_a = fletch_core.Rgba.rgb(146u8, 152u8, 140u8)
-            let arch_moss_b = fletch_core.Rgba.rgb(182u8, 186u8, 170u8)
+            let arch_moss_a = fletch_core.Rgba.rgb(96u8, 104u8, 94u8)
+            let arch_moss_b = fletch_core.Rgba.rgb(118u8, 126u8, 114u8)
+            let trough_c = fletch_core.Rgba.rgb(68u8, 76u8, 72u8)
+            let moss_va = fletch_core.Rgba.rgb(58u8, 136u8, 48u8)
+            let moss_vb = fletch_core.Rgba.rgb(108u8, 194u8, 72u8)
             for bi in 0..stage.bridges.len() {
                 let br = stage.bridges[bi]
                 let blx = mango_core.wx(br.x_px.to_f64()).to_f32()
@@ -2454,9 +2513,14 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 let b_by = mango_core.wy(br.y_px.to_f64()).to_f32()
                 bk_box(mut op, math.Vec3.new(blx - 0.44f32, floor_top + 0.20f32, FLOOR_Z_CENTER - 0.24f32), math.Vec3.new(0.20f32, 0.20f32, 0.20f32), crate_a)
                 bk_box(mut op, math.Vec3.new(blx - 0.44f32, floor_top + 0.41f32, FLOOR_Z_CENTER - 0.24f32), math.Vec3.new(0.22f32, 0.03f32, 0.22f32), crate_b)
-                bk_arch_ring(mut op, math.Vec3.new(b_cx, b_by - 0.56f32, -1.42f32), 0.72f32, 1.02f32, 0.44f32, 16u32, 0.0f32, 3.14159265f32, arch_moss_b)
-                bk_box(mut op, math.Vec3.new(b_cx - 0.86f32, b_by - 1.18f32, -1.42f32), math.Vec3.new(0.18f32, 0.65f32, 0.24f32), arch_moss_a)
-                bk_box(mut op, math.Vec3.new(b_cx + 0.86f32, b_by - 1.18f32, -1.42f32), math.Vec3.new(0.18f32, 0.65f32, 0.24f32), arch_moss_a)
+                bk_arch_ring(mut op, math.Vec3.new(b_cx, b_by - 0.56f32, -1.86f32), 0.60f32, 0.86f32, 0.42f32, 16u32, 0.0f32, 3.14159265f32, arch_moss_b)
+                bk_box(mut op, math.Vec3.new(b_cx - 0.72f32, b_by - 1.18f32, -1.86f32), math.Vec3.new(0.16f32, 0.65f32, 0.22f32), arch_moss_a)
+                bk_box(mut op, math.Vec3.new(b_cx + 0.72f32, b_by - 1.18f32, -1.86f32), math.Vec3.new(0.16f32, 0.65f32, 0.22f32), arch_moss_a)
+                bk_sphere(mut op, math.Vec3.new(b_cx - 0.34f32, b_by + 0.26f32, -1.82f32), 0.22f32, 0.07f32, 0.16f32, 5u32, 8u32, moss_va, moss_vb)
+                bk_sphere(mut op, math.Vec3.new(b_cx + 0.38f32, b_by + 0.22f32, -1.82f32), 0.20f32, 0.065f32, 0.15f32, 5u32, 8u32, moss_va, moss_vb)
+                // Dark mossy stone aqueduct sluice trough feeding behind the waterwheel
+                bk_box(mut op, math.Vec3.new(b_cx, b_by - 1.44f32, -2.14f32), math.Vec3.new(0.84f32, 0.22f32, 0.28f32), trough_c)
+                bk_box(mut op, math.Vec3.new(b_cx, b_by - 1.24f32, -2.02f32), math.Vec3.new(0.88f32, 0.05f32, 0.14f32), arch_moss_a)
                 // Stacked cedar log pile on bank (keep low mossy stone arch + waterwheel matching Three.js)
                 bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.09f32, -0.46f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.09f32, -0.46f32), 0.09f32, 0.09f32, 8u32, crate_a, crate_b)
                 bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.24f32, -0.48f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.24f32, -0.48f32), 0.085f32, 0.085f32, 8u32, crate_b, crate_a)
@@ -2473,12 +2537,12 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             if stage.has_wonder_flower {
                 let fx = mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()
                 let wf_base_y = surface_top_y_at_px(stage, stage.wonder_flower.x_px)
-                bk_shrine_portal(mut op, mut em_cool, fx, wf_base_y, -0.58f32, false)
+                bk_shrine_portal(mut op, mut em_cool, fx, wf_base_y, -0.58f32, false, true)
             }
             if stage.has_wonder_seed {
                 let sx = mango_core.wx(stage.wonder_seed.x_px.to_f64()).to_f32()
                 let ws_base_y = surface_top_y_at_px(stage, stage.wonder_seed.x_px)
-                bk_shrine_portal(mut op, mut em_cool, sx, ws_base_y, -0.58f32, false)
+                bk_shrine_portal(mut op, mut em_cool, sx, ws_base_y, -0.58f32, false, false)
             }
             if stage.has_last_star {
                 let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()
@@ -3177,7 +3241,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     let orrery_rotor_gpu = if orrery_hubs.len() > 0u64 { fletch_3d.load_mesh_gpu(build_orrery_rotor_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let bridge_rope_gpu = if stage.bridges.len() > 0u64 {
         let rm = fletch_3d.Mesh3D { vertices: [], indices: [] }
-        bk_box_rotz(mut rm, math.Vec3.ZERO, math.Vec3.new(0.5f32, 0.028f32, 0.028f32), 0.0f32, fletch_core.Rgba.rgb(168u8, 126u8, 78u8))
+        bk_box_rotz(mut rm, math.Vec3.ZERO, math.Vec3.new(0.5f32, 0.020f32, 0.020f32), 0.0f32, fletch_core.Rgba.rgb(186u8, 146u8, 94u8))
         fletch_3d.load_mesh_gpu(rm)
     } else {
         fletch_core.GpuMeshId.NONE

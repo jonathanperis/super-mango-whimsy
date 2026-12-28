@@ -587,7 +587,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   base = base * mix(vec3f(1.0), vec3f(0.70, 0.74, 0.64), terrace_foot * 0.70);
 
   let shore_ripple = 0.055 * sin(wpos.y * 5.4 + wpos.x * 3.1);
-  let c_wet = compute_clay_water_mask(wpos + vec3f(shore_ripple, 0.0, 0.0), 1.32, 0.42, 1.24, 0.78, 1.24);
+  let c_wet = compute_clay_water_mask(wpos + vec3f(shore_ripple, 0.0, 0.0), 1.50, 0.50, 1.24, 0.78, 1.24);
   let is_magma_wet = smoothstep(0.55, 0.78, params.seam_glow_strength);
   let wet_tint = mix(vec3f(0.34, 0.42, 0.48), vec3f(0.50, 0.36, 0.32), is_magma_wet);
   base = base * mix(vec3f(1.0), wet_tint, c_wet * 0.94);
@@ -661,7 +661,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let nh4 = nh * nh * nh * nh;
   let nh16 = nh4 * nh4 * nh4 * nh4;
   let bevel_band = smoothstep(0.38, 0.78, perturbed.y) * (1.0 - smoothstep(0.88, 0.99, perturbed.y));
-  let wet_spec = c_wet * 0.30 * mix(nh4, nh16, 0.75) * (0.35 + 0.65 * sh);
+  let wet_spec = c_wet * 0.42 * mix(nh4, nh16, 0.75) * (0.35 + 0.65 * sh);
   let bevel_spec = bevel_band * (0.06 * rim_f + 0.10 * nh16) * sun_mask;
   let spec_col = mix(vec3f(1.0, 0.96, 0.86), vec3f(0.58, 0.96, 1.0), wm * 0.60);
   let extra = eval_extra_lights_pbr(wpos, perturbed, w_base_c, 0.02, params.roughness);
@@ -961,25 +961,25 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   }
 
   if (eff_stars > 0.01) {
-    let suv1 = vec2f(az * 54.0, h * 76.0);
+    let suv1 = vec2f(az * 34.0, h * 48.0);
     let id1 = floor(suv1);
     let gv1 = fract(suv1) - vec2f(0.5);
     let rnd1 = fract(sin(dot(id1, vec2f(127.1, 311.7))) * 43758.5453);
-    let star_d1 = length(gv1 - vec2f((rnd1 - 0.5) * 0.56, (fract(rnd1 * 17.3) - 0.5) * 0.56));
-    let twinkle1 = 0.62 + 0.38 * sin(t * 3.2 + rnd1 * 43.0);
-    let star1 = (1.0 - smoothstep(0.0, 0.032, star_d1)) * select(0.0, 1.0, rnd1 > 0.78) * twinkle1;
+    let star_d1 = length(gv1 - vec2f((rnd1 - 0.5) * 0.52, (fract(rnd1 * 17.3) - 0.5) * 0.52));
+    let twinkle1 = 0.65 + 0.35 * sin(t * 3.2 + rnd1 * 43.0);
+    let star1 = pow(1.0 - smoothstep(0.0, 0.14, star_d1), 1.6) * select(0.0, 1.0, rnd1 > 0.78) * twinkle1;
 
-    let suv2 = vec2f(az * 112.0 + 17.3, h * 150.0 + 9.1);
+    let suv2 = vec2f(az * 58.0 + 17.3, h * 82.0 + 9.1);
     let id2 = floor(suv2);
     let gv2 = fract(suv2) - vec2f(0.5);
     let rnd2 = fract(sin(dot(id2, vec2f(269.5, 183.3))) * 43758.5453);
-    let star_d2 = length(gv2 - vec2f((rnd2 - 0.5) * 0.50, (fract(rnd2 * 23.7) - 0.5) * 0.50));
-    let twinkle2 = 0.55 + 0.45 * sin(t * 2.4 + rnd2 * 59.0);
-    let star2 = (1.0 - smoothstep(0.0, 0.024, star_d2)) * select(0.0, 1.0, rnd2 > 0.82) * twinkle2;
+    let star_d2 = length(gv2 - vec2f((rnd2 - 0.5) * 0.48, (fract(rnd2 * 23.7) - 0.5) * 0.48));
+    let twinkle2 = 0.60 + 0.40 * sin(t * 2.4 + rnd2 * 59.0);
+    let star2 = pow(1.0 - smoothstep(0.0, 0.11, star_d2), 1.6) * select(0.0, 1.0, rnd2 > 0.80) * twinkle2;
 
     let star_mask = smoothstep(-0.18, -0.02, h) * eff_stars;
-    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.74), rnd1) * star1 * star_mask * 1.95;
-    col = col + mix(vec3f(0.76, 0.90, 1.0), vec3f(1.0, 0.95, 0.86), rnd2) * star2 * star_mask * 0.85;
+    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.74), rnd1) * star1 * star_mask * 0.72;
+    col = col + mix(vec3f(0.76, 0.90, 1.0), vec3f(1.0, 0.95, 0.86), rnd2) * star2 * star_mask * 0.42;
   }
 
   return vec4f(max(col + vec3f(k), vec3f(0.0)), 1.0);
