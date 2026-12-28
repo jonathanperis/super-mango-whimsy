@@ -446,3 +446,81 @@ test "PR29 CameraRig3D.step_full vertical lead, kinetic pull-back, Victory orbit
     pd.on_step(rep_bh, 1.0f32, dt)
     assert pd.sy > 1.1f32 && pd.sx < 0.9f32
 }
+
+test "PR31 ParticleSystem3D emitters, pool wrap, 7-biome weather, and water shader" {
+    let wrapped = compute_ambient_wrapped_x(2.0f32, 0.5f32, 4.0f32, 4.0f32, 15.0f32)
+    assert wrapped >= -11.0f32 && wrapped <= 19.0f32
+    let gp = surface_particle_palette(.Grass)
+    let lp = surface_particle_palette(.LavaCrust)
+    assert gp.glint != lp.glint
+
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let ps = ParticleSystem3D.create(.SunpetalMeadow)
+        assert ps.active_count() == 0u64
+        ps.emit_dust(4.0f32, 0.5f32, 0.08f32, 6u32, 1.1f32, .Grass)
+        ps.emit_skid_dust(4.0f32, 0.5f32, 0.08f32, 1.0f32, .Wood)
+        ps.emit_sparkle(4.0f32, 1.0f32, 0.08f32, 10u32, fletch.Rgba.rgb(255u8, 224u8, 64u8))
+        ps.emit_pickup_arc(4.0f32, 1.0f32, 0.08f32, 4.6f32, 2.0f32, fletch.Rgba.rgb(255u8, 224u8, 94u8))
+        ps.emit_stomp_pop(4.0f32, 0.8f32, 0.08f32, 3u32, .Grass)
+        ps.emit_ground_pound_shock(4.0f32, 0.5f32, 0.08f32, .Stone)
+        ps.emit_splash(4.0f32, 0.72f32, 0.08f32, 10u32)
+        ps.emit_water_bubbles(4.0f32, 0.72f32, 0.08f32, 6u32)
+        ps.emit_flame_vortex(4.0f32, 0.72f32, 0.08f32, true)
+        ps.emit_saw_spark(4.0f32, 1.0f32, 0.08f32)
+        ps.emit_wonder_petal_burst(4.0f32, 1.0f32, 0.08f32, 20u32)
+        ps.emit_checkpoint_burst(4.0f32, 1.0f32, 0.08f32)
+        ps.emit_celebration_burst(4.0f32, 1.0f32, 0.08f32)
+        assert ps.active_count() > 60u64
+
+        // Pool wrap stays bounded under heavy emission
+        for _ in 0..80u32 {
+            ps.emit_dust(4.0f32, 0.5f32, 0.08f32, 4u32, 1.0f32, .Grass)
+        }
+        assert ps.active_count() <= DUST_POOL_SIZE + GLINT_POOL_SIZE + SPARKLE_POOL_SIZE + SPLASH_POOL_SIZE + WOOD_POOL_SIZE + RIPPLE_POOL_SIZE + SHOCK_POOL_SIZE
+
+        ps.step_and_collect(1.0f32 / 60.0f32, math.Vec3.new(4.35f32, 5.6f32, 13.0f32), math.Vec3.new(4.35f32, 2.4f32, 0.0f32), 4.35f32, 0.5f32)
+        assert ps.scratch_dust.len() > 0u64
+        assert ps.scratch_ambient.len() > 0u64
+        ps.set_biome(.FrostbiteGlacier)
+        assert ps.default_surface == .Snow
+        ps.clear_dynamic()
+        assert ps.active_count() == 0u64
+        ps.unload()
+    }
+}
+
+test "PR31 DioramaRenderer.on_step_fx delta-tracks cumulative report counters" {
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let r = DioramaRenderer.create(RenderPipelineConfig.software_320x180(), builtin_stage_1_1_visual())
+        r.particles.clear_dynamic()
+        let empty_fw = mango_core.MangoFletchWorld.new_empty(5u32)
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.new(2.0f32, 1.0f32, 0.08f32),
+            player_vel: math.Vec3.ZERO,
+            grounded: true,
+            in_water: false,
+            on_slippery: false,
+            on_climbable: false,
+            jumped: false,
+            stepped_up: false,
+            world_contacts: 0u32,
+            body_contacts: 0u32,
+            sensor_events: 0u32,
+            coins_collected: 1u32,
+            wonder_coins_collected: 0u32,
+            keys_collected: 0u32,
+            p_switches_triggered: 1u32,
+            stomps: 1u32,
+            hurt: false,
+            goal_reached: false,
+            particles_active: 0u64,
+            fnv1a_state: 0u64,
+        }
+        r.on_step_fx(rep, empty_fw, 1.0f32 / 60.0f32)
+        let after_first = r.particles.active_count()
+        assert after_first > 0u64
+        r.on_step_fx(rep, empty_fw, 1.0f32 / 60.0f32)
+        assert r.particles.active_count() == after_first
+        r.unload()
+    }
+}

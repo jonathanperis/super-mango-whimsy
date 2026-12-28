@@ -870,6 +870,7 @@ pub fn run_interactive(
                     p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                     let rep = fw.step(p_inp, dt)
                     audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                    renderer.on_step_fx(rep, fw, dt)
                     mango_facing_right = rep.facing_dir >= 0i8
                     pose_driver.on_step(rep, t_sec, dt)
                     mango_sx = pose_driver.sx; mango_sy = pose_driver.sy
@@ -959,6 +960,7 @@ pub fn run_interactive(
                 p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                 let rep = fw.step(p_inp, dt)
                 audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                renderer.on_step_fx(rep, fw, dt)
                 mango_facing_right = rep.facing_dir >= 0i8
                 pose_driver.on_step(rep, t_sec, dt)
                 mango_sx = pose_driver.sx; mango_sy = pose_driver.sy

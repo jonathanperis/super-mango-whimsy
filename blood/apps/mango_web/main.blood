@@ -1189,6 +1189,7 @@ pub fn mango_web_step_and_render(
                         p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                         let rep = sess.fw.step(p_inp, dt)
                         sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, dt)
+                        sess.renderer.on_step_fx(rep, sess.fw, dt)
                         sess.mango_facing_right = rep.facing_dir >= 0i8
                         sess.pose_driver.on_step(rep, sess.t_sec, dt)
                         sess.mango_sx = sess.pose_driver.sx; sess.mango_sy = sess.pose_driver.sy
@@ -1349,6 +1350,7 @@ pub fn mango_web_step_and_render(
                         p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                         let rep = sess.fw.step(p_inp, dt)
                         sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, dt)
+                        sess.renderer.on_step_fx(rep, sess.fw, dt)
                         sess.mango_facing_right = rep.facing_dir >= 0i8
                         sess.pose_driver.on_step(rep, sess.t_sec, dt)
                         sess.mango_sx = sess.pose_driver.sx; sess.mango_sy = sess.pose_driver.sy
@@ -1434,6 +1436,7 @@ pub fn mango_web_step_and_render(
                         p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                         let rep = sess.fw.step(p_inp, dt)
                         sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, dt)
+                        sess.renderer.on_step_fx(rep, sess.fw, dt)
                         sess.mango_facing_right = rep.facing_dir >= 0i8
                         sess.pose_driver.on_step(rep, sess.t_sec, dt)
                         sess.mango_sx = sess.pose_driver.sx; sess.mango_sy = sess.pose_driver.sy
