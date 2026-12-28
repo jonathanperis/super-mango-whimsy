@@ -31,6 +31,28 @@ pub struct SkinnedPartRuntime {
     pub texture: fletch.TextureId
     pub transform: math.Mat4
     pub node_index: i32
+    pub carapace_h: Vec<f32> = []
+}
+
+priv fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch.Rgba, fletch.Rgba) {
+    match biome {
+        .SunpetalMeadow | .CanopyGlade => (fletch.Rgba.rgb(19u8, 106u8, 122u8), fletch.Rgba.rgb(46u8, 182u8, 201u8)),
+        .MagmaBasalt => (fletch.Rgba.rgb(54u8, 30u8, 38u8), fletch.Rgba.rgb(186u8, 72u8, 38u8)),
+        .CloudspireSkyway => (fletch.Rgba.rgb(29u8, 104u8, 168u8), fletch.Rgba.rgb(98u8, 200u8, 248u8)),
+        .ObsidianKeep => (fletch.Rgba.rgb(50u8, 34u8, 84u8), fletch.Rgba.rgb(134u8, 80u8, 198u8)),
+        .FrostbiteGlacier => (fletch.Rgba.rgb(28u8, 88u8, 142u8), fletch.Rgba.rgb(114u8, 226u8, 255u8)),
+        .StarlightWhimsy => (fletch.Rgba.rgb(66u8, 32u8, 120u8), fletch.Rgba.rgb(216u8, 94u8, 232u8)),
+    }
+}
+
+priv fn lerp_carapace_rgba(a: fletch.Rgba, b: fletch.Rgba, t: f32) -> fletch.Rgba {
+    let k = std.f32.clamp(t, 0.0f32, 1.0f32)
+    fletch.Rgba.new(
+        (a.r.to_f32() + (b.r.to_f32() - a.r.to_f32()) * k).to_u8(),
+        (a.g.to_f32() + (b.g.to_f32() - a.g.to_f32()) * k).to_u8(),
+        (a.b.to_f32() + (b.b.to_f32() - a.b.to_f32()) * k).to_u8(),
+        255u8,
+    )
 }
 
 pub struct SkinnedAsset {
@@ -222,15 +244,27 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let p: view fletch.ModelPart = model.parts[i]
         let gid = fletch.load_mesh_gpu(p.mesh)
         let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch.Material3DExt.ggx() }
-        // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for true metallic gold reflections
+        // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for gold coins/stars while keeping silver steel cool
+        let is_gold_metal = p.material.albedo.r.to_i32() > p.material.albedo.b.to_i32() + 25i32 || key == "coin" || key == "wonder_coin" || key == "star" || key == "last_star" || key == "wonder_seed"
         let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
-            fletch.Material3D {
-                albedo: fletch.Rgba.rgb(255u8, 162u8, 16u8),
-                metallic: 0.56f32,
-                roughness: 0.22f32,
-                specular: 0.90f32,
-                emissive: fletch.Rgba.rgb(255u8, 136u8, 10u8),
-                emissive_strength: 0.16f32,
+            if is_gold_metal {
+                fletch.Material3D {
+                    albedo: fletch.Rgba.rgb(255u8, 162u8, 16u8),
+                    metallic: 0.56f32,
+                    roughness: 0.22f32,
+                    specular: 0.90f32,
+                    emissive: fletch.Rgba.rgb(255u8, 136u8, 10u8),
+                    emissive_strength: 0.16f32,
+                }
+            } else {
+                fletch.Material3D {
+                    albedo: p.material.albedo,
+                    metallic: 0.58f32,
+                    roughness: 0.24f32,
+                    specular: 0.92f32,
+                    emissive: fletch.BLACK,
+                    emissive_strength: 0.0f32,
+                }
             }
         } else {
             p.material
@@ -290,12 +324,41 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
 
     let rparts: Vec<SkinnedPartRuntime> = []
+    let is_spider = key == "spider"
+    let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
     for i in 0..anim.parts.len() {
-        let gid = fletch.load_mesh_gpu(anim.parts[i].base_mesh)
-        let vlen = anim.parts[i].base_mesh.vertices.len()
+        let base_m = anim.parts[i].base_mesh.clone()
+        let vlen = base_m.vertices.len()
+        let carapace_h: Vec<f32> = []
+        if is_spider && vlen > 0u64 {
+            let min_y = base_m.vertices[0].pos.y
+            let max_y = base_m.vertices[0].pos.y
+            for vi in 1..vlen {
+                let vy = base_m.vertices[vi].pos.y
+                if vy < min_y { min_y = vy }
+                if vy > max_y { max_y = vy }
+            }
+            let y_span = std.f32.max(0.05f32, max_y - min_y)
+            for vi in 0..vlen {
+                let col = base_m.vertices[vi].color
+                let rf = col.r.to_f32()
+                let gf = col.g.to_f32()
+                let bf = col.b.to_f32()
+                if gf > rf * 1.22f32 && col.g > 26u8 && bf < gf * 0.95f32 {
+                    let hf = std.f32.clamp((base_m.vertices[vi].pos.y - min_y) / y_span, 0.0f32, 1.0f32)
+                    let t_h = 0.25f32 + 0.75f32 * hf
+                    carapace_h.push(t_h)
+                    let nc = lerp_carapace_rgba(sp_dark, sp_bright, t_h)
+                    base_m.vertices[vi].color = fletch.Rgba.new(nc.r, nc.g, nc.b, col.a)
+                } else {
+                    carapace_h.push(-1.0f32)
+                }
+            }
+        }
+        let gid = fletch.load_mesh_gpu(base_m)
         let sv: Vec<fletch.Vertex3D> = Vec.with_capacity(vlen)
         for vi in 0..vlen {
-            sv.push(anim.parts[i].base_mesh.vertices[vi])
+            sv.push(base_m.vertices[vi])
         }
         let sk_w: fletch.SkinWeights = match anim.parts[i].skin {
             .Some(w) => w.clone(),
@@ -304,7 +367,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch.Material3DExt.ggx() }
         rparts.push(SkinnedPartRuntime {
             gpu_mesh: gid,
-            base_mesh: anim.parts[i].base_mesh.clone(),
+            base_mesh: move base_m,
             skin: move sk_w,
             morph_targets: anim.parts[i].morph_targets.clone(),
             morph_weights: anim.parts[i].morph_weights.clone(),
@@ -315,6 +378,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             texture: anim.parts[i].texture,
             transform: anim.parts[i].transform,
             node_index: anim.parts[i].node_index,
+            carapace_h: move carapace_h,
         })
     }
     let owned: Vec<fletch.TextureId> = []
@@ -341,6 +405,26 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         use_blender: false,
         desired_clip_name: if anim.clips.len() > 0u64 { anim.clips[0].name.clone() } else { "" },
     })
+    true
+}
+
+pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core.BiomeId) -> bool {
+    let idx = match bank.find_skinned_idx("spider") {
+        .Some(i) => i,
+        .None => return false,
+    }
+    let (sp_dark, sp_bright) = spider_carapace_palette(biome)
+    for part in mut bank.skinned[idx].parts {
+        if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
+        for vi in 0..part.base_mesh.vertices.len() {
+            let th = part.carapace_h[vi]
+            if th >= 0.0f32 {
+                let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
+                part.base_mesh.vertices[vi].color = fletch.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+            }
+        }
+    }
+    bank.skinned[idx].last_skin_time = -9999.0f32
     true
 }
 
