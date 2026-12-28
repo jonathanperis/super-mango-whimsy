@@ -14,6 +14,7 @@ pub struct BiomeKitGpu {
     pub wonder_ribbons_gpu: fletch.GpuMeshId
     pub bloom_ring_gpu: fletch.GpuMeshId
     pub shadow_ring_gpu: fletch.GpuMeshId
+    pub enemy_shadow_gpu: fletch.GpuMeshId
     pub spring_coil_gpu: fletch.GpuMeshId
     pub spring_cap_gpu: fletch.GpuMeshId
     pub platform_tile_gpu: fletch.GpuMeshId
@@ -38,6 +39,7 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch.Draw3D } {
     if !k.wonder_ribbons_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.wonder_ribbons_gpu); k.wonder_ribbons_gpu = fletch.GpuMeshId.NONE }
     if !k.bloom_ring_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.bloom_ring_gpu); k.bloom_ring_gpu = fletch.GpuMeshId.NONE }
     if !k.shadow_ring_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.shadow_ring_gpu); k.shadow_ring_gpu = fletch.GpuMeshId.NONE }
+    if !k.enemy_shadow_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.enemy_shadow_gpu); k.enemy_shadow_gpu = fletch.GpuMeshId.NONE }
     if !k.spring_coil_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.spring_coil_gpu); k.spring_coil_gpu = fletch.GpuMeshId.NONE }
     if !k.spring_cap_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.spring_cap_gpu); k.spring_cap_gpu = fletch.GpuMeshId.NONE }
     if !k.platform_tile_gpu.is_none() { let _ = fletch.unload_mesh_gpu(k.platform_tile_gpu); k.platform_tile_gpu = fletch.GpuMeshId.NONE }
@@ -1319,6 +1321,39 @@ priv fn build_shadow_ring_mesh() -> fletch.Mesh3D {
     m
 }
 
+priv fn build_enemy_shadow_mesh() -> fletch.Mesh3D {
+    let m = bk_empty()
+    let segs: u32 = 20u32
+    let two_pi = 6.2831853f32
+    let c_center = fletch.Rgba.new(8u8, 10u8, 16u8, 175u8)
+    let c_mid = fletch.Rgba.new(10u8, 12u8, 20u8, 96u8)
+    let c_out = fletch.Rgba.new(10u8, 12u8, 20u8, 0u8)
+    for i in 0..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * two_pi
+        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
+        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
+        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
+        bk_tri(
+            mut m,
+            math.Vec3.ZERO,
+            math.Vec3.new(ca1 * 0.24f32, 0.0f32, sa1 * 0.24f32),
+            math.Vec3.new(ca0 * 0.24f32, 0.0f32, sa0 * 0.24f32),
+            math.Vec3.Y,
+            c_center, c_mid, c_mid,
+        )
+        bk_quad(
+            mut m,
+            math.Vec3.new(ca0 * 0.24f32, 0.0f32, sa0 * 0.24f32),
+            math.Vec3.new(ca1 * 0.24f32, 0.0f32, sa1 * 0.24f32),
+            math.Vec3.new(ca1 * 0.35f32, 0.0f32, sa1 * 0.35f32),
+            math.Vec3.new(ca0 * 0.35f32, 0.0f32, sa0 * 0.35f32),
+            math.Vec3.Y,
+            c_mid, c_mid, c_out, c_out,
+        )
+    }
+    m
+}
+
 priv fn build_spring_coil_mesh() -> fletch.Mesh3D {
     let m = bk_empty()
     let base_b = fletch.Rgba.rgb(42u8, 86u8, 152u8)
@@ -2365,9 +2400,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         }
         .ObsidianKeep => {
             // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
-            let wall_c = fletch.Rgba.rgb(78u8, 92u8, 132u8)
-            let vault_c = fletch.Rgba.rgb(56u8, 68u8, 102u8)
-            let pier_c = fletch.Rgba.rgb(96u8, 112u8, 156u8)
+            let wall_c = fletch.Rgba.rgb(64u8, 76u8, 114u8)
+            let vault_c = fletch.Rgba.rgb(48u8, 58u8, 92u8)
+            let pier_c = fletch.Rgba.rgb(82u8, 96u8, 138u8)
             let iron_c = fletch.Rgba.rgb(62u8, 68u8, 92u8)
             let bronze_c = fletch.Rgba.rgb(186u8, 142u8, 76u8)
             let mullion_c = fletch.Rgba.rgb(36u8, 43u8, 66u8)
@@ -2700,6 +2735,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
     let wonder_ribbons_gpu = fletch.load_mesh_gpu(build_wonder_ribbons_mesh(world_w3d))
     let bloom_ring_gpu = fletch.load_mesh_gpu(build_bloom_ring_mesh())
     let shadow_ring_gpu = fletch.load_mesh_gpu(build_shadow_ring_mesh())
+    let enemy_shadow_gpu = fletch.load_mesh_gpu(build_enemy_shadow_mesh())
     let spring_coil_gpu = fletch.load_mesh_gpu(build_spring_coil_mesh())
     let spring_cap_gpu = fletch.load_mesh_gpu(build_spring_cap_mesh())
     let plat_tile_m = build_biome_platform_tile_mesh(stage.biome)
@@ -2710,7 +2746,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
 
     BiomeKitGpu {
         opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
-        wonder_ribbons_gpu, bloom_ring_gpu, shadow_ring_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
+        wonder_ribbons_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
         pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,
     }

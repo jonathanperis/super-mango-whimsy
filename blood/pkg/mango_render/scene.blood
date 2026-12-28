@@ -3296,8 +3296,8 @@ priv fn draw_translucent_fx_pass(
         }
     }
 
-    // Instanced enemy contact shadow rings beneath visible spiders & jumping spiders
-    if !r.kit.shadow_ring_gpu.is_none() {
+    // Instanced enemy contact shadow discs beneath visible spiders & jumping spiders
+    if !r.kit.enemy_shadow_gpu.is_none() {
         let lo_e = cam_x - 14.0f32
         let hi_e = cam_x + 14.0f32
         let e_sh: Vec<fletch.Instance3D> = []
@@ -3336,7 +3336,7 @@ priv fn draw_translucent_fx_pass(
                 emissive: fletch.BLACK, emissive_strength: 0.0f32,
             })
             reset_procedural_material_state()
-            fletch.draw_mesh_gpu_instanced(r.kit.shadow_ring_gpu, e_sh, fletch.TextureId.NONE)
+            fletch.draw_mesh_gpu_instanced(r.kit.enemy_shadow_gpu, e_sh, fletch.TextureId.NONE)
         }
     }
 

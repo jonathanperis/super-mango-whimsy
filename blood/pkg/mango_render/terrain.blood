@@ -87,7 +87,7 @@ priv fn scale_rgba(c: fletch.Rgba, mul: f32) -> fletch.Rgba {
 priv fn cap_style_for_biome(biome_id: str) -> CapStyle {
     if biome_id == "canopy_glade" { .LeafScallop }
     else if biome_id == "magma_basalt" { .BasaltSlab }
-    else if biome_id == "cloudspire_skyway" { .CloudMarble }
+    else if biome_id == "cloudspire_skyway" { .Turf }
     else if biome_id == "obsidian_keep" { .CastleCapstone }
     else if biome_id == "frostbite_glacier" { .SnowCap }
     else if biome_id == "starlight_whimsy" { .WhimsyCap }
