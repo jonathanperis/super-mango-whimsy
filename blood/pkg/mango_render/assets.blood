@@ -37,14 +37,132 @@ pub struct SkinnedPartRuntime {
     pub last_morph_weights: Vec<f32> = []
 }
 
-priv fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
+pub fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
     match biome {
         .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(24u8, 92u8, 108u8), fletch_core.Rgba.rgb(54u8, 152u8, 168u8)),
-        .MagmaBasalt => (fletch_core.Rgba.rgb(54u8, 30u8, 38u8), fletch_core.Rgba.rgb(186u8, 72u8, 38u8)),
+        .MagmaBasalt => (fletch_core.Rgba.rgb(28u8, 32u8, 46u8), fletch_core.Rgba.rgb(76u8, 86u8, 108u8)),
         .CloudspireSkyway => (fletch_core.Rgba.rgb(29u8, 104u8, 168u8), fletch_core.Rgba.rgb(98u8, 200u8, 248u8)),
         .ObsidianKeep => (fletch_core.Rgba.rgb(50u8, 34u8, 84u8), fletch_core.Rgba.rgb(134u8, 80u8, 198u8)),
         .FrostbiteGlacier => (fletch_core.Rgba.rgb(28u8, 88u8, 142u8), fletch_core.Rgba.rgb(114u8, 226u8, 255u8)),
         .StarlightWhimsy => (fletch_core.Rgba.rgb(66u8, 32u8, 120u8), fletch_core.Rgba.rgb(216u8, 94u8, 232u8)),
+    }
+}
+
+pub fn recompute_mesh_normals(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let nx: Vec<f32> = Vec.filled(vlen, 0.0f32)
+    let ny: Vec<f32> = Vec.filled(vlen, 0.0f32)
+    let nz: Vec<f32> = Vec.filled(vlen, 0.0f32)
+    let ilen = m.indices.len()
+    let ti: u64 = 0u64
+    while ti + 2u64 < ilen {
+        let i0 = m.indices[ti].to_u64()
+        let i1 = m.indices[ti + 1u64].to_u64()
+        let i2 = m.indices[ti + 2u64].to_u64()
+        if i0 < vlen && i1 < vlen && i2 < vlen {
+            let p0 = m.vertices[i0].pos
+            let p1 = m.vertices[i1].pos
+            let p2 = m.vertices[i2].pos
+            let e1x = p1.x - p0.x
+            let e1y = p1.y - p0.y
+            let e1z = p1.z - p0.z
+            let e2x = p2.x - p0.x
+            let e2y = p2.y - p0.y
+            let e2z = p2.z - p0.z
+            let fx = e1y * e2z - e1z * e2y
+            let fy = e1z * e2x - e1x * e2z
+            let fz = e1x * e2y - e1y * e2x
+            nx[i0] = nx[i0] + fx; ny[i0] = ny[i0] + fy; nz[i0] = nz[i0] + fz
+            nx[i1] = nx[i1] + fx; ny[i1] = ny[i1] + fy; nz[i1] = nz[i1] + fz
+            nx[i2] = nx[i2] + fx; ny[i2] = ny[i2] + fy; nz[i2] = nz[i2] + fz
+        }
+        ti = ti + 3u64
+    }
+    for vi in 0..vlen {
+        let len_sq = nx[vi] * nx[vi] + ny[vi] * ny[vi] + nz[vi] * nz[vi]
+        if len_sq > 0.0000001f32 {
+            let inv = 1.0f32 / std.f32.sqrt(len_sq)
+            m.vertices[vi].normal = math.Vec3.new(nx[vi] * inv, ny[vi] * inv, nz[vi] * inv)
+        } else {
+            m.vertices[vi].normal = math.Vec3.Y
+        }
+    }
+}
+
+pub fn sculpt_craggy_mountain_mesh(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let min_y = m.vertices[0].pos.y
+    let max_y = m.vertices[0].pos.y
+    for vi in 1..vlen {
+        let vy = m.vertices[vi].pos.y
+        if vy < min_y { min_y = vy }
+        if vy > max_y { max_y = vy }
+    }
+    let y_span = std.f32.max(0.05f32, max_y - min_y)
+    for vi in 0..vlen {
+        let p = m.vertices[vi].pos
+        let h = std.f32.clamp((p.y - min_y) / y_span, 0.0f32, 1.0f32)
+        let az = std.f32.atan2(p.z, p.x)
+        let env = std.f32.sin(h * 3.14159265f32) * (1.0f32 - 0.30f32 * h)
+        let r_scale = 1.0f32 + env * (
+            0.14f32 * std.f32.sin(az * 3.0f32 + h * 1.9f32) +
+            0.09f32 * std.f32.cos(az * 5.0f32 - h * 2.7f32) +
+            0.06f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(az * 4.0f32 + 0.7f32)))
+        )
+        let dy = env * 0.07f32 * std.f32.sin(az * 3.0f32 + 0.6f32)
+        m.vertices[vi].pos = math.Vec3.new(p.x * r_scale, p.y + dy, p.z * r_scale)
+    }
+    recompute_mesh_normals(mut m)
+}
+
+pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let sum_x: f32 = 0.0f32
+    let sum_y: f32 = 0.0f32
+    let sum_z: f32 = 0.0f32
+    for vi in 0..vlen {
+        let p = m.vertices[vi].pos
+        sum_x = sum_x + p.x
+        sum_y = sum_y + p.y
+        sum_z = sum_z + p.z
+    }
+    let inv_n = 1.0f32 / vlen.to_f32()
+    let cx = sum_x * inv_n
+    let cy = sum_y * inv_n
+    let cz = sum_z * inv_n
+    for vi in 0..vlen {
+        let p = m.vertices[vi].pos
+        let ox = p.x - cx
+        let oy = p.y - cy
+        let oz = p.z - cz
+        let len_sq = ox * ox + oy * oy + oz * oz
+        if len_sq > 0.00001f32 {
+            let inv_l = 1.0f32 / std.f32.sqrt(len_sq)
+            let dx = ox * inv_l
+            let dy = oy * inv_l
+            let dz = oz * inv_l
+            let ang_facet = 0.08f32 * std.f32.sin(dx * 7.5f32 + dz * 5.2f32) * std.f32.cos(dy * 6.4f32) +
+                0.05f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(dx * 4.2f32 - dz * 4.8f32)))
+            let sc = 1.0f32 + ang_facet
+            m.vertices[vi].pos = math.Vec3.new(cx + ox * sc, cy + oy * sc, cz + oz * sc)
+        }
+    }
+    recompute_mesh_normals(mut m)
+    for vi in 0..vlen {
+        let ny = m.vertices[vi].normal.y
+        let a = m.vertices[vi].color.a
+        if ny > 0.55f32 {
+            let t_m = std.f32.clamp((ny - 0.55f32) / 0.35f32, 0.0f32, 1.0f32)
+            let mc = lerp_carapace_rgba(fletch_core.Rgba.rgb(122u8, 134u8, 108u8), fletch_core.Rgba.rgb(88u8, 136u8, 66u8), t_m)
+            m.vertices[vi].color = fletch_core.Rgba.new(mc.r, mc.g, mc.b, a)
+        } else {
+            let t_s = std.f32.clamp((ny + 0.45f32) / 1.0f32, 0.0f32, 1.0f32)
+            let sc_c = lerp_carapace_rgba(fletch_core.Rgba.rgb(104u8, 98u8, 90u8), fletch_core.Rgba.rgb(154u8, 144u8, 128u8), t_s)
+            m.vertices[vi].color = fletch_core.Rgba.new(sc_c.r, sc_c.g, sc_c.b, a)
+        }
     }
 }
 
@@ -252,7 +370,20 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_float_rune = key == "float_platform" && p.material.albedo.b.to_i32() > p.material.albedo.r.to_i32() + 40i32
         let is_float_gold_trim = key == "float_platform" && p.material.metallic > 0.5f32
         let is_wonder_coin_violet = key == "wonder_coin" && p.material.albedo.b.to_i32() > p.material.albedo.r.to_i32() + 40i32
-        let gid = if is_last_star_inner {
+        let is_mountain = key == "mountain_alpine"
+        let is_waterfall_rock = key == "waterfall_rocks"
+        let is_signpost = key == "signpost"
+        let is_flag_banner = key == "checkpoint_flag" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 60i32
+        let is_flag_finial = key == "checkpoint_flag" && p.material.metallic > 0.5f32
+        let gid = if is_mountain {
+            let mm = p.mesh.clone()
+            sculpt_craggy_mountain_mesh(mut mm)
+            fletch_3d.load_mesh_gpu(mm)
+        } else if is_waterfall_rock {
+            let rm = p.mesh.clone()
+            sculpt_chiseled_boulder_mesh(mut rm)
+            fletch_3d.load_mesh_gpu(rm)
+        } else if is_last_star_inner {
             let sm = p.mesh.clone()
             for vi in 0..sm.vertices.len() {
                 let y_frac = std.f32.clamp((sm.vertices[vi].pos.y + 0.3f32) / 0.6f32, 0.0f32, 1.0f32)
@@ -330,6 +461,46 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 emissive: fletch_core.BLACK,
                 emissive_strength: 0.0f32,
             }
+        } else if is_waterfall_rock {
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(122u8, 134u8, 108u8), 0.18f32, 0.45f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32,
+                roughness: 0.88f32,
+                specular: 0.10f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_signpost {
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(158u8, 108u8, 66u8), 0.16f32, 0.40f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(158u8, 108u8, 66u8),
+                metallic: 0.0f32,
+                roughness: 0.78f32,
+                specular: 0.14f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_flag_banner {
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(238u8, 62u8, 54u8), 0.24f32, 0.48f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(238u8, 62u8, 54u8),
+                metallic: 0.0f32,
+                roughness: 0.56f32,
+                specular: 0.20f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_flag_finial {
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.88f32, 0.06f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(255u8, 214u8, 64u8),
+                metallic: 0.45f32,
+                roughness: 0.16f32,
+                specular: 0.96f32,
+                emissive: fletch_core.Rgba.rgb(245u8, 182u8, 36u8),
+                emissive_strength: 0.18f32,
+            }
         } else if is_float_rune {
             upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32)
             fletch_3d.Material3D {
@@ -363,14 +534,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.92f32 } else { 0.75f32 }, if is_coin { 0.05f32 } else { 0.10f32 })
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.95f32 } else { 0.75f32 }, if is_coin { 0.04f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 222u8, 74u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.74f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.10f32 } else { 0.16f32 },
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 226u8, 86u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.42f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.16f32 } else { 0.16f32 },
                     specular: if is_coin { 1.0f32 } else { 0.95f32 },
-                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 192u8, 46u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
-                    emissive_strength: if is_coin { 0.28f32 } else { 0.24f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 198u8, 42u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.18f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
@@ -445,7 +616,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
 
     let rparts: Vec<SkinnedPartRuntime> = []
-    let is_spider = key == "spider"
+    let is_spider = key == "spider" || key == "jumping_spider"
     let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
     for i in 0..anim.parts.len() {
         let base_m = anim.parts[i].base_mesh.clone()
@@ -563,27 +734,32 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
 }
 
 pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core.BiomeId) -> bool needs { fletch_3d.Draw3D } {
-    let idx = match bank.find_skinned_idx("spider") {
-        .Some(i) => i,
-        .None => return false,
-    }
     let (sp_dark, sp_bright) = spider_carapace_palette(biome)
-    for part in mut bank.skinned[idx].parts {
-        if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
-        for vi in 0..part.base_mesh.vertices.len() {
-            let th = part.carapace_h[vi]
-            if th >= 0.0f32 {
-                let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
-                part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+    let did_any = false
+    let keys: [str; 2] = ["spider", "jumping_spider"]
+    for ki in 0..2u64 {
+        let idx = match bank.find_skinned_idx(keys[ki]) {
+            .Some(i) => i,
+            .None => continue,
+        }
+        for part in mut bank.skinned[idx].parts {
+            if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
+            for vi in 0..part.base_mesh.vertices.len() {
+                let th = part.carapace_h[vi]
+                if th >= 0.0f32 {
+                    let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
+                    part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+                }
+            }
+            // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
+            if !part.gpu_mesh.is_none() {
+                let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
             }
         }
-        // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
-        if !part.gpu_mesh.is_none() {
-            let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
-        }
+        bank.skinned[idx].last_skin_time = -9999.0f32
+        did_any = true
     }
-    bank.skinned[idx].last_skin_time = -9999.0f32
-    true
+    did_any
 }
 
 pub fn SkinnedAsset.select_clip_by_name(mut asset: SkinnedAsset, name: str) -> bool {

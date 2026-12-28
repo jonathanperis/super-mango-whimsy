@@ -842,9 +842,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const tmtBlk = trackBlk(e, MAX_TANG_FLOATS * 4);
     const tcBlk = trackBlk(e, 16);
     const statusBlk = trackBlk(e, 64);
-    const mdescBlk = trackBlk(e, MAX_MESH_DESCS * 32);
-    const mvertsBlk = trackBlk(e, MAX_MESH_VERTS * 36);
-    const midxBlk = trackBlk(e, MAX_MESH_INDICES * 4);
+    let mdescBlk = allocBlk(e, MAX_MESH_DESCS * 32);
+    let mvertsBlk = allocBlk(e, MAX_MESH_VERTS * 36);
+    let midxBlk = allocBlk(e, MAX_MESH_INDICES * 4);
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     const ioBlk = trackBlk(e, MAX_IO_BYTES);
@@ -1521,26 +1521,50 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const syncGpuMeshes = () => {
       if (!renderer || !exportsObj) return;
-      const ok = e.mango_web_export_gpu_meshes(
-        handle,
-        mdescBlk.p, MAX_MESH_DESCS,
-        mvertsBlk.p, MAX_MESH_VERTS,
-        midxBlk.p, MAX_MESH_INDICES,
-        mcntBlk.p, 4,
-      );
-      if (!ok) {
-        errors.push('mango_web_export_gpu_meshes failed');
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const descCap = Math.floor(mdescBlk.bytes / 32);
+        const vertCap = Math.floor(mvertsBlk.bytes / 36);
+        const idxCap = midxBlk.bytes >>> 2;
+        const ok = e.mango_web_export_gpu_meshes(
+          handle,
+          mdescBlk.p, descCap,
+          mvertsBlk.p, vertCap,
+          midxBlk.p, idxCap,
+          mcntBlk.p, 4,
+        );
+        const cnt = new Uint32Array(e.memory.buffer, mcntBlk.p, 4);
+        const descCount = cnt[0];
+        const vertCount = cnt[1];
+        const idxCount = cnt[2];
+        if (!ok) {
+          const needDesc = descCount * 32;
+          const needVerts = vertCount * 36;
+          const needIdx = idxCount * 4;
+          let grew = false;
+          if (needDesc > mdescBlk.bytes) {
+            const next = Math.max(mdescBlk.bytes * 2, needDesc);
+            freeBlk(e, mdescBlk); mdescBlk = allocBlk(e, next); grew = true;
+          }
+          if (needVerts > mvertsBlk.bytes) {
+            const next = Math.max(mvertsBlk.bytes * 2, needVerts);
+            freeBlk(e, mvertsBlk); mvertsBlk = allocBlk(e, next); grew = true;
+          }
+          if (needIdx > midxBlk.bytes) {
+            const next = Math.max(midxBlk.bytes * 2, needIdx);
+            freeBlk(e, midxBlk); midxBlk = allocBlk(e, next); grew = true;
+          }
+          if (grew) continue;
+          errors.push('mango_web_export_gpu_meshes failed');
+          return;
+        }
+        const descs = readM15MeshDescs(e.memory, mdescBlk.p, descCount);
+        const vertsBytes = new Uint8Array(e.memory.buffer, mvertsBlk.p, vertCount * 36);
+        const idxBytes = new Uint8Array(e.memory.buffer, midxBlk.p, idxCount * 4);
+        renderer.syncMeshes(descs, vertsBytes, idxBytes);
+        qa.meshSyncCount += 1;
         return;
       }
-      const cnt = new Uint32Array(e.memory.buffer, mcntBlk.p, 4);
-      const descCount = cnt[0];
-      const vertCount = cnt[1];
-      const idxCount = cnt[2];
-      const descs = readM15MeshDescs(e.memory, mdescBlk.p, descCount);
-      const vertsBytes = new Uint8Array(e.memory.buffer, mvertsBlk.p, vertCount * 36);
-      const idxBytes = new Uint8Array(e.memory.buffer, midxBlk.p, idxCount * 4);
-      renderer.syncMeshes(descs, vertsBytes, idxBytes);
-      qa.meshSyncCount += 1;
+      errors.push('mango_web_export_gpu_meshes failed');
     };
 
     const syncGpuSkins = () => {
@@ -2468,6 +2492,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (exportsObj) {
         if (scratch) freeM15Scratch(exportsObj, scratch);
         freeBlk(exportsObj, ctbBlk);
+        freeBlk(exportsObj, mdescBlk);
+        freeBlk(exportsObj, mvertsBlk);
+        freeBlk(exportsObj, midxBlk);
         freeBlk(exportsObj, skinDescBlk);
         freeBlk(exportsObj, skinJointBlk);
         freeBlk(exportsObj, skinWeightBlk);

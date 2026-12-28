@@ -397,7 +397,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.bottom_bounce_strength = 0.34f32
             p.env_fill = 0.70f32
             p.sky_star_strength = 0.45f32
-            p.sky_aurora_strength = 0.85f32
+            p.sky_aurora_strength = 0.72f32
             p.sun_shaft_opacity = 0.065f32
             p.turf_tex_key = "glacier_snow_albedo"
             p.turf_norm_key = "glacier_snow_normal"
@@ -427,7 +427,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.bottom_bounce_strength = 0.44f32
             p.env_fill = 0.84f32
             p.sky_star_strength = 1.0f32
-            p.sky_aurora_strength = 1.0f32
+            p.sky_aurora_strength = 0.85f32
             p.sun_shaft_opacity = 0.045f32
             p.turf_tex_key = "whimsy_cap_albedo"
             p.turf_norm_key = "whimsy_cap_normal"
@@ -802,11 +802,19 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n_raw = normalize(normal);
   var n = n_raw;
   if (params.backdrop_mode > 2.5) {
-    let r1 = sin(wpos.x * 0.92 + wpos.y * 0.36) + 0.55 * cos(wpos.x * 2.15 - wpos.y * 0.74);
-    let r2 = sin(wpos.x * 4.25 + wpos.y * 2.10) * 0.38;
-    let ridge_x = r1 + r2;
-    let ridge_y = (sin(wpos.y * 1.45 - wpos.x * 0.42) + 0.45 * cos(wpos.y * 3.10 + wpos.x * 1.25)) * 0.48;
-    n = normalize(n_raw + vec3f(ridge_x * 0.28, ridge_y * 0.14, 0.0));
+    let f1 = sin(wpos.x * 0.92 + wpos.y * 0.36);
+    let r1 = 1.0 - abs(f1);
+    let f2 = cos(wpos.x * 2.15 - wpos.y * 0.74);
+    let r2 = 1.0 - abs(f2);
+    let f3 = sin(wpos.x * 4.25 + wpos.y * 2.10);
+    let r3 = 1.0 - abs(f3);
+    let df1 = select(-1.0, 1.0, f1 < 0.0) * cos(wpos.x * 0.92 + wpos.y * 0.36);
+    let df2 = select(-1.0, 1.0, f2 < 0.0) * (-sin(wpos.x * 2.15 - wpos.y * 0.74));
+    let df3 = select(-1.0, 1.0, f3 < 0.0) * cos(wpos.x * 4.25 + wpos.y * 2.10);
+    let ridge_x = df1 * 0.55 + df2 * 0.32 + df3 * 0.18;
+    let ridge_y = (df1 * 0.30 - df2 * 0.24 + df3 * 0.16) + 0.30 * cos(wpos.y * 2.65 + wpos.x * 0.85);
+    let flute = clamp(r1 * 0.50 + r2 * 0.32 + r3 * 0.18, 0.0, 1.0);
+    n = normalize(n_raw + vec3f(ridge_x * 0.42, ridge_y * 0.22, (flute - 0.5) * 0.12));
   }
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
@@ -826,11 +834,15 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let base_mist = 1.0 - smoothstep(-2.5, -0.35, wpos.y);
     styled_base = mix(soft_hill * valley_tint * mix(0.92, 1.05, contour) * mix(0.95, 1.05, wool_dapple), vec3f(0.34, 0.56, 0.56), base_mist * 0.28);
   } else if (params.backdrop_mode > 2.5) {
-    let fbm = sin(wpos.x * 0.95 + sin(wpos.y * 1.25) * 0.8) * 0.55 + cos(wpos.x * 2.45 - wpos.y * 1.85) * 0.30 + sin(wpos.x * 5.1 + wpos.y * 3.7) * 0.15;
-    let rock_col = mix(vec3f(0.18, 0.28, 0.46), vec3f(0.40, 0.52, 0.68), clamp(0.5 + 0.5 * fbm, 0.0, 1.0));
+    let rr1 = 1.0 - abs(sin(wpos.x * 0.95 + sin(wpos.y * 1.25) * 0.65));
+    let rr2 = 1.0 - abs(cos(wpos.x * 2.45 - wpos.y * 1.85));
+    let rr3 = 1.0 - abs(sin(wpos.x * 5.1 + wpos.y * 3.7));
+    let ridge_val = clamp(rr1 * 0.52 + rr2 * 0.30 + rr3 * 0.18, 0.0, 1.0);
+    let fbm = ridge_val * 2.0 - 1.0;
+    let rock_col = mix(vec3f(0.16, 0.25, 0.44), vec3f(0.42, 0.54, 0.70), ridge_val) * mix(0.76, 1.10, ridge_val);
     let snow_col = mix(vec3f(0.76, 0.84, 0.94), vec3f(1.0, 0.98, 0.93), smoothstep(-0.15, 0.55, dot(n, l)));
-    let snow_line = (wpos.y + 0.35) * 0.42 + smoothstep(0.22, 0.78, n.y) * 0.55 + fbm * 0.30;
-    let snow_mask = smoothstep(0.60, 0.78, snow_line);
+    let snow_line = (wpos.y + 0.35) * 0.42 + smoothstep(0.22, 0.78, n.y) * 0.55 + fbm * 0.28;
+    let snow_mask = smoothstep(0.56, 0.74, snow_line);
     styled_base = mix(rock_col, snow_col, snow_mask);
   }
   let base = mix(styled_base, styled_base * vec3f(0.24, 0.36, 0.86), wm * 0.84);
@@ -896,6 +908,41 @@ pub const SMW_SKY_DOME_WGSL: str = "struct Params {
   wonder_mix: f32,
 };
 
+fn eval_silk_aurora(
+  az: f32,
+  h: f32,
+  base_h: f32,
+  slope: f32,
+  f1: f32,
+  f2: f32,
+  spd: f32,
+  stri_f: f32,
+  phase: f32,
+  t: f32
+) -> vec3f {
+  let wave = base_h + az * slope + 0.046 * sin(az * f1 + t * spd + phase) + 0.022 * cos(az * f2 - t * spd * 0.72 + phase * 1.7);
+  let dh = h - wave;
+  let lower_edge = smoothstep(-0.022, 0.014, dh);
+  let rise_fade = exp(-max(0.0, dh) * 7.8);
+  let hem_d = dh * 42.0;
+  let hem_core = exp(-hem_d * hem_d);
+  let r1 = 0.5 + 0.5 * sin(az * stri_f + t * 0.48 + dh * 5.2 + phase);
+  let r2 = 0.5 + 0.5 * cos(az * (stri_f * 1.45) - t * 0.34 + dh * 3.8 + phase * 1.3);
+  let r1p = r1 * r1;
+  let r2p = r2 * r2;
+  let silk = 0.28 + 0.48 * r1p + 0.24 * r2p;
+  let fold_swell = 0.55 + 0.45 * sin(az * f1 * 0.85 - t * spd * 0.55 + phase * 2.1);
+  let intensity = lower_edge * rise_fade * silk * fold_swell + hem_core * (0.34 + 0.92 * r1p) * fold_swell * 1.25;
+  let rise_t = clamp(dh * 11.5, 0.0, 1.0);
+  let hue_drift = 0.5 + 0.5 * sin(az * 3.6 + t * 0.28 + phase);
+  let hem_col = mix(vec3f(0.22, 1.36, 0.82), vec3f(0.40, 1.24, 1.34), hue_drift * 0.46);
+  let mid_col = mix(vec3f(0.16, 0.90, 1.08), vec3f(0.76, 0.32, 1.12), 0.36 + 0.38 * hue_drift);
+  let top_col = mix(vec3f(0.88, 0.24, 1.08), vec3f(1.04, 0.36, 0.86), 0.5 + 0.5 * cos(az * 4.2 - t * 0.26 + phase));
+  let spec_a = mix(hem_col, mid_col, smoothstep(0.0, 0.30, rise_t));
+  let spectral = mix(spec_a, top_col, smoothstep(0.22, 0.78, rise_t));
+  return spectral * intensity;
+}
+
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let k = normal.x * 0.0 + uv.x * 0.0 + color.x * 0.0;
   let d = normalize(wpos - u3d.camera_pos.xyz);
@@ -909,7 +956,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let v_col = mix(params.valley_color.xyz, vec3f(0.300, 0.075, 0.260), wm);
   let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.110, 0.058, 0.280), wm);
   let eff_stars = max(params.star_strength, wm * 1.45);
-  let eff_aurora = max(params.aurora_strength, wm * 1.45);
+  let eff_aurora = max(params.aurora_strength, wm * 1.25);
   let eff_disk = params.sun_disk_strength * (1.0 - wm);
 
   let t_low = smoothstep(-0.34, -0.18, h);
@@ -946,31 +993,17 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     col = mix(col, vec3f(1.0, 1.0, 0.94), core * eff_disk);
   }
 
-  let az = d.x / max(abs(d.z) + 0.35, 0.35);
+  let az = atan2(d.x, -d.z);
+  if (wm > 0.002) {
+    let tw_h = (h + 0.185) * 14.5;
+    col = col + vec3f(0.78, 0.40, 0.62) * exp(-tw_h * tw_h) * 0.24 * wm;
+  }
   if (eff_aurora > 0.01) {
-    let w1 = -0.05 + az * 0.08 + 0.042 * sin(az * 2.4 + t * 0.24 + 0.55);
-    let dh1 = h - w1;
-    let le1 = smoothstep(-0.018, 0.010, dh1);
-    let rf1 = exp(-max(0.0, dh1) * 10.5);
-    let r1 = pow(0.5 + 0.5 * sin(az * 16.0 + t * 0.45 + dh1 * 4.5), 2.0);
-    let cur1 = mix(vec3f(0.16, 1.28, 0.86), vec3f(0.76, 0.30, 1.15), clamp(dh1 * 7.5, 0.0, 1.0)) * (le1 * rf1 * (0.28 + 0.72 * r1));
-
-    let w2 = 0.01 - az * 0.09 + 0.038 * cos(az * 2.9 - t * 0.20 + 2.4);
-    let dh2 = h - w2;
-    let le2 = smoothstep(-0.020, 0.010, dh2);
-    let rf2 = exp(-max(0.0, dh2) * 11.5);
-    let r2 = pow(0.5 + 0.5 * cos(az * 20.0 - t * 0.36 + 1.1), 2.0);
-    let cur2 = mix(vec3f(0.24, 0.96, 1.18), vec3f(0.96, 0.34, 1.00), clamp(dh2 * 8.0, 0.0, 1.0)) * (le2 * rf2 * (0.25 + 0.75 * r2));
-
-    let w3 = 0.06 + az * 0.05 + 0.032 * sin(az * 3.4 + t * 0.16 + 4.1);
-    let dh3 = h - w3;
-    let le3 = smoothstep(-0.016, 0.012, dh3);
-    let rf3 = exp(-max(0.0, dh3) * 12.5);
-    let r3 = pow(0.5 + 0.5 * sin(az * 12.0 - t * 0.28 + 2.8), 2.0);
-    let cur3 = mix(vec3f(0.22, 1.15, 0.92), vec3f(0.62, 0.38, 1.18), clamp(dh3 * 8.5, 0.0, 1.0)) * (le3 * rf3 * (0.20 + 0.80 * r3));
-
-    let mask_a = smoothstep(-0.20, -0.05, h);
-    col = col + (cur1 * 0.50 + cur2 * 0.40 + cur3 * 0.28) * mask_a * eff_aurora;
+    let c1 = eval_silk_aurora(az, h, -0.045,  0.15, 2.6, 5.4,  0.26, 17.5, 0.55, t);
+    let c2 = eval_silk_aurora(az, h,  0.025, -0.11, 2.2, 4.6, -0.22, 19.0, 3.15, t);
+    let c3 = eval_silk_aurora(az, h,  0.065,  0.08, 3.1, 6.2,  0.18, 16.5, 4.85, t);
+    let mask_a = smoothstep(-0.19, -0.095, h);
+    col = col + (c1 * 0.86 + c2 * 0.64 + c3 * 0.34) * mask_a * eff_aurora;
   }
 
   if (eff_stars > 0.01) {
@@ -1142,7 +1175,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let base_fall = mix(params.deep_color.xyz * 0.78, params.shallow_color.xyz * 1.24, clamp(0.46 + ripple * 0.36, 0.0, 1.0));
   let base = mix(base_flat, base_fall, is_front);
   let casc_tint = mix(base, base * 0.72 + casc.xyz * 0.32, 0.34 * is_front * (1.0 - params.fluid_emissive * 0.8));
-  let sh = sample_shadow(wpos);
+  let sh_raw = sample_shadow(wpos);
+  let sh = mix(0.76 + 0.24 * sh_raw, sh_raw, is_front);
   let h = normalize(l + v);
   let spec = pow(max(dot(n, h), 0.0), 64.0) * (0.48 + fresnel * 0.52);
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.16 * is_front;
@@ -1155,7 +1189,9 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let rib1 = 1.0 - abs(sin(wpos.x * 6.8 - t * 1.6 + wpos.z * 4.2));
   let rib2 = 1.0 - abs(cos(wpos.x * 4.6 + t * 2.1 - wpos.z * 5.8));
   let caustic = smoothstep(0.58, 0.94, rib1 * rib2) * is_top * 0.26 * near_river;
-  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.36 + fall_ribbon_b * 0.24 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.56);
+  let plunge_fade = mix(1.0, smoothstep(-1.90, -1.28, wpos.y), is_front);
+  let plunge_froth = smoothstep(-1.18, -1.72, wpos.y) * smoothstep(-1.94, -1.52, wpos.y) * is_front * 0.52;
+  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.36 + fall_ribbon_b * 0.24 + lip_foam + side_foam + top_foam + edge_foam + plunge_froth, 0.0, 0.72);
   let w_streak = 0.5 + 0.5 * sin(uv.x * 22.0 + wpos.y * 4.4 + t * 2.8);
   let w_streak2 = 0.5 + 0.5 * cos(uv.x * 14.0 - wpos.y * 3.2 + t * 2.1);
   let w_tint = mix(vec3f(0.08, 0.14, 0.58), mix(vec3f(0.20, 0.92, 1.0), vec3f(0.74, 0.38, 1.0), w_streak2), clamp(fresnel * 0.65 + ripple * 0.35 + w_streak * 0.55, 0.0, 1.0));
@@ -1173,7 +1209,10 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let lit = mix(lit_base, eff_foam, wake_foam);
   let horiz_fade = smoothstep(-2.4, -13.2, wpos.z) * is_top;
   let chute_edge = mix(1.0, smoothstep(0.0, 0.22, uv.x) * smoothstep(0.0, 0.22, 1.0 - uv.x), is_front);
-  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.94), mix(0.84, 0.0, horiz_fade) * mix(0.64, 0.92, foam) * chute_edge);
+  let top_alpha = mix(0.98, 0.0, horiz_fade);
+  let fall_alpha = 0.86 * mix(0.64, 0.92, foam) * chute_edge * plunge_fade;
+  let out_alpha = mix(top_alpha, fall_alpha, is_front);
+  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.94), out_alpha);
 }
 "
 

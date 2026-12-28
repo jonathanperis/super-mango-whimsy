@@ -742,7 +742,7 @@ priv fn build_water_gap_block_styled(cx: f32, width: f32, top_y: f32, top_c: fle
     let idxs: Vec<u32> = []
     let hw = width * 0.5f32
     let x0 = cx - hw
-    let bot_y = top_y - WATER_BODY_H
+    let bot_y = std.f32.max(top_y - WATER_BODY_H, VALLEY_RIVER_Y - 0.45f32)
     let z0 = FLOOR_Z_CENTER - 0.84f32
     let z1 = FLOOR_Z_CENTER + 0.84f32
     let segs_x: u32 = 8u32
@@ -1218,14 +1218,20 @@ pub fn build_stage_terrain_gpu_ex(
         let zc = if p.is_pillar { PILLAR_Z_CENTER } else { FLOOR_Z_CENTER }
         let sz = if p.is_pillar { PILLAR_SCALE_Z } else { FLOOR_SCALE_Z }
         let kind: CliffKind = if p.is_pillar { .Pillar } else { .Terrace }
-        let cr = if p.is_pillar { 0.14f32 } else { 0.24f32 }
-        let ov_x = if p.is_pillar { 0.04f32 } else { 0.08f32 }
+        let cr = if p.is_pillar { 0.18f32 } else { 0.24f32 }
+        let ov_x = if p.is_pillar { 0.08f32 } else { 0.08f32 }
+        let rel_a = if p.is_pillar { 0.34f32 } else { 0.26f32 }
+        let rel_b = if p.is_pillar { 0.44f32 } else { 0.36f32 }
         let p_seed = 300i32 + pi.to_i32() * 23i32
         let tcap = build_sculpted_cap_styled(x0, x1, top_y, zc, sz, ov_x, cr, 1.0f32, 0.22f32, 0.30f32, p_seed, style, palette.turf_tint)
-        let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, 0.26f32, 0.36f32, p_seed, biome_id)
+        let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, rel_a, rel_b, p_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)
         append_ao_pad(mut contact_ao_acc, x0 + w3 * 0.5f32, floor_top_y + 0.025f32, zc, w3 * 0.56f32 + 0.18f32, 0.92f32 * sz, ao_col)
+        if is_meadow && p.is_pillar {
+            add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.16f32, floor_top_y + 0.01f32, zc + 0.48f32, 0.5f32, 1.18f32, 0.72f32, 0.84f32), fletch_core.Rgba.rgb(118u8, 128u8, 96u8))
+            add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.16f32, floor_top_y + 0.01f32, zc + 0.48f32, 2.3f32, 1.14f32, 0.70f32, 0.82f32), fletch_core.Rgba.rgb(108u8, 122u8, 88u8))
+        }
         if has_velvet_turf && !p.is_pillar {
             append_grass_shell_span(mut grass_shells_acc, x0, x1, top_y, zc, sz, world_w3d)
         }
@@ -1355,11 +1361,10 @@ pub fn build_stage_terrain_gpu_ex(
         }
         if is_lush {
             let gcx = gap_centers_x[ai]
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx - 0.52f32, floor_top_y - 0.12f32, 0.58f32, 0.3f32, 0.88f32, 0.84f32, 0.92f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx + 0.52f32, floor_top_y - 0.12f32, 0.62f32, 2.7f32, 0.86f32, 0.80f32, 0.90f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx - 0.68f32, WATER_SURFACE_Y - 0.22f32, 0.42f32, 1.3f32, 0.72f32, 0.66f32, 0.76f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx + 0.68f32, WATER_SURFACE_Y - 0.22f32, 0.46f32, 3.8f32, 0.70f32, 0.64f32, 0.74f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx, WATER_SURFACE_Y - 0.18f32, -0.58f32, 0.4f32, 1.10f32, 0.96f32, 1.05f32), fletch_core.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx - 0.56f32, floor_top_y - 0.12f32, 0.58f32, 0.3f32, 0.88f32, 0.84f32, 0.92f32), fletch_core.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx + 0.56f32, floor_top_y - 0.12f32, 0.62f32, 2.7f32, 0.86f32, 0.80f32, 0.90f32), fletch_core.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx - 0.72f32, WATER_SURFACE_Y - 0.22f32, 0.42f32, 1.3f32, 0.72f32, 0.66f32, 0.76f32), fletch_core.WHITE)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx + 0.72f32, WATER_SURFACE_Y - 0.22f32, 0.46f32, 3.8f32, 0.70f32, 0.64f32, 0.74f32), fletch_core.WHITE)
         }
     }
 
