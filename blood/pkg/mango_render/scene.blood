@@ -3758,16 +3758,10 @@ priv fn render_frame_core(
         .None => CameraRig3D.pose_at_x(cam_x),
     }
     let vp_aspect = dst.w / std.f32.max(1.0f32, dst.h)
-    if vp_aspect < 1.35f32 {
-        let half_rad = (cam.fovy * 0.5f32) * 0.0174532925f32
-        let scale = std.f32.min(2.05f32, 1.48f32 / std.f32.max(0.45f32, vp_aspect))
-        cam.fovy = std.f32.clamp(2.0f32 * std.f32.atan(std.f32.tan(half_rad) * scale) * 57.2957795f32, cam.fovy, 62.0f32)
-    }
-    if vp_aspect < 1.0f32 {
-        let p_delta = 1.0f32 - std.f32.max(0.45f32, vp_aspect)
-        cam.position.z = cam.position.z + p_delta * 7.8f32
-        cam.position.y = cam.position.y + p_delta * 0.55f32
-        cam.target.y = cam.target.y + p_delta * 0.65f32
+    cam = apply_viewport_aspect_to_camera(cam, vp_aspect)
+    if use_live && vp_aspect < 1.0f32 {
+        let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
+        cam = apply_portrait_horizontal_framing(cam, vp_aspect, mango_core.wx(pose.x_px).to_f32(), pose.facing_right, world_w3d)
     }
     if cam_override is .None && r.shake_amp > 0.001f32 {
         let sx = std.f32.sin(time_sec * 57.0f32) * r.shake_amp * 0.45f32
@@ -4500,6 +4494,84 @@ pub fn draw_collision_debug_3d(cam_x: f32, cw: view fletch_physics3d.CollisionWo
         fletch_core.Rgba.new(64u8, 204u8, 255u8, 200u8),
     )
     fletch_3d.end_mode_3d()
+}
+
+pub fn apply_viewport_aspect_to_camera(cam: fletch_3d.Camera3D, vp_aspect: f32) -> fletch_3d.Camera3D {
+    let fovy = cam.fovy
+    let tx = cam.target.x
+    let ty = cam.target.y
+    let tz = cam.target.z
+    let px = cam.position.x
+    let py = cam.position.y
+    let pz = cam.position.z
+    if vp_aspect < 1.0f32 {
+        let t = std.f32.clamp((1.0f32 - vp_aspect) / 0.52f32, 0.0f32, 1.0f32)
+        fovy = fovy + t * 7.0f32
+        let dist_scale = 1.0f32 + t * 0.58f32
+        let ox = px - tx
+        let oy = py - ty
+        let oz = pz - tz
+        ty = ty + t * 1.10f32
+        px = tx + ox * dist_scale
+        py = ty + oy * dist_scale
+        pz = tz + oz * dist_scale
+    } else if vp_aspect < 1.15f32 {
+        let t_near = std.f32.clamp((1.15f32 - vp_aspect) / 0.15f32, 0.0f32, 1.0f32)
+        let dist_scale = 1.0f32 + t_near * 0.08f32
+        let ox = px - tx
+        let oy = py - ty
+        let oz = pz - tz
+        px = tx + ox * dist_scale
+        py = ty + oy * dist_scale
+        pz = tz + oz * dist_scale
+    }
+    fletch_3d.Camera3D {
+        position: math.Vec3.new(px, py, pz),
+        target: math.Vec3.new(tx, ty, tz),
+        up: cam.up,
+        fovy,
+        projection: cam.projection,
+        z_near: cam.z_near,
+        z_far: cam.z_far,
+    }
+}
+
+pub fn apply_portrait_horizontal_framing(
+    cam: fletch_3d.Camera3D,
+    vp_aspect: f32,
+    player_x3: f32,
+    facing_right: bool,
+    world_w3d: f32,
+) -> fletch_3d.Camera3D {
+    if vp_aspect >= 1.0f32 { return cam }
+    let t = std.f32.clamp((1.0f32 - vp_aspect) / 0.52f32, 0.0f32, 1.0f32)
+    let dist_scale = 1.0f32 + t * 0.58f32
+    let dz = std.f32.max(2.0f32, BASE_CAM_OFFSET_Z * dist_scale - DEFAULT_ACTOR_FOCUS_Z)
+    let vis_half_w = dz * std.f32.tan((cam.fovy * 0.5f32) * fletch_core.DEG_TO_RAD) * vp_aspect
+    let land_half_w = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    if vis_half_w >= land_half_w { return cam }
+    let min_px = std.f32.max(vis_half_w - 0.35f32, 1.95f32)
+    let max_px = std.f32.max(min_px, world_w3d - min_px)
+    let face_sign: f32 = if facing_right { 1.0f32 } else { -1.0f32 }
+    let p_bias = t * (26.0f32 / mango_core.TILE_SIZE.to_f32()) * face_sign
+    let want_tx = std.f32.clamp(player_x3 + p_bias, min_px, max_px)
+    let dx = if cam.target.x <= land_half_w + 0.25f32 && want_tx < cam.target.x {
+        want_tx - cam.target.x
+    } else if cam.target.x >= world_w3d - land_half_w - 0.25f32 && want_tx > cam.target.x {
+        want_tx - cam.target.x
+    } else {
+        0.0f32
+    }
+    if std.f32.abs(dx) < 0.0001f32 { return cam }
+    fletch_3d.Camera3D {
+        position: math.Vec3.new(cam.position.x + dx, cam.position.y, cam.position.z),
+        target: math.Vec3.new(cam.target.x + dx, cam.target.y, cam.target.z),
+        up: cam.up,
+        fovy: cam.fovy,
+        projection: cam.projection,
+        z_near: cam.z_near,
+        z_far: cam.z_far,
+    }
 }
 
 priv fn pick_post_rt(r: view DioramaRenderer, cur_is_a: bool, web_post_idx: u64) -> fletch_core.RenderTextureId {

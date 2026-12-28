@@ -88,6 +88,25 @@ function extractGpuErrorMessage(ev: unknown): string {
   return String(ev || 'WebGPU uncapturederror');
 }
 
+export function isIosWebKit(nav?: { userAgent?: string; maxTouchPoints?: number }): boolean {
+  const n = nav ?? (typeof navigator !== 'undefined' ? navigator : undefined);
+  if (!n) return false;
+  const ua = n.userAgent ?? '';
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && (n.maxTouchPoints ?? 0) > 1;
+}
+
+export function resolvePreferredWebBackend(
+  urlParam: string | null,
+  webgpuUnavailable: boolean,
+  iosWebKit: boolean,
+): 'auto' | 'webgpu' | 'webgl2' {
+  if (urlParam === 'webgpu') return 'webgpu';
+  if (urlParam === 'webgl2') return 'webgl2';
+  if (webgpuUnavailable || iosWebKit) return 'webgl2';
+  return 'auto';
+}
+
 const LIMITS: M15Limits = {
   maxV3: 65536,
   maxI3: 196608,
@@ -659,12 +678,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     return;
   }
   let activeCanvas: HTMLCanvasElement = initialCanvas;
+  const iosWebKit = isIosWebKit();
   let webgpuUnavailable = false;
   let fallbackInFlight = false;
+  let glContextLost = false;
+  let pendingContextRestore = false;
   let gpuErrorCount = 0;
+  let earlyDeviceLostReason: string | null = null;
+  let earlyGpuErrorMessage: string | null = null;
   let renderedFrameCount = 0;
   const effectivePreferredBackend = (): 'auto' | 'webgpu' | 'webgl2' =>
-    webgpuUnavailable && preferredBackend === 'auto' ? 'webgl2' : preferredBackend;
+    resolvePreferredWebBackend(preferredParam, webgpuUnavailable, iosWebKit);
 
   const qa: BloodWebQaApi = {
     ready: false,
@@ -769,8 +793,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       width: initSize.w,
       height: initSize.h,
       preferredBackend: effectivePreferredBackend(),
-      onDeviceLost: (info) => onDeviceLost?.(info),
-      onUncapturedError: (ev) => onGpuError?.(extractGpuErrorMessage(ev)),
+      onDeviceLost: (info) => {
+        if (onDeviceLost) {
+          onDeviceLost(info);
+          return;
+        }
+        const msg =
+          info && typeof info === 'object' && 'message' in info
+            ? String((info as { message?: unknown }).message || 'device lost')
+            : 'device lost';
+        earlyDeviceLostReason = earlyDeviceLostReason ?? msg;
+      },
+      onUncapturedError: (ev) => {
+        const msg = extractGpuErrorMessage(ev);
+        if (onGpuError) {
+          onGpuError(msg);
+          return;
+        }
+        gpuErrorCount += 1;
+        earlyGpuErrorMessage = earlyGpuErrorMessage ?? msg;
+      },
     });
     renderer = initRenderer;
     qa.backend = initRenderer.backend;
@@ -1418,8 +1460,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       audio.unlock(qa.biome);
     };
     const onFirstGesture = () => audio.unlock(qa.biome);
+    let recoverWebGl2Context: () => Promise<void> = async () => {};
+    const onWebGlContextLost = (ev: Event) => {
+      ev.preventDefault();
+      glContextLost = true;
+    };
+    const onWebGlContextRestored = () => {
+      if (disposed) return;
+      glContextLost = false;
+      void recoverWebGl2Context();
+    };
     window.addEventListener('keydown', onKeyDownText);
     activeCanvas.addEventListener('pointerdown', onFirstGesture);
+    activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
+    activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
 
     const knownC3dKeys = new Set<string>();
     const knownC2dKeys = new Set<string>();
@@ -1545,19 +1599,74 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       fresh.width = activeCanvas.width;
       fresh.height = activeCanvas.height;
       activeCanvas.removeEventListener('pointerdown', onFirstGesture);
+      activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
+      activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
       inputCtrl.dispose();
       activeCanvas.replaceWith(fresh);
       activeCanvas = fresh;
       inputCtrl = attachWebInputListeners(activeCanvas);
       activeCanvas.addEventListener('pointerdown', onFirstGesture);
+      activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
+      activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
+    };
+
+    recoverWebGl2Context = async () => {
+      if (disposed || !exportsObj || !handle || qa.backend !== 'webgl2') return;
+      if (resizing || fallbackInFlight) {
+        pendingContextRestore = true;
+        return;
+      }
+      fallbackInFlight = true;
+      resizing = true;
+      try {
+        const curSize = computeSize();
+        const curW = activeCanvas.width || curSize.w;
+        const curH = activeCanvas.height || curSize.h;
+        renderer?.dispose();
+        renderer = null;
+        replaceCanvasForBackendSwitch();
+        const next = await createM15WebRenderer({
+          canvas: activeCanvas,
+          width: curW,
+          height: curH,
+          preferredBackend: 'webgl2',
+        });
+        renderer = next;
+        qa.backend = next.backend;
+        e.mango_web_resize(handle, curW, curH);
+        e.mango_web_invalidate_gpu_caches?.(handle);
+        knownC3dKeys.clear();
+        knownC2dKeys.clear();
+        syncGpuMeshes();
+        syncGpuSkins();
+        syncCompTextures();
+      } catch (err) {
+        errors.push(`webgl2 context restore: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        resizing = false;
+        fallbackInFlight = false;
+        if (pendingContextRestore) {
+          pendingContextRestore = false;
+          void recoverWebGl2Context();
+        } else if (pendingResize) {
+          const pr = pendingResize;
+          pendingResize = null;
+          void applyResize(pr.w, pr.h);
+        }
+      }
     };
 
     const fallbackToWebGl2 = async (reason: string) => {
       if (disposed || fallbackInFlight || !exportsObj || !handle || preferredBackend === 'webgpu' || qa.backend === 'webgl2') {
-        if (!disposed && !resizing && !fallbackInFlight && pendingResize) {
-          const pr = pendingResize;
-          pendingResize = null;
-          void applyResize(pr.w, pr.h);
+        if (!disposed && !resizing && !fallbackInFlight) {
+          if (pendingContextRestore) {
+            pendingContextRestore = false;
+            void recoverWebGl2Context();
+          } else if (pendingResize) {
+            const pr = pendingResize;
+            pendingResize = null;
+            void applyResize(pr.w, pr.h);
+          }
         }
         return;
       }
@@ -1597,7 +1706,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         resizing = false;
         fallbackInFlight = false;
         pendingFallbackReason = null;
-        if (pendingResize) {
+        if (pendingContextRestore) {
+          pendingContextRestore = false;
+          void recoverWebGl2Context();
+        } else if (pendingResize) {
           const pr = pendingResize;
           pendingResize = null;
           void applyResize(pr.w, pr.h);
@@ -1619,7 +1731,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     onGpuError = (message) => {
       gpuErrorCount += 1;
-      if (preferredBackend === 'auto' && qa.backend === 'webgpu' && renderedFrameCount <= 30 && gpuErrorCount >= 3) {
+      if (preferredBackend === 'auto' && qa.backend === 'webgpu' && renderedFrameCount <= 30 && gpuErrorCount >= 1) {
         void fallbackToWebGl2(`WebGPU uncaptured errors (${gpuErrorCount}): ${message}`);
       }
     };
@@ -1669,6 +1781,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           knownC3dKeys.clear();
           knownC2dKeys.clear();
           syncGpuMeshes();
+          syncGpuSkins();
           syncCompTextures();
         }
       } catch (err) {
@@ -1679,6 +1792,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         pendingFallbackReason = null;
         if (fr && !disposed && !fallbackInFlight && handle && preferredBackend === 'auto' && qa.backend === 'webgpu') {
           void fallbackToWebGl2(fr);
+        } else if (pendingContextRestore) {
+          pendingContextRestore = false;
+          void recoverWebGl2Context();
         } else if (pendingResize) {
           const pr = pendingResize;
           pendingResize = null;
@@ -1757,7 +1873,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       lastTime = now;
 
       try {
-        if (!resizing && !fallbackInFlight && renderer) {
+        if (!resizing && !fallbackInFlight && !glContextLost && renderer) {
         if (renderer.isLost?.() && qa.backend === 'webgpu' && preferredBackend === 'auto') {
           void fallbackToWebGl2('device lost');
           return;
@@ -2296,6 +2412,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
       activeCanvas.removeEventListener('pointerdown', onFirstGesture);
+      activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
+      activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
       inputCtrl.dispose();
       hudUi?.dispose();
       popupRoot?.remove();
@@ -2318,6 +2436,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
     window.addEventListener('pagehide', cleanup, { once: true });
+
+    if (
+      preferredBackend === 'auto' &&
+      qa.backend === 'webgpu' &&
+      (earlyDeviceLostReason || earlyGpuErrorMessage || gpuErrorCount >= 1 || renderer?.isLost?.())
+    ) {
+      await fallbackToWebGl2(earlyDeviceLostReason || earlyGpuErrorMessage || 'early WebGPU init error');
+    }
 
     rafId = requestAnimationFrame(stepFrame);
   } catch (err) {
