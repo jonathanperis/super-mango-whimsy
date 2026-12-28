@@ -2,7 +2,7 @@ namespace mango_render
 
 test "M0 mango_render clear preview matches background RGBA" {
     let vp = RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
-    let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
+    let bg = fletch_core.Rgba.new(37u8, 118u8, 214u8, 255u8)
     let got = render_clear_preview(vp, bg)
     assert got == bg
 }
@@ -37,7 +37,7 @@ test "M2 Headless.Software renders Stage 1-1 poses deterministically" {
     assert rep.mismatched == 0u64
 
     // Sky top pixel should be predominantly blue-alpine
-    let sky_px = fletch.image_get_pixel(spawn_a, 80u32, 6u32)
+    let sky_px = fletch_2d.image_get_pixel(spawn_a, 80u32, 6u32)
     assert sky_px.b > sky_px.r
 
     // Mid-valley & goal frames render non-empty distinct scenes
@@ -65,7 +65,7 @@ test "M2 WorldInteractionField texture and 12-slot ExtraLights3D mapping" {
 }
 
 test "M2 WorldAudioState ducking, Wonder 1.12x pitch, and rumble specs" {
-    provide { fletch.Headless.Audio(48000u32) } {
+    provide { fletch_audio.Headless.Audio(48000u32) } {
         let st = WorldAudioState.load_and_start_world1([], [], [], [])
         st.apply_mix(0.85, true)
         assert st.wonder_active
@@ -77,7 +77,7 @@ test "M2 WorldAudioState ducking, Wonder 1.12x pitch, and rumble specs" {
 }
 
 test "PR30 WorldAudioState filter state precedence and expanded feedback tracker" {
-    provide { fletch.Headless.Audio(48000u32), fletch.Input.Test } {
+    provide { fletch_audio.Headless.Audio(48000u32), fletch_core.Input.Test } {
         let st = WorldAudioState.load_and_start_world1([], [], [], [])
         assert st.filter_mode == 0u8
         st.set_filter_state(false, true)
@@ -107,7 +107,7 @@ test "PR30 WorldAudioState filter state precedence and expanded feedback tracker
 }
 
 test "M2 linear HDR color conversion helper matches sRGB curve" {
-    let sky_lin = rgba_srgb_to_linear_rgba(fletch.Rgba.rgb(128u8, 255u8, 0u8))
+    let sky_lin = rgba_srgb_to_linear_rgba(fletch_core.Rgba.rgb(128u8, 255u8, 0u8))
     assert sky_lin.r > 50u8 && sky_lin.r < 60u8
     assert sky_lin.g == 255u8
     assert sky_lin.b == 0u8
@@ -138,21 +138,21 @@ test "M2 Bugbot regressions: authored extra lights and morph->skin order" {
     }
     assert found_star
 
-    let v0 = fletch.Vertex3D.new(math.Vec3.new(1.0f32, 2.0f32, 3.0f32), math.Vec3.Y, math.Vec2.ZERO, fletch.WHITE)
-    let base = fletch.Mesh3D { vertices: [v0], indices: [] }
-    let mt = fletch.MorphTarget {
+    let v0 = fletch_3d.Vertex3D.new(math.Vec3.new(1.0f32, 2.0f32, 3.0f32), math.Vec3.Y, math.Vec2.ZERO, fletch_core.WHITE)
+    let base = fletch_3d.Mesh3D { vertices: [v0], indices: [] }
+    let mt = fletch_3d.MorphTarget {
         pos_deltas: [math.Vec3.new(0.0f32, 1.5f32, 0.0f32)],
         normal_deltas: [math.Vec3.ZERO],
     }
-    let no_skin = fletch.SkinWeights { joints: [], weights: [] }
-    let dst_morph_only: Vec<fletch.Vertex3D> = [v0]
+    let no_skin = fletch_3d.SkinWeights { joints: [], weights: [] }
+    let dst_morph_only: Vec<fletch_3d.Vertex3D> = [v0]
     let upd_m = eval_part_morph_and_skin(base, [mt.clone()], [1.0f32], no_skin, [], mut dst_morph_only)
     assert upd_m
     assert std.f32.abs(dst_morph_only[0].pos.y - 3.5f32) < 0.001f32
 
-    let skin = fletch.SkinWeights { joints: [[0u16, 0u16, 0u16, 0u16]], weights: [[1.0f32, 0.0f32, 0.0f32, 0.0f32]] }
+    let skin = fletch_3d.SkinWeights { joints: [[0u16, 0u16, 0u16, 0u16]], weights: [[1.0f32, 0.0f32, 0.0f32, 0.0f32]] }
     let tx_mat = math.Mat4.from_translation(math.Vec3.new(5.0f32, 0.0f32, 0.0f32))
-    let dst_both: Vec<fletch.Vertex3D> = [v0]
+    let dst_both: Vec<fletch_3d.Vertex3D> = [v0]
     let upd_b = eval_part_morph_and_skin(base, [mt], [1.0f32], skin, [tx_mat], mut dst_both)
     assert upd_b
     assert std.f32.abs(dst_both[0].pos.x - 6.0f32) < 0.001f32
@@ -219,7 +219,7 @@ test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
         }
         let renderer = DioramaRenderer.create(cfg, move stage)
         // Seed non-default maps + GGX ext before rendering procedural fire_flame_gpu, goal_halo_gpu, kit.*, and water_mesh_gpu
-        fletch.set_material_maps_3d(fletch.PbrMaterialMaps {
+        fletch_3d.set_material_maps_3d(fletch_3d.PbrMaterialMaps {
             normal_map: renderer.interaction_tex,
             metallic_roughness_map: renderer.interaction_tex,
             emissive_map: renderer.interaction_tex,
@@ -227,9 +227,9 @@ test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
             occlusion_strength: 0.5f32,
             use_mr_ao: true,
         })
-        fletch.set_material_ext_3d(fletch.Material3DExt.ggx())
+        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
         renderer.render_frame(mut bank, stage_1_1_goal_cam_x(), 1648.0, 188.0, 0.5f32, 0.0f32)
-        let (_mat, maps, ext) = fletch.get_material_state_3d()
+        let (_mat, maps, ext) = fletch_3d.get_material_state_3d()
         assert maps.normal_map.is_none()
         assert maps.metallic_roughness_map.is_none()
         assert maps.emissive_map.is_none()
@@ -241,7 +241,7 @@ test "M3 Bugbot regression: procedural draws reset PBR material maps and ext" {
 }
 
 test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracker" {
-    provide { fletch.Headless.Software(160u32, 90u32), fletch.Headless.Audio(48000u32), fletch.Input.Test } {
+    provide { fletch.Headless.Software(160u32, 90u32), fletch_audio.Headless.Audio(48000u32), fletch_core.Input.Test } {
         let bank = AssetBank.new()
         bank.populate_procedural_fallbacks()
         let stage = builtin_stage_1_1_visual()
@@ -249,7 +249,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
         let cx = mango_core.wx(first_coin.x_px.to_f64()).to_f32()
         let cy = mango_core.wy(first_coin.y_px.to_f64()).to_f32()
         let fw = mango_core.MangoFletchWorld.new_empty(5u32)
-        let cid_coin = fw.cw.spawn(fletch.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, 0.08f32), math.Vec3.new(0.4f32, 0.4f32, 0.5f32)).with_filter(fletch.CollisionFilter.trigger()))
+        let cid_coin = fw.cw.spawn(fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, 0.08f32), math.Vec3.new(0.4f32, 0.4f32, 0.5f32)).with_filter(fletch_core.CollisionFilter.trigger()))
         fw.sensors.push(mango_core.FwSensor {
             collider: cid_coin,
             pos: math.Vec3.new(cx, cy, 0.08f32),
@@ -258,7 +258,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
             value: 1.0f32,
             active: true,
         })
-        let cid_plat = fw.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(5.0f32, 2.0f32, 0.08f32), math.Vec3.new(0.75f32, 0.25f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
+        let cid_plat = fw.cw.spawn(fletch_physics3d.Collider3DDef.static_box(math.Vec3.new(5.0f32, 2.0f32, 0.08f32), math.Vec3.new(0.75f32, 0.25f32, 0.5f32)).with_filter(fletch_core.CollisionFilter.world_solid()))
         fw.moving_plats.push(mango_core.FwMovingPlat {
             collider: cid_plat,
             base_pos: math.Vec3.new(5.0f32, 2.0f32, 0.08f32),
@@ -268,7 +268,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
             is_crumble: false, is_bridge: false, triggered: false, timer: 0.0f32, active: true,
             prev_pos: math.Vec3.new(5.0f32, 2.0f32, 0.08f32),
         })
-        let cid_gate = fw.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(6.0f32, 1.5f32, 0.08f32), math.Vec3.new(0.25f32, 1.0f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
+        let cid_gate = fw.cw.spawn(fletch_physics3d.Collider3DDef.static_box(math.Vec3.new(6.0f32, 1.5f32, 0.08f32), math.Vec3.new(0.25f32, 1.0f32, 0.5f32)).with_filter(fletch_core.CollisionFilter.world_solid()))
         fw.gates.push(mango_core.FwGate {
             collider: cid_gate,
             pos: math.Vec3.new(6.0f32, 1.5f32, 0.08f32),
@@ -288,7 +288,7 @@ test "M4 render_frame_live hides collected sensors and syncs AudioFeedbackTracke
             enable_csm: false, enable_hdr_postfx: false, enable_god_rays: false, enable_dof: false,
             enable_bloom: false, enable_cas: false, enable_ssao: false, enable_mist: false, enable_vignette: false, use_unique_post_rts: false,
         }, move stage)
-        let full = fletch.RectF.new(0.0f32, 0.0f32, 160.0f32, 90.0f32)
+        let full = fletch_core.RectF.new(0.0f32, 0.0f32, 160.0f32, 90.0f32)
         renderer.render_frame_live(mut bank, stage_1_1_spawn_cam_x(), MangoVisualPose { x_px: 64.0, y_px: 220.0, facing_right: false, scale_x: 0.9f32, scale_y: 1.1f32 }, 0.6f32, 1.0f32, full, LiveFrameOptions { clear_bg: true, draw_debug: true }, fw)
         let img = fletch.Headless.snapshot_image()
         assert img.w == 160u32 && img.h == 90u32
@@ -367,8 +367,8 @@ test "M7B AssetBank.register_rgba8_retained replaces fallback textures cleanly" 
         let new_id = bank.find_texture("grass_turf_albedo")
         assert !new_id.is_none()
         assert new_id != old_id
-        assert !fletch.is_texture_valid(old_id)
-        assert fletch.is_texture_valid(new_id)
+        assert !fletch_2d.is_texture_valid(old_id)
+        assert fletch_2d.is_texture_valid(new_id)
 
         // Reject mismatched pixel length without overwriting live texture
         let bad_rgba: Vec<u8> = Vec.filled(8u64, 0u8)
@@ -460,8 +460,8 @@ test "PR31 ParticleSystem3D emitters, pool wrap, 7-biome weather, and water shad
         assert ps.active_count() == 0u64
         ps.emit_dust(4.0f32, 0.5f32, 0.08f32, 6u32, 1.1f32, .Grass)
         ps.emit_skid_dust(4.0f32, 0.5f32, 0.08f32, 1.0f32, .Wood)
-        ps.emit_sparkle(4.0f32, 1.0f32, 0.08f32, 10u32, fletch.Rgba.rgb(255u8, 224u8, 64u8))
-        ps.emit_pickup_arc(4.0f32, 1.0f32, 0.08f32, 4.6f32, 2.0f32, fletch.Rgba.rgb(255u8, 224u8, 94u8))
+        ps.emit_sparkle(4.0f32, 1.0f32, 0.08f32, 10u32, fletch_core.Rgba.rgb(255u8, 224u8, 64u8))
+        ps.emit_pickup_arc(4.0f32, 1.0f32, 0.08f32, 4.6f32, 2.0f32, fletch_core.Rgba.rgb(255u8, 224u8, 94u8))
         ps.emit_stomp_pop(4.0f32, 0.8f32, 0.08f32, 3u32, .Grass)
         ps.emit_ground_pound_shock(4.0f32, 0.5f32, 0.08f32, .Stone)
         ps.emit_splash(4.0f32, 0.72f32, 0.08f32, 10u32)
@@ -609,5 +609,38 @@ test "PR33 Worlds 5-7 diorama craft, orrery rotor, and all 5 lighting presets" {
         assert k7.orrery_hubs.len() > 0u64
         assert !k7.orrery_rotor_gpu.is_none()
         k7.unload()
+    }
+}
+
+test "PR35 handcrafted Worlds 1-4 landmarks, goal arches, and elevated trap hangers" {
+    let w1_json = "{\"id\":\"w1_p1\",\"phaseCode\":\"1-1\",\"biome\":\"sunpetal_meadow\",\"screen_count\":4,\"floor_gaps\":[],\"axe_traps\":[{\"pillar_x\":640,\"y\":160,\"is_spin\":false}],\"spike_rows\":[{\"x\":820,\"y\":140,\"tile_count\":4}],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let w2_json = "{\"id\":\"w2_p1\",\"phaseCode\":\"2-1\",\"biome\":\"canopy_glade\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let w3_json = "{\"id\":\"w3_p1\",\"phaseCode\":\"3-1\",\"biome\":\"magma_basalt\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let w4_json = "{\"id\":\"w4_p1\",\"phaseCode\":\"4-1\",\"biome\":\"cloudspire_skyway\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let d1 = std.json.Doc.parse(w1_json)?
+    let d2 = std.json.Doc.parse(w2_json)?
+    let d3 = std.json.Doc.parse(w3_json)?
+    let d4 = std.json.Doc.parse(w4_json)?
+    let st1 = stage_visual_from_doc_node(d1.root())
+    let st2 = stage_visual_from_doc_node(d2.root())
+    let st3 = stage_visual_from_doc_node(d3.root())
+    let st4 = stage_visual_from_doc_node(d4.root())
+
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let k1 = build_biome_kit_gpu(st1)
+        assert k1.opaque_verts > 0u64 && k1.emissive_verts > 0u64
+        k1.unload()
+
+        let k2 = build_biome_kit_gpu(st2)
+        assert k2.opaque_verts > 0u64 && k2.emissive_verts > 0u64
+        k2.unload()
+
+        let k3 = build_biome_kit_gpu(st3)
+        assert k3.opaque_verts > 0u64 && k3.emissive_verts > 0u64
+        k3.unload()
+
+        let k4 = build_biome_kit_gpu(st4)
+        assert k4.opaque_verts > 0u64 && k4.emissive_verts > 0u64
+        k4.unload()
     }
 }

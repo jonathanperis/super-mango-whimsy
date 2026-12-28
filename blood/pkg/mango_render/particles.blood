@@ -19,11 +19,11 @@ priv const PI_F32: f32 = 3.14159265f32
 
 @derive(Copy)
 pub struct SurfaceParticlePalette {
-    pub dust: [fletch.Rgba; 4]
-    pub fleck: [fletch.Rgba; 4]
-    pub crumble: [fletch.Rgba; 4]
-    pub glint: fletch.Rgba
-    pub shock: fletch.Rgba
+    pub dust: [fletch_core.Rgba; 4]
+    pub fleck: [fletch_core.Rgba; 4]
+    pub crumble: [fletch_core.Rgba; 4]
+    pub glint: fletch_core.Rgba
+    pub shock: fletch_core.Rgba
 }
 
 @derive(Copy)
@@ -44,7 +44,7 @@ struct DustParticle {
     vx: f32 = 0.0f32
     vy: f32 = 0.0f32
     vz: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -65,7 +65,7 @@ struct GlintParticle {
     vz: f32 = 0.0f32
     ax: f32 = 0.0f32
     ay: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -90,7 +90,7 @@ struct SparkleParticle {
     curl_freq: f32 = 0.0f32
     curl_amp: f32 = 0.0f32
     phase: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -107,7 +107,7 @@ struct SplashParticle {
     vx: f32 = 0.0f32
     vy: f32 = 0.0f32
     vz: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -132,7 +132,7 @@ struct WoodParticle {
     rx: f32 = 0.0f32
     ry: f32 = 0.0f32
     rz: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -146,7 +146,7 @@ struct RippleParticle {
     x: f32 = 0.0f32
     y: f32 = 0.0f32
     z: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -159,7 +159,7 @@ struct ShockParticle {
     x: f32 = 0.0f32
     y: f32 = 0.0f32
     z: f32 = 0.0f32
-    col: fletch.Rgba = fletch.WHITE
+    col: fletch_core.Rgba = fletch_core.WHITE
 }
 
 @derive(Copy)
@@ -176,20 +176,20 @@ struct AmbientMote {
     day_opacity: f32
     spin: f32
     kind: u8 // 0 = mote/ember/snow, 1 = petal/wisp, 2 = butterfly
-    day_col: fletch.Rgba
-    firefly_col: fletch.Rgba
+    day_col: fletch_core.Rgba
+    firefly_col: fletch_core.Rgba
 }
 
 pub struct ParticleSystem3D {
     pub biome: mango_core.BiomeId
     pub default_surface: mango_core.SurfaceMaterialId
-    quad_gpu: fletch.GpuMeshId
-    octa_gpu: fletch.GpuMeshId
-    drop_gpu: fletch.GpuMeshId
-    chip_gpu: fletch.GpuMeshId
-    ring_gpu: fletch.GpuMeshId
-    puff_tex: fletch.TextureId
-    glint_tex: fletch.TextureId
+    quad_gpu: fletch_core.GpuMeshId
+    octa_gpu: fletch_core.GpuMeshId
+    drop_gpu: fletch_core.GpuMeshId
+    chip_gpu: fletch_core.GpuMeshId
+    ring_gpu: fletch_core.GpuMeshId
+    puff_tex: fletch_core.TextureId
+    glint_tex: fletch_core.TextureId
     dust_pool: Vec<DustParticle>
     glint_pool: Vec<GlintParticle>
     sparkle_pool: Vec<SparkleParticle>
@@ -215,33 +215,33 @@ pub struct ParticleSystem3D {
     drift_time: f32
     bfly_drift_time: f32
     rng_state: u32
-    scratch_dust: Vec<fletch.Instance3D>
-    scratch_glint: Vec<fletch.Instance3D>
-    scratch_sparkle: Vec<fletch.Instance3D>
-    scratch_splash: Vec<fletch.Instance3D>
-    scratch_wood: Vec<fletch.Instance3D>
-    scratch_ring: Vec<fletch.Instance3D>
-    scratch_ambient: Vec<fletch.Instance3D>
+    scratch_dust: Vec<fletch_3d.Instance3D>
+    scratch_glint: Vec<fletch_3d.Instance3D>
+    scratch_sparkle: Vec<fletch_3d.Instance3D>
+    scratch_splash: Vec<fletch_3d.Instance3D>
+    scratch_wood: Vec<fletch_3d.Instance3D>
+    scratch_ring: Vec<fletch_3d.Instance3D>
+    scratch_ambient: Vec<fletch_3d.Instance3D>
 }
 
-priv fn hex_rgb(h: u32) -> fletch.Rgba {
+priv fn hex_rgb(h: u32) -> fletch_core.Rgba {
     let r = ((h >> 16u32) & 0xFFu32).to_u8()
     let g = ((h >> 8u32) & 0xFFu32).to_u8()
     let b = (h & 0xFFu32).to_u8()
-    fletch.Rgba.rgb(r, g, b)
+    fletch_core.Rgba.rgb(r, g, b)
 }
 
-priv fn lerp_rgb_u8(a: fletch.Rgba, b: fletch.Rgba, t: f32) -> fletch.Rgba {
+priv fn lerp_rgb_u8(a: fletch_core.Rgba, b: fletch_core.Rgba, t: f32) -> fletch_core.Rgba {
     let k = std.f32.clamp(t, 0.0f32, 1.0f32)
     let r = (a.r.to_f32() + (b.r.to_f32() - a.r.to_f32()) * k).to_u8()
     let g = (a.g.to_f32() + (b.g.to_f32() - a.g.to_f32()) * k).to_u8()
     let bl = (a.b.to_f32() + (b.b.to_f32() - a.b.to_f32()) * k).to_u8()
-    fletch.Rgba.rgb(r, g, bl)
+    fletch_core.Rgba.rgb(r, g, bl)
 }
 
-priv fn rgba_with_alpha(c: fletch.Rgba, alpha01: f32) -> fletch.Rgba {
+priv fn rgba_with_alpha(c: fletch_core.Rgba, alpha01: f32) -> fletch_core.Rgba {
     let a = (std.f32.clamp(alpha01, 0.0f32, 1.0f32) * 255.0f32).to_u8()
-    fletch.Rgba.new(c.r, c.g, c.b, a)
+    fletch_core.Rgba.new(c.r, c.g, c.b, a)
 }
 
 priv fn pos_mod(x: f32, span: f32) -> f32 {
@@ -443,20 +443,20 @@ priv fn make_proc_glint_tex(size: u32) -> image.Image {
     image.Image { w: size, h: size, pixels: move px }
 }
 
-priv fn build_unit_quad_mesh() -> fletch.Mesh3D {
+priv fn build_unit_quad_mesh() -> fletch_3d.Mesh3D {
     let n = math.Vec3.Z
-    let verts: Vec<fletch.Vertex3D> = [
-        fletch.Vertex3D.new(math.Vec3.new(-0.5f32, -0.5f32, 0.0f32), n, math.Vec2.new(0.0f32, 1.0f32), fletch.WHITE),
-        fletch.Vertex3D.new(math.Vec3.new(0.5f32, -0.5f32, 0.0f32), n, math.Vec2.new(1.0f32, 1.0f32), fletch.WHITE),
-        fletch.Vertex3D.new(math.Vec3.new(0.5f32, 0.5f32, 0.0f32), n, math.Vec2.new(1.0f32, 0.0f32), fletch.WHITE),
-        fletch.Vertex3D.new(math.Vec3.new(-0.5f32, 0.5f32, 0.0f32), n, math.Vec2.new(0.0f32, 0.0f32), fletch.WHITE),
+    let verts: Vec<fletch_3d.Vertex3D> = [
+        fletch_3d.Vertex3D.new(math.Vec3.new(-0.5f32, -0.5f32, 0.0f32), n, math.Vec2.new(0.0f32, 1.0f32), fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.5f32, -0.5f32, 0.0f32), n, math.Vec2.new(1.0f32, 1.0f32), fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.5f32, 0.5f32, 0.0f32), n, math.Vec2.new(1.0f32, 0.0f32), fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(-0.5f32, 0.5f32, 0.0f32), n, math.Vec2.new(0.0f32, 0.0f32), fletch_core.WHITE),
     ]
     let idxs: Vec<u32> = [0u32, 1u32, 2u32, 0u32, 2u32, 3u32]
-    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+    fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
-priv fn build_unit_octa_mesh() -> fletch.Mesh3D {
-    let verts: Vec<fletch.Vertex3D> = []
+priv fn build_unit_octa_mesh() -> fletch_3d.Mesh3D {
+    let verts: Vec<fletch_3d.Vertex3D> = []
     let idxs: Vec<u32> = []
     let dirs: [math.Vec3; 6] = [
         math.Vec3.new(0.0f32, 1.0f32, 0.0f32),
@@ -476,16 +476,16 @@ priv fn build_unit_octa_mesh() -> fletch.Mesh3D {
         let c = dirs[faces[fi * 3u64 + 2u64].to_u64()]
         let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
         let base = verts.len().to_u32()
-        verts.push(fletch.Vertex3D.new(a, n, math.Vec2.ZERO, fletch.WHITE))
-        verts.push(fletch.Vertex3D.new(b, n, math.Vec2.new(1.0f32, 0.0f32), fletch.WHITE))
-        verts.push(fletch.Vertex3D.new(c, n, math.Vec2.new(0.5f32, 1.0f32), fletch.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(a, n, math.Vec2.ZERO, fletch_core.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(b, n, math.Vec2.new(1.0f32, 0.0f32), fletch_core.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(c, n, math.Vec2.new(0.5f32, 1.0f32), fletch_core.WHITE))
         idxs.push(base); idxs.push(base + 1u32); idxs.push(base + 2u32)
     }
-    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+    fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
-priv fn build_unit_ring_mesh(segs: u32, r_inner: f32, r_outer: f32) -> fletch.Mesh3D {
-    let verts: Vec<fletch.Vertex3D> = []
+priv fn build_unit_ring_mesh(segs: u32, r_inner: f32, r_outer: f32) -> fletch_3d.Mesh3D {
+    let verts: Vec<fletch_3d.Vertex3D> = []
     let idxs: Vec<u32> = []
     let n_up = math.Vec3.Y
     for i in 0..segs {
@@ -494,14 +494,14 @@ priv fn build_unit_ring_mesh(segs: u32, r_inner: f32, r_outer: f32) -> fletch.Me
         let c0 = std.f32.cos(a0); let s0 = std.f32.sin(a0)
         let c1 = std.f32.cos(a1); let s1 = std.f32.sin(a1)
         let b = verts.len().to_u32()
-        verts.push(fletch.Vertex3D.new(math.Vec3.new(c0 * r_inner, 0.0f32, s0 * r_inner), n_up, math.Vec2.new(0.0f32, 0.0f32), fletch.WHITE))
-        verts.push(fletch.Vertex3D.new(math.Vec3.new(c0 * r_outer, 0.0f32, s0 * r_outer), n_up, math.Vec2.new(1.0f32, 0.0f32), fletch.WHITE))
-        verts.push(fletch.Vertex3D.new(math.Vec3.new(c1 * r_outer, 0.0f32, s1 * r_outer), n_up, math.Vec2.new(1.0f32, 1.0f32), fletch.WHITE))
-        verts.push(fletch.Vertex3D.new(math.Vec3.new(c1 * r_inner, 0.0f32, s1 * r_inner), n_up, math.Vec2.new(0.0f32, 1.0f32), fletch.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(math.Vec3.new(c0 * r_inner, 0.0f32, s0 * r_inner), n_up, math.Vec2.new(0.0f32, 0.0f32), fletch_core.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(math.Vec3.new(c0 * r_outer, 0.0f32, s0 * r_outer), n_up, math.Vec2.new(1.0f32, 0.0f32), fletch_core.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(math.Vec3.new(c1 * r_outer, 0.0f32, s1 * r_outer), n_up, math.Vec2.new(1.0f32, 1.0f32), fletch_core.WHITE))
+        verts.push(fletch_3d.Vertex3D.new(math.Vec3.new(c1 * r_inner, 0.0f32, s1 * r_inner), n_up, math.Vec2.new(0.0f32, 1.0f32), fletch_core.WHITE))
         idxs.push(b); idxs.push(b + 1u32); idxs.push(b + 2u32)
         idxs.push(b); idxs.push(b + 2u32); idxs.push(b + 3u32)
     }
-    fletch.Mesh3D { vertices: move verts, indices: move idxs }
+    fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
 }
 
 priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
@@ -593,17 +593,17 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
     out
 }
 
-pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D needs { fletch.Draw, fletch.Draw3D } {
-    let puff_tex = fletch.load_texture_srgb(make_proc_puff_tex(64u32))
-    let glint_tex = fletch.load_texture_srgb(make_proc_glint_tex(64u32))
-    fletch.set_texture_wrap(puff_tex, .Clamp)
-    fletch.set_texture_wrap(glint_tex, .Clamp)
+pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    let puff_tex = fletch_2d.load_texture_srgb(make_proc_puff_tex(64u32))
+    let glint_tex = fletch_2d.load_texture_srgb(make_proc_glint_tex(64u32))
+    fletch_2d.set_texture_wrap(puff_tex, .Clamp)
+    fletch_2d.set_texture_wrap(glint_tex, .Clamp)
 
-    let quad_gpu = fletch.load_mesh_gpu(build_unit_quad_mesh())
-    let octa_gpu = fletch.load_mesh_gpu(build_unit_octa_mesh())
-    let drop_gpu = fletch.load_mesh_gpu(fletch.gen_mesh_sphere(0.5f32, 6u32, 8u32, fletch.WHITE))
-    let chip_gpu = fletch.load_mesh_gpu(fletch.gen_mesh_cube(1.0f32, 1.0f32, 1.0f32, fletch.WHITE))
-    let ring_gpu = fletch.load_mesh_gpu(build_unit_ring_mesh(20u32, 0.72f32, 1.0f32))
+    let quad_gpu = fletch_3d.load_mesh_gpu(build_unit_quad_mesh())
+    let octa_gpu = fletch_3d.load_mesh_gpu(build_unit_octa_mesh())
+    let drop_gpu = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_sphere(0.5f32, 6u32, 8u32, fletch_core.WHITE))
+    let chip_gpu = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_cube(1.0f32, 1.0f32, 1.0f32, fletch_core.WHITE))
+    let ring_gpu = fletch_3d.load_mesh_gpu(build_unit_ring_mesh(20u32, 0.72f32, 1.0f32))
 
     ParticleSystem3D {
         biome,
@@ -657,13 +657,13 @@ pub fn ParticleSystem3D.set_biome(mut ps: ParticleSystem3D, biome: mango_core.Bi
 }
 
 pub fn ParticleSystem3D.clear_dynamic(mut ps: ParticleSystem3D) {
-    for i in 0..ps.dust_pool.len() { ps.dust_pool[i].active = false }
-    for i in 0..ps.glint_pool.len() { ps.glint_pool[i].active = false }
-    for i in 0..ps.sparkle_pool.len() { ps.sparkle_pool[i].active = false }
-    for i in 0..ps.splash_pool.len() { ps.splash_pool[i].active = false }
-    for i in 0..ps.wood_pool.len() { ps.wood_pool[i].active = false }
-    for i in 0..ps.ripple_pool.len() { ps.ripple_pool[i].active = false }
-    for i in 0..ps.shock_pool.len() { ps.shock_pool[i].active = false }
+    for p in mut ps.dust_pool { p.active = false }
+    for p in mut ps.glint_pool { p.active = false }
+    for p in mut ps.sparkle_pool { p.active = false }
+    for p in mut ps.splash_pool { p.active = false }
+    for p in mut ps.wood_pool { p.active = false }
+    for p in mut ps.ripple_pool { p.active = false }
+    for p in mut ps.shock_pool { p.active = false }
     ps.dust_active = false
     ps.glint_active = false
     ps.sparkle_active = false
@@ -775,7 +775,7 @@ priv fn acq_ripple(mut ps: ParticleSystem3D) -> u64 {
 // 22+ 1:1 Gameplay Emitters (mirroring `src/gameplay/particles.ts`)
 // ---------------------------------------------------------------------------
 
-pub fn ParticleSystem3D.emit_glint(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch.Rgba, size: f32) {
+pub fn ParticleSystem3D.emit_glint(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch_core.Rgba, size: f32) {
     let idx = acq_glint(mut ps)
     ps.glint_pool[idx] = GlintParticle {
         active: true,
@@ -797,7 +797,7 @@ pub fn ParticleSystem3D.emit_glint(mut ps: ParticleSystem3D, x: f32, y: f32, z: 
     }
 }
 
-pub fn ParticleSystem3D.emit_star_burst_glints(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, col: fletch.Rgba, speed_scale: f32) {
+pub fn ParticleSystem3D.emit_star_burst_glints(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, col: fletch_core.Rgba, speed_scale: f32) {
     let n = std.num.max(1u32, count)
     for i in 0..n {
         let idx = acq_glint(mut ps)
@@ -819,7 +819,7 @@ pub fn ParticleSystem3D.emit_star_burst_glints(mut ps: ParticleSystem3D, x: f32,
             vy: std.f32.sin(ang) * spd + 0.22f32,
             vz: ps_range(mut ps, -0.15f32, 0.25f32),
             ax: 0.0f32, ay: 0.0f32,
-            col: if i % 2u32 == 0u32 { col } else { fletch.WHITE },
+            col: if i % 2u32 == 0u32 { col } else { fletch_core.WHITE },
         }
     }
 }
@@ -936,7 +936,7 @@ pub fn ParticleSystem3D.emit_dust(mut ps: ParticleSystem3D, x: f32, y: f32, z: f
         ps.emit_glint(x - 0.16f32, y + 0.09f32, z + 0.06f32, pal.glint, 0.17f32 * cl)
         ps.emit_glint(x + 0.16f32, y + 0.09f32, z + 0.06f32, pal.shock, 0.16f32 * cl)
         if heavy {
-            ps.emit_glint(x, y + 0.14f32, z + 0.08f32, fletch.WHITE, 0.20f32 * cl)
+            ps.emit_glint(x, y + 0.14f32, z + 0.08f32, fletch_core.WHITE, 0.20f32 * cl)
         }
     }
 }
@@ -1031,7 +1031,7 @@ pub fn ParticleSystem3D.emit_waterfall_mist(mut ps: ParticleSystem3D, x: f32, y:
     }
 }
 
-pub fn ParticleSystem3D.emit_sparkle(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, col: fletch.Rgba) {
+pub fn ParticleSystem3D.emit_sparkle(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, col: fletch_core.Rgba) {
     let n = std.num.max(1u32, count)
     for i in 0..n {
         let idx = acq_sparkle(mut ps)
@@ -1050,16 +1050,16 @@ pub fn ParticleSystem3D.emit_sparkle(mut ps: ParticleSystem3D, x: f32, y: f32, z
             rot_x: ps_range(mut ps, 0.0f32, 3.0f32), rot_y: ps_range(mut ps, 0.0f32, 3.0f32),
             rx: ps_range(mut ps, 4.0f32, 9.5f32), ry: ps_range(mut ps, 5.0f32, 11.0f32),
             curl_freq: 0.0f32, curl_amp: 0.0f32, phase: 0.0f32,
-            col: if i % 4u32 == 0u32 { lerp_rgb_u8(col, fletch.WHITE, 0.38f32) } else { col },
+            col: if i % 4u32 == 0u32 { lerp_rgb_u8(col, fletch_core.WHITE, 0.38f32) } else { col },
         }
     }
     if n >= 6u32 {
         ps.emit_glint(x, y + 0.08f32, z + 0.08f32, col, 0.28f32)
-        ps.emit_glint(x + ps_range(mut ps, -0.18f32, 0.18f32), y + ps_range(mut ps, -0.06f32, 0.18f32), z + 0.08f32, fletch.WHITE, 0.21f32)
+        ps.emit_glint(x + ps_range(mut ps, -0.18f32, 0.18f32), y + ps_range(mut ps, -0.06f32, 0.18f32), z + 0.08f32, fletch_core.WHITE, 0.21f32)
     }
 }
 
-pub fn ParticleSystem3D.emit_pickup_arc(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, tx: f32, ty: f32, col: fletch.Rgba) {
+pub fn ParticleSystem3D.emit_pickup_arc(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, tx: f32, ty: f32, col: fletch_core.Rgba) {
     let dx = tx - x
     let dy = ty - y
     for i in 0..6u32 {
@@ -1077,14 +1077,14 @@ pub fn ParticleSystem3D.emit_pickup_arc(mut ps: ParticleSystem3D, x: f32, y: f32
             vy: dy * (1.1f32 + frac * 0.55f32) + 0.75f32,
             vz: 0.15f32,
             ax: -spread * 2.8f32 + dx * 0.9f32, ay: 1.35f32,
-            col: if i % 2u32 == 0u32 { col } else { fletch.WHITE },
+            col: if i % 2u32 == 0u32 { col } else { fletch_core.WHITE },
         }
     }
-    ps.emit_glint(x, y + 0.04f32, z + 0.16f32, fletch.WHITE, 0.34f32)
+    ps.emit_glint(x, y + 0.04f32, z + 0.16f32, fletch_core.WHITE, 0.34f32)
     ps.emit_sparkle(x, y, z, 6u32, col)
 }
 
-pub fn ParticleSystem3D.emit_shockwave(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch.Rgba, max_radius: f32, rise_speed: f32) {
+pub fn ParticleSystem3D.emit_shockwave(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch_core.Rgba, max_radius: f32, rise_speed: f32) {
     let idx = ps.shock_cursor
     ps.shock_cursor = (ps.shock_cursor + 1u64) % SHOCK_POOL_SIZE
     ps.ring_active = true
@@ -1098,7 +1098,7 @@ pub fn ParticleSystem3D.emit_shockwave(mut ps: ParticleSystem3D, x: f32, y: f32,
     }
 }
 
-pub fn ParticleSystem3D.emit_water_ripple(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, max_radius: f32, tint: fletch.Rgba) {
+pub fn ParticleSystem3D.emit_water_ripple(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, count: u32, max_radius: f32, tint: fletch_core.Rgba) {
     let n = std.num.clamp(count, 1u32, 3u32)
     for i in 0..n {
         let idx = acq_ripple(mut ps)
@@ -1248,7 +1248,7 @@ pub fn ParticleSystem3D.emit_wall_slide_spark(mut ps: ParticleSystem3D, x: f32, 
     }
 }
 
-pub fn ParticleSystem3D.emit_jump_trail(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch.Rgba) {
+pub fn ParticleSystem3D.emit_jump_trail(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, col: fletch_core.Rgba) {
     let idx = acq_glint(mut ps)
     ps.glint_pool[idx] = GlintParticle {
         active: true,
@@ -1278,7 +1278,7 @@ pub fn ParticleSystem3D.emit_jump_trail(mut ps: ParticleSystem3D, x: f32, y: f32
             vx: ps_range(mut ps, -0.24f32, 0.24f32),
             vy: ps_range(mut ps, -0.06f32, 0.18f32),
             vz: 0.04f32, ax: 0.0f32, ay: 0.20f32,
-            col: lerp_rgb_u8(col, fletch.WHITE, 0.52f32),
+            col: lerp_rgb_u8(col, fletch_core.WHITE, 0.52f32),
         }
     }
 }
@@ -1512,7 +1512,7 @@ pub fn ParticleSystem3D.step_and_collect(
             ps.dust_pool[i] = p
             let sc = p.size * expand
             if sc > 0.005f32 && alpha > 0.01f32 {
-                ps.scratch_dust.push(fletch.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(col, alpha)))
+                ps.scratch_dust.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(col, alpha)))
             }
         }
         ps.dust_active = any_d
@@ -1546,7 +1546,7 @@ pub fn ParticleSystem3D.step_and_collect(
             ps.glint_pool[i] = p
             let sc = std.f32.max(0.01f32, p.size * pop * twinkle)
             if alpha > 0.01f32 {
-                ps.scratch_glint.push(fletch.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(p.col, alpha)))
+                ps.scratch_glint.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(p.col, alpha)))
             }
         }
         ps.glint_active = any_g
@@ -1583,7 +1583,7 @@ pub fn ParticleSystem3D.step_and_collect(
             let q = math.Quat.from_axis_angle(math.Vec3.X, p.rot_x).mul(math.Quat.from_axis_angle(math.Vec3.Y, p.rot_y))
             let sv = if p.is_confetti { math.Vec3.new(s * 1.38f32, s * 0.44f32, s * 0.94f32) } else { math.Vec3.new(s * 0.82f32, s * 1.28f32, s * 0.82f32) }
             ps.sparkle_pool[i] = p
-            ps.scratch_sparkle.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sv, q, math.Vec3.new(p.x, p.y, p.z)), p.col))
+            ps.scratch_sparkle.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sv, q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.sparkle_active = any_s
     }
@@ -1620,7 +1620,7 @@ pub fn ParticleSystem3D.step_and_collect(
                 math.Quat.from_axis_angle(math.Vec3.Z, tilt)
             }
             ps.splash_pool[i] = p
-            ps.scratch_splash.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * 0.82f32, s * stretch, s * 0.82f32), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
+            ps.scratch_splash.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * 0.82f32, s * stretch, s * 0.82f32), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.splash_active = any_sp
     }
@@ -1651,7 +1651,7 @@ pub fn ParticleSystem3D.step_and_collect(
                 .mul(math.Quat.from_axis_angle(math.Vec3.Y, p.rot_y))
                 .mul(math.Quat.from_axis_angle(math.Vec3.Z, p.rot_z))
             ps.wood_pool[i] = p
-            ps.scratch_wood.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * p.sx, s * p.sy, s * p.sz), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
+            ps.scratch_wood.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * p.sx, s * p.sy, s * p.sz), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.wood_active = any_w
     }
@@ -1681,7 +1681,7 @@ pub fn ParticleSystem3D.step_and_collect(
             let alpha = p.base_opacity * inv_t * inv_t
             ps.ripple_pool[i] = p
             if alpha > 0.01f32 {
-                ps.scratch_ring.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad * 0.76f32), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
+                ps.scratch_ring.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad * 0.76f32), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
             }
         }
         for i in 0..SHOCK_POOL_SIZE {
@@ -1701,7 +1701,7 @@ pub fn ParticleSystem3D.step_and_collect(
             let alpha = 0.85f32 * inv_t * inv_t
             ps.shock_pool[i] = p
             if alpha > 0.01f32 {
-                ps.scratch_ring.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
+                ps.scratch_ring.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
             }
         }
         ps.ring_active = any_r
@@ -1732,60 +1732,60 @@ pub fn ParticleSystem3D.step_and_collect(
         let col = lerp_rgb_u8(m.day_col, m.firefly_col, wm)
         let alpha = std.f32.clamp((m.day_opacity + wm * 0.24f32) * edge_fade, 0.0f32, 1.0f32)
         if alpha > 0.03f32 {
-            ps.scratch_ambient.push(fletch.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx, wy, wz), right, up, sx, sy, rot), rgba_with_alpha(col, alpha)))
+            ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx, wy, wz), right, up, sx, sy, rot), rgba_with_alpha(col, alpha)))
         }
     }
 }
 
-pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch.Draw3D } {
+pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D } {
     if ps.scratch_dust.len() > 0u64 {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.92f32, specular: 0.04f32,
-            emissive: fletch.Rgba.rgb(255u8, 250u8, 240u8), emissive_strength: 0.14f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.92f32, specular: 0.04f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 250u8, 240u8), emissive_strength: 0.14f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_dust, ps.puff_tex)
+        fletch_3d.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_dust, ps.puff_tex)
     }
     if ps.scratch_wood.len() > 0u64 {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.08f32,
-            emissive: fletch.BLACK, emissive_strength: 0.0f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.08f32,
+            emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.chip_gpu, ps.scratch_wood, fletch.TextureId.NONE)
+        fletch_3d.draw_mesh_gpu_instanced(ps.chip_gpu, ps.scratch_wood, fletch_core.TextureId.NONE)
     }
     if ps.scratch_splash.len() > 0u64 {
         let em = if ps.biome == .MagmaBasalt || ps.biome == .ObsidianKeep {
-            fletch.Rgba.rgb(255u8, 108u8, 24u8)
+            fletch_core.Rgba.rgb(255u8, 108u8, 24u8)
         } else if ps.biome == .StarlightWhimsy {
-            fletch.Rgba.rgb(218u8, 108u8, 255u8)
+            fletch_core.Rgba.rgb(218u8, 108u8, 255u8)
         } else {
-            fletch.Rgba.rgb(24u8, 168u8, 232u8)
+            fletch_core.Rgba.rgb(24u8, 168u8, 232u8)
         }
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.05f32, roughness: 0.18f32, specular: 0.65f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.05f32, roughness: 0.18f32, specular: 0.65f32,
             emissive: em, emissive_strength: 0.42f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.drop_gpu, ps.scratch_splash, fletch.TextureId.NONE)
+        fletch_3d.draw_mesh_gpu_instanced(ps.drop_gpu, ps.scratch_splash, fletch_core.TextureId.NONE)
     }
     if ps.scratch_sparkle.len() > 0u64 {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.15f32, roughness: 0.22f32, specular: 0.55f32,
-            emissive: fletch.Rgba.rgb(255u8, 236u8, 168u8), emissive_strength: 0.55f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.15f32, roughness: 0.22f32, specular: 0.55f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 236u8, 168u8), emissive_strength: 0.55f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.octa_gpu, ps.scratch_sparkle, fletch.TextureId.NONE)
+        fletch_3d.draw_mesh_gpu_instanced(ps.octa_gpu, ps.scratch_sparkle, fletch_core.TextureId.NONE)
     }
     if ps.scratch_ring.len() > 0u64 {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.25f32, specular: 0.15f32,
-            emissive: fletch.Rgba.rgb(228u8, 248u8, 255u8), emissive_strength: 0.72f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.25f32, specular: 0.15f32,
+            emissive: fletch_core.Rgba.rgb(228u8, 248u8, 255u8), emissive_strength: 0.72f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.ring_gpu, ps.scratch_ring, fletch.TextureId.NONE)
+        fletch_3d.draw_mesh_gpu_instanced(ps.ring_gpu, ps.scratch_ring, fletch_core.TextureId.NONE)
     }
     if ps.scratch_glint.len() > 0u64 {
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.15f32, specular: 0.0f32,
-            emissive: fletch.Rgba.rgb(255u8, 244u8, 198u8), emissive_strength: 1.15f32,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.15f32, specular: 0.0f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 244u8, 198u8), emissive_strength: 1.15f32,
         })
-        fletch.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_glint, ps.glint_tex)
+        fletch_3d.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_glint, ps.glint_tex)
     }
     if ps.scratch_ambient.len() > 0u64 {
         let amb_em = match ps.biome {
@@ -1795,22 +1795,22 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch.Draw3D } 
             _ => 0.45f32,
         }
         let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway { ps.puff_tex } else { ps.glint_tex }
-        fletch.set_material_3d(fletch.Material3D {
-            albedo: fletch.WHITE, metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
-            emissive: fletch.Rgba.rgb(255u8, 248u8, 224u8), emissive_strength: amb_em,
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 248u8, 224u8), emissive_strength: amb_em,
         })
-        fletch.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_ambient, amb_tex)
+        fletch_3d.draw_mesh_gpu_instanced(ps.quad_gpu, ps.scratch_ambient, amb_tex)
     }
 }
 
-pub fn ParticleSystem3D.unload(mut ps: ParticleSystem3D) needs { fletch.Draw, fletch.Draw3D } {
-    if !ps.quad_gpu.is_none() { let _ = fletch.unload_mesh_gpu(ps.quad_gpu); ps.quad_gpu = fletch.GpuMeshId.NONE }
-    if !ps.octa_gpu.is_none() { let _ = fletch.unload_mesh_gpu(ps.octa_gpu); ps.octa_gpu = fletch.GpuMeshId.NONE }
-    if !ps.drop_gpu.is_none() { let _ = fletch.unload_mesh_gpu(ps.drop_gpu); ps.drop_gpu = fletch.GpuMeshId.NONE }
-    if !ps.chip_gpu.is_none() { let _ = fletch.unload_mesh_gpu(ps.chip_gpu); ps.chip_gpu = fletch.GpuMeshId.NONE }
-    if !ps.ring_gpu.is_none() { let _ = fletch.unload_mesh_gpu(ps.ring_gpu); ps.ring_gpu = fletch.GpuMeshId.NONE }
-    if !ps.puff_tex.is_none() { let _ = fletch.unload_texture(ps.puff_tex); ps.puff_tex = fletch.TextureId.NONE }
-    if !ps.glint_tex.is_none() { let _ = fletch.unload_texture(ps.glint_tex); ps.glint_tex = fletch.TextureId.NONE }
+pub fn ParticleSystem3D.unload(mut ps: ParticleSystem3D) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    if !ps.quad_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.quad_gpu); ps.quad_gpu = fletch_core.GpuMeshId.NONE }
+    if !ps.octa_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.octa_gpu); ps.octa_gpu = fletch_core.GpuMeshId.NONE }
+    if !ps.drop_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.drop_gpu); ps.drop_gpu = fletch_core.GpuMeshId.NONE }
+    if !ps.chip_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.chip_gpu); ps.chip_gpu = fletch_core.GpuMeshId.NONE }
+    if !ps.ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.ring_gpu); ps.ring_gpu = fletch_core.GpuMeshId.NONE }
+    if !ps.puff_tex.is_none() { let _ = fletch_2d.unload_texture(ps.puff_tex); ps.puff_tex = fletch_core.TextureId.NONE }
+    if !ps.glint_tex.is_none() { let _ = fletch_2d.unload_texture(ps.glint_tex); ps.glint_tex = fletch_core.TextureId.NONE }
     ps.scratch_dust.clear()
     ps.scratch_glint.clear()
     ps.scratch_sparkle.clear()

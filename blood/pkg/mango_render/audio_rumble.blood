@@ -30,9 +30,9 @@ pub fn rumble_spec_for(ev: RumbleEvent) -> RumbleSpec {
     }
 }
 
-pub fn trigger_rumble(pad: u32, ev: RumbleEvent) -> bool needs { fletch.Input } {
+pub fn trigger_rumble(pad: u32, ev: RumbleEvent) -> bool needs { fletch_core.Input } {
     let sp = rumble_spec_for(ev)
-    fletch.set_gamepad_vibration(pad, sp.left_motor, sp.right_motor, sp.duration_sec)
+    fletch_core.set_gamepad_vibration(pad, sp.left_motor, sp.right_motor, sp.duration_sec)
 }
 
 /// Optional MP3 SFX payload slices for native desktop audio (`[]` falls back cleanly to procedural clips).
@@ -130,7 +130,7 @@ pub fn WorldAudioState.apply_step_feedback(
     wonder_active: bool,
     hurt_total: u32,
     pad: u32,
-) needs { fletch.Audio, fletch.Input } {
+) needs { fletch_audio.Audio, fletch_core.Input } {
     let dt = 1.0f32 / 60.0f32
     if tr.coin_streak_timer > 0.0f32 {
         tr.coin_streak_timer = std.f32.max(0.0f32, tr.coin_streak_timer - dt)
@@ -218,7 +218,7 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = trigger_rumble(pad, .WonderBurst)
         let wc_pitch = 1.04f32 + std.f32.min(0.18f32, (rep.wonder_coins_collected.to_f32() - 1.0f32) * 0.08f32)
         let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.78f32, wc_pitch)
-        if rep.wonder_coins_collected >= 3u32 { fletch.trigger_bus_duck(true) }
+        if rep.wonder_coins_collected >= 3u32 { fletch_audio.trigger_bus_duck(true) }
     }
     if rep.green_stars_collected > tr.prev_green_stars || rep.yellow_stars_collected > tr.prev_yellow_stars || rep.red_stars_collected > tr.prev_red_stars || rep.wonder_buds_bloomed > tr.prev_wonder_buds || rep.secret_stash_found {
         let _ = trigger_rumble(pad, .WonderBurst)
@@ -253,12 +253,12 @@ pub fn WorldAudioState.apply_step_feedback(
     }
     if rep.goal_reached && !tr.prev_goal {
         let _ = trigger_rumble(pad, .WonderBurst)
-        fletch.trigger_bus_duck(true)
+        fletch_audio.trigger_bus_duck(true)
         let _ = st.play_sfx_pitch_at(st.sfx_goal_id, rep.player_pos, 0.86f32, 1.0f32)
         let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.44f32, 1.04f32)
     }
     if rep.game_over {
-        fletch.trigger_bus_duck(true)
+        fletch_audio.trigger_bus_duck(true)
         let _ = st.play_sfx_pitch_at(st.sfx_game_over_id, rep.player_pos, 0.82f32, 1.0f32)
     }
 
@@ -294,38 +294,38 @@ pub fn WorldAudioState.apply_step_feedback(
 
 /// Phase-locked streaming 3-stem BGM + ambience + Wonder pitch, low-pass filtering, ducking & full MP3 SFX controller.
 pub struct WorldAudioState {
-    pub bass_id: fletch.MusicId
-    pub flute_id: fletch.MusicId
-    pub perc_id: fletch.MusicId
-    pub ambience_id: fletch.MusicId
-    pub sfx_coin_id: fletch.SoundId
-    pub sfx_jump_id: fletch.SoundId
-    pub sfx_land_grass_id: fletch.SoundId
-    pub sfx_land_wood_id: fletch.SoundId
-    pub sfx_step_grass_id: fletch.SoundId
-    pub sfx_step_wood_id: fletch.SoundId
-    pub sfx_skid_id: fletch.SoundId
-    pub sfx_climb_id: fletch.SoundId
-    pub sfx_stomp_id: fletch.SoundId
-    pub sfx_bounce_small_id: fletch.SoundId
-    pub sfx_bounce_id: fletch.SoundId
-    pub sfx_bounce_high_id: fletch.SoundId
-    pub sfx_ground_pound_id: fletch.SoundId
-    pub sfx_hurt_id: fletch.SoundId
-    pub sfx_checkpoint_id: fletch.SoundId
-    pub sfx_star_id: fletch.SoundId
-    pub sfx_goal_id: fletch.SoundId
-    pub sfx_extra_life_id: fletch.SoundId
-    pub sfx_game_over_id: fletch.SoundId
-    pub sfx_water_splash_id: fletch.SoundId
-    pub sfx_bridge_creak_id: fletch.SoundId
-    pub sfx_crumble_id: fletch.SoundId
-    pub sfx_float_crumble_id: fletch.SoundId
-    pub sfx_voice_hop_id: fletch.SoundId
-    pub sfx_voice_ouch_id: fletch.SoundId
-    pub sfx_voice_yay_id: fletch.SoundId
-    pub sfx_pause_open_id: fletch.SoundId
-    pub sfx_ui_click_id: fletch.SoundId
+    pub bass_id: fletch_audio.MusicId
+    pub flute_id: fletch_audio.MusicId
+    pub perc_id: fletch_audio.MusicId
+    pub ambience_id: fletch_audio.MusicId
+    pub sfx_coin_id: fletch_audio.SoundId
+    pub sfx_jump_id: fletch_audio.SoundId
+    pub sfx_land_grass_id: fletch_audio.SoundId
+    pub sfx_land_wood_id: fletch_audio.SoundId
+    pub sfx_step_grass_id: fletch_audio.SoundId
+    pub sfx_step_wood_id: fletch_audio.SoundId
+    pub sfx_skid_id: fletch_audio.SoundId
+    pub sfx_climb_id: fletch_audio.SoundId
+    pub sfx_stomp_id: fletch_audio.SoundId
+    pub sfx_bounce_small_id: fletch_audio.SoundId
+    pub sfx_bounce_id: fletch_audio.SoundId
+    pub sfx_bounce_high_id: fletch_audio.SoundId
+    pub sfx_ground_pound_id: fletch_audio.SoundId
+    pub sfx_hurt_id: fletch_audio.SoundId
+    pub sfx_checkpoint_id: fletch_audio.SoundId
+    pub sfx_star_id: fletch_audio.SoundId
+    pub sfx_goal_id: fletch_audio.SoundId
+    pub sfx_extra_life_id: fletch_audio.SoundId
+    pub sfx_game_over_id: fletch_audio.SoundId
+    pub sfx_water_splash_id: fletch_audio.SoundId
+    pub sfx_bridge_creak_id: fletch_audio.SoundId
+    pub sfx_crumble_id: fletch_audio.SoundId
+    pub sfx_float_crumble_id: fletch_audio.SoundId
+    pub sfx_voice_hop_id: fletch_audio.SoundId
+    pub sfx_voice_ouch_id: fletch_audio.SoundId
+    pub sfx_voice_yay_id: fletch_audio.SoundId
+    pub sfx_pause_open_id: fletch_audio.SoundId
+    pub sfx_ui_click_id: fletch_audio.SoundId
     pub synced_count: u32
     pub wonder_active: bool
     pub current_pitch: f32
@@ -338,38 +338,38 @@ pub struct WorldAudioState {
 
 pub fn WorldAudioState.empty() -> WorldAudioState {
     WorldAudioState {
-        bass_id: fletch.MusicId.NONE,
-        flute_id: fletch.MusicId.NONE,
-        perc_id: fletch.MusicId.NONE,
-        ambience_id: fletch.MusicId.NONE,
-        sfx_coin_id: fletch.SoundId.NONE,
-        sfx_jump_id: fletch.SoundId.NONE,
-        sfx_land_grass_id: fletch.SoundId.NONE,
-        sfx_land_wood_id: fletch.SoundId.NONE,
-        sfx_step_grass_id: fletch.SoundId.NONE,
-        sfx_step_wood_id: fletch.SoundId.NONE,
-        sfx_skid_id: fletch.SoundId.NONE,
-        sfx_climb_id: fletch.SoundId.NONE,
-        sfx_stomp_id: fletch.SoundId.NONE,
-        sfx_bounce_small_id: fletch.SoundId.NONE,
-        sfx_bounce_id: fletch.SoundId.NONE,
-        sfx_bounce_high_id: fletch.SoundId.NONE,
-        sfx_ground_pound_id: fletch.SoundId.NONE,
-        sfx_hurt_id: fletch.SoundId.NONE,
-        sfx_checkpoint_id: fletch.SoundId.NONE,
-        sfx_star_id: fletch.SoundId.NONE,
-        sfx_goal_id: fletch.SoundId.NONE,
-        sfx_extra_life_id: fletch.SoundId.NONE,
-        sfx_game_over_id: fletch.SoundId.NONE,
-        sfx_water_splash_id: fletch.SoundId.NONE,
-        sfx_bridge_creak_id: fletch.SoundId.NONE,
-        sfx_crumble_id: fletch.SoundId.NONE,
-        sfx_float_crumble_id: fletch.SoundId.NONE,
-        sfx_voice_hop_id: fletch.SoundId.NONE,
-        sfx_voice_ouch_id: fletch.SoundId.NONE,
-        sfx_voice_yay_id: fletch.SoundId.NONE,
-        sfx_pause_open_id: fletch.SoundId.NONE,
-        sfx_ui_click_id: fletch.SoundId.NONE,
+        bass_id: fletch_audio.MusicId.NONE,
+        flute_id: fletch_audio.MusicId.NONE,
+        perc_id: fletch_audio.MusicId.NONE,
+        ambience_id: fletch_audio.MusicId.NONE,
+        sfx_coin_id: fletch_audio.SoundId.NONE,
+        sfx_jump_id: fletch_audio.SoundId.NONE,
+        sfx_land_grass_id: fletch_audio.SoundId.NONE,
+        sfx_land_wood_id: fletch_audio.SoundId.NONE,
+        sfx_step_grass_id: fletch_audio.SoundId.NONE,
+        sfx_step_wood_id: fletch_audio.SoundId.NONE,
+        sfx_skid_id: fletch_audio.SoundId.NONE,
+        sfx_climb_id: fletch_audio.SoundId.NONE,
+        sfx_stomp_id: fletch_audio.SoundId.NONE,
+        sfx_bounce_small_id: fletch_audio.SoundId.NONE,
+        sfx_bounce_id: fletch_audio.SoundId.NONE,
+        sfx_bounce_high_id: fletch_audio.SoundId.NONE,
+        sfx_ground_pound_id: fletch_audio.SoundId.NONE,
+        sfx_hurt_id: fletch_audio.SoundId.NONE,
+        sfx_checkpoint_id: fletch_audio.SoundId.NONE,
+        sfx_star_id: fletch_audio.SoundId.NONE,
+        sfx_goal_id: fletch_audio.SoundId.NONE,
+        sfx_extra_life_id: fletch_audio.SoundId.NONE,
+        sfx_game_over_id: fletch_audio.SoundId.NONE,
+        sfx_water_splash_id: fletch_audio.SoundId.NONE,
+        sfx_bridge_creak_id: fletch_audio.SoundId.NONE,
+        sfx_crumble_id: fletch_audio.SoundId.NONE,
+        sfx_float_crumble_id: fletch_audio.SoundId.NONE,
+        sfx_voice_hop_id: fletch_audio.SoundId.NONE,
+        sfx_voice_ouch_id: fletch_audio.SoundId.NONE,
+        sfx_voice_yay_id: fletch_audio.SoundId.NONE,
+        sfx_pause_open_id: fletch_audio.SoundId.NONE,
+        sfx_ui_click_id: fletch_audio.SoundId.NONE,
         synced_count: 0u32,
         wonder_active: false,
         current_pitch: 1.0f32,
@@ -378,43 +378,43 @@ pub fn WorldAudioState.empty() -> WorldAudioState {
     }
 }
 
-priv fn load_music_safe(bytes: [u8]) -> (fletch.MusicId, bool) needs { fletch.Audio } {
-    if bytes.len() == 0u64 { return (fletch.MusicId.NONE, false) }
+priv fn load_music_safe(bytes: [u8]) -> (fletch_audio.MusicId, bool) needs { fletch_audio.Audio } {
+    if bytes.len() == 0u64 { return (fletch_audio.MusicId.NONE, false) }
     try {
-        (fletch.load_music_mp3(bytes)?, false)
+        (fletch_audio.load_music_mp3(bytes)?, false)
     } catch {
-        fletch.AudioError.InvalidMp3 => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidMusic => (fletch.MusicId.NONE, true),
-        fletch.AudioError.UnsupportedFormat => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidWav => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidQoa => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidFlac => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidOgg => (fletch.MusicId.NONE, true),
-        fletch.AudioError.InvalidSound => (fletch.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidMp3 => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidMusic => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.UnsupportedFormat => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidWav => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidQoa => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidFlac => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidOgg => (fletch_audio.MusicId.NONE, true),
+        fletch_audio.AudioError.InvalidSound => (fletch_audio.MusicId.NONE, true),
     }
 }
 
-priv fn load_sound_mp3_safe(bytes: [u8]) -> (fletch.SoundId, bool) needs { fletch.Audio } {
-    if bytes.len() == 0u64 { return (fletch.SoundId.NONE, false) }
+priv fn load_sound_mp3_safe(bytes: [u8]) -> (fletch_audio.SoundId, bool) needs { fletch_audio.Audio } {
+    if bytes.len() == 0u64 { return (fletch_audio.SoundId.NONE, false) }
     try {
-        (fletch.load_sound_mp3(bytes)?, false)
+        (fletch_audio.load_sound_mp3(bytes)?, false)
     } catch {
-        fletch.AudioError.InvalidMp3 => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidMusic => (fletch.SoundId.NONE, true),
-        fletch.AudioError.UnsupportedFormat => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidWav => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidQoa => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidFlac => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidOgg => (fletch.SoundId.NONE, true),
-        fletch.AudioError.InvalidSound => (fletch.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidMp3 => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidMusic => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.UnsupportedFormat => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidWav => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidQoa => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidFlac => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidOgg => (fletch_audio.SoundId.NONE, true),
+        fletch_audio.AudioError.InvalidSound => (fletch_audio.SoundId.NONE, true),
     }
 }
 
-priv fn replace_sfx_slot(mut slot: fletch.SoundId, bytes: [u8]) -> u32 needs { fletch.Audio } {
+priv fn replace_sfx_slot(mut slot: fletch_audio.SoundId, bytes: [u8]) -> u32 needs { fletch_audio.Audio } {
     if bytes.len() == 0u64 { return 0u32 }
     let (id, err) = load_sound_mp3_safe(bytes)
     if !id.is_none() {
-        if !slot.is_none() { let _ = fletch.unload_sound(slot) }
+        if !slot.is_none() { let _ = fletch_audio.unload_sound(slot) }
         slot = id
         return 0u32
     }
@@ -422,47 +422,47 @@ priv fn replace_sfx_slot(mut slot: fletch.SoundId, bytes: [u8]) -> u32 needs { f
 }
 
 priv fn make_default_sfx_state(
-    bass_id: fletch.MusicId,
-    flute_id: fletch.MusicId,
-    perc_id: fletch.MusicId,
-    ambience_id: fletch.MusicId,
+    bass_id: fletch_audio.MusicId,
+    flute_id: fletch_audio.MusicId,
+    perc_id: fletch_audio.MusicId,
+    ambience_id: fletch_audio.MusicId,
     synced: u32,
     intensity: f32,
     load_failures: u32,
-) -> WorldAudioState needs { fletch.Audio } {
+) -> WorldAudioState needs { fletch_audio.Audio } {
     let st = WorldAudioState.empty()
     st.bass_id = bass_id
     st.flute_id = flute_id
     st.perc_id = perc_id
     st.ambience_id = ambience_id
-    st.sfx_coin_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin))
-    st.sfx_jump_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump))
-    st.sfx_land_grass_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_land_wood_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_step_grass_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_step_wood_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_skid_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_climb_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_stomp_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_bounce_small_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump))
-    st.sfx_bounce_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_bounce_high_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_ground_pound_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_hurt_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_checkpoint_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_star_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_goal_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_extra_life_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_game_over_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_water_splash_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_bridge_creak_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_crumble_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_float_crumble_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_voice_hop_id = fletch.SoundId.NONE
-    st.sfx_voice_ouch_id = fletch.SoundId.NONE
-    st.sfx_voice_yay_id = fletch.SoundId.NONE
-    st.sfx_pause_open_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_ui_click_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_coin_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Coin))
+    st.sfx_jump_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Jump))
+    st.sfx_land_grass_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_land_wood_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_step_grass_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_step_wood_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_skid_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_climb_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_stomp_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_bounce_small_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Jump))
+    st.sfx_bounce_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_bounce_high_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_ground_pound_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_hurt_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_checkpoint_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_star_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_goal_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_extra_life_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_game_over_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_water_splash_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_bridge_creak_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_crumble_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_float_crumble_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_voice_hop_id = fletch_audio.SoundId.NONE
+    st.sfx_voice_ouch_id = fletch_audio.SoundId.NONE
+    st.sfx_voice_yay_id = fletch_audio.SoundId.NONE
+    st.sfx_pause_open_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_ui_click_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
     st.synced_count = synced
     st.current_intensity = intensity
     st.load_failures = load_failures
@@ -470,7 +470,7 @@ priv fn make_default_sfx_state(
 }
 
 /// Replaces procedural fallback SFX slots with decoded handcrafted `.mp3` assets (keeping fallback when empty).
-pub fn WorldAudioState.load_mp3_sfx_pack(mut st: WorldAudioState, pack: view DesktopSfxBankBytes) needs { fletch.Audio } {
+pub fn WorldAudioState.load_mp3_sfx_pack(mut st: WorldAudioState, pack: view DesktopSfxBankBytes) needs { fletch_audio.Audio } {
     let errs: u32 = 0u32
     errs = errs + replace_sfx_slot(mut st.sfx_coin_id, pack.coin_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_jump_id, pack.jump_mp3)
@@ -509,7 +509,7 @@ pub fn WorldAudioState.load_and_start_world1(
     flute_mp3: [u8],
     perc_mp3: [u8],
     ambience_mp3: [u8],
-) -> WorldAudioState needs { fletch.Audio } {
+) -> WorldAudioState needs { fletch_audio.Audio } {
     let (bass_id, b_err) = load_music_safe(bass_mp3)
     let (flute_id, f_err) = load_music_safe(flute_mp3)
     let (perc_id, p_err) = load_music_safe(perc_mp3)
@@ -520,36 +520,36 @@ pub fn WorldAudioState.load_and_start_world1(
         (if p_err { 1u32 } else { 0u32 }) +
         (if a_err { 1u32 } else { 0u32 })
 
-    fletch.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
-    fletch.set_bus_volume(.Music, 0.72f32)
-    fletch.set_bus_volume(.Ambience, 0.34f32)
+    fletch_audio.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
+    fletch_audio.set_bus_volume(.Music, 0.72f32)
+    fletch_audio.set_bus_volume(.Ambience, 0.34f32)
 
-    let ids: Vec<fletch.MusicId> = []
+    let ids: Vec<fletch_audio.MusicId> = []
     if !bass_id.is_none() {
-        fletch.set_music_bus(bass_id, .Music)
-        fletch.set_music_looping(bass_id, true)
+        fletch_audio.set_music_bus(bass_id, .Music)
+        fletch_audio.set_music_looping(bass_id, true)
         ids.push(bass_id)
     }
     if !flute_id.is_none() {
-        fletch.set_music_bus(flute_id, .Music)
-        fletch.set_music_looping(flute_id, true)
+        fletch_audio.set_music_bus(flute_id, .Music)
+        fletch_audio.set_music_looping(flute_id, true)
         ids.push(flute_id)
     }
     if !perc_id.is_none() {
-        fletch.set_music_bus(perc_id, .Music)
-        fletch.set_music_looping(perc_id, true)
+        fletch_audio.set_music_bus(perc_id, .Music)
+        fletch_audio.set_music_looping(perc_id, true)
         ids.push(perc_id)
     }
 
     let synced: u32 = if ids.len() > 0u64 {
-        fletch.play_music_sync(ids)
+        fletch_audio.play_music_sync(ids)
     } else { 0u32 }
 
     if !ambience_id.is_none() {
-        fletch.set_music_bus(ambience_id, .Ambience)
-        fletch.set_music_looping(ambience_id, true)
-        fletch.set_music_volume(ambience_id, 0.36f32)
-        fletch.play_music(ambience_id)
+        fletch_audio.set_music_bus(ambience_id, .Ambience)
+        fletch_audio.set_music_looping(ambience_id, true)
+        fletch_audio.set_music_volume(ambience_id, 0.36f32)
+        fletch_audio.play_music(ambience_id)
     }
 
     let st = make_default_sfx_state(bass_id, flute_id, perc_id, ambience_id, synced, 0.35f32, load_failures)
@@ -561,135 +561,135 @@ pub fn WorldAudioState.load_and_start_world1(
 pub fn WorldAudioState.load_and_start_biome(
     bgm_mp3: [u8],
     ambience_mp3: [u8],
-) -> WorldAudioState needs { fletch.Audio } {
+) -> WorldAudioState needs { fletch_audio.Audio } {
     let (bass_id, b_err) = load_music_safe(bgm_mp3)
     let (ambience_id, a_err) = load_music_safe(ambience_mp3)
     let load_failures: u32 = (if b_err { 1u32 } else { 0u32 }) + (if a_err { 1u32 } else { 0u32 })
-    fletch.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
-    fletch.set_bus_volume(.Music, 0.72f32)
-    fletch.set_bus_volume(.Ambience, 0.34f32)
+    fletch_audio.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
+    fletch_audio.set_bus_volume(.Music, 0.72f32)
+    fletch_audio.set_bus_volume(.Ambience, 0.34f32)
 
     let started: u32 = 0u32
     if !bass_id.is_none() {
-        fletch.set_music_bus(bass_id, .Music)
-        fletch.set_music_looping(bass_id, true)
-        fletch.set_music_volume(bass_id, 0.85f32)
-        fletch.play_music(bass_id)
+        fletch_audio.set_music_bus(bass_id, .Music)
+        fletch_audio.set_music_looping(bass_id, true)
+        fletch_audio.set_music_volume(bass_id, 0.85f32)
+        fletch_audio.play_music(bass_id)
         started = 1u32
     }
     if !ambience_id.is_none() {
-        fletch.set_music_bus(ambience_id, .Ambience)
-        fletch.set_music_looping(ambience_id, true)
-        fletch.set_music_volume(ambience_id, 0.36f32)
-        fletch.play_music(ambience_id)
+        fletch_audio.set_music_bus(ambience_id, .Ambience)
+        fletch_audio.set_music_looping(ambience_id, true)
+        fletch_audio.set_music_volume(ambience_id, 0.36f32)
+        fletch_audio.play_music(ambience_id)
     }
 
-    make_default_sfx_state(bass_id, fletch.MusicId.NONE, fletch.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
+    make_default_sfx_state(bass_id, fletch_audio.MusicId.NONE, fletch_audio.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
 }
 
 /// Applies pause / underwater low-pass filtering & gentle gain ducking on the music/ambience buses.
-pub fn WorldAudioState.set_filter_state(mut st: WorldAudioState, paused: bool, underwater: bool) needs { fletch.Audio } {
+pub fn WorldAudioState.set_filter_state(mut st: WorldAudioState, paused: bool, underwater: bool) needs { fletch_audio.Audio } {
     st.paused_filter = paused
     st.underwater_filter = underwater
     let next_mode: u8 = if paused { 2u8 } else if underwater { 1u8 } else { 0u8 }
     if next_mode == st.filter_mode { return }
     st.filter_mode = next_mode
     if next_mode == 2u8 {
-        fletch.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 950.0f32 })
-        fletch.set_bus_volume(.Music, 0.25f32)
-        fletch.set_bus_volume(.Ambience, 0.12f32)
+        fletch_audio.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 950.0f32 })
+        fletch_audio.set_bus_volume(.Music, 0.25f32)
+        fletch_audio.set_bus_volume(.Ambience, 0.12f32)
     } else if next_mode == 1u8 {
-        fletch.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 620.0f32 })
-        fletch.set_bus_volume(.Music, 0.56f32)
-        fletch.set_bus_volume(.Ambience, 0.20f32)
+        fletch_audio.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 620.0f32 })
+        fletch_audio.set_bus_volume(.Music, 0.56f32)
+        fletch_audio.set_bus_volume(.Ambience, 0.20f32)
     } else {
-        fletch.clear_bus_effects(.Music)
-        fletch.set_bus_volume(.Music, 0.72f32)
-        fletch.set_bus_volume(.Ambience, 0.34f32)
+        fletch_audio.clear_bus_effects(.Music)
+        fletch_audio.set_bus_volume(.Music, 0.72f32)
+        fletch_audio.set_bus_volume(.Ambience, 0.34f32)
     }
 }
 
-pub fn WorldAudioState.apply_mix(mut st: WorldAudioState, intensity: f64, wonder_mode: bool) needs { fletch.Audio } {
+pub fn WorldAudioState.apply_mix(mut st: WorldAudioState, intensity: f64, wonder_mode: bool) needs { fletch_audio.Audio } {
     let curve = mango_core.eval_world1_intensity_curve(intensity, wonder_mode)
     let pitch = curve.playback_rate.to_f32()
     st.wonder_active = wonder_mode
     st.current_pitch = pitch
     st.current_intensity = curve.intensity.to_f32()
     if !st.bass_id.is_none() {
-        fletch.set_music_volume(st.bass_id, curve.bgm_rhythm_bass.to_f32())
-        fletch.set_music_pitch(st.bass_id, pitch)
+        fletch_audio.set_music_volume(st.bass_id, curve.bgm_rhythm_bass.to_f32())
+        fletch_audio.set_music_pitch(st.bass_id, pitch)
     }
     if !st.flute_id.is_none() {
-        fletch.set_music_volume(st.flute_id, curve.bgm_melody_flute.to_f32())
-        fletch.set_music_pitch(st.flute_id, pitch)
+        fletch_audio.set_music_volume(st.flute_id, curve.bgm_melody_flute.to_f32())
+        fletch_audio.set_music_pitch(st.flute_id, pitch)
     }
     if !st.perc_id.is_none() {
-        fletch.set_music_volume(st.perc_id, curve.bgm_sparkle_perc.to_f32())
-        fletch.set_music_pitch(st.perc_id, pitch)
+        fletch_audio.set_music_volume(st.perc_id, curve.bgm_sparkle_perc.to_f32())
+        fletch_audio.set_music_pitch(st.perc_id, pitch)
     }
 }
 
-pub fn WorldAudioState.update_streams(st: view WorldAudioState, cam_pos: math.Vec3) needs { fletch.Audio } {
-    fletch.set_listener_3d(fletch.AudioListener3D {
+pub fn WorldAudioState.update_streams(st: view WorldAudioState, cam_pos: math.Vec3) needs { fletch_audio.Audio } {
+    fletch_audio.set_listener_3d(fletch_audio.AudioListener3D {
         position: cam_pos,
         forward: math.Vec3.NEG_Z,
         up: math.Vec3.Y,
         velocity: math.Vec3.ZERO,
         speed_of_sound: 343.0f32,
     })
-    if !st.bass_id.is_none() { fletch.update_music_stream(st.bass_id) }
-    if !st.flute_id.is_none() { fletch.update_music_stream(st.flute_id) }
-    if !st.perc_id.is_none() { fletch.update_music_stream(st.perc_id) }
-    if !st.ambience_id.is_none() { fletch.update_music_stream(st.ambience_id) }
+    if !st.bass_id.is_none() { fletch_audio.update_music_stream(st.bass_id) }
+    if !st.flute_id.is_none() { fletch_audio.update_music_stream(st.flute_id) }
+    if !st.perc_id.is_none() { fletch_audio.update_music_stream(st.perc_id) }
+    if !st.ambience_id.is_none() { fletch_audio.update_music_stream(st.ambience_id) }
 }
 
-pub fn WorldAudioState.play_sfx_pitch_at(st: view WorldAudioState, id: fletch.SoundId, pos: math.Vec3, volume: f32, pitch: f32) -> i32 needs { fletch.Audio } {
+pub fn WorldAudioState.play_sfx_pitch_at(st: view WorldAudioState, id: fletch_audio.SoundId, pos: math.Vec3, volume: f32, pitch: f32) -> i32 needs { fletch_audio.Audio } {
     let _ = st
     if id.is_none() { return -1 }
-    let v = fletch.play_sound_3d_on_bus(
+    let v = fletch_audio.play_sound_3d_on_bus(
         id,
         .Sfx,
-        fletch.AudioSource3D.at(pos),
+        fletch_audio.AudioSource3D.at(pos),
         volume,
         false,
     )
     if v >= 0 && std.f32.abs(pitch - 1.0f32) > 0.005f32 {
-        fletch.set_voice_pitch(v, pitch)
+        fletch_audio.set_voice_pitch(v, pitch)
     }
     v
 }
 
-pub fn WorldAudioState.play_sfx_id_at(st: view WorldAudioState, id: fletch.SoundId, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
+pub fn WorldAudioState.play_sfx_id_at(st: view WorldAudioState, id: fletch_audio.SoundId, pos: math.Vec3, volume: f32) -> i32 needs { fletch_audio.Audio } {
     st.play_sfx_pitch_at(id, pos, volume, 1.0f32)
 }
 
-pub fn WorldAudioState.play_sfx_at(st: view WorldAudioState, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
+pub fn WorldAudioState.play_sfx_at(st: view WorldAudioState, pos: math.Vec3, volume: f32) -> i32 needs { fletch_audio.Audio } {
     st.play_sfx_id_at(st.sfx_coin_id, pos, volume)
 }
 
-priv fn unload_sound_slot(mut id: fletch.SoundId) needs { fletch.Audio } {
+priv fn unload_sound_slot(mut id: fletch_audio.SoundId) needs { fletch_audio.Audio } {
     if !id.is_none() {
-        let _ = fletch.unload_sound(id)
-        id = fletch.SoundId.NONE
+        let _ = fletch_audio.unload_sound(id)
+        id = fletch_audio.SoundId.NONE
     }
 }
 
-pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch.Audio } {
+pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch_audio.Audio } {
     if !st.bass_id.is_none() {
-        let _ = fletch.unload_music(st.bass_id)
-        st.bass_id = fletch.MusicId.NONE
+        let _ = fletch_audio.unload_music(st.bass_id)
+        st.bass_id = fletch_audio.MusicId.NONE
     }
     if !st.flute_id.is_none() {
-        let _ = fletch.unload_music(st.flute_id)
-        st.flute_id = fletch.MusicId.NONE
+        let _ = fletch_audio.unload_music(st.flute_id)
+        st.flute_id = fletch_audio.MusicId.NONE
     }
     if !st.perc_id.is_none() {
-        let _ = fletch.unload_music(st.perc_id)
-        st.perc_id = fletch.MusicId.NONE
+        let _ = fletch_audio.unload_music(st.perc_id)
+        st.perc_id = fletch_audio.MusicId.NONE
     }
     if !st.ambience_id.is_none() {
-        let _ = fletch.unload_music(st.ambience_id)
-        st.ambience_id = fletch.MusicId.NONE
+        let _ = fletch_audio.unload_music(st.ambience_id)
+        st.ambience_id = fletch_audio.MusicId.NONE
     }
     unload_sound_slot(mut st.sfx_coin_id)
     unload_sound_slot(mut st.sfx_jump_id)

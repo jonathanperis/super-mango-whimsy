@@ -144,20 +144,20 @@ pub fn evaluate_clear_condition(
     }
 }
 
-pub fn decode_smw1z_json(code: str) -> Vec<u8> fails { fletch.CodecError } {
-    fletch.decode_share_code_capped(code, "smw1z.", 196608u64, 262144u64)?
+pub fn decode_smw1z_json(code: str) -> Vec<u8> fails { fletch_core.CodecError } {
+    fletch_core.decode_share_code_capped(code, "smw1z.", 196608u64, 262144u64)?
 }
 
 pub fn encode_smw1z_json(json_bytes: [u8]) -> str {
-    fletch.encode_share_code("smw1z.", json_bytes)
+    fletch_core.encode_share_code("smw1z.", json_bytes)
 }
 
-pub fn decode_smwp1z_json(code: str) -> Vec<u8> fails { fletch.CodecError } {
-    fletch.decode_share_code_capped(code, "smwp1z.", 786432u64, 1572864u64)?
+pub fn decode_smwp1z_json(code: str) -> Vec<u8> fails { fletch_core.CodecError } {
+    fletch_core.decode_share_code_capped(code, "smwp1z.", 786432u64, 1572864u64)?
 }
 
 pub fn encode_smwp1z_json(json_bytes: [u8]) -> str {
-    fletch.encode_share_code("smwp1z.", json_bytes)
+    fletch_core.encode_share_code("smwp1z.", json_bytes)
 }
 
 priv fn push_u64_dec(mut out: Vec<u8>, v: u64) {

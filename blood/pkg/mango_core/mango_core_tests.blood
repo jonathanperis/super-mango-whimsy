@@ -220,7 +220,7 @@ test "M1B physics step enforces @budget(max_heap_allocs: 0) over 60 ticks" {
     assert player.on_ground
 }
 
-priv fn replay_frame_to_input(rf: fletch.ReplayFrame) -> PlayerInput {
+priv fn replay_frame_to_input(rf: fletch_core.ReplayFrame) -> PlayerInput {
     PlayerInput {
         left: rf.key_down(.Left),
         right: rf.key_down(.Right),
@@ -234,10 +234,10 @@ priv fn replay_frame_to_input(rf: fletch.ReplayFrame) -> PlayerInput {
 test "M1B FRPL binary replay round-trip reproduces sprint_accel_counter_decel bit-for-bit" {
     let lvl = b"{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[]}"
     let doc = std.json.Doc.parse_bytes(lvl)?
-    let rec = fletch.InputRecorder.new(42u64)
+    let rec = fletch_core.InputRecorder.new(42u64)
     let dt_f32: f32 = 1.0f32 / 60.0f32
     for f in 0..110u32 {
-        let rf = fletch.ReplayFrame.zero(dt_f32)
+        let rf = fletch_core.ReplayFrame.zero(dt_f32)
         if f < 45u32 {
             rf.press_key(.Right)
             rf.press_key(.LeftShift)
@@ -251,7 +251,7 @@ test "M1B FRPL binary replay round-trip reproduces sprint_accel_counter_decel bi
     let raw = replay.to_bytes()
     assert raw.len() == 20u64 + 110u64 * 44u64
     assert raw[0u64] == 'F' && raw[1u64] == 'R' && raw[2u64] == 'P' && raw[3u64] == 'L'
-    let decoded = fletch.InputReplay.from_bytes(raw)?
+    let decoded = fletch_core.InputReplay.from_bytes(raw)?
     assert decoded.frames.len() == 110u64
 
     let p1 = MangoPlayer.from_level_doc(doc.root())

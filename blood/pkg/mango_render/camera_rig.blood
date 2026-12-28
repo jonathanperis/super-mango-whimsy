@@ -46,12 +46,12 @@ pub fn CameraRig3D.default_stage() -> CameraRig3D {
     }
 }
 
-pub fn CameraRig3D.pose_at_x(cam_x: f32) -> fletch.Camera3D {
-    let yaw_rad = LIVE_CAM_YAW_DEG * fletch.DEG_TO_RAD
+pub fn CameraRig3D.pose_at_x(cam_x: f32) -> fletch_3d.Camera3D {
+    let yaw_rad = LIVE_CAM_YAW_DEG * fletch_core.DEG_TO_RAD
     let pos_x = cam_x + std.f32.sin(yaw_rad) * BASE_CAM_OFFSET_Z
     let pos_y = BASE_TARGET_Y + BASE_CAM_OFFSET_Y
     let pos_z = std.f32.cos(yaw_rad) * BASE_CAM_OFFSET_Z
-    fletch.Camera3D {
+    fletch_3d.Camera3D {
         position: math.Vec3.new(pos_x, pos_y, pos_z),
         target: math.Vec3.new(cam_x, BASE_TARGET_Y, 0.0f32),
         up: math.Vec3.Y,
@@ -62,13 +62,13 @@ pub fn CameraRig3D.pose_at_x(cam_x: f32) -> fletch.Camera3D {
     }
 }
 
-pub fn CameraRig3D.to_camera(rig: CameraRig3D) -> fletch.Camera3D {
-    let yaw_rad = rig.yaw_deg * fletch.DEG_TO_RAD
+pub fn CameraRig3D.to_camera(rig: CameraRig3D) -> fletch_3d.Camera3D {
+    let yaw_rad = rig.yaw_deg * fletch_core.DEG_TO_RAD
     let tx = rig.cam_x
     let pos_x = tx + std.f32.sin(yaw_rad) * rig.offset_z
     let pos_y = rig.target_y + rig.offset_y
     let pos_z = std.f32.cos(yaw_rad) * rig.offset_z
-    fletch.Camera3D {
+    fletch_3d.Camera3D {
         position: math.Vec3.new(pos_x, pos_y, pos_z),
         target: math.Vec3.new(tx, rig.target_y, 0.0f32),
         up: math.Vec3.Y,
@@ -169,7 +169,7 @@ pub fn CameraRig3D.step_full(
     is_victory: bool,
     victory_time: f32,
     reduced_shake: bool,
-) -> fletch.Camera3D {
+) -> fletch_3d.Camera3D {
     let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
     let dip_accel = -95.0f32 * rig.dip_y - 14.0f32 * rig.dip_vel
     rig.dip_vel = rig.dip_vel + dip_accel * dt
@@ -285,7 +285,7 @@ pub fn CameraRig3D.add_shake(mut rig: CameraRig3D, amp: f32) {
     }
 }
 
-pub fn CameraRig3D.to_camera_at_time(rig: CameraRig3D, time_sec: f32) -> fletch.Camera3D {
+pub fn CameraRig3D.to_camera_at_time(rig: CameraRig3D, time_sec: f32) -> fletch_3d.Camera3D {
     let cam = rig.to_camera()
     if rig.shake_amp > 0.001f32 {
         let sx = std.f32.sin(time_sec * 57.0f32) * rig.shake_amp * 0.45f32

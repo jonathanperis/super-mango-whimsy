@@ -2,52 +2,52 @@ namespace mango_render
 
 /// Retained GPU part inside a loaded static or instanced GLB model.
 pub struct GpuModelPart {
-    pub gpu_mesh: fletch.GpuMeshId
-    pub material: fletch.Material3D
-    pub pbr_maps: fletch.PbrMaterialMaps
-    pub material_ext: fletch.Material3DExt
-    pub texture: fletch.TextureId
+    pub gpu_mesh: fletch_core.GpuMeshId
+    pub material: fletch_3d.Material3D
+    pub pbr_maps: fletch_3d.PbrMaterialMaps
+    pub material_ext: fletch_3d.Material3DExt
+    pub texture: fletch_core.TextureId
     pub transform: math.Mat4
 }
 
 pub struct GpuModel {
     pub key: str
     pub parts: Vec<GpuModelPart>
-    pub owned_textures: Vec<fletch.TextureId>
+    pub owned_textures: Vec<fletch_core.TextureId>
     pub bounds: math.Aabb
 }
 
 /// Pre-allocated GPU + CPU skinning workspace for an animated GLB (Mango, Spider, Fish, etc.).
 pub struct SkinnedPartRuntime {
-    pub gpu_mesh: fletch.GpuMeshId
-    pub base_mesh: fletch.Mesh3D
-    pub skin: fletch.SkinWeights
-    pub morph_targets: Vec<fletch.MorphTarget>
+    pub gpu_mesh: fletch_core.GpuMeshId
+    pub base_mesh: fletch_3d.Mesh3D
+    pub skin: fletch_3d.SkinWeights
+    pub morph_targets: Vec<fletch_3d.MorphTarget>
     pub morph_weights: Vec<f32>
-    pub scratch_verts: Vec<fletch.Vertex3D>
-    pub material: fletch.Material3D
-    pub pbr_maps: fletch.PbrMaterialMaps
-    pub material_ext: fletch.Material3DExt
-    pub texture: fletch.TextureId
+    pub scratch_verts: Vec<fletch_3d.Vertex3D>
+    pub material: fletch_3d.Material3D
+    pub pbr_maps: fletch_3d.PbrMaterialMaps
+    pub material_ext: fletch_3d.Material3DExt
+    pub texture: fletch_core.TextureId
     pub transform: math.Mat4
     pub node_index: i32
     pub carapace_h: Vec<f32> = []
 }
 
-priv fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch.Rgba, fletch.Rgba) {
+priv fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
     match biome {
-        .SunpetalMeadow | .CanopyGlade => (fletch.Rgba.rgb(19u8, 106u8, 122u8), fletch.Rgba.rgb(46u8, 182u8, 201u8)),
-        .MagmaBasalt => (fletch.Rgba.rgb(54u8, 30u8, 38u8), fletch.Rgba.rgb(186u8, 72u8, 38u8)),
-        .CloudspireSkyway => (fletch.Rgba.rgb(29u8, 104u8, 168u8), fletch.Rgba.rgb(98u8, 200u8, 248u8)),
-        .ObsidianKeep => (fletch.Rgba.rgb(50u8, 34u8, 84u8), fletch.Rgba.rgb(134u8, 80u8, 198u8)),
-        .FrostbiteGlacier => (fletch.Rgba.rgb(28u8, 88u8, 142u8), fletch.Rgba.rgb(114u8, 226u8, 255u8)),
-        .StarlightWhimsy => (fletch.Rgba.rgb(66u8, 32u8, 120u8), fletch.Rgba.rgb(216u8, 94u8, 232u8)),
+        .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(19u8, 106u8, 122u8), fletch_core.Rgba.rgb(46u8, 182u8, 201u8)),
+        .MagmaBasalt => (fletch_core.Rgba.rgb(54u8, 30u8, 38u8), fletch_core.Rgba.rgb(186u8, 72u8, 38u8)),
+        .CloudspireSkyway => (fletch_core.Rgba.rgb(29u8, 104u8, 168u8), fletch_core.Rgba.rgb(98u8, 200u8, 248u8)),
+        .ObsidianKeep => (fletch_core.Rgba.rgb(50u8, 34u8, 84u8), fletch_core.Rgba.rgb(134u8, 80u8, 198u8)),
+        .FrostbiteGlacier => (fletch_core.Rgba.rgb(28u8, 88u8, 142u8), fletch_core.Rgba.rgb(114u8, 226u8, 255u8)),
+        .StarlightWhimsy => (fletch_core.Rgba.rgb(66u8, 32u8, 120u8), fletch_core.Rgba.rgb(216u8, 94u8, 232u8)),
     }
 }
 
-priv fn lerp_carapace_rgba(a: fletch.Rgba, b: fletch.Rgba, t: f32) -> fletch.Rgba {
+priv fn lerp_carapace_rgba(a: fletch_core.Rgba, b: fletch_core.Rgba, t: f32) -> fletch_core.Rgba {
     let k = std.f32.clamp(t, 0.0f32, 1.0f32)
-    fletch.Rgba.new(
+    fletch_core.Rgba.new(
         (a.r.to_f32() + (b.r.to_f32() - a.r.to_f32()) * k).to_u8(),
         (a.g.to_f32() + (b.g.to_f32() - a.g.to_f32()) * k).to_u8(),
         (a.b.to_f32() + (b.b.to_f32() - a.b.to_f32()) * k).to_u8(),
@@ -58,18 +58,18 @@ priv fn lerp_carapace_rgba(a: fletch.Rgba, b: fletch.Rgba, t: f32) -> fletch.Rgb
 pub struct SkinnedAsset {
     pub key: str
     pub parts: Vec<SkinnedPartRuntime>
-    pub skeleton: fletch.Skeleton
-    pub clips: Vec<fletch.AnimationClip>
-    pub owned_textures: Vec<fletch.TextureId>
-    pub pose: fletch.SkeletonPose
+    pub skeleton: fletch_3d.Skeleton
+    pub clips: Vec<fletch_3d.AnimationClip>
+    pub owned_textures: Vec<fletch_core.TextureId>
+    pub pose: fletch_3d.SkeletonPose
     pub local_mats: Vec<math.Mat4>
     pub world_mats: Vec<math.Mat4>
     pub skin_mats: Vec<math.Mat4>
     pub active_clip_idx: u64
     pub last_skin_time: f32
-    pub blender: fletch.AnimBlender3D
-    pub pose_a: fletch.SkeletonPose
-    pub pose_b: fletch.SkeletonPose
+    pub blender: fletch_3d.AnimBlender3D
+    pub pose_a: fletch_3d.SkeletonPose
+    pub pose_b: fletch_3d.SkeletonPose
     pub morph_goal: [f32; 7]
     pub morph_current: [f32; 7]
     pub use_blender: bool = false
@@ -78,7 +78,7 @@ pub struct SkinnedAsset {
 
 pub struct TextureEntry {
     pub key: str
-    pub id: fletch.TextureId
+    pub id: fletch_core.TextureId
 }
 
 /// Pure byte-slice asset bank (`caps: []`). Platform hosts read files from `desktop/assets-blood/`
@@ -121,20 +121,20 @@ pub fn AssetBank.find_skinned_idx(bank: view AssetBank, key: str) -> Option<u64>
     .None
 }
 
-pub fn AssetBank.find_texture(bank: view AssetBank, key: str) -> fletch.TextureId {
+pub fn AssetBank.find_texture(bank: view AssetBank, key: str) -> fletch_core.TextureId {
     for i in 0..bank.textures.len() {
         if bank.textures[i].key == key {
             return bank.textures[i].id
         }
     }
-    fletch.TextureId.NONE
+    fletch_core.TextureId.NONE
 }
 
-pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch.TextureId) needs { fletch.Draw } {
+pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch_core.TextureId) needs { fletch_2d.Draw } {
     for i in 0..bank.textures.len() {
         if bank.textures[i].key == key {
             if !bank.textures[i].id.is_none() && bank.textures[i].id != id {
-                let _ = fletch.unload_texture(bank.textures[i].id)
+                let _ = fletch_2d.unload_texture(bank.textures[i].id)
             }
             bank.textures[i].id = id
             return
@@ -143,33 +143,33 @@ pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch.T
     bank.textures.push(TextureEntry { key: key.clone(), id })
 }
 
-priv fn unload_model_resources(m: view GpuModel) needs { fletch.Draw, fletch.Draw3D } {
+priv fn unload_model_resources(m: view GpuModel) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     for pi in 0..m.parts.len() {
         if !m.parts[pi].gpu_mesh.is_none() {
-            let _ = fletch.unload_mesh_gpu(m.parts[pi].gpu_mesh)
+            let _ = fletch_3d.unload_mesh_gpu(m.parts[pi].gpu_mesh)
         }
     }
     for ti in 0..m.owned_textures.len() {
         if !m.owned_textures[ti].is_none() {
-            let _ = fletch.unload_texture(m.owned_textures[ti])
+            let _ = fletch_2d.unload_texture(m.owned_textures[ti])
         }
     }
 }
 
-priv fn unload_skinned_resources(s: view SkinnedAsset) needs { fletch.Draw, fletch.Draw3D } {
+priv fn unload_skinned_resources(s: view SkinnedAsset) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     for pi in 0..s.parts.len() {
         if !s.parts[pi].gpu_mesh.is_none() {
-            let _ = fletch.unload_mesh_gpu(s.parts[pi].gpu_mesh)
+            let _ = fletch_3d.unload_mesh_gpu(s.parts[pi].gpu_mesh)
         }
     }
     for ti in 0..s.owned_textures.len() {
         if !s.owned_textures[ti].is_none() {
-            let _ = fletch.unload_texture(s.owned_textures[ti])
+            let _ = fletch_2d.unload_texture(s.owned_textures[ti])
         }
     }
 }
 
-priv fn remove_static_model_by_key(mut bank: AssetBank, key: str) needs { fletch.Draw, fletch.Draw3D } {
+priv fn remove_static_model_by_key(mut bank: AssetBank, key: str) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let keep: Vec<GpuModel> = []
     while bank.models.len() > 0u64 {
         match bank.models.try_pop() {
@@ -191,13 +191,13 @@ priv fn remove_static_model_by_key(mut bank: AssetBank, key: str) needs { fletch
     }
 }
 
-priv fn upsert_model(mut bank: AssetBank, move model: GpuModel) needs { fletch.Draw, fletch.Draw3D } {
+priv fn upsert_model(mut bank: AssetBank, move model: GpuModel) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let target = model.key.clone()
     remove_static_model_by_key(mut bank, target)
     bank.models.push(move model)
 }
 
-priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fletch.Draw, fletch.Draw3D } {
+priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let target = asset.key.clone()
     // Remove any static procedural fallback sharing this key (e.g. "mango", "spider", "fish").
     remove_static_model_by_key(mut bank, target)
@@ -224,16 +224,16 @@ priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fl
 }
 
 /// Parses and uploads a binary glTF 2.0 (`.glb`, including `EXT_meshopt_compression`) into retained GPU meshes.
-pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch.Draw, fletch.Draw3D } {
-    let loaded: Option<fletch.Model3D> = try {
-        .Some(fletch.load_glb_bytes(bytes)?)
+pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    let loaded: Option<fletch_3d.Model3D> = try {
+        .Some(fletch_3d.load_glb_bytes(bytes)?)
     } catch {
-        fletch.ModelError.InvalidObj => { bank.last_load_error = "InvalidObj"; .None },
-        fletch.ModelError.InvalidGlb => { bank.last_load_error = "InvalidGlb"; .None },
-        fletch.ModelError.InvalidJson => { bank.last_load_error = "InvalidJson"; .None },
-        fletch.ModelError.UnsupportedFormat => { bank.last_load_error = "UnsupportedFormat"; .None },
-        fletch.ModelError.OutOfBounds => { bank.last_load_error = "OutOfBounds"; .None },
-        fletch.ModelError.ImageDecodeFailed => { bank.last_load_error = "ImageDecodeFailed"; .None },
+        fletch_3d.ModelError.InvalidObj => { bank.last_load_error = "InvalidObj"; .None },
+        fletch_3d.ModelError.InvalidGlb => { bank.last_load_error = "InvalidGlb"; .None },
+        fletch_3d.ModelError.InvalidJson => { bank.last_load_error = "InvalidJson"; .None },
+        fletch_3d.ModelError.UnsupportedFormat => { bank.last_load_error = "UnsupportedFormat"; .None },
+        fletch_3d.ModelError.OutOfBounds => { bank.last_load_error = "OutOfBounds"; .None },
+        fletch_3d.ModelError.ImageDecodeFailed => { bank.last_load_error = "ImageDecodeFailed"; .None },
     }
     let .Some(model) = loaded else {
         bank.model_load_failures = bank.model_load_failures + 1u32
@@ -241,28 +241,28 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
     }
     let gparts: Vec<GpuModelPart> = []
     for i in 0..model.parts.len() {
-        let p: view fletch.ModelPart = model.parts[i]
-        let gid = fletch.load_mesh_gpu(p.mesh)
-        let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch.Material3DExt.ggx() }
+        let p: view fletch_3d.ModelPart = model.parts[i]
+        let gid = fletch_3d.load_mesh_gpu(p.mesh)
+        let upgraded_ext = if p.material_ext.is_active() { p.material_ext } else { fletch_3d.Material3DExt.ggx() }
         // Leverage Fletch v0.1.0-beta.6 F0-tinted Fresnel sky-IBL for gold coins/stars while keeping silver steel cool
         let is_gold_metal = p.material.albedo.r.to_i32() > p.material.albedo.b.to_i32() + 25i32 || key == "coin" || key == "wonder_coin" || key == "star" || key == "last_star" || key == "wonder_seed"
         let adj_mat = if p.material.metallic > 0.70f32 && p.texture.is_none() {
             if is_gold_metal {
-                fletch.Material3D {
-                    albedo: fletch.Rgba.rgb(255u8, 162u8, 16u8),
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(255u8, 162u8, 16u8),
                     metallic: 0.56f32,
                     roughness: 0.22f32,
                     specular: 0.90f32,
-                    emissive: fletch.Rgba.rgb(255u8, 136u8, 10u8),
+                    emissive: fletch_core.Rgba.rgb(255u8, 136u8, 10u8),
                     emissive_strength: 0.16f32,
                 }
             } else {
-                fletch.Material3D {
+                fletch_3d.Material3D {
                     albedo: p.material.albedo,
                     metallic: 0.58f32,
                     roughness: 0.24f32,
                     specular: 0.92f32,
-                    emissive: fletch.BLACK,
+                    emissive: fletch_core.BLACK,
                     emissive_strength: 0.0f32,
                 }
             }
@@ -278,7 +278,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             transform: p.transform,
         })
     }
-    let owned: Vec<fletch.TextureId> = []
+    let owned: Vec<fletch_core.TextureId> = []
     for i in 0..model.owned_textures.len() {
         owned.push(model.owned_textures[i])
     }
@@ -292,33 +292,33 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
 }
 
 /// Parses and uploads a skinned/animated `.glb` (`mango`, `spider`, `fish`) with reusable CPU skinning scratch buffers.
-pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch.Draw, fletch.Draw3D } {
-    let loaded: Option<fletch.AnimatedModel3D> = try {
-        .Some(fletch.load_animated_glb_bytes(bytes)?)
+pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    let loaded: Option<fletch_3d.AnimatedModel3D> = try {
+        .Some(fletch_3d.load_animated_glb_bytes(bytes)?)
     } catch {
-        fletch.ModelError.InvalidObj => { bank.last_load_error = "InvalidObj"; .None },
-        fletch.ModelError.InvalidGlb => { bank.last_load_error = "InvalidGlb"; .None },
-        fletch.ModelError.InvalidJson => { bank.last_load_error = "InvalidJson"; .None },
-        fletch.ModelError.UnsupportedFormat => { bank.last_load_error = "UnsupportedFormat"; .None },
-        fletch.ModelError.OutOfBounds => { bank.last_load_error = "OutOfBounds"; .None },
-        fletch.ModelError.ImageDecodeFailed => { bank.last_load_error = "ImageDecodeFailed"; .None },
+        fletch_3d.ModelError.InvalidObj => { bank.last_load_error = "InvalidObj"; .None },
+        fletch_3d.ModelError.InvalidGlb => { bank.last_load_error = "InvalidGlb"; .None },
+        fletch_3d.ModelError.InvalidJson => { bank.last_load_error = "InvalidJson"; .None },
+        fletch_3d.ModelError.UnsupportedFormat => { bank.last_load_error = "UnsupportedFormat"; .None },
+        fletch_3d.ModelError.OutOfBounds => { bank.last_load_error = "OutOfBounds"; .None },
+        fletch_3d.ModelError.ImageDecodeFailed => { bank.last_load_error = "ImageDecodeFailed"; .None },
     }
-    let anim: fletch.AnimatedModel3D = match loaded {
+    let anim: fletch_3d.AnimatedModel3D = match loaded {
         .Some(a) => a,
         .None => {
             bank.model_load_failures = bank.model_load_failures + 1u32
             return false
         }
     }
-    let skeleton: fletch.Skeleton = match anim.skeleton {
+    let skeleton: fletch_3d.Skeleton = match anim.skeleton {
         .Some(sk) => sk.clone(),
-        .None => fletch.Skeleton { nodes: [], joint_nodes: [], inverse_bind_matrices: [] },
+        .None => fletch_3d.Skeleton { nodes: [], joint_nodes: [], inverse_bind_matrices: [] },
     }
     let ncount = skeleton.nodes.len()
-    let pose = fletch.SkeletonPose.for_skeleton(skeleton)
-    let pose_a = fletch.SkeletonPose.for_skeleton(skeleton)
-    let pose_b = fletch.SkeletonPose.for_skeleton(skeleton)
-    let blender = fletch.AnimBlender3D.new(0u32, true)
+    let pose = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let pose_a = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let pose_b = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let blender = fletch_3d.AnimBlender3D.new(0u32, true)
     let local_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
     let world_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
@@ -349,22 +349,22 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
                     let t_h = 0.25f32 + 0.75f32 * hf
                     carapace_h.push(t_h)
                     let nc = lerp_carapace_rgba(sp_dark, sp_bright, t_h)
-                    base_m.vertices[vi].color = fletch.Rgba.new(nc.r, nc.g, nc.b, col.a)
+                    base_m.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, col.a)
                 } else {
                     carapace_h.push(-1.0f32)
                 }
             }
         }
-        let gid = fletch.load_mesh_gpu(base_m)
-        let sv: Vec<fletch.Vertex3D> = Vec.with_capacity(vlen)
+        let gid = fletch_3d.load_mesh_gpu(base_m)
+        let sv: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(vlen)
         for vi in 0..vlen {
             sv.push(base_m.vertices[vi])
         }
-        let sk_w: fletch.SkinWeights = match anim.parts[i].skin {
+        let sk_w: fletch_3d.SkinWeights = match anim.parts[i].skin {
             .Some(w) => w.clone(),
-            .None => fletch.SkinWeights { joints: [], weights: [] },
+            .None => fletch_3d.SkinWeights { joints: [], weights: [] },
         }
-        let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch.Material3DExt.ggx() }
+        let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch_3d.Material3DExt.ggx() }
         rparts.push(SkinnedPartRuntime {
             gpu_mesh: gid,
             base_mesh: move base_m,
@@ -381,7 +381,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             carapace_h: move carapace_h,
         })
     }
-    let owned: Vec<fletch.TextureId> = []
+    let owned: Vec<fletch_core.TextureId> = []
     for i in 0..anim.owned_textures.len() {
         owned.push(anim.owned_textures[i])
     }
@@ -420,7 +420,7 @@ pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core
             let th = part.carapace_h[vi]
             if th >= 0.0f32 {
                 let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
-                part.base_mesh.vertices[vi].color = fletch.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+                part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
             }
         }
     }
@@ -512,7 +512,7 @@ pub fn step_morph_weights_7(cur: [f32; 7], goal: [f32; 7], dt: f32) -> [f32; 7] 
 
 /// Advances `AnimBlender3D`, smoothly interpolates the 7 facial morphs, evaluates morph -> skin,
 /// and uploads updated vertex buffers to the GPU mesh.
-pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) needs { fletch.Draw3D } {
+pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) needs { fletch_3d.Draw3D } {
     let ncount = asset.skeleton.nodes.len()
     if ncount == 0u64 || asset.clips.len() == 0u64 { return }
     let dt = if std.f32.is_finite(raw_dt) && raw_dt > 0.0f32 { std.f32.min(raw_dt, 0.05f32) } else { 1.0f32 / 60.0f32 }
@@ -537,7 +537,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
                 part.morph_weights[mi] = asset.morph_current[mi]
             }
         }
-        let updated_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
+        let updated_verts: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
         for vi in 0..part.base_mesh.vertices.len() {
             updated_verts.push(part.base_mesh.vertices[vi])
         }
@@ -554,33 +554,33 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             for ii in 0..part.base_mesh.indices.len() {
                 updated_idxs.push(part.base_mesh.indices[ii])
             }
-            let tmp_mesh = fletch.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
-            let _ = fletch.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
+            let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
         }
     }
 }
 
 /// Parses and uploads a 2K `BC7+Zstd` KTX2 texture via Fletch (native BC7 on GPU, CPU fallback on Software).
-pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch.Draw } {
+pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw } {
     let tid = try {
-        fletch.load_texture_ktx2_bytes(bytes)?
+        fletch_2d.load_texture_ktx2_bytes(bytes)?
     } catch {
-        fletch.Ktx2Error.InvalidMagic => { bank.last_load_error = "Ktx2InvalidMagic"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.UnsupportedFormat => { bank.last_load_error = "Ktx2UnsupportedFormat"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.UnsupportedSupercompression => { bank.last_load_error = "Ktx2UnsupportedSupercomp"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.InvalidDimensions => { bank.last_load_error = "Ktx2InvalidDimensions"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.Truncated => { bank.last_load_error = "Ktx2Truncated"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.OutOfBounds => { bank.last_load_error = "Ktx2OutOfBounds"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.DecompressFailed => { bank.last_load_error = "Ktx2DecompressFailed"; fletch.TextureId.NONE },
-        fletch.Ktx2Error.OutputLimitExceeded => { bank.last_load_error = "Ktx2OutputLimitExceeded"; fletch.TextureId.NONE },
+        fletch_2d.Ktx2Error.InvalidMagic => { bank.last_load_error = "Ktx2InvalidMagic"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.UnsupportedFormat => { bank.last_load_error = "Ktx2UnsupportedFormat"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.UnsupportedSupercompression => { bank.last_load_error = "Ktx2UnsupportedSupercomp"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.InvalidDimensions => { bank.last_load_error = "Ktx2InvalidDimensions"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.Truncated => { bank.last_load_error = "Ktx2Truncated"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.OutOfBounds => { bank.last_load_error = "Ktx2OutOfBounds"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.DecompressFailed => { bank.last_load_error = "Ktx2DecompressFailed"; fletch_core.TextureId.NONE },
+        fletch_2d.Ktx2Error.OutputLimitExceeded => { bank.last_load_error = "Ktx2OutputLimitExceeded"; fletch_core.TextureId.NONE },
     }
     if tid.is_none() {
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         return false
     }
-    fletch.set_texture_wrap(tid, .Repeat)
-    fletch.set_texture_filter(tid, .Trilinear)
-    fletch.set_texture_anisotropy(tid, 4u32)
+    fletch_2d.set_texture_wrap(tid, .Repeat)
+    fletch_2d.set_texture_filter(tid, .Trilinear)
+    fletch_2d.set_texture_anisotropy(tid, 4u32)
     bank.register_texture_id(key, tid)
     true
 }
@@ -596,7 +596,7 @@ pub fn AssetBank.register_rgba8_retained(
     height: u32,
     srgb: bool,
     rgba: [u8],
-) -> bool needs { fletch.Draw } {
+) -> bool needs { fletch_2d.Draw } {
     if width == 0u32 || height == 0u32 {
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         bank.last_load_error = "RgbaInvalidDims"
@@ -608,25 +608,25 @@ pub fn AssetBank.register_rgba8_retained(
         bank.last_load_error = "RgbaBadLen"
         return false
     }
-    let fmt: fletch.CompressedTextureFormat = if srgb { .Rgba8Srgb } else { .Rgba8Unorm }
+    let fmt: fletch_core.CompressedTextureFormat = if srgb { .Rgba8Srgb } else { .Rgba8Unorm }
     let offs: [u64; 1] = [0u64]
     let sizes: [u64; 1] = [expect]
-    let tid = fletch.load_texture_compressed(width, height, fmt, rgba, offs, sizes)
+    let tid = fletch_2d.load_texture_compressed(width, height, fmt, rgba, offs, sizes)
     if tid.is_none() {
         // Fallback to standard texture upload on hosts without Rgba8 compressed caps.
         let px: Vec<u8> = Vec.with_capacity_u8(expect)
         for i in 0..expect { px.push(rgba[i]) }
         let img = image.Image { w: width, h: height, pixels: move px }
-        tid = if srgb { fletch.load_texture_srgb(img) } else { fletch.load_texture_from_image(img) }
+        tid = if srgb { fletch_2d.load_texture_srgb(img) } else { fletch_2d.load_texture_from_image(img) }
     }
     if tid.is_none() {
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         bank.last_load_error = "RgbaUploadFailed"
         return false
     }
-    fletch.set_texture_wrap(tid, .Repeat)
-    fletch.set_texture_filter(tid, .Trilinear)
-    fletch.set_texture_anisotropy(tid, 4u32)
+    fletch_2d.set_texture_wrap(tid, .Repeat)
+    fletch_2d.set_texture_filter(tid, .Trilinear)
+    fletch_2d.set_texture_anisotropy(tid, 4u32)
     bank.register_texture_id(key, tid)
     true
 }
@@ -634,29 +634,29 @@ pub fn AssetBank.register_rgba8_retained(
 /// Evaluates morph-target blending and skeletal skinning in the right order (`morph -> skin`),
 /// returning `true` when `dst_verts` was updated and should be uploaded to the GPU mesh.
 pub fn eval_part_morph_and_skin(
-    base_mesh: view fletch.Mesh3D,
-    morph_targets: [fletch.MorphTarget],
+    base_mesh: view fletch_3d.Mesh3D,
+    morph_targets: [fletch_3d.MorphTarget],
     morph_weights: [f32],
-    skin: view fletch.SkinWeights,
+    skin: view fletch_3d.SkinWeights,
     skin_mats: [math.Mat4],
-    mut dst_verts: [fletch.Vertex3D],
+    mut dst_verts: [fletch_3d.Vertex3D],
 ) -> bool {
     let has_morphs = morph_targets.len() > 0u64 && morph_weights.len() > 0u64
     let has_skin = skin.joints.len() > 0u64 && skin_mats.len() > 0u64
     if has_morphs && has_skin {
-        fletch.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
-        let morphed_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(dst_verts.len())
+        fletch_3d.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
+        let morphed_verts: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(dst_verts.len())
         for vi in 0..dst_verts.len() {
             morphed_verts.push(dst_verts[vi])
         }
-        let morphed_mesh = fletch.Mesh3D { vertices: move morphed_verts, indices: [] }
-        fletch.skin_mesh_into(morphed_mesh, skin, skin_mats, mut dst_verts)
+        let morphed_mesh = fletch_3d.Mesh3D { vertices: move morphed_verts, indices: [] }
+        fletch_3d.skin_mesh_into(morphed_mesh, skin, skin_mats, mut dst_verts)
         true
     } else if has_morphs {
-        fletch.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
+        fletch_3d.blend_morph_targets_into(base_mesh, morph_targets, morph_weights, mut dst_verts)
         true
     } else if has_skin {
-        fletch.skin_mesh_into(base_mesh, skin, skin_mats, mut dst_verts)
+        fletch_3d.skin_mesh_into(base_mesh, skin, skin_mats, mut dst_verts)
         true
     } else {
         false
@@ -664,17 +664,17 @@ pub fn eval_part_morph_and_skin(
 }
 
 /// Evaluates animation clip at `time_sec` and updates each part's dynamic `GpuMeshId`.
-pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { fletch.Draw3D } {
+pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { fletch_3d.Draw3D } {
     let ncount = asset.skeleton.nodes.len()
     if ncount == 0u64 || asset.clips.len() == 0u64 { return }
     if std.f32.abs(time_sec - asset.last_skin_time) < 0.0001f32 { return }
     asset.last_skin_time = time_sec
     let ci = if asset.active_clip_idx < asset.clips.len() { asset.active_clip_idx } else { 0u64 }
-    let clip_opt: Option<view fletch.AnimationClip> = .Some(asset.clips[ci])
-    fletch.sample_skeleton_pose_into(asset.skeleton, clip_opt, time_sec, true, mut asset.pose)
-    fletch.compute_skin_matrices_into(asset.skeleton, asset.pose, mut asset.local_mats, mut asset.world_mats, mut asset.skin_mats)
+    let clip_opt: Option<view fletch_3d.AnimationClip> = .Some(asset.clips[ci])
+    fletch_3d.sample_skeleton_pose_into(asset.skeleton, clip_opt, time_sec, true, mut asset.pose)
+    fletch_3d.compute_skin_matrices_into(asset.skeleton, asset.pose, mut asset.local_mats, mut asset.world_mats, mut asset.skin_mats)
     for part in mut asset.parts {
-        let updated_verts: Vec<fletch.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
+        let updated_verts: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
         for vi in 0..part.base_mesh.vertices.len() {
             updated_verts.push(part.base_mesh.vertices[vi])
         }
@@ -691,71 +691,71 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             for ii in 0..part.base_mesh.indices.len() {
                 updated_idxs.push(part.base_mesh.indices[ii])
             }
-            let tmp_mesh = fletch.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
-            let _ = fletch.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
+            let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
         }
     }
 }
 
-pub fn draw_gpu_model(m: view GpuModel, world: math.Mat4, tint: fletch.Rgba) needs { fletch.Draw3D } {
+pub fn draw_gpu_model(m: view GpuModel, world: math.Mat4, tint: fletch_core.Rgba) needs { fletch_3d.Draw3D } {
     for i in 0..m.parts.len() {
         let p: view GpuModelPart = m.parts[i]
-        fletch.set_material_3d(p.material)
-        fletch.set_material_maps_3d(p.pbr_maps)
-        fletch.set_material_ext_3d(p.material_ext)
-        fletch.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
+        fletch_3d.set_material_3d(p.material)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(p.material_ext)
+        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
     }
 }
 
-pub fn draw_gpu_model_instanced(m: view GpuModel, instances: [fletch.Instance3D]) needs { fletch.Draw3D } {
+pub fn draw_gpu_model_instanced(m: view GpuModel, instances: [fletch_3d.Instance3D]) needs { fletch_3d.Draw3D } {
     if instances.len() == 0u64 { return }
     for i in 0..m.parts.len() {
         let p: view GpuModelPart = m.parts[i]
-        fletch.set_material_3d(p.material)
-        fletch.set_material_maps_3d(p.pbr_maps)
-        fletch.set_material_ext_3d(p.material_ext)
-        let part_instances: Vec<fletch.Instance3D> = Vec.with_capacity(instances.len())
+        fletch_3d.set_material_3d(p.material)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(p.material_ext)
+        let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
         let is_ident = p.transform == math.Mat4.IDENTITY
         if is_ident {
-            fletch.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
         } else {
             for k in 0..instances.len() {
-                let inst: view fletch.Instance3D = instances[k]
+                let inst: view fletch_3d.Instance3D = instances[k]
                 let w = inst.to_mat4().mul(p.transform)
-                part_instances.push(fletch.Instance3D.from_transform(w, inst.to_tint()))
+                part_instances.push(fletch_3d.Instance3D.from_transform(w, inst.to_tint()))
             }
-            fletch.draw_mesh_gpu_instanced(p.gpu_mesh, part_instances, p.texture)
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_instances, p.texture)
         }
     }
 }
 
-pub fn draw_skinned_asset(asset: view SkinnedAsset, world: math.Mat4, tint: fletch.Rgba, ext_override: fletch.Material3DExt) needs { fletch.Draw3D } {
+pub fn draw_skinned_asset(asset: view SkinnedAsset, world: math.Mat4, tint: fletch_core.Rgba, ext_override: fletch_3d.Material3DExt) needs { fletch_3d.Draw3D } {
     for i in 0..asset.parts.len() {
         let p: view SkinnedPartRuntime = asset.parts[i]
-        fletch.set_material_3d(p.material)
-        fletch.set_material_maps_3d(p.pbr_maps)
-        fletch.set_material_ext_3d(ext_override)
-        fletch.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
+        fletch_3d.set_material_3d(p.material)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(ext_override)
+        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
     }
 }
 
-priv fn make_single_part_model(key: str, mesh: fletch.Mesh3D, albedo: fletch.Rgba, rough: f32) -> GpuModel needs { fletch.Draw3D } {
-    let gid = fletch.load_mesh_gpu(mesh)
-    let mat = fletch.Material3D {
+priv fn make_single_part_model(key: str, mesh: fletch_3d.Mesh3D, albedo: fletch_core.Rgba, rough: f32) -> GpuModel needs { fletch_3d.Draw3D } {
+    let gid = fletch_3d.load_mesh_gpu(mesh)
+    let mat = fletch_3d.Material3D {
         albedo,
         metallic: 0.0f32,
         roughness: rough,
         specular: 0.25f32,
-        emissive: fletch.BLACK,
+        emissive: fletch_core.BLACK,
         emissive_strength: 0.0f32,
     }
     let parts: Vec<GpuModelPart> = [
         GpuModelPart {
             gpu_mesh: gid,
             material: mat,
-            pbr_maps: fletch.PbrMaterialMaps.default(),
-            material_ext: fletch.Material3DExt.clay_sss(albedo, 0.24f32, 0.45f32),
-            texture: fletch.TextureId.NONE,
+            pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+            material_ext: fletch_3d.Material3DExt.clay_sss(albedo, 0.24f32, 0.45f32),
+            texture: fletch_core.TextureId.NONE,
             transform: math.Mat4.IDENTITY,
         },
     ]
@@ -813,18 +813,18 @@ priv fn make_proc_cascade_tex(size: u32) -> image.Image {
 
 /// Populates lightweight procedural `32×32` textures & meshes so pure `Headless.Software` tests
 /// run quickly with zero filesystem I/O and `caps: []`.
-pub fn AssetBank.populate_procedural_fallbacks(mut bank: AssetBank) needs { fletch.Draw, fletch.Draw3D } {
-    let flat_nrm = fletch.load_texture_from_image(make_proc_normal_tex(32u32))
-    let grass_tex = fletch.load_texture_srgb(make_proc_grass_tex(32u32))
-    let casc_tex = fletch.load_texture_srgb(make_proc_cascade_tex(32u32))
-    let white_h = fletch.load_texture_from_image(fletch.gen_image_color(8u32, 8u32, fletch.Rgba.rgb(128u8, 128u8, 128u8)))
-    let earth_tex = fletch.load_texture_srgb(fletch.gen_image_color(8u32, 8u32, fletch.Rgba.rgb(199u8, 145u8, 117u8)))
-    let wood_tex = fletch.load_texture_srgb(fletch.gen_image_color(8u32, 8u32, fletch.Rgba.rgb(176u8, 122u8, 72u8)))
-    fletch.set_texture_wrap(flat_nrm, .Repeat)
-    fletch.set_texture_wrap(grass_tex, .Repeat)
-    fletch.set_texture_wrap(casc_tex, .Repeat)
-    fletch.set_texture_wrap(earth_tex, .Repeat)
-    fletch.set_texture_wrap(wood_tex, .Repeat)
+pub fn AssetBank.populate_procedural_fallbacks(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    let flat_nrm = fletch_2d.load_texture_from_image(make_proc_normal_tex(32u32))
+    let grass_tex = fletch_2d.load_texture_srgb(make_proc_grass_tex(32u32))
+    let casc_tex = fletch_2d.load_texture_srgb(make_proc_cascade_tex(32u32))
+    let white_h = fletch_2d.load_texture_from_image(fletch_2d.gen_image_color(8u32, 8u32, fletch_core.Rgba.rgb(128u8, 128u8, 128u8)))
+    let earth_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(8u32, 8u32, fletch_core.Rgba.rgb(199u8, 145u8, 117u8)))
+    let wood_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(8u32, 8u32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)))
+    fletch_2d.set_texture_wrap(flat_nrm, .Repeat)
+    fletch_2d.set_texture_wrap(grass_tex, .Repeat)
+    fletch_2d.set_texture_wrap(casc_tex, .Repeat)
+    fletch_2d.set_texture_wrap(earth_tex, .Repeat)
+    fletch_2d.set_texture_wrap(wood_tex, .Repeat)
     bank.textures.push(TextureEntry { key: "craft_clay_detail_normal", id: flat_nrm })
     bank.textures.push(TextureEntry { key: "grass_turf_albedo", id: grass_tex })
     bank.textures.push(TextureEntry { key: "waterfall_cascade", id: casc_tex })
@@ -832,43 +832,43 @@ pub fn AssetBank.populate_procedural_fallbacks(mut bank: AssetBank) needs { flet
     bank.textures.push(TextureEntry { key: "organic_earth_albedo", id: earth_tex })
     bank.textures.push(TextureEntry { key: "carved_wood_albedo", id: wood_tex })
 
-    bank.models.push(make_single_part_model("mountain_alpine", fletch.gen_mesh_cone(1.0f32, 1.5f32, 10u32, fletch.Rgba.rgb(124u8, 168u8, 224u8)), fletch.Rgba.rgb(168u8, 206u8, 246u8), 0.90f32))
-    bank.models.push(make_single_part_model("hill_mound_striped", fletch.gen_mesh_sphere(0.95f32, 8u32, 12u32, fletch.Rgba.rgb(92u8, 194u8, 78u8)), fletch.Rgba.rgb(92u8, 194u8, 78u8), 0.85f32))
-    bank.models.push(make_single_part_model("cloud_puff", fletch.gen_mesh_sphere(0.75f32, 8u32, 10u32, fletch.Rgba.rgb(250u8, 252u8, 255u8)), fletch.Rgba.rgb(250u8, 252u8, 255u8), 0.95f32))
-    bank.models.push(make_single_part_model("pine_tree", fletch.gen_mesh_cone(0.55f32, 1.6f32, 8u32, fletch.Rgba.rgb(52u8, 146u8, 62u8)), fletch.Rgba.rgb(52u8, 146u8, 62u8), 0.88f32))
-    bank.models.push(make_single_part_model("tree_round_canopy", fletch.gen_mesh_sphere(0.65f32, 8u32, 10u32, fletch.Rgba.rgb(74u8, 184u8, 64u8)), fletch.Rgba.rgb(74u8, 184u8, 64u8), 0.86f32))
-    bank.models.push(make_single_part_model("meadow_bush", fletch.gen_mesh_sphere(0.42f32, 6u32, 8u32, fletch.Rgba.rgb(66u8, 168u8, 56u8)), fletch.Rgba.rgb(66u8, 168u8, 56u8), 0.88f32))
-    bank.models.push(make_single_part_model("coin", fletch.gen_mesh_cylinder(0.20f32, 0.08f32, 10u32, fletch.Rgba.rgb(255u8, 212u8, 42u8)), fletch.Rgba.rgb(255u8, 212u8, 42u8), 0.28f32))
-    bank.models.push(make_single_part_model("wonder_coin", fletch.gen_mesh_torus(0.28f32, 0.08f32, 10u32, 8u32, fletch.Rgba.rgb(186u8, 92u8, 255u8)), fletch.Rgba.rgb(186u8, 92u8, 255u8), 0.25f32))
-    bank.models.push(make_single_part_model("star", fletch.gen_mesh_sphere(0.26f32, 6u32, 8u32, fletch.Rgba.rgb(255u8, 224u8, 64u8)), fletch.Rgba.rgb(255u8, 224u8, 64u8), 0.25f32))
-    bank.models.push(make_single_part_model("last_star", fletch.gen_mesh_sphere(0.42f32, 8u32, 10u32, fletch.Rgba.rgb(255u8, 214u8, 48u8)), fletch.Rgba.rgb(255u8, 214u8, 48u8), 0.22f32))
-    bank.models.push(make_single_part_model("mango", fletch.gen_mesh_sphere(0.36f32, 10u32, 12u32, fletch.Rgba.rgb(238u8, 66u8, 68u8)), fletch.Rgba.rgb(238u8, 66u8, 68u8), 0.35f32))
-    bank.models.push(make_single_part_model("spider", fletch.gen_mesh_sphere(0.28f32, 6u32, 8u32, fletch.Rgba.rgb(66u8, 128u8, 52u8)), fletch.Rgba.rgb(66u8, 128u8, 52u8), 0.45f32))
-    bank.models.push(make_single_part_model("fish", fletch.gen_mesh_sphere(0.22f32, 6u32, 8u32, fletch.Rgba.rgb(255u8, 134u8, 48u8)), fletch.Rgba.rgb(255u8, 134u8, 48u8), 0.35f32))
-    bank.models.push(make_single_part_model("bouncepad", fletch.gen_mesh_cylinder(0.36f32, 0.24f32, 10u32, fletch.Rgba.rgb(72u8, 216u8, 72u8)), fletch.Rgba.rgb(72u8, 216u8, 72u8), 0.40f32))
-    bank.models.push(make_single_part_model("bridge_plank", fletch.gen_mesh_cube(0.34f32, 0.12f32, 1.0f32, fletch.Rgba.rgb(176u8, 122u8, 72u8)), fletch.Rgba.rgb(176u8, 122u8, 72u8), 0.72f32))
-    bank.models.push(make_single_part_model("bridge_post", fletch.gen_mesh_cylinder(0.08f32, 0.9f32, 6u32, fletch.Rgba.rgb(138u8, 92u8, 52u8)), fletch.Rgba.rgb(138u8, 92u8, 52u8), 0.75f32))
-    bank.models.push(make_single_part_model("float_platform", fletch.gen_mesh_cube(0.34f32, 0.26f32, 0.96f32, fletch.Rgba.rgb(186u8, 138u8, 86u8)), fletch.Rgba.rgb(186u8, 138u8, 86u8), 0.72f32))
-    bank.models.push(make_single_part_model("checkpoint_flag", fletch.gen_mesh_cylinder(0.06f32, 1.15f32, 6u32, fletch.Rgba.rgb(255u8, 216u8, 62u8)), fletch.Rgba.rgb(255u8, 216u8, 62u8), 0.42f32))
-    bank.models.push(make_single_part_model("wonder_bud", fletch.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch.Rgba.rgb(255u8, 118u8, 218u8)), fletch.Rgba.rgb(255u8, 118u8, 218u8), 0.38f32))
-    bank.models.push(make_single_part_model("wonder_flower", fletch.gen_mesh_sphere(0.30f32, 8u32, 10u32, fletch.Rgba.rgb(88u8, 224u8, 255u8)), fletch.Rgba.rgb(88u8, 224u8, 255u8), 0.28f32))
-    bank.models.push(make_single_part_model("wonder_seed", fletch.gen_mesh_cone(0.22f32, 0.46f32, 8u32, fletch.Rgba.rgb(168u8, 255u8, 134u8)), fletch.Rgba.rgb(168u8, 255u8, 134u8), 0.30f32))
-    bank.models.push(make_single_part_model("stone_arch", fletch.gen_mesh_torus(1.1f32, 0.20f32, 12u32, 8u32, fletch.Rgba.rgb(184u8, 178u8, 168u8)), fletch.Rgba.rgb(184u8, 178u8, 168u8), 0.85f32))
-    bank.models.push(make_single_part_model("waterwheel", fletch.gen_mesh_torus(0.75f32, 0.14f32, 12u32, 6u32, fletch.Rgba.rgb(154u8, 102u8, 58u8)), fletch.Rgba.rgb(154u8, 102u8, 58u8), 0.78f32))
-    bank.models.push(make_single_part_model("pebble", fletch.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch.Rgba.rgb(168u8, 162u8, 152u8)), fletch.Rgba.rgb(168u8, 162u8, 152u8), 0.88f32))
+    bank.models.push(make_single_part_model("mountain_alpine", fletch_3d.gen_mesh_cone(1.0f32, 1.5f32, 10u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8)), fletch_core.Rgba.rgb(168u8, 206u8, 246u8), 0.90f32))
+    bank.models.push(make_single_part_model("hill_mound_striped", fletch_3d.gen_mesh_sphere(0.95f32, 8u32, 12u32, fletch_core.Rgba.rgb(92u8, 194u8, 78u8)), fletch_core.Rgba.rgb(92u8, 194u8, 78u8), 0.85f32))
+    bank.models.push(make_single_part_model("cloud_puff", fletch_3d.gen_mesh_sphere(0.75f32, 8u32, 10u32, fletch_core.Rgba.rgb(250u8, 252u8, 255u8)), fletch_core.Rgba.rgb(250u8, 252u8, 255u8), 0.95f32))
+    bank.models.push(make_single_part_model("pine_tree", fletch_3d.gen_mesh_cone(0.55f32, 1.6f32, 8u32, fletch_core.Rgba.rgb(52u8, 146u8, 62u8)), fletch_core.Rgba.rgb(52u8, 146u8, 62u8), 0.88f32))
+    bank.models.push(make_single_part_model("tree_round_canopy", fletch_3d.gen_mesh_sphere(0.65f32, 8u32, 10u32, fletch_core.Rgba.rgb(74u8, 184u8, 64u8)), fletch_core.Rgba.rgb(74u8, 184u8, 64u8), 0.86f32))
+    bank.models.push(make_single_part_model("meadow_bush", fletch_3d.gen_mesh_sphere(0.42f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 168u8, 56u8)), fletch_core.Rgba.rgb(66u8, 168u8, 56u8), 0.88f32))
+    bank.models.push(make_single_part_model("coin", fletch_3d.gen_mesh_cylinder(0.20f32, 0.08f32, 10u32, fletch_core.Rgba.rgb(255u8, 212u8, 42u8)), fletch_core.Rgba.rgb(255u8, 212u8, 42u8), 0.28f32))
+    bank.models.push(make_single_part_model("wonder_coin", fletch_3d.gen_mesh_torus(0.28f32, 0.08f32, 10u32, 8u32, fletch_core.Rgba.rgb(186u8, 92u8, 255u8)), fletch_core.Rgba.rgb(186u8, 92u8, 255u8), 0.25f32))
+    bank.models.push(make_single_part_model("star", fletch_3d.gen_mesh_sphere(0.26f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 224u8, 64u8)), fletch_core.Rgba.rgb(255u8, 224u8, 64u8), 0.25f32))
+    bank.models.push(make_single_part_model("last_star", fletch_3d.gen_mesh_sphere(0.42f32, 8u32, 10u32, fletch_core.Rgba.rgb(255u8, 214u8, 48u8)), fletch_core.Rgba.rgb(255u8, 214u8, 48u8), 0.22f32))
+    bank.models.push(make_single_part_model("mango", fletch_3d.gen_mesh_sphere(0.36f32, 10u32, 12u32, fletch_core.Rgba.rgb(238u8, 66u8, 68u8)), fletch_core.Rgba.rgb(238u8, 66u8, 68u8), 0.35f32))
+    bank.models.push(make_single_part_model("spider", fletch_3d.gen_mesh_sphere(0.28f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 128u8, 52u8)), fletch_core.Rgba.rgb(66u8, 128u8, 52u8), 0.45f32))
+    bank.models.push(make_single_part_model("fish", fletch_3d.gen_mesh_sphere(0.22f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 134u8, 48u8)), fletch_core.Rgba.rgb(255u8, 134u8, 48u8), 0.35f32))
+    bank.models.push(make_single_part_model("bouncepad", fletch_3d.gen_mesh_cylinder(0.36f32, 0.24f32, 10u32, fletch_core.Rgba.rgb(72u8, 216u8, 72u8)), fletch_core.Rgba.rgb(72u8, 216u8, 72u8), 0.40f32))
+    bank.models.push(make_single_part_model("bridge_plank", fletch_3d.gen_mesh_cube(0.34f32, 0.12f32, 1.0f32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)), fletch_core.Rgba.rgb(176u8, 122u8, 72u8), 0.72f32))
+    bank.models.push(make_single_part_model("bridge_post", fletch_3d.gen_mesh_cylinder(0.08f32, 0.9f32, 6u32, fletch_core.Rgba.rgb(138u8, 92u8, 52u8)), fletch_core.Rgba.rgb(138u8, 92u8, 52u8), 0.75f32))
+    bank.models.push(make_single_part_model("float_platform", fletch_3d.gen_mesh_cube(0.34f32, 0.26f32, 0.96f32, fletch_core.Rgba.rgb(186u8, 138u8, 86u8)), fletch_core.Rgba.rgb(186u8, 138u8, 86u8), 0.72f32))
+    bank.models.push(make_single_part_model("checkpoint_flag", fletch_3d.gen_mesh_cylinder(0.06f32, 1.15f32, 6u32, fletch_core.Rgba.rgb(255u8, 216u8, 62u8)), fletch_core.Rgba.rgb(255u8, 216u8, 62u8), 0.42f32))
+    bank.models.push(make_single_part_model("wonder_bud", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 118u8, 218u8)), fletch_core.Rgba.rgb(255u8, 118u8, 218u8), 0.38f32))
+    bank.models.push(make_single_part_model("wonder_flower", fletch_3d.gen_mesh_sphere(0.30f32, 8u32, 10u32, fletch_core.Rgba.rgb(88u8, 224u8, 255u8)), fletch_core.Rgba.rgb(88u8, 224u8, 255u8), 0.28f32))
+    bank.models.push(make_single_part_model("wonder_seed", fletch_3d.gen_mesh_cone(0.22f32, 0.46f32, 8u32, fletch_core.Rgba.rgb(168u8, 255u8, 134u8)), fletch_core.Rgba.rgb(168u8, 255u8, 134u8), 0.30f32))
+    bank.models.push(make_single_part_model("stone_arch", fletch_3d.gen_mesh_torus(1.1f32, 0.20f32, 12u32, 8u32, fletch_core.Rgba.rgb(184u8, 178u8, 168u8)), fletch_core.Rgba.rgb(184u8, 178u8, 168u8), 0.85f32))
+    bank.models.push(make_single_part_model("waterwheel", fletch_3d.gen_mesh_torus(0.75f32, 0.14f32, 12u32, 6u32, fletch_core.Rgba.rgb(154u8, 102u8, 58u8)), fletch_core.Rgba.rgb(154u8, 102u8, 58u8), 0.78f32))
+    bank.models.push(make_single_part_model("pebble", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(168u8, 162u8, 152u8)), fletch_core.Rgba.rgb(168u8, 162u8, 152u8), 0.88f32))
 }
 
-pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch.Draw, fletch.Draw3D } {
+pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     for mi in 0..bank.models.len() {
         let m: view GpuModel = bank.models[mi]
         for pi in 0..m.parts.len() {
             if !m.parts[pi].gpu_mesh.is_none() {
-                let _ = fletch.unload_mesh_gpu(m.parts[pi].gpu_mesh)
+                let _ = fletch_3d.unload_mesh_gpu(m.parts[pi].gpu_mesh)
             }
         }
         for ti in 0..m.owned_textures.len() {
             if !m.owned_textures[ti].is_none() {
-                let _ = fletch.unload_texture(m.owned_textures[ti])
+                let _ = fletch_2d.unload_texture(m.owned_textures[ti])
             }
         }
     }
@@ -877,19 +877,19 @@ pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch.Draw, fletch.Draw3D 
         let s: view SkinnedAsset = bank.skinned[si]
         for pi in 0..s.parts.len() {
             if !s.parts[pi].gpu_mesh.is_none() {
-                let _ = fletch.unload_mesh_gpu(s.parts[pi].gpu_mesh)
+                let _ = fletch_3d.unload_mesh_gpu(s.parts[pi].gpu_mesh)
             }
         }
         for ti in 0..s.owned_textures.len() {
             if !s.owned_textures[ti].is_none() {
-                let _ = fletch.unload_texture(s.owned_textures[ti])
+                let _ = fletch_2d.unload_texture(s.owned_textures[ti])
             }
         }
     }
     bank.skinned.clear()
     for ti in 0..bank.textures.len() {
         if !bank.textures[ti].id.is_none() {
-            let _ = fletch.unload_texture(bank.textures[ti].id)
+            let _ = fletch_2d.unload_texture(bank.textures[ti].id)
         }
     }
     bank.textures.clear()

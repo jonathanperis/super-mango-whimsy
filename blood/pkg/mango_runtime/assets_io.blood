@@ -191,8 +191,8 @@ pub fn save_png(tag: str, path: str, img: image.Image) -> bool needs { std.sys.F
     save_bytes(tag, path, bytes)
 }
 
-pub fn empty_ui_raw_input() -> fletch.UiRawInput {
-    fletch.UiRawInput {
+pub fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
+    fletch_ui.UiRawInput {
         mouse: math.Vec2.ZERO,
         wheel_y: 0.0f32,
         mouse_down: false,
@@ -204,7 +204,7 @@ pub fn empty_ui_raw_input() -> fletch.UiRawInput {
     }
 }
 
-pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) needs { std.sys.Fs, std.sys.Clock, fletch.Draw, fletch.Draw3D } {
+pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) needs { std.sys.Fs, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D } {
     let tg_timer = std.time.Timer.start()
     let static_models: [(str, str); 27] = [
         ("mountain_alpine", "models/world/mountain_alpine.glb"),
@@ -290,7 +290,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     (glb_ns, ktx_ns)
 }
 
-pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
+pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch_2d.Draw, fletch_3d.Draw3D } {
     let extra_glbs: [(str, str); 8] = [
         ("axe_trap", "models/world/axe_trap.glb"),
         ("circular_saw", "models/world/circular_saw.glb"),
@@ -358,7 +358,7 @@ pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std
     }
 }
 
-pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudioState needs { std.sys.Fs, fletch.Audio } {
+pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudioState needs { std.sys.Fs, fletch_audio.Audio } {
     let st = match biome {
         .SunpetalMeadow => mango_render.WorldAudioState.load_and_start_world1(
             read_asset_bytes("audio/bgm_rhythm_bass.mp3"),

@@ -72,7 +72,7 @@ priv fn slice_str(s: str, start: u64, end: u64) -> str {
 pub fn compute_creator_seal(edit_key: str) -> str {
     let msg = "${CREATOR_SEAL_DOMAIN}${edit_key}"
     let mb: [u8] = msg
-    let full = fletch.sha256_hex(mb)
+    let full = fletch_core.sha256_hex(mb)
     slice_str(full, 0u64, 32u64)
 }
 

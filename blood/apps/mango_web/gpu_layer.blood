@@ -6,7 +6,7 @@ namespace mango_web
 // without `defer` release so GPU meshes, retained textures, compiled shaders,
 // render targets, and input edge states persist across `requestAnimationFrame` calls.
 
-priv fn mw_blend_code(mode: fletch.BlendMode) -> u32 {
+priv fn mw_blend_code(mode: fletch_core.BlendMode) -> u32 {
     match mode {
         .Alpha => 0u32,
         .Additive => 1u32,
@@ -38,7 +38,7 @@ priv fn mw_unpack_params_64(bytes: [u8]) -> [[u32; 4]; 64] {
     out
 }
 
-priv fn mw_to_c3d_scene(s: fletch.Shader3DSceneUniforms) -> fletch_web.WebShader3DScene {
+priv fn mw_to_c3d_scene(s: fletch_3d.Shader3DSceneUniforms) -> fletch_web.WebShader3DScene {
     fletch_web.WebShader3DScene {
         vp_x: s.vp_x, vp_y: s.vp_y, vp_z: s.vp_z, vp_w: s.vp_w,
         model_x: s.model_x, model_y: s.model_y, model_z: s.model_z, model_w: s.model_w,
@@ -53,7 +53,7 @@ priv fn mw_to_c3d_scene(s: fletch.Shader3DSceneUniforms) -> fletch_web.WebShader
     }
 }
 
-priv fn mw_to_ext3d(e: fletch.Ext3DUniforms) -> fletch_web.WebExt3DUniforms {
+priv fn mw_to_ext3d(e: fletch_3d.Ext3DUniforms) -> fletch_web.WebExt3DUniforms {
     fletch_web.WebExt3DUniforms {
         pbr_ext: e.pbr_ext,
         sss_color_wrap: e.sss_color_wrap,
@@ -70,8 +70,8 @@ priv fn mw_to_ext3d(e: fletch.Ext3DUniforms) -> fletch_web.WebExt3DUniforms {
     }
 }
 
-priv fn mw_pack_env(shadow: view fletch.ShadowConfig, sky: fletch.Skybox3D, has_ibl: bool, occ: f32) -> fletch_web.WebEnvShadowUniforms {
-    let e = fletch.EnvShadowUniforms.pack_with_occ(shadow, sky, has_ibl, occ)
+priv fn mw_pack_env(shadow: view fletch_3d.ShadowConfig, sky: fletch_3d.Skybox3D, has_ibl: bool, occ: f32) -> fletch_web.WebEnvShadowUniforms {
+    let e = fletch_3d.EnvShadowUniforms.pack_with_occ(shadow, sky, has_ibl, occ)
     fletch_web.WebEnvShadowUniforms {
         light_vp_x: e.light_vp_x,
         light_vp_y: e.light_vp_y,
@@ -85,7 +85,7 @@ priv fn mw_pack_env(shadow: view fletch.ShadowConfig, sky: fletch.Skybox3D, has_
     }
 }
 
-priv fn mw_pack_sky_uniforms(inv: math.Mat4, cam_pos: math.Vec3, sky: fletch.Skybox3D, is_hdr: bool) -> fletch_web.WebSkyboxUniforms {
+priv fn mw_pack_sky_uniforms(inv: math.Mat4, cam_pos: math.Vec3, sky: fletch_3d.Skybox3D, is_hdr: bool) -> fletch_web.WebSkyboxUniforms {
     fletch_web.WebSkyboxUniforms {
         inv_vp_x: [inv.x_axis.x, inv.x_axis.y, inv.x_axis.z, inv.x_axis.w],
         inv_vp_y: [inv.y_axis.x, inv.y_axis.y, inv.y_axis.z, inv.y_axis.w],
@@ -103,7 +103,7 @@ priv fn mw_pack_c3d_target_rt(base: u32, c3d_idx1: u32) -> u32 {
     base | ((tag & 0xFFu32) << 8u32)
 }
 
-priv fn mw_pack_c3d_color_flags(c3d_idx1: u32, pbr_flags: u32, blend: fletch.BlendMode) -> u32 {
+priv fn mw_pack_c3d_color_flags(c3d_idx1: u32, pbr_flags: u32, blend: fletch_core.BlendMode) -> u32 {
     if c3d_idx1 > 0u32 {
         (c3d_idx1 & 0xFFFFu32) | ((mw_blend_code(blend) & 3u32) << 30u32)
     } else {
@@ -119,7 +119,7 @@ priv fn mw_inst_eq(a: fletch_web.WebInstance3D, b: fletch_web.WebInstance3D) -> 
         && a.tint[0] == b.tint[0] && a.tint[1] == b.tint[1] && a.tint[2] == b.tint[2] && a.tint[3] == b.tint[3]
 }
 
-priv fn mw_map_tex_slot(r: view fletch_web.WebGpuRecorder, id: fletch.TextureId) -> u32 {
+priv fn mw_map_tex_slot(r: view fletch_web.WebGpuRecorder, id: fletch_core.TextureId) -> u32 {
     if id.is_none() || !r.textures.is_valid(id) { return 0u32 }
     let idx = id.id.to_u64()
     if idx < r.tex_id_to_slot.len() {
@@ -142,7 +142,7 @@ priv fn mw_alloc_tex_slot(mut r: fletch_web.WebGpuRecorder) -> u32 {
     s
 }
 
-priv fn mw_record_tex_id(mut r: fletch_web.WebGpuRecorder, id: fletch.TextureId, gpu_slot: u32) {
+priv fn mw_record_tex_id(mut r: fletch_web.WebGpuRecorder, id: fletch_core.TextureId, gpu_slot: u32) {
     let idx = id.id.to_u64()
     if r.tex_id_to_slot.len() <= idx {
         let need = idx + 1u64 - r.tex_id_to_slot.len()
@@ -193,18 +193,18 @@ priv fn mw_stage_compressed_texture(
     mut r: fletch_web.WebGpuRecorder,
     width: u32,
     height: u32,
-    format: fletch.CompressedTextureFormat,
+    format: fletch_core.CompressedTextureFormat,
     mip_bytes: [u8],
     mip_offsets: [u64],
     mip_sizes: [u64],
-) -> fletch.TextureId {
+) -> fletch_core.TextureId {
     let bit = 1u32 << format.to_u32()
-    if (r.compressed_tex_caps_mask & bit) == 0u32 { return fletch.TextureId.NONE }
+    if (r.compressed_tex_caps_mask & bit) == 0u32 { return fletch_core.TextureId.NONE }
     if width == 0u32 || height == 0u32 || mip_offsets.len() == 0u64 || mip_offsets.len() != mip_sizes.len() || mip_offsets.len() > 16u64 {
-        return fletch.TextureId.NONE
+        return fletch_core.TextureId.NONE
     }
     if format.to_u32() >= 2u32 && (((width & 3u32) != 0u32) || ((height & 3u32) != 0u32)) {
-        return fletch.TextureId.NONE
+        return fletch_core.TextureId.NONE
     }
     let max_dim = if width > height { width } else { height }
     let max_mips = 1u32
@@ -213,25 +213,25 @@ priv fn mw_stage_compressed_texture(
         md = md >> 1u32
         max_mips = max_mips + 1u32
     }
-    if mip_offsets.len() > max_mips.to_u64() { return fletch.TextureId.NONE }
+    if mip_offsets.len() > max_mips.to_u64() { return fletch_core.TextureId.NONE }
     let total_need: u64 = 0u64
     for lv in 0..mip_offsets.len() {
         let mw = if lv >= 31u64 { 1u32 } else { let d = width >> lv.to_u32(); if d == 0u32 { 1u32 } else { d } }
         let mh = if lv >= 31u64 { 1u32 } else { let d = height >> lv.to_u32(); if d == 0u32 { 1u32 } else { d } }
-        let .Some(need) = format.mip_byte_size(mw, mh) else { return fletch.TextureId.NONE }
+        let .Some(need) = format.mip_byte_size(mw, mh) else { return fletch_core.TextureId.NONE }
         let off = mip_offsets[lv]
         let sz = mip_sizes[lv]
-        if off > mip_bytes.len() || sz > mip_bytes.len() - off || sz < need { return fletch.TextureId.NONE }
-        if total_need > 0xFFFFFFFFu64 - need { return fletch.TextureId.NONE }
+        if off > mip_bytes.len() || sz > mip_bytes.len() - off || sz < need { return fletch_core.TextureId.NONE }
+        if total_need > 0xFFFFFFFFu64 - need { return fletch_core.TextureId.NONE }
         total_need = total_need + need
     }
-    if r.comp_tex_bytes.len() > 0xFFFFFFFFu64 - total_need { return fletch.TextureId.NONE }
+    if r.comp_tex_bytes.len() > 0xFFFFFFFFu64 - total_need { return fletch_core.TextureId.NONE }
     let gpu_slot = mw_alloc_tex_slot(mut r)
     let boff = r.comp_tex_bytes.len().to_u32()
     for lv in 0..mip_offsets.len() {
         let mw = if lv >= 31u64 { 1u32 } else { let d = width >> lv.to_u32(); if d == 0u32 { 1u32 } else { d } }
         let mh = if lv >= 31u64 { 1u32 } else { let d = height >> lv.to_u32(); if d == 0u32 { 1u32 } else { d } }
-        let .Some(need) = format.mip_byte_size(mw, mh) else { return fletch.TextureId.NONE }
+        let .Some(need) = format.mip_byte_size(mw, mh) else { return fletch_core.TextureId.NONE }
         let off = mip_offsets[lv]
         for bi in 0..need {
             r.comp_tex_bytes.push(mip_bytes[off + bi])
@@ -348,7 +348,7 @@ priv fn mw_prune_unused_textures(mut r: fletch_web.WebGpuRecorder) {
     }
 }
 
-priv fn mw_pack_tex_upload_bits(r: view fletch_web.WebGpuRecorder, tid: fletch.TextureId, masked: u32, raw_slot: u32) -> u32 {
+priv fn mw_pack_tex_upload_bits(r: view fletch_web.WebGpuRecorder, tid: fletch_core.TextureId, masked: u32, raw_slot: u32) -> u32 {
     let sf = r.textures.get_sampler_flags(tid)
     let tex_sf = (sf >> 1u32) & 3u32
     let aniso_b = (sf >> 3u32) & 7u32
@@ -364,7 +364,7 @@ priv fn mw_pack_tex_upload_slot(r: view fletch_web.WebGpuRecorder, raw_slot: u32
     for idx in 0..r.tex_id_to_slot.len() {
         let entry = r.tex_id_to_slot[idx]
         if entry.0 != 0u32 && entry.1 == masked {
-            let tid = fletch.TextureId { id: idx.to_u32(), gen: entry.0, width: 1u32, height: 1u32 }
+            let tid = fletch_core.TextureId { id: idx.to_u32(), gen: entry.0, width: 1u32, height: 1u32 }
             return mw_pack_tex_upload_bits(r, tid, masked, raw_slot)
         }
     }
@@ -376,7 +376,7 @@ priv fn mw_pack_comp_tex_pad(r: view fletch_web.WebGpuRecorder, slot: u32) -> u3
     for idx in 0..r.tex_id_to_slot.len() {
         let entry = r.tex_id_to_slot[idx]
         if entry.0 != 0u32 && entry.1 == slot {
-            let tid = fletch.TextureId { id: idx.to_u32(), gen: entry.0, width: 1u32, height: 1u32 }
+            let tid = fletch_core.TextureId { id: idx.to_u32(), gen: entry.0, width: 1u32, height: 1u32 }
             let sf = r.textures.get_sampler_flags(tid)
             let tex_sf = (sf >> 1u32) & 3u32
             let aniso_b = (sf >> 3u32) & 7u32
@@ -390,7 +390,7 @@ priv fn mw_pack_comp_tex_pad(r: view fletch_web.WebGpuRecorder, slot: u32) -> u3
     1u32
 }
 
-priv fn mw_stamp_comp_tex_pad(mut r: fletch_web.WebGpuRecorder, id: fletch.TextureId, slot: u32) {
+priv fn mw_stamp_comp_tex_pad(mut r: fletch_web.WebGpuRecorder, id: fletch_core.TextureId, slot: u32) {
     if slot == 0u32 { return }
     let sf = r.textures.get_sampler_flags(id)
     let pad = ((sf >> 1u32) & 3u32) | (((sf >> 3u32) & 7u32) << 2u32)
@@ -399,7 +399,7 @@ priv fn mw_stamp_comp_tex_pad(mut r: fletch_web.WebGpuRecorder, id: fletch.Textu
     }
 }
 
-priv fn mw_stamp_tex_upload_flags(mut r: fletch_web.WebGpuRecorder, id: fletch.TextureId, raw_slot: u32) {
+priv fn mw_stamp_tex_upload_flags(mut r: fletch_web.WebGpuRecorder, id: fletch_core.TextureId, raw_slot: u32) {
     let masked = raw_slot & 0xFFFFFFu32
     if masked == 0u32 { return }
     for ui in 0..r.tex_uploads.len() {
@@ -420,7 +420,7 @@ priv fn mw_has_pending_tex_upload(r: view fletch_web.WebGpuRecorder, raw_slot: u
     false
 }
 
-priv fn mw_live_pbr_maps(r: view fletch_web.WebGpuRecorder) -> fletch.PbrMaterialMaps {
+priv fn mw_live_pbr_maps(r: view fletch_web.WebGpuRecorder) -> fletch_3d.PbrMaterialMaps {
     let m = r.batch3d.pbr_maps
     let live: u32 = 0u32
     if !m.normal_map.is_none() && r.textures.is_valid(m.normal_map) { live = live | 1u32 }
@@ -429,7 +429,7 @@ priv fn mw_live_pbr_maps(r: view fletch_web.WebGpuRecorder) -> fletch.PbrMateria
     m.mask_flags(live)
 }
 
-priv fn mw_pack_web_pbr_slots(r: view fletch_web.WebGpuRecorder, maps: fletch.PbrMaterialMaps, blend: fletch.BlendMode) -> u32 {
+priv fn mw_pack_web_pbr_slots(r: view fletch_web.WebGpuRecorder, maps: fletch_3d.PbrMaterialMaps, blend: fletch_core.BlendMode) -> u32 {
     let raw_ns = mw_map_tex_slot(r, maps.normal_map)
     let raw_ms = mw_map_tex_slot(r, maps.metallic_roughness_map)
     let raw_es = mw_map_tex_slot(r, maps.emissive_map)
@@ -439,7 +439,7 @@ priv fn mw_pack_web_pbr_slots(r: view fletch_web.WebGpuRecorder, maps: fletch.Pb
     ns | (ms << 10u32) | (es << 20u32) | ((mw_blend_code(blend) & 3u32) << 30u32)
 }
 
-priv fn mw_pack_d3_tex_slot(r: view fletch_web.WebGpuRecorder, slot: u32, tex: fletch.TextureId, maps: fletch.PbrMaterialMaps) -> u32 {
+priv fn mw_pack_d3_tex_slot(r: view fletch_web.WebGpuRecorder, slot: u32, tex: fletch_core.TextureId, maps: fletch_3d.PbrMaterialMaps) -> u32 {
     if slot > 65535u32 { return 0u32 }
     let a_sf = (r.textures.get_sampler_flags(tex) >> 1u32) & 3u32
     let n_sf = (r.textures.get_sampler_flags(maps.normal_map) >> 1u32) & 3u32
@@ -464,7 +464,7 @@ priv fn mw_clear_3d_drawn(mut r: fletch_web.WebGpuRecorder, target_rt: u32) {
 }
 
 priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
-    let ext = fletch.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
+    let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
     if ext.is_active() {
         let next = mw_to_ext3d(ext)
         if !r.has_ext3d_frame {
@@ -486,7 +486,7 @@ priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
     }
 }
 
-priv fn mw_push_active_u3d(mut r: fletch_web.WebGpuRecorder, cam: fletch.Camera3D, live_maps: fletch.PbrMaterialMaps, aspect: f32) -> u32 {
+priv fn mw_push_active_u3d(mut r: fletch_web.WebGpuRecorder, cam: fletch_3d.Camera3D, live_maps: fletch_3d.PbrMaterialMaps, aspect: f32) -> u32 {
     let u_idx = r.u3.len().to_u32()
     let u = fletch_web.pack_web_uniforms_3d(cam, r.batch3d.light_rig, r.batch3d.material, live_maps, aspect)
     if r.active_rt_is_hdr() { u.l3_cone[3] = 1.0f32 }
@@ -494,12 +494,12 @@ priv fn mw_push_active_u3d(mut r: fletch_web.WebGpuRecorder, cam: fletch.Camera3
     u_idx
 }
 
-priv fn mw_stage_instances(mut r: fletch_web.WebGpuRecorder, instances: [fletch.Instance3D]) -> u32 {
+priv fn mw_stage_instances(mut r: fletch_web.WebGpuRecorder, instances: [fletch_3d.Instance3D]) -> u32 {
     let n = instances.len()
     if n == 0u64 { return 0u32 }
     let packed: Vec<fletch_web.WebInstance3D> = Vec.with_capacity(n)
     for i in 0..n {
-        let inst: view fletch.Instance3D = instances[i]
+        let inst: view fletch_3d.Instance3D = instances[i]
         let m = inst.to_mat4()
         let tint = inst.to_tint()
         packed.push(fletch_web.WebInstance3D {
@@ -559,12 +559,12 @@ priv fn mw_s3d_push_draw(
         s.shaders_3d = .Some(move sm)
         return 0u32
     }
-    let scene = fletch.Shader3DSceneUniforms.pack(
+    let scene = fletch_3d.Shader3DSceneUniforms.pack(
         vp, math.Mat4.IDENTITY, cam_pos, s.active_shader_3d_time,
         r.batch3d.light_rig, r.shadow_cfg, r.batch3d.fog, is_hdr,
     )
     let pbytes = sm.pack_params_1024(sid)
-    let raw_aux: [fletch.TextureId; 8] = [
+    let raw_aux: [fletch_core.TextureId; 8] = [
         sm.aux_texture_slot(sid, 0u32), sm.aux_texture_slot(sid, 1u32),
         sm.aux_texture_slot(sid, 2u32), sm.aux_texture_slot(sid, 3u32),
         sm.aux_texture_slot(sid, 4u32), sm.aux_texture_slot(sid, 5u32),
@@ -615,9 +615,9 @@ priv fn mw_flush_3d_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s: fletch_web
 
 priv fn mw_draw_mesh_instanced_gpu_c3d(
     mut r: fletch_web.WebGpuRecorder,
-    mesh: fletch.Mesh3D,
-    instances: [fletch.Instance3D],
-    texture: fletch.TextureId,
+    mesh: fletch_3d.Mesh3D,
+    instances: [fletch_3d.Instance3D],
+    texture: fletch_core.TextureId,
     c3d_idx1: u32,
 ) {
     if instances.len() == 0u64 || mesh.indices.len() == 0u64 { return }
@@ -681,22 +681,22 @@ priv fn mw_draw_mesh_instanced_gpu_c3d(
     })
 }
 
-priv fn mw_draw_sky_dome_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s3d: fletch_web.WebShader3DState, sky: fletch.Skybox3D, cam: fletch.Camera3D) {
+priv fn mw_draw_sky_dome_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s3d: fletch_web.WebShader3DState, sky: fletch_3d.Skybox3D, cam: fletch_3d.Camera3D) {
     let saved_rs = r.render_state_3d
     let saved_sh = s3d.active_shader_3d
     let saved_t = s3d.active_shader_3d_time
     let saved_bm = r.blend_mode
     let s_hi = std.f32.max(cam.z_far * 0.92f32, 0.5f32)
     let s = std.f32.clamp(cam.z_far * 0.85f32, std.f32.min(std.f32.max(cam.z_near * 2.0f32, 0.5f32), s_hi), s_hi)
-    let dome = fletch.gen_sky_dome_mesh(16u32, 32u32)
+    let dome = fletch_3d.gen_sky_dome_mesh(16u32, 32u32)
     let xf = math.Mat4.from_scale_rotation_translation(math.Vec3.new(s, s, s), math.Quat.IDENTITY, cam.position)
-    let insts: [fletch.Instance3D; 1] = [fletch.Instance3D.from_transform(xf, fletch.WHITE)]
+    let insts: [fletch_3d.Instance3D; 1] = [fletch_3d.Instance3D.from_transform(xf, fletch_core.WHITE)]
     r.blend_mode = .Alpha
-    r.render_state_3d = fletch.RenderState3D { depth_test: .LessEqual, depth_write: false, cull_mode: .None }
+    r.render_state_3d = fletch_core.RenderState3D { depth_test: .LessEqual, depth_write: false, cull_mode: .None }
     s3d.active_shader_3d = sky.sky_shader
     s3d.active_shader_3d_time = sky.time_sec
     let c3d_idx1 = mw_prepare_c3d_draw(mut r, mut s3d)
-    mw_draw_mesh_instanced_gpu_c3d(mut r, dome, insts, fletch.TextureId.NONE, c3d_idx1)
+    mw_draw_mesh_instanced_gpu_c3d(mut r, dome, insts, fletch_core.TextureId.NONE, c3d_idx1)
     r.blend_mode = saved_bm
     r.render_state_3d = saved_rs
     s3d.active_shader_3d = saved_sh
@@ -712,7 +712,7 @@ priv fn mw_touch_active_rt_if_resumed(mut r: fletch_web.WebGpuRecorder) {
     }
 }
 
-priv fn mw_clear_gpu(mut r: fletch_web.WebGpuRecorder, c: fletch.Rgba) {
+priv fn mw_clear_gpu(mut r: fletch_web.WebGpuRecorder, c: fletch_core.Rgba) {
     if r.target_stack.len() > 0u64 {
         let rt_slot = r.active_rt_id()
         if rt_slot > 0u32 {
@@ -778,9 +778,9 @@ priv fn mw_clear_gpu(mut r: fletch_web.WebGpuRecorder, c: fletch.Rgba) {
 
 priv fn mw_draw_mesh_slot_legacy_gpu_c3d(
     mut r: fletch_web.WebGpuRecorder,
-    id: fletch.GpuMeshId,
-    instances: [fletch.Instance3D],
-    texture: fletch.TextureId,
+    id: fletch_core.GpuMeshId,
+    instances: [fletch_3d.Instance3D],
+    texture: fletch_core.TextureId,
     c3d_idx1: u32,
 ) {
     if instances.len() == 0u64 || !r.gpu_meshes.is_valid(id) { return }
@@ -850,7 +850,7 @@ pub layer MangoWebGpuCanvas(
     rec_h: u64,
     s3d_h: u64,
     s2d_h: u64,
-): fletch.Draw, fletch.Draw3D, fletch_web.FrameControl {
+): fletch_2d.Draw, fletch_3d.Draw3D, fletch_web.FrameControl {
     fn width() -> u32 {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let w = r.active_width()
@@ -865,7 +865,7 @@ pub layer MangoWebGpuCanvas(
             h
         } else { 0u32 }
     }
-    fn clear(c: fletch.Rgba) {
+    fn clear(c: fletch_core.Rgba) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let clear_rt = r.active_rt_id()
             mw_clear_gpu(mut r, c)
@@ -883,7 +883,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn begin_mode_2d(camera: fletch.Camera2D) {
+    fn begin_mode_2d(camera: fletch_core.Camera2D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch.begin_camera(camera)
             let _ = std.hot.try_box_put(rec_h, move r)
@@ -895,19 +895,19 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_triangle(v0: fletch.Vertex2D, v1: fletch.Vertex2D, v2: fletch.Vertex2D, texture: fletch.TextureId) {
+    fn push_triangle(v0: fletch_2d.Vertex2D, v1: fletch_2d.Vertex2D, v2: fletch_2d.Vertex2D, texture: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch.push_triangle(v0, v1, v2, texture)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_quad(v0: fletch.Vertex2D, v1: fletch.Vertex2D, v2: fletch.Vertex2D, v3: fletch.Vertex2D, texture: fletch.TextureId) {
+    fn push_quad(v0: fletch_2d.Vertex2D, v1: fletch_2d.Vertex2D, v2: fletch_2d.Vertex2D, v3: fletch_2d.Vertex2D, texture: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch.push_quad(v0, v1, v2, v3, texture)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_mesh(vertices: [fletch.Vertex2D], indices: [u32], texture: fletch.TextureId) {
+    fn push_mesh(vertices: [fletch_2d.Vertex2D], indices: [u32], texture: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch.push_mesh(vertices, indices, texture)
             let _ = std.hot.try_box_put(rec_h, move r)
@@ -919,7 +919,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn begin_mode_3d(camera: fletch.Camera3D) {
+    fn begin_mode_3d(camera: fletch_3d.Camera3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.flush_2d()
             r.batch3d.begin_camera(camera)
@@ -933,15 +933,15 @@ pub layer MangoWebGpuCanvas(
                 s3d.clear_active()
                 let _ = std.hot.try_box_put(s3d_h, move s3d)
             }
-            r.batch3d.pbr_maps = fletch.PbrMaterialMaps.default()
-            r.batch3d.material = fletch.Material3D.default()
-            r.batch3d.material_ext = fletch.Material3DExt.default()
-            r.render_state_3d = fletch.RenderState3D.default()
+            r.batch3d.pbr_maps = fletch_3d.PbrMaterialMaps.default()
+            r.batch3d.material = fletch_3d.Material3D.default()
+            r.batch3d.material_ext = fletch_3d.Material3DExt.default()
+            r.render_state_3d = fletch_core.RenderState3D.default()
             r.batch3d.end_camera()
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_light_3d(light: fletch.DirLight) {
+    fn set_light_3d(light: fletch_3d.DirLight) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -951,7 +951,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_light_rig_3d(rig: fletch.LightRig) {
+    fn set_light_rig_3d(rig: fletch_3d.LightRig) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -961,7 +961,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_material_3d(mat: fletch.Material3D) {
+    fn set_material_3d(mat: fletch_3d.Material3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -971,7 +971,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_material_maps_3d(maps: fletch.PbrMaterialMaps) {
+    fn set_material_maps_3d(maps: fletch_3d.PbrMaterialMaps) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if maps != r.batch3d.pbr_maps {
                 if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
@@ -983,7 +983,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_material_ext_3d(ext: fletch.Material3DExt) {
+    fn set_material_ext_3d(ext: fletch_3d.Material3DExt) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -994,16 +994,16 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn get_material_state_3d() -> (fletch.Material3D, fletch.PbrMaterialMaps, fletch.Material3DExt) {
+    fn get_material_state_3d() -> (fletch_3d.Material3D, fletch_3d.PbrMaterialMaps, fletch_3d.Material3DExt) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let out = (r.batch3d.material, r.batch3d.pbr_maps, r.batch3d.material_ext)
             let _ = std.hot.try_box_put(rec_h, move r)
             out
         } else {
-            (fletch.Material3D.default(), fletch.PbrMaterialMaps.default(), fletch.Material3DExt.default())
+            (fletch_3d.Material3D.default(), fletch_3d.PbrMaterialMaps.default(), fletch_3d.Material3DExt.default())
         }
     }
-    fn set_fog_3d(fog: fletch.Fog3D) {
+    fn set_fog_3d(fog: fletch_3d.Fog3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1014,7 +1014,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_extra_lights_3d(extra: fletch.ExtraLights3D) {
+    fn set_extra_lights_3d(extra: fletch_3d.ExtraLights3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1025,26 +1025,26 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_triangle_3d(v0: fletch.Vertex3D, v1: fletch.Vertex3D, v2: fletch.Vertex3D, texture: fletch.TextureId) {
+    fn push_triangle_3d(v0: fletch_3d.Vertex3D, v1: fletch_3d.Vertex3D, v2: fletch_3d.Vertex3D, texture: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch3d.push_triangle(v0, v1, v2, texture)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_quad_3d(v0: fletch.Vertex3D, v1: fletch.Vertex3D, v2: fletch.Vertex3D, v3: fletch.Vertex3D, texture: fletch.TextureId) {
+    fn push_quad_3d(v0: fletch_3d.Vertex3D, v1: fletch_3d.Vertex3D, v2: fletch_3d.Vertex3D, v3: fletch_3d.Vertex3D, texture: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.batch3d.push_quad(v0, v1, v2, v3, texture)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn push_mesh_3d(mesh: fletch.Mesh3D, transform: math.Mat4, texture: fletch.TextureId, tint: fletch.Rgba) {
+    fn push_mesh_3d(mesh: fletch_3d.Mesh3D, transform: math.Mat4, texture: fletch_core.TextureId, tint: fletch_core.Rgba) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 if !s3d.active_shader_3d.is_none() && mesh.indices.len() > 0u64 {
                     if r.shadow_active || r.batch3d.camera is .Some(_) {
                         mw_flush_3d_with_s3d(mut r, mut s3d)
                         let c3d_idx1 = mw_prepare_c3d_draw(mut r, mut s3d)
-                        mw_draw_mesh_instanced_gpu_c3d(mut r, mesh, [fletch.Instance3D.from_transform(transform, tint)], texture, c3d_idx1)
+                        mw_draw_mesh_instanced_gpu_c3d(mut r, mesh, [fletch_3d.Instance3D.from_transform(transform, tint)], texture, c3d_idx1)
                     }
                 } else {
                     r.batch3d.push_mesh(mesh, transform, texture, tint)
@@ -1063,7 +1063,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn begin_shadow_pass_3d(config: fletch.ShadowConfig) {
+    fn begin_shadow_pass_3d(config: fletch_3d.ShadowConfig) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1071,7 +1071,7 @@ pub layer MangoWebGpuCanvas(
             }
             r.shadow_d3.clear()
             let clamped_sz = if config.map_size == 0u32 { 512u32 } else { std.num.clamp(config.map_size, 32u32, 2048u32) }
-            r.shadow_cfg = fletch.ShadowConfig {
+            r.shadow_cfg = fletch_3d.ShadowConfig {
                 light_vp: config.light_vp, map_size: clamped_sz,
                 bias: config.bias, strength: config.strength, enabled: true,
             }
@@ -1081,7 +1081,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn begin_shadow_cascade_3d(cascade: u32, config: fletch.CsmShadowConfig) {
+    fn begin_shadow_cascade_3d(cascade: u32, config: fletch_3d.CsmShadowConfig) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1116,7 +1116,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_ibl_3d(sky: fletch.Skybox3D) {
+    fn set_ibl_3d(sky: fletch_3d.Skybox3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1127,7 +1127,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_env_map_3d(tex: fletch.TextureId) {
+    fn set_env_map_3d(tex: fletch_core.TextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1138,7 +1138,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_skybox_3d(sky: fletch.Skybox3D) {
+    fn draw_skybox_3d(sky: fletch_3d.Skybox3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if !r.shadow_active {
                 if r.batch3d.camera is .Some(cam) {
@@ -1148,7 +1148,7 @@ pub layer MangoWebGpuCanvas(
                             if s3d.is_valid(sky.sky_shader) {
                                 mw_flush_3d_with_s3d(mut r, mut s3d)
                                 mw_draw_sky_dome_with_s3d(mut r, mut s3d, sky, cam)
-                                if r.active_rt_id() == 0u32 { r.has_skybox = false; r.sky_draw_skybox = fletch.Skybox3D.default() }
+                                if r.active_rt_id() == 0u32 { r.has_skybox = false; r.sky_draw_skybox = fletch_3d.Skybox3D.default() }
                                 handled = true
                             }
                             let _ = std.hot.try_box_put(s3d_h, move s3d)
@@ -1173,7 +1173,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_mesh_instanced_3d(mesh: fletch.Mesh3D, instances: [fletch.Instance3D], texture: fletch.TextureId) {
+    fn draw_mesh_instanced_3d(mesh: fletch_3d.Mesh3D, instances: [fletch_3d.Instance3D], texture: fletch_core.TextureId) {
         if instances.len() == 0u64 || mesh.indices.len() == 0u64 { return }
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if r.shadow_active || r.batch3d.camera is .Some(_) {
@@ -1187,14 +1187,14 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn load_mesh_gpu(mesh: fletch.Mesh3D) -> fletch.GpuMeshId {
+    fn load_mesh_gpu(mesh: fletch_3d.Mesh3D) -> fletch_core.GpuMeshId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let gid = r.load_mesh_gpu(mesh)
             let _ = std.hot.try_box_put(rec_h, move r)
             gid
-        } else { fletch.GpuMeshId.NONE }
+        } else { fletch_core.GpuMeshId.NONE }
     }
-    fn update_mesh_gpu(id: fletch.GpuMeshId, mesh: fletch.Mesh3D) -> bool {
+    fn update_mesh_gpu(id: fletch_core.GpuMeshId, mesh: fletch_3d.Mesh3D) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1205,22 +1205,22 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn unload_mesh_gpu(id: fletch.GpuMeshId) -> bool {
+    fn unload_mesh_gpu(id: fletch_core.GpuMeshId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = r.unload_mesh_gpu(id)
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
     }
-    fn is_mesh_gpu_valid(id: fletch.GpuMeshId) -> bool {
+    fn is_mesh_gpu_valid(id: fletch_core.GpuMeshId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = r.is_mesh_gpu_valid(id)
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
     }
-    fn draw_mesh_gpu(id: fletch.GpuMeshId, transform: math.Mat4, texture: fletch.TextureId, tint: fletch.Rgba) {
-        let insts: [fletch.Instance3D; 1] = [fletch.Instance3D.from_transform(transform, tint)]
+    fn draw_mesh_gpu(id: fletch_core.GpuMeshId, transform: math.Mat4, texture: fletch_core.TextureId, tint: fletch_core.Rgba) {
+        let insts: [fletch_3d.Instance3D; 1] = [fletch_3d.Instance3D.from_transform(transform, tint)]
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if r.gpu_meshes.is_valid(id) && (r.shadow_active || r.batch3d.camera is .Some(_)) {
                 if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
@@ -1237,7 +1237,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_mesh_gpu_instanced(id: fletch.GpuMeshId, instances: [fletch.Instance3D], texture: fletch.TextureId) {
+    fn draw_mesh_gpu_instanced(id: fletch_core.GpuMeshId, instances: [fletch_3d.Instance3D], texture: fletch_core.TextureId) {
         if instances.len() == 0u64 { return }
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if r.gpu_meshes.is_valid(id) && (r.shadow_active || r.batch3d.camera is .Some(_)) {
@@ -1255,7 +1255,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn begin_render_state_3d(rs: fletch.RenderState3D) {
+    fn begin_render_state_3d(rs: fletch_core.RenderState3D) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1271,43 +1271,43 @@ pub layer MangoWebGpuCanvas(
                 mw_flush_3d_with_s3d(mut r, mut s3d)
                 let _ = std.hot.try_box_put(s3d_h, move s3d)
             }
-            r.render_state_3d = fletch.RenderState3D.default()
+            r.render_state_3d = fletch_core.RenderState3D.default()
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn load_texture_from_image(img: image.Image) -> fletch.TextureId {
+    fn load_texture_from_image(img: image.Image) -> fletch_core.TextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let gpu_slot = mw_stage_texture(mut r, img)
             let id = r.textures.insert(img.clone())
             mw_record_tex_id(mut r, id, gpu_slot)
             let _ = std.hot.try_box_put(rec_h, move r)
             id
-        } else { fletch.TextureId.NONE }
+        } else { fletch_core.TextureId.NONE }
     }
-    fn load_texture_srgb(img: image.Image) -> fletch.TextureId {
+    fn load_texture_srgb(img: image.Image) -> fletch_core.TextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let gpu_slot = mw_stage_texture(mut r, img)
             let id = r.textures.insert_clone_srgb(img)
             mw_record_tex_id(mut r, id, gpu_slot)
             let _ = std.hot.try_box_put(rec_h, move r)
             id
-        } else { fletch.TextureId.NONE }
+        } else { fletch_core.TextureId.NONE }
     }
-    fn supports_compressed_texture(format: fletch.CompressedTextureFormat) -> bool {
+    fn supports_compressed_texture(format: fletch_core.CompressedTextureFormat) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = (r.compressed_tex_caps_mask & (1u32 << format.to_u32())) != 0u32
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
     }
-    fn load_texture_compressed(width: u32, height: u32, format: fletch.CompressedTextureFormat, mip_bytes: [u8], mip_offsets: [u64], mip_sizes: [u64]) -> fletch.TextureId {
+    fn load_texture_compressed(width: u32, height: u32, format: fletch_core.CompressedTextureFormat, mip_bytes: [u8], mip_offsets: [u64], mip_sizes: [u64]) -> fletch_core.TextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let id = mw_stage_compressed_texture(mut r, width, height, format, mip_bytes, mip_offsets, mip_sizes)
             let _ = std.hot.try_box_put(rec_h, move r)
             id
-        } else { fletch.TextureId.NONE }
+        } else { fletch_core.TextureId.NONE }
     }
-    fn update_texture(id: fletch.TextureId, img: image.Image) -> bool {
+    fn update_texture(id: fletch_core.TextureId, img: image.Image) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = false
             let skip = false
@@ -1328,7 +1328,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn update_texture_rec(id: fletch.TextureId, rec: fletch.Rect, pixels: [u8]) -> bool {
+    fn update_texture_rec(id: fletch_core.TextureId, rec: fletch_core.Rect, pixels: [u8]) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = false
             let skip = false
@@ -1351,7 +1351,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn set_texture_filter(id: fletch.TextureId, filter: fletch.TextureFilter) {
+    fn set_texture_filter(id: fletch_core.TextureId, filter: fletch_core.TextureFilter) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1362,7 +1362,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_texture_wrap(id: fletch.TextureId, wrap: fletch.TextureWrap) {
+    fn set_texture_wrap(id: fletch_core.TextureId, wrap: fletch_core.TextureWrap) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1373,7 +1373,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn set_texture_anisotropy(id: fletch.TextureId, max_anisotropy: u32) {
+    fn set_texture_anisotropy(id: fletch_core.TextureId, max_anisotropy: u32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1384,7 +1384,7 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn gen_texture_mipmaps(id: fletch.TextureId) -> bool {
+    fn gen_texture_mipmaps(id: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = r.textures.gen_mipmaps(id)
             if ok {
@@ -1401,7 +1401,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn unload_texture(id: fletch.TextureId) -> bool {
+    fn unload_texture(id: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let idx = id.id.to_u64()
             let old_slot: u32 = if idx < r.tex_id_to_slot.len() && r.tex_id_to_slot[idx].0 == id.gen { r.tex_id_to_slot[idx].1 } else { 0u32 }
@@ -1439,14 +1439,14 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn is_texture_valid(id: fletch.TextureId) -> bool {
+    fn is_texture_valid(id: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = r.textures.is_valid(id)
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
     }
-    fn begin_blend_mode(mode: fletch.BlendMode) {
+    fn begin_blend_mode(mode: fletch_core.BlendMode) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1471,7 +1471,7 @@ pub layer MangoWebGpuCanvas(
     fn begin_scissor_mode(x: i32, y: i32, w: i32, h: i32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.flush_2d()
-            r.scissor = .Some(fletch.Rect { x, y, w, h })
+            r.scissor = .Some(fletch_core.Rect { x, y, w, h })
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
@@ -1482,28 +1482,28 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn load_render_texture(rt_w: u32, rt_h: u32) -> fletch.RenderTextureId {
+    fn load_render_texture(rt_w: u32, rt_h: u32) -> fletch_core.RenderTextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let rt = r.load_rt_gpu_ex(rt_w, rt_h, 1u32, false)
             let _ = std.hot.try_box_put(rec_h, move r)
             rt
-        } else { fletch.RenderTextureId.NONE }
+        } else { fletch_core.RenderTextureId.NONE }
     }
-    fn load_render_texture_msaa(rt_w: u32, rt_h: u32, samples: u32) -> fletch.RenderTextureId {
+    fn load_render_texture_msaa(rt_w: u32, rt_h: u32, samples: u32) -> fletch_core.RenderTextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let rt = r.load_rt_gpu_ex(rt_w, rt_h, samples, false)
             let _ = std.hot.try_box_put(rec_h, move r)
             rt
-        } else { fletch.RenderTextureId.NONE }
+        } else { fletch_core.RenderTextureId.NONE }
     }
-    fn load_render_texture_hdr(rt_w: u32, rt_h: u32, samples: u32) -> fletch.RenderTextureId {
+    fn load_render_texture_hdr(rt_w: u32, rt_h: u32, samples: u32) -> fletch_core.RenderTextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let rt = r.load_rt_gpu_ex(rt_w, rt_h, samples, true)
             let _ = std.hot.try_box_put(rec_h, move r)
             rt
-        } else { fletch.RenderTextureId.NONE }
+        } else { fletch_core.RenderTextureId.NONE }
     }
-    fn copy_render_texture_depth(src: fletch.RenderTextureId, dst: fletch.RenderTextureId) -> bool {
+    fn copy_render_texture_depth(src: fletch_core.RenderTextureId, dst: fletch_core.RenderTextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1515,7 +1515,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn unload_render_texture(rt: fletch.RenderTextureId) -> bool {
+    fn unload_render_texture(rt: fletch_core.RenderTextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let busy = for ti in 0..r.target_stack.len() {
                 if r.target_stack[ti].id == rt.id && r.target_stack[ti].gen == rt.gen { break true }
@@ -1554,14 +1554,14 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn is_render_texture_valid(rt: fletch.RenderTextureId) -> bool {
+    fn is_render_texture_valid(rt: fletch_core.RenderTextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let ok = r.render_targets.is_valid(rt)
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
     }
-    fn begin_texture_mode(rt: fletch.RenderTextureId) {
+    fn begin_texture_mode(rt: fletch_core.RenderTextureId) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1590,32 +1590,32 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn load_shader_wgsl(id: str, source: str) -> fletch.ShaderId fails { fletch.ShaderError } {
-        let .Some(s2d) = std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) else { fail fletch.ShaderError.InvalidShader }
-        let out_id: Option<fletch.ShaderId> = .None
-        let out_err: Option<fletch.ShaderError> = .None
+    fn load_shader_wgsl(id: str, source: str) -> fletch_core.ShaderId fails { fletch_2d.ShaderError } {
+        let .Some(s2d) = std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) else { fail fletch_2d.ShaderError.InvalidShader }
+        let out_id: Option<fletch_core.ShaderId> = .None
+        let out_err: Option<fletch_2d.ShaderError> = .None
         try { out_id = .Some(s2d.load_wgsl(id, source)?) } catch { err => { out_err = .Some(err) } }
         let _ = std.hot.try_box_put(s2d_h, move s2d)
         match out_err {
             .Some(err) => fail err,
-            .None => match out_id { .Some(sid) => sid, .None => fail fletch.ShaderError.InvalidShader },
+            .None => match out_id { .Some(sid) => sid, .None => fail fletch_2d.ShaderError.InvalidShader },
         }
     }
-    fn unload_shader(id: fletch.ShaderId) -> bool {
+    fn unload_shader(id: fletch_core.ShaderId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = s2d.unload(id)
             let _ = std.hot.try_box_put(s2d_h, move s2d)
             ok
         } else { false }
     }
-    fn is_shader_valid(id: fletch.ShaderId) -> bool {
+    fn is_shader_valid(id: fletch_core.ShaderId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = s2d.is_valid(id)
             let _ = std.hot.try_box_put(s2d_h, move s2d)
             ok
         } else { false }
     }
-    fn set_shader_f32(id: fletch.ShaderId, name: str, value: f32) -> bool {
+    fn set_shader_f32(id: fletch_core.ShaderId, name: str, value: f32) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = match std.mem.replace(mut s2d.shaders_2d, .None) {
                 .Some(sm) => { let r = sm.set_f32(id, name, value); s2d.shaders_2d = .Some(move sm); r }
@@ -1625,7 +1625,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn set_shader_vec2(id: fletch.ShaderId, name: str, v: math.Vec2) -> bool {
+    fn set_shader_vec2(id: fletch_core.ShaderId, name: str, v: math.Vec2) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = match std.mem.replace(mut s2d.shaders_2d, .None) {
                 .Some(sm) => { let r = sm.set_vec2(id, name, v); s2d.shaders_2d = .Some(move sm); r }
@@ -1635,7 +1635,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn set_shader_vec3(id: fletch.ShaderId, name: str, v: math.Vec3) -> bool {
+    fn set_shader_vec3(id: fletch_core.ShaderId, name: str, v: math.Vec3) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = match std.mem.replace(mut s2d.shaders_2d, .None) {
                 .Some(sm) => { let r = sm.set_vec3(id, name, v); s2d.shaders_2d = .Some(move sm); r }
@@ -1645,7 +1645,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn set_shader_vec4(id: fletch.ShaderId, name: str, v: math.Vec4) -> bool {
+    fn set_shader_vec4(id: fletch_core.ShaderId, name: str, v: math.Vec4) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = match std.mem.replace(mut s2d.shaders_2d, .None) {
                 .Some(sm) => { let r = sm.set_vec4(id, name, v); s2d.shaders_2d = .Some(move sm); r }
@@ -1655,7 +1655,7 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn set_shader_color(id: fletch.ShaderId, name: str, c: fletch.Rgba) -> bool {
+    fn set_shader_color(id: fletch_core.ShaderId, name: str, c: fletch_core.Rgba) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
             let ok = match std.mem.replace(mut s2d.shaders_2d, .None) {
                 .Some(sm) => { let r = sm.set_color(id, name, c); s2d.shaders_2d = .Some(move sm); r }
@@ -1665,95 +1665,95 @@ pub layer MangoWebGpuCanvas(
             ok
         } else { false }
     }
-    fn load_shader_3d_wgsl(id: str, source: str) -> fletch.Shader3DId fails { fletch.ShaderError } {
-        let .Some(s3d) = std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) else { fail fletch.ShaderError.InvalidShader }
-        let out_id: Option<fletch.Shader3DId> = .None
-        let out_err: Option<fletch.ShaderError> = .None
+    fn load_shader_3d_wgsl(id: str, source: str) -> fletch_core.Shader3DId fails { fletch_2d.ShaderError } {
+        let .Some(s3d) = std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) else { fail fletch_2d.ShaderError.InvalidShader }
+        let out_id: Option<fletch_core.Shader3DId> = .None
+        let out_err: Option<fletch_2d.ShaderError> = .None
         try { out_id = .Some(s3d.load_wgsl(id, source)?) } catch { err => { out_err = .Some(err) } }
         let _ = std.hot.try_box_put(s3d_h, move s3d)
         match out_err {
             .Some(err) => fail err,
-            .None => match out_id { .Some(sid) => sid, .None => fail fletch.ShaderError.InvalidShader },
+            .None => match out_id { .Some(sid) => sid, .None => fail fletch_2d.ShaderError.InvalidShader },
         }
     }
-    fn unload_shader_3d(id: fletch.Shader3DId) -> bool {
+    fn unload_shader_3d(id: fletch_core.Shader3DId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.unload(id)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn is_shader_3d_valid(id: fletch.Shader3DId) -> bool {
+    fn is_shader_3d_valid(id: fletch_core.Shader3DId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.is_valid(id)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_f32(id: fletch.Shader3DId, name: str, value: f32) -> bool {
+    fn set_shader_3d_f32(id: fletch_core.Shader3DId, name: str, value: f32) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_f32(id, name, value)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_vec2(id: fletch.Shader3DId, name: str, v: math.Vec2) -> bool {
+    fn set_shader_3d_vec2(id: fletch_core.Shader3DId, name: str, v: math.Vec2) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_vec2(id, name, v)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_vec3(id: fletch.Shader3DId, name: str, v: math.Vec3) -> bool {
+    fn set_shader_3d_vec3(id: fletch_core.Shader3DId, name: str, v: math.Vec3) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_vec3(id, name, v)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_vec4(id: fletch.Shader3DId, name: str, v: math.Vec4) -> bool {
+    fn set_shader_3d_vec4(id: fletch_core.Shader3DId, name: str, v: math.Vec4) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_vec4(id, name, v)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_vec4_at(id: fletch.Shader3DId, name: str, index: u32, v: math.Vec4) -> bool {
+    fn set_shader_3d_vec4_at(id: fletch_core.Shader3DId, name: str, index: u32, v: math.Vec4) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_vec4_at(id, name, index, v)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_color(id: fletch.Shader3DId, name: str, c: fletch.Rgba) -> bool {
+    fn set_shader_3d_color(id: fletch_core.Shader3DId, name: str, c: fletch_core.Rgba) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_color(id, name, c)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_texture(id: fletch.Shader3DId, tex: fletch.TextureId) -> bool {
+    fn set_shader_3d_texture(id: fletch_core.Shader3DId, tex: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_aux_texture(id, tex)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_texture_slot(id: fletch.Shader3DId, slot: u32, tex: fletch.TextureId) -> bool {
+    fn set_shader_3d_texture_slot(id: fletch_core.Shader3DId, slot: u32, tex: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_aux_texture_slot(id, slot, tex)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn set_shader_3d_scene_depth(id: fletch.Shader3DId, depth_tex: fletch.TextureId) -> bool {
+    fn set_shader_3d_scene_depth(id: fletch_core.Shader3DId, depth_tex: fletch_core.TextureId) -> bool {
         if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
             let ok = s3d.set_scene_depth_texture(id, depth_tex)
             let _ = std.hot.try_box_put(s3d_h, move s3d)
             ok
         } else { false }
     }
-    fn begin_shader_mode_3d(id: fletch.Shader3DId, time: f32) {
+    fn begin_shader_mode_3d(id: fletch_core.Shader3DId, time: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 mw_flush_3d_with_s3d(mut r, mut s3d)
@@ -1776,35 +1776,35 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_shader(id: fletch.ShaderId, time: f32, seed: f32) {
+    fn draw_shader(id: fletch_core.ShaderId, time: f32, seed: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
-            let dst = fletch.RectF.new(0.0f32, 0.0f32, r.active_width().to_f32(), r.active_height().to_f32())
+            let dst = fletch_core.RectF.new(0.0f32, 0.0f32, r.active_width().to_f32(), r.active_height().to_f32())
             if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
-                s2d.push_draw(mut r, id, fletch.TextureId.NONE, fletch.TextureId.NONE, dst, time, seed)
+                s2d.push_draw(mut r, id, fletch_core.TextureId.NONE, fletch_core.TextureId.NONE, dst, time, seed)
                 let _ = std.hot.try_box_put(s2d_h, move s2d)
             }
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_shader_quad(id: fletch.ShaderId, dst: fletch.RectF, time: f32, seed: f32) {
+    fn draw_shader_quad(id: fletch_core.ShaderId, dst: fletch_core.RectF, time: f32, seed: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
-                s2d.push_draw(mut r, id, fletch.TextureId.NONE, fletch.TextureId.NONE, dst, time, seed)
+                s2d.push_draw(mut r, id, fletch_core.TextureId.NONE, fletch_core.TextureId.NONE, dst, time, seed)
                 let _ = std.hot.try_box_put(s2d_h, move s2d)
             }
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_shader_texture(id: fletch.ShaderId, tex: fletch.TextureId, dst: fletch.RectF, time: f32, seed: f32) {
+    fn draw_shader_texture(id: fletch_core.ShaderId, tex: fletch_core.TextureId, dst: fletch_core.RectF, time: f32, seed: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
-                s2d.push_draw(mut r, id, tex, fletch.TextureId.NONE, dst, time, seed)
+                s2d.push_draw(mut r, id, tex, fletch_core.TextureId.NONE, dst, time, seed)
                 let _ = std.hot.try_box_put(s2d_h, move s2d)
             }
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_shader_texture_depth(id: fletch.ShaderId, tex: fletch.TextureId, depth_tex: fletch.TextureId, dst: fletch.RectF, time: f32, seed: f32) {
+    fn draw_shader_texture_depth(id: fletch_core.ShaderId, tex: fletch_core.TextureId, depth_tex: fletch_core.TextureId, dst: fletch_core.RectF, time: f32, seed: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
                 s2d.push_draw(mut r, id, tex, depth_tex, dst, time, seed)
@@ -1813,15 +1813,15 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_postfx_depth(pass: fletch.PostFxPass, color_tex: fletch.TextureId, depth_tex: fletch.TextureId, dst: fletch.RectF, time: f32) {
+    fn draw_postfx_depth(pass: fletch_2d.PostFxPass, color_tex: fletch_core.TextureId, depth_tex: fletch_core.TextureId, dst: fletch_core.RectF, time: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.push_postfx_cmd_gpu(pass, color_tex, depth_tex, dst, time)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
-    fn draw_postfx(pass: fletch.PostFxPass, tex: fletch.TextureId, dst: fletch.RectF, time: f32) {
+    fn draw_postfx(pass: fletch_2d.PostFxPass, tex: fletch_core.TextureId, dst: fletch_core.RectF, time: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
-            r.push_postfx_cmd_gpu(pass, tex, fletch.TextureId.NONE, dst, time)
+            r.push_postfx_cmd_gpu(pass, tex, fletch_core.TextureId.NONE, dst, time)
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
@@ -1991,7 +1991,7 @@ pub layer MangoWebGpuCanvas(
             for i in 0..r.rt_descs.len() { out_rt_desc[i] = r.rt_descs[i] }
             for i in 0..r.postfx_cmds.len() { out_postfx[i] = r.postfx_cmds[i] }
             let env_sky = if r.has_skybox {
-                fletch.Skybox3D {
+                fletch_3d.Skybox3D {
                     zenith: r.sky_draw_skybox.zenith, horizon: r.sky_draw_skybox.horizon,
                     ground: r.sky_draw_skybox.ground, sun_dir: r.sky_draw_skybox.sun_dir,
                     ibl_strength: if r.has_ibl { r.ibl_skybox.ibl_strength } else { 0.0f32 },
@@ -2176,32 +2176,32 @@ pub layer MangoWebGpuCanvas(
         let _ = std.hot.try_box_put(rec_h, move r)
         out
     }
-    fn reuse_cached_texture(width: u32, height: u32, srgb: bool) -> fletch.TextureId {
+    fn reuse_cached_texture(width: u32, height: u32, srgb: bool) -> fletch_core.TextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let id = r.reuse_cached_texture(width, height, srgb)
             let _ = std.hot.try_box_put(rec_h, move r)
             id
-        } else { fletch.TextureId.NONE }
+        } else { fletch_core.TextureId.NONE }
     }
 }
 
 /// Caller-owned persistent input state preserving pressed/released edges across frames.
 pub struct MangoWebInputState {
-    pub inp: fletch.InputState
+    pub inp: fletch_core.InputState
     pub pending_rumble: [fletch_web.GamepadRumble; 4]
 }
 
 pub fn MangoWebInputState.new() -> MangoWebInputState {
     let empty = fletch_web.GamepadRumble { left: 0.0f32, right: 0.0f32, duration: 0.0f32, pending: false }
     MangoWebInputState {
-        inp: fletch.InputState.new(),
+        inp: fletch_core.InputState.new(),
         pending_rumble: [empty; 4],
     }
 }
 
-priv fn mw_apply_pkt_to_state(mut s: fletch.InputState, pkt: fletch_web.WebInputPacketEx) {
+priv fn mw_apply_pkt_to_state(mut s: fletch_core.InputState, pkt: fletch_web.WebInputPacketEx) {
     s.begin_frame()
-    for i in 0..fletch.KEY_COUNT {
+    for i in 0..fletch_core.KEY_COUNT {
         let w = i / 32u64
         let b = (i % 32u64).to_u32()
         let down = ((pkt.keys_down[w] >> b) & 1u32) != 0u32
@@ -2211,7 +2211,7 @@ priv fn mw_apply_pkt_to_state(mut s: fletch.InputState, pkt: fletch_web.WebInput
         if pressed { s.prev_keys[i] = false }
         s.curr_repeat_keys[i] = rep
     }
-    for mb in 0..fletch.MOUSE_BUTTON_COUNT {
+    for mb in 0..fletch_core.MOUSE_BUTTON_COUNT {
         s.curr_mouse[mb] = ((pkt.mouse_buttons >> mb.to_u32()) & 1u32) != 0u32
     }
     let mx = if std.f32.is_finite(pkt.mouse_x) { pkt.mouse_x } else { 0.0f32 }
@@ -2234,7 +2234,7 @@ priv fn mw_apply_pkt_to_state(mut s: fletch.InputState, pkt: fletch_web.WebInput
         s.gamepads[pi].connected = connected
         let btns = pkt.gp_buttons[pi]
         let axis_base = pi * 6u64
-        for bi in 0..fletch.GAMEPAD_BUTTON_COUNT {
+        for bi in 0..fletch_core.GAMEPAD_BUTTON_COUNT {
             s.gamepads[pi].curr_buttons[bi] = connected && ((btns >> bi.to_u32()) & 1u32) != 0u32
         }
         for ai in 0..6u64 {
@@ -2248,7 +2248,7 @@ priv fn mw_apply_pkt_to_state(mut s: fletch.InputState, pkt: fletch_web.WebInput
         }
     }
     s.clear_all_touches()
-    let tc = std.num.min(pkt.touch_count.to_u64(), fletch.MAX_TOUCH_POINTS)
+    let tc = std.num.min(pkt.touch_count.to_u64(), fletch_core.MAX_TOUCH_POINTS)
     for ti in 0..tc {
         let tx = pkt.touch_xy[ti * 2u64]
         let ty = pkt.touch_xy[ti * 2u64 + 1u64]
@@ -2257,34 +2257,34 @@ priv fn mw_apply_pkt_to_state(mut s: fletch.InputState, pkt: fletch_web.WebInput
         s.set_touch_point(pkt.touch_ids[ti], math.Vec2.new(px, py))
     }
     let m = pkt.modifiers
-    if (m & 1u32) != 0u32 && !s.curr_keys[fletch.Key.LeftShift.to_index()] && !s.curr_keys[fletch.Key.RightShift.to_index()] {
-        s.curr_keys[fletch.Key.LeftShift.to_index()] = true
+    if (m & 1u32) != 0u32 && !s.curr_keys[fletch_core.Key.LeftShift.to_index()] && !s.curr_keys[fletch_core.Key.RightShift.to_index()] {
+        s.curr_keys[fletch_core.Key.LeftShift.to_index()] = true
     }
-    if (m & 2u32) != 0u32 && !s.curr_keys[fletch.Key.LeftControl.to_index()] && !s.curr_keys[fletch.Key.RightControl.to_index()] {
-        s.curr_keys[fletch.Key.LeftControl.to_index()] = true
+    if (m & 2u32) != 0u32 && !s.curr_keys[fletch_core.Key.LeftControl.to_index()] && !s.curr_keys[fletch_core.Key.RightControl.to_index()] {
+        s.curr_keys[fletch_core.Key.LeftControl.to_index()] = true
     }
-    if (m & 4u32) != 0u32 && !s.curr_keys[fletch.Key.LeftAlt.to_index()] && !s.curr_keys[fletch.Key.RightAlt.to_index()] {
-        s.curr_keys[fletch.Key.LeftAlt.to_index()] = true
+    if (m & 4u32) != 0u32 && !s.curr_keys[fletch_core.Key.LeftAlt.to_index()] && !s.curr_keys[fletch_core.Key.RightAlt.to_index()] {
+        s.curr_keys[fletch_core.Key.LeftAlt.to_index()] = true
     }
-    if (m & 8u32) != 0u32 && !s.curr_keys[fletch.Key.LeftSuper.to_index()] && !s.curr_keys[fletch.Key.RightSuper.to_index()] {
-        s.curr_keys[fletch.Key.LeftSuper.to_index()] = true
+    if (m & 8u32) != 0u32 && !s.curr_keys[fletch_core.Key.LeftSuper.to_index()] && !s.curr_keys[fletch_core.Key.RightSuper.to_index()] {
+        s.curr_keys[fletch_core.Key.LeftSuper.to_index()] = true
     }
 }
 
-pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
-    fn is_key_down(k: fletch.Key) -> bool {
+pub layer MangoWebInput(inp_h: u64): fletch_core.Input, fletch_web.InputControl {
+    fn is_key_down(k: fletch_core.Key) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_key_down(k); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_key_pressed(k: fletch.Key) -> bool {
+    fn is_key_pressed(k: fletch_core.Key) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_key_pressed(k); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_key_pressed_repeat(k: fletch.Key) -> bool {
+    fn is_key_pressed_repeat(k: fletch_core.Key) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_key_pressed_repeat(k); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_key_released(k: fletch.Key) -> bool {
+    fn is_key_released(k: fletch_core.Key) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_key_released(k); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_key_up(k: fletch.Key) -> bool {
+    fn is_key_up(k: fletch_core.Key) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_key_up(k); let _ = std.hot.try_box_put(inp_h, move s); v } else { true }
     }
     fn get_char_pressed() -> u32 {
@@ -2293,16 +2293,16 @@ pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
     fn is_cursor_hidden() -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_cursor_hidden(); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_mouse_button_down(b: fletch.MouseButton) -> bool {
+    fn is_mouse_button_down(b: fletch_core.MouseButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_mouse_button_down(b); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_mouse_button_pressed(b: fletch.MouseButton) -> bool {
+    fn is_mouse_button_pressed(b: fletch_core.MouseButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_mouse_button_pressed(b); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_mouse_button_released(b: fletch.MouseButton) -> bool {
+    fn is_mouse_button_released(b: fletch_core.MouseButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_mouse_button_released(b); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_mouse_button_up(b: fletch.MouseButton) -> bool {
+    fn is_mouse_button_up(b: fletch_core.MouseButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_mouse_button_up(b); let _ = std.hot.try_box_put(inp_h, move s); v } else { true }
     }
     fn mouse_position() -> math.Vec2 {
@@ -2317,10 +2317,10 @@ pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
     fn window_should_close() -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.window_should_close(); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn set_mouse_cursor(cursor: fletch.MouseCursor) {
+    fn set_mouse_cursor(cursor: fletch_core.MouseCursor) {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { s.inp.set_mouse_cursor(cursor); let _ = std.hot.try_box_put(inp_h, move s) }
     }
-    fn get_mouse_cursor() -> fletch.MouseCursor {
+    fn get_mouse_cursor() -> fletch_core.MouseCursor {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.get_mouse_cursor(); let _ = std.hot.try_box_put(inp_h, move s); v } else { .Default }
     }
     fn backing_scale() -> f32 {
@@ -2341,19 +2341,19 @@ pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
     fn get_gamepad_name(pad: u32) -> str {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.get_gamepad_name(pad); let _ = std.hot.try_box_put(inp_h, move s); v } else { "" }
     }
-    fn is_gamepad_button_down(pad: u32, btn: fletch.GamepadButton) -> bool {
+    fn is_gamepad_button_down(pad: u32, btn: fletch_core.GamepadButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_gamepad_button_down(pad, btn); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_gamepad_button_pressed(pad: u32, btn: fletch.GamepadButton) -> bool {
+    fn is_gamepad_button_pressed(pad: u32, btn: fletch_core.GamepadButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_gamepad_button_pressed(pad, btn); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_gamepad_button_released(pad: u32, btn: fletch.GamepadButton) -> bool {
+    fn is_gamepad_button_released(pad: u32, btn: fletch_core.GamepadButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_gamepad_button_released(pad, btn); let _ = std.hot.try_box_put(inp_h, move s); v } else { false }
     }
-    fn is_gamepad_button_up(pad: u32, btn: fletch.GamepadButton) -> bool {
+    fn is_gamepad_button_up(pad: u32, btn: fletch_core.GamepadButton) -> bool {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.is_gamepad_button_up(pad, btn); let _ = std.hot.try_box_put(inp_h, move s); v } else { true }
     }
-    fn get_gamepad_axis_movement(pad: u32, axis: fletch.GamepadAxis) -> f32 {
+    fn get_gamepad_axis_movement(pad: u32, axis: fletch_core.GamepadAxis) -> f32 {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.get_gamepad_axis_movement(pad, axis); let _ = std.hot.try_box_put(inp_h, move s); v } else { 0.0f32 }
     }
     fn set_gamepad_deadzone(deadzone: f32) {
@@ -2385,8 +2385,8 @@ pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
     fn text_input() -> str {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.text_input(); let _ = std.hot.try_box_put(inp_h, move s); v } else { "" }
     }
-    fn ime_composition() -> fletch.ImeComposition {
-        if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.ime_composition(); let _ = std.hot.try_box_put(inp_h, move s); v } else { fletch.ImeComposition { preedit: "", cursor_byte: 0u64, active: false } }
+    fn ime_composition() -> fletch_core.ImeComposition {
+        if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { let v = s.inp.ime_composition(); let _ = std.hot.try_box_put(inp_h, move s); v } else { fletch_core.ImeComposition { preedit: "", cursor_byte: 0u64, active: false } }
     }
     fn apply_packet_ex(pkt: fletch_web.WebInputPacketEx) {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) {
@@ -2421,7 +2421,7 @@ pub layer MangoWebInput(inp_h: u64): fletch.Input, fletch_web.InputControl {
             let _ = std.hot.try_box_put(inp_h, move s)
         }
     }
-    fn set_mouse_cursor_host(cursor: fletch.MouseCursor) {
+    fn set_mouse_cursor_host(cursor: fletch_core.MouseCursor) {
         if std.hot.try_box_take<MangoWebInputState>(inp_h) is .Some(s) { s.inp.mouse_cursor = cursor; let _ = std.hot.try_box_put(inp_h, move s) }
     }
     fn take_gamepad_vibration(pad: u32) -> fletch_web.GamepadRumble {
@@ -2452,7 +2452,7 @@ pub fn MangoWebPlatformState.new() -> MangoWebPlatformState {
     MangoWebPlatformState {}
 }
 
-pub layer MangoWebPlatform(plat_h: u64): fletch.Clipboard, fletch.FileDialog, fletch.Shell, fletch_web.PlatformControl {
+pub layer MangoWebPlatform(plat_h: u64): fletch_core.Clipboard, fletch_core.FileDialog, fletch_core.Shell, fletch_web.PlatformControl {
     fn get_text() -> str {
         if std.hot.try_box_take<MangoWebPlatformState>(plat_h) is .Some(s) { let v = s.clipboard.clone(); let _ = std.hot.try_box_put(plat_h, move s); v } else { "" }
     }
@@ -2464,14 +2464,14 @@ pub layer MangoWebPlatform(plat_h: u64): fletch.Clipboard, fletch.FileDialog, fl
             true
         } else { false }
     }
-    fn open_file(_title: str, _default_dir: str, _filters: [fletch.FileFilter]) -> Option<str> { .None }
-    fn save_file(_title: str, _default_dir: str, _default_name: str, _filters: [fletch.FileFilter]) -> Option<str> { .None }
-    fn begin_open_file(_title: str, _default_dir: str, _filters: [fletch.FileFilter]) -> bool { false }
-    fn begin_save_file(_title: str, _default_dir: str, _default_name: str, _filters: [fletch.FileFilter]) -> bool { false }
-    fn poll_file_dialog() -> fletch.FileDialogPollResult { fletch.FileDialogPollResult { status: .Idle, path: .None } }
+    fn open_file(_title: str, _default_dir: str, _filters: [fletch_core.FileFilter]) -> Option<str> { .None }
+    fn save_file(_title: str, _default_dir: str, _default_name: str, _filters: [fletch_core.FileFilter]) -> Option<str> { .None }
+    fn begin_open_file(_title: str, _default_dir: str, _filters: [fletch_core.FileFilter]) -> bool { false }
+    fn begin_save_file(_title: str, _default_dir: str, _default_name: str, _filters: [fletch_core.FileFilter]) -> bool { false }
+    fn poll_file_dialog() -> fletch_core.FileDialogPollResult { fletch_core.FileDialogPollResult { status: .Idle, path: .None } }
     fn open_url(_url: str) -> bool { false }
     fn app_data_dir(app_name: str) -> Option<str> {
-        if !fletch.is_safe_app_name(app_name) { return .None }
+        if !fletch_core.is_safe_app_name(app_name) { return .None }
         .Some(std.text.concat("localstorage://", app_name))
     }
     fn set_clipboard_cache(text: str) {

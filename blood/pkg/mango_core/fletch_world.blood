@@ -128,7 +128,7 @@ pub const FW_ENEMY_FISH: u8 = 4u8
 
 @derive(Copy)
 pub struct FwSensor {
-    pub collider: fletch.Collider3DId
+    pub collider: fletch_physics3d.Collider3DId
     pub pos: math.Vec3
     pub half_ext: math.Vec3
     pub kind: u8
@@ -138,7 +138,7 @@ pub struct FwSensor {
 }
 
 pub struct FwMovingPlat {
-    pub collider: fletch.Collider3DId
+    pub collider: fletch_physics3d.Collider3DId
     pub base_pos: math.Vec3
     pub cur_pos: math.Vec3
     pub half_ext: math.Vec3
@@ -224,7 +224,7 @@ pub struct FwZone {
 
 @derive(Copy)
 pub struct FwGate {
-    pub collider: fletch.Collider3DId
+    pub collider: fletch_physics3d.Collider3DId
     pub pos: math.Vec3
     pub half_ext: math.Vec3
     pub is_key_gate: bool
@@ -233,8 +233,8 @@ pub struct FwGate {
 
 @derive(Copy)
 pub struct FwEnemy {
-    pub collider: fletch.Collider3DId
-    pub body: fletch.Body3DId
+    pub collider: fletch_physics3d.Collider3DId
+    pub body: fletch_physics3d.Body3DId
     pub x0: f32
     pub x1: f32
     pub y: f32
@@ -248,9 +248,9 @@ pub struct FwEnemy {
 @derive(Copy)
 pub struct FwAxe {
     pub pivot: math.Vec3
-    pub body: fletch.Body3DId
-    pub collider: fletch.Collider3DId
-    pub joint: fletch.Joint3DId
+    pub body: fletch_physics3d.Body3DId
+    pub collider: fletch_physics3d.Collider3DId
+    pub joint: fletch_physics3d.Joint3DId
 }
 
 /// Fletch-native 3D physics + collision simulation wrapper (`caps: []`).
@@ -258,16 +258,16 @@ pub struct FwAxe {
 /// directly atop `CollisionWorld3D`, `PhysicsWorld3D.step_with_collision`, `CharacterState3D.step_in_world`,
 /// `Joint3DDef`, `SurfacePropTable`, `SensorEvent3D`, and `ParticleEmitter3D.update_in_world`.
 pub struct MangoFletchWorld {
-    pub cw: fletch.CollisionWorld3D
-    pub pw: fletch.PhysicsWorld3D
-    pub char_state: fletch.CharacterState3D
-    pub char_cfg: fletch.CharacterConfig3D
-    pub player_collider: fletch.Collider3DId
-    pub emitter: fletch.ParticleEmitter3D
-    pub surface_ids: [fletch.SurfacePropId; 10]
-    pub climb_surface_id: fletch.SurfacePropId
-    pub water_surface_id: fletch.SurfacePropId
-    pub lava_surface_id: fletch.SurfacePropId
+    pub cw: fletch_physics3d.CollisionWorld3D
+    pub pw: fletch_physics3d.PhysicsWorld3D
+    pub char_state: fletch_physics3d.CharacterState3D
+    pub char_cfg: fletch_physics3d.CharacterConfig3D
+    pub player_collider: fletch_physics3d.Collider3DId
+    pub emitter: fletch_3d.ParticleEmitter3D
+    pub surface_ids: [fletch_core.SurfacePropId; 10]
+    pub climb_surface_id: fletch_core.SurfacePropId
+    pub water_surface_id: fletch_core.SurfacePropId
+    pub lava_surface_id: fletch_core.SurfacePropId
     pub sensors: Vec<FwSensor>
     pub moving_plats: Vec<FwMovingPlat>
     pub gates: Vec<FwGate>
@@ -596,8 +596,8 @@ priv fn parse_platform_material(s: str, fallback: SurfaceMaterialId) -> SurfaceM
     }
 }
 
-priv fn make_surface_prop(spec: view SurfacePhysicsSpec, extra_flags: u32, drag: f32) -> fletch.SurfaceProp {
-    fletch.SurfaceProp {
+priv fn make_surface_prop(spec: view SurfacePhysicsSpec, extra_flags: u32, drag: f32) -> fletch_core.SurfaceProp {
+    fletch_core.SurfaceProp {
         friction: (0.62 * spec.friction_mul).to_f32(),
         restitution: spec.bounce_restitution.to_f32(),
         density: 1000.0f32,
@@ -613,36 +613,36 @@ priv fn make_surface_prop(spec: view SurfacePhysicsSpec, extra_flags: u32, drag:
 }
 
 priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld {
-    let cw = fletch.CollisionWorld3D.new(512u64)
-    let pw = fletch.PhysicsWorld3D.new(math.Vec3.new(0.0f32, -16.666f32, 0.0f32), 128u64, 512u64)
+    let cw = fletch_physics3d.CollisionWorld3D.new(512u64)
+    let pw = fletch_physics3d.PhysicsWorld3D.new(math.Vec3.new(0.0f32, -16.666f32, 0.0f32), 128u64, 512u64)
 
     let all_surfs: [SurfaceMaterialId; 10] = [
         .Grass, .Wood, .Leaf, .Stone, .Brick, .Cloud, .Ice, .Snow, .LavaCrust, .Starlight,
     ]
-    let surface_ids: [fletch.SurfacePropId; 10] = [fletch.SurfacePropId.DEFAULT; 10]
+    let surface_ids: [fletch_core.SurfacePropId; 10] = [fletch_core.SurfacePropId.DEFAULT; 10]
     for i in 0..10u64 {
         let spec = get_surface_physics(all_surfs[i])
-        let flags = if all_surfs[i] == .Ice { fletch.SURF_SLIPPERY } else { 0u32 }
+        let flags = if all_surfs[i] == .Ice { fletch_core.SURF_SLIPPERY } else { 0u32 }
         let prop = make_surface_prop(spec, flags, 0.0f32)
         surface_ids[i] = cw.register_surface_prop(prop)
     }
-    let climb_surface_id = cw.register_surface_prop(fletch.SurfaceProp {
+    let climb_surface_id = cw.register_surface_prop(fletch_core.SurfaceProp {
         friction: 0.8f32, restitution: 0.0f32, density: 400.0f32, drag: 1.5f32,
-        penetration_mod: 0.0f32, flags: fletch.SURF_CLIMBABLE,
+        penetration_mod: 0.0f32, flags: fletch_core.SURF_CLIMBABLE,
         impact_sound_tag: 0u16, scrape_sound_tag: 0u16, footstep_sound_tag: 0u16, decal_tag: 0u16, particle_tag: 0u16,
     })
-    let water_surface_id = cw.register_surface_prop(fletch.SurfaceProp {
+    let water_surface_id = cw.register_surface_prop(fletch_core.SurfaceProp {
         friction: 0.1f32, restitution: 0.0f32, density: 1000.0f32, drag: 3.0f32,
-        penetration_mod: 0.0f32, flags: fletch.SURF_LIQUID,
+        penetration_mod: 0.0f32, flags: fletch_core.SURF_LIQUID,
         impact_sound_tag: 0u16, scrape_sound_tag: 0u16, footstep_sound_tag: 0u16, decal_tag: 0u16, particle_tag: 0u16,
     })
-    let lava_surface_id = cw.register_surface_prop(fletch.SurfaceProp {
+    let lava_surface_id = cw.register_surface_prop(fletch_core.SurfaceProp {
         friction: 0.2f32, restitution: 0.0f32, density: 2400.0f32, drag: 4.5f32,
-        penetration_mod: 0.0f32, flags: fletch.SURF_LIQUID,
+        penetration_mod: 0.0f32, flags: fletch_core.SURF_LIQUID,
         impact_sound_tag: 0u16, scrape_sound_tag: 0u16, footstep_sound_tag: 0u16, decal_tag: 0u16, particle_tag: 0u16,
     })
 
-    let char_cfg = fletch.CharacterConfig3D {
+    let char_cfg = fletch_physics3d.CharacterConfig3D {
         radius: 0.24f32,
         height: 0.68f32,
         max_slope_deg: 46.0f32,
@@ -655,16 +655,16 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         jump_speed: 7.45f32,
     }
     let spawn_pos = math.Vec3.new(wx(64.0).to_f32(), wy(FLOOR_Y).to_f32() + 0.02f32, 0.08f32)
-    let char_state = fletch.CharacterState3D.at(spawn_pos)
+    let char_state = fletch_physics3d.CharacterState3D.at(spawn_pos)
     let player_collider = cw.spawn(
-        fletch.Collider3DDef.dynamic_capsule(
+        fletch_physics3d.Collider3DDef.dynamic_capsule(
             math.Vec3.new(spawn_pos.x, spawn_pos.y + 0.34f32, spawn_pos.z),
             0.24f32,
             0.10f32,
-        ).with_filter(fletch.CollisionFilter.player()).with_user_tag(9001u64),
+        ).with_filter(fletch_core.CollisionFilter.player()).with_user_tag(9001u64),
     )
 
-    let em_cfg = fletch.Emitter3DConfig {
+    let em_cfg = fletch_3d.Emitter3DConfig {
         origin: spawn_pos,
         gravity: math.Vec3.new(0.0f32, -8.5f32, 0.0f32),
         direction: math.Vec3.Y,
@@ -675,11 +675,11 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         life_max: 0.65f32,
         size_start: 0.16f32,
         size_end: 0.04f32,
-        color_start: fletch.Rgba.rgb(255u8, 224u8, 96u8),
-        color_end: fletch.Rgba.new(255u8, 196u8, 64u8, 0u8),
+        color_start: fletch_core.Rgba.rgb(255u8, 224u8, 96u8),
+        color_end: fletch_core.Rgba.new(255u8, 196u8, 64u8, 0u8),
         drag: 0.8f32,
     }
-    let emitter = fletch.ParticleEmitter3D.with_capacity(64u64, 0x534D5733u64, em_cfg)
+    let emitter = fletch_3d.ParticleEmitter3D.with_capacity(64u64, 0x534D5733u64, em_cfg)
 
     MangoFletchWorld {
         cw,
@@ -768,12 +768,12 @@ priv fn spawn_static_box(
     hx: f32,
     hy: f32,
     hz: f32,
-    surf: fletch.SurfacePropId,
-) -> fletch.Collider3DId {
+    surf: fletch_core.SurfacePropId,
+) -> fletch_physics3d.Collider3DId {
     w.cw.spawn(
-        fletch.Collider3DDef.static_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
+        fletch_physics3d.Collider3DDef.static_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
             .with_surface(surf)
-            .with_filter(fletch.CollisionFilter.world_solid()),
+            .with_filter(fletch_core.CollisionFilter.world_solid()),
     )
 }
 
@@ -802,8 +802,8 @@ priv fn spawn_sensor_box_ch(
     channel: u8,
 ) {
     let cid = w.cw.spawn(
-        fletch.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
-            .with_filter(fletch.CollisionFilter.trigger())
+        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
+            .with_filter(fletch_core.CollisionFilter.trigger())
             .with_user_tag(kind.to_u64()),
     )
     w.sensors.push(FwSensor {
@@ -856,7 +856,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     let sx_px = fw_doc_f32(lvl, "player_start_x", 64.0f32)
     let sy_px = fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32())
     let sp = math.Vec3.new(wx(sx_px.to_f64()).to_f32(), wy(sy_px.to_f64()).to_f32() + 0.02f32, 0.08f32)
-    w.char_state = fletch.CharacterState3D.at(sp)
+    w.char_state = fletch_physics3d.CharacterState3D.at(sp)
     w.respawn_pos = sp
     w.clear_condition = normalize_clear_condition(fw_doc_str(lvl, "clear_condition", "reach_goal"))
     w.par_time_sec = fw_doc_f32(lvl, "par_time", 60.0f32)
@@ -935,7 +935,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     let zhy = std.f32.max(0.05f32, (max_y - min_y) * 0.5f32)
                     if zkind == FW_ZONE_WATER {
                         let _ = w.cw.spawn(
-                            fletch.Collider3DDef.water_box(math.Vec3.new(zcx, zcy, 0.08f32), math.Vec3.new(zhx, zhy, 1.0f32))
+                            fletch_physics3d.Collider3DDef.water_box(math.Vec3.new(zcx, zcy, 0.08f32), math.Vec3.new(zhx, zhy, 1.0f32))
                                 .with_surface(w.water_surface_id),
                         )
                     } else if zkind == FW_ZONE_LAVA {
@@ -973,7 +973,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         let ghx = wsize(gw_px.to_f64()).to_f32() * 0.5f32
         let f_surf = if fluid == .Lava { w.lava_surface_id } else { w.water_surface_id }
         let _ = w.cw.spawn(
-            fletch.Collider3DDef.water_box(math.Vec3.new(gcx, floor_top - 1.8f32, 0.08f32), math.Vec3.new(ghx, 1.4f32, 1.0f32))
+            fletch_physics3d.Collider3DDef.water_box(math.Vec3.new(gcx, floor_top - 1.8f32, 0.08f32), math.Vec3.new(ghx, 1.4f32, 1.0f32))
                 .with_surface(f_surf),
         )
         if fluid == .Lava {
@@ -1061,12 +1061,12 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 }
                 let bpos = math.Vec3.new(cx, cy, 0.08f32)
                 let spawn_bpos = if fw_channel_visible(w, f_ch) { bpos } else { math.Vec3.new(bpos.x, -99.0f32, bpos.z) }
-                let motion: fletch.ColliderMotion = if is_dynamic { .Kinematic } else { .Static }
+                let motion: fletch_core.ColliderMotion = if is_dynamic { .Kinematic } else { .Static }
                 let cid = w.cw.spawn(
-                    fletch.Collider3DDef.static_box(spawn_bpos, he)
+                    fletch_physics3d.Collider3DDef.static_box(spawn_bpos, he)
                         .with_motion(motion)
                         .with_surface(w.surface_ids[1])
-                        .with_filter(fletch.CollisionFilter.world_solid()),
+                        .with_filter(fletch_core.CollisionFilter.world_solid()),
                 )
                 if is_dynamic {
                     w.moving_plats.push(FwMovingPlat {
@@ -1110,10 +1110,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let bpos = math.Vec3.new(wx(bx.to_f64()).to_f32() + half_w, wy(by.to_f64()).to_f32() - 0.1f32, 0.08f32)
                 let he = math.Vec3.new(half_w, 0.10f32, 0.8f32)
                 let cid = w.cw.spawn(
-                    fletch.Collider3DDef.static_box(bpos, he)
+                    fletch_physics3d.Collider3DDef.static_box(bpos, he)
                         .with_motion(.Kinematic)
                         .with_surface(w.surface_ids[1])
-                        .with_filter(fletch.CollisionFilter.world_solid()),
+                        .with_filter(fletch_core.CollisionFilter.world_solid()),
                 )
                 w.moving_plats.push(FwMovingPlat {
                     collider: cid, base_pos: bpos, cur_pos: bpos, half_ext: he,
@@ -1137,7 +1137,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let hh = span_h * 0.5f32
                 let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
                 let _ = w.cw.spawn(
-                    fletch.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
+                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.4f32, hh, 0.8f32))
                         .with_surface(w.climb_surface_id),
                 )
             }
@@ -1153,7 +1153,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let hh = span_h * 0.5f32
                 let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
                 let _ = w.cw.spawn(
-                    fletch.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
+                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
                         .with_surface(w.climb_surface_id),
                 )
             }
@@ -1169,7 +1169,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let hh = span_h * 0.5f32
                 let cy = wy((ly_px + tc * 8.0f32).to_f64()).to_f32()
                 let _ = w.cw.spawn(
-                    fletch.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
+                    fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, 0.08f32), math.Vec3.new(0.38f32, hh, 0.8f32))
                         .with_surface(w.climb_surface_id),
                 )
             }
@@ -1355,9 +1355,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     }
                 }
                 let y = surf_y + 0.28f32
-                let bdef = fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 }
+                let bdef = fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 }
                 let bid = w.pw.spawn(bdef)
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32() })
             }
         }
@@ -1387,8 +1387,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     }
                 }
                 let y = surf_y + 0.28f32
-                let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 })
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32() })
             }
         }
@@ -1402,8 +1402,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let x1 = wx(fw_doc_f32(bd, "patrol_x1", bx + 120.0f32).to_f64()).to_f32()
                 let by = wy(fw_doc_f32(bd, "base_y", fw_doc_f32(bd, "y", 90.0f32)).to_f64()).to_f32()
                 let vx = wsize(fw_doc_f32(bd, "vx", -44.0f32).to_f64()).to_f32()
-                let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_BIRD, base_y: by, phase: i.to_f32() })
             }
         }
@@ -1417,8 +1417,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let x1 = wx(fw_doc_f32(bd, "patrol_x1", bx + 160.0f32).to_f64()).to_f32()
                 let by = wy(fw_doc_f32(bd, "base_y", fw_doc_f32(bd, "y", 72.0f32)).to_f64()).to_f32()
                 let vx = wsize(fw_doc_f32(bd, "vx", -70.0f32).to_f64()).to_f32()
-                let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_FAST_BIRD, base_y: by, phase: i.to_f32() })
             }
         }
@@ -1428,8 +1428,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
                 let base_y = 0.36f32
-                let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 1.9f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.7f32 })
             }
         }
@@ -1439,8 +1439,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
                 let base_y = 0.38f32
-                let bid = w.pw.spawn(fletch.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.npc(), w.surface_ids[0])
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 2.6f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.4f32 })
             }
         }
@@ -1454,17 +1454,17 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let py = wy(fw_doc_f32(ax, "y", 140.0f32).to_f64()).to_f32()
                 let pivot = math.Vec3.new(px, py, 0.08f32)
                 let bob_pos = math.Vec3.new(px + 1.15f32, py - 0.65f32, 0.08f32)
-                let bid = w.pw.spawn(fletch.Body3DDef {
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef {
                     kind: .Dynamic,
                     shape: .Sphere { radius: 0.34f32 },
                     pos: bob_pos,
                     mass: 3.0f32,
                     linear_damping: 0.01f32,
                 })
-                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch.CollisionFilter.prop(), w.surface_ids[3])
-                let jid = w.pw.add_joint(fletch.Joint3DDef {
+                let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.prop(), w.surface_ids[3])
+                let jid = w.pw.add_joint(fletch_physics3d.Joint3DDef {
                     kind: .Distance,
-                    body_a: fletch.Body3DId.NONE,
+                    body_a: fletch_physics3d.Body3DId.NONE,
                     body_b: bid,
                     local_anchor_a: pivot,
                     local_anchor_b: math.Vec3.ZERO,
@@ -1617,7 +1617,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
 
 /// Raycasts downward via `CollisionWorld3D.trace_ray` to find ground height beneath `(x, y, z)`.
 pub fn MangoFletchWorld.ground_y_at(w: view MangoFletchWorld, x: f32, y: f32, z: f32) -> Option<f32> {
-    let qf = fletch.QueryFilter3D.default().with_ignore_collider(w.player_collider)
+    let qf = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(w.player_collider)
     let tr = w.cw.trace_ray(math.Vec3.new(x, y + 0.25f32, z), math.Vec3.NEG_Y, 12.0f32, qf)
     if tr.hit && !tr.start_solid && std.f32.is_finite(tr.end_pos.y) {
         .Some(tr.end_pos.y)
@@ -1678,7 +1678,7 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
         if force_respawn {
             w.move_vx = 0.0f32
             w.on_climbable = false
-            w.char_state = fletch.CharacterState3D.at(w.respawn_pos)
+            w.char_state = fletch_physics3d.CharacterState3D.at(w.respawn_pos)
             let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
         } else {
             w.char_state.vel.y = 4.6f32
@@ -1976,11 +1976,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pstats = w.pw.step_with_collision(mut w.cw, dt, 6u32)
 
     // 4. Pre-step 1:1 moveset (Roll, Crouch, Fast-Fall vs double-tap Ground-Pound, smooth inertia, Skid, Backflip, Side-Flip, Roll-Jump)
-    let qf = fletch.QueryFilter3D.default().with_ignore_collider(w.player_collider)
+    let qf = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(w.player_collider)
     let was_grounded = w.char_state.grounded
     let pre_step_vy = w.char_state.vel.y
     let (pre_fc, pre_fs, _pre_col) = w.cw.point_contents_filtered(w.char_state.pos.add(math.Vec3.new(0.0f32, 0.12f32, 0.0f32)), qf)
-    let touching_climb = (pre_fc & fletch.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch.SURF_CLIMBABLE) != 0u32
+    let touching_climb = (pre_fc & fletch_core.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch_core.SURF_CLIMBABLE) != 0u32
     let pre_on_climb = w.climb_detach_timer <= 0.0f32 && touching_climb && (w.on_climbable || std.f32.abs(inp.climb_y) > 0.1f32)
     if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
     else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
@@ -2217,7 +2217,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
 
-    let c_inp = fletch.CharacterInput3D {
+    let c_inp = fletch_physics3d.CharacterInput3D {
         wish_vel: math.Vec3.new(if wall_jumped { w.char_state.vel.x } else { wish_vx }, wish_y, 0.0f32),
         jump_pressed: inp.jump_pressed && !jump_consumed_special && w.ground_pound_state == 0u8,
         jump_held: inp.jump_held && w.ground_pound_state == 0u8,
@@ -2664,7 +2664,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // 7. World-colliding particles
-    let _ = w.emitter.update_in_world(dt, w.cw, qf, 0.45f32)
+    let _ = fletch_physics3d.update_particles_3d_in_world(mut w.emitter, dt, w.cw, qf, 0.45f32)
 
     let h: u64 = 14695981039346656037u64
     h = hash_mix_f32(h, w.char_state.pos.x)

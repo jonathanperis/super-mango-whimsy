@@ -207,33 +207,33 @@ priv fn sort_f64_asc(mut xs: Vec<f64>) {
     }
 }
 
-priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs { fletch.Input } {
-    let gp = fletch.is_gamepad_available(0u32)
-    let wx = (if fletch.is_key_down(.D) || fletch.is_key_down(.Right) { 1.0f32 } else { 0.0f32 })
-        - (if fletch.is_key_down(.A) || fletch.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
-    let climb_y = (if fletch.is_key_down(.W) || fletch.is_key_down(.Up) { 1.0f32 } else { 0.0f32 })
-        - (if fletch.is_key_down(.S) || fletch.is_key_down(.Down) { 1.0f32 } else { 0.0f32 })
-    let jump_pressed = fletch.is_key_pressed(.Space)
-    let jump_held = fletch.is_key_down(.Space)
-    let sprint = fletch.is_key_down(.LeftShift) || fletch.is_key_down(.RightShift)
+priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs { fletch_core.Input } {
+    let gp = fletch_core.is_gamepad_available(0u32)
+    let wx = (if fletch_core.is_key_down(.D) || fletch_core.is_key_down(.Right) { 1.0f32 } else { 0.0f32 })
+        - (if fletch_core.is_key_down(.A) || fletch_core.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
+    let climb_y = (if fletch_core.is_key_down(.W) || fletch_core.is_key_down(.Up) { 1.0f32 } else { 0.0f32 })
+        - (if fletch_core.is_key_down(.S) || fletch_core.is_key_down(.Down) { 1.0f32 } else { 0.0f32 })
+    let jump_pressed = fletch_core.is_key_pressed(.Space)
+    let jump_held = fletch_core.is_key_down(.Space)
+    let sprint = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
     let gp_pressed = false
-    let duck_held = fletch.is_key_down(.S) || fletch.is_key_down(.Down)
-    let pause_pressed = fletch.is_key_pressed(.Escape)
+    let duck_held = fletch_core.is_key_down(.S) || fletch_core.is_key_down(.Down)
+    let pause_pressed = fletch_core.is_key_pressed(.Escape)
     if gp {
-        let ax = fletch.get_gamepad_axis_movement(0u32, .LeftX)
+        let ax = fletch_core.get_gamepad_axis_movement(0u32, .LeftX)
         if std.f32.abs(ax) > 0.2f32 { wx = std.f32.clamp(ax, -1.0f32, 1.0f32) }
-        else if fletch.is_gamepad_button_down(0u32, .DpadRight) { wx = 1.0f32 }
-        else if fletch.is_gamepad_button_down(0u32, .DpadLeft) { wx = -1.0f32 }
-        let ay = fletch.get_gamepad_axis_movement(0u32, .LeftY)
+        else if fletch_core.is_gamepad_button_down(0u32, .DpadRight) { wx = 1.0f32 }
+        else if fletch_core.is_gamepad_button_down(0u32, .DpadLeft) { wx = -1.0f32 }
+        let ay = fletch_core.get_gamepad_axis_movement(0u32, .LeftY)
         if std.f32.abs(ay) > 0.3f32 { climb_y = std.f32.clamp(-ay, -1.0f32, 1.0f32) }
-        else if fletch.is_gamepad_button_down(0u32, .DpadUp) { climb_y = 1.0f32 }
-        else if fletch.is_gamepad_button_down(0u32, .DpadDown) { climb_y = -1.0f32 }
-        if fletch.is_gamepad_button_pressed(0u32, .FaceDown) { jump_pressed = true }
-        if fletch.is_gamepad_button_down(0u32, .FaceDown) { jump_held = true }
-        if fletch.is_gamepad_button_down(0u32, .FaceLeft) || fletch.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
-        if fletch.is_gamepad_button_pressed(0u32, .FaceRight) { gp_pressed = true }
-        if fletch.is_gamepad_button_down(0u32, .DpadDown) { duck_held = true }
-        if fletch.is_gamepad_button_pressed(0u32, .Start) { pause_pressed = true }
+        else if fletch_core.is_gamepad_button_down(0u32, .DpadUp) { climb_y = 1.0f32 }
+        else if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { climb_y = -1.0f32 }
+        if fletch_core.is_gamepad_button_pressed(0u32, .FaceDown) { jump_pressed = true }
+        if fletch_core.is_gamepad_button_down(0u32, .FaceDown) { jump_held = true }
+        if fletch_core.is_gamepad_button_down(0u32, .FaceLeft) || fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .FaceRight) { gp_pressed = true }
+        if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { duck_held = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .Start) { pause_pressed = true }
     }
     (mango_core.MangoFletchInput {
         wish_x: wx,
@@ -246,21 +246,21 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
     }, pause_pressed)
 }
 
-priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs { fletch.Input } {
-    if !fletch.is_gamepad_available(0u32) {
+priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs { fletch_core.Input } {
+    if !fletch_core.is_gamepad_available(0u32) {
         return mango_studio.StudioGamepadNav {}
     }
-    let tab_delta = (if fletch.is_gamepad_button_pressed(0u32, .RightBumper) { 1 } else { 0 })
-        - (if fletch.is_gamepad_button_pressed(0u32, .LeftBumper) { 1 } else { 0 })
-    let toggle_playtest = fletch.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.7f32
-        && !fletch.is_gamepad_button_down(0u32, .LeftBumper)
-    let ax = fletch.get_gamepad_axis_movement(0u32, .LeftX)
-    let ay = fletch.get_gamepad_axis_movement(0u32, .LeftY)
-    let dx = if std.f32.abs(ax) > 0.25f32 { ax } else if fletch.is_gamepad_button_down(0u32, .DpadRight) { 1.0f32 } else if fletch.is_gamepad_button_down(0u32, .DpadLeft) { -1.0f32 } else { 0.0f32 }
-    let dy = if std.f32.abs(ay) > 0.25f32 { ay } else if fletch.is_gamepad_button_down(0u32, .DpadDown) { 1.0f32 } else if fletch.is_gamepad_button_down(0u32, .DpadUp) { -1.0f32 } else { 0.0f32 }
-    let nudging = fletch.is_gamepad_button_down(0u32, .FaceLeft)
-    let nudge_x = if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadRight) { 16.0f32 } else if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadLeft) { -16.0f32 } else { 0.0f32 }
-    let nudge_y = if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadDown) { 16.0f32 } else if nudging && fletch.is_gamepad_button_pressed(0u32, .DpadUp) { -16.0f32 } else { 0.0f32 }
+    let tab_delta = (if fletch_core.is_gamepad_button_pressed(0u32, .RightBumper) { 1 } else { 0 })
+        - (if fletch_core.is_gamepad_button_pressed(0u32, .LeftBumper) { 1 } else { 0 })
+    let toggle_playtest = fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.7f32
+        && !fletch_core.is_gamepad_button_down(0u32, .LeftBumper)
+    let ax = fletch_core.get_gamepad_axis_movement(0u32, .LeftX)
+    let ay = fletch_core.get_gamepad_axis_movement(0u32, .LeftY)
+    let dx = if std.f32.abs(ax) > 0.25f32 { ax } else if fletch_core.is_gamepad_button_down(0u32, .DpadRight) { 1.0f32 } else if fletch_core.is_gamepad_button_down(0u32, .DpadLeft) { -1.0f32 } else { 0.0f32 }
+    let dy = if std.f32.abs(ay) > 0.25f32 { ay } else if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { 1.0f32 } else if fletch_core.is_gamepad_button_down(0u32, .DpadUp) { -1.0f32 } else { 0.0f32 }
+    let nudging = fletch_core.is_gamepad_button_down(0u32, .FaceLeft)
+    let nudge_x = if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadRight) { 16.0f32 } else if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadLeft) { -16.0f32 } else { 0.0f32 }
+    let nudge_y = if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadDown) { 16.0f32 } else if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadUp) { -16.0f32 } else { 0.0f32 }
     let pan_x = if !nudging { dx * 240.0f32 * dt } else { 0.0f32 }
     let _ = dy
     mango_studio.StudioGamepadNav {
@@ -269,9 +269,9 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
         nudge_x,
         nudge_y,
         pan_x,
-        confirm_place: fletch.is_gamepad_button_pressed(0u32, .FaceDown),
-        delete_or_back: fletch.is_gamepad_button_pressed(0u32, .FaceRight),
-        open_stages: fletch.is_gamepad_button_pressed(0u32, .Start),
+        confirm_place: fletch_core.is_gamepad_button_pressed(0u32, .FaceDown),
+        delete_or_back: fletch_core.is_gamepad_button_pressed(0u32, .FaceRight),
+        open_stages: fletch_core.is_gamepad_button_pressed(0u32, .Start),
     }
 }
 
@@ -288,7 +288,7 @@ pub fn run_capture_1_1(
     snapshot: () -> image.Image,
     last_failed: () -> bool,
     encoder_count: () -> u32,
-) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio } {
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, fletch_audio.Audio } {
     ensure_dir(out_dir)
     let stage = load_stage_1_1_visual(tag)
     let t0 = std.time.Timer.start()
@@ -355,7 +355,7 @@ pub fn run_capture_worlds(
     out_dir: str,
     snapshot: () -> image.Image,
     last_failed: () -> bool,
-) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio } {
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, fletch_audio.Audio } {
     ensure_dir(out_dir)
     let bank = mango_render.AssetBank.new()
     let (_gns, _kns) = register_world1_assets(mut bank)
@@ -396,7 +396,7 @@ pub fn run_capture_studio(
     out_dir: str,
     snapshot: () -> image.Image,
     last_failed: () -> bool,
-) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, mango_steam.MangoSteamSys } {
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, mango_steam.MangoSteamSys } {
     ensure_dir(out_dir)
     let steam_ok = mango_steam.init_offline(480u32)
     let bank = mango_render.AssetBank.new()
@@ -408,8 +408,8 @@ pub fn run_capture_studio(
     seed_mock_workshop(mut st)
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
     let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
-    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
-    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+    let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
 
     ui.begin_frame_raw(empty_ui_raw_input(), [])
     let r1 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
@@ -417,7 +417,7 @@ pub fn run_capture_studio(
     let pr1_h = std.num.max(64, r1.preview_rect.h - 36).to_f32()
     let pr1_w = std.f32.min(std.num.max(64, r1.preview_rect.w - 4).to_f32(), pr1_h * (16.0f32 / 9.0f32))
     let pr1_x = r1.preview_rect.x.to_f32() + (r1.preview_rect.w.to_f32() - pr1_w) * 0.5f32
-    let pr1 = fletch.RectF.new(pr1_x, r1.preview_rect.y.to_f32() + 32.0f32, pr1_w, pr1_h)
+    let pr1 = fletch_core.RectF.new(pr1_x, r1.preview_rect.y.to_f32() + 32.0f32, pr1_w, pr1_h)
     renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr1, false)
     let ok1 = save_png(tag, "${out_dir}/studio_split.png", snapshot())
 
@@ -441,7 +441,7 @@ pub fn run_capture_studio(
     let pr2_h = std.num.max(64, r2.preview_rect.h - 36).to_f32()
     let pr2_w = std.f32.min(std.num.max(64, r2.preview_rect.w - 4).to_f32(), pr2_h * (16.0f32 / 9.0f32))
     let pr2_x = r2.preview_rect.x.to_f32() + (r2.preview_rect.w.to_f32() - pr2_w) * 0.5f32
-    let pr2 = fletch.RectF.new(pr2_x, r2.preview_rect.y.to_f32() + 32.0f32, pr2_w, pr2_h)
+    let pr2 = fletch_core.RectF.new(pr2_x, r2.preview_rect.y.to_f32() + 32.0f32, pr2_w, pr2_h)
     let mx_px = mango_core.px_from_wx(st.playtest_player_x.to_f64())
     let my_px = mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0
     let cam_x_play = std.f32.max(4.35f32, st.playtest_player_x + 2.0f32)
@@ -555,7 +555,7 @@ pub fn run_bench_ab(tag: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
 
 pub fn run_smoke(tag: str) needs { std.sys.Stdio, mango_steam.MangoSteamSys } {
     let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
-    let bg = fletch.Rgba.new(37u8, 118u8, 214u8, 255u8)
+    let bg = fletch_core.Rgba.new(37u8, 118u8, 214u8, 255u8)
     let px = mango_render.render_clear_preview(vp, bg)
     let editing = mango_studio.StudioMode.Edit.is_editing()
     let steam_ok = mango_steam.init_offline(480u32)
@@ -576,7 +576,7 @@ pub fn run_interactive(
     options: InteractiveLaunchOptions,
     connect_lobby_arg: str,
     pump_audio: () -> (),
-) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch.Draw, fletch.Draw3D, fletch.Audio, fletch.Input, fletch.Time, fletch.WindowControl, fletch.Clipboard, fletch.FileDialog, mango_steam.MangoSteamSys } {
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, fletch_audio.Audio, fletch_core.Input, fletch_core.Time, fletch_core.WindowControl, fletch_core.Clipboard, fletch_core.FileDialog, mango_steam.MangoSteamSys } {
     if !options.backend_active {
         out_line(tag, "[${tag}] GPU backend unavailable for interactive window.")
         return
@@ -649,8 +649,8 @@ pub fn run_interactive(
     }
     update_rich_presence(st.doc.name, st.doc.biome, endless.streak)
 
-    let ui = fletch.UiContext.new(fletch.UiStyle.dark())
-    let vp = fletch.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+    let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
     let cam_rig = mango_render.CameraRig3D.default_stage()
     cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
     let t_sec = 0.0f32
@@ -663,11 +663,11 @@ pub fn run_interactive(
     let pose_driver = mango_render.MangoPoseDriver.new()
     let active_clip = "Idle"
 
-    while !fletch.window_should_close() {
-        fletch.poll_events()
+    while !fletch_core.window_should_close() {
+        fletch_core.poll_events()
         pump_audio()
         let _cb = mango_steam.run_frame()
-        let dt = std.f32.clamp(fletch.get_frame_time(), 0.001f32, 0.05f32)
+        let dt = std.f32.clamp(fletch_core.get_frame_time(), 0.001f32, 0.05f32)
         t_sec = t_sec + dt
         if toast_timer > 0.0f32 {
             toast_timer = std.f32.max(0.0f32, toast_timer - dt)
@@ -683,7 +683,7 @@ pub fn run_interactive(
         audio.set_filter_state(!in_studio && hud.paused, fw.in_water_prev)
         audio.update_streams(audio_pos)
 
-        fletch.begin_drawing()
+        fletch_core.begin_drawing()
         ui.begin_frame()
         if in_studio {
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
@@ -693,7 +693,7 @@ pub fn run_interactive(
             gp_nav.toggle_playtest = trig_now && !prev_gp_toggle
             prev_gp_toggle = trig_now
             let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
-            if sr.copy_pack_code { let _ = fletch.clipboard_set_text(st.pack_draft.last_pack_code) }
+            if sr.copy_pack_code { let _ = fletch_core.clipboard_set_text(st.pack_draft.last_pack_code) }
             if sr.start_pack_playtest && st.pack_draft.stages.len() > 0u64 {
                 let first_doc_opt = mango_studio.decode_pack_stage_doc(st.pack_draft.stages[0u64])
                 if first_doc_opt is .Some(pdoc) {
@@ -763,17 +763,17 @@ pub fn run_interactive(
                 st.playtest_player_x = fw.char_state.pos.x
                 st.playtest_player_y = fw.char_state.pos.y
             }
-            if sr.copy_share_code { let _ = fletch.clipboard_set_text(st.doc.last_share_code) }
+            if sr.copy_share_code { let _ = fletch_core.clipboard_set_text(st.doc.last_share_code) }
             if sr.export_share_card {
-                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("PNG Image", ["png"])]
-                if fletch.save_file_dialog("Export ShareCard", ".", "share_card.png", filters) is .Some(p) {
+                let filters: [fletch_core.FileFilter; 1] = [fletch_core.FileFilter.new("PNG Image", ["png"])]
+                if fletch_core.save_file_dialog("Export ShareCard", ".", "share_card.png", filters) is .Some(p) {
                     let bytes: Vec<u8> = try { mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)? } catch { image.Error.Malformed => [], image.Error.Unsupported => [], image.Error.PixelLimit { .. } => [] }
                     if bytes.len() > 0u64 { let _ = save_bytes(tag, p, bytes) }
                 }
             }
             if sr.save_json_requested {
-                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
-                if fletch.save_file_dialog("Save Stage JSON", ".", "${st.doc.id}.json", filters) is .Some(p) {
+                let filters: [fletch_core.FileFilter; 1] = [fletch_core.FileFilter.new("Stage JSON", ["json"])]
+                if fletch_core.save_file_dialog("Save Stage JSON", ".", "${st.doc.id}.json", filters) is .Some(p) {
                     let jb: [u8] = st.doc.to_json_string()
                     if save_bytes(tag, p, jb) {
                         let newly = tracker.record_studio_save(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
@@ -783,8 +783,8 @@ pub fn run_interactive(
                 }
             }
             if sr.load_json_requested {
-                let filters: [fletch.FileFilter; 1] = [fletch.FileFilter.new("Stage JSON", ["json"])]
-                if fletch.open_file_dialog("Load Stage JSON", ".", filters) is .Some(p) {
+                let filters: [fletch_core.FileFilter; 1] = [fletch_core.FileFilter.new("Stage JSON", ["json"])]
+                if fletch_core.open_file_dialog("Load Stage JSON", ".", filters) is .Some(p) {
                     let loaded = try { std.sys.Fs.read_text(p)? } catch {
                         std.sys.IoError { .. } => { out_line(tag, "[${tag}] load json io error: ${p}"); "" },
                         std.Malformed { .. } => { out_line(tag, "[${tag}] load json utf8 error: ${p}"); "" },
@@ -926,7 +926,7 @@ pub fn run_interactive(
                     let pr_h = std.num.max(64, sr.preview_rect.h - 36).to_f32()
                     let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
                     let pr_x = sr.preview_rect.x.to_f32() + (sr.preview_rect.w.to_f32() - pr_w) * 0.5f32
-                    let pr = fletch.RectF.new(pr_x, sr.preview_rect.y.to_f32() + 32.0f32, pr_w, pr_h)
+                    let pr = fletch_core.RectF.new(pr_x, sr.preview_rect.y.to_f32() + 32.0f32, pr_w, pr_h)
                     let draw_mx_px = if st.mode == .Playtest { mango_core.px_from_wx(st.playtest_player_x.to_f64()) } else { st.doc.player_start_x.to_f64() }
                     let draw_my_px = if st.mode == .Playtest { mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0 } else { (st.doc.player_start_y - 32.0f32).to_f64() }
                     if st.mode == .Playtest {
@@ -1011,16 +1011,23 @@ pub fn run_interactive(
                         hud.game_over = true
                     }
                 } else if rep.goal_reached {
+                    let total_c = renderer.stage.coins.len().to_u32()
+                    let all_c = total_c == 0u32 || rep.coins_collected >= total_c
+                    let no_dmg = fw.hurt_count == 0u32
+                    let u_par = hud.timer_sec <= fw.par_time_sec
+                    let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
+                    let w_pts = std.num.min(3u32, rep.wonder_coins_collected) + (if rep.wonder_seed_collected { 1u32 } else { 0u32 })
+                    let is_s = (m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)
                     let newly = tracker.record_stage_clear(mango_core.StageClearInput {
                         stage_id: st.doc.id.clone(),
                         phase_code: "${hud.active_world}-${hud.active_phase}",
                         world_number: hud.active_world,
                         is_custom_stage: hud.active_world == 0u32,
-                        is_s_rank: rep.wonder_coins_collected >= fw.total_wonder_coins && fw.hurt_count == 0u32,
-                        no_damage: fw.hurt_count == 0u32,
-                        under_par: hud.timer_sec <= fw.par_time_sec,
+                        is_s_rank: is_s,
+                        no_damage: no_dmg,
+                        under_par: u_par,
                         all_wonder_coins: fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= fw.total_wonder_coins,
-                        has_wonder_seed: fw.wonder_active,
+                        has_wonder_seed: rep.wonder_seed_collected,
                         used_key: fw.keys_collected > 0u32,
                         used_p_switch: fw.p_switches_triggered > 0u32,
                     })
@@ -1059,7 +1066,7 @@ pub fn run_interactive(
                 mango_facing_right,
             )
             let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
-            let full_vp = fletch.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
+            let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
             renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.switch_to_studio {
@@ -1323,7 +1330,7 @@ pub fn run_interactive(
             }
         }
         ui.end_frame()
-        fletch.end_drawing()
+        fletch_core.end_drawing()
     }
     audio.unload(); renderer.unload(); bank.unload()
     let _ = steam_ok

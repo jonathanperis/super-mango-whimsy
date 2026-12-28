@@ -8,11 +8,11 @@ pub struct RenderViewport {
 }
 
 /// Renders a solid clear preview via `Headless.Software` and samples the center pixel.
-pub fn render_clear_preview(vp: RenderViewport, bg: fletch.Rgba) -> fletch.Rgba {
+pub fn render_clear_preview(vp: RenderViewport, bg: fletch_core.Rgba) -> fletch_core.Rgba {
     let w = if vp.width > 0u32 { vp.width } else { 1u32 }
     let h = if vp.height > 0u32 { vp.height } else { 1u32 }
     provide { fletch.Headless.Software(w, h) } {
-        fletch.clear_background(bg)
+        fletch_2d.clear_background(bg)
         fletch.Headless.get_pixel(w / 2u32, h / 2u32)
     }
 }
