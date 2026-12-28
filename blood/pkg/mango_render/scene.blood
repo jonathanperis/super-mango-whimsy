@@ -3166,6 +3166,30 @@ priv fn draw_opaque_scene_contents(
         }
     }
 
+    // Rotating brushed-gold celestial armillary/orrery rings crowning World 7 observatory spires
+    if !r.kit.orrery_rotor_gpu.is_none() && r.kit.orrery_hubs.len() > 0u64 {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE,
+            metallic: 0.42f32,
+            roughness: 0.34f32,
+            specular: 0.48f32,
+            emissive: fletch.Rgba.rgb(255u8, 224u8, 128u8),
+            emissive_strength: 0.25f32,
+        })
+        reset_procedural_material_state()
+        let lo_o = cam_x - 24.0f32
+        let hi_o = cam_x + 24.0f32
+        for oi in 0..r.kit.orrery_hubs.len() {
+            let hub = r.kit.orrery_hubs[oi]
+            if hub.x >= lo_o && hub.x <= hi_o {
+                let qy = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 0.55f32 + oi.to_f32() * 1.1f32)
+                let qz = math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(time_sec * 0.4f32 + oi.to_f32()) * 0.18f32)
+                let q = qy.mul(qz)
+                fletch.draw_mesh_gpu(r.kit.orrery_rotor_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.92f32), q, hub), fletch.TextureId.NONE, fletch.WHITE)
+            }
+        }
+    }
+
     // 6. Distant backdrop mountains, hills, drifting parallax clouds, viaduct arches (skip foreground point lights!)
     fletch.set_extra_lights_3d(fletch.ExtraLights3D.empty())
     let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
@@ -4045,15 +4069,17 @@ priv fn render_frame_core(
         cur_is_a = !cur_is_a
     }
 
-    // 4c. Dual-Kawase bloom
+    // 4c. Dual-Kawase bloom (exact parity with postProcess.ts: threshold 1.04 - 0.14*wonder, strength 0.20 + 0.06*wonder)
     if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let _ = r.bloom.render(post_tex, 1.25f32, 0.42f32, 1.0f32)
+        let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
+        let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
+        let _ = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(fletch.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
-        r.bloom.composite(full_dst, 0.14f32, 1.0f32)
+        r.bloom.composite(full_dst, bloom_str, 1.15f32)
         fletch.end_texture_mode()
         post_tex = fletch.render_texture_color(next_rt)
         cur_is_a = !cur_is_a
@@ -4104,7 +4130,7 @@ priv fn render_frame_core(
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.18f32),
+            fletch.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.24f32),
             post_tex,
             full_dst,
             time_sec,
