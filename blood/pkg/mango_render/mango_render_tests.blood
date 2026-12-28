@@ -644,3 +644,30 @@ test "PR35 handcrafted Worlds 1-4 landmarks, goal arches, and elevated trap hang
         k4.unload()
     }
 }
+
+test "PR36 beta.13 BlendMode3D.Additive, backdrop linear decode, and aurora kits" {
+    let rs_add = fletch_core.RenderState3D.additive()
+    assert rs_add.blend_mode == .Additive
+    assert !rs_add.depth_write
+    assert rs_add.depth_test == .Less
+    assert rs_add.cull_mode == .None
+    assert SMW_BACKDROP_CLAY_WGSL.contains("pow(max(color.xyz, vec3f(0.0)), vec3f(2.2))")
+
+    let w1_json = "{\"id\":\"w1_p1\",\"phaseCode\":\"1-1\",\"biome\":\"sunpetal_meadow\",\"screen_count\":4,\"floor_gaps\":[]}"
+    let w7_json = "{\"id\":\"w7_p1\",\"phaseCode\":\"7-1\",\"biome\":\"starlight_whimsy\",\"screen_count\":4,\"floor_gaps\":[]}"
+    let d1 = std.json.Doc.parse(w1_json)?
+    let d7 = std.json.Doc.parse(w7_json)?
+    let st1 = stage_visual_from_doc_node(d1.root())
+    let st7 = stage_visual_from_doc_node(d7.root())
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let k1 = build_biome_kit_gpu(st1)
+        assert !k1.aurora_gpu.is_none()
+        assert !k1.goal_halo_gpu.is_none()
+        k1.unload()
+
+        let k7 = build_biome_kit_gpu(st7)
+        assert !k7.aurora_gpu.is_none()
+        k7.unload()
+    }
+}
+

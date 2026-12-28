@@ -802,7 +802,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let alb = sample_albedo(uv).xyz;
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
-  let raw_base = color.xyz * mix(vec3f(1.0), alb, params.tex_mix);
+  let col_lin = pow(max(color.xyz, vec3f(0.0)), vec3f(2.2));
+  let raw_base = col_lin * mix(vec3f(1.0), alb, params.tex_mix);
   let base = mix(raw_base, raw_base * vec3f(0.58, 0.68, 1.08), wm * 0.45);
   let ndl = dot(n, l);
   let wrap_ndl = clamp((ndl + params.wrap) / (1.0 + params.wrap), 0.0, 1.0);

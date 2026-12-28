@@ -1,5 +1,5 @@
-// @ts-nocheck
-// Vendored from Fletch v0.1.0-beta.8 (35e8199c888cb9e49df6a784a68763e195cea5f5) pkg/fletch_web/web/bridge.mjs
+// Vendored from Fletch v0.1.0-beta.13 (1fe2599ed35bd610e3390b82f52c28652a766518) pkg/fletch_web/web/bridge.mjs
+// Includes SMW local patches: bglC2d minBindingSize 256 (296888d) and software-adapter fallback / device.lost guards (71fbbb4).
 // Zero-bundler browser host presenting fletch_web's Wasm32 command stream via
 // WebGPU -> WebGL2 -> Canvas2D software fallback, plus WebAudio stereo PCM and DOM input.
 
@@ -630,15 +630,51 @@ export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn
   let epoch = 0;
   let activeRate = 48000;
   let consecutiveErrors = 0;
-  const chunkFrames = 4096;
+  const chunkFrames = 1024;
 
   let fellBack = false;
   let activeFallbackRate = 48000;
   let activeCtxRef = null;
+  let stateListenerCtx = null;
+  let stateResuming = false;
+  let stateResumeAttempts = 0;
+  function onCtxStateChange() {
+    if (!active || disposed || !stateListenerCtx) return;
+    if (stateListenerCtx.state === "running") {
+      stateResumeAttempts = 0;
+      return;
+    }
+    if ((stateListenerCtx.state === "suspended" || stateListenerCtx.state === "interrupted") &&
+        typeof stateListenerCtx.resume === "function" &&
+        !stateResuming &&
+        stateResumeAttempts < 3) {
+      stateResuming = true;
+      stateResumeAttempts += 1;
+      try {
+        const p = stateListenerCtx.resume();
+        if (p && typeof p.then === "function") {
+          p.then(() => { stateResumeAttempts = 0; }, () => {}).finally(() => { stateResuming = false; });
+        } else {
+          stateResuming = false;
+        }
+      } catch {
+        stateResuming = false;
+      }
+    }
+  }
+  function detachStateListener() {
+    if (stateListenerCtx && typeof stateListenerCtx.removeEventListener === "function") {
+      try { stateListenerCtx.removeEventListener("statechange", onCtxStateChange); } catch {}
+    }
+    stateListenerCtx = null;
+    stateResuming = false;
+    stateResumeAttempts = 0;
+  }
   function stop(isDispose = false) {
     epoch += 1;
     active = false;
     consecutiveErrors = 0;
+    detachStateListener();
     if (isDispose) disposed = true;
     startPromise = null;
     if (node) {
@@ -784,6 +820,11 @@ export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn
           };
           node = created;
           active = true;
+          if (typeof ctx.addEventListener === "function") {
+            detachStateListener();
+            stateListenerCtx = ctx;
+            try { ctx.addEventListener("statechange", onCtxStateChange); } catch { stateListenerCtx = null; }
+          }
           node.port.onmessage = (ev) => {
             if (ev.data && ev.data.type === "need" && active && !disposed) {
               pushChunk(activeRate);
@@ -2180,33 +2221,37 @@ fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
   let vdir = select(vec3f(0.0), vd / vlen, vlen > 1e-8);
   let base_rgb = vcol.rgb * u3.mat_albedo.rgb;
   let base_a = vcol.a * u3.mat_albedo.a;
+  let out_col_base = base_rgb;
   let metal = clamp(u3.mat_pbr.x, 0.0, 1.0);
   let sm = clamp(1.0 - u3.mat_pbr.y, 0.0, 1.0);
   let shininess = 4.0 + 124.0 * sm * sm;
   let diff_factor = 1.0 - 0.5 * metal;
-  let spec_tint = vec3f(1.0) + (base_rgb - vec3f(1.0)) * metal;
   let vs_pbr_flags = i32(u3.camera_pos.w + 0.5);
   if (vs_pbr_flags != 0 || ext_is_active(ext)) {
     out.other = vec3f(0.0);
     out.dir0 = vec3f(0.0);
   } else {
-    var other = base_rgb * (u3.ambient.rgb * u3.ambient.w);
-    let dir0 = eval_light(wpos, nn, vdir, base_rgb, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l0_pos_kind, u3.l0_dir_range, u3.l0_color_int, u3.l0_cone);
-    other += eval_light(wpos, nn, vdir, base_rgb, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l1_pos_kind, u3.l1_dir_range, u3.l1_color_int, u3.l1_cone);
-    other += eval_light(wpos, nn, vdir, base_rgb, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l2_pos_kind, u3.l2_dir_range, u3.l2_color_int, u3.l2_cone);
-    other += eval_light(wpos, nn, vdir, base_rgb, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l3_pos_kind, u3.l3_dir_range, u3.l3_color_int, u3.l3_cone);
-    other += u3.mat_emissive.rgb * u3.mat_pbr.w;
+    let v_hdr = u3.l3_cone.w > 0.5;
+    let v_base = select(base_rgb, srgb_to_linear3(base_rgb), v_hdr);
+    let v_em = select(u3.mat_emissive.rgb, srgb_to_linear3(u3.mat_emissive.rgb), v_hdr);
+    let spec_tint = vec3f(1.0) + (v_base - vec3f(1.0)) * metal;
+    var other = v_base * (u3.ambient.rgb * u3.ambient.w);
+    let dir0 = eval_light(wpos, nn, vdir, v_base, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l0_pos_kind, u3.l0_dir_range, u3.l0_color_int, u3.l0_cone);
+    other += eval_light(wpos, nn, vdir, v_base, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l1_pos_kind, u3.l1_dir_range, u3.l1_color_int, u3.l1_cone);
+    other += eval_light(wpos, nn, vdir, v_base, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l2_pos_kind, u3.l2_dir_range, u3.l2_color_int, u3.l2_cone);
+    other += eval_light(wpos, nn, vdir, v_base, diff_factor, spec_tint, shininess, u3.mat_pbr.z, u3.l3_pos_kind, u3.l3_dir_range, u3.l3_color_int, u3.l3_cone);
+    other += v_em * u3.mat_pbr.w;
     if (env.shadow_params.x < 0.5) {
       let sum = other + dir0;
-      let hdr_max_v = select(1.0, 65504.0, u3.l3_cone.w > 0.5);
-      out.other = select(clamp(sum, vec3f(0.0), vec3f(hdr_max_v)), sum, (env.sky_zenith.w > 0.5 && env.sky_horizon.w > 0.0) || u3.l3_cone.w > 0.5);
+      let hdr_max_v = select(1.0, 65504.0, v_hdr);
+      out.other = select(clamp(sum, vec3f(0.0), vec3f(hdr_max_v)), sum, (env.sky_zenith.w > 0.5 && env.sky_horizon.w > 0.0) || v_hdr);
       out.dir0 = vec3f(0.0);
     } else {
       out.other = other;
       out.dir0 = dir0;
     }
   }
-  out.base_rgb = base_rgb;
+  out.base_rgb = out_col_base;
   out.alpha = clamp(base_a, 0.0, 1.0);
   return out;
 }
@@ -2311,9 +2356,11 @@ fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
   let pbr_flags = i32(u3.camera_pos.w + 0.5);
   let ext_on = ext_is_active(ext);
   let ggx_on = ext.pbr_ext.x > 0.5 || ext.pbr_ext.y > 0.0 || ext.pbr_ext.w > 0.0;
+  let hdr_on = u3.l3_cone.w > 0.5;
+  let lin_col = ggx_on || hdr_on;
   if (pbr_flags != 0 || ext_on) {
     let alb = textureSample(tex, samp, in.uv);
-    let base_rgb = select(in.base_rgb, srgb_to_linear3(in.base_rgb), ggx_on) * alb.xyz;
+    let base_rgb = select(in.base_rgb, srgb_to_linear3(in.base_rgb), lin_col) * alb.xyz;
     let nlen = length(in.wnrm);
     var nn = select(vec3f(0.0, 1.0, 0.0), in.wnrm / nlen, nlen > 1e-8);
     if ((pbr_flags & 1) != 0) {
@@ -2410,7 +2457,7 @@ fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
         lit_pbr += (base_rgb * hemi * 0.5 * ao + env_s * sw) * env.sky_horizon.w;
       }
     }
-    var em = select(u3.mat_emissive.xyz, srgb_to_linear3(u3.mat_emissive.xyz), ggx_on) * u3.mat_pbr.w;
+    var em = select(u3.mat_emissive.xyz, srgb_to_linear3(u3.mat_emissive.xyz), lin_col) * u3.mat_pbr.w;
     if ((pbr_flags & 4) != 0) {
       em *= textureSample(em_tex, samp_em, in.uv).xyz;
     }
@@ -2435,7 +2482,8 @@ fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
     let metal = clamp(u3.mat_pbr.x, 0.0, 1.0);
     let sm = clamp(1.0 - u3.mat_pbr.y, 0.0, 1.0);
     let spec_w = (0.25 + 0.75 * metal) * sm;
-    lit += (in.base_rgb * hemi * 0.5 + env_s * spec_w) * env.sky_horizon.w;
+    let v_base_ibl = select(in.base_rgb, srgb_to_linear3(in.base_rgb), hdr_on);
+    lit += (v_base_ibl * hemi * 0.5 + env_s * spec_w) * env.sky_horizon.w;
   }
   let out_col = textureSample(tex, samp, in.uv) * vec4f(clamp(lit, vec3f(0.0), vec3f(hdr_max)), in.alpha);
   if (out_col.a <= 0.0) { discard; }
@@ -2874,11 +2922,59 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
         col = vec4f(mix(c0.rgb, hc, hw), c0.a);
       }
     }
+    case 15: {
+      let tx = 1.0 / fw;
+      let ty = 1.0 / fh;
+      let cM = sample_clamped(in.uv);
+      let cN = sample_clamped(in.uv + vec2f(0.0, -ty)).rgb;
+      let cS = sample_clamped(in.uv + vec2f(0.0, ty)).rgb;
+      let cW = sample_clamped(in.uv + vec2f(-tx, 0.0)).rgb;
+      let cE = sample_clamped(in.uv + vec2f(tx, 0.0)).rgb;
+      let lM = luma_rgb(cM.rgb);
+      let lN = luma_rgb(cN);
+      let lS = luma_rgb(cS);
+      let lW = luma_rgb(cW);
+      let lE = luma_rgb(cE);
+      let lMin = min(lM, min(min(lN, lS), min(lW, lE)));
+      let lMax = max(lM, max(max(lN, lS), max(lW, lE)));
+      let rng = lMax - lMin;
+      let thr = max(pfx.p.z, lMax * pfx.p.x);
+      if (rng < thr || pfx.p.w <= 0.0) {
+        col = vec4f(clamp(cM.rgb * tr, vec3f(0.0), vec3f(1.0)), cM.a);
+      } else {
+        let lNW = luma_rgb(sample_clamped(in.uv + vec2f(-tx, -ty)).rgb);
+        let lNE = luma_rgb(sample_clamped(in.uv + vec2f(tx, -ty)).rgb);
+        let lSW = luma_rgb(sample_clamped(in.uv + vec2f(-tx, ty)).rgb);
+        let lSE = luma_rgb(sample_clamped(in.uv + vec2f(tx, ty)).rgb);
+        let edgeH = abs(lNW - 2.0 * lW + lSW) + 2.0 * abs(lN - 2.0 * lM + lS) + abs(lNE - 2.0 * lE + lSE);
+        let edgeV = abs(lNW - 2.0 * lN + lNE) + 2.0 * abs(lW - 2.0 * lM + lE) + abs(lSW - 2.0 * lS + lSE);
+        let isH = edgeH >= edgeV;
+        let l1 = select(lW, lN, isH);
+        let l2 = select(lE, lS, isH);
+        let g1 = abs(l1 - lM);
+        let g2 = abs(l2 - lM);
+        let stepSign = select(-1.0, 1.0, g2 > g1);
+        let perp = select(vec2f(tx * stepSign, 0.0), vec2f(0.0, ty * stepSign), isH);
+        let tang = select(vec2f(0.0, ty), vec2f(tx, 0.0), isH);
+        let lAvg = (2.0 * (lN + lS + lW + lE) + (lNW + lNE + lSW + lSE)) / 12.0;
+        let subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
+        let subSm = subBase * subBase * (3.0 - 2.0 * subBase);
+        let subBlend = subSm * subSm * clamp(pfx.p.y, 0.0, 1.0);
+        let cEdge = sample_clamped(in.uv + perp * 0.5).rgb;
+        let cA = sample_clamped(in.uv + perp * 0.5 - tang).rgb;
+        let cB = sample_clamped(in.uv + perp * 0.5 + tang).rgb;
+        let eMix = cEdge * 0.5 + (cA + cB) * 0.25;
+        let gMax = max(g1, g2);
+        let edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
+        let w = clamp(max(edgeW, subBlend) * pfx.p.w, 0.0, 1.0);
+        col = vec4f(clamp(mix(cM.rgb, eMix, w) * tr, vec3f(0.0), vec3f(1.0)), cM.a);
+      }
+    }
     default: {
       col = sample_clamped(in.uv);
     }
   }
-  let out_max = select(1.0, 65504.0, kind >= 8);
+  let out_max = select(1.0, 65504.0, kind >= 8 && kind != 15);
   return vec4f(clamp(col.rgb, vec3f(0.0), vec3f(out_max)), clamp(col.a, 0.0, 1.0));
 }
 `;
@@ -2993,6 +3089,10 @@ vec3 evalLight(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float diffFactor, ve
   }
   return (baseRgb * diffFactor * ndl + specTint * spec) * ci.xyz * (ci.w * atten);
 }
+vec3 srgbToLin3Vs(vec3 c) {
+  vec3 cl = clamp(c, 0.0, 1.0);
+  return mix(cl / 12.92, pow((cl + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), cl));
+}
 void shadeVert(vec3 wpos, vec3 n, vec2 uv, vec4 vcol) {
   mat4 mvp = mat4(u_data[0], u_data[1], u_data[2], u_data[3]);
   vec4 clip = mvp * vec4(wpos, 1.0);
@@ -3013,23 +3113,26 @@ void shadeVert(vec3 wpos, vec3 n, vec2 uv, vec4 vcol) {
   float sm = clamp(1.0 - u_data[7].y, 0.0, 1.0);
   float shininess = 4.0 + 124.0 * sm * sm;
   float diffFactor = 1.0 - 0.5 * metal;
-  vec3 specTint = vec3(1.0) + (baseRgb - vec3(1.0)) * metal;
   int vsPbrFlags = int(u_data[4].w + 0.5);
   if (vsPbrFlags != 0 || extIsActive()) {
     v_other = vec3(0.0);
     v_dir0 = vec3(0.0);
   } else {
-    vec3 other = baseRgb * (u_data[5].rgb * u_data[5].w);
-    vec3 dir0 = evalLight(wpos, nn, vdir, baseRgb, diffFactor, specTint, shininess, u_data[7].z, u_data[9], u_data[10], u_data[11], u_data[12]);
+    bool vHdr = (u_data[24].w > 0.5);
+    vec3 vBase = vHdr ? srgbToLin3Vs(baseRgb) : baseRgb;
+    vec3 vEm = vHdr ? srgbToLin3Vs(u_data[8].rgb) : u_data[8].rgb;
+    vec3 specTint = vec3(1.0) + (vBase - vec3(1.0)) * metal;
+    vec3 other = vBase * (u_data[5].rgb * u_data[5].w);
+    vec3 dir0 = evalLight(wpos, nn, vdir, vBase, diffFactor, specTint, shininess, u_data[7].z, u_data[9], u_data[10], u_data[11], u_data[12]);
     for (int i = 1; i < 4; i++) {
       int b = 9 + i * 4;
-      other += evalLight(wpos, nn, vdir, baseRgb, diffFactor, specTint, shininess, u_data[7].z, u_data[b], u_data[b+1], u_data[b+2], u_data[b+3]);
+      other += evalLight(wpos, nn, vdir, vBase, diffFactor, specTint, shininess, u_data[7].z, u_data[b], u_data[b+1], u_data[b+2], u_data[b+3]);
     }
-    other += u_data[8].rgb * u_data[7].w;
+    other += vEm * u_data[7].w;
     if (u_env[4].x < 0.5) {
       vec3 sum = other + dir0;
-      float hdrMaxV = (u_data[24].w > 0.5) ? 65504.0 : 1.0;
-      v_other = ((u_env[5].w > 0.5 && u_env[6].w > 0.0) || u_data[24].w > 0.5) ? sum : clamp(sum, 0.0, hdrMaxV);
+      float hdrMaxV = vHdr ? 65504.0 : 1.0;
+      v_other = ((u_env[5].w > 0.5 && u_env[6].w > 0.0) || vHdr) ? sum : clamp(sum, 0.0, hdrMaxV);
       v_dir0 = vec3(0.0);
     } else {
       v_other = other;
@@ -3309,9 +3412,11 @@ void main() {
   int pbrFlags = int(u_data[4].w + 0.5);
   bool extOn = extIsActiveFs();
   bool ggxOn = u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0;
+  bool hdrOn = (u_data[24].w > 0.5);
+  bool linCol = ggxOn || hdrOn;
   if (pbrFlags != 0 || extOn) {
     vec4 alb = texture(u_tex, v_uv);
-    vec3 baseRgb = (ggxOn ? srgbToLin3(v_base_rgb) : v_base_rgb) * alb.xyz;
+    vec3 baseRgb = (linCol ? srgbToLin3(v_base_rgb) : v_base_rgb) * alb.xyz;
     float nl = length(v_wnrm);
     vec3 nn = (nl > 1e-8) ? (v_wnrm / nl) : vec3(0.0, 1.0, 0.0);
     if ((pbrFlags & 1) != 0) {
@@ -3410,7 +3515,7 @@ void main() {
         litPbr += (baseRgb * hemi * 0.5 * ao + envS * sw) * u_env[6].w;
       }
     }
-    vec3 em = (ggxOn ? srgbToLin3(u_data[8].xyz) : u_data[8].xyz) * u_data[7].w;
+    vec3 em = (linCol ? srgbToLin3(u_data[8].xyz) : u_data[8].xyz) * u_data[7].w;
     if ((pbrFlags & 4) != 0) {
       em *= texture(u_em_tex, v_uv).xyz;
     }
@@ -3436,7 +3541,8 @@ void main() {
     float metal = clamp(u_data[7].x, 0.0, 1.0);
     float sm = clamp(1.0 - u_data[7].y, 0.0, 1.0);
     float specW = (0.25 + 0.75 * metal) * sm;
-    lit += (v_base_rgb * hemi * 0.5 + envS * specW) * u_env[6].w;
+    vec3 vBaseIbl = hdrOn ? srgbToLin3(v_base_rgb) : v_base_rgb;
+    lit += (vBaseIbl * hemi * 0.5 + envS * specW) * u_env[6].w;
   }
   vec4 col = texture(u_tex, v_uv) * vec4(clamp(lit, 0.0, hdrMax), v_alpha);
   if (col.a <= 0.0) discard;
@@ -3827,10 +3933,52 @@ void main() {
       vec3 hc = sampleClamped(hitUv).rgb * tr;
       col = vec4(mix(c0.rgb, hc, hw), c0.a);
     }
+  } else if (kind == 15) {
+    float tx = 1.0 / fw, ty = 1.0 / fh;
+    vec4 cM = sampleClamped(v_uv);
+    vec3 cN = sampleClamped(v_uv + vec2(0.0, -ty)).rgb;
+    vec3 cS = sampleClamped(v_uv + vec2(0.0, ty)).rgb;
+    vec3 cW = sampleClamped(v_uv + vec2(-tx, 0.0)).rgb;
+    vec3 cE = sampleClamped(v_uv + vec2(tx, 0.0)).rgb;
+    float lM = lumaRgb(cM.rgb), lN = lumaRgb(cN), lS = lumaRgb(cS), lW = lumaRgb(cW), lE = lumaRgb(cE);
+    float lMin = min(lM, min(min(lN, lS), min(lW, lE)));
+    float lMax = max(lM, max(max(lN, lS), max(lW, lE)));
+    float rng = lMax - lMin;
+    float thr = max(u_p.z, lMax * u_p.x);
+    if (rng < thr || u_p.w <= 0.0) {
+      col = vec4(clamp(cM.rgb * tr, 0.0, 1.0), cM.a);
+    } else {
+      float lNW = lumaRgb(sampleClamped(v_uv + vec2(-tx, -ty)).rgb);
+      float lNE = lumaRgb(sampleClamped(v_uv + vec2(tx, -ty)).rgb);
+      float lSW = lumaRgb(sampleClamped(v_uv + vec2(-tx, ty)).rgb);
+      float lSE = lumaRgb(sampleClamped(v_uv + vec2(tx, ty)).rgb);
+      float edgeH = abs(lNW - 2.0 * lW + lSW) + 2.0 * abs(lN - 2.0 * lM + lS) + abs(lNE - 2.0 * lE + lSE);
+      float edgeV = abs(lNW - 2.0 * lN + lNE) + 2.0 * abs(lW - 2.0 * lM + lE) + abs(lSW - 2.0 * lS + lSE);
+      bool isH = edgeH >= edgeV;
+      float l1 = isH ? lN : lW;
+      float l2 = isH ? lS : lE;
+      float g1 = abs(l1 - lM);
+      float g2 = abs(l2 - lM);
+      float stepSign = (g2 > g1) ? 1.0 : -1.0;
+      vec2 perp = isH ? vec2(0.0, ty * stepSign) : vec2(tx * stepSign, 0.0);
+      vec2 tang = isH ? vec2(tx, 0.0) : vec2(0.0, ty);
+      float lAvg = (2.0 * (lN + lS + lW + lE) + (lNW + lNE + lSW + lSE)) / 12.0;
+      float subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
+      float subSm = subBase * subBase * (3.0 - 2.0 * subBase);
+      float subBlend = subSm * subSm * clamp(u_p.y, 0.0, 1.0);
+      vec3 cEdge = sampleClamped(v_uv + perp * 0.5).rgb;
+      vec3 cA = sampleClamped(v_uv + perp * 0.5 - tang).rgb;
+      vec3 cB = sampleClamped(v_uv + perp * 0.5 + tang).rgb;
+      vec3 eMix = cEdge * 0.5 + (cA + cB) * 0.25;
+      float gMax = max(g1, g2);
+      float edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
+      float w = clamp(max(edgeW, subBlend) * u_p.w, 0.0, 1.0);
+      col = vec4(clamp(mix(cM.rgb, eMix, w) * tr, 0.0, 1.0), cM.a);
+    }
   } else {
     col = sampleClamped(v_uv);
   }
-  float outMax = (kind >= 8) ? 65504.0 : 1.0;
+  float outMax = (kind >= 8 && kind != 15) ? 65504.0 : 1.0;
   o_col = vec4(clamp(col.rgb, 0.0, outMax), clamp(col.a, 0.0, 1.0));
 }`;
 
@@ -4238,6 +4386,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     entries: [
       { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
     ],
   });
   const c3dPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bglC3dU, bglC3dTex, bglC3dSh] });
@@ -4312,7 +4462,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       p = device.createRenderPipeline({
         layout: dynPipe3Layout,
         vertex: { module: mod3, entryPoint: hasInst ? "vs_3d_inst" : "vs_3d", buffers: hasInst ? [v3Layout, instLayout] : [v3Layout] },
-        fragment: { module: mod3, entryPoint: "fs_3d", targets: [{ format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
+        fragment: { module: mod3, entryPoint: "fs_3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
@@ -4369,6 +4519,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   let ub2 = device.createBuffer({ size: (1 + M15_MAX_RTD) * M15_VP_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const ubEnv = device.createBuffer({ size: M15_ENV_BUF_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const ubEnvNoTex = device.createBuffer({ size: M15_ENV_BUF_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const ubEnvC3d = device.createBuffer({ size: M15_ENV_BUF_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const ubEnvC1 = device.createBuffer({ size: M15_ENV_BUF_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   let ubExt3d = device.createBuffer({ size: (1 + M15_MAX_RTD) * M15_EXT3D_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   let ubC3dScene = device.createBuffer({ size: 8 * M15_C3D_SCENE_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -4420,8 +4571,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const c3dShBgCache = new Map();
   let curShadowViewId = 0;
   let shadowViewSeq = 1;
-  const getC3dShBg = (shView, shId, sdView, sdId) => {
-    const key = `${shId}:${sdId}`;
+  const getC3dShBg = (shView, shId, sdView, sdId, envView, envId) => {
+    const key = `${shId}:${sdId}:${envId}`;
     let bg = c3dShBgCache.get(key);
     if (!bg) {
       bg = device.createBindGroup({
@@ -4429,6 +4580,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         entries: [
           { binding: 0, resource: shView },
           { binding: 1, resource: sdView },
+          { binding: 2, resource: envView },
+          { binding: 3, resource: sampEnv },
         ],
       });
       c3dShBgCache.set(key, bg);
@@ -4442,7 +4595,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     entries: [
       { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
       { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
-      { binding: 2, resource: { buffer: ubEnv, size: M15_ENV_BYTES } },
+      { binding: 2, resource: { buffer: ubEnvC3d, size: M15_ENV_BYTES } },
+      { binding: 3, resource: { buffer: ubExt3d, size: M15_EXT3D_BYTES } },
+    ],
+  });
+  let c3dUBgNoEnv = device.createBindGroup({
+    layout: bglC3dU,
+    entries: [
+      { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
+      { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
+      { binding: 2, resource: { buffer: ubEnvNoTex, size: M15_ENV_BYTES } },
       { binding: 3, resource: { buffer: ubExt3d, size: M15_EXT3D_BYTES } },
     ],
   });
@@ -4454,7 +4616,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const sampLin = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
   const sampNearRep = device.createSampler({ magFilter: "nearest", minFilter: "nearest", mipmapFilter: "nearest", addressModeU: "repeat", addressModeV: "repeat" });
   const sampLinRep = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
-  const sampEnv = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "nearest", addressModeU: "repeat", addressModeV: "clamp-to-edge" });
+  const sampEnv = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "nearest", lodMinClamp: 0, lodMaxClamp: 0, addressModeU: "repeat", addressModeV: "clamp-to-edge" });
   const samplersByFlag = [sampNear, sampLin, sampNearRep, sampLinRep];
   const gpuAnisoLevels = [1, 2, 4, 8, 16];
   const gpuAnisoSamplers = new Map();
@@ -4662,7 +4824,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       p = device.createRenderPipeline({
         layout: c3dPipeLayout,
         vertex: { module: entry.mod, entryPoint: hasInst ? "vs_c3d_inst" : "vs_c3d", buffers: bufs },
-        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [{ format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
+        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
@@ -5089,9 +5251,13 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       device.queue.writeBuffer(ubEnvNoTex, 0, envStaging);
       {
         const ef32 = new Float32Array(envStaging.buffer, envStaging.byteOffset, 36);
-        if (ef32[23] > 0.5) ef32[23] = 2.0;
+        const origZenW = ef32[23];
+        if (origZenW > 0.5) ef32[23] = 2.0;
+        device.queue.writeBuffer(ubEnv, 0, envStaging);
+        ef32[23] = origZenW > 0.5 ? 2.0 : -1.0;
+        device.queue.writeBuffer(ubEnvC3d, 0, envStaging);
+        ef32[23] = origZenW;
       }
-      device.queue.writeBuffer(ubEnv, 0, envStaging);
       if (!ex.hasExt3d && !hasExt3dPending) {
         ext3dStaging.fill(0);
         const ef = new Float32Array(ext3dStaging.buffer, 0, 44);
@@ -5121,7 +5287,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           entries: [
             { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
             { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
-            { binding: 2, resource: { buffer: ubEnv, size: M15_ENV_BYTES } },
+            { binding: 2, resource: { buffer: ubEnvC3d, size: M15_ENV_BYTES } },
+            { binding: 3, resource: { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES } },
+          ],
+        });
+        c3dUBgNoEnv = device.createBindGroup({
+          layout: bglC3dU,
+          entries: [
+            { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
+            { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
+            { binding: 2, resource: { buffer: ubEnvNoTex, size: M15_ENV_BYTES } },
             { binding: 3, resource: { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES } },
           ],
         });
@@ -5163,7 +5338,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             entries: [
               { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
               { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
-              { binding: 2, resource: { buffer: ubEnv, size: M15_ENV_BYTES } },
+              { binding: 2, resource: { buffer: ubEnvC3d, size: M15_ENV_BYTES } },
+              { binding: 3, resource: { buffer: ubExt3d, size: M15_EXT3D_BYTES } },
+            ],
+          });
+          c3dUBgNoEnv = device.createBindGroup({
+            layout: bglC3dU,
+            entries: [
+              { binding: 0, resource: { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES } },
+              { binding: 1, resource: { buffer: ubC3dParams, offset: 0, size: M15_C3D_PARAMS_BYTES } },
+              { binding: 2, resource: { buffer: ubEnvNoTex, size: M15_ENV_BYTES } },
               { binding: 3, resource: { buffer: ubExt3d, size: M15_EXT3D_BYTES } },
             ],
           });
@@ -5286,8 +5470,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                   });
                   c3dTexBgCache.set(tkey, shTexBg);
                 }
-                const dummyShBg = getC3dShBg(dummyShadowView, 0, dummyShadowView, 0);
-                sp.setBindGroup(0, c3dUBg, [(shC3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (shC3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, 0]);
+                const dummyShBg = getC3dShBg(dummyShadowView, 0, dummyShadowView, 0, whiteEnt.view, 0);
+                sp.setBindGroup(0, c3dUBgNoEnv, [(shC3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (shC3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, 0]);
                 sp.setBindGroup(1, shTexBg);
                 sp.setBindGroup(2, dummyShBg);
                 const shTangBuf = shPipes.usesTangent
@@ -5340,6 +5524,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           else { pass.setVertexBuffer(0, vb3); pass.setIndexBuffer(ib3, "uint32"); }
           const rawSlot = item.texSlot & 65535;
           const texSflags = (item.texSlot >>> 16) & 3;
+          const rsOpaque = (item.texSlot & 0x02000000) !== 0;
           const rsDt = (item.texSlot >>> 27) & 3;
           const rsDnw = (item.texSlot >>> 29) & 1;
           const rsCm = (item.texSlot >>> 30) & 3;
@@ -5347,7 +5532,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           const ent = texMap.get(safeSlot) || whiteEnt;
           const texAniso = safeSlot !== 0 ? (texAnisoMap.get(safeSlot) || 0) : 0;
           const pbrMask = item.flags & 0x3FFFFFFF;
-          const blendIdx = (item.flags >>> 30) & 3;
+          const blendIdx = rsOpaque ? 4 : ((item.flags >>> 30) & 3);
           const c3dTag = (item.targetRt >>> 8) & 0xFF;
           const c3dIdx1 = c3dTag > 0 ? ((item.flags & 0xFFFF) || c3dTag) : 0;
           if (c3dIdx1 > 0 && c3dIdx1 <= c3dCount) {
@@ -5389,10 +5574,12 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                 const dEnt = depthMap.get(sdSafe);
                 if (dEnt) { sdView = dEnt.view; sdId = dEnt.viewId; }
               }
+              const envEntC3 = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
+              const cEnvBindEnt = (envEntC3 && !(selfTex !== 0 && ex.envMapSlot === selfTex)) ? envEntC3 : whiteEnt;
               const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
               const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
-              const shBg = getC3dShBg(curShV, curShId, sdView, sdId);
-              const useDynC3 = rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
+              const shBg = getC3dShBg(curShV, curShId, sdView, sdId, cEnvBindEnt.view, cEnvBindEnt.viewId);
+              const useDynC3 = rsOpaque || rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
               const cTangBuf = cPipes.usesTangent
                 ? (gm ? ((gm.tbuf && gm.tVertCount >= gm.vertCount) ? gm.tbuf : ensureFallbackTang(gm.vertCount)) : ((tb3VertCount >= d.v3Count && tb3VertCount > 0) ? tb3 : ensureFallbackTang(d.v3Count)))
                 : null;
@@ -5404,7 +5591,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                 pass.setPipeline(useDynC3 ? (getC3dDynPipe(cU[0], cU[1], pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) || cPipes.p[blendIdx]) : cPipes.p[blendIdx]);
                 if (cTangBuf) pass.setVertexBuffer(1, cTangBuf);
               }
-              pass.setBindGroup(0, c3dUBg, [(c3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (c3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, rtSlot * M15_EXT3D_STRIDE]);
+              pass.setBindGroup(0, cEnvBindEnt !== whiteEnt ? c3dUBg : c3dUBgNoEnv, [(c3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (c3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, rtSlot * M15_EXT3D_STRIDE]);
               pass.setBindGroup(1, cTexBg);
               pass.setBindGroup(2, shBg);
               if (item.instanceCount > 0) pass.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
@@ -5453,7 +5640,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             }
             bg3 = cached;
           }
-          const useDyn3 = rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
+          const useDyn3 = rsOpaque || rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
           if (item.instanceCount > 0) {
             pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) : pipes.p3Inst[blendIdx]);
             pass.setVertexBuffer(1, instBuf);
@@ -5786,7 +5973,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       vb2.destroy(); ib2.destroy(); ub2.destroy();
       vbC2d.destroy(); ubC2dFrame.destroy(); ubC2dParams.destroy();
       c3dShaderCache.clear(); c3dTexBgCache.clear(); c3dShBgCache.clear();
-      ubEnv.destroy(); ubEnvNoTex.destroy(); ubEnvC1.destroy(); ubExt3d.destroy();
+      ubEnv.destroy(); ubEnvNoTex.destroy(); ubEnvC1.destroy(); ubEnvC3d.destroy(); ubExt3d.destroy();
       ubC3dScene.destroy(); ubC3dParams.destroy();
       ubSky.destroy(); vbPfx.destroy(); ubPfx.destroy();
       depthTex.destroy(); dummyShadow.destroy(); if (shadowTex) shadowTex.destroy();
@@ -5904,6 +6091,11 @@ function createM15WebGl2Backend(canvas, width, height) {
     }
   };
   const setGlBlend = (idx) => {
+    if (idx === 4) {
+      gl.disable(gl.BLEND);
+      return;
+    }
+    gl.enable(gl.BLEND);
     if (idx === 1) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
     else if (idx === 2) gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     else if (idx === 3) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -6188,6 +6380,7 @@ function createM15WebGl2Backend(canvas, width, height) {
     aux6: gl.getUniformLocation(prog, "u_aux6"),
     aux7: gl.getUniformLocation(prog, "u_aux7"),
     sdepth: gl.getUniformLocation(prog, "u_sdepth"),
+    envTex: gl.getUniformLocation(prog, "u_env_tex"),
   });
 
   const syncShaders3D = (descs, srcBytes, drawsBytes) => {
@@ -6418,6 +6611,8 @@ function createM15WebGl2Backend(canvas, width, height) {
       }
       const envArrWithTex = envRaw.slice();
       if (envArrWithTex[23] > 0.5) envArrWithTex[23] = 2.0;
+      const envArrC3d = envRaw.slice();
+      envArrC3d[23] = envRaw[23] > 0.5 ? 2.0 : -1.0;
       envArrC1.set(envRaw, 0);
       if (ex.csmEnabled) envArrC1.set(ext3dF32.subarray(20, 36), 0);
 
@@ -6643,7 +6838,8 @@ function createM15WebGl2Backend(canvas, width, height) {
           const t = texMap.get(safeSlot) || whiteTex;
           const texAniso = safeSlot !== 0 ? (texAnisoMap.get(safeSlot) || 0) : 0;
           const pbrMask = item.flags & 0x3FFFFFFF;
-          setGlBlend((item.flags >>> 30) & 3);
+          const rsOpaque = (item.texSlot & 0x02000000) !== 0;
+          setGlBlend(rsOpaque ? 4 : ((item.flags >>> 30) & 3));
           const rawNs = pbrMask & 1023;
           const rawMs = (pbrMask >>> 10) & 1023;
           const rawEs = (pbrMask >>> 20) & 1023;
@@ -6686,6 +6882,11 @@ function createM15WebGl2Backend(canvas, width, height) {
               gl.activeTexture(gl.TEXTURE10);
               gl.bindTexture(gl.TEXTURE_2D, sdSafe !== 0 ? (depthMapGl.get(sdSafe) || dummyDepthTex) : dummyDepthTex);
               gl.bindSampler(10, null);
+              const cEnvGlNow = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
+              const cEnvGl = (selfTex !== 0 && ex.envMapSlot === selfTex) ? null : cEnvGlNow;
+              gl.activeTexture(gl.TEXTURE11);
+              gl.bindTexture(gl.TEXTURE_2D, cEnvGl || whiteTex);
+              gl.bindSampler(11, glEnvSampler);
               gl.activeTexture(gl.TEXTURE0);
               const sf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES, 120);
               const pf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES + M15_C3D_SCENE_BYTES, 256);
@@ -6704,7 +6905,7 @@ function createM15WebGl2Backend(canvas, width, height) {
               gl.uniform4fv(loc.epar, sf.subarray(68, 72));
               if (loc.rig) gl.uniform4fv(loc.rig, sf.subarray(72, 120));
               if (loc.params) gl.uniform4fv(loc.params, pf);
-              if (loc.env) gl.uniform4fv(loc.env, envRaw);
+              if (loc.env) gl.uniform4fv(loc.env, cEnvGl ? envArrC3d : envRaw);
               ext3dF32[42] = vpW;
               ext3dF32[43] = vpH;
               if (loc.ext) gl.uniform4fv(loc.ext, ext3dF32);
@@ -6719,6 +6920,7 @@ function createM15WebGl2Backend(canvas, width, height) {
               if (loc.aux6) gl.uniform1i(loc.aux6, 8);
               if (loc.aux7) gl.uniform1i(loc.aux7, 9);
               if (loc.sdepth) gl.uniform1i(loc.sdepth, 10);
+              if (loc.envTex) gl.uniform1i(loc.envTex, 11);
               if (isInst) {
                 gl.bindVertexArray(gm ? gm.vao3Inst : vao3Inst);
                 bindInstBase(item.firstInstance);
@@ -6818,6 +7020,7 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.depthFunc(gl.LESS);
         gl.bindSampler(0, null);
         for (let ui = 2; ui <= 9; ui++) gl.bindSampler(ui, null);
+        gl.bindSampler(11, null);
       };
 
       const emit2dAndPfxGl = (rtSlot, vpW, vpH, flipY, overlayMode, depthMapGl) => {

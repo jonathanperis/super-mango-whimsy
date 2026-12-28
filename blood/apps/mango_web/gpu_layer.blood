@@ -439,6 +439,15 @@ priv fn mw_pack_web_pbr_slots(r: view fletch_web.WebGpuRecorder, maps: fletch_3d
     ns | (ms << 10u32) | (es << 20u32) | ((mw_blend_code(blend) & 3u32) << 30u32)
 }
 
+priv fn mw_effective_3d_blend(r: view fletch_web.WebGpuRecorder) -> fletch_core.BlendMode {
+    if !r.render_state_3d_active { return r.blend_mode }
+    match r.render_state_3d.blend_mode {
+        .Inherit => r.blend_mode,
+        .Additive => .Additive,
+        .Alpha | .Opaque => .Alpha,
+    }
+}
+
 priv fn mw_pack_d3_tex_slot(r: view fletch_web.WebGpuRecorder, slot: u32, tex: fletch_core.TextureId, maps: fletch_3d.PbrMaterialMaps) -> u32 {
     if slot > 65535u32 { return 0u32 }
     let a_sf = (r.textures.get_sampler_flags(tex) >> 1u32) & 3u32
@@ -447,10 +456,11 @@ priv fn mw_pack_d3_tex_slot(r: view fletch_web.WebGpuRecorder, slot: u32, tex: f
     let e_sf = (r.textures.get_sampler_flags(maps.emissive_map) >> 1u32) & 3u32
     let active_rt = r.active_rt_id()
     let p_bit: u32 = if active_rt > 0u32 && active_rt < 32u32 && (r.post_depth_copy_mask & (1u32 << active_rt)) != 0u32 { 0x01000000u32 } else { 0u32 }
+    let opq = if r.render_state_3d_active && r.render_state_3d.blend_mode == .Opaque { 1u32 << 25u32 } else { 0u32 }
     let dt = (r.render_state_3d.depth_test.code() & 3u32) << 27u32
     let dnw = if r.render_state_3d.depth_write { 0u32 } else { 1u32 << 29u32 }
     let cm = (r.render_state_3d.cull_mode.code() & 3u32) << 30u32
-    slot | (a_sf << 16u32) | (n_sf << 18u32) | (m_sf << 20u32) | (e_sf << 22u32) | p_bit | dt | dnw | cm
+    slot | (a_sf << 16u32) | (n_sf << 18u32) | (m_sf << 20u32) | (e_sf << 22u32) | p_bit | opq | dt | dnw | cm
 }
 
 priv fn mw_mark_3d_drawn(mut r: fletch_web.WebGpuRecorder, target_rt: u32) {
@@ -667,7 +677,8 @@ priv fn mw_draw_mesh_instanced_gpu_c3d(
     let live_maps = mw_live_pbr_maps(r)
     let u_idx = mw_push_active_u3d(mut r, cam, live_maps, aspect)
     let packed_rt = mw_pack_c3d_target_rt(target_rt & 0xFFu32, c3d_idx1)
-    let pbr_flags = mw_pack_c3d_color_flags(c3d_idx1, mw_pack_web_pbr_slots(r, live_maps, r.blend_mode), r.blend_mode)
+    let b3 = mw_effective_3d_blend(r)
+    let pbr_flags = mw_pack_c3d_color_flags(c3d_idx1, mw_pack_web_pbr_slots(r, live_maps, b3), b3)
     let packed_slot = mw_pack_d3_tex_slot(r, tex_slot, texture, live_maps)
     r.d3_ex.push(fletch_web.WebDraw3DExItem {
         first_index: i_base,
@@ -683,6 +694,7 @@ priv fn mw_draw_mesh_instanced_gpu_c3d(
 
 priv fn mw_draw_sky_dome_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s3d: fletch_web.WebShader3DState, sky: fletch_3d.Skybox3D, cam: fletch_3d.Camera3D) {
     let saved_rs = r.render_state_3d
+    let saved_rs_active = r.render_state_3d_active
     let saved_sh = s3d.active_shader_3d
     let saved_t = s3d.active_shader_3d_time
     let saved_bm = r.blend_mode
@@ -692,13 +704,15 @@ priv fn mw_draw_sky_dome_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s3d: fle
     let xf = math.Mat4.from_scale_rotation_translation(math.Vec3.new(s, s, s), math.Quat.IDENTITY, cam.position)
     let insts: [fletch_3d.Instance3D; 1] = [fletch_3d.Instance3D.from_transform(xf, fletch_core.WHITE)]
     r.blend_mode = .Alpha
-    r.render_state_3d = fletch_core.RenderState3D { depth_test: .LessEqual, depth_write: false, cull_mode: .None }
+    r.render_state_3d = fletch_core.RenderState3D { depth_test: .LessEqual, depth_write: false, cull_mode: .None, blend_mode: .Inherit }
+    r.render_state_3d_active = true
     s3d.active_shader_3d = sky.sky_shader
     s3d.active_shader_3d_time = sky.time_sec
     let c3d_idx1 = mw_prepare_c3d_draw(mut r, mut s3d)
     mw_draw_mesh_instanced_gpu_c3d(mut r, dome, insts, fletch_core.TextureId.NONE, c3d_idx1)
     r.blend_mode = saved_bm
     r.render_state_3d = saved_rs
+    r.render_state_3d_active = saved_rs_active
     s3d.active_shader_3d = saved_sh
     s3d.active_shader_3d_time = saved_t
 }
@@ -830,7 +844,8 @@ priv fn mw_draw_mesh_slot_legacy_gpu_c3d(
     let live_maps = mw_live_pbr_maps(r)
     let u_idx = mw_push_active_u3d(mut r, cam, live_maps, aspect)
     let packed_rt = mw_pack_c3d_target_rt(target_rt & 0xFFu32, c3d_idx1)
-    let pbr_flags = mw_pack_c3d_color_flags(c3d_idx1, mw_pack_web_pbr_slots(r, live_maps, r.blend_mode), r.blend_mode)
+    let b3 = mw_effective_3d_blend(r)
+    let pbr_flags = mw_pack_c3d_color_flags(c3d_idx1, mw_pack_web_pbr_slots(r, live_maps, b3), b3)
     let packed_slot = mw_pack_d3_tex_slot(r, tex_slot, texture, live_maps)
     r.d3_ex.push(fletch_web.WebDraw3DExItem {
         first_index: i_base,
@@ -937,6 +952,7 @@ pub layer MangoWebGpuCanvas(
             r.batch3d.material = fletch_3d.Material3D.default()
             r.batch3d.material_ext = fletch_3d.Material3DExt.default()
             r.render_state_3d = fletch_core.RenderState3D.default()
+            r.render_state_3d_active = false
             r.batch3d.end_camera()
             let _ = std.hot.try_box_put(rec_h, move r)
         }
@@ -1262,6 +1278,7 @@ pub layer MangoWebGpuCanvas(
                 let _ = std.hot.try_box_put(s3d_h, move s3d)
             }
             r.render_state_3d = rs
+            r.render_state_3d_active = true
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
@@ -1272,6 +1289,7 @@ pub layer MangoWebGpuCanvas(
                 let _ = std.hot.try_box_put(s3d_h, move s3d)
             }
             r.render_state_3d = fletch_core.RenderState3D.default()
+            r.render_state_3d_active = false
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
