@@ -802,9 +802,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n_raw = normalize(normal);
   var n = n_raw;
   if (params.backdrop_mode > 2.5) {
-    let ridge_x = sin(wpos.x * 1.12 + wpos.y * 0.42) + 0.5 * cos(wpos.x * 2.35 - wpos.y * 0.78);
-    let ridge_y = sin(wpos.y * 1.45 - wpos.x * 0.38) * 0.45;
-    n = normalize(n_raw + vec3f(ridge_x * 0.22, ridge_y * 0.10, 0.0));
+    let r1 = sin(wpos.x * 0.92 + wpos.y * 0.36) + 0.55 * cos(wpos.x * 2.15 - wpos.y * 0.74);
+    let r2 = sin(wpos.x * 4.25 + wpos.y * 2.10) * 0.38;
+    let ridge_x = r1 + r2;
+    let ridge_y = (sin(wpos.y * 1.45 - wpos.x * 0.42) + 0.45 * cos(wpos.y * 3.10 + wpos.x * 1.25)) * 0.48;
+    n = normalize(n_raw + vec3f(ridge_x * 0.28, ridge_y * 0.14, 0.0));
   }
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
@@ -814,16 +816,26 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let raw_base = col_lin * mix(vec3f(1.0), alb, params.tex_mix);
   var styled_base = raw_base;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
-    let hlum = dot(raw_base, vec3f(0.299, 0.587, 0.114));
-    let soft_hill = mix(raw_base, vec3f(hlum), 0.16);
-    let contour = 0.5 + 0.5 * sin(wpos.x * 0.65 + wpos.y * 3.8);
-    let base_mist = 1.0 - smoothstep(-2.4, -0.4, wpos.y);
-    let wool_dapple = 0.5 + 0.5 * sin(wpos.x * 4.8 + sin(wpos.y * 5.2) * 1.4) * cos(wpos.y * 6.4 - wpos.x * 2.1);
-    styled_base = mix(soft_hill * mix(0.92, 1.05, contour) * mix(0.95, 1.05, wool_dapple), vec3f(0.32, 0.54, 0.58), base_mist * 0.24);
+    let olive_hill = raw_base * vec3f(0.84, 0.94, 0.72);
+    let hlum = dot(olive_hill, vec3f(0.299, 0.587, 0.114));
+    let soft_hill = mix(olive_hill, vec3f(hlum), 0.18);
+    let v_grad = smoothstep(-2.6, 0.9, wpos.y);
+    let valley_tint = mix(vec3f(0.32, 0.54, 0.46), vec3f(1.06, 1.04, 0.80), v_grad);
+    let contour = 0.5 + 0.5 * sin(wpos.x * 0.58 + wpos.y * 3.4);
+    let wool_dapple = 0.5 + 0.5 * sin(wpos.x * 4.4 + sin(wpos.y * 4.8) * 1.2) * cos(wpos.y * 5.8 - wpos.x * 1.9);
+    let base_mist = 1.0 - smoothstep(-2.5, -0.35, wpos.y);
+    styled_base = mix(soft_hill * valley_tint * mix(0.92, 1.05, contour) * mix(0.95, 1.05, wool_dapple), vec3f(0.34, 0.56, 0.56), base_mist * 0.28);
+  } else if (params.backdrop_mode > 2.5) {
+    let fbm = sin(wpos.x * 0.95 + sin(wpos.y * 1.25) * 0.8) * 0.55 + cos(wpos.x * 2.45 - wpos.y * 1.85) * 0.30 + sin(wpos.x * 5.1 + wpos.y * 3.7) * 0.15;
+    let rock_col = mix(vec3f(0.18, 0.28, 0.46), vec3f(0.40, 0.52, 0.68), clamp(0.5 + 0.5 * fbm, 0.0, 1.0));
+    let snow_col = mix(vec3f(0.76, 0.84, 0.94), vec3f(1.0, 0.98, 0.93), smoothstep(-0.15, 0.55, dot(n, l)));
+    let snow_line = (wpos.y + 0.35) * 0.42 + smoothstep(0.22, 0.78, n.y) * 0.55 + fbm * 0.30;
+    let snow_mask = smoothstep(0.60, 0.78, snow_line);
+    styled_base = mix(rock_col, snow_col, snow_mask);
   }
   let base = mix(styled_base, styled_base * vec3f(0.24, 0.36, 0.86), wm * 0.84);
   let ndl = dot(n, l);
-  let eff_wrap = select(select(params.wrap, 0.36, params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5), 0.22, params.backdrop_mode > 2.5);
+  let eff_wrap = select(select(params.wrap, 0.38, params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5), 0.24, params.backdrop_mode > 2.5);
   let wrap_ndl = clamp((ndl + eff_wrap) / (1.0 + eff_wrap), 0.0, 1.0);
   let sh = sample_shadow(wpos);
   var sun_mix = mix(params.shadow_tint.xyz, vec3f(1.0), wrap_ndl * (0.28 + 0.72 * sh));
@@ -831,16 +843,17 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   var hemi_scale = 0.84;
   var key_scale = 0.96;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
-    key_scale = 0.78;
+    key_scale = 0.76;
+    amb_scale = 0.72;
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let cloud_top = smoothstep(-0.35, 0.72, n.y);
-    let cloud_lit = smoothstep(0.06, 0.88, wrap_ndl) * (0.32 + 0.68 * cloud_top);
-    sun_mix = mix(vec3f(0.10, 0.16, 0.30), vec3f(1.48, 1.38, 1.18), cloud_lit);
-    amb_scale = 0.20;
-    hemi_scale = 0.28;
-    key_scale = 1.18;
+    let cloud_lit = smoothstep(0.06, 0.88, wrap_ndl) * (0.34 + 0.66 * cloud_top);
+    sun_mix = mix(vec3f(0.50, 0.56, 0.72), vec3f(1.26, 1.22, 1.10), cloud_lit);
+    amb_scale = 0.34;
+    hemi_scale = 0.38;
+    key_scale = 0.98;
   } else if (params.backdrop_mode > 2.5) {
-    key_scale = 1.28;
+    key_scale = 1.22;
   }
   let w_sun_mix = mix(sun_mix, mix(vec3f(0.16, 0.24, 0.58), vec3f(0.64, 0.80, 1.0), wrap_ndl), wm * 0.72);
   let hemi_lift = mix(0.75, 1.12, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * params.env_fill;
@@ -852,15 +865,15 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let w_rim_c = mix(rim_c, vec3f(0.24, 0.94, 0.98), wm * 0.75);
   var rim = w_rim_c * fres * (params.rim_strength + wm * 0.16);
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
-    let wool_fuzz = pow(om_nv, 1.75) * smoothstep(-0.35, 0.45, n.y) * 0.14;
-    rim = rim + (base * 1.12 + vec3f(0.02, 0.03, 0.01)) * wool_fuzz;
+    let wool_fuzz = pow(om_nv, 1.85) * smoothstep(-0.30, 0.50, n.y) * 0.14;
+    rim = (base * 1.08 + vec3f(0.02, 0.03, 0.01)) * wool_fuzz;
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let bs = max(-dot(v, l), 0.0);
     let cloud_top_r = smoothstep(-0.30, 0.68, n.y);
     let sun_rim = smoothstep(-0.20, 0.60, ndl);
-    rim = rim * 0.45 + mix(params.warm_rim_color.xyz, vec3f(1.0, 0.98, 0.92), 0.55) * fres * (0.18 + 0.26 * sun_rim + 0.14 * bs * bs) * (0.30 + 0.70 * cloud_top_r);
+    rim = rim * 0.35 + mix(params.warm_rim_color.xyz, vec3f(1.0, 0.98, 0.92), 0.55) * fres * (0.14 + 0.22 * sun_rim + 0.12 * bs * bs) * (0.30 + 0.70 * cloud_top_r);
   } else if (params.backdrop_mode > 2.5) {
-    let peak_rim = fres * smoothstep(0.12, 0.78, n.y) * 0.48;
+    let peak_rim = fres * smoothstep(0.12, 0.78, n.y) * 0.42;
     rim = rim + mix(params.warm_rim_color.xyz, vec3f(1.0, 0.98, 0.94), 0.55) * peak_rim;
   }
   let extra = eval_extra_lights_pbr(wpos, n, base, 0.02, 0.78);
@@ -1126,26 +1139,28 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let ripple = clamp(0.5 + 0.35 * w_a + 0.15 * w_b, 0.0, 1.0);
   let depth_grad = clamp((wpos.z + 14.8) / 11.6, 0.0, 1.0);
   let base_flat = mix(params.deep_color.xyz, params.shallow_color.xyz, clamp(0.32 + depth_grad * 0.36 + fresnel * 0.24 + ripple * 0.14, 0.0, 1.0));
-  let base_fall = mix(params.deep_color.xyz * 0.88, params.shallow_color.xyz * 1.12, clamp(0.48 + ripple * 0.34, 0.0, 1.0));
+  let base_fall = mix(params.deep_color.xyz * 0.78, params.shallow_color.xyz * 1.24, clamp(0.46 + ripple * 0.36, 0.0, 1.0));
   let base = mix(base_flat, base_fall, is_front);
-  let casc_tint = mix(base, base * 0.56 + casc.xyz * 0.66, 0.42 * is_front * (1.0 - params.fluid_emissive * 0.8));
+  let casc_tint = mix(base, base * 0.72 + casc.xyz * 0.32, 0.34 * is_front * (1.0 - params.fluid_emissive * 0.8));
   let sh = sample_shadow(wpos);
   let h = normalize(l + v);
   let spec = pow(max(dot(n, h), 0.0), 64.0) * (0.48 + fresnel * 0.52);
-  let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.20 * is_front;
-  let fall_ribbon_a = smoothstep(0.42, 0.82, 0.5 + 0.5 * sin(uv.x * 26.0 + sin(wpos.y * 2.8 + t * 2.2) * 0.65)) * is_front;
-  let fall_ribbon_b = smoothstep(0.56, 0.90, 0.5 + 0.5 * sin(uv.x * 48.0 - t * 0.9 + sin(wpos.y * 4.1 + t * 2.9) * 0.45)) * is_front;
-  let lip_foam = smoothstep(0.76, 0.99, uv.y) * 0.68 * is_front;
-  let side_foam = (smoothstep(0.0, 0.13, 0.13 - uv.x) + smoothstep(0.0, 0.13, uv.x - 0.87)) * 0.32 * is_front;
-  let top_foam = smoothstep(0.55, 0.92, ripple) * is_top * 0.24;
+  let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.16 * is_front;
+  let fall_ribbon_a = smoothstep(0.48, 0.86, 0.5 + 0.5 * sin(uv.x * 26.0 + sin(wpos.y * 2.8 + t * 2.2) * 0.65)) * is_front;
+  let fall_ribbon_b = smoothstep(0.60, 0.92, 0.5 + 0.5 * sin(uv.x * 48.0 - t * 0.9 + sin(wpos.y * 4.1 + t * 2.9) * 0.45)) * is_front;
+  let lip_foam = smoothstep(0.78, 0.99, uv.y) * 0.58 * is_front;
+  let side_foam = (smoothstep(0.0, 0.10, 0.10 - uv.x) + smoothstep(0.0, 0.10, uv.x - 0.90)) * 0.18 * is_front;
+  let near_river = 1.0 - smoothstep(-1.5, -5.5, wpos.z);
+  let top_foam = smoothstep(0.55, 0.92, ripple) * is_top * 0.22 * near_river;
   let rib1 = 1.0 - abs(sin(wpos.x * 6.8 - t * 1.6 + wpos.z * 4.2));
   let rib2 = 1.0 - abs(cos(wpos.x * 4.6 + t * 2.1 - wpos.z * 5.8));
-  let caustic = smoothstep(0.58, 0.94, rib1 * rib2) * is_top * 0.28;
-  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.42 + fall_ribbon_b * 0.28 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.88);
-  let w_streak = 0.5 + 0.5 * sin(uv.x * 18.0 + wpos.y * 3.8 + t * 2.4);
-  let w_tint = mix(vec3f(0.10, 0.12, 0.48), vec3f(0.24, 0.88, 1.0), clamp(fresnel * 0.75 + ripple * 0.40 + w_streak * 0.42, 0.0, 1.0));
-  let eff_casc = mix(casc_tint, mix(casc_tint, w_tint, 0.76), wm) + mix(vec3f(0.10, 0.68, 0.78), vec3f(0.46, 0.88, 1.0), wm * 0.78) * caustic;
-  let eff_foam = mix(params.foam_color.xyz, mix(vec3f(0.52, 0.92, 1.0), vec3f(0.90, 0.48, 1.0), w_streak), wm * 0.72);
+  let caustic = smoothstep(0.58, 0.94, rib1 * rib2) * is_top * 0.26 * near_river;
+  let foam = clamp(fall_ribbon_a * params.foam_strength * 0.36 + fall_ribbon_b * 0.24 + lip_foam + side_foam + top_foam + edge_foam, 0.0, 0.56);
+  let w_streak = 0.5 + 0.5 * sin(uv.x * 22.0 + wpos.y * 4.4 + t * 2.8);
+  let w_streak2 = 0.5 + 0.5 * cos(uv.x * 14.0 - wpos.y * 3.2 + t * 2.1);
+  let w_tint = mix(vec3f(0.08, 0.14, 0.58), mix(vec3f(0.20, 0.92, 1.0), vec3f(0.74, 0.38, 1.0), w_streak2), clamp(fresnel * 0.65 + ripple * 0.35 + w_streak * 0.55, 0.0, 1.0));
+  let eff_casc = mix(casc_tint, mix(casc_tint, w_tint, 0.84), wm) + mix(vec3f(0.10, 0.68, 0.78), vec3f(0.46, 0.88, 1.0), wm * 0.78) * caustic;
+  let eff_foam = mix(params.foam_color.xyz, mix(vec3f(0.44, 0.94, 1.0), vec3f(0.94, 0.48, 1.0), w_streak), wm * 0.82);
   let iuv = (wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0));
   let irip = sample_aux(1, clamp(iuv, vec2f(0.0), vec2f(1.0))).a;
   var wake_foam = 0.0;
@@ -1153,12 +1168,12 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let iring = smoothstep(0.35, 0.92, 0.5 + 0.5 * sin(irip * 20.0 - t * 9.0));
     wake_foam = clamp(irip * (0.45 + 0.45 * iring) * is_top, 0.0, 0.78);
   }
-  let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple) + w_tint * wm * (0.34 + 0.30 * w_streak + 0.26 * fresnel);
+  let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple) + w_tint * wm * (0.48 + 0.42 * w_streak + 0.30 * fresnel);
   let lit_base = eff_casc * (0.42 + max(dot(n, l), 0.0) * (0.38 + 0.62 * sh) * 0.82) + emiss + u3d.light_color.xyz * spec * sh * 0.72 + eff_foam * foam * (1.0 - params.fluid_emissive * 0.35);
   let lit = mix(lit_base, eff_foam, wake_foam);
-  let horiz_fade = smoothstep(-8.0, -22.0, wpos.z) * is_top;
-  let chute_edge = mix(1.0, smoothstep(0.0, 0.14, uv.x) * smoothstep(0.0, 0.14, 1.0 - uv.x), is_front);
-  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.88), mix(0.90, 0.0, horiz_fade) * mix(0.84, 1.0, foam) * chute_edge);
+  let horiz_fade = smoothstep(-2.4, -13.2, wpos.z) * is_top;
+  let chute_edge = mix(1.0, smoothstep(0.0, 0.22, uv.x) * smoothstep(0.0, 0.22, 1.0 - uv.x), is_front);
+  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.94), mix(0.84, 0.0, horiz_fade) * mix(0.64, 0.92, foam) * chute_edge);
 }
 "
 
@@ -1317,10 +1332,129 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 7.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.35;
   vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 8.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.25;
   let dsun = length(uv - sun);
-  let scatter = exp(-dsun * 2.1);
-  let upper = smoothstep(0.68, 0.08, uv.y);
-  let shaft = clamp((vis * 0.125) * scatter * upper * day_gate * (0.28 + 0.72 * d0), 0.0, 0.09);
+  let scatter = exp(-dsun * 1.85);
+  let beam_ang = atan2(uv.y - sun.y, uv.x - sun.x);
+  let beam_mod = 0.68 + 0.32 * sin(beam_ang * 14.0 + frame.time * 0.25);
+  let upper = smoothstep(0.74, 0.04, uv.y);
+  let shaft = clamp((vis * 0.125) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);
   return vec4f(clamp(c0.rgb + params.shaft_tint * shaft + vec3f(k), vec3f(0.0), vec3f(65504.0)), c0.a);
+}
+"
+
+/// 2D fullscreen 16-tap Golden-Angle Vogel-disk linear-depth DoF shader with IGN rotation & star/ember anti-firefly clamp.
+/// NOTE: Every `sample_tex` / `sample_depth` call stays directly inside `shade` for `fletch_2d` MSL transpiler safety.
+pub const SMW_DOF_2D_WGSL: str = "struct Params {
+  focus_dist: f32,
+  near_range: f32,
+  far_range: f32,
+  max_blur_px: f32,
+  z_near: f32,
+  z_far: f32,
+  wonder_mix: f32,
+}
+
+fn linearize_z(d: f32, zn: f32, zf: f32) -> f32 {
+  let dc = clamp(d, 0.0, 0.99995);
+  return (zn * zf) / max(zf - dc * (zf - zn), 0.001);
+}
+
+fn eval_coc(z_lin: f32, focus_dist: f32, near_rng: f32, far_rng: f32) -> f32 {
+  let dz = z_lin - focus_dist;
+  let far_c = smoothstep(2.4, 2.4 + max(far_rng, 1.0), dz);
+  let near_c = smoothstep(1.6, 1.6 + max(near_rng, 0.5), -dz);
+  return select(near_c, far_c, dz >= 0.0);
+}
+
+fn firefly_scale(c: vec3f, z_lin: f32, focus_dist: f32) -> f32 {
+  let peak = max(c.r, max(c.g, c.b));
+  let is_far = z_lin > (focus_dist + 12.0);
+  return select(1.0, (1.35 + (peak - 1.35) * 0.35) / max(peak, 0.001), peak > 1.35 && is_far);
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let c0 = sample_tex(uv);
+  let d0 = sample_depth(uv);
+  let z0 = linearize_z(d0, params.z_near, params.z_far);
+  let dz0 = z0 - params.focus_dist;
+  let coc0 = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
+  let rad_px = coc0 * params.max_blur_px;
+  if (coc0 <= 0.015 || rad_px <= 0.25) {
+    return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
+  }
+  let inv_res = vec2f(1.0 / max(frame.resolution.x, 1.0), 1.0 / max(frame.resolution.y, 1.0));
+  let rad_uv = inv_res * rad_px;
+  let ang0 = fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
+  let gstep = 2.39996323;
+  let is_bg0 = dz0 > 2.4;
+
+  var acc = c0.rgb * firefly_scale(c0.rgb, z0, params.focus_dist);
+  var wsum = 1.0;
+
+  let a0 = ang0 + gstep * 0.0; let u0 = clamp(uv + vec2f(cos(a0), sin(a0)) * (0.176777 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_0 = linearize_z(sample_depth(u0), params.z_near, params.z_far); let k0 = eval_coc(z_0, params.focus_dist, params.near_range, params.far_range);
+  let w0 = select(mix(0.25, 1.0, k0), 0.04, is_bg0 && k0 < 0.08); let c_0 = sample_tex(u0).rgb; acc += c_0 * firefly_scale(c_0, z_0, params.focus_dist) * w0; wsum += w0;
+
+  let a1 = ang0 + gstep * 1.0; let u1 = clamp(uv + vec2f(cos(a1), sin(a1)) * (0.306186 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_1 = linearize_z(sample_depth(u1), params.z_near, params.z_far); let k1 = eval_coc(z_1, params.focus_dist, params.near_range, params.far_range);
+  let w1 = select(mix(0.25, 1.0, k1), 0.04, is_bg0 && k1 < 0.08); let c_1 = sample_tex(u1).rgb; acc += c_1 * firefly_scale(c_1, z_1, params.focus_dist) * w1; wsum += w1;
+
+  let a2 = ang0 + gstep * 2.0; let u2 = clamp(uv + vec2f(cos(a2), sin(a2)) * (0.395285 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_2 = linearize_z(sample_depth(u2), params.z_near, params.z_far); let k2 = eval_coc(z_2, params.focus_dist, params.near_range, params.far_range);
+  let w2 = select(mix(0.25, 1.0, k2), 0.04, is_bg0 && k2 < 0.08); let c_2 = sample_tex(u2).rgb; acc += c_2 * firefly_scale(c_2, z_2, params.focus_dist) * w2; wsum += w2;
+
+  let a3 = ang0 + gstep * 3.0; let u3 = clamp(uv + vec2f(cos(a3), sin(a3)) * (0.467707 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_3 = linearize_z(sample_depth(u3), params.z_near, params.z_far); let k3 = eval_coc(z_3, params.focus_dist, params.near_range, params.far_range);
+  let w3 = select(mix(0.25, 1.0, k3), 0.04, is_bg0 && k3 < 0.08); let c_3 = sample_tex(u3).rgb; acc += c_3 * firefly_scale(c_3, z_3, params.focus_dist) * w3; wsum += w3;
+
+  let a4 = ang0 + gstep * 4.0; let u4 = clamp(uv + vec2f(cos(a4), sin(a4)) * (0.530330 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_4 = linearize_z(sample_depth(u4), params.z_near, params.z_far); let k4 = eval_coc(z_4, params.focus_dist, params.near_range, params.far_range);
+  let w4 = select(mix(0.25, 1.0, k4), 0.04, is_bg0 && k4 < 0.08); let c_4 = sample_tex(u4).rgb; acc += c_4 * firefly_scale(c_4, z_4, params.focus_dist) * w4; wsum += w4;
+
+  let a5 = ang0 + gstep * 5.0; let u5 = clamp(uv + vec2f(cos(a5), sin(a5)) * (0.586302 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_5 = linearize_z(sample_depth(u5), params.z_near, params.z_far); let k5 = eval_coc(z_5, params.focus_dist, params.near_range, params.far_range);
+  let w5 = select(mix(0.25, 1.0, k5), 0.04, is_bg0 && k5 < 0.08); let c_5 = sample_tex(u5).rgb; acc += c_5 * firefly_scale(c_5, z_5, params.focus_dist) * w5; wsum += w5;
+
+  let a6 = ang0 + gstep * 6.0; let u6 = clamp(uv + vec2f(cos(a6), sin(a6)) * (0.637377 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_6 = linearize_z(sample_depth(u6), params.z_near, params.z_far); let k6 = eval_coc(z_6, params.focus_dist, params.near_range, params.far_range);
+  let w6 = select(mix(0.25, 1.0, k6), 0.04, is_bg0 && k6 < 0.08); let c_6 = sample_tex(u6).rgb; acc += c_6 * firefly_scale(c_6, z_6, params.focus_dist) * w6; wsum += w6;
+
+  let a7 = ang0 + gstep * 7.0; let u7 = clamp(uv + vec2f(cos(a7), sin(a7)) * (0.684653 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_7 = linearize_z(sample_depth(u7), params.z_near, params.z_far); let k7 = eval_coc(z_7, params.focus_dist, params.near_range, params.far_range);
+  let w7 = select(mix(0.25, 1.0, k7), 0.04, is_bg0 && k7 < 0.08); let c_7 = sample_tex(u7).rgb; acc += c_7 * firefly_scale(c_7, z_7, params.focus_dist) * w7; wsum += w7;
+
+  let a8 = ang0 + gstep * 8.0; let u8 = clamp(uv + vec2f(cos(a8), sin(a8)) * (0.728869 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_8 = linearize_z(sample_depth(u8), params.z_near, params.z_far); let k8 = eval_coc(z_8, params.focus_dist, params.near_range, params.far_range);
+  let w8 = select(mix(0.25, 1.0, k8), 0.04, is_bg0 && k8 < 0.08); let c_8 = sample_tex(u8).rgb; acc += c_8 * firefly_scale(c_8, z_8, params.focus_dist) * w8; wsum += w8;
+
+  let a9 = ang0 + gstep * 9.0; let u9 = clamp(uv + vec2f(cos(a9), sin(a9)) * (0.770552 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_9 = linearize_z(sample_depth(u9), params.z_near, params.z_far); let k9 = eval_coc(z_9, params.focus_dist, params.near_range, params.far_range);
+  let w9 = select(mix(0.25, 1.0, k9), 0.04, is_bg0 && k9 < 0.08); let c_9 = sample_tex(u9).rgb; acc += c_9 * firefly_scale(c_9, z_9, params.focus_dist) * w9; wsum += w9;
+
+  let a10 = ang0 + gstep * 10.0; let u10 = clamp(uv + vec2f(cos(a10), sin(a10)) * (0.810093 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_10 = linearize_z(sample_depth(u10), params.z_near, params.z_far); let k10 = eval_coc(z_10, params.focus_dist, params.near_range, params.far_range);
+  let w10 = select(mix(0.25, 1.0, k10), 0.04, is_bg0 && k10 < 0.08); let c_10 = sample_tex(u10).rgb; acc += c_10 * firefly_scale(c_10, z_10, params.focus_dist) * w10; wsum += w10;
+
+  let a11 = ang0 + gstep * 11.0; let u11 = clamp(uv + vec2f(cos(a11), sin(a11)) * (0.847791 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_11 = linearize_z(sample_depth(u11), params.z_near, params.z_far); let k11 = eval_coc(z_11, params.focus_dist, params.near_range, params.far_range);
+  let w11 = select(mix(0.25, 1.0, k11), 0.04, is_bg0 && k11 < 0.08); let c_11 = sample_tex(u11).rgb; acc += c_11 * firefly_scale(c_11, z_11, params.focus_dist) * w11; wsum += w11;
+
+  let a12 = ang0 + gstep * 12.0; let u12 = clamp(uv + vec2f(cos(a12), sin(a12)) * (0.883883 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_12 = linearize_z(sample_depth(u12), params.z_near, params.z_far); let k12 = eval_coc(z_12, params.focus_dist, params.near_range, params.far_range);
+  let w12 = select(mix(0.25, 1.0, k12), 0.04, is_bg0 && k12 < 0.08); let c_12 = sample_tex(u12).rgb; acc += c_12 * firefly_scale(c_12, z_12, params.focus_dist) * w12; wsum += w12;
+
+  let a13 = ang0 + gstep * 13.0; let u13 = clamp(uv + vec2f(cos(a13), sin(a13)) * (0.918559 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_13 = linearize_z(sample_depth(u13), params.z_near, params.z_far); let k13 = eval_coc(z_13, params.focus_dist, params.near_range, params.far_range);
+  let w13 = select(mix(0.25, 1.0, k13), 0.04, is_bg0 && k13 < 0.08); let c_13 = sample_tex(u13).rgb; acc += c_13 * firefly_scale(c_13, z_13, params.focus_dist) * w13; wsum += w13;
+
+  let a14 = ang0 + gstep * 14.0; let u14 = clamp(uv + vec2f(cos(a14), sin(a14)) * (0.951972 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_14 = linearize_z(sample_depth(u14), params.z_near, params.z_far); let k14 = eval_coc(z_14, params.focus_dist, params.near_range, params.far_range);
+  let w14 = select(mix(0.25, 1.0, k14), 0.04, is_bg0 && k14 < 0.08); let c_14 = sample_tex(u14).rgb; acc += c_14 * firefly_scale(c_14, z_14, params.focus_dist) * w14; wsum += w14;
+
+  let a15 = ang0 + gstep * 15.0; let u15 = clamp(uv + vec2f(cos(a15), sin(a15)) * (0.984251 * rad_uv), vec2f(0.0), vec2f(1.0));
+  let z_15 = linearize_z(sample_depth(u15), params.z_near, params.z_far); let k15 = eval_coc(z_15, params.focus_dist, params.near_range, params.far_range);
+  let w15 = select(mix(0.25, 1.0, k15), 0.04, is_bg0 && k15 < 0.08); let c_15 = sample_tex(u15).rgb; acc += c_15 * firefly_scale(c_15, z_15, params.focus_dist) * w15; wsum += w15;
+
+  return vec4f(clamp(acc / max(wsum, 0.001), vec3f(0.0), vec3f(65504.0)), c0.a);
 }
 "
 
@@ -1401,6 +1535,7 @@ pub struct ShaderBank {
     pub sky_dome: fletch_core.Shader3DId
     pub grass_shells: fletch_core.Shader3DId
     pub god_rays_2d: fletch_core.ShaderId
+    pub dof_2d: fletch_core.ShaderId
     pub loaded_count: u32
 }
 
@@ -1415,6 +1550,7 @@ pub fn ShaderBank.empty() -> ShaderBank {
         sky_dome: fletch_core.Shader3DId.NONE,
         grass_shells: fletch_core.Shader3DId.NONE,
         god_rays_2d: fletch_core.ShaderId.NONE,
+        dof_2d: fletch_core.ShaderId.NONE,
         loaded_count: 0u32,
     }
 }
@@ -1461,6 +1597,7 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     let (sky_dome, _s_err) = load_s3d_safe("smw_sky_dome", SMW_SKY_DOME_WGSL)
     let (grass_shells, _gs_err) = load_s3d_safe("smw_grass_shells", SMW_GRASS_SHELLS_WGSL)
     let (god_rays_2d, _g_err) = load_s2d_safe("smw_god_rays_2d", SMW_GOD_RAYS_2D_WGSL)
+    let (dof_2d, _d_err) = load_s2d_safe("smw_dof_2d", SMW_DOF_2D_WGSL)
     let count: u32 = 0u32
     if !clay_strata.is_none() { count = count + 1u32 }
     if !turf_clay.is_none() { count = count + 1u32 }
@@ -1471,7 +1608,8 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     if !sky_dome.is_none() { count = count + 1u32 }
     if !grass_shells.is_none() { count = count + 1u32 }
     if !god_rays_2d.is_none() { count = count + 1u32 }
-    ShaderBank { clay_strata, turf_clay, water, foliage_wind, volumetric_rays, backdrop_clay, sky_dome, grass_shells, god_rays_2d, loaded_count: count }
+    if !dof_2d.is_none() { count = count + 1u32 }
+    ShaderBank { clay_strata, turf_clay, water, foliage_wind, volumetric_rays, backdrop_clay, sky_dome, grass_shells, god_rays_2d, dof_2d, loaded_count: count }
 }
 
 pub fn ShaderBank.apply_water_gaps(bank: view ShaderBank, gap_xs: [f32]) needs { fletch_3d.Draw3D } {
@@ -1615,9 +1753,18 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
     if !bank.god_rays_2d.is_none() {
         let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "strength", pal.sun_shaft_opacity)
         let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "wonder_mix", 0.0f32)
-        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "sun_x", 0.16f32)
-        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "sun_y", 0.06f32)
+        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "sun_x", 0.14f32)
+        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "sun_y", -0.04f32)
         let _ = fletch_2d.set_shader_vec3(bank.god_rays_2d, "shaft_tint", math.Vec3.new(pal.sun_shaft_color.x, pal.sun_shaft_color.y, pal.sun_shaft_color.z))
+    }
+    if !bank.dof_2d.is_none() {
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "focus_dist", 13.5f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "near_range", 2.6f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "far_range", 13.5f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "max_blur_px", 3.8f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_near", 0.2f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_far", 90.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "wonder_mix", 0.0f32)
     }
 }
 
@@ -1657,6 +1804,10 @@ pub fn ShaderBank.unload(mut bank: ShaderBank) needs { fletch_2d.Draw, fletch_3d
     if !bank.god_rays_2d.is_none() {
         let _ = fletch_2d.unload_shader(bank.god_rays_2d)
         bank.god_rays_2d = fletch_core.ShaderId.NONE
+    }
+    if !bank.dof_2d.is_none() {
+        let _ = fletch_2d.unload_shader(bank.dof_2d)
+        bank.dof_2d = fletch_core.ShaderId.NONE
     }
     bank.loaded_count = 0u32
 }

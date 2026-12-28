@@ -486,7 +486,7 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
 @export("mango_web_create")
 pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -> u64 {
     let cw = if w == 0u32 { 1280u32 } else { std.num.clamp(w, 64u32, 2560u32) }
-    let ch = if h == 0u32 { 720u32 } else { std.num.clamp(h, 64u32, 1440u32) }
+    let ch = if h == 0u32 { 720u32 } else { std.num.clamp(h, 64u32, 2560u32) }
     let rec = std.hot.box_new(fletch_web.WebGpuRecorder.new_gpu_pass(cw, ch))
     let s3d = std.hot.box_new(fletch_web.WebShader3DState.new())
     let s2d = std.hot.box_new(fletch_web.WebShader2DState.new())
@@ -620,7 +620,7 @@ pub fn mango_web_invalidate_gpu_caches(handle: u64) -> u32 {
 pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
     if handle == 0u64 || w == 0u32 || h == 0u32 { return 0u32 }
     let cw = std.num.clamp(w, 64u32, 2560u32)
-    let ch = std.num.clamp(h, 64u32, 1440u32)
+    let ch = std.num.clamp(h, 64u32, 2560u32)
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     if sess.width != cw || sess.height != ch {
         sess.width = cw
@@ -840,6 +840,15 @@ pub fn mango_web_get_player_x(handle: u64) -> f32 {
     let x = sess.fw.char_state.pos.x
     let _ = std.hot.try_box_put(handle, move sess)
     x
+}
+
+@export("mango_web_get_player_y")
+pub fn mango_web_get_player_y(handle: u64) -> f32 {
+    if handle == 0u64 { return 0.0f32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0.0f32 }
+    let y = sess.fw.char_state.pos.y
+    let _ = std.hot.try_box_put(handle, move sess)
+    y
 }
 
 @export("mango_web_set_ui_overlay")
