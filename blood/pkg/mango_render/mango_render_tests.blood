@@ -671,3 +671,97 @@ test "PR36 beta.13 BlendMode3D.Additive, backdrop linear decode, and aurora kits
     }
 }
 
+test "PR38 beta.14 Metal parity config and GPU skeletal skinning" {
+    let cfg = RenderPipelineConfig.gpu_1280x720()
+    assert cfg.shadow_map_size == 1024u32
+    assert cfg.enable_god_rays
+
+    let verts: Vec<fletch_3d.Vertex3D> = [
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.Z, math.Vec2.ZERO, fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(1.0f32, 0.0f32, 0.0f32), math.Vec3.Z, math.Vec2.new(1.0f32, 0.0f32), fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.0f32, 1.0f32, 0.0f32), math.Vec3.Z, math.Vec2.new(0.0f32, 1.0f32), fletch_core.WHITE),
+    ]
+    let idxs: Vec<u32> = [0u32, 1u32, 2u32]
+    let mesh = fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
+    let sk = fletch_3d.SkinWeights {
+        joints: [[0u16, 0u16, 0u16, 0u16], [0u16, 0u16, 0u16, 0u16], [0u16, 0u16, 0u16, 0u16]],
+        weights: [[1.0f32, 0.0f32, 0.0f32, 0.0f32], [1.0f32, 0.0f32, 0.0f32, 0.0f32], [1.0f32, 0.0f32, 0.0f32, 0.0f32]],
+    }
+    let nodes: Vec<fletch_3d.JointNode> = [
+        fletch_3d.JointNode { parent: -1, translation: math.Vec3.ZERO, rotation: math.Quat.IDENTITY, scale: math.Vec3.ONE, has_matrix: false, local_matrix: math.Mat4.IDENTITY },
+    ]
+    let skeleton = fletch_3d.Skeleton { nodes: move nodes, joint_nodes: [0u32], inverse_bind_matrices: [math.Mat4.IDENTITY] }
+    let pose = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let pose_a = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let pose_b = fletch_3d.SkeletonPose.for_skeleton(skeleton)
+    let clips: Vec<fletch_3d.AnimationClip> = [
+        fletch_3d.AnimationClip {
+            name: "Idle",
+            duration: 1.0f32,
+            channels: [
+                fletch_3d.AnimChannel {
+                    target_node: 0u32,
+                    path: .Translation,
+                    interp: .Linear,
+                    times: [0.0f32, 0.5f32, 1.0f32],
+                    vec_values: [
+                        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+                        math.Vec3.new(0.0f32, 0.4f32, 0.0f32),
+                        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+                    ],
+                    quat_values: [],
+                    scalar_values: [],
+                },
+            ],
+        },
+    ]
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let gid = fletch_3d.load_mesh_gpu_skinned(mesh, sk)
+        assert !gid.is_none()
+        let cam = fletch_3d.Camera3D { position: math.Vec3.new(0.0f32, 0.0f32, 4.0f32), target: math.Vec3.ZERO, up: math.Vec3.Y, fovy: 45.0f32, projection: .Perspective, z_near: 0.1f32, z_far: 50.0f32 }
+        fletch_3d.begin_mode_3d(cam)
+        let part = SkinnedPartRuntime {
+            gpu_mesh: gid,
+            base_mesh: mesh.clone(),
+            skin: sk.clone(),
+            morph_targets: [],
+            morph_weights: [],
+            scratch_verts: [],
+            material: fletch_3d.Material3D.default(),
+            pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+            material_ext: fletch_3d.Material3DExt.default(),
+            texture: fletch_core.TextureId.NONE,
+            transform: math.Mat4.IDENTITY,
+            node_index: 0,
+            carapace_h: [],
+            has_gpu_skin: true,
+            last_morph_weights: [],
+        }
+        let asset = SkinnedAsset {
+            key: "test_skin",
+            parts: [move part],
+            skeleton,
+            clips,
+            owned_textures: [],
+            pose,
+            local_mats: [math.Mat4.IDENTITY],
+            world_mats: [math.Mat4.IDENTITY],
+            skin_mats: [math.Mat4.IDENTITY],
+            active_clip_idx: 0u64,
+            last_skin_time: -9999.0f32,
+            blender: fletch_3d.AnimBlender3D.new(0u32, true),
+            pose_a,
+            pose_b,
+            morph_goal: [0.0f32; 7],
+            morph_current: [0.0f32; 7],
+            use_blender: false,
+            desired_clip_name: "Idle",
+        }
+        asset.update_pose(0.25f32)
+        draw_skinned_asset(asset, math.Mat4.IDENTITY, fletch_core.WHITE, fletch_3d.Material3DExt.default())
+        draw_skinned_asset_at_phase(asset, math.Mat4.IDENTITY, fletch_core.WHITE, fletch_3d.Material3DExt.default(), 0.75f32)
+        fletch_3d.end_mode_3d()
+        let _ = fletch_3d.unload_mesh_gpu(gid)
+    }
+}
+

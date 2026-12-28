@@ -99,6 +99,19 @@ export interface M15TangentMeshDesc {
   gen: number;
 }
 
+export interface M15SkinMeshDesc {
+  slot: number;
+  vOff: number;
+  vCount: number;
+  gen: number;
+}
+
+export interface M15SkinBinding {
+  tag: number;
+  drawIdx: number;
+  palIdx: number;
+}
+
 export interface M15WebRenderer {
   backend: 'webgpu' | 'webgl2';
   compressedTexMask: number;
@@ -112,6 +125,13 @@ export interface M15WebRenderer {
     v3TangsF32: Float32Array | null,
     meshDescs: M15TangentMeshDesc[],
     meshTangsF32: Float32Array | null,
+  ) => void;
+  syncSkins3D: (
+    meshDescs: M15SkinMeshDesc[],
+    jointsU8: Uint8Array | null,
+    weightsF32: Float32Array | null,
+    palettesF32: Float32Array | null,
+    bindings: M15SkinBinding[],
   ) => void;
   renderPrepared: (exports: Record<string, unknown>, scratch: M15Scratch) => unknown;
   render: (exports: Record<string, unknown>, scratch: M15Scratch, tick: number) => unknown;
@@ -146,6 +166,8 @@ export function readM15Shader3DDraws(memory: WebAssembly.Memory, ptr: number, co
 export function readM15Shader2DDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15Shader2DDesc[];
 export function readM15Shader2DDraws(memory: WebAssembly.Memory, ptr: number, count: number): Uint8Array;
 export function readM15TangentMeshDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15TangentMeshDesc[];
+export function readM15SkinMeshDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15SkinMeshDesc[];
+export function readM15SkinBindings(memory: WebAssembly.Memory, ptr: number, count: number): M15SkinBinding[];
 export function readM15MeshDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15MeshDesc[];
 export function readM15CompressedTexDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15CompressedTexDesc[];
 export function attachWebInputListeners(
@@ -158,6 +180,7 @@ export function createM15WebRenderer(opts: {
   width?: number;
   height?: number;
   preferredBackend?: 'auto' | 'webgpu' | 'webgl2';
+  allowSoftwareAdapter?: boolean;
   onDeviceLost?: (info: unknown) => void;
-  onGpuError?: (message: string) => void;
+  onUncapturedError?: (ev: unknown) => void;
 }): Promise<M15WebRenderer>;

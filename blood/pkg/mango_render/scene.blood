@@ -726,10 +726,10 @@ pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
         width: 1280u32,
         height: 720u32,
         msaa_samples: 1u32,
-        shadow_map_size: 768u32,
+        shadow_map_size: 1024u32,
         enable_csm: true,
         enable_hdr_postfx: true,
-        enable_god_rays: false,
+        enable_god_rays: true,
         enable_dof: false,
         enable_bloom: true,
         enable_cas: true,
@@ -2516,7 +2516,7 @@ priv fn draw_stage_entities(
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
-                    draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
+                    draw_skinned_asset_at_phase(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), fw.time_sec + en.phase)
                 }
             }
         } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2538,7 +2538,7 @@ priv fn draw_stage_entities(
             let x = mango_core.wx(sx_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
                 let y = terrace_top_y_at_px(r.stage, sx_px) + 0.04f32
-                draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
+                draw_skinned_asset_at_phase(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32), time_sec + i.to_f32() * 0.73f32)
             }
         }
     } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2567,7 +2567,7 @@ priv fn draw_stage_entities(
                     let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32)
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(fw.time_sec * 8.5f32 + en.phase) * 0.08f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx())
+                    draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase)
                 }
             }
         }
@@ -2583,7 +2583,7 @@ priv fn draw_stage_entities(
                 let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
                 let y = WATER_SURFACE_Y - 0.36f32 + hop
-                draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx())
+                draw_skinned_asset_at_phase(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32)
             }
         }
     } else if bank.find_model_idx("fish") is .Some(fmid) {
@@ -2815,7 +2815,7 @@ priv fn draw_stage_entities(
                 if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
-                    draw_skinned_asset(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx())
+                    draw_skinned_asset_at_phase(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase)
                 }
             }
         } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
@@ -2839,7 +2839,7 @@ priv fn draw_stage_entities(
                 if x >= lo && x <= hi {
                     let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 3.1f32 + i.to_f32())) * 0.65f32
                     let y = terrace_top_y_at_px(r.stage, sx_px) + 0.04f32 + hop
-                    draw_skinned_asset(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx())
+                    draw_skinned_asset_at_phase(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
@@ -2870,7 +2870,7 @@ priv fn draw_stage_entities(
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
                     let y = WATER_SURFACE_Y - 0.16f32 + hop
-                    draw_skinned_asset(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx())
+                    draw_skinned_asset_at_phase(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
@@ -2912,10 +2912,10 @@ priv fn draw_stage_entities(
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32))
                 if en.kind == mango_core.FW_ENEMY_FAST_BIRD {
-                    if fast_sk is .Some(fsi) { draw_skinned_asset(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx()) }
+                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
                     else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 } else {
-                    if bird_sk is .Some(bsi) { draw_skinned_asset(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx()) }
+                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), fw.time_sec + en.phase) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }
@@ -2945,10 +2945,10 @@ priv fn draw_stage_entities(
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32))
                 if bd.fast {
-                    if fast_sk is .Some(fsi) { draw_skinned_asset(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx()) }
+                    if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
                     else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 } else {
-                    if bird_sk is .Some(bsi) { draw_skinned_asset(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx()) }
+                    if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.ggx(), time_sec + i.to_f32() * 0.73f32) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }

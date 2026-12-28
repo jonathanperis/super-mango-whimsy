@@ -1,5 +1,3 @@
-// Vendored from Fletch v0.1.0-beta.13 (1fe2599ed35bd610e3390b82f52c28652a766518) pkg/fletch_web/web/bridge.mjs
-// Includes SMW local patches: bglC2d minBindingSize 256 (296888d) and software-adapter fallback / device.lost guards (71fbbb4).
 // Zero-bundler browser host presenting fletch_web's Wasm32 command stream via
 // WebGPU -> WebGL2 -> Canvas2D software fallback, plus WebAudio stereo PCM and DOM input.
 
@@ -342,13 +340,38 @@ function unpackClear(c) {
   };
 }
 
-async function createWebGpuBackend(canvas, width, height) {
+function isSoftwareWebGpuAdapter(adapter) {
+  if (!adapter) return true;
+  if (adapter.isFallbackAdapter) return true;
+  const info = adapter.info;
+  if (!info) return false;
+  const fields = [info.architecture, info.vendor, info.device, info.description];
+  for (const f of fields) {
+    if (typeof f !== "string") continue;
+    const s = f.toLowerCase();
+    if (s.includes("swiftshader") || s.includes("llvmpipe") || s.includes("lavapipe") || s.includes("software") || s.includes("subzero")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function createWebGpuBackend(canvas, width, height, opts = {}) {
   if (!navigator.gpu) return null;
   const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) return null;
+  if (!adapter || (!opts?.allowSoftwareAdapter && isSoftwareWebGpuAdapter(adapter))) return null;
   const device = await adapter.requestDevice();
+  let lost = false;
+  let disposed = false;
+  device.lost?.then?.((info) => {
+    lost = true;
+    if (!disposed && typeof opts?.onDeviceLost === "function") opts.onDeviceLost(info);
+  });
+  device.addEventListener?.("uncapturederror", (ev) => {
+    if (!disposed && typeof opts?.onUncapturedError === "function") opts.onUncapturedError(ev);
+  });
   const ctx = canvas.getContext("webgpu");
-  if (!ctx) { device.destroy(); return null; }
+  if (!ctx) { disposed = true; lost = true; device.destroy(); return null; }
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque" });
 
@@ -429,7 +452,9 @@ async function createWebGpuBackend(canvas, width, height) {
 
   return {
     name: "webgpu",
+    isLost: () => lost,
     render(e, p, tick) {
+      if (lost || disposed) return;
       const ok = e.fletch_web_build_gpu_scene(width, height, tick >>> 0, p.v3, MAX_V3, p.i3, MAX_I3, p.c3, MAX_C3, p.u3, p.v2, MAX_V2, p.i2, MAX_I2, p.c2, MAX_C2, p.tex, TEX_BYTES, p.desc);
       if (!ok) return;
       const d = readDesc(e.memory, p.desc);
@@ -472,6 +497,8 @@ async function createWebGpuBackend(canvas, width, height) {
       device.queue.submit([enc.finish()]);
     },
     dispose() {
+      disposed = true;
+      lost = true;
       vb3.destroy(); ib3.destroy(); ub3.destroy();
       vb2.destroy(); ib2.destroy(); ub2.destroy();
       depthTex.destroy(); whiteTex.destroy(); checkerTex.destroy();
@@ -1974,6 +2001,39 @@ const WGSL_M15_SHADOW = WGSL_M15_COMMON + `
 }
 `;
 
+const WGSL_M15_SHADOW_SKIN = WGSL_M15_COMMON + `
+@group(0) @binding(0) var<uniform> env: EnvU;
+struct F3dSkinBones { cols: array<vec4f, 256> };
+@group(1) @binding(0) var<uniform> f3d_bones: F3dSkinBones;
+
+@vertex fn vs_shadow_skin_inst(
+  @location(0) p: vec3f,
+  @location(4) mx: vec4f,
+  @location(5) my: vec4f,
+  @location(6) mz: vec4f,
+  @location(7) mw: vec4f,
+  @location(8) _tint: vec4f,
+  @location(10) a_joints: vec4u,
+  @location(11) a_weights: vec4f,
+) -> @builtin(position) vec4f {
+  var lp = p;
+  let wsum = a_weights.x + a_weights.y + a_weights.z + a_weights.w;
+  if (wsum > 1e-6) {
+    let j0 = min(a_joints.x, 63u) * 4u;
+    let j1 = min(a_joints.y, 63u) * 4u;
+    let j2 = min(a_joints.z, 63u) * 4u;
+    let j3 = min(a_joints.w, 63u) * 4u;
+    let c0 = f3d_bones.cols[j0].xyz * a_weights.x + f3d_bones.cols[j1].xyz * a_weights.y + f3d_bones.cols[j2].xyz * a_weights.z + f3d_bones.cols[j3].xyz * a_weights.w;
+    let c1 = f3d_bones.cols[j0+1u].xyz * a_weights.x + f3d_bones.cols[j1+1u].xyz * a_weights.y + f3d_bones.cols[j2+1u].xyz * a_weights.z + f3d_bones.cols[j3+1u].xyz * a_weights.w;
+    let c2 = f3d_bones.cols[j0+2u].xyz * a_weights.x + f3d_bones.cols[j1+2u].xyz * a_weights.y + f3d_bones.cols[j2+2u].xyz * a_weights.z + f3d_bones.cols[j3+2u].xyz * a_weights.w;
+    let c3 = f3d_bones.cols[j0+3u].xyz * a_weights.x + f3d_bones.cols[j1+3u].xyz * a_weights.y + f3d_bones.cols[j2+3u].xyz * a_weights.z + f3d_bones.cols[j3+3u].xyz * a_weights.w;
+    lp = c0 * lp.x + c1 * lp.y + c2 * lp.z + c3;
+  }
+  let modm = mat4x4f(mx, my, mz, mw);
+  return env.light_vp * (modm * vec4f(lp, 1.0));
+}
+`;
+
 const WGSL_M15_3D = WGSL_M15_COMMON + `
 struct U3D {
   mvp: mat4x4f,
@@ -2279,6 +2339,50 @@ fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
   let modm = mat4x4f(mx, my, mz, mw);
   let wpos = (modm * vec4f(p, 1.0)).xyz;
   let wn = (modm * vec4f(n, 0.0)).xyz;
+  return shade_3d_vert(wpos, wn, uv, unpack_rgba(rgba) * tint);
+}
+
+struct F3dSkinBones { cols: array<vec4f, 256> };
+@group(3) @binding(0) var<uniform> f3d_bones: F3dSkinBones;
+
+@vertex fn vs_3d_skin_inst(
+  @location(0) p: vec3f,
+  @location(1) n: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) rgba: u32,
+  @location(4) mx: vec4f,
+  @location(5) my: vec4f,
+  @location(6) mz: vec4f,
+  @location(7) mw: vec4f,
+  @location(8) tint: vec4f,
+  @location(10) a_joints: vec4u,
+  @location(11) a_weights: vec4f,
+) -> Vary3D {
+  var lp = p;
+  var ln = n;
+  let wsum = a_weights.x + a_weights.y + a_weights.z + a_weights.w;
+  if (wsum > 1e-6) {
+    let j0 = min(a_joints.x, 63u) * 4u;
+    let j1 = min(a_joints.y, 63u) * 4u;
+    let j2 = min(a_joints.z, 63u) * 4u;
+    let j3 = min(a_joints.w, 63u) * 4u;
+    let c0 = f3d_bones.cols[j0].xyz * a_weights.x + f3d_bones.cols[j1].xyz * a_weights.y + f3d_bones.cols[j2].xyz * a_weights.z + f3d_bones.cols[j3].xyz * a_weights.w;
+    let c1 = f3d_bones.cols[j0+1u].xyz * a_weights.x + f3d_bones.cols[j1+1u].xyz * a_weights.y + f3d_bones.cols[j2+1u].xyz * a_weights.z + f3d_bones.cols[j3+1u].xyz * a_weights.w;
+    let c2 = f3d_bones.cols[j0+2u].xyz * a_weights.x + f3d_bones.cols[j1+2u].xyz * a_weights.y + f3d_bones.cols[j2+2u].xyz * a_weights.z + f3d_bones.cols[j3+2u].xyz * a_weights.w;
+    let c3 = f3d_bones.cols[j0+3u].xyz * a_weights.x + f3d_bones.cols[j1+3u].xyz * a_weights.y + f3d_bones.cols[j2+3u].xyz * a_weights.z + f3d_bones.cols[j3+3u].xyz * a_weights.w;
+    lp = c0 * lp.x + c1 * lp.y + c2 * lp.z + c3;
+    let cof0 = cross(c1, c2);
+    let cof1 = cross(c2, c0);
+    let cof2 = cross(c0, c1);
+    let det = dot(c0, cof0);
+    var sn = cof0 * ln.x + cof1 * ln.y + cof2 * ln.z;
+    if (det < 0.0) { sn = -sn; }
+    let snl = length(sn);
+    if (snl > 1e-6) { ln = sn / snl; }
+  }
+  let modm = mat4x4f(mx, my, mz, mw);
+  let wpos = (modm * vec4f(lp, 1.0)).xyz;
+  let wn = (modm * vec4f(ln, 0.0)).xyz;
   return shade_3d_vert(wpos, wn, uv, unpack_rgba(rgba) * tint);
 }
 
@@ -3029,6 +3133,39 @@ void main() {
   gl_Position = lc;
 }`;
 
+const GLSL_M15_VS_SHADOW_SKIN_INST = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 a_pos;
+layout(location=4) in vec4 a_mx;
+layout(location=5) in vec4 a_my;
+layout(location=6) in vec4 a_mz;
+layout(location=7) in vec4 a_mw;
+layout(location=8) in vec4 a_tint;
+layout(location=10) in uvec4 a_joints;
+layout(location=11) in vec4 a_weights;
+uniform vec4 u_env[9];
+layout(std140) uniform SkinBones { vec4 bone_cols[256]; };
+void main() {
+  vec3 lp = a_pos;
+  float wsum = a_weights.x + a_weights.y + a_weights.z + a_weights.w;
+  if (wsum > 1e-6) {
+    uint j0 = min(a_joints.x, 63u) * 4u;
+    uint j1 = min(a_joints.y, 63u) * 4u;
+    uint j2 = min(a_joints.z, 63u) * 4u;
+    uint j3 = min(a_joints.w, 63u) * 4u;
+    vec3 c0 = bone_cols[j0].xyz * a_weights.x + bone_cols[j1].xyz * a_weights.y + bone_cols[j2].xyz * a_weights.z + bone_cols[j3].xyz * a_weights.w;
+    vec3 c1 = bone_cols[j0+1u].xyz * a_weights.x + bone_cols[j1+1u].xyz * a_weights.y + bone_cols[j2+1u].xyz * a_weights.z + bone_cols[j3+1u].xyz * a_weights.w;
+    vec3 c2 = bone_cols[j0+2u].xyz * a_weights.x + bone_cols[j1+2u].xyz * a_weights.y + bone_cols[j2+2u].xyz * a_weights.z + bone_cols[j3+2u].xyz * a_weights.w;
+    vec3 c3 = bone_cols[j0+3u].xyz * a_weights.x + bone_cols[j1+3u].xyz * a_weights.y + bone_cols[j2+3u].xyz * a_weights.z + bone_cols[j3+3u].xyz * a_weights.w;
+    lp = c0 * lp.x + c1 * lp.y + c2 * lp.z + c3;
+  }
+  mat4 modm = mat4(a_mx, a_my, a_mz, a_mw);
+  mat4 lvp = mat4(u_env[0], u_env[1], u_env[2], u_env[3]);
+  vec4 lc = lvp * (modm * vec4(lp, 1.0));
+  lc.z = lc.z * 2.0 - lc.w;
+  gl_Position = lc;
+}`;
+
 const GLSL_M15_FS_SHADOW = `#version 300 es
 precision mediump float;
 out vec4 o_col;
@@ -3168,6 +3305,50 @@ void main() {
   mat4 modm = mat4(a_mx, a_my, a_mz, a_mw);
   vec3 wpos = (modm * vec4(a_pos, 1.0)).xyz;
   vec3 wn = (modm * vec4(a_nrm, 0.0)).xyz;
+  shadeVert(wpos, wn, a_uv, a_col * a_tint);
+}`;
+
+const GLSL_M15_VS_3D_SKIN_INST = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_nrm;
+layout(location=2) in vec2 a_uv;
+layout(location=3) in vec4 a_col;
+layout(location=4) in vec4 a_mx;
+layout(location=5) in vec4 a_my;
+layout(location=6) in vec4 a_mz;
+layout(location=7) in vec4 a_mw;
+layout(location=8) in vec4 a_tint;
+layout(location=10) in uvec4 a_joints;
+layout(location=11) in vec4 a_weights;
+layout(std140) uniform SkinBones { vec4 bone_cols[256]; };
+` + GLSL_M15_VS_3D_BODY + `
+void main() {
+  vec3 lp = a_pos;
+  vec3 ln = a_nrm;
+  float wsum = a_weights.x + a_weights.y + a_weights.z + a_weights.w;
+  if (wsum > 1e-6) {
+    uint j0 = min(a_joints.x, 63u) * 4u;
+    uint j1 = min(a_joints.y, 63u) * 4u;
+    uint j2 = min(a_joints.z, 63u) * 4u;
+    uint j3 = min(a_joints.w, 63u) * 4u;
+    vec3 c0 = bone_cols[j0].xyz * a_weights.x + bone_cols[j1].xyz * a_weights.y + bone_cols[j2].xyz * a_weights.z + bone_cols[j3].xyz * a_weights.w;
+    vec3 c1 = bone_cols[j0+1u].xyz * a_weights.x + bone_cols[j1+1u].xyz * a_weights.y + bone_cols[j2+1u].xyz * a_weights.z + bone_cols[j3+1u].xyz * a_weights.w;
+    vec3 c2 = bone_cols[j0+2u].xyz * a_weights.x + bone_cols[j1+2u].xyz * a_weights.y + bone_cols[j2+2u].xyz * a_weights.z + bone_cols[j3+2u].xyz * a_weights.w;
+    vec3 c3 = bone_cols[j0+3u].xyz * a_weights.x + bone_cols[j1+3u].xyz * a_weights.y + bone_cols[j2+3u].xyz * a_weights.z + bone_cols[j3+3u].xyz * a_weights.w;
+    lp = c0 * lp.x + c1 * lp.y + c2 * lp.z + c3;
+    vec3 cof0 = cross(c1, c2);
+    vec3 cof1 = cross(c2, c0);
+    vec3 cof2 = cross(c0, c1);
+    float det = dot(c0, cof0);
+    vec3 sn = cof0 * ln.x + cof1 * ln.y + cof2 * ln.z;
+    if (det < 0.0) sn = -sn;
+    float snl = length(sn);
+    if (snl > 1e-6) ln = sn / snl;
+  }
+  mat4 modm = mat4(a_mx, a_my, a_mz, a_mw);
+  vec3 wpos = (modm * vec4(lp, 1.0)).xyz;
+  vec3 wn = (modm * vec4(ln, 0.0)).xyz;
   shadeVert(wpos, wn, a_uv, a_col * a_tint);
 }`;
 
@@ -4135,6 +4316,64 @@ export function readM15TangentMeshDescs(memory, ptr, count) {
   return out;
 }
 
+const M15_BONES_BYTES = 4096;
+
+export function readM15SkinMeshDescs(memory, ptr, count) {
+  const n = count >>> 0;
+  const u = new Uint32Array(memory.buffer, ptr, n * 4);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const b = i * 4;
+    out.push({ slot: u[b], vOff: u[b + 1], vCount: u[b + 2], gen: u[b + 3] });
+  }
+  return out;
+}
+
+export function readM15SkinBindings(memory, ptr, count) {
+  const n = count >>> 0;
+  const u = new Uint32Array(memory.buffer, ptr, n * 3);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const b = i * 3;
+    out.push({ tag: u[b], drawIdx: u[b + 1], palIdx: u[b + 2] });
+  }
+  return out;
+}
+
+function makeIdentitySkinPalette() {
+  const f = new Float32Array(1024);
+  for (let b = 0; b < 64; b++) {
+    const o = b * 16;
+    f[o] = 1; f[o + 5] = 1; f[o + 10] = 1; f[o + 15] = 1;
+  }
+  return f;
+}
+
+function packSkinVertBytes(jointsU8, vOff, weightsF32, vCount) {
+  const out = new Uint8Array(vCount * 20);
+  const dv = new DataView(out.buffer);
+  const base4 = vOff * 4;
+  for (let v = 0; v < vCount; v++) {
+    const o = v * 20;
+    const s = base4 + v * 4;
+    out[o] = jointsU8[s];
+    out[o + 1] = jointsU8[s + 1];
+    out[o + 2] = jointsU8[s + 2];
+    out[o + 3] = jointsU8[s + 3];
+    dv.setFloat32(o + 4, weightsF32[s], true);
+    dv.setFloat32(o + 8, weightsF32[s + 1], true);
+    dv.setFloat32(o + 12, weightsF32[s + 2], true);
+    dv.setFloat32(o + 16, weightsF32[s + 3], true);
+  }
+  return out;
+}
+
+function spliceGlslSkinned(src) {
+  const nl = src.indexOf("\n");
+  if (nl >= 0) return src.slice(0, nl + 1) + "#define FLETCH_SKINNED 1\n" + src.slice(nl + 1);
+  return "#define FLETCH_SKINNED 1\n" + src;
+}
+
 export function readM15MeshDescs(memory, ptr, count) {
   const n = count >>> 0;
   const u = new Uint32Array(memory.buffer, ptr, n * 8);
@@ -4251,39 +4490,31 @@ const M15_WEBGPU_BLENDS = [
 
 async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   if (!navigator.gpu) return null;
-  let adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-  if (!adapter) adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) return null;
-  const info = adapter.info || {};
-  const adapterDesc = `${info.vendor || ""} ${info.architecture || ""} ${info.device || ""} ${info.description || ""}`;
-  const isSoftwareAdapter = Boolean(adapter.isFallbackAdapter) || /swiftshader|llvmpipe|lavapipe|microsoft basic render|software/i.test(adapterDesc);
-  if (isSoftwareAdapter && !opts.allowFallbackAdapter) return null;
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter || (!opts?.allowSoftwareAdapter && isSoftwareWebGpuAdapter(adapter))) return null;
   const reqFeatures = [];
   const hasBc = adapter.features && adapter.features.has("texture-compression-bc");
   const hasAstc = adapter.features && adapter.features.has("texture-compression-astc");
   if (hasBc) reqFeatures.push("texture-compression-bc");
   if (hasAstc) reqFeatures.push("texture-compression-astc");
   const device = await adapter.requestDevice(reqFeatures.length ? { requiredFeatures: reqFeatures } : undefined);
+  let lost = false;
   let disposed = false;
-  let deviceLost = false;
-  if (device.lost && typeof device.lost.then === "function") {
-    device.lost.then((lossInfo) => {
-      if (disposed || lossInfo?.reason === "destroyed") return;
-      deviceLost = true;
-      opts.onDeviceLost?.(lossInfo);
-    }).catch(() => {});
-  }
+  device.lost?.then?.((info) => {
+    lost = true;
+    if (!disposed && typeof opts?.onDeviceLost === "function") opts.onDeviceLost(info);
+  });
   device.addEventListener?.("uncapturederror", (ev) => {
-    if (disposed) return;
-    opts.onGpuError?.(ev?.error?.message || String(ev?.error || "WebGPU uncapturederror"));
+    if (!disposed && typeof opts?.onUncapturedError === "function") opts.onUncapturedError(ev);
   });
   const compressedTexMask = 3 | (hasBc ? (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) : 0) | (hasAstc ? (1 << 6) | (1 << 7) : 0);
   const ctx = canvas.getContext("webgpu");
-  if (!ctx) { disposed = true; device.destroy(); return null; }
+  if (!ctx) { disposed = true; lost = true; device.destroy(); return null; }
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque" });
 
   const modShadow = device.createShaderModule({ code: WGSL_M15_SHADOW });
+  const modShadowSkin = device.createShaderModule({ code: WGSL_M15_SHADOW_SKIN });
   const mod3 = device.createShaderModule({ code: WGSL_M15_3D });
   const modSky = device.createShaderModule({ code: WGSL_M15_SKYBOX });
   const mod2 = device.createShaderModule({ code: WGSL_2D });
@@ -4390,7 +4621,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
     ],
   });
+  const bglBones = device.createBindGroupLayout({
+    entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: M15_BONES_BYTES } }],
+  });
   const c3dPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bglC3dU, bglC3dTex, bglC3dSh] });
+  const c3dSkinPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bglC3dU, bglC3dTex, bglC3dSh, bglBones] });
   const bglSky = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform", minBindingSize: M15_SKY_BYTES } },
@@ -4410,6 +4645,13 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const tangLayout = {
     arrayStride: 16,
     attributes: [{ shaderLocation: 9, offset: 0, format: "float32x4" }],
+  };
+  const skinLayout = {
+    arrayStride: 20,
+    attributes: [
+      { shaderLocation: 10, offset: 0, format: "uint8x4" },
+      { shaderLocation: 11, offset: 4, format: "float32x4" },
+    ],
   };
   const bglC2d = device.createBindGroupLayout({
     entries: [
@@ -4442,26 +4684,35 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     primitive: { topology: "triangle-list", cullMode: "none" },
     depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
   });
+  const shadowSkinInstPipe = device.createRenderPipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [bglShadow, bglBones] }),
+    vertex: { module: modShadowSkin, entryPoint: "vs_shadow_skin_inst", buffers: [v3Layout, instLayout, skinLayout] },
+    primitive: { topology: "triangle-list", cullMode: "none" },
+    depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+  });
 
-  const mkPipe3 = (fmt, depthFmt, entry, bufs) => M15_WEBGPU_BLENDS.map((blend) => device.createRenderPipeline({
-    layout: device.createPipelineLayout({ bindGroupLayouts: [bglU3, bglTex3, bglEnv] }),
+  const dynPipe3Layout = device.createPipelineLayout({ bindGroupLayouts: [bglU3, bglTex3, bglEnv] });
+  const dynSkinPipe3Layout = device.createPipelineLayout({ bindGroupLayouts: [bglU3, bglTex3, bglEnv, bglBones] });
+  const mkPipe3 = (fmt, depthFmt, entry, bufs, layout = dynPipe3Layout) => M15_WEBGPU_BLENDS.map((blend) => device.createRenderPipeline({
+    layout,
     vertex: { module: mod3, entryPoint: entry, buffers: bufs },
     fragment: { module: mod3, entryPoint: "fs_3d", targets: [{ format: fmt, blend }] },
     primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
     depthStencil: { format: depthFmt, depthWriteEnabled: true, depthCompare: "less" },
   }));
-  const dynPipe3Layout = device.createPipelineLayout({ bindGroupLayouts: [bglU3, bglTex3, bglEnv] });
   const dynPipe3Cache = new Map();
   const c3dDynPipeCache = new Map();
   const gpuDepthCmps = ["less", "less-equal", "always"];
   const gpuCullModes = ["none", "back", "front"];
-  const getDynPipe3 = (fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm) => {
-    const key = `${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}`;
+  const getDynPipe3 = (fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
+    const key = `${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${isSkinned ? 1 : 0}`;
     let p = dynPipe3Cache.get(key);
     if (!p) {
+      const entryPt = isSkinned ? "vs_3d_skin_inst" : (hasInst ? "vs_3d_inst" : "vs_3d");
+      const bufs = isSkinned ? [v3Layout, instLayout, skinLayout] : (hasInst ? [v3Layout, instLayout] : [v3Layout]);
       p = device.createRenderPipeline({
-        layout: dynPipe3Layout,
-        vertex: { module: mod3, entryPoint: hasInst ? "vs_3d_inst" : "vs_3d", buffers: hasInst ? [v3Layout, instLayout] : [v3Layout] },
+        layout: isSkinned ? dynSkinPipe3Layout : dynPipe3Layout,
+        vertex: { module: mod3, entryPoint: entryPt, buffers: bufs },
         fragment: { module: mod3, entryPoint: "fs_3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
@@ -4499,6 +4750,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         depthFmt,
         p3: mkPipe3(fmt, depthFmt, "vs_3d", [v3Layout]),
         p3Inst: mkPipe3(fmt, depthFmt, "vs_3d_inst", [v3Layout, instLayout]),
+        p3SkinInst: mkPipe3(fmt, depthFmt, "vs_3d_skin_inst", [v3Layout, instLayout, skinLayout], dynSkinPipe3Layout),
         pSky: mkPipeSky(fmt, depthFmt),
         p2: mkPipe2Set(fmt),
         pPfx: mkPipePfxSet(fmt),
@@ -4514,6 +4766,12 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   let ib3 = device.createBuffer({ size: M15_MAX_I3 * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   let instBuf = device.createBuffer({ size: M15_MAX_INST * 80, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   let ub3 = device.createBuffer({ size: M15_MAX_U3 * M15_U3_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  let ubBones = device.createBuffer({ size: M15_BONES_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(ubBones, 0, makeIdentitySkinPalette());
+  let bonesBg = device.createBindGroup({ layout: bglBones, entries: [{ binding: 0, resource: { buffer: ubBones, offset: 0, size: M15_BONES_BYTES } }] });
+  let skinPalCount = 0;
+  const skinSd3Map = new Map();
+  const skinD3xMap = new Map();
   let vb2 = device.createBuffer({ size: M15_MAX_V2 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   let ib2 = device.createBuffer({ size: M15_MAX_I2 * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   let ub2 = device.createBuffer({ size: (1 + M15_MAX_RTD) * M15_VP_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -4781,7 +5039,17 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
         depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
       });
-      entry.shadowPipes = { p: pSh, pInst: pShInst, usesTangent: entry.usesTangent };
+      let pShSkinInst = null;
+      if (entry.hasSkin) {
+        const shSkinBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout];
+        pShSkinInst = device.createRenderPipeline({
+          layout: c3dSkinPipeLayout,
+          vertex: { module: entry.mod, entryPoint: "vs_c3d_shadow_skin_inst", buffers: shSkinBufs },
+          primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
+          depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+        });
+      }
+      entry.shadowPipes = { p: pSh, pInst: pShInst, pSkinInst: pShSkinInst, usesTangent: entry.usesTangent };
     }
     return entry.shadowPipes;
   };
@@ -4807,23 +5075,38 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: true, depthCompare: "less" },
       }));
-      entry.pipes.set(pkey, { p, pInst, usesTangent: entry.usesTangent });
+      let pSkinInst = null;
+      if (entry.hasSkin) {
+        const skinBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout];
+        pSkinInst = M15_WEBGPU_BLENDS.map((blend) => device.createRenderPipeline({
+          layout: c3dSkinPipeLayout,
+          vertex: { module: entry.mod, entryPoint: "vs_c3d_skin_inst", buffers: skinBufs },
+          fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [{ format: fmt, blend }] },
+          primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
+          depthStencil: { format: depthFmt, depthWriteEnabled: true, depthCompare: "less" },
+        }));
+      }
+      entry.pipes.set(pkey, { p, pInst, pSkinInst, usesTangent: entry.usesTangent });
     }
     return entry.pipes.get(pkey);
   };
-  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm) => {
+  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
     const skey = `${slot}:${gen}`;
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
-    const key = `${skey}:${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}`;
+    const useSkin = Boolean(isSkinned && entry.hasSkin);
+    const key = `${skey}:${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${useSkin ? 1 : 0}`;
     let p = c3dDynPipeCache.get(key);
     if (!p) {
-      const bufs = hasInst
-        ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
-        : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
+      const bufs = useSkin
+        ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout])
+        : hasInst
+          ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
+          : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
+      const entryPt = useSkin ? "vs_c3d_skin_inst" : (hasInst ? "vs_c3d_inst" : "vs_c3d");
       p = device.createRenderPipeline({
-        layout: c3dPipeLayout,
-        vertex: { module: entry.mod, entryPoint: hasInst ? "vs_c3d_inst" : "vs_c3d", buffers: bufs },
+        layout: useSkin ? c3dSkinPipeLayout : c3dPipeLayout,
+        vertex: { module: entry.mod, entryPoint: entryPt, buffers: bufs },
         fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
@@ -4834,6 +5117,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
 
   const syncShaders3D = (descs, srcBytes, drawsBytes) => {
+    if (lost || disposed) return;
     const alive = new Set();
     const src = srcBytes ? (srcBytes instanceof Uint8Array ? srcBytes : new Uint8Array(srcBytes)) : new Uint8Array(0);
     if (Array.isArray(descs)) {
@@ -4845,7 +5129,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           if (d.wgslLen > 0 && d.wgslOff + d.wgslLen <= src.byteLength) {
             const code = c3dDecoder.decode(src.subarray(d.wgslOff, d.wgslOff + d.wgslLen));
             const mod = device.createShaderModule({ code });
-            c3dShaderCache.set(skey, { mod, pipes: new Map(), usesTangent: code.includes("@location(9)") });
+            c3dShaderCache.set(skey, {
+              mod, pipes: new Map(),
+              usesTangent: code.includes("@location(9)"),
+              hasSkin: code.includes("vs_c3d_skin_inst"),
+            });
           }
         }
       }
@@ -4881,6 +5169,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
 
   const syncShaders2D = (descs, srcBytes, drawsBytes) => {
+    if (lost || disposed) return;
     const alive = new Set();
     const src = srcBytes ? (srcBytes instanceof Uint8Array ? srcBytes : new Uint8Array(srcBytes)) : new Uint8Array(0);
     if (Array.isArray(descs)) {
@@ -4904,6 +5193,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
 
   const syncTangents3D = (v3TangsF32, meshDescs, meshTangsF32) => {
+    if (lost || disposed) return;
     if (v3TangsF32 && v3TangsF32.length >= 4) {
       const vc = Math.floor(v3TangsF32.length / 4);
       const bytes = vc * 16;
@@ -4945,8 +5235,67 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     }
   };
 
+  const syncSkins3D = (meshDescs, jointsU8, weightsF32, palettesF32, bindings) => {
+    if (lost || disposed) return;
+    skinSd3Map.clear();
+    skinD3xMap.clear();
+    skinPalCount = 0;
+    if (palettesF32 && palettesF32.length >= 1024) {
+      const pc = Math.floor(palettesF32.length / 1024);
+      const bytes = pc * M15_BONES_BYTES;
+      const gb = ensureGpuBuf(ubBones, bytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      ubBones = gb.buf;
+      if (gb.grown) {
+        bonesBg = device.createBindGroup({ layout: bglBones, entries: [{ binding: 0, resource: { buffer: ubBones, offset: 0, size: M15_BONES_BYTES } }] });
+      }
+      device.queue.writeBuffer(ubBones, 0, palettesF32.buffer, palettesF32.byteOffset, bytes);
+      skinPalCount = pc;
+    }
+    if (Array.isArray(bindings) && skinPalCount > 0) {
+      for (const b of bindings) {
+        if (!b || b.palIdx >= skinPalCount) continue;
+        if (b.tag === 1) skinSd3Map.set(b.drawIdx, b.palIdx);
+        else skinD3xMap.set(b.drawIdx, b.palIdx);
+      }
+    }
+    if (Array.isArray(meshDescs)) {
+      const seen = new Set();
+      for (const md of meshDescs) {
+        if (!md || !md.slot) continue;
+        const entry = meshCache.get(md.slot);
+        if (!entry) continue;
+        const vc = md.vCount >>> 0;
+        const vOff = md.vOff >>> 0;
+        if (vc === 0 || !jointsU8 || !weightsF32 ||
+            !inRange(vOff * 4, vc * 4, jointsU8.length) ||
+            !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
+        seen.add(md.slot);
+        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
+        const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
+        if (!entry.sbuf || packed.byteLength > entry.sCap) {
+          if (entry.sbuf) entry.sbuf.destroy();
+          entry.sbuf = device.createBuffer({ size: Math.max(20, packed.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+          entry.sCap = Math.max(20, packed.byteLength);
+        }
+        device.queue.writeBuffer(entry.sbuf, 0, packed);
+        entry.sVertCount = vc;
+        entry.sGen = md.gen >>> 0;
+      }
+      for (const [slot, entry] of meshCache.entries()) {
+        if (!seen.has(slot) && entry.sbuf) {
+          entry.sbuf.destroy();
+          entry.sbuf = null;
+          entry.sCap = 0;
+          entry.sVertCount = 0;
+          entry.sGen = 0;
+        }
+      }
+    }
+  };
+
   // Upload or evict retained static GPU meshes exported by `FrameControl.export_gpu_meshes`.
   const syncMeshes = (descs, vertsBytes, indicesBytes) => {
+    if (lost || disposed) return;
     const alive = new Set();
     for (const m of descs) {
       if ((m.flags & 2) === 0 || !m.meshSlot) continue;
@@ -4970,6 +5319,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             entry.vbuf.destroy();
             entry.ibuf.destroy();
             if (entry.tbuf) entry.tbuf.destroy();
+            if (entry.sbuf) entry.sbuf.destroy();
             meshCache.delete(m.meshSlot);
           }
           continue;
@@ -4997,8 +5347,9 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           entry.vbuf.destroy();
           entry.ibuf.destroy();
           if (entry.tbuf) entry.tbuf.destroy();
+          if (entry.sbuf) entry.sbuf.destroy();
         }
-        meshCache.set(m.meshSlot, { vbuf, ibuf, tbuf: null, tCap: 0, tVertCount: 0, tGen: 0, vCap: vBytes, iCap: iBytes, vertCount: m.vertCount >>> 0, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0 });
+        meshCache.set(m.meshSlot, { vbuf, ibuf, tbuf: null, tCap: 0, tVertCount: 0, tGen: 0, sbuf: null, sCap: 0, sVertCount: 0, sGen: 0, vCap: vBytes, iCap: iBytes, vertCount: m.vertCount >>> 0, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0 });
       }
     }
     for (const [slot, entry] of meshCache.entries()) {
@@ -5006,6 +5357,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         entry.vbuf.destroy();
         entry.ibuf.destroy();
         if (entry.tbuf) entry.tbuf.destroy();
+        if (entry.sbuf) entry.sbuf.destroy();
         meshCache.delete(slot);
       }
     }
@@ -5071,15 +5423,19 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
 
   const renderPreparedGpu = (e, s) => {
-      if (disposed || deviceLost) return null;
+      if (lost || disposed) return null;
       if (!getViews) getViews = makeMemViews(e.memory);
       const mv = getViews();
       const d = readSceneHdr(e.memory, s.hdr.p);
       const ex = readM15ExtHdr(e.memory, s.ehdr.p);
       const lim = s.lim || M15_DEFAULT_LIMITS;
-      if (d.v3Count > lim.maxV3 || d.i3Count > lim.maxI3 || d.d3Count > lim.maxD3 || d.u3Count > lim.maxU3) return null;
-      if (d.v2Count > lim.maxV2 || d.i2Count > lim.maxI2 || d.d2Count > lim.maxD2 || d.texCount > lim.maxTd || d.texBytes > lim.maxTp) return null;
-      if (ex.shadowD3Count > lim.maxSd3 || ex.d3ExCount > lim.maxD3x || ex.instCount > lim.maxInst || ex.d2ExCount > lim.maxD2x || ex.rtCount > lim.maxRtd || ex.postfxCount > lim.maxPfx) return null;
+      if (d.v3Count > lim.maxV3 || d.i3Count > lim.maxI3 || d.d3Count > lim.maxD3 || d.u3Count > lim.maxU3 ||
+          d.v2Count > lim.maxV2 || d.i2Count > lim.maxI2 || d.d2Count > lim.maxD2 || d.texCount > lim.maxTd || d.texBytes > lim.maxTp ||
+          ex.shadowD3Count > lim.maxSd3 || ex.d3ExCount > lim.maxD3x || ex.instCount > lim.maxInst || ex.d2ExCount > lim.maxD2x || ex.rtCount > lim.maxRtd || ex.postfxCount > lim.maxPfx) {
+        skinSd3Map.clear();
+        skinD3xMap.clear();
+        return null;
+      }
       const sd3 = readM15D3Ex(e.memory, s.sd3.p, ex.shadowD3Count);
       const d3x = readM15D3Ex(e.memory, s.d3x.p, ex.d3ExCount);
       const d2x = readM15D2Ex(e.memory, s.d2x.p, ex.d2ExCount);
@@ -5429,7 +5785,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           sp.setVertexBuffer(0, vb3);
           sp.setIndexBuffer(ib3, "uint32");
           let lastCasc = -1;
-          for (const item of sd3) {
+          for (let sdi = 0; sdi < sd3.length; sdi++) {
+            const item = sd3[sdi];
             const meshSlot = (item.targetRt >>> 16) & 0xFFFF;
             const gm = meshSlot > 0 ? meshCache.get(meshSlot) : null;
             if (meshSlot > 0 && !gm) continue;
@@ -5437,6 +5794,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const casc = ex.csmEnabled ? (item.targetRt & 1) : 0;
             const shC3dTag = (item.targetRt >>> 8) & 0xFF;
             const shC3dIdx1 = shC3dTag > 0 ? ((item.flags & 0xFFFF) || shC3dTag) : 0;
+            const shPalIdx = skinSd3Map.get(sdi);
+            const shSkinned = Boolean(shPalIdx !== undefined && shPalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
             if (gm) { sp.setVertexBuffer(0, gm.vbuf); sp.setIndexBuffer(gm.ibuf, "uint32"); }
             else { sp.setVertexBuffer(0, vb3); sp.setIndexBuffer(ib3, "uint32"); }
             if (shC3dIdx1 > 0 && shC3dIdx1 <= c3dCount) {
@@ -5479,9 +5838,17 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                   : null;
                 if (item.instanceCount > 0) {
                   if (!inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
-                  sp.setPipeline(shPipes.pInst);
-                  sp.setVertexBuffer(1, instBuf);
-                  if (shTangBuf) sp.setVertexBuffer(2, shTangBuf);
+                  if (shSkinned && shPipes.pSkinInst) {
+                    sp.setPipeline(shPipes.pSkinInst);
+                    sp.setVertexBuffer(1, instBuf);
+                    if (shTangBuf) { sp.setVertexBuffer(2, shTangBuf); sp.setVertexBuffer(3, gm.sbuf); }
+                    else { sp.setVertexBuffer(2, gm.sbuf); }
+                    sp.setBindGroup(3, bonesBg, [shPalIdx * M15_BONES_BYTES]);
+                  } else {
+                    sp.setPipeline(shPipes.pInst);
+                    sp.setVertexBuffer(1, instBuf);
+                    if (shTangBuf) sp.setVertexBuffer(2, shTangBuf);
+                  }
                   sp.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
                 } else {
                   sp.setPipeline(shPipes.p);
@@ -5498,8 +5865,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             }
             if (item.instanceCount > 0) {
               if (!inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
-              sp.setPipeline(shadowInstPipe);
-              sp.setVertexBuffer(1, instBuf);
+              if (shSkinned) {
+                sp.setPipeline(shadowSkinInstPipe);
+                sp.setVertexBuffer(1, instBuf);
+                sp.setVertexBuffer(2, gm.sbuf);
+                sp.setBindGroup(1, bonesBg, [shPalIdx * M15_BONES_BYTES]);
+              } else {
+                sp.setPipeline(shadowInstPipe);
+                sp.setVertexBuffer(1, instBuf);
+              }
               sp.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
             } else {
               sp.setPipeline(shadowPipe);
@@ -5512,7 +5886,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
 
       const emit3dList = (pass, pipes, rtSlot, drawSky, phaseFilter = null) => {
         const selfTex = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.texSlot || 0) : 0;
-        for (const item of d3x) {
+        for (let d3i = 0; d3i < d3x.length; d3i++) {
+          const item = d3x[d3i];
           if ((item.targetRt & 0xFF) !== rtSlot) continue;
           if (phaseFilter !== null && (((item.texSlot & 0x01000000) !== 0) ? 1 : 0) !== phaseFilter) continue;
           const meshSlot = (item.targetRt >>> 16) & 0xFFFF;
@@ -5520,6 +5895,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           if (meshSlot > 0 && !gm) continue;
           if (item.indexCount === 0 || (gm ? !inRange(item.firstIndex, item.indexCount, gm.indexCount) : !inRange(item.firstIndex, item.indexCount, d.i3Count)) || item.uniformIdx >= d.u3Count) continue;
           if (item.instanceCount > 0 && !inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
+          const d3PalIdx = skinD3xMap.get(d3i);
+          const d3Skinned = Boolean(d3PalIdx !== undefined && d3PalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
           if (gm) { pass.setVertexBuffer(0, gm.vbuf); pass.setIndexBuffer(gm.ibuf, "uint32"); }
           else { pass.setVertexBuffer(0, vb3); pass.setIndexBuffer(ib3, "uint32"); }
           const rawSlot = item.texSlot & 65535;
@@ -5584,9 +5961,17 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                 ? (gm ? ((gm.tbuf && gm.tVertCount >= gm.vertCount) ? gm.tbuf : ensureFallbackTang(gm.vertCount)) : ((tb3VertCount >= d.v3Count && tb3VertCount > 0) ? tb3 : ensureFallbackTang(d.v3Count)))
                 : null;
               if (item.instanceCount > 0) {
-                pass.setPipeline(useDynC3 ? (getC3dDynPipe(cU[0], cU[1], pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) || cPipes.pInst[blendIdx]) : cPipes.pInst[blendIdx]);
-                pass.setVertexBuffer(1, instBuf);
-                if (cTangBuf) pass.setVertexBuffer(2, cTangBuf);
+                if (d3Skinned && cPipes.pSkinInst) {
+                  pass.setPipeline(useDynC3 ? (getC3dDynPipe(cU[0], cU[1], pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true) || cPipes.pSkinInst[blendIdx]) : cPipes.pSkinInst[blendIdx]);
+                  pass.setVertexBuffer(1, instBuf);
+                  if (cTangBuf) { pass.setVertexBuffer(2, cTangBuf); pass.setVertexBuffer(3, gm.sbuf); }
+                  else { pass.setVertexBuffer(2, gm.sbuf); }
+                  pass.setBindGroup(3, bonesBg, [d3PalIdx * M15_BONES_BYTES]);
+                } else {
+                  pass.setPipeline(useDynC3 ? (getC3dDynPipe(cU[0], cU[1], pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) || cPipes.pInst[blendIdx]) : cPipes.pInst[blendIdx]);
+                  pass.setVertexBuffer(1, instBuf);
+                  if (cTangBuf) pass.setVertexBuffer(2, cTangBuf);
+                }
               } else {
                 pass.setPipeline(useDynC3 ? (getC3dDynPipe(cU[0], cU[1], pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) || cPipes.p[blendIdx]) : cPipes.p[blendIdx]);
                 if (cTangBuf) pass.setVertexBuffer(1, cTangBuf);
@@ -5642,8 +6027,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           }
           const useDyn3 = rsOpaque || rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
           if (item.instanceCount > 0) {
-            pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) : pipes.p3Inst[blendIdx]);
-            pass.setVertexBuffer(1, instBuf);
+            if (d3Skinned) {
+              pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true) : pipes.p3SkinInst[blendIdx]);
+              pass.setVertexBuffer(1, instBuf);
+              pass.setVertexBuffer(2, gm.sbuf);
+              pass.setBindGroup(3, bonesBg, [d3PalIdx * M15_BONES_BYTES]);
+            } else {
+              pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) : pipes.p3Inst[blendIdx]);
+              pass.setVertexBuffer(1, instBuf);
+            }
           } else {
             pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) : pipes.p3[blendIdx]);
           }
@@ -5885,9 +6277,12 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
 
       device.queue.submit([enc.finish()]);
       tb3VertCount = 0;
+      skinSd3Map.clear();
+      skinD3xMap.clear();
       return { d, ex };
   };
   const syncCompressedTextures = (descs, bytes) => {
+    if (lost || disposed) return;
     const gpuFmts = ["rgba8unorm", "rgba8unorm-srgb", "bc3-rgba-unorm", "bc3-rgba-unorm-srgb", "bc7-rgba-unorm", "bc7-rgba-unorm-srgb", "astc-4x4-unorm", "astc-4x4-unorm-srgb"];
     const seen = new Set();
     for (const cd of descs || []) {
@@ -5944,14 +6339,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
   return {
     name: "webgpu",
+    isLost: () => lost,
     compressedTexMask,
-    isLost: () => deviceLost,
     syncMeshes,
     syncCompressedTextures,
     setExt3D,
     syncShaders3D,
     syncShaders2D,
     syncTangents3D,
+    syncSkins3D,
     renderPrepared: renderPreparedGpu,
     render(e, s, tick) {
       if (!callM15Scene(e, s, width, height, tick)) return null;
@@ -5959,17 +6355,18 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     },
     dispose() {
       disposed = true;
+      lost = true;
       pbrBgCache.clear();
       pfxTexBgCache.clear();
       c2dBgCache.clear();
       c2dShaderCache.clear();
-      for (const m of meshCache.values()) { m.vbuf.destroy(); m.ibuf.destroy(); if (m.tbuf) m.tbuf.destroy(); }
+      for (const m of meshCache.values()) { m.vbuf.destroy(); m.ibuf.destroy(); if (m.tbuf) m.tbuf.destroy(); if (m.sbuf) m.sbuf.destroy(); }
       meshCache.clear();
       for (const c of texCache.values()) c.tex.destroy();
       texCache.clear();
       for (const c of rtCache.values()) { c.colorTex.destroy(); c.depthTex.destroy(); }
       rtCache.clear();
-      vb3.destroy(); ib3.destroy(); tb3.destroy(); if (fallbackTangBuf) fallbackTangBuf.destroy(); instBuf.destroy(); ub3.destroy();
+      vb3.destroy(); ib3.destroy(); tb3.destroy(); if (fallbackTangBuf) fallbackTangBuf.destroy(); instBuf.destroy(); ub3.destroy(); ubBones.destroy();
       vb2.destroy(); ib2.destroy(); ub2.destroy();
       vbC2d.destroy(); ubC2dFrame.destroy(); ubC2dParams.destroy();
       c3dShaderCache.clear(); c3dTexBgCache.clear(); c3dShBgCache.clear();
@@ -5989,17 +6386,27 @@ function createM15WebGl2Backend(canvas, width, height) {
   const hasHdrFbo = Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
   const progSh = compileGlProgram(gl, GLSL_M15_VS_SHADOW, GLSL_M15_FS_SHADOW);
   const progShInst = compileGlProgram(gl, GLSL_M15_VS_SHADOW_INST, GLSL_M15_FS_SHADOW);
+  const progShSkinInst = compileGlProgram(gl, GLSL_M15_VS_SHADOW_SKIN_INST, GLSL_M15_FS_SHADOW);
   const prog3 = compileGlProgram(gl, GLSL_M15_VS_3D, GLSL_M15_FS_3D);
   const prog3Inst = compileGlProgram(gl, GLSL_M15_VS_3D_INST, GLSL_M15_FS_3D);
+  const prog3SkinInst = compileGlProgram(gl, GLSL_M15_VS_3D_SKIN_INST, GLSL_M15_FS_3D);
   const progSky = compileGlProgram(gl, GLSL_M15_VS_SKY, GLSL_M15_FS_SKY);
   const prog2 = compileGlProgram(gl, GLSL_M15_VS_2D, GLSL_FS);
   const progPfx = compileGlProgram(gl, GLSL_M15_VS_POSTFX, GLSL_M15_FS_POSTFX);
+  const bindSkinBonesBlock = (prog) => {
+    const blk = gl.getUniformBlockIndex(prog, "SkinBones");
+    if (blk !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog, blk, 2);
+  };
+  bindSkinBonesBlock(progShSkinInst);
+  bindSkinBonesBlock(prog3SkinInst);
 
   const locs = {
     shEnv: gl.getUniformLocation(progSh, "u_env"),
     shIEnv: gl.getUniformLocation(progShInst, "u_env"),
+    shSkinIEnv: gl.getUniformLocation(progShSkinInst, "u_env"),
     p3Data: gl.getUniformLocation(prog3, "u_data"), p3Env: gl.getUniformLocation(prog3, "u_env"), p3Ext: gl.getUniformLocation(prog3, "u_ext"), p3Flip: gl.getUniformLocation(prog3, "u_flip_y"), p3Tex: gl.getUniformLocation(prog3, "u_tex"), p3Sh: gl.getUniformLocation(prog3, "u_shadow_tex"), p3Norm: gl.getUniformLocation(prog3, "u_normal_tex"), p3Mr: gl.getUniformLocation(prog3, "u_mr_tex"), p3Em: gl.getUniformLocation(prog3, "u_em_tex"), p3EnvTex: gl.getUniformLocation(prog3, "u_env_tex"),
     p3IData: gl.getUniformLocation(prog3Inst, "u_data"), p3IEnv: gl.getUniformLocation(prog3Inst, "u_env"), p3IExt: gl.getUniformLocation(prog3Inst, "u_ext"), p3IFlip: gl.getUniformLocation(prog3Inst, "u_flip_y"), p3ITex: gl.getUniformLocation(prog3Inst, "u_tex"), p3ISh: gl.getUniformLocation(prog3Inst, "u_shadow_tex"), p3INorm: gl.getUniformLocation(prog3Inst, "u_normal_tex"), p3IMr: gl.getUniformLocation(prog3Inst, "u_mr_tex"), p3IEm: gl.getUniformLocation(prog3Inst, "u_em_tex"), p3IEnvTex: gl.getUniformLocation(prog3Inst, "u_env_tex"),
+    p3SkinIData: gl.getUniformLocation(prog3SkinInst, "u_data"), p3SkinIEnv: gl.getUniformLocation(prog3SkinInst, "u_env"), p3SkinIExt: gl.getUniformLocation(prog3SkinInst, "u_ext"), p3SkinIFlip: gl.getUniformLocation(prog3SkinInst, "u_flip_y"), p3SkinITex: gl.getUniformLocation(prog3SkinInst, "u_tex"), p3SkinISh: gl.getUniformLocation(prog3SkinInst, "u_shadow_tex"), p3SkinINorm: gl.getUniformLocation(prog3SkinInst, "u_normal_tex"), p3SkinIMr: gl.getUniformLocation(prog3SkinInst, "u_mr_tex"), p3SkinIEm: gl.getUniformLocation(prog3SkinInst, "u_em_tex"), p3SkinIEnvTex: gl.getUniformLocation(prog3SkinInst, "u_env_tex"),
     skyData: gl.getUniformLocation(progSky, "u_sky"), skyEnv: gl.getUniformLocation(progSky, "u_env"), skyFlip: gl.getUniformLocation(progSky, "u_flip_y"),
     p2Vp: gl.getUniformLocation(prog2, "u_viewport"), p2Flip: gl.getUniformLocation(prog2, "u_flip_y"), p2Tex: gl.getUniformLocation(prog2, "u_tex"),
     pfxVp: gl.getUniformLocation(progPfx, "u_vp"), pfxFlip: gl.getUniformLocation(progPfx, "u_flip_y"), pfxMeta: gl.getUniformLocation(progPfx, "u_meta"), pfxP: gl.getUniformLocation(progPfx, "u_p"), pfxTint: gl.getUniformLocation(progPfx, "u_tint"), pfxSrc: gl.getUniformLocation(progPfx, "u_src"), pfxDepth: gl.getUniformLocation(progPfx, "u_depth"),
@@ -6081,7 +6488,28 @@ function createM15WebGl2Backend(canvas, width, height) {
   gl.bufferData(gl.UNIFORM_BUFFER, ubC2dFrameCap, gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.UNIFORM_BUFFER, ubC2dParams);
   gl.bufferData(gl.UNIFORM_BUFFER, ubC2dParamsCap, gl.DYNAMIC_DRAW);
+  const bonesUboStride = Math.ceil(M15_BONES_BYTES / uboAlign) * uboAlign;
+  const glBonesUbo = gl.createBuffer();
+  let glBonesUboCap = bonesUboStride;
+  let glBonesStaging = new Uint8Array(bonesUboStride);
+  glBonesStaging.set(new Uint8Array(makeIdentitySkinPalette().buffer), 0);
+  gl.bindBuffer(gl.UNIFORM_BUFFER, glBonesUbo);
+  gl.bufferData(gl.UNIFORM_BUFFER, glBonesStaging, gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+  let skinPalCount = 0;
+  const skinSd3Map = new Map();
+  const skinD3xMap = new Map();
+  const bindSkinAttribs = (sbuf) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, sbuf);
+    gl.enableVertexAttribArray(10);
+    gl.vertexAttribIPointer(10, 4, gl.UNSIGNED_BYTE, 20, 0);
+    gl.enableVertexAttribArray(11);
+    gl.vertexAttribPointer(11, 4, gl.FLOAT, false, 20, 4);
+  };
+  const unbindSkinAttribs = () => {
+    gl.disableVertexAttribArray(10);
+    gl.disableVertexAttribArray(11);
+  };
 
   const bindInstBase = (firstInstance) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
@@ -6220,6 +6648,7 @@ function createM15WebGl2Backend(canvas, width, height) {
             gl.deleteBuffer(entry.vbuf);
             gl.deleteBuffer(entry.ibuf);
             if (entry.tbuf) gl.deleteBuffer(entry.tbuf);
+            if (entry.sbuf) gl.deleteBuffer(entry.sbuf);
             meshCache.delete(m.meshSlot);
           }
           continue;
@@ -6280,8 +6709,9 @@ function createM15WebGl2Backend(canvas, width, height) {
           gl.deleteBuffer(entry.vbuf);
           gl.deleteBuffer(entry.ibuf);
           if (entry.tbuf) gl.deleteBuffer(entry.tbuf);
+          if (entry.sbuf) gl.deleteBuffer(entry.sbuf);
         }
-        meshCache.set(m.meshSlot, { vbuf: mvbuf, ibuf: mibuf, tbuf: null, tCap: 0, tVertCount: 0, tGen: 0, vCap: vBytes, iCap: iBytes, vao3: mvao3, vao3Inst: mvao3Inst, vertCount: m.vertCount >>> 0, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0 });
+        meshCache.set(m.meshSlot, { vbuf: mvbuf, ibuf: mibuf, tbuf: null, tCap: 0, tVertCount: 0, tGen: 0, sbuf: null, sCap: 0, sVertCount: 0, sGen: 0, vCap: vBytes, iCap: iBytes, vao3: mvao3, vao3Inst: mvao3Inst, vertCount: m.vertCount >>> 0, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0 });
       }
     }
     for (const [slot, entry] of meshCache.entries()) {
@@ -6291,6 +6721,7 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.deleteBuffer(entry.vbuf);
         gl.deleteBuffer(entry.ibuf);
         if (entry.tbuf) gl.deleteBuffer(entry.tbuf);
+        if (entry.sbuf) gl.deleteBuffer(entry.sbuf);
         meshCache.delete(slot);
       }
     }
@@ -6403,11 +6834,23 @@ function createM15WebGl2Backend(canvas, width, height) {
             const progInst = compileGlProgram(gl, vsi, fs);
             const progSh = compileGlProgram(gl, vs, GLSL_M15_FS_SHADOW);
             const progShInst = compileGlProgram(gl, vsi, GLSL_M15_FS_SHADOW);
+            let progSkinInst = null;
+            let progShSkinInst = null;
+            if (vsi.includes("FLETCH_SKINNED")) {
+              const vsiSkin = spliceGlslSkinned(vsi);
+              progSkinInst = compileGlProgram(gl, vsiSkin, fs);
+              progShSkinInst = compileGlProgram(gl, vsiSkin, GLSL_M15_FS_SHADOW);
+              bindSkinBonesBlock(progSkinInst);
+              bindSkinBonesBlock(progShSkinInst);
+            }
             c3dProgCache.set(skey, {
               prog, progInst, progSh, progShInst,
+              progSkinInst, progShSkinInst,
               usesTangent: vs.includes("layout(location=9)"),
               loc: getC3dLocs(prog), locI: getC3dLocs(progInst),
               locSh: getC3dLocs(progSh), locShI: getC3dLocs(progShInst),
+              locSkinI: progSkinInst ? getC3dLocs(progSkinInst) : null,
+              locShSkinI: progShSkinInst ? getC3dLocs(progShSkinInst) : null,
             });
           }
         }
@@ -6419,6 +6862,8 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.deleteProgram(entry.progInst);
         gl.deleteProgram(entry.progSh);
         gl.deleteProgram(entry.progShInst);
+        if (entry.progSkinInst) gl.deleteProgram(entry.progSkinInst);
+        if (entry.progShSkinInst) gl.deleteProgram(entry.progShSkinInst);
         c3dProgCache.delete(skey);
       }
     }
@@ -6508,15 +6953,82 @@ function createM15WebGl2Backend(canvas, width, height) {
     }
   };
 
+  const syncSkins3D = (meshDescs, jointsU8, weightsF32, palettesF32, bindings) => {
+    gl.bindVertexArray(null);
+    skinSd3Map.clear();
+    skinD3xMap.clear();
+    skinPalCount = 0;
+    if (palettesF32 && palettesF32.length >= 1024) {
+      const pc = Math.floor(palettesF32.length / 1024);
+      const totalBytes = pc * bonesUboStride;
+      if (totalBytes > glBonesStaging.byteLength) glBonesStaging = new Uint8Array(totalBytes);
+      const pBytes = new Uint8Array(palettesF32.buffer, palettesF32.byteOffset, pc * M15_BONES_BYTES);
+      for (let pi = 0; pi < pc; pi++) {
+        glBonesStaging.set(pBytes.subarray(pi * M15_BONES_BYTES, (pi + 1) * M15_BONES_BYTES), pi * bonesUboStride);
+      }
+      gl.bindBuffer(gl.UNIFORM_BUFFER, glBonesUbo);
+      glBonesUboCap = ensureGlCap(glBonesUbo, gl.UNIFORM_BUFFER, glBonesUboCap, totalBytes);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, glBonesStaging.subarray(0, totalBytes));
+      gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+      skinPalCount = pc;
+    }
+    if (Array.isArray(bindings) && skinPalCount > 0) {
+      for (const b of bindings) {
+        if (!b || b.palIdx >= skinPalCount) continue;
+        if (b.tag === 1) skinSd3Map.set(b.drawIdx, b.palIdx);
+        else skinD3xMap.set(b.drawIdx, b.palIdx);
+      }
+    }
+    if (Array.isArray(meshDescs)) {
+      const seen = new Set();
+      for (const md of meshDescs) {
+        if (!md || !md.slot) continue;
+        const entry = meshCache.get(md.slot);
+        if (!entry) continue;
+        const vc = md.vCount >>> 0;
+        const vOff = md.vOff >>> 0;
+        if (vc === 0 || !jointsU8 || !weightsF32 ||
+            !inRange(vOff * 4, vc * 4, jointsU8.length) ||
+            !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
+        seen.add(md.slot);
+        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
+        const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
+        if (!entry.sbuf) entry.sbuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, entry.sbuf);
+        if (packed.byteLength > entry.sCap) {
+          gl.bufferData(gl.ARRAY_BUFFER, packed, gl.STATIC_DRAW);
+          entry.sCap = packed.byteLength;
+        } else {
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed);
+        }
+        entry.sVertCount = vc;
+        entry.sGen = md.gen >>> 0;
+      }
+      for (const [slot, entry] of meshCache.entries()) {
+        if (!seen.has(slot) && entry.sbuf) {
+          gl.deleteBuffer(entry.sbuf);
+          entry.sbuf = null;
+          entry.sCap = 0;
+          entry.sVertCount = 0;
+          entry.sGen = 0;
+        }
+      }
+    }
+  };
+
   const renderPreparedGl = (e, s) => {
       if (!getViews) getViews = makeMemViews(e.memory);
       const mv = getViews();
       const d = readSceneHdr(e.memory, s.hdr.p);
       const ex = readM15ExtHdr(e.memory, s.ehdr.p);
       const lim = s.lim || M15_DEFAULT_LIMITS;
-      if (d.v3Count > lim.maxV3 || d.i3Count > lim.maxI3 || d.d3Count > lim.maxD3 || d.u3Count > lim.maxU3) return null;
-      if (d.v2Count > lim.maxV2 || d.i2Count > lim.maxI2 || d.d2Count > lim.maxD2 || d.texCount > lim.maxTd || d.texBytes > lim.maxTp) return null;
-      if (ex.shadowD3Count > lim.maxSd3 || ex.d3ExCount > lim.maxD3x || ex.instCount > lim.maxInst || ex.d2ExCount > lim.maxD2x || ex.rtCount > lim.maxRtd || ex.postfxCount > lim.maxPfx) return null;
+      if (d.v3Count > lim.maxV3 || d.i3Count > lim.maxI3 || d.d3Count > lim.maxD3 || d.u3Count > lim.maxU3 ||
+          d.v2Count > lim.maxV2 || d.i2Count > lim.maxI2 || d.d2Count > lim.maxD2 || d.texCount > lim.maxTd || d.texBytes > lim.maxTp ||
+          ex.shadowD3Count > lim.maxSd3 || ex.d3ExCount > lim.maxD3x || ex.instCount > lim.maxInst || ex.d2ExCount > lim.maxD2x || ex.rtCount > lim.maxRtd || ex.postfxCount > lim.maxPfx) {
+        skinSd3Map.clear();
+        skinD3xMap.clear();
+        return null;
+      }
       const sd3 = readM15D3Ex(e.memory, s.sd3.p, ex.shadowD3Count);
       const d3x = readM15D3Ex(e.memory, s.d3x.p, ex.d3ExCount);
       const d2x = readM15D2Ex(e.memory, s.d2x.p, ex.d2ExCount);
@@ -6699,7 +7211,8 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.depthMask(true);
         gl.depthFunc(gl.LESS);
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        for (const item of sd3) {
+        for (let sdi = 0; sdi < sd3.length; sdi++) {
+          const item = sd3[sdi];
           const meshSlot = (item.targetRt >>> 16) & 0xFFFF;
           const gm = meshSlot > 0 ? meshCache.get(meshSlot) : null;
           if (meshSlot > 0 && !gm) continue;
@@ -6707,6 +7220,8 @@ function createM15WebGl2Backend(canvas, width, height) {
           const casc = ex.csmEnabled ? (item.targetRt & 1) : 0;
           const shC3dTag = (item.targetRt >>> 8) & 0xFF;
           const shC3dIdx1 = shC3dTag > 0 ? ((item.flags & 0xFFFF) || shC3dTag) : 0;
+          const shPalIdx = skinSd3Map.get(sdi);
+          const shSkinned = Boolean(shPalIdx !== undefined && shPalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
           gl.viewport(casc * shadowSize, 0, shadowSize, shadowSize);
           const shEnv = casc === 1 ? envArrC1 : envRaw;
           if (shC3dIdx1 > 0 && shC3dIdx1 <= c3dCount) {
@@ -6717,9 +7232,10 @@ function createM15WebGl2Backend(canvas, width, height) {
               const sf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES, 120);
               const pf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES + M15_C3D_SCENE_BYTES, 256);
               const isInst = item.instanceCount > 0;
-              const loc = isInst ? cEnt.locShI : cEnt.locSh;
+              const useSkinC3 = Boolean(isInst && shSkinned && cEnt.progShSkinInst && cEnt.locShSkinI);
+              const loc = useSkinC3 ? cEnt.locShSkinI : (isInst ? cEnt.locShI : cEnt.locSh);
               gl.colorMask(false, false, false, false);
-              gl.useProgram(isInst ? cEnt.progShInst : cEnt.progSh);
+              gl.useProgram(useSkinC3 ? cEnt.progShSkinInst : (isInst ? cEnt.progShInst : cEnt.progSh));
               for (let ai = 0; ai < 8; ai++) {
                 const raw = cU[2 + ai] & 0xFFFFFF;
                 const aSf = raw !== 0 ? ((cU[2 + ai] >>> 24) & 3) : 1;
@@ -6759,7 +7275,12 @@ function createM15WebGl2Backend(canvas, width, height) {
                     gl.vertexAttrib4f(9, 1, 0, 0, 1);
                   }
                 }
+                if (useSkinC3) {
+                  bindSkinAttribs(gm.sbuf);
+                  gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, glBonesUbo, shPalIdx * bonesUboStride, M15_BONES_BYTES);
+                }
                 gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+                if (useSkinC3) unbindSkinAttribs();
                 if (boundTang) gl.disableVertexAttribArray(9);
               } else {
                 gl.bindVertexArray(gm ? gm.vao3 : vao3);
@@ -6785,11 +7306,22 @@ function createM15WebGl2Backend(canvas, width, height) {
           }
           if (item.instanceCount > 0) {
             if (!inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
-            gl.useProgram(progShInst);
-            gl.uniform4fv(locs.shIEnv, shEnv);
-            gl.bindVertexArray(gm ? gm.vao3Inst : vao3Inst);
-            bindInstBase(item.firstInstance);
-            gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+            if (shSkinned) {
+              gl.useProgram(progShSkinInst);
+              gl.uniform4fv(locs.shSkinIEnv, shEnv);
+              gl.bindVertexArray(gm.vao3Inst);
+              bindInstBase(item.firstInstance);
+              bindSkinAttribs(gm.sbuf);
+              gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, glBonesUbo, shPalIdx * bonesUboStride, M15_BONES_BYTES);
+              gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+              unbindSkinAttribs();
+            } else {
+              gl.useProgram(progShInst);
+              gl.uniform4fv(locs.shIEnv, shEnv);
+              gl.bindVertexArray(gm ? gm.vao3Inst : vao3Inst);
+              bindInstBase(item.firstInstance);
+              gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+            }
           } else {
             gl.useProgram(progSh);
             gl.uniform4fv(locs.shEnv, shEnv);
@@ -6810,7 +7342,8 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, (ex.hasShadow && ex.shadowMapSize > 0 && shadowTex) || dummyDepthTex);
         gl.activeTexture(gl.TEXTURE0);
-        for (const item of d3x) {
+        for (let d3i = 0; d3i < d3x.length; d3i++) {
+          const item = d3x[d3i];
           if ((item.targetRt & 0xFF) !== rtSlot) continue;
           if (phaseFilter !== null && (((item.texSlot & 0x01000000) !== 0) ? 1 : 0) !== phaseFilter) continue;
           const meshSlot = (item.targetRt >>> 16) & 0xFFFF;
@@ -6818,6 +7351,8 @@ function createM15WebGl2Backend(canvas, width, height) {
           if (meshSlot > 0 && !gm) continue;
           if (item.indexCount === 0 || (gm ? !inRange(item.firstIndex, item.indexCount, gm.indexCount) : !inRange(item.firstIndex, item.indexCount, d.i3Count)) || item.uniformIdx >= d.u3Count) continue;
           if (item.instanceCount > 0 && !inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
+          const d3PalIdx = skinD3xMap.get(d3i);
+          const d3Skinned = Boolean(d3PalIdx !== undefined && d3PalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
           const uOff = (s.u3.p + item.uniformIdx * UNIFORMS_3D_BYTES) >>> 2;
           const uArr = mv.f32.subarray(uOff, uOff + 100);
           const rawSlot = item.texSlot & 65535;
@@ -6891,8 +7426,9 @@ function createM15WebGl2Backend(canvas, width, height) {
               const sf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES, 120);
               const pf = new Float32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset + cBase + M15_C3D_HEADER_BYTES + M15_C3D_SCENE_BYTES, 256);
               const isInst = item.instanceCount > 0;
-              const loc = isInst ? cEnt.locI : cEnt.loc;
-              gl.useProgram(isInst ? cEnt.progInst : cEnt.prog);
+              const useSkinC3 = Boolean(isInst && d3Skinned && cEnt.progSkinInst && cEnt.locSkinI);
+              const loc = useSkinC3 ? cEnt.locSkinI : (isInst ? cEnt.locI : cEnt.loc);
+              gl.useProgram(useSkinC3 ? cEnt.progSkinInst : (isInst ? cEnt.progInst : cEnt.prog));
               gl.uniform1f(loc.flip, flipY);
               gl.uniformMatrix4fv(loc.vp, false, sf.subarray(0, 16));
               gl.uniformMatrix4fv(loc.model, false, sf.subarray(16, 32));
@@ -6937,7 +7473,12 @@ function createM15WebGl2Backend(canvas, width, height) {
                     gl.vertexAttrib4f(9, 1, 0, 0, 1);
                   }
                 }
+                if (useSkinC3) {
+                  bindSkinAttribs(gm.sbuf);
+                  gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, glBonesUbo, d3PalIdx * bonesUboStride, M15_BONES_BYTES);
+                }
                 gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+                if (useSkinC3) unbindSkinAttribs();
                 if (boundTang) gl.disableVertexAttribArray(9);
               } else {
                 gl.bindVertexArray(gm ? gm.vao3 : vao3);
@@ -6961,26 +7502,52 @@ function createM15WebGl2Backend(canvas, width, height) {
             }
           }
           if (item.instanceCount > 0) {
-            gl.useProgram(prog3Inst);
-            gl.uniform4fv(locs.p3IData, uArr);
-            gl.uniform4fv(locs.p3IExt, ext3dF32);
-            gl.uniform1f(locs.p3IFlip, flipY);
-            gl.uniform1i(locs.p3ITex, 0);
-            gl.uniform1i(locs.p3ISh, 1);
-            gl.uniform1i(locs.p3INorm, 2);
-            gl.uniform1i(locs.p3IMr, 3);
-            gl.uniform1i(locs.p3IEm, 4);
-            gl.activeTexture(gl.TEXTURE5);
-            const envGlNowI = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
-            const safeEnvGl = (selfTex !== 0 && ex.envMapSlot === selfTex) ? null : envGlNowI;
-            gl.uniform4fv(locs.p3IEnv, safeEnvGl ? envArrWithTex : envRaw);
-            gl.bindTexture(gl.TEXTURE_2D, safeEnvGl || whiteTex);
-            gl.bindSampler(5, glEnvSampler);
-            gl.uniform1i(locs.p3IEnvTex, 5);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindVertexArray(gm ? gm.vao3Inst : vao3Inst);
-            bindInstBase(item.firstInstance);
-            gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+            if (d3Skinned) {
+              gl.useProgram(prog3SkinInst);
+              gl.uniform4fv(locs.p3SkinIData, uArr);
+              gl.uniform4fv(locs.p3SkinIExt, ext3dF32);
+              gl.uniform1f(locs.p3SkinIFlip, flipY);
+              gl.uniform1i(locs.p3SkinITex, 0);
+              gl.uniform1i(locs.p3SkinISh, 1);
+              gl.uniform1i(locs.p3SkinINorm, 2);
+              gl.uniform1i(locs.p3SkinIMr, 3);
+              gl.uniform1i(locs.p3SkinIEm, 4);
+              gl.activeTexture(gl.TEXTURE5);
+              const envGlNowI = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
+              const safeEnvGl = (selfTex !== 0 && ex.envMapSlot === selfTex) ? null : envGlNowI;
+              gl.uniform4fv(locs.p3SkinIEnv, safeEnvGl ? envArrWithTex : envRaw);
+              gl.bindTexture(gl.TEXTURE_2D, safeEnvGl || whiteTex);
+              gl.bindSampler(5, glEnvSampler);
+              gl.uniform1i(locs.p3SkinIEnvTex, 5);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindVertexArray(gm.vao3Inst);
+              bindInstBase(item.firstInstance);
+              bindSkinAttribs(gm.sbuf);
+              gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, glBonesUbo, d3PalIdx * bonesUboStride, M15_BONES_BYTES);
+              gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+              unbindSkinAttribs();
+            } else {
+              gl.useProgram(prog3Inst);
+              gl.uniform4fv(locs.p3IData, uArr);
+              gl.uniform4fv(locs.p3IExt, ext3dF32);
+              gl.uniform1f(locs.p3IFlip, flipY);
+              gl.uniform1i(locs.p3ITex, 0);
+              gl.uniform1i(locs.p3ISh, 1);
+              gl.uniform1i(locs.p3INorm, 2);
+              gl.uniform1i(locs.p3IMr, 3);
+              gl.uniform1i(locs.p3IEm, 4);
+              gl.activeTexture(gl.TEXTURE5);
+              const envGlNowI = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
+              const safeEnvGl = (selfTex !== 0 && ex.envMapSlot === selfTex) ? null : envGlNowI;
+              gl.uniform4fv(locs.p3IEnv, safeEnvGl ? envArrWithTex : envRaw);
+              gl.bindTexture(gl.TEXTURE_2D, safeEnvGl || whiteTex);
+              gl.bindSampler(5, glEnvSampler);
+              gl.uniform1i(locs.p3IEnvTex, 5);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindVertexArray(gm ? gm.vao3Inst : vao3Inst);
+              bindInstBase(item.firstInstance);
+              gl.drawElementsInstanced(gl.TRIANGLES, item.indexCount, gl.UNSIGNED_INT, item.firstIndex * 4, item.instanceCount);
+            }
           } else {
             gl.useProgram(prog3);
             gl.uniform4fv(locs.p3Data, uArr);
@@ -7263,6 +7830,8 @@ function createM15WebGl2Backend(canvas, width, height) {
       emit2dAndPfxGl(0, width, height, 1.0, true, depthMapGl);
       gl.bindVertexArray(null);
       tb3VertCount = 0;
+      skinSd3Map.clear();
+      skinD3xMap.clear();
       return { d, ex };
   };
   const extS3tc = gl.getExtension("WEBGL_compressed_texture_s3tc");
@@ -7342,13 +7911,13 @@ function createM15WebGl2Backend(canvas, width, height) {
   return {
     name: "webgl2",
     compressedTexMask,
-    isLost: () => gl.isContextLost(),
     syncMeshes,
     syncCompressedTextures,
     setExt3D,
     syncShaders3D,
     syncShaders2D,
     syncTangents3D,
+    syncSkins3D,
     renderPrepared: renderPreparedGl,
     render(e, s, tick) {
       if (!callM15Scene(e, s, width, height, tick)) return null;
@@ -7361,6 +7930,7 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.deleteBuffer(m.vbuf);
         gl.deleteBuffer(m.ibuf);
         if (m.tbuf) gl.deleteBuffer(m.tbuf);
+        if (m.sbuf) gl.deleteBuffer(m.sbuf);
       }
       meshCache.clear();
       for (const c of texCache.values()) gl.deleteTexture(c.tex);
@@ -7372,15 +7942,18 @@ function createM15WebGl2Backend(canvas, width, height) {
         gl.deleteProgram(cEnt.progInst);
         gl.deleteProgram(cEnt.progSh);
         gl.deleteProgram(cEnt.progShInst);
+        if (cEnt.progSkinInst) gl.deleteProgram(cEnt.progSkinInst);
+        if (cEnt.progShSkinInst) gl.deleteProgram(cEnt.progShSkinInst);
       }
       c3dProgCache.clear();
       for (const cEnt of c2dProgCache.values()) gl.deleteProgram(cEnt.prog);
       c2dProgCache.clear();
-      gl.deleteProgram(progSh); gl.deleteProgram(progShInst); gl.deleteProgram(prog3); gl.deleteProgram(prog3Inst);
+      gl.deleteProgram(progSh); gl.deleteProgram(progShInst); gl.deleteProgram(progShSkinInst);
+      gl.deleteProgram(prog3); gl.deleteProgram(prog3Inst); gl.deleteProgram(prog3SkinInst);
       gl.deleteProgram(progSky); gl.deleteProgram(prog2); gl.deleteProgram(progPfx);
       gl.deleteBuffer(vb3); gl.deleteBuffer(tb3); gl.deleteBuffer(ib3); gl.deleteBuffer(instBuf);
       gl.deleteBuffer(vb2); gl.deleteBuffer(ib2); gl.deleteBuffer(vbPfx);
-      gl.deleteBuffer(vbC2d); gl.deleteBuffer(ubC2dFrame); gl.deleteBuffer(ubC2dParams);
+      gl.deleteBuffer(vbC2d); gl.deleteBuffer(ubC2dFrame); gl.deleteBuffer(ubC2dParams); gl.deleteBuffer(glBonesUbo);
       gl.deleteVertexArray(vao3); gl.deleteVertexArray(vao3Inst); gl.deleteVertexArray(vaoSky);
       gl.deleteVertexArray(vao2); gl.deleteVertexArray(vaoPfx); gl.deleteVertexArray(vaoC2d);
       if (shadowFbo) gl.deleteFramebuffer(shadowFbo);
@@ -7888,18 +8461,15 @@ export async function createM15WebRenderer({
   width = 640,
   height = 480,
   preferredBackend = "auto",
-  onDeviceLost = undefined,
-  onGpuError = undefined,
+  allowSoftwareAdapter = false,
+  onDeviceLost = null,
+  onUncapturedError = null,
 }) {
   canvas.width = width;
   canvas.height = height;
   let backend = null;
   if (preferredBackend === "auto" || preferredBackend === "webgpu") {
-    backend = await createM15WebGpuBackend(canvas, width, height, {
-      allowFallbackAdapter: preferredBackend === "webgpu",
-      onDeviceLost,
-      onGpuError,
-    });
+    backend = await createM15WebGpuBackend(canvas, width, height, { allowSoftwareAdapter, onDeviceLost, onUncapturedError });
     if (!backend && preferredBackend === "webgpu") throw new Error("WebGPU requested but unavailable for M15");
   }
   if (!backend && (preferredBackend === "auto" || preferredBackend === "webgl2")) {
@@ -7909,14 +8479,15 @@ export async function createM15WebRenderer({
   if (!backend) throw new Error("neither WebGPU nor WebGL2 available for M15");
   return {
     backend: backend.name,
+    isLost: backend.isLost || (() => false),
     compressedTexMask: backend.compressedTexMask || 3,
-    isLost: backend.isLost,
     syncMeshes: backend.syncMeshes,
     syncCompressedTextures: backend.syncCompressedTextures,
     setExt3D: backend.setExt3D,
     syncShaders3D: backend.syncShaders3D,
     syncShaders2D: backend.syncShaders2D,
     syncTangents3D: backend.syncTangents3D,
+    syncSkins3D: backend.syncSkins3D,
     renderPrepared: backend.renderPrepared,
     render: backend.render,
     dispose: backend.dispose,
@@ -7929,6 +8500,9 @@ export async function mountM15Web({
   width = 640,
   height = 480,
   preferredBackend = "auto",
+  allowSoftwareAdapter = false,
+  onDeviceLost = null,
+  onUncapturedError = null,
   limits = null,
   onBeforeRender = null,
   onFrame = null,
@@ -7947,7 +8521,7 @@ export async function mountM15Web({
   let backend = null;
   try {
     if (preferredBackend === "auto" || preferredBackend === "webgpu") {
-      backend = await createM15WebGpuBackend(canvas, width, height);
+      backend = await createM15WebGpuBackend(canvas, width, height, { allowSoftwareAdapter, onDeviceLost, onUncapturedError });
       if (!backend && preferredBackend === "webgpu") throw new Error("WebGPU requested but unavailable for M15");
     }
     if (!backend && (preferredBackend === "auto" || preferredBackend === "webgl2")) {
@@ -7988,11 +8562,13 @@ export async function mountM15Web({
 
   return {
     backend: backend.name,
+    isLost: backend.isLost || (() => false),
     compressedTexMask: backend.compressedTexMask || 3,
     syncMeshes: backend.syncMeshes,
     syncCompressedTextures: backend.syncCompressedTextures,
     syncShaders2D: backend.syncShaders2D,
     syncTangents3D: backend.syncTangents3D,
+    syncSkins3D: backend.syncSkins3D,
     dispose,
   };
 }

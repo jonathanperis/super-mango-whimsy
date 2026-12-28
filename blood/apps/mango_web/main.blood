@@ -966,6 +966,9 @@ pub fn mango_web_set_studio_wonder_preview(handle: u64, enabled: u32) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     sess.studio_wonder_preview = enabled != 0u32
+    if sess.in_studio {
+        sess.wonder_mix = if sess.studio_wonder_preview || (sess.st.mode == .Playtest && sess.fw.wonder_active) { 1.0f32 } else { 0.0f32 }
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
@@ -1057,7 +1060,7 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     out_f32[6u64] = sess.fw.p_switch_timer
     out_f32[7u64] = sess.st.playtest_time_sec
     out_f32[8u64] = sess.cam_rig.cam_x
-    out_f32[9u64] = sess.wonder_mix
+    out_f32[9u64] = if sess.in_studio && sess.studio_wonder_preview { 1.0f32 } else { sess.wonder_mix }
     if out_f32.len() >= 12u64 {
         out_f32[10u64] = sess.fw.char_state.vel.x
         out_f32[11u64] = sess.fw.char_state.vel.y
@@ -1200,6 +1203,25 @@ pub fn mango_web_export_compressed_textures(
     cnt
 }
 
+@export("mango_web_export_skins_3d")
+pub fn mango_web_export_skins_3d(
+    handle: u64,
+    mut out_mesh_descs: [u32],
+    mut out_joints: [u8],
+    mut out_weights: [f32],
+    mut out_palettes: [f32],
+    mut out_bindings: [u32],
+    mut out_counts: [u32],
+) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    let ok = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        fletch_web.FrameControl.export_skins_3d(mut out_mesh_descs, mut out_joints, mut out_weights, mut out_palettes, mut out_bindings, mut out_counts)
+    }
+    let _ = std.hot.try_box_put(handle, move sess)
+    ok
+}
+
 @export("mango_web_step_and_render")
 pub fn mango_web_step_and_render(
     handle: u64,
@@ -1324,12 +1346,14 @@ pub fn mango_web_step_and_render(
                     if sess.st.mode == .Playtest {
                         let mpose = sess.pose_driver.to_pose(draw_mx_px, draw_my_px, sess.mango_facing_right)
                         let wm: f32 = if sess.fw.wonder_active || sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
+                        sess.wonder_mix = wm
                         sess.renderer.render_frame_live_cam(mut sess.bank, live_cam, sess.cam_rig.cam_x, mpose, sess.t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.st.show_collision_debug }, sess.fw)
                     } else {
                         let spawn_off: f32 = if vp.w < vp.h { 192.0f32 } else { 200.0f32 }
                         let edit_min_x: f32 = if vp.w < vp.h { 3.45f32 } else { 2.90f32 }
                         let edit_cam = std.f32.max(edit_min_x, mango_core.wx((sess.st.pan_x_px + spawn_off).to_f64()).to_f32())
                         let edit_wm: f32 = if sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
+                        sess.wonder_mix = edit_wm
                         sess.renderer.render_frame_to_rect_debug(mut sess.bank, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, full_vp, true, sess.st.show_collision_debug, sess.fw.cw)
                     }
                 } else {
@@ -1509,10 +1533,12 @@ pub fn mango_web_step_and_render(
                         if sess.st.mode == .Playtest {
                             let mpose = sess.pose_driver.to_pose(draw_mx_px, draw_my_px, sess.mango_facing_right)
                             let wm: f32 = if sess.fw.wonder_active || sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
+                            sess.wonder_mix = wm
                             sess.renderer.render_frame_live_cam(mut sess.bank, live_cam, sess.cam_rig.cam_x, mpose, sess.t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: sess.st.show_collision_debug }, sess.fw)
                         } else {
                             let edit_cam = std.f32.max(4.35f32, mango_core.wx((sess.st.pan_x_px + sess.st.doc.player_start_x).to_f64()).to_f32() + 2.35f32)
                             let edit_wm: f32 = if sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
+                            sess.wonder_mix = edit_wm
                             sess.renderer.render_frame_to_rect_debug(mut sess.bank, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, pr, false, false, sess.fw.cw)
                         }
                     }
