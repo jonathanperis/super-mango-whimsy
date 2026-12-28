@@ -508,6 +508,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         hud.hearts = fw.hearts
         hud.max_hearts = fw.max_hearts
         let cam_rig = mango_render.CameraRig3D.default_stage()
+        cam_rig.vp_aspect = cw.to_f32() / std.f32.max(1.0f32, ch.to_f32())
         cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
         let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
         MangoWebSession {
@@ -625,6 +626,10 @@ pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
     if sess.width != cw || sess.height != ch {
         sess.width = cw
         sess.height = ch
+        sess.cam_rig.vp_aspect = cw.to_f32() / std.f32.max(1.0f32, ch.to_f32())
+        if !sess.qa_cam_active && sess.t_sec < 0.25f32 {
+            sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+        }
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(sess.rec) is .Some(r) {
             r.width = cw
             r.height = ch

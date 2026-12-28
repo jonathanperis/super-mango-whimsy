@@ -35,6 +35,7 @@ export const WORLD1_MODELS: readonly ModelAssetDef[] = [
   { key: 'bouncepad', url: './models/world/bouncepad.glb', animated: false },
   { key: 'bridge_plank', url: './models/world/bridge_plank.glb', animated: false },
   { key: 'bridge_post', url: './models/world/bridge_post.glb', animated: false },
+  { key: 'bridge_anchor_bracket', url: './models/world/bridge_anchor_bracket.glb', animated: false },
   { key: 'float_platform', url: './models/world/float_platform.glb', animated: false },
   { key: 'checkpoint_flag', url: './models/world/checkpoint_flag.glb', animated: false },
   { key: 'vine_segment', url: './models/world/vine_segment.glb', animated: false },
@@ -79,6 +80,13 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'craft_clay_detail_normal', url: './textures/terracotta_clay_normal.webp', srgb: false },
   { key: 'craft_felt_detail_normal', url: './textures/felt_wool_normal.webp', srgb: false },
   { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true, flipY: true },
+  { key: 'felt_wool_albedo', url: './textures/felt_wool_albedo.webp', srgb: true },
+  { key: 'chiseled_mountain_normal', url: './textures/chiseled_mountain_normal.webp', srgb: false },
+  { key: 'river_boulders_albedo', url: './textures/river_boulders_albedo.webp', srgb: true },
+  { key: 'river_boulders_normal', url: './textures/river_boulders_normal.webp', srgb: false },
+  { key: 'mossy_stone_normal', url: './textures/mossy_stone_normal.webp', srgb: false },
+  { key: 'hero_props_atlas', url: './textures/hero_props_atlas.webp', srgb: true },
+  { key: 'hero_props_atlas_normal', url: './textures/hero_props_atlas_normal.webp', srgb: false },
 ];
 
 // Lazy-loaded biome PBR textures keyed by biome index (`0..6`).

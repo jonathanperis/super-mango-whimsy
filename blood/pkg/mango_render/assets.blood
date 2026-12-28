@@ -144,8 +144,8 @@ pub fn sculpt_coin_bezel_contrast(mut m: fletch_3d.Mesh3D) {
         if r > max_r { max_r = r }
         if az > max_z { max_z = az }
     }
-    let inner_col = fletch_core.Rgba.rgb(232u8, 166u8, 36u8)
-    let rim_col = fletch_core.Rgba.rgb(255u8, 232u8, 118u8)
+    let inner_col = fletch_core.Rgba.rgb(206u8, 134u8, 18u8)
+    let rim_col = fletch_core.Rgba.rgb(255u8, 236u8, 114u8)
     for vi in 0..vlen {
         let p = m.vertices[vi].pos
         let dx = p.x - cx
@@ -158,7 +158,27 @@ pub fn sculpt_coin_bezel_contrast(mut m: fletch_3d.Mesh3D) {
     }
 }
 
-pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D) {
+pub fn sculpt_cloud_puff_gradient(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let min_y = m.vertices[0].pos.y
+    let max_y = m.vertices[0].pos.y
+    for vi in 1..vlen {
+        let vy = m.vertices[vi].pos.y
+        if vy < min_y { min_y = vy }
+        if vy > max_y { max_y = vy }
+    }
+    let y_span = std.f32.max(0.05f32, max_y - min_y)
+    let bot_c = fletch_core.Rgba.rgb(200u8, 194u8, 184u8)
+    let top_c = fletch_core.Rgba.rgb(255u8, 253u8, 247u8)
+    for vi in 0..vlen {
+        let h = std.f32.clamp((m.vertices[vi].pos.y - min_y) / y_span, 0.0f32, 1.0f32)
+        let c = lerp_carapace_rgba(bot_c, top_c, h)
+        m.vertices[vi].color = fletch_core.Rgba.new(c.r, c.g, c.b, m.vertices[vi].color.a)
+    }
+}
+
+pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D, tint_verts: bool) {
     let vlen = m.vertices.len()
     if vlen == 0u64 { return }
     let sum_x: f32 = 0.0f32
@@ -192,16 +212,17 @@ pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D) {
         }
     }
     recompute_mesh_normals(mut m)
+    if !tint_verts { return }
     for vi in 0..vlen {
         let ny = m.vertices[vi].normal.y
         let a = m.vertices[vi].color.a
-        if ny > 0.55f32 {
-            let t_m = std.f32.clamp((ny - 0.55f32) / 0.35f32, 0.0f32, 1.0f32)
-            let mc = lerp_carapace_rgba(fletch_core.Rgba.rgb(122u8, 134u8, 108u8), fletch_core.Rgba.rgb(88u8, 136u8, 66u8), t_m)
+        if ny > 0.52f32 {
+            let t_m = std.f32.clamp((ny - 0.52f32) / 0.36f32, 0.0f32, 1.0f32)
+            let mc = lerp_carapace_rgba(fletch_core.Rgba.rgb(72u8, 142u8, 52u8), fletch_core.Rgba.rgb(120u8, 190u8, 72u8), t_m)
             m.vertices[vi].color = fletch_core.Rgba.new(mc.r, mc.g, mc.b, a)
         } else {
-            let t_s = std.f32.clamp((ny + 0.45f32) / 1.0f32, 0.0f32, 1.0f32)
-            let sc_c = lerp_carapace_rgba(fletch_core.Rgba.rgb(104u8, 98u8, 90u8), fletch_core.Rgba.rgb(154u8, 144u8, 128u8), t_s)
+            let t_s = std.f32.clamp((ny + 0.45f32) / 0.97f32, 0.0f32, 1.0f32)
+            let sc_c = lerp_carapace_rgba(fletch_core.Rgba.rgb(120u8, 132u8, 142u8), fletch_core.Rgba.rgb(176u8, 184u8, 188u8), t_s)
             m.vertices[vi].color = fletch_core.Rgba.new(sc_c.r, sc_c.g, sc_c.b, a)
         }
     }
@@ -413,6 +434,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_wonder_coin_violet = key == "wonder_coin" && p.material.albedo.b.to_i32() > p.material.albedo.r.to_i32() + 40i32
         let is_mountain = key == "mountain_alpine"
         let is_waterfall_rock = key == "waterfall_rocks"
+        let is_cloud_puff = key == "cloud_puff"
         let is_signpost = key == "signpost"
         let is_flag_banner = key == "checkpoint_flag" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 60i32
         let is_flag_finial = key == "checkpoint_flag" && p.material.metallic > 0.5f32
@@ -422,8 +444,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             fletch_3d.load_mesh_gpu(mm)
         } else if is_waterfall_rock {
             let rm = p.mesh.clone()
-            sculpt_chiseled_boulder_mesh(mut rm)
+            sculpt_chiseled_boulder_mesh(mut rm, p.texture.is_none())
             fletch_3d.load_mesh_gpu(rm)
+        } else if is_cloud_puff {
+            let clm = p.mesh.clone()
+            sculpt_cloud_puff_gradient(mut clm)
+            fletch_3d.load_mesh_gpu(clm)
         } else if is_last_star_inner {
             let sm = p.mesh.clone()
             for vi in 0..sm.vertices.len() {
@@ -517,12 +543,13 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 emissive_strength: 0.0f32,
             }
         } else if is_signpost {
-            upgraded_ext = fletch_3d.Material3DExt.clay_sss(fletch_core.Rgba.rgb(158u8, 108u8, 66u8), 0.16f32, 0.40f32)
+            let has_tex = !p.texture.is_none()
+            upgraded_ext = fletch_3d.Material3DExt.clay_sss(if has_tex { fletch_core.Rgba.rgb(232u8, 212u8, 188u8) } else { p.material.albedo }, 0.14f32, 0.42f32)
             fletch_3d.Material3D {
-                albedo: fletch_core.Rgba.rgb(158u8, 108u8, 66u8),
+                albedo: if has_tex { fletch_core.Rgba.rgb(232u8, 212u8, 188u8) } else { p.material.albedo },
                 metallic: 0.0f32,
-                roughness: 0.78f32,
-                specular: 0.14f32,
+                roughness: 0.72f32,
+                specular: 0.16f32,
                 emissive: fletch_core.BLACK,
                 emissive_strength: 0.0f32,
             }
@@ -1364,6 +1391,34 @@ pub fn AssetBank.populate_procedural_fallbacks(mut bank: AssetBank) needs { flet
     bank.models.push(make_single_part_model("stone_arch", fletch_3d.gen_mesh_torus(1.1f32, 0.20f32, 12u32, 8u32, fletch_core.Rgba.rgb(184u8, 178u8, 168u8)), fletch_core.Rgba.rgb(184u8, 178u8, 168u8), 0.85f32))
     bank.models.push(make_single_part_model("waterwheel", fletch_3d.gen_mesh_torus(0.75f32, 0.14f32, 12u32, 6u32, fletch_core.Rgba.rgb(154u8, 102u8, 58u8)), fletch_core.Rgba.rgb(154u8, 102u8, 58u8), 0.78f32))
     bank.models.push(make_single_part_model("pebble", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(168u8, 162u8, 152u8)), fletch_core.Rgba.rgb(168u8, 162u8, 152u8), 0.88f32))
+}
+
+priv fn patch_model_normal_map(mut bank: AssetBank, key: str, norm_tex: fletch_core.TextureId, normal_scale: f32) {
+    if norm_tex.is_none() { return }
+    if bank.find_model_idx(key) is .Some(idx) {
+        for pi in 0..bank.models[idx].parts.len() {
+            if bank.models[idx].parts[pi].pbr_maps.normal_map.is_none() {
+                bank.models[idx].parts[pi].pbr_maps.normal_map = norm_tex
+                bank.models[idx].parts[pi].pbr_maps.normal_scale = normal_scale
+            }
+        }
+    }
+}
+
+/// Binds registered Nano Banana PBR normal maps onto static World 1 prop models lacking embedded normals.
+pub fn AssetBank.patch_prop_pbr_maps(mut bank: AssetBank) {
+    let boulder_nrm = bank.find_texture("river_boulders_normal")
+    let mossy_nrm = bank.find_texture("mossy_stone_normal")
+    let hero_nrm = bank.find_texture("hero_props_atlas_normal")
+    patch_model_normal_map(mut bank, "waterfall_rocks", boulder_nrm, 0.90f32)
+    patch_model_normal_map(mut bank, "pebble", boulder_nrm, 0.90f32)
+    patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.85f32)
+    patch_model_normal_map(mut bank, "signpost", hero_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "wooden_fence", hero_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "bridge_plank", hero_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "bridge_post", hero_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "waterwheel", hero_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "bridge_anchor_bracket", hero_nrm, 0.72f32)
 }
 
 pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.Draw3D } {

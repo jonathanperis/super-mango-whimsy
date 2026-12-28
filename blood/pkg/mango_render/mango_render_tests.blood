@@ -114,7 +114,7 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
     assert sky_lin.a == 255u8
     let pal = world1_sunny_palette()
     assert pal.exposure > 0.90f32 && pal.exposure < 1.15f32
-    assert pal.sky_horizon.r == 178u8 && pal.sky_horizon.g == 220u8 && pal.sky_horizon.b == 248u8
+    assert pal.sky_horizon.r == 214u8 && pal.sky_horizon.g == 228u8 && pal.sky_horizon.b == 232u8
     assert RenderPipelineConfig.gpu_1280x720().msaa_samples == 1u32
 }
 
@@ -854,7 +854,7 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
     let bd = fletch_3d.gen_mesh_sphere(0.6f32, 8u32, 10u32, fletch_core.Rgba.rgb(148u8, 148u8, 148u8))
     let bd_v = bd.vertices.len()
     let bd_i = bd.indices.len()
-    sculpt_chiseled_boulder_mesh(mut bd)
+    sculpt_chiseled_boulder_mesh(mut bd, true)
     assert bd.vertices.len() == bd_v && bd.indices.len() == bd_i
     for vi in 0..bd.vertices.len() {
         let n = bd.vertices[vi].normal

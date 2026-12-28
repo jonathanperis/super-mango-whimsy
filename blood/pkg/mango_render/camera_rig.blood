@@ -31,6 +31,23 @@ pub struct CameraRig3D {
     pub fov_punch: f32 = 0.0f32
     pub fov_punch_vel: f32 = 0.0f32
     pub shake_phase: f32 = 0.0f32
+    pub vp_aspect: f32 = 1.7777778f32
+}
+
+priv fn CameraRig3D.horizontal_bounds(rig: CameraRig3D, world_w3d: f32) -> (f32, f32) {
+    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
+    let min_x = if rig.vp_aspect < 1.0f32 {
+        half_span
+    } else {
+        let dz = std.f32.max(2.0f32, BASE_CAM_OFFSET_Z - DEFAULT_ACTOR_FOCUS_Z)
+        let half_h = dz * std.f32.tan(DESKTOP_FOV * 0.5f32 * fletch_core.DEG_TO_RAD)
+        let vis_half_w_px = half_h * std.f32.clamp(rig.vp_aspect, 1.0f32, 2.6f32) * mango_core.TILE_SIZE.to_f32()
+        let game_half_w = mango_core.GAME_W.to_f32() * 0.5f32
+        let min_tgt_px = if vis_half_w_px < game_half_w { vis_half_w_px } else { std.f32.max(game_half_w, vis_half_w_px - 88.0f32) }
+        min_tgt_px / mango_core.TILE_SIZE.to_f32()
+    }
+    let max_x = std.f32.max(min_x, world_w3d - min_x)
+    (min_x, max_x)
 }
 
 pub fn CameraRig3D.default_stage() -> CameraRig3D {
@@ -91,9 +108,7 @@ pub fn CameraRig3D.step(
     let desired_look = std.f32.clamp(player_vx_px * 0.0045f32, -1.2f32, 1.2f32)
     let look_alpha = 1.0f32 - std.f32.exp(-4.0f32 * clamped_dt)
     rig.lookahead_x = rig.lookahead_x + (desired_look - rig.lookahead_x) * look_alpha
-    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
-    let min_x = half_span
-    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    let (min_x, max_x) = rig.horizontal_bounds(world_w3d)
     let desired_x = std.f32.clamp(player_x3 + rig.lookahead_x, min_x, max_x)
     let follow_alpha = 1.0f32 - std.f32.exp(-6.5f32 * clamped_dt)
     rig.cam_x = rig.cam_x + (desired_x - rig.cam_x) * follow_alpha
@@ -102,9 +117,7 @@ pub fn CameraRig3D.step(
 
 /// Snaps camera immediately to `player_x3` (clamped within stage bounds) and clears lookahead/shake.
 pub fn CameraRig3D.snap_to_player(mut rig: CameraRig3D, player_x3: f32, world_w3d: f32) {
-    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
-    let min_x = half_span
-    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    let (min_x, max_x) = rig.horizontal_bounds(world_w3d)
     rig.cam_x = std.f32.clamp(player_x3, min_x, max_x)
     rig.target_y = BASE_TARGET_Y
     rig.offset_y = BASE_CAM_OFFSET_Y
@@ -210,9 +223,7 @@ pub fn CameraRig3D.step_full(
     let look_a = 1.0f32 - std.f32.exp(-5.0f32 * dt)
     let look_units = desired_look_px / mango_core.TILE_SIZE.to_f32()
     rig.lookahead_x = rig.lookahead_x + (look_units - rig.lookahead_x) * look_a
-    let half_span = (mango_core.GAME_W * 0.5 / mango_core.TILE_SIZE).to_f32()
-    let min_x = half_span
-    let max_x = std.f32.max(min_x, world_w3d - half_span)
+    let (min_x, max_x) = rig.horizontal_bounds(world_w3d)
     let desired_x = std.f32.clamp(player_x3 + rig.lookahead_x, min_x, max_x)
     let follow_a = 1.0f32 - std.f32.exp(-8.0f32 * dt)
     rig.cam_x = rig.cam_x + (desired_x - rig.cam_x) * follow_a
