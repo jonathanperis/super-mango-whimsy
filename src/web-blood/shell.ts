@@ -2295,7 +2295,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             if (!welcomeDismissed && (Math.abs(hSnap.playerXPx - startPlayerXPx) > 3.0 || hSnap.victory || hSnap.gameOver || hSnap.paused)) {
               dismissWelcomeOnce();
             }
-            if (!qa.inStudio && hudRoot && (hSnap.timerSec > 4.5 || hSnap.wonderActive)) {
+            if (!qa.inStudio && hudRoot && ((welcomeDismissed && hSnap.timerSec > 4.5) || hSnap.wonderActive)) {
               hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
             }
             if (!activeCustomLevel && hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {

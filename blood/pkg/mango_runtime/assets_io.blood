@@ -206,7 +206,7 @@ pub fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
 
 pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) needs { std.sys.Fs, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D } {
     let tg_timer = std.time.Timer.start()
-    let static_models: [(str, str); 27] = [
+    let static_models: [(str, str); 28] = [
         ("mountain_alpine", "models/world/mountain_alpine.glb"),
         ("hill_mound_striped", "models/world/hill_mound_striped.glb"),
         ("cloud_puff", "models/world/cloud_puff.glb"),
@@ -229,13 +229,14 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("bouncepad", "models/world/bouncepad.glb"),
         ("bridge_plank", "models/world/bridge_plank.glb"),
         ("bridge_post", "models/world/bridge_post.glb"),
+        ("bridge_anchor_bracket", "models/world/bridge_anchor_bracket.glb"),
         ("float_platform", "models/world/float_platform.glb"),
         ("checkpoint_flag", "models/world/checkpoint_flag.glb"),
         ("vine_segment", "models/world/vine_segment.glb"),
         ("coin", "models/characters/coin.glb"),
         ("star", "models/characters/star.glb"),
     ]
-    for i in 0..27u64 {
+    for i in 0..28u64 {
         let bytes = read_asset_bytes(static_models[i].1)
         if bytes.len() > 0u64 { let _ = bank.register_glb(static_models[i].0, bytes) }
     }
@@ -268,7 +269,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     }
     let glb_ns = tg_timer.elapsed_ns()
     let tk_timer = std.time.Timer.start()
-    let ktx_textures: [(str, str); 14] = [
+    let ktx_textures: [(str, str); 21] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
         ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
         ("grass_turf_rough", "textures/grass_turf_rough.ktx2"),
@@ -283,8 +284,15 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("craft_felt_detail_normal", "textures/micro_felt_detail_normal.ktx2"),
         ("craft_thickness_sss", "textures/craft_thickness_sss.ktx2"),
         ("meadow_flora_atlas", "textures/meadow_flora_atlas.ktx2"),
+        ("felt_wool_albedo", "textures/felt_wool_albedo.ktx2"),
+        ("chiseled_mountain_normal", "textures/chiseled_mountain_normal.ktx2"),
+        ("river_boulders_albedo", "textures/river_boulders_albedo.ktx2"),
+        ("river_boulders_normal", "textures/river_boulders_normal.ktx2"),
+        ("mossy_stone_normal", "textures/mossy_stone_normal.ktx2"),
+        ("hero_props_atlas", "textures/hero_props_atlas.ktx2"),
+        ("hero_props_atlas_normal", "textures/hero_props_atlas_normal.ktx2"),
     ]
-    for i in 0..14u64 {
+    for i in 0..21u64 {
         let bytes = read_asset_bytes(ktx_textures[i].1)
         if bytes.len() > 0u64 { let _ = bank.register_ktx2(ktx_textures[i].0, bytes) }
     }
