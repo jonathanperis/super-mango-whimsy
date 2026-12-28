@@ -475,16 +475,16 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.bg_clear = fletch.Rgba.rgb(19u8, 22u8, 58u8)
         p.fog_color = fletch.Rgba.rgb(54u8, 48u8, 96u8)
         p.sun_color = fletch.Rgba.rgb(218u8, 226u8, 255u8)
-        p.sun_intensity = 2.25f32
+        p.sun_intensity = 2.35f32
         p.hemi_sky = fletch.Rgba.rgb(154u8, 166u8, 236u8)
         p.hemi_ground = fletch.Rgba.rgb(255u8, 134u8, 48u8)
         p.hemi_intensity = 0.42f32
         p.rim_color = fletch.Rgba.rgb(186u8, 210u8, 255u8)
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch.Rgba.rgb(255u8, 152u8, 68u8)
-        p.warm_rim_intensity = 0.42f32
-        p.env_fill = 0.56f32
-        p.exposure = 1.06f32
+        p.warm_rim_intensity = 0.44f32
+        p.env_fill = 0.48f32
+        p.exposure = 1.02f32
     } else if biome == .FrostbiteGlacier {
         p.sky_zenith = fletch.Rgba.rgb(26u8, 78u8, 152u8)
         p.sky_mid = fletch.Rgba.rgb(78u8, 146u8, 212u8)
@@ -502,8 +502,8 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.fog_color = fletch.Rgba.rgb(78u8, 56u8, 134u8)
         p.sun_intensity = 2.15f32
         p.hemi_intensity = 0.34f32
-        p.env_fill = 0.62f32
-        p.exposure = 1.04f32
+        p.env_fill = 0.56f32
+        p.exposure = 1.02f32
     }
     p
 }

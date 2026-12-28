@@ -554,3 +554,54 @@ test "PR32 wind zones, phaseCode act progression, Cloudspire pinwheel rotor, and
         kit.unload()
     }
 }
+
+test "PR33 Worlds 5-7 diorama craft, orrery rotor, and all 5 lighting presets" {
+    let presets: [mango_core.LightingPreset; 5] = [
+        .Sunny, .MistyDawn, .GoldenHour, .TwilightDusk, .AlpenglowSunset,
+    ]
+    for i in 0..5u64 {
+        let p = palette_for_biome_and_lighting(.SunpetalMeadow, presets[i])
+        assert p.exposure >= 0.90f32 && p.exposure <= 1.05f32
+    }
+    let p_sun = palette_for_biome_and_lighting(.SunpetalMeadow, .Sunny)
+    let p_gold = palette_for_biome_and_lighting(.SunpetalMeadow, .GoldenHour)
+    let p_dawn = palette_for_biome_and_lighting(.SunpetalMeadow, .MistyDawn)
+    let p_dusk = palette_for_biome_and_lighting(.SunpetalMeadow, .TwilightDusk)
+    let p_alp = palette_for_biome_and_lighting(.SunpetalMeadow, .AlpenglowSunset)
+    assert p_sun.sky_zenith != p_gold.sky_zenith
+    assert p_gold.sky_horizon != p_dawn.sky_horizon
+    assert p_dusk.sky_zenith != p_alp.sky_zenith
+
+    let keep = palette_for_biome(.ObsidianKeep)
+    assert keep.env_fill >= 0.45f32 && keep.exposure >= 1.00f32 && keep.hemi_intensity >= 0.40f32
+    let glacier = palette_for_biome(.FrostbiteGlacier)
+    assert glacier.sky_zenith.b < glacier.sky_horizon.b
+    let whimsy = palette_for_biome(.StarlightWhimsy)
+    assert whimsy.exposure >= 1.00f32 && whimsy.env_fill >= 0.50f32
+
+    let w5_json = "{\"id\":\"w5_p1\",\"phaseCode\":\"5-1\",\"biome\":\"obsidian_keep\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let w6_json = "{\"id\":\"w6_p1\",\"phaseCode\":\"6-1\",\"biome\":\"frostbite_glacier\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let w7_json = "{\"id\":\"w7_p1\",\"phaseCode\":\"7-1\",\"biome\":\"starlight_whimsy\",\"screen_count\":4,\"floor_gaps\":[],\"last_star\":{\"x\":1720,\"y\":160}}"
+    let d5 = std.json.Doc.parse(w5_json)?
+    let d6 = std.json.Doc.parse(w6_json)?
+    let d7 = std.json.Doc.parse(w7_json)?
+    let st5 = stage_visual_from_doc_node(d5.root())
+    let st6 = stage_visual_from_doc_node(d6.root())
+    let st7 = stage_visual_from_doc_node(d7.root())
+
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let k5 = build_biome_kit_gpu(st5)
+        assert k5.opaque_verts > 0u64 && k5.emissive_verts > 0u64
+        k5.unload()
+
+        let k6 = build_biome_kit_gpu(st6)
+        assert k6.opaque_verts > 0u64 && k6.emissive_verts > 0u64
+        k6.unload()
+
+        let k7 = build_biome_kit_gpu(st7)
+        assert k7.opaque_verts > 0u64 && k7.emissive_verts > 0u64
+        assert k7.orrery_hubs.len() > 0u64
+        assert !k7.orrery_rotor_gpu.is_none()
+        k7.unload()
+    }
+}
