@@ -817,6 +817,7 @@ pub struct DioramaRenderer {
     pub fx_prev_rstars: u32 = 0u32
     pub fx_prev_ystars: u32 = 0u32
     pub fx_prev_buds: u32 = 0u32
+    pub spider_biome_synced: bool = false
 }
 
 priv fn apply_fluid_override_to_palette(mut pal: BiomeRenderPalette, fk: mango_core.FluidKind) {
@@ -1417,6 +1418,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fx_prev_rstars: 0u32,
         fx_prev_ystars: 0u32,
         fx_prev_buds: 0u32,
+        spider_biome_synced: false,
     }
 }
 
@@ -2502,7 +2504,7 @@ priv fn draw_stage_entities(
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
-                    draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.Rgba.rgb(198u8, 242u8, 238u8), fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
+                    draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
                 }
             }
         } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2512,7 +2514,7 @@ priv fn draw_stage_entities(
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
-                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.Rgba.rgb(198u8, 242u8, 238u8)))
+                    insts.push(fletch.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE))
                 }
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sp_m_idx], insts) }
@@ -2524,7 +2526,7 @@ priv fn draw_stage_entities(
             let x = mango_core.wx(sx_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
                 let y = terrace_top_y_at_px(r.stage, sx_px) + 0.04f32
-                draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.Rgba.rgb(198u8, 242u8, 238u8), fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
+                draw_skinned_asset(bank.skinned[sp_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.clay_sss(fletch.Rgba.rgb(74u8, 192u8, 184u8), 0.22f32, 0.45f32))
             }
         }
     } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
@@ -2795,7 +2797,16 @@ priv fn draw_stage_entities(
         }
     }
     if use_live && fw.enemies.len() > 0u64 {
-        if bank.find_model_idx("jumping_spider") is .Some(jsid) {
+        if bank.find_skinned_idx("jumping_spider") is .Some(js_s_idx) {
+            for i in 0..fw.enemies.len() {
+                let en = fw.enemies[i]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi {
+                    draw_skinned_asset(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                }
+            }
+        } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
@@ -2808,7 +2819,18 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
         }
     } else if r.stage.jumping_spiders.len() > 0u64 {
-        if bank.find_model_idx("jumping_spider") is .Some(jsid) {
+        if bank.find_skinned_idx("jumping_spider") is .Some(js_s_idx) {
+            for i in 0..r.stage.jumping_spiders.len() {
+                let sp = r.stage.jumping_spiders[i]
+                let sx_px = sp.x_px + 16.0f32
+                let x = mango_core.wx(sx_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 3.1f32 + i.to_f32())) * 0.65f32
+                    let y = terrace_top_y_at_px(r.stage, sx_px) + 0.04f32 + hop
+                    draw_skinned_asset(bank.skinned[js_s_idx], math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                }
+            }
+        } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.jumping_spiders.len() {
                 let sp = r.stage.jumping_spiders[i]
@@ -2824,7 +2846,22 @@ priv fn draw_stage_entities(
         }
     }
     if !use_live && r.stage.faster_fish.len() > 0u64 {
-        if bank.find_model_idx("faster_fish") is .Some(ffid) {
+        if bank.find_skinned_idx("faster_fish") is .Some(ff_s_idx) {
+            for i in 0..r.stage.faster_fish.len() {
+                let fs = r.stage.faster_fish[i]
+                let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let ph = time_sec * 2.6f32 + i.to_f32() * 1.4f32
+                    let hop = std.f32.max(0.0f32, std.f32.sin(ph)) * 0.92f32
+                    let vy_f = if std.f32.sin(ph) > 0.0f32 { std.f32.cos(ph) * 2.6f32 * 0.92f32 } else { 0.0f32 }
+                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32)
+                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
+                        .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
+                    let y = WATER_SURFACE_Y - 0.16f32 + hop
+                    draw_skinned_asset(bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                }
+            }
+        } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
             let insts: Vec<fletch.Instance3D> = []
             for i in 0..r.stage.faster_fish.len() {
                 let fs = r.stage.faster_fish[i]
@@ -2844,6 +2881,8 @@ priv fn draw_stage_entities(
         }
     }
     if use_live && fw.enemies.len() > 0u64 {
+        let bird_sk = bank.find_skinned_idx("bird")
+        let fast_sk = bank.find_skinned_idx("faster_bird")
         let bird_opt = bank.find_model_idx("bird")
         let fast_opt = bank.find_model_idx("faster_bird")
         let b_insts: Vec<fletch.Instance3D> = []
@@ -2859,13 +2898,21 @@ priv fn draw_stage_entities(
                 let flap = 1.0f32 + std.f32.sin(time_sec * (if en.kind == mango_core.FW_ENEMY_FAST_BIRD { 15.0f32 } else { 11.0f32 }) + en.phase) * 0.10f32
                 let bank_r = std.f32.sin(time_sec * 3.4f32 + en.phase) * 0.10f32
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
-                let tr = fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)
-                if en.kind == mango_core.FW_ENEMY_FAST_BIRD { fb_insts.push(tr) } else { b_insts.push(tr) }
+                let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32))
+                if en.kind == mango_core.FW_ENEMY_FAST_BIRD {
+                    if fast_sk is .Some(fsi) { draw_skinned_asset(bank.skinned[fsi], wm, fletch.WHITE, fletch.Material3DExt.ggx()) }
+                    else { fb_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)) }
+                } else {
+                    if bird_sk is .Some(bsi) { draw_skinned_asset(bank.skinned[bsi], wm, fletch.WHITE, fletch.Material3DExt.ggx()) }
+                    else { b_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)) }
+                }
             }
         }
         if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
         if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
     } else if r.stage.birds.len() > 0u64 {
+        let bird_sk = bank.find_skinned_idx("bird")
+        let fast_sk = bank.find_skinned_idx("faster_bird")
         let bird_opt = bank.find_model_idx("bird")
         let fast_opt = bank.find_model_idx("faster_bird")
         let b_insts: Vec<fletch.Instance3D> = []
@@ -2884,8 +2931,14 @@ priv fn draw_stage_entities(
                 let flap = 1.0f32 + std.f32.sin(time_sec * (if bd.fast { 15.0f32 } else { 11.0f32 }) + i.to_f32()) * 0.10f32
                 let bank_r = std.f32.sin(time_sec * 3.4f32 + i.to_f32()) * 0.10f32
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.X, bank_r))
-                let tr = fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)
-                if bd.fast { fb_insts.push(tr) } else { b_insts.push(tr) }
+                let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32))
+                if bd.fast {
+                    if fast_sk is .Some(fsi) { draw_skinned_asset(bank.skinned[fsi], wm, fletch.WHITE, fletch.Material3DExt.ggx()) }
+                    else { fb_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)) }
+                } else {
+                    if bird_sk is .Some(bsi) { draw_skinned_asset(bank.skinned[bsi], wm, fletch.WHITE, fletch.Material3DExt.ggx()) }
+                    else { b_insts.push(fletch.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch.WHITE)) }
+                }
             }
         }
         if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
@@ -3496,6 +3549,12 @@ priv fn render_frame_core(
     let dt_fx = std.f32.clamp(time_sec - r.last_time_sec, 0.0f32, 0.05f32)
     r.last_time_sec = time_sec
     let step_fx = if dt_fx > 0.0001f32 { dt_fx } else { 1.0f32 / 60.0f32 }
+    // Sync biome-specific spider carapace palette once per stage load
+    if !r.spider_biome_synced {
+        if bank.recolor_spider_for_biome(r.stage.biome) {
+            r.spider_biome_synced = true
+        }
+    }
     // Update all visible skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
     let skin_lo = cam_x - 16.0f32
     let skin_hi = cam_x + 16.0f32
@@ -3549,6 +3608,67 @@ priv fn render_frame_core(
         if fish_vis {
             bank.skinned[fsi].update_pose(time_sec)
         }
+    }
+    if bank.find_skinned_idx("jumping_spider") is .Some(jsi) {
+        let js_vis = if use_live && fw.enemies.len() > 0u64 {
+            for ei in 0..fw.enemies.len() {
+                let en = fw.enemies[ei]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+            } else { false }
+        } else {
+            for ji in 0..r.stage.jumping_spiders.len() {
+                let jx = mango_core.wx(r.stage.jumping_spiders[ji].x_px.to_f64()).to_f32()
+                if jx >= skin_lo && jx <= skin_hi { break true }
+            } else { false }
+        }
+        if js_vis { bank.skinned[jsi].update_pose(time_sec) }
+    }
+    if bank.find_skinned_idx("faster_fish") is .Some(ffsi) {
+        let ff_vis = for ffi in 0..r.stage.faster_fish.len() {
+            let fx = mango_core.wx(r.stage.faster_fish[ffi].x_px.to_f64()).to_f32()
+            if fx >= skin_lo && fx <= skin_hi { break true }
+        } else { false }
+        if ff_vis { bank.skinned[ffsi].update_pose(time_sec) }
+    }
+    if bank.find_skinned_idx("bird") is .Some(bsi) {
+        let b_vis = if use_live && fw.enemies.len() > 0u64 {
+            for ei in 0..fw.enemies.len() {
+                let en = fw.enemies[ei]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_BIRD { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+            } else { false }
+        } else {
+            for bi in 0..r.stage.birds.len() {
+                let bd = r.stage.birds[bi]
+                if bd.fast { continue }
+                let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
+                let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
+                if x1 >= skin_lo && x0 <= skin_hi { break true }
+            } else { false }
+        }
+        if b_vis { bank.skinned[bsi].update_pose(time_sec) }
+    }
+    if bank.find_skinned_idx("faster_bird") is .Some(fbsi) {
+        let fb_vis = if use_live && fw.enemies.len() > 0u64 {
+            for ei in 0..fw.enemies.len() {
+                let en = fw.enemies[ei]
+                if !en.alive || en.kind != mango_core.FW_ENEMY_FAST_BIRD { continue }
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+            } else { false }
+        } else {
+            for bi in 0..r.stage.birds.len() {
+                let bd = r.stage.birds[bi]
+                if !bd.fast { continue }
+                let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
+                let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
+                if x1 >= skin_lo && x0 <= skin_hi { break true }
+            } else { false }
+        }
+        if fb_vis { bank.skinned[fbsi].update_pose(time_sec) }
     }
 
     let mx3 = mango_core.wx(mango_x_px)
@@ -4303,6 +4423,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.fx_prev_keys = 0u32
     r.fx_prev_pswitch = 0u32
     r.fx_prev_stomps = 0u32
+    r.spider_biome_synced = false
     r.fx_prev_gstars = 0u32
     r.fx_prev_rstars = 0u32
     r.fx_prev_ystars = 0u32

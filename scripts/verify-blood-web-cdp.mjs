@@ -450,8 +450,17 @@ async function main() {
         await capturePng(cdp, path.join(SHOT_DIR, '1_1_mid_valley.png'));
         await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.setQaCamera(true, 36.6, 1648, 188); window.__SMW_BLOOD_WEB__.waitFrames(8);');
         await capturePng(cdp, path.join(SHOT_DIR, '1_1_goal.png'));
+        const worldCams = {
+          2: [11.4, 390, 220],
+          3: [8.8, 216, 188],
+          4: [11.8, 448, 188],
+          5: [12.6, 392, 220],
+          6: [11.2, 438, 220],
+          7: [16.4, 536, 140],
+        };
         for (let w = 2; w <= 7; w += 1) {
-          await evalJs(cdp, `window.__SMW_BLOOD_WEB__.selectStage('w${w}_p1').then(() => window.__SMW_BLOOD_WEB__.waitFrames(18))`);
+          const [camX, px, py] = worldCams[w];
+          await evalJs(cdp, `window.__SMW_BLOOD_WEB__.selectStage('w${w}_p1').then(() => { window.__SMW_BLOOD_WEB__.setQaCamera(true, ${camX}, ${px}, ${py}); return window.__SMW_BLOOD_WEB__.waitFrames(18); })`);
           await capturePng(cdp, path.join(SHOT_DIR, `worlds/${w}_1.png`));
         }
         await evalJs(cdp, `window.__SMW_BLOOD_WEB__.selectStage('w1_p1').then(() => window.__SMW_BLOOD_WEB__.waitFrames(8))`);

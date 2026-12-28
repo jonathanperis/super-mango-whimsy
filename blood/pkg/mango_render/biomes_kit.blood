@@ -1291,10 +1291,10 @@ priv fn build_shadow_ring_mesh() -> fletch.Mesh3D {
     let m = bk_empty()
     let segs: u32 = 20u32
     let two_pi = 6.2831853f32
-    let c_center = fletch.Rgba.new(12u8, 26u8, 14u8, 155u8)
-    let c_mid = fletch.Rgba.new(22u8, 56u8, 28u8, 92u8)
-    let c_rim_in = fletch.Rgba.new(108u8, 224u8, 118u8, 185u8)
-    let c_rim_out = fletch.Rgba.new(164u8, 255u8, 168u8, 0u8)
+    let c_center = fletch.Rgba.new(10u8, 12u8, 18u8, 165u8)
+    let c_mid = fletch.Rgba.new(16u8, 20u8, 28u8, 92u8)
+    let c_rim_in = fletch.Rgba.new(238u8, 242u8, 226u8, 92u8)
+    let c_rim_out = fletch.Rgba.new(238u8, 242u8, 226u8, 0u8)
     for i in 0..segs {
         let a0 = (i.to_f32() / segs.to_f32()) * two_pi
         let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
@@ -2400,9 +2400,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         }
         .ObsidianKeep => {
             // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
-            let wall_c = fletch.Rgba.rgb(64u8, 76u8, 114u8)
-            let vault_c = fletch.Rgba.rgb(48u8, 58u8, 92u8)
-            let pier_c = fletch.Rgba.rgb(82u8, 96u8, 138u8)
+            let wall_c = fletch.Rgba.rgb(44u8, 52u8, 84u8)
+            let vault_c = fletch.Rgba.rgb(32u8, 38u8, 64u8)
+            let pier_c = fletch.Rgba.rgb(62u8, 72u8, 110u8)
             let iron_c = fletch.Rgba.rgb(62u8, 68u8, 92u8)
             let bronze_c = fletch.Rgba.rgb(186u8, 142u8, 76u8)
             let mullion_c = fletch.Rgba.rgb(36u8, 43u8, 66u8)
@@ -2427,7 +2427,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 // Rich stained-glass Gothic lancet window (sapphire -> orchid -> cyan + gold rose diamond)
                 bk_box(mut em_cool, math.Vec3.new(wx_mid, 1.95f32, -5.68f32), math.Vec3.new(0.92f32, 0.88f32, 0.06f32), bk_lerp_rgba(win_b, win_m, 0.55f32))
                 bk_box(mut em_cool, math.Vec3.new(wx_mid, 2.82f32, -5.68f32), math.Vec3.new(0.92f32, 0.56f32, 0.06f32), bk_lerp_rgba(win_m, win_t, 0.45f32))
-                bk_cone(mut em_cool, math.Vec3.new(wx_mid, 3.55f32, -5.68f32), 0.92f32, 0.95f32, 10u32, win_m, win_t)
+                bk_box(mut em_cool, math.Vec3.new(wx_mid, 3.55f32, -5.68f32), math.Vec3.new(0.74f32, 0.30f32, 0.05f32), bk_lerp_rgba(win_m, win_t, 0.65f32))
+                bk_box(mut em_cool, math.Vec3.new(wx_mid, 3.92f32, -5.68f32), math.Vec3.new(0.50f32, 0.24f32, 0.05f32), bk_lerp_rgba(win_m, win_t, 0.82f32))
+                bk_box(mut em_cool, math.Vec3.new(wx_mid, 4.22f32, -5.68f32), math.Vec3.new(0.24f32, 0.18f32, 0.05f32), win_t)
                 bk_pointed_gothic_arch(mut op, wx_mid, 3.45f32, -5.54f32, 0.96f32, 1.08f32, 0.14f32, 0.24f32, 8u32, pier_c)
                 bk_box(mut op, math.Vec3.new(wx_mid, 2.65f32, -5.56f32), math.Vec3.new(0.08f32, 1.85f32, 0.12f32), mullion_c)
                 bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -5.56f32), math.Vec3.new(0.96f32, 0.08f32, 0.12f32), mullion_c)
@@ -2718,6 +2720,15 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 }
             }
         }
+    }
+
+    if stage.has_wonder_flower {
+        let wfx = mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()
+        let wfy = mango_core.wy(stage.wonder_flower.y_px.to_f64()).to_f32()
+        let ped_dark = fletch.Rgba.rgb(72u8, 78u8, 98u8)
+        let ped_top = fletch.Rgba.rgb(122u8, 130u8, 152u8)
+        bk_taper_cyl(mut op, math.Vec3.new(wfx, wfy - 0.78f32, FLOOR_Z_CENTER + 0.04f32), 0.20f32, 0.14f32, 0.36f32, 10u32, ped_dark, ped_top)
+        bk_taper_cyl(mut op, math.Vec3.new(wfx, wfy - 0.42f32, FLOOR_Z_CENTER + 0.04f32), 0.30f32, 0.34f32, 0.10f32, 12u32, ped_dark, ped_top)
     }
 
     let op_verts = op.vertices.len()

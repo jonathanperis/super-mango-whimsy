@@ -773,10 +773,12 @@ pub fn mango_web_load_glb(handle: u64, key: [u8], animated: u32, bytes: [u8]) ->
         if animated != 0u32 {
             let loaded = sess.bank.register_animated_glb(ks, bytes)
             if loaded {
-                if ks == "fish" {
-                    if !sess.bank.select_skinned_clip("fish", "Breach") {
-                        let _ = sess.bank.select_skinned_clip("fish", "Swim")
+                if ks == "fish" || ks == "faster_fish" {
+                    if !sess.bank.select_skinned_clip(ks, "Breach") {
+                        let _ = sess.bank.select_skinned_clip(ks, "Swim")
                     }
+                } else if ks == "bird" || ks == "faster_bird" {
+                    let _ = sess.bank.select_skinned_clip(ks, "Fly")
                 } else {
                     let _ = sess.bank.select_skinned_clip(ks, "Idle")
                 }

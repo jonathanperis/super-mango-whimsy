@@ -291,7 +291,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
 }
 
 pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch.Draw, fletch.Draw3D } {
-    let extra_glbs: [(str, str); 12] = [
+    let extra_glbs: [(str, str); 8] = [
         ("axe_trap", "models/world/axe_trap.glb"),
         ("circular_saw", "models/world/circular_saw.glb"),
         ("spike", "models/world/spike.glb"),
@@ -300,14 +300,31 @@ pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std
         ("ladder_rail_post", "models/world/ladder_rail_post.glb"),
         ("ladder_rung", "models/world/ladder_rung.glb"),
         ("rope_segment", "models/world/rope_segment.glb"),
+    ]
+    for i in 0..8u64 {
+        let bytes = read_asset_bytes(extra_glbs[i].1)
+        if bytes.len() > 0u64 { let _ = bank.register_glb(extra_glbs[i].0, bytes) }
+    }
+    let extra_anim_glbs: [(str, str); 4] = [
         ("bird", "models/characters/bird.glb"),
         ("faster_bird", "models/characters/faster_bird.glb"),
         ("jumping_spider", "models/characters/jumping_spider.glb"),
         ("faster_fish", "models/characters/faster_fish.glb"),
     ]
-    for i in 0..12u64 {
-        let bytes = read_asset_bytes(extra_glbs[i].1)
-        if bytes.len() > 0u64 { let _ = bank.register_glb(extra_glbs[i].0, bytes) }
+    for i in 0..4u64 {
+        let key = extra_anim_glbs[i].0
+        let bytes = read_asset_bytes(extra_anim_glbs[i].1)
+        if bytes.len() > 0u64 && bank.register_animated_glb(key, bytes) {
+            if key == "faster_fish" {
+                if !bank.select_skinned_clip(key, "Breach") {
+                    let _ = bank.select_skinned_clip(key, "Swim")
+                }
+            } else if key == "bird" || key == "faster_bird" {
+                let _ = bank.select_skinned_clip(key, "Fly")
+            } else {
+                let _ = bank.select_skinned_clip(key, "Idle")
+            }
+        }
     }
     let biome_ktx: [(str, str); 24] = [
         ("canopy_leaf_albedo", "textures/canopy_leaf_albedo.ktx2"),

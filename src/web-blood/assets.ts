@@ -59,10 +59,10 @@ export const EXTRA_BIOME_MODELS: readonly ModelAssetDef[] = [
   { key: 'ladder_rail_post', url: './models/world/ladder_rail_post.glb', animated: false },
   { key: 'ladder_rung', url: './models/world/ladder_rung.glb', animated: false },
   { key: 'rope_segment', url: './models/world/rope_segment.glb', animated: false },
-  { key: 'bird', url: './models/characters/bird.glb', animated: false },
-  { key: 'faster_bird', url: './models/characters/faster_bird.glb', animated: false },
-  { key: 'jumping_spider', url: './models/characters/jumping_spider.glb', animated: false },
-  { key: 'faster_fish', url: './models/characters/faster_fish.glb', animated: false },
+  { key: 'bird', url: './models/characters/bird.glb', animated: true },
+  { key: 'faster_bird', url: './models/characters/faster_bird.glb', animated: true },
+  { key: 'jumping_spider', url: './models/characters/jumping_spider.glb', animated: true },
+  { key: 'faster_fish', url: './models/characters/faster_fish.glb', animated: true },
 ];
 
 export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
