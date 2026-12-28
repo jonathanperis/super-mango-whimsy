@@ -942,6 +942,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
+    shaders.apply_water_gaps(terrain.gap_centers_x)
     let kit = build_biome_kit_gpu(stage)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
@@ -958,6 +959,9 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     )
     if !shaders.clay_strata.is_none() {
         let _ = fletch.set_shader_3d_vec4(shaders.clay_strata, "interact_origin", init_origin)
+    }
+    if !shaders.turf_clay.is_none() {
+        let _ = fletch.set_shader_3d_vec4(shaders.turf_clay, "interact_origin", init_origin)
     }
     if !shaders.foliage_wind.is_none() {
         let _ = fletch.set_shader_3d_vec4(shaders.foliage_wind, "interact_origin", init_origin)
@@ -2095,7 +2099,7 @@ priv fn draw_stage_entities(
                 if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi {
-                    draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.58f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                    draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
                 }
             }
         }
@@ -2107,7 +2111,7 @@ priv fn draw_stage_entities(
             if x >= lo && x <= hi {
                 let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 1.9f32 + i.to_f32() * 1.7f32)) * 0.72f32
                 let y = WATER_SURFACE_Y - 0.36f32 + hop
-                draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.58f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
+                draw_skinned_asset(bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.48f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch.WHITE, fletch.Material3DExt.ggx())
             }
         }
     } else if bank.find_model_idx("fish") is .Some(fmid) {
@@ -2492,7 +2496,19 @@ priv fn draw_opaque_scene_contents(
     })
     let sss_tint = if is_meadow { fletch.Rgba.rgb(154u8, 218u8, 96u8) } else { r.palette.turf_tint }
     fletch.set_material_ext_3d(fletch.Material3DExt.clay_sss(sss_tint, 0.36f32, 0.55f32))
+    let use_turf_sh = !r.shaders.turf_clay.is_none()
+    if use_turf_sh {
+        let _ = fletch.set_shader_3d_texture_slot(r.shaders.turf_clay, 0u32, r.interaction_tex)
+        if !grass_nrm.is_none() {
+            let _ = fletch.set_shader_3d_texture_slot(r.shaders.turf_clay, 1u32, grass_nrm)
+        }
+        let _ = fletch.set_shader_3d_f32(r.shaders.turf_clay, "wonder_mix", wonder_mix)
+        fletch.begin_shader_mode_3d(r.shaders.turf_clay, time_sec)
+    }
     fletch.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch.WHITE)
+    if use_turf_sh {
+        fletch.end_shader_mode_3d()
+    }
 
     // Sculpted stratified clay/rock cliffs (biome-keyed KTX2 + real per-biome normal maps)
     let raw_cliff_tex = bank.find_texture(r.palette.cliff_tex_key)
@@ -2537,6 +2553,7 @@ priv fn draw_opaque_scene_contents(
         let use_backdrop_sh = !r.shaders.backdrop_clay.is_none() && (r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy)
         if use_backdrop_sh {
             let _ = fletch.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", tex_mix)
+            let _ = fletch.set_shader_3d_f32(r.shaders.backdrop_clay, "wonder_mix", wonder_mix)
             fletch.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
             fletch.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch.WHITE)
             fletch.end_shader_mode_3d()
@@ -2939,6 +2956,9 @@ priv fn render_frame_core(
         )
         if !r.shaders.clay_strata.is_none() {
             let _ = fletch.set_shader_3d_vec4(r.shaders.clay_strata, "interact_origin", interact_origin)
+        }
+        if !r.shaders.turf_clay.is_none() {
+            let _ = fletch.set_shader_3d_vec4(r.shaders.turf_clay, "interact_origin", interact_origin)
         }
         if !r.shaders.foliage_wind.is_none() {
             let _ = fletch.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
@@ -3476,6 +3496,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
+    r.shaders.apply_water_gaps(terrain.gap_centers_x)
     let kit = build_biome_kit_gpu(stage)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)

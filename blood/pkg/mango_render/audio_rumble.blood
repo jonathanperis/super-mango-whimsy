@@ -35,8 +35,50 @@ pub fn trigger_rumble(pad: u32, ev: RumbleEvent) -> bool needs { fletch.Input } 
     fletch.set_gamepad_vibration(pad, sp.left_motor, sp.right_motor, sp.duration_sec)
 }
 
+/// Optional MP3 SFX payload slices for native desktop audio (`[]` falls back cleanly to procedural clips).
+pub struct DesktopSfxBankBytes {
+    pub coin_mp3: Vec<u8> = []
+    pub jump_mp3: Vec<u8> = []
+    pub land_grass_mp3: Vec<u8> = []
+    pub land_wood_mp3: Vec<u8> = []
+    pub step_grass_mp3: Vec<u8> = []
+    pub step_wood_mp3: Vec<u8> = []
+    pub skid_mp3: Vec<u8> = []
+    pub climb_mp3: Vec<u8> = []
+    pub stomp_mp3: Vec<u8> = []
+    pub bounce_small_mp3: Vec<u8> = []
+    pub bounce_medium_mp3: Vec<u8> = []
+    pub bounce_high_mp3: Vec<u8> = []
+    pub ground_pound_mp3: Vec<u8> = []
+    pub hurt_mp3: Vec<u8> = []
+    pub checkpoint_mp3: Vec<u8> = []
+    pub star_mp3: Vec<u8> = []
+    pub goal_mp3: Vec<u8> = []
+    pub extra_life_mp3: Vec<u8> = []
+    pub game_over_mp3: Vec<u8> = []
+    pub water_splash_mp3: Vec<u8> = []
+    pub bridge_creak_mp3: Vec<u8> = []
+    pub crumble_mp3: Vec<u8> = []
+    pub voice_hop_mp3: Vec<u8> = []
+    pub voice_ouch_mp3: Vec<u8> = []
+    pub voice_yay_mp3: Vec<u8> = []
+    pub pause_open_mp3: Vec<u8> = []
+    pub ui_click_mp3: Vec<u8> = []
+}
+
+priv fn coin_combo_semitone(step: u32) -> f32 {
+    let table: [f32; 9] = [0.0f32, 1.0f32, 2.0f32, 4.0f32, 5.0f32, 7.0f32, 9.0f32, 11.0f32, 12.0f32]
+    let idx = if step > 8u32 { 8u64 } else { step.to_u64() }
+    table[idx]
+}
+
+priv fn semitones_to_pitch(semis: f32) -> f32 {
+    std.f32.pow(2.0f32, semis / 12.0f32)
+}
+
 /// Tracks previous-frame counters so `apply_step_feedback` triggers haptic rumble,
-/// dynamic intensity crossfade, and 1.12x Wonder Mode pitch glide cleanly on edges.
+/// dynamic intensity crossfade, coin/stomp combo pitch escalation, surface foley,
+/// mascot voices, low-pass filtering, and 1.12x Wonder Mode pitch glide cleanly on edges.
 @derive(Copy)
 pub struct AudioFeedbackTracker {
     pub prev_grounded: bool
@@ -49,6 +91,20 @@ pub struct AudioFeedbackTracker {
     pub prev_wonder_active: bool
     pub prev_goal: bool
     pub prev_green_stars: u32
+    pub prev_in_water: bool = false
+    pub prev_skidding: bool = false
+    pub prev_rolling: bool = false
+    pub prev_backflipping: bool = false
+    pub prev_side_flipping: bool = false
+    pub prev_fast_falling: bool = false
+    pub prev_wonder_buds: u32 = 0u32
+    pub prev_yellow_stars: u32 = 0u32
+    pub prev_red_stars: u32 = 0u32
+    pub coin_streak: u32 = 0u32
+    pub coin_streak_timer: f32 = 0.0f32
+    pub hop_counter: u32 = 0u32
+    pub step_timer: f32 = 0.0f32
+    pub climb_timer: f32 = 0.0f32
 }
 
 pub fn AudioFeedbackTracker.new() -> AudioFeedbackTracker {
@@ -74,49 +130,137 @@ pub fn WorldAudioState.apply_step_feedback(
     hurt_total: u32,
     pad: u32,
 ) needs { fletch.Audio, fletch.Input } {
+    let dt = 1.0f32 / 60.0f32
+    if tr.coin_streak_timer > 0.0f32 {
+        tr.coin_streak_timer = std.f32.max(0.0f32, tr.coin_streak_timer - dt)
+        if tr.coin_streak_timer <= 0.0f32 { tr.coin_streak = 0u32 }
+    }
+
+    let speed_x = std.f32.abs(rep.player_vel.x)
+
     if rep.jumped {
         let _ = trigger_rumble(pad, .Jump)
-        let _ = st.play_sfx_id_at(st.sfx_jump_id, rep.player_pos, 0.58f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.62f32, 1.0f32)
+        tr.hop_counter = tr.hop_counter + 1u32
+        if tr.hop_counter % 3u32 == 1u32 {
+            let _ = st.play_sfx_pitch_at(st.sfx_voice_hop_id, rep.player_pos, 0.30f32, 1.0f32)
+        }
+        tr.step_timer = 0.0f32
     } else if rep.ground_pound_landed {
         let _ = trigger_rumble(pad, .Stomp)
-        let _ = st.play_sfx_id_at(st.sfx_stomp_id, rep.player_pos, 0.78f32)
-    } else if !tr.prev_grounded && rep.grounded && rep.player_vel.y > -0.2f32 {
+        let _ = st.play_sfx_pitch_at(st.sfx_ground_pound_id, rep.player_pos, 0.82f32, 1.0f32)
+    } else if rep.landed || (!tr.prev_grounded && rep.grounded && rep.player_vel.y > -0.2f32) {
         let _ = trigger_rumble(pad, .Land)
+        let land_id = if rep.on_wood_surface { st.sfx_land_wood_id } else { st.sfx_land_grass_id }
+        let _ = st.play_sfx_pitch_at(land_id, rep.player_pos, if rep.on_wood_surface { 0.60f32 } else { 0.54f32 }, 1.0f32)
+        tr.step_timer = 0.14f32
     }
+
     if rep.bounced {
         let _ = trigger_rumble(pad, .Bounce)
-        let _ = st.play_sfx_id_at(st.sfx_bounce_id, rep.player_pos, 0.72f32)
+        let bp_id = if rep.bounce_tier >= 3u8 { st.sfx_bounce_high_id } else if rep.bounce_tier == 1u8 { st.sfx_bounce_small_id } else { st.sfx_bounce_id }
+        let bp_pitch = if rep.bounce_super { 1.12f32 } else { 1.0f32 }
+        let _ = st.play_sfx_pitch_at(bp_id, rep.player_pos, 0.72f32, bp_pitch)
+        if rep.bounce_tier >= 2u8 {
+            let _ = st.play_sfx_pitch_at(st.sfx_voice_hop_id, rep.player_pos, 0.42f32, if rep.bounce_tier >= 3u8 { 1.16f32 } else { 1.08f32 })
+        }
     }
+
+    if rep.grounded && speed_x > 0.65f32 && !rep.is_skidding && !rep.is_rolling {
+        let cadence = std.f32.clamp(0.30f32 - speed_x * 0.025f32, 0.14f32, 0.28f32)
+        tr.step_timer = tr.step_timer + dt
+        if tr.step_timer >= cadence {
+            tr.step_timer = 0.0f32
+            let step_id = if rep.on_wood_surface { st.sfx_step_wood_id } else { st.sfx_step_grass_id }
+            let _ = st.play_sfx_pitch_at(step_id, rep.player_pos, if rep.on_wood_surface { 0.36f32 } else { 0.30f32 }, 1.0f32)
+        }
+    } else if !rep.grounded || speed_x <= 0.65f32 {
+        tr.step_timer = 0.0f32
+    }
+
+    if rep.is_skidding && !tr.prev_skidding {
+        let _ = st.play_sfx_pitch_at(st.sfx_skid_id, rep.player_pos, 0.50f32, 1.0f32)
+    }
+
+    if rep.on_climbable && std.f32.abs(rep.player_vel.y) > 0.35f32 {
+        tr.climb_timer = tr.climb_timer + dt
+        if tr.climb_timer >= 0.22f32 {
+            tr.climb_timer = 0.0f32
+            let _ = st.play_sfx_pitch_at(st.sfx_climb_id, rep.player_pos, 0.42f32, 1.0f32)
+        }
+    } else {
+        tr.climb_timer = 0.0f32
+    }
+
+    if (rep.in_water && !tr.prev_in_water) || (!rep.in_water && tr.prev_in_water) || rep.water_skimmed {
+        let _ = st.play_sfx_pitch_at(st.sfx_water_splash_id, rep.player_pos, if rep.water_skimmed { 0.70f32 } else { 0.58f32 }, if rep.water_skimmed { 1.12f32 } else { 1.0f32 })
+    }
+
+    if rep.bridge_creaked {
+        let _ = st.play_sfx_pitch_at(st.sfx_bridge_creak_id, rep.player_pos, 0.55f32, 1.0f32)
+    }
+    if rep.crumble_triggered {
+        let _ = st.play_sfx_pitch_at(st.sfx_crumble_id, rep.player_pos, 0.62f32, 1.0f32)
+    }
+
     if rep.coins_collected > tr.prev_coins {
         let _ = trigger_rumble(pad, .Coin)
-        let _ = st.play_sfx_id_at(st.sfx_coin_id, rep.player_pos, 0.80f32)
+        let pitch = semitones_to_pitch(coin_combo_semitone(tr.coin_streak))
+        let _ = st.play_sfx_pitch_at(st.sfx_coin_id, rep.player_pos, 0.66f32, pitch)
+        tr.coin_streak = if tr.coin_streak < 8u32 { tr.coin_streak + 1u32 } else { 8u32 }
+        tr.coin_streak_timer = 1.8f32
     }
-    if rep.wonder_coins_collected > tr.prev_wonder_coins || rep.green_stars_collected > tr.prev_green_stars {
+    if rep.wonder_coins_collected > tr.prev_wonder_coins {
         let _ = trigger_rumble(pad, .WonderBurst)
-        let _ = st.play_sfx_id_at(st.sfx_bounce_id, rep.player_pos, 0.86f32)
+        let wc_pitch = 1.04f32 + std.f32.min(0.18f32, (rep.wonder_coins_collected.to_f32() - 1.0f32) * 0.08f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.78f32, wc_pitch)
+        if rep.wonder_coins_collected >= 3u32 { fletch.trigger_bus_duck(true) }
+    }
+    if rep.green_stars_collected > tr.prev_green_stars || rep.yellow_stars_collected > tr.prev_yellow_stars || rep.red_stars_collected > tr.prev_red_stars || rep.wonder_buds_bloomed > tr.prev_wonder_buds || rep.secret_stash_found {
+        let _ = trigger_rumble(pad, .WonderBurst)
+        let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.76f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.44f32, 1.02f32)
+    }
+    if rep.keys_collected > tr.prev_keys || rep.p_switches_triggered > tr.prev_p_switches {
+        let _ = trigger_rumble(pad, .Coin)
+        let _ = st.play_sfx_pitch_at(st.sfx_checkpoint_id, rep.player_pos, 0.72f32, 1.15f32)
     }
     if rep.checkpoint_activated {
         let _ = trigger_rumble(pad, .Coin)
-        let _ = st.play_sfx_id_at(st.sfx_checkpoint_id, rep.player_pos, 0.78f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_checkpoint_id, rep.player_pos, 0.78f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.46f32, 1.03f32)
     }
     if rep.stomps > tr.prev_stomps {
         let _ = trigger_rumble(pad, .Stomp)
-        let _ = st.play_sfx_id_at(st.sfx_stomp_id, rep.player_pos, 0.82f32)
+        let combo_step = if rep.stomp_combo > 0u32 { std.num.min(7u32, rep.stomp_combo - 1u32) } else { 0u32 }
+        let _ = st.play_sfx_pitch_at(st.sfx_stomp_id, rep.player_pos, 0.78f32, semitones_to_pitch(combo_step.to_f32()))
+        if combo_step >= 1u32 {
+            let _ = st.play_sfx_pitch_at(st.sfx_voice_hop_id, rep.player_pos, 0.44f32, 1.02f32 + combo_step.to_f32() * 0.05f32)
+        }
     }
     if rep.hurt || hurt_total > tr.prev_hurt {
         let _ = trigger_rumble(pad, .Hurt)
-        let _ = st.play_sfx_id_at(st.sfx_hurt_id, rep.player_pos, 0.88f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_hurt_id, rep.player_pos, 0.80f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_voice_ouch_id, rep.player_pos, 0.56f32, 1.0f32)
     }
     if wonder_active && !tr.prev_wonder_active {
         let _ = trigger_rumble(pad, .WonderBurst)
-        let _ = st.play_sfx_id_at(st.sfx_goal_id, rep.player_pos, 0.84f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.84f32, 1.12f32)
     }
     if rep.goal_reached && !tr.prev_goal {
         let _ = trigger_rumble(pad, .WonderBurst)
-        let _ = st.play_sfx_id_at(st.sfx_goal_id, rep.player_pos, 0.95f32)
+        fletch.trigger_bus_duck(true)
+        let _ = st.play_sfx_pitch_at(st.sfx_goal_id, rep.player_pos, 0.86f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.44f32, 1.04f32)
+    }
+    if rep.game_over {
+        fletch.trigger_bus_duck(true)
+        let _ = st.play_sfx_pitch_at(st.sfx_game_over_id, rep.player_pos, 0.82f32, 1.0f32)
     }
 
-    let speed_factor = std.f32.clamp(std.f32.abs(rep.player_vel.x) / 4.5f32, 0.0f32, 1.0f32)
+    st.set_filter_state(st.paused_filter, rep.in_water)
+
+    let speed_factor = std.f32.clamp(speed_x / 4.5f32, 0.0f32, 1.0f32)
     let action_boost = if rep.stomps > tr.prev_stomps || wonder_active || rep.star_power_timer > 0.0f32 { 0.35f32 } else { 0.0f32 }
     let intensity = std.f32.clamp(0.32f32 + speed_factor * 0.45f32 + action_boost, 0.25f32, 1.0f32)
     if wonder_active != tr.prev_wonder_active || std.f32.abs(intensity - st.current_intensity) > 0.08f32 {
@@ -133,9 +277,18 @@ pub fn WorldAudioState.apply_step_feedback(
     tr.prev_wonder_active = wonder_active
     tr.prev_goal = rep.goal_reached
     tr.prev_green_stars = rep.green_stars_collected
+    tr.prev_in_water = rep.in_water
+    tr.prev_skidding = rep.is_skidding
+    tr.prev_rolling = rep.is_rolling
+    tr.prev_backflipping = rep.is_backflipping
+    tr.prev_side_flipping = rep.is_side_flipping
+    tr.prev_fast_falling = rep.is_fast_falling
+    tr.prev_wonder_buds = rep.wonder_buds_bloomed
+    tr.prev_yellow_stars = rep.yellow_stars_collected
+    tr.prev_red_stars = rep.red_stars_collected
 }
 
-/// Phase-locked streaming 3-stem BGM + ambience + Wonder pitch, ducking & multi-SFX controller.
+/// Phase-locked streaming 3-stem BGM + ambience + Wonder pitch, low-pass filtering, ducking & full MP3 SFX controller.
 pub struct WorldAudioState {
     pub bass_id: fletch.MusicId
     pub flute_id: fletch.MusicId
@@ -143,16 +296,39 @@ pub struct WorldAudioState {
     pub ambience_id: fletch.MusicId
     pub sfx_coin_id: fletch.SoundId
     pub sfx_jump_id: fletch.SoundId
+    pub sfx_land_grass_id: fletch.SoundId
+    pub sfx_land_wood_id: fletch.SoundId
+    pub sfx_step_grass_id: fletch.SoundId
+    pub sfx_step_wood_id: fletch.SoundId
+    pub sfx_skid_id: fletch.SoundId
+    pub sfx_climb_id: fletch.SoundId
     pub sfx_stomp_id: fletch.SoundId
+    pub sfx_bounce_small_id: fletch.SoundId
     pub sfx_bounce_id: fletch.SoundId
+    pub sfx_bounce_high_id: fletch.SoundId
+    pub sfx_ground_pound_id: fletch.SoundId
     pub sfx_hurt_id: fletch.SoundId
     pub sfx_checkpoint_id: fletch.SoundId
+    pub sfx_star_id: fletch.SoundId
     pub sfx_goal_id: fletch.SoundId
+    pub sfx_extra_life_id: fletch.SoundId
+    pub sfx_game_over_id: fletch.SoundId
+    pub sfx_water_splash_id: fletch.SoundId
+    pub sfx_bridge_creak_id: fletch.SoundId
+    pub sfx_crumble_id: fletch.SoundId
+    pub sfx_voice_hop_id: fletch.SoundId
+    pub sfx_voice_ouch_id: fletch.SoundId
+    pub sfx_voice_yay_id: fletch.SoundId
+    pub sfx_pause_open_id: fletch.SoundId
+    pub sfx_ui_click_id: fletch.SoundId
     pub synced_count: u32
     pub wonder_active: bool
     pub current_pitch: f32
     pub current_intensity: f32
     pub load_failures: u32
+    pub paused_filter: bool = false
+    pub underwater_filter: bool = false
+    pub filter_mode: u8 = 0u8
 }
 
 pub fn WorldAudioState.empty() -> WorldAudioState {
@@ -163,11 +339,31 @@ pub fn WorldAudioState.empty() -> WorldAudioState {
         ambience_id: fletch.MusicId.NONE,
         sfx_coin_id: fletch.SoundId.NONE,
         sfx_jump_id: fletch.SoundId.NONE,
+        sfx_land_grass_id: fletch.SoundId.NONE,
+        sfx_land_wood_id: fletch.SoundId.NONE,
+        sfx_step_grass_id: fletch.SoundId.NONE,
+        sfx_step_wood_id: fletch.SoundId.NONE,
+        sfx_skid_id: fletch.SoundId.NONE,
+        sfx_climb_id: fletch.SoundId.NONE,
         sfx_stomp_id: fletch.SoundId.NONE,
+        sfx_bounce_small_id: fletch.SoundId.NONE,
         sfx_bounce_id: fletch.SoundId.NONE,
+        sfx_bounce_high_id: fletch.SoundId.NONE,
+        sfx_ground_pound_id: fletch.SoundId.NONE,
         sfx_hurt_id: fletch.SoundId.NONE,
         sfx_checkpoint_id: fletch.SoundId.NONE,
+        sfx_star_id: fletch.SoundId.NONE,
         sfx_goal_id: fletch.SoundId.NONE,
+        sfx_extra_life_id: fletch.SoundId.NONE,
+        sfx_game_over_id: fletch.SoundId.NONE,
+        sfx_water_splash_id: fletch.SoundId.NONE,
+        sfx_bridge_creak_id: fletch.SoundId.NONE,
+        sfx_crumble_id: fletch.SoundId.NONE,
+        sfx_voice_hop_id: fletch.SoundId.NONE,
+        sfx_voice_ouch_id: fletch.SoundId.NONE,
+        sfx_voice_yay_id: fletch.SoundId.NONE,
+        sfx_pause_open_id: fletch.SoundId.NONE,
+        sfx_ui_click_id: fletch.SoundId.NONE,
         synced_count: 0u32,
         wonder_active: false,
         current_pitch: 1.0f32,
@@ -190,6 +386,113 @@ priv fn load_music_safe(bytes: [u8]) -> (fletch.MusicId, bool) needs { fletch.Au
         fletch.AudioError.InvalidOgg => (fletch.MusicId.NONE, true),
         fletch.AudioError.InvalidSound => (fletch.MusicId.NONE, true),
     }
+}
+
+priv fn load_sound_mp3_safe(bytes: [u8]) -> (fletch.SoundId, bool) needs { fletch.Audio } {
+    if bytes.len() == 0u64 { return (fletch.SoundId.NONE, false) }
+    try {
+        (fletch.load_sound_mp3(bytes)?, false)
+    } catch {
+        fletch.AudioError.InvalidMp3 => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidMusic => (fletch.SoundId.NONE, true),
+        fletch.AudioError.UnsupportedFormat => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidWav => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidQoa => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidFlac => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidOgg => (fletch.SoundId.NONE, true),
+        fletch.AudioError.InvalidSound => (fletch.SoundId.NONE, true),
+    }
+}
+
+priv fn replace_sfx_slot(mut slot: fletch.SoundId, bytes: [u8]) -> u32 needs { fletch.Audio } {
+    if bytes.len() == 0u64 { return 0u32 }
+    let (id, err) = load_sound_mp3_safe(bytes)
+    if !id.is_none() {
+        if !slot.is_none() { let _ = fletch.unload_sound(slot) }
+        slot = id
+        return 0u32
+    }
+    if err { 1u32 } else { 0u32 }
+}
+
+priv fn make_default_sfx_state(
+    bass_id: fletch.MusicId,
+    flute_id: fletch.MusicId,
+    perc_id: fletch.MusicId,
+    ambience_id: fletch.MusicId,
+    synced: u32,
+    intensity: f32,
+    load_failures: u32,
+) -> WorldAudioState needs { fletch.Audio } {
+    let st = WorldAudioState.empty()
+    st.bass_id = bass_id
+    st.flute_id = flute_id
+    st.perc_id = perc_id
+    st.ambience_id = ambience_id
+    st.sfx_coin_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin))
+    st.sfx_jump_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump))
+    st.sfx_land_grass_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_land_wood_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_step_grass_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_step_wood_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_skid_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_climb_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_stomp_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_bounce_small_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump))
+    st.sfx_bounce_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_bounce_high_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_ground_pound_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_hurt_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_checkpoint_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_star_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_goal_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_extra_life_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup))
+    st.sfx_game_over_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_water_splash_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_bridge_creak_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit))
+    st.sfx_crumble_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion))
+    st.sfx_voice_hop_id = fletch.SoundId.NONE
+    st.sfx_voice_ouch_id = fletch.SoundId.NONE
+    st.sfx_voice_yay_id = fletch.SoundId.NONE
+    st.sfx_pause_open_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.sfx_ui_click_id = fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip))
+    st.synced_count = synced
+    st.current_intensity = intensity
+    st.load_failures = load_failures
+    st
+}
+
+/// Replaces procedural fallback SFX slots with decoded handcrafted `.mp3` assets (keeping fallback when empty).
+pub fn WorldAudioState.load_mp3_sfx_pack(mut st: WorldAudioState, pack: view DesktopSfxBankBytes) needs { fletch.Audio } {
+    let errs: u32 = 0u32
+    errs = errs + replace_sfx_slot(mut st.sfx_coin_id, pack.coin_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_jump_id, pack.jump_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_land_grass_id, pack.land_grass_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_land_wood_id, pack.land_wood_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_step_grass_id, pack.step_grass_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_step_wood_id, pack.step_wood_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_skid_id, pack.skid_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_climb_id, pack.climb_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_stomp_id, pack.stomp_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_bounce_small_id, pack.bounce_small_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_bounce_id, pack.bounce_medium_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_bounce_high_id, pack.bounce_high_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_ground_pound_id, pack.ground_pound_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_hurt_id, pack.hurt_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_checkpoint_id, pack.checkpoint_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_star_id, pack.star_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_goal_id, pack.goal_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_extra_life_id, pack.extra_life_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_game_over_id, pack.game_over_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_water_splash_id, pack.water_splash_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_bridge_creak_id, pack.bridge_creak_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_crumble_id, pack.crumble_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_voice_hop_id, pack.voice_hop_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_voice_ouch_id, pack.voice_ouch_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_voice_yay_id, pack.voice_yay_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_pause_open_id, pack.pause_open_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_ui_click_id, pack.ui_click_mp3)
+    st.load_failures = st.load_failures + errs
 }
 
 /// Loads the 3 World 1 MP3 BGM stems + ambience and starts the 3 stems phase-locked via `play_music_sync`.
@@ -241,24 +544,7 @@ pub fn WorldAudioState.load_and_start_world1(
         fletch.play_music(ambience_id)
     }
 
-    let st = WorldAudioState {
-        bass_id,
-        flute_id,
-        perc_id,
-        ambience_id,
-        sfx_coin_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin)),
-        sfx_jump_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump)),
-        sfx_stomp_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit)),
-        sfx_bounce_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup)),
-        sfx_hurt_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion)),
-        sfx_checkpoint_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip)),
-        sfx_goal_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup)),
-        synced_count: synced,
-        wonder_active: false,
-        current_pitch: 1.0f32,
-        current_intensity: 0.35f32,
-        load_failures,
-    }
+    let st = make_default_sfx_state(bass_id, flute_id, perc_id, ambience_id, synced, 0.35f32, load_failures)
     st.apply_mix(0.35f64, false)
     st
 }
@@ -290,23 +576,28 @@ pub fn WorldAudioState.load_and_start_biome(
         fletch.play_music(ambience_id)
     }
 
-    WorldAudioState {
-        bass_id,
-        flute_id: fletch.MusicId.NONE,
-        perc_id: fletch.MusicId.NONE,
-        ambience_id,
-        sfx_coin_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Coin)),
-        sfx_jump_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Jump)),
-        sfx_stomp_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Hit)),
-        sfx_bounce_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup)),
-        sfx_hurt_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Explosion)),
-        sfx_checkpoint_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Blip)),
-        sfx_goal_id: fletch.load_sound_clip(fletch.SoundClip.sfx(48000u32, .Powerup)),
-        synced_count: started,
-        wonder_active: false,
-        current_pitch: 1.0f32,
-        current_intensity: 0.5f32,
-        load_failures,
+    make_default_sfx_state(bass_id, fletch.MusicId.NONE, fletch.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
+}
+
+/// Applies pause / underwater low-pass filtering & gentle gain ducking on the music/ambience buses.
+pub fn WorldAudioState.set_filter_state(mut st: WorldAudioState, paused: bool, underwater: bool) needs { fletch.Audio } {
+    st.paused_filter = paused
+    st.underwater_filter = underwater
+    let next_mode: u8 = if paused { 2u8 } else if underwater { 1u8 } else { 0u8 }
+    if next_mode == st.filter_mode { return }
+    st.filter_mode = next_mode
+    if next_mode == 2u8 {
+        fletch.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 950.0f32 })
+        fletch.set_bus_volume(.Music, 0.25f32)
+        fletch.set_bus_volume(.Ambience, 0.12f32)
+    } else if next_mode == 1u8 {
+        fletch.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 620.0f32 })
+        fletch.set_bus_volume(.Music, 0.56f32)
+        fletch.set_bus_volume(.Ambience, 0.20f32)
+    } else {
+        fletch.clear_bus_effects(.Music)
+        fletch.set_bus_volume(.Music, 0.72f32)
+        fletch.set_bus_volume(.Ambience, 0.34f32)
     }
 }
 
@@ -344,20 +635,35 @@ pub fn WorldAudioState.update_streams(st: view WorldAudioState, cam_pos: math.Ve
     if !st.ambience_id.is_none() { fletch.update_music_stream(st.ambience_id) }
 }
 
-pub fn WorldAudioState.play_sfx_id_at(st: view WorldAudioState, id: fletch.SoundId, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
+pub fn WorldAudioState.play_sfx_pitch_at(st: view WorldAudioState, id: fletch.SoundId, pos: math.Vec3, volume: f32, pitch: f32) -> i32 needs { fletch.Audio } {
     let _ = st
     if id.is_none() { return -1 }
-    fletch.play_sound_3d_on_bus(
+    let v = fletch.play_sound_3d_on_bus(
         id,
         .Sfx,
         fletch.AudioSource3D.at(pos),
         volume,
         false,
     )
+    if v >= 0 && std.f32.abs(pitch - 1.0f32) > 0.005f32 {
+        fletch.set_voice_pitch(v, pitch)
+    }
+    v
+}
+
+pub fn WorldAudioState.play_sfx_id_at(st: view WorldAudioState, id: fletch.SoundId, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
+    st.play_sfx_pitch_at(id, pos, volume, 1.0f32)
 }
 
 pub fn WorldAudioState.play_sfx_at(st: view WorldAudioState, pos: math.Vec3, volume: f32) -> i32 needs { fletch.Audio } {
     st.play_sfx_id_at(st.sfx_coin_id, pos, volume)
+}
+
+priv fn unload_sound_slot(mut id: fletch.SoundId) needs { fletch.Audio } {
+    if !id.is_none() {
+        let _ = fletch.unload_sound(id)
+        id = fletch.SoundId.NONE
+    }
 }
 
 pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch.Audio } {
@@ -377,12 +683,33 @@ pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch.Audio } {
         let _ = fletch.unload_music(st.ambience_id)
         st.ambience_id = fletch.MusicId.NONE
     }
-    if !st.sfx_coin_id.is_none() { let _ = fletch.unload_sound(st.sfx_coin_id); st.sfx_coin_id = fletch.SoundId.NONE }
-    if !st.sfx_jump_id.is_none() { let _ = fletch.unload_sound(st.sfx_jump_id); st.sfx_jump_id = fletch.SoundId.NONE }
-    if !st.sfx_stomp_id.is_none() { let _ = fletch.unload_sound(st.sfx_stomp_id); st.sfx_stomp_id = fletch.SoundId.NONE }
-    if !st.sfx_bounce_id.is_none() { let _ = fletch.unload_sound(st.sfx_bounce_id); st.sfx_bounce_id = fletch.SoundId.NONE }
-    if !st.sfx_hurt_id.is_none() { let _ = fletch.unload_sound(st.sfx_hurt_id); st.sfx_hurt_id = fletch.SoundId.NONE }
-    if !st.sfx_checkpoint_id.is_none() { let _ = fletch.unload_sound(st.sfx_checkpoint_id); st.sfx_checkpoint_id = fletch.SoundId.NONE }
-    if !st.sfx_goal_id.is_none() { let _ = fletch.unload_sound(st.sfx_goal_id); st.sfx_goal_id = fletch.SoundId.NONE }
+    unload_sound_slot(mut st.sfx_coin_id)
+    unload_sound_slot(mut st.sfx_jump_id)
+    unload_sound_slot(mut st.sfx_land_grass_id)
+    unload_sound_slot(mut st.sfx_land_wood_id)
+    unload_sound_slot(mut st.sfx_step_grass_id)
+    unload_sound_slot(mut st.sfx_step_wood_id)
+    unload_sound_slot(mut st.sfx_skid_id)
+    unload_sound_slot(mut st.sfx_climb_id)
+    unload_sound_slot(mut st.sfx_stomp_id)
+    unload_sound_slot(mut st.sfx_bounce_small_id)
+    unload_sound_slot(mut st.sfx_bounce_id)
+    unload_sound_slot(mut st.sfx_bounce_high_id)
+    unload_sound_slot(mut st.sfx_ground_pound_id)
+    unload_sound_slot(mut st.sfx_hurt_id)
+    unload_sound_slot(mut st.sfx_checkpoint_id)
+    unload_sound_slot(mut st.sfx_star_id)
+    unload_sound_slot(mut st.sfx_goal_id)
+    unload_sound_slot(mut st.sfx_extra_life_id)
+    unload_sound_slot(mut st.sfx_game_over_id)
+    unload_sound_slot(mut st.sfx_water_splash_id)
+    unload_sound_slot(mut st.sfx_bridge_creak_id)
+    unload_sound_slot(mut st.sfx_crumble_id)
+    unload_sound_slot(mut st.sfx_voice_hop_id)
+    unload_sound_slot(mut st.sfx_voice_ouch_id)
+    unload_sound_slot(mut st.sfx_voice_yay_id)
+    unload_sound_slot(mut st.sfx_pause_open_id)
+    unload_sound_slot(mut st.sfx_ui_click_id)
     st.synced_count = 0u32
+    st.filter_mode = 0u8
 }

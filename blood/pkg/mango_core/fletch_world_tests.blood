@@ -761,3 +761,54 @@ test "PR29 Bugbot regressions: held-sprint roll/GP, air Down tap cleared on land
     let r_grab = w9.step(MangoFletchInput { climb_y: 1.0f32 }, dt)
     assert r_grab.on_climbable
 }
+
+test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surface, and secret stash signals" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. High bouncepad with jump held reports tier=3 and bounce_super=true
+    let w1 = MangoFletchWorld.new_empty(4u32)
+    spawn_sensor_box(mut w1, 5.0f32, floor_y + 0.22f32, 0.08f32, 0.52f32, 0.26f32, 0.6f32, FW_SENSOR_BOUNCE_HIGH, 13.2f32)
+    w1.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.10f32, 0.08f32))
+    let r_bp = w1.step(MangoFletchInput { jump_held: true }, dt)
+    assert r_bp.bounced && r_bp.bounce_tier == 3u8 && r_bp.bounce_super
+
+    // 2. Small bouncepad without jump held reports tier=1 and bounce_super=false
+    let w2 = MangoFletchWorld.new_empty(4u32)
+    spawn_sensor_box(mut w2, 5.0f32, floor_y + 0.18f32, 0.08f32, 0.42f32, 0.22f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, 9.6f32)
+    w2.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.10f32, 0.08f32))
+    let r_bs = w2.step(MangoFletchInput {}, dt)
+    assert r_bs.bounced && r_bs.bounce_tier == 1u8 && !r_bs.bounce_super
+
+    // 3. Bridge plank reports on_wood_surface, single bridge_creaked edge, then crumble_triggered on collapse
+    let w3 = MangoFletchWorld.new_empty(4u32)
+    let cid_br = w3.cw.spawn(fletch.Collider3DDef.static_box(math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32), math.Vec3.new(0.8f32, 0.16f32, 0.5f32)).with_filter(fletch.CollisionFilter.world_solid()))
+    w3.moving_plats.push(FwMovingPlat {
+        collider: cid_br,
+        base_pos: math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32),
+        cur_pos: math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32),
+        half_ext: math.Vec3.new(0.8f32, 0.16f32, 0.5f32),
+        amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
+        is_crumble: true, is_bridge: true, triggered: false, timer: 0.0f32, active: true,
+        prev_pos: math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32),
+    })
+    w3.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.16f32, 0.08f32))
+    w3.char_state.grounded = true
+    let creak_count: u32 = 0u32
+    let collapse_count: u32 = 0u32
+    let saw_wood = false
+    for _ in 0..35u32 {
+        let rr = w3.step(MangoFletchInput {}, dt)
+        if rr.on_wood_surface { saw_wood = true }
+        if rr.bridge_creaked { creak_count = creak_count + 1u32 }
+        if rr.crumble_triggered { collapse_count = collapse_count + 1u32 }
+    }
+    assert saw_wood && creak_count == 1u32 && collapse_count == 1u32
+
+    // 4. Secret stash sensor emits secret_stash_found once
+    let w4 = MangoFletchWorld.new_empty(4u32)
+    spawn_sensor_box(mut w4, 5.0f32, floor_y + 0.3f32, 0.08f32, 0.5f32, 0.5f32, 0.6f32, FW_SENSOR_SECRET_STASH, 5.0f32)
+    w4.char_state = fletch.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.1f32, 0.08f32))
+    let r_ss = w4.step(MangoFletchInput {}, dt)
+    assert r_ss.secret_stash_found && w4.bonus_score == 500u32
+}

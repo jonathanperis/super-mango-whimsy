@@ -7,10 +7,10 @@ test "M0 mango_render clear preview matches background RGBA" {
     assert got == bg
 }
 
-test "M2 all 7 SMW Shader3D WGSL shaders emit all 5 GPU targets (35/35)" {
+test "M2 all 8 SMW Shader3D WGSL shaders emit all 5 GPU targets (40/40)" {
     let rep = verify_all_shaders_5_targets()
-    assert rep.shaders_parsed == 7u32
-    assert rep.targets_emitted == 35u32
+    assert rep.shaders_parsed == 8u32
+    assert rep.targets_emitted == 40u32
     assert rep.all_ok
 }
 
@@ -74,6 +74,36 @@ test "M2 WorldAudioState ducking, Wonder 1.12x pitch, and rumble specs" {
     }
     let burst = rumble_spec_for(.WonderBurst)
     assert burst.left_motor > 0.5f32 && burst.right_motor > 0.5f32 && burst.duration_sec > 0.2f32
+}
+
+test "PR30 WorldAudioState filter state precedence and expanded feedback tracker" {
+    provide { fletch.Headless.Audio(48000u32), fletch.Input.Test } {
+        let st = WorldAudioState.load_and_start_world1([], [], [], [])
+        assert st.filter_mode == 0u8
+        st.set_filter_state(false, true)
+        assert st.filter_mode == 1u8 && st.underwater_filter && !st.paused_filter
+        st.set_filter_state(true, true)
+        assert st.filter_mode == 2u8 && st.paused_filter && st.underwater_filter
+        st.set_filter_state(false, false)
+        assert st.filter_mode == 0u8 && !st.paused_filter && !st.underwater_filter
+
+        let tr = AudioFeedbackTracker.new()
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.new(4.0f32, 1.0f32, 0.08f32),
+            player_vel: math.Vec3.new(3.5f32, 10.0f32, 0.0f32),
+            grounded: false, in_water: true, on_slippery: false, on_climbable: false,
+            jumped: false, stepped_up: false,
+            world_contacts: 0u32, body_contacts: 0u32, sensor_events: 0u32,
+            coins_collected: 2u32, wonder_coins_collected: 0u32, keys_collected: 0u32,
+            p_switches_triggered: 0u32, stomps: 0u32, hurt: false, goal_reached: false,
+            particles_active: 0u64, fnv1a_state: 0u64,
+            bounced: true, bounce_tier: 3u8, bounce_super: true, is_skidding: true,
+        }
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert tr.coin_streak == 1u32 && tr.prev_in_water && tr.prev_skidding && st.filter_mode == 1u8
+        st.unload()
+        assert st.filter_mode == 0u8
+    }
 }
 
 test "M2 linear HDR color conversion helper matches sRGB curve" {

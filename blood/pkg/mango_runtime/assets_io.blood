@@ -342,7 +342,7 @@ pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std
 }
 
 pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudioState needs { std.sys.Fs, fletch.Audio } {
-    match biome {
+    let st = match biome {
         .SunpetalMeadow => mango_render.WorldAudioState.load_and_start_world1(
             read_asset_bytes("audio/bgm_rhythm_bass.mp3"),
             read_asset_bytes("audio/bgm_melody_flute.mp3"),
@@ -356,4 +356,35 @@ pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudi
         .FrostbiteGlacier => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_frostbite_glacier.mp3"), read_asset_bytes("audio/amb_frostbite_wind.mp3")),
         .StarlightWhimsy => mango_render.WorldAudioState.load_and_start_biome(read_asset_bytes("audio/bgm_whimsy_dreamscape.mp3"), read_asset_bytes("audio/amb_whimsy_chimes.mp3")),
     }
+    let sfx_pack = mango_render.DesktopSfxBankBytes {
+        coin_mp3: read_asset_bytes("audio/coin_pickup.mp3"),
+        jump_mp3: read_asset_bytes("audio/mango_jump.mp3"),
+        land_grass_mp3: read_asset_bytes("audio/mango_land_grass.mp3"),
+        land_wood_mp3: read_asset_bytes("audio/mango_land_wood.mp3"),
+        step_grass_mp3: read_asset_bytes("audio/mango_step_grass.mp3"),
+        step_wood_mp3: read_asset_bytes("audio/mango_step_wood.mp3"),
+        skid_mp3: read_asset_bytes("audio/mango_skid.mp3"),
+        climb_mp3: read_asset_bytes("audio/mango_climb.mp3"),
+        stomp_mp3: read_asset_bytes("audio/stomp_bounce.mp3"),
+        bounce_small_mp3: read_asset_bytes("audio/bouncepad_small.mp3"),
+        bounce_medium_mp3: read_asset_bytes("audio/bouncepad_medium.mp3"),
+        bounce_high_mp3: read_asset_bytes("audio/bouncepad_high.mp3"),
+        ground_pound_mp3: read_asset_bytes("audio/ground_pound.mp3"),
+        hurt_mp3: read_asset_bytes("audio/mango_hurt.mp3"),
+        checkpoint_mp3: read_asset_bytes("audio/checkpoint_flag.mp3"),
+        star_mp3: read_asset_bytes("audio/star_pickup.mp3"),
+        goal_mp3: read_asset_bytes("audio/last_star_win.mp3"),
+        extra_life_mp3: read_asset_bytes("audio/extra_life.mp3"),
+        game_over_mp3: read_asset_bytes("audio/game_over.mp3"),
+        water_splash_mp3: read_asset_bytes("audio/water_splash.mp3"),
+        bridge_creak_mp3: read_asset_bytes("audio/bridge_creak.mp3"),
+        crumble_mp3: read_asset_bytes("audio/bridge_crumble.mp3"),
+        voice_hop_mp3: read_asset_bytes("audio/mango_voice_hop.mp3"),
+        voice_ouch_mp3: read_asset_bytes("audio/mango_voice_ouch.mp3"),
+        voice_yay_mp3: read_asset_bytes("audio/mango_voice_yay.mp3"),
+        pause_open_mp3: read_asset_bytes("audio/pause_open.mp3"),
+        ui_click_mp3: read_asset_bytes("audio/ui_click.mp3"),
+    }
+    st.load_mp3_sfx_pack(sfx_pack)
+    st
 }

@@ -1871,23 +1871,20 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 let ax = stage.axe_traps[ai]
                 bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, fletch.Rgba.rgb(66u8, 56u8, 64u8), fletch.Rgba.rgb(112u8, 72u8, 58u8), fletch.Rgba.rgb(255u8, 152u8, 42u8))
             }
-            // Forged iron anchor chains draped between masonry piers + iron wall-ring bosses + glowing volcanic lava vent chimneys
+            // Forged iron anchor chains draped cleanly across a uniform 7.2m shared-pier bay grid
             let chain_c = fletch.Rgba.rgb(74u8, 64u8, 76u8)
             let pier_b = fletch.Rgba.rgb(48u8, 42u8, 52u8)
             let pier_t = fletch.Rgba.rgb(88u8, 78u8, 92u8)
+            let ch_bay: f32 = 7.2f32
             let ch_x: f32 = 1.0f32
-            while ch_x < world_w3d + 2.0f32 {
-                let ch_end = ch_x + 6.8f32
-                // Anchor pier & iron wall-ring boss at left end
+            while ch_x <= world_w3d + 2.0f32 {
                 bk_taper_cyl(mut op, math.Vec3.new(ch_x, floor_top - 1.6f32, -2.86f32), 0.36f32, 0.28f32, 5.15f32, 8u32, pier_b, pier_t)
                 bk_box(mut op, math.Vec3.new(ch_x, 3.60f32, -2.86f32), math.Vec3.new(0.36f32, 0.16f32, 0.36f32), pier_t)
                 bk_arch_ring(mut op, math.Vec3.new(ch_x, 3.15f32, -2.76f32), 0.11f32, 0.19f32, 0.08f32, 12u32, 0.0f32, 6.2831853f32, chain_c)
-                // Anchor pier & iron wall-ring boss at right end
-                bk_taper_cyl(mut op, math.Vec3.new(ch_end, floor_top - 1.6f32, -2.86f32), 0.36f32, 0.28f32, 5.05f32, 8u32, pier_b, pier_t)
-                bk_box(mut op, math.Vec3.new(ch_end, 3.50f32, -2.86f32), math.Vec3.new(0.36f32, 0.16f32, 0.36f32), pier_t)
-                bk_arch_ring(mut op, math.Vec3.new(ch_end, 3.05f32, -2.76f32), 0.11f32, 0.19f32, 0.08f32, 12u32, 0.0f32, 6.2831853f32, chain_c)
-                bk_chain(mut op, ch_x, 3.15f32, ch_end, 3.05f32, -2.8f32, 0.68f32, 20u32, chain_c)
-                ch_x = ch_x + 7.4f32
+                if ch_x + ch_bay <= world_w3d + 2.0f32 {
+                    bk_chain(mut op, ch_x, 3.15f32, ch_x + ch_bay, 3.15f32, -2.8f32, 0.68f32, 20u32, chain_c)
+                }
+                ch_x = ch_x + ch_bay
             }
             let placed_v3: Vec<f32> = []
             let vx3: f32 = 3.8f32
