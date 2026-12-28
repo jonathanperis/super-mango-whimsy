@@ -304,16 +304,16 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch.Rgba {
             else { rgb_f(0.44f32, 0.32f32, 0.68f32) }
         },
         .CloudMarble => {
-            // Emerald-on-limestone sky islands: single-tinted turf crown above pale marble rim
-            if j == 0u64 { rgb_f(0.86f32, 0.99f32, 0.76f32) }
-            else if j == 1u64 { rgb_f(0.84f32, 0.98f32, 0.72f32) }
-            else if j == 2u64 { rgb_f(0.78f32, 0.96f32, 0.64f32) }
-            else if j == 3u64 { rgb_f(0.72f32, 0.92f32, 0.56f32) }
-            else if j == 4u64 { rgb_f(0.64f32, 0.88f32, 0.48f32) }
-            else if j == 5u64 { rgb_f(0.58f32, 0.84f32, 0.44f32) }
-            else if j == 6u64 { rgb_f(0.90f32, 0.89f32, 0.84f32) }
-            else if j == 7u64 { rgb_f(0.83f32, 0.85f32, 0.86f32) }
-            else { rgb_f(0.76f32, 0.80f32, 0.86f32) }
+            // Emerald-on-limestone sky islands: rich emerald turf crown above bright warm-ivory limestone rim
+            if j == 0u64 { rgb_f(0.56f32, 0.94f32, 0.44f32) }
+            else if j == 1u64 { rgb_f(0.52f32, 0.92f32, 0.40f32) }
+            else if j == 2u64 { rgb_f(0.46f32, 0.88f32, 0.36f32) }
+            else if j == 3u64 { rgb_f(0.38f32, 0.84f32, 0.30f32) }
+            else if j == 4u64 { rgb_f(0.32f32, 0.79f32, 0.26f32) }
+            else if j == 5u64 { rgb_f(0.26f32, 0.74f32, 0.24f32) }
+            else if j == 6u64 { rgb_f(0.95f32, 0.93f32, 0.87f32) }
+            else if j == 7u64 { rgb_f(0.90f32, 0.89f32, 0.86f32) }
+            else { rgb_f(0.84f32, 0.86f32, 0.90f32) }
         },
         .SnowCap => {
             if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
@@ -879,14 +879,14 @@ priv fn append_grass_shell_span(mut m: fletch.Mesh3D, raw_x0: f32, raw_x1: f32, 
     let x0 = std.f32.max(raw_x0, -3.0f32)
     let x1 = std.f32.min(raw_x1, world_w3d + 3.0f32)
     if x1 - x0 < 0.25f32 { return }
-    let heights: [f32; 2] = [0.011f32, 0.024f32]
-    let shell_ts: [f32; 2] = [0.34f32, 0.84f32]
-    let max_z: f32 = 0.72f32
-    let seg_z: u64 = 6u64
+    let heights: [f32; 4] = [0.005f32, 0.012f32, 0.020f32, 0.028f32]
+    let shell_ts: [f32; 4] = [0.22f32, 0.48f32, 0.74f32, 1.00f32]
+    let max_z: f32 = 0.750f32
+    let seg_z: u64 = 8u64
     let seg_x: u64 = std.num.clamp(((x1 - x0) / 1.5f32).to_u64(), 2u64, 16u64)
     let cols = seg_x + 1u64
     let rows = seg_z + 1u64
-    for li in 0..2u64 {
+    for li in 0..4u64 {
         let h = heights[li]
         let st_u8 = clamp_u8_f32(shell_ts[li] * 255.0f32)
         let base_v = m.vertices.len().to_u32()
@@ -1118,8 +1118,23 @@ pub fn build_stage_terrain_gpu_ex(
             append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, WATER_SURFACE_Y, fluid_top, fluid_deep))
         }
         if is_lush {
-            append_plunge_foam_card(mut plunge_foam_acc, gcx, -0.58f32, 1.06f32, gw3 * 1.42f32, 0.78f32, gi % 2u64 == 1u64)
-            append_plunge_foam_card(mut plunge_foam_acc, gcx, WATER_SURFACE_Y - 0.12f32, 0.92f32, gw3 * 1.24f32, 0.52f32, gi % 2u64 == 0u64)
+            // 5 staggered primary billowing translucent billboard puffs + 3 deep gorge river-impact puffs (worldBuilder.ts:6940-6975)
+            let half_w = gw3 * 0.5f32
+            let p_ox: [f32; 5] = [-0.78f32, -0.28f32, 0.20f32, 0.74f32, 0.0f32]
+            let p_py: [f32; 5] = [-0.22f32, -0.12f32, -0.16f32, -0.22f32, -0.02f32]
+            let p_pz: [f32; 5] = [1.02f32, 1.08f32, 1.10f32, 1.03f32, 1.00f32]
+            let p_sx: [f32; 5] = [0.80f32, 0.96f32, 0.98f32, 0.80f32, 0.84f32]
+            let p_sy: [f32; 5] = [0.62f32, 0.72f32, 0.74f32, 0.62f32, 0.62f32]
+            for pf in 0..5u64 {
+                append_plunge_foam_card(mut plunge_foam_acc, gcx + p_ox[pf] * half_w, p_py[pf] - 0.34f32, p_pz[pf], p_sx[pf], p_sy[pf], (gi + pf) % 2u64 == 1u64)
+            }
+            let d_ox: [f32; 3] = [-0.48f32, 0.04f32, 0.52f32]
+            let d_py: [f32; 3] = [-2.04f32, -1.96f32, -2.04f32]
+            let d_sx: [f32; 3] = [0.72f32, 0.82f32, 0.70f32]
+            let d_sy: [f32; 3] = [0.54f32, 0.60f32, 0.52f32]
+            for df in 0..3u64 {
+                append_plunge_foam_card(mut plunge_foam_acc, gcx + d_ox[df] * half_w, d_py[df], 0.98f32 + (df % 2u64).to_f32() * 0.06f32, d_sx[df], d_sy[df], (gi + df) % 2u64 == 0u64)
+            }
         }
         cursor_px = gx + gw_px
     }
@@ -1333,12 +1348,15 @@ pub fn build_stage_terrain_gpu_ex(
                     add_prop(mut foliage_groups, d_key, compose_trs(x_d, floor_top_y, -0.42f32 + hash_unit(911i32, idx_d, 7i32) * 0.25f32, hash_unit(911i32, idx_d, 11i32) * 6.28318f32, ds, ds, ds), flora_tint)
                 }
             }
-            if is_meadow && idx_d % 2i32 == 0i32 {
-                // Lush upright grass tufts right along mid-ground meadow surface
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.35f32, floor_top_y, FLOOR_Z_CENTER + 0.44f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.78f32, 0.86f32, 0.78f32), fletch.WHITE)
+            if is_meadow {
+                // Denser lush upright grass tufts + meadow flora along foreground/mid-ground meadow surface
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.35f32, floor_top_y, FLOOR_Z_CENTER + 0.44f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.82f32, 0.90f32, 0.82f32), fletch.WHITE)
+                if idx_d % 2i32 == 1i32 {
+                    add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d - 0.42f32, floor_top_y, FLOOR_Z_CENTER - 0.36f32, hash_unit(911i32, idx_d, 31i32) * 6.28318f32, 0.74f32, 0.82f32, 0.74f32), fletch.WHITE)
+                }
             }
         }
-        x_d = x_d + 1.85f32 + hash_unit(911i32, idx_d, 23i32) * 1.1f32
+        x_d = x_d + 1.38f32 + hash_unit(911i32, idx_d, 23i32) * 0.82f32
         idx_d = idx_d + 1i32
     }
 

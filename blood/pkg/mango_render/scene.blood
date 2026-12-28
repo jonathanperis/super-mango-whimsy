@@ -77,6 +77,16 @@ pub struct StageTrackSegDesc {
     pub y1_px: f32
 }
 
+@derive(Copy)
+pub struct StageWindZoneDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub w_px: f32
+    pub h_px: f32
+    pub force_x: f32
+    pub force_y: f32
+}
+
 /// Pure parsed stage geometry & entity snapshot driving `DioramaRenderer` (`caps: []`).
 pub struct StageVisualData {
     pub id: str
@@ -123,6 +133,8 @@ pub struct StageVisualData {
     pub fluid_override: mango_core.FluidKind = .Water
     pub secret_stashes: Vec<StagePos2D> = []
     pub vines: Vec<StageRowDesc> = []
+    pub phase_code: str = ""
+    pub wind_zones: Vec<StageWindZoneDesc> = []
 }
 
 priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -172,6 +184,7 @@ priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) ->
 
 pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     let id = doc_str(root, "id", "w1_p1")
+    let phase_code = doc_str(root, "phaseCode", id)
     let biome_s = doc_str(root, "biome", "sunpetal_meadow")
     let biome = mango_core.parse_biome_id(biome_s)
     let def_light = mango_core.get_biome_info(biome).default_lighting
@@ -517,6 +530,28 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         }
     }
 
+    let wind_zones: Vec<StageWindZoneDesc> = []
+    if root.get("zones") is .Some(zarr) {
+        for i in 0..zarr.len() {
+            if zarr.at(i) is .Some(zv) {
+                if doc_str(zv, "kind", "") == "wind" {
+                    let fx = doc_f32(zv, "force_x", 0.0f32)
+                    let fy = doc_f32(zv, "force_y", 0.0f32)
+                    if std.f32.abs(fx) > 0.1f32 || std.f32.abs(fy) > 0.1f32 {
+                        wind_zones.push(StageWindZoneDesc {
+                            x_px: doc_f32(zv, "x", 0.0f32),
+                            y_px: doc_f32(zv, "y", 96.0f32),
+                            w_px: doc_f32(zv, "w", 72.0f32),
+                            h_px: doc_f32(zv, "h", 156.0f32),
+                            force_x: fx,
+                            force_y: fy,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
     StageVisualData {
         id,
         biome,
@@ -562,6 +597,8 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         fluid_override,
         secret_stashes,
         vines,
+        phase_code,
+        wind_zones,
     }
 }
 
@@ -1242,6 +1279,7 @@ priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
 
 pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch.Draw, fletch.Draw3D } {
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
+    apply_world1_act_profile(mut palette, stage.phase_code)
     if stage.has_fluid_override {
         apply_fluid_override_to_palette(mut palette, stage.fluid_override)
     }
@@ -1489,22 +1527,30 @@ priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch
     }
 }
 
-priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32) needs { fletch.Draw3D } {
+priv fn draw_prop_groups_culled_ex(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32, cloud_drift_x: f32, cloud_span_w: f32) needs { fletch.Draw3D } {
     let lo = cam_x - half_span
     let hi = cam_x + half_span
     for gi in 0..groups.len() {
         let g: view PropInstanceGroup = groups[gi]
         if bank.find_model_idx(g.model_key) is .Some(mid) {
+            let is_cloud = cloud_span_w > 1.0f32 && g.model_key == "cloud_puff"
             let vis: Vec<fletch.Instance3D> = []
             for ii in 0..g.instances.len() {
-                let ix = g.instances[ii].model_w[0]
+                let src = g.instances[ii]
+                let ix = src.model_w[0]
+                if is_cloud {
+                    let min_c = -6.0f32
+                    let shifted = ix + cloud_drift_x
+                    let rel = shifted - min_c
+                    let wrapped = rel - std.f32.floor(rel / cloud_span_w) * cloud_span_w
+                    ix = min_c + wrapped
+                }
                 if ix >= lo && ix <= hi {
-                    let src = g.instances[ii]
                     vis.push(fletch.Instance3D {
                         model_x: src.model_x,
                         model_y: src.model_y,
                         model_z: src.model_z,
-                        model_w: src.model_w,
+                        model_w: [ix, src.model_w[1], src.model_w[2], src.model_w[3]],
                         tint: src.tint,
                     })
                 }
@@ -1514,6 +1560,10 @@ priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBan
             }
         }
     }
+}
+
+priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32) needs { fletch.Draw3D } {
+    draw_prop_groups_culled_ex(groups, bank, cam_x, half_span, 0.0f32, 0.0f32)
 }
 
 priv fn collect_arch_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch.Instance3D> {
@@ -3094,12 +3144,35 @@ priv fn draw_opaque_scene_contents(
         fletch.end_shader_mode_3d()
     }
 
-    // 6. Distant backdrop mountains, hills, clouds, viaduct arches (skip foreground point lights!)
-    fletch.set_extra_lights_3d(fletch.ExtraLights3D.empty())
-    draw_prop_groups_culled(r.terrain.backdrop_groups, bank, cam_x, 32.0f32)
+    // Spinning Cloudspire rainbow pinwheel rotors perched on static wooden posts
+    if !r.kit.pinwheel_rotor_gpu.is_none() && r.kit.pinwheel_hubs.len() > 0u64 {
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE,
+            metallic: 0.04f32,
+            roughness: 0.56f32,
+            specular: 0.24f32,
+            emissive: fletch.BLACK,
+            emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        let lo_p = cam_x - 16.0f32
+        let hi_p = cam_x + 16.0f32
+        for pi in 0..r.kit.pinwheel_hubs.len() {
+            let hub = r.kit.pinwheel_hubs[pi]
+            if hub.x >= lo_p && hub.x <= hi_p {
+                let q = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 3.8f32 + pi.to_f32() * 0.9f32)
+                fletch.draw_mesh_gpu(r.kit.pinwheel_rotor_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.98f32), q, hub), fletch.TextureId.NONE, fletch.WHITE)
+            }
+        }
+    }
 
-    // 7. Custom twilight/whimsy Sky Dome when active, fast built-in Skybox3D on daytime frames
-    let use_sky_dome = !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none() && (wonder_mix > 0.01f32 || r.stage.biome == .StarlightWhimsy)
+    // 6. Distant backdrop mountains, hills, drifting parallax clouds, viaduct arches (skip foreground point lights!)
+    fletch.set_extra_lights_3d(fletch.ExtraLights3D.empty())
+    let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
+    draw_prop_groups_culled_ex(r.terrain.backdrop_groups, bank, cam_x, 32.0f32, time_sec * 0.14f32, cloud_span)
+
+    // 7. Custom SMW Sky Dome across all biomes & daytime frames (already compiled in ShaderBank — 0 extra programs)
+    let use_sky_dome = !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none()
     if use_sky_dome {
         fletch.set_fog_3d(fletch.Fog3D.off())
         let _ = fletch.set_shader_3d_f32(r.shaders.sky_dome, "wonder_mix", wonder_mix)
@@ -3319,6 +3392,52 @@ priv fn draw_translucent_fx_pass(
                 fletch.TextureId.NONE,
                 fletch.Rgba.new(255u8, 128u8, 224u8, al),
             )
+        }
+    }
+
+    // Translucent animated wind & thermal updraft zone ribbons across all 40 campaign wind zones
+    if !r.kit.wind_ribbon_gpu.is_none() && r.stage.wind_zones.len() > 0u64 {
+        let wz_tint = match r.stage.biome {
+            .MagmaBasalt => fletch.Rgba.new(255u8, 168u8, 72u8, 148u8),
+            .StarlightWhimsy => fletch.Rgba.new(212u8, 168u8, 255u8, 142u8),
+            .FrostbiteGlacier => fletch.Rgba.new(196u8, 244u8, 255u8, 146u8),
+            _ => fletch.Rgba.new(236u8, 248u8, 255u8, 152u8),
+        }
+        fletch.set_material_3d(fletch.Material3D {
+            albedo: fletch.WHITE,
+            metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
+            emissive: if use_hdr { rgba_srgb_to_linear_rgba(wz_tint) } else { wz_tint },
+            emissive_strength: if r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy { 1.15f32 } else { 0.72f32 },
+        })
+        reset_procedural_material_state()
+        let lo_w = cam_x - 16.0f32
+        let hi_w = cam_x + 16.0f32
+        for wi in 0..r.stage.wind_zones.len() {
+            let wz = r.stage.wind_zones[wi]
+            let zcx = mango_core.wx((wz.x_px + wz.w_px * 0.5f32).to_f64()).to_f32()
+            if zcx >= lo_w && zcx <= hi_w {
+                let zcy = mango_core.wy((wz.y_px + wz.h_px * 0.5f32).to_f64()).to_f32()
+                let zw3 = mango_core.wsize(wz.w_px.to_f64()).to_f32()
+                let zh3 = mango_core.wsize(wz.h_px.to_f64()).to_f32()
+                let is_up = std.f32.abs(wz.force_y) > std.f32.abs(wz.force_x)
+                let rz = if is_up {
+                    if wz.force_y < 0.0f32 { 1.5707963f32 } else { -1.5707963f32 }
+                } else {
+                    std.f32.atan2(-wz.force_y, if std.f32.abs(wz.force_x) > 0.1f32 { wz.force_x } else { 1.0f32 }) * 0.42f32
+                }
+                let sx = if is_up { zh3 * 1.12f32 } else { zw3 * 1.24f32 }
+                let sy = if is_up { std.f32.max(1.02f32, zw3 * 0.96f32) } else { std.f32.max(1.04f32, zh3 * 0.92f32) }
+                let q = math.Quat.from_axis_angle(math.Vec3.Z, rz)
+                let phase_w = time_sec * 1.45f32 + wi.to_f32() * 0.37f32
+                let frac_w = phase_w - std.f32.floor(phase_w)
+                let fade_w = std.f32.sin(frac_w * 3.14159265f32)
+                let shift = (frac_w - 0.5f32) * 0.48f32
+                let ox = if is_up { 0.0f32 } else { shift * (if wz.force_x >= 0.0f32 { 1.0f32 } else { -1.0f32 }) }
+                let oy = if is_up { shift * (if wz.force_y < 0.0f32 { 1.0f32 } else { -1.0f32 }) } else { 0.0f32 }
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 1.0f32), q, math.Vec3.new(zcx + ox, zcy + oy, FLOOR_Z_CENTER + 0.06f32))
+                let wz_a = (wz_tint.a.to_f32() * (0.28f32 + 0.72f32 * fade_w)).to_u8()
+                fletch.draw_mesh_gpu(r.kit.wind_ribbon_gpu, m, fletch.TextureId.NONE, fletch.Rgba.new(wz_tint.r, wz_tint.g, wz_tint.b, wz_a))
+            }
         }
     }
 
@@ -3888,7 +4007,7 @@ priv fn render_frame_core(
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx_depth(
-            fletch.PostFxPass.ssao_contact(7.0f32, 0.0028f32, 0.44f32, 0.30f32),
+            fletch.PostFxPass.ssao_contact(7.5f32, 0.0026f32, 0.50f32, 0.36f32),
             post_tex,
             fletch.render_texture_depth(r.rt_scene),
             full_dst,
@@ -3902,12 +4021,13 @@ priv fn render_frame_core(
     // 4b. Depth-aware exponential mist + aerial perspective
     if r.config.enable_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
-            .SunpetalMeadow => 0.14f32,
-            .CanopyGlade => 0.14f32,
-            .ObsidianKeep => 0.12f32,
+            .SunpetalMeadow => 0.10f32,
+            .CanopyGlade => 0.12f32,
+            .MagmaBasalt => 0.16f32,
+            .CloudspireSkyway => 0.11f32,
+            .ObsidianKeep => 0.10f32,
             .FrostbiteGlacier => 0.08f32,
             .StarlightWhimsy => 0.05f32,
-            _ => 0.20f32,
         }
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
@@ -4001,7 +4121,7 @@ priv fn render_frame_core(
         fletch.begin_texture_mode(next_rt)
         fletch.clear_background(fletch.BLACK)
         fletch.draw_postfx(
-            fletch.PostFxPass.vignette_grade(1.12f32, 1.06f32, 1.02f32, vig, fletch.WHITE),
+            fletch.PostFxPass.vignette_grade(1.00f32, 1.00f32, 1.00f32, vig, fletch.WHITE),
             post_tex,
             full_dst,
             time_sec,
@@ -4104,6 +4224,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.terrain.unload()
     r.kit.unload()
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
+    apply_world1_act_profile(mut palette, stage.phase_code)
     if stage.has_fluid_override {
         apply_fluid_override_to_palette(mut palette, stage.fluid_override)
     }
