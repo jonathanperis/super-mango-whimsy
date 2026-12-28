@@ -135,6 +135,7 @@ pub struct FwSensor {
     pub value: f32
     pub active: bool
     pub channel: u8 = 0u8
+    pub cooldown: f32 = 0.0f32
 }
 
 pub struct FwMovingPlat {
@@ -866,11 +867,11 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     if lvl.get("physics") is .Some(phys_n) {
         let wms = fw_doc_f32(phys_n, "walk_max_speed", -1.0f32)
         if wms > 0.0f32 {
-            w.walk_speed_scale = std.f32.clamp(wms / 216.0f32, 0.5f32, 2.0f32)
+            w.walk_speed_scale = std.f32.clamp(wms / 100.0f32, 0.4f32, 3.5f32)
         }
         let rms = fw_doc_f32(phys_n, "run_max_speed", -1.0f32)
         if rms > 0.0f32 {
-            w.run_speed_scale = std.f32.clamp(rms / 302.4f32, 0.5f32, 2.0f32)
+            w.run_speed_scale = std.f32.clamp(rms / 250.0f32, 0.4f32, 2.5f32)
         }
         let grav = fw_doc_f32(phys_n, "gravity", -1.0f32)
         if grav > 0.0f32 {
@@ -1427,10 +1428,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
-                let base_y = 0.36f32
-                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let base_y = 0.27f32
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 1.9f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.7f32 })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 1.9f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32 })
             }
         }
     }
@@ -1438,10 +1439,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
                 let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
-                let base_y = 0.38f32
-                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.24f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let base_y = 0.27f32
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 2.6f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.4f32 })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 2.6f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32 })
             }
         }
     }
@@ -1740,6 +1741,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if w.land_anim_timer > 0.0f32 { w.land_anim_timer = std.f32.max(0.0f32, w.land_anim_timer - dt) }
     if w.hurt_anim_timer > 0.0f32 { w.hurt_anim_timer = std.f32.max(0.0f32, w.hurt_anim_timer - dt) }
     if w.flip_timer > 0.0f32 { w.flip_timer = std.f32.max(0.0f32, w.flip_timer - dt) }
+    for s in mut w.sensors {
+        if s.cooldown > 0.0f32 {
+            s.cooldown = std.f32.max(0.0f32, s.cooldown - dt)
+        }
+    }
     if w.goal_reached { w.victory_timer = w.victory_timer + dt }
     let duck_pressed = inp.duck_held && !w.duck_prev
     let sprint_pressed = inp.sprint && !w.sprint_prev
@@ -1950,7 +1956,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if !en.alive { continue }
         if w.pw.position(en.body) is .Some(pos) {
             if en.kind == FW_ENEMY_FISH {
-                let hop = std.f32.max(0.0f32, std.f32.sin(w.time_sec * en.vx + en.phase)) * 0.95f32
+                let is_fast = en.vx >= 2.3f32
+                let period = if is_fast { 2.2f32 } else { 2.9f32 }
+                let active_frac = 0.62f32
+                let peak_h = if is_fast { 2.35f32 } else { 1.95f32 }
+                let t_cyc = pos_mod_f32(w.time_sec + en.phase, period)
+                let phase01 = t_cyc / period
+                let hop = if phase01 <= active_frac {
+                    let u = phase01 / active_frac
+                    4.0f32 * u * (1.0f32 - u) * peak_h
+                } else {
+                    -0.35f32
+                }
                 w.pw.set_position(en.body, math.Vec3.new(en.x0, en.base_y + hop, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
                 let mid = (en.x0 + en.x1) * 0.5f32
@@ -2065,8 +2082,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
 
-    // Smooth horizontal inertia matching src/gameplay/player.ts
-    let base_max_speed = if inp.sprint { 6.3f32 * w.run_speed_scale } else { 4.5f32 * w.walk_speed_scale }
+    // Smooth horizontal inertia matching src/gameplay/player.ts (100 px/s walk, 250 px/s run)
+    let base_max_speed = if inp.sprint { 5.2083f32 * w.run_speed_scale } else { 2.0833f32 * w.walk_speed_scale }
     let move_speed = if w.is_crouching { 0.94f32 } else { base_max_speed }
     let prev_skid = w.is_skidding
     w.is_skidding = false
@@ -2081,7 +2098,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let target_vx = inp.wish_x * move_speed
         let has_input = std.f32.abs(inp.wish_x) > 0.05f32
         let reversing = has_input && ((inp.wish_x > 0.0f32 && w.move_vx < -0.15f32) || (inp.wish_x < 0.0f32 && w.move_vx > 0.15f32))
-        if was_grounded && reversing && std.f32.abs(w.move_vx) > 2.4f32 && !w.is_crouching {
+        if was_grounded && reversing && std.f32.abs(w.move_vx) > 1.85f32 && !w.is_crouching {
             w.is_skidding = true
             w.skid_grace_timer = 0.08f32
             if !prev_skid {
@@ -2090,13 +2107,21 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         }
         let rate = if in_ice_zone && was_grounded {
-            if has_input { 4.2f32 } else { 2.4f32 }
+            if has_input { 3.5f32 } else { 1.8f32 }
         } else if w.is_skidding {
-            38.0f32
+            18.0f32
         } else if was_grounded {
-            if has_input { 30.0f32 } else { 24.0f32 }
+            if has_input {
+                if inp.sprint { 12.50f32 } else { 15.625f32 }
+            } else {
+                11.46f32
+            }
         } else {
-            if has_input { 18.0f32 } else { 4.5f32 }
+            if has_input {
+                if inp.sprint { 3.75f32 } else { 7.29f32 }
+            } else {
+                1.67f32
+            }
         }
         let dv = target_vx - w.move_vx
         let max_step = rate * dt
@@ -2315,6 +2340,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     w.emitter.config.origin = s.pos
                     let _ = w.emitter.emit_burst(12u32)
                     if s.value > 0.5f32 && s.value < 1.5f32 {
+                        s.cooldown = 0.25f32
                         w.char_state.vel.y = 9.4f32
                         w.char_state.grounded = false
                         w.bounced_this_air = true
@@ -2420,9 +2446,25 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let s_ps_timer = w.p_switch_timer
     let s_ps_mask = w.p_switch_channel_mask
     for s in mut w.sensors {
-        if !s.active { continue }
+        let is_bounce_rebounce = !s.active && s.kind == FW_SENSOR_WONDER_BUD && s.value > 0.5f32 && s.value < 1.5f32 && s.cooldown <= 0.0f32 && w.char_state.vel.y <= 0.5f32
+        if !s.active && !is_bounce_rebounce { continue }
         if s.kind != FW_SENSOR_P_SWITCH && !fw_channel_visible_raw(s_ps_timer, s_ps_mask, s.channel) { continue }
         if !aabb_overlap_3d(p_center, p_he, s.pos, s.half_ext) { continue }
+        if is_bounce_rebounce {
+            s.cooldown = 0.25f32
+            w.ground_pound_state = 0u8
+            w.char_state.vel.y = 9.4f32
+            w.char_state.grounded = false
+            w.bounced_this_air = true
+            w.jump_cut_applied = false
+            bounced = true
+            bloom_hop_triggered = true
+            bud_bloom_reward = 2u8
+            w.last_bud_reward = 2u8
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(10u32)
+            continue
+        }
         if s.kind == FW_SENSOR_COIN {
             s.active = false
             w.coins_collected = w.coins_collected + 1u32
@@ -2455,6 +2497,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(12u32)
             if s.value > 0.5f32 && s.value < 1.5f32 {
+                s.cooldown = 0.25f32
                 w.char_state.vel.y = 9.4f32
                 w.char_state.grounded = false
                 w.bounced_this_air = true

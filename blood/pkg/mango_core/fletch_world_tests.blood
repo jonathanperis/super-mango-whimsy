@@ -903,3 +903,58 @@ test "PR34 P-Switch channels (1 reveal, 2 hide, timer re-arm) and authored bounc
     assert saw_s && saw_m && saw_h
     assert floor_y > 0.0f32
 }
+
+test "PR42 Three.js parity: walk/sprint max speeds (100/250 px/s) and re-bounceable bounce Wonder Bud" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Walk speed converges near 2.0833 m/s (100 px/s), sprint near 5.2083 m/s (250 px/s)
+    let w_spd = MangoFletchWorld.new_empty(6u32)
+    w_spd.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let walk_vx = 0.0f32
+    for _ in 0..40u32 {
+        let rep = w_spd.step(MangoFletchInput { wish_x: 1.0f32, sprint: false }, dt)
+        walk_vx = rep.player_vel.x
+    }
+    assert walk_vx > 1.95f32 && walk_vx < 2.20f32
+
+    let run_vx = 0.0f32
+    for _ in 0..60u32 {
+        let rep = w_spd.step(MangoFletchInput { wish_x: 1.0f32, sprint: true }, dt)
+        run_vx = rep.player_vel.x
+    }
+    assert run_vx > 5.05f32 && run_vx < 5.35f32
+
+    // 2. Bounce Wonder Bud triggers BLOOM HOP on first contact AND again after 0.25s cooldown; coins/sparkle stay one-shot
+    let json = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"wonder_buds\":[{\"x\":200,\"y\":232,\"reward\":\"bounce\"},{\"x\":360,\"y\":232,\"reward\":\"coins\"}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w_b = MangoFletchWorld.from_doc_node(doc.root())
+    let b_pos = math.Vec3.new(wx(211.0).to_f32(), wy(232.0).to_f32(), 0.08f32)
+    w_b.char_state = fletch_physics3d.CharacterState3D.at(b_pos)
+    let r1 = w_b.step(MangoFletchInput {}, dt)
+    assert r1.bloom_hop_triggered && r1.bud_bloom_reward == 2u8 && w_b.wonder_buds_bloomed == 1u32
+
+    // Wait out 0.25s cooldown while airborne elsewhere, then fall back onto the bloomed bounce bud
+    w_b.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(b_pos.x + 2.0f32, floor_y + 2.0f32, 0.08f32))
+    for _ in 0..20u32 {
+        let _ = w_b.step(MangoFletchInput {}, dt)
+    }
+    w_b.char_state = fletch_physics3d.CharacterState3D.at(b_pos)
+    w_b.char_state.vel.y = -2.0f32
+    let r2 = w_b.step(MangoFletchInput {}, dt)
+    assert r2.bloom_hop_triggered && r2.bounced && r2.player_vel.y > 8.5f32 && w_b.wonder_buds_bloomed == 1u32
+
+    // Coins bud fires once and never re-triggers
+    let c_pos = math.Vec3.new(wx(371.0).to_f32(), wy(232.0).to_f32(), 0.08f32)
+    w_b.char_state = fletch_physics3d.CharacterState3D.at(c_pos)
+    let rc1 = w_b.step(MangoFletchInput {}, dt)
+    assert rc1.bud_bloom_reward == 1u8 && w_b.wonder_buds_bloomed == 2u32
+    let score_after_c1 = w_b.bonus_score
+    for _ in 0..20u32 {
+        let _ = w_b.step(MangoFletchInput {}, dt)
+    }
+    w_b.char_state = fletch_physics3d.CharacterState3D.at(c_pos)
+    w_b.char_state.vel.y = -2.0f32
+    let rc2 = w_b.step(MangoFletchInput {}, dt)
+    assert rc2.bud_bloom_reward == 0u8 && w_b.bonus_score == score_after_c1
+}

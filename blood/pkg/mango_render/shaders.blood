@@ -889,13 +889,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let t = u3d.camera_pos.w;
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
 
-  let z_col = mix(params.zenith_color.xyz, vec3f(0.020, 0.031, 0.118), wm);
-  let m_col = mix(params.mid_color.xyz, vec3f(0.078, 0.071, 0.259), wm);
-  let h_col = mix(params.horizon_color.xyz, vec3f(0.549, 0.298, 0.510), wm);
-  let v_col = mix(params.valley_color.xyz, vec3f(0.722, 0.455, 0.596), wm);
-  let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.345, 0.282, 0.769), wm);
-  let eff_stars = max(params.star_strength, wm * 1.15);
-  let eff_aurora = max(params.aurora_strength, wm * 1.05);
+  let z_col = mix(params.zenith_color.xyz, vec3f(0.005, 0.008, 0.048), wm);
+  let m_col = mix(params.mid_color.xyz, vec3f(0.018, 0.015, 0.105), wm);
+  let h_col = mix(params.horizon_color.xyz, vec3f(0.115, 0.036, 0.155), wm);
+  let v_col = mix(params.valley_color.xyz, vec3f(0.155, 0.055, 0.175), wm);
+  let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.065, 0.042, 0.220), wm);
+  let eff_stars = max(params.star_strength, wm * 1.45);
+  let eff_aurora = max(params.aurora_strength, wm * 0.90);
   let eff_disk = params.sun_disk_strength * (1.0 - wm);
 
   let t_low = smoothstep(-0.34, -0.18, h);
@@ -919,7 +919,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let bank_wave = sin(d.x * 11.0 + t * 0.05) * 0.018 + cos(d.x * 23.0 - t * 0.03) * 0.010;
   let bank_band = (1.0 - smoothstep(-0.16 + bank_wave, -0.02 + bank_wave, h)) * smoothstep(-0.32, -0.19, h);
-  let bank_tint = mix(mix(h_col, vec3f(0.96, 0.98, 1.0), 0.46), vec3f(0.149, 0.165, 0.416), wm);
+  let bank_tint = mix(mix(h_col, vec3f(0.96, 0.98, 1.0), 0.46), vec3f(0.045, 0.038, 0.145), wm);
   col = mix(col, bank_tint, bank_band * 0.12 * (1.0 - eff_disk * 0.85));
 
   if (eff_disk > 0.01) {
@@ -949,7 +949,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let cur2 = mix(vec3f(0.24, 0.92, 1.15), vec3f(0.96, 0.32, 0.96), clamp(dh2 * 10.0, 0.0, 1.0)) * (le2 * rf2 * (0.22 + 0.78 * r2));
 
     let mask_a = smoothstep(-0.18, -0.06, h);
-    col = col + (cur1 * 0.72 + cur2 * 0.54) * mask_a * eff_aurora;
+    col = col + (cur1 * 0.44 + cur2 * 0.34) * mask_a * eff_aurora;
   }
 
   if (eff_stars > 0.01) {
@@ -959,8 +959,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let rnd = fract(sin(dot(id, vec2f(127.1, 311.7))) * 43758.5453);
     let star_d = length(gv - vec2f((rnd - 0.5) * 0.45, (fract(rnd * 17.3) - 0.5) * 0.45));
     let twinkle = 0.65 + 0.35 * sin(t * 2.8 + rnd * 37.0);
-    let star = (1.0 - smoothstep(0.0, 0.09, star_d)) * select(0.0, 1.0, rnd > 0.80) * twinkle;
-    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.76), rnd) * star * smoothstep(-0.14, -0.02, h) * eff_stars * 1.15;
+    let star = (1.0 - smoothstep(0.0, 0.085, star_d)) * select(0.0, 1.0, rnd > 0.72) * twinkle;
+    col = col + mix(vec3f(0.84, 0.95, 1.0), vec3f(1.0, 0.92, 0.76), rnd) * star * smoothstep(-0.18, -0.04, h) * eff_stars * 1.45;
   }
 
   return vec4f(max(col + vec3f(k), vec3f(0.0)), 1.0);
@@ -1136,8 +1136,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let emiss = base * params.fluid_emissive * (0.95 + 1.05 * ripple) + w_tint * wm * (0.18 + 0.24 * fresnel);
   let lit_base = eff_casc * (0.42 + max(dot(n, l), 0.0) * (0.38 + 0.62 * sh) * 0.82) + emiss + u3d.light_color.xyz * spec * sh * 0.72 + eff_foam * foam * (1.0 - params.fluid_emissive * 0.35);
   let lit = mix(lit_base, eff_foam, wake_foam);
-  let horiz_fade = smoothstep(-10.0, -24.0, wpos.z) * is_top;
-  return vec4f(apply_fog(lit, wpos), mix(0.94, 0.38, horiz_fade));
+  let horiz_fade = smoothstep(-8.0, -22.0, wpos.z) * is_top;
+  return vec4f(mix(apply_fog(lit, wpos), u3d.fog_color.xyz, horiz_fade * 0.88), mix(0.94, 0.0, horiz_fade));
 }
 "
 

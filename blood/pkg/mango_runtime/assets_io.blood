@@ -256,7 +256,9 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     }
     let spider_bytes = read_asset_bytes("models/characters/spider.glb")
     if spider_bytes.len() > 0u64 {
-        if bank.register_animated_glb("spider", spider_bytes) { let _ = bank.select_skinned_clip("spider", "Idle") }
+        if bank.register_animated_glb("spider", spider_bytes) {
+            if !bank.select_skinned_clip("spider", "Walk") { let _ = bank.select_skinned_clip("spider", "Idle") }
+        }
     }
     let fish_bytes = read_asset_bytes("models/characters/fish.glb")
     if fish_bytes.len() > 0u64 {
@@ -321,6 +323,10 @@ pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std
                 }
             } else if key == "bird" || key == "faster_bird" {
                 let _ = bank.select_skinned_clip(key, "Fly")
+            } else if key == "spider" || key == "jumping_spider" {
+                if !bank.select_skinned_clip(key, "Walk") {
+                    let _ = bank.select_skinned_clip(key, "Idle")
+                }
             } else {
                 let _ = bank.select_skinned_clip(key, "Idle")
             }
