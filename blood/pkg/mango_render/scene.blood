@@ -2224,7 +2224,7 @@ priv fn draw_stage_entities(
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.80f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
@@ -2245,7 +2245,7 @@ priv fn draw_stage_entities(
                 let y = raw_y + bob
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32 + std.f32.sin(time_sec * 1.8f32 + i.to_f32() * 0.45f32) * 0.26f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
@@ -2497,8 +2497,8 @@ priv fn draw_stage_entities(
                         })
                         reset_procedural_material_state()
                     }
-                    let prev_f = math.Vec3.new(x_l, base_y + 0.34f32, FLOOR_Z_CENTER + 0.34f32)
-                    let prev_b = math.Vec3.new(x_l, base_y + 0.34f32, FLOOR_Z_CENTER - 0.34f32)
+                    let prev_f = math.Vec3.new(x_l, base_y + 0.42f32, FLOOR_Z_CENTER + 0.34f32)
+                    let prev_b = math.Vec3.new(x_l, base_y + 0.42f32, FLOOR_Z_CENTER - 0.34f32)
                     let base_off = bi * 16u64
                     let has_dip = base_off + 16u64 <= r.bridge_dip.len()
                     for k in 0..br.brick_count {
@@ -2514,11 +2514,11 @@ priv fn draw_stage_entities(
                         let rot_z = if !mp_active { mp_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if mp_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
                         let py = base_y + sag + dip_k + jitter_y + fall_off
                         let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
-                        let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.72f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
+                        let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
                         insts.push(fletch_3d.Instance3D.from_transform(m, if mp_trig && mp_active { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) } else { fletch_core.WHITE }))
                         if rope_on {
-                            let cat_lift = 0.18f32 * (1.0f32 - std.f32.sin(t_k * 3.14159f32))
-                            let ry = py + 0.12f32 + cat_lift
+                            let cat_lift = 0.20f32 * (1.0f32 - std.f32.sin(t_k * 3.14159f32))
+                            let ry = py + 0.22f32 + cat_lift
                             let cur_f = math.Vec3.new(px, ry, FLOOR_Z_CENTER + 0.34f32)
                             let cur_b = math.Vec3.new(px, ry, FLOOR_Z_CENTER - 0.34f32)
                             draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, cur_f)
@@ -2528,8 +2528,8 @@ priv fn draw_stage_entities(
                         }
                     }
                     if rope_on {
-                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r, base_y + 0.34f32, FLOOR_Z_CENTER + 0.34f32))
-                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r, base_y + 0.34f32, FLOOR_Z_CENTER - 0.34f32))
+                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER + 0.34f32))
+                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER - 0.34f32))
                     }
                 }
                 post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y, FLOOR_Z_CENTER + 0.34f32)), fletch_core.WHITE))
@@ -2540,7 +2540,7 @@ priv fn draw_stage_entities(
                     let wx_wheel = (x_l + x_r) * 0.5f32 + 0.16f32
                     let wy_wheel = 0.44f32
                     let wrot = math.Quat.from_axis_angle(math.Vec3.Y, 0.12f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 0.85f32))
-                    wheel_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.92f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.28f32)), fletch_core.WHITE))
+                    wheel_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.92f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.36f32)), fletch_core.Rgba.rgb(176u8, 134u8, 96u8)))
                 }
             }
         }
@@ -2726,21 +2726,22 @@ priv fn draw_stage_entities(
                 }
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                 let coil_c = match r.stage.biome {
-                    .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(224u8, 174u8, 126u8),
-                    .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(244u8, 218u8, 132u8),
-                    _ => fletch_core.Rgba.rgb(186u8, 206u8, 228u8),
+                    .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
+                    .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(248u8, 224u8, 142u8),
+                    _ => fletch_core.Rgba.rgb(232u8, 240u8, 250u8),
                 }
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: coil_c, metallic: 0.38f32, roughness: 0.34f32, specular: 0.65f32,
+                    albedo: coil_c, metallic: 0.84f32, roughness: 0.14f32, specular: 0.96f32,
                     emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
                 })
                 reset_procedural_material_state()
-                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32))
                 fletch_3d.draw_mesh_gpu(r.kit.spring_coil_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: cap_c, metallic: 0.08f32, roughness: 0.42f32, specular: 0.32f32,
+                    albedo: cap_c, metallic: 0.06f32, roughness: 0.28f32, specular: 0.42f32,
                     emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
                 })
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.45f32, 0.14f32))
                 fletch_3d.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
         }
@@ -3147,27 +3148,36 @@ priv fn draw_stage_entities(
                 if x0 >= lo && x0 <= hi {
                     let top_y = mango_core.wy(span.0.to_f64()).to_f32()
                     let bot_y = mango_core.wy(span.1.to_f64()).to_f32()
-                    let total_h = std.f32.max(0.25f32, top_y - bot_y)
-                    let n_segs = std.num.max(1i32, std.f32.round(total_h).to_i32())
-                    let step_h = total_h / n_segs.to_f32()
-                    let on_pillar = for pi in 0..r.stage.platforms.len() {
+                    let on_pillar = false
+                    let pillar_top_y = top_y
+                    for pi in 0..r.stage.platforms.len() {
                         let pl = r.stage.platforms[pi]
                         if pl.is_pillar {
                             let px0 = pl.x_px - 4.0f32
                             let px1 = pl.x_px + pl.tile_width.to_f32() * 48.0f32 + 4.0f32
-                            if cx_px >= px0 && cx_px <= px1 { break true }
+                            if cx_px >= px0 && cx_px <= px1 {
+                                on_pillar = true
+                                pillar_top_y = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+                                break
+                            }
                         }
-                    } else { false }
+                    }
+                    if on_pillar {
+                        top_y = std.f32.min(top_y, pillar_top_y + 0.02f32)
+                    }
+                    let total_h = std.f32.max(0.25f32, top_y - bot_y)
+                    let n_segs = std.num.max(1i32, std.f32.round(total_h).to_i32())
+                    let step_h = total_h / n_segs.to_f32()
                     let vz: f32 = if on_pillar { FLOOR_Z_CENTER + 0.24f32 } else { FLOOR_Z_CENTER - 0.08f32 }
                     let sway_phase = std.f32.sin(time_sec * 1.6f32 + i.to_f32() * 1.1f32)
-                    let vine_tint = if vn.is_brown { fletch_core.Rgba.rgb(142u8, 96u8, 56u8) } else { fletch_core.Rgba.rgb(92u8, 212u8, 86u8) }
+                    let vine_tint = if vn.is_brown { fletch_core.Rgba.rgb(142u8, 96u8, 56u8) } else { fletch_core.Rgba.rgb(74u8, 174u8, 62u8) }
                     for si in 0..n_segs {
                         let frac = (si.to_f32() + 0.5f32) / n_segs.to_f32()
                         let sx = x0 + std.f32.sin(si.to_f32() * 1.4f32) * 0.014f32 + sway_phase * 0.05f32 * frac
                         let sy = top_y - (si + 1i32).to_f32() * step_h
                         let y_yaw: f32 = if si % 2i32 == 0i32 { 0.0f32 } else { 3.14159265f32 }
                         let rq = math.Quat.from_axis_angle(math.Vec3.Y, y_yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, sway_phase * 0.05f32 * frac))
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.06f32, step_h, 1.06f32), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.62f32, step_h, 0.62f32), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
                     }
                 }
             }
@@ -3343,10 +3353,10 @@ priv fn draw_stage_entities(
                     let layer = bi % 3i32
                     let by = 1.95f32 + layer.to_f32() * 0.58f32 + std.f32.sin(bf_t * 2.0f32) * 0.30f32
                     let bz = layer_zs[layer.to_u64()]
-                    let b_sc = 0.96f32 + (bi % 4i32).to_f32() * 0.11f32
+                    let b_sc = 1.12f32 + (bi % 4i32).to_f32() * 0.10f32
                     let flap = 0.42f32 + 0.58f32 * std.f32.abs(std.f32.sin(time_sec * 11.5f32 + bi.to_f32() * 2.1f32))
-                    let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.52f32 + std.f32.cos(bf_t) * 0.55f32)
-                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.52f32))
+                    let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.32f32 + std.f32.cos(bf_t) * 0.42f32)
+                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.36f32))
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(bf_t * 2.0f32) * 0.24f32))
                     let tint = if bi % 5i32 == 0i32 { fletch_core.Rgba.rgb(255u8, 188u8, 218u8) }
                                else if bi % 5i32 == 1i32 { fletch_core.Rgba.rgb(255u8, 242u8, 158u8) }
@@ -3555,14 +3565,14 @@ priv fn draw_opaque_scene_contents(
             .FrostbiteGlacier => fletch_core.Rgba.rgb(68u8, 218u8, 255u8),
             .StarlightWhimsy => fletch_core.Rgba.rgb(92u8, 226u8, 255u8),
             .ObsidianKeep => fletch_core.Rgba.rgb(104u8, 124u8, 224u8),
-            .SunpetalMeadow | .CanopyGlade => fletch_core.Rgba.rgb(240u8, 252u8, 255u8),
+            .SunpetalMeadow | .CanopyGlade => fletch_core.Rgba.rgb(48u8, 226u8, 255u8),
             _ => fletch_core.Rgba.rgb(220u8, 240u8, 255u8),
         }
         let ec_str = match r.stage.biome {
             .MagmaBasalt => 1.85f32,
             .ObsidianKeep => 0.95f32,
             .FrostbiteGlacier | .StarlightWhimsy => 1.65f32,
-            .SunpetalMeadow | .CanopyGlade => 1.55f32,
+            .SunpetalMeadow | .CanopyGlade => 0.88f32,
             _ => 1.10f32,
         }
         fletch_3d.set_material_3d(fletch_3d.Material3D {
@@ -3979,6 +3989,43 @@ priv fn draw_translucent_fx_pass(
             )
             fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         }
+    }
+
+    // Orbiting additive golden-white glints around uncollected Wonder Coins
+    if !r.kit.goal_halo_gpu.is_none() && r.stage.wonder_coins.len() > 0u64 {
+        let lo_wc = cam_x - 15.0f32
+        let hi_wc = cam_x + 15.0f32
+        let bob_wc = std.f32.sin(time_sec * 3.2f32) * 0.08f32
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE,
+            metallic: 0.0f32, roughness: 0.2f32, specular: 0.0f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 240u8, 176u8),
+            emissive_strength: 0.85f32,
+        })
+        reset_procedural_material_state()
+        for wi in 0..r.stage.wonder_coins.len() {
+            let wc = r.stage.wonder_coins[wi]
+            let wcx = mango_core.wx(wc.x_px.to_f64()).to_f32()
+            if wcx >= lo_wc && wcx <= hi_wc {
+                let raw_wcy = mango_core.wy(wc.y_px.to_f64()).to_f32()
+                if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_COIN, wcx, raw_wcy) { continue }
+                let wcy = raw_wcy + bob_wc
+                for gi in 0..2i32 {
+                    let ang = time_sec * 2.4f32 + wi.to_f32() * 1.7f32 + gi.to_f32() * 3.14159265f32
+                    let gx = wcx + std.f32.cos(ang) * 0.36f32
+                    let gy = wcy + std.f32.sin(ang) * 0.36f32
+                    let gq = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 1.6f32 + gi.to_f32())
+                    fletch_3d.draw_mesh_gpu(
+                        r.kit.goal_halo_gpu,
+                        math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.22f32), gq, math.Vec3.new(gx, gy, FLOOR_Z_CENTER + 0.14f32)),
+                        fletch_core.TextureId.NONE,
+                        fletch_core.Rgba.rgb(255u8, 248u8, 206u8),
+                    )
+                }
+            }
+        }
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
     }
 
     // Translucent animated wind & thermal updraft zone ribbons across all 40 campaign wind zones

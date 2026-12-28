@@ -960,11 +960,12 @@ priv fn append_plunge_foam_card(mut m: fletch_3d.Mesh3D, cx: f32, y: f32, cz: f3
     let v_top = 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
-    let c = fletch_core.Rgba.new(255u8, 255u8, 255u8, 224u8)
-    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx - hw, y, cz), math.Vec3.Z, math.Vec2.new(ul, v_bot), c))
-    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y, cz), math.Vec3.Z, math.Vec2.new(ur, v_bot), c))
-    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ur, v_top), c))
-    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx - hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ul, v_top), c))
+    let c_bot = fletch_core.Rgba.new(240u8, 250u8, 255u8, 88u8)
+    let c_top = fletch_core.Rgba.new(255u8, 255u8, 255u8, 168u8)
+    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx - hw, y, cz), math.Vec3.Z, math.Vec2.new(ul, v_bot), c_bot))
+    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y, cz), math.Vec3.Z, math.Vec2.new(ur, v_bot), c_bot))
+    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ur, v_top), c_top))
+    m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx - hw, y + sy, cz), math.Vec3.Z, math.Vec2.new(ul, v_top), c_top))
     m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
     m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
 }
@@ -1165,30 +1166,28 @@ pub fn build_stage_terrain_gpu_ex(
             append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, WATER_SURFACE_Y, fluid_top, fluid_deep))
         }
         if is_lush {
-            // 5 staggered primary billowing translucent billboard puffs + lower splash tier + 3 deep gorge river-impact puffs (worldBuilder.ts:6940-6975)
+            // Soft billowing crest-lip mist + lower plunge cloud so translucent cerulean chute reads cleanly in between
             let half_w = gw3 * 0.5f32
-            let p_ox: [f32; 5] = [-0.78f32, -0.28f32, 0.20f32, 0.74f32, 0.0f32]
-            let p_py: [f32; 5] = [-0.22f32, -0.12f32, -0.16f32, -0.22f32, -0.02f32]
-            let p_pz: [f32; 5] = [1.04f32, 1.10f32, 1.12f32, 1.05f32, 1.04f32]
-            let p_sx: [f32; 5] = [1.02f32, 1.18f32, 1.22f32, 1.04f32, 1.08f32]
-            let p_sy: [f32; 5] = [0.78f32, 0.90f32, 0.92f32, 0.78f32, 0.80f32]
-            for pf in 0..5u64 {
-                append_plunge_foam_card(mut plunge_foam_acc, gcx + p_ox[pf] * half_w, p_py[pf] - 0.14f32, p_pz[pf], p_sx[pf], p_sy[pf], (gi + pf) % 2u64 == 1u64)
-                append_plunge_foam_card(mut plunge_foam_acc, gcx + p_ox[pf] * half_w * 0.92f32, p_py[pf] - 0.46f32, p_pz[pf] + 0.03f32, p_sx[pf] * 0.90f32, p_sy[pf] * 0.82f32, (gi + pf) % 2u64 == 0u64)
+            let l_ox: [f32; 4] = [-0.60f32, -0.18f32, 0.22f32, 0.62f32]
+            let l_py: [f32; 4] = [-1.52f32, -1.42f32, -1.48f32, -1.56f32]
+            let l_sx: [f32; 4] = [0.86f32, 1.02f32, 0.98f32, 0.84f32]
+            let l_sy: [f32; 4] = [0.58f32, 0.68f32, 0.64f32, 0.56f32]
+            for pf in 0..4u64 {
+                append_plunge_foam_card(mut plunge_foam_acc, gcx + l_ox[pf] * half_w, l_py[pf], 1.02f32 + (pf % 2u64).to_f32() * 0.04f32, l_sx[pf], l_sy[pf], (gi + pf) % 2u64 == 1u64)
             }
-            let d_ox: [f32; 3] = [-0.48f32, 0.04f32, 0.52f32]
-            let d_py: [f32; 3] = [-2.04f32, -1.96f32, -2.04f32]
-            let d_sx: [f32; 3] = [0.72f32, 0.82f32, 0.70f32]
-            let d_sy: [f32; 3] = [0.54f32, 0.60f32, 0.52f32]
+            let d_ox: [f32; 3] = [-0.46f32, 0.04f32, 0.50f32]
+            let d_py: [f32; 3] = [-1.96f32, -1.88f32, -1.96f32]
+            let d_sx: [f32; 3] = [0.84f32, 0.98f32, 0.82f32]
+            let d_sy: [f32; 3] = [0.56f32, 0.66f32, 0.54f32]
             for df in 0..3u64 {
-                append_plunge_foam_card(mut plunge_foam_acc, gcx + d_ox[df] * half_w, d_py[df], 0.98f32 + (df % 2u64).to_f32() * 0.06f32, d_sx[df], d_sy[df], (gi + df) % 2u64 == 0u64)
+                append_plunge_foam_card(mut plunge_foam_acc, gcx + d_ox[df] * half_w, d_py[df], 1.00f32 + (df % 2u64).to_f32() * 0.05f32, d_sx[df], d_sy[df], (gi + df) % 2u64 == 0u64)
             }
-            // Staggered spillway crest-lip foam cards frothing over the top weir
-            let c_ox: [f32; 3] = [-0.55f32, 0.0f32, 0.55f32]
-            let c_sx: [f32; 3] = [0.68f32, 0.82f32, 0.70f32]
-            let c_sy: [f32; 3] = [0.46f32, 0.54f32, 0.48f32]
+            // Delicate spillway crest-lip foam puffs frothing right at the weir edge
+            let c_ox: [f32; 3] = [-0.52f32, 0.0f32, 0.52f32]
+            let c_sx: [f32; 3] = [0.58f32, 0.72f32, 0.60f32]
+            let c_sy: [f32; 3] = [0.36f32, 0.44f32, 0.36f32]
             for cf in 0..3u64 {
-                append_plunge_foam_card(mut plunge_foam_acc, gcx + c_ox[cf] * half_w, WATER_SURFACE_Y - 0.24f32, 0.98f32, c_sx[cf], c_sy[cf], (gi + cf) % 2u64 == 1u64)
+                append_plunge_foam_card(mut plunge_foam_acc, gcx + c_ox[cf] * half_w, WATER_SURFACE_Y - 0.16f32, 0.98f32, c_sx[cf], c_sy[cf], (gi + cf) % 2u64 == 1u64)
             }
         }
         cursor_px = gx + gw_px
