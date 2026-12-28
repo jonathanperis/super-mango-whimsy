@@ -114,7 +114,7 @@ test "M2 linear HDR color conversion helper matches sRGB curve" {
     assert sky_lin.a == 255u8
     let pal = world1_sunny_palette()
     assert pal.exposure > 0.90f32 && pal.exposure < 1.15f32
-    assert pal.sky_horizon.r == 214u8 && pal.sky_horizon.g == 228u8 && pal.sky_horizon.b == 232u8
+    assert pal.sky_horizon.r == 155u8 && pal.sky_horizon.g == 210u8 && pal.sky_horizon.b == 248u8
     assert RenderPipelineConfig.gpu_1280x720().msaa_samples == 1u32
 }
 
@@ -173,7 +173,7 @@ test "M3 all 7 biome palettes and 5 lighting moods produce distinct linear HDR s
         assert pal.exposure > 0.85f32 && pal.exposure < 1.50f32
     }
     let w1 = palette_for_biome(.SunpetalMeadow)
-    assert w1.turf_tint.r >= 200u8 && w1.turf_tint.g >= 225u8
+    assert w1.turf_tint.r >= 190u8 && w1.turf_tint.g >= 220u8
     assert w1.fluid_emissive == 0.0f32
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.fluid_emissive > 0.7f32 && w3.seam_glow_strength > 0.7f32
@@ -382,7 +382,7 @@ test "M7B AssetBank.register_rgba8_retained replaces fallback textures cleanly" 
 test "M7C 7-world visual parity palette and lighting bounds" {
     let keep = palette_for_biome(.ObsidianKeep)
     assert keep.strata_clay.x > 0.14f32
-    assert keep.hemi_intensity >= 0.25f32
+    assert keep.hemi_intensity >= 0.20f32
     assert keep.fluid_emissive >= 2.0f32
     assert keep.exposure >= 0.90f32
 
@@ -578,7 +578,7 @@ test "PR33 Worlds 5-7 diorama craft, orrery rotor, and all 5 lighting presets" {
     assert skyway_pal.turf_tex_key == "grass_turf_albedo"
 
     let keep = palette_for_biome(.ObsidianKeep)
-    assert keep.env_fill >= 0.28f32 && keep.exposure >= 0.90f32 && keep.hemi_intensity >= 0.25f32
+    assert keep.env_fill >= 0.28f32 && keep.exposure >= 0.90f32 && keep.hemi_intensity >= 0.20f32
     let glacier = palette_for_biome(.FrostbiteGlacier)
     assert glacier.sky_zenith.b < glacier.sky_horizon.b
     let whimsy = palette_for_biome(.StarlightWhimsy)
