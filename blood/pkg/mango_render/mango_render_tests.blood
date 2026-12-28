@@ -921,3 +921,10 @@ test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
     assert saw_rim && saw_inner
 }
 
+test "PR50 non-inverted WGSL smoothstep edges in water and god rays" {
+    assert SMW_GOD_RAYS_2D_WGSL.contains("1.0 - smoothstep(0.04, 0.74, uv.y)")
+    assert SMW_WATER_WGSL.contains("smoothstep(-5.5, -1.5, wpos.z)")
+    assert !SMW_WATER_WGSL.contains("smoothstep(-1.5, -5.5,")
+    assert !SMW_WATER_WGSL.contains("smoothstep(-2.0, -18.0,")
+}
+

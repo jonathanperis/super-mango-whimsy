@@ -917,7 +917,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     ): Promise<{ def: TextureAssetDef; img: Awaited<ReturnType<typeof decodeWebpToRgba>> | null } | null> => {
       if (loadedTexKeys.has(def.key)) return { def, img: null };
       try {
-        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url), Boolean(def.flipY));
+        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url), def.flipY !== false);
         return { def, img };
       } catch (err) {
         errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
