@@ -116,10 +116,11 @@ void main() { o_col = vec4(1.0); }`;
 const GLSL_M15_VS_3D_BODY = `
 uniform vec4 u_data[25];
 uniform vec4 u_env[9];
-uniform vec4 u_ext[59];
+uniform vec4 u_ext[60];
 uniform float u_flip_y;
 bool extIsActive() {
   return u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0
+    || (u_ext[59].x + u_ext[59].y + u_ext[59].z) > 0.0
     || u_ext[2].w > 0.5 || u_ext[10].x > 0.5
     || u_ext[9].x > 0.5 || u_ext[9].z > 0.0;
 }
@@ -311,7 +312,7 @@ in vec3 v_base_rgb;
 in float v_alpha;
 uniform vec4 u_data[25];
 uniform vec4 u_env[9];
-uniform vec4 u_ext[59];
+uniform vec4 u_ext[60];
 uniform sampler2D u_tex;
 uniform sampler2D u_shadow_tex;
 uniform sampler2D u_normal_tex;
@@ -368,6 +369,7 @@ vec3 evalLightFs(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float diffFactor, 
 }
 bool extIsActiveFs() {
   return u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0
+    || (u_ext[59].x + u_ext[59].y + u_ext[59].z) > 0.0
     || u_ext[2].w > 0.5 || u_ext[10].x > 0.5
     || u_ext[9].x > 0.5 || u_ext[9].z > 0.0;
 }
@@ -438,6 +440,15 @@ vec3 evalGgxLightFs(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float metal, fl
       float cf = (0.04 + 0.96 * sch) * clamp(u_ext[0].y, 0.0, 1.0);
       float cs = (ggxNdf(ndh, ca2) * smithGgx(ndv, ndl, ck) / denom) * cf * ndl;
       spec = spec * (1.0 - cf * 0.5) + vec3(cs);
+    }
+    vec3 shCol = u_ext[59].xyz;
+    if (shCol.x + shCol.y + shCol.z > 0.0) {
+      float sr = clamp(u_ext[59].w, 0.05, 1.0);
+      float invR = 1.0 / (sr * sr);
+      float sin2h = max(1.0 - ndh * ndh, 0.0078125);
+      float dCh = (2.0 + invR) * pow(sin2h, invR * 0.5) * 0.15915494;
+      float vSh = 1.0 / max(4.0 * (ndl + ndv - ndl * ndv), 1e-4);
+      spec += shCol * (dCh * vSh * ndl);
     }
   }
   vec3 sss = vec3(0.0);
@@ -540,7 +551,7 @@ void main() {
   }
   int pbrFlags = int(u_data[4].w + 0.5);
   bool extOn = extIsActiveFs();
-  bool ggxOn = u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0;
+  bool ggxOn = u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0 || (u_ext[59].x + u_ext[59].y + u_ext[59].z) > 0.0;
   bool hdrOn = (u_data[24].w > 0.5);
   bool linCol = ggxOn || hdrOn;
   if (pbrFlags != 0 || extOn) {
@@ -637,7 +648,9 @@ void main() {
         vec3 fIbl = f0 + (max(vec3(sm), f0) - f0) * schV;
         vec3 kdIbl = (vec3(1.0) - fIbl) * (1.0 - effMetal);
         float ccIbl = (u_ext[0].y > 0.0) ? (u_ext[0].y * (1.0 - clamp(u_ext[0].z, 0.04, 1.0)) * (0.04 + 0.96 * schV) * 0.5) : 0.0;
-        litPbr += (baseRgb * kdIbl * hemi * 0.5 * ao + envS * (fIbl * (0.15 + 0.85 * sm * sm) + vec3(ccIbl)) * ao) * u_env[6].w;
+        vec3 shC = u_ext[59].xyz;
+        vec3 shIbl = ((shC.x + shC.y + shC.z) > 0.0) ? (shC * ((0.15 + 0.85 * schV) * (0.35 + 0.65 * clamp(u_ext[59].w, 0.05, 1.0)) * 0.35)) : vec3(0.0);
+        litPbr += ((baseRgb * kdIbl * 0.5 + shIbl) * hemi * ao + envS * (fIbl * (0.15 + 0.85 * sm * sm) + vec3(ccIbl)) * ao) * u_env[6].w;
       } else {
         float ccBoost = (u_ext[0].y > 0.0) ? (u_ext[0].y * (1.0 - u_ext[0].z) * 0.5) : 0.0;
         float sw = (0.25 + 0.75 * effMetal) * sm + ccBoost;
@@ -870,6 +883,15 @@ float aoTap(float d0, float ds, float bias) {
   float diff = d0 - ds;
   return (diff > bias && diff < 0.25) ? clamp((diff - bias) * 16.0, 0.0, 1.0) : 0.0;
 }
+float dofWt(float d0, float ds, float suvY, float p0, float rng, float p3) {
+  float cy = clamp(suvY, 0.0, 1.0);
+  float sdCoc = clamp(abs(ds - p0) / rng, 0.0, 1.0);
+  float stCoc = clamp(abs(cy - 0.5) * 2.0 - 0.18, 0.0, 1.0) / 0.82;
+  float sCoc = clamp(mix(sdCoc, max(sdCoc * 0.5, stCoc), p3), 0.0, 1.0);
+  float fgGate = sCoc * clamp((sCoc - 0.05) / 0.30, 0.0, 1.0);
+  float bgGate = 0.25 + 0.75 * sCoc;
+  return (ds < d0 - 0.002) ? fgGate : bgGate;
+}
 vec3 bloomTap(vec2 uv, float thr) {
   vec3 s = sampleClamped(uv).rgb;
   float w = clamp((lumaRgb(s) - thr) / max(1.0 - thr, 0.001), 0.0, 1.0);
@@ -982,16 +1004,27 @@ void main() {
       col = c0;
     } else {
       float tx = rad / fw, ty = rad / fh;
+      float ix = floor(u * fw), iy = floor(v * fh);
+      float f0 = ix * 0.06711056 + iy * 0.00583715;
+      float f1 = 52.9829189 * (f0 - floor(f0));
+      float ang = (f1 - floor(f1)) * 6.2831853;
+      float ca = cos(ang), sa = sin(ang);
       vec3 acc = c0.rgb;
       float wsum = 1.0;
-      vec2 offs[8];
-      offs[0] = vec2(tx * 0.5, 0.0); offs[1] = vec2(-tx * 0.5, 0.0);
-      offs[2] = vec2(0.0, ty * 0.5); offs[3] = vec2(0.0, -ty * 0.5);
-      offs[4] = vec2(tx * 0.707, ty * 0.707); offs[5] = vec2(-tx * 0.707, ty * 0.707);
-      offs[6] = vec2(tx * 0.707, -ty * 0.707); offs[7] = vec2(-tx * 0.707, -ty * 0.707);
-      for (int i = 0; i < 8; i++) {
-        vec2 suv = v_uv + offs[i];
-        float wt = 0.25 + clamp(abs(sampleDepthClamped(suv) - u_p.x) / rng, 0.0, 1.0);
+      const vec2 vogel[16] = vec2[16](
+        vec2(0.176777, 0.000000), vec2(-0.225772, 0.206826),
+        vec2(0.034558, -0.393771), vec2(0.284571, 0.371173),
+        vec2(-0.522223, -0.092374), vec2(0.494695, -0.314685),
+        vec2(-0.165466, 0.615525), vec2(-0.315561, -0.607594),
+        vec2(0.684642, 0.250030), vec2(-0.712256, 0.294009),
+        vec2(0.343354, -0.733729), vec2(0.253730, 0.808932),
+        vec2(-0.764746, -0.443186), vec2(0.897134, -0.197232),
+        vec2(-0.547507, 0.778772), vec2(-0.126487, -0.976090)
+      );
+      for (int i = 0; i < 16; i++) {
+        vec2 vd = vogel[i];
+        vec2 suv = v_uv + vec2((vd.x * ca - vd.y * sa) * tx, (vd.x * sa + vd.y * ca) * ty);
+        float wt = dofWt(d0, sampleDepthClamped(suv), suv.y, u_p.x, rng, u_p.w);
         acc += sampleClamped(suv).rgb * wt;
         wsum += wt;
       }
@@ -1606,8 +1639,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     shadowIsCsm = isCsm;
   };
   ensureShadow(1, false);
-  const ext3dF32 = new Float32Array(236);
-  let ext3dPalF32 = new Float32Array(236 * 8);
+  const ext3dF32 = new Float32Array(240);
+  let ext3dPalF32 = new Float32Array(240 * 8);
   let ext3dPalViews = [];
   let ext3dPalCount = 0;
   let ext3dDrawIdx = null;
@@ -1686,9 +1719,9 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   const setExt3DPalette = (bytes, count, idxU32) => {
     const n = count | 0;
     if (!bytes || n <= 0 || bytes.byteLength < n * M15_EXT3D_BYTES) { setExt3D(null); return; }
-    if (ext3dPalF32.length < n * 236) { ext3dPalF32 = new Float32Array(n * 236); ext3dPalViews = []; }
+    if (ext3dPalF32.length < n * 240) { ext3dPalF32 = new Float32Array(n * 240); ext3dPalViews = []; }
     new Uint8Array(ext3dPalF32.buffer, 0, n * M15_EXT3D_BYTES).set(new Uint8Array(bytes.buffer, bytes.byteOffset, n * M15_EXT3D_BYTES));
-    ext3dF32.set(ext3dPalF32.subarray(0, 236), 0);
+    ext3dF32.set(ext3dPalF32.subarray(0, 240), 0);
     ext3dPalCount = n;
     ext3dDrawIdx = idxU32 || null;
     hasExt3dPending = true;
@@ -1697,7 +1730,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     if (ext3dPalCount <= 0) return ext3dF32;
     const idx = ei < ext3dPalCount ? ei : 0;
     let v = ext3dPalViews[idx];
-    if (!v) { v = ext3dPalF32.subarray(idx * 236, (idx + 1) * 236); ext3dPalViews[idx] = v; }
+    if (!v) { v = ext3dPalF32.subarray(idx * 240, (idx + 1) * 240); ext3dPalViews[idx] = v; }
     return v;
   };
 
@@ -1817,6 +1850,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               prog,
               isQuad,
               usesScreen: (d.flags & 16) !== 0,
+              usesAux: (d.flags & 32) !== 0,
               flip: gl.getUniformLocation(prog, "u_flip_y"),
               res: gl.getUniformLocation(prog, "u_res"),
               srcTex: gl.getUniformLocation(prog, "_src_tex"),
@@ -1824,6 +1858,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               shadowTex: gl.getUniformLocation(prog, "_shadow_tex"),
               screenTex: gl.getUniformLocation(prog, "_screen_tex"),
               screenFlip: gl.getUniformLocation(prog, "u_screen_flip_y"),
+              auxTex: [0, 1, 2, 3].map((i) => gl.getUniformLocation(prog, `_aux${i}_tex`)),
             });
           }
         }
@@ -1936,18 +1971,11 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         if (!entry) continue;
         const vc = md.vCount >>> 0;
         const vOff = md.vOff >>> 0;
-        const rawGen = md.gen >>> 0;
-        const reuse = (rawGen & 0x80000000) !== 0;
-        const cleanGen = (rawGen & 0x7FFFFFFF) >>> 0;
-        if (reuse && entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) {
-          seen.add(md.slot);
-          continue;
-        }
         if (vc === 0 || !jointsU8 || !weightsF32 ||
             !inRange(vOff * 4, vc * 4, jointsU8.length) ||
             !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
         seen.add(md.slot);
-        if (entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) continue;
+        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
         const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
         if (!entry.sbuf) entry.sbuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, entry.sbuf);
@@ -2187,6 +2215,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           c2ds.push({
             idx: ci, slot: sSlot, gen: sGen, srcTexSlot: c2dDrawsU32[b + 2], depthTexSlot: c2dDrawsU32[b + 3], targetRt, stencilMode, stencilRef, flags: c2dDrawsU32[b + 5],
             scX: c2dDrawsI32[b + 6], scY: c2dDrawsI32[b + 7], scW: c2dDrawsI32[b + 8], scH: c2dDrawsI32[b + 9], quadByteOff, quadCount,
+            aux: [c2dDrawsU32[b + 88], c2dDrawsU32[b + 89], c2dDrawsU32[b + 90], c2dDrawsU32[b + 91]],
           });
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, vbC2d);
@@ -2737,6 +2766,16 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               if (cEnt.screenTex) gl.uniform1i(cEnt.screenTex, 3);
               if (cEnt.screenFlip) gl.uniform1f(cEnt.screenFlip, flipY);
             }
+            if (cEnt.usesAux) {
+              for (let ai = 0; ai < 4; ai++) {
+                const as = c2.aux[ai];
+                const safeA = (selfTex !== 0 && as === selfTex) ? 0 : as;
+                gl.activeTexture(gl.TEXTURE4 + ai);
+                gl.bindSampler(4 + ai, glSamplers[1]);
+                gl.bindTexture(gl.TEXTURE_2D, texMap.get(safeA) || whiteTex);
+                if (cEnt.auxTex[ai]) gl.uniform1i(cEnt.auxTex[ai], 4 + ai);
+              }
+            }
             gl.activeTexture(gl.TEXTURE2);
             gl.bindSampler(2, null);
             gl.bindTexture(gl.TEXTURE_2D, (ex.hasShadow && ex.shadowMapSize > 0 && shadowTex) || dummyDepthTex);
@@ -2764,6 +2803,9 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             }
             gl.bindSampler(0, null);
             if (cEnt.usesScreen) gl.bindSampler(3, null);
+            if (cEnt.usesAux) {
+              for (let ai = 0; ai < 4; ai++) gl.bindSampler(4 + ai, null);
+            }
             gl.disable(gl.SCISSOR_TEST);
           }
         }

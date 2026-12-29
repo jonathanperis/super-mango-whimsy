@@ -459,7 +459,7 @@ const M15_MAX_RTD = 16;
 const M15_MAX_PFX = 24;
 const M15_ENV_BYTES = 144;
 const M15_ENV_BUF_BYTES = 160;
-export const M15_EXT3D_BYTES = 944;
+export const M15_EXT3D_BYTES = 960;
 const M15_EXT3D_BUF_BYTES = 960;
 const M15_EXT3D_STRIDE = 1024;
 const M15_C3D_HEADER_BYTES = 48;
@@ -470,7 +470,7 @@ const M15_C3D_DESC_BYTES = 40;
 const M15_C3D_DRAW_BYTES = 1552;
 const M15_SKY_BYTES = 192;
 const M15_C2D_DESC_BYTES = 32;
-const M15_C2D_DRAW_BYTES = 352;
+const M15_C2D_DRAW_BYTES = 368;
 const M15_C2D_FRAME_STRIDE = 256;
 const M15_C2D_PARAMS_STRIDE = 256;
 const M15_VP_STRIDE = 256;
@@ -1339,7 +1339,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           if (d.wgslLen > 0 && d.wgslOff + d.wgslLen <= src.byteLength) {
             const code = c3dDecoder.decode(src.subarray(d.wgslOff, d.wgslOff + d.wgslLen));
             const mod = device.createShaderModule({ code });
-            const entry = { mod, isQuad: (d.flags & 8) !== 0, usesScreen: (d.flags & 16) !== 0, pipes: new Map() };
+            const entry = { mod, isQuad: (d.flags & 8) !== 0, usesScreen: (d.flags & 16) !== 0, usesAux: (d.flags & 32) !== 0, pipes: new Map() };
             c2dShaderCache.set(skey, entry);
             checkShaderInfo(mod, `shader2d[${skey}]`, () => {
               if (c2dShaderCache.get(skey) === entry) c2dShaderCache.delete(skey);
@@ -1443,18 +1443,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (!entry) continue;
         const vc = md.vCount >>> 0;
         const vOff = md.vOff >>> 0;
-        const rawGen = md.gen >>> 0;
-        const reuse = (rawGen & 0x80000000) !== 0;
-        const cleanGen = (rawGen & 0x7FFFFFFF) >>> 0;
-        if (reuse && entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) {
-          seen.add(md.slot);
-          continue;
-        }
         if (vc === 0 || !jointsU8 || !weightsF32 ||
             !inRange(vOff * 4, vc * 4, jointsU8.length) ||
             !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
         seen.add(md.slot);
-        if (entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) continue;
+        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
         const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
         if (!entry.sbuf || packed.byteLength > entry.sCap) {
           if (entry.sbuf) entry.sbuf.destroy();
@@ -1463,7 +1456,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         }
         device.queue.writeBuffer(entry.sbuf, 0, packed);
         entry.sVertCount = vc;
-        entry.sGen = cleanGen;
+        entry.sGen = md.gen >>> 0;
       }
       for (const [slot, entry] of meshCache.entries()) {
         if (!seen.has(slot) && entry.sbuf) {
@@ -1897,6 +1890,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           c2ds.push({
             idx: ci, slot: u[0], gen: u[1], srcTexSlot: u[2], depthTexSlot: u[3], targetRt, stencilMode, stencilRef, flags: u[5],
             scX: i32[6], scY: i32[7], scW: i32[8], scH: i32[9], quadByteOff, quadCount,
+            aux: [c2dDrawsU32[b4 + 88], c2dDrawsU32[b4 + 89], c2dDrawsU32[b4 + 90], c2dDrawsU32[b4 + 91]],
           });
         }
         vbC2d = ensureGpuBuf(vbC2d, c2dCount * 24 * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST).buf;
@@ -2249,7 +2243,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
             const scView = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenView : whiteEnt.view;
             const scId = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenViewId : 0;
-            const bgKey = `${ent.viewId}:${dId}:${curShId}:${scId}`;
+            const aEnts = cEnt && cEnt.usesAux ? c2.aux.map((s) => ((selfTex !== 0 && s === selfTex) ? whiteEnt : (texMap.get(s) || whiteEnt))) : [whiteEnt, whiteEnt, whiteEnt, whiteEnt];
+            const bgKey = `${ent.viewId}:${dId}:${curShId}:${scId}:${aEnts[0].viewId}:${aEnts[1].viewId}:${aEnts[2].viewId}:${aEnts[3].viewId}`;
             let c2Bg = c2dBgCache.get(bgKey);
             if (!c2Bg) {
               c2Bg = device.createBindGroup({
@@ -2262,6 +2257,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                   { binding: 4, resource: dView },
                   { binding: 5, resource: curShV },
                   { binding: 6, resource: scView },
+                  { binding: 7, resource: aEnts[0].view },
+                  { binding: 8, resource: aEnts[1].view },
+                  { binding: 9, resource: aEnts[2].view },
+                  { binding: 10, resource: aEnts[3].view },
                 ],
               });
               c2dBgCache.set(bgKey, c2Bg);

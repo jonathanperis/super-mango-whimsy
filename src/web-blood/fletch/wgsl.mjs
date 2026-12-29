@@ -185,6 +185,7 @@ struct Ext3D {
   csm_params: vec4f,
   extra_meta: vec4f,
   extra_lights: array<vec4f, 48>,
+  sheen_color_rough: vec4f,
 };
 
 @group(2) @binding(0) var<uniform> env: EnvU;
@@ -193,6 +194,7 @@ struct Ext3D {
 
 fn ext_is_active(e: Ext3D) -> bool {
   return e.pbr_ext.x > 0.5 || e.pbr_ext.y > 0.0 || e.pbr_ext.w > 0.0
+    || (e.sheen_color_rough.x + e.sheen_color_rough.y + e.sheen_color_rough.z) > 0.0
     || e.fog_color_mode.w > 0.5 || e.extra_meta.x > 0.5
     || e.csm_params.x > 0.5 || e.csm_params.z > 0.0;
 }
@@ -277,6 +279,15 @@ fn eval_ggx_light(
       let cf = (0.04 + 0.96 * sch) * clamp(ext.pbr_ext.y, 0.0, 1.0);
       let cs = (ggx_ndf(ndh, ca2) * smith_ggx(ndv, ndl, ck) / denom) * cf * ndl;
       spec = spec * (1.0 - cf * 0.5) + vec3f(cs);
+    }
+    let sh_col = ext.sheen_color_rough.xyz;
+    if (sh_col.x + sh_col.y + sh_col.z > 0.0) {
+      let sr = clamp(ext.sheen_color_rough.w, 0.05, 1.0);
+      let inv_r = 1.0 / (sr * sr);
+      let sin2h = max(1.0 - ndh * ndh, 0.0078125);
+      let d_ch = (2.0 + inv_r) * pow(sin2h, inv_r * 0.5) * 0.15915494;
+      let v_sh = 1.0 / max(4.0 * (ndl + ndv - ndl * ndv), 1e-4);
+      spec += sh_col * (d_ch * v_sh * ndl);
     }
   }
   var sss = vec3f(0.0);
@@ -572,7 +583,7 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
   }
   let pbr_flags = i32(u3.camera_pos.w + 0.5);
   let ext_on = ext_is_active(ext);
-  let ggx_on = ext.pbr_ext.x > 0.5 || ext.pbr_ext.y > 0.0 || ext.pbr_ext.w > 0.0;
+  let ggx_on = ext.pbr_ext.x > 0.5 || ext.pbr_ext.y > 0.0 || ext.pbr_ext.w > 0.0 || (ext.sheen_color_rough.x + ext.sheen_color_rough.y + ext.sheen_color_rough.z) > 0.0;
   let hdr_on = u3.l3_cone.w > 0.5;
   let lin_col = ggx_on || hdr_on;
   if (pbr_flags != 0 || ext_on) {
@@ -667,7 +678,9 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
         let f_ibl = f0 + (max(vec3f(sm), f0) - f0) * sch_v;
         let kd_ibl = (vec3f(1.0) - f_ibl) * (1.0 - eff_metal);
         let cc_ibl = select(0.0, ext.pbr_ext.y * (1.0 - clamp(ext.pbr_ext.z, 0.04, 1.0)) * (0.04 + 0.96 * sch_v) * 0.5, ext.pbr_ext.y > 0.0);
-        lit_pbr += (base_rgb * kd_ibl * hemi * 0.5 * ao + env_s * (f_ibl * (0.15 + 0.85 * sm * sm) + vec3f(cc_ibl)) * ao) * env.sky_horizon.w;
+        let sh_c = ext.sheen_color_rough.xyz;
+        let sh_ibl = select(vec3f(0.0), sh_c * ((0.15 + 0.85 * sch_v) * (0.35 + 0.65 * clamp(ext.sheen_color_rough.w, 0.05, 1.0)) * 0.35), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
+        lit_pbr += ((base_rgb * kd_ibl * 0.5 + sh_ibl) * hemi * ao + env_s * (f_ibl * (0.15 + 0.85 * sm * sm) + vec3f(cc_ibl)) * ao) * env.sky_horizon.w;
       } else {
         let cc_boost = select(0.0, ext.pbr_ext.y * (1.0 - ext.pbr_ext.z) * 0.5, ext.pbr_ext.y > 0.0);
         let sw = (0.25 + 0.75 * eff_metal) * sm + cc_boost;
@@ -860,6 +873,27 @@ fn ao_tap(d0: f32, ds: f32, bias: f32) -> f32 {
   return select(0.0, clamp((diff - bias) * 16.0, 0.0, 1.0), ok);
 }
 
+var<private> VOGEL_16: array<vec2f, 16> = array<vec2f, 16>(
+  vec2f(0.176777, 0.000000), vec2f(-0.225772, 0.206826),
+  vec2f(0.034558, -0.393771), vec2f(0.284571, 0.371173),
+  vec2f(-0.522223, -0.092374), vec2f(0.494695, -0.314685),
+  vec2f(-0.165466, 0.615525), vec2f(-0.315561, -0.607594),
+  vec2f(0.684642, 0.250030), vec2f(-0.712256, 0.294009),
+  vec2f(0.343354, -0.733729), vec2f(0.253730, 0.808932),
+  vec2f(-0.764746, -0.443186), vec2f(0.897134, -0.197232),
+  vec2f(-0.547507, 0.778772), vec2f(-0.126487, -0.976090),
+);
+
+fn dof_wt(d0: f32, ds: f32, suv_y: f32, p0: f32, rng: f32, p3: f32) -> f32 {
+  let cy = clamp(suv_y, 0.0, 1.0);
+  let sd_coc = clamp(abs(ds - p0) / rng, 0.0, 1.0);
+  let st_coc = clamp(abs(cy - 0.5) * 2.0 - 0.18, 0.0, 1.0) / 0.82;
+  let s_coc = clamp(mix(sd_coc, max(sd_coc * 0.5, st_coc), p3), 0.0, 1.0);
+  let fg_gate = s_coc * clamp((s_coc - 0.05) / 0.30, 0.0, 1.0);
+  let bg_gate = 0.25 + 0.75 * s_coc;
+  return select(bg_gate, fg_gate, ds < d0 - 0.002);
+}
+
 fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
   let s = sample_clamped(uv).rgb;
   let lum = luma_rgb(s);
@@ -1012,16 +1046,22 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
       } else {
         let tx = rad / fw;
         let ty = rad / fh;
+        let ix = floor(u * fw);
+        let iy = floor(v * fh);
+        let f0 = ix * 0.06711056 + iy * 0.00583715;
+        let f1 = 52.9829189 * (f0 - floor(f0));
+        let ang = (f1 - floor(f1)) * 6.2831853;
+        let ca = cos(ang);
+        let sa = sin(ang);
         var acc = c0.rgb;
         var wsum = 1.0;
-        let uv1 = in.uv + vec2f(tx * 0.5, 0.0); let w1 = 0.25 + clamp(abs(sample_depth_clamped(uv1) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv1).rgb * w1; wsum += w1;
-        let uv2 = in.uv + vec2f(-tx * 0.5, 0.0); let w2 = 0.25 + clamp(abs(sample_depth_clamped(uv2) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv2).rgb * w2; wsum += w2;
-        let uv3 = in.uv + vec2f(0.0, ty * 0.5); let w3 = 0.25 + clamp(abs(sample_depth_clamped(uv3) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv3).rgb * w3; wsum += w3;
-        let uv4 = in.uv + vec2f(0.0, -ty * 0.5); let w4 = 0.25 + clamp(abs(sample_depth_clamped(uv4) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv4).rgb * w4; wsum += w4;
-        let uv5 = in.uv + vec2f(tx * 0.707, ty * 0.707); let w5 = 0.25 + clamp(abs(sample_depth_clamped(uv5) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv5).rgb * w5; wsum += w5;
-        let uv6 = in.uv + vec2f(-tx * 0.707, ty * 0.707); let w6 = 0.25 + clamp(abs(sample_depth_clamped(uv6) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv6).rgb * w6; wsum += w6;
-        let uv7 = in.uv + vec2f(tx * 0.707, -ty * 0.707); let w7 = 0.25 + clamp(abs(sample_depth_clamped(uv7) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv7).rgb * w7; wsum += w7;
-        let uv8 = in.uv + vec2f(-tx * 0.707, -ty * 0.707); let w8 = 0.25 + clamp(abs(sample_depth_clamped(uv8) - pfx.p.x) / rng, 0.0, 1.0); acc += sample_clamped(uv8).rgb * w8; wsum += w8;
+        for (var i = 0; i < 16; i++) {
+          let vd = VOGEL_16[i];
+          let suv = in.uv + vec2f((vd.x * ca - vd.y * sa) * tx, (vd.x * sa + vd.y * ca) * ty);
+          let wt = dof_wt(d0, sample_depth_clamped(suv), suv.y, pfx.p.x, rng, pfx.p.w);
+          acc += sample_clamped(suv).rgb * wt;
+          wsum += wt;
+        }
         col = vec4f(acc / max(wsum, 0.001), c0.a);
       }
     }
@@ -1368,6 +1408,10 @@ export function createM15WebGpuLayouts(device, sizes) {
       { binding: 4, visibility: SF, texture: { sampleType: "depth" } },
       { binding: 5, visibility: SF, texture: { sampleType: "depth" } },
       { binding: 6, visibility: SF, texture: { sampleType: "float" } },
+      { binding: 7, visibility: SF, texture: { sampleType: "float" } },
+      { binding: 8, visibility: SF, texture: { sampleType: "float" } },
+      { binding: 9, visibility: SF, texture: { sampleType: "float" } },
+      { binding: 10, visibility: SF, texture: { sampleType: "float" } },
     ],
   });
   const c3dPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bglC3dU, bglC3dTex, bglC3dSh] });
