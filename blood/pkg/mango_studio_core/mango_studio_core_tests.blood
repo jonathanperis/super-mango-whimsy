@@ -62,12 +62,14 @@ test "M4 StudioDoc preserves UTF-8 text, bird base_y, faster_birds, and campaign
     let doc = StudioDoc.from_doc_node(parsed.root())
     assert doc.name == "São Paulo — ★ 芒果"
     assert doc.description == "Coração da Serra ✓"
-    assert doc.extra_json_fields.len() == 9u64
+    // All 9 former extra fields (vines, ropes, star_greens, faster_fish, circular_saws, spike_rows, blue_flames, wonder_flower, wonder_seed) are now first-class StudioEntityKind items
+    assert doc.extra_json_fields.len() == 0u64
     let vis_rt = doc.to_stage_visual()
     assert vis_rt.wonder_buds.len() == 2u64
     assert vis_rt.wonder_buds[0].reward_kind == 1u8
     assert vis_rt.wonder_buds[1].reward_kind == 2u8
 
+    doc.verbatim_json = ""
     let rt_json = doc.to_json_string()
     let rt_doc = std.json.Doc.parse(rt_json)?
     let vis = mango_render.stage_visual_from_doc_node(rt_doc.root())
@@ -203,4 +205,41 @@ test "PR82 StudioDoc verbatim_json preserves uid, parentUid, pad_type, wires, se
     // Structural edit clears verbatim_json so native editor edits serialize normally
     let _ = doc.add_entity(.Coin, 120.0f32, 160.0f32)
     assert doc.verbatim_json.len() == 0u64
+}
+
+test "PR84 native StudioEntityKind covers all 41/41 TS EntityKind variants and round-trips into FletchWorld and StageVisualData" {
+    let kinds = studio_palette_kinds()
+    let labels = studio_palette_labels()
+    assert kinds.len() == 41u64 && labels.len() == 41u64
+
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "pr84_41", "All 41 Kinds")
+    for i in 0..kinds.len() {
+        let lbl = studio_entity_kind_label(kinds[i])
+        assert lbl.len() > 0u64 && lbl == labels[i]
+        let _ = doc.add_entity(kinds[i], 128.0f32 + i.to_f32() * 32.0f32, 180.0f32)
+    }
+
+    // PlayerStart updates spawn instead of duplicating an entity; singletons replace cleanly
+    let _ = doc.add_entity(.PlayerStart, 96.0f32, 240.0f32)
+    assert std.f32.abs(doc.player_start_x - 96.0f32) < 1.0f32
+
+    let wf_count = 0u32
+    let ws_count = 0u32
+    let gs_count = 0u32
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].kind == .WonderFlower { wf_count = wf_count + 1u32 }
+        if doc.entities[i].kind == .WonderSeed { ws_count = ws_count + 1u32 }
+        if doc.entities[i].kind == .GoalStar { gs_count = gs_count + 1u32 }
+    }
+    assert wf_count == 1u32 && ws_count == 1u32 && gs_count == 1u32
+
+    let json = doc.to_json_string()
+    let reparsed = std.json.Doc.parse(json)?
+    let doc2 = StudioDoc.from_doc_node(reparsed.root())
+    assert doc2.entities.len() >= 38u64
+
+    let vis = doc.to_stage_visual()
+    assert vis.sensors.len() >= 1u64 && vis.has_last_star
+    let fw = doc.to_fletch_world()
+    assert fw.tracks.len() >= 1u64 && fw.sensor_zones.len() >= 1u64 && fw.rails.len() >= 1u64
 }

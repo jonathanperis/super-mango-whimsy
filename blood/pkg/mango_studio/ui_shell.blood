@@ -160,7 +160,7 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
         }
         if nav.confirm_place {
             let kinds = mango_studio_core.studio_palette_kinds()
-            let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
+            let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
             let _ = st.doc.add_entity(kinds[ki], st.pan_x_px + 200.0f32, 200.0f32)
             push_undo_snapshot(mut st)
             st.status_banner = "Placed ${mango_studio_core.studio_entity_kind_label(kinds[ki])}"
@@ -235,6 +235,25 @@ priv fn entity_color(k: mango_studio_core.StudioEntityKind) -> fletch_core.Rgba 
         .Checkpoint => fletch_core.Rgba.rgb(240u8, 84u8, 84u8),
         .AxeTrap => fletch_core.Rgba.rgb(176u8, 184u8, 200u8),
         .FireFlame => fletch_core.Rgba.rgb(255u8, 124u8, 32u8),
+        .PlayerStart => fletch_core.Rgba.rgb(248u8, 72u8, 92u8),
+        .WonderFlower => fletch_core.Rgba.rgb(88u8, 226u8, 255u8),
+        .WonderSeed => fletch_core.Rgba.rgb(255u8, 146u8, 240u8),
+        .PlatformPillar => fletch_core.Rgba.rgb(120u8, 88u8, 56u8),
+        .Rail => fletch_core.Rgba.rgb(198u8, 212u8, 228u8),
+        .Vine => fletch_core.Rgba.rgb(66u8, 198u8, 92u8),
+        .Rope => fletch_core.Rgba.rgb(218u8, 182u8, 118u8),
+        .FasterBird => fletch_core.Rgba.rgb(255u8, 72u8, 146u8),
+        .FasterFish => fletch_core.Rgba.rgb(42u8, 142u8, 255u8),
+        .CircularSaw => fletch_core.Rgba.rgb(210u8, 216u8, 232u8),
+        .SpikeRow => fletch_core.Rgba.rgb(156u8, 168u8, 184u8),
+        .SpikePlatform => fletch_core.Rgba.rgb(138u8, 152u8, 174u8),
+        .SpikeBlock => fletch_core.Rgba.rgb(128u8, 134u8, 158u8),
+        .BlueFlame => fletch_core.Rgba.rgb(72u8, 198u8, 255u8),
+        .StarGreen => fletch_core.Rgba.rgb(98u8, 242u8, 132u8),
+        .StarRed => fletch_core.Rgba.rgb(255u8, 88u8, 88u8),
+        .SecretStash => fletch_core.Rgba.rgb(255u8, 206u8, 96u8),
+        .TrackRail => fletch_core.Rgba.rgb(168u8, 146u8, 255u8),
+        .SensorZone => fletch_core.Rgba.rgb(56u8, 214u8, 248u8),
     }
 }
 
@@ -284,8 +303,9 @@ priv fn draw_minimap_scrubber(
         let mw = std.num.max(2, (e.tile_w.to_f32() * 32.0f32 * sx).to_i32())
         match e.kind {
             .FloorGap => fletch_2d.draw_rectangle(mx, rect.y + rect.h - 5, mw, 5, fletch_core.Rgba.rgb(34u8, 114u8, 208u8)),
-            .Platform | .Bridge | .FloatPlatform => fletch_2d.draw_rectangle(mx, rect.y + rect.h - 11, mw, 4, fletch_core.Rgba.rgb(184u8, 138u8, 86u8)),
-            .Checkpoint => fletch_2d.draw_rectangle(mx, rect.y + 4, 3, rect.h - 9, fletch_core.Rgba.rgb(92u8, 232u8, 128u8)),
+            .Platform | .PlatformPillar | .Bridge | .FloatPlatform | .Rail | .TrackRail => fletch_2d.draw_rectangle(mx, rect.y + rect.h - 11, mw, 4, fletch_core.Rgba.rgb(184u8, 138u8, 86u8)),
+            .Checkpoint | .WonderFlower | .WonderSeed => fletch_2d.draw_rectangle(mx, rect.y + 4, 3, rect.h - 9, fletch_core.Rgba.rgb(92u8, 232u8, 128u8)),
+            .SensorZone => fletch_2d.draw_rectangle(mx, rect.y + 5, 3, rect.h - 10, fletch_core.Rgba.rgb(56u8, 214u8, 248u8)),
             .GoalStar => fletch_2d.draw_rectangle(mx - 1, rect.y + 3, 4, rect.h - 8, fletch_core.Rgba.rgb(255u8, 214u8, 56u8)),
             _ => {}
         }
@@ -433,7 +453,7 @@ priv fn draw_blueprint_canvas(
                 st.status_banner = "Locked by Creator Seal - unlock via Auth"
             } else {
                 let kinds = mango_studio_core.studio_palette_kinds()
-                let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
+                let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
                 let wx_px = (mpos.x - origin_x) / z
                 let wy_px = 252.0f32 - (floor_screen_y - mpos.y) / z
                 let _ = st.doc.add_entity(kinds[ki], wx_px, wy_px)
@@ -677,12 +697,7 @@ pub fn draw_studio_frame(
         let inner = fletch_core.Rect { x: dx + 8, y: body_y + 38, w: dock_w - 16, h: std.num.max(20, body_h - 46) }
         match st.tab {
             .Palette => {
-                let pal_names: [str; 22] = [
-                    "Coin", "Wonder Coin", "Wonder Bud", "Star", "Spider", "Jump Spider",
-                    "Fish", "Bird", "Bounce S", "Bounce M", "Bounce H",
-                    "Terrace", "Float Plat", "Bridge", "Ladder", "Floor Gap",
-                    "Key", "P-Switch", "Checkpoint", "Axe Trap", "Fire Flame", "Goal Star",
-                ]
+                let pal_names = mango_studio_core.studio_palette_labels()
                 let _ = fletch_ui.ui_virtual_list(mut ui, 310u32, fletch_core.Rect { x: inner.x, y: inner.y, w: inner.w, h: std.num.max(40, inner.h - 70) }, pal_names, 24, mut st.palette_scroll_y, mut st.palette_selected_idx)
                 let _ = fletch_ui.ui_checkbox(mut ui, 311u32, fletch_core.Rect { x: inner.x, y: inner.y + inner.h - 64, w: inner.w, h: 26 }, "Click-to-Place", mut st.place_mode)
                 if fletch_ui.ui_button(mut ui, 312u32, fletch_core.Rect { x: inner.x, y: inner.y + inner.h - 32, w: inner.w, h: 28 }, "+ Add at Cursor") {
@@ -690,7 +705,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         let kinds = mango_studio_core.studio_palette_kinds()
-                        let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
+                        let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
                         let _ = st.doc.add_entity(kinds[ki], st.pan_x_px + 256.0f32, 200.0f32)
                         push_undo_snapshot(mut st)
                         res.reload_3d_stage = true
@@ -839,7 +854,7 @@ pub fn draw_studio_frame(
                 if st.layer_terrain_open {
                     for i in 0..st.doc.entities.len() {
                         let e = st.doc.entities[i]
-                        if (e.kind == .Platform || e.kind == .Bridge || e.kind == .FloatPlatform || e.kind == .FloorGap) && ly + 22 < inner.y + inner.h {
+                        if (e.kind == .Platform || e.kind == .PlatformPillar || e.kind == .Bridge || e.kind == .FloatPlatform || e.kind == .Rail || e.kind == .TrackRail || e.kind == .Vine || e.kind == .Rope || e.kind == .Ladder || e.kind == .FloorGap || e.kind == .SensorZone) && ly + 22 < inner.y + inner.h {
                             let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
                             if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                 st.doc.selected_entity_id = e.id
@@ -856,7 +871,7 @@ pub fn draw_studio_frame(
                     if st.layer_collect_open {
                         for i in 0..st.doc.entities.len() {
                             let e = st.doc.entities[i]
-                            if (e.kind == .Coin || e.kind == .WonderCoin || e.kind == .Star || e.kind == .GoalStar) && ly + 22 < inner.y + inner.h {
+                            if (e.kind == .Coin || e.kind == .WonderCoin || e.kind == .Star || e.kind == .StarGreen || e.kind == .StarRed || e.kind == .WonderFlower || e.kind == .WonderSeed || e.kind == .SecretStash || e.kind == .GoalStar) && ly + 22 < inner.y + inner.h {
                                 let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
                                 if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                     st.doc.selected_entity_id = e.id
