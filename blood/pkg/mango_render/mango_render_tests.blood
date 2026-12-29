@@ -1133,3 +1133,55 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     }
 }
 
+test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/wall floor, W6/W4 unified plat, W7 cobalt & sparkle stars" {
+    assert SMW_TURF_CLAY_WGSL.contains("lit.g * 0.155 + 0.010")
+    assert SMW_SKY_DOME_WGSL.contains("vec3f(2.35, 1.98, 1.32)")
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.sky_mid.b >= 190u8 && w3.sky_horizon.r == 222u8
+
+    let w5 = palette_for_biome(.ObsidianKeep)
+    assert w5.env_fill >= 0.66f32
+
+    let w7 = palette_for_biome(.StarlightWhimsy)
+    assert w7.strata_clay.x < 0.30f32
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let st3 = builtin_stage_1_1_visual()
+        st3.biome = .MagmaBasalt
+        let k3 = build_biome_kit_gpu(st3)
+        assert !k3.opaque_gpu.is_none() && !k3.platform_tile_gpu.is_none()
+        k3.unload()
+
+        let st4 = builtin_stage_1_1_visual()
+        st4.biome = .CloudspireSkyway
+        let k4 = build_biome_kit_gpu(st4)
+        assert !k4.opaque_gpu.is_none() && !k4.platform_tile_gpu.is_none()
+        k4.unload()
+
+        let st5 = builtin_stage_1_1_visual()
+        st5.biome = .ObsidianKeep
+        let k5 = build_biome_kit_gpu(st5)
+        assert !k5.opaque_gpu.is_none() && !k5.platform_tile_gpu.is_none()
+        k5.unload()
+
+        let st6 = builtin_stage_1_1_visual()
+        st6.biome = .FrostbiteGlacier
+        let k6 = build_biome_kit_gpu(st6)
+        assert !k6.opaque_gpu.is_none() && !k6.platform_tile_gpu.is_none()
+        k6.unload()
+
+        let st7 = builtin_stage_1_1_visual()
+        st7.biome = .StarlightWhimsy
+        let k7 = build_biome_kit_gpu(st7)
+        assert !k7.opaque_gpu.is_none() && !k7.platform_tile_gpu.is_none()
+        k7.unload()
+    }
+}
+
