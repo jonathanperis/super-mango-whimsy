@@ -605,6 +605,15 @@ function normalizeSpiderArray(raw: unknown, maxX: number): SpiderData[] {
           entry.frame_index = clampInt(fi, 0, 16, 0);
         }
       }
+      if (item.hp !== undefined && item.hp !== null) {
+        const hpNum = finiteNumber(item.hp, NaN);
+        if (Number.isFinite(hpNum) && hpNum >= 2) {
+          entry.hp = clampInt(hpNum, 2, 5, 2);
+        }
+      }
+      if (item.boss === true) {
+        entry.boss = true;
+      }
       return attachOptionalContraptionMeta(entry, item);
     },
     64,

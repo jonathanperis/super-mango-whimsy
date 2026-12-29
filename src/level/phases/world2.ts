@@ -370,7 +370,7 @@ export const WORLD2_PHASE_5: LevelData = {
   star_reds: [],
   last_star: { x: 3100, y: 126 },
   spiders: [{ x: 396, vx: 44, patrol_x0: 380, patrol_x1: 472, frame_index: 0 }],
-  jumping_spiders: [{ x: 792, vx: 50, patrol_x0: 768, patrol_x1: 876 }],
+  jumping_spiders: [{ x: 792, vx: 50, patrol_x0: 768, patrol_x1: 876, hp: 3, boss: true }],
   birds: [],
   faster_birds: [{ x: 2280, base_y: 52, vx: -68, patrol_x0: 1960, patrol_x1: 2560, frame_index: 0 }],
   fish: [],

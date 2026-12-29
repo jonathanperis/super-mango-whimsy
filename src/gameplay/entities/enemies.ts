@@ -298,8 +298,30 @@ export function spawnSpiders(ctx, spidersRaw) {
       pos3.y = hitGroundY;
       groundY = GAME_H - hitGroundY * TILE_SIZE;
     }
+    const rawHp = Number(sItem.hp ?? 1);
+    const isBoss = Boolean(sItem.boss);
+    const maxHp = Number.isFinite(rawHp) && rawHp >= 2 ? Math.min(5, Math.floor(rawHp)) : isBoss ? 3 : 1;
+    const baseScale = isBoss ? 1.6 : maxHp === 2 ? 1.18 : 1.0;
+    let crownNode: THREE.Mesh | null = null;
+    if (isBoss) {
+      const crownGeo = new THREE.OctahedronGeometry(0.14, 0);
+      const crownMat = new THREE.MeshStandardMaterial({
+        color: 0xffda48,
+        emissive: 0xd98a00,
+        emissiveIntensity: 0.7,
+        metalness: 0.85,
+        roughness: 0.22,
+      });
+      crownNode = new THREE.Mesh(crownGeo, crownMat);
+      crownNode.position.set(0, 0.72, 0);
+      crownNode.userData.excludeFromAO = true;
+      node.add(crownNode);
+      _trackDisposable(ctx, crownGeo);
+      _trackDisposable(ctx, crownMat);
+    }
     node.position.copy(pos3);
     node.rotation.y = initYaw;
+    node.scale.setScalar(baseScale);
     ctx.group.add(node);
 
     const shadow = _makeSpiderShadow(ctx);
@@ -323,6 +345,12 @@ export function spawnSpiders(ctx, spidersRaw) {
       patrolX1: p1,
       phase: Number(sItem.frame_index ?? 0) * 2.0,
       yaw: initYaw,
+      hp: maxHp,
+      maxHp,
+      boss: isBoss,
+      baseScale,
+      invulnTimer: 0,
+      crownNode,
       alive: true,
       defeatTimer: 0,
       prevPos3: pos3.clone(),
@@ -364,10 +392,16 @@ export function updateSpiders(ctx, dt) {
     let svx = s.vx;
     let turned = false;
 
+    if ((s.invulnTimer ?? 0) > 0) {
+      s.invulnTimer = Math.max(0, s.invulnTimer - dt);
+    }
+    const baseScale = s.baseScale ?? 1.0;
+    const enrageMul = (s.maxHp ?? 1) >= 3 && (s.hp ?? 1) === 1 ? 1.5 : (s.maxHp ?? 1) >= 3 && (s.hp ?? 1) === 2 ? 1.25 : 1.0;
+    const biomeMul = ctx._biomeTheme?.id === 'frostbite_glacier' ? 1.2 : 1.0;
     if ((s.turnTimer ?? 0) > 0) {
       s.turnTimer = Math.max(0, s.turnTimer - dt);
     } else {
-      sx = s.x + s.vx * dt;
+      sx = s.x + s.vx * enrageMul * biomeMul * dt;
       if (svx > 0 && sx + SPIDER_FRAME_W >= s.patrolX1) {
         sx = s.patrolX1 - SPIDER_FRAME_W;
         svx = -svx;
@@ -478,12 +512,22 @@ export function updateSpiders(ctx, dt) {
       const tp = Math.sin((s.turnTimer / SPIDER_TURN_ANTICIPATION) * Math.PI);
       const sy = 1 - 0.14 * tp;
       const sxz = 1 + 0.10 * tp;
-      s.node.scale.set(sxz, sy, sxz);
+      s.node.scale.set(sxz * baseScale, sy * baseScale, sxz * baseScale);
     } else {
       const stepBob = Math.sin(s.phase * 1.1) * 0.045;
       const sy = 1 + stepBob;
       const sxz = 1 - stepBob * 0.5;
-      s.node.scale.set(sxz, sy, sxz);
+      s.node.scale.set(sxz * baseScale, sy * baseScale, sxz * baseScale);
+    }
+    if (s.crownNode) {
+      s.crownNode.visible = s.alive;
+      s.crownNode.rotation.y = (ctx._time || 0) * 2.4;
+      s.crownNode.position.y = 0.72 + Math.sin((ctx._time || 0) * 4.0) * 0.04;
+    }
+    if ((s.invulnTimer ?? 0) > 0) {
+      s.node.visible = Math.sin((ctx._time || 0) * 40) > -0.25;
+    } else {
+      s.node.visible = true;
     }
     placeShadow(s.shadow, s.currPos3.x, s.currPos3.y, s.currPos3.z);
   }
@@ -576,8 +620,30 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
       pos3.y = hitGroundY;
       groundY = GAME_H - hitGroundY * TILE_SIZE;
     }
+    const rawHp = Number(sItem.hp ?? 1);
+    const isBoss = Boolean(sItem.boss);
+    const maxHp = Number.isFinite(rawHp) && rawHp >= 2 ? Math.min(5, Math.floor(rawHp)) : isBoss ? 3 : 1;
+    const baseScale = isBoss ? 1.6 : maxHp === 2 ? 1.18 : 1.0;
+    let crownNode: THREE.Mesh | null = null;
+    if (isBoss) {
+      const crownGeo = new THREE.OctahedronGeometry(0.14, 0);
+      const crownMat = new THREE.MeshStandardMaterial({
+        color: 0xffda48,
+        emissive: 0xd98a00,
+        emissiveIntensity: 0.7,
+        metalness: 0.85,
+        roughness: 0.22,
+      });
+      crownNode = new THREE.Mesh(crownGeo, crownMat);
+      crownNode.position.set(0, 0.72, 0);
+      crownNode.userData.excludeFromAO = true;
+      node.add(crownNode);
+      _trackDisposable(ctx, crownGeo);
+      _trackDisposable(ctx, crownMat);
+    }
     node.position.copy(pos3);
     node.rotation.y = initYaw;
+    node.scale.setScalar(baseScale);
     ctx.group.add(node);
 
     const shadow = _makeSpiderShadow(ctx);
@@ -608,6 +674,12 @@ export function spawnJumpingSpiders(ctx, spidersRaw) {
       patrolX1: jp1,
       phase: 0,
       yaw: initYaw,
+      hp: maxHp,
+      maxHp,
+      boss: isBoss,
+      baseScale,
+      invulnTimer: 0,
+      crownNode,
       currentClip: 'walk',
       alive: true,
       defeatTimer: 0,
@@ -657,6 +729,11 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
     // 0.18s anticipation crouch telegraph right before leaping over gaps, bouncepads, or lively patrol hops!
     const centerOff = SPIDER_ART_X + SPIDER_ART_W * 0.5;
     const jsGroundY = s.groundY ?? FLOOR_Y;
+    if ((s.invulnTimer ?? 0) > 0) {
+      s.invulnTimer = Math.max(0, s.invulnTimer - dt);
+    }
+    const baseScale = s.baseScale ?? 1.0;
+    const enrageMul = (s.maxHp ?? 1) >= 3 && (s.hp ?? 1) === 1 ? 1.5 : (s.maxHp ?? 1) >= 3 && (s.hp ?? 1) === 2 ? 1.25 : 1.0;
     if (s.leapCooldown > 0) s.leapCooldown = Math.max(0, s.leapCooldown - dt);
     if ((s.landSquashTimer ?? 0) > 0) s.landSquashTimer = Math.max(0, s.landSquashTimer - dt);
     if ((s.turnTimer ?? 0) > 0) {
@@ -665,7 +742,9 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
       s.telegraphTimer -= dt;
       if (s.telegraphTimer <= 0) {
         s.telegraphTimer = 0;
-        s.vy = s.isGapLeap ? -245 : -215;
+        const bId = ctx._biomeTheme?.id;
+        const leapBoost = s.boss && (s.hp ?? 1) === 1 ? 1.25 : bId === 'magma_basalt' ? 1.15 : 1.0;
+        s.vy = (s.isGapLeap ? -245 : -215) * leapBoost;
         onG = false;
         const jx3 = (sx + centerOff) / TILE_SIZE;
         ctx.particles?.emitDust(jx3, (GAME_H - jsGroundY) / TILE_SIZE, ACTOR_Z, 3, 0.58);
@@ -675,7 +754,7 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
       }
     } else {
       // Strong horizontal leap velocity (108 px/s -> ~88px arc) clears 32px gaps; regular hops glide naturally at patrol vx!
-      const stepVx = !onG && s.isGapLeap ? Math.sign(svx || 1) * Math.max(Math.abs(svx), 108) : svx;
+      const stepVx = (!onG && s.isGapLeap ? Math.sign(svx || 1) * Math.max(Math.abs(svx), 108) : svx) * enrageMul;
       sx = s.x + stepVx * dt;
       let turned = false;
       if (svx > 0 && sx + SPIDER_FRAME_W >= s.patrolX1) {
@@ -765,7 +844,8 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
             player !== null &&
             Math.abs(artCenter - playerCx) < 120 &&
             Math.abs(jsGroundY - playerFeetY) < 96;
-          s.hopTimer -= dt * (nearPlayer ? 2.2 : 1.0);
+          const canopyMul = ctx._biomeTheme?.id === 'canopy_glade' ? 1.25 : s.boss && (s.hp ?? 1) === 1 ? 1.35 : 1.0;
+          s.hopTimer -= dt * (nearPlayer ? 2.2 : 1.0) * canopyMul;
           if (s.hopTimer <= 0) {
             s.isGapLeap = false;
             s.telegraphTimer = 0.18;
@@ -846,28 +926,38 @@ export function updateJumpingSpiders(ctx, dt, player = null) {
       const p = 1 - s.telegraphTimer / 0.18;
       const tc = Math.sin(p * Math.PI * 0.5);
       const coilJitter = Math.sin((ctx._time || 0) * 58) * 0.025 * p;
-      s.node.scale.set(1 + 0.24 * tc + coilJitter, 1 - 0.30 * tc, 1 + 0.24 * tc - coilJitter);
+      s.node.scale.set((1 + 0.24 * tc + coilJitter) * baseScale, (1 - 0.30 * tc) * baseScale, (1 + 0.24 * tc - coilJitter) * baseScale);
       s.node.rotation.x = 0.20 * tc;
     } else if (!onG) {
       const airStretch = Math.min(0.20, Math.abs(s.vy) / 1300);
       const sy = 1 + airStretch;
       const sxz = 1 / Math.sqrt(sy);
-      s.node.scale.set(sxz, sy, sxz);
+      s.node.scale.set(sxz * baseScale, sy * baseScale, sxz * baseScale);
       s.node.rotation.x = Math.max(-0.24, Math.min(0.24, s.vy * 0.00085));
     } else if ((s.landSquashTimer ?? 0) > 0) {
       const lp = s.landSquashTimer / 0.18;
       const sy = 1 - 0.22 * Math.sin(lp * Math.PI);
       const sxz = 1 / Math.sqrt(sy);
-      s.node.scale.set(sxz, sy, sxz);
+      s.node.scale.set(sxz * baseScale, sy * baseScale, sxz * baseScale);
       s.node.rotation.x *= 0.72;
     } else if ((s.turnTimer ?? 0) > 0) {
       const tp = Math.sin((s.turnTimer / SPIDER_TURN_ANTICIPATION) * Math.PI);
-      s.node.scale.set(1 + 0.10 * tp, 1 - 0.14 * tp, 1 + 0.10 * tp);
+      s.node.scale.set((1 + 0.10 * tp) * baseScale, (1 - 0.14 * tp) * baseScale, (1 + 0.10 * tp) * baseScale);
       s.node.rotation.x = 0;
     } else {
       const stepBob = Math.sin(s.phase * 1.15) * 0.048;
-      s.node.scale.set(1 - stepBob * 0.5, 1 + stepBob, 1 - stepBob * 0.5);
+      s.node.scale.set((1 - stepBob * 0.5) * baseScale, (1 + stepBob) * baseScale, (1 - stepBob * 0.5) * baseScale);
       s.node.rotation.x = 0;
+    }
+    if (s.crownNode) {
+      s.crownNode.visible = s.alive;
+      s.crownNode.rotation.y = (ctx._time || 0) * 2.4;
+      s.crownNode.position.y = 0.72 + Math.sin((ctx._time || 0) * 4.0) * 0.04;
+    }
+    if ((s.invulnTimer ?? 0) > 0) {
+      s.node.visible = Math.sin((ctx._time || 0) * 40) > -0.25;
+    } else {
+      s.node.visible = true;
     }
   }
 }
@@ -1005,12 +1095,17 @@ export function updateBirds(ctx, arr, isFaster, dt) {
     b.x = bx;
     b.vx = bvx;
 
-    const by = b.baseY + Math.sin(bx * waveFreq) * waveAmp;
+    const bId = ctx._biomeTheme?.id;
+    const effWaveAmp = bId === 'cloudspire_skyway' ? waveAmp * 1.38 : waveAmp;
+    const by =
+      bId === 'starlight_whimsy'
+        ? b.baseY + Math.sin(bx * waveFreq) * waveAmp * 1.1 + Math.sin(bx * waveFreq * 2.125) * waveAmp * 0.42
+        : b.baseY + Math.sin(bx * waveFreq) * effWaveAmp;
     const targetYaw = bvx > 0 ? Math.PI - 0.34 : 0.34;
     const yawDiff = targetYaw - b.yaw;
     b.yaw += yawDiff * Math.min(1, dt * 12);
 
-    const dyDx = Math.cos(bx * waveFreq) * waveAmp * waveFreq;
+    const dyDx = Math.cos(bx * waveFreq) * effWaveAmp * waveFreq;
     const pitch = Math.max(-0.34, Math.min(0.34, -dyDx * Math.sign(bvx) * 0.64));
     // Aerodynamic banking roll into wave turns & direction pivots + buoyant wingbeat breath
     const flapFreq = isFaster ? 13.5 : 10.2;
@@ -1486,9 +1581,12 @@ export function resetEnemiesInPlace(ctx) {
     s.vx = s.initVx;
     s.turnTimer = 0;
     s.alive = true;
+    s.hp = s.maxHp ?? 1;
+    s.invulnTimer = 0;
     s.defeatTimer = 0;
     s.node.visible = true;
-    s.node.scale.set(1, 1, 1);
+    s.node.scale.setScalar(s.baseScale ?? 1);
+    if (s.crownNode) s.crownNode.visible = true;
     if (s.initPos3) {
       s.prevPos3?.copy(s.initPos3);
       s.currPos3?.copy(s.initPos3);
@@ -1517,10 +1615,13 @@ export function resetEnemiesInPlace(ctx) {
     s.turnTimer = 0;
     s.landSquashTimer = 0;
     s.alive = true;
+    s.hp = s.maxHp ?? 1;
+    s.invulnTimer = 0;
     s.defeatTimer = 0;
     s.currentClip = 'walk';
     s.node.visible = true;
-    s.node.scale.set(1, 1, 1);
+    s.node.scale.setScalar(s.baseScale ?? 1);
+    if (s.crownNode) s.crownNode.visible = true;
     if (s.initPos3) {
       s.prevPos3?.copy(s.initPos3);
       s.currPos3?.copy(s.initPos3);
@@ -1572,11 +1673,13 @@ export function resetEnemiesInPlace(ctx) {
 }
 
 function _defeatEnemy(ctx, enemy, player, kind, box) {
+  if (enemy.boss && enemy.crownNode) enemy.crownNode.visible = false;
   enemy.alive = false;
   enemy.defeatTimer = DEFEAT_DURATION;
   enemy.stompFlashTimer = 0.055;
   if (enemy.node?.scale) {
-    enemy.node.scale.set(1.36, 0.42, 1.36);
+    const bs = enemy.baseScale ?? 1.0;
+    enemy.node.scale.set(1.36 * bs, 0.42 * bs, 1.36 * bs);
   }
   if (enemy.shadow) enemy.shadow.visible = false;
   if (enemy.eyeGlint) enemy.eyeGlint.visible = false;
@@ -1590,16 +1693,49 @@ function _defeatEnemy(ctx, enemy, player, kind, box) {
 
   ctx._stompCombo = Math.min(8, (ctx._stompCombo || 0) + 1);
   const combo = ctx._stompCombo;
-  const points = combo >= 4 ? 800 : combo === 3 ? 400 : combo === 2 ? 200 : 100;
+  const basePoints = combo >= 4 ? 800 : combo === 3 ? 400 : combo === 2 ? 200 : 100;
+  const points = enemy.boss ? basePoints + 1000 : basePoints;
   const pos3 = enemy.currPos3 || to3D(box.x + box.w * 0.5, box.y + box.h * 0.5, ACTOR_Z);
 
-  ctx.particles?.emitStompPop(pos3.x, pos3.y, ACTOR_Z, combo);
-  const label = combo >= 4 ? '×4 SUPER!' : combo > 1 ? `×${combo} +${points}` : `+${points}`;
-  const col = combo >= 3 ? '#ff85ea' : combo === 2 ? '#68f0ff' : '#ffe85c';
-  ctx.particles?.emitPopup(pos3.x, pos3.y + 0.22, ACTOR_Z, label, col, combo > 1 ? 1.15 : 1.0);
-  ctx.audio?.playStomp?.(combo, ctx._audioPan(pos3.x));
+  ctx.particles?.emitStompPop(pos3.x, pos3.y, ACTOR_Z, enemy.boss ? Math.max(4, combo) : combo);
+  const label = enemy.boss
+    ? '+1000 GUARDIAN DEFEATED!'
+    : combo >= 4
+      ? '×4 SUPER!'
+      : combo > 1
+        ? `×${combo} +${points}`
+        : `+${points}`;
+  const col = enemy.boss ? '#ffd94a' : combo >= 3 ? '#ff85ea' : combo === 2 ? '#68f0ff' : '#ffe85c';
+  ctx.particles?.emitPopup(pos3.x, pos3.y + 0.22, ACTOR_Z, label, col, enemy.boss ? 1.25 : combo > 1 ? 1.15 : 1.0);
+  ctx.audio?.playStomp?.(enemy.boss ? Math.max(4, combo) : combo, ctx._audioPan(pos3.x));
   player.applyStompBounce?.();
   ctx.callbacks.onEnemyStomped?.(combo, points, pos3);
+}
+
+function _damageOrDefeatEnemy(ctx, enemy, player, kind, box) {
+  const dmg = player.isGroundPounding ? 2 : 1;
+  const curHp = enemy.hp ?? 1;
+  if (curHp > dmg) {
+    enemy.hp = curHp - dmg;
+    enemy.invulnTimer = 0.55;
+    enemy.vx = -enemy.vx;
+    const pos3 = enemy.currPos3 || to3D(box.x + box.w * 0.5, box.y + box.h * 0.5, ACTOR_Z);
+    ctx.particles?.emitStompPop(pos3.x, pos3.y, ACTOR_Z, 2);
+    ctx.particles?.emitPopup(
+      pos3.x,
+      pos3.y + 0.36,
+      ACTOR_Z,
+      enemy.boss ? `GUARDIAN HIT! (${enemy.hp} HP)` : `ARMOR CRACK! (${enemy.hp} HP)`,
+      '#ffda55',
+      1.12,
+    );
+    ctx.audio?.playStomp?.(2, ctx._audioPan(pos3.x));
+    player.applyStompBounce?.();
+    ctx.callbacks.onEnemyStomped?.(1, 250, pos3);
+    return;
+  }
+  enemy.hp = 0;
+  _defeatEnemy(ctx, enemy, player, kind, box);
 }
 
 /**
@@ -1617,17 +1753,18 @@ export function testEnemyCollisions(ctx, player, phit) {
   if (inActorLane) {
     for (let i = 0; i < ctx._spiders.length; i++) {
       const s = ctx._spiders[i];
-      if (!s.alive) continue;
-      _tmpEnemyBox.x = s.x + SPIDER_ART_X;
-      _tmpEnemyBox.y = (s.groundY ?? FLOOR_Y) - SPIDER_ART_H;
-      _tmpEnemyBox.w = SPIDER_ART_W;
-      _tmpEnemyBox.h = SPIDER_ART_H;
+      if (!s.alive || (s.invulnTimer ?? 0) > 0) continue;
+      const boxMul = s.boss ? 1.5 : 1.0;
+      _tmpEnemyBox.w = SPIDER_ART_W * boxMul;
+      _tmpEnemyBox.h = SPIDER_ART_H * boxMul;
+      _tmpEnemyBox.x = s.x + SPIDER_ART_X - (_tmpEnemyBox.w - SPIDER_ART_W) * 0.5;
+      _tmpEnemyBox.y = (s.groundY ?? FLOOR_Y) - _tmpEnemyBox.h;
       _tmpStompBox.x = _tmpEnemyBox.x - 5;
       _tmpStompBox.y = _tmpEnemyBox.y - 10;
       _tmpStompBox.w = _tmpEnemyBox.w + 10;
       _tmpStompBox.h = _tmpEnemyBox.h + 10;
       if (isStomping && rectsIntersect(phit, _tmpStompBox) && (feetY <= _tmpEnemyBox.y + _tmpEnemyBox.h * 0.92 || player.isGroundPounding)) {
-        _defeatEnemy(ctx, s, player, 'spider', _tmpEnemyBox);
+        _damageOrDefeatEnemy(ctx, s, player, 'spider', _tmpEnemyBox);
         return true;
       }
       _tmpHurtBox.x = _tmpEnemyBox.x + 3;
@@ -1643,17 +1780,18 @@ export function testEnemyCollisions(ctx, player, phit) {
     // 2. Jumping Spiders (stompable! 3D-matched bounds + Z-lane gated!)
     for (let i = 0; i < ctx._jumpingSpiders.length; i++) {
       const js = ctx._jumpingSpiders[i];
-      if (!js.alive) continue;
-      _tmpEnemyBox.x = js.x + SPIDER_ART_X;
-      _tmpEnemyBox.y = (js.groundY ?? FLOOR_Y) - SPIDER_ART_H + js.y;
-      _tmpEnemyBox.w = SPIDER_ART_W;
-      _tmpEnemyBox.h = SPIDER_ART_H;
+      if (!js.alive || (js.invulnTimer ?? 0) > 0) continue;
+      const boxMul = js.boss ? 1.5 : 1.0;
+      _tmpEnemyBox.w = SPIDER_ART_W * boxMul;
+      _tmpEnemyBox.h = SPIDER_ART_H * boxMul;
+      _tmpEnemyBox.x = js.x + SPIDER_ART_X - (_tmpEnemyBox.w - SPIDER_ART_W) * 0.5;
+      _tmpEnemyBox.y = (js.groundY ?? FLOOR_Y) - _tmpEnemyBox.h + js.y;
       _tmpStompBox.x = _tmpEnemyBox.x - 5;
       _tmpStompBox.y = _tmpEnemyBox.y - 10;
       _tmpStompBox.w = _tmpEnemyBox.w + 10;
       _tmpStompBox.h = _tmpEnemyBox.h + 10;
       if (isStomping && rectsIntersect(phit, _tmpStompBox) && (feetY <= _tmpEnemyBox.y + _tmpEnemyBox.h * 0.92 || player.isGroundPounding)) {
-        _defeatEnemy(ctx, js, player, 'spider', _tmpEnemyBox);
+        _damageOrDefeatEnemy(ctx, js, player, 'spider', _tmpEnemyBox);
         return true;
       }
       _tmpHurtBox.x = _tmpEnemyBox.x + 3;

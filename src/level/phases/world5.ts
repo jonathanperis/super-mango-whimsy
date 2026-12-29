@@ -296,7 +296,7 @@ export const WORLD5_PHASE_4: LevelData = {
   last_star: { x: 3100, y: 126 },
   spiders: [
     { x: 2512, vx: 42, patrol_x0: 2496, patrol_x1: 2544, frame_index: 0 },
-    { x: 2048, vx: -44, patrol_x0: 1984, patrol_x1: 2064, frame_index: 0 },
+    { x: 2048, vx: -44, patrol_x0: 1984, patrol_x1: 2064, frame_index: 0, hp: 2 },
   ],
   jumping_spiders: [
     { x: 1316, vx: 40, patrol_x0: 1304, patrol_x1: 1332 },
@@ -425,7 +425,7 @@ export const WORLD5_PHASE_5: LevelData = {
   spiders: [{ x: 1980, vx: 40, patrol_x0: 1964, patrol_x1: 2000, frame_index: 0 }],
   jumping_spiders: [
     { x: 1352, vx: 40, patrol_x0: 1336, patrol_x1: 1368 },
-    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016 },
+    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016, hp: 3, boss: true },
   ],
   birds: [],
   faster_birds: [],

@@ -2228,6 +2228,17 @@ export class MangoPlayer {
         this._apexFlutterTime = 0;
       }
       this.vy = Math.min(maxFall, this.vy + effGravity * dt);
+      if (
+        !this.wasOnGround &&
+        this.physicsWorld?.isInZoneKind?.(
+          this.wx + PLAYER_FRAME_W * 0.5,
+          this.wy + PLAYER_FRAME_H * 0.5,
+          'starlight_nebula',
+        )
+      ) {
+        // Undo 45% of applied gravity in low-grav starlight_nebula zones (matches fletch_world.blood 0.55x)
+        this.vy = Math.max(-MAX_FALL_SPEED, this.vy - effGravity * 0.45 * dt);
+      }
       this._applyHorizontalMotion(dt, this.wasOnGround);
     }
 
@@ -4142,7 +4153,16 @@ export class MangoPlayer {
 
     const running = prevGround ? this.isRunning : this.airIsRunning;
     const p = this.physics;
-    const surfPhys = prevGround ? getSurfacePhysics(this._currentSurface()) : null;
+    const inIceZone =
+      prevGround &&
+      Boolean(
+        this.physicsWorld?.isInZoneKind?.(
+          this.wx + PLAYER_FRAME_W * 0.5,
+          this.wy + PLAYER_FRAME_H * 0.5,
+          'ice_chasm',
+        ),
+      );
+    const surfPhys = prevGround ? getSurfacePhysics(inIceZone ? 'ice' : this._currentSurface()) : null;
     const maxSpd = running ? p.run_max_speed : p.walk_max_speed;
     let accel = prevGround
       ? (running ? p.run_ground_accel : p.walk_ground_accel) * (surfPhys?.accelMul ?? 1.0)

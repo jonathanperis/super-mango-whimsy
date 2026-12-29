@@ -1320,6 +1320,10 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
     let sum_saws: u64 = 0u64
     let sum_spike_blocks: u64 = 0u64
     let sum_sensors: u64 = 0u64
+    let w6_ice_surfs: u64 = 0u64
+    let w6_ice_zones: u64 = 0u64
+    let w7_low_grav_zones: u64 = 0u64
+    let finale_boss_count: u64 = 0u64
     while true {
         match it.next(stages_node) {
             .Some(st) => {
@@ -1332,19 +1336,49 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
                     sum_saws = sum_saws + fw.saws.len()
                     sum_spike_blocks = sum_spike_blocks + fw.spike_blocks.len()
                     sum_sensors = sum_sensors + fw.sensors.len()
-                    for tick in 0..60u32 {
+                    if fw.biome == .FrostbiteGlacier {
+                        for si in 0..fw.surface_boxes.len() {
+                            if fw.surface_boxes[si].surface == .Ice { w6_ice_surfs = w6_ice_surfs + 1u64 }
+                        }
+                        for zi in 0..fw.zones.len() {
+                            if fw.zones[zi].kind == mango_core.FW_ZONE_ICE { w6_ice_zones = w6_ice_zones + 1u64 }
+                        }
+                    }
+                    if fw.biome == .StarlightWhimsy {
+                        for zi in 0..fw.zones.len() {
+                            if fw.zones[zi].kind == mango_core.FW_ZONE_LOW_GRAV { w7_low_grav_zones = w7_low_grav_zones + 1u64 }
+                        }
+                    }
+                    if sid == "w2_p5" || sid == "w3_p5" || sid == "w4_p5" || sid == "w5_p5" || sid == "w6_p5" || sid == "w7_p5" {
+                        let has_boss = false
+                        for ei in 0..fw.enemies.len() {
+                            if fw.enemies[ei].boss && fw.enemies[ei].hp == 3u8 { has_boss = true }
+                        }
+                        if has_boss { finale_boss_count = finale_boss_count + 1u64 }
+                        else { fails.push("fletch_world.${sid}: missing hp=3 Crown Guardian boss") }
+                    }
+                    let spawn_grounded = false
+                    let init_hearts = fw.hearts
+                    for tick in 0..120u32 {
                         let inp = mango_core.MangoFletchInput {
-                            wish_x: if tick < 40u32 { 1.0f32 } else { -0.5f32 },
-                            jump_pressed: tick == 10u32 || tick == 35u32,
-                            jump_held: (tick >= 10u32 && tick <= 18u32) || (tick >= 35u32 && tick <= 42u32),
+                            wish_x: if tick < 30u32 { 0.0f32 } else if tick < 85u32 { 1.0f32 } else { -0.5f32 },
+                            sprint: tick >= 50u32 && tick < 85u32,
+                            jump_pressed: tick == 40u32 || tick == 75u32,
+                            jump_held: (tick >= 40u32 && tick <= 50u32) || (tick >= 75u32 && tick <= 84u32),
                             climb_y: 0.0f32,
                         }
                         let rep = fw.step(inp, 1.0f32 / 60.0f32)
+                        if tick < 30u32 && rep.grounded && rep.hearts == init_hearts && rep.player_pos.y > -0.5f32 {
+                            spawn_grounded = true
+                        }
                         if !std.f32.is_finite(rep.player_pos.x) || !std.f32.is_finite(rep.player_pos.y) ||
                            !std.f32.is_finite(rep.player_vel.x) || !std.f32.is_finite(rep.player_vel.y) {
                             fails.push("fletch_world.${sid}.t${tick}: non-finite state")
                             break
                         }
+                    }
+                    if !spawn_grounded {
+                        fails.push("fletch_world.${sid}: spawn did not settle safely grounded within 30 ticks")
                     }
                 } else {
                     fails.push("fletch_world.${sid}: missing level")
@@ -1360,6 +1394,10 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
     if sum_saws == 0u64 { fails.push("fletch_world: expected non-zero saws across 36 stages") }
     if sum_spike_blocks == 0u64 { fails.push("fletch_world: expected non-zero spike_blocks across 36 stages") }
     if sum_sensors == 0u64 { fails.push("fletch_world: expected non-zero sensors across 36 stages") }
+    if w6_ice_surfs == 0u64 { fails.push("fletch_world: expected W6 .Ice surface boxes") }
+    if w6_ice_zones == 0u64 { fails.push("fletch_world: expected W6 FW_ZONE_ICE zones") }
+    if w7_low_grav_zones == 0u64 { fails.push("fletch_world: expected W7 FW_ZONE_LOW_GRAV zones") }
+    if finale_boss_count != 6u64 { fails.push("fletch_world: expected 6 W2-W7 finale bosses, got ${finale_boss_count}") }
         }
         .None => { fails.push("fletch_world: missing stages") }
     }
