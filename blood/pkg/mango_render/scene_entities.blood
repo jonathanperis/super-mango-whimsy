@@ -119,10 +119,33 @@ priv fn fw_sensor_visible(fw: view mango_core.MangoFletchWorld, kind: u8, wx_p: 
     for i in 0..fw.sensors.len() {
         let s = fw.sensors[i]
         if s.kind == kind && std.f32.abs(s.pos.x - wx_p) < 0.25f32 && std.f32.abs(s.pos.y - wy_p) < 0.25f32 {
-            return s.active && (kind == mango_core.FW_SENSOR_P_SWITCH || mango_core.fw_channel_visible(fw, s.channel))
+            return s.active && (kind == mango_core.FW_SENSOR_P_SWITCH || mango_core.fw_entity_signal_visible(fw, s.uid_hash, s.channel))
         }
     }
     true
+}
+
+priv fn fw_nth_sensor_of_kind(fw: view mango_core.MangoFletchWorld, kind: u8, ordinal: u64) -> Option<u64> {
+    let seen: u64 = 0u64
+    for i in 0..fw.sensors.len() {
+        if fw.sensors[i].kind == kind {
+            if seen == ordinal { return .Some(i) }
+            seen = seen + 1u64
+        }
+    }
+    .None
+}
+
+priv fn fw_nth_bounce_sensor(fw: view mango_core.MangoFletchWorld, ordinal: u64) -> Option<u64> {
+    let seen: u64 = 0u64
+    for i in 0..fw.sensors.len() {
+        let k = fw.sensors[i].kind
+        if k == mango_core.FW_SENSOR_BOUNCE_SMALL || k == mango_core.FW_SENSOR_BOUNCE_MEDIUM || k == mango_core.FW_SENSOR_BOUNCE_HIGH {
+            if seen == ordinal { return .Some(i) }
+            seen = seen + 1u64
+        }
+    }
+    .None
 }
 
 priv fn draw_stage_entities(
@@ -139,15 +162,24 @@ priv fn draw_stage_entities(
     let hi = cam_x + 15.0f32
     let bob = std.f32.sin(time_sec * 3.2f32) * 0.08f32
 
-    // Coins (gentle camera-facing glint sway so emblems stay readable)
+    // Coins (gentle camera-facing glint sway so emblems stay readable; live parentUid + signal visibility!)
     if bank.find_model_idx("coin") is .Some(cid) {
         let insts: Vec<fletch_3d.Instance3D> = []
         for i in 0..r.stage.coins.len() {
             let c = r.stage.coins[i]
             let x = mango_core.wx(c.x_px.to_f64()).to_f32()
+            let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
+            if use_live && (c.parent_uid_hash != 0u64 || c.uid_hash != 0u64) {
+                if fw_nth_sensor_of_kind(fw, mango_core.FW_SENSOR_COIN, i) is .Some(si) {
+                    let s = fw.sensors[si]
+                    if !s.active || !mango_core.fw_entity_signal_visible(fw, s.uid_hash, s.channel) { continue }
+                    x = s.pos.x
+                    raw_y = s.pos.y
+                }
+            } else if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) {
+                continue
+            }
             if x >= lo && x <= hi {
-                let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
-                if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) { continue }
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
                 let q = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32 + i.to_f32() * 0.85f32)
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.18f32))
@@ -535,7 +567,7 @@ priv fn draw_stage_entities(
         if use_live {
             for mi in 0..fw.moving_plats.len() {
                 let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                if !mp.active || mp.is_bridge || !mango_core.fw_channel_visible(fw, mp.channel) { continue }
+                if !mp.active || mp.is_bridge || !mango_core.fw_entity_signal_visible(fw, mp.uid_hash, mp.channel) { continue }
                 let x_l = mp.cur_pos.x - mp.half_ext.x
                 let x_r = mp.cur_pos.x + mp.half_ext.x
                 if x_r >= lo && x_l <= hi {
@@ -662,6 +694,15 @@ priv fn draw_stage_entities(
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
             let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
+            let by_base = floor_top_y + 0.04f32
+            if use_live && bp.parent_uid_hash != 0u64 {
+                if fw_nth_bounce_sensor(fw, i) is .Some(bsi) {
+                    let bs = fw.sensors[bsi]
+                    let y_off: f32 = if bp.is_high { 0.22f32 } else if bp.is_medium { 0.20f32 } else { 0.18f32 }
+                    bx = bs.pos.x
+                    by_base = bs.pos.y - y_off + 0.04f32
+                }
+            }
             if bx >= lo && bx <= hi {
                 let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                 let bt = if i < r.bounce_timers.len() { r.bounce_timers[i] } else { 0.0f32 }
@@ -679,7 +720,13 @@ priv fn draw_stage_entities(
                     1.0f32 + std.f32.sin(time_sec * 5.2f32 + i.to_f32()) * 0.08f32 * prox
                 }
                 let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
-                let cap_c = if bp.is_high {
+                let cap_c = if bp.pad_type == 1u8 {
+                    fletch_core.Rgba.rgb(54u8, 204u8, 68u8)
+                } else if bp.pad_type == 2u8 {
+                    fletch_core.Rgba.rgb(186u8, 136u8, 78u8)
+                } else if bp.pad_type == 3u8 {
+                    fletch_core.Rgba.rgb(248u8, 72u8, 82u8)
+                } else if bp.is_high {
                     fletch_core.Rgba.rgb(248u8, 72u8, 82u8)
                 } else if bp.is_medium {
                     fletch_core.Rgba.rgb(246u8, 178u8, 38u8)
@@ -690,7 +737,7 @@ priv fn draw_stage_entities(
                         _ => fletch_core.Rgba.rgb(54u8, 204u8, 68u8),
                     }
                 }
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))
                 let coil_c = match r.stage.biome {
                     .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
                     .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(248u8, 224u8, 142u8),
@@ -974,10 +1021,21 @@ priv fn draw_stage_entities(
             let insts: Vec<fletch_3d.Instance3D> = []
             for i in 0..r.stage.spike_rows.len() {
                 let sr = r.stage.spike_rows[i]
+                let row_dx = 0.0f32
+                let row_dy = 0.0f32
+                if use_live && sr.parent_uid_hash != 0u64 {
+                    if fw_nth_sensor_of_kind(fw, mango_core.FW_SENSOR_HAZARD, i) is .Some(hsi) {
+                        let hs = fw.sensors[hsi]
+                        let base_cx = mango_core.wx(sr.x_px.to_f64()).to_f32() + std.f32.max(0.25f32, sr.tile_count.to_f32() * 0.25f32)
+                        let base_cy = mango_core.wy(sr.y_px.to_f64()).to_f32() + 0.16f32
+                        row_dx = hs.pos.x - base_cx
+                        row_dy = hs.pos.y - base_cy
+                    }
+                }
                 for k in 0..sr.tile_count {
-                    let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
+                    let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32() + row_dx
                     if x >= lo && x <= hi {
-                        let y = mango_core.wy(sr.y_px.to_f64()).to_f32()
+                        let y = mango_core.wy(sr.y_px.to_f64()).to_f32() + row_dy
                         insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                     }
                 }
@@ -1211,7 +1269,9 @@ priv fn draw_stage_entities(
                     } else {
                         fletch_core.WHITE
                     }
-                    let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32))
+                    let tele_sx: f32 = if en.telegraph_timer > 0.0f32 { sc * 1.16f32 } else { sc }
+                    let tele_sy: f32 = if en.telegraph_timer > 0.0f32 { sc * 0.78f32 } else { sc }
+                    let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(tele_sx, tele_sy, tele_sx), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32))
                     draw_skinned_asset_at_phase(mut bank.skinned[js_s_idx], jm, tint, spider_velvet_ext(), (fw.time_sec + en.phase) * 1.25f32)
                     if en.boss {
                         if bank.find_model_idx("star") is .Some(cs_idx) {
@@ -1439,6 +1499,45 @@ priv fn draw_stage_entities(
         sheen_color: fletch_core.Rgba.rgb(255u8, 224u8, 200u8),
         sheen_strength: 0.30f32,
         sheen_roughness: 0.64f32,
+    }
+    // Authored decorative props[] (reusing loaded AssetBank models; zero extra GPU programs)
+    for pi in 0..r.stage.props.len() {
+        let pp: view StagePropDesc = r.stage.props[pi]
+        let px = mango_core.wx(pp.x_px.to_f64()).to_f32()
+        if px >= lo && px <= hi {
+            if bank.find_model_idx(pp.prop_type.clone()) is .Some(pmid) {
+                let py = mango_core.wy(pp.y_px.to_f64()).to_f32()
+                let pm = math.Mat4.from_scale_rotation_translation(
+                    math.Vec3.splat(pp.scale),
+                    math.Quat.from_axis_angle(math.Vec3.Y, pp.rot_y_deg * fletch_core.DEG_TO_RAD),
+                    math.Vec3.new(px, py, FLOOR_Z_CENTER + pp.z_offset),
+                )
+                draw_gpu_model(bank.models[pmid], pm, fletch_core.WHITE)
+            }
+        }
+    }
+    // Subtle sensor zone marker posts (cyan trigger, amber mood/zoom; zero extra shaders)
+    if r.stage.sensors.len() > 0u64 {
+        reset_procedural_material_state()
+        for si in 0..r.stage.sensors.len() {
+            let sz = r.stage.sensors[si]
+            let sx0 = mango_core.wx(sz.x_px.to_f64()).to_f32()
+            let sx1 = mango_core.wx((sz.x_px + sz.w_px).to_f64()).to_f32()
+            if sx1 >= lo && sx0 <= hi {
+                let sy_top = mango_core.wy(sz.y_px.to_f64()).to_f32()
+                let sy_bot = mango_core.wy((sz.y_px + sz.h_px).to_f64()).to_f32()
+                let cy = (sy_top + sy_bot) * 0.5f32
+                let sh = std.f32.max(0.34f32, sy_top - sy_bot)
+                let post_c = if sz.is_mood { fletch_core.Rgba.rgb(217u8, 119u8, 6u8) } else { fletch_core.Rgba.rgb(2u8, 132u8, 199u8) }
+                let em_c = if sz.is_mood { fletch_core.Rgba.rgb(146u8, 64u8, 14u8) } else { fletch_core.Rgba.rgb(3u8, 105u8, 161u8) }
+                fletch_3d.set_material_3d(fletch_3d.Material3D {
+                    albedo: post_c, metallic: 0.25f32, roughness: 0.42f32, specular: 0.35f32,
+                    emissive: em_c, emissive_strength: 0.32f32,
+                })
+                fletch_3d.draw_cube(math.Vec3.new(sx0, cy, FLOOR_Z_CENTER - 0.14f32), 0.05f32, sh, 0.05f32, post_c)
+                fletch_3d.draw_cube(math.Vec3.new(sx1, cy, FLOOR_Z_CENTER - 0.14f32), 0.05f32, sh, 0.05f32, post_c)
+            }
+        }
     }
     if bank.find_skinned_idx("mango") is .Some(mi) {
         draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, hero_ext)

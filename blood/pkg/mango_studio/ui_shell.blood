@@ -153,6 +153,7 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
                 let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
                 st.doc.entities[si].x_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
                 st.doc.entities[si].y_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+                st.doc.verbatim_json = ""
                 push_undo_snapshot(mut st)
                 reload = true
             }
@@ -453,6 +454,7 @@ priv fn draw_blueprint_canvas(
                 if st.doc.entities[si].x_px != nx || st.doc.entities[si].y_px != ny {
                     st.doc.entities[si].x_px = nx
                     st.doc.entities[si].y_px = ny
+                    st.doc.verbatim_json = ""
                     st.doc.clear_check_verified_digest = ""
                     st.doc.creator_verified = false
                     st.doc.dirty_3d = true
@@ -741,6 +743,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         st.doc.biome = idx_to_biome(bi)
+                        st.doc.verbatim_json = ""
                         push_undo_snapshot(mut st)
                         res.reload_3d_stage = true
                     }
@@ -753,6 +756,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         st.doc.lighting = idx_to_lighting(li)
+                        st.doc.verbatim_json = ""
                         push_undo_snapshot(mut st)
                         res.reload_3d_stage = true
                     }
@@ -764,6 +768,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         st.doc.screen_count = sc_i.to_u32()
+                        st.doc.verbatim_json = ""
                         push_undo_snapshot(mut st)
                         res.reload_3d_stage = true
                     }

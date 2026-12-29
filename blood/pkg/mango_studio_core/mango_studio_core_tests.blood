@@ -177,3 +177,30 @@ test "PR74 duplicate_selected and prefabs preserve boss, hp and reward_kind" {
         } else { assert false }
     }
 }
+
+test "PR82 StudioDoc verbatim_json preserves uid, parentUid, pad_type, wires, sensors, props, and atmosphere" {
+    let raw = "{\"id\":\"pr82_rt\",\"name\":\"Verbatim Test\",\"biome\":\"sunpetal_meadow\",\"defaultLighting\":\"sunny\",\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"float_platforms\":[{\"uid\":\"fp1\",\"x\":240,\"y\":180,\"tile_count\":3,\"mode\":\"WONDER_WAVE\"}],\"coins\":[{\"uid\":\"c1\",\"parentUid\":\"fp1\",\"x\":256,\"y\":150}],\"bouncepads_small\":[{\"uid\":\"b1\",\"parentUid\":\"fp1\",\"x\":264,\"pad_type\":\"RED\"}],\"wires\":[{\"fromUid\":\"sz1\",\"toUid\":\"fp1\",\"action\":\"hide\"}],\"sensors\":[{\"uid\":\"sz1\",\"x\":100,\"y\":180,\"w\":64,\"h\":64,\"once\":true,\"lightingPreset\":\"golden_hour\",\"cameraZoom\":1.2}],\"props\":[{\"type\":\"wooden_fence\",\"x\":160,\"y\":252,\"scale\":1.1}],\"atmosphere\":{\"skyTop\":\"#112233\",\"fogColor\":\"#445566\",\"sunAngleDeg\":35,\"strataClay\":\"#aa5522\"}}"
+    let parsed = std.json.Doc.parse(raw)?
+    let doc = StudioDoc.from_doc_node(parsed.root())
+    assert doc.verbatim_json.len() > 0u64
+
+    let vis = doc.to_stage_visual()
+    assert vis.props.len() == 1u64 && vis.props[0].prop_type == "wooden_fence"
+    assert vis.sensors.len() == 1u64 && vis.sensors[0].is_mood
+    assert vis.bouncepads.len() == 1u64 && vis.bouncepads[0].pad_type == 3u8
+    assert vis.atmosphere.has_sky_top && vis.atmosphere.sky_top.r == 17u8 && vis.atmosphere.has_sun_angle
+
+    let fw = doc.to_fletch_world()
+    assert fw.wires.len() == 1u64 && fw.sensor_zones.len() == 1u64
+    assert fw.moving_plats.len() == 1u64 && fw.moving_plats[0].uid_hash == mango_core.fw_uid_hash("fp1")
+    assert fw.sensors.len() >= 2u64
+
+    // Runtime lighting mutation overrides vis.lighting even while verbatim_json is preserved
+    doc.lighting = .TwilightDusk
+    let vis2 = doc.to_stage_visual()
+    assert vis2.lighting == .TwilightDusk
+
+    // Structural edit clears verbatim_json so native editor edits serialize normally
+    let _ = doc.add_entity(.Coin, 120.0f32, 160.0f32)
+    assert doc.verbatim_json.len() == 0u64
+}

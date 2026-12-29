@@ -509,6 +509,43 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
     p
 }
 
+priv fn lerp_u8_c(a: u8, b: u8, t: f32) -> u8 {
+    let v = a.to_f32() + (b.to_f32() - a.to_f32()) * t
+    std.num.clamp(std.f32.round(v).to_i32(), 0i32, 255i32).to_u8()
+}
+
+/// Applies authored `level.atmosphere` overrides (sky/horizon/fog/sunAngle/strata) onto the resolved palette.
+pub fn apply_atmosphere_overrides_to_palette(mut p: BiomeRenderPalette, atmo: view StageAtmosphereOverrides) {
+    if atmo.has_sky_top {
+        p.sky_zenith = atmo.sky_top
+        p.bg_clear = atmo.sky_top
+    }
+    if atmo.has_sky_horizon {
+        p.sky_horizon = atmo.sky_horizon
+        p.sky_valley = atmo.sky_horizon
+    }
+    if atmo.has_sky_top || atmo.has_sky_horizon {
+        let top_c = p.sky_zenith
+        let hor_c = p.sky_horizon
+        p.sky_mid = fletch_core.Rgba.rgb(
+            lerp_u8_c(hor_c.r, top_c.r, 0.45f32),
+            lerp_u8_c(hor_c.g, top_c.g, 0.45f32),
+            lerp_u8_c(hor_c.b, top_c.b, 0.45f32),
+        )
+    }
+    if atmo.has_fog_color {
+        p.fog_color = atmo.fog_color
+    }
+    if atmo.has_sun_angle {
+        let rad = std.f32.clamp(atmo.sun_angle_deg, 5.0f32, 85.0f32) * fletch_core.DEG_TO_RAD
+        p.sun_dir = math.Vec3.new(std.f32.cos(rad) * 0.65f32, std.f32.sin(rad), 0.45f32).normalize_or_zero()
+    }
+    if atmo.has_strata_humus { p.strata_humus = rgba_to_linear_vec4(atmo.strata_humus) }
+    if atmo.has_strata_clay { p.strata_clay = rgba_to_linear_vec4(atmo.strata_clay) }
+    if atmo.has_strata_loam { p.strata_loam = rgba_to_linear_vec4(atmo.strata_loam) }
+    if atmo.has_strata_umber { p.strata_umber = rgba_to_linear_vec4(atmo.strata_umber) }
+}
+
 pub fn palette_for_biome(biome: mango_core.BiomeId) -> BiomeRenderPalette {
     let info = mango_core.get_biome_info(biome)
     palette_for_biome_and_lighting(biome, info.default_lighting)
