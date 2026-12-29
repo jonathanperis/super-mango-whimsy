@@ -1359,6 +1359,8 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
                     }
                     let spawn_grounded = false
                     let init_hearts = fw.hearts
+                    let x_t30 = 0.0f32
+                    let max_x_walk = -9999.0f32
                     for tick in 0..120u32 {
                         let inp = mango_core.MangoFletchInput {
                             wish_x: if tick < 30u32 { 0.0f32 } else if tick < 85u32 { 1.0f32 } else { -0.5f32 },
@@ -1371,6 +1373,12 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
                         if tick < 30u32 && rep.grounded && rep.hearts == init_hearts && rep.player_pos.y > -0.5f32 {
                             spawn_grounded = true
                         }
+                        if tick == 29u32 {
+                            x_t30 = rep.player_pos.x
+                            max_x_walk = rep.player_pos.x
+                        } else if tick >= 30u32 && tick < 85u32 && rep.player_pos.x > max_x_walk {
+                            max_x_walk = rep.player_pos.x
+                        }
                         if !std.f32.is_finite(rep.player_pos.x) || !std.f32.is_finite(rep.player_pos.y) ||
                            !std.f32.is_finite(rep.player_vel.x) || !std.f32.is_finite(rep.player_vel.y) {
                             fails.push("fletch_world.${sid}.t${tick}: non-finite state")
@@ -1379,6 +1387,9 @@ pub fn verify_fletch_world_35_stages() -> Vec<str> needs { std.sys.Fs } fails { 
                     }
                     if !spawn_grounded {
                         fails.push("fletch_world.${sid}: spawn did not settle safely grounded within 30 ticks")
+                    }
+                    if max_x_walk - x_t30 < 0.20f32 {
+                        fails.push("fletch_world.${sid}: walk movement stalled (max_x_walk-x_t30=${max_x_walk - x_t30})")
                     }
                 } else {
                     fails.push("fletch_world.${sid}: missing level")

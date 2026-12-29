@@ -652,7 +652,7 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
     let surface_ids: [fletch_core.SurfacePropId; 10] = [fletch_core.SurfacePropId.DEFAULT; 10]
     for i in 0..10u64 {
         let spec = get_surface_physics(all_surfs[i])
-        let flags = if all_surfs[i] == .Ice { fletch_core.SURF_SLIPPERY } else { 0u32 }
+        let flags = 0u32
         let prop = make_surface_prop(spec, flags, 0.0f32)
         surface_ids[i] = cw.register_surface_prop(prop)
     }
@@ -2391,7 +2391,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // Sync inertia velocity if stopped by a wall
-    if w.ground_pound_state == 0u8 && !w.is_rolling && !wall_jumped && std.f32.abs(w.char_state.vel.x) < std.f32.abs(wish_vx) * 0.5f32 {
+    if w.char_state.on_wall && w.ground_pound_state == 0u8 && !w.is_rolling && !wall_jumped && std.f32.abs(w.char_state.vel.x) < std.f32.abs(wish_vx) * 0.5f32 {
         w.move_vx = w.char_state.vel.x
     }
 
@@ -2865,7 +2865,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         player_vel: w.char_state.vel,
         grounded: w.char_state.grounded,
         in_water: cstep.in_water,
-        on_slippery: cstep.on_slippery,
+        on_slippery: cstep.on_slippery || (w.char_state.grounded && (cstep.ground_surface == w.surface_ids[6] || w.grounded_surface == .Ice || in_ice_zone)),
         on_climbable: w.on_climbable,
         jumped: jumped_any,
         stepped_up: cstep.stepped_up,

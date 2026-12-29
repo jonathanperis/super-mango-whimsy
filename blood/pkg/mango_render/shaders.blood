@@ -468,17 +468,17 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.exposure = 1.05f32
         p.sun_disk_strength = 1.0f32
     } else if biome == .ObsidianKeep {
-        p.sky_zenith = fletch_core.Rgba.rgb(19u8, 22u8, 58u8)
-        p.sky_mid = fletch_core.Rgba.rgb(44u8, 42u8, 90u8)
+        p.sky_zenith = fletch_core.Rgba.rgb(30u8, 32u8, 76u8)
+        p.sky_mid = fletch_core.Rgba.rgb(54u8, 50u8, 102u8)
         p.sky_horizon = fletch_core.Rgba.rgb(83u8, 74u8, 122u8)
         p.sky_valley = fletch_core.Rgba.rgb(88u8, 48u8, 60u8)
-        p.bg_clear = fletch_core.Rgba.rgb(19u8, 22u8, 58u8)
+        p.bg_clear = fletch_core.Rgba.rgb(30u8, 32u8, 76u8)
         p.fog_color = fletch_core.Rgba.rgb(52u8, 50u8, 96u8)
         p.sun_color = fletch_core.Rgba.rgb(238u8, 214u8, 224u8)
         p.sun_intensity = 1.52f32
         p.hemi_sky = fletch_core.Rgba.rgb(168u8, 144u8, 198u8)
         p.hemi_ground = fletch_core.Rgba.rgb(255u8, 134u8, 48u8)
-        p.hemi_intensity = 0.22f32
+        p.hemi_intensity = 0.28f32
         p.rim_color = fletch_core.Rgba.rgb(206u8, 188u8, 232u8)
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch_core.Rgba.rgb(255u8, 152u8, 68u8)

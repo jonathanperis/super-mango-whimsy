@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const argv = process.argv.slice(2);
 const opt = (k, def = null) => {
@@ -175,63 +176,120 @@ async function evalJs(cdp, expression, awaitPromise = true) {
   return r.result?.value;
 }
 
-async function sampleCanvasStats(cdp, bottomRows = 0) {
-  return await evalJs(
-    cdp,
-    `(() => {
-      const c = document.querySelector('canvas');
-      if (!c) return { ok: false, reason: 'no canvas' };
-      const w = 160;
-      const h = Math.max(90, Math.round((c.height || 720) * (160 / Math.max(1, c.width || 1280))));
-      const off = document.createElement('canvas');
-      off.width = w;
-      off.height = h;
-      const ctx = off.getContext('2d');
-      ctx.drawImage(c, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h).data;
-      const total = w * h;
-      let sumY = 0;
-      let black = 0;
-      let dark18 = 0;
-      const bRows = ${bottomRows} > 0 ? Math.min(h, Math.max(1, Math.round(h * (${bottomRows} / Math.max(1, c.clientHeight || c.height || 852))))) : 0;
-      let bTotal = 0;
-      let bBlack = 0;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = (y * w + x) * 4;
-          const r = data[i], g = data[i + 1], b = data[i + 2];
-          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          sumY += lum;
-          if (r === 0 && g === 0 && b === 0) black++;
-          if (lum < 18) dark18++;
-          if (bRows > 0 && y >= h - bRows) {
-            bTotal++;
-            if (r === 0 && g === 0 && b === 0) bBlack++;
-          }
-        }
-      }
-      return {
-        ok: true,
-        width: c.width,
-        height: c.height,
-        meanLuminance: Number((sumY / total).toFixed(2)),
-        exactBlackPct: Number(((black * 100) / total).toFixed(3)),
-        darkY18Pct: Number(((dark18 * 100) / total).toFixed(3)),
-        bottom200ExactBlackPct: bTotal > 0 ? Number(((bBlack * 100) / bTotal).toFixed(3)) : 0,
-      };
-    })()`,
-    false,
-  );
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
 }
+
+function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
+  if (!pngBuf || pngBuf.length < 33) return { ok: false, reason: 'invalid png' };
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idat = [];
+  while (off + 8 <= pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.toString('ascii', off + 4, off + 8);
+    const data = pngBuf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    off += 12 + len;
+  }
+  if (!width || !height || bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+    return { ok: false, reason: `unsupported png format (${colorType}/${bitDepth})` };
+  }
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const cur = new Uint8Array(stride);
+  const prev = new Uint8Array(stride);
+  const total = width * height;
+  const bRows = bottomCssRows > 0 ? Math.min(height, Math.max(1, Math.round(height * (bottomCssRows / Math.max(1, viewportCssH))))) : 0;
+  let sumY = 0;
+  let black = 0;
+  let dark18 = 0;
+  let bTotal = 0;
+  let bBlack = 0;
+  let rOff = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[rOff++];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[rOff++];
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      if (filter === 0) cur[x] = v;
+      else if (filter === 1) cur[x] = (v + a) & 0xff;
+      else if (filter === 2) cur[x] = (v + b) & 0xff;
+      else if (filter === 3) cur[x] = (v + ((a + b) >> 1)) & 0xff;
+      else cur[x] = (v + paethPredictor(a, b, c)) & 0xff;
+    }
+    const inBottom = bRows > 0 && y >= height - bRows;
+    for (let x = 0; x < width; x++) {
+      const p = x * bpp;
+      const r = cur[p];
+      const g = cur[p + 1];
+      const bl = cur[p + 2];
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+      sumY += lum;
+      if (r === 0 && g === 0 && bl === 0) black++;
+      if (lum < 18) dark18++;
+      if (inBottom) {
+        bTotal++;
+        if (r === 0 && g === 0 && bl === 0) bBlack++;
+      }
+    }
+    prev.set(cur);
+  }
+  return {
+    ok: true,
+    width,
+    height,
+    meanLuminance: Number((sumY / total).toFixed(2)),
+    exactBlackPct: Number(((black * 100) / total).toFixed(3)),
+    darkY18Pct: Number(((dark18 * 100) / total).toFixed(3)),
+    bottom200ExactBlackPct: bTotal > 0 ? Number(((bBlack * 100) / bTotal).toFixed(3)) : 0,
+  };
+}
+
+async function sampleCanvasStats(cdp, bottomRows = 0, viewportCssH = 852) {
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  return measurePngStats(Buffer.from(shot.data || '', 'base64'), bottomRows, viewportCssH);
+}
+
+const READ_BLOOD_STATE_EXPR = `(() => {
+  const g = window.__SMW_BLOOD_WEB__;
+  if (!g) return null;
+  return {
+    ready: Boolean(g.ready),
+    backend: g.backend,
+    stageId: g.stageId,
+    playerX: Number(g.playerX ?? 0),
+    wasmBytes: Number(g.wasmBytes ?? 0),
+    coldStartMs: Number(g.coldStartMs ?? 0),
+    errors: Array.isArray(g.errors) ? g.errors : [],
+  };
+})()`;
 
 async function waitForBloodReady(cdp) {
   const t0 = Date.now();
   while (Date.now() - t0 < READY_TIMEOUT_MS) {
-    const st = await evalJs(
-      cdp,
-      'window.__SMW_BLOOD_WEB__ ? window.__SMW_BLOOD_WEB__.getState() : null',
-      false,
-    );
+    const st = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
     if (st && st.ready) return st;
     await sleep(250);
   }
@@ -248,6 +306,9 @@ async function main() {
     '--disable-dev-shm-usage',
     '--disable-gpu-sandbox',
     '--use-gl=angle',
+    ...(process.platform === 'darwin'
+      ? ['--use-angle=metal', '--enable-features=Vulkan,UnsafeWebGPU']
+      : []),
     '--enable-webgl',
     '--enable-unsafe-webgpu',
     '--ignore-gpu-blocklist',
@@ -307,12 +368,12 @@ async function main() {
         true,
       );
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(8)', true);
-      const stats = await sampleCanvasStats(cdp, 0);
-      const before = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.getState()', false);
+      const stats = await sampleCanvasStats(cdp, 0, 720);
+      const before = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight' });
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(15)', true);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight' });
-      const after = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.getState()', false);
+      const after = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       const deltaX = Number(((after?.playerX ?? 0) - (before?.playerX ?? 0)).toFixed(3));
       const darkGateOk = sid === 'w5_p1' ? stats.darkY18Pct < 12 : true;
       const ok = Boolean(selected) && stats.ok && stats.meanLuminance >= 20 && darkGateOk && deltaX > 0.08 && (after?.errors?.length ?? 0) === 0;
@@ -344,8 +405,8 @@ async function main() {
         true,
       );
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(8)', true);
-      const stats = await sampleCanvasStats(cdp, 200);
-      const st = await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.getState()', false);
+      const stats = await sampleCanvasStats(cdp, 200, 852);
+      const st = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       const ok =
         Boolean(selected) &&
         stats.ok &&
@@ -371,13 +432,21 @@ async function main() {
       pageErrors.length === 0 &&
       failedRequests.length === 0;
 
+    const w5p1 = stageResults.find((r) => r.id === 'w5_p1');
+    const w5p1DarkY18Pct = w5p1?.darkY18Pct ?? null;
+    const w5p1DarkGateOk = typeof w5p1DarkY18Pct === 'number' && w5p1DarkY18Pct < 12;
+
     console.log(
       JSON.stringify(
         {
           ok: allOk,
           backend: bootState.backend,
+          wasmBytes: bootState.wasmBytes,
+          coldStartMs: bootState.coldStartMs,
           stagesPassed: `${stagesPassed}/${ALL_STAGES.length}`,
           portraitPassed: `${portraitPassed}/${PORTRAIT_STAGES.length}`,
+          w5p1DarkY18Pct,
+          w5p1DarkGateOk,
           consoleErrors,
           pageErrors,
           failedRequests,

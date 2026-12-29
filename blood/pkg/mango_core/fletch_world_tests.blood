@@ -986,6 +986,16 @@ test "Phase3 biome surface physics (.Ice slide), starlight_nebula low-grav apex,
     assert wg.grounded_surface == .Grass
     assert slide_ice > slide_grass * 2.0f32
 
+    // Verify starting from rest on Frostbite Glacier .Ice accelerates cleanly (regression guard for double-ice clamp)
+    let wi_rest = MangoFletchWorld.from_doc_node(di.root())
+    wi_rest.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, top_y, 0.08f32))
+    wi_rest.char_state.grounded = true
+    wi_rest.move_vx = 0.0f32
+    for _ in 0..15u32 {
+        let _ = wi_rest.step(MangoFletchInput { wish_x: 1.0f32 }, dt)
+    }
+    assert wi_rest.char_state.pos.x - 2.0f32 > 0.20f32
+
     // 2. starlight_nebula low-grav zone increases jump apex by > 0.35m vs normal air
     let j_norm = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[]}"
     let j_neb = "{\"screen_count\":4,\"biome\":\"starlight_whimsy\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"zones\":[{\"kind\":\"starlight_nebula\",\"x\":0,\"y\":0,\"w\":600,\"h\":260}]}"
