@@ -83,7 +83,18 @@ describe('Studio Hardening M55 — CI, Clear-Check Persistence, Sync Tiers, Undo
     expect(wf).toContain('runs-on: macos-latest');
     expect(wf).toContain('npm --prefix desktop run pack:mac');
     expect(wf).toContain('steam-macos-unpacked');
-    expect(wf).toContain('needs: [build-linux, build-windows]');
+    expect(wf).toContain(
+      'needs: [build-linux, build-windows, build-macos, build-native-linux, build-native-macos, build-native-windows]',
+    );
+    expect(wf).toContain('build-native-linux:');
+    expect(wf).toContain('build-native-macos:');
+    expect(wf).toContain('build-native-windows:');
+    expect(wf).toContain('mango_linux');
+    expect(wf).toContain('mango_mac');
+    expect(wf).toContain('mango_win');
+    expect(wf).toContain('depot3Path: mac-unpacked');
+    expect(wf).toContain('notarytool');
+    expect(wf).toContain('signtool');
     expect(wf).toContain("SW_DIST/win64");
     expect(wf).toContain("SW_DIST/linux64");
     expect(wf).toContain("SW_DIST/osx");

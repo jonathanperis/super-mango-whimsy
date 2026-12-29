@@ -228,18 +228,22 @@ describe('Steamworks Progress, Achievements, Stats & Release Kit', () => {
     const appVdf = fs.readFileSync(path.join(root, 'desktop/steam/app_build.vdf'), 'utf8');
     const winVdf = fs.readFileSync(path.join(root, 'desktop/steam/depot_win.vdf'), 'utf8');
     const linVdf = fs.readFileSync(path.join(root, 'desktop/steam/depot_linux.vdf'), 'utf8');
+    const macVdf = fs.readFileSync(path.join(root, 'desktop/steam/depot_mac.vdf'), 'utf8');
     const storeKit = fs.readFileSync(path.join(root, 'desktop/steam/store-kit.md'), 'utf8');
     const wf = fs.readFileSync(path.join(root, '.github/workflows/steam-build.yml'), 'utf8');
 
     const appIdMatch = appVdf.match(/"appid"\s+"(\d+)"/);
     const winDepotMatch = winVdf.match(/"DepotID"\s+"(\d+)"/);
     const linDepotMatch = linVdf.match(/"DepotID"\s+"(\d+)"/);
+    const macDepotMatch = macVdf.match(/"DepotID"\s+"(\d+)"/);
     expect(appIdMatch).not.toBeNull();
     expect(winDepotMatch).not.toBeNull();
     expect(linDepotMatch).not.toBeNull();
-    expect(winDepotMatch![1]).not.toBe(linDepotMatch![1]);
+    expect(macDepotMatch).not.toBeNull();
+    expect(new Set([winDepotMatch![1], linDepotMatch![1], macDepotMatch![1]]).size).toBe(3);
     expect(appVdf).toContain(`"${winDepotMatch![1]}" "./depot_win.vdf"`);
     expect(appVdf).toContain(`"${linDepotMatch![1]}" "./depot_linux.vdf"`);
+    expect(appVdf).toContain(`"${macDepotMatch![1]}" "./depot_mac.vdf"`);
     expect(storeKit).toContain('#Status_Endless');
 
     for (const ach of STEAM_ACHIEVEMENTS) {

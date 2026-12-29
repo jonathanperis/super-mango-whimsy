@@ -18,7 +18,33 @@ priv fn flush_steam_stats(tracker: view mango_core.SteamProgressTracker) needs {
     let _ = mango_steam.MangoSteamSys.stats_set_i32("s_rank_clears", tracker.stat_s_rank_clears.to_i32())
     let _ = mango_steam.MangoSteamSys.stats_set_i32("keys_collected", tracker.stat_keys_collected.to_i32())
     let _ = mango_steam.MangoSteamSys.stats_set_i32("p_switches_triggered", tracker.stat_p_switches_triggered.to_i32())
+    let _ = mango_steam.MangoSteamSys.stats_set_i32("packs_created", tracker.stat_packs_created.to_i32())
     let _ = mango_steam.MangoSteamSys.stats_store()
+}
+
+priv fn resolve_steam_app_id() -> u32 needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("MANGO_STEAM_APP_ID") {
+        .Some(raw) => {
+            let acc: u64 = 0u64
+            let bytes: [u8] = raw
+            if bytes.len() == 0u64 { return 480u32 }
+            for i in 0..bytes.len() {
+                let c = bytes[i]
+                if c < 48u8 || c > 57u8 { return 480u32 }
+                acc = acc * 10u64 + (c - 48u8).to_u64()
+                if acc > 4294967295u64 { return 480u32 }
+            }
+            if acc == 0u64 { 480u32 } else { acc.to_u32() }
+        },
+        .None => 480u32,
+    }
+}
+
+priv fn is_packaged_launch() -> bool needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("MANGO_PACKAGED") {
+        .Some(v) => v == "1",
+        .None => false,
+    }
 }
 
 priv fn update_rich_presence(stage_name: str, biome: mango_core.BiomeId, endless_streak: u32) needs { mango_steam.MangoSteamSys } {
@@ -589,12 +615,18 @@ pub fn run_interactive(
     options: InteractiveLaunchOptions,
     connect_lobby_arg: str,
     pump_audio: () -> (),
-) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, fletch_audio.Audio, fletch_core.Input, fletch_core.Time, fletch_core.WindowControl, fletch_core.Clipboard, fletch_core.FileDialog, mango_steam.MangoSteamSys } {
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D, fletch_audio.Audio, fletch_core.Input, fletch_core.Time, fletch_core.WindowControl, fletch_core.Clipboard, fletch_core.FileDialog, mango_steam.MangoSteamSys } {
     if !options.backend_active {
         out_line(tag, "[${tag}] GPU backend unavailable for interactive window.")
         return
     }
-    let steam_ok = mango_steam.init_offline(480u32)
+    let app_id = resolve_steam_app_id()
+    let packaged = is_packaged_launch()
+    if mango_steam.MangoSteamSys.restart_app_if_necessary(app_id, if packaged { 1 } else { 0 }, 0, 0) != 0 {
+        out_line(tag, "[${tag}] Steam requested relaunch for app_id=${app_id}; exiting.")
+        return
+    }
+    let steam_ok = mango_steam.init_offline(app_id)
     let tracker = mango_core.SteamProgressTracker.new()
     // Read & hydrate Cloud Save envelope if present on boot
     let (boot_ok, boot_remote) = read_cloud_storage_bytes()

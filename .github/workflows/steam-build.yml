@@ -202,10 +202,260 @@ jobs:
           path: desktop/release/steam-macos-unpacked.tar.gz
           retention-days: 7
 
+  build-native-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Linux desktop, audio, and LLVM/LLD toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwayland-dev libx11-dev libxkbcommon-dev \
+            libvulkan-dev libshaderc-dev mesa-vulkan-drivers \
+            libpulse-dev libasound2-dev \
+            clang lld
+
+      - name: Cache Blood 0.0.22 toolchain and packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.blood
+          key: blood-0.0.22-${{ runner.os }}-${{ hashFiles('blood/workspace.blood', 'blood/package.lock') }}
+
+      - name: Install Blood 0.0.22
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.blood/bin/blood" ]; then
+            URL="https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz"
+            EXPECTED="f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b"
+            curl -fsSL "$URL" -o /tmp/blood.tar.gz
+            echo "${EXPECTED}  /tmp/blood.tar.gz" | sha256sum -c -
+            mkdir -p "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/bin" /tmp/blood-extract
+            tar -xzf /tmp/blood.tar.gz -C /tmp/blood-extract
+            if [ -f /tmp/blood-extract/blood ]; then
+              mv /tmp/blood-extract/* "$HOME/.blood/toolchains/v0.0.22/"
+            else
+              mv /tmp/blood-extract/*/* "$HOME/.blood/toolchains/v0.0.22/"
+            fi
+            rm -rf /tmp/blood.tar.gz /tmp/blood-extract
+            ln -sf "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/default"
+            ln -sf "$HOME/.blood/default/blood" "$HOME/.blood/bin/blood"
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Check, ASan test Steam FFI, build, and smoke-test mango_linux
+        working-directory: blood
+        run: |
+          set -euo pipefail
+          blood pkg fetch
+          blood check apps/mango_linux/
+          blood test --asan pkg/mango_steam/
+          mkdir -p ../dist-native/linux/data
+          blood build mango_linux.main --release -o ../dist-native/linux/mango_linux
+          SMOKE_OUT="$(../dist-native/linux/mango_linux --smoke)"
+          echo "$SMOKE_OUT"
+          echo "$SMOKE_OUT" | grep -q "worlds=7 stages=35 edit=true clear_ok=true"
+          cp -r ../desktop/assets-blood ../dist-native/linux/assets-blood
+          cp ../public/data/campaign_stages.json.gz ../dist-native/linux/data/campaign_stages.json.gz
+
+      - name: Archive native Linux build
+        run: tar -C dist-native -czf dist-native/mango-native-linux.tar.gz linux
+
+      - name: Upload native Linux artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mango-native-linux
+          path: dist-native/mango-native-linux.tar.gz
+          retention-days: 7
+
+  build-native-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Cache Blood 0.0.22 toolchain and packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.blood
+          key: blood-0.0.22-${{ runner.os }}-${{ hashFiles('blood/workspace.blood', 'blood/package.lock') }}
+
+      - name: Install Blood 0.0.22
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.blood/bin/blood" ]; then
+            URL="https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-macos-arm64.tar.gz"
+            EXPECTED="c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
+            curl -fsSL "$URL" -o /tmp/blood.tar.gz
+            echo "${EXPECTED}  /tmp/blood.tar.gz" | shasum -a 256 -c -
+            mkdir -p "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/bin" /tmp/blood-extract
+            tar -xzf /tmp/blood.tar.gz -C /tmp/blood-extract
+            if [ -f /tmp/blood-extract/blood ]; then
+              mv /tmp/blood-extract/* "$HOME/.blood/toolchains/v0.0.22/"
+            else
+              mv /tmp/blood-extract/*/* "$HOME/.blood/toolchains/v0.0.22/"
+            fi
+            rm -rf /tmp/blood.tar.gz /tmp/blood-extract
+            ln -sf "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/default"
+            ln -sf "$HOME/.blood/default/blood" "$HOME/.blood/bin/blood"
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Check, ASan test Steam FFI, build, and smoke-test mango_mac
+        working-directory: blood
+        run: |
+          set -euo pipefail
+          blood pkg fetch
+          blood check apps/mango_mac/
+          blood test --asan pkg/mango_steam/
+          mkdir -p ../dist-native/macos/data
+          blood build mango_mac.main --release -o ../dist-native/macos/mango_mac
+          SMOKE_OUT="$(../dist-native/macos/mango_mac --smoke)"
+          echo "$SMOKE_OUT"
+          echo "$SMOKE_OUT" | grep -q "worlds=7 stages=35 edit=true clear_ok=true"
+          cp -r ../desktop/assets-blood ../dist-native/macos/assets-blood
+          cp ../public/data/campaign_stages.json.gz ../dist-native/macos/data/campaign_stages.json.gz
+
+      - name: Code sign and notarize macOS binary (optional when secrets configured)
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERT_P12" ] || [ -z "$APPLE_CERT_PASSWORD" ] || [ -z "$APPLE_SIGN_IDENTITY" ]; then
+            echo "Skipping macOS codesign/notarization: APPLE_CERT_P12, APPLE_CERT_PASSWORD, or APPLE_SIGN_IDENTITY not configured."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/smw-build.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/smw-cert.p12"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          echo "$APPLE_CERT_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" dist-native/macos/mango_mac
+          if [ -n "$APPLE_NOTARY_APPLE_ID" ] && [ -n "$APPLE_NOTARY_TEAM_ID" ] && [ -n "$APPLE_NOTARY_PASSWORD" ]; then
+            ditto -c -k --keepParent dist-native/macos/mango_mac "$RUNNER_TEMP/mango_mac.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/mango_mac.zip" \
+              --apple-id "$APPLE_NOTARY_APPLE_ID" \
+              --team-id "$APPLE_NOTARY_TEAM_ID" \
+              --password "$APPLE_NOTARY_PASSWORD" \
+              --wait
+            xcrun stapler staple dist-native/macos/mango_mac || true
+            rm -f "$RUNNER_TEMP/mango_mac.zip"
+          fi
+          rm -f "$CERT_PATH"
+          security delete-keychain "$KEYCHAIN_PATH"
+
+      - name: Archive native macOS build
+        run: tar -C dist-native -czf dist-native/mango-native-macos.tar.gz macos
+
+      - name: Upload native macOS artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mango-native-macos
+          path: dist-native/mango-native-macos.tar.gz
+          retention-days: 7
+
+  build-native-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Cache Blood 0.0.22 toolchain and packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.blood
+          key: blood-0.0.22-${{ runner.os }}-${{ hashFiles('blood/workspace.blood', 'blood/package.lock') }}
+
+      - name: Install Blood 0.0.22
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dst = "$HOME\.blood\toolchains\v0.0.22"
+          $binDir = Join-Path $dst "bin"
+          $bloodExe = Join-Path $binDir "blood.exe"
+          if (-not (Test-Path $bloodExe)) {
+            $url = "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-windows-x86_64.zip"
+            $expected = "52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff"
+            $zip = "$env:TEMP\blood.zip"
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+            if ($actual -ne $expected) {
+              throw "SHA256 mismatch: expected $expected, got $actual"
+            }
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            Expand-Archive -Path $zip -DestinationPath $dst -Force
+            Remove-Item -Force $zip
+          }
+          if (-not (Test-Path $bloodExe)) { throw "bin\blood.exe not found in archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+          & $bloodExe --version
+
+      - name: Check, test Steam FFI, build, and smoke-test mango_win
+        working-directory: blood
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          blood pkg fetch
+          blood check apps/mango_win/
+          blood test pkg/mango_steam/
+          New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data" | Out-Null
+          blood build mango_win.main --release -o ..\dist-native\windows\mango_win.exe
+          $smokeOut = & ..\dist-native\windows\mango_win.exe --smoke
+          Write-Host $smokeOut
+          if ($smokeOut -notmatch "worlds=7 stages=35 edit=true clear_ok=true") {
+            throw "Unexpected mango_win smoke output: $smokeOut"
+          }
+          Copy-Item -Recurse -Force "..\desktop\assets-blood" "..\dist-native\windows\assets-blood"
+          Copy-Item -Force "..\public\data\campaign_stages.json.gz" "..\dist-native\windows\data\campaign_stages.json.gz"
+
+      - name: Authenticode sign Windows binary (optional when secrets configured)
+        env:
+          WIN_CERT_PFX: ${{ secrets.WIN_CERT_PFX }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrEmpty($env:WIN_CERT_PFX) -or [string]::IsNullOrEmpty($env:WIN_CERT_PASSWORD)) {
+            Write-Host "Skipping Windows Authenticode signing: WIN_CERT_PFX or WIN_CERT_PASSWORD not configured."
+            exit 0
+          }
+          $certPath = Join-Path $env:RUNNER_TEMP "smw-win.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WIN_CERT_PFX))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" |
+            Where-Object { $_.FullName -match "x64" } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe (x64) not found on runner" }
+          & $signtool.FullName sign /f $certPath /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist-native\windows\mango_win.exe
+          Remove-Item -Force $certPath
+
+      - name: Upload native Windows artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mango-native-windows
+          path: dist-native/windows/
+          retention-days: 7
+
   steam-upload:
     runs-on: ubuntu-latest
     environment: steam-release
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, build-macos, build-native-linux, build-native-macos, build-native-windows]
     if: (github.event_name == 'workflow_dispatch' && inputs.upload_to_steam == true) || startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout
@@ -233,6 +483,25 @@ jobs:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked
 
+      - name: Download macOS build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: steam-macos-unpacked
+          path: desktop/release
+
+      - name: Extract macOS build preserving executable bits
+        shell: bash
+        run: |
+          tar -C desktop/release -xzpf desktop/release/steam-macos-unpacked.tar.gz
+          rm -f desktop/release/steam-macos-unpacked.tar.gz
+          MAC_DIR=$(ls -d desktop/release/mac* | head -n 1)
+          if [ "$MAC_DIR" != "desktop/release/mac-unpacked" ]; then
+            rm -rf desktop/release/mac-unpacked
+            mv "$MAC_DIR" desktop/release/mac-unpacked
+          fi
+          test -f desktop/steam/depot_mac.vdf
+          test -x "desktop/release/mac-unpacked/Super Mango Whimsy Studio.app/Contents/MacOS/Super Mango Whimsy Studio"
+
       - name: Verify Steam credentials and production AppID
         env:
           STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
@@ -259,4 +528,5 @@ jobs:
           rootPath: desktop/release
           depot1Path: win-unpacked
           depot2Path: linux-unpacked
+          depot3Path: mac-unpacked
           releaseBranch: beta

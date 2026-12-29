@@ -1,0 +1,15 @@
+// macOS arm64 Depot for Super Mango Whimsy Studio.
+// Dev default DepotID 483 (swap to <PRODUCTION_APPID + 3> before launch).
+"DepotBuildConfig"
+{
+	"DepotID" "483"
+	"contentroot" "../release/mac-unpacked"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"recursive" "1"
+	}
+	"FileExclusion" "*.dSYM"
+	"FileExclusion" "*.map"
+}

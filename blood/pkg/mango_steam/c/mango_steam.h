@@ -18,6 +18,8 @@
 #define MANGO_STEAM_MAX_WORKSHOP_MEM_CONTENT MANGO_STEAM_MAX_WORKSHOP_BYTES
 
 /* 1. Lifecycle & Manual Dispatch */
+int32_t mango_steam_set_library_path(const uint8_t *path, size_t path_len);
+int32_t mango_steam_is_native_library_loaded(void);
 int32_t mango_steam_init(uint32_t app_id, int32_t allow_offline);
 void mango_steam_shutdown(void);
 int32_t mango_steam_is_initialized(void);

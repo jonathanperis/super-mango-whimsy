@@ -3,6 +3,7 @@
 //   - AppID "480"       -> your assigned Steam Direct AppID
 //   - Depot "481"       -> Windows DepotID (typically AppID + 1)
 //   - Depot "482"       -> Linux/SteamOS DepotID (typically AppID + 2)
+//   - Depot "483"       -> macOS arm64 DepotID (typically AppID + 3)
 //   - Update desktop/steam_appid.txt to match.
 "appbuild"
 {
@@ -17,5 +18,6 @@
 	{
 		"481" "./depot_win.vdf"
 		"482" "./depot_linux.vdf"
+		"483" "./depot_mac.vdf"
 	}
 }

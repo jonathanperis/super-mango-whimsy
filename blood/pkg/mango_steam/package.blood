@@ -13,11 +13,17 @@ Package {
             c_sources: ["c/mango_steam.c"]
             include_dirs: ["c"]
             c_flags: ["-std=c23", "-Wall", "-Wextra", "-Werror"]
+            libs: ["dl"]
         }
         macos: Link {
             c_sources: ["c/mango_steam.c"]
             include_dirs: ["c"]
             c_flags: ["-std=c23", "-Wall", "-Wextra", "-Werror"]
+        }
+        windows: Link {
+            c_sources: ["c/mango_steam.c"]
+            include_dirs: ["c"]
+            libs: ["kernel32"]
         }
     }
 }
