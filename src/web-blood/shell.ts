@@ -32,6 +32,7 @@ import {
 } from '../platform/steamProgress';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
 import {
+  M15_EXT3D_BYTES,
   WEB_INPUT_PACKET_EX_BYTES,
   allocM15Scratch,
   attachWebInputListeners,
@@ -51,7 +52,7 @@ import {
   type M15Scratch,
   type M15WebRenderer,
   type WasmBlock,
-} from './fletch_bridge.js';
+} from './fletch/bridge.mjs';
 
 const FLAG_IN_STUDIO = 1;
 const FLAG_PAUSED = 2;
@@ -209,6 +210,13 @@ interface MangoWasmExports extends Record<string, unknown> {
     descCap: number,
     bytesPtr: number,
     bytesCap: number,
+  ) => number;
+  mango_web_export_ext_3d_palette?: (
+    handle: bigint,
+    outExtPtr: number,
+    outExtCap: number,
+    outIdxPtr: number,
+    outIdxCap: number,
   ) => number;
   mango_web_export_skins_3d?: (
     handle: bigint,
@@ -830,6 +838,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       width: initSize.w,
       height: initSize.h,
       preferredBackend: effectivePreferredBackend(),
+      fallbackOnLost: false,
       onDeviceLost: (info) => {
         if (onDeviceLost) {
           onDeviceLost(info);
@@ -857,7 +866,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     scratch = allocM15Scratch(e, LIMITS);
     const inpBlk = trackBlk(e, WEB_INPUT_PACKET_EX_BYTES);
-    const ext3Blk = trackBlk(e, 944);
+    const ext3Blk = trackBlk(e, M15_EXT3D_BYTES);
+    const ext3PalBlk = trackBlk(e, 64 * M15_EXT3D_BYTES);
+    const d3ExtIdxBlk = trackBlk(e, LIMITS.maxD3x * 4);
     const c3dDescBlk = trackBlk(e, MAX_C3D_DESCS * 40);
     const c3dDrawBlk = trackBlk(e, MAX_C3D_DRAWS * 1552);
     const c3dSrcBlk = trackBlk(e, MAX_C3D_SRC);
@@ -1871,6 +1882,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           width: curW,
           height: curH,
           preferredBackend: 'webgl2',
+          fallbackOnLost: false,
         });
         renderer = next;
         qa.backend = next.backend;
@@ -1935,6 +1947,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           width: curW,
           height: curH,
           preferredBackend: 'webgl2',
+          fallbackOnLost: false,
         });
         renderer = next;
         qa.backend = next.backend;
@@ -2004,6 +2017,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               width: w,
               height: h,
               preferredBackend: prevBackend === 'webgpu' ? 'webgpu' : effectivePreferredBackend(),
+              fallbackOnLost: false,
               onDeviceLost,
               onUncapturedError: (ev) => onGpuError?.(extractGpuErrorMessage(ev)),
             });
@@ -2017,6 +2031,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 width: w,
                 height: h,
                 preferredBackend: 'webgl2',
+                fallbackOnLost: false,
               });
             } else {
               throw resizeErr;
@@ -2321,10 +2336,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
 
           // Read `ehdr` strictly after `syncGpuMeshes`/`syncGpuSkins`/`syncCompTextures` so `memory.grow()` cannot detach it.
-          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
-          if ((ehdr[9] & 1) !== 0) {
+          const ehdr0 = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
+          const d3ExCount = Math.min(ehdr0[1], LIMITS.maxD3x);
+          const hasExt3d = (ehdr0[9] & 1) !== 0;
+          const palCount = typeof e.mango_web_export_ext_3d_palette === 'function'
+            ? e.mango_web_export_ext_3d_palette(handle, ext3PalBlk.p, 64, d3ExtIdxBlk.p, LIMITS.maxD3x)
+            : 0;
+          if (palCount > 0) {
+            renderer.setExt3DPalette(
+              new Uint8Array(e.memory.buffer, ext3PalBlk.p, palCount * M15_EXT3D_BYTES),
+              palCount,
+              new Uint32Array(e.memory.buffer, d3ExtIdxBlk.p, d3ExCount),
+            );
+          } else if (hasExt3d) {
             renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p));
           }
+          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
           if (c3dOk) {
             const descCount = ehdr[10];
             const drawCount = ehdr[11];
@@ -2367,7 +2394,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           if (tangOk) {
             const tc = new Uint32Array(e.memory.buffer, tcBlk.p, 4);
-            if (!firstFrameDone || meshesChanged || lastTangMeshCount < 0 || tc[0] > 0 || tc[0] !== lastTangV3Count || tc[1] !== lastTangMeshCount || tc[2] !== lastTangMeshFloats) {
+            if (!firstFrameDone || meshesChanged || lastTangMeshCount < 0 || tc[0] > 0 || tc[2] > 0 || tc[0] !== lastTangV3Count || tc[1] !== lastTangMeshCount || tc[2] !== lastTangMeshFloats) {
               const v3t = tc[0] > 0 ? new Float32Array(e.memory.buffer, v3tBlk.p, tc[0]) : null;
               const md = readM15TangentMeshDescs(e.memory, tmdBlk.p, tc[1]);
               const mt = tc[2] > 0 ? new Float32Array(e.memory.buffer, tmtBlk.p, tc[2]) : null;

@@ -585,6 +585,9 @@ export default defineConfig(async ({ mode }) => {
       input: inputs,
       output: {
         manualChunks(id: string) {
+          if (id.includes('vite/preload-helper')) {
+            return 'vite-preload';
+          }
           if (
             id.includes('KTX2Loader') ||
             id.includes('ktx-parse') ||

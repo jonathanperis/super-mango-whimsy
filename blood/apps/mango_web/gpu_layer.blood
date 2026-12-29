@@ -12,6 +12,8 @@ priv fn mw_blend_code(mode: fletch_core.BlendMode) -> u32 {
         .Additive => 1u32,
         .Multiply => 2u32,
         .Premultiplied => 3u32,
+        .Screen => 4u32,
+        .Subtract => 5u32,
     }
 }
 
@@ -86,6 +88,8 @@ priv fn mw_pack_env(shadow: view fletch_3d.ShadowConfig, sky: fletch_3d.Skybox3D
 }
 
 priv fn mw_pack_sky_uniforms(inv: math.Mat4, cam_pos: math.Vec3, sky: fletch_3d.Skybox3D, is_hdr: bool) -> fletch_web.WebSkyboxUniforms {
+    let sd = sky.sun_dir.normalize_or_zero()
+    let sun_glow = if std.f32.is_finite(sky.sun_glow) { std.f32.max(sky.sun_glow, 0.0f32) } else { 0.0f32 }
     fletch_web.WebSkyboxUniforms {
         inv_vp_x: [inv.x_axis.x, inv.x_axis.y, inv.x_axis.z, inv.x_axis.w],
         inv_vp_y: [inv.y_axis.x, inv.y_axis.y, inv.y_axis.z, inv.y_axis.w],
@@ -95,6 +99,10 @@ priv fn mw_pack_sky_uniforms(inv: math.Mat4, cam_pos: math.Vec3, sky: fletch_3d.
         fx_params: [sky.star_density, sky.aurora_strength, sky.time_sec, sky.elevation_bias],
         aurora_a: [sky.aurora_color_a.r.to_f32() / 255.0f32, sky.aurora_color_a.g.to_f32() / 255.0f32, sky.aurora_color_a.b.to_f32() / 255.0f32, 1.0f32],
         aurora_b: [sky.aurora_color_b.r.to_f32() / 255.0f32, sky.aurora_color_b.g.to_f32() / 255.0f32, sky.aurora_color_b.b.to_f32() / 255.0f32, 1.0f32],
+        sky_zenith: [sky.zenith.r.to_f32() / 255.0f32, sky.zenith.g.to_f32() / 255.0f32, sky.zenith.b.to_f32() / 255.0f32, 0.0f32],
+        sky_horizon: [sky.horizon.r.to_f32() / 255.0f32, sky.horizon.g.to_f32() / 255.0f32, sky.horizon.b.to_f32() / 255.0f32, 0.0f32],
+        sky_ground: [sky.ground.r.to_f32() / 255.0f32, sky.ground.g.to_f32() / 255.0f32, sky.ground.b.to_f32() / 255.0f32, 0.0f32],
+        sun_dir_glow: [sd.x, sd.y, sd.z, sun_glow],
     }
 }
 
@@ -473,6 +481,36 @@ priv fn mw_clear_3d_drawn(mut r: fletch_web.WebGpuRecorder, target_rt: u32) {
     if target_rt < 32u32 { r.has_3d_drawn_mask = r.has_3d_drawn_mask & (0xFFFFFFFFu32 ^ (1u32 << target_rt)) }
 }
 
+priv fn mw_f4_bits_eq(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0].to_bits() == b[0].to_bits()
+        && a[1].to_bits() == b[1].to_bits()
+        && a[2].to_bits() == b[2].to_bits()
+        && a[3].to_bits() == b[3].to_bits()
+}
+
+priv fn mw_ext3d_bits_eq(a: view fletch_web.WebExt3DUniforms, b: view fletch_web.WebExt3DUniforms) -> bool {
+    if !mw_f4_bits_eq(a.pbr_ext, b.pbr_ext)
+        || !mw_f4_bits_eq(a.sss_color_wrap, b.sss_color_wrap)
+        || !mw_f4_bits_eq(a.fog_color_mode, b.fog_color_mode)
+        || !mw_f4_bits_eq(a.fog_params, b.fog_params)
+        || !mw_f4_bits_eq(a.fog_height, b.fog_height)
+        || !mw_f4_bits_eq(a.light_vp1_x, b.light_vp1_x)
+        || !mw_f4_bits_eq(a.light_vp1_y, b.light_vp1_y)
+        || !mw_f4_bits_eq(a.light_vp1_z, b.light_vp1_z)
+        || !mw_f4_bits_eq(a.light_vp1_w, b.light_vp1_w)
+        || !mw_f4_bits_eq(a.csm_params, b.csm_params)
+        || !mw_f4_bits_eq(a.extra_meta, b.extra_meta) {
+        return false
+    }
+    let cnt = std.num.clamp(a.extra_meta[0].to_i32(), 0, 12).to_u64() * 4u64
+    for i in 0..cnt {
+        if !mw_f4_bits_eq(a.extra_lights[i], b.extra_lights[i]) {
+            return false
+        }
+    }
+    true
+}
+
 priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
     let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
     if ext.is_active() {
@@ -486,14 +524,37 @@ priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
             let prev_pbr = r.last_ext3d.pbr_ext
             let prev_sss = r.last_ext3d.sss_color_wrap
             let prev_ior = r.last_ext3d.extra_meta[1]
+            let prev_extra_cnt = r.last_ext3d.extra_meta[0]
+            let prev_extra_lights = r.last_ext3d.extra_lights
             r.last_ext3d = next
             if keep_pbr && !next_pbr {
                 r.last_ext3d.pbr_ext = prev_pbr
                 r.last_ext3d.sss_color_wrap = prev_sss
                 r.last_ext3d.extra_meta[1] = prev_ior
             }
+            if prev_extra_cnt > 0.5f32 && r.last_ext3d.extra_meta[0] <= 0.5f32 {
+                r.last_ext3d.extra_meta[0] = prev_extra_cnt
+                r.last_ext3d.extra_lights = prev_extra_lights
+            }
         }
     }
+}
+
+priv fn mw_record_ext3d_index(mut r: fletch_web.WebGpuRecorder) -> u32 {
+    mw_record_ext3d(mut r)
+    let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
+    let entry = mw_to_ext3d(ext)
+    for i in 0..r.ext3d_palette.len() {
+        if mw_ext3d_bits_eq(r.ext3d_palette[i], entry) {
+            return i.to_u32()
+        }
+    }
+    if r.ext3d_palette.len() >= 64u64 {
+        return 0u32
+    }
+    let idx = r.ext3d_palette.len().to_u32()
+    r.ext3d_palette.push(entry)
+    idx
 }
 
 priv fn mw_push_active_u3d(mut r: fletch_web.WebGpuRecorder, cam: fletch_3d.Camera3D, live_maps: fletch_3d.PbrMaterialMaps, aspect: f32) -> u32 {
@@ -673,7 +734,7 @@ priv fn mw_draw_mesh_instanced_gpu_c3d(
     let ah = r.active_height()
     let aw = r.active_width()
     let aspect = if ah > 0u32 { aw.to_f32() / ah.to_f32() } else { 1.0f32 }
-    mw_record_ext3d(mut r)
+    let ext_idx = mw_record_ext3d_index(mut r)
     let live_maps = mw_live_pbr_maps(r)
     let u_idx = mw_push_active_u3d(mut r, cam, live_maps, aspect)
     let packed_rt = mw_pack_c3d_target_rt(target_rt & 0xFFu32, c3d_idx1)
@@ -690,6 +751,7 @@ priv fn mw_draw_mesh_instanced_gpu_c3d(
         target_rt: packed_rt,
         flags: pbr_flags,
     })
+    r.d3_ex_ext_idx.push(ext_idx)
 }
 
 priv fn mw_draw_sky_dome_with_s3d(mut r: fletch_web.WebGpuRecorder, mut s3d: fletch_web.WebShader3DState, sky: fletch_3d.Skybox3D, cam: fletch_3d.Camera3D) {
@@ -832,7 +894,7 @@ priv fn mw_draw_mesh_slot_legacy_gpu_c3d(
     let ah = r.active_height()
     let aw = r.active_width()
     let aspect = if ah > 0u32 { aw.to_f32() / ah.to_f32() } else { 1.0f32 }
-    mw_record_ext3d(mut r)
+    let ext_idx = mw_record_ext3d_index(mut r)
     let live_maps = mw_live_pbr_maps(r)
     let u_idx = mw_push_active_u3d(mut r, cam, live_maps, aspect)
     let packed_rt = mw_pack_c3d_target_rt(target_rt & 0xFFu32, c3d_idx1)
@@ -849,19 +911,23 @@ priv fn mw_draw_mesh_slot_legacy_gpu_c3d(
         target_rt: packed_rt,
         flags: pbr_flags,
     })
+    r.d3_ex_ext_idx.push(ext_idx)
 }
 
 priv fn mw_drop_d3_ex_for_rt(mut r: fletch_web.WebGpuRecorder, drop_rt: u32) {
     let old_len = r.d3_ex.len()
     let keep_d3: Vec<fletch_web.WebDraw3DExItem> = []
+    let keep_ext_idx: Vec<u32> = []
     let d3_remap: Vec<u32> = Vec.filled(old_len, 0xFFFFFFFFu32)
     for i in 0..old_len {
         if (r.d3_ex[i].target_rt & 0xFFu32) != drop_rt {
             d3_remap[i] = keep_d3.len().to_u32()
             keep_d3.push(r.d3_ex[i])
+            keep_ext_idx.push(if i < r.d3_ex_ext_idx.len() { r.d3_ex_ext_idx[i] } else { 0u32 })
         }
     }
     r.d3_ex = keep_d3
+    r.d3_ex_ext_idx = keep_ext_idx
     if r.skin_bindings.len() >= 3u64 {
         let new_bind: Vec<u32> = []
         let bi: u64 = 0u64
@@ -1019,7 +1085,7 @@ priv fn mw_draw_mesh_slot_legacy_gpu_skinned_c3d(
     let ah = r.active_height()
     let aw = r.active_width()
     let aspect = if ah > 0u32 { aw.to_f32() / ah.to_f32() } else { 1.0f32 }
-    mw_record_ext3d(mut r)
+    let ext_idx = mw_record_ext3d_index(mut r)
     let live_maps = mw_live_pbr_maps(r)
     let u_idx = mw_push_active_u3d(mut r, cam, live_maps, aspect)
     let packed_rt = mw_pack_c3d_target_rt(target_rt & 0xFFu32, c3d_idx1)
@@ -1036,6 +1102,7 @@ priv fn mw_draw_mesh_slot_legacy_gpu_skinned_c3d(
         target_rt: packed_rt,
         flags: pbr_flags,
     })
+    r.d3_ex_ext_idx.push(ext_idx)
 }
 
 /// Persistent GPU-pass Wasm32 layer backed by caller-owned `std.hot` box handles (`u64`).
@@ -1732,6 +1799,52 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
+    fn clear_stencil(val: u8) {
+        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
+            r.flush_2d()
+            let target_rt = r.active_rt_id()
+            if target_rt > 0u32 { mw_touch_active_rt_if_resumed(mut r) }
+            let has_3d = if target_rt == 0u32 {
+                r.has_3d_drawn
+            } else if target_rt < 32u32 {
+                (r.has_3d_drawn_mask & (1u32 << target_rt)) != 0u32
+            } else {
+                false
+            }
+            let overlay_bit: u32 = if has_3d { 1u32 } else { 0u32 }
+            let (sc_x, sc_y, sc_w, sc_h) = match r.scissor {
+                .Some(sc) => (sc.x, sc.y, sc.w, sc.h),
+                .None => (0i32, 0i32, 0i32, 0i32),
+            }
+            r.d2_ex.push(fletch_web.WebDraw2DExItem {
+                first_index: 0u32,
+                index_count: 0u32,
+                tex_slot: (5u32 << 16u32) | (val.to_u32() << 24u32),
+                flags: r.pack_d2_flags(overlay_bit, 0u32, target_rt),
+                sc_x,
+                sc_y,
+                sc_w,
+                sc_h,
+            })
+            let _ = std.hot.try_box_put(rec_h, move r)
+        }
+    }
+    fn set_stencil_mode(mode: fletch_2d.StencilMode) {
+        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
+            r.flush_2d()
+            r.stencil_mode = mode
+            let _ = std.hot.try_box_put(rec_h, move r)
+        }
+    }
+    fn stencil_mode() -> fletch_2d.StencilMode {
+        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
+            let m = r.stencil_mode
+            let _ = std.hot.try_box_put(rec_h, move r)
+            m
+        } else {
+            .Off
+        }
+    }
     fn load_render_texture(rt_w: u32, rt_h: u32) -> fletch_core.RenderTextureId {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             let rt = r.load_rt_gpu_ex(rt_w, rt_h, 1u32, false)
@@ -1761,6 +1874,18 @@ pub layer MangoWebGpuCanvas(
             }
             r.flush_2d()
             let ok = r.copy_render_texture_depth(src, dst)
+            let _ = std.hot.try_box_put(rec_h, move r)
+            ok
+        } else { false }
+    }
+    fn copy_render_texture_color(src: fletch_core.RenderTextureId, dst: fletch_core.RenderTextureId) -> bool {
+        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
+            if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
+                mw_flush_3d_with_s3d(mut r, mut s3d)
+                let _ = std.hot.try_box_put(s3d_h, move s3d)
+            }
+            r.flush_2d()
+            let ok = r.copy_render_texture_color(src, dst)
             let _ = std.hot.try_box_put(rec_h, move r)
             ok
         } else { false }
@@ -2063,6 +2188,15 @@ pub layer MangoWebGpuCanvas(
             let _ = std.hot.try_box_put(rec_h, move r)
         }
     }
+    fn draw_shader_quads(id: fletch_core.ShaderId, tex: fletch_core.TextureId, quads: [fletch_2d.ShaderQuad2D], time: f32, seed: f32) {
+        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
+            if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
+                s2d.push_quads_draw(mut r, id, tex, quads, time, seed)
+                let _ = std.hot.try_box_put(s2d_h, move s2d)
+            }
+            let _ = std.hot.try_box_put(rec_h, move r)
+        }
+    }
     fn draw_postfx_depth(pass: fletch_2d.PostFxPass, color_tex: fletch_core.TextureId, depth_tex: fletch_core.TextureId, dst: fletch_core.RectF, time: f32) {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
             r.push_postfx_cmd_gpu(pass, color_tex, depth_tex, dst, time)
@@ -2240,14 +2374,13 @@ pub layer MangoWebGpuCanvas(
             for i in 0..r.d2_ex.len() { out_d2_ex[i] = r.d2_ex[i] }
             for i in 0..r.rt_descs.len() { out_rt_desc[i] = r.rt_descs[i] }
             for i in 0..r.postfx_cmds.len() { out_postfx[i] = r.postfx_cmds[i] }
-            let env_sky = if r.has_skybox {
-                fletch_3d.Skybox3D {
-                    zenith: r.sky_draw_skybox.zenith, horizon: r.sky_draw_skybox.horizon,
-                    ground: r.sky_draw_skybox.ground, sun_dir: r.sky_draw_skybox.sun_dir,
-                    ibl_strength: if r.has_ibl { r.ibl_skybox.ibl_strength } else { 0.0f32 },
-                    sun_glow: r.sky_draw_skybox.sun_glow,
-                }
-            } else { r.ibl_skybox }
+            let env_sky = if r.has_ibl {
+                r.ibl_skybox
+            } else if r.has_skybox {
+                r.sky_draw_skybox
+            } else {
+                r.ibl_skybox
+            }
             out_env = mw_pack_env(r.shadow_cfg, env_sky, r.has_ibl, 1.0f32)
             out_sky = r.sky_uniforms
             let c3d_lens = (0u32, 0u32, 0u32)
@@ -2259,7 +2392,7 @@ pub layer MangoWebGpuCanvas(
             let c2d_lens = (0u32, 0u32, 0u32)
             if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
                 s2d.ensure_sources()
-                c2d_lens = (s2d.c2d_descs.len().to_u32(), s2d.c2d_draws.len().to_u32(), s2d.c2d_src_bytes.len().to_u32())
+                c2d_lens = (s2d.c2d_descs.len().to_u32(), s2d.c2d_draws.len().to_u32(), s2d.total_src_bytes().to_u32())
                 let _ = std.hot.try_box_put(s2d_h, move s2d)
             }
             let env_slot = if r.env_map_slot != 0u32 { r.env_map_slot } else { mw_map_tex_slot(r, r.env_map_tex) }
@@ -2287,6 +2420,44 @@ pub layer MangoWebGpuCanvas(
         let ok = if r.has_ext3d_frame { 1u32 } else { 0u32 }
         let _ = std.hot.try_box_put(rec_h, move r)
         ok
+    }
+    fn export_ext_3d_palette(mut out_ext3d: [fletch_web.WebExt3DUniforms], mut out_d3_ext_idx: [u32]) -> u32 {
+        let .Some(r) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) else { return 0u32 }
+        let res = 0u32
+        if r.ext3d_palette.len() == 0u64 {
+            if r.has_ext3d_frame && out_ext3d.len() > 0u64 {
+                out_ext3d[0u64] = r.last_ext3d.clone()
+                let nd = std.num.min(r.d3_ex.len(), out_d3_ext_idx.len())
+                for di in 0..nd { out_d3_ext_idx[di] = 0u32 }
+                res = 1u32
+            }
+        } else {
+            let count = std.num.min(r.ext3d_palette.len(), out_ext3d.len())
+            if count > 0u64 {
+                for i in 0..count {
+                    out_ext3d[i] = r.ext3d_palette[i].clone()
+                }
+                let nd = std.num.min(r.d3_ex_ext_idx.len(), out_d3_ext_idx.len())
+                for di in 0..nd {
+                    let idx = r.d3_ex_ext_idx[di]
+                    out_d3_ext_idx[di] = if idx.to_u64() < count { idx } else { 0u32 }
+                }
+                res = count.to_u32()
+            }
+        }
+        let _ = std.hot.try_box_put(rec_h, move r)
+        res
+    }
+    fn reuse_cached_shader_2d(id: fletch_core.ShaderId, uses_tex: bool, uses_depth: bool, uses_screen: bool, uses_quad: bool) -> fletch_core.ShaderId {
+        let fl = (if uses_tex { 1u32 } else { 0u32 })
+            | (if uses_depth { 2u32 } else { 0u32 })
+            | (if uses_quad { 8u32 } else { 0u32 })
+            | (if uses_screen { 16u32 } else { 0u32 })
+        if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
+            let out = s2d.mark_cached(id, fl)
+            let _ = std.hot.try_box_put(s2d_h, move s2d)
+            out
+        } else { id }
     }
     fn export_custom_shaders_3d(
         mut out_descs: [fletch_web.WebShader3DDesc],
@@ -2324,10 +2495,22 @@ pub layer MangoWebGpuCanvas(
         }
         s2d.ensure_sources()
         let ok = 0u32
-        if s2d.c2d_descs.len() <= out_descs.len() && s2d.c2d_draws.len() <= out_draws.len() && s2d.c2d_src_bytes.len() <= out_src.len() {
+        let total_src = s2d.total_src_bytes()
+        if s2d.c2d_descs.len() <= out_descs.len() && s2d.c2d_draws.len() <= out_draws.len() && total_src <= out_src.len() {
+            let src_aligned = if s2d.c2d_quad_bytes.len() > 0u64 {
+                (s2d.c2d_src_bytes.len() + 3u64) & 0xFFFFFFFFFFFFFFFCu64
+            } else {
+                s2d.c2d_src_bytes.len()
+            }
             for i in 0..s2d.c2d_descs.len() { out_descs[i] = s2d.c2d_descs[i] }
-            for i in 0..s2d.c2d_draws.len() { out_draws[i] = s2d.c2d_draws[i] }
+            for i in 0..s2d.c2d_draws.len() {
+                let d = s2d.c2d_draws[i]
+                if d.pad1 > 0u32 { d.pad0 = d.pad0 + src_aligned.to_u32() }
+                out_draws[i] = d
+            }
             for i in 0..s2d.c2d_src_bytes.len() { out_src[i] = s2d.c2d_src_bytes[i] }
+            for i in s2d.c2d_src_bytes.len()..src_aligned { out_src[i] = 0u8 }
+            for i in 0..s2d.c2d_quad_bytes.len() { out_src[src_aligned + i] = s2d.c2d_quad_bytes[i] }
             ok = 1u32
         }
         let _ = std.hot.try_box_put(s2d_h, move s2d)
@@ -2343,8 +2526,12 @@ pub layer MangoWebGpuCanvas(
         let .Some(r) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) else { return 0u32 }
         if r.v3_tangs.len() > 0u64 {
             let want = r.v3.len() * 4u64
-            while r.v3_tangs.len() < want {
-                r.v3_tangs.push(1.0f32); r.v3_tangs.push(0.0f32); r.v3_tangs.push(0.0f32); r.v3_tangs.push(1.0f32)
+            if r.v3_tangs.len() < want {
+                let extra = (want - r.v3_tangs.len() + 3u64) / 4u64
+                r.v3_tangs.reserve(extra * 4u64)
+                for _k in 0..extra {
+                    r.v3_tangs.push(1.0f32); r.v3_tangs.push(0.0f32); r.v3_tangs.push(0.0f32); r.v3_tangs.push(1.0f32)
+                }
             }
         }
         let need_v3 = r.v3_tangs.len()
@@ -2354,9 +2541,13 @@ pub layer MangoWebGpuCanvas(
             for idx in 0..r.mesh_gpu_slots.len() {
                 let slot = r.mesh_gpu_slots[idx]
                 if slot > 0u32 && r.gpu_meshes.slot_has_tangents(idx) {
-                    let vc = r.gpu_meshes.slot_counts(idx).0
+                    let raw_gen = if idx < r.mesh_uploaded_gen.len() { r.mesh_uploaded_gen[idx] & 0x7FFFFFFFu32 } else { 0u32 }
+                    let already_sent = raw_gen != 0u32 && idx < r.mesh_tangs_uploaded_gen.len() && r.mesh_tangs_uploaded_gen[idx] == raw_gen
                     need_md = need_md + 4u64
-                    need_mt = need_mt + vc * 4u64
+                    if !already_sent {
+                        let vc = r.gpu_meshes.slot_counts(idx).0
+                        need_mt = need_mt + vc * 4u64
+                    }
                 }
             }
         }
@@ -2374,22 +2565,41 @@ pub layer MangoWebGpuCanvas(
                 for idx in 0..r.mesh_gpu_slots.len() {
                     let slot = r.mesh_gpu_slots[idx]
                     if slot > 0u32 && r.gpu_meshes.slot_has_tangents(idx) {
-                        let vc = r.gpu_meshes.slot_counts(idx).0
-                        let foff = mt_cur.to_u32()
-                        let fcnt = (vc * 4u64).to_u32()
-                        let gen = if idx < r.mesh_uploaded_gen.len() { r.mesh_uploaded_gen[idx] } else { 0u32 }
-                        out_mesh_descs[md_cur] = slot
-                        out_mesh_descs[md_cur + 1u64] = foff
-                        out_mesh_descs[md_cur + 2u64] = fcnt
-                        out_mesh_descs[md_cur + 3u64] = gen
-                        md_cur = md_cur + 4u64
-                        for vi in 0..vc {
-                            let t = r.gpu_meshes.slot_tangent(idx, vi)
-                            out_mesh_tangs[mt_cur] = t.x
-                            out_mesh_tangs[mt_cur + 1u64] = t.y
-                            out_mesh_tangs[mt_cur + 2u64] = t.z
-                            out_mesh_tangs[mt_cur + 3u64] = t.w
-                            mt_cur = mt_cur + 4u64
+                        let raw_gen = if idx < r.mesh_uploaded_gen.len() { r.mesh_uploaded_gen[idx] & 0x7FFFFFFFu32 } else { 0u32 }
+                        let already_sent = raw_gen != 0u32 && idx < r.mesh_tangs_uploaded_gen.len() && r.mesh_tangs_uploaded_gen[idx] == raw_gen
+                        if already_sent {
+                            out_mesh_descs[md_cur] = slot
+                            out_mesh_descs[md_cur + 1u64] = 0u32
+                            out_mesh_descs[md_cur + 2u64] = 0u32
+                            out_mesh_descs[md_cur + 3u64] = raw_gen | 0x80000000u32
+                            md_cur = md_cur + 4u64
+                        } else {
+                            let vc = r.gpu_meshes.slot_counts(idx).0
+                            let foff = mt_cur.to_u32()
+                            let fcnt = (vc * 4u64).to_u32()
+                            out_mesh_descs[md_cur] = slot
+                            out_mesh_descs[md_cur + 1u64] = foff
+                            out_mesh_descs[md_cur + 2u64] = fcnt
+                            out_mesh_descs[md_cur + 3u64] = raw_gen
+                            md_cur = md_cur + 4u64
+                            for vi in 0..vc {
+                                let t = r.gpu_meshes.slot_tangent(idx, vi)
+                                out_mesh_tangs[mt_cur] = t.x
+                                out_mesh_tangs[mt_cur + 1u64] = t.y
+                                out_mesh_tangs[mt_cur + 2u64] = t.z
+                                out_mesh_tangs[mt_cur + 3u64] = t.w
+                                mt_cur = mt_cur + 4u64
+                            }
+                            if raw_gen != 0u32 {
+                                let need = idx + 1u64
+                                if r.mesh_tangs_uploaded_gen.len() < need {
+                                    r.mesh_tangs_uploaded_gen.reserve(need - r.mesh_tangs_uploaded_gen.len())
+                                    while r.mesh_tangs_uploaded_gen.len() < need {
+                                        r.mesh_tangs_uploaded_gen.push(0u32)
+                                    }
+                                }
+                                r.mesh_tangs_uploaded_gen[idx] = raw_gen
+                            }
                         }
                     }
                 }

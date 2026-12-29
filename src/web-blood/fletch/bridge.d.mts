@@ -1,4 +1,5 @@
 export const WEB_INPUT_PACKET_EX_BYTES: number;
+export const M15_EXT3D_BYTES: number;
 
 export interface M15Limits {
   maxV3: number;
@@ -113,12 +114,16 @@ export interface M15SkinBinding {
 }
 
 export interface M15WebRenderer {
+  name?: 'webgpu' | 'webgl2';
   backend: 'webgpu' | 'webgl2';
+  canvas?: HTMLCanvasElement;
   compressedTexMask: number;
   isLost?: () => boolean;
+  resize?: (newW: number, newH: number, dpr?: number) => { width: number; height: number };
   syncMeshes: (descs: M15MeshDesc[], vertsBytes: Uint8Array, indicesBytes: Uint8Array) => void;
   syncCompressedTextures: (descs: M15CompressedTexDesc[], bytes: Uint8Array) => void;
-  setExt3D: (bytes: Uint8Array) => void;
+  setExt3D: (bytes: Uint8Array | null) => void;
+  setExt3DPalette: (bytes: Uint8Array | null, count: number, idxU32?: Uint32Array | null) => void;
   syncShaders3D: (descs: M15Shader3DDesc[], srcBytes: Uint8Array, drawsBytes: Uint8Array) => void;
   syncShaders2D: (descs: M15Shader2DDesc[], srcBytes: Uint8Array, drawsBytes: Uint8Array) => void;
   syncTangents3D: (
@@ -181,6 +186,10 @@ export function createM15WebRenderer(opts: {
   height?: number;
   preferredBackend?: 'auto' | 'webgpu' | 'webgl2';
   allowSoftwareAdapter?: boolean;
+  fallbackOnLost?: boolean;
+  onFallback?: (info: { backend: 'webgl2'; canvas: HTMLCanvasElement; previousCanvas: HTMLCanvasElement; info: unknown }) => void;
   onDeviceLost?: (info: unknown) => void;
   onUncapturedError?: (ev: unknown) => void;
+  onContextLost?: (ev: unknown) => void;
+  onContextRestored?: (ev: unknown) => void;
 }): Promise<M15WebRenderer>;

@@ -4,7 +4,9 @@ Package {
     caps: [.Fs, .Stdio, .Env, .Clock]
     test_caps: [.Fs, .Stdio]
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "5033d3fa4583dc3b10a410a43a49802aa713f0c7", path: "pkg/fletch" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch" } },
+        Dep { name: "fletch_audio", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_audio" } },
+        Dep { name: "fletch_ui", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_ui" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
         Dep { name: "mango_studio" },
