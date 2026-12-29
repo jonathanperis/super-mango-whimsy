@@ -717,10 +717,9 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     }
     let rt_post_extra: Vec<fletch_core.RenderTextureId> = []
     if config.enable_hdr_postfx && config.use_unique_post_rts {
+        // Max 5 unique Web post targets after fusing bloom + AgX + vignette: SSAO(a), Mist(b), GodRays(0), DoF(1), OutputGrade(2)
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
-        rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
-        rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
         rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
     }
     let sky_dome_gpu = fletch_3d.load_mesh_gpu(build_sky_dome_mesh(68.0f32))
