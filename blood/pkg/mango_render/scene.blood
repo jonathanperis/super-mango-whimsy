@@ -2640,6 +2640,7 @@ priv fn draw_stage_entities(
     }
     let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
     let use_sculpted_plat = !r.kit.platform_tile_gpu.is_none()
+    let unified_glacier_plat = use_sculpted_plat && r.stage.biome == .FrostbiteGlacier
     let fpid_opt = bank.find_model_idx("float_platform")
     if use_sculpted_plat || fpid_opt is .Some(_) {
         let insts: Vec<fletch_3d.Instance3D> = []
@@ -2662,7 +2663,10 @@ priv fn draw_stage_entities(
                         static_plat_tint
                     }
                     let top_y = mp.cur_pos.y + mp.half_ext.y
-                    if use_sculpted_plat {
+                    if unified_glacier_plat {
+                        let full_w = mp.half_ext.x * 2.0f32
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), tint))
+                    } else if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                         let tile_sx = piece_w / 0.333333f32
                         for k in 0..count {
@@ -2680,7 +2684,13 @@ priv fn draw_stage_entities(
                 if fp.is_dynamic { continue }
                 let fp_y = mango_core.wy(fp.y_px.to_f64()).to_f32()
                 let t_col = if use_sculpted_plat { fletch_core.WHITE } else { static_plat_tint }
-                if use_sculpted_plat {
+                if unified_glacier_plat {
+                    let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
+                    let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
+                    if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
+                    }
+                } else if use_sculpted_plat {
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
@@ -2700,7 +2710,13 @@ priv fn draw_stage_entities(
                 let fp = r.stage.float_platforms[fi]
                 let t_col = if use_sculpted_plat { fletch_core.WHITE } else if fp.is_dynamic { wave_plat_tint } else { static_plat_tint }
                 let py = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                if use_sculpted_plat {
+                if unified_glacier_plat {
+                    let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
+                    let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
+                    if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
+                    }
+                } else if use_sculpted_plat {
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
