@@ -1,0 +1,1259 @@
+namespace mango_core
+
+/// Raycasts downward via `CollisionWorld3D.trace_ray` to find ground height beneath `(x, y, z)`.
+pub fn MangoFletchWorld.ground_y_at(w: view MangoFletchWorld, x: f32, y: f32, z: f32) -> Option<f32> {
+    let qf = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(w.player_collider)
+    let tr = w.cw.trace_ray(math.Vec3.new(x, y + 0.25f32, z), math.Vec3.NEG_Y, 12.0f32, qf)
+    if tr.hit && !tr.start_solid && std.f32.is_finite(tr.end_pos.y) {
+        .Some(tr.end_pos.y)
+    } else {
+        .None
+    }
+}
+
+priv fn aabb_overlap_3d(a_pos: math.Vec3, a_he: math.Vec3, b_pos: math.Vec3, b_he: math.Vec3) -> bool {
+    std.f32.abs(a_pos.x - b_pos.x) <= (a_he.x + b_he.x) &&
+    std.f32.abs(a_pos.y - b_pos.y) <= (a_he.y + b_he.y) &&
+    std.f32.abs(a_pos.z - b_pos.z) <= (a_he.z + b_he.z)
+}
+
+@overflow(wrap)
+priv fn hash_mix_f32(h: u64, v: f32) -> u64 {
+    let q = (v * 1000.0f32).to_i64().to_u64()
+    (h ^ q) * 1099511628211u64
+}
+
+priv fn count_alive_enemies(w: view MangoFletchWorld) -> u32 {
+    let n = 0u32
+    for i in 0..w.enemies.len() {
+        if w.enemies[i].alive { n = n + 1u32 }
+    }
+    n
+}
+
+priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bool, f32, f32) {
+    if !force_respawn && (w.invuln_timer > 0.0f32 || w.star_power_timer > 0.0f32) {
+        return (false, 0.0f32, 0.0f32)
+    }
+    w.hurt_count = w.hurt_count + 1u32
+    w.emitter.config.origin = math.Vec3.new(w.char_state.pos.x, w.char_state.pos.y + 0.35f32, 0.08f32)
+    let _ = w.emitter.emit_burst(10u32)
+    if w.hearts > 1u32 {
+        w.hearts = w.hearts - 1u32
+        w.invuln_timer = 1.25f32
+        w.hurt_anim_timer = 0.34f32
+        w.ground_pound_state = 0u8
+        w.is_rolling = false
+        w.is_roll_jumping = false
+        w.is_crouching = false
+        w.is_backflipping = false
+        w.is_skidding = false
+        w.is_side_flipping = false
+        w.is_fast_falling = false
+        w.is_teetering = false
+        w.teeter_dir = 0i8
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.in_water_prev = false
+        w.climb_detach_timer = 0.0f32
+        w.air_down_tap_timer = 0.0f32
+        w.roll_coyote_timer = 0.0f32
+        w.stomp_combo = 0u32
+        w.flip_timer = 0.0f32
+        if force_respawn {
+            w.move_vx = 0.0f32
+            w.on_climbable = false
+            w.char_state = fletch_physics3d.CharacterState3D.at(w.respawn_pos)
+            let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
+        } else {
+            w.char_state.vel.y = 4.6f32
+            w.char_state.grounded = false
+        }
+        (true, 0.28f32, 0.05f32)
+    } else {
+        w.hearts = 0u32
+        w.game_over = true
+        w.goal_reached = false
+        w.hurt_anim_timer = 0.34f32
+        w.ground_pound_state = 0u8
+        w.air_down_tap_timer = 0.0f32
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.in_water_prev = false
+        w.climb_detach_timer = 0.0f32
+        w.is_rolling = false
+        w.is_crouching = false
+        w.is_fast_falling = false
+        w.flip_timer = 0.0f32
+        (true, 0.38f32, 0.06f32)
+    }
+}
+
+/// Steps one fixed tick through Fletch `PhysicsWorld3D.step_with_collision`,
+/// `CharacterState3D.step_in_world`, sprint, wall-slide/wall-jump, variable jump cut,
+/// ground-pound, kinematic rails/crumble bridges, sensors, checkpoints, clear conditions,
+/// Star Power, hearts/respawn, all enemy kinds, and `ParticleEmitter3D.update_in_world`.
+pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw_dt: f32) -> MangoFletchStepReport {
+    let dt = if std.f32.is_finite(raw_dt) && raw_dt > 0.0f32 { std.f32.min(raw_dt, 0.05f32) } else { 1.0f32 / 60.0f32 }
+    if w.game_over {
+        return MangoFletchStepReport {
+            player_pos: w.char_state.pos,
+            player_vel: math.Vec3.ZERO,
+            grounded: w.char_state.grounded,
+            in_water: false, on_slippery: false, on_climbable: false,
+            jumped: false, stepped_up: false,
+            world_contacts: 0u32, body_contacts: 0u32, sensor_events: 0u32,
+            coins_collected: w.coins_collected, wonder_coins_collected: w.wonder_coins_collected,
+            keys_collected: w.keys_collected, p_switches_triggered: w.p_switches_triggered,
+            stomps: w.stomps, hurt: false, goal_reached: false,
+            particles_active: w.emitter.active_count(), fnv1a_state: 0u64,
+            hearts: 0u32, max_hearts: w.max_hearts, game_over: true,
+        }
+    }
+
+    w.time_sec = w.time_sec + dt
+    if w.invuln_timer > 0.0f32 { w.invuln_timer = std.f32.max(0.0f32, w.invuln_timer - dt) }
+    if w.star_power_timer > 0.0f32 { w.star_power_timer = std.f32.max(0.0f32, w.star_power_timer - dt) }
+    if w.wall_coyote_timer > 0.0f32 { w.wall_coyote_timer = std.f32.max(0.0f32, w.wall_coyote_timer - dt) }
+    if w.climb_detach_timer > 0.0f32 { w.climb_detach_timer = std.f32.max(0.0f32, w.climb_detach_timer - dt) }
+    if w.bounce_cooldown > 0.0f32 { w.bounce_cooldown = std.f32.max(0.0f32, w.bounce_cooldown - dt) }
+    if w.roll_cooldown > 0.0f32 { w.roll_cooldown = std.f32.max(0.0f32, w.roll_cooldown - dt) }
+    if w.roll_coyote_timer > 0.0f32 { w.roll_coyote_timer = std.f32.max(0.0f32, w.roll_coyote_timer - dt) }
+    if w.skid_grace_timer > 0.0f32 { w.skid_grace_timer = std.f32.max(0.0f32, w.skid_grace_timer - dt) }
+    if w.air_down_tap_timer > 0.0f32 { w.air_down_tap_timer = std.f32.max(0.0f32, w.air_down_tap_timer - dt) }
+    if w.water_skim_timer > 0.0f32 { w.water_skim_timer = std.f32.max(0.0f32, w.water_skim_timer - dt) }
+    if w.land_anim_timer > 0.0f32 { w.land_anim_timer = std.f32.max(0.0f32, w.land_anim_timer - dt) }
+    if w.hurt_anim_timer > 0.0f32 { w.hurt_anim_timer = std.f32.max(0.0f32, w.hurt_anim_timer - dt) }
+    if w.flip_timer > 0.0f32 { w.flip_timer = std.f32.max(0.0f32, w.flip_timer - dt) }
+    for s in mut w.sensors {
+        if s.cooldown > 0.0f32 {
+            s.cooldown = std.f32.max(0.0f32, s.cooldown - dt)
+        }
+    }
+    if w.goal_reached { w.victory_timer = w.victory_timer + dt }
+    let duck_pressed = inp.duck_held && !w.duck_prev
+    let sprint_pressed = inp.sprint && !w.sprint_prev
+    w.duck_prev = inp.duck_held
+    w.sprint_prev = inp.sprint
+    let hurt_this_tick = false
+    let wall_sliding = false
+    let wall_jumped = false
+    let gp_landed = false
+    let bounced = false
+    let bounce_tier: u8 = 0u8
+    let bounce_super = false
+    let bridge_creaked = false
+    let crumble_triggered = false
+    let float_crumbled = false
+    let stood_on_mp = false
+    let secret_stash_found = false
+    let cp_activated = false
+    let wonder_flower_triggered = false
+    let wonder_seed_triggered = false
+    let bloom_hop_triggered = false
+    let bud_bloom_reward: u8 = 0u8
+    let landed_this_tick = false
+    let water_skimmed = false
+    let shake_impulse = 0.0f32
+    let hit_stop_sec = 0.0f32
+    w.last_goal_blocked_reason = ""
+
+    // 1. Update kinematic moving platforms (sine, rail, crumble, wonder_wave, track) + carry standing player
+    let p_feet = w.char_state.pos
+    let was_grounded_pre = w.char_state.grounded
+    let carry_dx = 0.0f32
+    let carry_dy = 0.0f32
+    let mp_ps_timer = w.p_switch_timer
+    let mp_ps_mask = w.p_switch_channel_mask
+    for mp in mut w.moving_plats {
+        if !mp.active {
+            if mp.is_bridge && mp.fall_y > -6.0f32 {
+                mp.fall_vel_y = mp.fall_vel_y - 16.0f32 * dt
+                mp.fall_y = mp.fall_y + mp.fall_vel_y * dt
+            }
+            continue
+        }
+        if !fw_channel_visible_raw(mp_ps_timer, mp_ps_mask, mp.channel) {
+            let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
+            continue
+        }
+        mp.prev_pos = mp.cur_pos
+        let on_top_tol = if mp.is_bridge { 0.24f32 } else { 0.16f32 }
+        let on_top =
+            std.f32.abs(p_feet.x - mp.prev_pos.x) <= mp.half_ext.x + 0.22f32 &&
+            std.f32.abs(p_feet.y - (mp.prev_pos.y + mp.half_ext.y)) <= on_top_tol
+        if on_top { stood_on_mp = true }
+        if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
+            if on_top && !mp.triggered {
+                mp.triggered = true
+                bridge_creaked = true
+            }
+            if mp.triggered {
+                mp.timer = mp.timer + dt
+                if mp.timer >= 0.45f32 {
+                    mp.active = false
+                    mp.fall_vel_y = -1.2f32
+                    if mp.is_bridge { crumble_triggered = true } else { float_crumbled = true }
+                    let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
+                }
+            }
+        } else if mp.kind == FW_PLAT_RAIL && mp.rail_index >= 0i32 && mp.rail_index.to_u64() < w.rails.len() {
+            let ri = mp.rail_index.to_u64()
+            let r_cnt = w.rails[ri].tiles_x.len().to_f32()
+            if r_cnt >= 2.0f32 {
+                if w.rails[ri].closed {
+                    mp.rail_t = pos_mod_f32(mp.rail_t + mp.speed * dt, r_cnt)
+                } else {
+                    mp.rail_t = mp.rail_t + mp.speed * mp.rail_dir * dt
+                    if mp.rail_t >= r_cnt - 1.0f32 {
+                        mp.rail_t = r_cnt - 1.0f32
+                        mp.rail_dir = -1.0f32
+                    } else if mp.rail_t <= 0.0f32 {
+                        mp.rail_t = 0.0f32
+                        mp.rail_dir = 1.0f32
+                    }
+                }
+                let t_safe = if !w.rails[ri].closed && mp.rail_t >= r_cnt - 1.0f32 { r_cnt - 1.0001f32 } else { mp.rail_t }
+                let (rpx, rpy) = eval_rail_px(w.rails[ri], t_safe)
+                let next_p = math.Vec3.new(wx(rpx.to_f64()).to_f32(), wy(rpy.to_f64()).to_f32(), mp.base_pos.z)
+                mp.cur_pos = next_p
+                let _ = w.cw.set_transform(mp.collider, next_p, math.Quat.IDENTITY)
+                if was_grounded_pre && on_top {
+                    carry_dx = carry_dx + (next_p.x - mp.prev_pos.x)
+                    carry_dy = carry_dy + (next_p.y - mp.prev_pos.y)
+                }
+            }
+        } else if mp.kind == FW_PLAT_WONDER_WAVE {
+            let target_amp = if w.wonder_active { 26.0f32 } else { 5.0f32 }
+            let target_freq = if w.wonder_active { std.f32.max(2.0f32, mp.speed) } else { 1.1f32 }
+            mp.wave_amp_px = mp.wave_amp_px + (target_amp - mp.wave_amp_px) * std.f32.min(1.0f32, dt * 3.5f32)
+            mp.wave_phase = mp.wave_phase + target_freq * dt
+            let max_safe_top_y = (FLOOR_Y - 12.0 - 22.0).to_f32()
+            let y_px = std.f32.min(max_safe_top_y, mp.init_y_px + std.f32.sin(mp.wave_phase) * mp.wave_amp_px)
+            let next_p = math.Vec3.new(mp.base_pos.x, wy(y_px.to_f64()).to_f32() - mp.half_ext.y, mp.base_pos.z)
+            mp.cur_pos = next_p
+            let _ = w.cw.set_transform(mp.collider, next_p, math.Quat.IDENTITY)
+            if was_grounded_pre && on_top {
+                carry_dx = carry_dx + (next_p.x - mp.prev_pos.x)
+                carry_dy = carry_dy + (next_p.y - mp.prev_pos.y)
+            }
+        } else if mp.kind == FW_PLAT_TRACK && mp.track_index >= 0i32 && mp.track_index.to_u64() < w.tracks.len() {
+            let ti = mp.track_index.to_u64()
+            let (tpx, tpy, _dropped) = eval_track_px(w.tracks[ti], w.time_sec, mp.phase)
+            let next_p = math.Vec3.new(wx(tpx.to_f64()).to_f32(), wy(tpy.to_f64()).to_f32() - mp.half_ext.y, mp.base_pos.z)
+            mp.cur_pos = next_p
+            let _ = w.cw.set_transform(mp.collider, next_p, math.Quat.IDENTITY)
+            if was_grounded_pre && on_top {
+                carry_dx = carry_dx + (next_p.x - mp.prev_pos.x)
+                carry_dy = carry_dy + (next_p.y - mp.prev_pos.y)
+            }
+        } else {
+            let s = std.f32.sin(w.time_sec * mp.speed + mp.phase)
+            let next_p = math.Vec3.new(mp.base_pos.x + mp.amp_x * s, mp.base_pos.y + mp.amp_y * s, mp.base_pos.z)
+            mp.cur_pos = next_p
+            let _ = w.cw.set_transform(mp.collider, next_p, math.Quat.IDENTITY)
+            if was_grounded_pre && on_top {
+                carry_dx = carry_dx + (next_p.x - mp.prev_pos.x)
+                carry_dy = carry_dy + (next_p.y - mp.prev_pos.y)
+            }
+        }
+    }
+    if carry_dx != 0.0f32 || carry_dy != 0.0f32 {
+        w.char_state.pos.x = w.char_state.pos.x + carry_dx
+        w.char_state.pos.y = w.char_state.pos.y + carry_dy
+    }
+
+    // 1b. Update circular saws & rail/track spike blocks
+    for sw in mut w.saws {
+        if !sw.active { continue }
+        if sw.track_index >= 0i32 && sw.track_index.to_u64() < w.tracks.len() {
+            let (tpx, tpy, dropped) = eval_track_px(w.tracks[sw.track_index.to_u64()], w.time_sec, sw.track_offset)
+            sw.pos.x = wx(tpx.to_f64()).to_f32()
+            sw.pos.y = wy(tpy.to_f64()).to_f32()
+            if dropped && sw.pos.y < -3.0f32 { sw.active = false }
+        } else if sw.x1 > sw.x0 {
+            let nx = sw.pos.x + sw.speed * sw.dir * dt
+            if nx <= sw.x0 { sw.pos.x = sw.x0; sw.dir = 1.0f32 }
+            else if nx >= sw.x1 { sw.pos.x = sw.x1; sw.dir = -1.0f32 }
+            else { sw.pos.x = nx }
+        }
+    }
+    let fallback_cam_px = std.f32.clamp(
+        px_from_wx(w.char_state.pos.x.to_f64()).to_f32() - GAME_W.to_f32() * 0.4f32,
+        0.0f32,
+        std.f32.max(0.0f32, px_from_wx(w.world_w3d.to_f64()).to_f32() - GAME_W.to_f32()),
+    )
+    let reveal_x_px = if inp.reveal_x_px >= 0.0f32 { inp.reveal_x_px } else { fallback_cam_px + GAME_W.to_f32() + 48.0f32 }
+    for sb in mut w.spike_blocks {
+        if !sb.active { continue }
+        if sb.waiting {
+            let sb_left_px = px_from_wx(sb.pos.x.to_f64()).to_f32() - 12.0f32
+            if sb_left_px < reveal_x_px {
+                sb.waiting = false
+            } else {
+                continue
+            }
+        }
+        if sb.detached {
+            sb.vel_y = sb.vel_y - 16.666f32 * dt
+            sb.pos.x = sb.pos.x + sb.vel_x * dt
+            sb.pos.y = sb.pos.y + sb.vel_y * dt
+            if sb.pos.y < -3.0f32 { sb.active = false }
+        } else if sb.track_index >= 0i32 && sb.track_index.to_u64() < w.tracks.len() {
+            let (tpx, tpy, dropped) = eval_track_px(w.tracks[sb.track_index.to_u64()], w.time_sec, sb.track_offset)
+            sb.pos.x = wx(tpx.to_f64()).to_f32()
+            sb.pos.y = wy(tpy.to_f64()).to_f32()
+            if dropped && sb.pos.y < -3.0f32 { sb.active = false }
+        } else if sb.rail_index >= 0i32 && sb.rail_index.to_u64() < w.rails.len() {
+            let ri = sb.rail_index.to_u64()
+            let r_cnt = w.rails[ri].tiles_x.len().to_f32()
+            if r_cnt >= 2.0f32 {
+                if w.rails[ri].closed {
+                    sb.rail_t = pos_mod_f32(sb.rail_t + sb.speed * dt, r_cnt)
+                } else {
+                    sb.rail_t = sb.rail_t + sb.speed * sb.rail_dir * dt
+                    if sb.rail_t >= r_cnt - 1.0f32 {
+                        if w.rails[ri].end_cap != 0i32 {
+                            sb.rail_t = r_cnt - 1.0f32
+                            sb.rail_dir = -1.0f32
+                        } else {
+                            sb.detached = true
+                            sb.vel_x = wsize((sb.speed * 16.0f32 * sb.rail_dir).to_f64()).to_f32()
+                            sb.vel_y = 0.0f32
+                            continue
+                        }
+                    } else if sb.rail_t <= 0.0f32 {
+                        sb.rail_t = 0.0f32
+                        sb.rail_dir = 1.0f32
+                    }
+                }
+                let t_safe = if !w.rails[ri].closed && sb.rail_t >= r_cnt - 1.0f32 { r_cnt - 1.0001f32 } else { sb.rail_t }
+                let (rpx, rpy) = eval_rail_px(w.rails[ri], t_safe)
+                sb.pos.x = wx(rpx.to_f64()).to_f32()
+                sb.pos.y = wy(rpy.to_f64()).to_f32()
+            }
+        }
+    }
+
+    // 2. Update kinematic patrolling enemies across all 5 kinds + multi-HP enrage & biome behavior
+    for en in mut w.enemies {
+        if !en.alive { continue }
+        if en.invuln_timer > 0.0f32 {
+            en.invuln_timer = std.f32.max(0.0f32, en.invuln_timer - dt)
+        }
+        if w.pw.position(en.body) is .Some(pos) {
+            if en.kind == FW_ENEMY_FISH {
+                let is_fast = en.vx >= 2.3f32
+                let period = if is_fast { 2.2f32 } else { 2.9f32 }
+                let active_frac = 0.62f32
+                let peak_h = if is_fast { 2.35f32 } else { 1.95f32 }
+                let t_cyc = pos_mod_f32(w.time_sec + en.phase, period)
+                let phase01 = t_cyc / period
+                let hop = if phase01 <= active_frac {
+                    let u = phase01 / active_frac
+                    4.0f32 * u * (1.0f32 - u) * peak_h
+                } else {
+                    -0.35f32
+                }
+                w.pw.set_position(en.body, math.Vec3.new(en.x0, en.base_y + hop, 0.08f32))
+            } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
+                let mid = (en.x0 + en.x1) * 0.5f32
+                let amp = (en.x1 - en.x0) * 0.5f32
+                let spd = if en.kind == FW_ENEMY_FAST_BIRD { 1.35f32 } else { 0.85f32 }
+                let nx = mid + amp * std.f32.sin(w.time_sec * spd + en.phase)
+                let ny = match w.biome {
+                    .CloudspireSkyway => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.2208f32,
+                    .StarlightWhimsy => en.base_y + std.f32.sin(w.time_sec * 2.4f32 + en.phase) * 0.42f32 + std.f32.sin(w.time_sec * 5.1f32 + en.phase) * 0.16f32,
+                    _ => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.16f32,
+                }
+                w.pw.set_position(en.body, math.Vec3.new(nx, ny, 0.08f32))
+            } else {
+                let enrage: f32 = if en.max_hp >= 3u8 && en.hp == 1u8 { 1.50f32 } else if en.max_hp >= 3u8 && en.hp == 2u8 { 1.25f32 } else { 1.0f32 }
+                let biome_spd: f32 = if en.kind == FW_ENEMY_SPIDER && w.biome == .FrostbiteGlacier { 1.20f32 } else { 1.0f32 }
+                let step_vx = en.vx * enrage * biome_spd
+                let nx = pos.x + step_vx * dt
+                if nx <= en.x0 { en.vx = std.f32.abs(en.vx) }
+                else if nx >= en.x1 { en.vx = -std.f32.abs(en.vx) }
+                let hop = if en.kind == FW_ENEMY_JUMP_SPIDER {
+                    let (hop_freq, hop_amp) = if en.boss && en.hp == 1u8 {
+                        (4.2f32, 1.05f32)
+                    } else if w.biome == .CanopyGlade {
+                        (3.8f32, 0.65f32)
+                    } else if w.biome == .MagmaBasalt {
+                        (3.1f32, 0.88f32)
+                    } else {
+                        (3.1f32, 0.65f32)
+                    }
+                    std.f32.max(0.0f32, std.f32.sin(w.time_sec * hop_freq + en.phase)) * hop_amp
+                } else { 0.0f32 }
+                let clamped_x = std.f32.clamp(nx, en.x0, en.x1)
+                w.pw.set_position(en.body, math.Vec3.new(clamped_x, en.base_y + hop, 0.08f32))
+            }
+        }
+    }
+
+    // 3. Step Fletch unified physics + collision world (pendulum axe joints + enemy sync + sensors)
+    let pstats = w.pw.step_with_collision(mut w.cw, dt, 6u32)
+
+    // 4. Pre-step 1:1 moveset (Roll, Crouch, Fast-Fall vs double-tap Ground-Pound, smooth inertia, Skid, Backflip, Side-Flip, Roll-Jump)
+    let qf = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(w.player_collider)
+    let was_grounded = w.char_state.grounded
+    let pre_step_vy = w.char_state.vel.y
+    let (pre_fc, pre_fs, _pre_col) = w.cw.point_contents_filtered(w.char_state.pos.add(math.Vec3.new(0.0f32, 0.12f32, 0.0f32)), qf)
+    let touching_climb = (pre_fc & fletch_core.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch_core.SURF_CLIMBABLE) != 0u32
+    let pre_on_climb = w.climb_detach_timer <= 0.0f32 && touching_climb && (w.on_climbable || std.f32.abs(inp.climb_y) > 0.1f32)
+    if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
+    else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
+
+    // Detect airborne double-tap Down or Down+Sprint or explicit ground_pound_pressed -> Ground-Pound (0.095s windup)
+    let trig_gp = inp.ground_pound_pressed
+    if pre_on_climb {
+        w.air_down_tap_timer = 0.0f32
+        trig_gp = false
+    } else if !was_grounded && w.ground_pound_state == 0u8 {
+        if duck_pressed {
+            if w.air_down_tap_timer > 0.0f32 {
+                trig_gp = true
+                w.air_down_tap_timer = 0.0f32
+            } else {
+                w.air_down_tap_timer = 0.24f32
+            }
+        }
+        if (inp.duck_held && sprint_pressed) || (duck_pressed && inp.sprint) {
+            trig_gp = true
+        }
+    }
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && trig_gp {
+        w.ground_pound_state = 1u8
+        w.ground_pound_timer = 0.095f32
+        w.is_fast_falling = false
+        w.is_rolling = false
+        w.is_backflipping = false
+        w.is_side_flipping = false
+        w.is_roll_jumping = false
+        w.move_vx = 0.0f32
+        w.char_state.vel = math.Vec3.ZERO
+    }
+
+    // Fast-Fall when holding Down in air (without triggering Ground-Pound or climbing)
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
+        w.is_fast_falling = true
+    } else {
+        w.is_fast_falling = false
+    }
+
+    // Roll (Down+Sprint on ground) & Crouch (Down on ground)
+    if was_grounded && w.ground_pound_state == 0u8 {
+        if ((inp.duck_held && sprint_pressed) || (duck_pressed && inp.sprint)) && w.roll_cooldown <= 0.0f32 && !w.is_rolling {
+            w.is_rolling = true
+            w.is_crouching = false
+            w.roll_dir = if inp.wish_x > 0.1f32 { 1i8 } else if inp.wish_x < -0.1f32 { -1i8 } else { w.facing_dir }
+            w.facing_dir = w.roll_dir
+            w.roll_timer = 0.34f32
+            w.roll_cooldown = 0.28f32
+            w.move_vx = w.roll_dir.to_f32() * 6.77f32
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(5u32)
+        }
+        if w.is_rolling {
+            w.roll_timer = w.roll_timer - dt
+            w.roll_coyote_timer = 0.18f32
+            if w.roll_timer <= 0.0f32 {
+                w.is_rolling = false
+                w.roll_timer = 0.0f32
+            }
+        }
+        w.is_crouching = inp.duck_held && !w.is_rolling
+    } else {
+        if w.is_rolling {
+            w.is_rolling = false
+            w.roll_timer = 0.0f32
+        }
+        w.is_crouching = false
+    }
+
+    // Environmental zone check (Ice)
+    let z_probe_x = w.char_state.pos.x
+    let z_probe_y = w.char_state.pos.y + 0.34f32
+    let in_ice_zone = false
+    for zi in 0..w.zones.len() {
+        let z = w.zones[zi]
+        if z_probe_x >= z.min_x && z_probe_x <= z.max_x && z_probe_y >= z.min_y && z_probe_y <= z.max_y {
+            if z.kind == FW_ZONE_ICE {
+                in_ice_zone = true
+            }
+        }
+    }
+
+    // Smooth horizontal inertia matching src/gameplay/player.ts (100 px/s walk, 250 px/s run)
+    let base_max_speed = if inp.sprint { 5.2083f32 * w.run_speed_scale } else { 2.0833f32 * w.walk_speed_scale }
+    let move_speed = if w.is_crouching { 0.94f32 } else { base_max_speed }
+    let prev_skid = w.is_skidding
+    w.is_skidding = false
+    let wish_vx = 0.0f32
+    if w.ground_pound_state != 0u8 {
+        w.move_vx = 0.0f32
+        wish_vx = 0.0f32
+    } else if w.is_rolling {
+        w.move_vx = w.roll_dir.to_f32() * 6.77f32
+        wish_vx = w.move_vx
+    } else {
+        let target_vx = inp.wish_x * move_speed
+        let has_input = std.f32.abs(inp.wish_x) > 0.05f32
+        let reversing = has_input && ((inp.wish_x > 0.0f32 && w.move_vx < -0.15f32) || (inp.wish_x < 0.0f32 && w.move_vx > 0.15f32))
+        if was_grounded && reversing && std.f32.abs(w.move_vx) > 1.85f32 && !w.is_crouching {
+            w.is_skidding = true
+            w.skid_grace_timer = 0.08f32
+            if !prev_skid {
+                w.emitter.config.origin = w.char_state.pos
+                let _ = w.emitter.emit_burst(4u32)
+            }
+        }
+        let eff_surf = w.default_surface
+        let best_top = -999.0f32
+        if was_grounded {
+            for si in 0..w.surface_boxes.len() {
+                let sb = w.surface_boxes[si]
+                if z_probe_x >= sb.min_x - 0.22f32 && z_probe_x <= sb.max_x + 0.22f32 && std.f32.abs(w.char_state.pos.y - sb.top_y) <= 0.25f32 {
+                    if sb.top_y > best_top {
+                        best_top = sb.top_y
+                        eff_surf = sb.surface
+                    }
+                }
+            }
+        }
+        w.grounded_surface = eff_surf
+        let surf_spec = get_surface_physics(eff_surf)
+        let eff_accel_mul = if in_ice_zone { std.f64.min(surf_spec.accel_mul, 0.42) } else { surf_spec.accel_mul }
+        let eff_fric_mul = if in_ice_zone { std.f64.min(surf_spec.friction_mul, 0.22) } else { surf_spec.friction_mul }
+        let eff_counter_mul = if in_ice_zone { std.f64.min(surf_spec.counter_accel_mul, 0.28) } else { surf_spec.counter_accel_mul }
+        let rate = if w.is_skidding {
+            18.0f32 * eff_counter_mul.to_f32()
+        } else if was_grounded {
+            if has_input {
+                let base_r = if inp.sprint { 12.50f32 } else { 15.625f32 }
+                base_r * eff_accel_mul.to_f32()
+            } else {
+                11.46f32 * eff_fric_mul.to_f32()
+            }
+        } else {
+            if has_input {
+                if inp.sprint { 3.75f32 } else { 7.29f32 }
+            } else {
+                1.67f32
+            }
+        }
+        let dv = target_vx - w.move_vx
+        let max_step = rate * dt
+        if std.f32.abs(dv) <= max_step {
+            w.move_vx = target_vx
+        } else if dv > 0.0f32 {
+            w.move_vx = w.move_vx + max_step
+        } else {
+            w.move_vx = w.move_vx - max_step
+        }
+        wish_vx = w.move_vx
+    }
+    let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 { inp.climb_y * 3.2f32 } else { 0.0f32 }
+    if w.ground_pound_state == 1u8 {
+        w.ground_pound_timer = w.ground_pound_timer - dt
+        w.char_state.vel = math.Vec3.ZERO
+        if w.ground_pound_timer <= 0.0f32 {
+            w.ground_pound_state = 2u8
+            w.char_state.vel.y = -13.5f32
+        }
+    } else if w.ground_pound_state == 2u8 {
+        w.char_state.vel.x = 0.0f32
+        w.char_state.vel.y = -13.5f32
+    }
+
+    // Wall-slide & wall-jump detection while airborne
+    let pre_center = math.Vec3.new(w.char_state.pos.x, w.char_state.pos.y + 0.34f32, 0.08f32)
+    let hit_right = !was_grounded && w.cw.trace_ray(pre_center, math.Vec3.X, 0.34f32, qf).hit
+    let hit_left = !was_grounded && w.cw.trace_ray(pre_center, math.Vec3.NEG_X, 0.34f32, qf).hit
+    if !was_grounded && w.ground_pound_state == 0u8 && w.char_state.vel.y < -0.2f32 {
+        if hit_right && inp.wish_x > 0.1f32 {
+            wall_sliding = true
+            w.wall_slide_dir = 1i8
+            w.wall_coyote_timer = 0.10f32
+            if w.char_state.vel.y < -2.6f32 { w.char_state.vel.y = -2.6f32 }
+        } else if hit_left && inp.wish_x < -0.1f32 {
+            wall_sliding = true
+            w.wall_slide_dir = -1i8
+            w.wall_coyote_timer = 0.10f32
+            if w.char_state.vel.y < -2.6f32 { w.char_state.vel.y = -2.6f32 }
+        }
+    }
+    let jump_consumed_special = false
+    if inp.jump_pressed && !was_grounded && w.in_water_prev && w.water_skim_timer > 0.0f32 && w.ground_pound_state == 0u8 {
+        w.char_state.vel.y = 7.65f32
+        w.char_state.grounded = false
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        w.roll_coyote_timer = 0.0f32
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        water_skimmed = true
+        jump_consumed_special = true
+        w.emitter.config.origin = w.char_state.pos
+        let _ = w.emitter.emit_burst(8u32)
+    } else if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && w.wall_slide_dir != 0i8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
+        let push_dir: f32 = if w.wall_slide_dir > 0i8 { -1.0f32 } else { 1.0f32 }
+        w.char_state.vel.x = push_dir * 5.4f32
+        w.move_vx = w.char_state.vel.x
+        w.char_state.vel.y = 7.4f32
+        w.wall_coyote_timer = 0.0f32
+        w.roll_coyote_timer = 0.0f32
+        w.wall_slide_dir = 0i8
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        wall_jumped = true
+        jump_consumed_special = true
+        w.emitter.config.origin = w.char_state.pos
+        let _ = w.emitter.emit_burst(6u32)
+    } else if inp.jump_pressed && w.ground_pound_state == 0u8 && !w.is_roll_jumping && (w.is_rolling || w.roll_coyote_timer > 0.0f32) {
+        w.is_rolling = false
+        w.roll_timer = 0.0f32
+        w.roll_coyote_timer = 0.0f32
+        w.is_roll_jumping = true
+        w.flip_dur = 0.24f32
+        w.flip_timer = 0.24f32
+        w.move_vx = std.f32.clamp(w.move_vx * 1.15f32, -8.2f32, 8.2f32)
+        wish_vx = w.move_vx
+        w.char_state.vel.x = w.move_vx
+        w.char_state.vel.y = 7.85f32
+        w.char_state.grounded = false
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        jump_consumed_special = true
+        w.emitter.config.origin = w.char_state.pos
+        let _ = w.emitter.emit_burst(6u32)
+    } else if inp.jump_pressed && was_grounded && w.ground_pound_state == 0u8 {
+        if w.is_crouching {
+            w.is_crouching = false
+            w.is_backflipping = true
+            w.flip_dur = 0.42f32
+            w.flip_timer = 0.42f32
+            w.move_vx = -w.facing_dir.to_f32() * 1.71f32
+            wish_vx = w.move_vx
+            w.char_state.vel.x = w.move_vx
+            w.char_state.vel.y = 8.45f32
+            w.char_state.grounded = false
+            w.roll_coyote_timer = 0.0f32
+            w.jump_cut_applied = false
+            w.bounced_this_air = false
+            jump_consumed_special = true
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(6u32)
+        } else if w.is_skidding || w.skid_grace_timer > 0.0f32 {
+            w.is_skidding = false
+            w.skid_grace_timer = 0.0f32
+            w.is_side_flipping = true
+            w.flip_dur = 0.32f32
+            w.flip_timer = 0.32f32
+            w.char_state.vel.y = 8.25f32
+            w.char_state.grounded = false
+            w.roll_coyote_timer = 0.0f32
+            w.jump_cut_applied = false
+            w.bounced_this_air = false
+            jump_consumed_special = true
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(6u32)
+        }
+    }
+
+    let c_inp = fletch_physics3d.CharacterInput3D {
+        wish_vel: math.Vec3.new(if wall_jumped { w.char_state.vel.x } else { wish_vx }, wish_y, 0.0f32),
+        jump_pressed: inp.jump_pressed && !jump_consumed_special && w.ground_pound_state == 0u8,
+        jump_held: inp.jump_held && w.ground_pound_state == 0u8,
+    }
+    let pre_vel_y = w.char_state.vel.y
+    let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
+    w.in_water_prev = cstep.in_water
+    if water_skimmed {
+        // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
+        w.char_state.vel.y = 7.65f32
+        w.char_state.grounded = false
+    }
+    if cstep.jumped {
+        w.roll_coyote_timer = 0.0f32
+    }
+    let jumped_any = cstep.jumped || wall_jumped || water_skimmed || (jump_consumed_special && w.char_state.vel.y > 5.0f32)
+    if jumped_any {
+        w.jump_cut_applied = false
+        w.bounced_this_air = false
+        if w.on_climbable {
+            w.climb_detach_timer = 0.16f32
+            w.on_climbable = false
+        }
+    }
+    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
+    if w.on_climbable {
+        w.is_fast_falling = false
+        w.air_down_tap_timer = 0.0f32
+    }
+
+    // Water skim window only remains active while airborne inside water contact
+    if !cstep.in_water || w.char_state.grounded {
+        w.can_water_skim = false
+        w.water_skim_timer = 0.0f32
+    } else if !was_grounded && pre_step_vy < -2.0f32 && std.f32.abs(w.move_vx) > 3.2f32 && w.water_skim_timer <= 0.0f32 {
+        w.can_water_skim = true
+        w.water_skim_timer = 0.18f32
+    }
+
+    // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
+    if !w.char_state.grounded && !cstep.in_water && !w.on_climbable && w.ground_pound_state == 0u8 {
+        if w.is_fast_falling {
+            w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.65f32 * dt
+            if w.char_state.vel.y < -13.33f32 { w.char_state.vel.y = -13.33f32 }
+        } else if std.f32.abs(w.char_state.vel.y) < 1.0f32 {
+            w.char_state.vel.y = w.char_state.vel.y + w.char_cfg.gravity * 0.12f32 * dt
+        } else if w.char_state.vel.y < -0.5f32 {
+            w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.05f32 * dt
+        }
+    }
+
+    // Sync inertia velocity if stopped by a wall
+    if w.char_state.on_wall && w.ground_pound_state == 0u8 && !w.is_rolling && !wall_jumped && std.f32.abs(w.char_state.vel.x) < std.f32.abs(wish_vx) * 0.5f32 {
+        w.move_vx = w.char_state.vel.x
+    }
+
+    if w.char_state.grounded {
+        if !was_grounded {
+            landed_this_tick = true
+            if pre_step_vy < -2.2f32 {
+                w.land_anim_timer = 0.18f32
+            }
+            w.stomp_combo = 0u32
+        }
+        if w.ground_pound_state == 2u8 {
+            gp_landed = true
+            shake_impulse = 0.24f32
+            hit_stop_sec = 0.03f32
+            w.emitter.config.origin = w.char_state.pos
+            let _ = w.emitter.emit_burst(14u32)
+            // Ground-Pound AoE shockwave deals 2 HP (respecting boss invuln & defeat bonus) & pops nearby Wonder Buds
+            let gp_x = w.char_state.pos.x
+            let gp_y = w.char_state.pos.y
+            for en in mut w.enemies {
+                if !en.alive || en.invuln_timer > 0.0f32 { continue }
+                if w.pw.position(en.body) is .Some(ep) {
+                    if std.f32.abs(ep.x - gp_x) <= 1.65f32 && std.f32.abs(ep.y - gp_y) <= 0.95f32 {
+                        if en.hp > 2u8 {
+                            en.hp = en.hp - 2u8
+                            en.invuln_timer = 0.55f32
+                            en.vx = -en.vx
+                            w.bonus_score = w.bonus_score + 250u32
+                        } else {
+                            en.hp = 0u8
+                            en.alive = false
+                            w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                            w.stomps = w.stomps + 1u32
+                            if w.stomp_combo > 1u32 {
+                                w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                            }
+                            if en.boss {
+                                w.bonus_score = w.bonus_score + 1000u32
+                            }
+                            let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
+                        }
+                        w.emitter.config.origin = ep
+                        let _ = w.emitter.emit_burst(8u32)
+                    }
+                }
+            }
+            for s in mut w.sensors {
+                if !s.active || s.kind != FW_SENSOR_WONDER_BUD { continue }
+                if std.f32.abs(s.pos.x - gp_x) <= 1.65f32 && std.f32.abs(s.pos.y - gp_y) <= 0.95f32 {
+                    s.active = false
+                    w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
+                    w.emitter.config.origin = s.pos
+                    let _ = w.emitter.emit_burst(12u32)
+                    if s.value > 0.5f32 && s.value < 1.5f32 {
+                        s.cooldown = 0.25f32
+                        w.char_state.vel.y = 9.4f32
+                        w.char_state.grounded = false
+                        w.bounced_this_air = true
+                        w.jump_cut_applied = false
+                        bounced = true
+                        bloom_hop_triggered = true
+                        bud_bloom_reward = 2u8
+                        w.last_bud_reward = 2u8
+                    } else if s.value >= 1.5f32 {
+                        w.bonus_score = w.bonus_score + 300u32
+                        bud_bloom_reward = 3u8
+                        w.last_bud_reward = 3u8
+                    } else {
+                        w.bonus_score = w.bonus_score + 500u32
+                        bud_bloom_reward = 1u8
+                        w.last_bud_reward = 1u8
+                    }
+                }
+            }
+        }
+        w.ground_pound_state = 0u8
+        w.ground_pound_timer = 0.0f32
+        w.air_down_tap_timer = 0.0f32
+        w.water_skim_timer = 0.0f32
+        w.can_water_skim = false
+        if !bounced { w.bounced_this_air = false }
+        if !was_grounded && w.char_state.grounded && pre_step_vy < -4.5f32 && inp.jump_held && w.ground_pound_state == 0u8 {
+            let land_spec = get_surface_physics(w.grounded_surface)
+            if land_spec.bounce_restitution > 0.05 {
+                let cushion_vy = std.f32.min(6.2f32, -pre_step_vy * land_spec.bounce_restitution.to_f32() * 2.2f32)
+                if cushion_vy > w.char_state.vel.y {
+                    w.char_state.vel.y = cushion_vy
+                    w.char_state.grounded = false
+                    w.bounced_this_air = true
+                }
+            }
+        }
+        w.jump_cut_applied = false
+        w.is_fast_falling = false
+        w.is_roll_jumping = false
+        w.is_backflipping = false
+        w.is_side_flipping = false
+        w.flip_timer = 0.0f32
+        w.wall_slide_dir = 0i8
+        w.wall_coyote_timer = 0.0f32
+        if std.f32.abs(w.move_vx) < 0.15f32 && !w.is_crouching && !w.is_rolling {
+            w.idle_timer = w.idle_timer + dt
+        } else {
+            w.idle_timer = 0.0f32
+        }
+    } else {
+        w.idle_timer = 0.0f32
+        if !inp.jump_held && w.char_state.vel.y > 2.2f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
+            w.char_state.vel.y = w.char_state.vel.y * 0.48f32
+            w.jump_cut_applied = true
+        }
+    }
+
+    // Cliff-edge teeter rays (+/-0.18m, length 0.32m) when standing near an edge
+    w.is_teetering = false
+    w.teeter_dir = 0i8
+    if w.char_state.grounded && std.f32.abs(w.move_vx) < 0.25f32 && !w.is_crouching && !w.is_rolling {
+        let feet_probe_y = w.char_state.pos.y + 0.08f32
+        let hit_l = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x - 0.18f32, feet_probe_y, 0.08f32), math.Vec3.NEG_Y, 0.32f32, qf).hit
+        let hit_r = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x + 0.18f32, feet_probe_y, 0.08f32), math.Vec3.NEG_Y, 0.32f32, qf).hit
+        if hit_l && !hit_r {
+            w.is_teetering = true
+            w.teeter_dir = 1i8
+        } else if hit_r && !hit_l {
+            w.is_teetering = true
+            w.teeter_dir = -1i8
+        }
+    }
+
+    // Apply authored wind corridors & low-gravity zones (1:1 screen-Y-up negated force matching player.ts)
+    let zcx_now = w.char_state.pos.x
+    let zcy_now = w.char_state.pos.y + 0.34f32
+    for zi in 0..w.zones.len() {
+        let z = w.zones[zi]
+        if zcx_now >= z.min_x && zcx_now <= z.max_x && zcy_now >= z.min_y && zcy_now <= z.max_y {
+            if z.kind == FW_ZONE_WIND {
+                w.char_state.vel.x = w.char_state.vel.x + z.force_x * dt
+                w.char_state.vel.y = w.char_state.vel.y + z.force_y * dt
+                if z.force_y > 0.5f32 && w.char_state.vel.y > 0.25f32 {
+                    w.char_state.grounded = false
+                }
+            } else if z.kind == FW_ZONE_LOW_GRAV && !w.char_state.grounded {
+                w.char_state.vel.y = w.char_state.vel.y + w.char_cfg.gravity * 0.45f32 * dt
+            }
+        }
+    }
+
+    // Keep 2.5D movement pinned cleanly to the diorama play lane z=0.08
+    w.char_state.pos.z = 0.08f32
+    w.char_state.vel.z = 0.0f32
+    let p_center = math.Vec3.new(w.char_state.pos.x, w.char_state.pos.y + 0.34f32, 0.08f32)
+    let p_he = math.Vec3.new(0.24f32, 0.34f32, 0.45f32)
+    let _ = w.cw.set_transform(w.player_collider, p_center, math.Quat.IDENTITY)
+
+    // 4b. Void fall check -> lose 1 heart & respawn at active checkpoint (or Game Over)
+    if w.char_state.pos.y < -2.2f32 {
+        let (dh, si, hs) = apply_player_damage(mut w, true)
+        if dh {
+            hurt_this_tick = true
+            if si > shake_impulse { shake_impulse = si }
+            if hs > hit_stop_sec { hit_stop_sec = hs }
+        }
+    }
+
+    // 5. Sensor triggers (coins, wonder, green stars, star power, checkpoints, keys, p-switches, bouncepads, goal, lava/hazards)
+    let enemies_rem = count_alive_enemies(w)
+    let pending_sensor_dmg = false
+    let pending_sensor_respawn = false
+    let s_ps_timer = w.p_switch_timer
+    let s_ps_mask = w.p_switch_channel_mask
+    for s in mut w.sensors {
+        let is_bounce_rebounce = !s.active && s.kind == FW_SENSOR_WONDER_BUD && s.value > 0.5f32 && s.value < 1.5f32 && s.cooldown <= 0.0f32 && w.char_state.vel.y <= 0.5f32
+        if !s.active && !is_bounce_rebounce { continue }
+        if s.kind != FW_SENSOR_P_SWITCH && !fw_channel_visible_raw(s_ps_timer, s_ps_mask, s.channel) { continue }
+        if !aabb_overlap_3d(p_center, p_he, s.pos, s.half_ext) { continue }
+        if is_bounce_rebounce {
+            s.cooldown = 0.25f32
+            w.ground_pound_state = 0u8
+            w.char_state.vel.y = 9.4f32
+            w.char_state.grounded = false
+            w.bounced_this_air = true
+            w.jump_cut_applied = false
+            bounced = true
+            bloom_hop_triggered = true
+            bud_bloom_reward = 2u8
+            w.last_bud_reward = 2u8
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(10u32)
+            continue
+        }
+        if s.kind == FW_SENSOR_COIN {
+            s.active = false
+            w.coins_collected = w.coins_collected + 1u32
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(4u32)
+        } else if s.kind == FW_SENSOR_WONDER_COIN {
+            s.active = false
+            w.wonder_coins_collected = w.wonder_coins_collected + 1u32
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(8u32)
+        } else if s.kind == FW_SENSOR_GREEN_STAR {
+            s.active = false
+            w.green_stars_collected = w.green_stars_collected + 1u32
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(10u32)
+        } else if s.kind == FW_SENSOR_RED_STAR {
+            s.active = false
+            w.red_stars_collected = w.red_stars_collected + 1u32
+            if w.hearts < w.max_hearts {
+                w.hearts = w.hearts + 1u32
+            } else {
+                w.bonus_score = w.bonus_score + 300u32
+            }
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(12u32)
+        } else if s.kind == FW_SENSOR_WONDER_BUD {
+            s.active = false
+            w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
+            w.ground_pound_state = 0u8
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(12u32)
+            if s.value > 0.5f32 && s.value < 1.5f32 {
+                s.cooldown = 0.25f32
+                w.char_state.vel.y = 9.4f32
+                w.char_state.grounded = false
+                w.bounced_this_air = true
+                w.jump_cut_applied = false
+                bounced = true
+                bloom_hop_triggered = true
+                bud_bloom_reward = 2u8
+                w.last_bud_reward = 2u8
+            } else if s.value >= 1.5f32 {
+                w.bonus_score = w.bonus_score + 300u32
+                bud_bloom_reward = 3u8
+                w.last_bud_reward = 3u8
+                if w.char_state.vel.y < 6.4f32 { w.char_state.vel.y = 6.4f32 }
+                w.char_state.grounded = false
+            } else {
+                w.bonus_score = w.bonus_score + 500u32
+                bud_bloom_reward = 1u8
+                w.last_bud_reward = 1u8
+                if w.char_state.vel.y < 5.2f32 { w.char_state.vel.y = 5.2f32 }
+                w.char_state.grounded = false
+            }
+        } else if s.kind == FW_SENSOR_SECRET_STASH {
+            s.active = false
+            secret_stash_found = true
+            w.bonus_score = w.bonus_score + (s.value.to_u32() * 100u32)
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(14u32)
+        } else if s.kind == FW_SENSOR_STAR_POWER {
+            s.active = false
+            w.yellow_stars_collected = w.yellow_stars_collected + 1u32
+            w.bonus_score = w.bonus_score + 300u32
+            w.star_power_timer = if s.value > 1.0f32 { s.value } else { 8.0f32 }
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(12u32)
+        } else if s.kind == FW_SENSOR_CHECKPOINT {
+            s.active = false
+            w.respawn_pos = math.Vec3.new(s.pos.x, s.value, 0.08f32)
+            cp_activated = true
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(10u32)
+        } else if s.kind == FW_SENSOR_WONDER_FLOWER {
+            s.active = false
+            w.wonder_active = true
+            wonder_flower_triggered = true
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(16u32)
+        } else if s.kind == FW_SENSOR_WONDER_SEED {
+            s.active = false
+            w.wonder_active = false
+            w.wonder_seed_collected = true
+            wonder_seed_triggered = true
+            w.bonus_score = w.bonus_score + 1000u32
+            w.emitter.config.origin = s.pos
+            let _ = w.emitter.emit_burst(20u32)
+        } else if s.kind == FW_SENSOR_KEY {
+            s.active = false
+            w.keys_collected = w.keys_collected + 1u32
+            if w.keys_collected >= w.total_keys {
+                for g in mut w.gates {
+                    if g.is_key_gate && !g.open {
+                        g.open = true
+                        let _ = w.cw.set_transform(g.collider, math.Vec3.new(g.pos.x, -99.0f32, g.pos.z), math.Quat.IDENTITY)
+                    }
+                }
+            }
+        } else if s.kind == FW_SENSOR_P_SWITCH {
+            s.active = false
+            w.p_switches_triggered = w.p_switches_triggered + 1u32
+            w.p_switch_timer = s.value
+            if s.channel >= 1u8 && s.channel <= 4u8 {
+                w.p_switch_channel_mask = w.p_switch_channel_mask | (1u8 << s.channel)
+            }
+            for g in mut w.gates {
+                if !g.is_key_gate {
+                    g.open = true
+                    let _ = w.cw.set_transform(g.collider, math.Vec3.new(g.pos.x, -99.0f32, g.pos.z), math.Quat.IDENTITY)
+                }
+            }
+        } else if s.kind == FW_SENSOR_BOUNCE_SMALL || s.kind == FW_SENSOR_BOUNCE_MEDIUM || s.kind == FW_SENSOR_BOUNCE_HIGH {
+            if w.bounce_cooldown <= 0.0f32 {
+                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else if inp.jump_held { 1.18f32 } else { 1.0f32 }
+                w.char_state.vel.y = s.value * mul
+                w.char_state.grounded = false
+                w.ground_pound_state = 0u8
+                w.is_fast_falling = false
+                w.bounced_this_air = true
+                w.jump_cut_applied = false
+                w.bounce_cooldown = 0.14f32
+                bounced = true
+                bounce_tier = if s.kind == FW_SENSOR_BOUNCE_HIGH { 3u8 } else if s.kind == FW_SENSOR_BOUNCE_MEDIUM { 2u8 } else { 1u8 }
+                bounce_super = mul > 1.1f32
+                if bounce_super && 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
+                w.emitter.config.origin = s.pos
+                let _ = w.emitter.emit_burst(8u32)
+            }
+        } else if s.kind == FW_SENSOR_GOAL {
+            if !pending_sensor_dmg && !w.game_over {
+                let cc = evaluate_clear_condition(
+                    w.clear_condition,
+                    w.par_time_sec.to_f64(),
+                    ClearConditionRunState {
+                        keys_collected: w.keys_collected,
+                        total_keys: w.total_keys,
+                        wonder_coins_collected: w.wonder_coins_collected,
+                        total_wonder_coins: w.total_wonder_coins,
+                        damage_taken: w.hurt_count,
+                        elapsed_sec: w.time_sec.to_f64(),
+                        enemies_remaining: enemies_rem,
+                    },
+                )
+                if cc.allowed {
+                    w.goal_reached = true
+                    w.emitter.config.origin = s.pos
+                    let _ = w.emitter.emit_burst(16u32)
+                } else {
+                    w.last_goal_blocked_reason = cc.reason
+                }
+            }
+        } else if s.kind == FW_SENSOR_LAVA {
+            pending_sensor_dmg = true
+            pending_sensor_respawn = true
+        } else if s.kind == FW_SENSOR_HAZARD {
+            pending_sensor_dmg = true
+        }
+    }
+    if pending_sensor_dmg {
+        let (dh, si, hs) = apply_player_damage(mut w, pending_sensor_respawn)
+        if dh {
+            hurt_this_tick = true
+            if si > shake_impulse { shake_impulse = si }
+            if hs > hit_stop_sec { hit_stop_sec = hs }
+        }
+    }
+
+    // 5b. Dynamic circular saw & spike block hazard checks (Star Power invuln handled inside apply_player_damage)
+    let pending_dyn_hazard = false
+    for sw in w.saws {
+        if !sw.active { continue }
+        if aabb_overlap_3d(p_center, p_he, sw.pos, math.Vec3.new(sw.radius, sw.radius, 0.45f32)) {
+            pending_dyn_hazard = true
+        }
+    }
+    for sb in w.spike_blocks {
+        if !sb.active { continue }
+        if aabb_overlap_3d(p_center, p_he, sb.pos, math.Vec3.new(0.34f32, 0.34f32, 0.45f32)) {
+            pending_dyn_hazard = true
+        }
+    }
+    if pending_dyn_hazard {
+        let (dh, si, hs) = apply_player_damage(mut w, false)
+        if dh {
+            hurt_this_tick = true
+            if si > shake_impulse { shake_impulse = si }
+            if hs > hit_stop_sec { hit_stop_sec = hs }
+        }
+    }
+
+    // 6. Enemy stomp / multi-HP guardian / Star Power smash vs hurt check
+    let pending_enemy_dmg = false
+    for en in mut w.enemies {
+        if !en.alive || en.invuln_timer > 0.0f32 { continue }
+        if w.pw.position(en.body) is .Some(ep) {
+            let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.48f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.45f32) }
+            if aabb_overlap_3d(p_center, p_he, ep, e_he) {
+                let stomp_ok = w.star_power_timer > 0.0f32 || w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
+                if stomp_ok {
+                    let dmg: u8 = if w.star_power_timer > 0.0f32 { en.hp } else if w.ground_pound_state == 2u8 { 2u8 } else { 1u8 }
+                    if en.hp > dmg {
+                        en.hp = en.hp - dmg
+                        en.invuln_timer = 0.55f32
+                        en.vx = -en.vx
+                        w.bonus_score = w.bonus_score + 250u32
+                        w.char_state.vel.y = 7.4f32
+                        w.char_state.grounded = false
+                        w.bounced_this_air = true
+                        w.ground_pound_state = 0u8
+                        w.emitter.config.origin = ep
+                        let _ = w.emitter.emit_burst(12u32)
+                        if 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
+                        if 0.04f32 > hit_stop_sec { hit_stop_sec = 0.04f32 }
+                    } else {
+                        en.hp = 0u8
+                        en.alive = false
+                        w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                        w.stomps = w.stomps + 1u32
+                        if w.stomp_combo > 1u32 {
+                            w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                        }
+                        if en.boss {
+                            w.bonus_score = w.bonus_score + 1000u32
+                        }
+                        if w.star_power_timer <= 0.0f32 && w.ground_pound_state != 2u8 {
+                            w.char_state.vel.y = 6.2f32
+                            w.char_state.grounded = false
+                            w.bounced_this_air = true
+                        }
+                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
+                        w.emitter.config.origin = ep
+                        let burst_n: u32 = if en.boss { 18u32 } else { 10u32 }
+                        let _ = w.emitter.emit_burst(burst_n)
+                        let s_imp: f32 = if en.boss { 0.24f32 } else { 0.14f32 }
+                        let h_sec: f32 = if en.boss { 0.06f32 } else { 0.03f32 }
+                        if s_imp > shake_impulse { shake_impulse = s_imp }
+                        if h_sec > hit_stop_sec { hit_stop_sec = h_sec }
+                    }
+                } else {
+                    pending_enemy_dmg = true
+                }
+            }
+        }
+    }
+    if pending_enemy_dmg {
+        let (dh, si, hs) = apply_player_damage(mut w, false)
+        if dh {
+            hurt_this_tick = true
+            if si > shake_impulse { shake_impulse = si }
+            if hs > hit_stop_sec { hit_stop_sec = hs }
+        }
+    }
+
+    if w.p_switch_timer > 0.0f32 {
+        w.p_switch_timer = std.f32.max(0.0f32, w.p_switch_timer - dt)
+        if w.p_switch_timer == 0.0f32 {
+            w.p_switch_channel_mask = 0u8
+            for s in mut w.sensors {
+                if s.kind == FW_SENSOR_P_SWITCH {
+                    s.active = true
+                }
+            }
+        }
+    }
+
+    // 7. World-colliding particles
+    let _ = fletch_physics3d.update_particles_3d_in_world(mut w.emitter, dt, w.cw, qf, 0.45f32)
+
+    let h: u64 = 14695981039346656037u64
+    h = hash_mix_f32(h, w.char_state.pos.x)
+    h = hash_mix_f32(h, w.char_state.pos.y)
+    h = hash_mix_f32(h, w.char_state.vel.x)
+    h = hash_mix_f32(h, w.char_state.vel.y)
+
+    let roll_progress = if w.is_rolling { 1.0f32 - std.f32.clamp(w.roll_timer / 0.34f32, 0.0f32, 1.0f32) } else { 0.0f32 }
+    let flip_progress = if w.flip_timer > 0.0f32 && w.flip_dur > 0.01f32 { 1.0f32 - std.f32.clamp(w.flip_timer / w.flip_dur, 0.0f32, 1.0f32) } else { 0.0f32 }
+
+    MangoFletchStepReport {
+        player_pos: w.char_state.pos,
+        player_vel: w.char_state.vel,
+        grounded: w.char_state.grounded,
+        in_water: cstep.in_water,
+        on_slippery: cstep.on_slippery || (w.char_state.grounded && (cstep.ground_surface == w.surface_ids[6] || w.grounded_surface == .Ice || in_ice_zone)),
+        on_climbable: w.on_climbable,
+        jumped: jumped_any,
+        stepped_up: cstep.stepped_up,
+        world_contacts: pstats.world_contact_count,
+        body_contacts: pstats.body_contact_count,
+        sensor_events: pstats.sensor_event_count,
+        coins_collected: w.coins_collected,
+        wonder_coins_collected: w.wonder_coins_collected,
+        keys_collected: w.keys_collected,
+        p_switches_triggered: w.p_switches_triggered,
+        stomps: w.stomps,
+        hurt: hurt_this_tick,
+        goal_reached: w.goal_reached,
+        particles_active: w.emitter.active_count(),
+        fnv1a_state: h,
+        hearts: w.hearts,
+        max_hearts: w.max_hearts,
+        invuln_timer: w.invuln_timer,
+        star_power_timer: w.star_power_timer,
+        wall_sliding,
+        wall_jumped,
+        ground_pounding: w.ground_pound_state != 0u8,
+        ground_pound_landed: gp_landed,
+        bounced,
+        checkpoint_activated: cp_activated,
+        green_stars_collected: w.green_stars_collected,
+        game_over: w.game_over,
+        goal_blocked_reason: w.last_goal_blocked_reason.clone(),
+        shake_impulse,
+        hit_stop_sec,
+        red_stars_collected: w.red_stars_collected,
+        wonder_buds_bloomed: w.wonder_buds_bloomed,
+        wonder_seed_collected: w.wonder_seed_collected,
+        bonus_score: w.bonus_score,
+        yellow_stars_collected: w.yellow_stars_collected,
+        wonder_flower_triggered,
+        wonder_seed_triggered,
+        bloom_hop_triggered,
+        bud_bloom_reward,
+        is_rolling: w.is_rolling,
+        is_roll_jumping: w.is_roll_jumping,
+        is_crouching: w.is_crouching,
+        is_backflipping: w.is_backflipping,
+        is_skidding: w.is_skidding,
+        is_side_flipping: w.is_side_flipping,
+        is_fast_falling: w.is_fast_falling,
+        is_teetering: w.is_teetering,
+        teeter_dir: w.teeter_dir,
+        facing_dir: w.facing_dir,
+        landed: landed_this_tick,
+        water_skimmed,
+        roll_progress,
+        flip_progress,
+        land_anim_timer: w.land_anim_timer,
+        idle_timer: w.idle_timer,
+        hurt_anim_timer: w.hurt_anim_timer,
+        victory_timer: w.victory_timer,
+        stomp_combo: w.stomp_combo,
+        bounce_tier,
+        bounce_super,
+        bridge_creaked,
+        crumble_triggered,
+        float_crumbled,
+        on_wood_surface: w.char_state.grounded && stood_on_mp,
+        secret_stash_found,
+    }
+}

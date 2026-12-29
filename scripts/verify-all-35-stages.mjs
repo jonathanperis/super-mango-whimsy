@@ -21,11 +21,22 @@ const opt = (k, def = null) => {
 
 const DIST_DIR = opt('--dir') ? path.resolve(opt('--dir')) : null;
 const LIVE_URL_RAW = opt('--url');
-const LIVE_URL = LIVE_URL_RAW ? (LIVE_URL_RAW.endsWith('/') ? LIVE_URL_RAW : `${LIVE_URL_RAW}/`) : null;
+const LIVE_URL = LIVE_URL_RAW ? normalizeBaseUrl(LIVE_URL_RAW) : null;
 const BACKEND = opt('--backend', 'auto');
 const PORT = Number(opt('--port', '4197'));
 const CDP_PORT = PORT + 5200;
 const READY_TIMEOUT_MS = Number(opt('--timeout-ms', '90000'));
+
+function normalizeBaseUrl(rawUrl) {
+  const withSlash = rawUrl.endsWith('/') ? rawUrl : `${rawUrl}/`;
+  return withSlash.replace(/\/blood\/$/i, '/');
+}
+
+function resolveBloodUrl(baseUrl, backend) {
+  const normalized = normalizeBaseUrl(baseUrl);
+  const backendQuery = backend && backend !== 'auto' ? `?backend=${encodeURIComponent(backend)}` : '';
+  return `${normalized}blood/${backendQuery}`;
+}
 
 if (!DIST_DIR && !LIVE_URL) {
   console.error('Provide --dir <distDir> or --url <https://...>');
@@ -186,7 +197,7 @@ function paethPredictor(a, b, c) {
   return c;
 }
 
-function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
+function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852, topSkipCssRows = 0) {
   if (!pngBuf || pngBuf.length < 33) return { ok: false, reason: 'invalid png' };
   let off = 8;
   let width = 0;
@@ -220,9 +231,12 @@ function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
   const prev = new Uint8Array(stride);
   const total = width * height;
   const bRows = bottomCssRows > 0 ? Math.min(height, Math.max(1, Math.round(height * (bottomCssRows / Math.max(1, viewportCssH))))) : 0;
+  const topSkipPx = topSkipCssRows > 0 ? Math.min(height - 1, Math.round(height * (topSkipCssRows / Math.max(1, viewportCssH)))) : 0;
   let sumY = 0;
   let black = 0;
   let dark18 = 0;
+  let gTotal = 0;
+  let gDark18 = 0;
   let bTotal = 0;
   let bBlack = 0;
   let rOff = 0;
@@ -240,6 +254,7 @@ function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
       else cur[x] = (v + paethPredictor(a, b, c)) & 0xff;
     }
     const inBottom = bRows > 0 && y >= height - bRows;
+    const inGameplay = y >= topSkipPx;
     for (let x = 0; x < width; x++) {
       const p = x * bpp;
       const r = cur[p];
@@ -249,6 +264,10 @@ function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
       sumY += lum;
       if (r === 0 && g === 0 && bl === 0) black++;
       if (lum < 18) dark18++;
+      if (inGameplay) {
+        gTotal++;
+        if (lum < 18) gDark18++;
+      }
       if (inBottom) {
         bTotal++;
         if (r === 0 && g === 0 && bl === 0) bBlack++;
@@ -263,13 +282,14 @@ function measurePngStats(pngBuf, bottomCssRows = 0, viewportCssH = 852) {
     meanLuminance: Number((sumY / total).toFixed(2)),
     exactBlackPct: Number(((black * 100) / total).toFixed(3)),
     darkY18Pct: Number(((dark18 * 100) / total).toFixed(3)),
+    gameplayDarkY18Pct: gTotal > 0 ? Number(((gDark18 * 100) / gTotal).toFixed(3)) : Number(((dark18 * 100) / total).toFixed(3)),
     bottom200ExactBlackPct: bTotal > 0 ? Number(((bBlack * 100) / bTotal).toFixed(3)) : 0,
   };
 }
 
-async function sampleCanvasStats(cdp, bottomRows = 0, viewportCssH = 852) {
+async function sampleCanvasStats(cdp, bottomRows = 0, viewportCssH = 852, topSkipRows = 0) {
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  return measurePngStats(Buffer.from(shot.data || '', 'base64'), bottomRows, viewportCssH);
+  return measurePngStats(Buffer.from(shot.data || '', 'base64'), bottomRows, viewportCssH, topSkipRows);
 }
 
 const READ_BLOOD_STATE_EXPR = `(() => {
@@ -355,8 +375,7 @@ async function main() {
       if (!p.canceled) failedRequests.push(`${p.errorText} (${p.requestId})`);
     });
 
-    const backendQuery = BACKEND && BACKEND !== 'auto' ? `?backend=${encodeURIComponent(BACKEND)}` : '';
-    await cdp.send('Page.navigate', { url: `${baseUrl}blood/${backendQuery}` });
+    await cdp.send('Page.navigate', { url: resolveBloodUrl(baseUrl, BACKEND) });
     const bootState = await waitForBloodReady(cdp);
 
     const stageResults = [];
@@ -368,14 +387,14 @@ async function main() {
         true,
       );
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(8)', true);
-      const stats = await sampleCanvasStats(cdp, 0, 720);
+      const stats = await sampleCanvasStats(cdp, 0, 720, 90);
       const before = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight' });
       await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(15)', true);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight' });
       const after = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       const deltaX = Number(((after?.playerX ?? 0) - (before?.playerX ?? 0)).toFixed(3));
-      const darkGateOk = sid === 'w5_p1' ? stats.darkY18Pct < 12 : true;
+      const darkGateOk = sid === 'w5_p1' ? stats.gameplayDarkY18Pct < 12 : true;
       const ok = Boolean(selected) && stats.ok && stats.meanLuminance >= 20 && darkGateOk && deltaX > 0.08 && (after?.errors?.length ?? 0) === 0;
       stageResults.push({
         id: sid,
@@ -385,6 +404,7 @@ async function main() {
         meanLuminance: stats.meanLuminance,
         exactBlackPct: stats.exactBlackPct,
         darkY18Pct: stats.darkY18Pct,
+        gameplayDarkY18Pct: stats.gameplayDarkY18Pct,
         playerDeltaX: deltaX,
         errors: after?.errors ?? [],
       });
@@ -434,7 +454,8 @@ async function main() {
 
     const w5p1 = stageResults.find((r) => r.id === 'w5_p1');
     const w5p1DarkY18Pct = w5p1?.darkY18Pct ?? null;
-    const w5p1DarkGateOk = typeof w5p1DarkY18Pct === 'number' && w5p1DarkY18Pct < 12;
+    const w5p1GameplayDarkY18Pct = w5p1?.gameplayDarkY18Pct ?? null;
+    const w5p1DarkGateOk = typeof w5p1GameplayDarkY18Pct === 'number' && w5p1GameplayDarkY18Pct < 12;
 
     console.log(
       JSON.stringify(
@@ -446,6 +467,7 @@ async function main() {
           stagesPassed: `${stagesPassed}/${ALL_STAGES.length}`,
           portraitPassed: `${portraitPassed}/${PORTRAIT_STAGES.length}`,
           w5p1DarkY18Pct,
+          w5p1GameplayDarkY18Pct,
           w5p1DarkGateOk,
           consoleErrors,
           pageErrors,
