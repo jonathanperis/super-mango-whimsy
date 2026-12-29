@@ -1059,3 +1059,34 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     }
 }
 
+test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lush turf blue floor" {
+    let w2 = palette_for_biome(.CanopyGlade)
+    assert w2.cliff_tex_key == "organic_earth_albedo" && w2.env_fill >= 0.45f32
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.sky_mid.g >= 95u8 && w3.env_fill >= 0.48f32
+
+    let w4 = palette_for_biome(.CloudspireSkyway)
+    assert w4.env_fill >= 0.54f32 && w4.turf_tint.b >= 165u8
+
+    let w5 = palette_for_biome(.ObsidianKeep)
+    assert w5.env_fill >= 0.60f32 && w5.strata_clay.y >= 0.30f32
+
+    let w6 = palette_for_biome(.FrostbiteGlacier)
+    assert w6.env_fill >= 0.70f32
+
+    let w7 = palette_for_biome(.StarlightWhimsy)
+    assert w7.env_fill >= 0.74f32 && w7.turf_tint.g <= 185u8
+
+    assert SMW_CLAY_STRATA_WGSL.contains("is_non_earth_cliff")
+    assert SMW_TURF_CLAY_WGSL.contains("eff_deep_sh")
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+    }
+}
+

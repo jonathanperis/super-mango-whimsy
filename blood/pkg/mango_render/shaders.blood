@@ -74,8 +74,8 @@ pub fn rgba_srgb_to_linear_rgba(c: fletch_core.Rgba) -> fletch_core.Rgba {
 pub fn world1_sunny_palette() -> BiomeRenderPalette {
     BiomeRenderPalette {
         biome_id: "sunpetal_meadow",
-        sky_zenith: fletch_core.Rgba.rgb(4u8, 126u8, 244u8),
-        sky_mid: fletch_core.Rgba.rgb(34u8, 162u8, 246u8),
+        sky_zenith: fletch_core.Rgba.rgb(10u8, 144u8, 246u8),
+        sky_mid: fletch_core.Rgba.rgb(66u8, 178u8, 248u8),
         sky_horizon: fletch_core.Rgba.rgb(188u8, 228u8, 248u8),
         sky_valley: fletch_core.Rgba.rgb(255u8, 232u8, 174u8),
         bg_clear: fletch_core.Rgba.rgb(74u8, 158u8, 232u8),
@@ -91,9 +91,9 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         warm_rim_color: fletch_core.Rgba.rgb(255u8, 228u8, 160u8),
         warm_rim_intensity: 0.36f32,
         strata_humus: math.Vec4.new(0.11f32, 0.06f32, 0.035f32, 1.0f32),
-        strata_clay: math.Vec4.new(0.62f32, 0.29f32, 0.16f32, 1.0f32),
-        strata_loam: math.Vec4.new(0.80f32, 0.50f32, 0.28f32, 1.0f32),
-        strata_umber: math.Vec4.new(0.28f32, 0.14f32, 0.08f32, 1.0f32),
+        strata_clay: math.Vec4.new(0.74f32, 0.43f32, 0.25f32, 1.0f32),
+        strata_loam: math.Vec4.new(0.90f32, 0.66f32, 0.44f32, 1.0f32),
+        strata_umber: math.Vec4.new(0.42f32, 0.24f32, 0.14f32, 1.0f32),
         seam_glow_color: math.Vec4.ZERO,
         seam_glow_strength: 0.0f32,
         turf_base: rgba_to_linear_vec4(fletch_core.Rgba.rgb(60u8, 146u8, 40u8)),
@@ -109,14 +109,14 @@ pub fn world1_sunny_palette() -> BiomeRenderPalette {
         shadow_tint: rgba_to_linear_vec4(fletch_core.Rgba.rgb(64u8, 118u8, 186u8)),
         bottom_bounce_color: rgba_to_linear_vec4(fletch_core.Rgba.rgb(116u8, 206u8, 82u8)),
         bottom_bounce_strength: 0.14f32,
-        env_fill: 0.22f32,
+        env_fill: 0.34f32,
         sun_disk_strength: 0.0f32,
         sky_star_strength: 0.0f32,
         sky_aurora_strength: 0.0f32,
         sun_shaft_color: rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 246u8, 216u8)),
         sun_shaft_opacity: 0.085f32,
         exposure: 1.04f32,
-        saturation: 1.20f32,
+        saturation: 1.18f32,
         turf_tex_key: "grass_turf_albedo",
         turf_norm_key: "grass_turf_normal",
         cliff_tex_key: "organic_earth_albedo",
@@ -276,9 +276,9 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.saturation = 1.10f32
             p.turf_tex_key = "canopy_leaf_albedo"
             p.turf_norm_key = "canopy_leaf_normal"
-            p.cliff_tex_key = "canopy_bark_albedo"
-            p.cliff_norm_key = "canopy_bark_normal"
-            p.cliff_height_key = "canopy_bark_height"
+            p.cliff_tex_key = "organic_earth_albedo"
+            p.cliff_norm_key = "organic_earth_normal"
+            p.cliff_height_key = "organic_earth_height"
             p.kit_tex_key = ""
         }
         .MagmaBasalt => {
@@ -297,7 +297,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.foam_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 229u8, 102u8))
             p.fluid_emissive = 1.85f32
             p.fluid_mode = 1.0f32
-            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(94u8, 43u8, 34u8))
+            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(148u8, 72u8, 66u8))
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 107u8, 20u8))
             p.bottom_bounce_strength = 0.28f32
             p.env_fill = 0.30f32
@@ -317,11 +317,11 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.sky_valley = fletch_core.Rgba.rgb(184u8, 224u8, 248u8)
             p.fog_color = fletch_core.Rgba.rgb(218u8, 242u8, 255u8)
             p.bg_clear = fletch_core.Rgba.rgb(86u8, 174u8, 242u8)
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(106u8, 118u8, 134u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(164u8, 176u8, 190u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(203u8, 213u8, 224u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(84u8, 96u8, 112u8))
-            p.turf_tint = fletch_core.Rgba.rgb(196u8, 250u8, 148u8)
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(146u8, 152u8, 160u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(204u8, 206u8, 206u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(238u8, 238u8, 234u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(132u8, 138u8, 146u8))
+            p.turf_tint = fletch_core.Rgba.rgb(174u8, 224u8, 172u8)
             p.hill_tint = fletch_core.Rgba.rgb(204u8, 228u8, 244u8)
             p.mountain_tint = fletch_core.Rgba.rgb(242u8, 248u8, 255u8)
             p.water_deep = rgba_to_linear_vec4(fletch_core.Rgba.rgb(136u8, 186u8, 219u8))
@@ -344,10 +344,10 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .ObsidianKeep => {
             p.biome_id = "obsidian_keep"
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(102u8, 86u8, 114u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(152u8, 128u8, 156u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(178u8, 154u8, 180u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(96u8, 78u8, 108u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(124u8, 108u8, 134u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(174u8, 152u8, 178u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(200u8, 178u8, 202u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(118u8, 102u8, 130u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(109u8, 136u8, 196u8))
             p.seam_glow_strength = 0.14f32
             p.turf_tint = fletch_core.Rgba.rgb(182u8, 156u8, 176u8)
@@ -358,7 +358,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.foam_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 224u8, 96u8))
             p.fluid_emissive = 2.15f32
             p.fluid_mode = 1.0f32
-            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(50u8, 66u8, 104u8))
+            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(72u8, 74u8, 118u8))
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 134u8, 40u8))
             p.bottom_bounce_strength = 0.46f32
             p.env_fill = 0.78f32
@@ -378,10 +378,10 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.sky_valley = fletch_core.Rgba.rgb(112u8, 168u8, 214u8)
             p.fog_color = fletch_core.Rgba.rgb(184u8, 220u8, 244u8)
             p.bg_clear = fletch_core.Rgba.rgb(24u8, 60u8, 132u8)
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(160u8, 196u8, 223u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(210u8, 233u8, 248u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(238u8, 248u8, 255u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(123u8, 158u8, 188u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(188u8, 222u8, 244u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(226u8, 244u8, 255u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(246u8, 252u8, 255u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(158u8, 198u8, 224u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(94u8, 230u8, 255u8))
             p.seam_glow_strength = 0.42f32
             p.turf_tint = fletch_core.Rgba.rgb(244u8, 250u8, 255u8)
@@ -392,7 +392,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.foam_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(244u8, 252u8, 255u8))
             p.fluid_emissive = 0.16f32
             p.fluid_mode = 3.0f32
-            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(58u8, 94u8, 136u8))
+            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(106u8, 152u8, 196u8))
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(110u8, 230u8, 255u8))
             p.bottom_bounce_strength = 0.34f32
             p.env_fill = 0.70f32
@@ -408,13 +408,13 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .StarlightWhimsy => {
             p.biome_id = "starlight_whimsy"
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(154u8, 132u8, 216u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(200u8, 176u8, 248u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(198u8, 166u8, 238u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(112u8, 91u8, 180u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(144u8, 146u8, 220u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(176u8, 182u8, 248u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(168u8, 206u8, 252u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(114u8, 118u8, 198u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 226u8, 122u8))
             p.seam_glow_strength = 0.48f32
-            p.turf_tint = fletch_core.Rgba.rgb(250u8, 246u8, 255u8)
+            p.turf_tint = fletch_core.Rgba.rgb(224u8, 178u8, 226u8)
             p.hill_tint = fletch_core.Rgba.rgb(162u8, 132u8, 224u8)
             p.mountain_tint = fletch_core.Rgba.rgb(192u8, 168u8, 244u8)
             p.water_deep = rgba_to_linear_vec4(fletch_core.Rgba.rgb(29u8, 20u8, 70u8))
@@ -446,16 +446,16 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sky_valley = fletch_core.Rgba.rgb(164u8, 208u8, 174u8)
         p.bg_clear = fletch_core.Rgba.rgb(56u8, 134u8, 128u8)
         p.fog_color = fletch_core.Rgba.rgb(164u8, 208u8, 162u8)
-        p.env_fill = 0.30f32
+        p.env_fill = 0.48f32
         p.exposure = 1.03f32
     } else if biome == .MagmaBasalt {
         p.sky_zenith = fletch_core.Rgba.rgb(28u8, 12u8, 56u8)
-        p.sky_mid = fletch_core.Rgba.rgb(104u8, 30u8, 88u8)
+        p.sky_mid = fletch_core.Rgba.rgb(184u8, 104u8, 122u8)
         p.sky_horizon = fletch_core.Rgba.rgb(222u8, 82u8, 58u8)
         p.sky_valley = fletch_core.Rgba.rgb(232u8, 76u8, 32u8)
         p.bg_clear = fletch_core.Rgba.rgb(28u8, 12u8, 56u8)
-        p.fog_color = fletch_core.Rgba.rgb(118u8, 48u8, 66u8)
-        p.env_fill = 0.36f32
+        p.fog_color = fletch_core.Rgba.rgb(154u8, 78u8, 86u8)
+        p.env_fill = 0.50f32
         p.exposure = 1.02f32
     } else if biome == .CloudspireSkyway {
         p.sky_zenith = fletch_core.Rgba.rgb(28u8, 102u8, 218u8)
@@ -464,7 +464,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sky_valley = fletch_core.Rgba.rgb(255u8, 236u8, 186u8)
         p.bg_clear = fletch_core.Rgba.rgb(28u8, 102u8, 218u8)
         p.fog_color = fletch_core.Rgba.rgb(238u8, 228u8, 214u8)
-        p.env_fill = 0.36f32
+        p.env_fill = 0.56f32
         p.exposure = 1.03f32
         p.sun_disk_strength = 1.0f32
     } else if biome == .ObsidianKeep {
@@ -483,7 +483,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch_core.Rgba.rgb(255u8, 152u8, 68u8)
         p.warm_rim_intensity = 0.44f32
-        p.env_fill = 0.40f32
+        p.env_fill = 0.62f32
         p.exposure = 1.00f32
     } else if biome == .FrostbiteGlacier {
         p.sky_zenith = fletch_core.Rgba.rgb(26u8, 78u8, 152u8)
@@ -491,7 +491,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.sky_horizon = fletch_core.Rgba.rgb(207u8, 234u8, 251u8)
         p.sky_valley = fletch_core.Rgba.rgb(142u8, 194u8, 232u8)
         p.bg_clear = fletch_core.Rgba.rgb(26u8, 78u8, 152u8)
-        p.env_fill = 0.48f32
+        p.env_fill = 0.72f32
         p.exposure = 1.03f32
     } else if biome == .StarlightWhimsy {
         p.sky_zenith = fletch_core.Rgba.rgb(8u8, 8u8, 42u8)
@@ -502,7 +502,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.fog_color = fletch_core.Rgba.rgb(78u8, 56u8, 134u8)
         p.sun_intensity = 2.15f32
         p.hemi_intensity = 0.34f32
-        p.env_fill = 0.56f32
+        p.env_fill = 0.76f32
         p.exposure = 1.04f32
     }
     p
@@ -587,7 +587,10 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let under_lip = smoothstep(scallop_drop, 0.96, wpos.y) * (1.0 - smoothstep(0.985, 1.035, wpos.y));
   let undercut = 1.0 - smoothstep(-0.45, 0.16, n.y);
   let humus_lip = clamp(max(under_lip * 0.88, undercut * 0.72), 0.0, 1.0);
-  base = mix(base, base * params.humus_color.xyz * 0.40, humus_lip * 0.94);
+  let is_non_earth_cliff = max(step(0.02, params.seam_glow_strength), step(0.10, params.humus_color.z));
+  let humus_mul = mix(params.humus_color.xyz * 0.40, mix(params.humus_color.xyz, vec3f(0.84), 0.55), is_non_earth_cliff);
+  let humus_amt = mix(0.94, 0.36, is_non_earth_cliff);
+  base = mix(base, base * humus_mul, humus_lip * humus_amt);
   let terrace_foot = smoothstep(0.96, 1.02, wpos.y) * (1.0 - smoothstep(1.04, 1.30, wpos.y));
   base = base * mix(vec3f(1.0), vec3f(0.70, 0.74, 0.64), terrace_foot * 0.70);
 
@@ -738,12 +741,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let g_broad = sin(gp.x * 1.15 + sin(gp.y * 1.65) * 1.35) * 0.55 + cos(gp.x * 0.62 - gp.y * 0.95 + 0.8) * 0.45;
     let g_fine = sin(gp.x * 3.1 - gp.y * 2.7 + 1.4) * 0.6 + sin(gp.y * 5.3 + gp.x * 1.8) * 0.4;
     let gn = clamp((g_broad * 0.72 + g_fine * 0.28) * 0.5 + 0.5, 0.0, 1.0);
-    base = base * mix(vec3f(0.78, 0.95, 0.82), vec3f(1.12, 1.06, 0.74), smoothstep(0.12, 0.88, gn));
+    base = base * mix(vec3f(0.84, 0.95, 0.92), vec3f(1.12, 1.04, 0.88), smoothstep(0.12, 0.88, gn));
     base = base * mix(0.42, 1.08, smoothstep(-0.12, 0.86, clamp(perturbed.y, 0.0, 1.0)));
     base = base * mix(1.0, 0.74, c_wet);
     if (perturbed.y > 0.55 && trail > 0.02) {
       base = base * mix(1.0, 0.82, trail * 0.42);
     }
+    base = base + vec3f(0.008, 0.004, 0.018) * (1.0 - clamp(params.wonder_mix, 0.0, 1.0) * 0.80);
     let green_mask = clamp((base.g - max(base.r, base.b) * 0.86) * 3.8, 0.0, 1.0);
     let leaf_back = smoothstep(-0.55, 0.65, -dot(v, l));
     extra_glow = extra_glow + base * mix(vec3f(0.88, 1.02, 0.48), vec3f(0.18, 0.98, 0.90), clamp(params.wonder_mix, 0.0, 1.0) * 0.82) * (green_mask * sun_mask * (0.14 + 0.10 * leaf_back) * params.sss_strength);
@@ -770,7 +774,9 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let deep_sh = params.shadow_tint.xyz * 0.42;
-  let shade_mix = mix(deep_sh, vec3f(1.0), wrap * (0.04 + 0.96 * sh));
+  let is_stone_cap_sh = params.biome_kind >= 1.5 && params.biome_kind < 2.5;
+  let eff_deep_sh = select(deep_sh, params.shadow_tint.xyz * 0.72, is_stone_cap_sh);
+  let shade_mix = mix(eff_deep_sh, vec3f(1.0), wrap * (0.04 + 0.96 * sh));
   let w_shade = mix(shade_mix, mix(vec3f(0.18, 0.28, 0.64), vec3f(0.62, 0.80, 1.0), wrap), wm * 0.70);
   let sh_amb = 0.56 + 0.44 * sh;
   let hemi_lift = mix(0.78, 1.12, clamp(perturbed.y * 0.5 + 0.5, 0.0, 1.0)) * params.env_fill;
@@ -877,7 +883,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let is_hill_bd = params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5;
   let wonder_bd_col = select(
     styled_base * vec3f(0.24, 0.36, 0.86),
-    styled_base * vec3f(0.045, 0.16, 0.30) + vec3f(0.003, 0.012, 0.032),
+    styled_base * vec3f(0.045, 0.16, 0.30) + vec3f(0.014, 0.022, 0.056),
     is_hill_bd,
   );
   let base = mix(styled_base, wonder_bd_col, wm * select(0.84, 0.88, is_hill_bd));
@@ -995,8 +1001,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let z_col = mix(params.zenith_color.xyz, vec3f(0.006, 0.008, 0.055), wm);
   let m_col = mix(params.mid_color.xyz, vec3f(0.028, 0.016, 0.135), wm);
-  let h_col = mix(params.horizon_color.xyz, vec3f(0.145, 0.052, 0.235), wm);
-  let v_col = mix(params.valley_color.xyz, vec3f(0.180, 0.068, 0.245), wm);
+  let h_col = mix(params.horizon_color.xyz, vec3f(0.095, 0.058, 0.245), wm);
+  let v_col = mix(params.valley_color.xyz, vec3f(0.125, 0.072, 0.255), wm);
   let sg_col = mix(params.sun_glow_color.xyz, vec3f(0.110, 0.058, 0.280), wm);
   let eff_stars = max(params.star_strength, wm * 1.45);
   let eff_aurora = max(params.aurora_strength, wm * 1.25);
@@ -1013,13 +1019,14 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let blue_sky = smoothstep(0.10, 0.36, z_col.b - z_col.r);
   let day_blue = day_mask * blue_sky;
   col = col * mix(1.0, mix(1.16, 1.02, t_top), day_blue);
+  col = mix(col, vec3f(0.32, 0.56, 0.88), 0.16 * t_top * day_blue);
   let sdir = normalize(params.sun_dir.xyz);
   let sdot = max(dot(d, sdir), 0.0);
-  let sun_left = normalize(vec3f(-0.76, -0.165, -0.63));
+  let sun_left = normalize(vec3f(-0.78, -0.115, -0.61));
   let ldot = max(dot(d, sun_left), 0.0);
   let ldot2 = ldot * ldot;
   let ldot4 = ldot2 * ldot2;
-  let h_delta = (h + 0.165) * 11.5;
+  let h_delta = (h + 0.125) * 8.2;
   let h_band = exp(-h_delta * h_delta);
   let sdot2 = sdot * sdot;
   col = mix(col, vec3f(1.06, 0.97, 0.78), h_band * ldot2 * 0.44 * day_blue);
@@ -1040,22 +1047,22 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   col = col + mix(sg_col, vec3f(1.0, 0.98, 0.88), 0.45) * rim_g * 0.08 * day_blue;
 
   if (eff_disk > 0.01) {
-    let sky_c = mix(vec3f(0.42, 0.72, 0.96), vec3f(0.10, 0.42, 0.88), smoothstep(-0.22, -0.02, h));
+    let sky_c = mix(vec3f(0.60, 0.80, 0.96), vec3f(0.32, 0.58, 0.88), smoothstep(-0.22, -0.02, h));
     col = mix(col, sky_c, eff_disk * 0.68);
     let wh_d = (h + 0.165) * 10.5;
     let warm_h = exp(-wh_d * wh_d);
     col = mix(col, vec3f(1.0, 0.89, 0.68), warm_h * 0.46 * eff_disk);
     let ddot = max(dot(d, normalize(vec3f(0.18, -0.06, -0.98))), 0.0);
     let core = smoothstep(0.982, 0.994, ddot) * 0.90;
-    let corona = pow(ddot, 72.0) * 0.56 + pow(ddot, 24.0) * 0.28;
-    col = mix(col, vec3f(1.0, 0.92, 0.76), clamp(corona * eff_disk, 0.0, 0.72));
+    let corona = pow(ddot, 72.0) * 0.42 + pow(ddot, 14.0) * 0.44;
+    col = mix(col, vec3f(1.0, 0.92, 0.76), clamp(corona * eff_disk, 0.0, 0.78));
     col = mix(col, vec3f(1.0, 1.0, 0.94), core * eff_disk);
   }
 
   let az = atan2(d.x, -d.z);
   if (wm > 0.002) {
     let tw_h = (h + 0.185) * 14.5;
-    col = col + vec3f(0.78, 0.40, 0.62) * exp(-tw_h * tw_h) * 0.24 * wm;
+    col = col + vec3f(0.46, 0.32, 0.68) * exp(-tw_h * tw_h) * 0.18 * wm;
   }
   if (eff_aurora > 0.01) {
     let c1 = eval_silk_aurora(az, h, -0.045,  0.15, 2.6, 5.4,  0.26, 17.5, 0.55, t);
@@ -1779,7 +1786,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_vec4(bank.clay_strata, "water_gap_0", no_gaps)
         let _ = fletch_3d.set_shader_3d_vec4(bank.clay_strata, "water_gap_1", no_gaps)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "strata_scale", 1.38f32)
-        let pom_depth = if pal.biome_id == "canopy_glade" { 0.05f32 } else if pal.biome_id == "obsidian_keep" { 0.04f32 } else { 0.14f32 }
+        let pom_depth = if pal.biome_id == "canopy_glade" { 0.12f32 } else if pal.biome_id == "obsidian_keep" { 0.04f32 } else { 0.14f32 }
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "pom_depth", pom_depth)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "sss_strength", 0.28f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "roughness", if pal.biome_id == "obsidian_keep" { 0.94f32 } else { 0.84f32 })
@@ -1798,9 +1805,11 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let biome_kind: f32 = if is_glacier { 1.0f32 } else if is_stone { 2.0f32 } else if is_whimsy { 3.0f32 } else { 0.0f32 }
         // Terrain vertex colors already multiply `pal.turf_tint` for Meadow/Canopy/Magma/Obsidian; avoid double-tinting!
         let t_tint = if is_meadow {
-            math.Vec4.new(1.02f32, 1.04f32, 0.98f32, 1.0f32)
+            math.Vec4.new(1.06f32, 0.96f32, 1.18f32, 1.0f32)
         } else if pal.biome_id == "canopy_glade" {
-            math.Vec4.new(1.36f32, 0.94f32, 0.72f32, 1.0f32)
+            math.Vec4.new(1.62f32, 0.90f32, 0.78f32, 1.0f32)
+        } else if pal.biome_id == "cloudspire_skyway" {
+            math.Vec4.new(1.18f32, 0.90f32, 1.55f32, 1.0f32)
         } else if is_glacier || is_whimsy {
             rgba_to_linear_vec4(pal.turf_tint)
         } else {
