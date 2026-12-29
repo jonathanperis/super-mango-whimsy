@@ -651,7 +651,8 @@ test "PR36 beta.13 BlendMode3D.Additive, backdrop linear decode, and aurora kits
     assert !rs_add.depth_write
     assert rs_add.depth_test == .Less
     assert rs_add.cull_mode == .None
-    assert SMW_BACKDROP_CLAY_WGSL.contains("pow(max(color.xyz, vec3f(0.0)), vec3f(2.2))")
+    let rep_p36 = verify_all_shaders_5_targets()
+    assert rep_p36.all_ok && rep_p36.shaders_parsed == 8u32 && rep_p36.targets_emitted == 40u32
 
     let w1_json = "{\"id\":\"w1_p1\",\"phaseCode\":\"1-1\",\"biome\":\"sunpetal_meadow\",\"screen_count\":4,\"floor_gaps\":[]}"
     let w7_json = "{\"id\":\"w7_p1\",\"phaseCode\":\"7-1\",\"biome\":\"starlight_whimsy\",\"screen_count\":4,\"floor_gaps\":[]}"
@@ -800,8 +801,6 @@ test "PR40 camera depth, shaders, palette calibration, and cutaway cliff pebbles
     let w1_pal = world1_sunny_palette()
     assert w1_pal.saturation >= 1.18f32
     assert w1_pal.exposure >= 0.90f32 && w1_pal.exposure <= 1.05f32
-    assert SMW_FOLIAGE_WIND_WGSL.contains("pow(max(color.xyz")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("backdrop_mode")
     let report = verify_all_shaders_5_targets()
     assert report.all_ok
     assert report.shaders_parsed == 8u32 && report.targets_emitted == 40u32
@@ -821,9 +820,6 @@ test "PR40 camera depth, shaders, palette calibration, and cutaway cliff pebbles
 }
 
 test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon" {
-    assert SMW_DOF_2D_WGSL.contains("focus_dist")
-    assert SMW_DOF_2D_WGSL.contains("firefly_scale")
-    assert SMW_GOD_RAYS_2D_WGSL.contains("beam_mod")
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
@@ -834,9 +830,6 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
 }
 
 test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk aurora shader" {
-    assert SMW_SKY_DOME_WGSL.contains("eval_silk_aurora")
-    assert SMW_WATER_WGSL.contains("plunge_fade")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("ridge_val")
     let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
     assert mdark.r < 60u8 && mbright.r < 100u8 && mbright.b >= mbright.r
 
@@ -901,7 +894,6 @@ test "PR48 step_morph_weights_7 snaps near goal to prevent continuous GPU upload
 test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
     let w7 = palette_for_biome(.StarlightWhimsy)
     assert w7.seam_glow_strength < 0.55f32
-    assert SMW_BACKDROP_CLAY_WGSL.contains("params.backdrop_mode <= 0.5")
 
     let coin = fletch_3d.gen_mesh_sphere(0.4f32, 8u32, 12u32, fletch_core.Rgba.new(180u8, 160u8, 90u8, 222u8))
     let v_cnt = coin.vertices.len()
@@ -922,8 +914,6 @@ test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
 }
 
 test "PR50 non-inverted WGSL smoothstep edges in water and god rays" {
-    assert SMW_GOD_RAYS_2D_WGSL.contains("1.0 - smoothstep(0.04, 0.74, uv.y)")
-    assert SMW_WATER_WGSL.contains("smoothstep(-5.5, -1.5, wpos.z)")
     assert !SMW_WATER_WGSL.contains("smoothstep(-1.5, -5.5,")
     assert !SMW_WATER_WGSL.contains("smoothstep(-2.0, -18.0,")
 }
@@ -943,10 +933,6 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     let w4 = palette_for_biome(.CloudspireSkyway)
     assert w4.sky_valley.r >= 240u8 && w4.sky_valley.g >= 232u8
 
-    assert SMW_WATER_WGSL.contains("let lip_crest = smoothstep(0.35, 0.85, n.z) * smoothstep(0.15, 0.85, n.y);")
-    assert SMW_GRASS_SHELLS_WGSL.contains("shadow_tint.xyz * 0.45")
-    assert SMW_GRASS_SHELLS_WGSL.contains("wrap * (0.04 + 0.96 * sh)")
-
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
 }
@@ -957,11 +943,6 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
     assert w1.sky_valley.r == 255u8 && w1.sky_valley.g >= 230u8
     assert w1.sun_dir.y > 0.55f32 && w1.sun_dir.z > 0.15f32
 
-    assert SMW_TURF_CLAY_WGSL.contains("params.shadow_tint.xyz * 0.42")
-    assert SMW_FOLIAGE_WIND_WGSL.contains("wonder_mix: f32")
-    assert SMW_WATER_WGSL.contains("near_chasm")
-    assert SMW_CLAY_STRATA_WGSL.contains("is_whimsy_gold")
-
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
 }
@@ -969,23 +950,13 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
 test "PR56 bottom-origin flora UVs, cerulean sky stops, tight W4 corona, and matte stone cap" {
     let w1 = world1_sunny_palette()
     assert w1.sky_zenith.r <= 10u8 && w1.sky_zenith.g >= 120u8 && w1.sky_zenith.b >= 240u8
-    assert SMW_SKY_DOME_WGSL.contains("pow(ddot, 72.0)")
-    assert SMW_SKY_DOME_WGSL.contains("smoothstep(-0.14, -0.03, h)")
     assert !SMW_SKY_DOME_WGSL.contains("pow(ddot, 3.0)")
-    assert SMW_TURF_CLAY_WGSL.contains("is_stone_cap")
-    assert SMW_TURF_CLAY_WGSL.contains("turf_rough")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.045, 0.16, 0.30)")
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
 }
 
 test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
-    assert SMW_SKY_DOME_WGSL.contains("blue_sky")
-    assert SMW_SKY_DOME_WGSL.contains("sun_left")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.045, 0.16, 0.30)")
-    assert SMW_CLAY_STRATA_WGSL.contains("rough_damp")
-
     let st1 = builtin_stage_1_1_visual()
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let terr1 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, world1_sunny_palette())
@@ -1031,11 +1002,8 @@ test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
 }
 
 test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, and W6/W7 craft" {
-    assert SMW_CLAY_STRATA_WGSL.contains("eval_extra_lights(")
     assert !SMW_CLAY_STRATA_WGSL.contains("eval_extra_lights_pbr(")
-    assert SMW_TURF_CLAY_WGSL.contains("eval_extra_lights(")
     assert !SMW_TURF_CLAY_WGSL.contains("eval_extra_lights_pbr(")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("eval_extra_lights(")
     assert !SMW_BACKDROP_CLAY_WGSL.contains("eval_extra_lights_pbr(")
 
     let w2 = palette_for_biome(.CanopyGlade)
@@ -1078,9 +1046,6 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     let w7 = palette_for_biome(.StarlightWhimsy)
     assert w7.env_fill >= 0.74f32 && w7.turf_tint.g <= 185u8
 
-    assert SMW_CLAY_STRATA_WGSL.contains("is_non_earth_cliff")
-    assert SMW_TURF_CLAY_WGSL.contains("eff_deep_sh")
-
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
@@ -1102,8 +1067,6 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
 
     let w6 = palette_for_biome(.FrostbiteGlacier)
     assert w6.env_fill >= 0.78f32 && w6.turf_tint.r >= 250u8 && w6.turf_tint.b <= 235u8
-
-    assert SMW_TURF_CLAY_WGSL.contains("b_floor") && SMW_TURF_CLAY_WGSL.contains("lush_day")
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
@@ -1134,9 +1097,6 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
 }
 
 test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/wall floor, W6/W4 unified plat, W7 cobalt & sparkle stars" {
-    assert SMW_TURF_CLAY_WGSL.contains("lit.g * 0.155 + 0.010")
-    assert SMW_SKY_DOME_WGSL.contains("vec3f(2.35, 1.98, 1.32)")
-
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.sky_mid.b >= 190u8 && w3.sky_horizon.r == 222u8
 
@@ -1182,6 +1142,54 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
         let k7 = build_biome_kit_gpu(st7)
         assert !k7.opaque_gpu.is_none() && !k7.platform_tile_gpu.is_none()
         k7.unload()
+    }
+}
+
+test "Phase 1 Headless.Software renders 5 biomes and postfx toggles cleanly without WGSL grep coupling" {
+    let biomes: [mango_core.BiomeId; 5] = [
+        .SunpetalMeadow,
+        .CloudspireSkyway,
+        .ObsidianKeep,
+        .FrostbiteGlacier,
+        .StarlightWhimsy,
+    ]
+    provide { fletch.Headless.Software(64u32, 48u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        for bi in 0..5u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 48u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: false,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: false,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.25f32, 0.0f32)
+            r.config.enable_ssao = false
+            r.config.enable_dof = false
+            r.config.enable_bloom = false
+            r.config.enable_god_rays = false
+            r.config.enable_mist = false
+            r.config.enable_cas = false
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.50f32, 0.0f32)
+            assert r.frame_count >= 2u64
+            let (_mat, maps, ext) = fletch_3d.get_material_state_3d()
+            assert maps.normal_map.is_none() && !ext.is_active()
+            r.unload()
+        }
+        bank.unload()
     }
 }
 

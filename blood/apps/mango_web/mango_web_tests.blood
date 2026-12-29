@@ -205,3 +205,39 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
 
     assert(mango_web_destroy(h) == 1u32)
 }
+
+test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and persists across resize" {
+    let h = mango_web_create(160u32, 90u32, 0u32, 3u32)
+    assert(h != 0u64)
+
+    // balanced: ssao/dof/bloom off -> god_rays/mist/cas disabled
+    assert(mango_web_set_graphics_options(h, 0u32, 0u32, 0u32, 0u32) == 1u32)
+    let .Some(s1) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(!s1.renderer.config.enable_ssao && !s1.renderer.config.enable_dof && !s1.renderer.config.enable_bloom)
+    assert(!s1.renderer.config.enable_god_rays && !s1.renderer.config.enable_mist && !s1.renderer.config.enable_cas)
+    let _ = std.hot.try_box_put(h, move s1)
+
+    // high: god_rays + mist on, cas off; gtao off, dof on, bloom off
+    assert(mango_web_set_graphics_options(h, 1u32, 0u32, 1u32, 0u32) == 1u32)
+    let .Some(s2) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(!s2.renderer.config.enable_ssao && s2.renderer.config.enable_dof && !s2.renderer.config.enable_bloom)
+    assert(s2.renderer.config.enable_god_rays && s2.renderer.config.enable_mist && !s2.renderer.config.enable_cas)
+    let _ = std.hot.try_box_put(h, move s2)
+
+    // Options persist across mango_web_resize rebuilds and bloom chain stays allocated
+    assert(mango_web_resize(h, 192u32, 108u32) == 1u32)
+    let .Some(s3) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(!s3.renderer.config.enable_ssao && s3.renderer.config.enable_dof && !s3.renderer.config.enable_bloom)
+    assert(s3.renderer.config.enable_god_rays && s3.renderer.config.enable_mist && !s3.renderer.config.enable_cas)
+    assert(s3.renderer.bloom.mips.len() > 0u64)
+    let _ = std.hot.try_box_put(h, move s3)
+
+    // ultra: all enabled
+    assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 1u32) == 1u32)
+    let .Some(s4) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s4.renderer.config.enable_ssao && s4.renderer.config.enable_dof && s4.renderer.config.enable_bloom)
+    assert(s4.renderer.config.enable_god_rays && s4.renderer.config.enable_mist && s4.renderer.config.enable_cas)
+    let _ = std.hot.try_box_put(h, move s4)
+
+    assert(mango_web_destroy(h) == 1u32)
+}

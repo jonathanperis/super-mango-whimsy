@@ -80,6 +80,21 @@ jobs:
       - name: Run unit tests
         run: bun test --timeout 15000
 
+      - name: Blood check, lint, test, prove & parity_runner
+        working-directory: blood
+        run: |
+          set -euo pipefail
+          blood check
+          blood check apps/mango_linux/
+          blood lint pkg/ tools/ apps/
+          blood test --skip-tag display
+          for fn in mango_core.sum_clamped_spans mango_core.fnv1a_64_bytes mango_core.sweep_horiz_aabb_slice; do
+            PROVE_OUT="$(blood profile "$fn" --prove)"
+            echo "$PROVE_OUT"
+            echo "$PROVE_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
+          done
+          blood run tools/parity_runner/
+
       - name: Build production bundle
         env:
           PUBLIC_GA_ID: ${{ secrets.PUBLIC_GA_ID }}
@@ -92,7 +107,7 @@ jobs:
             const path = require("node:path");
             const zlib = require("node:zlib");
             const dist = path.resolve("dist");
-            for (const reqHtml of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html"]) {
+            for (const reqHtml of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html", "about/index.html"]) {
               if (!fs.existsSync(path.join(dist, reqHtml))) throw new Error("missing dist/" + reqHtml);
             }
             const wasmGzPath = path.join(dist, "wasm/mango_web.wasm.gz");
@@ -107,11 +122,52 @@ jobs:
             for (const f of fs.readdirSync(path.join(dist, "audio"))) {
               if (f.endsWith(".ogg")) throw new Error("unexpected .ogg in dist/audio: " + f);
             }
+            const crawl = (routeRel) => {
+              const seen = new Set();
+              const queue = [path.join(dist, routeRel)];
+              let htmlWasm = false;
+              const wasmInJs = [];
+              const threeHits = [];
+              while (queue.length > 0) {
+                const cur = queue.shift();
+                if (seen.has(cur) || !fs.existsSync(cur)) continue;
+                seen.add(cur);
+                const txt = fs.readFileSync(cur, "utf8");
+                if (cur.endsWith(".html")) {
+                  if (txt.includes("mango_web.wasm")) htmlWasm = true;
+                  for (const m of txt.matchAll(/(?:src|href)=["\x27]([^"\x27]+\.(?:js|mjs))["\x27]/g)) {
+                    queue.push(path.resolve(path.dirname(cur), m[1]));
+                  }
+                } else {
+                  const name = path.basename(cur);
+                  if (txt.includes("mango_web.wasm")) wasmInJs.push(name);
+                  if (/\bTHREE\b|WebGLRenderer|three\.module/.test(txt)) threeHits.push(name);
+                  for (const m of txt.matchAll(/(?:from|import)\s*\(?\s*["\x27](\.[^"\x27]+\.(?:js|mjs))["\x27]/g)) {
+                    queue.push(path.resolve(path.dirname(cur), m[1]));
+                  }
+                }
+              }
+              return { htmlWasm, wasmInJs: [...new Set(wasmInJs)], threeHits: [...new Set(threeHits)] };
+            };
+            for (const r of ["index.html", "editor/index.html"]) {
+              const res = crawl(r);
+              if (res.htmlWasm || res.wasmInJs.length > 0) throw new Error(`wasm leaked into ${r}: ${JSON.stringify(res)}`);
+            }
+            for (const r of ["blood/index.html", "blood/editor/index.html"]) {
+              const res = crawl(r);
+              if (res.threeHits.length > 0) throw new Error(`three leaked into ${r}: ${JSON.stringify(res)}`);
+            }
             let total = 0;
             const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); const s = fs.statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } };
             walk(dist);
             console.log(`web hygiene OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0`);
           '
+
+      - name: Headless browser CI smoke (/, /blood/, /blood/editor/)
+        run: |
+          set -euo pipefail
+          which google-chrome || which chromium || which chromium-browser
+          node scripts/verify-ci-smoke.mjs --dir dist
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

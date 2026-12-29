@@ -1,0 +1,440 @@
+#!/usr/bin/env node
+/**
+ * Fast CI headless browser smoke gate for /, /blood/, and /blood/editor/.
+ * Pure Node built-ins (zero npm deps); runs on ubuntu-latest with Google Chrome (SwiftShader) or macOS (Metal).
+ *
+ * Usage:
+ *   node scripts/verify-ci-smoke.mjs --dir dist
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const argv = process.argv.slice(2);
+const opt = (k, def = null) => {
+  const i = argv.indexOf(k);
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
+};
+
+const DIST_DIR = opt('--dir') ? path.resolve(opt('--dir')) : null;
+const PORT = Number(opt('--port', '4197'));
+const CDP_PORT = PORT + 5100;
+const READY_TIMEOUT_MS = Number(opt('--timeout-ms', '45000'));
+
+if (!DIST_DIR || !fs.existsSync(DIST_DIR)) {
+  console.error('Provide --dir <existingDistDir>');
+  process.exit(1);
+}
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+].filter(Boolean);
+const CHROME = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+if (!CHROME) {
+  console.error('Chrome/Chromium binary not found. Checked:', CHROME_CANDIDATES.join(', '));
+  process.exit(1);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.gz': 'application/gzip',
+  '.glb': 'model/gltf-binary',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.wasm', '.glb', '.svg', '.txt']);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const NON_W1_BIOME_KEYS = [
+  'canopy_leaf_', 'canopy_bark_', 'basalt_cap_', 'basalt_cliff_',
+  'cloud_turf_', 'limestone_cliff_', 'castle_cap_', 'castle_brick_',
+  'glacier_snow_', 'glacier_cliff_', 'whimsy_cap_', 'whimsy_cliff_',
+  'axe_trap.glb', 'circular_saw.glb', 'spike_block.glb', 'flame.glb',
+  'bird.glb', 'faster_bird.glb', 'jumping_spider.glb', 'faster_fish.glb',
+  'bgm_canopy_', 'bgm_volcanic_', 'bgm_cloudspire_', 'bgm_obsidian_', 'bgm_frostbite_', 'bgm_whimsy_',
+];
+
+function startStaticServer(rootDir, port) {
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+    const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+    let filePath = path.resolve(rootDir, rel || 'index.html');
+    if (filePath !== rootDir && !filePath.startsWith(rootDir + path.sep)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    let raw;
+    try {
+      raw = fs.readFileSync(filePath);
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : '';
+      if (code === 'EISDIR') {
+        filePath = path.join(filePath, 'index.html');
+        try {
+          raw = fs.readFileSync(filePath);
+        } catch {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+      } else {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' };
+    if (COMPRESSIBLE.has(ext) && acceptEnc.includes('gzip') && raw.byteLength > 256) {
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = gz.byteLength;
+      res.writeHead(200, headers);
+      res.end(gz);
+    } else {
+      headers['Content-Length'] = raw.byteLength;
+      res.writeHead(200, headers);
+      res.end(raw);
+    }
+  });
+  return new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(port, '127.0.0.1', () => resolve(srv));
+  });
+}
+
+class CdpClient {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        clearTimeout(p.timer);
+        if (msg.error) p.reject(new Error(`${msg.error.message} (${JSON.stringify(msg.error)})`));
+        else p.resolve(msg.result);
+      } else if (msg.method) {
+        const list = this.listeners.get(msg.method);
+        if (list) for (const fn of list) fn(msg.params);
+      }
+    });
+  }
+  on(method, fn) {
+    const arr = this.listeners.get(method) || [];
+    arr.push(fn);
+    this.listeners.set(method, arr);
+  }
+  send(method, params = {}, timeoutMs = 30000) {
+    const id = this.id++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP timeout on ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch {}
+  }
+}
+
+async function waitForJson(url, timeoutMs = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.json();
+    } catch {}
+    await sleep(150);
+  }
+  throw new Error(`Timeout waiting for ${url}`);
+}
+
+async function evalJs(cdp, expression, awaitPromise = true) {
+  const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise });
+  if (r.exceptionDetails) throw new Error(`JS exception: ${JSON.stringify(r.exceptionDetails)}`);
+  return r.result?.value;
+}
+
+async function main() {
+  const server = await startStaticServer(DIST_DIR, PORT);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-ci-smoke-'));
+  const isMac = process.platform === 'darwin';
+  const chromeArgs = [
+    `--remote-debugging-port=${CDP_PORT}`,
+    `--user-data-dir=${userDataDir}`,
+    '--headless=new',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-dev-shm-usage',
+    '--disable-gpu-sandbox',
+    '--no-sandbox',
+    '--window-size=1280,720',
+    '--ignore-gpu-blocklist',
+    ...(isMac
+      ? ['--use-angle=metal', '--enable-features=Vulkan,UnsafeWebGPU']
+      : ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader']),
+    'about:blank',
+  ];
+
+  const proc = spawn(CHROME, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+  let cdp = null;
+  let exitCode = 1;
+  try {
+    const version = await waitForJson(`http://127.0.0.1:${CDP_PORT}/json/version`);
+    const target = await waitForJson(`http://127.0.0.1:${CDP_PORT}/json/list`);
+    const pageTarget = target.find((t) => t.type === 'page') || target[0];
+    if (!pageTarget?.webSocketDebuggerUrl) {
+      throw new Error(`No debuggable page target (${JSON.stringify(version)})`);
+    }
+
+    const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+    cdp = new CdpClient(ws);
+
+    const bucket = {
+      route: 'init',
+      consoleErrors: [],
+      pageErrors: [],
+      failedRequests: [],
+      cspViolations: [],
+      requestedUrls: [],
+    };
+    const resetBucket = (route) => {
+      bucket.route = route;
+      bucket.consoleErrors = [];
+      bucket.pageErrors = [];
+      bucket.failedRequests = [];
+      bucket.cspViolations = [];
+      bucket.requestedUrls = [];
+    };
+
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.__SMW_CSP_VIOLATIONS__ = []; document.addEventListener('securitypolicyviolation', (e) => { window.__SMW_CSP_VIOLATIONS__.push(e.violatedDirective + ': ' + (e.blockedURI || 'inline')); });`,
+    });
+
+    cdp.on('Runtime.consoleAPICalled', (p) => {
+      if (p.type === 'error') {
+        const txt = (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+        bucket.consoleErrors.push(txt.slice(0, 240));
+      }
+    });
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      bucket.pageErrors.push(String(p.exceptionDetails?.text || 'exception').slice(0, 240));
+    });
+    cdp.on('Network.requestWillBeSent', (p) => {
+      const u = String(p.request?.url || '');
+      if (u.startsWith(`http://127.0.0.1:${PORT}`)) bucket.requestedUrls.push(u);
+    });
+    cdp.on('Network.responseReceived', (p) => {
+      const u = String(p.response?.url || '');
+      if (u.startsWith(`http://127.0.0.1:${PORT}`) && p.response.status >= 400 && !u.includes('favicon')) {
+        bucket.failedRequests.push(`${p.response.status} ${u}`);
+      }
+    });
+
+    const collectCsp = async () => {
+      const list = await evalJs(cdp, 'Array.isArray(window.__SMW_CSP_VIOLATIONS__) ? window.__SMW_CSP_VIOLATIONS__ : []', false);
+      bucket.cspViolations = list || [];
+    };
+
+    const base = `http://127.0.0.1:${PORT}/`;
+
+    // 1. Root Three.js `/`
+    resetBucket('/');
+    await cdp.send('Page.navigate', { url: base });
+    await sleep(3000);
+    await collectCsp();
+    const rootInfo = await evalJs(
+      cdp,
+      `({
+        hasCanvas: Boolean(document.querySelector('canvas')),
+        hasCsp: Boolean(document.querySelector('meta[http-equiv="Content-Security-Policy"]')),
+        hasBloodGlobal: typeof window.__SMW_BLOOD_WEB__ !== 'undefined',
+      })`,
+      false,
+    );
+    const rootWasmHits = bucket.requestedUrls.filter((u) => /\.wasm(\.gz)?(\?|$)/i.test(u));
+    const rootOk =
+      rootInfo.hasCanvas &&
+      rootInfo.hasCsp &&
+      !rootInfo.hasBloodGlobal &&
+      rootWasmHits.length === 0 &&
+      bucket.consoleErrors.length === 0 &&
+      bucket.pageErrors.length === 0 &&
+      bucket.failedRequests.length === 0 &&
+      bucket.cspViolations.length === 0;
+    const rootReport = {
+      ok: rootOk,
+      ...rootInfo,
+      wasmRequests: rootWasmHits,
+      consoleErrors: [...bucket.consoleErrors],
+      pageErrors: [...bucket.pageErrors],
+      failedRequests: [...bucket.failedRequests],
+      cspViolations: [...bucket.cspViolations],
+    };
+
+    // 2. Blood Web `/blood/?backend=webgl2`
+    resetBucket('/blood/');
+    await cdp.send('Page.navigate', { url: `${base}blood/?backend=webgl2` });
+    let bloodQa = null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < READY_TIMEOUT_MS) {
+      bloodQa = await evalJs(
+        cdp,
+        'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, backend: window.__SMW_BLOOD_WEB__.backend, wasmBytes: window.__SMW_BLOOD_WEB__.wasmBytes, errors: window.__SMW_BLOOD_WEB__.errors, hasSetGfx: typeof window.__SMW_BLOOD_WEB__.setGraphicsOptions === "function" } : null',
+        false,
+      );
+      if (bloodQa?.ready) break;
+      await sleep(250);
+    }
+    if (!bloodQa?.ready) throw new Error(`/blood/ did not reach ready: ${JSON.stringify(bloodQa)}`);
+    const gfxToggleResult = await evalJs(
+      cdp,
+      `(async () => {
+        const api = window.__SMW_BLOOD_WEB__;
+        const okOff = api.setGraphicsOptions({ quality: 'high', gtao: false, dof: false, bloom: false });
+        const afterOff = { ...api.graphicsOptions };
+        await api.waitFrames(4);
+        const okOn = api.setGraphicsOptions({ quality: 'ultra', gtao: true, dof: true, bloom: true });
+        const afterOn = { ...api.graphicsOptions };
+        await api.waitFrames(4);
+        return { okOff, afterOff, okOn, afterOn, errors: api.errors };
+      })()`,
+      true,
+    );
+    await collectCsp();
+    const bloodThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
+    const bloodLeaks = bucket.requestedUrls.filter((u) => NON_W1_BIOME_KEYS.some((k) => u.includes(k)));
+    const bloodOk =
+      bloodQa.ready &&
+      bloodQa.wasmBytes > 0 &&
+      bloodQa.hasSetGfx &&
+      gfxToggleResult.okOff &&
+      gfxToggleResult.okOn &&
+      gfxToggleResult.afterOff.quality === 'high' &&
+      gfxToggleResult.afterOff.gtao === false &&
+      gfxToggleResult.afterOff.dof === false &&
+      gfxToggleResult.afterOff.bloom === false &&
+      gfxToggleResult.afterOn.quality === 'ultra' &&
+      gfxToggleResult.afterOn.gtao === true &&
+      gfxToggleResult.afterOn.dof === true &&
+      gfxToggleResult.afterOn.bloom === true &&
+      bloodThreeHits.length === 0 &&
+      bloodLeaks.length === 0 &&
+      gfxToggleResult.errors.length === 0 &&
+      bucket.consoleErrors.length === 0 &&
+      bucket.pageErrors.length === 0 &&
+      bucket.failedRequests.length === 0 &&
+      bucket.cspViolations.length === 0;
+    const bloodReport = {
+      ok: bloodOk,
+      backend: bloodQa.backend,
+      wasmBytes: bloodQa.wasmBytes,
+      gfxToggleResult,
+      threeRequests: bloodThreeHits,
+      leakedNonW1Assets: bloodLeaks,
+      consoleErrors: [...bucket.consoleErrors],
+      pageErrors: [...bucket.pageErrors],
+      failedRequests: [...bucket.failedRequests],
+      cspViolations: [...bucket.cspViolations],
+    };
+
+    // 3. Blood Studio `/blood/editor/?backend=webgl2`
+    resetBucket('/blood/editor/');
+    await cdp.send('Page.navigate', { url: `${base}blood/editor/?backend=webgl2` });
+    let editorQa = null;
+    const tEd = Date.now();
+    while (Date.now() - tEd < READY_TIMEOUT_MS) {
+      editorQa = await evalJs(
+        cdp,
+        'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, inStudio: window.__SMW_BLOOD_WEB__.inStudio, backend: window.__SMW_BLOOD_WEB__.backend, errors: window.__SMW_BLOOD_WEB__.errors } : null',
+        false,
+      );
+      if (editorQa?.ready) break;
+      await sleep(250);
+    }
+    if (!editorQa?.ready || !editorQa?.inStudio) {
+      throw new Error(`/blood/editor/ did not reach ready studio state: ${JSON.stringify(editorQa)}`);
+    }
+    await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)', true);
+    await collectCsp();
+    const editorThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
+    const editorOk =
+      editorQa.ready &&
+      editorQa.inStudio &&
+      editorThreeHits.length === 0 &&
+      editorQa.errors.length === 0 &&
+      bucket.consoleErrors.length === 0 &&
+      bucket.pageErrors.length === 0 &&
+      bucket.failedRequests.length === 0 &&
+      bucket.cspViolations.length === 0;
+    const editorReport = {
+      ok: editorOk,
+      backend: editorQa.backend,
+      inStudio: editorQa.inStudio,
+      threeRequests: editorThreeHits,
+      qaErrors: editorQa.errors,
+      consoleErrors: [...bucket.consoleErrors],
+      pageErrors: [...bucket.pageErrors],
+      failedRequests: [...bucket.failedRequests],
+      cspViolations: [...bucket.cspViolations],
+    };
+
+    const summary = {
+      ok: rootOk && bloodOk && editorOk,
+      root: rootReport,
+      blood: bloodReport,
+      bloodEditor: editorReport,
+    };
+    console.log(JSON.stringify(summary, null, 2));
+    exitCode = summary.ok ? 0 : 1;
+  } finally {
+    if (cdp) cdp.close();
+    try {
+      proc.kill('SIGKILL');
+    } catch {}
+    server.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    process.exit(exitCode);
+  }
+}
+
+await main();

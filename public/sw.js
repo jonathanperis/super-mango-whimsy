@@ -57,8 +57,6 @@ const CORE_ASSETS = [
   './ui/icon_heart.svg',
   './ui/super_mango_whimsy_logo.webp',
   './ui/icon_192.png',
-  './draco/draco_decoder.wasm',
-  './draco/draco_wasm_wrapper.js',
 ];
 
 const CACHEABLE_EXT = /\.(glb|webp|png|jpg|ogg|mp3|json|wasm|gz|js|css|svg|woff2|webmanifest)$/i;

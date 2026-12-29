@@ -586,6 +586,79 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     }
     const gameRes = await gameRespPromise!;
     expect(await gameRes.text()).toBe('GAME_SHELL_HTML');
+
+    // 4. Dead Draco precache entries are removed from global CORE_ASSETS, while /blood/ Wasm is cacheable via CACHE_URLS (not BIOME_CACHE_NAME)
+    expect(swSrc).not.toContain('./draco/draco_decoder.wasm');
+    expect(swSrc).not.toContain('./draco/draco_wasm_wrapper.js');
+    expect(cacheMap.has(`${scopeUrl}wasm/mango_web.wasm.gz`)).toBe(false);
+
+    const bloodWarmWait: Promise<unknown>[] = [];
+    for (const fn of listeners.get('message') ?? []) {
+      fn({
+        data: {
+          type: 'CACHE_URLS',
+          urls: [
+            './blood/',
+            './blood/index.html',
+            './blood/editor/',
+            './blood/editor/index.html',
+            './wasm/mango_web.wasm.gz',
+            './data/campaign_stages.json.gz',
+          ],
+        },
+        waitUntil: (p: Promise<unknown>) => bloodWarmWait.push(p),
+      });
+    }
+    await Promise.all(bloodWarmWait);
+    expect(cacheMap.has(`${scopeUrl}wasm/mango_web.wasm.gz`)).toBe(true);
+    expect(cacheMap.has(`${scopeUrl}data/campaign_stages.json.gz`)).toBe(true);
+    const biomeStore = cacheStores.get('super-mango-whimsy-biomes-__BUILD_HASH__');
+    expect(biomeStore?.has(`${scopeUrl}wasm/mango_web.wasm.gz`) ?? false).toBe(false);
+
+    // 5. Offline navigation to /blood/ and /blood/editor/ resolves isolated shells
+    await cacheMap.set(`${scopeUrl}blood/index.html`, new Response('BLOOD_GAME_HTML', { status: 200 }));
+    await cacheMap.set(`${scopeUrl}blood/editor/index.html`, new Response('BLOOD_STUDIO_HTML', { status: 200 }));
+    let bloodNavPromise: Promise<Response> | null = null;
+    for (const fn of listeners.get('fetch') ?? []) {
+      fn({
+        request: { method: 'GET', mode: 'navigate', url: `${scopeUrl}blood/` },
+        respondWith: (p: Promise<Response>) => { bloodNavPromise = p; },
+      });
+    }
+    expect(await (await bloodNavPromise!).text()).toBe('BLOOD_GAME_HTML');
+
+    let bloodEditorNavPromise: Promise<Response> | null = null;
+    for (const fn of listeners.get('fetch') ?? []) {
+      fn({
+        request: { method: 'GET', mode: 'navigate', url: `${scopeUrl}blood/editor/` },
+        respondWith: (p: Promise<Response>) => { bloodEditorNavPromise = p; },
+      });
+    }
+    expect(await (await bloodEditorNavPromise!).text()).toBe('BLOOD_STUDIO_HTML');
+  });
+
+  test('all 5 HTML entrypoints declare clean Content-Security-Policy meta tags without frame-ancestors', () => {
+    const pages = [
+      { file: 'index.html', strictScript: false },
+      { file: 'editor/index.html', strictScript: false },
+      { file: 'about/index.html', strictScript: false },
+      { file: 'blood/index.html', strictScript: true },
+      { file: 'blood/editor/index.html', strictScript: true },
+    ];
+    for (const { file, strictScript } of pages) {
+      const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
+      const m = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
+      expect(Boolean(m)).toBe(true);
+      const csp = m![1];
+      expect(csp).not.toContain('frame-ancestors');
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("base-uri 'self'");
+      expect(csp).toContain("'wasm-unsafe-eval'");
+      if (strictScript) {
+        const scriptSrc = csp.match(/script-src\s+([^;]+)/)?.[1] ?? '';
+        expect(scriptSrc).not.toContain("'unsafe-inline'");
+      }
+    }
   });
 
   test('src/editor/main.ts registers ../sw.js cleanly, warms loaded Studio URLs, and exposes getPwaStatus()', () => {

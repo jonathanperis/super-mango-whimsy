@@ -136,6 +136,10 @@ pub struct MangoWebSession {
     pub qa_wonder_override: f32 = -1.0f32
     pub ui_overlay_enabled: bool
     pub reduced_shake: bool
+    pub gfx_quality: u32 = 2u32
+    pub gfx_gtao: bool = true
+    pub gfx_dof: bool = true
+    pub gfx_bloom: bool = true
     pub total_coins: u32
     pub frame_seq: u32
     pub studio_wonder_preview: bool = false
@@ -200,6 +204,31 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         enable_mist: true,
         enable_vignette: true,
         use_unique_post_rts: true,
+    }
+}
+
+priv fn apply_session_graphics_options(
+    mut cfg: mango_render.RenderPipelineConfig,
+    quality: u32,
+    gtao: bool,
+    dof: bool,
+    bloom: bool,
+) {
+    cfg.enable_ssao = gtao
+    cfg.enable_dof = dof
+    cfg.enable_bloom = bloom
+    if quality == 0u32 {
+        cfg.enable_god_rays = false
+        cfg.enable_mist = false
+        cfg.enable_cas = false
+    } else if quality == 1u32 {
+        cfg.enable_god_rays = true
+        cfg.enable_mist = true
+        cfg.enable_cas = false
+    } else {
+        cfg.enable_god_rays = true
+        cfg.enable_mist = true
+        cfg.enable_cas = true
     }
 }
 
@@ -504,6 +533,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         let init_coins = count_doc_coins(doc)
         let fw = doc.to_fletch_world()
         let renderer = mango_render.DioramaRenderer.create(web_gpu_pipeline_config(cw, ch), move init_vis)
+        apply_session_graphics_options(mut renderer.config, 2u32, true, true, true)
         let st = mango_studio.StudioAppState.new_with_doc(move doc)
         let hud = mango_studio.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
         hud.hearts = fw.hearts
@@ -641,6 +671,7 @@ pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
             sess.renderer.unload()
             fletch_web.FrameControl.reset_frame()
             sess.renderer = mango_render.DioramaRenderer.create(web_gpu_pipeline_config(cw, ch), move vis)
+            apply_session_graphics_options(mut sess.renderer.config, sess.gfx_quality, sess.gfx_gtao, sess.gfx_dof, sess.gfx_bloom)
         }
         invalidate_web_gpu_caches(mut sess)
     }
@@ -886,6 +917,19 @@ pub fn mango_web_set_reduced_shake(handle: u64, enabled: u32) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     sess.reduced_shake = enabled != 0u32
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
+@export("mango_web_set_graphics_options")
+pub fn mango_web_set_graphics_options(handle: u64, quality_tier: u32, gtao: u32, dof: u32, bloom: u32) -> u32 {
+    if handle == 0u64 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.gfx_quality = std.num.clamp(quality_tier, 0u32, 3u32)
+    sess.gfx_gtao = gtao != 0u32
+    sess.gfx_dof = dof != 0u32
+    sess.gfx_bloom = bloom != 0u32
+    apply_session_graphics_options(mut sess.renderer.config, sess.gfx_quality, sess.gfx_gtao, sess.gfx_dof, sess.gfx_bloom)
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
