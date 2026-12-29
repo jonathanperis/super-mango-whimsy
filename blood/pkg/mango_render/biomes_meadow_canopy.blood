@@ -388,12 +388,23 @@ priv fn bk_spillway_culvert(mut op: fletch_3d.Mesh3D, gcx: f32, hw: f32) {
             bk_sphere(mut op, math.Vec3.new(bx, by + 0.055f32, -0.56f32), blk_w * 0.36f32, 0.036f32, 0.11f32, 5u32, 8u32, moss_b, moss_t)
         }
     }
+    let wet_d = fletch_core.Rgba.rgb(82u8, 92u8, 100u8)
+    let wet_l = fletch_core.Rgba.rgb(122u8, 134u8, 142u8)
     for si in 0..2i32 {
         let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
         let px = gcx + side * (hw + 0.18f32)
         bk_taper_cyl(mut op, math.Vec3.new(px, 1.06f32, -0.56f32), 0.14f32, 0.12f32, 0.36f32, 10u32, stone_d, stone_a)
         bk_sphere(mut op, math.Vec3.new(px, 1.44f32, -0.56f32), 0.135f32, 0.095f32, 0.135f32, 6u32, 10u32, stone_a, stone_b)
         bk_sphere(mut op, math.Vec3.new(px - side * 0.03f32, 1.52f32, -0.56f32), 0.085f32, 0.034f32, 0.085f32, 5u32, 8u32, moss_b, moss_t)
+        let cx_s = gcx + side * (hw + 0.02f32)
+        // Rear weir cheek stone with moss cap
+        bk_sphere(mut op, math.Vec3.new(cx_s, 0.96f32, -0.44f32), 0.20f32, 0.17f32, 0.24f32, 6u32, 9u32, stone_d, stone_a)
+        bk_sphere(mut op, math.Vec3.new(cx_s, 1.11f32, -0.44f32), 0.15f32, 0.055f32, 0.18f32, 5u32, 8u32, moss_b, moss_t)
+        // Mid dark wet-slate channel wall flanking the stream
+        bk_sphere(mut op, math.Vec3.new(cx_s, 0.78f32, 0.18f32), 0.18f32, 0.26f32, 0.42f32, 6u32, 9u32, wet_d, wet_l)
+        // Front crest lip boulder framing the spillover with soft olive moss cushion
+        bk_sphere(mut op, math.Vec3.new(cx_s, 0.94f32, 0.56f32), 0.17f32, 0.14f32, 0.22f32, 6u32, 9u32, stone_d, wet_l)
+        bk_sphere(mut op, math.Vec3.new(cx_s, 1.07f32, 0.56f32), 0.12f32, 0.045f32, 0.15f32, 5u32, 8u32, moss_b, moss_t)
     }
 }
 

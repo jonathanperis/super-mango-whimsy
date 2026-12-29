@@ -1329,19 +1329,19 @@ priv fn draw_stage_entities(
         if bank.find_model_idx("butterfly") is .Some(bfid) {
             let bf_insts: Vec<fletch_3d.Instance3D> = []
             let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
-            let layer_zs: [f32; 3] = [-1.45f32, -2.60f32, -3.95f32]
+            let layer_zs: [f32; 3] = [-0.55f32, -1.45f32, -2.45f32]
             for bi in 0..20i32 {
                 let bf_t = time_sec * (0.80f32 + (bi % 3i32).to_f32() * 0.14f32) + bi.to_f32() * 1.9f32
                 let base_x = 1.2f32 + (bi.to_f32() / 20.0f32) * std.f32.max(12.0f32, world_w3d - 2.4f32)
                 let bx = base_x + std.f32.sin(bf_t) * 0.85f32
                 if bx >= lo && bx <= hi {
                     let layer = bi % 3i32
-                    let by = 1.85f32 + layer.to_f32() * 0.52f32 + std.f32.sin(bf_t * 2.0f32) * 0.28f32
+                    let by = 1.65f32 + layer.to_f32() * 0.58f32 + std.f32.sin(bf_t * 2.0f32) * 0.30f32
                     let bz = layer_zs[layer.to_u64()]
-                    let b_sc = 0.44f32 + (bi % 3i32).to_f32() * 0.08f32
-                    let flap = 0.62f32 + 0.38f32 * std.f32.abs(std.f32.sin(time_sec * 9.5f32 + bi.to_f32() * 2.1f32))
+                    let b_sc = 0.78f32 + (bi % 3i32).to_f32() * 0.14f32
+                    let flap = 0.58f32 + 0.42f32 * std.f32.abs(std.f32.sin(time_sec * 9.5f32 + bi.to_f32() * 2.1f32))
                     let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.20f32 + std.f32.cos(bf_t) * 0.32f32)
-                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.58f32))
+                        .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.42f32))
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(bf_t * 2.0f32) * 0.22f32))
                     let tint = if bi % 5i32 == 0i32 { fletch_core.Rgba.rgb(255u8, 146u8, 198u8) }
                                else if bi % 5i32 == 1i32 { fletch_core.Rgba.rgb(255u8, 224u8, 92u8) }
@@ -1382,15 +1382,15 @@ priv fn draw_stage_entities(
     }
     let hero_ext = fletch_3d.Material3DExt {
         shading_model: .ClaySss,
-        clearcoat: 0.42f32,
-        clearcoat_roughness: 0.13f32,
-        sss_color: fletch_core.Rgba.rgb(226u8, 56u8, 44u8),
-        sss_strength: 0.14f32,
-        sss_wrap: 0.42f32,
-        specular_ior: 1.35f32,
-        sheen_color: fletch_core.Rgba.rgb(255u8, 214u8, 196u8),
-        sheen_strength: 0.28f32,
-        sheen_roughness: 0.62f32,
+        clearcoat: 0.22f32,
+        clearcoat_roughness: 0.22f32,
+        sss_color: fletch_core.Rgba.rgb(255u8, 128u8, 86u8),
+        sss_strength: 0.30f32,
+        sss_wrap: 0.58f32,
+        specular_ior: 1.24f32,
+        sheen_color: fletch_core.Rgba.rgb(255u8, 224u8, 200u8),
+        sheen_strength: 0.30f32,
+        sheen_roughness: 0.64f32,
     }
     if bank.find_skinned_idx("mango") is .Some(mi) {
         draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, hero_ext)

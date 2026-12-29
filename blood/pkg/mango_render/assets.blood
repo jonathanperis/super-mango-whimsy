@@ -143,8 +143,8 @@ pub fn sculpt_coin_bezel_contrast(mut m: fletch_3d.Mesh3D) {
         if r > max_r { max_r = r }
         if az > max_z { max_z = az }
     }
-    let inner_col = fletch_core.Rgba.rgb(224u8, 160u8, 28u8)
-    let rim_col = fletch_core.Rgba.rgb(255u8, 246u8, 148u8)
+    let inner_col = fletch_core.Rgba.rgb(218u8, 142u8, 24u8)
+    let rim_col = fletch_core.Rgba.rgb(255u8, 228u8, 102u8)
     for vi in 0..vlen {
         let p = m.vertices[vi].pos
         let dx = p.x - cx
@@ -168,11 +168,12 @@ pub fn sculpt_cloud_puff_gradient(mut m: fletch_3d.Mesh3D) {
         if vy > max_y { max_y = vy }
     }
     let y_span = std.f32.max(0.05f32, max_y - min_y)
-    let bot_c = fletch_core.Rgba.rgb(200u8, 194u8, 184u8)
-    let top_c = fletch_core.Rgba.rgb(255u8, 253u8, 247u8)
+    let bot_c = fletch_core.Rgba.rgb(148u8, 160u8, 180u8)
+    let top_c = fletch_core.Rgba.rgb(255u8, 250u8, 238u8)
     for vi in 0..vlen {
         let h = std.f32.clamp((m.vertices[vi].pos.y - min_y) / y_span, 0.0f32, 1.0f32)
-        let c = lerp_carapace_rgba(bot_c, top_c, h)
+        let h_s = h * h * (3.0f32 - 2.0f32 * h)
+        let c = lerp_carapace_rgba(bot_c, top_c, h_s)
         m.vertices[vi].color = fletch_core.Rgba.new(c.r, c.g, c.b, m.vertices[vi].color.a)
     }
 }
@@ -515,8 +516,8 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 metallic: 0.0f32,
                 roughness: 0.55f32,
                 specular: 0.12f32,
-                emissive: fletch_core.BLACK,
-                emissive_strength: 0.0f32,
+                emissive: fletch_core.Rgba.rgb(255u8, 248u8, 236u8),
+                emissive_strength: 0.18f32,
             }
         } else if is_butterfly_body {
             fletch_3d.Material3D {
@@ -534,14 +535,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 sss_strength: 0.16f32,
                 sss_wrap: 0.36f32,
                 sheen_color: fletch_core.Rgba.rgb(214u8, 246u8, 152u8),
-                sheen_strength: 0.42f32,
-                sheen_roughness: 0.58f32,
+                sheen_strength: 0.34f32,
+                sheen_roughness: 0.66f32,
             }
             fletch_3d.Material3D {
                 albedo: p.material.albedo,
                 metallic: 0.0f32,
                 roughness: std.f32.max(0.94f32, p.material.roughness),
-                specular: 0.04f32,
+                specular: 0.02f32,
                 emissive: fletch_core.BLACK,
                 emissive_strength: 0.0f32,
             }
@@ -643,14 +644,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 1.0f32 } else { 0.75f32 }, if is_coin { 0.04f32 } else { 0.10f32 })
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.62f32 } else { 0.75f32 }, if is_coin { 0.11f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 224u8, 68u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.34f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.12f32 } else { 0.16f32 },
-                    specular: if is_coin { 1.0f32 } else { 0.95f32 },
-                    emissive: if is_coin { fletch_core.Rgba.rgb(255u8, 190u8, 36u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
-                    emissive_strength: if is_coin { 0.38f32 } else { 0.24f32 },
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 198u8, 42u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.58f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.20f32 } else { 0.16f32 },
+                    specular: if is_coin { 0.96f32 } else { 0.95f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(220u8, 134u8, 18u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.10f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
@@ -803,6 +804,15 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
                 specular: 0.22f32,
                 emissive: sp_mat.emissive,
                 emissive_strength: sp_mat.emissive_strength,
+            }
+        } else if key == "mango" && sp_mat.roughness > 0.08f32 {
+            sp_mat = fletch_3d.Material3D {
+                albedo: sp_mat.albedo,
+                metallic: 0.0f32,
+                roughness: 0.48f32,
+                specular: 0.32f32,
+                emissive: fletch_core.Rgba.rgb(168u8, 42u8, 34u8),
+                emissive_strength: 0.06f32,
             }
         }
         rparts.push(SkinnedPartRuntime {

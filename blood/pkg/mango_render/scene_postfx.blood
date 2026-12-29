@@ -144,8 +144,14 @@ priv fn render_postfx_pipeline(
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
         fletch_2d.clear_background(fletch_core.BLACK)
+        let is_dark_biome = r.stage.biome == .ObsidianKeep || r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy
+        let ssao_pass = if is_dark_biome {
+            fletch_2d.PostFxPass.ssao_contact(8.5f32, 0.0016f32, 0.66f32, 0.52f32)
+        } else {
+            fletch_2d.PostFxPass.ssao_contact(11.0f32, 0.0014f32, 0.86f32, 0.68f32)
+        }
         fletch_2d.draw_postfx_depth(
-            fletch_2d.PostFxPass.ssao_contact(8.5f32, 0.0016f32, 0.66f32, 0.52f32),
+            ssao_pass,
             post_tex,
             fletch_2d.render_texture_depth(r.rt_scene),
             full_dst,
