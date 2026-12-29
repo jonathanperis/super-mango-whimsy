@@ -327,23 +327,23 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch_core.Rgba {
             else { rgb_f(0.36f32, 0.58f32, 0.82f32) }
         },
         .CastleCapstone => {
-            if j == 0u64 { rgb_f(0.96f32, 0.98f32, 1.00f32) }
-            else if j == 1u64 { rgb_f(0.92f32, 0.95f32, 0.99f32) }
-            else if j == 2u64 { rgb_f(0.88f32, 0.91f32, 0.96f32) }
-            else if j == 3u64 { rgb_f(0.80f32, 0.84f32, 0.92f32) }
-            else if j == 4u64 { rgb_f(0.72f32, 0.76f32, 0.86f32) }
-            else if j == 5u64 { rgb_f(0.60f32, 0.65f32, 0.76f32) }
-            else if j == 6u64 { rgb_f(0.58f32, 0.62f32, 0.74f32) }
-            else if j == 7u64 { rgb_f(0.48f32, 0.52f32, 0.64f32) }
-            else { rgb_f(0.38f32, 0.42f32, 0.54f32) }
+            if j == 0u64 { rgb_f(0.98f32, 0.94f32, 0.97f32) }
+            else if j == 1u64 { rgb_f(0.94f32, 0.90f32, 0.94f32) }
+            else if j == 2u64 { rgb_f(0.89f32, 0.84f32, 0.90f32) }
+            else if j == 3u64 { rgb_f(0.82f32, 0.76f32, 0.84f32) }
+            else if j == 4u64 { rgb_f(0.74f32, 0.67f32, 0.77f32) }
+            else if j == 5u64 { rgb_f(0.66f32, 0.58f32, 0.68f32) }
+            else if j == 6u64 { rgb_f(0.60f32, 0.52f32, 0.62f32) }
+            else if j == 7u64 { rgb_f(0.52f32, 0.44f32, 0.54f32) }
+            else { rgb_f(0.46f32, 0.38f32, 0.48f32) }
         },
         .BasaltSlab => {
-            if j == 0u64 { rgb_f(0.92f32, 0.94f32, 0.98f32) }
-            else if j == 1u64 { rgb_f(0.90f32, 0.92f32, 0.96f32) }
-            else if j == 2u64 { rgb_f(0.84f32, 0.87f32, 0.92f32) }
-            else if j == 3u64 { rgb_f(0.78f32, 0.80f32, 0.86f32) }
-            else if j == 4u64 { rgb_f(0.66f32, 0.69f32, 0.78f32) }
-            else if j == 5u64 { rgb_f(0.54f32, 0.56f32, 0.66f32) }
+            if j == 0u64 { rgb_f(0.96f32, 0.86f32, 0.88f32) }
+            else if j == 1u64 { rgb_f(0.92f32, 0.81f32, 0.84f32) }
+            else if j == 2u64 { rgb_f(0.86f32, 0.74f32, 0.78f32) }
+            else if j == 3u64 { rgb_f(0.78f32, 0.65f32, 0.70f32) }
+            else if j == 4u64 { rgb_f(0.70f32, 0.56f32, 0.62f32) }
+            else if j == 5u64 { rgb_f(0.62f32, 0.48f32, 0.54f32) }
             else if j == 6u64 { rgb_f(0.78f32, 0.42f32, 0.28f32) }
             else if j == 7u64 { rgb_f(0.62f32, 0.32f32, 0.22f32) }
             else { rgb_f(0.42f32, 0.22f32, 0.16f32) }

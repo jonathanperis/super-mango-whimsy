@@ -107,12 +107,12 @@ pub fn sculpt_craggy_mountain_mesh(mut m: fletch_3d.Mesh3D) {
         let az = std.f32.atan2(p.z, p.x)
         let env = std.f32.sin(h * 3.14159265f32) * (1.0f32 - 0.30f32 * h)
         let r_scale = 1.0f32 + env * (
-            0.16f32 * std.f32.sin(az * 3.0f32 + h * 1.9f32) +
-            0.11f32 * std.f32.cos(az * 5.0f32 - h * 2.7f32) +
-            0.09f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(az * 4.0f32 + 0.7f32)))
+            0.11f32 * std.f32.sin(az * 3.0f32 + h * 1.9f32) +
+            0.07f32 * std.f32.cos(az * 5.0f32 - h * 2.7f32) +
+            0.05f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(az * 4.0f32 + 0.7f32)))
         )
         let ct = std.f32.clamp((h - 0.68f32) / 0.32f32, 0.0f32, 1.0f32)
-        let crown_pinch = 1.0f32 - 0.24f32 * (ct * ct * (3.0f32 - 2.0f32 * ct))
+        let crown_pinch = 1.0f32 - 0.07f32 * (ct * ct * (3.0f32 - 2.0f32 * ct))
         let eff_r = r_scale * crown_pinch
         let dy = env * 0.09f32 * std.f32.sin(az * 3.0f32 + 0.6f32)
         m.vertices[vi].pos = math.Vec3.new(p.x * eff_r, p.y + dy, p.z * eff_r)
