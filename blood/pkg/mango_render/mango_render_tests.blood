@@ -830,7 +830,7 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
 
 test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk aurora shader" {
     let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
-    assert mdark.r < 60u8 && mbright.r < 100u8 && mbright.b >= mbright.r
+    assert mdark.r < 70u8 && mbright.r >= 170u8 && mbright.r > mbright.b
 
     let mt = fletch_3d.gen_mesh_cone(1.0f32, 1.8f32, 12u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8))
     let mt_v = mt.vertices.len()
@@ -1671,6 +1671,98 @@ test "PR86 all-biome visual craft: Cloudspire/Canopy flora, 10/10 shaders, sculp
                 }
             }
             assert sum / (64u64 * 36u64 * 3u64) > 16u64
+            r.unload()
+        }
+        bank.unload()
+    }
+}
+
+test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and shader matrix" {
+    let op = bk_empty()
+    let em = bk_empty()
+    let cy = 2.0f32
+    let cz = -0.46f32
+    bk_biome_axe_arch(mut op, mut em, 0.0f32, cy, cz, fletch_core.Rgba.rgb(166u8, 214u8, 246u8), fletch_core.Rgba.rgb(118u8, 178u8, 224u8), fletch_core.Rgba.rgb(140u8, 248u8, 255u8))
+    assert op.vertices.len() > 100u64 && em.vertices.len() > 24u64
+    let min_z = 999.0f32
+    let max_z = -999.0f32
+    let max_y = -999.0f32
+    for vi in 0..op.vertices.len() {
+        let p = op.vertices[vi].pos
+        if p.z < min_z { min_z = p.z }
+        if p.z > max_z { max_z = p.z }
+        if p.y > max_y { max_y = p.y }
+    }
+    assert min_z <= cz && max_z >= FLOOR_Z_CENTER + 0.12f32
+    assert max_y < cy + 0.55f32
+    let em_max_y = -999.0f32
+    for vi in 0..em.vertices.len() {
+        let py = em.vertices[vi].pos.y
+        if py > em_max_y { em_max_y = py }
+    }
+    assert em_max_y < cy + 0.55f32
+
+    let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
+    assert mdark.r == 54u8 && mbright.r == 186u8 && mbright.g == 72u8 && mbright.b == 38u8
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let biomes: [mango_core.BiomeId; 4] = [
+            .MagmaBasalt,
+            .ObsidianKeep,
+            .FrostbiteGlacier,
+            .StarlightWhimsy,
+        ]
+        for bi in 0..4u64 {
+            let st_k = builtin_stage_1_1_visual()
+            st_k.biome = biomes[bi]
+            st_k.axe_traps = [StageAxeDesc { pillar_x_px: 192.0f32, y_px: 120.0f32, is_spin: false }]
+            st_k.spike_platforms = [StageRowDesc { x_px: 260.0f32, y_px: 180.0f32, tile_count: 3u32 }]
+            let kit = build_biome_kit_gpu(st_k)
+            assert kit.opaque_verts > 0u64 && kit.emissive_verts > 0u64
+            kit.unload()
+        }
+
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        for bi in 0..4u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            st.axe_traps = [StageAxeDesc { pillar_x_px: 192.0f32, y_px: 120.0f32, is_spin: false }]
+            st.spike_platforms = [StageRowDesc { x_px: 260.0f32, y_px: 180.0f32, tile_count: 3u32 }]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 36u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: true,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: true,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            assert sum / (64u64 * 36u64 * 3u64) > 20u64
             r.unload()
         }
         bank.unload()

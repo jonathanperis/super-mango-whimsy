@@ -44,11 +44,11 @@ priv fn bk_canopy_arch_tree(mut op: fletch_3d.Mesh3D, base: math.Vec3, rad: f32,
     let bark_b = fletch_core.Rgba.rgb(74u8, 48u8, 30u8)
     let bark_t = fletch_core.Rgba.rgb(138u8, 98u8, 62u8)
     let bark_furrow = fletch_core.Rgba.rgb(50u8, 30u8, 18u8)
-    let leaf_deep = fletch_core.Rgba.rgb(18u8, 62u8, 26u8)
-    let leaf_b = fletch_core.Rgba.rgb(30u8, 92u8, 34u8)
-    let leaf_moss = fletch_core.Rgba.rgb(54u8, 138u8, 48u8)
-    let leaf_lime = fletch_core.Rgba.rgb(118u8, 198u8, 68u8)
-    let leaf_sun = fletch_core.Rgba.rgb(148u8, 224u8, 86u8)
+    let leaf_deep = fletch_core.Rgba.rgb(14u8, 52u8, 20u8)
+    let leaf_b = fletch_core.Rgba.rgb(28u8, 86u8, 30u8)
+    let leaf_moss = fletch_core.Rgba.rgb(44u8, 126u8, 40u8)
+    let leaf_lime = fletch_core.Rgba.rgb(108u8, 192u8, 58u8)
+    let leaf_sun = fletch_core.Rgba.rgb(144u8, 222u8, 74u8)
     let h_jit = (bk_hash(213i32, ti, 3i32) - 0.5f32) * 0.24f32
     let w_jit = 0.92f32 + bk_hash(213i32, ti, 5i32) * 0.16f32
     let lean: f32 = if ti % 2i32 == 0i32 { -0.26f32 } else { 0.26f32 }
@@ -83,18 +83,36 @@ priv fn bk_canopy_arch_tree(mut op: fletch_3d.Mesh3D, base: math.Vec3, rad: f32,
     bk_tube_seg(mut op, p2, limb_r, rad * 0.34f32, rad * 0.14f32, 7u32, bark_b, bark_t)
     bk_tube_seg(mut op, p2, limb_fl, rad * 0.26f32, rad * 0.11f32, 6u32, bark_b, bark_t)
     bk_tube_seg(mut op, p2, limb_fr, rad * 0.26f32, rad * 0.11f32, 6u32, bark_b, bark_t)
-    // Staggered multi-tier vaulted jungle canopy rosettes sealing the top frame edge
+    // 18 rounder dappled foliage clusters breaking up the canopy silhouette
     let cy = base.y + 5.75f32 + h_jit * 0.5f32
-    let tier_x: [f32; 12] = [-2.28f32, -1.48f32, -0.68f32, 0.12f32, 0.96f32, 1.78f32, 2.34f32, -1.74f32, -0.22f32, 0.58f32, 1.44f32, 0.24f32]
-    let tier_y: [f32; 12] = [-0.28f32, 0.08f32, 0.34f32, 0.48f32, 0.22f32, -0.04f32, -0.24f32, -0.46f32, -0.14f32, 0.58f32, 0.42f32, -0.34f32]
-    let tier_z: [f32; 12] = [0.22f32, 0.52f32, 0.18f32, 0.34f32, 0.50f32, 0.26f32, 0.40f32, 0.62f32, 0.82f32, 0.06f32, 0.36f32, 0.72f32]
-    let tier_r: [f32; 12] = [0.96f32, 1.12f32, 1.04f32, 1.18f32, 1.08f32, 1.02f32, 0.92f32, 0.84f32, 0.78f32, 0.86f32, 0.76f32, 0.82f32]
-    for li in 0..12u64 {
+    let tier_x: [f32; 18] = [
+        -2.34f32, -1.78f32, -1.18f32, -0.58f32, 0.04f32, 0.68f32,
+        1.28f32, 1.88f32, 2.38f32, -1.96f32, -1.32f32, -0.74f32,
+        -0.14f32, 0.44f32, 1.06f32, 1.62f32, -0.44f32, 0.92f32,
+    ]
+    let tier_y: [f32; 18] = [
+        -0.30f32, 0.06f32, 0.28f32, -0.06f32, 0.44f32, 0.16f32,
+        0.38f32, -0.08f32, -0.28f32, -0.48f32, -0.18f32, 0.52f32,
+        -0.22f32, 0.62f32, -0.16f32, 0.46f32, 0.18f32, 0.34f32,
+    ]
+    let tier_z: [f32; 18] = [
+        0.24f32, 0.52f32, 0.16f32, 0.68f32, 0.28f32, 0.58f32,
+        0.18f32, 0.44f32, 0.32f32, 0.62f32, 0.78f32, 0.34f32,
+        0.84f32, 0.08f32, 0.72f32, 0.26f32, 0.54f32, 0.42f32,
+    ]
+    let tier_r: [f32; 18] = [
+        0.78f32, 0.88f32, 0.82f32, 0.74f32, 0.94f32, 0.84f32,
+        0.86f32, 0.80f32, 0.72f32, 0.68f32, 0.66f32, 0.74f32,
+        0.64f32, 0.78f32, 0.68f32, 0.72f32, 0.70f32, 0.74f32,
+    ]
+    for li in 0..18u64 {
         let lp = math.Vec3.new(base.x + tier_x[li] * w_jit, cy + tier_y[li], base.z + tier_z[li])
         let r_l = tier_r[li] * w_jit
-        let c_lo = if tier_y[li] < -0.20f32 { leaf_deep } else if tier_y[li] < 0.20f32 { leaf_b } else { leaf_moss }
-        let c_hi = if tier_y[li] > 0.24f32 { leaf_sun } else if tier_y[li] > -0.10f32 { leaf_lime } else { leaf_moss }
-        bk_smoke_puff(mut op, lp, r_l * 1.12f32, r_l * 0.50f32, r_l * 0.86f32, 10u32, 14u32, ti * 23i32 + li.to_i32(), c_lo, c_hi)
+        let ry_mul = 0.64f32 + (li % 3u64).to_f32() * 0.05f32
+        let pick = (li + ti.to_u64()) % 3u64
+        let c_lo = if pick == 0u64 { leaf_deep } else if pick == 1u64 { leaf_b } else { leaf_moss }
+        let c_hi = if pick == 0u64 { leaf_moss } else if pick == 1u64 { leaf_lime } else { leaf_sun }
+        bk_smoke_puff(mut op, lp, r_l * 1.02f32, r_l * ry_mul, r_l * 0.88f32, 10u32, 14u32, ti * 23i32 + li.to_i32(), c_lo, c_hi)
     }
     // Deep-emerald shadow under-tufts anchoring the canopy crown
     let under_x: [f32; 3] = [-1.42f32, 0.08f32, 1.48f32]
@@ -114,43 +132,43 @@ priv fn bk_canopy_arch_tree(mut op: fletch_3d.Mesh3D, base: math.Vec3, rad: f32,
 }
 
 priv fn bk_curled_root_cluster(mut op: fletch_3d.Mesh3D, origin: math.Vec3, s: f32) {
-    let warm_bark = fletch_core.Rgba.rgb(74u8, 44u8, 24u8)
-    let mid_bark = fletch_core.Rgba.rgb(50u8, 28u8, 15u8)
-    let deep_tip = fletch_core.Rgba.rgb(30u8, 17u8, 9u8)
-    // 5-segment sinusoidal S-curved primary left root + gnarled fork off l2 (no moss ball glued on top)
+    let warm_bark = fletch_core.Rgba.rgb(104u8, 66u8, 38u8)
+    let mid_bark = fletch_core.Rgba.rgb(76u8, 46u8, 26u8)
+    let deep_tip = fletch_core.Rgba.rgb(52u8, 32u8, 18u8)
+    // Slender organic S-curved primary left root + gnarled fork off l2
     let l0 = origin.add(math.Vec3.new(-0.02f32 * s, 0.03f32 * s, -0.06f32))
     let l1 = origin.add(math.Vec3.new(-0.10f32 * s, -0.07f32 * s, -0.01f32 * s))
     let l2 = origin.add(math.Vec3.new(-0.16f32 * s, -0.19f32 * s, 0.02f32 * s))
     let l3 = origin.add(math.Vec3.new(-0.30f32 * s, -0.30f32 * s, 0.00f32 * s))
     let l4 = origin.add(math.Vec3.new(-0.42f32 * s, -0.38f32 * s, -0.04f32))
     let l5 = origin.add(math.Vec3.new(-0.38f32 * s, -0.46f32 * s, -0.08f32))
-    bk_tube_seg(mut op, l0, l1, 0.114f32 * s, 0.086f32 * s, 7u32, warm_bark, mid_bark)
-    bk_tube_seg(mut op, l1, l2, 0.086f32 * s, 0.066f32 * s, 7u32, mid_bark, warm_bark)
-    bk_tube_seg(mut op, l2, l3, 0.066f32 * s, 0.046f32 * s, 7u32, mid_bark, mid_bark)
-    bk_tube_seg(mut op, l3, l4, 0.046f32 * s, 0.028f32 * s, 6u32, mid_bark, deep_tip)
-    bk_tube_seg(mut op, l4, l5, 0.028f32 * s, 0.014f32 * s, 6u32, deep_tip, deep_tip)
+    bk_tube_seg(mut op, l0, l1, 0.068f32 * s, 0.052f32 * s, 7u32, warm_bark, mid_bark)
+    bk_tube_seg(mut op, l1, l2, 0.052f32 * s, 0.040f32 * s, 7u32, mid_bark, warm_bark)
+    bk_tube_seg(mut op, l2, l3, 0.040f32 * s, 0.028f32 * s, 7u32, mid_bark, mid_bark)
+    bk_tube_seg(mut op, l3, l4, 0.028f32 * s, 0.018f32 * s, 6u32, mid_bark, deep_tip)
+    bk_tube_seg(mut op, l4, l5, 0.018f32 * s, 0.009f32 * s, 6u32, deep_tip, deep_tip)
     let lf1 = origin.add(math.Vec3.new(-0.11f32 * s, -0.31f32 * s, 0.00f32 * s))
     let lf2 = origin.add(math.Vec3.new(-0.18f32 * s, -0.40f32 * s, -0.07f32))
-    bk_tube_seg(mut op, l2, lf1, 0.046f32 * s, 0.028f32 * s, 6u32, mid_bark, deep_tip)
-    bk_tube_seg(mut op, lf1, lf2, 0.028f32 * s, 0.014f32 * s, 6u32, deep_tip, deep_tip)
-    // Asymmetric 4-segment curved right root with knuckle bend tucking into the clay
+    bk_tube_seg(mut op, l2, lf1, 0.028f32 * s, 0.018f32 * s, 6u32, mid_bark, deep_tip)
+    bk_tube_seg(mut op, lf1, lf2, 0.018f32 * s, 0.009f32 * s, 6u32, deep_tip, deep_tip)
+    // Asymmetric curved right root with knuckle bend tucking into the clay
     let r0 = origin.add(math.Vec3.new(0.03f32 * s, 0.02f32 * s, -0.06f32))
     let r1 = origin.add(math.Vec3.new(0.14f32 * s, -0.06f32 * s, -0.01f32 * s))
     let r2 = origin.add(math.Vec3.new(0.22f32 * s, -0.18f32 * s, 0.01f32 * s))
     let r3 = origin.add(math.Vec3.new(0.32f32 * s, -0.29f32 * s, -0.03f32))
     let r4 = origin.add(math.Vec3.new(0.26f32 * s, -0.39f32 * s, -0.08f32))
-    bk_tube_seg(mut op, r0, r1, 0.092f32 * s, 0.068f32 * s, 7u32, warm_bark, mid_bark)
-    bk_tube_seg(mut op, r1, r2, 0.062f32 * s, 0.044f32 * s, 7u32, mid_bark, mid_bark)
-    bk_tube_seg(mut op, r2, r3, 0.044f32 * s, 0.028f32 * s, 6u32, mid_bark, deep_tip)
-    bk_tube_seg(mut op, r3, r4, 0.028f32 * s, 0.014f32 * s, 6u32, deep_tip, deep_tip)
-    // Recessed slender center root with gentle S-bend (avoids stiff symmetrical trident)
+    bk_tube_seg(mut op, r0, r1, 0.054f32 * s, 0.042f32 * s, 7u32, warm_bark, mid_bark)
+    bk_tube_seg(mut op, r1, r2, 0.040f32 * s, 0.028f32 * s, 7u32, mid_bark, mid_bark)
+    bk_tube_seg(mut op, r2, r3, 0.028f32 * s, 0.018f32 * s, 6u32, mid_bark, deep_tip)
+    bk_tube_seg(mut op, r3, r4, 0.018f32 * s, 0.009f32 * s, 6u32, deep_tip, deep_tip)
+    // Recessed delicate center root with gentle S-bend
     let c0 = origin.add(math.Vec3.new(0.01f32 * s, -0.01f32 * s, -0.04f32))
     let c1 = origin.add(math.Vec3.new(0.06f32 * s, -0.15f32 * s, -0.02f32 * s))
     let c2 = origin.add(math.Vec3.new(-0.02f32 * s, -0.28f32 * s, -0.04f32))
     let c3 = origin.add(math.Vec3.new(0.05f32 * s, -0.38f32 * s, -0.08f32))
-    bk_tube_seg(mut op, c0, c1, 0.054f32 * s, 0.038f32 * s, 6u32, warm_bark, mid_bark)
-    bk_tube_seg(mut op, c1, c2, 0.038f32 * s, 0.024f32 * s, 6u32, mid_bark, deep_tip)
-    bk_tube_seg(mut op, c2, c3, 0.024f32 * s, 0.012f32 * s, 6u32, deep_tip, deep_tip)
+    bk_tube_seg(mut op, c0, c1, 0.036f32 * s, 0.024f32 * s, 6u32, warm_bark, mid_bark)
+    bk_tube_seg(mut op, c1, c2, 0.024f32 * s, 0.016f32 * s, 6u32, mid_bark, deep_tip)
+    bk_tube_seg(mut op, c2, c3, 0.016f32 * s, 0.008f32 * s, 6u32, deep_tip, deep_tip)
 }
 
 /// Sculpted 4-column stepped sandstone-brick Sun-Crested Goal Viaduct Arch with lintels, slender blossom vines & 12-ray Sun medallion.
@@ -765,12 +783,12 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
             } else { false }
             if !m_in_gap {
                 let rx_m = 0.28f32 + bk_hash(257i32, mi_c, 3i32) * 0.26f32
-                let ry_m = 0.052f32 + bk_hash(257i32, mi_c, 5i32) * 0.058f32
+                let ry_m = 0.036f32 + bk_hash(257i32, mi_c, 5i32) * 0.038f32
                 let dy_m = (bk_hash(257i32, mi_c, 7i32) - 0.5f32) * 0.09f32
                 let lo_c = if mi_c % 2i32 == 0i32 { lip_b } else { lip_b2 }
                 let hi_c = if mi_c % 2i32 == 0i32 { lip_t } else { lip_t2 }
-                bk_sphere(mut op, math.Vec3.new(mx_c, floor_top - 0.04f32 + dy_m, front_z + 0.04f32), rx_m, ry_m, 0.24f32, 6u32, 9u32, lo_c, hi_c)
-                bk_sphere(mut op, math.Vec3.new(mx_c + rx_m * 0.52f32, floor_top - 0.075f32 - dy_m * 0.65f32, front_z + 0.06f32), rx_m * 0.68f32, ry_m * 0.80f32, 0.20f32, 6u32, 9u32, lip_b, hi_c)
+                bk_sphere(mut op, math.Vec3.new(mx_c, floor_top - 0.04f32 + dy_m, front_z + 0.02f32), rx_m, ry_m, 0.24f32, 6u32, 9u32, lo_c, hi_c)
+                bk_sphere(mut op, math.Vec3.new(mx_c + rx_m * 0.52f32, floor_top - 0.075f32 - dy_m * 0.65f32, front_z + 0.02f32), rx_m * 0.68f32, ry_m * 0.80f32, 0.20f32, 6u32, 9u32, lip_b, hi_c)
             }
             mx_c = mx_c + 0.50f32 + bk_hash(257i32, mi_c, 11i32) * 0.28f32
             mi_c = mi_c + 1i32
