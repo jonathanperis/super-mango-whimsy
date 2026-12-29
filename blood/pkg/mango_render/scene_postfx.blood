@@ -1,0 +1,308 @@
+namespace mango_render
+
+priv fn make_light_rig(pal: view BiomeRenderPalette, linearize: bool, wonder_mix: f32) -> fletch_3d.LightRig {
+    let wm = std.f32.clamp(wonder_mix, 0.0f32, 1.0f32)
+    let raw_sun = lerp_rgba_s(pal.sun_color, fletch_core.Rgba.rgb(108u8, 148u8, 255u8), wm)
+    let raw_rim = lerp_rgba_s(pal.rim_color, fletch_core.Rgba.rgb(44u8, 245u8, 236u8), wm)
+    let raw_warm = lerp_rgba_s(pal.warm_rim_color, fletch_core.Rgba.rgb(242u8, 92u8, 255u8), wm)
+    let raw_hg = lerp_rgba_s(pal.hemi_ground, fletch_core.Rgba.rgb(34u8, 24u8, 78u8), wm)
+    let raw_amb = lerp_rgba_s(pal.hemi_sky, fletch_core.Rgba.rgb(34u8, 44u8, 114u8), wm)
+    let sun_c = if linearize { rgba_srgb_to_linear_rgba(raw_sun) } else { raw_sun }
+    let rim_c = if linearize { rgba_srgb_to_linear_rgba(raw_rim) } else { raw_rim }
+    let warm_c = if linearize { rgba_srgb_to_linear_rgba(raw_warm) } else { raw_warm }
+    let hg_c = if linearize { rgba_srgb_to_linear_rgba(raw_hg) } else { raw_hg }
+    let amb_c = if linearize { rgba_srgb_to_linear_rgba(raw_amb) } else { raw_amb }
+    let hg_scale = if linearize { 0.35f32 } else { 0.6f32 }
+    fletch_3d.LightRig {
+        lights: [
+            fletch_3d.Light3D.directional(pal.sun_dir, sun_c, pal.sun_intensity * (1.0f32 - wm * 0.64f32)),
+            fletch_3d.Light3D.directional(math.Vec3.new(6.0f32, 7.0f32, -8.0f32).normalize_or_zero(), rim_c, pal.rim_intensity + wm * 0.35f32),
+            fletch_3d.Light3D.directional(math.Vec3.new(-7.0f32, 9.0f32, -9.0f32).normalize_or_zero(), warm_c, pal.warm_rim_intensity + wm * 0.30f32),
+            fletch_3d.Light3D.directional(math.Vec3.new(0.0f32, -1.0f32, 0.35f32).normalize_or_zero(), hg_c, pal.hemi_intensity * hg_scale),
+        ],
+        ambient_color: amb_c,
+        ambient_strength: pal.hemi_intensity * (1.0f32 - wm * 0.34f32),
+    }
+}
+
+priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_sec: f32) -> fletch_3d.Skybox3D {
+    let zen = if linearize { rgba_srgb_to_linear_rgba(pal.sky_zenith) } else { pal.sky_zenith }
+    let hor = if linearize { rgba_srgb_to_linear_rgba(pal.sky_horizon) } else { pal.sky_horizon }
+    let gnd = if linearize { rgba_srgb_to_linear_rgba(pal.sky_valley) } else { pal.sky_valley }
+    let glow = if linearize { 0.10f32 } else { 0.14f32 }
+    if pal.biome_id == "frostbite_glacier" {
+        let aa_raw = fletch_core.Rgba.rgb(42u8, 240u8, 178u8)
+        let ab_raw = fletch_core.Rgba.rgb(98u8, 148u8, 255u8)
+        return fletch_3d.Skybox3D {
+            zenith: zen,
+            horizon: hor,
+            ground: gnd,
+            sun_dir: pal.sun_dir,
+            ibl_strength: 0.03f32,
+            sun_glow: glow,
+            star_density: 0.55f32,
+            aurora_strength: 2.2f32,
+            aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
+            aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
+            time_sec,
+        }
+    }
+    if pal.biome_id == "starlight_whimsy" {
+        let aa_raw = fletch_core.Rgba.rgb(84u8, 224u8, 255u8)
+        let ab_raw = fletch_core.Rgba.rgb(214u8, 86u8, 255u8)
+        return fletch_3d.Skybox3D {
+            zenith: zen,
+            horizon: hor,
+            ground: gnd,
+            sun_dir: pal.sun_dir,
+            ibl_strength: 0.03f32,
+            sun_glow: glow,
+            star_density: 1.0f32,
+            aurora_strength: 1.35f32,
+            aurora_color_a: if linearize { rgba_srgb_to_linear_rgba(aa_raw) } else { aa_raw },
+            aurora_color_b: if linearize { rgba_srgb_to_linear_rgba(ab_raw) } else { ab_raw },
+            time_sec,
+        }
+    }
+    fletch_3d.Skybox3D {
+        zenith: zen,
+        horizon: hor,
+        ground: gnd,
+        sun_dir: pal.sun_dir,
+        ibl_strength: 0.03f32,
+        sun_glow: glow,
+        star_density: 0.0f32,
+        aurora_strength: 0.0f32,
+        time_sec,
+    }
+}
+
+priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_res: bool) -> fletch_core.TextureId needs { fletch_2d.Draw } {
+    let sky_env = make_skybox_ibl(pal, linearize)
+    let w = if high_res { 64u32 } else { 32u32 }
+    let h = if high_res { 32u32 } else { 16u32 }
+    let raw = fletch_3d.gen_env_equirect_from_skybox(sky_env, w, h)
+    let pref = fletch_3d.prefilter_env_equirect(raw, 0.28f32)
+    let tid = fletch_2d.load_texture_srgb(pref)
+    if !tid.is_none() {
+        fletch_2d.set_texture_wrap(tid, .Repeat)
+        fletch_2d.set_texture_filter(tid, .Bilinear)
+    }
+    tid
+}
+
+priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch_3d.Skybox3D {
+    let is_meadow = pal.biome_id == "sunpetal_meadow"
+    let is_keep = pal.biome_id == "obsidian_keep"
+    let ibl_sky_srgb = if is_meadow { fletch_core.Rgba.rgb(148u8, 196u8, 242u8) } else { pal.hemi_sky }
+    let ibl_hor_srgb = if is_meadow { fletch_core.Rgba.rgb(252u8, 232u8, 186u8) } else if is_keep { fletch_core.Rgba.rgb(198u8, 188u8, 248u8) } else { pal.sun_color }
+    let ibl_earth_srgb = if is_meadow { fletch_core.Rgba.rgb(148u8, 118u8, 72u8) } else { pal.hemi_ground }
+    let zen = if linearize { rgba_srgb_to_linear_rgba(ibl_sky_srgb) } else { ibl_sky_srgb }
+    let hor = if linearize { rgba_srgb_to_linear_rgba(ibl_hor_srgb) } else { ibl_hor_srgb }
+    let gnd = if linearize { rgba_srgb_to_linear_rgba(ibl_earth_srgb) } else { ibl_earth_srgb }
+    fletch_3d.Skybox3D {
+        zenith: zen,
+        horizon: hor,
+        ground: gnd,
+        sun_dir: pal.sun_dir,
+        ibl_strength: if is_meadow { 0.42f32 } else if is_keep { 0.36f32 } else { 0.40f32 },
+        sun_glow: if is_keep { 0.25f32 } else { 0.85f32 },
+    }
+}
+
+priv fn pick_post_rt(r: view DioramaRenderer, cur_is_a: bool, web_post_idx: u64) -> fletch_core.RenderTextureId {
+    if r.config.use_unique_post_rts {
+        if web_post_idx == 0u64 { return r.rt_post_a }
+        if web_post_idx == 1u64 { return r.rt_post_b }
+        let ei = web_post_idx - 2u64
+        if ei < r.rt_post_extra.len() && !r.rt_post_extra[ei].is_none() {
+            return r.rt_post_extra[ei]
+        }
+    }
+    if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+}
+
+priv fn render_postfx_pipeline(
+    mut r: DioramaRenderer,
+    cam: view fletch_3d.Camera3D,
+    fog_col: fletch_core.Rgba,
+    wonder_mix: f32,
+    wm: f32,
+    full_dst: fletch_core.RectF,
+    dst: fletch_core.RectF,
+    time_sec: f32,
+) needs { fletch_2d.Draw } {
+    // 4-8. Dynamic ping-pong between rt_post_a / rt_post_b natively, or unique DAG targets on Web (`use_unique_post_rts`).
+    let focus_dist = cam.position.sub(cam.target).length()
+    let post_tex = fletch_2d.render_texture_color(r.rt_scene)
+    let cur_is_a = false
+    let web_post_idx: u64 = 0u64
+
+    // 4a. SSAO + screen-space contact shadows (real clay diorama grounding!)
+    if r.config.enable_ssao && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_postfx_depth(
+            fletch_2d.PostFxPass.ssao_contact(8.5f32, 0.0016f32, 0.66f32, 0.52f32),
+            post_tex,
+            fletch_2d.render_texture_depth(r.rt_scene),
+            full_dst,
+            time_sec,
+        )
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 4b. Dynamic depth-aware exponential mist + aerial perspective (tracks camera pull-back distance on portrait mobile!)
+    if r.config.enable_mist && r.stage.biome != .SunpetalMeadow && r.stage.biome != .CloudspireSkyway && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let mist_density = match r.stage.biome {
+            .SunpetalMeadow => 9.5f32,
+            .CanopyGlade => 22.0f32,
+            .MagmaBasalt => 20.0f32,
+            .CloudspireSkyway => 0.0f32,
+            .ObsidianKeep => 5.0f32,
+            .FrostbiteGlacier => 9.0f32,
+            .StarlightWhimsy => 3.5f32,
+        }
+        let mist_col = if r.stage.biome == .SunpetalMeadow {
+            lerp_rgba_s(fog_col, rgba_srgb_to_linear_rgba(fletch_core.Rgba.rgb(246u8, 236u8, 210u8)), 0.42f32)
+        } else {
+            fog_col
+        }
+        let mist_dist = focus_dist + 5.2f32
+        let mist_start_ndc = (cam.z_far / (cam.z_far - cam.z_near)) * (1.0f32 - cam.z_near / mist_dist)
+        let dist_ratio = focus_dist / 15.6f32
+        let eff_mist_density = mist_density * dist_ratio * dist_ratio
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_postfx_depth(
+            fletch_2d.PostFxPass.volumetric_mist(eff_mist_density, mist_start_ndc, 0.035f32, 2.6f32, mist_col),
+            post_tex,
+            fletch_2d.render_texture_depth(r.rt_scene),
+            full_dst,
+            time_sec,
+        )
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 4c. Dual-Kawase bloom (exact parity with postProcess.ts: threshold 1.04 - 0.14*wonder, strength 0.20 + 0.06*wonder)
+    if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
+        let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
+        let _ = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
+        r.bloom.composite(full_dst, bloom_str, 1.15f32)
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 5. Depth-aware 2D crepuscular god-rays
+    if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_shader_texture_depth(
+            r.shaders.god_rays_2d,
+            post_tex,
+            fletch_2d.render_texture_depth(r.rt_scene),
+            full_dst,
+            time_sec,
+            0.0f32,
+        )
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 6. 16-tap Golden-Angle Vogel-disk linear-depth DoF (eliminates portrait blur & diagonal x star stipples!)
+    if r.config.enable_dof && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        let dof_blur = if r.stage.biome == .ObsidianKeep { 1.1f32 } else { 1.95f32 - wm * 0.55f32 }
+        let eff_blur = dof_blur * std.f32.clamp(r.config.height.to_f32() / 720.0f32, 0.75f32, 1.35f32)
+        if !r.shaders.dof_2d.is_none() {
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "focus_dist", focus_dist)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "near_range", 2.6f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "far_range", 24.0f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "max_blur_px", eff_blur)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_near", cam.z_near)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_far", cam.z_far)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "wonder_mix", wm)
+            fletch_2d.draw_shader_texture_depth(
+                r.shaders.dof_2d,
+                post_tex,
+                fletch_2d.render_texture_depth(r.rt_scene),
+                full_dst,
+                time_sec,
+                0.0f32,
+            )
+        } else {
+            fletch_2d.draw_postfx_depth(
+                fletch_2d.PostFxPass.tilt_shift_dof(0.9873f32, 0.0065f32, eff_blur, 0.14f32),
+                post_tex,
+                fletch_2d.render_texture_depth(r.rt_scene),
+                full_dst,
+                time_sec,
+            )
+        }
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 7. Linearized AgX tonemapping (Fletch v0.1.0-beta.6 linearizes agxDefaultContrastApprox before pow(1/gamma))
+    if !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        web_post_idx = web_post_idx + 1u64
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_postfx(
+            fletch_2d.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.24f32),
+            post_tex,
+            full_dst,
+            time_sec,
+        )
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+        cur_is_a = !cur_is_a
+    }
+
+    // 7b. Subtle vignette framing (stronger on interior Obsidian Keep & cosmic Starlight Whimsy)
+    if r.config.enable_vignette && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+        let vig = if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.15f32 } else { 0.12f32 }
+        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+        fletch_2d.begin_texture_mode(next_rt)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_2d.draw_postfx(
+            fletch_2d.PostFxPass.vignette_grade(1.02f32, 1.05f32, 1.02f32, vig, fletch_core.Rgba.rgb(255u8, 252u8, 246u8)),
+            post_tex,
+            full_dst,
+            time_sec,
+        )
+        fletch_2d.end_texture_mode()
+        post_tex = fletch_2d.render_texture_color(next_rt)
+    }
+
+    // 8. Final CAS micro-contrast sharpen directly into `dst` (full screen or Studio preview rect)
+    if r.config.enable_cas {
+        fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.22f32), post_tex, dst, time_sec)
+    } else {
+        fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, dst, time_sec)
+    }
+}
