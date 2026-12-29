@@ -576,7 +576,7 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
             .CloudspireSkyway => 0.48f32 + h2 * 0.26f32,
             .ObsidianKeep => 0.48f32 + h2 * 0.28f32,
             .StarlightWhimsy => 0.66f32 + h2 * 0.28f32,
-            .SunpetalMeadow => if kind == 2u8 { 0.72f32 } else { 0.36f32 + h2 * 0.16f32 },
+            .SunpetalMeadow => if kind == 2u8 { 0.82f32 } else if kind == 1u8 { 0.56f32 + h2 * 0.20f32 } else { 0.46f32 + h2 * 0.20f32 },
             _ => if kind == 2u8 { 0.88f32 } else { 0.56f32 + h2 * 0.28f32 },
         }
         out.push(AmbientMote {

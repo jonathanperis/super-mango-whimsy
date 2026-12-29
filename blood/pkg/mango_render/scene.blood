@@ -1759,12 +1759,23 @@ priv fn draw_backdrop_groups_culled_ex(
                     ix = min_c + wrapped
                 }
                 if ix >= lo && ix <= hi {
+                    let out_tint: [f32; 4] = if wonder_mix > 0.01f32 && g.model_key != "mountain_alpine" && g.model_key != "cloud_puff" && g.model_key != "hill_mound_striped" {
+                        let k = std.f32.clamp(wonder_mix * 0.78f32, 0.0f32, 1.0f32)
+                        [
+                            src.tint[0] + (108.0f32 / 255.0f32 - src.tint[0]) * k,
+                            src.tint[1] + (132.0f32 / 255.0f32 - src.tint[1]) * k,
+                            src.tint[2] + (210.0f32 / 255.0f32 - src.tint[2]) * k,
+                            src.tint[3],
+                        ]
+                    } else {
+                        src.tint
+                    }
                     vis.push(fletch_3d.Instance3D {
                         model_x: src.model_x,
                         model_y: src.model_y,
                         model_z: src.model_z,
                         model_w: [ix, src.model_w[1], src.model_w[2], src.model_w[3]],
-                        tint: src.tint,
+                        tint: out_tint,
                     })
                 }
             }
@@ -3400,15 +3411,15 @@ priv fn draw_stage_entities(
             let bf_insts: Vec<fletch_3d.Instance3D> = []
             let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
             let layer_zs: [f32; 3] = [-1.45f32, -2.60f32, -3.95f32]
-            for bi in 0..10i32 {
+            for bi in 0..20i32 {
                 let bf_t = time_sec * (0.80f32 + (bi % 3i32).to_f32() * 0.14f32) + bi.to_f32() * 1.9f32
-                let base_x = 1.8f32 + (bi.to_f32() / 10.0f32) * std.f32.max(12.0f32, world_w3d - 3.2f32)
+                let base_x = 1.2f32 + (bi.to_f32() / 20.0f32) * std.f32.max(12.0f32, world_w3d - 2.4f32)
                 let bx = base_x + std.f32.sin(bf_t) * 0.85f32
                 if bx >= lo && bx <= hi {
                     let layer = bi % 3i32
-                    let by = 2.25f32 + layer.to_f32() * 0.55f32 + std.f32.sin(bf_t * 2.0f32) * 0.28f32
+                    let by = 1.85f32 + layer.to_f32() * 0.52f32 + std.f32.sin(bf_t * 2.0f32) * 0.28f32
                     let bz = layer_zs[layer.to_u64()]
-                    let b_sc = 0.56f32 + (bi % 3i32).to_f32() * 0.10f32
+                    let b_sc = 0.44f32 + (bi % 3i32).to_f32() * 0.08f32
                     let flap = 0.62f32 + 0.38f32 * std.f32.abs(std.f32.sin(time_sec * 9.5f32 + bi.to_f32() * 2.1f32))
                     let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.20f32 + std.f32.cos(bf_t) * 0.32f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.X, 0.58f32))
@@ -3566,8 +3577,8 @@ priv fn draw_opaque_scene_contents(
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
             metallic: 0.0f32,
-            roughness: if is_lush_kit { 0.88f32 } else { 0.80f32 },
-            specular: if is_lush_kit { 0.09f32 } else { 0.14f32 },
+            roughness: if r.stage.biome == .MagmaBasalt { 0.94f32 } else if r.stage.biome == .ObsidianKeep { 0.90f32 } else if is_lush_kit { 0.88f32 } else { 0.80f32 },
+            specular: if r.stage.biome == .MagmaBasalt { 0.02f32 } else if r.stage.biome == .ObsidianKeep { 0.05f32 } else if is_lush_kit { 0.09f32 } else { 0.14f32 },
             emissive: fletch_core.BLACK,
             emissive_strength: 0.0f32,
         })
@@ -3675,7 +3686,7 @@ priv fn draw_opaque_scene_contents(
         let _ = fletch_3d.set_shader_3d_f32(r.shaders.foliage_wind, "wonder_mix", wonder_mix)
         fletch_3d.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
     }
-    draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 15.0f32)
+    draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 20.0f32)
     if use_foliage_sh {
         fletch_3d.end_shader_mode_3d()
     }
@@ -3817,12 +3828,14 @@ priv fn draw_translucent_fx_pass(
     if !r.shaders.water.is_none() { fletch_3d.end_shader_mode_3d() }
 
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
+        let foam_em = lerp_rgba_s(fletch_core.Rgba.rgb(214u8, 240u8, 248u8), fletch_core.Rgba.rgb(74u8, 152u8, 248u8), wonder_mix * 0.88f32)
+        let foam_tint = lerp_rgba_s(fletch_core.Rgba.new(255u8, 255u8, 255u8, 232u8), fletch_core.Rgba.new(112u8, 178u8, 255u8, 178u8), wonder_mix * 0.90f32)
         fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.72f32, specular: 0.06f32,
-            emissive: fletch_core.Rgba.rgb(248u8, 253u8, 255u8), emissive_strength: 0.92f32,
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.82f32, specular: 0.04f32,
+            emissive: foam_em, emissive_strength: 0.24f32,
         })
         reset_procedural_material_state()
-        fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
+        fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, foam_tint)
     }
 
     // Ground contact shadow beneath Mango (soft disc when grounded; golden landing ring fades in airborne!)

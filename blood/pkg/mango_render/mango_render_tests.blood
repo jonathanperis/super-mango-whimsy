@@ -388,7 +388,7 @@ test "M7C 7-world visual parity palette and lighting bounds" {
 
     let canopy = palette_for_biome(.CanopyGlade)
     assert canopy.strata_clay.x > canopy.strata_clay.z * 3.0f32
-    assert canopy.turf_tint.g >= 220u8 && canopy.turf_tint.b <= 150u8
+    assert canopy.turf_tint.g >= 170u8 && canopy.turf_tint.b <= 150u8
 
     let whimsy = palette_for_biome(.StarlightWhimsy)
     assert whimsy.sky_horizon.b >= 100u8
@@ -537,7 +537,7 @@ test "PR32 wind zones, phaseCode act progression, Cloudspire pinwheel rotor, and
     assert p4.fog_color != p1.fog_color
 
     let magma = palette_for_biome_and_lighting(.MagmaBasalt, .AlpenglowSunset)
-    assert magma.sky_zenith.r == 36u8 && magma.sky_horizon.r == 228u8
+    assert magma.sky_zenith.r == 28u8 && magma.sky_horizon.r == 222u8
 
     let json = "{\"id\":\"w4_p1\",\"phaseCode\":\"4-1\",\"biome\":\"cloudspire_skyway\",\"screen_count\":4,\"floor_gaps\":[],\"zones\":[{\"kind\":\"wind\",\"x\":320,\"y\":96,\"w\":72,\"h\":156,\"force_x\":0,\"force_y\":-620}]}"
     let doc = std.json.Doc.parse(json)?
@@ -934,11 +934,11 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     assert w1.sky_valley.r >= 245u8 && w1.sky_valley.g >= 225u8 && w1.sky_valley.b <= 200u8
 
     let w2 = palette_for_biome(.CanopyGlade)
-    assert w2.turf_tint.r == 142u8 && w2.turf_tint.g == 224u8 && w2.turf_tint.b == 96u8
+    assert w2.turf_tint.r == 132u8 && w2.turf_tint.g == 180u8 && w2.turf_tint.b == 84u8
 
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.strata_clay.x < w1.strata_clay.x
-    assert w3.sky_zenith.r == 36u8 && w3.sky_horizon.r == 228u8
+    assert w3.sky_zenith.r == 28u8 && w3.sky_horizon.r == 222u8
 
     let w4 = palette_for_biome(.CloudspireSkyway)
     assert w4.sky_valley.r >= 240u8 && w4.sky_valley.g >= 232u8
@@ -961,6 +961,56 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
     assert SMW_FOLIAGE_WIND_WGSL.contains("wonder_mix: f32")
     assert SMW_WATER_WGSL.contains("near_chasm")
     assert SMW_CLAY_STRATA_WGSL.contains("is_whimsy_gold")
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+}
+
+test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
+    assert SMW_SKY_DOME_WGSL.contains("blue_sky")
+    assert SMW_SKY_DOME_WGSL.contains("sun_left")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.09, 0.32, 0.54)")
+    assert SMW_CLAY_STRATA_WGSL.contains("rough_damp")
+
+    let st1 = builtin_stage_1_1_visual()
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let terr1 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, world1_sunny_palette())
+        assert !terr1.plunge_foam_gpu.is_none()
+        let bd_trees: u64 = 0u64
+        for gi in 0..terr1.backdrop_groups.len() {
+            if terr1.backdrop_groups[gi].model_key == "tree_round_canopy" {
+                bd_trees = bd_trees + terr1.backdrop_groups[gi].instances.len()
+            }
+        }
+        let fg_trees: u64 = 0u64
+        for gi in 0..terr1.foliage_groups.len() {
+            if terr1.foliage_groups[gi].model_key == "tree_round_canopy" {
+                fg_trees = fg_trees + terr1.foliage_groups[gi].instances.len()
+            }
+        }
+        assert bd_trees == 0u64 && fg_trees > 0u64
+        terr1.unload()
+
+        let terr4 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, palette_for_biome(.CloudspireSkyway))
+        let clouds4: u64 = 0u64
+        for gi in 0..terr4.backdrop_groups.len() {
+            if terr4.backdrop_groups[gi].model_key == "cloud_puff" {
+                clouds4 = clouds4 + terr4.backdrop_groups[gi].instances.len()
+            }
+        }
+        assert clouds4 == 0u64
+        terr4.unload()
+
+        let terr7 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, palette_for_biome(.StarlightWhimsy))
+        let clouds7: u64 = 0u64
+        for gi in 0..terr7.backdrop_groups.len() {
+            if terr7.backdrop_groups[gi].model_key == "cloud_puff" {
+                clouds7 = clouds7 + terr7.backdrop_groups[gi].instances.len()
+            }
+        }
+        assert clouds7 == 0u64
+        terr7.unload()
+    }
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
