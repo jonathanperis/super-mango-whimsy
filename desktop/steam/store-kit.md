@@ -5,15 +5,20 @@
 1. Pay the **$100 USD** Steam Direct fee in Steamworks Partner Portal and receive your production `AppID`.
 2. Replace `480` in:
    - `desktop/steam_appid.txt`
-   - `desktop/steam/app_build.vdf` (`appid`, `481` -> `AppID+1`, `482` -> `AppID+2`)
+   - `desktop/steam/app_build.vdf` (`appid`, `481` -> `AppID+1`, `482` -> `AppID+2`, `483` -> `AppID+3`)
    - `desktop/steam/depot_win.vdf` (`DepotID`)
    - `desktop/steam/depot_linux.vdf` (`DepotID`)
+   - `desktop/steam/depot_mac.vdf` (`DepotID`)
 3. Configure GitHub Actions repository secrets (for `.github/workflows/steam-build.yml`):
    - `STEAM_APP_ID`: production AppID
    - `STEAM_USERNAME`: Steamworks build account username
    - `STEAM_CONFIG_VDF`: base64/text `config.vdf` generated via `steamcmd` Steam Guard login
+   - Optional macOS signing & notarization (`mango_mac` `.app` bundle): `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_SIGN_IDENTITY`, `APPLE_NOTARY_APPLE_ID`, `APPLE_NOTARY_TEAM_ID`, `APPLE_NOTARY_PASSWORD`
+   - Optional Windows Authenticode signing (`mango_win.exe`): `WIN_CERT_PFX`, `WIN_CERT_PASSWORD`
 4. Trigger `.github/workflows/steam-build.yml` manually via `workflow_dispatch` (or push tag `v1.0.0`).
-   Note: this workflow never runs on pushes to `main`, conserving private GitHub Actions minutes.
+   - Pass `runtime=electron` (default) to upload `steam-{linux,win,macos}-unpacked`, or `runtime=native` to upload the native Blood artifacts (`mango-native-{linux,macos,windows}` including `Super Mango Whimsy.app`).
+   - For packaged native launches, set `MANGO_STEAM_APP_ID=<PRODUCTION_APPID>` and `MANGO_PACKAGED=1` so `SteamAPI_RestartAppIfNecessary` enforces ownership and disables mock Workshop seeding when online.
+   - Note: this workflow never runs on pushes to `main`, conserving private GitHub Actions minutes.
 5. Publish your **Coming Soon** store page at least **14 days** before launch.
 
 ## 2. Steam Store Capsule Art Specs (`scripts/capture-steam-capsules.mjs`)

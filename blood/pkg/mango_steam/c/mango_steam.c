@@ -6,6 +6,8 @@ typedef HMODULE MangoDynLib;
 #else
 #define _POSIX_C_SOURCE 200809L
 #include <dlfcn.h>
+#include <limits.h>
+#include <unistd.h>
 typedef void *MangoDynLib;
 #endif
 
@@ -391,6 +393,8 @@ static MangoDynLib try_open_steam_lib(void) {
     static const char *const kCandidates[] = {
         "./libsteam_api.dylib",
         "@executable_path/libsteam_api.dylib",
+        "@executable_path/../Frameworks/libsteam_api.dylib",
+        "@executable_path/../Resources/libsteam_api.dylib",
         "libsteam_api.dylib",
     };
     for (size_t i = 0u; i < sizeof(kCandidates) / sizeof(kCandidates[0]); i++) {
@@ -399,6 +403,21 @@ static MangoDynLib try_open_steam_lib(void) {
     }
     return NULL;
 #else
+    char exe_path[PATH_MAX];
+    ssize_t exe_len = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1u);
+    if (exe_len > 0) {
+        exe_path[exe_len] = '\0';
+        char *slash = strrchr(exe_path, '/');
+        if (slash) {
+            *slash = '\0';
+            char sibling[PATH_MAX + 32];
+            int n = snprintf(sibling, sizeof(sibling), "%s/libsteam_api.so", exe_path);
+            if (n > 0 && (size_t)n < sizeof(sibling)) {
+                MangoDynLib h = dyn_open(sibling);
+                if (h) return h;
+            }
+        }
+    }
     static const char *const kCandidates[] = {
         "./libsteam_api.so",
         "libsteam_api.so",

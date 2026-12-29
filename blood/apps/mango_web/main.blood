@@ -631,11 +631,11 @@ pub fn mango_web_destroy(handle: u64) -> u32 {
 
 priv fn invalidate_web_gpu_caches(mut sess: MangoWebSession) {
     if std.hot.try_box_take<fletch_web.WebGpuRecorder>(sess.rec) is .Some(r) {
-        for i in 0..r.mesh_uploaded_gen.len() {
-            r.mesh_uploaded_gen[i] = 0u32
+        for g in mut r.mesh_uploaded_gen {
+            g = 0u32
         }
-        for i in 0..r.mesh_tangs_uploaded_gen.len() {
-            r.mesh_tangs_uploaded_gen[i] = 0u32
+        for g in mut r.mesh_tangs_uploaded_gen {
+            g = 0u32
         }
         let _ = std.hot.try_box_put(sess.rec, move r)
     }
