@@ -344,10 +344,10 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .ObsidianKeep => {
             p.biome_id = "obsidian_keep"
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(124u8, 108u8, 134u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(134u8, 118u8, 144u8))
             p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(174u8, 152u8, 178u8))
             p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(200u8, 178u8, 202u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(126u8, 110u8, 138u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(138u8, 122u8, 150u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(109u8, 136u8, 196u8))
             p.seam_glow_strength = 0.14f32
             p.turf_tint = fletch_core.Rgba.rgb(182u8, 156u8, 176u8)
@@ -408,10 +408,10 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .StarlightWhimsy => {
             p.biome_id = "starlight_whimsy"
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(144u8, 146u8, 220u8))
-            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(176u8, 182u8, 248u8))
-            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(168u8, 206u8, 252u8))
-            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(114u8, 118u8, 198u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(106u8, 104u8, 182u8))
+            p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(134u8, 138u8, 216u8))
+            p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(138u8, 166u8, 226u8))
+            p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(86u8, 90u8, 166u8))
             p.seam_glow_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 226u8, 122u8))
             p.seam_glow_strength = 0.48f32
             p.turf_tint = fletch_core.Rgba.rgb(224u8, 178u8, 226u8)
@@ -450,11 +450,11 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.exposure = 1.03f32
     } else if biome == .MagmaBasalt {
         p.sky_zenith = fletch_core.Rgba.rgb(28u8, 18u8, 72u8)
-        p.sky_mid = fletch_core.Rgba.rgb(196u8, 128u8, 174u8)
-        p.sky_horizon = fletch_core.Rgba.rgb(222u8, 112u8, 108u8)
+        p.sky_mid = fletch_core.Rgba.rgb(206u8, 138u8, 198u8)
+        p.sky_horizon = fletch_core.Rgba.rgb(222u8, 122u8, 128u8)
         p.sky_valley = fletch_core.Rgba.rgb(232u8, 76u8, 32u8)
         p.bg_clear = fletch_core.Rgba.rgb(28u8, 18u8, 72u8)
-        p.fog_color = fletch_core.Rgba.rgb(174u8, 102u8, 128u8)
+        p.fog_color = fletch_core.Rgba.rgb(184u8, 112u8, 148u8)
         p.env_fill = 0.64f32
         p.exposure = 1.02f32
     } else if biome == .CloudspireSkyway {
@@ -483,7 +483,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch_core.Rgba.rgb(255u8, 152u8, 68u8)
         p.warm_rim_intensity = 0.44f32
-        p.env_fill = 0.65f32
+        p.env_fill = 0.68f32
         p.exposure = 1.00f32
     } else if biome == .FrostbiteGlacier {
         p.sky_zenith = fletch_core.Rgba.rgb(38u8, 102u8, 182u8)
@@ -799,7 +799,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let w_base = mix(base, base * vec3f(0.54, 0.82, 1.18) + vec3f(0.018, 0.036, 0.068), wm * 0.80);
   let lit = w_base * ((u3d.light_color.w * 0.42 + hemi_lift * 0.48) * sh_amb * (1.0 - wm * 0.16) + u3d.light_color.xyz * w_shade * 1.56 + bounce) + extra + rim_col * fresnel * rear_fade * params.rim_strength * 0.22 + velvet + wet_spec + extra_glow;
   let lush_day = select(0.0, 1.0, params.biome_kind < 0.5) * (1.0 - wm * 0.85);
-  let b_floor = max(0.0, lit.g * 0.135 - lit.b) * lush_day;
+  let b_floor = max(0.0, lit.g * 0.155 + 0.010 - lit.b) * lush_day;
   let turf_lit = lit + vec3f(lit.g * 0.045 * lush_day, 0.0, b_floor);
   return vec4f(apply_fog(turf_lit, wpos), color.w);
 }
@@ -858,7 +858,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   var styled_base = raw_base;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
     let wool_h = select(vec3f(1.0), sample_aux(0, wpos.xy * 0.38).xyz, params.tex_mix > 0.01);
-    let olive_hill = raw_base * mix(vec3f(1.0), wool_h, params.tex_mix * 0.42) * vec3f(0.76, 0.88, 0.64);
+    let olive_hill = raw_base * mix(vec3f(1.0), wool_h, params.tex_mix * 0.42) * vec3f(0.70, 0.84, 0.58);
     let hlum = dot(olive_hill, vec3f(0.299, 0.587, 0.114));
     let soft_hill = mix(olive_hill, vec3f(hlum), 0.16);
     let v_grad = smoothstep(-2.6, 0.9, wpos.y);
@@ -899,7 +899,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   var hemi_scale = 0.84;
   var key_scale = 0.96;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
-    key_scale = 1.16;
+    key_scale = 1.02;
     amb_scale = 0.34;
     hemi_scale = 0.38;
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
@@ -929,7 +929,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let w_rim_c = mix(rim_c, vec3f(0.24, 0.94, 0.98), wm * 0.75);
   var rim = w_rim_c * fres * (params.rim_strength + wm * 0.16);
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
-    let wool_fuzz = pow(om_nv, 1.85) * smoothstep(-0.30, 0.50, n.y) * 0.14;
+    let wool_fuzz = pow(om_nv, 1.85) * smoothstep(-0.30, 0.50, n.y) * 0.08;
     rim = (base * 1.08 + vec3f(0.02, 0.03, 0.01)) * wool_fuzz * (1.0 - wm * 0.70) + w_rim_c * fres * 0.24 * wm;
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let bs = max(-dot(v, l), 0.0);
@@ -1050,16 +1050,16 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   col = col + mix(sg_col, vec3f(1.0, 0.98, 0.88), 0.45) * rim_g * 0.08 * day_blue;
 
   if (eff_disk > 0.01) {
-    let sky_c = mix(vec3f(0.74, 0.88, 0.99), vec3f(0.42, 0.68, 0.94), smoothstep(-0.22, -0.02, h));
+    let sky_c = mix(vec3f(0.84, 0.92, 1.02), vec3f(0.46, 0.72, 0.96), smoothstep(-0.22, -0.02, h));
     col = mix(col, sky_c, eff_disk * 0.68);
     let wh_d = (h + 0.165) * 10.5;
     let warm_h = exp(-wh_d * wh_d);
-    col = mix(col, vec3f(1.04, 0.94, 0.76), warm_h * 0.54 * eff_disk);
+    col = mix(col, vec3f(1.42, 1.24, 0.90), warm_h * 0.62 * eff_disk);
     let ddot = max(dot(d, normalize(vec3f(0.18, -0.06, -0.98))), 0.0);
     let core = smoothstep(0.982, 0.994, ddot) * 0.96;
-    let corona = pow(ddot, 72.0) * 0.48 + pow(ddot, 14.0) * 0.56;
-    col = mix(col, vec3f(1.0, 0.94, 0.80), clamp(corona * eff_disk, 0.0, 0.88));
-    col = mix(col, vec3f(1.0, 1.0, 0.94), core * eff_disk);
+    let corona = pow(ddot, 72.0) * 0.56 + pow(ddot, 14.0) * 0.64;
+    col = mix(col, vec3f(2.35, 1.98, 1.32), clamp(corona * eff_disk, 0.0, 0.92));
+    col = mix(col, vec3f(3.40, 3.05, 2.25), core * eff_disk);
   }
 
   let az = atan2(d.x, -d.z);
@@ -1796,7 +1796,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "seam_glow_strength", pal.seam_glow_strength)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "env_fill", pal.env_fill)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "bounce_strength", pal.bottom_bounce_strength)
-        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "sunpetal_meadow" { 1.18f32 } else if pal.biome_id == "magma_basalt" { 0.72f32 } else if pal.biome_id == "frostbite_glacier" { 0.42f32 } else { 0.62f32 }
+        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "sunpetal_meadow" { 1.18f32 } else if pal.biome_id == "magma_basalt" { 0.72f32 } else if pal.biome_id == "frostbite_glacier" { 0.42f32 } else if pal.biome_id == "starlight_whimsy" { 0.36f32 } else { 0.62f32 }
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "norm_strength", nstr)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "wonder_mix", 0.0f32)
     }
