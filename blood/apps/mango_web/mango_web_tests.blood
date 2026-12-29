@@ -494,13 +494,17 @@ test "PR76 upstream PlatformFromHandle clipboard retry and GpuPassCanvasFromHand
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
     assert(sk_c[1] == 3u32)
+    assert((sk_md[3] & 0x80000000u32) == 0u32)
+    // Fletch beta.17 dirty-gates unchanged skin exports with the 0x80000000 reuse bit
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
-    assert(sk_c[1] == 3u32)
+    assert(sk_c[1] == 0u32)
+    assert((sk_md[3] & 0x80000000u32) != 0u32)
     assert(mango_web_invalidate_gpu_caches(h) == 1u32)
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
     assert(sk_c[1] == 3u32)
+    assert((sk_md[3] & 0x80000000u32) == 0u32)
 
     assert(mango_web_destroy(h) == 1u32)
 }

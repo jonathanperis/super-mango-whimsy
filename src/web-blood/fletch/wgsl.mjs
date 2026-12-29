@@ -167,13 +167,15 @@ struct Vary3D {
 @group(1) @binding(7) var samp_em: sampler;
 @group(1) @binding(8) var env_tex: texture_2d<f32>;
 @group(1) @binding(9) var samp_env: sampler;
-fn sample_env_equirect(dir: vec3f, max_rgb: f32) -> vec3f {
+fn sample_env_equirect(dir: vec3f, rough: f32, max_rgb: f32) -> vec3f {
   let dl = length(dir);
   let d = select(vec3f(0.0, 1.0, 0.0), dir / dl, dl > 1e-8);
   var u = atan2(d.z, d.x) * 0.15915494 + 0.5;
   u = u - floor(u);
   let v = acos(clamp(d.y, -1.0, 1.0)) * 0.31830989;
-  return clamp(textureSampleLevel(env_tex, samp_env, vec2f(u, v), 0.0).xyz, vec3f(0.0), vec3f(max_rgb));
+  let mips = f32(textureNumLevels(env_tex));
+  let lod = clamp(rough, 0.0, 1.0) * max(mips - 1.0, 0.0);
+  return clamp(textureSampleLevel(env_tex, samp_env, vec2f(u, v), lod).xyz, vec3f(0.0), vec3f(max_rgb));
 }
 struct Ext3D {
   pbr_ext: vec4f,
@@ -283,6 +285,10 @@ fn eval_ggx_light(
     let sh_col = ext.sheen_color_rough.xyz;
     if (sh_col.x + sh_col.y + sh_col.z > 0.0) {
       let sr = clamp(ext.sheen_color_rough.w, 0.05, 1.0);
+      let sh_max = clamp(max(sh_col.x, max(sh_col.y, sh_col.z)), 0.0, 1.0);
+      let e_v = clamp(0.05 + 0.45 * (1.0 - ndv) * (1.0 - ndv) + 0.20 * sr, 0.0, 0.65);
+      let e_l = clamp(0.05 + 0.45 * (1.0 - ndl) * (1.0 - ndl) + 0.20 * sr, 0.0, 0.65);
+      diff *= (1.0 - sh_max * max(e_v, e_l));
       let inv_r = 1.0 / (sr * sr);
       let sin2h = max(1.0 - ndh * ndh, 0.0078125);
       let d_ch = (2.0 + inv_r) * pow(sin2h, inv_r * 0.5) * 0.15915494;
@@ -667,9 +673,9 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
     let hdr_max_p = select(1.0, 65504.0, u3.l3_cone.w > 0.5);
     if (env.sky_zenith.w > 0.5 && env.sky_horizon.w > 0.0) {
       let use_env_t = env.sky_zenith.w > 1.5;
-      let hemi = select(eval_sky_rgb(nn, env, hdr_max_p), sample_env_equirect(nn, hdr_max_p), use_env_t);
+      let hemi = select(eval_sky_rgb(nn, env, hdr_max_p), sample_env_equirect(nn, 1.0, hdr_max_p), use_env_t);
       let refl = nn * (2.0 * dot(nn, vdir)) - vdir;
-      let env_s = select(eval_sky_rgb(refl, env, hdr_max_p), sample_env_equirect(refl, hdr_max_p), use_env_t);
+      let env_s = select(eval_sky_rgb(refl, env, hdr_max_p), sample_env_equirect(refl, eff_rough, hdr_max_p), use_env_t);
       if (ggx_on) {
         let ndv_i = max(dot(nn, vdir), 0.001);
         let f0_d = 0.04 * clamp(ext.extra_meta.y, 0.0, 2.0);
@@ -679,8 +685,10 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
         let kd_ibl = (vec3f(1.0) - f_ibl) * (1.0 - eff_metal);
         let cc_ibl = select(0.0, ext.pbr_ext.y * (1.0 - clamp(ext.pbr_ext.z, 0.04, 1.0)) * (0.04 + 0.96 * sch_v) * 0.5, ext.pbr_ext.y > 0.0);
         let sh_c = ext.sheen_color_rough.xyz;
-        let sh_ibl = select(vec3f(0.0), sh_c * ((0.15 + 0.85 * sch_v) * (0.35 + 0.65 * clamp(ext.sheen_color_rough.w, 0.05, 1.0)) * 0.35), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
-        lit_pbr += ((base_rgb * kd_ibl * 0.5 + sh_ibl) * hemi * ao + env_s * (f_ibl * (0.15 + 0.85 * sm * sm) + vec3f(cc_ibl)) * ao) * env.sky_horizon.w;
+        let sh_sr = clamp(ext.sheen_color_rough.w, 0.05, 1.0);
+        let sh_ibl_atten = select(1.0, 1.0 - clamp(max(sh_c.x, max(sh_c.y, sh_c.z)), 0.0, 1.0) * clamp(0.05 + 0.45 * om_v * om_v + 0.20 * sh_sr, 0.0, 0.65), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
+        let sh_ibl = select(vec3f(0.0), sh_c * ((0.15 + 0.85 * sch_v) * (0.35 + 0.65 * sh_sr) * 0.35), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
+        lit_pbr += ((base_rgb * kd_ibl * (0.5 * sh_ibl_atten) + sh_ibl) * hemi * ao + env_s * (f_ibl * (0.15 + 0.85 * sm * sm) + vec3f(cc_ibl)) * ao) * env.sky_horizon.w;
       } else {
         let cc_boost = select(0.0, ext.pbr_ext.y * (1.0 - ext.pbr_ext.z) * 0.5, ext.pbr_ext.y > 0.0);
         let sw = (0.25 + 0.75 * eff_metal) * sm + cc_boost;
@@ -703,12 +711,12 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
     let use_env_t = env.sky_zenith.w > 1.5;
     let nlen = length(in.wnrm);
     let wn = select(vec3f(0.0, 1.0, 0.0), in.wnrm / nlen, nlen > 1e-8);
-    let hemi = select(eval_sky_rgb(wn, env, hdr_max), sample_env_equirect(wn, hdr_max), use_env_t);
+    let hemi = select(eval_sky_rgb(wn, env, hdr_max), sample_env_equirect(wn, 1.0, hdr_max), use_env_t);
     let vd = u3.camera_pos.xyz - in.wpos;
     let vl = length(vd);
     let vdir = select(vec3f(0.0, 0.0, 1.0), vd / vl, vl > 1e-8);
     let refl = wn * (2.0 * dot(wn, vdir)) - vdir;
-    let env_s = select(eval_sky_rgb(refl, env, hdr_max), sample_env_equirect(refl, hdr_max), use_env_t);
+    let env_s = select(eval_sky_rgb(refl, env, hdr_max), sample_env_equirect(refl, clamp(u3.mat_pbr.y, 0.0, 1.0), hdr_max), use_env_t);
     let metal = clamp(u3.mat_pbr.x, 0.0, 1.0);
     let sm = clamp(1.0 - u3.mat_pbr.y, 0.0, 1.0);
     let spec_w = (0.25 + 0.75 * metal) * sm;
@@ -891,7 +899,8 @@ fn dof_wt(d0: f32, ds: f32, suv_y: f32, p0: f32, rng: f32, p3: f32) -> f32 {
   let s_coc = clamp(mix(sd_coc, max(sd_coc * 0.5, st_coc), p3), 0.0, 1.0);
   let fg_gate = s_coc * clamp((s_coc - 0.05) / 0.30, 0.0, 1.0);
   let bg_gate = 0.25 + 0.75 * s_coc;
-  return select(bg_gate, fg_gate, ds < d0 - 0.002);
+  let raw_w = select(bg_gate, fg_gate, ds < d0 - 0.002);
+  return select(0.0, raw_w, raw_w >= 0.0 && raw_w <= 2.0);
 }
 
 fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
@@ -1041,7 +1050,7 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
       let t_coc = clamp(abs(v - 0.5) * 2.0 - 0.18, 0.0, 1.0) / 0.82;
       let coc = clamp(mix(d_coc, max(d_coc * 0.5, t_coc), pfx.p.w), 0.0, 1.0);
       let rad = coc * pfx.p.z;
-      if (rad <= 0.15) {
+      if (!(rad > 0.15)) {
         col = c0;
       } else {
         let tx = rad / fw;
@@ -1062,7 +1071,7 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
           acc += sample_clamped(suv).rgb * wt;
           wsum += wt;
         }
-        col = vec4f(acc / max(wsum, 0.001), c0.a);
+        col = vec4f(select(c0.rgb, acc / select(1.0, wsum, wsum > 0.001), wsum > 0.001), c0.a);
       }
     }
     case 11: {
@@ -1412,6 +1421,10 @@ export function createM15WebGpuLayouts(device, sizes) {
       { binding: 8, visibility: SF, texture: { sampleType: "float" } },
       { binding: 9, visibility: SF, texture: { sampleType: "float" } },
       { binding: 10, visibility: SF, texture: { sampleType: "float" } },
+      { binding: 11, visibility: SF, sampler: { type: "filtering" } },
+      { binding: 12, visibility: SF, sampler: { type: "filtering" } },
+      { binding: 13, visibility: SF, sampler: { type: "filtering" } },
+      { binding: 14, visibility: SF, sampler: { type: "filtering" } },
     ],
   });
   const c3dPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bglC3dU, bglC3dTex, bglC3dSh] });
