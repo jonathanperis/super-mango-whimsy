@@ -514,11 +514,11 @@ priv fn draw_translucent_fx_pass(
     if !r.shaders.water.is_none() { fletch_3d.end_shader_mode_3d() }
 
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
-        let foam_em = lerp_rgba_s(fletch_core.Rgba.rgb(214u8, 240u8, 248u8), fletch_core.Rgba.rgb(74u8, 152u8, 248u8), wonder_mix * 0.88f32)
-        let foam_tint = lerp_rgba_s(fletch_core.Rgba.new(255u8, 255u8, 255u8, 232u8), fletch_core.Rgba.new(112u8, 178u8, 255u8, 178u8), wonder_mix * 0.90f32)
+        let foam_em = lerp_rgba_s(fletch_core.Rgba.rgb(248u8, 253u8, 255u8), fletch_core.Rgba.rgb(74u8, 152u8, 248u8), wonder_mix * 0.88f32)
+        let foam_tint = lerp_rgba_s(fletch_core.Rgba.new(255u8, 255u8, 255u8, 248u8), fletch_core.Rgba.new(112u8, 178u8, 255u8, 178u8), wonder_mix * 0.90f32)
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.82f32, specular: 0.04f32,
-            emissive: foam_em, emissive_strength: 0.24f32,
+            emissive: foam_em, emissive_strength: 0.56f32,
         })
         reset_procedural_material_state()
         fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, foam_tint)
@@ -733,13 +733,13 @@ priv fn draw_translucent_fx_pass(
                 albedo: fletch_core.WHITE,
                 metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
                 emissive: fletch_core.Rgba.rgb(255u8, 206u8, 56u8),
-                emissive_strength: 0.45f32,
+                emissive_strength: 0.82f32,
             })
             reset_procedural_material_state()
             let hq_outer = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 0.45f32)
-            fletch_3d.draw_mesh_gpu(r.shared_kit.goal_halo_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), hq_outer, math.Vec3.new(gx, gy + bob_g * 0.5f32, FLOOR_Z_CENTER + 0.02f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
+            fletch_3d.draw_mesh_gpu(r.shared_kit.goal_halo_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.08f32), hq_outer, math.Vec3.new(gx, gy + bob_g * 0.5f32, FLOOR_Z_CENTER + 0.02f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
             let hq_inner = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 0.72f32)
-            fletch_3d.draw_mesh_gpu(r.shared_kit.goal_halo_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.78f32), hq_inner, math.Vec3.new(gx, gy + bob_g * 0.5f32, FLOOR_Z_CENTER + 0.05f32)), fletch_core.TextureId.NONE, fletch_core.Rgba.rgb(255u8, 240u8, 164u8))
+            fletch_3d.draw_mesh_gpu(r.shared_kit.goal_halo_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.82f32), hq_inner, math.Vec3.new(gx, gy + bob_g * 0.5f32, FLOOR_Z_CENTER + 0.05f32)), fletch_core.TextureId.NONE, fletch_core.Rgba.rgb(255u8, 240u8, 164u8))
             fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         }
     }
@@ -787,7 +787,7 @@ priv fn draw_translucent_fx_pass(
                 albedo: fletch_core.WHITE,
                 metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
                 emissive: fletch_core.Rgba.rgb(255u8, 228u8, 128u8),
-                emissive_strength: 1.45f32,
+                emissive_strength: 0.85f32,
             })
             reset_procedural_material_state()
             fletch_3d.draw_mesh_gpu(

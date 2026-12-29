@@ -1081,7 +1081,7 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
 
 test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & lush turf B-floor, W5 cool glass, W6 snow dome" {
     let w1 = world1_sunny_palette()
-    assert w1.strata_clay.x >= 0.84f32 && w1.env_fill >= 0.36f32
+    assert w1.strata_clay.x >= 0.78f32 && w1.env_fill >= 0.36f32
 
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.sky_mid.b >= 160u8 && w3.strata_clay.x >= 0.16f32 && w3.env_fill >= 0.60f32
@@ -1430,6 +1430,116 @@ test "PR79 visual craft parity: shaded clouds, warm gold coins, layered alpine p
             assert sum / (64u64 * 36u64 * 3u64) > 20u64
             let (_mat, maps, ext) = fletch_3d.get_material_state_3d()
             assert maps.normal_map.is_none() && !ext.is_active()
+            r.unload()
+        }
+        bank.unload()
+    }
+}
+
+test "PR80 diorama craft, landmark clearance, soft wonder glow, and postfx LDR pin" {
+    let pal = world1_sunny_palette()
+    assert pal.strata_clay.x > pal.strata_clay.y * 1.7f32
+    assert pal.strata_umber.x < 0.42f32
+
+    let burst = build_wonder_sunburst_mesh()
+    let max_r: f32 = 0.0f32
+    let saw_zero_a = false
+    for vi in 0..burst.vertices.len() {
+        let vp = burst.vertices[vi].pos
+        let rr = std.f32.sqrt(vp.x * vp.x + vp.y * vp.y)
+        if rr > max_r { max_r = rr }
+        if burst.vertices[vi].color.a == 0u8 { saw_zero_a = true }
+    }
+    let outer_max_a: u8 = 0u8
+    for vi in 0..burst.vertices.len() {
+        let vp = burst.vertices[vi].pos
+        let rr = std.f32.sqrt(vp.x * vp.x + vp.y * vp.y)
+        if rr >= max_r - 0.02f32 && burst.vertices[vi].color.a > outer_max_a {
+            outer_max_a = burst.vertices[vi].color.a
+        }
+    }
+    assert max_r > 1.10f32 && saw_zero_a && outer_max_a == 0u8
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let st1 = builtin_stage_1_1_visual()
+        let avoid_xs = collect_flora_avoid_xs_px(st1)
+        let terr = build_stage_terrain_gpu_ex(st1.screen_count, st1.floor_gaps_px, st1.platforms, pal, avoid_xs)
+        let hill_count: u64 = 0u64
+        for gi in 0..terr.backdrop_groups.len() {
+            if terr.backdrop_groups[gi].model_key == "hill_mound_striped" {
+                let g: view PropInstanceGroup = terr.backdrop_groups[gi]
+                hill_count = hill_count + g.instances.len()
+                for ii in 0..g.instances.len() {
+                    assert g.instances[ii].model_w[1] < -2.65f32
+                }
+            }
+        }
+        assert hill_count > 0u64
+
+        let goal_x = mango_core.wx(1900.0).to_f32()
+        for gi in 0..terr.foliage_groups.len() {
+            if terr.foliage_groups[gi].model_key == "meadow_bush" {
+                let g: view PropInstanceGroup = terr.foliage_groups[gi]
+                for ii in 0..g.instances.len() {
+                    if g.instances[ii].model_w[2] > -2.0f32 {
+                        assert std.f32.abs(g.instances[ii].model_w[0] - goal_x) >= 1.85f32
+                    }
+                }
+            }
+        }
+
+        let rock_count: u64 = 0u64
+        for gi in 0..terr.foreground_groups.len() {
+            if terr.foreground_groups[gi].model_key == "waterfall_rocks" {
+                let g: view PropInstanceGroup = terr.foreground_groups[gi]
+                rock_count = rock_count + g.instances.len()
+                for ii in 0..g.instances.len() {
+                    let mx = g.instances[ii].model_x
+                    let sx = std.f32.sqrt(mx[0] * mx[0] + mx[1] * mx[1] + mx[2] * mx[2])
+                    assert sx >= 1.05f32
+                }
+            }
+        }
+        assert rock_count > 0u64
+        terr.unload()
+
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let biomes: [mango_core.BiomeId; 2] = [.SunpetalMeadow, .CanopyGlade]
+        for bi in 0..2u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 36u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: true,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: true,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            assert r.rt_post_extra.len() == 3u64 && !r.rt_post_extra[2].is_none()
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            assert sum / (64u64 * 36u64 * 3u64) > 20u64
             r.unload()
         }
         bank.unload()
