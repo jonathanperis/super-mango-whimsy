@@ -387,8 +387,12 @@ priv fn cap_out_meters(style: CapStyle, j: u64) -> f32 {
             let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.062f32, 0.072f32, 0.048f32, 0.004f32, -0.075f32]
             arr[j]
         },
-        .Turf | .LeafScallop => {
+        .LeafScallop => {
             let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.038f32, 0.056f32, 0.040f32, 0.006f32, -0.072f32]
+            arr[j]
+        },
+        .Turf => {
+            let arr: [f32; 9] = [0.0f32, 0.0f32, 0.0f32, 0.012f32, 0.054f32, 0.074f32, 0.054f32, 0.012f32, -0.082f32]
             arr[j]
         },
     }
@@ -427,7 +431,9 @@ pub fn build_sculpted_cap_styled(
         for i in 0..cols {
             let p = ring[i]
             let is_front_or_side = p.nz > -0.35f32
-            let base_scallop = scallop_drop_at(p.x + p.z * 0.45f32, seed, 0.12f32, 0.245f32) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
+            let d_base: f32 = if style == .Turf { 0.145f32 } else { 0.12f32 }
+            let d_amp: f32 = if style == .Turf { 0.275f32 } else { 0.245f32 }
+            let base_scallop = scallop_drop_at(p.x + p.z * 0.45f32, seed, d_base, d_amp) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
             let drop = if is_castle {
                 0.185f32
             } else if is_basalt {
@@ -660,7 +666,9 @@ pub fn build_sculpted_cliff_kind(
                 },
             }
 
-            let neck_ao = lerp_f32(if is_canopy { 0.68f32 } else { 0.56f32 }, 0.98f32, smoothstep_f32(0.02f32, 0.26f32, depth))
+            let neck_min = if is_canopy { 0.68f32 } else if is_meadow { 0.38f32 } else { 0.56f32 }
+            let neck_end = if is_meadow { 0.34f32 } else { 0.26f32 }
+            let neck_ao = lerp_f32(neck_min, 0.98f32, smoothstep_f32(0.02f32, neck_end, depth))
             let deep_shade = lerp_f32(1.0f32, 0.80f32, smoothstep_f32(0.60f32, 1.0f32, fy))
             let micro = 0.97f32 + 0.04f32 * std.f32.sin(wx_p * 1.7f32 + wy_p * 2.3f32 + s_f)
             let sh = neck_ao * deep_shade * micro
@@ -912,7 +920,7 @@ priv fn append_grass_shell_span(mut m: fletch_3d.Mesh3D, raw_x0: f32, raw_x1: f3
     let x0 = std.f32.max(raw_x0, -3.0f32)
     let x1 = std.f32.min(raw_x1, world_w3d + 3.0f32)
     if x1 - x0 < 0.25f32 { return }
-    let heights: [f32; 4] = [0.005f32, 0.012f32, 0.020f32, 0.028f32]
+    let heights: [f32; 4] = [0.008f32, 0.018f32, 0.030f32, 0.044f32]
     let shell_ts: [f32; 4] = [0.22f32, 0.48f32, 0.74f32, 1.00f32]
     let max_z: f32 = 0.750f32
     let seg_z: u64 = 8u64
@@ -989,8 +997,8 @@ priv fn append_plunge_foam_card(mut m: fletch_3d.Mesh3D, cx: f32, y: f32, cz: f3
     let v_top = 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
-    let c_bot = fletch_core.Rgba.new(238u8, 249u8, 255u8, 128u8)
-    let c_top = fletch_core.Rgba.new(255u8, 255u8, 255u8, 198u8)
+    let c_bot = fletch_core.Rgba.new(238u8, 249u8, 255u8, 96u8)
+    let c_top = fletch_core.Rgba.new(255u8, 255u8, 255u8, 168u8)
     m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx - hw, y - hh, cz), math.Vec3.Z, math.Vec2.new(ul, v_bot), c_bot))
     m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y - hh, cz), math.Vec3.Z, math.Vec2.new(ur, v_bot), c_bot))
     m.vertices.push(fletch_3d.Vertex3D.new(math.Vec3.new(cx + hw, y + hh, cz), math.Vec3.Z, math.Vec2.new(ur, v_top), c_top))
@@ -1120,7 +1128,7 @@ pub fn build_stage_terrain_gpu_ex(
     let ao_col = if is_interior || biome_id == "magma_basalt" || biome_id == "starlight_whimsy" {
         fletch_core.Rgba.new(10u8, 12u8, 24u8, 118u8)
     } else {
-        fletch_core.Rgba.new(14u8, 24u8, 8u8, 108u8)
+        fletch_core.Rgba.new(12u8, 22u8, 6u8, 152u8)
     }
     let spawn_x3_f = mango_core.wx(64.0).to_f32()
 
@@ -1200,15 +1208,15 @@ pub fn build_stage_terrain_gpu_ex(
             // Exact 5 primary billowing plunge foam cards + 2 soft upper spray-mist cards (BR quadrant of meadow_flora_atlas)
             let half_w = gw3 * 0.5f32
             let p_ox: [f32; 5] = [-0.78f32, -0.28f32, 0.20f32, 0.74f32, 0.0f32]
-            let p_py: [f32; 5] = [-0.24f32, -0.14f32, -0.18f32, -0.24f32, -0.06f32]
+            let p_py: [f32; 5] = [-0.46f32, -0.34f32, -0.38f32, -0.46f32, -0.28f32]
             let p_pz: [f32; 5] = [1.02f32, 1.08f32, 1.12f32, 1.03f32, 1.00f32]
-            let p_sx: [f32; 5] = [0.78f32, 0.94f32, 0.96f32, 0.78f32, 0.82f32]
-            let p_sy: [f32; 5] = [0.60f32, 0.70f32, 0.72f32, 0.60f32, 0.60f32]
+            let p_sx: [f32; 5] = [0.86f32, 1.04f32, 1.06f32, 0.86f32, 0.92f32]
+            let p_sy: [f32; 5] = [0.56f32, 0.66f32, 0.68f32, 0.56f32, 0.58f32]
             for pf in 0..5u64 {
                 append_plunge_foam_card(mut plunge_foam_acc, gcx + p_ox[pf] * half_w, p_py[pf], p_pz[pf], p_sx[pf], p_sy[pf], (gi + pf) % 2u64 == 1u64)
             }
             let s_ox: [f32; 2] = [-0.42f32, 0.40f32]
-            let s_py: [f32; 2] = [0.02f32, 0.00f32]
+            let s_py: [f32; 2] = [-0.14f32, -0.16f32]
             let s_pz: [f32; 2] = [1.06f32, 1.10f32]
             for sf in 0..2u64 {
                 append_plunge_foam_card(mut plunge_foam_acc, gcx + s_ox[sf] * half_w, s_py[sf], s_pz[sf], 0.64f32, 0.48f32, (gi + sf) % 2u64 == 0u64)
@@ -1289,10 +1297,12 @@ pub fn build_stage_terrain_gpu_ex(
                 add_prop(mut foliage_groups, "mushroom_red", compose_trs(x1 - 0.56f32, top_y, zc - 0.18f32, 0.35f32, 0.86f32, 0.86f32, 0.86f32), fletch_core.WHITE)
                 add_prop(mut foliage_groups, "mushroom_red", compose_trs(x1 - 0.40f32, top_y, zc - 0.06f32, 1.45f32, 0.62f32, 0.62f32, 0.62f32), fletch_core.WHITE)
                 append_ao_pad(mut contact_ao_acc, x1 - 0.48f32, top_y + 0.025f32, zc - 0.12f32, 0.34f32, 0.24f32, ao_col)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + 0.38f32, top_y, zc - 0.14f32, 0.8f32, 0.86f32, 0.94f32, 0.86f32), fletch_core.WHITE)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + w3 * 0.42f32, top_y, zc + 0.24f32, 1.6f32, 0.80f32, 0.88f32, 0.80f32), fletch_core.WHITE)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x1 - 0.92f32, top_y, zc + 0.28f32, 2.2f32, 0.78f32, 0.86f32, 0.78f32), fletch_core.WHITE)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x1 - 0.34f32, top_y, zc + 0.26f32, 0.3f32, 0.74f32, 0.82f32, 0.74f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + 0.38f32, top_y, zc - 0.14f32, 0.8f32, 0.86f32, 1.12f32, 0.86f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + w3 * 0.42f32, top_y, zc + 0.24f32, 1.6f32, 0.80f32, 1.06f32, 0.80f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x1 - 0.92f32, top_y, zc + 0.28f32, 2.2f32, 0.78f32, 1.04f32, 0.78f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x1 - 0.34f32, top_y, zc + 0.26f32, 0.3f32, 0.74f32, 1.00f32, 0.74f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + 0.24f32, top_y, zc + 0.44f32, 1.1f32, 0.84f32, 1.08f32, 0.84f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x1 - 0.26f32, top_y, zc - 0.36f32, 2.6f32, 0.82f32, 1.06f32, 0.82f32), fletch_core.WHITE)
                 add_prop(mut foliage_groups, "flower_cluster", compose_trs(x0 + w3 * 0.48f32, top_y, zc - 0.22f32, 0.4f32, 0.82f32, 0.82f32, 0.82f32), fletch_core.WHITE)
             } else if w3 >= 1.5f32 {
                 add_prop(mut foliage_groups, "grass_tuft", compose_trs(x0 + 0.42f32, top_y, zc - 0.14f32, 0.6f32, 0.78f32, 0.84f32, 0.78f32), fletch_core.WHITE)
@@ -1334,7 +1344,37 @@ pub fn build_stage_terrain_gpu_ex(
     let cur_x: f32 = -4.2f32
     let idx_a: i32 = 0i32
     let max_x = world_w3d + 6.0f32
-    if is_meadow || biome_id == "frostbite_glacier" {
+    if is_meadow {
+        while cur_x <= max_x {
+            let z_a = -15.8f32 - hash_unit(401i32, idx_a, 3i32) * 3.8f32
+            let sy_a = 6.2f32 + hash_unit(401i32, idx_a, 7i32) * 3.0f32
+            let sx_a = 5.2f32 + hash_unit(401i32, idx_a, 11i32) * 2.6f32
+            let base_y_a = -5.55f32 + hash_unit(401i32, idx_a, 13i32) * 0.65f32
+            let yaw_a = (hash_unit(401i32, idx_a, 19i32) - 0.5f32) * 6.28318f32
+            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(cur_x, base_y_a, z_a, yaw_a, sx_a, sy_a, sx_a * 0.90f32), palette.mountain_tint)
+            if hash_unit(401i32, idx_a, 27i32) > 0.36f32 {
+                let f_side: f32 = if idx_a % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+                let fx = cur_x + f_side * (2.6f32 + hash_unit(401i32, idx_a, 31i32) * 1.4f32)
+                let fsx = sx_a * 0.62f32
+                let fsy = sy_a * 0.60f32
+                add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(fx, base_y_a - 0.55f32, z_a + 1.8f32, yaw_a + 1.2f32, fsx, fsy, fsx * 0.88f32), scale_rgba(palette.mountain_tint, 0.92f32))
+            }
+            cur_x = cur_x + 9.6f32 + hash_unit(401i32, idx_a, 23i32) * 2.6f32
+            idx_a = idx_a + 1i32
+        }
+        let cur_x2: f32 = -8.5f32
+        let idx_b: i32 = 0i32
+        while cur_x2 <= max_x {
+            let z_b = -23.5f32 - hash_unit(509i32, idx_b, 5i32) * 4.5f32
+            let sy_b = 5.8f32 + hash_unit(509i32, idx_b, 9i32) * 2.8f32
+            let sx_b = 5.6f32 + hash_unit(509i32, idx_b, 15i32) * 2.4f32
+            let base_y_b = -7.6f32 + hash_unit(509i32, idx_b, 21i32) * 0.70f32
+            let yaw_b = (hash_unit(509i32, idx_b, 29i32) - 0.5f32) * 6.28318f32
+            add_prop(mut backdrop_groups, "mountain_alpine", compose_trs(cur_x2, base_y_b, z_b, yaw_b, sx_b, sy_b, sx_b * 0.92f32), scale_rgba(palette.mountain_tint, 0.94f32))
+            cur_x2 = cur_x2 + 10.0f32 + hash_unit(509i32, idx_b, 23i32) * 2.8f32
+            idx_b = idx_b + 1i32
+        }
+    } else if biome_id == "frostbite_glacier" {
         while cur_x <= max_x {
             let z_a = -14.8f32 - hash_unit(401i32, idx_a, 3i32) * 3.4f32
             let sy_a = 4.8f32 + hash_unit(401i32, idx_a, 7i32) * 2.4f32
@@ -1367,7 +1407,9 @@ pub fn build_stage_terrain_gpu_ex(
                      else if band == 1i32 { -2.54f32 + hash_unit(641i32, idx_h, 7i32) * 0.54f32 }
                      else { -2.28f32 + hash_unit(641i32, idx_h, 7i32) * 0.64f32 }
             let hs_x = 3.25f32 + hash_unit(641i32, idx_h, 17i32) * 1.25f32
-            let hs_y = 1.48f32 + hash_unit(641i32, idx_h, 23i32) * 0.52f32
+            let hs_y = if band == 0i32 { 1.44f32 + hash_unit(641i32, idx_h, 23i32) * 0.46f32 }
+                       else if band == 1i32 { 1.66f32 + hash_unit(641i32, idx_h, 23i32) * 0.54f32 }
+                       else { 1.78f32 + hash_unit(641i32, idx_h, 23i32) * 0.50f32 }
             let yaw_h = (hash_unit(641i32, idx_h, 19i32) - 0.5f32) * 0.55f32
             add_prop(mut backdrop_groups, "hill_mound_striped", compose_trs(x_h, hy, hz, yaw_h, hs_x, hs_y, hs_x * 0.92f32), palette.hill_tint)
             let flank_sign: f32 = if idx_h % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
@@ -1401,9 +1443,12 @@ pub fn build_stage_terrain_gpu_ex(
             let gcx = gap_centers_x[ai]
             let rx0 = gcx - gw3_rock * 0.5f32
             let rx1 = gcx + gw3_rock * 0.5f32
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(rx0 - 0.06f32, 0.94f32, FLOOR_Z_CENTER + 0.56f32, 0.25f32 + ai.to_f32() * 0.8f32, 0.82f32, 0.86f32, 0.82f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(rx1 + 0.06f32, 0.94f32, FLOOR_Z_CENTER + 0.56f32, 2.84f32 + ai.to_f32() * 0.7f32, 0.82f32, 0.86f32, 0.82f32), fletch_core.WHITE)
-            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx, 0.96f32, FLOOR_Z_CENTER - 0.76f32, ai.to_f32() * 1.1f32, 0.96f32, 0.90f32, 0.86f32), fletch_core.WHITE)
+            let rock_tint = if is_meadow { fletch_core.Rgba.rgb(212u8, 222u8, 224u8) } else { fletch_core.WHITE }
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(rx0 - 0.06f32, 0.82f32, FLOOR_Z_CENTER + 0.56f32, 0.25f32 + ai.to_f32() * 0.8f32, 0.82f32, 0.86f32, 0.82f32), rock_tint)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(rx1 + 0.06f32, 0.82f32, FLOOR_Z_CENTER + 0.56f32, 2.84f32 + ai.to_f32() * 0.7f32, 0.82f32, 0.86f32, 0.82f32), rock_tint)
+            add_prop(mut foreground_groups, "waterfall_rocks", compose_trs(gcx, 0.88f32, FLOOR_Z_CENTER - 0.76f32, ai.to_f32() * 1.1f32, 0.96f32, 0.90f32, 0.86f32), rock_tint)
+            append_ao_pad(mut contact_ao_acc, rx0 - 0.06f32, floor_top_y + 0.025f32, FLOOR_Z_CENTER + 0.56f32, 0.34f32, 0.28f32, ao_col)
+            append_ao_pad(mut contact_ao_acc, rx1 + 0.06f32, floor_top_y + 0.025f32, FLOOR_Z_CENTER + 0.56f32, 0.34f32, 0.28f32, ao_col)
         }
     }
 
@@ -1415,12 +1460,16 @@ pub fn build_stage_terrain_gpu_ex(
             let base_s = 0.84f32 + hash_unit(727i32, idx_c, 11i32) * 0.48f32
             let cy = 3.75f32 + hash_unit(727i32, idx_c, 7i32) * 1.45f32
             let cz = -9.6f32 - hash_unit(727i32, idx_c, 3i32) * 6.6f32
-            add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c, cy, cz, 0.0f32, base_s * 1.24f32, base_s * 1.16f32, base_s), fletch_core.WHITE)
+            add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c, cy, cz, 0.0f32, base_s * 1.24f32, base_s * 1.18f32, base_s), fletch_core.WHITE)
             let side: f32 = if idx_c % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
             let sub_s = base_s * 0.68f32
             add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c + side * (base_s * 0.82f32), cy - 0.14f32, cz + 0.65f32, 0.0f32, sub_s * 1.18f32, sub_s * 1.10f32, sub_s), fletch_core.WHITE)
             let sub_s2 = base_s * 0.56f32
             add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c - side * (base_s * 0.72f32), cy - 0.18f32, cz + 0.42f32, 0.0f32, sub_s2 * 1.14f32, sub_s2 * 1.08f32, sub_s2), fletch_core.WHITE)
+            if idx_c % 2i32 == 0i32 {
+                let cap_s = base_s * 0.74f32
+                add_prop(mut backdrop_groups, "cloud_puff", compose_trs(x_c + side * (base_s * 0.18f32), cy + base_s * 0.34f32, cz - 0.18f32, 0.0f32, cap_s * 1.12f32, cap_s * 1.16f32, cap_s), fletch_core.WHITE)
+            }
             x_c = x_c + 4.2f32 + hash_unit(727i32, idx_c, 23i32) * 1.8f32
             idx_c = idx_c + 1i32
         }
@@ -1514,15 +1563,15 @@ pub fn build_stage_terrain_gpu_ex(
             }
             if is_meadow {
                 // Lush dense upright grass tufts + meadow daisies across foreground/mid-ground meadow surface
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.26f32, floor_top_y, FLOOR_Z_CENTER + 0.46f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.88f32, 0.96f32, 0.88f32), fletch_core.WHITE)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d - 0.30f32, floor_top_y, FLOOR_Z_CENTER - 0.36f32, hash_unit(911i32, idx_d, 31i32) * 6.28318f32, 0.80f32, 0.90f32, 0.80f32), fletch_core.WHITE)
-                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.04f32, floor_top_y, FLOOR_Z_CENTER + 0.14f32, hash_unit(911i32, idx_d, 41i32) * 6.28318f32, 0.76f32, 0.84f32, 0.76f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.26f32, floor_top_y, FLOOR_Z_CENTER + 0.46f32, hash_unit(911i32, idx_d, 29i32) * 6.28318f32, 0.88f32, 1.14f32, 0.88f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d - 0.30f32, floor_top_y, FLOOR_Z_CENTER - 0.36f32, hash_unit(911i32, idx_d, 31i32) * 6.28318f32, 0.80f32, 1.08f32, 0.80f32), fletch_core.WHITE)
+                add_prop(mut foliage_groups, "grass_tuft", compose_trs(x_d + 0.04f32, floor_top_y, FLOOR_Z_CENTER + 0.14f32, hash_unit(911i32, idx_d, 41i32) * 6.28318f32, 0.76f32, 1.02f32, 0.76f32), fletch_core.WHITE)
                 if idx_d % 2i32 == 0i32 {
                     add_prop(mut foliage_groups, "flower_cluster", compose_trs(x_d + 0.08f32, floor_top_y, FLOOR_Z_CENTER - 0.42f32, hash_unit(911i32, idx_d, 37i32) * 6.28318f32, 0.78f32, 0.80f32, 0.78f32), fletch_core.WHITE)
                 }
             }
         }
-        x_d = x_d + (if is_meadow { 0.60f32 } else { 0.96f32 }) + hash_unit(911i32, idx_d, 23i32) * (if is_meadow { 0.24f32 } else { 0.44f32 })
+        x_d = x_d + (if is_meadow { 0.48f32 } else { 0.96f32 }) + hash_unit(911i32, idx_d, 23i32) * (if is_meadow { 0.20f32 } else { 0.44f32 })
         idx_d = idx_d + 1i32
     }
 

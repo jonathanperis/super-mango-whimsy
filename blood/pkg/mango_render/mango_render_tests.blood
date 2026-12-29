@@ -1339,3 +1339,100 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
     }
 }
 
+test "PR79 visual craft parity: shaded clouds, warm gold coins, layered alpine peaks, and W1/W5 headless render" {
+    let cloud = fletch_3d.gen_mesh_sphere(0.8f32, 8u32, 10u32, fletch_core.WHITE)
+    sculpt_cloud_puff_gradient(mut cloud)
+    let lo_idx: u64 = 0u64
+    let hi_idx: u64 = 0u64
+    for vi in 1..cloud.vertices.len() {
+        if cloud.vertices[vi].pos.y < cloud.vertices[lo_idx].pos.y { lo_idx = vi }
+        if cloud.vertices[vi].pos.y > cloud.vertices[hi_idx].pos.y { hi_idx = vi }
+    }
+    let bot_c = cloud.vertices[lo_idx].color
+    let top_c = cloud.vertices[hi_idx].color
+    assert bot_c.b > bot_c.r
+    assert top_c.r >= top_c.b
+
+    let coin = fletch_3d.gen_mesh_sphere(0.4f32, 8u32, 12u32, fletch_core.WHITE)
+    sculpt_coin_bezel_contrast(mut coin)
+    let saw_inner = false
+    let saw_rim = false
+    for vi in 0..coin.vertices.len() {
+        let cc = coin.vertices[vi].color
+        if cc.r > 200u8 && cc.g < 165u8 && cc.b < 50u8 { saw_inner = true }
+        if cc.r >= 250u8 && cc.g >= 220u8 && cc.b <= 115u8 { saw_rim = true }
+    }
+    assert saw_inner && saw_rim
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let st1 = builtin_stage_1_1_visual()
+        let terr1 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, world1_sunny_palette())
+        let mtn_count: u64 = 0u64
+        let saw_hero_mtn = false
+        let saw_far_mtn = false
+        for gi in 0..terr1.backdrop_groups.len() {
+            if terr1.backdrop_groups[gi].model_key == "mountain_alpine" {
+                let g: view PropInstanceGroup = terr1.backdrop_groups[gi]
+                mtn_count = mtn_count + g.instances.len()
+                for ii in 0..g.instances.len() {
+                    let mz = g.instances[ii].model_w[2]
+                    if mz > -20.0f32 { saw_hero_mtn = true }
+                    if mz < -20.0f32 { saw_far_mtn = true }
+                }
+            }
+        }
+        assert mtn_count >= 12u64 && saw_hero_mtn && saw_far_mtn
+        assert !terr1.contact_ao_gpu.is_none()
+        assert !terr1.grass_shells_gpu.is_none()
+        assert !terr1.water_mesh_gpu.is_none()
+        assert !terr1.plunge_foam_gpu.is_none()
+        terr1.unload()
+
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let biomes: [mango_core.BiomeId; 2] = [.SunpetalMeadow, .ObsidianKeep]
+        for bi in 0..2u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 36u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: true,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: true,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            assert sum / (64u64 * 36u64 * 3u64) > 20u64
+            let (_mat, maps, ext) = fletch_3d.get_material_state_3d()
+            assert maps.normal_map.is_none() && !ext.is_active()
+            r.unload()
+        }
+        bank.unload()
+    }
+}
+
