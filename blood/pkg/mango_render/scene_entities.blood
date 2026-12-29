@@ -1237,7 +1237,13 @@ priv fn draw_stage_entities(
                     let step_h = total_h / n_segs.to_f32()
                     let vz: f32 = if on_pillar { FLOOR_Z_CENTER + 0.24f32 } else { FLOOR_Z_CENTER - 0.08f32 }
                     let sway_phase = std.f32.sin(time_sec * 1.6f32 + i.to_f32() * 1.1f32)
-                    let vine_tint = if vn.is_brown { fletch_core.Rgba.rgb(142u8, 96u8, 56u8) } else { fletch_core.Rgba.rgb(74u8, 174u8, 62u8) }
+                    let vine_tint = if vn.is_brown {
+                        fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
+                    } else if r.stage.biome == .MagmaBasalt {
+                        fletch_core.Rgba.rgb(172u8, 88u8, 46u8)
+                    } else {
+                        fletch_core.Rgba.rgb(74u8, 174u8, 62u8)
+                    }
                     for si in 0..n_segs {
                         let frac = (si.to_f32() + 0.5f32) / n_segs.to_f32()
                         let sx = x0 + std.f32.sin(si.to_f32() * 1.4f32) * 0.014f32 + sway_phase * 0.05f32 * frac

@@ -39,7 +39,7 @@ pub struct SkinnedPartRuntime {
 pub fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
     match biome {
         .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(24u8, 92u8, 108u8), fletch_core.Rgba.rgb(54u8, 152u8, 168u8)),
-        .MagmaBasalt => (fletch_core.Rgba.rgb(28u8, 32u8, 46u8), fletch_core.Rgba.rgb(76u8, 86u8, 108u8)),
+        .MagmaBasalt => (fletch_core.Rgba.rgb(54u8, 30u8, 38u8), fletch_core.Rgba.rgb(186u8, 72u8, 38u8)),
         .CloudspireSkyway => (fletch_core.Rgba.rgb(29u8, 104u8, 168u8), fletch_core.Rgba.rgb(98u8, 200u8, 248u8)),
         .ObsidianKeep => (fletch_core.Rgba.rgb(50u8, 34u8, 84u8), fletch_core.Rgba.rgb(134u8, 80u8, 198u8)),
         .FrostbiteGlacier => (fletch_core.Rgba.rgb(28u8, 88u8, 142u8), fletch_core.Rgba.rgb(114u8, 226u8, 255u8)),

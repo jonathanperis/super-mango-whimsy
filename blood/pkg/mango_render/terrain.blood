@@ -1045,10 +1045,10 @@ priv fn append_meadow_cliff_pebbles(mut foreground_groups: Vec<PropInstanceGroup
     while sx <= px1 {
         let bx = sx + (hash_unit(span_seed, si, 11i32) - 0.5f32) * 0.14f32
         let by = -0.64f32 - hash_unit(span_seed, si, 13i32) * 0.52f32
-        let bz = front_base_z + eval_cliff_belly_offset(bx, by, floor_top_y, span_seed, .Floor) - 0.055f32
-        let bsx = 1.05f32 + hash_unit(span_seed, si, 19i32) * 0.50f32
-        let bsy = 0.66f32 + hash_unit(span_seed, si, 23i32) * 0.28f32
-        let bsz = 0.42f32 + hash_unit(span_seed, si, 29i32) * 0.14f32
+        let bz = front_base_z + eval_cliff_belly_offset(bx, by, floor_top_y, span_seed, .Floor) - 0.026f32
+        let bsx = 1.42f32 + hash_unit(span_seed, si, 19i32) * 0.64f32
+        let bsy = 0.86f32 + hash_unit(span_seed, si, 23i32) * 0.34f32
+        let bsz = 0.52f32 + hash_unit(span_seed, si, 29i32) * 0.16f32
         let yaw = hash_unit(span_seed, si, 31i32) * 6.28318f32
         let pick = si % 3i32
         let col = if pick == 0i32 { stone_a } else if pick == 1i32 { stone_b } else { stone_c }
@@ -1060,10 +1060,10 @@ priv fn append_meadow_cliff_pebbles(mut foreground_groups: Vec<PropInstanceGroup
     let mi: i32 = 0i32
     while mx <= px1 {
         let py = -0.32f32 + hash_unit(span_seed, mi, 47i32) * 0.66f32
-        let pz = front_base_z + eval_cliff_belly_offset(mx, py, floor_top_y, span_seed, .Floor) - 0.068f32
-        let psx = 0.88f32 + hash_unit(span_seed, mi, 53i32) * 0.40f32
-        let psy = 0.54f32 + hash_unit(span_seed, mi, 59i32) * 0.24f32
-        let psz = 0.38f32 + hash_unit(span_seed, mi, 61i32) * 0.12f32
+        let pz = front_base_z + eval_cliff_belly_offset(mx, py, floor_top_y, span_seed, .Floor) - 0.036f32
+        let psx = 1.24f32 + hash_unit(span_seed, mi, 53i32) * 0.52f32
+        let psy = 0.74f32 + hash_unit(span_seed, mi, 59i32) * 0.30f32
+        let psz = 0.46f32 + hash_unit(span_seed, mi, 61i32) * 0.14f32
         let myaw = hash_unit(span_seed, mi, 67i32) * 3.14159f32
         let mpick = (mi + 1i32) % 3i32
         let mcol = if mpick == 0i32 { stone_a } else if mpick == 1i32 { stone_b } else { stone_c }

@@ -143,6 +143,25 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
         }
     }
 
+    // Universal beveled girders/plinths for spike_platforms (+ suspension chains) and static spike_rows
+    for spi in 0..stage.spike_platforms.len() {
+        let sp = stage.spike_platforms[spi]
+        let sw = sp.tile_count.to_f32() * 16.0f32
+        let scx = mango_core.wx((sp.x_px + sw * 0.5f32).to_f64()).to_f32()
+        let hw = std.f32.max(0.24f32, mango_core.wsize((sw * 0.5f32).to_f64()).to_f32())
+        let sty = mango_core.wy(sp.y_px.to_f64()).to_f32()
+        bk_spike_girder(mut op, mut em_warm, stage.biome, scx, sty, hw, sp.tile_count, true)
+    }
+    for sri in 0..stage.spike_rows.len() {
+        let sr = stage.spike_rows[sri]
+        if sr.parent_uid_hash != 0u64 { continue }
+        let sw = sr.tile_count.to_f32() * 16.0f32
+        let scx = mango_core.wx((sr.x_px + sw * 0.5f32).to_f64()).to_f32()
+        let hw = std.f32.max(0.24f32, mango_core.wsize((sw * 0.5f32).to_f64()).to_f32())
+        let sty = mango_core.wy(sr.y_px.to_f64()).to_f32()
+        bk_spike_girder(mut op, mut em_warm, stage.biome, scx, sty, hw, sr.tile_count, false)
+    }
+
     match stage.biome {
         .SunpetalMeadow => bk_build_sunpetal_meadow(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut fg_boughs, mut extra_lights, world_w3d, floor_top, front_z, gap_xs, gap_w),
         .CanopyGlade => bk_build_canopy_glade(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut fg_boughs, world_w3d, floor_top, front_z, gap_xs, gap_w),
