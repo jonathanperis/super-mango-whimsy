@@ -252,13 +252,17 @@ jobs:
           blood pkg fetch
           blood check apps/mango_linux/
           blood test --asan pkg/mango_steam/
-          mkdir -p ../dist-native/linux/data
+          mkdir -p ../dist-native/linux/data ../dist-native/linux/tests/fixtures/blood-parity ../dist-native/linux/public
           blood build mango_linux.main --release -o ../dist-native/linux/mango_linux
           SMOKE_OUT="$(../dist-native/linux/mango_linux --smoke)"
           echo "$SMOKE_OUT"
           echo "$SMOKE_OUT" | grep -q "worlds=7 stages=35 edit=true clear_ok=true"
-          cp -r ../desktop/assets-blood ../dist-native/linux/assets-blood
-          cp ../public/data/campaign_stages.json.gz ../dist-native/linux/data/campaign_stages.json.gz
+          cp ../tests/fixtures/blood-parity/stages_35.json ../dist-native/linux/tests/fixtures/blood-parity/stages_35.json
+          cp ../public/data/campaign_stages.json ../dist-native/linux/data/campaign_stages.json
+          cp -r ../public/models ../public/textures ../public/audio ../dist-native/linux/public/
+          if [ -d ../desktop/assets-blood ]; then
+            cp -r ../desktop/assets-blood ../dist-native/linux/assets-blood
+          fi
 
       - name: Archive native Linux build
         run: tar -C dist-native -czf dist-native/mango-native-linux.tar.gz linux
@@ -311,13 +315,17 @@ jobs:
           blood pkg fetch
           blood check apps/mango_mac/
           blood test --asan pkg/mango_steam/
-          mkdir -p ../dist-native/macos/data
+          mkdir -p ../dist-native/macos/data ../dist-native/macos/tests/fixtures/blood-parity ../dist-native/macos/public
           blood build mango_mac.main --release -o ../dist-native/macos/mango_mac
           SMOKE_OUT="$(../dist-native/macos/mango_mac --smoke)"
           echo "$SMOKE_OUT"
           echo "$SMOKE_OUT" | grep -q "worlds=7 stages=35 edit=true clear_ok=true"
-          cp -r ../desktop/assets-blood ../dist-native/macos/assets-blood
-          cp ../public/data/campaign_stages.json.gz ../dist-native/macos/data/campaign_stages.json.gz
+          cp ../tests/fixtures/blood-parity/stages_35.json ../dist-native/macos/tests/fixtures/blood-parity/stages_35.json
+          cp ../public/data/campaign_stages.json ../dist-native/macos/data/campaign_stages.json
+          cp -r ../public/models ../public/textures ../public/audio ../dist-native/macos/public/
+          if [ -d ../desktop/assets-blood ]; then
+            cp -r ../desktop/assets-blood ../dist-native/macos/assets-blood
+          fi
 
       - name: Code sign and notarize macOS binary (optional when secrets configured)
         env:
@@ -375,7 +383,27 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup MSVC developer environment
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio with VC.Tools.x86.x64 not found" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $envLines = cmd.exe /s /c "`"$vcvars`" >nul && set"
+          foreach ($line in $envLines) {
+            $eq = $line.IndexOf('=')
+            if ($eq -le 0) { continue }
+            $k = $line.Substring(0, $eq)
+            $v = $line.Substring($eq + 1)
+            if ($k -ieq 'Path') {
+              foreach ($dir in ($v -split ';')) {
+                if ($dir) { Add-Content -Path $env:GITHUB_PATH -Value $dir }
+              }
+            } elseif ($v -notmatch '[\r\n]') {
+              Add-Content -Path $env:GITHUB_ENV -Value "$k=$v"
+            }
+          }
 
       - name: Cache Blood 0.0.22 toolchain and packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -388,9 +416,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $dst = "$HOME\.blood\toolchains\v0.0.22"
-          $binDir = Join-Path $dst "bin"
-          $bloodExe = Join-Path $binDir "blood.exe"
-          if (-not (Test-Path $bloodExe)) {
+          $bloodItem = if (Test-Path $dst) { Get-ChildItem -Path $dst -Recurse -Filter "blood.exe" | Select-Object -First 1 } else { $null }
+          if (-not $bloodItem) {
             $url = "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-windows-x86_64.zip"
             $expected = "52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff"
             $zip = "$env:TEMP\blood.zip"
@@ -402,10 +429,11 @@ jobs:
             New-Item -ItemType Directory -Force -Path $dst | Out-Null
             Expand-Archive -Path $zip -DestinationPath $dst -Force
             Remove-Item -Force $zip
+            $bloodItem = Get-ChildItem -Path $dst -Recurse -Filter "blood.exe" | Select-Object -First 1
           }
-          if (-not (Test-Path $bloodExe)) { throw "bin\blood.exe not found in archive" }
-          Add-Content -Path $env:GITHUB_PATH -Value $binDir
-          & $bloodExe --version
+          if (-not $bloodItem) { throw "blood.exe not found in extracted archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bloodItem.DirectoryName
+          & $bloodItem.FullName --version
 
       - name: Check, test Steam FFI, build, and smoke-test mango_win
         working-directory: blood
@@ -416,15 +444,19 @@ jobs:
           blood pkg fetch
           blood check apps/mango_win/
           blood test pkg/mango_steam/
-          New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data" | Out-Null
+          New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data", "..\dist-native\windows\tests\fixtures\blood-parity", "..\dist-native\windows\public" | Out-Null
           blood build mango_win.main --release -o ..\dist-native\windows\mango_win.exe
           $smokeOut = & ..\dist-native\windows\mango_win.exe --smoke
           Write-Host $smokeOut
           if ($smokeOut -notmatch "worlds=7 stages=35 edit=true clear_ok=true") {
             throw "Unexpected mango_win smoke output: $smokeOut"
           }
-          Copy-Item -Recurse -Force "..\desktop\assets-blood" "..\dist-native\windows\assets-blood"
-          Copy-Item -Force "..\public\data\campaign_stages.json.gz" "..\dist-native\windows\data\campaign_stages.json.gz"
+          Copy-Item -Force "..\tests\fixtures\blood-parity\stages_35.json" "..\dist-native\windows\tests\fixtures\blood-parity\stages_35.json"
+          Copy-Item -Force "..\public\data\campaign_stages.json" "..\dist-native\windows\data\campaign_stages.json"
+          Copy-Item -Recurse -Force "..\public\models", "..\public\textures", "..\public\audio" "..\dist-native\windows\public\"
+          if (Test-Path "..\desktop\assets-blood") {
+            Copy-Item -Recurse -Force "..\desktop\assets-blood" "..\dist-native\windows\assets-blood"
+          }
 
       - name: Authenticode sign Windows binary (optional when secrets configured)
         env:
