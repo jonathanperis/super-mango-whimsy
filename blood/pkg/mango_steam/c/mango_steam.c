@@ -1094,11 +1094,18 @@ int32_t mango_steam_lobby_create(int32_t max_members, uint64_t *out_lobby_id, si
 }
 
 int32_t mango_steam_lobby_set_data(uint64_t lobby_id, const uint8_t *key, size_t key_len, const uint8_t *val, size_t val_len) {
-    MangoLobby *lb = find_lobby(lobby_id);
-    if (!lb) return 0;
     char ck[48];
     copy_slice_to_cstr(key, key_len, ck, sizeof(ck));
     if (strcmp(ck, "shareCode") == 0 && val_len > MANGO_STEAM_MAX_SHARE_CODE) return 0;
+    MangoLobby *lb = find_lobby(lobby_id);
+    if (!lb) {
+        if (g_native_online && g_native.mm && g_native.mm_set_lobby_data && lobby_id != 0ULL) {
+            char cv[MANGO_STEAM_MAX_SHARE_CODE + 1u];
+            copy_slice_to_cstr(val, val_len, cv, sizeof(cv));
+            return g_native.mm_set_lobby_data(g_native.mm, lobby_id, ck, cv) ? 1 : 0;
+        }
+        return 0;
+    }
     size_t slot = MANGO_STEAM_MAX_LOBBY_KEYS;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_LOBBY_KEYS; i++) {
         if (lb->data[i].used && strcmp(lb->data[i].key, ck) == 0) { slot = i; break; }
@@ -1324,6 +1331,28 @@ static MangoWorkshopItem *find_ugc(uint64_t id) {
     return NULL;
 }
 
+static void fputs_json_escaped(FILE *fp, const char *s) {
+    if (!s) return;
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+        switch (*p) {
+            case '"':  fputs("\\\"", fp); break;
+            case '\\': fputs("\\\\", fp); break;
+            case '\b': fputs("\\b", fp);  break;
+            case '\f': fputs("\\f", fp);  break;
+            case '\n': fputs("\\n", fp);  break;
+            case '\r': fputs("\\r", fp);  break;
+            case '\t': fputs("\\t", fp);  break;
+            default:
+                if (*p < 0x20u) {
+                    fprintf(fp, "\\u%04x", (unsigned int)*p);
+                } else {
+                    fputc((int)*p, fp);
+                }
+                break;
+        }
+    }
+}
+
 static void persist_ugc_index_if_configured(void) {
     if (g_ugc_dir[0] == '\0') return;
     char tmp_path[320];
@@ -1339,9 +1368,9 @@ static void persist_ugc_index_if_configured(void) {
         if (!g_ugc[i].used) continue;
         if (!first) fputs(",", fp);
         first = 0;
-        fprintf(fp, "{\"id\":\"%llu\",\"title\":\"%s\",\"visibility\":%d,\"votesUp\":%d,\"subscribed\":%s}",
-            (unsigned long long)g_ugc[i].id,
-            g_ugc[i].title,
+        fprintf(fp, "{\"id\":\"%llu\",\"title\":\"", (unsigned long long)g_ugc[i].id);
+        fputs_json_escaped(fp, g_ugc[i].title);
+        fprintf(fp, "\",\"visibility\":%d,\"votesUp\":%d,\"subscribed\":%s}",
             g_ugc[i].visibility,
             g_ugc[i].votes_up,
             g_ugc[i].subscribed ? "true" : "false");
