@@ -2356,6 +2356,7 @@ pub layer MangoWebGpuCanvas(
                             for k in 0..counts.1 { out_indices[io + k] = r.gpu_meshes.slot_index(i, k) }
                             vo = vo + counts.0
                             io = io + counts.1
+                            while r.mesh_uploaded_gen.len() <= i { r.mesh_uploaded_gen.push(0u32) }
                             r.mesh_uploaded_gen[i] = sgen
                         }
                         out_desc[di] = fletch_web.WebMeshDesc {

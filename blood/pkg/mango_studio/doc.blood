@@ -239,6 +239,9 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
         has_speed: src.has_speed,
         rail_index: src.rail_index,
         t_offset: src.t_offset,
+        reward_kind: src.reward_kind,
+        hp: src.hp,
+        boss: src.boss,
     })
     d.selected_entity_id = id
     d.creator_verified = false

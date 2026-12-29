@@ -17,6 +17,9 @@ pub struct StudioPrefabEntity {
     pub has_speed: bool = false
     pub rail_index: u32 = 0u32
     pub t_offset: f32 = 0.0f32
+    pub reward_kind: u8 = 0u8
+    pub hp: u8 = 1u8
+    pub boss: bool = false
 }
 
 pub struct StudioPrefab {
@@ -108,6 +111,9 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
                 has_speed: e.has_speed,
                 rail_index: e.rail_index,
                 t_offset: e.t_offset,
+                reward_kind: e.reward_kind,
+                hp: e.hp,
+                boss: e.boss,
             })
         }
     }
@@ -151,6 +157,9 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
             has_speed: pe.has_speed,
             rail_index: pe.rail_index,
             t_offset: pe.t_offset,
+            reward_kind: pe.reward_kind,
+            hp: pe.hp,
+            boss: pe.boss,
         })
         last_id = id
         inserted = inserted + 1u32

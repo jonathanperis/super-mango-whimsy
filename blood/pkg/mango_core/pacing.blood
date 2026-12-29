@@ -219,20 +219,9 @@ pub fn analyze_pacing_by_screen_from_doc(root: std.json.DocNode) -> Vec<ScreenPa
                 while true {
                     match it.next(sbs) {
                         .Some(sb) => {
-                            let r_idx_f = doc_f64_or(sb, "rail_index", -1.0)
-                            let rx = if r_idx_f >= 0.0 {
-                                let ri = r_idx_f.to_u64()
-                                match root.get("rails") {
-                                    .Some(rails) => {
-                                        match rails.at(ri) {
-                                            .Some(r) => doc_f64_or(r, "x", 0.0),
-                                            .None => 0.0,
-                                        }
-                                    }
-                                    .None => 0.0,
-                                }
-                            } else {
-                                0.0
+                            let rx = match resolve_spike_block_preview_px(root, sb) {
+                                .Some(pos) => pos.0.to_f64(),
+                                .None => 0.0,
                             }
                             bump_pacing_point(mut pts, total_screens, rx, 1u8, 1.8)
                         }
@@ -330,6 +319,8 @@ pub fn audit_level_reachability_from_doc(root: std.json.DocNode) -> Vec<Reachabi
     let total_screens = screen_count_of(root)
 
     let run_max_speed = 250.0
+    let jump_speed = std.f64.abs(JUMP_VY)
+    let gravity = GRAVITY
     match root.get("physics") {
         .Some(phys) => {
             if phys.is_object() {
@@ -346,14 +337,40 @@ pub fn audit_level_reachability_from_doc(root: std.json.DocNode) -> Vec<Reachabi
                     }
                     .None => {}
                 }
+                match phys.get("jump_speed") {
+                    .Some(jv) => {
+                        match jv.as_f64() {
+                            .Some(fv) => {
+                                if std.f64.is_finite(fv) && fv > 0.0 {
+                                    jump_speed = fv
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+                match phys.get("gravity") {
+                    .Some(gv) => {
+                        match gv.as_f64() {
+                            .Some(fv) => {
+                                if std.f64.is_finite(fv) && fv > 1.0 {
+                                    gravity = fv
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
             }
         }
         .None => {}
     }
 
-    let airtime_sec = (2.0 * 325.0) / 800.0
+    let airtime_sec = (2.0 * jump_speed) / gravity
     let sprint_max_reach_px = pacing_js_round(run_max_speed * airtime_sec * 1.15 + 32.0).to_i64()
-    let max_jump_height_px = pacing_js_round(((325.0 * 325.0) / (2.0 * 800.0)) * 1.55).to_i64()
+    let max_jump_height_px = pacing_js_round(((jump_speed * jump_speed) / (2.0 * gravity)) * 1.55).to_i64()
     let max_safe_climb_px = std.num.max(max_jump_height_px, 108i64)
 
     let helpers: Vec<HelperSpan> = []

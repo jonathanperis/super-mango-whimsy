@@ -66,9 +66,9 @@ priv fn read_cloud_storage_bytes() -> (bool, Vec<u8>) needs { mango_steam.MangoS
     if mango_steam.MangoSteamSys.cloud_file_exists("storage.json") == 0 {
         return (true, [])
     }
-    let buf: [u8; 32768] = [0u8; 32768]
+    let buf: [u8; 65536] = [0u8; 65536]
     let n = mango_steam.MangoSteamSys.cloud_file_read("storage.json", mut buf)
-    if n < 0 || n > 32768 {
+    if n < 0 || n > 65536 {
         return (false, [])
     }
     let out: Vec<u8> = []

@@ -187,6 +187,7 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_start_playtest_at?: (handle: bigint, xPx: number, yPx: number, debugOverlay: number) => number;
   mango_web_get_hud_state: (handle: bigint, outF32Ptr: number, outF32Cap: number, outU32Ptr: number, outU32Cap: number) => number;
   mango_web_load_cloud_save: (handle: bigint, ptr: number, len: number) => number;
+  mango_web_set_epoch_ms?: (handle: bigint, epochMs: number) => number;
   mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_push_text: (handle: bigint, ptr: number, len: number) => number;
   mango_web_set_clipboard: (handle: bigint, ptr: number, len: number) => number;
@@ -885,7 +886,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let midxBlk = allocBlk(e, MAX_MESH_INDICES * 4);
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
-    const ioBlk = trackBlk(e, MAX_IO_BYTES);
+    let ioBlk = allocBlk(e, MAX_IO_BYTES);
     const hudF32Blk = trackBlk(e, 48);
     const hudU32Blk = trackBlk(e, 64);
     const skinCntBlk = trackBlk(e, 16);
@@ -898,6 +899,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
+    e.mango_web_set_epoch_ms?.(handle, Date.now());
     const disableOverlay = opts.disableWasmUiOverlay ?? true;
     e.mango_web_set_ui_overlay(handle, disableOverlay ? 0 : 1);
 
@@ -2452,29 +2454,45 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             (flags & FLAG_WONDER_ACTIVE) !== 0,
           );
 
+          const takeIoBytes = (fn: (ptr: number, cap: number) => number): Uint8Array<ArrayBuffer> | null => {
+            const MAX_IO_GROW = 16 * 1024 * 1024;
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              const n = fn(ioBlk.p, ioBlk.bytes);
+              if (n <= 0) return null;
+              if (n <= ioBlk.bytes) {
+                const copy = new Uint8Array(n);
+                copy.set(new Uint8Array(e.memory.buffer, ioBlk.p, n));
+                return copy;
+              }
+              if (n > MAX_IO_GROW) return null;
+              freeBlk(e, ioBlk);
+              ioBlk = allocBlk(e, Math.min(MAX_IO_GROW, Math.max(ioBlk.bytes * 2, n)));
+            }
+            return null;
+          };
+
           if ((flags & FLAG_CLOUD_DIRTY) !== 0) {
-            const n = e.mango_web_take_cloud_save(handle, ioBlk.p, ioBlk.bytes);
-            if (n > 0) {
+            const payload = takeIoBytes((p, cap) => e.mango_web_take_cloud_save(handle, p, cap));
+            if (payload) {
               try {
-                localStorage.setItem(CLOUD_KEY, decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, n)));
+                localStorage.setItem(CLOUD_KEY, decoder.decode(payload));
               } catch {
                 // Ignore storage quota errors
               }
             }
           }
           if ((flags & FLAG_CLIPBOARD_DIRTY) !== 0) {
-            const n = e.mango_web_take_clipboard(handle, ioBlk.p, ioBlk.bytes);
-            if (n > 0 && navigator.clipboard?.writeText) {
-              const txt = decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, n));
+            const payload = takeIoBytes((p, cap) => e.mango_web_take_clipboard(handle, p, cap));
+            if (payload && navigator.clipboard?.writeText) {
+              const txt = decoder.decode(payload);
               void navigator.clipboard.writeText(txt).catch(() => {});
             }
           }
           if ((flags & FLAG_DOWNLOAD_DIRTY) !== 0) {
             const nameLen = e.mango_web_take_download_meta(handle, ioBlk.p, Math.min(256, ioBlk.bytes));
             const fileName = nameLen > 0 ? decoder.decode(new Uint8Array(e.memory.buffer, ioBlk.p, nameLen)) : 'mango_stage.json';
-            const dataLen = e.mango_web_take_download_bytes(handle, ioBlk.p, ioBlk.bytes);
-            if (dataLen > 0) {
-              const payload = new Uint8Array(e.memory.buffer, ioBlk.p, dataLen).slice();
+            const payload = takeIoBytes((p, cap) => e.mango_web_take_download_bytes(handle, p, cap));
+            if (payload) {
               const mime = fileName.endsWith('.png') ? 'image/png' : 'application/json';
               const blobUrl = URL.createObjectURL(new Blob([payload], { type: mime }));
               const a = document.createElement('a');
@@ -2797,6 +2815,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (exportsObj) {
         if (scratch) freeM15Scratch(exportsObj, scratch);
         freeBlk(exportsObj, ctbBlk);
+        freeBlk(exportsObj, ioBlk);
         freeBlk(exportsObj, mdescBlk);
         freeBlk(exportsObj, mvertsBlk);
         freeBlk(exportsObj, midxBlk);

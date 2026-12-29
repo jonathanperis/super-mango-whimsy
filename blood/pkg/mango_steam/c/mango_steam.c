@@ -274,13 +274,43 @@ static size_t g_cb_ready_head = 0u;
 static size_t g_cb_ready_count = 0u;
 
 static MangoAuthTicket g_tickets[MANGO_STEAM_MAX_AUTH_TICKETS];
-static MangoCloudFile g_cloud[MANGO_STEAM_MAX_CLOUD_FILES];
+static MangoCloudFile *g_cloud = NULL;
 static int32_t g_controllers[4];
 static MangoKvPair g_rp[MANGO_STEAM_MAX_RICH_PRESENCE];
-static MangoLobby g_lobbies[MANGO_STEAM_MAX_LOBBIES];
+static MangoLobby *g_lobbies = NULL;
 static int32_t g_stats[11];
 static int32_t g_achs[20];
-static MangoWorkshopItem g_ugc[MANGO_STEAM_MAX_WORKSHOP_ITEMS];
+static MangoWorkshopItem *g_ugc = NULL;
+
+static MangoCloudFile *ensure_cloud_store(void) {
+    if (!g_cloud) {
+        g_cloud = (MangoCloudFile *)calloc(MANGO_STEAM_MAX_CLOUD_FILES, sizeof(MangoCloudFile));
+    }
+    return g_cloud;
+}
+
+static MangoLobby *ensure_lobby_store(void) {
+    if (!g_lobbies) {
+        g_lobbies = (MangoLobby *)calloc(MANGO_STEAM_MAX_LOBBIES, sizeof(MangoLobby));
+    }
+    return g_lobbies;
+}
+
+static MangoWorkshopItem *ensure_ugc_store(void) {
+    if (!g_ugc) {
+        g_ugc = (MangoWorkshopItem *)calloc(MANGO_STEAM_MAX_WORKSHOP_ITEMS, sizeof(MangoWorkshopItem));
+    }
+    return g_ugc;
+}
+
+static void free_mock_stores(void) {
+    free(g_cloud);
+    g_cloud = NULL;
+    free(g_lobbies);
+    g_lobbies = NULL;
+    free(g_ugc);
+    g_ugc = NULL;
+}
 
 static void copy_slice_to_cstr(const uint8_t *src, size_t src_len, char *dst, size_t dst_cap) {
     if (!dst || dst_cap == 0u) return;
@@ -391,7 +421,6 @@ static MangoDynLib try_open_steam_lib(void) {
     return dyn_open("steam_api64.dll");
 #elif defined(__APPLE__)
     static const char *const kCandidates[] = {
-        "./libsteam_api.dylib",
         "@executable_path/libsteam_api.dylib",
         "@executable_path/../Frameworks/libsteam_api.dylib",
         "@executable_path/../Resources/libsteam_api.dylib",
@@ -419,7 +448,6 @@ static MangoDynLib try_open_steam_lib(void) {
         }
     }
     static const char *const kCandidates[] = {
-        "./libsteam_api.so",
         "libsteam_api.so",
     };
     for (size_t i = 0u; i < sizeof(kCandidates) / sizeof(kCandidates[0]); i++) {
@@ -531,19 +559,22 @@ static void reset_all_state(void) {
     g_last_vib_l = 0u;
     g_last_vib_r = 0u;
     memset(g_tickets, 0, sizeof(g_tickets));
-    memset(g_cloud, 0, sizeof(g_cloud));
     memset(g_controllers, 0, sizeof(g_controllers));
     memset(g_rp, 0, sizeof(g_rp));
-    memset(g_lobbies, 0, sizeof(g_lobbies));
     memset(g_stats, 0, sizeof(g_stats));
     memset(g_achs, 0, sizeof(g_achs));
-    memset(g_ugc, 0, sizeof(g_ugc));
+    memset(g_cb_pending, 0, sizeof(g_cb_pending));
+    memset(g_cb_ready, 0, sizeof(g_cb_ready));
+    free_mock_stores();
     g_ugc_dir[0] = '\0';
     g_cloud_fail_write = 0;
     g_cloud_fail_read = 0;
     g_ugc_needs_legal = 0;
     g_stats_store_count = 0u;
     g_next_ticket = 1u;
+    g_next_lobby_id = 109775240000000001ULL;
+    g_next_ugc_id = 9000000001ULL;
+    g_ugc_seq = 1ULL;
 }
 
 /* 1. Lifecycle & Manual Dispatch */
@@ -616,22 +647,21 @@ void mango_steam_shutdown(void) {
         }
     }
     /* Leave active lobbies cleanly */
-    for (size_t i = 0u; i < MANGO_STEAM_MAX_LOBBIES; i++) {
-        if (g_lobbies[i].used && g_lobbies[i].joined) {
-            if (g_native_online && g_native.mm && g_native.mm_leave_lobby) {
-                g_native.mm_leave_lobby(g_native.mm, g_lobbies[i].id);
+    if (g_lobbies) {
+        for (size_t i = 0u; i < MANGO_STEAM_MAX_LOBBIES; i++) {
+            if (g_lobbies[i].used && g_lobbies[i].joined) {
+                if (g_native_online && g_native.mm && g_native.mm_leave_lobby) {
+                    g_native.mm_leave_lobby(g_native.mm, g_lobbies[i].id);
+                }
+                g_lobbies[i].joined = 0;
             }
-            g_lobbies[i].joined = 0;
         }
     }
     if (g_input_init && g_native_online && g_native.input && g_native.input_shutdown) {
         (void)g_native.input_shutdown(g_native.input);
     }
     unload_native_steam(g_native_online != 0);
-    g_input_init = 0;
-    g_initialized = 0;
-    g_online = 0;
-    g_app_id = 0u;
+    reset_all_state();
 }
 
 int32_t mango_steam_is_initialized(void) { return g_initialized; }
@@ -757,7 +787,7 @@ int32_t mango_steam_user_get_steam_id(uint8_t *out_buf, size_t cap) {
 }
 
 int32_t mango_steam_user_get_auth_ticket(const uint8_t *identity, size_t id_len, uint32_t *out_handle, size_t handle_len, uint8_t *out_hex, size_t hex_cap) {
-    if (!g_initialized) return 0;
+    if (!g_initialized || g_native_online) return 0;
     size_t slot = MANGO_STEAM_MAX_AUTH_TICKETS;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_AUTH_TICKETS; i++) {
         if (!g_tickets[i].active) { slot = i; break; }
@@ -825,33 +855,39 @@ void mango_steam_cloud_inject_fault(int32_t fail_next_write, int32_t fail_next_r
 int32_t mango_steam_cloud_file_write(const uint8_t *name, size_t name_len, const uint8_t *data, size_t data_len) {
     if (!g_initialized) return 0;
     if (g_cloud_fail_write) { g_cloud_fail_write = 0; return 0; }
+    if (!name || name_len == 0u || name_len >= 96u) return 0;
+    if (data_len > 0u && !data) return 0;
     char cname[96];
     copy_slice_to_cstr(name, name_len, cname, sizeof(cname));
     if (!is_safe_filename(cname) || data_len > MANGO_STEAM_MAX_CLOUD_DATA) return 0;
     if (g_native_online && g_native.rs && g_native.rs_write) {
         return g_native.rs_write(g_native.rs, cname, data, (int32_t)data_len) ? 1 : 0;
     }
+    MangoCloudFile *cloud = ensure_cloud_store();
+    if (!cloud) return 0;
     size_t slot = MANGO_STEAM_MAX_CLOUD_FILES;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
-        if (g_cloud[i].used && strcmp(g_cloud[i].name, cname) == 0) { slot = i; break; }
-        if (!g_cloud[i].used && slot == MANGO_STEAM_MAX_CLOUD_FILES) slot = i;
+        if (cloud[i].used && strcmp(cloud[i].name, cname) == 0) { slot = i; break; }
+        if (!cloud[i].used && slot == MANGO_STEAM_MAX_CLOUD_FILES) slot = i;
     }
     if (slot == MANGO_STEAM_MAX_CLOUD_FILES) return 0;
-    g_cloud[slot].used = 1;
-    strncpy(g_cloud[slot].name, cname, sizeof(g_cloud[slot].name) - 1u);
-    g_cloud[slot].name[sizeof(g_cloud[slot].name) - 1u] = '\0';
-    if (data && data_len > 0u) memcpy(g_cloud[slot].data, data, data_len);
-    g_cloud[slot].len = data_len;
+    cloud[slot].used = 1;
+    strncpy(cloud[slot].name, cname, sizeof(cloud[slot].name) - 1u);
+    cloud[slot].name[sizeof(cloud[slot].name) - 1u] = '\0';
+    if (data_len > 0u) memcpy(cloud[slot].data, data, data_len);
+    cloud[slot].len = data_len;
     return 1;
 }
 
 int32_t mango_steam_cloud_file_exists(const uint8_t *name, size_t name_len) {
+    if (!name || name_len == 0u || name_len >= 96u) return 0;
     char cname[96];
     copy_slice_to_cstr(name, name_len, cname, sizeof(cname));
     if (!is_safe_filename(cname)) return 0;
     if (g_native_online && g_native.rs && g_native.rs_exists) {
         return g_native.rs_exists(g_native.rs, cname) ? 1 : 0;
     }
+    if (!g_cloud) return 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
         if (g_cloud[i].used && strcmp(g_cloud[i].name, cname) == 0) return 1;
     }
@@ -861,6 +897,7 @@ int32_t mango_steam_cloud_file_exists(const uint8_t *name, size_t name_len) {
 int32_t mango_steam_cloud_file_read(const uint8_t *name, size_t name_len, uint8_t *out_buf, size_t cap) {
     if (!g_initialized) return -1;
     if (g_cloud_fail_read) { g_cloud_fail_read = 0; return -1; }
+    if (!name || name_len == 0u || name_len >= 96u) return -1;
     char cname[96];
     copy_slice_to_cstr(name, name_len, cname, sizeof(cname));
     if (!is_safe_filename(cname)) return -1;
@@ -869,6 +906,7 @@ int32_t mango_steam_cloud_file_read(const uint8_t *name, size_t name_len, uint8_
         int32_t max_read = cap > MANGO_STEAM_MAX_CLOUD_DATA ? (int32_t)MANGO_STEAM_MAX_CLOUD_DATA : (int32_t)cap;
         return g_native.rs_read(g_native.rs, cname, out_buf, max_read);
     }
+    if (!g_cloud) return -1;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
         if (g_cloud[i].used && strcmp(g_cloud[i].name, cname) == 0) {
             return write_bytes_out(g_cloud[i].data, g_cloud[i].len, out_buf, cap);
@@ -878,12 +916,14 @@ int32_t mango_steam_cloud_file_read(const uint8_t *name, size_t name_len, uint8_
 }
 
 int32_t mango_steam_cloud_file_delete(const uint8_t *name, size_t name_len) {
+    if (!name || name_len == 0u || name_len >= 96u) return 0;
     char cname[96];
     copy_slice_to_cstr(name, name_len, cname, sizeof(cname));
     if (!is_safe_filename(cname)) return 0;
     if (g_native_online && g_native.rs && g_native.rs_delete) {
         return g_native.rs_delete(g_native.rs, cname) ? 1 : 0;
     }
+    if (!g_cloud) return 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
         if (g_cloud[i].used && strcmp(g_cloud[i].name, cname) == 0) {
             g_cloud[i].used = 0;
@@ -899,6 +939,7 @@ int32_t mango_steam_cloud_get_file_count(void) {
     if (g_native_online && g_native.rs && g_native.rs_count) {
         return g_native.rs_count(g_native.rs);
     }
+    if (!g_cloud) return 0;
     int32_t c = 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
         if (g_cloud[i].used) c++;
@@ -915,6 +956,7 @@ int32_t mango_steam_cloud_get_file_name_and_size(int32_t idx, uint8_t *out_name,
         if (out_size && size_len > 0u) *out_size = sz > 0 ? (uint32_t)sz : 0u;
         return write_cstr_out(nm, out_name, name_cap);
     }
+    if (!g_cloud) return -1;
     int32_t seen = 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_CLOUD_FILES; i++) {
         if (!g_cloud[i].used) continue;
@@ -1087,6 +1129,7 @@ int32_t mango_steam_overlay_last_target(void) { return g_overlay_last_target; }
 
 /* 7. ISteamMatchmaking (Share Lobbies) */
 static MangoLobby *find_lobby(uint64_t id) {
+    if (!g_lobbies) return NULL;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_LOBBIES; i++) {
         if (g_lobbies[i].used && g_lobbies[i].id == id) return &g_lobbies[i];
     }
@@ -1094,17 +1137,19 @@ static MangoLobby *find_lobby(uint64_t id) {
 }
 
 int32_t mango_steam_lobby_create(int32_t max_members, uint64_t *out_lobby_id, size_t lobby_id_len) {
-    if (!g_initialized || max_members < 1 || max_members > 8) return 0;
+    if (!g_initialized || g_native_online || max_members < 1 || max_members > 8) return 0;
+    MangoLobby *lobbies = ensure_lobby_store();
+    if (!lobbies) return 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_LOBBIES; i++) {
-        if (!g_lobbies[i].used) {
-            memset(&g_lobbies[i], 0, sizeof(g_lobbies[i]));
-            g_lobbies[i].used = 1;
-            g_lobbies[i].joined = 1;
-            g_lobbies[i].max_members = max_members;
-            g_lobbies[i].id = g_next_lobby_id++;
-            if (out_lobby_id && lobby_id_len > 0u) *out_lobby_id = g_lobbies[i].id;
+        if (!lobbies[i].used) {
+            memset(&lobbies[i], 0, sizeof(lobbies[i]));
+            lobbies[i].used = 1;
+            lobbies[i].joined = 1;
+            lobbies[i].max_members = max_members;
+            lobbies[i].id = g_next_lobby_id++;
+            if (out_lobby_id && lobby_id_len > 0u) *out_lobby_id = lobbies[i].id;
             char conn[64];
-            snprintf(conn, sizeof(conn), "+connect_lobby %llu", (unsigned long long)g_lobbies[i].id);
+            snprintf(conn, sizeof(conn), "+connect_lobby %llu", (unsigned long long)lobbies[i].id);
             (void)mango_steam_friends_set_rich_presence((const uint8_t *)"connect", 7u, (const uint8_t *)conn, strlen(conn));
             return 1;
         }
@@ -1144,9 +1189,12 @@ int32_t mango_steam_lobby_set_data(uint64_t lobby_id, const uint8_t *key, size_t
 int32_t mango_steam_lobby_get_data(uint64_t lobby_id, const uint8_t *key, size_t key_len, uint8_t *out_buf, size_t cap) {
     char ck[48];
     copy_slice_to_cstr(key, key_len, ck, sizeof(ck));
-    if (g_native_online && g_native.mm && g_native.mm_get_lobby_data) {
-        const char *s = g_native.mm_get_lobby_data(g_native.mm, lobby_id, ck);
-        if (s && s[0] != '\0') return write_cstr_out(s, out_buf, cap);
+    if (g_native_online) {
+        if (g_native.mm && g_native.mm_get_lobby_data) {
+            const char *s = g_native.mm_get_lobby_data(g_native.mm, lobby_id, ck);
+            if (s && s[0] != '\0') return write_cstr_out(s, out_buf, cap);
+        }
+        return 0;
     }
     MangoLobby *lb = find_lobby(lobby_id);
     if (!lb) return 0;
@@ -1315,7 +1363,7 @@ int32_t mango_steam_utils_show_gamepad_text_input(
     (void)line_mode;
     (void)desc;
     (void)desc_len;
-    if (!g_initialized) return -1;
+    if (!g_initialized || g_native_online) return -1;
     int32_t clamped = max_chars;
     if (clamped < 1) clamped = 1;
     if (clamped > MANGO_STEAM_MAX_OSK_CHARS) clamped = MANGO_STEAM_MAX_OSK_CHARS;
@@ -1344,6 +1392,7 @@ int32_t mango_steam_utils_last_floating_osk_mode(void) { return g_last_floating_
 
 /* 11. ISteamUGC (Workshop) */
 static MangoWorkshopItem *find_ugc(uint64_t id) {
+    if (!g_ugc) return NULL;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_WORKSHOP_ITEMS; i++) {
         if (g_ugc[i].used && g_ugc[i].id == id) return &g_ugc[i];
     }
@@ -1373,7 +1422,7 @@ static void fputs_json_escaped(FILE *fp, const char *s) {
 }
 
 static void persist_ugc_index_if_configured(void) {
-    if (g_ugc_dir[0] == '\0') return;
+    if (!g_ugc || g_ugc_dir[0] == '\0') return;
     char tmp_path[320];
     char dst_path[300];
     int tn = snprintf(tmp_path, sizeof(tmp_path), "%s/index.json.tmp", g_ugc_dir);
@@ -1416,14 +1465,16 @@ int32_t mango_steam_ugc_set_dir(const uint8_t *dir, size_t dir_len) {
 }
 
 int32_t mango_steam_ugc_create_item(uint64_t *out_file_id, size_t file_id_len) {
-    if (!g_initialized) return 0;
+    if (!g_initialized || g_native_online) return 0;
+    MangoWorkshopItem *ugc = ensure_ugc_store();
+    if (!ugc) return 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_WORKSHOP_ITEMS; i++) {
-        if (!g_ugc[i].used) {
-            memset(&g_ugc[i], 0, sizeof(g_ugc[i]));
-            g_ugc[i].used = 1;
-            g_ugc[i].id = g_next_ugc_id++;
-            g_ugc[i].updated_seq = g_ugc_seq++;
-            if (out_file_id && file_id_len > 0u) *out_file_id = g_ugc[i].id;
+        if (!ugc[i].used) {
+            memset(&ugc[i], 0, sizeof(ugc[i]));
+            ugc[i].used = 1;
+            ugc[i].id = g_next_ugc_id++;
+            ugc[i].updated_seq = g_ugc_seq++;
+            if (out_file_id && file_id_len > 0u) *out_file_id = ugc[i].id;
             return 1;
         }
     }
@@ -1441,8 +1492,9 @@ int32_t mango_steam_ugc_submit_item(
     const uint8_t *content,
     size_t content_len
 ) {
-    if (!g_initialized) return 0;
+    if (!g_initialized || g_native_online) return 0;
     if (visibility < 0 || visibility > 3) return 0;
+    if (content_len > 0u && !content) return 0;
     if (declared_content_bytes > MANGO_STEAM_MAX_WORKSHOP_BYTES || content_len > MANGO_STEAM_MAX_WORKSHOP_BYTES) return 0;
     if (content_len > MANGO_STEAM_MAX_WORKSHOP_MEM_CONTENT) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
@@ -1457,7 +1509,7 @@ int32_t mango_steam_ugc_submit_item(
     it->subscribed = 1;
     it->votes_up = it->votes_up > 0 ? it->votes_up : 1;
     it->updated_seq = g_ugc_seq++;
-    if (content && content_len > 0u) memcpy(it->content, content, content_len);
+    if (content_len > 0u) memcpy(it->content, content, content_len);
     it->content_len = content_len;
     persist_ugc_index_if_configured();
     return 1;
@@ -1465,6 +1517,7 @@ int32_t mango_steam_ugc_submit_item(
 
 int32_t mango_steam_ugc_query_count(int32_t sort_mode) {
     (void)sort_mode;
+    if (g_native_online || !g_ugc) return 0;
     int32_t c = 0;
     for (size_t i = 0u; i < MANGO_STEAM_MAX_WORKSHOP_ITEMS; i++) {
         if (g_ugc[i].used && g_ugc[i].title[0] != '\0') c++;
@@ -1473,18 +1526,21 @@ int32_t mango_steam_ugc_query_count(int32_t sort_mode) {
 }
 
 int32_t mango_steam_ugc_get_item_title(uint64_t file_id, uint8_t *out_buf, size_t cap) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return 0;
     return write_cstr_out(it->title, out_buf, cap);
 }
 
 int32_t mango_steam_ugc_read_item_content(uint64_t file_id, uint8_t *out_buf, size_t cap) {
+    if (g_native_online) return -1;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return -1;
     return write_bytes_out(it->content, it->content_len, out_buf, cap);
 }
 
 int32_t mango_steam_ugc_subscribe(uint64_t file_id) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return 0;
     it->subscribed = 1;
@@ -1493,6 +1549,7 @@ int32_t mango_steam_ugc_subscribe(uint64_t file_id) {
 }
 
 int32_t mango_steam_ugc_unsubscribe(uint64_t file_id) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return 0;
     it->subscribed = 0;
@@ -1501,6 +1558,7 @@ int32_t mango_steam_ugc_unsubscribe(uint64_t file_id) {
 }
 
 int32_t mango_steam_ugc_vote(uint64_t file_id, int32_t vote_up) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return 0;
     if (vote_up) it->votes_up++;
@@ -1510,6 +1568,7 @@ int32_t mango_steam_ugc_vote(uint64_t file_id, int32_t vote_up) {
 }
 
 int32_t mango_steam_ugc_get_item_state(uint64_t file_id) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     if (!it) return 0;
     int32_t flags = 0;
@@ -1519,6 +1578,7 @@ int32_t mango_steam_ugc_get_item_state(uint64_t file_id) {
 }
 
 int32_t mango_steam_ugc_get_votes(uint64_t file_id) {
+    if (g_native_online) return 0;
     MangoWorkshopItem *it = find_ugc(file_id);
     return it ? it->votes_up : 0;
 }

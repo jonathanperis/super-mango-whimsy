@@ -216,3 +216,31 @@ test "Phase4 dynamic library path guard and offline fallback under ASan" {
         assert !is_initialized()
     }
 }
+
+test "PR74 shutdown zeroes mock stores and overlong cloud filenames are rejected" {
+    provide { MangoSteamSys } {
+        assert init_offline(480u32)
+        let long_name: Vec<u8> = Vec.filled(96u64, 'a')
+        assert MangoSteamSys.cloud_file_write(long_name, bytes_slice("{}")) == 0
+        assert MangoSteamSys.cloud_file_exists(long_name) == 0
+        assert MangoSteamSys.cloud_file_delete(long_name) == 0
+        let rbuf: [u8; 16] = [0u8; 16]
+        assert MangoSteamSys.cloud_file_read(long_name, mut rbuf) == -1
+
+        assert MangoSteamSys.cloud_file_write(bytes_slice("save.json"), bytes_slice("{\"ok\":1}")) == 1
+        assert MangoSteamSys.cloud_get_file_count() == 1
+        let fid: [u64; 1] = [0u64]
+        assert MangoSteamSys.ugc_create_item(mut fid) == 1
+        assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Test"), bytes_slice("stage"), 0, 2u32, bytes_slice("{}")) == 1
+        assert MangoSteamSys.ugc_query_count(0) == 1
+        assert MangoSteamSys.ach_set(bytes_slice("ach_first_clear")) == 1
+        assert MangoSteamSys.ach_unlocked_count() == 1u32
+
+        shutdown()
+        assert init_offline(480u32)
+        assert MangoSteamSys.cloud_get_file_count() == 0
+        assert MangoSteamSys.ugc_query_count(0) == 0
+        assert MangoSteamSys.ach_unlocked_count() == 0u32
+        shutdown()
+    }
+}

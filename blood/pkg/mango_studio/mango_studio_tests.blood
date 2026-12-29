@@ -357,3 +357,31 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
         assert ra.background_gated
     }
 }
+
+test "PR74 duplicate_selected and prefabs preserve boss, hp and reward_kind" {
+    let doc = StudioDoc.new_template(.ObsidianKeep, "w5_p5", "Boss Test")
+    let bid = doc.add_entity(.JumpingSpider, 300.0f32, 240.0f32)
+    doc.selected_entity_id = bid
+    if doc.selected_idx() is .Some(i) {
+        doc.entities[i].hp = 3u8
+        doc.entities[i].boss = true
+        doc.entities[i].reward_kind = 2u8
+    }
+    let dup_opt = doc.duplicate_selected()
+    assert dup_opt is .Some(_)
+    if doc.selected_idx() is .Some(di) {
+        assert doc.entities[di].hp == 3u8
+        assert doc.entities[di].boss
+        assert doc.entities[di].reward_kind == 2u8
+    } else { assert false }
+
+    let pf_opt = capture_prefab_from_selection("Boss Stamp", doc, 16.0f32)
+    assert pf_opt is .Some(pf) && pf.entities.len() >= 1u64
+    if pf_opt is .Some(pf2) {
+        assert pf2.entities[0].hp == 3u8 && pf2.entities[0].boss && pf2.entities[0].reward_kind == 2u8
+        let _ = insert_prefab_into_doc(mut doc, pf2, 600.0f32, 240.0f32)
+        if doc.selected_idx() is .Some(ni) {
+            assert doc.entities[ni].hp == 3u8 && doc.entities[ni].boss && doc.entities[ni].reward_kind == 2u8
+        } else { assert false }
+    }
+}
