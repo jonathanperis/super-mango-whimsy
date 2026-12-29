@@ -662,7 +662,7 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
   });
 
   test('src/editor/main.ts registers ../sw.js cleanly, warms loaded Studio URLs, and exposes getPwaStatus()', () => {
-    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/editor/main.ts'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/editor/main.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(mainSrc).toContain("navigator.serviceWorker\n      .register('../sw.js', { scope: '../' })");
     expect(mainSrc).toContain("postMessage({ type: 'CACHE_URLS', urls })");
     expect(mainSrc).toContain('getPwaStatus: () => getPwaStatus()');
