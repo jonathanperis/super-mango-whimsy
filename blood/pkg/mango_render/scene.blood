@@ -1560,7 +1560,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
 
 priv fn make_light_rig(pal: view BiomeRenderPalette, linearize: bool, wonder_mix: f32) -> fletch_3d.LightRig {
     let wm = std.f32.clamp(wonder_mix, 0.0f32, 1.0f32)
-    let raw_sun = lerp_rgba_s(pal.sun_color, fletch_core.Rgba.rgb(143u8, 180u8, 255u8), wm)
+    let raw_sun = lerp_rgba_s(pal.sun_color, fletch_core.Rgba.rgb(108u8, 148u8, 255u8), wm)
     let raw_rim = lerp_rgba_s(pal.rim_color, fletch_core.Rgba.rgb(44u8, 245u8, 236u8), wm)
     let raw_warm = lerp_rgba_s(pal.warm_rim_color, fletch_core.Rgba.rgb(242u8, 92u8, 255u8), wm)
     let raw_hg = lerp_rgba_s(pal.hemi_ground, fletch_core.Rgba.rgb(34u8, 24u8, 78u8), wm)
@@ -1573,13 +1573,13 @@ priv fn make_light_rig(pal: view BiomeRenderPalette, linearize: bool, wonder_mix
     let hg_scale = if linearize { 0.35f32 } else { 0.6f32 }
     fletch_3d.LightRig {
         lights: [
-            fletch_3d.Light3D.directional(pal.sun_dir, sun_c, pal.sun_intensity * (1.0f32 - wm * 0.56f32)),
+            fletch_3d.Light3D.directional(pal.sun_dir, sun_c, pal.sun_intensity * (1.0f32 - wm * 0.64f32)),
             fletch_3d.Light3D.directional(math.Vec3.new(6.0f32, 7.0f32, -8.0f32).normalize_or_zero(), rim_c, pal.rim_intensity + wm * 0.35f32),
             fletch_3d.Light3D.directional(math.Vec3.new(-7.0f32, 9.0f32, -9.0f32).normalize_or_zero(), warm_c, pal.warm_rim_intensity + wm * 0.30f32),
             fletch_3d.Light3D.directional(math.Vec3.new(0.0f32, -1.0f32, 0.35f32).normalize_or_zero(), hg_c, pal.hemi_intensity * hg_scale),
         ],
         ambient_color: amb_c,
-        ambient_strength: pal.hemi_intensity * (1.0f32 - wm * 0.22f32),
+        ambient_strength: pal.hemi_intensity * (1.0f32 - wm * 0.34f32),
     }
 }
 
@@ -2262,8 +2262,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_COIN, x, raw_y) { continue }
                 let y = raw_y + bob * std.f32.sin(i.to_f32() * 0.9f32 + time_sec * 2.6f32)
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.34f32 + std.f32.sin(time_sec * 2.1f32 + i.to_f32() * 0.65f32) * 0.42f32)
-                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.22f32))
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32 + i.to_f32() * 0.85f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.18f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
@@ -2283,8 +2283,8 @@ priv fn draw_stage_entities(
                 let raw_y = mango_core.wy(c.y_px.to_f64()).to_f32()
                 if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_COIN, x, raw_y) { continue }
                 let y = raw_y + bob
-                let q = math.Quat.from_axis_angle(math.Vec3.Y, -0.34f32 + std.f32.sin(time_sec * 2.1f32 + i.to_f32() * 0.65f32) * 0.42f32)
-                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.22f32))
+                let q = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32 + i.to_f32() * 0.85f32)
+                    .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.18f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.78f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32))
                 insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
@@ -3001,7 +3001,13 @@ priv fn draw_stage_entities(
                     } else {
                         math.Quat.from_axis_angle(math.Vec3.Z, ang)
                     }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32)), fletch_core.WHITE))
+                    let axe_tint = match r.stage.biome {
+                        .StarlightWhimsy => fletch_core.Rgba.rgb(255u8, 224u8, 120u8),
+                        .FrostbiteGlacier => fletch_core.Rgba.rgb(198u8, 238u8, 255u8),
+                        .CloudspireSkyway => fletch_core.Rgba.rgb(255u8, 244u8, 206u8),
+                        _ => fletch_core.WHITE,
+                    }
+                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.06f32)), axe_tint))
                     if use_moss_arch {
                         arch_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
                     }
@@ -3666,6 +3672,7 @@ priv fn draw_opaque_scene_contents(
     let use_foliage_sh = !r.shaders.foliage_wind.is_none()
     if use_foliage_sh {
         let _ = fletch_3d.set_shader_3d_texture_slot(r.shaders.foliage_wind, 0u32, r.interaction_tex)
+        let _ = fletch_3d.set_shader_3d_f32(r.shaders.foliage_wind, "wonder_mix", wonder_mix)
         fletch_3d.begin_shader_mode_3d(r.shaders.foliage_wind, time_sec)
     }
     draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 15.0f32)
@@ -4589,13 +4596,13 @@ priv fn render_frame_core(
         let csm = fletch_3d.CsmShadowConfig.ortho_cascades(
             r.palette.sun_dir,
             math.Vec3.new(cam_x, 1.4f32, 0.0f32),
-            7.8f32,
+            8.2f32,
             16.0f32,
-            21.5f32,
+            22.0f32,
             r.config.shadow_map_size,
-            0.0012f32,
-            0.80f32,
-            1.5f32,
+            0.00030f32,
+            0.94f32,
+            1.15f32,
         )
         let lo = cam_x - 10.5f32
         let hi = cam_x + 10.5f32
@@ -4795,10 +4802,6 @@ priv fn render_frame_core(
         fletch_3d.end_shadow_pass_3d()
         fletch_3d.begin_shadow_cascade_3d(1u32, csm)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() {
-            fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        }
         fletch_3d.end_shadow_pass_3d()
     }
 

@@ -1380,8 +1380,8 @@ pub fn build_stage_terrain_gpu_ex(
 
     // 4. Visible midground mossy limestone viaduct arches (Sunpetal Meadow) & sculpted waterfall boulders (lush worlds)
     if is_meadow {
-        let arch_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -0.14f32))
-        add_prop(mut backdrop_groups, "stone_arch", compose_trs_rot(8.78f32, floor_top_y - 0.34f32, -2.02f32, arch_q, 0.58f32, 0.58f32, 0.58f32), fletch_core.Rgba.rgb(218u8, 224u8, 214u8))
+        let arch_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.22f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -0.34f32))
+        add_prop(mut backdrop_groups, "stone_arch", compose_trs_rot(8.78f32, floor_top_y - 0.52f32, -2.02f32, arch_q, 0.58f32, 0.58f32, 0.58f32), fletch_core.Rgba.rgb(218u8, 224u8, 214u8))
     }
     let gw3_rock = mango_core.wsize(mango_core.FLOOR_GAP_W).to_f32()
     for ai in 0..gap_centers_x.len() {
@@ -1423,8 +1423,8 @@ pub fn build_stage_terrain_gpu_ex(
     // 6. Foreground flora, fences, signposts, overhanging framing boughs (Meadow, Canopy, Cloudspire)
     let is_skyway = biome_id == "cloudspire_skyway"
     if is_meadow || biome_id == "canopy_glade" || is_skyway {
-        add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(36.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch_core.WHITE)
-        append_ao_pad(mut contact_ao_acc, mango_core.wx(36.0).to_f32(), floor_top_y + 0.025f32, -0.62f32, 0.30f32, 0.22f32, ao_col)
+        add_prop(mut foreground_groups, "signpost", compose_trs(mango_core.wx(30.0).to_f32(), floor_top_y, -0.62f32, 0.26f32, 1.0f32, 1.0f32, 1.0f32), fletch_core.WHITE)
+        append_ao_pad(mut contact_ao_acc, mango_core.wx(30.0).to_f32(), floor_top_y + 0.025f32, -0.62f32, 0.30f32, 0.22f32, ao_col)
         if is_meadow || biome_id == "canopy_glade" {
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(-24.0).to_f32(), floor_top_y, -0.58f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch_core.WHITE)
             add_prop(mut foreground_groups, "wooden_fence", compose_trs(mango_core.wx(216.0).to_f32(), floor_top_y, -0.78f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32), fletch_core.WHITE)
