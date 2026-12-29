@@ -934,7 +934,7 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     assert w1.sky_valley.r >= 245u8 && w1.sky_valley.g >= 225u8 && w1.sky_valley.b <= 200u8
 
     let w2 = palette_for_biome(.CanopyGlade)
-    assert w2.turf_tint.r == 132u8 && w2.turf_tint.g == 180u8 && w2.turf_tint.b == 84u8
+    assert w2.turf_tint.r == 176u8 && w2.turf_tint.g == 178u8 && w2.turf_tint.b == 72u8
 
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.strata_clay.x < w1.strata_clay.x
@@ -966,10 +966,24 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
 }
 
+test "PR56 bottom-origin flora UVs, cerulean sky stops, tight W4 corona, and matte stone cap" {
+    let w1 = world1_sunny_palette()
+    assert w1.sky_zenith.r <= 10u8 && w1.sky_zenith.g >= 120u8 && w1.sky_zenith.b >= 240u8
+    assert SMW_SKY_DOME_WGSL.contains("pow(ddot, 72.0)")
+    assert SMW_SKY_DOME_WGSL.contains("smoothstep(-0.14, -0.03, h)")
+    assert !SMW_SKY_DOME_WGSL.contains("pow(ddot, 3.0)")
+    assert SMW_TURF_CLAY_WGSL.contains("is_stone_cap")
+    assert SMW_TURF_CLAY_WGSL.contains("turf_rough")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.045, 0.16, 0.30)")
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+}
+
 test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
     assert SMW_SKY_DOME_WGSL.contains("blue_sky")
     assert SMW_SKY_DOME_WGSL.contains("sun_left")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.09, 0.32, 0.54)")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("vec3f(0.045, 0.16, 0.30)")
     assert SMW_CLAY_STRATA_WGSL.contains("rough_damp")
 
     let st1 = builtin_stage_1_1_visual()

@@ -4582,7 +4582,7 @@ priv fn render_frame_core(
     let rig = make_light_rig(r.palette, use_hdr, wm)
     let sky_visual = make_skybox_visual(r.palette, use_hdr, time_sec)
     let sky_ibl = make_skybox_ibl(r.palette, use_hdr)
-    let fog_srgb = lerp_rgba_s(r.palette.fog_color, fletch_core.Rgba.rgb(24u8, 18u8, 66u8), wm)
+    let fog_srgb = lerp_rgba_s(r.palette.fog_color, fletch_core.Rgba.rgb(12u8, 18u8, 48u8), wm)
     let fog_col = if use_hdr { rgba_srgb_to_linear_rgba(fog_srgb) } else { fog_srgb }
     let fog = if r.stage.biome == .CanopyGlade {
         fletch_3d.Fog3D.height_mist(fog_col, 22.0f32, 68.0f32, -2.2f32, 0.55f32, 0.24f32)
@@ -4903,15 +4903,15 @@ priv fn render_frame_core(
     }
 
     // 4b. Dynamic depth-aware exponential mist + aerial perspective (tracks camera pull-back distance on portrait mobile!)
-    if r.config.enable_mist && r.stage.biome != .SunpetalMeadow && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    if r.config.enable_mist && r.stage.biome != .SunpetalMeadow && r.stage.biome != .CloudspireSkyway && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let mist_density = match r.stage.biome {
             .SunpetalMeadow => 9.5f32,
             .CanopyGlade => 22.0f32,
             .MagmaBasalt => 20.0f32,
-            .CloudspireSkyway => 16.0f32,
+            .CloudspireSkyway => 0.0f32,
             .ObsidianKeep => 5.0f32,
-            .FrostbiteGlacier => 14.0f32,
-            .StarlightWhimsy => 7.0f32,
+            .FrostbiteGlacier => 9.0f32,
+            .StarlightWhimsy => 3.5f32,
         }
         let mist_col = if r.stage.biome == .SunpetalMeadow {
             lerp_rgba_s(fog_col, rgba_srgb_to_linear_rgba(fletch_core.Rgba.rgb(246u8, 236u8, 210u8)), 0.42f32)
