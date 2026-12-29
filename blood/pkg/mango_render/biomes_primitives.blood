@@ -404,10 +404,10 @@ priv fn bk_smoke_puff(
             let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
             let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
             let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
-            let m0 = 1.0f32 + 0.08f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32)
-            let m1 = 1.0f32 + 0.08f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32)
-            let m2 = 1.0f32 + 0.08f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32)
-            let m3 = 1.0f32 + 0.08f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32)
+            let m0 = 1.0f32 + 0.16f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy0 * 5.2f32 + dx0 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz0 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32)
+            let m1 = 1.0f32 + 0.16f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy0 * 5.2f32 + dx1 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz1 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32)
+            let m2 = 1.0f32 + 0.16f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy2 * 5.2f32 + dx2 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz2 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32)
+            let m3 = 1.0f32 + 0.16f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy2 * 5.2f32 + dx3 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz3 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32)
             let p0 = math.Vec3.new(center.x + dx0 * rx * m0, center.y + dy0 * ry * m0, center.z + dz0 * rz * m0)
             let p1 = math.Vec3.new(center.x + dx1 * rx * m1, center.y + dy0 * ry * m1, center.z + dz1 * rz * m1)
             let p2 = math.Vec3.new(center.x + dx2 * rx * m2, center.y + dy2 * ry * m2, center.z + dz2 * rz * m2)
@@ -495,18 +495,41 @@ priv fn bk_biome_axe_arch(
     let r = 1.02f32
     let pier_h = 4.2f32
     let pier_y0 = cy - pier_h * 0.5f32
+    let joint_c = bk_lerp_rgba(trim_col, fletch_core.BLACK, 0.28f32)
+    let rivet_c = bk_lerp_rgba(stone_col, fletch_core.WHITE, 0.22f32)
     for si in 0..2i32 {
         let px = cx + (if si == 0i32 { -r } else { r })
         bk_taper_cyl(mut op, math.Vec3.new(px, pier_y0 - pier_h * 0.5f32, cz), 0.30f32, 0.24f32, 0.28f32, 10u32, trim_col, stone_col)
-        bk_box(mut op, math.Vec3.new(px, pier_y0, cz), math.Vec3.new(0.20f32, pier_h * 0.5f32, 0.22f32), stone_col)
-        bk_box(mut op, math.Vec3.new(px, cy - 0.85f32, cz), math.Vec3.new(0.24f32, 0.08f32, 0.26f32), trim_col)
-        bk_box(mut op, math.Vec3.new(px, cy - 0.14f32, cz), math.Vec3.new(0.26f32, 0.12f32, 0.28f32), trim_col)
-        bk_box(mut em, math.Vec3.new(px, cy - 0.85f32, cz + 0.27f32), math.Vec3.new(0.08f32, 0.04f32, 0.03f32), accent_col)
+        bk_box(mut op, math.Vec3.new(px, pier_y0, cz), math.Vec3.new(0.19f32, pier_h * 0.5f32, 0.21f32), joint_c)
+        for ci in 0..4i32 {
+            let cy_c = cy - 1.55f32 + ci.to_f32() * 0.44f32
+            let b_col = if ci % 2i32 == 0i32 { stone_col } else { bk_lerp_rgba(stone_col, trim_col, 0.38f32) }
+            let bx_off = if ci % 2i32 == 0i32 { 0.015f32 } else { -0.015f32 }
+            bk_box(mut op, math.Vec3.new(px + bx_off, cy_c, cz), math.Vec3.new(0.215f32, 0.19f32, 0.235f32), b_col)
+            bk_box(mut op, math.Vec3.new(px, cy_c - 0.205f32, cz), math.Vec3.new(0.222f32, 0.022f32, 0.242f32), joint_c)
+            // Corner metallic rivets
+            bk_sphere(mut op, math.Vec3.new(px - 0.135f32, cy_c + 0.08f32, cz + 0.242f32), 0.024f32, 0.024f32, 0.018f32, 5u32, 6u32, trim_col, rivet_c)
+            bk_sphere(mut op, math.Vec3.new(px + 0.135f32, cy_c + 0.08f32, cz + 0.242f32), 0.024f32, 0.024f32, 0.018f32, 5u32, 6u32, trim_col, rivet_c)
+        }
+        bk_box(mut op, math.Vec3.new(px, cy - 0.85f32, cz), math.Vec3.new(0.245f32, 0.075f32, 0.265f32), trim_col)
+        bk_box(mut op, math.Vec3.new(px, cy - 0.14f32, cz), math.Vec3.new(0.27f32, 0.12f32, 0.29f32), trim_col)
+        bk_box(mut em, math.Vec3.new(px, cy - 0.85f32, cz + 0.275f32), math.Vec3.new(0.085f32, 0.042f32, 0.03f32), accent_col)
     }
     bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.10f32, cz), r - 0.15f32, r + 0.16f32, 0.44f32, 18u32, 0.0f32, 3.14159265f32, stone_col)
-    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.10f32, cz + 0.20f32), r - 0.04f32, r + 0.08f32, 0.08f32, 18u32, 0.0f32, 3.14159265f32, trim_col)
-    bk_box(mut op, math.Vec3.new(cx, cy + r - 0.06f32, cz + 0.14f32), math.Vec3.new(0.28f32, 0.22f32, 0.20f32), trim_col)
-    bk_sphere(mut em, math.Vec3.new(cx, cy - 0.02f32, cz + 0.36f32), 0.15f32, 0.15f32, 0.12f32, 6u32, 10u32, accent_col, fletch_core.WHITE)
+    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.10f32, cz + 0.20f32), r - 0.04f32, r + 0.08f32, 0.08f32, 18u32, 0.0f32, 3.14159265f32, joint_c)
+    // 7 radial stone/iron relief voussoirs framing the arch curve
+    for vi in 0..7i32 {
+        let va = 0.30f32 + vi.to_f32() * (2.54f32 / 6.0f32)
+        let vc = if vi % 2i32 == 0i32 { stone_col } else { trim_col }
+        let vx = cx + std.f32.cos(va) * r
+        let vy = cy - 0.10f32 + std.f32.sin(va) * r
+        bk_box_rotz(mut op, math.Vec3.new(vx, vy, cz + 0.22f32), math.Vec3.new(0.115f32, 0.175f32, 0.055f32), va - 1.5708f32, vc)
+        bk_sphere(mut op, math.Vec3.new(vx, vy, cz + 0.278f32), 0.026f32, 0.026f32, 0.018f32, 5u32, 6u32, trim_col, rivet_c)
+    }
+    // Chamfered octagonal keystone boss with glowing accent core
+    bk_taper_cyl(mut op, math.Vec3.new(cx, cy + r - 0.24f32, cz + 0.18f32), 0.28f32, 0.24f32, 0.34f32, 8u32, joint_c, trim_col)
+    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.02f32, cz + 0.32f32), 0.15f32, 0.22f32, 0.06f32, 8u32, 0.0f32, 6.2831853f32, trim_col)
+    bk_sphere(mut em, math.Vec3.new(cx, cy - 0.02f32, cz + 0.36f32), 0.145f32, 0.145f32, 0.115f32, 6u32, 10u32, accent_col, fletch_core.WHITE)
 }
 
 priv fn bk_star5(mut m: fletch_3d.Mesh3D, center: math.Vec3, r_out: f32, r_in: f32, hz: f32, col: fletch_core.Rgba) {

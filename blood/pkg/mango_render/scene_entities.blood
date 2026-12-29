@@ -721,20 +721,20 @@ priv fn draw_stage_entities(
                 }
                 let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
                 let cap_c = if bp.pad_type == 1u8 {
-                    fletch_core.Rgba.rgb(54u8, 204u8, 68u8)
+                    fletch_core.Rgba.rgb(62u8, 224u8, 78u8)
                 } else if bp.pad_type == 2u8 {
-                    fletch_core.Rgba.rgb(186u8, 136u8, 78u8)
+                    fletch_core.Rgba.rgb(255u8, 206u8, 56u8)
                 } else if bp.pad_type == 3u8 {
-                    fletch_core.Rgba.rgb(248u8, 72u8, 82u8)
+                    fletch_core.Rgba.rgb(255u8, 76u8, 86u8)
                 } else if bp.is_high {
-                    fletch_core.Rgba.rgb(248u8, 72u8, 82u8)
+                    fletch_core.Rgba.rgb(255u8, 76u8, 86u8)
                 } else if bp.is_medium {
-                    fletch_core.Rgba.rgb(246u8, 178u8, 38u8)
+                    fletch_core.Rgba.rgb(255u8, 206u8, 56u8)
                 } else {
                     match r.stage.biome {
-                        .MagmaBasalt => fletch_core.Rgba.rgb(246u8, 152u8, 46u8),
-                        .CloudspireSkyway => fletch_core.Rgba.rgb(252u8, 224u8, 134u8),
-                        _ => fletch_core.Rgba.rgb(54u8, 204u8, 68u8),
+                        .MagmaBasalt => fletch_core.Rgba.rgb(255u8, 168u8, 54u8),
+                        .CloudspireSkyway => fletch_core.Rgba.rgb(255u8, 232u8, 138u8),
+                        _ => fletch_core.Rgba.rgb(62u8, 224u8, 78u8),
                     }
                 }
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))

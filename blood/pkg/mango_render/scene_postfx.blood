@@ -219,12 +219,23 @@ priv fn render_postfx_pipeline(
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
         fletch_2d.clear_background(fletch_core.BLACK)
-        let dof_blur = if r.stage.biome == .ObsidianKeep { 1.1f32 } else { 1.95f32 - wm * 0.55f32 }
+        let dof_blur = match r.stage.biome {
+            .ObsidianKeep => 1.15f32,
+            .StarlightWhimsy => 3.20f32 - wm * 0.45f32,
+            .SunpetalMeadow => 2.65f32 - wm * 0.55f32,
+            _ => 2.15f32 - wm * 0.55f32,
+        }
+        let far_rng = match r.stage.biome {
+            .ObsidianKeep => 24.0f32,
+            .StarlightWhimsy => 15.5f32,
+            .SunpetalMeadow => 18.0f32,
+            _ => 20.5f32,
+        }
         let eff_blur = dof_blur * std.f32.clamp(r.config.height.to_f32() / 720.0f32, 0.75f32, 1.35f32)
         if !r.shaders.dof_2d.is_none() {
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "focus_dist", focus_dist)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "near_range", 2.6f32)
-            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "far_range", 24.0f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "far_range", far_rng)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "max_blur_px", eff_blur)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_near", cam.z_near)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_far", cam.z_far)

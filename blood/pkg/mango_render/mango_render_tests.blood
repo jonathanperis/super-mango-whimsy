@@ -939,7 +939,7 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     assert w3.sky_zenith.r == 28u8 && w3.sky_horizon.r == 222u8
 
     let w4 = palette_for_biome(.CloudspireSkyway)
-    assert w4.sky_valley.r >= 240u8 && w4.sky_valley.g >= 232u8
+    assert w4.sky_valley.r >= 200u8 && w4.sky_valley.g >= 225u8 && w4.sky_valley.b >= 240u8
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
@@ -1596,5 +1596,84 @@ test "PR83 CameraRig3D.pose_for_studio_preset matches all 4 Studio presets and f
     assert std.f32.abs(p_fb.position.x - p0.position.x) < 1e-4f32
     assert std.f32.abs(p_fb.position.y - p0.position.y) < 1e-4f32
     assert std.f32.abs(p_fb.position.z - p0.position.z) < 1e-4f32
+}
+
+test "PR86 all-biome visual craft: Cloudspire/Canopy flora, 10/10 shaders, sculpted props, and 5-biome headless render" {
+    let flame = build_fire_flame_mesh()
+    assert flame.vertices.len() > 24u64 && flame.indices.len() > 24u64
+    for vi in 0..flame.vertices.len() {
+        let n = flame.vertices[vi].normal
+        assert std.f32.is_finite(n.x) && std.f32.is_finite(n.y) && std.f32.is_finite(n.z)
+    }
+
+    let cap = build_spring_cap_mesh()
+    assert cap.vertices.len() > 24u64 && cap.indices.len() > 24u64
+    for vi in 0..cap.vertices.len() {
+        let n = cap.vertices[vi].normal
+        assert std.f32.is_finite(n.x) && std.f32.is_finite(n.y) && std.f32.is_finite(n.z)
+    }
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let st_base = builtin_stage_1_1_visual()
+        let terr_canopy = build_stage_terrain_gpu(st_base.screen_count, st_base.floor_gaps_px, st_base.platforms, palette_for_biome(.CanopyGlade))
+        assert !terr_canopy.flora_cards_gpu.is_none()
+        assert terr_canopy.foliage_groups.len() >= 2u64
+        terr_canopy.unload()
+
+        let terr_sky = build_stage_terrain_gpu(st_base.screen_count, st_base.floor_gaps_px, st_base.platforms, palette_for_biome(.CloudspireSkyway))
+        assert !terr_sky.flora_cards_gpu.is_none()
+        assert terr_sky.foliage_groups.len() >= 2u64
+        terr_sky.unload()
+
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let biomes: [mango_core.BiomeId; 5] = [
+            .SunpetalMeadow,
+            .CanopyGlade,
+            .CloudspireSkyway,
+            .ObsidianKeep,
+            .StarlightWhimsy,
+        ]
+        for bi in 0..5u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 36u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: true,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: true,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            assert sum / (64u64 * 36u64 * 3u64) > 16u64
+            r.unload()
+        }
+        bank.unload()
+    }
 }
 
