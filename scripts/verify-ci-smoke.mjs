@@ -151,7 +151,7 @@ class CdpClient {
     arr.push(fn);
     this.listeners.set(method, arr);
   }
-  send(method, params = {}, timeoutMs = 30000) {
+  send(method, params = {}, timeoutMs = 90000) {
     const id = this.id++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -431,11 +431,27 @@ async function main() {
     exitCode = 1;
   } finally {
     if (cdp) cdp.close();
-    try {
-      proc.kill('SIGKILL');
-    } catch {}
+    if (proc.exitCode === null && !proc.killed) {
+      const exitDone = new Promise((resolve) => {
+        const t = setTimeout(resolve, 3000);
+        proc.once('close', () => {
+          clearTimeout(t);
+          resolve();
+        });
+        proc.once('exit', () => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+      try {
+        proc.kill('SIGKILL');
+      } catch {}
+      await exitDone;
+    }
     server.close();
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {}
     process.exit(exitCode);
   }
 }
