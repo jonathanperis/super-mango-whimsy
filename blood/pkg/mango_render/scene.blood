@@ -1385,11 +1385,12 @@ priv fn render_frame_core(
                 if x_r >= lo && x_l <= hi {
                     let base_y = mango_core.wy(br.y_px.to_f64()).to_f32() - 0.06f32
                     let br_cx = (x_l + x_r) * 0.5f32
+                    let has_br_live = use_live && bi < fw.bridges.len()
                     let mp_found = false
                     let mp_active = true
                     let mp_trig = false
                     let mp_fall_y = 0.0f32
-                    if use_live {
+                    if use_live && !has_br_live {
                         for mi in 0..fw.moving_plats.len() {
                             let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
                             if mp.is_bridge && std.f32.abs(mp.base_pos.x - br_cx) < 0.8f32 && std.f32.abs(mp.base_pos.y - base_y) < 0.8f32 {
@@ -1401,10 +1402,20 @@ priv fn render_frame_core(
                             }
                         }
                     }
-                    if !use_live || !mp_found || mp_active || mp_fall_y > -5.5f32 {
+                    if has_br_live || !use_live || !mp_found || mp_active || mp_fall_y > -5.5f32 {
                         let base_off = bi * 16u64
                         let has_dip = base_off + 16u64 <= r.bridge_dip.len()
                         for k in 0..br.brick_count {
+                            let pl_active = mp_active
+                            let pl_trig = mp_trig
+                            let pl_fall_y = mp_fall_y
+                            if has_br_live && k.to_u64() < fw.bridges[bi].planks.len() {
+                                let pl = fw.bridges[bi].planks[k.to_u64()]
+                                pl_active = pl.active
+                                pl_trig = pl.triggered
+                                pl_fall_y = pl.fall_y
+                            }
+                            if !pl_active && pl_fall_y <= -5.5f32 { continue }
                             let px = mango_core.wx((br.x_px + k.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                             let t_k = (k.to_f32() + 0.5f32) / std.f32.max(1.0f32, br.brick_count.to_f32())
                             let sag = -0.06f32 * std.f32.sin(t_k * 3.14159f32)
@@ -1412,9 +1423,9 @@ priv fn render_frame_core(
                             let left_d = if has_dip && k > 0u32 && k < 16u32 { r.bridge_dip[base_off + (k - 1u32).to_u64()] } else { 0.0f32 }
                             let right_d = if has_dip && k + 1u32 < br.brick_count && k + 1u32 < 16u32 { r.bridge_dip[base_off + (k + 1u32).to_u64()] } else { 0.0f32 }
                             let wave_pitch = (right_d - left_d) * 0.72f32
-                            let jitter_y = if mp_trig && mp_active { std.f32.sin(time_sec * 38.0f32 + k.to_f32() * 1.4f32) * 0.04f32 } else { 0.0f32 }
-                            let fall_off = if !mp_active { mp_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
-                            let rot_z = if !mp_active { mp_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if mp_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
+                            let jitter_y = if pl_trig && pl_active { std.f32.sin(time_sec * 38.0f32 + k.to_f32() * 1.4f32) * 0.04f32 } else { 0.0f32 }
+                            let fall_off = if !pl_active { pl_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
+                            let rot_z = if !pl_active { pl_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if pl_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
                             let py = base_y + sag + dip_k + jitter_y + fall_off
                             let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
                             let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))

@@ -326,7 +326,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     }
     let glb_ns = tg_timer.elapsed_ns()
     let tk_timer = std.time.Timer.start()
-    let ktx_textures: [(str, str); 21] = [
+    let ktx_textures: [(str, str); 25] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
         ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
         ("grass_turf_rough", "textures/grass_turf_rough.ktx2"),
@@ -348,11 +348,15 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("mossy_stone_normal", "textures/mossy_stone_normal.ktx2"),
         ("hero_props_atlas", "textures/hero_props_atlas.ktx2"),
         ("hero_props_atlas_normal", "textures/hero_props_atlas_normal.ktx2"),
+        ("carved_wood_normal", "textures/carved_wood_normal.ktx2"),
+        ("carved_wood_rough", "textures/carved_wood_rough.ktx2"),
+        ("mossy_stone_rough", "textures/mossy_stone_rough.ktx2"),
+        ("river_boulders_rough", "textures/river_boulders_rough.ktx2"),
     ]
     let allow_prop_normals = desktop_pack_has_rgb_normals()
-    for i in 0..21u64 {
+    for i in 0..25u64 {
         let key = ktx_textures[i].0
-        if !allow_prop_normals && (key == "river_boulders_normal" || key == "mossy_stone_normal" || key == "hero_props_atlas_normal") {
+        if !allow_prop_normals && (key == "river_boulders_normal" || key == "mossy_stone_normal" || key == "hero_props_atlas_normal" || key == "carved_wood_normal") {
             continue
         }
         let bytes = read_asset_bytes(ktx_textures[i].1)
@@ -484,6 +488,12 @@ pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudi
         voice_yay_mp3: read_asset_bytes("audio/mango_voice_yay.mp3"),
         pause_open_mp3: read_asset_bytes("audio/pause_open.mp3"),
         ui_click_mp3: read_asset_bytes("audio/ui_click.mp3"),
+        axe_whoosh_mp3: read_asset_bytes("audio/axe_whoosh.mp3"),
+        bird_chirp_mp3: read_asset_bytes("audio/bird_chirp.mp3"),
+        fish_breach_mp3: read_asset_bytes("audio/fish_breach.mp3"),
+        flame_erupt_mp3: read_asset_bytes("audio/flame_erupt.mp3"),
+        saw_whir_mp3: read_asset_bytes("audio/saw_whir.mp3"),
+        spider_hop_mp3: read_asset_bytes("audio/spider_hop.mp3"),
     }
     st.load_mp3_sfx_pack(sfx_pack)
     st

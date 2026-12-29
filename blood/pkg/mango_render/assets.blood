@@ -1453,7 +1453,7 @@ priv fn patch_model_normal_map(mut bank: AssetBank, key: str, norm_tex: fletch_c
     if norm_tex.is_none() { return }
     if bank.find_model_idx(key) is .Some(idx) {
         for pi in 0..bank.models[idx].parts.len() {
-            if bank.models[idx].parts[pi].pbr_maps.normal_map.is_none() {
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].pbr_maps.normal_map.is_none() {
                 bank.models[idx].parts[pi].pbr_maps.normal_map = norm_tex
                 bank.models[idx].parts[pi].pbr_maps.normal_scale = normal_scale
             }
@@ -1461,19 +1461,42 @@ priv fn patch_model_normal_map(mut bank: AssetBank, key: str, norm_tex: fletch_c
     }
 }
 
-/// Binds registered Nano Banana PBR normal maps onto static World 1 prop models lacking embedded normals.
+priv fn patch_model_mr_map(mut bank: AssetBank, key: str, mr_tex: fletch_core.TextureId) {
+    if mr_tex.is_none() { return }
+    if bank.find_model_idx(key) is .Some(idx) {
+        for pi in 0..bank.models[idx].parts.len() {
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map.is_none() {
+                bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map = mr_tex
+            }
+        }
+    }
+}
+
+/// Binds registered Nano Banana PBR normal & roughness maps onto static dielectric World 1 prop models.
 pub fn AssetBank.patch_prop_pbr_maps(mut bank: AssetBank) {
     let boulder_nrm = bank.find_texture("river_boulders_normal")
+    let boulder_rgh = bank.find_texture("river_boulders_rough")
     let mossy_nrm = bank.find_texture("mossy_stone_normal")
+    let mossy_rgh = bank.find_texture("mossy_stone_rough")
     let hero_nrm = bank.find_texture("hero_props_atlas_normal")
+    let wood_nrm = bank.find_texture("carved_wood_normal")
+    let wood_rgh = bank.find_texture("carved_wood_rough")
     patch_model_normal_map(mut bank, "waterfall_rocks", boulder_nrm, 0.90f32)
+    patch_model_mr_map(mut bank, "waterfall_rocks", boulder_rgh)
     patch_model_normal_map(mut bank, "pebble", boulder_nrm, 0.90f32)
+    patch_model_mr_map(mut bank, "pebble", boulder_rgh)
     patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.85f32)
-    patch_model_normal_map(mut bank, "signpost", hero_nrm, 0.72f32)
-    patch_model_normal_map(mut bank, "wooden_fence", hero_nrm, 0.72f32)
-    patch_model_normal_map(mut bank, "bridge_plank", hero_nrm, 0.72f32)
-    patch_model_normal_map(mut bank, "bridge_post", hero_nrm, 0.72f32)
-    patch_model_normal_map(mut bank, "waterwheel", hero_nrm, 0.72f32)
+    patch_model_mr_map(mut bank, "stone_arch", mossy_rgh)
+    patch_model_normal_map(mut bank, "signpost", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_mr_map(mut bank, "signpost", wood_rgh)
+    patch_model_normal_map(mut bank, "wooden_fence", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_mr_map(mut bank, "wooden_fence", wood_rgh)
+    patch_model_normal_map(mut bank, "bridge_plank", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_mr_map(mut bank, "bridge_plank", wood_rgh)
+    patch_model_normal_map(mut bank, "bridge_post", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_mr_map(mut bank, "bridge_post", wood_rgh)
+    patch_model_normal_map(mut bank, "waterwheel", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_mr_map(mut bank, "waterwheel", wood_rgh)
     patch_model_normal_map(mut bank, "bridge_anchor_bracket", hero_nrm, 0.72f32)
 }
 

@@ -65,6 +65,12 @@ pub struct DesktopSfxBankBytes {
     pub voice_yay_mp3: Vec<u8> = []
     pub pause_open_mp3: Vec<u8> = []
     pub ui_click_mp3: Vec<u8> = []
+    pub axe_whoosh_mp3: Vec<u8> = []
+    pub bird_chirp_mp3: Vec<u8> = []
+    pub fish_breach_mp3: Vec<u8> = []
+    pub flame_erupt_mp3: Vec<u8> = []
+    pub saw_whir_mp3: Vec<u8> = []
+    pub spider_hop_mp3: Vec<u8> = []
 }
 
 priv fn coin_combo_semitone(step: u32) -> f32 {
@@ -206,6 +212,24 @@ pub fn WorldAudioState.apply_step_feedback(
     if rep.float_crumbled {
         let _ = st.play_sfx_pitch_at(st.sfx_float_crumble_id, rep.player_pos, 0.60f32, 1.0f32)
     }
+    if rep.axe_whoosh {
+        let _ = st.play_sfx_pitch_at(st.sfx_axe_whoosh_id, rep.player_pos, 0.56f32, 1.0f32)
+    }
+    if rep.flame_erupt {
+        let _ = st.play_sfx_pitch_at(st.sfx_flame_erupt_id, rep.player_pos, 0.58f32, 1.0f32)
+    }
+    if rep.fish_breach {
+        let _ = st.play_sfx_pitch_at(st.sfx_fish_breach_id, rep.player_pos, 0.52f32, 1.0f32)
+    }
+    if rep.bird_chirp {
+        let _ = st.play_sfx_pitch_at(st.sfx_bird_chirp_id, rep.player_pos, 0.42f32, 1.0f32)
+    }
+    if rep.spider_hop {
+        let _ = st.play_sfx_pitch_at(st.sfx_spider_hop_id, rep.player_pos, 0.44f32, 1.0f32)
+    }
+    if rep.saw_near {
+        let _ = st.play_sfx_pitch_at(st.sfx_saw_whir_id, rep.player_pos, 0.34f32, 1.0f32)
+    }
 
     if rep.coins_collected > tr.prev_coins {
         let _ = trigger_rumble(pad, .Coin)
@@ -326,6 +350,12 @@ pub struct WorldAudioState {
     pub sfx_voice_yay_id: fletch_audio.SoundId
     pub sfx_pause_open_id: fletch_audio.SoundId
     pub sfx_ui_click_id: fletch_audio.SoundId
+    pub sfx_axe_whoosh_id: fletch_audio.SoundId
+    pub sfx_bird_chirp_id: fletch_audio.SoundId
+    pub sfx_fish_breach_id: fletch_audio.SoundId
+    pub sfx_flame_erupt_id: fletch_audio.SoundId
+    pub sfx_saw_whir_id: fletch_audio.SoundId
+    pub sfx_spider_hop_id: fletch_audio.SoundId
     pub synced_count: u32
     pub wonder_active: bool
     pub current_pitch: f32
@@ -370,6 +400,12 @@ pub fn WorldAudioState.empty() -> WorldAudioState {
         sfx_voice_yay_id: fletch_audio.SoundId.NONE,
         sfx_pause_open_id: fletch_audio.SoundId.NONE,
         sfx_ui_click_id: fletch_audio.SoundId.NONE,
+        sfx_axe_whoosh_id: fletch_audio.SoundId.NONE,
+        sfx_bird_chirp_id: fletch_audio.SoundId.NONE,
+        sfx_fish_breach_id: fletch_audio.SoundId.NONE,
+        sfx_flame_erupt_id: fletch_audio.SoundId.NONE,
+        sfx_saw_whir_id: fletch_audio.SoundId.NONE,
+        sfx_spider_hop_id: fletch_audio.SoundId.NONE,
         synced_count: 0u32,
         wonder_active: false,
         current_pitch: 1.0f32,
@@ -500,6 +536,12 @@ pub fn WorldAudioState.load_mp3_sfx_pack(mut st: WorldAudioState, pack: view Des
     errs = errs + replace_sfx_slot(mut st.sfx_voice_yay_id, pack.voice_yay_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_pause_open_id, pack.pause_open_mp3)
     errs = errs + replace_sfx_slot(mut st.sfx_ui_click_id, pack.ui_click_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_axe_whoosh_id, pack.axe_whoosh_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_bird_chirp_id, pack.bird_chirp_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_fish_breach_id, pack.fish_breach_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_flame_erupt_id, pack.flame_erupt_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_saw_whir_id, pack.saw_whir_mp3)
+    errs = errs + replace_sfx_slot(mut st.sfx_spider_hop_id, pack.spider_hop_mp3)
     st.load_failures = st.load_failures + errs
 }
 
@@ -719,6 +761,12 @@ pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch_audio.Audi
     unload_sound_slot(mut st.sfx_voice_yay_id)
     unload_sound_slot(mut st.sfx_pause_open_id)
     unload_sound_slot(mut st.sfx_ui_click_id)
+    unload_sound_slot(mut st.sfx_axe_whoosh_id)
+    unload_sound_slot(mut st.sfx_bird_chirp_id)
+    unload_sound_slot(mut st.sfx_fish_breach_id)
+    unload_sound_slot(mut st.sfx_flame_erupt_id)
+    unload_sound_slot(mut st.sfx_saw_whir_id)
+    unload_sound_slot(mut st.sfx_spider_hop_id)
     st.synced_count = 0u32
     st.filter_mode = 0u8
 }

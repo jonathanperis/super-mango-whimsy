@@ -49,6 +49,12 @@ pub const FLAG_ENDLESS_MODE: u32 = 512u32
 pub const FLAG_IN_WATER: u32 = 1024u32
 pub const FLAG_SFX_BRIDGE_CREAK: u32 = 2048u32
 pub const FLAG_SFX_FLOAT_CRUMBLE: u32 = 4096u32
+pub const FLAG_SFX_AXE_WHOOSH: u32 = 1048576u32
+pub const FLAG_SFX_FLAME_ERUPT: u32 = 2097152u32
+pub const FLAG_SFX_FISH_BREACH: u32 = 4194304u32
+pub const FLAG_SFX_BIRD_CHIRP: u32 = 8388608u32
+pub const FLAG_SFX_SPIDER_HOP: u32 = 16777216u32
+pub const FLAG_SFX_SAW_NEAR: u32 = 33554432u32
 pub const FLAG_STOMP_COMBO_SHIFT: u32 = 16u32
 
 pub struct CampaignStageEntry {
@@ -423,6 +429,12 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     else if rep.in_water != sess.prev_in_water { m = m | SFX_WATER_SPLASH }
     if rep.bridge_creaked { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_BRIDGE_CREAK }
     if rep.float_crumbled { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_FLOAT_CRUMBLE }
+    if rep.axe_whoosh { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_AXE_WHOOSH }
+    if rep.flame_erupt { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_FLAME_ERUPT }
+    if rep.fish_breach { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_FISH_BREACH }
+    if rep.bird_chirp { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_BIRD_CHIRP }
+    if rep.spider_hop { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_SPIDER_HOP }
+    if rep.saw_near { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_SAW_NEAR }
     if rep.crumble_triggered { m = m | SFX_BRIDGE_CRUMBLE }
     if rep.bounced {
         if rep.bounce_tier >= 3u8 { m = m | SFX_BOUNCE_HIGH }

@@ -63,6 +63,12 @@ const FLAG_DOWNLOAD_DIRTY = 256;
 const FLAG_IN_WATER = 1024;
 const FLAG_SFX_BRIDGE_CREAK = 2048;
 const FLAG_SFX_FLOAT_CRUMBLE = 4096;
+const FLAG_SFX_AXE_WHOOSH = 1048576;
+const FLAG_SFX_FLAME_ERUPT = 2097152;
+const FLAG_SFX_FISH_BREACH = 4194304;
+const FLAG_SFX_BIRD_CHIRP = 8388608;
+const FLAG_SFX_SPIDER_HOP = 16777216;
+const FLAG_SFX_SAW_NEAR = 33554432;
 
 const CLOUD_KEY = 'smw_blood_cloud_v2';
 const MAX_C3D_DESCS = 16;
@@ -2428,14 +2434,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const inWater = (flags & FLAG_IN_WATER) !== 0;
           const bridgeCreak = (flags & FLAG_SFX_BRIDGE_CREAK) !== 0;
           const floatCrumble = (flags & FLAG_SFX_FLOAT_CRUMBLE) !== 0;
+          const axeWhoosh = (flags & FLAG_SFX_AXE_WHOOSH) !== 0;
+          const flameErupt = (flags & FLAG_SFX_FLAME_ERUPT) !== 0;
+          const fishBreach = (flags & FLAG_SFX_FISH_BREACH) !== 0;
+          const birdChirp = (flags & FLAG_SFX_BIRD_CHIRP) !== 0;
+          const spiderHop = (flags & FLAG_SFX_SPIDER_HOP) !== 0;
+          const sawNear = (flags & FLAG_SFX_SAW_NEAR) !== 0;
           const stompCombo = (flags >>> 16) & 0x0f;
           const stereoPan = Math.max(-0.75, Math.min(0.75, (hSnap.playerXPx / 48.0 - hSnap.camX) / 5.5));
-          if (sfxMask || bridgeCreak || floatCrumble) {
+          if (sfxMask || bridgeCreak || floatCrumble || axeWhoosh || flameErupt || fishBreach || birdChirp || spiderHop || sawNear) {
             audio.playSfxMask(sfxMask, {
               pan: stereoPan,
               stompCombo,
               bridgeCreak,
               floatCrumble,
+              axeWhoosh,
+              flameErupt,
+              fishBreach,
+              birdChirp,
+              spiderHop,
+              sawNear,
               wonderCoins: hSnap.wonderCoins,
               totalWonderCoins: hSnap.totalWonderCoins,
             });
