@@ -614,7 +614,8 @@ export default defineConfig(async ({ mode }) => {
           if (
             id.includes('/src/core/cameraRig.') ||
             id.includes('/src/core/assetLoader.') ||
-            id.includes('/src/core/assetVault.')
+            id.includes('/src/core/assetVault.') ||
+            id.includes('/src/gameplay/entities/tracks.')
           ) {
             return 'engine-render';
           }

@@ -1,0 +1,872 @@
+namespace mango_render
+
+/// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).
+/// Consumes 3 draw calls per stage (`opaque_gpu` + `emissive_warm_gpu` + `emissive_cool_gpu`) plus shared
+/// orange fire flame, starburst goal halo, and ambient motes.
+pub struct BiomeKitGpu {
+    pub opaque_gpu: fletch_core.GpuMeshId
+    pub emissive_warm_gpu: fletch_core.GpuMeshId
+    pub emissive_cool_gpu: fletch_core.GpuMeshId
+    pub aurora_gpu: fletch_core.GpuMeshId
+    pub fire_flame_gpu: fletch_core.GpuMeshId
+    pub goal_halo_gpu: fletch_core.GpuMeshId
+    pub ambient_motes_gpu: fletch_core.GpuMeshId
+    pub wonder_ribbons_gpu: fletch_core.GpuMeshId
+    pub wonder_sunburst_gpu: fletch_core.GpuMeshId
+    pub wonder_seed_halo_gpu: fletch_core.GpuMeshId
+    pub bloom_ring_gpu: fletch_core.GpuMeshId
+    pub shadow_ring_gpu: fletch_core.GpuMeshId
+    pub enemy_shadow_gpu: fletch_core.GpuMeshId
+    pub spring_coil_gpu: fletch_core.GpuMeshId
+    pub spring_cap_gpu: fletch_core.GpuMeshId
+    pub platform_tile_gpu: fletch_core.GpuMeshId
+    pub pinwheel_rotor_gpu: fletch_core.GpuMeshId
+    pub wind_ribbon_gpu: fletch_core.GpuMeshId
+    pub orrery_rotor_gpu: fletch_core.GpuMeshId
+    pub bridge_rope_gpu: fletch_core.GpuMeshId
+    pub fg_boughs_gpu: fletch_core.GpuMeshId
+    pub comet_seg_gpu: fletch_core.GpuMeshId
+    pub pinwheel_hubs: Vec<math.Vec3>
+    pub orrery_hubs: Vec<math.Vec3>
+    pub opaque_verts: u64
+    pub emissive_verts: u64
+    pub extra_lights: Vec<mango_core.LocalLightInput>
+}
+
+pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
+    if !k.opaque_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.emissive_warm_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_warm_gpu); k.emissive_warm_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.emissive_cool_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_cool_gpu); k.emissive_cool_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.aurora_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.aurora_gpu); k.aurora_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.fire_flame_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.fire_flame_gpu); k.fire_flame_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.goal_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.goal_halo_gpu); k.goal_halo_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.ambient_motes_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.ambient_motes_gpu); k.ambient_motes_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.wonder_ribbons_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_ribbons_gpu); k.wonder_ribbons_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.wonder_sunburst_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_sunburst_gpu); k.wonder_sunburst_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.wonder_seed_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_seed_halo_gpu); k.wonder_seed_halo_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.bloom_ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.bloom_ring_gpu); k.bloom_ring_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.shadow_ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.shadow_ring_gpu); k.shadow_ring_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.enemy_shadow_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.enemy_shadow_gpu); k.enemy_shadow_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.spring_coil_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.spring_coil_gpu); k.spring_coil_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.spring_cap_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.spring_cap_gpu); k.spring_cap_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.platform_tile_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.platform_tile_gpu); k.platform_tile_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.pinwheel_rotor_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.pinwheel_rotor_gpu); k.pinwheel_rotor_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.wind_ribbon_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wind_ribbon_gpu); k.wind_ribbon_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.orrery_rotor_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.orrery_rotor_gpu); k.orrery_rotor_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.bridge_rope_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.bridge_rope_gpu); k.bridge_rope_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.fg_boughs_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.fg_boughs_gpu); k.fg_boughs_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.comet_seg_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.comet_seg_gpu); k.comet_seg_gpu = fletch_core.GpuMeshId.NONE }
+    k.pinwheel_hubs.clear()
+    k.orrery_hubs.clear()
+    k.extra_lights.clear()
+}
+
+pub fn surface_top_y_at_px(stage: view StageVisualData, x_px: f32) -> f32 {
+    let best_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    let found = false
+    for i in 0..stage.platforms.len() {
+        let pl = stage.platforms[i]
+        let x0 = pl.x_px - 8.0f32
+        let x1 = pl.x_px + pl.tile_width.to_f32() * 48.0f32 + 8.0f32
+        if x_px >= x0 && x_px <= x1 {
+            let py = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+            if !found || py > best_y {
+                best_y = py
+                found = true
+            }
+        }
+    }
+    best_y
+}
+
+pub fn terrace_top_y_at_px(stage: view StageVisualData, x_px: f32) -> f32 {
+    let best_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    for i in 0..stage.platforms.len() {
+        let pl = stage.platforms[i]
+        if pl.is_pillar { continue }
+        let x0 = pl.x_px - 2.0f32
+        let x1 = pl.x_px + pl.tile_width.to_f32() * 48.0f32 + 2.0f32
+        if x_px >= x0 && x_px <= x1 {
+            let py = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+            if py > best_y { best_y = py }
+        }
+    }
+    best_y
+}
+
+priv fn bk_empty() -> fletch_3d.Mesh3D {
+    fletch_3d.Mesh3D { vertices: [], indices: [] }
+}
+
+@overflow(wrap)
+priv fn bk_hash(seed: i32, a: i32, b: i32) -> f32 {
+    let h = seed * 374761393i32 + a * 668265263i32 + b * 1274126177i32
+    let x = (h ^ (h >> 13i32)) * 1103515245i32
+    let u = ((x ^ (x >> 16i32)) & 0x7FFFFFFFi32).to_u32()
+    u.to_f32() / 2147483647.0f32
+}
+
+priv fn bk_lerp_rgba(a: fletch_core.Rgba, b: fletch_core.Rgba, t: f32) -> fletch_core.Rgba {
+    let k = std.f32.clamp(t, 0.0f32, 1.0f32)
+    let r = (a.r.to_f32() + (b.r.to_f32() - a.r.to_f32()) * k).to_u8()
+    let g = (a.g.to_f32() + (b.g.to_f32() - a.g.to_f32()) * k).to_u8()
+    let bl = (a.b.to_f32() + (b.b.to_f32() - a.b.to_f32()) * k).to_u8()
+    let al = (a.a.to_f32() + (b.a.to_f32() - a.a.to_f32()) * k).to_u8()
+    fletch_core.Rgba.new(r, g, bl, al)
+}
+
+priv fn bk_triplanar_uv(p: math.Vec3, n: math.Vec3) -> math.Vec2 {
+    let ax = std.f32.abs(n.x)
+    let ay = std.f32.abs(n.y)
+    if ay >= 0.65f32 {
+        math.Vec2.new(p.x * 0.42f32, p.z * 0.42f32)
+    } else if ax >= 0.65f32 {
+        math.Vec2.new(p.z * 0.42f32, p.y * 0.42f32)
+    } else {
+        math.Vec2.new(p.x * 0.42f32, p.y * 0.42f32)
+    }
+}
+
+priv fn bk_quad_smooth(
+    mut m: fletch_3d.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3, p3: math.Vec3,
+    n0: math.Vec3, n1: math.Vec3, n2: math.Vec3, n3: math.Vec3,
+    c0: fletch_core.Rgba, c1: fletch_core.Rgba, c2: fletch_core.Rgba, c3: fletch_core.Rgba,
+) {
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch_3d.Vertex3D.new(p0, n0, bk_triplanar_uv(p0, n0), c0))
+    m.vertices.push(fletch_3d.Vertex3D.new(p1, n1, bk_triplanar_uv(p1, n1), c1))
+    m.vertices.push(fletch_3d.Vertex3D.new(p2, n2, bk_triplanar_uv(p2, n2), c2))
+    m.vertices.push(fletch_3d.Vertex3D.new(p3, n3, bk_triplanar_uv(p3, n3), c3))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+    m.indices.push(b); m.indices.push(b + 2u32); m.indices.push(b + 3u32)
+}
+
+priv fn bk_quad(
+    mut m: fletch_3d.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3, p3: math.Vec3,
+    n: math.Vec3,
+    c0: fletch_core.Rgba, c1: fletch_core.Rgba, c2: fletch_core.Rgba, c3: fletch_core.Rgba,
+) {
+    bk_quad_smooth(mut m, p0, p1, p2, p3, n, n, n, n, c0, c1, c2, c3)
+}
+
+priv fn bk_mist_plane(mut m: fletch_3d.Mesh3D, x0: f32, x1: f32, cy: f32, h: f32, z: f32, col: fletch_core.Rgba, peak_alpha: u8) {
+    let hh = h * 0.5f32
+    let edge = fletch_core.Rgba.new(col.r, col.g, col.b, 0u8)
+    let mid = fletch_core.Rgba.new(col.r, col.g, col.b, peak_alpha)
+    bk_quad(mut m, math.Vec3.new(x0, cy - hh, z), math.Vec3.new(x1, cy - hh, z), math.Vec3.new(x1, cy, z), math.Vec3.new(x0, cy, z), math.Vec3.Z, edge, edge, mid, mid)
+    bk_quad(mut m, math.Vec3.new(x0, cy, z), math.Vec3.new(x1, cy, z), math.Vec3.new(x1, cy + hh, z), math.Vec3.new(x0, cy + hh, z), math.Vec3.Z, mid, mid, edge, edge)
+}
+
+priv fn bk_soft_halo_disc(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    rx: f32,
+    ry: f32,
+    slices: u32,
+    center_c: fletch_core.Rgba,
+    edge_c: fletch_core.Rgba,
+) {
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch_3d.Vertex3D.new(center, math.Vec3.Z, math.Vec2.new(0.5f32, 0.5f32), center_c))
+    let step = 6.2831853f32 / slices.to_f32()
+    for si in 0..slices {
+        let a = si.to_f32() * step
+        let p = math.Vec3.new(center.x + std.f32.cos(a) * rx, center.y + std.f32.sin(a) * ry, center.z)
+        m.vertices.push(fletch_3d.Vertex3D.new(p, math.Vec3.Z, math.Vec2.new(0.5f32 + std.f32.cos(a) * 0.5f32, 0.5f32 + std.f32.sin(a) * 0.5f32), edge_c))
+    }
+    for si in 0..slices {
+        let i0 = b + 1u32 + si
+        let i1 = b + 1u32 + ((si + 1u32) % slices)
+        m.indices.push(b); m.indices.push(i0); m.indices.push(i1)
+    }
+}
+
+priv fn bk_tri_smooth(
+    mut m: fletch_3d.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3,
+    n0: math.Vec3, n1: math.Vec3, n2: math.Vec3,
+    c0: fletch_core.Rgba, c1: fletch_core.Rgba, c2: fletch_core.Rgba,
+) {
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch_3d.Vertex3D.new(p0, n0, bk_triplanar_uv(p0, n0), c0))
+    m.vertices.push(fletch_3d.Vertex3D.new(p1, n1, bk_triplanar_uv(p1, n1), c1))
+    m.vertices.push(fletch_3d.Vertex3D.new(p2, n2, bk_triplanar_uv(p2, n2), c2))
+    m.indices.push(b); m.indices.push(b + 1u32); m.indices.push(b + 2u32)
+}
+
+priv fn bk_tri(
+    mut m: fletch_3d.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3, p2: math.Vec3,
+    n: math.Vec3,
+    c0: fletch_core.Rgba, c1: fletch_core.Rgba, c2: fletch_core.Rgba,
+) {
+    bk_tri_smooth(mut m, p0, p1, p2, n, n, n, c0, c1, c2)
+}
+
+priv fn bk_box(mut m: fletch_3d.Mesh3D, c: math.Vec3, he: math.Vec3, col: fletch_core.Rgba) {
+    let x0 = c.x - he.x; let x1 = c.x + he.x
+    let y0 = c.y - he.y; let y1 = c.y + he.y
+    let z0 = c.z - he.z; let z1 = c.z + he.z
+    let top_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.14f32)
+    let bot_c = bk_lerp_rgba(col, fletch_core.BLACK, 0.24f32)
+    let side_c = bk_lerp_rgba(col, fletch_core.BLACK, 0.10f32)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z1), math.Vec3.new(x1, y0, z1), math.Vec3.new(x1, y1, z1), math.Vec3.new(x0, y1, z1), math.Vec3.Z, bot_c, bot_c, top_c, top_c)
+    bk_quad(mut m, math.Vec3.new(x1, y0, z0), math.Vec3.new(x0, y0, z0), math.Vec3.new(x0, y1, z0), math.Vec3.new(x1, y1, z0), math.Vec3.NEG_Z, bot_c, bot_c, side_c, side_c)
+    bk_quad(mut m, math.Vec3.new(x0, y1, z1), math.Vec3.new(x1, y1, z1), math.Vec3.new(x1, y1, z0), math.Vec3.new(x0, y1, z0), math.Vec3.Y, top_c, top_c, top_c, top_c)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z0), math.Vec3.new(x1, y0, z0), math.Vec3.new(x1, y0, z1), math.Vec3.new(x0, y0, z1), math.Vec3.NEG_Y, bot_c, bot_c, bot_c, bot_c)
+    bk_quad(mut m, math.Vec3.new(x0, y0, z0), math.Vec3.new(x0, y0, z1), math.Vec3.new(x0, y1, z1), math.Vec3.new(x0, y1, z0), math.Vec3.NEG_X, bot_c, bot_c, side_c, side_c)
+    bk_quad(mut m, math.Vec3.new(x1, y0, z1), math.Vec3.new(x1, y0, z0), math.Vec3.new(x1, y1, z0), math.Vec3.new(x1, y1, z1), math.Vec3.X, bot_c, bot_c, side_c, side_c)
+}
+
+priv fn bk_box_rotz(mut m: fletch_3d.Mesh3D, c: math.Vec3, he: math.Vec3, ang: f32, col: fletch_core.Rgba) {
+    let cs = std.f32.cos(ang)
+    let sn = std.f32.sin(ang)
+    let dx = math.Vec3.new(cs * he.x, sn * he.x, 0.0f32)
+    let dy = math.Vec3.new(-sn * he.y, cs * he.y, 0.0f32)
+    let ux = math.Vec3.new(cs, sn, 0.0f32)
+    let uy = math.Vec3.new(-sn, cs, 0.0f32)
+    let neg_ux = math.Vec3.new(-cs, -sn, 0.0f32)
+    let neg_uy = math.Vec3.new(sn, -cs, 0.0f32)
+    let p_a = math.Vec3.new(c.x - dx.x - dy.x, c.y - dx.y - dy.y, c.z + he.z)
+    let p_b = math.Vec3.new(c.x + dx.x - dy.x, c.y + dx.y - dy.y, c.z + he.z)
+    let p_c = math.Vec3.new(c.x + dx.x + dy.x, c.y + dx.y + dy.y, c.z + he.z)
+    let p_d = math.Vec3.new(c.x - dx.x + dy.x, c.y - dx.y + dy.y, c.z + he.z)
+    let p_e = math.Vec3.new(c.x - dx.x - dy.x, c.y - dx.y - dy.y, c.z - he.z)
+    let p_f = math.Vec3.new(c.x + dx.x - dy.x, c.y + dx.y - dy.y, c.z - he.z)
+    let p_g = math.Vec3.new(c.x + dx.x + dy.x, c.y + dx.y + dy.y, c.z - he.z)
+    let p_h = math.Vec3.new(c.x - dx.x + dy.x, c.y - dx.y + dy.y, c.z - he.z)
+    let top_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.14f32)
+    bk_quad(mut m, p_a, p_b, p_c, p_d, math.Vec3.Z, col, col, top_c, top_c)
+    bk_quad(mut m, p_f, p_e, p_h, p_g, math.Vec3.NEG_Z, col, col, col, col)
+    bk_quad(mut m, p_d, p_c, p_g, p_h, uy, top_c, top_c, top_c, top_c)
+    bk_quad(mut m, p_e, p_f, p_b, p_a, neg_uy, col, col, col, col)
+    bk_quad(mut m, p_e, p_a, p_d, p_h, neg_ux, col, col, col, col)
+    bk_quad(mut m, p_b, p_f, p_g, p_c, ux, col, col, col, col)
+}
+
+priv fn bk_taper_cyl(
+    mut m: fletch_3d.Mesh3D,
+    base: math.Vec3,
+    r_bot: f32, r_top: f32, height: f32,
+    segs: u32,
+    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
+) {
+    let nsegs = if segs < 8u32 { 8u32 } else { segs }
+    let two_pi = 6.2831853f32
+    let inv_s = 1.0f32 / nsegs.to_f32()
+    let slope_ny = if std.f32.abs(height) > 0.001f32 { (r_bot - r_top) / height } else { 0.0f32 }
+    for i in 0..nsegs {
+        let a0 = i.to_f32() * inv_s * two_pi
+        let a1 = (i + 1u32).to_f32() * inv_s * two_pi
+        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
+        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
+        let p0 = math.Vec3.new(base.x + ca0 * r_bot, base.y, base.z + sa0 * r_bot)
+        let p1 = math.Vec3.new(base.x + ca1 * r_bot, base.y, base.z + sa1 * r_bot)
+        let p2 = math.Vec3.new(base.x + ca1 * r_top, base.y + height, base.z + sa1 * r_top)
+        let p3 = math.Vec3.new(base.x + ca0 * r_top, base.y + height, base.z + sa0 * r_top)
+        let n0 = math.Vec3.new(ca0, slope_ny, sa0).normalize_or_zero()
+        let n1 = math.Vec3.new(ca1, slope_ny, sa1).normalize_or_zero()
+        bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n1, n0, col_bot, col_bot, col_top, col_top)
+    }
+}
+
+priv fn bk_cone(
+    mut m: fletch_3d.Mesh3D,
+    base: math.Vec3,
+    radius: f32, height: f32,
+    segs: u32,
+    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
+) {
+    let nsegs = if segs < 5u32 { 5u32 } else { segs }
+    let two_pi = 6.2831853f32
+    let inv_s = 1.0f32 / nsegs.to_f32()
+    let apex = math.Vec3.new(base.x, base.y + height, base.z)
+    let ny = if height >= 0.0f32 { 0.42f32 } else { -0.42f32 }
+    let n_apex = math.Vec3.new(0.0f32, if height >= 0.0f32 { 1.0f32 } else { -1.0f32 }, 0.0f32)
+    for i in 0..nsegs {
+        let a0 = i.to_f32() * inv_s * two_pi
+        let a1 = (i + 1u32).to_f32() * inv_s * two_pi
+        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
+        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
+        let p0 = math.Vec3.new(base.x + ca0 * radius, base.y, base.z + sa0 * radius)
+        let p1 = math.Vec3.new(base.x + ca1 * radius, base.y, base.z + sa1 * radius)
+        let n0 = math.Vec3.new(ca0, ny, sa0).normalize_or_zero()
+        let n1 = math.Vec3.new(ca1, ny, sa1).normalize_or_zero()
+        if height >= 0.0f32 {
+            bk_tri_smooth(mut m, p0, p1, apex, n0, n1, n_apex, col_bot, col_bot, col_top)
+        } else {
+            bk_tri_smooth(mut m, p1, p0, apex, n1, n0, n_apex, col_bot, col_bot, col_top)
+        }
+    }
+}
+
+/// Smooth-shaded ellipsoid with true analytical radial per-vertex normals (silky Pixar clay!).
+priv fn bk_sphere(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    rx: f32, ry: f32, rz: f32,
+    rings: u32, slices: u32,
+    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
+) {
+    let pi = 3.14159265f32
+    let two_pi = 6.2831853f32
+    let nr = if rings < 6u32 { 6u32 } else { rings }
+    let ns = if slices < 10u32 { 10u32 } else { slices }
+    let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
+    let inv_ry = 1.0f32 / std.f32.max(0.001f32, ry)
+    let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
+    for ri in 0..nr {
+        let v0 = ri.to_f32() / nr.to_f32()
+        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
+        let th0 = v0 * pi; let th1 = v1 * pi
+        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
+        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
+        let c0 = bk_lerp_rgba(col_bot, col_top, v0)
+        let c1 = bk_lerp_rgba(col_bot, col_top, v1)
+        for si in 0..ns {
+            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
+            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
+            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
+            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
+            let dx0 = sr0 * cp0; let dy0 = sy0; let dz0 = sr0 * sp0
+            let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
+            let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
+            let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
+            let p0 = math.Vec3.new(center.x + dx0 * rx, center.y + dy0 * ry, center.z + dz0 * rz)
+            let p1 = math.Vec3.new(center.x + dx1 * rx, center.y + dy0 * ry, center.z + dz1 * rz)
+            let p2 = math.Vec3.new(center.x + dx2 * rx, center.y + dy2 * ry, center.z + dz2 * rz)
+            let p3 = math.Vec3.new(center.x + dx3 * rx, center.y + dy2 * ry, center.z + dz3 * rz)
+            let n0 = math.Vec3.new(dx0 * inv_rx, dy0 * inv_ry, dz0 * inv_rz).normalize_or_zero()
+            let n1 = math.Vec3.new(dx1 * inv_rx, dy0 * inv_ry, dz1 * inv_rz).normalize_or_zero()
+            let n2 = math.Vec3.new(dx2 * inv_rx, dy2 * inv_ry, dz2 * inv_rz).normalize_or_zero()
+            let n3 = math.Vec3.new(dx3 * inv_rx, dy2 * inv_ry, dz3 * inv_rz).normalize_or_zero()
+            bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
+        }
+    }
+}
+
+/// Organic billowing smoke puff with upward-biased normals so south-pole caps never turn pitch-black.
+priv fn bk_smoke_puff(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    rx: f32, ry: f32, rz: f32,
+    rings: u32, slices: u32,
+    seed: i32,
+    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
+) {
+    let pi = 3.14159265f32
+    let two_pi = 6.2831853f32
+    let nr = if rings < 10u32 { 10u32 } else { rings }
+    let ns = if slices < 14u32 { 14u32 } else { slices }
+    let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
+    let inv_ry = 1.0f32 / std.f32.max(0.001f32, ry)
+    let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
+    let sf = seed.to_f32()
+    for ri in 0..nr {
+        let v0 = ri.to_f32() / nr.to_f32()
+        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
+        let th0 = v0 * pi; let th1 = v1 * pi
+        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
+        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
+        let c0 = bk_lerp_rgba(col_bot, col_top, std.f32.pow(v0, 0.82f32))
+        let c1 = bk_lerp_rgba(col_bot, col_top, std.f32.pow(v1, 0.82f32))
+        for si in 0..ns {
+            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
+            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
+            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
+            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
+            let dx0 = sr0 * cp0; let dy0 = sy0; let dz0 = sr0 * sp0
+            let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
+            let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
+            let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
+            let m0 = 1.0f32 + 0.08f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32)
+            let m1 = 1.0f32 + 0.08f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32)
+            let m2 = 1.0f32 + 0.08f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32)
+            let m3 = 1.0f32 + 0.08f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32)
+            let p0 = math.Vec3.new(center.x + dx0 * rx * m0, center.y + dy0 * ry * m0, center.z + dz0 * rz * m0)
+            let p1 = math.Vec3.new(center.x + dx1 * rx * m1, center.y + dy0 * ry * m1, center.z + dz1 * rz * m1)
+            let p2 = math.Vec3.new(center.x + dx2 * rx * m2, center.y + dy2 * ry * m2, center.z + dz2 * rz * m2)
+            let p3 = math.Vec3.new(center.x + dx3 * rx * m3, center.y + dy2 * ry * m3, center.z + dz3 * rz * m3)
+            let n0 = math.Vec3.new(dx0 * inv_rx, std.f32.max(dy0 * inv_ry, -0.15f32) + 0.38f32, dz0 * inv_rz).normalize_or_zero()
+            let n1 = math.Vec3.new(dx1 * inv_rx, std.f32.max(dy0 * inv_ry, -0.15f32) + 0.38f32, dz1 * inv_rz).normalize_or_zero()
+            let n2 = math.Vec3.new(dx2 * inv_rx, std.f32.max(dy2 * inv_ry, -0.15f32) + 0.38f32, dz2 * inv_rz).normalize_or_zero()
+            let n3 = math.Vec3.new(dx3 * inv_rx, std.f32.max(dy2 * inv_ry, -0.15f32) + 0.38f32, dz3 * inv_rz).normalize_or_zero()
+            bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
+        }
+    }
+}
+
+priv fn bk_tube_seg(
+    mut m: fletch_3d.Mesh3D,
+    p0: math.Vec3, p1: math.Vec3,
+    r0: f32, r1: f32, segs: u32,
+    c0: fletch_core.Rgba, c1: fletch_core.Rgba,
+) {
+    let d = p1.sub(p0)
+    let len = d.length()
+    if len < 0.0001f32 { return }
+    let axis = d.scale(1.0f32 / len)
+    let ref_v = if std.f32.abs(axis.y) < 0.9f32 { math.Vec3.Y } else { math.Vec3.X }
+    let u_ax = axis.cross(ref_v).normalize_or_zero()
+    let v_ax = axis.cross(u_ax).normalize_or_zero()
+    let n = if segs < 6u32 { 6u32 } else { segs }
+    let two_pi = 6.2831853f32
+    for i in 0..n {
+        let a0 = (i.to_f32() / n.to_f32()) * two_pi
+        let a1 = ((i + 1u32).to_f32() / n.to_f32()) * two_pi
+        let dir0 = u_ax.scale(std.f32.cos(a0)).add(v_ax.scale(std.f32.sin(a0))).normalize_or_zero()
+        let dir1 = u_ax.scale(std.f32.cos(a1)).add(v_ax.scale(std.f32.sin(a1))).normalize_or_zero()
+        let q0 = p0.add(dir0.scale(r0))
+        let q1 = p0.add(dir1.scale(r0))
+        let q2 = p1.add(dir1.scale(r1))
+        let q3 = p1.add(dir0.scale(r1))
+        bk_quad_smooth(mut m, q0, q1, q2, q3, dir0, dir1, dir1, dir0, c0, c0, c1, c1)
+    }
+}
+
+priv fn bk_arch_ring(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    r_in: f32, r_out: f32, depth: f32,
+    segs: u32, start_a: f32, end_a: f32,
+    col: fletch_core.Rgba,
+) {
+    let n = if segs < 8u32 { 8u32 } else { segs }
+    let hz = depth * 0.5f32
+    let hi_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.16f32)
+    let lo_c = bk_lerp_rgba(col, fletch_core.BLACK, 0.22f32)
+    for i in 0..n {
+        let t0 = i.to_f32() / n.to_f32()
+        let t1 = (i + 1u32).to_f32() / n.to_f32()
+        let a0 = start_a + (end_a - start_a) * t0
+        let a1 = start_a + (end_a - start_a) * t1
+        let c0 = std.f32.cos(a0); let s0 = std.f32.sin(a0)
+        let c1 = std.f32.cos(a1); let s1 = std.f32.sin(a1)
+        let i0f = math.Vec3.new(center.x + c0 * r_in, center.y + s0 * r_in, center.z + hz)
+        let o0f = math.Vec3.new(center.x + c0 * r_out, center.y + s0 * r_out, center.z + hz)
+        let o1f = math.Vec3.new(center.x + c1 * r_out, center.y + s1 * r_out, center.z + hz)
+        let i1f = math.Vec3.new(center.x + c1 * r_in, center.y + s1 * r_in, center.z + hz)
+        let i0b = math.Vec3.new(i0f.x, i0f.y, center.z - hz)
+        let o0b = math.Vec3.new(o0f.x, o0f.y, center.z - hz)
+        let o1b = math.Vec3.new(o1f.x, o1f.y, center.z - hz)
+        let i1b = math.Vec3.new(i1f.x, i1f.y, center.z - hz)
+        let rn0 = math.Vec3.new(c0, s0, 0.0f32)
+        let rn1 = math.Vec3.new(c1, s1, 0.0f32)
+        bk_quad(mut m, i0f, o0f, o1f, i1f, math.Vec3.Z, lo_c, hi_c, hi_c, lo_c)
+        bk_quad_smooth(mut m, o0f, o0b, o1b, o1f, rn0, rn0, rn1, rn1, hi_c, col, col, hi_c)
+        bk_quad_smooth(mut m, i0b, i0f, i1f, i1b, rn0.scale(-1.0f32), rn0.scale(-1.0f32), rn1.scale(-1.0f32), rn1.scale(-1.0f32), lo_c, lo_c, lo_c, lo_c)
+    }
+}
+
+/// Beveled biome-themed axe arch with molded bases, riveted bands, and glowing keystone core.
+priv fn bk_biome_axe_arch(
+    mut op: fletch_3d.Mesh3D,
+    mut em: fletch_3d.Mesh3D,
+    cx: f32, cy: f32, cz: f32,
+    stone_col: fletch_core.Rgba,
+    trim_col: fletch_core.Rgba,
+    accent_col: fletch_core.Rgba,
+) {
+    let r = 1.02f32
+    let pier_h = 4.2f32
+    let pier_y0 = cy - pier_h * 0.5f32
+    for si in 0..2i32 {
+        let px = cx + (if si == 0i32 { -r } else { r })
+        bk_taper_cyl(mut op, math.Vec3.new(px, pier_y0 - pier_h * 0.5f32, cz), 0.30f32, 0.24f32, 0.28f32, 10u32, trim_col, stone_col)
+        bk_box(mut op, math.Vec3.new(px, pier_y0, cz), math.Vec3.new(0.20f32, pier_h * 0.5f32, 0.22f32), stone_col)
+        bk_box(mut op, math.Vec3.new(px, cy - 0.85f32, cz), math.Vec3.new(0.24f32, 0.08f32, 0.26f32), trim_col)
+        bk_box(mut op, math.Vec3.new(px, cy - 0.14f32, cz), math.Vec3.new(0.26f32, 0.12f32, 0.28f32), trim_col)
+        bk_box(mut em, math.Vec3.new(px, cy - 0.85f32, cz + 0.27f32), math.Vec3.new(0.08f32, 0.04f32, 0.03f32), accent_col)
+    }
+    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.10f32, cz), r - 0.15f32, r + 0.16f32, 0.44f32, 18u32, 0.0f32, 3.14159265f32, stone_col)
+    bk_arch_ring(mut op, math.Vec3.new(cx, cy - 0.10f32, cz + 0.20f32), r - 0.04f32, r + 0.08f32, 0.08f32, 18u32, 0.0f32, 3.14159265f32, trim_col)
+    bk_box(mut op, math.Vec3.new(cx, cy + r - 0.06f32, cz + 0.14f32), math.Vec3.new(0.28f32, 0.22f32, 0.20f32), trim_col)
+    bk_sphere(mut em, math.Vec3.new(cx, cy - 0.02f32, cz + 0.36f32), 0.15f32, 0.15f32, 0.12f32, 6u32, 10u32, accent_col, fletch_core.WHITE)
+}
+
+priv fn bk_star5(mut m: fletch_3d.Mesh3D, center: math.Vec3, r_out: f32, r_in: f32, hz: f32, col: fletch_core.Rgba) {
+    let tip_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.28f32)
+    let front_c = math.Vec3.new(center.x, center.y, center.z + hz)
+    let pi = 3.14159265f32
+    for i in 0..10u32 {
+        let a0 = i.to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let a1 = (i + 1u32).to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let rad0 = if i % 2u32 == 0u32 { r_out } else { r_in }
+        let rad1 = if i % 2u32 == 0u32 { r_in } else { r_out }
+        let p0 = math.Vec3.new(center.x + std.f32.cos(a0) * rad0, center.y + std.f32.sin(a0) * rad0, center.z + hz * 0.15f32)
+        let p1 = math.Vec3.new(center.x + std.f32.cos(a1) * rad1, center.y + std.f32.sin(a1) * rad1, center.z + hz * 0.15f32)
+        bk_tri(mut m, front_c, p0, p1, math.Vec3.Z, tip_c, col, col)
+    }
+}
+
+priv fn bk_chain(mut m: fletch_3d.Mesh3D, x0: f32, y0: f32, x1: f32, y1: f32, z: f32, sag: f32, links: u32, col: fletch_core.Rgba) {
+    let n = if links < 16u32 { 16u32 } else { links }
+    let core_c = bk_lerp_rgba(fletch_core.BLACK, col, 0.35f32)
+    let hi_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.22f32)
+    for i in 0..n {
+        let t0 = i.to_f32() / n.to_f32()
+        let t1 = (i + 1u32).to_f32() / n.to_f32()
+        let tm = (t0 + t1) * 0.5f32
+        let p0 = math.Vec3.new(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0 - std.f32.sin(t0 * 3.14159265f32) * sag, z)
+        let p1 = math.Vec3.new(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1 - std.f32.sin(t1 * 3.14159265f32) * sag, z)
+        let pm = math.Vec3.new(x0 + (x1 - x0) * tm, y0 + (y1 - y0) * tm - std.f32.sin(tm * 3.14159265f32) * sag, z)
+        let seg_len = p1.sub(p0).length()
+        if i % 2u32 == 0u32 {
+            // Broad front-facing forged oval iron link with recessed center shadow
+            bk_sphere(mut m, pm, std.f32.max(0.085f32, seg_len * 0.58f32), 0.082f32, 0.056f32, 6u32, 9u32, col, hi_c)
+            bk_sphere(mut m, math.Vec3.new(pm.x, pm.y, pm.z + 0.036f32), std.f32.max(0.040f32, seg_len * 0.28f32), 0.038f32, 0.024f32, 5u32, 8u32, core_c, col)
+        } else {
+            // Side-turned interlocking oval link
+            bk_sphere(mut m, pm, std.f32.max(0.072f32, seg_len * 0.50f32), 0.048f32, 0.095f32, 6u32, 9u32, core_c, col)
+        }
+    }
+}
+
+priv fn bk_banner(mut op: fletch_3d.Mesh3D, cx: f32, top_y: f32, z: f32, w: f32, h: f32, cloth: fletch_core.Rgba, gold: fletch_core.Rgba) {
+    bk_tube_seg(mut op, math.Vec3.new(cx - w * 0.62f32, top_y, z + 0.04f32), math.Vec3.new(cx + w * 0.62f32, top_y, z + 0.04f32), 0.06f32, 0.06f32, 8u32, gold, gold)
+    bk_box(mut op, math.Vec3.new(cx, top_y - h * 0.45f32, z), math.Vec3.new(w * 0.46f32, h * 0.45f32, 0.03f32), cloth)
+    bk_tri(
+        mut op,
+        math.Vec3.new(cx - w * 0.46f32, top_y - h * 0.90f32, z + 0.03f32),
+        math.Vec3.new(cx, top_y - h * 1.16f32, z + 0.03f32),
+        math.Vec3.new(cx + w * 0.46f32, top_y - h * 0.90f32, z + 0.03f32),
+        math.Vec3.Z,
+        cloth, gold, cloth,
+    )
+    let dy = top_y - h * 0.46f32
+    let dsz = w * 0.22f32
+    bk_box_rotz(mut op, math.Vec3.new(cx, dy, z + 0.05f32), math.Vec3.new(dsz, dsz, 0.02f32), 0.7854f32, gold)
+}
+
+/// Flat-faceted 6-sided hexagonal crystal prism + pyramid cap with crisp flat normals.
+priv fn bk_crystal_prism(
+    mut m: fletch_3d.Mesh3D,
+    base: math.Vec3,
+    rad: f32, h: f32,
+    tilt_x: f32, tilt_z: f32,
+    body_col: fletch_core.Rgba,
+    tip_col: fletch_core.Rgba,
+) {
+    let sides = 6u32
+    let two_pi = 6.2831853f32
+    let sh_h = h * 0.68f32
+    let sh_r = rad * 0.86f32
+    let tip = math.Vec3.new(base.x + tilt_x, base.y + h, base.z + tilt_z)
+    let mid_c = bk_lerp_rgba(body_col, tip_col, 0.45f32)
+    for i in 0..sides {
+        let a0 = (i.to_f32() / sides.to_f32()) * two_pi
+        let a1 = ((i + 1u32).to_f32() / sides.to_f32()) * two_pi
+        let c0 = std.f32.cos(a0); let s0_a = std.f32.sin(a0)
+        let c1 = std.f32.cos(a1); let s1_a = std.f32.sin(a1)
+        let b0 = math.Vec3.new(base.x + c0 * rad, base.y, base.z + s0_a * rad)
+        let b1 = math.Vec3.new(base.x + c1 * rad, base.y, base.z + s1_a * rad)
+        let s0 = math.Vec3.new(base.x + c0 * sh_r + tilt_x * 0.68f32, base.y + sh_h, base.z + s0_a * sh_r + tilt_z * 0.68f32)
+        let s1 = math.Vec3.new(base.x + c1 * sh_r + tilt_x * 0.68f32, base.y + sh_h, base.z + s1_a * sh_r + tilt_z * 0.68f32)
+        let n_q = s0.sub(b0).cross(b1.sub(b0)).normalize_or_zero()
+        let n_t = tip.sub(s0).cross(s1.sub(s0)).normalize_or_zero()
+        // Per-facet lightness contrast so every hexagonal plane reads unmistakably faceted
+        let shade = if i % 2u32 == 0u32 { 0.86f32 } else { 1.0f32 }
+        let fc_b = bk_lerp_rgba(fletch_core.BLACK, body_col, shade)
+        let fc_m = bk_lerp_rgba(fletch_core.BLACK, mid_c, shade)
+        let fc_t = bk_lerp_rgba(tip_col, fletch_core.WHITE, if i % 3u32 == 0u32 { 0.25f32 } else { 0.08f32 })
+        bk_quad(mut m, b0, s0, s1, b1, n_q, fc_b, fc_m, fc_m, fc_b)
+        bk_tri(mut m, s0, tip, s1, n_t, fc_m, fc_t, fc_m)
+    }
+}
+
+priv fn bk_crystal_cluster(mut em: fletch_3d.Mesh3D, base: math.Vec3, scale: f32, body_col: fletch_core.Rgba, tip_col: fletch_core.Rgba) {
+    bk_crystal_prism(mut em, math.Vec3.new(base.x, base.y - 0.05f32, base.z), 0.20f32 * scale, 1.12f32 * scale, -0.06f32 * scale, 0.04f32 * scale, body_col, tip_col)
+    bk_crystal_prism(mut em, math.Vec3.new(base.x - 0.20f32 * scale, base.y - 0.06f32, base.z + 0.06f32), 0.14f32 * scale, 0.78f32 * scale, -0.26f32 * scale, 0.12f32 * scale, body_col, tip_col)
+    bk_crystal_prism(mut em, math.Vec3.new(base.x + 0.21f32 * scale, base.y - 0.05f32, base.z - 0.04f32), 0.16f32 * scale, 0.88f32 * scale, 0.28f32 * scale, -0.10f32 * scale, body_col, tip_col)
+    bk_crystal_prism(mut em, math.Vec3.new(base.x + 0.05f32 * scale, base.y - 0.05f32, base.z + 0.18f32), 0.12f32 * scale, 0.58f32 * scale, 0.10f32 * scale, 0.22f32 * scale, body_col, fletch_core.WHITE)
+    bk_crystal_prism(mut em, math.Vec3.new(base.x - 0.16f32 * scale, base.y - 0.05f32, base.z - 0.14f32), 0.10f32 * scale, 0.36f32 * scale, -0.18f32 * scale, -0.14f32 * scale, body_col, tip_col)
+    bk_crystal_prism(mut em, math.Vec3.new(base.x + 0.18f32 * scale, base.y - 0.05f32, base.z + 0.14f32), 0.10f32 * scale, 0.36f32 * scale, 0.20f32 * scale, 0.12f32 * scale, body_col, tip_col)
+}
+
+priv fn bk_rgba_alpha(c: fletch_core.Rgba, a_f: f32) -> fletch_core.Rgba {
+    let a = std.num.clamp(std.f32.round(a_f).to_i32(), 0i32, 255i32).to_u8()
+    fletch_core.Rgba.new(c.r, c.g, c.b, a)
+}
+
+priv fn bk_translucent_aurora(
+    mut au: fletch_3d.Mesh3D,
+    x0: f32, x1: f32, base_y: f32, height: f32, z: f32,
+    amp_y: f32, phase: f32,
+    col_bot: fletch_core.Rgba, col_top: fletch_core.Rgba,
+    max_alpha: f32,
+) {
+    let segs: u32 = 128u32
+    let pi = 3.14159265f32
+    let span = x1 - x0
+    let col_mid = bk_lerp_rgba(col_bot, col_top, 0.55f32)
+    for k in 0..segs {
+        let t0 = k.to_f32() / segs.to_f32()
+        let t1 = (k + 1u32).to_f32() / segs.to_f32()
+        let xa = x0 + span * t0
+        let xb = x0 + span * t1
+        let sya = base_y + std.f32.sin(xa * 0.24f32 + phase) * amp_y + std.f32.cos(xa * 0.50f32 - phase * 0.7f32) * (amp_y * 0.35f32)
+        let syb = base_y + std.f32.sin(xb * 0.24f32 + phase) * amp_y + std.f32.cos(xb * 0.50f32 - phase * 0.7f32) * (amp_y * 0.35f32)
+        let tapa = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t0 * pi)), 0.70f32)
+        let tapb = std.f32.pow(std.f32.max(0.0001f32, std.f32.sin(t1 * pi)), 0.70f32)
+
+        let fa_raw = 0.5f32 + 0.5f32 * std.f32.sin(xa * 0.85f32 + phase) * std.f32.cos(xa * 1.75f32 - phase * 0.6f32)
+        let fb_raw = 0.5f32 + 0.5f32 * std.f32.sin(xb * 0.85f32 + phase) * std.f32.cos(xb * 1.75f32 - phase * 0.6f32)
+        let folda = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fa_raw), 1.5f32)
+        let foldb = 0.20f32 + 0.80f32 * std.f32.pow(std.f32.max(0.0f32, fb_raw), 1.5f32)
+
+        let y0a = sya - 0.25f32 * tapa
+        let y1a = sya + 0.14f32 * tapa
+        let y2a = sya + height * 0.60f32 * tapa
+        let y3a = sya + height * tapa
+        let y0b = syb - 0.25f32 * tapb
+        let y1b = syb + 0.14f32 * tapb
+        let y2b = syb + height * 0.60f32 * tapb
+        let y3b = syb + height * tapb
+
+        let b0 = bk_rgba_alpha(col_bot, 0.0f32)
+        let b1a = bk_rgba_alpha(col_bot, max_alpha * folda * tapa)
+        let b1b = bk_rgba_alpha(col_bot, max_alpha * foldb * tapb)
+        let m2a = bk_rgba_alpha(col_mid, max_alpha * 0.50f32 * folda * tapa)
+        let m2b = bk_rgba_alpha(col_mid, max_alpha * 0.50f32 * foldb * tapb)
+        let t3 = bk_rgba_alpha(col_top, 0.0f32)
+
+        bk_quad(mut au, math.Vec3.new(xa, y0a, z), math.Vec3.new(xb, y0b, z), math.Vec3.new(xb, y1b, z), math.Vec3.new(xa, y1a, z), math.Vec3.Z, b0, b0, b1b, b1a)
+        bk_quad(mut au, math.Vec3.new(xa, y1a, z), math.Vec3.new(xb, y1b, z), math.Vec3.new(xb, y2b, z), math.Vec3.new(xa, y2a, z), math.Vec3.Z, b1a, b1b, m2b, m2a)
+        bk_quad(mut au, math.Vec3.new(xa, y2a, z), math.Vec3.new(xb, y2b, z), math.Vec3.new(xb, y3b, z), math.Vec3.new(xa, y3a, z), math.Vec3.Z, m2a, m2b, t3, t3)
+    }
+}
+
+priv fn bk_soft_sparkle_star(mut m: fletch_3d.Mesh3D, center: math.Vec3, r: f32, col: fletch_core.Rgba) {
+    let edge = fletch_core.Rgba.new(col.r, col.g, col.b, 0u8)
+    let b = m.vertices.len().to_u32()
+    m.vertices.push(fletch_3d.Vertex3D.new(center, math.Vec3.Z, math.Vec2.new(0.5f32, 0.5f32), col))
+    for i in 0..8u32 {
+        let a = i.to_f32() * 0.78539816f32
+        let rad = if i % 2u32 == 0u32 { r } else { r * 0.34f32 }
+        let p = math.Vec3.new(center.x + std.f32.cos(a) * rad, center.y + std.f32.sin(a) * rad, center.z)
+        m.vertices.push(fletch_3d.Vertex3D.new(p, math.Vec3.Z, math.Vec2.new(0.5f32, 0.5f32), edge))
+    }
+    for i in 0..8u32 {
+        let next = (i + 1u32) % 8u32
+        m.indices.push(b)
+        m.indices.push(b + 1u32 + i)
+        m.indices.push(b + 1u32 + next)
+    }
+}
+
+priv fn bk_pointed_lancet_pane(
+    mut m: fletch_3d.Mesh3D,
+    cx: f32, bot_y: f32, spring_y: f32, cz: f32,
+    half_w: f32, rise: f32, segs: u32,
+    col_b: fletch_core.Rgba, col_m: fletch_core.Rgba, col_t: fletch_core.Rgba,
+) {
+    bk_quad(
+        mut m,
+        math.Vec3.new(cx - half_w, bot_y, cz),
+        math.Vec3.new(cx + half_w, bot_y, cz),
+        math.Vec3.new(cx + half_w, spring_y, cz),
+        math.Vec3.new(cx - half_w, spring_y, cz),
+        math.Vec3.Z,
+        col_b, col_b, col_m, col_m,
+    )
+    let n = if segs < 4u32 { 4u32 } else { segs }
+    for k in 0..n {
+        let t0 = k.to_f32() / n.to_f32()
+        let t1 = (k + 1u32).to_f32() / n.to_f32()
+        let w0 = half_w * (1.0f32 - t0)
+        let w1 = half_w * (1.0f32 - t1)
+        let y0 = spring_y + rise * std.f32.pow(std.f32.sin(t0 * 1.5707963f32), 0.72f32)
+        let y1 = spring_y + rise * std.f32.pow(std.f32.sin(t1 * 1.5707963f32), 0.72f32)
+        let c0 = bk_lerp_rgba(col_m, col_t, t0)
+        let c1 = bk_lerp_rgba(col_m, col_t, t1)
+        if k + 1u32 < n {
+            bk_quad(
+                mut m,
+                math.Vec3.new(cx - w0, y0, cz),
+                math.Vec3.new(cx + w0, y0, cz),
+                math.Vec3.new(cx + w1, y1, cz),
+                math.Vec3.new(cx - w1, y1, cz),
+                math.Vec3.Z,
+                c0, c0, c1, c1,
+            )
+        } else {
+            bk_tri(
+                mut m,
+                math.Vec3.new(cx - w0, y0, cz),
+                math.Vec3.new(cx + w0, y0, cz),
+                math.Vec3.new(cx, y1, cz),
+                math.Vec3.Z,
+                c0, c0, c1,
+            )
+        }
+    }
+}
+
+priv fn sort_gaps_bk(mut xs: Vec<f32>) {
+    if xs.len() < 2u64 { return }
+    for i in 0..xs.len() {
+        let j = i + 1u64
+        while j < xs.len() {
+            if xs[j] < xs[i] { let t = xs[i]; xs[i] = xs[j]; xs[j] = t }
+            j = j + 1u64
+        }
+    }
+}
+
+priv fn bk_rail_bar(mut op: fletch_3d.Mesh3D, p0: math.Vec2, p1: math.Vec2, rail_z: f32, twin_off_z: f32) {
+    let steel_a = fletch_core.Rgba.rgb(118u8, 134u8, 154u8)
+    let steel_b = fletch_core.Rgba.rgb(154u8, 170u8, 187u8)
+    bk_tube_seg(mut op, math.Vec3.new(p0.x, p0.y, rail_z + twin_off_z), math.Vec3.new(p1.x, p1.y, rail_z + twin_off_z), 0.026f32, 0.026f32, 6u32, steel_a, steel_b)
+    bk_tube_seg(mut op, math.Vec3.new(p0.x, p0.y, rail_z - twin_off_z), math.Vec3.new(p1.x, p1.y, rail_z - twin_off_z), 0.026f32, 0.026f32, 6u32, steel_a, steel_b)
+}
+
+priv fn bk_rail_yoke(mut op: fletch_3d.Mesh3D, px: f32, py: f32, rail_z: f32, twin_off_z: f32) {
+    let tie_c = fletch_core.Rgba.rgb(92u8, 109u8, 130u8)
+    let rivet_c = fletch_core.Rgba.rgb(232u8, 189u8, 112u8)
+    bk_tube_seg(mut op, math.Vec3.new(px, py, rail_z - twin_off_z - 0.020f32), math.Vec3.new(px, py, rail_z + twin_off_z + 0.020f32), 0.020f32, 0.020f32, 6u32, tie_c, tie_c)
+    bk_sphere(mut op, math.Vec3.new(px, py, rail_z + twin_off_z + 0.026f32), 0.020f32, 0.020f32, 0.018f32, 6u32, 8u32, tie_c, rivet_c)
+}
+
+priv fn bk_rail_end_cap(mut op: fletch_3d.Mesh3D, px: f32, py: f32, rail_z: f32) {
+    let tie_c = fletch_core.Rgba.rgb(92u8, 109u8, 130u8)
+    let steel_b = fletch_core.Rgba.rgb(154u8, 170u8, 187u8)
+    bk_box(mut op, math.Vec3.new(px, py, rail_z), math.Vec3.new(0.056f32, 0.056f32, 0.072f32), tie_c)
+    bk_tube_seg(mut op, math.Vec3.new(px, py, rail_z), math.Vec3.new(px, py, rail_z - 0.16f32), 0.024f32, 0.020f32, 6u32, tie_c, steel_b)
+}
+
+priv fn bk_orrery_ring(mut op: fletch_3d.Mesh3D, center: math.Vec3, rx: f32, ry: f32, tilt_z: f32, r_tube: f32, col: fletch_core.Rgba) {
+    let segs: u32 = 20u32
+    let two_pi = 6.2831853f32
+    let ct = std.f32.cos(tilt_z)
+    let st = std.f32.sin(tilt_z)
+    let hi = bk_lerp_rgba(col, fletch_core.WHITE, 0.25f32)
+    for i in 0..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * two_pi
+        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
+        let lx0 = std.f32.cos(a0) * rx; let lz0 = std.f32.sin(a0) * ry
+        let lx1 = std.f32.cos(a1) * rx; let lz1 = std.f32.sin(a1) * ry
+        let p0 = math.Vec3.new(center.x + lx0 * ct, center.y + lx0 * st, center.z + lz0)
+        let p1 = math.Vec3.new(center.x + lx1 * ct, center.y + lx1 * st, center.z + lz1)
+        bk_tube_seg(mut op, p0, p1, r_tube, r_tube, 6u32, col, hi)
+    }
+}
+
+priv fn bk_torus_xy(mut op: fletch_3d.Mesh3D, center: math.Vec3, r_major: f32, r_tube: f32, segs: u32, col_lo: fletch_core.Rgba, col_hi: fletch_core.Rgba) {
+    let two_pi = 6.2831853f32
+    for i in 0..segs {
+        let a0 = (i.to_f32() / segs.to_f32()) * two_pi
+        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
+        let p0 = math.Vec3.new(center.x + std.f32.cos(a0) * r_major, center.y + std.f32.sin(a0) * r_major, center.z)
+        let p1 = math.Vec3.new(center.x + std.f32.cos(a1) * r_major, center.y + std.f32.sin(a1) * r_major, center.z)
+        bk_tube_seg(mut op, p0, p1, r_tube, r_tube, 6u32, col_lo, col_hi)
+    }
+}
+
+priv fn bk_axe_gantry(mut op: fletch_3d.Mesh3D, cx: f32, pivot_y: f32, cz: f32) {
+    // Timber & stone A-frame arch gantry matching buildAxeGantryProto
+    let beam_c = fletch_core.Rgba.rgb(220u8, 192u8, 162u8)
+    let lintel_c = fletch_core.Rgba.rgb(232u8, 206u8, 178u8)
+    let stone_c = fletch_core.Rgba.rgb(168u8, 178u8, 190u8)
+    let iron_c = fletch_core.Rgba.rgb(92u8, 104u8, 120u8)
+    for si in 0..2i32 {
+        let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * 0.92f32, pivot_y - 1.32f32, cz), math.Vec3.new(0.09f32, 1.375f32, 0.10f32), side * 0.08f32, beam_c)
+        bk_box(mut op, math.Vec3.new(cx + side * 1.02f32, pivot_y - 2.56f32, cz), math.Vec3.new(0.16f32, 0.17f32, 0.16f32), stone_c)
+    }
+    bk_box(mut op, math.Vec3.new(cx, pivot_y + 0.08f32, cz), math.Vec3.new(1.02f32, 0.09f32, 0.11f32), lintel_c)
+    bk_tube_seg(mut op, math.Vec3.new(cx, pivot_y, cz), math.Vec3.new(cx, pivot_y, cz + 0.56f32), 0.10f32, 0.08f32, 8u32, iron_c, iron_c)
+}
+
+priv fn bk_spike_hanger(mut op: fletch_3d.Mesh3D, cx: f32, half_w: f32, top_y: f32, base_y: f32, cz: f32) {
+    // Structural iron & stone hanger grounding elevated floating spike bars matching buildSpikeHangerProto
+    let span = std.f32.max(0.58f32, half_w - 0.14f32)
+    let bot_y = std.f32.min(top_y - 0.28f32, base_y - 0.04f32)
+    let col_h = top_y - bot_y
+    let col_mid = (top_y + bot_y) * 0.5f32
+    let iron_c = fletch_core.Rgba.rgb(82u8, 94u8, 108u8)
+    let arm_c = fletch_core.Rgba.rgb(70u8, 82u8, 96u8)
+    let foot_c = fletch_core.Rgba.rgb(136u8, 146u8, 158u8)
+    for si in 0..2i32 {
+        let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        let px = cx + side * span
+        bk_box(mut op, math.Vec3.new(px, col_mid + 0.06f32, cz), math.Vec3.new(0.07f32, col_h * 0.5f32 + 0.06f32, 0.08f32), iron_c)
+        bk_box(mut op, math.Vec3.new(px, bot_y + 0.11f32, cz), math.Vec3.new(0.13f32, 0.11f32, 0.14f32), foot_c)
+        bk_box(mut op, math.Vec3.new(px, top_y - 0.14f32, cz + 0.26f32), math.Vec3.new(0.06f32, 0.07f32, 0.29f32), arm_c)
+    }
+    bk_box(mut op, math.Vec3.new(cx, top_y + 0.08f32, cz), math.Vec3.new(span + 0.12f32, 0.08f32, 0.10f32), fletch_core.Rgba.rgb(94u8, 107u8, 123u8))
+}
+
+priv fn bk_spot_blocked(
+    x: f32,
+    world_w3d: f32,
+    spawn_x3: f32,
+    gap_xs: [f32],
+    gap_w: f32,
+    stage: view StageVisualData,
+    placed_xs: [f32],
+) -> bool {
+    if x < 1.0f32 || x > world_w3d - 1.2f32 || std.f32.abs(x - spawn_x3) < 1.25f32 {
+        return true
+    }
+    for gi in 0..gap_xs.len() {
+        let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+        let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+        if x >= gx0 - 0.85f32 && x <= gx1 + 0.85f32 { return true }
+    }
+    for ppi in 0..stage.platforms.len() {
+        let pl = stage.platforms[ppi]
+        let px0 = mango_core.wx(pl.x_px.to_f64()).to_f32() - 0.45f32
+        let px1 = px0 + pl.tile_width.to_f32() + 0.90f32
+        if x >= px0 && x <= px1 { return true }
+    }
+    for bpi in 0..stage.bouncepads.len() {
+        let bx = mango_core.wx((stage.bouncepads[bpi].x_px + 24.0f32).to_f64()).to_f32()
+        if std.f32.abs(x - bx) < 1.05f32 { return true }
+    }
+    for bri in 0..stage.bridges.len() {
+        let br = stage.bridges[bri]
+        let bx0 = mango_core.wx(br.x_px.to_f64()).to_f32() - 1.05f32
+        let bx1 = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32()).to_f64()).to_f32() + 1.05f32
+        if x >= bx0 && x <= bx1 { return true }
+    }
+    for ci in 0..stage.coins.len() {
+        if std.f32.abs(x - mango_core.wx(stage.coins[ci].x_px.to_f64()).to_f32()) < 0.72f32 { return true }
+    }
+    for si in 0..stage.stars.len() {
+        if std.f32.abs(x - mango_core.wx(stage.stars[si].x_px.to_f64()).to_f32()) < 0.95f32 { return true }
+    }
+    for wi in 0..stage.wonder_coins.len() {
+        if std.f32.abs(x - mango_core.wx(stage.wonder_coins[wi].x_px.to_f64()).to_f32()) < 0.95f32 { return true }
+    }
+    for bdi in 0..stage.wonder_buds.len() {
+        if std.f32.abs(x - mango_core.wx(stage.wonder_buds[bdi].x_px.to_f64()).to_f32()) < 0.95f32 { return true }
+    }
+    if stage.has_wonder_flower && std.f32.abs(x - mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()) < 1.25f32 { return true }
+    if stage.has_wonder_seed && std.f32.abs(x - mango_core.wx(stage.wonder_seed.x_px.to_f64()).to_f32()) < 1.25f32 { return true }
+    if stage.has_last_star && std.f32.abs(x - mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()) < 1.65f32 { return true }
+    for cpi in 0..stage.checkpoints.len() {
+        if std.f32.abs(x - mango_core.wx(stage.checkpoints[cpi].x_px.to_f64()).to_f32()) < 1.05f32 { return true }
+    }
+    for spi in 0..stage.spiders.len() {
+        if std.f32.abs(x - mango_core.wx((stage.spiders[spi].x_px + 16.0f32).to_f64()).to_f32()) < 1.15f32 { return true }
+    }
+    for jpi in 0..stage.jumping_spiders.len() {
+        if std.f32.abs(x - mango_core.wx((stage.jumping_spiders[jpi].x_px + 16.0f32).to_f64()).to_f32()) < 1.15f32 { return true }
+    }
+    for ai in 0..stage.axe_traps.len() {
+        if std.f32.abs(x - mango_core.wx(stage.axe_traps[ai].pillar_x_px.to_f64()).to_f32()) < 1.85f32 { return true }
+    }
+    for sri in 0..stage.spike_rows.len() {
+        let sr = stage.spike_rows[sri]
+        let sx0 = mango_core.wx(sr.x_px.to_f64()).to_f32() - 0.55f32
+        let sx1 = mango_core.wx((sr.x_px + sr.tile_count.to_f32() * 16.0f32).to_f64()).to_f32() + 0.55f32
+        if x >= sx0 && x <= sx1 { return true }
+    }
+    for pi in 0..placed_xs.len() {
+        if std.f32.abs(x - placed_xs[pi]) < 1.20f32 { return true }
+    }
+    false
+}
+

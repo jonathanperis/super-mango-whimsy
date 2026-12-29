@@ -1210,6 +1210,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevEvtLives = 3;
     let prevEvtStomps = 0;
     const activePopups: Array<{ x: number; y: number; t: number }> = [];
+    const POPUP_POOL_SIZE = 12;
+    interface PopupSlot {
+      el: HTMLDivElement;
+      anim: Animation | null;
+      timer: number;
+    }
+    const popupPool: PopupSlot[] = [];
+    let popupPoolCursor = 0;
+    const hidePopupSlot = (slot: PopupSlot) => {
+      if (slot.anim) {
+        try { slot.anim.cancel(); } catch {}
+        slot.anim = null;
+      }
+      if (slot.timer) {
+        window.clearTimeout(slot.timer);
+        slot.timer = 0;
+      }
+      slot.el.style.opacity = '0';
+      slot.el.style.transform = 'translate3d(-9999px,-9999px,0)';
+    };
     let popupRoot: HTMLDivElement | null = null;
     if (!opts.startInStudio && disableOverlay) {
       const existingPopups = document.getElementById('blood-world-popups');
@@ -1217,11 +1237,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       popupRoot = document.createElement('div');
       popupRoot.id = 'blood-world-popups';
       popupRoot.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:12;';
+      for (let pi = 0; pi < POPUP_POOL_SIZE; pi++) {
+        const el = document.createElement('div');
+        el.style.cssText =
+          'position:absolute;left:0;top:0;letter-spacing:0.03em;white-space:nowrap;-webkit-text-stroke:1.5px rgba(24,14,10,0.92);paint-order:stroke fill;text-shadow:0 2px 0 rgba(24,14,10,0.95),0 5px 12px rgba(0,0,0,0.45);font-weight:900;line-height:1;font-family:system-ui,-apple-system,sans-serif;will-change:transform,opacity;contain:layout style;opacity:0;transform:translate3d(-9999px,-9999px,0);';
+        popupRoot.appendChild(el);
+        popupPool.push({ el, anim: null, timer: 0 });
+      }
       document.body.appendChild(popupRoot);
     }
     const clearWorldPopups = () => {
       activePopups.length = 0;
-      if (popupRoot) popupRoot.innerHTML = '';
+      for (let pi = 0; pi < popupPool.length; pi++) {
+        hidePopupSlot(popupPool[pi]);
+      }
     };
     const projectWorldToScreen = (wx: number, wy: number, wz: number, camX: number): { x: number; y: number } => {
       const yawRad = (3.0 * Math.PI) / 180.0;
@@ -1262,7 +1291,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       };
     };
     const spawnWorldPopup = (text: string, color: string, playerXPx: number, playerYPx: number, camX: number, scale = 1.0) => {
-      if (!popupRoot) return;
+      if (!popupRoot || popupPool.length === 0) return;
       const nowMs = performance.now();
       for (let i = activePopups.length - 1; i >= 0; i--) {
         if (nowMs - activePopups[i].t >= 700) activePopups.splice(i, 1);
@@ -1274,37 +1303,32 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         pos.y = Math.max(54, pos.y - 28);
       }
       activePopups.push({ x: pos.x, y: pos.y, t: nowMs });
-      if (activePopups.length > 12) activePopups.shift();
-      const el = document.createElement('div');
-      el.textContent = text;
-      el.style.cssText = [
-        'position:absolute',
-        `left:${Math.round(pos.x)}px`,
-        `top:${Math.round(pos.y)}px`,
-        `color:${color}`,
-        `font:900 ${Math.round(20 * scale)}px/1 system-ui,-apple-system,sans-serif`,
-        'letter-spacing:0.03em',
-        'white-space:nowrap',
-        '-webkit-text-stroke:1.5px rgba(24,14,10,0.92)',
-        'paint-order:stroke fill',
-        'text-shadow:0 2px 0 rgba(24,14,10,0.95),0 5px 12px rgba(0,0,0,0.45)',
-        'transform:translate(-50%,-50%) scale(0.82)',
-        'opacity:1',
-        'will-change:transform,opacity',
-      ].join(';');
-      popupRoot.appendChild(el);
-      if (typeof el.animate === 'function') {
-        const anim = el.animate(
+      if (activePopups.length > POPUP_POOL_SIZE) activePopups.shift();
+      const slot = popupPool[popupPoolCursor];
+      popupPoolCursor = (popupPoolCursor + 1) % popupPool.length;
+      hidePopupSlot(slot);
+      const tx = Math.round(pos.x);
+      const ty = Math.round(pos.y);
+      slot.el.textContent = text;
+      slot.el.style.color = color;
+      slot.el.style.fontSize = `${Math.round(20 * scale)}px`;
+      slot.el.style.opacity = '1';
+      slot.el.style.transform = `translate3d(${tx}px,${ty}px,0) translate(-50%,-50%) scale(0.82)`;
+      if (typeof slot.el.animate === 'function') {
+        const anim = slot.el.animate(
           [
-            { transform: 'translate(-50%,-50%) scale(0.82)', opacity: 1 },
-            { transform: 'translate(-50%,-115%) scale(1.08)', opacity: 1, offset: 0.28 },
-            { transform: 'translate(-50%,-210%) scale(0.96)', opacity: 0 },
+            { transform: `translate3d(${tx}px,${ty}px,0) translate(-50%,-50%) scale(0.82)`, opacity: 1 },
+            { transform: `translate3d(${tx}px,${ty}px,0) translate(-50%,-115%) scale(1.08)`, opacity: 1, offset: 0.28 },
+            { transform: `translate3d(${tx}px,${ty}px,0) translate(-50%,-210%) scale(0.96)`, opacity: 0 },
           ],
           { duration: 950, easing: 'cubic-bezier(0.16, 0.84, 0.32, 1)', fill: 'forwards' },
         );
-        anim.onfinish = () => el.remove();
+        slot.anim = anim;
+        anim.onfinish = () => {
+          if (slot.anim === anim) hidePopupSlot(slot);
+        };
       } else {
-        window.setTimeout(() => el.remove(), 950);
+        slot.timer = window.setTimeout(() => hidePopupSlot(slot), 950);
       }
     };
     const resetHudEventTrackers = (snap?: BloodHudSnapshot) => {
@@ -2690,6 +2714,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
       inputCtrl.dispose();
       hudUi?.dispose();
+      clearWorldPopups();
       popupRoot?.remove();
       touchFallbackEl?.remove();
       audio.dispose();
