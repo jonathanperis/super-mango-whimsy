@@ -9,7 +9,7 @@ This durable dossier maps every phase mechanic, physics constant, asset/audio st
   - `FIXED IN PR #81` — Aligned to Three.js source of truth in PR #81.
   - `FIXED IN PR #82` — Remaining phase & gameplay mechanics aligned in PR #82.
   - `FIXED IN PR #83` — `/blood/editor/` Studio actions, zero-Three.js 3D gizmos, Endless Workshop, Gamepad Studio & `__EDITOR_API__` aligned in PR #83.
-  - `QUEUED PR #84` — Native `mango_studio` 39/39 entity parity & de-slop / dead-code pruning.
+  - `FIXED IN PR #84` — Native `mango_studio` `41/41` entity catalog parity, Three.js-exact hill-flank pine slope seating, and Phase 5 retirement hygiene notes.
 
 ---
 
@@ -143,8 +143,8 @@ Reference: `src/gameplay/entities/enemies.ts`.
 | 3D GLBs | `48 / 48` | `48 / 48` | `1:1` |
 | World 1 PBR Textures | `56` total (`6` Three-only) | `50` registered | `PARTIAL IN PR #81` — Wired the 4 actively sampled prop PBR maps (`carved_wood_normal`, `carved_wood_rough`, `mossy_stone_rough`, `river_boulders_rough`) on Web + native KTX2 with a dielectric guard (`metallic < 0.05`) so metallic iron sub-parts (`WaterwheelIron`, `AnchorIron`) stay intact. Deferred `hero_props_atlas_mask` and `terracotta_clay_rough` until a shader consumes them (zero dead VRAM/bandwidth). |
 | Audio SFX & BGM | `100` files (`6` enemy/hazard SFX × mp3+ogg Three-only) | `88` wired | `FIXED IN PR #81` — Wired lazy-loaded `axe_whoosh`, `bird_chirp`, `fish_breach`, `flame_erupt`, `saw_whir`, `spider_hop` via `flags` bits `20..25` (`exports == 43` unchanged!). |
-| Legacy 2D physics duplication | N/A | `physics.blood` / `player.blood` / `entities.blood` alongside `MangoFletchWorld` | `QUEUED PR #84` — Isolate or delete after PR #83 Studio parity sign-off. |
-| Dead `src/render/tsl/` | Unused by live WebGL2 `/` | N/A | `QUEUED PR #84` — Clean up during de-slop wave. |
+| Legacy 2D physics duplication | N/A | `physics.blood` / `player.blood` / `entities.blood` alongside `MangoFletchWorld` | `RETAINED UNTIL PHASE 5` — Zero live gameplay callers; retained solely as the `parity_runner` `18/18` golden-trace oracle (plus `BENCH_AB` comparison) until Phase 5 sign-off. |
+| `src/render/tsl/` | Actively dynamic-imported by `/` Three.js WebGPU (`backendFactory.ts`, `particlesCompute.ts`) + 6 Bun suites | N/A | `RETAINED UNTIL PHASE 5` — Must stay intact until `/` flips off Three.js in Phase 5. |
 
 ---
 
@@ -152,7 +152,7 @@ Reference: `src/gameplay/entities/enemies.ts`.
 
 | Surface / Capability | Three.js `/editor/` (`src/editor/main.ts`) | Blood Web `/blood/editor/` (`src/web-blood/studioShell.ts`) | Native Blood `mango_studio` (`mango_studio_core/doc.blood`) | Status |
 |---|---|---|---|---|
-| Entity catalog | `39` entity kinds | `39` (reuses DOM `EditorStore` + `BlueprintCanvas` + `StudioChrome`) | `22 / 39` (`StudioEntityKind`) | Web `1:1`, Native `QUEUED PR #84` |
+| Entity catalog | `41` entity kinds | `41` (reuses DOM `EditorStore` + `BlueprintCanvas` + `StudioChrome`) | `41 / 41` (`StudioEntityKind`, single-source `studio_palette_labels()`) | Web `1:1`, Native `FIXED IN PR #84` |
 | `StudioHostActions` wired | `54` actions | `54` actions (`studioShell.ts` full parity) | Native subset | `FIXED IN PR #83` — Wired 3D direct-edit toggle, `onCameraPresetChange`, `onQualityChange`, creator seal/unlock, Workshop publish/load/lobby/overlay, `EndlessWorkshopRunner`, `ghostTrail`/`bestClearGhost`/`deathHeatmap` telemetry, and persisted layout prefs. |
 | Playtest live sync | Full Three.js live loop | Streams JSON to Blood Wasm32 (`MangoFletchWorld`) | Native live loop | `1:1` (lossless `StudioDoc.verbatim_json` + PR #81/#82 physics parity!) |
 | Clear-check, Course Packs, Share Card PNG, QR/URL codec, Custom Prefabs | Complete | Reused directly from `src/editor/` | Partial | Web `1:1` |

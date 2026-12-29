@@ -119,6 +119,7 @@ pub struct StageSensorDesc {
     pub is_mood: bool
 }
 
+@derive(Copy)
 pub struct StageAtmosphereOverrides {
     pub has_sky_top: bool = false
     pub sky_top: fletch_core.Rgba = fletch_core.WHITE

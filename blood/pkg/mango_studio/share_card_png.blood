@@ -119,11 +119,13 @@ pub fn render_share_card_image(doc: view mango_studio_core.StudioDoc, qr_payload
         let my = 48 + ((e.y_px / 280.0f32) * 140.0f32).to_i32()
         match e.kind {
             .FloorGap => fill_rect_img(mut img, mx, 174, 14, 22, sky_bot),
-            .Platform => fill_rect_img(mut img, mx, my, std.num.max(8, e.tile_w.to_i32() * 6), std.num.max(6, e.tile_h.to_i32() * 10), fletch_core.Rgba.rgb(168u8, 118u8, 68u8)),
+            .Platform | .PlatformPillar => fill_rect_img(mut img, mx, my, std.num.max(8, e.tile_w.to_i32() * 6), std.num.max(6, e.tile_h.to_i32() * 10), fletch_core.Rgba.rgb(168u8, 118u8, 68u8)),
             .Bridge => fill_rect_img(mut img, mx, my, std.num.max(12, e.tile_w.to_i32() * 4), 5, fletch_core.Rgba.rgb(142u8, 92u8, 44u8)),
             .GoalStar => fill_rect_img(mut img, mx - 4, my - 4, 9, 9, fletch_core.Rgba.rgb(255u8, 218u8, 64u8)),
             .Coin => fill_rect_img(mut img, mx - 2, my - 2, 4, 4, fletch_core.Rgba.rgb(255u8, 210u8, 48u8)),
-            .WonderCoin => fill_rect_img(mut img, mx - 3, my - 3, 6, 6, fletch_core.Rgba.rgb(255u8, 128u8, 220u8)),
+            .WonderCoin | .WonderFlower | .WonderSeed => fill_rect_img(mut img, mx - 3, my - 3, 6, 6, fletch_core.Rgba.rgb(255u8, 128u8, 220u8)),
+            .StarGreen => fill_rect_img(mut img, mx - 2, my - 2, 5, 5, fletch_core.Rgba.rgb(98u8, 242u8, 132u8)),
+            .StarRed => fill_rect_img(mut img, mx - 2, my - 2, 5, 5, fletch_core.Rgba.rgb(255u8, 88u8, 88u8)),
             .Spider => fill_rect_img(mut img, mx - 2, my - 2, 5, 5, fletch_core.Rgba.rgb(214u8, 56u8, 68u8)),
             _ => {}
         }

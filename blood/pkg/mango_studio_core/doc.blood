@@ -24,6 +24,25 @@ pub enum StudioEntityKind {
     AxeTrap
     FireFlame
     GoalStar
+    PlayerStart
+    WonderFlower
+    WonderSeed
+    PlatformPillar
+    Rail
+    Vine
+    Rope
+    FasterBird
+    FasterFish
+    CircularSaw
+    SpikeRow
+    SpikePlatform
+    SpikeBlock
+    BlueFlame
+    StarGreen
+    StarRed
+    SecretStash
+    TrackRail
+    SensorZone
 }
 
 pub fn studio_entity_kind_label(k: StudioEntityKind) -> str {
@@ -50,15 +69,51 @@ pub fn studio_entity_kind_label(k: StudioEntityKind) -> str {
         .AxeTrap => "Axe Trap",
         .FireFlame => "Fire Flame",
         .GoalStar => "Goal Star",
+        .PlayerStart => "Player Start",
+        .WonderFlower => "Wonder Flower",
+        .WonderSeed => "Wonder Seed",
+        .PlatformPillar => "Pillar",
+        .Rail => "Rail",
+        .Vine => "Vine",
+        .Rope => "Rope",
+        .FasterBird => "Fast Bird",
+        .FasterFish => "Fast Fish",
+        .CircularSaw => "Saw",
+        .SpikeRow => "Spike Row",
+        .SpikePlatform => "Spike Plat",
+        .SpikeBlock => "Spike Block",
+        .BlueFlame => "Blue Flame",
+        .StarGreen => "Green Star",
+        .StarRed => "Red Star",
+        .SecretStash => "Secret Stash",
+        .TrackRail => "Track Rail",
+        .SensorZone => "Sensor Zone",
     }
 }
 
-pub fn studio_palette_kinds() -> [StudioEntityKind; 22] {
+pub fn studio_palette_kinds() -> [StudioEntityKind; 41] {
     [
         .Coin, .WonderCoin, .WonderBud, .Star, .Spider, .JumpingSpider,
         .Fish, .Bird, .BouncepadSmall, .BouncepadMedium, .BouncepadHigh,
         .Platform, .FloatPlatform, .Bridge, .Ladder, .FloorGap,
         .Key, .PSwitch, .Checkpoint, .AxeTrap, .FireFlame, .GoalStar,
+        .PlayerStart, .WonderFlower, .WonderSeed, .PlatformPillar, .Rail,
+        .Vine, .Rope, .FasterBird, .FasterFish, .CircularSaw,
+        .SpikeRow, .SpikePlatform, .SpikeBlock, .BlueFlame,
+        .StarGreen, .StarRed, .SecretStash, .TrackRail, .SensorZone,
+    ]
+}
+
+pub fn studio_palette_labels() -> [str; 41] {
+    [
+        "Coin", "Wonder Coin", "Wonder Bud", "Star", "Spider", "Jump Spider",
+        "Fish", "Bird", "Bounce S", "Bounce M", "Bounce H",
+        "Terrace", "Float Plat", "Bridge", "Ladder", "Floor Gap",
+        "Key", "P-Switch", "Checkpoint", "Axe Trap", "Fire Flame", "Goal Star",
+        "Player Start", "Wonder Flower", "Wonder Seed", "Pillar", "Rail",
+        "Vine", "Rope", "Fast Bird", "Fast Fish", "Saw",
+        "Spike Row", "Spike Plat", "Spike Block", "Blue Flame",
+        "Green Star", "Red Star", "Secret Stash", "Track Rail", "Sensor Zone",
     ]
 }
 
@@ -188,27 +243,72 @@ pub fn snap_coord(v: f32, snap: bool) -> f32 {
 }
 
 pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32, y_px: f32) -> u32 {
+    let sx = std.f32.max(0.0f32, snap_coord(x_px, d.grid_snap))
+    let sy = std.f32.clamp(snap_coord(y_px, d.grid_snap), 32.0f32, 252.0f32)
+    if kind == .PlayerStart {
+        d.player_start_x = sx
+        d.player_start_y = sy
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+        return 0u32
+    }
+    if kind == .WonderFlower || kind == .WonderSeed || kind == .GoalStar {
+        for i in 0..d.entities.len() {
+            if d.entities[i].kind == kind {
+                d.entities[i].x_px = sx
+                d.entities[i].y_px = sy
+                d.selected_entity_id = d.entities[i].id
+                d.creator_verified = false
+                d.clear_check_verified_digest = ""
+                d.verbatim_json = ""
+                d.dirty_3d = true
+                d.rev = d.rev + 1u64
+                return d.entities[i].id
+            }
+        }
+    }
     let id = d.next_entity_id
     d.next_entity_id = d.next_entity_id + 1u32
     let tw = match kind {
         .Platform => 2u32,
+        .PlatformPillar => 2u32,
         .FloatPlatform => 3u32,
         .Bridge => 6u32,
         .FloorGap => 4u32,
+        .SpikeRow => 3u32,
+        .SpikePlatform => 3u32,
+        .Rail => 4u32,
+        .TrackRail => 3u32,
+        .SensorZone => 2u32,
         _ => 1u32,
     }
     let th = match kind {
         .Ladder => 4u32,
+        .Vine => 4u32,
+        .Rope => 4u32,
+        .PlatformPillar => 2u32,
+        .Rail => 2u32,
+        .SensorZone => 2u32,
         _ => 1u32,
     }
+    let is_trk = kind == .TrackRail
     d.entities.push(StudioEntity {
         id,
         kind,
-        x_px: std.f32.max(0.0f32, snap_coord(x_px, d.grid_snap)),
-        y_px: std.f32.clamp(snap_coord(y_px, d.grid_snap), 32.0f32, 252.0f32),
+        x_px: sx,
+        y_px: sy,
         tile_w: tw,
         tile_h: th,
-        is_pillar: false,
+        is_pillar: kind == .PlatformPillar,
+        variant_flag: kind == .FasterBird,
+        has_patrol: is_trk,
+        patrol_x0: if is_trk { sx } else { 0.0f32 },
+        patrol_x1: if is_trk { sx + 144.0f32 } else { 0.0f32 },
+        speed: if is_trk { 96.0f32 } else { 0.0f32 },
+        has_speed: is_trk,
     })
     d.selected_entity_id = id
     d.creator_verified = false
@@ -353,10 +453,15 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "screen_count" || k == "par_time" || k == "difficulty" || k == "creatorSeal" ||
     k == "player_start_x" || k == "player_start_y" ||
     k == "floor_gaps" || k == "platforms" || k == "bridges" || k == "float_platforms" ||
-    k == "ladders" || k == "bouncepads_small" || k == "bouncepads_medium" || k == "bouncepads_high" ||
-    k == "fire_flames" || k == "axe_traps" || k == "coins" || k == "wonder_coins" ||
-    k == "wonder_buds" || k == "star_yellows" || k == "spiders" || k == "jumping_spiders" ||
-    k == "fish" || k == "birds" || k == "faster_birds" || k == "keys" ||
+    k == "ladders" || k == "vines" || k == "ropes" || k == "rails" ||
+    k == "bouncepads_small" || k == "bouncepads_medium" || k == "bouncepads_high" ||
+    k == "fire_flames" || k == "blue_flames" || k == "axe_traps" ||
+    k == "circular_saws" || k == "spike_rows" || k == "spike_platforms" || k == "spike_blocks" ||
+    k == "coins" || k == "wonder_coins" || k == "wonder_buds" ||
+    k == "star_yellows" || k == "star_greens" || k == "star_reds" || k == "secret_stashes" ||
+    k == "wonder_flower" || k == "wonder_seed" ||
+    k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
+    k == "birds" || k == "faster_birds" || k == "keys" ||
     k == "p_switches" || k == "checkpoints" || k == "last_star"
 }
 
@@ -378,7 +483,8 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     }
     for i in 0..vis.platforms.len() {
         let p = vis.platforms[i]
-        ents.push(StudioEntity { id: nid, kind: .Platform, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 32.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
+        let pk = if p.is_pillar { StudioEntityKind.PlatformPillar } else { StudioEntityKind.Platform }
+        ents.push(StudioEntity { id: nid, kind: pk, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 32.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
     }
     for i in 0..vis.bridges.len() {
         let b = vis.bridges[i]
@@ -522,7 +628,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
                 ents.push(StudioEntity {
-                    id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 64.0f32),
+                    id: nid, kind: .FasterBird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 64.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: true,
                     patrol_x0: studio_doc_f32(it, "patrol_x0", bx - 96.0f32),
                     patrol_x1: studio_doc_f32(it, "patrol_x1", bx + 96.0f32),
@@ -532,6 +638,115 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 })
                 nid = nid + 1u32
             }
+        }
+    }
+    if lvl.get("faster_fish") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let x = studio_doc_f32(it, "x", 0.0f32)
+                let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
+                let has_speed = it.get("vx") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .FasterFish, x_px: x, y_px: studio_doc_f32(it, "y", 290.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", x - 12.0f32),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", x + 12.0f32),
+                    has_patrol,
+                    speed: studio_doc_f32(it, "vx", 52.0f32),
+                    has_speed,
+                })
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("vines") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .Vine, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("ropes") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .Rope, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("rails") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let rw = std.num.max(48.0f32, studio_doc_f32(it, "w", 192.0f32))
+                let rh = std.num.max(32.0f32, studio_doc_f32(it, "h", 96.0f32))
+                ents.push(StudioEntity { id: nid, kind: .Rail, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: std.num.max(1u32, (rw / 48.0f32).to_u32()), tile_h: std.num.max(1u32, (rh / 48.0f32).to_u32()), is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("circular_saws") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let sx = studio_doc_f32(it, "x", 0.0f32)
+                ents.push(StudioEntity { id: nid, kind: .CircularSaw, x_px: sx, y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false, has_patrol: true, patrol_x0: studio_doc_f32(it, "patrol_x0", sx), patrol_x1: studio_doc_f32(it, "patrol_x1", sx + 96.0f32) }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("spike_rows") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .SpikeRow, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 240.0f32), tile_w: studio_doc_u32(it, "tile_count", 2u32), tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("spike_platforms") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .SpikePlatform, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 120.0f32), tile_w: studio_doc_u32(it, "tile_count", 3u32), tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("spike_blocks") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .SpikeBlock, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false, rail_index: studio_doc_u32(it, "rail_index", 0u32), t_offset: studio_doc_f32(it, "t_offset", 0.0f32), speed: studio_doc_f32(it, "speed", 2.0f32), has_speed: true }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("blue_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .BlueFlame, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("star_greens") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .StarGreen, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("star_reds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .StarRed, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 160.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("secret_stashes") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .SecretStash, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 220.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("wonder_flower") is .Some(wf) {
+        if wf.get("x") is .Some(_) {
+            ents.push(StudioEntity { id: nid, kind: .WonderFlower, x_px: studio_doc_f32(wf, "x", 0.0f32), y_px: studio_doc_f32(wf, "y", 200.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+        }
+    }
+    if lvl.get("wonder_seed") is .Some(ws) {
+        if ws.get("x") is .Some(_) {
+            ents.push(StudioEntity { id: nid, kind: .WonderSeed, x_px: studio_doc_f32(ws, "x", 0.0f32), y_px: studio_doc_f32(ws, "y", 150.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
         }
     }
     for i in 0..vis.axe_traps.len() {
@@ -637,7 +852,8 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
     let first = true
     for i in 0..d.entities.len() {
         let e = d.entities[i]
-        if e.kind == .Bird && e.variant_flag == is_fast {
+        let matched = if is_fast { e.kind == .FasterBird || (e.kind == .Bird && e.variant_flag) } else { e.kind == .Bird && !e.variant_flag }
+        if matched {
             if !first { out.push(",") }
             first = false
             let def_span = if is_fast { 96.0f32 } else { 80.0f32 }
@@ -648,6 +864,13 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
         }
     }
     out.push("]")
+}
+
+priv fn has_extra_json_key(d: view StudioDoc, key: str) -> bool {
+    for i in 0..d.extra_json_fields.len() {
+        if d.extra_json_fields[i].0 == key { return true }
+    }
+    false
 }
 
 /// Serializes the active Studio stage into canonical JSON compatible with `stages_35.json`,
@@ -675,10 +898,10 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     let pl_first = true
     for i in 0..d.entities.len() {
         let e = d.entities[i]
-        if e.kind == .Platform {
+        if e.kind == .Platform || e.kind == .PlatformPillar {
             if !pl_first { out.push(",") }
             pl_first = false
-            let surf = if e.is_pillar { "pillar" } else { "terrace" }
+            let surf = if e.kind == .PlatformPillar || e.is_pillar { "pillar" } else { "terrace" }
             out.push("{\"x\":${e.x_px.to_i32()},\"tile_width\":${e.tile_w},\"tile_height\":${e.tile_h},\"surface\":\"${surf}\"}")
         }
     }
@@ -717,6 +940,44 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !ld_first { out.push(",") }
             ld_first = false
             out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"vines\":[")
+    let vn_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Vine {
+            if !vn_first { out.push(",") }
+            vn_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"ropes\":[")
+    let rp_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Rope {
+            if !rp_first { out.push(",") }
+            rp_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"rails\":[")
+    let rl_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Rail {
+            if !rl_first { out.push(",") }
+            rl_first = false
+            let rw = std.num.max(48u32, e.tile_w * 48u32)
+            let rh = std.num.max(32u32, e.tile_h * 48u32)
+            out.push("{\"layout\":\"HORIZ\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${rw},\"h\":${rh}}")
         }
     }
     out.push("]")
@@ -769,6 +1030,69 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     }
     out.push("]")
 
+    out.push(",\"blue_flames\":[")
+    let bf_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .BlueFlame {
+            if !bf_first { out.push(",") }
+            bf_first = false
+            out.push("{\"x\":${e.x_px.to_i32()}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"circular_saws\":[")
+    let sw_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .CircularSaw {
+            if !sw_first { out.push(",") }
+            sw_first = false
+            let p0 = if e.has_patrol { e.patrol_x0 } else { e.x_px }
+            let p1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + 96.0f32 }
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()},\"direction\":1}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"spike_rows\":[")
+    let sr_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .SpikeRow {
+            if !sr_first { out.push(",") }
+            sr_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"spike_platforms\":[")
+    let sp_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .SpikePlatform {
+            if !sp_first { out.push(",") }
+            sp_first = false
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}}")
+        }
+    }
+    out.push("]")
+
+    out.push(",\"spike_blocks\":[")
+    let sb_first = true
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .SpikeBlock {
+            if !sb_first { out.push(",") }
+            sb_first = false
+            let spd = if e.has_speed { e.speed } else { 2.0f32 }
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${spd}}")
+        }
+    }
+    out.push("]")
+
     out.push(",\"axe_traps\":[")
     let ax_first = true
     for i in 0..d.entities.len() {
@@ -807,14 +1131,66 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     }
     out.push("]")
     out.push(","); push_xy_array(mut out, "star_yellows", d, .Star)
+    out.push(","); push_xy_array(mut out, "star_greens", d, .StarGreen)
+    out.push(","); push_xy_array(mut out, "star_reds", d, .StarRed)
+    out.push(","); push_xy_array(mut out, "secret_stashes", d, .SecretStash)
     out.push(","); push_patrol_enemy_array(mut out, "spiders", d, .Spider)
     out.push(","); push_patrol_enemy_array(mut out, "jumping_spiders", d, .JumpingSpider)
     out.push(","); push_patrol_enemy_array(mut out, "fish", d, .Fish)
+    out.push(","); push_patrol_enemy_array(mut out, "faster_fish", d, .FasterFish)
     out.push(","); push_bird_array(mut out, "birds", d, false)
     out.push(","); push_bird_array(mut out, "faster_birds", d, true)
     out.push(","); push_xy_array(mut out, "keys", d, .Key)
     out.push(","); push_xy_array(mut out, "p_switches", d, .PSwitch)
     out.push(","); push_xy_array(mut out, "checkpoints", d, .Checkpoint)
+
+    let has_wf = false
+    let wfx = 0
+    let wfy = 200
+    let has_ws = false
+    let wsx = 0
+    let wsy = 150
+    let has_tr = false
+    let has_sz = false
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .WonderFlower { has_wf = true; wfx = e.x_px.to_i32(); wfy = e.y_px.to_i32() }
+        if e.kind == .WonderSeed { has_ws = true; wsx = e.x_px.to_i32(); wsy = e.y_px.to_i32() }
+        if e.kind == .TrackRail { has_tr = true }
+        if e.kind == .SensorZone { has_sz = true }
+    }
+    if has_wf { out.push(",\"wonder_flower\":{\"x\":${wfx},\"y\":${wfy}}") }
+    if has_ws { out.push(",\"wonder_seed\":{\"x\":${wsx},\"y\":${wsy}}") }
+    if has_tr && !has_extra_json_key(d, "tracks") {
+        out.push(",\"tracks\":[")
+        let tr_first = true
+        for i in 0..d.entities.len() {
+            let e = d.entities[i]
+            if e.kind == .TrackRail {
+                if !tr_first { out.push(",") }
+                tr_first = false
+                let x1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + 144.0f32 }
+                let spd = if e.has_speed { e.speed } else { 96.0f32 }
+                out.push("{\"uid\":\"tr_${e.id}\",\"mode\":\"ping_pong\",\"speed\":${spd.to_i32()},\"nodes\":[{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}},{\"x\":${x1.to_i32()},\"y\":${e.y_px.to_i32()}}]}")
+            }
+        }
+        out.push("]")
+    }
+    if has_sz && !has_extra_json_key(d, "sensors") {
+        out.push(",\"sensors\":[")
+        let sz_first = true
+        for i in 0..d.entities.len() {
+            let e = d.entities[i]
+            if e.kind == .SensorZone {
+                if !sz_first { out.push(",") }
+                sz_first = false
+                let sw = std.num.max(32u32, e.tile_w * 32u32)
+                let sh = std.num.max(32u32, e.tile_h * 32u32)
+                out.push("{\"uid\":\"sz_${e.id}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${sw},\"h\":${sh},\"once\":true}")
+            }
+        }
+        out.push("]")
+    }
 
     let has_goal = false
     let gx = 0
