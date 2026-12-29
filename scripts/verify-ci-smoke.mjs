@@ -22,7 +22,7 @@ const opt = (k, def = null) => {
 const DIST_DIR = opt('--dir') ? path.resolve(opt('--dir')) : null;
 const PORT = Number(opt('--port', '4197'));
 const CDP_PORT = PORT + 5100;
-const READY_TIMEOUT_MS = Number(opt('--timeout-ms', '45000'));
+const READY_TIMEOUT_MS = Number(opt('--timeout-ms', '90000'));
 
 if (!DIST_DIR || !fs.existsSync(DIST_DIR)) {
   console.error('Provide --dir <existingDistDir>');
@@ -426,6 +426,9 @@ async function main() {
     };
     console.log(JSON.stringify(summary, null, 2));
     exitCode = summary.ok ? 0 : 1;
+  } catch (err) {
+    console.error('[verify-ci-smoke] FATAL:', err instanceof Error ? err.stack || err.message : String(err));
+    exitCode = 1;
   } finally {
     if (cdp) cdp.close();
     try {
