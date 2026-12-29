@@ -11,21 +11,24 @@ pub fn out_line(tag: str, msg: str) needs { std.sys.Stdio } {
     }
 }
 
-pub fn desktop_pack_has_rgb_normals() -> bool needs { std.sys.Fs } {
-    let txt = try {
-        std.sys.Fs.read_text("desktop/assets-blood/manifest.json")?
+priv fn try_read_manifest_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
     } catch {
-        std.sys.IoError { .. } => {
-            try {
-                std.sys.Fs.read_text("../desktop/assets-blood/manifest.json")?
-            } catch {
-                std.sys.IoError { .. } => "",
-                std.Malformed { .. } => "",
-            }
-        },
-        std.Malformed { .. } => "",
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
-    txt.contains("rgb_xyz_v2")
+}
+
+pub fn desktop_pack_has_rgb_normals() -> bool needs { std.sys.Fs } {
+    let txt_opt: Option<str> = match try_read_manifest_text("desktop/assets-blood/manifest.json") {
+        .Some(s) => .Some(s),
+        .None => try_read_manifest_text("../desktop/assets-blood/manifest.json"),
+    }
+    match txt_opt {
+        .Some(txt) => txt.contains("rgb_xyz_v2"),
+        .None => false,
+    }
 }
 
 pub fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {

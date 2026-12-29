@@ -885,9 +885,6 @@ priv fn bk_cloud_vortex_tower(mut op: fletch_3d.Mesh3D, mut aurora: fletch_3d.Me
     let cl_sh = fletch_core.Rgba.rgb(142u8, 182u8, 226u8)
     let cl_b = fletch_core.Rgba.rgb(184u8, 212u8, 240u8)
     let cl_t = fletch_core.Rgba.rgb(255u8, 252u8, 242u8)
-    let mist_bot = fletch_core.Rgba.new(146u8, 206u8, 250u8, 96u8)
-    let mist_mid = fletch_core.Rgba.new(178u8, 222u8, 254u8, 72u8)
-    let mist_top = fletch_core.Rgba.new(210u8, 236u8, 255u8, 46u8)
     let gold_mist = fletch_core.Rgba.rgb(255u8, 238u8, 198u8)
     // Sculpted ascending cumulus spiral vortex tower + crisp sky-blue wind rings & translucent mist column
     bk_sphere(mut op, math.Vec3.new(base.x - 0.58f32 * s, base.y + 0.14f32 * s, base.z + 0.10f32 * s), 0.78f32 * s, 0.34f32 * s, 0.58f32 * s, 7u32, 10u32, cl_sh, cl_t)
@@ -2954,7 +2951,6 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             while fx <= world_w3d + 6.0f32 {
                 let fz = -11.5f32 - bk_hash(209i32, fi, 3i32) * 3.0f32
                 let frad = 0.95f32 + bk_hash(209i32, fi, 5i32) * 0.42f32
-                let fy_base = 1.62f32 + bk_hash(209i32, fi, 7i32) * 0.24f32
                 let f_side: f32 = if fi % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
                 let far_leaf_mid = bk_lerp_rgba(far_leaf_b, far_leaf_t, 0.55f32)
                 bk_taper_cyl(mut op, math.Vec3.new(fx, -4.5f32, fz), frad * 1.35f32, frad * 0.86f32, 15.5f32, 10u32, far_bark_b, far_bark_t)
@@ -2967,7 +2963,6 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 fi = fi + 1i32
             }
             // Sinuous ancient canopy arch trees with flared buttress roots + vaulted overhead ceiling drapes
-            let leaf_b = fletch_core.Rgba.rgb(38u8, 116u8, 52u8)
             let tx: f32 = 1.5f32
             let ti: i32 = 0i32
             while tx <= world_w3d + 3.0f32 {

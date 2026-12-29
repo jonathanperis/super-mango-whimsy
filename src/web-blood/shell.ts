@@ -23,6 +23,13 @@ import { loadJsonStorage, saveJsonStorage } from '../core/storage';
 import { decodeLevelShareCode, importLevelFromJson } from '../level/codec';
 import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageRecord } from '../level/types';
 import { CAMPAIGN_WORLDS, findCampaignStage } from '../level/worlds';
+import {
+  STEAM_ACHIEVEMENTS,
+  recordCoinCollected,
+  recordStageClear,
+  recordWonderCoinCollected,
+  recordWonderSeedCollected,
+} from '../platform/steamProgress';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
 import {
   WEB_INPUT_PACKET_EX_BYTES,
@@ -161,6 +168,13 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_get_player_y?: (handle: bigint) => number;
   mango_web_set_ui_overlay: (handle: bigint, enabled: number) => number;
   mango_web_set_reduced_shake: (handle: bigint, enabled: number) => number;
+  mango_web_set_graphics_options: (
+    handle: bigint,
+    qualityTier: number,
+    gtao: number,
+    dof: number,
+    bloom: number,
+  ) => number;
   mango_web_set_paused: (handle: bigint, paused: number) => number;
   mango_web_restart_stage: (handle: bigint) => number;
   mango_web_next_stage: (handle: bigint) => number;
@@ -257,11 +271,15 @@ export interface BloodWebQaApi {
   wasmMemoryBytes: number;
   meshSyncCount: number;
   texSyncCount: number;
+  graphicsOptions: { quality: GameSettings['quality']; gtao: boolean; dof: boolean; bloom: boolean };
   errors: string[];
   selectStage: (stageId: string) => Promise<boolean>;
   setStudioMode: (inStudio: boolean) => void;
   setQaCamera: (active: boolean, camX: number, playerXPx: number, playerYPx: number) => void;
   setQaWonder: (mix: number) => void;
+  setGraphicsOptions: (
+    opts: Partial<{ quality: GameSettings['quality']; gtao: boolean; dof: boolean; bloom: boolean }>,
+  ) => boolean;
   setLoopPaused?: (paused: boolean) => void;
   waitFrames: (count: number) => Promise<void>;
   getCanvasSize: () => { width: number; height: number };
@@ -724,11 +742,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     wasmMemoryBytes: 0,
     meshSyncCount: 0,
     texSyncCount: 0,
+    graphicsOptions: { quality: 'ultra', gtao: true, dof: true, bloom: true },
     errors,
     selectStage: async () => false,
     setStudioMode: () => {},
     setQaCamera: () => {},
     setQaWonder: () => {},
+    setGraphicsOptions: () => false,
     waitFrames: async () => {},
     getCanvasSize: () => ({ width: activeCanvas.width, height: activeCanvas.height }),
   };
@@ -1099,7 +1119,51 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       timer: false,
       reducedShake: false,
       touchMode: 'auto',
+      quality: 'ultra',
+      gtao: true,
+      dof: true,
+      bloom: true,
       ...savedSettings,
+    };
+    if (shotParam) {
+      currentSettings.quality = 'ultra';
+      currentSettings.gtao = true;
+      currentSettings.dof = true;
+      currentSettings.bloom = true;
+    } else {
+      if (currentSettings.quality !== 'balanced' && currentSettings.quality !== 'high' && currentSettings.quality !== 'ultra' && currentSettings.quality !== 'cinematic') {
+        currentSettings.quality = 'ultra';
+      }
+      currentSettings.gtao = savedSettings.gtao !== false;
+      currentSettings.dof = savedSettings.dof !== false;
+      currentSettings.bloom = savedSettings.bloom !== false;
+    }
+    const qualityToTier = (q: GameSettings['quality'] | undefined): number => {
+      if (q === 'balanced') return 0;
+      if (q === 'high') return 1;
+      if (q === 'cinematic') return 3;
+      return 2;
+    };
+    const applyGraphicsOptions = (): boolean => {
+      const quality = (currentSettings.quality ?? 'ultra') as GameSettings['quality'];
+      const gtao = currentSettings.gtao !== false;
+      const dof = currentSettings.dof !== false;
+      const bloom = currentSettings.bloom !== false;
+      currentSettings.quality = quality;
+      currentSettings.gtao = gtao;
+      currentSettings.dof = dof;
+      currentSettings.bloom = bloom;
+      qa.graphicsOptions = { quality, gtao, dof, bloom };
+      const ok = e.mango_web_set_graphics_options(handle, qualityToTier(quality), gtao ? 1 : 0, dof ? 1 : 0, bloom ? 1 : 0);
+      return ok !== 0;
+    };
+    const ACH_TITLES = new Map(STEAM_ACHIEVEMENTS.map((a) => [a.id, a.name]));
+    const notifyUnlockedAchievements = (ids: string[]) => {
+      if (shotParam || !hudUi || ids.length === 0) return;
+      for (const id of ids) {
+        const title = ACH_TITLES.get(id) ?? id;
+        hudUi.showToast(`Achievement Unlocked: ${title}`, 2600, 'whimsy');
+      }
     };
     const rawVolumes = shotParam
       ? DEFAULT_VOLUMES
@@ -1123,6 +1187,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const world1RecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(WORLD1_RECORDS_KEY);
     const customRecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(CUSTOM_RECORDS_KEY);
     e.mango_web_set_reduced_shake(handle, currentSettings.reducedShake ? 1 : 0);
+    applyGraphicsOptions();
 
     let hudUi: HudUI | null = null;
     let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
@@ -1476,14 +1541,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           } else if (key === 'reducedShake') {
             currentSettings.reducedShake = Boolean(value);
             e.mango_web_set_reduced_shake(handle, currentSettings.reducedShake ? 1 : 0);
+    applyGraphicsOptions();
           } else if (key === 'quality') {
-            currentSettings.quality = value as GameSettings['quality'];
+            const q = value as GameSettings['quality'];
+            currentSettings.quality = q;
+            currentSettings.gtao = q === 'ultra' || q === 'cinematic';
+            hudUi?.syncSettingsUi(currentSettings, currentVolumes);
+            applyGraphicsOptions();
           } else if (key === 'gtao') {
             currentSettings.gtao = Boolean(value);
+            applyGraphicsOptions();
           } else if (key === 'dof') {
             currentSettings.dof = Boolean(value);
+            applyGraphicsOptions();
           } else if (key === 'bloom') {
             currentSettings.bloom = Boolean(value);
+            applyGraphicsOptions();
           }
           if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
         },
@@ -1979,10 +2052,41 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.wonderMix = Math.max(0, Math.min(1, mix));
       }
     };
+    qa.setGraphicsOptions = (gfx) => {
+      if (gfx.quality) currentSettings.quality = gfx.quality;
+      if (typeof gfx.gtao === 'boolean') currentSettings.gtao = gfx.gtao;
+      if (typeof gfx.dof === 'boolean') currentSettings.dof = gfx.dof;
+      if (typeof gfx.bloom === 'boolean') currentSettings.bloom = gfx.bloom;
+      hudUi?.syncSettingsUi(currentSettings, currentVolumes);
+      return applyGraphicsOptions();
+    };
     qa.setLoopPaused = (paused: boolean) => {
       loopPaused = Boolean(paused);
       if (!loopPaused && !disposed && rafId === 0) {
-        rafId = requestAnimationFrame(stepFrame);
+        if (!shotParam && 'serviceWorker' in navigator) {
+      const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
+      const swScope = opts.startInStudio ? '../../' : '../';
+      const rootRel = (rel: string) => `${basePath}${rel}`;
+      void navigator.serviceWorker
+        .register(swUrl, { scope: swScope })
+        .then(() => navigator.serviceWorker.ready)
+        .then((reg) => {
+          reg.active?.postMessage({
+            type: 'CACHE_URLS',
+            urls: [
+              rootRel('blood/'),
+              rootRel('blood/index.html'),
+              rootRel('blood/editor/'),
+              rootRel('blood/editor/index.html'),
+              rootRel('wasm/mango_web.wasm.gz'),
+              rootRel('data/campaign_stages.json.gz'),
+            ],
+          });
+        })
+        .catch(() => {});
+    }
+
+    rafId = requestAnimationFrame(stepFrame);
       }
     };
     qa.waitFrames = (count: number) =>
@@ -2346,6 +2450,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             // World-space floating popups + bottom toast notifications on monotonic gameplay transitions
             if (hudEventsInit) {
               if (hSnap.coins > prevEvtCoins) {
+                if (!shotParam && !qa.inStudio) recordCoinCollected(hSnap.coins - prevEvtCoins);
                 hudUi.popScore();
                 spawnWorldPopup('+100', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
               }
@@ -2375,6 +2480,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 hudUi.showToast('Checkpoint Reached!', 1600, 'checkpoint');
               }
               if (hSnap.wonderCoins > prevEvtWonderCoins) {
+                if (!shotParam && !qa.inStudio) recordWonderCoinCollected();
                 const wcTotal = Math.max(hSnap.totalWonderCoins, hSnap.wonderCoins);
                 const wcTxt = wcTotal > 0 && hSnap.wonderCoins >= wcTotal
                   ? `ALL ${hSnap.wonderCoins}/${wcTotal} WHIMSY`
@@ -2388,6 +2494,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 hudUi.showToast('WHIMSY BLOOM! Ride the Wave!', 2200, 'whimsy');
               }
               if (hSnap.wonderSeedCollected && !prevEvtWonderSeed) {
+                if (!shotParam && !qa.inStudio) notifyUnlockedAchievements(recordWonderSeedCollected());
                 hudUi.popScore();
                 spawnWorldPopup('WHIMSY SEED! +1000', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.22);
                 hudUi.showToast('WHIMSY SEED! +1000', 2200, 'whimsy');
@@ -2446,6 +2553,21 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 });
                 saveRecordMap(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recMap);
                 syncHudStageMeta(qa.stageId);
+                if (!qa.inStudio) {
+                  notifyUnlockedAchievements(
+                    recordStageClear({
+                      stageId: recKey,
+                      phaseCode: isCustom ? activeCustomLevel?.phaseCode : meta?.phaseCode,
+                      worldNumber: meta?.worldNum,
+                      isCustomStage: isCustom,
+                      rank,
+                      noDamage,
+                      underPar,
+                      allWonderCoins: wonderTotal > 0 && hSnap.wonderCoins >= wonderTotal,
+                      hasWonderSeed: hasSeed,
+                    }),
+                  );
+                }
               }
               hudUi.showStageClear({
                 score: hSnap.score,
@@ -2598,6 +2720,29 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       (earlyDeviceLostReason || earlyGpuErrorMessage || gpuErrorCount >= 1 || renderer?.isLost?.())
     ) {
       await fallbackToWebGl2(earlyDeviceLostReason || earlyGpuErrorMessage || 'early WebGPU init error');
+    }
+
+    if (!shotParam && 'serviceWorker' in navigator) {
+      const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
+      const swScope = opts.startInStudio ? '../../' : '../';
+      const rootRel = (rel: string) => `${basePath}${rel}`;
+      void navigator.serviceWorker
+        .register(swUrl, { scope: swScope })
+        .then(() => navigator.serviceWorker.ready)
+        .then((reg) => {
+          reg.active?.postMessage({
+            type: 'CACHE_URLS',
+            urls: [
+              rootRel('blood/'),
+              rootRel('blood/index.html'),
+              rootRel('blood/editor/'),
+              rootRel('blood/editor/index.html'),
+              rootRel('wasm/mango_web.wasm.gz'),
+              rootRel('data/campaign_stages.json.gz'),
+            ],
+          });
+        })
+        .catch(() => {});
     }
 
     rafId = requestAnimationFrame(stepFrame);
