@@ -1,0 +1,742 @@
+namespace mango_render
+
+@derive(Copy)
+pub struct StagePos2D {
+    pub x_px: f32
+    pub y_px: f32
+    pub reward_kind: u8 = 0u8
+    pub init_vx: f32 = 36.0f32
+}
+
+@derive(Copy)
+pub struct StageBridgeDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub brick_count: u32
+}
+
+@derive(Copy)
+pub struct StageFloatPlatDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub tile_count: u32
+    pub is_dynamic: bool
+}
+
+@derive(Copy)
+pub struct StageBouncepadDesc {
+    pub x_px: f32
+    pub is_medium: bool
+    pub is_high: bool
+}
+
+@derive(Copy)
+pub struct StageAxeDesc {
+    pub pillar_x_px: f32
+    pub y_px: f32
+    pub is_spin: bool
+}
+
+@derive(Copy)
+pub struct StageSawDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub patrol_x0: f32
+    pub patrol_x1: f32
+}
+
+@derive(Copy)
+pub struct StageRowDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub tile_count: u32
+    pub is_brown: bool = false
+}
+
+@derive(Copy)
+pub struct StageBirdDesc {
+    pub x_px: f32
+    pub base_y_px: f32
+    pub patrol_x0: f32
+    pub patrol_x1: f32
+    pub fast: bool
+}
+
+@derive(Copy)
+pub struct StageRailDesc {
+    /// 0 = HORIZ, 1 = VERT, 2 = RECT
+    pub layout_kind: u8
+    pub x_px: f32
+    pub y_px: f32
+    pub w_tiles: u32
+    pub h_tiles: u32
+}
+
+@derive(Copy)
+pub struct StageTrackSegDesc {
+    pub x0_px: f32
+    pub y0_px: f32
+    pub x1_px: f32
+    pub y1_px: f32
+}
+
+@derive(Copy)
+pub struct StageWindZoneDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub w_px: f32
+    pub h_px: f32
+    pub force_x: f32
+    pub force_y: f32
+}
+
+/// Pure parsed stage geometry & entity snapshot driving `DioramaRenderer` (`caps: []`).
+pub struct StageVisualData {
+    pub id: str
+    pub biome: mango_core.BiomeId
+    pub lighting: mango_core.LightingPreset
+    pub screen_count: u32
+    pub floor_gaps_px: Vec<f32>
+    pub platforms: Vec<TerrainPlatformDesc>
+    pub coins: Vec<StagePos2D>
+    pub stars: Vec<StagePos2D>
+    pub green_stars: Vec<StagePos2D>
+    pub red_stars: Vec<StagePos2D>
+    pub wonder_coins: Vec<StagePos2D>
+    pub wonder_buds: Vec<StagePos2D>
+    pub has_wonder_flower: bool
+    pub wonder_flower: StagePos2D
+    pub has_wonder_seed: bool
+    pub wonder_seed: StagePos2D
+    pub has_last_star: bool
+    pub last_star: StagePos2D
+    pub spiders: Vec<StagePos2D>
+    pub jumping_spiders: Vec<StagePos2D>
+    pub fish: Vec<StagePos2D>
+    pub faster_fish: Vec<StagePos2D>
+    pub birds: Vec<StageBirdDesc>
+    pub axe_traps: Vec<StageAxeDesc>
+    pub circular_saws: Vec<StageSawDesc>
+    pub spike_rows: Vec<StageRowDesc>
+    pub spike_platforms: Vec<StageRowDesc>
+    pub spike_blocks: Vec<StagePos2D>
+    pub fire_flames: Vec<f32>
+    pub blue_flames: Vec<f32>
+    pub keys: Vec<StagePos2D>
+    pub p_switches: Vec<StagePos2D>
+    pub ladders: Vec<StageRowDesc>
+    pub ropes: Vec<StageRowDesc>
+    pub bridges: Vec<StageBridgeDesc>
+    pub float_platforms: Vec<StageFloatPlatDesc>
+    pub bouncepads: Vec<StageBouncepadDesc>
+    pub checkpoints: Vec<StagePos2D>
+    pub rails: Vec<StageRailDesc>
+    pub tracks: Vec<StageTrackSegDesc>
+    pub has_fluid_override: bool = false
+    pub fluid_override: mango_core.FluidKind = .Water
+    pub secret_stashes: Vec<StagePos2D> = []
+    pub vines: Vec<StageRowDesc> = []
+    pub phase_code: str = ""
+    pub wind_zones: Vec<StageWindZoneDesc> = []
+}
+
+priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => n.to_f32(),
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s.clone(),
+            .None => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) -> Vec<StagePos2D> {
+    let out: Vec<StagePos2D> = []
+    if root.get(key) is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                out.push(StagePos2D {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", default_y),
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
+    let id = doc_str(root, "id", "w1_p1")
+    let phase_code = doc_str(root, "phaseCode", id)
+    let biome_s = doc_str(root, "biome", "sunpetal_meadow")
+    let biome = mango_core.parse_biome_id(biome_s)
+    let def_light = mango_core.get_biome_info(biome).default_lighting
+    let lighting = match root.get("defaultLighting") {
+        .Some(lv) => match lv.as_str() {
+            .Some(ls) => mango_core.parse_lighting_preset(ls),
+            .None => def_light,
+        },
+        .None => def_light,
+    }
+    let screen_count = doc_u32(root, "screen_count", 5u32)
+
+    let floor_gaps_px: Vec<f32> = []
+    if root.get("floor_gaps") is .Some(gaps) {
+        for i in 0..gaps.len() {
+            if gaps.at(i) is .Some(gv) {
+                if gv.as_f64() is .Some(gn) {
+                    floor_gaps_px.push(gn.to_f32())
+                }
+            }
+        }
+    }
+
+    let platforms: Vec<TerrainPlatformDesc> = []
+    if root.get("platforms") is .Some(plats) {
+        for i in 0..plats.len() {
+            if plats.at(i) is .Some(pv) {
+                let surf = doc_str(pv, "surface", "terrace")
+                platforms.push(TerrainPlatformDesc {
+                    x_px: doc_f32(pv, "x", 0.0f32),
+                    tile_width: doc_u32(pv, "tile_width", 1u32),
+                    tile_height: doc_u32(pv, "tile_height", 1u32),
+                    is_pillar: surf == "pillar",
+                })
+            }
+        }
+    }
+
+    let coins = parse_pos_list(root, "coins", 160.0f32)
+    let stars = parse_pos_list(root, "star_yellows", 140.0f32)
+    let green_stars = parse_pos_list(root, "star_greens", 140.0f32)
+    let red_stars = parse_pos_list(root, "star_reds", 140.0f32)
+    let wonder_coins = parse_pos_list(root, "wonder_coins", 110.0f32)
+    let wonder_buds: Vec<StagePos2D> = []
+    if root.get("wonder_buds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let rw_s = doc_str(item, "reward", "coins")
+                let rk: u8 = if rw_s == "bounce" { 1u8 } else if rw_s == "sparkle" { 2u8 } else { 0u8 }
+                wonder_buds.push(StagePos2D {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 232.0f32),
+                    reward_kind: rk,
+                })
+            }
+        }
+    }
+    let spiders: Vec<StagePos2D> = []
+    if root.get("spiders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                spiders.push(StagePos2D {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 240.0f32),
+                    init_vx: doc_f32(item, "vx", 36.0f32),
+                })
+            }
+        }
+    }
+    let jumping_spiders: Vec<StagePos2D> = []
+    if root.get("jumping_spiders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                jumping_spiders.push(StagePos2D {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 240.0f32),
+                    init_vx: doc_f32(item, "vx", 46.0f32),
+                })
+            }
+        }
+    }
+    let fish = parse_pos_list(root, "fish", 290.0f32)
+    let faster_fish = parse_pos_list(root, "faster_fish", 290.0f32)
+    let keys = parse_pos_list(root, "keys", 160.0f32)
+    let p_switches = parse_pos_list(root, "p_switches", 232.0f32)
+    let checkpoints = parse_pos_list(root, "checkpoints", 252.0f32)
+    let secret_stashes = parse_pos_list(root, "secret_stashes", 220.0f32)
+    let has_fluid_override = false
+    let fluid_override: mango_core.FluidKind = .Water
+    if mango_core.parse_fluid_kind(doc_str(root, "fluid", "")) is .Some(fk) {
+        has_fluid_override = true
+        fluid_override = fk
+    }
+
+    let birds: Vec<StageBirdDesc> = []
+    if root.get("birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let bx = doc_f32(item, "x", 0.0f32)
+                birds.push(StageBirdDesc {
+                    x_px: bx,
+                    base_y_px: doc_f32(item, "base_y", 72.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", bx - 80.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", bx + 80.0f32),
+                    fast: false,
+                })
+            }
+        }
+    }
+    if root.get("faster_birds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let bx = doc_f32(item, "x", 0.0f32)
+                birds.push(StageBirdDesc {
+                    x_px: bx,
+                    base_y_px: doc_f32(item, "base_y", 64.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", bx - 96.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", bx + 96.0f32),
+                    fast: true,
+                })
+            }
+        }
+    }
+
+    let axe_traps: Vec<StageAxeDesc> = []
+    if root.get("axe_traps") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let mode = doc_str(item, "mode", "PENDULUM")
+                axe_traps.push(StageAxeDesc {
+                    pillar_x_px: doc_f32(item, "pillar_x", 0.0f32),
+                    y_px: doc_f32(item, "y", 124.0f32),
+                    is_spin: mode == "SPIN",
+                })
+            }
+        }
+    }
+
+    let circular_saws: Vec<StageSawDesc> = []
+    if root.get("circular_saws") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                let sx = doc_f32(item, "x", 0.0f32)
+                circular_saws.push(StageSawDesc {
+                    x_px: sx,
+                    y_px: doc_f32(item, "y", 160.0f32),
+                    patrol_x0: doc_f32(item, "patrol_x0", sx - 32.0f32),
+                    patrol_x1: doc_f32(item, "patrol_x1", sx + 32.0f32),
+                })
+            }
+        }
+    }
+
+    let spike_rows: Vec<StageRowDesc> = []
+    if root.get("spike_rows") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                spike_rows.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 236.0f32),
+                    tile_count: doc_u32(item, "tile_count", 2u32),
+                })
+            }
+        }
+    }
+    let spike_platforms: Vec<StageRowDesc> = []
+    if root.get("spike_platforms") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                spike_platforms.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 180.0f32),
+                    tile_count: doc_u32(item, "tile_count", 2u32),
+                })
+            }
+        }
+    }
+    let ladders: Vec<StageRowDesc> = []
+    if root.get("ladders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                ladders.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 172.0f32),
+                    tile_count: doc_u32(item, "tile_count", 4u32),
+                })
+            }
+        }
+    }
+    let ropes: Vec<StageRowDesc> = []
+    if root.get("ropes") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                ropes.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 172.0f32),
+                    tile_count: doc_u32(item, "tile_count", 3u32),
+                })
+            }
+        }
+    }
+    let vines: Vec<StageRowDesc> = []
+    if root.get("vines") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                vines.push(StageRowDesc {
+                    x_px: doc_f32(item, "x", 0.0f32),
+                    y_px: doc_f32(item, "y", 168.0f32),
+                    tile_count: doc_u32(item, "tile_count", 3u32),
+                    is_brown: doc_str(item, "vine_type", "green") == "brown",
+                })
+            }
+        }
+    }
+    let fire_flames: Vec<f32> = []
+    if root.get("fire_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                fire_flames.push(doc_f32(item, "x", 0.0f32))
+            }
+        }
+    }
+    let blue_flames: Vec<f32> = []
+    if root.get("blue_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                blue_flames.push(doc_f32(item, "x", 0.0f32))
+            }
+        }
+    }
+
+    let has_wonder_flower = false
+    let wonder_flower = StagePos2D { x_px: 0.0f32, y_px: 0.0f32 }
+    if root.get("wonder_flower") is .Some(wf) {
+        if wf.get("x") is .Some(_) {
+            has_wonder_flower = true
+            wonder_flower = StagePos2D { x_px: doc_f32(wf, "x", 0.0f32), y_px: doc_f32(wf, "y", 216.0f32) }
+        }
+    }
+    let has_wonder_seed = false
+    let wonder_seed = StagePos2D { x_px: 0.0f32, y_px: 0.0f32 }
+    if root.get("wonder_seed") is .Some(ws) {
+        if ws.get("x") is .Some(_) {
+            has_wonder_seed = true
+            wonder_seed = StagePos2D { x_px: doc_f32(ws, "x", 0.0f32), y_px: doc_f32(ws, "y", 152.0f32) }
+        }
+    }
+    let has_last_star = false
+    let last_star = StagePos2D { x_px: 1900.0f32, y_px: 126.0f32 }
+    if root.get("last_star") is .Some(ls) {
+        if ls.get("x") is .Some(_) {
+            has_last_star = true
+            last_star = StagePos2D { x_px: doc_f32(ls, "x", 1900.0f32), y_px: doc_f32(ls, "y", 126.0f32) }
+        }
+    }
+
+    let bridges: Vec<StageBridgeDesc> = []
+    if root.get("bridges") is .Some(brs) {
+        for i in 0..brs.len() {
+            if brs.at(i) is .Some(bv) {
+                bridges.push(StageBridgeDesc {
+                    x_px: doc_f32(bv, "x", 0.0f32),
+                    y_px: doc_f32(bv, "y", 172.0f32),
+                    brick_count: doc_u32(bv, "brick_count", 5u32),
+                })
+            }
+        }
+    }
+
+    let float_platforms: Vec<StageFloatPlatDesc> = []
+    if root.get("float_platforms") is .Some(fps) {
+        for i in 0..fps.len() {
+            if fps.at(i) is .Some(fpv) {
+                let fmode = doc_str(fpv, "mode", "STATIC")
+                let ftrack = doc_str(fpv, "trackId", "")
+                let fch = doc_u32(fpv, "channel", 0u32)
+                float_platforms.push(StageFloatPlatDesc {
+                    x_px: doc_f32(fpv, "x", 0.0f32),
+                    y_px: doc_f32(fpv, "y", 180.0f32),
+                    tile_count: doc_u32(fpv, "tile_count", 3u32),
+                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64 || fch > 0u32,
+                })
+            }
+        }
+    }
+
+    let spike_blocks: Vec<StagePos2D> = []
+    if root.get("spike_blocks") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(item) {
+                if mango_core.resolve_spike_block_preview_px(root, item) is .Some(pos) {
+                    spike_blocks.push(StagePos2D { x_px: pos.0, y_px: pos.1 })
+                } else if doc_str(item, "trackId", "").len() == 0u64 {
+                    let ridx = doc_u32(item, "rail_index", 0u32).to_u64()
+                    if ridx < float_platforms.len() {
+                        let fp = float_platforms[ridx]
+                        spike_blocks.push(StagePos2D { x_px: fp.x_px + 24.0f32, y_px: fp.y_px - 20.0f32 })
+                    }
+                }
+            }
+        }
+    }
+
+    let bouncepads: Vec<StageBouncepadDesc> = []
+    if root.get("bouncepads_small") is .Some(bps) {
+        for i in 0..bps.len() {
+            if bps.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: false })
+            }
+        }
+    }
+    if root.get("bouncepads_medium") is .Some(bpm) {
+        for i in 0..bpm.len() {
+            if bpm.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true, is_high: false })
+            }
+        }
+    }
+    if root.get("bouncepads_high") is .Some(bph) {
+        for i in 0..bph.len() {
+            if bph.at(i) is .Some(bpv) {
+                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: true })
+            }
+        }
+    }
+
+    let rails: Vec<StageRailDesc> = []
+    if root.get("rails") is .Some(rarr) {
+        for i in 0..rarr.len() {
+            if rarr.at(i) is .Some(rv) {
+                let lay = doc_str(rv, "layout", "HORIZ")
+                let layout_kind: u8 = if lay == "RECT" { 2u8 } else if lay == "VERT" { 1u8 } else { 0u8 }
+                rails.push(StageRailDesc {
+                    layout_kind,
+                    x_px: doc_f32(rv, "x", 0.0f32),
+                    y_px: doc_f32(rv, "y", 160.0f32),
+                    w_tiles: std.num.max(2u32, doc_u32(rv, "w", 2u32)),
+                    h_tiles: std.num.max(2u32, doc_u32(rv, "h", 2u32)),
+                })
+            }
+        }
+    }
+
+    let tracks: Vec<StageTrackSegDesc> = []
+    if root.get("tracks") is .Some(tarr) {
+        for i in 0..tarr.len() {
+            if tarr.at(i) is .Some(tv) {
+                let tmode = doc_str(tv, "mode", "ping_pong")
+                let tnodes: Vec<StagePos2D> = []
+                if tv.get("nodes") is .Some(narr) {
+                    for ni in 0..narr.len() {
+                        if narr.at(ni) is .Some(nv) {
+                            tnodes.push(StagePos2D {
+                                x_px: doc_f32(nv, "x", 0.0f32),
+                                y_px: doc_f32(nv, "y", 160.0f32),
+                            })
+                        }
+                    }
+                }
+                if tnodes.len() >= 2u64 {
+                    for ni in 0..(tnodes.len() - 1u64) {
+                        tracks.push(StageTrackSegDesc {
+                            x0_px: tnodes[ni].x_px,
+                            y0_px: tnodes[ni].y_px,
+                            x1_px: tnodes[ni + 1u64].x_px,
+                            y1_px: tnodes[ni + 1u64].y_px,
+                        })
+                    }
+                    if tmode == "loop" && tnodes.len() >= 3u64 {
+                        let last_i = tnodes.len() - 1u64
+                        tracks.push(StageTrackSegDesc {
+                            x0_px: tnodes[last_i].x_px,
+                            y0_px: tnodes[last_i].y_px,
+                            x1_px: tnodes[0].x_px,
+                            y1_px: tnodes[0].y_px,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    let wind_zones: Vec<StageWindZoneDesc> = []
+    if root.get("zones") is .Some(zarr) {
+        for i in 0..zarr.len() {
+            if zarr.at(i) is .Some(zv) {
+                if doc_str(zv, "kind", "") == "wind" {
+                    let fx = doc_f32(zv, "force_x", 0.0f32)
+                    let fy = doc_f32(zv, "force_y", 0.0f32)
+                    if std.f32.abs(fx) > 0.1f32 || std.f32.abs(fy) > 0.1f32 {
+                        wind_zones.push(StageWindZoneDesc {
+                            x_px: doc_f32(zv, "x", 0.0f32),
+                            y_px: doc_f32(zv, "y", 96.0f32),
+                            w_px: doc_f32(zv, "w", 72.0f32),
+                            h_px: doc_f32(zv, "h", 156.0f32),
+                            force_x: fx,
+                            force_y: fy,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    StageVisualData {
+        id,
+        biome,
+        lighting,
+        screen_count,
+        floor_gaps_px,
+        platforms,
+        coins,
+        stars,
+        green_stars,
+        red_stars,
+        wonder_coins,
+        wonder_buds,
+        has_wonder_flower,
+        wonder_flower,
+        has_wonder_seed,
+        wonder_seed,
+        has_last_star,
+        last_star,
+        spiders,
+        jumping_spiders,
+        fish,
+        faster_fish,
+        birds,
+        axe_traps,
+        circular_saws,
+        spike_rows,
+        spike_platforms,
+        spike_blocks,
+        fire_flames,
+        blue_flames,
+        keys,
+        p_switches,
+        ladders,
+        ropes,
+        bridges,
+        float_platforms,
+        bouncepads,
+        checkpoints,
+        rails,
+        tracks,
+        has_fluid_override,
+        fluid_override,
+        secret_stashes,
+        vines,
+        phase_code,
+        wind_zones,
+    }
+}
+
+/// Hardcoded canonical Stage `1-1` (`w1_p1` Sunpetal Outskirts) snapshot matching `src/level/phases/w1_p1.ts`
+/// so pure `Headless.Software` tests run with zero filesystem access.
+pub fn builtin_stage_1_1_visual() -> StageVisualData {
+    StageVisualData {
+        id: "w1_p1",
+        biome: .SunpetalMeadow,
+        lighting: .Sunny,
+        screen_count: 5u32,
+        floor_gaps_px: [0.0f32, 560.0f32, 960.0f32, 1280.0f32],
+        platforms: [
+            TerrainPlatformDesc { x_px: 168.0f32, tile_width: 3u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 472.0f32, tile_width: 1u32, tile_height: 2u32, is_pillar: true },
+            TerrainPlatformDesc { x_px: 600.0f32, tile_width: 1u32, tile_height: 2u32, is_pillar: true },
+            TerrainPlatformDesc { x_px: 808.0f32, tile_width: 2u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1568.0f32, tile_width: 3u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1808.0f32, tile_width: 1u32, tile_height: 1u32, is_pillar: false },
+            TerrainPlatformDesc { x_px: 1856.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false },
+        ],
+        coins: [
+            StagePos2D { x_px: 136.0f32, y_px: 192.0f32 },
+            StagePos2D { x_px: 184.0f32, y_px: 164.0f32 },
+            StagePos2D { x_px: 228.0f32, y_px: 152.0f32 },
+            StagePos2D { x_px: 272.0f32, y_px: 164.0f32 },
+            StagePos2D { x_px: 344.0f32, y_px: 148.0f32 },
+            StagePos2D { x_px: 528.0f32, y_px: 134.0f32 },
+            StagePos2D { x_px: 592.0f32, y_px: 124.0f32 },
+            StagePos2D { x_px: 700.0f32, y_px: 196.0f32 },
+            StagePos2D { x_px: 840.0f32, y_px: 174.0f32 },
+            StagePos2D { x_px: 964.0f32, y_px: 126.0f32 },
+            StagePos2D { x_px: 1296.0f32, y_px: 132.0f32 },
+            StagePos2D { x_px: 1396.0f32, y_px: 118.0f32 },
+            StagePos2D { x_px: 1496.0f32, y_px: 126.0f32 },
+            StagePos2D { x_px: 1600.0f32, y_px: 176.0f32 },
+            StagePos2D { x_px: 1748.0f32, y_px: 112.0f32 },
+        ],
+        stars: [StagePos2D { x_px: 856.0f32, y_px: 142.0f32 }],
+        green_stars: [],
+        red_stars: [],
+        wonder_coins: [
+            StagePos2D { x_px: 548.0f32, y_px: 92.0f32 },
+            StagePos2D { x_px: 1392.0f32, y_px: 66.0f32 },
+            StagePos2D { x_px: 1732.0f32, y_px: 148.0f32 },
+        ],
+        wonder_buds: [
+            StagePos2D { x_px: 112.0f32, y_px: 232.0f32, reward_kind: 0u8 },
+            StagePos2D { x_px: 1112.0f32, y_px: 232.0f32, reward_kind: 1u8 },
+            StagePos2D { x_px: 1444.0f32, y_px: 232.0f32, reward_kind: 2u8 },
+        ],
+        has_wonder_flower: true,
+        wonder_flower: StagePos2D { x_px: 1036.0f32, y_px: 216.0f32 },
+        has_wonder_seed: true,
+        wonder_seed: StagePos2D { x_px: 1632.0f32, y_px: 152.0f32 },
+        has_last_star: true,
+        last_star: StagePos2D { x_px: 1900.0f32, y_px: 126.0f32 },
+        spiders: [
+            StagePos2D { x_px: 688.0f32, y_px: 244.0f32, init_vx: 36.0f32 },
+            StagePos2D { x_px: 1172.0f32, y_px: 244.0f32, init_vx: -38.0f32 },
+        ],
+        jumping_spiders: [],
+        fish: [
+            StagePos2D { x_px: 576.0f32, y_px: 292.0f32 },
+            StagePos2D { x_px: 976.0f32, y_px: 292.0f32 },
+        ],
+        faster_fish: [],
+        birds: [],
+        axe_traps: [],
+        circular_saws: [],
+        spike_rows: [],
+        spike_platforms: [],
+        spike_blocks: [],
+        fire_flames: [],
+        blue_flames: [],
+        keys: [],
+        p_switches: [],
+        ladders: [],
+        ropes: [],
+        bridges: [StageBridgeDesc { x_px: 520.0f32, y_px: 172.0f32, brick_count: 5u32 }],
+        float_platforms: [
+            StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1096.0f32, y_px: 164.0f32, tile_count: 3u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1272.0f32, y_px: 182.0f32, tile_count: 4u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1372.0f32, y_px: 164.0f32, tile_count: 4u32, is_dynamic: false },
+            StageFloatPlatDesc { x_px: 1472.0f32, y_px: 174.0f32, tile_count: 4u32, is_dynamic: false },
+        ],
+        bouncepads: [
+            StageBouncepadDesc { x_px: 332.0f32, is_medium: false, is_high: false },
+            StageBouncepadDesc { x_px: 1732.0f32, is_medium: true, is_high: false },
+        ],
+        checkpoints: [StagePos2D { x_px: 924.0f32, y_px: 252.0f32 }],
+        rails: [],
+        tracks: [],
+        has_fluid_override: false,
+        fluid_override: .Water,
+        secret_stashes: [],
+        vines: [],
+    }
+}
+

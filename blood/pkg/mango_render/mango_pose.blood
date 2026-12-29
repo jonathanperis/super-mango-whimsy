@@ -1,0 +1,362 @@
+namespace mango_render
+
+/// Display flags for `DioramaRenderer.render_frame_live`.
+@derive(Copy, Eq)
+pub struct LiveFrameOptions {
+    pub clear_bg: bool
+    pub draw_debug: bool
+}
+
+/// Visual orientation & squash-stretch parameters for Mango during live gameplay.
+@derive(Copy)
+pub struct MangoVisualPose {
+    pub x_px: f64
+    pub y_px: f64
+    pub facing_right: bool
+    pub scale_x: f32
+    pub scale_y: f32
+    pub yaw_rad: f32 = 0.0f32
+    pub roll_rad: f32 = 0.0f32
+    pub pitch_rad: f32 = 0.0f32
+    pub use_custom_rot: bool = false
+    pub pivot_lift_y: f32 = 0.0f32
+}
+
+/// Shared 1:1 visual orientation, spin-pivot lift, and squash-stretch driver used by both
+/// Web (`mango_web`) and Desktop (`mango_runtime`) loops, mirroring `Player._sync3DTransform`.
+@derive(Copy)
+pub struct MangoPoseDriver {
+    pub yaw_rad: f32 = -0.86f32
+    pub roll_rad: f32 = 0.0f32
+    pub pivot_lift_y: f32 = 0.0f32
+    pub sx: f32 = 1.0f32
+    pub sy: f32 = 1.0f32
+    pub is_victory: bool = false
+    pub victory_timer: f32 = 0.0f32
+}
+
+pub fn MangoPoseDriver.new() -> MangoPoseDriver {
+    MangoPoseDriver {}
+}
+
+pub fn MangoPoseDriver.reset(mut d: MangoPoseDriver) {
+    d.yaw_rad = -0.86f32
+    d.roll_rad = 0.0f32
+    d.pivot_lift_y = 0.0f32
+    d.sx = 1.0f32
+    d.sy = 1.0f32
+    d.is_victory = false
+    d.victory_timer = 0.0f32
+}
+
+/// Continues Victory orbit/bounce animation while the stage clear overlay is visible.
+pub fn MangoPoseDriver.step_victory(mut d: MangoPoseDriver, dt_raw: f32) {
+    let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
+    d.is_victory = true
+    d.victory_timer = d.victory_timer + dt
+    let target_yaw = -1.5707963f32 + std.f32.sin(d.victory_timer * 2.6f32) * 0.16f32
+    let raw_d = target_yaw - d.yaw_rad
+    let pi2 = 6.2831853f32
+    let d_yaw = raw_d - pi2 * std.f32.floor((raw_d + 3.14159265f32) / pi2)
+    d.yaw_rad = d.yaw_rad + d_yaw * std.f32.min(1.0f32, dt * 9.0f32)
+    let bounce = std.f32.abs(std.f32.sin(d.victory_timer * 5.2f32))
+    d.pivot_lift_y = bounce * 0.14f32
+    let stretch = (bounce - 0.35f32) * 0.14f32
+    let target_sx = 1.0f32 - stretch * 0.55f32
+    let target_sy = 1.0f32 + stretch
+    let target_roll = std.f32.sin(d.victory_timer * 10.4f32) * 0.085f32
+    let a = std.f32.min(1.0f32, dt * 12.0f32)
+    d.sx = d.sx + (target_sx - d.sx) * a
+    d.sy = d.sy + (target_sy - d.sy) * a
+    d.roll_rad = d.roll_rad + (target_roll - d.roll_rad) * a
+}
+
+pub fn MangoPoseDriver.on_step(
+    mut d: MangoPoseDriver,
+    rep: view mango_core.MangoFletchStepReport,
+    elapsed_sec: f32,
+    dt_raw: f32,
+) {
+    let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
+    let facing_sign: f32 = if rep.facing_dir < 0i8 { -1.0f32 } else { 1.0f32 }
+    d.is_victory = rep.goal_reached
+    d.victory_timer = rep.victory_timer
+    let is_victory_g = rep.goal_reached && rep.grounded
+    let abs_vx_px = std.f32.abs(rep.player_vel.x) * mango_core.TILE_SIZE.to_f32()
+    let idle_bias = if !is_victory_g && rep.grounded && !rep.on_climbable && abs_vx_px < 8.0f32 {
+        if rep.facing_dir < 0i8 { 0.12f32 } else { -0.12f32 }
+    } else {
+        0.0f32
+    }
+    let target_yaw = if is_victory_g {
+        -1.5707963f32 + std.f32.sin(rep.victory_timer * 2.6f32) * 0.16f32
+    } else if rep.on_climbable {
+        1.5707963f32 + (if rep.facing_dir < 0i8 { 0.18f32 } else { -0.18f32 })
+    } else if rep.facing_dir < 0i8 {
+        -2.2815926f32 + idle_bias
+    } else {
+        -0.86f32 + idle_bias
+    }
+    // Wrap yaw difference cleanly so Hero always swings through front-facing -PI/2!
+    let raw_d = target_yaw - d.yaw_rad
+    let pi2 = 6.2831853f32
+    let d_yaw = raw_d - pi2 * std.f32.floor((raw_d + 3.14159265f32) / pi2)
+    let yaw_rate = if is_victory_g { 9.0f32 } else { 13.0f32 }
+    d.yaw_rad = d.yaw_rad + d_yaw * std.f32.min(1.0f32, dt * yaw_rate)
+
+    let target_sx = 1.0f32
+    let target_sy = 1.0f32
+    let target_roll = 0.0f32
+    let vy_px = -rep.player_vel.y * mango_core.TILE_SIZE.to_f32()
+
+    if rep.is_rolling {
+        let spin = -6.2831853f32 * rep.roll_progress
+        d.roll_rad = spin
+        d.pivot_lift_y = 0.26f32 * (1.0f32 - std.f32.cos(spin))
+        target_sx = 1.16f32; target_sy = 0.78f32
+    } else if !rep.grounded && rep.is_roll_jumping && rep.flip_progress < 0.999f32 {
+        let spin = -6.2831853f32 * rep.flip_progress
+        d.roll_rad = spin
+        d.pivot_lift_y = 0.24f32 * (1.0f32 - std.f32.cos(spin))
+        target_sx = 1.08f32; target_sy = 0.86f32
+    } else if !rep.grounded && rep.is_backflipping && rep.flip_progress < 0.999f32 {
+        let spin = 6.2831853f32 * rep.flip_progress
+        d.roll_rad = spin
+        d.pivot_lift_y = 0.25f32 * (1.0f32 - std.f32.cos(spin))
+        target_sx = 0.90f32; target_sy = 1.12f32
+    } else if !rep.grounded && rep.is_side_flipping && rep.flip_progress < 0.999f32 {
+        let spin = 6.2831853f32 * rep.flip_progress
+        d.roll_rad = spin
+        d.pivot_lift_y = 0.25f32 * (1.0f32 - std.f32.cos(spin))
+        target_sx = 0.94f32; target_sy = 1.08f32
+    } else {
+        if is_victory_g {
+            let bounce = std.f32.abs(std.f32.sin(rep.victory_timer * 5.2f32))
+            d.pivot_lift_y = bounce * 0.14f32
+            let stretch = (bounce - 0.35f32) * 0.14f32
+            target_sx = 1.0f32 - stretch * 0.55f32
+            target_sy = 1.0f32 + stretch
+            target_roll = std.f32.sin(rep.victory_timer * 10.4f32) * 0.085f32
+        } else {
+            if d.pivot_lift_y > 0.002f32 {
+                d.pivot_lift_y = d.pivot_lift_y * std.f32.max(0.0f32, 1.0f32 - dt * 22.0f32)
+            } else {
+                d.pivot_lift_y = 0.0f32
+            }
+            if rep.on_climbable {
+                target_roll = if abs_vx_px > 2.0f32 || std.f32.abs(vy_px) > 2.0f32 { std.f32.sin(elapsed_sec * 11.5f32) * 0.085f32 } else { 0.0f32 }
+            } else if rep.is_crouching {
+                target_sx = 1.18f32; target_sy = 0.72f32
+            } else if rep.is_skidding {
+                let vx_sign: f32 = if rep.player_vel.x >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                target_roll = vx_sign * facing_sign * 0.24f32
+                target_sx = 1.08f32; target_sy = 0.91f32
+            } else if rep.is_teetering {
+                let wave = std.f32.sin(elapsed_sec * 9.5f32)
+                let toward_edge = -rep.teeter_dir.to_f32() * facing_sign
+                target_roll = toward_edge * (0.11f32 + 0.085f32 * wave)
+                target_sx = 1.0f32 - 0.025f32 * wave
+                target_sy = 1.0f32 + 0.035f32 * wave
+            } else if rep.grounded && abs_vx_px > 25.0f32 {
+                let norm = std.f32.clamp(rep.player_vel.x / 6.3f32, -1.0f32, 1.0f32)
+                target_roll = -norm * facing_sign * 0.135f32
+            } else if rep.wall_sliding {
+                target_roll = -facing_sign * 0.18f32
+                target_sx = 0.92f32; target_sy = 1.07f32
+            } else if !rep.grounded {
+                if rep.is_fast_falling {
+                    target_sx = 0.88f32; target_sy = 1.14f32
+                } else if std.f32.abs(vy_px) < 48.0f32 {
+                    target_sx = 1.045f32; target_sy = 0.965f32
+                } else if vy_px > 210.0f32 {
+                    target_sx = 0.95f32; target_sy = 1.065f32
+                }
+                target_roll = std.f32.clamp((-vy_px / 460.0f32) * 0.095f32, -0.11f32, 0.11f32) * facing_sign
+            } else if abs_vx_px < 8.0f32 && rep.land_anim_timer <= 0.0f32 {
+                let br = std.f32.sin(elapsed_sec * 2.9f32)
+                target_sx = 1.0f32 - 0.008f32 * br
+                target_sy = 1.0f32 + 0.016f32 * br
+            }
+        }
+        d.roll_rad = d.roll_rad + (target_roll - d.roll_rad) * std.f32.min(1.0f32, dt * 12.0f32)
+    }
+
+    if rep.jumped || rep.bounced || rep.bloom_hop_triggered {
+        d.sx = 0.84f32; d.sy = 1.18f32
+    } else if rep.ground_pound_landed {
+        d.sx = 1.32f32; d.sy = 0.68f32
+    } else if rep.landed {
+        d.sx = 1.16f32; d.sy = 0.84f32
+    } else {
+        let a = std.f32.min(1.0f32, dt * 12.0f32)
+        d.sx = d.sx + (target_sx - d.sx) * a
+        d.sy = d.sy + (target_sy - d.sy) * a
+    }
+}
+
+pub fn MangoPoseDriver.to_pose(d: MangoPoseDriver, x_px: f64, y_px: f64, facing_right: bool) -> MangoVisualPose {
+    MangoVisualPose {
+        x_px,
+        y_px,
+        facing_right,
+        scale_x: d.sx,
+        scale_y: d.sy,
+        yaw_rad: d.yaw_rad,
+        roll_rad: d.roll_rad,
+        pitch_rad: 0.0f32,
+        use_custom_rot: true,
+        pivot_lift_y: d.pivot_lift_y,
+    }
+}
+
+priv fn hero_quat_from_pose(pose: MangoVisualPose) -> math.Quat {
+    if pose.use_custom_rot {
+        math.Quat.from_axis_angle(math.Vec3.Y, pose.yaw_rad)
+            .mul(math.Quat.from_axis_angle(math.Vec3.Z, pose.roll_rad))
+            .mul(math.Quat.from_axis_angle(math.Vec3.X, pose.pitch_rad))
+    } else {
+        let hero_yaw = if pose.facing_right { -0.86f32 } else { -2.2815926f32 }
+        math.Quat.from_axis_angle(math.Vec3.Y, hero_yaw)
+    }
+}
+
+/// Full 1:1 port of `Player._updateAnimation` (`src/gameplay/player.ts`) driving all 13 `mango.glb`
+/// clips via `AnimBlender3D` crossfades (fixing `"Win"` -> `"Victory"`) and all 7 GLB facial morphs:
+/// `[EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]`.
+pub fn update_mango_animation_and_morphs(
+    mut bank: AssetBank,
+    rep: view mango_core.MangoFletchStepReport,
+    sprint: bool,
+    elapsed_sec: f32,
+) {
+    let abs_vx_px = std.f32.abs(rep.player_vel.x) * mango_core.TILE_SIZE.to_f32()
+    let vy_px = -rep.player_vel.y * mango_core.TILE_SIZE.to_f32() // screen-Y down sign matching TS
+    let desired = "Idle"
+    let time_scale = 1.0f32
+    let looping = true
+
+    if rep.game_over {
+        desired = "Die"
+        time_scale = 1.0f32
+        looping = false
+    } else if rep.goal_reached {
+        desired = "Victory"
+        time_scale = 1.0f32
+    } else if rep.hurt_anim_timer > 0.0f32 {
+        desired = "Hurt"
+        time_scale = 1.1f32
+        looping = false
+    } else if rep.on_climbable {
+        desired = "Climb"
+        if vy_px < -2.0f32 {
+            time_scale = 1.25f32
+        } else if vy_px > 2.0f32 {
+            time_scale = 1.05f32
+        } else if abs_vx_px > 2.0f32 {
+            time_scale = 0.85f32
+        } else {
+            time_scale = 0.0f32
+        }
+    } else if rep.ground_pounding {
+        desired = "GroundPound"
+        time_scale = 1.15f32
+        looping = false
+    } else if rep.is_rolling {
+        desired = "Run"
+        time_scale = 1.45f32
+    } else if !rep.grounded {
+        if vy_px < 35.0f32 && !rep.is_fast_falling {
+            desired = "Jump"
+        } else {
+            desired = "Fall"
+        }
+        time_scale = if rep.is_fast_falling { 1.3f32 } else if std.f32.abs(vy_px) < 48.0f32 { 1.25f32 } else { 1.0f32 }
+    } else if rep.is_skidding {
+        desired = "Skid"
+        time_scale = 1.0f32
+        looping = false
+    } else if rep.is_crouching {
+        desired = "Idle"
+        time_scale = 0.65f32
+    } else if rep.land_anim_timer > 0.0f32 && abs_vx_px < 35.0f32 {
+        desired = "Land"
+        time_scale = 1.25f32
+        looping = false
+    } else if abs_vx_px > 10.0f32 {
+        let speed_norm = std.f32.min(1.5f32, abs_vx_px / 100.0f32)
+        if abs_vx_px < 175.0f32 && !sprint {
+            desired = "Walk"
+            time_scale = 0.72f32 + speed_norm * 0.52f32
+        } else {
+            desired = "Run"
+            time_scale = 0.58f32 + speed_norm * 0.68f32
+        }
+    } else if rep.idle_timer > 3.2f32 && !rep.is_teetering {
+        desired = "IdleFidget"
+        time_scale = 1.0f32
+    } else {
+        desired = "Idle"
+        time_scale = if rep.is_teetering { 1.35f32 } else { 1.0f32 }
+    }
+
+    let fade = if desired == "Jump" || desired == "Hurt" || desired == "GroundPound" {
+        0.06f32
+    } else if desired == "Skid" || desired == "Land" {
+        0.08f32
+    } else {
+        0.11f32
+    }
+    let _ = bank.crossfade_skinned_clip("mango", desired, fade, looping, time_scale)
+
+    // [EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]
+    let m: [f32; 7] = [0.0f32, 0.0f32, 0.35f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    if rep.game_over || desired == "Hurt" {
+        m[1] = 0.95f32; m[2] = 0.0f32; m[3] = 0.85f32; m[6] = 0.95f32
+    } else if rep.goal_reached {
+        m[0] = 1.0f32; m[2] = 1.0f32; m[6] = 0.82f32
+        m[4] = 0.28f32 + 0.14f32 * std.f32.sin(rep.victory_timer * 6.0f32)
+    } else if rep.ground_pounding {
+        m[1] = 0.75f32; m[2] = 0.0f32; m[3] = 0.65f32; m[5] = 0.95f32
+    } else if rep.is_rolling {
+        m[5] = 0.85f32; m[2] = 0.72f32; m[4] = 0.45f32
+    } else if rep.is_crouching {
+        m[5] = 0.50f32; m[2] = 0.20f32; m[4] = 0.55f32
+    } else if rep.is_skidding {
+        m[5] = 0.90f32; m[2] = 0.18f32; m[4] = 0.35f32
+    } else if rep.is_teetering {
+        m[1] = 0.55f32; m[2] = 0.0f32; m[3] = 0.48f32; m[6] = 0.85f32
+    } else if rep.on_climbable {
+        m[2] = 0.34f32; m[5] = 0.36f32; m[6] = 0.22f32
+    } else if !rep.grounded {
+        if rep.is_fast_falling {
+            m[5] = 0.92f32; m[2] = 0.20f32; m[4] = 0.25f32
+        } else if rep.wall_sliding {
+            m[5] = 0.85f32; m[2] = 0.22f32; m[4] = 0.22f32
+        } else if rep.is_backflipping {
+            m[0] = 0.72f32; m[2] = 0.92f32; m[6] = 0.78f32
+        } else if rep.is_side_flipping {
+            m[0] = 0.65f32; m[2] = 0.85f32; m[6] = 0.72f32
+        } else if vy_px < -320.0f32 {
+            m[0] = 0.50f32; m[2] = 0.75f32; m[6] = 0.68f32
+        } else if std.f32.abs(vy_px) < 90.0f32 {
+            m[2] = 0.55f32; m[6] = 0.74f32
+        } else if vy_px > 80.0f32 {
+            m[6] = 0.76f32
+            m[2] = if vy_px > 300.0f32 { 0.14f32 } else { 0.30f32 }
+            if vy_px > 300.0f32 { m[3] = 0.34f32 }
+        }
+    } else if rep.land_anim_timer > 0.0f32 {
+        m[4] = 0.62f32; m[2] = 0.34f32; m[6] = 0.18f32
+    } else if abs_vx_px > 165.0f32 || (sprint && abs_vx_px > 110.0f32) {
+        m[5] = 0.78f32; m[2] = 0.32f32
+    } else if abs_vx_px > 8.0f32 {
+        m[2] = 0.38f32; m[6] = 0.22f32; m[5] = 0.14f32
+    } else if rep.idle_timer > 1.8f32 {
+        m[0] = 0.20f32; m[2] = 0.44f32; m[6] = 0.18f32
+    } else {
+        m[2] = 0.36f32
+        m[6] = 0.16f32
+    }
+    bank.set_skinned_morphs_7("mango", m)
+}
+
