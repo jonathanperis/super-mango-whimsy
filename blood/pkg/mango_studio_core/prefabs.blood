@@ -1,4 +1,4 @@
-namespace mango_studio
+namespace mango_studio_core
 
 @derive(Copy)
 pub struct StudioPrefabEntity {
@@ -169,6 +169,7 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
         doc.creator_verified = false
         doc.clear_check_verified_digest = ""
         doc.dirty_3d = true
+        doc.rev = doc.rev + 1u64
     }
     inserted
 }

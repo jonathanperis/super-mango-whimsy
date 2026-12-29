@@ -1443,11 +1443,18 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (!entry) continue;
         const vc = md.vCount >>> 0;
         const vOff = md.vOff >>> 0;
+        const rawGen = md.gen >>> 0;
+        const reuse = (rawGen & 0x80000000) !== 0;
+        const cleanGen = (rawGen & 0x7FFFFFFF) >>> 0;
+        if (reuse && entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) {
+          seen.add(md.slot);
+          continue;
+        }
         if (vc === 0 || !jointsU8 || !weightsF32 ||
             !inRange(vOff * 4, vc * 4, jointsU8.length) ||
             !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
         seen.add(md.slot);
-        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
+        if (entry.sbuf && entry.sGen === cleanGen && entry.sVertCount === vc) continue;
         const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
         if (!entry.sbuf || packed.byteLength > entry.sCap) {
           if (entry.sbuf) entry.sbuf.destroy();
@@ -1456,7 +1463,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         }
         device.queue.writeBuffer(entry.sbuf, 0, packed);
         entry.sVertCount = vc;
-        entry.sGen = md.gen >>> 0;
+        entry.sGen = cleanGen;
       }
       for (const [slot, entry] of meshCache.entries()) {
         if (!seen.has(slot) && entry.sbuf) {

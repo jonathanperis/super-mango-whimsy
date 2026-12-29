@@ -1,16 +1,1 @@
 namespace mango_studio
-
-@derive(Copy, Eq, Show)
-pub enum StudioMode {
-    Edit
-    Playtest
-    Share
-}
-
-pub fn StudioMode.is_editing(m: StudioMode) -> bool {
-    match m {
-        .Edit => true,
-        .Playtest => false,
-        .Share => false,
-    }
-}

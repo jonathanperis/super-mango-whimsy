@@ -1,11 +1,11 @@
 namespace mango_studio
 
 pub struct StudioAppState {
-    pub mode: StudioMode = .Edit
-    pub tab: StudioTab = .Inspector
-    pub modal: StudioModal = .None
-    pub doc: StudioDoc
-    pub undo: StudioUndoStack
+    pub mode: mango_studio_core.StudioMode = .Edit
+    pub tab: mango_studio_core.StudioTab = .Inspector
+    pub modal: mango_studio_core.StudioModal = .None
+    pub doc: mango_studio_core.StudioDoc
+    pub undo: mango_studio_core.StudioUndoStack
     pub split_ratio: f32 = 0.62f32
     pub dock_w: i32 = 256
     pub pan_x_px: f32 = 0.0f32
@@ -22,7 +22,7 @@ pub struct StudioAppState {
     pub layer_terrain_open: bool = true
     pub layer_collect_open: bool = true
     pub layer_enemies_open: bool = true
-    pub workshop_items: Vec<WorkshopItemView>
+    pub workshop_items: Vec<mango_studio_core.WorkshopItemView>
     pub workshop_sort_tab: i32 = 0
     pub workshop_needs_legal: bool = false
     pub status_banner: str = "Ready - Edit/Playtest zero-reload"
@@ -35,9 +35,9 @@ pub struct StudioAppState {
     pub playtest_player_y: f32 = 1.0f32
     pub playtest_player_vx: f32 = 0.0f32
     pub playtest_player_vy: f32 = 0.0f32
-    pub prefabs: Vec<StudioPrefab>
+    pub prefabs: Vec<mango_studio_core.StudioPrefab>
     pub prefab_selected_idx: i64 = 0i64
-    pub pack_draft: StudioPackDraft
+    pub pack_draft: mango_studio_core.StudioPackDraft
     pub creator_vault: mango_core.CreatorVault
     pub creator_key_input: str = ""
     pub creator_key_state: fletch_ui.UiMultilineState
@@ -45,9 +45,20 @@ pub struct StudioAppState {
     pub minimap_dragging: bool = false
     pub pack_scroll_row: u64 = 0u64
     pub viewport_vis_w_px: f32 = 800.0f32
+    pub cached_pacing_valid: bool = false
+    pub cached_pacing_rev: u64 = 0u64
+    pub cached_pacing_id: str = ""
+    pub cached_pacing_digest: str = ""
+    pub cached_pacing_ent_len: u64 = 0u64
+    pub cached_pacing_screens: u32 = 0u32
+    pub cached_pacing: Vec<mango_core.ScreenPacingPoint>
+    pub cached_findings: Vec<mango_core.ReachabilityFinding>
+    pub pacing_recompute_count: u64 = 0u64
+    pub cached_qr_payload: str = ""
+    pub cached_qr_matrix: Option<mango_core.QrMatrix> = .None
 }
 
-pub fn StudioAppState.new_with_doc(move doc: StudioDoc) -> StudioAppState {
+pub fn StudioAppState.new_with_doc(move doc: mango_studio_core.StudioDoc) -> StudioAppState {
     let init_json = doc.to_json_string()
     let desc_state = fletch_ui.UiMultilineState.new()
     desc_state.word_wrap = true
@@ -55,15 +66,17 @@ pub fn StudioAppState.new_with_doc(move doc: StudioDoc) -> StudioAppState {
     let locked = mango_core.is_valid_creator_seal(doc.creator_seal)
     StudioAppState {
         doc,
-        undo: StudioUndoStack.new(init_json),
+        undo: mango_studio_core.StudioUndoStack.new(init_json),
         color_state: fletch_ui.UiColorPickerState.new(),
         desc_state,
         workshop_items: [],
-        prefabs: builtin_studio_prefabs(),
-        pack_draft: StudioPackDraft.new("pack_local", "My Course Pack"),
+        prefabs: mango_studio_core.builtin_studio_prefabs(),
+        pack_draft: mango_studio_core.StudioPackDraft.new("pack_local", "My Course Pack"),
         creator_vault: mango_core.CreatorVault.new(),
         creator_key_state: key_state,
         creator_locked: locked,
+        cached_pacing: [],
+        cached_findings: [],
     }
 }
 
@@ -138,18 +151,18 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
         if std.f32.abs(nav.nudge_x) > 0.01f32 || std.f32.abs(nav.nudge_y) > 0.01f32 {
             if st.doc.selected_idx() is .Some(si) {
                 let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
-                st.doc.entities[si].x_px = std.f32.clamp(snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
-                st.doc.entities[si].y_px = std.f32.clamp(snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+                st.doc.entities[si].x_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
+                st.doc.entities[si].y_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
                 push_undo_snapshot(mut st)
                 reload = true
             }
         }
         if nav.confirm_place {
-            let kinds = studio_palette_kinds()
+            let kinds = mango_studio_core.studio_palette_kinds()
             let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
             let _ = st.doc.add_entity(kinds[ki], st.pan_x_px + 200.0f32, 200.0f32)
             push_undo_snapshot(mut st)
-            st.status_banner = "Placed ${studio_entity_kind_label(kinds[ki])}"
+            st.status_banner = "Placed ${mango_studio_core.studio_entity_kind_label(kinds[ki])}"
             reload = true
         }
         if nav.delete_or_back {
@@ -197,7 +210,7 @@ priv fn idx_to_lighting(i: i32) -> mango_core.LightingPreset {
     }
 }
 
-priv fn entity_color(k: StudioEntityKind) -> fletch_core.Rgba {
+priv fn entity_color(k: mango_studio_core.StudioEntityKind) -> fletch_core.Rgba {
     match k {
         .Coin => fletch_core.Rgba.rgb(255u8, 212u8, 56u8),
         .WonderCoin => fletch_core.Rgba.rgb(248u8, 126u8, 255u8),
@@ -225,8 +238,8 @@ priv fn entity_color(k: StudioEntityKind) -> fletch_core.Rgba {
 }
 
 priv fn push_undo_snapshot(mut st: StudioAppState) {
-    st.doc.refresh_codes()
-    st.undo.push(st.doc.to_json_string())
+    let snap_json = st.doc.refresh_codes()
+    st.undo.push(snap_json)
     st.doc.dirty_3d = true
 }
 
@@ -244,7 +257,7 @@ priv fn apply_json_snapshot(mut st: StudioAppState, json_s: str) {
     }
     if parsed is .Some(d) {
         let keep_snap = st.doc.grid_snap
-        st.doc = StudioDoc.from_doc_node(d.root())
+        st.doc = mango_studio_core.StudioDoc.from_doc_node(d.root())
         st.doc.grid_snap = keep_snap
         st.doc.dirty_3d = true
         sync_creator_lock(mut st)
@@ -314,8 +327,6 @@ priv fn draw_blueprint_canvas(
     mut ui: fletch_ui.UiContext,
     rect: fletch_core.Rect,
     mut st: StudioAppState,
-    pacing: [mango_core.ScreenPacingPoint],
-    findings: [mango_core.ReachabilityFinding],
 ) -> bool needs { fletch_2d.Draw } {
     if rect.w < 40 || rect.h < 60 { return false }
     let changed = false
@@ -420,13 +431,13 @@ priv fn draw_blueprint_canvas(
             if st.creator_locked {
                 st.status_banner = "Locked by Creator Seal - unlock via Auth"
             } else {
-                let kinds = studio_palette_kinds()
+                let kinds = mango_studio_core.studio_palette_kinds()
                 let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
                 let wx_px = (mpos.x - origin_x) / z
                 let wy_px = 252.0f32 - (floor_screen_y - mpos.y) / z
                 let _ = st.doc.add_entity(kinds[ki], wx_px, wy_px)
                 push_undo_snapshot(mut st)
-                st.status_banner = "Placed ${studio_entity_kind_label(kinds[ki])}"
+                st.status_banner = "Placed ${mango_studio_core.studio_entity_kind_label(kinds[ki])}"
                 changed = true
             }
         } else if hit_id != 0u32 {
@@ -437,8 +448,8 @@ priv fn draw_blueprint_canvas(
     if st.drag_entity_id != 0u32 && st.mode == .Edit {
         if ui.mouse_down && !blocked && !st.creator_locked {
             if st.doc.selected_idx() is .Some(si) {
-                let nx = std.f32.max(0.0f32, snap_coord((mpos.x - origin_x) / z, st.doc.grid_snap))
-                let ny = std.f32.clamp(snap_coord(252.0f32 - (floor_screen_y - mpos.y) / z, st.doc.grid_snap), 32.0f32, 252.0f32)
+                let nx = std.f32.max(0.0f32, mango_studio_core.snap_coord((mpos.x - origin_x) / z, st.doc.grid_snap))
+                let ny = std.f32.clamp(mango_studio_core.snap_coord(252.0f32 - (floor_screen_y - mpos.y) / z, st.doc.grid_snap), 32.0f32, 252.0f32)
                 if st.doc.entities[si].x_px != nx || st.doc.entities[si].y_px != ny {
                     st.doc.entities[si].x_px = nx
                     st.doc.entities[si].y_px = ny
@@ -466,13 +477,13 @@ priv fn draw_blueprint_canvas(
     fletch_2d.draw_rectangle(strip_r.x, strip_r.y, strip_r.w, strip_r.h, fletch_core.Rgba.rgb(14u8, 20u8, 34u8))
     fletch_2d.draw_rectangle(strip_r.x, strip_r.y, strip_r.w, 1, fletch_core.Rgba.rgb(62u8, 86u8, 128u8))
     let err_cnt = 0u32
-    for i in 0..findings.len() {
-        if findings[i].is_error { err_cnt = err_cnt + 1u32 }
+    for i in 0..st.cached_findings.len() {
+        if st.cached_findings[i].is_error { err_cnt = err_cnt + 1u32 }
     }
-    let bar_n = if pacing.len() > 0u64 { pacing.len() } else { 1u64 }
+    let bar_n = if st.cached_pacing.len() > 0u64 { st.cached_pacing.len() } else { 1u64 }
     let bw = std.num.max(12, (strip_r.w - 16) / bar_n.to_i32())
-    for i in 0..pacing.len() {
-        let p = pacing[i]
+    for i in 0..st.cached_pacing.len() {
+        let p = st.cached_pacing[i]
         let bx = strip_r.x + 8 + i.to_i32() * bw
         let h_act = std.f32.clamp(p.intensity.to_f32() * 0.85f32, 0.08f32, 1.0f32) * 32.0f32
         let col = if p.hazard > 4.0 { fletch_core.Rgba.rgb(244u8, 92u8, 92u8) } else if p.reward > 4.0 { fletch_core.Rgba.rgb(255u8, 210u8, 64u8) } else { fletch_core.Rgba.rgb(88u8, 196u8, 255u8) }
@@ -483,11 +494,14 @@ priv fn draw_blueprint_canvas(
     changed
 }
 
-priv fn draw_qr_widget(rect: fletch_core.Rect, payload: str) needs { fletch_2d.Draw } {
-    let pb: [u8] = payload
-    let qr_opt = mango_core.encode_qr_matrix(pb)
+priv fn draw_qr_widget(mut st: StudioAppState, rect: fletch_core.Rect, payload: str) needs { fletch_2d.Draw } {
+    if st.cached_qr_payload != payload {
+        let pb: [u8] = payload
+        st.cached_qr_matrix = mango_core.encode_qr_matrix(pb)
+        st.cached_qr_payload = payload.clone()
+    }
     fletch_2d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, fletch_core.WHITE)
-    let .Some(qr) = qr_opt else {
+    let .Some(qr) = st.cached_qr_matrix else {
         fletch_2d.draw_rectangle_lines(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8, fletch_core.Rgba.rgb(200u8, 64u8, 64u8))
         return
     }
@@ -520,10 +534,21 @@ pub fn draw_studio_frame(
     let vh = std.num.max(240, viewport.h)
     fletch_2d.clear_background(fletch_core.Rgba.rgb(22u8, 26u8, 36u8))
 
-    let (pacing, findings) = st.doc.analyze_pacing()
+    if !st.cached_pacing_valid || st.cached_pacing_rev != st.doc.rev || st.cached_pacing_digest != st.doc.clear_check_digest || st.cached_pacing_id != st.doc.id || st.cached_pacing_ent_len != st.doc.entities.len() || st.cached_pacing_screens != st.doc.screen_count {
+        let (pc, fd) = st.doc.analyze_pacing()
+        st.cached_pacing = pc
+        st.cached_findings = fd
+        st.cached_pacing_valid = true
+        st.cached_pacing_rev = st.doc.rev
+        st.cached_pacing_id = st.doc.id.clone()
+        st.cached_pacing_digest = st.doc.clear_check_digest.clone()
+        st.cached_pacing_ent_len = st.doc.entities.len()
+        st.cached_pacing_screens = st.doc.screen_count
+        st.pacing_recompute_count = st.pacing_recompute_count + 1u64
+    }
     let err_cnt = 0u32
-    for i in 0..findings.len() {
-        if findings[i].is_error { err_cnt = err_cnt + 1u32 }
+    for i in 0..st.cached_findings.len() {
+        if st.cached_findings[i].is_error { err_cnt = err_cnt + 1u32 }
     }
 
     let res = StudioFrameResult {
@@ -547,7 +572,7 @@ pub fn draw_studio_frame(
         res.restart_playtest = true
     }
     if fletch_ui.ui_button(mut ui, 104u32, fletch_core.Rect { x: 248, y: 6, w: 68, h: 28 }, "Share") {
-        st.doc.refresh_codes()
+        let _ = st.doc.refresh_codes()
         st.modal = .SharePack
     }
     if fletch_ui.ui_button(mut ui, 105u32, fletch_core.Rect { x: 320, y: 6, w: 80, h: 28 }, "Workshop") {
@@ -617,7 +642,7 @@ pub fn draw_studio_frame(
     res.preview_rect = split.first
 
     // Bottom: Wide Blueprint 2D multi-screen timeline
-    if draw_blueprint_canvas(mut ui, split.second, mut st, pacing, findings) {
+    if draw_blueprint_canvas(mut ui, split.second, mut st) {
         res.reload_3d_stage = true
     }
 
@@ -662,7 +687,7 @@ pub fn draw_studio_frame(
                     if st.creator_locked {
                         st.status_banner = "Locked by Creator Seal"
                     } else {
-                        let kinds = studio_palette_kinds()
+                        let kinds = mango_studio_core.studio_palette_kinds()
                         let ki = std.num.clamp(st.palette_selected_idx, 0i64, 21i64).to_u64()
                         let _ = st.doc.add_entity(kinds[ki], st.pan_x_px + 256.0f32, 200.0f32)
                         push_undo_snapshot(mut st)
@@ -689,7 +714,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else if st.prefabs.len() > 0u64 {
                         let pi = std.num.clamp(st.prefab_selected_idx, 0i64, (st.prefabs.len() - 1u64).to_i64()).to_u64()
-                        let cnt = insert_prefab_into_doc(mut st.doc, st.prefabs[pi], st.pan_x_px + 240.0f32, 220.0f32)
+                        let cnt = mango_studio_core.insert_prefab_into_doc(mut st.doc, st.prefabs[pi], st.pan_x_px + 240.0f32, 220.0f32)
                         if cnt > 0u32 {
                             push_undo_snapshot(mut st)
                             st.status_banner = "Inserted ${cnt} entities from ${st.prefabs[pi].name}"
@@ -698,7 +723,7 @@ pub fn draw_studio_frame(
                     }
                 }
                 if fletch_ui.ui_button(mut ui, 356u32, fletch_core.Rect { x: inner.x, y: inner.y + inner.h - 32, w: inner.w, h: 28 }, "Save Sel as Prefab") {
-                    if capture_prefab_from_selection("Stamp #${st.prefabs.len() + 1u64}", st.doc, 96.0f32) is .Some(pf) {
+                    if mango_studio_core.capture_prefab_from_selection("Stamp #${st.prefabs.len() + 1u64}", st.doc, 96.0f32) is .Some(pf) {
                         st.prefabs.push(pf)
                         st.prefab_selected_idx = (st.prefabs.len() - 1u64).to_i64()
                         st.status_banner = "Saved personal prefab"
@@ -774,13 +799,13 @@ pub fn draw_studio_frame(
                         st.doc.description = prev_desc
                         st.status_banner = "Locked by Creator Seal"
                     } else {
-                        st.doc.refresh_codes()
+                        let _ = st.doc.refresh_codes()
                     }
                 }
                 y = y + 88
                 if st.doc.selected_idx() is .Some(si) && y + 54 <= inner.y + inner.h {
                     let e = st.doc.entities[si]
-                    ui.draw_text_at("Sel: ${studio_entity_kind_label(e.kind)} (${e.x_px.to_i32()},${e.y_px.to_i32()})", inner.x, y, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
+                    ui.draw_text_at("Sel: ${mango_studio_core.studio_entity_kind_label(e.kind)} (${e.x_px.to_i32()},${e.y_px.to_i32()})", inner.x, y, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
                     let hw = (inner.w - 6) / 2
                     if fletch_ui.ui_button(mut ui, 328u32, fletch_core.Rect { x: inner.x, y: y + 18, w: hw, h: 26 }, "Duplicate") {
                         if st.creator_locked {
@@ -811,7 +836,7 @@ pub fn draw_studio_frame(
                         let e = st.doc.entities[i]
                         if (e.kind == .Platform || e.kind == .Bridge || e.kind == .FloatPlatform || e.kind == .FloorGap) && ly + 22 < inner.y + inner.h {
                             let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
-                            if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
+                            if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                 st.doc.selected_entity_id = e.id
                             }
                             ly = ly + 23
@@ -828,7 +853,7 @@ pub fn draw_studio_frame(
                             let e = st.doc.entities[i]
                             if (e.kind == .Coin || e.kind == .WonderCoin || e.kind == .Star || e.kind == .GoalStar) && ly + 22 < inner.y + inner.h {
                                 let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
-                                if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
+                                if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                     st.doc.selected_entity_id = e.id
                                 }
                                 ly = ly + 23
@@ -839,19 +864,19 @@ pub fn draw_studio_frame(
             }
             _ => {
                 let py = inner.y
-                for i in 0..pacing.len() {
+                for i in 0..st.cached_pacing.len() {
                     if py + 28 > inner.y + inner.h { break }
-                    let p = pacing[i]
+                    let p = st.cached_pacing[i]
                     fletch_ui.ui_progress_bar(ui, fletch_core.Rect { x: inner.x, y: py, w: inner.w, h: 22 }, std.f32.clamp(p.intensity.to_f32(), 0.0f32, 1.0f32), "S${p.screen} A:${p.action.to_i32()} H:${p.hazard.to_i32()} R:${p.reward.to_i32()}")
                     py = py + 26
                 }
                 py = py + 6
-                if findings.len() == 0u64 {
+                if st.cached_findings.len() == 0u64 {
                     ui.draw_text_at("0 reachability issues", inner.x, py, fletch_core.Rgba.rgb(120u8, 240u8, 152u8))
                 } else {
-                    for i in 0..findings.len() {
+                    for i in 0..st.cached_findings.len() {
                         if py + 18 > inner.y + inner.h { break }
-                        let f = findings[i]
+                        let f = st.cached_findings[i]
                         let fc = if f.is_error { fletch_core.Rgba.rgb(255u8, 118u8, 118u8) } else { fletch_core.Rgba.rgb(255u8, 208u8, 92u8) }
                         ui.draw_text_at("S${f.screen}: ${f.message}", inner.x, py, fc)
                         py = py + 18
@@ -903,7 +928,7 @@ pub fn draw_studio_frame(
             }
 
             let qr_sz = std.num.min(220, mh - 70)
-            draw_qr_widget(fletch_core.Rect { x: mb.x + mw - qr_sz - 18, y: mb.y + 42, w: qr_sz, h: qr_sz }, st.doc.last_share_code)
+            draw_qr_widget(mut st, fletch_core.Rect { x: mb.x + mw - qr_sz - 18, y: mb.y + 42, w: qr_sz, h: qr_sz }, st.doc.last_share_code.clone())
             ui.draw_text_at("Scan QR (pure Blood)", mb.x + mw - qr_sz - 12, mb.y + 48 + qr_sz, fletch_core.Rgba.rgb(184u8, 200u8, 224u8))
             fletch_ui.ui_end_modal(mut ui)
         }
@@ -1049,7 +1074,7 @@ pub fn draw_studio_frame(
             ui.draw_text_at("Creator Edit Key:", mb.x + 16, mb.y + 72, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
             let _ = fletch_ui.ui_multiline_textbox(mut ui, 910u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 92, w: mw - 32, h: 52 }, mut st.creator_key_input, mut st.creator_key_state, 128u64)
             if fletch_ui.ui_button(mut ui, 911u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 162, w: 124, h: 32 }, "Seal Stage") {
-                let trimmed_key = trim_ascii_str(st.creator_key_input)
+                let trimmed_key = mango_studio_core.trim_ascii_str(st.creator_key_input)
                 if trimmed_key.len() == 0u64 {
                     st.status_banner = "Enter a non-empty creator key"
                 } else if st.creator_locked {

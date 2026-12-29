@@ -1,4 +1,4 @@
-namespace mango_studio
+namespace mango_studio_core
 
 pub struct StudioPackDraft {
     pub pack_id: str

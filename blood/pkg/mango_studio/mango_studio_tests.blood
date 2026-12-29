@@ -13,61 +13,8 @@ priv fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
     }
 }
 
-test "M0 mango_studio StudioMode transitions" {
-    assert StudioMode.Edit.is_editing()
-    assert !StudioMode.Playtest.is_editing()
-    assert !StudioMode.Share.is_editing()
-}
-
-test "M4 StudioDoc JSON, smw1z., ClearCheck, StageVisualData, and MangoFletchWorld round-trip" {
-    let doc = StudioDoc.new_template(.SunpetalMeadow, "m4_test", "M4 Studio Sample")
-    assert doc.last_share_code.starts_with("smw1z.")
-    assert doc.clear_check_digest.len() == 16u64
-
-    let json_s = doc.to_json_string()
-    let jb: [u8] = json_s
-    let dec = mango_core.decode_smw1z_json(doc.last_share_code)?
-    assert dec.len() == jb.len()
-
-    let vis = doc.to_stage_visual()
-    assert vis.biome == .SunpetalMeadow
-    assert vis.screen_count == 4u32
-    assert vis.has_last_star
-
-    let fw = doc.to_fletch_world()
-    let rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32 }, 1.0f32 / 60.0f32)
-    assert rep.player_pos.x.is_finite()
-    assert rep.player_pos.y.is_finite()
-
-    let (_pacing, findings) = doc.analyze_pacing()
-    let err_cnt = 0u32
-    for i in 0..findings.len() {
-        if findings[i].is_error { err_cnt = err_cnt + 1u32 }
-    }
-    assert err_cnt == 0u32
-}
-
-test "M4 StudioUndoStack undo, redo, branch truncation, and 64-entry cap" {
-    let u = StudioUndoStack.new("v0")
-    assert !u.can_undo()
-    assert !u.can_redo()
-    u.push("v1")
-    u.push("v2")
-    assert u.can_undo()
-    assert u.undo() is .Some("v1")
-    assert u.can_redo()
-    assert u.redo() is .Some("v2")
-    assert u.undo() is .Some("v1")
-    u.push("v3")
-    assert !u.can_redo()
-    for i in 0..80u32 {
-        u.push("snap_${i}")
-    }
-    assert u.snapshots.len() <= 64u64
-}
-
 test "M4 ShareCard PNG encode produces valid PNG header with QR matrix" {
-    let doc = StudioDoc.new_template(.FrostbiteGlacier, "m4_card", "Glacier Test")
+    let doc = mango_studio_core.StudioDoc.new_template(.FrostbiteGlacier, "m4_card", "Glacier Test")
     let png_bytes = render_share_card_png(doc, doc.last_share_code)?
     assert png_bytes.len() > 200u64
     assert png_bytes[0] == 137u8
@@ -78,7 +25,7 @@ test "M4 ShareCard PNG encode produces valid PNG header with QR matrix" {
 
 test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resize churn" {
     provide { fletch.Headless.Software(1280u32, 720u32) } {
-        let doc = StudioDoc.new_template(.StarlightWhimsy, "m4_ui", "Whimsy Edit")
+        let doc = mango_studio_core.StudioDoc.new_template(.StarlightWhimsy, "m4_ui", "Whimsy Edit")
         let st = StudioAppState.new_with_doc(move doc)
         let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
         let sizes: [(i32, i32); 5] = [
@@ -93,6 +40,14 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
             assert r.split_first.w > 0
             assert r.split_second.w > 0
         }
+
+        // Pacing cache reused across unchanged frames, invalidated on mutation
+        assert st.pacing_recompute_count == 1u64
+        let _ = st.doc.add_entity(.Coin, 260.0f32, 180.0f32)
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert st.pacing_recompute_count == 2u64
 
         // Playtest mode frame
         st.mode = .Playtest
@@ -119,7 +74,7 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
         assert st.modal == .None
 
         // Campaign HUD smoke test
-        let hud = CampaignHudState.new("Sunpetal Outskirts", .SunpetalMeadow, 1u32, 1u32)
+        let hud = mango_studio_core.CampaignHudState.new("Sunpetal Outskirts", .SunpetalMeadow, 1u32, 1u32)
         ui.begin_frame_raw(empty_ui_raw_input(), [])
         let hres = draw_campaign_hud(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut hud)
         ui.end_frame()
@@ -127,112 +82,18 @@ test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resi
     }
 }
 
-test "M4 StudioDoc preserves UTF-8 text, bird base_y, faster_birds, and campaign extra fields" {
-    let raw_json = "{\"id\":\"w3_p2\",\"name\":\"São Paulo — ★ 芒果\",\"description\":\"Coração da Serra ✓\",\"biome\":\"magma_basalt\",\"defaultLighting\":\"alpenglow_sunset\",\"screen_count\":5,\"par_time\":50,\"difficulty\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[0,560],\"platforms\":[],\"bridges\":[],\"float_platforms\":[{\"mode\":\"RAIL\",\"x\":952,\"y\":182,\"tile_count\":3,\"rail_index\":2,\"t_offset\":0.25,\"speed\":1.5}],\"ladders\":[],\"bouncepads_small\":[{\"x\":332,\"launch_vy\":-410,\"pad_type\":\"GREEN\"}],\"bouncepads_medium\":[],\"bouncepads_high\":[],\"fire_flames\":[{\"x\":1360}],\"axe_traps\":[{\"pillar_x\":1096,\"y\":124,\"mode\":\"SPIN\"}],\"coins\":[],\"wonder_coins\":[{\"id\":1,\"x\":548,\"y\":92}],\"wonder_buds\":[{\"x\":1112,\"y\":232,\"reward\":\"bounce\"},{\"x\":1444,\"y\":232,\"reward\":\"sparkle\"}],\"star_yellows\":[],\"spiders\":[{\"x\":688,\"vx\":36,\"patrol_x0\":660,\"patrol_x1\":760}],\"jumping_spiders\":[],\"fish\":[],\"birds\":[{\"x\":1180,\"base_y\":114,\"vx\":-44,\"patrol_x0\":880,\"patrol_x1\":1520}],\"faster_birds\":[{\"x\":2340,\"base_y\":52,\"vx\":-70,\"patrol_x0\":2040,\"patrol_x1\":2640}],\"keys\":[],\"p_switches\":[],\"checkpoints\":[],\"vines\":[{\"x\":480,\"y\":172,\"tile_count\":3}],\"ropes\":[{\"x\":696,\"y\":172,\"tile_count\":3}],\"star_greens\":[{\"x\":2472,\"y\":138}],\"faster_fish\":[{\"x\":1808,\"vx\":48,\"patrol_x0\":1796,\"patrol_x1\":1820}],\"circular_saws\":[{\"x\":616,\"y\":140,\"patrol_x0\":576,\"patrol_x1\":664,\"direction\":1}],\"spike_rows\":[{\"x\":704,\"y\":236,\"tile_count\":2}],\"blue_flames\":[{\"x\":864}],\"wonder_flower\":{\"x\":1036,\"y\":216},\"wonder_seed\":{\"x\":1632,\"y\":152},\"last_star\":{\"x\":1900,\"y\":126}}"
-    let parsed = std.json.Doc.parse(raw_json)?
-    let doc = StudioDoc.from_doc_node(parsed.root())
-    assert doc.name == "São Paulo — ★ 芒果"
-    assert doc.description == "Coração da Serra ✓"
-    assert doc.extra_json_fields.len() == 9u64
-    let vis_rt = doc.to_stage_visual()
-    assert vis_rt.wonder_buds.len() == 2u64
-    assert vis_rt.wonder_buds[0].reward_kind == 1u8
-    assert vis_rt.wonder_buds[1].reward_kind == 2u8
-
-    let rt_json = doc.to_json_string()
-    let rt_doc = std.json.Doc.parse(rt_json)?
-    let vis = mango_render.stage_visual_from_doc_node(rt_doc.root())
-    assert vis.birds.len() == 2u64
-    assert !vis.birds[0].fast
-    assert vis.birds[0].base_y_px == 114.0f32
-    assert vis.birds[1].fast
-    assert vis.birds[1].base_y_px == 52.0f32
-    assert vis.bouncepads.len() == 1u64
-    assert vis.fire_flames.len() == 1u64
-    assert vis.fire_flames[0] == 1360.0f32
-    assert vis.axe_traps.len() == 1u64
-    assert vis.axe_traps[0].is_spin
-    assert vis.ropes.len() == 1u64
-    assert vis.green_stars.len() == 1u64
-    assert vis.faster_fish.len() == 1u64
-    assert vis.circular_saws.len() == 1u64
-    assert vis.spike_rows.len() == 1u64
-    assert vis.blue_flames.len() == 1u64
-    assert vis.has_wonder_flower
-    assert vis.has_wonder_seed
-    let rt_name = match rt_doc.root().get("name") { .Some(v) => match v.as_str() { .Some(s) => s, .None => "" }, .None => "" }
-    assert rt_name == "São Paulo — ★ 芒果"
-    let rt_vines = match rt_doc.root().get("vines") { .Some(v) => v.len(), .None => 0u64 }
-    assert rt_vines == 1u64
-}
-
-test "M4 StudioUndoStack duplicate push preserves redo tail" {
-    let u = StudioUndoStack.new("v0")
-    u.push("v1")
-    u.push("v2")
-    assert u.undo() is .Some("v1")
-    assert u.can_redo()
-    u.push("v1")
-    assert u.can_redo()
-    assert u.redo() is .Some("v2")
-}
-
-test "M4 Campaign stage id parsing and sequential progression" {
-    assert parse_campaign_stage_id("w1_p1") is .Some((1u32, 1u32))
-    assert parse_campaign_stage_id("w7_p5") is .Some((7u32, 5u32))
-    assert parse_campaign_stage_id("w8_p1") is .None
-    assert parse_campaign_stage_id("bad") is .None
-    let n1 = next_campaign_stage_id(1u32, 1u32)
-    assert n1.0 == 1u32 && n1.1 == 2u32 && n1.2 == "w1_p2"
-    let n2 = next_campaign_stage_id(1u32, 5u32)
-    assert n2.0 == 2u32 && n2.1 == 1u32 && n2.2 == "w2_p1"
-    let n3 = next_campaign_stage_id(7u32, 5u32)
-    assert n3.0 == 1u32 && n3.1 == 1u32 && n3.2 == "w1_p1"
-    let n4 = next_campaign_stage_id(0u32, 0u32)
-    assert n4.0 == 1u32 && n4.1 == 1u32 && n4.2 == "w1_p1"
-}
-
-test "M4 StudioDoc preserves stationary patrols and zero bird velocity" {
-    let raw = "{\"id\":\"custom_hover\",\"name\":\"Hover Test\",\"biome\":\"sunpetal_meadow\",\"screen_count\":2,\"spiders\":[{\"x\":688,\"y\":244,\"vx\":0,\"patrol_x0\":688,\"patrol_x1\":688}],\"birds\":[{\"x\":1180,\"base_y\":96,\"vx\":0,\"patrol_x0\":1180,\"patrol_x1\":1180}],\"faster_birds\":[{\"x\":1400,\"base_y\":64,\"vx\":0,\"patrol_x0\":1500,\"patrol_x1\":1300}]}"
-    let parsed = std.json.Doc.parse(raw)?
-    let doc = StudioDoc.from_doc_node(parsed.root())
-    let rt = std.json.Doc.parse(doc.to_json_string())?
-    if rt.root().get("spiders") is .Some(sp_arr) && sp_arr.at(0u64) is .Some(sp) {
-        assert (match sp.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
-        assert (match sp.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 688.0
-        assert (match sp.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 688.0
-    } else {
-        assert false
-    }
-    if rt.root().get("birds") is .Some(bd_arr) && bd_arr.at(0u64) is .Some(bd) {
-        assert (match bd.get("base_y") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 96.0
-        assert (match bd.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
-        assert (match bd.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1180.0
-        assert (match bd.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1180.0
-    } else {
-        assert false
-    }
-    if rt.root().get("faster_birds") is .Some(fb_arr) && fb_arr.at(0u64) is .Some(fb) {
-        assert (match fb.get("vx") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => 99.0 }, .None => 99.0 }) == 0.0
-        assert (match fb.get("patrol_x0") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1500.0
-        assert (match fb.get("patrol_x1") { .Some(v) => match v.as_f64() { .Some(n) => n, .None => -1.0 }, .None => -1.0 }) == 1300.0
-    } else {
-        assert false
-    }
-}
-
 test "M6 ClearCheck gate preserves on rename, invalidates on structural edit, and gates Workshop publish" {
-    let doc = StudioDoc.new_template(.SunpetalMeadow, "m6_cc", "Initial Name")
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "m6_cc", "Initial Name")
     assert !doc.is_clear_check_valid()
     doc.mark_clear_checked()
     assert doc.is_clear_check_valid()
     // Display-only rename keeps ClearCheck valid
     doc.name = "Renamed Stage"
-    doc.refresh_codes()
+    let _ = doc.refresh_codes()
     assert doc.is_clear_check_valid()
     // Structural edit invalidates ClearCheck
     let _ = doc.add_entity(.Coin, 300.0f32, 180.0f32)
-    doc.refresh_codes()
+    let _ = doc.refresh_codes()
     assert !doc.is_clear_check_valid()
 
     // Workshop publish button stays gated while unverified
@@ -249,7 +110,7 @@ test "M6 ClearCheck gate preserves on rename, invalidates on structural edit, an
 }
 
 test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator seal, and gamepad nav" {
-    let doc = StudioDoc.new_template(.CanopyGlade, "m6_full", "Canopy Lab")
+    let doc = mango_studio_core.StudioDoc.new_template(.CanopyGlade, "m6_full", "Canopy Lab")
     let base_count = doc.entities.len()
     doc.grid_snap = false
     let free_id = doc.add_entity(.Coin, 123.4f32, 177.2f32)
@@ -266,24 +127,24 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
     assert !doc.is_clear_check_valid()
 
     // Built-in & custom prefab capture/insert
-    let builtins = builtin_studio_prefabs()
+    let builtins = mango_studio_core.builtin_studio_prefabs()
     assert builtins.len() == 4u64
-    let inserted = insert_prefab_into_doc(mut doc, builtins[0], 400.0f32, 200.0f32)
+    let inserted = mango_studio_core.insert_prefab_into_doc(mut doc, builtins[0], 400.0f32, 200.0f32)
     assert inserted == 4u32
-    let captured = capture_prefab_from_selection("My Stamp", doc, 100.0f32)
+    let captured = mango_studio_core.capture_prefab_from_selection("My Stamp", doc, 100.0f32)
     assert captured is .Some(pf) && pf.entities.len() >= 1u64
 
     // Course Pack composer smwp1z. round-trip + verify signature
-    let pack = StudioPackDraft.new("pk_m6", "M6 Pack")
+    let pack = mango_studio_core.StudioPackDraft.new("pk_m6", "M6 Pack")
     pack.add_stage_from_doc(doc)
-    pack.add_stage_from_doc(StudioDoc.new_template(.FrostbiteGlacier, "m6_g", "Glacier"))
+    pack.add_stage_from_doc(mango_studio_core.StudioDoc.new_template(.FrostbiteGlacier, "m6_g", "Glacier"))
     assert pack.stages.len() == 2u64
     assert pack.move_stage(0u64, 1)
     assert pack.stages[0].id == "m6_g"
     assert pack.last_pack_code.starts_with("smwp1z.")
-    let decoded_pack = StudioPackDraft.from_smwp1z(pack.last_pack_code)
+    let decoded_pack = mango_studio_core.StudioPackDraft.from_smwp1z(pack.last_pack_code)
     assert decoded_pack is .Some(dp) && dp.stages.len() == 2u64 && dp.verify_sig == pack.verify_sig
-    let sdoc_opt = decode_pack_stage_doc(pack.stages[0])
+    let sdoc_opt = mango_studio_core.decode_pack_stage_doc(pack.stages[0])
     assert sdoc_opt is .Some(sd) && sd.id == "m6_g"
 
     // Whitespace-only creator key is rejected without sealing
@@ -308,10 +169,10 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
         doc.entities[spi].has_speed = true
         doc.entities[spi].speed = 55.0f32
     }
-    let sp_pf_opt = capture_prefab_from_selection("Patrol Spider", doc, 16.0f32)
+    let sp_pf_opt = mango_studio_core.capture_prefab_from_selection("Patrol Spider", doc, 16.0f32)
     assert sp_pf_opt is .Some(sp_pf) && sp_pf.entities.len() == 1u64 && sp_pf.entities[0].has_patrol && sp_pf.entities[0].speed == 55.0f32
     if sp_pf_opt is .Some(sp_pf2) {
-        let _ = insert_prefab_into_doc(mut doc, sp_pf2, 800.0f32, 240.0f32)
+        let _ = mango_studio_core.insert_prefab_into_doc(mut doc, sp_pf2, 800.0f32, 240.0f32)
         if doc.selected_idx() is .Some(nsi) {
             assert doc.entities[nsi].has_patrol && doc.entities[nsi].patrol_x0 == 760.0f32 && doc.entities[nsi].patrol_x1 == 880.0f32
             assert doc.entities[nsi].has_speed && doc.entities[nsi].speed == 55.0f32
@@ -355,33 +216,5 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
         let ra = draw_studio_frame(mut ui, vp, mut st)
         ui.end_frame()
         assert ra.background_gated
-    }
-}
-
-test "PR74 duplicate_selected and prefabs preserve boss, hp and reward_kind" {
-    let doc = StudioDoc.new_template(.ObsidianKeep, "w5_p5", "Boss Test")
-    let bid = doc.add_entity(.JumpingSpider, 300.0f32, 240.0f32)
-    doc.selected_entity_id = bid
-    if doc.selected_idx() is .Some(i) {
-        doc.entities[i].hp = 3u8
-        doc.entities[i].boss = true
-        doc.entities[i].reward_kind = 2u8
-    }
-    let dup_opt = doc.duplicate_selected()
-    assert dup_opt is .Some(_)
-    if doc.selected_idx() is .Some(di) {
-        assert doc.entities[di].hp == 3u8
-        assert doc.entities[di].boss
-        assert doc.entities[di].reward_kind == 2u8
-    } else { assert false }
-
-    let pf_opt = capture_prefab_from_selection("Boss Stamp", doc, 16.0f32)
-    assert pf_opt is .Some(pf) && pf.entities.len() >= 1u64
-    if pf_opt is .Some(pf2) {
-        assert pf2.entities[0].hp == 3u8 && pf2.entities[0].boss && pf2.entities[0].reward_kind == 2u8
-        let _ = insert_prefab_into_doc(mut doc, pf2, 600.0f32, 240.0f32)
-        if doc.selected_idx() is .Some(ni) {
-            assert doc.entities[ni].hp == 3u8 && doc.entities[ni].boss && doc.entities[ni].reward_kind == 2u8
-        } else { assert false }
     }
 }

@@ -70,6 +70,7 @@ pub struct DioramaRenderer {
     pub shaders: ShaderBank
     pub terrain: TerrainGpuBuffers
     pub kit: BiomeKitGpu
+    pub shared_kit: SharedKitMeshes
     pub sky_dome_gpu: fletch_core.GpuMeshId
     pub stage: StageVisualData
     pub light_mgr: mango_core.LocalLightManager
@@ -89,7 +90,9 @@ pub struct DioramaRenderer {
     pub frame_count: u64
     pub shake_amp: f32
     pub bloom_rings: Vec<BloomRingEffect>
-    pub trail_pts: Vec<math.Vec2>
+    pub trail_pts_buf: [math.Vec2; 16]
+    pub trail_head: u64
+    pub trail_len: u64
     pub particles: ParticleSystem3D
     pub interaction_force_upload: bool
     pub bounce_timers: Vec<f32>
@@ -651,7 +654,8 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
     shaders.apply_water_gaps(terrain.gap_centers_x)
-    let kit = build_biome_kit_gpu(stage)
+    let kit = build_biome_kit_gpu_ex(stage, false)
+    let shared_kit = build_shared_kit_meshes()
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
     let interaction = mango_core.WorldInteractionField.new()
@@ -716,7 +720,6 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
-        rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
         rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
         rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
     }
@@ -736,6 +739,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         shaders,
         terrain,
         kit,
+        shared_kit,
         sky_dome_gpu,
         stage,
         light_mgr,
@@ -755,7 +759,9 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         frame_count: 0u64,
         shake_amp: 0.0f32,
         bloom_rings: [],
-        trail_pts: [],
+        trail_pts_buf: [math.Vec2.ZERO; 16],
+        trail_head: 0u64,
+        trail_len: 0u64,
         particles,
         interaction_force_upload: true,
         bounce_timers,
@@ -833,90 +839,105 @@ priv fn render_frame_core(
         }
     }
     if bank.find_skinned_idx("spider") is .Some(spi) {
-        let spider_vis = if use_live && fw.enemies.len() > 0u64 {
-            for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
-                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
-            } else { false }
-        } else {
-            for si in 0..r.stage.spiders.len() {
-                let sx = mango_core.wx(r.stage.spiders[si].x_px.to_f64()).to_f32()
-                if sx >= skin_lo && sx <= skin_hi { break true }
-            } else { false }
-        }
-        if spider_vis {
-            bank.skinned[spi].update_pose(time_sec)
+        let gpu_sp = bank.skinned[spi].parts.len() > 0u64 && bank.skinned[spi].parts[0].has_gpu_skin
+        if !gpu_sp {
+            let spider_vis = if use_live && fw.enemies.len() > 0u64 {
+                for ei in 0..fw.enemies.len() {
+                    let en = fw.enemies[ei]
+                    if !en.alive { continue }
+                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                    if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+                } else { false }
+            } else {
+                for si in 0..r.stage.spiders.len() {
+                    let sx = mango_core.wx(r.stage.spiders[si].x_px.to_f64()).to_f32()
+                    if sx >= skin_lo && sx <= skin_hi { break true }
+                } else { false }
+            }
+            if spider_vis {
+                bank.skinned[spi].update_pose(time_sec)
+            }
         }
     }
     if bank.find_skinned_idx("fish") is .Some(fsi) {
-        let fish_vis = if use_live && fw.enemies.len() > 0u64 {
-            for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
-                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
-            } else { false }
-        } else {
-            let found_f = for fi in 0..r.stage.fish.len() {
-                let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
-                if fx >= skin_lo && fx <= skin_hi { break true }
-            } else { false }
-            if found_f {
-                true
+        let gpu_fs = bank.skinned[fsi].parts.len() > 0u64 && bank.skinned[fsi].parts[0].has_gpu_skin
+        if !gpu_fs {
+            let fish_vis = if use_live && fw.enemies.len() > 0u64 {
+                for ei in 0..fw.enemies.len() {
+                    let en = fw.enemies[ei]
+                    if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                    if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+                } else { false }
             } else {
-                for ffi in 0..r.stage.faster_fish.len() {
-                    let fx = mango_core.wx(r.stage.faster_fish[ffi].x_px.to_f64()).to_f32()
+                let found_f = for fi in 0..r.stage.fish.len() {
+                    let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
                     if fx >= skin_lo && fx <= skin_hi { break true }
                 } else { false }
+                if found_f {
+                    true
+                } else {
+                    for ffi in 0..r.stage.faster_fish.len() {
+                        let fx = mango_core.wx(r.stage.faster_fish[ffi].x_px.to_f64()).to_f32()
+                        if fx >= skin_lo && fx <= skin_hi { break true }
+                    } else { false }
+                }
             }
-        }
-        if fish_vis {
-            bank.skinned[fsi].update_pose(time_sec)
+            if fish_vis {
+                bank.skinned[fsi].update_pose(time_sec)
+            }
         }
     }
     if bank.find_skinned_idx("jumping_spider") is .Some(jsi) {
-        let js_vis = if use_live && fw.enemies.len() > 0u64 {
-            for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
-                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
-            } else { false }
-        } else {
-            for ji in 0..r.stage.jumping_spiders.len() {
-                let jx = mango_core.wx(r.stage.jumping_spiders[ji].x_px.to_f64()).to_f32()
-                if jx >= skin_lo && jx <= skin_hi { break true }
-            } else { false }
+        let gpu_js = bank.skinned[jsi].parts.len() > 0u64 && bank.skinned[jsi].parts[0].has_gpu_skin
+        if !gpu_js {
+            let js_vis = if use_live && fw.enemies.len() > 0u64 {
+                for ei in 0..fw.enemies.len() {
+                    let en = fw.enemies[ei]
+                    if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
+                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                    if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+                } else { false }
+            } else {
+                for ji in 0..r.stage.jumping_spiders.len() {
+                    let jx = mango_core.wx(r.stage.jumping_spiders[ji].x_px.to_f64()).to_f32()
+                    if jx >= skin_lo && jx <= skin_hi { break true }
+                } else { false }
+            }
+            if js_vis { bank.skinned[jsi].update_pose(time_sec) }
         }
-        if js_vis { bank.skinned[jsi].update_pose(time_sec) }
     }
     if bank.find_skinned_idx("faster_fish") is .Some(ffsi) {
-        let ff_vis = for ffi in 0..r.stage.faster_fish.len() {
-            let fx = mango_core.wx(r.stage.faster_fish[ffi].x_px.to_f64()).to_f32()
-            if fx >= skin_lo && fx <= skin_hi { break true }
-        } else { false }
-        if ff_vis { bank.skinned[ffsi].update_pose(time_sec) }
+        let gpu_ff = bank.skinned[ffsi].parts.len() > 0u64 && bank.skinned[ffsi].parts[0].has_gpu_skin
+        if !gpu_ff {
+            let ff_vis = for ffi in 0..r.stage.faster_fish.len() {
+                let fx = mango_core.wx(r.stage.faster_fish[ffi].x_px.to_f64()).to_f32()
+                if fx >= skin_lo && fx <= skin_hi { break true }
+            } else { false }
+            if ff_vis { bank.skinned[ffsi].update_pose(time_sec) }
+        }
     }
     if bank.find_skinned_idx("bird") is .Some(bsi) {
-        let b_vis = if use_live && fw.enemies.len() > 0u64 {
-            for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_BIRD { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
-                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
-            } else { false }
-        } else {
-            for bi in 0..r.stage.birds.len() {
-                let bd = r.stage.birds[bi]
-                if bd.fast { continue }
-                let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
-                let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
-                if x1 >= skin_lo && x0 <= skin_hi { break true }
-            } else { false }
+        let gpu_b = bank.skinned[bsi].parts.len() > 0u64 && bank.skinned[bsi].parts[0].has_gpu_skin
+        if !gpu_b {
+            let b_vis = if use_live && fw.enemies.len() > 0u64 {
+                for ei in 0..fw.enemies.len() {
+                    let en = fw.enemies[ei]
+                    if !en.alive || en.kind != mango_core.FW_ENEMY_BIRD { continue }
+                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                    if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+                } else { false }
+            } else {
+                for bi in 0..r.stage.birds.len() {
+                    let bd = r.stage.birds[bi]
+                    if bd.fast { continue }
+                    let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
+                    let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
+                    if x1 >= skin_lo && x0 <= skin_hi { break true }
+                } else { false }
+            }
+            if b_vis { bank.skinned[bsi].update_pose(time_sec) }
         }
-        if b_vis { bank.skinned[bsi].update_pose(time_sec) }
     }
     if bank.find_skinned_idx("faster_bird") is .Some(fbsi) {
         let fb_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -995,36 +1016,37 @@ priv fn render_frame_core(
         cam.target.x = cam.target.x + sx
         cam.target.y = cam.target.y + sy
     }
-    let next_rings: Vec<BloomRingEffect> = []
+    let write_ri = 0u64
     for ri in 0..r.bloom_rings.len() {
         let br = r.bloom_rings[ri]
         let next_age = br.age + step_fx
         if next_age < 0.65f32 {
-            next_rings.push(BloomRingEffect { x: br.x, y: br.y, age: next_age })
+            r.bloom_rings[write_ri] = BloomRingEffect { x: br.x, y: br.y, age: next_age }
+            write_ri = write_ri + 1u64
         }
     }
-    r.bloom_rings = next_rings
+    while r.bloom_rings.len() > write_ri {
+        try { let _ = r.bloom_rings.pop()? } catch { std.NotFound { .. } => { break } }
+    }
     if use_live {
         if !fw.char_state.grounded {
             let tx = mango_core.wx(mango_x_px).to_f32()
             let ty = mango_core.wy(mango_y_px + 16.0).to_f32()
-            if r.trail_pts.len() >= 16u64 {
-                let kept_t: Vec<math.Vec2> = []
-                for ti in 1..r.trail_pts.len() {
-                    kept_t.push(r.trail_pts[ti])
-                }
-                r.trail_pts = kept_t
+            let pt = math.Vec2.new(tx, ty)
+            if r.trail_len >= 16u64 {
+                r.trail_pts_buf[r.trail_head] = pt
+                r.trail_head = (r.trail_head + 1u64) % 16u64
+            } else {
+                r.trail_pts_buf[(r.trail_head + r.trail_len) % 16u64] = pt
+                r.trail_len = r.trail_len + 1u64
             }
-            r.trail_pts.push(math.Vec2.new(tx, ty))
-        } else if r.trail_pts.len() > 0u64 {
-            let kept_t: Vec<math.Vec2> = []
-            for ti in 1..r.trail_pts.len() {
-                kept_t.push(r.trail_pts[ti])
-            }
-            r.trail_pts = kept_t
+        } else if r.trail_len > 0u64 {
+            r.trail_head = (r.trail_head + 1u64) % 16u64
+            r.trail_len = r.trail_len - 1u64
         }
     } else {
-        r.trail_pts.clear()
+        r.trail_head = 0u64
+        r.trail_len = 0u64
     }
 
     let wm = std.f32.clamp(wonder_mix, 0.0f32, 1.0f32)
@@ -1144,8 +1166,7 @@ priv fn render_frame_core(
             }
             for fi in 0..r.stage.fish.len() {
                 let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
-                let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 1.9f32 + fi.to_f32() * 1.7f32)) * 0.72f32
-                let fy = WATER_SURFACE_Y - 0.36f32 + hop
+                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state(time_sec, fi, false)
                 let prev_y = r.fx_fish_prev_y[fi]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 4u32)
@@ -1159,8 +1180,7 @@ priv fn render_frame_core(
             for fi in 0..r.stage.faster_fish.len() {
                 let slot = base_fast + fi
                 let fx = mango_core.wx(r.stage.faster_fish[fi].x_px.to_f64()).to_f32()
-                let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 2.6f32 + fi.to_f32() * 1.4f32)) * 0.92f32
-                let fy = WATER_SURFACE_Y - 0.16f32 + hop
+                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state(time_sec, fi, true)
                 let prev_y = r.fx_fish_prev_y[slot]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 5u32)
@@ -1220,7 +1240,7 @@ priv fn render_frame_core(
         if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() {
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         }
-        if !skip_secondary_sh && !r.kit.spring_cap_gpu.is_none() {
+        if !skip_secondary_sh && !r.shared_kit.spring_cap_gpu.is_none() {
             let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
             for i in 0..r.stage.bouncepads.len() {
                 let bp = r.stage.bouncepads[i]
@@ -1228,7 +1248,7 @@ priv fn render_frame_core(
                 if bx >= lo && bx <= hi {
                     let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
                     let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
-                    fletch_3d.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                    fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
             }
         } else if !skip_secondary_sh && bank.find_model_idx("bouncepad") is .Some(bpad) {
@@ -1386,7 +1406,7 @@ priv fn render_frame_core(
                             let rot_z = if !mp_active { mp_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if mp_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
                             let py = base_y + sag + dip_k + jitter_y + fall_off
                             let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
-                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.72f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
+                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
                             br_insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
                         }
                     }
@@ -1576,6 +1596,7 @@ pub fn DioramaRenderer.render_frame(
 pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVisualData) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     r.terrain.unload()
     r.kit.unload()
+    r.shared_kit.unload()
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     apply_world1_act_profile(mut palette, stage.phase_code)
     if stage.has_fluid_override {
@@ -1585,7 +1606,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
     r.shaders.apply_water_gaps(terrain.gap_centers_x)
-    let kit = build_biome_kit_gpu(stage)
+    let kit = build_biome_kit_gpu_ex(stage, false)
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
     r.interaction.set_biome(mango_core.biome_id_to_str(stage.biome))
@@ -1621,7 +1642,8 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.last_time_sec = 0.0f32
     r.frame_count = 0u64
     r.bloom_rings.clear()
-    r.trail_pts.clear()
+    r.trail_head = 0u64
+    r.trail_len = 0u64
     r.interaction_force_upload = true
     r.fx_prev_in_water = false
     r.fx_prev_goal = false
@@ -1741,6 +1763,7 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
     r.shaders.unload()
     r.terrain.unload()
     r.kit.unload()
+    r.shared_kit.unload()
     if !r.sky_dome_gpu.is_none() {
         let _ = fletch_3d.unload_mesh_gpu(r.sky_dome_gpu)
         r.sky_dome_gpu = fletch_core.GpuMeshId.NONE

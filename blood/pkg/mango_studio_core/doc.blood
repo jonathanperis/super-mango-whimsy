@@ -1,4 +1,4 @@
-namespace mango_studio
+namespace mango_studio_core
 
 @derive(Copy, Eq, Show)
 pub enum StudioEntityKind {
@@ -137,6 +137,7 @@ pub struct StudioDoc {
     pub grid_snap: bool = true
     pub last_share_code: str
     pub dirty_3d: bool
+    pub rev: u64 = 1u64
     pub extra_json_fields: Vec<(str, str)>
 }
 
@@ -173,7 +174,7 @@ pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: st
         dirty_3d: true,
         extra_json_fields: [],
     }
-    doc.refresh_codes()
+    let _ = doc.refresh_codes()
     doc
 }
 
@@ -212,6 +213,7 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
     d.creator_verified = false
     d.clear_check_verified_digest = ""
     d.dirty_3d = true
+    d.rev = d.rev + 1u64
     id
 }
 
@@ -247,13 +249,15 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
     d.creator_verified = false
     d.clear_check_verified_digest = ""
     d.dirty_3d = true
+    d.rev = d.rev + 1u64
     .Some(id)
 }
 
 pub fn StudioDoc.mark_clear_checked(mut d: StudioDoc) {
-    d.refresh_codes()
+    let _ = d.refresh_codes()
     d.clear_check_verified_digest = d.clear_check_digest.clone()
     d.creator_verified = true
+    d.rev = d.rev + 1u64
 }
 
 pub fn StudioDoc.is_clear_check_valid(d: view StudioDoc) -> bool {
@@ -274,7 +278,7 @@ pub fn StudioDoc.apply_creator_key(mut d: StudioDoc, edit_key: str) -> str {
     if trimmed.len() == 0u64 { return "" }
     let seal = mango_core.compute_creator_seal(trimmed)
     d.creator_seal = seal.clone()
-    d.refresh_codes()
+    let _ = d.refresh_codes()
     seal
 }
 
@@ -295,6 +299,7 @@ pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
         d.creator_verified = false
         d.clear_check_verified_digest = ""
         d.dirty_3d = true
+        d.rev = d.rev + 1u64
     }
     removed
 }
@@ -576,7 +581,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
     }
-    doc.refresh_codes()
+    let _ = doc.refresh_codes()
     doc
 }
 
@@ -830,7 +835,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     out
 }
 
-pub fn StudioDoc.refresh_codes(mut d: StudioDoc) {
+pub fn StudioDoc.refresh_codes(mut d: StudioDoc) -> str {
     let j = d.to_json_string()
     let jb: [u8] = j
     d.last_share_code = mango_core.encode_smw1z_json(jb)
@@ -840,6 +845,8 @@ pub fn StudioDoc.refresh_codes(mut d: StudioDoc) {
         std.json.Bad { .. } => "0000000000000000"
     }
     d.creator_verified = d.clear_check_verified_digest.len() > 0u64 && d.clear_check_verified_digest == d.clear_check_digest
+    d.rev = d.rev + 1u64
+    j
 }
 
 pub fn StudioDoc.to_stage_visual(d: view StudioDoc) -> mango_render.StageVisualData {
@@ -923,13 +930,21 @@ pub fn StudioUndoStack.push(mut s: StudioUndoStack, json_snap: str) {
     s.total_bytes = s.total_bytes + json_snap.len()
     s.snapshots.push(json_snap.clone())
     s.cursor = s.snapshots.len() - 1u64
-    while (s.snapshots.len() > s.max_entries || s.total_bytes > s.max_bytes) && s.snapshots.len() > 1u64 {
-        let drop_len = s.snapshots[0].len()
-        if s.total_bytes >= drop_len { s.total_bytes = s.total_bytes - drop_len } else { s.total_bytes = 0u64 }
-        let next: Vec<str> = []
-        for i in 1..s.snapshots.len() { next.push(s.snapshots[i].clone()) }
+    let drop_n: u64 = 0u64
+    let rem_len = s.snapshots.len()
+    let rem_bytes = s.total_bytes
+    while (rem_len > s.max_entries || rem_bytes > s.max_bytes) && rem_len > 1u64 {
+        let dl = s.snapshots[drop_n].len()
+        if rem_bytes >= dl { rem_bytes = rem_bytes - dl } else { rem_bytes = 0u64 }
+        drop_n = drop_n + 1u64
+        rem_len = rem_len - 1u64
+    }
+    if drop_n > 0u64 {
+        let next: Vec<str> = Vec.with_capacity(rem_len)
+        for i in drop_n..s.snapshots.len() { next.push(s.snapshots[i].clone()) }
         s.snapshots = next
-        if s.cursor > 0u64 { s.cursor = s.cursor - 1u64 }
+        s.total_bytes = rem_bytes
+        if s.cursor >= drop_n { s.cursor = s.cursor - drop_n } else { s.cursor = 0u64 }
     }
 }
 
