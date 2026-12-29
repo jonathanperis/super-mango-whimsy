@@ -559,25 +559,19 @@ priv fn bk_snow_pine(mut op: fletch_3d.Mesh3D, base: math.Vec3, s: f32) {
 }
 
 priv fn bk_glacier_peak(mut op: fletch_3d.Mesh3D, cx: f32, base_y: f32, pz: f32, s: f32, seed: i32) {
-    let cirque = fletch_core.Rgba.rgb(14u8, 34u8, 76u8)
-    let slate = fletch_core.Rgba.rgb(36u8, 74u8, 134u8)
-    let ice = fletch_core.Rgba.rgb(94u8, 198u8, 240u8)
+    let cirque = fletch_core.Rgba.rgb(16u8, 38u8, 86u8)
+    let slate = fletch_core.Rgba.rgb(42u8, 78u8, 136u8)
+    let ridge_snow = fletch_core.Rgba.rgb(196u8, 224u8, 246u8)
     let snow = fletch_core.Rgba.rgb(246u8, 252u8, 255u8)
-    let bend: f32 = if seed % 2i32 == 0i32 { 0.55f32 * s } else { -0.50f32 * s }
-    // Curved asymmetric Matterhorn-style horn built from stepped tapered tiers with deeper shadow flanks
-    bk_taper_cyl(mut op, math.Vec3.new(cx, base_y, pz), 3.9f32 * s, 2.35f32 * s, 2.3f32 * s, 9u32, cirque, slate)
-    bk_taper_cyl(mut op, math.Vec3.new(cx + bend * 0.25f32, base_y + 2.2f32 * s, pz), 2.35f32 * s, 1.25f32 * s, 2.0f32 * s, 9u32, slate, ice)
-    bk_cone(mut op, math.Vec3.new(cx + bend * 0.55f32, base_y + 4.1f32 * s, pz), 1.08f32 * s, 2.20f32 * s, 8u32, ice, snow)
-    bk_taper_cyl(mut op, math.Vec3.new(cx + bend * 0.9f32 + 1.4f32 * s, base_y, pz - 0.55f32), 2.4f32 * s, 1.15f32 * s, 2.3f32 * s, 7u32, cirque, cirque)
-    // Secondary flanking buttress ridge + turquoise ice couloir streak
-    bk_taper_cyl(mut op, math.Vec3.new(cx - bend * 2.2f32 - 1.5f32 * s, base_y, pz - 0.35f32), 2.8f32 * s, 1.35f32 * s, 2.1f32 * s, 8u32, cirque, slate)
-    bk_cone(mut op, math.Vec3.new(cx - bend * 2.0f32 - 1.5f32 * s, base_y + 2.0f32 * s, pz - 0.35f32), 1.38f32 * s, 1.65f32 * s, 7u32, slate, snow)
-    bk_tube_seg(
-        mut op,
-        math.Vec3.new(cx + bend * 0.45f32, base_y + 4.4f32 * s, pz + 0.9f32 * s),
-        math.Vec3.new(cx + 0.15f32 * s, base_y + 1.2f32 * s, pz + 2.4f32 * s),
-        0.16f32 * s, 0.34f32 * s, 6u32, snow, ice,
-    )
+    let dir: f32 = if seed % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
+    // Broad sweeping snowy alpine massif (deep sapphire cirque base -> broad snow-draped ridges, zero flat mint cones)
+    bk_sphere(mut op, math.Vec3.new(cx, base_y + 1.25f32 * s, pz), 5.6f32 * s, 2.85f32 * s, 3.0f32 * s, 7u32, 12u32, cirque, slate)
+    bk_sphere(mut op, math.Vec3.new(cx + dir * 2.4f32 * s, base_y + 1.65f32 * s, pz - 0.35f32 * s), 4.2f32 * s, 2.55f32 * s, 2.6f32 * s, 7u32, 11u32, cirque, ridge_snow)
+    bk_sphere(mut op, math.Vec3.new(cx - dir * 2.7f32 * s, base_y + 1.35f32 * s, pz - 0.25f32 * s), 3.9f32 * s, 2.25f32 * s, 2.4f32 * s, 7u32, 11u32, cirque, slate)
+    bk_taper_cyl(mut op, math.Vec3.new(cx + dir * 0.45f32 * s, base_y + 1.85f32 * s, pz), 3.1f32 * s, 1.55f32 * s, 2.45f32 * s, 9u32, slate, ridge_snow)
+    bk_sphere(mut op, math.Vec3.new(cx + dir * 0.55f32 * s, base_y + 4.05f32 * s, pz), 2.15f32 * s, 1.25f32 * s, 1.65f32 * s, 7u32, 12u32, ridge_snow, snow)
+    bk_sphere(mut op, math.Vec3.new(cx - dir * 1.45f32 * s, base_y + 3.05f32 * s, pz + 0.15f32 * s), 2.25f32 * s, 1.05f32 * s, 1.55f32 * s, 6u32, 10u32, slate, snow)
+    bk_sphere(mut op, math.Vec3.new(cx + dir * 2.65f32 * s, base_y + 3.15f32 * s, pz - 0.15f32 * s), 1.95f32 * s, 0.95f32 * s, 1.45f32 * s, 6u32, 10u32, ridge_snow, snow)
 }
 
 priv fn bk_glacier_rune_arch(mut op: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32) {
@@ -905,12 +899,12 @@ priv fn bk_caldera_r_at(ang: f32, t_v: f32, seed_f: f32) -> f32 {
 }
 
 priv fn bk_caldera_peak(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, cx: f32, base_y: f32, pz: f32, h: f32, seed: i32) {
-    let c_base = fletch_core.Rgba.rgb(24u8, 20u8, 28u8)
-    let c_mid = fletch_core.Rgba.rgb(40u8, 32u8, 38u8)
-    let c_rim = fletch_core.Rgba.rgb(74u8, 42u8, 36u8)
-    let c_magma = fletch_core.Rgba.rgb(232u8, 92u8, 22u8)
+    let c_base = fletch_core.Rgba.rgb(30u8, 22u8, 20u8)
+    let c_mid = fletch_core.Rgba.rgb(52u8, 36u8, 30u8)
+    let c_rim = fletch_core.Rgba.rgb(86u8, 48u8, 34u8)
+    let c_magma = fletch_core.Rgba.rgb(220u8, 86u8, 22u8)
     let seed_f = seed.to_f32()
-    // Sculpted dark roasted-charcoal volcanic domes (broader shoulders & rim, zero sharp purple cones)
+    // Sculpted dark roasted volcanic brown-charcoal domes (broader shoulders & rim, zero sharp purple cones)
     let segs: u32 = 40u32
     let rings: u32 = 12u32
     let two_pi = 6.2831853f32
@@ -955,9 +949,9 @@ priv fn bk_caldera_peak(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D,
             bk_tri_smooth(mut op, pts[i10], pts[i01], pts[i11], nrms[i10], nrms[i01], nrms[i11], cols[i10], cols[i01], cols[i11])
         }
     }
-    // Thin recessed molten-red cracks hugging the volcanic dome contour (no bright yellow zigzags)
-    let crack_b = fletch_core.Rgba.rgb(192u8, 42u8, 10u8)
-    let crack_t = fletch_core.Rgba.rgb(255u8, 138u8, 28u8)
+    // Thin recessed deep-ember cracks hugging the roasted volcanic dome contour
+    let crack_b = fletch_core.Rgba.rgb(172u8, 36u8, 10u8)
+    let crack_t = fletch_core.Rgba.rgb(240u8, 108u8, 22u8)
     for fi in 0..3i32 {
         let base_ang = 1.5707963f32 + (fi.to_f32() - 1.0f32) * 0.62f32 + (bk_hash(311i32, seed, fi) - 0.5f32) * 0.22f32
         let prev_pt = math.Vec3.ZERO
@@ -969,51 +963,30 @@ priv fn bk_caldera_peak(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D,
             let r_k = bk_caldera_r_at(ang, kt, seed_f) - 0.01f32
             let cur_pt = math.Vec3.new(cx + std.f32.cos(ang) * r_k, base_y + h * kt, pz + std.f32.sin(ang) * r_k * 0.88f32)
             if ki > 0i32 {
-                let ra = 0.030f32 - (ki - 1i32).to_f32() * 0.003f32
-                let rb = 0.030f32 - ki.to_f32() * 0.003f32
+                let ra = 0.018f32 - (ki - 1i32).to_f32() * 0.0016f32
+                let rb = 0.018f32 - ki.to_f32() * 0.0016f32
                 let cb = bk_lerp_rgba(crack_t, crack_b, (ki - 1i32).to_f32() / 6.0f32)
                 let ct = bk_lerp_rgba(crack_t, crack_b, ki.to_f32() / 6.0f32)
-                bk_tube_seg(mut em_warm, prev_pt, cur_pt, ra, std.f32.max(0.012f32, rb), 5u32, cb, ct)
+                bk_tube_seg(mut em_warm, prev_pt, cur_pt, std.f32.max(0.008f32, ra), std.f32.max(0.008f32, rb), 5u32, cb, ct)
             }
             prev_pt = cur_pt
         }
     }
     // Glowing molten crater core cap recessed inside caldera lip
     bk_sphere(mut em_warm, math.Vec3.new(cx, base_y + h - 0.12f32, pz), 1.28f32, 0.24f32, 1.22f32, 6u32, 12u32, fletch_core.Rgba.rgb(255u8, 132u8, 28u8), fletch_core.Rgba.rgb(255u8, 206u8, 86u8))
-    // Rich crimson crater glow + billowing dark charcoal-crimson volcanic ash plumes
-    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 0.08f32, base_y + h + 0.48f32, pz + 0.56f32), 2.35f32, 1.56f32, 20u32, fletch_core.Rgba.new(255u8, 108u8, 32u8, 94u8), fletch_core.Rgba.new(152u8, 42u8, 22u8, 0u8))
-    let wx: [f32; 10] = [-0.28f32, 0.24f32, 0.78f32, 1.38f32, 2.02f32, 2.75f32, 3.48f32, 4.25f32, 5.05f32, 1.85f32]
-    let wy: [f32; 10] = [0.68f32, 1.12f32, 1.62f32, 2.12f32, 2.52f32, 2.86f32, 3.16f32, 3.48f32, 3.74f32, 3.08f32]
-    let wz: [f32; 10] = [0.46f32, 0.42f32, 0.38f32, 0.34f32, 0.30f32, 0.26f32, 0.22f32, 0.18f32, 0.14f32, 0.44f32]
-    let wrx: [f32; 10] = [1.55f32, 1.85f32, 2.25f32, 2.58f32, 2.85f32, 3.08f32, 3.25f32, 3.45f32, 3.60f32, 2.60f32]
-    let wry: [f32; 10] = [1.05f32, 1.24f32, 1.42f32, 1.56f32, 1.66f32, 1.72f32, 1.78f32, 1.82f32, 1.86f32, 1.46f32]
-    let w_center: [fletch_core.Rgba; 10] = [
-        fletch_core.Rgba.new(124u8, 48u8, 36u8, 118u8),
-        fletch_core.Rgba.new(108u8, 44u8, 38u8, 114u8),
-        fletch_core.Rgba.new(84u8, 40u8, 44u8, 110u8),
-        fletch_core.Rgba.new(44u8, 36u8, 48u8, 106u8),
-        fletch_core.Rgba.new(44u8, 36u8, 48u8, 102u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 98u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 96u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 94u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 94u8),
-        fletch_core.Rgba.new(52u8, 38u8, 48u8, 98u8),
-    ]
-    let w_edge: [fletch_core.Rgba; 10] = [
-        fletch_core.Rgba.new(64u8, 36u8, 38u8, 0u8),
-        fletch_core.Rgba.new(64u8, 36u8, 38u8, 0u8),
-        fletch_core.Rgba.new(52u8, 34u8, 42u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-        fletch_core.Rgba.new(42u8, 34u8, 46u8, 0u8),
-    ]
-    for wi in 0..10u64 {
-        let jx = (bk_hash(389i32, seed, wi.to_i32()) - 0.5f32) * 0.24f32
-        bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + wx[wi] + jx, base_y + h + wy[wi], pz + wz[wi]), wrx[wi], wry[wi], 20u32, w_center[wi], w_edge[wi])
+    // Subtle crimson crater glow + opaque matte billowing dark-charcoal/crimson-underlit volcanic ash clouds
+    bk_soft_halo_disc(mut aurora, math.Vec3.new(cx + 0.08f32, base_y + h + 0.42f32, pz + 0.56f32), 2.15f32, 1.38f32, 20u32, fletch_core.Rgba.new(255u8, 108u8, 32u8, 72u8), fletch_core.Rgba.new(152u8, 42u8, 22u8, 0u8))
+    let c_smoke_lo = fletch_core.Rgba.rgb(88u8, 36u8, 32u8)
+    let c_smoke_hi = fletch_core.Rgba.rgb(30u8, 24u8, 32u8)
+    let sm_x: [f32; 8] = [-0.25f32, 0.45f32, 1.20f32, 2.05f32, 2.95f32, 3.88f32, 1.55f32, 2.75f32]
+    let sm_y: [f32; 8] = [0.62f32, 1.18f32, 1.72f32, 2.18f32, 2.58f32, 2.92f32, 2.38f32, 3.12f32]
+    let sm_z: [f32; 8] = [0.24f32, 0.16f32, 0.08f32, -0.02f32, -0.10f32, -0.18f32, 0.20f32, 0.04f32]
+    let sm_rx: [f32; 8] = [1.05f32, 1.32f32, 1.58f32, 1.78f32, 1.92f32, 1.65f32, 1.28f32, 1.44f32]
+    let sm_ry: [f32; 8] = [0.72f32, 0.88f32, 1.02f32, 1.12f32, 1.18f32, 0.98f32, 0.82f32, 0.92f32]
+    for si in 0..8u64 {
+        let jx = (bk_hash(389i32, seed, si.to_i32()) - 0.5f32) * 0.22f32
+        let lo_c = if si < 2u64 { c_smoke_lo } else { bk_lerp_rgba(c_smoke_lo, c_smoke_hi, (si.to_f32() - 1.0f32) / 6.0f32) }
+        bk_sphere(mut op, math.Vec3.new(cx + sm_x[si] + jx, base_y + h + sm_y[si], pz + sm_z[si]), sm_rx[si], sm_ry[si], sm_rx[si] * 0.72f32, 6u32, 10u32, lo_c, c_smoke_hi)
     }
 }
 
@@ -1932,51 +1905,64 @@ priv fn bk_glacier_floating_isle(mut op: fletch_3d.Mesh3D, mut em_cool: fletch_3
 }
 
 priv fn bk_whimsy_sky_ribbons(mut au: fletch_3d.Mesh3D, world_w3d: f32) {
-    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 3.30f32, 0.78f32, -11.6f32, 0.58f32, 0.5f32, fletch_core.Rgba.rgb(255u8, 224u8, 138u8), fletch_core.Rgba.rgb(220u8, 178u8, 255u8), 96.0f32)
-    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 3.98f32, 0.70f32, -13.0f32, 0.50f32, 2.2f32, fletch_core.Rgba.rgb(198u8, 152u8, 255u8), fletch_core.Rgba.rgb(122u8, 232u8, 255u8), 84.0f32)
-    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 2.72f32, 0.56f32, -10.8f32, 0.44f32, 3.8f32, fletch_core.Rgba.rgb(255u8, 168u8, 224u8), fletch_core.Rgba.rgb(255u8, 226u8, 142u8), 72.0f32)
-    let note_c = fletch_core.Rgba.new(255u8, 244u8, 196u8, 230u8)
+    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 3.55f32, 0.92f32, -11.6f32, 0.62f32, 0.5f32, fletch_core.Rgba.rgb(255u8, 224u8, 138u8), fletch_core.Rgba.rgb(220u8, 178u8, 255u8), 158.0f32)
+    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 4.35f32, 0.84f32, -13.0f32, 0.54f32, 2.2f32, fletch_core.Rgba.rgb(198u8, 152u8, 255u8), fletch_core.Rgba.rgb(122u8, 232u8, 255u8), 142.0f32)
+    bk_translucent_aurora(mut au, -6.0f32, world_w3d + 6.0f32, 2.95f32, 0.68f32, -10.8f32, 0.48f32, 3.8f32, fletch_core.Rgba.rgb(255u8, 168u8, 224u8), fletch_core.Rgba.rgb(255u8, 226u8, 142u8), 126.0f32)
+    let note_c = fletch_core.Rgba.new(255u8, 244u8, 196u8, 238u8)
     let nx: f32 = -2.0f32
     let ni: i32 = 0i32
     while nx <= world_w3d + 4.0f32 {
-        let ny = 3.30f32 + std.f32.sin(nx * 0.24f32 + 0.5f32) * 0.58f32 + (bk_hash(743i32, ni, 3i32) - 0.5f32) * 0.55f32
+        let ny = 3.55f32 + std.f32.sin(nx * 0.24f32 + 0.5f32) * 0.62f32 + (bk_hash(743i32, ni, 3i32) - 0.5f32) * 0.55f32
         bk_box_rotz(mut au, math.Vec3.new(nx, ny, -11.4f32), math.Vec3.new(0.085f32, 0.085f32, 0.01f32), 0.7854f32, note_c)
         nx = nx + 3.4f32
         ni = ni + 1i32
     }
 }
 
-/// Connected overhead leafy parallax bough sweeping visibly from the top frame edge (matching `worldBuilder.ts:buildForegroundBoughProto`).
+/// Anchored overhead leafy framing bough sweeping from above the top viewport edge with crisp angled blade pairs.
 priv fn bk_fg_bough_drape(mut op: fletch_3d.Mesh3D, origin: math.Vec3, flip_x: f32, s: f32) {
-    let bark_b = fletch_core.Rgba.rgb(74u8, 56u8, 28u8)
-    let bark_t = fletch_core.Rgba.rgb(112u8, 86u8, 44u8)
-    let leaf_d = fletch_core.Rgba.rgb(44u8, 134u8, 38u8)
-    let leaf_m = fletch_core.Rgba.rgb(78u8, 178u8, 48u8)
-    let leaf_l = fletch_core.Rgba.rgb(134u8, 216u8, 72u8)
-    let m0 = origin.add(math.Vec3.new(-0.14f32 * flip_x * s, 0.30f32 * s, 0.0f32))
-    let m1 = origin.add(math.Vec3.new(0.24f32 * flip_x * s, 0.12f32 * s, 0.02f32))
-    let m2 = origin.add(math.Vec3.new(0.64f32 * flip_x * s, -0.02f32 * s, 0.01f32))
-    let m3 = origin.add(math.Vec3.new(0.96f32 * flip_x * s, -0.10f32 * s, -0.01f32))
-    bk_tube_seg(mut op, m0, m1, 0.016f32 * s, 0.014f32 * s, 5u32, bark_b, bark_t)
-    bk_tube_seg(mut op, m1, m2, 0.014f32 * s, 0.012f32 * s, 5u32, bark_b, bark_t)
-    bk_tube_seg(mut op, m2, m3, 0.012f32 * s, 0.010f32 * s, 5u32, bark_b, bark_t)
-    let s1 = origin.add(math.Vec3.new(0.36f32 * flip_x * s, -0.04f32 * s, 0.03f32))
-    let s2 = origin.add(math.Vec3.new(0.48f32 * flip_x * s, -0.16f32 * s, 0.02f32))
-    bk_tube_seg(mut op, m1, s1, 0.012f32 * s, 0.010f32 * s, 5u32, bark_b, bark_t)
-    bk_tube_seg(mut op, s1, s2, 0.010f32 * s, 0.009f32 * s, 5u32, bark_b, bark_t)
-    // Every leaf connects directly via a slim curved petiole twig so zero leaves float disconnected
-    let lx: [f32; 8] = [0.06f32, 0.24f32, 0.38f32, 0.56f32, 0.72f32, 0.88f32, 0.40f32, 0.54f32]
-    let ly: [f32; 8] = [0.22f32, 0.03f32, 0.14f32, -0.07f32, 0.05f32, -0.13f32, -0.11f32, -0.20f32]
-    let lr: [f32; 8] = [0.14f32, 0.15f32, 0.14f32, 0.15f32, 0.14f32, 0.13f32, 0.12f32, 0.11f32]
-    let ax_arr: [math.Vec3; 8] = [m0, m1, m1, m2, m2, m3, s1, s2]
-    for li in 0..8u64 {
-        let lp = origin.add(math.Vec3.new(lx[li] * flip_x * s, ly[li] * s, 0.025f32 + (li % 2u64).to_f32() * 0.010f32))
-        bk_tube_seg(mut op, ax_arr[li], lp, 0.010f32 * s, 0.007f32 * s, 4u32, bark_b, bark_t)
-        let rx = lr[li] * 1.15f32 * s
-        let ry = lr[li] * 0.54f32 * s
-        let c_a = if li % 3u64 == 0u64 { leaf_d } else { leaf_m }
-        let c_b = if li % 2u64 == 0u64 { leaf_m } else { leaf_l }
-        bk_sphere(mut op, lp, rx, ry, 0.072f32 * s, 6u32, 9u32, c_a, c_b)
+    let bark_b = fletch_core.Rgba.rgb(66u8, 46u8, 24u8)
+    let bark_t = fletch_core.Rgba.rgb(108u8, 80u8, 42u8)
+    let leaf_d = fletch_core.Rgba.rgb(36u8, 118u8, 34u8)
+    let leaf_m = fletch_core.Rgba.rgb(68u8, 168u8, 44u8)
+    let leaf_l = fletch_core.Rgba.rgb(122u8, 210u8, 64u8)
+    // Anchor stem high above the viewport top edge so the bough sweeps naturally into the corner
+    let m0 = origin.add(math.Vec3.new(-0.18f32 * flip_x * s, 0.46f32 * s, 0.0f32))
+    let m1 = origin.add(math.Vec3.new(0.18f32 * flip_x * s, 0.14f32 * s, 0.02f32))
+    let m2 = origin.add(math.Vec3.new(0.56f32 * flip_x * s, -0.08f32 * s, 0.01f32))
+    let m3 = origin.add(math.Vec3.new(0.92f32 * flip_x * s, -0.22f32 * s, 0.0f32))
+    bk_tube_seg(mut op, m0, m1, 0.048f32 * s, 0.038f32 * s, 6u32, bark_b, bark_t)
+    bk_tube_seg(mut op, m1, m2, 0.038f32 * s, 0.030f32 * s, 6u32, bark_b, bark_t)
+    bk_tube_seg(mut op, m2, m3, 0.030f32 * s, 0.022f32 * s, 6u32, bark_b, bark_t)
+    // 5 crisp angled tapered clay leaf blade pairs hugging the branch (zero floating jellybeans)
+    let anchors: [math.Vec3; 5] = [m1, m1, m2, m2, m3]
+    let dxs: [f32; 5] = [-0.06f32, 0.10f32, 0.08f32, 0.16f32, 0.14f32]
+    let dys: [f32; 5] = [-0.14f32, 0.10f32, -0.15f32, 0.09f32, -0.06f32]
+    let lens: [f32; 5] = [0.28f32, 0.24f32, 0.26f32, 0.22f32, 0.20f32]
+    let wids: [f32; 5] = [0.095f32, 0.082f32, 0.090f32, 0.076f32, 0.070f32]
+    for li in 0..5u64 {
+        let base_p = anchors[li]
+        let dir = math.Vec3.new(dxs[li] * flip_x, dys[li], 0.02f32).normalize_or_zero()
+        let perp = math.Vec3.new(-dir.y, dir.x, 0.0f32).normalize_or_zero()
+        let ln = lens[li] * s
+        let wd = wids[li] * s
+        let mid_p = base_p.add(dir.scale(ln * 0.48f32))
+        let tip_p = base_p.add(dir.scale(ln))
+        let left_p = mid_p.add(perp.scale(wd))
+        let right_p = mid_p.sub(perp.scale(wd))
+        let mid_ridge = mid_p.add(math.Vec3.new(0.0f32, 0.0f32, 0.028f32 * s))
+        let c_base = if li % 2u64 == 0u64 { leaf_d } else { leaf_m }
+        let c_tip = if li % 2u64 == 0u64 { leaf_m } else { leaf_l }
+        // Tapered diamond-blade leaf with subtle central vein ridge
+        bk_tri(mut op, base_p, left_p, mid_ridge, math.Vec3.Z, c_base, c_base, c_tip)
+        bk_tri(mut op, base_p, mid_ridge, right_p, math.Vec3.Z, c_base, c_tip, c_base)
+        bk_tri(mut op, mid_ridge, left_p, tip_p, math.Vec3.Z, c_tip, c_base, c_tip)
+        bk_tri(mut op, mid_ridge, tip_p, right_p, math.Vec3.Z, c_tip, c_tip, c_base)
+        // Reverse face so blade stays solid from any viewing angle
+        bk_tri(mut op, base_p, mid_ridge, left_p, math.Vec3.NEG_Z, c_base, c_tip, c_base)
+        bk_tri(mut op, base_p, right_p, mid_ridge, math.Vec3.NEG_Z, c_base, c_base, c_tip)
+        bk_tri(mut op, mid_ridge, tip_p, left_p, math.Vec3.NEG_Z, c_tip, c_tip, c_base)
+        bk_tri(mut op, mid_ridge, right_p, tip_p, math.Vec3.NEG_Z, c_tip, c_base, c_tip)
     }
 }
 
@@ -2163,8 +2149,8 @@ priv fn bk_cloud_sky_isle(mut op: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3
     bk_sphere(mut op, math.Vec3.new(cx + 0.02f32 * s, cy - 1.56f32 * s, cz + 0.12f32 * s), 0.84f32 * s, 0.38f32 * s, 0.58f32 * s, 6u32, 9u32, cl_b, cl_t)
     bk_sphere(mut op, math.Vec3.new(cx - 1.38f32 * s, cy - 0.72f32 * s, cz + 0.24f32 * s), 0.74f32 * s, 0.38f32 * s, 0.58f32 * s, 6u32, 9u32, cl_b, cl_t)
     bk_sphere(mut op, math.Vec3.new(cx + 1.32f32 * s, cy - 0.72f32 * s, cz + 0.20f32 * s), 0.72f32 * s, 0.36f32 * s, 0.56f32 * s, 6u32, 9u32, cl_b, cl_t)
-    // Scalloped lush emerald-lime grass meadow cap
-    bk_taper_cyl(mut op, math.Vec3.new(cx, cy - 0.05f32 * s, cz), 1.88f32 * s, 2.02f32 * s, 0.34f32 * s, 14u32, fletch_core.Rgba.rgb(68u8, 166u8, 54u8), fletch_core.Rgba.rgb(168u8, 242u8, 106u8))
+    // Domed lush emerald-lime grass meadow cushion (no flat neon cylinder disc)
+    bk_sphere(mut op, math.Vec3.new(cx, cy + 0.06f32 * s, cz), 1.98f32 * s, 0.42f32 * s, 1.48f32 * s, 7u32, 14u32, fletch_core.Rgba.rgb(68u8, 148u8, 52u8), fletch_core.Rgba.rgb(148u8, 216u8, 94u8))
     // Miniature silver-cyan sky-waterfall spilling off front-left lip + foam puff
     bk_box(mut em_cool, math.Vec3.new(cx - 0.52f32 * s, cy - 0.78f32 * s, cz + 1.38f32 * s), math.Vec3.new(0.16f32 * s, 0.84f32 * s, 0.04f32 * s), fletch_core.Rgba.rgb(138u8, 224u8, 252u8))
     bk_sphere(mut op, math.Vec3.new(cx - 0.52f32 * s, cy - 0.02f32 * s, cz + 1.40f32 * s), 0.32f32 * s, 0.13f32 * s, 0.21f32 * s, 6u32, 8u32, cl_b, fletch_core.WHITE)
@@ -2628,16 +2614,16 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     bk_curled_root_cluster(mut op, math.Vec3.new(px0 + pw * 0.72f32, p_top - 0.20f32, rz), 0.70f32)
                 }
             }
-            // Delicate foreground overhead parallax sprig peeking from upper-left (clearing top-center HUD & Goal Sun Arch!)
+            // Delicate foreground overhead parallax sprig anchored high in upper-left corner (clearing HUD & Goal Sun Arch!)
             let goal_x_f = if stage.has_last_star { mango_core.wx(stage.last_star.x_px.to_f64()).to_f32() } else { -999.0f32 }
-            let bx_f: f32 = 3.25f32
+            let bx_f: f32 = 1.65f32
             let bi_f: i32 = 0i32
             while bx_f < world_w3d + 2.0f32 {
                 if !stage.has_last_star || std.f32.abs(bx_f - goal_x_f) >= 3.4f32 {
-                    let flip_f: f32 = -1.0f32
-                    let by_f = 5.52f32 + bk_hash(917i32, bi_f, 3i32) * 0.08f32
+                    let flip_f: f32 = 1.0f32
+                    let by_f = 5.64f32 + bk_hash(917i32, bi_f, 3i32) * 0.06f32
                     let bz_f = 2.74f32 + bk_hash(917i32, bi_f, 7i32) * 0.14f32
-                    bk_fg_bough_drape(mut fg_boughs, math.Vec3.new(bx_f, by_f, bz_f), flip_f, 0.78f32 + bk_hash(917i32, bi_f, 5i32) * 0.08f32)
+                    bk_fg_bough_drape(mut fg_boughs, math.Vec3.new(bx_f, by_f, bz_f), flip_f, 0.86f32 + bk_hash(917i32, bi_f, 5i32) * 0.08f32)
                 }
                 bx_f = bx_f + 15.2f32
                 bi_f = bi_f + 1i32
@@ -2647,7 +2633,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let crate_b = fletch_core.Rgba.rgb(184u8, 132u8, 82u8)
             let arch_moss_a = fletch_core.Rgba.rgb(142u8, 128u8, 108u8)
             let arch_moss_b = fletch_core.Rgba.rgb(174u8, 156u8, 130u8)
-            let trough_c = fletch_core.Rgba.rgb(54u8, 58u8, 56u8)
+            let trough_c = fletch_core.Rgba.rgb(92u8, 94u8, 84u8)
             let mortar_v = fletch_core.Rgba.rgb(96u8, 88u8, 76u8)
             for bi in 0..stage.bridges.len() {
                 let br = stage.bridges[bi]
@@ -2671,9 +2657,12 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     let vc = if vi % 2i32 == 0i32 { arch_moss_a } else { arch_moss_b }
                     bk_box_rotz(mut op, math.Vec3.new(b_cx + std.f32.cos(va) * 0.80f32, b_by - 0.56f32 + std.f32.sin(va) * 0.80f32, -2.54f32), math.Vec3.new(0.12f32, 0.075f32, 0.18f32), va - 1.5708f32, vc)
                 }
-                // Dark recessed mossy stone aqueduct sluice trough feeding behind the waterwheel
-                bk_box(mut op, math.Vec3.new(b_cx, b_by - 1.44f32, -2.78f32), math.Vec3.new(0.84f32, 0.22f32, 0.28f32), trough_c)
-                bk_box(mut op, math.Vec3.new(b_cx, b_by - 1.24f32, -2.68f32), math.Vec3.new(0.88f32, 0.05f32, 0.14f32), mortar_v)
+                // Weathered rounded mossy stone cobbles/boulders grounding the waterwheel arch (no flat rectangular box)
+                bk_sphere(mut op, math.Vec3.new(b_cx - 0.54f32, b_by - 1.38f32, -2.74f32), 0.36f32, 0.26f32, 0.30f32, 6u32, 10u32, trough_c, arch_moss_a)
+                bk_sphere(mut op, math.Vec3.new(b_cx, b_by - 1.42f32, -2.78f32), 0.42f32, 0.24f32, 0.32f32, 6u32, 10u32, trough_c, arch_moss_b)
+                bk_sphere(mut op, math.Vec3.new(b_cx + 0.56f32, b_by - 1.36f32, -2.74f32), 0.34f32, 0.25f32, 0.28f32, 6u32, 10u32, trough_c, arch_moss_a)
+                bk_mossy_boulder(mut op, math.Vec3.new(b_cx - 0.28f32, b_by - 1.34f32, -2.58f32), 0.52f32)
+                bk_mossy_boulder(mut op, math.Vec3.new(b_cx + 0.34f32, b_by - 1.32f32, -2.56f32), 0.48f32)
                 // Stacked cedar log pile on bank (keep low mossy stone arch + waterwheel matching Three.js)
                 bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.09f32, -0.46f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.09f32, -0.46f32), 0.09f32, 0.09f32, 8u32, crate_a, crate_b)
                 bk_tube_seg(mut op, math.Vec3.new(blx - 1.12f32, floor_top + 0.24f32, -0.48f32), math.Vec3.new(blx - 0.62f32, floor_top + 0.24f32, -0.48f32), 0.085f32, 0.085f32, 8u32, crate_b, crate_a)
@@ -2732,7 +2721,7 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 let fy_base = 1.62f32 + bk_hash(209i32, fi, 7i32) * 0.24f32
                 let f_side: f32 = if fi % 2i32 == 0i32 { 1.0f32 } else { -1.0f32 }
                 let far_leaf_mid = bk_lerp_rgba(far_leaf_b, far_leaf_t, 0.55f32)
-                bk_taper_cyl(mut op, math.Vec3.new(fx, -4.5f32, fz), frad * 1.35f32, frad * 0.82f32, 6.0f32, 10u32, far_bark_b, far_bark_t)
+                bk_taper_cyl(mut op, math.Vec3.new(fx, -4.5f32, fz), frad * 1.35f32, frad * 0.82f32, 8.6f32, 10u32, far_bark_b, far_bark_t)
                 // Asymmetric 5-lobe sculpted distant jungle crown (all tops strictly <= 2.65f32, HUD-clear)
                 bk_sphere(mut op, math.Vec3.new(fx + f_side * 0.14f32, fy_base + 0.24f32, fz + 0.58f32), 1.48f32, 0.62f32, 1.18f32, 8u32, 12u32, far_leaf_b, far_leaf_t)
                 bk_sphere(mut op, math.Vec3.new(fx - 1.36f32, fy_base + 0.04f32 + bk_hash(209i32, fi, 13i32) * 0.18f32, fz + 0.72f32), 1.18f32, 0.50f32, 0.98f32, 7u32, 11u32, far_leaf_b, far_leaf_mid)
@@ -2754,9 +2743,38 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 tx = tx + 6.8f32 + bk_hash(202i32, ti, 7i32) * 1.8f32
                 ti = ti + 1i32
             }
-            // Diagonal dappled golden-mint canopy light-shaft ribbons filtering through the overstory
-            bk_translucent_aurora(mut aurora, -6.0f32, world_w3d + 6.0f32, 2.35f32, 3.2f32, -5.2f32, 0.48f32, 0.6f32, fletch_core.Rgba.rgb(255u8, 242u8, 184u8), fletch_core.Rgba.rgb(164u8, 232u8, 152u8), 54.0f32)
-            bk_translucent_aurora(mut aurora, -6.0f32, world_w3d + 6.0f32, 1.95f32, 2.8f32, -8.4f32, 0.42f32, 2.1f32, fletch_core.Rgba.rgb(255u8, 242u8, 184u8), fletch_core.Rgba.rgb(164u8, 232u8, 152u8), 42.0f32)
+            // Slanted diagonal golden sun-shaft beams (~32 deg top-left -> bottom-right) streaming through tall trunks
+            let sh_x: f32 = -2.0f32
+            let sh_i: i32 = 0i32
+            let sh_top = fletch_core.Rgba.new(255u8, 238u8, 168u8, 84u8)
+            let sh_bot = fletch_core.Rgba.new(255u8, 238u8, 168u8, 0u8)
+            while sh_x <= world_w3d + 4.0f32 {
+                let sz = -3.8f32 - (sh_i % 3i32).to_f32() * 1.6f32
+                let bw = 0.72f32 + bk_hash(241i32, sh_i, 3i32) * 0.42f32
+                let p0 = math.Vec3.new(sh_x, 5.2f32, sz)
+                let p1 = math.Vec3.new(sh_x + bw, 5.2f32, sz)
+                let p2 = math.Vec3.new(sh_x + bw + 3.6f32, -0.6f32, sz)
+                let p3 = math.Vec3.new(sh_x + 3.6f32, -0.6f32, sz)
+                bk_tri(mut aurora, p0, p1, p2, math.Vec3.Z, sh_top, sh_top, sh_bot)
+                bk_tri(mut aurora, p0, p2, p3, math.Vec3.Z, sh_top, sh_bot, sh_bot)
+                sh_x = sh_x + 5.8f32 + bk_hash(241i32, sh_i, 5i32) * 1.8f32
+                sh_i = sh_i + 1i32
+            }
+            // Lush overhanging moss-lip cushions along solid cliff edges
+            let lip_b = fletch_core.Rgba.rgb(42u8, 108u8, 40u8)
+            let lip_t = fletch_core.Rgba.rgb(106u8, 186u8, 66u8)
+            let mx_c: f32 = 0.4f32
+            while mx_c < world_w3d {
+                let m_in_gap = for gi in 0..gap_xs.len() {
+                    let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                    let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                    if mx_c >= gx0 - 0.35f32 && mx_c <= gx1 + 0.35f32 { break true }
+                } else { false }
+                if !m_in_gap {
+                    bk_sphere(mut op, math.Vec3.new(mx_c, floor_top - 0.04f32, front_z + 0.04f32), 0.38f32, 0.12f32, 0.22f32, 6u32, 9u32, lip_b, lip_t)
+                }
+                mx_c = mx_c + 1.05f32
+            }
             bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -1.20f32, 3.0f32, -11.2f32, fletch_core.Rgba.rgb(160u8, 218u8, 196u8), 44u8)
             // Staggered foreground overhead parallax boughs sweeping from the Canopy Glade top frame edge (clearing spawn HUD & Goal Sun Arch!)
             let goal_x_c = if stage.has_last_star { mango_core.wx(stage.last_star.x_px.to_f64()).to_f32() } else { -999.0f32 }
@@ -2947,13 +2965,13 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
             let cl_t = fletch_core.Rgba.rgb(255u8, 253u8, 246u8)
             let spawn_x4 = mango_core.wx(64.0).to_f32()
             let placed_pw4: Vec<f32> = []
-            // Sweeping pearlescent sky wind-stream ribbons + swirling cumulus vortex towers
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.55f32, 0.72f32, -6.8f32, 0.52f32, 0.8f32, fletch_core.Rgba.rgb(236u8, 248u8, 255u8), fletch_core.Rgba.rgb(186u8, 224u8, 255u8), 78.0f32)
-            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 0.64f32, -9.2f32, 0.44f32, 2.4f32, fletch_core.Rgba.rgb(236u8, 248u8, 255u8), fletch_core.Rgba.rgb(186u8, 224u8, 255u8), 64.0f32)
-            let vtx_x: f32 = 15.2f32
+            // Sweeping pearlescent sky wind-stream ribbons + sculpted midground cumulus vortex pillars
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.55f32, 0.88f32, -3.4f32, 0.56f32, 0.8f32, fletch_core.Rgba.rgb(255u8, 250u8, 236u8), fletch_core.Rgba.rgb(206u8, 236u8, 255u8), 142.0f32)
+            bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 0.78f32, -5.2f32, 0.48f32, 2.4f32, fletch_core.Rgba.rgb(255u8, 250u8, 236u8), fletch_core.Rgba.rgb(206u8, 236u8, 255u8), 118.0f32)
+            let vtx_x: f32 = 11.4f32
             while vtx_x <= world_w3d + 4.0f32 {
-                bk_cloud_vortex_tower(mut op, mut aurora, math.Vec3.new(vtx_x, -1.65f32, -8.6f32), 1.05f32)
-                vtx_x = vtx_x + 20.0f32
+                bk_cloud_vortex_tower(mut op, mut aurora, math.Vec3.new(vtx_x, -1.65f32, -5.6f32), 1.18f32)
+                vtx_x = vtx_x + 14.5f32
             }
             // Match worldBuilder.ts: scan raised platforms first so spawn/mid hills showcase spinning rainbow pinwheels
             for pli4 in 0..stage.platforms.len() {
@@ -3071,8 +3089,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
         }
         .ObsidianKeep => {
             // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
-            let wall_c = fletch_core.Rgba.rgb(58u8, 64u8, 100u8)
-            let vault_c = fletch_core.Rgba.rgb(48u8, 54u8, 86u8)
+            let wall_c = fletch_core.Rgba.rgb(46u8, 52u8, 84u8)
+            let vault_c = fletch_core.Rgba.rgb(38u8, 44u8, 72u8)
             let pier_c = fletch_core.Rgba.rgb(76u8, 84u8, 124u8)
             let iron_c = fletch_core.Rgba.rgb(62u8, 68u8, 92u8)
             let bronze_c = fletch_core.Rgba.rgb(186u8, 142u8, 76u8)
@@ -3117,8 +3135,8 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 bk_taper_cyl(mut op, math.Vec3.new(bay_x, ty - 0.55f32, -4.35f32), 0.14f32, 0.32f32, 0.42f32, 10u32, iron_c, bronze_c)
                 bk_arch_ring(mut op, math.Vec3.new(bay_x, ty - 0.13f32, -4.35f32), 0.28f32, 0.34f32, 0.05f32, 12u32, 0.0f32, 6.2831853f32, bronze_c)
                 bk_sculpted_torch_flame(mut em_warm, math.Vec3.new(bay_x, ty - 0.04f32, -4.35f32), bi)
-                bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.18f32), 1.02f32, 1.06f32, 20u32, fletch_core.Rgba.new(255u8, 146u8, 46u8, 54u8), fletch_core.Rgba.new(255u8, 92u8, 18u8, 0u8))
-                bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.16f32), 0.42f32, 0.46f32, 20u32, fletch_core.Rgba.new(255u8, 208u8, 102u8, 106u8), fletch_core.Rgba.new(255u8, 132u8, 36u8, 0u8))
+                bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.18f32), 0.68f32, 0.72f32, 20u32, fletch_core.Rgba.new(255u8, 146u8, 46u8, 38u8), fletch_core.Rgba.new(255u8, 92u8, 18u8, 0u8))
+                bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.16f32), 0.30f32, 0.34f32, 20u32, fletch_core.Rgba.new(255u8, 208u8, 102u8, 84u8), fletch_core.Rgba.new(255u8, 132u8, 36u8, 0u8))
                 extra_lights.push(mango_core.LocalLightInput {
                     id: "keep_torch_${bi}", x: bay_x.to_f64(), y: (ty + 0.5f32).to_f64(), z: -3.2,
                     radius: 12.8, color_hex: "#FF9834", intensity: 9.2,
@@ -3211,7 +3229,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                 cx_cr = cx_cr + 5.4f32
                 ci_cr = ci_cr + 1i32
             }
-            let ix: f32 = 0.4f32
+            let snow_lip_b = fletch_core.Rgba.rgb(188u8, 218u8, 244u8)
+            let snow_lip_t = fletch_core.Rgba.rgb(248u8, 252u8, 255u8)
+            let ix: f32 = 0.6f32
             let ii: i32 = 0i32
             while ix < world_w3d {
                 let in_gap = for gi in 0..gap_xs.len() {
@@ -3220,10 +3240,14 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if ix >= gx0 - 0.15f32 && ix <= gx1 + 0.15f32 { break true }
                 } else { false }
                 if !in_gap {
-                    let ilen = -0.34f32 - bk_hash(606i32, ii, 13i32) * 0.52f32
-                    bk_cone(mut em_cool, math.Vec3.new(ix, floor_top - 0.10f32, front_z + 0.04f32), 0.088f32, ilen, 6u32, ic_t, ic_b)
+                    bk_sphere(mut op, math.Vec3.new(ix, floor_top - 0.04f32, front_z + 0.04f32), 0.48f32, 0.14f32, 0.26f32, 6u32, 10u32, snow_lip_b, snow_lip_t)
+                    if ii % 2i32 == 0i32 {
+                        let ilen = -0.18f32 - bk_hash(606i32, ii, 13i32) * 0.16f32
+                        bk_cone(mut em_cool, math.Vec3.new(ix - 0.12f32, floor_top - 0.14f32, front_z + 0.05f32), 0.055f32, ilen, 6u32, ic_t, ic_b)
+                        bk_cone(mut em_cool, math.Vec3.new(ix + 0.10f32, floor_top - 0.14f32, front_z + 0.05f32), 0.045f32, ilen * 0.78f32, 6u32, ic_t, ic_b)
+                    }
                 }
-                ix = ix + 0.56f32
+                ix = ix + 1.1f32
                 ii = ii + 1i32
             }
             for ai in 0..stage.axe_traps.len() {
@@ -3367,9 +3391,9 @@ pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { f
                     if sx_rim >= gx0 - 0.15f32 && sx_rim <= gx1 + 0.15f32 { break true }
                 } else { false }
                 if !in_gap {
-                    let sr_out: f32 = if si_rim % 2i32 == 0i32 { 0.115f32 } else { 0.075f32 }
-                    let sr_in: f32 = if si_rim % 2i32 == 0i32 { 0.050f32 } else { 0.032f32 }
-                    bk_star5(mut em_warm, math.Vec3.new(sx_rim, floor_top - 0.10f32, front_z + 0.02f32), sr_out, sr_in, 0.04f32, gold_hi)
+                    let sr_out: f32 = if si_rim % 2i32 == 0i32 { 0.145f32 } else { 0.100f32 }
+                    let sr_in: f32 = if si_rim % 2i32 == 0i32 { 0.064f32 } else { 0.044f32 }
+                    bk_star5(mut em_warm, math.Vec3.new(sx_rim, floor_top - 0.10f32, front_z + 0.065f32), sr_out, sr_in, 0.04f32, gold_hi)
                 }
                 sx_rim = sx_rim + 1.45f32
                 si_rim = si_rim + 1i32

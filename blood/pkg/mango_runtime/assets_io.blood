@@ -221,7 +221,30 @@ pub fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
     }
 }
 
+pub fn prewarm_gpu_mesh_pool(count: u32) needs { fletch_3d.Draw3D } {
+    // Pre-expand backend meshSlots table so later static/biome allocations never reallocate
+    // over live skinned meshes (works around Fletch beta.14 Metal meshSlots realloc omitting sbuf/skinCount).
+    let verts: Vec<fletch_3d.Vertex3D> = [
+        fletch_3d.Vertex3D.new(math.Vec3.ZERO, math.Vec3.Y, math.Vec2.ZERO, fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.01f32, 0.0f32, 0.0f32), math.Vec3.Y, math.Vec2.ZERO, fletch_core.WHITE),
+        fletch_3d.Vertex3D.new(math.Vec3.new(0.0f32, 0.01f32, 0.0f32), math.Vec3.Y, math.Vec2.ZERO, fletch_core.WHITE),
+    ]
+    let idxs: Vec<u32> = [0u32, 1u32, 2u32]
+    let dummy = fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
+    let ids: Vec<fletch_core.GpuMeshId> = Vec.with_capacity(count.to_u64())
+    for _ in 0..count {
+        let gid = fletch_3d.load_mesh_gpu(dummy)
+        if !gid.is_none() {
+            ids.push(gid)
+        }
+    }
+    for i in 0..ids.len() {
+        let _ = fletch_3d.unload_mesh_gpu(ids[i])
+    }
+}
+
 pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) needs { std.sys.Fs, std.sys.Clock, fletch_2d.Draw, fletch_3d.Draw3D } {
+    prewarm_gpu_mesh_pool(320u32)
     let tg_timer = std.time.Timer.start()
     let static_models: [(str, str); 28] = [
         ("mountain_alpine", "models/world/mountain_alpine.glb"),
