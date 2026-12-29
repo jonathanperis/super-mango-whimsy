@@ -187,22 +187,6 @@ priv fn render_postfx_pipeline(
         cur_is_a = !cur_is_a
     }
 
-    // 4c. Dual-Kawase bloom (exact parity with postProcess.ts: threshold 1.04 - 0.14*wonder, strength 0.20 + 0.06*wonder)
-    if r.config.enable_bloom && r.bloom.mips.len() > 0u64 && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
-        let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
-        let _ = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
-        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
-        web_post_idx = web_post_idx + 1u64
-        fletch_2d.begin_texture_mode(next_rt)
-        fletch_2d.clear_background(fletch_core.BLACK)
-        fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
-        r.bloom.composite(full_dst, bloom_str, 1.15f32)
-        fletch_2d.end_texture_mode()
-        post_tex = fletch_2d.render_texture_color(next_rt)
-        cur_is_a = !cur_is_a
-    }
-
     // 5. Depth-aware 2D crepuscular god-rays
     if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
@@ -260,37 +244,79 @@ priv fn render_postfx_pipeline(
         cur_is_a = !cur_is_a
     }
 
-    // 7. Linearized AgX tonemapping (Fletch v0.1.0-beta.6 linearizes agxDefaultContrastApprox before pow(1/gamma))
+    // 7. Fused Dual-Kawase bloom composite + linearized AgX tonemapping + vignette (via Fletch beta.16 sample_aux(0))
     if !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
-        web_post_idx = web_post_idx + 1u64
-        fletch_2d.begin_texture_mode(next_rt)
-        fletch_2d.clear_background(fletch_core.BLACK)
-        fletch_2d.draw_postfx(
-            fletch_2d.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.24f32),
-            post_tex,
-            full_dst,
-            time_sec,
-        )
-        fletch_2d.end_texture_mode()
-        post_tex = fletch_2d.render_texture_color(next_rt)
-        cur_is_a = !cur_is_a
-    }
-
-    // 7b. Subtle vignette framing (stronger on interior Obsidian Keep & cosmic Starlight Whimsy)
-    if r.config.enable_vignette && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let vig = if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.15f32 } else { 0.12f32 }
-        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
-        fletch_2d.begin_texture_mode(next_rt)
-        fletch_2d.clear_background(fletch_core.BLACK)
-        fletch_2d.draw_postfx(
-            fletch_2d.PostFxPass.vignette_grade(1.02f32, 1.05f32, 1.02f32, vig, fletch_core.Rgba.rgb(255u8, 252u8, 246u8)),
-            post_tex,
-            full_dst,
-            time_sec,
-        )
-        fletch_2d.end_texture_mode()
-        post_tex = fletch_2d.render_texture_color(next_rt)
+        if !r.shaders.output_grade_2d.is_none() {
+            let bloom_tex = fletch_core.TextureId.NONE
+            let bloom_str = 0.0f32
+            if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
+                let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
+                bloom_tex = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
+                bloom_str = 0.20f32 + 0.06f32 * wonder_mix
+            }
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "exposure", r.palette.exposure)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "saturation", r.palette.saturation)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "gamma", 2.2f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "punch", 1.24f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_strength", if !bloom_tex.is_none() { bloom_str } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_offset", 1.15f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "vignette_strength", vig)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "enable_vignette", if r.config.enable_vignette { 1.0f32 } else { 0.0f32 })
+            let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+            web_post_idx = web_post_idx + 1u64
+            fletch_2d.begin_texture_mode(next_rt)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            if !bloom_tex.is_none() {
+                fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
+            }
+            fletch_2d.draw_shader_texture(r.shaders.output_grade_2d, post_tex, full_dst, time_sec, 0.0f32)
+            fletch_2d.clear_shader_aux_textures()
+            fletch_2d.end_texture_mode()
+            post_tex = fletch_2d.render_texture_color(next_rt)
+            cur_is_a = !cur_is_a
+        } else {
+            if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
+                let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
+                let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
+                let _ = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
+                let next_rt_b = pick_post_rt(r, cur_is_a, web_post_idx)
+                web_post_idx = web_post_idx + 1u64
+                fletch_2d.begin_texture_mode(next_rt_b)
+                fletch_2d.clear_background(fletch_core.BLACK)
+                fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
+                r.bloom.composite(full_dst, bloom_str, 1.15f32)
+                fletch_2d.end_texture_mode()
+                post_tex = fletch_2d.render_texture_color(next_rt_b)
+                cur_is_a = !cur_is_a
+            }
+            let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+            web_post_idx = web_post_idx + 1u64
+            fletch_2d.begin_texture_mode(next_rt)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_2d.draw_postfx(
+                fletch_2d.PostFxPass.agx(r.palette.exposure, r.palette.saturation, 2.2f32, 1.24f32),
+                post_tex,
+                full_dst,
+                time_sec,
+            )
+            fletch_2d.end_texture_mode()
+            post_tex = fletch_2d.render_texture_color(next_rt)
+            cur_is_a = !cur_is_a
+            if r.config.enable_vignette {
+                let next_rt_v = pick_post_rt(r, cur_is_a, web_post_idx)
+                fletch_2d.begin_texture_mode(next_rt_v)
+                fletch_2d.clear_background(fletch_core.BLACK)
+                fletch_2d.draw_postfx(
+                    fletch_2d.PostFxPass.vignette_grade(1.02f32, 1.05f32, 1.02f32, vig, fletch_core.Rgba.rgb(255u8, 252u8, 246u8)),
+                    post_tex,
+                    full_dst,
+                    time_sec,
+                )
+                fletch_2d.end_texture_mode()
+                post_tex = fletch_2d.render_texture_color(next_rt_v)
+            }
+        }
     }
 
     // 8. Final CAS micro-contrast sharpen directly into `dst` (full screen or Studio preview rect)

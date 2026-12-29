@@ -823,7 +823,7 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
         assert !sb.god_rays_2d.is_none()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -864,7 +864,7 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
         assert !sb.sky_dome.is_none()
         assert !sb.water.is_none()
         assert !sb.backdrop_clay.is_none()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -1026,7 +1026,7 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
         let bank = AssetBank.new()
         bank.populate_procedural_fallbacks()
@@ -1074,7 +1074,7 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -1096,7 +1096,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let base = builtin_stage_1_1_visual()
@@ -1134,7 +1134,7 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 9u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let st3 = builtin_stage_1_1_visual()
@@ -1211,6 +1211,80 @@ test "Phase 1 Headless.Software renders 5 biomes and postfx toggles cleanly with
             assert r.frame_count >= 2u64
             let (_mat, maps, ext) = fletch_3d.get_material_state_3d()
             assert maps.normal_map.is_none() && !ext.is_active()
+            r.unload()
+        }
+        bank.unload()
+    }
+}
+
+test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and renders HDR+bloom+vignette + Charlie sheen" {
+    let sm = fletch_2d.ShaderSlotMap.new()
+    let load_ok = try {
+        let sid = sm.load_wgsl("smw_output_grade_2d_test", SMW_OUTPUT_GRADE_2D_WGSL)?
+        assert sm.uses_aux(sid)
+        let wgsl = sm.emit_wgsl_2d_source(sid)?
+        let msl = sm.emit_msl_source(sid)?
+        let g450 = sm.emit_glsl450_source(sid)?
+        let g300 = sm.emit_glsl_es300_source(sid)?
+        let hlsl = sm.emit_hlsl50_source(sid)?
+        assert wgsl.len() > 0u64 && msl.len() > 0u64 && g450.len() > 0u64 && g300.len() > 0u64 && hlsl.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert load_ok
+
+    let sheen_ext = fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32)
+    assert sheen_ext.is_active()
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        assert !sb.output_grade_2d.is_none()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let biomes: [mango_core.BiomeId; 2] = [.SunpetalMeadow, .ObsidianKeep]
+        for bi in 0..2u64 {
+            let st = builtin_stage_1_1_visual()
+            st.biome = biomes[bi]
+            let cfg = RenderPipelineConfig {
+                width: 64u32,
+                height: 36u32,
+                msaa_samples: 1u32,
+                shadow_map_size: 256u32,
+                enable_csm: false,
+                enable_hdr_postfx: true,
+                enable_god_rays: true,
+                enable_dof: true,
+                enable_bloom: true,
+                enable_cas: true,
+                enable_ssao: true,
+                enable_mist: true,
+                enable_vignette: true,
+                use_unique_post_rts: true,
+            }
+            let r = DioramaRenderer.create(cfg, move st)
+            assert r.rt_post_extra.len() == 3u64
+            r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            assert sum / (64u64 * 36u64 * 3u64) > 20u64
             r.unload()
         }
         bank.unload()

@@ -1743,7 +1743,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         for (let i = 0; i < descs.length; i += 1) {
           const d = descs[i];
           if ((d.flags & 1) !== 0) hasDirty = true;
-          sig = (Math.imul(sig, 31) ^ (d.meshSlot | 0) ^ ((d.gen | 0) << 5) ^ ((d.vertCount | 0) << 11) ^ ((d.idxCount | 0) << 17)) | 0;
+          sig = (Math.imul(sig, 31) ^ (d.meshSlot | 0) ^ ((d.gen | 0) << 5)) | 0;
         }
         if (firstFrameDone && lastMeshDescSig !== null && sig === lastMeshDescSig && !hasDirty) {
           return false;
