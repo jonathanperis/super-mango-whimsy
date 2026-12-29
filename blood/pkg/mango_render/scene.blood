@@ -3651,13 +3651,13 @@ priv fn draw_opaque_scene_contents(
             .MagmaBasalt => fletch_core.Rgba.rgb(176u8, 68u8, 255u8),
             .FrostbiteGlacier => fletch_core.Rgba.rgb(68u8, 218u8, 255u8),
             .StarlightWhimsy => fletch_core.Rgba.rgb(92u8, 226u8, 255u8),
-            .ObsidianKeep => fletch_core.Rgba.rgb(126u8, 68u8, 178u8),
+            .ObsidianKeep => fletch_core.Rgba.rgb(92u8, 128u8, 224u8),
             .SunpetalMeadow | .CanopyGlade => fletch_core.Rgba.rgb(48u8, 226u8, 255u8),
             _ => fletch_core.Rgba.rgb(220u8, 240u8, 255u8),
         }
         let ec_str = match r.stage.biome {
             .MagmaBasalt => 1.85f32,
-            .ObsidianKeep => 0.52f32,
+            .ObsidianKeep => 0.62f32,
             .FrostbiteGlacier | .StarlightWhimsy => 1.65f32,
             .SunpetalMeadow | .CanopyGlade => 0.88f32,
             _ => 1.10f32,
@@ -3977,7 +3977,7 @@ priv fn draw_translucent_fx_pass(
             .ObsidianKeep => fletch_core.Rgba.rgb(255u8, 152u8, 52u8),
             .SunpetalMeadow | .CanopyGlade => lerp_rgba_s(fletch_core.Rgba.rgb(244u8, 252u8, 255u8), fletch_core.Rgba.rgb(14u8, 22u8, 56u8), wonder_mix),
             .StarlightWhimsy => fletch_core.Rgba.rgb(192u8, 146u8, 248u8),
-            _ => fletch_core.Rgba.rgb(214u8, 240u8, 255u8),
+            .CloudspireSkyway => fletch_core.Rgba.rgb(106u8, 188u8, 252u8),
         }
         let au_str = match r.stage.biome {
             .FrostbiteGlacier => 1.65f32,
@@ -3985,7 +3985,7 @@ priv fn draw_translucent_fx_pass(
             .ObsidianKeep => 1.35f32,
             .SunpetalMeadow | .CanopyGlade => 0.72f32 * (1.0f32 - wonder_mix * 0.90f32),
             .StarlightWhimsy => 0.68f32,
-            _ => 1.05f32,
+            .CloudspireSkyway => 0.42f32,
         }
         let au_draw_col = if r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade {
             lerp_rgba_s(fletch_core.WHITE, fletch_core.Rgba.new(42u8, 58u8, 120u8, 56u8), wonder_mix)
@@ -4006,20 +4006,20 @@ priv fn draw_translucent_fx_pass(
         fletch_3d.set_fog_3d(fog)
     }
 
-    // Twin sweeping golden luminous Whimsy Bloom energy wave ribbons spanning the sky!
+    // Twin sweeping gossamer cyan-gold Whimsy Bloom energy wave filaments spanning the sky
     if wonder_mix > 0.02f32 && !r.kit.wonder_ribbons_gpu.is_none() {
         fletch_3d.set_fog_3d(fletch_3d.Fog3D.off())
-        let w_gold = fletch_core.Rgba.rgb(255u8, 224u8, 96u8)
+        let w_gold = fletch_core.Rgba.rgb(186u8, 236u8, 255u8)
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
             metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
             emissive: w_gold,
-            emissive_strength: 1.65f32 * wonder_mix,
+            emissive_strength: 1.15f32 * wonder_mix,
         })
         reset_procedural_material_state()
         let wave_off = math.Vec3.new(std.f32.sin(time_sec * 0.9f32) * 0.35f32, std.f32.cos(time_sec * 1.4f32) * 0.22f32, 0.0f32)
-        fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbons_gpu, math.Mat4.from_translation(wave_off), fletch_core.TextureId.NONE, fletch_core.Rgba.new(255u8, 240u8, 178u8, (wonder_mix * 235.0f32).to_u8()))
+        fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbons_gpu, math.Mat4.from_translation(wave_off), fletch_core.TextureId.NONE, fletch_core.Rgba.new(255u8, 238u8, 194u8, (wonder_mix * 155.0f32).to_u8()))
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         fletch_3d.set_fog_3d(fog)
     }
@@ -4217,6 +4217,9 @@ priv fn draw_translucent_fx_pass(
         fw.emitter.draw_billboards(cam, r.particles.puff_tex)
     }
     reset_procedural_material_state()
+    if r.frame_count <= 1u64 {
+        r.particles.draw_pso_warmup()
+    }
     r.particles.draw()
 }
 

@@ -784,14 +784,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors();
 
     setLoadingProgress(24, 'Initializing GPU renderer…');
+    let cachedCanvasW = 1280;
+    let cachedCanvasH = 720;
     const computeSize = () => {
       const host = activeCanvas.parentElement ?? activeCanvas;
       const rect = host.getBoundingClientRect();
       const rawW = opts.canvas ? rect.width || window.innerWidth : window.innerWidth || rect.width;
       const rawH = opts.canvas ? rect.height || window.innerHeight : window.innerHeight || rect.height;
+      cachedCanvasW = rawW || 1280;
+      cachedCanvasH = rawH || 720;
       const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
-      const targetW = (rawW || 1280) * dpr;
-      const targetH = (rawH || 720) * dpr;
+      const targetW = cachedCanvasW * dpr;
+      const targetH = cachedCanvasH * dpr;
       const maxEdge = Math.max(targetW, targetH);
       const fit = maxEdge > 1920 ? 1920 / maxEdge : 1;
       const w = Math.max(240, Math.round(targetW * fit));
@@ -1178,8 +1182,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const dy = wy - cy;
       const dz = wz - cz;
       const zCam = dx * fnx + dy * fny + dz * fnz;
-      const w = activeCanvas.clientWidth || window.innerWidth || 1280;
-      const h = activeCanvas.clientHeight || window.innerHeight || 720;
+      const w = cachedCanvasW;
+      const h = cachedCanvasH;
       if (zCam <= 0.1) return { x: w * 0.5, y: h * 0.42 };
       const xCam = dx * rnx + dz * rnz;
       const yCam = dx * unx + dy * uny + dz * unz;
@@ -1218,7 +1222,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         'white-space:nowrap',
         '-webkit-text-stroke:1.5px rgba(24,14,10,0.92)',
         'paint-order:stroke fill',
-        'text-shadow:0 2px 0 rgba(24,14,10,0.95),0 -2px 0 rgba(24,14,10,0.9),2px 0 0 rgba(24,14,10,0.9),-2px 0 0 rgba(24,14,10,0.9),2px 2px 0 rgba(24,14,10,0.85),-2px 2px 0 rgba(24,14,10,0.85),2px -1px 0 rgba(24,14,10,0.8),-2px -1px 0 rgba(24,14,10,0.8),0 6px 14px rgba(0,0,0,0.48)',
+        'text-shadow:0 2px 0 rgba(24,14,10,0.95),0 5px 12px rgba(0,0,0,0.45)',
         'transform:translate(-50%,-50%) scale(0.82)',
         'opacity:1',
         'will-change:transform,opacity',
@@ -1710,6 +1714,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       inputCtrl.dispose();
       activeCanvas.replaceWith(fresh);
       activeCanvas = fresh;
+      cachedCanvasW = activeCanvas.clientWidth || cachedCanvasW;
+      cachedCanvasH = activeCanvas.clientHeight || cachedCanvasH;
       inputCtrl = attachWebInputListeners(activeCanvas);
       activeCanvas.addEventListener('pointerdown', onFirstGesture);
       activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
@@ -2340,29 +2346,29 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             // World-space floating popups + bottom toast notifications on monotonic gameplay transitions
             if (hudEventsInit) {
               if (hSnap.coins > prevEvtCoins) {
-                spawnWorldPopup('+100', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
                 hudUi.popScore();
+                spawnWorldPopup('+100', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
               }
               if (hSnap.wonderBudsBloomed > prevEvtBuds) {
                 if (hSnap.lastBudReward === 2) {
                   spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
                 } else if (hSnap.lastBudReward === 3) {
+                  hudUi.popScore();
                   spawnWorldPopup('+300 SPARKLE!', '#7ceeff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.05);
-                  hudUi.popScore();
                 } else {
-                  spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
                   hudUi.popScore();
+                  spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
                 }
               } else if (hSnap.bloomHopCount > prevEvtBloomHops) {
                 spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.04);
               }
               if (hSnap.yellowStars > prevEvtYellowStars) {
-                spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
                 hudUi.popScore();
+                spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
               }
               if (hSnap.stomps > prevEvtStomps) {
-                spawnWorldPopup('+200', '#ffd266', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
                 hudUi.popScore();
+                spawnWorldPopup('+200', '#ffd266', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
               }
               if (hSnap.checkpointActive && !prevEvtCheckpoint) {
                 spawnWorldPopup('CHECKPOINT!', '#66f0ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.12);
@@ -2373,24 +2379,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 const wcTxt = wcTotal > 0 && hSnap.wonderCoins >= wcTotal
                   ? `ALL ${hSnap.wonderCoins}/${wcTotal} WHIMSY`
                   : `WHIMSY ${hSnap.wonderCoins}/${wcTotal}!`;
+                hudUi.popScore();
                 spawnWorldPopup(wcTxt, '#d892ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.15);
                 hudUi.showToast(`Whimsy Coin ${hSnap.wonderCoins}/${wcTotal}!`, 1600, 'whimsy');
-                hudUi.popScore();
               }
               if (hSnap.wonderActive && !prevEvtWonderActive) {
                 spawnWorldPopup('WHIMSY BLOOM!', '#7cf4ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.24);
                 hudUi.showToast('WHIMSY BLOOM! Ride the Wave!', 2200, 'whimsy');
               }
               if (hSnap.wonderSeedCollected && !prevEvtWonderSeed) {
+                hudUi.popScore();
                 spawnWorldPopup('WHIMSY SEED! +1000', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.22);
                 hudUi.showToast('WHIMSY SEED! +1000', 2200, 'whimsy');
-                hudUi.popScore();
               }
               if (hSnap.lives > prevEvtLives) {
                 const diff = hSnap.lives - prevEvtLives;
+                hudUi.popHearts();
                 spawnWorldPopup(diff > 1 ? `${diff}-UP!` : '1-UP!', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.20);
                 hudUi.showToast(diff > 1 ? `${diff}-UP! Extra Lives!` : '1-UP! Extra Life!', 1600, 'life');
-                hudUi.popHearts();
               }
             }
             prevEvtCoins = hSnap.coins;

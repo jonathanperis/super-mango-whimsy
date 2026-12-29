@@ -1816,6 +1816,30 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D
     }
 }
 
+/// Pre-warms instanced translucent sparkle and additive glint PSOs off-screen on boot frame 0..1.
+pub fn ParticleSystem3D.draw_pso_warmup(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D } {
+    let dummy = [fletch_3d.Instance3D.from_transform(
+        math.Mat4.from_scale_rotation_translation(math.Vec3.ZERO, math.Quat.IDENTITY, math.Vec3.new(0.0f32, -999.0f32, 0.0f32)),
+        fletch_core.Rgba.new(255u8, 255u8, 255u8, 0u8),
+    )]
+    if !ps.octa_gpu.is_none() {
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.15f32, roughness: 0.22f32, specular: 0.55f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 236u8, 168u8), emissive_strength: 0.55f32,
+        })
+        fletch_3d.draw_mesh_gpu_instanced(ps.octa_gpu, dummy, fletch_core.TextureId.NONE)
+    }
+    if !ps.quad_gpu.is_none() && !ps.glint_tex.is_none() {
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.15f32, specular: 0.0f32,
+            emissive: fletch_core.Rgba.rgb(255u8, 244u8, 198u8), emissive_strength: 1.15f32,
+        })
+        fletch_3d.draw_mesh_gpu_instanced(ps.quad_gpu, dummy, ps.glint_tex)
+        fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
+    }
+}
+
 pub fn ParticleSystem3D.unload(mut ps: ParticleSystem3D) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     if !ps.quad_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.quad_gpu); ps.quad_gpu = fletch_core.GpuMeshId.NONE }
     if !ps.octa_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(ps.octa_gpu); ps.octa_gpu = fletch_core.GpuMeshId.NONE }

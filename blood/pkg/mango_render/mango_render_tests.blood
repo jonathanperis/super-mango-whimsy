@@ -1090,3 +1090,46 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     }
 }
 
+test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & lush turf B-floor, W5 cool glass, W6 snow dome" {
+    let w1 = world1_sunny_palette()
+    assert w1.strata_clay.x >= 0.84f32 && w1.env_fill >= 0.36f32
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.sky_mid.b >= 160u8 && w3.strata_clay.x >= 0.16f32 && w3.env_fill >= 0.60f32
+
+    let w5 = palette_for_biome(.ObsidianKeep)
+    assert w5.env_fill >= 0.62f32
+
+    let w6 = palette_for_biome(.FrostbiteGlacier)
+    assert w6.env_fill >= 0.78f32 && w6.turf_tint.r >= 250u8 && w6.turf_tint.b <= 235u8
+
+    assert SMW_TURF_CLAY_WGSL.contains("b_floor") && SMW_TURF_CLAY_WGSL.contains("lush_day")
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+
+        let base = builtin_stage_1_1_visual()
+        let st6 = base
+        st6.biome = .FrostbiteGlacier
+        let k6 = build_biome_kit_gpu(st6)
+        assert !k6.opaque_gpu.is_none() && !k6.platform_tile_gpu.is_none()
+        k6.unload()
+
+        let st4 = builtin_stage_1_1_visual()
+        st4.biome = .CloudspireSkyway
+        let k4 = build_biome_kit_gpu(st4)
+        assert !k4.opaque_gpu.is_none() && !k4.platform_tile_gpu.is_none()
+        k4.unload()
+
+        let st7 = builtin_stage_1_1_visual()
+        st7.biome = .StarlightWhimsy
+        let k7 = build_biome_kit_gpu(st7)
+        assert !k7.opaque_gpu.is_none() && !k7.platform_tile_gpu.is_none()
+        k7.unload()
+    }
+}
+
