@@ -389,6 +389,10 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vsPath) { throw "Visual Studio with VC.Tools.x86.x64 not found" }
+          $oldPathSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($d in ($env:PATH -split ';')) {
+            if ($d) { [void]$oldPathSet.Add($d.TrimEnd('\')) }
+          }
           $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
           $envLines = cmd.exe /s /c "`"$vcvars`" >nul && set"
           foreach ($line in $envLines) {
@@ -398,7 +402,9 @@ jobs:
             $v = $line.Substring($eq + 1)
             if ($k -ieq 'Path') {
               foreach ($dir in ($v -split ';')) {
-                if ($dir) { Add-Content -Path $env:GITHUB_PATH -Value $dir }
+                if ($dir -and -not $oldPathSet.Contains($dir.TrimEnd('\'))) {
+                  Add-Content -Path $env:GITHUB_PATH -Value $dir
+                }
               }
             } elseif ($v -notmatch '[\r\n]') {
               Add-Content -Path $env:GITHUB_ENV -Value "$k=$v"
@@ -441,12 +447,19 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
+          where.exe cl link lld-link 2>$null
+          $ErrorActionPreference = $prevEap
+          $PSNativeCommandUseErrorActionPreference = $true
           blood pkg fetch
           blood check apps/mango_win/
           blood test pkg/mango_steam/
           New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data", "..\dist-native\windows\tests\fixtures\blood-parity", "..\dist-native\windows\public" | Out-Null
-          blood build mango_win.main --release -o ..\dist-native\windows\mango_win.exe
-          $smokeOut = & ..\dist-native\windows\mango_win.exe --smoke
+          $outExe = Join-Path (Resolve-Path "..\dist-native\windows").Path "mango_win.exe"
+          blood build mango_win.main --release --lto=off -o $outExe
+          $smokeOut = & $outExe --smoke
           Write-Host $smokeOut
           if ($smokeOut -notmatch "worlds=7 stages=35 edit=true clear_ok=true") {
             throw "Unexpected mango_win smoke output: $smokeOut"

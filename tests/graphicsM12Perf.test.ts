@@ -6,11 +6,12 @@ const REPO_ROOT = path.resolve(import.meta.dir, '..');
 const ALLOC_RE = /new\s+THREE\.(?:Vector[234]|Color|Matrix[34]|Euler|Quaternion)\b/;
 
 function sliceMethod(src: string, startMarker: string, endMarker: string): string {
-  const s = src.indexOf(startMarker);
+  const norm = src.replace(/\r\n/g, '\n');
+  const s = norm.indexOf(startMarker);
   expect(s).toBeGreaterThan(-1);
-  const e = src.indexOf(endMarker, s + startMarker.length);
+  const e = norm.indexOf(endMarker, s + startMarker.length);
   expect(e).toBeGreaterThan(s);
-  return src.slice(s, e);
+  return norm.slice(s, e);
 }
 
 describe('Graphics Milestone 12 — Studio 3D viewport parity & zero-alloc hot loops', () => {
