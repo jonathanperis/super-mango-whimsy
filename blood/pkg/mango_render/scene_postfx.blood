@@ -269,7 +269,11 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_offset", 1.15f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "vignette_strength", vig)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "enable_vignette", if r.config.enable_vignette { 1.0f32 } else { 0.0f32 })
-            let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+            let next_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 3u64 && !r.rt_post_extra[2].is_none() {
+                r.rt_post_extra[2]
+            } else {
+                pick_post_rt(r, cur_is_a, web_post_idx)
+            }
             web_post_idx = web_post_idx + 1u64
             fletch_2d.begin_texture_mode(next_rt)
             fletch_2d.clear_background(fletch_core.BLACK)

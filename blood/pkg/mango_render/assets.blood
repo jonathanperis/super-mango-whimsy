@@ -644,14 +644,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.62f32 } else { 0.75f32 }, if is_coin { 0.11f32 } else { 0.10f32 })
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.68f32 } else { 0.75f32 }, if is_coin { 0.10f32 } else { 0.10f32 })
                 fletch_3d.Material3D {
-                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 198u8, 42u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.58f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.20f32 } else { 0.16f32 },
+                    albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 212u8, 62u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
+                    metallic: if is_coin { 0.44f32 } else { 0.28f32 },
+                    roughness: if is_coin { 0.18f32 } else { 0.16f32 },
                     specular: if is_coin { 0.96f32 } else { 0.95f32 },
-                    emissive: if is_coin { fletch_core.Rgba.rgb(220u8, 134u8, 18u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
-                    emissive_strength: if is_coin { 0.10f32 } else { 0.24f32 },
+                    emissive: if is_coin { fletch_core.Rgba.rgb(246u8, 174u8, 34u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
+                    emissive_strength: if is_coin { 0.18f32 } else { 0.24f32 },
                 }
             } else {
                 upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.15f32)
@@ -1004,7 +1004,9 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.035f32 {
+                    let delta = std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi])
+                    let settled = mi < 7u64 && std.f32.abs(part.morph_weights[mi] - asset.morph_goal[mi]) < 0.001f32 && delta > 0.005f32
+                    if delta > 0.065f32 || settled {
                         morph_dirty = true
                         break
                     }
@@ -1170,7 +1172,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.035f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.065f32 {
                         morph_dirty = true
                         break
                     }

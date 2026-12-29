@@ -640,6 +640,15 @@ priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
     for i in 0..stage.checkpoints.len() {
         out.push(stage.checkpoints[i].x_px)
     }
+    if stage.has_last_star {
+        out.push(stage.last_star.x_px)
+    }
+    if stage.has_wonder_flower {
+        out.push(stage.wonder_flower.x_px)
+    }
+    if stage.has_wonder_seed {
+        out.push(stage.wonder_seed.x_px)
+    }
     out
 }
 
@@ -939,23 +948,26 @@ priv fn render_frame_core(
         }
     }
     if bank.find_skinned_idx("faster_bird") is .Some(fbsi) {
-        let fb_vis = if use_live && fw.enemies.len() > 0u64 {
-            for ei in 0..fw.enemies.len() {
-                let en = fw.enemies[ei]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_FAST_BIRD { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
-                if ep.x >= skin_lo && ep.x <= skin_hi { break true }
-            } else { false }
-        } else {
-            for bi in 0..r.stage.birds.len() {
-                let bd = r.stage.birds[bi]
-                if !bd.fast { continue }
-                let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
-                let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
-                if x1 >= skin_lo && x0 <= skin_hi { break true }
-            } else { false }
+        let gpu_fb = bank.skinned[fbsi].parts.len() > 0u64 && bank.skinned[fbsi].parts[0].has_gpu_skin
+        if !gpu_fb {
+            let fb_vis = if use_live && fw.enemies.len() > 0u64 {
+                for ei in 0..fw.enemies.len() {
+                    let en = fw.enemies[ei]
+                    if !en.alive || en.kind != mango_core.FW_ENEMY_FAST_BIRD { continue }
+                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                    if ep.x >= skin_lo && ep.x <= skin_hi { break true }
+                } else { false }
+            } else {
+                for bi in 0..r.stage.birds.len() {
+                    let bd = r.stage.birds[bi]
+                    if !bd.fast { continue }
+                    let x0 = mango_core.wx(bd.patrol_x0.to_f64()).to_f32()
+                    let x1 = mango_core.wx(bd.patrol_x1.to_f64()).to_f32()
+                    if x1 >= skin_lo && x0 <= skin_hi { break true }
+                } else { false }
+            }
+            if fb_vis { bank.skinned[fbsi].update_pose(time_sec) }
         }
-        if fb_vis { bank.skinned[fbsi].update_pose(time_sec) }
     }
 
     let mx3 = mango_core.wx(mango_x_px)

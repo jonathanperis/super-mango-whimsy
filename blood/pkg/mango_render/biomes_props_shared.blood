@@ -130,22 +130,22 @@ priv fn build_wonder_sunburst_mesh() -> fletch_3d.Mesh3D {
     bk_soft_halo_disc(
         mut m,
         math.Vec3.new(0.0f32, 0.0f32, 0.012f32),
-        0.28f32, 0.28f32, 28u32,
-        fletch_core.Rgba.new(245u8, 255u8, 255u8, 165u8),
-        fletch_core.Rgba.new(110u8, 245u8, 255u8, 62u8),
+        0.36f32, 0.36f32, 28u32,
+        fletch_core.Rgba.new(255u8, 248u8, 214u8, 150u8),
+        fletch_core.Rgba.new(110u8, 245u8, 255u8, 0u8),
     )
     bk_soft_halo_disc(
         mut m,
         math.Vec3.new(0.0f32, 0.0f32, 0.006f32),
-        0.62f32, 0.62f32, 28u32,
-        fletch_core.Rgba.new(92u8, 236u8, 255u8, 72u8),
-        fletch_core.Rgba.new(196u8, 128u8, 255u8, 0u8),
+        0.72f32, 0.72f32, 28u32,
+        fletch_core.Rgba.new(104u8, 240u8, 255u8, 76u8),
+        fletch_core.Rgba.new(210u8, 148u8, 255u8, 0u8),
     )
     bk_soft_halo_disc(
         mut m,
         math.Vec3.ZERO,
-        0.96f32, 0.96f32, 28u32,
-        fletch_core.Rgba.new(168u8, 224u8, 255u8, 32u8),
+        1.15f32, 1.15f32, 28u32,
+        fletch_core.Rgba.new(168u8, 224u8, 255u8, 34u8),
         fletch_core.Rgba.new(168u8, 224u8, 255u8, 0u8),
     )
     m
@@ -156,21 +156,28 @@ priv fn build_wonder_seed_halo_mesh() -> fletch_3d.Mesh3D {
     let segs: u32 = 32u32
     let two_pi = 6.2831853f32
     let r_maj = 0.36f32
-    let hw = 0.022f32
-    let col = fletch_core.Rgba.new(255u8, 223u8, 104u8, 235u8)
+    let hw = 0.010f32
+    let col = fletch_core.Rgba.new(255u8, 226u8, 118u8, 112u8)
+    bk_soft_halo_disc(
+        mut m,
+        math.Vec3.new(0.0f32, 0.0f32, 0.006f32),
+        0.30f32, 0.30f32, 24u32,
+        fletch_core.Rgba.new(255u8, 244u8, 188u8, 138u8),
+        fletch_core.Rgba.new(112u8, 248u8, 244u8, 0u8),
+    )
     bk_soft_halo_disc(
         mut m,
         math.Vec3.ZERO,
-        0.34f32, 0.34f32, 20u32,
-        fletch_core.Rgba.new(236u8, 252u8, 255u8, 118u8),
-        fletch_core.Rgba.new(112u8, 248u8, 244u8, 0u8),
+        0.64f32, 0.64f32, 24u32,
+        fletch_core.Rgba.new(112u8, 244u8, 255u8, 68u8),
+        fletch_core.Rgba.new(255u8, 216u8, 112u8, 0u8),
     )
     for i in 0..segs {
         let a0 = (i.to_f32() / segs.to_f32()) * two_pi
         let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
         let p0 = math.Vec3.new(std.f32.cos(a0) * r_maj, 0.0f32, std.f32.sin(a0) * r_maj)
         let p1 = math.Vec3.new(std.f32.cos(a1) * r_maj, 0.0f32, std.f32.sin(a1) * r_maj)
-        bk_tube_seg(mut m, p0, p1, hw, hw, 6u32, col, fletch_core.Rgba.new(112u8, 248u8, 244u8, 220u8))
+        bk_tube_seg(mut m, p0, p1, hw, hw, 6u32, col, fletch_core.Rgba.new(112u8, 248u8, 244u8, 104u8))
     }
     m
 }
@@ -303,13 +310,13 @@ priv fn build_spring_cap_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_goal_halo_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let c_in = fletch_core.Rgba.new(255u8, 228u8, 108u8, 135u8)
+    let c_in = fletch_core.Rgba.new(255u8, 236u8, 128u8, 185u8)
     let c_out = fletch_core.Rgba.new(255u8, 194u8, 46u8, 0u8)
     bk_soft_halo_disc(
         mut m,
         math.Vec3.new(0.0f32, 0.0f32, -0.01f32),
-        0.62f32, 0.62f32, 22u32,
-        fletch_core.Rgba.new(255u8, 232u8, 124u8, 140u8),
+        0.76f32, 0.76f32, 22u32,
+        fletch_core.Rgba.new(255u8, 240u8, 150u8, 175u8),
         fletch_core.Rgba.new(255u8, 198u8, 52u8, 0u8),
     )
     let rays = 16u32
@@ -317,9 +324,9 @@ priv fn build_goal_halo_mesh() -> fletch_3d.Mesh3D {
     for i in 0..rays {
         let a = i.to_f32() * (two_pi / rays.to_f32())
         let ca = std.f32.cos(a); let sa = std.f32.sin(a)
-        let r_len: f32 = if i % 2u32 == 0u32 { 0.86f32 } else { 0.66f32 }
-        let pa = math.Vec3.new(-sa * 0.062f32, ca * 0.062f32, 0.0f32)
-        let pb = math.Vec3.new(sa * 0.062f32, -ca * 0.062f32, 0.0f32)
+        let r_len: f32 = if i % 2u32 == 0u32 { 1.18f32 } else { 0.88f32 }
+        let pa = math.Vec3.new(-sa * 0.072f32, ca * 0.072f32, 0.0f32)
+        let pb = math.Vec3.new(sa * 0.072f32, -ca * 0.072f32, 0.0f32)
         let tip = math.Vec3.new(ca * r_len, sa * r_len, 0.0f32)
         bk_tri(mut m, pa, pb, tip, math.Vec3.Z, c_in, c_in, c_out)
     }
