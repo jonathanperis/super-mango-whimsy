@@ -110,7 +110,8 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
     }
 
     // Mini silhouette of authored platforms & goal inside card preview
-    let span_px = std.f32.max(640.0f32, doc.screen_count.to_f32() * 640.0f32)
+    let screen_w = mango_core.GAME_W.to_f32()
+    let span_px = std.f32.max(screen_w, doc.screen_count.to_f32() * screen_w)
     fill_rect_img(mut img, 28, 174, 344, 22, fletch_core.Rgba.rgb(86u8, 168u8, 66u8))
     for i in 0..doc.entities.len() {
         let e = doc.entities[i]

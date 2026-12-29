@@ -430,3 +430,42 @@ test "PR71 live RGBA8 textures survive reset_frame and resize without colliding 
 
     assert(mango_web_destroy(h) == 1u32)
 }
+
+test "PR74 web IO buffers do not truncate or clear prematurely and cloud save uses epoch ms" {
+    let h = mango_web_create(320u32, 180u32, 0u32, 3u32)
+    assert(h != 0u64)
+    assert(mango_web_set_epoch_ms(h, 1735480000000.0) == 1u32)
+
+    let .Some(s) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    queue_cloud_save(mut s)
+    let cloud_len = s.pending_cloud_bytes.len()
+    assert(cloud_len > 16u64)
+    assert(s.cloud_dirty)
+    let _ = std.hot.try_box_put(h, move s)
+
+    // Too-small buffer returns exact required length without clearing pending bytes or cloud_dirty
+    let tiny: [u8; 8] = [0u8; 8]
+    let need = mango_web_take_cloud_save(h, mut tiny)
+    assert(need == cloud_len.to_u32())
+    let .Some(s_chk) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s_chk.cloud_dirty)
+    assert(s_chk.pending_cloud_bytes.len() == cloud_len)
+    let _ = std.hot.try_box_put(h, move s_chk)
+
+    // Sized buffer copies exact payload, clears pending_cloud_bytes, and embeds epoch ms timestamp
+    let full: Vec<u8> = Vec.filled(cloud_len, 0u8)
+    let got = mango_web_take_cloud_save(h, mut full)
+    assert(got == cloud_len.to_u32())
+    let env = mango_core.parse_cloud_envelope(full)
+    assert(env.ok && env.entries.len() > 0u64 && env.entries[0].ts >= 1735480000000i64)
+    let .Some(s_clr) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(!s_clr.cloud_dirty && s_clr.pending_cloud_bytes.len() == 0u64)
+    s_clr.pending_download_name = "card.png"
+    s_clr.pending_download_bytes = Vec.filled(32u64, 7u8)
+    let _ = std.hot.try_box_put(h, move s_clr)
+
+    assert(mango_web_take_download_bytes(h, mut tiny) == 32u32)
+    let dl_full: [u8; 32] = [0u8; 32]
+    assert(mango_web_take_download_bytes(h, mut dl_full) == 32u32 && dl_full[0] == 7u8 && dl_full[31] == 7u8)
+    assert(mango_web_destroy(h) == 1u32)
+}

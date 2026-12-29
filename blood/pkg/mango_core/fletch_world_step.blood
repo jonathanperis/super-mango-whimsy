@@ -23,6 +23,21 @@ priv fn hash_mix_f32(h: u64, v: f32) -> u64 {
     (h ^ q) * 1099511628211u64
 }
 
+priv fn resolve_surface_at(w: view MangoFletchWorld, x: f32, feet_y: f32) -> SurfaceMaterialId {
+    let eff_surf = w.default_surface
+    let best_top = -999.0f32
+    for si in 0..w.surface_boxes.len() {
+        let sb = w.surface_boxes[si]
+        if x >= sb.min_x - 0.22f32 && x <= sb.max_x + 0.22f32 && std.f32.abs(feet_y - sb.top_y) <= 0.25f32 {
+            if sb.top_y > best_top {
+                best_top = sb.top_y
+                eff_surf = sb.surface
+            }
+        }
+    }
+    eff_surf
+}
+
 priv fn count_alive_enemies(w: view MangoFletchWorld) -> u32 {
     let n = 0u32
     for i in 0..w.enemies.len() {
@@ -509,18 +524,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let _ = w.emitter.emit_burst(4u32)
             }
         }
-        let eff_surf = w.default_surface
-        let best_top = -999.0f32
-        if was_grounded {
-            for si in 0..w.surface_boxes.len() {
-                let sb = w.surface_boxes[si]
-                if z_probe_x >= sb.min_x - 0.22f32 && z_probe_x <= sb.max_x + 0.22f32 && std.f32.abs(w.char_state.pos.y - sb.top_y) <= 0.25f32 {
-                    if sb.top_y > best_top {
-                        best_top = sb.top_y
-                        eff_surf = sb.surface
-                    }
-                }
-            }
+        let eff_surf = if was_grounded {
+            resolve_surface_at(w, z_probe_x, w.char_state.pos.y)
+        } else {
+            w.default_surface
         }
         w.grounded_surface = eff_surf
         let surf_spec = get_surface_physics(eff_surf)
@@ -798,6 +805,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.water_skim_timer = 0.0f32
         w.can_water_skim = false
         if !bounced { w.bounced_this_air = false }
+        w.grounded_surface = resolve_surface_at(w, w.char_state.pos.x, w.char_state.pos.y)
         if !was_grounded && w.char_state.grounded && pre_step_vy < -4.5f32 && inp.jump_held && w.ground_pound_state == 0u8 {
             let land_spec = get_surface_physics(w.grounded_surface)
             if land_spec.bounce_restitution > 0.05 {

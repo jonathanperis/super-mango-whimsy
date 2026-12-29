@@ -146,6 +146,8 @@ pub struct MangoWebSession {
     pub studio_time_scale: f32 = 1.0f32
     pub studio_step_paused: bool = false
     pub studio_step_once: bool = false
+    pub epoch_base_ms: i64 = 0i64
+    pub epoch_base_t_sec: f32 = 0.0f32
 }
 
 priv fn clamp_finite(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -335,7 +337,12 @@ priv fn reload_world_from_doc(mut sess: MangoWebSession) needs { fletch_2d.Draw,
 }
 
 priv fn queue_cloud_save(mut sess: MangoWebSession) {
-    let next_ts = (sess.t_sec * 1000.0f32).to_i64() + sess.frame_seq.to_i64() + 1i64
+    let next_ts = if sess.epoch_base_ms > 0i64 {
+        let elapsed_ms = ((sess.t_sec - sess.epoch_base_t_sec) * 1000.0f32).to_i64()
+        sess.epoch_base_ms + std.num.max(0i64, elapsed_ms)
+    } else {
+        (sess.t_sec * 1000.0f32).to_i64() + sess.frame_seq.to_i64() + 1i64
+    }
     for i in 0..sess.cloud_entries.len() {
         if sess.cloud_entries[i].ts >= next_ts { next_ts = sess.cloud_entries[i].ts + 1i64 }
     }
@@ -1180,15 +1187,35 @@ pub fn mango_web_load_cloud_save(handle: u64, bytes: [u8]) -> u32 {
     1u32
 }
 
+@export("mango_web_set_epoch_ms")
+pub fn mango_web_set_epoch_ms(handle: u64, epoch_ms: f64) -> u32 {
+    if handle == 0u64 || !std.f64.is_finite(epoch_ms) || epoch_ms <= 0.0 { return 0u32 }
+    let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
+    sess.epoch_base_ms = epoch_ms.to_i64()
+    sess.epoch_base_t_sec = sess.t_sec
+    let _ = std.hot.try_box_put(handle, move sess)
+    1u32
+}
+
 @export("mango_web_take_cloud_save")
 pub fn mango_web_take_cloud_save(handle: u64, mut out_buf: [u8]) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let n = std.num.min(sess.pending_cloud_bytes.len(), out_buf.len())
-    for i in 0..n { out_buf[i] = sess.pending_cloud_bytes[i] }
+    let need = sess.pending_cloud_bytes.len()
+    if need == 0u64 {
+        sess.cloud_dirty = false
+        let _ = std.hot.try_box_put(handle, move sess)
+        return 0u32
+    }
+    if out_buf.len() < need {
+        let _ = std.hot.try_box_put(handle, move sess)
+        return need.to_u32()
+    }
+    for i in 0..need { out_buf[i] = sess.pending_cloud_bytes[i] }
+    sess.pending_cloud_bytes.clear()
     sess.cloud_dirty = false
     let _ = std.hot.try_box_put(handle, move sess)
-    n.to_u32()
+    need.to_u32()
 }
 
 @export("mango_web_push_text")
@@ -1222,8 +1249,15 @@ pub fn mango_web_take_clipboard(handle: u64, mut out_buf: [u8]) -> u32 {
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     let n = 0u32
     if std.hot.try_box_take<MangoWebPlatformState>(sess.plat_state) is .Some(ps) {
-        ps.clipboard_dirty = false
-        n = copy_str_to_slice(ps.clipboard, mut out_buf)
+        let cb: [u8] = ps.clipboard
+        let need = cb.len()
+        if out_buf.len() < need {
+            n = need.to_u32()
+        } else {
+            for i in 0..need { out_buf[i] = cb[i] }
+            ps.clipboard_dirty = false
+            n = need.to_u32()
+        }
         let _ = std.hot.try_box_put(sess.plat_state, move ps)
     }
     let _ = std.hot.try_box_put(handle, move sess)
@@ -1243,12 +1277,16 @@ pub fn mango_web_take_download_meta(handle: u64, mut out_name: [u8]) -> u32 {
 pub fn mango_web_take_download_bytes(handle: u64, mut out_bytes: [u8]) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let n = std.num.min(sess.pending_download_bytes.len(), out_bytes.len())
-    for i in 0..n { out_bytes[i] = sess.pending_download_bytes[i] }
+    let need = sess.pending_download_bytes.len()
+    if out_bytes.len() < need {
+        let _ = std.hot.try_box_put(handle, move sess)
+        return need.to_u32()
+    }
+    for i in 0..need { out_bytes[i] = sess.pending_download_bytes[i] }
     sess.pending_download_bytes.clear()
     sess.pending_download_name = ""
     let _ = std.hot.try_box_put(handle, move sess)
-    n.to_u32()
+    need.to_u32()
 }
 
 @export("mango_web_export_gpu_meshes")
@@ -1460,7 +1498,7 @@ pub fn mango_web_step_and_render(
                 sess.prev_gp_toggle = trig_now
                 let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut sess.st, gp_nav)
                 if sr.copy_pack_code {
-                    let _ = fletch_core.clipboard_set_text(sess.pack_runner.pack_id)
+                    let _ = fletch_core.clipboard_set_text(sess.st.pack_draft.last_pack_code)
                 }
                 if sr.copy_share_code {
                     let _ = fletch_core.clipboard_set_text(sess.st.doc.last_share_code)

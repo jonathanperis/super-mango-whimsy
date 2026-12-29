@@ -1,6 +1,33 @@
 namespace mango_core
 
 /// Constructs a complete `MangoFletchWorld` directly from a `stages_35.json` level DocNode.
+priv fn spawn_bouncepads_for_tier(
+    mut w: MangoFletchWorld,
+    lvl: view std.json.DocNode,
+    key: str,
+    default_launch: f32,
+    y_off: f32,
+    hx: f32,
+    hy: f32,
+    kind: u8,
+    floor_top: f32,
+) {
+    if lvl.get(key) is .Some(bps) {
+        for i in 0..bps.len() {
+            if bps.at(i) is .Some(bp) {
+                let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
+                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
+                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { default_launch }
+                let bp_top = match w.ground_y_at(bx, floor_top + 3.0f32, 0.08f32) {
+                    .Some(gy) => gy,
+                    .None => floor_top,
+                }
+                spawn_sensor_box(mut w, bx, bp_top + y_off, 0.08f32, hx, hy, 0.6f32, kind, launch)
+            }
+        }
+    }
+}
+
 pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletchWorld {
     let sc = fw_doc_u32(lvl, "screen_count", 5u32)
     let biome = parse_biome_id(fw_doc_str(lvl, "biome", "sunpetal_meadow"))
@@ -356,37 +383,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // 6. Bouncepads (small/medium/high — centered at x+24px matching Three.js visual art, honoring authored launch_vy)
-    if lvl.get("bouncepads_small") is .Some(bps) {
-        for i in 0..bps.len() {
-            if bps.at(i) is .Some(bp) {
-                let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
-                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 9.6f32 }
-                spawn_sensor_box(mut w, bx, floor_top + 0.18f32, 0.08f32, 0.42f32, 0.22f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, launch)
-            }
-        }
-    }
-    if lvl.get("bouncepads_medium") is .Some(bps) {
-        for i in 0..bps.len() {
-            if bps.at(i) is .Some(bp) {
-                let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
-                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 11.4f32 }
-                spawn_sensor_box(mut w, bx, floor_top + 0.20f32, 0.08f32, 0.48f32, 0.24f32, 0.6f32, FW_SENSOR_BOUNCE_MEDIUM, launch)
-            }
-        }
-    }
-    if lvl.get("bouncepads_high") is .Some(bps) {
-        for i in 0..bps.len() {
-            if bps.at(i) is .Some(bp) {
-                let bx = wx((fw_doc_f32(bp, "x", 0.0f32) + 24.0f32).to_f64()).to_f32()
-                let raw_vy = fw_doc_f32(bp, "launch_vy", 0.0f32)
-                let launch = if raw_vy < -10.0f32 { std.f32.clamp(wsize((-raw_vy).to_f64()).to_f32(), 4.0f32, 32.0f32) } else { 13.2f32 }
-                spawn_sensor_box(mut w, bx, floor_top + 0.22f32, 0.08f32, 0.52f32, 0.26f32, 0.6f32, FW_SENSOR_BOUNCE_HIGH, launch)
-            }
-        }
-    }
+    // 6. Bouncepads (small/medium/high — centered at x+24px matching Three.js visual art, raycasting platform height)
+    spawn_bouncepads_for_tier(mut w, lvl, "bouncepads_small", 9.6f32, 0.18f32, 0.42f32, 0.22f32, FW_SENSOR_BOUNCE_SMALL, floor_top)
+    spawn_bouncepads_for_tier(mut w, lvl, "bouncepads_medium", 11.4f32, 0.20f32, 0.48f32, 0.24f32, FW_SENSOR_BOUNCE_MEDIUM, floor_top)
+    spawn_bouncepads_for_tier(mut w, lvl, "bouncepads_high", 13.2f32, 0.22f32, 0.52f32, 0.26f32, FW_SENSOR_BOUNCE_HIGH, floor_top)
 
     // 7. Collectibles & Triggers (Coins, Wonder Coins, Wonder Flower/Seed, Keys, P-Switches, Goal)
     if lvl.get("coins") is .Some(arr) {

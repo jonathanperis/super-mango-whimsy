@@ -1046,3 +1046,53 @@ test "Phase3 biome surface physics (.Ice slide), starlight_nebula low-grav apex,
     assert !wb.enemies[0].alive && wb.enemies[0].hp == 0u8
     assert wb.bonus_score >= score_hit1 + 1000u32
 }
+
+test "PR74 grounded_surface updates on landing frame for Cloud cushion bounce and non-phantom Grass landing" {
+    let dt = 1.0f32 / 60.0f32
+    let j_cloud = "{\"screen_count\":4,\"biome\":\"sunpetal_meadow\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":240,\"tile_width\":4,\"tile_height\":1,\"material\":\"cloud\"}]}"
+    let dc = std.json.Doc.parse(j_cloud)?
+    let wc = MangoFletchWorld.from_doc_node(dc.root())
+    let cloud_x = wx(240.0 + 96.0).to_f32()
+    let cloud_top = wy(platform_top_y(1.0)).to_f32()
+    let floor_top = wy(FLOOR_Y).to_f32()
+
+    // Simulate landing from .Grass onto .Cloud with jump_held=true and high downward speed
+    wc.grounded_surface = .Grass
+    wc.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(cloud_x, cloud_top + 0.06f32, 0.08f32))
+    wc.char_state.vel.y = -6.0f32
+    wc.char_state.grounded = false
+    let _ = wc.step(MangoFletchInput { jump_held: true }, dt)
+    assert wc.grounded_surface == .Cloud
+    assert wc.char_state.vel.y > 0.0f32
+    assert !wc.char_state.grounded
+
+    // Simulate landing from .Cloud onto .Grass floor: must resolve .Grass and NOT phantom-bounce
+    wc.grounded_surface = .Cloud
+    wc.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_top + 0.06f32, 0.08f32))
+    wc.char_state.vel.y = -6.0f32
+    wc.char_state.grounded = false
+    let _ = wc.step(MangoFletchInput { jump_held: true }, dt)
+    assert wc.grounded_surface == .Grass
+    assert wc.char_state.grounded
+}
+
+test "PR74 elevated bouncepad sensor raycasts platform top and pacing resolves trackId spike blocks" {
+    let j_bp = "{\"screen_count\":4,\"biome\":\"sunpetal_meadow\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":240,\"y\":180,\"tile_width\":3,\"tile_height\":1,\"surface\":\"grass\"}],\"bouncepads_medium\":[{\"x\":264}],\"tracks\":[{\"uid\":\"tr_s3\",\"mode\":\"LOOP\",\"speed_px\":60,\"nodes\":[{\"x\":1000,\"y\":140},{\"x\":1080,\"y\":140}]}],\"spike_blocks\":[{\"trackId\":\"tr_s3\",\"trackOffset\":0,\"rail_index\":-1}]}"
+    let doc = std.json.Doc.parse(j_bp)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    let floor_top = wy(FLOOR_Y).to_f32()
+    let found_bp = false
+    for i in 0..w.sensors.len() {
+        if w.sensors[i].kind == FW_SENSOR_BOUNCE_MEDIUM {
+            found_bp = true
+            assert w.sensors[i].pos.y > floor_top + 0.5f32
+        }
+    }
+    assert found_bp
+
+    let pacing = analyze_pacing_by_screen_from_doc(doc.root())
+    assert pacing.len() >= 3u64
+    // trackId-only spike_block at x=1000 belongs to screen 2 (0-indexed), NOT screen 0
+    assert pacing[0].hazard == 0.0
+    assert pacing[2].hazard > 0.0
+}
