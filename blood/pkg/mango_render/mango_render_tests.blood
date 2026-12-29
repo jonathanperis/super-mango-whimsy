@@ -934,7 +934,7 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     assert w1.sky_valley.r >= 245u8 && w1.sky_valley.g >= 225u8 && w1.sky_valley.b <= 200u8
 
     let w2 = palette_for_biome(.CanopyGlade)
-    assert w2.turf_tint.r == 176u8 && w2.turf_tint.g == 178u8 && w2.turf_tint.b == 72u8
+    assert w2.turf_tint.r == 232u8 && w2.turf_tint.g == 206u8 && w2.turf_tint.b == 108u8
 
     let w3 = palette_for_biome(.MagmaBasalt)
     assert w3.strata_clay.x < w1.strata_clay.x
@@ -1028,5 +1028,34 @@ test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+}
+
+test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, and W6/W7 craft" {
+    assert SMW_CLAY_STRATA_WGSL.contains("eval_extra_lights(")
+    assert !SMW_CLAY_STRATA_WGSL.contains("eval_extra_lights_pbr(")
+    assert SMW_TURF_CLAY_WGSL.contains("eval_extra_lights(")
+    assert !SMW_TURF_CLAY_WGSL.contains("eval_extra_lights_pbr(")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("eval_extra_lights(")
+    assert !SMW_BACKDROP_CLAY_WGSL.contains("eval_extra_lights_pbr(")
+
+    let w2 = palette_for_biome(.CanopyGlade)
+    assert w2.strata_clay.x > 0.45f32 && w2.turf_tint.r > w2.turf_tint.g
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.turf_tint.r > w3.turf_tint.b
+
+    let w5 = palette_for_biome(.ObsidianKeep)
+    assert w5.turf_tint.r >= w5.turf_tint.b && w5.strata_clay.x > 0.25f32
+
+    let w7 = palette_for_biome(.StarlightWhimsy)
+    assert w7.sky_aurora_strength <= 0.50f32
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let sb = ShaderBank.load()
+        assert sb.loaded_count == 10u32
+        sb.unload()
+    }
 }
 
