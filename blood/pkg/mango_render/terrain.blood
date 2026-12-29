@@ -959,12 +959,12 @@ priv fn append_flora_card(mut m: fletch_3d.Mesh3D, cx: f32, y: f32, cz: f32, sx:
     let b = m.vertices.len().to_u32()
     let hw = sx * 0.5f32
     let u0_raw = if quad_idx == 1i32 { 0.5f32 } else { 0.0f32 }
-    let v0_raw = if quad_idx == 2i32 { 0.5f32 } else { 0.0f32 }
+    let v0_raw = if quad_idx == 2i32 { 0.0f32 } else { 0.5f32 }
     let pad: f32 = 0.008f32
     let u_min = u0_raw + pad
     let u_max = u0_raw + 0.5f32 - pad
-    let v_bot = v0_raw + 0.5f32 - pad
-    let v_top = v0_raw + pad
+    let v_bot = v0_raw + pad
+    let v_top = v0_raw + 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let tz = -0.20f32 * sy
@@ -985,8 +985,8 @@ priv fn append_plunge_foam_card(mut m: fletch_3d.Mesh3D, cx: f32, y: f32, cz: f3
     let pad: f32 = 0.010f32
     let u_min = 0.5f32 + pad
     let u_max = 1.0f32 - pad
-    let v_bot = 1.0f32 - pad
-    let v_top = 0.5f32 + pad
+    let v_bot = pad
+    let v_top = 0.5f32 - pad
     let ul = if flip_x { u_max } else { u_min }
     let ur = if flip_x { u_min } else { u_max }
     let c_bot = fletch_core.Rgba.new(238u8, 249u8, 255u8, 128u8)
