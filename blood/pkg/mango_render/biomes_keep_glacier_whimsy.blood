@@ -451,8 +451,8 @@ priv fn bk_starlight_brazier(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Me
 
 priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, floor_top: f32) {
         // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
-        let wall_c = fletch_core.Rgba.rgb(36u8, 30u8, 56u8)
-        let vault_c = fletch_core.Rgba.rgb(34u8, 28u8, 54u8)
+        let wall_c = fletch_core.Rgba.rgb(52u8, 44u8, 78u8)
+        let vault_c = fletch_core.Rgba.rgb(48u8, 40u8, 74u8)
         let pier_c = fletch_core.Rgba.rgb(82u8, 68u8, 102u8)
         let iron_c = fletch_core.Rgba.rgb(62u8, 68u8, 92u8)
         let bronze_c = fletch_core.Rgba.rgb(186u8, 142u8, 76u8)

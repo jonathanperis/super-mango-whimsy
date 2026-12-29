@@ -87,6 +87,10 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'mossy_stone_normal', url: './textures/mossy_stone_normal.webp', srgb: false },
   { key: 'hero_props_atlas', url: './textures/hero_props_atlas.webp', srgb: true },
   { key: 'hero_props_atlas_normal', url: './textures/hero_props_atlas_normal.webp', srgb: false },
+  { key: 'carved_wood_normal', url: './textures/carved_wood_normal.webp', srgb: false },
+  { key: 'carved_wood_rough', url: './textures/carved_wood_rough.webp', srgb: false },
+  { key: 'mossy_stone_rough', url: './textures/mossy_stone_rough.webp', srgb: false },
+  { key: 'river_boulders_rough', url: './textures/river_boulders_rough.webp', srgb: false },
 ];
 
 // Lazy-loaded biome PBR textures keyed by biome index (`0..6`).

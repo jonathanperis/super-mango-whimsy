@@ -95,6 +95,12 @@ pub struct MangoFletchStepReport {
     pub float_crumbled: bool = false
     pub on_wood_surface: bool = false
     pub secret_stash_found: bool = false
+    pub axe_whoosh: bool = false
+    pub flame_erupt: bool = false
+    pub fish_breach: bool = false
+    pub bird_chirp: bool = false
+    pub spider_hop: bool = false
+    pub saw_near: bool = false
 }
 
 pub const FW_SENSOR_COIN: u8 = 1u8
@@ -176,6 +182,48 @@ pub struct FwMovingPlat {
     pub fall_y: f32 = 0.0f32
     pub fall_vel_y: f32 = 0.0f32
     pub channel: u8 = 0u8
+    pub respawn_delay: f32 = 0.0f32
+}
+
+@derive(Copy)
+pub struct FwBridgePlank {
+    pub collider: fletch_physics3d.Collider3DId
+    pub base_pos: math.Vec3
+    pub half_ext: math.Vec3
+    pub triggered: bool = false
+    pub timer: f32 = 0.0f32
+    pub active: bool = true
+    pub fall_y: f32 = 0.0f32
+    pub fall_vel_y: f32 = 0.0f32
+}
+
+pub struct FwBridge {
+    pub x_px: f32
+    pub y_px: f32
+    pub brick_count: u32
+    pub base_y: f32
+    pub planks: Vec<FwBridgePlank>
+}
+
+@derive(Copy)
+pub struct FwPillarBox {
+    pub min_x: f32
+    pub max_x: f32
+    pub top_y: f32
+}
+
+@derive(Copy)
+pub struct FwFlame {
+    pub gap_x_px: f32
+    pub start_y_px: f32
+    pub x_px: f32
+    pub y_px: f32
+    pub vy_px: f32
+    pub angle_deg: f32
+    pub state: u8
+    pub timer: f32
+    pub is_fire: bool
+    pub pos: math.Vec3
 }
 
 pub struct FwRail {
@@ -277,6 +325,12 @@ pub struct FwAxe {
     pub body: fletch_physics3d.Body3DId
     pub collider: fletch_physics3d.Collider3DId
     pub joint: fletch_physics3d.Joint3DId
+    pub mode_spin: bool = false
+    pub angle_deg: f32 = 0.0f32
+    pub prev_angle_deg: f32 = 0.0f32
+    pub swing_time: f32 = 0.0f32
+    pub blade_pos: math.Vec3 = math.Vec3.ZERO
+    pub active: bool = true
 }
 
 /// Fletch-native 3D physics + collision simulation wrapper (`caps: []`).
@@ -305,6 +359,9 @@ pub struct MangoFletchWorld {
     pub spike_blocks: Vec<FwSpikeBlock>
     pub zones: Vec<FwZone>
     pub surface_boxes: Vec<FwSurfaceBox> = []
+    pub pillar_boxes: Vec<FwPillarBox> = []
+    pub flames: Vec<FwFlame> = []
+    pub bridges: Vec<FwBridge> = []
     pub biome: BiomeId = .SunpetalMeadow
     pub default_surface: SurfaceMaterialId = .Grass
     pub grounded_surface: SurfaceMaterialId = .Grass
@@ -339,6 +396,20 @@ pub struct MangoFletchWorld {
     pub last_bud_reward: u8
     pub walk_speed_scale: f32
     pub run_speed_scale: f32
+    pub walk_ground_accel: f32 = 15.625f32
+    pub run_ground_accel: f32 = 12.50f32
+    pub ground_friction: f32 = 11.4583f32
+    pub ground_counter_accel: f32 = 2.0833f32
+    pub air_accel_walk: f32 = 7.2917f32
+    pub air_accel_run: f32 = 3.75f32
+    pub air_friction: f32 = 1.6667f32
+    pub coin_score: u32 = 100u32
+    pub initial_lives: u32 = 3u32
+    pub score_per_life: u32 = 10000u32
+    pub active_lane_z: f32 = 0.08f32
+    pub wall_jump_kick_timer: f32 = 0.0f32
+    pub checkpoint_keys_mask: u64 = 0u64
+    pub bird_chirp_timer: f32 = 1.8f32
     pub game_over: bool
     pub wall_slide_dir: i8
     pub wall_coyote_timer: f32
@@ -678,11 +749,11 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         max_slope_deg: 46.0f32,
         step_height: 0.18f32,
         skin_width: 0.005f32,
-        gravity: 16.666f32,
-        max_fall_speed: 14.0f32,
+        gravity: 16.6667f32,
+        max_fall_speed: 11.6667f32,
         coyote_time: 0.10f32,
         jump_buffer_time: 0.10f32,
-        jump_speed: 7.45f32,
+        jump_speed: 6.7708f32,
     }
     let spawn_pos = math.Vec3.new(wx(64.0).to_f32(), wy(FLOOR_Y).to_f32() + 0.02f32, 0.08f32)
     let char_state = fletch_physics3d.CharacterState3D.at(spawn_pos)
@@ -831,15 +902,17 @@ priv fn spawn_sensor_box_ch(
     value: f32,
     channel: u8,
 ) {
+    let eff_cz = if std.f32.abs(cz - 0.08f32) < 0.01f32 { -0.18f32 } else { cz }
+    let eff_hz = std.f32.max(hz, 1.1f32)
     let cid = w.cw.spawn(
-        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, cz), math.Vec3.new(hx, hy, hz))
+        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, eff_cz), math.Vec3.new(hx, hy, eff_hz))
             .with_filter(fletch_core.CollisionFilter.trigger())
             .with_user_tag(kind.to_u64()),
     )
     w.sensors.push(FwSensor {
         collider: cid,
-        pos: math.Vec3.new(cx, cy, cz),
-        half_ext: math.Vec3.new(hx, hy, hz),
+        pos: math.Vec3.new(cx, cy, eff_cz),
+        half_ext: math.Vec3.new(hx, hy, eff_hz),
         kind,
         value,
         active: true,
@@ -865,6 +938,6 @@ pub fn MangoFletchWorld.new_empty(screen_count: u32) -> MangoFletchWorld {
     let w = init_base_world(screen_count, .Water)
     let floor_top = wy(FLOOR_Y).to_f32()
     let hx = (w.world_w3d + 4.0f32) * 0.5f32
-    let _ = spawn_static_box(mut w, w.world_w3d * 0.5f32, floor_top - 1.5f32, 0.08f32, hx, 1.5f32, 1.1f32, w.surface_ids[0])
+    let _ = spawn_static_box(mut w, w.world_w3d * 0.5f32, floor_top - 1.5f32, -0.18f32, hx, 1.5f32, 1.2f32, w.surface_ids[0])
     w
 }

@@ -153,11 +153,6 @@ priv fn build_wonder_sunburst_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_wonder_seed_halo_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let segs: u32 = 32u32
-    let two_pi = 6.2831853f32
-    let r_maj = 0.36f32
-    let hw = 0.010f32
-    let col = fletch_core.Rgba.new(255u8, 226u8, 118u8, 112u8)
     bk_soft_halo_disc(
         mut m,
         math.Vec3.new(0.0f32, 0.0f32, 0.006f32),
@@ -172,13 +167,6 @@ priv fn build_wonder_seed_halo_mesh() -> fletch_3d.Mesh3D {
         fletch_core.Rgba.new(112u8, 244u8, 255u8, 68u8),
         fletch_core.Rgba.new(255u8, 216u8, 112u8, 0u8),
     )
-    for i in 0..segs {
-        let a0 = (i.to_f32() / segs.to_f32()) * two_pi
-        let a1 = ((i + 1u32).to_f32() / segs.to_f32()) * two_pi
-        let p0 = math.Vec3.new(std.f32.cos(a0) * r_maj, 0.0f32, std.f32.sin(a0) * r_maj)
-        let p1 = math.Vec3.new(std.f32.cos(a1) * r_maj, 0.0f32, std.f32.sin(a1) * r_maj)
-        bk_tube_seg(mut m, p0, p1, hw, hw, 6u32, col, fletch_core.Rgba.new(112u8, 248u8, 244u8, 104u8))
-    }
     m
 }
 

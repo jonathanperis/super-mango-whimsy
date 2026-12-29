@@ -67,6 +67,12 @@ export const SFX_ASSET_FILES: ReadonlyArray<readonly [string, string]> = [
   ['float_crumble', './audio/float_crumble.mp3'],
   ['pause_open', './audio/pause_open.mp3'],
   ['ui_click', './audio/ui_click.mp3'],
+  ['axe_whoosh', './audio/axe_whoosh.mp3'],
+  ['bird_chirp', './audio/bird_chirp.mp3'],
+  ['fish_breach', './audio/fish_breach.mp3'],
+  ['flame_erupt', './audio/flame_erupt.mp3'],
+  ['saw_whir', './audio/saw_whir.mp3'],
+  ['spider_hop', './audio/spider_hop.mp3'],
 ];
 
 const BIOME_TRACKS: ReadonlyArray<readonly [readonly string[], string]> = [
@@ -86,6 +92,12 @@ export interface SfxMaskContext {
   stompCombo?: number;
   bridgeCreak?: boolean;
   floatCrumble?: boolean;
+  axeWhoosh?: boolean;
+  flameErupt?: boolean;
+  fishBreach?: boolean;
+  birdChirp?: boolean;
+  spiderHop?: boolean;
+  sawNear?: boolean;
   wonderCoins?: number;
   totalWonderCoins?: number;
 }
@@ -712,7 +724,17 @@ export class BloodWebAudio {
   }
 
   playSfxMask(mask: number, sfxCtx: SfxMaskContext = {}): void {
-    if ((!mask && !sfxCtx.bridgeCreak && !sfxCtx.floatCrumble) || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
+    const hasAux = Boolean(
+      sfxCtx.bridgeCreak ||
+        sfxCtx.floatCrumble ||
+        sfxCtx.axeWhoosh ||
+        sfxCtx.flameErupt ||
+        sfxCtx.fishBreach ||
+        sfxCtx.birdChirp ||
+        sfxCtx.spiderHop ||
+        sfxCtx.sawNear,
+    );
+    if ((!mask && !hasAux) || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
     const pan = clamp(Number.isFinite(sfxCtx.pan) ? sfxCtx.pan! : 0, -0.85, 0.85);
 
     if ((mask & SFX_UI_CLICK) !== 0) this.playUiClick();
@@ -760,6 +782,24 @@ export class BloodWebAudio {
     }
     if (sfxCtx.floatCrumble && this.allowTrigger('float_crumble', 90)) {
       this.playBuffer('float_crumble', { gain: 0.60, rate: jitterRate(0.05), pan });
+    }
+    if (sfxCtx.axeWhoosh && this.allowTrigger('axe_whoosh', 240)) {
+      this.playBuffer('axe_whoosh', { gain: 0.54, rate: jitterRate(0.05), pan });
+    }
+    if (sfxCtx.flameErupt && this.allowTrigger('flame_erupt', 300)) {
+      this.playBuffer('flame_erupt', { gain: 0.58, rate: jitterRate(0.05), pan });
+    }
+    if (sfxCtx.fishBreach && this.allowTrigger('fish_breach', 280)) {
+      this.playBuffer('fish_breach', { gain: 0.52, rate: jitterRate(0.06), pan });
+    }
+    if (sfxCtx.birdChirp && this.allowTrigger('bird_chirp', 900)) {
+      this.playBuffer('bird_chirp', { gain: 0.42, rate: jitterRate(0.08), pan });
+    }
+    if (sfxCtx.spiderHop && this.allowTrigger('spider_hop', 260)) {
+      this.playBuffer('spider_hop', { gain: 0.44, rate: jitterRate(0.06), pan });
+    }
+    if (sfxCtx.sawNear && this.allowTrigger('saw_whir', 420)) {
+      this.playBuffer('saw_whir', { gain: 0.30, rate: jitterRate(0.03), pan });
     }
     if ((mask & SFX_BRIDGE_CRUMBLE) !== 0 && this.allowTrigger('bridge_crumble', 80)) {
       this.playBuffer('bridge_crumble', { gain: 0.64, rate: jitterRate(0.06), pan });

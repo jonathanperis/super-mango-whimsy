@@ -277,17 +277,18 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     assert w.moving_plats.len() == 3u64
     assert w.saws.len() == 1u64 && w.spike_blocks.len() == 1u64 && w.zones.len() == 5u64
 
-    // 2. star_greens, star_yellows, star_reds (heal + full-heart bonus)
+    // 2. star_greens, star_yellows, star_reds (all 3 are Health Stars: heal +1 heart, else +300 bonus_score)
+    w.hearts = 1u32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(120.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rg = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rg.green_stars_collected == 1u32
+    assert rg.green_stars_collected == 1u32 && rg.hearts == 2u32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let ry = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert ry.star_power_timer > 5.0f32
+    assert ry.red_stars_collected == 1u32 && ry.hearts == 3u32
     w.hearts = 2u32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(280.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rr = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rr.red_stars_collected == 1u32 && rr.hearts == 3u32
+    assert rr.red_stars_collected == 2u32 && rr.hearts == 3u32
 
     // Full-heart red star bonus (+300 bonus_score, zero coin denominator corruption)
     w.hearts = w.max_hearts
@@ -296,9 +297,9 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     spawn_sensor_box(mut w, wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32, 0.42f32, 0.42f32, 0.5f32, FW_SENSOR_RED_STAR, 1.0f32)
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rr2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rr2.red_stars_collected == 2u32 && rr2.coins_collected == pre_full_coins && rr2.bonus_score == pre_full_bonus + 300u32
+    assert rr2.red_stars_collected == 3u32 && rr2.coins_collected == pre_full_coins && rr2.bonus_score == pre_full_bonus + 300u32
 
-    // 3. wonder_buds (coins->+500 bonus, bounce->BLOOM HOP, sparkle->+300 bonus) & secret_stashes (+500 bonus)
+    // 3. wonder_buds (coins->+500 bonus, bounce->BLOOM HOP, sparkle->+300 bonus) & GP-only secret_stashes (+500 bonus)
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(451.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let wb0 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
     assert wb0.wonder_buds_bloomed == 1u32 && wb0.coins_collected == pre_full_coins && wb0.bonus_score == pre_full_bonus + 800u32
@@ -310,8 +311,17 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     assert wb2.wonder_buds_bloomed == 3u32 && wb2.bonus_score == pre_full_bonus + 1100u32
     let pre_stash = w.bonus_score
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(680.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
-    let ss_rep = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert ss_rep.coins_collected == pre_full_coins && ss_rep.bonus_score == pre_stash + 500u32
+    let ss_walk = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert !ss_walk.secret_stash_found && w.bonus_score == pre_stash
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(680.0).to_f32(), floor_y + 1.0f32, 0.08f32))
+    w.char_state.grounded = false
+    w.ground_pound_state = 2u8
+    let got_stash = false
+    for _ in 0..20u32 {
+        let ss_gp = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+        if ss_gp.secret_stash_found { got_stash = true }
+    }
+    assert got_stash && w.coins_collected == pre_full_coins && w.bonus_score == pre_stash + 500u32
 
     // 4. Rails, tracks, WONDER_WAVE surge, circular_saws & spike_blocks motion
     let rail_x0 = w.moving_plats[0].cur_pos.x
@@ -358,6 +368,7 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     // 6. Zones: wind thermal boost + horizontal gust, strong updraft (-900), low_grav, ice, water, lava
     w.hearts = 4u32
     w.invuln_timer = 0.0f32
+    w.move_vx = 0.0f32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(1930.0).to_f32(), floor_y + 0.02f32, 0.08f32))
     w.char_state.grounded = true
     let w_g = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
@@ -556,7 +567,7 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     let r_roll = w.step(MangoFletchInput { wish_x: 1.0f32, duck_held: true, sprint: true }, dt)
     assert r_roll.is_rolling && r_roll.player_vel.x > 5.0f32
     let r_rj = w.step(MangoFletchInput { wish_x: 1.0f32, jump_pressed: true, jump_held: true }, dt)
-    assert r_rj.is_roll_jumping && r_rj.jumped && r_rj.player_vel.y > 7.4f32 && r_rj.player_vel.x > 7.0f32
+    assert r_rj.is_roll_jumping && r_rj.jumped && r_rj.player_vel.y > 6.3f32 && r_rj.player_vel.x > 6.8f32
 
     // 2. Crouch & Backflip
     let w2 = MangoFletchWorld.new_empty(4u32)
@@ -565,7 +576,7 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     let r_cr = w2.step(MangoFletchInput { duck_held: true }, dt)
     assert r_cr.is_crouching
     let r_bf = w2.step(MangoFletchInput { duck_held: true, jump_pressed: true, jump_held: true }, dt)
-    assert r_bf.is_backflipping && r_bf.jumped && r_bf.player_vel.y > 8.0f32 && r_bf.player_vel.x < -1.0f32
+    assert r_bf.is_backflipping && r_bf.jumped && r_bf.player_vel.y > 6.9f32 && r_bf.player_vel.x < -1.0f32
 
     // 3. Skid & Side-Flip
     let w3 = MangoFletchWorld.new_empty(4u32)
@@ -575,7 +586,7 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     let r_sk = w3.step(MangoFletchInput { wish_x: -1.0f32 }, dt)
     assert r_sk.is_skidding
     let r_sf = w3.step(MangoFletchInput { wish_x: -1.0f32, jump_pressed: true, jump_held: true }, dt)
-    assert r_sf.is_side_flipping && r_sf.jumped && r_sf.player_vel.y > 7.8f32
+    assert r_sf.is_side_flipping && r_sf.jumped && r_sf.player_vel.y > 6.6f32
 
     // 4. Single-hold Down in air = Fast-Fall (NOT Ground-Pound); double-tap Down = Ground-Pound + AoE shockwave
     let w4 = MangoFletchWorld.new_empty(4u32)
@@ -597,12 +608,12 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     }
     assert saw_land && !w4.enemies[0].alive && w4.wonder_buds_bloomed == 1u32
 
-    // 5. Bouncepad hold-jump boost (1.18x)
+    // 5. Bouncepad hold-jump boost (1.12x matching Three.js player.ts)
     let w5 = MangoFletchWorld.new_empty(4u32)
     spawn_sensor_box(mut w5, 3.0f32, floor_y + 0.25f32, 0.08f32, 0.6f32, 0.4f32, 0.6f32, FW_SENSOR_BOUNCE_SMALL, 9.6f32)
     w5.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(3.0f32, floor_y + 0.25f32, 0.08f32))
     let r_bp = w5.step(MangoFletchInput { jump_held: true }, dt)
-    assert r_bp.bounced && r_bp.player_vel.y > 11.0f32
+    assert r_bp.bounced && r_bp.player_vel.y > 10.6f32
 
     // 6. Water skim window
     let w6 = MangoFletchWorld.new_empty(4u32)
@@ -617,7 +628,7 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     let r_in = w6.step(MangoFletchInput { wish_x: 1.0f32 }, dt)
     assert r_in.in_water && w6.water_skim_timer > 0.0f32
     let r_skm = w6.step(MangoFletchInput { wish_x: 1.0f32, jump_pressed: true, jump_held: true }, dt)
-    assert r_skm.water_skimmed && r_skm.player_vel.y > 7.4f32
+    assert r_skm.water_skimmed && r_skm.player_vel.y > 6.4f32
 
     // 7. Cliff-edge teeter rays
     let w7 = MangoFletchWorld.new_empty(4u32)
@@ -805,7 +816,7 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     }
     assert saw_wood && creak_count == 1u32 && collapse_count == 1u32
 
-    // 4. Non-bridge crumbling float platform emits bridge_creaked on first step and float_crumbled ONCE on collapse
+    // 4. Non-bridge crumbling float platform (0.75s stand limit + 3.8s respawn)
     let w3b = MangoFletchWorld.new_empty(4u32)
     let cid_fc = w3b.cw.spawn(fletch_physics3d.Collider3DDef.static_box(math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32), math.Vec3.new(0.8f32, 0.16f32, 0.5f32)).with_filter(fletch_core.CollisionFilter.world_solid()))
     w3b.moving_plats.push(FwMovingPlat {
@@ -815,6 +826,7 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
         half_ext: math.Vec3.new(0.8f32, 0.16f32, 0.5f32),
         amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
         is_crumble: true, is_bridge: false, triggered: false, timer: 0.0f32, active: true,
+        kind: FW_PLAT_CRUMBLE,
         prev_pos: math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32),
     })
     w3b.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.16f32, 0.08f32))
@@ -824,7 +836,7 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     let fc_collapse_count: u32 = 0u32
     let fc_creak_step: u32 = 999u32
     let fc_crumble_step: u32 = 0u32
-    for si in 0..35u32 {
+    for si in 0..55u32 {
         let rf = w3b.step(MangoFletchInput {}, dt)
         if rf.bridge_creaked {
             fc_creak_count = fc_creak_count + 1u32
@@ -836,14 +848,111 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
         }
         if rf.crumble_triggered { fc_collapse_count = fc_collapse_count + 1u32 }
     }
-    assert fc_creak_count == 1u32 && fc_count == 1u32 && fc_collapse_count == 0u32 && fc_creak_step < fc_crumble_step
+    assert fc_creak_count == 1u32 && fc_count == 1u32 && fc_collapse_count == 0u32 && fc_creak_step < fc_crumble_step && !w3b.moving_plats[0].active
+    for _ri in 0..240u32 {
+        let _ = w3b.step(MangoFletchInput {}, dt)
+    }
+    assert w3b.moving_plats[0].active
 
-    // 5. Secret stash sensor emits secret_stash_found once
+    // 5. Secret stash sensor pops ONLY on Ground-Pound shockwave (walk-through does nothing)
     let w4 = MangoFletchWorld.new_empty(4u32)
-    spawn_sensor_box(mut w4, 5.0f32, floor_y + 0.3f32, 0.08f32, 0.5f32, 0.5f32, 0.6f32, FW_SENSOR_SECRET_STASH, 5.0f32)
+    spawn_sensor_box(mut w4, 5.0f32, floor_y + 0.3f32, 0.08f32, 0.5f32, 0.5f32, 0.6f32, FW_SENSOR_SECRET_STASH, 500.0f32)
     w4.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.1f32, 0.08f32))
-    let r_ss = w4.step(MangoFletchInput {}, dt)
-    assert r_ss.secret_stash_found && w4.bonus_score == 500u32
+    let r_walk = w4.step(MangoFletchInput {}, dt)
+    assert !r_walk.secret_stash_found && w4.bonus_score == 0u32
+    w4.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32))
+    w4.char_state.grounded = false
+    w4.ground_pound_state = 2u8
+    let got_ss = false
+    for _gi in 0..20u32 {
+        let r_ss = w4.step(MangoFletchInput {}, dt)
+        if r_ss.secret_stash_found { got_ss = true }
+    }
+    assert got_ss && w4.bonus_score == 500u32
+}
+
+test "PR81 Three.js source-of-truth parity: pillar 2.5D lane, axe PENDULUM/SPIN, flame 4-state, per-plank bridge, fish Wonder bounce, P-Switch 2x coins" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+    let json = "{\"screen_count\":5,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":200,\"tile_width\":1,\"tile_height\":2,\"surface\":\"pillar\"}],\"bridges\":[{\"x\":320,\"y\":172,\"brick_count\":4}],\"axe_traps\":[{\"pillar_x\":480,\"y\":120,\"mode\":\"PENDULUM\"},{\"pillar_x\":640,\"y\":120,\"mode\":\"SPIN\"}],\"fire_flames\":[{\"x\":780}],\"fish\":[{\"x\":900}],\"faster_fish\":[{\"x\":1000}],\"p_switches\":[{\"x\":1100,\"y\":232,\"duration\":5.0,\"channel\":1}],\"coins\":[{\"x\":1140,\"y\":232,\"channel\":1}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+
+    // 1. Exact Three.js jump_speed (325/48), max_fall_speed (560/48), & auto-checkpoints for sc >= 4
+    assert std.f32.abs(w.char_cfg.jump_speed - 6.7708f32) < 0.01f32
+    assert std.f32.abs(w.char_cfg.max_fall_speed - 11.6667f32) < 0.01f32
+    assert w.pillar_boxes.len() == 1u64
+    assert w.bridges.len() == 1u64 && w.bridges[0].planks.len() == 4u64
+    let cp_count: u32 = 0u32
+    for s in w.sensors { if s.kind == FW_SENSOR_CHECKPOINT { cp_count = cp_count + 1u32 } }
+    assert cp_count >= 1u32
+
+    // 2. 2.5D pillar pass-through on FRONT_LANE_Z (Mango walks right past recessed pillar at x=200px)
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(160.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    for _ in 0..45u32 {
+        let _ = w.step(MangoFletchInput { wish_x: 1.0f32, sprint: true }, dt)
+    }
+    assert w.char_state.pos.x > wx(248.0).to_f32()
+
+    // 3. Per-plank bridge collapse: stepping on plank 0 collapses ONLY plank 0 after 0.20s
+    let pl0 = w.bridges[0].planks[0]
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(pl0.base_pos.x, pl0.base_pos.y + pl0.half_ext.y + 0.01f32, -0.64f32))
+    w.char_state.grounded = true
+    for _ in 0..16u32 {
+        let _ = w.step(MangoFletchInput {}, dt)
+    }
+    assert !w.bridges[0].planks[0].active && w.bridges[0].planks[3].active
+
+    // 4. Axe PENDULUM & SPIN swing deterministically and inflict directional hurt knockback
+    assert w.axes.len() == 2u64 && !w.axes[0].mode_spin && w.axes[1].mode_spin
+    let ang_before = w.axes[1].angle_deg
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.axes[1].angle_deg > ang_before + 2.0f32
+    w.invuln_timer = 0.0f32
+    w.hearts = 3u32
+    let bp = w.axes[0].blade_pos
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(bp.x + 0.10f32, bp.y - 0.30f32, 0.08f32))
+    let ax_hit = w.step(MangoFletchInput {}, dt)
+    assert ax_hit.hurt && ax_hit.hearts == 2u32 && ax_hit.invuln_timer >= 1.4f32 && w.move_vx > 3.0f32
+
+    // 5. Flame 4-state geyser starts hidden/harmless (state == 0) and erupts cleanly when timer hits 0
+    assert w.flames.len() == 1u64
+    let fl_doc = std.json.Doc.parse("{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"fire_flames\":[{\"x\":220}]}")?
+    let wf = MangoFletchWorld.from_doc_node(fl_doc.root())
+    assert wf.flames.len() == 1u64 && wf.flames[0].state == 0u8
+    let _ = wf.step(MangoFletchInput {}, dt)
+    assert wf.flames[0].state == 1u8
+    let fy0 = wf.flames[0].y_px
+    for _ in 0..8u32 { let _ = wf.step(MangoFletchInput {}, dt) }
+    assert wf.flames[0].y_px < fy0 - 40.0f32
+
+    // 6. Regular fish non-stompable; faster_fish supports Wonder Mode non-lethal Whimsy Bounce
+    w.invuln_timer = 0.0f32
+    w.hearts = 3u32
+    let fish_en = w.enemies[0]
+    let fpos = match w.pw.position(fish_en.body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(fpos.x, fpos.y + 0.15f32, 0.08f32))
+    w.char_state.vel.y = -3.0f32
+    let f_hit = w.step(MangoFletchInput {}, dt)
+    assert f_hit.hurt && w.enemies[0].alive
+
+    w.invuln_timer = 0.0f32
+    w.wonder_active = true
+    let ffish_en = w.enemies[1]
+    let ffpos = match w.pw.position(ffish_en.body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    let pre_bs = w.bonus_score
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ffpos.x, ffpos.y + 0.15f32, 0.08f32))
+    w.char_state.vel.y = -3.0f32
+    let ff_rep = w.step(MangoFletchInput {}, dt)
+    assert !ff_rep.hurt && w.enemies[1].alive && ff_rep.player_vel.y > 7.0f32 && w.bonus_score == pre_bs + 250u32
+
+    // 7. P-Switch active grants 2x coin score (+coin_score bonus)
+    let pre_c = w.bonus_score
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(1100.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(1140.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    assert w.coins_collected == 1u32 && w.bonus_score == pre_c + w.coin_score
 }
 
 test "PR34 P-Switch channels (1 reveal, 2 hide, timer re-arm) and authored bouncepad launch_vy" {
