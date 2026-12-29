@@ -139,9 +139,12 @@ priv fn mw_map_tex_slot(r: view fletch_web.WebGpuRecorder, id: fletch_core.Textu
 }
 
 priv fn mw_alloc_tex_slot(mut r: fletch_web.WebGpuRecorder) -> u32 {
-    if r.free_tex_slots.len() > 0u64 {
+    while r.free_tex_slots.len() > 0u64 {
         let s = r.free_tex_slots.try_pop() ?? 0u32
-        if s != 0u32 { return s }
+        if s != 0u32 && !mw_is_tex_slot_in_use(r, s) { return s }
+    }
+    while r.next_tex_slot < 0xFFFFFFFFu32 && mw_is_tex_slot_in_use(r, r.next_tex_slot) {
+        r.next_tex_slot = r.next_tex_slot + 1u32
     }
     let s = r.next_tex_slot
     if r.next_tex_slot < 0xFFFFFFFFu32 {
@@ -260,12 +263,15 @@ priv fn mw_is_tex_slot_referenced(r: view fletch_web.WebGpuRecorder, slot: u32) 
         let entry = r.tex_id_to_slot[i]
         if entry.0 != 0u32 && entry.1 == slot { return true }
     }
+    for i in 0..r.rt_descs.len() {
+        if r.rt_descs[i].tex_slot == slot || (r.rt_descs[i].pad1 & 0xFFFFu32) == slot { return true }
+    }
     if r.env_map_slot != 0u32 && r.env_map_slot == slot { return true }
     for i in 0..r.d2.len() {
         if r.d2[i].tex_slot == slot { return true }
     }
     for i in 0..r.d2_ex.len() {
-        if r.d2_ex[i].tex_slot == slot { return true }
+        if (r.d2_ex[i].tex_slot & 0xFFFFu32) == slot { return true }
     }
     for i in 0..r.d3.len() {
         if r.d3[i].tex_slot == slot { return true }
@@ -290,11 +296,23 @@ priv fn mw_is_tex_slot_referenced(r: view fletch_web.WebGpuRecorder, slot: u32) 
     for i in 0..r.c3d_tex_refs.len() {
         if r.c3d_tex_refs[i].1 == slot { return true }
     }
+    for i in 0..r.c2d_tex_refs.len() {
+        if r.c2d_tex_refs[i].1 == slot { return true }
+    }
+    false
+}
+
+priv fn mw_is_tex_slot_in_use(r: view fletch_web.WebGpuRecorder, slot: u32) -> bool {
+    if slot == 0u32 { return true }
+    if mw_is_tex_slot_referenced(r, slot) || mw_is_comp_tex_slot(r, slot) { return true }
+    for i in 0..r.tex_uploads.len() {
+        if (r.tex_uploads[i].slot & 0xFFFFFFu32) == slot { return true }
+    }
     false
 }
 
 priv fn mw_recycle_tex_slot(mut r: fletch_web.WebGpuRecorder, slot: u32) {
-    if slot == 0u32 || mw_is_tex_slot_referenced(r, slot) { return }
+    if mw_is_tex_slot_in_use(r, slot) { return }
     for i in 0..r.free_tex_slots.len() {
         if r.free_tex_slots[i] == slot { return }
     }
@@ -354,6 +372,73 @@ priv fn mw_prune_unused_textures(mut r: fletch_web.WebGpuRecorder) {
         }
         r.pending_free_tex_slots = still
     }
+}
+
+priv fn mw_reset_frame(mut r: fletch_web.WebGpuRecorder) {
+    // Upstream Fletch beta.15 `r.reset_frame()` prunes textures using private `tex_slot_to_id`,
+    // which SMW's caller-owned canvas cannot populate. Hide texture upload/slot queues during
+    // `r.reset_frame()` so upstream still drains private `pending_retire_meshes` & RT retirements,
+    // then run SMW's `tex_id_to_slot`-aware retirement & pruning.
+    let empty_uploads: Vec<fletch_web.WebTexUpload> = []
+    let empty_pixels: Vec<u8> = []
+    let empty_pf: Vec<u32> = []
+    let empty_pc: Vec<u32> = []
+    let empty_free: Vec<u32> = []
+    let saved_uploads = std.mem.replace(mut r.tex_uploads, empty_uploads)
+    let saved_pixels = std.mem.replace(mut r.tex_pixels, empty_pixels)
+    let saved_pending_free = std.mem.replace(mut r.pending_free_tex_slots, empty_pf)
+    let saved_pending_comp = std.mem.replace(mut r.pending_retire_comp_slots, empty_pc)
+    let saved_free = std.mem.replace(mut r.free_tex_slots, empty_free)
+    r.reset_frame()
+    let upstream_freed = std.mem.replace(mut r.free_tex_slots, saved_free)
+    r.tex_uploads = saved_uploads
+    r.tex_pixels = saved_pixels
+    r.pending_free_tex_slots = saved_pending_free
+    r.pending_retire_comp_slots = saved_pending_comp
+    for i in 0..upstream_freed.len() {
+        mw_recycle_tex_slot(mut r, upstream_freed[i])
+    }
+    if r.pending_retire_comp_slots.len() > 0u64 {
+        let still_comp: Vec<u32> = []
+        for i in 0..r.pending_retire_comp_slots.len() {
+            let s = r.pending_retire_comp_slots[i]
+            if mw_is_tex_slot_referenced(r, s) {
+                still_comp.push(s)
+            } else {
+                mw_remove_comp_tex_slot(mut r, s)
+                mw_recycle_tex_slot(mut r, s)
+            }
+        }
+        r.pending_retire_comp_slots = still_comp
+    }
+    mw_prune_unused_textures(mut r)
+}
+
+priv fn mw_retire_rt_slot(mut r: fletch_web.WebGpuRecorder, rt_slot: u32) {
+    let empty_uploads: Vec<fletch_web.WebTexUpload> = []
+    let empty_pixels: Vec<u8> = []
+    let empty_pf: Vec<u32> = []
+    let empty_free: Vec<u32> = []
+    let saved_uploads = std.mem.replace(mut r.tex_uploads, empty_uploads)
+    let saved_pixels = std.mem.replace(mut r.tex_pixels, empty_pixels)
+    let saved_pending_free = std.mem.replace(mut r.pending_free_tex_slots, empty_pf)
+    let saved_free = std.mem.replace(mut r.free_tex_slots, empty_free)
+    r.retire_rt_slot(rt_slot)
+    let newly_pending_free = std.mem.replace(mut r.pending_free_tex_slots, saved_pending_free)
+    let newly_freed = std.mem.replace(mut r.free_tex_slots, saved_free)
+    r.tex_uploads = saved_uploads
+    r.tex_pixels = saved_pixels
+    for i in 0..newly_pending_free.len() {
+        let s = newly_pending_free[i]
+        if s != 0u32 {
+            let already = for p in r.pending_free_tex_slots { if p == s { break true } } else { false }
+            if !already { r.pending_free_tex_slots.push(s) }
+        }
+    }
+    for i in 0..newly_freed.len() {
+        mw_recycle_tex_slot(mut r, newly_freed[i])
+    }
+    mw_prune_unused_textures(mut r)
 }
 
 priv fn mw_pack_tex_upload_bits(r: view fletch_web.WebGpuRecorder, tid: fletch_core.TextureId, masked: u32, raw_slot: u32) -> u32 {
@@ -1915,7 +2000,7 @@ pub layer MangoWebGpuCanvas(
                     }
                     if rt_idx < r.rt_id_to_slot.len() { r.rt_id_to_slot[rt_idx] = (0u32, 0u32) }
                     if rt_slot > 0u32 {
-                        r.retire_rt_slot(rt_slot)
+                        mw_retire_rt_slot(mut r, rt_slot)
                         if std.hot.try_box_take<fletch_web.WebShader2DState>(s2d_h) is .Some(s2d) {
                             s2d.clear_rt_draws(rt_slot)
                             r.sync_draw_seq_after_clear_with_c2d(mut s2d)
@@ -2288,7 +2373,7 @@ pub layer MangoWebGpuCanvas(
     }
     fn reset_frame() {
         if std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) is .Some(r) {
-            r.reset_frame()
+            mw_reset_frame(mut r)
             if std.hot.try_box_take<fletch_web.WebShader3DState>(s3d_h) is .Some(s3d) {
                 s3d.reset_frame()
                 let _ = std.hot.try_box_put(s3d_h, move s3d)
