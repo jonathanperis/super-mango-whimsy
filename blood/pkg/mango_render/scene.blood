@@ -1595,7 +1595,6 @@ pub fn DioramaRenderer.render_frame(
 pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVisualData) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     r.terrain.unload()
     r.kit.unload()
-    r.shared_kit.unload()
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     apply_world1_act_profile(mut palette, stage.phase_code)
     if stage.has_fluid_override {

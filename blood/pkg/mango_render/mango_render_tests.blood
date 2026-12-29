@@ -1291,3 +1291,51 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
     }
 }
 
+test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload frees them" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let st1 = builtin_stage_1_1_visual()
+        let cfg = RenderPipelineConfig.software_320x180()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        let r = DioramaRenderer.create(cfg, move st1)
+        assert !r.shared_kit.fire_flame_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.fire_flame_gpu)
+        assert !r.shared_kit.goal_halo_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.goal_halo_gpu)
+        assert !r.shared_kit.bloom_ring_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.bloom_ring_gpu)
+        assert !r.shared_kit.shadow_ring_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.shadow_ring_gpu)
+        assert !r.shared_kit.enemy_shadow_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.enemy_shadow_gpu)
+        assert !r.shared_kit.spring_coil_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spring_coil_gpu)
+        assert !r.shared_kit.spring_cap_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spring_cap_gpu)
+        assert !r.shared_kit.comet_seg_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.comet_seg_gpu)
+
+        let st2 = builtin_stage_1_1_visual()
+        st2.biome = .CanopyGlade
+        r.reload_stage(move st2)
+        let st3 = builtin_stage_1_1_visual()
+        st3.biome = .SunpetalMeadow
+        r.reload_stage(move st3)
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.25f32, 0.0f32)
+
+        assert !r.shared_kit.fire_flame_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.fire_flame_gpu)
+        assert !r.shared_kit.goal_halo_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.goal_halo_gpu)
+        assert !r.shared_kit.bloom_ring_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.bloom_ring_gpu)
+        assert !r.shared_kit.shadow_ring_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.shadow_ring_gpu)
+        assert !r.shared_kit.enemy_shadow_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.enemy_shadow_gpu)
+        assert !r.shared_kit.spring_coil_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spring_coil_gpu)
+        assert !r.shared_kit.spring_cap_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spring_cap_gpu)
+        assert !r.shared_kit.comet_seg_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.comet_seg_gpu)
+
+        r.unload()
+        assert r.shared_kit.fire_flame_gpu.is_none()
+        assert r.shared_kit.goal_halo_gpu.is_none()
+        assert r.shared_kit.bloom_ring_gpu.is_none()
+        assert r.shared_kit.shadow_ring_gpu.is_none()
+        assert r.shared_kit.enemy_shadow_gpu.is_none()
+        assert r.shared_kit.spring_coil_gpu.is_none()
+        assert r.shared_kit.spring_cap_gpu.is_none()
+        assert r.shared_kit.comet_seg_gpu.is_none()
+        bank.unload()
+    }
+}
+
