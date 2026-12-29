@@ -472,7 +472,13 @@ export function generateEntityUid(prefix = 'e'): string {
   _uidCounter = (_uidCounter + 1) >>> 0;
   const ts = Date.now().toString(36).slice(-4);
   const seq = _uidCounter.toString(36);
-  const rnd = Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
+  let rndNum = ((_uidCounter * 2654435761) >>> 0) % 1296;
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(buf);
+    rndNum = buf[0] % 1296;
+  }
+  const rnd = rndNum.toString(36).padStart(2, '0');
   const safePrefix = /^[a-zA-Z0-9_-]{1,6}$/.test(prefix) ? prefix : 'e';
   return `${safePrefix}_${ts}${seq}${rnd}`.slice(0, 24);
 }
