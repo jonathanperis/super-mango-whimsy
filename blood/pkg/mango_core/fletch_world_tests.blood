@@ -1205,3 +1205,103 @@ test "PR74 elevated bouncepad sensor raycasts platform top and pacing resolves t
     assert pacing[0].hazard == 0.0
     assert pacing[2].hazard > 0.0
 }
+
+test "PR82 Three.js mechanics parity: wires, sensors, parentUid riders, water drown beat, ceiling corner slip, jumping spider telegraph/ballistic arc" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Signal wires (reveal/hide/toggle/activate_track) & sensor zones (once, lightingPreset, cameraZoom)
+    let j_wire = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"tracks\":[{\"uid\":\"tr_w\",\"mode\":\"loop\",\"speed\":120,\"activeByDefault\":false,\"nodes\":[{\"x\":400,\"y\":160},{\"x\":560,\"y\":160}]}],\"float_platforms\":[{\"uid\":\"fp_tr\",\"x\":400,\"y\":160,\"tile_count\":3,\"mode\":\"STATIC\",\"trackId\":\"tr_w\",\"trackOffset\":0},{\"uid\":\"fp_st\",\"x\":260,\"y\":180,\"tile_count\":2,\"mode\":\"STATIC\"}],\"sensors\":[{\"uid\":\"sz_1\",\"x\":100,\"y\":190,\"w\":60,\"h\":68,\"once\":true,\"channel\":1,\"lightingPreset\":\"golden_hour\",\"cameraZoom\":1.25}],\"wires\":[{\"fromUid\":\"sz_1\",\"toUid\":\"tr_w\",\"action\":\"activate_track\"},{\"fromUid\":\"sz_1\",\"toUid\":\"fp_st\",\"action\":\"hide\"}]}"
+    let doc_w = std.json.Doc.parse(j_wire)?
+    let w = MangoFletchWorld.from_doc_node(doc_w.root())
+    assert w.tracks.len() == 1u64 && !w.tracks[0].active
+    assert w.sensor_zones.len() == 1u64
+    assert fw_entity_signal_visible(w, fw_uid_hash("fp_st"), 0u8)
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(130.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let r_sz = w.step(MangoFletchInput {}, dt)
+    assert r_sz.sensor_triggered && r_sz.sensor_lighting_changed && r_sz.sensor_lighting == .GoldenHour
+    assert r_sz.sensor_camera_zoom_changed && std.f32.abs(r_sz.sensor_camera_zoom - 1.25f32) < 0.01f32
+    assert w.tracks[0].active
+    assert !fw_entity_signal_visible(w, fw_uid_hash("fp_st"), 0u8)
+    // once: true prevents re-trigger on re-enter
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(40.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = w.step(MangoFletchInput {}, dt)
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(130.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let r_sz2 = w.step(MangoFletchInput {}, dt)
+    assert !r_sz2.sensor_triggered
+
+    // 2. parentUid riders (coin, bouncepad, spike_row, spider) move in lockstep with parent moving platform
+    let j_ride = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"tracks\":[{\"uid\":\"tr_p\",\"mode\":\"ping_pong\",\"speed\":96,\"activeByDefault\":true,\"nodes\":[{\"x\":300,\"y\":180},{\"x\":460,\"y\":180}]}],\"float_platforms\":[{\"uid\":\"plat_p\",\"x\":300,\"y\":180,\"tile_count\":4,\"mode\":\"STATIC\",\"trackId\":\"tr_p\"}],\"coins\":[{\"uid\":\"c_r\",\"parentUid\":\"plat_p\",\"x\":300,\"y\":150}],\"bouncepads_small\":[{\"uid\":\"b_r\",\"parentUid\":\"plat_p\",\"x\":310}],\"spike_rows\":[{\"uid\":\"sr_r\",\"parentUid\":\"plat_p\",\"x\":320,\"y\":170,\"tile_count\":2}],\"spiders\":[{\"parentUid\":\"plat_p\",\"x\":310,\"vx\":0,\"patrol_x0\":260,\"patrol_x1\":360}]}"
+    let doc_r = std.json.Doc.parse(j_ride)?
+    let wr = MangoFletchWorld.from_doc_node(doc_r.root())
+    let p0_x = wr.moving_plats[0].cur_pos.x
+    let c0_x = 0.0f32
+    let b0_x = 0.0f32
+    let sr0_x = 0.0f32
+    for si in 0..wr.sensors.len() {
+        if wr.sensors[si].kind == FW_SENSOR_COIN { c0_x = wr.sensors[si].pos.x }
+        if wr.sensors[si].kind == FW_SENSOR_BOUNCE_SMALL { b0_x = wr.sensors[si].pos.x }
+        if wr.sensors[si].kind == FW_SENSOR_HAZARD { sr0_x = wr.sensors[si].pos.x }
+    }
+    let e0_x = match wr.pw.position(wr.enemies[0].body) { .Some(p) => p.x, .None => 0.0f32 }
+    for _ in 0..10u32 { let _ = wr.step(MangoFletchInput {}, dt) }
+    let d_plat = wr.moving_plats[0].cur_pos.x - p0_x
+    assert d_plat > 0.25f32
+    for si in 0..wr.sensors.len() {
+        if wr.sensors[si].kind == FW_SENSOR_COIN { assert std.f32.abs((wr.sensors[si].pos.x - c0_x) - d_plat) < 0.02f32 }
+        if wr.sensors[si].kind == FW_SENSOR_BOUNCE_SMALL { assert std.f32.abs((wr.sensors[si].pos.x - b0_x) - d_plat) < 0.02f32 }
+        if wr.sensors[si].kind == FW_SENSOR_HAZARD { assert std.f32.abs((wr.sensors[si].pos.x - sr0_x) - d_plat) < 0.02f32 }
+    }
+    let e1_x = match wr.pw.position(wr.enemies[0].body) { .Some(p) => p.x, .None => 0.0f32 }
+    assert std.f32.abs((e1_x - e0_x) - d_plat) < 0.02f32
+
+    // 3. Water drown 0.45s sink beat before heart loss & respawn
+    let j_wat = "{\"screen_count\":3,\"biome\":\"sunpetal_meadow\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[320]}"
+    let doc_wat = std.json.Doc.parse(j_wat)?
+    let ww = MangoFletchWorld.from_doc_node(doc_wat.root())
+    ww.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(336.0).to_f32(), -0.60f32, 0.08f32))
+    ww.char_state.grounded = false
+    let r_dw0 = ww.step(MangoFletchInput {}, dt)
+    assert r_dw0.drown_splash && r_dw0.is_drowning && r_dw0.hearts == 3u32
+    for _ in 0..15u32 {
+        let r_mid = ww.step(MangoFletchInput {}, dt)
+        assert r_mid.is_drowning && r_mid.hearts == 3u32
+    }
+    let lost_h = false
+    for _ in 0..20u32 {
+        let r_fin = ww.step(MangoFletchInput {}, dt)
+        if r_fin.hurt { lost_h = true; assert r_fin.hearts == 2u32 }
+    }
+    assert lost_h && !ww.is_drowning
+
+    // 4. Ceiling corner slip nudges player around outer corner preserving upward velocity
+    let wc = MangoFletchWorld.new_empty(3u32)
+    let _ = spawn_static_box(mut wc, 5.0f32, floor_y + 2.0f32, -0.18f32, 0.5f32, 0.2f32, 1.2f32, wc.surface_ids[0])
+    // Block spans [4.5, 5.5] bottom at floor_y + 1.80; player center at 4.38 rises into outer left edge (~0.12m overlap)
+    wc.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(4.38f32, floor_y + 1.12f32, 0.08f32))
+    wc.char_state.grounded = false
+    wc.char_state.vel.y = 5.0f32
+    let r_cs = wc.step(MangoFletchInput { wish_x: -0.2f32, jump_held: true }, dt)
+    assert r_cs.corner_slipped && r_cs.player_vel.y > 4.0f32 && r_cs.player_pos.x < 4.36f32
+    // Centered head-bonk directly under [4.5, 5.5] must NOT corner-slip
+    wc.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 1.11f32, 0.08f32))
+    wc.char_state.grounded = false
+    wc.char_state.vel.y = 5.0f32
+    let r_bonk = wc.step(MangoFletchInput { jump_held: true }, dt)
+    assert !r_bonk.corner_slipped && r_bonk.player_vel.y <= 0.1f32
+
+    // 5. Jumping spider 0.18s crouch telegraph + ballistic gap leap (vy ~ 5.10 m/s, g = 12.5 m/s^2)
+    let j_js = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[320],\"jumping_spiders\":[{\"x\":280,\"vx\":60,\"patrol_x0\":200,\"patrol_x1\":480}]}"
+    let doc_js = std.json.Doc.parse(j_js)?
+    let wj = MangoFletchWorld.from_doc_node(doc_js.root())
+    let saw_telegraph = false
+    let saw_hop = false
+    let max_vy: f32 = 0.0f32
+    for _ in 0..80u32 {
+        let rj = wj.step(MangoFletchInput {}, dt)
+        if wj.enemies[0].telegraph_timer > 0.0f32 { saw_telegraph = true }
+        if rj.spider_hop { saw_hop = true }
+        if wj.enemies[0].vy > max_vy { max_vy = wj.enemies[0].vy }
+    }
+    assert saw_telegraph && saw_hop && max_vy > 4.8f32
+}

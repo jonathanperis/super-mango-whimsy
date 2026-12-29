@@ -425,8 +425,10 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     } else {
         sess.climb_cadence_t = 0.0f32
     }
-    if rep.water_skimmed { m = m | SFX_WATER_SKIM }
+    if rep.drown_splash { m = m | SFX_WATER_SPLASH }
+    else if rep.water_skimmed { m = m | SFX_WATER_SKIM }
     else if rep.in_water != sess.prev_in_water { m = m | SFX_WATER_SPLASH }
+    if rep.sensor_triggered { m = m | SFX_UI_CLICK }
     if rep.bridge_creaked { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_BRIDGE_CREAK }
     if rep.float_crumbled { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_FLOAT_CRUMBLE }
     if rep.axe_whoosh { sess.sfx_aux_flags = sess.sfx_aux_flags | FLAG_SFX_AXE_WHOOSH }
@@ -922,7 +924,7 @@ pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
         _ => .Sunny,
     }
     provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
-        sess.renderer.reload_stage(sess.doc.to_stage_visual())
+        sess.renderer.apply_live_lighting(sess.doc.lighting)
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -1325,6 +1327,8 @@ pub fn mango_web_step_and_render(
                     p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                     let rep = sess.fw.step(p_inp, eff_st_dt)
                     sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, eff_st_dt)
+                    if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
+                    if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
                     sess.renderer.on_step_fx(rep, sess.fw, eff_st_dt)
                     sess.mango_facing_right = rep.facing_dir >= 0i8
                     sess.pose_driver.on_step(rep, sess.t_sec, eff_st_dt)
@@ -1398,6 +1402,8 @@ pub fn mango_web_step_and_render(
                         p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                         let rep = sess.fw.step(p_inp, dt)
                         sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, dt)
+                        if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
+                        if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
                         sess.renderer.on_step_fx(rep, sess.fw, dt)
                         sess.mango_facing_right = rep.facing_dir >= 0i8
                         sess.pose_driver.on_step(rep, sess.t_sec, dt)

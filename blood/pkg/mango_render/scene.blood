@@ -658,6 +658,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     if stage.has_fluid_override {
         apply_fluid_override_to_palette(mut palette, stage.fluid_override)
     }
+    apply_atmosphere_overrides_to_palette(mut palette, stage.atmosphere)
     let shaders = ShaderBank.load()
     shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
@@ -1623,6 +1624,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     if stage.has_fluid_override {
         apply_fluid_override_to_palette(mut palette, stage.fluid_override)
     }
+    apply_atmosphere_overrides_to_palette(mut palette, stage.atmosphere)
     r.shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
@@ -1686,6 +1688,31 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.fx_prev_rstars = 0u32
     r.fx_prev_ystars = 0u32
     r.fx_prev_buds = 0u32
+}
+
+/// Switches lighting preset smoothly at runtime (zero terrain/kit reload, zero pipeline stutter).
+pub fn DioramaRenderer.apply_live_lighting(mut r: DioramaRenderer, lighting: mango_core.LightingPreset) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    r.stage.lighting = lighting
+    let palette = palette_for_biome_and_lighting(r.stage.biome, lighting)
+    apply_world1_act_profile(mut palette, r.stage.phase_code)
+    if r.stage.has_fluid_override {
+        apply_fluid_override_to_palette(mut palette, r.stage.fluid_override)
+    }
+    apply_atmosphere_overrides_to_palette(mut palette, r.stage.atmosphere)
+    r.shaders.apply_biome_palette(palette)
+    let same_env = !r.env_map_tex.is_none()
+        && r.palette.biome_id == palette.biome_id
+        && r.palette.sky_zenith == palette.sky_zenith
+        && r.palette.sky_mid == palette.sky_mid
+        && r.palette.sky_horizon == palette.sky_horizon
+        && r.palette.sky_valley == palette.sky_valley
+    if !same_env {
+        if !r.env_map_tex.is_none() {
+            let _ = fletch_2d.unload_texture(r.env_map_tex)
+        }
+        r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
+    }
+    r.palette = palette
 }
 
 /// Draws `CollisionWorld3D.debug_draw` wireframe bounds for solid/sensor/water volumes (Studio & dev QA overlay).

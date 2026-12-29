@@ -22,7 +22,9 @@ priv fn spawn_bouncepads_for_tier(
                     .Some(gy) => gy,
                     .None => floor_top,
                 }
-                spawn_sensor_box(mut w, bx, bp_top + y_off, 0.08f32, hx, hy, 0.6f32, kind, launch)
+                let uid_h = fw_uid_hash(fw_doc_str(bp, "uid", ""))
+                let puid_h = fw_uid_hash(fw_doc_str(bp, "parentUid", ""))
+                spawn_sensor_box_full(mut w, bx, bp_top + y_off, 0.08f32, hx, hy, 0.6f32, kind, launch, 0u8, uid_h, puid_h)
             }
         }
     }
@@ -181,6 +183,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
     sort_gap_list(mut gap_xs)
+    w.floor_gaps_px = []
+    for gi in 0..gap_xs.len() {
+        w.floor_gaps_px.push(gap_xs[gi])
+    }
     let cursor_px: f32 = -48.0f32
     let gw_px = FLOOR_GAP_W.to_f32()
     for gi in 0..gap_xs.len() {
@@ -252,13 +258,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let track_id = fw_doc_str(fpv, "trackId", "")
                 let track_off = fw_doc_f32(fpv, "trackOffset", 0.0f32)
                 let f_ch = fw_doc_u32(fpv, "channel", 0u32).to_u8()
+                let fp_uid = fw_uid_hash(fw_doc_str(fpv, "uid", ""))
                 let t_idx = find_track_index(w.tracks, track_id)
                 let half_w = std.f32.max(0.25f32, wsize((tc * FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
                 let he = math.Vec3.new(half_w, 0.14f32, 1.1f32)
                 let cx = wx(px.to_f64()).to_f32() + half_w
                 let cy = wy(py.to_f64()).to_f32() - 0.14f32
                 let plat_kind = FW_PLAT_SINE
-                let is_dynamic = f_ch > 0u8
+                let is_dynamic = f_ch > 0u8 || fp_uid != 0u64
                 let is_crumble = false
                 let bound_rail = -1i32
                 let plat_phase = toff
@@ -324,6 +331,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         wave_phase: toff,
                         prev_pos: bpos,
                         channel: f_ch,
+                        uid_hash: fp_uid,
                     })
                 }
             }
@@ -432,7 +440,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(c) {
                 let ch = fw_doc_u32(c, "channel", 0u32).to_u8()
-                spawn_sensor_box_ch(mut w, wx(fw_doc_f32(c, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(c, "y", 160.0f32).to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch)
+                let uid_h = fw_uid_hash(fw_doc_str(c, "uid", ""))
+                let puid_h = fw_uid_hash(fw_doc_str(c, "parentUid", ""))
+                spawn_sensor_box_full(mut w, wx(fw_doc_f32(c, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(c, "y", 160.0f32).to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch, uid_h, puid_h)
             }
         }
     }
@@ -561,7 +571,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(k) {
                 w.total_keys = w.total_keys + 1u32
-                spawn_sensor_box(mut w, wx(fw_doc_f32(k, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(k, "y", 180.0f32).to_f64()).to_f32(), 0.08f32, 0.40f32, 0.40f32, 0.5f32, FW_SENSOR_KEY, 1.0f32)
+                let uid_h = fw_uid_hash(fw_doc_str(k, "uid", ""))
+                spawn_sensor_box_full(mut w, wx(fw_doc_f32(k, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(k, "y", 180.0f32).to_f64()).to_f32(), 0.08f32, 0.40f32, 0.40f32, 0.5f32, FW_SENSOR_KEY, 1.0f32, 0u8, uid_h, 0u64)
             }
         }
     }
@@ -570,7 +581,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if arr.at(i) is .Some(ps) {
                 let dur = fw_doc_f32(ps, "duration", 8.0f32)
                 let ch = fw_doc_u32(ps, "channel", 0u32).to_u8()
-                spawn_sensor_box_ch(mut w, wx(fw_doc_f32(ps, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(ps, "y", 220.0f32).to_f64()).to_f32(), 0.08f32, 0.42f32, 0.30f32, 0.5f32, FW_SENSOR_P_SWITCH, dur, ch)
+                let uid_h = fw_uid_hash(fw_doc_str(ps, "uid", ""))
+                spawn_sensor_box_full(mut w, wx(fw_doc_f32(ps, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(ps, "y", 220.0f32).to_f64()).to_f32(), 0.08f32, 0.42f32, 0.30f32, 0.5f32, FW_SENSOR_P_SWITCH, dur, ch, uid_h, 0u64)
             }
         }
     }
@@ -613,10 +625,10 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     .None => false,
                 }
                 let max_hp: u8 = if raw_hp >= 2i32 { std.num.min(5i32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
-                let bdef = fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } }
-                let bid = w.pw.spawn(bdef)
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx) })
+                let puid_h = fw_uid_hash(fw_doc_str(sp_n, "parentUid", ""))
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h })
             }
         }
     }
@@ -653,7 +665,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let max_hp: u8 = if raw_hp >= 2i32 { std.num.min(5i32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx) })
+                let puid_h = fw_uid_hash(fw_doc_str(sp_n, "parentUid", ""))
+                let init_hop = 1.05f32 + (i % 3u64).to_f32() * 0.15f32
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, hop_timer: init_hop })
             }
         }
     }
@@ -745,7 +759,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let sy = wy(fw_doc_f32(sr, "y", 240.0f32).to_f64()).to_f32()
                 let tc = fw_doc_u32(sr, "tile_count", 2u32).to_f32()
                 let hw = std.f32.max(0.25f32, tc * 0.25f32)
-                spawn_sensor_box(mut w, sx + hw, sy + 0.16f32, -0.18f32, hw, 0.20f32, 1.1f32, FW_SENSOR_HAZARD, 1.0f32)
+                let uid_h = fw_uid_hash(fw_doc_str(sr, "uid", ""))
+                let puid_h = fw_uid_hash(fw_doc_str(sr, "parentUid", ""))
+                spawn_sensor_box_full(mut w, sx + hw, sy + 0.16f32, -0.18f32, hw, 0.20f32, 1.1f32, FW_SENSOR_HAZARD, 1.0f32, 0u8, uid_h, puid_h)
             }
         }
     }
@@ -825,6 +841,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     track_index: tid,
                     track_offset: toff,
                     active: true,
+                    uid_hash: fw_uid_hash(fw_doc_str(sw, "uid", "")),
                 })
             }
         }
@@ -878,8 +895,66 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         vel_y: 0.0f32,
                         active: true,
                         waiting,
+                        uid_hash: fw_uid_hash(fw_doc_str(sb, "uid", "")),
                     })
                 }
+            }
+        }
+    }
+
+    // 14. Signal wires (fromUid -> toUid: reveal/hide/toggle/activate_track) & trigger sensor zones
+    if lvl.get("wires") is .Some(warr) {
+        for i in 0..warr.len() {
+            if warr.at(i) is .Some(wn) {
+                let f_uid = fw_uid_hash(fw_doc_str(wn, "fromUid", ""))
+                let t_uid = fw_uid_hash(fw_doc_str(wn, "toUid", ""))
+                if f_uid != 0u64 && t_uid != 0u64 {
+                    let act_s = fw_doc_str(wn, "action", "reveal")
+                    let action = if act_s == "hide" {
+                        FW_WIRE_HIDE
+                    } else if act_s == "toggle" {
+                        FW_WIRE_TOGGLE
+                    } else if act_s == "activate_track" {
+                        FW_WIRE_ACTIVATE_TRACK
+                    } else {
+                        FW_WIRE_REVEAL
+                    }
+                    w.wires.push(FwSignalWire { from_uid: f_uid, to_uid: t_uid, action })
+                }
+            }
+        }
+    }
+    if lvl.get("sensors") is .Some(sarr) {
+        for i in 0..sarr.len() {
+            if sarr.at(i) is .Some(sn) {
+                let sx = fw_doc_f32(sn, "x", 0.0f32)
+                let sy = fw_doc_f32(sn, "y", 0.0f32)
+                let sw = std.f32.max(16.0f32, fw_doc_f32(sn, "w", 64.0f32))
+                let sh = std.f32.max(16.0f32, fw_doc_f32(sn, "h", 64.0f32))
+                let uid_h = fw_uid_hash(fw_doc_str(sn, "uid", ""))
+                let once = fw_doc_bool(sn, "once", true)
+                let ch = fw_doc_u32(sn, "channel", 0u32).to_u8()
+                let lp_s = fw_doc_str(sn, "lightingPreset", "")
+                let has_lighting = lp_s.len() > 0u64
+                let lighting = if has_lighting { parse_lighting_preset(lp_s) } else { LightingPreset.Sunny }
+                let has_camera_zoom = match sn.get("cameraZoom") {
+                    .Some(zv) => match zv.as_f64() { .Some(_) => true, .None => false },
+                    .None => false,
+                }
+                let camera_zoom = if has_camera_zoom { std.f32.clamp(fw_doc_f32(sn, "cameraZoom", 1.0f32), 0.55f32, 1.85f32) } else { 1.0f32 }
+                w.sensor_zones.push(FwSensorZone {
+                    uid: uid_h,
+                    min_x: wx(sx.to_f64()).to_f32(),
+                    max_x: wx((sx + sw).to_f64()).to_f32(),
+                    min_y: wy((sy + sh).to_f64()).to_f32(),
+                    max_y: wy(sy.to_f64()).to_f32(),
+                    once,
+                    channel: ch,
+                    has_lighting,
+                    lighting,
+                    has_camera_zoom,
+                    camera_zoom,
+                })
             }
         }
     }

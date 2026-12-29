@@ -1423,8 +1423,9 @@ pub fn build_stage_terrain_gpu_ex(
             for ci in 0..2i32 {
                 let offset_frac = 0.28f32 + ci.to_f32() * 0.24f32
                 let tx = x_h + flank_sign * hs_x * offset_frac
-                let slope_y = hy + 0.86f32 * hs_y * std.f32.max(0.30f32, 1.0f32 - offset_frac * offset_frac * 1.15f32) - 0.34f32
                 let t_key = if (idx_h + ci) % 2i32 == 0i32 { "tree_round_canopy" } else { "pine_tree" }
+                let tree_sink = if t_key == "pine_tree" { 0.20f32 } else { 0.34f32 }
+                let slope_y = hy + 0.86f32 * hs_y * std.f32.max(0.30f32, 1.0f32 - offset_frac * offset_frac * 1.15f32) - tree_sink
                 let ts = 0.84f32 + hash_unit(641i32, idx_h, 41i32 + ci) * 0.42f32
                 add_prop(mut foliage_groups, t_key, compose_trs(tx, slope_y, hz + 0.2f32 + ci.to_f32() * 0.14f32, hash_unit(641i32, idx_h, 43i32 + ci) * 6.28318f32, ts, ts, ts), fletch_core.WHITE)
             }

@@ -139,6 +139,7 @@ pub struct StudioDoc {
     pub dirty_3d: bool
     pub rev: u64 = 1u64
     pub extra_json_fields: Vec<(str, str)>
+    pub verbatim_json: str = ""
 }
 
 pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: str) -> StudioDoc {
@@ -212,6 +213,7 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
     d.selected_entity_id = id
     d.creator_verified = false
     d.clear_check_verified_digest = ""
+    d.verbatim_json = ""
     d.dirty_3d = true
     d.rev = d.rev + 1u64
     id
@@ -248,6 +250,7 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
     d.selected_entity_id = id
     d.creator_verified = false
     d.clear_check_verified_digest = ""
+    d.verbatim_json = ""
     d.dirty_3d = true
     d.rev = d.rev + 1u64
     .Some(id)
@@ -278,6 +281,7 @@ pub fn StudioDoc.apply_creator_key(mut d: StudioDoc, edit_key: str) -> str {
     if trimmed.len() == 0u64 { return "" }
     let seal = mango_core.compute_creator_seal(trimmed)
     d.creator_seal = seal.clone()
+    d.verbatim_json = ""
     let _ = d.refresh_codes()
     seal
 }
@@ -298,6 +302,7 @@ pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
         d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
         d.creator_verified = false
         d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
         d.dirty_3d = true
         d.rev = d.rev + 1u64
     }
@@ -580,6 +585,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
+        verbatim_json: mango_core.canonical_doc_node_to_json(lvl.clone()),
     }
     let _ = doc.refresh_codes()
     doc
@@ -647,6 +653,9 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
 /// Serializes the active Studio stage into canonical JSON compatible with `stages_35.json`,
 /// `mango_core`, and `mango_render`.
 pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
+    if d.verbatim_json.len() > 0u64 {
+        return d.verbatim_json.clone()
+    }
     let bname = mango_core.biome_id_to_str(d.biome)
     let lname = mango_core.lighting_preset_to_str(d.lighting)
     let out = "{\"id\":${mango_core.json_quote_str(d.id)},\"name\":${mango_core.json_quote_str(d.name)},\"description\":${mango_core.json_quote_str(d.description)},\"biome\":\"${bname}\",\"defaultLighting\":\"${lname}\",\"screen_count\":${d.screen_count},\"par_time\":${d.par_time_sec},\"difficulty\":${d.difficulty},\"player_start_x\":${d.player_start_x.to_i32()},\"player_start_y\":${d.player_start_y.to_i32()}"
@@ -857,7 +866,12 @@ pub fn StudioDoc.to_stage_visual(d: view StudioDoc) -> mango_render.StageVisualD
         std.json.Bad { .. } => .None
     }
     match parsed {
-        .Some(doc) => mango_render.stage_visual_from_doc_node(doc.root()),
+        .Some(doc) => {
+            let vis = mango_render.stage_visual_from_doc_node(doc.root())
+            vis.lighting = d.lighting
+            vis.biome = d.biome
+            vis
+        }
         .None => mango_render.builtin_stage_1_1_visual(),
     }
 }

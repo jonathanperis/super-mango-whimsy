@@ -8,6 +8,8 @@ pub struct StagePos2D {
     pub init_vx: f32 = 36.0f32
     pub is_boss: bool = false
     pub hp: u8 = 1u8
+    pub uid_hash: u64 = 0u64
+    pub parent_uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -23,6 +25,7 @@ pub struct StageFloatPlatDesc {
     pub y_px: f32
     pub tile_count: u32
     pub is_dynamic: bool
+    pub uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -30,6 +33,10 @@ pub struct StageBouncepadDesc {
     pub x_px: f32
     pub is_medium: bool
     pub is_high: bool
+    /// 0 = default by tier/biome, 1 = GREEN, 2 = WOOD, 3 = RED
+    pub pad_type: u8 = 0u8
+    pub uid_hash: u64 = 0u64
+    pub parent_uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -53,6 +60,8 @@ pub struct StageRowDesc {
     pub y_px: f32
     pub tile_count: u32
     pub is_brown: bool = false
+    pub uid_hash: u64 = 0u64
+    pub parent_uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -90,6 +99,81 @@ pub struct StageWindZoneDesc {
     pub h_px: f32
     pub force_x: f32
     pub force_y: f32
+}
+
+pub struct StagePropDesc {
+    pub prop_type: str
+    pub x_px: f32
+    pub y_px: f32
+    pub scale: f32 = 1.0f32
+    pub rot_y_deg: f32 = 0.0f32
+    pub z_offset: f32 = 0.0f32
+}
+
+@derive(Copy)
+pub struct StageSensorDesc {
+    pub x_px: f32
+    pub y_px: f32
+    pub w_px: f32
+    pub h_px: f32
+    pub is_mood: bool
+}
+
+pub struct StageAtmosphereOverrides {
+    pub has_sky_top: bool = false
+    pub sky_top: fletch_core.Rgba = fletch_core.WHITE
+    pub has_sky_horizon: bool = false
+    pub sky_horizon: fletch_core.Rgba = fletch_core.WHITE
+    pub has_fog_color: bool = false
+    pub fog_color: fletch_core.Rgba = fletch_core.WHITE
+    pub has_sun_angle: bool = false
+    pub sun_angle_deg: f32 = 45.0f32
+    pub has_strata_humus: bool = false
+    pub strata_humus: fletch_core.Rgba = fletch_core.WHITE
+    pub has_strata_clay: bool = false
+    pub strata_clay: fletch_core.Rgba = fletch_core.WHITE
+    pub has_strata_loam: bool = false
+    pub strata_loam: fletch_core.Rgba = fletch_core.WHITE
+    pub has_strata_umber: bool = false
+    pub strata_umber: fletch_core.Rgba = fletch_core.WHITE
+}
+
+pub fn StageAtmosphereOverrides.none() -> StageAtmosphereOverrides {
+    StageAtmosphereOverrides {}
+}
+
+priv fn hex_nibble(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { (b - '0').to_i32() }
+    else if b >= 'a' && b <= 'f' { (b - 'a').to_i32() + 10i32 }
+    else if b >= 'A' && b <= 'F' { (b - 'A').to_i32() + 10i32 }
+    else { -1i32 }
+}
+
+/// Parses `#rrggbb` or `#rgb` hex color strings into `Rgba` (`a = 255`).
+pub fn parse_hex_rgba(s: str) -> Option<fletch_core.Rgba> {
+    let bytes: [u8] = s
+    let off: u64 = if bytes.len() > 0u64 && bytes[0] == '#' { 1u64 } else { 0u64 }
+    let rem = bytes.len() - off
+    if rem == 6u64 {
+        let r0 = hex_nibble(bytes[off]); let r1 = hex_nibble(bytes[off + 1u64])
+        let g0 = hex_nibble(bytes[off + 2u64]); let g1 = hex_nibble(bytes[off + 3u64])
+        let b0 = hex_nibble(bytes[off + 4u64]); let b1 = hex_nibble(bytes[off + 5u64])
+        if r0 < 0 || r1 < 0 || g0 < 0 || g1 < 0 || b0 < 0 || b1 < 0 { return .None }
+        return .Some(fletch_core.Rgba.rgb((r0 * 16 + r1).to_u8(), (g0 * 16 + g1).to_u8(), (b0 * 16 + b1).to_u8()))
+    }
+    if rem == 3u64 {
+        let r = hex_nibble(bytes[off]); let g = hex_nibble(bytes[off + 1u64]); let b = hex_nibble(bytes[off + 2u64])
+        if r < 0 || g < 0 || b < 0 { return .None }
+        return .Some(fletch_core.Rgba.rgb((r * 17).to_u8(), (g * 17).to_u8(), (b * 17).to_u8()))
+    }
+    .None
+}
+
+priv fn parse_pad_type_code(s: str) -> u8 {
+    if s == "GREEN" || s == "green" { 1u8 }
+    else if s == "WOOD" || s == "wood" { 2u8 }
+    else if s == "RED" || s == "red" { 3u8 }
+    else { 0u8 }
 }
 
 /// Pure parsed stage geometry & entity snapshot driving `DioramaRenderer` (`caps: []`).
@@ -140,6 +224,9 @@ pub struct StageVisualData {
     pub vines: Vec<StageRowDesc> = []
     pub phase_code: str = ""
     pub wind_zones: Vec<StageWindZoneDesc> = []
+    pub props: Vec<StagePropDesc> = []
+    pub sensors: Vec<StageSensorDesc> = []
+    pub atmosphere: StageAtmosphereOverrides = StageAtmosphereOverrides {}
 }
 
 priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -180,6 +267,8 @@ priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) ->
                 out.push(StagePos2D {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", default_y),
+                    uid_hash: mango_core.fw_uid_hash(doc_str(item, "uid", "")),
+                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(item, "parentUid", "")),
                 })
             }
         }
@@ -367,6 +456,8 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 236.0f32),
                     tile_count: doc_u32(item, "tile_count", 2u32),
+                    uid_hash: mango_core.fw_uid_hash(doc_str(item, "uid", "")),
+                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(item, "parentUid", "")),
                 })
             }
         }
@@ -482,11 +573,13 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 let fmode = doc_str(fpv, "mode", "STATIC")
                 let ftrack = doc_str(fpv, "trackId", "")
                 let fch = doc_u32(fpv, "channel", 0u32)
+                let fuid_h = mango_core.fw_uid_hash(doc_str(fpv, "uid", ""))
                 float_platforms.push(StageFloatPlatDesc {
                     x_px: doc_f32(fpv, "x", 0.0f32),
                     y_px: doc_f32(fpv, "y", 180.0f32),
                     tile_count: doc_u32(fpv, "tile_count", 3u32),
-                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64 || fch > 0u32,
+                    is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64 || fch > 0u32 || fuid_h != 0u64,
+                    uid_hash: fuid_h,
                 })
             }
         }
@@ -513,21 +606,36 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     if root.get("bouncepads_small") is .Some(bps) {
         for i in 0..bps.len() {
             if bps.at(i) is .Some(bpv) {
-                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: false })
+                bouncepads.push(StageBouncepadDesc {
+                    x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: false,
+                    pad_type: parse_pad_type_code(doc_str(bpv, "pad_type", "")),
+                    uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "uid", "")),
+                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "parentUid", "")),
+                })
             }
         }
     }
     if root.get("bouncepads_medium") is .Some(bpm) {
         for i in 0..bpm.len() {
             if bpm.at(i) is .Some(bpv) {
-                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true, is_high: false })
+                bouncepads.push(StageBouncepadDesc {
+                    x_px: doc_f32(bpv, "x", 0.0f32), is_medium: true, is_high: false,
+                    pad_type: parse_pad_type_code(doc_str(bpv, "pad_type", "")),
+                    uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "uid", "")),
+                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "parentUid", "")),
+                })
             }
         }
     }
     if root.get("bouncepads_high") is .Some(bph) {
         for i in 0..bph.len() {
             if bph.at(i) is .Some(bpv) {
-                bouncepads.push(StageBouncepadDesc { x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: true })
+                bouncepads.push(StageBouncepadDesc {
+                    x_px: doc_f32(bpv, "x", 0.0f32), is_medium: false, is_high: true,
+                    pad_type: parse_pad_type_code(doc_str(bpv, "pad_type", "")),
+                    uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "uid", "")),
+                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(bpv, "parentUid", "")),
+                })
             }
         }
     }
@@ -610,6 +718,80 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         }
     }
 
+    let props: Vec<StagePropDesc> = []
+    if root.get("props") is .Some(parr) {
+        for i in 0..parr.len() {
+            if parr.at(i) is .Some(pv) {
+                let pt = doc_str(pv, "type", "")
+                if pt.len() > 0u64 {
+                    props.push(StagePropDesc {
+                        prop_type: pt,
+                        x_px: doc_f32(pv, "x", 0.0f32),
+                        y_px: doc_f32(pv, "y", 252.0f32),
+                        scale: std.f32.clamp(doc_f32(pv, "scale", 1.0f32), 0.25f32, 4.0f32),
+                        rot_y_deg: doc_f32(pv, "rot_y_deg", doc_f32(pv, "rotationY", 0.0f32)),
+                        z_offset: doc_f32(pv, "z_offset", doc_f32(pv, "z", 0.0f32)),
+                    })
+                }
+            }
+        }
+    }
+
+    let sensors: Vec<StageSensorDesc> = []
+    if root.get("sensors") is .Some(sarr) {
+        for i in 0..sarr.len() {
+            if sarr.at(i) is .Some(sv) {
+                let lp = doc_str(sv, "lightingPreset", "")
+                let has_zoom = sv.get("cameraZoom") is .Some(_)
+                sensors.push(StageSensorDesc {
+                    x_px: doc_f32(sv, "x", 0.0f32),
+                    y_px: doc_f32(sv, "y", 160.0f32),
+                    w_px: std.f32.max(16.0f32, doc_f32(sv, "w", 64.0f32)),
+                    h_px: std.f32.max(16.0f32, doc_f32(sv, "h", 64.0f32)),
+                    is_mood: lp.len() > 0u64 || has_zoom,
+                })
+            }
+        }
+    }
+
+    let atmosphere = StageAtmosphereOverrides.none()
+    if root.get("atmosphere") is .Some(av) {
+        if parse_hex_rgba(doc_str(av, "skyTop", "")) is .Some(c) {
+            atmosphere.has_sky_top = true
+            atmosphere.sky_top = c
+        }
+        if parse_hex_rgba(doc_str(av, "skyHorizon", "")) is .Some(c) {
+            atmosphere.has_sky_horizon = true
+            atmosphere.sky_horizon = c
+        }
+        if parse_hex_rgba(doc_str(av, "fogColor", "")) is .Some(c) {
+            atmosphere.has_fog_color = true
+            atmosphere.fog_color = c
+        }
+        if av.get("sunAngleDeg") is .Some(sv) {
+            if sv.as_f64() is .Some(n) {
+                atmosphere.has_sun_angle = true
+                atmosphere.sun_angle_deg = n.to_f32()
+            }
+        }
+        if parse_hex_rgba(doc_str(av, "strataHumus", "")) is .Some(c) {
+            atmosphere.has_strata_humus = true
+            atmosphere.strata_humus = c
+        }
+        if parse_hex_rgba(doc_str(av, "strataClay", "")) is .Some(c) {
+            atmosphere.has_strata_clay = true
+            atmosphere.strata_clay = c
+        }
+        if parse_hex_rgba(doc_str(av, "strataLoam", "")) is .Some(c) {
+            atmosphere.has_strata_loam = true
+            atmosphere.strata_loam = c
+        }
+        if parse_hex_rgba(doc_str(av, "strataUmber", "")) is .Some(c) {
+            atmosphere.has_strata_umber = true
+            atmosphere.strata_umber = c
+        }
+    }
+
     StageVisualData {
         id,
         biome,
@@ -657,6 +839,9 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         vines,
         phase_code,
         wind_zones,
+        props,
+        sensors,
+        atmosphere,
     }
 }
 

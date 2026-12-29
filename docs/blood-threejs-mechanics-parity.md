@@ -7,8 +7,9 @@ This durable dossier maps every phase mechanic, physics constant, asset/audio st
 - **Status legend:**
   - `1:1` — Verified exact parity at HEAD.
   - `FIXED IN PR #81` — Aligned to Three.js source of truth in PR #81.
-  - `QUEUED PR #82` — Remaining phase/editor JSON mechanics & `/blood/editor/` parity.
-  - `QUEUED PR #83` — Native `mango_studio` 39/39 entity parity & de-slop / dead-code pruning.
+  - `FIXED IN PR #82` — Remaining phase & gameplay mechanics aligned in PR #82.
+  - `QUEUED PR #83` — Remaining `/blood/editor/` Studio actions, 3D gizmos, Workshop & `__EDITOR_API__`.
+  - `QUEUED PR #84` — Native `mango_studio` 39/39 entity parity & de-slop / dead-code pruning.
 
 ---
 
@@ -41,7 +42,7 @@ Reference: `src/gameplay/player.ts` (`DEFAULT_PHYSICS`, jump/fall/roll/flip/wall
 | 21 | `WATER_SKIM_WINDOW / VY` | `0.18 s` / `-315 px/s` (`6.5625 m/s`) | `0.18 s` / `7.65 m/s` | `FIXED IN PR #81` | Exact `6.5625 m/s`. |
 | 22 | Hurt knockback (`HURT_TIME`, `PUSH_SPEED`, `PUSH_VY`, `KNOCKBACK_GRAB_LOCK`) | `1.5 s`, `220 px/s` (`4.5833`), `-150 px/s` (`3.125`), `0.25 s` | `1.25 s`, `vel.y = 4.6`, **0 horiz push** | `FIXED IN PR #81` | Directional knockback away from hazard/enemy `src_x`, `1.5 s` invuln, `0.25 s` grab lock. |
 | 23 | `LEDGE_AUTO_VAULT_TOL_PX` / `VINE_MANTLE_VAULT_VY` | `10.5 px` (`0.2188 m`) / `-135 px/s` (`2.8125 m/s`) | Missing both | `FIXED IN PR #81` | Raycast-verified ledge auto-vault + climb-top mantle vault impulse. |
-| 24 | Stomp bounce (`hold` / `fast_fall`) & `CORNER_SLIP_MAX_PX` / `TEETER` | `295/315/365/385 px/s` (`6.1458/6.5625/7.6042/8.0208`), `8 px` slip, `11 px` teeter | Flat `6.2 m/s`, no corner slip, `0.18 m` teeter | `FIXED IN PR #81` | Stomp bounce matches all 4 combos; corner slip queued PR #82. |
+| 24 | Stomp bounce (`hold` / `fast_fall`) & `CORNER_SLIP_MAX_PX` / `TEETER` | `295/315/365/385 px/s` (`6.1458/6.5625/7.6042/8.0208`), `8 px` slip, `11 px` teeter | Flat `6.2 m/s`, no corner slip, `0.18 m` teeter | `FIXED IN PR #82` | Stomp bounce (PR #81) + `tryCeilingCornerSlip` `8 px = 0.1667 m` nudge (PR #82). |
 
 ---
 
@@ -54,7 +55,7 @@ Reference: `src/physics/physicsWorld.ts`, `src/gameplay/player.ts` (`_resolvePhy
 | 1 | Terraces (`surface="terrace"` / `tile_width >= 2` or `tile_height == 1`) | Solid on `FRONT_LANE_Z (+0.52)` | Solid at `z=0.08, hz=1.0` | `1:1` | Blocks both front & pillar lanes (`z=0.08, hz=1.2`). |
 | 2 | Recessed pillars (`surface="pillar"` / `tile_height >= 2`) | Walk-past in front at `FRONT_LANE_Z`; solid on `PILLAR_TOP_Z (-0.18)` | **Blocked horizontally on front lane!** | `FIXED IN PR #81` | Placed at `z=-0.64, hz=0.34`; player switches between `0.08` and `-0.64`. |
 | 3 | Climb/bridge lane transition | Climbing vines/ropes/ladders & standing on bridges/pillar tops uses `PILLAR_TOP_Z` | Single lane `z=0.08` | `FIXED IN PR #81` | `resolve_player_lane_z` tracks climb/bridge/pillar-top vs front lane. |
-| 4 | Floor gaps & fluid volumes | Water drowns (`0.45 s` sink beat); lava sears immediately | Void check at `y < -2.2` + lava sensor | `QUEUED PR #82` | `0.45 s` water drown visual beat queued for PR #82. |
+| 4 | Floor gaps & fluid volumes | Water drowns (`0.45 s` sink beat); lava sears immediately | Void check at `y < -2.2` + lava sensor | `FIXED IN PR #82` | `0.45 s` submerged water drown sink beat + splash SFX before heart loss & respawn. |
 | 5 | 10 surface materials (`grass..starlight`) | Per-surface accel/friction/bounce multipliers | Registered in `SurfacePropTable` | `1:1` | Both `platforms` and floor honor biome defaults & `material` override. |
 | 6 | Zones: `wind` | Additive `force_x`, `force_y` per tick | Implemented (`FW_ZONE_WIND`) | `1:1` | Exact Y-up sign negation. |
 | 7 | Zones: `water` / `ice` (`ice_chasm`) | `water_box` drag + `ice` slip multiplier | Implemented (`FW_ZONE_WATER`, `FW_ZONE_ICE`) | `1:1` | Native Fletch `in_water` & slip clamping. |
@@ -76,9 +77,9 @@ Reference: `src/physics/physicsWorld.ts`, `src/gameplay/player.ts` (`_resolvePhy
 | 8 | `bridges` | **Per-plank** `BRIDGE_FALL_DELAY = 0.20 s` + GP instant shatter | Whole span vanished at `0.45 s` | `FIXED IN PR #81` | `FwBridge` + per-plank `FwBridgePlank` colliders, `0.20 s` collapse, GP shatter, live renderer sync. |
 | 9 | `bouncepads_small / medium / high` | Defaults `-380 / -536.25 / -700 px/s` (`7.9167 / 11.1719 / 14.5833 m/s`) | Defaults `9.6 / 11.4 / 13.2` | `FIXED IN PR #81` | Exact defaults + honors `launch_vy` when present (`< -10`). |
 | 10 | Bouncepad boosts (`GP`, `hold`, `fast_fall`) | `1.22x`, `1.12x`, `1.08x` | `1.22x`, `1.18x`, **missing `1.08x`** | `FIXED IN PR #81` | Exact `1.22 / 1.12 / 1.08`. |
-| 11 | `bouncepads` `pad_type` (`GREEN`/`WOOD`/`RED`) | Overrides cap tint | Tier-only tint in Blood renderer | `QUEUED PR #82` | Visual tint parity for custom `pad_type`. |
+| 11 | `bouncepads` `pad_type` (`GREEN`/`WOOD`/`RED`) | Overrides cap tint | Tier-only tint in Blood renderer | `FIXED IN PR #82` | `StageBouncepadDesc.pad_type` (`1/2/3`) drives cap tint in `scene_entities.blood`. |
 | 12 | `rails` (`HORIZ`, `VERT`, `RECT`, `end_cap`) | Closed loops or bounce/detach | Implemented | `1:1` | Verified in `fletch_world_tests`. |
-| 13 | `tracks` (`ping_pong`, `loop`, `open_drop`, `activeByDefault`) | `activeByDefault: false` waits for wire | Implemented except wire wait | `QUEUED PR #82` | `wires[]` activation queued PR #82. |
+| 13 | `tracks` (`ping_pong`, `loop`, `open_drop`, `activeByDefault`) | `activeByDefault: false` waits for wire | Implemented except wire wait | `FIXED IN PR #82` | `FwTrack.active`/`elapsed` pauses until `activate_track` wire fires. |
 | 14 | `vines` / `ladders` / `ropes` | Exact climb spans + mantle vault `-135 px/s` | Spans matched; missing mantle vault | `FIXED IN PR #81` | Mantle vault impulse added on climbing past top. |
 
 ---
@@ -106,7 +107,7 @@ Reference: `src/gameplay/entities/enemies.ts`.
 | # | Enemy | Three.js Source of Truth | Blood Pre-PR #81 | Status | Notes |
 |---:|---|---|---|---|---|
 | 1 | `spiders` | Patrol, gap/bouncepad/bud/wall turn, multi-HP/boss crown & enrage | Implemented | `1:1` | Multi-HP, enrage speed, boss crown rendered. |
-| 2 | `jumping_spiders` | `0.18 s` telegraph, `-245/-215` hop arc, `JSPIDER_GRAVITY=600` | Continuous sin hop | `FIXED IN PR #81` | Added `spider_hop` SFX edge on takeoff; full telegraph/ballistic arc queued PR #82. |
+| 2 | `jumping_spiders` | `0.18 s` telegraph, `-245/-215` hop arc, `JSPIDER_GRAVITY=600` | Continuous sin hop | `FIXED IN PR #82` | `0.18 s` crouch telegraph (visual squash + pause), gap/bouncepad leap (`5.1042 / 4.4792 m/s`), `12.5 m/s²` ballistic arc, `spider_hop` SFX. |
 | 3 | `birds` | Sine wave patrol, stompable | Implemented | `FIXED IN PR #81` | Added periodic `bird_chirp` proximity SFX flag. |
 | 4 | `faster_birds` | Faster sine wave patrol, stompable | Implemented | `FIXED IN PR #81` | Shares `bird_chirp` SFX flag. |
 | 5 | `fish` | Submerged `0.55 s` telegraph, `-430` breach, ceiling deflect, **non-stompable** | **Stompable!** No ceiling deflect | `FIXED IN PR #81` | Non-stompable (always damages unless Star Power), ceiling raycast deflect, `fish_breach`. |
@@ -130,8 +131,8 @@ Reference: `src/gameplay/entities/enemies.ts`.
 | 10 | `p_switches` | `duration`, `channel 1..4`, timer re-arm | Implemented | `1:1` | Verified in PR34 tests. |
 | 11 | `checkpoints` | Explicit list OR auto-placed when `screen_count >= 4` (`[518, 1006]`) | Explicit only | `FIXED IN PR #81` | Auto-placement mirrors `platforms.ts:2736-2754`. |
 | 12 | `last_star` + `clear_condition` | All 6 clear conditions (`reach_goal`, `collect_all_wonder`, `collect_all_keys`, `no_damage`, `beat_par_time`, `defeat_all_enemies`) | Implemented | `1:1` | Uses `evaluate_clear_condition`. |
-| 13 | `wires[]` & `sensors[]` | `reveal`/`hide`/`toggle`/`activate_track`, `lightingPreset`, `cameraZoom`, `once` | 0% in `MangoFletchWorld` | `QUEUED PR #82` | Full signal graph & sensor zones in PR #82. |
-| 14 | `parentUid`, `props[]`, `atmosphere`, `initial_lives`, `score_per_life` | Riding platforms, custom props, sky/fog overrides, lives meta | `initial_lives`/`score_per_life` added PR #81; others 0% | `QUEUED PR #82` | Full loader + renderer support queued PR #82. |
+| 13 | `wires[]` & `sensors[]` | `reveal`/`hide`/`toggle`/`activate_track`, `lightingPreset`, `cameraZoom`, `once` | 0% in `MangoFletchWorld` | `FIXED IN PR #82` | Full FNV-1a UID signal graph, `FwSensorZone` (permanent channels, live lighting preset switch, smooth camera zoom), lossless `StudioDoc.verbatim_json`. |
+| 14 | `parentUid`, `props[]`, `atmosphere`, `initial_lives`, `score_per_life` | Riding platforms, custom props, sky/fog overrides, lives meta | `initial_lives`/`score_per_life` added PR #81; others 0% | `FIXED IN PR #82` | `parentUid` rider propagation (coins, bouncepads, spike_rows, spiders, jumping_spiders), `props[]` rendering via `AssetBank`, `atmosphere` palette overrides. |
 
 ---
 
@@ -142,8 +143,8 @@ Reference: `src/gameplay/entities/enemies.ts`.
 | 3D GLBs | `48 / 48` | `48 / 48` | `1:1` |
 | World 1 PBR Textures | `56` total (`6` Three-only) | `50` registered | `PARTIAL IN PR #81` — Wired the 4 actively sampled prop PBR maps (`carved_wood_normal`, `carved_wood_rough`, `mossy_stone_rough`, `river_boulders_rough`) on Web + native KTX2 with a dielectric guard (`metallic < 0.05`) so metallic iron sub-parts (`WaterwheelIron`, `AnchorIron`) stay intact. Deferred `hero_props_atlas_mask` and `terracotta_clay_rough` until a shader consumes them (zero dead VRAM/bandwidth). |
 | Audio SFX & BGM | `100` files (`6` enemy/hazard SFX × mp3+ogg Three-only) | `88` wired | `FIXED IN PR #81` — Wired lazy-loaded `axe_whoosh`, `bird_chirp`, `fish_breach`, `flame_erupt`, `saw_whir`, `spider_hop` via `flags` bits `20..25` (`exports == 43` unchanged!). |
-| Legacy 2D physics duplication | N/A | `physics.blood` / `player.blood` / `entities.blood` alongside `MangoFletchWorld` | `QUEUED PR #83` — Isolate or delete after PR #82 parity sign-off. |
-| Dead `src/render/tsl/` | Unused by live WebGL2 `/` | N/A | `QUEUED PR #83` — Clean up during de-slop wave. |
+| Legacy 2D physics duplication | N/A | `physics.blood` / `player.blood` / `entities.blood` alongside `MangoFletchWorld` | `QUEUED PR #84` — Isolate or delete after PR #83 Studio parity sign-off. |
+| Dead `src/render/tsl/` | Unused by live WebGL2 `/` | N/A | `QUEUED PR #84` — Clean up during de-slop wave. |
 
 ---
 
@@ -151,10 +152,10 @@ Reference: `src/gameplay/entities/enemies.ts`.
 
 | Surface / Capability | Three.js `/editor/` (`src/editor/main.ts`) | Blood Web `/blood/editor/` (`src/web-blood/studioShell.ts`) | Native Blood `mango_studio` (`mango_studio_core/doc.blood`) | Status |
 |---|---|---|---|---|
-| Entity catalog | `39` entity kinds | `39` (reuses DOM `EditorStore` + `BlueprintCanvas` + `StudioChrome`) | `22 / 39` (`StudioEntityKind`) | Web `1:1`, Native `QUEUED PR #83` |
-| `StudioHostActions` wired | `70` actions | `41` actions | Native subset | `QUEUED PR #82` — Missing 3D direct-edit gizmos (`onDirectEdit*`, `onToggleDirectEdit3d`), `onCameraPresetChange`, `onQualityChange`, `onEndless*`, Workshop publish/load/lobby actions, `onPlaytestStats`/`ghostTrail`/`deathHeatmap` feed. |
-| Playtest live sync | Full Three.js live loop | Streams JSON to Blood Wasm32 (`MangoFletchWorld`) | Native live loop | `1:1` (benefits automatically from PR #81 physics/mechanics fixes!) |
+| Entity catalog | `39` entity kinds | `39` (reuses DOM `EditorStore` + `BlueprintCanvas` + `StudioChrome`) | `22 / 39` (`StudioEntityKind`) | Web `1:1`, Native `QUEUED PR #84` |
+| `StudioHostActions` wired | `70` actions | `41` actions | Native subset | `QUEUED PR #83` — Missing 3D direct-edit gizmos (`onDirectEdit*`, `onToggleDirectEdit3d`), `onCameraPresetChange`, `onQualityChange`, `onEndless*`, Workshop publish/load/lobby actions, `onPlaytestStats`/`ghostTrail`/`deathHeatmap` feed. |
+| Playtest live sync | Full Three.js live loop | Streams JSON to Blood Wasm32 (`MangoFletchWorld`) | Native live loop | `1:1` (lossless `StudioDoc.verbatim_json` + PR #81/#82 physics parity!) |
 | Clear-check, Course Packs, Share Card PNG, QR/URL codec, Custom Prefabs | Complete | Reused directly from `src/editor/` | Partial | Web `1:1` |
-| `viewport3dGizmos.ts` direct 3D edit | Full drag/select/ghost/erase gizmos | Missing in Blood 3D viewport | Missing | `QUEUED PR #82` |
-| `endlessWorkshop.ts` & `gamepadStudio.ts` | Complete | Not wired in `studioShell.ts` | Partial | `QUEUED PR #82` |
-| `window.__EDITOR_API__` automation hooks | Full QA/E2E API | Not exposed | N/A | `QUEUED PR #82` |
+| `viewport3dGizmos.ts` direct 3D edit | Full drag/select/ghost/erase gizmos | Missing in Blood 3D viewport | Missing | `QUEUED PR #83` |
+| `endlessWorkshop.ts` & `gamepadStudio.ts` | Complete | Not wired in `studioShell.ts` | Partial | `QUEUED PR #83` |
+| `window.__EDITOR_API__` automation hooks | Full QA/E2E API | Not exposed | N/A | `QUEUED PR #83` |

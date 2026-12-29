@@ -101,6 +101,56 @@ pub struct MangoFletchStepReport {
     pub bird_chirp: bool = false
     pub spider_hop: bool = false
     pub saw_near: bool = false
+    pub sensor_triggered: bool = false
+    pub sensor_lighting_changed: bool = false
+    pub sensor_lighting: LightingPreset = .Sunny
+    pub sensor_camera_zoom_changed: bool = false
+    pub sensor_camera_zoom: f32 = 1.0f32
+    pub is_drowning: bool = false
+    pub drown_splash: bool = false
+    pub corner_slipped: bool = false
+}
+
+pub const FW_WIRE_REVEAL: u8 = 0u8
+pub const FW_WIRE_HIDE: u8 = 1u8
+pub const FW_WIRE_TOGGLE: u8 = 2u8
+pub const FW_WIRE_ACTIVATE_TRACK: u8 = 3u8
+
+pub fn fw_uid_hash(s: str) -> u64 {
+    if s.len() == 0u64 { return 0u64 }
+    let b: [u8] = s
+    let h = fnv1a_64_bytes(b)
+    if h == 0u64 { 1u64 } else { h }
+}
+
+@derive(Copy)
+pub struct FwSignalWire {
+    pub from_uid: u64
+    pub to_uid: u64
+    pub action: u8
+}
+
+@derive(Copy)
+pub struct FwSignalOverride {
+    pub uid: u64
+    pub visible: bool
+}
+
+@derive(Copy)
+pub struct FwSensorZone {
+    pub uid: u64
+    pub min_x: f32
+    pub max_x: f32
+    pub min_y: f32
+    pub max_y: f32
+    pub once: bool
+    pub channel: u8
+    pub has_lighting: bool
+    pub lighting: LightingPreset
+    pub has_camera_zoom: bool
+    pub camera_zoom: f32
+    pub fired: bool = false
+    pub inside: bool = false
 }
 
 pub const FW_SENSOR_COIN: u8 = 1u8
@@ -154,6 +204,8 @@ pub struct FwSensor {
     pub active: bool
     pub channel: u8 = 0u8
     pub cooldown: f32 = 0.0f32
+    pub uid_hash: u64 = 0u64
+    pub parent_uid_hash: u64 = 0u64
 }
 
 pub struct FwMovingPlat {
@@ -183,6 +235,7 @@ pub struct FwMovingPlat {
     pub fall_vel_y: f32 = 0.0f32
     pub channel: u8 = 0u8
     pub respawn_delay: f32 = 0.0f32
+    pub uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -235,12 +288,15 @@ pub struct FwRail {
 
 pub struct FwTrack {
     pub uid: str
+    pub uid_hash: u64 = 0u64
     pub nodes_x: Vec<f32>
     pub nodes_y: Vec<f32>
     pub seg_lens: Vec<f32>
     pub total_len: f32
     pub mode: u8
     pub speed_px: f32
+    pub active: bool = true
+    pub elapsed: f32 = 0.0f32
 }
 
 @derive(Copy)
@@ -254,6 +310,7 @@ pub struct FwSaw {
     pub track_index: i32
     pub track_offset: f32
     pub active: bool
+    pub uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -270,6 +327,7 @@ pub struct FwSpikeBlock {
     pub vel_y: f32
     pub active: bool
     pub waiting: bool = false
+    pub uid_hash: u64 = 0u64
 }
 
 @derive(Copy)
@@ -317,6 +375,14 @@ pub struct FwEnemy {
     pub invuln_timer: f32 = 0.0f32
     pub boss: bool = false
     pub base_vx: f32 = 0.0f32
+    pub parent_uid_hash: u64 = 0u64
+    pub vy: f32 = 0.0f32
+    pub on_ground: bool = true
+    pub telegraph_timer: f32 = 0.0f32
+    pub hop_timer: f32 = 1.05f32
+    pub leap_cooldown: f32 = 0.0f32
+    pub is_gap_leap: bool = false
+    pub turn_timer: f32 = 0.0f32
 }
 
 @derive(Copy)
@@ -362,6 +428,13 @@ pub struct MangoFletchWorld {
     pub pillar_boxes: Vec<FwPillarBox> = []
     pub flames: Vec<FwFlame> = []
     pub bridges: Vec<FwBridge> = []
+    pub wires: Vec<FwSignalWire> = []
+    pub sensor_zones: Vec<FwSensorZone> = []
+    pub signal_overrides: Vec<FwSignalOverride> = []
+    pub active_channel_mask: u8 = 0u8
+    pub floor_gaps_px: Vec<f32> = []
+    pub is_drowning: bool = false
+    pub drown_timer: f32 = 0.0f32
     pub biome: BiomeId = .SunpetalMeadow
     pub default_surface: SurfaceMaterialId = .Grass
     pub grounded_surface: SurfaceMaterialId = .Grass
@@ -477,6 +550,13 @@ priv fn fw_doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str 
     match node.get(key) {
         .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => fallback.clone() },
         .None => fallback.clone(),
+    }
+}
+
+priv fn fw_doc_bool(node: view std.json.DocNode, key: str, fallback: bool) -> bool {
+    match node.get(key) {
+        .Some(v) => match v.as_bool() { .Some(b) => b, .None => fallback },
+        .None => fallback,
     }
 }
 
@@ -612,6 +692,8 @@ priv fn parse_rail_doc(rv: view std.json.DocNode) -> FwRail {
 
 priv fn parse_track_doc(tv: view std.json.DocNode) -> FwTrack {
     let uid = fw_doc_str(tv, "uid", "")
+    let uid_hash = fw_uid_hash(uid)
+    let active = fw_doc_bool(tv, "activeByDefault", true)
     let mode_s = fw_doc_str(tv, "mode", "ping_pong")
     let mode = if mode_s == "loop" { FW_TRACK_LOOP } else if mode_s == "open_drop" { FW_TRACK_OPEN_DROP } else { FW_TRACK_PING_PONG }
     let speed_px = std.f32.abs(fw_doc_f32(tv, "speed", 0.0f32))
@@ -639,7 +721,7 @@ priv fn parse_track_doc(tv: view std.json.DocNode) -> FwTrack {
             total_len = total_len + sl
         }
     }
-    FwTrack { uid, nodes_x, nodes_y, seg_lens, total_len, mode, speed_px }
+    FwTrack { uid, uid_hash, nodes_x, nodes_y, seg_lens, total_len, mode, speed_px, active, elapsed: 0.0f32 }
 }
 
 /// Resolves the initial preview center `(x_px, y_px)` for a `spike_blocks` entry using its
@@ -886,11 +968,38 @@ pub fn fw_channel_visible_raw(p_switch_timer: f32, p_switch_channel_mask: u8, ch
     else { true }
 }
 
-pub fn fw_channel_visible(w: view MangoFletchWorld, ch: u8) -> bool {
-    fw_channel_visible_raw(w.p_switch_timer, w.p_switch_channel_mask, ch)
+pub fn fw_entity_signal_visible_raw(
+    overrides: view Vec<FwSignalOverride>,
+    active_channel_mask: u8,
+    p_switch_timer: f32,
+    p_switch_channel_mask: u8,
+    uid_hash: u64,
+    ch: u8,
+) -> bool {
+    if uid_hash != 0u64 {
+        for i in 0..overrides.len() {
+            if overrides[i].uid == uid_hash {
+                return overrides[i].visible
+            }
+        }
+    }
+    if ch == 0u8 { return true }
+    let bit = 1u8 << ch
+    let ch_active = ((active_channel_mask & bit) != 0u8) || (p_switch_timer > 0.0f32 && (((p_switch_channel_mask & bit) != 0u8) || ch <= 2u8))
+    if ch == 1u8 || ch == 3u8 { ch_active }
+    else if ch == 2u8 || ch == 4u8 { !ch_active }
+    else { true }
 }
 
-priv fn spawn_sensor_box_ch(
+pub fn fw_entity_signal_visible(w: view MangoFletchWorld, uid_hash: u64, ch: u8) -> bool {
+    fw_entity_signal_visible_raw(w.signal_overrides, w.active_channel_mask, w.p_switch_timer, w.p_switch_channel_mask, uid_hash, ch)
+}
+
+pub fn fw_channel_visible(w: view MangoFletchWorld, ch: u8) -> bool {
+    fw_entity_signal_visible(w, 0u64, ch)
+}
+
+priv fn spawn_sensor_box_full(
     mut w: MangoFletchWorld,
     cx: f32,
     cy: f32,
@@ -901,6 +1010,8 @@ priv fn spawn_sensor_box_ch(
     kind: u8,
     value: f32,
     channel: u8,
+    uid_hash: u64,
+    parent_uid_hash: u64,
 ) {
     let eff_cz = if std.f32.abs(cz - 0.08f32) < 0.01f32 { -0.18f32 } else { cz }
     let eff_hz = std.f32.max(hz, 1.1f32)
@@ -917,7 +1028,24 @@ priv fn spawn_sensor_box_ch(
         value,
         active: true,
         channel,
+        uid_hash,
+        parent_uid_hash,
     })
+}
+
+priv fn spawn_sensor_box_ch(
+    mut w: MangoFletchWorld,
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    hx: f32,
+    hy: f32,
+    hz: f32,
+    kind: u8,
+    value: f32,
+    channel: u8,
+) {
+    spawn_sensor_box_full(mut w, cx, cy, cz, hx, hy, hz, kind, value, channel, 0u64, 0u64)
 }
 
 priv fn spawn_sensor_box(

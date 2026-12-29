@@ -1546,3 +1546,25 @@ test "PR80 diorama craft, landmark clearance, soft wonder glow, and postfx LDR p
     }
 }
 
+test "PR82 stage_visual parses props, atmosphere, sensors, pad_type and applies palette overrides" {
+    assert parse_hex_rgba("#123456") is .Some(c6) && c6.r == 0x12u8 && c6.g == 0x34u8 && c6.b == 0x56u8
+    assert parse_hex_rgba("#f80") is .Some(c3) && c3.r == 0xffu8 && c3.g == 0x88u8 && c3.b == 0x00u8
+    assert parse_hex_rgba("not-hex") is .None
+
+    let raw = "{\"id\":\"pr82_ren\",\"biome\":\"sunpetal_meadow\",\"defaultLighting\":\"sunny\",\"screen_count\":3,\"bouncepads_small\":[{\"x\":200,\"pad_type\":\"RED\"}],\"bouncepads_medium\":[{\"x\":300,\"pad_type\":\"WOOD\"}],\"props\":[{\"type\":\"wooden_fence\",\"x\":120,\"y\":252,\"scale\":1.25,\"rot_y_deg\":15,\"z_offset\":-0.1}],\"sensors\":[{\"x\":80,\"y\":180,\"w\":48,\"h\":64,\"lightingPreset\":\"golden_hour\"},{\"x\":220,\"y\":180,\"w\":48,\"h\":64}],\"atmosphere\":{\"skyTop\":\"#102030\",\"skyHorizon\":\"#405060\",\"fogColor\":\"#708090\",\"sunAngleDeg\":30,\"strataClay\":\"#c06030\"}}"
+    let doc = std.json.Doc.parse(raw)?
+    let st = stage_visual_from_doc_node(doc.root())
+    assert st.bouncepads.len() == 2u64 && st.bouncepads[0].pad_type == 3u8 && st.bouncepads[1].pad_type == 2u8
+    assert st.props.len() == 1u64 && st.props[0].prop_type == "wooden_fence" && std.f32.abs(st.props[0].scale - 1.25f32) < 0.01f32
+    assert st.sensors.len() == 2u64 && st.sensors[0].is_mood && !st.sensors[1].is_mood
+    assert st.atmosphere.has_sky_top && st.atmosphere.has_fog_color && st.atmosphere.has_sun_angle && st.atmosphere.has_strata_clay
+
+    let pal = world1_sunny_palette()
+    let base_sun_x = pal.sun_dir.x
+    apply_atmosphere_overrides_to_palette(mut pal, st.atmosphere)
+    assert pal.sky_zenith.r == 0x10u8 && pal.sky_zenith.g == 0x20u8 && pal.sky_zenith.b == 0x30u8
+    assert pal.sky_horizon.r == 0x40u8 && pal.fog_color.r == 0x70u8
+    assert std.f32.abs(pal.sun_dir.x - base_sun_x) > 0.1f32
+    assert pal.strata_clay.x > pal.strata_clay.y * 2.5f32
+}
+

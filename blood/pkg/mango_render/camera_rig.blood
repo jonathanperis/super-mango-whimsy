@@ -32,6 +32,8 @@ pub struct CameraRig3D {
     pub fov_punch_vel: f32 = 0.0f32
     pub shake_phase: f32 = 0.0f32
     pub vp_aspect: f32 = 1.7777778f32
+    pub zoom_mul: f32 = 1.0f32
+    pub target_zoom: f32 = 1.0f32
 }
 
 priv fn CameraRig3D.horizontal_bounds(rig: CameraRig3D, world_w3d: f32) -> (f32, f32) {
@@ -135,6 +137,8 @@ pub fn CameraRig3D.snap_to_player(mut rig: CameraRig3D, player_x3: f32, world_w3
     rig.fov_punch = 0.0f32
     rig.fov_punch_vel = 0.0f32
     rig.shake_phase = 0.0f32
+    rig.zoom_mul = 1.0f32
+    rig.target_zoom = 1.0f32
 }
 
 pub fn CameraRig3D.add_impulse(
@@ -276,8 +280,10 @@ pub fn CameraRig3D.step_full(
         }
     }
     rig.kinetic_z = rig.kinetic_z + (desired_kz - rig.kinetic_z) * (1.0f32 - std.f32.exp(-3.4f32 * dt))
+    let z_tgt = std.f32.clamp(rig.target_zoom, 0.55f32, 1.85f32)
+    rig.zoom_mul = rig.zoom_mul + (z_tgt - rig.zoom_mul) * (1.0f32 - std.f32.exp(-4.5f32 * dt))
 
-    let eff_z = BASE_CAM_OFFSET_Z + rig.punch_z + rig.kinetic_z
+    let eff_z = (BASE_CAM_OFFSET_Z + rig.punch_z + rig.kinetic_z) / std.f32.clamp(rig.zoom_mul, 0.55f32, 1.85f32)
     let eff_y = BASE_CAM_OFFSET_Y + rig.dip_y
     rig.offset_y = rig.offset_y + (eff_y - rig.offset_y) * (1.0f32 - std.f32.exp(-7.2f32 * dt))
     rig.offset_z = rig.offset_z + (eff_z - rig.offset_z) * (1.0f32 - std.f32.exp(-6.2f32 * dt))
