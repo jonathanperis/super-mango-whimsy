@@ -178,7 +178,6 @@ interface MangoWasmExports extends Record<string, unknown> {
   ) => number;
   mango_web_set_paused: (handle: bigint, paused: number) => number;
   mango_web_restart_stage: (handle: bigint) => number;
-  mango_web_next_stage: (handle: bigint) => number;
   mango_web_set_lighting_mood: (handle: bigint, presetIdx: number) => number;
   mango_web_set_studio_viewport: (handle: bigint, playing: number, panXPx: number, debugOverlay: number) => number;
   mango_web_set_studio_wonder_preview?: (handle: bigint, enabled: number) => number;
@@ -190,7 +189,6 @@ interface MangoWasmExports extends Record<string, unknown> {
   mango_web_set_epoch_ms?: (handle: bigint, epochMs: number) => number;
   mango_web_take_cloud_save: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_push_text: (handle: bigint, ptr: number, len: number) => number;
-  mango_web_set_clipboard: (handle: bigint, ptr: number, len: number) => number;
   mango_web_take_clipboard: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_take_download_meta: (handle: bigint, outPtr: number, outLen: number) => number;
   mango_web_take_download_bytes: (handle: bigint, outPtr: number, outLen: number) => number;
@@ -1889,7 +1887,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         renderer = next;
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
-        e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         lastMeshDescSig = null;
@@ -1954,7 +1951,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         renderer = next;
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
-        e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         lastMeshDescSig = null;
@@ -2043,7 +2039,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.backend = next.backend;
           if (next.backend === 'webgl2') webgpuUnavailable = true;
           e.mango_web_resize(handle, w, h);
-          e.mango_web_invalidate_gpu_caches?.(handle);
           knownC3dKeys.clear();
           knownC2dKeys.clear();
           lastMeshDescSig = null;

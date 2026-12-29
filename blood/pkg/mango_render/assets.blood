@@ -25,7 +25,6 @@ pub struct SkinnedPartRuntime {
     pub skin: fletch_3d.SkinWeights
     pub morph_targets: Vec<fletch_3d.MorphTarget>
     pub morph_weights: Vec<f32>
-    pub scratch_verts: Vec<fletch_3d.Vertex3D>
     pub material: fletch_3d.Material3D
     pub pbr_maps: fletch_3d.PbrMaterialMaps
     pub material_ext: fletch_3d.Material3DExt
@@ -745,13 +744,6 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         if !has_gpu_skin {
             gid = fletch_3d.load_mesh_gpu(base_m)
         }
-        let sv: Vec<fletch_3d.Vertex3D> = if has_gpu_skin { [] } else {
-            let tmp_sv: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(vlen)
-            for vi in 0..vlen {
-                tmp_sv.push(base_m.vertices[vi])
-            }
-            tmp_sv
-        }
         let last_mw: Vec<f32> = Vec.filled(anim.parts[i].morph_weights.len(), 0.0f32)
         let upgraded_ext = if anim.parts[i].material_ext.is_active() { anim.parts[i].material_ext } else { fletch_3d.Material3DExt.ggx() }
         let sp_mat = anim.parts[i].material
@@ -772,7 +764,6 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             skin: move sk_w,
             morph_targets: anim.parts[i].morph_targets.clone(),
             morph_weights: anim.parts[i].morph_weights.clone(),
-            scratch_verts: move sv,
             material: sp_mat,
             pbr_maps: anim.parts[i].pbr_maps,
             material_ext: upgraded_ext,
@@ -956,7 +947,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.055f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.008f32 {
                         morph_dirty = true
                         break
                     }
@@ -1122,7 +1113,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             let morph_dirty = part.last_morph_weights.len() != mlen
             if !morph_dirty {
                 for mi in 0..mlen {
-                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.055f32 {
+                    if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.008f32 {
                         morph_dirty = true
                         break
                     }
@@ -1213,11 +1204,11 @@ pub fn draw_gpu_model_instanced(m: view GpuModel, instances: [fletch_3d.Instance
         fletch_3d.set_material_3d(p.material)
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(p.material_ext)
-        let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
         let is_ident = p.transform == math.Mat4.IDENTITY
         if is_ident {
             fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
         } else {
+            let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
             for k in 0..instances.len() {
                 let inst: view fletch_3d.Instance3D = instances[k]
                 let w = inst.to_mat4().mul(p.transform)

@@ -1,5 +1,28 @@
 namespace mango_render
 
+/// Stage-independent procedural GPU meshes owned once by `DioramaRenderer` across stage reloads.
+pub struct SharedKitMeshes {
+    pub fire_flame_gpu: fletch_core.GpuMeshId
+    pub goal_halo_gpu: fletch_core.GpuMeshId
+    pub bloom_ring_gpu: fletch_core.GpuMeshId
+    pub shadow_ring_gpu: fletch_core.GpuMeshId
+    pub enemy_shadow_gpu: fletch_core.GpuMeshId
+    pub spring_coil_gpu: fletch_core.GpuMeshId
+    pub spring_cap_gpu: fletch_core.GpuMeshId
+    pub comet_seg_gpu: fletch_core.GpuMeshId
+}
+
+pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D } {
+    if !s.fire_flame_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.fire_flame_gpu); s.fire_flame_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.goal_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.goal_halo_gpu); s.goal_halo_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.bloom_ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bloom_ring_gpu); s.bloom_ring_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.shadow_ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.shadow_ring_gpu); s.shadow_ring_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.enemy_shadow_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.enemy_shadow_gpu); s.enemy_shadow_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.spring_coil_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.spring_coil_gpu); s.spring_coil_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.spring_cap_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.spring_cap_gpu); s.spring_cap_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.comet_seg_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.comet_seg_gpu); s.comet_seg_gpu = fletch_core.GpuMeshId.NONE }
+}
+
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).
 /// Consumes 3 draw calls per stage (`opaque_gpu` + `emissive_warm_gpu` + `emissive_cool_gpu`) plus shared
 /// orange fire flame, starburst goal halo, and ambient motes.

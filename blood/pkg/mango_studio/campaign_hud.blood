@@ -1,64 +1,5 @@
 namespace mango_studio
 
-pub struct CampaignHudState {
-    pub active_world: u32 = 1u32
-    pub active_phase: u32 = 1u32
-    pub stage_name: str = "Sunpetal Outskirts"
-    pub biome: mango_core.BiomeId = .SunpetalMeadow
-    pub hearts: u32 = 3u32
-    pub max_hearts: u32 = 3u32
-    pub coins: u32 = 0u32
-    pub wonder_coins: u32 = 0u32
-    pub timer_sec: f32 = 0.0f32
-    pub paused: bool = false
-    pub victory: bool = false
-    pub stage_picker_open: bool = false
-    pub steam_online: bool = false
-    pub ach_unlocked: u32 = 0u32
-    pub green_stars: u32 = 0u32
-    pub game_over: bool = false
-    pub endless_mode: bool = false
-    pub endless_streak: u32 = 0u32
-    pub endless_lives: u32 = 5u32
-    pub endless_score: u32 = 0u32
-    pub star_power_sec: f32 = 0.0f32
-    pub toast_text: str = ""
-}
-
-pub fn CampaignHudState.new(stage_name: str, biome: mango_core.BiomeId, world: u32, phase: u32) -> CampaignHudState {
-    CampaignHudState {
-        active_world: world,
-        active_phase: phase,
-        stage_name: stage_name.clone(),
-        biome,
-    }
-}
-
-/// Parses canonical campaign stage ids (`"w1_p1"` .. `"w7_p5"`) into `(world, phase)`.
-pub fn parse_campaign_stage_id(sid: str) -> Option<(u32, u32)> {
-    let b: [u8] = sid
-    if b.len() != 5u64 { return .None }
-    if b[0] != 'w' || b[2] != '_' || b[3] != 'p' { return .None }
-    if b[1] < '1' || b[1] > '7' || b[4] < '1' || b[4] > '5' { return .None }
-    .Some(((b[1] - '0').to_u32(), (b[4] - '0').to_u32()))
-}
-
-/// Advances `(world, phase)` sequentially through `1-1 .. 7-5`, wrapping to `1-1`.
-pub fn next_campaign_stage_id(world: u32, phase: u32) -> (u32, u32, str) {
-    if world == 0u32 || phase == 0u32 {
-        return (1u32, 1u32, "w1_p1")
-    }
-    let nw = if world >= 1u32 && world <= 7u32 { world } else { 1u32 }
-    let np = if phase >= 1u32 && phase <= 5u32 { phase } else { 1u32 }
-    if np < 5u32 {
-        (nw, np + 1u32, "w${nw}_p${np + 1u32}")
-    } else if nw < 7u32 {
-        (nw + 1u32, 1u32, "w${nw + 1u32}_p1")
-    } else {
-        (1u32, 1u32, "w1_p1")
-    }
-}
-
 pub struct CampaignHudResult {
     pub switch_to_studio: bool = false
     pub toggle_pause: bool = false
@@ -75,7 +16,7 @@ pub struct CampaignHudResult {
 pub fn draw_campaign_hud(
     mut ui: fletch_ui.UiContext,
     viewport: fletch_core.Rect,
-    mut hud: CampaignHudState,
+    mut hud: mango_studio_core.CampaignHudState,
 ) -> CampaignHudResult needs { fletch_2d.Draw } {
     let res = CampaignHudResult {}
     ui.set_viewport(viewport)

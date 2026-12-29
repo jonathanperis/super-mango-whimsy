@@ -163,7 +163,7 @@ pub fn load_stage_visual_by_id(tag: str, target_id: str) -> mango_render.StageVi
     mango_render.builtin_stage_1_1_visual()
 }
 
-pub fn load_studio_doc_by_id(tag: str, target_id: str) -> mango_studio.StudioDoc needs { std.sys.Fs, std.sys.Stdio } {
+pub fn load_studio_doc_by_id(tag: str, target_id: str) -> mango_studio_core.StudioDoc needs { std.sys.Fs, std.sys.Stdio } {
     let json_text = load_stages_json_text(tag)
     if json_text.len() > 0u64 {
         let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
@@ -174,7 +174,7 @@ pub fn load_studio_doc_by_id(tag: str, target_id: str) -> mango_studio.StudioDoc
                         if entry.get("id") is .Some(idv) {
                             if idv.as_str() is .Some(id_s) && id_s == target_id {
                                 if entry.get("level") is .Some(lvl) {
-                                    return mango_studio.StudioDoc.from_doc_node(lvl)
+                                    return mango_studio_core.StudioDoc.from_doc_node(lvl)
                                 }
                             }
                         }
@@ -183,7 +183,7 @@ pub fn load_studio_doc_by_id(tag: str, target_id: str) -> mango_studio.StudioDoc
             }
         }
     }
-    mango_studio.StudioDoc.new_template(.SunpetalMeadow, target_id, "Sunpetal Outskirts")
+    mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, target_id, "Sunpetal Outskirts")
 }
 
 pub fn load_stage_1_1_visual(tag: str) -> mango_render.StageVisualData needs { std.sys.Fs, std.sys.Stdio } {

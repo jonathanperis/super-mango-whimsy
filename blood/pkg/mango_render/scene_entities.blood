@@ -60,6 +60,31 @@ priv fn collect_arch_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec
     insts
 }
 
+/// Shared preview-mode leaping fish trajectory used by both splash FX and entity rendering.
+pub fn eval_preview_fish_state(time_sec: f32, idx: u64, is_fast: bool) -> (f32, f32, bool, bool) {
+    if is_fast {
+        let ph = time_sec * 2.6f32 + idx.to_f32() * 1.4f32
+        let hop = std.f32.max(0.0f32, std.f32.sin(ph)) * 0.92f32
+        let vy_f = if std.f32.sin(ph) > 0.0f32 { std.f32.cos(ph) * 2.6f32 * 0.92f32 } else { 0.0f32 }
+        return (WATER_SURFACE_Y - 0.16f32 + hop, vy_f, true, true)
+    }
+    let period = 2.9f32
+    let active_frac = 0.62f32
+    let peak_h = 1.95f32
+    let raw_t = time_sec + idx.to_f32() * 1.15f32
+    let cyc_idx = std.f32.floor(raw_t / period).to_i32()
+    let t_cyc = raw_t - cyc_idx.to_f32() * period
+    if t_cyc <= period * active_frac {
+        let u = t_cyc / (period * active_frac)
+        let hop = 4.0f32 * u * (1.0f32 - u) * peak_h
+        let y = WATER_SURFACE_Y - 0.45f32 + hop
+        let vy_f = 4.0f32 * (1.0f32 - 2.0f32 * u) * peak_h / (period * active_frac)
+        let face_r = (cyc_idx % 2i32) == 0i32
+        return (y, vy_f, face_r, y >= WATER_SURFACE_Y - 0.32f32)
+    }
+    (WATER_SURFACE_Y - 0.45f32, 0.0f32, true, false)
+}
+
 priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch_3d.Instance3D> {
     let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
     let insts: Vec<fletch_3d.Instance3D> = []
@@ -620,7 +645,7 @@ priv fn draw_stage_entities(
     }
 
     // Bouncepads (sculpted coil + cap with 0.52s squash/rebound spring animation + 2.4m proximity breathe)
-    if !r.kit.spring_coil_gpu.is_none() && !r.kit.spring_cap_gpu.is_none() {
+    if !r.shared_kit.spring_coil_gpu.is_none() && !r.shared_kit.spring_cap_gpu.is_none() {
         let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         let hero_mx = mango_core.wx(pose.x_px).to_f32()
         for i in 0..r.stage.bouncepads.len() {
@@ -666,13 +691,13 @@ priv fn draw_stage_entities(
                 })
                 reset_procedural_material_state()
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32))
-                fletch_3d.draw_mesh_gpu(r.kit.spring_coil_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                fletch_3d.draw_mesh_gpu(r.shared_kit.spring_coil_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
                     albedo: cap_c, metallic: 0.06f32, roughness: 0.28f32, specular: 0.42f32,
                     emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
                 })
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.45f32, 0.14f32))
-                fletch_3d.draw_mesh_gpu(r.kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
         }
     } else if bank.find_model_idx("bouncepad") is .Some(bpad) {
@@ -828,26 +853,14 @@ priv fn draw_stage_entities(
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let period = 2.9f32
-                let active_frac = 0.62f32
-                let peak_h = 1.95f32
-                let raw_t = time_sec + i.to_f32() * 1.15f32
-                let cyc_idx = std.f32.floor(raw_t / period).to_i32()
-                let t_cyc = raw_t - cyc_idx.to_f32() * period
-                if t_cyc <= period * active_frac {
-                    let u = t_cyc / (period * active_frac)
-                    let hop = 4.0f32 * u * (1.0f32 - u) * peak_h
-                    let y = WATER_SURFACE_Y - 0.45f32 + hop
-                    if y >= WATER_SURFACE_Y - 0.32f32 {
-                        let vy_f = 4.0f32 * (1.0f32 - 2.0f32 * u) * peak_h / (period * active_frac)
-                        let face_r = (cyc_idx % 2i32) == 0i32
-                        let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
-                        let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
-                        let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
-                        let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
-                            .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                        draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
-                    }
+                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                if vis_f {
+                    let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
+                    let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
+                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
+                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
+                        .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         }
@@ -857,26 +870,14 @@ priv fn draw_stage_entities(
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let period = 2.9f32
-                let active_frac = 0.62f32
-                let peak_h = 1.95f32
-                let raw_t = time_sec + i.to_f32() * 1.15f32
-                let cyc_idx = std.f32.floor(raw_t / period).to_i32()
-                let t_cyc = raw_t - cyc_idx.to_f32() * period
-                if t_cyc <= period * active_frac {
-                    let u = t_cyc / (period * active_frac)
-                    let hop = 4.0f32 * u * (1.0f32 - u) * peak_h
-                    let y = WATER_SURFACE_Y - 0.45f32 + hop
-                    if y >= WATER_SURFACE_Y - 0.32f32 {
-                        let vy_f = 4.0f32 * (1.0f32 - 2.0f32 * u) * peak_h / (period * active_frac)
-                        let face_r = (cyc_idx % 2i32) == 0i32
-                        let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
-                        let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
-                        let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
-                        let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
-                            .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.72f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE))
-                    }
+                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                if vis_f {
+                    let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
+                    let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
+                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
+                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
+                        .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
+                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.72f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE))
                 }
             }
         }
@@ -1007,7 +1008,7 @@ priv fn draw_stage_entities(
         }
     }
     // Fire flames use sculpted orange-gold procedural mesh seated cleanly inside brazier cauldrons
-    if r.stage.fire_flames.len() > 0u64 && !r.kit.fire_flame_gpu.is_none() {
+    if r.stage.fire_flames.len() > 0u64 && !r.shared_kit.fire_flame_gpu.is_none() {
         let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
@@ -1021,7 +1022,7 @@ priv fn draw_stage_entities(
             if x >= lo && x <= hi {
                 let fy = floor_top_y + 0.04f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 0.22f32
                 let flicker = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 11.0f32 + i.to_f32() * 1.7f32)
-                fletch_3d.draw_mesh_gpu(r.kit.fire_flame_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.68f32, 0.72f32 * flicker, 0.68f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
+                fletch_3d.draw_mesh_gpu(r.shared_kit.fire_flame_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.68f32, 0.72f32 * flicker, 0.68f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
         }
     }

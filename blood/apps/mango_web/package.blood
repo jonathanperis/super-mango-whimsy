@@ -7,15 +7,12 @@ Package {
     deps: [
         Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch" } },
         Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_physics3d" } },
-        Dep { name: "fletch_ui", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_ui" } },
         Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_web" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
-        Dep { name: "mango_studio" },
+        Dep { name: "mango_studio_core" },
         Dep { name: "math", source: .Blood },
         Dep { name: "color", source: .Blood },
-        Dep { name: "image", source: .Blood },
-        Dep { name: "abi", source: .Blood },
     ]
     ffi: Ffi { symbols: ["mango_web_*"] }
 }

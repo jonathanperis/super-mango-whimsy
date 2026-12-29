@@ -1,7 +1,7 @@
 namespace mango_render
 
 // ---------------------------------------------------------------------------
-// Production SMW Custom 3D & 2D WGSL Shaders (6 3D + 1 2D, 0 extra programs across 7 worlds)
+// Production SMW Custom 3D & 2D WGSL Shaders (7 3D + 2 2D = 9, 0 extra programs across 7 worlds)
 // ---------------------------------------------------------------------------
 
 pub const SMW_CLAY_STRATA_WGSL: str = "struct Params {
@@ -624,8 +624,6 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n = normalize(normal);
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let l = normalize(u3d.light_dir.xyz);
-  let suv = screen_uv();
-  let scene_d = sample_scene_depth(suv);
   let t = u3d.camera_pos.w * params.wave_speed;
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let is_front = smoothstep(0.25, 0.85, n.z);
@@ -752,6 +750,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let sh = mix(0.76 + 0.24 * sh_raw, sh_raw, is_front);
   let h = normalize(l + v);
   let spec = pow(max(dot(n, h), 0.0), 64.0) * (0.48 + fresnel * 0.52);
+  let suv = screen_uv();
+  let scene_d = sample_scene_depth(suv);
   let edge_foam = smoothstep(0.0, 0.045, 1.0 - clamp(scene_d, 0.0, 1.0)) * 0.16 * is_front;
   let lip_foam = smoothstep(0.84, 0.99, uv.y) * 0.36 * is_front;
   let side_foam = (smoothstep(0.0, 0.10, 0.10 - uv.x) + smoothstep(0.0, 0.10, uv.x - 0.90)) * 0.16 * is_front;
@@ -771,11 +771,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let eff_casc = mix(crest_mix, mix(crest_mix, w_tint, 0.84), wm) + mix(vec3f(0.10, 0.68, 0.78), vec3f(0.46, 0.88, 1.0), wm * 0.78) * caustic;
   let eff_foam = mix(params.foam_color.xyz, mix(vec3f(0.44, 0.94, 1.0), vec3f(0.94, 0.48, 1.0), w_streak), wm * 0.82);
   let iuv = (wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0));
-  let irip = sample_aux(1, clamp(iuv, vec2f(0.0), vec2f(1.0))).a;
   var wake_foam = 0.0;
-  if (is_top > 0.25 && iuv.x > 0.02 && iuv.x < 0.98 && iuv.y > 0.02 && iuv.y < 0.98 && irip > 0.03) {
-    let iring = smoothstep(0.35, 0.92, 0.5 + 0.5 * sin(irip * 20.0 - t * 9.0));
-    wake_foam = clamp(irip * (0.45 + 0.45 * iring) * is_top, 0.0, 0.78);
+  if (is_top > 0.25 && iuv.x > 0.02 && iuv.x < 0.98 && iuv.y > 0.02 && iuv.y < 0.98) {
+    let irip = sample_aux(1, clamp(iuv, vec2f(0.0), vec2f(1.0))).a;
+    if (irip > 0.03) {
+      let iring = smoothstep(0.35, 0.92, 0.5 + 0.5 * sin(irip * 20.0 - t * 9.0));
+      wake_foam = clamp(irip * (0.45 + 0.45 * iring) * is_top, 0.0, 0.78);
+    }
   }
   var wonder_glint = vec3f(0.0);
   if (wm > 0.05) {
@@ -900,36 +902,6 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 }
 "
 
-pub const SMW_VOLUMETRIC_RAYS_WGSL: str = "struct Params {
-  shaft_color: vec4f,
-  strength: f32,
-  wonder_mix: f32,
-  time_sec: f32,
-  falloff: f32,
-};
-
-fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
-  let suv = screen_uv();
-  let raw_d = sample_scene_depth(suv);
-  let day_gate = params.strength * (1.0 - smoothstep(0.0, 0.85, params.wonder_mix));
-  let jitter = fract(52.9829189 * fract(dot(suv * 1280.0, vec2f(0.06711056, 0.00583715))));
-  let step_t0 = 0.20 + jitter * 0.15;
-  let p0 = mix(u3d.camera_pos.xyz, wpos, step_t0);
-  let p1 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.25);
-  let p2 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.50);
-  let p3 = mix(u3d.camera_pos.xyz, wpos, step_t0 + 0.75);
-  let v0 = sample_shadow(p0) * exp(-max(p0.y - 0.55, 0.0) * params.falloff);
-  let v1 = sample_shadow(p1) * exp(-max(p1.y - 0.55, 0.0) * params.falloff);
-  let v2 = sample_shadow(p2) * exp(-max(p2.y - 0.55, 0.0) * params.falloff);
-  let v3 = sample_shadow(p3) * exp(-max(p3.y - 0.55, 0.0) * params.falloff);
-  let vis = (v0 + v1 + v2 + v3) * 0.25;
-  let depth_gate = clamp(raw_d, 0.1, 1.0);
-  let upper = smoothstep(0.16, 0.72, suv.y);
-  let shaft = clamp(vis * upper * depth_gate * day_gate * 1.45, 0.0, 0.26);
-  return vec4f(params.shaft_color.xyz * shaft, 1.0);
-}
-"
-
 /// 2D fullscreen depth-aware crepuscular god-rays pass executed via `fletch_2d.draw_shader_texture_depth`.
 pub const SMW_GOD_RAYS_2D_WGSL: str = "struct Params {
   strength: f32,
@@ -977,7 +949,6 @@ pub const SMW_DOF_2D_WGSL: str = "struct Params {
   max_blur_px: f32,
   z_near: f32,
   z_far: f32,
-  wonder_mix: f32,
 }
 
 fn linearize_z(d: f32, zn: f32, zf: f32) -> f32 {
@@ -1097,21 +1068,20 @@ pub struct ShaderCompileReport {
     pub all_ok: bool
 }
 
-/// Parses all 8 custom SMW 3D WGSL shaders and verifies non-empty emission across all 5 GPU targets.
+/// Parses all 7 custom SMW 3D WGSL shaders and verifies non-empty emission across all 5 GPU targets.
 pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
-    let sources: [str; 8] = [
+    let sources: [str; 7] = [
         SMW_CLAY_STRATA_WGSL,
         SMW_TURF_CLAY_WGSL,
         SMW_WATER_WGSL,
         SMW_FOLIAGE_WIND_WGSL,
-        SMW_VOLUMETRIC_RAYS_WGSL,
         SMW_BACKDROP_CLAY_WGSL,
         SMW_SKY_DOME_WGSL,
         SMW_GRASS_SHELLS_WGSL,
     ]
     let parsed: u32 = 0u32
     let emitted: u32 = 0u32
-    for i in 0..8u64 {
+    for i in 0..7u64 {
         let ok = try {
             let prog = fletch_3d.parse_shader_3d_wgsl(sources[i])?
             let wgsl = fletch_3d.emit_wgsl_3d(prog)
@@ -1141,7 +1111,7 @@ pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
             return ShaderCompileReport {
                 shaders_parsed: parsed,
                 targets_emitted: emitted,
-                targets_expected: 40u32,
+                targets_expected: 35u32,
                 all_ok: false,
             }
         }
@@ -1149,8 +1119,8 @@ pub fn verify_all_shaders_5_targets() -> ShaderCompileReport {
     ShaderCompileReport {
         shaders_parsed: parsed,
         targets_emitted: emitted,
-        targets_expected: 40u32,
-        all_ok: parsed == 8u32 && emitted == 40u32,
+        targets_expected: 35u32,
+        all_ok: parsed == 7u32 && emitted == 35u32,
     }
 }
 
@@ -1161,7 +1131,6 @@ pub struct ShaderBank {
     pub turf_clay: fletch_core.Shader3DId
     pub water: fletch_core.Shader3DId
     pub foliage_wind: fletch_core.Shader3DId
-    pub volumetric_rays: fletch_core.Shader3DId
     pub backdrop_clay: fletch_core.Shader3DId
     pub sky_dome: fletch_core.Shader3DId
     pub grass_shells: fletch_core.Shader3DId
@@ -1176,7 +1145,6 @@ pub fn ShaderBank.empty() -> ShaderBank {
         turf_clay: fletch_core.Shader3DId.NONE,
         water: fletch_core.Shader3DId.NONE,
         foliage_wind: fletch_core.Shader3DId.NONE,
-        volumetric_rays: fletch_core.Shader3DId.NONE,
         backdrop_clay: fletch_core.Shader3DId.NONE,
         sky_dome: fletch_core.Shader3DId.NONE,
         grass_shells: fletch_core.Shader3DId.NONE,
@@ -1223,7 +1191,6 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     let (turf_clay, _t_err) = load_s3d_safe("smw_turf_clay", SMW_TURF_CLAY_WGSL)
     let (water, _w_err) = load_s3d_safe("smw_water", SMW_WATER_WGSL)
     let (foliage_wind, _f_err) = load_s3d_safe("smw_foliage_wind", SMW_FOLIAGE_WIND_WGSL)
-    let (volumetric_rays, _v_err) = load_s3d_safe("smw_volumetric_rays", SMW_VOLUMETRIC_RAYS_WGSL)
     let (backdrop_clay, _b_err) = load_s3d_safe("smw_backdrop_clay", SMW_BACKDROP_CLAY_WGSL)
     let (sky_dome, _s_err) = load_s3d_safe("smw_sky_dome", SMW_SKY_DOME_WGSL)
     let (grass_shells, _gs_err) = load_s3d_safe("smw_grass_shells", SMW_GRASS_SHELLS_WGSL)
@@ -1234,13 +1201,12 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     if !turf_clay.is_none() { count = count + 1u32 }
     if !water.is_none() { count = count + 1u32 }
     if !foliage_wind.is_none() { count = count + 1u32 }
-    if !volumetric_rays.is_none() { count = count + 1u32 }
     if !backdrop_clay.is_none() { count = count + 1u32 }
     if !sky_dome.is_none() { count = count + 1u32 }
     if !grass_shells.is_none() { count = count + 1u32 }
     if !god_rays_2d.is_none() { count = count + 1u32 }
     if !dof_2d.is_none() { count = count + 1u32 }
-    ShaderBank { clay_strata, turf_clay, water, foliage_wind, volumetric_rays, backdrop_clay, sky_dome, grass_shells, god_rays_2d, dof_2d, loaded_count: count }
+    ShaderBank { clay_strata, turf_clay, water, foliage_wind, backdrop_clay, sky_dome, grass_shells, god_rays_2d, dof_2d, loaded_count: count }
 }
 
 pub fn ShaderBank.apply_water_gaps(bank: view ShaderBank, gap_xs: [f32]) needs { fletch_3d.Draw3D } {
@@ -1370,13 +1336,6 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_f32(bank.foliage_wind, "sss_boost", 0.38f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.foliage_wind, "wonder_mix", 0.0f32)
     }
-    if !bank.volumetric_rays.is_none() {
-        let _ = fletch_3d.set_shader_3d_vec4(bank.volumetric_rays, "shaft_color", pal.sun_shaft_color)
-        let _ = fletch_3d.set_shader_3d_f32(bank.volumetric_rays, "strength", pal.sun_shaft_opacity)
-        let _ = fletch_3d.set_shader_3d_f32(bank.volumetric_rays, "wonder_mix", 0.0f32)
-        let _ = fletch_3d.set_shader_3d_f32(bank.volumetric_rays, "time_sec", 0.0f32)
-        let _ = fletch_3d.set_shader_3d_f32(bank.volumetric_rays, "falloff", 0.22f32)
-    }
     if !bank.grass_shells.is_none() {
         let _ = fletch_3d.set_shader_3d_vec4(bank.grass_shells, "shadow_tint", pal.shadow_tint)
         let _ = fletch_3d.set_shader_3d_vec4(bank.grass_shells, "turf_tint", rgba_to_linear_vec4(pal.turf_tint))
@@ -1400,7 +1359,6 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "max_blur_px", 3.8f32)
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_near", 0.2f32)
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_far", 90.0f32)
-        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "wonder_mix", 0.0f32)
     }
 }
 
@@ -1420,10 +1378,6 @@ pub fn ShaderBank.unload(mut bank: ShaderBank) needs { fletch_2d.Draw, fletch_3d
     if !bank.foliage_wind.is_none() {
         let _ = fletch_3d.unload_shader_3d(bank.foliage_wind)
         bank.foliage_wind = fletch_core.Shader3DId.NONE
-    }
-    if !bank.volumetric_rays.is_none() {
-        let _ = fletch_3d.unload_shader_3d(bank.volumetric_rays)
-        bank.volumetric_rays = fletch_core.Shader3DId.NONE
     }
     if !bank.backdrop_clay.is_none() {
         let _ = fletch_3d.unload_shader_3d(bank.backdrop_clay)

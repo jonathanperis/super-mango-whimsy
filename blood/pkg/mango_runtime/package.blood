@@ -9,6 +9,7 @@ Package {
         Dep { name: "fletch_ui", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_ui" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
+        Dep { name: "mango_studio_core" },
         Dep { name: "mango_studio" },
         Dep { name: "mango_steam", allow_ffi: true },
         Dep { name: "math", source: .Blood },

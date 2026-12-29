@@ -596,12 +596,10 @@ priv fn mw_ext3d_bits_eq(a: view fletch_web.WebExt3DUniforms, b: view fletch_web
     true
 }
 
-priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
-    let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
+priv fn mw_record_ext3d_packed(mut r: fletch_web.WebGpuRecorder, ext: fletch_3d.Ext3DUniforms, next: fletch_web.WebExt3DUniforms) {
     if ext.is_active() {
-        let next = mw_to_ext3d(ext)
         if !r.has_ext3d_frame {
-            r.last_ext3d = next
+            r.last_ext3d = next.clone()
             r.has_ext3d_frame = true
         } else {
             let keep_pbr = r.last_ext3d.pbr_ext[0] > 0.5f32 || r.last_ext3d.pbr_ext[1] > 0.0f32 || r.last_ext3d.pbr_ext[3] > 0.0f32
@@ -611,7 +609,7 @@ priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
             let prev_ior = r.last_ext3d.extra_meta[1]
             let prev_extra_cnt = r.last_ext3d.extra_meta[0]
             let prev_extra_lights = r.last_ext3d.extra_lights
-            r.last_ext3d = next
+            r.last_ext3d = next.clone()
             if keep_pbr && !next_pbr {
                 r.last_ext3d.pbr_ext = prev_pbr
                 r.last_ext3d.sss_color_wrap = prev_sss
@@ -625,10 +623,18 @@ priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
     }
 }
 
+priv fn mw_record_ext3d(mut r: fletch_web.WebGpuRecorder) {
+    let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
+    if ext.is_active() {
+        let next = mw_to_ext3d(ext)
+        mw_record_ext3d_packed(mut r, ext, next)
+    }
+}
+
 priv fn mw_record_ext3d_index(mut r: fletch_web.WebGpuRecorder) -> u32 {
-    mw_record_ext3d(mut r)
     let ext = fletch_3d.Ext3DUniforms.pack(r.batch3d.material_ext, r.batch3d.fog, r.csm_cfg, r.batch3d.extra_lights)
     let entry = mw_to_ext3d(ext)
+    mw_record_ext3d_packed(mut r, ext, entry)
     for i in 0..r.ext3d_palette.len() {
         if mw_ext3d_bits_eq(r.ext3d_palette[i], entry) {
             return i.to_u32()
@@ -2356,7 +2362,10 @@ pub layer MangoWebGpuCanvas(
                             for k in 0..counts.1 { out_indices[io + k] = r.gpu_meshes.slot_index(i, k) }
                             vo = vo + counts.0
                             io = io + counts.1
-                            while r.mesh_uploaded_gen.len() <= i { r.mesh_uploaded_gen.push(0u32) }
+                            if r.mesh_uploaded_gen.len() <= i {
+                                r.mesh_uploaded_gen.reserve(i + 1u64 - r.mesh_uploaded_gen.len())
+                                while r.mesh_uploaded_gen.len() <= i { r.mesh_uploaded_gen.push(0u32) }
+                            }
                             r.mesh_uploaded_gen[i] = sgen
                         }
                         out_desc[di] = fletch_web.WebMeshDesc {
@@ -3094,4 +3103,86 @@ pub layer MangoWebPlatform(plat_h: u64): fletch_core.Clipboard, fletch_core.File
     fn queue_save_file(_name: str) {}
     fn take_pending_urls() -> Vec<str> { [] }
     fn last_filter_spec() -> str { "" }
+}
+
+pub fn mw_export_skins_3d_dirty(
+    rec_h: u64,
+    mut skin_uploaded_gen: Vec<u32>,
+    mut out_mesh_descs: [u32],
+    mut out_joints: [u8],
+    mut out_weights: [f32],
+    mut out_palettes: [f32],
+    mut out_bindings: [u32],
+    mut out_counts: [u32],
+) -> u32 {
+    let .Some(r) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(rec_h) else { return 0u32 }
+    let need_md: u64 = 0u64
+    let need_sv: u64 = 0u64
+    if r.gpu_mesh_export_enabled {
+        for idx in 0..r.mesh_gpu_slots.len() {
+            let slot = r.mesh_gpu_slots[idx]
+            if slot > 0u32 && r.gpu_meshes.slot_has_skin(idx) {
+                need_md = need_md + 4u64
+                let raw_gen = if idx < r.mesh_skin_gen.len() && r.mesh_skin_gen[idx] > 0u32 { r.mesh_skin_gen[idx] } else { 1u32 }
+                let dirty = idx >= skin_uploaded_gen.len() || skin_uploaded_gen[idx] != raw_gen
+                if dirty {
+                    need_sv = need_sv + r.gpu_meshes.slot_counts(idx).0
+                }
+            }
+        }
+    }
+    let need_j = need_sv * 4u64
+    let need_w = need_sv * 4u64
+    let need_p = r.skin_palettes.len()
+    let need_b = r.skin_bindings.len()
+    if out_counts.len() >= 4u64 {
+        out_counts[0u64] = (need_md / 4u64).to_u32()
+        out_counts[1u64] = need_sv.to_u32()
+        out_counts[2u64] = (need_p / 1024u64).to_u32()
+        out_counts[3u64] = (need_b / 3u64).to_u32()
+    }
+    let ok = 0u32
+    if need_md <= out_mesh_descs.len() && need_j <= out_joints.len() && need_w <= out_weights.len()
+        && need_p <= out_palettes.len() && need_b <= out_bindings.len() {
+        if r.gpu_mesh_export_enabled {
+            let md_cur: u64 = 0u64
+            let v_cur: u64 = 0u64
+            let s_cur: u64 = 0u64
+            for idx in 0..r.mesh_gpu_slots.len() {
+                let slot = r.mesh_gpu_slots[idx]
+                if slot > 0u32 && r.gpu_meshes.slot_has_skin(idx) {
+                    let vc = r.gpu_meshes.slot_counts(idx).0
+                    let raw_gen = if idx < r.mesh_skin_gen.len() && r.mesh_skin_gen[idx] > 0u32 { r.mesh_skin_gen[idx] } else { 1u32 }
+                    let dirty = idx >= skin_uploaded_gen.len() || skin_uploaded_gen[idx] != raw_gen
+                    out_mesh_descs[md_cur] = slot
+                    if dirty {
+                        out_mesh_descs[md_cur + 1u64] = v_cur.to_u32()
+                        out_mesh_descs[md_cur + 2u64] = vc.to_u32()
+                        out_mesh_descs[md_cur + 3u64] = raw_gen
+                        for si in 0..(vc * 4u64) {
+                            out_joints[s_cur] = r.gpu_meshes.slot_skin_joint_u8(idx, si)
+                            out_weights[s_cur] = r.gpu_meshes.slot_skin_weight_f32(idx, si)
+                            s_cur = s_cur + 1u64
+                        }
+                        v_cur = v_cur + vc
+                        if skin_uploaded_gen.len() <= idx {
+                            skin_uploaded_gen.reserve(idx + 1u64 - skin_uploaded_gen.len())
+                            while skin_uploaded_gen.len() <= idx { skin_uploaded_gen.push(0u32) }
+                        }
+                        skin_uploaded_gen[idx] = raw_gen
+                    } else {
+                        out_mesh_descs[md_cur + 1u64] = 0u32
+                        out_mesh_descs[md_cur + 2u64] = vc.to_u32()
+                        out_mesh_descs[md_cur + 3u64] = raw_gen | 0x80000000u32
+                    }
+                    md_cur = md_cur + 4u64
+                }
+            }
+        }
+        for i in 0..need_p { out_palettes[i] = r.skin_palettes[i] }
+        for i in 0..need_b { out_bindings[i] = r.skin_bindings[i] }
+        ok = 1u32
+    }
+    let _ = std.hot.try_box_put(rec_h, move r)
+    ok
 }

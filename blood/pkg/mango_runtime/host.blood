@@ -124,7 +124,7 @@ priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_st
             fid1 = out1[0]
         }
     }
-    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: fid1, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42 })
+    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid1, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42 })
     let out2: [u64; 1] = [0u64]
     let fid2 = 1002u64
     if mango_steam.MangoSteamSys.ugc_create_item(mut out2) != 0 && out2[0] != 0u64 {
@@ -136,7 +136,7 @@ priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_st
             fid2 = out2[0]
         }
     }
-    st.workshop_items.push(mango_studio.WorkshopItemView { file_id: fid2, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29 })
+    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid2, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29 })
 }
 
 priv fn handle_workshop_actions(
@@ -201,7 +201,7 @@ priv fn handle_workshop_actions(
             } else if rc > 0 {
                 st.workshop_needs_legal = false
                 let v = mango_steam.MangoSteamSys.ugc_get_votes(out_id[0])
-                st.workshop_items.push(mango_studio.WorkshopItemView {
+                st.workshop_items.push(mango_studio_core.WorkshopItemView {
                     file_id: out_id[0],
                     title: st.doc.name.clone(),
                     author: "Local Creator",
@@ -372,7 +372,7 @@ pub fn run_capture_1_1(
     let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
     let encoders = encoder_count()
 
-    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/10 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/9 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
     audio.unload(); renderer.unload(); bank.unload()
 }
 
@@ -598,7 +598,7 @@ pub fn run_smoke(tag: str) needs { std.sys.Stdio, mango_steam.MangoSteamSys } {
     let vp = mango_render.RenderViewport { width: 16u32, height: 16u32, msaa_samples: 4u32 }
     let bg = fletch_core.Rgba.new(37u8, 118u8, 214u8, 255u8)
     let px = mango_render.render_clear_preview(vp, bg)
-    let editing = mango_studio.StudioMode.Edit.is_editing()
+    let editing = mango_studio_core.StudioMode.Edit.is_editing()
     let steam_ok = mango_steam.init_offline(480u32)
     let app_id = mango_steam.app_id()
     mango_steam.shutdown()
@@ -660,7 +660,7 @@ pub fn run_interactive(
     let init_sid = "w1_p1"
     let saved_campaign_stage_id = "w1_p1"
     let saved_campaign_doc_json = ""
-    let saved_studio_doc: Option<mango_studio.StudioDoc> = .None
+    let saved_studio_doc: Option<mango_studio_core.StudioDoc> = .None
     let doc_replaced_in_campaign = false
     let init_streak = 0u32
     let init_lives = 0u32
@@ -685,7 +685,7 @@ pub fn run_interactive(
     if !mango_steam.is_online() {
         seed_mock_workshop(mut st)
     }
-    let hud = mango_studio.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
+    let hud = mango_studio_core.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
     hud.steam_online = mango_steam.is_online()
     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
     hud.endless_mode = endless.is_active()
@@ -741,7 +741,7 @@ pub fn run_interactive(
             let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
             if sr.copy_pack_code { let _ = fletch_core.clipboard_set_text(st.pack_draft.last_pack_code) }
             if sr.start_pack_playtest && st.pack_draft.stages.len() > 0u64 {
-                let first_doc_opt = mango_studio.decode_pack_stage_doc(st.pack_draft.stages[0u64])
+                let first_doc_opt = mango_studio_core.decode_pack_stage_doc(st.pack_draft.stages[0u64])
                 if first_doc_opt is .Some(pdoc) {
                     let p_stages: Vec<mango_core.PackStageRef> = []
                     for pi in 0..st.pack_draft.stages.len() { p_stages.push(st.pack_draft.stages[pi].clone()) }
@@ -839,9 +839,9 @@ pub fn run_interactive(
                         let parsed_opt: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(loaded)?) } catch { std.json.Bad { .. } => .None }
                         if parsed_opt is .Some(jd) {
                             let keep_snap = st.doc.grid_snap
-                            st.doc = mango_studio.StudioDoc.from_doc_node(jd.root())
+                            st.doc = mango_studio_core.StudioDoc.from_doc_node(jd.root())
                             st.doc.grid_snap = keep_snap
-                            st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
+                            st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
@@ -862,7 +862,7 @@ pub fn run_interactive(
                 let keep_snap = st.doc.grid_snap
                 st.doc = load_studio_doc_by_id(tag, sid)
                 st.doc.grid_snap = keep_snap
-                st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
+                st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
                 mango_studio.sync_creator_lock(mut st)
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
@@ -892,7 +892,7 @@ pub fn run_interactive(
                     audio = load_audio_for_biome(st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
-                match mango_studio.parse_campaign_stage_id(st.doc.id) {
+                match mango_studio_core.parse_campaign_stage_id(st.doc.id) {
                     .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
                     .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
                 }
@@ -1133,7 +1133,7 @@ pub fn run_interactive(
                     mango_studio.sync_creator_lock(mut st)
                     doc_replaced_in_campaign = false
                 } else if doc_replaced_in_campaign {
-                    st.undo = mango_studio.StudioUndoStack.new(st.doc.to_json_string())
+                    st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
                     mango_studio.sync_creator_lock(mut st)
                     doc_replaced_in_campaign = false
                 }
@@ -1146,10 +1146,10 @@ pub fn run_interactive(
                 if endless.is_active() {
                     endless.stop()
                     hud.endless_mode = false
-                    let restored_doc: Option<mango_studio.StudioDoc> = if saved_campaign_doc_json.len() > 0u64 {
+                    let restored_doc: Option<mango_studio_core.StudioDoc> = if saved_campaign_doc_json.len() > 0u64 {
                         let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(saved_campaign_doc_json)?) } catch { std.json.Bad { .. } => .None }
                         match parsed {
-                            .Some(jd) => .Some(mango_studio.StudioDoc.from_doc_node(jd.root())),
+                            .Some(jd) => .Some(mango_studio_core.StudioDoc.from_doc_node(jd.root())),
                             .None => .None,
                         }
                     } else {
@@ -1172,7 +1172,7 @@ pub fn run_interactive(
                         audio = load_audio_for_biome(st.doc.biome)
                         active_audio_biome = st.doc.biome
                     }
-                    match mango_studio.parse_campaign_stage_id(st.doc.id) {
+                    match mango_studio_core.parse_campaign_stage_id(st.doc.id) {
                         .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
                         .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
                     }
@@ -1230,7 +1230,7 @@ pub fn run_interactive(
                     let plives = st.pack_draft.shared_lives
                     let pspl = pack_runner.score_per_life
                     if pack_runner.start(pid, pname, move p_stages, plives, pspl) is .Some(psn) {
-                        if mango_studio.decode_pack_stage_doc(pack_runner.stages[0u64]) is .Some(pdoc) {
+                        if mango_studio_core.decode_pack_stage_doc(pack_runner.stages[0u64]) is .Some(pdoc) {
                             let keep_snap = st.doc.grid_snap
                             st.doc = pdoc
                             st.doc.grid_snap = keep_snap
@@ -1284,7 +1284,7 @@ pub fn run_interactive(
                     if pack_runner.advance_to_next_stage() is .Some(_) {
                         let pidx = pack_runner.stage_index.to_u64()
                         if pidx < pack_runner.stages.len() {
-                            if mango_studio.decode_pack_stage_doc(pack_runner.stages[pidx]) is .Some(pdoc) {
+                            if mango_studio_core.decode_pack_stage_doc(pack_runner.stages[pidx]) is .Some(pdoc) {
                                 let keep_snap = st.doc.grid_snap
                                 st.doc = pdoc
                                 st.doc.grid_snap = keep_snap
@@ -1338,7 +1338,7 @@ pub fn run_interactive(
                 } else if endless.is_active() {
                     endless.advance_to_next_stage()
                 } else {
-                    let nxt = mango_studio.next_campaign_stage_id(hud.active_world, hud.active_phase)
+                    let nxt = mango_studio_core.next_campaign_stage_id(hud.active_world, hud.active_phase)
                     .Some(nxt.2)
                 }
             } else {
@@ -1359,7 +1359,7 @@ pub fn run_interactive(
                     audio = load_audio_for_biome(st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
-                match mango_studio.parse_campaign_stage_id(sid) {
+                match mango_studio_core.parse_campaign_stage_id(sid) {
                     .Some(wp) => { hud.active_world = wp.0; hud.active_phase = wp.1 }
                     .None => { hud.active_world = 0u32; hud.active_phase = 0u32 }
                 }

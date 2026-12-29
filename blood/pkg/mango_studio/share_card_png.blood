@@ -61,7 +61,7 @@ priv fn draw_qr_into_image(mut img: image.Image, qr: view mango_core.QrMatrix, x
 
 /// Renders a crisp 640x360 Share Card `image.Image` with mood gradient, accent frame,
 /// ClearCheck badge, difficulty pips, and scannable pure-Blood QR matrix.
-pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Image {
+pub fn render_share_card_image(doc: view mango_studio_core.StudioDoc, qr_payload: str) -> image.Image {
     let w: u32 = 640u32
     let h: u32 = 360u32
     let total_px = w.to_u64() * h.to_u64() * 4u64
@@ -155,6 +155,6 @@ pub fn render_share_card_image(doc: view StudioDoc, qr_payload: str) -> image.Im
 }
 
 /// Encodes the Share Card directly to PNG bytes via `pkg/image`.
-pub fn render_share_card_png(doc: view StudioDoc, qr_payload: str) -> Vec<u8> fails { image.Error } {
+pub fn render_share_card_png(doc: view mango_studio_core.StudioDoc, qr_payload: str) -> Vec<u8> fails { image.Error } {
     image.png_encode(render_share_card_image(doc, qr_payload))?
 }

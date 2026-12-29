@@ -9,8 +9,8 @@ test "M0 mango_render clear preview matches background RGBA" {
 
 test "M2 all 8 SMW Shader3D WGSL shaders emit all 5 GPU targets (40/40)" {
     let rep = verify_all_shaders_5_targets()
-    assert rep.shaders_parsed == 8u32
-    assert rep.targets_emitted == 40u32
+    assert rep.shaders_parsed == 7u32
+    assert rep.targets_emitted == 35u32
     assert rep.all_ok
 }
 
@@ -528,7 +528,7 @@ test "PR31 DioramaRenderer.on_step_fx delta-tracks cumulative report counters" {
 
 test "PR32 wind zones, phaseCode act progression, Cloudspire pinwheel rotor, and 8/8 shaders" {
     let rep = verify_all_shaders_5_targets()
-    assert rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32 && rep.all_ok
+    assert rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32 && rep.all_ok
 
     let p1 = world1_sunny_palette()
     let p4 = world1_sunny_palette()
@@ -652,7 +652,7 @@ test "PR36 beta.13 BlendMode3D.Additive, backdrop linear decode, and aurora kits
     assert rs_add.depth_test == .Less
     assert rs_add.cull_mode == .None
     let rep_p36 = verify_all_shaders_5_targets()
-    assert rep_p36.all_ok && rep_p36.shaders_parsed == 8u32 && rep_p36.targets_emitted == 40u32
+    assert rep_p36.all_ok && rep_p36.shaders_parsed == 7u32 && rep_p36.targets_emitted == 35u32
 
     let w1_json = "{\"id\":\"w1_p1\",\"phaseCode\":\"1-1\",\"biome\":\"sunpetal_meadow\",\"screen_count\":4,\"floor_gaps\":[]}"
     let w7_json = "{\"id\":\"w7_p1\",\"phaseCode\":\"7-1\",\"biome\":\"starlight_whimsy\",\"screen_count\":4,\"floor_gaps\":[]}"
@@ -727,7 +727,6 @@ test "PR38 beta.14 Metal parity config and GPU skeletal skinning" {
             skin: sk.clone(),
             morph_targets: [],
             morph_weights: [],
-            scratch_verts: [],
             material: fletch_3d.Material3D.default(),
             pbr_maps: fletch_3d.PbrMaterialMaps.default(),
             material_ext: fletch_3d.Material3DExt.default(),
@@ -803,7 +802,7 @@ test "PR40 camera depth, shaders, palette calibration, and cutaway cliff pebbles
     assert w1_pal.exposure >= 0.90f32 && w1_pal.exposure <= 1.05f32
     let report = verify_all_shaders_5_targets()
     assert report.all_ok
-    assert report.shaders_parsed == 8u32 && report.targets_emitted == 40u32
+    assert report.shaders_parsed == 7u32 && report.targets_emitted == 35u32
 
     let st1 = builtin_stage_1_1_visual()
     provide { fletch.Headless.Software(64u32, 64u32) } {
@@ -824,7 +823,7 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
         assert !sb.god_rays_2d.is_none()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
     }
 }
@@ -857,7 +856,7 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
 
     let report = verify_all_shaders_5_targets()
     assert report.all_ok
-    assert report.shaders_parsed == 8u32 && report.targets_emitted == 40u32
+    assert report.shaders_parsed == 7u32 && report.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
@@ -865,7 +864,7 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
         assert !sb.sky_dome.is_none()
         assert !sb.water.is_none()
         assert !sb.backdrop_clay.is_none()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
     }
 }
@@ -915,7 +914,7 @@ test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
 
 test "PR50 non-inverted WGSL smoothstep edges in water and god rays" {
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     let img = render_stage_1_1_software(64u32, 36u32, 4.35f32, 64.0, 220.0)
     let sum: u64 = 0u64
     for y in 0..36u32 {
@@ -943,7 +942,7 @@ test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow 
     assert w4.sky_valley.r >= 240u8 && w4.sky_valley.g >= 232u8
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 
 test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and whimsy kintsugi" {
@@ -953,7 +952,7 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
     assert w1.sun_dir.y > 0.55f32 && w1.sun_dir.z > 0.15f32
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 
 test "PR56 bottom-origin flora UVs, cerulean sky stops, tight W4 corona, and matte stone cap" {
@@ -961,7 +960,7 @@ test "PR56 bottom-origin flora UVs, cerulean sky stops, tight W4 corona, and mat
     assert w1.sky_zenith.r <= 10u8 && w1.sky_zenith.g >= 120u8 && w1.sky_zenith.b >= 240u8
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 
 test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
@@ -1006,7 +1005,7 @@ test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
     }
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 
 test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, and W6/W7 craft" {
@@ -1024,10 +1023,10 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     assert w7.sky_aurora_strength <= 0.50f32
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
         let bank = AssetBank.new()
         bank.populate_procedural_fallbacks()
@@ -1072,10 +1071,10 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     assert w7.env_fill >= 0.74f32 && w7.turf_tint.g <= 185u8
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
     }
 }
@@ -1094,10 +1093,10 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert w6.env_fill >= 0.78f32 && w6.turf_tint.r >= 250u8 && w6.turf_tint.b <= 235u8
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
 
         let base = builtin_stage_1_1_visual()
@@ -1132,10 +1131,10 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
     assert w7.strata_clay.x < 0.30f32
 
     let rep = verify_all_shaders_5_targets()
-    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 9u32
         sb.unload()
 
         let st3 = builtin_stage_1_1_visual()
