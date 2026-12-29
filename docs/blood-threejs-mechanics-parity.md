@@ -8,7 +8,7 @@ This durable dossier maps every phase mechanic, physics constant, asset/audio st
   - `1:1` — Verified exact parity at HEAD.
   - `FIXED IN PR #81` — Aligned to Three.js source of truth in PR #81.
   - `FIXED IN PR #82` — Remaining phase & gameplay mechanics aligned in PR #82.
-  - `QUEUED PR #83` — Remaining `/blood/editor/` Studio actions, 3D gizmos, Workshop & `__EDITOR_API__`.
+  - `FIXED IN PR #83` — `/blood/editor/` Studio actions, zero-Three.js 3D gizmos, Endless Workshop, Gamepad Studio & `__EDITOR_API__` aligned in PR #83.
   - `QUEUED PR #84` — Native `mango_studio` 39/39 entity parity & de-slop / dead-code pruning.
 
 ---
@@ -153,9 +153,9 @@ Reference: `src/gameplay/entities/enemies.ts`.
 | Surface / Capability | Three.js `/editor/` (`src/editor/main.ts`) | Blood Web `/blood/editor/` (`src/web-blood/studioShell.ts`) | Native Blood `mango_studio` (`mango_studio_core/doc.blood`) | Status |
 |---|---|---|---|---|
 | Entity catalog | `39` entity kinds | `39` (reuses DOM `EditorStore` + `BlueprintCanvas` + `StudioChrome`) | `22 / 39` (`StudioEntityKind`) | Web `1:1`, Native `QUEUED PR #84` |
-| `StudioHostActions` wired | `70` actions | `41` actions | Native subset | `QUEUED PR #83` — Missing 3D direct-edit gizmos (`onDirectEdit*`, `onToggleDirectEdit3d`), `onCameraPresetChange`, `onQualityChange`, `onEndless*`, Workshop publish/load/lobby actions, `onPlaytestStats`/`ghostTrail`/`deathHeatmap` feed. |
+| `StudioHostActions` wired | `54` actions | `54` actions (`studioShell.ts` full parity) | Native subset | `FIXED IN PR #83` — Wired 3D direct-edit toggle, `onCameraPresetChange`, `onQualityChange`, creator seal/unlock, Workshop publish/load/lobby/overlay, `EndlessWorkshopRunner`, `ghostTrail`/`bestClearGhost`/`deathHeatmap` telemetry, and persisted layout prefs. |
 | Playtest live sync | Full Three.js live loop | Streams JSON to Blood Wasm32 (`MangoFletchWorld`) | Native live loop | `1:1` (lossless `StudioDoc.verbatim_json` + PR #81/#82 physics parity!) |
 | Clear-check, Course Packs, Share Card PNG, QR/URL codec, Custom Prefabs | Complete | Reused directly from `src/editor/` | Partial | Web `1:1` |
-| `viewport3dGizmos.ts` direct 3D edit | Full drag/select/ghost/erase gizmos | Missing in Blood 3D viewport | Missing | `QUEUED PR #83` |
-| `endlessWorkshop.ts` & `gamepadStudio.ts` | Complete | Not wired in `studioShell.ts` | Partial | `QUEUED PR #83` |
-| `window.__EDITOR_API__` automation hooks | Full QA/E2E API | Not exposed | N/A | `QUEUED PR #83` |
+| Direct 3D edit gizmos | `viewport3dGizmos.ts` | `src/web-blood/studioGizmos.ts` (zero Three.js) | Missing | `FIXED IN PR #83` — Selection boxes, resize/patrol handles, wire/jump arcs, brush ghost, raycast select/move/clone/place/erase, ghost trails & death pins matching all 4 `CameraRig3D.pose_for_studio_preset` views (`exports == 43` unchanged). |
+| `endlessWorkshop.ts` & `gamepadStudio.ts` | Complete | Wired in `src/web-blood/studioShell.ts` | Partial | `FIXED IN PR #83` — Live `EndlessWorkshopRunner` pool + `GamepadStudioController` glyphs/controls yielding during playtest. |
+| `window.__EDITOR_API__` automation hooks | Full QA/E2E API | Full QA/E2E API (`studioShell.ts`) | N/A | `FIXED IN PR #83` — Exposes `__EDITOR_READY__` and full `__EDITOR_API__` surface verified in `verify-ci-smoke.mjs`. |

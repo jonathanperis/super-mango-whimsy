@@ -394,12 +394,67 @@ async function main() {
     if (!editorQa?.ready || !editorQa?.inStudio) {
       throw new Error(`/blood/editor/ did not reach ready studio state: ${JSON.stringify(editorQa)}`);
     }
-    await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)', true);
+    const studioApiCheck = await evalJs(
+      cdp,
+      `(async () => {
+        const waitReady = window.__EDITOR_API__?.wait3dReady;
+        if (waitReady) await waitReady();
+        await window.__SMW_BLOOD_WEB__.waitFrames(4);
+        const api = window.__EDITOR_API__;
+        if (!window.__EDITOR_READY__ || !api) {
+          return { ok: false, reason: 'missing __EDITOR_API__' };
+        }
+        const stats0 = api.getStats();
+        api.setCameraPreset('hero_angle');
+        const pHero = api.getCameraPreset();
+        api.setCameraPreset('gameplay');
+        const pBack = api.getCameraPreset();
+        api.setDirectEdit3d(true);
+        const directOn = api.isDirectEdit3d();
+        const coinBefore = api.getLevel().coins?.length ?? 0;
+        const added = api.addEntity('coin', 240, 200);
+        const coinAdded = api.getLevel().coins?.length ?? 0;
+        const gizmo = api.get3dGizmoState();
+        const undone = api.undo();
+        const coinAfterUndo = api.getLevel().coins?.length ?? 0;
+        await api.startEndlessWorkshop();
+        const endlessSnap = api.getEndlessSnapshot();
+        api.stopEndlessWorkshop();
+        const endlessAfterStop = api.getEndlessSnapshot();
+        await window.__SMW_BLOOD_WEB__.waitFrames(2);
+        return {
+          ok:
+            Boolean(stats0?.ready) &&
+            pHero === 'hero_angle' &&
+            pBack === 'gameplay' &&
+            directOn === true &&
+            Boolean(added) &&
+            coinAdded === coinBefore + 1 &&
+            gizmo.hasSelectionBox === true &&
+            undone === true &&
+            coinAfterUndo === coinBefore &&
+            Boolean(endlessSnap) &&
+            endlessAfterStop === null,
+          ready: Boolean(stats0?.ready),
+          pHero,
+          pBack,
+          directOn,
+          coinBefore,
+          coinAdded,
+          coinAfterUndo,
+          gizmo,
+          endlessActive: Boolean(endlessSnap),
+          endlessAfterStop,
+        };
+      })()`,
+      true,
+    );
     await collectCsp();
     const editorThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
     const editorOk =
       editorQa.ready &&
       editorQa.inStudio &&
+      studioApiCheck.ok &&
       editorThreeHits.length === 0 &&
       editorQa.errors.length === 0 &&
       bucket.consoleErrors.length === 0 &&
@@ -410,6 +465,7 @@ async function main() {
       ok: editorOk,
       backend: editorQa.backend,
       inStudio: editorQa.inStudio,
+      studioApiCheck,
       threeRequests: editorThreeHits,
       qaErrors: editorQa.errors,
       consoleErrors: [...bucket.consoleErrors],

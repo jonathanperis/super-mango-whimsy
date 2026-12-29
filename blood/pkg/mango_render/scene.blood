@@ -1569,6 +1569,24 @@ pub fn DioramaRenderer.render_frame_to_rect_debug(
     render_frame_core(mut r, mut bank, cam_x, .None, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, draw_debug, cw, false, empty_fw)
 }
 
+/// Renders one Edit-mode frame with an explicit Studio preset `Camera3D` and optional collision debug overlay.
+pub fn DioramaRenderer.render_frame_to_rect_cam_debug(
+    mut r: DioramaRenderer,
+    mut bank: AssetBank,
+    cam: fletch_3d.Camera3D,
+    cam_x: f32,
+    mango_x_px: f64,
+    mango_y_px: f64,
+    time_sec: f32,
+    wonder_mix: f32,
+    dst: fletch_core.RectF,
+    options: LiveFrameOptions,
+    cw: view fletch_physics3d.CollisionWorld3D,
+) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
+    render_frame_core(mut r, mut bank, cam_x, .Some(cam), MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, options.clear_bg, options.draw_debug, cw, false, empty_fw)
+}
+
 /// Renders one complete live-synced frame directly from `MangoFletchWorld` (hides collected sensors,
 /// moves live enemies, renders live 3D particle billboards, and applies Mango facing/squash-stretch).
 pub fn DioramaRenderer.render_frame_live(

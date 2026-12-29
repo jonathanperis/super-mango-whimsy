@@ -1568,3 +1568,33 @@ test "PR82 stage_visual parses props, atmosphere, sensors, pad_type and applies 
     assert pal.strata_clay.x > pal.strata_clay.y * 2.5f32
 }
 
+test "PR83 CameraRig3D.pose_for_studio_preset matches all 4 Studio presets and falls back to gameplay" {
+    let cx = 6.5f32
+    let p0 = CameraRig3D.pose_for_studio_preset(cx, 0u8)
+    let p_base = CameraRig3D.pose_at_x(cx)
+    assert std.f32.abs(p0.position.x - p_base.position.x) < 1e-4f32
+    assert std.f32.abs(p0.position.y - p_base.position.y) < 1e-4f32
+    assert std.f32.abs(p0.position.z - p_base.position.z) < 1e-4f32
+    assert std.f32.abs(p0.target.y - BASE_TARGET_Y) < 1e-4f32
+
+    let p1 = CameraRig3D.pose_for_studio_preset(cx, 1u8)
+    assert std.f32.abs(p1.target.y - 2.35f32) < 1e-4f32
+    assert std.f32.abs(p1.position.y - 6.45f32) < 1e-4f32
+    assert p1.position.x > p0.position.x + 1.5f32
+
+    let p2 = CameraRig3D.pose_for_studio_preset(cx, 2u8)
+    assert std.f32.abs(p2.target.y - 2.25f32) < 1e-4f32
+    assert std.f32.abs(p2.position.y - 4.40f32) < 1e-4f32
+    assert p2.position.z < p0.position.z - 3.5f32
+
+    let p3 = CameraRig3D.pose_for_studio_preset(cx, 3u8)
+    assert std.f32.abs(p3.target.y - 2.75f32) < 1e-4f32
+    assert std.f32.abs(p3.position.y - 7.95f32) < 1e-4f32
+    assert p3.position.z > p0.position.z + 5.5f32
+
+    let p_fb = CameraRig3D.pose_for_studio_preset(cx, 99u8)
+    assert std.f32.abs(p_fb.position.x - p0.position.x) < 1e-4f32
+    assert std.f32.abs(p_fb.position.y - p0.position.y) < 1e-4f32
+    assert std.f32.abs(p_fb.position.z - p0.position.z) < 1e-4f32
+}
+

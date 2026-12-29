@@ -349,7 +349,7 @@ export interface BloodWebController {
   qa: BloodWebQaApi;
   audio: BloodWebAudio;
   importLevelJson: (json: string) => boolean;
-  setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => void;
+  setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean, cameraPresetIdx?: number) => void;
   startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => void;
   setStudioWonderPreview: (enabled: boolean) => void;
   setStudioTimeScale: (scale: number) => void;
@@ -2742,9 +2742,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 if (!handle || !exportsObj) return false;
                 return withTempBytes(e, encoder.encode(json), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
               },
-              setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean) => {
+              setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean, cameraPresetIdx = 0) => {
                 if (!handle || !exportsObj) return;
-                e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, debugOverlay ? 1 : 0);
+                const flags = (debugOverlay ? 1 : 0) | ((Math.max(0, Math.min(3, Math.trunc(cameraPresetIdx))) & 7) << 1);
+                e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, flags);
               },
               startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => {
                 if (!handle || !exportsObj) return;

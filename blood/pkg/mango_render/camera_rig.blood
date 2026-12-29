@@ -81,6 +81,30 @@ pub fn CameraRig3D.pose_at_x(cam_x: f32) -> fletch_3d.Camera3D {
     }
 }
 
+/// Studio Edit-mode camera preset matching `CAMERA_PRESETS` in `src/editor/viewport3d.ts`:
+/// `0` = gameplay, `1` = hero_angle, `2` = closeup, `3` = wide (other values fall back to gameplay).
+pub fn CameraRig3D.pose_for_studio_preset(cam_x: f32, preset_idx: u8) -> fletch_3d.Camera3D {
+    let (target_y, offset_y, offset_z, yaw_deg): (f32, f32, f32, f32) = match preset_idx {
+        1u8 => (2.35f32, 4.10f32, 12.2f32, 14.0f32),
+        2u8 => (2.25f32, 2.15f32, 8.6f32, 5.0f32),
+        3u8 => (2.75f32, 5.20f32, 19.5f32, 2.0f32),
+        _ => (BASE_TARGET_Y, BASE_CAM_OFFSET_Y, BASE_CAM_OFFSET_Z, LIVE_CAM_YAW_DEG),
+    }
+    let yaw_rad = yaw_deg * fletch_core.DEG_TO_RAD
+    let pos_x = cam_x + std.f32.sin(yaw_rad) * offset_z
+    let pos_y = target_y + offset_y
+    let pos_z = std.f32.cos(yaw_rad) * offset_z
+    fletch_3d.Camera3D {
+        position: math.Vec3.new(pos_x, pos_y, pos_z),
+        target: math.Vec3.new(cam_x, target_y, 0.0f32),
+        up: math.Vec3.Y,
+        fovy: DESKTOP_FOV,
+        projection: .Perspective,
+        z_near: CAMERA_NEAR,
+        z_far: CAMERA_FAR,
+    }
+}
+
 pub fn CameraRig3D.to_camera(rig: CameraRig3D) -> fletch_3d.Camera3D {
     let yaw_rad = rig.yaw_deg * fletch_core.DEG_TO_RAD
     let tx = rig.cam_x
