@@ -8,6 +8,14 @@ on:
         required: false
         type: boolean
         default: false
+      runtime:
+        description: Runtime payload to upload when upload_to_steam is true
+        required: false
+        type: choice
+        default: electron
+        options:
+          - electron
+          - native
   push:
     tags:
       - 'v*'
@@ -263,6 +271,11 @@ jobs:
           if [ -d ../desktop/assets-blood ]; then
             cp -r ../desktop/assets-blood ../dist-native/linux/assets-blood
           fi
+          if find ../dist-native/linux -name 'steam_appid.txt' | grep -q .; then
+            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
+            exit 1
+          fi
+          test -x ../dist-native/linux/mango_linux
 
       - name: Archive native Linux build
         run: tar -C dist-native -czf dist-native/mango-native-linux.tar.gz linux
@@ -315,17 +328,49 @@ jobs:
           blood pkg fetch
           blood check apps/mango_mac/
           blood test --asan pkg/mango_steam/
-          mkdir -p ../dist-native/macos/data ../dist-native/macos/tests/fixtures/blood-parity ../dist-native/macos/public
-          blood build mango_mac.main --release -o ../dist-native/macos/mango_mac
-          SMOKE_OUT="$(../dist-native/macos/mango_mac --smoke)"
+          APP_DIR="../dist-native/macos/Super Mango Whimsy.app"
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/data" "$APP_DIR/Contents/Resources/tests/fixtures/blood-parity" "$APP_DIR/Contents/Resources/public"
+          blood build mango_mac.main --release -o "$APP_DIR/Contents/MacOS/mango_mac"
+          cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Super Mango Whimsy</string>
+            <key>CFBundleDisplayName</key>
+            <string>Super Mango Whimsy</string>
+            <key>CFBundleIdentifier</key>
+            <string>dev.jonathanperis.supermangowhimsy</string>
+            <key>CFBundleExecutable</key>
+            <string>mango_mac</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>0.1.0</string>
+            <key>CFBundleVersion</key>
+            <string>0.1.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            <key>LSMinimumSystemVersion</key>
+            <string>13.0</string>
+          </dict>
+          </plist>
+          PLIST
+          SMOKE_OUT="$("$APP_DIR/Contents/MacOS/mango_mac" --smoke)"
           echo "$SMOKE_OUT"
           echo "$SMOKE_OUT" | grep -q "worlds=7 stages=35 edit=true clear_ok=true"
-          cp ../tests/fixtures/blood-parity/stages_35.json ../dist-native/macos/tests/fixtures/blood-parity/stages_35.json
-          cp ../public/data/campaign_stages.json ../dist-native/macos/data/campaign_stages.json
-          cp -r ../public/models ../public/textures ../public/audio ../dist-native/macos/public/
+          cp ../tests/fixtures/blood-parity/stages_35.json "$APP_DIR/Contents/Resources/tests/fixtures/blood-parity/stages_35.json"
+          cp ../public/data/campaign_stages.json "$APP_DIR/Contents/Resources/data/campaign_stages.json"
+          cp -r ../public/models ../public/textures ../public/audio "$APP_DIR/Contents/Resources/public/"
           if [ -d ../desktop/assets-blood ]; then
-            cp -r ../desktop/assets-blood ../dist-native/macos/assets-blood
+            cp -r ../desktop/assets-blood "$APP_DIR/Contents/Resources/assets-blood"
           fi
+          if find ../dist-native/macos -name 'steam_appid.txt' | grep -q .; then
+            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
+            exit 1
+          fi
+          test -x "$APP_DIR/Contents/MacOS/mango_mac"
 
       - name: Code sign and notarize macOS binary (optional when secrets configured)
         env:
@@ -352,15 +397,16 @@ jobs:
           security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
-          codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" dist-native/macos/mango_mac
+          APP_DIR="dist-native/macos/Super Mango Whimsy.app"
+          codesign --deep --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$APP_DIR"
           if [ -n "$APPLE_NOTARY_APPLE_ID" ] && [ -n "$APPLE_NOTARY_TEAM_ID" ] && [ -n "$APPLE_NOTARY_PASSWORD" ]; then
-            ditto -c -k --keepParent dist-native/macos/mango_mac "$RUNNER_TEMP/mango_mac.zip"
+            ditto -c -k --keepParent "$APP_DIR" "$RUNNER_TEMP/mango_mac.zip"
             xcrun notarytool submit "$RUNNER_TEMP/mango_mac.zip" \
               --apple-id "$APPLE_NOTARY_APPLE_ID" \
               --team-id "$APPLE_NOTARY_TEAM_ID" \
               --password "$APPLE_NOTARY_PASSWORD" \
               --wait
-            xcrun stapler staple dist-native/macos/mango_mac || true
+            xcrun stapler staple "$APP_DIR"
             rm -f "$RUNNER_TEMP/mango_mac.zip"
           fi
           rm -f "$CERT_PATH"
@@ -453,6 +499,43 @@ jobs:
           where.exe cl link lld-link 2>$null
           $ErrorActionPreference = $prevEap
           $PSNativeCommandUseErrorActionPreference = $true
+          # Runner-only workaround for Blood 0.0.22's external-package __asm__ scanner on <windows.h>:
+          # vendor the exact pinned fletch_win package as a workspace-local member before locking/fetching.
+          $winPkgPath = "apps/mango_win/package.blood"
+          $winPkg = Get-Content -Raw $winPkgPath
+          $revMatch = [regex]::Match($winPkg, 'name:\s*"fletch_win"[^}]*rev:\s*"([0-9a-f]+)"')
+          if (-not $revMatch.Success) { throw "Could not resolve pinned fletch_win rev from $winPkgPath" }
+          $fletchRev = $revMatch.Groups[1].Value
+          $fletchTmp = Join-Path $env:RUNNER_TEMP "fletch_src"
+          if (Test-Path $fletchTmp) { Remove-Item -Recurse -Force $fletchTmp }
+          New-Item -ItemType Directory -Force -Path $fletchTmp | Out-Null
+          git -C $fletchTmp init
+          git -C $fletchTmp remote add origin https://github.com/jonathanperis/fletch.git
+          git -C $fletchTmp fetch --depth 1 origin $fletchRev
+          git -C $fletchTmp checkout FETCH_HEAD
+          if (Test-Path "pkg/fletch_win") { Remove-Item -Recurse -Force "pkg/fletch_win" }
+          Copy-Item -Recurse -Force (Join-Path $fletchTmp "pkg/fletch_win") "pkg/fletch_win"
+          Remove-Item -Recurse -Force $fletchTmp
+
+          $fwPkgPath = "pkg/fletch_win/package.blood"
+          $fwPkg = Get-Content -Raw $fwPkgPath
+          foreach ($dep in @('fletch_core', 'fletch_audio', 'fletch_3d', 'fletch_2d', 'fletch')) {
+            $fwPkg = [regex]::Replace(
+              $fwPkg,
+              ('Dep\s*\{\s*name:\s*"' + $dep + '"\s*\}'),
+              ('Dep { name: "' + $dep + '", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "' + $fletchRev + '", path: "pkg/' + $dep + '" } }')
+            )
+          }
+          Set-Content -Path $fwPkgPath -Value $fwPkg -NoNewline
+
+          $winPkg = [regex]::Replace(
+            $winPkg,
+            'Dep\s*\{\s*name:\s*"fletch_win"[^}]*\{[^}]*\}[^}]*\}',
+            'Dep { name: "fletch_win", allow_ffi: true }'
+          )
+          Set-Content -Path $winPkgPath -Value $winPkg -NoNewline
+
+          blood pkg lock
           blood pkg fetch
           blood check apps/mango_win/
           blood test pkg/mango_steam/
@@ -469,6 +552,9 @@ jobs:
           Copy-Item -Recurse -Force "..\public\models", "..\public\textures", "..\public\audio" "..\dist-native\windows\public\"
           if (Test-Path "..\desktop\assets-blood") {
             Copy-Item -Recurse -Force "..\desktop\assets-blood" "..\dist-native\windows\assets-blood"
+          }
+          if (Get-ChildItem -Path "..\dist-native\windows" -Recurse -Filter "steam_appid.txt" -ErrorAction SilentlyContinue) {
+            throw "steam_appid.txt must not be packaged in retail builds"
           }
 
       - name: Authenticode sign Windows binary (optional when secrets configured)
@@ -506,13 +592,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Download Linux build
+      - name: Download Linux build (Electron)
+        if: inputs.runtime != 'native'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-linux-unpacked
           path: desktop/release
 
-      - name: Extract Linux build preserving executable bits
+      - name: Extract Linux build preserving executable bits (Electron)
+        if: inputs.runtime != 'native'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/steam-linux-unpacked.tar.gz
@@ -522,19 +610,22 @@ jobs:
             exit 1
           fi
 
-      - name: Download Windows build
+      - name: Download Windows build (Electron)
+        if: inputs.runtime != 'native'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked
 
-      - name: Download macOS build
+      - name: Download macOS build (Electron)
+        if: inputs.runtime != 'native'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-macos-unpacked
           path: desktop/release
 
-      - name: Extract macOS build preserving executable bits
+      - name: Extract macOS build preserving executable bits (Electron)
+        if: inputs.runtime != 'native'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/steam-macos-unpacked.tar.gz
@@ -546,6 +637,51 @@ jobs:
           fi
           test -f desktop/steam/depot_mac.vdf
           test -x "desktop/release/mac-unpacked/Super Mango Whimsy Studio.app/Contents/MacOS/Super Mango Whimsy Studio"
+
+      - name: Download Linux build (Native Blood)
+        if: inputs.runtime == 'native'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-linux
+          path: desktop/release
+
+      - name: Extract Linux build preserving executable bits (Native Blood)
+        if: inputs.runtime == 'native'
+        shell: bash
+        run: |
+          tar -C desktop/release -xzpf desktop/release/mango-native-linux.tar.gz
+          rm -f desktop/release/mango-native-linux.tar.gz
+          rm -rf desktop/release/linux-unpacked
+          mv desktop/release/linux desktop/release/linux-unpacked
+          test -x desktop/release/linux-unpacked/mango_linux
+          ! find desktop/release/linux-unpacked -name 'steam_appid.txt' | grep -q .
+
+      - name: Download Windows build (Native Blood)
+        if: inputs.runtime == 'native'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-windows
+          path: desktop/release/win-unpacked
+
+      - name: Download macOS build (Native Blood)
+        if: inputs.runtime == 'native'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-macos
+          path: desktop/release
+
+      - name: Extract & verify macOS/Windows builds (Native Blood)
+        if: inputs.runtime == 'native'
+        shell: bash
+        run: |
+          tar -C desktop/release -xzpf desktop/release/mango-native-macos.tar.gz
+          rm -f desktop/release/mango-native-macos.tar.gz
+          rm -rf desktop/release/mac-unpacked
+          mv desktop/release/macos desktop/release/mac-unpacked
+          test -f desktop/steam/depot_mac.vdf
+          test -x "desktop/release/mac-unpacked/Super Mango Whimsy.app/Contents/MacOS/mango_mac"
+          test -f desktop/release/win-unpacked/mango_win.exe
+          ! find desktop/release/mac-unpacked desktop/release/win-unpacked -name 'steam_appid.txt' | grep -q .
 
       - name: Verify Steam credentials and production AppID
         env:

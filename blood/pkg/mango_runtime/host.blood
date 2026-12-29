@@ -444,7 +444,9 @@ pub fn run_capture_studio(
     let stage = doc.to_stage_visual()
     let fw = doc.to_fletch_world()
     let st = mango_studio.StudioAppState.new_with_doc(move doc)
-    seed_mock_workshop(mut st)
+    if !mango_steam.is_online() {
+        seed_mock_workshop(mut st)
+    }
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
     let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
     let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
@@ -680,7 +682,9 @@ pub fn run_interactive(
     let active_audio_biome = doc.biome
     let audio = load_audio_for_biome(active_audio_biome)
     let st = mango_studio.StudioAppState.new_with_doc(move doc)
-    seed_mock_workshop(mut st)
+    if !mango_steam.is_online() {
+        seed_mock_workshop(mut st)
+    }
     let hud = mango_studio.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
     hud.steam_online = mango_steam.is_online()
     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()

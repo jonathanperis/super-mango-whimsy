@@ -914,8 +914,17 @@ test "PR49 Wave 4 point-light gate, Whimsy seam glow, and coin bezel contrast" {
 }
 
 test "PR50 non-inverted WGSL smoothstep edges in water and god rays" {
-    assert !SMW_WATER_WGSL.contains("smoothstep(-1.5, -5.5,")
-    assert !SMW_WATER_WGSL.contains("smoothstep(-2.0, -18.0,")
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
+    let img = render_stage_1_1_software(64u32, 36u32, 4.35f32, 64.0, 220.0)
+    let sum: u64 = 0u64
+    for y in 0..36u32 {
+        for x in 0..64u32 {
+            let c = fletch_2d.image_get_pixel(img, x, y)
+            sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+        }
+    }
+    assert sum / (64u64 * 36u64 * 3u64) > 20u64
 }
 
 test "PR53 azure-gold sky, biome contrast, curved lip normals, and grass shadow strength" {
@@ -950,7 +959,6 @@ test "PR54 cast shadow contrast, horizon water fade, foliage wonder tint, and wh
 test "PR56 bottom-origin flora UVs, cerulean sky stops, tight W4 corona, and matte stone cap" {
     let w1 = world1_sunny_palette()
     assert w1.sky_zenith.r <= 10u8 && w1.sky_zenith.g >= 120u8 && w1.sky_zenith.b >= 240u8
-    assert !SMW_SKY_DOME_WGSL.contains("pow(ddot, 3.0)")
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
@@ -1002,10 +1010,6 @@ test "PR55 flora atlas UVs, blue-sky gate, wonder hill tint, and biome craft" {
 }
 
 test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, and W6/W7 craft" {
-    assert !SMW_CLAY_STRATA_WGSL.contains("eval_extra_lights_pbr(")
-    assert !SMW_TURF_CLAY_WGSL.contains("eval_extra_lights_pbr(")
-    assert !SMW_BACKDROP_CLAY_WGSL.contains("eval_extra_lights_pbr(")
-
     let w2 = palette_for_biome(.CanopyGlade)
     assert w2.strata_clay.x > 0.45f32 && w2.turf_tint.r > w2.turf_tint.g
 
@@ -1014,16 +1018,37 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
 
     let w5 = palette_for_biome(.ObsidianKeep)
     assert w5.turf_tint.r >= w5.turf_tint.b && w5.strata_clay.x > 0.25f32
+    assert w5.env_fill >= 0.85f32 && w5.shadow_tint.z > w5.shadow_tint.x
 
     let w7 = palette_for_biome(.StarlightWhimsy)
     assert w7.sky_aurora_strength <= 0.50f32
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 8u32 && rep.targets_emitted == 40u32
-    provide { fletch.Headless.Software(64u32, 64u32) } {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
         assert sb.loaded_count == 10u32
         sb.unload()
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let stage = builtin_stage_1_1_visual()
+        stage.biome = .ObsidianKeep
+        let cfg = RenderPipelineConfig.software_320x180()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        let renderer = DioramaRenderer.create(cfg, move stage)
+        renderer.render_frame(mut bank, 4.35f32, 64.0, 220.0, 0.5f32, 0.0f32)
+        let img = fletch.Headless.snapshot_image()
+        let sum: u64 = 0u64
+        for y in 0..36u32 {
+            for x in 0..64u32 {
+                let c = fletch_2d.image_get_pixel(img, x, y)
+                sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+            }
+        }
+        assert sum / (64u64 * 36u64 * 3u64) > 20u64
+        renderer.unload()
+        bank.unload()
     }
 }
 

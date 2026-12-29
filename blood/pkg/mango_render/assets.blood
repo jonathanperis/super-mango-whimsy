@@ -454,23 +454,23 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             fletch_3d.load_mesh_gpu(clm)
         } else if is_last_star_inner {
             let sm = p.mesh.clone()
-            for vi in 0..sm.vertices.len() {
-                let y_frac = std.f32.clamp((sm.vertices[vi].pos.y + 0.3f32) / 0.6f32, 0.0f32, 1.0f32)
+            for v in mut sm.vertices {
+                let y_frac = std.f32.clamp((v.pos.y + 0.3f32) / 0.6f32, 0.0f32, 1.0f32)
                 let t_c = 0.35f32 + y_frac * 0.65f32
                 let cr = (246.0f32 + (255.0f32 - 246.0f32) * t_c).to_u8()
                 let cg = (170.0f32 + (225.0f32 - 170.0f32) * t_c).to_u8()
                 let cb = (32.0f32 + (74.0f32 - 32.0f32) * t_c).to_u8()
-                sm.vertices[vi].color = fletch_core.Rgba.new(cr, cg, cb, sm.vertices[vi].color.a)
+                v.color = fletch_core.Rgba.new(cr, cg, cb, v.color.a)
             }
             fletch_3d.load_mesh_gpu(sm)
         } else if is_butterfly_wing {
             let bm = p.mesh.clone()
-            for vi in 0..bm.vertices.len() {
-                let edge = std.f32.clamp(std.f32.abs(bm.vertices[vi].pos.x) * 2.2f32, 0.0f32, 1.0f32)
+            for v in mut bm.vertices {
+                let edge = std.f32.clamp(std.f32.abs(v.pos.x) * 2.2f32, 0.0f32, 1.0f32)
                 let cr = (255.0f32 + (240.0f32 - 255.0f32) * edge).to_u8()
                 let cg = (252.0f32 + (234.0f32 - 252.0f32) * edge).to_u8()
                 let cb = (250.0f32 + (248.0f32 - 250.0f32) * edge).to_u8()
-                bm.vertices[vi].color = fletch_core.Rgba.new(cr, cg, cb, bm.vertices[vi].color.a)
+                v.color = fletch_core.Rgba.new(cr, cg, cb, v.color.a)
             }
             fletch_3d.load_mesh_gpu(bm)
         } else if (key == "coin" || key == "wonder_coin") && p.texture.is_none() {
@@ -1260,12 +1260,12 @@ pub fn draw_skinned_asset_at_phase(
     ext_override: fletch_3d.Material3DExt,
     anim_time: f32,
 ) needs { fletch_3d.Draw3D } {
-    let any_gpu = false
-    for i in 0..asset.parts.len() {
+    let any_gpu = for i in 0..asset.parts.len() {
         if asset.parts[i].has_gpu_skin {
-            any_gpu = true
-            break
+            break true
         }
+    } else {
+        false
     }
     let ncount = asset.skeleton.nodes.len()
     if !any_gpu || ncount == 0u64 || asset.clips.len() == 0u64 || std.f32.abs(anim_time - asset.last_skin_time) < 0.001f32 {

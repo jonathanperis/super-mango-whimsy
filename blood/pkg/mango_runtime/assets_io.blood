@@ -20,56 +20,70 @@ priv fn try_read_manifest_text(path: str) -> Option<str> needs { std.sys.Fs } {
     }
 }
 
+priv fn try_read_bytes(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
 pub fn desktop_pack_has_rgb_normals() -> bool needs { std.sys.Fs } {
-    let txt_opt: Option<str> = match try_read_manifest_text("desktop/assets-blood/manifest.json") {
-        .Some(s) => .Some(s),
-        .None => try_read_manifest_text("../desktop/assets-blood/manifest.json"),
+    let paths: [str; 4] = [
+        "desktop/assets-blood/manifest.json",
+        "../desktop/assets-blood/manifest.json",
+        "assets-blood/manifest.json",
+        "../Resources/assets-blood/manifest.json",
+    ]
+    for i in 0..4u64 {
+        if try_read_manifest_text(paths[i]) is .Some(txt) {
+            return txt.contains("rgb_xyz_v2")
+        }
     }
-    match txt_opt {
-        .Some(txt) => txt.contains("rgb_xyz_v2"),
-        .None => false,
-    }
+    false
 }
 
 pub fn read_asset_bytes(rel: str) -> Vec<u8> needs { std.sys.Fs } {
-    let from_root = "desktop/assets-blood/${rel}"
-    let from_blood = "../desktop/assets-blood/${rel}"
-    try {
-        std.sys.Fs.read(from_root)?
-    } catch {
-        std.sys.IoError { .. } => {
-            try {
-                std.sys.Fs.read(from_blood)?
-            } catch {
-                std.sys.IoError { .. } => []
-            }
+    let paths: [str; 6] = [
+        "desktop/assets-blood/${rel}",
+        "../desktop/assets-blood/${rel}",
+        "assets-blood/${rel}",
+        "../Resources/assets-blood/${rel}",
+        "public/${rel}",
+        "../Resources/public/${rel}",
+    ]
+    for i in 0..6u64 {
+        if try_read_bytes(paths[i]) is .Some(bytes) {
+            return bytes
         }
     }
+    []
 }
 
 pub fn load_stages_json_text(tag: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
-    try {
-        std.sys.Fs.read_text("tests/fixtures/blood-parity/stages_35.json")?
-    } catch {
-        std.sys.IoError { .. } => {
-            try {
-                std.sys.Fs.read_text("../tests/fixtures/blood-parity/stages_35.json")?
-            } catch {
-                std.sys.IoError { .. } => {
-                    out_line(tag, "[${tag}] stages_35.json missing; using builtin")
-                    ""
-                },
-                std.Malformed { .. } => {
-                    out_line(tag, "[${tag}] stages_35.json malformed UTF-8; using builtin")
-                    ""
-                }
-            }
-        },
-        std.Malformed { .. } => {
-            out_line(tag, "[${tag}] stages_35.json malformed UTF-8; using builtin")
-            ""
+    let paths: [str; 5] = [
+        "tests/fixtures/blood-parity/stages_35.json",
+        "../tests/fixtures/blood-parity/stages_35.json",
+        "../Resources/tests/fixtures/blood-parity/stages_35.json",
+        "data/campaign_stages.json",
+        "../Resources/data/campaign_stages.json",
+    ]
+    let saw_malformed = false
+    for i in 0..5u64 {
+        let res: i32 = 0
+        try {
+            return std.sys.Fs.read_text(paths[i])?
+        } catch {
+            std.sys.IoError { .. } => { let _ = res },
+            std.Malformed { .. } => { saw_malformed = true },
         }
     }
+    if saw_malformed {
+        out_line(tag, "[${tag}] stages_35.json malformed UTF-8; using builtin")
+    } else {
+        out_line(tag, "[${tag}] stages_35.json missing; using builtin")
+    }
+    ""
 }
 
 pub fn load_all_endless_entries(tag: str) -> Vec<mango_core.EndlessStageEntry> needs { std.sys.Fs, std.sys.Stdio } {

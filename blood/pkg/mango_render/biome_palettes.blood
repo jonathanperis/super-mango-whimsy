@@ -344,7 +344,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         }
         .ObsidianKeep => {
             p.biome_id = "obsidian_keep"
-            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(134u8, 118u8, 144u8))
+            p.strata_humus = rgba_to_linear_vec4(fletch_core.Rgba.rgb(144u8, 128u8, 154u8))
             p.strata_clay = rgba_to_linear_vec4(fletch_core.Rgba.rgb(174u8, 152u8, 178u8))
             p.strata_loam = rgba_to_linear_vec4(fletch_core.Rgba.rgb(200u8, 178u8, 202u8))
             p.strata_umber = rgba_to_linear_vec4(fletch_core.Rgba.rgb(138u8, 122u8, 150u8))
@@ -358,10 +358,10 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.foam_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 224u8, 96u8))
             p.fluid_emissive = 2.15f32
             p.fluid_mode = 1.0f32
-            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(72u8, 74u8, 118u8))
+            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(86u8, 88u8, 134u8))
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 134u8, 40u8))
             p.bottom_bounce_strength = 0.46f32
-            p.env_fill = 0.78f32
+            p.env_fill = 0.88f32
             p.sun_shaft_opacity = 0.03f32
             p.turf_tex_key = "castle_cap_albedo"
             p.turf_norm_key = "castle_cap_normal"
@@ -483,7 +483,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.rim_intensity = 0.34f32
         p.warm_rim_color = fletch_core.Rgba.rgb(255u8, 152u8, 68u8)
         p.warm_rim_intensity = 0.44f32
-        p.env_fill = 0.68f32
+        p.env_fill = 0.88f32
         p.exposure = 1.00f32
     } else if biome == .FrostbiteGlacier {
         p.sky_zenith = fletch_core.Rgba.rgb(38u8, 102u8, 182u8)
