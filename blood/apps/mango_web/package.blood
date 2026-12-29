@@ -5,9 +5,9 @@ Package {
     caps: []
     test_caps: []
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch" } },
-        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_physics3d" } },
-        Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "012d322379a63abac3f6a131dcac72888a87ef47", path: "pkg/fletch_web" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "149ace195528d5cc1bce3b02e09d6eb9bbd81322", path: "pkg/fletch" } },
+        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "149ace195528d5cc1bce3b02e09d6eb9bbd81322", path: "pkg/fletch_physics3d" } },
+        Dep { name: "fletch_web", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "149ace195528d5cc1bce3b02e09d6eb9bbd81322", path: "pkg/fletch_web" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
         Dep { name: "mango_studio_core" },

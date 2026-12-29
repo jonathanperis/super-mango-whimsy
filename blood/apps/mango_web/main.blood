@@ -62,11 +62,10 @@ pub struct CampaignStageEntry {
 /// Zero OS/FS/FFI capabilities (`caps: []`). All assets, GPU meshes, shaders, render targets,
 /// 3D physics state, and Studio editing state live across frames for zero-allocation steady-state play.
 pub struct MangoWebSession {
-    pub rec: u64
-    pub s3d: u64
-    pub s2d: u64
-    pub inp_state: u64
-    pub plat_state: u64
+    pub gpu: fletch_web.WebGpuPassHandle
+    pub inp: fletch_web.WebInputHandle
+    pub plat: fletch_web.WebPlatformHandle
+    pub pending_clipboard: str
     pub width: u32
     pub height: u32
     pub bank: mango_render.AssetBank
@@ -102,7 +101,6 @@ pub struct MangoWebSession {
     pub bloom_hop_count: u32
     pub hit_stop_timer: f32
     pub toast_timer: f32
-    pub skin_uploaded_gen: Vec<u32>
     pub comp_tex_dirty: bool
     pub cloud_dirty: bool
     pub pending_cloud_bytes: Vec<u8>
@@ -467,13 +465,11 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
 pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -> u64 {
     let cw = if w == 0u32 { 1280u32 } else { std.num.clamp(w, 64u32, 2560u32) }
     let ch = if h == 0u32 { 720u32 } else { std.num.clamp(h, 64u32, 2560u32) }
-    let rec = std.hot.box_new(fletch_web.WebGpuRecorder.new_gpu_pass(cw, ch))
-    let s3d = std.hot.box_new(fletch_web.WebShader3DState.new())
-    let s2d = std.hot.box_new(fletch_web.WebShader2DState.new())
-    let inp_state = std.hot.box_new(MangoWebInputState.new())
-    let plat_state = std.hot.box_new(MangoWebPlatformState.new())
+    let gpu = fletch_web.WebGpuPassHandle.new(cw, ch)
+    let inp = fletch_web.WebInputHandle.new()
+    let plat = fletch_web.WebPlatformHandle.new()
 
-    let sess = provide { MangoWebGpuCanvas(rec, s3d, s2d) } {
+    let sess = provide { fletch_web.GpuPassCanvasFromHandle(gpu) } {
         fletch_web.FrameControl.set_compressed_texture_caps(comp_tex_mask)
         fletch_web.FrameControl.enable_gpu_meshes()
         let bank = mango_render.AssetBank.new()
@@ -493,7 +489,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         let init_px = fw.char_state.pos.x
         let init_py = fw.char_state.pos.y
         MangoWebSession {
-            rec, s3d, s2d, inp_state, plat_state,
+            gpu, inp, plat, pending_clipboard: "",
             width: cw, height: ch,
             bank, renderer, fw, cam_rig,
             doc,
@@ -525,7 +521,6 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             bloom_hop_count: 0u32,
             hit_stop_timer: 0.0f32,
             toast_timer: 0.0f32,
-            skin_uploaded_gen: [],
             comp_tex_dirty: false,
             cloud_dirty: false,
             pending_cloud_bytes: [],
@@ -569,30 +564,21 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
 pub fn mango_web_destroy(handle: u64) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         sess.renderer.unload()
         sess.bank.unload()
     }
-    let _ = std.hot.try_box_drop<MangoWebPlatformState>(sess.plat_state)
-    let _ = std.hot.try_box_drop<MangoWebInputState>(sess.inp_state)
-    let _ = std.hot.try_box_drop<fletch_web.WebShader2DState>(sess.s2d)
-    let _ = std.hot.try_box_drop<fletch_web.WebShader3DState>(sess.s3d)
-    let _ = std.hot.try_box_drop<fletch_web.WebGpuRecorder>(sess.rec)
+    sess.plat.destroy()
+    sess.inp.destroy()
+    sess.gpu.destroy()
     let _ = std.hot.try_box_put(handle, move sess)
     if std.hot.try_box_drop<MangoWebSession>(handle) { 1u32 } else { 0u32 }
 }
 
 priv fn invalidate_web_gpu_caches(mut sess: MangoWebSession) {
-    if std.hot.try_box_take<fletch_web.WebGpuRecorder>(sess.rec) is .Some(r) {
-        for g in mut r.mesh_uploaded_gen {
-            g = 0u32
-        }
-        for g in mut r.mesh_tangs_uploaded_gen {
-            g = 0u32
-        }
-        let _ = std.hot.try_box_put(sess.rec, move r)
+    provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
+        fletch_web.FrameControl.invalidate_gpu_caches()
     }
-    sess.skin_uploaded_gen.clear()
     sess.comp_tex_dirty = true
 }
 
@@ -618,12 +604,8 @@ pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
         if !sess.qa_cam_active && sess.t_sec < 0.25f32 {
             sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
         }
-        if std.hot.try_box_take<fletch_web.WebGpuRecorder>(sess.rec) is .Some(r) {
-            r.width = cw
-            r.height = ch
-            let _ = std.hot.try_box_put(sess.rec, move r)
-        }
-        provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
+            fletch_web.FrameControl.resize(cw, ch)
             let vis = sess.doc.to_stage_visual()
             sess.renderer.unload()
             fletch_web.FrameControl.reset_frame()
@@ -667,7 +649,7 @@ pub fn mango_web_load_campaign_json(handle: u64, bytes: [u8]) -> u32 {
             if sess.campaign_stages.len() > 0u64 {
                 let keep_id = sess.doc.id.clone()
                 sess.doc = find_campaign_doc(sess, keep_id)
-                provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+                provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
                     reload_world_from_doc(mut sess)
                 }
                 sync_hud_to_doc(mut sess, sess.doc.id.clone())
@@ -695,7 +677,7 @@ pub fn mango_web_select_stage(handle: u64, stage_id: [u8]) -> u32 {
         let keep_snap = sess.doc.grid_snap
         sess.doc = find_campaign_doc(sess, sid)
         sess.doc.grid_snap = keep_snap
-        provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
             reload_world_from_doc(mut sess)
         }
         sync_hud_to_doc(mut sess, sid)
@@ -735,7 +717,7 @@ pub fn mango_web_import_level(handle: u64, bytes: [u8]) -> u32 {
         let keep_snap = sess.doc.grid_snap
         sess.doc = mango_studio_core.StudioDoc.from_doc_node(jd.root())
         sess.doc.grid_snap = keep_snap
-        provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+        provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
             reload_world_from_doc(mut sess)
         }
         sync_hud_to_doc(mut sess, sess.doc.id.clone())
@@ -757,7 +739,7 @@ pub fn mango_web_load_glb(handle: u64, key: [u8], animated: u32, bytes: [u8]) ->
     if handle == 0u64 || key.len() == 0u64 || bytes.len() == 0u64 { return 0u32 }
     let ks = bytes_to_str(key)
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let ok = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    let ok = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         if animated != 0u32 {
             let loaded = sess.bank.register_animated_glb(ks, bytes)
             if loaded {
@@ -789,7 +771,7 @@ pub fn mango_web_load_texture_rgba(handle: u64, key: [u8], w: u32, h: u32, srgb:
     if handle == 0u64 || key.len() == 0u64 || w == 0u32 || h == 0u32 { return 0u32 }
     let ks = bytes_to_str(key)
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let ok = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    let ok = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         sess.bank.register_rgba8_retained(ks, w, h, srgb != 0u32, rgba)
     }
     if ok { sess.comp_tex_dirty = true }
@@ -927,7 +909,7 @@ pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
         4u32 => .AlpenglowSunset,
         _ => .Sunny,
     }
-    provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         sess.renderer.reload_stage(sess.doc.to_stage_visual())
     }
     let _ = std.hot.try_box_put(handle, move sess)
@@ -1136,7 +1118,7 @@ pub fn mango_web_push_text(handle: u64, utf8: [u8]) -> u32 {
     let txt = bytes_to_str(utf8)
     if txt.len() == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    provide { MangoWebInput(sess.inp_state) } {
+    provide { fletch_web.InputFromHandle(sess.inp) } {
         fletch_web.InputControl.push_text_input(txt)
     }
     let _ = std.hot.try_box_put(handle, move sess)
@@ -1147,18 +1129,19 @@ pub fn mango_web_push_text(handle: u64, utf8: [u8]) -> u32 {
 pub fn mango_web_take_clipboard(handle: u64, mut out_buf: [u8]) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let n = 0u32
-    if std.hot.try_box_take<MangoWebPlatformState>(sess.plat_state) is .Some(ps) {
-        let cb: [u8] = ps.clipboard
-        let need = cb.len()
-        if out_buf.len() < need {
-            n = need.to_u32()
-        } else {
-            for i in 0..need { out_buf[i] = cb[i] }
-            ps.clipboard_dirty = false
-            n = need.to_u32()
+    if sess.pending_clipboard.len() == 0u64 {
+        provide { fletch_web.PlatformFromHandle(sess.plat) } {
+            if fletch_web.PlatformControl.take_dirty_clipboard() is .Some(cb_str) {
+                sess.pending_clipboard = cb_str
+            }
         }
-        let _ = std.hot.try_box_put(sess.plat_state, move ps)
+    }
+    let cb: [u8] = sess.pending_clipboard
+    let need = cb.len()
+    let n = need.to_u32()
+    if out_buf.len() >= need {
+        for i in 0..need { out_buf[i] = cb[i] }
+        sess.pending_clipboard = ""
     }
     let _ = std.hot.try_box_put(handle, move sess)
     n
@@ -1199,7 +1182,7 @@ pub fn mango_web_export_gpu_meshes(
 ) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let ok = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    let ok = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         fletch_web.FrameControl.export_gpu_meshes(mut out_desc, mut out_verts, mut out_indices, mut out_counts)
     }
     let _ = std.hot.try_box_put(handle, move sess)
@@ -1214,7 +1197,7 @@ pub fn mango_web_export_compressed_textures(
 ) -> u32 {
     if handle == 0u64 { return 0xFFFFFFFFu32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0xFFFFFFFFu32 }
-    let cnt = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    let cnt = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         fletch_web.FrameControl.export_compressed_textures(mut out_descs, mut out_bytes)
     }
     if cnt != 0xFFFFFFFFu32 { sess.comp_tex_dirty = false }
@@ -1230,7 +1213,7 @@ pub fn mango_web_export_ext_3d_palette(
 ) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let count = provide { MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d) } {
+    let count = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         fletch_web.FrameControl.export_ext_3d_palette(mut out_ext3d, mut out_d3_ext_idx)
     }
     let _ = std.hot.try_box_put(handle, move sess)
@@ -1249,7 +1232,9 @@ pub fn mango_web_export_skins_3d(
 ) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    let ok = mw_export_skins_3d_dirty(sess.rec, mut sess.skin_uploaded_gen, mut out_mesh_descs, mut out_joints, mut out_weights, mut out_palettes, mut out_bindings, mut out_counts)
+    let ok = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
+        fletch_web.FrameControl.export_skins_3d(mut out_mesh_descs, mut out_joints, mut out_weights, mut out_palettes, mut out_bindings, mut out_counts)
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     ok
 }
@@ -1305,9 +1290,9 @@ pub fn mango_web_step_and_render(
     let vp = fletch_core.Rect { x: 0, y: 0, w: sess.width.to_i32(), h: sess.height.to_i32() }
 
     let (ok, c3d_ok, c2d_ok, tang_ok) = provide {
-            MangoWebGpuCanvas(sess.rec, sess.s3d, sess.s2d),
-            MangoWebInput(sess.inp_state),
-            MangoWebPlatform(sess.plat_state),
+            fletch_web.GpuPassCanvasFromHandle(sess.gpu),
+            fletch_web.InputFromHandle(sess.inp),
+            fletch_web.PlatformFromHandle(sess.plat),
         } {
             fletch_web.InputControl.apply_packet_ex(input_ex)
             fletch_web.FrameControl.reset_frame()
@@ -1575,11 +1560,9 @@ pub fn mango_web_step_and_render(
         }
 
         if out_status.len() >= 16u64 {
-            let clip_dirty = if std.hot.try_box_take<MangoWebPlatformState>(sess.plat_state) is .Some(ps) {
-                let d = ps.clipboard_dirty
-                let _ = std.hot.try_box_put(sess.plat_state, move ps)
-                d
-            } else { false }
+            let clip_dirty = sess.pending_clipboard.len() > 0u64 || provide { fletch_web.PlatformFromHandle(sess.plat) } {
+                fletch_web.PlatformControl.is_clipboard_dirty()
+            }
             let flags = 0u32
             if sess.in_studio { flags = flags | FLAG_IN_STUDIO }
             if sess.hud.paused { flags = flags | FLAG_PAUSED }

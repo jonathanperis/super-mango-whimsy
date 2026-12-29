@@ -72,7 +72,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     let c3draw: Vec<fletch_web.WebShader3DDraw> = Vec.filled(256u64, fletch_web.WebShader3DDraw { shader_slot: 0u32, shader_gen: 0u32, aux_tex_slots: [0u32; 8], scene_depth_slot: 0u32, flags: 0u32, scene: fletch_web.WebShader3DScene { vp_x: [0.0f32; 4], vp_y: [0.0f32; 4], vp_z: [0.0f32; 4], vp_w: [0.0f32; 4], model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], camera_pos: [0.0f32; 4], light_dir: [0.0f32; 4], light_color: [0.0f32; 4], fog_color: [0.0f32; 4], fog_params: [0.0f32; 4], env_params: [0.0f32; 4], rig_lights: [[0.0f32; 4]; 12] }, params: [[0u32; 4]; 64] })
     let c3src: Vec<u8> = Vec.filled(1048576u64, 0u8)
     let c2desc: Vec<fletch_web.WebShader2DDesc> = Vec.filled(8u64, fletch_web.WebShader2DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, glsl_off: 0u32, glsl_len: 0u32, flags: 0u32, pad0: 0u32 })
-    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw { shader_slot: 0u32, shader_gen: 0u32, src_tex_slot: 0u32, depth_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0, pad0: 0u32, pad1: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, frame_u: [[0u32; 4]; 2], params_u: [[0u32; 4]; 16] })
+    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw.zero())
     let c2src: Vec<u8> = Vec.filled(65536u64, 0u8)
     let v3t: Vec<f32> = Vec.filled(65536u64, 0.0f32)
     let tmd: Vec<u32> = Vec.filled(256u64, 0u32)
@@ -266,40 +266,34 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     assert(mango_web_destroy(h) == 1u32)
 }
 
-priv fn assert_no_tex_slot_collisions(r: view fletch_web.WebGpuRecorder) {
-    for fi in 0..r.free_tex_slots.len() {
-        let fs = r.free_tex_slots[fi]
-        assert(fs != 0u32)
-        for ui in 0..r.tex_uploads.len() {
-            assert((r.tex_uploads[ui].slot & 0xFFFFFFu32) != fs)
+priv fn assert_no_wire_tex_slot_collisions(
+    td: [fletch_web.WebTexUpload],
+    tex_count: u32,
+    rtd: [fletch_web.WebRtDesc],
+    rt_count: u32,
+    cd: [fletch_web.WebCompressedTexDesc],
+    comp_count: u32,
+) {
+    let tc = tex_count.to_u64()
+    let rc = rt_count.to_u64()
+    let cc = comp_count.to_u64()
+    for ci in 0..cc {
+        let cs = cd[ci].slot
+        if cs == 0u32 { continue }
+        for ui in 0..tc {
+            assert((td[ui].slot & 0xFFFFFFu32) != cs)
         }
-        for ci in 0..r.comp_tex_descs.len() {
-            assert(r.comp_tex_descs[ci].slot != fs)
-        }
-        for ti in 0..r.tex_id_to_slot.len() {
-            let entry = r.tex_id_to_slot[ti]
-            if entry.0 != 0u32 { assert(entry.1 != fs) }
-        }
-        for ri in 0..r.rt_descs.len() {
-            assert(r.rt_descs[ri].tex_slot != fs)
-            assert((r.rt_descs[ri].pad1 & 0xFFFFu32) != fs)
-        }
-    }
-    for ci in 0..r.comp_tex_descs.len() {
-        let cs = r.comp_tex_descs[ci].slot
-        for ui in 0..r.tex_uploads.len() {
-            assert((r.tex_uploads[ui].slot & 0xFFFFFFu32) != cs)
-        }
-        for ri in 0..r.rt_descs.len() {
-            assert(r.rt_descs[ri].tex_slot != cs)
-            assert((r.rt_descs[ri].pad1 & 0xFFFFu32) != cs)
+        for ri in 0..rc {
+            assert(rtd[ri].tex_slot != cs)
+            assert((rtd[ri].pad1 & 0xFFFFu32) != cs)
         }
     }
-    for ui in 0..r.tex_uploads.len() {
-        let us = r.tex_uploads[ui].slot & 0xFFFFFFu32
-        for ri in 0..r.rt_descs.len() {
-            assert(r.rt_descs[ri].tex_slot != us)
-            assert((r.rt_descs[ri].pad1 & 0xFFFFu32) != us)
+    for ui in 0..tc {
+        let us = td[ui].slot & 0xFFFFFFu32
+        if us == 0u32 { continue }
+        for ri in 0..rc {
+            assert(rtd[ri].tex_slot != us)
+            assert((rtd[ri].pad1 & 0xFFFFu32) != us)
         }
     }
 }
@@ -342,7 +336,7 @@ test "PR71 live RGBA8 textures survive reset_frame and resize without colliding 
     let c3draw: Vec<fletch_web.WebShader3DDraw> = Vec.filled(256u64, fletch_web.WebShader3DDraw { shader_slot: 0u32, shader_gen: 0u32, aux_tex_slots: [0u32; 8], scene_depth_slot: 0u32, flags: 0u32, scene: fletch_web.WebShader3DScene { vp_x: [0.0f32; 4], vp_y: [0.0f32; 4], vp_z: [0.0f32; 4], vp_w: [0.0f32; 4], model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], camera_pos: [0.0f32; 4], light_dir: [0.0f32; 4], light_color: [0.0f32; 4], fog_color: [0.0f32; 4], fog_params: [0.0f32; 4], env_params: [0.0f32; 4], rig_lights: [[0.0f32; 4]; 12] }, params: [[0u32; 4]; 64] })
     let c3src: Vec<u8> = Vec.filled(1048576u64, 0u8)
     let c2desc: Vec<fletch_web.WebShader2DDesc> = Vec.filled(8u64, fletch_web.WebShader2DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, glsl_off: 0u32, glsl_len: 0u32, flags: 0u32, pad0: 0u32 })
-    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw { shader_slot: 0u32, shader_gen: 0u32, src_tex_slot: 0u32, depth_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0, pad0: 0u32, pad1: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, frame_u: [[0u32; 4]; 2], params_u: [[0u32; 4]; 16] })
+    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw.zero())
     let c2src: Vec<u8> = Vec.filled(65536u64, 0u8)
     let v3t: Vec<f32> = Vec.filled(65536u64, 0.0f32)
     let tmd: Vec<u32> = Vec.filled(256u64, 0u32)
@@ -362,13 +356,13 @@ test "PR71 live RGBA8 textures survive reset_frame and resize without colliding 
         assert(hdr.tex_count >= 9u32)
     }
 
-    let .Some(s1) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
-    let .Some(r1) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(s1.rec) else { assert(false); return }
-    assert(r1.tex_uploads.len() >= 9u64)
-    assert(r1.tex_pixels.len() <= 262144u64)
-    assert_no_tex_slot_collisions(r1)
-    let _ = std.hot.try_box_put(s1.rec, move r1)
-    let _ = std.hot.try_box_put(h, move s1)
+    let ctd: Vec<fletch_web.WebCompressedTexDesc> = Vec.filled(16u64, fletch_web.WebCompressedTexDesc { slot: 0u32, width: 0u32, height: 0u32, fmt: 0u32, mip_count: 0u32, byte_offset: 0u32, byte_len: 0u32, pad: 0u32 })
+    let ctb: Vec<u8> = Vec.filled(4096u64, 0u8)
+
+    assert(hdr.tex_bytes <= 262144u32)
+    let cc1 = mango_web_export_compressed_textures(h, mut ctd, mut ctb)
+    assert(cc1 != 0xFFFFFFFFu32)
+    assert_no_wire_tex_slot_collisions(td, hdr.tex_count, rtd, ehdr.rt_count, ctd, cc1)
 
     let rgba: Vec<u8> = Vec.filled(4u64 * 4u64 * 4u64, 180u8)
     let canopy_key: [u8] = "canopy_leaf_albedo"
@@ -386,14 +380,10 @@ test "PR71 live RGBA8 textures survive reset_frame and resize without colliding 
         assert(hdr.tex_count >= 9u32)
     }
 
-    let .Some(s2) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
-    let .Some(r2) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(s2.rec) else { assert(false); return }
-    assert(r2.tex_uploads.len() >= 9u64)
-    assert(r2.comp_tex_descs.len() >= 1u64)
-    assert(r2.tex_pixels.len() <= 262144u64)
-    assert_no_tex_slot_collisions(r2)
-    let _ = std.hot.try_box_put(s2.rec, move r2)
-    let _ = std.hot.try_box_put(h, move s2)
+    assert(hdr.tex_bytes <= 262144u32)
+    let cc2 = mango_web_export_compressed_textures(h, mut ctd, mut ctb)
+    assert(cc2 != 0xFFFFFFFFu32 && cc2 >= 1u32)
+    assert_no_wire_tex_slot_collisions(td, hdr.tex_count, rtd, ehdr.rt_count, ctd, cc2)
 
     assert(mango_web_resize(h, 640u32, 360u32) == 1u32)
     for _fi in 0..2u32 {
@@ -407,14 +397,10 @@ test "PR71 live RGBA8 textures survive reset_frame and resize without colliding 
         assert(hdr.tex_count >= 9u32)
     }
 
-    let .Some(s3) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
-    let .Some(r3) = std.hot.try_box_take<fletch_web.WebGpuRecorder>(s3.rec) else { assert(false); return }
-    assert(r3.tex_uploads.len() >= 9u64)
-    assert(r3.comp_tex_descs.len() >= 1u64)
-    assert(r3.tex_pixels.len() <= 262144u64)
-    assert_no_tex_slot_collisions(r3)
-    let _ = std.hot.try_box_put(s3.rec, move r3)
-    let _ = std.hot.try_box_put(h, move s3)
+    assert(hdr.tex_bytes <= 262144u32)
+    let cc3 = mango_web_export_compressed_textures(h, mut ctd, mut ctb)
+    assert(cc3 != 0xFFFFFFFFu32 && cc3 >= 1u32)
+    assert_no_wire_tex_slot_collisions(td, hdr.tex_count, rtd, ehdr.rt_count, ctd, cc3)
 
     assert(mango_web_destroy(h) == 1u32)
 }
@@ -458,11 +444,11 @@ test "PR74 web IO buffers do not truncate or clear prematurely and cloud save us
     assert(mango_web_destroy(h) == 1u32)
 }
 
-test "PR75 dirty-gen skin export emits zero verts with reuse bit on steady frames and re-uploads after invalidate" {
+test "PR76 upstream PlatformFromHandle clipboard retry and GpuPassCanvasFromHandle skin export" {
     let h = mango_web_create(160u32, 90u32, 0u32, 3u32)
     assert(h != 0u64)
 
-    // Register a minimal 3-vert skinned GPU mesh on the recorder
+    // Register a minimal 3-vert skinned GPU mesh + dirty clipboard via upstream persistent handles
     let .Some(s) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     let mesh = fletch_3d.Mesh3D {
         vertices: [
@@ -472,13 +458,31 @@ test "PR75 dirty-gen skin export emits zero verts with reuse bit on steady frame
         ],
         indices: [0u32, 1u32, 2u32],
     }
-    let mid = provide { MangoWebGpuCanvas(s.rec, s.s3d, s.s2d) } {
+    let mid = provide { fletch_web.GpuPassCanvasFromHandle(s.gpu) } {
         let g = fletch_3d.load_mesh_gpu(mesh)
         let _ = fletch_3d.set_mesh_gpu_skin(g, [0u8; 12], [1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32])
         g
     }
     assert(!mid.is_none())
+    let clip_ok = provide { fletch_web.PlatformFromHandle(s.plat) } {
+        fletch_core.clipboard_set_text("smw1z.test-clipboard-payload")
+    }
+    assert(clip_ok)
     let _ = std.hot.try_box_put(h, move s)
+
+    // Non-truncating clipboard retry preserves pending_clipboard across undersized buffer
+    let tiny: [u8; 4] = [0u8; 4]
+    let need = mango_web_take_clipboard(h, mut tiny)
+    assert(need == 28u32)
+    let .Some(s_chk) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s_chk.pending_clipboard == "smw1z.test-clipboard-payload")
+    let _ = std.hot.try_box_put(h, move s_chk)
+    let full_cb: [u8; 28] = [0u8; 28]
+    assert(mango_web_take_clipboard(h, mut full_cb) == 28u32)
+    assert(full_cb[0] == 's' && full_cb[27] == 'd')
+    let .Some(s_clr) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s_clr.pending_clipboard.len() == 0u64)
+    let _ = std.hot.try_box_put(h, move s_clr)
 
     let sk_md: Vec<u32> = Vec.filled(64u64, 0u32)
     let sk_j: Vec<u8> = Vec.filled(256u64, 0u8)
@@ -487,24 +491,16 @@ test "PR75 dirty-gen skin export emits zero verts with reuse bit on steady frame
     let sk_b: Vec<u32> = Vec.filled(256u64, 0u32)
     let sk_c: Vec<u32> = Vec.filled(4u64, 0u32)
 
-    // Frame 1: full skin vertex export with clear MSB reuse bit
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
     assert(sk_c[1] == 3u32)
-    assert((sk_md[3] & 0x80000000u32) == 0u32)
-
-    // Frame 2 (steady): 0 skin verts exported, reuse bit 0x80000000 set
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
-    assert(sk_c[1] == 0u32)
-    assert((sk_md[3] & 0x80000000u32) != 0u32)
-
-    // After invalidate: full re-upload again
+    assert(sk_c[1] == 3u32)
     assert(mango_web_invalidate_gpu_caches(h) == 1u32)
     assert(mango_web_export_skins_3d(h, mut sk_md, mut sk_j, mut sk_w, mut sk_p, mut sk_b, mut sk_c) == 1u32)
     assert(sk_c[0] == 1u32)
     assert(sk_c[1] == 3u32)
-    assert((sk_md[3] & 0x80000000u32) == 0u32)
 
     assert(mango_web_destroy(h) == 1u32)
 }

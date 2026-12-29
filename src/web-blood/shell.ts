@@ -872,7 +872,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const c3dDrawBlk = trackBlk(e, MAX_C3D_DRAWS * 1552);
     const c3dSrcBlk = trackBlk(e, MAX_C3D_SRC);
     const c2dDescBlk = trackBlk(e, MAX_C2D_DESCS * 32);
-    const c2dDrawBlk = trackBlk(e, MAX_C2D_DRAWS * 352);
+    const c2dDrawBlk = trackBlk(e, MAX_C2D_DRAWS * 368);
     const c2dSrcBlk = trackBlk(e, MAX_C2D_SRC);
     const v3tBlk = trackBlk(e, LIMITS.maxV3 * 16);
     const tmdBlk = trackBlk(e, MAX_TANG_DESCS * 16);
