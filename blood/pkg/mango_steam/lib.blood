@@ -4,6 +4,8 @@ namespace mango_steam
 /// (verified offline under `--asan` with zero heap allocations / zero leaks).
 pub extern service MangoSteamSys {
     // 1. Lifecycle & Manual Dispatch
+    fn set_library_path(path: [u8]) -> i32 = "mango_steam_set_library_path"
+    fn is_native_library_loaded() -> i32 = "mango_steam_is_native_library_loaded"
     fn init(app_id: u32, allow_offline: i32) -> i32 = "mango_steam_init"
     fn shutdown() = "mango_steam_shutdown"
     fn is_initialized() -> i32 = "mango_steam_is_initialized"
@@ -119,6 +121,10 @@ pub fn is_initialized() -> bool needs { MangoSteamSys } {
 
 pub fn is_online() -> bool needs { MangoSteamSys } {
     MangoSteamSys.is_online() != 0
+}
+
+pub fn is_native_loaded() -> bool needs { MangoSteamSys } {
+    MangoSteamSys.is_native_library_loaded() != 0
 }
 
 pub fn run_frame() -> u32 needs { MangoSteamSys } {

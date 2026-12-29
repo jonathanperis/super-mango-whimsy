@@ -88,6 +88,7 @@ jobs:
           blood check apps/mango_linux/
           blood lint pkg/ tools/ apps/
           blood test --skip-tag display
+          blood test --asan pkg/mango_steam/
           for fn in mango_core.sum_clamped_spans mango_core.fnv1a_64_bytes mango_core.sweep_horiz_aabb_slice; do
             PROVE_OUT="$(blood profile "$fn" --prove)"
             echo "$PROVE_OUT"
