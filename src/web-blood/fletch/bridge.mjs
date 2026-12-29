@@ -359,10 +359,11 @@ export async function mountFletchWeb({
   canvas.height = height;
   let backend = null;
   let m15Scratch = null;
+  let inputCtl = null;
   if (preferredBackend !== "canvas2d") {
     try {
       m15Scratch = allocM15Scratch(e);
-      backend = await createM15WebRenderer({ canvas, width, height, preferredBackend });
+      backend = await createM15WebRenderer({ canvas, width, height, preferredBackend, onFallback: (ev) => { if (ev?.canvas) inputCtl?.rebindCanvas(ev.canvas); } });
     } catch (err) {
       if (m15Scratch) { freeM15Scratch(e, m15Scratch); m15Scratch = null; }
       if (preferredBackend !== "auto") throw err;
@@ -372,7 +373,7 @@ export async function mountFletchWeb({
     backend = createCanvas2dBackend(canvas, width, height, e);
   }
   if (!backend) throw new Error(`requested backend "${preferredBackend}" unavailable`);
-  const inputCtl = attachWebInputListeners(canvas);
+  inputCtl = attachWebInputListeners(backend.canvas || canvas);
   let tick = 0, rafId = 0, audioCtx = null, disposed = false, tonePhase = 0;
   let tonePtr = 0, toneCap = 0;
   const step = () => {
@@ -989,7 +990,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const sampLin = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
   const sampNearRep = device.createSampler({ magFilter: "nearest", minFilter: "nearest", mipmapFilter: "nearest", addressModeU: "repeat", addressModeV: "repeat" });
   const sampLinRep = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
-  const sampEnv = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "nearest", lodMinClamp: 0, lodMaxClamp: 0, addressModeU: "repeat", addressModeV: "clamp-to-edge" });
+  const sampEnv = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "clamp-to-edge" });
   const samplersByFlag = [sampNear, sampLin, sampNearRep, sampLinRep];
   const gpuAnisoLevels = [1, 2, 4, 8, 16];
   const gpuAnisoSamplers = new Map();
@@ -1441,13 +1442,13 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (!md || !md.slot) continue;
         const entry = meshCache.get(md.slot);
         if (!entry) continue;
-        const vc = md.vCount >>> 0;
-        const vOff = md.vOff >>> 0;
-        if (vc === 0 || !jointsU8 || !weightsF32 ||
-            !inRange(vOff * 4, vc * 4, jointsU8.length) ||
-            !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
+        const rawGen = (md.gen & 0x7FFFFFFF) >>> 0;
+        const reuse = ((md.gen >>> 31) & 1) !== 0;
         seen.add(md.slot);
-        if (entry.sbuf && entry.sGen === (md.gen >>> 0) && entry.sVertCount === vc) continue;
+        if (reuse) continue;
+        const vc = md.vCount >>> 0, vOff = md.vOff >>> 0;
+        if (vc === 0 || !jointsU8 || !weightsF32 || !inRange(vOff * 4, vc * 4, jointsU8.length) || !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
+        if (entry.sbuf && entry.sGen === rawGen && entry.sVertCount === vc) continue;
         const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
         if (!entry.sbuf || packed.byteLength > entry.sCap) {
           if (entry.sbuf) entry.sbuf.destroy();
@@ -1456,7 +1457,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         }
         device.queue.writeBuffer(entry.sbuf, 0, packed);
         entry.sVertCount = vc;
-        entry.sGen = md.gen >>> 0;
+        entry.sGen = rawGen;
       }
       for (const [slot, entry] of meshCache.entries()) {
         if (!seen.has(slot) && entry.sbuf) {
@@ -2243,8 +2244,9 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
             const scView = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenView : whiteEnt.view;
             const scId = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenViewId : 0;
-            const aEnts = cEnt && cEnt.usesAux ? c2.aux.map((s) => ((selfTex !== 0 && s === selfTex) ? whiteEnt : (texMap.get(s) || whiteEnt))) : [whiteEnt, whiteEnt, whiteEnt, whiteEnt];
-            const bgKey = `${ent.viewId}:${dId}:${curShId}:${scId}:${aEnts[0].viewId}:${aEnts[1].viewId}:${aEnts[2].viewId}:${aEnts[3].viewId}`;
+            const aS=[1,1,1,1],aB=[0,0,0,0],aE=[whiteEnt,whiteEnt,whiteEnt,whiteEnt];
+            if(cEnt&&cEnt.usesAux)for(let i=0;i<4;i++){const r=c2.aux[i],sl=r&0xFFFFFF,ok=sl&&sl!==selfTex,t=ok&&texMap.get(sl);if(t){aE[i]=t;aS[i]=(r>>>24)&3;aB[i]=texAnisoMap.get(sl)||0;}}
+            const bgKey=`${ent.viewId}:${dId}:${curShId}:${scId}:${aE[0].viewId}:${aE[1].viewId}:${aE[2].viewId}:${aE[3].viewId}:${aS[0]}${aB[0]}:${aS[1]}${aB[1]}:${aS[2]}${aB[2]}:${aS[3]}${aB[3]}`;
             let c2Bg = c2dBgCache.get(bgKey);
             if (!c2Bg) {
               c2Bg = device.createBindGroup({
@@ -2257,10 +2259,14 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                   { binding: 4, resource: dView },
                   { binding: 5, resource: curShV },
                   { binding: 6, resource: scView },
-                  { binding: 7, resource: aEnts[0].view },
-                  { binding: 8, resource: aEnts[1].view },
-                  { binding: 9, resource: aEnts[2].view },
-                  { binding: 10, resource: aEnts[3].view },
+                  { binding: 7, resource: aE[0].view },
+                  { binding: 8, resource: aE[1].view },
+                  { binding: 9, resource: aE[2].view },
+                  { binding: 10, resource: aE[3].view },
+                  { binding: 11, resource: getGpuSampler(aS[0], aB[0]) },
+                  { binding: 12, resource: getGpuSampler(aS[1], aB[1]) },
+                  { binding: 13, resource: getGpuSampler(aS[2], aB[2]) },
+                  { binding: 14, resource: getGpuSampler(aS[3], aB[3]) },
                 ],
               });
               c2dBgCache.set(bgKey, c2Bg);
@@ -2442,49 +2448,35 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       if (cd.byteOffset + cd.byteLen > bytes.byteLength) continue;
       const isBlk = cd.fmt >= 2;
       if (isBlk && ((cd.width & 3) !== 0 || (cd.height & 3) !== 0)) continue;
+      const mips = [];
+      let pCur = cd.byteOffset;
+      for (let lv = 0; lv < cd.mipCount; lv++) {
+        const mw = Math.max(1, cd.width >>> lv), mh = Math.max(1, cd.height >>> lv);
+        const bx = isBlk ? Math.ceil(mw / 4) : mw, by = isBlk ? Math.ceil(mh / 4) : mh;
+        const bpr = isBlk ? bx * 16 : mw * 4, sz = bpr * by;
+        if (pCur + sz > cd.byteOffset + cd.byteLen) break;
+        mips.push([pCur, sz, bpr, by, isBlk ? bx * 4 : mw, isBlk ? by * 4 : mh]);
+        pCur += sz;
+      }
+      const validMips = mips.length;
+      if (validMips < cd.mipCount) console.warn(`[fletch] compressed slot ${cd.slot} truncated (${validMips}/${cd.mipCount})`);
+      let cached = texCache.get(cd.slot);
+      if (!validMips) { if (cached) { cached.tex.destroy(); texCache.delete(cd.slot); invalidated = true; } continue; }
       seen.add(cd.slot);
       const [h1, h2] = hashRgbaWords(bytes, cd.byteOffset, cd.byteLen);
-      let cached = texCache.get(cd.slot);
-      const cAniso = ((cd.pad || 0) >>> 2) & 7;
-      const cSflags = (cd.pad || 0) & 3;
-      if (cached && cached.isCompressed && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === cd.mipCount && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) {
-        cached.aniso = cAniso;
-        cached.sflags = cSflags;
-        continue;
-      }
-      if (!cached || !cached.isCompressed || cached.w !== cd.width || cached.h !== cd.height || cached.fmt !== cd.fmt || (cached.mipCount || 1) !== cd.mipCount) {
+      const cAniso = ((cd.pad || 0) >>> 2) & 7, cSflags = (cd.pad || 0) & 3;
+      const same = cached?.isCompressed && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === validMips;
+      if (same && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) { cached.aniso = cAniso; cached.sflags = cSflags; continue; }
+      if (!same) {
         if (cached) { cached.tex.destroy(); invalidated = true; }
-        const t = device.createTexture({
-          size: [cd.width, cd.height],
-          mipLevelCount: cd.mipCount,
-          format: gpuFmts[cd.fmt],
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-        });
+        const t = device.createTexture({ size: [cd.width, cd.height], mipLevelCount: validMips, format: gpuFmts[cd.fmt], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         const tv = t.createView();
-        cached = { tex: t, view: tv, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: cd.mipCount, byteLen: cd.byteLen, h1, h2, aniso: cAniso, sflags: cSflags, isCompressed: true, ent: makeTexEntries(tv) };
+        cached = { tex: t, view: tv, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, sflags: cSflags, isCompressed: true, ent: makeTexEntries(tv) };
         texCache.set(cd.slot, cached);
-      } else {
-        cached.aniso = cAniso;
-        cached.sflags = cSflags;
-        cached.byteLen = cd.byteLen;
-        cached.h1 = h1;
-        cached.h2 = h2;
-      }
-      let cur = cd.byteOffset;
-      for (let lv = 0; lv < cd.mipCount; lv++) {
-        const mw = Math.max(1, cd.width >>> lv);
-        const mh = Math.max(1, cd.height >>> lv);
-        const bx = isBlk ? Math.ceil(mw / 4) : mw;
-        const by = isBlk ? Math.ceil(mh / 4) : mh;
-        const bpr = isBlk ? bx * 16 : mw * 4;
-        const sz = bpr * by;
-        if (cur + sz > cd.byteOffset + cd.byteLen) {
-          console.warn(`[fletch] compressed texture slot ${cd.slot} mip ${lv} truncated (need ${sz}B, left ${cd.byteOffset + cd.byteLen - cur}B)`);
-          break;
-        }
-        const copySize = isBlk ? [bx * 4, by * 4] : [mw, mh];
-        device.queue.writeTexture({ texture: cached.tex, mipLevel: lv }, bytes.subarray(cur, cur + sz), { bytesPerRow: bpr, rowsPerImage: by }, copySize);
-        cur += sz;
+      } else { cached.aniso = cAniso; cached.sflags = cSflags; cached.byteLen = cd.byteLen; cached.h1 = h1; cached.h2 = h2; }
+      for (let lv = 0; lv < validMips; lv++) {
+        const [off, sz, bpr, by, cw, ch] = mips[lv];
+        device.queue.writeTexture({ texture: cached.tex, mipLevel: lv }, bytes.subarray(off, off + sz), { bytesPerRow: bpr, rowsPerImage: by }, [cw, ch]);
       }
     }
     for (const [slot, cached] of texCache.entries()) {
@@ -2658,8 +2650,9 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     inp.mouseDown = false;
     inp.touches.clear();
   };
+  let curCanvas = canvas;
   const onMouseMove = (ev) => {
-    const r = canvas?.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
+    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
     inp.mouseX = ev.clientX - r.left;
     inp.mouseY = ev.clientY - r.top;
     if (typeof ev.buttons === "number" && Number.isFinite(ev.buttons)) {
@@ -2688,7 +2681,7 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     inp.wheelY = (inp.wheelY || 0) + (ev.deltaY || 0);
   };
   const updateTouches = (ev, active) => {
-    const r = canvas?.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
+    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
     const list = ev.changedTouches || [];
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
@@ -2719,13 +2712,11 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
   win?.addEventListener?.("blur", onBlur);
   doc?.addEventListener?.("visibilitychange", onVis);
   win?.addEventListener?.("mouseup", onMouseUp);
-  canvas?.addEventListener?.("mousemove", onMouseMove);
-  canvas?.addEventListener?.("mousedown", onMouseDown);
-  canvas?.addEventListener?.("wheel", onWheel, { passive: true });
-  canvas?.addEventListener?.("touchstart", onTouchStart, { passive: false });
-  canvas?.addEventListener?.("touchmove", onTouchMove, { passive: false });
-  canvas?.addEventListener?.("touchend", onTouchEnd);
-  canvas?.addEventListener?.("touchcancel", onTouchCancel);
+  const bindC = (c, on) => {
+    const f = on ? "addEventListener" : "removeEventListener";
+    for (const [e, h, o] of [["mousemove", onMouseMove], ["mousedown", onMouseDown], ["wheel", onWheel, on && { passive: true }], ["touchstart", onTouchStart, on && { passive: false }], ["touchmove", onTouchMove, on && { passive: false }], ["touchend", onTouchEnd], ["touchcancel", onTouchCancel]]) c?.[f]?.(e, h, o || undefined);
+  };
+  bindC(curCanvas, true);
   let pktBuf = null, pktU32 = null, pktI32 = null, pktF32 = null;
   return {
     state: inp,
@@ -2828,19 +2819,19 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
       }
       u32[46] = ti >>> 0;
     },
+    rebindCanvas(next) {
+      if (!next || next === curCanvas) return;
+      bindC(curCanvas, false);
+      curCanvas = next;
+      bindC(curCanvas, true);
+    },
     dispose() {
       win?.removeEventListener?.("keydown", onKeyDown);
       win?.removeEventListener?.("keyup", onKeyUp);
       win?.removeEventListener?.("blur", onBlur);
       doc?.removeEventListener?.("visibilitychange", onVis);
       win?.removeEventListener?.("mouseup", onMouseUp);
-      canvas?.removeEventListener?.("mousemove", onMouseMove);
-      canvas?.removeEventListener?.("mousedown", onMouseDown);
-      canvas?.removeEventListener?.("wheel", onWheel);
-      canvas?.removeEventListener?.("touchstart", onTouchStart);
-      canvas?.removeEventListener?.("touchmove", onTouchMove);
-      canvas?.removeEventListener?.("touchend", onTouchEnd);
-      canvas?.removeEventListener?.("touchcancel", onTouchCancel);
+      bindC(curCanvas, false);
     },
   };
 }

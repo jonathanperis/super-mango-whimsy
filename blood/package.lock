@@ -30,54 +30,54 @@ Lock {
     LockedDep {
       name: "fletch"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:00b388e37a92a4d17597938f4b4fd24daf95cc6588c527dd15f69f54e782b94d"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:873ed31ca619ca5cc9792121a45b235c1dca96f616d086033b7ca66e8487ae56"
       path: "pkg/fletch"
       deps: ["color", "fletch_2d", "fletch_3d", "fletch_core", "fletch_physics2d", "image", "materials", "math"]
     }
     LockedDep {
       name: "fletch_2d"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:f02fedf8e1e1e9cdd4940ac4d758f58c5a4cd4db89534d0e6ca93b82235013bd"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:55d0230d963f41b6db72ec04a1030fdfc8d7739559f67442334ac53a7c1c7ce1"
       path: "pkg/fletch_2d"
       deps: ["fletch_core", "image", "math", "noise", "shader"]
     }
     LockedDep {
       name: "fletch_3d"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:b3e3f52dbbe9543eeb4055ceff5d16fafa9dbeec66aa8fcd0d4f5d4e236e5a61"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:239bb78df55afbf1f3c32ae092293993fb44f737c0d7479a4fe2b00afe75a225"
       path: "pkg/fletch_3d"
       deps: ["color", "fletch_2d", "fletch_core", "image", "materials", "math", "shader"]
     }
     LockedDep {
       name: "fletch_audio"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:fc07858e01209aa765e8cb376b709298bef98d987279e397d047159039caecfe"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:423329a5509ca1a436daa0b86bdb10b693f8b0b0e6e20ee46b53bfecd1f62f4d"
       path: "pkg/fletch_audio"
       deps: ["flac", "math"]
     }
     LockedDep {
       name: "fletch_core"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:bbb6de79215ce5009314ac702e20be78ea2d9521aca522d25852ef8a105be8d3"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:99015fa2a551a369fac0497b9651292aba0aef9b3a1942622070a63c8a5f9831"
       path: "pkg/fletch_core"
       deps: ["color", "image", "math"]
     }
     LockedDep {
       name: "fletch_linux"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:34ef2b023e750d96da2757a86ad06b381a46a69ab08eccf511073cb7b0f4cc45"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:d628d99d5359054fe8265933e7900c0949f4d18c9077f2cd5b3bd74413919253"
       path: "pkg/fletch_linux"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_audio", "fletch_core", "fletch_vk", "image", "math"]
       allow_ffi: true
@@ -86,9 +86,9 @@ Lock {
     LockedDep {
       name: "fletch_mac"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:6d6eafe0aa1727ca27b8a6cb3b36f1c13c5294ea32bb65610497af4050c271ce"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:698d47744522724dc98b77bc27cb7dd717d23968ff0f39e404305981053b6972"
       path: "pkg/fletch_mac"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_audio", "fletch_core", "fletch_metal_core", "image", "math"]
       allow_ffi: true
@@ -97,63 +97,63 @@ Lock {
     LockedDep {
       name: "fletch_metal_core"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:a56c945c06af81f9e4557de396a5f1ebed949695f347efba080666aaf345e514"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:10a22a0f84bd23f0335fe23038613e310c7d3640a634444fc100f65a82a6f064"
       path: "pkg/fletch_metal_core"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_core", "image", "math"]
     }
     LockedDep {
       name: "fletch_physics2d"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:869f31f2ebda0bc8782ca81b26666d640def8f62c91ea6b6f46f85dc419ef3a6"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:a0662a5b4abf746f9b1bbfcb234b5b9c36b6ec1277ce45854f518a885e68a925"
       path: "pkg/fletch_physics2d"
       deps: ["fletch_core", "math"]
     }
     LockedDep {
       name: "fletch_physics3d"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:c3d5d16e1c2a1d66ce8b895e01812d43b399feec97e7e52dcaceecdc5dbdb4ac"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:e977d730e4c94a798f61d9cc92af427cdacb604ff15beb9270f4ad493c1d62c1"
       path: "pkg/fletch_physics3d"
       deps: ["fletch_3d", "fletch_core", "math"]
     }
     LockedDep {
       name: "fletch_ui"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:e70646ce6e8e84a1789915043ea68f0afaef7771010a0dd62bd7479552228bc5"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:fceef408b91cd600d22a2984ae547b77dc3b620420b7dd92c46e9db220e305e3"
       path: "pkg/fletch_ui"
       deps: ["fletch_2d", "fletch_core", "math"]
     }
     LockedDep {
       name: "fletch_vk"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:8433883e39e8fd1e373611cea3e9d630343868f8f0fd3dfa5bd37807975dd400"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:a14bf52900aaa064b0e091244ef5354d89b298f0c32c62943eafc4a630cabd29"
       path: "pkg/fletch_vk"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_core", "image", "math"]
     }
     LockedDep {
       name: "fletch_web"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:698ca0575f356bc18dceb1cc3891455ea491ba2abff61a0d3f4e788c37bf94e3"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:76572c37081a9f8afdd62eee4ee67ad30907fb1a1fbe6cb05961520163429ddd"
       path: "pkg/fletch_web"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_core", "image", "math"]
     }
     LockedDep {
       name: "fletch_win"
       url: "https://github.com/jonathanperis/fletch.git"
-      version: "0.1.0-beta.16"
-      commit: "149ace195528d5cc1bce3b02e09d6eb9bbd81322"
-      hash: "blake3:dd0cb792f6cc7b2fc0c96309374fca2a4a9d63f981dd2240f7a7da58a28c5679"
+      version: "0.1.0-beta.17"
+      commit: "a698cc1b7e66b452454d8fef2053343c40eedeeb"
+      hash: "blake3:3b3a0502f098c67f9d65538dbf8113b335405c498496caa2bc80ef48d4f9359a"
       path: "pkg/fletch_win"
       deps: ["abi", "fletch_2d", "fletch_3d", "fletch_audio", "fletch_core", "image", "math"]
       allow_ffi: true
