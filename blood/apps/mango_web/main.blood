@@ -150,6 +150,7 @@ pub struct MangoWebSession {
     pub studio_time_scale: f32 = 1.0f32
     pub studio_step_paused: bool = false
     pub studio_step_once: bool = false
+    pub studio_cam_preset: u8 = 0u8
     pub epoch_base_ms: i64 = 0i64
     pub epoch_base_t_sec: f32 = 0.0f32
 }
@@ -934,7 +935,9 @@ pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
 pub fn mango_web_set_studio_viewport(handle: u64, playing: u32, pan_x_px: f32, debug_overlay: u32) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    sess.show_collision_debug = debug_overlay != 0u32
+    sess.show_collision_debug = (debug_overlay & 1u32) != 0u32
+    let preset_bits = (debug_overlay >> 1u32) & 7u32
+    sess.studio_cam_preset = if preset_bits <= 3u32 { preset_bits.to_u8() } else { 0u8 }
     sess.pan_x_px = clamp_finite(pan_x_px, 0.0f32, 24000.0f32, 0.0f32)
     let want_play = playing != 0u32
     if want_play && sess.studio_mode != .Playtest {
@@ -1381,7 +1384,8 @@ pub fn mango_web_step_and_render(
                     let edit_cam = std.f32.max(edit_min_x, mango_core.wx((sess.pan_x_px + spawn_off).to_f64()).to_f32())
                     let edit_wm: f32 = if sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
                     sess.wonder_mix = edit_wm
-                    sess.renderer.render_frame_to_rect_debug(mut sess.bank, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, full_vp, true, sess.show_collision_debug, sess.fw.cw)
+                    let preset_cam = mango_render.CameraRig3D.pose_for_studio_preset(edit_cam, sess.studio_cam_preset)
+                    sess.renderer.render_frame_to_rect_cam_debug(mut sess.bank, preset_cam, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.show_collision_debug }, sess.fw.cw)
                 }
             } else {
                 let (p_inp, pause_pressed) = read_web_gameplay_input()
