@@ -6,6 +6,8 @@ pub struct StagePos2D {
     pub y_px: f32
     pub reward_kind: u8 = 0u8
     pub init_vx: f32 = 36.0f32
+    pub is_boss: bool = false
+    pub hp: u8 = 1u8
 }
 
 @derive(Copy)
@@ -249,10 +251,18 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     if root.get("spiders") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(item) {
+                let raw_hp = doc_u32(item, "hp", 1u32)
+                let is_boss = match item.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let hp: u8 = if raw_hp >= 2u32 { std.num.min(5u32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 spiders.push(StagePos2D {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 240.0f32),
                     init_vx: doc_f32(item, "vx", 36.0f32),
+                    is_boss,
+                    hp,
                 })
             }
         }
@@ -261,10 +271,18 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
     if root.get("jumping_spiders") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(item) {
+                let raw_hp = doc_u32(item, "hp", 1u32)
+                let is_boss = match item.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let hp: u8 = if raw_hp >= 2u32 { std.num.min(5u32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 jumping_spiders.push(StagePos2D {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 240.0f32),
                     init_vx: doc_f32(item, "vx", 46.0f32),
+                    is_boss,
+                    hp,
                 })
             }
         }

@@ -245,6 +245,14 @@ pub struct FwGate {
 }
 
 @derive(Copy)
+pub struct FwSurfaceBox {
+    pub min_x: f32
+    pub max_x: f32
+    pub top_y: f32
+    pub surface: SurfaceMaterialId
+}
+
+@derive(Copy)
 pub struct FwEnemy {
     pub collider: fletch_physics3d.Collider3DId
     pub body: fletch_physics3d.Body3DId
@@ -256,6 +264,11 @@ pub struct FwEnemy {
     pub kind: u8 = 0u8
     pub base_y: f32 = 0.0f32
     pub phase: f32 = 0.0f32
+    pub hp: u8 = 1u8
+    pub max_hp: u8 = 1u8
+    pub invuln_timer: f32 = 0.0f32
+    pub boss: bool = false
+    pub base_vx: f32 = 0.0f32
 }
 
 @derive(Copy)
@@ -291,6 +304,10 @@ pub struct MangoFletchWorld {
     pub saws: Vec<FwSaw>
     pub spike_blocks: Vec<FwSpikeBlock>
     pub zones: Vec<FwZone>
+    pub surface_boxes: Vec<FwSurfaceBox> = []
+    pub biome: BiomeId = .SunpetalMeadow
+    pub default_surface: SurfaceMaterialId = .Grass
+    pub grounded_surface: SurfaceMaterialId = .Grass
     pub time_sec: f32
     pub p_switch_timer: f32
     pub p_switch_channel_mask: u8 = 0u8
@@ -860,6 +877,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     let fluid_s = fw_doc_str(lvl, "fluid", "")
     let fluid = match parse_fluid_kind(fluid_s) { .Some(f) => f, .None => binfo.default_fluid }
     let w = init_base_world(sc, fluid)
+    w.biome = biome
+    w.default_surface = binfo.default_ground_surface
+    w.grounded_surface = binfo.default_ground_surface
 
     let default_surf_id = w.surface_ids[surface_index(binfo.default_ground_surface)]
     let floor_top = wy(FLOOR_Y).to_f32()
@@ -1016,6 +1036,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let top_y = wy(platform_top_y(th.to_f64())).to_f32()
                 let hy = std.f32.max(0.1f32, (top_y - floor_top) * 0.5f32)
                 let _ = spawn_static_box(mut w, x0 + tw * 0.5f32, floor_top + hy, 0.08f32, tw * 0.5f32, hy, 1.0f32, surf_id)
+                w.surface_boxes.push(FwSurfaceBox { min_x: x0, max_x: x0 + tw, top_y, surface: sm })
             }
         }
     }
@@ -1383,10 +1404,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     }
                 }
                 let y = surf_y + 0.28f32
-                let bdef = fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 }
+                let raw_hp = fw_doc_i32(sp_n, "hp", 1i32)
+                let is_boss = match sp_n.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let max_hp: u8 = if raw_hp >= 2i32 { std.num.min(5i32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
+                let bdef = fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } }
                 let bid = w.pw.spawn(bdef)
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32() })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx) })
             }
         }
     }
@@ -1415,9 +1442,15 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     }
                 }
                 let y = surf_y + 0.28f32
-                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, y, 0.08f32), mass: 1.0f32 })
+                let raw_hp = fw_doc_i32(sp_n, "hp", 1i32)
+                let is_boss = match sp_n.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let max_hp: u8 = if raw_hp >= 2i32 { std.num.min(5i32, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32() })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx) })
             }
         }
     }
@@ -1978,9 +2011,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
 
-    // 2. Update kinematic patrolling enemies across all 5 kinds
+    // 2. Update kinematic patrolling enemies across all 5 kinds + multi-HP enrage & biome behavior
     for en in mut w.enemies {
         if !en.alive { continue }
+        if en.invuln_timer > 0.0f32 {
+            en.invuln_timer = std.f32.max(0.0f32, en.invuln_timer - dt)
+        }
         if w.pw.position(en.body) is .Some(pos) {
             if en.kind == FW_ENEMY_FISH {
                 let is_fast = en.vx >= 2.3f32
@@ -2001,14 +2037,30 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let amp = (en.x1 - en.x0) * 0.5f32
                 let spd = if en.kind == FW_ENEMY_FAST_BIRD { 1.35f32 } else { 0.85f32 }
                 let nx = mid + amp * std.f32.sin(w.time_sec * spd + en.phase)
-                let ny = en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.16f32
+                let ny = match w.biome {
+                    .CloudspireSkyway => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.2208f32,
+                    .StarlightWhimsy => en.base_y + std.f32.sin(w.time_sec * 2.4f32 + en.phase) * 0.42f32 + std.f32.sin(w.time_sec * 5.1f32 + en.phase) * 0.16f32,
+                    _ => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.16f32,
+                }
                 w.pw.set_position(en.body, math.Vec3.new(nx, ny, 0.08f32))
             } else {
-                let nx = pos.x + en.vx * dt
+                let enrage: f32 = if en.max_hp >= 3u8 && en.hp == 1u8 { 1.50f32 } else if en.max_hp >= 3u8 && en.hp == 2u8 { 1.25f32 } else { 1.0f32 }
+                let biome_spd: f32 = if en.kind == FW_ENEMY_SPIDER && w.biome == .FrostbiteGlacier { 1.20f32 } else { 1.0f32 }
+                let step_vx = en.vx * enrage * biome_spd
+                let nx = pos.x + step_vx * dt
                 if nx <= en.x0 { en.vx = std.f32.abs(en.vx) }
                 else if nx >= en.x1 { en.vx = -std.f32.abs(en.vx) }
                 let hop = if en.kind == FW_ENEMY_JUMP_SPIDER {
-                    std.f32.max(0.0f32, std.f32.sin(w.time_sec * 3.1f32 + en.phase)) * 0.65f32
+                    let (hop_freq, hop_amp) = if en.boss && en.hp == 1u8 {
+                        (4.2f32, 1.05f32)
+                    } else if w.biome == .CanopyGlade {
+                        (3.8f32, 0.65f32)
+                    } else if w.biome == .MagmaBasalt {
+                        (3.1f32, 0.88f32)
+                    } else {
+                        (3.1f32, 0.65f32)
+                    }
+                    std.f32.max(0.0f32, std.f32.sin(w.time_sec * hop_freq + en.phase)) * hop_amp
                 } else { 0.0f32 }
                 let clamped_x = std.f32.clamp(nx, en.x0, en.x1)
                 w.pw.set_position(en.body, math.Vec3.new(clamped_x, en.base_y + hop, 0.08f32))
@@ -2133,15 +2185,32 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let _ = w.emitter.emit_burst(4u32)
             }
         }
-        let rate = if in_ice_zone && was_grounded {
-            if has_input { 3.5f32 } else { 1.8f32 }
-        } else if w.is_skidding {
-            18.0f32
+        let eff_surf = w.default_surface
+        let best_top = -999.0f32
+        if was_grounded {
+            for si in 0..w.surface_boxes.len() {
+                let sb = w.surface_boxes[si]
+                if z_probe_x >= sb.min_x - 0.22f32 && z_probe_x <= sb.max_x + 0.22f32 && std.f32.abs(w.char_state.pos.y - sb.top_y) <= 0.25f32 {
+                    if sb.top_y > best_top {
+                        best_top = sb.top_y
+                        eff_surf = sb.surface
+                    }
+                }
+            }
+        }
+        w.grounded_surface = eff_surf
+        let surf_spec = get_surface_physics(eff_surf)
+        let eff_accel_mul = if in_ice_zone { std.f64.min(surf_spec.accel_mul, 0.42) } else { surf_spec.accel_mul }
+        let eff_fric_mul = if in_ice_zone { std.f64.min(surf_spec.friction_mul, 0.22) } else { surf_spec.friction_mul }
+        let eff_counter_mul = if in_ice_zone { std.f64.min(surf_spec.counter_accel_mul, 0.28) } else { surf_spec.counter_accel_mul }
+        let rate = if w.is_skidding {
+            18.0f32 * eff_counter_mul.to_f32()
         } else if was_grounded {
             if has_input {
-                if inp.sprint { 12.50f32 } else { 15.625f32 }
+                let base_r = if inp.sprint { 12.50f32 } else { 15.625f32 }
+                base_r * eff_accel_mul.to_f32()
             } else {
-                11.46f32
+                11.46f32 * eff_fric_mul.to_f32()
             }
         } else {
             if has_input {
@@ -2340,20 +2409,31 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             hit_stop_sec = 0.03f32
             w.emitter.config.origin = w.char_state.pos
             let _ = w.emitter.emit_burst(14u32)
-            // Ground-Pound AoE shockwave defeats nearby enemies & pops nearby Wonder Buds
+            // Ground-Pound AoE shockwave deals 2 HP (respecting boss invuln & defeat bonus) & pops nearby Wonder Buds
             let gp_x = w.char_state.pos.x
             let gp_y = w.char_state.pos.y
             for en in mut w.enemies {
-                if !en.alive { continue }
+                if !en.alive || en.invuln_timer > 0.0f32 { continue }
                 if w.pw.position(en.body) is .Some(ep) {
                     if std.f32.abs(ep.x - gp_x) <= 1.65f32 && std.f32.abs(ep.y - gp_y) <= 0.95f32 {
-                        en.alive = false
-                        w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
-                        w.stomps = w.stomps + 1u32
-                        if w.stomp_combo > 1u32 {
-                            w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                        if en.hp > 2u8 {
+                            en.hp = en.hp - 2u8
+                            en.invuln_timer = 0.55f32
+                            en.vx = -en.vx
+                            w.bonus_score = w.bonus_score + 250u32
+                        } else {
+                            en.hp = 0u8
+                            en.alive = false
+                            w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                            w.stomps = w.stomps + 1u32
+                            if w.stomp_combo > 1u32 {
+                                w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                            }
+                            if en.boss {
+                                w.bonus_score = w.bonus_score + 1000u32
+                            }
+                            let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                         }
-                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                         w.emitter.config.origin = ep
                         let _ = w.emitter.emit_burst(8u32)
                     }
@@ -2394,6 +2474,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.water_skim_timer = 0.0f32
         w.can_water_skim = false
         if !bounced { w.bounced_this_air = false }
+        if !was_grounded && w.char_state.grounded && pre_step_vy < -4.5f32 && inp.jump_held && w.ground_pound_state == 0u8 {
+            let land_spec = get_surface_physics(w.grounded_surface)
+            if land_spec.bounce_restitution > 0.05 {
+                let cushion_vy = std.f32.min(6.2f32, -pre_step_vy * land_spec.bounce_restitution.to_f32() * 2.2f32)
+                if cushion_vy > w.char_state.vel.y {
+                    w.char_state.vel.y = cushion_vy
+                    w.char_state.grounded = false
+                    w.bounced_this_air = true
+                }
+            }
+        }
         w.jump_cut_applied = false
         w.is_fast_falling = false
         w.is_roll_jumping = false
@@ -2682,30 +2773,54 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
 
-    // 6. Enemy stomp / Star Power smash vs hurt check
+    // 6. Enemy stomp / multi-HP guardian / Star Power smash vs hurt check
     let pending_enemy_dmg = false
     for en in mut w.enemies {
-        if !en.alive { continue }
+        if !en.alive || en.invuln_timer > 0.0f32 { continue }
         if w.pw.position(en.body) is .Some(ep) {
-            if aabb_overlap_3d(p_center, p_he, ep, math.Vec3.new(0.28f32, 0.34f32, 0.45f32)) {
+            let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.48f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.45f32) }
+            if aabb_overlap_3d(p_center, p_he, ep, e_he) {
                 let stomp_ok = w.star_power_timer > 0.0f32 || w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
                 if stomp_ok {
-                    en.alive = false
-                    w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
-                    w.stomps = w.stomps + 1u32
-                    if w.stomp_combo > 1u32 {
-                        w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
-                    }
-                    if w.star_power_timer <= 0.0f32 && w.ground_pound_state != 2u8 {
-                        w.char_state.vel.y = 6.2f32
+                    let dmg: u8 = if w.star_power_timer > 0.0f32 { en.hp } else if w.ground_pound_state == 2u8 { 2u8 } else { 1u8 }
+                    if en.hp > dmg {
+                        en.hp = en.hp - dmg
+                        en.invuln_timer = 0.55f32
+                        en.vx = -en.vx
+                        w.bonus_score = w.bonus_score + 250u32
+                        w.char_state.vel.y = 7.4f32
                         w.char_state.grounded = false
                         w.bounced_this_air = true
+                        w.ground_pound_state = 0u8
+                        w.emitter.config.origin = ep
+                        let _ = w.emitter.emit_burst(12u32)
+                        if 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
+                        if 0.04f32 > hit_stop_sec { hit_stop_sec = 0.04f32 }
+                    } else {
+                        en.hp = 0u8
+                        en.alive = false
+                        w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                        w.stomps = w.stomps + 1u32
+                        if w.stomp_combo > 1u32 {
+                            w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
+                        }
+                        if en.boss {
+                            w.bonus_score = w.bonus_score + 1000u32
+                        }
+                        if w.star_power_timer <= 0.0f32 && w.ground_pound_state != 2u8 {
+                            w.char_state.vel.y = 6.2f32
+                            w.char_state.grounded = false
+                            w.bounced_this_air = true
+                        }
+                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
+                        w.emitter.config.origin = ep
+                        let burst_n: u32 = if en.boss { 18u32 } else { 10u32 }
+                        let _ = w.emitter.emit_burst(burst_n)
+                        let s_imp: f32 = if en.boss { 0.24f32 } else { 0.14f32 }
+                        let h_sec: f32 = if en.boss { 0.06f32 } else { 0.03f32 }
+                        if s_imp > shake_impulse { shake_impulse = s_imp }
+                        if h_sec > hit_stop_sec { hit_stop_sec = h_sec }
                     }
-                    let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
-                    w.emitter.config.origin = ep
-                    let _ = w.emitter.emit_burst(10u32)
-                    if 0.14f32 > shake_impulse { shake_impulse = 0.14f32 }
-                    if 0.03f32 > hit_stop_sec { hit_stop_sec = 0.03f32 }
                 } else {
                     pending_enemy_dmg = true
                 }

@@ -103,4 +103,38 @@ describe('PR34 Campaign 35-Stage Integrity', () => {
       expect(id.length).toBeGreaterThan(0);
     }
   });
+
+  test('Phase 3 escalation: W2-W7 finale Crown Guardians, W5 armored guard, W6 ice_chasm, W7 starlight_nebula', () => {
+    const byId = new Map(stages.map((s) => [s.id, s.level]));
+    for (const finaleId of ['w2_p5', 'w3_p5', 'w4_p5', 'w5_p5', 'w6_p5', 'w7_p5']) {
+      const lv = byId.get(finaleId);
+      expect(lv).toBeDefined();
+      const bosses = [
+        ...(((lv?.spiders as Array<{ hp?: number; boss?: boolean }>) ?? [])),
+        ...(((lv?.jumping_spiders as Array<{ hp?: number; boss?: boolean }>) ?? [])),
+      ].filter((e) => e.boss === true);
+      expect(bosses.length).toBe(1);
+      expect(bosses[0].hp).toBe(3);
+    }
+
+    const w5p4Spiders = (byId.get('w5_p4')?.spiders as Array<{ hp?: number }> | undefined) ?? [];
+    expect(w5p4Spiders.some((s) => s.hp === 2)).toBe(true);
+
+    const w6IceZones = stages
+      .filter((s) => s.id.startsWith('w6_'))
+      .flatMap((s) => ((s.level.zones as Array<{ kind?: string }>) ?? []))
+      .filter((z) => z.kind === 'ice_chasm');
+    expect(w6IceZones.length).toBeGreaterThanOrEqual(4);
+    const w6IceTerraces = stages
+      .filter((s) => s.id.startsWith('w6_'))
+      .flatMap((s) => ((s.level.platforms as Array<{ material?: string }>) ?? []))
+      .filter((p) => p.material === 'ice');
+    expect(w6IceTerraces.length).toBeGreaterThan(0);
+
+    const w7NebulaZones = stages
+      .filter((s) => s.id.startsWith('w7_'))
+      .flatMap((s) => ((s.level.zones as Array<{ kind?: string }>) ?? []))
+      .filter((z) => z.kind === 'starlight_nebula');
+    expect(w7NebulaZones.length).toBeGreaterThanOrEqual(3);
+  });
 });

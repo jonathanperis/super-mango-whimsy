@@ -439,7 +439,7 @@ export const WORLD4_PHASE_5: LevelData = {
   star_reds: [],
   last_star: { x: 3100, y: 126 },
   spiders: [],
-  jumping_spiders: [{ x: 1624, vx: 44, patrol_x0: 1600, patrol_x1: 1648 }],
+  jumping_spiders: [{ x: 1624, vx: 44, patrol_x0: 1600, patrol_x1: 1648, hp: 3, boss: true }],
   birds: [
     { x: 640, base_y: 102, vx: 48, patrol_x0: 520, patrol_x1: 760 },
     { x: 2100, base_y: 96, vx: -50, patrol_x0: 1980, patrol_x1: 2220 },

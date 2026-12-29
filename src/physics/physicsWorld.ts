@@ -1162,6 +1162,17 @@ export class PhysicsWorld {
     return null;
   }
 
+  isInZoneKind(cxPx: number, cyPx: number, kind: HazardZoneVolume['kind']): boolean {
+    for (let i = 0; i < this._hazardZones.length; i++) {
+      const z = this._hazardZones[i];
+      if (z.kind !== kind) continue;
+      if (cxPx >= z.x0Px && cxPx <= z.x1Px && cyPx >= z.y0Px && cyPx <= z.y1Px) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   sampleWindForceAtPx(cxPx: number, cyPx: number, out: { fx: number; fy: number } = { fx: 0, fy: 0 }): { fx: number; fy: number } {
     let fx = 0;
     let fy = 0;

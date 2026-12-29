@@ -149,7 +149,10 @@ export const WORLD6_PHASE_3: LevelData = {
   floor_gaps: [368, 876, 1296, 1744, 2192, 2608],
   physics: { ...DEFAULT_PHYSICS },
   rails: [],
-  zones: [],
+  zones: [
+    { kind: 'ice_chasm', x: 560, y: 120, w: 144, h: 132 },
+    { kind: 'ice_chasm', x: 1856, y: 120, w: 144, h: 132 },
+  ],
   platforms: [
     { x: 208, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'snow' },
     { x: 560, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'ice' },
@@ -383,7 +386,10 @@ export const WORLD6_PHASE_5: LevelData = {
     { layout: 'VERT', x: 1248, y: 112, w: 1, h: 6, end_cap: 1 },
     { layout: 'RECT', x: 2248, y: 60, w: 5, h: 3, end_cap: 1 },
   ],
-  zones: [],
+  zones: [
+    { kind: 'ice_chasm', x: 528, y: 120, w: 144, h: 132 },
+    { kind: 'ice_chasm', x: 1456, y: 120, w: 144, h: 132 },
+  ],
   platforms: [
     { x: 176, tile_height: 1, tile_width: 2, surface: 'terrace', material: 'snow' },
     { x: 528, tile_height: 2, tile_width: 3, surface: 'terrace', material: 'ice' },
@@ -413,7 +419,7 @@ export const WORLD6_PHASE_5: LevelData = {
   spiders: [{ x: 1980, vx: 40, patrol_x0: 1964, patrol_x1: 2000, frame_index: 0 }],
   jumping_spiders: [
     { x: 1352, vx: 40, patrol_x0: 1336, patrol_x1: 1368 },
-    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016 },
+    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016, hp: 3, boss: true },
   ],
   birds: [{ x: 1120, base_y: 88, vx: 52, patrol_x0: 1000, patrol_x1: 1240, frame_index: 0 }],
   faster_birds: [

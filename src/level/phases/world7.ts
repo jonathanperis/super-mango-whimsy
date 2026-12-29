@@ -56,6 +56,7 @@ export const WORLD7_PHASE_2: LevelData = {
   ],
   zones: [
     { kind: 'wind', x: 528, y: 68, w: 140, h: 156, force_x: 160, force_y: -50 },
+    { kind: 'starlight_nebula', x: 1272, y: 40, w: 224, h: 148 },
     { kind: 'wind', x: 1768, y: 68, w: 88, h: 180, force_x: 0, force_y: -420 },
     { kind: 'wind', x: 2216, y: 72, w: 140, h: 160, force_x: 140, force_y: -80 },
   ],
@@ -435,6 +436,8 @@ export const WORLD7_PHASE_5: LevelData = {
   // Strictly clear of axe_traps[0] (pillar_x=1780 ±48 -> [1732..1828]) and keys[0] (x=1948..1970)!
   zones: [
     { kind: 'wind', x: 892, y: 68, w: 112, h: 156, force_x: 130, force_y: -40 },
+    { kind: 'starlight_nebula', x: 960, y: 40, w: 144, h: 148 },
+    { kind: 'starlight_nebula', x: 2304, y: 40, w: 144, h: 148 },
     { kind: 'wind', x: 2500, y: 68, w: 96, h: 180, force_x: 0, force_y: -420 },
     { kind: 'wind', x: 3160, y: 68, w: 112, h: 160, force_x: 150, force_y: -70 },
   ],
@@ -469,7 +472,7 @@ export const WORLD7_PHASE_5: LevelData = {
   spiders: [{ x: 1980, vx: 40, patrol_x0: 1964, patrol_x1: 2000, frame_index: 0 }],
   jumping_spiders: [
     { x: 1352, vx: 40, patrol_x0: 1336, patrol_x1: 1368 },
-    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016 },
+    { x: 2948, vx: -50, patrol_x0: 2920, patrol_x1: 3016, hp: 3, boss: true },
   ],
   birds: [{ x: 1120, base_y: 84, vx: 54, patrol_x0: 1000, patrol_x1: 1240, frame_index: 0 }],
   faster_birds: [

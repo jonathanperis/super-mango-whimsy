@@ -158,6 +158,8 @@ export interface SpiderData {
   patrol_x0: number;
   patrol_x1: number;
   frame_index?: number;
+  hp?: number;
+  boss?: boolean;
   trackId?: string;
   trackOffset?: number;
   parentUid?: string;

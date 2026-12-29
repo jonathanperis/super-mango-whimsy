@@ -81,6 +81,8 @@ pub struct StudioEntity {
     pub rail_index: u32 = 0u32
     pub t_offset: f32 = 0.0f32
     pub reward_kind: u8 = 0u8
+    pub hp: u8 = 1u8
+    pub boss: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -414,6 +416,12 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let x = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let raw_hp = studio_doc_f32(it, "hp", 1.0f32).to_i32()
+                let is_boss = match it.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let eff_hp: u8 = if raw_hp >= 2 { std.num.min(5, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 ents.push(StudioEntity {
                     id: nid, kind: .Spider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false,
@@ -422,6 +430,8 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_patrol,
                     speed: studio_doc_f32(it, "vx", 36.0f32),
                     has_speed,
+                    hp: eff_hp,
+                    boss: is_boss,
                 })
                 nid = nid + 1u32
             }
@@ -433,6 +443,12 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let x = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let raw_hp = studio_doc_f32(it, "hp", 1.0f32).to_i32()
+                let is_boss = match it.get("boss") {
+                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
+                    .None => false,
+                }
+                let eff_hp: u8 = if raw_hp >= 2 { std.num.min(5, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 ents.push(StudioEntity {
                     id: nid, kind: .JumpingSpider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false,
@@ -441,6 +457,8 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_patrol,
                     speed: studio_doc_f32(it, "vx", 46.0f32),
                     has_speed,
+                    hp: eff_hp,
+                    boss: is_boss,
                 })
                 nid = nid + 1u32
             }
@@ -587,6 +605,12 @@ priv fn push_patrol_enemy_array(mut out: str, key: str, d: view StudioDoc, targe
             }
             if e.has_patrol {
                 out.push(",\"patrol_x0\":${e.patrol_x0.to_i32()},\"patrol_x1\":${e.patrol_x1.to_i32()}")
+            }
+            if e.hp > 1u8 {
+                out.push(",\"hp\":${e.hp}")
+            }
+            if e.boss {
+                out.push(",\"boss\":true")
             }
             out.push("}")
         }

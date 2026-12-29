@@ -958,3 +958,81 @@ test "PR42 Three.js parity: walk/sprint max speeds (100/250 px/s) and re-bouncea
     let rc2 = w_b.step(MangoFletchInput {}, dt)
     assert rc2.bud_bloom_reward == 0u8 && w_b.bonus_score == score_after_c1
 }
+
+test "Phase3 biome surface physics (.Ice slide), starlight_nebula low-grav apex, and 3-HP Crown Guardian multi-stomp" {
+    let dt = 1.0f32 / 60.0f32
+
+    // 1. Glacier .Ice terrace slides more than 2x farther than .Grass terrace after releasing Sprint
+    let j_grass = "{\"screen_count\":4,\"biome\":\"sunpetal_meadow\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":0,\"tile_height\":1,\"tile_width\":12,\"surface\":\"terrace\",\"material\":\"grass\"}]}"
+    let j_ice = "{\"screen_count\":4,\"biome\":\"frostbite_glacier\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":0,\"tile_height\":1,\"tile_width\":12,\"surface\":\"terrace\",\"material\":\"ice\"}]}"
+    let dg = std.json.Doc.parse(j_grass)?
+    let di = std.json.Doc.parse(j_ice)?
+    let wg = MangoFletchWorld.from_doc_node(dg.root())
+    let wi = MangoFletchWorld.from_doc_node(di.root())
+    let top_y = wy(platform_top_y(1.0)).to_f32()
+    wg.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, top_y, 0.08f32))
+    wg.char_state.grounded = true
+    wg.move_vx = 4.5f32
+    wi.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, top_y, 0.08f32))
+    wi.char_state.grounded = true
+    wi.move_vx = 4.5f32
+    for _ in 0..45u32 {
+        let _ = wg.step(MangoFletchInput {}, dt)
+        let _ = wi.step(MangoFletchInput {}, dt)
+    }
+    let slide_grass = wg.char_state.pos.x - 2.0f32
+    let slide_ice = wi.char_state.pos.x - 2.0f32
+    assert wi.grounded_surface == .Ice
+    assert wg.grounded_surface == .Grass
+    assert slide_ice > slide_grass * 2.0f32
+
+    // 2. starlight_nebula low-grav zone increases jump apex by > 0.35m vs normal air
+    let j_norm = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[]}"
+    let j_neb = "{\"screen_count\":4,\"biome\":\"starlight_whimsy\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"zones\":[{\"kind\":\"starlight_nebula\",\"x\":0,\"y\":0,\"w\":600,\"h\":260}]}"
+    let dn = std.json.Doc.parse(j_norm)?
+    let dnb = std.json.Doc.parse(j_neb)?
+    let wn = MangoFletchWorld.from_doc_node(dn.root())
+    let wnb = MangoFletchWorld.from_doc_node(dnb.root())
+    let max_yn = wn.char_state.pos.y
+    let max_ynb = wnb.char_state.pos.y
+    for tick in 0..70u32 {
+        let inp = MangoFletchInput { jump_pressed: tick == 1u32, jump_held: tick >= 1u32 && tick <= 35u32 }
+        let rn = wn.step(inp, dt)
+        let rnb = wnb.step(inp, dt)
+        if rn.player_pos.y > max_yn { max_yn = rn.player_pos.y }
+        if rnb.player_pos.y > max_ynb { max_ynb = rnb.player_pos.y }
+    }
+    assert max_ynb > max_yn + 0.35f32
+
+    // 3. 3-HP Crown Guardian multi-stomp: normal stomp -> hp=2 + invuln + bounce; Ground-Pound finishes -> +1000 bonus
+    let j_boss = "{\"screen_count\":4,\"biome\":\"obsidian_keep\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"jumping_spiders\":[{\"x\":240,\"vx\":40,\"patrol_x0\":200,\"patrol_x1\":320,\"hp\":3,\"boss\":true}]}"
+    let db = std.json.Doc.parse(j_boss)?
+    let wb = MangoFletchWorld.from_doc_node(db.root())
+    assert wb.enemies.len() == 1u64
+    assert wb.enemies[0].boss && wb.enemies[0].hp == 3u8 && wb.enemies[0].max_hp == 3u8
+    let ep1 = match wb.pw.position(wb.enemies[0].body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    wb.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ep1.x, ep1.y + 0.12f32, 0.08f32))
+    wb.char_state.vel.y = -3.0f32
+    wb.char_state.grounded = false
+    let _ = wb.step(MangoFletchInput {}, dt)
+    assert wb.enemies[0].alive && wb.enemies[0].hp == 2u8 && wb.enemies[0].invuln_timer > 0.3f32
+    assert wb.char_state.vel.y > 5.0f32
+    let score_hit1 = wb.bonus_score
+
+    // During invuln window, overlapping guardian deals no double hit and hurts nobody
+    let ep2 = match wb.pw.position(wb.enemies[0].body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    wb.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ep2.x, ep2.y + 0.10f32, 0.08f32))
+    wb.char_state.vel.y = -3.0f32
+    let inv_rep = wb.step(MangoFletchInput {}, dt)
+    assert wb.enemies[0].hp == 2u8 && !inv_rep.hurt
+
+    // Let invuln expire cleanly, then Ground-Pound deals 2 HP to defeat the guardian (+1000 bonus)
+    wb.enemies[0].invuln_timer = 0.0f32
+    let ep3 = match wb.pw.position(wb.enemies[0].body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    wb.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ep3.x, ep3.y + 0.12f32, 0.08f32))
+    wb.char_state.grounded = false
+    wb.ground_pound_state = 2u8
+    let _ = wb.step(MangoFletchInput {}, dt)
+    assert !wb.enemies[0].alive && wb.enemies[0].hp == 0u8
+    assert wb.bonus_score >= score_hit1 + 1000u32
+}
