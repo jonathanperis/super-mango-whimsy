@@ -1438,7 +1438,7 @@ priv fn render_frame_core(
             if br_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bpid], br_insts) }
         }
         if !skip_secondary_sh {
-            draw_prop_groups_culled_filtered(r.terrain.foreground_groups, bank, cam_x, 10.5f32, false)
+            draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, cam_x, 10.5f32)
             draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
             if bank.find_model_idx("wonder_bud") is .Some(bid) {
                 let bud_insts: Vec<fletch_3d.Instance3D> = []

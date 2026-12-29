@@ -58,13 +58,25 @@ priv fn build_orrery_rotor_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_fire_flame_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let c_base = fletch_core.Rgba.rgb(220u8, 42u8, 12u8)
-    let c_mid = fletch_core.Rgba.rgb(255u8, 134u8, 18u8)
-    let c_tip = fletch_core.Rgba.rgb(255u8, 240u8, 132u8)
-    bk_cone(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.24f32, 0.68f32, 10u32, c_base, c_mid)
-    bk_cone(mut m, math.Vec3.new(-0.10f32, 0.04f32, 0.04f32), 0.15f32, 0.48f32, 8u32, c_base, c_mid)
-    bk_cone(mut m, math.Vec3.new(0.11f32, 0.03f32, -0.03f32), 0.14f32, 0.44f32, 8u32, c_base, c_mid)
-    bk_cone(mut m, math.Vec3.new(0.0f32, 0.08f32, 0.03f32), 0.12f32, 0.52f32, 8u32, c_mid, c_tip)
+    let c_ember = fletch_core.Rgba.rgb(186u8, 28u8, 12u8)
+    let c_base = fletch_core.Rgba.rgb(236u8, 66u8, 14u8)
+    let c_mid = fletch_core.Rgba.rgb(255u8, 152u8, 28u8)
+    let c_tip = fletch_core.Rgba.rgb(255u8, 244u8, 164u8)
+    // Glowing crimson-orange ember base bed
+    bk_sphere(mut m, math.Vec3.new(0.0f32, 0.07f32, 0.0f32), 0.23f32, 0.13f32, 0.21f32, 6u32, 10u32, c_ember, c_mid)
+    // Sinuous 2-segment curved white-gold inner core plume
+    bk_tube_seg(mut m, math.Vec3.new(0.0f32, 0.08f32, 0.02f32), math.Vec3.new(0.035f32, 0.38f32, 0.03f32), 0.16f32, 0.095f32, 8u32, c_mid, c_tip)
+    bk_tube_seg(mut m, math.Vec3.new(0.035f32, 0.38f32, 0.03f32), math.Vec3.new(-0.025f32, 0.72f32, 0.01f32), 0.095f32, 0.016f32, 8u32, c_tip, fletch_core.Rgba.rgb(255u8, 252u8, 218u8))
+    // 3 asymmetric curling outer amber-orange flame licks
+    bk_tube_seg(mut m, math.Vec3.new(-0.08f32, 0.06f32, 0.01f32), math.Vec3.new(-0.20f32, 0.28f32, 0.04f32), 0.12f32, 0.072f32, 7u32, c_base, c_mid)
+    bk_tube_seg(mut m, math.Vec3.new(-0.20f32, 0.28f32, 0.04f32), math.Vec3.new(-0.09f32, 0.56f32, 0.02f32), 0.072f32, 0.014f32, 7u32, c_mid, c_tip)
+    bk_tube_seg(mut m, math.Vec3.new(0.09f32, 0.06f32, -0.02f32), math.Vec3.new(0.21f32, 0.26f32, -0.03f32), 0.115f32, 0.068f32, 7u32, c_base, c_mid)
+    bk_tube_seg(mut m, math.Vec3.new(0.21f32, 0.26f32, -0.03f32), math.Vec3.new(0.10f32, 0.52f32, -0.01f32), 0.068f32, 0.014f32, 7u32, c_mid, c_tip)
+    bk_tube_seg(mut m, math.Vec3.new(0.02f32, 0.08f32, -0.06f32), math.Vec3.new(-0.06f32, 0.34f32, -0.09f32), 0.095f32, 0.056f32, 6u32, c_ember, c_base)
+    bk_tube_seg(mut m, math.Vec3.new(-0.06f32, 0.34f32, -0.09f32), math.Vec3.new(0.04f32, 0.58f32, -0.06f32), 0.056f32, 0.012f32, 6u32, c_base, c_mid)
+    // Two rising incandescent ember sparks above flame crown
+    bk_sphere(mut m, math.Vec3.new(-0.07f32, 0.78f32, 0.03f32), 0.034f32, 0.042f32, 0.032f32, 6u32, 8u32, c_mid, c_tip)
+    bk_sphere(mut m, math.Vec3.new(0.09f32, 0.86f32, -0.02f32), 0.026f32, 0.032f32, 0.026f32, 6u32, 8u32, c_base, c_tip)
     m
 }
 
@@ -289,10 +301,10 @@ priv fn build_spring_coil_mesh() -> fletch_3d.Mesh3D {
 
 priv fn build_spring_cap_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let c_b = fletch_core.Rgba.rgb(198u8, 206u8, 212u8)
+    let c_b = fletch_core.Rgba.rgb(226u8, 232u8, 238u8)
     let c_t = fletch_core.Rgba.rgb(255u8, 255u8, 255u8)
-    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, 0.36f32, 0.0f32), 0.33f32, 0.38f32, 0.07f32, 16u32, c_b, c_t)
-    bk_sphere(mut m, math.Vec3.new(0.0f32, 0.43f32, 0.0f32), 0.38f32, 0.09f32, 0.38f32, 6u32, 14u32, c_b, c_t)
+    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, 0.36f32, 0.0f32), 0.31f32, 0.355f32, 0.06f32, 16u32, c_b, c_t)
+    bk_sphere(mut m, math.Vec3.new(0.0f32, 0.42f32, 0.0f32), 0.355f32, 0.115f32, 0.355f32, 8u32, 16u32, c_b, c_t)
     m
 }
 
@@ -438,15 +450,37 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             bk_cone(mut m, math.Vec3.new(hw * 0.56f32, -0.22f32, hz * 0.42f32), 0.034f32, -0.22f32, 6u32, ice_t, ice_b)
         },
         .StarlightWhimsy => {
-            // Quilted midnight-indigo velvet deck + gilded gold rim trim + front gold star emblem
+            // Quilted midnight-indigo velvet deck + gilded gold rim trim + festive triangular pennant bunting
             let velvet_t = fletch_core.Rgba.rgb(92u8, 68u8, 168u8)
             let velvet_b = fletch_core.Rgba.rgb(54u8, 38u8, 118u8)
-            let gold_c = fletch_core.Rgba.rgb(246u8, 206u8, 86u8)
-            let gold_hi = fletch_core.Rgba.rgb(255u8, 242u8, 168u8)
+            let gold_c = fletch_core.Rgba.rgb(252u8, 214u8, 96u8)
+            let gold_hi = fletch_core.Rgba.rgb(255u8, 246u8, 182u8)
             bk_box(mut m, math.Vec3.new(0.0f32, -0.045f32, 0.0f32), math.Vec3.new(hw, 0.045f32, hz), velvet_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 0.99f32, 0.018f32, hz * 1.02f32), gold_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 1.01f32, 0.022f32, hz * 1.04f32), gold_c)
             bk_box(mut m, math.Vec3.new(0.0f32, -0.170f32, 0.0f32), math.Vec3.new(hw * 0.80f32, 0.050f32, hz * 0.80f32), velvet_b)
-            bk_star5(mut m, math.Vec3.new(0.0f32, -0.088f32, hz + 0.024f32), 0.058f32, 0.026f32, 0.018f32, gold_hi)
+            let pen_cols: [fletch_core.Rgba; 3] = [
+                fletch_core.Rgba.rgb(255u8, 138u8, 206u8),
+                fletch_core.Rgba.rgb(255u8, 226u8, 102u8),
+                fletch_core.Rgba.rgb(112u8, 238u8, 255u8),
+            ]
+            let pen_x0: [f32; 3] = [-hw * 0.94f32, -hw * 0.30f32, hw * 0.34f32]
+            let pen_w: f32 = hw * 0.60f32
+            for pi_b in 0..3u64 {
+                let x0 = pen_x0[pi_b]
+                let x1 = x0 + pen_w
+                let xm = (x0 + x1) * 0.5f32
+                let pc = pen_cols[pi_b]
+                let pt = bk_lerp_rgba(pc, fletch_core.WHITE, 0.28f32)
+                bk_tri(
+                    mut m,
+                    math.Vec3.new(x0, -0.115f32, hz + 0.020f32),
+                    math.Vec3.new(xm, -0.205f32, hz + 0.018f32),
+                    math.Vec3.new(x1, -0.115f32, hz + 0.020f32),
+                    math.Vec3.Z,
+                    pc, pt, pc,
+                )
+            }
+            bk_star5(mut m, math.Vec3.new(0.0f32, -0.088f32, hz + 0.028f32), 0.062f32, 0.028f32, 0.018f32, gold_hi)
         },
     }
     m

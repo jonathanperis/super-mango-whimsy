@@ -57,6 +57,28 @@ priv fn draw_prop_groups_culled_filtered(groups: [PropInstanceGroup], bank: view
     }
 }
 
+priv fn draw_prop_groups_shadow_culled(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32) needs { fletch_3d.Draw3D } {
+    let lo = cam_x - half_span
+    let hi = cam_x + half_span
+    for gi in 0..groups.len() {
+        let g: view PropInstanceGroup = groups[gi]
+        if g.model_key == "fg_fern_frond" || g.model_key == "pebble" { continue }
+        if bank.find_model_idx(g.model_key) is .Some(mid) {
+            let vis: Vec<fletch_3d.Instance3D> = []
+            for ii in 0..g.instances.len() {
+                let src = g.instances[ii]
+                let ix = src.model_w[0]
+                if ix >= lo && ix <= hi {
+                    vis.push(src)
+                }
+            }
+            if vis.len() > 0u64 {
+                draw_gpu_model_instanced(bank.models[mid], vis)
+            }
+        }
+    }
+}
+
 priv fn draw_prop_groups_culled(groups: [PropInstanceGroup], bank: view AssetBank, cam_x: f32, half_span: f32) needs { fletch_3d.Draw3D } {
     draw_prop_groups_culled_ex(groups, bank, cam_x, half_span, 0.0f32, 0.0f32)
 }
@@ -318,7 +340,7 @@ priv fn draw_opaque_scene_contents(
             _ => fletch_core.Rgba.rgb(220u8, 240u8, 255u8),
         }
         let ec_str = match r.stage.biome {
-            .MagmaBasalt => 1.85f32,
+            .MagmaBasalt => 0.82f32,
             .ObsidianKeep => 0.62f32,
             .FrostbiteGlacier | .StarlightWhimsy => 1.65f32,
             .SunpetalMeadow | .CanopyGlade => 0.88f32,

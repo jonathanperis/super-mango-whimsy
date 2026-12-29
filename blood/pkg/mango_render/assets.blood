@@ -168,8 +168,8 @@ pub fn sculpt_cloud_puff_gradient(mut m: fletch_3d.Mesh3D) {
         if vy > max_y { max_y = vy }
     }
     let y_span = std.f32.max(0.05f32, max_y - min_y)
-    let bot_c = fletch_core.Rgba.rgb(148u8, 160u8, 180u8)
-    let top_c = fletch_core.Rgba.rgb(255u8, 250u8, 238u8)
+    let bot_c = fletch_core.Rgba.rgb(186u8, 200u8, 222u8)
+    let top_c = fletch_core.Rgba.rgb(255u8, 254u8, 250u8)
     for vi in 0..vlen {
         let h = std.f32.clamp((m.vertices[vi].pos.y - min_y) / y_span, 0.0f32, 1.0f32)
         let h_s = h * h * (3.0f32 - 2.0f32 * h)
