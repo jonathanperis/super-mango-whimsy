@@ -626,7 +626,8 @@ export default defineConfig(async ({ mode }) => {
             id.includes('/src/core/') ||
             id.includes('/src/level/') ||
             id.includes('/src/platform/') ||
-            id.includes('/src/render/gpuProfiler.')
+            id.includes('/src/render/gpuProfiler.') ||
+            id.includes('/src/ui/themeColorSync.')
           ) {
             return 'engine-core';
           }
