@@ -367,3 +367,93 @@ test "PR98 StudioDoc preserves clearCondition and builtin_studio_prefabs provide
     let rt_doc2 = std.json.Doc.parse(doc.to_json_string())?
     assert studio_doc_str(rt_doc2.root(), "clearCondition", "") == "no_damage"
 }
+
+test "PR99 StudioDoc physics/fluid/atmosphere round-trip, multi-select batch ops, multi-CP ClearCheck, validator autofix, and custom prefabs JSON" {
+    let raw = "{\"id\":\"pr99_full\",\"name\":\"PR99 Test\",\"biome\":\"sunpetal_meadow\",\"fluid\":\"lava\",\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"checkpoints\":[{\"x\":400,\"y\":252}],\"physics\":{\"walk_max_speed\":215,\"run_max_speed\":268,\"gravity\":520,\"jump_speed\":390,\"cam_lookahead_vx_factor\":0.35,\"cam_lookahead_max\":88,\"air_friction\":12},\"atmosphere\":{\"skyTop\":\"#182448\",\"skyHorizon\":\"#3c4a78\",\"fogColor\":\"#283256\",\"sunAngleDeg\":30,\"strataClay\":\"#995533\"},\"coins\":[{\"x\":128,\"y\":192},{\"x\":192,\"y\":192}],\"last_star\":{\"x\":1400,\"y\":212}}"
+    let parsed = std.json.Doc.parse(raw)?
+    let doc = StudioDoc.from_doc_node(parsed.root())
+    assert doc.extra_json_fields.len() == 0u64
+    assert doc.fluid_override == "lava"
+    assert doc.has_physics_override && doc.phys_walk_max_speed == 215.0f32 && doc.phys_run_max_speed == 268.0f32
+    assert doc.phys_gravity == 520.0f32 && doc.phys_jump_speed == 390.0f32
+    assert std.f32.abs(doc.phys_cam_lookahead_vx - 0.35f32) < 0.01f32 && doc.phys_cam_lookahead_max == 88.0f32
+    assert doc.phys_extra_json.len() == 1u64
+    assert doc.has_atmosphere_override && doc.atmo_sky_top == "#182448" && doc.has_atmo_sun_angle && doc.atmo_sun_angle_deg == 30.0f32
+    assert doc.atmo_extra_json.len() == 1u64
+
+    // Clear verbatim_json and verify round-trip into FletchWorld + StageVisualData
+    doc.verbatim_json = ""
+    let rt_json = doc.to_json_string()
+    let rt_doc = std.json.Doc.parse(rt_json)?
+    assert studio_doc_str(rt_doc.root(), "fluid", "") == "lava"
+    let vis = doc.to_stage_visual()
+    assert vis.has_fluid_override && vis.fluid_override == .Lava
+    assert vis.atmosphere.has_sky_top && vis.atmosphere.has_sun_angle && vis.atmosphere.sun_angle_deg == 30.0f32
+    let fw = doc.to_fletch_world()
+    assert std.f32.abs(fw.cam_lookahead_vx_factor - 0.35f32) < 0.01f32
+    assert std.f32.abs(fw.cam_lookahead_max - 88.0f32) < 0.01f32
+
+    // Multi-CP ClearCheck segment progression + rename preservation + structural reset
+    doc.sync_clear_check_segments()
+    assert doc.checkpoint_count() == 1u32
+    assert doc.pending_clear_check_count() == 2u32
+    assert !doc.record_clear_check_segment(-1)
+    assert doc.pending_clear_check_count() == 1u32
+    // Rename keeps segment progress
+    doc.name = "PR99 Renamed"
+    let _ = doc.refresh_codes()
+    assert doc.pending_clear_check_count() == 1u32
+    assert doc.record_clear_check_segment(0)
+    assert doc.is_clear_check_valid()
+    // Structural edit resets segment verification
+    let _ = doc.add_entity(.Coin, 256.0f32, 192.0f32)
+    let _ = doc.refresh_codes()
+    assert !doc.is_clear_check_valid() && doc.pending_clear_check_count() == 2u32
+
+    // Multi-select batch move, duplicate, and remove
+    let ids: Vec<u32> = []
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].kind == .Coin { ids.push(doc.entities[i].id) }
+    }
+    assert ids.len() == 3u64
+    assert doc.move_entities_by_ids(ids, 32.0f32, -16.0f32) == 3u32
+    let dup_ids = doc.duplicate_entities_by_ids(ids)
+    assert dup_ids.len() == 3u64
+    assert doc.remove_entities_by_ids(dup_ids) == 3u32
+
+    // Validator auto-fix adds FloatPlatform for uncrossable gap & GoalStar when missing
+    let bad_doc = StudioDoc.new_template(.SunpetalMeadow, "pr99_bad", "Bad Stage")
+    bad_doc.entities = [
+        StudioEntity { id: 1u32, kind: .FloorGap, x_px: 200.0f32, y_px: 252.0f32, tile_w: 8u32, tile_h: 1u32, is_pillar: false },
+    ]
+    bad_doc.next_entity_id = 2u32
+    let findings: Vec<mango_core.ReachabilityFinding> = [
+        mango_core.ReachabilityFinding {
+            is_error: true, is_gap: true, x_px: 200, screen: 1u32,
+            measured_px: 384, max_reach_px: 192, message: "Gap too wide", suggestion: "Add platform",
+        },
+    ]
+    let fixed_n = bad_doc.apply_validator_autofix(findings)
+    assert fixed_n == 2u32
+    let has_fp = false
+    let has_gs = false
+    for i in 0..bad_doc.entities.len() {
+        if bad_doc.entities[i].kind == .FloatPlatform { has_fp = true }
+        if bad_doc.entities[i].kind == .GoalStar { has_gs = true }
+    }
+    assert has_fp && has_gs
+
+    // Custom prefab JSON serialization round-trip + starter templates
+    let starters = studio_starter_templates()
+    assert starters.len() == 4u64
+    let sdoc = build_starter_template_doc(2u64)
+    assert sdoc.biome == .MagmaBasalt && sdoc.fluid_override == "lava"
+    let sp_id = doc.add_entity(.Spider, 512.0f32, 240.0f32)
+    doc.selected_entity_id = sp_id
+    if capture_prefab_from_selection("Saved Spider", doc, 16.0f32) is .Some(pf) {
+        let pfs: Vec<StudioPrefab> = [pf]
+        let pf_json = serialize_custom_prefabs_json(pfs)
+        let parsed_pfs = parse_custom_prefabs_json(pf_json)
+        assert parsed_pfs.len() == 1u64 && parsed_pfs[0].name == "Saved Spider" && !parsed_pfs[0].is_builtin
+    } else { assert false }
+}

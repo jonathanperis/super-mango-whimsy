@@ -85,14 +85,21 @@ Target: Blood Web (`/blood/`, `/blood/editor/`) and Blood Native (`mango_core`, 
 - [x] **P0:** Creator-lock `SharePack` gating (plus `PackComposer` add & `WorkshopBrowser` publish lock guards), Workshop Play Now & Remix, fix RT sprint vs `toggle_playtest` conflict (`.Select`), Studio keyboard shortcuts + `Esc` exit playtest (`apply_studio_keyboard_nav`).
 - Verified live (`066c5f4`): `7/7 HTTP/2 200`, CI/live Wasm exact match (`1505727` B gz / `3965443` B raw, `rawSha256=55ced6bce718251597c6d810be64ba8c00dda3431aa6311884b4b100573854d1`, `imports=0`, `exports=43`), `ROOT_WASM_REF=0`, `ED_WASM_REF=0`.
 
-### PR #98 — Native Blood Studio P1 UI, 7 Blueprint Tools, Inspector, Layers, 3D Preview & 1200×630 ShareCard
+### PR #98 — Native Blood Studio P1 UI, 7 Blueprint Tools, Inspector, Layers, 3D Preview & 1200×630 ShareCard (merged `cb61e0b`)
 - [x] **P1:** `clearCondition` first-class round-trip (`StudioDoc.clear_condition`) + `6` built-in prefabs (`prefab_saw_gauntlet`, `prefab_wonder_shrine`).
 - [x] **P1:** 2D Blueprint accurate `48px` tile dimensions, `7` tools (`Select`, `Place`, `Paint`, `CoinArc`, `Erase`, `Pan`, `PlayCursor`), interactive East/South/SE resize handles, and `T`/`C`/`E`/`H` tool hotkeys.
 - [x] **P1:** Inspector `Stage`/`Entity` sub-tabs (Clear Condition cycle + per-entity `X`/`Y`/`W`/`H`/surface/mode/channel/speed/HP/boss/dir/reward/vine/duration/once editors) + Layers `Enemies & Hazards` section & `[V]/[H]` visibility + `[U]/[L]` lock toggles across all 3 layer groups.
 - [x] **P1:** 3D Edit preview `Cam: Game/Hero/Close/Wide` presets, `Wonder` toggle, live Edit `Col Debug`, and `PlayCursor` spawn placement.
 - [x] **P1:** `1200×630` canonical ShareCard PNG renderer with bounds-clamped `fill_rect_img` and `400px` QR matrix.
-- Verified local: `blood check`, `apps/mango_linux`, `blood lint` (`0` warnings), `blood test 120/120`, `asan mango_steam 3/3`, `3/3 --prove` (`0 checked`), `parity_runner PASS`, `caps: []` intact.
+- Verified live (`cb61e0b`, deploy `52686186508`): `7/7 HTTP/2 200`, exact CI/live Wasm match (`1505974` B gz / `3966296` B raw, `rawSha256=9e9b93ebaef0c344d11edb97d899beb76e7156399899d21a6f5a005689634a26`, `gzSha256=f3e932d4b7e72c752d2f08e085990c8eb6dff9b1d35fc569c17d7073ba152c00`, `imports=0`, `exports=43`), `ROOT_WASM_REF=0`, `ED_WASM_REF=0`.
 
-### PR #99+ — Remaining Native Modals & Deferred Wave 2/3 Micro-Items
-- [ ] **P1:** Native Studio Physics & Camera tab, Fluid / Atmosphere overrides, marquee/multi-select, multi-CP ClearCheck, missing modals (Start Hub, Command Palette, Shortcuts, Validator+auto-fixes, Saved Library/Starters, Endless Overlay), persistent custom prefabs, responsive drawer & gamepad cursor/radial wheel.
+### PR #99 — Native Blood Studio P1 Modals, Physics/Fluid/Atmosphere Inspector, Marquee Multi-Select, Multi-CP ClearCheck & Custom Prefabs
+- [x] **P1:** `StudioDoc` first-class `fluid`, `physics` (`walk_max_speed`, `run_max_speed`, `gravity`, `jump_speed`, `cam_lookahead_vx_factor`, `cam_lookahead_max` + lossless `phys_extra_json`), and `atmosphere` (`skyTop`, `skyHorizon`, `fogColor`, `sunAngleDeg` + lossless `atmo_extra_json`) round-trip; Inspector `Stage` (`Fluid`/`Atmo`/`Sun Deg`) and `Phys` (`Classic`/`Kaizo`/`Moon`/`Reset` presets + 6 steppers).
+- [x] **P1:** Marquee box selection, multi-select cyan outlines, group drag, and batch `move_entities_by_ids` / `duplicate_entities_by_ids` / `remove_entities_by_ids` wired into Blueprint 2D and keyboard nav.
+- [x] **P1:** Multi-CP ClearCheck segment tracking (`Start -> Goal`, `CP #1..N -> Goal` with rename-safe digest tracking & structural reset) + clickable toolbar badge + Validator auto-fix (`FloatPlatform`/`BouncepadMedium`/`GoalStar`).
+- [x] **P1:** 6 new native modals in `mango_studio/modals.blood` (`StartHub`, `CommandPalette` `Ctrl/Cmd+K`, `Shortcuts` `?`, `Validator` `F4`, `SavedLibrary`, `EndlessOverlay`) + `4` starter templates + persistent `custom_prefabs.json` & `studio_library.json` in `mango_runtime/host.blood`.
+- [x] **P1:** Responsive collapsible dock drawer (`vw < 720`, `Tab` toggle) + gamepad placement crosshair reticle (`RightX/Y`) & 7-segment radial tool wheel (`LeftTrigger`).
+- Verified local: `blood check`, `apps/mango_linux`, `blood lint` (`0` warnings), `blood test 122/122`, `asan mango_steam 3/3`, `3/3 --prove` (`0 checked`), `parity_runner PASS`, `build-web-wasm` (`1530609` B gz / `4061582` B raw, `imports=0`, `exports=43`), `bunx tsc --noEmit`, `bun test 554/554`, `bun run build` (`11.31 MB`), `verify-ci-smoke ok: true`, `caps: []` intact.
+
+### Remaining Deferred Wave 2/3 Micro-Items
 - [ ] **P2:** Wave 2 (`*_rough` -> `*_height` naming + `AxeSwingSmear`, `SawSpeedBlurHalo`, `FloatIslandSkirt`, `FloatRailBogie`, `FloatCrumbleSeams`) and Wave 3 Audio micro-items (10-surface foley lookup, per-entity X stereo pan, continuous waterfall/saw loops, micro-cues, W1 3-stem curve & compressor tuning).

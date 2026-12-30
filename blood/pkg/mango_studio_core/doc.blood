@@ -202,6 +202,12 @@ pub enum StudioModal {
     StagePicker
     PackComposer
     CreatorAuth
+    StartHub
+    CommandPalette
+    Shortcuts
+    Validator
+    SavedLibrary
+    EndlessOverlay
 }
 
 pub struct WorkshopItemView {
@@ -234,7 +240,26 @@ pub struct StudioDoc {
     pub creator_verified: bool
     pub clear_check_digest: str
     pub clear_check_verified_digest: str = ""
+    pub clear_check_segment_digest: str = ""
+    pub clear_check_start_ok: bool = false
+    pub clear_check_cp_flags: Vec<bool> = []
     pub creator_seal: str = ""
+    pub fluid_override: str = ""
+    pub has_physics_override: bool = false
+    pub phys_walk_max_speed: f32 = 100.0f32
+    pub phys_run_max_speed: f32 = 250.0f32
+    pub phys_gravity: f32 = 0.0f32
+    pub phys_jump_speed: f32 = 0.0f32
+    pub phys_cam_lookahead_vx: f32 = 0.20f32
+    pub phys_cam_lookahead_max: f32 = 50.0f32
+    pub phys_extra_json: Vec<(str, str)> = []
+    pub has_atmosphere_override: bool = false
+    pub atmo_sky_top: str = ""
+    pub atmo_sky_horizon: str = ""
+    pub atmo_fog_color: str = ""
+    pub atmo_sun_angle_deg: f32 = 45.0f32
+    pub has_atmo_sun_angle: bool = false
+    pub atmo_extra_json: Vec<(str, str)> = []
     pub grid_snap: bool = true
     pub last_share_code: str
     pub dirty_3d: bool
@@ -511,15 +536,299 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
     .Some(id)
 }
 
+pub fn StudioDoc.checkpoint_count(d: view StudioDoc) -> u32 {
+    let cnt = 0u32
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .Checkpoint { cnt = cnt + 1u32 }
+    }
+    cnt
+}
+
+pub fn StudioDoc.checkpoint_positions(d: view StudioDoc) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Checkpoint {
+            out.push((e.x_px, e.y_px))
+        }
+    }
+    out
+}
+
+pub fn StudioDoc.sync_clear_check_segments(mut d: StudioDoc) {
+    let cp_n = d.checkpoint_count().to_u64()
+    if d.clear_check_segment_digest != d.clear_check_digest || d.clear_check_cp_flags.len() != cp_n {
+        if d.clear_check_segment_digest != d.clear_check_digest {
+            d.clear_check_start_ok = false
+        }
+        let next_flags: Vec<bool> = []
+        for i in 0..cp_n {
+            if d.clear_check_segment_digest == d.clear_check_digest && i < d.clear_check_cp_flags.len() {
+                next_flags.push(d.clear_check_cp_flags[i])
+            } else {
+                next_flags.push(false)
+            }
+        }
+        d.clear_check_cp_flags = next_flags
+        d.clear_check_segment_digest = d.clear_check_digest.clone()
+    }
+}
+
+pub fn StudioDoc.pending_clear_check_count(d: view StudioDoc) -> u32 {
+    let cp_n = d.checkpoint_count().to_u64()
+    if d.clear_check_segment_digest != d.clear_check_digest || d.clear_check_cp_flags.len() != cp_n {
+        return 1u32 + cp_n.to_u32()
+    }
+    let pend = if d.clear_check_start_ok { 0u32 } else { 1u32 }
+    for i in 0..d.clear_check_cp_flags.len() {
+        if !d.clear_check_cp_flags[i] { pend = pend + 1u32 }
+    }
+    pend
+}
+
+pub fn StudioDoc.record_clear_check_segment(mut d: StudioDoc, seg_idx: i32) -> bool {
+    let _ = d.refresh_codes()
+    d.sync_clear_check_segments()
+    if seg_idx < 0 {
+        d.clear_check_start_ok = true
+    } else {
+        let ui_idx = seg_idx.to_u64()
+        if ui_idx < d.clear_check_cp_flags.len() {
+            d.clear_check_cp_flags[ui_idx] = true
+        }
+    }
+    let all_ok = d.clear_check_start_ok
+    for i in 0..d.clear_check_cp_flags.len() {
+        if !d.clear_check_cp_flags[i] { all_ok = false }
+    }
+    if all_ok {
+        d.clear_check_verified_digest = d.clear_check_digest.clone()
+        d.creator_verified = true
+    }
+    d.rev = d.rev + 1u64
+    all_ok
+}
+
 pub fn StudioDoc.mark_clear_checked(mut d: StudioDoc) {
     let _ = d.refresh_codes()
     d.clear_check_verified_digest = d.clear_check_digest.clone()
+    d.clear_check_segment_digest = d.clear_check_digest.clone()
+    d.clear_check_start_ok = true
+    let cp_n = d.checkpoint_count().to_u64()
+    let flags: Vec<bool> = []
+    for _i in 0..cp_n { flags.push(true) }
+    d.clear_check_cp_flags = flags
     d.creator_verified = true
     d.rev = d.rev + 1u64
 }
 
 pub fn StudioDoc.is_clear_check_valid(d: view StudioDoc) -> bool {
     d.creator_verified && d.clear_check_digest.len() > 0u64 && d.clear_check_verified_digest == d.clear_check_digest
+}
+
+priv fn id_in_list(ids: view Vec<u32>, target: u32) -> bool {
+    for i in 0..ids.len() {
+        if ids[i] == target { return true }
+    }
+    false
+}
+
+pub fn StudioDoc.move_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>, dx_px: f32, dy_px: f32) -> u32 {
+    if ids.len() == 0u64 { return 0u32 }
+    let moved = 0u32
+    let max_x = std.f32.max(64.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+    for i in 0..d.entities.len() {
+        if id_in_list(ids, d.entities[i].id) {
+            let nx = std.f32.clamp(snap_coord(d.entities[i].x_px + dx_px, d.grid_snap), 0.0f32, max_x)
+            let ny = std.f32.clamp(snap_coord(d.entities[i].y_px + dy_px, d.grid_snap), 32.0f32, 252.0f32)
+            let actual_dx = nx - d.entities[i].x_px
+            if nx != d.entities[i].x_px || ny != d.entities[i].y_px {
+                d.entities[i].x_px = nx
+                d.entities[i].y_px = ny
+                if d.entities[i].has_patrol {
+                    d.entities[i].patrol_x0 = d.entities[i].patrol_x0 + actual_dx
+                    d.entities[i].patrol_x1 = d.entities[i].patrol_x1 + actual_dx
+                }
+                moved = moved + 1u32
+            }
+        }
+    }
+    if moved > 0u32 {
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    moved
+}
+
+pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>) -> Vec<u32> {
+    let created: Vec<u32> = []
+    if ids.len() == 0u64 { return created }
+    let orig_len = d.entities.len()
+    let max_x = std.f32.max(64.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+    for i in 0..orig_len {
+        let src = d.entities[i]
+        if !id_in_list(ids, src.id) { continue }
+        let id = d.next_entity_id
+        d.next_entity_id = d.next_entity_id + 1u32
+        let nx = std.f32.clamp(snap_coord(src.x_px + 32.0f32, d.grid_snap), 0.0f32, max_x)
+        d.entities.push(StudioEntity {
+            id,
+            kind: src.kind,
+            x_px: nx,
+            y_px: src.y_px,
+            tile_w: src.tile_w,
+            tile_h: src.tile_h,
+            is_pillar: src.is_pillar,
+            variant_flag: src.variant_flag,
+            is_crumble: src.is_crumble,
+            patrol_x0: if src.has_patrol { src.patrol_x0 + 32.0f32 } else { 0.0f32 },
+            patrol_x1: if src.has_patrol { src.patrol_x1 + 32.0f32 } else { 0.0f32 },
+            has_patrol: src.has_patrol,
+            speed: src.speed,
+            has_speed: src.has_speed,
+            rail_index: src.rail_index,
+            t_offset: src.t_offset,
+            reward_kind: src.reward_kind,
+            hp: src.hp,
+            boss: src.boss,
+            rail_layout: src.rail_layout,
+            rail_w_px: src.rail_w_px,
+            rail_h_px: src.rail_h_px,
+            end_cap: src.end_cap,
+            has_end_cap: src.has_end_cap,
+            float_mode: src.float_mode,
+            launch_vy: src.launch_vy,
+            has_launch_vy: src.has_launch_vy,
+            pad_type_code: src.pad_type_code,
+            vine_brown: src.vine_brown,
+            has_vine_type: src.has_vine_type,
+            saw_dir: src.saw_dir,
+            pswitch_duration: src.pswitch_duration,
+            has_pswitch_duration: src.has_pswitch_duration,
+            channel: src.channel,
+            has_channel: src.has_channel,
+            track_offset: src.track_offset,
+            has_track_offset: src.has_track_offset,
+            stash_id: src.stash_id,
+            has_stash_id: src.has_stash_id,
+            reward_score: src.reward_score,
+            has_reward_score: src.has_reward_score,
+            frame_index: src.frame_index,
+            has_frame_index: src.has_frame_index,
+            sensor_once: src.sensor_once,
+            has_sensor_once: src.has_sensor_once,
+            sensor_cam_zoom: src.sensor_cam_zoom,
+            has_sensor_cam_zoom: src.has_sensor_cam_zoom,
+            track_mode: src.track_mode,
+            track_active_default: src.track_active_default,
+            has_track_active_default: src.has_track_active_default,
+            wonder_coin_id: src.wonder_coin_id,
+            has_wonder_coin_id: src.has_wonder_coin_id,
+        })
+        if d.get_entity_meta_idx(src.id) is .Some(mi) {
+            let m = d.entity_meta[mi]
+            d.set_entity_meta(StudioEntityMeta {
+                entity_id: id,
+                uid: "",
+                parent_uid: m.parent_uid.clone(),
+                track_id: m.track_id.clone(),
+                material: m.material.clone(),
+                sensor_lighting: m.sensor_lighting.clone(),
+                track_nodes_json: m.track_nodes_json.clone(),
+            })
+        }
+        created.push(id)
+    }
+    if created.len() > 0u64 {
+        d.selected_entity_id = created[created.len() - 1u64]
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    created
+}
+
+pub fn StudioDoc.remove_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>) -> u32 {
+    if ids.len() == 0u64 { return 0u32 }
+    let next: Vec<StudioEntity> = []
+    let removed = 0u32
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if id_in_list(ids, e.id) {
+            removed = removed + 1u32
+            d.remove_entity_meta(e.id)
+        } else {
+            next.push(e)
+        }
+    }
+    if removed > 0u32 {
+        d.entities = next
+        d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    removed
+}
+
+pub fn StudioDoc.apply_validator_autofix(mut d: StudioDoc, findings: view Vec<mango_core.ReachabilityFinding>) -> u32 {
+    let fixed = 0u32
+    for i in 0..findings.len() {
+        let f = findings[i]
+        if !f.is_error { continue }
+        if f.is_gap {
+            let mid_x = std.f32.max(32.0f32, f.x_px.to_f32() + f.measured_px.to_f32() * 0.5f32 - 48.0f32)
+            let exists = false
+            for j in 0..d.entities.len() {
+                if d.entities[j].kind == .FloatPlatform && std.f32.abs(d.entities[j].x_px - mid_x) <= 48.0f32 {
+                    exists = true
+                }
+            }
+            if !exists {
+                let fid = d.add_entity(.FloatPlatform, mid_x, 204.0f32)
+                for j in 0..d.entities.len() {
+                    if d.entities[j].id == fid {
+                        d.entities[j].tile_w = 3u32
+                    }
+                }
+                fixed = fixed + 1u32
+            }
+        } else {
+            let bx = std.f32.max(32.0f32, f.x_px.to_f32() - 48.0f32)
+            let exists = false
+            for j in 0..d.entities.len() {
+                if (d.entities[j].kind == .BouncepadMedium || d.entities[j].kind == .BouncepadHigh) && std.f32.abs(d.entities[j].x_px - bx) <= 48.0f32 {
+                    exists = true
+                }
+            }
+            if !exists {
+                let _ = d.add_entity(.BouncepadMedium, bx, 252.0f32)
+                fixed = fixed + 1u32
+            }
+        }
+    }
+    let has_goal = false
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .GoalStar { has_goal = true }
+    }
+    if !has_goal {
+        let gx = std.f32.max(192.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 160.0f32)
+        let _ = d.add_entity(.GoalStar, gx, 212.0f32)
+        fixed = fixed + 1u32
+    }
+    if fixed > 0u32 {
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        let _ = d.refresh_codes()
+    }
+    fixed
 }
 
 pub fn trim_ascii_str(s: str) -> str {
@@ -727,7 +1036,8 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
     k == "birds" || k == "faster_birds" || k == "keys" ||
     k == "p_switches" || k == "checkpoints" || k == "last_star" ||
-    k == "tracks" || k == "sensors" || k == "clearCondition"
+    k == "tracks" || k == "sensors" || k == "clearCondition" ||
+    k == "fluid" || k == "physics" || k == "atmosphere"
 }
 
 pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
@@ -737,6 +1047,76 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let desc = studio_doc_str(lvl, "description", "")
     let seal = studio_doc_str(lvl, "creatorSeal", "")
     let clear_cond = studio_doc_str(lvl, "clearCondition", "reach_goal")
+    let fluid_override = studio_doc_str(lvl, "fluid", "")
+    let has_physics_override = false
+    let phys_walk_max_speed = 100.0f32
+    let phys_run_max_speed = 250.0f32
+    let phys_gravity = 0.0f32
+    let phys_jump_speed = 0.0f32
+    let phys_cam_lookahead_vx = 0.20f32
+    let phys_cam_lookahead_max = 50.0f32
+    let phys_extra_json: Vec<(str, str)> = []
+    if lvl.get("physics") is .Some(pn) && pn.is_object() {
+        has_physics_override = true
+        phys_walk_max_speed = studio_doc_f32(pn, "walk_max_speed", 100.0f32)
+        phys_run_max_speed = studio_doc_f32(pn, "run_max_speed", 250.0f32)
+        phys_gravity = studio_doc_f32(pn, "gravity", 0.0f32)
+        phys_jump_speed = studio_doc_f32(pn, "jump_speed", 0.0f32)
+        phys_cam_lookahead_vx = studio_doc_f32(pn, "cam_lookahead_vx_factor", 0.20f32)
+        phys_cam_lookahead_max = studio_doc_f32(pn, "cam_lookahead_max", 50.0f32)
+        let p_copy = pn
+        let pit = p_copy.fields()
+        while true {
+            match pit.next(p_copy) {
+                .Some(pf) => {
+                    let pk = pf.key_str()
+                    let owned_p = pk == "walk_max_speed" || pk == "run_max_speed" || pk == "gravity"
+                        || pk == "jump_speed" || pk == "cam_lookahead_vx_factor" || pk == "cam_lookahead_max"
+                    if !owned_p {
+                        if p_copy.get(pk.clone()) is .Some(pv) {
+                            phys_extra_json.push((pk, mango_core.canonical_doc_node_to_json(pv)))
+                        }
+                    }
+                }
+                .None => { break }
+            }
+        }
+    }
+    let has_atmosphere_override = false
+    let atmo_sky_top = ""
+    let atmo_sky_horizon = ""
+    let atmo_fog_color = ""
+    let atmo_sun_angle_deg = 45.0f32
+    let has_atmo_sun_angle = false
+    let atmo_extra_json: Vec<(str, str)> = []
+    if lvl.get("atmosphere") is .Some(an) && an.is_object() {
+        has_atmosphere_override = true
+        atmo_sky_top = studio_doc_str(an, "skyTop", "")
+        atmo_sky_horizon = studio_doc_str(an, "skyHorizon", "")
+        atmo_fog_color = studio_doc_str(an, "fogColor", "")
+        if an.get("sunAngleDeg") is .Some(sv) {
+            if sv.as_f64() is .Some(sn) {
+                has_atmo_sun_angle = true
+                atmo_sun_angle_deg = sn.to_f32()
+            }
+        }
+        let a_copy = an
+        let ait = a_copy.fields()
+        while true {
+            match ait.next(a_copy) {
+                .Some(af) => {
+                    let ak = af.key_str()
+                    let owned_a = ak == "skyTop" || ak == "skyHorizon" || ak == "fogColor" || ak == "sunAngleDeg"
+                    if !owned_a {
+                        if a_copy.get(ak.clone()) is .Some(av) {
+                            atmo_extra_json.push((ak, mango_core.canonical_doc_node_to_json(av)))
+                        }
+                    }
+                }
+                .None => { break }
+            }
+        }
+    }
     let par = match lvl.get("par_time") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 45u32 }, .None => 45u32 }, .None => 45u32 }
     let diff = match lvl.get("difficulty") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 1u32 }, .None => 1u32 }, .None => 1u32 }
     let sx = studio_doc_f32(lvl, "player_start_x", 64.0f32)
@@ -1396,7 +1776,24 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
         entities: ents, entity_meta, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
-        creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, clear_condition: clear_cond, grid_snap: true, last_share_code: "", dirty_3d: true,
+        creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, clear_condition: clear_cond,
+        fluid_override,
+        has_physics_override,
+        phys_walk_max_speed,
+        phys_run_max_speed,
+        phys_gravity,
+        phys_jump_speed,
+        phys_cam_lookahead_vx,
+        phys_cam_lookahead_max,
+        phys_extra_json,
+        has_atmosphere_override,
+        atmo_sky_top,
+        atmo_sky_horizon,
+        atmo_fog_color,
+        atmo_sun_angle_deg,
+        has_atmo_sun_angle,
+        atmo_extra_json,
+        grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
         verbatim_json: mango_core.canonical_doc_node_to_json(lvl.clone()),
     }
@@ -1924,6 +2321,55 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     if d.clear_condition.len() > 0u64 && d.clear_condition != "reach_goal" {
         out.push(",\"clearCondition\":${mango_core.json_quote_str(d.clear_condition)}")
     }
+    if d.fluid_override.len() > 0u64 {
+        out.push(",\"fluid\":${mango_core.json_quote_str(d.fluid_override)}")
+    }
+    if d.has_physics_override {
+        out.push(",\"physics\":{\"walk_max_speed\":${d.phys_walk_max_speed},\"run_max_speed\":${d.phys_run_max_speed},\"cam_lookahead_vx_factor\":${d.phys_cam_lookahead_vx},\"cam_lookahead_max\":${d.phys_cam_lookahead_max}")
+        if d.phys_gravity > 0.0f32 {
+            out.push(",\"gravity\":${d.phys_gravity}")
+        }
+        if d.phys_jump_speed > 0.0f32 {
+            out.push(",\"jump_speed\":${d.phys_jump_speed}")
+        }
+        for pi in 0..d.phys_extra_json.len() {
+            let pk = d.phys_extra_json[pi].0.clone()
+            let pv = d.phys_extra_json[pi].1.clone()
+            out.push(",${mango_core.json_quote_str(pk)}:${pv}")
+        }
+        out.push("}")
+    }
+    if d.has_atmosphere_override {
+        out.push(",\"atmosphere\":{")
+        let af_first = true
+        if d.atmo_sky_top.len() > 0u64 {
+            out.push("\"skyTop\":${mango_core.json_quote_str(d.atmo_sky_top)}")
+            af_first = false
+        }
+        if d.atmo_sky_horizon.len() > 0u64 {
+            if !af_first { out.push(",") }
+            af_first = false
+            out.push("\"skyHorizon\":${mango_core.json_quote_str(d.atmo_sky_horizon)}")
+        }
+        if d.atmo_fog_color.len() > 0u64 {
+            if !af_first { out.push(",") }
+            af_first = false
+            out.push("\"fogColor\":${mango_core.json_quote_str(d.atmo_fog_color)}")
+        }
+        if d.has_atmo_sun_angle {
+            if !af_first { out.push(",") }
+            af_first = false
+            out.push("\"sunAngleDeg\":${d.atmo_sun_angle_deg}")
+        }
+        for ai in 0..d.atmo_extra_json.len() {
+            if !af_first { out.push(",") }
+            af_first = false
+            let ak = d.atmo_extra_json[ai].0.clone()
+            let av = d.atmo_extra_json[ai].1.clone()
+            out.push("${mango_core.json_quote_str(ak)}:${av}")
+        }
+        out.push("}")
+    }
     if d.creator_seal.len() > 0u64 {
         out.push(",\"creatorSeal\":${mango_core.json_quote_str(d.creator_seal)}")
     }
@@ -1945,6 +2391,7 @@ pub fn StudioDoc.refresh_codes(mut d: StudioDoc) -> str {
     } catch {
         std.json.Bad { .. } => "0000000000000000"
     }
+    d.sync_clear_check_segments()
     d.creator_verified = d.clear_check_verified_digest.len() > 0u64 && d.clear_check_verified_digest == d.clear_check_digest
     d.rev = d.rev + 1u64
     j

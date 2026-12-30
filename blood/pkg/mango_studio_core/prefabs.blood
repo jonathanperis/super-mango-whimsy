@@ -259,3 +259,181 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
     }
     inserted
 }
+
+pub fn serialize_custom_prefabs_json(prefabs: view Vec<StudioPrefab>) -> str {
+    let out = "{\"prefabs\":["
+    let first = true
+    for i in 0..prefabs.len() {
+        let pf = prefabs[i]
+        if pf.is_builtin { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"id\":${mango_core.json_quote_str(pf.id)},\"name\":${mango_core.json_quote_str(pf.name)},\"subtitle\":${mango_core.json_quote_str(pf.subtitle)},\"entities\":[")
+        for j in 0..pf.entities.len() {
+            let pe = pf.entities[j]
+            if j > 0u64 { out.push(",") }
+            let ki: u32 = studio_entity_kind_to_code(pe.kind)
+            out.push("{\"dx\":${pe.dx_px},\"dy\":${pe.dy_px},\"k\":${ki},\"tw\":${pe.tile_w},\"th\":${pe.tile_h},\"pil\":${if pe.is_pillar { "true" } else { "false" }},\"vf\":${if pe.variant_flag { "true" } else { "false" }},\"cr\":${if pe.is_crumble { "true" } else { "false" }},\"hp\":${pe.hp},\"boss\":${if pe.boss { "true" } else { "false" }},\"rw\":${pe.reward_kind},\"fm\":${pe.float_mode},\"ch\":${pe.channel},\"hch\":${if pe.has_channel { "true" } else { "false" }},\"spd\":${pe.speed},\"hspd\":${if pe.has_speed { "true" } else { "false" }},\"hp0\":${if pe.has_patrol { "true" } else { "false" }},\"px0\":${pe.patrol_dx0},\"px1\":${pe.patrol_dx1},\"sdir\":${pe.saw_dir.to_i32()},\"rl\":${pe.rail_layout},\"rwp\":${pe.rail_w_px},\"rhp\":${pe.rail_h_px},\"ec\":${pe.end_cap},\"hec\":${if pe.has_end_cap { "true" } else { "false" }},\"lvy\":${pe.launch_vy},\"hlvy\":${if pe.has_launch_vy { "true" } else { "false" }},\"pt\":${pe.pad_type_code},\"vb\":${if pe.vine_brown { "true" } else { "false" }},\"hvt\":${if pe.has_vine_type { "true" } else { "false" }},\"psd\":${pe.pswitch_duration},\"hpsd\":${if pe.has_pswitch_duration { "true" } else { "false" }},\"to\":${pe.track_offset},\"hto\":${if pe.has_track_offset { "true" } else { "false" }},\"fi\":${pe.frame_index},\"hfi\":${if pe.has_frame_index { "true" } else { "false" }},\"ri\":${pe.rail_index},\"tof\":${pe.t_offset}}")
+        }
+        out.push("]}")
+    }
+    out.push("]}")
+    out
+}
+
+priv fn studio_entity_kind_to_code(k: StudioEntityKind) -> u32 {
+    let kinds = studio_palette_kinds()
+    for i in 0..kinds.len() {
+        if kinds[i] == k { return i.to_u32() }
+    }
+    0u32
+}
+
+priv fn code_to_studio_entity_kind(code: u32) -> StudioEntityKind {
+    let kinds = studio_palette_kinds()
+    if code.to_u64() < kinds.len() { kinds[code.to_u64()] } else { .Coin }
+}
+
+priv fn pf_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn pf_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() { .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback }, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn pf_i32(node: view std.json.DocNode, key: str, fallback: i32) -> i32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() { .Some(n) => n.to_i32(), .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn pf_bool(node: view std.json.DocNode, key: str, fallback: bool) -> bool {
+    match node.get(key) {
+        .Some(v) => match v.as_bool() { .Some(b) => b, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn pf_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => fallback.clone() },
+        .None => fallback.clone(),
+    }
+}
+
+pub fn parse_custom_prefabs_json(json_text: str) -> Vec<StudioPrefab> {
+    let out: Vec<StudioPrefab> = []
+    if json_text.len() == 0u64 { return out }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_text)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(doc) = parsed else { return out }
+    let .Some(arr) = doc.root().get("prefabs") else { return out }
+    for i in 0..arr.len() {
+        if arr.at(i) is .Some(pn) {
+            let ents: Vec<StudioPrefabEntity> = []
+            if pn.get("entities") is .Some(ea) {
+                for j in 0..ea.len() {
+                    if ea.at(j) is .Some(en) {
+                        let sdir_i = pf_i32(en, "sdir", 1)
+                        ents.push(StudioPrefabEntity {
+                            dx_px: pf_f32(en, "dx", 0.0f32),
+                            dy_px: pf_f32(en, "dy", 0.0f32),
+                            kind: code_to_studio_entity_kind(pf_u32(en, "k", 0u32)),
+                            tile_w: std.num.max(1u32, pf_u32(en, "tw", 1u32)),
+                            tile_h: std.num.max(1u32, pf_u32(en, "th", 1u32)),
+                            is_pillar: pf_bool(en, "pil", false),
+                            variant_flag: pf_bool(en, "vf", false),
+                            is_crumble: pf_bool(en, "cr", false),
+                            patrol_dx0: pf_f32(en, "px0", 0.0f32),
+                            patrol_dx1: pf_f32(en, "px1", 0.0f32),
+                            has_patrol: pf_bool(en, "hp0", false),
+                            speed: pf_f32(en, "spd", 0.0f32),
+                            has_speed: pf_bool(en, "hspd", false),
+                            rail_index: pf_u32(en, "ri", 0u32),
+                            t_offset: pf_f32(en, "tof", 0.0f32),
+                            reward_kind: pf_u32(en, "rw", 0u32).to_u8(),
+                            hp: std.num.max(1u32, pf_u32(en, "hp", 1u32)).to_u8(),
+                            boss: pf_bool(en, "boss", false),
+                            rail_layout: pf_u32(en, "rl", 1u32).to_u8(),
+                            rail_w_px: pf_f32(en, "rwp", 192.0f32),
+                            rail_h_px: pf_f32(en, "rhp", 96.0f32),
+                            end_cap: pf_f32(en, "ec", 0.0f32),
+                            has_end_cap: pf_bool(en, "hec", false),
+                            float_mode: pf_u32(en, "fm", 0u32).to_u8(),
+                            launch_vy: pf_i32(en, "lvy", 0),
+                            has_launch_vy: pf_bool(en, "hlvy", false),
+                            pad_type_code: pf_u32(en, "pt", 0u32).to_u8(),
+                            vine_brown: pf_bool(en, "vb", false),
+                            has_vine_type: pf_bool(en, "hvt", false),
+                            saw_dir: if sdir_i < 0 { -1i8 } else { 1i8 },
+                            pswitch_duration: pf_f32(en, "psd", 0.0f32),
+                            has_pswitch_duration: pf_bool(en, "hpsd", false),
+                            channel: pf_u32(en, "ch", 0u32).to_u8(),
+                            has_channel: pf_bool(en, "hch", false),
+                            track_offset: pf_f32(en, "to", 0.0f32),
+                            has_track_offset: pf_bool(en, "hto", false),
+                            frame_index: pf_i32(en, "fi", 0),
+                            has_frame_index: pf_bool(en, "hfi", false),
+                        })
+                    }
+                }
+            }
+            if ents.len() > 0u64 {
+                out.push(StudioPrefab {
+                    id: pf_str(pn, "id", "custom_${i}"),
+                    name: pf_str(pn, "name", "Custom Stamp"),
+                    subtitle: pf_str(pn, "subtitle", "Saved personal stamp"),
+                    entities: ents,
+                    is_builtin: false,
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn studio_starter_templates() -> [(str, str, mango_core.BiomeId); 4] {
+    [
+        ("starter_meadow", "Meadow Sprint", .SunpetalMeadow),
+        ("starter_canopy", "Canopy Climb", .CanopyGlade),
+        ("starter_magma", "Magma Gauntlet", .MagmaBasalt),
+        ("starter_glacier", "Glacier Bounce Spire", .FrostbiteGlacier),
+    ]
+}
+
+pub fn build_starter_template_doc(idx: u64) -> StudioDoc {
+    let list = studio_starter_templates()
+    let ci = if idx < 4u64 { idx } else { 0u64 }
+    let meta = list[ci]
+    let doc = StudioDoc.new_template(meta.2, meta.0, meta.1)
+    if ci == 1u64 {
+        let _ = doc.add_entity(.Vine, 480.0f32, 128.0f32)
+        let _ = doc.add_entity(.Checkpoint, 768.0f32, 252.0f32)
+        let _ = doc.add_entity(.Platform, 896.0f32, 176.0f32)
+        let _ = doc.add_entity(.WonderFlower, 960.0f32, 144.0f32)
+    } else if ci == 2u64 {
+        doc.lighting = .AlpenglowSunset
+        doc.fluid_override = "lava"
+        let _ = doc.add_entity(.CircularSaw, 512.0f32, 192.0f32)
+        let _ = doc.add_entity(.FireFlame, 880.0f32, 252.0f32)
+        let _ = doc.add_entity(.AxeTrap, 1088.0f32, 128.0f32)
+        let _ = doc.add_entity(.Checkpoint, 704.0f32, 252.0f32)
+    } else if ci == 3u64 {
+        doc.lighting = .MistyDawn
+        doc.fluid_override = "ice_chasm"
+        let _ = doc.add_entity(.BouncepadHigh, 320.0f32, 252.0f32)
+        let _ = doc.add_entity(.FloatPlatform, 464.0f32, 160.0f32)
+        let _ = doc.add_entity(.StarGreen, 688.0f32, 128.0f32)
+        let _ = doc.add_entity(.Checkpoint, 800.0f32, 252.0f32)
+    }
+    doc.verbatim_json = ""
+    let _ = doc.refresh_codes()
+    doc
+}

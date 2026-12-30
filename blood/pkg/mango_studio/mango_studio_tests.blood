@@ -319,3 +319,68 @@ test "PR98 StudioTool switching, layer visibility/lock helpers, Inspector Entity
         assert r2.split_second.h > 0
     }
 }
+
+test "PR99 all 6 new modals, Inspector Phys subtab, responsive drawer, group keyboard ops, and gamepad radial wheel" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "pr99_modals", "Modal Suite")
+    let st = StudioAppState.new_with_doc(move doc)
+
+    // Keyboard modal triggers & drawer toggle
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { open_command_palette: true })
+    assert st.modal == .CommandPalette
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { escape: true })
+    assert st.modal == .None
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { open_shortcuts: true })
+    assert st.modal == .Shortcuts
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { escape: true })
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { open_validator: true })
+    assert st.modal == .Validator
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { escape: true })
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { toggle_dock_drawer: true })
+    assert st.dock_drawer_open
+
+    // Group duplicate & delete via keyboard nav
+    let coin_ids: Vec<u32> = []
+    for i in 0..st.doc.entities.len() {
+        if st.doc.entities[i].kind == .Coin { coin_ids.push(st.doc.entities[i].id) }
+    }
+    assert coin_ids.len() >= 2u64
+    let coin_count = coin_ids.len()
+    let base_len = st.doc.entities.len()
+    st.selected_ids = coin_ids
+    let (gd_rl, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { duplicate: true })
+    assert gd_rl && st.doc.entities.len() == base_len + coin_count
+    let (grm_rl, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { delete_selected: true })
+    assert grm_rl && st.doc.entities.len() == base_len
+
+    // Gamepad cursor reticle & radial tool wheel
+    let _ = apply_studio_gamepad_nav(mut st, StudioGamepadNav { cursor_dx: 36.0f32, cursor_dy: -16.0f32 })
+    assert st.gp_cursor_active && st.gp_cursor_x > 200.0f32 && st.gp_cursor_y < 200.0f32
+    let _ = apply_studio_gamepad_nav(mut st, StudioGamepadNav { radial_held: true, radial_x: -1.0f32, radial_y: 0.0f32 })
+    assert st.gp_radial_open && st.gp_radial_idx == 3
+    let _ = apply_studio_gamepad_nav(mut st, StudioGamepadNav { radial_held: false })
+    assert !st.gp_radial_open && st.active_tool == .CoinArc
+
+    // Render all 6 new modals + Inspector Phys sub-tab + mobile responsive drawer cleanly in Headless.Software
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        st.tab = .Inspector
+        st.inspector_subtab = 2
+        let modals: [mango_studio_core.StudioModal; 6] = [
+            .StartHub, .CommandPalette, .Shortcuts, .Validator, .SavedLibrary, .EndlessOverlay,
+        ]
+        for mi in 0..6u64 {
+            st.modal = modals[mi]
+            ui.begin_frame_raw(empty_ui_raw_input(), [])
+            let mr = draw_studio_frame(mut ui, vp, mut st)
+            ui.end_frame()
+            assert mr.background_gated
+        }
+        st.modal = .None
+        st.dock_drawer_open = true
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rr = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 480, h: 800 }, mut st)
+        ui.end_frame()
+        assert rr.preview_rect.w > 0
+    }
+}
