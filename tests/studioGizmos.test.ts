@@ -71,6 +71,22 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     expect(shellSrc).toContain('GpuPerfOverlay');
     expect(shellSrc).toContain('toggleGpuPerfOverlay');
     expect(shellSrc).toContain('setLiveCameraPose');
+    // Wave 12 parity contracts: hover ref, layer gating, wheel zoom/pan, bfcache, KeyR, F3 sync, quality toggles, digest key
+    expect(src).toContain('getHoverRef(): EntityRef | null');
+    expect(src).toContain('layerLocked[layer] || this._store.layerVisible[layer] === false');
+    expect(src).toContain('0.62, 1.65');
+    expect(shellSrc).toContain('lastPlaytestStartPos');
+    expect(shellSrc).toContain("e.code === 'KeyR'");
+    expect(shellSrc).toContain('gizmos?.getHoverRef()');
+    expect(shellSrc).toContain('controller?.setStudioTimeScale(slowMoScale)');
+    expect(shellSrc).toContain('__EDITOR_ERROR__');
+    expect(shellSrc).toContain('if (ev.persisted) return;');
+    expect(shellSrc).toContain('controller?.dispose()');
+    const shellBootSrc = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/shell.ts'), 'utf8');
+    expect(shellBootSrc).toContain('const dstAspect = outW / outH;');
+    expect(shellBootSrc).toContain('if (ev.persisted) return;');
+    const htmlTitleSrc = fs.readFileSync(path.resolve(import.meta.dir, '../blood/editor/index.html'), 'utf8');
+    expect(htmlTitleSrc).toContain('<title>Super Mango Whimsy Studio — 3D Diorama Level Editor</title>');
   });
 
   test('computeBloodEditCamX matches main.blood landscape and portrait floors', () => {

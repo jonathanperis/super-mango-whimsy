@@ -902,9 +902,12 @@ export class BloodWebAudio {
     this.playBuffer('pause_open', { gain: 0.56, rate: 1.0 });
   }
 
-  playStudioCue(kind: 'place' | 'erase' | 'undo' | 'redo' | 'clear'): void {
+  playStudioCue(kind: 'place' | 'erase' | 'undo' | 'redo' | 'clear' | 'paint' | 'prefab' | 'assist'): void {
     if (!this.allowTrigger(`studio_${kind}`, 40)) return;
     if (kind === 'place') this.playToneBurst([587.33, 783.99], 0.02, 0.08, 0.045, 'triangle');
+    else if (kind === 'paint') this.playToneBurst([659.25], 0.015, 0.055, 0.036, 'triangle');
+    else if (kind === 'prefab') this.playToneBurst([523.25, 659.25, 783.99], 0.024, 0.11, 0.05, 'triangle');
+    else if (kind === 'assist') this.playToneBurst([659.25, 987.77], 0.022, 0.09, 0.044, 'sine');
     else if (kind === 'erase') this.playToneBurst([392, 261.63], 0.02, 0.08, 0.042, 'sine');
     else if (kind === 'undo') this.playToneBurst([493.88, 369.99], 0.022, 0.08, 0.04, 'triangle');
     else if (kind === 'redo') this.playToneBurst([369.99, 493.88], 0.022, 0.08, 0.04, 'triangle');

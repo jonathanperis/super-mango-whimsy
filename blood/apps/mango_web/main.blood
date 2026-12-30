@@ -1096,6 +1096,7 @@ pub fn mango_web_start_playtest_at(handle: u64, x_px: f32, y_px: f32, debug_over
     sess.studio_step_paused = false
     sess.studio_step_once = false
     sess.studio_wonder_preview = false
+    sess.hit_stop_timer = 0.0f32
     sess.wonder_mix = 0.0f32
     sess.playtest_death_count = 0u32
     sess.playtest_last_death_pit = false
@@ -1467,57 +1468,78 @@ pub fn mango_web_step_and_render(
                     dt * sess.studio_time_scale
                 }
                 if sess.studio_mode == .Playtest && eff_st_dt > 0.0f32 {
-                    let (p_inp, _) = read_web_gameplay_input()
-                    let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
-                    p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                    let rep = sess.fw.step(p_inp, eff_st_dt)
-                    sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, eff_st_dt)
-                    if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
-                    if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
-                    sess.renderer.on_step_fx(rep, sess.fw, eff_st_dt)
-                    sess.mango_facing_right = rep.facing_dir >= 0i8
-                    sess.pose_driver.on_step(rep, sess.t_sec, eff_st_dt)
-                    mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, p_inp.sprint, sess.t_sec)
-                    if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
-                    else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
-                    else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
-                    else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
-                    if rep.game_over {
-                        sess.playtest_death_count = sess.playtest_death_count + 1u32
-                        let dx_px = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
-                        let dy_px = (mango_core.py_from_wy(rep.player_pos.y.to_f64()) - 32.0).to_f32()
-                        sess.playtest_last_death_x_px = dx_px
-                        sess.playtest_last_death_y_px = dy_px
-                        sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
-                        sess.fw = sess.doc.to_fletch_world()
-                        if sess.playtest_spawn_custom {
-                            let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
-                            sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
-                            sess.fw.respawn_pos = sp
-                        }
-                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                        sess.mango_facing_right = reset_mango_anim(mut sess.bank)
-                        sess.pose_driver.reset()
-                        reset_edge_trackers(mut sess)
-                        sess.playtest_time_sec = 0.0f32
-                        sess.playtest_step_count = 0u32
-                        sess.playtest_coins = 0u32
-                        sess.playtest_wonder_coins = 0u32
-                        sess.playtest_grounded = true
-                        sess.playtest_goal_reached = false
-                        sess.playtest_player_x = sess.fw.char_state.pos.x
-                        sess.playtest_player_y = sess.fw.char_state.pos.y
+                    if sess.playtest_goal_reached {
+                        sess.pose_driver.step_victory(eff_st_dt)
+                        sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
+                    } else if sess.hit_stop_timer > 0.0f32 {
+                        sess.hit_stop_timer = std.f32.max(0.0f32, sess.hit_stop_timer - eff_st_dt)
                     } else {
-                        sess.playtest_step_count = sess.playtest_step_count + 1u32
-                        sess.playtest_player_x = rep.player_pos.x
-                        sess.playtest_player_y = rep.player_pos.y
-                        sess.playtest_grounded = rep.grounded
-                        sess.playtest_coins = rep.coins_collected
-                        sess.playtest_wonder_coins = rep.wonder_coins_collected
-                        sess.playtest_time_sec = sess.playtest_time_sec + eff_st_dt
-                        sess.playtest_goal_reached = rep.goal_reached
+                        let (p_inp, _) = read_web_gameplay_input()
+                        let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                        p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                        let rep = sess.fw.step(p_inp, eff_st_dt)
+                        sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, eff_st_dt)
+                        if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
+                        if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
+                        sess.renderer.on_step_fx(rep, sess.fw, eff_st_dt)
+                        sess.mango_facing_right = rep.facing_dir >= 0i8
+                        sess.pose_driver.on_step(rep, sess.t_sec, eff_st_dt)
+                        mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, p_inp.sprint, sess.t_sec)
+                        if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
+                        else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
+                        else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
+                        else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
+                        if rep.bud_bloom_reward != 0u8 {
+                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                        }
+                        if rep.bloom_hop_triggered {
+                            sess.bloom_hop_count = sess.bloom_hop_count + 1u32
+                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                            sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
+                        }
+                        if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
+                        if rep.goal_blocked_reason.len() > 0u64 {
+                            sess.hud.toast_text = rep.goal_blocked_reason
+                            sess.toast_timer = 2.6f32
+                        }
+                        if rep.game_over {
+                            sess.hit_stop_timer = 0.0f32
+                            sess.playtest_death_count = sess.playtest_death_count + 1u32
+                            let dx_px = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
+                            let dy_px = (mango_core.py_from_wy(rep.player_pos.y.to_f64()) - 32.0).to_f32()
+                            sess.playtest_last_death_x_px = dx_px
+                            sess.playtest_last_death_y_px = dy_px
+                            sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
+                            sess.fw = sess.doc.to_fletch_world()
+                            if sess.playtest_spawn_custom {
+                                let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
+                                sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
+                                sess.fw.respawn_pos = sp
+                            }
+                            sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                            sess.mango_facing_right = reset_mango_anim(mut sess.bank)
+                            sess.pose_driver.reset()
+                            reset_edge_trackers(mut sess)
+                            sess.playtest_time_sec = 0.0f32
+                            sess.playtest_step_count = 0u32
+                            sess.playtest_coins = 0u32
+                            sess.playtest_wonder_coins = 0u32
+                            sess.playtest_grounded = true
+                            sess.playtest_goal_reached = false
+                            sess.playtest_player_x = sess.fw.char_state.pos.x
+                            sess.playtest_player_y = sess.fw.char_state.pos.y
+                        } else {
+                            sess.playtest_step_count = sess.playtest_step_count + 1u32
+                            sess.playtest_player_x = rep.player_pos.x
+                            sess.playtest_player_y = rep.player_pos.y
+                            sess.playtest_grounded = rep.grounded
+                            sess.playtest_coins = rep.coins_collected
+                            sess.playtest_wonder_coins = rep.wonder_coins_collected
+                            sess.playtest_time_sec = sess.playtest_time_sec + eff_st_dt
+                            sess.playtest_goal_reached = rep.goal_reached
+                        }
+                        if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
                     }
-                    if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
                 }
                 let focus_x = if sess.studio_mode == .Playtest { sess.playtest_player_x } else { mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32() }
                 let focus_y = if sess.studio_mode == .Playtest { sess.playtest_player_y } else { mango_core.wy(sess.doc.player_start_y.to_f64()).to_f32() }

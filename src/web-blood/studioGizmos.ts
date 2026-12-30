@@ -28,6 +28,7 @@ import { ENTITY_CATALOG, type EntityKind } from '../editor/catalog';
 import {
   getEntityBoundsPx,
   getEntityData,
+  getEntityLayer,
   listEntityRefs,
   type EditorStore,
   type EntityRef,
@@ -429,12 +430,16 @@ export class BloodStudioGizmoOverlay {
 
   setZoomMul(zoomMul: number): void {
     if (Number.isFinite(zoomMul) && zoomMul > 0) {
-      this._zoomMul = clampNum(zoomMul, 0.55, 1.85);
+      this._zoomMul = clampNum(zoomMul, 0.62, 1.65);
     }
   }
 
   getZoomMul(): number {
     return this._zoomMul;
+  }
+
+  getHoverRef(): EntityRef | null {
+    return this._hoverRef;
   }
 
   setLiveCameraPose(eye: Vec3, target: Vec3, fovy: number): void {
@@ -514,6 +519,8 @@ export class BloodStudioGizmoOverlay {
   private _selectionHandles(): HandleDescriptor[] {
     if (!this._enabled || this._playing || this._store.selection.length !== 1) return [];
     const ref = this._store.selection[0];
+    const layer = getEntityLayer(ref.kind);
+    if (this._store.layerLocked[layer] || this._store.layerVisible[layer] === false) return [];
     return [
       ...getResizeHandlesForEntity(this._store.level, ref),
       ...getPatrolHandlesForEntity(this._store.level, ref),
@@ -1049,15 +1056,15 @@ export class BloodStudioGizmoOverlay {
   private readonly _onWheel = (ev: WheelEvent): void => {
     if (this._playing) return;
     ev.preventDefault();
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
-      const factor = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
-      this._zoomMul = clampNum(this._zoomMul * factor, 0.55, 1.85);
-      this._cb.onZoomDelta?.(this._zoomMul);
-      this.render();
+    if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
+      const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+      this._cb.onPanDeltaXPx(delta * 0.65);
       return;
     }
-    const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
-    this._cb.onPanDeltaXPx(delta * 0.65);
+    const factor = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
+    this._zoomMul = clampNum(this._zoomMul * factor, 0.62, 1.65);
+    this._cb.onZoomDelta?.(this._zoomMul);
+    this.render();
   };
 
   private readonly _onContextMenu = (ev: MouseEvent): void => {
@@ -1132,6 +1139,9 @@ export class BloodStudioGizmoOverlay {
     if (store.isCreatorLocked) {
       const ref = hitTestEntitiesInLevel(store.level, store.layerVisible, store.layerLocked, hit.rawX, hit.rawY, 1.0, true, false);
       store.setSelection(ref ? [ref] : []);
+      if (store.tool !== 'select') {
+        this._cb.onToast?.('Only the creator can edit or export this shared phase.', 'warn');
+      }
       this.render();
       return;
     }
@@ -1391,6 +1401,7 @@ export class BloodStudioGizmoOverlay {
       this._store.commitTransaction('3D Resize');
     } else if (drag.mode === 'place') {
       this._store.commitTransaction('3D Place');
+      if (drag.badgeText) this._cb.onToast?.(drag.badgeText, 'ok');
     } else if (drag.mode === 'paint') {
       if (drag.stampedAny) this._store.commitTransaction('3D Paint');
       else this._store.cancelTransaction();

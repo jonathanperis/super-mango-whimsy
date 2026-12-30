@@ -188,7 +188,7 @@ function resolveTemplateById(idOrKey: string): LevelData | null {
   if (starter) return structuredClone(starter.level);
   if (KNOWN_WORLD1_KEYS.has(norm)) return createRemixCopy(cloneWorld1Phase(norm));
   const campaignMatch = findCampaignStage(norm);
-  if (campaignMatch) return cloneLevelData(campaignMatch);
+  if (campaignMatch) return createRemixCopy(cloneLevelData(campaignMatch));
   return null;
 }
 
@@ -233,7 +233,7 @@ function saveStudioQuality(tier: QualityTier): void {
 }
 
 function computeBestClearKey(level: LevelData): string {
-  return `${level.id || 'custom'}::${level.phaseCode || '1-1'}::${worldWidthPx(level)}`;
+  return computeClearCheckDigest(level);
 }
 
 function loadBestClearTimes(): Record<string, number> {
@@ -384,6 +384,14 @@ async function resolveInitialLevel(): Promise<{
           },
         };
       }
+      return {
+        level: createRemixCopy(cloneWorld1Phase('1-1')),
+        candidateEditKey,
+        notice: {
+          msg: 'Pack share link contains no stages — loaded 1-1 Remix',
+          variant: 'warn',
+        },
+      };
     } catch (err) {
       const detail = err instanceof Error ? err.message : 'invalid pack link';
       return {
@@ -626,6 +634,8 @@ export async function bootBloodStudio(): Promise<void> {
   let preEndlessEditorDirty = false;
   let lastEndlessPool: EndlessStageEntry[] = [];
   let lastPausedPlayPos: { x: number; y: number } | null = null;
+  let lastPlaytestStartPos: { x: number; y: number } | undefined;
+  let lastPlaytestSegmentId: string | undefined;
   let prePlaytestViewMode: StudioViewMode | null = null;
   let packAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -652,6 +662,7 @@ export async function bootBloodStudio(): Promise<void> {
   let suppress3dCameraSync = false;
   let suppressSealViewportSync = false;
   let suppressAutoAudioSync = false;
+  let lastDirectCueAtMs = -Infinity;
   let lastLevelVersion = store.levelVersion;
   let lastSyncedLevelJson = store.getSerializedLevel();
   let lastSyncedLighting = store.level.defaultLighting ?? 'sunny';
@@ -691,6 +702,13 @@ export async function bootBloodStudio(): Promise<void> {
     } finally {
       suppressAutoAudioSync = false;
     }
+  };
+  const playDirectStudioCue = (
+    cue: 'place' | 'erase' | 'undo' | 'redo' | 'clear' | 'paint' | 'prefab' | 'assist',
+  ): void => {
+    controller?.audio.unlock(0, false);
+    lastDirectCueAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    controller?.audio.playStudioCue(cue);
   };
 
   const getActiveCreatorSeal = (): string | null =>
@@ -767,6 +785,15 @@ export async function bootBloodStudio(): Promise<void> {
       snapCam,
       editZoomMul,
     );
+  };
+
+  const setPhysicsDebug = (enabled: boolean): boolean => {
+    debugOverlay = Boolean(enabled);
+    if (!debugOverlay) controller?.setStudioTimeScale(slowMoScale);
+    gizmos?.setPhysicsDebug(debugOverlay, null);
+    syncGpuPerfVisibility();
+    pushViewportToWasm();
+    return debugOverlay;
   };
 
   const scheduleSyncToWasm = (immediate = false) => {
@@ -925,6 +952,8 @@ export async function bootBloodStudio(): Promise<void> {
         ? { x: Math.max(0, Math.round(snap.playerXPx)), y: Math.max(0, Math.round(snap.playerYPx)) }
         : null;
     if (lastPos) lastPausedPlayPos = lastPos;
+    lastPlaytestStartPos = undefined;
+    lastPlaytestSegmentId = undefined;
     playing = false;
     prevGoalReached = false;
     prevPlaytestDeaths = 0;
@@ -971,6 +1000,8 @@ export async function bootBloodStudio(): Promise<void> {
     chrome.setWonderPreview(false);
     controller.setStudioWonderPreview(false);
     playing = true;
+    lastPlaytestStartPos = fromCursor;
+    lastPlaytestSegmentId = clearCheckSegmentId;
     prevGoalReached = false;
     prevPlaytestDeaths = 0;
     slowMoScale = 1;
@@ -1134,6 +1165,8 @@ export async function bootBloodStudio(): Promise<void> {
 
   const setCameraPreset = (presetId: CameraPresetId, snap = false): void => {
     cameraPreset = getBloodCameraPreset(presetId).id;
+    editZoomMul = 1.0;
+    gizmos?.setZoomMul(1.0);
     gizmos?.setCameraPreset(cameraPreset);
     chrome.setCameraPreset(cameraPreset);
     pushViewportToWasm(snap);
@@ -1156,7 +1189,12 @@ export async function bootBloodStudio(): Promise<void> {
     const next: QualityTier = VALID_QUALITIES.has(tier) ? tier : 'high';
     studioQuality = next;
     saveStudioQuality(next);
-    controller?.qa.setGraphicsOptions({ quality: next });
+    controller?.qa.setGraphicsOptions({
+      quality: next,
+      gtao: next === 'ultra' || next === 'cinematic',
+      dof: true,
+      bloom: next !== 'balanced',
+    });
     chrome.setQuality(next);
     return next;
   };
@@ -1200,15 +1238,10 @@ export async function bootBloodStudio(): Promise<void> {
         gizmos?.setPanXPx(lastPanXPx);
         pushViewportToWasm();
         gizmos?.render();
+        chrome.setSavedToast(`Paused at X=${lastPos.x} (Shift+P to Resume Here)`, 'ok');
       }
     },
-    onTogglePhysicsDebug: () => {
-      debugOverlay = !debugOverlay;
-      gizmos?.setPhysicsDebug(debugOverlay, null);
-      syncGpuPerfVisibility();
-      pushViewportToWasm();
-      return debugOverlay;
-    },
+    onTogglePhysicsDebug: () => setPhysicsDebug(!debugOverlay),
     onCycleSlowMo: cycleSlowMo,
     onStepSingleFrame: () => {
       controller?.stepStudioSingleFrame();
@@ -1258,8 +1291,7 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       addCustomPrefab(entry);
-      controller?.audio.unlock(0, false);
-      controller?.audio.playUiClick();
+      playDirectStudioCue('prefab');
       chrome.refreshLeftRail();
       chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
     },
@@ -1291,9 +1323,8 @@ export async function bootBloodStudio(): Promise<void> {
     onUnlockWithCreatorKey,
     onPlayLockedPhase,
     onBuildOwnPhase,
-    onEntityAudioCue: () => {
-      controller?.audio.unlock(0, false);
-      controller?.audio.playStudioCue('place');
+    onEntityAudioCue: (cue) => {
+      playDirectStudioCue(cue);
     },
     isCurrentStageVerified: isCurrentLevelVerified,
     getClearCheckStatus: () => {
@@ -1597,7 +1628,12 @@ export async function bootBloodStudio(): Promise<void> {
       } catch {
         // Treat raw string as share code
       }
-      const decoded = await decodeLevelShareCode(code);
+      let decoded: LevelData | null = null;
+      try {
+        decoded = await decodeLevelShareCode(code);
+      } catch {
+        // Fall through to raw JSON import below.
+      }
       if (decoded) {
         importDecodedLevel(decoded, editKey, 'Imported');
         return;
@@ -1683,14 +1719,19 @@ export async function bootBloodStudio(): Promise<void> {
     },
     isMuted: () => controller?.audio.isMuted() ?? false,
     onNewBlankStage: () => {
+      cancelPendingAutosave();
       currentSavedEntryId = null;
       clearCheck.endAttempt();
+      activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
-      store.setLevel(createBlankLevel({ id: 'custom_stage', name: 'New Diorama' }), {
-        resetHistory: true,
-        markDirty: true,
+      withSilentAutoAudio(() => {
+        store.setLevel(createBlankLevel({ id: 'custom_stage', name: 'New Diorama' }), {
+          resetHistory: true,
+          markDirty: true,
+        });
       });
+      clearCheck.syncLevel(store.level, { forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);
       chrome.setSavedToast('Created new blank diorama', 'ok');
@@ -1709,6 +1750,7 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onUiClick: () => {
       controller?.audio.unlock(0, false);
+      controller?.audio.playUiClick();
     },
   };
 
@@ -1751,8 +1793,12 @@ export async function bootBloodStudio(): Promise<void> {
     onContextMenu: (worldX, worldY, hitRef, clientX, clientY) => {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, hitRef);
     },
+    onPaintStamp: () => {
+      playDirectStudioCue('paint');
+    },
     onUiClick: () => {
       controller?.audio.unlock(0, false);
+      controller?.audio.playUiClick();
     },
   });
   canvas2d.setRulersVisible(layoutPrefs.showRulers);
@@ -1781,8 +1827,7 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, ref);
     },
     onEntityAudioCue: (cue) => {
-      controller?.audio.unlock(0, false);
-      controller?.audio.playStudioCue(cue === 'assist' ? 'place' : cue);
+      playDirectStudioCue(cue);
     },
     onPlayFromCursor: (xPx, yPx) => {
       void startPlaytestInternal({ x: xPx, y: yPx });
@@ -1839,14 +1884,17 @@ export async function bootBloodStudio(): Promise<void> {
     if (suppressAutoAudioSync) {
       suppressAutoAudioSync = false;
     } else if (controller && !controller.audio.isMuted()) {
-      if (nextUndoLen < prevUndoLen && nextRedoLen > prevRedoLen) {
-        controller.audio.playStudioCue('undo');
-      } else if (nextRedoLen < prevRedoLen && nextUndoLen > prevUndoLen) {
-        controller.audio.playStudioCue('redo');
-      } else if (nextEntityCount > prevEntityCount) {
-        controller.audio.playStudioCue('place');
-      } else if (nextEntityCount < prevEntityCount) {
-        controller.audio.playStudioCue('erase');
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowMs - lastDirectCueAtMs > 40) {
+        if (nextUndoLen < prevUndoLen && nextRedoLen > prevRedoLen) {
+          controller.audio.playStudioCue('undo');
+        } else if (nextRedoLen < prevRedoLen && nextUndoLen > prevUndoLen) {
+          controller.audio.playStudioCue('redo');
+        } else if (nextEntityCount > prevEntityCount) {
+          controller.audio.playStudioCue(s.tool === 'prefab' ? 'prefab' : 'place');
+        } else if (nextEntityCount < prevEntityCount) {
+          controller.audio.playStudioCue('erase');
+        }
       }
     }
     prevUndoLen = nextUndoLen;
@@ -1877,6 +1925,9 @@ export async function bootBloodStudio(): Promise<void> {
       if (e.code === 'Escape' || (e.code === 'F5' && !e.repeat) || (e.code === 'KeyP' && !e.repeat && !mod && !e.shiftKey)) {
         e.preventDefault();
         stopPlaytestCommon();
+      } else if (e.code === 'KeyR' && !e.repeat && !mod) {
+        e.preventDefault();
+        void startPlaytestInternal(lastPlaytestStartPos, lastPlaytestSegmentId);
       } else if ((e.code === 'Tab' || e.code === 'KeyE') && !e.repeat && !mod) {
         e.preventDefault();
         actions.onEditHerePlaytest?.();
@@ -1885,10 +1936,7 @@ export async function bootBloodStudio(): Promise<void> {
         if (e.shiftKey) {
           toggleGpuPerfOverlay();
         } else {
-          debugOverlay = !debugOverlay;
-          gizmos?.setPhysicsDebug(debugOverlay, null);
-          syncGpuPerfVisibility();
-          pushViewportToWasm();
+          setPhysicsDebug(!debugOverlay);
         }
       } else if (e.code === 'Period') {
         e.preventDefault();
@@ -2002,10 +2050,7 @@ export async function bootBloodStudio(): Promise<void> {
       if (e.shiftKey) {
         toggleGpuPerfOverlay();
       } else {
-        debugOverlay = !debugOverlay;
-        gizmos?.setPhysicsDebug(debugOverlay, null);
-        syncGpuPerfVisibility();
-        pushViewportToWasm();
+        setPhysicsDebug(!debugOverlay);
       }
     } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
       e.preventDefault();
@@ -2036,7 +2081,7 @@ export async function bootBloodStudio(): Promise<void> {
       e.preventDefault();
       canvas2d?.fitCourse();
     } else if (e.code === 'KeyI' && !e.repeat) {
-      const candidate = canvas2d?.getHoverRef() ?? store.selection[0] ?? null;
+      const candidate = canvas2d?.getHoverRef() ?? gizmos?.getHoverRef() ?? store.selection[0] ?? null;
       if (candidate && candidate.kind !== 'player_start') {
         e.preventDefault();
         store.setActiveBrushKind(candidate.kind);
@@ -2112,6 +2157,10 @@ export async function bootBloodStudio(): Promise<void> {
         chrome.setSavedToast(err instanceof Error ? err.message : 'Invalid JSON course file', 'warn');
       });
   };
+  const onRootPointerDown = (): void => {
+    controller?.audio.unlock(0, false);
+  };
+  root.addEventListener('pointerdown', onRootPointerDown, { passive: true });
   window.addEventListener('keydown', onKeyDown);
   root.addEventListener('dragover', onDragOver);
   root.addEventListener('drop', onDrop);
@@ -2177,10 +2226,8 @@ export async function bootBloodStudio(): Promise<void> {
       },
       confirmAtCursor: () => {
         const res = canvas2d?.confirmAtGamepadCursor();
-        if (res?.action === 'placed' || res?.action === 'erased') {
-          controller?.audio.unlock(0, false);
-          controller?.audio.playUiClick();
-        }
+        if (res?.action === 'placed') playDirectStudioCue('place');
+        else if (res?.action === 'erased') playDirectStudioCue('erase');
       },
       beginConfirmHoldAtCursor: () => {
         if (!canvas2d || store.isCreatorLocked || store.tool !== 'place' || !isDragSizableKind(store.activeBrushKind)) {
@@ -2230,10 +2277,11 @@ export async function bootBloodStudio(): Promise<void> {
         const msg = gamepadPlaceDrag.badgeText;
         store.commitTransaction('Gamepad Size Create');
         gamepadPlaceDrag = null;
+        playDirectStudioCue('place');
         if (msg) chrome.setSavedToast(msg, 'ok');
       },
       eraseAtCursor: () => {
-        if (canvas2d?.eraseAtGamepadCursor()) controller?.audio.playStudioCue('erase');
+        if (canvas2d?.eraseAtGamepadCursor()) playDirectStudioCue('erase');
       },
       cycleTool: (dir) => {
         const idx = TOOL_HOTKEYS.indexOf(store.tool);
@@ -2290,6 +2338,7 @@ export async function bootBloodStudio(): Promise<void> {
         if (idx < 0) return;
         const cur = canvas2d.getGamepadCursor();
         if (store.addTrackNode(idx, cur.x, cur.y)) {
+          playDirectStudioCue('place');
           chrome.setSavedToast(`Added Track Node at ${cur.x},${cur.y}`, 'ok');
         }
       },
@@ -2514,6 +2563,11 @@ export async function bootBloodStudio(): Promise<void> {
               `Cleared ${cc.segmentLabel} (${cc.clearedCount}/${cc.totalCount}) - Beat ${cc.nextPending.label}!`,
               'ok',
             );
+          } else if (!cc.counted) {
+            chrome.setSavedToast(
+              `Cleared from cursor in ${s.playtestTimeSec.toFixed(2)}s (start from Spawn/CP to seal Clear-Check)`,
+              'warn',
+            );
           }
         }
       }
@@ -2540,8 +2594,8 @@ export async function bootBloodStudio(): Promise<void> {
       contextLost: rStats?.contextLost ?? false,
       wonderPreview,
       status: controller ? 'ready' : 'loading',
-      cameraX: camX,
-      zoom: getBloodCameraPreset(cameraPreset).zoomMul,
+      cameraX: Math.round(camX * 48),
+      zoom: Number((getBloodCameraPreset(cameraPreset).zoomMul * (playing ? 1 : editZoomMul)).toFixed(2)),
       cameraPreset,
       bestClearTimeSec: getBestClearForLevel(),
       ghostPoints: store.ghostTrail.length,
@@ -2589,29 +2643,39 @@ export async function bootBloodStudio(): Promise<void> {
     loadTemplate: (id: string) => {
       const resolved = resolveTemplateById(id);
       if (!resolved) return false;
+      cancelPendingAutosave();
       currentSavedEntryId = null;
+      clearCheck.endAttempt();
+      activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
-      store.setLevel(resolved, { resetHistory: true, markDirty: false });
+      withSilentAutoAudio(() => {
+        store.setLevel(resolved, { resetHistory: true, markDirty: false });
+      });
       clearCheck.syncLevel(store.level, { forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);
       return true;
     },
     resetEmptyStage: (meta?: Partial<LevelData>) => {
+      cancelPendingAutosave();
       currentSavedEntryId = null;
+      clearCheck.endAttempt();
+      activePackCreatorSeal = null;
       activeLoadedPack = null;
       store.setCreatorLocked(false);
-      store.setLevel(
-        createBlankLevel({
-          ...meta,
-          floor_gaps: meta?.floor_gaps ?? [],
-          last_star: meta?.last_star !== undefined ? meta.last_star : null,
-          wonder_flower: meta?.wonder_flower !== undefined ? meta.wonder_flower : null,
-          wonder_seed: meta?.wonder_seed !== undefined ? meta.wonder_seed : null,
-        }),
-        { resetHistory: true, markDirty: false, label: 'Empty Stage' },
-      );
+      withSilentAutoAudio(() => {
+        store.setLevel(
+          createBlankLevel({
+            ...meta,
+            floor_gaps: meta?.floor_gaps ?? [],
+            last_star: meta?.last_star !== undefined ? meta.last_star : null,
+            wonder_flower: meta?.wonder_flower !== undefined ? meta.wonder_flower : null,
+            wonder_seed: meta?.wonder_seed !== undefined ? meta.wonder_seed : null,
+          }),
+          { resetHistory: true, markDirty: false, label: 'Empty Stage' },
+        );
+      });
       clearCheck.syncLevel(store.level, { forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);
@@ -2657,12 +2721,12 @@ export async function bootBloodStudio(): Promise<void> {
     },
     undo: () => {
       const ok = store.undo();
-      if (ok) controller?.audio.playStudioCue('undo');
+      if (ok) playDirectStudioCue('undo');
       return ok;
     },
     redo: () => {
       const ok = store.redo();
-      if (ok) controller?.audio.playStudioCue('redo');
+      if (ok) playDirectStudioCue('redo');
       return ok;
     },
     runValidation: () => store.runValidationNow(),
@@ -2679,8 +2743,7 @@ export async function bootBloodStudio(): Promise<void> {
     stopPlaytest: () => stopPlaytestCommon().ghost,
     stopPlaytestAtCurrentPos: () => stopPlaytestCommon(true),
     setPhysicsDebugEnabled: (enabled) => {
-      debugOverlay = Boolean(enabled);
-      pushViewportToWasm();
+      setPhysicsDebug(enabled);
     },
     setPlayTimeScale: (scale) => {
       slowMoScale = scale;
@@ -2761,29 +2824,31 @@ export async function bootBloodStudio(): Promise<void> {
   window.__EDITOR_READY__ = true;
   registerStudioServiceWorker();
 
-  window.addEventListener(
-    'pagehide',
-    () => {
-      disposed = true;
-      window.cancelAnimationFrame(statsRaf);
-      window.removeEventListener('resize', onWindowResize);
-      window.removeEventListener('keydown', onKeyDown);
-      root.removeEventListener('dragover', onDragOver);
-      root.removeEventListener('drop', onDrop);
-      unsubscribeSteamEvents();
-      clearPackAdvanceTimer();
-      cancelPendingAutosave();
-      if (syncTimer !== null) window.clearTimeout(syncTimer);
-      aboutObserver?.disconnect();
-      gamepadStudio.dispose();
-      unsubStore();
-      gpuPerfOverlay?.dispose();
-      gizmos?.dispose();
-      canvas2d?.dispose();
-      chrome.dispose();
-    },
-    { once: true },
-  );
+  const onPageHide = (ev: PageTransitionEvent): void => {
+    if (ev.persisted) return;
+    disposed = true;
+    window.cancelAnimationFrame(statsRaf);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('resize', onWindowResize);
+    window.removeEventListener('keydown', onKeyDown);
+    root.removeEventListener('pointerdown', onRootPointerDown);
+    root.removeEventListener('dragover', onDragOver);
+    root.removeEventListener('drop', onDrop);
+    unsubscribeSteamEvents();
+    clearPackAdvanceTimer();
+    cancelPendingAutosave();
+    if (syncTimer !== null) window.clearTimeout(syncTimer);
+    aboutObserver?.disconnect();
+    gamepadStudio.dispose();
+    unsubStore();
+    gpuPerfOverlay?.dispose();
+    gizmos?.dispose();
+    canvas2d?.dispose();
+    chrome.dispose();
+    controller?.dispose();
+    controller = null;
+  };
+  window.addEventListener('pagehide', onPageHide);
 
   await bootBloodWeb({
     startInStudio: true,
@@ -2791,6 +2856,7 @@ export async function bootBloodStudio(): Promise<void> {
     canvas: gameCanvas,
     disableWasmUiOverlay: true,
     onError: (title, message) => {
+      (window as { __EDITOR_ERROR__?: string }).__EDITOR_ERROR__ = `${title}: ${message}`;
       chrome.set3dStatus('error', '3D Error');
       gameCanvas.style.display = 'none';
       const existing = slots.viewport3dHost.querySelector('[data-blood-studio-error]');
@@ -2812,7 +2878,12 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onReady: (ctrl) => {
       controller = ctrl;
-      ctrl.qa.setGraphicsOptions({ quality: studioQuality });
+      ctrl.qa.setGraphicsOptions({
+        quality: studioQuality,
+        gtao: studioQuality === 'ultra' || studioQuality === 'cinematic',
+        dof: true,
+        bloom: studioQuality !== 'balanced',
+      });
       chrome.set3dStatus('ready', `3D · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`);
       scheduleSyncToWasm(true);
       gizmos?.resize();

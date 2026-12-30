@@ -2355,30 +2355,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     qa.setLoopPaused = (paused: boolean) => {
       loopPaused = Boolean(paused);
       if (!loopPaused && !disposed && rafId === 0) {
-        if (!opts.startInStudio && !shotParam && 'serviceWorker' in navigator) {
-      const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
-      const swScope = opts.startInStudio ? '../../' : '../';
-      const rootRel = (rel: string) => `${basePath}${rel}`;
-      void navigator.serviceWorker
-        .register(swUrl, { scope: swScope })
-        .then(() => navigator.serviceWorker.ready)
-        .then((reg) => {
-          reg.active?.postMessage({
-            type: 'CACHE_URLS',
-            urls: [
-              rootRel('blood/'),
-              rootRel('blood/index.html'),
-              rootRel('blood/editor/'),
-              rootRel('blood/editor/index.html'),
-              rootRel('wasm/mango_web.wasm.gz'),
-              rootRel('data/campaign_stages.json.gz'),
-            ],
-          });
-        })
-        .catch(() => {});
-    }
-
-    rafId = requestAnimationFrame(stepFrame);
+        rafId = requestAnimationFrame(stepFrame);
       }
     };
     qa.waitFrames = (count: number) =>
@@ -3073,12 +3050,32 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 try {
                   renderer.renderPrepared(exportsObj, scratch);
                   if (w && h && w > 0 && h > 0) {
+                    const srcW = activeCanvas.width;
+                    const srcH = activeCanvas.height;
+                    if (srcW < 1 || srcH < 1) return null;
+                    const outW = Math.max(1, Math.round(w));
+                    const outH = Math.max(1, Math.round(h));
                     const tmp = document.createElement('canvas');
-                    tmp.width = Math.max(1, Math.round(w));
-                    tmp.height = Math.max(1, Math.round(h));
+                    tmp.width = outW;
+                    tmp.height = outH;
                     const ctx = tmp.getContext('2d');
                     if (!ctx) return null;
-                    ctx.drawImage(activeCanvas, 0, 0, tmp.width, tmp.height);
+                    const srcAspect = srcW / srcH;
+                    const dstAspect = outW / outH;
+                    let sx = 0;
+                    let sy = 0;
+                    let sw = srcW;
+                    let sh = srcH;
+                    if (srcAspect > dstAspect) {
+                      sw = srcH * dstAspect;
+                      sx = (srcW - sw) * 0.5;
+                    } else if (srcAspect < dstAspect) {
+                      sh = srcW / dstAspect;
+                      sy = (srcH - sh) * 0.5;
+                    }
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(activeCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
                     return tmp.toDataURL('image/png');
                   }
                   return activeCanvas.toDataURL('image/png');
@@ -3135,6 +3132,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         resizeDebounceTimer = null;
       }
       resizeObserver?.disconnect();
+      window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
       activeCanvas.removeEventListener('pointerdown', onFirstGesture);
@@ -3167,7 +3165,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         for (const b of extraBlks) freeBlk(exportsObj, b);
       }
     };
-    window.addEventListener('pagehide', cleanup, { once: true });
+    const onPageHide = (ev: PageTransitionEvent) => {
+      if (ev.persisted) return;
+      cleanup();
+    };
+    window.addEventListener('pagehide', onPageHide);
 
     if (
       preferredBackend === 'auto' &&
