@@ -44,6 +44,81 @@ priv fn apply_starter_or_blank(mut st: StudioAppState, mut res: StudioFrameResul
     st.status_banner = "Loaded ${st.doc.name}"
 }
 
+priv fn exec_cmd_palette_action(ci: u64, mut st: StudioAppState, mut res: StudioFrameResult) {
+    match ci {
+        0u64 => {
+            if st.mode == .Edit { st.mode = .Playtest; res.restart_playtest = true } else { st.mode = .Edit }
+            st.modal = .None
+        }
+        1u64 => {
+            if !st.creator_locked && st.undo.undo() is .Some(snap) {
+                apply_json_snapshot(mut st, snap)
+                res.reload_3d_stage = true
+                st.status_banner = "Undo applied"
+            }
+            st.modal = .None
+        }
+        2u64 => {
+            if !st.creator_locked && st.undo.redo() is .Some(snap) {
+                apply_json_snapshot(mut st, snap)
+                res.reload_3d_stage = true
+                st.status_banner = "Redo applied"
+            }
+            st.modal = .None
+        }
+        3u64 => {
+            if !st.creator_locked {
+                if st.selected_ids.len() > 1u64 {
+                    let ids = st.doc.duplicate_entities_by_ids(st.selected_ids)
+                    if ids.len() > 0u64 { st.selected_ids = ids; push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                } else if st.doc.duplicate_selected() is .Some(_) {
+                    push_undo_snapshot(mut st); res.reload_3d_stage = true
+                }
+            }
+            st.modal = .None
+        }
+        4u64 => {
+            let ns = st.doc.cycle_grid_snap()
+            st.status_banner = if ns > 0u32 { "Grid Snap ${ns}px ON" } else { "Grid Snap OFF" }
+            st.modal = .None
+        }
+        5u64 => { st.show_collision_debug = !st.show_collision_debug; st.modal = .None }
+        6u64 => { st.camera_preset = (st.camera_preset + 1u8) % 4u8; st.modal = .None }
+        7u64 => { st.wonder_preview = !st.wonder_preview; st.modal = .None }
+        8u64 => { st.doc.sync_clear_check_segments(); st.modal = .Validator }
+        9u64 => { st.modal = .SavedLibrary }
+        10u64 => { st.modal = .Shortcuts }
+        11u64 => { st.modal = .StartHub }
+        12u64 => {
+            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+            else {
+                let n = st.doc.apply_validator_autofix(st.cached_findings)
+                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Auto-resolved ${n} issue(s)" }
+                else { st.status_banner = "No auto-fixable issues found" }
+            }
+            st.modal = .None
+        }
+        13u64 => {
+            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+            else {
+                let n = st.doc.auto_brace_bridges_with_piers()
+                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Added ${n} bridge brace(s)" }
+                else { st.status_banner = "All bridges braced" }
+            }
+            st.modal = .None
+        }
+        _ => {
+            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+            else {
+                let n = st.doc.prune_unused_rails()
+                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Pruned ${n} unused rail(s)" }
+                else { st.status_banner = "No unused rails" }
+            }
+            st.modal = .None
+        }
+    }
+}
+
 pub fn draw_extra_studio_modals(
     mut ui: fletch_ui.UiContext,
     viewport: fletch_core.Rect,
@@ -126,86 +201,39 @@ pub fn draw_extra_studio_modals(
                 "Prune Unused Rails",
             ]
             let cmd_cats: [i32; 15] = [2, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1]
-            let cy = mb.y + 100
+            let visible_cmds: Vec<u64> = []
             for ci in 0..15u64 {
                 if st.cmd_palette_tab != 0 && cmd_cats[ci] != st.cmd_palette_tab { continue }
                 if !mango_studio_core.ascii_contains_icase(cmd_labels[ci], st.cmd_search) { continue }
-                if cy + 24 > mb.y + mh - 42 { break }
-                if fletch_ui.ui_button(mut ui, 955u32 + ci.to_u32(), fletch_core.Rect { x: mb.x + 16, y: cy, w: mw - 32, h: 22 }, cmd_labels[ci]) {
-                    match ci {
-                        0u64 => {
-                            if st.mode == .Edit { st.mode = .Playtest; res.restart_playtest = true } else { st.mode = .Edit }
-                            st.modal = .None
-                        }
-                        1u64 => {
-                            if !st.creator_locked && st.undo.undo() is .Some(snap) {
-                                apply_json_snapshot(mut st, snap)
-                                res.reload_3d_stage = true
-                                st.status_banner = "Undo applied"
-                            }
-                            st.modal = .None
-                        }
-                        2u64 => {
-                            if !st.creator_locked && st.undo.redo() is .Some(snap) {
-                                apply_json_snapshot(mut st, snap)
-                                res.reload_3d_stage = true
-                                st.status_banner = "Redo applied"
-                            }
-                            st.modal = .None
-                        }
-                        3u64 => {
-                            if !st.creator_locked {
-                                if st.selected_ids.len() > 1u64 {
-                                    let ids = st.doc.duplicate_entities_by_ids(st.selected_ids)
-                                    if ids.len() > 0u64 { st.selected_ids = ids; push_undo_snapshot(mut st); res.reload_3d_stage = true }
-                                } else if st.doc.duplicate_selected() is .Some(_) {
-                                    push_undo_snapshot(mut st); res.reload_3d_stage = true
-                                }
-                            }
-                            st.modal = .None
-                        }
-                        4u64 => {
-                            let ns = st.doc.cycle_grid_snap()
-                            st.status_banner = if ns > 0u32 { "Grid Snap ${ns}px ON" } else { "Grid Snap OFF" }
-                            st.modal = .None
-                        }
-                        5u64 => { st.show_collision_debug = !st.show_collision_debug; st.modal = .None }
-                        6u64 => { st.camera_preset = (st.camera_preset + 1u8) % 4u8; st.modal = .None }
-                        7u64 => { st.wonder_preview = !st.wonder_preview; st.modal = .None }
-                        8u64 => { st.doc.sync_clear_check_segments(); st.modal = .Validator }
-                        9u64 => { st.modal = .SavedLibrary }
-                        10u64 => { st.modal = .Shortcuts }
-                        11u64 => { st.modal = .StartHub }
-                        12u64 => {
-                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
-                            else {
-                                let n = st.doc.apply_validator_autofix(st.cached_findings)
-                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Auto-resolved ${n} issue(s)" }
-                                else { st.status_banner = "No auto-fixable issues found" }
-                            }
-                            st.modal = .None
-                        }
-                        13u64 => {
-                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
-                            else {
-                                let n = st.doc.auto_brace_bridges_with_piers()
-                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Added ${n} bridge brace(s)" }
-                                else { st.status_banner = "All bridges braced" }
-                            }
-                            st.modal = .None
-                        }
-                        _ => {
-                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
-                            else {
-                                let n = st.doc.prune_unused_rails()
-                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Pruned ${n} unused rail(s)" }
-                                else { st.status_banner = "No unused rails" }
-                            }
-                            st.modal = .None
-                        }
+                visible_cmds.push(ci)
+            }
+            if visible_cmds.len() == 0u64 {
+                st.cmd_selected_idx = 0
+                st.cmd_confirm_pending = false
+                ui.draw_text_at("No commands match filter.", mb.x + 18, mb.y + 106, fletch_core.Rgba.rgb(172u8, 192u8, 224u8))
+            } else {
+                let max_sel = (visible_cmds.len() - 1u64).to_i32()
+                st.cmd_selected_idx = std.num.clamp(st.cmd_selected_idx, 0, max_sel)
+                let sel_u = st.cmd_selected_idx.to_u64()
+                let cy = mb.y + 100
+                for vi in 0..visible_cmds.len() {
+                    if cy + 24 > mb.y + mh - 42 { break }
+                    let ci = visible_cmds[vi]
+                    let is_sel = vi == sel_u
+                    if is_sel {
+                        fletch_2d.draw_rectangle(mb.x + 14, cy - 1, mw - 28, 24, fletch_core.Rgba.rgb(66u8, 148u8, 255u8))
                     }
+                    let lbl = if is_sel { "> ${cmd_labels[ci]}" } else { cmd_labels[ci] }
+                    if fletch_ui.ui_button(mut ui, 955u32 + ci.to_u32(), fletch_core.Rect { x: mb.x + 16, y: cy, w: mw - 32, h: 22 }, lbl) {
+                        st.cmd_selected_idx = vi.to_i32()
+                        exec_cmd_palette_action(ci, mut st, mut res)
+                    }
+                    cy = cy + 24
                 }
-                cy = cy + 24
+                if st.cmd_confirm_pending {
+                    st.cmd_confirm_pending = false
+                    exec_cmd_palette_action(visible_cmds[sel_u], mut st, mut res)
+                }
             }
             if fletch_ui.ui_button(mut ui, 979u32, fletch_core.Rect { x: mb.x + mw - 116, y: mb.y + mh - 42, w: 100, h: 28 }, "Close") {
                 st.modal = .None
@@ -222,14 +250,14 @@ pub fn draw_extra_studio_modals(
             ui.draw_text_at("Keyboard", mb.x + 16, mb.y + 42, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
             let k_rows: [str; 10] = [
                 "V / B / T / C : Select / Place / Paint / Arc",
-                "E / H         : Erase / Pan Tool",
-                "P / F5        : Toggle Playtest",
-                "Esc           : Close Modal / Exit Play",
+                "E / H / I     : Erase / Pan / Eyedropper",
+                "P / F5 / F6/. : Play / Slow-Mo / Step 1f",
+                "Esc / F       : Close / Focus Selected",
                 "F3 / F4       : Collision Debug / Validator",
-                "G             : Toggle 16px Grid Snap",
-                "Ctrl/Cmd+K    : Command Palette",
+                "G             : Snap Cycle (16/0/48/8)",
+                "Ctrl/Cmd+K    : Command Palette (Arrows+Ent)",
                 "Ctrl/Cmd+Z/Y  : Undo / Redo",
-                "Ctrl/Cmd+D    : Duplicate Selection",
+                "Ctrl/Cmd+S/D  : Quick Save / Duplicate",
                 "Del / Arrows  : Delete / Nudge (Shift=48px)",
             ]
             for i in 0..10u64 {

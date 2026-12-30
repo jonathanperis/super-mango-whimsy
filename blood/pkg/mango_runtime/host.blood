@@ -542,6 +542,9 @@ priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.S
         focus_selected: !mod_down && fletch_core.is_key_pressed(.F),
         cycle_slow_mo: fletch_core.is_key_pressed(.F6),
         single_step: !mod_down && fletch_core.is_key_pressed(.Period),
+        eyedropper: !mod_down && fletch_core.is_key_pressed(.I),
+        cmd_nav_delta: (if fletch_core.is_key_pressed(.Down) { 1 } else { 0 }) - (if fletch_core.is_key_pressed(.Up) { 1 } else { 0 }),
+        cmd_confirm: fletch_core.is_key_pressed(.Enter),
     }
 }
 
@@ -872,12 +875,15 @@ pub fn run_capture_studio(
     let pr1_x = r1.preview_rect.x.to_f32() + (r1.preview_rect.w.to_f32() - pr1_w) * 0.5f32
     let pr1 = fletch_core.RectF.new(pr1_x, r1.preview_rect.y.to_f32() + 32.0f32, pr1_w, pr1_h)
     renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr1, false)
+    let split_cam = mango_render.CameraRig3D.pose_for_studio_preset(12.2f32, st.camera_preset)
+    let _ = mango_studio.draw_and_interact_studio_3d_gizmo(mut ui, pr1, split_cam, mut st)
     let ok1 = save_png(tag, "${out_dir}/studio_split.png", snapshot())
 
     st.mode = .Playtest
     st.show_collision_debug = true
     for _ti in 0..30u32 {
         let rep = fw.step(mango_core.MangoFletchInput { wish_x: 1.0f32, jump_pressed: _ti == 8u32, jump_held: _ti >= 8u32 && _ti <= 18u32 }, 1.0f32 / 60.0f32)
+        st.playtest_step_count = _ti.to_u64() + 1u64
         st.playtest_player_x = rep.player_pos.x
         st.playtest_player_y = rep.player_pos.y
         st.playtest_player_vx = rep.player_vel.x
@@ -1749,6 +1755,15 @@ pub fn run_interactive(
                         let edit_pose = mango_render.CameraRig3D.pose_for_studio_preset(edit_cam, st.camera_preset)
                         let edit_wm: f32 = if st.wonder_preview { 1.0f32 } else { 0.0f32 }
                         renderer.render_frame_live_cam(mut bank, edit_pose, edit_cam, mango_render.MangoVisualPose.at_px(draw_mx_px, draw_my_px), t_sec, edit_wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
+                        if mango_studio.draw_and_interact_studio_3d_gizmo(mut ui, pr, edit_pose, mut st) {
+                            renderer.reload_stage(st.doc.to_stage_visual())
+                            fw = st.doc.to_fletch_world()
+                            cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            let (fr, _, _, _) = reset_mango_anim(mut bank)
+                            mango_facing_right = fr
+                            pose_driver.reset()
+                        }
                     }
                 }
             }

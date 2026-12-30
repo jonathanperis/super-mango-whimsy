@@ -51,6 +51,11 @@ pub struct StudioAppState {
     pub dock_drawer_open: bool = false
     pub active_clear_check_seg: i32 = -1
     pub cmd_palette_tab: i32 = 0
+    pub cmd_selected_idx: i32 = 0
+    pub cmd_confirm_pending: bool = false
+    pub gizmo_3d_drag_id: u32 = 0u32
+    pub gizmo_3d_drag_off_x: f32 = 0.0f32
+    pub gizmo_3d_drag_off_y: f32 = 0.0f32
     pub library_tab: i32 = 0
     pub saved_library: Vec<SavedStageSummary> = []
     pub endless_difficulty_tab: i32 = 0
@@ -225,6 +230,9 @@ pub struct StudioKeyboardNav {
     pub focus_selected: bool = false
     pub cycle_slow_mo: bool = false
     pub single_step: bool = false
+    pub eyedropper: bool = false
+    pub cmd_nav_delta: i32 = 0
+    pub cmd_confirm: bool = false
 }
 
 priv fn next_playtest_time_scale(cur: f32) -> f32 {
@@ -255,6 +263,16 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
             st.mode = .Edit
             st.status_banner = "Returned to Edit mode"
             return (false, false)
+        }
+        return (false, false)
+    }
+    if st.modal == .CommandPalette {
+        if nav.cmd_nav_delta != 0 {
+            let next_ci = st.cmd_selected_idx + nav.cmd_nav_delta
+            st.cmd_selected_idx = if next_ci < 0 { 0 } else { next_ci }
+        }
+        if nav.cmd_confirm {
+            st.cmd_confirm_pending = true
         }
         return (false, false)
     }
@@ -322,6 +340,21 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
         let max_pan = std.f32.max(0.0f32, world_w - vis_w)
         st.pan_x_px = std.f32.clamp(fx - vis_w * 0.5f32, 0.0f32, max_pan)
         st.status_banner = "Centered view (${fx.to_i32()}px)"
+    }
+    if nav.eyedropper {
+        if st.doc.selected_idx() is .Some(si) {
+            let target_k = st.doc.entities[si].kind
+            let kinds = mango_studio_core.studio_palette_kinds()
+            for ki in 0..kinds.len() {
+                if kinds[ki] == target_k {
+                    st.palette_selected_idx = ki.to_i64()
+                    st.active_tool = .Place
+                    st.place_mode = true
+                    st.status_banner = "Eyedropper: ${mango_studio_core.studio_entity_kind_label(target_k)}"
+                    break
+                }
+            }
+        }
     }
     if nav.set_tool >= 0i8 && nav.set_tool <= 6i8 {
         st.active_tool = match nav.set_tool {
