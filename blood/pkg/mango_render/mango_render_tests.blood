@@ -2958,3 +2958,36 @@ test "wave34_f20_goal_props_strictly_grounded" {
     assert checked_rear >= 4u64
 }
 
+test "wave35_tri_tone_wonder_ribbons_and_spawn_vignette" {
+    let st = builtin_stage_1_1_visual()
+    let gold_m = build_wonder_ribbons_gold_mesh(st, 42.0f32)
+    let aqua_m = build_wonder_ribbon_aqua_mesh(st, 42.0f32)
+    assert gold_m.vertices.len() > 0u64 && gold_m.indices.len() > 0u64
+    assert aqua_m.vertices.len() > 0u64 && aqua_m.indices.len() > 0u64
+
+    let st_no_wonder = builtin_stage_1_1_visual()
+    st_no_wonder.has_wonder_flower = false
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let kit = build_biome_kit_gpu_ex(st, false)
+        assert !kit.wonder_ribbons_gpu.is_none()
+        assert !kit.wonder_ribbon_aqua_gpu.is_none()
+        let has_spawn = false
+        let has_goal = false
+        for li in 0..kit.extra_lights.len() {
+            let lid = kit.extra_lights[li].id
+            if lid == "meadow_lantern_spawn" { has_spawn = true }
+            if lid == "meadow_lantern_goal" { has_goal = true }
+        }
+        assert has_spawn && has_goal
+        kit.unload()
+        assert kit.wonder_ribbons_gpu.is_none()
+        assert kit.wonder_ribbon_aqua_gpu.is_none()
+
+        let kit2 = build_biome_kit_gpu_ex(st_no_wonder, false)
+        assert kit2.wonder_ribbons_gpu.is_none()
+        assert kit2.wonder_ribbon_aqua_gpu.is_none()
+        kit2.unload()
+    }
+}
+

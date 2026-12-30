@@ -73,6 +73,7 @@ pub struct BiomeKitGpu {
     pub goal_halo_gpu: fletch_core.GpuMeshId
     pub ambient_motes_gpu: fletch_core.GpuMeshId
     pub wonder_ribbons_gpu: fletch_core.GpuMeshId
+    pub wonder_ribbon_aqua_gpu: fletch_core.GpuMeshId
     pub wonder_sunburst_gpu: fletch_core.GpuMeshId
     pub wonder_seed_halo_gpu: fletch_core.GpuMeshId
     pub bloom_ring_gpu: fletch_core.GpuMeshId
@@ -103,6 +104,7 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
     if !k.goal_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.goal_halo_gpu); k.goal_halo_gpu = fletch_core.GpuMeshId.NONE }
     if !k.ambient_motes_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.ambient_motes_gpu); k.ambient_motes_gpu = fletch_core.GpuMeshId.NONE }
     if !k.wonder_ribbons_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_ribbons_gpu); k.wonder_ribbons_gpu = fletch_core.GpuMeshId.NONE }
+    if !k.wonder_ribbon_aqua_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_ribbon_aqua_gpu); k.wonder_ribbon_aqua_gpu = fletch_core.GpuMeshId.NONE }
     if !k.wonder_sunburst_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_sunburst_gpu); k.wonder_sunburst_gpu = fletch_core.GpuMeshId.NONE }
     if !k.wonder_seed_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wonder_seed_halo_gpu); k.wonder_seed_halo_gpu = fletch_core.GpuMeshId.NONE }
     if !k.bloom_ring_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.bloom_ring_gpu); k.bloom_ring_gpu = fletch_core.GpuMeshId.NONE }
