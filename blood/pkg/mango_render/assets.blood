@@ -499,7 +499,14 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_bud_petal = key == "wonder_bud" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 30i32
         let is_seed_crystal = key == "wonder_seed" && p.material.albedo.b.to_i32() >= p.material.albedo.r.to_i32()
         let adj_mat = if is_seed_crystal {
-            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.95f32, 0.06f32)
+            upgraded_ext = fletch_3d.Material3DExt {
+                shading_model: .PbrGgx,
+                clearcoat: 1.0f32,
+                clearcoat_roughness: 0.03f32,
+                sheen_color: fletch_core.Rgba.rgb(188u8, 255u8, 255u8),
+                sheen_strength: 0.42f32,
+                sheen_roughness: 0.18f32,
+            }
             fletch_3d.Material3D {
                 albedo: fletch_core.Rgba.rgb(216u8, 252u8, 255u8),
                 metallic: 0.14f32,
@@ -652,11 +659,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
                 let is_coin = key == "coin" || key == "wonder_coin"
-                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.68f32 } else { 0.75f32 }, if is_coin { 0.10f32 } else { 0.10f32 })
+                let is_seed_gold = key == "wonder_seed"
+                upgraded_ext = fletch_3d.Material3DExt.clearcoat(if is_coin { 0.68f32 } else { 0.75f32 }, 0.10f32)
                 fletch_3d.Material3D {
                     albedo: if is_coin { fletch_core.Rgba.rgb(255u8, 212u8, 62u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 48u8) },
-                    metallic: if is_coin { 0.44f32 } else { 0.28f32 },
-                    roughness: if is_coin { 0.18f32 } else { 0.16f32 },
+                    metallic: if is_seed_gold { 0.88f32 } else if is_coin { 0.44f32 } else { 0.28f32 },
+                    roughness: if is_seed_gold { 0.12f32 } else if is_coin { 0.18f32 } else { 0.16f32 },
                     specular: if is_coin { 0.96f32 } else { 0.95f32 },
                     emissive: if is_coin { fletch_core.Rgba.rgb(246u8, 174u8, 34u8) } else { fletch_core.Rgba.rgb(255u8, 178u8, 28u8) },
                     emissive_strength: if is_coin { 0.18f32 } else { 0.24f32 },
@@ -919,7 +927,7 @@ pub fn SkinnedAsset.set_fish_morphs(mut asset: SkinnedAsset, gasp: f32, wide: f3
         let dirty = part.last_morph_weights.len() != n
         if !dirty {
             for mi in 0..n {
-                if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.08f32 {
+                if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.035f32 {
                     dirty = true
                     break
                 }
@@ -1125,7 +1133,7 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         return false
     }
-    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" { .Clamp } else { .Repeat }
+    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" || key == "hero_props_atlas_mr" { .Clamp } else { .Repeat }
     fletch_2d.set_texture_wrap(tid, wrap)
     fletch_2d.set_texture_filter(tid, .Trilinear)
     fletch_2d.set_texture_anisotropy(tid, 4u32)
@@ -1172,7 +1180,7 @@ pub fn AssetBank.register_rgba8_retained(
         bank.last_load_error = "RgbaUploadFailed"
         return false
     }
-    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" { .Clamp } else { .Repeat }
+    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" || key == "hero_props_atlas_mr" { .Clamp } else { .Repeat }
     fletch_2d.set_texture_wrap(tid, wrap)
     fletch_2d.set_texture_filter(tid, .Trilinear)
     fletch_2d.set_texture_anisotropy(tid, 4u32)
@@ -1543,6 +1551,17 @@ priv fn patch_model_albedo_map(mut bank: AssetBank, key: str, alb_tex: fletch_co
     }
 }
 
+priv fn patch_model_clearcoat(mut bank: AssetBank, key: str, cc: f32, cc_rough: f32) {
+    if bank.find_model_idx(key) is .Some(idx) {
+        for pi in 0..bank.models[idx].parts.len() {
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 {
+                bank.models[idx].parts[pi].material_ext.clearcoat = cc
+                bank.models[idx].parts[pi].material_ext.clearcoat_roughness = cc_rough
+            }
+        }
+    }
+}
+
 /// Binds registered Nano Banana PBR albedo, normal & roughness maps onto static dielectric prop models
 /// matching `src/render/worldBuilder.ts:8716-8735` & `src/gameplay/entities/platforms.ts:1258,1274,1938`.
 pub fn AssetBank.patch_prop_pbr_maps(mut bank: AssetBank) {
@@ -1556,37 +1575,53 @@ pub fn AssetBank.patch_prop_pbr_maps(mut bank: AssetBank) {
     let wood_alb = bank.find_texture("carved_wood_albedo")
     let wood_nrm = bank.find_texture("carved_wood_normal")
     let wood_rgh = bank.find_texture("carved_wood_rough")
-    patch_model_normal_map(mut bank, "waterfall_rocks", boulder_nrm, 0.90f32)
+    let hero_mr_raw = bank.find_texture("hero_props_atlas_mr")
+    let hero_mr = if !hero_mr_raw.is_none() { hero_mr_raw } else { wood_rgh }
+    patch_model_normal_map(mut bank, "waterfall_rocks", boulder_nrm, 0.56f32)
     patch_model_mr_map(mut bank, "waterfall_rocks", boulder_rgh)
-    patch_model_normal_map(mut bank, "pebble", boulder_nrm, 0.90f32)
+    patch_model_clearcoat(mut bank, "waterfall_rocks", 0.42f32, 0.16f32)
+    patch_model_normal_map(mut bank, "pebble", boulder_nrm, 0.56f32)
     patch_model_mr_map(mut bank, "pebble", boulder_rgh)
+    patch_model_clearcoat(mut bank, "pebble", 0.42f32, 0.16f32)
     patch_model_albedo_map(mut bank, "stone_arch", mossy_alb, fletch_core.Rgba.rgb(255u8, 253u8, 246u8))
-    patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.72f32)
+    patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.42f32)
     patch_model_mr_map(mut bank, "stone_arch", mossy_rgh)
     patch_model_albedo_map(mut bank, "wooden_fence", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
-    patch_model_normal_map(mut bank, "wooden_fence", wood_nrm, 0.68f32)
+    patch_model_normal_map(mut bank, "wooden_fence", wood_nrm, 0.38f32)
     patch_model_mr_map(mut bank, "wooden_fence", wood_rgh)
     patch_model_albedo_map(mut bank, "ladder_rail_post", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
-    patch_model_normal_map(mut bank, "ladder_rail_post", wood_nrm, 0.68f32)
+    patch_model_normal_map(mut bank, "ladder_rail_post", wood_nrm, 0.38f32)
     patch_model_mr_map(mut bank, "ladder_rail_post", wood_rgh)
     patch_model_albedo_map(mut bank, "ladder_rung", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
-    patch_model_normal_map(mut bank, "ladder_rung", wood_nrm, 0.68f32)
+    patch_model_normal_map(mut bank, "ladder_rung", wood_nrm, 0.38f32)
     patch_model_mr_map(mut bank, "ladder_rung", wood_rgh)
-    patch_model_normal_map(mut bank, "bridge_anchor_bracket", wood_nrm, 0.68f32)
+    patch_model_normal_map(mut bank, "bridge_anchor_bracket", wood_nrm, 0.38f32)
     patch_model_mr_map(mut bank, "bridge_anchor_bracket", wood_rgh)
     let atlas_nrm = if !hero_nrm.is_none() { hero_nrm } else { wood_nrm }
     patch_model_albedo_map(mut bank, "signpost", hero_alb, fletch_core.WHITE)
     patch_model_normal_map(mut bank, "signpost", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "signpost", hero_mr)
+    patch_model_clearcoat(mut bank, "signpost", 0.24f32, 0.18f32)
     patch_model_albedo_map(mut bank, "waterwheel", hero_alb, fletch_core.WHITE)
     patch_model_normal_map(mut bank, "waterwheel", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "waterwheel", hero_mr)
+    patch_model_clearcoat(mut bank, "waterwheel", 0.24f32, 0.18f32)
     patch_model_albedo_map(mut bank, "bridge_plank", hero_alb, fletch_core.WHITE)
     patch_model_normal_map(mut bank, "bridge_plank", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "bridge_plank", hero_mr)
+    patch_model_clearcoat(mut bank, "bridge_plank", 0.24f32, 0.18f32)
     patch_model_albedo_map(mut bank, "bridge_post", hero_alb, fletch_core.WHITE)
     patch_model_normal_map(mut bank, "bridge_post", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "bridge_post", hero_mr)
+    patch_model_clearcoat(mut bank, "bridge_post", 0.24f32, 0.18f32)
     patch_model_albedo_map(mut bank, "rope_segment", hero_alb, fletch_core.WHITE)
     patch_model_normal_map(mut bank, "rope_segment", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "rope_segment", hero_mr)
+    patch_model_clearcoat(mut bank, "rope_segment", 0.24f32, 0.18f32)
     patch_model_albedo_map(mut bank, "float_platform", hero_alb, fletch_core.WHITE)
-    patch_model_normal_map(mut bank, "float_platform", atlas_nrm, 0.62f32)
+    patch_model_normal_map(mut bank, "float_platform", atlas_nrm, 0.58f32)
+    patch_model_mr_map(mut bank, "float_platform", hero_mr)
+    patch_model_clearcoat(mut bank, "float_platform", 0.24f32, 0.18f32)
 }
 
 pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.Draw3D } {

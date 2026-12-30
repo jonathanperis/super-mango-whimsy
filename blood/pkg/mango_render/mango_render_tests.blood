@@ -1322,6 +1322,9 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
         assert !r.shared_kit.float_skirt_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_skirt_gpu)
         assert !r.shared_kit.float_bogie_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_bogie_gpu)
         assert !r.shared_kit.float_crumble_seams_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_crumble_seams_gpu)
+        assert !r.shared_kit.spider_crest_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spider_crest_gpu)
+        assert !r.shared_kit.bridge_low_rope_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.bridge_low_rope_gpu)
+        assert !r.shared_kit.glint_octa_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.glint_octa_gpu)
 
         let st2 = builtin_stage_1_1_visual()
         st2.biome = .CanopyGlade
@@ -1353,6 +1356,9 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
         assert !r.shared_kit.float_skirt_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_skirt_gpu)
         assert !r.shared_kit.float_bogie_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_bogie_gpu)
         assert !r.shared_kit.float_crumble_seams_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_crumble_seams_gpu)
+        assert !r.shared_kit.spider_crest_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.spider_crest_gpu)
+        assert !r.shared_kit.bridge_low_rope_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.bridge_low_rope_gpu)
+        assert !r.shared_kit.glint_octa_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.glint_octa_gpu)
 
         r.unload()
         assert r.shared_kit.fire_flame_gpu.is_none()
@@ -1372,6 +1378,9 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
         assert r.shared_kit.axe_crest_gpu.is_none()
         assert r.shared_kit.saw_bed_gpu.is_none()
         assert r.shared_kit.wonder_plinth_gpu.is_none()
+        assert r.shared_kit.spider_crest_gpu.is_none()
+        assert r.shared_kit.bridge_low_rope_gpu.is_none()
+        assert r.shared_kit.glint_octa_gpu.is_none()
         bank.unload()
     }
 }
@@ -2070,5 +2079,34 @@ test "Wave 13a native audio proximity loops, differentiated duck targets, and be
         assert st.wf_voice == -1
         assert st.saw_voice == -1
     }
+}
+
+test "Wave 13b bouncepad palettes, procedural attachments, and sunburst/halo meshes match Three.js" {
+    assert bouncepad_cap_color(.SunpetalMeadow, 1u8) == fletch_core.Rgba.rgb(82u8, 204u8, 68u8)
+    assert bouncepad_cap_color(.SunpetalMeadow, 2u8) == fletch_core.Rgba.rgb(255u8, 210u8, 63u8)
+    assert bouncepad_cap_color(.SunpetalMeadow, 3u8) == fletch_core.Rgba.rgb(235u8, 59u8, 72u8)
+    assert bouncepad_cap_color(.CanopyGlade, 1u8) == fletch_core.Rgba.rgb(82u8, 204u8, 68u8)
+    assert bouncepad_cap_color(.MagmaBasalt, 1u8) == fletch_core.Rgba.rgb(255u8, 146u8, 56u8)
+    assert bouncepad_cap_color(.MagmaBasalt, 3u8) == fletch_core.Rgba.rgb(255u8, 59u8, 66u8)
+    assert bouncepad_cap_color(.CloudspireSkyway, 1u8) == fletch_core.Rgba.rgb(92u8, 216u8, 176u8)
+    assert bouncepad_cap_color(.CloudspireSkyway, 3u8) == fletch_core.Rgba.rgb(255u8, 112u8, 144u8)
+    assert bouncepad_cap_color(.ObsidianKeep, 1u8) == fletch_core.Rgba.rgb(156u8, 104u8, 242u8)
+    assert bouncepad_cap_color(.ObsidianKeep, 3u8) == fletch_core.Rgba.rgb(235u8, 59u8, 88u8)
+    assert bouncepad_cap_color(.FrostbiteGlacier, 1u8) == fletch_core.Rgba.rgb(76u8, 226u8, 248u8)
+    assert bouncepad_cap_color(.FrostbiteGlacier, 2u8) == fletch_core.Rgba.rgb(132u8, 244u8, 200u8)
+    assert bouncepad_cap_color(.FrostbiteGlacier, 3u8) == fletch_core.Rgba.rgb(92u8, 134u8, 255u8)
+    assert bouncepad_cap_color(.StarlightWhimsy, 1u8) == fletch_core.Rgba.rgb(82u8, 236u8, 255u8)
+    assert bouncepad_cap_color(.StarlightWhimsy, 3u8) == fletch_core.Rgba.rgb(244u8, 98u8, 216u8)
+
+    let sun = build_wonder_sunburst_mesh()
+    assert sun.indices.len() >= 3u64 * (28u64 * 3u64 + 16u64)
+    let halo = build_wonder_seed_halo_mesh()
+    assert halo.indices.len() > 3u64 * 24u64 * 2u64
+    let crest = build_spider_crest_mesh()
+    assert crest.vertices.len() > 0u64 && crest.indices.len() > 0u64
+    let low_rope = build_bridge_low_rope_mesh()
+    assert low_rope.vertices.len() > 0u64 && low_rope.indices.len() > 0u64
+    let glint = build_glint_octa_mesh()
+    assert glint.indices.len() == 24u64
 }
 

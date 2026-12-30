@@ -9,6 +9,9 @@ export interface TextureAssetDef {
   url: string;
   srgb: boolean;
   flipY?: boolean;
+  deriveHeight?: boolean;
+  swizzleMaskToGltfMr?: boolean;
+  procedural?: 'clay_detail_normal' | 'felt_detail_normal';
 }
 
 // World 1 (Sunpetal Meadow) core assets only — zero leaked non-World-1 biome textures/models.
@@ -71,12 +74,12 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'grass_turf_normal', url: './textures/grass_turf_normal.webp', srgb: false },
   { key: 'organic_earth_albedo', url: './textures/organic_earth_albedo.webp', srgb: true },
   { key: 'organic_earth_normal', url: './textures/organic_earth_normal.webp', srgb: false },
-  { key: 'organic_earth_height', url: './textures/organic_earth_rough.webp', srgb: false },
+  { key: 'organic_earth_height', url: './textures/organic_earth_albedo.webp', srgb: false, deriveHeight: true },
   { key: 'carved_wood_albedo', url: './textures/carved_wood_albedo.webp', srgb: true },
   { key: 'mossy_stone_albedo', url: './textures/mossy_stone_albedo.webp', srgb: true },
   { key: 'waterfall_cascade', url: './textures/waterfall_cascade.webp', srgb: true },
-  { key: 'craft_clay_detail_normal', url: './textures/terracotta_clay_normal.webp', srgb: false },
-  { key: 'craft_felt_detail_normal', url: './textures/felt_wool_normal.webp', srgb: false },
+  { key: 'craft_clay_detail_normal', url: '', srgb: false, procedural: 'clay_detail_normal' },
+  { key: 'craft_felt_detail_normal', url: '', srgb: false, procedural: 'felt_detail_normal' },
   { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true, flipY: true },
   { key: 'felt_wool_albedo', url: './textures/felt_wool_albedo.webp', srgb: true },
   { key: 'chiseled_mountain_normal', url: './textures/chiseled_mountain_normal.webp', srgb: false },
@@ -84,6 +87,7 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'mossy_stone_normal', url: './textures/mossy_stone_normal.webp', srgb: false },
   { key: 'hero_props_atlas', url: './textures/hero_props_atlas.webp', srgb: true },
   { key: 'hero_props_atlas_normal', url: './textures/hero_props_atlas_normal.webp', srgb: false },
+  { key: 'hero_props_atlas_mr', url: './textures/hero_props_atlas_mask.webp', srgb: false, swizzleMaskToGltfMr: true },
   { key: 'carved_wood_normal', url: './textures/carved_wood_normal.webp', srgb: false },
   { key: 'carved_wood_rough', url: './textures/carved_wood_rough.webp', srgb: false },
   { key: 'mossy_stone_rough', url: './textures/mossy_stone_rough.webp', srgb: false },
@@ -104,35 +108,35 @@ export const BIOME_TEXTURES: Record<number, readonly TextureAssetDef[]> = {
     { key: 'basalt_cap_normal', url: './textures/basalt_cap_normal.webp', srgb: false },
     { key: 'basalt_cliff_albedo', url: './textures/basalt_cliff_albedo.webp', srgb: true },
     { key: 'basalt_cliff_normal', url: './textures/basalt_cliff_normal.webp', srgb: false },
-    { key: 'basalt_cliff_height', url: './textures/basalt_cap_rough.webp', srgb: false },
+    { key: 'basalt_cliff_height', url: './textures/basalt_cliff_albedo.webp', srgb: false, deriveHeight: true },
   ],
   3: [
     { key: 'cloud_turf_albedo', url: './textures/cloud_turf_albedo.webp', srgb: true },
     { key: 'cloud_turf_normal', url: './textures/cloud_turf_normal.webp', srgb: false },
     { key: 'limestone_cliff_albedo', url: './textures/limestone_cliff_albedo.webp', srgb: true },
     { key: 'limestone_cliff_normal', url: './textures/limestone_cliff_normal.webp', srgb: false },
-    { key: 'limestone_cliff_height', url: './textures/cloud_turf_rough.webp', srgb: false },
+    { key: 'limestone_cliff_height', url: './textures/limestone_cliff_albedo.webp', srgb: false, deriveHeight: true },
   ],
   4: [
     { key: 'castle_cap_albedo', url: './textures/castle_cap_albedo.webp', srgb: true },
     { key: 'castle_cap_normal', url: './textures/castle_cap_normal.webp', srgb: false },
     { key: 'castle_brick_albedo', url: './textures/castle_brick_albedo.webp', srgb: true },
     { key: 'castle_brick_normal', url: './textures/castle_brick_normal.webp', srgb: false },
-    { key: 'castle_brick_height', url: './textures/castle_brick_rough.webp', srgb: false },
+    { key: 'castle_brick_height', url: './textures/castle_brick_albedo.webp', srgb: false, deriveHeight: true },
   ],
   5: [
     { key: 'glacier_snow_albedo', url: './textures/glacier_snow_albedo.webp', srgb: true },
     { key: 'glacier_snow_normal', url: './textures/glacier_snow_normal.webp', srgb: false },
     { key: 'glacier_cliff_albedo', url: './textures/glacier_cliff_albedo.webp', srgb: true },
     { key: 'glacier_cliff_normal', url: './textures/glacier_cliff_normal.webp', srgb: false },
-    { key: 'glacier_cliff_height', url: './textures/glacier_snow_rough.webp', srgb: false },
+    { key: 'glacier_cliff_height', url: './textures/glacier_cliff_albedo.webp', srgb: false, deriveHeight: true },
   ],
   6: [
     { key: 'whimsy_cap_albedo', url: './textures/whimsy_cap_albedo.webp', srgb: true },
     { key: 'whimsy_cap_normal', url: './textures/whimsy_cap_normal.webp', srgb: false },
     { key: 'whimsy_cliff_albedo', url: './textures/whimsy_cliff_albedo.webp', srgb: true },
     { key: 'whimsy_cliff_normal', url: './textures/whimsy_cliff_normal.webp', srgb: false },
-    { key: 'whimsy_cliff_height', url: './textures/whimsy_cap_rough.webp', srgb: false },
+    { key: 'whimsy_cliff_height', url: './textures/whimsy_cliff_albedo.webp', srgb: false, deriveHeight: true },
   ],
 };
 
@@ -144,7 +148,111 @@ export interface DecodedRgbaImage {
 
 const MAX_TEX_DIM = 512;
 
-export async function decodeWebpToRgba(url: string, flipY = true): Promise<DecodedRgbaImage> {
+export function convertRgbaToLuminanceHeight(rgba: Uint8Array): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const lum = Math.max(0, Math.min(255, Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2])));
+    out[i] = lum;
+    out[i + 1] = lum;
+    out[i + 2] = lum;
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
+/** Swizzles Three.js clayMaskMap `[R=rough, G=metal, B=emissive]` into glTF metallicRoughness `[G=rough, B=metal]`. */
+export function convertHeroMaskToGltfMr(rgba: Uint8Array): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    out[i] = 255;
+    out[i + 1] = rgba[i];
+    out[i + 2] = rgba[i + 1];
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
+function periodicHash2D(ix: number, iy: number, period: number, seed: number): number {
+  const x = ((ix % period) + period) % period;
+  const y = ((iy % period) + period) % period;
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function tileableValueNoise(u: number, v: number, period: number, seed: number): number {
+  const fx = u * period;
+  const fy = v * period;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sy = ty * ty * (3 - 2 * ty);
+  const n00 = periodicHash2D(x0, y0, period, seed);
+  const n10 = periodicHash2D(x0 + 1, y0, period, seed);
+  const n01 = periodicHash2D(x0, y0 + 1, period, seed);
+  const n11 = periodicHash2D(x0 + 1, y0 + 1, period, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/** Synthesizes deterministic seamless tileable micro-detail normal maps (zero network fetches). */
+export function generateProceduralDetailNormal(
+  kind: 'clay_detail_normal' | 'felt_detail_normal',
+  size = 128,
+): DecodedRgbaImage {
+  const n = Math.max(8, size | 0);
+  const heights = new Float32Array(n * n);
+  const twoPi = Math.PI * 2;
+  for (let y = 0; y < n; y++) {
+    const v = y / n;
+    for (let x = 0; x < n; x++) {
+      const u = x / n;
+      if (kind === 'clay_detail_normal') {
+        const ridge = Math.sin(twoPi * (u * 3 + v * 2 + 0.14 * Math.sin(twoPi * v * 4))) * 0.24;
+        const whorl = Math.sin(twoPi * (u * 7 - v * 5)) * 0.10;
+        const grain = tileableValueNoise(u, v, 8, 17) * 0.36 + tileableValueNoise(u, v, 16, 53) * 0.22 + tileableValueNoise(u, v, 32, 97) * 0.14;
+        heights[y * n + x] = ridge + whorl + grain;
+      } else {
+        const warp = Math.sin(twoPi * (u * 10 + v * 4)) * 0.22 + Math.cos(twoPi * (v * 12 - u * 6)) * 0.18;
+        const weave = Math.sin(twoPi * u * 24) * Math.cos(twoPi * v * 24) * 0.24;
+        const fuzz = tileableValueNoise(u, v, 16, 131) * 0.26 + tileableValueNoise(u, v, 32, 211) * 0.20;
+        heights[y * n + x] = warp + weave + fuzz;
+      }
+    }
+  }
+  const strength = kind === 'clay_detail_normal' ? 1.85 : 2.35;
+  const rgba = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    const ym = (y - 1 + n) % n;
+    const yp = (y + 1) % n;
+    for (let x = 0; x < n; x++) {
+      const xm = (x - 1 + n) % n;
+      const xp = (x + 1) % n;
+      const dx = (heights[y * n + xp] - heights[y * n + xm]) * strength;
+      const dy = (heights[yp * n + x] - heights[ym * n + x]) * strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const inv = 1.0 / Math.hypot(nx, ny, nz);
+      const o = (y * n + x) * 4;
+      rgba[o] = Math.max(0, Math.min(255, Math.round((nx * inv * 0.5 + 0.5) * 255)));
+      rgba[o + 1] = Math.max(0, Math.min(255, Math.round((ny * inv * 0.5 + 0.5) * 255)));
+      rgba[o + 2] = Math.max(0, Math.min(255, Math.round((nz * inv * 0.5 + 0.5) * 255)));
+      rgba[o + 3] = 255;
+    }
+  }
+  return { width: n, height: n, rgba };
+}
+
+export async function decodeWebpToRgba(
+  url: string,
+  flipY = true,
+  deriveHeight = false,
+  swizzleMaskToGltfMr = false,
+): Promise<DecodedRgbaImage> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`texture fetch failed (${res.status}): ${url}`);
   const blob = await res.blob();
@@ -177,9 +285,14 @@ export async function decodeWebpToRgba(url: string, flipY = true): Promise<Decod
   }
   bmp.close();
   const id = ctx.getImageData(0, 0, w, h);
+  const raw = new Uint8Array(id.data.buffer, id.data.byteOffset, id.data.byteLength);
   return {
     width: w,
     height: h,
-    rgba: new Uint8Array(id.data.buffer, id.data.byteOffset, id.data.byteLength),
+    rgba: swizzleMaskToGltfMr
+      ? convertHeroMaskToGltfMr(raw)
+      : deriveHeight
+        ? convertRgbaToLuminanceHeight(raw)
+        : raw,
   };
 }

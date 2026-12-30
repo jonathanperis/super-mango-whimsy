@@ -85,6 +85,54 @@ pub fn eval_preview_fish_state(time_sec: f32, idx: u64, is_fast: bool) -> (f32, 
     (WATER_SURFACE_Y - 0.45f32, 0.0f32, true, false)
 }
 
+/// Canonical biome-first bouncepad cap RGB palette matching `BOUNCEPAD_BIOME_PALETTES` in `src/gameplay/entities/platforms.ts`.
+pub fn bouncepad_cap_color(biome: mango_core.BiomeId, tier: u8) -> fletch_core.Rgba {
+    match biome {
+        .MagmaBasalt => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(255u8, 59u8, 66u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(255u8, 210u8, 63u8) }
+            else { fletch_core.Rgba.rgb(255u8, 146u8, 56u8) }
+        },
+        .CloudspireSkyway => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(255u8, 112u8, 144u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(255u8, 224u8, 102u8) }
+            else { fletch_core.Rgba.rgb(92u8, 216u8, 176u8) }
+        },
+        .ObsidianKeep => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(235u8, 59u8, 88u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(255u8, 200u8, 74u8) }
+            else { fletch_core.Rgba.rgb(156u8, 104u8, 242u8) }
+        },
+        .FrostbiteGlacier => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(92u8, 134u8, 255u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(132u8, 244u8, 200u8) }
+            else { fletch_core.Rgba.rgb(76u8, 226u8, 248u8) }
+        },
+        .StarlightWhimsy => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(244u8, 98u8, 216u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(255u8, 220u8, 100u8) }
+            else { fletch_core.Rgba.rgb(82u8, 236u8, 255u8) }
+        },
+        _ => {
+            if tier == 3u8 { fletch_core.Rgba.rgb(235u8, 59u8, 72u8) }
+            else if tier == 2u8 { fletch_core.Rgba.rgb(255u8, 210u8, 63u8) }
+            else { fletch_core.Rgba.rgb(82u8, 204u8, 68u8) }
+        },
+    }
+}
+
+priv fn saw_bed_biome_tint(biome: mango_core.BiomeId) -> fletch_core.Rgba {
+    match biome {
+        .MagmaBasalt => fletch_core.Rgba.rgb(128u8, 86u8, 78u8),
+        .CloudspireSkyway => fletch_core.Rgba.rgb(238u8, 226u8, 198u8),
+        .ObsidianKeep => fletch_core.Rgba.rgb(138u8, 144u8, 178u8),
+        .FrostbiteGlacier => fletch_core.Rgba.rgb(168u8, 212u8, 242u8),
+        .StarlightWhimsy => fletch_core.Rgba.rgb(206u8, 168u8, 244u8),
+        .CanopyGlade => fletch_core.Rgba.rgb(186u8, 206u8, 162u8),
+        _ => fletch_core.WHITE,
+    }
+}
+
 priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch_3d.Instance3D> {
     let insts: Vec<fletch_3d.Instance3D> = []
     for i in 0..r.stage.bouncepads.len() {
@@ -93,7 +141,8 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
         if bx >= lo && bx <= hi {
             let by = terrace_top_y_at_px(r.stage, bp.x_px + 24.0f32)
             let sc: f32 = if bp.is_high { 1.32f32 } else if bp.is_medium { 1.18f32 } else { 0.96f32 }
-            let tint = if bp.is_high { fletch_core.Rgba.rgb(255u8, 88u8, 96u8) } else if bp.is_medium { fletch_core.Rgba.rgb(255u8, 212u8, 72u8) } else { fletch_core.Rgba.rgb(98u8, 224u8, 92u8) }
+            let tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
+            let tint = bouncepad_cap_color(r.stage.biome, tier)
             insts.push(fletch_3d.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, by + 0.08f32, FLOOR_Z_CENTER + 0.06f32)),
                 tint,
@@ -272,18 +321,27 @@ priv fn draw_stage_entities(
             if x >= lo && x <= hi {
                 let sy_b = mango_core.wy(b.y_px.to_f64()).to_f32()
                 let bloomed = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, x, sy_b)
-                if bloomed && b.reward_kind != 1u8 { continue }
+                let bt = if i < r.bud_pop_timers.len() { r.bud_pop_timers[i] } else { 0.0f32 }
+                if bloomed && b.reward_kind != 1u8 && bt <= 0.0f32 { continue }
                 let draw_y = if b.y_px >= 216.0f32 && b.y_px <= 258.0f32 { terrace_top_y_at_px(r.stage, cx_px) } else { sy_b }
                 let sway = std.f32.sin(time_sec * 2.4f32 + i.to_f32() * 1.4f32) * 0.05f32
-                let sc_v = if bloomed {
+                let sc_v = if bloomed && b.reward_kind == 1u8 {
+                    let p = 1.0f32 - std.f32.clamp(bt / 0.42f32, 0.0f32, 1.0f32)
+                    let ease = 1.0f32 - (1.0f32 - p) * (1.0f32 - p)
+                    let pop_w = std.f32.sin(p * 3.14159265f32) * 0.14f32
                     let pulse = std.f32.sin(time_sec * 5.2f32 + i.to_f32()) * 0.04f32
-                    math.Vec3.new(0.96f32, 0.88f32 + pulse, 0.96f32)
+                    let base_xz = 0.86f32 + ease * 0.10f32 + pop_w
+                    let base_y = 0.86f32 + ease * 0.02f32 + pop_w * 0.7f32 + pulse
+                    math.Vec3.new(base_xz, base_y, base_xz)
+                } else if bloomed {
+                    let shrink = std.f32.clamp(bt / 0.42f32, 0.0f32, 1.0f32)
+                    math.Vec3.splat(std.f32.max(0.05f32, 0.86f32 * shrink))
                 } else {
                     math.Vec3.splat(0.86f32)
                 }
                 let bud_z = FLOOR_Z_CENTER - 0.16f32
                 let bud_mat = math.Mat4.from_scale_rotation_translation(sc_v, math.Quat.from_axis_angle(math.Vec3.Z, sway), math.Vec3.new(x, draw_y, bud_z))
-                if bloomed {
+                if bloomed && b.reward_kind == 1u8 {
                     draw_wonder_bud_model(bank.models[bid], bud_mat, fletch_core.Rgba.rgb(112u8, 248u8, 198u8), fletch_core.Rgba.rgb(48u8, 224u8, 152u8), 0.34f32)
                     // 5-petal open bloom crown + golden pollen pad atop springy bounce buds
                     let crown_y = draw_y + 0.56f32 + std.f32.sin(time_sec * 5.2f32 + i.to_f32()) * 0.02f32
@@ -578,7 +636,8 @@ priv fn draw_stage_entities(
                 }
                 if has_br_live || !use_live || !mp_found || mp_active || mp_fall_y > -5.5f32 {
                     let has_rope = !r.kit.bridge_rope_gpu.is_none()
-                    let rope_on = has_rope && (has_br_live || !use_live || !mp_found || mp_active)
+                    let has_low_rope = !r.shared_kit.bridge_low_rope_gpu.is_none()
+                    let rope_on = (has_rope || has_low_rope) && (has_br_live || !use_live || !mp_found || mp_active)
                     if rope_on {
                         fletch_3d.set_material_3d(fletch_3d.Material3D {
                             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.88f32, specular: 0.06f32,
@@ -588,6 +647,8 @@ priv fn draw_stage_entities(
                     }
                     let prev_f = math.Vec3.new(x_l, base_y + 0.42f32, FLOOR_Z_CENTER + 0.34f32)
                     let prev_b = math.Vec3.new(x_l, base_y + 0.42f32, FLOOR_Z_CENTER - 0.34f32)
+                    let prev_lf = math.Vec3.new(x_l, base_y + 0.19f32, FLOOR_Z_CENTER + 0.34f32)
+                    let prev_lb = math.Vec3.new(x_l, base_y + 0.19f32, FLOOR_Z_CENTER - 0.34f32)
                     let base_off = bi * 16u64
                     let has_dip = base_off + 16u64 <= r.bridge_dip.len()
                     for k in 0..br.brick_count {
@@ -620,15 +681,32 @@ priv fn draw_stage_entities(
                             let ry = py + 0.22f32 + cat_lift
                             let cur_f = math.Vec3.new(px, ry, FLOOR_Z_CENTER + 0.34f32)
                             let cur_b = math.Vec3.new(px, ry, FLOOR_Z_CENTER - 0.34f32)
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, cur_f)
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, cur_b)
+                            if has_rope {
+                                draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, cur_f)
+                                draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, cur_b)
+                            }
+                            if has_low_rope {
+                                let lry = py + 0.09f32 + cat_lift * 0.50f32
+                                let cur_lf = math.Vec3.new(px, lry, FLOOR_Z_CENTER + 0.34f32)
+                                let cur_lb = math.Vec3.new(px, lry, FLOOR_Z_CENTER - 0.34f32)
+                                draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, cur_lf)
+                                draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, cur_lb)
+                                prev_lf = cur_lf
+                                prev_lb = cur_lb
+                            }
                             prev_f = cur_f
                             prev_b = cur_b
                         }
                     }
                     if rope_on {
-                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER + 0.34f32))
-                        draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER - 0.34f32))
+                        if has_rope {
+                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER + 0.34f32))
+                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r, base_y + 0.42f32, FLOOR_Z_CENTER - 0.34f32))
+                        }
+                        if has_low_rope {
+                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, math.Vec3.new(x_r, base_y + 0.19f32, FLOOR_Z_CENTER + 0.34f32))
+                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, math.Vec3.new(x_r, base_y + 0.19f32, FLOOR_Z_CENTER - 0.34f32))
+                        }
                     }
                 }
                 post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y, FLOOR_Z_CENTER + 0.34f32)), fletch_core.WHITE))
@@ -856,10 +934,30 @@ priv fn draw_stage_entities(
             }
             let plat_tex = if plat_tex_key.len() > 0u64 { bank.find_texture(plat_tex_key) } else { fletch_core.TextureId.NONE }
             let plat_nrm = if plat_nrm_key.len() > 0u64 { bank.find_texture(plat_nrm_key) } else { fletch_core.TextureId.NONE }
+            let plat_rgh_key = match r.stage.biome {
+                .MagmaBasalt => "basalt_cap_rough",
+                .CloudspireSkyway => "cloud_turf_rough",
+                .ObsidianKeep => "castle_brick_rough",
+                .FrostbiteGlacier => "glacier_snow_rough",
+                .StarlightWhimsy => "whimsy_cap_rough",
+                _ => "",
+            }
+            let plat_rgh = if plat_rgh_key.len() > 0u64 { bank.find_texture(plat_rgh_key) } else { fletch_core.TextureId.NONE }
+            let plat_nrm_scale = match r.stage.biome {
+                .MagmaBasalt => 0.92f32,
+                .CloudspireSkyway => 0.54f32,
+                .ObsidianKeep => 0.86f32,
+                .FrostbiteGlacier => 0.58f32,
+                .StarlightWhimsy => 0.72f32,
+                _ => 0.62f32,
+            }
             let plat_maps = fletch_3d.PbrMaterialMaps.default()
             if !plat_nrm.is_none() {
                 plat_maps.normal_map = plat_nrm
-                plat_maps.normal_scale = 0.68f32
+                plat_maps.normal_scale = plat_nrm_scale
+            }
+            if !plat_rgh.is_none() {
+                plat_maps.metallic_roughness_map = plat_rgh
             }
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
@@ -936,23 +1034,8 @@ priv fn draw_stage_entities(
                     1.0f32 + std.f32.sin(time_sec * 5.2f32 + i.to_f32()) * 0.08f32 * prox
                 }
                 let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
-                let cap_c = if bp.pad_type == 1u8 {
-                    fletch_core.Rgba.rgb(62u8, 224u8, 78u8)
-                } else if bp.pad_type == 2u8 {
-                    fletch_core.Rgba.rgb(255u8, 206u8, 56u8)
-                } else if bp.pad_type == 3u8 {
-                    fletch_core.Rgba.rgb(255u8, 76u8, 86u8)
-                } else if bp.is_high {
-                    fletch_core.Rgba.rgb(255u8, 76u8, 86u8)
-                } else if bp.is_medium {
-                    fletch_core.Rgba.rgb(255u8, 206u8, 56u8)
-                } else {
-                    match r.stage.biome {
-                        .MagmaBasalt => fletch_core.Rgba.rgb(255u8, 168u8, 54u8),
-                        .CloudspireSkyway => fletch_core.Rgba.rgb(255u8, 232u8, 138u8),
-                        _ => fletch_core.Rgba.rgb(62u8, 224u8, 78u8),
-                    }
-                }
+                let bp_tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
+                let cap_c = bouncepad_cap_color(r.stage.biome, bp_tier)
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))
                 let coil_c = match r.stage.biome {
                     .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
@@ -1005,12 +1088,16 @@ priv fn draw_stage_entities(
                 }
                 let activated = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_CHECKPOINT, cx, cy + 0.55f32)
                 let cp_t = if i < r.checkpoint_pop_timers.len() { r.checkpoint_pop_timers[i] } else { 0.0f32 }
+                let raise_p: f32 = if cp_t > 0.0f32 { 1.0f32 - std.f32.clamp(cp_t, 0.0f32, 1.0f32) } else if activated { 1.0f32 } else { 0.0f32 }
+                let raise_y: f32 = if activated { raise_p * 0.14f32 } else { 0.0f32 }
                 let pop = if cp_t > 0.0f32 {
-                    1.0f32 + std.f32.sin((1.0f32 - cp_t) * 9.42f32) * cp_t * 0.28f32
-                } else { 1.0f32 }
+                    1.0f32 + std.f32.sin(raise_p * 9.42f32) * cp_t * 0.28f32
+                } else if activated { 1.05f32 } else { 1.0f32 }
                 let wave = if activated { std.f32.sin(time_sec * 4.8f32 + i.to_f32()) * 0.09f32 } else { std.f32.sin(time_sec * 1.8f32 + i.to_f32()) * 0.03f32 }
+                let pitch_wave = if activated { std.f32.sin(time_sec * 6.2f32 + i.to_f32() * 1.3f32) * 0.06f32 } else { std.f32.sin(time_sec * 2.1f32 + i.to_f32()) * 0.02f32 }
+                let cp_q = math.Quat.from_axis_angle(math.Vec3.Z, wave).mul(math.Quat.from_axis_angle(math.Vec3.X, pitch_wave))
                 let cp_tint = if activated { fletch_core.Rgba.rgb(112u8, 255u8, 152u8) } else { fletch_core.WHITE }
-                cp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pop), math.Quat.from_axis_angle(math.Vec3.Z, wave), math.Vec3.new(cx, cy, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
+                cp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pop), cp_q, math.Vec3.new(cx, cy + raise_y, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
             }
         }
         if cp_insts.len() > 0u64 {
@@ -1115,10 +1202,51 @@ priv fn draw_stage_entities(
         }
     }
     let is_lava_fish = r.stage.biome == .MagmaBasalt || r.stage.biome == .ObsidianKeep || r.palette.fluid_mode == 1.0f32
-    let fish_tint = if is_lava_fish { fletch_core.Rgba.rgb(255u8, 172u8, 120u8) } else { fletch_core.WHITE }
+    let fish_tint = if is_lava_fish { fletch_core.Rgba.rgb(255u8, 130u8, 52u8) } else { fletch_core.WHITE }
+    let fast_fish_tint = if is_lava_fish { fletch_core.Rgba.rgb(255u8, 198u8, 92u8) } else { fletch_core.WHITE }
     if use_live && fw.enemies.len() > 0u64 {
         let fish_sk = bank.find_skinned_idx("fish")
         let fast_fish_sk = bank.find_skinned_idx("faster_fish")
+        // Upload morph targets at most once per skinned asset per frame (nearest visible fish to camera) to avoid shared GPU buffer thrashing.
+        let has_best_fish = false
+        let best_fish_idx: u64 = 0u64
+        let best_fish_d: f32 = 99999.0f32
+        let best_fish_sk: u64 = 0u64
+        let has_best_fast = false
+        let best_fast_idx: u64 = 0u64
+        let best_fast_d: f32 = 99999.0f32
+        let best_fast_sk: u64 = 0u64
+        for i in 0..fw.enemies.len() {
+            let en = fw.enemies[i]
+            if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+            let is_fast = en.is_fast
+            let sk_opt = if is_fast && fast_fish_sk is .Some(_) { fast_fish_sk } else { fish_sk }
+            if sk_opt is .Some(fs_s_idx) {
+                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                if ep.x >= lo && ep.x <= hi && ep.y >= WATER_SURFACE_Y - 0.32f32 {
+                    let d = std.f32.abs(ep.x - cam_x)
+                    if is_fast && fast_fish_sk is .Some(_) {
+                        if d < best_fast_d {
+                            has_best_fast = true
+                            best_fast_idx = i
+                            best_fast_d = d
+                            best_fast_sk = fs_s_idx
+                        }
+                    } else if d < best_fish_d {
+                        has_best_fish = true
+                        best_fish_idx = i
+                        best_fish_d = d
+                        best_fish_sk = fs_s_idx
+                    }
+                }
+            }
+        }
+        if has_best_fish && best_fish_idx < r.fish_morph_gape.len() && best_fish_idx < r.fish_morph_eye.len() {
+            bank.skinned[best_fish_sk].set_fish_morphs(r.fish_morph_gape[best_fish_idx], r.fish_morph_eye[best_fish_idx])
+        }
+        if has_best_fast && best_fast_idx < r.fish_morph_gape.len() && best_fast_idx < r.fish_morph_eye.len() {
+            bank.skinned[best_fast_sk].set_fish_morphs(r.fish_morph_gape[best_fast_idx], r.fish_morph_eye[best_fast_idx])
+        }
         for i in 0..fw.enemies.len() {
             let en = fw.enemies[i]
             if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
@@ -1148,10 +1276,9 @@ priv fn draw_stage_entities(
                     let near_apex = u >= 0.36f32 && u <= 0.64f32
                     let f_clip = if near_apex { "ApexFlip" } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { "Breach" } else { "Swim" }
                     let _ = bank.skinned[fs_s_idx].select_clip_quiet(f_clip)
-                    let mg: f32 = if near_apex { 1.0f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.55f32 } else { 0.0f32 }
-                    let ew: f32 = if near_apex { 0.95f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.50f32 } else { 0.0f32 }
-                    bank.skinned[fs_s_idx].set_fish_morphs(mg, ew)
-                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
+                    let stretch = 1.0f32 + std.f32.clamp(std.f32.abs(vy_f) / 6.5f32, 0.0f32, 1.0f32) * 0.14f32
+                    let squash = 1.0f32 / std.f32.sqrt(stretch)
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32 * squash, 0.88f32 * stretch, 0.88f32 * squash), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), if is_fast { fast_fish_tint } else { fish_tint }, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
                     if wonder_mix > 0.15f32 && is_fast && !r.shared_kit.secret_stash_ring_gpu.is_none() {
                         reset_procedural_material_state()
                         fletch_3d.set_material_3d(fletch_3d.Material3D {
@@ -1165,6 +1292,26 @@ priv fn draw_stage_entities(
             }
         }
     } else if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
+        let has_best_fish = false
+        let best_fish_idx: u64 = 0u64
+        let best_fish_d: f32 = 99999.0f32
+        for i in 0..r.stage.fish.len() {
+            let x = mango_core.wx(r.stage.fish[i].x_px.to_f64()).to_f32()
+            if x >= lo && x <= hi {
+                let (_y, _vy_f, _face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                if vis_f {
+                    let d = std.f32.abs(x - cam_x)
+                    if d < best_fish_d {
+                        has_best_fish = true
+                        best_fish_idx = i
+                        best_fish_d = d
+                    }
+                }
+            }
+        }
+        if has_best_fish && best_fish_idx < r.fish_morph_gape.len() && best_fish_idx < r.fish_morph_eye.len() {
+            bank.skinned[fs_s_idx].set_fish_morphs(r.fish_morph_gape[best_fish_idx], r.fish_morph_eye[best_fish_idx])
+        }
         for i in 0..r.stage.fish.len() {
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
@@ -1178,8 +1325,9 @@ priv fn draw_stage_entities(
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
                     let near_apex = std.f32.abs(vy_f) < 1.2f32 && y >= WATER_SURFACE_Y + 0.35f32
                     let _ = bank.skinned[fs_s_idx].select_clip_quiet(if near_apex { "ApexFlip" } else { "Breach" })
-                    bank.skinned[fs_s_idx].set_fish_morphs(if near_apex { 1.0f32 } else { 0.55f32 }, if near_apex { 0.95f32 } else { 0.50f32 })
-                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                    let stretch = 1.0f32 + std.f32.clamp(std.f32.abs(vy_f) / 6.5f32, 0.0f32, 1.0f32) * 0.14f32
+                    let squash = 1.0f32 / std.f32.sqrt(stretch)
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32 * squash, 0.88f32 * stretch, 0.88f32 * squash), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         }
@@ -1196,7 +1344,9 @@ priv fn draw_stage_entities(
                     let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 8.5f32 + i.to_f32()) * 0.08f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.72f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fish_tint))
+                    let stretch = 1.0f32 + std.f32.clamp(std.f32.abs(vy_f) / 6.5f32, 0.0f32, 1.0f32) * 0.14f32
+                    let squash = 1.0f32 / std.f32.sqrt(stretch)
+                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.72f32 * squash, 0.72f32 * stretch, 0.72f32 * squash), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fish_tint))
                 }
             }
         }
@@ -1213,7 +1363,6 @@ priv fn draw_stage_entities(
         if bank.find_model_idx("axe_trap") is .Some(axid) {
             let insts: Vec<fletch_3d.Instance3D> = []
             let crest_insts: Vec<fletch_3d.Instance3D> = []
-            let smear_insts: Vec<fletch_3d.Instance3D> = []
             for i in 0..r.stage.axe_traps.len() {
                 let ax = r.stage.axe_traps[i]
                 let x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
@@ -1240,10 +1389,6 @@ priv fn draw_stage_entities(
                     }
                     insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), axe_tint))
                     crest_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), fletch_core.WHITE))
-                    let speed_s = if ax.is_spin { 1.0f32 } else { std.f32.abs(std.f32.cos(time_sec * 2.2f32 + i.to_f32() * 1.1f32)) }
-                    if speed_s > 0.25f32 {
-                        smear_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32 + speed_s * 0.22f32, 0.95f32, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
-                    }
                     if use_moss_arch {
                         arch_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
                     }
@@ -1259,19 +1404,12 @@ priv fn draw_stage_entities(
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.35f32, 0.16f32))
                 fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_crest_gpu, crest_insts, fletch_core.TextureId.NONE)
             }
-            if smear_insts.len() > 0u64 && !r.shared_kit.axe_smear_gpu.is_none() {
-                reset_procedural_material_state()
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: fletch_core.WHITE, metallic: 0.25f32, roughness: 0.22f32, specular: 0.65f32,
-                    emissive: fletch_core.Rgba.rgb(212u8, 228u8, 255u8), emissive_strength: 0.18f32,
-                })
-                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_smear_gpu, smear_insts, fletch_core.TextureId.NONE)
-            }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[axid], insts) }
         }
     }
     if r.stage.circular_saws.len() > 0u64 && !r.shared_kit.saw_bed_gpu.is_none() {
         let bed_insts: Vec<fletch_3d.Instance3D> = []
+        let bed_tint = saw_bed_biome_tint(r.stage.biome)
         for i in 0..r.stage.circular_saws.len() {
             let sw = r.stage.circular_saws[i]
             let x0 = mango_core.wx((sw.patrol_x0 + 16.0f32).to_f64()).to_f32()
@@ -1280,7 +1418,7 @@ priv fn draw_stage_entities(
             let bw = std.f32.max(0.65f32, std.f32.abs(x1 - x0) + 0.45f32)
             if bx + bw * 0.5f32 >= lo && bx - bw * 0.5f32 <= hi {
                 let by = mango_core.wy((sw.y_px + 16.0f32).to_f64()).to_f32() - 0.14f32
-                bed_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(bw, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(bx, by, FLOOR_Z_CENTER + 0.02f32)), fletch_core.WHITE))
+                bed_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(bw, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(bx, by, FLOOR_Z_CENTER + 0.02f32)), bed_tint))
             }
         }
         if bed_insts.len() > 0u64 {
@@ -1295,32 +1433,19 @@ priv fn draw_stage_entities(
     if use_live && fw.saws.len() > 0u64 {
         if bank.find_model_idx("circular_saw") is .Some(csid) {
             let insts: Vec<fletch_3d.Instance3D> = []
-            let blur_insts: Vec<fletch_3d.Instance3D> = []
             let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
-            let q_blur = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * -9.5f32)
             for i in 0..fw.saws.len() {
                 let sw = fw.saws[i]
                 if !sw.active { continue }
                 if sw.pos.x >= lo && sw.pos.x <= hi {
                     insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(sw.pos.x, sw.pos.y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
-                    blur_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.98f32), q_blur, math.Vec3.new(sw.pos.x, sw.pos.y, FLOOR_Z_CENTER + 0.135f32)), fletch_core.WHITE))
                 }
-            }
-            if blur_insts.len() > 0u64 && !r.shared_kit.saw_blur_gpu.is_none() {
-                reset_procedural_material_state()
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: fletch_core.WHITE, metallic: 0.48f32, roughness: 0.24f32, specular: 0.72f32,
-                    emissive: fletch_core.Rgba.rgb(208u8, 224u8, 248u8), emissive_strength: 0.16f32,
-                })
-                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.saw_blur_gpu, blur_insts, fletch_core.TextureId.NONE)
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
         }
     } else if r.stage.circular_saws.len() > 0u64 {
         if bank.find_model_idx("circular_saw") is .Some(csid) {
             let insts: Vec<fletch_3d.Instance3D> = []
-            let blur_insts: Vec<fletch_3d.Instance3D> = []
-            let q_blur = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * -9.5f32)
             for i in 0..r.stage.circular_saws.len() {
                 let sw = r.stage.circular_saws[i]
                 let mid = (sw.patrol_x0 + sw.patrol_x1) * 0.5f32 + 16.0f32
@@ -1331,16 +1456,7 @@ priv fn draw_stage_entities(
                     let y = mango_core.wy((sw.y_px + 16.0f32).to_f64()).to_f32()
                     let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
                     insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
-                    blur_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.98f32), q_blur, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.135f32)), fletch_core.WHITE))
                 }
-            }
-            if blur_insts.len() > 0u64 && !r.shared_kit.saw_blur_gpu.is_none() {
-                reset_procedural_material_state()
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: fletch_core.WHITE, metallic: 0.48f32, roughness: 0.24f32, specular: 0.72f32,
-                    emissive: fletch_core.Rgba.rgb(208u8, 224u8, 248u8), emissive_strength: 0.16f32,
-                })
-                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.saw_blur_gpu, blur_insts, fletch_core.TextureId.NONE)
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
         }
@@ -1398,12 +1514,13 @@ priv fn draw_stage_entities(
     } else if r.stage.spike_blocks.len() > 0u64 {
         if bank.find_model_idx("spike_block") is .Some(sbid) {
             let insts: Vec<fletch_3d.Instance3D> = []
+            let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 2.8f32)
             for i in 0..r.stage.spike_blocks.len() {
                 let sb = r.stage.spike_blocks[i]
                 let x = mango_core.wx(sb.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
                     let y = mango_core.wy(sb.y_px.to_f64()).to_f32()
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
@@ -1630,19 +1747,14 @@ priv fn draw_stage_entities(
                     let _ = bank.skinned[js_s_idx].select_clip_quiet(js_clip)
                     let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(tele_sx, tele_sy, tele_sx), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32))
                     draw_skinned_asset_at_phase(mut bank.skinned[js_s_idx], jm, tint, spider_velvet_ext(), (fw.time_sec + en.phase) * 1.25f32)
-                    if en.telegraph_timer > 0.0f32 {
+                    if !r.shared_kit.spider_crest_gpu.is_none() {
                         reset_procedural_material_state()
                         fletch_3d.set_material_3d(fletch_3d.Material3D {
-                            albedo: fletch_core.Rgba.rgb(255u8, 224u8, 92u8), metallic: 0.1f32, roughness: 0.2f32, specular: 0.5f32,
-                            emissive: fletch_core.Rgba.rgb(255u8, 178u8, 36u8), emissive_strength: 1.4f32,
+                            albedo: fletch_core.WHITE, metallic: 0.28f32, roughness: 0.34f32, specular: 0.62f32,
+                            emissive: fletch_core.Rgba.rgb(168u8, 36u8, 56u8), emissive_strength: if en.telegraph_timer > 0.0f32 { 0.45f32 } else { 0.14f32 },
                         })
-                        let gp = 0.44f32 + 0.10f32 * std.f32.sin(fw.time_sec * 24.0f32)
-                        if !r.shared_kit.secret_stash_ring_gpu.is_none() {
-                            let gq = math.Quat.from_axis_angle(math.Vec3.Z, fw.time_sec * 6.0f32)
-                            fletch_3d.draw_mesh_gpu(r.shared_kit.secret_stash_ring_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(gp), gq, math.Vec3.new(ep.x, ep.y + 0.48f32, FLOOR_Z_CENTER + 0.14f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
-                        } else {
-                            fletch_3d.draw_sphere(math.Vec3.new(ep.x, ep.y + 0.48f32, FLOOR_Z_CENTER + 0.14f32), 0.11f32, 5u32, 7u32, fletch_core.WHITE)
-                        }
+                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(tele_sx), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y + 0.28f32 * tele_sy, FLOOR_Z_CENTER + 0.10f32))
+                        fletch_3d.draw_mesh_gpu(r.shared_kit.spider_crest_gpu, cm_crest, fletch_core.TextureId.NONE, fletch_core.WHITE)
                     }
                     if en.boss {
                         if !r.shared_kit.boss_crown_gpu.is_none() {
@@ -1688,6 +1800,15 @@ priv fn draw_stage_entities(
                     let tint = if sp.hp == 2u8 && !sp.is_boss { fletch_core.Rgba.rgb(192u8, 206u8, 224u8) } else { fletch_core.WHITE }
                     let jm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32))
                     draw_skinned_asset_at_phase(mut bank.skinned[js_s_idx], jm, tint, spider_velvet_ext(), (time_sec + i.to_f32() * 0.73f32) * 1.25f32)
+                    if !r.shared_kit.spider_crest_gpu.is_none() {
+                        reset_procedural_material_state()
+                        fletch_3d.set_material_3d(fletch_3d.Material3D {
+                            albedo: fletch_core.WHITE, metallic: 0.28f32, roughness: 0.34f32, specular: 0.62f32,
+                            emissive: fletch_core.Rgba.rgb(168u8, 36u8, 56u8), emissive_strength: 0.14f32,
+                        })
+                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y + 0.54f32 * sc, FLOOR_Z_CENTER + 0.10f32))
+                        fletch_3d.draw_mesh_gpu(r.shared_kit.spider_crest_gpu, cm_crest, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                    }
                     if sp.is_boss {
                         if !r.shared_kit.boss_crown_gpu.is_none() {
                             reset_procedural_material_state()
@@ -1722,22 +1843,41 @@ priv fn draw_stage_entities(
         }
     }
     if !use_live && r.stage.faster_fish.len() > 0u64 {
+        let base_ff = r.stage.fish.len()
         if bank.find_skinned_idx("faster_fish") is .Some(ff_s_idx) {
+            let has_best_ff = false
+            let best_ff_slot: u64 = 0u64
+            let best_ff_d: f32 = 99999.0f32
+            for i in 0..r.stage.faster_fish.len() {
+                let x = mango_core.wx(r.stage.faster_fish[i].x_px.to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let d = std.f32.abs(x - cam_x)
+                    if d < best_ff_d {
+                        has_best_ff = true
+                        best_ff_slot = base_ff + i
+                        best_ff_d = d
+                    }
+                }
+            }
+            if has_best_ff && best_ff_slot < r.fish_morph_gape.len() && best_ff_slot < r.fish_morph_eye.len() {
+                bank.skinned[ff_s_idx].set_fish_morphs(r.fish_morph_gape[best_ff_slot], r.fish_morph_eye[best_ff_slot])
+            }
             for i in 0..r.stage.faster_fish.len() {
                 let fs = r.stage.faster_fish[i]
                 let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    let ph = time_sec * 2.6f32 + i.to_f32() * 1.4f32
-                    let hop = std.f32.max(0.0f32, std.f32.sin(ph)) * 0.92f32
-                    let vy_f = if std.f32.sin(ph) > 0.0f32 { std.f32.cos(ph) * 2.6f32 * 0.92f32 } else { 0.0f32 }
-                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32)
-                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
+                    let (y, vy_f, face_r, _vis_f) = eval_preview_fish_state(time_sec, i, true)
+                    let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
+                    let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
+                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32) * pitch_sign
+                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    let y = WATER_SURFACE_Y - 0.16f32 + hop
+                    let hop = y - (WATER_SURFACE_Y - 0.16f32)
                     let near_apex_ff = std.f32.abs(vy_f) < 1.2f32 && hop > 0.45f32
+                    let stretch = 1.0f32 + std.f32.clamp(std.f32.abs(vy_f) / 6.5f32, 0.0f32, 1.0f32) * 0.14f32
+                    let squash = 1.0f32 / std.f32.sqrt(stretch)
                     let _ = bank.skinned[ff_s_idx].select_clip_quiet(if near_apex_ff { "ApexFlip" } else { "Breach" })
-                    bank.skinned[ff_s_idx].set_fish_morphs(if near_apex_ff { 1.0f32 } else { 0.55f32 }, if near_apex_ff { 0.95f32 } else { 0.50f32 })
-                    draw_skinned_asset_at_phase(mut bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[ff_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32 * squash, 0.88f32 * stretch, 0.88f32 * squash), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fast_fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
@@ -1746,14 +1886,15 @@ priv fn draw_stage_entities(
                 let fs = r.stage.faster_fish[i]
                 let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    let ph = time_sec * 2.6f32 + i.to_f32() * 1.4f32
-                    let hop = std.f32.max(0.0f32, std.f32.sin(ph)) * 0.92f32
-                    let vy_f = if std.f32.sin(ph) > 0.0f32 { std.f32.cos(ph) * 2.6f32 * 0.92f32 } else { 0.0f32 }
-                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32)
-                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, -0.25f32 + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
+                    let (y, vy_f, face_r, _vis_f) = eval_preview_fish_state(time_sec, i, true)
+                    let base_yaw: f32 = if face_r { 2.82f32 } else { 0.32f32 }
+                    let pitch_sign: f32 = if face_r { -1.0f32 } else { 1.0f32 }
+                    let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.85f32, 0.85f32) * pitch_sign
+                    let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(time_sec * 10.0f32 + i.to_f32()) * 0.09f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    let y = WATER_SURFACE_Y - 0.16f32 + hop
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.72f32), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fish_tint))
+                    let stretch = 1.0f32 + std.f32.clamp(std.f32.abs(vy_f) / 6.5f32, 0.0f32, 1.0f32) * 0.14f32
+                    let squash = 1.0f32 / std.f32.sqrt(stretch)
+                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.72f32 * squash, 0.72f32 * stretch, 0.72f32 * squash), fish_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.10f32)), fast_fish_tint))
                 }
             }
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[ffid], insts) }
@@ -1787,6 +1928,9 @@ priv fn draw_stage_entities(
                     })
                     fletch_3d.draw_sphere(math.Vec3.new(ep.x + trail_dir * 0.42f32, ep.y + 0.06f32, FLOOR_Z_CENTER + 0.08f32), 0.055f32, 4u32, 6u32, fletch_core.WHITE)
                     fletch_3d.draw_sphere(math.Vec3.new(ep.x + trail_dir * 0.64f32, ep.y - 0.03f32, FLOOR_Z_CENTER + 0.08f32), 0.036f32, 4u32, 6u32, fletch_core.Rgba.rgb(122u8, 238u8, 255u8))
+                    let wing_bob = std.f32.sin(time_sec * 15.0f32 + en.phase) * 0.08f32
+                    fletch_3d.draw_sphere(math.Vec3.new(ep.x + trail_dir * 0.14f32, ep.y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 + 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
+                    fletch_3d.draw_sphere(math.Vec3.new(ep.x + trail_dir * 0.14f32, ep.y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 - 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
                 } else {
                     if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), fw.time_sec + en.phase) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
@@ -1828,6 +1972,9 @@ priv fn draw_stage_entities(
                     })
                     fletch_3d.draw_sphere(math.Vec3.new(x + trail_dir * 0.42f32, y + 0.06f32, FLOOR_Z_CENTER + 0.08f32), 0.055f32, 4u32, 6u32, fletch_core.WHITE)
                     fletch_3d.draw_sphere(math.Vec3.new(x + trail_dir * 0.64f32, y - 0.03f32, FLOOR_Z_CENTER + 0.08f32), 0.036f32, 4u32, 6u32, fletch_core.Rgba.rgb(122u8, 238u8, 255u8))
+                    let wing_bob = std.f32.sin(time_sec * 15.0f32 + i.to_f32()) * 0.08f32
+                    fletch_3d.draw_sphere(math.Vec3.new(x + trail_dir * 0.14f32, y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 + 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
+                    fletch_3d.draw_sphere(math.Vec3.new(x + trail_dir * 0.14f32, y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 - 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
                 } else {
                     if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), time_sec + i.to_f32() * 0.73f32) }
                     else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
