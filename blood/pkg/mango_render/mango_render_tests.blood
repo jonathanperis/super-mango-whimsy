@@ -2391,3 +2391,20 @@ test "wave21_chasm_front_fall_feathered_edges" {
     }
 }
 
+test "wave22_platform_tile_non_overlapping_bounds" {
+    let meadow = build_biome_platform_tile_mesh(.SunpetalMeadow)
+    assert meadow.vertices.len() == 0u64
+    let biomes: [mango_core.BiomeId; 4] = [.CanopyGlade, .MagmaBasalt, .ObsidianKeep, .StarlightWhimsy]
+    for bi in 0..4u64 {
+        let m = build_biome_platform_tile_mesh(biomes[bi])
+        assert m.vertices.len() > 0u64
+        let max_y: f32 = -999.0f32
+        for vi in 0..m.vertices.len() {
+            let p = m.vertices[vi].pos
+            assert p.x >= -0.167f32 && p.x <= 0.167f32
+            if p.y > max_y { max_y = p.y }
+        }
+        assert max_y <= 0.001f32
+    }
+}
+

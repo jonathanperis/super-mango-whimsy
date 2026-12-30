@@ -816,16 +816,16 @@ priv fn draw_stage_entities(
                     let full_w_m = mp.half_ext.x * 2.0f32
                     if mp.kind == mango_core.FW_PLAT_RAIL || mp.track_index >= 0i32 {
                         bogie_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(std.f32.max(0.8f32, full_w_m * 0.55f32), 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
-                    } else {
+                    } else if !use_sculpted_plat {
                         skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                     }
-                    if mp.is_crumble {
+                    if mp.is_crumble && r.stage.biome != .CloudspireSkyway && r.stage.biome != .StarlightWhimsy {
                         let cr_tint = if mp.triggered { fletch_core.Rgba.rgb(255u8, 188u8, 92u8) } else { fletch_core.WHITE }
                         crumble_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
                     }
                     if unified_glacier_plat {
                         let full_w = mp.half_ext.x * 2.0f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), tint))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), tint))
                     } else if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                         let tile_sx = piece_w / 0.333333f32
@@ -846,14 +846,14 @@ priv fn draw_stage_entities(
                 let t_col = if use_sculpted_plat { fletch_core.WHITE } else { static_plat_tint }
                 let st_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                 let st_cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
-                if st_cx + st_w * 0.5f32 >= lo && st_cx - st_w * 0.5f32 <= hi {
+                if !use_sculpted_plat && st_cx + st_w * 0.5f32 >= lo && st_cx - st_w * 0.5f32 <= hi {
                     skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(st_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(st_cx, fp_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                 }
                 if unified_glacier_plat {
                     let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                     let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                     if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
                     }
                 } else if use_sculpted_plat {
                     for k in 0..fp.tile_count {
@@ -879,7 +879,7 @@ priv fn draw_stage_entities(
                     let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                     let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                     if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
                     }
                 } else if use_sculpted_plat {
                     for k in 0..fp.tile_count {
@@ -913,63 +913,22 @@ priv fn draw_stage_entities(
         if use_sculpted_plat && insts.len() > 0u64 {
             let soft_matte = r.stage.biome == .FrostbiteGlacier || r.stage.biome == .CloudspireSkyway
             let plat_em = if soft_matte { fletch_core.Rgba.rgb(252u8, 244u8, 224u8) } else { fletch_core.BLACK }
-            let plat_em_s = if r.stage.biome == .FrostbiteGlacier { 0.16f32 } else if r.stage.biome == .CloudspireSkyway { 0.10f32 } else { 0.0f32 }
-            let plat_tex_key = match r.stage.biome {
-                .CanopyGlade => "canopy_leaf_albedo",
-                .MagmaBasalt => "basalt_cap_albedo",
-                .CloudspireSkyway => "cloud_turf_albedo",
-                .ObsidianKeep => "castle_cap_albedo",
-                .FrostbiteGlacier => "glacier_snow_albedo",
-                .StarlightWhimsy => "whimsy_cap_albedo",
-                _ => "",
-            }
-            let plat_nrm_key = match r.stage.biome {
-                .CanopyGlade => "canopy_leaf_normal",
-                .MagmaBasalt => "basalt_cap_normal",
-                .CloudspireSkyway => "cloud_turf_normal",
-                .ObsidianKeep => "castle_cap_normal",
-                .FrostbiteGlacier => "glacier_snow_normal",
-                .StarlightWhimsy => "whimsy_cap_normal",
-                _ => "",
-            }
-            let plat_tex = if plat_tex_key.len() > 0u64 { bank.find_texture(plat_tex_key) } else { fletch_core.TextureId.NONE }
-            let plat_nrm = if plat_nrm_key.len() > 0u64 { bank.find_texture(plat_nrm_key) } else { fletch_core.TextureId.NONE }
-            let plat_rgh_key = match r.stage.biome {
-                .MagmaBasalt => "basalt_cap_rough",
-                .CloudspireSkyway => "cloud_turf_rough",
-                .ObsidianKeep => "castle_brick_rough",
-                .FrostbiteGlacier => "glacier_snow_rough",
-                .StarlightWhimsy => "whimsy_cap_rough",
-                _ => "",
-            }
-            let plat_rgh = if plat_rgh_key.len() > 0u64 { bank.find_texture(plat_rgh_key) } else { fletch_core.TextureId.NONE }
-            let plat_nrm_scale = match r.stage.biome {
-                .MagmaBasalt => 0.44f32,
-                .CloudspireSkyway => 0.34f32,
-                .ObsidianKeep => 0.46f32,
-                .FrostbiteGlacier => 0.36f32,
-                .StarlightWhimsy => 0.42f32,
-                _ => 0.40f32,
-            }
-            let plat_maps = fletch_3d.PbrMaterialMaps.default()
-            if !plat_nrm.is_none() {
-                plat_maps.normal_map = plat_nrm
-                plat_maps.normal_scale = plat_nrm_scale
-            }
-            if !plat_rgh.is_none() {
-                plat_maps.metallic_roughness_map = plat_rgh
-            }
+            let plat_em_s = if r.stage.biome == .FrostbiteGlacier { 0.14f32 } else if r.stage.biome == .CloudspireSkyway { 0.10f32 } else { 0.0f32 }
+            reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
-                metallic: if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.14f32 } else { 0.06f32 },
-                roughness: if soft_matte { 0.80f32 } else if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.62f32 } else { 0.72f32 },
-                specular: if soft_matte { 0.10f32 } else { 0.16f32 },
+                metallic: if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.08f32 } else { 0.02f32 },
+                roughness: if soft_matte { 0.86f32 } else { 0.78f32 },
+                specular: if soft_matte { 0.08f32 } else { 0.14f32 },
                 emissive: plat_em,
                 emissive_strength: plat_em_s,
             })
-            fletch_3d.set_material_maps_3d(plat_maps)
-            fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
-            fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, insts, plat_tex)
+            if soft_matte || r.stage.biome == .CanopyGlade {
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clay_sss(r.palette.turf_tint, 0.22f32, 0.52f32))
+            } else {
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
+            }
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, insts, fletch_core.TextureId.NONE)
         } else if fpid_opt is .Some(fpid) && insts.len() > 0u64 {
             draw_gpu_model_instanced(bank.models[fpid], insts)
         }

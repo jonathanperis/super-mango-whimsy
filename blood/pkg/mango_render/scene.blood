@@ -1379,7 +1379,7 @@ priv fn render_frame_core(
                         let top_y = mp.cur_pos.y + mp.half_ext.y
                         if unified_plat_sh {
                             let full_w = mp.half_ext.x * 2.0f32
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         } else if use_sculpted_sh {
                             let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                             let tile_sx = piece_w / 0.333333f32
@@ -1401,7 +1401,7 @@ priv fn render_frame_core(
                         let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                         let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                         if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     } else if use_sculpted_sh {
                         for k in 0..fp.tile_count {
@@ -1437,7 +1437,7 @@ priv fn render_frame_core(
                         let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                         let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                         if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.344f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     } else if use_sculpted_sh {
                         for k in 0..fp.tile_count {
