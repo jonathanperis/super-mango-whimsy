@@ -13,14 +13,18 @@ priv fn empty_ui_raw_input() -> fletch_ui.UiRawInput {
     }
 }
 
-test "M4 ShareCard PNG encode produces valid PNG header with QR matrix" {
+test "M4 ShareCard PNG encode produces valid 1200x630 PNG header with QR matrix" {
     let doc = mango_studio_core.StudioDoc.new_template(.FrostbiteGlacier, "m4_card", "Glacier Test")
     let png_bytes = render_share_card_png(doc, doc.last_share_code)?
-    assert png_bytes.len() > 200u64
+    assert png_bytes.len() > 400u64
     assert png_bytes[0] == 137u8
     assert png_bytes[1] == 80u8
     assert png_bytes[2] == 78u8
     assert png_bytes[3] == 71u8
+    // Verify PNG IHDR width (bytes 16..20) = 1200 and height (bytes 20..24) = 630
+    let w = (png_bytes[16].to_u32() << 24u32) | (png_bytes[17].to_u32() << 16u32) | (png_bytes[18].to_u32() << 8u32) | png_bytes[19].to_u32()
+    let h = (png_bytes[20].to_u32() << 24u32) | (png_bytes[21].to_u32() << 16u32) | (png_bytes[22].to_u32() << 8u32) | png_bytes[23].to_u32()
+    assert w == 1200u32 && h == 630u32
 }
 
 test "M4 Headless.Software renders Studio Edit, Playtest, SharePack QR, and resize churn" {
@@ -128,7 +132,7 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
 
     // Built-in & custom prefab capture/insert
     let builtins = mango_studio_core.builtin_studio_prefabs()
-    assert builtins.len() == 4u64
+    assert builtins.len() == 6u64
     let inserted = mango_studio_core.insert_prefab_into_doc(mut doc, builtins[0], 400.0f32, 200.0f32)
     assert inserted == 4u32
     let captured = mango_studio_core.capture_prefab_from_selection("My Stamp", doc, 100.0f32)
@@ -266,5 +270,52 @@ test "PR97 Studio keyboard shortcuts, Esc exit Playtest, text_focused guard, and
         let rs = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
         ui.end_frame()
         assert rs.background_gated && !rs.copy_share_code && !rs.export_share_card && !rs.save_json_requested
+    }
+}
+
+test "PR98 StudioTool switching, layer visibility/lock helpers, Inspector Entity subtab, and 3D preview toggles" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "pr98_ui", "UI Tooling")
+    let st = StudioAppState.new_with_doc(move doc)
+
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 2i8 })
+    assert st.active_tool == .Paint && st.place_mode
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 3i8 })
+    assert st.active_tool == .CoinArc && !st.place_mode
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 4i8 })
+    assert st.active_tool == .Erase
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 5i8 })
+    assert st.active_tool == .Pan
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 6i8 })
+    assert st.active_tool == .PlayCursor
+
+    // Layer visibility & lock helpers across all 3 groups
+    assert is_entity_visible(st, .Platform) && is_entity_visible(st, .Coin) && is_entity_visible(st, .Spider)
+    st.layer_terrain_vis = false
+    st.layer_collect_lock = true
+    st.layer_enemies_vis = false
+    st.layer_enemies_lock = true
+    assert !is_entity_visible(st, .Platform) && !is_entity_visible(st, .Spider) && is_entity_visible(st, .Coin)
+    assert !is_entity_locked(st, .Platform) && is_entity_locked(st, .Coin) && is_entity_locked(st, .CircularSaw)
+
+    // Render Inspector Entity sub-tab, Layers tab, camera preset & wonder preview cleanly in Headless.Software
+    st.layer_terrain_vis = true
+    st.layer_enemies_vis = true
+    st.camera_preset = 2u8
+    st.wonder_preview = true
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        st.tab = .Inspector
+        st.inspector_subtab = 1
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r1 = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r1.preview_rect.w > 0
+
+        st.tab = .Layers
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r2 = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r2.split_second.h > 0
     }
 }

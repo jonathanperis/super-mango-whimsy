@@ -345,3 +345,25 @@ test "PR97 StudioDoc preserves rail layout/dimensions/end_cap, 48px platforms, e
         assert std.f32.abs(studio_doc_f32(z0, "cameraZoom", 0.0f32) - 1.25f32) < 0.01f32
     } else { assert false }
 }
+
+test "PR98 StudioDoc preserves clearCondition and builtin_studio_prefabs provides 6 kits" {
+    let pfs = builtin_studio_prefabs()
+    assert pfs.len() == 6u64
+    assert pfs[4].id == "prefab_saw_gauntlet"
+    assert pfs[5].id == "prefab_wonder_shrine"
+
+    let raw = "{\"id\":\"pr98_cc\",\"name\":\"Goal Test\",\"biome\":\"sunpetal_meadow\",\"clearCondition\":\"all_wonder_coins\",\"screen_count\":3,\"floor_gaps\":[]}"
+    let parsed = std.json.Doc.parse(raw)?
+    let doc = StudioDoc.from_doc_node(parsed.root())
+    assert doc.clear_condition == "all_wonder_coins"
+    assert doc.extra_json_fields.len() == 0u64
+
+    doc.verbatim_json = ""
+    let rt_json = doc.to_json_string()
+    let rt_doc = std.json.Doc.parse(rt_json)?
+    assert studio_doc_str(rt_doc.root(), "clearCondition", "") == "all_wonder_coins"
+
+    doc.clear_condition = "no_damage"
+    let rt_doc2 = std.json.Doc.parse(doc.to_json_string())?
+    assert studio_doc_str(rt_doc2.root(), "clearCondition", "") == "no_damage"
+}
