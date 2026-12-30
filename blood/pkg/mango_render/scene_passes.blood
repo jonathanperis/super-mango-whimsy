@@ -478,6 +478,20 @@ priv fn draw_opaque_scene_contents(
     } else {
         fletch_3d.draw_skybox_3d(sky_visual)
     }
+    // Pre-warm immediate-mode non-instanced 3D PSO (`vs_3d`/`fs_3d`, `bufferCount=1`, depthWrite=true)
+    // used by `fire_flames`, `wonder_bud`, `FasterBird`, and `sensors` so stage switches stay at dPipelines=0.
+    if r.frame_count <= 1u64 {
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 1.0f32, specular: 0.0f32,
+            emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch_3d.draw_cube(
+            math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+            0.01f32, 0.01f32, 0.01f32,
+            fletch_core.WHITE,
+        )
+    }
     fletch_3d.end_mode_3d()
 }
 
@@ -1071,6 +1085,24 @@ priv fn draw_translucent_fx_pass(
             })
             fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.goal_halo_gpu, torch_insts, fletch_core.TextureId.NONE)
         }
+    }
+
+    if r.frame_count <= 1u64 && !r.shared_kit.glint_octa_gpu.is_none() {
+        fletch_3d.set_material_3d(fletch_3d.Material3D {
+            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.5f32, specular: 0.0f32,
+            emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+        })
+        reset_procedural_material_state()
+        fletch_3d.draw_mesh_gpu(
+            r.shared_kit.glint_octa_gpu,
+            math.Mat4.from_scale_rotation_translation(
+                math.Vec3.splat(0.01f32),
+                math.Quat.IDENTITY,
+                math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+            ),
+            fletch_core.TextureId.NONE,
+            fletch_core.WHITE,
+        )
     }
 
     fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
