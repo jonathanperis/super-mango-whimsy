@@ -138,6 +138,49 @@ pub struct StudioEntity {
     pub reward_kind: u8 = 0u8
     pub hp: u8 = 1u8
     pub boss: bool = false
+    pub rail_layout: u8 = 1u8
+    pub rail_w_px: f32 = 192.0f32
+    pub rail_h_px: f32 = 96.0f32
+    pub end_cap: f32 = 0.0f32
+    pub has_end_cap: bool = false
+    pub float_mode: u8 = 0u8
+    pub launch_vy: i32 = 0
+    pub has_launch_vy: bool = false
+    pub pad_type_code: u8 = 0u8
+    pub vine_brown: bool = false
+    pub has_vine_type: bool = false
+    pub saw_dir: i8 = 1i8
+    pub pswitch_duration: f32 = 0.0f32
+    pub has_pswitch_duration: bool = false
+    pub channel: u8 = 0u8
+    pub has_channel: bool = false
+    pub track_offset: f32 = 0.0f32
+    pub has_track_offset: bool = false
+    pub stash_id: u32 = 0u32
+    pub has_stash_id: bool = false
+    pub reward_score: u32 = 0u32
+    pub has_reward_score: bool = false
+    pub frame_index: i32 = 0
+    pub has_frame_index: bool = false
+    pub sensor_once: bool = true
+    pub has_sensor_once: bool = false
+    pub sensor_cam_zoom: f32 = 0.0f32
+    pub has_sensor_cam_zoom: bool = false
+    pub track_mode: u8 = 0u8
+    pub track_active_default: bool = true
+    pub has_track_active_default: bool = false
+    pub wonder_coin_id: u32 = 0u32
+    pub has_wonder_coin_id: bool = false
+}
+
+pub struct StudioEntityMeta {
+    pub entity_id: u32
+    pub uid: str = ""
+    pub parent_uid: str = ""
+    pub track_id: str = ""
+    pub material: str = ""
+    pub sensor_lighting: str = ""
+    pub track_nodes_json: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -168,6 +211,7 @@ pub struct WorkshopItemView {
     pub biome: str
     pub subscribed: bool
     pub votes: i32
+    pub level_json: str = ""
 }
 
 pub struct StudioDoc {
@@ -183,6 +227,7 @@ pub struct StudioDoc {
     pub player_start_y: f32
     pub accent_color: fletch_core.Rgba
     pub entities: Vec<StudioEntity>
+    pub entity_meta: Vec<StudioEntityMeta> = []
     pub next_entity_id: u32
     pub selected_entity_id: u32
     pub creator_verified: bool
@@ -195,6 +240,64 @@ pub struct StudioDoc {
     pub rev: u64 = 1u64
     pub extra_json_fields: Vec<(str, str)>
     pub verbatim_json: str = ""
+}
+
+pub fn StudioDoc.get_entity_meta_idx(d: view StudioDoc, entity_id: u32) -> Option<u64> {
+    for i in 0..d.entity_meta.len() {
+        if d.entity_meta[i].entity_id == entity_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StudioDoc.set_entity_meta(mut d: StudioDoc, move meta: StudioEntityMeta) {
+    let has_any = meta.uid.len() > 0u64 || meta.parent_uid.len() > 0u64 || meta.track_id.len() > 0u64
+        || meta.material.len() > 0u64 || meta.sensor_lighting.len() > 0u64 || meta.track_nodes_json.len() > 0u64
+    if d.get_entity_meta_idx(meta.entity_id) is .Some(idx) {
+        if has_any {
+            d.entity_meta[idx] = move meta
+        } else {
+            let next: Vec<StudioEntityMeta> = []
+            for i in 0..d.entity_meta.len() {
+                if i != idx {
+                    let m = d.entity_meta[i]
+                    next.push(StudioEntityMeta {
+                        entity_id: m.entity_id,
+                        uid: m.uid.clone(),
+                        parent_uid: m.parent_uid.clone(),
+                        track_id: m.track_id.clone(),
+                        material: m.material.clone(),
+                        sensor_lighting: m.sensor_lighting.clone(),
+                        track_nodes_json: m.track_nodes_json.clone(),
+                    })
+                }
+            }
+            d.entity_meta = next
+        }
+    } else if has_any {
+        d.entity_meta.push(move meta)
+    }
+}
+
+pub fn StudioDoc.remove_entity_meta(mut d: StudioDoc, entity_id: u32) {
+    if d.get_entity_meta_idx(entity_id) is .None { return }
+    let next: Vec<StudioEntityMeta> = []
+    for i in 0..d.entity_meta.len() {
+        if d.entity_meta[i].entity_id != entity_id {
+            let m = d.entity_meta[i]
+            next.push(StudioEntityMeta {
+                entity_id: m.entity_id,
+                uid: m.uid.clone(),
+                parent_uid: m.parent_uid.clone(),
+                track_id: m.track_id.clone(),
+                material: m.material.clone(),
+                sensor_lighting: m.sensor_lighting.clone(),
+                track_nodes_json: m.track_nodes_json.clone(),
+            })
+        }
+    }
+    d.entity_meta = next
 }
 
 pub fn StudioDoc.new_template(biome: mango_core.BiomeId, stage_id: str, name: str) -> StudioDoc {
@@ -295,6 +398,7 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
         _ => 1u32,
     }
     let is_trk = kind == .TrackRail
+    let is_sz = kind == .SensorZone
     d.entities.push(StudioEntity {
         id,
         kind,
@@ -309,6 +413,11 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
         patrol_x1: if is_trk { sx + 144.0f32 } else { 0.0f32 },
         speed: if is_trk { 96.0f32 } else { 0.0f32 },
         has_speed: is_trk,
+        rail_layout: 1u8,
+        rail_w_px: if is_sz { 64.0f32 } else { 192.0f32 },
+        rail_h_px: if is_sz { 64.0f32 } else { 96.0f32 },
+        sensor_once: true,
+        has_sensor_once: is_sz,
     })
     d.selected_entity_id = id
     d.creator_verified = false
@@ -346,7 +455,52 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
         reward_kind: src.reward_kind,
         hp: src.hp,
         boss: src.boss,
+        rail_layout: src.rail_layout,
+        rail_w_px: src.rail_w_px,
+        rail_h_px: src.rail_h_px,
+        end_cap: src.end_cap,
+        has_end_cap: src.has_end_cap,
+        float_mode: src.float_mode,
+        launch_vy: src.launch_vy,
+        has_launch_vy: src.has_launch_vy,
+        pad_type_code: src.pad_type_code,
+        vine_brown: src.vine_brown,
+        has_vine_type: src.has_vine_type,
+        saw_dir: src.saw_dir,
+        pswitch_duration: src.pswitch_duration,
+        has_pswitch_duration: src.has_pswitch_duration,
+        channel: src.channel,
+        has_channel: src.has_channel,
+        track_offset: src.track_offset,
+        has_track_offset: src.has_track_offset,
+        stash_id: src.stash_id,
+        has_stash_id: src.has_stash_id,
+        reward_score: src.reward_score,
+        has_reward_score: src.has_reward_score,
+        frame_index: src.frame_index,
+        has_frame_index: src.has_frame_index,
+        sensor_once: src.sensor_once,
+        has_sensor_once: src.has_sensor_once,
+        sensor_cam_zoom: src.sensor_cam_zoom,
+        has_sensor_cam_zoom: src.has_sensor_cam_zoom,
+        track_mode: src.track_mode,
+        track_active_default: src.track_active_default,
+        has_track_active_default: src.has_track_active_default,
+        wonder_coin_id: src.wonder_coin_id,
+        has_wonder_coin_id: src.has_wonder_coin_id,
     })
+    if d.get_entity_meta_idx(src.id) is .Some(mi) {
+        let m = d.entity_meta[mi]
+        d.set_entity_meta(StudioEntityMeta {
+            entity_id: id,
+            uid: "",
+            parent_uid: m.parent_uid.clone(),
+            track_id: m.track_id.clone(),
+            material: m.material.clone(),
+            sensor_lighting: m.sensor_lighting.clone(),
+            track_nodes_json: m.track_nodes_json.clone(),
+        })
+    }
     d.selected_entity_id = id
     d.creator_verified = false
     d.clear_check_verified_digest = ""
@@ -398,6 +552,7 @@ pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
         }
     }
     if removed {
+        d.remove_entity_meta(d.selected_entity_id)
         d.entities = next
         d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
         d.creator_verified = false
@@ -448,6 +603,114 @@ priv fn studio_doc_str(node: view std.json.DocNode, key: str, fallback: str) -> 
     }
 }
 
+priv fn studio_doc_i32(node: view std.json.DocNode, key: str, fallback: i32) -> i32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => n.to_i32(),
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn studio_doc_bool(node: view std.json.DocNode, key: str, fallback: bool) -> bool {
+    match node.get(key) {
+        .Some(v) => match v.as_bool() {
+            .Some(b) => b,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn studio_parse_pad_type_code(s: str) -> u8 {
+    if s == "GREEN" || s == "green" { 1u8 }
+    else if s == "WOOD" || s == "wood" { 2u8 }
+    else if s == "RED" || s == "red" { 3u8 }
+    else { 0u8 }
+}
+
+priv fn studio_pad_type_str(code: u8, fallback: str) -> str {
+    match code {
+        1u8 => "GREEN",
+        2u8 => "WOOD",
+        3u8 => "RED",
+        _ => fallback.clone(),
+    }
+}
+
+priv fn studio_parse_rail_layout(s: str) -> u8 {
+    if s == "RECT" || s == "rect" { 0u8 }
+    else if s == "VERT" || s == "vert" { 2u8 }
+    else { 1u8 }
+}
+
+priv fn studio_rail_layout_str(code: u8) -> str {
+    match code {
+        0u8 => "RECT",
+        2u8 => "VERT",
+        _ => "HORIZ",
+    }
+}
+
+priv fn studio_parse_float_mode(s: str) -> u8 {
+    if s == "CRUMBLE" { 1u8 }
+    else if s == "RAIL" { 2u8 }
+    else if s == "WONDER_WAVE" { 3u8 }
+    else { 0u8 }
+}
+
+priv fn studio_float_mode_str(e: view StudioEntity) -> str {
+    match e.float_mode {
+        1u8 => "CRUMBLE",
+        2u8 => "RAIL",
+        3u8 => "WONDER_WAVE",
+        _ => if e.is_crumble { "CRUMBLE" } else if e.variant_flag { "RAIL" } else { "STATIC" },
+    }
+}
+
+priv fn studio_parse_track_mode(s: str) -> u8 {
+    if s == "loop" { 1u8 }
+    else if s == "open_drop" { 2u8 }
+    else { 0u8 }
+}
+
+priv fn studio_track_mode_str(code: u8) -> str {
+    match code {
+        1u8 => "loop",
+        2u8 => "open_drop",
+        _ => "ping_pong",
+    }
+}
+
+priv fn push_entity_meta(mut meta_list: Vec<StudioEntityMeta>, eid: u32, node: view std.json.DocNode, material: str, sensor_lighting: str, track_nodes_json: str) {
+    let uid = studio_doc_str(node, "uid", "")
+    let parent_uid = studio_doc_str(node, "parentUid", "")
+    let track_id = studio_doc_str(node, "trackId", "")
+    if uid.len() > 0u64 || parent_uid.len() > 0u64 || track_id.len() > 0u64
+        || material.len() > 0u64 || sensor_lighting.len() > 0u64 || track_nodes_json.len() > 0u64 {
+        meta_list.push(StudioEntityMeta {
+            entity_id: eid,
+            uid,
+            parent_uid,
+            track_id,
+            material: material.clone(),
+            sensor_lighting: sensor_lighting.clone(),
+            track_nodes_json: track_nodes_json.clone(),
+        })
+    }
+}
+
+priv fn emit_meta_fields(mut out: str, d: view StudioDoc, eid: u32, include_material: bool, include_track_ref: bool) {
+    if d.get_entity_meta_idx(eid) is .Some(mi) {
+        let m = d.entity_meta[mi]
+        if m.uid.len() > 0u64 { out.push(",\"uid\":${mango_core.json_quote_str(m.uid)}") }
+        if m.parent_uid.len() > 0u64 { out.push(",\"parentUid\":${mango_core.json_quote_str(m.parent_uid)}") }
+        if include_track_ref && m.track_id.len() > 0u64 { out.push(",\"trackId\":${mango_core.json_quote_str(m.track_id)}") }
+        if include_material && m.material.len() > 0u64 { out.push(",\"material\":${mango_core.json_quote_str(m.material)}") }
+    }
+}
+
 priv fn is_studio_owned_key(k: str) -> bool {
     k == "id" || k == "name" || k == "description" || k == "biome" || k == "defaultLighting" ||
     k == "screen_count" || k == "par_time" || k == "difficulty" || k == "creatorSeal" ||
@@ -462,7 +725,8 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "wonder_flower" || k == "wonder_seed" ||
     k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
     k == "birds" || k == "faster_birds" || k == "keys" ||
-    k == "p_switches" || k == "checkpoints" || k == "last_star"
+    k == "p_switches" || k == "checkpoints" || k == "last_star" ||
+    k == "tracks" || k == "sensors"
 }
 
 pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
@@ -477,23 +741,63 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let sy = studio_doc_f32(lvl, "player_start_y", 252.0f32)
 
     let ents: Vec<StudioEntity> = []
+    let entity_meta: Vec<StudioEntityMeta> = []
     let nid = 1u32
     for i in 0..vis.floor_gaps_px.len() {
         ents.push(StudioEntity { id: nid, kind: .FloorGap, x_px: vis.floor_gaps_px[i], y_px: 252.0f32, tile_w: 4u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
-    for i in 0..vis.platforms.len() {
-        let p = vis.platforms[i]
-        let pk = if p.is_pillar { StudioEntityKind.PlatformPillar } else { StudioEntityKind.Platform }
-        ents.push(StudioEntity { id: nid, kind: pk, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 32.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
+    if lvl.get("platforms") is .Some(pls) {
+        for i in 0..pls.len() {
+            if pls.at(i) is .Some(it) {
+                let tw = std.num.max(1u32, studio_doc_u32(it, "tile_width", 2u32))
+                let th = std.num.max(1u32, studio_doc_u32(it, "tile_height", 1u32))
+                let surf = studio_doc_str(it, "surface", "terrace")
+                let is_pil = surf == "pillar"
+                let pk = if is_pil { StudioEntityKind.PlatformPillar } else { StudioEntityKind.Platform }
+                ents.push(StudioEntity {
+                    id: nid, kind: pk,
+                    x_px: studio_doc_f32(it, "x", 0.0f32),
+                    y_px: 252.0f32 - th.to_f32() * 48.0f32,
+                    tile_w: tw, tile_h: th, is_pillar: is_pil,
+                })
+                push_entity_meta(mut entity_meta, nid, it, studio_doc_str(it, "material", ""), "", "")
+                nid = nid + 1u32
+            }
+        }
+    } else {
+        for i in 0..vis.platforms.len() {
+            let p = vis.platforms[i]
+            let pk = if p.is_pillar { StudioEntityKind.PlatformPillar } else { StudioEntityKind.Platform }
+            ents.push(StudioEntity { id: nid, kind: pk, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 48.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
+        }
     }
-    for i in 0..vis.bridges.len() {
-        let b = vis.bridges[i]
-        ents.push(StudioEntity { id: nid, kind: .Bridge, x_px: b.x_px, y_px: b.y_px, tile_w: b.brick_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("bridges") is .Some(brs) {
+        for i in 0..brs.len() {
+            if brs.at(i) is .Some(it) {
+                ents.push(StudioEntity {
+                    id: nid, kind: .Bridge,
+                    x_px: studio_doc_f32(it, "x", 0.0f32),
+                    y_px: studio_doc_f32(it, "y", 252.0f32),
+                    tile_w: std.num.max(1u32, studio_doc_u32(it, "brick_count", 6u32)),
+                    tile_h: 1u32, is_pillar: false,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
+    } else {
+        for i in 0..vis.bridges.len() {
+            let b = vis.bridges[i]
+            ents.push(StudioEntity { id: nid, kind: .Bridge, x_px: b.x_px, y_px: b.y_px, tile_w: b.brick_count, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+        }
     }
     if lvl.get("float_platforms") is .Some(fps) {
         for i in 0..fps.len() {
             if fps.at(i) is .Some(fpv) {
                 let mode = studio_doc_str(fpv, "mode", "STATIC")
+                let fmode = studio_parse_float_mode(mode)
+                let has_ch = fpv.get("channel") is .Some(_)
+                let has_to = fpv.get("trackOffset") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid,
                     kind: .FloatPlatform,
@@ -504,30 +808,130 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     is_pillar: false,
                     variant_flag: mode == "RAIL",
                     is_crumble: mode == "CRUMBLE",
+                    float_mode: fmode,
                     speed: studio_doc_f32(fpv, "speed", 0.0f32),
                     rail_index: studio_doc_u32(fpv, "rail_index", 0u32),
                     t_offset: studio_doc_f32(fpv, "t_offset", 0.0f32),
+                    channel: studio_doc_u32(fpv, "channel", 0u32).to_u8(),
+                    has_channel: has_ch,
+                    track_offset: studio_doc_f32(fpv, "trackOffset", 0.0f32),
+                    has_track_offset: has_to,
                 })
+                push_entity_meta(mut entity_meta, nid, fpv, "", "", "")
                 nid = nid + 1u32
             }
         }
     }
-    for i in 0..vis.bouncepads.len() {
-        let bp = vis.bouncepads[i]
-        let bk = if bp.is_high { StudioEntityKind.BouncepadHigh } else if bp.is_medium { StudioEntityKind.BouncepadMedium } else { StudioEntityKind.BouncepadSmall }
-        ents.push(StudioEntity { id: nid, kind: bk, x_px: bp.x_px, y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("bouncepads_small") is .Some(bps) {
+        for i in 0..bps.len() {
+            if bps.at(i) is .Some(it) {
+                let has_lv = it.get("launch_vy") is .Some(_)
+                let pt = studio_parse_pad_type_code(studio_doc_str(it, "pad_type", ""))
+                ents.push(StudioEntity {
+                    id: nid, kind: .BouncepadSmall,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32,
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    launch_vy: studio_doc_i32(it, "launch_vy", -410), has_launch_vy: has_lv,
+                    pad_type_code: pt,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.coins.len() {
-        let c = vis.coins[i]; ents.push(StudioEntity { id: nid, kind: .Coin, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("bouncepads_medium") is .Some(bpm) {
+        for i in 0..bpm.len() {
+            if bpm.at(i) is .Some(it) {
+                let has_lv = it.get("launch_vy") is .Some(_)
+                let pt = studio_parse_pad_type_code(studio_doc_str(it, "pad_type", ""))
+                ents.push(StudioEntity {
+                    id: nid, kind: .BouncepadMedium,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32,
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    launch_vy: studio_doc_i32(it, "launch_vy", -510), has_launch_vy: has_lv,
+                    pad_type_code: pt,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.wonder_coins.len() {
-        let c = vis.wonder_coins[i]; ents.push(StudioEntity { id: nid, kind: .WonderCoin, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("bouncepads_high") is .Some(bph) {
+        for i in 0..bph.len() {
+            if bph.at(i) is .Some(it) {
+                let has_lv = it.get("launch_vy") is .Some(_)
+                let pt = studio_parse_pad_type_code(studio_doc_str(it, "pad_type", ""))
+                ents.push(StudioEntity {
+                    id: nid, kind: .BouncepadHigh,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32,
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    launch_vy: studio_doc_i32(it, "launch_vy", -620), has_launch_vy: has_lv,
+                    pad_type_code: pt,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.wonder_buds.len() {
-        let c = vis.wonder_buds[i]; ents.push(StudioEntity { id: nid, kind: .WonderBud, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false, reward_kind: c.reward_kind }); nid = nid + 1u32
+    if lvl.get("coins") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let has_ch = it.get("channel") is .Some(_)
+                let has_to = it.get("trackOffset") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Coin,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 200.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    channel: studio_doc_u32(it, "channel", 0u32).to_u8(), has_channel: has_ch,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.stars.len() {
-        let c = vis.stars[i]; ents.push(StudioEntity { id: nid, kind: .Star, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("wonder_coins") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let has_wcid = it.get("id") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .WonderCoin,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 160.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    wonder_coin_id: studio_doc_u32(it, "id", 0u32), has_wonder_coin_id: has_wcid,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("wonder_buds") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let rw_s = studio_doc_str(it, "reward", "coins")
+                let rk: u8 = if rw_s == "bounce" { 1u8 } else if rw_s == "sparkle" { 2u8 } else { 0u8 }
+                ents.push(StudioEntity {
+                    id: nid, kind: .WonderBud,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 232.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false, reward_kind: rk,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("star_yellows") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity {
+                    id: nid, kind: .Star,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 160.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
     if lvl.get("spiders") is .Some(arr) {
         for i in 0..arr.len() {
@@ -535,11 +939,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let x = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let has_fi = it.get("frame_index") is .Some(_)
+                let has_to = it.get("trackOffset") is .Some(_)
                 let raw_hp = studio_doc_f32(it, "hp", 1.0f32).to_i32()
-                let is_boss = match it.get("boss") {
-                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
-                    .None => false,
-                }
+                let is_boss = studio_doc_bool(it, "boss", false)
                 let eff_hp: u8 = if raw_hp >= 2 { std.num.min(5, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 ents.push(StudioEntity {
                     id: nid, kind: .Spider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
@@ -551,7 +954,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_speed,
                     hp: eff_hp,
                     boss: is_boss,
+                    frame_index: studio_doc_i32(it, "frame_index", 0), has_frame_index: has_fi,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -562,11 +968,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let x = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let has_fi = it.get("frame_index") is .Some(_)
+                let has_to = it.get("trackOffset") is .Some(_)
                 let raw_hp = studio_doc_f32(it, "hp", 1.0f32).to_i32()
-                let is_boss = match it.get("boss") {
-                    .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false },
-                    .None => false,
-                }
+                let is_boss = studio_doc_bool(it, "boss", false)
                 let eff_hp: u8 = if raw_hp >= 2 { std.num.min(5, raw_hp).to_u8() } else if is_boss { 3u8 } else { 1u8 }
                 ents.push(StudioEntity {
                     id: nid, kind: .JumpingSpider, x_px: x, y_px: studio_doc_f32(it, "y", 240.0f32),
@@ -578,7 +983,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_speed,
                     hp: eff_hp,
                     boss: is_boss,
+                    frame_index: studio_doc_i32(it, "frame_index", 0), has_frame_index: has_fi,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -598,6 +1006,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     speed: studio_doc_f32(it, "vx", 36.0f32),
                     has_speed,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -608,6 +1017,8 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let bx = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let has_fi = it.get("frame_index") is .Some(_)
+                let has_to = it.get("trackOffset") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Bird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 72.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: false,
@@ -616,7 +1027,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_patrol,
                     speed: studio_doc_f32(it, "vx", -44.0f32),
                     has_speed,
+                    frame_index: studio_doc_i32(it, "frame_index", 0), has_frame_index: has_fi,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -627,6 +1041,8 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 let bx = studio_doc_f32(it, "x", 0.0f32)
                 let has_patrol = it.get("patrol_x0") is .Some(_) || it.get("patrol_x1") is .Some(_)
                 let has_speed = it.get("vx") is .Some(_)
+                let has_fi = it.get("frame_index") is .Some(_)
+                let has_to = it.get("trackOffset") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .FasterBird, x_px: bx, y_px: studio_doc_f32(it, "base_y", 64.0f32),
                     tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: true,
@@ -635,7 +1051,10 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     has_patrol,
                     speed: studio_doc_f32(it, "vx", -70.0f32),
                     has_speed,
+                    frame_index: studio_doc_i32(it, "frame_index", 0), has_frame_index: has_fi,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -655,6 +1074,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                     speed: studio_doc_f32(it, "vx", 52.0f32),
                     has_speed,
                 })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
                 nid = nid + 1u32
             }
         }
@@ -662,23 +1082,46 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     if lvl.get("vines") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .Vine, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false }); nid = nid + 1u32
+                let has_vt = it.get("vine_type") is .Some(_)
+                let is_brown = studio_doc_str(it, "vine_type", "green") == "brown"
+                ents.push(StudioEntity {
+                    id: nid, kind: .Vine,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32),
+                    tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false,
+                    vine_brown: is_brown, has_vine_type: has_vt,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("ropes") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .Rope, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .Rope, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("rails") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                let rw = std.num.max(48.0f32, studio_doc_f32(it, "w", 192.0f32))
-                let rh = std.num.max(32.0f32, studio_doc_f32(it, "h", 96.0f32))
-                ents.push(StudioEntity { id: nid, kind: .Rail, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: std.num.max(1u32, (rw / 48.0f32).to_u32()), tile_h: std.num.max(1u32, (rh / 48.0f32).to_u32()), is_pillar: false }); nid = nid + 1u32
+                let rw = std.f32.max(0.0f32, studio_doc_f32(it, "w", 192.0f32))
+                let rh = std.f32.max(0.0f32, studio_doc_f32(it, "h", 96.0f32))
+                let lay = studio_parse_rail_layout(studio_doc_str(it, "layout", "HORIZ"))
+                let has_ec = it.get("end_cap") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .Rail,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32),
+                    tile_w: std.num.max(1u32, (rw / 48.0f32).to_u32()),
+                    tile_h: std.num.max(1u32, (rh / 48.0f32).to_u32()),
+                    is_pillar: false,
+                    rail_layout: lay, rail_w_px: rw, rail_h_px: rh,
+                    end_cap: studio_doc_f32(it, "end_cap", 0.0f32), has_end_cap: has_ec,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
@@ -686,89 +1129,242 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
                 let sx = studio_doc_f32(it, "x", 0.0f32)
-                ents.push(StudioEntity { id: nid, kind: .CircularSaw, x_px: sx, y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false, has_patrol: true, patrol_x0: studio_doc_f32(it, "patrol_x0", sx), patrol_x1: studio_doc_f32(it, "patrol_x1", sx + 96.0f32) }); nid = nid + 1u32
+                let raw_dir = studio_doc_i32(it, "direction", 1)
+                let sdir: i8 = if raw_dir < 0 { -1i8 } else { 1i8 }
+                let has_to = it.get("trackOffset") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .CircularSaw, x_px: sx, y_px: studio_doc_f32(it, "y", 140.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    has_patrol: true,
+                    patrol_x0: studio_doc_f32(it, "patrol_x0", sx),
+                    patrol_x1: studio_doc_f32(it, "patrol_x1", sx + 96.0f32),
+                    saw_dir: sdir,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("spike_rows") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .SpikeRow, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 240.0f32), tile_w: studio_doc_u32(it, "tile_count", 2u32), tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .SpikeRow, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 240.0f32), tile_w: studio_doc_u32(it, "tile_count", 2u32), tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("spike_platforms") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .SpikePlatform, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 120.0f32), tile_w: studio_doc_u32(it, "tile_count", 3u32), tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .SpikePlatform, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 120.0f32), tile_w: studio_doc_u32(it, "tile_count", 3u32), tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("spike_blocks") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .SpikeBlock, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false, rail_index: studio_doc_u32(it, "rail_index", 0u32), t_offset: studio_doc_f32(it, "t_offset", 0.0f32), speed: studio_doc_f32(it, "speed", 2.0f32), has_speed: true }); nid = nid + 1u32
+                let has_to = it.get("trackOffset") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .SpikeBlock, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    rail_index: studio_doc_u32(it, "rail_index", 0u32), t_offset: studio_doc_f32(it, "t_offset", 0.0f32),
+                    speed: studio_doc_f32(it, "speed", 2.0f32), has_speed: true,
+                    track_offset: studio_doc_f32(it, "trackOffset", 0.0f32), has_track_offset: has_to,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("blue_flames") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .BlueFlame, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .BlueFlame, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("star_greens") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .StarGreen, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .StarGreen, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("star_reds") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .StarRed, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 160.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                ents.push(StudioEntity { id: nid, kind: .StarRed, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 160.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("secret_stashes") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                ents.push(StudioEntity { id: nid, kind: .SecretStash, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 220.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+                let has_sid = it.get("id") is .Some(_)
+                let has_rs = it.get("reward_score") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .SecretStash,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 220.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    stash_id: studio_doc_u32(it, "id", 0u32), has_stash_id: has_sid,
+                    reward_score: studio_doc_u32(it, "reward_score", 0u32), has_reward_score: has_rs,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("tracks") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let nodes_json = match it.get("nodes") {
+                    .Some(nv) => mango_core.canonical_doc_node_to_json(nv),
+                    .None => "",
+                }
+                let x0 = 0.0f32
+                let y0 = 180.0f32
+                let x1 = 144.0f32
+                if it.get("nodes") is .Some(nv) && nv.len() > 0u64 {
+                    if nv.at(0u64) is .Some(n0) {
+                        x0 = studio_doc_f32(n0, "x", 0.0f32)
+                        y0 = studio_doc_f32(n0, "y", 180.0f32)
+                    }
+                    if nv.at(nv.len() - 1u64) is .Some(nl) {
+                        x1 = studio_doc_f32(nl, "x", x0 + 144.0f32)
+                    }
+                }
+                let tmode = studio_parse_track_mode(studio_doc_str(it, "mode", "ping_pong"))
+                let has_abd = it.get("activeByDefault") is .Some(_)
+                let abd = studio_doc_bool(it, "activeByDefault", true)
+                ents.push(StudioEntity {
+                    id: nid, kind: .TrackRail, x_px: x0, y_px: y0,
+                    tile_w: 3u32, tile_h: 1u32, is_pillar: false,
+                    has_patrol: true, patrol_x0: x0, patrol_x1: x1,
+                    speed: studio_doc_f32(it, "speed", 96.0f32), has_speed: true,
+                    track_mode: tmode, track_active_default: abd, has_track_active_default: has_abd,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", nodes_json)
+                nid = nid + 1u32
+            }
+        }
+    }
+    if lvl.get("sensors") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let sw = std.f32.max(0.0f32, studio_doc_f32(it, "w", 64.0f32))
+                let sh = std.f32.max(0.0f32, studio_doc_f32(it, "h", 64.0f32))
+                let has_once = it.get("once") is .Some(_)
+                let has_ch = it.get("channel") is .Some(_)
+                let has_zm = it.get("cameraZoom") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .SensorZone,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 180.0f32),
+                    tile_w: std.num.max(1u32, (sw / 32.0f32).to_u32()),
+                    tile_h: std.num.max(1u32, (sh / 32.0f32).to_u32()),
+                    is_pillar: false,
+                    rail_w_px: sw, rail_h_px: sh,
+                    sensor_once: studio_doc_bool(it, "once", true), has_sensor_once: has_once,
+                    channel: studio_doc_u32(it, "channel", 0u32).to_u8(), has_channel: has_ch,
+                    sensor_cam_zoom: studio_doc_f32(it, "cameraZoom", 0.0f32), has_sensor_cam_zoom: has_zm,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", studio_doc_str(it, "lightingPreset", ""), "")
+                nid = nid + 1u32
             }
         }
     }
     if lvl.get("wonder_flower") is .Some(wf) {
         if wf.get("x") is .Some(_) {
-            ents.push(StudioEntity { id: nid, kind: .WonderFlower, x_px: studio_doc_f32(wf, "x", 0.0f32), y_px: studio_doc_f32(wf, "y", 200.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            ents.push(StudioEntity { id: nid, kind: .WonderFlower, x_px: studio_doc_f32(wf, "x", 0.0f32), y_px: studio_doc_f32(wf, "y", 200.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+            push_entity_meta(mut entity_meta, nid, wf, "", "", "")
+            nid = nid + 1u32
         }
     }
     if lvl.get("wonder_seed") is .Some(ws) {
         if ws.get("x") is .Some(_) {
-            ents.push(StudioEntity { id: nid, kind: .WonderSeed, x_px: studio_doc_f32(ws, "x", 0.0f32), y_px: studio_doc_f32(ws, "y", 150.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+            ents.push(StudioEntity { id: nid, kind: .WonderSeed, x_px: studio_doc_f32(ws, "x", 0.0f32), y_px: studio_doc_f32(ws, "y", 150.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+            push_entity_meta(mut entity_meta, nid, ws, "", "", "")
+            nid = nid + 1u32
         }
     }
-    for i in 0..vis.axe_traps.len() {
-        let c = vis.axe_traps[i]; ents.push(StudioEntity { id: nid, kind: .AxeTrap, x_px: c.pillar_x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: c.is_spin }); nid = nid + 1u32
+    if lvl.get("axe_traps") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let is_spin = studio_doc_str(it, "mode", "PENDULUM") == "SPIN"
+                ents.push(StudioEntity { id: nid, kind: .AxeTrap, x_px: studio_doc_f32(it, "pillar_x", 0.0f32), y_px: studio_doc_f32(it, "y", 124.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false, variant_flag: is_spin })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.fire_flames.len() {
-        ents.push(StudioEntity { id: nid, kind: .FireFlame, x_px: vis.fire_flames[i], y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("fire_flames") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .FireFlame, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.keys.len() {
-        let c = vis.keys[i]; ents.push(StudioEntity { id: nid, kind: .Key, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("keys") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .Key, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 200.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.p_switches.len() {
-        let c = vis.p_switches[i]; ents.push(StudioEntity { id: nid, kind: .PSwitch, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("p_switches") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let has_dur = it.get("duration") is .Some(_)
+                let has_ch = it.get("channel") is .Some(_)
+                ents.push(StudioEntity {
+                    id: nid, kind: .PSwitch,
+                    x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 232.0f32),
+                    tile_w: 1u32, tile_h: 1u32, is_pillar: false,
+                    pswitch_duration: studio_doc_f32(it, "duration", 8.0f32), has_pswitch_duration: has_dur,
+                    channel: studio_doc_u32(it, "channel", 0u32).to_u8(), has_channel: has_ch,
+                })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.ladders.len() {
-        let c = vis.ladders[i]; ents.push(StudioEntity { id: nid, kind: .Ladder, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: c.tile_count, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("ladders") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .Ladder, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 172.0f32), tile_w: 1u32, tile_h: studio_doc_u32(it, "tile_count", 3u32), is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    for i in 0..vis.checkpoints.len() {
-        let c = vis.checkpoints[i]; ents.push(StudioEntity { id: nid, kind: .Checkpoint, x_px: c.x_px, y_px: c.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("checkpoints") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                ents.push(StudioEntity { id: nid, kind: .Checkpoint, x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 252.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+                push_entity_meta(mut entity_meta, nid, it, "", "", "")
+                nid = nid + 1u32
+            }
+        }
     }
-    if vis.has_last_star {
-        ents.push(StudioEntity { id: nid, kind: .GoalStar, x_px: vis.last_star.x_px, y_px: vis.last_star.y_px, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+    if lvl.get("last_star") is .Some(ls) {
+        if ls.get("x") is .Some(_) {
+            ents.push(StudioEntity { id: nid, kind: .GoalStar, x_px: studio_doc_f32(ls, "x", 0.0f32), y_px: studio_doc_f32(ls, "y", 212.0f32), tile_w: 1u32, tile_h: 1u32, is_pillar: false })
+            push_entity_meta(mut entity_meta, nid, ls, "", "", "")
+            nid = nid + 1u32
+        }
     }
 
     // Preserve all non-palette top-level campaign fields (vines, ropes, star_greens, star_reds,
@@ -796,7 +1392,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
         player_start_x: sx, player_start_y: sy,
         accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
-        entities: ents, next_entity_id: nid,
+        entities: ents, entity_meta, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
@@ -814,7 +1410,16 @@ priv fn push_xy_array(mut out: str, key: str, d: view StudioDoc, target: StudioE
         if e.kind == target {
             if !first { out.push(",") }
             first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            if e.has_channel { out.push(",\"channel\":${e.channel}") }
+            if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
+            if target == .PSwitch && e.has_pswitch_duration { out.push(",\"duration\":${e.pswitch_duration}") }
+            if target == .SecretStash {
+                if e.has_stash_id { out.push(",\"id\":${e.stash_id}") }
+                if e.has_reward_score { out.push(",\"reward_score\":${e.reward_score}") }
+            }
+            emit_meta_fields(mut out, d, e.id, false, target == .Coin)
+            out.push("}")
         }
     }
     out.push("]")
@@ -841,6 +1446,13 @@ priv fn push_patrol_enemy_array(mut out: str, key: str, d: view StudioDoc, targe
             if e.boss {
                 out.push(",\"boss\":true")
             }
+            if e.has_frame_index {
+                out.push(",\"frame_index\":${e.frame_index}")
+            }
+            if e.has_track_offset {
+                out.push(",\"trackOffset\":${e.track_offset}")
+            }
+            emit_meta_fields(mut out, d, e.id, false, true)
             out.push("}")
         }
     }
@@ -860,7 +1472,11 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
             let p0 = if e.has_patrol { e.patrol_x0 } else { e.x_px - def_span }
             let p1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + def_span }
             let vx = if e.has_speed { e.speed } else if is_fast { -70.0f32 } else { -44.0f32 }
-            out.push("{\"x\":${e.x_px.to_i32()},\"base_y\":${e.y_px.to_i32()},\"vx\":${vx.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"base_y\":${e.y_px.to_i32()},\"vx\":${vx.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()}")
+            if e.has_frame_index { out.push(",\"frame_index\":${e.frame_index}") }
+            if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
+            emit_meta_fields(mut out, d, e.id, false, true)
+            out.push("}")
         }
     }
     out.push("]")
@@ -902,7 +1518,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !pl_first { out.push(",") }
             pl_first = false
             let surf = if e.kind == .PlatformPillar || e.is_pillar { "pillar" } else { "terrace" }
-            out.push("{\"x\":${e.x_px.to_i32()},\"tile_width\":${e.tile_w},\"tile_height\":${e.tile_h},\"surface\":\"${surf}\"}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"tile_width\":${e.tile_w},\"tile_height\":${e.tile_h},\"surface\":\"${surf}\"")
+            emit_meta_fields(mut out, d, e.id, true, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -914,7 +1532,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .Bridge {
             if !br_first { out.push(",") }
             br_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"brick_count\":${e.tile_w}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"brick_count\":${e.tile_w}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -926,8 +1546,12 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .FloatPlatform {
             if !fp_first { out.push(",") }
             fp_first = false
-            let mode = if e.is_crumble { "CRUMBLE" } else if e.variant_flag { "RAIL" } else { "STATIC" }
-            out.push("{\"mode\":\"${mode}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_w},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${e.speed}}")
+            let mode = studio_float_mode_str(e)
+            out.push("{\"mode\":\"${mode}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_w},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${e.speed}")
+            if e.has_channel { out.push(",\"channel\":${e.channel}") }
+            if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
+            emit_meta_fields(mut out, d, e.id, false, true)
+            out.push("}")
         }
     }
     out.push("]")
@@ -939,7 +1563,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .Ladder {
             if !ld_first { out.push(",") }
             ld_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -951,7 +1577,13 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .Vine {
             if !vn_first { out.push(",") }
             vn_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}")
+            if e.has_vine_type {
+                let vt = if e.vine_brown { "brown" } else { "green" }
+                out.push(",\"vine_type\":\"${vt}\"")
+            }
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -963,7 +1595,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .Rope {
             if !rp_first { out.push(",") }
             rp_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${e.tile_h}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -975,9 +1609,13 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .Rail {
             if !rl_first { out.push(",") }
             rl_first = false
-            let rw = std.num.max(48u32, e.tile_w * 48u32)
-            let rh = std.num.max(32u32, e.tile_h * 48u32)
-            out.push("{\"layout\":\"HORIZ\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${rw},\"h\":${rh}}")
+            let lay = studio_rail_layout_str(e.rail_layout)
+            let rw = if e.rail_w_px >= 0.0f32 && (e.has_end_cap || e.rail_w_px != 192.0f32 || e.tile_w == 4u32) { e.rail_w_px.to_i32() } else { (e.tile_w * 48u32).to_i32() }
+            let rh = if e.rail_h_px >= 0.0f32 && (e.has_end_cap || e.rail_h_px != 96.0f32 || e.tile_h == 2u32) { e.rail_h_px.to_i32() } else { (e.tile_h * 48u32).to_i32() }
+            out.push("{\"layout\":\"${lay}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${rw},\"h\":${rh}")
+            if e.has_end_cap { out.push(",\"end_cap\":${e.end_cap}") }
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -989,7 +1627,11 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadSmall {
             if !b1_first { out.push(",") }
             b1_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-410,\"pad_type\":\"GREEN\"}")
+            let lvy = if e.has_launch_vy { e.launch_vy } else { -410 }
+            let pt = studio_pad_type_str(e.pad_type_code, "GREEN")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":${lvy},\"pad_type\":\"${pt}\"")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1001,7 +1643,11 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadMedium {
             if !b2_first { out.push(",") }
             b2_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-510,\"pad_type\":\"WOOD\"}")
+            let lvy = if e.has_launch_vy { e.launch_vy } else { -510 }
+            let pt = studio_pad_type_str(e.pad_type_code, "WOOD")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":${lvy},\"pad_type\":\"${pt}\"")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1013,7 +1659,11 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BouncepadHigh {
             if !b3_first { out.push(",") }
             b3_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":-620,\"pad_type\":\"RED\"}")
+            let lvy = if e.has_launch_vy { e.launch_vy } else { -620 }
+            let pt = studio_pad_type_str(e.pad_type_code, "RED")
+            out.push("{\"x\":${e.x_px.to_i32()},\"launch_vy\":${lvy},\"pad_type\":\"${pt}\"")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1025,7 +1675,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .FireFlame {
             if !ff_first { out.push(",") }
             ff_first = false
-            out.push("{\"x\":${e.x_px.to_i32()}}")
+            out.push("{\"x\":${e.x_px.to_i32()}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1037,7 +1689,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .BlueFlame {
             if !bf_first { out.push(",") }
             bf_first = false
-            out.push("{\"x\":${e.x_px.to_i32()}}")
+            out.push("{\"x\":${e.x_px.to_i32()}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1051,7 +1705,11 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             sw_first = false
             let p0 = if e.has_patrol { e.patrol_x0 } else { e.x_px }
             let p1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + 96.0f32 }
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()},\"direction\":1}")
+            let sdir: i32 = if e.saw_dir < 0i8 { -1i32 } else { 1i32 }
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"patrol_x0\":${p0.to_i32()},\"patrol_x1\":${p1.to_i32()},\"direction\":${sdir}")
+            if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
+            emit_meta_fields(mut out, d, e.id, false, true)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1063,7 +1721,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .SpikeRow {
             if !sr_first { out.push(",") }
             sr_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1075,7 +1735,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .SpikePlatform {
             if !sp_first { out.push(",") }
             sp_first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"tile_count\":${std.num.max(1u32, e.tile_w)}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1088,7 +1750,10 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !sb_first { out.push(",") }
             sb_first = false
             let spd = if e.has_speed { e.speed } else { 2.0f32 }
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${spd}}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${spd}")
+            if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
+            emit_meta_fields(mut out, d, e.id, false, true)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1101,7 +1766,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !ax_first { out.push(",") }
             ax_first = false
             let mode = if e.variant_flag { "SPIN" } else { "PENDULUM" }
-            out.push("{\"pillar_x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"mode\":\"${mode}\"}")
+            out.push("{\"pillar_x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"mode\":\"${mode}\"")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1114,7 +1781,10 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         if e.kind == .WonderCoin {
             if wc_idx > 0u32 { out.push(",") }
             wc_idx = wc_idx + 1u32
-            out.push("{\"id\":${wc_idx},\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}}")
+            let cid = if e.has_wonder_coin_id { e.wonder_coin_id } else { wc_idx }
+            out.push("{\"id\":${cid},\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1126,7 +1796,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !wb_first { out.push(",") }
             wb_first = false
             let rw = if e.reward_kind == 1u8 { "bounce" } else if e.reward_kind == 2u8 { "sparkle" } else { "coins" }
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"reward\":\"${rw}\"}")
+            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"reward\":\"${rw}\"")
+            emit_meta_fields(mut out, d, e.id, false, false)
+            out.push("}")
         }
     }
     out.push("]")
@@ -1145,22 +1817,32 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     out.push(","); push_xy_array(mut out, "checkpoints", d, .Checkpoint)
 
     let has_wf = false
+    let wf_id = 0u32
     let wfx = 0
     let wfy = 200
     let has_ws = false
+    let ws_id = 0u32
     let wsx = 0
     let wsy = 150
     let has_tr = false
     let has_sz = false
     for i in 0..d.entities.len() {
         let e = d.entities[i]
-        if e.kind == .WonderFlower { has_wf = true; wfx = e.x_px.to_i32(); wfy = e.y_px.to_i32() }
-        if e.kind == .WonderSeed { has_ws = true; wsx = e.x_px.to_i32(); wsy = e.y_px.to_i32() }
+        if e.kind == .WonderFlower { has_wf = true; wf_id = e.id; wfx = e.x_px.to_i32(); wfy = e.y_px.to_i32() }
+        if e.kind == .WonderSeed { has_ws = true; ws_id = e.id; wsx = e.x_px.to_i32(); wsy = e.y_px.to_i32() }
         if e.kind == .TrackRail { has_tr = true }
         if e.kind == .SensorZone { has_sz = true }
     }
-    if has_wf { out.push(",\"wonder_flower\":{\"x\":${wfx},\"y\":${wfy}}") }
-    if has_ws { out.push(",\"wonder_seed\":{\"x\":${wsx},\"y\":${wsy}}") }
+    if has_wf {
+        out.push(",\"wonder_flower\":{\"x\":${wfx},\"y\":${wfy}")
+        emit_meta_fields(mut out, d, wf_id, false, false)
+        out.push("}")
+    }
+    if has_ws {
+        out.push(",\"wonder_seed\":{\"x\":${wsx},\"y\":${wsy}")
+        emit_meta_fields(mut out, d, ws_id, false, false)
+        out.push("}")
+    }
     if has_tr && !has_extra_json_key(d, "tracks") {
         out.push(",\"tracks\":[")
         let tr_first = true
@@ -1171,7 +1853,20 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
                 tr_first = false
                 let x1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + 144.0f32 }
                 let spd = if e.has_speed { e.speed } else { 96.0f32 }
-                out.push("{\"uid\":\"tr_${e.id}\",\"mode\":\"ping_pong\",\"speed\":${spd.to_i32()},\"nodes\":[{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}},{\"x\":${x1.to_i32()},\"y\":${e.y_px.to_i32()}}]}")
+                let tmode = studio_track_mode_str(e.track_mode)
+                let tuid = "tr_${e.id}"
+                let nodes_j = "[{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}},{\"x\":${x1.to_i32()},\"y\":${e.y_px.to_i32()}}]"
+                if d.get_entity_meta_idx(e.id) is .Some(mi) {
+                    let m = d.entity_meta[mi]
+                    if m.uid.len() > 0u64 { tuid = m.uid.clone() }
+                    if m.track_nodes_json.len() > 0u64 { nodes_j = m.track_nodes_json.clone() }
+                }
+                out.push("{\"uid\":${mango_core.json_quote_str(tuid)},\"mode\":\"${tmode}\",\"speed\":${spd.to_i32()}")
+                if e.has_track_active_default {
+                    let abd_s = if e.track_active_default { "true" } else { "false" }
+                    out.push(",\"activeByDefault\":${abd_s}")
+                }
+                out.push(",\"nodes\":${nodes_j}}")
             }
         }
         out.push("]")
@@ -1184,26 +1879,42 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if e.kind == .SensorZone {
                 if !sz_first { out.push(",") }
                 sz_first = false
-                let sw = std.num.max(32u32, e.tile_w * 32u32)
-                let sh = std.num.max(32u32, e.tile_h * 32u32)
-                out.push("{\"uid\":\"sz_${e.id}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${sw},\"h\":${sh},\"once\":true}")
+                let sw = if e.rail_w_px > 0.0f32 { e.rail_w_px.to_i32() } else { std.num.max(32u32, e.tile_w * 32u32).to_i32() }
+                let sh = if e.rail_h_px > 0.0f32 { e.rail_h_px.to_i32() } else { std.num.max(32u32, e.tile_h * 32u32).to_i32() }
+                let suid = "sz_${e.id}"
+                let slight = ""
+                if d.get_entity_meta_idx(e.id) is .Some(mi) {
+                    let m = d.entity_meta[mi]
+                    if m.uid.len() > 0u64 { suid = m.uid.clone() }
+                    slight = m.sensor_lighting.clone()
+                }
+                let once_s = if e.sensor_once { "true" } else { "false" }
+                out.push("{\"uid\":${mango_core.json_quote_str(suid)},\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${sw},\"h\":${sh},\"once\":${once_s}")
+                if e.has_channel { out.push(",\"channel\":${e.channel}") }
+                if slight.len() > 0u64 { out.push(",\"lightingPreset\":${mango_core.json_quote_str(slight)}") }
+                if e.has_sensor_cam_zoom { out.push(",\"cameraZoom\":${e.sensor_cam_zoom}") }
+                out.push("}")
             }
         }
         out.push("]")
     }
 
     let has_goal = false
+    let goal_id = 0u32
     let gx = 0
     let gy = 212
     for i in 0..d.entities.len() {
         if d.entities[i].kind == .GoalStar {
             has_goal = true
+            goal_id = d.entities[i].id
             gx = d.entities[i].x_px.to_i32()
             gy = d.entities[i].y_px.to_i32()
         }
     }
     if has_goal {
-        out.push(",\"last_star\":{\"x\":${gx},\"y\":${gy}}")
+        out.push(",\"last_star\":{\"x\":${gx},\"y\":${gy}")
+        emit_meta_fields(mut out, d, goal_id, false, false)
+        out.push("}")
     } else {
         out.push(",\"last_star\":null")
     }

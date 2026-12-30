@@ -93,6 +93,8 @@ pub struct StudioFrameResult {
     pub workshop_publish_requested: bool = false
     pub workshop_subscribe_id: u64 = 0u64
     pub workshop_vote_id: u64 = 0u64
+    pub workshop_play_id: u64 = 0u64
+    pub workshop_remix_id: u64 = 0u64
     pub requested_stage_id: Option<str> = .None
     pub switch_to_campaign: bool = false
     pub background_gated: bool = false
@@ -110,6 +112,131 @@ pub struct StudioGamepadNav {
     pub confirm_place: bool = false
     pub delete_or_back: bool = false
     pub open_stages: bool = false
+}
+
+@derive(Copy)
+pub struct StudioKeyboardNav {
+    pub text_focused: bool = false
+    pub escape: bool = false
+    pub toggle_playtest: bool = false
+    pub toggle_collision_debug: bool = false
+    pub toggle_grid: bool = false
+    pub undo: bool = false
+    pub redo: bool = false
+    pub duplicate: bool = false
+    pub delete_selected: bool = false
+    pub set_place_mode: i8 = -1i8
+    pub tab_index: i8 = -1i8
+    pub nudge_x: f32 = 0.0f32
+    pub nudge_y: f32 = 0.0f32
+}
+
+/// Applies keyboard Studio shortcuts cleanly (`caps: []`).
+/// Returns `(reload_3d_stage, restart_playtest)`.
+pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav) -> (bool, bool) {
+    let reload = false
+    let restart = false
+    if nav.escape {
+        if st.modal != .None {
+            st.modal = .None
+            return (false, false)
+        }
+        if st.mode == .Playtest {
+            st.mode = .Edit
+            st.status_banner = "Returned to Edit mode"
+            return (false, false)
+        }
+        return (false, false)
+    }
+    if st.modal != .None || nav.text_focused {
+        return (false, false)
+    }
+    if nav.toggle_playtest {
+        if st.mode == .Edit {
+            st.mode = .Playtest
+            restart = true
+            st.status_banner = "Playtest started (Esc to return)"
+        } else {
+            st.mode = .Edit
+            st.status_banner = "Returned to Edit mode"
+        }
+        return (reload, restart)
+    }
+    if nav.toggle_collision_debug {
+        st.show_collision_debug = !st.show_collision_debug
+        st.status_banner = if st.show_collision_debug { "Collision Debug ON" } else { "Collision Debug OFF" }
+    }
+    if st.mode != .Edit {
+        return (reload, restart)
+    }
+    if nav.toggle_grid {
+        st.doc.grid_snap = !st.doc.grid_snap
+        st.status_banner = if st.doc.grid_snap { "Grid Snap 16px ON" } else { "Grid Snap OFF" }
+    }
+    if nav.set_place_mode == 0i8 {
+        st.place_mode = false
+        st.status_banner = "Tool: Select (V)"
+    } else if nav.set_place_mode == 1i8 {
+        st.place_mode = true
+        st.status_banner = "Tool: Place (B)"
+    }
+    if nav.tab_index >= 0i8 && nav.tab_index <= 4i8 {
+        st.tab = match nav.tab_index {
+            0i8 => .Palette,
+            1i8 => .Prefabs,
+            2i8 => .Inspector,
+            3i8 => .Layers,
+            _ => .Pacing,
+        }
+    }
+    if nav.undo && st.undo.can_undo() {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+        } else if st.undo.undo() is .Some(snap) {
+            apply_json_snapshot(mut st, snap)
+            reload = true
+            st.status_banner = "Undo applied"
+        }
+    } else if nav.redo && st.undo.can_redo() {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+        } else if st.undo.redo() is .Some(snap) {
+            apply_json_snapshot(mut st, snap)
+            reload = true
+            st.status_banner = "Redo applied"
+        }
+    }
+    if nav.duplicate {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+        } else if st.doc.duplicate_selected() is .Some(_) {
+            push_undo_snapshot(mut st)
+            reload = true
+            st.status_banner = "Duplicated entity"
+        }
+    }
+    if nav.delete_selected {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+        } else if st.doc.remove_selected() {
+            push_undo_snapshot(mut st)
+            reload = true
+            st.status_banner = "Deleted selected entity"
+        }
+    }
+    if std.f32.abs(nav.nudge_x) > 0.01f32 || std.f32.abs(nav.nudge_y) > 0.01f32 {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+        } else if st.doc.selected_idx() is .Some(si) {
+            let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+            st.doc.entities[si].x_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
+            st.doc.entities[si].y_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+            st.doc.verbatim_json = ""
+            push_undo_snapshot(mut st)
+            reload = true
+        }
+    }
+    (reload, restart)
 }
 
 /// Applies gamepad Studio navigation actions cleanly (`caps: []`).
@@ -795,6 +922,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         st.doc.difficulty = diff_i.to_u32()
+                        st.doc.verbatim_json = ""
                         push_undo_snapshot(mut st)
                     }
                 }
@@ -805,6 +933,7 @@ pub fn draw_studio_frame(
                         st.status_banner = "Locked by Creator Seal"
                     } else {
                         st.doc.par_time_sec = par_i.to_u32()
+                        st.doc.verbatim_json = ""
                         push_undo_snapshot(mut st)
                     }
                 }
@@ -819,6 +948,7 @@ pub fn draw_studio_frame(
                         st.doc.description = prev_desc
                         st.status_banner = "Locked by Creator Seal"
                     } else {
+                        st.doc.verbatim_json = ""
                         let _ = st.doc.refresh_codes()
                     }
                 }
@@ -924,21 +1054,37 @@ pub fn draw_studio_frame(
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             fletch_ui.ui_begin_modal(mut ui, mb, "Share & Export Course", viewport)
             let code_len = st.doc.last_share_code.len()
-            let preview_n = std.num.min(code_len, 32u64)
-            let code_preview = if code_len > preview_n { "${st.doc.last_share_code[0u64..preview_n]}..." } else { st.doc.last_share_code }
             ui.draw_text_at("Stage: ${st.doc.name} (${mango_core.biome_id_to_str(st.doc.biome)})", mb.x + 16, mb.y + 42, fletch_core.WHITE)
-            ui.draw_text_at("Digest: ${st.doc.clear_check_digest}  (${code_len}B smw1z.)", mb.x + 16, mb.y + 62, fletch_core.Rgba.rgb(156u8, 224u8, 255u8))
-            fletch_2d.draw_rectangle(mb.x + 16, mb.y + 84, std.num.max(80, mw - 270), 26, fletch_core.Rgba.rgb(14u8, 18u8, 28u8))
-            ui.draw_text_at(code_preview, mb.x + 22, mb.y + 91, fletch_core.Rgba.rgb(255u8, 228u8, 132u8))
+            if st.creator_locked {
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 66, mw - 32, 34, fletch_core.Rgba.rgb(122u8, 56u8, 28u8))
+                ui.draw_text_at("Creator-locked: share & export disabled (unlock via Auth).", mb.x + 24, mb.y + 78, fletch_core.Rgba.rgb(255u8, 228u8, 176u8))
+                let locked_bg = fletch_core.Rgba.rgb(42u8, 46u8, 56u8)
+                let locked_fg = fletch_core.Rgba.rgb(128u8, 138u8, 156u8)
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 126, 180, 32, locked_bg)
+                ui.draw_text_at("Copy smw1z. [Locked]", mb.x + 26, mb.y + 136, locked_fg)
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 166, 180, 32, locked_bg)
+                ui.draw_text_at("Export PNG [Locked]", mb.x + 26, mb.y + 176, locked_fg)
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 206, 180, 32, locked_bg)
+                ui.draw_text_at("Save JSON [Locked]", mb.x + 26, mb.y + 216, locked_fg)
+            } else {
+                let preview_n = std.num.min(code_len, 32u64)
+                let code_preview = if code_len > preview_n { "${st.doc.last_share_code[0u64..preview_n]}..." } else { st.doc.last_share_code }
+                ui.draw_text_at("Digest: ${st.doc.clear_check_digest}  (${code_len}B smw1z.)", mb.x + 16, mb.y + 62, fletch_core.Rgba.rgb(156u8, 224u8, 255u8))
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 84, std.num.max(80, mw - 270), 26, fletch_core.Rgba.rgb(14u8, 18u8, 28u8))
+                ui.draw_text_at(code_preview, mb.x + 22, mb.y + 91, fletch_core.Rgba.rgb(255u8, 228u8, 132u8))
 
-            if fletch_ui.ui_button(mut ui, 501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 126, w: 180, h: 32 }, "Copy smw1z.") {
-                res.copy_share_code = true
-            }
-            if fletch_ui.ui_button(mut ui, 502u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 166, w: 180, h: 32 }, "Export ShareCard PNG") {
-                res.export_share_card = true
-            }
-            if fletch_ui.ui_button(mut ui, 503u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 206, w: 180, h: 32 }, "Save JSON...") {
-                res.save_json_requested = true
+                if fletch_ui.ui_button(mut ui, 501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 126, w: 180, h: 32 }, "Copy smw1z.") {
+                    res.copy_share_code = true
+                }
+                if fletch_ui.ui_button(mut ui, 502u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 166, w: 180, h: 32 }, "Export ShareCard PNG") {
+                    res.export_share_card = true
+                }
+                if fletch_ui.ui_button(mut ui, 503u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 206, w: 180, h: 32 }, "Save JSON...") {
+                    res.save_json_requested = true
+                }
+                let qr_sz = std.num.min(220, mh - 70)
+                draw_qr_widget(mut st, fletch_core.Rect { x: mb.x + mw - qr_sz - 18, y: mb.y + 42, w: qr_sz, h: qr_sz }, st.doc.last_share_code.clone())
+                ui.draw_text_at("Scan QR (pure Blood)", mb.x + mw - qr_sz - 12, mb.y + 48 + qr_sz, fletch_core.Rgba.rgb(184u8, 200u8, 224u8))
             }
             if fletch_ui.ui_button(mut ui, 504u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 246, w: 180, h: 32 }, "Load JSON...") {
                 res.load_json_requested = true
@@ -946,15 +1092,11 @@ pub fn draw_studio_frame(
             if fletch_ui.ui_button(mut ui, 505u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 46, w: 180, h: 32 }, "Close") {
                 st.modal = .None
             }
-
-            let qr_sz = std.num.min(220, mh - 70)
-            draw_qr_widget(mut st, fletch_core.Rect { x: mb.x + mw - qr_sz - 18, y: mb.y + 42, w: qr_sz, h: qr_sz }, st.doc.last_share_code.clone())
-            ui.draw_text_at("Scan QR (pure Blood)", mb.x + mw - qr_sz - 12, mb.y + 48 + qr_sz, fletch_core.Rgba.rgb(184u8, 200u8, 224u8))
             fletch_ui.ui_end_modal(mut ui)
         }
         .WorkshopBrowser => {
             res.background_gated = true
-            let mw = std.num.min(620, vw - 24)
+            let mw = std.num.min(680, vw - 24)
             let mh = std.num.min(380, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             fletch_ui.ui_begin_modal(mut ui, mb, "Steam Workshop", viewport)
@@ -972,16 +1114,26 @@ pub fn draw_studio_frame(
                 let it = st.workshop_items[i]
                 if st.workshop_sort_tab == 2 && !it.subscribed { continue }
                 fletch_2d.draw_rectangle(mb.x + 16, wy, mw - 32, 30, fletch_core.Rgba.rgb(34u8, 42u8, 58u8))
-                ui.draw_text_at("${it.title}  (${it.biome})  +${it.votes}", mb.x + 24, wy + 9, fletch_core.WHITE)
-                if fletch_ui.ui_button(mut ui, 620u32 + i.to_u32() * 2u32, fletch_core.Rect { x: mb.x + mw - 184, y: wy + 3, w: 80, h: 24 }, if it.subscribed { "Subbed" } else { "Sub" }) {
+                ui.draw_text_at("${it.title}  +${it.votes}", mb.x + 24, wy + 9, fletch_core.WHITE)
+                let base_id = 620u32 + i.to_u32() * 4u32
+                if fletch_ui.ui_button(mut ui, base_id, fletch_core.Rect { x: mb.x + mw - 304, y: wy + 3, w: 54, h: 24 }, "Play") {
+                    res.workshop_play_id = it.file_id
+                }
+                if fletch_ui.ui_button(mut ui, base_id + 1u32, fletch_core.Rect { x: mb.x + mw - 246, y: wy + 3, w: 60, h: 24 }, "Remix") {
+                    res.workshop_remix_id = it.file_id
+                }
+                if fletch_ui.ui_button(mut ui, base_id + 2u32, fletch_core.Rect { x: mb.x + mw - 182, y: wy + 3, w: 80, h: 24 }, if it.subscribed { "Subbed" } else { "Sub" }) {
                     res.workshop_subscribe_id = it.file_id
                 }
-                if fletch_ui.ui_button(mut ui, 621u32 + i.to_u32() * 2u32, fletch_core.Rect { x: mb.x + mw - 98, y: wy + 3, w: 74, h: 24 }, "Vote +1") {
+                if fletch_ui.ui_button(mut ui, base_id + 3u32, fletch_core.Rect { x: mb.x + mw - 98, y: wy + 3, w: 74, h: 24 }, "Vote +1") {
                     res.workshop_vote_id = it.file_id
                 }
                 wy = wy + 36
             }
-            if !cc_ok {
+            if st.creator_locked {
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + mh - 80, mw - 32, 26, fletch_core.Rgba.rgb(122u8, 56u8, 28u8))
+                ui.draw_text_at("Locked by Creator Seal: unlock via Auth to publish.", mb.x + 24, mb.y + mh - 72, fletch_core.WHITE)
+            } else if !cc_ok {
                 fletch_2d.draw_rectangle(mb.x + 16, mb.y + mh - 80, mw - 32, 26, fletch_core.Rgba.rgb(168u8, 98u8, 32u8))
                 ui.draw_text_at("ClearCheck required: beat stage in Playtest before publishing.", mb.x + 24, mb.y + mh - 72, fletch_core.WHITE)
                 if fletch_ui.ui_button(mut ui, 692u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 46, w: 180, h: 32 }, "Playtest Now") {
@@ -1017,8 +1169,12 @@ pub fn draw_studio_frame(
                 st.pack_draft.refresh_pack_code()
             }
             if fletch_ui.ui_button(mut ui, 803u32, fletch_core.Rect { x: mb.x + mw - 186, y: mb.y + 66, w: 170, h: 26 }, "+ Add Active Stage") {
-                st.pack_draft.add_stage_from_doc(st.doc)
-                st.status_banner = "Added ${st.doc.name} to pack"
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal"
+                } else {
+                    st.pack_draft.add_stage_from_doc(st.doc)
+                    st.status_banner = "Added ${st.doc.name} to pack"
+                }
             }
             let total_ps = st.pack_draft.stages.len()
             let max_scroll = if total_ps > 6u64 { total_ps - 6u64 } else { 0u64 }
@@ -1102,6 +1258,7 @@ pub fn draw_studio_frame(
                 } else {
                     let seal = st.creator_vault.register(trimmed_key)
                     st.doc.creator_seal = seal
+                    st.doc.verbatim_json = ""
                     push_undo_snapshot(mut st)
                     st.creator_locked = false
                     st.status_banner = "Stage sealed with SHA-256 creator key"

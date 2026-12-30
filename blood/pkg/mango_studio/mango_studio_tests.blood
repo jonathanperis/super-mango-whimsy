@@ -218,3 +218,53 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
         assert ra.background_gated
     }
 }
+
+test "PR97 Studio keyboard shortcuts, Esc exit Playtest, text_focused guard, and SharePack creator lock gating" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "pr97_kb", "KB Test")
+    let init_len = doc.entities.len()
+    let st = StudioAppState.new_with_doc(move doc)
+
+    // Toggle grid, debug, tool, tab, duplicate, undo, redo, delete
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { toggle_grid: true, toggle_collision_debug: true, set_place_mode: 1i8, tab_index: 0i8 })
+    assert !st.doc.grid_snap && !st.show_collision_debug && st.place_mode && st.tab == .Palette
+
+    // text_focused blocks single-key shortcuts
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { text_focused: true, toggle_grid: true, toggle_playtest: true, delete_selected: true })
+    assert !st.doc.grid_snap && st.mode == .Edit && st.doc.entities.len() == init_len
+
+    // Duplicate + undo + redo + delete
+    let (r_dup, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { duplicate: true })
+    assert r_dup && st.doc.entities.len() == init_len + 1u64
+    let (r_un, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { undo: true })
+    assert r_un && st.doc.entities.len() == init_len
+    let (r_re, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { redo: true })
+    assert r_re && st.doc.entities.len() == init_len + 1u64
+    let (r_del, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { delete_selected: true })
+    assert r_del && st.doc.entities.len() == init_len
+
+    // P/F5 enters Playtest, Esc exits back to Edit
+    let (_, rp) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { toggle_playtest: true })
+    assert rp && st.mode == .Playtest
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { escape: true })
+    assert st.mode == .Edit
+
+    // Modal closes on Esc without flipping Playtest
+    st.modal = .WorkshopBrowser
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { escape: true })
+    assert st.modal == .None
+
+    // Locked doc blocks destructive keyboard shortcuts and SharePack export actions
+    let _ = st.doc.apply_creator_key("lock-pr97")
+    st.creator_locked = true
+    let locked_len = st.doc.entities.len()
+    let (lk_rl, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { duplicate: true, delete_selected: true, undo: true })
+    assert !lk_rl && st.doc.entities.len() == locked_len
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        st.modal = .SharePack
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rs = draw_studio_frame(mut ui, fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }, mut st)
+        ui.end_frame()
+        assert rs.background_gated && !rs.copy_share_code && !rs.export_share_card && !rs.save_json_requested
+    }
+}
