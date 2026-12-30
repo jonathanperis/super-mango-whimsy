@@ -991,3 +991,61 @@ test "wave25_studio_ghost_trail_best_clear_and_death_heatmap" {
     st.reset_stage_playtest_telemetry()
     assert st.active_ghost.len() == 0u64 && st.ghost_trail.len() == 0u64 && st.best_clear_ghost.len() == 0u64 && st.death_heatmap.len() == 0u64
 }
+
+test "wave27_studio_3d_gizmo_bridge_bounds_and_aspect_projection" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w27_gizmo", "W27 Gizmo")
+    let bid = doc.add_entity(.Bridge, 416.0f32, 172.0f32)
+    let fid = doc.add_entity(.FloatPlatform, 240.0f32, 168.0f32)
+    let sid = doc.add_entity(.SpikeRow, 160.0f32, 236.0f32)
+    let spid = doc.add_entity(.SpikePlatform, 320.0f32, 84.0f32)
+
+    let bi = 0u64
+    let fi = 0u64
+    let si = 0u64
+    let spi = 0u64
+    for i in 0..doc.entities.len() {
+        let eid = doc.entities[i].id
+        if eid == bid { bi = i }
+        else if eid == fid { fi = i }
+        else if eid == sid { si = i }
+        else if eid == spid { spi = i }
+    }
+    doc.entities[bi].x_px = 416.0f32
+    doc.entities[bi].y_px = 172.0f32
+    doc.entities[bi].tile_w = 6u32
+    doc.entities[fi].x_px = 240.0f32
+    doc.entities[fi].y_px = 168.0f32
+    doc.entities[fi].tile_w = 3u32
+    doc.entities[si].x_px = 160.0f32
+    doc.entities[si].y_px = 236.0f32
+    doc.entities[si].tile_w = 2u32
+    doc.entities[spi].x_px = 320.0f32
+    doc.entities[spi].y_px = 84.0f32
+    doc.entities[spi].tile_w = 3u32
+
+    let (bmin, bmax) = entity_world_box_3d(doc.entities[bi])
+    assert std.f32.abs(bmin.x - mango_core.wx(416.0).to_f32()) < 0.001f32
+    assert std.f32.abs(bmax.x - mango_core.wx(512.0).to_f32()) < 0.001f32
+    assert std.f32.abs(bmax.y - mango_core.wy(172.0).to_f32()) < 0.001f32
+    assert std.f32.abs(bmin.y - mango_core.wy(186.0).to_f32()) < 0.001f32
+    assert std.f32.abs(((bmin.z + bmax.z) * 0.5f32) - mango_render.FLOOR_Z_CENTER) < 0.001f32
+
+    let (fmin, fmax) = entity_world_box_3d(doc.entities[fi])
+    assert std.f32.abs(fmax.y - mango_core.wy(168.0).to_f32()) < 0.001f32
+    assert std.f32.abs(fmin.y - mango_core.wy(186.0).to_f32()) < 0.001f32
+    assert std.f32.abs(((fmin.z + fmax.z) * 0.5f32) - mango_render.FLOOR_Z_CENTER) < 0.001f32
+
+    let (smin, smax) = entity_world_box_3d(doc.entities[si])
+    assert std.f32.abs(smax.y - mango_core.wy(236.0).to_f32()) < 0.001f32
+    assert std.f32.abs(smin.y - mango_core.wy(252.0).to_f32()) < 0.001f32
+
+    let (spmin, spmax) = entity_world_box_3d(doc.entities[spi])
+    assert std.f32.abs(spmax.y - mango_core.wy(68.0).to_f32()) < 0.001f32
+    assert std.f32.abs(spmin.y - mango_core.wy(95.0).to_f32()) < 0.001f32
+
+    let base_cam = mango_render.CameraRig3D.pose_for_studio_preset(12.2f32, 0u8)
+    let narrow_cam = mango_render.apply_viewport_aspect_to_camera(base_cam, 0.90f32)
+    assert narrow_cam.position.z > base_cam.position.z
+    let wide_cam = mango_render.apply_viewport_aspect_to_camera(base_cam, 16.0f32 / 9.0f32)
+    assert std.f32.abs(wide_cam.position.z - base_cam.position.z) < 0.001f32
+}

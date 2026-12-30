@@ -43,14 +43,14 @@ pub fn entity_world_box_3d(e: view mango_studio_core.StudioEntity) -> (math.Vec3
             y_bot = e.y_px + std.num.max(1u32, e.tile_h).to_f32() * 48.0f32
         }
         .Bridge => {
-            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
-            y_top = e.y_px - 8.0f32
-            y_bot = e.y_px + 8.0f32
+            x1 = e.x_px + std.num.max(2u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + 14.0f32
         }
         .FloatPlatform => {
-            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
-            y_top = e.y_px - 12.0f32
-            y_bot = e.y_px + 12.0f32
+            x1 = e.x_px + std.num.max(2u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + 18.0f32
         }
         .Rail => {
             x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
@@ -70,10 +70,15 @@ pub fn entity_world_box_3d(e: view mango_studio_core.StudioEntity) -> (math.Vec3
             y_top = e.y_px
             y_bot = e.y_px + std.num.max(1u32, e.tile_h).to_f32() * 48.0f32
         }
-        .SpikeRow | .SpikePlatform => {
+        .SpikeRow => {
             x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
-            y_top = e.y_px - 12.0f32
-            y_bot = e.y_px + 12.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + 16.0f32
+        }
+        .SpikePlatform => {
+            x1 = e.x_px + std.num.max(2u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px - 16.0f32
+            y_bot = e.y_px + 11.0f32
         }
         .CircularSaw => {
             x0 = e.x_px - 24.0f32
@@ -94,8 +99,9 @@ pub fn entity_world_box_3d(e: view mango_studio_core.StudioEntity) -> (math.Vec3
             y_bot = e.y_px
         }
     }
-    let min_v = math.Vec3.new(mango_core.wx(x0.to_f64()).to_f32(), mango_core.wy(y_bot.to_f64()).to_f32(), -0.55f32)
-    let max_v = math.Vec3.new(mango_core.wx(x1.to_f64()).to_f32(), mango_core.wy(y_top.to_f64()).to_f32(), 0.55f32)
+    let z_half: f32 = if e.kind == .Bridge { 0.42f32 } else { 0.50f32 }
+    let min_v = math.Vec3.new(mango_core.wx(x0.to_f64()).to_f32(), mango_core.wy(y_bot.to_f64()).to_f32(), mango_render.FLOOR_Z_CENTER - z_half)
+    let max_v = math.Vec3.new(mango_core.wx(x1.to_f64()).to_f32(), mango_core.wy(y_top.to_f64()).to_f32(), mango_render.FLOOR_Z_CENTER + z_half)
     (min_v, max_v)
 }
 
@@ -215,6 +221,8 @@ pub fn draw_and_interact_studio_3d_gizmo(
     let cyan = fletch_core.Rgba.rgb(92u8, 232u8, 255u8)
     let white = fletch_core.Rgba.rgb(245u8, 252u8, 255u8)
     let orange = fletch_core.Rgba.rgb(255u8, 178u8, 72u8)
+    let vp_aspect = rect.w / std.f32.max(1.0f32, rect.h)
+    let proj_cam = mango_render.apply_viewport_aspect_to_camera(cam, vp_aspect)
     fletch_2d.begin_scissor_mode(rect.x.to_i32(), rect.y.to_i32(), rect.w.to_i32(), rect.h.to_i32())
 
     for i in 0..st.doc.entities.len() {
@@ -224,20 +232,20 @@ pub fn draw_and_interact_studio_3d_gizmo(
         let is_multi = !is_primary && is_multi_selected(st, e.id)
         if !is_primary && !is_multi { continue }
         let (min_v, max_v) = entity_world_box_3d(e)
-        draw_wire_box_3d(min_v, max_v, cam, rect, if is_primary { gold } else { cyan })
+        draw_wire_box_3d(min_v, max_v, proj_cam, rect, if is_primary { gold } else { cyan })
         if is_primary {
             if is_width_resizable_kind(e.kind) {
-                let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, (min_v.y + max_v.y) * 0.5f32, 0.0f32), cam, rect)
+                let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, (min_v.y + max_v.y) * 0.5f32, 0.0f32), proj_cam, rect)
                 draw_resize_handle_sq(hw_pt, cyan, white)
             }
             if is_height_resizable_kind(e.kind) {
-                let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), cam, rect)
+                let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), proj_cam, rect)
                 draw_resize_handle_sq(hh_pt, cyan, white)
             }
             if e.has_patrol {
                 let py = (min_v.y + max_v.y) * 0.5f32
-                let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x0.to_f64()).to_f32(), py, 0.0f32), cam, rect)
-                let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x1.to_f64()).to_f32(), py, 0.0f32), cam, rect)
+                let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x0.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
+                let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x1.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
                 draw_wire_edge(p0, p1, orange)
                 if p0 is .Some(a) { fletch_2d.draw_rectangle(a.x.to_i32() - 4, a.y.to_i32() - 4, 8, 8, orange) }
                 if p1 is .Some(b) { fletch_2d.draw_rectangle(b.x.to_i32() - 4, b.y.to_i32() - 4, 8, 8, orange) }
@@ -259,17 +267,17 @@ pub fn draw_and_interact_studio_3d_gizmo(
                 let (min_v, max_v) = entity_world_box_3d(pe)
                 let py = (min_v.y + max_v.y) * 0.5f32
                 if pe.has_patrol {
-                    let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x0.to_f64()).to_f32(), py, 0.0f32), cam, rect)
-                    let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x1.to_f64()).to_f32(), py, 0.0f32), cam, rect)
+                    let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x0.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
+                    let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x1.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
                     if hit_handle_pt(p0, mpos.x, mpos.y, 9.0f32) { hit_handle = 4u8; hit_handle_id = pe.id }
                     else if hit_handle_pt(p1, mpos.x, mpos.y, 9.0f32) { hit_handle = 5u8; hit_handle_id = pe.id }
                 }
                 if hit_handle == 0u8 && is_width_resizable_kind(pe.kind) {
-                    let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, py, 0.0f32), cam, rect)
+                    let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, py, 0.0f32), proj_cam, rect)
                     if hit_handle_pt(hw_pt, mpos.x, mpos.y, 9.0f32) { hit_handle = 2u8; hit_handle_id = pe.id }
                 }
                 if hit_handle == 0u8 && is_height_resizable_kind(pe.kind) {
-                    let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), cam, rect)
+                    let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), proj_cam, rect)
                     if hit_handle_pt(hh_pt, mpos.x, mpos.y, 9.0f32) { hit_handle = 3u8; hit_handle_id = pe.id }
                 }
             }
@@ -284,7 +292,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                 let e = st.doc.entities[i]
                 if !is_entity_visible(st, e.kind) || is_entity_locked(st, e.kind) { continue }
                 let (min_v, max_v) = entity_world_box_3d(e)
-                if projected_screen_aabb(min_v, max_v, cam, rect) is .Some(box) {
+                if projected_screen_aabb(min_v, max_v, proj_cam, rect) is .Some(box) {
                     if mpos.x >= box.0 && mpos.x <= box.2 && mpos.y >= box.1 && mpos.y <= box.3 {
                         let area = (box.2 - box.0) * (box.3 - box.1)
                         if area <= best_area {
@@ -318,7 +326,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                     }
                     st.doc.selected_entity_id = hit_id
                     if !st.creator_locked && st.doc.selected_idx() is .Some(si) {
-                        if unproject_screen_to_z0(mpos.x, mpos.y, cam, rect) is .Some(wp) {
+                        if unproject_screen_to_z0(mpos.x, mpos.y, proj_cam, rect) is .Some(wp) {
                             let cur_px = mango_core.px_from_wx(wp.x.to_f64()).to_f32()
                             let cur_py = mango_core.py_from_wy(wp.y.to_f64()).to_f32()
                             st.gizmo_3d_drag_id = hit_id
@@ -337,7 +345,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
     if st.gizmo_3d_drag_id != 0u32 {
         if ui.mouse_down && !blocked && !st.creator_locked {
             if st.doc.selected_idx() is .Some(si) && st.doc.entities[si].id == st.gizmo_3d_drag_id && !is_entity_locked(st, st.doc.entities[si].kind) {
-                if unproject_screen_to_z0(mpos.x, mpos.y, cam, rect) is .Some(wp) {
+                if unproject_screen_to_z0(mpos.x, mpos.y, proj_cam, rect) is .Some(wp) {
                     let cur_px = mango_core.px_from_wx(wp.x.to_f64()).to_f32()
                     let cur_py = mango_core.py_from_wy(wp.y.to_f64()).to_f32()
                     let step_px = if st.doc.grid_snap { st.doc.grid_snap_px } else { 0u32 }
