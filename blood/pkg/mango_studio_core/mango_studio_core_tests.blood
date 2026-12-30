@@ -766,3 +766,21 @@ test "Wave 14c grid snap cycle, vault & verified digests JSON round-trip, icase 
     let url = doc.play_share_url()
     assert url.len() > 40u64
 }
+
+test "Wave 15 StudioDoc treats -1 physics JSON sentinels as Classic Mango defaults" {
+    let raw = "{\"id\":\"w1_p1\",\"biome\":\"sunpetal_meadow\",\"screen_count\":3,\"physics\":{\"walk_max_speed\":-1,\"run_max_speed\":-1,\"walk_ground_accel\":-1,\"run_ground_accel\":-1,\"ground_friction\":-1,\"ground_counter_accel\":-1,\"air_accel_walk\":-1,\"air_accel_run\":-1,\"air_friction\":-1,\"cam_lookahead_vx_factor\":-1,\"cam_lookahead_max\":-1}}"
+    let jd = std.json.Doc.parse(raw)?
+    let d = StudioDoc.from_doc_node(jd.root())
+    assert !d.has_physics_override
+    assert d.phys_walk_max_speed == 100.0f32
+    assert d.phys_run_max_speed == 250.0f32
+    assert d.phys_walk_ground_accel == 750.0f32
+    assert d.phys_run_ground_accel == 600.0f32
+    assert d.phys_ground_friction == 550.0f32
+    assert d.phys_ground_counter_accel == 100.0f32
+    assert d.phys_air_accel_walk == 350.0f32
+    assert d.phys_air_accel_run == 180.0f32
+    assert d.phys_air_friction == 80.0f32
+    assert std.f32.abs(d.phys_cam_lookahead_vx - 0.20f32) < 0.001f32
+    assert d.phys_cam_lookahead_max == 50.0f32
+}

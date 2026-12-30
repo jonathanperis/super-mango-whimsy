@@ -45,14 +45,14 @@ priv fn resolve_surface_at(w: view MangoFletchWorld, x: f32, feet_y: f32) -> Sur
 priv fn count_alive_enemies(w: view MangoFletchWorld) -> u32 {
     let n = 0u32
     for i in 0..w.enemies.len() {
-        if w.enemies[i].alive { n = n + 1u32 }
+        if w.enemies[i].alive && w.enemies[i].kind != FW_ENEMY_FISH { n = n + 1u32 }
     }
     n
 }
 
 priv fn resolve_player_lane_z(w: view MangoFletchWorld, p_feet: math.Vec3) -> f32 {
     if w.on_climbable {
-        return -0.64f32
+        return 0.08f32
     }
     for bi in 0..w.bridges.len() {
         let br: view FwBridge = w.bridges[bi]
@@ -155,6 +155,78 @@ priv fn apply_player_damage_from(mut w: MangoFletchWorld, src_x: f32, force_resp
         w.flip_timer = 0.0f32
         (true, 0.38f32, 0.06f32)
     }
+}
+
+/// Respawns the player cleanly at the active checkpoint/start, restoring full hearts,
+/// collapsed crumble platforms/bridges, Wonder state, and keys matching `checkpoint_keys_mask`.
+pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
+    w.hearts = w.max_hearts
+    w.game_over = false
+    w.goal_reached = false
+    w.is_drowning = false
+    w.drown_timer = 0.0f32
+    w.invuln_timer = 1.5f32
+    w.hurt_anim_timer = 0.0f32
+    w.ground_pound_state = 0u8
+    w.is_rolling = false
+    w.is_roll_jumping = false
+    w.is_crouching = false
+    w.is_backflipping = false
+    w.is_skidding = false
+    w.is_side_flipping = false
+    w.is_fast_falling = false
+    w.is_teetering = false
+    w.teeter_dir = 0i8
+    w.water_skim_timer = 0.0f32
+    w.can_water_skim = false
+    w.in_water_prev = false
+    w.climb_detach_timer = 0.0f32
+    w.wall_jump_kick_timer = 0.0f32
+    w.air_down_tap_timer = 0.0f32
+    w.roll_coyote_timer = 0.0f32
+    w.stomp_combo = 0u32
+    w.flip_timer = 0.0f32
+    w.wonder_active = false
+    w.on_climbable = false
+    w.active_lane_z = 0.08f32
+    w.move_vx = 0.0f32
+    for mp in mut w.moving_plats {
+        if mp.is_crumble || mp.is_bridge || mp.kind == FW_PLAT_CRUMBLE {
+            mp.active = true
+            mp.triggered = false
+            mp.timer = 0.0f32
+            mp.respawn_delay = 0.0f32
+            mp.fall_y = 0.0f32
+            mp.fall_vel_y = 0.0f32
+            mp.cur_pos = mp.base_pos
+            mp.prev_pos = mp.base_pos
+            let _ = w.cw.set_transform(mp.collider, mp.base_pos, math.Quat.IDENTITY)
+        }
+    }
+    for br in mut w.bridges {
+        for pl in mut br.planks {
+            pl.active = true
+            pl.triggered = false
+            pl.timer = 0.0f32
+            pl.fall_y = 0.0f32
+            pl.fall_vel_y = 0.0f32
+            let _ = w.cw.set_transform(pl.collider, pl.base_pos, math.Quat.IDENTITY)
+        }
+    }
+    let rest_keys = 0u32
+    for si in 0..w.sensors.len() {
+        if w.sensors[si].kind == FW_SENSOR_KEY {
+            if si < 64u64 && (w.checkpoint_keys_mask & (1u64 << si)) != 0u64 {
+                w.sensors[si].active = false
+                rest_keys = rest_keys + 1u32
+            } else {
+                w.sensors[si].active = true
+            }
+        }
+    }
+    w.keys_collected = rest_keys
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y, 0.08f32))
+    let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
 }
 
 priv fn set_signal_override(mut w: MangoFletchWorld, uid: u64, vis: bool) {
@@ -303,6 +375,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             drown_hurt: drown_hurt_d,
             event_world_x: w.char_state.pos.x,
             facing_dir: w.facing_dir,
+            life_lost: hurt_d,
         }
     }
 
@@ -379,6 +452,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let fish_dived = false
     let p_switch_warn = false
     let goal_locked_bumped = false
+    let prev_game_over = w.game_over
+    let life_lost = false
     let event_world_x = w.char_state.pos.x
     let event_world_x_set = false
     let land_reset_stomp_combo = false
@@ -426,6 +501,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             std.f32.abs(p_feet.y - (mp.prev_pos.y + mp.half_ext.y)) <= on_top_tol
         if on_top { stood_on_mp = true }
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
+            let _ = w.cw.set_transform(mp.collider, mp.cur_pos, math.Quat.IDENTITY)
             let stand_limit = if mp.is_bridge { 0.20f32 } else { 0.75f32 }
             let prev_timer = mp.timer
             if on_top {
@@ -1337,7 +1413,6 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         }
     }
-    w.in_water_prev = cstep.in_water
     if water_skimmed {
         // Launch cleanly out of water drag on the skim tick (mirrors WATER_SKIM_VY in player.ts)
         w.char_state.vel.y = 6.5625f32
@@ -1355,16 +1430,44 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             w.on_climbable = false
         }
     }
+    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
     // Vine/ladder/rope mantle vault impulse when climbing past the top edge
-    if prev_on_climbable && !cstep.on_climbable && inp.climb_y > 0.1f32 && !jumped_any && w.ground_pound_state == 0u8 {
+    if prev_on_climbable && !w.on_climbable && inp.climb_y > 0.1f32 && !jumped_any && w.ground_pound_state == 0u8 {
         w.char_state.vel.y = 2.8125f32
         vine_mantled = true
     }
-    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
     if w.on_climbable {
         w.is_fast_falling = false
         w.air_down_tap_timer = 0.0f32
+        w.char_state.vel.y = 0.0f32
+        w.char_state.grounded = false
+        w.active_lane_z = 0.08f32
+        w.char_state.pos.z = 0.08f32
+        let climb_dy = inp.climb_y * 1.6667f32 * step_dt
+        let target_cy = pre_pos.y + climb_dy
+        let qf_climb = qf.with_sensors(false)
+        if climb_dy > 0.0001f32 {
+            let up_tr = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x, pre_pos.y + 0.68f32, 0.08f32), math.Vec3.Y, climb_dy + 0.02f32, qf_climb)
+            if up_tr.hit { target_cy = std.f32.max(pre_pos.y, up_tr.end_pos.y - 0.70f32) }
+        } else if climb_dy < -0.0001f32 {
+            let dn_tr = w.cw.trace_ray(math.Vec3.new(w.char_state.pos.x, pre_pos.y, 0.08f32), math.Vec3.NEG_Y, -climb_dy + 0.02f32, qf_climb)
+            if dn_tr.hit { target_cy = std.f32.min(pre_pos.y, dn_tr.end_pos.y + 0.02f32) }
+        }
+        w.char_state.pos.y = target_cy
     }
+
+    // Check non-swimmable floor-gap water/abyss sensors alongside any physics water_box
+    let gap_p_c = math.Vec3.new(w.char_state.pos.x, w.char_state.pos.y + 0.34f32, w.active_lane_z)
+    let gap_p_he = math.Vec3.new(0.24f32, 0.34f32, 0.45f32)
+    let in_water_gap = for wgi in 0..w.sensors.len() {
+        let ws = w.sensors[wgi]
+        if ws.kind == FW_SENSOR_WATER_GAP && ws.active && aabb_overlap_3d(gap_p_c, gap_p_he, ws.pos, ws.half_ext) {
+            break true
+        }
+    } else {
+        false
+    }
+    let in_water_eff = cstep.in_water || in_water_gap
 
     // Ledge auto-vault (LEDGE_AUTO_VAULT_TOL_PX = 10.5px = 0.2188m)
     if !w.char_state.grounded && !w.on_climbable && w.ground_pound_state == 0u8 && !w.is_rolling && !wall_sliding && std.f32.abs(inp.wish_x) > 0.2f32 && w.char_state.vel.y >= -4.5833f32 && w.char_state.vel.y <= 1.1458f32 {
@@ -1387,17 +1490,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     }
 
-    // Water skim window only remains active while airborne inside water contact
-    if !cstep.in_water || w.char_state.grounded {
+    // Water skim window only remains active while airborne inside water/gap contact (no speed/vy gate)
+    if !in_water_eff || w.char_state.grounded {
         w.can_water_skim = false
         w.water_skim_timer = 0.0f32
-    } else if !was_grounded && pre_step_vy < -2.0f32 && std.f32.abs(w.move_vx) > 3.2f32 && w.water_skim_timer <= 0.0f32 {
+    } else if !was_grounded && !w.in_water_prev && w.fluid != .Lava && w.water_skim_timer <= 0.0f32 {
         w.can_water_skim = true
         w.water_skim_timer = 0.18f32
     }
+    w.in_water_prev = in_water_eff
 
     // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
-    if !w.char_state.grounded && !cstep.in_water && !w.on_climbable && w.ground_pound_state == 0u8 {
+    if !w.char_state.grounded && !in_water_eff && !w.on_climbable && w.ground_pound_state == 0u8 {
         if w.is_fast_falling {
             w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.65f32 * dt
             if w.char_state.vel.y < -13.33f32 { w.char_state.vel.y = -13.33f32 }
@@ -1577,6 +1681,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let z = w.zones[zi]
         if zcx_now >= z.min_x && zcx_now <= z.max_x && zcy_now >= z.min_y && zcy_now <= z.max_y {
             if z.kind == FW_ZONE_WIND {
+                w.move_vx = w.move_vx + z.force_x * dt
                 w.char_state.vel.x = w.char_state.vel.x + z.force_x * dt
                 w.char_state.vel.y = w.char_state.vel.y + z.force_y * dt
                 if z.force_y > 0.5f32 && w.char_state.vel.y > 0.25f32 {
@@ -1586,6 +1691,21 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 w.char_state.vel.y = w.char_state.vel.y + w.char_cfg.gravity * 0.45f32 * dt
             }
         }
+    }
+
+    // Clamp player within world X boundaries & ceiling Y <= 5.57m (y_px >= 0)
+    if w.char_state.pos.x < 0.0f32 {
+        w.char_state.pos.x = 0.0f32
+        if w.move_vx < 0.0f32 { w.move_vx = 0.0f32 }
+        if w.char_state.vel.x < 0.0f32 { w.char_state.vel.x = 0.0f32 }
+    } else if w.char_state.pos.x > w.world_w3d {
+        w.char_state.pos.x = w.world_w3d
+        if w.move_vx > 0.0f32 { w.move_vx = 0.0f32 }
+        if w.char_state.vel.x > 0.0f32 { w.char_state.vel.x = 0.0f32 }
+    }
+    if w.char_state.pos.y > 5.57f32 {
+        w.char_state.pos.y = 5.57f32
+        if w.char_state.vel.y > 0.0f32 { w.char_state.vel.y = 0.0f32 }
     }
 
     // Keep 2.5D movement pinned cleanly to the active diorama depth lane (front 0.08 or pillar -0.64)
@@ -1626,6 +1746,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let (dh, si, hs) = apply_player_damage(mut w, true)
         if dh {
             hurt_this_tick = true
+            life_lost = true
             if si > shake_impulse { shake_impulse = si }
             if hs > hit_stop_sec { hit_stop_sec = hs }
         }
@@ -1825,7 +1946,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         } else if s.kind == FW_SENSOR_LAVA {
             pending_sensor_dmg = true
-            pending_sensor_respawn = true
+            pending_sensor_respawn = false
             pending_sensor_is_lava = true
             pending_sensor_src_x = s.pos.x
         } else if s.kind == FW_SENSOR_HAZARD {
@@ -1875,7 +1996,15 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let (dh, si, hs) = apply_player_damage_from(mut w, pending_sensor_src_x, pending_sensor_respawn)
         if dh {
             hurt_this_tick = true
-            if pending_sensor_is_lava { lava_seared = true }
+            if pending_sensor_is_lava {
+                lava_seared = true
+                if !w.game_over {
+                    w.char_state.vel.y = 10.7292f32
+                    w.char_state.grounded = false
+                    w.on_climbable = false
+                    w.ground_pound_state = 0u8
+                }
+            }
             if si > shake_impulse { shake_impulse = si }
             if hs > hit_stop_sec { hit_stop_sec = hs }
         }
@@ -2085,7 +2214,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         player_pos: w.char_state.pos,
         player_vel: w.char_state.vel,
         grounded: w.char_state.grounded,
-        in_water: cstep.in_water,
+        in_water: in_water_eff,
         on_slippery: cstep.on_slippery || (w.char_state.grounded && (cstep.ground_surface == w.surface_ids[6] || w.grounded_surface == .Ice || in_ice_zone)),
         on_climbable: w.on_climbable,
         jumped: jumped_any,
@@ -2182,5 +2311,6 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         nearest_waterfall_x,
         nearest_saw_intensity,
         nearest_saw_x,
+        life_lost: life_lost || (!prev_game_over && w.game_over),
     }
 }

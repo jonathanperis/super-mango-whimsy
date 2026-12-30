@@ -1701,6 +1701,11 @@ priv fn studio_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> 
     }
 }
 
+priv fn studio_doc_phys_f32(node: view std.json.DocNode, key: str, fallback: f32) -> (f32, bool) {
+    let v = studio_doc_f32(node, key, -1.0f32)
+    if v >= 0.0f32 { (v, true) } else { (fallback, false) }
+}
+
 priv fn studio_doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
     match node.get(key) {
         .Some(v) => match v.as_f64() {
@@ -1876,20 +1881,33 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let phys_cam_lookahead_max = 50.0f32
     let phys_extra_json: Vec<(str, str)> = []
     if lvl.get("physics") is .Some(pn) && pn.is_object() {
-        has_physics_override = true
-        phys_walk_max_speed = studio_doc_f32(pn, "walk_max_speed", 100.0f32)
-        phys_run_max_speed = studio_doc_f32(pn, "run_max_speed", 250.0f32)
-        phys_walk_ground_accel = studio_doc_f32(pn, "walk_ground_accel", 750.0f32)
-        phys_run_ground_accel = studio_doc_f32(pn, "run_ground_accel", 600.0f32)
-        phys_ground_friction = studio_doc_f32(pn, "ground_friction", 550.0f32)
-        phys_ground_counter_accel = studio_doc_f32(pn, "ground_counter_accel", 100.0f32)
-        phys_air_accel_walk = studio_doc_f32(pn, "air_accel_walk", 350.0f32)
-        phys_air_accel_run = studio_doc_f32(pn, "air_accel_run", 180.0f32)
-        phys_air_friction = studio_doc_f32(pn, "air_friction", 80.0f32)
-        phys_gravity = studio_doc_f32(pn, "gravity", 0.0f32)
-        phys_jump_speed = studio_doc_f32(pn, "jump_speed", 0.0f32)
-        phys_cam_lookahead_vx = studio_doc_f32(pn, "cam_lookahead_vx_factor", 0.20f32)
-        phys_cam_lookahead_max = studio_doc_f32(pn, "cam_lookahead_max", 50.0f32)
+        let (pwms, o1) = studio_doc_phys_f32(pn, "walk_max_speed", 100.0f32)
+        let (prms, o2) = studio_doc_phys_f32(pn, "run_max_speed", 250.0f32)
+        let (pwga, o3) = studio_doc_phys_f32(pn, "walk_ground_accel", 750.0f32)
+        let (prga, o4) = studio_doc_phys_f32(pn, "run_ground_accel", 600.0f32)
+        let (pgf, o5) = studio_doc_phys_f32(pn, "ground_friction", 550.0f32)
+        let (pgc, o6) = studio_doc_phys_f32(pn, "ground_counter_accel", 100.0f32)
+        let (paaw, o7) = studio_doc_phys_f32(pn, "air_accel_walk", 350.0f32)
+        let (paar, o8) = studio_doc_phys_f32(pn, "air_accel_run", 180.0f32)
+        let (paf, o9) = studio_doc_phys_f32(pn, "air_friction", 80.0f32)
+        let (pgr, o10) = studio_doc_phys_f32(pn, "gravity", 0.0f32)
+        let (pjs, o11) = studio_doc_phys_f32(pn, "jump_speed", 0.0f32)
+        let (pclv, o12) = studio_doc_phys_f32(pn, "cam_lookahead_vx_factor", 0.20f32)
+        let (pclm, o13) = studio_doc_phys_f32(pn, "cam_lookahead_max", 50.0f32)
+        phys_walk_max_speed = pwms
+        phys_run_max_speed = prms
+        phys_walk_ground_accel = pwga
+        phys_run_ground_accel = prga
+        phys_ground_friction = pgf
+        phys_ground_counter_accel = pgc
+        phys_air_accel_walk = paaw
+        phys_air_accel_run = paar
+        phys_air_friction = paf
+        phys_gravity = pgr
+        phys_jump_speed = pjs
+        phys_cam_lookahead_vx = pclv
+        phys_cam_lookahead_max = pclm
+        let any_ov = o1 || o2 || o3 || o4 || o5 || o6 || o7 || o8 || o9 || o10 || o11 || o12 || o13
         let p_copy = pn
         let pit = p_copy.fields()
         while true {
@@ -1912,6 +1930,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 .None => { break }
             }
         }
+        has_physics_override = any_ov || phys_extra_json.len() > 0u64
     }
     let has_atmosphere_override = false
     let atmo_sky_top = ""
