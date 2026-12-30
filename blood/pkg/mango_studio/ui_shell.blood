@@ -360,8 +360,19 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
             }
         } else if st.doc.selected_idx() is .Some(si) {
             let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
-            st.doc.entities[si].x_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
-            st.doc.entities[si].y_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+            let nx = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
+            let ny = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+            let dx = nx - st.doc.entities[si].x_px
+            let dy = ny - st.doc.entities[si].y_px
+            let eid = st.doc.entities[si].id
+            let is_trk = st.doc.entities[si].kind == .TrackRail
+            st.doc.entities[si].x_px = nx
+            st.doc.entities[si].y_px = ny
+            if st.doc.entities[si].has_patrol {
+                st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+            }
+            if is_trk { st.doc.translate_track_nodes(eid, dx, dy) }
             st.doc.verbatim_json = ""
             push_undo_snapshot(mut st)
             reload = true
@@ -375,6 +386,16 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
 pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -> (bool, bool) {
     let reload = false
     let restart = false
+    if nav.toggle_playtest {
+        if st.mode == .Edit {
+            st.mode = .Playtest
+            restart = true
+        } else {
+            st.mode = .Edit
+        }
+        return (reload, restart)
+    }
+    if st.mode != .Edit { return (reload, restart) }
     if nav.open_stages {
         st.modal = if st.modal == .StagePicker { .None } else { .StagePicker }
     }
@@ -387,19 +408,10 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
             0 => .Palette, 1 => .Prefabs, 2 => .Inspector, 3 => .Layers, _ => .Pacing,
         }
     }
-    if nav.toggle_playtest {
-        if st.mode == .Edit {
-            st.mode = .Playtest
-            restart = true
-        } else {
-            st.mode = .Edit
-        }
-    }
     if st.modal != .None {
         if nav.delete_or_back { st.modal = .None }
         return (reload, restart)
     }
-    if st.mode != .Edit { return (reload, restart) }
     if nav.radial_held {
         st.gp_radial_open = true
         if std.f32.abs(nav.radial_x) > 0.25f32 || std.f32.abs(nav.radial_y) > 0.25f32 {
@@ -438,8 +450,19 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
         if std.f32.abs(nav.nudge_x) > 0.01f32 || std.f32.abs(nav.nudge_y) > 0.01f32 {
             if st.doc.selected_idx() is .Some(si) {
                 let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
-                st.doc.entities[si].x_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
-                st.doc.entities[si].y_px = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+                let nx = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].x_px + nav.nudge_x, st.doc.grid_snap), 0.0f32, max_x)
+                let ny = std.f32.clamp(mango_studio_core.snap_coord(st.doc.entities[si].y_px + nav.nudge_y, st.doc.grid_snap), 32.0f32, 252.0f32)
+                let dx = nx - st.doc.entities[si].x_px
+                let dy = ny - st.doc.entities[si].y_px
+                let eid = st.doc.entities[si].id
+                let is_trk = st.doc.entities[si].kind == .TrackRail
+                st.doc.entities[si].x_px = nx
+                st.doc.entities[si].y_px = ny
+                if st.doc.entities[si].has_patrol {
+                    st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                    st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                }
+                if is_trk { st.doc.translate_track_nodes(eid, dx, dy) }
                 st.doc.verbatim_json = ""
                 push_undo_snapshot(mut st)
                 reload = true
@@ -566,8 +589,16 @@ priv fn apply_json_snapshot(mut st: StudioAppState, json_s: str) {
     }
     if parsed is .Some(d) {
         let keep_snap = st.doc.grid_snap
+        let prev_ver = st.doc.creator_verified
+        let prev_dig = st.doc.clear_check_verified_digest.clone()
         st.doc = mango_studio_core.StudioDoc.from_doc_node(d.root())
         st.doc.grid_snap = keep_snap
+        let _ = st.doc.refresh_codes()
+        if prev_ver && prev_dig.len() > 0u64 && st.doc.clear_check_digest == prev_dig {
+            st.doc.creator_verified = true
+            st.doc.clear_check_verified_digest = prev_dig
+        }
+        st.selected_ids = []
         st.doc.dirty_3d = true
         sync_creator_lock(mut st)
     }
@@ -668,17 +699,22 @@ priv fn entity_blueprint_rect(e: view mango_studio_core.StudioEntity, origin_x: 
     let ex = (origin_x + e.x_px * z).to_i32()
     let ey = (floor_screen_y - (252.0f32 - e.y_px) * z).to_i32()
     match e.kind {
-        .FloorGap => fletch_core.Rect { x: ex, y: floor_screen_y.to_i32(), w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: 42 },
+        .FloorGap => fletch_core.Rect { x: ex, y: floor_screen_y.to_i32(), w: std.num.max(12, (e.tile_w.to_f32() * 32.0f32 * z).to_i32()), h: 42 },
         .Platform | .PlatformPillar => fletch_core.Rect { x: ex, y: ey, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (e.tile_h.to_f32() * 48.0f32 * z).to_i32()) },
-        .Bridge => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 24.0f32 * z).to_i32()), h: 16 },
-        .FloatPlatform => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
-        .Rail | .SensorZone => {
+        .Bridge => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 16.0f32 * z).to_i32()), h: 16 },
+        .FloatPlatform => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 16.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
+        .Rail => {
+            let rw = std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
+            let rh = std.num.max(1u32, e.tile_h).to_f32() * 16.0f32
+            fletch_core.Rect { x: ex, y: ey, w: std.num.max(14, (rw * z).to_i32()), h: std.num.max(14, (rh * z).to_i32()) }
+        }
+        .SensorZone => {
             let rw = if e.rail_w_px > 0.0f32 { e.rail_w_px } else { e.tile_w.to_f32() * 48.0f32 }
             let rh = if e.rail_h_px > 0.0f32 { e.rail_h_px } else { e.tile_h.to_f32() * 48.0f32 }
             fletch_core.Rect { x: ex, y: ey, w: std.num.max(14, (rw * z).to_i32()), h: std.num.max(14, (rh * z).to_i32()) }
         }
         .Ladder | .Vine | .Rope => fletch_core.Rect { x: ex - 8, y: ey, w: std.num.max(14, (24.0f32 * z).to_i32()), h: std.num.max(16, (e.tile_h.to_f32() * 48.0f32 * z).to_i32()) },
-        .SpikeRow | .SpikePlatform => fletch_core.Rect { x: ex, y: ey - 12, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
+        .SpikeRow | .SpikePlatform => fletch_core.Rect { x: ex, y: ey - 12, w: std.num.max(12, (e.tile_w.to_f32() * 16.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
         .CircularSaw => {
             let sz = std.num.max(16, (48.0f32 * z).to_i32())
             fletch_core.Rect { x: ex - sz / 2, y: ey - sz / 2, w: sz, h: sz }
@@ -710,8 +746,8 @@ priv fn is_multi_selected(st: view StudioAppState, id: u32) -> bool {
 priv fn fluid_cycle_next(cur: str) -> str {
     if cur == "" { "water" }
     else if cur == "water" { "lava" }
-    else if cur == "lava" { "cloud_abyss" }
-    else if cur == "cloud_abyss" { "ice_chasm" }
+    else if cur == "lava" { "cloud_sea" }
+    else if cur == "cloud_sea" { "ice_chasm" }
     else if cur == "ice_chasm" { "starlight_nebula" }
     else { "" }
 }
@@ -1066,17 +1102,27 @@ priv fn draw_blueprint_canvas(
                     let nw = std.f32.max(24.0f32, cur_wx - e.x_px)
                     let nh = std.f32.max(24.0f32, cur_wy - e.y_px)
                     if st.resize_handle == 1u8 || st.resize_handle == 3u8 {
-                        if e.kind == .Rail || e.kind == .SensorZone {
+                        if e.kind == .SensorZone {
                             st.doc.entities[si].rail_w_px = std.f32.max(32.0f32, mango_studio_core.snap_coord(nw, st.doc.grid_snap))
-                        } else if e.kind == .Bridge {
-                            st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 24.0f32).to_u32())
+                        } else if e.kind == .Rail {
+                            let tw_r = std.num.max(1u32, std.f32.round(nw / 16.0f32).to_u32())
+                            st.doc.entities[si].tile_w = tw_r
+                            st.doc.entities[si].rail_w_px = tw_r.to_f32() * 16.0f32
+                        } else if e.kind == .FloorGap {
+                            st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 32.0f32).to_u32())
+                        } else if e.kind == .Bridge || e.kind == .FloatPlatform || e.kind == .SpikeRow || e.kind == .SpikePlatform {
+                            st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 16.0f32).to_u32())
                         } else {
                             st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 48.0f32).to_u32())
                         }
                     }
                     if st.resize_handle == 2u8 || st.resize_handle == 3u8 {
-                        if e.kind == .Rail || e.kind == .SensorZone {
+                        if e.kind == .SensorZone {
                             st.doc.entities[si].rail_h_px = std.f32.max(32.0f32, mango_studio_core.snap_coord(nh, st.doc.grid_snap))
+                        } else if e.kind == .Rail {
+                            let th_r = std.num.max(1u32, std.f32.round(nh / 16.0f32).to_u32())
+                            st.doc.entities[si].tile_h = th_r
+                            st.doc.entities[si].rail_h_px = th_r.to_f32() * 16.0f32
                         } else {
                             st.doc.entities[si].tile_h = std.num.max(1u32, std.f32.round(nh / 48.0f32).to_u32())
                         }
@@ -1138,8 +1184,17 @@ priv fn draw_blueprint_canvas(
                 let nx = std.f32.max(0.0f32, mango_studio_core.snap_coord(cur_wx, st.doc.grid_snap))
                 let ny = std.f32.clamp(mango_studio_core.snap_coord(cur_wy, st.doc.grid_snap), 32.0f32, 252.0f32)
                 if st.doc.entities[si].x_px != nx || st.doc.entities[si].y_px != ny {
+                    let dx = nx - st.doc.entities[si].x_px
+                    let dy = ny - st.doc.entities[si].y_px
+                    let eid = st.doc.entities[si].id
+                    let is_trk = st.doc.entities[si].kind == .TrackRail
                     st.doc.entities[si].x_px = nx
                     st.doc.entities[si].y_px = ny
+                    if st.doc.entities[si].has_patrol {
+                        st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                        st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                    }
+                    if is_trk { st.doc.translate_track_nodes(eid, dx, dy) }
                     st.doc.verbatim_json = ""
                     st.doc.clear_check_verified_digest = ""
                     st.doc.creator_verified = false
@@ -1399,6 +1454,7 @@ pub fn draw_studio_frame(
         res.has_playtest_spawn = true
         res.playtest_spawn_x = bp_sx
         res.playtest_spawn_y = bp_sy
+        res.clear_check_segment_idx = -2i32
         res.restart_playtest = true
     }
 
@@ -1609,7 +1665,12 @@ pub fn draw_studio_frame(
                     }
                     y = y + 28
                     ui.draw_text_at("Card Accent", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let prev_col = st.doc.accent_color
                     let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 74 }, mut st.doc.accent_color, mut st.color_state)
+                    if st.creator_locked && (st.doc.accent_color.r != prev_col.r || st.doc.accent_color.g != prev_col.g || st.doc.accent_color.b != prev_col.b || st.doc.accent_color.a != prev_col.a) {
+                        st.doc.accent_color = prev_col
+                        st.status_banner = "Locked by Creator Seal"
+                    }
                     y = y + 94
                     ui.draw_text_at("Notes", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
                     let notes_h = std.num.clamp(inner.y + inner.h - (y + 18), 64, 88)
@@ -1632,32 +1693,62 @@ pub fn draw_studio_frame(
                         let nx_i = fletch_ui.ui_stepper_i32(mut ui, 370u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "X px", e.x_px.to_i32(), 0, max_x_i)
                         if nx_i != e.x_px.to_i32() {
                             if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
-                            else { st.doc.entities[si].x_px = nx_i.to_f32(); st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                            else {
+                                let dx = nx_i.to_f32() - st.doc.entities[si].x_px
+                                let eid = st.doc.entities[si].id
+                                let is_trk = st.doc.entities[si].kind == .TrackRail
+                                st.doc.entities[si].x_px = nx_i.to_f32()
+                                if st.doc.entities[si].has_patrol {
+                                    st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                                    st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                                }
+                                if is_trk { st.doc.translate_track_nodes(eid, dx, 0.0f32) }
+                                st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                            }
                         }
                         y = y + 28
                         let ny_i = fletch_ui.ui_stepper_i32(mut ui, 371u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Y px", e.y_px.to_i32(), 32, 252)
                         if ny_i != e.y_px.to_i32() {
                             if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
-                            else { st.doc.entities[si].y_px = ny_i.to_f32(); st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                            else {
+                                let dy = ny_i.to_f32() - st.doc.entities[si].y_px
+                                let eid = st.doc.entities[si].id
+                                let is_trk = st.doc.entities[si].kind == .TrackRail
+                                st.doc.entities[si].y_px = ny_i.to_f32()
+                                if is_trk { st.doc.translate_track_nodes(eid, 0.0f32, dy) }
+                                st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                            }
                         }
                         y = y + 28
                         if is_resizable_kind(e.kind) {
-                            let cur_w = if e.kind == .Rail || e.kind == .SensorZone { e.rail_w_px.to_i32() } else { e.tile_w.to_i32() }
-                            let nw_i = fletch_ui.ui_stepper_i32(mut ui, 372u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, if e.kind == .Rail || e.kind == .SensorZone { "W px" } else { "Width" }, cur_w, if e.kind == .Rail || e.kind == .SensorZone { 32 } else { 1 }, if e.kind == .Rail || e.kind == .SensorZone { 640 } else { 20 })
+                            let is_sz_k = e.kind == .SensorZone
+                            let is_rl_k = e.kind == .Rail
+                            let cur_w = if is_sz_k { e.rail_w_px.to_i32() } else { e.tile_w.to_i32() }
+                            let w_lbl = if is_sz_k { "W px" } else if is_rl_k { "W tiles" } else { "Width" }
+                            let w_min = if is_sz_k { 32 } else { 1 }
+                            let w_max = if is_sz_k { 640 } else if is_rl_k { 40 } else { 20 }
+                            let nw_i = fletch_ui.ui_stepper_i32(mut ui, 372u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, w_lbl, cur_w, w_min, w_max)
                             if nw_i != cur_w {
                                 if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
                                 else {
-                                    if e.kind == .Rail || e.kind == .SensorZone { st.doc.entities[si].rail_w_px = nw_i.to_f32() } else { st.doc.entities[si].tile_w = nw_i.to_u32() }
+                                    if is_sz_k { st.doc.entities[si].rail_w_px = nw_i.to_f32() }
+                                    else if is_rl_k { st.doc.entities[si].tile_w = nw_i.to_u32(); st.doc.entities[si].rail_w_px = nw_i.to_f32() * 16.0f32 }
+                                    else { st.doc.entities[si].tile_w = nw_i.to_u32() }
                                     st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
                                 }
                             }
                             y = y + 28
-                            let cur_h = if e.kind == .Rail || e.kind == .SensorZone { e.rail_h_px.to_i32() } else { e.tile_h.to_i32() }
-                            let nh_i = fletch_ui.ui_stepper_i32(mut ui, 373u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, if e.kind == .Rail || e.kind == .SensorZone { "H px" } else { "Height" }, cur_h, if e.kind == .Rail || e.kind == .SensorZone { 32 } else { 1 }, if e.kind == .Rail || e.kind == .SensorZone { 320 } else { 12 })
+                            let cur_h = if is_sz_k { e.rail_h_px.to_i32() } else { e.tile_h.to_i32() }
+                            let h_lbl = if is_sz_k { "H px" } else if is_rl_k { "H tiles" } else { "Height" }
+                            let h_min = if is_sz_k { 32 } else { 1 }
+                            let h_max = if is_sz_k { 320 } else if is_rl_k { 20 } else { 12 }
+                            let nh_i = fletch_ui.ui_stepper_i32(mut ui, 373u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, h_lbl, cur_h, h_min, h_max)
                             if nh_i != cur_h {
                                 if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
                                 else {
-                                    if e.kind == .Rail || e.kind == .SensorZone { st.doc.entities[si].rail_h_px = nh_i.to_f32() } else { st.doc.entities[si].tile_h = nh_i.to_u32() }
+                                    if is_sz_k { st.doc.entities[si].rail_h_px = nh_i.to_f32() }
+                                    else if is_rl_k { st.doc.entities[si].tile_h = nh_i.to_u32(); st.doc.entities[si].rail_h_px = nh_i.to_f32() * 16.0f32 }
+                                    else { st.doc.entities[si].tile_h = nh_i.to_u32() }
                                     st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
                                 }
                             }

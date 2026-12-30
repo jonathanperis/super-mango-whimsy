@@ -1042,12 +1042,20 @@ pub fn run_interactive(
         fletch_core.begin_drawing()
         ui.begin_frame()
         if in_studio {
+            let cur_w = fletch_2d.screen_width().to_i32()
+            let cur_h = fletch_2d.screen_height().to_i32()
+            let vp = fletch_core.Rect { x: 0, y: 0, w: if cur_w > 0 { cur_w } else { 1280 }, h: if cur_h > 0 { cur_h } else { 720 } }
+            let modal_before = st.modal
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
             let _ = trigger_deck_osk_if_needed(prev_modal, st.modal)
             prev_modal = st.modal
             let (ws_reload, ws_restart) = handle_workshop_actions(mut st, sr, mut tracker)
             let gp_nav = read_studio_gamepad_nav(dt)
-            let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
+            let (gp_reload, gp_restart) = if modal_before == .None && st.modal == .None {
+                mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
+            } else {
+                (false, false)
+            }
             let kb_nav = read_studio_keyboard_nav(ui)
             let (kb_reload, kb_restart) = mango_studio.apply_studio_keyboard_nav(mut st, kb_nav)
             if sr.copy_pack_code { let _ = fletch_core.clipboard_set_text(st.pack_draft.last_pack_code) }
@@ -1384,17 +1392,24 @@ pub fn run_interactive(
                         st.playtest_coins = rep.coins_collected
                         st.playtest_wonder_coins = rep.wonder_coins_collected
                         st.playtest_time_sec = st.playtest_time_sec + dt
+                        if rep.goal_blocked_reason.len() > 0u64 {
+                            st.status_banner = rep.goal_blocked_reason.clone()
+                        }
                         if rep.goal_reached && !st.playtest_goal_reached {
-                            let all_verified = st.doc.record_clear_check_segment(st.active_clear_check_seg)
-                            if all_verified {
-                                let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
-                                sync_steam_achievements(newly)
-                                flush_steam_stats(tracker)
-                                persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
-                                st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                            if st.active_clear_check_seg < -1i32 {
+                                st.status_banner = "Cursor playtest clear (test from Start/CP to verify)"
                             } else {
-                                let pend_n = st.doc.pending_clear_check_count()
-                                st.status_banner = "Segment cleared! ${pend_n} ClearCheck segment(s) left (F4)"
+                                let all_verified = st.doc.record_clear_check_segment(st.active_clear_check_seg)
+                                if all_verified {
+                                    let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                                    sync_steam_achievements(newly)
+                                    flush_steam_stats(tracker)
+                                    persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
+                                    st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                                } else {
+                                    let pend_n = st.doc.pending_clear_check_count()
+                                    st.status_banner = "Segment cleared! ${pend_n} ClearCheck segment(s) left (F4)"
+                                }
                             }
                         }
                         st.playtest_goal_reached = rep.goal_reached

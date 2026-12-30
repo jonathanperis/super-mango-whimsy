@@ -47,13 +47,13 @@ test "M4 StudioUndoStack undo, redo, branch truncation, and 64-entry cap" {
     assert u.undo() is .Some("v1")
     u.push("v3")
     assert !u.can_redo()
-    for i in 0..80u32 {
+    for i in 0..220u32 {
         u.push("snap_${i}")
     }
-    assert u.snapshots.len() == 64u64
-    assert u.cursor == 63u64
-    assert u.snapshots[0] == "snap_16"
-    assert u.snapshots[63] == "snap_79"
+    assert u.snapshots.len() == 200u64
+    assert u.cursor == 199u64
+    assert u.snapshots[0] == "snap_20"
+    assert u.snapshots[199] == "snap_219"
 }
 
 test "M4 StudioDoc preserves UTF-8 text, bird base_y, faster_birds, and campaign extra fields" {
@@ -282,7 +282,7 @@ test "PR97 StudioDoc preserves rail layout/dimensions/end_cap, 48px platforms, e
     for i in 0..doc.entities.len() {
         if doc.entities[i].kind == .Platform && doc.entities[i].x_px == 160.0f32 {
             found_pl = true
-            assert doc.entities[i].y_px == 252.0f32 - 96.0f32
+            assert doc.entities[i].y_px == 252.0f32 - 96.0f32 + 16.0f32
         }
     }
     assert found_pl
@@ -361,11 +361,12 @@ test "PR98 StudioDoc preserves clearCondition and builtin_studio_prefabs provide
     doc.verbatim_json = ""
     let rt_json = doc.to_json_string()
     let rt_doc = std.json.Doc.parse(rt_json)?
-    assert studio_doc_str(rt_doc.root(), "clearCondition", "") == "all_wonder_coins"
+    assert studio_doc_str(rt_doc.root(), "clear_condition", "") == "all_wonder_coins"
+    assert studio_doc_str(rt_doc.root(), "clearCondition", "") == ""
 
     doc.clear_condition = "no_damage"
     let rt_doc2 = std.json.Doc.parse(doc.to_json_string())?
-    assert studio_doc_str(rt_doc2.root(), "clearCondition", "") == "no_damage"
+    assert studio_doc_str(rt_doc2.root(), "clear_condition", "") == "no_damage"
 }
 
 test "PR99 StudioDoc physics/fluid/atmosphere round-trip, multi-select batch ops, multi-CP ClearCheck, validator autofix, and custom prefabs JSON" {
@@ -456,4 +457,61 @@ test "PR99 StudioDoc physics/fluid/atmosphere round-trip, multi-select batch ops
         let parsed_pfs = parse_custom_prefabs_json(pf_json)
         assert parsed_pfs.len() == 1u64 && parsed_pfs[0].name == "Saved Spider" && !parsed_pfs[0].is_builtin
     } else { assert false }
+}
+
+test "Wave 11 P0 round-trip: Rail tiles, platform +16px, float track speed, node translate, no synth x/y, Undo 200" {
+    let raw = "{\"id\":\"w11_rt\",\"name\":\"W11 Test\",\"biome\":\"sunpetal_meadow\",\"screen_count\":3,\"floor_gaps\":[],\"platforms\":[{\"x\":120,\"tile_width\":2,\"tile_height\":2,\"surface\":\"terrace\"}],\"rails\":[{\"layout\":\"HORIZ\",\"x\":200,\"y\":160,\"w\":9,\"h\":1}],\"tracks\":[{\"uid\":\"tr_a\",\"mode\":\"ping_pong\",\"speed\":2.3,\"nodes\":[{\"x\":100,\"y\":140},{\"x\":220,\"y\":120}]}],\"spike_blocks\":[{\"rail_index\":0,\"t_offset\":0.2,\"speed\":2.5}],\"fish\":[{\"x\":300}],\"faster_fish\":[{\"x\":420}]}"
+    let parsed = std.json.Doc.parse(raw)?
+    let doc = StudioDoc.from_doc_node(parsed.root())
+    assert doc.clear_condition == "reach_goal"
+    let plat_ok = false
+    let rail_ok = false
+    let trk_id = 0u32
+    for i in 0..doc.entities.len() {
+        let e = doc.entities[i]
+        if e.kind == .Platform {
+            assert std.f32.abs(e.y_px - (252.0f32 - 2.0f32 * 48.0f32 + 16.0f32)) < 0.01f32
+            plat_ok = true
+        }
+        if e.kind == .Rail {
+            assert e.tile_w == 9u32 && e.tile_h == 1u32
+            assert std.f32.abs(e.rail_w_px - 144.0f32) < 0.01f32 && std.f32.abs(e.rail_h_px - 16.0f32) < 0.01f32
+            rail_ok = true
+        }
+        if e.kind == .TrackRail {
+            trk_id = e.id
+            assert std.f32.abs(e.speed - 2.3f32) < 0.01f32
+        }
+    }
+    assert plat_ok && rail_ok && trk_id != 0u32
+    doc.grid_snap = false
+    let move_ids: Vec<u32> = [trk_id]
+    let moved = doc.move_entities_by_ids(move_ids, 32.0f32, 16.0f32)
+    assert moved == 1u32
+    doc.verbatim_json = ""
+    let rt = std.json.Doc.parse(doc.to_json_string())?
+    if rt.root().get("rails") is .Some(ra) && ra.at(0u64) is .Some(r0) {
+        assert studio_doc_i32(r0, "w", 0) == 9 && studio_doc_i32(r0, "h", 0) == 1
+    } else { assert false }
+    if rt.root().get("tracks") is .Some(ta) && ta.at(0u64) is .Some(t0) {
+        assert std.f32.abs(studio_doc_f32(t0, "speed", 0.0f32) - 2.3f32) < 0.05f32
+        if t0.get("nodes") is .Some(na) && na.at(0u64) is .Some(n0) && na.at(1u64) is .Some(n1) {
+            assert studio_doc_i32(n0, "x", 0) == 132 && studio_doc_i32(n0, "y", 0) == 156
+            assert studio_doc_i32(n1, "x", 0) == 252 && studio_doc_i32(n1, "y", 0) == 136
+        } else { assert false }
+    } else { assert false }
+    if rt.root().get("spike_blocks") is .Some(sa) && sa.at(0u64) is .Some(sb0) {
+        assert sb0.get("x") is .None && sb0.get("y") is .None
+    } else { assert false }
+    if rt.root().get("fish") is .Some(fa) && fa.at(0u64) is .Some(f0) {
+        assert f0.get("y") is .None
+    } else { assert false }
+    if rt.root().get("faster_fish") is .Some(ffa) && ffa.at(0u64) is .Some(ff0) {
+        assert ff0.get("y") is .None
+    } else { assert false }
+
+    // Undo stack holds > 64 snapshots (capped at 200 / 4 MiB)
+    let undo = StudioUndoStack.new("{\"s\":0}")
+    for u in 1..80u32 { undo.push("{\"s\":${u}}") }
+    assert undo.snapshots.len() == 80u64 && undo.max_entries == 200u64 && undo.max_bytes == 4194304u64
 }
