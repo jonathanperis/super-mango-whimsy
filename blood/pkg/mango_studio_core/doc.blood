@@ -277,6 +277,7 @@ pub struct StudioDoc {
     pub has_atmo_sun_angle: bool = false
     pub atmo_extra_json: Vec<(str, str)> = []
     pub grid_snap: bool = true
+    pub grid_snap_px: u32 = 16u32
     pub last_share_code: str
     pub dirty_3d: bool
     pub rev: u64 = 1u64
@@ -884,9 +885,31 @@ pub fn snap_coord(v: f32, snap: bool) -> f32 {
     if snap { snap_to_grid_16(v) } else { std.f32.round(v) }
 }
 
+pub fn snap_coord_step(v: f32, step_px: u32) -> f32 {
+    if step_px == 0u32 { std.f32.round(v) }
+    else {
+        let s = step_px.to_f32()
+        std.f32.round(v / s) * s
+    }
+}
+
+pub fn StudioDoc.cycle_grid_snap(mut d: StudioDoc) -> u32 {
+    let cur = if !d.grid_snap { 0u32 } else { d.grid_snap_px }
+    let next = match cur {
+        16u32 => 0u32,
+        0u32 => 48u32,
+        48u32 => 8u32,
+        _ => 16u32,
+    }
+    d.grid_snap_px = next
+    d.grid_snap = next > 0u32
+    next
+}
+
 pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32, y_px: f32) -> u32 {
-    let sx = std.f32.max(0.0f32, snap_coord(x_px, d.grid_snap))
-    let sy = std.f32.clamp(snap_coord(y_px, d.grid_snap), 32.0f32, 252.0f32)
+    let step_px = if d.grid_snap { d.grid_snap_px } else { 0u32 }
+    let sx = std.f32.max(0.0f32, snap_coord_step(x_px, step_px))
+    let sy = std.f32.clamp(snap_coord_step(y_px, step_px), 32.0f32, 252.0f32)
     if kind == .PlayerStart {
         d.player_start_x = sx
         d.player_start_y = sy
@@ -3369,4 +3392,109 @@ pub fn StudioUndoStack.redo(mut s: StudioUndoStack) -> Option<str> {
     if s.cursor + 1u64 >= s.snapshots.len() { return .None }
     s.cursor = s.cursor + 1u64
     .Some(s.snapshots[s.cursor].clone())
+}
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+/// Case-insensitive ASCII substring check (`caps: []`).
+pub fn ascii_contains_icase(haystack: str, needle: str) -> bool {
+    let nb: [u8] = needle
+    if nb.len() == 0u64 { return true }
+    let hb: [u8] = haystack
+    if nb.len() > hb.len() { return false }
+    let limit = hb.len() - nb.len()
+    for i in 0..=limit {
+        let matched = for j in 0..nb.len() {
+            if ascii_lower_byte(hb[i + j]) != ascii_lower_byte(nb[j]) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
+/// Serializes `CreatorVault` to JSON (`caps: []`).
+pub fn serialize_creator_vault_json(v: view mango_core.CreatorVault) -> str {
+    let out = "{\"authorName\":${mango_core.json_quote_str(v.author_name)},\"keysBySeal\":["
+    for i in 0..v.keys_by_seal.len() {
+        if i > 0u64 { out.push(",") }
+        let kv = v.keys_by_seal[i]
+        out.push("{\"seal\":${mango_core.json_quote_str(kv.0)},\"key\":${mango_core.json_quote_str(kv.1)}}")
+    }
+    out.push("]}")
+    out
+}
+
+/// Parses `CreatorVault` JSON (`caps: []`). Returns empty vault on malformed input.
+pub fn parse_creator_vault_json(raw: str) -> mango_core.CreatorVault {
+    let vault = mango_core.CreatorVault.new()
+    if raw.len() == 0u64 { return vault }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(jd) = parsed else { return vault }
+    let root = jd.root()
+    if root.get("authorName") is .Some(av) {
+        if av.as_str() is .Some(s) { vault.author_name = s.clone() }
+    }
+    if root.get("keysBySeal") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let seal = match it.get("seal") {
+                    .Some(sv) => match sv.as_str() { .Some(s) => s.clone(), .None => "" },
+                    .None => "",
+                }
+                let key = match it.get("key") {
+                    .Some(kv) => match kv.as_str() { .Some(s) => s.clone(), .None => "" },
+                    .None => "",
+                }
+                if seal.len() > 0u64 && key.len() > 0u64 {
+                    vault.keys_by_seal.push((seal, key))
+                }
+            }
+        }
+    }
+    vault
+}
+
+/// Serializes verified ClearCheck digests to JSON (`caps: []`).
+pub fn serialize_verified_digests_json(digests: view Vec<str>) -> str {
+    let out = "{\"digests\":["
+    for i in 0..digests.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(mango_core.json_quote_str(digests[i]))
+    }
+    out.push("]}")
+    out
+}
+
+/// Parses verified ClearCheck digests JSON (`caps: []`).
+pub fn parse_verified_digests_json(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if raw.len() == 0u64 { return out }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(jd) = parsed else { return out }
+    if jd.root().get("digests") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                if it.as_str() is .Some(s) && s.len() > 0u64 {
+                    out.push(s.clone())
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Exports the stage as a copy-pasteable TypeScript `LevelData` module snippet.
+pub fn StudioDoc.to_typescript_snippet(d: view StudioDoc) -> str {
+    "export const STAGE: LevelData = ${d.to_json_string()};\n"
+}
+
+/// Builds the canonical playable GitHub Pages URL for the current `smw1z.` share code.
+pub fn StudioDoc.play_share_url(d: view StudioDoc) -> str {
+    "https://jonathanperis.dev/super-mango-whimsy/#level=${d.last_share_code}"
 }
