@@ -2708,3 +2708,13 @@ test "wave29_studio_subrect_blit_and_normal_offset_shadow" {
     }
 }
 
+test "wave30_canopy_glade_skips_opaque_kit_cascade0_self_shadow" {
+    assert !should_cast_opaque_kit_shadow(.CanopyGlade)
+    assert should_cast_opaque_kit_shadow(.SunpetalMeadow)
+    assert should_cast_opaque_kit_shadow(.MagmaBasalt)
+    assert should_cast_opaque_kit_shadow(.CloudspireSkyway)
+    assert should_cast_opaque_kit_shadow(.ObsidianKeep)
+    assert should_cast_opaque_kit_shadow(.FrostbiteGlacier)
+    assert should_cast_opaque_kit_shadow(.StarlightWhimsy)
+}
+
