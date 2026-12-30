@@ -965,6 +965,10 @@ pub fn ParticleSystem3D.emit_step_dust(mut ps: ParticleSystem3D, x: f32, y: f32,
     if surface != .Wood {
         emit_surface_flecks(mut ps, x + back * 0.11f32, y + 0.02f32, z, if ps_rand01(mut ps) < 0.55f32 { 1u32 } else { 0u32 }, 1u32, 0.72f32, back * 0.52f32, surface)
     }
+    if surface == .LavaCrust {
+        ps.emit_glint(x + back * 0.10f32, y + 0.06f32, z + 0.05f32, fletch_core.Rgba.rgb(255u8, 148u8, 38u8), 0.13f32)
+        ps.emit_sparkle(x + back * 0.10f32, y + 0.05f32, z + 0.04f32, 2u32, fletch_core.Rgba.rgb(255u8, 132u8, 32u8))
+    }
 }
 
 pub fn ParticleSystem3D.emit_skid_dust(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, slide_dir: f32, surface: mango_core.SurfaceMaterialId) {
@@ -989,6 +993,9 @@ pub fn ParticleSystem3D.emit_skid_dust(mut ps: ParticleSystem3D, x: f32, y: f32,
     }
     emit_surface_flecks(mut ps, x + sgn * 0.09f32, y + 0.02f32, z, if surface == .Wood { 0u32 } else { 3u32 }, if surface == .Wood { 3u32 } else { 4u32 }, 0.96f32, sgn * 0.85f32, surface)
     ps.emit_glint(x + sgn * 0.16f32, y + 0.08f32, z + 0.06f32, pal.glint, 0.17f32)
+    if surface == .LavaCrust {
+        ps.emit_sparkle(x + sgn * 0.12f32, y + 0.07f32, z + 0.05f32, 2u32, fletch_core.Rgba.rgb(255u8, 148u8, 38u8))
+    }
 }
 
 pub fn ParticleSystem3D.emit_waterfall_mist(mut ps: ParticleSystem3D, x: f32, y: f32, z: f32, width: f32, count: u32, wonder_mix: f32) {

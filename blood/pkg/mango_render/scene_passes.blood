@@ -189,7 +189,8 @@ priv fn draw_opaque_scene_contents(
 ) needs { fletch_3d.Draw3D } {
     fletch_3d.begin_mode_3d(cam)
     fletch_3d.set_ibl_3d(sky_ibl)
-    fletch_3d.set_env_map_3d(r.env_map_tex)
+    let active_env = if wonder_mix > 0.5f32 && !r.wonder_env_map_tex.is_none() { r.wonder_env_map_tex } else { r.env_map_tex }
+    fletch_3d.set_env_map_3d(active_env)
     fletch_3d.set_light_rig_3d(rig)
     fletch_3d.set_extra_lights_3d(extra)
     fletch_3d.set_fog_3d(fog)

@@ -301,7 +301,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 107u8, 20u8))
             p.bottom_bounce_strength = 0.62f32
             p.env_fill = 0.30f32
-            p.sun_shaft_opacity = 0.045f32
+            p.sun_shaft_opacity = 0.0f32
             p.turf_tex_key = "basalt_cap_albedo"
             p.turf_norm_key = "basalt_cap_normal"
             p.cliff_tex_key = "basalt_cliff_albedo"
@@ -362,7 +362,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(255u8, 134u8, 40u8))
             p.bottom_bounce_strength = 0.46f32
             p.env_fill = 0.88f32
-            p.sun_shaft_opacity = 0.03f32
+            p.sun_shaft_opacity = 0.0f32
             p.turf_tex_key = "castle_cap_albedo"
             p.turf_norm_key = "castle_cap_normal"
             p.cliff_tex_key = "castle_brick_albedo"
@@ -398,7 +398,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.env_fill = 0.70f32
             p.sky_star_strength = 0.45f32
             p.sky_aurora_strength = 0.72f32
-            p.sun_shaft_opacity = 0.065f32
+            p.sun_shaft_opacity = 0.045f32
             p.turf_tex_key = "glacier_snow_albedo"
             p.turf_norm_key = "glacier_snow_normal"
             p.cliff_tex_key = "glacier_cliff_albedo"
@@ -428,7 +428,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.env_fill = 0.84f32
             p.sky_star_strength = 1.0f32
             p.sky_aurora_strength = 0.42f32
-            p.sun_shaft_opacity = 0.045f32
+            p.sun_shaft_opacity = 0.0f32
             p.turf_tex_key = "whimsy_cap_albedo"
             p.turf_norm_key = "whimsy_cap_normal"
             p.cliff_tex_key = "whimsy_cliff_albedo"
