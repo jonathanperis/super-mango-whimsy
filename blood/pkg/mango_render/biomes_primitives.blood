@@ -695,6 +695,8 @@ priv fn bk_chain(mut m: fletch_3d.Mesh3D, x0: f32, y0: f32, x1: f32, y1: f32, z:
     let n = if links < 16u32 { 16u32 } else { links }
     let core_c = bk_lerp_rgba(fletch_core.BLACK, col, 0.35f32)
     let hi_c = bk_lerp_rgba(col, fletch_core.WHITE, 0.22f32)
+    let hw: f32 = 0.044f32
+    let r: f32 = 0.019f32
     for i in 0..n {
         let t0 = i.to_f32() / n.to_f32()
         let t1 = (i + 1u32).to_f32() / n.to_f32()
@@ -702,15 +704,22 @@ priv fn bk_chain(mut m: fletch_3d.Mesh3D, x0: f32, y0: f32, x1: f32, y1: f32, z:
         let p0 = math.Vec3.new(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0 - std.f32.sin(t0 * 3.14159265f32) * sag, z)
         let p1 = math.Vec3.new(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1 - std.f32.sin(t1 * 3.14159265f32) * sag, z)
         let pm = math.Vec3.new(x0 + (x1 - x0) * tm, y0 + (y1 - y0) * tm - std.f32.sin(tm * 3.14159265f32) * sag, z)
-        let seg_len = p1.sub(p0).length()
-        if i % 2u32 == 0u32 {
-            // Broad front-facing forged oval iron link with recessed center shadow
-            bk_sphere(mut m, pm, std.f32.max(0.085f32, seg_len * 0.58f32), 0.082f32, 0.056f32, 6u32, 9u32, col, hi_c)
-            bk_sphere(mut m, math.Vec3.new(pm.x, pm.y, pm.z + 0.036f32), std.f32.max(0.040f32, seg_len * 0.28f32), 0.038f32, 0.024f32, 5u32, 8u32, core_c, col)
-        } else {
-            // Side-turned interlocking oval link
-            bk_sphere(mut m, pm, std.f32.max(0.072f32, seg_len * 0.50f32), 0.048f32, 0.095f32, 6u32, 9u32, core_c, col)
-        }
+        let d = p1.sub(p0)
+        let seg_len = d.length()
+        let tang = if seg_len > 0.0001f32 { d.scale(1.0f32 / seg_len) } else { math.Vec3.X }
+        let perp = math.Vec3.new(-tang.y, tang.x, 0.0f32)
+        let hl = std.f32.max(0.068f32, seg_len * 0.64f32)
+        let off_n = if i % 2u32 == 0u32 { perp.scale(hw) } else { math.Vec3.Z.scale(hw) }
+        let c_lo = if i % 2u32 == 0u32 { col } else { core_c }
+        let c_hi = if i % 2u32 == 0u32 { hi_c } else { col }
+        let a = pm.sub(tang.scale(hl)).add(off_n)
+        let b = pm.add(tang.scale(hl)).add(off_n)
+        let c = pm.add(tang.scale(hl)).sub(off_n)
+        let e = pm.sub(tang.scale(hl)).sub(off_n)
+        bk_tube_seg(mut m, a, b, r, r, 6u32, c_lo, c_hi)
+        bk_tube_seg(mut m, b, c, r, r, 6u32, c_hi, c_lo)
+        bk_tube_seg(mut m, c, e, r, r, 6u32, c_lo, c_hi)
+        bk_tube_seg(mut m, e, a, r, r, 6u32, c_hi, c_lo)
     }
 }
 

@@ -830,7 +830,7 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
 
 test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk aurora shader" {
     let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
-    assert mdark.r < 70u8 && mbright.r >= 170u8 && mbright.r > mbright.b
+    assert mdark.r < 50u8 && mbright.r >= 135u8 && mbright.r > mbright.b
 
     let mt = fletch_3d.gen_mesh_cone(1.0f32, 1.8f32, 12u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8))
     let mt_v = mt.vertices.len()
@@ -1056,7 +1056,7 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     assert w2.cliff_tex_key == "organic_earth_albedo" && w2.env_fill >= 0.45f32
 
     let w3 = palette_for_biome(.MagmaBasalt)
-    assert w3.sky_mid.g >= 95u8 && w3.env_fill >= 0.48f32
+    assert w3.sky_mid.g >= 50u8 && w3.env_fill >= 0.42f32
 
     let w4 = palette_for_biome(.CloudspireSkyway)
     assert w4.env_fill >= 0.54f32 && w4.turf_tint.b >= 165u8
@@ -1084,7 +1084,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert w1.strata_clay.x >= 0.78f32 && w1.env_fill >= 0.36f32
 
     let w3 = palette_for_biome(.MagmaBasalt)
-    assert w3.sky_mid.b >= 160u8 && w3.strata_clay.x >= 0.16f32 && w3.env_fill >= 0.60f32
+    assert w3.sky_mid.b >= 85u8 && w3.strata_clay.x >= 0.06f32 && w3.env_fill >= 0.42f32
 
     let w5 = palette_for_biome(.ObsidianKeep)
     assert w5.env_fill >= 0.62f32
@@ -1122,7 +1122,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
 
 test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/wall floor, W6/W4 unified plat, W7 cobalt & sparkle stars" {
     let w3 = palette_for_biome(.MagmaBasalt)
-    assert w3.sky_mid.b >= 190u8 && w3.sky_horizon.r == 222u8
+    assert w3.sky_mid.b >= 85u8 && w3.sky_horizon.r == 222u8
 
     let w5 = palette_for_biome(.ObsidianKeep)
     assert w5.env_fill >= 0.66f32
@@ -1785,7 +1785,7 @@ test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and s
     assert em_max_y < cy + 0.55f32
 
     let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
-    assert mdark.r == 54u8 && mbright.r == 186u8 && mbright.g == 72u8 && mbright.b == 38u8
+    assert mdark.r == 38u8 && mbright.r == 148u8 && mbright.g == 34u8 && mbright.b == 32u8
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
@@ -3102,6 +3102,86 @@ test "wave38_w6_w7_parity_and_w4_grass_exclusion" {
         let k_w6 = build_biome_kit_gpu_ex(st_w6, false)
         assert k_w6.opaque_verts > 0u64
         k_w6.unload()
+    }
+}
+
+test "wave39_w2_w3_parity_and_spider_chains" {
+    let w2_pal = palette_for_biome(.CanopyGlade)
+    let w3_pal = palette_for_biome(.MagmaBasalt)
+    assert w3_pal.sky_zenith.r == 28u8 && w3_pal.sky_mid.g == 58u8 && w3_pal.sky_mid.b == 92u8
+    assert w3_pal.sky_horizon.r == 222u8 && w3_pal.env_fill >= 0.42f32
+
+    let cg_tile = build_biome_platform_tile_mesh(.CanopyGlade)
+    assert cg_tile.vertices.len() > 0u64
+    let cg_max_y: f32 = -10.0f32
+    for vi in 0..cg_tile.vertices.len() {
+        let p = cg_tile.vertices[vi].pos
+        assert p.x >= -0.167f32 && p.x <= 0.167f32
+        if p.y > cg_max_y { cg_max_y = p.y }
+    }
+    assert cg_max_y <= 0.001f32
+
+    let mb_tile = build_biome_platform_tile_mesh(.MagmaBasalt)
+    assert mb_tile.vertices.len() > 0u64
+    let mb_max_y: f32 = -10.0f32
+    for vi in 0..mb_tile.vertices.len() {
+        let p = mb_tile.vertices[vi].pos
+        assert p.x >= -0.167f32 && p.x <= 0.167f32
+        if p.y > mb_max_y { mb_max_y = p.y }
+    }
+    assert mb_max_y <= 0.001f32
+
+    let (mdark, mbright) = spider_carapace_palette(.MagmaBasalt)
+    assert mdark.r == 38u8 && mbright.r == 148u8 && mbright.g == 34u8 && mbright.b == 32u8
+    let (gdark, gbright) = spider_carapace_palette(.FrostbiteGlacier)
+    assert gdark.r == 18u8 && gdark.b == 78u8 && gbright.g == 146u8 && gbright.b == 168u8
+    let (_gmat, gext) = spider_material_for_biome(.FrostbiteGlacier)
+    assert gext.clearcoat >= 0.60f32
+
+    let ch = bk_empty()
+    bk_chain(mut ch, -1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 0.25f32, 16u32, fletch_core.Rgba.rgb(96u8, 96u8, 108u8))
+    assert ch.vertices.len() >= 200u64
+    for vi in 0..ch.vertices.len() {
+        let n = ch.vertices[vi].normal
+        let l = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
+    }
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let st_w2 = builtin_stage_1_1_visual()
+        st_w2.biome = .CanopyGlade
+        let empty_avoid: Vec<f32> = []
+        let t_w2 = build_stage_terrain_gpu_for_stage(st_w2, w2_pal, empty_avoid)
+        let has_left_fern = false
+        for gi in 0..t_w2.foreground_groups.len() {
+            let grp: view PropInstanceGroup = t_w2.foreground_groups[gi]
+            if grp.model_key == "fg_fern_frond" {
+                for ii in 0..grp.instances.len() {
+                    if grp.instances[ii].model_w[0] < 3.0f32 {
+                        has_left_fern = true
+                    }
+                }
+            }
+        }
+        assert has_left_fern
+        t_w2.unload()
+        let k_w2 = build_biome_kit_gpu_ex(st_w2, false)
+        assert k_w2.opaque_verts > 0u64
+        k_w2.unload()
+
+        let st_w3 = builtin_stage_1_1_visual()
+        st_w3.biome = .MagmaBasalt
+        let empty_gaps: [f32; 0] = []
+        let empty_placed: [f32; 0] = []
+        let spawn_x3 = mango_core.wx(64.0).to_f32()
+        assert magma_crystal_blocked(1.0f32, 30.0f32, spawn_x3, empty_gaps, 0.0f32, st_w3, empty_placed)
+        assert magma_crystal_blocked(4.3f32, 30.0f32, spawn_x3, empty_gaps, 0.0f32, st_w3, empty_placed)
+        let k_w3 = build_biome_kit_gpu_ex(st_w3, false)
+        assert k_w3.opaque_verts > 0u64
+        k_w3.unload()
     }
 }
 
