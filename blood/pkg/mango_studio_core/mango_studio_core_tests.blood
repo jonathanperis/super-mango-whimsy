@@ -730,3 +730,39 @@ test "Wave 14b wires, UID ref pruning, full applyAutoResolve, brace bridges, pru
         }
     }
 }
+
+test "Wave 14c grid snap cycle, vault & verified digests JSON round-trip, icase filter, and export helpers" {
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "w14c_core", "Wave14c Core")
+    assert doc.grid_snap && doc.grid_snap_px == 16u32
+    assert doc.cycle_grid_snap() == 0u32 && !doc.grid_snap
+    assert doc.cycle_grid_snap() == 48u32 && doc.grid_snap
+    assert doc.cycle_grid_snap() == 8u32 && doc.grid_snap
+    assert doc.cycle_grid_snap() == 16u32 && doc.grid_snap
+    assert snap_coord_step(25.0f32, 48u32) == 48.0f32
+    assert snap_coord_step(13.0f32, 8u32) == 16.0f32
+    assert snap_coord_step(13.4f32, 0u32) == 13.0f32
+
+    assert ascii_contains_icase("Auto-Brace Bridges", "brace")
+    assert ascii_contains_icase("Sunpetal Outskirts", "")
+    assert !ascii_contains_icase("Sunpetal Outskirts", "glacier")
+
+    let vault = mango_core.CreatorVault.new()
+    vault.author_name = "Jonathan"
+    let seal = vault.register("secret-key-42")
+    let v_json = serialize_creator_vault_json(vault)
+    let v2 = parse_creator_vault_json(v_json)
+    assert v2.author_name == "Jonathan"
+    assert v2.lookup(seal) is .Some(k) && k == "secret-key-42"
+    assert parse_creator_vault_json("{broken").keys_by_seal.len() == 0u64
+
+    let digs: Vec<str> = ["abc123", "def456"]
+    let d_json = serialize_verified_digests_json(digs)
+    let digs2 = parse_verified_digests_json(d_json)
+    assert digs2.len() == 2u64 && digs2[0] == "abc123" && digs2[1] == "def456"
+    assert parse_verified_digests_json("").len() == 0u64
+
+    let ts = doc.to_typescript_snippet()
+    assert ts.len() > 30u64
+    let url = doc.play_share_url()
+    assert url.len() > 40u64
+}

@@ -559,3 +559,92 @@ test "Wave 14b 11-layer visibility/lock, clipboard copy/paste, wires & Validator
         assert r_cmd.background_gated
     }
 }
+
+test "Wave 14c keyboard slow-mo, single-step, focus, grid snap cycle, and upgraded modals" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w14c_ui", "W14c UI")
+    let target_id = doc.add_entity(.Coin, 960.0f32, 160.0f32)
+    doc.selected_entity_id = target_id
+    let st = StudioAppState.new_with_doc(move doc)
+    st.viewport_vis_w_px = 640.0f32
+    st.zoom = 0.5f32
+    st.cmd_search = "brace"
+    st.workshop_search = "sunpetal"
+    st.endless_last_streak = 4u32
+    st.endless_last_reason = "Out of lives"
+    st.saved_library = [
+        SavedStageSummary { id: "s1", name: "Fav Stage", biome: "sunpetal_meadow", verified: true, favorite: true },
+        SavedStageSummary { id: "s2", name: "Draft Stage", biome: "magma_basalt", verified: false, favorite: false },
+    ]
+    st.workshop_items = [
+        mango_studio_core.WorkshopItemView { file_id: 1u64, title: "Low Votes", author: "Alice", biome: "sunpetal_meadow", subscribed: true, votes: 3 },
+        mango_studio_core.WorkshopItemView { file_id: 2u64, title: "Sunpetal High", author: "Bob", biome: "sunpetal_meadow", subscribed: false, votes: 50 },
+    ]
+
+    // Focus selected centers pan_x_px around 960px
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { focus_selected: true })
+    assert st.pan_x_px > 0.0f32
+
+    // Playtest slow-mo cycle (1 -> 0.5 -> 0.25 -> 0 -> 1) and single-step
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { toggle_playtest: true })
+    assert st.mode == .Playtest && st.playtest_time_scale == 1.0f32
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { cycle_slow_mo: true })
+    assert st.playtest_time_scale == 0.5f32
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { cycle_slow_mo: true })
+    assert st.playtest_time_scale == 0.25f32
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { single_step: true })
+    assert st.playtest_time_scale == 0.0f32 && st.playtest_step_once
+    st.playtest_step_once = false
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { cycle_slow_mo: true })
+    assert st.playtest_time_scale == 1.0f32
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+        st.show_collision_debug = true
+        st.playtest_step_count = 42u64
+        st.modal = .None
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_pt = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_pt.preview_rect.w > 0
+
+        st.mode = .Edit
+        st.modal = .SharePack
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_sh = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_sh.background_gated
+
+        st.modal = .WorkshopBrowser
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_ws = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_ws.background_gated
+
+        st.modal = .PackComposer
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_pk = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_pk.background_gated
+
+        st.modal = .CommandPalette
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_cm = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_cm.background_gated
+
+        st.modal = .SavedLibrary
+        st.library_filter_tab = 1
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_lb = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_lb.background_gated
+
+        st.modal = .EndlessOverlay
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_en = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_en.background_gated
+    }
+}

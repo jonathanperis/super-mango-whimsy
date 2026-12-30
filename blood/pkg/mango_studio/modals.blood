@@ -5,10 +5,12 @@ pub struct SavedStageSummary {
     pub name: str
     pub biome: str
     pub verified: bool
+    pub favorite: bool = false
 }
 
 priv fn apply_starter_or_blank(mut st: StudioAppState, mut res: StudioFrameResult, is_blank: bool, starter_idx: u64) {
     let keep_snap = st.doc.grid_snap
+    let keep_snap_px = st.doc.grid_snap_px
     let next_doc = if is_blank {
         let bd = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "custom_blank", "Blank Stage")
         bd.entities = [
@@ -30,6 +32,7 @@ priv fn apply_starter_or_blank(mut st: StudioAppState, mut res: StudioFrameResul
         mango_studio_core.build_starter_template_doc(starter_idx)
     }
     next_doc.grid_snap = keep_snap
+    next_doc.grid_snap_px = keep_snap_px
     st.doc = next_doc
     st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
     st.selected_ids = []
@@ -98,17 +101,19 @@ pub fn draw_extra_studio_modals(
         .CommandPalette => {
             res.background_gated = true
             let mw = std.num.min(560, vw - 24)
-            let mh = std.num.min(480, vh - 24)
+            let mh = std.num.min(508, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             fletch_ui.ui_begin_modal(mut ui, mb, "Command Palette (Ctrl/Cmd+K)", viewport)
             let cats: [str; 4] = ["All", "Edit", "View", "Modals"]
             let _ = fletch_ui.ui_tabs(mut ui, 950u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, cats, mut st.cmd_palette_tab)
+            ui.draw_text_at("Filter:", mb.x + 16, mb.y + 74, fletch_core.Rgba.rgb(172u8, 198u8, 232u8))
+            let _ = fletch_ui.ui_textbox(mut ui, 951u32, fletch_core.Rect { x: mb.x + 70, y: mb.y + 69, w: mw - 86, h: 24 }, mut st.cmd_search, 48u64)
             let cmd_labels: [str; 15] = [
                 "Toggle Playtest / Edit (P/F5)",
                 "Undo Last Edit (Ctrl+Z)",
                 "Redo Edit (Ctrl+Y)",
                 "Duplicate Selection (Ctrl+D)",
-                "Toggle 16px Grid Snap (G)",
+                "Cycle Grid Snap (16/0/48/8) (G)",
                 "Toggle Collision Debug (F3)",
                 "Cycle 3D Camera Preset",
                 "Toggle Wonder Preview",
@@ -121,9 +126,10 @@ pub fn draw_extra_studio_modals(
                 "Prune Unused Rails",
             ]
             let cmd_cats: [i32; 15] = [2, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1]
-            let cy = mb.y + 72
+            let cy = mb.y + 100
             for ci in 0..15u64 {
                 if st.cmd_palette_tab != 0 && cmd_cats[ci] != st.cmd_palette_tab { continue }
+                if !mango_studio_core.ascii_contains_icase(cmd_labels[ci], st.cmd_search) { continue }
                 if cy + 24 > mb.y + mh - 42 { break }
                 if fletch_ui.ui_button(mut ui, 955u32 + ci.to_u32(), fletch_core.Rect { x: mb.x + 16, y: cy, w: mw - 32, h: 22 }, cmd_labels[ci]) {
                     match ci {
@@ -158,7 +164,11 @@ pub fn draw_extra_studio_modals(
                             }
                             st.modal = .None
                         }
-                        4u64 => { st.doc.grid_snap = !st.doc.grid_snap; st.modal = .None }
+                        4u64 => {
+                            let ns = st.doc.cycle_grid_snap()
+                            st.status_banner = if ns > 0u32 { "Grid Snap ${ns}px ON" } else { "Grid Snap OFF" }
+                            st.modal = .None
+                        }
                         5u64 => { st.show_collision_debug = !st.show_collision_debug; st.modal = .None }
                         6u64 => { st.camera_preset = (st.camera_preset + 1u8) % 4u8; st.modal = .None }
                         7u64 => { st.wonder_preview = !st.wonder_preview; st.modal = .None }
@@ -370,23 +380,39 @@ pub fn draw_extra_studio_modals(
                         res.save_to_library_requested = true
                     }
                 }
-                let ly = mb.y + 108
-                if st.saved_library.len() == 0u64 {
-                    ui.draw_text_at("No saved stages yet. Click '+ Save Active Stage' to store locally.", mb.x + 18, ly + 8, fletch_core.Rgba.rgb(172u8, 192u8, 224u8))
+                let filt_lbl = if st.library_filter_tab == 1 { "Filter: Fav" } else if st.library_filter_tab == 2 { "Filter: Verified" } else { "Filter: All" }
+                if fletch_ui.ui_button(mut ui, 1052u32, fletch_core.Rect { x: mb.x + 210, y: mb.y + 72, w: 140, h: 28 }, filt_lbl) {
+                    st.library_filter_tab = (st.library_filter_tab + 1) % 3
                 }
+                let ly = mb.y + 108
+                let shown = 0u32
                 for i in 0..st.saved_library.len() {
                     if ly + 34 > mb.y + mh - 50 { break }
                     let it = st.saved_library[i]
+                    if st.library_filter_tab == 1 && !it.favorite { continue }
+                    if st.library_filter_tab == 2 && !it.verified { continue }
+                    shown = shown + 1u32
                     fletch_2d.draw_rectangle(mb.x + 16, ly, mw - 32, 30, fletch_core.Rgba.rgb(34u8, 42u8, 58u8))
-                    ui.draw_text_at("${it.name} (${it.biome})${if it.verified { " [OK]" } else { "" }}", mb.x + 24, ly + 8, fletch_core.WHITE)
-                    if fletch_ui.ui_button(mut ui, 1055u32 + i.to_u32() * 2u32, fletch_core.Rect { x: mb.x + mw - 144, y: ly + 3, w: 58, h: 24 }, "Load") {
+                    ui.draw_text_at("${if it.favorite { "* " } else { "" }}${it.name} (${it.biome})${if it.verified { " [OK]" } else { "" }}", mb.x + 24, ly + 8, fletch_core.WHITE)
+                    let row_base = 1055u32 + i.to_u32() * 4u32
+                    if fletch_ui.ui_button(mut ui, row_base + 2u32, fletch_core.Rect { x: mb.x + mw - 238, y: ly + 3, w: 34, h: 24 }, if it.favorite { "*" } else { "." }) {
+                        res.toggle_library_fav_id = .Some(it.id.clone())
+                    }
+                    if fletch_ui.ui_button(mut ui, row_base + 3u32, fletch_core.Rect { x: mb.x + mw - 200, y: ly + 3, w: 50, h: 24 }, "Dup") {
+                        res.duplicate_library_id = .Some(it.id.clone())
+                    }
+                    if fletch_ui.ui_button(mut ui, row_base, fletch_core.Rect { x: mb.x + mw - 146, y: ly + 3, w: 60, h: 24 }, "Load") {
                         res.load_library_id = .Some(it.id.clone())
                         st.modal = .None
                     }
-                    if fletch_ui.ui_button(mut ui, 1056u32 + i.to_u32() * 2u32, fletch_core.Rect { x: mb.x + mw - 82, y: ly + 3, w: 58, h: 24 }, "Del") {
+                    if fletch_ui.ui_button(mut ui, row_base + 1u32, fletch_core.Rect { x: mb.x + mw - 82, y: ly + 3, w: 58, h: 24 }, "Del") {
                         res.delete_library_id = .Some(it.id.clone())
                     }
                     ly = ly + 34
+                }
+                if shown == 0u32 {
+                    let empty_msg = if st.saved_library.len() == 0u64 { "No saved stages yet. Click '+ Save Active Stage' to store locally." } else { "No saved stages match the current filter." }
+                    ui.draw_text_at(empty_msg, mb.x + 18, ly + 8, fletch_core.Rgba.rgb(172u8, 192u8, 224u8))
                 }
             } else {
                 let starters = mango_studio_core.studio_starter_templates()
@@ -409,16 +435,20 @@ pub fn draw_extra_studio_modals(
         .EndlessOverlay => {
             res.background_gated = true
             let mw = std.num.min(520, vw - 24)
-            let mh = 276
+            let mh = 296
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             fletch_ui.ui_begin_modal(mut ui, mb, "Endless Workshop Challenge", viewport)
             ui.draw_text_at("Shuffled campaign & Workshop run with shared lives.", mb.x + 16, mb.y + 42, fletch_core.Rgba.rgb(184u8, 206u8, 236u8))
-            ui.draw_text_at("Best Streak: ${st.endless_best_streak}   Pool: 35 Campaign + ${st.workshop_items.len()} Workshop", mb.x + 16, mb.y + 68, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
+            ui.draw_text_at("Best: ${st.endless_best_streak}   Last: ${st.endless_last_streak}   Pool: 35 Campaign + ${st.workshop_items.len()} Workshop", mb.x + 16, mb.y + 68, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
+            if st.endless_last_reason.len() > 0u64 {
+                ui.draw_text_at("Last Run: ${st.endless_last_reason}", mb.x + 16, mb.y + 88, fletch_core.Rgba.rgb(255u8, 178u8, 142u8))
+            }
             let dtabs: [str; 3] = ["Normal (1-3)", "Expert (3-4)", "Super (4-5)"]
-            let _ = fletch_ui.ui_tabs(mut ui, 1100u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 102, w: mw - 32, h: 30 }, dtabs, mut st.endless_difficulty_tab)
-            ui.draw_text_at("Clears grant bonus lives and extend your streak counter.", mb.x + 16, mb.y + 148, fletch_core.Rgba.rgb(164u8, 184u8, 214u8))
+            let _ = fletch_ui.ui_tabs(mut ui, 1100u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 116, w: mw - 32, h: 30 }, dtabs, mut st.endless_difficulty_tab)
+            ui.draw_text_at("Clears grant bonus lives and extend your streak counter.", mb.x + 16, mb.y + 164, fletch_core.Rgba.rgb(164u8, 184u8, 214u8))
             if fletch_ui.ui_button(mut ui, 1110u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 52, w: 204, h: 34 }, "Launch Endless Run") {
                 st.modal = .None
+                res.endless_difficulty_tier = st.endless_difficulty_tab
                 res.start_endless_requested = true
             }
             if fletch_ui.ui_button(mut ui, 1129u32, fletch_core.Rect { x: mb.x + mw - 116, y: mb.y + mh - 52, w: 100, h: 34 }, "Close") {
