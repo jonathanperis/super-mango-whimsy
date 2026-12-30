@@ -583,7 +583,7 @@ priv fn bk_build_frostbite_glacier(stage: view StageVisualData, mut op: fletch_3
             let blocked_cr = (std.f32.abs(cx_cr - spawn_x6) < 1.15f32) || (for gi in 0..gap_xs.len() {
                 let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
                 let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
-                if cx_cr >= gx0 - 0.5f32 && cx_cr <= gx1 + 0.5f32 { break true }
+                if cx_cr >= gx0 - 1.10f32 && cx_cr <= gx1 + 1.10f32 { break true }
             } else { false }) || (for pli_c in 0..stage.platforms.len() {
                 let plc = stage.platforms[pli_c]
                 let px0 = mango_core.wx(plc.x_px.to_f64()).to_f32()
@@ -815,7 +815,7 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
             if !in_gap {
                 let sr_out: f32 = if si_rim % 2i32 == 0i32 { 0.155f32 } else { 0.108f32 }
                 let sr_in: f32 = if si_rim % 2i32 == 0i32 { 0.072f32 } else { 0.050f32 }
-                bk_plump_star5(mut op, math.Vec3.new(sx_rim, floor_top - 0.11f32, front_z + 0.055f32), sr_out, sr_in, 0.058f32, gold_lo, gold_hi)
+                bk_plump_star5(mut op, math.Vec3.new(sx_rim, floor_top - 0.11f32, front_z + 0.118f32), sr_out, sr_in, 0.058f32, gold_lo, gold_hi)
             }
             sx_rim = sx_rim + 1.45f32
             si_rim = si_rim + 1i32
@@ -831,7 +831,7 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
             while pxs <= px1 - 0.38f32 {
                 let sr_out: f32 = if psi % 2i32 == 0i32 { 0.135f32 } else { 0.095f32 }
                 let sr_in: f32 = if psi % 2i32 == 0i32 { 0.062f32 } else { 0.044f32 }
-                bk_plump_star5(mut op, math.Vec3.new(pxs, plat_top - 0.11f32, front_z + 0.055f32), sr_out, sr_in, 0.050f32, gold_lo, gold_hi)
+                bk_plump_star5(mut op, math.Vec3.new(pxs, plat_top - 0.11f32, front_z + 0.118f32), sr_out, sr_in, 0.050f32, gold_lo, gold_hi)
                 pxs = pxs + 1.12f32
                 psi = psi + 1i32
             }
