@@ -1336,7 +1336,7 @@ priv fn render_frame_core(
         fletch_3d.begin_shadow_cascade_3d(0u32, csm)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() {
+        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() && should_cast_opaque_kit_shadow(r.stage.biome) {
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         }
         if !skip_secondary_sh && !r.shared_kit.spring_cap_gpu.is_none() {
@@ -2050,6 +2050,10 @@ priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32,
     let uy = std.f32.floor(target.dot(cam_up) / texel + 0.5f32) * texel
     let dz = std.f32.floor(target.dot(dir) / texel + 0.5f32) * texel
     right.scale(rx).add(cam_up.scale(uy)).add(dir.scale(dz))
+}
+
+pub fn should_cast_opaque_kit_shadow(biome: mango_core.BiomeId) -> bool {
+    biome != .CanopyGlade
 }
 
 pub fn build_snapped_csm(
