@@ -73,13 +73,28 @@ describe('web-blood assets PBR & procedural textures', () => {
 
     const feltImg = generateProceduralDetailNormal('felt_detail_normal', 64);
     expect(feltImg.rgba).not.toEqual(clayImg.rgba);
-    // Tangent-space normal maps keep Z predominantly facing +Z (> 128) and alpha opaque (255).
+    // Tangent-space normal maps keep Z predominantly facing +Z (> 128), alpha opaque (255),
+    // and isotropic multi-octave felt noise bounded smooth (zero high-amplitude 45° striping).
     let zSum = 0;
+    let absXySum = 0;
     for (let i = 0; i < feltImg.rgba.length; i += 4) {
+      absXySum += Math.abs(feltImg.rgba[i] - 128) + Math.abs(feltImg.rgba[i + 1] - 128);
       zSum += feltImg.rgba[i + 2];
       expect(feltImg.rgba[i + 3]).toBe(255);
     }
-    expect(zSum / (64 * 64)).toBeGreaterThan(200);
+    const px = 64 * 64;
+    expect(zSum / px).toBeGreaterThan(245);
+    expect(absXySum / (px * 2)).toBeLessThan(18);
+  });
+
+  test('Wave 34 F14 Wonder Flower clears stone pedestal cap and F19 removes detached sky boughs', async () => {
+    const fs = await import('node:fs');
+    const wonderSrc = fs.readFileSync('src/gameplay/entities/wonder.ts', 'utf8');
+    expect(wonderSrc).toContain('const minFloatY = plinthBaseY + 0.72;');
+    expect(wonderSrc).toContain('if (basePos.y < minFloatY) basePos.y = minFloatY;');
+    const wbSrc = fs.readFileSync('src/render/worldBuilder.ts', 'utf8');
+    expect(wbSrc).not.toContain('fg_bough_drape');
+    expect(wbSrc).not.toContain('buildForegroundBoughProto');
   });
 
   test('convertRgbaToLuminanceHeight computes Rec.601 luminance with opaque alpha', () => {

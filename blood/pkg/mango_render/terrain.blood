@@ -1138,6 +1138,40 @@ priv fn is_clear_floor_x(x_m: f32, world_w3d: f32, gap_centers_x: [f32], gw3: f3
     true
 }
 
+priv fn surface_top_y_for_platforms(platforms: [TerrainPlatformDesc], floor_top_y: f32, x_m: f32) -> f32 {
+    let best = floor_top_y
+    for pi in 0..platforms.len() {
+        let pl = platforms[pi]
+        if pl.is_pillar { continue }
+        let px0 = mango_core.wx(pl.x_px.to_f64()).to_f32()
+        let px1 = px0 + pl.tile_width.to_f32()
+        if x_m >= px0 && x_m <= px1 {
+            let py = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+            if py > best { best = py }
+        }
+    }
+    best
+}
+
+priv fn resolve_grounded_prop_x_y(platforms: [TerrainPlatformDesc], floor_top_y: f32, preferred_x: f32, half_fp: f32) -> (f32, f32) {
+    let yc = surface_top_y_for_platforms(platforms, floor_top_y, preferred_x)
+    let yl = surface_top_y_for_platforms(platforms, floor_top_y, preferred_x - half_fp)
+    let yr = surface_top_y_for_platforms(platforms, floor_top_y, preferred_x + half_fp)
+    if std.f32.abs(yl - yc) < 0.05f32 && std.f32.abs(yr - yc) < 0.05f32 {
+        return (preferred_x, yc)
+    }
+    for si in 1..7i32 {
+        let cx = preferred_x - si.to_f32() * 0.12f32
+        let cy = surface_top_y_for_platforms(platforms, floor_top_y, cx)
+        let cl = surface_top_y_for_platforms(platforms, floor_top_y, cx - half_fp)
+        let cr = surface_top_y_for_platforms(platforms, floor_top_y, cx + half_fp)
+        if std.f32.abs(cl - cy) < 0.05f32 && std.f32.abs(cr - cy) < 0.05f32 {
+            return (cx, cy)
+        }
+    }
+    (preferred_x + half_fp + 0.12f32, floor_top_y)
+}
+
 priv fn is_clear_of_gaps_x(x_m: f32, world_w3d: f32, gap_centers_x: [f32], gw3: f32) -> bool {
     if x_m < 0.5f32 || x_m > world_w3d - 0.5f32 { return false }
     let half_g = gw3 * 0.5f32 + 0.35f32
@@ -1679,27 +1713,30 @@ priv fn build_stage_terrain_gpu_impl(
                 }
             }
         }
-        // F20: Celebratory Goal Star Finale Foliage Framing (mirrors worldBuilder.ts:10101-10128 across ALL lush stages!)
+        // F20: Celebratory Goal Star Finale Foliage Framing — rear Tier-A trees/flowers ALWAYS sit on floor_top_y
+        // (matching worldBuilder.ts:10101-10128 tierATopY); foreground bush/mushroom match grounded terrace footprint.
         if has_last_star && (is_meadow || biome_id == "canopy_glade") {
             let gx = goal_x3_arch
-            let gy = last_star_base_y
+            let _ = last_star_base_y
             if is_clear_of_gaps_x(gx - 1.95f32, world_w3d, gap_centers_x, gw3_rock) {
-                add_prop(mut foliage_groups, "tree_round_canopy", compose_trs(gx - 1.95f32, gy + 0.004f32, -1.94f32, 0.4f32, 1.04f32, 1.10f32, 1.04f32), fletch_core.WHITE)
-                append_ao_pad(mut contact_ao_acc, gx - 1.95f32, gy + 0.025f32, -1.94f32, 0.50f32, 0.40f32, ao_col)
+                add_prop(mut foliage_groups, "tree_round_canopy", compose_trs(gx - 1.95f32, floor_top_y + 0.004f32, -1.94f32, 0.4f32, 1.04f32, 1.10f32, 1.04f32), fletch_core.WHITE)
+                append_ao_pad(mut contact_ao_acc, gx - 1.95f32, floor_top_y + 0.025f32, -1.94f32, 0.50f32, 0.40f32, ao_col)
             }
             if is_clear_of_gaps_x(gx + 1.95f32, world_w3d + 1.6f32, gap_centers_x, gw3_rock) {
-                add_prop(mut foliage_groups, "tree_round_canopy", compose_trs(gx + 1.95f32, gy + 0.004f32, -1.94f32, 2.1f32, 1.08f32, 1.14f32, 1.08f32), fletch_core.WHITE)
-                append_ao_pad(mut contact_ao_acc, gx + 1.95f32, gy + 0.025f32, -1.94f32, 0.52f32, 0.42f32, ao_col)
+                add_prop(mut foliage_groups, "tree_round_canopy", compose_trs(gx + 1.95f32, floor_top_y + 0.004f32, -1.94f32, 2.1f32, 1.08f32, 1.14f32, 1.08f32), fletch_core.WHITE)
+                append_ao_pad(mut contact_ao_acc, gx + 1.95f32, floor_top_y + 0.025f32, -1.94f32, 0.52f32, 0.42f32, ao_col)
             }
-            add_prop(mut foliage_groups, "flower_cluster", compose_trs(gx - 1.35f32, gy + 0.004f32, -1.58f32, 0.9f32, 1.12f32, 1.12f32, 1.12f32), fletch_core.WHITE)
-            add_prop(mut foliage_groups, "flower_cluster", compose_trs(gx + 1.35f32, gy + 0.004f32, -1.58f32, 2.6f32, 1.12f32, 1.12f32, 1.12f32), fletch_core.WHITE)
+            add_prop(mut foliage_groups, "flower_cluster", compose_trs(gx - 1.35f32, floor_top_y + 0.004f32, -1.58f32, 0.9f32, 1.12f32, 1.12f32, 1.12f32), fletch_core.WHITE)
+            add_prop(mut foliage_groups, "flower_cluster", compose_trs(gx + 1.35f32, floor_top_y + 0.004f32, -1.58f32, 2.6f32, 1.12f32, 1.12f32, 1.12f32), fletch_core.WHITE)
             if is_meadow {
                 if is_clear_of_gaps_x(gx + 1.52f32, world_w3d + 1.6f32, gap_centers_x, gw3_rock) {
-                    add_prop(mut foliage_groups, "meadow_bush", compose_trs(gx + 1.52f32, gy, -0.78f32, 1.7f32, 0.92f32, 0.88f32, 0.92f32), fletch_core.WHITE)
-                    append_ao_pad(mut contact_ao_acc, gx + 1.52f32, gy + 0.025f32, -0.78f32, 0.42f32, 0.32f32, ao_col)
+                    let (bush_x, bush_y) = resolve_grounded_prop_x_y(platforms, floor_top_y, gx + 1.52f32, 0.24f32)
+                    add_prop(mut foliage_groups, "meadow_bush", compose_trs(bush_x, bush_y, -0.78f32, 1.7f32, 0.92f32, 0.88f32, 0.92f32), fletch_core.WHITE)
+                    append_ao_pad(mut contact_ao_acc, bush_x, bush_y + 0.025f32, -0.78f32, 0.42f32, 0.32f32, ao_col)
                 }
                 if is_clear_of_gaps_x(gx + 1.24f32, world_w3d + 1.6f32, gap_centers_x, gw3_rock) {
-                    add_prop(mut foliage_groups, "mushroom_red", compose_trs(gx + 1.24f32, gy, -0.46f32, 0.8f32, 0.86f32, 0.86f32, 0.86f32), fletch_core.WHITE)
+                    let (mush_x, mush_y) = resolve_grounded_prop_x_y(platforms, floor_top_y, gx + 1.24f32, 0.20f32)
+                    add_prop(mut foliage_groups, "mushroom_red", compose_trs(mush_x, mush_y, -0.46f32, 0.8f32, 0.86f32, 0.86f32, 0.86f32), fletch_core.WHITE)
                 }
             }
         }

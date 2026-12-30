@@ -41,12 +41,12 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 | **F11** | `04:23–04:36` | `/blood/` vs `/` | Confirmed Good | Confirmed Good | Preserve | [x] | Prefers Blood's living Pause screen where coins and ambient scenery keep gently animating. |
 | **F12** | `05:09–05:32`, `07:58–08:08` | `/blood/` | Physics/Gameplay | P0 | Wave 31 | [x] | Dead spiders remain solid invisible colliders in midair after stomp (reproduced twice). |
 | **F13** | `05:33–05:45`, `07:48–07:57`, `09:52–10:08` | Game-wide | Editor/Studio | P0 | Wave 33 | [x] | All fixes must live at the **Editor / shared schema / biome-engine level**, never stage-1-1 hardcoding. |
-| **F14** | `05:54–06:22` | `/` vs `/blood/` | Asset/GLB | P2 (`/`), Good (Blood) | Wave 34 | [ ] | Three.js `/` Wonder Flower overlaps its stone pedestal; Blood's floating shrine is cleaner and preferred. |
+| **F14** | `05:54–06:22` | `/` vs `/blood/` | Asset/GLB | P2 (`/`), Good (Blood) | Wave 34 | [x] | Three.js `/` Wonder Flower overlaps its stone pedestal; Blood's floating shrine is cleaner and preferred. |
 | **F15** | `06:25–07:12` | `/blood/` vs `/` | Background + Shader | P1 | Wave 33 | [x] | Wonder Mode clouds appear static, background lacks depth parallax sweep, ribbons are pale cyan-white instead of golden sparkling. |
 | **F16** | `07:13–07:22` | `/blood/` | Lighting/PBR/Shader | P1 | Wave 31 | [x] | Cloud edge aliasing (*"serrilhamento"*) caused by FXAA bypass on `High`/`Balanced`, `CAS 0.22` ringing, and misleading `4x MSAA` labels. |
 | **F17** | `07:23–07:47` | `/blood/` vs `/` | Asset/GLB | P0 | Wave 32 | [x] | Bloomed green bounce Wonder Bud uses 5 raw spheres instead of canonical sculpted 5-petal crown. Mandates 100% asset parity. |
 | **F18** | `08:08–08:15`, `08:40–09:00` | `/blood/` vs `/` | Asset/GLB | P2 | Wave 32 | [x] | Coins shrunken (`0.85` / `0.78` vs `1.0`) with simpler spin/glint animation (bright gold shine liked). |
-| **F19** | `08:42–09:04` | `/` & `/blood/` | Background/Scenery | P2 | Wave 34 | [ ] | Detached floating green sky branch (`fg_bough_drape` / `fg_boughs_gpu`) in **both** engines. |
+| **F19** | `08:42–09:04` | `/` & `/blood/` | Background/Scenery | P2 | Wave 34 | [x] | Detached floating green sky branch (`fg_bough_drape` / `fg_boughs_gpu`) in **both** engines. |
 | **F20** | `09:05–09:22` | `/blood/` vs `/` | Background + Asset | P1 | Wave 33 | [x] | Prefers `/` Goal Arch art; missing right-of-goal storytelling props (`story_crate`, `story_barrel`, `story_lantern`, tree/bushes). |
 | **F21** | `09:22–09:58` | Overall | Confirmed Good | Confirmed Good | Preserve | [x] | Core mechanics feel good and Blood is very close to the target bar. |
 

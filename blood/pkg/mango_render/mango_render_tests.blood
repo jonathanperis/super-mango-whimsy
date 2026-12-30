@@ -2895,8 +2895,8 @@ test "wave33_editor_driven_vignettes_and_goal_dressing" {
 
 test "wave33_wonder_shader_and_ribbons_gold_parity" {
     assert SMW_BACKDROP_CLAY_WGSL.contains("sh_far_fade")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("1.0 - wm * 0.72")
-    assert SMW_BACKDROP_CLAY_WGSL.contains("1.0 - wm * 0.68")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("0.48 * (1.0 - wm)")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("0.55 * (1.0 - wm)")
     let report = verify_all_shaders_5_targets()
     assert report.all_ok
     let st = builtin_stage_1_1_visual()
@@ -2905,5 +2905,56 @@ test "wave33_wonder_shader_and_ribbons_gold_parity" {
         assert !kit.wonder_ribbons_gpu.is_none()
         kit.unload()
     }
+}
+
+test "wave34_f19_zero_detached_fg_boughs" {
+    let st_meadow = builtin_stage_1_1_visual()
+    let st_canopy = builtin_stage_1_1_visual()
+    st_canopy.biome = .CanopyGlade
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let k_meadow = build_biome_kit_gpu_ex(st_meadow, false)
+        assert k_meadow.fg_boughs_gpu.is_none()
+        k_meadow.unload()
+        let k_canopy = build_biome_kit_gpu_ex(st_canopy, false)
+        assert k_canopy.fg_boughs_gpu.is_none()
+        k_canopy.unload()
+    }
+}
+
+test "wave34_f20_goal_props_strictly_grounded" {
+    let st = builtin_stage_1_1_visual()
+    let floor_top = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    let terrace_top = mango_core.wy(mango_core.platform_top_y(2.0)).to_f32()
+    let terrace_r = mango_core.wx(1856.0).to_f32() + 3.0f32
+    let gx_base = mango_core.wx((st.last_star.x_px + 16.0f32).to_f64()).to_f32()
+    let (cx, cy) = resolve_grounded_vignette_x_y(st, gx_base + 0.94f32, 0.20f32, floor_top)
+    let (bx, by) = resolve_grounded_vignette_x_y(st, gx_base + 1.26f32, 0.18f32, floor_top)
+    let (lx, ly) = resolve_grounded_vignette_x_y(st, gx_base + 1.44f32, 0.22f32, floor_top)
+    assert std.f32.abs(cy - terrace_top) < 0.02f32 && cx + 0.20f32 <= terrace_r + 0.01f32
+    assert std.f32.abs(by - terrace_top) < 0.02f32 && bx + 0.18f32 <= terrace_r + 0.01f32
+    assert std.f32.abs(ly - terrace_top) < 0.02f32 && lx + 0.22f32 <= terrace_r + 0.01f32
+
+    let pal = world1_sunny_palette()
+    let empty_avoid: Vec<f32> = []
+    let checked_rear = 0u64
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let terr = build_stage_terrain_gpu_for_stage(st, pal, empty_avoid)
+        for gi in 0..terr.foliage_groups.len() {
+            let g: view PropInstanceGroup = terr.foliage_groups[gi]
+            if g.model_key == "tree_round_canopy" || g.model_key == "flower_cluster" {
+                for ii in 0..g.instances.len() {
+                    let ix = g.instances[ii].model_w[0]
+                    let iy = g.instances[ii].model_w[1]
+                    let iz = g.instances[ii].model_w[2]
+                    if std.f32.abs(ix - gx_base) < 2.6f32 && iz < -1.0f32 && iz > -3.0f32 {
+                        assert std.f32.abs(iy - (floor_top + 0.004f32)) < 0.02f32
+                        checked_rear = checked_rear + 1u64
+                    }
+                }
+            }
+        }
+        terr.unload()
+    }
+    assert checked_rear >= 4u64
 }
 

@@ -332,7 +332,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     n = normalize(n_raw + vec3f(hn.x * 0.28, hn.y * 0.28, 0.0));
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5 && params.tex_mix > 0.01) {
     let cn = sample_aux(1, wpos.xy * 0.65).xy * 2.0 - vec2f(1.0);
-    let felt_n_amt = 0.48 * (1.0 - wm * 0.72);
+    let felt_n_amt = 0.48 * (1.0 - wm);
     n = normalize(n_raw + vec3f(cn.x * felt_n_amt, cn.y * felt_n_amt, 0.0));
   } else if (params.backdrop_mode > 2.5) {
     let f1 = sin(wpos.x * 0.92 + wpos.y * 0.36);
@@ -379,7 +379,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     styled_base = mix(styled_base, vec3f(0.46, 0.64, 0.68), hill_depth * 0.16 * (1.0 - wm));
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let wool_c = select(vec3f(1.0), sample_aux(0, wpos.xy * 0.65).xyz, params.tex_mix > 0.01);
-    styled_base = raw_base * mix(vec3f(1.0), wool_c, params.tex_mix * (0.55 * (1.0 - wm * 0.68)));
+    styled_base = raw_base * mix(vec3f(1.0), wool_c, params.tex_mix * (0.55 * (1.0 - wm)));
   } else if (params.backdrop_mode > 2.5) {
     let rr1 = 1.0 - abs(sin(wpos.x * 0.95 + sin(wpos.y * 1.25) * 0.65));
     let rr2 = 1.0 - abs(cos(wpos.x * 2.45 - wpos.y * 1.85));

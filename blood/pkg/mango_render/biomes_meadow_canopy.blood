@@ -376,53 +376,6 @@ priv fn bk_shrine_portal(mut op: fletch_3d.Mesh3D, mut em: fletch_3d.Mesh3D, cx:
     }
 }
 
-/// Anchored overhead leafy framing bough sweeping from above the top viewport edge with crisp angled blade pairs.
-priv fn bk_fg_bough_drape(mut op: fletch_3d.Mesh3D, origin: math.Vec3, flip_x: f32, s: f32) {
-    let bark_b = fletch_core.Rgba.rgb(66u8, 46u8, 24u8)
-    let bark_t = fletch_core.Rgba.rgb(108u8, 80u8, 42u8)
-    let leaf_d = fletch_core.Rgba.rgb(36u8, 118u8, 34u8)
-    let leaf_m = fletch_core.Rgba.rgb(68u8, 168u8, 44u8)
-    let leaf_l = fletch_core.Rgba.rgb(122u8, 210u8, 64u8)
-    // Anchor stem high above the viewport top edge so the bough sweeps naturally into the corner
-    let m0 = origin.add(math.Vec3.new(-0.18f32 * flip_x * s, 0.46f32 * s, 0.0f32))
-    let m1 = origin.add(math.Vec3.new(0.18f32 * flip_x * s, 0.14f32 * s, 0.02f32))
-    let m2 = origin.add(math.Vec3.new(0.56f32 * flip_x * s, -0.08f32 * s, 0.01f32))
-    let m3 = origin.add(math.Vec3.new(0.92f32 * flip_x * s, -0.22f32 * s, 0.0f32))
-    bk_tube_seg(mut op, m0, m1, 0.048f32 * s, 0.038f32 * s, 6u32, bark_b, bark_t)
-    bk_tube_seg(mut op, m1, m2, 0.038f32 * s, 0.030f32 * s, 6u32, bark_b, bark_t)
-    bk_tube_seg(mut op, m2, m3, 0.030f32 * s, 0.022f32 * s, 6u32, bark_b, bark_t)
-    // 5 crisp angled tapered clay leaf blade pairs hugging the branch (zero floating jellybeans)
-    let anchors: [math.Vec3; 5] = [m1, m1, m2, m2, m3]
-    let dxs: [f32; 5] = [-0.06f32, 0.10f32, 0.08f32, 0.16f32, 0.14f32]
-    let dys: [f32; 5] = [-0.14f32, 0.10f32, -0.15f32, 0.09f32, -0.06f32]
-    let lens: [f32; 5] = [0.28f32, 0.24f32, 0.26f32, 0.22f32, 0.20f32]
-    let wids: [f32; 5] = [0.095f32, 0.082f32, 0.090f32, 0.076f32, 0.070f32]
-    for li in 0..5u64 {
-        let base_p = anchors[li]
-        let dir = math.Vec3.new(dxs[li] * flip_x, dys[li], 0.02f32).normalize_or_zero()
-        let perp = math.Vec3.new(-dir.y, dir.x, 0.0f32).normalize_or_zero()
-        let ln = lens[li] * s
-        let wd = wids[li] * s
-        let mid_p = base_p.add(dir.scale(ln * 0.48f32))
-        let tip_p = base_p.add(dir.scale(ln))
-        let left_p = mid_p.add(perp.scale(wd))
-        let right_p = mid_p.sub(perp.scale(wd))
-        let mid_ridge = mid_p.add(math.Vec3.new(0.0f32, 0.0f32, 0.028f32 * s))
-        let c_base = if li % 2u64 == 0u64 { leaf_d } else { leaf_m }
-        let c_tip = if li % 2u64 == 0u64 { leaf_m } else { leaf_l }
-        // Tapered diamond-blade leaf with subtle central vein ridge
-        bk_tri(mut op, base_p, left_p, mid_ridge, math.Vec3.Z, c_base, c_base, c_tip)
-        bk_tri(mut op, base_p, mid_ridge, right_p, math.Vec3.Z, c_base, c_tip, c_base)
-        bk_tri(mut op, mid_ridge, left_p, tip_p, math.Vec3.Z, c_tip, c_base, c_tip)
-        bk_tri(mut op, mid_ridge, tip_p, right_p, math.Vec3.Z, c_tip, c_tip, c_base)
-        // Reverse face so blade stays solid from any viewing angle
-        bk_tri(mut op, base_p, mid_ridge, left_p, math.Vec3.NEG_Z, c_base, c_tip, c_base)
-        bk_tri(mut op, base_p, right_p, mid_ridge, math.Vec3.NEG_Z, c_base, c_base, c_tip)
-        bk_tri(mut op, mid_ridge, tip_p, left_p, math.Vec3.NEG_Z, c_tip, c_tip, c_base)
-        bk_tri(mut op, mid_ridge, right_p, tip_p, math.Vec3.NEG_Z, c_tip, c_base, c_tip)
-    }
-}
-
 priv fn bk_spillway_culvert(mut op: fletch_3d.Mesh3D, gcx: f32, hw: f32) {
     let chute_c = fletch_core.Rgba.rgb(86u8, 98u8, 108u8)
     let stone_d = fletch_core.Rgba.rgb(138u8, 128u8, 112u8)
@@ -489,6 +442,31 @@ priv fn bk_find_clean_floor_slot(
         }
     }
     .None
+}
+
+/// Resolves a grounded `(x, y)` for right-of-goal vignette props so no footprint ever overhangs a terrace edge.
+pub fn resolve_grounded_vignette_x_y(
+    stage: view StageVisualData,
+    preferred_x: f32,
+    half_footprint: f32,
+    floor_top: f32,
+) -> (f32, f32) {
+    let yc = surface_top_y_at_px(stage, preferred_x * 48.0f32)
+    let yl = surface_top_y_at_px(stage, (preferred_x - half_footprint) * 48.0f32)
+    let yr = surface_top_y_at_px(stage, (preferred_x + half_footprint) * 48.0f32)
+    if std.f32.abs(yl - yc) < 0.05f32 && std.f32.abs(yr - yc) < 0.05f32 {
+        return (preferred_x, yc)
+    }
+    for si in 1..7i32 {
+        let cx = preferred_x - si.to_f32() * 0.12f32
+        let cy = surface_top_y_at_px(stage, cx * 48.0f32)
+        let cl = surface_top_y_at_px(stage, (cx - half_footprint) * 48.0f32)
+        let cr = surface_top_y_at_px(stage, (cx + half_footprint) * 48.0f32)
+        if std.f32.abs(cl - cy) < 0.05f32 && std.f32.abs(cr - cy) < 0.05f32 {
+            return (cx, cy)
+        }
+    }
+    (preferred_x + 0.25f32, floor_top)
 }
 
 priv fn bk_story_crate(mut op: fletch_3d.Mesh3D, base: math.Vec3, yaw: f32) {
@@ -688,16 +666,18 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
                 }
             }
         }
-        // F20: Right-of-goal storytelling supply crate, barrel & warm trail lantern anchored to stage.last_star!
+        // F20: Right-of-goal storytelling supply crate, barrel & warm trail lantern strictly grounded inside terrace!
         if stage.has_last_star {
-            let gx_v = mango_core.wx((stage.last_star.x_px + 16.0f32).to_f64()).to_f32() + 1.18f32
-            let gy_v = surface_top_y_at_px(stage, stage.last_star.x_px + 64.0f32)
-            if !bk_in_gap_span(gx_v, 0.48f32, gap_xs, gap_w) {
-                bk_story_crate(mut op, math.Vec3.new(gx_v, gy_v, -0.56f32), -0.24f32)
-                bk_story_barrel(mut op, math.Vec3.new(gx_v + 0.38f32, gy_v, -0.60f32))
-                bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(gx_v + 0.72f32, gy_v, -0.56f32))
+            let gx_base = mango_core.wx((stage.last_star.x_px + 16.0f32).to_f64()).to_f32()
+            if !bk_in_gap_span(gx_base + 1.24f32, 0.48f32, gap_xs, gap_w) {
+                let (cx, cy) = resolve_grounded_vignette_x_y(stage, gx_base + 0.94f32, 0.20f32, floor_top)
+                let (bx, by) = resolve_grounded_vignette_x_y(stage, gx_base + 1.26f32, 0.18f32, floor_top)
+                let (lx, ly) = resolve_grounded_vignette_x_y(stage, gx_base + 1.44f32, 0.22f32, floor_top)
+                bk_story_crate(mut op, math.Vec3.new(cx, cy, -0.56f32), -0.24f32)
+                bk_story_barrel(mut op, math.Vec3.new(bx, by, -0.60f32))
+                bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(lx, ly, -0.56f32))
                 extra_lights.push(mango_core.LocalLightInput {
-                    id: "meadow_lantern_goal", x: (gx_v + 0.91f32).to_f64(), y: (gy_v + 0.46f32).to_f64(), z: -0.25,
+                    id: "meadow_lantern_goal", x: (lx + 0.19f32).to_f64(), y: (ly + 0.46f32).to_f64(), z: -0.25,
                     radius: 4.8, color_hex: "#FFCC66", intensity: 2.0,
                     flicker_amp: 0.06, flicker_freq: 3.1, phase: 1.7, priority: 2.0, hero_shadow: false,
                 })
@@ -730,20 +710,9 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
                 bk_curled_root_cluster(mut op, math.Vec3.new(px0 + pw * 0.72f32, p_top - 0.20f32, rz), 0.86f32)
             }
         }
-        // Delicate foreground overhead parallax sprig kept clear of 1-1 spawn & goal camera frames
+        // F19: detached floating overhead sky twigs intentionally omitted.
         let goal_x_f = if stage.has_last_star { mango_core.wx(stage.last_star.x_px.to_f64()).to_f32() } else { -999.0f32 }
-        let bx_f: f32 = 8.4f32
-        let bi_f: i32 = 0i32
-        while bx_f < world_w3d + 2.0f32 {
-            if !stage.has_last_star || std.f32.abs(bx_f - goal_x_f) >= 3.4f32 {
-                let flip_f: f32 = 1.0f32
-                let by_f = 6.08f32 + bk_hash(917i32, bi_f, 3i32) * 0.06f32
-                let bz_f = 2.74f32 + bk_hash(917i32, bi_f, 7i32) * 0.14f32
-                bk_fg_bough_drape(mut fg_boughs, math.Vec3.new(bx_f, by_f, bz_f), flip_f, 0.86f32 + bk_hash(917i32, bi_f, 5i32) * 0.08f32)
-            }
-            bx_f = bx_f + 15.2f32
-            bi_f = bi_f + 1i32
-        }
+        let _ = fg_boughs
         // Wooden crate prop beside left bridge pillar + deeply recessed weathered mossy ashlar viaduct arch behind waterwheel
         let crate_a = fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
         let crate_b = fletch_core.Rgba.rgb(184u8, 132u8, 82u8)
@@ -946,20 +915,8 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
             mi_c = mi_c + 1i32
         }
         bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -1.20f32, 3.0f32, -11.2f32, fletch_core.Rgba.rgb(160u8, 218u8, 196u8), 44u8)
-        // Staggered foreground overhead parallax boughs sweeping high above the Wonder Coin & Goal Sun Arch
-        let goal_x_c = if stage.has_last_star { mango_core.wx(stage.last_star.x_px.to_f64()).to_f32() } else { -999.0f32 }
-        let bx_c: f32 = 8.8f32
-        let bi_c: i32 = 0i32
-        while bx_c < world_w3d + 2.0f32 {
-            if !stage.has_last_star || std.f32.abs(bx_c - goal_x_c) >= 3.4f32 {
-                let flip_c: f32 = if bi_c % 2i32 == 0i32 { -1.0f32 } else { 1.0f32 }
-                let by_c = 5.75f32 + bk_hash(919i32, bi_c, 3i32) * 0.12f32
-                let bz_c = 2.86f32 + bk_hash(919i32, bi_c, 7i32) * 0.22f32
-                bk_fg_bough_drape(mut fg_boughs, math.Vec3.new(bx_c, by_c, bz_c), flip_c, 1.02f32 + bk_hash(919i32, bi_c, 5i32) * 0.12f32)
-            }
-            bx_c = bx_c + 12.6f32
-            bi_c = bi_c + 1i32
-        }
+        // F19: detached floating overhead sky twigs intentionally omitted.
+        let _ = fg_boughs
         // Soft rounded curled cliff roots on floor spans (recorded first so leaf puffs clear them cleanly)
         let root_xs: Vec<f32> = []
         let lx: f32 = 1.6f32
