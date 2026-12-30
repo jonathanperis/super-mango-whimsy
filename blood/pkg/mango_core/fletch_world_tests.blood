@@ -1305,3 +1305,58 @@ test "PR82 Three.js mechanics parity: wires, sensors, parentUid riders, water dr
     }
     assert saw_telegraph && saw_hop && max_vy > 4.8f32
 }
+
+test "PR90 leaping fish never self-hit raycast flicker or teleport through overhead bridges/platforms" {
+    let dt = 1.0f32 / 60.0f32
+    let json = "{\"screen_count\":6,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[260,560,960],\"bridges\":[{\"x\":520,\"y\":172,\"brick_count\":5}],\"float_platforms\":[{\"mode\":\"STATIC\",\"x\":952,\"y\":182,\"tile_count\":3}],\"fish\":[{\"x\":280},{\"x\":576},{\"x\":976}],\"faster_fish\":[{\"x\":380}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    assert w.enemies.len() == 4u64
+
+    let prev_y: [f32; 4] = [0.27f32; 4]
+    let max_y: [f32; 4] = [-99.0f32; 4]
+    let max_dy: [f32; 4] = [0.0f32; 4]
+    let prev_ph: [f32; 4] = [0.0f32; 4]
+    let prev_active: [bool; 4] = [false; 4]
+
+    for tick in 0..240u32 {
+        let _ = w.step(MangoFletchInput {}, dt)
+        for ei in 0..4u64 {
+            let en = w.enemies[ei]
+            let is_fast = en.vx >= 2.3f32
+            let period = if is_fast { 2.2f32 } else { 2.9f32 }
+            let active_frac = 0.62f32
+            let ph = pos_mod_f32(w.time_sec + en.phase, period) / period
+            let cur_y = match w.pw.position(en.body) { .Some(p) => p.y, .None => -99.0f32 }
+            assert std.f32.abs(cur_y - en.y) < 0.0001f32
+            if cur_y > max_y[ei] { max_y[ei] = cur_y }
+            let cur_active = ph <= active_frac
+            if tick > 0u32 && prev_active[ei] && cur_active && ph > prev_ph[ei] {
+                let dy = cur_y - prev_y[ei]
+                let ady = std.f32.abs(dy)
+                if ady > max_dy[ei] { max_dy[ei] = ady }
+                let u = ph / active_frac
+                if u > 0.03f32 && u < 0.48f32 {
+                    assert dy >= -0.001f32
+                } else if u > 0.52f32 && u < 0.97f32 {
+                    assert dy <= 0.001f32
+                }
+            }
+            prev_y[ei] = cur_y
+            prev_ph[ei] = ph
+            prev_active[ei] = cur_active
+        }
+    }
+
+    // Open-gap regular fish (0) and faster_fish (3) reach full unblocked apex cleanly
+    assert max_y[0] >= 0.27f32 + 1.95f32 * 0.96f32
+    assert max_y[3] >= 0.27f32 + 2.35f32 * 0.96f32
+    // Fish under intact bridge (1) and static float platform (2) stay capped below overhead collider
+    let bridge_bot_y = wy(172.0).to_f32() - 0.20f32
+    let plat_bot_y = wy(182.0).to_f32() - 0.20f32
+    assert max_y[1] <= bridge_bot_y - 0.34f32 && max_y[1] > 0.90f32
+    assert max_y[2] <= plat_bot_y - 0.34f32 && max_y[2] > 0.90f32
+    for ei in 0..4u64 {
+        assert max_dy[ei] < 0.12f32
+    }
+}

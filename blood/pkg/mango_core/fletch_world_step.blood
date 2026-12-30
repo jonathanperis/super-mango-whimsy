@@ -610,7 +610,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // 1d. 4-State Erupting Fire & Blue Flames (matching Three.js hazards.ts updateFlames)
-    let flame_qf = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(w.player_collider)
+    let flame_qf = fletch_physics3d.QueryFilter3D {
+        mask: fletch_core.CONTENTS_SOLID,
+        include_sensors: false,
+        ignore_collider: w.player_collider,
+        ignore_body: fletch_physics3d.Body3DId.NONE,
+        ignore_sub_group: 0,
+    }
     for fl in mut w.flames {
         if fl.state == 0u8 {
             fl.timer = fl.timer - dt
@@ -749,19 +755,25 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(en.x0 - w.char_state.pos.x) < 6.4f32 {
                     fish_breach = true
                 }
-                let hop = if phase01 <= active_frac {
+                let f_y = if phase01 <= active_frac {
                     let u = phase01 / active_frac
-                    4.0f32 * u * (1.0f32 - u) * peak_h
-                } else {
-                    -0.35f32
-                }
-                let f_y = en.base_y + hop
-                if hop > 0.25f32 && phase01 < active_frac * 0.5f32 {
-                    let ray = w.cw.trace_ray(math.Vec3.new(en.x0, en.base_y + 0.15f32, 0.08f32), math.Vec3.Y, hop + 0.25f32, flame_qf)
-                    if ray.hit && !ray.start_solid {
-                        f_y = std.f32.min(f_y, ray.end_pos.y - 0.36f32)
+                    let fish_qf = flame_qf.with_ignore_collider(en.collider)
+                    let ceil_ray = w.cw.trace_ray(
+                        math.Vec3.new(en.x0, en.base_y + 0.15f32, 0.08f32),
+                        math.Vec3.Y,
+                        peak_h + 0.30f32,
+                        fish_qf,
+                    )
+                    let eff_peak_h = if ceil_ray.hit && !ceil_ray.start_solid {
+                        std.f32.clamp(ceil_ray.end_pos.y - 0.36f32 - en.base_y, 0.25f32, peak_h)
+                    } else {
+                        peak_h
                     }
+                    en.base_y + 4.0f32 * u * (1.0f32 - u) * eff_peak_h
+                } else {
+                    en.base_y - 0.35f32
                 }
+                en.y = f_y
                 w.pw.set_position(en.body, math.Vec3.new(en.x0, f_y, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
                 let mid = (en.x0 + en.x1) * 0.5f32
