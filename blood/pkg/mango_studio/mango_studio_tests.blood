@@ -384,3 +384,64 @@ test "PR99 all 6 new modals, Inspector Phys subtab, responsive drawer, group key
         assert rr.preview_rect.w > 0
     }
 }
+
+priv fn region_has_contrast(img: view image.Image, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    let min_l = 255u32
+    let max_l = 0u32
+    for yy in y0..(y0 + h) {
+        let row = yy.to_u64() * img.w.to_u64()
+        for xx in x0..(x0 + w) {
+            let idx = (row + xx.to_u64()) * 4u64
+            let lum = (img.pixels[idx].to_u32() * 299u32 + img.pixels[idx + 1u64].to_u32() * 587u32 + img.pixels[idx + 2u64].to_u32() * 114u32) / 1000u32
+            if lum < min_l { min_l = lum }
+            if lum > max_l { max_l = lum }
+        }
+    }
+    max_l >= min_l + 60u32
+}
+
+test "Wave 10 ShareCard renders bitmap text across all regions with 4-module white QR quiet zone" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w10_card", "Sunpetal Test Run")
+    let _ = doc.refresh_codes()
+    let img = render_share_card_image(doc, doc.last_share_code)
+    assert img.w == 1200u32 && img.h == 630u32
+    assert region_has_contrast(img, 52, 366, 400, 22)  // title
+    assert region_has_contrast(img, 52, 474, 340, 42)  // ClearCheck badge
+    assert region_has_contrast(img, 52, 534, 648, 44)  // footer digest bar
+    assert region_has_contrast(img, 736, 514, 424, 20) // SCAN QR TO PLAY caption
+    // Verify pure-white border around QR square (736..1160, 72..496)
+    let qr_x0: i32 = 736
+    let qr_y0: i32 = 72
+    let qr_sz: i32 = 424
+    for i in 0i32..4i32 {
+        for xx in qr_x0..(qr_x0 + qr_sz) {
+            let top_idx = ((qr_y0 + i).to_u64() * img.w.to_u64() + xx.to_u64()) * 4u64
+            let bot_idx = ((qr_y0 + qr_sz - 1 - i).to_u64() * img.w.to_u64() + xx.to_u64()) * 4u64
+            assert img.pixels[top_idx] == 255u8 && img.pixels[top_idx + 1u64] == 255u8 && img.pixels[top_idx + 2u64] == 255u8
+            assert img.pixels[bot_idx] == 255u8 && img.pixels[bot_idx + 1u64] == 255u8 && img.pixels[bot_idx + 2u64] == 255u8
+        }
+        for yy in qr_y0..(qr_y0 + qr_sz) {
+            let left_idx = (yy.to_u64() * img.w.to_u64() + (qr_x0 + i).to_u64()) * 4u64
+            let right_idx = (yy.to_u64() * img.w.to_u64() + (qr_x0 + qr_sz - 1 - i).to_u64()) * 4u64
+            assert img.pixels[left_idx] == 255u8 && img.pixels[left_idx + 1u64] == 255u8 && img.pixels[left_idx + 2u64] == 255u8
+            assert img.pixels[right_idx] == 255u8 && img.pixels[right_idx + 1u64] == 255u8 && img.pixels[right_idx + 2u64] == 255u8
+        }
+    }
+
+    // Confirm 1280x720 Studio frame with .None and .SharePack renders cleanly
+    let st = StudioAppState.new_with_doc(move doc)
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        st.modal = .None
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_edit = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert !r_edit.background_gated && r_edit.preview_rect.w > 0
+        st.modal = .SharePack
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_qr = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_qr.background_gated
+    }
+}

@@ -805,9 +805,9 @@ priv fn draw_blueprint_canvas(
     let screen_w_px = mango_core.GAME_W.to_f32()
     for si in 0..=st.doc.screen_count {
         let sx = (origin_x + si.to_f32() * screen_w_px * z).to_i32()
-        if sx >= canvas_r.x && sx <= canvas_r.x + canvas_r.w {
+        if sx >= canvas_r.x && sx + 28 <= canvas_r.x + canvas_r.w {
             fletch_2d.draw_line(sx, canvas_r.y, sx, canvas_r.y + canvas_r.h, fletch_core.Rgba.new(120u8, 180u8, 255u8, 130u8))
-            ui.draw_text_at("S${si + 1u32}", sx + 4, canvas_r.y + 6, fletch_core.Rgba.rgb(168u8, 210u8, 255u8))
+            ui.draw_text_at("S${si + 1u32}", sx + 4, canvas_r.y + 28, fletch_core.Rgba.rgb(168u8, 210u8, 255u8))
         }
     }
 
@@ -823,12 +823,13 @@ priv fn draw_blueprint_canvas(
     fletch_2d.draw_circle_lines(spx, spy - 8, std.f32.max(6.0f32, 11.0f32 * z), fletch_core.WHITE)
 
     // Tool strip in top-right (Sel/Plc/Pnt/Arc/Ers/Pan/Ply)
-    let tool_w = 34
+    let tool_w = 36
     let tool_gap = 3
     let total_tw = 7 * tool_w + 6 * tool_gap
     let tb_x = std.num.max(canvas_r.x + 6, canvas_r.x + canvas_r.w - total_tw - 6)
     let tb_y = canvas_r.y + 4
     let over_toolbar = ui.mouse.x >= (tb_x - 2).to_f32() && ui.mouse.x <= (tb_x + total_tw + 2).to_f32() && ui.mouse.y >= (tb_y - 2).to_f32() && ui.mouse.y <= (tb_y + 24).to_f32()
+    fletch_2d.draw_rectangle(tb_x - 3, tb_y - 2, total_tw + 6, 24, fletch_core.Rgba.new(12u8, 18u8, 30u8, 224u8))
     let tlabels: [str; 7] = ["Sel", "Plc", "Pnt", "Arc", "Ers", "Pan", "Ply"]
     let tkinds: [StudioTool; 7] = [.Select, .Place, .Paint, .CoinArc, .Erase, .Pan, .PlayCursor]
     for ti in 0..7u64 {
@@ -1229,7 +1230,7 @@ priv fn draw_qr_widget(mut st: StudioAppState, rect: fletch_core.Rect, payload: 
         fletch_2d.draw_rectangle_lines(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8, fletch_core.Rgba.rgb(200u8, 64u8, 64u8))
         return
     }
-    let qz: i32 = 2
+    let qz: i32 = 4
     let total = qr.size.to_i32() + qz * 2
     let avail = std.num.min(rect.w, rect.h)
     let cell = std.num.max(1, avail / total)
@@ -1328,30 +1329,30 @@ pub fn draw_studio_frame(
         }
     }
     if vw >= 940 {
-        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: 634, y: 6, w: 96, h: 28 }, "Col Debug", mut st.show_collision_debug)
-        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: 734, y: 6, w: 84, h: 28 }, "Snap 16", mut st.doc.grid_snap)
+        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: 628, y: 6, w: 90, h: 28 }, "Col Debug", mut st.show_collision_debug)
+        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: 722, y: 6, w: 78, h: 28 }, "Snap 16", mut st.doc.grid_snap)
         let cc_ok = st.doc.is_clear_check_valid()
         let pend = st.doc.pending_clear_check_count()
         let total_seg = 1u32 + st.doc.checkpoint_count()
         let done_seg = if total_seg >= pend { total_seg - pend } else { 0u32 }
         let cc_lbl = if cc_ok { "VERIFIED" } else if total_seg > 1u32 { "CP ${done_seg}/${total_seg}" } else { "NEED CLEAR" }
         let badge_c = if cc_ok { fletch_core.Rgba.rgb(42u8, 176u8, 108u8) } else { fletch_core.Rgba.rgb(168u8, 106u8, 36u8) }
-        fletch_2d.draw_rectangle(822, 8, 94, 24, badge_c)
-        if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: 822, y: 8, w: 94, h: 24 }, cc_lbl) {
+        fletch_2d.draw_rectangle(804, 8, 88, 24, badge_c)
+        if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: 804, y: 8, w: 88, h: 24 }, cc_lbl) {
             st.doc.sync_clear_check_segments()
             st.modal = .Validator
         }
         let p_lbl = if err_cnt == 0u32 { "Pacing OK" } else { "${err_cnt} Err" }
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: 920, y: 6, w: 68, h: 28 }, p_lbl)
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: 896, y: 6, w: 88, h: 28 }, p_lbl)
     }
     if vw >= 1140 {
-        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 994, y: 6, w: 44, h: 28 }, "Hub") {
+        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 992, y: 6, w: 42, h: 28 }, "Hub") {
             st.modal = .StartHub
         }
-        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1042, y: 6, w: 46, h: 28 }, "Cmd") {
+        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1038, y: 6, w: 44, h: 28 }, "Cmd") {
             st.modal = .CommandPalette
         }
-        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1092, y: 6, w: 28, h: 28 }, "?") {
+        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1086, y: 6, w: 28, h: 28 }, "?") {
             st.modal = .Shortcuts
         }
     }
@@ -1402,7 +1403,13 @@ pub fn draw_studio_frame(
     }
 
     // Top: Live 3D HDR frame slot + header/HUD overlay
-    fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(16u8, 22u8, 36u8))
+    if st.modal != .None {
+        let half_h = split.first.h / 2
+        fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, half_h, fletch_core.Rgba.rgb(30u8, 56u8, 94u8))
+        fletch_2d.draw_rectangle(split.first.x, split.first.y + half_h, split.first.w, split.first.h - half_h, fletch_core.Rgba.rgb(48u8, 84u8, 126u8))
+    } else {
+        fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(16u8, 22u8, 36u8))
+    }
     fletch_2d.draw_rectangle_lines(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(86u8, 128u8, 196u8))
     let p_hdr_bg = fletch_core.Rgba.new(10u8, 16u8, 28u8, 208u8)
     fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 6, std.num.min(340, split.first.w - 16), 22, p_hdr_bg)
@@ -1602,11 +1609,12 @@ pub fn draw_studio_frame(
                     }
                     y = y + 28
                     ui.draw_text_at("Card Accent", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
-                    let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 92 }, mut st.doc.accent_color, mut st.color_state)
-                    y = y + 114
+                    let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 74 }, mut st.doc.accent_color, mut st.color_state)
+                    y = y + 94
                     ui.draw_text_at("Notes", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let notes_h = std.num.clamp(inner.y + inner.h - (y + 18), 64, 88)
                     let prev_desc = st.doc.description.clone()
-                    if fletch_ui.ui_multiline_textbox(mut ui, 326u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 52 }, mut st.doc.description, mut st.desc_state, 240u64) {
+                    if fletch_ui.ui_multiline_textbox(mut ui, 326u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: notes_h }, mut st.doc.description, mut st.desc_state, 240u64) {
                         if st.creator_locked {
                             st.doc.description = prev_desc
                             st.status_banner = "Locked by Creator Seal"
@@ -2000,9 +2008,10 @@ pub fn draw_studio_frame(
     match st.modal {
         .SharePack => {
             res.background_gated = true
-            let mw = std.num.min(620, vw - 24)
-            let mh = std.num.min(390, vh - 24)
+            let mw = std.num.min(720, vw - 24)
+            let mh = std.num.min(430, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+            let qr_sz = std.num.min(316, mh - 74)
             fletch_ui.ui_begin_modal(mut ui, mb, "Share & Export Course", viewport)
             let code_len = st.doc.last_share_code.len()
             ui.draw_text_at("Stage: ${st.doc.name} (${mango_core.biome_id_to_str(st.doc.biome)})", mb.x + 16, mb.y + 42, fletch_core.WHITE)
@@ -2021,7 +2030,7 @@ pub fn draw_studio_frame(
                 let preview_n = std.num.min(code_len, 32u64)
                 let code_preview = if code_len > preview_n { "${st.doc.last_share_code[0u64..preview_n]}..." } else { st.doc.last_share_code }
                 ui.draw_text_at("Digest: ${st.doc.clear_check_digest}  (${code_len}B smw1z.)", mb.x + 16, mb.y + 62, fletch_core.Rgba.rgb(156u8, 224u8, 255u8))
-                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 84, std.num.max(80, mw - 270), 26, fletch_core.Rgba.rgb(14u8, 18u8, 28u8))
+                fletch_2d.draw_rectangle(mb.x + 16, mb.y + 84, std.num.max(80, mw - qr_sz - 54), 26, fletch_core.Rgba.rgb(14u8, 18u8, 28u8))
                 ui.draw_text_at(code_preview, mb.x + 22, mb.y + 91, fletch_core.Rgba.rgb(255u8, 228u8, 132u8))
 
                 if fletch_ui.ui_button(mut ui, 501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 126, w: 180, h: 32 }, "Copy smw1z.") {
@@ -2033,7 +2042,6 @@ pub fn draw_studio_frame(
                 if fletch_ui.ui_button(mut ui, 503u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 206, w: 180, h: 32 }, "Save JSON...") {
                     res.save_json_requested = true
                 }
-                let qr_sz = std.num.min(220, mh - 70)
                 draw_qr_widget(mut st, fletch_core.Rect { x: mb.x + mw - qr_sz - 18, y: mb.y + 42, w: qr_sz, h: qr_sz }, st.doc.last_share_code.clone())
                 ui.draw_text_at("Scan QR (pure Blood)", mb.x + mw - qr_sz - 12, mb.y + 48 + qr_sz, fletch_core.Rgba.rgb(184u8, 200u8, 224u8))
             }
