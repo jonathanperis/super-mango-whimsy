@@ -1014,11 +1014,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         let ceil_ray = w.cw.trace_ray(
                             math.Vec3.new(fx_cur, en.y, 0.08f32),
                             math.Vec3.Y,
-                            0.52f32,
+                            0.62f32,
                             fish_qf,
                         )
                         if ceil_ray.hit && !ceil_ray.start_solid {
-                            let max_y = ceil_ray.end_pos.y - 0.36f32
+                            let max_y = ceil_ray.end_pos.y - 0.48f32
                             if en.y > max_y { en.y = max_y }
                             en.vy = -std.f32.max(1.0f32, std.f32.abs(en.vy) * 0.25f32)
                             w.emitter.config.origin = math.Vec3.new(fx_cur, ceil_ray.end_pos.y - 0.06f32, 0.28f32)

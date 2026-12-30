@@ -1798,3 +1798,25 @@ test "Wave 32 F5 fish gap centering, ballistic breach, submerged skip and facing
     assert first_vx_sign != init_vx_sign && second_vx_sign != first_vx_sign
     let _ = saw_breach_evt
 }
+
+test "Wave 33 fish clears overhead static float platform underside" {
+    let dt = 1.0f32 / 60.0f32
+    let json = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[960],\"float_platforms\":[{\"mode\":\"STATIC\",\"x\":952,\"y\":182,\"tile_count\":3}],\"fish\":[{\"x\":976}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    assert w.enemies.len() == 1u64
+    let plat_bottom_y = wy(182.0).to_f32() - 0.28f32
+    let max_fish_y = -999.0f32
+    let saw_deflect = false
+    for _ in 0..240u32 {
+        let _ = w.step(MangoFletchInput {}, dt)
+        if !w.enemies[0].on_ground {
+            if w.enemies[0].y > max_fish_y { max_fish_y = w.enemies[0].y }
+            if w.enemies[0].vy < 0.0f32 && w.enemies[0].y >= 0.9f32 {
+                saw_deflect = true
+            }
+        }
+    }
+    assert saw_deflect
+    assert max_fish_y <= plat_bottom_y - 0.44f32
+}

@@ -1007,12 +1007,12 @@ pub fn ParticleSystem3D.emit_waterfall_mist(mut ps: ParticleSystem3D, x: f32, y:
         ps.dust_pool[idx] = DustParticle {
             active: true, is_mist: true,
             age: 0.0f32, life: ps_range(mut ps, 0.72f32, 1.15f32),
-            size: ps_range(mut ps, 0.16f32, 0.28f32),
-            max_opacity: if is_w { ps_range(mut ps, 0.14f32, 0.22f32) } else { ps_range(mut ps, 0.16f32, 0.26f32) },
+            size: ps_range(mut ps, 0.22f32, 0.38f32),
+            max_opacity: if is_w { ps_range(mut ps, 0.18f32, 0.28f32) } else { ps_range(mut ps, 0.22f32, 0.34f32) },
             rot: ps_range(mut ps, 0.0f32, TWO_PI), spin: ps_range(mut ps, -0.75f32, 0.75f32),
             drag: 1.35f32, buoyancy: 0.18f32,
             x: x + ps_range(mut ps, -half_w, half_w),
-            y: y + ps_range(mut ps, -0.22f32, -0.02f32),
+            y: y + ps_range(mut ps, -0.10f32, 0.14f32),
             z: z + ps_range(mut ps, 0.58f32, 0.74f32),
             vx: ps_range(mut ps, -0.18f32, 0.18f32),
             vy: ps_range(mut ps, 0.10f32, 0.24f32),
@@ -1437,11 +1437,11 @@ pub fn ParticleSystem3D.prewarm_waterfall_mist(mut ps: ParticleSystem3D, gap_cen
     let saved_d = ps.drift_time
     let saved_b = ps.bfly_drift_time
     let cam_x = gap_centers_x[0]
-    for _ in 0..5u32 {
+    for _ in 0..6u32 {
         for gi in 0..gap_centers_x.len() {
-            ps.emit_waterfall_mist(gap_centers_x[gi], water_y + 0.04f32, z + 0.25f32, 0.90f32, 1u32, 0.0f32)
+            ps.emit_waterfall_mist(gap_centers_x[gi], water_y + 0.04f32, z + 0.25f32, 0.90f32, 2u32, 0.0f32)
         }
-        ps.step_and_collect(0.18f32, math.Vec3.new(cam_x, 5.6f32, 13.0f32), math.Vec3.new(cam_x, 2.4f32, 0.0f32), cam_x, 0.0f32)
+        ps.step_and_collect(0.16f32, math.Vec3.new(cam_x, 5.6f32, 13.0f32), math.Vec3.new(cam_x, 2.4f32, 0.0f32), cam_x, 0.0f32)
     }
     ps.sim_time = saved_t
     ps.drift_time = saved_d

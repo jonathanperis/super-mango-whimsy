@@ -325,13 +325,15 @@ pub const SMW_BACKDROP_CLAY_WGSL: str = "struct Params {
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n_raw = normalize(normal);
+  let wm = clamp(params.wonder_mix, 0.0, 1.0);
   var n = n_raw;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5 && params.tex_mix > 0.01) {
     let hn = sample_aux(1, wpos.xy * 0.38).xy * 2.0 - vec2f(1.0);
     n = normalize(n_raw + vec3f(hn.x * 0.28, hn.y * 0.28, 0.0));
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5 && params.tex_mix > 0.01) {
     let cn = sample_aux(1, wpos.xy * 0.65).xy * 2.0 - vec2f(1.0);
-    n = normalize(n_raw + vec3f(cn.x * 0.48, cn.y * 0.48, 0.0));
+    let felt_n_amt = 0.48 * (1.0 - wm * 0.72);
+    n = normalize(n_raw + vec3f(cn.x * felt_n_amt, cn.y * felt_n_amt, 0.0));
   } else if (params.backdrop_mode > 2.5) {
     let f1 = sin(wpos.x * 0.92 + wpos.y * 0.36);
     let r1 = 1.0 - abs(f1);
@@ -355,7 +357,6 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
   let alb = sample_albedo(uv).xyz;
-  let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let col_lin = pow(max(color.xyz, vec3f(0.0)), vec3f(2.2));
   let is_wool_bd = params.backdrop_mode > 0.5 && params.backdrop_mode < 2.5;
   let raw_base = col_lin * mix(vec3f(1.0), alb, select(params.tex_mix, 0.0, is_wool_bd));
@@ -374,11 +375,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let base_mist = 1.0 - smoothstep(-2.5, -0.35, wpos.y);
     let mist_target = mix(vec3f(0.66, 0.78, 0.72), vec3f(0.06, 0.12, 0.30), wm);
     let hill_depth = clamp((-wpos.z - 5.5) / 8.5, 0.0, 1.0);
-    styled_base = mix(soft_hill * valley_tint * mix(0.78, 1.14, contour) * mix(0.93, 1.07, wool_dapple), mist_target, base_mist * 0.20);
+    styled_base = mix(soft_hill * valley_tint * mix(0.91, 1.07, contour) * mix(0.96, 1.04, wool_dapple), mist_target, base_mist * 0.20);
     styled_base = mix(styled_base, vec3f(0.46, 0.64, 0.68), hill_depth * 0.16 * (1.0 - wm));
   } else if (params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5) {
     let wool_c = select(vec3f(1.0), sample_aux(0, wpos.xy * 0.65).xyz, params.tex_mix > 0.01);
-    styled_base = raw_base * mix(vec3f(1.0), wool_c, params.tex_mix * 0.55);
+    styled_base = raw_base * mix(vec3f(1.0), wool_c, params.tex_mix * (0.55 * (1.0 - wm * 0.68)));
   } else if (params.backdrop_mode > 2.5) {
     let rr1 = 1.0 - abs(sin(wpos.x * 0.95 + sin(wpos.y * 1.25) * 0.65));
     let rr2 = 1.0 - abs(cos(wpos.x * 2.45 - wpos.y * 1.85));
@@ -403,7 +404,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let eff_wrap = select(select(select(params.wrap, 0.34, params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5), 0.28, params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5), 0.22, params.backdrop_mode > 2.5);
   let wrap_ndl = clamp((ndl + eff_wrap) / (1.0 + eff_wrap), 0.0, 1.0);
   let sh_off = mix(0.016, 0.13, 1.0 - clamp(dot(n, l), 0.0, 1.0));
-  let sh = sample_shadow(wpos + n * sh_off);
+  let sh_far_fade = smoothstep(3.6, 6.2, -wpos.z);
+  let sh = mix(sample_shadow(wpos + n * sh_off), 1.0, sh_far_fade);
   var sun_mix = mix(params.shadow_tint.xyz, vec3f(1.0), wrap_ndl * (0.28 + 0.72 * sh));
   var amb_scale = 0.76;
   var hemi_scale = 0.84;

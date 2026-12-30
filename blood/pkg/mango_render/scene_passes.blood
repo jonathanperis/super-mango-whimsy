@@ -105,12 +105,25 @@ priv fn draw_backdrop_groups_culled_ex(
             for ii in 0..g.instances.len() {
                 let src = g.instances[ii]
                 let ix = src.model_w[0]
+                let iy = src.model_w[1]
+                let mx = src.model_x
+                let my = src.model_y
+                let mz = src.model_z
                 if is_cloud {
                     let min_c = -6.0f32
                     let shifted = ix + cloud_drift_x
                     let rel = shifted - min_c
                     let wrapped = rel - std.f32.floor(rel / cloud_span_w) * cloud_span_w
                     ix = min_c + wrapped
+                    let dy_c = std.f32.sin(time_sec * (0.85f32 + wonder_mix * 0.75f32) + ii.to_f32() * 1.37f32) * (0.055f32 + wonder_mix * 0.14f32)
+                    iy = iy + dy_c
+                    let sc_c = 1.0f32 + std.f32.sin(time_sec * (1.05f32 + wonder_mix * 0.65f32) + ii.to_f32() * 2.13f32) * (0.022f32 + wonder_mix * 0.042f32)
+                    mx = [mx[0] * sc_c, mx[1] * sc_c, mx[2] * sc_c, mx[3]]
+                    my = [my[0] * sc_c, my[1] * sc_c, my[2] * sc_c, my[3]]
+                    mz = [mz[0] * sc_c, mz[1] * sc_c, mz[2] * sc_c, mz[3]]
+                } else if wonder_mix > 0.01f32 && (g.model_key == "hill_mound_striped" || g.model_key == "mountain_alpine") {
+                    let dy_p = std.f32.sin(time_sec * 0.55f32 + ii.to_f32() * 0.9f32) * wonder_mix * 0.09f32
+                    iy = iy + dy_p
                 }
                 if ix >= lo && ix <= hi {
                     let out_tint: [f32; 4] = if wonder_mix > 0.01f32 && g.model_key != "mountain_alpine" && g.model_key != "cloud_puff" && g.model_key != "hill_mound_striped" {
@@ -125,10 +138,10 @@ priv fn draw_backdrop_groups_culled_ex(
                         src.tint
                     }
                     vis.push(fletch_3d.Instance3D {
-                        model_x: src.model_x,
-                        model_y: src.model_y,
-                        model_z: src.model_z,
-                        model_w: [ix, src.model_w[1], src.model_w[2], src.model_w[3]],
+                        model_x: mx,
+                        model_y: my,
+                        model_z: mz,
+                        model_w: [ix, iy, src.model_w[2], src.model_w[3]],
                         tint: out_tint,
                     })
                 }
@@ -449,7 +462,7 @@ priv fn draw_opaque_scene_contents(
     // 6. Distant backdrop mountains, hills, drifting parallax clouds, viaduct arches
     // Backdrops gate point lights in SMW_BACKDROP_CLAY_WGSL so Fletch's frame-wide last_ext3d never clobbers foreground lights.
     let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
-    draw_backdrop_groups_culled_ex(r, r.terrain.backdrop_groups, bank, cam_x, 32.0f32, time_sec * 0.14f32, cloud_span, time_sec, wonder_mix)
+    draw_backdrop_groups_culled_ex(r, r.terrain.backdrop_groups, bank, cam_x, 32.0f32, r.cloud_drift_phase, cloud_span, time_sec, wonder_mix)
 
     // 6b. Foreground overhead parallax framing boughs (skipped on narrow portrait phones where HUD pills fill the top)
     if vp_aspect >= 0.80f32 && !r.kit.fg_boughs_gpu.is_none() {
@@ -566,7 +579,15 @@ priv fn draw_translucent_fx_pass(
             emissive: foam_em, emissive_strength: 0.56f32,
         })
         reset_procedural_material_state()
-        fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, math.Mat4.IDENTITY, flora_tex, foam_tint)
+        let foam_sy = 1.0f32 + std.f32.sin(time_sec * 2.1f32) * 0.065f32
+        let foam_ty = std.f32.sin(time_sec * 1.65f32) * 0.045f32
+        let foam_tx = std.f32.cos(time_sec * 1.25f32) * 0.030f32
+        let foam_m = math.Mat4.from_scale_rotation_translation(
+            math.Vec3.new(1.0f32, foam_sy, 1.0f32),
+            math.Quat.IDENTITY,
+            math.Vec3.new(foam_tx, foam_ty, 0.0f32),
+        )
+        fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, foam_m, flora_tex, foam_tint)
     }
 
     // Ground contact shadow beneath Mango (soft disc when grounded; golden landing ring fades in airborne!)
@@ -724,20 +745,26 @@ priv fn draw_translucent_fx_pass(
         fletch_3d.set_fog_3d(fog)
     }
 
-    // Twin sweeping gossamer cyan-gold Whimsy Bloom energy wave filaments spanning the sky
+    // Three sweeping luminous golden-cream & aqua-cyan Whimsy Bloom energy ribbons spanning the sky
     if wonder_mix > 0.02f32 && !r.kit.wonder_ribbons_gpu.is_none() {
         fletch_3d.set_fog_3d(fletch_3d.Fog3D.off())
-        let w_gold = fletch_core.Rgba.rgb(186u8, 236u8, 255u8)
+        let w_gold = fletch_core.Rgba.rgb(255u8, 224u8, 118u8)
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
             metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
             emissive: w_gold,
-            emissive_strength: 1.15f32 * wonder_mix,
+            emissive_strength: 1.38f32 * wonder_mix,
         })
         reset_procedural_material_state()
-        let wave_off = math.Vec3.new(std.f32.sin(time_sec * 0.9f32) * 0.35f32, std.f32.cos(time_sec * 1.4f32) * 0.22f32, 0.0f32)
-        fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbons_gpu, math.Mat4.from_translation(wave_off), fletch_core.TextureId.NONE, fletch_core.Rgba.new(255u8, 238u8, 194u8, (wonder_mix * 155.0f32).to_u8()))
+        let wave_off = math.Vec3.new(std.f32.sin(time_sec * 0.9f32) * 0.42f32, std.f32.cos(time_sec * 1.4f32) * 0.26f32, 0.0f32)
+        let wave_sy = 1.0f32 + std.f32.sin(time_sec * 1.7f32) * 0.08f32
+        let wave_m = math.Mat4.from_scale_rotation_translation(
+            math.Vec3.new(1.0f32, wave_sy, 1.0f32),
+            math.Quat.IDENTITY,
+            wave_off,
+        )
+        fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbons_gpu, wave_m, fletch_core.TextureId.NONE, fletch_core.Rgba.new(255u8, 238u8, 168u8, (wonder_mix * 195.0f32).to_u8()))
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         fletch_3d.set_fog_3d(fog)
     }

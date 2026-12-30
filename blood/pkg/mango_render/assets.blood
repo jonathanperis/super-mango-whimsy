@@ -1174,10 +1174,57 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
     }
 }
 
+/// Returns true for 2D atlas KTX2 files baked with `--lower_left_maps_to_s0t0` (`KTXorientation=ru`)
+/// to match Three.js `flipY = true` and Web Blood `decodeWebpToRgba(..., flipY = true)`.
+/// Keeping row 0 at the bottom avoids double-flipping UV V coordinates on native Metal/Vulkan/D3D11.
+pub fn ktx2_preserves_bottom_up_orientation(key: str) -> bool {
+    key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "meadow_flora_atlas"
+}
+
 /// Parses and uploads a 2K `BC7+Zstd` KTX2 texture via Fletch (native BC7 on GPU, CPU fallback on Software).
 pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw } {
     let tid = try {
-        fletch_2d.load_texture_ktx2_bytes(bytes)?
+        if ktx2_preserves_bottom_up_orientation(key) {
+            let tex = fletch_2d.parse_ktx2_bytes(bytes)?
+            let uploaded = fletch_core.TextureId.NONE
+            if fletch_2d.supports_compressed_texture(tex.format) {
+                let total = 0u64
+                for i in 0..tex.levels.len() {
+                    total = total + tex.levels[i].data.len()
+                }
+                let packed: Vec<u8> = Vec.with_capacity_u8(total)
+                let offsets: Vec<u64> = Vec.with_capacity(tex.levels.len())
+                let sizes: Vec<u64> = Vec.with_capacity(tex.levels.len())
+                for i in 0..tex.levels.len() {
+                    offsets.push(packed.len())
+                    let sz = tex.levels[i].data.len()
+                    sizes.push(sz)
+                    for bi in 0..sz {
+                        packed.push(tex.levels[i].data[bi])
+                    }
+                }
+                uploaded = fletch_2d.load_texture_compressed(tex.width, tex.height, tex.format, packed, offsets, sizes)
+            }
+            if !uploaded.is_none() {
+                uploaded
+            } else {
+                match tex.format {
+                    .Rgba8Srgb | .Bc3Srgb | .Bc7Srgb => {
+                        let img = tex.decode_rgba()?
+                        fletch_2d.load_texture_srgb(img)
+                    }
+                    .Rgba8Unorm | .Bc3Unorm | .Bc7Unorm => {
+                        let img = tex.decode_rgba()?
+                        fletch_2d.load_texture_from_image(img)
+                    }
+                    .Astc4x4Unorm | .Astc4x4Srgb => {
+                        fail fletch_2d.Ktx2Error.UnsupportedFormat
+                    }
+                }
+            }
+        } else {
+            fletch_2d.load_texture_ktx2_bytes(bytes)?
+        }
     } catch {
         fletch_2d.Ktx2Error.InvalidMagic => { bank.last_load_error = "Ktx2InvalidMagic"; fletch_core.TextureId.NONE },
         fletch_2d.Ktx2Error.UnsupportedFormat => { bank.last_load_error = "Ktx2UnsupportedFormat"; fletch_core.TextureId.NONE },
