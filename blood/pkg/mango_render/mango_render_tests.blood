@@ -2645,3 +2645,66 @@ test "wave28_chasm_lip_normal_continuity_no_seam" {
     }
 }
 
+test "wave29_studio_subrect_blit_and_normal_offset_shadow" {
+    assert SMW_CLAY_STRATA_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_CLAY_STRATA_WGSL.contains("sample_shadow(wpos)")
+    assert SMW_TURF_CLAY_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_TURF_CLAY_WGSL.contains("sample_shadow(wpos)")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_BACKDROP_CLAY_WGSL.contains("sample_shadow(wpos)")
+    assert SMW_WATER_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_WATER_WGSL.contains("sample_shadow(wpos)")
+    assert SMW_FOLIAGE_WIND_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_FOLIAGE_WIND_WGSL.contains("sample_shadow(wpos)")
+    assert SMW_GRASS_SHELLS_WGSL.contains("sample_shadow(wpos + n * sh_off)")
+    assert !SMW_GRASS_SHELLS_WGSL.contains("sample_shadow(wpos)")
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let cfg = RenderPipelineConfig {
+            width: 64u32,
+            height: 36u32,
+            msaa_samples: 1u32,
+            shadow_map_size: 256u32,
+            enable_csm: false,
+            enable_hdr_postfx: true,
+            enable_god_rays: false,
+            enable_dof: false,
+            enable_bloom: false,
+            enable_cas: true,
+            enable_ssao: false,
+            enable_mist: false,
+            enable_vignette: false,
+            use_unique_post_rts: false,
+        }
+        let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        let dst = fletch_core.RectF.new(12.0f32, 6.0f32, 32.0f32, 20.0f32)
+        fletch_2d.clear_background(fletch_core.BLACK)
+        r.render_frame_to_rect(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32, dst, false)
+        let img = fletch.Headless.snapshot_image()
+        let tl_out = fletch_2d.image_get_pixel(img, 2u32, 2u32)
+        let br_out = fletch_2d.image_get_pixel(img, 60u32, 32u32)
+        assert tl_out.r == 0u8 && tl_out.g == 0u8 && tl_out.b == 0u8
+        assert br_out.r == 0u8 && br_out.g == 0u8 && br_out.b == 0u8
+        let right_sum: u64 = 0u64
+        for y in 8u32..24u32 {
+            for x in 28u32..42u32 {
+                let c = fletch_2d.image_get_pixel(img, x, y)
+                right_sum = right_sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+            }
+        }
+        let bot_sum: u64 = 0u64
+        for y in 16u32..24u32 {
+            for x in 14u32..42u32 {
+                let c = fletch_2d.image_get_pixel(img, x, y)
+                bot_sum = bot_sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+            }
+        }
+        assert right_sum > 0u64
+        assert bot_sum > 0u64
+        r.unload()
+        bank.unload()
+    }
+}
+

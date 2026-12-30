@@ -1326,7 +1326,7 @@ priv fn render_frame_core(
             14.0f32,
             22.0f32,
             r.config.shadow_map_size,
-            0.00048f32,
+            0.00105f32,
             0.94f32,
             1.15f32,
         )

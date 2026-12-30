@@ -438,7 +438,8 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "wonder_mix", wonder_mix)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "shadow_tint", sh_tint)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "highlight_tint", hi_tint)
-            let direct_to_dst = !r.config.enable_cas
+            let is_sub_rect = dst.x != 0.0f32 || dst.y != 0.0f32 || dst.w != full_dst.w || dst.h != full_dst.h
+            let direct_to_dst = !r.config.enable_cas && !is_sub_rect
             if direct_to_dst {
                 if !bloom_tex.is_none() {
                     fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
@@ -529,8 +530,21 @@ priv fn render_postfx_pipeline(
         }
     }
 
-    // 8. Final CAS micro-contrast sharpen directly into `dst` (full screen or Studio preview rect)
-    if r.config.enable_cas {
+    // 8. Final CAS micro-contrast sharpen directly into `dst` (full screen) or scaled into Studio sub-rect `dst`.
+    // NOTE: Fletch Metal `draw_postfx` samples screen-space UVs clipped to `dst` rather than remapping `[0..1]`
+    // across sub-rects; run CAS at `full_dst` into the free ping-pong RT and blit via `draw_texture_pro`.
+    let is_sub_rect_final = dst.x != 0.0f32 || dst.y != 0.0f32 || dst.w != full_dst.w || dst.h != full_dst.h
+    if is_sub_rect_final {
+        if r.config.enable_cas && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() && !r.config.use_unique_post_rts {
+            let cas_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+            fletch_2d.begin_texture_mode(cas_rt)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.22f32), post_tex, full_dst, time_sec)
+            fletch_2d.end_texture_mode()
+            post_tex = fletch_2d.render_texture_color(cas_rt)
+        }
+        fletch_2d.draw_texture_pro(post_tex, full_dst, dst, math.Vec2.ZERO, 0.0f32, fletch_core.WHITE)
+    } else if r.config.enable_cas {
         fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.22f32), post_tex, dst, time_sec)
     } else {
         fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, dst, time_sec)
