@@ -73,10 +73,12 @@ function makeParam(initial: number): ParamMock {
 
 function createMockAudioEnv() {
   const gains: Array<{ gain: ParamMock }> = [];
-  const filters: Array<{ type: string; frequency: ParamMock; Q: ParamMock }> = [];
+  const filters: Array<{ type: string; frequency: ParamMock; Q: ParamMock; gain: ParamMock }> = [];
   let suspendCalls = 0;
   let resumeCalls = 0;
   let fetchCalls = 0;
+  let oscCalls = 0;
+  const createdSources: Array<{ loopStart?: number; loopEnd?: number; loop: boolean }> = [];
 
   class MockAudioContext {
     state: AudioContextState = 'running';
@@ -89,7 +91,7 @@ function createMockAudioEnv() {
       return g;
     }
     createBiquadFilter() {
-      const f = { type: 'lowpass', frequency: makeParam(18000), Q: makeParam(0.7), connect() {}, disconnect() {} };
+      const f = { type: 'lowpass', frequency: makeParam(18000), Q: makeParam(0.7), gain: makeParam(0), connect() {}, disconnect() {} };
       filters.push(f);
       return f;
     }
@@ -109,20 +111,25 @@ function createMockAudioEnv() {
       return { getChannelData: () => arr };
     }
     createBufferSource() {
-      return {
+      const s = {
         buffer: null,
         loop: false,
+        loopStart: 0,
+        loopEnd: 0,
         playbackRate: makeParam(1),
         connect() {},
         disconnect() {},
         start() {},
         stop() {},
       };
+      createdSources.push(s);
+      return s;
     }
     createStereoPanner() {
       return { pan: makeParam(0), connect() {}, disconnect() {} };
     }
     createOscillator() {
+      oscCalls += 1;
       return {
         type: 'sine',
         frequency: makeParam(440),
@@ -133,7 +140,7 @@ function createMockAudioEnv() {
       };
     }
     async decodeAudioData() {
-      return {};
+      return { duration: 4.0 };
     }
     async suspend() {
       suspendCalls += 1;
@@ -152,6 +159,8 @@ function createMockAudioEnv() {
     MockAudioContext,
     gains,
     filters,
+    createdSources,
+    getOscCalls: () => oscCalls,
     getSuspendCalls: () => suspendCalls,
     getResumeCalls: () => resumeCalls,
     getFetchCalls: () => fetchCalls,
@@ -185,10 +194,11 @@ describe('BloodWebAudio PR #30 parity', () => {
 
   test('pure helpers match coin escalation, stereo pan clamping, and stem curve', () => {
     expect(COIN_COMBO_SEMITONES.length).toBe(9);
+    expect(COIN_COMBO_SEMITONES).toEqual([0, 2, 4, 7, 9, 12, 14, 16, 19]);
     expect(computeCoinComboSemitones(-3)).toBe(0);
     expect(computeCoinComboSemitones(0)).toBe(0);
-    expect(computeCoinComboSemitones(4)).toBe(5);
-    expect(computeCoinComboSemitones(99)).toBe(12);
+    expect(computeCoinComboSemitones(4)).toBe(9);
+    expect(computeCoinComboSemitones(99)).toBe(19);
 
     expect(computeStereoPan(4.35, 4.35)).toBe(0);
     expect(computeStereoPan(100, 4.35)).toBe(0.75);
@@ -228,8 +238,10 @@ describe('BloodWebAudio PR #30 parity', () => {
     try {
       const audio = new BloodWebAudio('./');
       audio.unlock(0);
-      expect(env.filters.length).toBeGreaterThanOrEqual(1);
-      const flt = env.filters[0];
+      expect(env.filters.length).toBeGreaterThanOrEqual(3);
+      const flt = env.filters[2];
+      expect(env.filters[0].type).toBe('lowshelf');
+      expect(env.filters[1].type).toBe('highshelf');
       expect(flt.frequency.value).toBe(18000);
 
       audio.setUnderwater(true);
@@ -259,7 +271,7 @@ describe('BloodWebAudio PR #30 parity', () => {
       expect(audio.toggleMute()).toBe(true);
       expect(env.gains[0].gain.value).toBe(0);
       expect(audio.toggleMute()).toBe(false);
-      expect(env.gains[0].gain.value).toBe(0.72);
+      expect(env.gains[0].gain.value).toBe(0.78);
 
       audio.dispose();
     } finally {
@@ -334,6 +346,61 @@ describe('BloodWebAudio PR #30 parity', () => {
       audio.dispose();
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('defaults match Three.js (0.78/0.36/0.90/0.24), autoMusic=false skips BGM, synth fallback fires, loop trims 0.026s, visibilitychange suspends/resumes', async () => {
+    const env = createMockAudioEnv();
+    const listeners = new Map<string, Set<() => void>>();
+    const docMock = {
+      hidden: false,
+      addEventListener(name: string, fn: () => void) {
+        if (!listeners.has(name)) listeners.set(name, new Set());
+        listeners.get(name)!.add(fn);
+      },
+      removeEventListener(name: string, fn: () => void) {
+        listeners.get(name)?.delete(fn);
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: env.MockAudioContext };
+    (globalThis as { document?: unknown }).document = docMock;
+    globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })) as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      expect(audio.getVolumes()).toEqual({ master: 0.78, music: 0.36, sfx: 0.9, ambience: 0.24 });
+
+      // Studio edit unlock(0, false) must NOT fetch/start BGM stems
+      audio.unlock(0, false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(env.createdSources.length).toBe(0);
+
+      // Synth fallback plays oscillator tones when SFX MP3s are not yet decoded
+      audio.playSfxMask(SFX_COIN);
+      expect(env.getOscCalls()).toBeGreaterThan(0);
+
+      // BGM decode trims 0.026s at both ends for seamless MP3 loops
+      await audio.setBiome(1);
+      expect(env.createdSources.length).toBeGreaterThanOrEqual(2);
+      expect(env.createdSources[0].loopStart).toBeCloseTo(0.026, 4);
+      expect(env.createdSources[0].loopEnd).toBeCloseTo(3.974, 4);
+
+      // visibilitychange suspends while hidden and resumes when visible again
+      docMock.hidden = true;
+      for (const fn of listeners.get('visibilitychange') ?? []) fn();
+      expect(env.getSuspendCalls()).toBe(1);
+      docMock.hidden = false;
+      for (const fn of listeners.get('visibilitychange') ?? []) fn();
+      expect(env.getResumeCalls()).toBe(1);
+
+      audio.dispose();
+      expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      (globalThis as { document?: unknown }).document = prevDoc;
       globalThis.fetch = prevFetch;
     }
   });

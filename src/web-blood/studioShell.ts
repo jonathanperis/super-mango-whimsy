@@ -812,7 +812,7 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       addCustomPrefab(entry);
-      controller?.audio.unlock(0);
+      controller?.audio.unlock(0, false);
       controller?.audio.playUiClick();
       chrome.refreshLeftRail();
       chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
@@ -846,8 +846,8 @@ export async function bootBloodStudio(): Promise<void> {
     onPlayLockedPhase,
     onBuildOwnPhase,
     onEntityAudioCue: () => {
-      controller?.audio.unlock(0);
-      controller?.audio.playUiClick();
+      controller?.audio.unlock(0, false);
+      controller?.audio.playStudioCue('place');
     },
     isCurrentStageVerified: isCurrentLevelVerified,
     getClearCheckStatus: () => {
@@ -1223,7 +1223,7 @@ export async function bootBloodStudio(): Promise<void> {
       window.location.href = links.playUrl;
     },
     onUiClick: () => {
-      controller?.audio.unlock(0);
+      controller?.audio.unlock(0, false);
     },
   };
 
@@ -1262,7 +1262,7 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, hitRef);
     },
     onUiClick: () => {
-      controller?.audio.unlock(0);
+      controller?.audio.unlock(0, false);
     },
   });
   canvas2d.setRulersVisible(layoutPrefs.showRulers);
@@ -1291,8 +1291,8 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, ref);
     },
     onEntityAudioCue: () => {
-      controller?.audio.unlock(0);
-      controller?.audio.playUiClick();
+      controller?.audio.unlock(0, false);
+      controller?.audio.playStudioCue('place');
     },
   });
   gizmos.setEnabled(layoutPrefs.direct3dEdit);
@@ -1392,7 +1392,7 @@ export async function bootBloodStudio(): Promise<void> {
         if (msg) chrome.setSavedToast(msg, 'ok');
       },
       eraseAtCursor: () => {
-        if (canvas2d?.eraseAtGamepadCursor()) controller?.audio.playUiClick();
+        if (canvas2d?.eraseAtGamepadCursor()) controller?.audio.playStudioCue('erase');
       },
       cycleTool: (dir) => {
         const idx = TOOL_HOTKEYS.indexOf(store.tool);
@@ -1697,8 +1697,16 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.refreshLeftRail();
       return next;
     },
-    undo: () => store.undo(),
-    redo: () => store.redo(),
+    undo: () => {
+      const ok = store.undo();
+      if (ok) controller?.audio.playStudioCue('undo');
+      return ok;
+    },
+    redo: () => {
+      const ok = store.redo();
+      if (ok) controller?.audio.playStudioCue('redo');
+      return ok;
+    },
     runValidation: () => store.runValidationNow(),
     applyAutoResolve: () => store.applyAutoResolve(),
     saveToLibrary: () => saveCurrentToLibrary(),

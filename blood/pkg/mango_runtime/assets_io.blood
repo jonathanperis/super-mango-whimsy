@@ -493,3 +493,20 @@ pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudi
     st.load_mp3_sfx_pack(sfx_pack)
     st
 }
+
+pub fn swap_audio_biome(mut st: mango_render.WorldAudioState, biome: mango_core.BiomeId) needs { std.sys.Fs, fletch_audio.Audio } {
+    match biome {
+        .SunpetalMeadow => st.swap_biome_music(
+            read_asset_bytes("audio/bgm_rhythm_bass.mp3"),
+            read_asset_bytes("audio/bgm_melody_flute.mp3"),
+            read_asset_bytes("audio/bgm_sparkle_perc.mp3"),
+            read_asset_bytes("audio/amb_meadow_breeze.mp3"),
+        ),
+        .CanopyGlade => st.swap_biome_music(read_asset_bytes("audio/bgm_canopy_glade.mp3"), [], [], read_asset_bytes("audio/amb_canopy_rustle.mp3")),
+        .MagmaBasalt => st.swap_biome_music(read_asset_bytes("audio/bgm_volcanic_forge.mp3"), [], [], read_asset_bytes("audio/amb_volcanic_lava.mp3")),
+        .CloudspireSkyway => st.swap_biome_music(read_asset_bytes("audio/bgm_cloudspire_skyway.mp3"), [], [], read_asset_bytes("audio/amb_cloudspire_winds.mp3")),
+        .ObsidianKeep => st.swap_biome_music(read_asset_bytes("audio/bgm_obsidian_keep.mp3"), [], [], read_asset_bytes("audio/amb_obsidian_echo.mp3")),
+        .FrostbiteGlacier => st.swap_biome_music(read_asset_bytes("audio/bgm_frostbite_glacier.mp3"), [], [], read_asset_bytes("audio/amb_frostbite_wind.mp3")),
+        .StarlightWhimsy => st.swap_biome_music(read_asset_bytes("audio/bgm_whimsy_dreamscape.mp3"), [], [], read_asset_bytes("audio/amb_whimsy_chimes.mp3")),
+    }
+}

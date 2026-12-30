@@ -377,14 +377,15 @@ export interface BootOptions {
 }
 
 const SETTINGS_KEY = 'smw_settings_v2';
-const VOLUMES_KEY = 'smw_audio_volumes_v1';
+const VOLUMES_KEY = 'super_mango_audio_v1';
+const LEGACY_VOLUMES_KEY = 'smw_audio_volumes_v1';
 const WORLD1_RECORDS_KEY = 'smw_world1_records_v1';
 const CUSTOM_RECORDS_KEY = 'smw_custom_records_v1';
 const DEFAULT_VOLUMES: Record<AudioVolumeChannel, number> = {
-  master: 0.72,
-  music: 1.0,
-  sfx: 1.0,
-  ambience: 1.0,
+  master: 0.78,
+  music: 0.36,
+  sfx: 0.9,
+  ambience: 0.24,
 };
 const RANK_ORDER: Record<'S' | 'A' | 'B' | 'C', number> = { C: 1, B: 2, A: 3, S: 4 };
 const CANONICAL_ACTION_KEYS: Record<InputAction, string> = {
@@ -1206,7 +1207,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     };
     const rawVolumes = shotParam
       ? DEFAULT_VOLUMES
-      : loadJsonStorage<Partial<Record<AudioVolumeChannel, number>>>(VOLUMES_KEY, {});
+      : loadJsonStorage<Partial<Record<AudioVolumeChannel, number>>>(
+          VOLUMES_KEY,
+          loadJsonStorage<Partial<Record<AudioVolumeChannel, number>>>(LEGACY_VOLUMES_KEY, {}),
+        );
     const currentVolumes: Record<AudioVolumeChannel, number> = {
       master: typeof rawVolumes.master === 'number' && Number.isFinite(rawVolumes.master) ? Math.max(0, Math.min(1, rawVolumes.master)) : DEFAULT_VOLUMES.master,
       music: typeof rawVolumes.music === 'number' && Number.isFinite(rawVolumes.music) ? Math.max(0, Math.min(1, rawVolumes.music)) : DEFAULT_VOLUMES.music,
@@ -1569,7 +1573,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           return null;
         },
         onUiClick: () => {
-          audio.unlock(qa.biome);
+          audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
           audio.playUiClick();
         },
         onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
@@ -1660,10 +1664,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
         },
         onVolumeChange: (channel, value) => {
-          const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : channel === 'master' ? 0.72 : 1.0;
+          const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : DEFAULT_VOLUMES[channel];
           currentVolumes[channel] = v;
           audio.setChannelVolume(channel, v);
-          if (!shotParam) saveJsonStorage(VOLUMES_KEY, currentVolumes);
+          if (!shotParam) saveJsonStorage(VOLUMES_KEY, { ...currentVolumes, muted: audio.isMuted() });
         },
         getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
       });
@@ -1680,11 +1684,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       touchFallbackEl = installTouchControls(inputCtrl.state, true);
     }
 
-    // Pre-create AudioContext & DSP graph during boot so the first movement key never stalls ~175 ms.
-    audio.prewarm();
-
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const tgt = ev.target as HTMLElement | null;
+      const typingInInput =
+        Boolean(tgt) &&
+        (tgt!.tagName === 'INPUT' ||
+          tgt!.tagName === 'TEXTAREA' ||
+          tgt!.tagName === 'SELECT' ||
+          Boolean(tgt!.isContentEditable));
+      if (!typingInInput && !qa.inStudio && ev.code === 'KeyM' && !ev.repeat) {
+        audio.unlock(qa.biome, true);
+        const mutedNow = audio.toggleMute();
+        hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
+      }
       if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
         if (!qa.inStudio) ev.preventDefault();
       }
@@ -1694,9 +1707,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (ev.key.length === 1) {
         withTempBytes(e, encoder.encode(ev.key), (p, n) => e.mango_web_push_text(handle, p, n));
       }
-      audio.unlock(qa.biome);
+      audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
     };
-    const onFirstGesture = () => audio.unlock(qa.biome);
+    const onFirstGesture = () => audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
     let recoverWebGl2Context: () => Promise<void> = async () => {};
     const onWebGlContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -2210,7 +2223,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     qa.setStudioMode = (inStudio: boolean) => {
       e.mango_web_set_studio_mode(handle, inStudio ? 1 : 0);
       qa.inStudio = inStudio;
-      if (inStudio) void ensureExtraModels();
+      if (inStudio) {
+        audio.stopMusicForEdit(0.25);
+        void ensureExtraModels();
+      } else {
+        void audio.setBiome(qa.biome);
+      }
     };
     qa.setQaCamera = (active: boolean, camX: number, playerXPx: number, playerYPx: number) => {
       e.mango_web_set_qa_camera(handle, active ? 1 : 0, camX, playerXPx, playerYPx);
@@ -2579,7 +2597,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           audio.setPaused(qa.paused);
           audio.setUnderwater(inWater);
-          void audio.setBiome(biome);
+          if (!qa.inStudio) void audio.setBiome(biome);
           audio.setDynamicMix(
             Math.min(1, Math.abs(hSnap.playerVx) / 4.5),
             hSnap.starPowerSec > 0,
@@ -2763,8 +2781,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
             if (hSnap.paused !== prevHudPaused) {
               prevHudPaused = hSnap.paused;
-              if (hSnap.paused) hudUi.openDrawer('pause');
-              else hudUi.closeDrawer();
+              if (hSnap.paused) {
+                hudUi.openDrawer('pause');
+                audio.playPauseOpen();
+              } else {
+                hudUi.closeDrawer();
+              }
             }
             if (hSnap.victory && !prevHudVictory) {
               dismissWelcomeOnce();
