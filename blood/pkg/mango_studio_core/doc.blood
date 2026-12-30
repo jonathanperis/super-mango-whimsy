@@ -223,6 +223,7 @@ pub struct StudioDoc {
     pub screen_count: u32
     pub par_time_sec: u32
     pub difficulty: u32
+    pub clear_condition: str = "reach_goal"
     pub player_start_x: f32
     pub player_start_y: f32
     pub accent_color: fletch_core.Rgba
@@ -726,7 +727,7 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
     k == "birds" || k == "faster_birds" || k == "keys" ||
     k == "p_switches" || k == "checkpoints" || k == "last_star" ||
-    k == "tracks" || k == "sensors"
+    k == "tracks" || k == "sensors" || k == "clearCondition"
 }
 
 pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
@@ -735,6 +736,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let name = studio_doc_str(lvl, "name", "Untitled Stage")
     let desc = studio_doc_str(lvl, "description", "")
     let seal = studio_doc_str(lvl, "creatorSeal", "")
+    let clear_cond = studio_doc_str(lvl, "clearCondition", "reach_goal")
     let par = match lvl.get("par_time") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 45u32 }, .None => 45u32 }, .None => 45u32 }
     let diff = match lvl.get("difficulty") { .Some(v) => match v.as_f64() { .Some(n) => if n >= 1.0 { n.to_u32() } else { 1u32 }, .None => 1u32 }, .None => 1u32 }
     let sx = studio_doc_f32(lvl, "player_start_x", 64.0f32)
@@ -1394,7 +1396,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
         entities: ents, entity_meta, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
-        creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, grid_snap: true, last_share_code: "", dirty_3d: true,
+        creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, clear_condition: clear_cond, grid_snap: true, last_share_code: "", dirty_3d: true,
         extra_json_fields,
         verbatim_json: mango_core.canonical_doc_node_to_json(lvl.clone()),
     }
@@ -1919,6 +1921,9 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         out.push(",\"last_star\":null")
     }
 
+    if d.clear_condition.len() > 0u64 && d.clear_condition != "reach_goal" {
+        out.push(",\"clearCondition\":${mango_core.json_quote_str(d.clear_condition)}")
+    }
     if d.creator_seal.len() > 0u64 {
         out.push(",\"creatorSeal\":${mango_core.json_quote_str(d.creator_seal)}")
     }

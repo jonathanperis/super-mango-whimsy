@@ -478,6 +478,14 @@ priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.S
     let nudge_y = (if fletch_core.is_key_pressed(.Down) { step } else { 0.0f32 })
         - (if fletch_core.is_key_pressed(.Up) { step } else { 0.0f32 })
     let set_place_mode: i8 = if !mod_down && fletch_core.is_key_pressed(.V) { 0i8 } else if !mod_down && fletch_core.is_key_pressed(.B) { 1i8 } else { -1i8 }
+    let set_tool: i8 = if mod_down { -1i8 }
+        else if fletch_core.is_key_pressed(.V) { 0i8 }
+        else if fletch_core.is_key_pressed(.B) { 1i8 }
+        else if fletch_core.is_key_pressed(.T) { 2i8 }
+        else if fletch_core.is_key_pressed(.C) { 3i8 }
+        else if fletch_core.is_key_pressed(.E) { 4i8 }
+        else if fletch_core.is_key_pressed(.H) { 5i8 }
+        else { -1i8 }
     let tab_index: i8 = if !mod_down && fletch_core.is_key_pressed(.Key1) { 0i8 }
         else if !mod_down && fletch_core.is_key_pressed(.Key2) { 1i8 }
         else if !mod_down && fletch_core.is_key_pressed(.Key3) { 2i8 }
@@ -495,6 +503,7 @@ priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.S
         duplicate: mod_down && fletch_core.is_key_pressed(.D),
         delete_selected: fletch_core.is_key_pressed(.Delete) || fletch_core.is_key_pressed(.Backspace),
         set_place_mode,
+        set_tool,
         tab_index,
         nudge_x,
         nudge_y,
@@ -1003,7 +1012,12 @@ pub fn run_interactive(
                 }
             }
             if sr.restart_playtest || ws_restart || gp_restart || kb_restart {
-                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                fw = st.doc.to_fletch_world()
+                if sr.has_playtest_spawn {
+                    fw.char_state.pos.x = mango_core.wx(sr.playtest_spawn_x.to_f64()).to_f32()
+                    fw.char_state.pos.y = mango_core.wy(sr.playtest_spawn_y.to_f64()).to_f32()
+                }
+                cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, _, _, _) = reset_mango_anim(mut bank)
                 mango_facing_right = fr
@@ -1191,7 +1205,9 @@ pub fn run_interactive(
                         renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
                     } else {
                         let edit_cam = std.f32.max(4.35f32, mango_core.wx((st.pan_x_px + st.doc.player_start_x).to_f64()).to_f32() + 2.35f32)
-                        renderer.render_frame_to_rect_debug(mut bank, edit_cam, draw_mx_px, draw_my_px, t_sec, 0.0f32, pr, false, false, fw.cw)
+                        let edit_pose = mango_render.CameraRig3D.pose_for_studio_preset(edit_cam, st.camera_preset)
+                        let edit_wm: f32 = if st.wonder_preview { 1.0f32 } else { 0.0f32 }
+                        renderer.render_frame_live_cam(mut bank, edit_pose, edit_cam, mango_render.MangoVisualPose.at_px(draw_mx_px, draw_my_px), t_sec, edit_wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
                     }
                 }
             }

@@ -1,5 +1,16 @@
 namespace mango_studio
 
+@derive(Copy, Eq, Show)
+pub enum StudioTool {
+    Select
+    Place
+    Paint
+    CoinArc
+    Erase
+    Pan
+    PlayCursor
+}
+
 pub struct StudioAppState {
     pub mode: mango_studio_core.StudioMode = .Edit
     pub tab: mango_studio_core.StudioTab = .Inspector
@@ -18,10 +29,29 @@ pub struct StudioAppState {
     pub desc_state: fletch_ui.UiMultilineState
     pub show_collision_debug: bool = true
     pub place_mode: bool = false
+    pub active_tool: StudioTool = .Select
+    pub resize_handle: u8 = 0u8
+    pub coin_arc_dragging: bool = false
+    pub coin_arc_x0: f32 = 0.0f32
+    pub coin_arc_y0: f32 = 0.0f32
+    pub pan_dragging: bool = false
+    pub pan_drag_start_mx: f32 = 0.0f32
+    pub pan_drag_start_x: f32 = 0.0f32
+    pub paint_last_x: f32 = -9999.0f32
+    pub paint_last_y: f32 = -9999.0f32
+    pub inspector_subtab: i32 = 0
     pub drag_entity_id: u32 = 0u32
     pub layer_terrain_open: bool = true
     pub layer_collect_open: bool = true
     pub layer_enemies_open: bool = true
+    pub layer_terrain_vis: bool = true
+    pub layer_collect_vis: bool = true
+    pub layer_enemies_vis: bool = true
+    pub layer_terrain_lock: bool = false
+    pub layer_collect_lock: bool = false
+    pub layer_enemies_lock: bool = false
+    pub camera_preset: u8 = 0u8
+    pub wonder_preview: bool = false
     pub workshop_items: Vec<mango_studio_core.WorkshopItemView>
     pub workshop_sort_tab: i32 = 0
     pub workshop_needs_legal: bool = false
@@ -100,6 +130,9 @@ pub struct StudioFrameResult {
     pub background_gated: bool = false
     pub copy_pack_code: bool = false
     pub start_pack_playtest: bool = false
+    pub has_playtest_spawn: bool = false
+    pub playtest_spawn_x: f32 = 64.0f32
+    pub playtest_spawn_y: f32 = 252.0f32
 }
 
 @derive(Copy)
@@ -126,6 +159,7 @@ pub struct StudioKeyboardNav {
     pub duplicate: bool = false
     pub delete_selected: bool = false
     pub set_place_mode: i8 = -1i8
+    pub set_tool: i8 = -1i8
     pub tab_index: i8 = -1i8
     pub nudge_x: f32 = 0.0f32
     pub nudge_y: f32 = 0.0f32
@@ -173,10 +207,33 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
         st.doc.grid_snap = !st.doc.grid_snap
         st.status_banner = if st.doc.grid_snap { "Grid Snap 16px ON" } else { "Grid Snap OFF" }
     }
-    if nav.set_place_mode == 0i8 {
+    if nav.set_tool >= 0i8 && nav.set_tool <= 6i8 {
+        st.active_tool = match nav.set_tool {
+            0i8 => .Select,
+            1i8 => .Place,
+            2i8 => .Paint,
+            3i8 => .CoinArc,
+            4i8 => .Erase,
+            5i8 => .Pan,
+            _ => .PlayCursor,
+        }
+        st.place_mode = st.active_tool == .Place || st.active_tool == .Paint
+        let tool_lbl = match st.active_tool {
+            .Select => "Select (V)",
+            .Place => "Place (B)",
+            .Paint => "Paint (T)",
+            .CoinArc => "Coin Arc (C)",
+            .Erase => "Erase (E)",
+            .Pan => "Pan (H)",
+            .PlayCursor => "Play Cursor",
+        }
+        st.status_banner = "Tool: ${tool_lbl}"
+    } else if nav.set_place_mode == 0i8 {
+        st.active_tool = .Select
         st.place_mode = false
         st.status_banner = "Tool: Select (V)"
     } else if nav.set_place_mode == 1i8 {
+        st.active_tool = .Place
         st.place_mode = true
         st.status_banner = "Tool: Place (B)"
     }
@@ -471,13 +528,95 @@ priv fn draw_minimap_scrubber(
     fletch_2d.draw_rectangle(rect.x, rect.y + rect.h - 1, rect.w, 1, fletch_core.Rgba.rgb(66u8, 86u8, 128u8))
 }
 
+priv fn entity_layer_group(k: mango_studio_core.StudioEntityKind) -> u8 {
+    match k {
+        .Platform | .PlatformPillar | .Bridge | .FloatPlatform | .Rail | .TrackRail | .Vine | .Rope | .Ladder | .FloorGap | .SensorZone => 0u8,
+        .Coin | .WonderCoin | .Star | .StarGreen | .StarRed | .WonderFlower | .WonderSeed | .SecretStash | .GoalStar => 1u8,
+        _ => 2u8,
+    }
+}
+
+pub fn is_entity_visible(st: view StudioAppState, k: mango_studio_core.StudioEntityKind) -> bool {
+    match entity_layer_group(k) {
+        0u8 => st.layer_terrain_vis,
+        1u8 => st.layer_collect_vis,
+        _ => st.layer_enemies_vis,
+    }
+}
+
+pub fn is_entity_locked(st: view StudioAppState, k: mango_studio_core.StudioEntityKind) -> bool {
+    match entity_layer_group(k) {
+        0u8 => st.layer_terrain_lock,
+        1u8 => st.layer_collect_lock,
+        _ => st.layer_enemies_lock,
+    }
+}
+
+priv fn is_resizable_kind(k: mango_studio_core.StudioEntityKind) -> bool {
+    match k {
+        .Platform | .PlatformPillar | .Bridge | .FloatPlatform | .Rail | .SensorZone | .Ladder | .Vine | .Rope | .SpikeRow | .SpikePlatform | .FloorGap => true,
+        _ => false,
+    }
+}
+
+priv fn entity_blueprint_rect(e: view mango_studio_core.StudioEntity, origin_x: f32, floor_screen_y: f32, z: f32) -> fletch_core.Rect {
+    let ex = (origin_x + e.x_px * z).to_i32()
+    let ey = (floor_screen_y - (252.0f32 - e.y_px) * z).to_i32()
+    match e.kind {
+        .FloorGap => fletch_core.Rect { x: ex, y: floor_screen_y.to_i32(), w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: 42 },
+        .Platform | .PlatformPillar => fletch_core.Rect { x: ex, y: ey, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (e.tile_h.to_f32() * 48.0f32 * z).to_i32()) },
+        .Bridge => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 24.0f32 * z).to_i32()), h: 16 },
+        .FloatPlatform => fletch_core.Rect { x: ex, y: ey - 8, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
+        .Rail | .SensorZone => {
+            let rw = if e.rail_w_px > 0.0f32 { e.rail_w_px } else { e.tile_w.to_f32() * 48.0f32 }
+            let rh = if e.rail_h_px > 0.0f32 { e.rail_h_px } else { e.tile_h.to_f32() * 48.0f32 }
+            fletch_core.Rect { x: ex, y: ey, w: std.num.max(14, (rw * z).to_i32()), h: std.num.max(14, (rh * z).to_i32()) }
+        }
+        .Ladder | .Vine | .Rope => fletch_core.Rect { x: ex - 8, y: ey, w: std.num.max(14, (24.0f32 * z).to_i32()), h: std.num.max(16, (e.tile_h.to_f32() * 48.0f32 * z).to_i32()) },
+        .SpikeRow | .SpikePlatform => fletch_core.Rect { x: ex, y: ey - 12, w: std.num.max(12, (e.tile_w.to_f32() * 48.0f32 * z).to_i32()), h: std.num.max(12, (24.0f32 * z).to_i32()) },
+        .CircularSaw => {
+            let sz = std.num.max(16, (48.0f32 * z).to_i32())
+            fletch_core.Rect { x: ex - sz / 2, y: ey - sz / 2, w: sz, h: sz }
+        }
+        .AxeTrap => {
+            let aw = std.num.max(14, (40.0f32 * z).to_i32())
+            let ah = std.num.max(24, (88.0f32 * z).to_i32())
+            fletch_core.Rect { x: ex - aw / 2, y: ey, w: aw, h: ah }
+        }
+        _ => fletch_core.Rect { x: ex - 8, y: ey - 16, w: 16, h: 16 },
+    }
+}
+
+priv fn clear_condition_next(cur: str) -> str {
+    if cur == "reach_goal" { "all_wonder_coins" }
+    else if cur == "all_wonder_coins" { "no_damage" }
+    else if cur == "no_damage" { "speedrun_par" }
+    else if cur == "speedrun_par" { "clear_all_enemies" }
+    else { "reach_goal" }
+}
+
+priv fn camera_preset_label(preset: u8) -> str {
+    match preset {
+        1u8 => "Cam: Hero",
+        2u8 => "Cam: Close",
+        3u8 => "Cam: Wide",
+        _ => "Cam: Game",
+    }
+}
+
 priv fn draw_blueprint_canvas(
     mut ui: fletch_ui.UiContext,
     rect: fletch_core.Rect,
     mut st: StudioAppState,
-) -> bool needs { fletch_2d.Draw } {
-    if rect.w < 40 || rect.h < 60 { return false }
+) -> (bool, bool, f32, f32) needs { fletch_2d.Draw } {
+    if rect.w < 40 || rect.h < 60 { return (false, false, 64.0f32, 252.0f32) }
     let changed = false
+    let spawn_play = false
+    let spawn_x = 64.0f32
+    let spawn_y = 252.0f32
+    if st.place_mode && st.active_tool == .Select {
+        st.active_tool = .Place
+    }
     let mini_h = 26
     let strip_h = 54
     let mini_r = fletch_core.Rect { x: rect.x, y: rect.y, w: rect.w, h: mini_h }
@@ -526,39 +665,80 @@ priv fn draw_blueprint_canvas(
     fletch_2d.draw_circle(spx, spy - 8, std.f32.max(5.0f32, 9.0f32 * z), fletch_core.Rgba.rgb(255u8, 184u8, 48u8))
     fletch_2d.draw_circle_lines(spx, spy - 8, std.f32.max(6.0f32, 11.0f32 * z), fletch_core.WHITE)
 
-    // Draw all authored entities
+    // Tool strip in top-right (Sel/Plc/Pnt/Arc/Ers/Pan/Ply)
+    let tool_w = 34
+    let tool_gap = 3
+    let total_tw = 7 * tool_w + 6 * tool_gap
+    let tb_x = std.num.max(canvas_r.x + 6, canvas_r.x + canvas_r.w - total_tw - 6)
+    let tb_y = canvas_r.y + 4
+    let over_toolbar = ui.mouse.x >= (tb_x - 2).to_f32() && ui.mouse.x <= (tb_x + total_tw + 2).to_f32() && ui.mouse.y >= (tb_y - 2).to_f32() && ui.mouse.y <= (tb_y + 24).to_f32()
+    let tlabels: [str; 7] = ["Sel", "Plc", "Pnt", "Arc", "Ers", "Pan", "Ply"]
+    let tkinds: [StudioTool; 7] = [.Select, .Place, .Paint, .CoinArc, .Erase, .Pan, .PlayCursor]
+    for ti in 0..7u64 {
+        let bx = tb_x + ti.to_i32() * (tool_w + tool_gap)
+        let active = st.active_tool == tkinds[ti]
+        let lbl = if active { "[${tlabels[ti]}]" } else { tlabels[ti] }
+        if fletch_ui.ui_button(mut ui, 250u32 + ti.to_u32(), fletch_core.Rect { x: bx, y: tb_y, w: tool_w, h: 20 }, lbl) {
+            st.active_tool = tkinds[ti]
+            st.place_mode = st.active_tool == .Place || st.active_tool == .Paint
+            st.drag_entity_id = 0u32
+            st.resize_handle = 0u8
+            st.coin_arc_dragging = false
+            st.pan_dragging = false
+        }
+    }
+
+    // Draw visible authored entities with accurate 48px tile dimensions
     let hit_id = 0u32
+    let hit_handle: u8 = 0u8
     let mpos = ui.mouse
     let blocked = fletch_ui.ui_is_blocked_by_modal(ui) || fletch_ui.ui_is_blocked_by_popup(ui)
     for i in 0..st.doc.entities.len() {
         let e = st.doc.entities[i]
-        let ex = (origin_x + e.x_px * z).to_i32()
-        let ey = (floor_screen_y - (252.0f32 - e.y_px) * z).to_i32()
-        let ew = std.num.max(10, (e.tile_w.to_f32() * 32.0f32 * z).to_i32())
-        let eh = std.num.max(10, (e.tile_h.to_f32() * 32.0f32 * z).to_i32())
+        if !is_entity_visible(st, e.kind) { continue }
         let ec = entity_color(e.kind)
-        let box_r = match e.kind {
-            .FloorGap => fletch_core.Rect { x: ex, y: floor_screen_y.to_i32(), w: ew, h: 42 },
-            .Platform => fletch_core.Rect { x: ex, y: ey, w: ew, h: eh },
-            .Bridge => fletch_core.Rect { x: ex, y: ey - 6, w: ew, h: 12 },
-            .FloatPlatform => fletch_core.Rect { x: ex, y: ey - 6, w: ew, h: 12 },
-            .Ladder => fletch_core.Rect { x: ex - 7, y: ey, w: 14, h: std.num.max(16, (e.tile_h.to_f32() * 16.0f32 * z).to_i32()) },
-            _ => fletch_core.Rect { x: ex - 8, y: ey - 16, w: 16, h: 16 },
-        }
+        let box_r = entity_blueprint_rect(e, origin_x, floor_screen_y, z)
         fletch_2d.draw_rectangle(box_r.x, box_r.y, box_r.w, box_r.h, ec)
         if e.id == st.doc.selected_entity_id {
             fletch_2d.draw_rectangle_lines_ex(fletch_core.RectF.from_rect(box_r), 2.0f32, fletch_core.WHITE)
-            // 4-corner gizmo handles
-            let hc = fletch_core.Rgba.rgb(255u8, 224u8, 84u8)
-            fletch_2d.draw_rectangle(box_r.x - 3, box_r.y - 3, 6, 6, hc)
-            fletch_2d.draw_rectangle(box_r.x + box_r.w - 3, box_r.y - 3, 6, 6, hc)
-            fletch_2d.draw_rectangle(box_r.x - 3, box_r.y + box_r.h - 3, 6, 6, hc)
-            fletch_2d.draw_rectangle(box_r.x + box_r.w - 3, box_r.y + box_r.h - 3, 6, 6, hc)
+            if is_resizable_kind(e.kind) {
+                let hc = fletch_core.Rgba.rgb(255u8, 224u8, 84u8)
+                // East, South, and SE resize handles
+                let eh_r = fletch_core.Rect { x: box_r.x + box_r.w - 4, y: box_r.y + box_r.h / 2 - 4, w: 8, h: 8 }
+                let sh_r = fletch_core.Rect { x: box_r.x + box_r.w / 2 - 4, y: box_r.y + box_r.h - 4, w: 8, h: 8 }
+                let seh_r = fletch_core.Rect { x: box_r.x + box_r.w - 4, y: box_r.y + box_r.h - 4, w: 8, h: 8 }
+                fletch_2d.draw_rectangle(eh_r.x, eh_r.y, eh_r.w, eh_r.h, hc)
+                fletch_2d.draw_rectangle(sh_r.x, sh_r.y, sh_r.w, sh_r.h, hc)
+                fletch_2d.draw_rectangle(seh_r.x, seh_r.y, seh_r.w, seh_r.h, fletch_core.Rgba.rgb(96u8, 232u8, 255u8))
+                if !blocked && !over_toolbar {
+                    if mpos.x >= seh_r.x.to_f32() && mpos.x <= (seh_r.x + seh_r.w).to_f32() && mpos.y >= seh_r.y.to_f32() && mpos.y <= (seh_r.y + seh_r.h).to_f32() {
+                        hit_id = e.id; hit_handle = 3u8
+                    } else if mpos.x >= eh_r.x.to_f32() && mpos.x <= (eh_r.x + eh_r.w).to_f32() && mpos.y >= eh_r.y.to_f32() && mpos.y <= (eh_r.y + eh_r.h).to_f32() {
+                        hit_id = e.id; hit_handle = 1u8
+                    } else if mpos.x >= sh_r.x.to_f32() && mpos.x <= (sh_r.x + sh_r.w).to_f32() && mpos.y >= sh_r.y.to_f32() && mpos.y <= (sh_r.y + sh_r.h).to_f32() {
+                        hit_id = e.id; hit_handle = 2u8
+                    }
+                }
+            }
         } else {
             fletch_2d.draw_rectangle_lines(box_r.x, box_r.y, box_r.w, box_r.h, fletch_core.Rgba.new(0u8, 0u8, 0u8, 128u8))
         }
-        if !blocked && mpos.x >= box_r.x.to_f32() && mpos.x <= (box_r.x + box_r.w).to_f32() && mpos.y >= box_r.y.to_f32() && mpos.y <= (box_r.y + box_r.h).to_f32() {
+        if hit_handle == 0u8 && !blocked && !over_toolbar && mpos.x >= box_r.x.to_f32() && mpos.x <= (box_r.x + box_r.w).to_f32() && mpos.y >= box_r.y.to_f32() && mpos.y <= (box_r.y + box_r.h).to_f32() {
             hit_id = e.id
+        }
+    }
+
+    // Live CoinArc 5-dot parabolic preview
+    let cur_wx = (mpos.x - origin_x) / z
+    let cur_wy = 252.0f32 - (floor_screen_y - mpos.y) / z
+    if st.coin_arc_dragging && st.mode == .Edit {
+        for ci in 0..5u32 {
+            let t = ci.to_f32() / 4.0f32
+            let cx_p = st.coin_arc_x0 + (cur_wx - st.coin_arc_x0) * t
+            let cy_p = st.coin_arc_y0 + (cur_wy - st.coin_arc_y0) * t - 4.0f32 * t * (1.0f32 - t) * 48.0f32
+            let sx_p = (origin_x + cx_p * z).to_i32()
+            let sy_p = (floor_screen_y - (252.0f32 - cy_p) * z).to_i32()
+            fletch_2d.draw_circle(sx_p, sy_p, 5.0f32, fletch_core.Rgba.rgb(255u8, 224u8, 72u8))
         }
     }
 
@@ -572,32 +752,155 @@ priv fn draw_blueprint_canvas(
         fletch_2d.draw_circle_lines(mx, my - 8, 10.0f32, fletch_core.WHITE)
     }
 
-    // Blueprint click select / drag / place interaction (gated by creator lock)
-    let in_canvas = !blocked && mpos.x >= canvas_r.x.to_f32() && mpos.x < (canvas_r.x + canvas_r.w).to_f32() && mpos.y >= canvas_r.y.to_f32() && mpos.y < (canvas_r.y + canvas_r.h).to_f32()
+    // Blueprint tool interactions (respecting creator lock and per-layer lock)
+    let in_canvas = !blocked && !over_toolbar && mpos.x >= canvas_r.x.to_f32() && mpos.x < (canvas_r.x + canvas_r.w).to_f32() && mpos.y >= canvas_r.y.to_f32() && mpos.y < (canvas_r.y + canvas_r.h).to_f32()
     if in_canvas && ui.mouse_pressed && st.mode == .Edit {
-        if st.place_mode {
-            if st.creator_locked {
-                st.status_banner = "Locked by Creator Seal - unlock via Auth"
-            } else {
-                let kinds = mango_studio_core.studio_palette_kinds()
-                let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
-                let wx_px = (mpos.x - origin_x) / z
-                let wy_px = 252.0f32 - (floor_screen_y - mpos.y) / z
-                let _ = st.doc.add_entity(kinds[ki], wx_px, wy_px)
-                push_undo_snapshot(mut st)
-                st.status_banner = "Placed ${mango_studio_core.studio_entity_kind_label(kinds[ki])}"
-                changed = true
+        match st.active_tool {
+            .Place | .Paint => {
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal - unlock via Auth"
+                } else {
+                    let kinds = mango_studio_core.studio_palette_kinds()
+                    let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
+                    let _ = st.doc.add_entity(kinds[ki], cur_wx, cur_wy)
+                    st.paint_last_x = cur_wx
+                    st.paint_last_y = cur_wy
+                    push_undo_snapshot(mut st)
+                    st.status_banner = "Placed ${mango_studio_core.studio_entity_kind_label(kinds[ki])}"
+                    changed = true
+                }
             }
-        } else if hit_id != 0u32 {
-            st.doc.selected_entity_id = hit_id
-            if !st.creator_locked { st.drag_entity_id = hit_id }
+            .CoinArc => {
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal"
+                } else {
+                    st.coin_arc_dragging = true
+                    st.coin_arc_x0 = cur_wx
+                    st.coin_arc_y0 = cur_wy
+                }
+            }
+            .Erase => {
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal"
+                } else if hit_id != 0u32 {
+                    st.doc.selected_entity_id = hit_id
+                    if st.doc.selected_idx() is .Some(ei) && !is_entity_locked(st, st.doc.entities[ei].kind) {
+                        if st.doc.remove_selected() {
+                            push_undo_snapshot(mut st)
+                            st.status_banner = "Erased entity"
+                            changed = true
+                        }
+                    } else {
+                        st.status_banner = "Layer is locked"
+                    }
+                }
+            }
+            .Pan => {
+                st.pan_dragging = true
+                st.pan_drag_start_mx = mpos.x
+                st.pan_drag_start_x = st.pan_x_px
+            }
+            .PlayCursor => {
+                spawn_play = true
+                spawn_x = std.f32.max(0.0f32, cur_wx)
+                spawn_y = std.f32.clamp(cur_wy, 32.0f32, 252.0f32)
+                st.mode = .Playtest
+                st.status_banner = "Playtest from cursor (${spawn_x.to_i32()},${spawn_y.to_i32()})"
+            }
+            .Select => {
+                if hit_id != 0u32 {
+                    st.doc.selected_entity_id = hit_id
+                    if st.doc.selected_idx() is .Some(ei) && !st.creator_locked && !is_entity_locked(st, st.doc.entities[ei].kind) {
+                        if hit_handle != 0u8 {
+                            st.resize_handle = hit_handle
+                        } else {
+                            st.drag_entity_id = hit_id
+                        }
+                    } else if !st.creator_locked {
+                        st.status_banner = "Layer is locked"
+                    }
+                }
+            }
+        }
+    }
+
+    // Continuous Paint stroke (>= 32px spacing)
+    if st.active_tool == .Paint && ui.mouse_down && in_canvas && st.mode == .Edit && !st.creator_locked {
+        let dpx = std.f32.abs(cur_wx - st.paint_last_x)
+        let dpy = std.f32.abs(cur_wy - st.paint_last_y)
+        if dpx >= 32.0f32 || dpy >= 32.0f32 {
+            let kinds = mango_studio_core.studio_palette_kinds()
+            let ki = std.num.clamp(st.palette_selected_idx, 0i64, (kinds.len() - 1u64).to_i64()).to_u64()
+            let _ = st.doc.add_entity(kinds[ki], cur_wx, cur_wy)
+            st.paint_last_x = cur_wx
+            st.paint_last_y = cur_wy
+            push_undo_snapshot(mut st)
+            changed = true
+        }
+    }
+    if st.coin_arc_dragging && !ui.mouse_down {
+        st.coin_arc_dragging = false
+        if !st.creator_locked && st.mode == .Edit {
+            for ci in 0..5u32 {
+                let t = ci.to_f32() / 4.0f32
+                let cx_p = st.coin_arc_x0 + (cur_wx - st.coin_arc_x0) * t
+                let cy_p = st.coin_arc_y0 + (cur_wy - st.coin_arc_y0) * t - 4.0f32 * t * (1.0f32 - t) * 48.0f32
+                let _ = st.doc.add_entity(.Coin, cx_p, cy_p)
+            }
+            push_undo_snapshot(mut st)
+            st.status_banner = "Stamped 5-coin arc"
+            changed = true
+        }
+    }
+    if st.pan_dragging {
+        if ui.mouse_down && !blocked {
+            let world_w = std.f32.max(mango_core.GAME_W.to_f32(), st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32())
+            let max_pan = std.f32.max(0.0f32, world_w - st.viewport_vis_w_px)
+            st.pan_x_px = std.f32.clamp(st.pan_drag_start_x - (mpos.x - st.pan_drag_start_mx) / z, 0.0f32, max_pan)
+        } else {
+            st.pan_dragging = false
+        }
+    }
+    if st.resize_handle != 0u8 && st.mode == .Edit {
+        if ui.mouse_down && !blocked && !st.creator_locked {
+            if st.doc.selected_idx() is .Some(si) {
+                let e = st.doc.entities[si]
+                if !is_entity_locked(st, e.kind) {
+                    let nw = std.f32.max(24.0f32, cur_wx - e.x_px)
+                    let nh = std.f32.max(24.0f32, cur_wy - e.y_px)
+                    if st.resize_handle == 1u8 || st.resize_handle == 3u8 {
+                        if e.kind == .Rail || e.kind == .SensorZone {
+                            st.doc.entities[si].rail_w_px = std.f32.max(32.0f32, mango_studio_core.snap_coord(nw, st.doc.grid_snap))
+                        } else if e.kind == .Bridge {
+                            st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 24.0f32).to_u32())
+                        } else {
+                            st.doc.entities[si].tile_w = std.num.max(1u32, std.f32.round(nw / 48.0f32).to_u32())
+                        }
+                    }
+                    if st.resize_handle == 2u8 || st.resize_handle == 3u8 {
+                        if e.kind == .Rail || e.kind == .SensorZone {
+                            st.doc.entities[si].rail_h_px = std.f32.max(32.0f32, mango_studio_core.snap_coord(nh, st.doc.grid_snap))
+                        } else {
+                            st.doc.entities[si].tile_h = std.num.max(1u32, std.f32.round(nh / 48.0f32).to_u32())
+                        }
+                    }
+                    st.doc.verbatim_json = ""
+                    st.doc.clear_check_verified_digest = ""
+                    st.doc.creator_verified = false
+                    st.doc.dirty_3d = true
+                }
+            }
+        } else {
+            st.resize_handle = 0u8
+            push_undo_snapshot(mut st)
+            changed = true
         }
     }
     if st.drag_entity_id != 0u32 && st.mode == .Edit {
         if ui.mouse_down && !blocked && !st.creator_locked {
-            if st.doc.selected_idx() is .Some(si) {
-                let nx = std.f32.max(0.0f32, mango_studio_core.snap_coord((mpos.x - origin_x) / z, st.doc.grid_snap))
-                let ny = std.f32.clamp(mango_studio_core.snap_coord(252.0f32 - (floor_screen_y - mpos.y) / z, st.doc.grid_snap), 32.0f32, 252.0f32)
+            if st.doc.selected_idx() is .Some(si) && !is_entity_locked(st, st.doc.entities[si].kind) {
+                let nx = std.f32.max(0.0f32, mango_studio_core.snap_coord(cur_wx, st.doc.grid_snap))
+                let ny = std.f32.clamp(mango_studio_core.snap_coord(cur_wy, st.doc.grid_snap), 32.0f32, 252.0f32)
                 if st.doc.entities[si].x_px != nx || st.doc.entities[si].y_px != ny {
                     st.doc.entities[si].x_px = nx
                     st.doc.entities[si].y_px = ny
@@ -614,11 +917,31 @@ priv fn draw_blueprint_canvas(
         }
     }
 
+    // Compact erase drag support
+    if st.active_tool == .Erase && ui.mouse_down && in_canvas && st.mode == .Edit && !st.creator_locked && hit_id != 0u32 {
+        st.doc.selected_entity_id = hit_id
+        if st.doc.selected_idx() is .Some(ei) && !is_entity_locked(st, st.doc.entities[ei].kind) {
+            if st.doc.remove_selected() {
+                push_undo_snapshot(mut st)
+                changed = true
+            }
+        }
+    }
+
     // Mini top-right blueprint badge (clears left S1 marker!)
     let badge_w = 176
     let badge_x = std.num.max(canvas_r.x + 8, canvas_r.x + canvas_r.w - badge_w - 8)
-    fletch_2d.draw_rectangle(badge_x, canvas_r.y + 6, badge_w, 20, fletch_core.Rgba.new(10u8, 16u8, 28u8, 212u8))
-    ui.draw_text_at(if st.place_mode { "BLUEPRINT 2D [PLACE]" } else { "BLUEPRINT 2D [SELECT]" }, badge_x + 6, canvas_r.y + 10, fletch_core.Rgba.rgb(184u8, 224u8, 255u8))
+    fletch_2d.draw_rectangle(badge_x, canvas_r.y + 28, badge_w, 20, fletch_core.Rgba.new(10u8, 16u8, 28u8, 212u8))
+    let mode_tag = match st.active_tool {
+        .Select => "SELECT",
+        .Place => "PLACE",
+        .Paint => "PAINT",
+        .CoinArc => "COIN ARC",
+        .Erase => "ERASE",
+        .Pan => "PAN",
+        .PlayCursor => "PLAY CURSOR",
+    }
+    ui.draw_text_at("2D [${mode_tag}]", badge_x + 6, canvas_r.y + 32, fletch_core.Rgba.rgb(184u8, 224u8, 255u8))
     fletch_2d.end_scissor_mode()
 
     // Bottom pacing curve strip
@@ -640,7 +963,7 @@ priv fn draw_blueprint_canvas(
     }
     let p_hdr = if err_cnt == 0u32 { "Pacing OK (0 errors)" } else { "Pacing: ${err_cnt} reachability error(s)" }
     ui.draw_text_at(p_hdr, strip_r.x + 10, strip_r.y + 4, if err_cnt == 0u32 { fletch_core.Rgba.rgb(122u8, 240u8, 152u8) } else { fletch_core.Rgba.rgb(255u8, 118u8, 118u8) })
-    changed
+    (changed, spawn_play, spawn_x, spawn_y)
 }
 
 priv fn draw_qr_widget(mut st: StudioAppState, rect: fletch_core.Rect, payload: str) needs { fletch_2d.Draw } {
@@ -791,21 +1114,37 @@ pub fn draw_studio_frame(
     res.preview_rect = split.first
 
     // Bottom: Wide Blueprint 2D multi-screen timeline
-    if draw_blueprint_canvas(mut ui, split.second, mut st) {
+    let (bp_changed, bp_spawn, bp_sx, bp_sy) = draw_blueprint_canvas(mut ui, split.second, mut st)
+    if bp_changed {
         res.reload_3d_stage = true
+    }
+    if bp_spawn {
+        res.has_playtest_spawn = true
+        res.playtest_spawn_x = bp_sx
+        res.playtest_spawn_y = bp_sy
+        res.restart_playtest = true
     }
 
     // Top: Live 3D HDR frame slot + header/HUD overlay
     fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(16u8, 22u8, 36u8))
     fletch_2d.draw_rectangle_lines(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(86u8, 128u8, 196u8))
     let p_hdr_bg = fletch_core.Rgba.new(10u8, 16u8, 28u8, 208u8)
-    fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 6, std.num.min(360, split.first.w - 16), 22, p_hdr_bg)
+    fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 6, std.num.min(340, split.first.w - 16), 22, p_hdr_bg)
     let pv_lbl = if st.mode == .Playtest {
         "PLAYTEST 3D  C:${st.playtest_coins} W:${st.playtest_wonder_coins} G:${st.playtest_grounded}"
     } else {
         "3D HDR PREVIEW (${st.doc.name})"
     }
     ui.draw_text_at(pv_lbl, split.first.x + 14, split.first.y + 11, fletch_core.Rgba.rgb(220u8, 238u8, 255u8))
+    if split.first.w >= 540 {
+        if fletch_ui.ui_button(mut ui, 260u32, fletch_core.Rect { x: split.first.x + split.first.w - 196, y: split.first.y + 6, w: 98, h: 22 }, camera_preset_label(st.camera_preset)) {
+            st.camera_preset = (st.camera_preset + 1u8) % 4u8
+        }
+        let w_lbl = if st.wonder_preview { "Wonder: ON" } else { "Wonder" }
+        if fletch_ui.ui_button(mut ui, 261u32, fletch_core.Rect { x: split.first.x + split.first.w - 92, y: split.first.y + 6, w: 84, h: 22 }, w_lbl) {
+            st.wonder_preview = !st.wonder_preview
+        }
+    }
     if st.mode == .Playtest && st.playtest_goal_reached {
         fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 34, 240, 26, fletch_core.Rgba.rgb(40u8, 178u8, 106u8))
         ui.draw_text_at("CLEAR CHECK VERIFIED!", split.first.x + 18, split.first.y + 41, fletch_core.WHITE)
@@ -878,113 +1217,307 @@ pub fn draw_studio_frame(
             }
             .Inspector => {
                 let y = inner.y
-                ui.draw_text_at("Biome", inner.x, y + 2, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
-                let bi = biome_to_idx(st.doc.biome)
-                if fletch_ui.ui_dropdown(mut ui, 320u32, fletch_core.Rect { x: inner.x, y: y + 18, w: inner.w, h: 26 }, biome_labels(), mut bi, mut st.biome_dd_open) {
-                    if st.creator_locked {
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.biome = idx_to_biome(bi)
-                        st.doc.verbatim_json = ""
-                        push_undo_snapshot(mut st)
-                        res.reload_3d_stage = true
-                    }
-                }
-                y = y + 50
-                ui.draw_text_at("Lighting Mood", inner.x, y + 2, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
-                let li = lighting_to_idx(st.doc.lighting)
-                if fletch_ui.ui_dropdown(mut ui, 321u32, fletch_core.Rect { x: inner.x, y: y + 18, w: inner.w, h: 26 }, lighting_labels(), mut li, mut st.lighting_dd_open) {
-                    if st.creator_locked {
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.lighting = idx_to_lighting(li)
-                        st.doc.verbatim_json = ""
-                        push_undo_snapshot(mut st)
-                        res.reload_3d_stage = true
-                    }
-                }
-                y = y + 50
-                let sc_i = fletch_ui.ui_stepper_i32(mut ui, 322u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 26 }, "Screens", st.doc.screen_count.to_i32(), 1, 20)
-                if sc_i.to_u32() != st.doc.screen_count {
-                    if st.creator_locked {
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.screen_count = sc_i.to_u32()
-                        st.doc.verbatim_json = ""
-                        push_undo_snapshot(mut st)
-                        res.reload_3d_stage = true
-                    }
-                }
-                y = y + 32
-                let diff_i = fletch_ui.ui_stepper_i32(mut ui, 323u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 26 }, "Stars", st.doc.difficulty.to_i32(), 1, 5)
-                if diff_i.to_u32() != st.doc.difficulty {
-                    if st.creator_locked {
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.difficulty = diff_i.to_u32()
-                        st.doc.verbatim_json = ""
-                        push_undo_snapshot(mut st)
-                    }
-                }
-                y = y + 32
-                let par_i = fletch_ui.ui_stepper_i32(mut ui, 324u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 26 }, "Par (s)", st.doc.par_time_sec.to_i32(), 10, 300)
-                if par_i.to_u32() != st.doc.par_time_sec {
-                    if st.creator_locked {
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.par_time_sec = par_i.to_u32()
-                        st.doc.verbatim_json = ""
-                        push_undo_snapshot(mut st)
-                    }
-                }
-                y = y + 34
-                ui.draw_text_at("Card Accent", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
-                let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 120 }, mut st.doc.accent_color, mut st.color_state)
-                y = y + 144
-                ui.draw_text_at("Notes", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
-                let prev_desc = st.doc.description.clone()
-                if fletch_ui.ui_multiline_textbox(mut ui, 326u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 64 }, mut st.doc.description, mut st.desc_state, 240u64) {
-                    if st.creator_locked {
-                        st.doc.description = prev_desc
-                        st.status_banner = "Locked by Creator Seal"
-                    } else {
-                        st.doc.verbatim_json = ""
-                        let _ = st.doc.refresh_codes()
-                    }
-                }
-                y = y + 88
-                if st.doc.selected_idx() is .Some(si) && y + 54 <= inner.y + inner.h {
-                    let e = st.doc.entities[si]
-                    ui.draw_text_at("Sel: ${mango_studio_core.studio_entity_kind_label(e.kind)} (${e.x_px.to_i32()},${e.y_px.to_i32()})", inner.x, y, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
-                    let hw = (inner.w - 6) / 2
-                    if fletch_ui.ui_button(mut ui, 328u32, fletch_core.Rect { x: inner.x, y: y + 18, w: hw, h: 26 }, "Duplicate") {
+                let sub_tabs: [str; 2] = ["Stage", "Entity"]
+                let _ = fletch_ui.ui_tabs(mut ui, 319u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, sub_tabs, mut st.inspector_subtab)
+                y = y + 30
+                if st.inspector_subtab == 0 {
+                    ui.draw_text_at("Biome", inner.x, y + 2, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let bi = biome_to_idx(st.doc.biome)
+                    if fletch_ui.ui_dropdown(mut ui, 320u32, fletch_core.Rect { x: inner.x, y: y + 18, w: inner.w, h: 26 }, biome_labels(), mut bi, mut st.biome_dd_open) {
                         if st.creator_locked {
                             st.status_banner = "Locked by Creator Seal"
-                        } else if st.doc.duplicate_selected() is .Some(_) {
+                        } else {
+                            st.doc.biome = idx_to_biome(bi)
+                            st.doc.verbatim_json = ""
                             push_undo_snapshot(mut st)
                             res.reload_3d_stage = true
                         }
                     }
-                    if fletch_ui.ui_button(mut ui, 327u32, fletch_core.Rect { x: inner.x + hw + 6, y: y + 18, w: hw, h: 26 }, "Delete") {
+                    y = y + 48
+                    ui.draw_text_at("Lighting Mood", inner.x, y + 2, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let li = lighting_to_idx(st.doc.lighting)
+                    if fletch_ui.ui_dropdown(mut ui, 321u32, fletch_core.Rect { x: inner.x, y: y + 18, w: inner.w, h: 26 }, lighting_labels(), mut li, mut st.lighting_dd_open) {
                         if st.creator_locked {
                             st.status_banner = "Locked by Creator Seal"
-                        } else if st.doc.remove_selected() {
+                        } else {
+                            st.doc.lighting = idx_to_lighting(li)
+                            st.doc.verbatim_json = ""
                             push_undo_snapshot(mut st)
                             res.reload_3d_stage = true
                         }
+                    }
+                    y = y + 48
+                    if fletch_ui.ui_button(mut ui, 329u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Goal: ${st.doc.clear_condition}") {
+                        if st.creator_locked {
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.clear_condition = clear_condition_next(st.doc.clear_condition)
+                            st.doc.verbatim_json = ""
+                            push_undo_snapshot(mut st)
+                        }
+                    }
+                    y = y + 30
+                    let sc_i = fletch_ui.ui_stepper_i32(mut ui, 322u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Screens", st.doc.screen_count.to_i32(), 1, 20)
+                    if sc_i.to_u32() != st.doc.screen_count {
+                        if st.creator_locked {
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.screen_count = sc_i.to_u32()
+                            st.doc.verbatim_json = ""
+                            push_undo_snapshot(mut st)
+                            res.reload_3d_stage = true
+                        }
+                    }
+                    y = y + 28
+                    let diff_i = fletch_ui.ui_stepper_i32(mut ui, 323u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Stars", st.doc.difficulty.to_i32(), 1, 5)
+                    if diff_i.to_u32() != st.doc.difficulty {
+                        if st.creator_locked {
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.difficulty = diff_i.to_u32()
+                            st.doc.verbatim_json = ""
+                            push_undo_snapshot(mut st)
+                        }
+                    }
+                    y = y + 28
+                    let par_i = fletch_ui.ui_stepper_i32(mut ui, 324u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Par (s)", st.doc.par_time_sec.to_i32(), 10, 300)
+                    if par_i.to_u32() != st.doc.par_time_sec {
+                        if st.creator_locked {
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.par_time_sec = par_i.to_u32()
+                            st.doc.verbatim_json = ""
+                            push_undo_snapshot(mut st)
+                        }
+                    }
+                    y = y + 30
+                    ui.draw_text_at("Card Accent", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 108 }, mut st.doc.accent_color, mut st.color_state)
+                    y = y + 130
+                    ui.draw_text_at("Notes", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
+                    let prev_desc = st.doc.description.clone()
+                    if fletch_ui.ui_multiline_textbox(mut ui, 326u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 58 }, mut st.doc.description, mut st.desc_state, 240u64) {
+                        if st.creator_locked {
+                            st.doc.description = prev_desc
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.verbatim_json = ""
+                            let _ = st.doc.refresh_codes()
+                        }
+                    }
+                } else {
+                    if st.doc.selected_idx() is .Some(si) {
+                        let e = st.doc.entities[si]
+                        ui.draw_text_at("${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", inner.x, y, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
+                        y = y + 20
+                        let max_x_i = std.num.max(64, st.doc.screen_count.to_i32() * mango_core.GAME_W.to_i32())
+                        let nx_i = fletch_ui.ui_stepper_i32(mut ui, 370u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "X px", e.x_px.to_i32(), 0, max_x_i)
+                        if nx_i != e.x_px.to_i32() {
+                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                            else { st.doc.entities[si].x_px = nx_i.to_f32(); st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                        }
+                        y = y + 28
+                        let ny_i = fletch_ui.ui_stepper_i32(mut ui, 371u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Y px", e.y_px.to_i32(), 32, 252)
+                        if ny_i != e.y_px.to_i32() {
+                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                            else { st.doc.entities[si].y_px = ny_i.to_f32(); st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                        }
+                        y = y + 28
+                        if is_resizable_kind(e.kind) {
+                            let cur_w = if e.kind == .Rail || e.kind == .SensorZone { e.rail_w_px.to_i32() } else { e.tile_w.to_i32() }
+                            let nw_i = fletch_ui.ui_stepper_i32(mut ui, 372u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, if e.kind == .Rail || e.kind == .SensorZone { "W px" } else { "Width" }, cur_w, if e.kind == .Rail || e.kind == .SensorZone { 32 } else { 1 }, if e.kind == .Rail || e.kind == .SensorZone { 640 } else { 20 })
+                            if nw_i != cur_w {
+                                if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                                else {
+                                    if e.kind == .Rail || e.kind == .SensorZone { st.doc.entities[si].rail_w_px = nw_i.to_f32() } else { st.doc.entities[si].tile_w = nw_i.to_u32() }
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                            }
+                            y = y + 28
+                            let cur_h = if e.kind == .Rail || e.kind == .SensorZone { e.rail_h_px.to_i32() } else { e.tile_h.to_i32() }
+                            let nh_i = fletch_ui.ui_stepper_i32(mut ui, 373u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, if e.kind == .Rail || e.kind == .SensorZone { "H px" } else { "Height" }, cur_h, if e.kind == .Rail || e.kind == .SensorZone { 32 } else { 1 }, if e.kind == .Rail || e.kind == .SensorZone { 320 } else { 12 })
+                            if nh_i != cur_h {
+                                if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                                else {
+                                    if e.kind == .Rail || e.kind == .SensorZone { st.doc.entities[si].rail_h_px = nh_i.to_f32() } else { st.doc.entities[si].tile_h = nh_i.to_u32() }
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                            }
+                            y = y + 28
+                        }
+                        match e.kind {
+                            .Platform | .PlatformPillar => {
+                                let slbl = if e.is_pillar || e.kind == .PlatformPillar { "Surface: Pillar" } else { "Surface: Terrace" }
+                                if fletch_ui.ui_button(mut ui, 374u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, slbl) && !st.creator_locked {
+                                    let to_pil = !(e.is_pillar || e.kind == .PlatformPillar)
+                                    st.doc.entities[si].is_pillar = to_pil
+                                    st.doc.entities[si].kind = if to_pil { .PlatformPillar } else { .Platform }
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .FloatPlatform => {
+                                let ml = if e.float_mode == 1u8 { "Mode: CRUMBLE" } else if e.float_mode == 2u8 { "Mode: RAIL" } else if e.float_mode == 3u8 { "Mode: WONDER_WAVE" } else { "Mode: STATIC" }
+                                if fletch_ui.ui_button(mut ui, 375u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, ml) && !st.creator_locked {
+                                    let nm = (e.float_mode + 1u8) % 4u8
+                                    st.doc.entities[si].float_mode = nm
+                                    st.doc.entities[si].is_crumble = nm == 1u8
+                                    st.doc.entities[si].variant_flag = nm == 2u8
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let ch_i = fletch_ui.ui_stepper_i32(mut ui, 376u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Channel", e.channel.to_i32(), 0, 4)
+                                if ch_i != e.channel.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].channel = ch_i.to_u8(); st.doc.entities[si].has_channel = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let spd_i = fletch_ui.ui_stepper_i32(mut ui, 377u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Speed", (e.speed * 10.0f32).to_i32(), 0, 60)
+                                if spd_i != (e.speed * 10.0f32).to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].speed = spd_i.to_f32() / 10.0f32; st.doc.entities[si].has_speed = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .Rail => {
+                                let ll = if e.rail_layout == 0u8 { "Layout: RECT" } else if e.rail_layout == 2u8 { "Layout: VERT" } else { "Layout: HORIZ" }
+                                if fletch_ui.ui_button(mut ui, 378u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, ll) && !st.creator_locked {
+                                    st.doc.entities[si].rail_layout = (e.rail_layout + 1u8) % 3u8
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let ec_i = fletch_ui.ui_stepper_i32(mut ui, 379u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "End Cap", e.end_cap.to_i32(), 0, 32)
+                                if ec_i != e.end_cap.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].end_cap = ec_i.to_f32(); st.doc.entities[si].has_end_cap = ec_i > 0
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .Spider | .JumpingSpider => {
+                                let hp_i = fletch_ui.ui_stepper_i32(mut ui, 380u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "HP", e.hp.to_i32(), 1, 5)
+                                if hp_i != e.hp.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].hp = hp_i.to_u8()
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let bs = e.boss
+                                if fletch_ui.ui_checkbox(mut ui, 381u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Boss Enemy", mut bs) && !st.creator_locked {
+                                    st.doc.entities[si].boss = bs
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let sv_i = fletch_ui.ui_stepper_i32(mut ui, 382u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Speed", e.speed.to_i32(), -120, 120)
+                                if sv_i != e.speed.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].speed = sv_i.to_f32(); st.doc.entities[si].has_speed = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .Bird | .FasterBird | .Fish | .FasterFish => {
+                                let bv_i = fletch_ui.ui_stepper_i32(mut ui, 383u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Speed", e.speed.to_i32(), -160, 160)
+                                if bv_i != e.speed.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].speed = bv_i.to_f32(); st.doc.entities[si].has_speed = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .CircularSaw => {
+                                let dl = if e.saw_dir < 0i8 { "Dir: CCW (-1)" } else { "Dir: CW (+1)" }
+                                if fletch_ui.ui_button(mut ui, 384u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, dl) && !st.creator_locked {
+                                    st.doc.entities[si].saw_dir = if e.saw_dir < 0i8 { 1i8 } else { -1i8 }
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .AxeTrap => {
+                                let al = if e.variant_flag { "Mode: SPIN" } else { "Mode: PENDULUM" }
+                                if fletch_ui.ui_button(mut ui, 385u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, al) && !st.creator_locked {
+                                    st.doc.entities[si].variant_flag = !e.variant_flag
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .WonderBud => {
+                                let rl = if e.reward_kind == 1u8 { "Reward: bounce" } else if e.reward_kind == 2u8 { "Reward: sparkle" } else { "Reward: coins" }
+                                if fletch_ui.ui_button(mut ui, 386u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, rl) && !st.creator_locked {
+                                    st.doc.entities[si].reward_kind = (e.reward_kind + 1u8) % 3u8
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .Vine => {
+                                let vl = if e.vine_brown { "Vine: brown" } else { "Vine: green" }
+                                if fletch_ui.ui_button(mut ui, 387u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, vl) && !st.creator_locked {
+                                    st.doc.entities[si].vine_brown = !e.vine_brown; st.doc.entities[si].has_vine_type = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .PSwitch => {
+                                let dur_i = fletch_ui.ui_stepper_i32(mut ui, 388u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Dur (s)", if e.has_pswitch_duration { e.pswitch_duration.to_i32() } else { 8 }, 1, 30)
+                                if dur_i != (if e.has_pswitch_duration { e.pswitch_duration.to_i32() } else { 8 }) && !st.creator_locked {
+                                    st.doc.entities[si].pswitch_duration = dur_i.to_f32(); st.doc.entities[si].has_pswitch_duration = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                let ch_i = fletch_ui.ui_stepper_i32(mut ui, 389u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Channel", e.channel.to_i32(), 0, 4)
+                                if ch_i != e.channel.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].channel = ch_i.to_u8(); st.doc.entities[si].has_channel = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                            }
+                            .Coin | .SensorZone => {
+                                let ch_i = fletch_ui.ui_stepper_i32(mut ui, 390u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Channel", e.channel.to_i32(), 0, 4)
+                                if ch_i != e.channel.to_i32() && !st.creator_locked {
+                                    st.doc.entities[si].channel = ch_i.to_u8(); st.doc.entities[si].has_channel = true
+                                    st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                }
+                                y = y + 28
+                                if e.kind == .SensorZone {
+                                    let on_b = e.sensor_once
+                                    if fletch_ui.ui_checkbox(mut ui, 391u32, fletch_core.Rect { x: inner.x, y, w: inner.w, h: 24 }, "Trigger Once", mut on_b) && !st.creator_locked {
+                                        st.doc.entities[si].sensor_once = on_b; st.doc.entities[si].has_sensor_once = true
+                                        st.doc.verbatim_json = ""; push_undo_snapshot(mut st); res.reload_3d_stage = true
+                                    }
+                                    y = y + 28
+                                }
+                            }
+                            _ => {}
+                        }
+                        if y + 32 <= inner.y + inner.h {
+                            let hw = (inner.w - 6) / 2
+                            if fletch_ui.ui_button(mut ui, 328u32, fletch_core.Rect { x: inner.x, y: y + 4, w: hw, h: 26 }, "Duplicate") {
+                                if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                                else if st.doc.duplicate_selected() is .Some(_) { push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                            }
+                            if fletch_ui.ui_button(mut ui, 327u32, fletch_core.Rect { x: inner.x + hw + 6, y: y + 4, w: hw, h: 26 }, "Delete") {
+                                if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                                else if st.doc.remove_selected() { push_undo_snapshot(mut st); res.reload_3d_stage = true }
+                            }
+                        }
+                    } else {
+                        ui.draw_text_at("Select an entity to inspect.", inner.x, y + 6, fletch_core.Rgba.rgb(164u8, 178u8, 204u8))
                     }
                 }
             }
             .Layers => {
                 let ly = inner.y
+                let hdr_w = std.num.max(80, inner.w - 60)
                 let t_row = fletch_ui.UiOutlineRowState { has_children: true, expanded: st.layer_terrain_open, selected: false }
-                let _ = fletch_ui.ui_outline_row(mut ui, 340u32, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 24 }, "Terrain & Plats", 0, mut t_row)
+                let _ = fletch_ui.ui_outline_row(mut ui, 340u32, fletch_core.Rect { x: inner.x, y: ly, w: hdr_w, h: 24 }, "Terrain & Plats", 0, mut t_row)
                 st.layer_terrain_open = t_row.expanded
+                if fletch_ui.ui_button(mut ui, 343u32, fletch_core.Rect { x: inner.x + hdr_w + 4, y: ly + 1, w: 26, h: 22 }, if st.layer_terrain_vis { "V" } else { "H" }) {
+                    st.layer_terrain_vis = !st.layer_terrain_vis
+                }
+                if fletch_ui.ui_button(mut ui, 344u32, fletch_core.Rect { x: inner.x + hdr_w + 32, y: ly + 1, w: 26, h: 22 }, if st.layer_terrain_lock { "L" } else { "U" }) {
+                    st.layer_terrain_lock = !st.layer_terrain_lock
+                }
                 ly = ly + 26
                 if st.layer_terrain_open {
                     for i in 0..st.doc.entities.len() {
                         let e = st.doc.entities[i]
-                        if (e.kind == .Platform || e.kind == .PlatformPillar || e.kind == .Bridge || e.kind == .FloatPlatform || e.kind == .Rail || e.kind == .TrackRail || e.kind == .Vine || e.kind == .Rope || e.kind == .Ladder || e.kind == .FloorGap || e.kind == .SensorZone) && ly + 22 < inner.y + inner.h {
+                        if entity_layer_group(e.kind) == 0u8 && ly + 22 < inner.y + inner.h {
                             let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
                             if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                 st.doc.selected_entity_id = e.id
@@ -995,13 +1528,43 @@ pub fn draw_studio_frame(
                 }
                 if ly + 26 < inner.y + inner.h {
                     let c_row = fletch_ui.UiOutlineRowState { has_children: true, expanded: st.layer_collect_open, selected: false }
-                    let _ = fletch_ui.ui_outline_row(mut ui, 341u32, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 24 }, "Collectibles", 0, mut c_row)
+                    let _ = fletch_ui.ui_outline_row(mut ui, 341u32, fletch_core.Rect { x: inner.x, y: ly, w: hdr_w, h: 24 }, "Collectibles", 0, mut c_row)
                     st.layer_collect_open = c_row.expanded
+                    if fletch_ui.ui_button(mut ui, 345u32, fletch_core.Rect { x: inner.x + hdr_w + 4, y: ly + 1, w: 26, h: 22 }, if st.layer_collect_vis { "V" } else { "H" }) {
+                        st.layer_collect_vis = !st.layer_collect_vis
+                    }
+                    if fletch_ui.ui_button(mut ui, 346u32, fletch_core.Rect { x: inner.x + hdr_w + 32, y: ly + 1, w: 26, h: 22 }, if st.layer_collect_lock { "L" } else { "U" }) {
+                        st.layer_collect_lock = !st.layer_collect_lock
+                    }
                     ly = ly + 26
                     if st.layer_collect_open {
                         for i in 0..st.doc.entities.len() {
                             let e = st.doc.entities[i]
-                            if (e.kind == .Coin || e.kind == .WonderCoin || e.kind == .Star || e.kind == .StarGreen || e.kind == .StarRed || e.kind == .WonderFlower || e.kind == .WonderSeed || e.kind == .SecretStash || e.kind == .GoalStar) && ly + 22 < inner.y + inner.h {
+                            if entity_layer_group(e.kind) == 1u8 && ly + 22 < inner.y + inner.h {
+                                let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
+                                if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
+                                    st.doc.selected_entity_id = e.id
+                                }
+                                ly = ly + 23
+                            }
+                        }
+                    }
+                }
+                if ly + 26 < inner.y + inner.h {
+                    let e_row = fletch_ui.UiOutlineRowState { has_children: true, expanded: st.layer_enemies_open, selected: false }
+                    let _ = fletch_ui.ui_outline_row(mut ui, 342u32, fletch_core.Rect { x: inner.x, y: ly, w: hdr_w, h: 24 }, "Enemies & Hazards", 0, mut e_row)
+                    st.layer_enemies_open = e_row.expanded
+                    if fletch_ui.ui_button(mut ui, 347u32, fletch_core.Rect { x: inner.x + hdr_w + 4, y: ly + 1, w: 26, h: 22 }, if st.layer_enemies_vis { "V" } else { "H" }) {
+                        st.layer_enemies_vis = !st.layer_enemies_vis
+                    }
+                    if fletch_ui.ui_button(mut ui, 348u32, fletch_core.Rect { x: inner.x + hdr_w + 32, y: ly + 1, w: 26, h: 22 }, if st.layer_enemies_lock { "L" } else { "U" }) {
+                        st.layer_enemies_lock = !st.layer_enemies_lock
+                    }
+                    ly = ly + 26
+                    if st.layer_enemies_open {
+                        for i in 0..st.doc.entities.len() {
+                            let e = st.doc.entities[i]
+                            if entity_layer_group(e.kind) == 2u8 && ly + 22 < inner.y + inner.h {
                                 let row = fletch_ui.UiOutlineRowState { has_children: false, expanded: false, selected: e.id == st.doc.selected_entity_id }
                                 if fletch_ui.ui_outline_row(mut ui, 400u32 + e.id, fletch_core.Rect { x: inner.x, y: ly, w: inner.w, h: 22 }, "${mango_studio_core.studio_entity_kind_label(e.kind)} #${e.id}", 1, mut row) {
                                     st.doc.selected_entity_id = e.id

@@ -99,6 +99,31 @@ pub fn builtin_studio_prefabs() -> Vec<StudioPrefab> {
                 StudioPrefabEntity { dx_px: 128.0f32, dy_px: 32.0f32, kind: .Spider, tile_w: 1u32, tile_h: 1u32 },
             ],
         },
+        StudioPrefab {
+            id: "prefab_saw_gauntlet",
+            name: "Circular Saw Gauntlet",
+            subtitle: "Elevated terrace flanked by patrolling saw + high coins",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 0.0f32, kind: .Platform, tile_w: 4u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 48.0f32, dy_px: -32.0f32, kind: .CircularSaw, tile_w: 1u32, tile_h: 1u32, has_patrol: true, patrol_dx0: -48.0f32, patrol_dx1: 96.0f32, saw_dir: 1i8 },
+                StudioPrefabEntity { dx_px: 32.0f32, dy_px: -76.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 64.0f32, dy_px: -92.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: 96.0f32, dy_px: -76.0f32, kind: .Coin, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
+        StudioPrefab {
+            id: "prefab_wonder_shrine",
+            name: "Wonder Flower Shrine",
+            subtitle: "Wonder Flower pedestal with bounce buds & Wonder Seed reward",
+            is_builtin: true,
+            entities: [
+                StudioPrefabEntity { dx_px: 0.0f32, dy_px: 0.0f32, kind: .PlatformPillar, tile_w: 2u32, tile_h: 1u32, is_pillar: true },
+                StudioPrefabEntity { dx_px: 32.0f32, dy_px: -48.0f32, kind: .WonderFlower, tile_w: 1u32, tile_h: 1u32 },
+                StudioPrefabEntity { dx_px: -48.0f32, dy_px: 32.0f32, kind: .WonderBud, tile_w: 1u32, tile_h: 1u32, reward_kind: 1u8 },
+                StudioPrefabEntity { dx_px: 128.0f32, dy_px: -96.0f32, kind: .WonderSeed, tile_w: 1u32, tile_h: 1u32 },
+            ],
+        },
     ]
 }
 
