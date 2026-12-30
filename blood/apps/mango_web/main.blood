@@ -172,6 +172,32 @@ pub struct MangoWebSession {
     pub last_cam_tgt_y: f32 = 2.40f32
     pub last_cam_fovy: f32 = 0.0f32
     pub playtest_step_count: u32 = 0u32
+    pub last_waterfall_intensity: f32 = 0.0f32
+    pub last_waterfall_pan: f32 = 0.0f32
+    pub last_saw_intensity: f32 = 0.0f32
+    pub last_saw_pan: f32 = 0.0f32
+    pub last_event_pan: f32 = 0.0f32
+    pub last_surface_idx: u32 = 0u32
+    pub micro_cue_mask: u32 = 0u32
+}
+
+priv fn surface_to_u32(s: mango_core.SurfaceMaterialId) -> u32 {
+    match s {
+        .Grass => 0u32,
+        .Wood => 1u32,
+        .Leaf => 2u32,
+        .Stone => 3u32,
+        .Brick => 4u32,
+        .Cloud => 5u32,
+        .Ice => 6u32,
+        .Snow => 7u32,
+        .LavaCrust => 8u32,
+        .Starlight => 9u32,
+    }
+}
+
+priv fn stereo_pan_for(world_x: f32, cam_x: f32) -> f32 {
+    std.f32.clamp((world_x - cam_x) / 5.5f32, -0.75f32, 0.75f32)
 }
 
 priv fn studio_preset_params(preset_idx: u8) -> (f32, f32, f32, f32) {
@@ -318,6 +344,13 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.next_life_score = 1000u32
     sess.last_bud_reward_packed = 0u32
     sess.bloom_hop_count = 0u32
+    sess.last_waterfall_intensity = 0.0f32
+    sess.last_waterfall_pan = 0.0f32
+    sess.last_saw_intensity = 0.0f32
+    sess.last_saw_pan = 0.0f32
+    sess.last_event_pan = 0.0f32
+    sess.last_surface_idx = 0u32
+    sess.micro_cue_mask = 0u32
 }
 
 priv fn count_doc_coins(doc: view mango_studio_core.StudioDoc) -> u32 {
@@ -488,6 +521,23 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     if sess.fw.wonder_active && !sess.prev_wonder { m = m | SFX_WONDER_BLOOM }
     if rep.goal_reached && !sess.prev_goal { m = m | SFX_GOAL_WIN }
     if rep.game_over { m = m | SFX_GAME_OVER }
+    sess.last_surface_idx = surface_to_u32(if rep.on_wood_surface { .Wood } else { rep.grounded_surface })
+    sess.last_event_pan = stereo_pan_for(rep.event_world_x, sess.cam_rig.cam_x)
+    sess.last_waterfall_intensity = rep.nearest_waterfall_intensity
+    sess.last_waterfall_pan = stereo_pan_for(rep.nearest_waterfall_x, sess.cam_rig.cam_x)
+    sess.last_saw_intensity = rep.nearest_saw_intensity
+    sess.last_saw_pan = stereo_pan_for(rep.nearest_saw_x, sess.cam_rig.cam_x)
+    let mc = 0u32
+    if rep.ledge_vaulted { mc = mc | 1u32 }
+    if rep.vine_mantled { mc = mc | 2u32 }
+    if rep.lava_seared { mc = mc | 4u32 }
+    if rep.fish_dived { mc = mc | 8u32 }
+    if rep.p_switch_warn { mc = mc | 16u32 }
+    if rep.goal_locked_bumped { mc = mc | 32u32 }
+    if rep.drown_hurt { mc = mc | 64u32 }
+    if rep.keys_collected > sess.prev_keys { mc = mc | 128u32 }
+    if rep.p_switches_triggered > sess.prev_p_switches { mc = mc | 256u32 }
+    sess.micro_cue_mask = sess.micro_cue_mask | mc
     sess.prev_coins = rep.coins_collected
     sess.prev_wc = rep.wonder_coins_collected
     sess.prev_green_stars = rep.green_stars_collected
@@ -1129,6 +1179,13 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
         out_f32[20u64] = sess.last_cam_tgt_y
         out_f32[21u64] = sess.last_cam_fovy
     }
+    if out_f32.len() >= 27u64 {
+        out_f32[22u64] = sess.last_waterfall_intensity
+        out_f32[23u64] = sess.last_waterfall_pan
+        out_f32[24u64] = sess.last_saw_intensity
+        out_f32[25u64] = sess.last_saw_pan
+        out_f32[26u64] = sess.last_event_pan
+    }
     out_u32[0u64] = sess.fw.hearts
     out_u32[1u64] = sess.fw.max_hearts
     out_u32[2u64] = sess.fw.coins_collected
@@ -1154,6 +1211,10 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     if out_u32.len() >= 22u64 {
         out_u32[20u64] = sess.playtest_step_count
         out_u32[21u64] = if sess.studio_step_paused { 1u32 } else { 0u32 }
+    }
+    if out_u32.len() >= 24u64 {
+        out_u32[22u64] = sess.last_surface_idx
+        out_u32[23u64] = sess.micro_cue_mask
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -1373,6 +1434,12 @@ pub fn mango_web_step_and_render(
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     let sfx_mask = 0u32
     sess.sfx_aux_flags = 0u32
+    sess.micro_cue_mask = 0u32
+    sess.last_waterfall_intensity = 0.0f32
+    sess.last_waterfall_pan = 0.0f32
+    sess.last_saw_intensity = 0.0f32
+    sess.last_saw_pan = 0.0f32
+    sess.last_event_pan = 0.0f32
     sess.frame_seq = sess.frame_seq + 1u32
     sess.t_sec = sess.t_sec + dt
     if sess.toast_timer > 0.0f32 {

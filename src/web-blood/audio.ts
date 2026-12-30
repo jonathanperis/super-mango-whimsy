@@ -35,6 +35,37 @@ export const SFX_BRIDGE_CRUMBLE = 536870912;
 export const SFX_EXTRA_LIFE = 1073741824;
 export const SFX_KEY_SWITCH = 2147483648; // Bit 31 (0x80000000): always test with `!== 0`, never `> 0`.
 
+export const MICRO_LEDGE_VAULT = 1;
+export const MICRO_VINE_MANTLE = 2;
+export const MICRO_LAVA_SEAR = 4;
+export const MICRO_FISH_DIVE = 8;
+export const MICRO_P_SWITCH_WARN = 16;
+export const MICRO_GOAL_LOCKED = 32;
+export const MICRO_DROWN_HURT = 64;
+export const MICRO_KEY_PICKUP = 128;
+export const MICRO_P_SWITCH_PRESS = 256;
+
+export interface SurfaceAudioProfile {
+  readonly step: 'mango_step_grass' | 'mango_step_wood';
+  readonly land: 'mango_land_grass' | 'mango_land_wood';
+  readonly rateMul: number;
+  readonly gainMul: number;
+}
+
+/** Matches `mango_core.SurfaceMaterialId` enum order (0..9) and `src/audio/audioManager.ts`. */
+export const SURFACE_AUDIO_PROFILES: readonly SurfaceAudioProfile[] = [
+  { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.0, gainMul: 1.0 },   // 0 Grass
+  { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.0, gainMul: 1.0 },     // 1 Wood
+  { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.06, gainMul: 0.92 }, // 2 Leaf
+  { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.18, gainMul: 1.04 },   // 3 Stone
+  { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.24, gainMul: 1.06 },   // 4 Brick
+  { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.78, gainMul: 0.76 }, // 5 Cloud
+  { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 1.38, gainMul: 0.94 },   // 6 Ice
+  { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 0.86, gainMul: 0.88 }, // 7 Snow
+  { step: 'mango_step_wood', land: 'mango_land_wood', rateMul: 0.92, gainMul: 1.06 },   // 8 LavaCrust
+  { step: 'mango_step_grass', land: 'mango_land_grass', rateMul: 1.12, gainMul: 0.90 }, // 9 Starlight
+];
+
 export const COIN_COMBO_SEMITONES: readonly number[] = [0, 2, 4, 7, 9, 12, 14, 16, 19];
 const COIN_COMBO_RESET_MS = 1400;
 const AUDIO_STORAGE_KEY = 'super_mango_audio_v1';
@@ -97,6 +128,9 @@ export type AudioVolumeChannel = 'master' | 'music' | 'sfx' | 'ambience';
 
 export interface SfxMaskContext {
   pan?: number;
+  eventPan?: number;
+  surfaceIdx?: number;
+  microCueMask?: number;
   stompCombo?: number;
   bridgeCreak?: boolean;
   floatCrumble?: boolean;
@@ -130,17 +164,20 @@ export function computeStereoPan(playerWorldX: number, camWorldX: number): numbe
 
 /** Matches `mango_core.eval_world1_intensity_curve` for World 1's 3 phase-locked stems. */
 export function evalWorld1StemGains(intensity: number, wonderActive: boolean): [number, number, number] {
-  const k = clamp(Number.isFinite(intensity) ? intensity : 0.35, 0, 1);
-  const bass = 0.52 + k * 0.24;
-  const flute = 0.34 + clamp((k - 0.12) / 0.75, 0, 1) * 0.38;
-  const perc = 0.18 + clamp((k - 0.28) / 0.65, 0, 1) * (wonderActive ? 0.56 : 0.44);
-  return [bass, flute, perc];
+  const x = clamp(Number.isFinite(intensity) ? intensity : 0.35, 0, 1);
+  const whimsyBoost = wonderActive ? 0.18 : 0.0;
+  const bass = 0.78 + 0.16 * x;
+  const fm = Math.min(1.0, x * 1.45);
+  const flute = 0.45 + 0.55 * fm;
+  const sparkle = clamp(0.06 + 0.9 * Math.pow(x, 1.25) + whimsyBoost, 0.06, 1.02);
+  return [bass, flute, sparkle];
 }
 
 export class BloodWebAudio {
   private basePath: string;
   private ctx: AudioContext | null = null;
   private limiter: DynamicsCompressorNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private musicShimmer: BiquadFilterNode | null = null;
@@ -149,6 +186,8 @@ export class BloodWebAudio {
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private wfLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
+  private sawLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
   private sfxBuffers = new Map<string, AudioBuffer>();
   private musicCache = new Map<string, AudioBuffer>();
   private activeStems: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
@@ -225,15 +264,16 @@ export class BloodWebAudio {
     const ctx = new AC();
     this.ctx = ctx;
 
-    // Safety dynamics limiter before destination so stacked SFX/stems never clip
+    // Transparent master-bus safety limiter + bus compressor matching `src/audio/audioManager.ts`
     let dest: AudioNode = ctx.destination;
+    let busCompDest: AudioNode | null = null;
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const lim = ctx.createDynamicsCompressor();
-      lim.threshold.value = -3;
-      lim.knee.value = 12;
+      lim.threshold.value = -4;
+      lim.knee.value = 8;
       lim.ratio.value = 10;
-      lim.attack.value = 0.004;
-      lim.release.value = 0.14;
+      lim.attack.value = 0.002;
+      lim.release.value = 0.12;
       lim.connect(ctx.destination);
       this.limiter = lim;
       dest = lim;
@@ -243,13 +283,26 @@ export class BloodWebAudio {
     this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
     this.masterGain.connect(dest);
 
-    let busDest: AudioNode = this.masterGain;
+    busCompDest = this.masterGain;
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 18;
+      comp.ratio.value = 3.5;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.18;
+      comp.connect(this.masterGain);
+      this.compressor = comp;
+      busCompDest = comp;
+    }
+
+    let busDest: AudioNode = busCompDest;
     if (typeof ctx.createBiquadFilter === 'function') {
       const warmth = ctx.createBiquadFilter();
       warmth.type = 'lowshelf';
       warmth.frequency.value = 175;
       warmth.gain.value = 1.8;
-      warmth.connect(this.masterGain);
+      warmth.connect(busCompDest);
       busDest = warmth;
     }
 
@@ -858,9 +911,101 @@ export class BloodWebAudio {
     else this.playToneBurst([523.25, 659.25, 783.99, 1046.5], 0.036, 0.18, 0.055, 'triangle');
   }
 
+  private updateProximityLoop(kind: 'waterfall' | 'saw', intensity: number, pan: number): void {
+    const ctx = this.ctx;
+    const inten = Number.isFinite(intensity) ? clamp(intensity, 0, 1) : 0;
+    const cur = kind === 'waterfall' ? this.wfLoop : this.sawLoop;
+    if (!ctx || ctx.state === 'closed' || this.disposed) return;
+    const now = ctx.currentTime;
+    if (this.muted || ctx.state !== 'running' || !this.sfxGain || inten <= 0.01) {
+      if (cur) {
+        try {
+          cur.gain.gain.setTargetAtTime(0.0001, now, 0.12);
+        } catch {}
+        if (now - cur.lastActiveAt > 2.2) {
+          this.stopSingleLoop(cur);
+          if (kind === 'waterfall') this.wfLoop = null;
+          else this.sawLoop = null;
+        }
+      }
+      return;
+    }
+    let loop = cur;
+    if (!loop) {
+      const buf = kind === 'waterfall' ? this.noiseBuffer : this.sfxBuffers.get('saw_whir') ?? null;
+      if (!buf) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      let filter: BiquadFilterNode | null = null;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      let panner: StereoPannerNode | null = null;
+      if (typeof ctx.createStereoPanner === 'function') {
+        panner = ctx.createStereoPanner();
+        panner.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.75, 0.75);
+      }
+      if (kind === 'waterfall' && typeof ctx.createBiquadFilter === 'function') {
+        filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 680;
+        filter.Q.value = 0.55;
+        src.connect(filter);
+        filter.connect(gain);
+      } else {
+        src.connect(gain);
+      }
+      if (panner) {
+        gain.connect(panner);
+        panner.connect(this.sfxGain);
+      } else {
+        gain.connect(this.sfxGain);
+      }
+      src.start(now);
+      loop = { src, filter, gain, panner, lastActiveAt: now };
+      if (kind === 'waterfall') this.wfLoop = loop;
+      else this.sawLoop = loop;
+    }
+    loop.lastActiveAt = now;
+    const peak = kind === 'waterfall' ? 0.14 : 0.22;
+    try {
+      loop.gain.gain.setTargetAtTime(inten * peak, now, 0.08);
+      if (loop.panner) loop.panner.pan.setTargetAtTime(clamp(Number.isFinite(pan) ? pan : 0, -0.75, 0.75), now, 0.06);
+    } catch {}
+  }
+
+  private stopSingleLoop(loop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null }): void {
+    try { loop.src.stop(); } catch {}
+    try { loop.src.disconnect(); } catch {}
+    try { loop.filter?.disconnect(); } catch {}
+    try { loop.gain.disconnect(); } catch {}
+    try { loop.panner?.disconnect(); } catch {}
+  }
+
+  private stopProximityLoops(): void {
+    if (this.wfLoop) {
+      this.stopSingleLoop(this.wfLoop);
+      this.wfLoop = null;
+    }
+    if (this.sawLoop) {
+      this.stopSingleLoop(this.sawLoop);
+      this.sawLoop = null;
+    }
+  }
+
+  setWaterfallProximity(intensity: number, pan = 0): void {
+    this.updateProximityLoop('waterfall', intensity, pan);
+  }
+
+  setSawProximity(intensity: number, pan = 0): void {
+    this.updateProximityLoop('saw', intensity, pan);
+  }
+
   playSfxMask(mask: number, sfxCtx: SfxMaskContext = {}): void {
+    const micro = sfxCtx.microCueMask ?? 0;
     const hasAux = Boolean(
-      sfxCtx.bridgeCreak ||
+      micro ||
+        sfxCtx.bridgeCreak ||
         sfxCtx.floatCrumble ||
         sfxCtx.axeWhoosh ||
         sfxCtx.flameErupt ||
@@ -871,6 +1016,9 @@ export class BloodWebAudio {
     );
     if ((!mask && !hasAux) || this.muted || !this.ctx || !this.sfxGain || this.ctx.state !== 'running') return;
     const pan = clamp(Number.isFinite(sfxCtx.pan) ? sfxCtx.pan! : 0, -0.85, 0.85);
+    const evPan = clamp(Number.isFinite(sfxCtx.eventPan) ? sfxCtx.eventPan! : pan, -0.85, 0.85);
+    const surfIdx = clamp(Math.round(Number.isFinite(sfxCtx.surfaceIdx) ? sfxCtx.surfaceIdx! : 0), 0, SURFACE_AUDIO_PROFILES.length - 1);
+    const surfProf = SURFACE_AUDIO_PROFILES[surfIdx];
 
     if ((mask & SFX_UI_CLICK) !== 0) this.playUiClick();
 
@@ -888,15 +1036,15 @@ export class BloodWebAudio {
     if ((mask & SFX_FAST_FALL) !== 0) this.playFlourish('fast_fall', pan);
 
     if ((mask & SFX_LAND_WOOD) !== 0 && this.allowTrigger('land', 55)) {
-      this.playBuffer('mango_land_wood', { gain: 0.62, rate: jitterRate(0.06), pan });
+      this.playBuffer('mango_land_wood', { gain: 0.62 * surfProf.gainMul, rate: surfProf.rateMul * jitterRate(0.06), pan });
     } else if ((mask & SFX_LAND_GRASS) !== 0 && this.allowTrigger('land', 55)) {
-      this.playBuffer('mango_land_grass', { gain: 0.56, rate: jitterRate(0.06), pan });
+      this.playBuffer(surfProf.land, { gain: 0.56 * surfProf.gainMul, rate: surfProf.rateMul * jitterRate(0.06), pan });
     }
 
     if ((mask & SFX_STEP_WOOD) !== 0 && this.allowTrigger('step', 55)) {
-      this.playBuffer('mango_step_wood', { gain: 0.42, rate: jitterRate(0.07), pan });
+      this.playBuffer('mango_step_wood', { gain: 0.42 * surfProf.gainMul, rate: surfProf.rateMul * jitterRate(0.07), pan });
     } else if ((mask & SFX_STEP_GRASS) !== 0 && this.allowTrigger('step', 55)) {
-      this.playBuffer('mango_step_grass', { gain: 0.36, rate: jitterRate(0.07), pan });
+      this.playBuffer(surfProf.step, { gain: 0.36 * surfProf.gainMul, rate: surfProf.rateMul * jitterRate(0.07), pan });
     }
 
     if ((mask & SFX_SKID) !== 0 && this.allowTrigger('skid', 110)) {
@@ -919,22 +1067,43 @@ export class BloodWebAudio {
       this.playBuffer('float_crumble', { gain: 0.60, rate: jitterRate(0.05), pan });
     }
     if (sfxCtx.axeWhoosh && this.allowTrigger('axe_whoosh', 240)) {
-      this.playBuffer('axe_whoosh', { gain: 0.54, rate: jitterRate(0.05), pan });
+      this.playBuffer('axe_whoosh', { gain: 0.54, rate: jitterRate(0.05), pan: evPan });
     }
     if (sfxCtx.flameErupt && this.allowTrigger('flame_erupt', 300)) {
-      this.playBuffer('flame_erupt', { gain: 0.58, rate: jitterRate(0.05), pan });
+      this.playBuffer('flame_erupt', { gain: 0.58, rate: jitterRate(0.05), pan: evPan });
     }
     if (sfxCtx.fishBreach && this.allowTrigger('fish_breach', 280)) {
-      this.playBuffer('fish_breach', { gain: 0.52, rate: jitterRate(0.06), pan });
+      this.playBuffer('fish_breach', { gain: 0.52, rate: jitterRate(0.06), pan: evPan });
+    }
+    if ((micro & MICRO_FISH_DIVE) !== 0 && this.allowTrigger('fish_dive', 260)) {
+      this.playBuffer('water_splash', { gain: 0.44, rate: 0.84 * jitterRate(0.04), pan: evPan });
     }
     if (sfxCtx.birdChirp && this.allowTrigger('bird_chirp', 900)) {
-      this.playBuffer('bird_chirp', { gain: 0.42, rate: jitterRate(0.08), pan });
+      this.playBuffer('bird_chirp', { gain: 0.42, rate: jitterRate(0.08), pan: evPan });
     }
     if (sfxCtx.spiderHop && this.allowTrigger('spider_hop', 260)) {
-      this.playBuffer('spider_hop', { gain: 0.44, rate: jitterRate(0.06), pan });
+      this.playBuffer('spider_hop', { gain: 0.44, rate: jitterRate(0.06), pan: evPan });
     }
     if (sfxCtx.sawNear && this.allowTrigger('saw_whir', 420)) {
-      this.playBuffer('saw_whir', { gain: 0.30, rate: jitterRate(0.03), pan });
+      this.playBuffer('saw_whir', { gain: 0.30, rate: jitterRate(0.03), pan: evPan });
+    }
+    if ((micro & MICRO_LEDGE_VAULT) !== 0 && this.allowTrigger('ledge_vault', 140)) {
+      this.playBuffer('mango_jump', { gain: 0.42, rate: 1.22, pan });
+    }
+    if ((micro & MICRO_VINE_MANTLE) !== 0 && this.allowTrigger('vine_mantle', 160)) {
+      this.playBuffer('mango_climb', { gain: 0.50, rate: 1.18, pan });
+    }
+    if ((micro & MICRO_LAVA_SEAR) !== 0 && this.allowTrigger('lava_sear', 280)) {
+      this.playBuffer('flame_erupt', { gain: 0.68, rate: 0.85, pan });
+    }
+    if ((micro & MICRO_P_SWITCH_WARN) !== 0 && this.allowTrigger('p_switch_warn', 350)) {
+      this.playBuffer('ui_click', { gain: 0.58, rate: 1.38, pan });
+    }
+    if ((micro & MICRO_GOAL_LOCKED) !== 0 && this.allowTrigger('goal_locked', 850)) {
+      this.playBuffer('ui_click', { gain: 0.52, rate: 0.72, pan });
+    }
+    if ((micro & MICRO_DROWN_HURT) !== 0 && this.allowTrigger('drown_hurt', 450)) {
+      this.playBuffer('water_splash', { gain: 0.72, rate: 0.78, pan });
     }
     if ((mask & SFX_BRIDGE_CRUMBLE) !== 0 && this.allowTrigger('bridge_crumble', 80)) {
       this.playBuffer('bridge_crumble', { gain: 0.64, rate: jitterRate(0.06), pan });
@@ -1001,7 +1170,13 @@ export class BloodWebAudio {
     if ((mask & SFX_WONDER_BLOOM) !== 0) {
       this.playFlourish('wonder_bloom', pan);
     }
-    if ((mask & SFX_KEY_SWITCH) !== 0) {
+    if ((micro & MICRO_KEY_PICKUP) !== 0 && this.allowTrigger('key_pickup', 120)) {
+      this.playBuffer('star_pickup', { gain: 0.74, rate: 1.18, pan });
+    }
+    if ((micro & MICRO_P_SWITCH_PRESS) !== 0 && this.allowTrigger('p_switch_press', 120)) {
+      this.playBuffer('checkpoint_flag', { gain: 0.72, rate: 1.10, pan });
+    }
+    if ((mask & SFX_KEY_SWITCH) !== 0 && (micro & (MICRO_KEY_PICKUP | MICRO_P_SWITCH_PRESS)) === 0) {
       this.playFlourish('key_switch', pan);
     }
     if ((mask & SFX_EXTRA_LIFE) !== 0) {
@@ -1051,6 +1226,7 @@ export class BloodWebAudio {
 
   stopMusicForEdit(fadeSec = 0.25): void {
     this.fadeOutAndClearMusic(fadeSec);
+    this.stopProximityLoops();
     this.activeBiome = -1;
     this.loadingBiome = -1;
   }
@@ -1081,9 +1257,12 @@ export class BloodWebAudio {
       this.handleVisibility = null;
     }
     this.stopMusic();
+    this.stopProximityLoops();
     void this.duckRestoreAt;
     void this.limiter;
+    void this.compressor;
     this.limiter = null;
+    this.compressor = null;
     this.masterGain = null;
     this.musicFilter = null;
     this.musicShimmer = null;

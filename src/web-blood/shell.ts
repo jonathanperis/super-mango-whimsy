@@ -367,6 +367,13 @@ export interface BloodHudSnapshot {
   camFovy: number;
   playtestStepCount: number;
   playtestFramePaused: boolean;
+  waterfallIntensity: number;
+  waterfallPan: number;
+  sawIntensity: number;
+  sawPan: number;
+  eventPan: number;
+  surfaceIdx: number;
+  microCueMask: number;
 }
 
 export interface BloodWebController {
@@ -555,6 +562,13 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   camFovy: 28,
   playtestStepCount: 0,
   playtestFramePaused: false,
+  waterfallIntensity: 0,
+  waterfallPan: 0,
+  sawIntensity: 0,
+  sawPan: 0,
+  eventPan: 0,
+  surfaceIdx: 0,
+  microCueMask: 0,
 };
 
 function buildCampaignWorldTabs(
@@ -969,8 +983,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     let ioBlk = allocBlk(e, MAX_IO_BYTES);
-    const hudF32Blk = trackBlk(e, 96);
-    const hudU32Blk = trackBlk(e, 96);
+    const hudF32Blk = trackBlk(e, 112);
+    const hudU32Blk = trackBlk(e, 112);
     const skinCntBlk = trackBlk(e, 16);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
     let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
@@ -1490,10 +1504,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
-      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 24, hudU32Blk.p, 24);
+      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 28, hudU32Blk.p, 28);
       if (!okHud) return latestHud;
-      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 24);
-      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 24);
+      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 28);
+      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 28);
       const hf = u[11];
       latestHud.timerSec = f[0];
       latestHud.progress01 = f[1];
@@ -1517,6 +1531,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.camTgtX = f[19];
       latestHud.camTgtY = f[20];
       latestHud.camFovy = f[21];
+      latestHud.waterfallIntensity = f[22];
+      latestHud.waterfallPan = f[23];
+      latestHud.sawIntensity = f[24];
+      latestHud.sawPan = f[25];
+      latestHud.eventPan = f[26];
       latestHud.hearts = u[0];
       latestHud.maxHearts = u[1];
       latestHud.coins = u[2];
@@ -1550,6 +1569,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.totalKeys = u[19] >>> 16;
       latestHud.playtestStepCount = u[20];
       latestHud.playtestFramePaused = u[21] !== 0;
+      latestHud.surfaceIdx = u[22];
+      latestHud.microCueMask = u[23];
       return latestHud;
     };
 
@@ -2687,9 +2708,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const sawNear = (flags & FLAG_SFX_SAW_NEAR) !== 0;
           const stompCombo = (flags >>> 16) & 0x0f;
           const stereoPan = Math.max(-0.75, Math.min(0.75, (hSnap.playerXPx / 48.0 - hSnap.camX) / 5.5));
-          if (sfxMask || bridgeCreak || floatCrumble || axeWhoosh || flameErupt || fishBreach || birdChirp || spiderHop || sawNear) {
+          const microCueMask = hSnap.microCueMask;
+          if (sfxMask || microCueMask || bridgeCreak || floatCrumble || axeWhoosh || flameErupt || fishBreach || birdChirp || spiderHop || sawNear) {
             audio.playSfxMask(sfxMask, {
               pan: stereoPan,
+              eventPan: hSnap.eventPan,
+              surfaceIdx: hSnap.surfaceIdx,
+              microCueMask,
               stompCombo,
               bridgeCreak,
               floatCrumble,
@@ -2703,6 +2728,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               totalWonderCoins: hSnap.totalWonderCoins,
             });
           }
+          const loopsSilenced = qa.paused || (qa.inStudio && !studioPlaytestActive);
+          audio.setWaterfallProximity(loopsSilenced ? 0 : hSnap.waterfallIntensity, hSnap.waterfallPan);
+          audio.setSawProximity(loopsSilenced ? 0 : hSnap.sawIntensity, hSnap.sawPan);
           audio.setPaused(qa.paused);
           audio.setUnderwater(inWater);
           if (!qa.inStudio) void audio.setBiome(biome);

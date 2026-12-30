@@ -1317,6 +1317,11 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
         assert !r.shared_kit.axe_crest_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.axe_crest_gpu)
         assert !r.shared_kit.saw_bed_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.saw_bed_gpu)
         assert !r.shared_kit.wonder_plinth_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.wonder_plinth_gpu)
+        assert !r.shared_kit.axe_smear_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.axe_smear_gpu)
+        assert !r.shared_kit.saw_blur_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.saw_blur_gpu)
+        assert !r.shared_kit.float_skirt_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_skirt_gpu)
+        assert !r.shared_kit.float_bogie_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_bogie_gpu)
+        assert !r.shared_kit.float_crumble_seams_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_crumble_seams_gpu)
 
         let st2 = builtin_stage_1_1_visual()
         st2.biome = .CanopyGlade
@@ -1343,6 +1348,11 @@ test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload f
         assert !r.shared_kit.axe_crest_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.axe_crest_gpu)
         assert !r.shared_kit.saw_bed_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.saw_bed_gpu)
         assert !r.shared_kit.wonder_plinth_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.wonder_plinth_gpu)
+        assert !r.shared_kit.axe_smear_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.axe_smear_gpu)
+        assert !r.shared_kit.saw_blur_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.saw_blur_gpu)
+        assert !r.shared_kit.float_skirt_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_skirt_gpu)
+        assert !r.shared_kit.float_bogie_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_bogie_gpu)
+        assert !r.shared_kit.float_crumble_seams_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(r.shared_kit.float_crumble_seams_gpu)
 
         r.unload()
         assert r.shared_kit.fire_flame_gpu.is_none()
@@ -1946,6 +1956,53 @@ test "PR94 audio parity: volumes, mute, saw_whir cooldown, and swap_biome_music 
             st.apply_step_feedback(mut tr, rep_1up, false, 0u32, 0u32)
         }
         assert tr.duck_timer == 0.0f32
+        st.unload()
+    }
+}
+
+test "Wave 9 audio feedback handles 10-surface foley, Key vs P-Switch, and throttled goal-locked micro-cue" {
+    provide { fletch_audio.Headless.Audio(48000u32), fletch_core.Input.Test } {
+        let st = WorldAudioState.load_and_start_world1([], [], [], [])
+        let tr = AudioFeedbackTracker.new()
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.new(2.0f32, 1.0f32, 0.08f32),
+            player_vel: math.Vec3.new(2.5f32, 0.0f32, 0.0f32),
+            grounded: true,
+            on_slippery: true,
+            on_climbable: false,
+            in_water: false,
+            jumped: false,
+            stepped_up: false,
+            world_contacts: 0u32,
+            body_contacts: 0u32,
+            sensor_events: 0u32,
+            coins_collected: 0u32,
+            wonder_coins_collected: 0u32,
+            keys_collected: 1u32,
+            p_switches_triggered: 1u32,
+            stomps: 0u32,
+            hurt: false,
+            goal_reached: false,
+            particles_active: 0u64,
+            fnv1a_state: 0u64,
+            grounded_surface: .Ice,
+            ledge_vaulted: true,
+            vine_mantled: true,
+            lava_seared: true,
+            fish_dived: true,
+            p_switch_warn: true,
+            goal_locked_bumped: true,
+            drown_hurt: true,
+            event_world_x: 4.5f32,
+        }
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert tr.goal_locked_timer > 0.7f32
+        assert tr.prev_keys == 1u32
+        assert tr.prev_p_switches == 1u32
+        rep.grounded_surface = .Cloud
+        rep.landed = true
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert tr.goal_locked_timer < 0.85f32
         st.unload()
     }
 }

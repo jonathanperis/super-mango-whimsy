@@ -111,6 +111,19 @@ pub struct MangoFletchStepReport {
     pub corner_slipped: bool = false
     pub stomp_bounced: bool = false
     pub extra_life_gained: bool = false
+    pub grounded_surface: SurfaceMaterialId = .Grass
+    pub ledge_vaulted: bool = false
+    pub vine_mantled: bool = false
+    pub lava_seared: bool = false
+    pub fish_dived: bool = false
+    pub p_switch_warn: bool = false
+    pub goal_locked_bumped: bool = false
+    pub drown_hurt: bool = false
+    pub event_world_x: f32 = 0.0f32
+    pub nearest_waterfall_intensity: f32 = 0.0f32
+    pub nearest_waterfall_x: f32 = 0.0f32
+    pub nearest_saw_intensity: f32 = 0.0f32
+    pub nearest_saw_x: f32 = 0.0f32
 }
 
 pub const FW_WIRE_REVEAL: u8 = 0u8
@@ -448,6 +461,7 @@ pub struct MangoFletchWorld {
     pub grounded_surface: SurfaceMaterialId = .Grass
     pub time_sec: f32
     pub p_switch_timer: f32
+    pub prev_p_switch_timer: f32 = 0.0f32
     pub p_switch_channel_mask: u8 = 0u8
     pub coins_collected: u32
     pub wonder_coins_collected: u32

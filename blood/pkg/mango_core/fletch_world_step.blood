@@ -272,12 +272,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.char_state.vel.y = std.f32.max(-1.35f32, w.char_state.vel.y - 2.0f32 * dt)
         w.char_state.pos.y = w.char_state.pos.y + w.char_state.vel.y * dt
         let hurt_d = false
+        let drown_hurt_d = false
         let shake_d = 0.0f32
         let hitstop_d = 0.0f32
         if w.drown_timer <= 0.0f32 {
             w.is_drowning = false
             let (dh, si, hs) = apply_player_damage(mut w, true)
             hurt_d = dh
+            drown_hurt_d = dh
             shake_d = si
             hitstop_d = hs
         }
@@ -298,6 +300,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             invuln_timer: w.invuln_timer, star_power_timer: w.star_power_timer,
             game_over: w.game_over, shake_impulse: shake_d, hit_stop_sec: hitstop_d,
             is_drowning: w.is_drowning,
+            drown_hurt: drown_hurt_d,
+            event_world_x: w.char_state.pos.x,
             facing_dir: w.facing_dir,
         }
     }
@@ -368,6 +372,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let corner_slipped = false
     let stomp_bounced = false
     let extra_life_gained = false
+    let ledge_vaulted = false
+    let vine_mantled = false
+    let lava_seared = false
+    let fish_dived = false
+    let p_switch_warn = false
+    let goal_locked_bumped = false
+    let event_world_x = w.char_state.pos.x
+    let event_world_x_set = false
     let land_reset_stomp_combo = false
     w.last_goal_blocked_reason = ""
 
@@ -598,6 +610,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
         if sw.active && std.f32.abs(sw.pos.x - w.char_state.pos.x) < 6.4f32 {
             saw_near = true
+            if !event_world_x_set {
+                event_world_x = sw.pos.x
+                event_world_x_set = true
+            }
         }
     }
 
@@ -612,12 +628,20 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             ax.angle_deg = pos_mod_f32(ax.angle_deg + 180.0f32 * dt, 360.0f32)
             if ax.prev_angle_deg > ax.angle_deg && std.f32.abs(ax.pivot.x - w.char_state.pos.x) < 6.2f32 {
                 axe_whoosh = true
+                if !event_world_x_set {
+                    event_world_x = ax.pivot.x
+                    event_world_x_set = true
+                }
             }
         } else {
             ax.swing_time = pos_mod_f32(ax.swing_time + dt, 2.0f32)
             ax.angle_deg = 60.0f32 * std.f32.sin(3.14159265f32 * ax.swing_time)
             if ((ax.prev_angle_deg < 0.0f32 && ax.angle_deg >= 0.0f32) || (ax.prev_angle_deg > 0.0f32 && ax.angle_deg <= 0.0f32)) && std.f32.abs(ax.pivot.x - w.char_state.pos.x) < 6.2f32 {
                 axe_whoosh = true
+                if !event_world_x_set {
+                    event_world_x = ax.pivot.x
+                    event_world_x_set = true
+                }
             }
         }
         let rad = ax.angle_deg * 0.0174532925f32
@@ -643,7 +667,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 fl.angle_deg = 180.0f32
                 fl.timer = 0.0f32
                 let fx3 = wx((fl.x_px + 24.0f32).to_f64()).to_f32()
-                if std.f32.abs(fx3 - w.char_state.pos.x) < 6.2f32 { flame_erupt = true }
+                if std.f32.abs(fx3 - w.char_state.pos.x) < 6.2f32 {
+                    flame_erupt = true
+                    if !event_world_x_set {
+                        event_world_x = fx3
+                        event_world_x_set = true
+                    }
+                }
             }
         } else if fl.state == 1u8 {
             fl.vy_px = fl.vy_px + 800.0f32 * dt
@@ -790,6 +820,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 }
                 if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
                     fish_breach = true
+                    if !event_world_x_set {
+                        event_world_x = fx_cur
+                        event_world_x_set = true
+                    }
+                }
+                if prev_ph <= active_frac && phase01 > active_frac && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
+                    fish_dived = true
+                    if !event_world_x_set {
+                        event_world_x = fx_cur
+                        event_world_x_set = true
+                    }
                 }
                 let f_y = if phase01 <= active_frac {
                     let u = phase01 / active_frac
@@ -831,6 +872,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     if w.bird_chirp_timer <= 0.0f32 {
                         w.bird_chirp_timer = 4.2f32
                         bird_chirp = true
+                        if !event_world_x_set {
+                            event_world_x = nx
+                            event_world_x_set = true
+                        }
                     }
                 }
             } else if en.kind == FW_ENEMY_JUMP_SPIDER {
@@ -849,7 +894,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         let base_vy: f32 = if en.is_gap_leap { 5.1042f32 } else { 4.4792f32 }
                         en.vy = base_vy * leap_boost
                         en.on_ground = false
-                        if std.f32.abs(pos.x - w.char_state.pos.x) < 6.4f32 { spider_hop = true }
+                        if std.f32.abs(pos.x - w.char_state.pos.x) < 6.4f32 {
+                            spider_hop = true
+                            if !event_world_x_set {
+                                event_world_x = pos.x
+                                event_world_x_set = true
+                            }
+                        }
                     }
                 } else {
                     let sign_v: f32 = if en.vx >= 0.0f32 { 1.0f32 } else { -1.0f32 }
@@ -1302,6 +1353,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     // Vine/ladder/rope mantle vault impulse when climbing past the top edge
     if prev_on_climbable && !cstep.on_climbable && inp.climb_y > 0.1f32 && !jumped_any && w.ground_pound_state == 0u8 {
         w.char_state.vel.y = 2.8125f32
+        vine_mantled = true
     }
     w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
     if w.on_climbable {
@@ -1324,6 +1376,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     w.char_state.pos.y = lip_y + 0.005f32
                     w.char_state.vel.y = 0.0f32
                     w.char_state.grounded = true
+                    ledge_vaulted = true
                 }
             }
         }
@@ -1577,6 +1630,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let enemies_rem = count_alive_enemies(w)
     let pending_sensor_dmg = false
     let pending_sensor_respawn = false
+    let pending_sensor_is_lava = false
     let pending_sensor_src_x = w.char_state.pos.x
     let pending_signals: Vec<(u64, u8, bool)> = []
     let s_vis: Vec<bool> = Vec.with_capacity(w.sensors.len())
@@ -1761,11 +1815,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     let _ = w.emitter.emit_burst(16u32)
                 } else {
                     w.last_goal_blocked_reason = cc.reason
+                    goal_locked_bumped = true
                 }
             }
         } else if s.kind == FW_SENSOR_LAVA {
             pending_sensor_dmg = true
             pending_sensor_respawn = true
+            pending_sensor_is_lava = true
             pending_sensor_src_x = s.pos.x
         } else if s.kind == FW_SENSOR_HAZARD {
             pending_sensor_dmg = true
@@ -1814,6 +1870,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let (dh, si, hs) = apply_player_damage_from(mut w, pending_sensor_src_x, pending_sensor_respawn)
         if dh {
             hurt_this_tick = true
+            if pending_sensor_is_lava { lava_seared = true }
             if si > shake_impulse { shake_impulse = si }
             if hs > hit_stop_sec { hit_stop_sec = hs }
         }
@@ -1961,14 +2018,48 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.stomp_combo = 0u32
     }
 
+    let prev_ps = w.prev_p_switch_timer
     if w.p_switch_timer > 0.0f32 {
         w.p_switch_timer = std.f32.max(0.0f32, w.p_switch_timer - dt)
+        if prev_ps > 2.0f32 && w.p_switch_timer <= 2.0f32 && w.p_switch_timer > 0.0f32 {
+            p_switch_warn = true
+        }
         if w.p_switch_timer == 0.0f32 {
             w.p_switch_channel_mask = 0u8
             for s in mut w.sensors {
                 if s.kind == FW_SENSOR_P_SWITCH {
                     s.active = true
                 }
+            }
+        }
+    }
+    w.prev_p_switch_timer = w.p_switch_timer
+
+    let nearest_waterfall_intensity = 0.0f32
+    let nearest_waterfall_x = w.char_state.pos.x
+    if w.fluid == .Water {
+        for gi in 0..w.floor_gaps_px.len() {
+            let wf_x = wx(w.floor_gaps_px[gi].to_f64() + FLOOR_GAP_W * 0.5).to_f32()
+            let dist = std.f32.abs(wf_x - w.char_state.pos.x)
+            if dist < 5.5f32 {
+                let inten = 1.0f32 - dist / 5.5f32
+                if inten > nearest_waterfall_intensity {
+                    nearest_waterfall_intensity = inten
+                    nearest_waterfall_x = wf_x
+                }
+            }
+        }
+    }
+    let nearest_saw_intensity = 0.0f32
+    let nearest_saw_x = w.char_state.pos.x
+    for sw in w.saws {
+        if !sw.active { continue }
+        let dist = std.f32.abs(sw.pos.x - w.char_state.pos.x)
+        if dist < 5.0f32 {
+            let inten = 1.0f32 - dist / 5.0f32
+            if inten > nearest_saw_intensity {
+                nearest_saw_intensity = inten
+                nearest_saw_x = sw.pos.x
             }
         }
     }
@@ -2072,5 +2163,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         corner_slipped,
         stomp_bounced,
         extra_life_gained,
+        grounded_surface: w.grounded_surface,
+        ledge_vaulted,
+        vine_mantled,
+        lava_seared,
+        fish_dived,
+        p_switch_warn,
+        goal_locked_bumped,
+        drown_hurt: false,
+        event_world_x,
+        nearest_waterfall_intensity,
+        nearest_waterfall_x,
+        nearest_saw_intensity,
+        nearest_saw_x,
     }
 }

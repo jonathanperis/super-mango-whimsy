@@ -20,6 +20,11 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
         axe_crest_gpu: fletch_3d.load_mesh_gpu(build_axe_crest_mesh()),
         saw_bed_gpu: fletch_3d.load_mesh_gpu(build_saw_bed_mesh()),
         wonder_plinth_gpu: fletch_3d.load_mesh_gpu(build_wonder_plinth_mesh()),
+        axe_smear_gpu: fletch_3d.load_mesh_gpu(build_axe_smear_mesh()),
+        saw_blur_gpu: fletch_3d.load_mesh_gpu(build_saw_blur_mesh()),
+        float_skirt_gpu: fletch_3d.load_mesh_gpu(build_float_skirt_mesh()),
+        float_bogie_gpu: fletch_3d.load_mesh_gpu(build_float_bogie_mesh()),
+        float_crumble_seams_gpu: fletch_3d.load_mesh_gpu(build_float_crumble_seams_mesh()),
     }
 }
 
