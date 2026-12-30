@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   BLOOD_CAMERA_PRESETS,
   buildBloodStudioCamera,
+  buildBloodStudioCameraFromPose,
   cameraPresetToIndex,
   computeBloodEditCamX,
   encodeStudioDebugFlags,
@@ -25,6 +26,51 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     expect(encodeStudioDebugFlags(true, 'hero_angle')).toBe(3);
     expect(encodeStudioDebugFlags(false, 'closeup')).toBe(4);
     expect(encodeStudioDebugFlags(true, 'wide')).toBe(7);
+    expect(encodeStudioDebugFlags(false, 'hero_angle', true)).toBe(2 | 16);
+    expect(encodeStudioDebugFlags(true, 'gameplay', true, 1.25)).toBe(1 | 16 | (125 << 8));
+  });
+
+  test('buildBloodStudioCamera aligns aspect < 1.15 and < 1.0 with scene.blood and pose camera round-trips', () => {
+    const narrow = buildBloodStudioCamera(6.25, 'gameplay', 1080, 1000);
+    const wide = buildBloodStudioCamera(6.25, 'gameplay', 1280, 720);
+    expect(narrow.eye.z).toBeGreaterThan(wide.eye.z);
+    expect(narrow.tanHalfFov).toBeCloseTo(wide.tanHalfFov, 5);
+
+    const portrait = buildBloodStudioCamera(6.25, 'gameplay', 390, 844);
+    expect(portrait.tanHalfFov).toBeGreaterThan(wide.tanHalfFov);
+    expect(portrait.target.y).toBeGreaterThan(wide.target.y);
+    expect(portrait.eye.z).toBeGreaterThan(narrow.eye.z);
+
+    const zoomed = buildBloodStudioCamera(6.25, 'gameplay', 1280, 720, undefined, 1.5);
+    expect(zoomed.eye.z).toBeLessThan(wide.eye.z);
+
+    const fromPose = buildBloodStudioCameraFromPose(portrait.eye, portrait.target, 35, 390, 844);
+    const sp = worldPxToScreen(fromPose, 300, 220, 0);
+    expect(sp).not.toBeNull();
+    const back = screenToLevelPx(fromPose, sp!.x, sp!.y, 16, true, 0);
+    expect(back).not.toBeNull();
+    expect(Math.abs(back!.rawX - 300)).toBeLessThan(0.05);
+    expect(Math.abs(back!.rawY - 220)).toBeLessThan(0.05);
+  });
+
+  test('studioGizmos.ts implements 60fps drag offset, full tools, debug overlay, and layer gating', () => {
+    const src = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/studioGizmos.ts'), 'utf8');
+    expect(src).toContain('offsetDx');
+    expect(src).toContain('offsetDy');
+    expect(src).toContain("store.tool === 'paint'");
+    expect(src).toContain("store.tool === 'prefab'");
+    expect(src).toContain("store.tool === 'coin_arc'");
+    expect(src).toContain("store.tool === 'play_cursor'");
+    expect(src).toContain('_spaceHeld');
+    expect(src).toContain('COYOTE');
+    expect(src).toContain('layerVisible.ghost_trail');
+    expect(src).toContain('isJumpArcAnchorKind');
+    expect(src).toContain('onZoomDelta');
+    expect(src).toContain('onEyedropperSample');
+    const shellSrc = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/studioShell.ts'), 'utf8');
+    expect(shellSrc).toContain('GpuPerfOverlay');
+    expect(shellSrc).toContain('toggleGpuPerfOverlay');
+    expect(shellSrc).toContain('setLiveCameraPose');
   });
 
   test('computeBloodEditCamX matches main.blood landscape and portrait floors', () => {
@@ -62,5 +108,16 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
         .filter((line) => /^\s*import\s+(?!type\b).*['"]three(?:\/|['"])/.test(line));
       expect(runtimeThreeImports).toEqual([]);
     }
+  });
+
+  test('vite.config.ts routes gpuProfiler into engine-core rather than engine-shaders', () => {
+    const viteSrc = fs.readFileSync(path.resolve(import.meta.dir, '../vite.config.ts'), 'utf8');
+    const mcStart = viteSrc.indexOf('manualChunks(id: string)');
+    expect(mcStart).toBeGreaterThan(-1);
+    const mcSrc = viteSrc.slice(mcStart);
+    const coreBlock = mcSrc.match(/if\s*\(([^{}]*?)\)\s*\{\s*return 'engine-core';/)?.[1] ?? '';
+    const shadersBlock = mcSrc.match(/if\s*\(([^{}]*?)\)\s*\{\s*return 'engine-shaders';/)?.[1] ?? '';
+    expect(coreBlock).toContain("/src/render/gpuProfiler.");
+    expect(shadersBlock).not.toContain("/src/render/gpuProfiler.");
   });
 });

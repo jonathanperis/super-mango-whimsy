@@ -357,13 +357,30 @@ export interface BloodHudSnapshot {
   grounded: boolean;
   keysCollected: number;
   totalKeys: number;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  camEyeX: number;
+  camEyeY: number;
+  camEyeZ: number;
+  camTgtX: number;
+  camTgtY: number;
+  camFovy: number;
+  playtestStepCount: number;
+  playtestFramePaused: boolean;
 }
 
 export interface BloodWebController {
   qa: BloodWebQaApi;
   audio: BloodWebAudio;
   importLevelJson: (json: string) => boolean;
-  setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean, cameraPresetIdx?: number) => void;
+  setStudioViewport: (
+    playing: boolean,
+    panXPx: number,
+    debugOverlay: boolean,
+    cameraPresetIdx?: number,
+    snapCam?: boolean,
+    zoomMul?: number,
+  ) => void;
   startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => void;
   setStudioWonderPreview: (enabled: boolean) => void;
   setStudioTimeScale: (scale: number) => void;
@@ -528,6 +545,16 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   grounded: true,
   keysCollected: 0,
   totalKeys: 0,
+  coyoteTimer: 0,
+  jumpBufferTimer: 0,
+  camEyeX: 0,
+  camEyeY: 5.6,
+  camEyeZ: 13,
+  camTgtX: 4.35,
+  camTgtY: 2.4,
+  camFovy: 28,
+  playtestStepCount: 0,
+  playtestFramePaused: false,
 };
 
 function buildCampaignWorldTabs(
@@ -942,8 +969,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     let ioBlk = allocBlk(e, MAX_IO_BYTES);
-    const hudF32Blk = trackBlk(e, 64);
-    const hudU32Blk = trackBlk(e, 80);
+    const hudF32Blk = trackBlk(e, 96);
+    const hudU32Blk = trackBlk(e, 96);
     const skinCntBlk = trackBlk(e, 16);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
     let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
@@ -1463,10 +1490,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
-      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 16, hudU32Blk.p, 20);
+      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 24, hudU32Blk.p, 24);
       if (!okHud) return latestHud;
-      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 16);
-      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 20);
+      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 24);
+      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 24);
       const hf = u[11];
       latestHud.timerSec = f[0];
       latestHud.progress01 = f[1];
@@ -1482,6 +1509,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.playerVy = f[11];
       latestHud.playtestLastDeathXPx = f[12];
       latestHud.playtestLastDeathYPx = f[13];
+      latestHud.coyoteTimer = f[14];
+      latestHud.jumpBufferTimer = f[15];
+      latestHud.camEyeX = f[16];
+      latestHud.camEyeY = f[17];
+      latestHud.camEyeZ = f[18];
+      latestHud.camTgtX = f[19];
+      latestHud.camTgtY = f[20];
+      latestHud.camFovy = f[21];
       latestHud.hearts = u[0];
       latestHud.maxHearts = u[1];
       latestHud.coins = u[2];
@@ -1513,6 +1548,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.grounded = u[18] !== 0;
       latestHud.keysCollected = u[19] & 0xFFFF;
       latestHud.totalKeys = u[19] >>> 16;
+      latestHud.playtestStepCount = u[20];
+      latestHud.playtestFramePaused = u[21] !== 0;
       return latestHud;
     };
 
@@ -2954,10 +2991,25 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 if (!handle || !exportsObj) return false;
                 return withTempBytes(e, encoder.encode(json), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
               },
-              setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean, cameraPresetIdx = 0) => {
+              setStudioViewport: (
+                playing: boolean,
+                panXPx: number,
+                debugOverlay: boolean,
+                cameraPresetIdx = 0,
+                snapCam = false,
+                zoomMul = 0,
+              ) => {
                 if (!handle || !exportsObj) return;
                 studioPlaytestActive = playing;
-                const flags = (debugOverlay ? 1 : 0) | ((Math.max(0, Math.min(3, Math.trunc(cameraPresetIdx))) & 7) << 1);
+                const zoomEnc =
+                  zoomMul > 0 && Number.isFinite(zoomMul)
+                    ? Math.round(Math.max(0.55, Math.min(1.85, zoomMul)) * 100)
+                    : 0;
+                const flags =
+                  (debugOverlay ? 1 : 0) |
+                  ((Math.max(0, Math.min(3, Math.trunc(cameraPresetIdx))) & 7) << 1) |
+                  (snapCam ? 16 : 0) |
+                  ((zoomEnc & 255) << 8);
                 e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, flags);
               },
               startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => {

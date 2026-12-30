@@ -70,11 +70,12 @@ Target: Blood Web (`/blood/`, `/blood/editor/`) and Blood Native (`mango_core`, 
 - Verified local Wasm32 (`public/wasm/mango_web.wasm.gz`): `1507276` B gz / `3984472` B raw (`gzSha256=8b274aec67ca37a94b40a3cd18f4dac86881428026c792e45c37aa70b1fd8d8b`, `rawSha256=38f0747e2427cd123760b312e1ad7c0602b8ca69d1567bf7f5b1b33333d99569`), `imports=0`, `exports=43`; `blood test 116/116`, `asan mango_steam 3/3`, `3/3 --prove` (`0 checked`), `parity_runner PASS`, `bun test 551/551`, `verify-ci-smoke ok: true`, headless `/blood/editor/` probe (`calls=100`, `tris=9464`, `geometries=138`, `snapStats.ok=true`, `swScope` active, `syncGuard.unchanged=true`, `KeyG` cycled & blocked in `<input>`).
 
 ### PR #96 — Web `/blood/editor/` 3D Direct-Edit Gizmos, Camera Sync & Physics Debug Overlay
-- [ ] **P0:** 3D gizmo/raycast aspect alignment when `vpW/vpH < 1.15` + live playtest camera tracking (`studioGizmos.ts`).
-- [ ] **P0:** 60fps drag visual offset without 50ms terrain rebuild thrash (`studioGizmos.ts`).
-- [ ] **P1:** `paint`, `prefab`, `coin_arc`, `play_cursor` tools in 3D pane, `Alt+Click` eyedropper, right-click erase, wheel zoom/scrub, `Space` pan, handle hover cursors/highlights, smooth camera preset easing.
-- [ ] **P1:** `PhysicsDebugOverlay` (`F3`) velocity arrow, hurtbox color coding, live telemetry HUD (`VX/VY`, `GROUND/AIR`, `COYOTE ms`, `BUF ms`, `timeScale`, `STEP #`) + `GpuPerfOverlay` (`Shift+F3`).
-- [ ] **P2:** Ghost trail & jump arc `layerVisible` gating, ground/air/wonder coloring, apex/landing dots, accurate `onGround` sampling.
+- [x] **P0:** 3D gizmo/raycast aspect alignment when `vpW/vpH < 1.15` + live playtest camera tracking (`studioGizmos.ts`).
+- [x] **P0:** 60fps drag visual offset without 50ms terrain rebuild thrash (`studioGizmos.ts`).
+- [x] **P1:** `paint`, `prefab`, `coin_arc`, `play_cursor` tools in 3D pane, `Alt+Click` eyedropper, right-click erase, wheel zoom/scrub, `Space` pan, handle hover cursors/highlights, smooth camera preset easing.
+- [x] **P1:** `PhysicsDebugOverlay` (`F3`) velocity arrow, hurtbox color coding, live telemetry HUD (`VX/VY`, `GROUND/AIR`, `COYOTE ms`, `BUF ms`, `timeScale`, `STEP #`) + `GpuPerfOverlay` (`Shift+F3`).
+- [x] **P2:** Ghost trail & jump arc `layerVisible` gating, ground/air/wonder coloring, apex/landing dots, accurate `onGround` sampling.
+- Verified local Wasm32 (`public/wasm/mango_web.wasm.gz`): `1508312` B gz / `3985847` B raw (`gzSha256=7b1a4e0da39c7e26927a9925a4bb9ae7a73786c5167ef6fb4996e63ae8f83950`, `rawSha256=c894b5e88dc73dc26a0fcd85a22f77edde6741837f8f2fd20b850ed04a34f6c3`), `imports=0`, `exports=43`, `ROOT_WASM_REF=0`, `ED_WASM_REF=0`; moved `src/render/gpuProfiler.` to `engine-core` in `vite.config.ts` so `bloodEditor` chunk has zero `engine-shaders`/`vendor-three` imports; `blood test 116/116`, `asan mango_steam 3/3`, `3/3 --prove` (`0 checked`), `parity_runner PASS`, `bun test 554/554`, `verify-ci-smoke ok: true` (`threeRequests: []`, `leakedNonW1Assets: []`), headless `/blood/editor/` probe (`Shift+F3` `GpuPerfOverlay` toggles in Edit & Playtest, `F3` overlay `0 -> 33017` px + `13936` px telemetry chip + `.` step update + `Esc` exit, `hero_angle` eased across `11` unique Y frames `364.5 -> 371.21` and `gameplay` snapped back to `364.5`, `0` errors).
 
 ### PR #97+ — Native Blood Studio (`mango_studio`, `mango_studio_core`, `mango_runtime/host.blood`)
 - [ ] **P0:** Fix Rail round-trip corruption (`w/h` tile count * 48 bug, `HORIZ` forced, `end_cap` dropped).

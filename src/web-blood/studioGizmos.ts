@@ -1,8 +1,9 @@
 /**
  * Zero-Three.js 3D direct-edit gizmo, raycast, wire/jump-arc, ghost-trail,
- * and death-heatmap overlay for `/blood/editor/`.
+ * death-heatmap, and playtest physics debug overlay for `/blood/editor/`.
  *
- * Matches `CameraRig3D.pose_for_studio_preset` (`blood/pkg/mango_render/camera_rig.blood`)
+ * Matches `CameraRig3D.pose_for_studio_preset` (`blood/pkg/mango_render/camera_rig.blood`),
+ * `apply_viewport_aspect_to_camera` (`blood/pkg/mango_render/scene.blood:1754`),
  * and `CAMERA_PRESETS` (`src/editor/viewport3d.ts`) without importing `three`.
  */
 import { build3dWireArcsForSelection } from '../editor/canvas/contraptions';
@@ -20,12 +21,20 @@ import {
   hitTestEntitiesInLevel,
   hitTestHandlesForEntity,
   type HandleDescriptor,
+  type HandleKind,
 } from '../editor/canvas/hitTest';
-import { build3dJumpEnvelopeArcsForSelection } from '../editor/canvas/overlays';
-import { ENTITY_CATALOG } from '../editor/catalog';
-import { getEntityBoundsPx, getEntityData, type EditorStore, type EntityRef } from '../editor/state';
+import { build3dJumpEnvelopeArcsForSelection, isJumpArcAnchorKind } from '../editor/canvas/overlays';
+import { ENTITY_CATALOG, type EntityKind } from '../editor/catalog';
+import {
+  getEntityBoundsPx,
+  getEntityData,
+  listEntityRefs,
+  type EditorStore,
+  type EntityRef,
+  type GhostPoint,
+} from '../editor/state';
 import type { CameraPresetId } from '../editor/viewport3d';
-import { GAME_H, TILE_SIZE, wx, wy } from '../level/coordinates';
+import { FLOOR_Y, GAME_H, TILE_SIZE, wx, wy } from '../level/coordinates';
 
 export interface BloodCameraPresetSpec {
   id: CameraPresetId;
@@ -48,6 +57,14 @@ export const BLOOD_CAMERA_PRESETS: readonly BloodCameraPresetSpec[] = [
 export const BLOOD_DESKTOP_FOV_DEG = 28.0;
 const DEG_TO_RAD = Math.PI / 180;
 
+const clampNum = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+function isTypingTargetEl(el: EventTarget | null): boolean {
+  if (!el || typeof HTMLElement === 'undefined' || !(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
 export function getBloodCameraPreset(presetId: CameraPresetId | string | null | undefined): BloodCameraPresetSpec {
   for (const spec of BLOOD_CAMERA_PRESETS) {
     if (spec.id === presetId) return spec;
@@ -59,8 +76,20 @@ export function cameraPresetToIndex(presetId: CameraPresetId | string | null | u
   return getBloodCameraPreset(presetId).index;
 }
 
-export function encodeStudioDebugFlags(debugOverlay: boolean, presetId: CameraPresetId | string | null | undefined): number {
-  return (debugOverlay ? 1 : 0) | ((cameraPresetToIndex(presetId) & 7) << 1);
+export function encodeStudioDebugFlags(
+  debugOverlay: boolean,
+  presetId: CameraPresetId | string | null | undefined,
+  snap = false,
+  zoomMul = 0,
+): number {
+  const zoomEnc =
+    zoomMul > 0 && Number.isFinite(zoomMul) ? Math.round(clampNum(zoomMul, 0.55, 1.85) * 100) : 0;
+  return (
+    (debugOverlay ? 1 : 0) |
+    ((cameraPresetToIndex(presetId) & 7) << 1) |
+    (snap ? 16 : 0) |
+    ((zoomEnc & 255) << 8)
+  );
 }
 
 /**
@@ -109,24 +138,16 @@ function cross3(a: Vec3, b: Vec3): Vec3 {
   };
 }
 
-export function buildBloodStudioCamera(
-  camX: number,
-  presetId: CameraPresetId | string | null | undefined,
+export function buildBloodStudioCameraFromPose(
+  eye: Vec3,
+  target: Vec3,
+  fovyDeg: number,
   vpW: number,
   vpH: number,
-  targetYOverride?: number,
 ): BloodStudioCamera {
-  const spec = getBloodCameraPreset(presetId);
   const safeW = Math.max(1, Number.isFinite(vpW) ? vpW : 1280);
   const safeH = Math.max(1, Number.isFinite(vpH) ? vpH : 720);
-  const yawRad = spec.yawDeg * DEG_TO_RAD;
-  const targetY = targetYOverride !== undefined && Number.isFinite(targetYOverride) ? targetYOverride : spec.targetY;
-  const eye: Vec3 = {
-    x: camX + Math.sin(yawRad) * spec.offsetZ,
-    y: targetY + spec.offsetY,
-    z: Math.cos(yawRad) * spec.offsetZ,
-  };
-  const target: Vec3 = { x: camX, y: targetY, z: 0 };
+  const safeFovy = Number.isFinite(fovyDeg) && fovyDeg > 1 ? fovyDeg : BLOOD_DESKTOP_FOV_DEG;
   const forward = norm3({ x: target.x - eye.x, y: target.y - eye.y, z: target.z - eye.z });
   const right = norm3(cross3(forward, { x: 0, y: 1, z: 0 }));
   const up = cross3(right, forward);
@@ -136,11 +157,58 @@ export function buildBloodStudioCamera(
     forward,
     right,
     up,
-    tanHalfFov: Math.tan(BLOOD_DESKTOP_FOV_DEG * 0.5 * DEG_TO_RAD),
+    tanHalfFov: Math.tan(safeFovy * 0.5 * DEG_TO_RAD),
     aspect: safeW / safeH,
     vpW: safeW,
     vpH: safeH,
   };
+}
+
+export function buildBloodStudioCamera(
+  camX: number,
+  presetId: CameraPresetId | string | null | undefined,
+  vpW: number,
+  vpH: number,
+  targetYOverride?: number,
+  zoomMul = 1.0,
+): BloodStudioCamera {
+  const spec = getBloodCameraPreset(presetId);
+  const safeW = Math.max(1, Number.isFinite(vpW) ? vpW : 1280);
+  const safeH = Math.max(1, Number.isFinite(vpH) ? vpH : 720);
+  const aspect = safeW / safeH;
+  const yawRad = spec.yawDeg * DEG_TO_RAD;
+  const effZoom = Number.isFinite(zoomMul) && zoomMul > 0 ? clampNum(zoomMul, 0.55, 1.85) : 1.0;
+  const offsetZ = spec.offsetZ / effZoom;
+  let targetY = targetYOverride !== undefined && Number.isFinite(targetYOverride) ? targetYOverride : spec.targetY;
+  let fovy = BLOOD_DESKTOP_FOV_DEG;
+  let eyeX = camX + Math.sin(yawRad) * offsetZ;
+  let eyeY = targetY + spec.offsetY;
+  let eyeZ = Math.cos(yawRad) * offsetZ;
+
+  // Mirror `apply_viewport_aspect_to_camera` (`blood/pkg/mango_render/scene.blood:1754`)
+  if (aspect < 1.0) {
+    const t = clampNum((1.0 - aspect) / 0.52, 0, 1);
+    fovy += t * 7.0;
+    const distScale = 1.0 + t * 0.58;
+    const ox = eyeX - camX;
+    const oy = eyeY - targetY;
+    const oz = eyeZ;
+    targetY += t * 1.1;
+    eyeX = camX + ox * distScale;
+    eyeY = targetY + oy * distScale;
+    eyeZ = oz * distScale;
+  } else if (aspect < 1.15) {
+    const tNear = clampNum((1.15 - aspect) / 0.15, 0, 1);
+    const distScale = 1.0 + tNear * 0.08;
+    const ox = eyeX - camX;
+    const oy = eyeY - targetY;
+    const oz = eyeZ;
+    eyeX = camX + ox * distScale;
+    eyeY = targetY + oy * distScale;
+    eyeZ = oz * distScale;
+  }
+
+  return buildBloodStudioCameraFromPose({ x: eyeX, y: eyeY, z: eyeZ }, { x: camX, y: targetY, z: 0 }, fovy, safeW, safeH);
 }
 
 export interface ScreenPoint {
@@ -149,12 +217,7 @@ export interface ScreenPoint {
   depth: number;
 }
 
-export function worldPxToScreen(
-  cam: BloodStudioCamera,
-  xPx: number,
-  yPx: number,
-  z3 = 0,
-): ScreenPoint | null {
+export function worldPxToScreen(cam: BloodStudioCamera, xPx: number, yPx: number, z3 = 0): ScreenPoint | null {
   const px = wx(xPx);
   const py = wy(yPx);
   const dx = px - cam.eye.x;
@@ -217,6 +280,19 @@ export function screenToLevelPx(
   };
 }
 
+export interface BloodPhysicsDebugSnapshot {
+  playerXPx: number;
+  playerYPx: number;
+  vx: number;
+  vy: number;
+  onGround: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  timeScale: 1 | 0.5 | 0.25;
+  framePaused: boolean;
+  stepCount: number;
+}
+
 export interface BloodGizmoState {
   hasSelectionBox: boolean;
   handleCount: number;
@@ -228,15 +304,34 @@ export interface BloodStudioGizmoCallbacks {
   onPanDeltaXPx: (deltaXPx: number) => void;
   onOpenContextMenu: (clientX: number, clientY: number, worldX: number, worldY: number, ref: EntityRef | null) => void;
   onEntityAudioCue: (cue: 'place' | 'erase' | 'assist') => void;
+  onPlayFromCursor?: (xPx: number, yPx: number) => void;
+  onZoomDelta?: (nextZoomMul: number) => void;
+  onEyedropperSample?: (kind: EntityKind) => void;
+  onToast?: (msg: string, variant?: 'default' | 'ok' | 'warn') => void;
 }
 
 interface MoveDragState {
   mode: 'move';
   startRawX: number;
   startRawY: number;
-  lastAppliedDx: number;
-  lastAppliedDy: number;
+  offsetDx: number;
+  offsetDy: number;
   cloned: boolean;
+}
+
+interface PaintDragState {
+  mode: 'paint';
+  lastStampX: number;
+  lastStampY: number;
+  stampedAny: boolean;
+}
+
+interface CoinArcDragState {
+  mode: 'coin_arc';
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
 }
 
 interface PanDragState {
@@ -244,7 +339,7 @@ interface PanDragState {
   lastClientX: number;
 }
 
-type ActiveDrag = HandleDragContext | PlaceDragContext | MoveDragState | PanDragState;
+type ActiveDrag = HandleDragContext | PlaceDragContext | MoveDragState | PaintDragState | CoinArcDragState | PanDragState;
 
 export class BloodStudioGizmoOverlay {
   readonly canvas: HTMLCanvasElement;
@@ -255,11 +350,18 @@ export class BloodStudioGizmoOverlay {
   private _playing = false;
   private _panXPx = 0;
   private _playCamX = 4.35;
+  private _zoomMul = 1.0;
+  private _livePose: { eye: Vec3; target: Vec3; fovy: number } | null = null;
+  private _physicsDebugEnabled = false;
+  private _physicsDebugSnap: BloodPhysicsDebugSnapshot | null = null;
   private _cameraPreset: CameraPresetId = 'gameplay';
   private _vpW = 1;
   private _vpH = 1;
   private _hoverHit: LevelHit | null = null;
   private _hoverRef: EntityRef | null = null;
+  private _hoveredHandleKind: HandleKind | null = null;
+  private _hoveredHandleCursor: string | null = null;
+  private _spaceHeld = false;
   private _activeDrag: ActiveDrag | null = null;
   private _activePointerId: number | null = null;
   private _disposed = false;
@@ -280,6 +382,10 @@ export class BloodStudioGizmoOverlay {
     this.canvas.addEventListener('pointercancel', this._onPointerUp);
     this.canvas.addEventListener('pointerleave', this._onPointerLeave);
     this.canvas.addEventListener('contextmenu', this._onContextMenu);
+    this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
+    window.addEventListener('keydown', this._onWindowKeyDown);
+    window.addEventListener('keyup', this._onWindowKeyUp);
+    window.addEventListener('blur', this._onWindowBlur);
     this.resize();
   }
 
@@ -288,6 +394,8 @@ export class BloodStudioGizmoOverlay {
     if (!this._enabled) {
       this._hoverHit = null;
       this._hoverRef = null;
+      this._hoveredHandleKind = null;
+      this._hoveredHandleCursor = null;
     }
     this._syncPointerEvents();
     this.render();
@@ -303,6 +411,9 @@ export class BloodStudioGizmoOverlay {
       this._activeDrag = null;
       this._hoverHit = null;
       this._hoverRef = null;
+      this._hoveredHandleKind = null;
+      this._hoveredHandleCursor = null;
+      this._spaceHeld = false;
     }
     this._syncPointerEvents();
     this.render();
@@ -316,6 +427,30 @@ export class BloodStudioGizmoOverlay {
     if (Number.isFinite(camX3)) this._playCamX = camX3;
   }
 
+  setZoomMul(zoomMul: number): void {
+    if (Number.isFinite(zoomMul) && zoomMul > 0) {
+      this._zoomMul = clampNum(zoomMul, 0.55, 1.85);
+    }
+  }
+
+  getZoomMul(): number {
+    return this._zoomMul;
+  }
+
+  setLiveCameraPose(eye: Vec3, target: Vec3, fovy: number): void {
+    if (Number.isFinite(fovy) && fovy > 1) {
+      this._livePose = { eye, target, fovy };
+    } else {
+      this._livePose = null;
+    }
+  }
+
+  setPhysicsDebug(enabled: boolean, snapshot?: BloodPhysicsDebugSnapshot | null): void {
+    this._physicsDebugEnabled = Boolean(enabled);
+    this._physicsDebugSnap = snapshot ?? null;
+    this.render();
+  }
+
   setCameraPreset(presetId: CameraPresetId): void {
     this._cameraPreset = getBloodCameraPreset(presetId).id;
     this.render();
@@ -327,12 +462,27 @@ export class BloodStudioGizmoOverlay {
 
   private _syncPointerEvents(): void {
     this.canvas.style.pointerEvents = this._playing ? 'none' : 'auto';
-    if (this._playing) this.canvas.style.cursor = 'default';
-    else if (!this._enabled) this.canvas.style.cursor = 'grab';
-    else if (this._store.tool === 'pan') this.canvas.style.cursor = 'grab';
-    else if (this._store.tool === 'erase') this.canvas.style.cursor = 'not-allowed';
-    else if (this._store.tool === 'place') this.canvas.style.cursor = 'crosshair';
-    else this.canvas.style.cursor = 'default';
+    if (this._playing) {
+      this.canvas.style.cursor = 'default';
+    } else if (this._activeDrag?.mode === 'pan') {
+      this.canvas.style.cursor = 'grabbing';
+    } else if (!this._enabled || this._spaceHeld || this._store.tool === 'pan') {
+      this.canvas.style.cursor = 'grab';
+    } else if (this._hoveredHandleCursor) {
+      this.canvas.style.cursor = this._hoveredHandleCursor;
+    } else if (this._store.tool === 'erase') {
+      this.canvas.style.cursor = 'not-allowed';
+    } else if (
+      this._store.tool === 'place' ||
+      this._store.tool === 'paint' ||
+      this._store.tool === 'coin_arc' ||
+      this._store.tool === 'prefab' ||
+      this._store.tool === 'play_cursor'
+    ) {
+      this.canvas.style.cursor = 'crosshair';
+    } else {
+      this.canvas.style.cursor = 'default';
+    }
   }
 
   resize(): void {
@@ -353,9 +503,12 @@ export class BloodStudioGizmoOverlay {
   }
 
   private _currentCamera(): BloodStudioCamera {
+    if (this._livePose) {
+      return buildBloodStudioCameraFromPose(this._livePose.eye, this._livePose.target, this._livePose.fovy, this._vpW, this._vpH);
+    }
     const camX = this._playing ? this._playCamX : computeBloodEditCamX(this._panXPx, this._vpW, this._vpH);
     const preset: CameraPresetId = this._playing ? 'gameplay' : this._cameraPreset;
-    return buildBloodStudioCamera(camX, preset, this._vpW, this._vpH);
+    return buildBloodStudioCamera(camX, preset, this._vpW, this._vpH, undefined, this._playing ? 1.0 : this._zoomMul);
   }
 
   private _selectionHandles(): HandleDescriptor[] {
@@ -370,7 +523,11 @@ export class BloodStudioGizmoOverlay {
   getGizmoState(): BloodGizmoState {
     const hasSel = !this._playing && this._enabled && this._store.selection.length > 0;
     const handleCount = this._selectionHandles().length;
-    const hasBrushGhost = !this._playing && this._enabled && this._store.tool === 'place' && this._hoverHit !== null;
+    const hasBrushGhost =
+      !this._playing &&
+      this._enabled &&
+      (this._store.tool === 'place' || this._store.tool === 'paint') &&
+      this._hoverHit !== null;
     const visualDragActive = this._activeDrag !== null && this._activeDrag.mode !== 'pan';
     return {
       hasSelectionBox: hasSel,
@@ -378,6 +535,208 @@ export class BloodStudioGizmoOverlay {
       hasBrushGhost,
       visualDragActive,
     };
+  }
+
+  private _drawGhostTrail(ctx: CanvasRenderingContext2D, cam: BloodStudioCamera, pts: readonly GhostPoint[]): void {
+    if (pts.length < 2) return;
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const a = worldPxToScreen(cam, prev.x, prev.y, 0.12);
+      const b = worldPxToScreen(cam, cur.x, cur.y, 0.12);
+      if (!a || !b) continue;
+      ctx.save();
+      ctx.strokeStyle = cur.wonder
+        ? 'rgba(192, 132, 252, 0.85)'
+        : cur.onGround
+          ? 'rgba(56, 189, 248, 0.82)'
+          : 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+
+      // Landing dot
+      if (!prev.onGround && cur.onGround) {
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Jump apex dot (local minimum Y while airborne)
+      if (i < pts.length - 1 && !cur.onGround && cur.y <= prev.y && cur.y < pts[i + 1].y) {
+        ctx.fillStyle = '#fef08a';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private _drawPhysicsDebugOverlay(ctx: CanvasRenderingContext2D, cam: BloodStudioCamera, snap: BloodPhysicsDebugSnapshot): void {
+    const level = this._store.level;
+    let solidCount = 1;
+    let hurtCount = 0;
+
+    const drawBox = (
+      ref: EntityRef,
+      fill: string,
+      stroke: string,
+      lineWidth: number,
+      countAsHurt: boolean,
+    ) => {
+      const b = getEntityBoundsPx(level, ref);
+      if (!b) return;
+      const r = this._projectRectPx(cam, b.x, b.y, b.w, b.h);
+      if (!r) return;
+      if (countAsHurt) hurtCount += 1;
+      else solidCount += 1;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+    };
+
+    const drawSolid = (ref: EntityRef, kinematic: boolean) =>
+      drawBox(
+        ref,
+        kinematic ? 'rgba(56, 189, 248, 0.16)' : 'rgba(52, 211, 153, 0.12)',
+        kinematic ? 'rgba(56, 189, 248, 0.9)' : 'rgba(52, 211, 153, 0.85)',
+        1.4,
+        false,
+      );
+    const drawHurt = (ref: EntityRef, hazard: boolean) =>
+      drawBox(
+        ref,
+        hazard ? 'rgba(249, 115, 22, 0.22)' : 'rgba(251, 113, 133, 0.20)',
+        hazard ? 'rgba(249, 115, 22, 0.95)' : 'rgba(251, 113, 133, 0.95)',
+        1.5,
+        true,
+      );
+
+    for (const ref of listEntityRefs(level)) {
+      switch (ref.kind) {
+        case 'platform_terrace':
+        case 'platform_pillar':
+        case 'bridge':
+        case 'spike_platform':
+          drawSolid(ref, false);
+          break;
+        case 'float_platform':
+          drawSolid(ref, true);
+          break;
+        case 'spider':
+        case 'jumping_spider':
+        case 'bird':
+        case 'faster_bird':
+        case 'fish':
+        case 'faster_fish':
+          drawHurt(ref, false);
+          break;
+        case 'circular_saw':
+        case 'axe_trap':
+        case 'spike_row':
+        case 'spike_block':
+        case 'fire_flame':
+        case 'blue_flame':
+          drawHurt(ref, true);
+          break;
+        default:
+          break;
+      }
+    }
+
+    // 3. Player hitbox + velocity vector arrow
+    const pr = this._projectRectPx(cam, snap.playerXPx - 12, snap.playerYPx - 16, 24, 48);
+    if (pr) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+      ctx.strokeRect(pr.x, pr.y, pr.w, pr.h);
+
+      const cx = pr.x + pr.w * 0.5;
+      const cy = pr.y + pr.h * 0.5;
+      const vxPx = snap.vx * 14;
+      const vyPx = -snap.vy * 14;
+      if (Math.hypot(vxPx, vyPx) > 2) {
+        const tx = cx + vxPx;
+        const ty = cy + vyPx;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        const ang = Math.atan2(ty - cy, tx - cx);
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - Math.cos(ang - 0.5) * 7, ty - Math.sin(ang - 0.5) * 7);
+        ctx.lineTo(tx - Math.cos(ang + 0.5) * 7, ty - Math.sin(ang + 0.5) * 7);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 4. Compact telemetry chip matching PhysicsDebugOverlay
+    const vxDisplay = Math.round(snap.vx * TILE_SIZE);
+    const vyDisplay = Math.round(-snap.vy * TILE_SIZE);
+    const coyoteMs = Math.round(snap.coyoteTimer * 1000);
+    const bufMs = Math.round(snap.jumpBufferTimer * 1000);
+    const lines = [
+      `VX ${vxDisplay}  VY ${vyDisplay}  ${snap.onGround ? 'GROUND' : 'AIR'}`,
+      `COYOTE ${coyoteMs}ms  BUF ${bufMs}ms  ${snap.timeScale}x`,
+      snap.framePaused
+        ? `PAUSED · STEP #${snap.stepCount} (.)`
+        : `LIVE · COL ${solidCount}  HURT ${hurtCount}`,
+    ];
+    const chipX = 12;
+    const chipW = 248;
+    const chipH = 54;
+    const chipY = Math.max(12, this._vpH - chipH - 12);
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 18, 32, 0.86)';
+    ctx.strokeStyle = snap.framePaused ? 'rgba(250, 204, 21, 0.7)' : 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(chipX, chipY, chipW, chipH, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = 'bold 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(lines[0], chipX + 10, chipY + 8);
+    ctx.fillStyle = coyoteMs > 0 || bufMs > 0 ? '#7dd3fc' : '#94a3b8';
+    ctx.fillText(lines[1], chipX + 10, chipY + 23);
+    ctx.fillStyle = snap.framePaused ? '#fde047' : '#34d399';
+    ctx.fillText(lines[2], chipX + 10, chipY + 38);
+    ctx.restore();
+  }
+
+  private _projectRectPx(
+    cam: BloodStudioCamera,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): { x: number; y: number; w: number; h: number } | null {
+    const a = worldPxToScreen(cam, x, y, 0.08);
+    const b = worldPxToScreen(cam, x + w, y + h, 0.08);
+    if (!a || !b) return null;
+    const left = Math.min(a.x, b.x);
+    const top = Math.min(a.y, b.y);
+    const rw = Math.abs(b.x - a.x);
+    const rh = Math.abs(b.y - a.y);
+    if (left + rw < -20 || left > this._vpW + 20 || top + rh < -20 || top > this._vpH + 20) return null;
+    return { x: left, y: top, w: rw, h: rh };
   }
 
   render(): void {
@@ -389,41 +748,55 @@ export class BloodStudioGizmoOverlay {
     const cam = this._currentCamera();
     const store = this._store;
 
-    // 1. Best clear ghost trail & live/last ghost trail (visible in edit and playtest)
-    if (store.bestClearGhost.length >= 2) {
-      this._drawPolylinePx(ctx, cam, store.bestClearGhost, 'rgba(250, 204, 21, 0.55)', 2, [6, 5]);
+    if (this._playing) {
+      if (this._physicsDebugEnabled && this._physicsDebugSnap) {
+        this._drawPhysicsDebugOverlay(ctx, cam, this._physicsDebugSnap);
+      }
+      return;
     }
-    if (store.ghostTrail.length >= 2) {
-      this._drawPolylinePx(ctx, cam, store.ghostTrail, 'rgba(56, 189, 248, 0.78)', 2.2, []);
+
+    // 1. Best clear ghost trail & state-colored ghost trail (gated by layer visibility)
+    if (store.layerVisible.ghost_trail !== false) {
+      if (store.bestClearGhost.length >= 2) {
+        this._drawPolylinePx(ctx, cam, store.bestClearGhost, 'rgba(250, 204, 21, 0.55)', 2, [6, 5]);
+      }
+      this._drawGhostTrail(ctx, cam, store.ghostTrail);
     }
 
     // 2. Death heatmap pins
-    for (const pt of store.deathHeatmap) {
-      const sp = worldPxToScreen(cam, pt.x, pt.y, 0.08);
-      if (!sp) continue;
-      ctx.save();
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.85)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+    if (store.layerVisible.death_heatmap !== false) {
+      for (const pt of store.deathHeatmap) {
+        const sp = worldPxToScreen(cam, pt.x, pt.y, 0.08);
+        if (!sp) continue;
+        ctx.save();
+        ctx.fillStyle = pt.cause === 'pit' ? 'rgba(220, 38, 38, 0.88)' : 'rgba(244, 63, 94, 0.85)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    if (this._playing || !this._enabled) return;
+    if (!this._enabled) return;
 
-    // 3. Jump envelope arcs for selected anchors
-    const jumpArcs = build3dJumpEnvelopeArcsForSelection(store.level, store.selection, store.layerVisible);
-    for (const arc of jumpArcs) {
-      const stroke =
-        arc.kind === 'bounce'
-          ? 'rgba(52, 211, 153, 0.85)'
-          : arc.kind === 'sprint'
-            ? 'rgba(251, 191, 36, 0.8)'
-            : 'rgba(125, 211, 252, 0.75)';
-      this._drawPolylinePx(ctx, cam, arc.points, stroke, 2, [4, 4]);
+    // 3. Jump envelope arcs (gated by physics_arcs layer or selected jump anchor)
+    const showArcs =
+      store.layerVisible.physics_arcs ||
+      (store.selection.length === 1 && isJumpArcAnchorKind(store.selection[0].kind));
+    if (showArcs) {
+      const jumpArcs = build3dJumpEnvelopeArcsForSelection(store.level, store.selection, store.layerVisible);
+      for (const arc of jumpArcs) {
+        const stroke =
+          arc.kind === 'bounce'
+            ? 'rgba(52, 211, 153, 0.85)'
+            : arc.kind === 'sprint'
+              ? 'rgba(251, 191, 36, 0.8)'
+              : 'rgba(125, 211, 252, 0.75)';
+        this._drawPolylinePx(ctx, cam, arc.points, stroke, 2, [4, 4]);
+      }
     }
 
     // 4. Signal wire arcs connected to selection
@@ -455,35 +828,103 @@ export class BloodStudioGizmoOverlay {
       }
     }
 
-    // 6. Selected entity outline boxes + resize/patrol handles
+    // 6. Selected entity outline boxes (displaced at 60fps during move drag)
+    const dragMove = this._activeDrag?.mode === 'move' ? this._activeDrag : null;
+    const ox = dragMove ? dragMove.offsetDx : 0;
+    const oy = dragMove ? dragMove.offsetDy : 0;
     for (const ref of store.selection) {
       const b = getEntityBoundsPx(store.level, ref);
       if (!b) continue;
-      this._drawBoxPx(ctx, cam, b.x, b.y, b.w, b.h, 'rgba(56, 189, 248, 0.95)', 2.4, []);
-    }
-
-    const handles = this._selectionHandles();
-    for (const h of handles) {
-      const sp = worldPxToScreen(cam, h.x, h.y, 0.18);
-      if (!sp) continue;
-      const isPatrol = h.kind === 'patrol_0' || h.kind === 'patrol_1';
-      ctx.save();
-      ctx.fillStyle = isPatrol ? '#fbbf24' : '#38bdf8';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (isPatrol) {
-        ctx.arc(sp.x, sp.y, 6, 0, Math.PI * 2);
-      } else {
-        ctx.rect(sp.x - 5, sp.y - 5, 10, 10);
+      if (dragMove && (ox !== 0 || oy !== 0)) {
+        this._drawBoxPx(ctx, cam, b.x, b.y, b.w, b.h, 'rgba(148, 163, 184, 0.45)', 1.2, [3, 3]);
+        const a = worldPxToScreen(cam, b.x + b.w * 0.5, b.y + b.h * 0.5, 0.16);
+        const c = worldPxToScreen(cam, b.x + ox + b.w * 0.5, b.y + oy + b.h * 0.5, 0.16);
+        if (a && c) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      this._drawBoxPx(ctx, cam, b.x + ox, b.y + oy, b.w, b.h, 'rgba(56, 189, 248, 0.95)', 2.4, []);
+    }
+    if (dragMove && (ox !== 0 || oy !== 0) && this._hoverHit) {
+      const sp = worldPxToScreen(cam, this._hoverHit.x, this._hoverHit.y, 0.2);
+      if (sp) {
+        const label = `${ox >= 0 ? '+' : ''}${Math.round(ox)}, ${oy >= 0 ? '+' : ''}${Math.round(oy)}`;
+        ctx.save();
+        ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(sp.x + 12, sp.y - 24, tw, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, sp.x + 18, sp.y - 14);
+        ctx.restore();
+      }
     }
 
-    // 7. Brush ghost preview in place mode
-    if (store.tool === 'place' && this._hoverHit) {
+    // 7. Resize / patrol handles (with hover highlight)
+    if (!dragMove) {
+      const handles = this._selectionHandles();
+      for (const h of handles) {
+        const sp = worldPxToScreen(cam, h.x, h.y, 0.18);
+        if (!sp) continue;
+        const isPatrol = h.kind === 'patrol_0' || h.kind === 'patrol_1';
+        const isHovered = this._hoveredHandleKind === h.kind;
+        ctx.save();
+        ctx.fillStyle = isHovered ? '#fef08a' : isPatrol ? '#fbbf24' : '#38bdf8';
+        ctx.strokeStyle = isHovered ? '#ffffff' : '#0f172a';
+        ctx.lineWidth = isHovered ? 2.5 : 2;
+        ctx.beginPath();
+        if (isPatrol) {
+          ctx.arc(sp.x, sp.y, isHovered ? 7.5 : 6, 0, Math.PI * 2);
+        } else {
+          const half = isHovered ? 6.5 : 5;
+          ctx.rect(sp.x - half, sp.y - half, half * 2, half * 2);
+        }
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 8. Coin arc live drag preview
+    if (this._activeDrag?.mode === 'coin_arc') {
+      const { startX, startY, endX, endY } = this._activeDrag;
+      const dist = Math.hypot(endX - startX, endY - startY);
+      const count = Math.max(3, Math.min(12, Math.round(dist / 36) + 1));
+      const arcH = Math.min(96, Math.max(24, dist * 0.25));
+      for (let i = 0; i < count; i++) {
+        const t = i / (count - 1);
+        const cx = Math.max(0, Math.round(startX + (endX - startX) * t));
+        const cy = Math.max(16, Math.min(FLOOR_Y - 12, Math.round(startY + (endY - startY) * t - 4 * arcH * t * (1 - t))));
+        const sp = worldPxToScreen(cam, cx, cy, 0.2);
+        if (!sp) continue;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 9. Brush / prefab / play-cursor hover previews
+    if ((store.tool === 'place' || store.tool === 'paint') && this._hoverHit) {
       const spec = ENTITY_CATALOG[store.activeBrushKind];
       const defItem = spec?.createDefault(this._hoverHit.x, this._hoverHit.y, store.level);
       const b =
@@ -491,6 +932,24 @@ export class BloodStudioGizmoOverlay {
           ? spec.getBoundsPx(defItem, store.level)
           : { x: this._hoverHit.x, y: this._hoverHit.y - 32, w: 32, h: 32 };
       this._drawBoxPx(ctx, cam, b.x, b.y, b.w, b.h, 'rgba(167, 243, 208, 0.9)', 2, [5, 3]);
+    } else if (store.tool === 'prefab' && this._hoverHit) {
+      this._drawBoxPx(ctx, cam, this._hoverHit.x - 48, this._hoverHit.y - 72, 96, 72, 'rgba(251, 191, 36, 0.9)', 2, [6, 4]);
+    } else if (store.tool === 'play_cursor' && this._hoverHit) {
+      const sp = worldPxToScreen(cam, this._hoverHit.x, this._hoverHit.y, 0.22);
+      if (sp) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.9)';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sp.x - 6, sp.y - 9);
+        ctx.lineTo(sp.x + 10, sp.y);
+        ctx.lineTo(sp.x - 6, sp.y + 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -565,6 +1024,42 @@ export class BloodStudioGizmoOverlay {
     return altKey || g <= 0 ? Math.round(val) : Math.round(val / g) * g;
   }
 
+  private readonly _onWindowKeyDown = (ev: KeyboardEvent): void => {
+    if (this._playing || isTypingTargetEl(ev.target)) return;
+    if (ev.code === 'Space' && !ev.repeat) {
+      this._spaceHeld = true;
+      this._syncPointerEvents();
+    }
+  };
+
+  private readonly _onWindowKeyUp = (ev: KeyboardEvent): void => {
+    if (ev.code === 'Space') {
+      this._spaceHeld = false;
+      this._syncPointerEvents();
+    }
+  };
+
+  private readonly _onWindowBlur = (): void => {
+    if (this._spaceHeld) {
+      this._spaceHeld = false;
+      this._syncPointerEvents();
+    }
+  };
+
+  private readonly _onWheel = (ev: WheelEvent): void => {
+    if (this._playing) return;
+    ev.preventDefault();
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+      const factor = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
+      this._zoomMul = clampNum(this._zoomMul * factor, 0.55, 1.85);
+      this._cb.onZoomDelta?.(this._zoomMul);
+      this.render();
+      return;
+    }
+    const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+    this._cb.onPanDeltaXPx(delta * 0.65);
+  };
+
   private readonly _onContextMenu = (ev: MouseEvent): void => {
     ev.preventDefault();
     if (this._playing) return;
@@ -582,6 +1077,19 @@ export class BloodStudioGizmoOverlay {
       false,
       false,
     );
+    if (
+      !ev.shiftKey &&
+      !this._store.isCreatorLocked &&
+      (this._store.tool === 'place' || this._store.tool === 'paint' || this._store.tool === 'erase') &&
+      ref &&
+      ref.kind !== 'player_start'
+    ) {
+      this._store.setSelection([ref]);
+      this._store.deleteSelection();
+      this._cb.onEntityAudioCue('erase');
+      this.render();
+      return;
+    }
     this._cb.onOpenContextMenu(ev.clientX, ev.clientY, hit.x, hit.y, ref);
   };
 
@@ -589,6 +1097,8 @@ export class BloodStudioGizmoOverlay {
     if (!this._activeDrag) {
       this._hoverHit = null;
       this._hoverRef = null;
+      this._hoveredHandleKind = null;
+      this._hoveredHandleCursor = null;
       this.render();
     }
   };
@@ -600,19 +1110,24 @@ export class BloodStudioGizmoOverlay {
     const cam = this._currentCamera();
     const store = this._store;
 
-    if (!this._enabled || ev.button === 1 || store.tool === 'pan') {
+    if (!this._enabled || ev.button === 1 || this._spaceHeld || store.tool === 'pan') {
       this._activePointerId = ev.pointerId;
       this._activeDrag = { mode: 'pan', lastClientX: ev.clientX };
       try {
         this.canvas.setPointerCapture(ev.pointerId);
       } catch {}
-      this.canvas.style.cursor = 'grabbing';
+      this._syncPointerEvents();
       return;
     }
 
     const hit = screenToLevelPx(cam, sx, sy, store.gridSizePx, ev.altKey);
     if (!hit) return;
     this._hoverHit = hit;
+
+    if (store.tool === 'play_cursor') {
+      this._cb.onPlayFromCursor?.(hit.x, Math.max(32, Math.min(FLOOR_Y, hit.y)));
+      return;
+    }
 
     if (store.isCreatorLocked) {
       const ref = hitTestEntitiesInLevel(store.level, store.layerVisible, store.layerLocked, hit.rawX, hit.rawY, 1.0, true, false);
@@ -623,7 +1138,7 @@ export class BloodStudioGizmoOverlay {
 
     if (store.tool === 'erase') {
       const ref = hitTestEntitiesInLevel(store.level, store.layerVisible, store.layerLocked, hit.rawX, hit.rawY, 1.0, false, false);
-      if (ref) {
+      if (ref && ref.kind !== 'player_start') {
         store.setSelection([ref]);
         store.deleteSelection();
         this._cb.onEntityAudioCue('erase');
@@ -632,7 +1147,50 @@ export class BloodStudioGizmoOverlay {
       return;
     }
 
-    if (store.tool === 'place') {
+    if (store.tool === 'prefab') {
+      const placed = store.stampPrefab(store.activePrefabId, hit.x, hit.y);
+      if (placed.length > 0) this._cb.onEntityAudioCue('assist');
+      this.render();
+      return;
+    }
+
+    if (store.tool === 'coin_arc') {
+      this._activePointerId = ev.pointerId;
+      this._activeDrag = { mode: 'coin_arc', startX: hit.x, startY: hit.y, endX: hit.x, endY: hit.y };
+      try {
+        this.canvas.setPointerCapture(ev.pointerId);
+      } catch {}
+      this.render();
+      return;
+    }
+
+    if (store.tool === 'place' || store.tool === 'paint') {
+      if (ev.altKey) {
+        const picked = hitTestEntitiesInLevel(store.level, store.layerVisible, store.layerLocked, hit.rawX, hit.rawY, 1.0, false, false);
+        if (picked && picked.kind !== 'player_start') {
+          store.setActiveBrushKind(picked.kind);
+          store.setTool('place');
+          this._cb.onEyedropperSample?.(picked.kind);
+          this.render();
+          return;
+        }
+      }
+      if (store.tool === 'paint') {
+        store.beginTransaction();
+        const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
+          snapOverride: !ev.altKey,
+          selectNew: false,
+        });
+        if (added) this._cb.onEntityAudioCue('place');
+        this._activePointerId = ev.pointerId;
+        this._activeDrag = { mode: 'paint', lastStampX: hit.x, lastStampY: hit.y, stampedAny: Boolean(added) };
+        try {
+          this.canvas.setPointerCapture(ev.pointerId);
+        } catch {}
+        this.render();
+        return;
+      }
+
       const baseFloorGaps = store.activeBrushKind === 'floor_gap' ? [...(store.level.floor_gaps ?? [])] : undefined;
       store.beginTransaction();
       const added = store.addEntity(store.activeBrushKind, hit.x, hit.y, undefined, {
@@ -737,8 +1295,8 @@ export class BloodStudioGizmoOverlay {
       mode: 'move',
       startRawX: hit.rawX,
       startRawY: hit.rawY,
-      lastAppliedDx: 0,
-      lastAppliedDy: 0,
+      offsetDx: 0,
+      offsetDy: 0,
       cloned,
     };
     try {
@@ -763,6 +1321,24 @@ export class BloodStudioGizmoOverlay {
     if (!hit) return;
 
     if (!this._activeDrag) {
+      this._hoveredHandleKind = null;
+      this._hoveredHandleCursor = null;
+      if (this._enabled && this._store.tool === 'select' && this._store.selection.length === 1) {
+        const hd = hitTestHandlesForEntity(
+          this._store.level,
+          this._store.selection[0],
+          this._store.layerVisible,
+          this._store.layerLocked,
+          hit.rawX,
+          hit.rawY,
+          1.0,
+          false,
+        );
+        if (hd) {
+          this._hoveredHandleKind = hd.kind;
+          this._hoveredHandleCursor = hd.cursor;
+        }
+      }
       this._hoverRef = this._enabled
         ? hitTestEntitiesInLevel(this._store.level, this._store.layerVisible, this._store.layerLocked, hit.rawX, hit.rawY, 1.0, false, false)
         : null;
@@ -775,18 +1351,27 @@ export class BloodStudioGizmoOverlay {
       applyHandleDrag(this._store, this._activeDrag, { x: hit.rawX, y: hit.rawY }, ev.altKey, snap);
     } else if (this._activeDrag.mode === 'place') {
       applyPlaceCreateDrag(this._store, this._activeDrag, { x: hit.rawX, y: hit.rawY }, ev.altKey, snap);
-    } else if (this._activeDrag.mode === 'move') {
-      const rawDx = hit.rawX - this._activeDrag.startRawX;
-      const rawDy = hit.rawY - this._activeDrag.startRawY;
-      const targetDx = snap(rawDx, ev.altKey);
-      const targetDy = snap(rawDy, ev.altKey);
-      const stepX = targetDx - this._activeDrag.lastAppliedDx;
-      const stepY = targetDy - this._activeDrag.lastAppliedDy;
-      if (stepX !== 0 || stepY !== 0) {
-        this._store.moveSelection(stepX, stepY, false);
-        this._activeDrag.lastAppliedDx = targetDx;
-        this._activeDrag.lastAppliedDy = targetDy;
+    } else if (this._activeDrag.mode === 'paint') {
+      const minStep = Math.max(16, this._store.gridSizePx || 16);
+      if (Math.hypot(hit.x - this._activeDrag.lastStampX, hit.y - this._activeDrag.lastStampY) >= minStep) {
+        const added = this._store.addEntity(this._store.activeBrushKind, hit.x, hit.y, undefined, {
+          snapOverride: !ev.altKey,
+          selectNew: false,
+        });
+        this._activeDrag.lastStampX = hit.x;
+        this._activeDrag.lastStampY = hit.y;
+        if (added) {
+          this._activeDrag.stampedAny = true;
+          this._cb.onEntityAudioCue('place');
+        }
       }
+    } else if (this._activeDrag.mode === 'coin_arc') {
+      this._activeDrag.endX = hit.x;
+      this._activeDrag.endY = hit.y;
+    } else if (this._activeDrag.mode === 'move') {
+      // 60fps pure visual offset — no store mutation or terrain rebuild until pointerup!
+      this._activeDrag.offsetDx = snap(hit.rawX - this._activeDrag.startRawX, ev.altKey);
+      this._activeDrag.offsetDy = snap(hit.rawY - this._activeDrag.startRawY, ev.altKey);
     }
     this.render();
   };
@@ -806,8 +1391,22 @@ export class BloodStudioGizmoOverlay {
       this._store.commitTransaction('3D Resize');
     } else if (drag.mode === 'place') {
       this._store.commitTransaction('3D Place');
+    } else if (drag.mode === 'paint') {
+      if (drag.stampedAny) this._store.commitTransaction('3D Paint');
+      else this._store.cancelTransaction();
+    } else if (drag.mode === 'coin_arc') {
+      const dist = Math.hypot(drag.endX - drag.startX, drag.endY - drag.startY);
+      const count = Math.max(3, Math.min(12, Math.round(dist / 36) + 1));
+      const arcH = Math.min(96, Math.max(24, dist * 0.25));
+      if (dist >= 16) {
+        const stamped = this._store.stampCoinArc(drag.startX, drag.startY, drag.endX, drag.endY, count, arcH);
+        if (stamped.length > 0) this._cb.onEntityAudioCue('place');
+      }
     } else if (drag.mode === 'move') {
-      if (drag.cloned || drag.lastAppliedDx !== 0 || drag.lastAppliedDy !== 0) {
+      if (drag.offsetDx !== 0 || drag.offsetDy !== 0) {
+        this._store.moveSelection(drag.offsetDx, drag.offsetDy, false);
+      }
+      if (drag.cloned || drag.offsetDx !== 0 || drag.offsetDy !== 0) {
         this._store.commitTransaction(drag.cloned ? '3D Clone' : '3D Move');
       } else {
         this._store.cancelTransaction();
@@ -825,6 +1424,10 @@ export class BloodStudioGizmoOverlay {
     this.canvas.removeEventListener('pointercancel', this._onPointerUp);
     this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
     this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+    this.canvas.removeEventListener('wheel', this._onWheel);
+    window.removeEventListener('keydown', this._onWindowKeyDown);
+    window.removeEventListener('keyup', this._onWindowKeyUp);
+    window.removeEventListener('blur', this._onWindowBlur);
     this.canvas.remove();
   }
 }
