@@ -1,0 +1,139 @@
+namespace mango_runtime
+
+priv fn read_rp(key: str) -> str needs { mango_steam.MangoSteamSys } {
+    let kb: [u8] = key
+    let buf: [u8; 256] = [0u8; 256]
+    let n = mango_steam.MangoSteamSys.friends_get_rich_presence(kb, mut buf)
+    if n <= 0 { return "" }
+    let out: Vec<u8> = Vec.with_capacity_u8(n.to_u64())
+    for i in 0..n.to_u64() { out.push(buf[i]) }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn base_step_report() -> mango_core.MangoFletchStepReport {
+    mango_core.MangoFletchStepReport {
+        player_pos: math.Vec3.ZERO,
+        player_vel: math.Vec3.ZERO,
+        grounded: true,
+        in_water: false,
+        on_slippery: false,
+        on_climbable: false,
+        jumped: false,
+        stepped_up: false,
+        world_contacts: 0u32,
+        body_contacts: 0u32,
+        sensor_events: 0u32,
+        coins_collected: 0u32,
+        wonder_coins_collected: 0u32,
+        keys_collected: 0u32,
+        p_switches_triggered: 0u32,
+        stomps: 0u32,
+        hurt: false,
+        goal_reached: false,
+        particles_active: 0u64,
+        fnv1a_state: 0u64,
+    }
+}
+
+test "PR89 Steam rich presence tokens cover all 4 modes cleanly under ASan" {
+    provide { mango_steam.MangoSteamSys } {
+        assert mango_steam.init_offline(480u32)
+
+        assert biome_display_name(.SunpetalMeadow) == "Sunpetal Meadow"
+        assert biome_display_name(.MagmaBasalt) == "Magma Basalt Depths"
+        assert biome_display_name(.StarlightWhimsy) == "Starlight Whimsy"
+        assert format_phase_code(3u32, 2u32, "w3_p2") == "3-2"
+        assert format_phase_code(0u32, 0u32, "custom_1") == "custom_1"
+        assert presence_mode_for_state(true, .Edit, false) == .Building
+        assert presence_mode_for_state(true, .Playtest, false) == .Playtesting
+        assert presence_mode_for_state(false, .Edit, true) == .Endless
+        assert presence_mode_for_state(false, .Edit, false) == .Playing
+
+        update_rich_presence("Sunpetal Outskirts", "1-1", .SunpetalMeadow, .Playing, 0u32)
+        assert read_rp("steam_display") == "#Status_Playing"
+        assert read_rp("biome") == "sunpetal_meadow"
+        assert read_rp("biome_name") == "Sunpetal Meadow"
+        assert read_rp("phase_code") == "1-1"
+        assert read_rp("stage_name") == "Sunpetal Outskirts"
+        assert read_rp("streak") == "0"
+        assert read_rp("status") == "Playing 1-1 - Sunpetal Outskirts"
+
+        update_rich_presence("Glacier Draft", "custom_2", .FrostbiteGlacier, .Building, 0u32)
+        assert read_rp("steam_display") == "#Status_Building"
+        assert read_rp("biome_name") == "Frostbite Glacier"
+        assert read_rp("status") == "Building in Frostbite Glacier"
+
+        update_rich_presence("Obsidian Test", "5-1", .ObsidianKeep, .Playtesting, 0u32)
+        assert read_rp("steam_display") == "#Status_Playtesting"
+        assert read_rp("biome_name") == "Obsidian Keep"
+        assert read_rp("status") == "Playtesting in Obsidian Keep"
+
+        update_rich_presence("Skyway Rush", "w4_p3", .CloudspireSkyway, .Endless, 7u32)
+        assert read_rp("steam_display") == "#Status_Endless"
+        assert read_rp("biome_name") == "Cloudspire Skyway"
+        assert read_rp("streak") == "7"
+        assert read_rp("status") == "Endless Challenge · Streak 7 in Cloudspire Skyway"
+
+        mango_steam.shutdown()
+    }
+}
+
+test "PR89 Steam Deck floating OSK and graded controller rumble hooks under ASan" {
+    provide { mango_steam.MangoSteamSys } {
+        assert mango_steam.init_offline(480u32)
+
+        // OSK stays inactive off Steam Deck
+        mango_steam.MangoSteamSys.utils_set_mock_steam_deck(0)
+        assert !trigger_deck_osk_if_needed(.None, .SharePack)
+        assert mango_steam.MangoSteamSys.utils_last_floating_osk_mode() == -1
+
+        // On Steam Deck, opening text-entry modals triggers floating OSK once on transition
+        mango_steam.MangoSteamSys.utils_set_mock_steam_deck(1)
+        assert !trigger_deck_osk_if_needed(.None, .StagePicker)
+        assert trigger_deck_osk_if_needed(.None, .SharePack)
+        assert mango_steam.MangoSteamSys.utils_last_floating_osk_mode() == 0
+        assert !trigger_deck_osk_if_needed(.SharePack, .SharePack)
+        assert trigger_deck_osk_if_needed(.None, .PackComposer)
+        assert trigger_deck_osk_if_needed(.None, .CreatorAuth)
+
+        // No connected controller -> rumble is a safe no-op
+        let r_goal = base_step_report()
+        r_goal.goal_reached = true
+        mango_steam.MangoSteamSys.input_set_mock_controller(0u32, 0)
+        assert !trigger_step_rumble(0u32, 0u32, 0u32, r_goal)
+
+        // Connected controller receives graded vibration for goal, hurt, ground pound, stomp, bounce
+        assert mango_steam.MangoSteamSys.input_init() != 0
+        mango_steam.MangoSteamSys.input_set_mock_controller(0u32, 2)
+        assert trigger_step_rumble(0u32, 0u32, 0u32, r_goal)
+        assert mango_steam.MangoSteamSys.input_last_vibration_left() == 42000u32
+        assert mango_steam.MangoSteamSys.input_last_vibration_right() == 42000u32
+
+        let r_hurt = base_step_report()
+        r_hurt.hurt = true
+        assert trigger_step_rumble(0u32, 0u32, 0u32, r_hurt)
+        assert mango_steam.MangoSteamSys.input_last_vibration_left() == 52000u32
+        assert mango_steam.MangoSteamSys.input_last_vibration_right() == 36000u32
+
+        let r_gp = base_step_report()
+        r_gp.ground_pound_landed = true
+        assert trigger_step_rumble(0u32, 0u32, 0u32, r_gp)
+        assert mango_steam.MangoSteamSys.input_last_vibration_left() == 46000u32
+        assert mango_steam.MangoSteamSys.input_last_vibration_right() == 28000u32
+
+        let r_stomp = base_step_report()
+        r_stomp.stomps = 1u32
+        assert trigger_step_rumble(0u32, 0u32, 0u32, r_stomp)
+        assert mango_steam.MangoSteamSys.input_last_vibration_left() == 28000u32
+        assert mango_steam.MangoSteamSys.input_last_vibration_right() == 34000u32
+
+        let r_bounce = base_step_report()
+        r_bounce.bounced = true
+        assert trigger_step_rumble(0u32, 0u32, 0u32, r_bounce)
+        assert mango_steam.MangoSteamSys.input_last_vibration_left() == 18000u32
+        assert mango_steam.MangoSteamSys.input_last_vibration_right() == 24000u32
+
+        mango_steam.MangoSteamSys.input_shutdown()
+        mango_steam.shutdown()
+    }
+}
