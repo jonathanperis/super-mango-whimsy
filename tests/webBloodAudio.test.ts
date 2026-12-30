@@ -507,6 +507,13 @@ describe('BloodWebAudio PR #30 parity', () => {
       audio.stopMusicForEdit(0.1);
       audio.setWaterfallProximity(0.6, -0.3);
       expect(env.createdSources.length).toBe(srcBefore + 2);
+
+      // Wave 12: extended Studio cues (`paint`, `prefab`, `assist`) trigger cleanly without error
+      const oscBefore = env.getOscCalls();
+      audio.playStudioCue('paint');
+      audio.playStudioCue('prefab');
+      audio.playStudioCue('assist');
+      expect(env.getOscCalls()).toBe(oscBefore + 1 + 3 + 2);
       audio.dispose();
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
