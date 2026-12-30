@@ -366,6 +366,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let sensor_camera_zoom: f32 = 1.0f32
     let drown_splash = false
     let corner_slipped = false
+    let stomp_bounced = false
+    let extra_life_gained = false
+    let land_reset_stomp_combo = false
     w.last_goal_blocked_reason = ""
 
     // 1. Update kinematic moving platforms (sine, rail, crumble, wonder_wave, track) + carry standing player
@@ -1358,7 +1361,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if pre_step_vy < -2.2f32 {
                 w.land_anim_timer = 0.18f32
             }
-            w.stomp_combo = 0u32
+            land_reset_stomp_combo = true
         }
         if w.ground_pound_state == 2u8 {
             gp_landed = true
@@ -1373,6 +1376,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if !en.alive || en.invuln_timer > 0.0f32 { continue }
                 if w.pw.position(en.body) is .Some(ep) {
                     if std.f32.abs(ep.x - gp_x) <= 1.65f32 && std.f32.abs(ep.y - gp_y) <= 0.95f32 {
+                        stomp_bounced = true
                         if en.hp > 2u8 {
                             en.hp = en.hp - 2u8
                             en.invuln_timer = 0.55f32
@@ -1383,6 +1387,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             en.alive = false
                             w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                             w.stomps = w.stomps + 1u32
+                            if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
                             if w.stomp_combo > 1u32 {
                                 w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
                             }
@@ -1864,14 +1869,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if aabb_overlap_3d(p_center, p_he, ep, e_he) {
                 let descending = w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
                 if en.kind == FW_ENEMY_FISH {
-                    let is_fast_fish = en.vx >= 2.3f32
+                    let is_fast_fish = en.is_fast || std.f32.abs(en.vx) >= 2.3f32
                     if w.star_power_timer > 0.0f32 {
                         en.hp = 0u8
                         en.alive = false
                         w.stomps = w.stomps + 1u32
+                        stomp_bounced = true
                         let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                     } else if is_fast_fish && w.wonder_active && descending {
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                        if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
+                        stomp_bounced = true
                         w.bonus_score = w.bonus_score + 250u32
                         en.invuln_timer = 0.22f32
                         w.char_state.vel.y = 7.8125f32
@@ -1894,6 +1902,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     } else {
                         if was_fast_falling_pre { 6.5625f32 } else { 6.1458f32 }
                     }
+                    stomp_bounced = true
                     if en.hp > dmg {
                         en.hp = en.hp - dmg
                         en.invuln_timer = 0.55f32
@@ -1911,6 +1920,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         en.hp = 0u8
                         en.alive = false
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
+                        if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
                         w.stomps = w.stomps + 1u32
                         if w.stomp_combo > 1u32 {
                             w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
@@ -1946,6 +1956,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if si > shake_impulse { shake_impulse = si }
             if hs > hit_stop_sec { hit_stop_sec = hs }
         }
+    }
+    if land_reset_stomp_combo && (!stomp_bounced || gp_landed) {
+        w.stomp_combo = 0u32
     }
 
     if w.p_switch_timer > 0.0f32 {
@@ -2057,5 +2070,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         is_drowning: w.is_drowning,
         drown_splash,
         corner_slipped,
+        stomp_bounced,
+        extra_life_gained,
     }
 }

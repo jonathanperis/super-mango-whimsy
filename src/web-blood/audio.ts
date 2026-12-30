@@ -35,8 +35,16 @@ export const SFX_BRIDGE_CRUMBLE = 536870912;
 export const SFX_EXTRA_LIFE = 1073741824;
 export const SFX_KEY_SWITCH = 2147483648; // Bit 31 (0x80000000): always test with `!== 0`, never `> 0`.
 
-export const COIN_COMBO_SEMITONES: readonly number[] = [0, 1, 2, 4, 5, 7, 9, 11, 12];
-const COIN_COMBO_RESET_MS = 1800;
+export const COIN_COMBO_SEMITONES: readonly number[] = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+const COIN_COMBO_RESET_MS = 1400;
+const AUDIO_STORAGE_KEY = 'super_mango_audio_v1';
+const LEGACY_VOLUMES_KEY = 'smw_audio_volumes_v1';
+export const DEFAULT_AUDIO_VOLUMES: Record<AudioVolumeChannel, number> = {
+  master: 0.78,
+  music: 0.36,
+  sfx: 0.9,
+  ambience: 0.24,
+};
 
 export const SFX_ASSET_FILES: ReadonlyArray<readonly [string, string]> = [
   ['mango_jump', './audio/mango_jump.mp3'],
@@ -135,6 +143,7 @@ export class BloodWebAudio {
   private limiter: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
+  private musicShimmer: BiquadFilterNode | null = null;
   private musicDuck: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
@@ -150,12 +159,7 @@ export class BloodWebAudio {
   private underwater = false;
   private wonderActive = false;
   private stageClearDucked = false;
-  private volumes: Record<AudioVolumeChannel, number> = {
-    master: 0.72,
-    music: 1.0,
-    sfx: 1.0,
-    ambience: 1.0,
-  };
+  private volumes: Record<AudioVolumeChannel, number> = { ...DEFAULT_AUDIO_VOLUMES };
   private unlocked = false;
   private loadingBiome = -1;
   private biomeRetryAt = new Map<number, number>();
@@ -167,9 +171,51 @@ export class BloodWebAudio {
   private lastMixIntensity = 0.35;
   private lastMixWonder = false;
   private duckRestoreAt = 0;
+  private handleVisibility: (() => void) | null = null;
+  private disposed = false;
 
   constructor(basePath = './') {
     this.basePath = basePath;
+    this.loadPersistedState();
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this.handleVisibility = () => {
+        const ctx = this.ctx;
+        if (!ctx || ctx.state === 'closed') return;
+        if (document.hidden) {
+          if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
+            void ctx.suspend().catch(() => {});
+          }
+        } else if (this.unlocked && !this.muted && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+          void ctx.resume().catch(() => {});
+        }
+      };
+      document.addEventListener('visibilitychange', this.handleVisibility);
+    }
+  }
+
+  private loadPersistedState(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(AUDIO_STORAGE_KEY) ?? localStorage.getItem(LEGACY_VOLUMES_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<Record<AudioVolumeChannel, number> & { muted?: boolean }>;
+      for (const ch of ['master', 'music', 'sfx', 'ambience'] as const) {
+        const v = parsed[ch];
+        if (typeof v === 'number' && Number.isFinite(v)) this.volumes[ch] = clamp(v, 0, 1);
+      }
+      if (typeof parsed.muted === 'boolean') this.muted = parsed.muted;
+    } catch {
+      // Ignore storage errors in private/test environments
+    }
+  }
+
+  private persistState(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify({ ...this.volumes, muted: this.muted }));
+    } catch {
+      // Ignore storage errors in private/test environments
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -197,30 +243,47 @@ export class BloodWebAudio {
     this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
     this.masterGain.connect(dest);
 
+    let busDest: AudioNode = this.masterGain;
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'lowshelf';
+      warmth.frequency.value = 175;
+      warmth.gain.value = 1.8;
+      warmth.connect(this.masterGain);
+      busDest = warmth;
+    }
+
     this.musicGain = ctx.createGain();
     this.musicGain.gain.value = this.stageClearDucked ? this.volumes.music * 0.28 : this.volumes.music;
-    this.musicGain.connect(this.masterGain);
+    this.musicGain.connect(busDest);
 
     this.musicDuck = ctx.createGain();
     this.musicDuck.gain.value = this.paused ? 0.34 : 1.0;
     this.musicDuck.connect(this.musicGain);
 
     if (typeof ctx.createBiquadFilter === 'function') {
+      const shimmer = ctx.createBiquadFilter();
+      shimmer.type = 'highshelf';
+      shimmer.frequency.value = 2600;
+      shimmer.gain.value = this.wonderActive ? 2.8 : 0.0;
+      shimmer.connect(this.musicDuck);
+      this.musicShimmer = shimmer;
+
       const flt = ctx.createBiquadFilter();
       flt.type = 'lowpass';
       flt.frequency.value = this.effectiveMusicCutoff();
       flt.Q.value = this.effectiveMusicQ();
-      flt.connect(this.musicDuck);
+      flt.connect(shimmer);
       this.musicFilter = flt;
     }
 
     this.sfxGain = ctx.createGain();
     this.sfxGain.gain.value = this.volumes.sfx;
-    this.sfxGain.connect(this.masterGain);
+    this.sfxGain.connect(busDest);
 
     this.ambienceGain = ctx.createGain();
     this.ambienceGain.gain.value = this.effectiveAmbienceGain();
-    this.ambienceGain.connect(this.masterGain);
+    this.ambienceGain.connect(busDest);
 
     if (typeof ctx.createBuffer === 'function') {
       const sr = ctx.sampleRate || 48000;
@@ -242,26 +305,33 @@ export class BloodWebAudio {
     }
   }
 
-  unlock(biomeIdx: number): void {
+  unlock(biomeIdx: number, autoMusic = true): void {
     if (this.unlocked) {
-      if (this.ctx?.state === 'suspended') {
+      if (this.ctx?.state === 'suspended' && !this.muted) {
         void this.ctx.resume().catch(() => {});
+      }
+      if (autoMusic && this.activeBiome < 0 && this.loadingBiome < 0) {
+        void this.setBiome(biomeIdx);
       }
       return;
     }
     try {
       const ctx = this.ensureContext();
       if (!ctx) return;
-      if (ctx.state === 'suspended') {
+      if (ctx.state === 'suspended' && !this.muted) {
         void ctx.resume().catch(() => {});
       }
 
       this.unlocked = true;
+      if (autoMusic) {
+        setTimeout(() => {
+          if (!this.disposed && this.unlocked && this.activeBiome < 0 && this.loadingBiome < 0) {
+            void this.setBiome(biomeIdx);
+          }
+        }, 0);
+      }
       setTimeout(() => {
-        if (this.unlocked && this.activeBiome < 0 && this.loadingBiome < 0) void this.setBiome(biomeIdx);
-      }, 0);
-      setTimeout(() => {
-        if (this.unlocked) void this.preloadSfx();
+        if (!this.disposed && this.unlocked) void this.preloadSfx();
       }, 450);
     } catch {
       // Ignore autoplay errors until next gesture
@@ -329,6 +399,7 @@ export class BloodWebAudio {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, this.ctx.currentTime, 0.03);
     }
+    this.persistState();
     return this.muted;
   }
 
@@ -337,9 +408,10 @@ export class BloodWebAudio {
   }
 
   setChannelVolume(channel: AudioVolumeChannel, vol: number): void {
-    const fallback = channel === 'master' ? 0.72 : 1.0;
+    const fallback = DEFAULT_AUDIO_VOLUMES[channel];
     const clamped = Number.isFinite(vol) ? clamp(vol, 0, 1) : fallback;
     this.volumes[channel] = clamped;
+    this.persistState();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (channel === 'master' && this.masterGain) {
@@ -470,18 +542,30 @@ export class BloodWebAudio {
         this.biomeRetryAt.set(idx, performance.now() + 5000);
         return;
       }
-      this.stopMusic();
-      const startAt = this.ctx.currentTime + 0.05;
-      const musicDest: AudioNode = this.musicFilter ?? this.musicDuck ?? this.musicGain ?? this.masterGain;
+      const hadMusic = this.activeStems.length > 0 || Boolean(this.activeAmbience);
+      const fadeSec = hadMusic ? 0.65 : 0.08;
+      if (hadMusic) this.fadeOutAndClearMusic(fadeSec);
+      const startAt = this.ctx.currentTime + 0.04;
+      const musicDest: AudioNode = this.musicFilter ?? this.musicShimmer ?? this.musicDuck ?? this.musicGain ?? this.masterGain;
       const w1Gains = evalWorld1StemGains(this.lastMixIntensity, this.lastMixWonder);
       stemBufs.forEach((buf, si) => {
         if (!buf || !this.ctx) return;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         src.loop = true;
+        if (buf.duration > 0.12) {
+          src.loopStart = 0.026;
+          src.loopEnd = Math.max(0.05, buf.duration - 0.026);
+        }
         src.playbackRate.value = this.wonderActive ? 1.12 : 1.0;
         const g = this.ctx.createGain();
-        g.gain.value = idx === 0 && si < 3 ? w1Gains[si] : 0.72;
+        const target = idx === 0 && si < 3 ? w1Gains[si] : 0.72;
+        if (hadMusic) {
+          g.gain.setValueAtTime(0.0001, startAt);
+          g.gain.linearRampToValueAtTime(target, startAt + fadeSec);
+        } else {
+          g.gain.value = target;
+        }
         src.connect(g);
         g.connect(musicDest);
         src.start(startAt);
@@ -491,8 +575,17 @@ export class BloodWebAudio {
         const src = this.ctx.createBufferSource();
         src.buffer = ambBuf;
         src.loop = true;
+        if (ambBuf.duration > 0.12) {
+          src.loopStart = 0.026;
+          src.loopEnd = Math.max(0.05, ambBuf.duration - 0.026);
+        }
         const g = this.ctx.createGain();
-        g.gain.value = 0.28;
+        if (hadMusic) {
+          g.gain.setValueAtTime(0.0001, startAt);
+          g.gain.linearRampToValueAtTime(0.28, startAt + fadeSec);
+        } else {
+          g.gain.value = 0.28;
+        }
         src.connect(g);
         g.connect(this.ambienceGain);
         src.start(startAt);
@@ -523,6 +616,21 @@ export class BloodWebAudio {
         item.src.playbackRate.setTargetAtTime(rate, now, 0.08);
       } catch {}
     }
+    if (this.musicShimmer && this.ctx) {
+      try {
+        this.musicShimmer.gain.setTargetAtTime(next ? 2.8 : 0.0, now, 0.08);
+      } catch {}
+    }
+    if (this.ctx && this.ctx.state === 'running' && !this.muted) {
+      this.playToneBurst(
+        next ? [523.25, 659.25, 783.99, 1046.5] : [783.99, 659.25, 523.25],
+        0.04,
+        0.22,
+        0.045,
+        'triangle',
+        0,
+      );
+    }
     this.applyFilterAndAmbience(0.08);
   }
 
@@ -534,12 +642,19 @@ export class BloodWebAudio {
     this.lastMixIntensity = intensity;
     this.lastMixWonder = wonderActive;
     if (wonderChanged) this.setWonderActive(wonderActive);
-    if (this.activeBiome !== 0 || !this.ctx || this.activeStems.length < 3) return;
-    const gains = evalWorld1StemGains(intensity, wonderActive);
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    for (let i = 0; i < 3; i += 1) {
+    if (this.activeBiome === 0 && this.activeStems.length >= 3) {
+      const gains = evalWorld1StemGains(intensity, wonderActive);
+      for (let i = 0; i < 3; i += 1) {
+        try {
+          this.activeStems[i].gain.gain.setTargetAtTime(gains[i], now, 0.14);
+        } catch {}
+      }
+    } else if (this.activeBiome > 0 && this.activeStems.length >= 1) {
+      const gTarget = clamp(0.60 + intensity * 0.28, 0.55, 0.90);
       try {
-        this.activeStems[i].gain.gain.setTargetAtTime(gains[i], now, 0.14);
+        this.activeStems[0].gain.gain.setTargetAtTime(gTarget, now, 0.18);
       } catch {}
     }
   }
@@ -557,11 +672,27 @@ export class BloodWebAudio {
     return { dest: base, panner: null };
   }
 
+  private playSynthFallback(key: string, pan = 0): void {
+    if (key === 'coin_pickup') this.playToneBurst([987.77, 1318.51], 0.032, 0.12, 0.055, 'sine', pan);
+    else if (key === 'mango_jump') this.playToneBurst([330, 520], 0.028, 0.11, 0.06, 'triangle', pan);
+    else if (key === 'stomp_bounce') this.playToneBurst([240, 420], 0.022, 0.1, 0.075, 'triangle', pan);
+    else if (key === 'mango_hurt') this.playToneBurst([220, 150], 0.04, 0.16, 0.075, 'sawtooth', pan);
+    else if (key === 'bouncepad_small' || key === 'bouncepad_medium' || key === 'bouncepad_high') this.playToneBurst([280, 560, 840], 0.025, 0.14, 0.06, 'sine', pan);
+    else if (key === 'ui_click') this.playToneBurst([740], 0.01, 0.05, 0.04, 'triangle', pan);
+    else if (key === 'pause_open') this.playToneBurst([523.25, 392], 0.03, 0.09, 0.045, 'sine', pan);
+    else if (key === 'star_pickup' || key === 'checkpoint_flag' || key === 'extra_life') this.playToneBurst([523.25, 659.25, 783.99, 1046.5], 0.04, 0.2, 0.06, 'triangle', pan);
+    else if (key === 'last_star_win') this.playToneBurst([523.25, 659.25, 783.99, 1046.5, 1318.51], 0.06, 0.28, 0.07, 'triangle', pan);
+    else if (key === 'game_over') this.playToneBurst([392, 311.13, 246.94], 0.08, 0.24, 0.065, 'triangle', pan);
+  }
+
   private playBuffer(key: string, opts: { gain?: number; rate?: number; pan?: number; delay?: number } = {}): boolean {
     const ctx = this.ctx;
     if (this.muted || !ctx || !this.sfxGain || ctx.state !== 'running') return false;
     const buf = this.sfxBuffers.get(key);
-    if (!buf) return false;
+    if (!buf) {
+      this.playSynthFallback(key, opts.pan ?? 0);
+      return false;
+    }
     const { dest } = this.getDestNode(opts.pan ?? 0);
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -716,6 +847,15 @@ export class BloodWebAudio {
   playPauseOpen(): void {
     if (!this.allowTrigger('pause_open', 100)) return;
     this.playBuffer('pause_open', { gain: 0.56, rate: 1.0 });
+  }
+
+  playStudioCue(kind: 'place' | 'erase' | 'undo' | 'redo' | 'clear'): void {
+    if (!this.allowTrigger(`studio_${kind}`, 40)) return;
+    if (kind === 'place') this.playToneBurst([587.33, 783.99], 0.02, 0.08, 0.045, 'triangle');
+    else if (kind === 'erase') this.playToneBurst([392, 261.63], 0.02, 0.08, 0.042, 'sine');
+    else if (kind === 'undo') this.playToneBurst([493.88, 369.99], 0.022, 0.08, 0.04, 'triangle');
+    else if (kind === 'redo') this.playToneBurst([369.99, 493.88], 0.022, 0.08, 0.04, 'triangle');
+    else this.playToneBurst([523.25, 659.25, 783.99, 1046.5], 0.036, 0.18, 0.055, 'triangle');
   }
 
   playSfxMask(mask: number, sfxCtx: SfxMaskContext = {}): void {
@@ -880,6 +1020,41 @@ export class BloodWebAudio {
     }
   }
 
+  private fadeOutAndClearMusic(fadeSec: number): void {
+    const oldStems = this.activeStems;
+    const oldAmb = this.activeAmbience;
+    this.activeStems = [];
+    this.activeAmbience = null;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    const now = ctx.currentTime;
+    const stopAt = now + Math.max(0.05, fadeSec) + 0.04;
+    const stopItem = (item: { src: AudioBufferSourceNode; gain: GainNode }) => {
+      try {
+        item.gain.gain.cancelScheduledValues(now);
+        item.gain.gain.setValueAtTime(Math.max(0.0001, item.gain.gain.value || 0.5), now);
+        item.gain.gain.linearRampToValueAtTime(0.0001, now + Math.max(0.04, fadeSec));
+        item.src.stop(stopAt);
+      } catch {}
+    };
+    for (const item of oldStems) stopItem(item);
+    if (oldAmb) stopItem(oldAmb);
+    setTimeout(() => {
+      for (const item of oldStems) {
+        try { item.src.disconnect(); item.gain.disconnect(); } catch {}
+      }
+      if (oldAmb) {
+        try { oldAmb.src.disconnect(); oldAmb.gain.disconnect(); } catch {}
+      }
+    }, Math.round((Math.max(0.05, fadeSec) + 0.08) * 1000));
+  }
+
+  stopMusicForEdit(fadeSec = 0.25): void {
+    this.fadeOutAndClearMusic(fadeSec);
+    this.activeBiome = -1;
+    this.loadingBiome = -1;
+  }
+
   private stopMusic(): void {
     for (const item of this.activeStems) {
       try {
@@ -900,12 +1075,18 @@ export class BloodWebAudio {
   }
 
   dispose(): void {
+    this.disposed = true;
+    if (this.handleVisibility && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.handleVisibility);
+      this.handleVisibility = null;
+    }
     this.stopMusic();
     void this.duckRestoreAt;
     void this.limiter;
     this.limiter = null;
     this.masterGain = null;
     this.musicFilter = null;
+    this.musicShimmer = null;
     this.musicDuck = null;
     this.musicGain = null;
     this.sfxGain = null;

@@ -109,6 +109,8 @@ pub struct MangoFletchStepReport {
     pub is_drowning: bool = false
     pub drown_splash: bool = false
     pub corner_slipped: bool = false
+    pub stomp_bounced: bool = false
+    pub extra_life_gained: bool = false
 }
 
 pub const FW_WIRE_REVEAL: u8 = 0u8

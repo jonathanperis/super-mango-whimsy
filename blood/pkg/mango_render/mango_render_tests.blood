@@ -1889,3 +1889,64 @@ test "PR91 stage_visual parses platform material, prop flip_x/z_layer, and coin 
     assert st.coins.len() == 2u64 && st.coins[0].has_track && !st.coins[1].has_track
 }
 
+test "PR94 audio parity: volumes, mute, saw_whir cooldown, and swap_biome_music keeps SFX slots" {
+    provide { fletch_audio.Headless.Audio(48000u32), fletch_core.Input.Test } {
+        let st = WorldAudioState.load_and_start_world1([], [], [], [])
+        assert std.f32.abs(st.master_vol - 0.78f32) < 0.001f32
+        assert std.f32.abs(st.music_vol - 0.36f32) < 0.001f32
+        assert std.f32.abs(st.sfx_vol - 0.90f32) < 0.001f32
+        assert std.f32.abs(st.ambience_vol - 0.24f32) < 0.001f32
+        assert !st.muted
+        assert st.toggle_mute() && st.muted
+        assert !st.toggle_mute() && !st.muted
+        st.set_volumes(1.5f32, -0.2f32, 0.5f32, 0.3f32)
+        assert st.master_vol == 1.0f32 && st.music_vol == 0.0f32 && st.sfx_vol == 0.5f32 && st.ambience_vol == 0.3f32
+
+        let coin_id_before = st.sfx_coin_id
+        let jump_id_before = st.sfx_jump_id
+        st.swap_biome_music([], [], [], [])
+        assert st.sfx_coin_id == coin_id_before && st.sfx_jump_id == jump_id_before
+
+        let tr = AudioFeedbackTracker.new()
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.ZERO,
+            player_vel: math.Vec3.ZERO,
+            grounded: true,
+            on_slippery: false,
+            on_climbable: false,
+            in_water: false,
+            jumped: false,
+            stepped_up: false,
+            world_contacts: 0u32,
+            body_contacts: 0u32,
+            sensor_events: 0u32,
+            coins_collected: 0u32,
+            wonder_coins_collected: 0u32,
+            keys_collected: 0u32,
+            p_switches_triggered: 0u32,
+            stomps: 0u32,
+            hurt: false,
+            goal_reached: false,
+            particles_active: 0u64,
+            fnv1a_state: 0u64,
+            saw_near: true,
+        }
+        for _ in 0..60u32 {
+            st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        }
+        assert tr.saw_whir_fired >= 1u32 && tr.saw_whir_fired <= 3u32
+
+        let rep_1up = rep
+        rep_1up.saw_near = false
+        rep_1up.extra_life_gained = true
+        st.apply_step_feedback(mut tr, rep_1up, false, 0u32, 0u32)
+        assert tr.duck_timer > 1.1f32
+        rep_1up.extra_life_gained = false
+        for _ in 0..80u32 {
+            st.apply_step_feedback(mut tr, rep_1up, false, 0u32, 0u32)
+        }
+        assert tr.duck_timer == 0.0f32
+        st.unload()
+    }
+}
+

@@ -1392,3 +1392,43 @@ test "PR91 asset & entity parity: cloud_abyss, cam_lookahead, fish patrol/is_fas
     let r = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
     assert r.red_stars_collected == 1u32 && !w.sensors[star_idx].active
 }
+
+test "PR94 audio events: armored non-lethal stomp, Wonder faster_fish bounce, and 4x stomp combo 1-UP" {
+    let w = MangoFletchWorld.new_empty(4u32)
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Armored spider (hp=2): non-lethal stomp sets stomp_bounced without incrementing stomps
+    let ep = math.Vec3.new(4.0f32, floor_y + 0.30f32, 0.08f32)
+    let ebid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep, mass: 1.0f32 })
+    let ecid = w.cw.spawn_from_body3d(w.pw, ebid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
+    w.enemies.push(FwEnemy { collider: ecid, body: ebid, x0: 3.5f32, x1: 4.5f32, y: ep.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep.y, phase: 0.0f32, hp: 2u8, max_hp: 2u8 })
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(4.0f32, floor_y + 0.60f32, 0.08f32))
+    w.char_state.vel.y = -2.0f32
+    let r_arm = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert r_arm.stomp_bounced && r_arm.stomps == 0u32 && w.enemies[0].hp == 1u8
+
+    // 2. Wonder faster_fish bounce uses en.is_fast and emits stomp_bounced
+    w.wonder_active = true
+    w.enemies[0].invuln_timer = 10.0f32
+    let fp = math.Vec3.new(8.0f32, floor_y + 0.30f32, 0.08f32)
+    let fbid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: fp, mass: 1.0f32 })
+    let fcid = w.cw.spawn_from_body3d(w.pw, fbid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
+    w.enemies.push(FwEnemy { collider: fcid, body: fbid, x0: 7.5f32, x1: 8.5f32, y: fp.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_FISH, base_y: fp.y, phase: 0.0f32, is_fast: true })
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(8.0f32, floor_y + 0.60f32, 0.08f32))
+    w.char_state.vel.y = -2.0f32
+    let r_ff = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert r_ff.stomp_bounced && !r_ff.hurt
+
+    // 3. 4th consecutive stomp awards extra_life_gained
+    w.stomp_combo = 3u32
+    w.enemies[0].invuln_timer = 0.0f32
+    w.enemies[0].hp = 1u8
+    w.enemies[1].invuln_timer = 10.0f32
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(4.0f32, floor_y + 0.60f32, 0.08f32))
+    w.char_state.vel.y = -2.0f32
+    let r_1up = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert r_1up.stomp_bounced
+    assert !w.enemies[0].alive
+    assert w.stomp_combo == 4u32
+    assert r_1up.extra_life_gained
+}

@@ -454,7 +454,8 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     if rep.wonder_buds_bloomed > sess.prev_buds || rep.wonder_seed_triggered { m = m | SFX_WONDER_BLOOM }
     if rep.keys_collected > sess.prev_keys || rep.p_switches_triggered > sess.prev_p_switches || rep.secret_stash_found { m = m | SFX_KEY_SWITCH }
     if rep.checkpoint_activated { m = m | SFX_CHECKPOINT }
-    if rep.stomps > sess.prev_stomps { m = m | SFX_STOMP }
+    if rep.stomp_bounced || rep.stomps > sess.prev_stomps { m = m | SFX_STOMP }
+    if rep.extra_life_gained { m = m | SFX_EXTRA_LIFE }
     if rep.hurt || sess.fw.hurt_count > sess.prev_hurts { m = m | SFX_HURT }
     if sess.fw.wonder_active && !sess.prev_wonder { m = m | SFX_WONDER_BLOOM }
     if rep.goal_reached && !sess.prev_goal { m = m | SFX_GOAL_WIN }
@@ -1430,6 +1431,9 @@ pub fn mango_web_step_and_render(
                             sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
                         }
                         sess.score = sess.fw.coins_collected * 100u32 + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
+                        if rep.extra_life_gained {
+                            sess.lives = std.num.min(99u32, sess.lives + 1u32)
+                        }
                         while sess.score >= sess.next_life_score {
                             sess.lives = sess.lives + 1u32
                             sess.next_life_score = sess.next_life_score + 1000u32

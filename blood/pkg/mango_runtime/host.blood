@@ -822,12 +822,11 @@ pub fn run_interactive(
             toast_timer = std.f32.max(0.0f32, toast_timer - dt)
             if toast_timer <= 0.0f32 { hud.toast_text = "" }
         }
-        let audio_pos = if !in_studio {
-            fw.char_state.pos
-        } else if st.mode == .Playtest {
-            math.Vec3.new(st.playtest_player_x, st.playtest_player_y, 0.0f32)
-        } else {
-            math.Vec3.new(mango_core.wx(st.doc.player_start_x.to_f64()).to_f32(), mango_core.wy(st.doc.player_start_y.to_f64()).to_f32(), 0.0f32)
+        let audio_pos = math.Vec3.new(cam_rig.cam_x, cam_rig.target_y, 4.5f32)
+        if (!in_studio || st.modal == .None) && fletch_core.is_key_pressed(.M) {
+            let muted_now = audio.toggle_mute()
+            hud.toast_text = if muted_now { "Audio Muted" } else { "Audio Unmuted" }
+            toast_timer = 1.4f32
         }
         audio.set_filter_state(!in_studio && hud.paused, fw.in_water_prev)
         audio.update_streams(audio_pos)
@@ -869,8 +868,7 @@ pub fn run_interactive(
                         mango_facing_right = fr
                         pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
-                            audio.unload()
-                            audio = load_audio_for_biome(st.doc.biome)
+                            swap_audio_biome(mut audio, st.doc.biome)
                             active_audio_biome = st.doc.biome
                         }
                         hud.active_world = 0u32; hud.active_phase = 0u32
@@ -895,8 +893,7 @@ pub fn run_interactive(
                 mango_facing_right = fr
                 pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
-                    audio.unload()
-                    audio = load_audio_for_biome(st.doc.biome)
+                    swap_audio_biome(mut audio, st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
             }
@@ -955,8 +952,7 @@ pub fn run_interactive(
                             mango_facing_right = fr
                             pose_driver.reset()
                             if st.doc.biome != active_audio_biome {
-                                audio.unload()
-                                audio = load_audio_for_biome(st.doc.biome)
+                                swap_audio_biome(mut audio, st.doc.biome)
                                 active_audio_biome = st.doc.biome
                             }
                         }
@@ -976,8 +972,7 @@ pub fn run_interactive(
                 mango_facing_right = fr
                 pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
-                    audio.unload()
-                    audio = load_audio_for_biome(st.doc.biome)
+                    swap_audio_biome(mut audio, st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
             }
@@ -993,8 +988,7 @@ pub fn run_interactive(
                 mango_facing_right = fr
                 pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
-                    audio.unload()
-                    audio = load_audio_for_biome(st.doc.biome)
+                    swap_audio_biome(mut audio, st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
                 match mango_studio_core.parse_campaign_stage_id(st.doc.id) {
@@ -1241,8 +1235,7 @@ pub fn run_interactive(
                         mango_facing_right = fr
                         pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
-                            audio.unload()
-                            audio = load_audio_for_biome(st.doc.biome)
+                            swap_audio_biome(mut audio, st.doc.biome)
                             active_audio_biome = st.doc.biome
                         }
                     }
@@ -1284,8 +1277,7 @@ pub fn run_interactive(
                     mango_facing_right = fr
                     pose_driver.reset()
                     if st.doc.biome != active_audio_biome {
-                        audio.unload()
-                        audio = load_audio_for_biome(st.doc.biome)
+                        swap_audio_biome(mut audio, st.doc.biome)
                         active_audio_biome = st.doc.biome
                     }
                     match mango_studio_core.parse_campaign_stage_id(st.doc.id) {
@@ -1323,8 +1315,7 @@ pub fn run_interactive(
                         mango_facing_right = fr
                         pose_driver.reset()
                         if st.doc.biome != active_audio_biome {
-                            audio.unload()
-                            audio = load_audio_for_biome(st.doc.biome)
+                            swap_audio_biome(mut audio, st.doc.biome)
                             active_audio_biome = st.doc.biome
                         }
                         hud.stage_name = st.doc.name.clone()
@@ -1354,8 +1345,7 @@ pub fn run_interactive(
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
                             if st.doc.biome != active_audio_biome {
-                                audio.unload()
-                                audio = load_audio_for_biome(st.doc.biome)
+                                swap_audio_biome(mut audio, st.doc.biome)
                                 active_audio_biome = st.doc.biome
                             }
                             hud.active_world = 0u32; hud.active_phase = 0u32
@@ -1376,8 +1366,7 @@ pub fn run_interactive(
                         doc_replaced_in_campaign = true
                         renderer.reload_stage(st.doc.to_stage_visual())
                         if st.doc.biome != active_audio_biome {
-                            audio.unload()
-                            audio = load_audio_for_biome(st.doc.biome)
+                            swap_audio_biome(mut audio, st.doc.biome)
                             active_audio_biome = st.doc.biome
                         }
                         hud.stage_name = st.doc.name.clone()
@@ -1413,8 +1402,7 @@ pub fn run_interactive(
                                 mango_facing_right = fr
                                 pose_driver.reset()
                                 if st.doc.biome != active_audio_biome {
-                                    audio.unload()
-                                    audio = load_audio_for_biome(st.doc.biome)
+                                    swap_audio_biome(mut audio, st.doc.biome)
                                     active_audio_biome = st.doc.biome
                                 }
                                 hud.active_world = 0u32; hud.active_phase = 0u32
@@ -1438,8 +1426,7 @@ pub fn run_interactive(
                                 mango_facing_right = fr
                                 pose_driver.reset()
                                 if st.doc.biome != active_audio_biome {
-                                    audio.unload()
-                                    audio = load_audio_for_biome(st.doc.biome)
+                                    swap_audio_biome(mut audio, st.doc.biome)
                                     active_audio_biome = st.doc.biome
                                 }
                             }
@@ -1471,8 +1458,7 @@ pub fn run_interactive(
                 mango_facing_right = fr
                 pose_driver.reset()
                 if st.doc.biome != active_audio_biome {
-                    audio.unload()
-                    audio = load_audio_for_biome(st.doc.biome)
+                    swap_audio_biome(mut audio, st.doc.biome)
                     active_audio_biome = st.doc.biome
                 }
                 match mango_studio_core.parse_campaign_stage_id(sid) {

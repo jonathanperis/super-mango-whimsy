@@ -74,7 +74,7 @@ pub struct DesktopSfxBankBytes {
 }
 
 priv fn coin_combo_semitone(step: u32) -> f32 {
-    let table: [f32; 9] = [0.0f32, 1.0f32, 2.0f32, 4.0f32, 5.0f32, 7.0f32, 9.0f32, 11.0f32, 12.0f32]
+    let table: [f32; 9] = [0.0f32, 2.0f32, 4.0f32, 7.0f32, 9.0f32, 12.0f32, 14.0f32, 16.0f32, 19.0f32]
     let idx = if step > 8u32 { 8u64 } else { step.to_u64() }
     table[idx]
 }
@@ -112,6 +112,9 @@ pub struct AudioFeedbackTracker {
     pub hop_counter: u32 = 0u32
     pub step_timer: f32 = 0.0f32
     pub climb_timer: f32 = 0.0f32
+    pub saw_whir_timer: f32 = 0.0f32
+    pub saw_whir_fired: u32 = 0u32
+    pub duck_timer: f32 = 0.0f32
 }
 
 pub fn AudioFeedbackTracker.new() -> AudioFeedbackTracker {
@@ -141,6 +144,15 @@ pub fn WorldAudioState.apply_step_feedback(
     if tr.coin_streak_timer > 0.0f32 {
         tr.coin_streak_timer = std.f32.max(0.0f32, tr.coin_streak_timer - dt)
         if tr.coin_streak_timer <= 0.0f32 { tr.coin_streak = 0u32 }
+    }
+    if tr.saw_whir_timer > 0.0f32 {
+        tr.saw_whir_timer = std.f32.max(0.0f32, tr.saw_whir_timer - dt)
+    }
+    if tr.duck_timer > 0.0f32 {
+        tr.duck_timer = std.f32.max(0.0f32, tr.duck_timer - dt)
+        if tr.duck_timer <= 0.0f32 {
+            fletch_audio.trigger_bus_duck(false)
+        }
     }
 
     let speed_x = std.f32.abs(rep.player_vel.x)
@@ -227,8 +239,25 @@ pub fn WorldAudioState.apply_step_feedback(
     if rep.spider_hop {
         let _ = st.play_sfx_pitch_at(st.sfx_spider_hop_id, rep.player_pos, 0.44f32, 1.0f32)
     }
-    if rep.saw_near {
+    if rep.wall_jumped {
+        let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.60f32, 1.14f32)
+    }
+    if rep.is_rolling && !tr.prev_rolling {
+        let _ = st.play_sfx_pitch_at(st.sfx_skid_id, rep.player_pos, 0.46f32, 1.18f32)
+    }
+    if rep.is_backflipping && !tr.prev_backflipping {
+        let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.62f32, 1.22f32)
+    }
+    if rep.is_side_flipping && !tr.prev_side_flipping {
+        let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.60f32, 1.16f32)
+    }
+    if rep.is_fast_falling && !tr.prev_fast_falling {
+        let _ = st.play_sfx_pitch_at(st.sfx_axe_whoosh_id, rep.player_pos, 0.38f32, 1.24f32)
+    }
+    if rep.saw_near && tr.saw_whir_timer <= 0.0f32 {
         let _ = st.play_sfx_pitch_at(st.sfx_saw_whir_id, rep.player_pos, 0.34f32, 1.0f32)
+        tr.saw_whir_timer = 0.42f32
+        tr.saw_whir_fired = tr.saw_whir_fired + 1u32
     }
     if rep.drown_splash {
         let _ = st.play_sfx_pitch_at(st.sfx_water_splash_id, rep.player_pos, 0.72f32, 0.92f32)
@@ -242,13 +271,16 @@ pub fn WorldAudioState.apply_step_feedback(
         let pitch = semitones_to_pitch(coin_combo_semitone(tr.coin_streak))
         let _ = st.play_sfx_pitch_at(st.sfx_coin_id, rep.player_pos, 0.66f32, pitch)
         tr.coin_streak = if tr.coin_streak < 8u32 { tr.coin_streak + 1u32 } else { 8u32 }
-        tr.coin_streak_timer = 1.8f32
+        tr.coin_streak_timer = 1.4f32
     }
     if rep.wonder_coins_collected > tr.prev_wonder_coins {
         let _ = trigger_rumble(pad, .WonderBurst)
         let wc_pitch = 1.04f32 + std.f32.min(0.18f32, (rep.wonder_coins_collected.to_f32() - 1.0f32) * 0.08f32)
         let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.78f32, wc_pitch)
-        if rep.wonder_coins_collected >= 3u32 { fletch_audio.trigger_bus_duck(true) }
+        if rep.wonder_coins_collected >= 3u32 {
+            fletch_audio.trigger_bus_duck(true)
+            tr.duck_timer = std.f32.max(tr.duck_timer, 1.2f32)
+        }
     }
     if rep.green_stars_collected > tr.prev_green_stars || rep.yellow_stars_collected > tr.prev_yellow_stars || rep.red_stars_collected > tr.prev_red_stars || rep.wonder_buds_bloomed > tr.prev_wonder_buds || rep.secret_stash_found {
         let _ = trigger_rumble(pad, .WonderBurst)
@@ -264,13 +296,20 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_checkpoint_id, rep.player_pos, 0.78f32, 1.0f32)
         let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.46f32, 1.03f32)
     }
-    if rep.stomps > tr.prev_stomps {
+    if rep.stomp_bounced || rep.stomps > tr.prev_stomps {
         let _ = trigger_rumble(pad, .Stomp)
         let combo_step = if rep.stomp_combo > 0u32 { std.num.min(7u32, rep.stomp_combo - 1u32) } else { 0u32 }
         let _ = st.play_sfx_pitch_at(st.sfx_stomp_id, rep.player_pos, 0.78f32, semitones_to_pitch(combo_step.to_f32()))
         if combo_step >= 1u32 {
             let _ = st.play_sfx_pitch_at(st.sfx_voice_hop_id, rep.player_pos, 0.44f32, 1.02f32 + combo_step.to_f32() * 0.05f32)
         }
+    }
+    if rep.extra_life_gained {
+        let _ = trigger_rumble(pad, .WonderBurst)
+        fletch_audio.trigger_bus_duck(true)
+        tr.duck_timer = std.f32.max(tr.duck_timer, 1.2f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_extra_life_id, rep.player_pos, 0.74f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.46f32, 1.06f32)
     }
     if rep.hurt || hurt_total > tr.prev_hurt {
         let _ = trigger_rumble(pad, .Hurt)
@@ -280,15 +319,19 @@ pub fn WorldAudioState.apply_step_feedback(
     if wonder_active && !tr.prev_wonder_active {
         let _ = trigger_rumble(pad, .WonderBurst)
         let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.84f32, 1.12f32)
+    } else if !wonder_active && tr.prev_wonder_active {
+        let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.62f32, 0.88f32)
     }
     if rep.goal_reached && !tr.prev_goal {
         let _ = trigger_rumble(pad, .WonderBurst)
         fletch_audio.trigger_bus_duck(true)
+        tr.duck_timer = std.f32.max(tr.duck_timer, 2.6f32)
         let _ = st.play_sfx_pitch_at(st.sfx_goal_id, rep.player_pos, 0.86f32, 1.0f32)
         let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.44f32, 1.04f32)
     }
     if rep.game_over {
         fletch_audio.trigger_bus_duck(true)
+        tr.duck_timer = std.f32.max(tr.duck_timer, 2.6f32)
         let _ = st.play_sfx_pitch_at(st.sfx_game_over_id, rep.player_pos, 0.82f32, 1.0f32)
     }
 
@@ -370,6 +413,11 @@ pub struct WorldAudioState {
     pub paused_filter: bool = false
     pub underwater_filter: bool = false
     pub filter_mode: u8 = 0u8
+    pub master_vol: f32 = 0.78f32
+    pub music_vol: f32 = 0.36f32
+    pub sfx_vol: f32 = 0.90f32
+    pub ambience_vol: f32 = 0.24f32
+    pub muted: bool = false
 }
 
 pub fn WorldAudioState.empty() -> WorldAudioState {
@@ -568,9 +616,7 @@ pub fn WorldAudioState.load_and_start_world1(
         (if p_err { 1u32 } else { 0u32 }) +
         (if a_err { 1u32 } else { 0u32 })
 
-    fletch_audio.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
-    fletch_audio.set_bus_volume(.Music, 0.72f32)
-    fletch_audio.set_bus_volume(.Ambience, 0.34f32)
+    fletch_audio.set_bus_ducking(.Music, .Manual, 0.36f32, 0.04f32, 0.55f32)
 
     let ids: Vec<fletch_audio.MusicId> = []
     if !bass_id.is_none() {
@@ -601,6 +647,7 @@ pub fn WorldAudioState.load_and_start_world1(
     }
 
     let st = make_default_sfx_state(bass_id, flute_id, perc_id, ambience_id, synced, 0.35f32, load_failures)
+    st.apply_bus_volumes()
     st.apply_mix(0.35f64, false)
     st
 }
@@ -613,9 +660,7 @@ pub fn WorldAudioState.load_and_start_biome(
     let (bass_id, b_err) = load_music_safe(bgm_mp3)
     let (ambience_id, a_err) = load_music_safe(ambience_mp3)
     let load_failures: u32 = (if b_err { 1u32 } else { 0u32 }) + (if a_err { 1u32 } else { 0u32 })
-    fletch_audio.set_bus_ducking(.Music, .AutoOnSfx, 0.58f32, 0.04f32, 0.35f32)
-    fletch_audio.set_bus_volume(.Music, 0.72f32)
-    fletch_audio.set_bus_volume(.Ambience, 0.34f32)
+    fletch_audio.set_bus_ducking(.Music, .Manual, 0.36f32, 0.04f32, 0.55f32)
 
     let started: u32 = 0u32
     if !bass_id.is_none() {
@@ -632,7 +677,98 @@ pub fn WorldAudioState.load_and_start_biome(
         fletch_audio.play_music(ambience_id)
     }
 
-    make_default_sfx_state(bass_id, fletch_audio.MusicId.NONE, fletch_audio.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
+    let st = make_default_sfx_state(bass_id, fletch_audio.MusicId.NONE, fletch_audio.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
+    st.apply_bus_volumes()
+    st
+}
+
+/// Swaps ONLY biome BGM stems + ambience while keeping all 34 decoded SFX slots resident in RAM.
+pub fn WorldAudioState.swap_biome_music(
+    mut st: WorldAudioState,
+    bass_mp3: [u8],
+    flute_mp3: [u8],
+    perc_mp3: [u8],
+    ambience_mp3: [u8],
+) needs { fletch_audio.Audio } {
+    if !st.bass_id.is_none() { let _ = fletch_audio.unload_music(st.bass_id); st.bass_id = fletch_audio.MusicId.NONE }
+    if !st.flute_id.is_none() { let _ = fletch_audio.unload_music(st.flute_id); st.flute_id = fletch_audio.MusicId.NONE }
+    if !st.perc_id.is_none() { let _ = fletch_audio.unload_music(st.perc_id); st.perc_id = fletch_audio.MusicId.NONE }
+    if !st.ambience_id.is_none() { let _ = fletch_audio.unload_music(st.ambience_id); st.ambience_id = fletch_audio.MusicId.NONE }
+    let (bass_id, b_err) = load_music_safe(bass_mp3)
+    let (flute_id, f_err) = load_music_safe(flute_mp3)
+    let (perc_id, p_err) = load_music_safe(perc_mp3)
+    let (ambience_id, a_err) = load_music_safe(ambience_mp3)
+    st.load_failures = st.load_failures +
+        (if b_err { 1u32 } else { 0u32 }) +
+        (if f_err { 1u32 } else { 0u32 }) +
+        (if p_err { 1u32 } else { 0u32 }) +
+        (if a_err { 1u32 } else { 0u32 })
+    st.bass_id = bass_id
+    st.flute_id = flute_id
+    st.perc_id = perc_id
+    st.ambience_id = ambience_id
+    let ids: Vec<fletch_audio.MusicId> = []
+    if !st.bass_id.is_none() {
+        fletch_audio.set_music_bus(st.bass_id, .Music)
+        fletch_audio.set_music_looping(st.bass_id, true)
+        ids.push(st.bass_id)
+    }
+    if !st.flute_id.is_none() {
+        fletch_audio.set_music_bus(st.flute_id, .Music)
+        fletch_audio.set_music_looping(st.flute_id, true)
+        ids.push(st.flute_id)
+    }
+    if !st.perc_id.is_none() {
+        fletch_audio.set_music_bus(st.perc_id, .Music)
+        fletch_audio.set_music_looping(st.perc_id, true)
+        ids.push(st.perc_id)
+    }
+    if ids.len() > 1u64 {
+        st.synced_count = fletch_audio.play_music_sync(ids)
+        st.apply_mix(st.current_intensity.to_f64(), st.wonder_active)
+    } else if !st.bass_id.is_none() {
+        fletch_audio.set_music_volume(st.bass_id, 0.85f32)
+        fletch_audio.play_music(st.bass_id)
+        st.synced_count = 1u32
+    } else {
+        st.synced_count = 0u32
+    }
+    if !st.ambience_id.is_none() {
+        fletch_audio.set_music_bus(st.ambience_id, .Ambience)
+        fletch_audio.set_music_looping(st.ambience_id, true)
+        fletch_audio.set_music_volume(st.ambience_id, 0.36f32)
+        fletch_audio.play_music(st.ambience_id)
+    }
+    fletch_audio.trigger_bus_duck(false)
+    st.apply_bus_volumes()
+}
+
+pub fn WorldAudioState.apply_bus_volumes(st: view WorldAudioState) needs { fletch_audio.Audio } {
+    if st.muted {
+        fletch_audio.set_bus_volume(.Music, 0.0f32)
+        fletch_audio.set_bus_volume(.Sfx, 0.0f32)
+        fletch_audio.set_bus_volume(.Ambience, 0.0f32)
+        return
+    }
+    let m_scale: f32 = if st.filter_mode == 2u8 { 0.34f32 } else if st.filter_mode == 1u8 { 0.78f32 } else { 1.0f32 }
+    let a_scale: f32 = if st.filter_mode == 2u8 { 0.35f32 } else if st.filter_mode == 1u8 { 0.55f32 } else { 1.0f32 }
+    fletch_audio.set_bus_volume(.Music, st.master_vol * st.music_vol * m_scale)
+    fletch_audio.set_bus_volume(.Sfx, st.master_vol * st.sfx_vol)
+    fletch_audio.set_bus_volume(.Ambience, st.master_vol * st.ambience_vol * a_scale)
+}
+
+pub fn WorldAudioState.toggle_mute(mut st: WorldAudioState) -> bool needs { fletch_audio.Audio } {
+    st.muted = !st.muted
+    st.apply_bus_volumes()
+    st.muted
+}
+
+pub fn WorldAudioState.set_volumes(mut st: WorldAudioState, master: f32, music: f32, sfx: f32, ambience: f32) needs { fletch_audio.Audio } {
+    st.master_vol = std.f32.clamp(master, 0.0f32, 1.0f32)
+    st.music_vol = std.f32.clamp(music, 0.0f32, 1.0f32)
+    st.sfx_vol = std.f32.clamp(sfx, 0.0f32, 1.0f32)
+    st.ambience_vol = std.f32.clamp(ambience, 0.0f32, 1.0f32)
+    st.apply_bus_volumes()
 }
 
 /// Applies pause / underwater low-pass filtering & gentle gain ducking on the music/ambience buses.
@@ -644,17 +780,12 @@ pub fn WorldAudioState.set_filter_state(mut st: WorldAudioState, paused: bool, u
     st.filter_mode = next_mode
     if next_mode == 2u8 {
         fletch_audio.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 950.0f32 })
-        fletch_audio.set_bus_volume(.Music, 0.25f32)
-        fletch_audio.set_bus_volume(.Ambience, 0.12f32)
     } else if next_mode == 1u8 {
         fletch_audio.set_bus_effect(.Music, 0u32, .LowPass { cutoff_hz: 620.0f32 })
-        fletch_audio.set_bus_volume(.Music, 0.56f32)
-        fletch_audio.set_bus_volume(.Ambience, 0.20f32)
     } else {
         fletch_audio.clear_bus_effects(.Music)
-        fletch_audio.set_bus_volume(.Music, 0.72f32)
-        fletch_audio.set_bus_volume(.Ambience, 0.34f32)
     }
+    st.apply_bus_volumes()
 }
 
 pub fn WorldAudioState.apply_mix(mut st: WorldAudioState, intensity: f64, wonder_mode: bool) needs { fletch_audio.Audio } {
