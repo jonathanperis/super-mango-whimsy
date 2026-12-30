@@ -2308,3 +2308,86 @@ test "wave20_lava_crust_ember_footprints" {
     }
 }
 
+test "wave21_chasm_front_fall_feathered_edges" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        let verts: Vec<fletch_3d.Vertex3D> = []
+        let idxs: Vec<u32> = []
+        push_quad(
+            mut verts, mut idxs,
+            math.Vec3.new(-1.8f32, -1.95f32, 0.6f32),
+            math.Vec3.new(1.8f32, -1.95f32, 0.6f32),
+            math.Vec3.new(1.8f32, 0.5f32, 0.6f32),
+            math.Vec3.new(-1.8f32, 0.5f32, 0.6f32),
+            math.Vec2.new(0.0f32, 0.0f32),
+            math.Vec2.new(1.0f32, 0.0f32),
+            math.Vec2.new(1.0f32, 1.0f32),
+            math.Vec2.new(0.0f32, 1.0f32),
+            math.Vec3.Z,
+            fletch_core.WHITE, fletch_core.WHITE, fletch_core.WHITE, fletch_core.WHITE,
+        )
+        let gid = fletch_3d.load_mesh_gpu(fletch_3d.Mesh3D { vertices: move verts, indices: move idxs })
+        let cam = fletch_3d.Camera3D {
+            position: math.Vec3.new(0.0f32, -0.72f32, 3.0f32),
+            target: math.Vec3.new(0.0f32, -0.72f32, 0.6f32),
+            up: math.Vec3.Y,
+            fovy: 50.0f32,
+            z_near: 0.2f32,
+            z_far: 90.0f32,
+        }
+        let modes: [f32; 4] = [1.0f32, 2.0f32, 3.0f32, 4.0f32]
+        let pals: [BiomeRenderPalette; 4] = [
+            palette_for_biome(.MagmaBasalt),
+            palette_for_biome(.CloudspireSkyway),
+            palette_for_biome(.FrostbiteGlacier),
+            palette_for_biome(.StarlightWhimsy),
+        ]
+        for mi in 0..4u64 {
+            sb.apply_biome_palette(pals[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "fluid_mode", modes[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "wonder_mix", 0.0f32)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_3d.begin_mode_3d(cam)
+            fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
+            fletch_3d.begin_shader_mode_3d(sb.water, 0.5f32)
+            fletch_3d.draw_mesh_gpu(gid, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            fletch_3d.end_shader_mode_3d()
+            fletch_3d.end_render_state_3d()
+            fletch_3d.end_mode_3d()
+            let img = fletch.Headless.snapshot_image()
+            let sum_m: u64 = 0u64
+            let n_m: u64 = 0u64
+            for y in 12u32..20u32 {
+                for x in 24u32..40u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum_m = sum_m + (c.r.to_u64() + c.g.to_u64() + c.b.to_u64()) / 3u64
+                    n_m = n_m + 1u64
+                }
+            }
+            let sum_l: u64 = 0u64
+            let sum_r: u64 = 0u64
+            let sum_b: u64 = 0u64
+            for y in 12u32..20u32 {
+                let cl = fletch_2d.image_get_pixel(img, 3u32, y)
+                let cr = fletch_2d.image_get_pixel(img, 60u32, y)
+                sum_l = sum_l + (cl.r.to_u64() + cl.g.to_u64() + cl.b.to_u64()) / 3u64
+                sum_r = sum_r + (cr.r.to_u64() + cr.g.to_u64() + cr.b.to_u64()) / 3u64
+            }
+            for x in 24u32..40u32 {
+                let cb = fletch_2d.image_get_pixel(img, x, 34u32)
+                sum_b = sum_b + (cb.r.to_u64() + cb.g.to_u64() + cb.b.to_u64()) / 3u64
+            }
+            let lm = sum_m / n_m
+            let ll = sum_l / 8u64
+            let lr = sum_r / 8u64
+            let lb = sum_b / 16u64
+            assert lm > 12u64
+            assert ll < lm
+            assert lr < lm
+            assert lb < lm
+        }
+        let _ = fletch_3d.unload_mesh_gpu(gid)
+        sb.unload()
+    }
+}
+
