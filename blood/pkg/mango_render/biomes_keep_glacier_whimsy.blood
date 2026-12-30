@@ -130,8 +130,8 @@ priv fn bk_pointed_gothic_arch(
             let x1 = cx + sgn * half_span * (1.0f32 - t1)
             let y0 = spring_y + rise * std.f32.pow(std.f32.sin(t0 * 1.5707963f32), 0.72f32)
             let y1 = spring_y + rise * std.f32.pow(std.f32.sin(t1 * 1.5707963f32), 0.72f32)
-            let ox0 = x0 + sgn * thick * (1.0f32 - t0 * 0.65f32)
-            let ox1 = x1 + sgn * thick * (1.0f32 - t1 * 0.65f32)
+            let ox0 = x0 + sgn * thick * (1.0f32 - t0)
+            let ox1 = x1 + sgn * thick * (1.0f32 - t1)
             let oy0 = y0 + thick * (0.4f32 + 0.6f32 * t0)
             let oy1 = y1 + thick * (0.4f32 + 0.6f32 * t1)
             let i0f = math.Vec3.new(x0, y0, cz + hz)
@@ -454,16 +454,16 @@ priv fn bk_starlight_brazier(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Me
 
 
 priv fn bk_keep_window_mullions(mut op: fletch_3d.Mesh3D, wx_mid: f32, arch_c: fletch_core.Rgba, mullion_c: fletch_core.Rgba) {
-    // Bottom stone sill flush with jamb outer faces (x in [wx_mid - 1.03, wx_mid + 1.03], y in [1.015, 1.145])
-    bk_box(mut op, math.Vec3.new(wx_mid, 1.08f32, -6.18f32), math.Vec3.new(1.03f32, 0.065f32, 0.125f32), arch_c)
+    // Bottom stone sill flush with jamb & arch extrados outer faces (x in [wx_mid - 1.10, wx_mid + 1.10], y in [1.015, 1.145])
+    bk_box(mut op, math.Vec3.new(wx_mid, 1.08f32, -6.18f32), math.Vec3.new(1.10f32, 0.065f32, 0.125f32), arch_c)
     // Center vertical mullion strictly starting on sill y=1.08 up to pointed arch apex y=4.50
     bk_box(mut op, math.Vec3.new(wx_mid, 2.79f32, -6.18f32), math.Vec3.new(0.085f32, 1.71f32, 0.115f32), mullion_c)
-    // Horizontal crossbars terminating cleanly at jamb centerlines (+/-0.96 -> zero T-horns, zero sky slits)
-    bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(0.96f32, 0.085f32, 0.115f32), mullion_c)
-    bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(0.96f32, 0.085f32, 0.115f32), mullion_c)
-    // Side vertical jambs strictly spanning sill y=1.08 to arch springline y=3.45 (inner 0.89 overlaps 0.90 pane; outer 1.03 inside 1.10 arch hood)
-    bk_box(mut op, math.Vec3.new(wx_mid - 0.96f32, 2.265f32, -6.18f32), math.Vec3.new(0.07f32, 1.185f32, 0.118f32), mullion_c)
-    bk_box(mut op, math.Vec3.new(wx_mid + 0.96f32, 2.265f32, -6.18f32), math.Vec3.new(0.07f32, 1.185f32, 0.118f32), mullion_c)
+    // Horizontal crossbars terminating cleanly at jamb centerlines (+/-0.995 -> zero T-horns, zero sky slits)
+    bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(0.995f32, 0.085f32, 0.115f32), mullion_c)
+    bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(0.995f32, 0.085f32, 0.115f32), mullion_c)
+    // Side vertical jambs strictly spanning sill y=1.08 to arch springline y=3.45 (inner 0.89 overlaps 0.90 pane; outer 1.10 flush with arch extrados)
+    bk_box(mut op, math.Vec3.new(wx_mid - 0.995f32, 2.265f32, -6.18f32), math.Vec3.new(0.105f32, 1.185f32, 0.118f32), mullion_c)
+    bk_box(mut op, math.Vec3.new(wx_mid + 0.995f32, 2.265f32, -6.18f32), math.Vec3.new(0.105f32, 1.185f32, 0.118f32), mullion_c)
 }
 
 priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, _floor_top: f32) {
@@ -716,13 +716,28 @@ priv fn bk_whimsy_terrace_star_fit(wx: f32, plat_top: f32, p_seed: i32, is_large
     let d_c = scallop_drop_at(wx + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
     let d_r = scallop_drop_at((wx + 0.08f32) + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
     let drop_min = std.f32.min(d_c, std.f32.min(d_l, d_r))
-    let max_r: f32 = if is_large { 0.092f32 } else { 0.072f32 }
-    let sr_out = std.f32.clamp(drop_min * 0.36f32, 0.044f32, max_r)
+    let max_r: f32 = if is_large { 0.090f32 } else { 0.070f32 }
+    let sr_out = std.f32.clamp(drop_min * 0.34f32, 0.042f32, max_r)
     let sr_in = sr_out * 0.46f32
-    let top_lim = plat_top - 0.048f32
-    let bot_lim = plat_top - 0.044f32 - drop_min + 0.012f32
+    let top_lim = plat_top - 0.050f32
+    let bot_lim = plat_top - 0.044f32 - drop_min + 0.018f32
     let star_y = (top_lim - sr_out + bot_lim + 0.809f32 * sr_out) * 0.5f32
     (star_y, sr_out, sr_in)
+}
+
+priv fn bk_whimsy_floor_span_seed(sx_rim: f32, gap_xs: [f32], gap_w: f32) -> i32 {
+    let cursor_px: f32 = -360.0f32
+    let span_seed: i32 = 101i32
+    for gi in 0..gap_xs.len() {
+        let gx = gap_xs[gi]
+        if gx > cursor_px + 4.0f32 {
+            let x1 = mango_core.wx(gx.to_f64()).to_f32()
+            if sx_rim <= x1 { return span_seed }
+            span_seed = span_seed + 17i32
+        }
+        cursor_px = gx + gap_w
+    }
+    span_seed
 }
 
 priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, mut orrery_hubs: Vec<math.Vec3>, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
@@ -839,9 +854,9 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
                 if sx_rim >= gx0 - 0.15f32 && sx_rim <= gx1 + 0.15f32 { break true }
             } else { false }
             if !in_gap {
-                let sr_out: f32 = if si_rim % 2i32 == 0i32 { 0.155f32 } else { 0.108f32 }
-                let sr_in: f32 = if si_rim % 2i32 == 0i32 { 0.072f32 } else { 0.050f32 }
-                bk_plump_star5(mut op, math.Vec3.new(sx_rim, floor_top - 0.11f32, front_z + 0.118f32), sr_out, sr_in, 0.058f32, gold_lo, gold_hi)
+                let f_seed = bk_whimsy_floor_span_seed(sx_rim, gap_xs, gap_w)
+                let (sy, sr_out, sr_in) = bk_whimsy_terrace_star_fit(sx_rim, floor_top, f_seed, si_rim % 2i32 == 0i32)
+                bk_plump_star5(mut op, math.Vec3.new(sx_rim, sy, front_z + 0.118f32), sr_out, sr_in, 0.048f32, gold_lo, gold_hi)
             }
             sx_rim = sx_rim + 1.45f32
             si_rim = si_rim + 1i32
