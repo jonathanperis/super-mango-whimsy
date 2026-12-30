@@ -622,7 +622,12 @@ export default defineConfig(async ({ mode }) => {
           ) {
             return 'engine-render';
           }
-          if (id.includes('/src/core/') || id.includes('/src/level/') || id.includes('/src/platform/')) {
+          if (
+            id.includes('/src/core/') ||
+            id.includes('/src/level/') ||
+            id.includes('/src/platform/') ||
+            id.includes('/src/render/gpuProfiler.')
+          ) {
             return 'engine-core';
           }
           if (id.includes('/src/physics/')) {
@@ -631,7 +636,6 @@ export default defineConfig(async ({ mode }) => {
           if (
             id.includes('/src/render/dioramaScene.') ||
             id.includes('/src/render/craftMaterials.') ||
-            id.includes('/src/render/gpuProfiler.') ||
             id.includes('/src/render/localLights.') ||
             id.includes('/src/render/interactionField.') ||
             id.includes('/src/render/volumetrics.') ||

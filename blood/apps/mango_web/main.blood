@@ -160,6 +160,27 @@ pub struct MangoWebSession {
     pub playtest_last_death_x_px: f32 = 0.0f32
     pub playtest_last_death_y_px: f32 = 0.0f32
     pub playtest_last_death_pit: bool = false
+    pub studio_cam_ty: f32 = 2.40f32
+    pub studio_cam_oy: f32 = 3.20f32
+    pub studio_cam_oz: f32 = 13.0f32
+    pub studio_cam_yaw: f32 = 3.0f32
+    pub studio_cam_zoom_mul: f32 = 1.0f32
+    pub last_cam_eye_x: f32 = 0.0f32
+    pub last_cam_eye_y: f32 = 0.0f32
+    pub last_cam_eye_z: f32 = 13.0f32
+    pub last_cam_tgt_x: f32 = 0.0f32
+    pub last_cam_tgt_y: f32 = 2.40f32
+    pub last_cam_fovy: f32 = 0.0f32
+    pub playtest_step_count: u32 = 0u32
+}
+
+priv fn studio_preset_params(preset_idx: u8) -> (f32, f32, f32, f32) {
+    match preset_idx {
+        1u8 => (2.35f32, 4.10f32, 12.2f32, 14.0f32),
+        2u8 => (2.25f32, 2.15f32, 8.6f32, 5.0f32),
+        3u8 => (2.75f32, 5.20f32, 19.5f32, 2.0f32),
+        _ => (2.40f32, 3.20f32, 13.0f32, 3.0f32),
+    }
 }
 
 priv fn clamp_finite(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -944,6 +965,18 @@ pub fn mango_web_set_studio_viewport(handle: u64, playing: u32, pan_x_px: f32, d
     sess.show_collision_debug = (debug_overlay & 1u32) != 0u32
     let preset_bits = (debug_overlay >> 1u32) & 7u32
     sess.studio_cam_preset = if preset_bits <= 3u32 { preset_bits.to_u8() } else { 0u8 }
+    let snap = (debug_overlay & 16u32) != 0u32
+    let zoom_enc = (debug_overlay >> 8u32) & 255u32
+    if zoom_enc > 0u32 {
+        sess.studio_cam_zoom_mul = std.f32.clamp(zoom_enc.to_f32() / 100.0f32, 0.55f32, 1.85f32)
+    }
+    if snap {
+        let (ty, oy, oz, yaw) = studio_preset_params(sess.studio_cam_preset)
+        sess.studio_cam_ty = ty
+        sess.studio_cam_oy = oy
+        sess.studio_cam_oz = oz
+        sess.studio_cam_yaw = yaw
+    }
     sess.pan_x_px = clamp_finite(pan_x_px, 0.0f32, 24000.0f32, 0.0f32)
     let want_play = playing != 0u32
     if want_play && sess.studio_mode != .Playtest {
@@ -1016,6 +1049,7 @@ pub fn mango_web_start_playtest_at(handle: u64, x_px: f32, y_px: f32, debug_over
     sess.wonder_mix = 0.0f32
     sess.playtest_death_count = 0u32
     sess.playtest_last_death_pit = false
+    sess.playtest_step_count = 0u32
     sess.fw = sess.doc.to_fletch_world()
     if std.f32.is_finite(x_px) && std.f32.is_finite(y_px) && x_px >= 0.0f32 && y_px >= 0.0f32 {
         let sp = math.Vec3.new(mango_core.wx(x_px.to_f64()).to_f32(), mango_core.wy(y_px.to_f64()).to_f32() + 0.04f32, 0.08f32)
@@ -1083,6 +1117,18 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
         out_f32[12u64] = sess.playtest_last_death_x_px
         out_f32[13u64] = sess.playtest_last_death_y_px
     }
+    if out_f32.len() >= 16u64 {
+        out_f32[14u64] = sess.fw.char_state.coyote_timer
+        out_f32[15u64] = sess.fw.char_state.jump_buffer
+    }
+    if out_f32.len() >= 22u64 {
+        out_f32[16u64] = sess.last_cam_eye_x
+        out_f32[17u64] = sess.last_cam_eye_y
+        out_f32[18u64] = sess.last_cam_eye_z
+        out_f32[19u64] = sess.last_cam_tgt_x
+        out_f32[20u64] = sess.last_cam_tgt_y
+        out_f32[21u64] = sess.last_cam_fovy
+    }
     out_u32[0u64] = sess.fw.hearts
     out_u32[1u64] = sess.fw.max_hearts
     out_u32[2u64] = sess.fw.coins_collected
@@ -1104,6 +1150,10 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
         out_u32[17u64] = if sess.playtest_last_death_pit { 1u32 } else { 0u32 }
         out_u32[18u64] = if sess.fw.char_state.grounded { 1u32 } else { 0u32 }
         out_u32[19u64] = (sess.fw.keys_collected & 0xFFFFu32) | ((sess.fw.total_keys & 0xFFFFu32) << 16u32)
+    }
+    if out_u32.len() >= 22u64 {
+        out_u32[20u64] = sess.playtest_step_count
+        out_u32[21u64] = if sess.studio_step_paused { 1u32 } else { 0u32 }
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -1383,6 +1433,7 @@ pub fn mango_web_step_and_render(
                         sess.pose_driver.reset()
                         reset_edge_trackers(mut sess)
                         sess.playtest_time_sec = 0.0f32
+                        sess.playtest_step_count = 0u32
                         sess.playtest_coins = 0u32
                         sess.playtest_wonder_coins = 0u32
                         sess.playtest_grounded = true
@@ -1390,6 +1441,7 @@ pub fn mango_web_step_and_render(
                         sess.playtest_player_x = sess.fw.char_state.pos.x
                         sess.playtest_player_y = sess.fw.char_state.pos.y
                     } else {
+                        sess.playtest_step_count = sess.playtest_step_count + 1u32
                         sess.playtest_player_x = rep.player_pos.x
                         sess.playtest_player_y = rep.player_pos.y
                         sess.playtest_grounded = rep.grounded
@@ -1411,10 +1463,21 @@ pub fn mango_web_step_and_render(
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
                 let draw_mx_px = if sess.studio_mode == .Playtest { mango_core.px_from_wx(sess.playtest_player_x.to_f64()) } else { sess.doc.player_start_x.to_f64() }
                 let draw_my_px = if sess.studio_mode == .Playtest { mango_core.py_from_wy(sess.playtest_player_y.to_f64()) - 32.0 } else { (sess.doc.player_start_y - 32.0f32).to_f64() }
+                let vp_aspect = full_vp.w / std.f32.max(1.0f32, full_vp.h)
                 if sess.studio_mode == .Playtest {
                     let mpose = sess.pose_driver.to_pose(draw_mx_px, draw_my_px, sess.mango_facing_right)
                     let wm: f32 = if sess.fw.wonder_active || sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
                     sess.wonder_mix = wm
+                    let eff_cam = mango_render.apply_viewport_aspect_to_camera(live_cam, vp_aspect)
+                    if vp_aspect < 1.0f32 {
+                        eff_cam = mango_render.apply_portrait_horizontal_framing(eff_cam, vp_aspect, mango_core.wx(draw_mx_px).to_f32(), sess.mango_facing_right, sess.fw.world_w3d)
+                    }
+                    sess.last_cam_eye_x = eff_cam.position.x
+                    sess.last_cam_eye_y = eff_cam.position.y
+                    sess.last_cam_eye_z = eff_cam.position.z
+                    sess.last_cam_tgt_x = eff_cam.target.x
+                    sess.last_cam_tgt_y = eff_cam.target.y
+                    sess.last_cam_fovy = eff_cam.fovy
                     sess.renderer.render_frame_live_cam(mut sess.bank, live_cam, sess.cam_rig.cam_x, mpose, sess.t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.show_collision_debug }, sess.fw)
                 } else {
                     let spawn_off: f32 = if vp.w < vp.h { 192.0f32 } else { 200.0f32 }
@@ -1422,7 +1485,33 @@ pub fn mango_web_step_and_render(
                     let edit_cam = std.f32.max(edit_min_x, mango_core.wx((sess.pan_x_px + spawn_off).to_f64()).to_f32())
                     let edit_wm: f32 = if sess.studio_wonder_preview { 1.0f32 } else { 0.0f32 }
                     sess.wonder_mix = edit_wm
-                    let preset_cam = mango_render.CameraRig3D.pose_for_studio_preset(edit_cam, sess.studio_cam_preset)
+                    let (t_ty, t_oy, t_oz, t_yaw) = studio_preset_params(sess.studio_cam_preset)
+                    let alpha = std.f32.clamp(dt * 9.0f32, 0.0f32, 1.0f32)
+                    sess.studio_cam_ty = sess.studio_cam_ty + (t_ty - sess.studio_cam_ty) * alpha
+                    sess.studio_cam_oy = sess.studio_cam_oy + (t_oy - sess.studio_cam_oy) * alpha
+                    sess.studio_cam_oz = sess.studio_cam_oz + (t_oz - sess.studio_cam_oz) * alpha
+                    sess.studio_cam_yaw = sess.studio_cam_yaw + (t_yaw - sess.studio_cam_yaw) * alpha
+                    let eff_oz = sess.studio_cam_oz / std.f32.clamp(sess.studio_cam_zoom_mul, 0.55f32, 1.85f32)
+                    let yaw_rad = sess.studio_cam_yaw * fletch_core.DEG_TO_RAD
+                    let preset_cam = fletch_3d.Camera3D {
+                        position: math.Vec3.new(edit_cam + std.f32.sin(yaw_rad) * eff_oz, sess.studio_cam_ty + sess.studio_cam_oy, std.f32.cos(yaw_rad) * eff_oz),
+                        target: math.Vec3.new(edit_cam, sess.studio_cam_ty, 0.0f32),
+                        up: math.Vec3.Y,
+                        fovy: mango_render.DESKTOP_FOV,
+                        projection: .Perspective,
+                        z_near: mango_render.CAMERA_NEAR,
+                        z_far: mango_render.CAMERA_FAR,
+                    }
+                    let eff_cam = mango_render.apply_viewport_aspect_to_camera(preset_cam, vp_aspect)
+                    if vp_aspect < 1.0f32 {
+                        eff_cam = mango_render.apply_portrait_horizontal_framing(eff_cam, vp_aspect, mango_core.wx(draw_mx_px).to_f32(), sess.mango_facing_right, sess.fw.world_w3d)
+                    }
+                    sess.last_cam_eye_x = eff_cam.position.x
+                    sess.last_cam_eye_y = eff_cam.position.y
+                    sess.last_cam_eye_z = eff_cam.position.z
+                    sess.last_cam_tgt_x = eff_cam.target.x
+                    sess.last_cam_tgt_y = eff_cam.target.y
+                    sess.last_cam_fovy = eff_cam.fovy
                     sess.renderer.render_frame_to_rect_cam_debug(mut sess.bank, preset_cam, edit_cam, draw_mx_px, draw_my_px, sess.t_sec, edit_wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: sess.show_collision_debug }, sess.fw.cw)
                 }
             } else {

@@ -105,6 +105,7 @@ import {
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { findCampaignStage } from '../level/worlds';
 import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
+import { GpuPerfOverlay, type GpuFrameTelemetry } from '../render/gpuProfiler';
 import {
   recordStudioSave,
   recordStudioVerified,
@@ -635,7 +636,11 @@ export async function bootBloodStudio(): Promise<void> {
   let slowMoScale: 1 | 0.5 | 0.25 = 1;
   let wonderPreview = false;
   let debugOverlay = false;
+  let gpuPerfOverlay: GpuPerfOverlay | null = null;
+  let gpuPerfExplicit = false;
+  let editZoomMul = 1.0;
   let cameraPreset: CameraPresetId = 'gameplay';
+  let prevCamSig = '';
   let studioQuality: QualityTier = loadStudioQuality();
   let lastPanXPx = 0;
   let syncTimer: number | null = null;
@@ -739,8 +744,29 @@ export async function bootBloodStudio(): Promise<void> {
     return typeof val === 'number' && Number.isFinite(val) ? val : null;
   };
 
-  const pushViewportToWasm = () => {
-    controller?.setStudioViewport(playing, lastPanXPx, debugOverlay, cameraPresetToIndex(cameraPreset));
+  const syncGpuPerfVisibility = (): void => {
+    const show = gpuPerfExplicit || (debugOverlay && playing);
+    if (show && !gpuPerfOverlay) {
+      gpuPerfOverlay = new GpuPerfOverlay(slots.viewport3dHost, { topPx: 54, leftPx: 10 });
+    }
+    gpuPerfOverlay?.setVisible(show);
+  };
+
+  const toggleGpuPerfOverlay = (): boolean => {
+    gpuPerfExplicit = !gpuPerfExplicit;
+    syncGpuPerfVisibility();
+    return gpuPerfExplicit;
+  };
+
+  const pushViewportToWasm = (snapCam = false) => {
+    controller?.setStudioViewport(
+      playing,
+      lastPanXPx,
+      debugOverlay,
+      cameraPresetToIndex(cameraPreset),
+      snapCam,
+      editZoomMul,
+    );
   };
 
   const scheduleSyncToWasm = (immediate = false) => {
@@ -1106,11 +1132,11 @@ export async function bootBloodStudio(): Promise<void> {
     });
   };
 
-  const setCameraPreset = (presetId: CameraPresetId): void => {
+  const setCameraPreset = (presetId: CameraPresetId, snap = false): void => {
     cameraPreset = getBloodCameraPreset(presetId).id;
     gizmos?.setCameraPreset(cameraPreset);
     chrome.setCameraPreset(cameraPreset);
-    pushViewportToWasm();
+    pushViewportToWasm(snap);
   };
 
   const setDirectEdit3d = (enabled: boolean, showToast = false): void => {
@@ -1178,6 +1204,8 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onTogglePhysicsDebug: () => {
       debugOverlay = !debugOverlay;
+      gizmos?.setPhysicsDebug(debugOverlay, null);
+      syncGpuPerfVisibility();
       pushViewportToWasm();
       return debugOverlay;
     },
@@ -1210,7 +1238,7 @@ export async function bootBloodStudio(): Promise<void> {
       setDirectEdit3d(enabled, true);
     },
     onCameraPresetChange: (presetId: CameraPresetId) => {
-      setCameraPreset(presetId);
+      setCameraPreset(presetId, false);
     },
     onLayoutChange: (patch) => {
       saveStudioLayoutPrefs(patch);
@@ -1752,9 +1780,22 @@ export async function bootBloodStudio(): Promise<void> {
     onOpenContextMenu: (clientX, clientY, worldX, worldY, ref) => {
       chrome.openContextMenu(clientX, clientY, worldX, worldY, ref);
     },
-    onEntityAudioCue: () => {
+    onEntityAudioCue: (cue) => {
       controller?.audio.unlock(0, false);
-      controller?.audio.playStudioCue('place');
+      controller?.audio.playStudioCue(cue === 'assist' ? 'place' : cue);
+    },
+    onPlayFromCursor: (xPx, yPx) => {
+      void startPlaytestInternal({ x: xPx, y: yPx });
+    },
+    onZoomDelta: (nextZoomMul) => {
+      editZoomMul = nextZoomMul;
+      pushViewportToWasm(false);
+    },
+    onEyedropperSample: (kind) => {
+      chrome.setSavedToast(`Eyedropper: ${ENTITY_CATALOG[kind]?.label ?? kind}`, 'ok');
+    },
+    onToast: (msg, variant) => {
+      chrome.setSavedToast(msg, variant);
     },
   });
   gizmos.setEnabled(layoutPrefs.direct3dEdit);
@@ -1841,8 +1882,14 @@ export async function bootBloodStudio(): Promise<void> {
         actions.onEditHerePlaytest?.();
       } else if (e.code === 'F3' && !e.repeat) {
         e.preventDefault();
-        debugOverlay = !debugOverlay;
-        pushViewportToWasm();
+        if (e.shiftKey) {
+          toggleGpuPerfOverlay();
+        } else {
+          debugOverlay = !debugOverlay;
+          gizmos?.setPhysicsDebug(debugOverlay, null);
+          syncGpuPerfVisibility();
+          pushViewportToWasm();
+        }
       } else if (e.code === 'Period') {
         e.preventDefault();
         controller?.stepStudioSingleFrame();
@@ -1952,8 +1999,14 @@ export async function bootBloodStudio(): Promise<void> {
       actions.onToggleFullscreenPlay?.();
     } else if (e.code === 'F3' && !e.repeat) {
       e.preventDefault();
-      debugOverlay = !debugOverlay;
-      pushViewportToWasm();
+      if (e.shiftKey) {
+        toggleGpuPerfOverlay();
+      } else {
+        debugOverlay = !debugOverlay;
+        gizmos?.setPhysicsDebug(debugOverlay, null);
+        syncGpuPerfVisibility();
+        pushViewportToWasm();
+      }
     } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
       e.preventDefault();
       if (e.code === 'KeyP' && e.shiftKey && lastPausedPlayPos) {
@@ -2277,9 +2330,60 @@ export async function bootBloodStudio(): Promise<void> {
   }
 
   const tickPlaytestStats = () => {
-    if (playing && controller) {
+    if (controller) {
       const s = controller.getHudSnapshot();
-      gizmos?.setPlayCameraX(s.camX);
+      if (s.camFovy > 1) {
+        const sig = `${s.camEyeX.toFixed(3)},${s.camEyeY.toFixed(3)},${s.camEyeZ.toFixed(3)},${s.camTgtX.toFixed(3)},${s.camTgtY.toFixed(3)},${s.camFovy.toFixed(2)}`;
+        gizmos?.setLiveCameraPose(
+          { x: s.camEyeX, y: s.camEyeY, z: s.camEyeZ },
+          { x: s.camTgtX, y: s.camTgtY, z: 0 },
+          s.camFovy,
+        );
+        if (!playing && sig !== prevCamSig) {
+          prevCamSig = sig;
+          gizmos?.render();
+        }
+      }
+      if (gpuPerfOverlay?.isVisible()) {
+        const qa = controller.qa;
+        const telemetry: GpuFrameTelemetry = {
+          source: 'cpu-fallback',
+          supported: false,
+          shadowMs: 0,
+          sceneMs: 0,
+          aoSscsMs: 0,
+          dofMs: 0,
+          bloomMs: 0,
+          gradeCasMs: 0,
+          totalGpuMs: qa.avgFrameMs,
+          frameCpuMs: qa.avgFrameMs,
+          fps: qa.fps,
+          drsScale: 1,
+          casStrength: 0.45,
+          quality: studioQuality,
+          msaaSamples: 4,
+          backendLabel: `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
+        };
+        gpuPerfOverlay.update(telemetry);
+      }
+      if (playing) {
+        gizmos?.setPlayCameraX(s.camX);
+        if (debugOverlay) {
+          gizmos?.setPhysicsDebug(true, {
+            playerXPx: s.playerXPx,
+            playerYPx: s.playerYPx,
+            vx: s.playerVx,
+            vy: s.playerVy,
+            onGround: s.grounded,
+            coyoteTimer: s.coyoteTimer,
+            jumpBufferTimer: s.jumpBufferTimer,
+            timeScale: slowMoScale,
+            framePaused: s.playtestFramePaused,
+            stepCount: s.playtestStepCount,
+          });
+        } else {
+          gizmos?.setPhysicsDebug(false, null);
+        }
       if (chrome.getViewMode() === 'split' && !suppress3dCameraSync) {
         suppress3dCameraSync = true;
         canvas2d?.panToX(s.playerXPx);
@@ -2414,6 +2518,7 @@ export async function bootBloodStudio(): Promise<void> {
         }
       }
       prevGoalReached = s.playtestGoalReached;
+      }
     }
     statsRaf = window.requestAnimationFrame(tickPlaytestStats);
   };
@@ -2624,7 +2729,7 @@ export async function bootBloodStudio(): Promise<void> {
       };
     },
     unlockWithCreatorKey: onUnlockWithCreatorKey,
-    setCameraPreset: (id: CameraPresetId) => setCameraPreset(id),
+    setCameraPreset: (id: CameraPresetId, snap?: boolean) => setCameraPreset(id, Boolean(snap)),
     getCameraPreset: () => cameraPreset,
     capture3dSnapshot: (w?: number, h?: number) => controller?.captureCanvasSnapshot(w, h) ?? null,
     getHistoryTimeline: () => store.getHistoryTimeline(),
@@ -2672,6 +2777,7 @@ export async function bootBloodStudio(): Promise<void> {
       aboutObserver?.disconnect();
       gamepadStudio.dispose();
       unsubStore();
+      gpuPerfOverlay?.dispose();
       gizmos?.dispose();
       canvas2d?.dispose();
       chrome.dispose();
