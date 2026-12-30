@@ -288,18 +288,18 @@ test "PR98 StudioTool switching, layer visibility/lock helpers, Inspector Entity
     let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { set_tool: 6i8 })
     assert st.active_tool == .PlayCursor
 
-    // Layer visibility & lock helpers across all 3 groups
+    // Layer visibility & lock helpers across the 11 canonical layers (0=terrain, 3=enemies, 5=collectibles)
     assert is_entity_visible(st, .Platform) && is_entity_visible(st, .Coin) && is_entity_visible(st, .Spider)
-    st.layer_terrain_vis = false
-    st.layer_collect_lock = true
-    st.layer_enemies_vis = false
-    st.layer_enemies_lock = true
+    st.layer_vis[0] = false
+    st.layer_lock[5] = true
+    st.layer_vis[3] = false
+    st.layer_lock[4] = true
     assert !is_entity_visible(st, .Platform) && !is_entity_visible(st, .Spider) && is_entity_visible(st, .Coin)
     assert !is_entity_locked(st, .Platform) && is_entity_locked(st, .Coin) && is_entity_locked(st, .CircularSaw)
 
     // Render Inspector Entity sub-tab, Layers tab, camera preset & wonder preview cleanly in Headless.Software
-    st.layer_terrain_vis = true
-    st.layer_enemies_vis = true
+    st.layer_vis[0] = true
+    st.layer_vis[3] = true
     st.camera_preset = 2u8
     st.wonder_preview = true
     provide { fletch.Headless.Software(1280u32, 720u32) } {
@@ -495,5 +495,67 @@ test "Wave 14a Studio Physics 11-field inspector & narrow 640x480 topbar layout"
         let rn = draw_studio_frame(mut ui, vp_narrow, mut st)
         ui.end_frame()
         assert rn.preview_rect.w > 0 && rn.split_second.w > 0 && rn.split_second.h > 0
+    }
+}
+
+test "Wave 14b 11-layer visibility/lock, clipboard copy/paste, wires & Validator/Prefabs UI" {
+    assert entity_layer_group(.Platform) == 0u8
+    assert entity_layer_group(.Bridge) == 1u8
+    assert entity_layer_group(.Rail) == 2u8
+    assert entity_layer_group(.Spider) == 3u8
+    assert entity_layer_group(.CircularSaw) == 4u8
+    assert entity_layer_group(.Coin) == 5u8
+    assert entity_layer_group(.WonderFlower) == 6u8
+
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w14b_ui", "W14b UI")
+    let sw = doc.add_entity(.PSwitch, 200.0f32, 232.0f32)
+    let fp = doc.add_entity(.FloatPlatform, 320.0f32, 180.0f32)
+    assert doc.add_wire(sw, fp, "toggle")
+    let base_len = doc.entities.len()
+    let st = StudioAppState.new_with_doc(move doc)
+    st.selected_ids = [sw, fp]
+    st.doc.selected_entity_id = sw
+
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { copy_sel: true })
+    assert st.clipboard_prefab is .Some(_)
+    let (r_paste, _) = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { paste_sel: true })
+    assert r_paste && st.doc.entities.len() == base_len + 2u64
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+        st.tab = .Layers
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_lay = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_lay.preview_rect.w > 0
+
+        st.tab = .Prefabs
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_pf = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_pf.preview_rect.w > 0
+
+        st.tab = .Inspector
+        st.inspector_subtab = 1
+        st.selected_ids = [sw, fp]
+        st.doc.selected_entity_id = sw
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_insp = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_insp.preview_rect.w > 0
+
+        st.modal = .Validator
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_val = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_val.background_gated
+
+        st.modal = .CommandPalette
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_cmd = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_cmd.background_gated
     }
 }

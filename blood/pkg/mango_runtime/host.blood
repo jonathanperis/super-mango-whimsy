@@ -480,7 +480,7 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
 }
 
 priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.StudioKeyboardNav needs { fletch_core.Input } {
-    let text_focused = ui.focus_id == 326u32 || ui.focus_id == 910u32 || ui.active_id == 326u32 || ui.active_id == 910u32
+    let text_focused = ui.focus_id == 326u32 || ui.focus_id == 910u32 || ui.focus_id == 357u32 || ui.active_id == 326u32 || ui.active_id == 910u32 || ui.active_id == 357u32
     let mod_down = fletch_core.is_key_down(.LeftControl) || fletch_core.is_key_down(.RightControl) || fletch_core.is_key_down(.LeftSuper) || fletch_core.is_key_down(.RightSuper)
     let shift_down = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
     let step = if shift_down { 48.0f32 } else { 16.0f32 }
@@ -522,6 +522,8 @@ priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.S
         open_shortcuts: !mod_down && shift_down && fletch_core.is_key_pressed(.Slash),
         open_validator: fletch_core.is_key_pressed(.F4),
         toggle_dock_drawer: !mod_down && fletch_core.is_key_pressed(.Tab),
+        copy_sel: mod_down && fletch_core.is_key_pressed(.C),
+        paste_sel: mod_down && fletch_core.is_key_pressed(.V),
     }
 }
 
@@ -1046,6 +1048,7 @@ pub fn run_interactive(
             let cur_h = fletch_2d.screen_height().to_i32()
             let vp = fletch_core.Rect { x: 0, y: 0, w: if cur_w > 0 { cur_w } else { 1280 }, h: if cur_h > 0 { cur_h } else { 720 } }
             let modal_before = st.modal
+            st.shift_held = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
             let _ = trigger_deck_osk_if_needed(prev_modal, st.modal)
             prev_modal = st.modal
@@ -1063,6 +1066,45 @@ pub fn run_interactive(
                 let pf_json = mango_studio_core.serialize_custom_prefabs_json(st.prefabs)
                 let pfb: [u8] = pf_json
                 let _ = save_bytes(tag, "custom_prefabs.json", pfb)
+            }
+            if sr.copy_prefabs_json {
+                let pf_json = mango_studio_core.serialize_custom_prefabs_json(st.prefabs)
+                let _ = fletch_core.clipboard_set_text(pf_json)
+                st.status_banner = "Copied custom prefabs JSON"
+            }
+            if sr.import_prefabs_json {
+                let clip = fletch_core.clipboard_get_text()
+                let parsed = mango_studio_core.parse_custom_prefabs_json(clip)
+                let added_pf = 0u32
+                for pi in 0..parsed.len() {
+                    let exists_pf = false
+                    for ei in 0..st.prefabs.len() {
+                        if st.prefabs[ei].id == parsed[pi].id { exists_pf = true; break }
+                    }
+                    if !exists_pf {
+                        let pf = parsed[pi]
+                        let ents_cp: Vec<mango_studio_core.StudioPrefabEntity> = []
+                        for ej in 0..pf.entities.len() {
+                            ents_cp.push(pf.entities[ej])
+                        }
+                        st.prefabs.push(mango_studio_core.StudioPrefab {
+                            id: pf.id.clone(),
+                            name: pf.name.clone(),
+                            subtitle: pf.subtitle.clone(),
+                            entities: ents_cp,
+                            is_builtin: pf.is_builtin,
+                        })
+                        added_pf = added_pf + 1u32
+                    }
+                }
+                if added_pf > 0u32 {
+                    let pf_json = mango_studio_core.serialize_custom_prefabs_json(st.prefabs)
+                    let pfb: [u8] = pf_json
+                    let _ = save_bytes(tag, "custom_prefabs.json", pfb)
+                    st.status_banner = "Imported ${added_pf} prefab(s)"
+                } else {
+                    st.status_banner = "No new prefabs found in clipboard"
+                }
             }
             if sr.save_to_library_requested {
                 let sid = st.doc.id.clone()
