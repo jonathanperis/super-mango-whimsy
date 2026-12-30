@@ -1759,85 +1759,6 @@ function makeProtoGroup(name: string, geo: THREE.BufferGeometry, matOpts: {
   return grp;
 }
 
-function buildForegroundBoughProto(): THREE.Group {
-  const parts: ProceduralPartSpec[] = [];
-  // Delicate curving twig stem & fine lateral petioles arching softly from top screen corner
-  const mainTwig = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.04, 0.52, 0.0),
-    new THREE.Vector3( 0.24, 0.28, 0.02),
-    new THREE.Vector3( 0.56, 0.08, 0.01),
-    new THREE.Vector3( 0.88, -0.06, -0.01),
-  ]);
-  parts.push({
-    geo: new THREE.TubeGeometry(mainTwig, 10, 0.017, 5, false),
-    color: '#6E4A2E',
-    bottomShade: 0.30,
-    topLift: 0.10,
-  });
-  const subTwig = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.24, 0.28, 0.02),
-    new THREE.Vector3(0.38, 0.04, 0.04),
-    new THREE.Vector3(0.56, -0.18, 0.02),
-  ]);
-  parts.push({
-    geo: new THREE.TubeGeometry(subTwig, 8, 0.012, 5, false),
-    color: '#6E4A2E',
-    bottomShade: 0.30,
-    topLift: 0.10,
-  });
-
-  // Plump sculpted clay teardrop leaf pads with gentle arching cup
-  const makeLeafBlade = (
-    lx: number,
-    ly: number,
-    lz: number,
-    len: number,
-    wid: number,
-    yaw: number,
-    pitch: number,
-    roll: number,
-    hex: string
-  ) => {
-    const blade = new THREE.SphereGeometry(1.0, 7, 5);
-    const pos = blade.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i);
-      let y = pos.getY(i);
-      let z = pos.getZ(i);
-      const tZ = clamp((z + 1.0) * 0.5, 0, 1);
-      const teardrop = 0.45 + 0.65 * Math.sin(tZ * Math.PI * 0.78) * (1.0 - tZ * 0.52);
-      const cup = -0.22 * tZ * tZ;
-      x *= wid * teardrop;
-      y = y * 0.032 + cup * 0.045;
-      z *= len;
-      pos.setXYZ(i, x, y, z);
-    }
-    pos.needsUpdate = true;
-    blade.computeVertexNormals();
-    blade.translate(0, 0, len * 0.80);
-    blade.rotateX(pitch);
-    blade.rotateZ(roll);
-    blade.rotateY(yaw);
-    blade.translate(lx, ly, lz);
-    parts.push({ geo: blade, color: hex, bottomShade: 0.24, topLift: 0.16, uvScale: 1.4 });
-  };
-
-  makeLeafBlade(0.22, 0.28, 0.02, 0.19, 0.072,  0.55, 0.28, -0.18, '#48AE42');
-  makeLeafBlade(0.30, 0.24, 0.02, 0.17, 0.064, -0.62, 0.24,  0.22, '#58C04E');
-  makeLeafBlade(0.46, 0.13, 0.02, 0.21, 0.076,  0.48, 0.32, -0.14, '#62CA54');
-  makeLeafBlade(0.54, 0.10, 0.01, 0.18, 0.066, -0.52, 0.28,  0.16, '#4EB246');
-  makeLeafBlade(0.70, 0.01, 0.00, 0.20, 0.070,  0.42, 0.36, -0.12, '#6CD45A');
-  makeLeafBlade(0.76,-0.01, 0.00, 0.17, 0.060, -0.45, 0.34,  0.14, '#5CC450');
-  makeLeafBlade(0.88,-0.06,-0.01, 0.18, 0.062,  0.04, 0.38,  0.02, '#78DC5C');
-
-  makeLeafBlade(0.36, 0.08, 0.03, 0.16, 0.060,  0.66, 0.48, -0.22, '#4EB448');
-  makeLeafBlade(0.42,-0.02, 0.04, 0.17, 0.062, -0.58, 0.52,  0.20, '#5EC852');
-  makeLeafBlade(0.50,-0.12, 0.03, 0.15, 0.056,  0.48, 0.56, -0.16, '#68D058');
-  makeLeafBlade(0.56,-0.18, 0.02, 0.16, 0.054,  0.05, 0.62,  0.00, '#74DA5E');
-
-  return makeProtoGroup('FgBoughDrape', mergeProceduralParts(parts));
-}
-
 function buildSpillwayCulvertProto(): THREE.Group {
   const parts: ProceduralPartSpec[] = [];
   // Sunlit recessed carved limestone chute backing (bright mineral slate-sandstone, never black!)
@@ -8731,17 +8652,9 @@ export async function buildSandboxWorld(
     enhancePropPrototype(models[optKey], textures, { allowDoubleSide: true });
   }
 
-  // Procedural clay-shaded diorama landmarks, upper DoF framing boughs, spillway chutes,
+  // Procedural clay-shaded diorama landmarks, spillway chutes,
   // structural hazard anchors, molten ember bedrock & hero_props_atlas storytelling vignettes (0 new shaders!)
   const worldAssetManifest = getBiomeAssetManifest(phaseProfile.biomeId);
-  models.fg_bough_drape = buildForegroundBoughProto();
-  enhancePropPrototype(models.fg_bough_drape, textures, {
-    windUniform,
-    playerUniform,
-    playerVelUniform,
-    impulseUniform,
-    windOpts: { height: 0.90, amp: 0.025, freq: 1.25, reactive: false },
-  });
   if (worldAssetManifest.usesMeadowLandmarks) {
     models.spillway_culvert = buildSpillwayCulvertProto();
     enhancePropPrototype(models.spillway_culvert, textures, { pbrKind: 'stone', usePbrAlbedo: true });
@@ -11607,8 +11520,8 @@ export async function buildSandboxWorld(
         disposables
       );
 
-  // ---- 6b. Foreground Soft-Focus Diorama Framing Silhouettes (clusters framing gaps + upper corner boughs, skipped in Volcanic, Skyway & Obsidian Keep!) --
-  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && (models.fg_fern_frond || models.fg_bough_drape)) {
+  // ---- 6b. Foreground Soft-Focus Diorama Framing Silhouettes (ground ferns framing gaps; detached sky boughs removed per F19) --
+  if (!isMagmaBiome && !isSkywayBiome && !isObsidianBiome && !isGlacierBiome && !isWhimsyBiome && models.fg_fern_frond) {
     const fgGroup = new THREE.Group();
     fgGroup.name = 'ForegroundFraming';
     fgGroup.userData.isForegroundFraming = true;
@@ -11650,25 +11563,6 @@ export async function buildSandboxWorld(
         }
         xF += 7.4 + hashUnit(863, idxF, 13) * 3.0;
         idxF++;
-      }
-    }
-
-    if (models.fg_bough_drape) {
-      let xB = 1.6;
-      let idxB = 0;
-      while (xB <= worldW3d + 1.5) {
-        const fy = 5.42 + hashUnit(881, idxB, 5) * 0.32;
-        const fz = 2.72 + hashUnit(881, idxB, 3) * 0.42;
-        const bs = 0.94 + hashUnit(881, idxB, 7) * 0.22;
-        const flipYaw = idxB % 2 === 1 ? Math.PI : 0.0;
-        const rz = (idxB % 2 === 0 ? -0.05 : 0.05) + (hashUnit(881, idxB, 11) - 0.5) * 0.06;
-        fgBatcher.add('fg_bough_drape', composeMatrix(xB, fy, fz, 0.04, flipYaw, rz, bs, bs, bs), {
-          color: actFoliageCol(xB),
-          castShadow: false,
-          receiveShadow: false,
-        });
-        xB += 14.5 + hashUnit(881, idxB, 13) * 4.0;
-        idxB++;
       }
     }
 

@@ -400,13 +400,16 @@ export function spawnWonderFlower(ctx, raw) {
 
   const zPlane = resolveCollectibleZ(ctx, x + WONDER_FLOWER_W * 0.5, y + WONDER_FLOWER_H * 0.5);
   const basePos = to3D(x + WONDER_FLOWER_W * 0.5, y + WONDER_FLOWER_H * 0.5, zPlane);
-  node.position.copy(basePos);
-  ctx.group.add(node);
 
   // Mossy stone shrine plinth resting cleanly on terrain under the Wonder Flower
   const rayGround = ctx.physics?.raycastGroundY?.(basePos.x, basePos.y + 0.4, zPlane);
   const floorY3 = (GAME_H - FLOOR_Y) / TILE_SIZE;
   const plinthBaseY = typeof rayGround === 'number' ? rayGround : Math.min(floorY3, basePos.y - 0.35);
+  // F14: keep Wonder Flower floating cleanly above the mossy pedestal cap (`plinthBaseY + 0.314m`).
+  const minFloatY = plinthBaseY + 0.72;
+  if (basePos.y < minFloatY) basePos.y = minFloatY;
+  node.position.copy(basePos);
+  ctx.group.add(node);
   const plinthNode = new THREE.Group();
   plinthNode.name = 'WonderFlowerShrinePlinth';
   plinthNode.position.set(basePos.x, plinthBaseY, zPlane);

@@ -229,14 +229,17 @@ export function generateProceduralDetailNormal(
         const grain = tileableValueNoise(u, v, 8, 17) * 0.36 + tileableValueNoise(u, v, 16, 53) * 0.22 + tileableValueNoise(u, v, 32, 97) * 0.14;
         heights[y * n + x] = ridge + whorl + grain;
       } else {
-        const warp = Math.sin(twoPi * (u * 10 + v * 4)) * 0.22 + Math.cos(twoPi * (v * 12 - u * 6)) * 0.18;
-        const weave = Math.sin(twoPi * u * 24) * Math.cos(twoPi * v * 24) * 0.24;
-        const fuzz = tileableValueNoise(u, v, 16, 131) * 0.26 + tileableValueNoise(u, v, 32, 211) * 0.20;
-        heights[y * n + x] = warp + weave + fuzz;
+        // Pure isotropic multi-octave tileable felt fiber noise (zero coherent 45° diagonal sine striping).
+        const fuzz =
+          tileableValueNoise(u, v, 8, 101) * 0.34 +
+          tileableValueNoise(u, v, 16, 131) * 0.28 +
+          tileableValueNoise(u, v, 32, 211) * 0.22 +
+          tileableValueNoise(u, v, 64, 307) * 0.16;
+        heights[y * n + x] = fuzz;
       }
     }
   }
-  const strength = kind === 'clay_detail_normal' ? 1.85 : 2.35;
+  const strength = kind === 'clay_detail_normal' ? 1.85 : 0.78;
   const rgba = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
     const ym = (y - 1 + n) % n;
