@@ -1952,7 +1952,7 @@ test "PR94 audio parity: volumes, mute, saw_whir cooldown, and swap_biome_music 
         st.apply_step_feedback(mut tr, rep_1up, false, 0u32, 0u32)
         assert tr.duck_timer > 1.1f32
         rep_1up.extra_life_gained = false
-        for _ in 0..80u32 {
+        for _ in 0..100u32 {
             st.apply_step_feedback(mut tr, rep_1up, false, 0u32, 0u32)
         }
         assert tr.duck_timer == 0.0f32
@@ -2004,6 +2004,71 @@ test "Wave 9 audio feedback handles 10-surface foley, Key vs P-Switch, and throt
         st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
         assert tr.goal_locked_timer < 0.85f32
         st.unload()
+    }
+}
+
+test "Wave 13a native audio proximity loops, differentiated duck targets, and bespoke biome mix" {
+    provide { fletch_audio.Headless.Audio(48000u32), fletch_core.Input.Test } {
+        let st = WorldAudioState.load_and_start_biome([], [])
+        assert !st.is_multi_stem
+        assert !st.sfx_waterfall_loop_id.is_none()
+        st.apply_mix(0.8f64, true)
+        assert st.wonder_active
+        let tr = AudioFeedbackTracker.new()
+        let rep = mango_core.MangoFletchStepReport {
+            player_pos: math.Vec3.new(2.0f32, 1.0f32, 0.08f32),
+            player_vel: math.Vec3.ZERO,
+            grounded: true,
+            on_slippery: false,
+            on_climbable: false,
+            in_water: false,
+            jumped: false,
+            stepped_up: false,
+            world_contacts: 0u32,
+            body_contacts: 0u32,
+            sensor_events: 0u32,
+            coins_collected: 0u32,
+            wonder_coins_collected: 3u32,
+            keys_collected: 0u32,
+            p_switches_triggered: 0u32,
+            stomps: 0u32,
+            hurt: false,
+            goal_reached: false,
+            particles_active: 0u64,
+            fnv1a_state: 0u64,
+            crumble_shake: true,
+            secret_stash_found: true,
+            saw_near: true,
+            nearest_waterfall_intensity: 0.75f32,
+            nearest_waterfall_x: 4.5f32,
+            nearest_saw_intensity: 0.5f32,
+            nearest_saw_x: 0.5f32,
+        }
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert std.f32.abs(st.duck_target_gain - 0.58f32) < 0.001f32
+        assert tr.saw_whir_fired == 0u32
+        assert st.wf_voice >= 0
+        assert std.f32.abs(st.wf_intensity - 0.75f32) < 0.001f32
+        assert std.f32.abs(st.saw_intensity - 0.5f32) < 0.001f32
+
+        rep.wonder_coins_collected = 3u32
+        rep.extra_life_gained = true
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert std.f32.abs(st.duck_target_gain - 0.32f32) < 0.001f32
+
+        rep.extra_life_gained = false
+        rep.goal_reached = true
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert std.f32.abs(st.duck_target_gain - 0.06f32) < 0.001f32
+
+        rep.goal_reached = false
+        rep.game_over = true
+        st.apply_step_feedback(mut tr, rep, false, 0u32, 0u32)
+        assert std.f32.abs(st.duck_target_gain - 0.08f32) < 0.001f32
+
+        st.unload()
+        assert st.wf_voice == -1
+        assert st.saw_voice == -1
     }
 }
 

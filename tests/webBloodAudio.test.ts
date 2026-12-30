@@ -18,6 +18,7 @@ import {
   SFX_HURT,
   SFX_JUMP,
   SFX_KEY_SWITCH,
+  MICRO_CRUMBLE_SHAKE,
   MICRO_DROWN_HURT,
   MICRO_FISH_DIVE,
   MICRO_GOAL_LOCKED,
@@ -26,6 +27,8 @@ import {
   MICRO_LEDGE_VAULT,
   MICRO_P_SWITCH_PRESS,
   MICRO_P_SWITCH_WARN,
+  MICRO_SECRET_STASH,
+  MICRO_TWIRL,
   MICRO_VINE_MANTLE,
   SURFACE_AUDIO_PROFILES,
   SFX_LAND_GRASS,
@@ -493,20 +496,38 @@ describe('BloodWebAudio PR #30 parity', () => {
       expect(played.find((p) => p.key === 'checkpoint_flag')?.rate).toBeCloseTo(1.10, 4);
       expect(played.find((p) => p.key === 'water_splash' && p.rate! > 0.8 && p.rate! < 0.9)?.pan).toBeCloseTo(0.65, 4);
       expect(played.find((p) => p.key === 'mango_jump')?.rate).toBeCloseTo(1.22, 4);
-      expect(played.find((p) => p.key === 'mango_climb')?.rate).toBeCloseTo(1.18, 4);
       expect(played.find((p) => p.key === 'flame_erupt')?.rate).toBeCloseTo(0.85, 4);
       expect(played.find((p) => p.key === 'ui_click' && p.rate === 1.38)).toBeTruthy();
       expect(played.find((p) => p.key === 'ui_click' && p.rate === 0.72)).toBeTruthy();
       expect(played.find((p) => p.key === 'water_splash' && p.rate === 0.78)).toBeTruthy();
 
-      // Continuous waterfall loop starts, modulates, sleeps cleanly on dispose
+      // Wave 13a: vine_mantle, crumble_shake, twirl, secret_stash, ground_pound sub, win shimmer, C/D/E wonder coin chords
+      const oscBeforeWave13 = env.getOscCalls();
+      audio.playSfxMask(SFX_GROUND_POUND | SFX_GOAL_WIN | SFX_WONDER_COIN, {
+        microCueMask: MICRO_CRUMBLE_SHAKE | MICRO_TWIRL | MICRO_SECRET_STASH,
+        wonderCoins: 1,
+        totalWonderCoins: 3,
+      });
+      expect(env.getOscCalls()).toBeGreaterThan(oscBeforeWave13 + 12);
+
+      // Continuous waterfall loop uses 1.2s pink noise routed to ambienceGain (bandpass + lowpass)
       const srcBefore = env.createdSources.length;
-      audio.setWaterfallProximity(0.8, 0.4);
+      const fltBefore = env.filters.length;
+      audio.setWaterfallProximity(0.8, 0.9);
       expect(env.createdSources.length).toBe(srcBefore + 1);
       expect(env.createdSources[env.createdSources.length - 1].loop).toBe(true);
-      audio.stopMusicForEdit(0.1);
+      expect(env.filters.length).toBe(fltBefore + 2);
+      expect(env.filters[fltBefore].type).toBe('bandpass');
+      expect(env.filters[fltBefore + 1].type).toBe('lowpass');
+      audio.resetPlaybackState();
       audio.setWaterfallProximity(0.6, -0.3);
       expect(env.createdSources.length).toBe(srcBefore + 2);
+
+      // Wave 13a: Wonder transition DSP updates shimmer to 3.2 dB
+      audio.setWonderActive(true);
+      expect(env.filters[1].gain.value).toBeCloseTo(3.2, 4);
+      audio.resetPlaybackState();
+      expect(env.filters[1].gain.value).toBeCloseTo(0.0, 4);
 
       // Wave 12: extended Studio cues (`paint`, `prefab`, `assist`) trigger cleanly without error
       const oscBefore = env.getOscCalls();

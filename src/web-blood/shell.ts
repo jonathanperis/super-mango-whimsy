@@ -1620,8 +1620,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       prevHudPaused = false;
       prevHudVictory = false;
       prevHudGameOver = false;
-      audio.setStageClearDucked(false);
-      audio.setPaused(false);
+      audio.resetPlaybackState();
       resetHudEventTrackers(readHudSnapshot());
     };
 
@@ -2312,7 +2311,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.biome = bi;
         applyEffectiveLighting();
         void audio.setBiome(bi);
-        audio.setStageClearDucked(false);
+        audio.resetPlaybackState();
         syncHudStageMeta(norm);
         hudUi?.updateTimer(0);
         prevHudPaused = false;
@@ -2700,7 +2699,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               fishBreach,
               birdChirp,
               spiderHop,
-              sawNear,
+              sawNear: sawNear && hSnap.sawIntensity <= 0.01,
               wonderCoins: hSnap.wonderCoins,
               totalWonderCoins: hSnap.totalWonderCoins,
             });
