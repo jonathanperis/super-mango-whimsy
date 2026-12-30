@@ -64,19 +64,115 @@ priv fn hex_to_rgba(hex: str, fallback: fletch_core.Rgba) -> fletch_core.Rgba {
     }
 }
 
+priv fn glyph_5x7(raw_ch: u8) -> [u8; 7] {
+    let ch = if raw_ch >= 97u8 && raw_ch <= 122u8 { raw_ch - 32u8 } else { raw_ch }
+    match ch {
+        65u8 => [14u8, 17u8, 17u8, 31u8, 17u8, 17u8, 17u8], // A
+        66u8 => [30u8, 17u8, 17u8, 30u8, 17u8, 17u8, 30u8], // B
+        67u8 => [14u8, 17u8, 16u8, 16u8, 16u8, 17u8, 14u8], // C
+        68u8 => [28u8, 18u8, 17u8, 17u8, 17u8, 18u8, 28u8], // D
+        69u8 => [31u8, 16u8, 16u8, 30u8, 16u8, 16u8, 31u8], // E
+        70u8 => [31u8, 16u8, 16u8, 30u8, 16u8, 16u8, 16u8], // F
+        71u8 => [14u8, 17u8, 16u8, 23u8, 17u8, 17u8, 14u8], // G
+        72u8 => [17u8, 17u8, 17u8, 31u8, 17u8, 17u8, 17u8], // H
+        73u8 => [14u8, 4u8, 4u8, 4u8, 4u8, 4u8, 14u8],      // I
+        74u8 => [7u8, 2u8, 2u8, 2u8, 18u8, 18u8, 12u8],     // J
+        75u8 => [17u8, 18u8, 20u8, 24u8, 20u8, 18u8, 17u8], // K
+        76u8 => [16u8, 16u8, 16u8, 16u8, 16u8, 16u8, 31u8], // L
+        77u8 => [17u8, 27u8, 21u8, 21u8, 17u8, 17u8, 17u8], // M
+        78u8 => [17u8, 25u8, 21u8, 19u8, 17u8, 17u8, 17u8], // N
+        79u8 => [14u8, 17u8, 17u8, 17u8, 17u8, 17u8, 14u8], // O
+        80u8 => [30u8, 17u8, 17u8, 30u8, 16u8, 16u8, 16u8], // P
+        81u8 => [14u8, 17u8, 17u8, 17u8, 21u8, 18u8, 13u8], // Q
+        82u8 => [30u8, 17u8, 17u8, 30u8, 20u8, 18u8, 17u8], // R
+        83u8 => [15u8, 16u8, 16u8, 14u8, 1u8, 1u8, 30u8],   // S
+        84u8 => [31u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8],       // T
+        85u8 => [17u8, 17u8, 17u8, 17u8, 17u8, 17u8, 14u8], // U
+        86u8 => [17u8, 17u8, 17u8, 17u8, 17u8, 10u8, 4u8],  // V
+        87u8 => [17u8, 17u8, 17u8, 21u8, 21u8, 27u8, 17u8], // W
+        88u8 => [17u8, 17u8, 10u8, 4u8, 10u8, 17u8, 17u8],  // X
+        89u8 => [17u8, 17u8, 10u8, 4u8, 4u8, 4u8, 4u8],     // Y
+        90u8 => [31u8, 1u8, 2u8, 4u8, 8u8, 16u8, 31u8],     // Z
+        48u8 => [14u8, 17u8, 19u8, 21u8, 25u8, 17u8, 14u8], // 0
+        49u8 => [4u8, 12u8, 4u8, 4u8, 4u8, 4u8, 14u8],      // 1
+        50u8 => [14u8, 17u8, 1u8, 2u8, 4u8, 8u8, 31u8],     // 2
+        51u8 => [30u8, 1u8, 1u8, 14u8, 1u8, 1u8, 30u8],     // 3
+        52u8 => [2u8, 6u8, 10u8, 18u8, 31u8, 2u8, 2u8],     // 4
+        53u8 => [31u8, 16u8, 30u8, 1u8, 1u8, 17u8, 14u8],   // 5
+        54u8 => [6u8, 8u8, 16u8, 30u8, 17u8, 17u8, 14u8],   // 6
+        55u8 => [31u8, 1u8, 2u8, 4u8, 8u8, 8u8, 8u8],       // 7
+        56u8 => [14u8, 17u8, 17u8, 14u8, 17u8, 17u8, 14u8], // 8
+        57u8 => [14u8, 17u8, 17u8, 15u8, 1u8, 2u8, 12u8],   // 9
+        45u8 => [0u8, 0u8, 0u8, 31u8, 0u8, 0u8, 0u8],       // -
+        95u8 => [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 31u8],       // _
+        46u8 => [0u8, 0u8, 0u8, 0u8, 0u8, 12u8, 12u8],      // .
+        44u8 => [0u8, 0u8, 0u8, 0u8, 4u8, 4u8, 8u8],        // ,
+        58u8 => [0u8, 12u8, 12u8, 0u8, 12u8, 12u8, 0u8],    // :
+        47u8 => [0u8, 1u8, 2u8, 4u8, 8u8, 16u8, 0u8],       // /
+        124u8 => [4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8],       // |
+        33u8 => [4u8, 4u8, 4u8, 4u8, 4u8, 0u8, 4u8],        // !
+        63u8 => [14u8, 17u8, 1u8, 2u8, 4u8, 0u8, 4u8],      // ?
+        40u8 => [2u8, 4u8, 8u8, 8u8, 8u8, 4u8, 2u8],        // (
+        41u8 => [8u8, 4u8, 2u8, 2u8, 2u8, 4u8, 8u8],        // )
+        43u8 => [0u8, 4u8, 4u8, 31u8, 4u8, 4u8, 0u8],       // +
+        35u8 => [10u8, 10u8, 31u8, 10u8, 31u8, 10u8, 10u8], // #
+        37u8 => [25u8, 25u8, 2u8, 4u8, 8u8, 19u8, 19u8],    // %
+        38u8 => [12u8, 18u8, 20u8, 8u8, 21u8, 18u8, 13u8],  // &
+        39u8 => [4u8, 4u8, 8u8, 0u8, 0u8, 0u8, 0u8],        // '
+        _ => [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8],
+    }
+}
+
+priv fn draw_text_img_clipped(mut img: image.Image, text: str, x0: i32, y0: i32, scale: i32, max_w: i32, c: fletch_core.Rgba) {
+    let sc = std.num.max(1, scale)
+    let step = 6 * sc
+    if max_w < 5 * sc { return }
+    let max_chars = ((max_w + sc) / step).to_u64()
+    let bs: [u8] = text
+    let n = std.num.min(bs.len(), max_chars)
+    for i in 0..n {
+        let g = glyph_5x7(bs[i])
+        let gx = x0 + i.to_i32() * step
+        for row in 0..7u64 {
+            let bits = g[row]
+            if bits == 0u8 { continue }
+            for col in 0..5u64 {
+                let mask = 1u8 << (4u64 - col).to_u8()
+                if (bits & mask) != 0u8 {
+                    fill_rect_img(mut img, gx + col.to_i32() * sc, y0 + row.to_i32() * sc, sc, sc, c)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_text_img_centered(mut img: image.Image, text: str, rect_x: i32, rect_w: i32, y0: i32, scale: i32, c: fletch_core.Rgba) {
+    let sc = std.num.max(1, scale)
+    let step = 6 * sc
+    let max_chars = if rect_w >= 5 * sc { ((rect_w + sc) / step).to_u64() } else { 0u64 }
+    let bs: [u8] = text
+    let n = std.num.min(bs.len(), max_chars)
+    if n == 0u64 { return }
+    let tw = n.to_i32() * step - sc
+    let tx = rect_x + std.num.max(0, (rect_w - tw) / 2)
+    draw_text_img_clipped(mut img, text, tx, y0, sc, rect_w, c)
+}
+
 priv fn draw_qr_into_image(mut img: image.Image, qr: view mango_core.QrMatrix, x0: i32, y0: i32, max_px: i32) {
+    fill_rect_img(mut img, x0, y0, max_px, max_px, fletch_core.WHITE)
     if qr.size == 0u32 { return }
-    let qz: i32 = 2
+    let qz: i32 = 4
     let total = qr.size.to_i32() + qz * 2
     let cell = std.num.max(1, max_px / total)
     let box_sz = total * cell
-    fill_rect_img(mut img, x0, y0, box_sz, box_sz, fletch_core.WHITE)
+    let ox = x0 + (max_px - box_sz) / 2
+    let oy = y0 + (max_px - box_sz) / 2
     let sz_i = qr.size.to_i32()
     for r in 0..sz_i {
         for c in 0..sz_i {
             let idx = (r.to_u64() * qr.size.to_u64() + c.to_u64())
             if idx < qr.modules.len() && qr.modules[idx] != 0u8 {
-                fill_rect_img(mut img, x0 + (c + qz) * cell, y0 + (r + qz) * cell, cell, cell, fletch_core.Rgba.rgb(18u8, 22u8, 38u8))
+                fill_rect_img(mut img, ox + (c + qz) * cell, oy + (r + qz) * cell, cell, cell, fletch_core.Rgba.rgb(18u8, 22u8, 38u8))
             }
         }
     }
@@ -149,26 +245,36 @@ pub fn render_share_card_image(doc: view mango_studio_core.StudioDoc, qr_payload
     }
     stroke_rect_img(mut img, 52, 52, 648, 296, 4, border_c)
 
-    // Difficulty pips, ClearCheck verified badge, and accent footer bar
+    // Pure-Blood 5x7 bitmap typography, difficulty pips, ClearCheck badge & accent footer
+    let biome_lbl = mango_core.get_biome_info(doc.biome).short_label
+    draw_text_img_clipped(mut img, doc.name, 52, 366, 3, 648, fletch_core.WHITE)
+    draw_text_img_clipped(mut img, "${biome_lbl} | ${doc.screen_count} SCR | PAR ${doc.par_time_sec}S", 52, 404, 2, 648, fletch_core.Rgba.rgb(166u8, 214u8, 255u8))
     for s in 0..5u32 {
         let pip_c = if s < meta.difficulty_stars { accent_c } else { fletch_core.Rgba.rgb(64u8, 72u8, 96u8) }
-        fill_rect_img(mut img, 52 + s.to_i32() * 48, 392, 34, 34, pip_c)
+        fill_rect_img(mut img, 52 + s.to_i32() * 34, 434, 26, 26, pip_c)
     }
+    draw_text_img_clipped(mut img, "DIFFICULTY ${meta.difficulty_stars}/5", 236, 440, 2, 464, accent_c)
     if meta.creator_verified {
-        fill_rect_img(mut img, 52, 456, 276, 48, fletch_core.Rgba.rgb(42u8, 184u8, 112u8))
+        fill_rect_img(mut img, 52, 474, 340, 42, fletch_core.Rgba.rgb(42u8, 184u8, 112u8))
+        draw_text_img_centered(mut img, "CREATOR VERIFIED", 52, 340, 488, 2, fletch_core.WHITE)
     } else {
-        fill_rect_img(mut img, 52, 456, 276, 48, fletch_core.Rgba.rgb(72u8, 86u8, 118u8))
+        fill_rect_img(mut img, 52, 474, 340, 42, fletch_core.Rgba.rgb(72u8, 86u8, 118u8))
+        draw_text_img_centered(mut img, "UNVERIFIED DRAFT", 52, 340, 488, 2, fletch_core.Rgba.rgb(220u8, 228u8, 244u8))
     }
-    fill_rect_img(mut img, 52, 532, 648, 42, doc.accent_color)
+    fill_rect_img(mut img, 52, 534, 648, 44, doc.accent_color)
+    let acc_lum = (doc.accent_color.r.to_u32() * 299u32 + doc.accent_color.g.to_u32() * 587u32 + doc.accent_color.b.to_u32() * 114u32) / 1000u32
+    let footer_fg = if acc_lum >= 140u32 { fletch_core.Rgba.rgb(18u8, 22u8, 34u8) } else { fletch_core.WHITE }
+    draw_text_img_centered(mut img, "SUPER MANGO STUDIO | ${doc.clear_check_digest}", 52, 648, 549, 2, footer_fg)
 
-    // Embed pure-Blood QR matrix on right side (748, 84, 400)
+    // Embed pure-Blood QR matrix with 4-module white quiet zone on right side (736, 72, 424)
     let qb: [u8] = qr_payload
     if mango_core.encode_qr_matrix(qb) is .Some(qr) {
-        draw_qr_into_image(mut img, qr, 748, 84, 400)
+        draw_qr_into_image(mut img, qr, 736, 72, 424)
     } else {
-        fill_rect_img(mut img, 748, 84, 400, 400, fletch_core.WHITE)
-        stroke_rect_img(mut img, 760, 96, 376, 376, 8, fletch_core.Rgba.rgb(180u8, 64u8, 64u8))
+        fill_rect_img(mut img, 736, 72, 424, 424, fletch_core.WHITE)
+        stroke_rect_img(mut img, 748, 84, 400, 400, 8, fletch_core.Rgba.rgb(180u8, 64u8, 64u8))
     }
+    draw_text_img_centered(mut img, "SCAN QR TO PLAY", 736, 424, 516, 2, fletch_core.Rgba.rgb(196u8, 220u8, 248u8))
     stroke_rect_img(mut img, 10, 10, w.to_i32() - 20, h.to_i32() - 20, 8, border_c)
     img
 }
