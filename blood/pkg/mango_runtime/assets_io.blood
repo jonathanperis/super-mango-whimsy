@@ -326,7 +326,7 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     }
     let glb_ns = tg_timer.elapsed_ns()
     let tk_timer = std.time.Timer.start()
-    let ktx_textures: [(str, str); 21] = [
+    let ktx_textures: [(str, str); 18] = [
         ("grass_turf_albedo", "textures/grass_turf_albedo.ktx2"),
         ("grass_turf_normal", "textures/grass_turf_normal.ktx2"),
         ("organic_earth_albedo", "textures/organic_earth_albedo.ktx2"),
@@ -345,12 +345,9 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
         ("hero_props_atlas", "textures/hero_props_atlas.ktx2"),
         ("hero_props_atlas_normal", "textures/hero_props_atlas_normal.ktx2"),
         ("carved_wood_normal", "textures/carved_wood_normal.ktx2"),
-        ("carved_wood_rough", "textures/carved_wood_rough.ktx2"),
-        ("mossy_stone_rough", "textures/mossy_stone_rough.ktx2"),
-        ("river_boulders_rough", "textures/river_boulders_rough.ktx2"),
     ]
     let allow_prop_normals = desktop_pack_has_rgb_normals()
-    for i in 0..21u64 {
+    for i in 0..18u64 {
         let key = ktx_textures[i].0
         if !allow_prop_normals && (key == "river_boulders_normal" || key == "mossy_stone_normal" || key == "hero_props_atlas_normal" || key == "carved_wood_normal") {
             continue
