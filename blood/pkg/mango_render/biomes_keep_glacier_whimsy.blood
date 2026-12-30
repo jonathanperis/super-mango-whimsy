@@ -453,6 +453,19 @@ priv fn bk_starlight_brazier(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Me
 }
 
 
+priv fn bk_keep_window_mullions(mut op: fletch_3d.Mesh3D, wx_mid: f32, arch_c: fletch_core.Rgba, mullion_c: fletch_core.Rgba) {
+    // Bottom stone sill flush with jamb outer faces (x in [wx_mid - 1.03, wx_mid + 1.03], y in [1.015, 1.145])
+    bk_box(mut op, math.Vec3.new(wx_mid, 1.08f32, -6.18f32), math.Vec3.new(1.03f32, 0.065f32, 0.125f32), arch_c)
+    // Center vertical mullion strictly starting on sill y=1.08 up to pointed arch apex y=4.50
+    bk_box(mut op, math.Vec3.new(wx_mid, 2.79f32, -6.18f32), math.Vec3.new(0.085f32, 1.71f32, 0.115f32), mullion_c)
+    // Horizontal crossbars terminating cleanly at jamb centerlines (+/-0.96 -> zero T-horns, zero sky slits)
+    bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(0.96f32, 0.085f32, 0.115f32), mullion_c)
+    bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(0.96f32, 0.085f32, 0.115f32), mullion_c)
+    // Side vertical jambs strictly spanning sill y=1.08 to arch springline y=3.45 (inner 0.89 overlaps 0.90 pane; outer 1.03 inside 1.10 arch hood)
+    bk_box(mut op, math.Vec3.new(wx_mid - 0.96f32, 2.265f32, -6.18f32), math.Vec3.new(0.07f32, 1.185f32, 0.118f32), mullion_c)
+    bk_box(mut op, math.Vec3.new(wx_mid + 0.96f32, 2.265f32, -6.18f32), math.Vec3.new(0.07f32, 1.185f32, 0.118f32), mullion_c)
+}
+
 priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, _floor_top: f32) {
         // Deep charcoal-indigo vaulted interior hall contrasting bright lavender-slate ledges & rear lava moat
         let wall_c = fletch_core.Rgba.rgb(40u8, 46u8, 82u8)
@@ -499,11 +512,7 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
             // Pointed Gothic stained-glass lancet pane strictly clipped inside the stone arch hood
             bk_pointed_lancet_pane(mut em_cool, wx_mid, 1.08f32, 3.45f32, -6.38f32, 0.90f32, 1.02f32, 8u32, win_b, win_m, win_t)
             bk_pointed_gothic_arch(mut op, wx_mid, 3.45f32, -6.18f32, 0.96f32, 1.08f32, 0.14f32, 0.24f32, 8u32, arch_c)
-            bk_box(mut op, math.Vec3.new(wx_mid, 2.65f32, -6.18f32), math.Vec3.new(0.10f32, 1.85f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(1.08f32, 0.10f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(1.04f32, 0.10f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid - 0.94f32, 2.26f32, -6.18f32), math.Vec3.new(0.08f32, 1.22f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid + 0.94f32, 2.26f32, -6.18f32), math.Vec3.new(0.08f32, 1.22f32, 0.14f32), mullion_c)
+            bk_keep_window_mullions(mut op, wx_mid, arch_c, mullion_c)
             // Rose-window tracery ring + diagonal spokes + warm gold trefoil center
             bk_arch_ring(mut op, math.Vec3.new(wx_mid, 3.68f32, -6.18f32), 0.34f32, 0.44f32, 0.14f32, 16u32, 0.0f32, 6.2831853f32, mullion_c)
             bk_box_rotz(mut op, math.Vec3.new(wx_mid, 3.68f32, -6.18f32), math.Vec3.new(0.40f32, 0.045f32, 0.08f32), 0.7854f32, mullion_c)
@@ -701,6 +710,21 @@ priv fn bk_build_frostbite_glacier(stage: view StageVisualData, mut op: fletch_3
         }
 }
 
+priv fn bk_whimsy_terrace_star_fit(wx: f32, plat_top: f32, p_seed: i32, is_large: bool) -> (f32, f32, f32) {
+    let cap_fz = FLOOR_Z_CENTER + GRASS_CAP_HALF_Z * FLOOR_SCALE_Z
+    let d_l = scallop_drop_at((wx - 0.08f32) + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+    let d_c = scallop_drop_at(wx + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+    let d_r = scallop_drop_at((wx + 0.08f32) + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+    let drop_min = std.f32.min(d_c, std.f32.min(d_l, d_r))
+    let max_r: f32 = if is_large { 0.092f32 } else { 0.072f32 }
+    let sr_out = std.f32.clamp(drop_min * 0.36f32, 0.044f32, max_r)
+    let sr_in = sr_out * 0.46f32
+    let top_lim = plat_top - 0.048f32
+    let bot_lim = plat_top - 0.044f32 - drop_min + 0.012f32
+    let star_y = (top_lim - sr_out + bot_lim + 0.809f32 * sr_out) * 0.5f32
+    (star_y, sr_out, sr_in)
+}
+
 priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, mut orrery_hubs: Vec<math.Vec3>, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
         let gold = fletch_core.Rgba.rgb(228u8, 178u8, 68u8)
         let gold_hi = fletch_core.Rgba.rgb(255u8, 240u8, 152u8)
@@ -828,14 +852,20 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
             let px0 = mango_core.wx(pl_w.x_px.to_f64()).to_f32()
             let px1 = mango_core.wx((pl_w.x_px + pl_w.tile_width.to_f32() * 48.0f32).to_f64()).to_f32()
             let plat_top = mango_core.wy(mango_core.platform_top_y(pl_w.tile_height.to_f64())).to_f32()
-            let pxs = px0 + 0.42f32
-            let psi: i32 = 0i32
-            while pxs <= px1 - 0.38f32 {
-                let sr_out: f32 = if psi % 2i32 == 0i32 { 0.125f32 } else { 0.088f32 }
-                let sr_in: f32 = if psi % 2i32 == 0i32 { 0.058f32 } else { 0.041f32 }
-                bk_plump_star5(mut op, math.Vec3.new(pxs, plat_top - 0.142f32, front_z + 0.118f32), sr_out, sr_in, 0.050f32, gold_lo, gold_hi)
-                pxs = pxs + 1.12f32
-                psi = psi + 1i32
+            let p_seed = 300i32 + pi_w.to_i32() * 23i32
+            if px1 - px0 < 1.25f32 {
+                let cx = (px0 + px1) * 0.5f32
+                let (sy, sr_out, sr_in) = bk_whimsy_terrace_star_fit(cx, plat_top, p_seed, true)
+                bk_plump_star5(mut op, math.Vec3.new(cx, sy, front_z + 0.118f32), sr_out, sr_in, 0.046f32, gold_lo, gold_hi)
+            } else {
+                let pxs = px0 + 0.42f32
+                let psi: i32 = 0i32
+                while pxs <= px1 - 0.38f32 {
+                    let (sy, sr_out, sr_in) = bk_whimsy_terrace_star_fit(pxs, plat_top, p_seed, psi % 2i32 == 0i32)
+                    bk_plump_star5(mut op, math.Vec3.new(pxs, sy, front_z + 0.118f32), sr_out, sr_in, 0.046f32, gold_lo, gold_hi)
+                    pxs = pxs + 1.12f32
+                    psi = psi + 1i32
+                }
             }
         }
         for ai in 0..stage.axe_traps.len() {

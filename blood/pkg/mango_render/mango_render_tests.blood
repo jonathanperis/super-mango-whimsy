@@ -2708,7 +2708,7 @@ test "wave30_canopy_glade_skips_opaque_kit_cascade0_self_shadow" {
     assert should_cast_opaque_kit_shadow(.MagmaBasalt)
     assert should_cast_opaque_kit_shadow(.CloudspireSkyway)
     assert should_cast_opaque_kit_shadow(.ObsidianKeep)
-    assert should_cast_opaque_kit_shadow(.FrostbiteGlacier)
+    assert !should_cast_opaque_kit_shadow(.FrostbiteGlacier)
     assert should_cast_opaque_kit_shadow(.StarlightWhimsy)
 }
 
@@ -3322,5 +3322,87 @@ test "wave39b_w2_w3_visibility_and_polish_guards" {
         assert k_w4.opaque_verts > 0u64
         k_w4.unload()
     }
+}
+
+test "wave40_signoff_star_fit_mullions_roots_boulders" {
+    let cap_fz = FLOOR_Z_CENTER + GRASS_CAP_HALF_Z * FLOOR_SCALE_Z
+    let plat_top: f32 = 2.0f32
+    let seeds: [i32; 3] = [300i32, 323i32, 346i32]
+    for si in 0..3u64 {
+        let p_seed = seeds[si]
+        let wx: f32 = 0.0f32
+        while wx <= 12.0f32 {
+            let d_l = scallop_drop_at((wx - 0.08f32) + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+            let d_c = scallop_drop_at(wx + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+            let d_r = scallop_drop_at((wx + 0.08f32) + cap_fz * 0.45f32, p_seed, 0.12f32, 0.245f32)
+            let drop_min = std.f32.min(d_c, std.f32.min(d_l, d_r))
+            for li in 0..2i32 {
+                let (star_y, sr_out, sr_in) = bk_whimsy_terrace_star_fit(wx, plat_top, p_seed, li == 0i32)
+                assert sr_out >= 0.044f32 && sr_in > 0.0f32
+                assert star_y + sr_out <= plat_top - 0.048f32 + 0.001f32
+                assert star_y - 0.809f32 * sr_out >= plat_top - 0.044f32 - drop_min + 0.011f32
+            }
+            wx = wx + 0.21f32
+        }
+    }
+
+    let wm = bk_empty()
+    bk_keep_window_mullions(mut wm, 3.7f32, fletch_core.Rgba.rgb(66u8, 76u8, 106u8), fletch_core.Rgba.rgb(42u8, 48u8, 74u8))
+    assert wm.vertices.len() > 0u64
+    for vi in 0..wm.vertices.len() {
+        let p = wm.vertices[vi].pos
+        assert p.x >= 3.7f32 - 1.031f32 && p.x <= 3.7f32 + 1.031f32
+        assert p.y >= 1.014f32 && p.y <= 4.501f32
+        if std.f32.abs(p.x - 3.7f32) > 0.10f32 {
+            assert p.y <= 3.451f32
+        }
+    }
+
+    assert !should_cast_opaque_kit_shadow(.FrostbiteGlacier)
+    let op_gl = bk_empty()
+    let em_gl = bk_empty()
+    bk_biome_axe_arch_ex(mut op_gl, mut em_gl, 0.0f32, 2.0f32, -0.46f32, 0.0f32, fletch_core.WHITE, fletch_core.WHITE, fletch_core.WHITE, false, false)
+    assert em_gl.vertices.len() == 0u64 && op_gl.vertices.len() > 0u64
+    for vi in 0..op_gl.vertices.len() {
+        let p = op_gl.vertices[vi].pos
+        let in_inlay_y = (p.y > 0.25f32 && p.y < 0.39f32) || (p.y > 0.98f32 && p.y < 1.12f32)
+        if in_inlay_y && std.f32.abs(p.x) > 0.70f32 {
+            assert p.z <= -0.46f32 + 0.195f32
+        }
+    }
+
+    let fz_kit = FLOOR_Z_CENTER + 0.94f32
+    let rt = bk_empty()
+    bk_canopy_creeping_root(mut rt, math.Vec3.new(2.4f32, 0.6f32, fz_kit + 0.115f32), 0.96f32, 1.0f32)
+    let min_z: f32 = 10.0f32
+    let max_z: f32 = -10.0f32
+    for vi in 0..rt.vertices.len() {
+        let pz = rt.vertices[vi].pos.z
+        if pz < min_z { min_z = pz }
+        if pz > max_z { max_z = pz }
+    }
+    assert min_z <= 0.95f32 && max_z >= 1.16f32
+
+    let vb = bk_empty()
+    bk_volcanic_fg_boulder(mut vb, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 1.0f32, 331i32)
+    assert vb.vertices.len() > 0u64
+    for vi in 0..vb.vertices.len() {
+        let n = vb.vertices[vi].normal
+        let l = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
+        assert vb.vertices[vi].color.r <= 86u8
+    }
+
+    let mb = bk_empty()
+    bk_mossy_boulder(mut mb, math.Vec3.new(2.0f32, 0.0f32, 0.0f32), 0.9f32)
+    assert mb.vertices.len() > 0u64
+    for vi in 0..mb.vertices.len() {
+        let n = mb.vertices[vi].normal
+        let l = std.f32.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+        assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
+    }
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 

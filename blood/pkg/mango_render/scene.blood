@@ -2045,7 +2045,7 @@ priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32,
 }
 
 pub fn should_cast_opaque_kit_shadow(biome: mango_core.BiomeId) -> bool {
-    biome != .CanopyGlade
+    biome != .CanopyGlade && biome != .FrostbiteGlacier
 }
 
 pub fn build_snapped_csm(
