@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   BIOME_TEXTURES,
   WORLD1_TEXTURES,
+  convertGreyscaleRoughToGltfMr,
   convertHeroMaskToGltfMr,
   convertRgbaToLuminanceHeight,
   generateProceduralDetailNormal,
@@ -24,6 +25,18 @@ describe('web-blood assets PBR & procedural textures', () => {
   test('convertHeroMaskToGltfMr swizzles Three.js [R=rough, G=metal, B=emissive] to glTF [255, G=rough, B=metal, 255]', () => {
     const src = new Uint8Array([158, 10, 4, 255, 220, 0, 128, 17]);
     expect(Array.from(convertHeroMaskToGltfMr(src))).toEqual([255, 158, 10, 255, 255, 220, 0, 255]);
+  });
+
+  test('WORLD1_TEXTURES registers dielectric _mr maps (zero raw _rough keys) and zeros blue metallic channel', () => {
+    const keys = WORLD1_TEXTURES.map((t) => t.key);
+    expect(keys.filter((k) => k.endsWith('_rough'))).toEqual([]);
+    for (const mrKey of ['carved_wood_mr', 'mossy_stone_mr', 'river_boulders_mr']) {
+      const def = WORLD1_TEXTURES.find((t) => t.key === mrKey);
+      expect(def?.swizzleGreyscaleRoughToGltfMr).toBe(true);
+      expect(def?.srgb).toBe(false);
+    }
+    const src = new Uint8Array([190, 190, 190, 255, 84, 112, 200, 12]);
+    expect(Array.from(convertGreyscaleRoughToGltfMr(src))).toEqual([255, 190, 0, 255, 255, 112, 0, 255]);
   });
 
   test('all 6 height maps derive luminance from matching albedo textures instead of roughness', () => {

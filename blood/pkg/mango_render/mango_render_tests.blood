@@ -2509,3 +2509,35 @@ test "wave23_real_glb_bouncepad_and_flame_materials" {
     }
 }
 
+test "wave24_patch_prop_pbr_maps_rejects_raw_greyscale_rough" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let raw_px: [u8; 4] = [192u8, 192u8, 192u8, 255u8]
+        assert bank.register_rgba8_retained("carved_wood_rough", 1u32, 1u32, false, raw_px)
+        assert bank.register_rgba8_retained("mossy_stone_rough", 1u32, 1u32, false, raw_px)
+        assert bank.register_rgba8_retained("river_boulders_rough", 1u32, 1u32, false, raw_px)
+        bank.patch_prop_pbr_maps()
+        for k in ["bridge_plank", "bridge_post", "stone_arch", "pebble"] {
+            if bank.find_model_idx(k) is .Some(idx) {
+                for pi in 0..bank.models[idx].parts.len() {
+                    assert bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map.is_none()
+                }
+            }
+        }
+        let mr_px: [u8; 4] = [255u8, 180u8, 0u8, 255u8]
+        assert bank.register_rgba8_retained("hero_props_atlas_mr", 1u32, 1u32, false, mr_px)
+        assert bank.register_rgba8_retained("mossy_stone_mr", 1u32, 1u32, false, mr_px)
+        assert bank.register_rgba8_retained("river_boulders_mr", 1u32, 1u32, false, mr_px)
+        bank.patch_prop_pbr_maps()
+        let hero_mr = bank.find_texture("hero_props_atlas_mr")
+        let mossy_mr = bank.find_texture("mossy_stone_mr")
+        let boulder_mr = bank.find_texture("river_boulders_mr")
+        assert bank.find_model_idx("bridge_plank") is .Some(bp_idx) && bank.models[bp_idx].parts[0].pbr_maps.metallic_roughness_map == hero_mr
+        assert bank.find_model_idx("bridge_post") is .Some(bpo_idx) && bank.models[bpo_idx].parts[0].pbr_maps.metallic_roughness_map == hero_mr
+        assert bank.find_model_idx("stone_arch") is .Some(sa_idx) && bank.models[sa_idx].parts[0].pbr_maps.metallic_roughness_map == mossy_mr
+        assert bank.find_model_idx("pebble") is .Some(pe_idx) && bank.models[pe_idx].parts[0].pbr_maps.metallic_roughness_map == boulder_mr
+        bank.unload()
+    }
+}
+
