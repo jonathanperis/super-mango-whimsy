@@ -148,7 +148,7 @@ const LIMITS: M15Limits = {
   maxD3x: 512,
   maxInst: 2048,
   maxD2x: 1024,
-  maxRtd: 16,
+  maxRtd: 24,
   maxPfx: 32,
 };
 

@@ -83,6 +83,7 @@ pub struct DioramaRenderer {
     pub rt_post_b: fletch_core.RenderTextureId
     pub rt_post_extra: Vec<fletch_core.RenderTextureId>
     pub bloom: fletch_2d.DualKawaseBloomChain
+    pub bloom_up: Vec<fletch_core.RenderTextureId>
     pub last_extra_light_count: u64
     pub last_depth_copy_ok: bool
     pub last_interaction_x: f64
@@ -749,6 +750,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     } else {
         fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
+    let bloom_up = build_bloom_up_targets(bloom, config.use_unique_post_rts)
 
     let env_map_tex = build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
 
@@ -771,6 +773,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         rt_post_b,
         rt_post_extra,
         bloom,
+        bloom_up,
         last_extra_light_count: 0u64,
         last_depth_copy_ok: false,
         last_interaction_x: -9999.0,
@@ -1915,6 +1918,12 @@ pub fn apply_portrait_horizontal_framing(
 pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     r.particles.unload()
     r.bloom.unload()
+    for i in 0..r.bloom_up.len() {
+        if !r.bloom_up[i].is_none() {
+            let _ = fletch_2d.unload_render_texture(r.bloom_up[i])
+        }
+    }
+    r.bloom_up.clear()
     r.shaders.unload()
     r.terrain.unload()
     r.kit.unload()
@@ -1985,6 +1994,12 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     }
     r.rt_post_extra.clear()
     r.bloom.unload()
+    for i in 0..r.bloom_up.len() {
+        if !r.bloom_up[i].is_none() {
+            let _ = fletch_2d.unload_render_texture(r.bloom_up[i])
+        }
+    }
+    r.bloom_up.clear()
 
     r.rt_scene = fletch_2d.load_render_texture_hdr(w, h, r.config.msaa_samples)
     r.rt_depth_snap = fletch_2d.load_render_texture_hdr(w, h, 1u32)
@@ -1998,6 +2013,22 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     }
     let bloom_mips = if w >= 640u32 { 4u32 } else { 2u32 }
     r.bloom = fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
+    r.bloom_up = build_bloom_up_targets(r.bloom, r.config.use_unique_post_rts)
+}
+
+priv fn build_bloom_up_targets(
+    bloom: view fletch_2d.DualKawaseBloomChain,
+    use_unique: bool,
+) -> Vec<fletch_core.RenderTextureId> needs { fletch_2d.Draw } {
+    let out: Vec<fletch_core.RenderTextureId> = []
+    if !use_unique || bloom.mips.len() <= 1u64 { return out }
+    let up_n = bloom.mips.len() - 1u64
+    for i in 0..up_n {
+        let rt = fletch_2d.load_render_texture_hdr(bloom.mips[i].width, bloom.mips[i].height, 1u32)
+        if rt.is_none() { break }
+        out.push(rt)
+    }
+    out
 }
 
 priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32, map_size: u32) -> math.Vec3 {

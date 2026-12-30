@@ -168,6 +168,59 @@ priv fn pick_post_rt(r: view DioramaRenderer, cur_is_a: bool, web_post_idx: u64)
     if cur_is_a { r.rt_post_b } else { r.rt_post_a }
 }
 
+priv fn render_bloom_pyramid(
+    r: view DioramaRenderer,
+    src_hdr_tex: fletch_core.TextureId,
+    threshold: f32,
+    knee: f32,
+    offset: f32,
+) -> fletch_core.TextureId needs { fletch_2d.Draw } {
+    let n = r.bloom.mips.len()
+    if n == 0u64 { return fletch_core.TextureId.NONE }
+    if !r.config.use_unique_post_rts || n == 1u64 || r.bloom_up.len() + 1u64 != n {
+        return r.bloom.render(src_hdr_tex, threshold, knee, offset)
+    }
+    let prev = src_hdr_tex
+    for i in 0..n {
+        let rt = r.bloom.mips[i]
+        fletch_2d.begin_texture_mode(rt)
+        fletch_2d.clear_background(fletch_core.BLANK)
+        fletch_2d.begin_blend_mode(.Alpha)
+        let thr = if i == 0u64 { threshold } else { 0.0f32 }
+        let kn = if i == 0u64 { knee } else { 0.0f32 }
+        fletch_2d.draw_postfx(
+            fletch_2d.PostFxPass.dual_kawase_down(thr, kn, offset),
+            prev,
+            fletch_core.RectF.new(0.0f32, 0.0f32, rt.width.to_f32(), rt.height.to_f32()),
+            0.0f32,
+        )
+        fletch_2d.end_blend_mode()
+        fletch_2d.end_texture_mode()
+        prev = fletch_2d.render_texture_color(rt)
+    }
+    let idx = n - 1u64
+    while idx > 0u64 {
+        idx = idx - 1u64
+        let down_rt = r.bloom.mips[idx]
+        let up_rt = r.bloom_up[idx]
+        let copied = fletch_2d.copy_render_texture_color(down_rt, up_rt)
+        fletch_2d.begin_texture_mode(up_rt)
+        // Do not call clear_background when copied == true; fletch_web clears copyColorFromRt in clear_background.
+        if !copied { fletch_2d.clear_background(fletch_core.BLANK) }
+        fletch_2d.begin_blend_mode(.Additive)
+        fletch_2d.draw_postfx(
+            fletch_2d.PostFxPass.dual_kawase_up(0.5f32, offset),
+            prev,
+            fletch_core.RectF.new(0.0f32, 0.0f32, up_rt.width.to_f32(), up_rt.height.to_f32()),
+            0.0f32,
+        )
+        fletch_2d.end_blend_mode()
+        fletch_2d.end_texture_mode()
+        prev = fletch_2d.render_texture_color(up_rt)
+    }
+    prev
+}
+
 priv fn render_postfx_pipeline(
     mut r: DioramaRenderer,
     cam: view fletch_3d.Camera3D,
@@ -340,7 +393,7 @@ priv fn render_postfx_pipeline(
             let bloom_str = 0.0f32
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
-                bloom_tex = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
+                bloom_tex = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.15f32)
                 bloom_str = 0.20f32 + 0.06f32 * wonder_mix
             }
             let (sh_tint, hi_tint) = match r.stage.biome {
@@ -404,13 +457,22 @@ priv fn render_postfx_pipeline(
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
                 let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
-                let _ = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
+                let fb_bloom = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.15f32)
                 let next_rt_b = pick_post_rt(r, cur_is_a, web_post_idx)
                 web_post_idx = web_post_idx + 1u64
                 fletch_2d.begin_texture_mode(next_rt_b)
                 fletch_2d.clear_background(fletch_core.BLACK)
                 fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, full_dst, time_sec)
-                r.bloom.composite(full_dst, bloom_str, 1.15f32)
+                if !fb_bloom.is_none() {
+                    fletch_2d.begin_blend_mode(.Additive)
+                    fletch_2d.draw_postfx(
+                        fletch_2d.PostFxPass.dual_kawase_up(bloom_str, 1.15f32),
+                        fb_bloom,
+                        full_dst,
+                        0.0f32,
+                    )
+                    fletch_2d.end_blend_mode()
+                }
                 fletch_2d.end_texture_mode()
                 post_tex = fletch_2d.render_texture_color(next_rt_b)
                 cur_is_a = !cur_is_a
