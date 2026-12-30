@@ -1331,6 +1331,8 @@ priv fn render_frame_core(
         fletch_3d.Fog3D.linear(fog_col, 24.0f32, 72.0f32)
     } else if r.stage.biome == .ObsidianKeep {
         fletch_3d.Fog3D.linear(fog_col, 18.0f32, 62.0f32)
+    } else if r.stage.biome == .StarlightWhimsy {
+        fletch_3d.Fog3D.linear(fog_col, 34.0f32, 96.0f32)
     } else {
         fletch_3d.Fog3D.linear(fog_col, 28.0f32, 82.0f32)
     }
@@ -1389,7 +1391,6 @@ priv fn render_frame_core(
             }
         }
         let use_sculpted_sh = !r.kit.platform_tile_gpu.is_none()
-        let unified_plat_sh = use_sculpted_sh && r.stage.biome == .FrostbiteGlacier
         let fpid_sh = bank.find_model_idx("float_platform")
         if !skip_secondary_sh && (use_sculpted_sh || fpid_sh is .Some(_)) {
             let fp_insts: Vec<fletch_3d.Instance3D> = []
@@ -1404,10 +1405,7 @@ priv fn render_frame_core(
                     if x_r >= lo && x_l <= hi {
                         let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
                         let top_y = mp_pos.y + mp.half_ext.y
-                        if unified_plat_sh {
-                            let full_w = mp.half_ext.x * 2.0f32
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
-                        } else if use_sculpted_sh {
+                        if use_sculpted_sh {
                             let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                             let tile_sx = piece_w / 0.333333f32
                             for k in 0..count {
@@ -1424,13 +1422,7 @@ priv fn render_frame_core(
                     let fp = r.stage.float_platforms[fi]
                     if fp.is_dynamic { continue }
                     let fy = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                    if unified_plat_sh {
-                        let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
-                        let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
-                        if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
-                        }
-                    } else if use_sculpted_sh {
+                    if use_sculpted_sh {
                         for k in 0..fp.tile_count {
                             let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                             if px >= lo && px <= hi {
@@ -1460,13 +1452,7 @@ priv fn render_frame_core(
                 for fi in 0..r.stage.float_platforms.len() {
                     let fp = r.stage.float_platforms[fi]
                     let fy = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                    if unified_plat_sh {
-                        let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
-                        let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
-                        if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
-                        }
-                    } else if use_sculpted_sh {
+                    if use_sculpted_sh {
                         for k in 0..fp.tile_count {
                             let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                             if px >= lo && px <= hi {

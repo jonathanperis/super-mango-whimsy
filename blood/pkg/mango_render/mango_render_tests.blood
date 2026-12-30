@@ -1090,7 +1090,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert w5.env_fill >= 0.62f32
 
     let w6 = palette_for_biome(.FrostbiteGlacier)
-    assert w6.env_fill >= 0.78f32 && w6.turf_tint.r >= 250u8 && w6.turf_tint.b <= 235u8
+    assert w6.env_fill >= 0.78f32 && w6.turf_tint.r >= 240u8 && w6.turf_tint.b >= 250u8
 
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
@@ -3031,6 +3031,77 @@ test "wave37_cloud_pillars_keep_contrast_and_compact_plinth" {
         assert k_cl.opaque_verts > k_no.opaque_verts
         k_no.unload()
         k_cl.unload()
+    }
+}
+
+test "wave38_w6_w7_parity_and_w4_grass_exclusion" {
+    let w4_pal = palette_for_biome(.CloudspireSkyway)
+    let w6_pal = palette_for_biome(.FrostbiteGlacier)
+    assert w6_pal.strata_clay.x < 0.72f32
+    assert w6_pal.seam_glow_strength <= 0.25f32 && w6_pal.seam_glow_strength > 0.20f32
+
+    let w7_pal = palette_for_biome(.StarlightWhimsy)
+    assert w7_pal.fog_color.r <= 40u8 && w7_pal.fog_color.b <= 90u8
+    assert w7_pal.strata_clay.x < 0.40f32
+
+    let gl_tile = build_biome_platform_tile_mesh(.FrostbiteGlacier)
+    assert gl_tile.vertices.len() > 0u64
+
+    let wh_tile = build_biome_platform_tile_mesh(.StarlightWhimsy)
+    assert wh_tile.vertices.len() > 0u64
+    let wh_max_y: f32 = -10.0f32
+    for vi in 0..wh_tile.vertices.len() {
+        let p = wh_tile.vertices[vi].pos
+        assert p.x >= -0.167f32 && p.x <= 0.167f32
+        if p.y > wh_max_y { wh_max_y = p.y }
+    }
+    assert wh_max_y <= 0.001f32
+
+    let op_em = bk_empty()
+    let em_on = bk_empty()
+    bk_biome_axe_arch_ex(mut op_em, mut em_on, 0.0f32, 2.0f32, -0.46f32, 0.0f32, fletch_core.WHITE, fletch_core.WHITE, fletch_core.WHITE, true, false)
+    let op_no = bk_empty()
+    let em_off = bk_empty()
+    bk_biome_axe_arch_ex(mut op_no, mut em_off, 0.0f32, 2.0f32, -0.46f32, 0.0f32, fletch_core.WHITE, fletch_core.WHITE, fletch_core.WHITE, false, false)
+    assert em_off.vertices.len() < em_on.vertices.len()
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let st_w4 = builtin_stage_1_1_visual()
+        st_w4.biome = .CloudspireSkyway
+        st_w4.platforms = [
+            TerrainPlatformDesc { x_px: 144.0f32, tile_width: 2u32, tile_height: 1u32, is_pillar: false, material_code: 7u8 },
+            TerrainPlatformDesc { x_px: 760.0f32, tile_width: 2u32, tile_height: 1u32, is_pillar: false, material_code: 7u8 },
+        ]
+        let empty_avoid: Vec<f32> = []
+        let t_w4 = build_stage_terrain_gpu_for_stage(st_w4, w4_pal, empty_avoid)
+        let pad: f32 = 0.58f32
+        for gi in 0..t_w4.foliage_groups.len() {
+            let grp: view PropInstanceGroup = t_w4.foliage_groups[gi]
+            if grp.model_key == "grass_tuft" {
+                for ii in 0..grp.instances.len() {
+                    let gx = grp.instances[ii].model_w[0]
+                    for pi in 0..st_w4.platforms.len() {
+                        let pl = st_w4.platforms[pi]
+                        let px_l = mango_core.wx(pl.x_px.to_f64()).to_f32() - pad
+                        let px_r = mango_core.wx((pl.x_px + pl.tile_width.to_f32() * 48.0f32).to_f64()).to_f32() + pad
+                        assert !(gx >= px_l && gx <= px_r)
+                    }
+                }
+            }
+        }
+        t_w4.unload()
+
+        let st_w6 = builtin_stage_1_1_visual()
+        st_w6.biome = .FrostbiteGlacier
+        st_w6.platforms = [
+            TerrainPlatformDesc { x_px: 528.0f32, tile_width: 2u32, tile_height: 2u32, is_pillar: false, material_code: 2u8 },
+        ]
+        let k_w6 = build_biome_kit_gpu_ex(st_w6, false)
+        assert k_w6.opaque_verts > 0u64
+        k_w6.unload()
     }
 }
 

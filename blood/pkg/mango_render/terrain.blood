@@ -323,14 +323,14 @@ priv fn cap_ring_rgb(style: CapStyle, j: u64) -> fletch_core.Rgba {
         },
         .SnowCap => {
             if j == 0u64 { rgb_f(1.00f32, 1.00f32, 1.00f32) }
-            else if j == 1u64 { rgb_f(0.98f32, 0.99f32, 1.00f32) }
-            else if j == 2u64 { rgb_f(0.95f32, 0.98f32, 1.00f32) }
-            else if j == 3u64 { rgb_f(0.88f32, 0.95f32, 1.00f32) }
-            else if j == 4u64 { rgb_f(0.80f32, 0.91f32, 0.99f32) }
-            else if j == 5u64 { rgb_f(0.70f32, 0.86f32, 0.98f32) }
-            else if j == 6u64 { rgb_f(0.58f32, 0.78f32, 0.95f32) }
-            else if j == 7u64 { rgb_f(0.48f32, 0.70f32, 0.90f32) }
-            else { rgb_f(0.36f32, 0.58f32, 0.82f32) }
+            else if j == 1u64 { rgb_f(0.99f32, 0.995f32, 1.00f32) }
+            else if j == 2u64 { rgb_f(0.97f32, 0.99f32, 1.00f32) }
+            else if j == 3u64 { rgb_f(0.94f32, 0.97f32, 1.00f32) }
+            else if j == 4u64 { rgb_f(0.91f32, 0.96f32, 1.00f32) }
+            else if j == 5u64 { rgb_f(0.86f32, 0.93f32, 0.99f32) }
+            else if j == 6u64 { rgb_f(0.72f32, 0.85f32, 0.96f32) }
+            else if j == 7u64 { rgb_f(0.56f32, 0.74f32, 0.90f32) }
+            else { rgb_f(0.40f32, 0.60f32, 0.82f32) }
         },
         .CastleCapstone => {
             if j == 0u64 { rgb_f(0.98f32, 0.94f32, 0.97f32) }
@@ -437,9 +437,14 @@ pub fn build_sculpted_cap_styled(
         for i in 0..cols {
             let p = ring[i]
             let is_front_or_side = p.nz > -0.35f32
-            let d_base: f32 = if style == .Turf { 0.145f32 } else { 0.12f32 }
-            let d_amp: f32 = if style == .Turf { 0.275f32 } else { 0.245f32 }
-            let base_scallop = scallop_drop_at(p.x + p.z * 0.45f32, seed, d_base, d_amp) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
+            let d_base: f32 = if style == .Turf { 0.145f32 } else if style == .SnowCap { 0.135f32 } else { 0.12f32 }
+            let d_amp: f32 = if style == .Turf { 0.275f32 } else if style == .SnowCap { 0.115f32 } else { 0.245f32 }
+            let base_scallop = if style == .SnowCap {
+                let wave_s = 0.5f32 + 0.5f32 * std.f32.sin(p.x * 1.45f32 + s_f * 0.5f32)
+                (d_base + d_amp * wave_s) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.65f32 })
+            } else {
+                scallop_drop_at(p.x + p.z * 0.45f32, seed, d_base, d_amp) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
+            }
             let drop = if is_castle {
                 0.185f32
             } else if is_basalt {
@@ -1793,7 +1798,13 @@ priv fn build_stage_terrain_gpu_impl(
         let near_gap = for gi in 0..gap_centers_x.len() {
             if std.f32.abs(x_d - gap_centers_x[gi]) < 0.72f32 { break true }
         } else { false }
-        if !near_gap {
+        let near_plat = for ppi in 0..platforms.len() {
+            let pad = if platforms[ppi].material_code == 7u8 { 0.92f32 } else { 0.36f32 }
+            let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - pad
+            let px_r = mango_core.wx((platforms[ppi].x_px + platforms[ppi].tile_width.to_f32() * 48.0f32).to_f64()).to_f32() + pad
+            if x_d >= px_l && x_d <= px_r { break true }
+        } else { false }
+        if !near_gap && !near_plat {
             if is_lush || is_skyway {
                 let skip_canopy_spawn = biome_id == "canopy_glade" && std.f32.abs(x_d - mango_core.wx(64.0).to_f32()) < 0.90f32
                 if !skip_canopy_spawn {

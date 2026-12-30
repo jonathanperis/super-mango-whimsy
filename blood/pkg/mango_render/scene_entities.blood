@@ -913,7 +913,6 @@ priv fn draw_stage_entities(
     }
     let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
     let use_sculpted_plat = !r.kit.platform_tile_gpu.is_none()
-    let unified_glacier_plat = use_sculpted_plat && r.stage.biome == .FrostbiteGlacier
     let fpid_opt = bank.find_model_idx("float_platform")
     if use_sculpted_plat || fpid_opt is .Some(_) {
         let insts: Vec<fletch_3d.Instance3D> = []
@@ -950,10 +949,7 @@ priv fn draw_stage_entities(
                         let cr_tint = if mp.triggered { fletch_core.Rgba.rgb(255u8, 188u8, 92u8) } else { fletch_core.WHITE }
                         crumble_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
                     }
-                    if unified_glacier_plat {
-                        let full_w = mp.half_ext.x * 2.0f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), tint))
-                    } else if use_sculpted_plat {
+                    if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                         let tile_sx = piece_w / 0.333333f32
                         for k in 0..count {
@@ -976,13 +972,7 @@ priv fn draw_stage_entities(
                 if !use_sculpted_plat && st_cx + st_w * 0.5f32 >= lo && st_cx - st_w * 0.5f32 <= hi {
                     skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(st_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(st_cx, fp_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                 }
-                if unified_glacier_plat {
-                    let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
-                    let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
-                    if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
-                    }
-                } else if use_sculpted_plat {
+                if use_sculpted_plat {
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
@@ -1002,13 +992,7 @@ priv fn draw_stage_entities(
                 let fp = r.stage.float_platforms[fi]
                 let t_col = if use_sculpted_plat { fletch_core.WHITE } else if fp.is_dynamic { wave_plat_tint } else { static_plat_tint }
                 let py = mango_core.wy(fp.y_px.to_f64()).to_f32()
-                if unified_glacier_plat {
-                    let full_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
-                    let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
-                    if cx + full_w * 0.5f32 >= lo && cx - full_w * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
-                    }
-                } else if use_sculpted_plat {
+                if use_sculpted_plat {
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
@@ -1442,8 +1426,8 @@ priv fn draw_stage_entities(
                         math.Quat.from_axis_angle(math.Vec3.Z, ang)
                     }
                     let axe_tint = match r.stage.biome {
-                        .StarlightWhimsy => fletch_core.Rgba.rgb(255u8, 224u8, 120u8),
-                        .FrostbiteGlacier => fletch_core.Rgba.rgb(198u8, 238u8, 255u8),
+                        .StarlightWhimsy => fletch_core.Rgba.rgb(255u8, 232u8, 132u8),
+                        .FrostbiteGlacier => fletch_core.Rgba.rgb(186u8, 218u8, 240u8),
                         .CloudspireSkyway => fletch_core.Rgba.rgb(255u8, 244u8, 206u8),
                         _ => fletch_core.WHITE,
                     }
@@ -1459,12 +1443,19 @@ priv fn draw_stage_entities(
                 reset_procedural_material_state()
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
                     albedo: fletch_core.WHITE, metallic: 0.52f32, roughness: 0.34f32, specular: 0.72f32,
-                    emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+                    emissive: if r.stage.biome == .StarlightWhimsy { fletch_core.Rgba.rgb(255u8, 212u8, 92u8) } else { fletch_core.BLACK },
+                    emissive_strength: if r.stage.biome == .StarlightWhimsy { 0.32f32 } else { 0.0f32 },
                 })
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.35f32, 0.16f32))
                 fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_crest_gpu, crest_insts, fletch_core.TextureId.NONE)
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[axid], insts) }
+            if insts.len() > 0u64 {
+                if r.stage.biome == .StarlightWhimsy {
+                    draw_gpu_model_instanced_emissive(bank.models[axid], insts, fletch_core.Rgba.rgb(255u8, 212u8, 92u8), 0.38f32)
+                } else {
+                    draw_gpu_model_instanced(bank.models[axid], insts)
+                }
+            }
         }
     }
     if r.stage.circular_saws.len() > 0u64 && !r.shared_kit.saw_bed_gpu.is_none() {
