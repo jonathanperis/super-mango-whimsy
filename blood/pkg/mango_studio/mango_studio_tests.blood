@@ -697,3 +697,154 @@ test "Wave 14d 3D gizmo projection round-trip, eyedropper (I), and CommandPalett
         assert !changed
     }
 }
+
+priv fn test_mouse_raw(x: f32, y: f32, down: bool, pressed: bool, released: bool) -> fletch_ui.UiRawInput {
+    let ev = empty_ui_raw_input()
+    ev.mouse = math.Vec2.new(x, y)
+    ev.mouse_down = down
+    ev.mouse_pressed = pressed
+    ev.mouse_released = released
+    ev
+}
+
+test "Wave 14e 3D resize handles, patrol endpoint drag, Shift multi-select group drag, Phys tab & opaque modal" {
+    let cam = mango_render.CameraRig3D.pose_for_studio_preset(8.0f32, 0u8)
+    let rect = fletch_core.RectF.new(40.0f32, 72.0f32, 800.0f32, 450.0f32)
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w14e_ui", "W14e UI")
+    let plat_id = doc.add_entity(.Platform, 320.0f32, 160.0f32)
+    let coin_id = doc.add_entity(.Coin, 360.0f32, 120.0f32)
+    let sp_id = doc.add_entity(.Spider, 420.0f32, 240.0f32)
+    doc.selected_entity_id = plat_id
+    if doc.selected_idx() is .Some(pi) {
+        doc.entities[pi].tile_w = 2u32
+        doc.entities[pi].tile_h = 1u32
+    }
+    doc.selected_entity_id = sp_id
+    if doc.selected_idx() is .Some(spi) {
+        doc.entities[spi].has_patrol = true
+        doc.entities[spi].patrol_x0 = 368.0f32
+        doc.entities[spi].patrol_x1 = 480.0f32
+    }
+    doc.selected_entity_id = plat_id
+    let st = StudioAppState.new_with_doc(move doc)
+    st.selected_ids = [plat_id]
+    st.doc.grid_snap = true
+    st.doc.grid_snap_px = 16u32
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+        // 1) Right-edge width resize handle (handle=2) extends Platform from 2 -> 3 tiles (+48px)
+        let plat_i = 0u64
+        for idx in 0..st.doc.entities.len() {
+            if st.doc.entities[idx].id == plat_id { plat_i = idx }
+        }
+        let (bmin, bmax) = entity_world_box_3d(st.doc.entities[plat_i])
+        let hw_opt = project_world_to_rect(math.Vec3.new(bmax.x, (bmin.y + bmax.y) * 0.5f32, 0.0f32), cam, rect)
+        let hw_dst_opt = project_world_to_rect(math.Vec3.new(mango_core.wx((320.0f32 + 144.0f32).to_f64()).to_f32(), (bmin.y + bmax.y) * 0.5f32, 0.0f32), cam, rect)
+        assert hw_opt is .Some(_) && hw_dst_opt is .Some(_)
+        if hw_opt is .Some(hw_s) && hw_dst_opt is .Some(hw_d) {
+            ui.begin_frame_raw(test_mouse_raw(hw_s.x, hw_s.y, true, true, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert st.gizmo_3d_handle == 2u8
+            ui.begin_frame_raw(test_mouse_raw(hw_d.x, hw_d.y, true, false, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            ui.begin_frame_raw(test_mouse_raw(hw_d.x, hw_d.y, false, false, true), [])
+            let rel_w = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert rel_w && st.doc.entities[plat_i].tile_w >= 3u32
+        }
+
+        // 2) Bottom-edge height resize handle (handle=3) extends Platform from 1 -> 2 tiles (+48px)
+        let (hmin, hmax) = entity_world_box_3d(st.doc.entities[plat_i])
+        let hh_opt = project_world_to_rect(math.Vec3.new((hmin.x + hmax.x) * 0.5f32, hmin.y, 0.0f32), cam, rect)
+        let hh_dst_opt = project_world_to_rect(math.Vec3.new((hmin.x + hmax.x) * 0.5f32, mango_core.wy((160.0f32 + 96.0f32).to_f64()).to_f32(), 0.0f32), cam, rect)
+        assert hh_opt is .Some(_) && hh_dst_opt is .Some(_)
+        if hh_opt is .Some(hh_s) && hh_dst_opt is .Some(hh_d) {
+            ui.begin_frame_raw(test_mouse_raw(hh_s.x, hh_s.y, true, true, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert st.gizmo_3d_handle == 3u8
+            ui.begin_frame_raw(test_mouse_raw(hh_d.x, hh_d.y, true, false, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            ui.begin_frame_raw(test_mouse_raw(hh_d.x, hh_d.y, false, false, true), [])
+            let rel_h = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert rel_h && st.doc.entities[plat_i].tile_h >= 2u32
+        }
+
+        // 3) Patrol endpoint drag (handle=5) shifts patrol_x1 on Spider
+        st.doc.selected_entity_id = sp_id
+        st.selected_ids = [sp_id]
+        let sp_i = 0u64
+        for idx in 0..st.doc.entities.len() {
+            if st.doc.entities[idx].id == sp_id { sp_i = idx }
+        }
+        let (smin, smax) = entity_world_box_3d(st.doc.entities[sp_i])
+        let spy = (smin.y + smax.y) * 0.5f32
+        let p1_opt = project_world_to_rect(math.Vec3.new(mango_core.wx(480.0).to_f32(), spy, 0.0f32), cam, rect)
+        let p1_dst_opt = project_world_to_rect(math.Vec3.new(mango_core.wx(528.0).to_f32(), spy, 0.0f32), cam, rect)
+        assert p1_opt is .Some(_) && p1_dst_opt is .Some(_)
+        if p1_opt is .Some(ps) && p1_dst_opt is .Some(pd) {
+            ui.begin_frame_raw(test_mouse_raw(ps.x, ps.y, true, true, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert st.gizmo_3d_handle == 5u8
+            ui.begin_frame_raw(test_mouse_raw(pd.x, pd.y, true, false, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            ui.begin_frame_raw(test_mouse_raw(pd.x, pd.y, false, false, true), [])
+            let rel_p = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert rel_p && st.doc.entities[sp_i].patrol_x1 >= 512.0f32
+        }
+
+        // 4) Multi-select 3D group drag moves both Platform and Coin together
+        let coin_i = 0u64
+        for idx in 0..st.doc.entities.len() {
+            if st.doc.entities[idx].id == coin_id { coin_i = idx }
+        }
+        let plat_x0 = st.doc.entities[plat_i].x_px
+        let coin_x0 = st.doc.entities[coin_i].x_px
+        st.doc.selected_entity_id = plat_id
+        st.selected_ids = [plat_id, coin_id]
+        let (gmin, gmax) = entity_world_box_3d(st.doc.entities[plat_i])
+        let gc_opt = project_world_to_rect(math.Vec3.new((gmin.x + gmax.x) * 0.5f32, (gmin.y + gmax.y) * 0.5f32, 0.0f32), cam, rect)
+        let gd_opt = project_world_to_rect(math.Vec3.new((gmin.x + gmax.x) * 0.5f32 + mango_core.wsize(48.0).to_f32(), (gmin.y + gmax.y) * 0.5f32, 0.0f32), cam, rect)
+        assert gc_opt is .Some(_) && gd_opt is .Some(_)
+        if gc_opt is .Some(gs) && gd_opt is .Some(gd) {
+            ui.begin_frame_raw(test_mouse_raw(gs.x, gs.y, true, true, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            assert st.selected_ids.len() == 2u64 && st.gizmo_3d_handle == 1u8
+            ui.begin_frame_raw(test_mouse_raw(gd.x, gd.y, true, false, false), [])
+            let _ = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            ui.begin_frame_raw(test_mouse_raw(gd.x, gd.y, false, false, true), [])
+            let rel_g = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+            ui.end_frame()
+            let d_plat = st.doc.entities[plat_i].x_px - plat_x0
+            let d_coin = st.doc.entities[coin_i].x_px - coin_x0
+            assert rel_g && d_plat >= 32.0f32 && std.f32.abs(d_plat - d_coin) < 1.0f32
+        }
+
+        // 5) Phys sub-tab + opaque modal rendering smoke
+        st.tab = .Inspector
+        st.inspector_subtab = 2
+        st.modal = .None
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_ph = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert !r_ph.background_gated
+
+        st.modal = .SharePack
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r_sh = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r_sh.background_gated
+    }
+}

@@ -133,7 +133,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(640, vw - 24)
             let mh = std.num.min(396, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Super Mango Studio — Start Hub", viewport)
+            studio_begin_modal(mut ui, mb, "Super Mango Studio — Start Hub", viewport)
             ui.draw_text_at("Create a new course, pick a starter kit, or open campaign / workshop stages.", mb.x + 16, mb.y + 38, fletch_core.Rgba.rgb(184u8, 206u8, 236u8))
             if fletch_ui.ui_button(mut ui, 930u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 66, w: 184, h: 34 }, "New Blank Stage") {
                 apply_starter_or_blank(mut st, mut res, true, 0u64)
@@ -178,7 +178,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(560, vw - 24)
             let mh = std.num.min(508, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Command Palette (Ctrl/Cmd+K)", viewport)
+            studio_begin_modal(mut ui, mb, "Command Palette (Ctrl/Cmd+K)", viewport)
             let cats: [str; 4] = ["All", "Edit", "View", "Modals"]
             let _ = fletch_ui.ui_tabs(mut ui, 950u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, cats, mut st.cmd_palette_tab)
             ui.draw_text_at("Filter:", mb.x + 16, mb.y + 74, fletch_core.Rgba.rgb(172u8, 198u8, 232u8))
@@ -245,7 +245,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(620, vw - 24)
             let mh = std.num.min(370, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Keyboard & Gamepad Shortcuts (?)", viewport)
+            studio_begin_modal(mut ui, mb, "Keyboard & Gamepad Shortcuts (?)", viewport)
             let col2 = mb.x + mw / 2 + 8
             ui.draw_text_at("Keyboard", mb.x + 16, mb.y + 42, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
             let k_rows: [str; 10] = [
@@ -288,7 +288,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(640, vw - 24)
             let mh = std.num.min(430, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Validator & Multi-CP ClearCheck (F4)", viewport)
+            studio_begin_modal(mut ui, mb, "Validator & Multi-CP ClearCheck (F4)", viewport)
             st.doc.sync_clear_check_segments()
             let pend = st.doc.pending_clear_check_count()
             let cps = st.doc.checkpoint_positions()
@@ -396,7 +396,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(620, vw - 24)
             let mh = std.num.min(390, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Saved Library & Starter Kits", viewport)
+            studio_begin_modal(mut ui, mb, "Saved Library & Starter Kits", viewport)
             let ltabs: [str; 2] = ["Saved Stages", "Starters"]
             let _ = fletch_ui.ui_tabs(mut ui, 1050u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, ltabs, mut st.library_tab)
             if st.library_tab == 0 {
@@ -465,7 +465,7 @@ pub fn draw_extra_studio_modals(
             let mw = std.num.min(520, vw - 24)
             let mh = 296
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Endless Workshop Challenge", viewport)
+            studio_begin_modal(mut ui, mb, "Endless Workshop Challenge", viewport)
             ui.draw_text_at("Shuffled campaign & Workshop run with shared lives.", mb.x + 16, mb.y + 42, fletch_core.Rgba.rgb(184u8, 206u8, 236u8))
             ui.draw_text_at("Best: ${st.endless_best_streak}   Last: ${st.endless_last_streak}   Pool: 35 Campaign + ${st.workshop_items.len()} Workshop", mb.x + 16, mb.y + 68, fletch_core.Rgba.rgb(255u8, 224u8, 128u8))
             if st.endless_last_reason.len() > 0u64 {

@@ -867,6 +867,27 @@ pub fn run_capture_studio(
     let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
     let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
 
+    // Select an in-frustum entity near cam_x = 12.2f32 (S2 bridge/platform) so studio_split.png shows the gold 3D wireframe
+    let sel_id = st.doc.selected_entity_id
+    let sel_x = 0.0f32
+    let sel_pri = 0u8
+    for si in 0..st.doc.entities.len() {
+        let se = st.doc.entities[si]
+        if se.x_px >= 420.0f32 && se.x_px <= 740.0f32 {
+            let pri: u8 = if se.kind == .Bridge { 3u8 } else if se.kind == .Platform { 2u8 } else { 1u8 }
+            if pri > sel_pri {
+                sel_pri = pri
+                sel_id = se.id
+                sel_x = se.x_px
+            }
+        }
+    }
+    if sel_pri > 0u8 {
+        st.doc.selected_entity_id = sel_id
+        st.selected_ids = [sel_id]
+        st.pan_x_px = std.f32.max(0.0f32, sel_x - 320.0f32)
+    }
+
     ui.begin_frame_raw(empty_ui_raw_input(), [])
     let r1 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
     let pr1_h = std.num.max(64, r1.preview_rect.h - 36).to_f32()
@@ -915,6 +936,22 @@ pub fn run_capture_studio(
     ui.end_frame()
     let ok3 = save_png(tag, "${out_dir}/studio_share_qr.png", snapshot())
 
+    st.mode = .Edit
+    st.modal = .None
+    st.tab = .Inspector
+    st.inspector_subtab = 2
+    ui.begin_frame_raw(empty_ui_raw_input(), [])
+    let r5 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+    let pr5_h = std.num.max(64, r5.preview_rect.h - 36).to_f32()
+    let pr5_w = std.f32.min(std.num.max(64, r5.preview_rect.w - 4).to_f32(), pr5_h * (16.0f32 / 9.0f32))
+    let pr5_x = r5.preview_rect.x.to_f32() + (r5.preview_rect.w.to_f32() - pr5_w) * 0.5f32
+    let pr5 = fletch_core.RectF.new(pr5_x, r5.preview_rect.y.to_f32() + 32.0f32, pr5_w, pr5_h)
+    renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr5, false)
+    let phys_cam = mango_render.CameraRig3D.pose_for_studio_preset(12.2f32, st.camera_preset)
+    let _ = mango_studio.draw_and_interact_studio_3d_gizmo(mut ui, pr5, phys_cam, mut st)
+    ui.end_frame()
+    let ok5 = save_png(tag, "${out_dir}/studio_phys.png", snapshot())
+
     let card_bytes: Vec<u8> = try {
         mango_studio.render_share_card_png(st.doc, st.doc.last_share_code)?
     } catch {
@@ -925,7 +962,7 @@ pub fn run_capture_studio(
     let ok4 = if card_bytes.len() > 0u64 { save_bytes(tag, "${out_dir}/share_card.png", card_bytes) } else { false }
     let frame_failed = last_failed()
     mango_steam.shutdown()
-    out_line(tag, "[${tag}] CAPTURE_STUDIO pngs=${ok1},${ok2},${ok3},${ok4} share_card_bytes=${card_bytes.len()} steam_ok=${steam_ok} workshop_items=${st.workshop_items.len()} frame_failed=${frame_failed}")
+    out_line(tag, "[${tag}] CAPTURE_STUDIO pngs=${ok1},${ok2},${ok3},${ok4} phys_png=${ok5} share_card_bytes=${card_bytes.len()} steam_ok=${steam_ok} workshop_items=${st.workshop_items.len()} frame_failed=${frame_failed}")
     renderer.unload(); bank.unload()
 }
 
