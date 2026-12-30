@@ -23,7 +23,11 @@ import {
   type StudioHostActions,
   type StudioViewMode,
 } from '../editor/chrome';
-import { ClearCheckTracker } from '../editor/clearCheck';
+import {
+  ClearCheckTracker,
+  computeClearCheckDigest,
+  isDigestPersistedVerified,
+} from '../editor/clearCheck';
 import type { ComposerSegmentId, CourseRecipeId } from '../editor/composer';
 import {
   addCustomPrefab,
@@ -46,6 +50,7 @@ import {
   ensureEntityUid,
   findEntityRefByUid,
   searchEntities,
+  type CameraBookmarkSlot,
   type EntityRef,
   type GhostPoint,
   type ToolMode,
@@ -63,9 +68,12 @@ import {
   createBlankLevel,
   decodeLevelShareCode,
   encodeLevelShareCode,
+  encodeLevelShareCodeSync,
   exportLevelAsJson,
   exportLevelAsTypeScript,
   importLevelFromJson,
+  listSavedStages,
+  loadAutosaveDraft,
   loadStageFromLibrary,
   markStageVerified,
   saveAutosaveDraft,
@@ -82,10 +90,12 @@ import {
   stripEditKeyFromWindowUrl,
   verifyCreatorOwnership,
 } from '../level/creatorAuth';
+import { CLEAR_CONDITION_META, evaluateClearCondition } from '../level/clearConditions';
 import { FLOOR_Y, worldWidthPx } from '../level/coordinates';
 import {
   buildPackPlayUrl,
   decodePackShareCode,
+  importPackFromJson,
   loadPackFromLibrary,
   normalizeCoursePack,
   savePackToLibrary,
@@ -94,7 +104,7 @@ import {
 } from '../level/packCodec';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { findCampaignStage } from '../level/worlds';
-import { getPlatformBridge } from '../platform/bridge';
+import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
 import {
   recordStudioSave,
   recordStudioVerified,
@@ -133,6 +143,41 @@ const LIGHTING_PRESET_INDEX: Record<string, number> = {
   alpenglow_sunset: 4,
 };
 
+const GRID_CYCLE: ReadonlyArray<48 | 16 | 8 | 0> = [48, 16, 8, 0];
+const KNOWN_WORLD1_KEYS = new Set([
+  '1-1', '1-2', '1-3', '1-4', '1-5',
+  'w1_p1', 'w1_p2', 'w1_p3', 'w1_p4', 'w1_p5',
+]);
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function countLevelEntities(level: LevelData): number {
+  let count = 0;
+  if (level.last_star) count++;
+  if (level.wonder_flower) count++;
+  if (level.wonder_seed) count++;
+  const arrays = [
+    level.floor_gaps, level.rails, level.platforms, level.coins,
+    level.star_yellows, level.star_greens, level.star_reds,
+    level.spiders, level.jumping_spiders, level.birds, level.faster_birds,
+    level.fish, level.faster_fish, level.axe_traps, level.circular_saws,
+    level.spike_rows, level.spike_platforms, level.spike_blocks,
+    level.blue_flames, level.fire_flames, level.float_platforms, level.bridges,
+    level.bouncepads_small, level.bouncepads_medium, level.bouncepads_high,
+    level.vines, level.ladders, level.ropes, level.checkpoints,
+    level.wonder_coins, level.wonder_buds, level.secret_stashes,
+    level.keys, level.p_switches,
+  ];
+  for (const arr of arrays) {
+    if (Array.isArray(arr)) count += arr.length;
+  }
+  return count;
+}
+
 function resolveTemplateById(idOrKey: string): LevelData | null {
   const norm = idOrKey.trim().toLowerCase();
   if (!norm) return null;
@@ -140,6 +185,7 @@ function resolveTemplateById(idOrKey: string): LevelData | null {
     (t) => t.id.toLowerCase() === norm || t.name.toLowerCase() === norm,
   );
   if (starter) return structuredClone(starter.level);
+  if (KNOWN_WORLD1_KEYS.has(norm)) return createRemixCopy(cloneWorld1Phase(norm));
   const campaignMatch = findCampaignStage(norm);
   if (campaignMatch) return cloneLevelData(campaignMatch);
   return null;
@@ -226,12 +272,252 @@ function downloadTextFile(filename: string, text: string, mime = 'application/js
 }
 
 async function copyToClipboard(text: string): Promise<string> {
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-  } catch {
-    // Ignore clipboard permission errors in headless contexts
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return text;
+    } catch {
+      // Fall back to execCommand below when permissions deny Clipboard API
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'true');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+    } catch {
+      // Ignore copy errors in restricted/headless contexts
+    } finally {
+      document.body.removeChild(ta);
+    }
   }
   return text;
+}
+
+function stripShareParamsFromWindowUrl(): void {
+  if (typeof window === 'undefined' || !window.location || typeof window.history?.replaceState !== 'function') return;
+  try {
+    const parsed = new URL(window.location.href);
+    let changed = false;
+    for (const key of ['level', 'pack', 'editKey']) {
+      if (parsed.searchParams.has(key)) {
+        parsed.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    if (parsed.hash) {
+      const rawHash = parsed.hash.replace(/^#\??/, '');
+      if (/(?:^|&)(?:level|pack|editKey)=/i.test(rawHash)) {
+        const hp = new URLSearchParams(rawHash);
+        hp.delete('level');
+        hp.delete('pack');
+        hp.delete('editKey');
+        const nextHashStr = hp.toString();
+        parsed.hash = nextHashStr ? `#${nextHashStr}` : '';
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    window.history.replaceState(
+      window.history.state ?? null,
+      '',
+      `${parsed.pathname}${parsed.search}${parsed.hash}`,
+    );
+  } catch {
+    // Ignore URL rewrite errors in restricted contexts
+  }
+}
+
+async function resolveInitialLevel(): Promise<{
+  level: LevelData;
+  loadedPack?: CoursePack;
+  candidateEditKey: string | null;
+  notice?: { msg: string; variant: 'default' | 'ok' | 'warn' };
+}> {
+  const rawHref = window.location.href;
+  const candidateEditKey = extractEditKeyFromUrl(rawHref);
+  if (candidateEditKey !== null || /[?&#]editKey=/i.test(rawHref)) {
+    stripEditKeyFromWindowUrl();
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const hashRaw = window.location.hash || '';
+  const hasLevelParam = params.has('level') || /^#\??(?:.*&)?level=/i.test(hashRaw);
+  const hasPackParam = params.has('pack') || /^#\??(?:.*&)?pack=/i.test(hashRaw);
+
+  if (hasLevelParam) {
+    try {
+      const decoded = await decodeLevelShareCode(rawHref);
+      return {
+        level: decoded,
+        candidateEditKey,
+        notice: { msg: `Loaded shared stage "${decoded.name}"`, variant: 'ok' },
+      };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'invalid link';
+      return {
+        level: createRemixCopy(cloneWorld1Phase('1-1')),
+        candidateEditKey,
+        notice: { msg: `Invalid share link (${detail}) — loaded 1-1 Remix`, variant: 'warn' },
+      };
+    }
+  }
+
+  if (hasPackParam) {
+    try {
+      const pack = await decodePackShareCode(rawHref);
+      if (pack.stages.length > 0) {
+        const stage0 = cloneLevelData(pack.stages[0]);
+        return {
+          level: stage0,
+          loadedPack: pack,
+          candidateEditKey,
+          notice: {
+            msg: `Loaded Pack "${pack.name}" (Stage 1/${pack.stages.length}: "${stage0.name}")`,
+            variant: 'ok',
+          },
+        };
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'invalid pack link';
+      return {
+        level: createRemixCopy(cloneWorld1Phase('1-1')),
+        candidateEditKey,
+        notice: { msg: `Invalid pack share link (${detail}) — loaded 1-1 Remix`, variant: 'warn' },
+      };
+    }
+  }
+
+  const templateParam = (params.get('template') || '').trim();
+  if (templateParam) {
+    const templated = resolveTemplateById(templateParam);
+    if (templated) {
+      return {
+        level: templated,
+        candidateEditKey,
+        notice: { msg: `Loaded template "${templated.name}"`, variant: 'ok' },
+      };
+    }
+  }
+
+  const stageParam = (params.get('stage') ?? (params.get('world') ? `${params.get('world')}-1` : '')).trim();
+  if (stageParam) {
+    const campaignStage = findCampaignStage(stageParam);
+    if (campaignStage) {
+      return {
+        level: cloneLevelData(campaignStage),
+        candidateEditKey,
+        notice: { msg: `Loaded "${campaignStage.name}"`, variant: 'ok' },
+      };
+    }
+  }
+
+  const draft = loadAutosaveDraft();
+  if (draft) {
+    return {
+      level: draft,
+      candidateEditKey,
+      notice: { msg: `Restored autosave draft "${draft.name}"`, variant: 'default' },
+    };
+  }
+
+  return {
+    level: createRemixCopy(cloneWorld1Phase('1-1')),
+    candidateEditKey,
+  };
+}
+
+let registeredSwScope: string | null = null;
+
+function collectStudioWarmUrls(): string[] {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return [];
+  const rawUrls: string[] = [];
+  document
+    .querySelectorAll(
+      'script[src], link[rel="stylesheet"][href], link[rel="modulepreload"][href], link[rel="manifest"][href]',
+    )
+    .forEach((el) => {
+      const val = el.getAttribute('src') || el.getAttribute('href');
+      if (val) rawUrls.push(val);
+    });
+  if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+    for (const entry of performance.getEntriesByType('resource')) {
+      const name = (entry as PerformanceResourceTiming)?.name;
+      if (!name) continue;
+      try {
+        const resolved = new URL(name, window.location.href);
+        if (resolved.origin === window.location.origin && resolved.pathname.includes('/assets/')) {
+          rawUrls.push(resolved.href);
+        }
+      } catch {
+        // Ignore malformed timing URLs
+      }
+    }
+  }
+  rawUrls.push(
+    window.location.pathname,
+    '../../blood/',
+    '../../blood/index.html',
+    '../../blood/editor/',
+    '../../blood/editor/index.html',
+    '../../wasm/mango_web.wasm.gz',
+    '../../data/campaign_stages.json.gz',
+  );
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawUrls) {
+    try {
+      const resolved = new URL(raw, window.location.href);
+      if (resolved.origin === window.location.origin && !seen.has(resolved.href)) {
+        seen.add(resolved.href);
+        out.push(resolved.href);
+      }
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
+  return out;
+}
+
+function registerStudioServiceWorker(): void {
+  if (!shouldRegisterServiceWorker()) return;
+  try {
+    if (
+      typeof window === 'undefined' ||
+      typeof navigator === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      window.location.protocol === 'file:'
+    ) {
+      return;
+    }
+    navigator.serviceWorker
+      .register('../../sw.js', { scope: '../../' })
+      .then((reg) => {
+        if (reg?.scope) registeredSwScope = reg.scope;
+      })
+      .catch(() => {});
+    const warmNow = () => {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          if (reg?.scope) registeredSwScope = reg.scope;
+          const target = navigator.serviceWorker.controller || reg?.active;
+          const urls = collectStudioWarmUrls();
+          if (target && urls.length > 0) target.postMessage({ type: 'CACHE_URLS', urls });
+        })
+        .catch(() => {});
+    };
+    warmNow();
+    if (typeof document !== 'undefined' && document.readyState !== 'complete') {
+      window.addEventListener('load', warmNow, { once: true });
+    }
+  } catch {
+    // Ignore restricted/headless contexts
+  }
 }
 
 async function decodePngBlobDimensions(blob: Blob): Promise<{ width: number; height: number }> {
@@ -272,7 +558,7 @@ function getPwaStatus() {
     manifestHref,
     swSupported,
     swControlled: swSupported ? Boolean(navigator.serviceWorker.controller) : false,
-    swScope: null as string | null,
+    swScope: swSupported ? registeredSwScope : null,
   };
 }
 
@@ -281,42 +567,40 @@ export async function bootBloodStudio(): Promise<void> {
   root.innerHTML = '';
 
   const params = new URLSearchParams(window.location.search);
-  const rawLevelParam = params.get('level');
-  const rawPackParam = params.get('pack');
-  const rawStageParam = params.get('stage') ?? (params.get('world') ? `${params.get('world')}-1` : null);
-  const candidateEditKey = extractEditKeyFromUrl(window.location.href);
+  const viewParam = (params.get('view') || '').trim().toLowerCase();
+  const bridge = getPlatformBridge();
+  const layoutPrefs = loadStudioLayoutPrefs(bridge);
+  const initialViewMode: StudioViewMode =
+    viewParam === '2d' || viewParam === 'split' || viewParam === '3d'
+      ? viewParam
+      : layoutPrefs.viewMode === '2d' ||
+          layoutPrefs.viewMode === 'split' ||
+          layoutPrefs.viewMode === '3d'
+        ? layoutPrefs.viewMode
+        : window.innerWidth >= 1120
+          ? 'split'
+          : '2d';
 
-  let initialLevel: LevelData | null = null;
-  let initialPack: CoursePack | null = null;
-  if (rawPackParam) {
-    try {
-      const decPack = await decodePackShareCode(rawPackParam);
-      if (decPack.stages.length > 0) {
-        initialPack = decPack;
-        initialLevel = cloneLevelData(decPack.stages[0]);
-      }
-    } catch {
-      // Fallback to stage / default
-    }
-  }
-  if (!initialLevel && rawLevelParam) {
-    try {
-      const dec = await decodeLevelShareCode(rawLevelParam);
-      if (dec) initialLevel = dec;
-    } catch {
-      // Fallback to stage / default
-    }
-  }
-  if (!initialLevel && rawStageParam) {
-    initialLevel = findCampaignStage(rawStageParam);
-  }
-  if (!initialLevel) {
-    initialLevel = cloneWorld1Phase('1-1');
-  }
+  const {
+    level: initialLevel,
+    loadedPack: initialPack,
+    candidateEditKey,
+    notice: rawBootNotice,
+  } = await resolveInitialLevel();
 
-  const initialAuth = verifyCreatorOwnership(initialLevel.creatorSeal, candidateEditKey);
+  const ownershipSeal = initialPack
+    ? initialPack.creatorSeal || initialLevel.creatorSeal
+    : initialLevel.creatorSeal;
+  const initialAuth = verifyCreatorOwnership(ownershipSeal, candidateEditKey);
+  const initiallyLocked = initialAuth.sealed && !initialAuth.isCreator;
   const store = new EditorStore(initialLevel);
-  store.setCreatorLocked(initialAuth.sealed && !initialAuth.isCreator);
+  store.setCreatorLocked(initiallyLocked);
+  let bootNotice = rawBootNotice;
+  if (initiallyLocked) {
+    bootNotice = { msg: `Creator-Protected Phase "${initialLevel.name}" (Play Only)`, variant: 'warn' };
+  } else if (initialAuth.unlockedVia === 'key') {
+    bootNotice = { msg: `Loaded "${initialLevel.name}" · Creator access unlocked!`, variant: 'ok' };
+  }
 
   const clearCheck = new ClearCheckTracker(store.level, false, { persist: true });
   const packRunner = new CoursePackRunner();
@@ -333,17 +617,20 @@ export async function bootBloodStudio(): Promise<void> {
   });
 
   let currentSavedEntryId: string | null = null;
-  let activeLoadedPack: CoursePack | null = initialPack;
+  let activeLoadedPack: CoursePack | null = initialPack ?? null;
+  let activePackCreatorSeal: string | null = initialPack?.creatorSeal ?? null;
   let prePackEditorLevel: LevelData | null = null;
   let prePackEditorDirty = false;
   let preEndlessEditorLevel: LevelData | null = null;
   let preEndlessEditorDirty = false;
   let lastEndlessPool: EndlessStageEntry[] = [];
   let lastPausedPlayPos: { x: number; y: number } | null = null;
+  let prePlaytestViewMode: StudioViewMode | null = null;
+  let packAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
+  let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   let playing = false;
   let prevGoalReached = false;
-  let prevHearts = 3;
-  let prevLives = 3;
+  let prevPlaytestDeaths = 0;
   let fullscreenPlay = false;
   let slowMoScale: 1 | 0.5 | 0.25 = 1;
   let wonderPreview = false;
@@ -357,18 +644,72 @@ export async function bootBloodStudio(): Promise<void> {
   let entityRebuildCount = 0;
   let activeGhostSamples: GhostPoint[] = [];
   let lastGhostSampleTime = -1;
+  let suppress3dCameraSync = false;
+  let suppressSealViewportSync = false;
+  let suppressAutoAudioSync = false;
+  let lastLevelVersion = store.levelVersion;
+  let lastSyncedLevelJson = store.getSerializedLevel();
+  let lastSyncedLighting = store.level.defaultLighting ?? 'sunny';
+  let prevUndoLen = store.undoStack.length;
+  let prevRedoLen = store.redoStack.length;
+  let prevEntityCount = countLevelEntities(store.level);
+  let lastPresenceKey = '';
   let disposed = false;
 
-  const layoutPrefs = loadStudioLayoutPrefs();
+  const clearPackAdvanceTimer = (): void => {
+    if (packAdvanceTimer !== null) {
+      clearTimeout(packAdvanceTimer);
+      packAdvanceTimer = null;
+    }
+  };
+  const cancelPendingAutosave = (): void => {
+    if (autosaveTimer !== null) {
+      clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+    }
+  };
+  const syncDocumentTitle = (): void => {
+    const lockTag = store.isCreatorLocked ? ' [Play Only]' : store.dirty ? ' •' : '';
+    document.title = `${store.level.name}${lockTag} — Super Mango Whimsy Studio`;
+  };
+  const syncStudioPresence = (isPlayingNow: boolean): void => {
+    const biome = store.level.biome ?? 'sunpetal_meadow';
+    const key = `${isPlayingNow ? 1 : 0}|${biome}|${store.level.name}`;
+    if (key === lastPresenceKey) return;
+    lastPresenceKey = key;
+    updateStudioRichPresence(store.level.name, biome, isPlayingNow);
+  };
+  const withSilentAutoAudio = <T>(fn: () => T): T => {
+    suppressAutoAudioSync = true;
+    try {
+      return fn();
+    } finally {
+      suppressAutoAudioSync = false;
+    }
+  };
 
   const getActiveCreatorSeal = (): string | null =>
-    store.level.creatorSeal ?? activeLoadedPack?.creatorSeal ?? null;
+    store.level.creatorSeal ?? activePackCreatorSeal ?? activeLoadedPack?.creatorSeal ?? null;
 
   const ensureCreatorSealInPlace = (): { seal: string; editKey: string } => {
+    const wasVerified = isCurrentLevelVerified();
     const res = ensureLevelCreatorSeal(store.level);
-    store.level.creatorSeal = res.seal;
-    if (res.level.creatorName) store.level.creatorName = res.level.creatorName;
-    return res;
+    suppressSealViewportSync = true;
+    try {
+      store.applyCreatorSealMetadata(res.seal, res.level.creatorName);
+    } finally {
+      suppressSealViewportSync = false;
+    }
+    lastSyncedLevelJson = store.getSerializedLevel();
+    if (wasVerified) {
+      clearCheck.syncLevel(store.level, { preverified: true });
+    }
+    if (!store.isCreatorLocked && !disposed && !packRunner.isActive() && !endlessRunner.isActive()) {
+      if (!saveAutosaveDraft(store.level)) {
+        chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+      }
+    }
+    return { seal: res.seal, editKey: res.editKey };
   };
 
   const isCurrentLevelVerified = (): boolean => {
@@ -377,8 +718,20 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const isPackVerified = (pack: CoursePack): boolean => {
-    if (pack.stages.length === 0) return false;
-    return verifiedPackSignatures.has(computePackVerifySignature(pack));
+    if (verifiedPackSignatures.has(computePackVerifySignature(pack))) return true;
+    const savedStages = listSavedStages();
+    const verifiedDigests = new Set(
+      savedStages.filter((e) => e.creatorVerified).map((e) => computeClearCheckDigest(e.level)),
+    );
+    if (isCurrentLevelVerified()) {
+      verifiedDigests.add(computeClearCheckDigest(store.level));
+    }
+    return (
+      pack.stages.length > 0 &&
+      pack.stages.every(
+        (st) => verifiedDigests.has(computeClearCheckDigest(st)) || isDigestPersistedVerified(st),
+      )
+    );
   };
 
   const getBestClearForLevel = (level: LevelData = store.level): number | null => {
@@ -398,7 +751,9 @@ export async function bootBloodStudio(): Promise<void> {
     const pushNow = () => {
       if (!controller) return;
       controller.importLevelJson(JSON.stringify(store.level));
+      const moodKey = store.level.defaultLighting ?? 'sunny';
       controller.setLightingMood(moodToIndex(store.level));
+      lastSyncedLighting = moodKey;
       pushViewportToWasm();
       rebuildCount += 1;
       entityRebuildCount += 1;
@@ -412,18 +767,25 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
       return null;
     }
+    const wasVerified = isCurrentLevelVerified();
     ensureCreatorSealInPlace();
+    const thumb = canvas2d?.renderThumbnailDataUrl(320, 160);
     const entry = saveStageToLibrary(store.level, {
       id: currentSavedEntryId ?? undefined,
-      creatorVerified: isCurrentLevelVerified(),
+      creatorVerified: wasVerified,
+      thumbnailDataUrl: thumb,
+      sealCreator: true,
     });
     if (!wasLastLibrarySaveOk()) {
+      store.dirty = true;
+      syncDocumentTitle();
       chrome.setSavedToast('Browser storage full — export JSON to back up.', 'warn');
       return null;
     }
     currentSavedEntryId = entry.id;
     store.dirty = false;
     recordStudioSave(store.level);
+    syncDocumentTitle();
     chrome.setSavedToast(`Saved "${entry.level.name}" to Library`, 'ok');
     return entry;
   };
@@ -459,13 +821,17 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const importDecodedLevel = (decoded: LevelData, candidateKey: string | null, verb = 'Imported'): void => {
+    cancelPendingAutosave();
     const auth = verifyCreatorOwnership(decoded.creatorSeal, candidateKey);
     const shouldLock = auth.sealed && !auth.isCreator;
     currentSavedEntryId = null;
     clearCheck.endAttempt();
+    activePackCreatorSeal = null;
     activeLoadedPack = null;
     store.setCreatorLocked(shouldLock);
-    store.setLevel(decoded, { resetHistory: true, markDirty: !shouldLock });
+    withSilentAutoAudio(() => {
+      store.setLevel(decoded, { resetHistory: true, markDirty: !shouldLock });
+    });
     clearCheck.syncLevel(store.level, { forceReset: true });
     canvas2d?.fitCourse();
     scheduleSyncToWasm(true);
@@ -496,6 +862,7 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const exitPackRun = (restoreEditor = true): void => {
+    clearPackAdvanceTimer();
     const wasActive = packRunner.isActive();
     packRunner.stop();
     chrome.setPackRunnerState(null);
@@ -504,7 +871,9 @@ export async function bootBloodStudio(): Promise<void> {
       const prevDirty = prePackEditorDirty;
       prePackEditorLevel = null;
       prePackEditorDirty = false;
-      store.setLevel(prev, { resetHistory: false, markDirty: prevDirty });
+      withSilentAutoAudio(() => {
+        store.setLevel(prev, { resetHistory: false, markDirty: prevDirty });
+      });
       scheduleSyncToWasm(true);
     } else if (wasActive) {
       prePackEditorLevel = null;
@@ -523,6 +892,7 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const stopPlaytestCommon = (capturePausedPos = false): { ghost: GhostPoint[]; lastPos: { x: number; y: number } | null } => {
+    clearPackAdvanceTimer();
     const snap = controller?.getHudSnapshot();
     const lastPos =
       capturePausedPos && snap
@@ -531,16 +901,27 @@ export async function bootBloodStudio(): Promise<void> {
     if (lastPos) lastPausedPlayPos = lastPos;
     playing = false;
     prevGoalReached = false;
+    prevPlaytestDeaths = 0;
     slowMoScale = 1;
     const ghost = commitGhostTrail();
     controller?.setStudioTimeScale(1);
     pushViewportToWasm();
     gizmos?.setPlaying(false);
+    if (fullscreenPlay) {
+      fullscreenPlay = false;
+      chrome.setFullscreenPlay(false);
+      if (bridge.isDesktop) void bridge.toggleFullscreen(false);
+    }
     chrome.setPlaytestState(false);
     clearCheck.endAttempt();
     if (packRunner.isActive()) exitPackRun(true);
     if (endlessRunner.isActive()) exitEndlessRun(true);
-    updateStudioRichPresence(store.level.name, store.level.biome, false);
+    syncStudioPresence(false);
+    if (prePlaytestViewMode) {
+      const restoreMode = prePlaytestViewMode;
+      prePlaytestViewMode = null;
+      chrome.setViewMode(restoreMode);
+    }
     return { ghost, lastPos };
   };
 
@@ -552,10 +933,20 @@ export async function bootBloodStudio(): Promise<void> {
       await ready3dPromise;
     }
     if (!controller || disposed) return;
+    controller.audio.unlock(0, false);
+    if (chrome.getViewMode() === '2d') {
+      prePlaytestViewMode = '2d';
+      chrome.setViewMode(window.innerWidth >= 1120 ? 'split' : '3d');
+      controller.resizeNow();
+    } else if (!packRunner.isActive() && !endlessRunner.isActive()) {
+      prePlaytestViewMode = null;
+    }
+    wonderPreview = false;
+    chrome.setWonderPreview(false);
+    controller.setStudioWonderPreview(false);
     playing = true;
     prevGoalReached = false;
-    prevHearts = store.level.initial_hearts || 3;
-    prevLives = 3;
+    prevPlaytestDeaths = 0;
     slowMoScale = 1;
     activeGhostSamples = [];
     lastGhostSampleTime = -1;
@@ -563,34 +954,48 @@ export async function bootBloodStudio(): Promise<void> {
     clearCheck.beginAttempt(fromCursor ?? null, clearCheckSegmentId);
     scheduleSyncToWasm(true);
     controller.setStudioTimeScale(1);
-    controller.startPlaytestAt(fromCursor?.x ?? 0, fromCursor?.y ?? 0, debugOverlay);
+    controller.startPlaytestAt(fromCursor ? fromCursor.x : -1, fromCursor ? fromCursor.y : -1, debugOverlay);
     gizmos?.setPlaying(true);
     chrome.setPlaytestState(true, {
-      hearts: prevHearts,
+      hearts: store.level.initial_hearts || 3,
       coins: 0,
       timeSec: 0,
       xPx: fromCursor?.x ?? store.level.player_start_x,
       yPx: fromCursor?.y ?? store.level.player_start_y,
-      wonder: wonderPreview,
+      wonder: false,
       bestClearTimeSec: getBestClearForLevel(),
+      keysCollected: 0,
+      totalKeys: store.level.keys?.length ?? 0,
+      wonderCoinsCollected: 0,
+      totalWonderCoins: store.level.wonder_coins?.length ?? 0,
+      pSwitchRemainingSec: 0,
+      pSwitchDurationSec: 8,
     });
-    updateStudioRichPresence(store.level.name, store.level.biome, true);
+    syncStudioPresence(true);
     const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
     gameCanvas?.focus();
   };
 
   const startPackStagePlay = (stage: LevelData) => {
-    store.setLevel(cloneLevelData(stage), { resetHistory: false, markDirty: false });
+    withSilentAutoAudio(() => {
+      store.setLevel(cloneLevelData(stage), { resetHistory: false, markDirty: false });
+    });
     canvas2d?.fitCourse();
     const snap = packRunner.getSnapshot();
     chrome.setPackRunnerState(snap);
     if (snap) {
       updateStudioRichPresence(`${snap.packName} (${snap.stageIndex + 1}/${snap.totalStages})`, stage.biome, true);
     }
+    if (!fullscreenPlay) {
+      fullscreenPlay = true;
+      chrome.setFullscreenPlay(true);
+      if (bridge.isDesktop) void bridge.toggleFullscreen(true);
+    }
     void startPlaytestInternal();
   };
 
   const startPackRun = (pack: CoursePack) => {
+    clearPackAdvanceTimer();
     if (!pack.stages || pack.stages.length === 0) return;
     if (!prePackEditorLevel) {
       prePackEditorLevel = cloneLevelData(store.level);
@@ -604,11 +1009,18 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const startEndlessEntryPlay = (entry: EndlessStageEntry) => {
-    store.setLevel(cloneLevelData(entry.level), { resetHistory: false, markDirty: false });
+    withSilentAutoAudio(() => {
+      store.setLevel(cloneLevelData(entry.level), { resetHistory: false, markDirty: false });
+    });
     canvas2d?.fitCourse();
     const snap = endlessRunner.getSnapshot();
     chrome.setEndlessRunnerState(snap);
     if (snap) updateEndlessRichPresence(snap.streak, entry.biome);
+    if (!fullscreenPlay) {
+      fullscreenPlay = true;
+      chrome.setFullscreenPlay(true);
+      if (bridge.isDesktop) void bridge.toggleFullscreen(true);
+    }
     void startPlaytestInternal();
   };
 
@@ -652,14 +1064,18 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const onBuildOwnPhase = (): void => {
+    cancelPendingAutosave();
     if (playing) stopPlaytestCommon();
     currentSavedEntryId = null;
     clearCheck.endAttempt();
+    activePackCreatorSeal = null;
     activeLoadedPack = null;
     const fresh = resolveTemplateById('blank_meadow') ?? createRemixCopy(cloneWorld1Phase('1-1'));
     store.setCreatorLocked(false);
-    store.setLevel(fresh, { resetHistory: true, markDirty: false });
-    stripEditKeyFromWindowUrl();
+    withSilentAutoAudio(() => {
+      store.setLevel(fresh, { resetHistory: true, markDirty: false });
+    });
+    stripShareParamsFromWindowUrl();
     canvas2d?.fitCourse();
     saveAutosaveDraft(store.level);
     scheduleSyncToWasm(true);
@@ -669,17 +1085,14 @@ export async function bootBloodStudio(): Promise<void> {
   const createShareCardBlob = async (opts?: { use3dShot?: boolean }): Promise<Blob> => {
     const thumb = canvas2d?.renderThumbnailDataUrl(788, 240);
     const use3dShot = Boolean(opts?.use3dShot);
-    const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
-    let dioramaUrl: string | null = null;
-    if (use3dShot && gameCanvas) {
-      try {
-        dioramaUrl = gameCanvas.toDataURL('image/png');
-      } catch {
-        dioramaUrl = null;
-      }
-    }
+    const dioramaUrl = use3dShot ? controller?.captureCanvasSnapshot(788, 440) ?? null : null;
     const qrSvg = root.querySelector('.qr-box svg');
-    const links = await buildShareLinks();
+    let qrUrlFallback = '';
+    try {
+      qrUrlFallback = (await buildShareLinks()).playUrl;
+    } catch {
+      qrUrlFallback = encodeLevelShareCodeSync(store.level);
+    }
     return renderShareCardPngBlob({
       level: store.level,
       analytics: store.analytics,
@@ -687,7 +1100,7 @@ export async function bootBloodStudio(): Promise<void> {
       dioramaUrl,
       shotMode: dioramaUrl ? '3d' : '2d',
       qrSvgElement: qrSvg instanceof SVGElement ? qrSvg : null,
-      qrUrlFallback: links.playUrl,
+      qrUrlFallback,
       creatorVerified: isCurrentLevelVerified(),
       logoUrl: '../../ui/super_mango_whimsy_logo.webp',
     });
@@ -740,6 +1153,7 @@ export async function bootBloodStudio(): Promise<void> {
   const actions: StudioHostActions = {
     onViewModeChange: (mode: StudioViewMode) => {
       chrome.setViewMode(mode);
+      if (!playing) saveStudioLayoutPrefs({ viewMode: mode });
       window.requestAnimationFrame(() => {
         controller?.resizeNow();
         gizmos?.resize();
@@ -773,7 +1187,11 @@ export async function bootBloodStudio(): Promise<void> {
     },
     onToggleFullscreenPlay: () => {
       fullscreenPlay = !fullscreenPlay;
+      if (fullscreenPlay && !playing) {
+        void startPlaytestInternal();
+      }
       chrome.setFullscreenPlay(fullscreenPlay);
+      if (bridge.isDesktop) void bridge.toggleFullscreen(fullscreenPlay);
       window.requestAnimationFrame(() => {
         controller?.resizeNow();
         gizmos?.resize();
@@ -869,13 +1287,10 @@ export async function bootBloodStudio(): Promise<void> {
         return { ok: false, error: 'Playtest & clear this stage before publishing to Steam Workshop.' };
       }
       ensureCreatorSealInPlace();
-      const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
-      let previewPngBase64: string | undefined;
-      try {
-        previewPngBase64 = gameCanvas?.toDataURL('image/png') ?? canvas2d?.renderThumbnailDataUrl(640, 360) ?? undefined;
-      } catch {
-        previewPngBase64 = canvas2d?.renderThumbnailDataUrl(640, 360) ?? undefined;
-      }
+      const previewPngBase64 =
+        controller?.captureCanvasSnapshot(640, 360) ??
+        canvas2d?.renderThumbnailDataUrl(640, 360) ??
+        undefined;
       const existingFileId = currentSavedEntryId
         ? loadStageFromLibrary(currentSavedEntryId)?.workshopFileId
         : undefined;
@@ -914,7 +1329,10 @@ export async function bootBloodStudio(): Promise<void> {
         description: pack.description,
         tags: buildWorkshopTags(primary, 'course-pack'),
         contentJson: JSON.stringify(pack),
-        previewPngBase64: canvas2d?.renderThumbnailDataUrl(640, 360) ?? undefined,
+        previewPngBase64:
+          controller?.captureCanvasSnapshot(640, 360) ??
+          canvas2d?.renderThumbnailDataUrl(640, 360) ??
+          undefined,
         existingFileId,
         visibility: 'public',
       });
@@ -1003,6 +1421,7 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       if (action === 'next') {
+        clearPackAdvanceTimer();
         const nextStage = packRunner.advanceToNextStage();
         if (nextStage) startPackStagePlay(nextStage);
         else stopPlaytestCommon();
@@ -1090,10 +1509,15 @@ export async function bootBloodStudio(): Promise<void> {
     onLoadFromLibrary: (entryId: string) => {
       const tpl = resolveTemplateById(entryId);
       if (tpl) {
+        cancelPendingAutosave();
         currentSavedEntryId = null;
+        clearCheck.endAttempt();
+        activePackCreatorSeal = null;
         activeLoadedPack = null;
         store.setCreatorLocked(false);
-        store.setLevel(tpl, { resetHistory: true, markDirty: false });
+        withSilentAutoAudio(() => {
+          store.setLevel(tpl, { resetHistory: true, markDirty: false });
+        });
         clearCheck.syncLevel(store.level, { forceReset: true });
         canvas2d?.fitCourse();
         scheduleSyncToWasm(true);
@@ -1101,15 +1525,27 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       const entry = loadStageFromLibrary(entryId);
-      if (!entry) return;
+      if (!entry) {
+        chrome.setSavedToast('Saved stage not found in Library.', 'warn');
+        return;
+      }
+      cancelPendingAutosave();
+      const auth = verifyCreatorOwnership(entry.level.creatorSeal, null);
+      const shouldLock = auth.sealed && !auth.isCreator;
       currentSavedEntryId = entry.id;
+      activePackCreatorSeal = null;
       activeLoadedPack = null;
-      store.setCreatorLocked(false);
-      store.setLevel(entry.level, { resetHistory: true, markDirty: false });
+      store.setCreatorLocked(shouldLock);
+      withSilentAutoAudio(() => {
+        store.setLevel(entry.level, { resetHistory: true, markDirty: false });
+      });
       clearCheck.syncLevel(store.level, { preverified: Boolean(entry.creatorVerified), forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);
-      chrome.setSavedToast(`Loaded ${entry.level.name}`, 'ok');
+      chrome.setSavedToast(
+        shouldLock ? `Loaded "${entry.level.name}" (Play Only)` : `Loaded "${entry.level.name}"`,
+        shouldLock ? 'warn' : 'ok',
+      );
     },
     onImportCodeOrUrl: async (input: string) => {
       const trimmed = input.trim();
@@ -1159,46 +1595,59 @@ export async function bootBloodStudio(): Promise<void> {
         chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
         return;
       }
+      ensureCreatorSealInPlace();
       const json = exportLevelAsJson(store.level);
-      downloadTextFile(`${store.level.id || 'mango_stage'}.json`, json);
-      chrome.setSavedToast('Downloaded JSON', 'ok');
+      if (bridge.isDesktop) {
+        const filename = `${slugifyFilename(store.level.name)}.smwlevel`;
+        void bridge.exportProjectFile(filename, json).then((ok) => {
+          if (ok) chrome.setSavedToast(`Saved ${filename}`, 'ok');
+        });
+        return;
+      }
+      downloadTextFile(`${slugifyFilename(store.level.name)}.json`, json);
+      chrome.setSavedToast('Exported JSON file', 'ok');
     },
     onCopyTypeScript: async () => {
       if (store.isCreatorLocked) {
         chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
         return;
       }
+      ensureCreatorSealInPlace();
       const ts = exportLevelAsTypeScript(store.level);
       await copyToClipboard(ts);
-      chrome.setSavedToast('Copied TypeScript', 'ok');
+      chrome.setSavedToast('Copied TypeScript LevelData module!', 'ok');
     },
     onCopyPlayLink: async () => {
-      const links = await buildShareLinks();
-      await copyToClipboard(links.playUrl);
-      chrome.setSavedToast('Copied play link', 'ok');
-      return links.playUrl;
+      if (!store.isCreatorLocked) ensureCreatorSealInPlace();
+      const url = await buildPlayShareUrl(store.level);
+      await copyToClipboard(url);
+      chrome.setSavedToast('Copied Public Play URL!', 'ok');
+      return url;
     },
     onCopyEditorLink: async () => {
-      const links = await buildShareLinks();
-      await copyToClipboard(links.editorUrl);
-      chrome.setSavedToast('Copied editor link', 'ok');
-      return links.editorUrl;
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
+        return '';
+      }
+      const { editKey } = ensureCreatorSealInPlace();
+      const url = await buildCreatorContinueUrl(store.level, editKey);
+      await copyToClipboard(url);
+      chrome.setSavedToast('Copied Private Creator Link!', 'ok');
+      return url;
     },
     onCopyShareCode: async () => {
-      const links = await buildShareLinks();
-      await copyToClipboard(links.code);
-      chrome.setSavedToast('Copied share code', 'ok');
-      return links.code;
+      if (store.isCreatorLocked) {
+        chrome.setSavedToast(CREATOR_LOCKED_TOAST, 'warn');
+        return '';
+      }
+      ensureCreatorSealInPlace();
+      const code = await encodeLevelShareCode(store.level);
+      await copyToClipboard(code);
+      chrome.setSavedToast('Copied Share Code!', 'ok');
+      return code;
     },
     onBuildShareLinks: buildShareLinks,
-    onCaptureThumbnail: () => {
-      const c = document.getElementById('game-canvas') as HTMLCanvasElement | null;
-      try {
-        return c?.toDataURL('image/png') ?? canvas2d?.renderThumbnailDataUrl(320, 160);
-      } catch {
-        return canvas2d?.renderThumbnailDataUrl(320, 160);
-      }
-    },
+    onCaptureThumbnail: () => canvas2d?.renderThumbnailDataUrl(320, 160),
     onToggleMute: () => {
       const muted = controller?.audio.toggleMute() ?? false;
       chrome.syncMuteState(muted);
@@ -1219,8 +1668,16 @@ export async function bootBloodStudio(): Promise<void> {
       chrome.setSavedToast('Created new blank diorama', 'ok');
     },
     onOpenInMainGame: async () => {
-      const links = await buildShareLinks();
-      window.location.href = links.playUrl;
+      const url = activeLoadedPack
+        ? await buildPackPlayUrl(activeLoadedPack)
+        : await buildPlayShareUrl(store.level);
+      if (typeof window === 'undefined') return;
+      if (bridge.isDesktop) {
+        window.location.assign(url);
+        return;
+      }
+      const opened = window.open(url, '_blank', 'noopener');
+      if (!opened) window.location.assign(url);
     },
     onUiClick: () => {
       controller?.audio.unlock(0, false);
@@ -1230,10 +1687,15 @@ export async function bootBloodStudio(): Promise<void> {
   const chrome = new StudioChrome(root, store, actions);
   chrome.set3dStatus('loading', '3D Loading…');
   chrome.setSplitRatio(layoutPrefs.splitRatio);
-  chrome.setViewMode(layoutPrefs.viewMode);
-  chrome.setDrawerState(layoutPrefs.leftCollapsed, layoutPrefs.rightCollapsed);
+  chrome.setViewMode(initialViewMode);
+  if (typeof window !== 'undefined' && window.innerWidth >= 1100) {
+    chrome.setDrawerState(layoutPrefs.leftCollapsed, layoutPrefs.rightCollapsed);
+  }
   chrome.setQuality(studioQuality);
   chrome.setCameraPreset(cameraPreset);
+  syncDocumentTitle();
+  if (initialPack) chrome.seedDraftPack(initialPack);
+  if (bootNotice) chrome.setSavedToast(bootNotice.msg, bootNotice.variant);
 
   // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) inside /blood/editor/ -> ../../about/.
   const rewriteAboutLinks = () => {
@@ -1304,11 +1766,337 @@ export async function bootBloodStudio(): Promise<void> {
   };
   window.addEventListener('resize', onWindowResize);
 
-  const unsubStore = store.subscribe(() => {
-    clearCheck.syncLevel(store.level);
-    scheduleSyncToWasm(false);
+  const unsubStore = store.subscribe((s) => {
+    syncDocumentTitle();
+    syncStudioPresence(playing);
+    const nextMood = s.level.defaultLighting ?? 'sunny';
+    if (nextMood !== lastSyncedLighting) {
+      lastSyncedLighting = nextMood;
+      controller?.setLightingMood(moodToIndex(s.level));
+    }
     gizmos?.render();
+
+    if (s.levelVersion === lastLevelVersion && !suppressSealViewportSync) {
+      return;
+    }
+    lastLevelVersion = s.levelVersion;
+    const nextJson = s.getSerializedLevel();
+    if (suppressSealViewportSync) {
+      lastSyncedLevelJson = nextJson;
+      prevUndoLen = s.undoStack.length;
+      prevRedoLen = s.redoStack.length;
+      prevEntityCount = countLevelEntities(s.level);
+      return;
+    }
+    if (nextJson === lastSyncedLevelJson) return;
+    lastSyncedLevelJson = nextJson;
+    clearCheck.syncLevel(s.level);
+
+    const nextUndoLen = s.undoStack.length;
+    const nextRedoLen = s.redoStack.length;
+    const nextEntityCount = countLevelEntities(s.level);
+    if (suppressAutoAudioSync) {
+      suppressAutoAudioSync = false;
+    } else if (controller && !controller.audio.isMuted()) {
+      if (nextUndoLen < prevUndoLen && nextRedoLen > prevRedoLen) {
+        controller.audio.playStudioCue('undo');
+      } else if (nextRedoLen < prevRedoLen && nextUndoLen > prevUndoLen) {
+        controller.audio.playStudioCue('redo');
+      } else if (nextEntityCount > prevEntityCount) {
+        controller.audio.playStudioCue('place');
+      } else if (nextEntityCount < prevEntityCount) {
+        controller.audio.playStudioCue('erase');
+      }
+    }
+    prevUndoLen = nextUndoLen;
+    prevRedoLen = nextRedoLen;
+    prevEntityCount = nextEntityCount;
+
+    scheduleSyncToWasm(false);
+
+    cancelPendingAutosave();
+    if (!s.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+      autosaveTimer = setTimeout(() => {
+        autosaveTimer = null;
+        if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+          if (!saveAutosaveDraft(store.level)) {
+            chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+          }
+        }
+      }, 450);
+    }
   });
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (disposed) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const keyLower = e.key.toLowerCase();
+
+    if (playing) {
+      if (e.code === 'Escape' || (e.code === 'F5' && !e.repeat) || (e.code === 'KeyP' && !e.repeat && !mod && !e.shiftKey)) {
+        e.preventDefault();
+        stopPlaytestCommon();
+      } else if ((e.code === 'Tab' || e.code === 'KeyE') && !e.repeat && !mod) {
+        e.preventDefault();
+        actions.onEditHerePlaytest?.();
+      } else if (e.code === 'F3' && !e.repeat) {
+        e.preventDefault();
+        debugOverlay = !debugOverlay;
+        pushViewportToWasm();
+      } else if (e.code === 'Period') {
+        e.preventDefault();
+        controller?.stepStudioSingleFrame();
+      }
+      return;
+    }
+
+    if (isTypingTarget(e.target)) {
+      if (e.code === 'Escape') {
+        (e.target as HTMLElement).blur();
+        chrome.openModal(null);
+      }
+      return;
+    }
+
+    if (!e.isComposing && e.code !== 'Escape') {
+      controller?.audio.unlock(0, false);
+    }
+
+    if (mod) {
+      if (keyLower === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        if (store.undo()) controller?.audio.playStudioCue('undo');
+      } else if ((keyLower === 'z' && e.shiftKey) || keyLower === 'y') {
+        e.preventDefault();
+        if (store.redo()) controller?.audio.playStudioCue('redo');
+      } else if (keyLower === 'c') {
+        if (!store.isCreatorLocked && store.selection.length > 0) {
+          e.preventDefault();
+          const count = store.copySelection();
+          chrome.setSavedToast(`Copied ${count} item${count === 1 ? '' : 's'}`);
+        }
+      } else if (keyLower === 'v') {
+        if (!store.isCreatorLocked && store.clipboard.length > 0) {
+          e.preventDefault();
+          const range = canvas2d?.getViewportRange();
+          const pasted = store.pasteAt(range ? range.centerX : lastPanXPx, FLOOR_Y - 48);
+          if (pasted.length > 0) {
+            controller?.audio.playStudioCue('place');
+            chrome.setSavedToast(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`);
+          }
+        }
+      } else if (keyLower === 'd') {
+        if (!store.isCreatorLocked && store.selection.length > 0) {
+          e.preventDefault();
+          if (store.duplicateSelection().length > 0) controller?.audio.playStudioCue('place');
+        }
+      } else if (keyLower === 's') {
+        e.preventDefault();
+        saveCurrentToLibrary();
+      } else if (keyLower === 'k') {
+        e.preventDefault();
+        chrome.openModal('palette');
+      }
+      return;
+    }
+
+    if (!e.repeat && /^Digit[1-5]$/.test(e.code)) {
+      const slot = Number(e.code.slice(5)) as CameraBookmarkSlot;
+      if (e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        const saved = canvas2d?.setCameraBookmarkFromCurrent(slot);
+        if (saved) chrome.setSavedToast(`Saved Camera Bookmark #${slot}`, 'ok');
+        return;
+      }
+      if (e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        const jumped = canvas2d?.jumpToCameraBookmark(slot);
+        if (jumped) {
+          const range = canvas2d?.getViewportRange();
+          if (range) {
+            lastPanXPx = Math.max(0, range.centerX - range.visibleW * 0.5);
+            gizmos?.setPanXPx(lastPanXPx);
+            pushViewportToWasm();
+            gizmos?.render();
+          }
+          chrome.setSavedToast(`Jumped to Bookmark #${slot}`, 'ok');
+        } else {
+          chrome.setSavedToast(`No Camera Bookmark in slot #${slot}`, 'default');
+        }
+        return;
+      }
+    }
+
+    if (e.altKey) return;
+
+    if (e.code === 'Delete' || e.code === 'Backspace') {
+      if (store.selection.length > 0) {
+        e.preventDefault();
+        if (store.deleteSelection() > 0) controller?.audio.playStudioCue('erase');
+      }
+    } else if (e.code === 'Escape') {
+      if (chrome.isStartHubOpen()) {
+        e.preventDefault();
+        chrome.closeStartHub();
+        return;
+      }
+      if (chrome.isFullscreenPlay()) {
+        e.preventDefault();
+        actions.onToggleFullscreenPlay?.();
+        return;
+      }
+      chrome.openModal(null);
+      store.clearSelection();
+    } else if (e.code === 'F11' && !e.repeat) {
+      e.preventDefault();
+      actions.onToggleFullscreenPlay?.();
+    } else if (e.code === 'F3' && !e.repeat) {
+      e.preventDefault();
+      debugOverlay = !debugOverlay;
+      pushViewportToWasm();
+    } else if ((e.code === 'F5' || e.code === 'KeyP') && !e.repeat) {
+      e.preventDefault();
+      if (e.code === 'KeyP' && e.shiftKey && lastPausedPlayPos) {
+        void startPlaytestInternal(lastPausedPlayPos);
+      } else {
+        togglePlaytest();
+      }
+    } else if (e.code === 'KeyG' && !e.repeat) {
+      e.preventDefault();
+      const idx = GRID_CYCLE.indexOf(store.gridSizePx);
+      const nextGrid = GRID_CYCLE[(idx + 1) % GRID_CYCLE.length];
+      store.setGridSizePx(nextGrid);
+      store.setSnapToGrid(nextGrid > 0);
+      chrome.setSavedToast(nextGrid > 0 ? `Grid Snap: ${nextGrid}px` : 'Grid Snap: Free');
+    } else if (e.code === 'KeyM' && !e.repeat) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        const nextSim = !(canvas2d?.isMotionSimEnabled() ?? false);
+        canvas2d?.setMotionSimEnabled(nextSim);
+        chrome.setMotionSim(nextSim);
+        chrome.setSavedToast(nextSim ? '2D Motion Sim: ON' : '2D Motion Sim: OFF');
+      } else {
+        const muted = actions.onToggleMute?.() ?? false;
+        chrome.setSavedToast(muted ? 'Audio Muted' : 'Audio On', muted ? 'default' : 'ok');
+      }
+    } else if (e.code === 'KeyF' && !e.repeat) {
+      e.preventDefault();
+      canvas2d?.fitCourse();
+    } else if (e.code === 'KeyI' && !e.repeat) {
+      const candidate = canvas2d?.getHoverRef() ?? store.selection[0] ?? null;
+      if (candidate && candidate.kind !== 'player_start') {
+        e.preventDefault();
+        store.setActiveBrushKind(candidate.kind);
+        store.setTool('place');
+        chrome.setSavedToast(`Eyedropper: ${ENTITY_CATALOG[candidate.kind]?.label ?? candidate.kind}`, 'ok');
+      }
+    } else if (e.key === '?') {
+      e.preventDefault();
+      chrome.openModal('shortcuts');
+    } else if (/^Digit[1-7]$/.test(e.code) && !e.shiftKey && !e.repeat) {
+      const toolIdx = Number(e.code.slice(5)) - 1;
+      const tool = TOOL_HOTKEYS[toolIdx];
+      if (tool) {
+        e.preventDefault();
+        store.setTool(tool);
+      }
+    } else if (e.code === 'Digit8' && !e.shiftKey && !e.repeat) {
+      e.preventDefault();
+      store.setTool('play_cursor');
+    } else if (
+      store.selection.length > 0 &&
+      (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'ArrowUp' || e.code === 'ArrowDown')
+    ) {
+      e.preventDefault();
+      const step = e.shiftKey ? 16 : 4;
+      const dx = e.code === 'ArrowLeft' ? -step : e.code === 'ArrowRight' ? step : 0;
+      const dy = e.code === 'ArrowUp' ? -step : e.code === 'ArrowDown' ? step : 0;
+      store.nudgeSelection(dx, dy);
+    }
+  };
+
+  const onDragOver = (e: DragEvent): void => {
+    if (!e.dataTransfer) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const onDrop = (e: DragEvent): void => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    if (
+      !lowerName.endsWith('.json') &&
+      !lowerName.endsWith('.smwlevel') &&
+      !lowerName.endsWith('.smwpack') &&
+      file.type !== 'application/json'
+    ) {
+      return;
+    }
+    e.preventDefault();
+    void file
+      .text()
+      .then((raw) => {
+        const maybePack = (() => {
+          if (lowerName.endsWith('.smwpack')) return true;
+          try {
+            const p = JSON.parse(raw) as unknown;
+            return Boolean(p && typeof p === 'object' && Array.isArray((p as { stages?: unknown }).stages));
+          } catch {
+            return false;
+          }
+        })();
+        if (maybePack) {
+          const pack = importPackFromJson(raw);
+          savePackToLibrary(pack);
+          chrome.seedDraftPack(pack);
+          chrome.openModal('library');
+          chrome.setSavedToast(`Imported pack "${pack.name}" (${pack.stages.length} stages)`, 'ok');
+          return;
+        }
+        importDecodedLevel(importLevelFromJson(raw), null, 'Imported');
+      })
+      .catch((err) => {
+        chrome.setSavedToast(err instanceof Error ? err.message : 'Invalid JSON course file', 'warn');
+      });
+  };
+  window.addEventListener('keydown', onKeyDown);
+  root.addEventListener('dragover', onDragOver);
+  root.addEventListener('drop', onDrop);
+
+  const loadLobbyStageById = async (lobbyId: string): Promise<void> => {
+    const info = await bridge.readLobbyStage(lobbyId);
+    if (!info) return;
+    if (info.workshopFileId) {
+      const content = await bridge.loadWorkshopItemContent(info.workshopFileId);
+      if (content) {
+        const parsed = parseWorkshopContent(content);
+        if (parsed.kind === 'stage') {
+          importDecodedLevel(parsed.level, null, 'Lobby');
+          return;
+        }
+      }
+    }
+    if (info.shareCode) {
+      try {
+        importDecodedLevel(await decodeLevelShareCode(info.shareCode), null, 'Lobby');
+      } catch {
+        // Ignore malformed lobby share code
+      }
+    }
+  };
+  const unsubscribeSteamEvents = bridge.onSteamEvent((ev) => {
+    if (ev.type === 'lobby_join_requested' && ev.lobbyId) void loadLobbyStageById(ev.lobbyId);
+  });
+  if (bridge.isDesktop) {
+    void bridge.getUserProfile().then((profile) => {
+      if (profile?.displayName && !store.level.creatorName && !store.isCreatorLocked) {
+        if (store.level.creatorSeal) store.applyCreatorSealMetadata(store.level.creatorSeal, profile.displayName);
+        else store.updateLevelMeta({ creatorName: profile.displayName });
+      }
+    });
+    const lobbyParam = (params.get('lobby') || '').trim();
+    if (lobbyParam) void loadLobbyStageById(lobbyParam);
+  }
 
   // Wire Gamepad Studio controller (yields automatically during active playtest)
   let gamepadPlaceDrag: PlaceDragContext | null = null;
@@ -1337,7 +2125,7 @@ export async function bootBloodStudio(): Promise<void> {
       confirmAtCursor: () => {
         const res = canvas2d?.confirmAtGamepadCursor();
         if (res?.action === 'placed' || res?.action === 'erased') {
-          controller?.audio.unlock(0);
+          controller?.audio.unlock(0, false);
           controller?.audio.playUiClick();
         }
       },
@@ -1475,24 +2263,55 @@ export async function bootBloodStudio(): Promise<void> {
   );
   gamepadStudio.start();
 
+  const forceHub = params.get('hub') === '1';
+  const skipHub =
+    params.has('level') ||
+    params.has('pack') ||
+    params.has('lobby') ||
+    params.has('stage') ||
+    params.get('nohub') === '1' ||
+    params.get('smoke') === '1' ||
+    (typeof navigator !== 'undefined' && navigator.webdriver && !forceHub);
+  if (forceHub || !skipHub) {
+    chrome.openStartHub();
+  }
+
   const tickPlaytestStats = () => {
     if (playing && controller) {
       const s = controller.getHudSnapshot();
       gizmos?.setPlayCameraX(s.camX);
-      if (s.playtestTimeSec > 0.15 && (s.hearts < prevHearts || s.lives < prevLives)) {
+      if (chrome.getViewMode() === 'split' && !suppress3dCameraSync) {
+        suppress3dCameraSync = true;
+        canvas2d?.panToX(s.playerXPx);
+        suppress3dCameraSync = false;
+      }
+      if (s.playtestDeaths > prevPlaytestDeaths) {
+        prevPlaytestDeaths = s.playtestDeaths;
+        const cause = s.playtestLastDeathPit ? 'pit' : 'hazard';
         store.recordDeathPoint({
-          x: s.playerXPx,
-          y: s.playerYPx,
-          cause: s.playerYPx > FLOOR_Y + 32 ? 'pit' : 'hazard',
+          x: s.playtestLastDeathXPx,
+          y: s.playtestLastDeathYPx,
+          cause,
           tSec: s.playtestTimeSec,
         });
-        if (endlessRunner.isActive() && s.lives < prevLives) {
+        if (endlessRunner.isActive()) {
           const deadRes = endlessRunner.onPlayerDeath();
           chrome.setEndlessRunnerState(deadRes.snapshot);
+          if (deadRes.gameOver) {
+            stopPlaytestCommon();
+            statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+            return;
+          }
+        } else if (packRunner.isActive()) {
+          const deadRes = packRunner.onPlayerDeath();
+          chrome.setPackRunnerState(deadRes.snapshot);
+          if (deadRes.gameOver) {
+            stopPlaytestCommon();
+            statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+            return;
+          }
         }
       }
-      prevHearts = s.hearts;
-      prevLives = s.lives;
 
       if (s.playtestTimeSec >= 0 && (lastGhostSampleTime < 0 || s.playtestTimeSec - lastGhostSampleTime >= 0.06)) {
         lastGhostSampleTime = s.playtestTimeSec;
@@ -1501,12 +2320,35 @@ export async function bootBloodStudio(): Promise<void> {
           y: Math.round(s.playerYPx),
           vx: Math.round(s.playerVx * 48),
           vy: Math.round(-s.playerVy * 48),
-          onGround: false,
+          onGround: s.grounded,
           wonder: s.wonderActive,
           t: Math.round(s.playtestTimeSec * 100) / 100,
         });
         if (activeGhostSamples.length > 600) activeGhostSamples.shift();
       }
+
+      const totalEnemies =
+        (store.level.spiders?.length ?? 0) +
+        (store.level.jumping_spiders?.length ?? 0) +
+        (store.level.birds?.length ?? 0) +
+        (store.level.faster_birds?.length ?? 0) +
+        (store.level.fish?.length ?? 0) +
+        (store.level.faster_fish?.length ?? 0);
+      const condCheck = evaluateClearCondition(store.level, {
+        keysCollected: s.keysCollected,
+        totalKeys: s.totalKeys,
+        wonderCoinsCollected: s.wonderCoins,
+        totalWonderCoins: s.totalWonderCoins,
+        damageTaken: s.noDamage ? 0 : 1,
+        elapsedSec: s.playtestTimeSec,
+        enemiesRemaining: Math.max(0, totalEnemies - s.stomps),
+      });
+      const showCond = condCheck.condition !== 'reach_goal';
+      const pSwitchDur = Math.max(
+        0.1,
+        ...(store.level.p_switches ?? []).map((ps) => (typeof ps.duration === 'number' ? ps.duration : 8)),
+        8,
+      );
 
       chrome.setPlaytestState(true, {
         hearts: s.hearts,
@@ -1517,9 +2359,14 @@ export async function bootBloodStudio(): Promise<void> {
         wonder: s.wonderActive,
         cleared: s.playtestGoalReached,
         bestClearTimeSec: getBestClearForLevel(),
+        keysCollected: s.keysCollected,
+        totalKeys: s.totalKeys,
         wonderCoinsCollected: s.wonderCoins,
         totalWonderCoins: s.totalWonderCoins,
         pSwitchRemainingSec: s.pSwitchSec,
+        pSwitchDurationSec: pSwitchDur,
+        clearConditionLabel: showCond ? CLEAR_CONDITION_META[condCheck.condition].shortLabel : '',
+        clearConditionMet: condCheck.allowed,
       });
       gizmos?.render();
 
@@ -1534,6 +2381,7 @@ export async function bootBloodStudio(): Promise<void> {
         if (endlessRunner.isActive()) {
           const snap = endlessRunner.onStageCleared(s.playtestTimeSec, s.coins);
           chrome.setEndlessRunnerState(snap);
+          updateEndlessRichPresence(snap.streak, snap.biome);
           chrome.setSavedToast(`Endless Clear! Streak ${snap.streak}`, 'ok');
         } else if (packRunner.isActive()) {
           const res = packRunner.onStageCleared(s.playtestTimeSec, s.coins);
@@ -1541,11 +2389,16 @@ export async function bootBloodStudio(): Promise<void> {
           if (res.done) {
             const p = packRunner.getPack();
             if (p) verifiedPackSignatures.add(computePackVerifySignature(p));
+            chrome.setSavedToast(`Pack Clear! Score ${res.snapshot.score}`, 'ok');
+          } else {
+            chrome.setSavedToast('Cleared! Advancing to next stage…', 'ok');
+            clearPackAdvanceTimer();
+            packAdvanceTimer = setTimeout(() => {
+              packAdvanceTimer = null;
+              const nextStage = packRunner.advanceToNextStage();
+              if (nextStage && !disposed) startPackStagePlay(nextStage);
+            }, 1600);
           }
-          chrome.setSavedToast(
-            res.done ? `Pack Clear! Score ${res.snapshot.score}` : 'Cleared! Next stage ready',
-            'ok',
-          );
         } else {
           const cc = clearCheck.recordClear(s.playtestTimeSec);
           if (cc.allCleared) {
@@ -1567,19 +2420,19 @@ export async function bootBloodStudio(): Promise<void> {
   statsRaf = window.requestAnimationFrame(tickPlaytestStats);
 
   const get3dStats = (): Viewport3DStats => {
-    const qa = controller?.qa;
+    const rStats = controller?.getRenderStats();
     const rect = gameCanvas.getBoundingClientRect();
     const camX = playing ? (controller?.getHudSnapshot().camX ?? 4.35) : computeBloodEditCamX(lastPanXPx, rect.width || 1, rect.height || 1);
     return {
-      programCount: 10,
-      geometries: 0,
-      textures: qa?.texturesLoaded ?? 0,
-      tris: 0,
-      calls: 0,
+      programCount: rStats?.programs ?? 10,
+      geometries: rStats?.geometries ?? 0,
+      textures: rStats?.textures ?? 0,
+      tris: rStats?.tris ?? 0,
+      calls: rStats?.calls ?? 0,
       isReady: Boolean(controller),
       isPlaying: playing,
       lightingPreset: (store.level.defaultLighting || 'sunny') as LightingPreset,
-      contextLost: false,
+      contextLost: rStats?.contextLost ?? false,
       wonderPreview,
       status: controller ? 'ready' : 'loading',
       cameraX: camX,
@@ -1773,13 +2626,7 @@ export async function bootBloodStudio(): Promise<void> {
     unlockWithCreatorKey: onUnlockWithCreatorKey,
     setCameraPreset: (id: CameraPresetId) => setCameraPreset(id),
     getCameraPreset: () => cameraPreset,
-    capture3dSnapshot: () => {
-      try {
-        return gameCanvas.toDataURL('image/png');
-      } catch {
-        return null;
-      }
-    },
+    capture3dSnapshot: (w?: number, h?: number) => controller?.captureCanvasSnapshot(w, h) ?? null,
     getHistoryTimeline: () => store.getHistoryTimeline(),
     jumpToHistory: (index: number) => store.jumpToHistory(index),
     setRulersVisible: (visible: boolean) => actions.onToggleRulers?.(visible),
@@ -1807,6 +2654,7 @@ export async function bootBloodStudio(): Promise<void> {
     },
   };
   window.__EDITOR_READY__ = true;
+  registerStudioServiceWorker();
 
   window.addEventListener(
     'pagehide',
@@ -1814,6 +2662,12 @@ export async function bootBloodStudio(): Promise<void> {
       disposed = true;
       window.cancelAnimationFrame(statsRaf);
       window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('keydown', onKeyDown);
+      root.removeEventListener('dragover', onDragOver);
+      root.removeEventListener('drop', onDrop);
+      unsubscribeSteamEvents();
+      clearPackAdvanceTimer();
+      cancelPendingAutosave();
       if (syncTimer !== null) window.clearTimeout(syncTimer);
       aboutObserver?.disconnect();
       gamepadStudio.dispose();
