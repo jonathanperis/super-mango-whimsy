@@ -412,15 +412,120 @@ priv fn sort_f64_asc(mut xs: Vec<f64>) {
     }
 }
 
+priv fn lighting_preset_for_idx(idx: u32) -> mango_core.LightingPreset {
+    match idx {
+        1u32 => .MistyDawn,
+        2u32 => .GoldenHour,
+        3u32 => .TwilightDusk,
+        4u32 => .AlpenglowSunset,
+        _ => .Sunny,
+    }
+}
+
+priv fn apply_native_graphics_options(
+    mut cfg: mango_render.RenderPipelineConfig,
+    quality: u32,
+    gtao: bool,
+    dof: bool,
+    bloom: bool,
+) {
+    cfg.enable_ssao = gtao
+    cfg.enable_dof = dof
+    cfg.enable_bloom = bloom
+    if quality == 0u32 {
+        cfg.shadow_map_size = 512u32
+        cfg.enable_god_rays = false
+        cfg.enable_mist = false
+        cfg.enable_cas = false
+    } else if quality == 1u32 {
+        cfg.shadow_map_size = 768u32
+        cfg.enable_god_rays = true
+        cfg.enable_mist = true
+        cfg.enable_cas = false
+    } else {
+        cfg.shadow_map_size = 2048u32
+        cfg.enable_god_rays = true
+        cfg.enable_mist = true
+        cfg.enable_cas = true
+    }
+}
+
+priv fn parse_lobby_id_bytes(bs: [u8]) -> u64 {
+    let acc = 0u64
+    let seen = false
+    for i in 0..bs.len() {
+        let c = bs[i]
+        if c == 0u8 { break }
+        if c >= 48u8 && c <= 57u8 {
+            acc = acc * 10u64 + (c - 48u8).to_u64()
+            seen = true
+        }
+    }
+    if seen { acc } else { 0u64 }
+}
+
+priv fn sync_campaign_hud_telemetry(
+    mut hud: mango_studio_core.CampaignHudState,
+    fw: view mango_core.MangoFletchWorld,
+    doc: view mango_studio_core.StudioDoc,
+    total_coins: u32,
+    score: u32,
+    lives: u32,
+    audio_muted: bool,
+) {
+    hud.total_coins = total_coins
+    hud.total_wonder_coins = fw.total_wonder_coins
+    hud.score = score
+    hud.lives = lives
+    hud.audio_muted = audio_muted
+    hud.wonder_active = fw.wonder_active
+    hud.wonder_seed_collected = fw.wonder_seed_collected
+    hud.keys_collected = fw.keys_collected
+    hud.total_keys = fw.total_keys
+    hud.p_switch_sec = fw.p_switch_timer
+    let start_wx = mango_core.wx(doc.player_start_x.to_f64()).to_f32()
+    hud.checkpoint_active = fw.respawn_pos.x > start_wx + 0.5f32
+    let denom = std.f32.max(1.0f32, fw.world_w3d - 1.0f32)
+    hud.progress_01 = std.f32.clamp(fw.char_state.pos.x / denom, 0.0f32, 1.0f32)
+    match fw.clear_condition {
+        .ReachGoal => {
+            hud.clear_condition_label = ""
+            hud.clear_condition_met = false
+        },
+        .AllWonderCoins => {
+            hud.clear_condition_label = "ALL WHIMSY"
+            hud.clear_condition_met = fw.total_wonder_coins > 0u32 && fw.wonder_coins_collected >= fw.total_wonder_coins
+        },
+        .NoDamage => {
+            hud.clear_condition_label = "NO DAMAGE"
+            hud.clear_condition_met = fw.hurt_count == 0u32
+        },
+        .SpeedrunPar => {
+            hud.clear_condition_label = "PAR ${fw.par_time_sec.to_i32()}s"
+            hud.clear_condition_met = hud.timer_sec <= fw.par_time_sec
+        },
+        .ClearAllEnemies => {
+            let rem = 0u32
+            for ei in 0..fw.enemies.len() {
+                if fw.enemies[ei].alive && fw.enemies[ei].kind != mango_core.FW_ENEMY_FISH {
+                    rem = rem + 1u32
+                }
+            }
+            hud.clear_condition_label = "FOES ${rem} LEFT"
+            hud.clear_condition_met = rem == 0u32
+        },
+    }
+}
+
 priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs { fletch_core.Input } {
     let gp = fletch_core.is_gamepad_available(0u32)
     let wx = (if fletch_core.is_key_down(.D) || fletch_core.is_key_down(.Right) { 1.0f32 } else { 0.0f32 })
         - (if fletch_core.is_key_down(.A) || fletch_core.is_key_down(.Left) { 1.0f32 } else { 0.0f32 })
     let climb_y = (if fletch_core.is_key_down(.W) || fletch_core.is_key_down(.Up) { 1.0f32 } else { 0.0f32 })
         - (if fletch_core.is_key_down(.S) || fletch_core.is_key_down(.Down) { 1.0f32 } else { 0.0f32 })
-    let jump_pressed = fletch_core.is_key_pressed(.Space)
-    let jump_held = fletch_core.is_key_down(.Space)
-    let sprint = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
+    let jump_pressed = fletch_core.is_key_pressed(.Space) || fletch_core.is_key_pressed(.Z) || fletch_core.is_key_pressed(.K)
+    let jump_held = fletch_core.is_key_down(.Space) || fletch_core.is_key_down(.Z) || fletch_core.is_key_down(.K)
+    let sprint = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift) || fletch_core.is_key_down(.X) || fletch_core.is_key_down(.J)
     let gp_pressed = false
     let duck_held = fletch_core.is_key_down(.S) || fletch_core.is_key_down(.Down)
     let pause_pressed = fletch_core.is_key_pressed(.Escape)
@@ -433,10 +538,10 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
         if std.f32.abs(ay) > 0.3f32 { climb_y = std.f32.clamp(-ay, -1.0f32, 1.0f32) }
         else if fletch_core.is_gamepad_button_down(0u32, .DpadUp) { climb_y = 1.0f32 }
         else if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { climb_y = -1.0f32 }
-        if fletch_core.is_gamepad_button_pressed(0u32, .FaceDown) { jump_pressed = true }
-        if fletch_core.is_gamepad_button_down(0u32, .FaceDown) { jump_held = true }
-        if fletch_core.is_gamepad_button_down(0u32, .FaceLeft) || fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
-        if fletch_core.is_gamepad_button_pressed(0u32, .FaceRight) { gp_pressed = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .FaceDown) || fletch_core.is_gamepad_button_pressed(0u32, .FaceRight) { jump_pressed = true }
+        if fletch_core.is_gamepad_button_down(0u32, .FaceDown) || fletch_core.is_gamepad_button_down(0u32, .FaceRight) { jump_held = true }
+        if fletch_core.is_gamepad_button_down(0u32, .FaceLeft) || fletch_core.is_gamepad_button_down(0u32, .FaceUp) || fletch_core.is_gamepad_button_down(0u32, .RightBumper) || fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .LeftBumper) || fletch_core.get_gamepad_axis_movement(0u32, .LeftTrigger) > 0.35f32 { gp_pressed = true }
         if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { duck_held = true }
         if fletch_core.is_gamepad_button_pressed(0u32, .Start) { pause_pressed = true }
     }
@@ -1185,7 +1290,31 @@ pub fn run_interactive(
         seed_mock_workshop(mut st, ws1_j, ws2_j)
     }
     let hud = mango_studio_core.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
+    let stage_records: Vec<mango_studio_core.CampaignStageRecord> = []
+    let rec_disk_raw = try { std.sys.Fs.read_text("stage_records.json")? } catch {
+        std.sys.IoError { .. } => { out_line(tag, "[${tag}] stage_records.json absent or unreadable"); "" },
+        std.Malformed { .. } => { out_line(tag, "[${tag}] stage_records.json utf8 error"); "" },
+    }
+    if rec_disk_raw.len() > 0u64 {
+        stage_records = mango_studio_core.parse_stage_records_json(rec_disk_raw)
+    } else if boot_ok && boot_remote.len() > 0u64 {
+        let merged_r = mango_core.merge_cloud_envelopes([], boot_remote)
+        if merged_r.get_value("smw_stage_records_v1") is .Some(rem_rec) {
+            stage_records = mango_studio_core.parse_stage_records_json(rem_rec)
+        }
+    }
+    hud.cleared_stage_ranks = mango_studio_core.build_cleared_stage_ranks(stage_records)
     let campaign_lives = fw.initial_lives
+    let campaign_score = 0u32
+    let campaign_next_life_score = fw.score_per_life
+    let prev_wonder_seed = fw.wonder_seed_collected
+    let sim_accum = 0.0f32
+    let pending_jump_press = false
+    let pending_gp_press = false
+    let fixed_dt: f32 = 1.0f32 / 60.0f32
+    let last_vp_w = 1280
+    let last_vp_h = 720
+    sync_campaign_hud_telemetry(mut hud, fw, st.doc, renderer.stage.coins.len().to_u32(), campaign_score, campaign_lives, false)
     hud.steam_online = mango_steam.is_online()
     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
     hud.endless_mode = endless.is_active()
@@ -1218,6 +1347,35 @@ pub fn run_interactive(
         fletch_core.poll_events()
         pump_audio()
         let _cb = mango_steam.run_frame()
+        let ev_cb: [i32; 1] = [0]
+        let ev_rs: [i32; 1] = [0]
+        let ev_lb: [u8; 64] = [0u8; 64]
+        let ev_fr: [u8; 64] = [0u8; 64]
+        for _ev_i in 0..16u32 {
+            if mango_steam.MangoSteamSys.poll_event(mut ev_cb, mut ev_rs, mut ev_lb, mut ev_fr) == 0 {
+                break
+            }
+            if ev_cb[0] == 1 {
+                hud.steam_online = true
+            } else if ev_cb[0] == 2 {
+                hud.steam_online = false
+            } else if ev_cb[0] == 331 {
+                if ev_rs[0] != 0 && !in_studio && !hud.paused && !hud.victory && !hud.game_over {
+                    hud.paused = true
+                    sim_accum = 0.0f32
+                    pending_jump_press = false
+                    pending_gp_press = false
+                    audio.set_filter_state(true, fw.in_water_prev)
+                }
+            } else if ev_cb[0] == 333 {
+                let lid = parse_lobby_id_bytes(ev_lb)
+                if lid != 0u64 {
+                    let _ = mango_steam.MangoSteamSys.lobby_join(lid)
+                    hud.toast_text = "Joined Steam Lobby"
+                    toast_timer = 2.2f32
+                }
+            }
+        }
         let dt = std.f32.clamp(fletch_core.get_frame_time(), 0.001f32, 0.05f32)
         t_sec = t_sec + dt
         if toast_timer > 0.0f32 {
@@ -1227,18 +1385,28 @@ pub fn run_interactive(
         let audio_pos = math.Vec3.new(cam_rig.cam_x, cam_rig.target_y, 4.5f32)
         if (!in_studio || st.modal == .None) && fletch_core.is_key_pressed(.M) {
             let muted_now = audio.toggle_mute()
+            hud.audio_muted = muted_now
             hud.toast_text = if muted_now { "Audio Muted" } else { "Audio Unmuted" }
             toast_timer = 1.4f32
         }
         audio.set_filter_state(!in_studio && hud.paused, fw.in_water_prev)
         audio.update_streams(audio_pos)
 
+        let raw_w = fletch_2d.screen_width().to_i32()
+        let raw_h = fletch_2d.screen_height().to_i32()
+        let eff_w = std.num.max(320, if raw_w > 0 { raw_w } else { last_vp_w })
+        let eff_h = std.num.max(240, if raw_h > 0 { raw_h } else { last_vp_h })
+        if eff_w != last_vp_w || eff_h != last_vp_h {
+            last_vp_w = eff_w
+            last_vp_h = eff_h
+            renderer.resize(eff_w.to_u32(), eff_h.to_u32())
+            cam_rig.vp_aspect = eff_w.to_f32() / std.f32.max(1.0f32, eff_h.to_f32())
+        }
+        vp = fletch_core.Rect { x: 0, y: 0, w: eff_w, h: eff_h }
+
         fletch_core.begin_drawing()
         ui.begin_frame()
         if in_studio {
-            let cur_w = fletch_2d.screen_width().to_i32()
-            let cur_h = fletch_2d.screen_height().to_i32()
-            let vp = fletch_core.Rect { x: 0, y: 0, w: if cur_w > 0 { cur_w } else { 1280 }, h: if cur_h > 0 { cur_h } else { 720 } }
             let modal_before = st.modal
             st.shift_held = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
             st.space_held = fletch_core.is_key_down(.Space)
@@ -1684,90 +1852,110 @@ pub fn run_interactive(
             } else {
                 if st.mode == .Playtest && st.modal == .None {
                     let (p_inp, _) = read_live_gameplay_input()
-                    let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
-                    p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                    let eff_dt = if st.playtest_step_once {
+                    let is_single_step = st.playtest_step_once
+                    if is_single_step {
                         st.playtest_step_once = false
-                        1.0f32 / 60.0f32
-                    } else {
-                        dt * st.playtest_time_scale
                     }
+                    let eff_dt = if is_single_step { fixed_dt } else { dt * st.playtest_time_scale }
                     if eff_dt > 0.0001f32 {
-                        let pt_prev_hurt = fw.hurt_count
-                        let pt_prev_stomps = fw.stomps
-                        let rep = fw.step(p_inp, eff_dt)
-                        st.playtest_step_count = st.playtest_step_count + 1u64
-                        let _ = trigger_step_rumble(pt_prev_hurt, fw.hurt_count, pt_prev_stomps, rep)
-                        audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
-                        renderer.on_step_fx(rep, fw, eff_dt)
-                        mango_facing_right = rep.facing_dir >= 0i8
-                        pose_driver.on_step(rep, t_sec, eff_dt)
-                        mango_render.update_mango_animation_and_morphs(mut bank, rep, p_inp.sprint, t_sec)
-                        if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, false) }
-                        else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, false) }
-                        else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, false) }
-                        else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, false) }
-                        if rep.game_over {
-                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
-                            afb = mango_render.AudioFeedbackTracker.new()
-                            let (fr, _, _, _) = reset_mango_anim(mut bank)
-                            mango_facing_right = fr
-                            pose_driver.reset()
-                            st.playtest_time_sec = 0.0f32
-                            st.playtest_step_count = 0u64
-                            st.playtest_coins = 0u32
-                            st.playtest_wonder_coins = 0u32
-                            st.playtest_grounded = true
-                            st.playtest_goal_reached = false
-                            st.playtest_player_x = fw.char_state.pos.x
-                            st.playtest_player_y = fw.char_state.pos.y
-                            st.playtest_player_vx = 0.0f32
-                            st.playtest_player_vy = 0.0f32
-                            st.status_banner = "Playtest: Out of hearts - restarted"
+                        if p_inp.jump_pressed { pending_jump_press = true }
+                        if p_inp.ground_pound_pressed { pending_gp_press = true }
+                        if is_single_step {
+                            sim_accum = fixed_dt
                         } else {
-                            st.playtest_player_x = rep.player_pos.x
-                            st.playtest_player_y = rep.player_pos.y
-                            st.playtest_player_vx = rep.player_vel.x
-                            st.playtest_player_vy = rep.player_vel.y
-                            st.playtest_grounded = rep.grounded
-                            st.playtest_coins = rep.coins_collected
-                            st.playtest_wonder_coins = rep.wonder_coins_collected
-                            st.playtest_time_sec = st.playtest_time_sec + eff_dt
-                            if rep.goal_blocked_reason.len() > 0u64 {
-                                st.status_banner = rep.goal_blocked_reason.clone()
-                            }
-                            if rep.goal_reached && !st.playtest_goal_reached {
-                                if st.active_clear_check_seg < -1i32 {
-                                    st.status_banner = "Cursor playtest clear (test from Start/CP to verify)"
-                                } else {
-                                    let all_verified = st.doc.record_clear_check_segment(st.active_clear_check_seg)
-                                    if all_verified {
-                                        let dig = st.doc.clear_check_digest.clone()
-                                        if dig.len() > 0u64 {
-                                            let seen = for vi in 0..st.verified_digests.len() {
-                                                if st.verified_digests[vi] == dig { break true }
-                                            } else {
-                                                false
-                                            }
-                                            if !seen { st.verified_digests.push(dig) }
-                                            let cc_out = mango_studio_core.serialize_verified_digests_json(st.verified_digests)
-                                            let cc_b: [u8] = cc_out
-                                            let _ = save_bytes(tag, "clear_check_verified.json", cc_b)
-                                        }
-                                        let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
-                                        sync_steam_achievements(newly)
-                                        flush_steam_stats(tracker)
-                                        persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
-                                        st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                            sim_accum = std.f32.min(sim_accum + eff_dt, fixed_dt * 4.0f32)
+                        }
+                        let pt_steps: u32 = 0u32
+                        while sim_accum + 0.0007f32 >= fixed_dt && pt_steps < 4u32 {
+                            sim_accum = std.f32.max(0.0f32, sim_accum - fixed_dt)
+                            pt_steps = pt_steps + 1u32
+                            let step_inp = p_inp
+                            step_inp.jump_pressed = pending_jump_press
+                            step_inp.ground_pound_pressed = pending_gp_press
+                            pending_jump_press = false
+                            pending_gp_press = false
+                            let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                            step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                            let pt_prev_hurt = fw.hurt_count
+                            let pt_prev_stomps = fw.stomps
+                            let rep = fw.step(step_inp, fixed_dt)
+                            st.playtest_step_count = st.playtest_step_count + 1u64
+                            let _ = trigger_step_rumble(pt_prev_hurt, fw.hurt_count, pt_prev_stomps, rep)
+                            audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                            renderer.on_step_fx(rep, fw, fixed_dt)
+                            mango_facing_right = rep.facing_dir >= 0i8
+                            pose_driver.on_step(rep, t_sec, fixed_dt)
+                            mango_render.update_mango_animation_and_morphs(mut bank, rep, step_inp.sprint, t_sec)
+                            if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, hud.reduced_shake) }
+                            else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, hud.reduced_shake) }
+                            else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, hud.reduced_shake) }
+                            else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, hud.reduced_shake) }
+                            if rep.game_over {
+                                sim_accum = 0.0f32
+                                pending_jump_press = false
+                                pending_gp_press = false
+                                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                let (fr, _, _, _) = reset_mango_anim(mut bank)
+                                mango_facing_right = fr
+                                pose_driver.reset()
+                                st.playtest_time_sec = 0.0f32
+                                st.playtest_step_count = 0u64
+                                st.playtest_coins = 0u32
+                                st.playtest_wonder_coins = 0u32
+                                st.playtest_grounded = true
+                                st.playtest_goal_reached = false
+                                st.playtest_player_x = fw.char_state.pos.x
+                                st.playtest_player_y = fw.char_state.pos.y
+                                st.playtest_player_vx = 0.0f32
+                                st.playtest_player_vy = 0.0f32
+                                st.status_banner = "Playtest: Out of hearts - restarted"
+                                break
+                            } else {
+                                st.playtest_player_x = rep.player_pos.x
+                                st.playtest_player_y = rep.player_pos.y
+                                st.playtest_player_vx = rep.player_vel.x
+                                st.playtest_player_vy = rep.player_vel.y
+                                st.playtest_grounded = rep.grounded
+                                st.playtest_coins = rep.coins_collected
+                                st.playtest_wonder_coins = rep.wonder_coins_collected
+                                st.playtest_time_sec = st.playtest_time_sec + fixed_dt
+                                if rep.goal_blocked_reason.len() > 0u64 {
+                                    st.status_banner = rep.goal_blocked_reason.clone()
+                                }
+                                if rep.goal_reached && !st.playtest_goal_reached {
+                                    if st.active_clear_check_seg < -1i32 {
+                                        st.status_banner = "Cursor playtest clear (test from Start/CP to verify)"
                                     } else {
-                                        let pend_n = st.doc.pending_clear_check_count()
-                                        st.status_banner = "Segment cleared! ${pend_n} ClearCheck segment(s) left (F4)"
+                                        let all_verified = st.doc.record_clear_check_segment(st.active_clear_check_seg)
+                                        if all_verified {
+                                            let dig = st.doc.clear_check_digest.clone()
+                                            if dig.len() > 0u64 {
+                                                let seen = for vi in 0..st.verified_digests.len() {
+                                                    if st.verified_digests[vi] == dig { break true }
+                                                } else {
+                                                    false
+                                                }
+                                                if !seen { st.verified_digests.push(dig) }
+                                                let cc_out = mango_studio_core.serialize_verified_digests_json(st.verified_digests)
+                                                let cc_b: [u8] = cc_out
+                                                let _ = save_bytes(tag, "clear_check_verified.json", cc_b)
+                                            }
+                                            let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                                            sync_steam_achievements(newly)
+                                            flush_steam_stats(tracker)
+                                            persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
+                                            st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                                        } else {
+                                            let pend_n = st.doc.pending_clear_check_count()
+                                            st.status_banner = "Segment cleared! ${pend_n} ClearCheck segment(s) left (F4)"
+                                        }
                                     }
                                 }
+                                st.playtest_goal_reached = rep.goal_reached
                             }
-                            st.playtest_goal_reached = rep.goal_reached
+                            if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, hud.reduced_shake) }
                         }
-                        if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, false) }
                     }
                 }
                 let focus_x = if st.mode == .Playtest { st.playtest_player_x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }
@@ -1809,135 +1997,216 @@ pub fn run_interactive(
             }
         } else {
             let (p_inp, pause_pressed) = read_live_gameplay_input()
-            if pause_pressed && !hud.victory && !hud.game_over {
-                hud.paused = !hud.paused
-                audio.set_filter_state(hud.paused, fw.in_water_prev)
-                if hud.paused {
-                    let _ = audio.play_sfx_id_at(audio.sfx_pause_open_id, fw.char_state.pos, 0.56f32)
+            let key_restart = fletch_core.is_key_pressed(.R)
+            let key_pause = fletch_core.is_key_pressed(.P)
+            let key_timer = fletch_core.is_key_pressed(.T)
+            let key_help = fletch_core.is_key_pressed(.F1)
+            let key_enter = fletch_core.is_key_pressed(.Enter)
+            if (pause_pressed || key_pause) && !hud.victory && !hud.game_over {
+                if hud.controls_help_open {
+                    hud.controls_help_open = false
+                } else {
+                    hud.paused = !hud.paused
+                    sim_accum = 0.0f32
+                    pending_jump_press = false
+                    pending_gp_press = false
+                    audio.set_filter_state(hud.paused, fw.in_water_prev)
+                    if hud.paused {
+                        let _ = audio.play_sfx_id_at(audio.sfx_pause_open_id, fw.char_state.pos, 0.56f32)
+                    }
                 }
             }
-            if hit_stop_timer > 0.0f32 {
-                hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - dt)
-            } else if !hud.paused && !hud.victory && !hud.game_over && !hud.stage_picker_open {
-                let prev_coins = fw.coins_collected
-                let prev_wc = fw.wonder_coins_collected
-                let prev_stomps = fw.stomps
-                let prev_hurt = fw.hurt_count
-                let prev_keys = fw.keys_collected
-                let prev_ps = fw.p_switches_triggered
-                let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
-                p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                let rep = fw.step(p_inp, dt)
-                let _ = trigger_step_rumble(prev_hurt, fw.hurt_count, prev_stomps, rep)
-                audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
-                renderer.on_step_fx(rep, fw, dt)
-                mango_facing_right = rep.facing_dir >= 0i8
-                pose_driver.on_step(rep, t_sec, dt)
-                mango_render.update_mango_animation_and_morphs(mut bank, rep, p_inp.sprint, t_sec)
-                if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, false) }
-                else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, false) }
-                else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, false) }
-                else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, false) }
-                if rep.coins_collected > prev_coins { tracker.record_coin_collected(rep.coins_collected - prev_coins) }
-                if rep.wonder_coins_collected > prev_wc { tracker.record_wonder_coin_collected() }
-                if rep.stomps > prev_stomps { sync_steam_achievements(tracker.record_enemy_stomped()) }
-                if rep.keys_collected > prev_keys { sync_steam_achievements(tracker.record_key_collected()) }
-                if rep.p_switches_triggered > prev_ps { sync_steam_achievements(tracker.record_p_switch_activated()) }
-                if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, false) }
-                if rep.hit_stop_sec > hit_stop_timer { hit_stop_timer = rep.hit_stop_sec }
-                if rep.goal_blocked_reason.len() > 0u64 {
-                    hud.toast_text = rep.goal_blocked_reason
-                    toast_timer = 2.6f32
+            if key_timer {
+                hud.show_timer = !hud.show_timer
+                hud.toast_text = if hud.show_timer { "Timer Shown" } else { "Timer Hidden" }
+                toast_timer = 1.2f32
+            }
+            if key_help && !hud.victory && !hud.game_over {
+                hud.controls_help_open = !hud.controls_help_open
+                if hud.controls_help_open {
+                    hud.paused = true
+                    sim_accum = 0.0f32
+                    pending_jump_press = false
+                    pending_gp_press = false
                 }
-                hud.hearts = rep.hearts
-                hud.max_hearts = rep.max_hearts
-                hud.coins = rep.coins_collected
-                hud.wonder_coins = rep.wonder_coins_collected
-                hud.green_stars = rep.green_stars_collected
-                hud.star_power_sec = rep.star_power_timer
-                hud.timer_sec = hud.timer_sec + dt
-                if rep.game_over || rep.life_lost {
-                    if pack_runner.is_active() {
-                        let (go, left) = pack_runner.on_player_death()
-                        hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
-                        toast_timer = 2.4f32
-                        if go { hud.game_over = true }
-                        else {
-                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
-                            afb = mango_render.AudioFeedbackTracker.new()
-                            hud.hearts = fw.hearts
-                        }
-                    } else if endless.is_active() {
-                        let (go, left) = endless.on_player_death()
-                        hud.endless_lives = left
-                        if go {
-                            st.endless_last_streak = endless.streak
-                            st.endless_last_reason = "Out of lives on ${st.doc.name}"
-                            hud.game_over = true
-                        }
-                        else {
-                            fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
-                            afb = mango_render.AudioFeedbackTracker.new()
-                            hud.hearts = fw.hearts
-                        }
-                    } else {
-                        if campaign_lives > 0u32 { campaign_lives = campaign_lives - 1u32 }
-                        if campaign_lives > 0u32 {
-                            fw.respawn_at_checkpoint()
-                            cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
-                            afb = mango_render.AudioFeedbackTracker.new()
-                            hud.hearts = fw.hearts
-                            hud.game_over = false
-                            hud.toast_text = "Checkpoint Respawn · x${campaign_lives}"
+            }
+            if !hud.paused && !hud.victory && !hud.game_over && !hud.stage_picker_open {
+                if p_inp.jump_pressed { pending_jump_press = true }
+                if p_inp.ground_pound_pressed { pending_gp_press = true }
+                sim_accum = std.f32.min(sim_accum + dt, fixed_dt * 4.0f32)
+                let c_steps: u32 = 0u32
+                while sim_accum + 0.0007f32 >= fixed_dt && c_steps < 4u32 {
+                    sim_accum = std.f32.max(0.0f32, sim_accum - fixed_dt)
+                    c_steps = c_steps + 1u32
+                    if hit_stop_timer > 0.0f32 {
+                        hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - fixed_dt)
+                        continue
+                    }
+                    let step_inp = p_inp
+                    step_inp.jump_pressed = pending_jump_press
+                    step_inp.ground_pound_pressed = pending_gp_press
+                    pending_jump_press = false
+                    pending_gp_press = false
+                    let prev_coins = fw.coins_collected
+                    let prev_wc = fw.wonder_coins_collected
+                    let prev_stomps = fw.stomps
+                    let prev_hurt = fw.hurt_count
+                    let prev_keys = fw.keys_collected
+                    let prev_ps = fw.p_switches_triggered
+                    let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                    step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                    let rep = fw.step(step_inp, fixed_dt)
+                    let _ = trigger_step_rumble(prev_hurt, fw.hurt_count, prev_stomps, rep)
+                    audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
+                    renderer.on_step_fx(rep, fw, fixed_dt)
+                    mango_facing_right = rep.facing_dir >= 0i8
+                    pose_driver.on_step(rep, t_sec, fixed_dt)
+                    mango_render.update_mango_animation_and_morphs(mut bank, rep, step_inp.sprint, t_sec)
+                    if rep.jumped { cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, hud.reduced_shake) }
+                    else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, hud.reduced_shake) }
+                    else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, hud.reduced_shake) }
+                    else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, hud.reduced_shake) }
+                    if rep.coins_collected > prev_coins { tracker.record_coin_collected(rep.coins_collected - prev_coins) }
+                    if rep.wonder_coins_collected > prev_wc { tracker.record_wonder_coin_collected() }
+                    if rep.stomps > prev_stomps { sync_steam_achievements(tracker.record_enemy_stomped()) }
+                    if rep.keys_collected > prev_keys { sync_steam_achievements(tracker.record_key_collected()) }
+                    if rep.p_switches_triggered > prev_ps { sync_steam_achievements(tracker.record_p_switch_activated()) }
+                    if rep.wonder_seed_collected && !prev_wonder_seed {
+                        sync_steam_achievements(tracker.record_wonder_seed_collected())
+                        flush_steam_stats(tracker)
+                    }
+                    prev_wonder_seed = rep.wonder_seed_collected
+                    campaign_score = fw.coins_collected * fw.coin_score + fw.wonder_coins_collected * 500u32 + fw.bonus_score
+                    if rep.extra_life_gained {
+                        campaign_lives = std.num.min(99u32, campaign_lives + 1u32)
+                    }
+                    while campaign_score >= campaign_next_life_score {
+                        campaign_lives = std.num.min(99u32, campaign_lives + 1u32)
+                        campaign_next_life_score = campaign_next_life_score + fw.score_per_life
+                    }
+                    if rep.shake_impulse > 0.0f32 { cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, hud.reduced_shake) }
+                    if rep.hit_stop_sec > hit_stop_timer { hit_stop_timer = rep.hit_stop_sec }
+                    if rep.goal_blocked_reason.len() > 0u64 {
+                        hud.toast_text = rep.goal_blocked_reason
+                        toast_timer = 2.6f32
+                    }
+                    hud.hearts = rep.hearts
+                    hud.max_hearts = rep.max_hearts
+                    hud.coins = rep.coins_collected
+                    hud.wonder_coins = rep.wonder_coins_collected
+                    hud.green_stars = rep.green_stars_collected
+                    hud.star_power_sec = rep.star_power_timer
+                    hud.timer_sec = hud.timer_sec + fixed_dt
+                    if rep.game_over || rep.life_lost {
+                        sim_accum = 0.0f32
+                        pending_jump_press = false
+                        pending_gp_press = false
+                        if pack_runner.is_active() {
+                            let (go, left) = pack_runner.on_player_death()
+                            hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
                             toast_timer = 2.4f32
+                            if go { hud.game_over = true }
+                            else {
+                                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                hud.hearts = fw.hearts
+                            }
+                        } else if endless.is_active() {
+                            let (go, left) = endless.on_player_death()
+                            hud.endless_lives = left
+                            if go {
+                                st.endless_last_streak = endless.streak
+                                st.endless_last_reason = "Out of lives on ${st.doc.name}"
+                                hud.game_over = true
+                            }
+                            else {
+                                fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                hud.hearts = fw.hearts
+                            }
                         } else {
-                            hud.hearts = 0u32
-                            hud.game_over = true
+                            if campaign_lives > 0u32 { campaign_lives = campaign_lives - 1u32 }
+                            if campaign_lives > 0u32 {
+                                fw.respawn_at_checkpoint()
+                                cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                                afb = mango_render.AudioFeedbackTracker.new()
+                                hud.hearts = fw.hearts
+                                hud.game_over = false
+                                hud.toast_text = "Checkpoint Respawn · x${campaign_lives}"
+                                toast_timer = 2.4f32
+                            } else {
+                                hud.hearts = 0u32
+                                hud.game_over = true
+                            }
                         }
+                        break
+                    } else if rep.goal_reached {
+                        sim_accum = 0.0f32
+                        pending_jump_press = false
+                        pending_gp_press = false
+                        let total_c = renderer.stage.coins.len().to_u32()
+                        let all_c = total_c > 0u32 && rep.coins_collected >= total_c
+                        let no_dmg = fw.hurt_count == 0u32
+                        let u_par = hud.timer_sec <= fw.par_time_sec
+                        let rank_s = mango_studio_core.compute_stage_clear_rank(all_c, no_dmg, u_par, rep.wonder_coins_collected, fw.total_wonder_coins, rep.wonder_seed_collected)
+                        let (is_pb, prev_pb) = mango_studio_core.upsert_stage_record(mut stage_records, st.doc.id, hud.timer_sec, campaign_score, all_c, no_dmg, u_par, rank_s, rep.wonder_coins_collected, rep.wonder_seed_collected)
+                        let is_s = rank_s == "S"
+                        hud.victory_rank = rank_s
+                        hud.victory_all_coins = all_c
+                        hud.victory_no_damage = no_dmg
+                        hud.victory_under_par = u_par
+                        hud.victory_par_time = fw.par_time_sec
+                        hud.victory_is_new_pb = is_pb
+                        hud.victory_prev_pb_sec = prev_pb
+                        hud.cleared_stage_ranks = mango_studio_core.build_cleared_stage_ranks(stage_records)
+                        let rec_json = mango_studio_core.serialize_stage_records_json(stage_records)
+                        let rec_bytes: [u8] = rec_json
+                        let _ = save_bytes(tag, "stage_records.json", rec_bytes)
+                        let rec_ts: i64 = (std.sys.Clock.now() / 1000000u64).to_i64()
+                        for ri in 0..cloud_entries.len() {
+                            if cloud_entries[ri].ts >= rec_ts { rec_ts = cloud_entries[ri].ts + 1i64 }
+                        }
+                        mango_core.upsert_cloud_entry(mut cloud_entries, "smw_stage_records_v1", rec_json, rec_ts)
+                        let newly = tracker.record_stage_clear(mango_core.StageClearInput {
+                            stage_id: st.doc.id.clone(),
+                            phase_code: "${hud.active_world}-${hud.active_phase}",
+                            world_number: hud.active_world,
+                            is_custom_stage: hud.active_world == 0u32,
+                            is_s_rank: is_s,
+                            no_damage: no_dmg,
+                            under_par: u_par,
+                            all_wonder_coins: fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= fw.total_wonder_coins,
+                            has_wonder_seed: rep.wonder_seed_collected,
+                            used_key: fw.keys_collected > 0u32,
+                            used_p_switch: fw.p_switches_triggered > 0u32,
+                        })
+                        sync_steam_achievements(newly)
+                        flush_steam_stats(tracker)
+                        persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
+                        hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
+                        if pack_runner.is_active() {
+                            let (done, psn_opt) = pack_runner.on_stage_cleared(hud.timer_sec, rep.coins_collected)
+                            if psn_opt is .Some(psn) {
+                                hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
+                                toast_timer = 2.6f32
+                            }
+                        } else if endless.is_active() {
+                            if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
+                                hud.endless_streak = esn.streak
+                                hud.endless_lives = esn.lives_remaining
+                                hud.endless_score = esn.score
+                                st.endless_last_streak = esn.streak
+                                if esn.streak > st.endless_best_streak { st.endless_best_streak = esn.streak }
+                            }
+                        }
+                        hud.victory = true
+                        break
                     }
-                } else if rep.goal_reached {
-                    let total_c = renderer.stage.coins.len().to_u32()
-                    let all_c = total_c > 0u32 && rep.coins_collected >= total_c
-                    let no_dmg = fw.hurt_count == 0u32
-                    let u_par = hud.timer_sec <= fw.par_time_sec
-                    let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
-                    let w_pts = std.num.min(3u32, rep.wonder_coins_collected) + (if rep.wonder_seed_collected { 1u32 } else { 0u32 })
-                    let is_s = (m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)
-                    let newly = tracker.record_stage_clear(mango_core.StageClearInput {
-                        stage_id: st.doc.id.clone(),
-                        phase_code: "${hud.active_world}-${hud.active_phase}",
-                        world_number: hud.active_world,
-                        is_custom_stage: hud.active_world == 0u32,
-                        is_s_rank: is_s,
-                        no_damage: no_dmg,
-                        under_par: u_par,
-                        all_wonder_coins: fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= fw.total_wonder_coins,
-                        has_wonder_seed: rep.wonder_seed_collected,
-                        used_key: fw.keys_collected > 0u32,
-                        used_p_switch: fw.p_switches_triggered > 0u32,
-                    })
-                    sync_steam_achievements(newly)
-                    flush_steam_stats(tracker)
-                    persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
-                    hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
-                    if pack_runner.is_active() {
-                        let (done, psn_opt) = pack_runner.on_stage_cleared(hud.timer_sec, rep.coins_collected)
-                        if psn_opt is .Some(psn) {
-                            hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
-                            toast_timer = 2.6f32
-                        }
-                    } else if endless.is_active() {
-                        if endless.on_stage_cleared(hud.timer_sec, rep.coins_collected) is .Some(esn) {
-                            hud.endless_streak = esn.streak
-                            hud.endless_lives = esn.lives_remaining
-                            hud.endless_score = esn.score
-                            st.endless_last_streak = esn.streak
-                            if esn.streak > st.endless_best_streak { st.endless_best_streak = esn.streak }
-                        }
-                    }
-                    hud.victory = true
                 }
             } else if hud.victory && !hud.paused {
+                sim_accum = 0.0f32
+                pending_jump_press = false
+                pending_gp_press = false
                 if !fw.char_state.grounded {
                     let qf_v = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(fw.player_collider).with_sensors(false)
                     let next_vy = std.f32.max(fw.char_state.vel.y - 16.6667f32 * dt, -11.6667f32)
@@ -1954,13 +2223,17 @@ pub fn run_interactive(
                 }
                 pose_driver.step_victory(dt)
                 bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
+            } else {
+                sim_accum = 0.0f32
+                pending_jump_press = false
+                pending_gp_press = false
             }
             let ppos = fw.char_state.pos
             let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
             let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
             cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor
             cam_rig.lookahead_max_px = fw.cam_lookahead_max
-            let live_cam = cam_rig.step_full(dt, t_sec, ppos.x, ppos.y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
+            let live_cam = cam_rig.step_full(dt, t_sec, ppos.x, ppos.y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, hud.reduced_shake)
             renderer.shake_amp = 0.0f32
             let mpose = pose_driver.to_pose(
                 mango_core.px_from_wx(ppos.x.to_f64()),
@@ -1970,7 +2243,26 @@ pub fn run_interactive(
             let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
             let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
             renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, full_vp, mango_render.LiveFrameOptions { clear_bg: true, draw_debug: false }, fw)
+            sync_campaign_hud_telemetry(mut hud, fw, st.doc, renderer.stage.coins.len().to_u32(), campaign_score, campaign_lives, hud.audio_muted)
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
+            if hr.settings_changed {
+                apply_native_graphics_options(mut renderer.config, hud.gfx_quality, hud.gfx_gtao, hud.gfx_dof, hud.gfx_bloom)
+            }
+            if hr.lighting_changed {
+                renderer.apply_live_lighting(lighting_preset_for_idx(hud.lighting_mood_idx))
+            }
+            if hr.audio_changed {
+                audio.set_volumes(hud.master_vol, hud.music_vol, hud.sfx_vol, 0.24f32)
+            }
+            if hr.toggle_mute_clicked {
+                hud.audio_muted = audio.toggle_mute()
+            }
+            if key_restart || (key_enter && hud.game_over) {
+                hr.replay_clicked = true
+            }
+            if key_enter && hud.victory {
+                hr.next_stage_clicked = true
+            }
             if hr.switch_to_studio {
                 pack_runner.stop()
                 if saved_studio_doc is .Some(_) {
@@ -2134,7 +2426,11 @@ pub fn run_interactive(
                 hud.hearts = fw.hearts
                 hud.max_hearts = fw.max_hearts
                 hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
-                hud.paused = false; hud.victory = false; hud.game_over = false
+                hud.paused = false; hud.victory = false; hud.game_over = false; hud.controls_help_open = false
+                campaign_score = 0u32
+                campaign_next_life_score = fw.score_per_life
+                prev_wonder_seed = false
+                sim_accum = 0.0f32; pending_jump_press = false; pending_gp_press = false
             }
             let load_sid: Option<str> = if hr.next_stage_clicked {
                 if pack_runner.is_active() {
@@ -2222,8 +2518,12 @@ pub fn run_interactive(
                 hud.hearts = fw.hearts
                 hud.max_hearts = fw.max_hearts
                 hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
-                hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
+                hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false; hud.controls_help_open = false
                 campaign_lives = fw.initial_lives
+                campaign_score = 0u32
+                campaign_next_life_score = fw.score_per_life
+                prev_wonder_seed = false
+                sim_accum = 0.0f32; pending_jump_press = false; pending_gp_press = false
                 let ls_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
                 let ls_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
                 update_rich_presence(hud.stage_name, ls_pc, hud.biome, ls_mode, if endless.is_active() { endless.streak } else { 0u32 })

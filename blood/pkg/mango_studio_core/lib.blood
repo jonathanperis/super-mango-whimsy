@@ -15,6 +15,174 @@ pub fn StudioMode.is_editing(m: StudioMode) -> bool {
     }
 }
 
+pub struct CampaignStageRecord {
+    pub stage_id: str = ""
+    pub cleared: bool = false
+    pub best_time_sec: f32 = 0.0f32
+    pub best_score: u32 = 0u32
+    pub all_coins: bool = false
+    pub no_damage: bool = false
+    pub under_par: bool = false
+    pub best_rank: str = "C"
+    pub wonder_coins: u32 = 0u32
+    pub has_wonder_seed: bool = false
+}
+
+pub fn stage_rank_order(rank: str) -> u32 {
+    if rank == "S" { 4u32 }
+    else if rank == "A" { 3u32 }
+    else if rank == "B" { 2u32 }
+    else if rank == "C" { 1u32 }
+    else { 0u32 }
+}
+
+pub fn compute_stage_clear_rank(
+    all_coins: bool,
+    no_damage: bool,
+    under_par: bool,
+    wonder_coins: u32,
+    wonder_total: u32,
+    has_seed: bool,
+) -> str {
+    let _ = wonder_total
+    let m_stars = (if all_coins { 1u32 } else { 0u32 })
+        + (if no_damage { 1u32 } else { 0u32 })
+        + (if under_par { 1u32 } else { 0u32 })
+    let w_pts = std.num.min(3u32, wonder_coins) + (if has_seed { 1u32 } else { 0u32 })
+    let tot = m_stars + w_pts
+    if tot >= 6u32 || (m_stars == 3u32 && wonder_coins >= 2u32) {
+        "S"
+    } else if tot >= 4u32 {
+        "A"
+    } else if tot >= 2u32 {
+        "B"
+    } else {
+        "C"
+    }
+}
+
+pub fn upsert_stage_record(
+    mut records: Vec<CampaignStageRecord>,
+    stage_id: str,
+    time_sec: f32,
+    score: u32,
+    all_coins: bool,
+    no_damage: bool,
+    under_par: bool,
+    rank: str,
+    wonder_coins: u32,
+    has_seed: bool,
+) -> (bool, f32) {
+    for i in 0..records.len() {
+        if records[i].stage_id == stage_id {
+            let prev_best = if records[i].cleared { records[i].best_time_sec } else { -1.0f32 }
+            let is_new_pb = prev_best < 0.0f32 || time_sec < prev_best
+            if is_new_pb { records[i].best_time_sec = time_sec }
+            if score > records[i].best_score { records[i].best_score = score }
+            records[i].cleared = true
+            records[i].all_coins = records[i].all_coins || all_coins
+            records[i].no_damage = records[i].no_damage || no_damage
+            records[i].under_par = records[i].under_par || under_par
+            if stage_rank_order(rank) > stage_rank_order(records[i].best_rank) {
+                records[i].best_rank = rank.clone()
+            }
+            if wonder_coins > records[i].wonder_coins { records[i].wonder_coins = wonder_coins }
+            records[i].has_wonder_seed = records[i].has_wonder_seed || has_seed
+            return (is_new_pb, prev_best)
+        }
+    }
+    records.push(CampaignStageRecord {
+        stage_id: stage_id.clone(),
+        cleared: true,
+        best_time_sec: time_sec,
+        best_score: score,
+        all_coins,
+        no_damage,
+        under_par,
+        best_rank: rank.clone(),
+        wonder_coins,
+        has_wonder_seed: has_seed,
+    })
+    (true, -1.0f32)
+}
+
+pub fn serialize_stage_records_json(records: view Vec<CampaignStageRecord>) -> str {
+    let out = "{\"records\":["
+    for i in 0..records.len() {
+        if i > 0u64 { out.push(",") }
+        let r = records[i]
+        out.push("{\"id\":${mango_core.json_quote_str(r.stage_id)},\"cleared\":${if r.cleared { "true" } else { "false" }},\"best_time_sec\":${r.best_time_sec},\"best_score\":${r.best_score},\"all_coins\":${if r.all_coins { "true" } else { "false" }},\"no_damage\":${if r.no_damage { "true" } else { "false" }},\"under_par\":${if r.under_par { "true" } else { "false" }},\"best_rank\":${mango_core.json_quote_str(r.best_rank)},\"wonder_coins\":${r.wonder_coins},\"has_wonder_seed\":${if r.has_wonder_seed { "true" } else { "false" }}}")
+    }
+    out.push("]}")
+    out
+}
+
+priv fn rec_bool(node: view std.json.DocNode, key: str, fallback: bool) -> bool {
+    match node.get(key) {
+        .Some(v) => match v.as_bool() { .Some(b) => b, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn rec_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
+    match node.get(key) {
+        .Some(v) => match v.as_f64() { .Some(f) => f.to_f32(), .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn rec_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
+    match node.get(key) {
+        .Some(v) => match v.as_i64() { .Some(n) => if n >= 0i64 { n.to_u32() } else { fallback }, .None => fallback },
+        .None => fallback,
+    }
+}
+
+priv fn rec_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => fallback },
+        .None => fallback,
+    }
+}
+
+pub fn parse_stage_records_json(raw: str) -> Vec<CampaignStageRecord> {
+    let out: Vec<CampaignStageRecord> = []
+    if raw.len() == 0u64 { return out }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(jd) = parsed else { return out }
+    if jd.root().get("records") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(it) {
+                let sid = rec_str(it, "id", "")
+                if sid.len() == 0u64 { continue }
+                out.push(CampaignStageRecord {
+                    stage_id: sid,
+                    cleared: rec_bool(it, "cleared", false),
+                    best_time_sec: rec_f32(it, "best_time_sec", 0.0f32),
+                    best_score: rec_u32(it, "best_score", 0u32),
+                    all_coins: rec_bool(it, "all_coins", false),
+                    no_damage: rec_bool(it, "no_damage", false),
+                    under_par: rec_bool(it, "under_par", false),
+                    best_rank: rec_str(it, "best_rank", "C"),
+                    wonder_coins: rec_u32(it, "wonder_coins", 0u32),
+                    has_wonder_seed: rec_bool(it, "has_wonder_seed", false),
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn build_cleared_stage_ranks(records: view Vec<CampaignStageRecord>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..records.len() {
+        if records[i].cleared {
+            out.push((records[i].stage_id.clone(), records[i].best_rank.clone()))
+        }
+    }
+    out
+}
+
 pub struct CampaignHudState {
     pub active_world: u32 = 1u32
     pub active_phase: u32 = 1u32
@@ -38,6 +206,39 @@ pub struct CampaignHudState {
     pub endless_score: u32 = 0u32
     pub star_power_sec: f32 = 0.0f32
     pub toast_text: str = ""
+    pub total_coins: u32 = 0u32
+    pub total_wonder_coins: u32 = 3u32
+    pub score: u32 = 0u32
+    pub lives: u32 = 3u32
+    pub progress_01: f32 = 0.0f32
+    pub checkpoint_active: bool = false
+    pub wonder_active: bool = false
+    pub wonder_seed_collected: bool = false
+    pub keys_collected: u32 = 0u32
+    pub total_keys: u32 = 0u32
+    pub p_switch_sec: f32 = 0.0f32
+    pub clear_condition_label: str = ""
+    pub clear_condition_met: bool = false
+    pub show_timer: bool = true
+    pub reduced_shake: bool = false
+    pub gfx_quality: u32 = 2u32
+    pub gfx_gtao: bool = true
+    pub gfx_dof: bool = true
+    pub gfx_bloom: bool = true
+    pub lighting_mood_idx: u32 = 0u32
+    pub audio_muted: bool = false
+    pub master_vol: f32 = 0.78f32
+    pub music_vol: f32 = 0.36f32
+    pub sfx_vol: f32 = 0.90f32
+    pub victory_rank: str = "C"
+    pub victory_all_coins: bool = false
+    pub victory_no_damage: bool = false
+    pub victory_under_par: bool = false
+    pub victory_par_time: f32 = 28.0f32
+    pub victory_is_new_pb: bool = false
+    pub victory_prev_pb_sec: f32 = -1.0f32
+    pub cleared_stage_ranks: Vec<(str, str)> = []
+    pub controls_help_open: bool = false
 }
 
 pub fn CampaignHudState.new(stage_name: str, biome: mango_core.BiomeId, world: u32, phase: u32) -> CampaignHudState {

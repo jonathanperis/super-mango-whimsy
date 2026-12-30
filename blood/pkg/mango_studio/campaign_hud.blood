@@ -9,9 +9,40 @@ pub struct CampaignHudResult {
     pub open_picker_clicked: bool = false
     pub start_endless_clicked: bool = false
     pub selected_stage_id: Option<str> = .None
+    pub settings_changed: bool = false
+    pub lighting_changed: bool = false
+    pub audio_changed: bool = false
+    pub toggle_mute_clicked: bool = false
 }
 
-/// Renders the Campaign top HUD bar plus optional World 1-7 picker, Pause, and Victory modals.
+priv fn quality_label(q: u32) -> str {
+    if q == 0u32 { "Balanced" }
+    else if q == 1u32 { "High" }
+    else if q == 3u32 { "Cinematic" }
+    else { "Ultra" }
+}
+
+priv fn lighting_label(idx: u32) -> str {
+    if idx == 1u32 { "Misty" }
+    else if idx == 2u32 { "Golden" }
+    else if idx == 3u32 { "Dusk" }
+    else if idx == 4u32 { "Sunset" }
+    else { "Sunny" }
+}
+
+priv fn stage_rank_for(ranks: view Vec<(str, str)>, sid: str) -> str {
+    for i in 0..ranks.len() {
+        if ranks[i].0 == sid { return ranks[i].1.clone() }
+    }
+    ""
+}
+
+priv fn clamp_vol(v: f32) -> f32 {
+    std.f32.clamp(v, 0.0f32, 1.0f32)
+}
+
+/// Renders the Campaign top HUD bar, progress ribbon, trigger strip, and optional World 1-7 picker,
+/// Pause Settings, Controls Help, Game Over, and Victory Rank/Mastery modals.
 /// Pure immediate-mode (`needs { fletch_2d.Draw }`), keeping `mango_studio` strictly `caps: []`.
 pub fn draw_campaign_hud(
     mut ui: fletch_ui.UiContext,
@@ -24,8 +55,8 @@ pub fn draw_campaign_hud(
     let vh = std.num.max(240, viewport.h)
 
     // Translucent top pill bar
-    let bar_h = 40
-    fletch_2d.draw_rectangle(0, 0, vw, bar_h, fletch_core.Rgba.new(12u8, 18u8, 34u8, 212u8))
+    let bar_h = 44
+    fletch_2d.draw_rectangle(0, 0, vw, bar_h, fletch_core.Rgba.new(12u8, 18u8, 34u8, 218u8))
     fletch_2d.draw_rectangle(0, bar_h - 2, vw, 2, fletch_core.Rgba.rgb(255u8, 204u8, 64u8))
 
     let phase_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
@@ -33,49 +64,93 @@ pub fn draw_campaign_hud(
     } else {
         "${hud.active_world}-${hud.active_phase}  ${hud.stage_name}"
     }
-    fletch_ui.ui_label(ui, fletch_core.Rect { x: 10, y: 6, w: 280, h: 28 }, phase_lbl)
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: 10, y: 8, w: 236, h: 28 }, phase_lbl)
 
-    let biome_lbl = mango_core.biome_id_to_str(hud.biome)
-    fletch_ui.ui_label(ui, fletch_core.Rect { x: 296, y: 6, w: 148, h: 28 }, biome_lbl)
-
-    // Hearts & counters
-    for h in 0..hud.max_hearts {
-        let hx = 456 + h.to_i32() * 20
+    // Hearts & lives
+    let heart_base_x = 256
+    let shown_hearts = std.num.min(5u32, hud.max_hearts)
+    for h in 0..shown_hearts {
+        let hx = heart_base_x + h.to_i32() * 18
         let hc = if h < hud.hearts { fletch_core.Rgba.rgb(240u8, 72u8, 86u8) } else { fletch_core.Rgba.rgb(68u8, 74u8, 92u8) }
-        fletch_2d.draw_circle(hx, 20, 7.0f32, hc)
+        fletch_2d.draw_circle(hx, 22, 6.5f32, hc)
     }
+    let lives_val = if hud.endless_mode { hud.endless_lives } else { hud.lives }
+    let life_x = heart_base_x + shown_hearts.to_i32() * 18 + 2
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: life_x, y: 8, w: 42, h: 28 }, "x${lives_val}")
 
+    // Core counters
+    let stats_x = life_x + 42
+    let cp_tag = if hud.checkpoint_active { " [CP]" } else { "" }
+    let whim_tag = if hud.wonder_active { " [BLOOM]" } else if hud.wonder_seed_collected { " [SEED]" } else { "" }
+    let timer_tag = if hud.show_timer { " ${hud.timer_sec.to_i32()}s" } else { "" }
+    let coin_den = if hud.total_coins > 0u32 { "/${hud.total_coins}" } else { "" }
+    let w_den = if hud.total_wonder_coins > 0u32 { hud.total_wonder_coins } else { 3u32 }
     let stats_lbl = if hud.endless_mode {
-        "Endless S:${hud.endless_streak} L:${hud.endless_lives} P:${hud.endless_score}"
+        "S:${hud.endless_score} Streak:${hud.endless_streak}${timer_tag}"
     } else if hud.star_power_sec > 0.0f32 {
-        "STAR ${hud.star_power_sec.to_i32()}s  C:${hud.coins} W:${hud.wonder_coins}/3"
+        "STAR ${hud.star_power_sec.to_i32()}s S:${hud.score} C:${hud.coins}${coin_den} W:${hud.wonder_coins}/${w_den}${whim_tag}${cp_tag}${timer_tag}"
     } else {
-        "C:${hud.coins} W:${hud.wonder_coins}/3 G:${hud.green_stars} ${hud.timer_sec.to_i32()}s"
+        "S:${hud.score} C:${hud.coins}${coin_den} W:${hud.wonder_coins}/${w_den}${whim_tag}${cp_tag}${timer_tag}"
     }
-    fletch_ui.ui_label(ui, fletch_core.Rect { x: 528, y: 6, w: 268, h: 28 }, stats_lbl)
+    fletch_ui.ui_label(ui, fletch_core.Rect { x: stats_x, y: 8, w: std.num.max(120, vw - stats_x - 332), h: 28 }, stats_lbl)
 
     // Right-side controls
     let rx = vw - 10
-    if fletch_ui.ui_button(mut ui, 9001u32, fletch_core.Rect { x: rx - 78, y: 6, w: 78, h: 28 }, "Studio") {
+    if fletch_ui.ui_button(mut ui, 9001u32, fletch_core.Rect { x: rx - 74, y: 8, w: 74, h: 28 }, "Studio") {
         res.switch_to_studio = true
     }
-    if fletch_ui.ui_button(mut ui, 9002u32, fletch_core.Rect { x: rx - 158, y: 6, w: 74, h: 28 }, "Stages") {
+    if fletch_ui.ui_button(mut ui, 9002u32, fletch_core.Rect { x: rx - 152, y: 8, w: 72, h: 28 }, "Stages") {
         hud.stage_picker_open = !hud.stage_picker_open
         res.open_picker_clicked = true
     }
-    if fletch_ui.ui_button(mut ui, 9004u32, fletch_core.Rect { x: rx - 242, y: 6, w: 78, h: 28 }, if hud.endless_mode { "Camp" } else { "Endless" }) {
+    if fletch_ui.ui_button(mut ui, 9004u32, fletch_core.Rect { x: rx - 234, y: 8, w: 76, h: 28 }, if hud.endless_mode { "Camp" } else { "Endless" }) {
         res.start_endless_clicked = true
     }
-    if fletch_ui.ui_button(mut ui, 9003u32, fletch_core.Rect { x: rx - 318, y: 6, w: 70, h: 28 }, if hud.paused { "Resume" } else { "Pause" }) {
+    if fletch_ui.ui_button(mut ui, 9003u32, fletch_core.Rect { x: rx - 314, y: 8, w: 74, h: 28 }, if hud.paused { "Resume" } else { "Pause" }) {
         hud.paused = !hud.paused
         res.toggle_pause = true
+    }
+
+    // Course progress ribbon directly under top bar
+    let prog_01 = std.f32.clamp(hud.progress_01, 0.0f32, 1.0f32)
+    fletch_2d.draw_rectangle(0, bar_h, vw, 4, fletch_core.Rgba.new(18u8, 26u8, 46u8, 200u8))
+    let fill_w = (vw.to_f32() * prog_01).to_i32()
+    let fill_col = if hud.wonder_active { fletch_core.Rgba.rgb(120u8, 232u8, 255u8) } else { fletch_core.Rgba.rgb(255u8, 204u8, 64u8) }
+    if fill_w > 0 { fletch_2d.draw_rectangle(0, bar_h, fill_w, 4, fill_col) }
+    let goal_x = (vw.to_f32() * 0.96f32).to_i32()
+    fletch_2d.draw_rectangle(goal_x, bar_h, 3, 4, fletch_core.Rgba.rgb(126u8, 255u8, 161u8))
+
+    // Trigger & clear-condition status strip (shown only when stage uses triggers/conditions)
+    let has_triggers = hud.total_keys > 0u32 || hud.p_switch_sec > 0.01f32 || hud.clear_condition_label.len() > 0u64
+    let toast_y = bar_h + 10
+    if has_triggers {
+        let strip_y = bar_h + 8
+        let tx_cur = 10
+        if hud.total_keys > 0u32 {
+            let key_col = if hud.keys_collected >= hud.total_keys { fletch_core.Rgba.new(40u8, 118u8, 62u8, 224u8) } else { fletch_core.Rgba.new(16u8, 24u8, 42u8, 214u8) }
+            fletch_2d.draw_rectangle(tx_cur, strip_y, 96, 22, key_col)
+            fletch_ui.ui_label(ui, fletch_core.Rect { x: tx_cur + 8, y: strip_y + 2, w: 80, h: 18 }, "KEY ${hud.keys_collected}/${hud.total_keys}")
+            tx_cur = tx_cur + 104
+        }
+        if hud.p_switch_sec > 0.01f32 {
+            fletch_2d.draw_rectangle(tx_cur, strip_y, 118, 22, fletch_core.Rgba.new(24u8, 86u8, 196u8, 228u8))
+            fletch_ui.ui_label(ui, fletch_core.Rect { x: tx_cur + 8, y: strip_y + 2, w: 102, h: 18 }, "P-SWITCH ${hud.p_switch_sec.to_i32()}s")
+            tx_cur = tx_cur + 126
+        }
+        if hud.clear_condition_label.len() > 0u64 {
+            let cc_col = if hud.clear_condition_met { fletch_core.Rgba.new(34u8, 112u8, 56u8, 224u8) } else { fletch_core.Rgba.new(96u8, 62u8, 20u8, 224u8) }
+            let cc_tag = if hud.clear_condition_met { "[OK]" } else { "[..]" }
+            fletch_2d.draw_rectangle(tx_cur, strip_y, 168, 22, cc_col)
+            fletch_ui.ui_label(ui, fletch_core.Rect { x: tx_cur + 8, y: strip_y + 2, w: 152, h: 18 }, "${cc_tag} ${hud.clear_condition_label}")
+        }
+        toast_y = strip_y + 28
     }
 
     if hud.toast_text.len() > 0u64 {
         let tw = std.num.min(vw - 40, 520)
         let tx = (vw - tw) / 2
-        fletch_2d.draw_rectangle(tx, bar_h + 10, tw, 30, fletch_core.Rgba.new(186u8, 48u8, 52u8, 226u8))
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: tx + 10, y: bar_h + 14, w: tw - 20, h: 22 }, hud.toast_text)
+        fletch_2d.draw_rectangle(tx, toast_y, tw, 30, fletch_core.Rgba.new(186u8, 48u8, 52u8, 226u8))
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: tx + 10, y: toast_y + 4, w: tw - 20, h: 22 }, hud.toast_text)
     }
 
     // Subtle Steam status pill bottom-left
@@ -83,10 +158,10 @@ pub fn draw_campaign_hud(
     fletch_2d.draw_rectangle(10, vh - 30, 260, 22, fletch_core.Rgba.new(14u8, 22u8, 40u8, 180u8))
     fletch_ui.ui_label(ui, fletch_core.Rect { x: 14, y: vh - 29, w: 252, h: 20 }, st_lbl)
 
-    // Stage Picker modal (Worlds 1-7 x Phases 1-5)
+    // Stage Picker modal (Worlds 1-7 x Phases 1-5 with cleared rank badges)
     if hud.stage_picker_open {
-        let mw = std.num.min(540, vw - 32)
-        let mh = std.num.min(340, vh - 60)
+        let mw = std.num.min(580, vw - 32)
+        let mh = std.num.min(352, vh - 60)
         let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
         fletch_ui.ui_begin_modal(mut ui, mb, "Campaign Stages (Worlds 1-7)", viewport)
         let cell_w = (mw - 48) / 5
@@ -98,8 +173,11 @@ pub fn draw_campaign_hud(
                 let pnum = pi + 1u32
                 let rx_c = mb.x + 14 + pi.to_i32() * (cell_w + 5)
                 let btn_id = 9100u32 + wnum * 10u32 + pnum
-                if fletch_ui.ui_button(mut ui, btn_id, fletch_core.Rect { x: rx_c, y: ry, w: cell_w, h: row_h }, "${wnum}-${pnum}") {
-                    res.selected_stage_id = .Some("w${wnum}_p${pnum}")
+                let sid = "w${wnum}_p${pnum}"
+                let rk = stage_rank_for(hud.cleared_stage_ranks, sid)
+                let lbl = if rk.len() > 0u64 { "${wnum}-${pnum} [${rk}]" } else { "${wnum}-${pnum}" }
+                if fletch_ui.ui_button(mut ui, btn_id, fletch_core.Rect { x: rx_c, y: ry, w: cell_w, h: row_h }, lbl) {
+                    res.selected_stage_id = .Some(sid)
                     hud.stage_picker_open = false
                 }
             }
@@ -108,67 +186,164 @@ pub fn draw_campaign_hud(
             hud.stage_picker_open = false
         }
         fletch_ui.ui_end_modal(mut ui)
+    } else if hud.controls_help_open {
+        let mw = std.num.min(440, vw - 32)
+        let mh = 276
+        let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
+        fletch_ui.ui_begin_modal(mut ui, mb, "Controls & Shortcuts", viewport)
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 22 }, "Move: A/D, Arrows, Left Stick / D-Pad")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 68, w: mw - 32, h: 22 }, "Jump: Space / Z / K, Pad A / B")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 94, w: mw - 32, h: 22 }, "Run: Shift / X / J, Pad X / Y / RB / RT")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 120, w: mw - 32, h: 22 }, "Crouch / Ground-Pound: S / Down / LB / LT")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 146, w: mw - 32, h: 22 }, "Shortcuts: R Restart  P/Esc Pause  M Mute")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 172, w: mw - 32, h: 22 }, "Timer: T   Help: F1   Advance/Retry: Enter")
+        if fletch_ui.ui_button(mut ui, 9499u32, fletch_core.Rect { x: mb.x + mw - 114, y: mb.y + mh - 44, w: 98, h: 30 }, "Back") {
+            hud.controls_help_open = false
+        }
+        fletch_ui.ui_end_modal(mut ui)
     } else if hud.game_over {
-        let mw = std.num.min(380, vw - 32)
-        let mh = 186
+        let mw = std.num.min(390, vw - 32)
+        let mh = 190
         let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
         fletch_ui.ui_begin_modal(mut ui, mb, "Game Over", viewport)
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 44, w: mw - 32, h: 24 }, "${hud.stage_name}  Coins ${hud.coins}")
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 44, w: mw - 32, h: 24 }, "${hud.stage_name}  Score ${hud.score}  Coins ${hud.coins}")
         fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Out of hearts - retry or pick a stage.")
-        if fletch_ui.ui_button(mut ui, 9501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Retry") {
+        if fletch_ui.ui_button(mut ui, 9501u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 128, w: 112, h: 32 }, "Retry") {
             hud.game_over = false
             res.replay_clicked = true
         }
-        if fletch_ui.ui_button(mut ui, 9502u32, fletch_core.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Stages") {
+        if fletch_ui.ui_button(mut ui, 9502u32, fletch_core.Rect { x: mb.x + 139, y: mb.y + 128, w: 112, h: 32 }, "Stages") {
             hud.game_over = false
             hud.stage_picker_open = true
         }
-        if fletch_ui.ui_button(mut ui, 9503u32, fletch_core.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
+        if fletch_ui.ui_button(mut ui, 9503u32, fletch_core.Rect { x: mb.x + 262, y: mb.y + 128, w: 112, h: 32 }, "Studio") {
             hud.game_over = false
             res.switch_to_studio = true
         }
         fletch_ui.ui_end_modal(mut ui)
     } else if hud.victory {
-        let mw = std.num.min(380, vw - 32)
-        let mh = 186
+        let mw = std.num.min(440, vw - 32)
+        let mh = 276
         let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-        fletch_ui.ui_begin_modal(mut ui, mb, "Stage Clear!", viewport)
+        let title = if hud.victory_is_new_pb { "STAGE CLEAR - NEW PB!" } else { "STAGE CLEAR!" }
+        fletch_ui.ui_begin_modal(mut ui, mb, title, viewport)
         let vic_lbl = if hud.active_world == 0u32 || hud.active_phase == 0u32 {
             "Custom ${hud.stage_name}"
         } else {
             "${hud.active_world}-${hud.active_phase} ${hud.stage_name}"
         }
         fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 42, w: mw - 32, h: 24 }, vic_lbl)
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: mw - 32, h: 24 }, "Coins ${hud.coins}   Wonder ${hud.wonder_coins}/3   ${hud.timer_sec.to_i32()}s")
-        if fletch_ui.ui_button(mut ui, 9301u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 124, w: 108, h: 32 }, "Replay") {
+        let pb_cmp = if hud.victory_prev_pb_sec >= 0.0f32 { " (PB ${hud.victory_prev_pb_sec.to_i32()}s)" } else { "" }
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 70, w: mw - 32, h: 24 }, "Rank ${hud.victory_rank}   Score ${hud.score}   Time ${hud.timer_sec.to_i32()}s${pb_cmp}")
+        let m_c = if hud.victory_all_coins { "[X]" } else { "[ ]" }
+        let m_nd = if hud.victory_no_damage { "[X]" } else { "[ ]" }
+        let m_p = if hud.victory_under_par { "[X]" } else { "[ ]" }
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 102, w: mw - 32, h: 24 }, "${m_c} All Coins  ${m_nd} No Damage  ${m_p} Par ${hud.victory_par_time.to_i32()}s")
+        let seed_lbl = if hud.wonder_seed_collected { "   Seed: YES" } else { "" }
+        let w_den_v = if hud.total_wonder_coins > 0u32 { hud.total_wonder_coins } else { 3u32 }
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 132, w: mw - 32, h: 24 }, "Coins ${hud.coins}/${hud.total_coins}   Whimsy ${hud.wonder_coins}/${w_den_v}${seed_lbl}")
+        if fletch_ui.ui_button(mut ui, 9301u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 50, w: 128, h: 34 }, "Replay") {
             hud.victory = false
             res.replay_clicked = true
         }
-        if fletch_ui.ui_button(mut ui, 9302u32, fletch_core.Rect { x: mb.x + 136, y: mb.y + 124, w: 108, h: 32 }, "Next") {
+        if fletch_ui.ui_button(mut ui, 9302u32, fletch_core.Rect { x: mb.x + 156, y: mb.y + mh - 50, w: 128, h: 34 }, "Next") {
             hud.victory = false
             res.next_stage_clicked = true
         }
-        if fletch_ui.ui_button(mut ui, 9303u32, fletch_core.Rect { x: mb.x + 256, y: mb.y + 124, w: 108, h: 32 }, "Studio") {
+        if fletch_ui.ui_button(mut ui, 9303u32, fletch_core.Rect { x: mb.x + 296, y: mb.y + mh - 50, w: 128, h: 34 }, "Studio") {
             hud.victory = false
             res.switch_to_studio = true
         }
         fletch_ui.ui_end_modal(mut ui)
     } else if hud.paused {
-        let mw = std.num.min(340, vw - 32)
-        let mh = 180
+        let mw = std.num.min(420, vw - 32)
+        let mh = 376
         let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
         fletch_ui.ui_begin_modal(mut ui, mb, "Paused", viewport)
-        if fletch_ui.ui_button(mut ui, 9401u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 46, w: mw - 48, h: 32 }, "Resume") {
+        let row_w4 = (mw - 48) / 4
+        if fletch_ui.ui_button(mut ui, 9401u32, fletch_core.Rect { x: mb.x + 12, y: mb.y + 42, w: row_w4, h: 30 }, "Resume") {
             hud.paused = false
             res.resume_clicked = true
         }
-        if fletch_ui.ui_button(mut ui, 9402u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 88, w: mw - 48, h: 32 }, "Restart Stage") {
+        if fletch_ui.ui_button(mut ui, 9402u32, fletch_core.Rect { x: mb.x + 20 + row_w4, y: mb.y + 42, w: row_w4, h: 30 }, "Restart") {
             hud.paused = false
             res.replay_clicked = true
         }
-        if fletch_ui.ui_button(mut ui, 9403u32, fletch_core.Rect { x: mb.x + 24, y: mb.y + 130, w: mw - 48, h: 32 }, "Open in Studio") {
+        if fletch_ui.ui_button(mut ui, 9403u32, fletch_core.Rect { x: mb.x + 28 + row_w4 * 2, y: mb.y + 42, w: row_w4, h: 30 }, "Studio") {
             hud.paused = false
             res.switch_to_studio = true
+        }
+        if fletch_ui.ui_button(mut ui, 9404u32, fletch_core.Rect { x: mb.x + 36 + row_w4 * 3, y: mb.y + 42, w: row_w4, h: 30 }, "Help (F1)") {
+            hud.controls_help_open = true
+        }
+
+        // Graphics section
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 84, w: mw - 32, h: 20 }, "Graphics")
+        if fletch_ui.ui_button(mut ui, 9410u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 108, w: 186, h: 28 }, "Quality: ${quality_label(hud.gfx_quality)}") {
+            hud.gfx_quality = (hud.gfx_quality + 1u32) % 4u32
+            res.settings_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9414u32, fletch_core.Rect { x: mb.x + 214, y: mb.y + 108, w: 190, h: 28 }, "Mood: ${lighting_label(hud.lighting_mood_idx)}") {
+            hud.lighting_mood_idx = (hud.lighting_mood_idx + 1u32) % 5u32
+            res.lighting_changed = true
+        }
+        let tog_w = (mw - 48) / 3
+        if fletch_ui.ui_button(mut ui, 9411u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 144, w: tog_w, h: 28 }, if hud.gfx_gtao { "GTAO: ON" } else { "GTAO: OFF" }) {
+            hud.gfx_gtao = !hud.gfx_gtao
+            res.settings_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9412u32, fletch_core.Rect { x: mb.x + 24 + tog_w, y: mb.y + 144, w: tog_w, h: 28 }, if hud.gfx_dof { "DoF: ON" } else { "DoF: OFF" }) {
+            hud.gfx_dof = !hud.gfx_dof
+            res.settings_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9413u32, fletch_core.Rect { x: mb.x + 32 + tog_w * 2, y: mb.y + 144, w: tog_w, h: 28 }, if hud.gfx_bloom { "Bloom: ON" } else { "Bloom: OFF" }) {
+            hud.gfx_bloom = !hud.gfx_bloom
+            res.settings_changed = true
+        }
+
+        // Gameplay & Audio section
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 184, w: mw - 32, h: 20 }, "Audio & Gameplay")
+        if fletch_ui.ui_button(mut ui, 9415u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 208, w: tog_w, h: 28 }, if hud.audio_muted { "Mute: ON" } else { "Mute: OFF" }) {
+            res.toggle_mute_clicked = true
+        }
+        if fletch_ui.ui_button(mut ui, 9416u32, fletch_core.Rect { x: mb.x + 24 + tog_w, y: mb.y + 208, w: tog_w, h: 28 }, if hud.show_timer { "Timer: ON" } else { "Timer: OFF" }) {
+            hud.show_timer = !hud.show_timer
+        }
+        if fletch_ui.ui_button(mut ui, 9417u32, fletch_core.Rect { x: mb.x + 32 + tog_w * 2, y: mb.y + 208, w: tog_w, h: 28 }, if hud.reduced_shake { "Shake: Low" } else { "Shake: Full" }) {
+            hud.reduced_shake = !hud.reduced_shake
+        }
+
+        let mv_pct = (hud.master_vol * 100.0f32).to_i32()
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 248, w: 220, h: 26 }, "Master Volume: ${mv_pct}%")
+        if fletch_ui.ui_button(mut ui, 9420u32, fletch_core.Rect { x: mb.x + 266, y: mb.y + 246, w: 62, h: 28 }, "-") {
+            hud.master_vol = clamp_vol(hud.master_vol - 0.10f32)
+            res.audio_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9421u32, fletch_core.Rect { x: mb.x + 338, y: mb.y + 246, w: 62, h: 28 }, "+") {
+            hud.master_vol = clamp_vol(hud.master_vol + 0.10f32)
+            res.audio_changed = true
+        }
+
+        let mu_pct = (hud.music_vol * 100.0f32).to_i32()
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 286, w: 220, h: 26 }, "Music Volume: ${mu_pct}%")
+        if fletch_ui.ui_button(mut ui, 9422u32, fletch_core.Rect { x: mb.x + 266, y: mb.y + 284, w: 62, h: 28 }, "-") {
+            hud.music_vol = clamp_vol(hud.music_vol - 0.10f32)
+            res.audio_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9423u32, fletch_core.Rect { x: mb.x + 338, y: mb.y + 284, w: 62, h: 28 }, "+") {
+            hud.music_vol = clamp_vol(hud.music_vol + 0.10f32)
+            res.audio_changed = true
+        }
+
+        let sx_pct = (hud.sfx_vol * 100.0f32).to_i32()
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: mb.x + 16, y: mb.y + 324, w: 220, h: 26 }, "SFX Volume: ${sx_pct}%")
+        if fletch_ui.ui_button(mut ui, 9424u32, fletch_core.Rect { x: mb.x + 266, y: mb.y + 322, w: 62, h: 28 }, "-") {
+            hud.sfx_vol = clamp_vol(hud.sfx_vol - 0.10f32)
+            res.audio_changed = true
+        }
+        if fletch_ui.ui_button(mut ui, 9425u32, fletch_core.Rect { x: mb.x + 338, y: mb.y + 322, w: 62, h: 28 }, "+") {
+            hud.sfx_vol = clamp_vol(hud.sfx_vol + 0.10f32)
+            res.audio_changed = true
         }
         fletch_ui.ui_end_modal(mut ui)
     }

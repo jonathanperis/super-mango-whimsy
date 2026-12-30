@@ -784,3 +784,34 @@ test "Wave 15 StudioDoc treats -1 physics JSON sentinels as Classic Mango defaul
     assert std.f32.abs(d.phys_cam_lookahead_vx - 0.20f32) < 0.001f32
     assert d.phys_cam_lookahead_max == 50.0f32
 }
+
+test "Wave 19b stage clear rank, upsert PB retention, and stage_records JSON round-trip" {
+    assert compute_stage_clear_rank(true, true, true, 3u32, 3u32, true) == "S"
+    assert compute_stage_clear_rank(true, true, true, 2u32, 3u32, false) == "S"
+    assert compute_stage_clear_rank(true, true, false, 2u32, 3u32, false) == "A"
+    assert compute_stage_clear_rank(true, false, false, 1u32, 3u32, false) == "B"
+    assert compute_stage_clear_rank(false, false, false, 0u32, 3u32, false) == "C"
+
+    let recs: Vec<CampaignStageRecord> = []
+    let (pb1, prev1) = upsert_stage_record(mut recs, "w1_p1", 32.5f32, 1200u32, false, true, false, "B", 1u32, false)
+    assert pb1 && prev1 < 0.0f32 && recs.len() == 1u64
+    let (pb2, prev2) = upsert_stage_record(mut recs, "w1_p1", 40.0f32, 1500u32, true, false, false, "A", 2u32, false)
+    assert !pb2 && std.f32.abs(prev2 - 32.5f32) < 0.01f32
+    assert recs[0].best_time_sec == 32.5f32
+    assert recs[0].best_score == 1500u32
+    assert recs[0].best_rank == "A"
+    assert recs[0].all_coins && recs[0].no_damage
+    let (pb3, prev3) = upsert_stage_record(mut recs, "w1_p1", 21.0f32, 1800u32, true, true, true, "S", 3u32, true)
+    assert pb3 && std.f32.abs(prev3 - 32.5f32) < 0.01f32
+    assert recs[0].best_rank == "S" && recs[0].has_wonder_seed
+
+    let raw = serialize_stage_records_json(recs)
+    let parsed = parse_stage_records_json(raw)
+    assert parsed.len() == 1u64
+    assert parsed[0].stage_id == "w1_p1"
+    assert parsed[0].best_rank == "S"
+    assert parsed[0].best_score == 1800u32
+    assert parsed[0].has_wonder_seed
+    let badges = build_cleared_stage_ranks(parsed)
+    assert badges.len() == 1u64 && badges[0].0 == "w1_p1" && badges[0].1 == "S"
+}
