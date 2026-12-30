@@ -4,8 +4,8 @@ Package {
     caps: []
     test_caps: []
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a698cc1b7e66b452454d8fef2053343c40eedeeb", path: "pkg/fletch" } },
-        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a698cc1b7e66b452454d8fef2053343c40eedeeb", path: "pkg/fletch_physics3d" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a9c2123854b850b80b00e73265e8d0e8bb8b5610", path: "pkg/fletch" } },
+        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "a9c2123854b850b80b00e73265e8d0e8bb8b5610", path: "pkg/fletch_physics3d" } },
         Dep { name: "math", source: .Blood },
         Dep { name: "color", source: .Blood },
         Dep { name: "image", source: .Blood },

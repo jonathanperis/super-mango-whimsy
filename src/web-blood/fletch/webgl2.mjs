@@ -8,7 +8,6 @@ uniform sampler2D u_tex;
 out vec4 o_col;
 void main() {
   o_col = texture(u_tex, v_uv) * v_col;
-  if (o_col.a <= 0.0) discard;
 }`;
 
 function compileGlProgram(gl, vsSrc, fsSrc) {
@@ -179,7 +178,7 @@ vec3 evalLight(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float diffFactor, ve
     float ndh = max(dot(nn, hn), 0.0);
     if (ndh > 0.0) spec = pow(ndh, shininess) * matSpec;
   }
-  return (baseRgb * diffFactor * ndl + specTint * spec) * ci.xyz * (ci.w * atten);
+  return (baseRgb * diffFactor * ndl + specTint * spec) * ci.xyz * (max(ci.w, 0.0) * atten);
 }
 vec3 srgbToLin3Vs(vec3 c) {
   vec3 cl = clamp(c, 0.0, 1.0);
@@ -380,7 +379,7 @@ vec3 evalLightFs(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float diffFactor, 
     float ndh = max(dot(nn, hn), 0.0);
     if (ndh > 0.0) spec = pow(ndh, shininess) * matSpec;
   }
-  return (baseRgb * diffFactor * ndl + specTint * spec) * ci.xyz * (ci.w * atten);
+  return (baseRgb * diffFactor * ndl + specTint * spec) * ci.xyz * (max(ci.w, 0.0) * atten);
 }
 bool extIsActiveFs() {
   return u_ext[0].x > 0.5 || u_ext[0].y > 0.0 || u_ext[0].w > 0.0
@@ -456,7 +455,7 @@ vec3 evalGgxLightFs(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float metal, fl
       float cs = (ggxNdf(ndh, ca2) * smithGgx(ndv, ndl, ck) / denom) * cf * ndl;
       spec = spec * (1.0 - cf * 0.5) + vec3(cs);
     }
-    vec3 shCol = u_ext[59].xyz;
+    vec3 shCol = u_ext[59].xyz * (1.0 - metal);
     if (shCol.x + shCol.y + shCol.z > 0.0) {
       float sr = clamp(u_ext[59].w, 0.05, 1.0);
       float shMax = clamp(max(shCol.x, max(shCol.y, shCol.z)), 0.0, 1.0);
@@ -485,7 +484,8 @@ vec2 vogelSample(int i, int total, float rot) {
   float th = float(i) * 2.39996323 + rot;
   return vec2(cos(th) * r, sin(th) * r);
 }
-vec3 applyFog3d(vec3 col, vec3 wpos, vec3 camPos, float hdrMax) {
+// Skybox3D channels evaluate as direct [0, 1] radiance so fog.sky_blend == 1.0 matches draw_skybox_3d seamlessly.
+vec3 applyFog3d(vec3 col, vec3 wpos, vec3 camPos, float hdrMax, bool linCol) {
   float mode = u_ext[2].w;
   if (mode < 0.5 || u_ext[4].z <= 0.0) return col;
   float dist = length(wpos - camPos);
@@ -499,7 +499,7 @@ vec3 applyFog3d(vec3 col, vec3 wpos, vec3 camPos, float hdrMax) {
     fh = clamp(exp(-dy * u_ext[3].w) * u_ext[4].y * (1.0 - exp(-dist * 0.08)), 0.0, 1.0);
   }
   float ff = clamp(max(fd, fh), 0.0, u_ext[4].z);
-  vec3 fcol = hdrMax > 1.5 ? srgbToLin3(u_ext[2].xyz) : u_ext[2].xyz;
+  vec3 fcol = linCol ? srgbToLin3(u_ext[2].xyz) : u_ext[2].xyz;
   if (u_ext[4].w > 0.0) {
     fcol = mix(fcol, evalSkyRgb(wpos - camPos, u_env[5], u_env[6], u_env[7], u_env[8], hdrMax), u_ext[4].w);
   }
@@ -508,7 +508,8 @@ vec3 applyFog3d(vec3 col, vec3 wpos, vec3 camPos, float hdrMax) {
 void main() {
   float sh = 1.0;
   if (u_env[4].x > 0.5) {
-    bool useCsm = u_ext[9].x > 0.5;
+    ivec2 shDims = textureSize(u_shadow_tex, 0);
+    bool useCsm = u_ext[9].x > 0.5 && shDims.x > shDims.y;
     float camDist = length(v_wpos - u_data[4].xyz);
     bool useC1 = useCsm && (camDist > u_ext[9].y);
     mat4 lvp = useC1 ? mat4(u_ext[5], u_ext[6], u_ext[7], u_ext[8]) : mat4(u_env[0], u_env[1], u_env[2], u_env[3]);
@@ -616,7 +617,7 @@ void main() {
     if ((pbrFlags & 2) != 0) {
       vec3 mr = texture(u_mr_tex, v_uv).xyz;
       if ((pbrFlags & 8) != 0) {
-        ao = 1.0 + (mr.x - 1.0) * u_data[24].z;
+        ao = 1.0 + (mr.x - 1.0) * clamp(u_data[24].z, 0.0, 1.0);
       }
       effRough = clamp(u_data[7].y * mr.y, 0.04, 1.0);
       effMetal = clamp(u_data[7].x * mr.z, 0.0, 1.0);
@@ -667,7 +668,7 @@ void main() {
         vec3 fIbl = f0 + (max(vec3(sm), f0) - f0) * schV;
         vec3 kdIbl = (vec3(1.0) - fIbl) * (1.0 - effMetal);
         float ccIbl = (u_ext[0].y > 0.0) ? (u_ext[0].y * (1.0 - clamp(u_ext[0].z, 0.04, 1.0)) * (0.04 + 0.96 * schV) * 0.5) : 0.0;
-        vec3 shC = u_ext[59].xyz;
+        vec3 shC = u_ext[59].xyz * (1.0 - effMetal);
         float shSr = clamp(u_ext[59].w, 0.05, 1.0);
         float shIblAtten = ((shC.x + shC.y + shC.z) > 0.0) ? (1.0 - clamp(max(shC.x, max(shC.y, shC.z)), 0.0, 1.0) * clamp(0.05 + 0.45 * omV * omV + 0.20 * shSr, 0.0, 0.65)) : 1.0;
         vec3 shIbl = ((shC.x + shC.y + shC.z) > 0.0) ? (shC * ((0.15 + 0.85 * schV) * (0.35 + 0.65 * shSr) * 0.35)) : vec3(0.0);
@@ -683,7 +684,7 @@ void main() {
       em *= texture(u_em_tex, v_uv).xyz;
     }
     litPbr += em;
-    litPbr = applyFog3d(litPbr, v_wpos, u_data[4].xyz, hdrMaxP);
+    litPbr = applyFog3d(litPbr, v_wpos, u_data[4].xyz, hdrMaxP, linCol);
     vec4 outPbr = vec4(clamp(litPbr, 0.0, hdrMaxP), clamp(v_alpha * alb.w, 0.0, 1.0));
     if (outPbr.a <= 0.0) discard;
     o_col = outPbr;
@@ -1181,9 +1182,14 @@ void main() {
       float subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
       float subSm = subBase * subBase * (3.0 - 2.0 * subBase);
       float subBlend = subSm * subSm * clamp(u_p.y, 0.0, 1.0);
-      vec3 cEdge = sampleClamped(v_uv + perp * 0.5).rgb;
-      vec3 cA = sampleClamped(v_uv + perp * 0.5 - tang).rgb;
-      vec3 cB = sampleClamped(v_uv + perp * 0.5 + tang).rgb;
+      vec3 cP = sampleClamped(v_uv + perp).rgb;
+      vec3 cTM = sampleClamped(v_uv - tang).rgb;
+      vec3 cPTM = sampleClamped(v_uv + perp - tang).rgb;
+      vec3 cTP = sampleClamped(v_uv + tang).rgb;
+      vec3 cPTP = sampleClamped(v_uv + perp + tang).rgb;
+      vec3 cEdge = (cM.rgb + cP) * 0.5;
+      vec3 cA = (cTM + cPTM) * 0.5;
+      vec3 cB = (cTP + cPTP) * 0.5;
       vec3 eMix = cEdge * 0.5 + (cA + cB) * 0.25;
       float gMax = max(g1, g2);
       float edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
@@ -1574,6 +1580,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertsBytes.subarray(vOff, vOff + vBytes));
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, entry.ibuf);
           gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indicesBytes.subarray(iOff, iOff + iBytes));
+          if (entry.tbuf) { gl.deleteBuffer(entry.tbuf); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
+          if (entry.sbuf) { gl.deleteBuffer(entry.sbuf); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
           entry.vertCount = m.vertCount >>> 0;
           entry.indexCount = m.idxCount >>> 0;
           continue;
@@ -1718,10 +1726,11 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   const rtVisitingGl = new Set();
   const copiedDepthRtsGl = new Set();
   const copiedColorRtsGl = new Set();
-  let screenGrabGl = null;
-  const ensureScreenGrabGl = (w, h, hdr) => {
-    if (!screenGrabGl || screenGrabGl.w !== w || screenGrabGl.h !== h || screenGrabGl.hdr !== hdr) {
-      if (screenGrabGl) { gl.deleteFramebuffer(screenGrabGl.fbo); gl.deleteTexture(screenGrabGl.tex); }
+  const screenGrabGlMap = new Map();
+  const ensureScreenGrabGl = (key, w, h, hdr) => {
+    let sg = screenGrabGlMap.get(key);
+    if (!sg || sg.w !== w || sg.h !== h || sg.hdr !== hdr) {
+      if (sg) { gl.deleteFramebuffer(sg.fbo); gl.deleteTexture(sg.tex); }
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1734,9 +1743,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      screenGrabGl = { tex, fbo, w, h, hdr };
+      sg = { tex, fbo, w, h, hdr };
+      screenGrabGlMap.set(key, sg);
     }
-    return screenGrabGl;
+    return sg;
   };
   const envArrWithTex = new Float32Array(36);
   const envArrC3d = new Float32Array(36);
@@ -2465,7 +2475,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           const texAniso = safeSlot !== 0 ? (texAnisoMap.get(safeSlot) || 0) : 0;
           const pbrMask = item.flags & 0x3FFFFFFF;
           const rsOpaque = (item.texSlot & 0x02000000) !== 0;
-          setGlBlend(rsOpaque ? 4 : ((item.flags >>> 30) & 3));
+          setGlBlend(rsOpaque ? 4 : (((item.flags >>> 30) & 3) | ((item.texSlot >>> 24) & 4)));
           const rawNs = pbrMask & 1023;
           const rawMs = (pbrMask >>> 10) & 1023;
           const rawEs = (pbrMask >>> 20) & 1023;
@@ -2792,7 +2802,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             }
             let sgTex = null;
             if (cEnt.usesScreen) {
-              const sg = ensureScreenGrabGl(vpW, vpH, Boolean(isHdr));
+              const sg = ensureScreenGrabGl(rtSlot, vpW, vpH, Boolean(isHdr));
               gl.disable(gl.SCISSOR_TEST);
               gl.colorMask(true, true, true, true);
               gl.bindFramebuffer(gl.READ_FRAMEBUFFER, activeFbo);
@@ -2872,6 +2882,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       };
 
       // 2. Allocate RT FBOs & evict stale RTs; publish each RT to texMap/depthMapGl only after rendering it (X07).
+      const dropSg = (k) => { const sg = screenGrabGlMap.get(k); if (sg) { gl.deleteFramebuffer(sg.fbo); gl.deleteTexture(sg.tex); screenGrabGlMap.delete(k); } };
       depthMapGl.clear(); seenRtSlots.clear();
       for (const rt of rtds) {
         if (rt.rtSlot < 1 || rt.rtSlot > maxRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
@@ -2879,7 +2890,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         const wantHdr = Boolean(rt.hdr && hasHdrFbo);
         let cached = rtCache.get(rt.rtSlot);
         if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.wantHdr !== wantHdr) {
-          if (cached) { gl.deleteFramebuffer(cached.fbo); gl.deleteFramebuffer(cached.colorFbo); if (cached.stencilRb) gl.deleteRenderbuffer(cached.stencilRb); gl.deleteTexture(cached.depthTex); gl.deleteTexture(cached.colorTex); }
+          if (cached) { gl.deleteFramebuffer(cached.fbo); gl.deleteFramebuffer(cached.colorFbo); if (cached.stencilRb) gl.deleteRenderbuffer(cached.stencilRb); gl.deleteTexture(cached.depthTex); gl.deleteTexture(cached.colorTex); dropSg(rt.rtSlot); }
           let actualHdr = wantHdr;
           let colorTex = mkTex(rt.width, rt.height, null, true, actualHdr);
           let depthTex = mkDepthTex(rt.width, rt.height);
@@ -2918,6 +2929,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           if (cached.stencilRb) gl.deleteRenderbuffer(cached.stencilRb);
           gl.deleteTexture(cached.depthTex);
           gl.deleteTexture(cached.colorTex);
+          dropSg(rtSlot);
           rtCache.delete(rtSlot);
         }
       }
@@ -3075,10 +3087,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       seen.add(cd.slot);
       const [h1, h2] = hashRgbaWords(bytes, cd.byteOffset, cd.byteLen);
       const cAniso = ((cd.pad || 0) >>> 2) & 7;
-      const cSflags = (cd.pad || 0) & 3;
       if (cached && cached.isCompressed && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === validMips && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) {
         cached.aniso = cAniso;
-        cached.sflags = cSflags;
         continue;
       }
       if (cached && (!cached.isCompressed || cached.w !== cd.width || cached.h !== cd.height || cached.fmt !== cd.fmt || (cached.mipCount || 1) !== validMips)) {
@@ -3087,11 +3097,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       }
       if (!cached) {
         const t = gl.createTexture();
-        cached = { tex: t, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, sflags: cSflags, isCompressed: true };
+        cached = { tex: t, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, isCompressed: true };
         texCache.set(cd.slot, cached);
       } else {
         cached.aniso = cAniso;
-        cached.sflags = cSflags;
         cached.byteLen = cd.byteLen;
         cached.h1 = h1;
         cached.h2 = h2;
@@ -3133,6 +3142,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     curH = ph;
     canvas.width = pw;
     canvas.height = ph;
+    const sg0 = screenGrabGlMap.get(0);
+    if (sg0) { gl.deleteFramebuffer(sg0.fbo); gl.deleteTexture(sg0.tex); screenGrabGlMap.delete(0); }
     return { width: curW, height: curH };
   };
   return {
@@ -3166,7 +3177,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         c3dProgCache.clear();
         c2dProgCache.clear();
         glAnisoSamplers.clear();
-        screenGrabGl = null;
+        screenGrabGlMap.clear();
         return;
       }
       for (const m of meshCache.values()) {
@@ -3211,7 +3222,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       glAnisoSamplers.clear();
       gl.deleteTexture(whiteTex);
       gl.deleteTexture(dummyDepthTex);
-      if (screenGrabGl) { gl.deleteFramebuffer(screenGrabGl.fbo); gl.deleteTexture(screenGrabGl.tex); screenGrabGl = null; }
+      for (const sg of screenGrabGlMap.values()) { gl.deleteFramebuffer(sg.fbo); gl.deleteTexture(sg.tex); }
+      screenGrabGlMap.clear();
     },
   };
 }
