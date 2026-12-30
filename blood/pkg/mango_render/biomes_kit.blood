@@ -1,6 +1,6 @@
 namespace mango_render
 
-/// Builds the 8 immutable procedural GPU meshes shared across all stage reloads.
+/// Builds the 17 immutable procedural GPU meshes shared across all stage reloads.
 pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
     SharedKitMeshes {
         fire_flame_gpu: fletch_3d.load_mesh_gpu(build_fire_flame_mesh()),
@@ -11,6 +11,15 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
         spring_coil_gpu: fletch_3d.load_mesh_gpu(build_spring_coil_mesh()),
         spring_cap_gpu: fletch_3d.load_mesh_gpu(build_spring_cap_mesh()),
         comet_seg_gpu: fletch_3d.load_mesh_gpu(build_comet_seg_mesh()),
+        clay_key_gpu: fletch_3d.load_mesh_gpu(build_clay_key_mesh()),
+        p_switch_base_gpu: fletch_3d.load_mesh_gpu(build_p_switch_base_mesh()),
+        p_switch_cap_gpu: fletch_3d.load_mesh_gpu(build_p_switch_cap_mesh()),
+        secret_stash_ring_gpu: fletch_3d.load_mesh_gpu(build_secret_stash_ring_mesh()),
+        boss_crown_gpu: fletch_3d.load_mesh_gpu(build_boss_crown_mesh()),
+        bridge_post_collar_gpu: fletch_3d.load_mesh_gpu(build_bridge_post_collar_mesh()),
+        axe_crest_gpu: fletch_3d.load_mesh_gpu(build_axe_crest_mesh()),
+        saw_bed_gpu: fletch_3d.load_mesh_gpu(build_saw_bed_mesh()),
+        wonder_plinth_gpu: fletch_3d.load_mesh_gpu(build_wonder_plinth_mesh()),
     }
 }
 
