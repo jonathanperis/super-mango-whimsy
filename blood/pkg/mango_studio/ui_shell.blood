@@ -11,6 +11,22 @@ pub enum StudioTool {
     PlayCursor
 }
 
+@derive(Copy)
+pub struct StudioGhostPoint {
+    pub x_px: f32
+    pub y_px: f32
+    pub speed_px: f32
+    pub wonder: bool
+    pub t_sec: f32
+}
+
+@derive(Copy)
+pub struct StudioDeathPin {
+    pub x_px: f32
+    pub y_px: f32
+    pub is_pit: bool
+}
+
 pub struct StudioAppState {
     pub mode: mango_studio_core.StudioMode = .Edit
     pub tab: mango_studio_core.StudioTab = .Inspector
@@ -125,6 +141,128 @@ pub struct StudioAppState {
     pub pacing_recompute_count: u64 = 0u64
     pub cached_qr_payload: str = ""
     pub cached_qr_matrix: Option<mango_core.QrMatrix> = .None
+    pub active_ghost: Vec<StudioGhostPoint> = []
+    pub ghost_trail: Vec<StudioGhostPoint> = []
+    pub best_clear_ghost: Vec<StudioGhostPoint> = []
+    pub best_clear_time_sec: f32 = -1.0f32
+    pub best_clear_digest: str = ""
+    pub last_ghost_sample_t: f32 = -1.0f32
+    pub death_heatmap: Vec<StudioDeathPin> = []
+}
+
+pub fn StudioAppState.reset_stage_playtest_telemetry(mut st: StudioAppState) {
+    st.active_ghost = []
+    st.ghost_trail = []
+    st.best_clear_ghost = []
+    st.best_clear_time_sec = -1.0f32
+    st.best_clear_digest = ""
+    st.last_ghost_sample_t = -1.0f32
+    st.death_heatmap = []
+}
+
+priv fn push_capped_ghost_sample(mut buf: Vec<StudioGhostPoint>, pt: StudioGhostPoint) {
+    buf.push(pt)
+    if buf.len() > 600u64 {
+        let drop_n = buf.len() - 600u64
+        let next_buf: Vec<StudioGhostPoint> = Vec.with_capacity(600u64)
+        for i in drop_n..buf.len() {
+            next_buf.push(buf[i])
+        }
+        buf = move next_buf
+    }
+}
+
+pub fn StudioAppState.sample_playtest_ghost(mut st: StudioAppState, x_px: f32, y_px: f32, speed_px: f32, wonder: bool, t_sec: f32) {
+    if t_sec < 0.0f32 { return }
+    if st.last_ghost_sample_t >= 0.0f32 && t_sec - st.last_ghost_sample_t < 0.06f32 { return }
+    st.last_ghost_sample_t = t_sec
+    push_capped_ghost_sample(mut st.active_ghost, StudioGhostPoint { x_px, y_px, speed_px, wonder, t_sec })
+}
+
+pub fn StudioAppState.force_sample_playtest_ghost(mut st: StudioAppState, x_px: f32, y_px: f32, speed_px: f32, wonder: bool, t_sec: f32) {
+    st.last_ghost_sample_t = t_sec
+    push_capped_ghost_sample(mut st.active_ghost, StudioGhostPoint { x_px, y_px, speed_px, wonder, t_sec })
+}
+
+pub fn StudioAppState.commit_playtest_ghost(mut st: StudioAppState) -> u64 {
+    let n = st.active_ghost.len()
+    if n >= 2u64 {
+        let copy_buf: Vec<StudioGhostPoint> = Vec.with_capacity(n)
+        for i in 0..n {
+            copy_buf.push(st.active_ghost[i])
+        }
+        st.ghost_trail = move copy_buf
+    }
+    st.active_ghost = []
+    st.last_ghost_sample_t = -1.0f32
+    n
+}
+
+pub fn StudioAppState.record_playtest_clear(mut st: StudioAppState, x_px: f32, y_px: f32, speed_px: f32, wonder: bool, time_sec: f32) -> bool {
+    st.force_sample_playtest_ghost(x_px, y_px, speed_px, wonder, time_sec)
+    let cur_dig = st.doc.clear_check_digest.clone()
+    let is_new_best = st.best_clear_digest != cur_dig || st.best_clear_time_sec < 0.0f32 || time_sec < st.best_clear_time_sec
+    if is_new_best {
+        st.best_clear_digest = cur_dig
+        st.best_clear_time_sec = time_sec
+        let best_buf: Vec<StudioGhostPoint> = Vec.with_capacity(st.active_ghost.len())
+        for i in 0..st.active_ghost.len() {
+            best_buf.push(st.active_ghost[i])
+        }
+        st.best_clear_ghost = move best_buf
+    }
+    is_new_best
+}
+
+pub fn StudioAppState.record_playtest_death(mut st: StudioAppState, x_px: f32, y_px: f32, is_pit: bool) {
+    st.death_heatmap.push(StudioDeathPin { x_px, y_px, is_pit })
+    if st.death_heatmap.len() > 64u64 {
+        let drop_n = st.death_heatmap.len() - 64u64
+        let next_pins: Vec<StudioDeathPin> = Vec.with_capacity(64u64)
+        for i in drop_n..st.death_heatmap.len() {
+            next_pins.push(st.death_heatmap[i])
+        }
+        st.death_heatmap = move next_pins
+    }
+}
+
+priv fn draw_ghost_polyline(
+    pts: [StudioGhostPoint],
+    origin_x: f32,
+    floor_screen_y: f32,
+    z: f32,
+    dashed_gold: bool,
+) needs { fletch_2d.Draw } {
+    if pts.len() < 2u64 { return }
+    let gold_ribbon = fletch_core.Rgba.new(250u8, 204u8, 21u8, 175u8)
+    for i in 1..pts.len() {
+        if dashed_gold && (i % 2u64 == 0u64) { continue }
+        let p0 = pts[i - 1u64]
+        let p1 = pts[i]
+        let x0 = (origin_x + p0.x_px * z).to_i32()
+        let y0 = (floor_screen_y - (252.0f32 - p0.y_px) * z).to_i32()
+        let x1 = (origin_x + p1.x_px * z).to_i32()
+        let y1 = (floor_screen_y - (252.0f32 - p1.y_px) * z).to_i32()
+        let c = if dashed_gold {
+            gold_ribbon
+        } else if p1.wonder {
+            fletch_core.Rgba.new(216u8, 96u8, 255u8, 215u8)
+        } else if p1.speed_px >= 190.0f32 {
+            fletch_core.Rgba.new(255u8, 208u8, 72u8, 215u8)
+        } else {
+            fletch_core.Rgba.new(72u8, 224u8, 255u8, 205u8)
+        }
+        fletch_2d.draw_line(x0, y0, x1, y1, c)
+    }
+    let first = pts[0u64]
+    let last = pts[pts.len() - 1u64]
+    let fx = (origin_x + first.x_px * z).to_i32()
+    let fy = (floor_screen_y - (252.0f32 - first.y_px) * z).to_i32()
+    let lx = (origin_x + last.x_px * z).to_i32()
+    let ly = (floor_screen_y - (252.0f32 - last.y_px) * z).to_i32()
+    let dot_c = if dashed_gold { gold_ribbon } else { fletch_core.Rgba.new(96u8, 232u8, 255u8, 235u8) }
+    fletch_2d.draw_circle(fx, fy, 3.5f32, dot_c)
+    fletch_2d.draw_circle(lx, ly, 4.0f32, dot_c)
 }
 
 pub fn StudioAppState.new_with_doc(move doc: mango_studio_core.StudioDoc) -> StudioAppState {
@@ -263,8 +401,13 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
             return (false, false)
         }
         if st.mode == .Playtest {
+            let gn = st.commit_playtest_ghost()
             st.mode = .Edit
-            st.status_banner = "Returned to Edit mode"
+            st.status_banner = if !st.playtest_goal_reached && gn > 1u64 {
+                "Returned to Edit (${gn} ghost samples)"
+            } else {
+                "Returned to Edit mode"
+            }
             return (false, false)
         }
         return (false, false)
@@ -307,8 +450,13 @@ pub fn apply_studio_keyboard_nav(mut st: StudioAppState, nav: StudioKeyboardNav)
             restart = true
             st.status_banner = "Playtest started (Esc to return)"
         } else {
+            let gn = st.commit_playtest_ghost()
             st.mode = .Edit
-            st.status_banner = "Returned to Edit mode"
+            st.status_banner = if !st.playtest_goal_reached && gn > 1u64 {
+                "Returned to Edit (${gn} ghost samples)"
+            } else {
+                "Returned to Edit mode"
+            }
         }
         return (reload, restart)
     }
@@ -517,7 +665,11 @@ pub fn apply_studio_gamepad_nav(mut st: StudioAppState, nav: StudioGamepadNav) -
             st.mode = .Playtest
             restart = true
         } else {
+            let gn = st.commit_playtest_ghost()
             st.mode = .Edit
+            if !st.playtest_goal_reached && gn > 1u64 {
+                st.status_banner = "Returned to Edit (${gn} ghost samples)"
+            }
         }
         return (reload, restart)
     }
@@ -1204,6 +1356,32 @@ priv fn draw_blueprint_canvas(
         }
     }
 
+    // Layer 9: Playtest Ghost Trail & golden best-clear ribbon
+    if st.layer_vis[9] {
+        if st.best_clear_ghost.len() >= 2u64 {
+            draw_ghost_polyline(st.best_clear_ghost, origin_x, floor_screen_y, z, true)
+        }
+        if st.mode == .Playtest {
+            draw_ghost_polyline(st.active_ghost, origin_x, floor_screen_y, z, false)
+        } else {
+            draw_ghost_polyline(st.ghost_trail, origin_x, floor_screen_y, z, false)
+        }
+    }
+
+    // Layer 10: Playtest Death Heatmap pins
+    if st.layer_vis[10] {
+        let pin_col = fletch_core.Rgba.new(255u8, 72u8, 92u8, 220u8)
+        let pin_ring = fletch_core.Rgba.new(255u8, 132u8, 148u8, 235u8)
+        for di in 0..st.death_heatmap.len() {
+            let dp = st.death_heatmap[di]
+            let dx = (origin_x + dp.x_px * z).to_i32()
+            let dy = (floor_screen_y - (252.0f32 - dp.y_px) * z).to_i32()
+            fletch_2d.draw_circle_lines(dx, dy, 6.0f32, pin_ring)
+            fletch_2d.draw_line(dx - 4, dy - 4, dx + 4, dy + 4, pin_col)
+            fletch_2d.draw_line(dx - 4, dy + 4, dx + 4, dy - 4, pin_col)
+        }
+    }
+
     // Playtest live Mango marker on blueprint (exact 48px TILE_SIZE inverse)
     if st.mode == .Playtest {
         let px_px = mango_core.px_from_wx(st.playtest_player_x.to_f64()).to_f32()
@@ -1719,6 +1897,14 @@ pub fn draw_studio_frame(
     tx = tx + w_stages + if vw < 720 { 4 } else { 6 }
     let w_edit = if vw < 720 { 48 } else { 58 }
     if fletch_ui.ui_button(mut ui, 102u32, fletch_core.Rect { x: tx, y: 6, w: w_edit, h: 28 }, if st.mode == .Edit { "[Edit]" } else { "Edit" }) {
+        if st.mode == .Playtest {
+            let gn = st.commit_playtest_ghost()
+            st.status_banner = if !st.playtest_goal_reached && gn > 1u64 {
+                "Returned to Edit (${gn} ghost samples)"
+            } else {
+                "Returned to Edit mode"
+            }
+        }
         st.mode = .Edit
     }
     tx = tx + w_edit + 4

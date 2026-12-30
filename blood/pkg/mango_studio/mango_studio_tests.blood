@@ -904,3 +904,90 @@ test "Wave 19b Campaign HUD trigger strip, picker ranks, pause settings, control
         ui.end_frame()
     }
 }
+
+test "wave25_studio_ghost_trail_best_clear_and_death_heatmap" {
+    let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w25_ghost", "W25 Ghost")
+    let st = StudioAppState.new_with_doc(move doc)
+    st.mode = .Playtest
+
+    // 0.06s sampling cadence
+    st.sample_playtest_ghost(100.0f32, 220.0f32, 120.0f32, false, 0.00f32)
+    st.sample_playtest_ghost(120.0f32, 210.0f32, 120.0f32, false, 0.03f32)
+    st.sample_playtest_ghost(140.0f32, 200.0f32, 210.0f32, false, 0.06f32)
+    assert st.active_ghost.len() == 2u64
+
+    // Clear promotes active_ghost to best_clear_ghost and force-samples final point
+    assert st.record_playtest_clear(190.0f32, 180.0f32, 180.0f32, true, 12.5f32)
+    assert st.best_clear_ghost.len() == 3u64
+    assert std.f32.abs(st.best_clear_time_sec - 12.5f32) < 0.001f32
+
+    // Slower clear does not replace best_clear_ghost; faster clear does
+    let _ = st.commit_playtest_ghost()
+    assert st.ghost_trail.len() == 3u64
+    st.sample_playtest_ghost(100.0f32, 220.0f32, 120.0f32, false, 0.00f32)
+    assert !st.record_playtest_clear(200.0f32, 180.0f32, 120.0f32, false, 15.0f32)
+    assert std.f32.abs(st.best_clear_time_sec - 12.5f32) < 0.001f32
+    assert st.record_playtest_clear(210.0f32, 180.0f32, 220.0f32, true, 9.8f32)
+    assert std.f32.abs(st.best_clear_time_sec - 9.8f32) < 0.001f32
+    assert st.best_clear_ghost.len() == 3u64
+
+    // 600-point cap
+    st.active_ghost = []
+    st.last_ghost_sample_t = -1.0f32
+    for i in 0..640u32 {
+        st.sample_playtest_ghost(i.to_f32(), 200.0f32, 150.0f32, false, i.to_f32() * 0.1f32)
+    }
+    assert st.active_ghost.len() == 600u64
+
+    // Death pin cap at 64
+    for di in 0..70u32 {
+        st.record_playtest_death(140.0f32 + (di % 4u32).to_f32() * 24.0f32, 220.0f32, true)
+    }
+    assert st.death_heatmap.len() == 64u64
+
+    // Layer 9/10 visibility gates rendering cleanly in headless 2D blueprint (scan split_second)
+    st.mode = .Edit
+    st.split_ratio = 0.0f32
+    st.ghost_trail = [
+        StudioGhostPoint { x_px: 120.0f32, y_px: 180.0f32, speed_px: 120.0f32, wonder: false, t_sec: 0.0f32 },
+        StudioGhostPoint { x_px: 260.0f32, y_px: 140.0f32, speed_px: 220.0f32, wonder: false, t_sec: 0.5f32 },
+        StudioGhostPoint { x_px: 380.0f32, y_px: 160.0f32, speed_px: 180.0f32, wonder: true, t_sec: 1.0f32 },
+    ]
+    st.death_heatmap = [StudioDeathPin { x_px: 240.0f32, y_px: 190.0f32, is_pit: true }]
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        st.layer_vis[9] = false
+        st.layer_vis[10] = false
+        fletch_2d.clear_background(fletch_core.BLACK)
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r0 = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        let img_off = fletch.Headless.snapshot_image()
+
+        st.layer_vis[9] = true
+        st.layer_vis[10] = true
+        fletch_2d.clear_background(fletch_core.BLACK)
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        let img_on = fletch.Headless.snapshot_image()
+
+        let bx0 = std.num.max(0, r0.split_second.x).to_u32()
+        let by0 = std.num.max(0, r0.split_second.y).to_u32()
+        let bx1 = std.num.min(1280, r0.split_second.x + r0.split_second.w).to_u32()
+        let by1 = std.num.min(720, r0.split_second.y + r0.split_second.h).to_u32()
+        let diff_px: u64 = 0u64
+        for y in by0..by1 {
+            for x in bx0..bx1 {
+                let a = fletch_2d.image_get_pixel(img_off, x, y)
+                let b = fletch_2d.image_get_pixel(img_on, x, y)
+                if a.r != b.r || a.g != b.g || a.b != b.b { diff_px = diff_px + 1u64 }
+            }
+        }
+        assert diff_px > 20u64
+    }
+
+    st.reset_stage_playtest_telemetry()
+    assert st.active_ghost.len() == 0u64 && st.ghost_trail.len() == 0u64 && st.best_clear_ghost.len() == 0u64 && st.death_heatmap.len() == 0u64
+}

@@ -1507,6 +1507,7 @@ pub fn run_interactive(
                         st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
                         st.selected_ids = []
                         st.active_clear_check_seg = -1
+                        st.reset_stage_playtest_telemetry()
                         apply_cached_clear_check(mut st)
                         mango_studio.sync_creator_lock(mut st)
                         st.status_banner = "Loaded ${st.doc.name}"
@@ -1669,6 +1670,7 @@ pub fn run_interactive(
                 }
             }
             if sr.restart_playtest || ws_restart || gp_restart || kb_restart {
+                let _ = st.commit_playtest_ghost()
                 st.active_clear_check_seg = sr.clear_check_segment_idx
                 fw = st.doc.to_fletch_world()
                 if sr.has_playtest_spawn {
@@ -1725,6 +1727,7 @@ pub fn run_interactive(
                         st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
                         st.selected_ids = []
                         st.active_clear_check_seg = -1
+                        st.reset_stage_playtest_telemetry()
                         apply_cached_clear_check(mut st)
                         mango_studio.sync_creator_lock(mut st)
                         renderer.reload_stage(st.doc.to_stage_visual())
@@ -1779,6 +1782,7 @@ pub fn run_interactive(
                             st.doc.grid_snap = keep_snap
                             st.doc.grid_snap_px = keep_snap_px
                             st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
+                            st.reset_stage_playtest_telemetry()
                             apply_cached_clear_check(mut st)
                             mango_studio.sync_creator_lock(mut st)
                             renderer.reload_stage(st.doc.to_stage_visual())
@@ -1802,6 +1806,7 @@ pub fn run_interactive(
                 st.doc.grid_snap = keep_snap
                 st.doc.grid_snap_px = keep_snap_px
                 st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
+                st.reset_stage_playtest_telemetry()
                 apply_cached_clear_check(mut st)
                 mango_studio.sync_creator_lock(mut st)
                 renderer.reload_stage(st.doc.to_stage_visual())
@@ -1890,7 +1895,12 @@ pub fn run_interactive(
                             else if rep.ground_pound_landed { cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, hud.reduced_shake) }
                             else if rep.bounced { cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, hud.reduced_shake) }
                             else if rep.landed { cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, hud.reduced_shake) }
+                            let g_x = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
+                            let g_y = mango_core.py_from_wy(rep.player_pos.y.to_f64()).to_f32()
+                            let g_spd = std.f32.sqrt(rep.player_vel.x * rep.player_vel.x + rep.player_vel.y * rep.player_vel.y) * 48.0f32
                             if rep.game_over {
+                                st.record_playtest_death(g_x, g_y, rep.player_pos.y < -1.2f32)
+                                let _ = st.commit_playtest_ghost()
                                 sim_accum = 0.0f32
                                 pending_jump_press = false
                                 pending_gp_press = false
@@ -1920,10 +1930,12 @@ pub fn run_interactive(
                                 st.playtest_coins = rep.coins_collected
                                 st.playtest_wonder_coins = rep.wonder_coins_collected
                                 st.playtest_time_sec = st.playtest_time_sec + fixed_dt
+                                st.sample_playtest_ghost(g_x, g_y, g_spd, fw.wonder_active, st.playtest_time_sec)
                                 if rep.goal_blocked_reason.len() > 0u64 {
                                     st.status_banner = rep.goal_blocked_reason.clone()
                                 }
                                 if rep.goal_reached && !st.playtest_goal_reached {
+                                    let _ = st.record_playtest_clear(g_x, g_y, g_spd, fw.wonder_active, st.playtest_time_sec)
                                     if st.active_clear_check_seg < -1i32 {
                                         st.status_banner = "Cursor playtest clear (test from Start/CP to verify)"
                                     } else {
