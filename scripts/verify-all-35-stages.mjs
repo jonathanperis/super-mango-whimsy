@@ -322,6 +322,7 @@ async function main() {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-35stages-'));
   const chromeArgs = [
     '--headless=new',
+    '--mute-audio',
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu-sandbox',

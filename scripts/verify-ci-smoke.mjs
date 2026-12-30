@@ -195,6 +195,7 @@ async function main() {
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${userDataDir}`,
     '--headless=new',
+    '--mute-audio',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-dev-shm-usage',

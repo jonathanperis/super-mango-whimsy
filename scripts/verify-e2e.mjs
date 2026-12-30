@@ -599,6 +599,7 @@ let cdp = null;
 function buildChromeArgs(profileDir) {
   return [
     '--headless=new',
+    '--mute-audio',
     '--no-sandbox',
     '--disable-setuid-sandbox',
     `--remote-debugging-port=${CDP_PORT}`,

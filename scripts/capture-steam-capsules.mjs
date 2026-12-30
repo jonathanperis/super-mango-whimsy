@@ -207,6 +207,7 @@ try {
   const isHeadlessShell = chromeBin.includes('headless-shell') || chromeBin.includes('headless_shell');
   const chromeArgs = [
     ...(isHeadlessShell ? [] : ['--headless=new']),
+    '--mute-audio',
     '--no-sandbox',
     '--disable-setuid-sandbox',
     '--disable-dev-shm-usage',
