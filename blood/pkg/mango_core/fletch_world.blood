@@ -126,6 +126,9 @@ pub struct MangoFletchStepReport {
     pub nearest_saw_intensity: f32 = 0.0f32
     pub nearest_saw_x: f32 = 0.0f32
     pub life_lost: bool = false
+    pub guardian_defeated: bool = false
+    pub enemy_hit_hp: u8 = 0u8
+    pub enemy_hit_boss: bool = false
 }
 
 pub const FW_WIRE_REVEAL: u8 = 0u8

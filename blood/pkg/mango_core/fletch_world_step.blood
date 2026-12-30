@@ -477,6 +477,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let corner_slipped = false
     let stomp_bounced = false
     let extra_life_gained = false
+    let guardian_defeated = false
+    let enemy_hit_hp: u8 = 0u8
+    let enemy_hit_boss = false
     let ledge_vaulted = false
     let vine_mantled = false
     let lava_seared = false
@@ -1695,6 +1698,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             en.invuln_timer = 0.55f32
                             en.vx = -en.vx
                             w.bonus_score = w.bonus_score + 250u32
+                            enemy_hit_hp = en.hp
+                            enemy_hit_boss = en.boss
                         } else {
                             en.hp = 0u8
                             en.alive = false
@@ -1705,6 +1710,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             w.bonus_score = w.bonus_score + sc_pts
                             if en.boss {
                                 w.bonus_score = w.bonus_score + 1000u32
+                                guardian_defeated = true
                             }
                             let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                         }
@@ -2266,6 +2272,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         en.invuln_timer = 0.55f32
                         en.vx = -en.vx
                         w.bonus_score = w.bonus_score + 250u32
+                        enemy_hit_hp = en.hp
+                        enemy_hit_boss = en.boss
                         w.char_state.vel.y = stomp_vy
                         w.char_state.grounded = false
                         w.bounced_this_air = true
@@ -2284,6 +2292,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         w.bonus_score = w.bonus_score + sc_pts
                         if en.boss {
                             w.bonus_score = w.bonus_score + 1000u32
+                            guardian_defeated = true
                         }
                         if w.star_power_timer <= 0.0f32 && w.ground_pound_state != 2u8 {
                             w.char_state.vel.y = stomp_vy
@@ -2478,5 +2487,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         nearest_saw_intensity,
         nearest_saw_x,
         life_lost: life_lost || (!prev_game_over && w.game_over),
+        guardian_defeated,
+        enemy_hit_hp,
+        enemy_hit_boss,
     }
 }

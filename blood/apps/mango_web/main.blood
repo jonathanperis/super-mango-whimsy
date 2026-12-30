@@ -179,6 +179,9 @@ pub struct MangoWebSession {
     pub last_event_pan: f32 = 0.0f32
     pub last_surface_idx: u32 = 0u32
     pub micro_cue_mask: u32 = 0u32
+    pub sim_accum: f32 = 0.0f32
+    pub pending_jump_press: bool = false
+    pub pending_gp_press: bool = false
 }
 
 priv fn surface_to_u32(s: mango_core.SurfaceMaterialId) -> u32 {
@@ -351,6 +354,9 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.last_event_pan = 0.0f32
     sess.last_surface_idx = 0u32
     sess.micro_cue_mask = 0u32
+    sess.sim_accum = 0.0f32
+    sess.pending_jump_press = false
+    sess.pending_gp_press = false
 }
 
 priv fn count_doc_coins(doc: view mango_studio_core.StudioDoc) -> u32 {
@@ -539,6 +545,10 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     if rep.p_switches_triggered > sess.prev_p_switches { mc = mc | 256u32 }
     if rep.secret_stash_found { mc = mc | 512u32 }
     if rep.crumble_shake { mc = mc | 1024u32 }
+    if rep.guardian_defeated { mc = mc | 4096u32 }
+    if rep.enemy_hit_hp > 0u8 {
+        mc = mc | (if rep.enemy_hit_boss { 8192u32 } else { 16384u32 }) | ((rep.enemy_hit_hp.to_u32() & 0xFu32) << 16u32)
+    }
     sess.micro_cue_mask = sess.micro_cue_mask | mc
     sess.prev_coins = rep.coins_collected
     sess.prev_wc = rep.wonder_coins_collected
@@ -963,6 +973,11 @@ pub fn mango_web_set_paused(handle: u64, paused: u32) -> u32 {
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     if !sess.hud.victory && !sess.hud.game_over {
         sess.hud.paused = paused != 0u32
+        if sess.hud.paused {
+            sess.sim_accum = 0.0f32
+            sess.pending_jump_press = false
+            sess.pending_gp_press = false
+        }
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -1219,6 +1234,9 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
         out_u32[22u64] = sess.last_surface_idx
         out_u32[23u64] = sess.micro_cue_mask
     }
+    if out_u32.len() >= 25u64 {
+        out_u32[24u64] = sess.fw.p_switches_triggered
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
@@ -1450,6 +1468,7 @@ pub fn mango_web_step_and_render(
         if sess.toast_timer <= 0.0f32 { sess.hud.toast_text = "" }
     }
     let vp = fletch_core.Rect { x: 0, y: 0, w: sess.width.to_i32(), h: sess.height.to_i32() }
+    let fixed_dt: f32 = 1.0f32 / 60.0f32
 
     let (ok, c3d_ok, c2d_ok, tang_ok) = provide {
             fletch_web.GpuPassCanvasFromHandle(sess.gpu),
@@ -1459,11 +1478,16 @@ pub fn mango_web_step_and_render(
             fletch_web.InputControl.apply_packet_ex(input_ex)
             fletch_web.FrameControl.reset_frame()
             if sess.in_studio {
+                let is_single_step = false
                 let eff_st_dt = if sess.studio_step_paused {
+                    sess.sim_accum = 0.0f32
                     if sess.studio_step_once {
                         sess.studio_step_once = false
-                        1.0f32 / 60.0f32
+                        is_single_step = true
+                        fixed_dt
                     } else {
+                        sess.pending_jump_press = false
+                        sess.pending_gp_press = false
                         0.0f32
                     }
                 } else {
@@ -1471,76 +1495,100 @@ pub fn mango_web_step_and_render(
                 }
                 if sess.studio_mode == .Playtest && eff_st_dt > 0.0f32 {
                     if sess.playtest_goal_reached {
+                        sess.sim_accum = 0.0f32
+                        sess.pending_jump_press = false
+                        sess.pending_gp_press = false
                         sess.pose_driver.step_victory(eff_st_dt)
                         sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
-                    } else if sess.hit_stop_timer > 0.0f32 {
-                        sess.hit_stop_timer = std.f32.max(0.0f32, sess.hit_stop_timer - eff_st_dt)
                     } else {
                         let (p_inp, _) = read_web_gameplay_input()
-                        let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
-                        p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                        let rep = sess.fw.step(p_inp, eff_st_dt)
-                        sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, eff_st_dt)
-                        if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
-                        if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
-                        sess.renderer.on_step_fx(rep, sess.fw, eff_st_dt)
-                        sess.mango_facing_right = rep.facing_dir >= 0i8
-                        sess.pose_driver.on_step(rep, sess.t_sec, eff_st_dt)
-                        mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, p_inp.sprint, sess.t_sec)
-                        if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
-                        else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
-                        else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
-                        else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
-                        if rep.bud_bloom_reward != 0u8 {
-                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
-                        }
-                        if rep.bloom_hop_triggered {
-                            sess.bloom_hop_count = sess.bloom_hop_count + 1u32
-                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
-                            sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
-                        }
-                        if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
-                        if rep.goal_blocked_reason.len() > 0u64 {
-                            sess.hud.toast_text = rep.goal_blocked_reason
-                            sess.toast_timer = 2.6f32
-                        }
-                        if rep.game_over {
-                            sess.hit_stop_timer = 0.0f32
-                            sess.playtest_death_count = sess.playtest_death_count + 1u32
-                            let dx_px = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
-                            let dy_px = (mango_core.py_from_wy(rep.player_pos.y.to_f64()) - 32.0).to_f32()
-                            sess.playtest_last_death_x_px = dx_px
-                            sess.playtest_last_death_y_px = dy_px
-                            sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
-                            sess.fw = sess.doc.to_fletch_world()
-                            if sess.playtest_spawn_custom {
-                                let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
-                                sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
-                                sess.fw.respawn_pos = sp
-                            }
-                            sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                            sess.mango_facing_right = reset_mango_anim(mut sess.bank)
-                            sess.pose_driver.reset()
-                            reset_edge_trackers(mut sess)
-                            sess.playtest_time_sec = 0.0f32
-                            sess.playtest_step_count = 0u32
-                            sess.playtest_coins = 0u32
-                            sess.playtest_wonder_coins = 0u32
-                            sess.playtest_grounded = true
-                            sess.playtest_goal_reached = false
-                            sess.playtest_player_x = sess.fw.char_state.pos.x
-                            sess.playtest_player_y = sess.fw.char_state.pos.y
+                        if p_inp.jump_pressed { sess.pending_jump_press = true }
+                        if p_inp.ground_pound_pressed { sess.pending_gp_press = true }
+                        if is_single_step {
+                            sess.sim_accum = fixed_dt
                         } else {
-                            sess.playtest_step_count = sess.playtest_step_count + 1u32
-                            sess.playtest_player_x = rep.player_pos.x
-                            sess.playtest_player_y = rep.player_pos.y
-                            sess.playtest_grounded = rep.grounded
-                            sess.playtest_coins = rep.coins_collected
-                            sess.playtest_wonder_coins = rep.wonder_coins_collected
-                            sess.playtest_time_sec = sess.playtest_time_sec + eff_st_dt
-                            sess.playtest_goal_reached = rep.goal_reached
+                            sess.sim_accum = std.f32.min(sess.sim_accum + eff_st_dt, fixed_dt * 4.0f32)
                         }
-                        if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
+                        let st_steps: u32 = 0u32
+                        while sess.sim_accum + 0.0007f32 >= fixed_dt && st_steps < 4u32 {
+                            sess.sim_accum = std.f32.max(0.0f32, sess.sim_accum - fixed_dt)
+                            st_steps = st_steps + 1u32
+                            if sess.hit_stop_timer > 0.0f32 {
+                                sess.hit_stop_timer = std.f32.max(0.0f32, sess.hit_stop_timer - fixed_dt)
+                                continue
+                            }
+                            let step_inp = p_inp
+                            step_inp.jump_pressed = sess.pending_jump_press
+                            step_inp.ground_pound_pressed = sess.pending_gp_press
+                            sess.pending_jump_press = false
+                            sess.pending_gp_press = false
+                            let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                            step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                            let rep = sess.fw.step(step_inp, fixed_dt)
+                            sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, fixed_dt)
+                            if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
+                            if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
+                            sess.renderer.on_step_fx(rep, sess.fw, fixed_dt)
+                            sess.mango_facing_right = rep.facing_dir >= 0i8
+                            sess.pose_driver.on_step(rep, sess.t_sec, fixed_dt)
+                            mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, step_inp.sprint, sess.t_sec)
+                            if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
+                            else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
+                            else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
+                            else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
+                            if rep.bud_bloom_reward != 0u8 {
+                                sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                            }
+                            if rep.bloom_hop_triggered {
+                                sess.bloom_hop_count = sess.bloom_hop_count + 1u32
+                                sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                                sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
+                            }
+                            if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
+                            if rep.goal_blocked_reason.len() > 0u64 {
+                                sess.hud.toast_text = rep.goal_blocked_reason
+                                sess.toast_timer = 2.6f32
+                            }
+                            if rep.game_over {
+                                sess.hit_stop_timer = 0.0f32
+                                sess.playtest_death_count = sess.playtest_death_count + 1u32
+                                let dx_px = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
+                                let dy_px = (mango_core.py_from_wy(rep.player_pos.y.to_f64()) - 32.0).to_f32()
+                                sess.playtest_last_death_x_px = dx_px
+                                sess.playtest_last_death_y_px = dy_px
+                                sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
+                                sess.fw = sess.doc.to_fletch_world()
+                                if sess.playtest_spawn_custom {
+                                    let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
+                                    sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
+                                    sess.fw.respawn_pos = sp
+                                }
+                                sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                sess.mango_facing_right = reset_mango_anim(mut sess.bank)
+                                sess.pose_driver.reset()
+                                reset_edge_trackers(mut sess)
+                                sess.playtest_time_sec = 0.0f32
+                                sess.playtest_step_count = 0u32
+                                sess.playtest_coins = 0u32
+                                sess.playtest_wonder_coins = 0u32
+                                sess.playtest_grounded = true
+                                sess.playtest_goal_reached = false
+                                sess.playtest_player_x = sess.fw.char_state.pos.x
+                                sess.playtest_player_y = sess.fw.char_state.pos.y
+                                break
+                            } else {
+                                sess.playtest_step_count = sess.playtest_step_count + 1u32
+                                sess.playtest_player_x = rep.player_pos.x
+                                sess.playtest_player_y = rep.player_pos.y
+                                sess.playtest_grounded = rep.grounded
+                                sess.playtest_coins = rep.coins_collected
+                                sess.playtest_wonder_coins = rep.wonder_coins_collected
+                                sess.playtest_time_sec = sess.playtest_time_sec + fixed_dt
+                                sess.playtest_goal_reached = rep.goal_reached
+                            }
+                            if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
+                            if sess.playtest_goal_reached { break }
+                        }
                     }
                 }
                 let focus_x = if sess.studio_mode == .Playtest { sess.playtest_player_x } else { mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32() }
@@ -1609,142 +1657,173 @@ pub fn mango_web_step_and_render(
                 let (p_inp, pause_pressed) = read_web_gameplay_input()
                 if pause_pressed && !sess.hud.victory && !sess.hud.game_over {
                     sess.hud.paused = !sess.hud.paused
+                    if sess.hud.paused {
+                        sess.sim_accum = 0.0f32
+                        sess.pending_jump_press = false
+                        sess.pending_gp_press = false
+                    }
                 }
                 let live_cam = sess.cam_rig.to_camera()
                 if !sess.qa_cam_active {
-                    if sess.hit_stop_timer > 0.0f32 {
-                        sess.hit_stop_timer = std.f32.max(0.0f32, sess.hit_stop_timer - dt)
-                    } else if !sess.hud.paused && !sess.hud.victory && !sess.hud.game_over && !sess.hud.stage_picker_open {
-                        let prev_coins = sess.fw.coins_collected
-                        let prev_wc = sess.fw.wonder_coins_collected
-                        let prev_stomps = sess.fw.stomps
-                        let prev_keys = sess.fw.keys_collected
-                        let prev_ps = sess.fw.p_switches_triggered
-                        let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
-                        p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                        let rep = sess.fw.step(p_inp, dt)
-                        sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, dt)
-                        if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
-                        if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
-                        sess.renderer.on_step_fx(rep, sess.fw, dt)
-                        sess.mango_facing_right = rep.facing_dir >= 0i8
-                        sess.pose_driver.on_step(rep, sess.t_sec, dt)
-                        mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, p_inp.sprint, sess.t_sec)
-                        if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
-                        else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
-                        else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
-                        else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
-                        if rep.coins_collected > prev_coins { sess.tracker.record_coin_collected(rep.coins_collected - prev_coins) }
-                        if rep.wonder_coins_collected > prev_wc { sess.tracker.record_wonder_coin_collected() }
-                        if rep.stomps > prev_stomps { let _ = sess.tracker.record_enemy_stomped() }
-                        if rep.keys_collected > prev_keys { let _ = sess.tracker.record_key_collected() }
-                        if rep.p_switches_triggered > prev_ps { let _ = sess.tracker.record_p_switch_activated() }
-                        if rep.bud_bloom_reward != 0u8 {
-                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
-                        }
-                        if rep.bloom_hop_triggered {
-                            sess.bloom_hop_count = sess.bloom_hop_count + 1u32
-                            sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
-                            sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
-                        }
-                        sess.score = sess.fw.coins_collected * sess.fw.coin_score + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
-                        if rep.extra_life_gained {
-                            sess.lives = std.num.min(99u32, sess.lives + 1u32)
-                        }
-                        while sess.score >= sess.next_life_score {
-                            sess.lives = std.num.min(99u32, sess.lives + 1u32)
-                            sess.next_life_score = sess.next_life_score + sess.fw.score_per_life
-                        }
-                        if sess.lives > sess.prev_lives {
-                            sfx_mask = sfx_mask | SFX_EXTRA_LIFE
-                            sess.prev_lives = sess.lives
-                        }
-                        if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
-                        if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
-                        if rep.goal_blocked_reason.len() > 0u64 {
-                            sess.hud.toast_text = rep.goal_blocked_reason
-                            sess.toast_timer = 2.6f32
-                        }
-                        sess.hud.hearts = rep.hearts
-                        sess.hud.max_hearts = rep.max_hearts
-                        sess.hud.coins = rep.coins_collected
-                        sess.hud.wonder_coins = rep.wonder_coins_collected
-                        sess.hud.green_stars = rep.green_stars_collected
-                        sess.hud.star_power_sec = rep.star_power_timer
-                        sess.hud.timer_sec = sess.hud.timer_sec + dt
-                        if rep.game_over || rep.life_lost {
-                            if sess.pack_runner.is_active() {
-                                let (go, left) = sess.pack_runner.on_player_death()
-                                sess.hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
-                                sess.toast_timer = 2.4f32
-                                if go { sess.hud.game_over = true } else {
-                                    sess.fw = sess.doc.to_fletch_world()
-                                    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                    reset_edge_trackers(mut sess)
-                                    sess.hud.hearts = sess.fw.hearts
-                                }
-                            } else if sess.endless.is_active() {
-                                let (go, left) = sess.endless.on_player_death()
-                                sess.hud.endless_lives = left
-                                if go { sess.hud.game_over = true } else {
-                                    sess.fw = sess.doc.to_fletch_world()
-                                    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                    reset_edge_trackers(mut sess)
-                                    sess.hud.hearts = sess.fw.hearts
-                                }
-                            } else {
-                                if sess.lives > 0u32 { sess.lives = sess.lives - 1u32 }
+                    if !sess.hud.paused && !sess.hud.victory && !sess.hud.game_over && !sess.hud.stage_picker_open {
+                        if p_inp.jump_pressed { sess.pending_jump_press = true }
+                        if p_inp.ground_pound_pressed { sess.pending_gp_press = true }
+                        sess.sim_accum = std.f32.min(sess.sim_accum + dt, fixed_dt * 4.0f32)
+                        let substeps: u32 = 0u32
+                        while sess.sim_accum + 0.0007f32 >= fixed_dt && substeps < 4u32 {
+                            sess.sim_accum = std.f32.max(0.0f32, sess.sim_accum - fixed_dt)
+                            substeps = substeps + 1u32
+                            if sess.hit_stop_timer > 0.0f32 {
+                                sess.hit_stop_timer = std.f32.max(0.0f32, sess.hit_stop_timer - fixed_dt)
+                                continue
+                            }
+                            let step_inp = p_inp
+                            step_inp.jump_pressed = sess.pending_jump_press
+                            step_inp.ground_pound_pressed = sess.pending_gp_press
+                            sess.pending_jump_press = false
+                            sess.pending_gp_press = false
+                            let prev_coins = sess.fw.coins_collected
+                            let prev_wc = sess.fw.wonder_coins_collected
+                            let prev_stomps = sess.fw.stomps
+                            let prev_keys = sess.fw.keys_collected
+                            let prev_ps = sess.fw.p_switches_triggered
+                            let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
+                            step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                            let rep = sess.fw.step(step_inp, fixed_dt)
+                            sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, fixed_dt)
+                            if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
+                            if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
+                            sess.renderer.on_step_fx(rep, sess.fw, fixed_dt)
+                            sess.mango_facing_right = rep.facing_dir >= 0i8
+                            sess.pose_driver.on_step(rep, sess.t_sec, fixed_dt)
+                            mango_render.update_mango_animation_and_morphs(mut sess.bank, rep, step_inp.sprint, sess.t_sec)
+                            if rep.jumped { sess.cam_rig.add_impulse(0.45f32, 0.0f32, 0.18f32, 0.0f32, sess.reduced_shake) }
+                            else if rep.ground_pound_landed { sess.cam_rig.add_impulse(-1.45f32, 0.35f32, 1.1f32, 0.24f32, sess.reduced_shake) }
+                            else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
+                            else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
+                            if rep.coins_collected > prev_coins { sess.tracker.record_coin_collected(rep.coins_collected - prev_coins) }
+                            if rep.wonder_coins_collected > prev_wc { sess.tracker.record_wonder_coin_collected() }
+                            if rep.stomps > prev_stomps { let _ = sess.tracker.record_enemy_stomped() }
+                            if rep.keys_collected > prev_keys { let _ = sess.tracker.record_key_collected() }
+                            if rep.p_switches_triggered > prev_ps { let _ = sess.tracker.record_p_switch_activated() }
+                            if rep.bud_bloom_reward != 0u8 {
+                                sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                            }
+                            if rep.bloom_hop_triggered {
+                                sess.bloom_hop_count = sess.bloom_hop_count + 1u32
+                                sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
+                                sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
+                            }
+                            sess.score = sess.fw.coins_collected * sess.fw.coin_score + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
+                            if rep.extra_life_gained {
+                                sess.lives = std.num.min(99u32, sess.lives + 1u32)
+                            }
+                            while sess.score >= sess.next_life_score {
+                                sess.lives = std.num.min(99u32, sess.lives + 1u32)
+                                sess.next_life_score = sess.next_life_score + sess.fw.score_per_life
+                            }
+                            if sess.lives > sess.prev_lives {
+                                sfx_mask = sfx_mask | SFX_EXTRA_LIFE
                                 sess.prev_lives = sess.lives
-                                if sess.lives > 0u32 {
-                                    sess.fw.respawn_at_checkpoint()
-                                    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                    sess.hud.hearts = sess.fw.hearts
-                                    sess.hud.game_over = false
-                                    sess.hud.toast_text = "Checkpoint Respawn · x${sess.lives}"
+                            }
+                            if rep.shake_impulse > 0.0f32 { sess.cam_rig.add_impulse(0.0f32, 0.25f32, 0.0f32, rep.shake_impulse, sess.reduced_shake) }
+                            if rep.hit_stop_sec > sess.hit_stop_timer { sess.hit_stop_timer = rep.hit_stop_sec }
+                            if rep.goal_blocked_reason.len() > 0u64 {
+                                sess.hud.toast_text = rep.goal_blocked_reason
+                                sess.toast_timer = 2.6f32
+                            }
+                            sess.hud.hearts = rep.hearts
+                            sess.hud.max_hearts = rep.max_hearts
+                            sess.hud.coins = rep.coins_collected
+                            sess.hud.wonder_coins = rep.wonder_coins_collected
+                            sess.hud.green_stars = rep.green_stars_collected
+                            sess.hud.star_power_sec = rep.star_power_timer
+                            sess.hud.timer_sec = sess.hud.timer_sec + fixed_dt
+                            if rep.game_over || rep.life_lost {
+                                sess.sim_accum = 0.0f32
+                                sess.pending_jump_press = false
+                                sess.pending_gp_press = false
+                                if sess.pack_runner.is_active() {
+                                    let (go, left) = sess.pack_runner.on_player_death()
+                                    sess.hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
                                     sess.toast_timer = 2.4f32
+                                    if go { sess.hud.game_over = true } else {
+                                        sess.fw = sess.doc.to_fletch_world()
+                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                        reset_edge_trackers(mut sess)
+                                        sess.hud.hearts = sess.fw.hearts
+                                    }
+                                } else if sess.endless.is_active() {
+                                    let (go, left) = sess.endless.on_player_death()
+                                    sess.hud.endless_lives = left
+                                    if go { sess.hud.game_over = true } else {
+                                        sess.fw = sess.doc.to_fletch_world()
+                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                        reset_edge_trackers(mut sess)
+                                        sess.hud.hearts = sess.fw.hearts
+                                    }
                                 } else {
-                                    sess.hud.hearts = 0u32
-                                    sess.hud.game_over = true
+                                    if sess.lives > 0u32 { sess.lives = sess.lives - 1u32 }
+                                    sess.prev_lives = sess.lives
+                                    if sess.lives > 0u32 {
+                                        sess.fw.respawn_at_checkpoint()
+                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                        sess.hud.hearts = sess.fw.hearts
+                                        sess.hud.game_over = false
+                                        sess.hud.toast_text = "Checkpoint Respawn · x${sess.lives}"
+                                        sess.toast_timer = 2.4f32
+                                    } else {
+                                        sess.hud.hearts = 0u32
+                                        sess.hud.game_over = true
+                                    }
                                 }
+                                break
+                            } else if rep.goal_reached {
+                                sess.sim_accum = 0.0f32
+                                sess.pending_jump_press = false
+                                sess.pending_gp_press = false
+                                let all_c = sess.total_coins > 0u32 && rep.coins_collected >= sess.total_coins
+                                let no_dmg = sess.fw.hurt_count == 0u32
+                                let u_par = sess.hud.timer_sec <= sess.fw.par_time_sec
+                                let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
+                                let w_pts = std.num.min(3u32, rep.wonder_coins_collected) + (if sess.fw.wonder_seed_collected { 1u32 } else { 0u32 })
+                                let is_s = (m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)
+                                let _ = sess.tracker.record_stage_clear(mango_core.StageClearInput {
+                                    stage_id: sess.doc.id.clone(),
+                                    phase_code: "${sess.hud.active_world}-${sess.hud.active_phase}",
+                                    world_number: sess.hud.active_world,
+                                    is_custom_stage: sess.hud.active_world == 0u32,
+                                    is_s_rank: is_s,
+                                    no_damage: no_dmg,
+                                    under_par: u_par,
+                                    all_wonder_coins: sess.fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= sess.fw.total_wonder_coins,
+                                    has_wonder_seed: sess.fw.wonder_seed_collected,
+                                    used_key: sess.fw.keys_collected > 0u32,
+                                    used_p_switch: sess.fw.p_switches_triggered > 0u32,
+                                })
+                                queue_cloud_save(mut sess)
+                                sess.hud.ach_unlocked = sess.tracker.unlocked_ids.len().to_u32()
+                                if sess.pack_runner.is_active() {
+                                    let (done, psn_opt) = sess.pack_runner.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected)
+                                    if psn_opt is .Some(psn) {
+                                        sess.hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
+                                        sess.toast_timer = 2.6f32
+                                    }
+                                } else if sess.endless.is_active() {
+                                    if sess.endless.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected) is .Some(esn) {
+                                        sess.hud.endless_streak = esn.streak
+                                        sess.hud.endless_lives = esn.lives_remaining
+                                        sess.hud.endless_score = esn.score
+                                    }
+                                }
+                                sess.hud.victory = true
+                                break
                             }
-                        } else if rep.goal_reached {
-                            let all_c = sess.total_coins > 0u32 && rep.coins_collected >= sess.total_coins
-                            let no_dmg = sess.fw.hurt_count == 0u32
-                            let u_par = sess.hud.timer_sec <= sess.fw.par_time_sec
-                            let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
-                            let w_pts = std.num.min(3u32, rep.wonder_coins_collected) + (if sess.fw.wonder_seed_collected { 1u32 } else { 0u32 })
-                            let is_s = (m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)
-                            let _ = sess.tracker.record_stage_clear(mango_core.StageClearInput {
-                                stage_id: sess.doc.id.clone(),
-                                phase_code: "${sess.hud.active_world}-${sess.hud.active_phase}",
-                                world_number: sess.hud.active_world,
-                                is_custom_stage: sess.hud.active_world == 0u32,
-                                is_s_rank: is_s,
-                                no_damage: no_dmg,
-                                under_par: u_par,
-                                all_wonder_coins: sess.fw.total_wonder_coins > 0u32 && rep.wonder_coins_collected >= sess.fw.total_wonder_coins,
-                                has_wonder_seed: sess.fw.wonder_seed_collected,
-                                used_key: sess.fw.keys_collected > 0u32,
-                                used_p_switch: sess.fw.p_switches_triggered > 0u32,
-                            })
-                            queue_cloud_save(mut sess)
-                            sess.hud.ach_unlocked = sess.tracker.unlocked_ids.len().to_u32()
-                            if sess.pack_runner.is_active() {
-                                let (done, psn_opt) = sess.pack_runner.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected)
-                                if psn_opt is .Some(psn) {
-                                    sess.hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
-                                    sess.toast_timer = 2.6f32
-                                }
-                            } else if sess.endless.is_active() {
-                                if sess.endless.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected) is .Some(esn) {
-                                    sess.hud.endless_streak = esn.streak
-                                    sess.hud.endless_lives = esn.lives_remaining
-                                    sess.hud.endless_score = esn.score
-                                }
-                            }
-                            sess.hud.victory = true
                         }
                     } else if sess.hud.victory && !sess.hud.paused {
+                        sess.sim_accum = 0.0f32
+                        sess.pending_jump_press = false
+                        sess.pending_gp_press = false
                         if !sess.fw.char_state.grounded {
                             let qf_v = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(sess.fw.player_collider).with_sensors(false)
                             let next_vy = std.f32.max(sess.fw.char_state.vel.y - 16.6667f32 * dt, -11.6667f32)
@@ -1761,6 +1840,10 @@ pub fn mango_web_step_and_render(
                         }
                         sess.pose_driver.step_victory(dt)
                         sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
+                    } else {
+                        sess.sim_accum = 0.0f32
+                        sess.pending_jump_press = false
+                        sess.pending_gp_press = false
                     }
                     let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                     let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
@@ -1798,6 +1881,18 @@ pub fn mango_web_step_and_render(
                 }
                 let wm: f32 = sess.wonder_mix
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
+                let vp_aspect = full_vp.w / std.f32.max(1.0f32, full_vp.h)
+                let base_cam = if sess.qa_cam_active { mango_render.CameraRig3D.pose_at_x(draw_cam) } else { live_cam }
+                let eff_cam = mango_render.apply_viewport_aspect_to_camera(base_cam, vp_aspect)
+                if vp_aspect < 1.0f32 {
+                    eff_cam = mango_render.apply_portrait_horizontal_framing(eff_cam, vp_aspect, mango_core.wx(mpose.x_px).to_f32(), mpose.facing_right, sess.fw.world_w3d)
+                }
+                sess.last_cam_eye_x = eff_cam.position.x
+                sess.last_cam_eye_y = eff_cam.position.y
+                sess.last_cam_eye_z = eff_cam.position.z
+                sess.last_cam_tgt_x = eff_cam.target.x
+                sess.last_cam_tgt_y = eff_cam.target.y
+                sess.last_cam_fovy = eff_cam.fovy
                 if sess.qa_cam_active {
                     sess.renderer.render_frame_to_rect(mut sess.bank, draw_cam, mpose.x_px, mpose.y_px, sess.t_sec, wm, full_vp, true)
                 } else {

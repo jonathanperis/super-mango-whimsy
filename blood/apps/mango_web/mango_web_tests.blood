@@ -621,3 +621,95 @@ test "PR117 w5_p1 1280x720 DAG bloom WebRtDesc passOrder and copyColorFromRt are
 
     assert(mango_web_destroy(h) == 1u32)
 }
+
+test "wave19a fixed 60hz accumulator, campaign camera export, and p_switches_triggered hud slot" {
+    let h60 = mango_web_create(1280u32, 720u32, 0u32, 0u32)
+    let h120 = mango_web_create(1280u32, 720u32, 0u32, 0u32)
+    assert(h60 != 0u64 && h120 != 0u64)
+
+    let v3: Vec<fletch_web.WebVertex3D> = Vec.filled(65536u64, fletch_web.WebVertex3D { px: 0.0f32, py: 0.0f32, pz: 0.0f32, nx: 0.0f32, ny: 1.0f32, nz: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let i3: Vec<u32> = Vec.filled(196608u64, 0u32)
+    let d3: Vec<fletch_web.WebDraw3DItem> = Vec.filled(512u64, fletch_web.WebDraw3DItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32 })
+    let u3: Vec<fletch_web.WebUniforms3D> = Vec.filled(512u64, fletch_web.WebUniforms3D {
+        mvp_x: [0.0f32; 4], mvp_y: [0.0f32; 4], mvp_z: [0.0f32; 4], mvp_w: [0.0f32; 4],
+        camera_pos: [0.0f32; 4], ambient: [0.0f32; 4], mat_albedo: [0.0f32; 4], mat_pbr: [0.0f32; 4], mat_emissive: [0.0f32; 4],
+        l0_pos_kind: [0.0f32; 4], l0_dir_range: [0.0f32; 4], l0_color_int: [0.0f32; 4], l0_cone: [0.0f32; 4],
+        l1_pos_kind: [0.0f32; 4], l1_dir_range: [0.0f32; 4], l1_color_int: [0.0f32; 4], l1_cone: [0.0f32; 4],
+        l2_pos_kind: [0.0f32; 4], l2_dir_range: [0.0f32; 4], l2_color_int: [0.0f32; 4], l2_cone: [0.0f32; 4],
+        l3_pos_kind: [0.0f32; 4], l3_dir_range: [0.0f32; 4], l3_color_int: [0.0f32; 4], l3_cone: [0.0f32; 4],
+    })
+    let v2: Vec<fletch_web.WebVertex2D> = Vec.filled(49152u64, fletch_web.WebVertex2D { px: 0.0f32, py: 0.0f32, u: 0.0f32, v: 0.0f32, rgba: 0u32 })
+    let i2: Vec<u32> = Vec.filled(147456u64, 0u32)
+    let d2: Vec<fletch_web.WebDraw2DItem> = Vec.filled(1024u64, fletch_web.WebDraw2DItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32 })
+    let td: Vec<fletch_web.WebTexUpload> = Vec.filled(64u64, fletch_web.WebTexUpload { slot: 0u32, width: 0u32, height: 0u32, byte_offset: 0u32 })
+    let tp: Vec<u8> = Vec.filled(1048576u64, 0u8)
+    let hdr = zero_hdr()
+    let sd3: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(512u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let d3x: Vec<fletch_web.WebDraw3DExItem> = Vec.filled(1024u64, fletch_web.WebDraw3DExItem { first_index: 0u32, index_count: 0u32, uniform_idx: 0u32, tex_slot: 0u32, first_instance: 0u32, instance_count: 0u32, target_rt: 0u32, flags: 0u32 })
+    let inst: Vec<fletch_web.WebInstance3D> = Vec.filled(2048u64, fletch_web.WebInstance3D { model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], tint: [0.0f32; 4] })
+    let d2x: Vec<fletch_web.WebDraw2DExItem> = Vec.filled(1024u64, fletch_web.WebDraw2DExItem { first_index: 0u32, index_count: 0u32, tex_slot: 0u32, flags: 0u32, sc_x: 0, sc_y: 0, sc_w: 0, sc_h: 0 })
+    let rtd: Vec<fletch_web.WebRtDesc> = Vec.filled(24u64, fletch_web.WebRtDesc { rt_slot: 0u32, tex_slot: 0u32, width: 0u32, height: 0u32, clear_rgba: 0u32, samples: 0u32, pad0: 0u32, pad1: 0u32 })
+    let pfx: Vec<fletch_web.WebPostFxCmd> = Vec.filled(32u64, fletch_web.WebPostFxCmd { kind: 0u32, src_tex_slot: 0u32, target_rt: 0u32, flags: 0u32, dst_x: 0.0f32, dst_y: 0.0f32, dst_w: 0.0f32, dst_h: 0.0f32, p0: 0.0f32, p1: 0.0f32, p2: 0.0f32, p3: 0.0f32, tint_r: 0.0f32, tint_g: 0.0f32, tint_b: 0.0f32, time_sec: 0.0f32 })
+    let env = zero_env()
+    let skyu = zero_sky()
+    let ehdr = zero_ehdr()
+    let ext3d = fletch_web.WebExt3DUniforms.default()
+    let c3desc: Vec<fletch_web.WebShader3DDesc> = Vec.filled(16u64, fletch_web.WebShader3DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, vs_off: 0u32, vs_len: 0u32, vsi_off: 0u32, vsi_len: 0u32, fs_off: 0u32, fs_len: 0u32 })
+    let c3draw: Vec<fletch_web.WebShader3DDraw> = Vec.filled(256u64, fletch_web.WebShader3DDraw { shader_slot: 0u32, shader_gen: 0u32, aux_tex_slots: [0u32; 8], scene_depth_slot: 0u32, flags: 0u32, scene: fletch_web.WebShader3DScene { vp_x: [0.0f32; 4], vp_y: [0.0f32; 4], vp_z: [0.0f32; 4], vp_w: [0.0f32; 4], model_x: [0.0f32; 4], model_y: [0.0f32; 4], model_z: [0.0f32; 4], model_w: [0.0f32; 4], light_vp_x: [0.0f32; 4], light_vp_y: [0.0f32; 4], light_vp_z: [0.0f32; 4], light_vp_w: [0.0f32; 4], camera_pos: [0.0f32; 4], light_dir: [0.0f32; 4], light_color: [0.0f32; 4], fog_color: [0.0f32; 4], fog_params: [0.0f32; 4], env_params: [0.0f32; 4], rig_lights: [[0.0f32; 4]; 12] }, params: [[0u32; 4]; 64] })
+    let c3src: Vec<u8> = Vec.filled(1048576u64, 0u8)
+    let c2desc: Vec<fletch_web.WebShader2DDesc> = Vec.filled(8u64, fletch_web.WebShader2DDesc { slot: 0u32, gen: 0u32, wgsl_off: 0u32, wgsl_len: 0u32, glsl_off: 0u32, glsl_len: 0u32, flags: 0u32, pad0: 0u32 })
+    let c2draw: Vec<fletch_web.WebShader2DDraw> = Vec.filled(8u64, fletch_web.WebShader2DDraw.zero())
+    let c2src: Vec<u8> = Vec.filled(65536u64, 0u8)
+    let v3t: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    let tmd: Vec<u32> = Vec.filled(256u64, 0u32)
+    let tmt: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    let tc: Vec<u32> = Vec.filled(4u64, 0u32)
+    let status: Vec<u32> = Vec.filled(16u64, 0u32)
+
+    let pkt_right = fletch_web.WebInputPacketEx.zero()
+    // KeyCode.D = 68 -> word index 68/32=2, bit 4; Space = 32 -> word 1, bit 0
+    pkt_right.keys_down[2] = 1u32 << 4u32
+    let pkt_right_jump = pkt_right
+    pkt_right_jump.keys_down[1] = 1u32
+    pkt_right_jump.keys_pressed[1] = 1u32
+
+    assert(mango_web_step_and_render(
+        h60, pkt_right_jump, 1.0f32 / 60.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    ) == 1u32)
+    // First 120Hz frame accumulates 1/120s (0 physics substeps) while latching jump press
+    assert(mango_web_step_and_render(
+        h120, pkt_right_jump, 1.0f32 / 120.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    ) == 1u32)
+    // Second 120Hz frame releases keys_pressed yet latched jump fires on exact 1/60s substep
+    assert(mango_web_step_and_render(
+        h120, pkt_right, 1.0f32 / 120.0f32,
+        mut v3, mut i3, mut d3, mut u3, mut v2, mut i2, mut d2, mut td, mut tp, mut hdr,
+        mut sd3, mut d3x, mut inst, mut d2x, mut rtd, mut pfx, mut env, mut skyu, mut ehdr, mut ext3d,
+        mut c3desc, mut c3draw, mut c3src, mut c2desc, mut c2draw, mut c2src,
+        mut v3t, mut tmd, mut tmt, mut tc, mut status,
+    ) == 1u32)
+
+    let f60: Vec<f32> = Vec.filled(28u64, 0.0f32)
+    let u60: Vec<u32> = Vec.filled(28u64, 0u32)
+    let f120: Vec<f32> = Vec.filled(28u64, 0.0f32)
+    let u120: Vec<u32> = Vec.filled(28u64, 0u32)
+    assert(mango_web_get_hud_state(h60, mut f60, mut u60) == 1u32)
+    assert(mango_web_get_hud_state(h120, mut f120, mut u120) == 1u32)
+    assert(std.f32.abs(f60[0] - f120[0]) < 0.0001f32)
+    assert(std.f32.abs(mango_web_get_player_x(h60) - mango_web_get_player_x(h120)) < 0.0001f32)
+    assert(std.f32.abs(mango_web_get_player_y(h60) - mango_web_get_player_y(h120)) < 0.0001f32)
+    assert(f60[18] > 5.0f32)
+    assert(f60[21] > 15.0f32)
+    assert(u60[24] == 0u32)
+
+    assert(mango_web_destroy(h60) == 1u32)
+    assert(mango_web_destroy(h120) == 1u32)
+}
