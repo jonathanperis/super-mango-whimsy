@@ -2236,13 +2236,13 @@ pub fn draw_studio_frame(
         }
     }
     if vw >= 1140 {
-        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 1028, y: 6, w: 40, h: 28 }, "Hub") {
+        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 1042, y: 6, w: 40, h: 28 }, "Hub") {
             st.modal = .StartHub
         }
-        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1072, y: 6, w: 44, h: 28 }, "Cmd") {
+        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1086, y: 6, w: 44, h: 28 }, "Cmd") {
             st.modal = .CommandPalette
         }
-        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1120, y: 6, w: 28, h: 28 }, "?") {
+        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1134, y: 6, w: 28, h: 28 }, "?") {
             st.modal = .Shortcuts
         }
     }

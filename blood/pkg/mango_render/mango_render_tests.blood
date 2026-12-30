@@ -2998,6 +2998,8 @@ test "wave37_cloud_pillars_keep_contrast_and_compact_plinth" {
     let w5_pal = palette_for_biome(.ObsidianKeep)
     assert w5_pal.turf_tint.b >= w5_pal.turf_tint.r
     assert w5_pal.env_fill >= 0.66f32 && w5_pal.env_fill <= 0.74f32
+    let keep_brick_cap = platform_cap_tint_for_material(5u8, "obsidian_keep", w5_pal.turf_tint)
+    assert keep_brick_cap == w5_pal.turf_tint
 
     let plinth_m = build_wonder_plinth_mesh()
     let max_y: f32 = -10.0f32

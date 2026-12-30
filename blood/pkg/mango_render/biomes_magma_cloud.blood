@@ -675,15 +675,17 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
             pinwheel_hubs.push(hub_m)
             placed_pw4.push(mid_cand_x)
         }
-        // AB7: dense foreground bottom cloud-sea framing lower viewport edge strictly below playable cliff
+        // AB7: dense foreground bottom cloud-sea rising cleanly along lower viewport edge (strictly below floor_top = 1.00m)
         let fgx: f32 = -2.0f32
         let fgi: i32 = 0i32
         while fgx <= world_w3d + 4.0f32 {
-            let fgy = -1.68f32 + bk_hash(479i32, fgi, 1i32) * 0.24f32
-            let fgz = 1.15f32 + bk_hash(479i32, fgi, 3i32) * 0.35f32
-            let fgs = 1.05f32 + bk_hash(479i32, fgi, 5i32) * 0.27f32
+            let fgy = -0.88f32 + bk_hash(479i32, fgi, 1i32) * 0.18f32
+            let fgz = 1.16f32 + bk_hash(479i32, fgi, 3i32) * 0.24f32
+            let fgs = 0.96f32 + bk_hash(479i32, fgi, 5i32) * 0.22f32
             bk_cumulus_cluster(mut op, math.Vec3.new(fgx, fgy, fgz), fgs, fgi * 9i32 + 1i32, fg_b, fg_t)
-            fgx = fgx + 3.2f32
+            let fgy2 = -1.32f32 + bk_hash(487i32, fgi, 1i32) * 0.16f32
+            bk_cumulus_cluster(mut op, math.Vec3.new(fgx + 1.2f32, fgy2, 1.42f32), 1.18f32, fgi * 11i32 + 3i32, fg_b, fg_t)
+            fgx = fgx + 2.4f32
             fgi = fgi + 1i32
         }
         let bx: f32 = -2.0f32
