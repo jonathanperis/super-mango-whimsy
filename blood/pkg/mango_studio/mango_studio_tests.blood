@@ -848,3 +848,59 @@ test "Wave 14e 3D resize handles, patrol endpoint drag, Shift multi-select group
         assert r_sh.background_gated
     }
 }
+
+test "Wave 19b Campaign HUD trigger strip, picker ranks, pause settings, controls, and victory modal" {
+    let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+    let hud = mango_studio_core.CampaignHudState.new("Sunpetal Outskirts", .SunpetalMeadow, 1u32, 1u32)
+    hud.total_coins = 14u32
+    hud.coins = 10u32
+    hud.total_wonder_coins = 3u32
+    hud.wonder_coins = 2u32
+    hud.score = 1800u32
+    hud.lives = 4u32
+    hud.progress_01 = 0.65f32
+    hud.checkpoint_active = true
+    hud.keys_collected = 1u32
+    hud.total_keys = 2u32
+    hud.p_switch_sec = 6.2f32
+    hud.clear_condition_label = "NO DAMAGE"
+    hud.clear_condition_met = true
+    hud.cleared_stage_ranks = [("w1_p1", "S"), ("w2_p1", "A")]
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r0 = draw_campaign_hud(mut ui, vp, mut hud)
+        ui.end_frame()
+        assert !r0.settings_changed && !r0.switch_to_studio
+
+        hud.stage_picker_open = true
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_campaign_hud(mut ui, vp, mut hud)
+        ui.end_frame()
+
+        hud.stage_picker_open = false
+        hud.paused = true
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_campaign_hud(mut ui, vp, mut hud)
+        ui.end_frame()
+
+        hud.controls_help_open = true
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_campaign_hud(mut ui, vp, mut hud)
+        ui.end_frame()
+
+        hud.controls_help_open = false
+        hud.paused = false
+        hud.victory = true
+        hud.victory_rank = "S"
+        hud.victory_all_coins = true
+        hud.victory_no_damage = true
+        hud.victory_under_par = true
+        hud.victory_is_new_pb = true
+        hud.victory_prev_pb_sec = 32.0f32
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_campaign_hud(mut ui, vp, mut hud)
+        ui.end_frame()
+    }
+}

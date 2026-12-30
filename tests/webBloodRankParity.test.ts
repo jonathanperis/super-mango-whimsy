@@ -42,11 +42,13 @@ describe('Blood stage-clear rank 1:1 parity', () => {
   test('desktop host.blood and web main.blood use wonder_seed_collected and exact S-rank rule', () => {
     const root = path.resolve(import.meta.dir, '..');
     const hostSrc = fs.readFileSync(path.join(root, 'blood/pkg/mango_runtime/host.blood'), 'utf8');
+    const coreSrc = fs.readFileSync(path.join(root, 'blood/pkg/mango_studio_core/lib.blood'), 'utf8');
     const webSrc = fs.readFileSync(path.join(root, 'blood/apps/mango_web/main.blood'), 'utf8');
 
     expect(hostSrc).toContain('has_wonder_seed: rep.wonder_seed_collected');
     expect(hostSrc).not.toContain('has_wonder_seed: fw.wonder_active');
-    expect(hostSrc).toContain('(m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)');
+    expect(hostSrc).toContain('mango_studio_core.compute_stage_clear_rank(');
+    expect(coreSrc).toContain('tot >= 6u32 || (m_stars == 3u32 && wonder_coins >= 2u32)');
 
     expect(webSrc).toContain('has_wonder_seed: sess.fw.wonder_seed_collected');
     expect(webSrc).toContain('(m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)');

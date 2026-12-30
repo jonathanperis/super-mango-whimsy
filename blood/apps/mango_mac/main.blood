@@ -76,5 +76,11 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         }
         return
     }
-    provide { mango_steam.MangoSteamSys } { mango_runtime.run_smoke("mango_mac") }
+    if flag == "--smoke" || flag2 == "--smoke" {
+        provide { mango_steam.MangoSteamSys } { mango_runtime.run_smoke("mango_mac") }
+        return
+    }
+    provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Whimsy", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } {
+        mango_runtime.run_interactive("mango_mac", mango_runtime.InteractiveLaunchOptions {}, lobby_arg, { => })
+    }
 }
