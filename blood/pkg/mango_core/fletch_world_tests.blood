@@ -1323,7 +1323,7 @@ test "PR90 leaping fish never self-hit raycast flicker or teleport through overh
         let _ = w.step(MangoFletchInput {}, dt)
         for ei in 0..4u64 {
             let en = w.enemies[ei]
-            let is_fast = en.vx >= 2.3f32
+            let is_fast = en.is_fast
             let period = if is_fast { 2.2f32 } else { 2.9f32 }
             let active_frac = 0.62f32
             let ph = pos_mod_f32(w.time_sec + en.phase, period) / period
@@ -1359,4 +1359,36 @@ test "PR90 leaping fish never self-hit raycast flicker or teleport through overh
     for ei in 0..4u64 {
         assert max_dy[ei] < 0.12f32
     }
+}
+
+test "PR91 asset & entity parity: cloud_abyss, cam_lookahead, fish patrol/is_fast, star_yellows hide, track coin & spider" {
+    let json = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"physics\":{\"cam_lookahead_vx_factor\":0.38,\"cam_lookahead_max\":96},\"zones\":[{\"kind\":\"cloud_abyss\",\"x\":100,\"y\":180,\"w\":120,\"h\":80}],\"tracks\":[{\"uid\":\"tr_a\",\"nodes\":[{\"x\":300,\"y\":180},{\"x\":420,\"y\":180}],\"mode\":\"ping_pong\",\"speed\":60}],\"coins\":[{\"x\":300,\"y\":180,\"trackId\":\"tr_a\",\"trackOffset\":0.0}],\"spiders\":[{\"x\":300,\"y\":180,\"trackId\":\"tr_a\",\"trackOffset\":0.0}],\"star_yellows\":[{\"x\":200,\"y\":232}],\"fish\":[{\"x\":500,\"vx\":1.6,\"patrol_x0\":480,\"patrol_x1\":540}],\"faster_fish\":[{\"x\":600,\"vx\":1.5}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+
+    assert w.zones.len() == 1u64 && w.zones[0].kind == FW_ZONE_CLOUD_ABYSS
+    assert std.f32.abs(w.cam_lookahead_vx_factor - 0.38f32) < 0.001f32
+    assert std.f32.abs(w.cam_lookahead_max - 96.0f32) < 0.001f32
+
+    assert w.enemies.len() == 3u64
+    assert w.enemies[0].track_index == 0i32
+    assert !w.enemies[1].is_fast && w.enemies[1].x1 > w.enemies[1].x0 + 0.5f32
+    assert w.enemies[2].is_fast
+
+    let coin_x0 = w.sensors[0].pos.x
+    let sp_x0 = match w.pw.position(w.enemies[0].body) { .Some(p) => p.x, .None => -99.0f32 }
+    for _ in 0..30u32 {
+        let _ = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    }
+    let coin_x1 = w.sensors[0].pos.x
+    let sp_x1 = match w.pw.position(w.enemies[0].body) { .Some(p) => p.x, .None => -99.0f32 }
+    assert coin_x1 > coin_x0 + 0.3f32
+    assert sp_x1 > sp_x0 + 0.3f32
+
+    // star_yellows spawns FW_SENSOR_RED_STAR and becomes inactive on pickup
+    let star_idx: u64 = 1u64
+    assert w.sensors[star_idx].kind == FW_SENSOR_RED_STAR && w.sensors[star_idx].active
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
+    let r = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
+    assert r.red_stars_collected == 1u32 && !w.sensors[star_idx].active
 }

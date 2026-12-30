@@ -860,6 +860,23 @@ pub struct TerrainPlatformDesc {
     pub tile_width: u32
     pub tile_height: u32
     pub is_pillar: bool
+    pub material_code: u8 = 0u8
+}
+
+priv fn platform_cap_tint_for_material(material_code: u8, default_tint: fletch_core.Rgba) -> fletch_core.Rgba {
+    match material_code {
+        1u8 => fletch_core.Rgba.rgb(126u8, 212u8, 96u8),
+        2u8 => fletch_core.Rgba.rgb(198u8, 146u8, 92u8),
+        3u8 => fletch_core.Rgba.rgb(122u8, 206u8, 102u8),
+        4u8 => fletch_core.Rgba.rgb(182u8, 188u8, 198u8),
+        5u8 => fletch_core.Rgba.rgb(184u8, 128u8, 124u8),
+        6u8 => fletch_core.Rgba.rgb(212u8, 174u8, 255u8),
+        7u8 => fletch_core.Rgba.rgb(248u8, 252u8, 255u8),
+        8u8 => fletch_core.Rgba.rgb(188u8, 232u8, 255u8),
+        9u8 => fletch_core.Rgba.rgb(246u8, 250u8, 255u8),
+        10u8 => fletch_core.Rgba.rgb(138u8, 102u8, 106u8),
+        _ => default_tint,
+    }
 }
 
 /// Named instanced prop batch for efficient GPU instanced drawing.
@@ -1261,7 +1278,8 @@ pub fn build_stage_terrain_gpu_ex(
         let rel_a = if p.is_pillar { 0.34f32 } else { 0.26f32 }
         let rel_b = if p.is_pillar { 0.44f32 } else { 0.36f32 }
         let p_seed = 300i32 + pi.to_i32() * 23i32
-        let tcap = build_sculpted_cap_styled(x0, x1, top_y, zc, sz, ov_x, cr, 1.0f32, 0.22f32, 0.30f32, p_seed, style, palette.turf_tint)
+        let cap_tint = platform_cap_tint_for_material(p.material_code, palette.turf_tint)
+        let tcap = build_sculpted_cap_styled(x0, x1, top_y, zc, sz, ov_x, cr, 1.0f32, 0.22f32, 0.30f32, p_seed, style, cap_tint)
         let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, rel_a, rel_b, p_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
         append_mesh(mut cliff_acc, cliff)

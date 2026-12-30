@@ -530,6 +530,19 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
         }
     }
+    // 1z2. Advance track-bound sensors (coins) along authored polyline tracks
+    for si in 0..w.sensors.len() {
+        let s_ti = w.sensors[si].track_index
+        if w.sensors[si].active && s_ti >= 0i32 && s_ti.to_u64() < w.tracks.len() {
+            let ti = s_ti.to_u64()
+            let (tpx, tpy, _) = eval_track_px(w.tracks[ti], w.tracks[ti].elapsed, w.sensors[si].track_offset)
+            let nx = wx(tpx.to_f64()).to_f32()
+            let ny = wy(tpy.to_f64()).to_f32()
+            w.sensors[si].pos.x = nx
+            w.sensors[si].pos.y = ny
+            let _ = w.cw.set_transform(w.sensors[si].collider, w.sensors[si].pos, math.Quat.IDENTITY)
+        }
+    }
 
     // 1a. Per-plank bridge collapse (BRIDGE_FALL_DELAY = 0.20s, matching Three.js platforms.ts)
     for bi in 0..w.bridges.len() {
@@ -743,8 +756,21 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             en.invuln_timer = std.f32.max(0.0f32, en.invuln_timer - dt)
         }
         if w.pw.position(en.body) is .Some(pos) {
-            if en.kind == FW_ENEMY_FISH {
-                let is_fast = en.vx >= 2.3f32
+            if en.track_index >= 0i32 && en.track_index.to_u64() < w.tracks.len() {
+                let ti = en.track_index.to_u64()
+                let (tpx, tpy, dropped) = eval_track_px(w.tracks[ti], w.tracks[ti].elapsed, en.track_offset)
+                let nx = wx(tpx.to_f64()).to_f32()
+                let ny = wy(tpy.to_f64()).to_f32()
+                let dx_t = nx - pos.x
+                if std.f32.abs(dx_t) > 0.0002f32 {
+                    en.vx = dx_t / std.f32.max(0.0001f32, dt)
+                }
+                en.y = ny
+                en.base_y = ny
+                w.pw.set_position(en.body, math.Vec3.new(nx, ny, 0.08f32))
+                if dropped && ny < -3.0f32 { en.alive = false }
+            } else if en.kind == FW_ENEMY_FISH {
+                let is_fast = en.is_fast
                 let period = if is_fast { 2.2f32 } else { 2.9f32 }
                 let active_frac = 0.62f32
                 let peak_h = if is_fast { 2.35f32 } else { 1.95f32 }
@@ -752,14 +778,21 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let prev_cyc = pos_mod_f32(std.f32.max(0.0f32, w.time_sec - dt) + en.phase, period)
                 let phase01 = t_cyc / period
                 let prev_ph = prev_cyc / period
-                if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(en.x0 - w.char_state.pos.x) < 6.4f32 {
+                let fx_cur = if en.x1 > en.x0 + 0.02f32 {
+                    let mid_f = (en.x0 + en.x1) * 0.5f32
+                    let amp_f = (en.x1 - en.x0) * 0.5f32
+                    mid_f + amp_f * std.f32.sin(w.time_sec * 0.85f32 + en.phase)
+                } else {
+                    en.x0
+                }
+                if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
                     fish_breach = true
                 }
                 let f_y = if phase01 <= active_frac {
                     let u = phase01 / active_frac
                     let fish_qf = flame_qf.with_ignore_collider(en.collider)
                     let ceil_ray = w.cw.trace_ray(
-                        math.Vec3.new(en.x0, en.base_y + 0.15f32, 0.08f32),
+                        math.Vec3.new(fx_cur, en.base_y + 0.15f32, 0.08f32),
                         math.Vec3.Y,
                         peak_h + 0.30f32,
                         fish_qf,
@@ -774,12 +807,16 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     en.base_y - 0.35f32
                 }
                 en.y = f_y
-                w.pw.set_position(en.body, math.Vec3.new(en.x0, f_y, 0.08f32))
+                w.pw.set_position(en.body, math.Vec3.new(fx_cur, f_y, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
                 let mid = (en.x0 + en.x1) * 0.5f32
                 let amp = (en.x1 - en.x0) * 0.5f32
                 let spd = if en.kind == FW_ENEMY_FAST_BIRD { 1.35f32 } else { 0.85f32 }
                 let nx = mid + amp * std.f32.sin(w.time_sec * spd + en.phase)
+                let bvx_cur = amp * spd * std.f32.cos(w.time_sec * spd + en.phase)
+                if std.f32.abs(bvx_cur) > 0.01f32 {
+                    en.vx = bvx_cur
+                }
                 let ny = match w.biome {
                     .CloudspireSkyway => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.2208f32,
                     .StarlightWhimsy => en.base_y + std.f32.sin(w.time_sec * 2.4f32 + en.phase) * 0.42f32 + std.f32.sin(w.time_sec * 5.1f32 + en.phase) * 0.16f32,

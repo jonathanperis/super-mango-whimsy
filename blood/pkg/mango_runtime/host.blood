@@ -1075,6 +1075,8 @@ pub fn run_interactive(
                 let focus_y = if st.mode == .Playtest { st.playtest_player_y } else { mango_core.wy(st.doc.player_start_y.to_f64()).to_f32() }
                 let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
                 let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
+                cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor
+                cam_rig.lookahead_max_px = fw.cam_lookahead_max
                 let live_cam = cam_rig.step_full(dt, t_sec, focus_x, focus_y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
                 renderer.shake_amp = 0.0f32
                 if st.modal == .None && sr.preview_rect.w > 64 {
@@ -1213,6 +1215,8 @@ pub fn run_interactive(
             let ppos = fw.char_state.pos
             let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
             let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
+            cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor
+            cam_rig.lookahead_max_px = fw.cam_lookahead_max
             let live_cam = cam_rig.step_full(dt, t_sec, ppos.x, ppos.y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
             renderer.shake_amp = 0.0f32
             let mpose = pose_driver.to_pose(

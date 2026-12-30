@@ -187,6 +187,7 @@ pub const FW_ZONE_WATER: u8 = 1u8
 pub const FW_ZONE_ICE: u8 = 2u8
 pub const FW_ZONE_LOW_GRAV: u8 = 3u8
 pub const FW_ZONE_LAVA: u8 = 4u8
+pub const FW_ZONE_CLOUD_ABYSS: u8 = 5u8
 
 pub const FW_ENEMY_SPIDER: u8 = 0u8
 pub const FW_ENEMY_JUMP_SPIDER: u8 = 1u8
@@ -206,6 +207,8 @@ pub struct FwSensor {
     pub cooldown: f32 = 0.0f32
     pub uid_hash: u64 = 0u64
     pub parent_uid_hash: u64 = 0u64
+    pub track_index: i32 = -1i32
+    pub track_offset: f32 = 0.0f32
 }
 
 pub struct FwMovingPlat {
@@ -383,6 +386,9 @@ pub struct FwEnemy {
     pub leap_cooldown: f32 = 0.0f32
     pub is_gap_leap: bool = false
     pub turn_timer: f32 = 0.0f32
+    pub is_fast: bool = false
+    pub track_index: i32 = -1i32
+    pub track_offset: f32 = 0.0f32
 }
 
 @derive(Copy)
@@ -476,6 +482,8 @@ pub struct MangoFletchWorld {
     pub air_accel_walk: f32 = 7.2917f32
     pub air_accel_run: f32 = 3.75f32
     pub air_friction: f32 = 1.6667f32
+    pub cam_lookahead_vx_factor: f32 = 0.20f32
+    pub cam_lookahead_max: f32 = 50.0f32
     pub coin_score: u32 = 100u32
     pub initial_lives: u32 = 3u32
     pub score_per_life: u32 = 10000u32

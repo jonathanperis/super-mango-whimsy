@@ -10,6 +10,7 @@ pub struct StagePos2D {
     pub hp: u8 = 1u8
     pub uid_hash: u64 = 0u64
     pub parent_uid_hash: u64 = 0u64
+    pub has_track: bool = false
 }
 
 @derive(Copy)
@@ -37,6 +38,7 @@ pub struct StageBouncepadDesc {
     pub pad_type: u8 = 0u8
     pub uid_hash: u64 = 0u64
     pub parent_uid_hash: u64 = 0u64
+    pub has_track: bool = false
 }
 
 @derive(Copy)
@@ -62,6 +64,7 @@ pub struct StageRowDesc {
     pub is_brown: bool = false
     pub uid_hash: u64 = 0u64
     pub parent_uid_hash: u64 = 0u64
+    pub has_track: bool = false
 }
 
 @derive(Copy)
@@ -108,6 +111,8 @@ pub struct StagePropDesc {
     pub scale: f32 = 1.0f32
     pub rot_y_deg: f32 = 0.0f32
     pub z_offset: f32 = 0.0f32
+    pub flip_x: bool = false
+    pub z_layer: str = "mid"
 }
 
 @derive(Copy)
@@ -260,6 +265,20 @@ priv fn doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
     }
 }
 
+priv fn parse_platform_material_code(s: str) -> u8 {
+    if s == "grass" { 1u8 }
+    else if s == "wood" { 2u8 }
+    else if s == "leaf" { 3u8 }
+    else if s == "stone" { 4u8 }
+    else if s == "brick" { 5u8 }
+    else if s == "starlight" { 6u8 }
+    else if s == "cloud" { 7u8 }
+    else if s == "ice" { 8u8 }
+    else if s == "snow" { 9u8 }
+    else if s == "lava_crust" { 10u8 }
+    else { 0u8 }
+}
+
 priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) -> Vec<StagePos2D> {
     let out: Vec<StagePos2D> = []
     if root.get(key) is .Some(arr) {
@@ -270,6 +289,7 @@ priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) ->
                     y_px: doc_f32(item, "y", default_y),
                     uid_hash: mango_core.fw_uid_hash(doc_str(item, "uid", "")),
                     parent_uid_hash: mango_core.fw_uid_hash(doc_str(item, "parentUid", "")),
+                    has_track: doc_str(item, "trackId", "").len() > 0u64,
                 })
             }
         }
@@ -313,6 +333,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                     tile_width: doc_u32(pv, "tile_width", 1u32),
                     tile_height: doc_u32(pv, "tile_height", 1u32),
                     is_pillar: surf == "pillar",
+                    material_code: parse_platform_material_code(doc_str(pv, "material", "")),
                 })
             }
         }
@@ -732,6 +753,8 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                         scale: std.f32.clamp(doc_f32(pv, "scale", 1.0f32), 0.25f32, 4.0f32),
                         rot_y_deg: doc_f32(pv, "rot_y_deg", doc_f32(pv, "rotationY", 0.0f32)),
                         z_offset: doc_f32(pv, "z_offset", doc_f32(pv, "z", 0.0f32)),
+                        flip_x: match pv.get("flip_x") { .Some(bv) => match bv.as_bool() { .Some(b) => b, .None => false }, .None => false },
+                        z_layer: doc_str(pv, "z_layer", "mid"),
                     })
                 }
             }

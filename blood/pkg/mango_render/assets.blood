@@ -9,6 +9,7 @@ pub struct GpuModelPart {
     pub texture: fletch_core.TextureId
     pub transform: math.Mat4
     pub is_petal: bool = false
+    pub is_tintable: bool = true
 }
 
 pub struct GpuModel {
@@ -438,7 +439,9 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_signpost = key == "signpost"
         let is_flag_banner = key == "checkpoint_flag" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 60i32
         let is_flag_finial = key == "checkpoint_flag" && p.material.metallic > 0.5f32
-        let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket"
+        let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else { true }
+        let disable_vcol = (key == "signpost" || key == "waterwheel" || key == "bridge_plank" || key == "bridge_post" || key == "float_platform") && p.material.metallic < 0.05f32 && !is_float_rune
+        let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket" || key == "ladder_rail_post" || key == "ladder_rung" || key == "rope_segment" || key == "float_platform"
         let gid = if is_mountain {
             let mm = p.mesh.clone()
             sculpt_craggy_mountain_mesh(mut mm)
@@ -479,6 +482,11 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             fletch_3d.load_mesh_gpu(cm)
         } else if needs_tangents {
             let tm = p.mesh.clone()
+            if disable_vcol {
+                for v in mut tm.vertices {
+                    v.color = fletch_core.Rgba.new(255u8, 255u8, 255u8, v.color.a)
+                }
+            }
             tm.compute_tangents()
             fletch_3d.load_mesh_gpu(tm)
         } else {
@@ -685,6 +693,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             texture: p.texture,
             transform: p.transform,
             is_petal: is_bud_petal,
+            is_tintable,
         })
     }
     let owned: Vec<fletch_core.TextureId> = []
@@ -733,7 +742,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
 
     let rparts: Vec<SkinnedPartRuntime> = []
-    let is_spider = key == "spider" || key == "jumping_spider"
+    let is_spider = key == "spider"
     let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
     for i in 0..anim.parts.len() {
         let base_m = anim.parts[i].base_mesh.clone()
@@ -862,30 +871,76 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
 pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core.BiomeId) -> bool needs { fletch_3d.Draw3D } {
     let (sp_dark, sp_bright) = spider_carapace_palette(biome)
     let did_any = false
-    let keys: [str; 2] = ["spider", "jumping_spider"]
-    for ki in 0..2u64 {
-        let idx = match bank.find_skinned_idx(keys[ki]) {
-            .Some(i) => i,
-            .None => continue,
+    let idx = match bank.find_skinned_idx("spider") {
+        .Some(i) => i,
+        .None => return false,
+    }
+    for part in mut bank.skinned[idx].parts {
+        if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
+        for vi in 0..part.base_mesh.vertices.len() {
+            let th = part.carapace_h[vi]
+            if th >= 0.0f32 {
+                let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
+                part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+            }
         }
-        for part in mut bank.skinned[idx].parts {
-            if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
-            for vi in 0..part.base_mesh.vertices.len() {
-                let th = part.carapace_h[vi]
-                if th >= 0.0f32 {
-                    let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
-                    part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+        // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
+        if !part.gpu_mesh.is_none() {
+            let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
+        }
+    }
+    bank.skinned[idx].last_skin_time = -9999.0f32
+    did_any = true
+    did_any
+}
+
+pub fn SkinnedAsset.select_clip_quiet(mut asset: SkinnedAsset, name: str) -> bool {
+    if asset.desired_clip_name == name { return true }
+    for i in 0..asset.clips.len() {
+        if asset.clips[i].name == name {
+            asset.active_clip_idx = i
+            asset.desired_clip_name = name.clone()
+            asset.last_skin_time = -9999.0f32
+            return true
+        }
+    }
+    false
+}
+
+/// Drives 2-target facial morphs (`[MouthGasp, EyeWide]`) on fish/faster_fish without redundant uploads.
+pub fn SkinnedAsset.set_fish_morphs(mut asset: SkinnedAsset, gasp: f32, wide: f32) needs { fletch_3d.Draw3D } {
+    for part in mut asset.parts {
+        if part.morph_targets.len() == 0u64 || part.morph_weights.len() == 0u64 { continue }
+        let n = part.morph_weights.len()
+        let g = std.f32.clamp(gasp, 0.0f32, 1.0f32)
+        let wd = std.f32.clamp(wide, 0.0f32, 1.0f32)
+        part.morph_weights[0] = g
+        if n > 1u64 { part.morph_weights[1] = wd }
+        let dirty = part.last_morph_weights.len() != n
+        if !dirty {
+            for mi in 0..n {
+                if std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi]) > 0.08f32 {
+                    dirty = true
+                    break
                 }
             }
-            // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
-            if !part.gpu_mesh.is_none() {
-                let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
-            }
         }
-        bank.skinned[idx].last_skin_time = -9999.0f32
-        did_any = true
+        if !dirty { continue }
+        let updated_verts: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(part.base_mesh.vertices.len())
+        for vi in 0..part.base_mesh.vertices.len() {
+            updated_verts.push(part.base_mesh.vertices[vi])
+        }
+        fletch_3d.blend_morph_targets_into(part.base_mesh, part.morph_targets, part.morph_weights, mut updated_verts)
+        let updated_idxs: Vec<u32> = Vec.with_capacity(part.base_mesh.indices.len())
+        for ii in 0..part.base_mesh.indices.len() {
+            updated_idxs.push(part.base_mesh.indices[ii])
+        }
+        let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
+        let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+        let saved_mw: Vec<f32> = Vec.with_capacity(n)
+        for mi in 0..n { saved_mw.push(part.morph_weights[mi]) }
+        part.last_morph_weights = move saved_mw
     }
-    did_any
 }
 
 pub fn SkinnedAsset.select_clip_by_name(mut asset: SkinnedAsset, name: str) -> bool {
@@ -1070,7 +1125,8 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         return false
     }
-    fletch_2d.set_texture_wrap(tid, .Repeat)
+    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" { .Clamp } else { .Repeat }
+    fletch_2d.set_texture_wrap(tid, wrap)
     fletch_2d.set_texture_filter(tid, .Trilinear)
     fletch_2d.set_texture_anisotropy(tid, 4u32)
     bank.register_texture_id(key, tid)
@@ -1116,7 +1172,8 @@ pub fn AssetBank.register_rgba8_retained(
         bank.last_load_error = "RgbaUploadFailed"
         return false
     }
-    fletch_2d.set_texture_wrap(tid, .Repeat)
+    let wrap: fletch_core.TextureWrap = if key == "meadow_flora_atlas" || key == "hero_props_atlas" || key == "hero_props_atlas_normal" || key == "hero_props_atlas_mask" { .Clamp } else { .Repeat }
+    fletch_2d.set_texture_wrap(tid, wrap)
     fletch_2d.set_texture_filter(tid, .Trilinear)
     fletch_2d.set_texture_anisotropy(tid, 4u32)
     bank.register_texture_id(key, tid)
@@ -1221,10 +1278,11 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
 pub fn draw_gpu_model(m: view GpuModel, world: math.Mat4, tint: fletch_core.Rgba) needs { fletch_3d.Draw3D } {
     for i in 0..m.parts.len() {
         let p: view GpuModelPart = m.parts[i]
+        let eff_tint = if p.is_tintable { tint } else { fletch_core.WHITE }
         fletch_3d.set_material_3d(p.material)
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(p.material_ext)
-        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, tint)
+        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, eff_tint)
     }
 }
 
@@ -1264,14 +1322,15 @@ pub fn draw_gpu_model_instanced(m: view GpuModel, instances: [fletch_3d.Instance
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(p.material_ext)
         let is_ident = p.transform == math.Mat4.IDENTITY
-        if is_ident {
+        if is_ident && p.is_tintable {
             fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
         } else {
             let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
             for k in 0..instances.len() {
                 let inst: view fletch_3d.Instance3D = instances[k]
-                let w = inst.to_mat4().mul(p.transform)
-                part_instances.push(fletch_3d.Instance3D.from_transform(w, inst.to_tint()))
+                let w = if is_ident { inst.to_mat4() } else { inst.to_mat4().mul(p.transform) }
+                let eff_tint = if p.is_tintable { inst.to_tint() } else { fletch_core.WHITE }
+                part_instances.push(fletch_3d.Instance3D.from_transform(w, eff_tint))
             }
             fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_instances, p.texture)
         }
@@ -1472,32 +1531,62 @@ priv fn patch_model_mr_map(mut bank: AssetBank, key: str, mr_tex: fletch_core.Te
     }
 }
 
-/// Binds registered Nano Banana PBR normal & roughness maps onto static dielectric World 1 prop models.
+priv fn patch_model_albedo_map(mut bank: AssetBank, key: str, alb_tex: fletch_core.TextureId, albedo_tint: fletch_core.Rgba) {
+    if alb_tex.is_none() { return }
+    if bank.find_model_idx(key) is .Some(idx) {
+        for pi in 0..bank.models[idx].parts.len() {
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].texture.is_none() {
+                bank.models[idx].parts[pi].texture = alb_tex
+                bank.models[idx].parts[pi].material.albedo = albedo_tint
+            }
+        }
+    }
+}
+
+/// Binds registered Nano Banana PBR albedo, normal & roughness maps onto static dielectric prop models
+/// matching `src/render/worldBuilder.ts:8716-8735` & `src/gameplay/entities/platforms.ts:1258,1274,1938`.
 pub fn AssetBank.patch_prop_pbr_maps(mut bank: AssetBank) {
     let boulder_nrm = bank.find_texture("river_boulders_normal")
     let boulder_rgh = bank.find_texture("river_boulders_rough")
+    let mossy_alb = bank.find_texture("mossy_stone_albedo")
     let mossy_nrm = bank.find_texture("mossy_stone_normal")
     let mossy_rgh = bank.find_texture("mossy_stone_rough")
+    let hero_alb = bank.find_texture("hero_props_atlas")
     let hero_nrm = bank.find_texture("hero_props_atlas_normal")
+    let wood_alb = bank.find_texture("carved_wood_albedo")
     let wood_nrm = bank.find_texture("carved_wood_normal")
     let wood_rgh = bank.find_texture("carved_wood_rough")
     patch_model_normal_map(mut bank, "waterfall_rocks", boulder_nrm, 0.90f32)
     patch_model_mr_map(mut bank, "waterfall_rocks", boulder_rgh)
     patch_model_normal_map(mut bank, "pebble", boulder_nrm, 0.90f32)
     patch_model_mr_map(mut bank, "pebble", boulder_rgh)
-    patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.85f32)
+    patch_model_albedo_map(mut bank, "stone_arch", mossy_alb, fletch_core.Rgba.rgb(255u8, 253u8, 246u8))
+    patch_model_normal_map(mut bank, "stone_arch", mossy_nrm, 0.72f32)
     patch_model_mr_map(mut bank, "stone_arch", mossy_rgh)
-    patch_model_normal_map(mut bank, "signpost", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
-    patch_model_mr_map(mut bank, "signpost", wood_rgh)
-    patch_model_normal_map(mut bank, "wooden_fence", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
+    patch_model_albedo_map(mut bank, "wooden_fence", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
+    patch_model_normal_map(mut bank, "wooden_fence", wood_nrm, 0.68f32)
     patch_model_mr_map(mut bank, "wooden_fence", wood_rgh)
-    patch_model_normal_map(mut bank, "bridge_plank", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
-    patch_model_mr_map(mut bank, "bridge_plank", wood_rgh)
-    patch_model_normal_map(mut bank, "bridge_post", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
-    patch_model_mr_map(mut bank, "bridge_post", wood_rgh)
-    patch_model_normal_map(mut bank, "waterwheel", if !wood_nrm.is_none() { wood_nrm } else { hero_nrm }, 0.72f32)
-    patch_model_mr_map(mut bank, "waterwheel", wood_rgh)
-    patch_model_normal_map(mut bank, "bridge_anchor_bracket", hero_nrm, 0.72f32)
+    patch_model_albedo_map(mut bank, "ladder_rail_post", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
+    patch_model_normal_map(mut bank, "ladder_rail_post", wood_nrm, 0.68f32)
+    patch_model_mr_map(mut bank, "ladder_rail_post", wood_rgh)
+    patch_model_albedo_map(mut bank, "ladder_rung", wood_alb, fletch_core.Rgba.rgb(255u8, 246u8, 234u8))
+    patch_model_normal_map(mut bank, "ladder_rung", wood_nrm, 0.68f32)
+    patch_model_mr_map(mut bank, "ladder_rung", wood_rgh)
+    patch_model_normal_map(mut bank, "bridge_anchor_bracket", wood_nrm, 0.68f32)
+    patch_model_mr_map(mut bank, "bridge_anchor_bracket", wood_rgh)
+    let atlas_nrm = if !hero_nrm.is_none() { hero_nrm } else { wood_nrm }
+    patch_model_albedo_map(mut bank, "signpost", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "signpost", atlas_nrm, 0.58f32)
+    patch_model_albedo_map(mut bank, "waterwheel", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "waterwheel", atlas_nrm, 0.58f32)
+    patch_model_albedo_map(mut bank, "bridge_plank", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "bridge_plank", atlas_nrm, 0.58f32)
+    patch_model_albedo_map(mut bank, "bridge_post", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "bridge_post", atlas_nrm, 0.58f32)
+    patch_model_albedo_map(mut bank, "rope_segment", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "rope_segment", atlas_nrm, 0.58f32)
+    patch_model_albedo_map(mut bank, "float_platform", hero_alb, fletch_core.WHITE)
+    patch_model_normal_map(mut bank, "float_platform", atlas_nrm, 0.62f32)
 }
 
 pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.Draw3D } {

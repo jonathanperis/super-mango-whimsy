@@ -34,6 +34,8 @@ pub struct CameraRig3D {
     pub vp_aspect: f32 = 1.7777778f32
     pub zoom_mul: f32 = 1.0f32
     pub target_zoom: f32 = 1.0f32
+    pub lookahead_vx_factor: f32 = 0.20f32
+    pub lookahead_max_px: f32 = 50.0f32
 }
 
 priv fn CameraRig3D.horizontal_bounds(rig: CameraRig3D, world_w3d: f32) -> (f32, f32) {
@@ -247,7 +249,9 @@ pub fn CameraRig3D.step_full(
     }
 
     // Horizontal lookahead + exponential damping matching `CameraRig._computeFollowTargetPx`
-    let desired_look_px = std.f32.clamp(player_vx_px * 0.20f32, -50.0f32, 50.0f32)
+    let la_fac = if std.f32.is_finite(rig.lookahead_vx_factor) && rig.lookahead_vx_factor >= 0.0f32 { rig.lookahead_vx_factor } else { 0.20f32 }
+    let la_max = if std.f32.is_finite(rig.lookahead_max_px) && rig.lookahead_max_px >= 0.0f32 { rig.lookahead_max_px } else { 50.0f32 }
+    let desired_look_px = std.f32.clamp(player_vx_px * la_fac, -la_max, la_max)
     let look_a = 1.0f32 - std.f32.exp(-5.0f32 * dt)
     let look_units = desired_look_px / mango_core.TILE_SIZE.to_f32()
     rig.lookahead_x = rig.lookahead_x + (look_units - rig.lookahead_x) * look_a

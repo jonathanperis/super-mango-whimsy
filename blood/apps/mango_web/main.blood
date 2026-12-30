@@ -1366,6 +1366,8 @@ pub fn mango_web_step_and_render(
                 let focus_y = if sess.studio_mode == .Playtest { sess.playtest_player_y } else { mango_core.wy(sess.doc.player_start_y.to_f64()).to_f32() }
                 let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                 let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
+                sess.cam_rig.lookahead_vx_factor = sess.fw.cam_lookahead_vx_factor
+                sess.cam_rig.lookahead_max_px = sess.fw.cam_lookahead_max
                 let live_cam = sess.cam_rig.step_full(dt, sess.t_sec, focus_x, focus_y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
                 sess.renderer.shake_amp = 0.0f32
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
@@ -1515,6 +1517,8 @@ pub fn mango_web_step_and_render(
                     }
                     let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                     let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
+                    sess.cam_rig.lookahead_vx_factor = sess.fw.cam_lookahead_vx_factor
+                    sess.cam_rig.lookahead_max_px = sess.fw.cam_lookahead_max
                     live_cam = sess.cam_rig.step_full(dt, sess.t_sec, sess.fw.char_state.pos.x, sess.fw.char_state.pos.y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
                 }
                 sess.renderer.shake_amp = 0.0f32

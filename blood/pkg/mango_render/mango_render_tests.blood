@@ -1853,3 +1853,12 @@ test "PR88 pier grounding, smoke normals, in-place resize, direct output grade, 
     }
 }
 
+test "PR91 stage_visual parses platform material, prop flip_x/z_layer, and coin has_track" {
+    let raw = "{\"id\":\"pr91_vis\",\"biome\":\"sunpetal_meadow\",\"screen_count\":3,\"platforms\":[{\"x\":120,\"tile_width\":3,\"tile_height\":1,\"surface\":\"terrace\",\"material\":\"ice\"}],\"props\":[{\"type\":\"wooden_fence\",\"x\":180,\"y\":252,\"flip_x\":true,\"z_layer\":\"fg\"}],\"coins\":[{\"x\":240,\"y\":160,\"trackId\":\"tr_a\"},{\"x\":280,\"y\":160}]}"
+    let doc = std.json.Doc.parse(raw)?
+    let st = stage_visual_from_doc_node(doc.root())
+    assert st.platforms.len() == 1u64 && st.platforms[0].material_code == 8u8
+    assert st.props.len() == 1u64 && st.props[0].flip_x && st.props[0].z_layer == "fg"
+    assert st.coins.len() == 2u64 && st.coins[0].has_track && !st.coins[1].has_track
+}
+
