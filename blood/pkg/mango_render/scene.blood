@@ -736,14 +736,15 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     }
     let rt_post_extra: Vec<fletch_core.RenderTextureId> = []
     if config.enable_hdr_postfx && config.use_unique_post_rts {
-        // Max 5 unique Web post targets after fusing bloom + AgX + vignette: SSAO(a), Mist(b), GodRays(0), DoF(1), OutputGrade(2)
+        // Max 6 unique Web post targets after FXAA before CAS: SSAO(a), Mist(b), GodRays/Haze(0), DoF(1), OutputGrade(2), FXAA(3)
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
         rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
+        rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
         rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
     }
     let sky_dome_gpu = fletch_3d.load_mesh_gpu(build_sky_dome_mesh(68.0f32))
     let bloom = if config.enable_hdr_postfx && config.enable_bloom {
-        let bloom_mips = if config.use_unique_post_rts { 1u32 } else { 2u32 }
+        let bloom_mips = if config.width >= 640u32 { 4u32 } else { 2u32 }
         fletch_2d.DualKawaseBloomChain.create(config.width, config.height, bloom_mips)
     } else {
         fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
@@ -1310,16 +1311,16 @@ priv fn render_frame_core(
         fletch_2d.clear_background(fletch_core.BLACK)
     }
 
-    // Optional 2-cascade CSM + PCSS shadow pass (lightweight casters + nearby bouncepads/arches)
+    // Optional 2-cascade CSM + PCSS shadow pass (texel-snapped frustums prevent shimmer during scrolling!)
     if r.config.enable_csm {
-        let csm = fletch_3d.CsmShadowConfig.ortho_cascades(
+        let csm = build_snapped_csm(
             r.palette.sun_dir,
             math.Vec3.new(cam_x, 1.4f32, 0.0f32),
-            8.2f32,
-            16.0f32,
+            5.8f32,
+            14.0f32,
             22.0f32,
             r.config.shadow_map_size,
-            0.00030f32,
+            0.00028f32,
             0.94f32,
             1.15f32,
         )
@@ -1993,7 +1994,48 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
         r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
+        r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
     }
-    let bloom_mips = if r.config.use_unique_post_rts { 1u32 } else { 2u32 }
+    let bloom_mips = if w >= 640u32 { 4u32 } else { 2u32 }
     r.bloom = fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
+}
+
+priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32, map_size: u32) -> math.Vec3 {
+    let raw_dir = if light_dir.is_finite() { light_dir.normalize_or_zero() } else { math.Vec3.Y }
+    let dir = if raw_dir.length_sq() > 1e-6f32 { raw_dir } else { math.Vec3.Y }
+    let up = if std.f32.abs(dir.y) > 0.95f32 { math.Vec3.Z } else { math.Vec3.Y }
+    let right = up.cross(dir).normalize_or_zero()
+    let cam_up = dir.cross(right)
+    let sz = std.num.clamp(map_size, 32u32, 2048u32).to_f32()
+    let texel = (extent * 2.0f32) / sz
+    let rx = std.f32.floor(target.dot(right) / texel + 0.5f32) * texel
+    let uy = std.f32.floor(target.dot(cam_up) / texel + 0.5f32) * texel
+    let dz = std.f32.floor(target.dot(dir) / texel + 0.5f32) * texel
+    right.scale(rx).add(cam_up.scale(uy)).add(dir.scale(dz))
+}
+
+pub fn build_snapped_csm(
+    light_dir: math.Vec3,
+    target: math.Vec3,
+    near_extent: f32,
+    far_extent: f32,
+    split_dist: f32,
+    map_size: u32,
+    bias: f32,
+    strength: f32,
+    pcss_radius: f32,
+) -> fletch_3d.CsmShadowConfig {
+    let sz = std.num.clamp(map_size, 32u32, 2048u32)
+    let t0 = snap_shadow_target(light_dir, target, near_extent, sz)
+    let far_ext = std.f32.max(far_extent, near_extent * 1.5f32)
+    let t1 = snap_shadow_target(light_dir, target, far_ext, sz)
+    let c0 = fletch_3d.ShadowConfig.ortho_for_light(light_dir, t0, near_extent, 0.1f32, std.f32.max(near_extent * 6.0f32, 40.0f32), sz, bias, strength)
+    let c1 = fletch_3d.ShadowConfig.ortho_for_light(light_dir, t1, far_ext, 0.1f32, std.f32.max(far_ext * 6.0f32, 80.0f32), sz, bias * 1.5f32, strength)
+    fletch_3d.CsmShadowConfig {
+        cascade0: c0,
+        cascade1: c1,
+        split_dist: if std.f32.is_finite(split_dist) { std.f32.max(split_dist, 1.0f32) } else { 18.0f32 },
+        pcss_radius: if std.f32.is_finite(pcss_radius) { std.f32.clamp(pcss_radius, 0.0f32, 8.0f32) } else { 0.0f32 },
+        enabled: true,
+    }
 }

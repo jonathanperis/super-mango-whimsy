@@ -823,14 +823,38 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
                 emissive_strength: sp_mat.emissive_strength,
             }
         } else if key == "mango" && sp_mat.roughness > 0.08f32 {
+            // MangoVinylUnified: drop flat red emissive that muddied eyes/leaf/shoes; crisp vinyl toy + warm peach ClaySss
             sp_mat = fletch_3d.Material3D {
                 albedo: sp_mat.albedo,
                 metallic: 0.0f32,
-                roughness: 0.48f32,
-                specular: 0.32f32,
-                emissive: fletch_core.Rgba.rgb(168u8, 42u8, 34u8),
-                emissive_strength: 0.06f32,
+                roughness: 0.28f32,
+                specular: 0.56f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
             }
+            upgraded_ext = fletch_3d.Material3DExt {
+                shading_model: .ClaySss,
+                clearcoat: 0.52f32,
+                clearcoat_roughness: 0.08f32,
+                sss_color: fletch_core.Rgba.rgb(255u8, 134u8, 92u8),
+                sss_strength: 0.22f32,
+                sss_wrap: 0.52f32,
+                specular_ior: 1.24f32,
+                sheen_color: fletch_core.Rgba.rgb(255u8, 224u8, 200u8),
+                sheen_strength: 0.22f32,
+                sheen_roughness: 0.58f32,
+            }
+        } else if key == "mango" && sp_mat.roughness <= 0.08f32 {
+            // EyeCatch specular highlights: unlit glossy white (no peach ClaySss or sheen!)
+            sp_mat = fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32,
+                roughness: 0.02f32,
+                specular: 1.0f32,
+                emissive: fletch_core.Rgba.rgb(245u8, 248u8, 255u8),
+                emissive_strength: 0.95f32,
+            }
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.98f32, 0.02f32)
         }
         rparts.push(SkinnedPartRuntime {
             gpu_mesh: gid,
@@ -1356,7 +1380,8 @@ pub fn draw_skinned_asset_with_mats(
         let p: view SkinnedPartRuntime = asset.parts[i]
         fletch_3d.set_material_3d(p.material)
         fletch_3d.set_material_maps_3d(p.pbr_maps)
-        fletch_3d.set_material_ext_3d(ext_override)
+        let eff_ext = if ext_override.is_active() { ext_override } else { p.material_ext }
+        fletch_3d.set_material_ext_3d(eff_ext)
         if p.has_gpu_skin && skin_mats.len() > 0u64 {
             fletch_3d.draw_mesh_gpu_skinned(p.gpu_mesh, world.mul(p.transform), p.texture, tint, skin_mats)
         } else {

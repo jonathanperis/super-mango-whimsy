@@ -1228,6 +1228,13 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
         let g300 = sm.emit_glsl_es300_source(sid)?
         let hlsl = sm.emit_hlsl50_source(sid)?
         assert wgsl.len() > 0u64 && msl.len() > 0u64 && g450.len() > 0u64 && g300.len() > 0u64 && hlsl.len() > 0u64
+        let gid = sm.load_wgsl("smw_god_rays_2d_test", SMW_GOD_RAYS_2D_WGSL)?
+        let g_wgsl = sm.emit_wgsl_2d_source(gid)?
+        let g_msl = sm.emit_msl_source(gid)?
+        let g_g450 = sm.emit_glsl450_source(gid)?
+        let g_g300 = sm.emit_glsl_es300_source(gid)?
+        let g_hlsl = sm.emit_hlsl50_source(gid)?
+        assert g_wgsl.len() > 0u64 && g_msl.len() > 0u64 && g_g450.len() > 0u64 && g_g300.len() > 0u64 && g_hlsl.len() > 0u64
         true
     } catch {
         fletch_2d.ShaderError.CompileFailed { message } => {
@@ -1274,7 +1281,7 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
                 use_unique_post_rts: true,
             }
             let r = DioramaRenderer.create(cfg, move st)
-            assert r.rt_post_extra.len() == 3u64
+            assert r.rt_post_extra.len() == 4u64
             r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
             let img = fletch.Headless.snapshot_image()
             let sum: u64 = 0u64
@@ -1289,6 +1296,32 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
         }
         bank.unload()
     }
+}
+
+test "Wave 16a texel-snapped CSM locks sub-texel jitter and studio softbox cards boost IBL" {
+    let sun = math.Vec3.new(-0.55f32, 0.72f32, 0.42f32).normalize_or_zero()
+    let c_a = build_snapped_csm(sun, math.Vec3.new(5.0f32, 1.4f32, 0.0f32), 5.8f32, 14.0f32, 22.0f32, 2048u32, 0.00028f32, 0.94f32, 1.15f32)
+    let c_b = build_snapped_csm(sun, math.Vec3.new(5.001f32, 1.4f32, 0.0f32), 5.8f32, 14.0f32, 22.0f32, 2048u32, 0.00028f32, 0.94f32, 1.15f32)
+    let c_c = build_snapped_csm(sun, math.Vec3.new(5.15f32, 1.4f32, 0.0f32), 5.8f32, 14.0f32, 22.0f32, 2048u32, 0.00028f32, 0.94f32, 1.15f32)
+    assert c_a.cascade0.map_size == 2048u32
+    assert c_a.cascade0.light_vp == c_b.cascade0.light_vp
+    assert c_a.cascade0.light_vp != c_c.cascade0.light_vp
+
+    let pal = world1_sunny_palette()
+    let sky = make_skybox_ibl(pal, true)
+    let base_img = fletch_3d.gen_env_equirect_from_skybox(sky, 128u32, 64u32)
+    let card_img = fletch_3d.gen_env_equirect_from_skybox(sky, 128u32, 64u32)
+    add_studio_softbox_cards(mut card_img, pal, true)
+    let base_sum: u64 = 0u64
+    let card_sum: u64 = 0u64
+    let n = base_img.pixels.len()
+    let pi: u64 = 0u64
+    while pi + 3u64 < n {
+        base_sum = base_sum + base_img.pixels[pi].to_u64() + base_img.pixels[pi + 1u64].to_u64() + base_img.pixels[pi + 2u64].to_u64()
+        card_sum = card_sum + card_img.pixels[pi].to_u64() + card_img.pixels[pi + 1u64].to_u64() + card_img.pixels[pi + 2u64].to_u64()
+        pi = pi + 4u64
+    }
+    assert card_sum > base_sum
 }
 
 test "PR78 reload_stage preserves all 8 SharedKitMeshes GPU handles and unload frees them" {
@@ -1575,7 +1608,7 @@ test "PR80 diorama craft, landmark clearance, soft wonder glow, and postfx LDR p
                 use_unique_post_rts: true,
             }
             let r = DioramaRenderer.create(cfg, move st)
-            assert r.rt_post_extra.len() == 3u64 && !r.rt_post_extra[2].is_none()
+            assert r.rt_post_extra.len() == 4u64 && !r.rt_post_extra[2].is_none() && !r.rt_post_extra[3].is_none()
             r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
             let img = fletch.Headless.snapshot_image()
             let sum: u64 = 0u64
