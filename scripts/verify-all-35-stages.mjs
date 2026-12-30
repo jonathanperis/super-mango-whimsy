@@ -394,7 +394,10 @@ async function main() {
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight' });
       const after = await evalJs(cdp, READ_BLOOD_STATE_EXPR, false);
       const deltaX = Number(((after?.playerX ?? 0) - (before?.playerX ?? 0)).toFixed(3));
-      const darkGateOk = sid === 'w5_p1' ? stats.gameplayDarkY18Pct < 12 : true;
+      const darkGateOk =
+        sid === 'w5_p1'
+          ? stats.gameplayDarkY18Pct < 12 && stats.meanLuminance >= 50 && stats.meanLuminance <= 105
+          : true;
       const ok = Boolean(selected) && stats.ok && stats.meanLuminance >= 20 && darkGateOk && deltaX > 0.08 && (after?.errors?.length ?? 0) === 0;
       stageResults.push({
         id: sid,
@@ -453,9 +456,15 @@ async function main() {
       failedRequests.length === 0;
 
     const w5p1 = stageResults.find((r) => r.id === 'w5_p1');
+    const w5p1MeanLuminance = w5p1?.meanLuminance ?? null;
     const w5p1DarkY18Pct = w5p1?.darkY18Pct ?? null;
     const w5p1GameplayDarkY18Pct = w5p1?.gameplayDarkY18Pct ?? null;
-    const w5p1DarkGateOk = typeof w5p1GameplayDarkY18Pct === 'number' && w5p1GameplayDarkY18Pct < 12;
+    const w5p1DarkGateOk =
+      typeof w5p1GameplayDarkY18Pct === 'number' &&
+      w5p1GameplayDarkY18Pct < 12 &&
+      typeof w5p1MeanLuminance === 'number' &&
+      w5p1MeanLuminance >= 50 &&
+      w5p1MeanLuminance <= 105;
 
     console.log(
       JSON.stringify(
@@ -466,6 +475,7 @@ async function main() {
           coldStartMs: bootState.coldStartMs,
           stagesPassed: `${stagesPassed}/${ALL_STAGES.length}`,
           portraitPassed: `${portraitPassed}/${PORTRAIT_STAGES.length}`,
+          w5p1MeanLuminance,
           w5p1DarkY18Pct,
           w5p1GameplayDarkY18Pct,
           w5p1DarkGateOk,
