@@ -8,7 +8,15 @@ import {
   type ModelAssetDef,
   type TextureAssetDef,
 } from './assets';
-import { BloodWebAudio, MICRO_GOAL_LOCKED, MICRO_SECRET_STASH, type AudioVolumeChannel } from './audio';
+import {
+  BloodWebAudio,
+  MICRO_GOAL_LOCKED,
+  MICRO_SECRET_STASH,
+  SFX_JUMP,
+  SFX_WALL_JUMP,
+  SFX_WATER_SKIM,
+  type AudioVolumeChannel,
+} from './audio';
 import {
   BloodDrsGovernor,
   isMobileDevice,
@@ -30,19 +38,28 @@ import {
 import { loadJsonStorage, saveJsonStorage } from '../core/storage';
 import { CLEAR_CONDITION_META, normalizeClearCondition } from '../level/clearConditions';
 import { decodeLevelShareCode, importLevelFromJson } from '../level/codec';
+import { worldWidthPx } from '../level/coordinates';
+import { CREATORS_PLAYGROUND } from '../level/creatorsPlayground';
 import { stripEditKeyFromWindowUrl, verifyCreatorOwnership } from '../level/creatorAuth';
 import { decodePackShareCode, type CoursePack } from '../level/packCodec';
 import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageRecord } from '../level/types';
-import { CAMPAIGN_WORLDS, findCampaignStage } from '../level/worlds';
+import { CAMPAIGN_WORLDS, findCampaignStage, resolveCampaignBootStage } from '../level/worlds';
 import {
   STEAM_ACHIEVEMENTS,
   recordCoinCollected,
+  recordEnemyStomped,
+  recordKeyCollected,
+  recordPSwitchActivated,
   recordStageClear,
   recordWonderCoinCollected,
   recordWonderSeedCollected,
+  updateGameRichPresence,
 } from '../platform/steamProgress';
+import { GpuPerfOverlay } from '../render/gpuProfiler';
+import { resolveLevelBiomeId } from '../themes/registry';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
 import { createThemeColorSync } from '../ui/themeColorSync';
+import { formatEnemyStompPopup, projectWorldToScreenWithCamera } from './shellHelpers';
 import { buildStudioCarryOverHref, parseBloodLaunchParams } from './urlParams';
 import {
   M15_EXT3D_BYTES,
@@ -307,6 +324,7 @@ export interface BloodWebQaApi {
     opts: Partial<{ quality: GameSettings['quality']; gtao: boolean; dof: boolean; bloom: boolean }>,
   ) => boolean;
   setLoopPaused?: (paused: boolean) => void;
+  toggleGpuPerfOverlay?: () => boolean;
   waitFrames: (count: number) => Promise<void>;
   getCanvasSize: () => { width: number; height: number };
 }
@@ -363,6 +381,7 @@ export interface BloodHudSnapshot {
   grounded: boolean;
   keysCollected: number;
   totalKeys: number;
+  pSwitchesTriggered: number;
   coyoteTimer: number;
   jumpBufferTimer: number;
   camEyeX: number;
@@ -426,6 +445,7 @@ const SETTINGS_KEY = 'smw_settings_v2';
 const VOLUMES_KEY = 'super_mango_audio_v1';
 const LEGACY_VOLUMES_KEY = 'smw_audio_volumes_v1';
 const WORLD1_RECORDS_KEY = 'smw_world1_records_v1';
+const LEGACY_RECORD_KEY = 'smw_record_sunpetal_meadow_v2';
 const CUSTOM_RECORDS_KEY = 'smw_custom_records_v1';
 const DEFAULT_VOLUMES: Record<AudioVolumeChannel, number> = {
   master: 0.78,
@@ -462,15 +482,56 @@ function isPadButtonDown(gp: Gamepad, idx: number): boolean {
   return Boolean(b && (b.pressed || b.value > 0.5));
 }
 
-function getFirstConnectedGamepad(): Gamepad | null {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+function getConnectedGamepads(): Gamepad[] {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
   const pads = navigator.getGamepads();
-  if (!pads) return null;
+  if (!pads) return [];
+  const out: Gamepad[] = [];
   for (let i = 0; i < pads.length; i += 1) {
     const p = pads[i];
-    if (p && p.connected) return p;
+    if (p && p.connected) out.push(p);
   }
-  return null;
+  return out;
+}
+
+function getFirstConnectedGamepad(): Gamepad | null {
+  return getConnectedGamepads()[0] ?? null;
+}
+
+function getPrimaryConnectedGamepadName(): string | null {
+  const gp = getFirstConnectedGamepad();
+  if (!gp) return null;
+  return gp.id?.trim() || 'Controller';
+}
+
+function triggerGamepadRumble(durationMs = 70, weak = 0.25, strong = 0.45): void {
+  const safeDur = Math.max(0, Math.min(2000, Number.isFinite(durationMs) ? durationMs : 0));
+  const safeWeak = Math.max(0, Math.min(1, Number.isFinite(weak) ? weak : 0));
+  const safeStrong = Math.max(0, Math.min(1, Number.isFinite(strong) ? strong : 0));
+  if (safeDur <= 0) return;
+  try {
+    const pads = getConnectedGamepads();
+    for (let i = 0; i < pads.length; i += 1) {
+      const gp = pads[i] as Gamepad & {
+        vibrationActuator?: {
+          playEffect?: (
+            type: string,
+            params: { duration: number; weakMagnitude: number; strongMagnitude: number },
+          ) => Promise<unknown> | undefined;
+        };
+      };
+      if (!gp.vibrationActuator) continue;
+      gp.vibrationActuator
+        .playEffect?.('dual-rumble', {
+          duration: safeDur,
+          weakMagnitude: safeWeak,
+          strongMagnitude: safeStrong,
+        })
+        ?.catch?.(() => {});
+    }
+  } catch {
+    // ignore unsupported browsers
+  }
 }
 
 function isSafeRecordKey(k: string): boolean {
@@ -558,6 +619,7 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   grounded: true,
   keysCollected: 0,
   totalKeys: 0,
+  pSwitchesTriggered: 0,
   coyoteTimer: 0,
   jumpBufferTimer: 0,
   camEyeX: 0,
@@ -688,7 +750,7 @@ function normalizeStageParam(raw: string | null): string | null {
   const s = raw.trim().toLowerCase();
   if (/^[1-7]-[1-5]$/.test(s)) return `w${s[0]}_p${s[2]}`;
   if (/^w[1-7]_p[1-5]$/.test(s)) return s;
-  return null;
+  return findCampaignStage(s)?.id ?? null;
 }
 
 function biomeFromStageId(stageId: string): number {
@@ -780,9 +842,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const launchParams = parseBloodLaunchParams(window.location.search, window.location.hash);
   const preferredBackend: 'auto' | 'webgpu' | 'webgl2' = launchParams.backend;
   const preferredParam = launchParams.backend === 'auto' ? null : launchParams.backend;
-  const requestedStage =
-    normalizeStageParam(launchParams.stage) ??
-    (launchParams.world ? `w${launchParams.world}_p1` : null);
+  const bootResolved =
+    launchParams.stage || launchParams.world
+      ? resolveCampaignBootStage(launchParams.stage, launchParams.world)
+      : null;
+  const requestedStage = bootResolved?.matched ? bootResolved.level.id : null;
   const requestedLevel = launchParams.level;
   const requestedPack = launchParams.pack;
   const requestedEditKey = launchParams.editKey;
@@ -1337,18 +1401,29 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       audio.setChannelVolume(ch, currentVolumes[ch]);
     }
     let userLightingSelection: LightingSelection =
-      savedSettings.lightingOverride && savedSettings.lightingPreset && VALID_LIGHTING_PRESETS.has(savedSettings.lightingPreset)
+      launchParams.lighting ??
+      (savedSettings.lightingOverride && savedSettings.lightingPreset && VALID_LIGHTING_PRESETS.has(savedSettings.lightingPreset)
         ? savedSettings.lightingPreset
-        : 'auto';
+        : 'auto');
     let controlBindings: ControlBindings = shotParam
       ? cloneControlBindings(DEFAULT_CONTROL_BINDINGS)
       : loadControlBindings();
     const world1RecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(WORLD1_RECORDS_KEY);
+    if (!shotParam && !world1RecordsMap.has(CREATORS_PLAYGROUND.id)) {
+      const legacyPb = loadJsonStorage<unknown>(LEGACY_RECORD_KEY, null);
+      if (isPlainRecord(legacyPb) && typeof legacyPb.bestTime === 'number' && Number.isFinite(legacyPb.bestTime)) {
+        world1RecordsMap.set(CREATORS_PLAYGROUND.id, { ...(legacyPb as StageRecord), cleared: true });
+      }
+    }
     const customRecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(CUSTOM_RECORDS_KEY);
     e.mango_web_set_reduced_shake(handle, currentSettings.reducedShake ? 1 : 0);
     applyGraphicsOptions();
 
     let hudUi: HudUI | null = null;
+    const gpuPerfOverlay =
+      !opts.startInStudio && !shotParam && hudRoot
+        ? new GpuPerfOverlay(document.body, { topPx: 68, leftPx: 14 })
+        : null;
     const themeSync = !opts.startInStudio ? createThemeColorSync({ doc: document, initialHex: '#1c88eb' }) : null;
     const BIOME_THEME_HEX = ['#1c88eb', '#52a38a', '#163f9e', '#0c4cc2', '#1c1248', '#2666b6', '#08082a'] as const;
     let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
@@ -1378,6 +1453,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevEvtLives = 3;
     let prevEvtHearts = 3;
     let prevEvtStomps = 0;
+    let prevEvtKeys = 0;
+    let prevEvtPSwitches = 0;
+    let lastConnectedControllerName: string | null = null;
+    const kbdLatchActions = new Set<InputAction>();
+    const padLatchActions = new Set<InputAction>();
     let pSwitchPeakSec = 0;
     let lastGoalLockedToastMs = 0;
     const activePopups: Array<{ x: number; y: number; t: number }> = [];
@@ -1466,51 +1546,28 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         hidePopupSlot(popupPool[pi]);
       }
     };
-    const projectWorldToScreen = (wx: number, wy: number, wz: number, camX: number): { x: number; y: number } => {
-      const yawRad = (3.0 * Math.PI) / 180.0;
-      const cx = camX + Math.sin(yawRad) * 13.0;
-      const cy = 5.6;
-      const cz = Math.cos(yawRad) * 13.0;
-      const fx = camX - cx;
-      const fy = 2.4 - cy;
-      const fz = -cz;
-      const fl = Math.hypot(fx, fy, fz) || 1;
-      const fnx = fx / fl;
-      const fny = fy / fl;
-      const fnz = fz / fl;
-      // right = normalize(cross(forward, (0,1,0))) = normalize((-fnz, 0, fnx))
-      const rl = Math.hypot(-fnz, fnx) || 1;
-      const rnx = -fnz / rl;
-      const rnz = fnx / rl;
-      // up = cross(right, forward)
-      const unx = -rnz * fny;
-      const uny = rnz * fnx - rnx * fnz;
-      const unz = rnx * fny;
-      const dx = wx - cx;
-      const dy = wy - cy;
-      const dz = wz - cz;
-      const zCam = dx * fnx + dy * fny + dz * fnz;
-      const w = cachedCanvasW;
-      const h = cachedCanvasH;
-      if (zCam <= 0.1) return { x: w * 0.5, y: h * 0.42 };
-      const xCam = dx * rnx + dz * rnz;
-      const yCam = dx * unx + dy * uny + dz * unz;
-      const tanHalfFov = Math.tan((14.0 * Math.PI) / 180.0);
-      const aspect = w / Math.max(1, h);
-      const ndcX = xCam / (zCam * tanHalfFov * aspect);
-      const ndcY = yCam / (zCam * tanHalfFov);
-      return {
-        x: Math.max(48, Math.min(w - 48, (ndcX * 0.5 + 0.5) * w)),
-        y: Math.max(64, Math.min(h - 64, (0.5 - ndcY * 0.5) * h)),
-      };
-    };
-    const spawnWorldPopup = (text: string, color: string, playerXPx: number, playerYPx: number, camX: number, scale = 1.0) => {
+    const spawnWorldPopup = (text: string, color: string, snap: BloodHudSnapshot, scale = 1.0) => {
       if (!popupRoot || popupPool.length === 0) return;
       const nowMs = performance.now();
       for (let i = activePopups.length - 1; i >= 0; i--) {
         if (nowMs - activePopups[i].t >= 700) activePopups.splice(i, 1);
       }
-      const pos = projectWorldToScreen(playerXPx / 48.0, (300.0 - playerYPx) / 48.0 + 0.65, 0.22, camX);
+      const pos = projectWorldToScreenWithCamera(
+        snap.playerXPx / 48.0,
+        (300.0 - snap.playerYPx) / 48.0 + 0.65,
+        0.22,
+        cachedCanvasW,
+        cachedCanvasH,
+        {
+          eyeX: snap.camEyeX,
+          eyeY: snap.camEyeY,
+          eyeZ: snap.camEyeZ,
+          tgtX: snap.camTgtX,
+          tgtY: snap.camTgtY,
+          fovy: snap.camFovy,
+          fallbackCamX: snap.camX,
+        },
+      );
       for (let attempt = 0; attempt < 4; attempt++) {
         const collides = activePopups.some((p) => Math.abs(p.x - pos.x) < 140 && Math.abs(p.y - pos.y) < 28);
         if (!collides) break;
@@ -1548,6 +1605,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       prevEvtLives = snap?.lives ?? 3;
       prevEvtHearts = snap?.hearts ?? 3;
       prevEvtStomps = snap?.stomps ?? 0;
+      prevEvtKeys = snap?.keysCollected ?? 0;
+      prevEvtPSwitches = snap?.pSwitchesTriggered ?? 0;
       pSwitchPeakSec = 0;
       lastGoalLockedToastMs = 0;
       clearWorldPopups();
@@ -1635,6 +1694,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.playtestFramePaused = u[21] !== 0;
       latestHud.surfaceIdx = u[22];
       latestHud.microCueMask = u[23];
+      latestHud.pSwitchesTriggered = u[24];
       return latestHud;
     };
 
@@ -1667,6 +1727,63 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       };
     };
 
+    const syncConnectedControllerName = () => {
+      const nextName = getPrimaryConnectedGamepadName();
+      if (nextName === lastConnectedControllerName) return;
+      lastConnectedControllerName = nextName;
+      hudUi?.setConnectedControllerName(nextName);
+    };
+
+    const syncHudCourseMarkers = (stageId: string) => {
+      if (!hudUi) return;
+      const lvl = activeCustomLevel ?? findCampaignStage(stageId);
+      const wPx = Math.max(1, worldWidthPx(lvl));
+      hudUi.configureCourseMarkers({
+        checkpoints: (lvl?.checkpoints || []).map((c) => c.x / wPx),
+        wonderFlower: lvl?.wonder_flower ? lvl.wonder_flower.x / wPx : null,
+        goal: lvl?.last_star ? lvl.last_star.x / wPx : 0.96,
+      });
+    };
+
+    const refreshCurrentPersonalBest = () => {
+      if (!hudUi) return;
+      if (activeCustomLevel) {
+        hudUi.updatePersonalBest(customRecordsMap.get(activeCustomLevel.id) ?? null, activeCustomLevel.par_time || 40);
+        return;
+      }
+      const meta = getWorldAndPhaseForStage(qa.stageId);
+      hudUi.updatePersonalBest(world1RecordsMap.get(qa.stageId) ?? null, meta.parTime);
+    };
+
+    const syncBrowserStageUrl = (stageId: string, isCustom: boolean) => {
+      if (shotParam || isCustom || opts.startInStudio || typeof window === 'undefined' || !window.history?.replaceState) {
+        return;
+      }
+      const meta = getWorldAndPhaseForStage(stageId);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('stage', meta.phaseCode);
+        url.searchParams.delete('world');
+        url.searchParams.delete('level');
+        url.searchParams.delete('pack');
+        window.history.replaceState(null, '', url.toString());
+      } catch {
+        // Ignore history restrictions
+      }
+    };
+
+    const syncRichPresence = (stageId: string) => {
+      if (shotParam || opts.startInStudio) return;
+      if (activeCustomLevel) {
+        const code = activeCustomLevel.phaseCode || (activePack ? `P-${activePackIdx + 1}` : 'CUST');
+        updateGameRichPresence(code, activeCustomLevel.name || 'Custom Stage', resolveLevelBiomeId(activeCustomLevel));
+        return;
+      }
+      const meta = getWorldAndPhaseForStage(stageId);
+      const lvl = findCampaignStage(stageId);
+      updateGameRichPresence(meta.phaseCode, meta.name, resolveLevelBiomeId(lvl));
+    };
+
     const syncHudStageMeta = (stageId: string) => {
       if (!hudUi) return;
       if (activeCustomLevel) {
@@ -1687,6 +1804,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           worldName: worldLabel,
         });
         hudUi.updatePersonalBest(customRecordsMap.get(activeCustomLevel.id) ?? null, activeCustomLevel.par_time || 40);
+        syncHudCourseMarkers(stageId);
         return;
       }
       hudUi.setCustomStageMode(false);
@@ -1699,6 +1817,51 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         worldName: `World ${meta.worldNum}: ${meta.worldName}`,
       });
       hudUi.updatePersonalBest(world1RecordsMap.get(stageId) ?? null, meta.parTime);
+      syncHudCourseMarkers(stageId);
+    };
+
+    const readPadActionState = (pads: Gamepad[], action: InputAction): boolean => {
+      const dz = Number.isFinite(controlBindings.deadZone) ? Math.max(0.05, Math.min(0.85, controlBindings.deadZone)) : 0.24;
+      for (let i = 0; i < pads.length; i += 1) {
+        const gp = pads[i];
+        const lx = gp.axes.length > 0 ? gp.axes[0] : 0;
+        const ly = gp.axes.length > 1 ? gp.axes[1] : 0;
+        if (action === 'left' && (lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || (!boundPadButtons.has(14) && isPadButtonDown(gp, 14)))) return true;
+        if (action === 'right' && (lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || (!boundPadButtons.has(15) && isPadButtonDown(gp, 15)))) return true;
+        if (action === 'up' && (ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || (!boundPadButtons.has(12) && isPadButtonDown(gp, 12)))) return true;
+        if (action === 'down' && (ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || (!boundPadButtons.has(13) && isPadButtonDown(gp, 13)))) return true;
+        if (action === 'jump' && (isPadButtonDown(gp, controlBindings.buttons.jump) || (controlBindings.buttons.jump === DEFAULT_CONTROL_BINDINGS.buttons.jump && !boundPadButtons.has(1) && isPadButtonDown(gp, 1)))) return true;
+        if (action === 'run' && (isPadButtonDown(gp, controlBindings.buttons.run) || (controlBindings.buttons.run === DEFAULT_CONTROL_BINDINGS.buttons.run && ((!boundPadButtons.has(2) && isPadButtonDown(gp, 2)) || (!boundPadButtons.has(3) && isPadButtonDown(gp, 3)) || (!boundPadButtons.has(7) && ((gp.buttons[7]?.value ?? 0) > 0.35 || isPadButtonDown(gp, 7))))))) return true;
+      }
+      return false;
+    };
+
+    const isKbdActionDown = (physKeys: Set<string>, action: InputAction): boolean => {
+      const boundCode = controlBindings.keys[action];
+      const fallbacks = FIXED_FALLBACK_KEYS[action];
+      const extraKeys =
+        action === 'jump' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.jump
+          ? ['KeyZ', 'KeyK']
+          : action === 'run' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.run
+            ? ['KeyX', 'KeyJ']
+            : [];
+      return (
+        physKeys.has(boundCode) ||
+        fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc)) ||
+        extraKeys.some((ec) => !boundCodes.has(ec) && physKeys.has(ec))
+      );
+    };
+
+    const armReleaseLatch = () => {
+      hudUi?.clearTouchInput();
+      prevTouchActions.clear();
+      prevPadActions.clear();
+      syncBoundSets();
+      const pads = getConnectedGamepads();
+      for (const action of GAMEPAD_ACTIONS) {
+        if (isKbdActionDown(inputCtrl.state.keys, action)) kbdLatchActions.add(action);
+        if (readPadActionState(pads, action)) padLatchActions.add(action);
+      }
     };
 
     const advanceToPackStage = (idx: number) => {
@@ -1714,11 +1877,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         clearPendingVictoryModal();
         hudUi?.hideModal();
         hudUi?.closeDrawer();
+        armReleaseLatch();
         prevHudPaused = false;
         prevHudVictory = false;
         prevHudGameOver = false;
         audio.resetPlaybackState();
         syncHudStageMeta(qa.stageId);
+        syncRichPresence(qa.stageId);
         resetHudEventTrackers(readHudSnapshot());
       });
     };
@@ -1726,7 +1891,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const togglePauseState = (wantPaused?: boolean, tab?: DrawerTabId) => {
       const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
       e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
+      armReleaseLatch();
       if (nextPaused) {
+        hudUi?.syncSettingsUi(currentSettings, currentVolumes);
+        refreshCurrentPersonalBest();
         hudUi?.openDrawer(tab ?? 'pause');
         audio.playPauseOpen();
       } else {
@@ -1743,6 +1911,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       clearPendingVictoryModal();
       hudUi?.hideModal();
       hudUi?.closeDrawer();
+      armReleaseLatch();
       prevHudPaused = false;
       prevHudVictory = false;
       prevHudGameOver = false;
@@ -1758,6 +1927,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       hudUi = new HudUI(hudRoot, {
         suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel || requestedPack),
         isShotMode: Boolean(shotParam),
+        minimalHud: launchParams.clean,
+        onToggleGpuPerf: gpuPerfOverlay ? () => gpuPerfOverlay.toggle() : undefined,
         initialBindings: controlBindings,
         onBindingsChange: (next) => {
           controlBindings = normalizeControlBindings(next);
@@ -1769,21 +1940,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         },
         onBeginPadCapture: () => {
           padCaptureBaseline.clear();
-          const gp = getFirstConnectedGamepad();
-          if (!gp) return;
-          for (let i = 0; i < gp.buttons.length; i += 1) {
-            if (isPadButtonDown(gp, i)) padCaptureBaseline.add(i);
+          const pads = getConnectedGamepads();
+          for (let pi = 0; pi < pads.length; pi += 1) {
+            const gp = pads[pi];
+            for (let i = 0; i < gp.buttons.length; i += 1) {
+              if (isPadButtonDown(gp, i)) padCaptureBaseline.add(i);
+            }
           }
         },
         onPollPadCapture: () => {
-          const gp = getFirstConnectedGamepad();
-          if (!gp) return null;
+          const pads = getConnectedGamepads();
+          if (pads.length === 0) return null;
           for (const prev of Array.from(padCaptureBaseline)) {
-            if (!isPadButtonDown(gp, prev)) padCaptureBaseline.delete(prev);
+            if (!pads.some((gp) => isPadButtonDown(gp, prev))) padCaptureBaseline.delete(prev);
           }
-          for (let i = 0; i < gp.buttons.length; i += 1) {
-            if (isPadButtonDown(gp, i) && !padCaptureBaseline.has(i)) {
-              return i;
+          for (let pi = 0; pi < pads.length; pi += 1) {
+            const gp = pads[pi];
+            for (let i = 0; i < gp.buttons.length; i += 1) {
+              if (isPadButtonDown(gp, i) && !padCaptureBaseline.has(i)) {
+                return i;
+              }
             }
           }
           return null;
@@ -1888,6 +2064,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       hudUi.setTimerVisible(Boolean(currentSettings.timer));
       hudUi.syncSettingsUi(currentSettings, currentVolumes);
       syncHudStageMeta(qa.stageId);
+      syncConnectedControllerName();
+      syncRichPresence(qa.stageId);
+      qa.toggleGpuPerfOverlay = () => gpuPerfOverlay?.toggle() ?? false;
       if (shotParam) {
         hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
       }
@@ -1910,20 +2089,27 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (isTypingElement(ev.target)) return;
+      if (hudUi?.isCapturingBinding()) return;
       if (!qa.inStudio && !ev.repeat) {
-        if (ev.code === 'KeyM') {
+        syncBoundSets();
+        if (ev.code === 'F3') {
+          ev.preventDefault();
+          gpuPerfOverlay?.toggle();
+          return;
+        }
+        if (ev.code === 'KeyM' && !boundCodes.has('KeyM')) {
           audio.unlock(qa.biome, true);
           const mutedNow = audio.toggleMute();
           hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
-        } else if (ev.code === 'KeyR') {
+        } else if (ev.code === 'KeyR' && !boundCodes.has('KeyR')) {
           audio.unlock(qa.biome, true);
           restartCurrentStage();
           return;
-        } else if (ev.code === 'KeyP') {
+        } else if (ev.code === 'KeyP' && !boundCodes.has('KeyP')) {
           audio.unlock(qa.biome, true);
           togglePauseState();
           return;
-        } else if (ev.code === 'KeyT') {
+        } else if (ev.code === 'KeyT' && !boundCodes.has('KeyT')) {
           currentSettings.timer = !currentSettings.timer;
           hudUi?.setTimerVisible(Boolean(currentSettings.timer));
           if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
@@ -1994,9 +2180,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
     const onWindowBlur = () => {
-      prevTouchActions.clear();
+      armReleaseLatch();
       effKeys.clear();
       effPressed.clear();
+    };
+    const onGamepadConnectionChange = () => {
+      syncConnectedControllerName();
     };
     let recoverWebGl2Context: () => Promise<void> = async () => {};
     const onWebGlContextLost = (ev: Event) => {
@@ -2012,6 +2201,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     window.addEventListener('pointerdown', onFirstGesture, { passive: true });
     window.addEventListener('touchstart', onFirstGesture, { passive: true });
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('gamepadconnected', onGamepadConnectionChange);
+    window.addEventListener('gamepaddisconnected', onGamepadConnectionChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
     activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
@@ -2508,13 +2699,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         applyEffectiveLighting();
         void audio.setBiome(bi);
         audio.resetPlaybackState();
+        armReleaseLatch();
         syncHudStageMeta(norm);
+        syncBrowserStageUrl(norm, false);
+        syncRichPresence(norm);
         hudUi?.updateTimer(0);
         clearPendingVictoryModal();
         prevHudPaused = false;
         prevHudVictory = false;
         prevHudGameOver = false;
         resetHudEventTrackers(readHudSnapshot());
+        if (!shotParam && hudUi) {
+          const meta = getWorldAndPhaseForStage(norm);
+          hudUi.showToast(`${meta.phaseCode} · ${meta.name}`, 1800, 'checkpoint');
+        }
       }
       return ok !== 0;
     };
@@ -2622,31 +2820,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             jump: ti.jump,
             run: ti.run,
           };
-          const gp = getFirstConnectedGamepad();
-          const dz = Number.isFinite(controlBindings.deadZone) ? Math.max(0.05, Math.min(0.85, controlBindings.deadZone)) : 0.24;
-          const lx = gp && gp.axes.length > 0 ? gp.axes[0] : 0;
-          const ly = gp && gp.axes.length > 1 ? gp.axes[1] : 0;
-          const padActive: Record<InputAction, boolean> = gp
-            ? {
-                left: lx < -dz || isPadButtonDown(gp, controlBindings.buttons.left) || (!boundPadButtons.has(14) && isPadButtonDown(gp, 14)),
-                right: lx > dz || isPadButtonDown(gp, controlBindings.buttons.right) || (!boundPadButtons.has(15) && isPadButtonDown(gp, 15)),
-                up: ly < -dz || isPadButtonDown(gp, controlBindings.buttons.up) || (!boundPadButtons.has(12) && isPadButtonDown(gp, 12)),
-                down: ly > dz || isPadButtonDown(gp, controlBindings.buttons.down) || (!boundPadButtons.has(13) && isPadButtonDown(gp, 13)),
-                jump:
-                  isPadButtonDown(gp, controlBindings.buttons.jump) ||
-                  (controlBindings.buttons.jump === DEFAULT_CONTROL_BINDINGS.buttons.jump &&
-                    !boundPadButtons.has(1) &&
-                    isPadButtonDown(gp, 1)),
-                run:
-                  isPadButtonDown(gp, controlBindings.buttons.run) ||
-                  (controlBindings.buttons.run === DEFAULT_CONTROL_BINDINGS.buttons.run &&
-                    ((!boundPadButtons.has(2) && isPadButtonDown(gp, 2)) ||
-                      (!boundPadButtons.has(3) && isPadButtonDown(gp, 3)) ||
-                      (!boundPadButtons.has(7) &&
-                        ((gp.buttons[7]?.value ?? 0) > 0.35 || isPadButtonDown(gp, 7))))),
-              }
-            : { left: false, right: false, up: false, down: false, jump: false, run: false };
-          const padPauseNow = gp ? isPadButtonDown(gp, 9) : false;
+          const pads = getConnectedGamepads();
+          syncConnectedControllerName();
+          const padPauseNow = pads.some((gp) => isPadButtonDown(gp, 9));
           if (padPauseNow && !prevPadPause) {
             effKeys.add('Escape');
             effPressed.add('Escape');
@@ -2658,27 +2834,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           nextTouchActions.clear();
           nextPadActions.clear();
           for (const action of GAMEPAD_ACTIONS) {
-            const boundCode = controlBindings.keys[action];
             const canonCode = CANONICAL_ACTION_KEYS[action];
-            const fallbacks = FIXED_FALLBACK_KEYS[action];
-            const extraKeys =
-              action === 'jump' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.jump
-                ? ['KeyZ', 'KeyK']
-                : action === 'run' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.run
-                  ? ['KeyX', 'KeyJ']
-                  : [];
             const tOn = touchActive[action];
-            const pOn = padActive[action];
+            const pRaw = readPadActionState(pads, action);
+            const kRaw = isKbdActionDown(physKeys, action);
+            const kPressedRaw = isKbdActionDown(physPressed, action);
+            if (!kRaw) kbdLatchActions.delete(action);
+            if (!pRaw) padLatchActions.delete(action);
+            const kDown = kRaw && !kbdLatchActions.has(action);
+            const kPressed = kPressedRaw && !kbdLatchActions.has(action);
+            const pOn = pRaw && !padLatchActions.has(action);
             if (tOn) nextTouchActions.add(action);
             if (pOn) nextPadActions.add(action);
-            const kDown =
-              physKeys.has(boundCode) ||
-              fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc)) ||
-              extraKeys.some((ec) => !boundCodes.has(ec) && physKeys.has(ec));
-            const kPressed =
-              physPressed.has(boundCode) ||
-              fallbacks.some((fc) => !boundCodes.has(fc) && physPressed.has(fc)) ||
-              extraKeys.some((ec) => !boundCodes.has(ec) && physPressed.has(ec));
             const tPressed = tOn && !prevTouchActions.has(action);
             const pPressed = pOn && !prevPadActions.has(action);
             if (kDown || tOn || pOn) effKeys.add(canonCode);
@@ -2901,6 +3068,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               totalWonderCoins: hSnap.totalWonderCoins,
             });
           }
+          if (hudUi && !qa.paused && !qa.inStudio) {
+            if ((sfxMask & SFX_WALL_JUMP) !== 0) hudUi.triggerHaptic('wall_jump');
+            if ((sfxMask & SFX_WATER_SKIM) !== 0) hudUi.triggerHaptic('water_skim');
+            else if ((sfxMask & SFX_JUMP) !== 0) hudUi.triggerHaptic('jump');
+          }
           const loopsSilenced = qa.paused || (qa.inStudio && !studioPlaytestActive);
           audio.setWaterfallProximity(loopsSilenced ? 0 : hSnap.waterfallIntensity, hSnap.waterfallPan);
           audio.setSawProximity(loopsSilenced ? 0 : hSnap.sawIntensity, hSnap.sawPan);
@@ -2985,6 +3157,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               prevHudWorld = hSnap.activeWorld;
               prevHudPhase = hSnap.activePhase;
               syncHudStageMeta(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
+              syncRichPresence(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
             }
             hudUi.updateStats({
               hearts: hSnap.hearts,
@@ -3036,14 +3209,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             if (hudEventsInit) {
               let deferPopScore = false;
               let deferPopHearts = false;
+              let comboOneUpTriggered = false;
               const pendingToasts: Array<{ msg: string; dur: number; variant: 'default' | 'checkpoint' | 'whimsy' | 'life' }> = [];
               if (hSnap.hearts < prevEvtHearts) {
                 hudUi.pulseHurt();
-                try {
-                  navigator.vibrate?.(35);
-                } catch {
-                  // Ignore unsupported vibrate
-                }
+                hudUi.triggerHaptic('hurt');
+                triggerGamepadRumble(130, 0.45, 0.78);
               }
               if ((microCueMask & MICRO_GOAL_LOCKED) !== 0) {
                 const nowMs = performance.now();
@@ -3054,37 +3225,66 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               }
               if ((microCueMask & MICRO_SECRET_STASH) !== 0) {
                 deferPopScore = true;
-                spawnWorldPopup('+500 SECRET!', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.18);
+                hudUi.triggerHaptic('secret');
+                spawnWorldPopup('+500 SECRET!', '#7effa1', hSnap, 1.18);
                 pendingToasts.push({ msg: 'Secret Stash Found! +500', dur: 1800, variant: 'life' });
               }
               if (hSnap.coins > prevEvtCoins) {
                 if (!shotParam && !qa.inStudio) recordCoinCollected(hSnap.coins - prevEvtCoins);
                 deferPopScore = true;
-                spawnWorldPopup('+100', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
+                hudUi.triggerHaptic('coin');
+                spawnWorldPopup('+100', '#ffe46b', hSnap, 0.96);
+              }
+              if (hSnap.keysCollected > prevEvtKeys && !shotParam && !qa.inStudio) {
+                notifyUnlockedAchievements(recordKeyCollected());
+              }
+              if (hSnap.pSwitchesTriggered > prevEvtPSwitches && !shotParam && !qa.inStudio) {
+                notifyUnlockedAchievements(recordPSwitchActivated());
               }
               if (hSnap.wonderBudsBloomed > prevEvtBuds) {
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(60, 0.3, 0.45);
                 if (hSnap.lastBudReward === 2) {
-                  spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                  spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap, 1.08);
                 } else if (hSnap.lastBudReward === 3) {
                   deferPopScore = true;
-                  spawnWorldPopup('+300 SPARKLE!', '#7ceeff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.05);
+                  spawnWorldPopup('+300 SPARKLE!', '#7ceeff', hSnap, 1.05);
                 } else {
                   deferPopScore = true;
-                  spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                  spawnWorldPopup('+500 BLOSSOM!', '#ffe066', hSnap, 1.08);
                 }
               } else if (hSnap.bloomHopCount > prevEvtBloomHops) {
-                spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.04);
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(60, 0.3, 0.45);
+                spawnWorldPopup('BLOOM HOP!', '#ff7cf0', hSnap, 1.04);
               }
               if (hSnap.yellowStars > prevEvtYellowStars) {
                 deferPopScore = true;
-                spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.08);
+                hudUi.triggerHaptic('coin');
+                spawnWorldPopup('+300 BONUS!', '#ffe46b', hSnap, 1.08);
               }
-              if (hSnap.stomps > prevEvtStomps) {
+              const stompDelta = Math.max(0, hSnap.stomps - prevEvtStomps);
+              if (stompDelta > 0 && !shotParam && !qa.inStudio) {
+                for (let si = 0; si < stompDelta; si += 1) {
+                  notifyUnlockedAchievements(recordEnemyStomped());
+                }
+              }
+              const enemyPopup = formatEnemyStompPopup(stompCombo, microCueMask, stompDelta > 0);
+              if (enemyPopup) {
                 deferPopScore = true;
-                spawnWorldPopup('+200', '#ffd266', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 0.96);
+                hudUi.triggerHaptic('land');
+                triggerGamepadRumble(65, 0.35, 0.55);
+                spawnWorldPopup(enemyPopup.text, enemyPopup.color, hSnap, enemyPopup.scale);
+                if (enemyPopup.isComboOneUp) {
+                  comboOneUpTriggered = true;
+                  deferPopHearts = true;
+                  pendingToasts.push({ msg: 'COMBO 1-UP!', dur: 1500, variant: 'life' });
+                }
               }
               if (hSnap.checkpointActive && !prevEvtCheckpoint) {
-                spawnWorldPopup('CHECKPOINT!', '#66f0ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.12);
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(90, 0.4, 0.3);
+                spawnWorldPopup('CHECKPOINT!', '#66f0ff', hSnap, 1.12);
                 pendingToasts.push({ msg: 'Checkpoint Reached!', dur: 1600, variant: 'checkpoint' });
               }
               if (hSnap.wonderCoins > prevEvtWonderCoins) {
@@ -3094,23 +3294,29 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   ? `ALL ${hSnap.wonderCoins}/${wcTotal} WHIMSY`
                   : `WHIMSY ${hSnap.wonderCoins}/${wcTotal}!`;
                 deferPopScore = true;
-                spawnWorldPopup(wcTxt, '#d892ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.15);
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(80, 0.35, 0.55);
+                spawnWorldPopup(wcTxt, '#d892ff', hSnap, 1.15);
                 pendingToasts.push({ msg: `Whimsy Coin ${hSnap.wonderCoins}/${wcTotal}!`, dur: 1600, variant: 'whimsy' });
               }
               if (hSnap.wonderActive && !prevEvtWonderActive) {
-                spawnWorldPopup('WHIMSY BLOOM!', '#7cf4ff', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.24);
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(140, 0.45, 0.72);
+                spawnWorldPopup('WHIMSY BLOOM!', '#7cf4ff', hSnap, 1.24);
                 pendingToasts.push({ msg: 'WHIMSY BLOOM! Ride the Wave!', dur: 2200, variant: 'whimsy' });
               }
               if (hSnap.wonderSeedCollected && !prevEvtWonderSeed) {
                 if (!shotParam && !qa.inStudio) notifyUnlockedAchievements(recordWonderSeedCollected());
                 deferPopScore = true;
-                spawnWorldPopup('WHIMSY SEED! +1000', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.22);
+                hudUi.triggerHaptic('whimsy');
+                triggerGamepadRumble(160, 0.45, 0.7);
+                spawnWorldPopup('WHIMSY SEED! +1000', '#7effa1', hSnap, 1.22);
                 pendingToasts.push({ msg: 'WHIMSY SEED! +1000', dur: 2200, variant: 'whimsy' });
               }
-              if (hSnap.lives > prevEvtLives) {
+              if (hSnap.lives > prevEvtLives && !comboOneUpTriggered) {
                 const diff = hSnap.lives - prevEvtLives;
                 deferPopHearts = true;
-                spawnWorldPopup(diff > 1 ? `${diff}-UP!` : '1-UP!', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.20);
+                spawnWorldPopup(diff > 1 ? `${diff}-UP!` : '1-UP!', '#7effa1', hSnap, 1.20);
                 pendingToasts.push({ msg: diff > 1 ? `${diff}-UP! Extra Lives!` : '1-UP! Extra Life!', dur: 1600, variant: 'life' });
               }
               if (deferPopScore) scheduleHudFlair(() => hudUi?.popScore(), 0);
@@ -3132,10 +3338,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             prevEvtLives = hSnap.lives;
             prevEvtHearts = hSnap.hearts;
             prevEvtStomps = hSnap.stomps;
+            prevEvtKeys = hSnap.keysCollected;
+            prevEvtPSwitches = hSnap.pSwitchesTriggered;
 
             if (hSnap.paused !== prevHudPaused) {
               prevHudPaused = hSnap.paused;
+              armReleaseLatch();
               if (hSnap.paused) {
+                hudUi.syncSettingsUi(currentSettings, currentVolumes);
+                refreshCurrentPersonalBest();
                 hudUi.openDrawer('pause');
                 audio.playPauseOpen();
               } else {
@@ -3144,6 +3355,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             }
             if (hSnap.victory && !prevHudVictory) {
               dismissWelcomeOnce();
+              hudUi.triggerHaptic('whimsy');
+              triggerGamepadRumble(180, 0.45, 0.65);
               audio.setStageClearDucked(true);
               const allCoins = hSnap.totalCoins > 0 && hSnap.coins >= hSnap.totalCoins;
               const noDamage = hSnap.noDamage;
@@ -3160,7 +3373,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               const rank = computeClearRank(allCoins, noDamage, underPar, hSnap.wonderCoins, wonderTotal, hasSeed);
               if (!shotParam && isSafeRecordKey(recKey)) {
                 const bestRank = prevRec?.bestRank && RANK_ORDER[prevRec.bestRank] > RANK_ORDER[rank] ? prevRec.bestRank : rank;
-                recMap.set(recKey, {
+                const nextRec: StageRecord = {
                   cleared: true,
                   bestTime: isNewPb ? hSnap.timerSec : prevBestTimeSec,
                   bestScore: Math.max(prevRec?.bestScore ?? 0, hSnap.score),
@@ -3170,8 +3383,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   bestRank,
                   wonderCoins: Math.max(prevRec?.wonderCoins ?? 0, hSnap.wonderCoins),
                   hasWonderSeed: Boolean(prevRec?.hasWonderSeed || hasSeed),
-                });
+                };
+                recMap.set(recKey, nextRec);
                 saveRecordMap(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recMap);
+                if (!isCustom && recKey === CREATORS_PLAYGROUND.id) {
+                  saveJsonStorage(LEGACY_RECORD_KEY, nextRec);
+                }
                 syncHudStageMeta(qa.stageId);
                 if (!qa.inStudio) {
                   notifyUnlockedAchievements(
@@ -3185,10 +3402,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                       underPar,
                       allWonderCoins: wonderTotal > 0 && hSnap.wonderCoins >= wonderTotal,
                       hasWonderSeed: hasSeed,
+                      usedKey: hSnap.keysCollected > 0,
+                      usedPSwitch: hSnap.pSwitchesTriggered > 0,
                     }),
                   );
                 }
               }
+              const isWorldComplete = isCustom
+                ? Boolean(activePack && activePackIdx === activePack.stages.length - 1)
+                : !meta?.nextPhaseCode;
               const stageClearPayload = {
                 score: hSnap.score,
                 coinsCollected: hSnap.coins,
@@ -3198,6 +3420,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 prevBestTimeSec,
                 isNewPb,
                 isCustomStage: isCustom,
+                isCustomPack: Boolean(activePack),
+                packName: activePack?.name,
+                isWorldComplete,
+                canEditInStudio: isCustom ? resolveCustomStudioAccess().canEditInStudio : true,
                 wonderCoinsCollected: hSnap.wonderCoins,
                 wonderCoinsTotal: wonderTotal,
                 hasWonderSeed: hasSeed,
@@ -3364,6 +3590,26 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
           qa.avgFrameMs = avg;
           qa.fps = dt > 0 ? Math.min(240, qa.fps === 0 ? 1 / dt : qa.fps * 0.9 + (1 / dt) * 0.1) : 0;
+          if (gpuPerfOverlay?.isVisible()) {
+            gpuPerfOverlay.update({
+              source: 'cpu-fallback',
+              supported: false,
+              shadowMs: 0,
+              sceneMs: frameMs,
+              aoSscsMs: 0,
+              dofMs: 0,
+              bloomMs: 0,
+              gradeCasMs: 0,
+              totalGpuMs: frameMs,
+              frameCpuMs: frameMs,
+              fps: qa.fps,
+              drsScale: mobileDevice ? drsGovernor.scale : 1,
+              casStrength: 0,
+              quality: activeQuality,
+              msaaSamples: 1,
+              backendLabel: `Blood ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
+            });
+          }
 
           if (frameWaiters.length > 0) {
             const batch = frameWaiters;
@@ -3400,10 +3646,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       window.removeEventListener('pointerdown', onFirstGesture);
       window.removeEventListener('touchstart', onFirstGesture);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('gamepadconnected', onGamepadConnectionChange);
+      window.removeEventListener('gamepaddisconnected', onGamepadConnectionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
       activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
       clearPendingVictoryModal();
+      gpuPerfOverlay?.dispose();
       themeSync?.dispose();
       inputCtrl.dispose();
       hudUi?.dispose();

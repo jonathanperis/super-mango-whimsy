@@ -47,6 +47,11 @@ export const MICRO_P_SWITCH_PRESS = 256;
 export const MICRO_SECRET_STASH = 512;
 export const MICRO_CRUMBLE_SHAKE = 1024;
 export const MICRO_TWIRL = 2048;
+export const MICRO_GUARDIAN_DEFEATED = 4096;
+export const MICRO_GUARDIAN_HIT = 8192;
+export const MICRO_ARMOR_CRACK = 16384;
+export const MICRO_ENEMY_HP_SHIFT = 16;
+export const MICRO_ENEMY_HP_MASK = 0x0f;
 
 export interface SurfaceAudioProfile {
   readonly step: 'mango_step_grass' | 'mango_step_wood';
