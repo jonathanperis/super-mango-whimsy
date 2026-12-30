@@ -77,12 +77,58 @@ priv fn make_skybox_visual(pal: view BiomeRenderPalette, linearize: bool, time_s
     }
 }
 
+priv fn add_studio_softbox_cards(mut img: image.Image, pal: view BiomeRenderPalette, linearize: bool) {
+    let w = img.w
+    let h = img.h
+    if w == 0u32 || h == 0u32 { return }
+    let key_d = math.Vec3.new(-0.55f32, 0.65f32, 0.52f32).normalize_or_zero()
+    let rim_d = math.Vec3.new(0.78f32, 0.30f32, -0.55f32).normalize_or_zero()
+    let top_d = math.Vec3.new(0.0f32, 0.98f32, 0.20f32).normalize_or_zero()
+    let bnc_d = math.Vec3.new(0.0f32, -0.85f32, 0.52f32).normalize_or_zero()
+    let key_c = if linearize { rgba_to_linear_vec4(pal.sun_color) } else { math.Vec4.new(pal.sun_color.r.to_f32() / 255.0f32, pal.sun_color.g.to_f32() / 255.0f32, pal.sun_color.b.to_f32() / 255.0f32, 1.0f32) }
+    let rim_c = if linearize { rgba_to_linear_vec4(pal.rim_color) } else { math.Vec4.new(pal.rim_color.r.to_f32() / 255.0f32, pal.rim_color.g.to_f32() / 255.0f32, pal.rim_color.b.to_f32() / 255.0f32, 1.0f32) }
+    let bnc_c = if linearize { rgba_to_linear_vec4(pal.hemi_ground) } else { math.Vec4.new(pal.hemi_ground.r.to_f32() / 255.0f32, pal.hemi_ground.g.to_f32() / 255.0f32, pal.hemi_ground.b.to_f32() / 255.0f32, 1.0f32) }
+    let inv_w = 1.0f32 / w.to_f32()
+    let inv_h = 1.0f32 / h.to_f32()
+    let wu = w.to_u64()
+    for y in 0..h {
+        let v = (y.to_f32() + 0.5f32) * inv_h
+        let theta = v * 3.14159265f32
+        let st = std.f32.sin(theta)
+        let cy = std.f32.cos(theta)
+        for x in 0..w {
+            let u = (x.to_f32() + 0.5f32) * inv_w
+            let phi = (u - 0.5f32) * 6.2831853f32
+            let dir = math.Vec3.new(st * std.f32.cos(phi), cy, st * std.f32.sin(phi))
+            let k_w = std.f32.max(0.0f32, dir.dot(key_d))
+            let k_lobe = k_w * k_w * k_w * k_w * k_w * k_w * 0.52f32
+            let r_w = std.f32.max(0.0f32, dir.dot(rim_d))
+            let r_lobe = r_w * r_w * r_w * r_w * r_w * r_w * 0.34f32
+            let t_w = std.f32.max(0.0f32, dir.dot(top_d))
+            let t_lobe = t_w * t_w * t_w * 0.22f32
+            let b_w = std.f32.max(0.0f32, dir.dot(bnc_d))
+            let b_lobe = b_w * b_w * 0.16f32
+            let idx = (y.to_u64() * wu + x.to_u64()) * 4u64
+            let lr = fletch_2d.srgb_to_linear_f32(img.pixels[idx].to_f32() / 255.0f32)
+            let lg = fletch_2d.srgb_to_linear_f32(img.pixels[idx + 1u64].to_f32() / 255.0f32)
+            let lb = fletch_2d.srgb_to_linear_f32(img.pixels[idx + 2u64].to_f32() / 255.0f32)
+            let ar = lr + key_c.x * k_lobe + rim_c.x * r_lobe + 0.88f32 * t_lobe + bnc_c.x * b_lobe
+            let ag = lg + key_c.y * k_lobe + rim_c.y * r_lobe + 0.94f32 * t_lobe + bnc_c.y * b_lobe
+            let ab = lb + key_c.z * k_lobe + rim_c.z * r_lobe + 1.00f32 * t_lobe + bnc_c.z * b_lobe
+            img.pixels[idx] = (std.f32.clamp(fletch_2d.linear_to_srgb_f32(ar), 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+            img.pixels[idx + 1u64] = (std.f32.clamp(fletch_2d.linear_to_srgb_f32(ag), 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+            img.pixels[idx + 2u64] = (std.f32.clamp(fletch_2d.linear_to_srgb_f32(ab), 0.0f32, 1.0f32) * 255.0f32 + 0.5f32).to_u8()
+        }
+    }
+}
+
 priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_res: bool) -> fletch_core.TextureId needs { fletch_2d.Draw } {
     let sky_env = make_skybox_ibl(pal, linearize)
-    let w = if high_res { 64u32 } else { 32u32 }
-    let h = if high_res { 32u32 } else { 16u32 }
+    let w = if high_res { 128u32 } else { 64u32 }
+    let h = if high_res { 64u32 } else { 32u32 }
     let raw = fletch_3d.gen_env_equirect_from_skybox(sky_env, w, h)
-    let pref = fletch_3d.prefilter_env_equirect(raw, 0.28f32)
+    add_studio_softbox_cards(mut raw, pal, linearize)
+    let pref = fletch_3d.prefilter_env_equirect(raw, 0.22f32)
     let tid = fletch_2d.load_texture_srgb(pref)
     if !tid.is_none() {
         fletch_2d.set_texture_wrap(tid, .Repeat)
@@ -193,11 +239,36 @@ priv fn render_postfx_pipeline(
         cur_is_a = !cur_is_a
     }
 
-    // 5. Depth-aware 2D crepuscular god-rays
+    // 5. 2-layer sunlit valley aerial haze (ALL worlds incl. W1 & W4) + depth-aware crepuscular god-rays
     if r.config.enable_god_rays && !r.shaders.god_rays_2d.is_none() && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
+        let haze_str = match r.stage.biome {
+            .SunpetalMeadow => 0.24f32,
+            .CanopyGlade => 0.16f32,
+            .MagmaBasalt => 0.14f32,
+            .CloudspireSkyway => 0.22f32,
+            .ObsidianKeep => 0.08f32,
+            .FrostbiteGlacier => 0.16f32,
+            .StarlightWhimsy => 0.08f32,
+        }
+        let warm_haze = match r.stage.biome {
+            .SunpetalMeadow => math.Vec3.new(1.00f32, 0.90f32, 0.68f32),
+            .CanopyGlade => math.Vec3.new(0.86f32, 0.94f32, 0.72f32),
+            .MagmaBasalt => math.Vec3.new(0.96f32, 0.44f32, 0.22f32),
+            .CloudspireSkyway => math.Vec3.new(1.00f32, 0.95f32, 0.84f32),
+            .ObsidianKeep => math.Vec3.new(0.42f32, 0.34f32, 0.62f32),
+            .FrostbiteGlacier => math.Vec3.new(0.80f32, 0.92f32, 1.00f32),
+            .StarlightWhimsy => math.Vec3.new(0.62f32, 0.44f32, 0.92f32),
+        }
+        let cool_haze = math.Vec3.new(fog_col.r.to_f32() / 255.0f32, fog_col.g.to_f32() / 255.0f32, fog_col.b.to_f32() / 255.0f32)
         let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
+        let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "focus_dist", focus_dist)
+        let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_near", cam.z_near)
+        let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_far", cam.z_far)
+        let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "haze_strength", haze_str)
+        let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "warm_haze", warm_haze)
+        let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "cool_haze", cool_haze)
         fletch_2d.begin_texture_mode(next_rt)
         fletch_2d.clear_background(fletch_core.BLACK)
         fletch_2d.draw_shader_texture_depth(
@@ -272,6 +343,14 @@ priv fn render_postfx_pipeline(
                 bloom_tex = r.bloom.render(post_tex, bloom_thr, 0.42f32, 1.15f32)
                 bloom_str = 0.20f32 + 0.06f32 * wonder_mix
             }
+            let (sh_tint, hi_tint) = match r.stage.biome {
+                .SunpetalMeadow | .CloudspireSkyway => (math.Vec3.new(0.96f32, 0.98f32, 1.04f32), math.Vec3.new(1.03f32, 1.00f32, 0.95f32)),
+                .CanopyGlade => (math.Vec3.new(0.95f32, 0.99f32, 1.02f32), math.Vec3.new(1.02f32, 1.01f32, 0.95f32)),
+                .MagmaBasalt => (math.Vec3.new(0.98f32, 0.95f32, 1.03f32), math.Vec3.new(1.05f32, 0.98f32, 0.92f32)),
+                .ObsidianKeep => (math.Vec3.new(0.95f32, 0.96f32, 1.06f32), math.Vec3.new(1.03f32, 1.00f32, 0.96f32)),
+                .FrostbiteGlacier => (math.Vec3.new(0.94f32, 0.97f32, 1.06f32), math.Vec3.new(1.01f32, 1.02f32, 1.04f32)),
+                .StarlightWhimsy => (math.Vec3.new(0.95f32, 0.94f32, 1.07f32), math.Vec3.new(1.03f32, 0.99f32, 1.04f32)),
+            }
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "exposure", r.palette.exposure)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "saturation", r.palette.saturation)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "gamma", 2.2f32)
@@ -280,6 +359,9 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_offset", 1.15f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "vignette_strength", vig)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "enable_vignette", if r.config.enable_vignette { 1.0f32 } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "wonder_mix", wonder_mix)
+            let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "shadow_tint", sh_tint)
+            let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "highlight_tint", hi_tint)
             let direct_to_dst = !r.config.enable_cas
             if direct_to_dst {
                 if !bloom_tex.is_none() {
@@ -304,6 +386,19 @@ priv fn render_postfx_pipeline(
             fletch_2d.clear_shader_aux_textures()
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(next_rt)
+            cur_is_a = !cur_is_a
+            // 7b. Perceptual sRGB FXAA before CAS micro-contrast sharpening (Desktop/Ultra only; mobile stays direct-to-swapchain!)
+            let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 4u64 && !r.rt_post_extra[3].is_none() {
+                r.rt_post_extra[3]
+            } else {
+                pick_post_rt(r, cur_is_a, web_post_idx)
+            }
+            web_post_idx = web_post_idx + 1u64
+            fletch_2d.begin_texture_mode(fxaa_rt)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_2d.draw_postfx(fletch_2d.PostFxPass.fxaa_default(), post_tex, full_dst, time_sec)
+            fletch_2d.end_texture_mode()
+            post_tex = fletch_2d.render_texture_color(fxaa_rt)
             cur_is_a = !cur_is_a
         } else {
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {

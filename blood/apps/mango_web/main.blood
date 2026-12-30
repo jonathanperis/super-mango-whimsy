@@ -254,7 +254,7 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         width: w,
         height: h,
         msaa_samples: 1u32,
-        shadow_map_size: 1024u32,
+        shadow_map_size: 2048u32,
         enable_csm: true,
         enable_hdr_postfx: true,
         enable_god_rays: true,
@@ -289,7 +289,7 @@ priv fn apply_session_graphics_options(
         cfg.enable_mist = true
         cfg.enable_cas = false
     } else {
-        cfg.shadow_map_size = 1024u32
+        cfg.shadow_map_size = 2048u32
         cfg.enable_god_rays = true
         cfg.enable_mist = true
         cfg.enable_cas = true

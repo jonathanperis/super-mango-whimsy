@@ -2144,7 +2144,7 @@ priv fn draw_stage_entities(
         }
     }
     if bank.find_skinned_idx("mango") is .Some(mi) {
-        draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, hero_ext)
+        draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, fletch_3d.Material3DExt.default())
     } else if bank.find_model_idx("mango") is .Some(mi) {
         fletch_3d.set_material_ext_3d(hero_ext)
         draw_gpu_model(bank.models[mi], hero_world, hero_tint)
