@@ -1049,3 +1049,42 @@ test "wave27_studio_3d_gizmo_bridge_bounds_and_aspect_projection" {
     let wide_cam = mango_render.apply_viewport_aspect_to_camera(base_cam, 16.0f32 / 9.0f32)
     assert std.f32.abs(wide_cam.position.z - base_cam.position.z) < 0.001f32
 }
+
+test "wave36_native_studio_view_modes_glyphs_and_gizmo_axes" {
+    let base_cam = mango_render.CameraRig3D.pose_for_studio_preset(12.2f32, 0u8)
+    let edit_port = mango_render.apply_viewport_aspect_to_camera_ex(base_cam, 0.55f32, false)
+    let play_port = mango_render.apply_viewport_aspect_to_camera_ex(base_cam, 0.55f32, true)
+    assert std.f32.abs(edit_port.target.y - base_cam.target.y) < 0.001f32
+    assert play_port.target.y > base_cam.target.y + 0.5f32
+
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w36_modes", "W36 Modes")
+    let bid = doc.add_entity(.Bridge, 416.0f32, 172.0f32)
+    doc.selected_entity_id = bid
+    let st = StudioAppState.new_with_doc(move doc)
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+
+        st.view_mode = .Split
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rs = draw_studio_frame(mut ui, vp, mut st)
+        assert rs.preview_rect.w > 0 && rs.split_second.h > 0
+        let pr = fletch_core.RectF.new(rs.preview_rect.x.to_f32() + 2.0f32, rs.preview_rect.y.to_f32() + 32.0f32, std.num.max(64, rs.preview_rect.w - 4).to_f32(), std.num.max(64, rs.preview_rect.h - 34).to_f32())
+        let _ = draw_and_interact_studio_3d_gizmo(mut ui, pr, base_cam, mut st)
+        ui.end_frame()
+
+        st.view_mode = .TwoD
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r2 = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r2.preview_rect.w == 0 && r2.split_second.h > 500
+
+        st.view_mode = .ThreeD
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let r3 = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert r3.split_second.w == 0 && r3.preview_rect.h > 500
+
+        st.view_mode = .Split
+    }
+}

@@ -172,6 +172,7 @@ export function buildBloodStudioCamera(
   vpH: number,
   targetYOverride?: number,
   zoomMul = 1.0,
+  includePortraitSkyLift = false,
 ): BloodStudioCamera {
   const spec = getBloodCameraPreset(presetId);
   const safeW = Math.max(1, Number.isFinite(vpW) ? vpW : 1280);
@@ -186,7 +187,7 @@ export function buildBloodStudioCamera(
   let eyeY = targetY + spec.offsetY;
   let eyeZ = Math.cos(yawRad) * offsetZ;
 
-  // Mirror `apply_viewport_aspect_to_camera` (`blood/pkg/mango_render/scene.blood:1754`)
+  // Mirror `apply_viewport_aspect_to_camera_ex` (`blood/pkg/mango_render/scene.blood`)
   if (aspect < 1.0) {
     const t = clampNum((1.0 - aspect) / 0.52, 0, 1);
     fovy += t * 7.0;
@@ -194,7 +195,9 @@ export function buildBloodStudioCamera(
     const ox = eyeX - camX;
     const oy = eyeY - targetY;
     const oz = eyeZ;
-    targetY += t * 1.1;
+    if (includePortraitSkyLift) {
+      targetY += t * 1.1;
+    }
     eyeX = camX + ox * distScale;
     eyeY = targetY + oy * distScale;
     eyeZ = oz * distScale;
@@ -513,7 +516,7 @@ export class BloodStudioGizmoOverlay {
     }
     const camX = this._playing ? this._playCamX : computeBloodEditCamX(this._panXPx, this._vpW, this._vpH);
     const preset: CameraPresetId = this._playing ? 'gameplay' : this._cameraPreset;
-    return buildBloodStudioCamera(camX, preset, this._vpW, this._vpH, undefined, this._playing ? 1.0 : this._zoomMul);
+    return buildBloodStudioCamera(camX, preset, this._vpW, this._vpH, undefined, this._playing ? 1.0 : this._zoomMul, this._playing);
   }
 
   private _selectionHandles(): HandleDescriptor[] {
