@@ -220,6 +220,14 @@ pub struct WorkshopItemView {
     pub level_json: str = ""
 }
 
+pub struct StudioWire {
+    pub uid: str = ""
+    pub from_uid: str
+    pub to_uid: str
+    pub action: str = "reveal"
+    pub color: str = ""
+}
+
 pub struct StudioDoc {
     pub id: str
     pub name: str
@@ -235,6 +243,7 @@ pub struct StudioDoc {
     pub accent_color: fletch_core.Rgba
     pub entities: Vec<StudioEntity>
     pub entity_meta: Vec<StudioEntityMeta> = []
+    pub wires: Vec<StudioWire> = []
     pub next_entity_id: u32
     pub selected_entity_id: u32
     pub creator_verified: bool
@@ -375,6 +384,401 @@ pub fn StudioDoc.detected_physics_preset(d: view StudioDoc) -> mango_core.Physic
         cam_lookahead_max: d.phys_cam_lookahead_max.to_f64(),
     }
     mango_core.detect_physics_preset(ov)
+}
+
+pub fn StudioDoc.ensure_entity_uid(mut d: StudioDoc, entity_id: u32) -> str {
+    if d.get_entity_meta_idx(entity_id) is .Some(mi) {
+        if d.entity_meta[mi].uid.len() > 0u64 {
+            return d.entity_meta[mi].uid.clone()
+        }
+        let gen = "e_${entity_id}"
+        d.entity_meta[mi].uid = gen.clone()
+        return gen
+    }
+    let gen = "e_${entity_id}"
+    d.set_entity_meta(StudioEntityMeta {
+        entity_id,
+        uid: gen.clone(),
+        parent_uid: "",
+        track_id: "",
+        material: "",
+        sensor_lighting: "",
+        track_nodes_json: "",
+    })
+    gen
+}
+
+priv fn normalize_wire_action(action: str) -> str {
+    if action == "hide" || action == "toggle" || action == "activate_track" { action.clone() }
+    else { "reveal" }
+}
+
+pub fn StudioDoc.add_wire(mut d: StudioDoc, from_id: u32, to_id: u32, action: str) -> bool {
+    if from_id == 0u32 || to_id == 0u32 || from_id == to_id { return false }
+    let has_from = false
+    let has_to = false
+    for i in 0..d.entities.len() {
+        if d.entities[i].id == from_id { has_from = true }
+        if d.entities[i].id == to_id { has_to = true }
+    }
+    if !has_from || !has_to { return false }
+    let from_uid = d.ensure_entity_uid(from_id)
+    let to_uid = d.ensure_entity_uid(to_id)
+    let act = normalize_wire_action(action)
+    for wi in 0..d.wires.len() {
+        if d.wires[wi].from_uid == from_uid && d.wires[wi].to_uid == to_uid && d.wires[wi].action == act {
+            return false
+        }
+    }
+    let wuid = "w_${d.wires.len() + 1u64}_${from_id}_${to_id}"
+    d.wires.push(StudioWire { uid: wuid, from_uid, to_uid, action: act, color: "" })
+    d.creator_verified = false
+    d.clear_check_verified_digest = ""
+    d.verbatim_json = ""
+    d.dirty_3d = true
+    d.rev = d.rev + 1u64
+    true
+}
+
+pub fn StudioDoc.remove_wire(mut d: StudioDoc, idx: u64) -> bool {
+    if idx >= d.wires.len() { return false }
+    let next: Vec<StudioWire> = []
+    for i in 0..d.wires.len() {
+        if i != idx {
+            next.push(d.wires[i].clone())
+        }
+    }
+    d.wires = next
+    d.creator_verified = false
+    d.clear_check_verified_digest = ""
+    d.verbatim_json = ""
+    d.dirty_3d = true
+    d.rev = d.rev + 1u64
+    true
+}
+
+pub fn StudioDoc.prune_deleted_uid_references(mut d: StudioDoc, deleted_uid: str) {
+    if deleted_uid.len() == 0u64 { return }
+    if d.wires.len() > 0u64 {
+        let next_w: Vec<StudioWire> = []
+        for i in 0..d.wires.len() {
+            if d.wires[i].from_uid != deleted_uid && d.wires[i].to_uid != deleted_uid {
+                next_w.push(d.wires[i].clone())
+            }
+        }
+        d.wires = next_w
+    }
+    for i in 0..d.entity_meta.len() {
+        if d.entity_meta[i].parent_uid == deleted_uid {
+            d.entity_meta[i].parent_uid = ""
+        }
+        if d.entity_meta[i].track_id == deleted_uid {
+            d.entity_meta[i].track_id = ""
+        }
+    }
+}
+
+priv fn remap_rail_indices_after_removal(mut d: StudioDoc, old_rail_ids: view Vec<u32>, removed_ids: view Vec<u32>) {
+    if old_rail_ids.len() == 0u64 { return }
+    let rem_n = 0u32
+    let old_to_new: Vec<i32> = []
+    for ri in 0..old_rail_ids.len() {
+        if id_in_list(removed_ids, old_rail_ids[ri]) {
+            old_to_new.push(-1)
+        } else {
+            old_to_new.push(rem_n.to_i32())
+            rem_n = rem_n + 1u32
+        }
+    }
+    let any_removed = rem_n.to_u64() < old_rail_ids.len()
+    if !any_removed { return }
+    for i in 0..d.entities.len() {
+        let k = d.entities[i].kind
+        let is_rail_fp = k == .FloatPlatform && d.entities[i].float_mode == 2u8
+        if is_rail_fp || k == .SpikeBlock {
+            let cur = d.entities[i].rail_index.to_u64()
+            if cur < old_to_new.len() {
+                let mapped = old_to_new[cur]
+                if mapped >= 0 {
+                    d.entities[i].rail_index = mapped.to_u32()
+                } else if rem_n > 0u32 {
+                    let fallback = if cur < rem_n.to_u64() { cur.to_u32() } else { rem_n - 1u32 }
+                    d.entities[i].rail_index = fallback
+                } else {
+                    d.entities[i].rail_index = 0u32
+                }
+            } else if rem_n > 0u32 {
+                d.entities[i].rail_index = rem_n - 1u32
+            } else {
+                d.entities[i].rail_index = 0u32
+            }
+        }
+    }
+}
+
+pub fn StudioDoc.prune_unused_rails(mut d: StudioDoc) -> u32 {
+    let rail_ids: Vec<u32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .Rail { rail_ids.push(d.entities[i].id) }
+    }
+    if rail_ids.len() == 0u64 { return 0u32 }
+    let used: Vec<bool> = []
+    for _ri in 0..rail_ids.len() { used.push(false) }
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if (e.kind == .FloatPlatform && e.float_mode == 2u8) || e.kind == .SpikeBlock {
+            let idx = e.rail_index.to_u64()
+            if idx < used.len() { used[idx] = true }
+        }
+    }
+    let to_remove: Vec<u32> = []
+    for ri in 0..rail_ids.len() {
+        if !used[ri] { to_remove.push(rail_ids[ri]) }
+    }
+    if to_remove.len() == 0u64 { return 0u32 }
+    d.remove_entities_by_ids(to_remove)
+}
+
+pub fn StudioDoc.auto_brace_bridges_with_piers(mut d: StudioDoc) -> u32 {
+    let br_xs: Vec<f32> = []
+    let br_ys: Vec<f32> = []
+    let br_ws: Vec<u32> = []
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .Bridge {
+            br_xs.push(e.x_px)
+            br_ys.push(e.y_px)
+            br_ws.push(e.tile_w)
+        }
+    }
+    let added = 0u32
+    for bi in 0..br_xs.len() {
+        let br_x = br_xs[bi]
+        let br_y = br_ys[bi]
+        let br_w = std.num.max(2u32, br_ws[bi]).to_f32() * 16.0f32
+        let left_x = br_x
+        let right_x = br_x + br_w
+        let th_f = std.f32.round((252.0f32 + 16.0f32 - br_y) / 48.0f32)
+        let th: u32 = std.num.clamp(th_f.to_i32(), 1, 4).to_u32()
+        let p_top = 252.0f32 - th.to_f32() * 48.0f32 + 16.0f32
+
+        let has_left = false
+        let has_right = false
+        for pi in 0..d.entities.len() {
+            let p = d.entities[pi]
+            if p.kind != .Platform && p.kind != .PlatformPillar { continue }
+            let pw = std.num.max(1u32, p.tile_w).to_f32() * 48.0f32
+            let top_p = 252.0f32 - std.num.max(1u32, p.tile_h).to_f32() * 48.0f32 + 16.0f32
+            if std.f32.abs(top_p - br_y) <= 20.0f32 {
+                if p.x_px <= left_x && p.x_px + pw >= left_x - 16.0f32 { has_left = true }
+                if p.x_px <= right_x + 16.0f32 && p.x_px + pw >= right_x { has_right = true }
+            }
+        }
+        if !has_left {
+            let pier_x = std.f32.max(0.0f32, std.f32.round(left_x - 48.0f32))
+            let pid = d.add_entity(.PlatformPillar, pier_x, p_top)
+            for k in 0..d.entities.len() {
+                if d.entities[k].id == pid {
+                    d.entities[k].tile_w = 1u32
+                    d.entities[k].tile_h = th
+                    d.entities[k].y_px = p_top
+                    d.entities[k].is_pillar = true
+                }
+            }
+            added = added + 1u32
+            if 252.0f32 - p_top > 66.0f32 {
+                let has_climb = false
+                for ci in 0..d.entities.len() {
+                    let c = d.entities[ci]
+                    if (c.kind == .Vine || c.kind == .Rope || c.kind == .Ladder)
+                        && c.x_px >= pier_x - 24.0f32 && c.x_px <= pier_x + 28.0f32 && c.y_px <= p_top + 12.0f32 {
+                        has_climb = true
+                    }
+                }
+                if !has_climb {
+                    let tc_f = std.f32.ceil((252.0f32 - p_top - 44.0f32) / 19.0f32) + 1.0f32
+                    let tc: u32 = std.num.max(3, tc_f.to_i32()).to_u32()
+                    let vid = d.add_entity(.Vine, pier_x + 8.0f32, p_top)
+                    for k in 0..d.entities.len() {
+                        if d.entities[k].id == vid {
+                            d.entities[k].y_px = p_top
+                            d.entities[k].tile_h = tc
+                        }
+                    }
+                    added = added + 1u32
+                }
+            }
+        }
+        if !has_right {
+            let pier_x = std.f32.max(0.0f32, std.f32.round(right_x))
+            let pid = d.add_entity(.PlatformPillar, pier_x, p_top)
+            for k in 0..d.entities.len() {
+                if d.entities[k].id == pid {
+                    d.entities[k].tile_w = 1u32
+                    d.entities[k].tile_h = th
+                    d.entities[k].y_px = p_top
+                    d.entities[k].is_pillar = true
+                }
+            }
+            added = added + 1u32
+        }
+    }
+    added
+}
+
+pub fn StudioDoc.align_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>, mode: u8) -> u32 {
+    if ids.len() < 2u64 { return 0u32 }
+    let has_any = false
+    let min_x = 0.0f32
+    let max_x = 0.0f32
+    let min_y = 0.0f32
+    let max_y = 0.0f32
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if !id_in_list(ids, e.id) { continue }
+        if !has_any {
+            min_x = e.x_px; max_x = e.x_px; min_y = e.y_px; max_y = e.y_px; has_any = true
+        } else {
+            min_x = std.f32.min(min_x, e.x_px); max_x = std.f32.max(max_x, e.x_px)
+            min_y = std.f32.min(min_y, e.y_px); max_y = std.f32.max(max_y, e.y_px)
+        }
+    }
+    if !has_any { return 0u32 }
+    let target_x = if mode == 0u8 { min_x } else if mode == 1u8 { (min_x + max_x) * 0.5f32 } else { max_x }
+    let target_y = if mode == 3u8 { min_y } else { max_y }
+    let moved = 0u32
+    for i in 0..d.entities.len() {
+        if !id_in_list(ids, d.entities[i].id) { continue }
+        let nx = if mode <= 2u8 { snap_coord(target_x, d.grid_snap) } else { d.entities[i].x_px }
+        let ny = if mode >= 3u8 { std.f32.clamp(snap_coord(target_y, d.grid_snap), 32.0f32, 252.0f32) } else { d.entities[i].y_px }
+        let dx = nx - d.entities[i].x_px
+        let dy = ny - d.entities[i].y_px
+        if std.f32.abs(dx) > 0.01f32 || std.f32.abs(dy) > 0.01f32 {
+            let eid = d.entities[i].id
+            let is_trk = d.entities[i].kind == .TrackRail
+            d.entities[i].x_px = nx
+            d.entities[i].y_px = ny
+            if d.entities[i].has_patrol {
+                d.entities[i].patrol_x0 = d.entities[i].patrol_x0 + dx
+                d.entities[i].patrol_x1 = d.entities[i].patrol_x1 + dx
+            }
+            if is_trk { d.translate_track_nodes(eid, dx, dy) }
+            moved = moved + 1u32
+        }
+    }
+    if moved > 0u32 {
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    moved
+}
+
+pub fn StudioDoc.distribute_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>, horizontal: bool) -> u32 {
+    let matched: Vec<u64> = []
+    for i in 0..d.entities.len() {
+        if id_in_list(ids, d.entities[i].id) { matched.push(i) }
+    }
+    let n = matched.len()
+    if n < 3u64 { return 0u32 }
+    // Selection sort matched indices by x_px or y_px
+    for a in 0..n {
+        let best = a
+        for b in (a + 1u64)..n {
+            let va = if horizontal { d.entities[matched[best]].x_px } else { d.entities[matched[best]].y_px }
+            let vb = if horizontal { d.entities[matched[b]].x_px } else { d.entities[matched[b]].y_px }
+            if vb < va { best = b }
+        }
+        if best != a {
+            let tmp = matched[a]
+            matched[a] = matched[best]
+            matched[best] = tmp
+        }
+    }
+    let v0 = if horizontal { d.entities[matched[0]].x_px } else { d.entities[matched[0]].y_px }
+    let v1 = if horizontal { d.entities[matched[n - 1u64]].x_px } else { d.entities[matched[n - 1u64]].y_px }
+    let span = v1 - v0
+    if std.f32.abs(span) < 0.01f32 { return 0u32 }
+    let moved = 0u32
+    for k in 1..(n - 1u64) {
+        let si = matched[k]
+        let t = k.to_f32() / (n - 1u64).to_f32()
+        let tv = v0 + span * t
+        let nx = if horizontal { snap_coord(tv, d.grid_snap) } else { d.entities[si].x_px }
+        let ny = if horizontal { d.entities[si].y_px } else { std.f32.clamp(snap_coord(tv, d.grid_snap), 32.0f32, 252.0f32) }
+        let dx = nx - d.entities[si].x_px
+        let dy = ny - d.entities[si].y_px
+        if std.f32.abs(dx) > 0.01f32 || std.f32.abs(dy) > 0.01f32 {
+            let eid = d.entities[si].id
+            let is_trk = d.entities[si].kind == .TrackRail
+            d.entities[si].x_px = nx
+            d.entities[si].y_px = ny
+            if d.entities[si].has_patrol {
+                d.entities[si].patrol_x0 = d.entities[si].patrol_x0 + dx
+                d.entities[si].patrol_x1 = d.entities[si].patrol_x1 + dx
+            }
+            if is_trk { d.translate_track_nodes(eid, dx, dy) }
+            moved = moved + 1u32
+        }
+    }
+    if moved > 0u32 {
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    moved
+}
+
+pub fn StudioDoc.mirror_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>) -> u32 {
+    if ids.len() == 0u64 { return 0u32 }
+    let has_any = false
+    let min_x = 0.0f32
+    let max_x = 0.0f32
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if !id_in_list(ids, e.id) { continue }
+        if !has_any {
+            min_x = e.x_px; max_x = e.x_px; has_any = true
+        } else {
+            min_x = std.f32.min(min_x, e.x_px); max_x = std.f32.max(max_x, e.x_px)
+        }
+    }
+    if !has_any { return 0u32 }
+    let mid_x = (min_x + max_x) * 0.5f32
+    let moved = 0u32
+    for i in 0..d.entities.len() {
+        if !id_in_list(ids, d.entities[i].id) { continue }
+        let nx = std.f32.max(0.0f32, 2.0f32 * mid_x - d.entities[i].x_px)
+        let dx = nx - d.entities[i].x_px
+        let eid = d.entities[i].id
+        let is_trk = d.entities[i].kind == .TrackRail
+        d.entities[i].x_px = nx
+        if d.entities[i].has_patrol {
+            let np0 = std.f32.max(0.0f32, 2.0f32 * mid_x - d.entities[i].patrol_x1)
+            let np1 = std.f32.max(np0, 2.0f32 * mid_x - d.entities[i].patrol_x0)
+            d.entities[i].patrol_x0 = np0
+            d.entities[i].patrol_x1 = np1
+        }
+        if d.entities[i].kind == .CircularSaw {
+            d.entities[i].saw_dir = -d.entities[i].saw_dir
+        }
+        if is_trk && std.f32.abs(dx) > 0.01f32 {
+            d.translate_track_nodes(eid, dx, 0.0f32)
+        }
+        moved = moved + 1u32
+    }
+    if moved > 0u32 {
+        d.creator_verified = false
+        d.clear_check_verified_digest = ""
+        d.verbatim_json = ""
+        d.dirty_3d = true
+        d.rev = d.rev + 1u64
+    }
+    moved
 }
 
 pub fn StudioDoc.get_entity_meta_idx(d: view StudioDoc, entity_id: u32) -> Option<u64> {
@@ -898,19 +1302,29 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
 
 pub fn StudioDoc.remove_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>) -> u32 {
     if ids.len() == 0u64 { return 0u32 }
+    let old_rail_ids: Vec<u32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .Rail { old_rail_ids.push(d.entities[i].id) }
+    }
     let next: Vec<StudioEntity> = []
-    let removed = 0u32
+    let removed_ids: Vec<u32> = []
     for i in 0..d.entities.len() {
         let e = d.entities[i]
         if id_in_list(ids, e.id) {
-            removed = removed + 1u32
+            removed_ids.push(e.id)
+            if d.get_entity_meta_idx(e.id) is .Some(mi) {
+                let del_uid = d.entity_meta[mi].uid.clone()
+                d.prune_deleted_uid_references(del_uid)
+            }
             d.remove_entity_meta(e.id)
         } else {
             next.push(e)
         }
     }
+    let removed = removed_ids.len().to_u32()
     if removed > 0u32 {
         d.entities = next
+        remap_rail_indices_after_removal(mut d, old_rail_ids, removed_ids)
         d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
         d.creator_verified = false
         d.clear_check_verified_digest = ""
@@ -923,6 +1337,7 @@ pub fn StudioDoc.remove_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>) ->
 
 pub fn StudioDoc.apply_validator_autofix(mut d: StudioDoc, findings: view Vec<mango_core.ReachabilityFinding>) -> u32 {
     let fixed = 0u32
+    // 1. Reachability gaps & vertical jumps
     for i in 0..findings.len() {
         let f = findings[i]
         if !f.is_error { continue }
@@ -957,6 +1372,7 @@ pub fn StudioDoc.apply_validator_autofix(mut d: StudioDoc, findings: view Vec<ma
             }
         }
     }
+    // 2. Ensure GoalStar exists
     let has_goal = false
     for i in 0..d.entities.len() {
         if d.entities[i].kind == .GoalStar { has_goal = true }
@@ -965,6 +1381,221 @@ pub fn StudioDoc.apply_validator_autofix(mut d: StudioDoc, findings: view Vec<ma
         let gx = std.f32.max(192.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 160.0f32)
         let _ = d.add_entity(.GoalStar, gx, 212.0f32)
         fixed = fixed + 1u32
+    }
+    // 3. Cap FloorGap count at MAX_FLUID_GAPS (16), sorting by x_px and removing extras
+    let gap_ids: Vec<u32> = []
+    let gap_xs: Vec<f32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .FloorGap {
+            gap_ids.push(d.entities[i].id)
+            gap_xs.push(d.entities[i].x_px)
+        }
+    }
+    if gap_ids.len() > 16u64 {
+        for a in 0..gap_ids.len() {
+            let best = a
+            for b in (a + 1u64)..gap_ids.len() {
+                if gap_xs[b] < gap_xs[best] { best = b }
+            }
+            if best != a {
+                let tid = gap_ids[a]; gap_ids[a] = gap_ids[best]; gap_ids[best] = tid
+                let tx = gap_xs[a]; gap_xs[a] = gap_xs[best]; gap_xs[best] = tx
+            }
+        }
+        let extra_gaps: Vec<u32> = []
+        for gi in 16u64..gap_ids.len() { extra_gaps.push(gap_ids[gi]) }
+        fixed = fixed + d.remove_entities_by_ids(extra_gaps)
+    }
+    // 4. Repair invalid rail_index bindings on FloatPlatform (RAIL) & SpikeBlock
+    let rails_n = 0u32
+    let has_spike_block = false
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .Rail { rails_n = rails_n + 1u32 }
+        if d.entities[i].kind == .SpikeBlock { has_spike_block = true }
+    }
+    if rails_n == 0u32 && has_spike_block {
+        let rid = d.add_entity(.Rail, 240.0f32, 120.0f32)
+        for j in 0..d.entities.len() {
+            if d.entities[j].id == rid {
+                d.entities[j].tile_w = 6u32
+                d.entities[j].tile_h = 1u32
+                d.entities[j].rail_w_px = 96.0f32
+                d.entities[j].rail_h_px = 16.0f32
+                d.entities[j].rail_layout = 1u8
+                d.entities[j].end_cap = 1.0f32
+                d.entities[j].has_end_cap = true
+            }
+        }
+        rails_n = 1u32
+        fixed = fixed + 1u32
+    }
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .FloatPlatform && d.entities[i].float_mode == 2u8 {
+            if rails_n == 0u32 {
+                d.entities[i].float_mode = 0u8
+                d.entities[i].variant_flag = false
+                d.entities[i].rail_index = 0u32
+                fixed = fixed + 1u32
+            } else if d.entities[i].rail_index >= rails_n {
+                d.entities[i].rail_index = rails_n - 1u32
+                fixed = fixed + 1u32
+            }
+        } else if d.entities[i].kind == .SpikeBlock && rails_n > 0u32 && d.entities[i].rail_index >= rails_n {
+            d.entities[i].rail_index = rails_n - 1u32
+            fixed = fixed + 1u32
+        }
+    }
+    // 5. Snap Fish/FasterFish & FireFlame/BlueFlame into valid FloorGap intervals
+    let g_x0: Vec<f32> = []
+    let g_x1: Vec<f32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .FloorGap {
+            let x0 = d.entities[i].x_px
+            let x1 = x0 + std.num.max(1u32, d.entities[i].tile_w).to_f32() * 32.0f32
+            g_x0.push(x0)
+            g_x1.push(x1)
+        }
+    }
+    if g_x0.len() > 0u64 {
+        let used_g: Vec<bool> = []
+        for _gi in 0..g_x0.len() { used_g.push(false) }
+        for i in 0..d.entities.len() {
+            let e = d.entities[i]
+            if e.kind == .Fish || e.kind == .FasterFish {
+                let best_g = 0u64
+                let best_score = 10000000.0f32
+                for gi in 0..g_x0.len() {
+                    let mid = (g_x0[gi] + g_x1[gi]) * 0.5f32
+                    let pen = if used_g[gi] { 10000.0f32 } else { 0.0f32 }
+                    let sc = std.f32.abs(mid - e.x_px) + pen
+                    if sc < best_score { best_score = sc; best_g = gi }
+                }
+                used_g[best_g] = true
+                let x0 = g_x0[best_g]
+                let x1 = g_x1[best_g]
+                if e.x_px < x0 || e.x_px > x1 || !e.has_patrol || e.patrol_x0 < x0 || e.patrol_x1 > x1 {
+                    d.entities[i].x_px = (x0 + x1) * 0.5f32
+                    d.entities[i].has_patrol = true
+                    d.entities[i].patrol_x0 = x0 + 4.0f32
+                    d.entities[i].patrol_x1 = std.f32.max(x0 + 8.0f32, x1 - 4.0f32)
+                    fixed = fixed + 1u32
+                }
+            } else if e.kind == .BlueFlame || e.kind == .FireFlame {
+                let in_gap = false
+                let best_g = 0u64
+                let best_d = 10000000.0f32
+                for gi in 0..g_x0.len() {
+                    if e.x_px + 16.0f32 >= g_x0[gi] && e.x_px + 16.0f32 <= g_x1[gi] { in_gap = true }
+                    let d_gap = std.f32.abs(g_x0[gi] - e.x_px)
+                    if d_gap < best_d { best_d = d_gap; best_g = gi }
+                }
+                if !in_gap {
+                    d.entities[i].x_px = g_x0[best_g]
+                    fixed = fixed + 1u32
+                }
+            }
+        }
+    }
+    // 6. Lift coins overlapping WonderCoin (dist < 28px)
+    let wc_xs: Vec<f32> = []
+    let wc_ys: Vec<f32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .WonderCoin {
+            wc_xs.push(d.entities[i].x_px)
+            wc_ys.push(d.entities[i].y_px)
+        }
+    }
+    if wc_xs.len() > 0u64 {
+        for i in 0..d.entities.len() {
+            if d.entities[i].kind != .Coin { continue }
+            let cx = d.entities[i].x_px + 8.0f32
+            let cy = d.entities[i].y_px + 8.0f32 - 7.7f32
+            for wi in 0..wc_xs.len() {
+                let dx = cx - (wc_xs[wi] + 12.0f32)
+                let dy = cy - (wc_ys[wi] + 12.0f32)
+                if dx * dx + dy * dy < 784.0f32 {
+                    d.entities[i].y_px = std.f32.max(16.0f32, wc_ys[wi] - 30.0f32)
+                    fixed = fixed + 1u32
+                    break
+                }
+            }
+        }
+    }
+    // 7. Clamp ground Spider/JumpingSpider patrol ranges clear of bouncepads & WonderBuds
+    let pad_xs: Vec<f32> = []
+    let bud_xs: Vec<f32> = []
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if e.kind == .BouncepadSmall || e.kind == .BouncepadMedium || e.kind == .BouncepadHigh {
+            pad_xs.push(e.x_px + 24.0f32)
+        } else if e.kind == .WonderBud {
+            bud_xs.push(e.x_px + 11.0f32)
+        }
+    }
+    for i in 0..d.entities.len() {
+        let e = d.entities[i]
+        if (e.kind != .Spider && e.kind != .JumpingSpider) || e.y_px < 236.0f32 { continue }
+        let scx = e.x_px + 32.0f32
+        let p0 = if e.has_patrol { e.patrol_x0 } else { e.x_px }
+        let p1 = if e.has_patrol { e.patrol_x1 } else { e.x_px + 64.0f32 }
+        let changed_p = false
+        for pi in 0..pad_xs.len() {
+            let bpx = pad_xs[pi]
+            if bpx >= p0 - 24.0f32 && bpx <= p1 + 24.0f32 {
+                if bpx >= scx { p1 = std.f32.max(e.x_px + 32.0f32, bpx - 28.0f32 + 32.0f32) }
+                else { p0 = std.f32.max(0.0f32, std.f32.min(e.x_px, bpx + 28.0f32 - 32.0f32)) }
+                changed_p = true
+            }
+        }
+        for bi in 0..bud_xs.len() {
+            let bx = bud_xs[bi]
+            if bx >= p0 - 20.0f32 && bx <= p1 + 20.0f32 {
+                if bx >= scx { p1 = std.f32.max(e.x_px + 32.0f32, bx - 24.0f32 + 32.0f32) }
+                else { p0 = std.f32.max(0.0f32, std.f32.min(e.x_px, bx + 24.0f32 - 32.0f32)) }
+                changed_p = true
+            }
+        }
+        if changed_p {
+            d.entities[i].has_patrol = true
+            d.entities[i].patrol_x0 = p0
+            d.entities[i].patrol_x1 = p1
+            fixed = fixed + 1u32
+        }
+    }
+    // 8. Deduplicate wonder_coin_id & stash_id
+    let used_wc: Vec<u32> = []
+    let next_wc = 1u32
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind != .WonderCoin { continue }
+        let cid = if d.entities[i].has_wonder_coin_id && d.entities[i].wonder_coin_id > 0u32 { d.entities[i].wonder_coin_id } else { 0u32 }
+        let dup = cid == 0u32 || id_in_list(used_wc, cid)
+        if dup {
+            while id_in_list(used_wc, next_wc) { next_wc = next_wc + 1u32 }
+            d.entities[i].wonder_coin_id = next_wc
+            d.entities[i].has_wonder_coin_id = true
+            used_wc.push(next_wc)
+            next_wc = next_wc + 1u32
+            fixed = fixed + 1u32
+        } else {
+            used_wc.push(cid)
+        }
+    }
+    let used_st: Vec<u32> = []
+    let next_st = 1u32
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind != .SecretStash { continue }
+        let sid = if d.entities[i].has_stash_id && d.entities[i].stash_id > 0u32 { d.entities[i].stash_id } else { 0u32 }
+        let dup = sid == 0u32 || id_in_list(used_st, sid)
+        if dup {
+            while id_in_list(used_st, next_st) { next_st = next_st + 1u32 }
+            d.entities[i].stash_id = next_st
+            d.entities[i].has_stash_id = true
+            used_st.push(next_st)
+            next_st = next_st + 1u32
+            fixed = fixed + 1u32
+        } else {
+            used_st.push(sid)
+        }
     }
     if fixed > 0u32 {
         d.verbatim_json = ""
@@ -995,18 +1626,29 @@ pub fn StudioDoc.apply_creator_key(mut d: StudioDoc, edit_key: str) -> str {
 
 pub fn StudioDoc.remove_selected(mut d: StudioDoc) -> bool {
     if d.selected_entity_id == 0u32 { return false }
+    let old_rail_ids: Vec<u32> = []
+    for i in 0..d.entities.len() {
+        if d.entities[i].kind == .Rail { old_rail_ids.push(d.entities[i].id) }
+    }
     let next: Vec<StudioEntity> = []
     let removed = false
+    let del_id = d.selected_entity_id
     for i in 0..d.entities.len() {
-        if d.entities[i].id == d.selected_entity_id {
+        if d.entities[i].id == del_id {
             removed = true
         } else {
             next.push(d.entities[i])
         }
     }
     if removed {
-        d.remove_entity_meta(d.selected_entity_id)
+        if d.get_entity_meta_idx(del_id) is .Some(mi) {
+            let del_uid = d.entity_meta[mi].uid.clone()
+            d.prune_deleted_uid_references(del_uid)
+        }
+        d.remove_entity_meta(del_id)
         d.entities = next
+        let removed_ids: Vec<u32> = [del_id]
+        remap_rail_indices_after_removal(mut d, old_rail_ids, removed_ids)
         d.selected_entity_id = if d.entities.len() > 0u64 { d.entities[0].id } else { 0u32 }
         d.creator_verified = false
         d.clear_check_verified_digest = ""
@@ -1179,7 +1821,7 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
     k == "birds" || k == "faster_birds" || k == "keys" ||
     k == "p_switches" || k == "checkpoints" || k == "last_star" ||
-    k == "tracks" || k == "sensors" || k == "clear_condition" || k == "clearCondition" ||
+    k == "tracks" || k == "sensors" || k == "wires" || k == "clear_condition" || k == "clearCondition" ||
     k == "fluid" || k == "physics" || k == "atmosphere"
 }
 
@@ -1915,6 +2557,25 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         }
     }
 
+    let wires: Vec<StudioWire> = []
+    if lvl.get("wires") is .Some(arr) {
+        for i in 0..arr.len() {
+            if arr.at(i) is .Some(wn) {
+                let fu = studio_doc_str(wn, "fromUid", "")
+                let tu = studio_doc_str(wn, "toUid", "")
+                if fu.len() > 0u64 && tu.len() > 0u64 {
+                    wires.push(StudioWire {
+                        uid: studio_doc_str(wn, "uid", ""),
+                        from_uid: fu,
+                        to_uid: tu,
+                        action: normalize_wire_action(studio_doc_str(wn, "action", "reveal")),
+                        color: studio_doc_str(wn, "color", ""),
+                    })
+                }
+            }
+        }
+    }
+
     // Preserve all non-palette top-level campaign fields (vines, ropes, star_greens, star_reds,
     // faster_fish, circular_saws, spike_rows, spike_platforms, spike_blocks, blue_flames,
     // wonder_flower, wonder_seed, rails, tracks, wires, sensors, zones, physics, etc.) losslessly.
@@ -1940,7 +2601,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
         player_start_x: sx, player_start_y: sy,
         accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
-        entities: ents, entity_meta, next_entity_id: nid,
+        entities: ents, entity_meta, wires, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, clear_condition: clear_cond,
         fluid_override,
@@ -2497,6 +3158,19 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         out.push("}")
     } else {
         out.push(",\"last_star\":null")
+    }
+
+    if d.wires.len() > 0u64 {
+        out.push(",\"wires\":[")
+        for wi in 0..d.wires.len() {
+            if wi > 0u64 { out.push(",") }
+            let w = d.wires[wi]
+            out.push("{\"fromUid\":${mango_core.json_quote_str(w.from_uid)},\"toUid\":${mango_core.json_quote_str(w.to_uid)},\"action\":${mango_core.json_quote_str(w.action)}")
+            if w.uid.len() > 0u64 { out.push(",\"uid\":${mango_core.json_quote_str(w.uid)}") }
+            if w.color.len() > 0u64 { out.push(",\"color\":${mango_core.json_quote_str(w.color)}") }
+            out.push("}")
+        }
+        out.push("]")
     }
 
     if d.clear_condition.len() > 0u64 && d.clear_condition != "reach_goal" {

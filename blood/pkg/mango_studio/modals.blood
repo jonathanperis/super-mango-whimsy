@@ -98,12 +98,12 @@ pub fn draw_extra_studio_modals(
         .CommandPalette => {
             res.background_gated = true
             let mw = std.num.min(560, vw - 24)
-            let mh = std.num.min(410, vh - 24)
+            let mh = std.num.min(480, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             fletch_ui.ui_begin_modal(mut ui, mb, "Command Palette (Ctrl/Cmd+K)", viewport)
             let cats: [str; 4] = ["All", "Edit", "View", "Modals"]
             let _ = fletch_ui.ui_tabs(mut ui, 950u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, cats, mut st.cmd_palette_tab)
-            let cmd_labels: [str; 12] = [
+            let cmd_labels: [str; 15] = [
                 "Toggle Playtest / Edit (P/F5)",
                 "Undo Last Edit (Ctrl+Z)",
                 "Redo Edit (Ctrl+Y)",
@@ -116,13 +116,16 @@ pub fn draw_extra_studio_modals(
                 "Open Saved Library / Starters",
                 "Open Shortcuts Cheatsheet (?)",
                 "Open Start Hub",
+                "Auto-Resolve All Issues",
+                "Auto-Brace Bridges with Piers",
+                "Prune Unused Rails",
             ]
-            let cmd_cats: [i32; 12] = [2, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
-            let cy = mb.y + 74
-            for ci in 0..12u64 {
+            let cmd_cats: [i32; 15] = [2, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1]
+            let cy = mb.y + 72
+            for ci in 0..15u64 {
                 if st.cmd_palette_tab != 0 && cmd_cats[ci] != st.cmd_palette_tab { continue }
-                if cy + 28 > mb.y + mh - 48 { break }
-                if fletch_ui.ui_button(mut ui, 955u32 + ci.to_u32(), fletch_core.Rect { x: mb.x + 16, y: cy, w: mw - 32, h: 24 }, cmd_labels[ci]) {
+                if cy + 24 > mb.y + mh - 42 { break }
+                if fletch_ui.ui_button(mut ui, 955u32 + ci.to_u32(), fletch_core.Rect { x: mb.x + 16, y: cy, w: mw - 32, h: 22 }, cmd_labels[ci]) {
                     match ci {
                         0u64 => {
                             if st.mode == .Edit { st.mode = .Playtest; res.restart_playtest = true } else { st.mode = .Edit }
@@ -162,10 +165,37 @@ pub fn draw_extra_studio_modals(
                         8u64 => { st.doc.sync_clear_check_segments(); st.modal = .Validator }
                         9u64 => { st.modal = .SavedLibrary }
                         10u64 => { st.modal = .Shortcuts }
-                        _ => { st.modal = .StartHub }
+                        11u64 => { st.modal = .StartHub }
+                        12u64 => {
+                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                            else {
+                                let n = st.doc.apply_validator_autofix(st.cached_findings)
+                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Auto-resolved ${n} issue(s)" }
+                                else { st.status_banner = "No auto-fixable issues found" }
+                            }
+                            st.modal = .None
+                        }
+                        13u64 => {
+                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                            else {
+                                let n = st.doc.auto_brace_bridges_with_piers()
+                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Added ${n} bridge brace(s)" }
+                                else { st.status_banner = "All bridges braced" }
+                            }
+                            st.modal = .None
+                        }
+                        _ => {
+                            if st.creator_locked { st.status_banner = "Locked by Creator Seal" }
+                            else {
+                                let n = st.doc.prune_unused_rails()
+                                if n > 0u32 { push_undo_snapshot(mut st); res.reload_3d_stage = true; st.status_banner = "Pruned ${n} unused rail(s)" }
+                                else { st.status_banner = "No unused rails" }
+                            }
+                            st.modal = .None
+                        }
                     }
                 }
-                cy = cy + 27
+                cy = cy + 24
             }
             if fletch_ui.ui_button(mut ui, 979u32, fletch_core.Rect { x: mb.x + mw - 116, y: mb.y + mh - 42, w: 100, h: 28 }, "Close") {
                 st.modal = .None
@@ -276,7 +306,7 @@ pub fn draw_extra_studio_modals(
             if st.cached_findings.len() == 0u64 {
                 ui.draw_text_at("No reachability issues found.", mb.x + 18, sy, fletch_core.Rgba.rgb(122u8, 240u8, 152u8))
             }
-            if fletch_ui.ui_button(mut ui, 1040u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 44, w: 186, h: 30 }, if err_cnt > 0u32 { "Auto-Fix All Errors (${err_cnt})" } else { "Auto-Fix Check" }) {
+            if fletch_ui.ui_button(mut ui, 1040u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + mh - 44, w: 152, h: 30 }, if err_cnt > 0u32 { "Auto-Resolve (${err_cnt})" } else { "Auto-Resolve" }) {
                 if st.creator_locked {
                     st.status_banner = "Locked by Creator Seal"
                 } else {
@@ -284,9 +314,37 @@ pub fn draw_extra_studio_modals(
                     if fixed > 0u32 {
                         push_undo_snapshot(mut st)
                         res.reload_3d_stage = true
-                        st.status_banner = "Auto-fixed ${fixed} reachability issue(s)"
+                        st.status_banner = "Auto-fixed ${fixed} issue(s)"
                     } else {
                         st.status_banner = "No auto-fixable errors found"
+                    }
+                }
+            }
+            if fletch_ui.ui_button(mut ui, 1041u32, fletch_core.Rect { x: mb.x + 174, y: mb.y + mh - 44, w: 118, h: 30 }, "Brace Bridges") {
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal"
+                } else {
+                    let added = st.doc.auto_brace_bridges_with_piers()
+                    if added > 0u32 {
+                        push_undo_snapshot(mut st)
+                        res.reload_3d_stage = true
+                        st.status_banner = "Added ${added} bridge brace(s)"
+                    } else {
+                        st.status_banner = "All bridges braced"
+                    }
+                }
+            }
+            if fletch_ui.ui_button(mut ui, 1042u32, fletch_core.Rect { x: mb.x + 298, y: mb.y + mh - 44, w: 108, h: 30 }, "Prune Rails") {
+                if st.creator_locked {
+                    st.status_banner = "Locked by Creator Seal"
+                } else {
+                    let pruned = st.doc.prune_unused_rails()
+                    if pruned > 0u32 {
+                        push_undo_snapshot(mut st)
+                        res.reload_3d_stage = true
+                        st.status_banner = "Pruned ${pruned} unused rail(s)"
+                    } else {
+                        st.status_banner = "No unused rails"
                     }
                 }
             }

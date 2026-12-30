@@ -614,3 +614,119 @@ test "Wave 14a canonical 11-field physics presets, exact-ID prefab capture, loss
     }
     assert wf_cnt == 1u32 && ws_cnt == 1u32
 }
+
+test "Wave 14b wires, UID ref pruning, full applyAutoResolve, brace bridges, prune rails & batch transforms" {
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "w14b_core", "W14b Core")
+    doc.grid_snap = false
+
+    // Wires add/dedup/round-trip JSON & pruning on delete
+    let sw = doc.add_entity(.PSwitch, 200.0f32, 232.0f32)
+    let fp = doc.add_entity(.FloatPlatform, 320.0f32, 180.0f32)
+    assert doc.add_wire(sw, fp, "reveal")
+    assert !doc.add_wire(sw, fp, "reveal")
+    assert doc.wires.len() == 1u64
+    let w_rt = StudioDoc.from_doc_node(std.json.Doc.parse(doc.to_json_string())?.root())
+    assert w_rt.wires.len() == 1u64 && w_rt.wires[0].action == "reveal"
+    let sw_uid = doc.ensure_entity_uid(sw)
+    doc.set_entity_meta(StudioEntityMeta { entity_id: fp, uid: doc.ensure_entity_uid(fp), parent_uid: sw_uid.clone(), track_id: sw_uid.clone(), material: "", sensor_lighting: "", track_nodes_json: "" })
+    let rm_sw: Vec<u32> = [sw]
+    assert doc.remove_entities_by_ids(rm_sw) == 1u32
+    assert doc.wires.len() == 0u64
+    if doc.get_entity_meta_idx(fp) is .Some(mi) {
+        assert doc.entity_meta[mi].parent_uid == "" && doc.entity_meta[mi].track_id == ""
+    } else { assert false }
+
+    // Prune unused rails & remap rail_index
+    let _r0 = doc.add_entity(.Rail, 120.0f32, 120.0f32)
+    let _r1 = doc.add_entity(.Rail, 320.0f32, 120.0f32)
+    let sb = doc.add_entity(.SpikeBlock, 320.0f32, 120.0f32)
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].id == sb { doc.entities[i].rail_index = 1u32 }
+    }
+    assert doc.prune_unused_rails() == 1u32
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].id == sb { assert doc.entities[i].rail_index == 0u32 }
+    }
+
+    // auto_brace_bridges_with_piers adds left/right piers + vine for elevated bridge (>66px)
+    let br_doc = StudioDoc.new_template(.SunpetalMeadow, "w14b_br", "Bridge")
+    br_doc.entities = [StudioEntity { id: 1u32, kind: .Bridge, x_px: 200.0f32, y_px: 124.0f32, tile_w: 6u32, tile_h: 1u32, is_pillar: false }]
+    br_doc.next_entity_id = 2u32
+    let braced = br_doc.auto_brace_bridges_with_piers()
+    assert braced >= 3u32
+    let pier_cnt = 0u32
+    let vine_cnt = 0u32
+    for i in 0..br_doc.entities.len() {
+        if br_doc.entities[i].kind == .PlatformPillar { pier_cnt = pier_cnt + 1u32 }
+        if br_doc.entities[i].kind == .Vine { vine_cnt = vine_cnt + 1u32 }
+    }
+    assert pier_cnt == 2u32 && vine_cnt == 1u32
+
+    // Full apply_validator_autofix: cap FloorGap at 16, snap fish & flame, lift overlapping coin, clamp spider, dedup IDs
+    let af_doc = StudioDoc.new_template(.SunpetalMeadow, "w14b_af", "Autofix")
+    af_doc.grid_snap = false
+    for gi in 0..18u32 { let _ = af_doc.add_entity(.FloorGap, 100.0f32 + gi.to_f32() * 96.0f32, 252.0f32) }
+    let fish_id = af_doc.add_entity(.Fish, 10.0f32, 252.0f32)
+    let flame_id = af_doc.add_entity(.FireFlame, 10.0f32, 252.0f32)
+    let wc1 = af_doc.add_entity(.WonderCoin, 500.0f32, 180.0f32)
+    let wc2 = af_doc.add_entity(.WonderCoin, 700.0f32, 180.0f32)
+    let ov_coin = af_doc.add_entity(.Coin, 504.0f32, 184.0f32)
+    let sp_id = af_doc.add_entity(.Spider, 800.0f32, 252.0f32)
+    let _pad_id = af_doc.add_entity(.BouncepadSmall, 850.0f32, 252.0f32)
+    let st1 = af_doc.add_entity(.SecretStash, 950.0f32, 220.0f32)
+    let st2 = af_doc.add_entity(.SecretStash, 1050.0f32, 220.0f32)
+    for i in 0..af_doc.entities.len() {
+        let eid = af_doc.entities[i].id
+        if eid == wc1 || eid == wc2 { af_doc.entities[i].wonder_coin_id = 1u32; af_doc.entities[i].has_wonder_coin_id = true }
+        if eid == st1 || eid == st2 { af_doc.entities[i].stash_id = 2u32; af_doc.entities[i].has_stash_id = true }
+        if eid == sp_id { af_doc.entities[i].has_patrol = true; af_doc.entities[i].patrol_x0 = 760.0f32; af_doc.entities[i].patrol_x1 = 920.0f32 }
+    }
+    let empty_f: Vec<mango_core.ReachabilityFinding> = []
+    let _fixes = af_doc.apply_validator_autofix(empty_f)
+    let gaps_left = 0u32
+    let wc_sum = 0u32
+    let st_sum = 0u32
+    for i in 0..af_doc.entities.len() {
+        let e = af_doc.entities[i]
+        if e.kind == .FloorGap { gaps_left = gaps_left + 1u32 }
+        if e.id == fish_id { assert e.x_px >= 99.0f32 }
+        if e.id == flame_id { assert e.x_px >= 99.0f32 }
+        if e.id == ov_coin { assert e.y_px <= 152.0f32 }
+        if e.id == sp_id { assert e.patrol_x1 < 920.0f32 }
+        if e.id == wc1 || e.id == wc2 { wc_sum = wc_sum + e.wonder_coin_id }
+        if e.id == st1 || e.id == st2 { st_sum = st_sum + e.stash_id }
+    }
+    assert gaps_left == 16u32
+    assert wc_sum >= 3u32 && st_sum >= 3u32
+
+    // Batch align, distribute, mirror (patrol & saw_dir flip)
+    let bx_doc = StudioDoc.new_template(.SunpetalMeadow, "w14b_bx", "Batch")
+    bx_doc.grid_snap = false
+    let c1 = bx_doc.add_entity(.Coin, 100.0f32, 100.0f32)
+    let c2 = bx_doc.add_entity(.Coin, 140.0f32, 160.0f32)
+    let c3 = bx_doc.add_entity(.CircularSaw, 300.0f32, 140.0f32)
+    for i in 0..bx_doc.entities.len() {
+        if bx_doc.entities[i].id == c3 {
+            bx_doc.entities[i].has_patrol = true
+            bx_doc.entities[i].patrol_x0 = 260.0f32
+            bx_doc.entities[i].patrol_x1 = 340.0f32
+            bx_doc.entities[i].saw_dir = 1i8
+        }
+    }
+    let batch: Vec<u32> = [c1, c2, c3]
+    assert bx_doc.distribute_entities_by_ids(batch, true) >= 1u32
+    for i in 0..bx_doc.entities.len() {
+        if bx_doc.entities[i].id == c2 { assert std.f32.abs(bx_doc.entities[i].x_px - 200.0f32) < 1.0f32 }
+    }
+    assert bx_doc.align_entities_by_ids(batch, 3u8) >= 1u32
+    for i in 0..bx_doc.entities.len() {
+        if bx_doc.entities[i].id == c2 { assert std.f32.abs(bx_doc.entities[i].y_px - 100.0f32) < 1.0f32 }
+    }
+    assert bx_doc.mirror_entities_by_ids(batch) == 3u32
+    for i in 0..bx_doc.entities.len() {
+        if bx_doc.entities[i].id == c3 {
+            assert bx_doc.entities[i].saw_dir == -1i8
+            assert std.f32.abs(bx_doc.entities[i].x_px - 100.0f32) < 1.0f32
+        }
+    }
+}
