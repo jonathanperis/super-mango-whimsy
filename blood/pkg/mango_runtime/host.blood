@@ -1897,7 +1897,7 @@ pub fn run_interactive(
                     }
                 } else if rep.goal_reached {
                     let total_c = renderer.stage.coins.len().to_u32()
-                    let all_c = total_c == 0u32 || rep.coins_collected >= total_c
+                    let all_c = total_c > 0u32 && rep.coins_collected >= total_c
                     let no_dmg = fw.hurt_count == 0u32
                     let u_par = hud.timer_sec <= fw.par_time_sec
                     let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
@@ -1938,6 +1938,20 @@ pub fn run_interactive(
                     hud.victory = true
                 }
             } else if hud.victory && !hud.paused {
+                if !fw.char_state.grounded {
+                    let qf_v = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(fw.player_collider).with_sensors(false)
+                    let next_vy = std.f32.max(fw.char_state.vel.y - 16.6667f32 * dt, -11.6667f32)
+                    let dy_v = next_vy * dt
+                    let hit_g = fw.cw.trace_ray(math.Vec3.new(fw.char_state.pos.x, fw.char_state.pos.y + 0.12f32, fw.char_state.pos.z), math.Vec3.NEG_Y, std.f32.max(0.14f32, -dy_v + 0.14f32), qf_v)
+                    if hit_g.hit && !hit_g.start_solid {
+                        fw.char_state.pos.y = hit_g.end_pos.y
+                        fw.char_state.vel.y = 0.0f32
+                        fw.char_state.grounded = true
+                    } else {
+                        fw.char_state.vel.y = next_vy
+                        fw.char_state.pos.y = fw.char_state.pos.y + dy_v
+                    }
+                }
                 pose_driver.step_victory(dt)
                 bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
             }

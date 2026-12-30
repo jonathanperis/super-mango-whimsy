@@ -269,6 +269,7 @@ pub struct FwBridgePlank {
     pub active: bool = true
     pub fall_y: f32 = 0.0f32
     pub fall_vel_y: f32 = 0.0f32
+    pub break_delay: f32 = 0.0f32
 }
 
 pub struct FwBridge {
@@ -550,6 +551,10 @@ pub struct MangoFletchWorld {
     pub on_climbable: bool = false
     pub in_water_prev: bool = false
     pub climb_detach_timer: f32 = 0.0f32
+    pub air_is_running: bool = false
+    pub gp_cooldown: f32 = 0.0f32
+    pub carried_plat_vx: f32 = 0.0f32
+    pub carried_plat_vy: f32 = 0.0f32
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {

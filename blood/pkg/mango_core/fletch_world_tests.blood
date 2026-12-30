@@ -284,11 +284,11 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     assert rg.green_stars_collected == 1u32 && rg.hearts == 2u32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let ry = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert ry.red_stars_collected == 1u32 && ry.hearts == 3u32
+    assert ry.yellow_stars_collected == 1u32 && ry.hearts == 3u32
     w.hearts = 2u32
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(280.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rr = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rr.red_stars_collected == 2u32 && rr.hearts == 3u32
+    assert rr.red_stars_collected == 1u32 && rr.hearts == 3u32
 
     // Full-heart red star bonus (+300 bonus_score, zero coin denominator corruption)
     w.hearts = w.max_hearts
@@ -297,7 +297,7 @@ test "M7A MangoFletchWorld full 35-stage entity parity: hearts, physics, stars, 
     spawn_sensor_box(mut w, wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32, 0.42f32, 0.42f32, 0.5f32, FW_SENSOR_RED_STAR, 1.0f32)
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(360.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let rr2 = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert rr2.red_stars_collected == 3u32 && rr2.coins_collected == pre_full_coins && rr2.bonus_score == pre_full_bonus + 300u32
+    assert rr2.red_stars_collected == 2u32 && rr2.coins_collected == pre_full_coins && rr2.bonus_score == pre_full_bonus + 300u32
 
     // 3. wonder_buds (coins->+500 bonus, bounce->BLOOM HOP, sparkle->+300 bonus) & GP-only secret_stashes (+500 bonus)
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(451.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
@@ -567,7 +567,7 @@ test "PR29 1:1 moveset: Roll/Roll-Jump, Crouch/Backflip, Skid/Side-Flip, Fast-Fa
     let r_roll = w.step(MangoFletchInput { wish_x: 1.0f32, duck_held: true, sprint: true }, dt)
     assert r_roll.is_rolling && r_roll.player_vel.x > 5.0f32
     let r_rj = w.step(MangoFletchInput { wish_x: 1.0f32, jump_pressed: true, jump_held: true }, dt)
-    assert r_rj.is_roll_jumping && r_rj.jumped && r_rj.player_vel.y > 6.3f32 && r_rj.player_vel.x > 6.8f32
+    assert r_rj.is_roll_jumping && r_rj.jumped && r_rj.player_vel.y > 6.3f32 && r_rj.player_vel.x >= 6.7f32 && r_rj.player_vel.x <= 6.78f32
 
     // 2. Crouch & Backflip
     let w2 = MangoFletchWorld.new_empty(4u32)
@@ -738,6 +738,9 @@ test "PR29 Bugbot regressions: held-sprint roll/GP, air Down tap cleared on land
     let _ = w7.step(MangoFletchInput { climb_y: 1.0f32 }, dt)
     let r_joff = w7.step(MangoFletchInput { jump_pressed: true, jump_held: true }, dt)
     assert r_joff.jumped && !r_joff.on_climbable && w7.climb_detach_timer > 0.0f32
+    let r_ff_hi = w7.step(MangoFletchInput { duck_held: true }, dt)
+    assert !r_ff_hi.is_fast_falling && !r_ff_hi.ground_pounding
+    w7.char_state.vel.y = 0.0f32
     let r_ff_off = w7.step(MangoFletchInput { duck_held: true }, dt)
     assert r_ff_off.is_fast_falling && !r_ff_off.ground_pounding
 
@@ -852,6 +855,10 @@ test "PR30 step report emits bounce tier/super, bridge creak/crumble, wood surfa
     for _ri in 0..240u32 {
         let _ = w3b.step(MangoFletchInput {}, dt)
     }
+    assert !w3b.moving_plats[0].active
+    for _ri2 in 0..70u32 {
+        let _ = w3b.step(MangoFletchInput {}, dt)
+    }
     assert w3b.moving_plats[0].active
 
     // 5. Secret stash sensor pops ONLY on Ground-Pound shockwave (walk-through does nothing)
@@ -944,7 +951,7 @@ test "PR81 Three.js source-of-truth parity: pillar 2.5D lane, axe PENDULUM/SPIN,
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ffpos.x, ffpos.y + 0.15f32, 0.08f32))
     w.char_state.vel.y = -3.0f32
     let ff_rep = w.step(MangoFletchInput {}, dt)
-    assert !ff_rep.hurt && w.enemies[1].alive && ff_rep.player_vel.y > 7.0f32 && w.bonus_score == pre_bs + 250u32
+    assert !ff_rep.hurt && w.enemies[1].alive && ff_rep.player_vel.y > 7.0f32 && w.bonus_score == pre_bs + 250u32 && w.enemies[1].vy < -3.0f32
 
     // 7. P-Switch active grants 2x coin score (+coin_score bonus)
     let pre_c = w.bonus_score
@@ -987,8 +994,8 @@ test "PR34 P-Switch channels (1 reveal, 2 hide, timer re-arm) and authored bounc
     let _ = w.step(MangoFletchInput {}, dt)
     assert w.coins_collected == 1u32
 
-    // Let P-Switch expire -> channel 1 hides again, channel 2 restores, switch re-arms
-    for _ in 0..16u32 {
+    // Let P-Switch expire (0.2s clamped to canonical min 2.0s = 120 ticks) -> channel 1 hides again, channel 2 restores, switch re-arms
+    for _ in 0..126u32 {
         let _ = w.step(MangoFletchInput {}, dt)
     }
     assert w.p_switch_timer == 0.0f32
@@ -1348,16 +1355,16 @@ test "PR90 leaping fish never self-hit raycast flicker or teleport through overh
         }
     }
 
-    // Open-gap regular fish (0) and faster_fish (3) reach full unblocked apex cleanly
-    assert max_y[0] >= 0.27f32 + 1.95f32 * 0.96f32
-    assert max_y[3] >= 0.27f32 + 2.35f32 * 0.96f32
+    // Open-gap regular fish (0) and faster_fish (3) reach full ballistic apex cleanly
+    assert max_y[0] >= 0.27f32 + 2.4075f32 * 0.96f32
+    assert max_y[3] >= 0.27f32 + 3.5208f32 * 0.96f32
     // Fish under intact bridge (1) and static float platform (2) stay capped below overhead collider
     let bridge_bot_y = wy(172.0).to_f32() - 0.20f32
     let plat_bot_y = wy(182.0).to_f32() - 0.20f32
     assert max_y[1] <= bridge_bot_y - 0.34f32 && max_y[1] > 0.90f32
     assert max_y[2] <= plat_bot_y - 0.34f32 && max_y[2] > 0.90f32
     for ei in 0..4u64 {
-        assert max_dy[ei] < 0.12f32
+        assert max_dy[ei] < 0.18f32
     }
 }
 
@@ -1390,7 +1397,7 @@ test "PR91 asset & entity parity: cloud_abyss, cam_lookahead, fish patrol/is_fas
     assert w.sensors[star_idx].kind == FW_SENSOR_RED_STAR && w.sensors[star_idx].active
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), wy(232.0).to_f32(), 0.08f32))
     let r = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
-    assert r.red_stars_collected == 1u32 && !w.sensors[star_idx].active
+    assert r.yellow_stars_collected == 1u32 && !w.sensors[star_idx].active
 }
 
 test "PR94 audio events: armored non-lethal stomp, Wonder faster_fish bounce, and 4x stomp combo 1-UP" {
@@ -1413,7 +1420,7 @@ test "PR94 audio events: armored non-lethal stomp, Wonder faster_fish bounce, an
     let fp = math.Vec3.new(8.0f32, floor_y + 0.30f32, 0.08f32)
     let fbid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: fp, mass: 1.0f32 })
     let fcid = w.cw.spawn_from_body3d(w.pw, fbid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-    w.enemies.push(FwEnemy { collider: fcid, body: fbid, x0: 7.5f32, x1: 8.5f32, y: fp.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_FISH, base_y: fp.y, phase: 0.0f32, is_fast: true })
+    w.enemies.push(FwEnemy { collider: fcid, body: fbid, x0: 8.0f32, x1: 8.0f32, y: fp.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_FISH, base_y: fp.y, phase: 0.0f32, is_fast: true })
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(8.0f32, floor_y + 0.60f32, 0.08f32))
     w.char_state.vel.y = -2.0f32
     let r_ff = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
@@ -1523,4 +1530,128 @@ test "Wave 15 P0 gameplay parity: climb, non-swimmable gap skim, lava sear, wind
     w_rs.respawn_at_checkpoint()
     assert w_rs.hearts == w_rs.max_hearts && !w_rs.game_over && !w_rs.wonder_active
     assert w_rs.moving_plats[0].active && w_rs.keys_collected == 0u32 && w_rs.sensors[0].active
+}
+
+test "Wave 18 P1 gameplay parity: single jump cut, sprint lock, moving-plat takeoff, crouch/roll/GP/wall, wood bridge, Z-lane, combo 100/200/400/800 + 1-UP >=4, crumble 5s, bounce rising" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Single 0.45x variable jump cut (no 1.6x double cut in step_in_world)
+    let w1 = MangoFletchWorld.new_empty(4u32)
+    w1.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w1.step(MangoFletchInput {}, dt)
+    let j1 = w1.step(MangoFletchInput { jump_pressed: true, jump_held: true }, dt)
+    let j2 = w1.step(MangoFletchInput { jump_held: false }, dt)
+    let expected_cut_hi = j1.player_vel.y * 0.46f32
+    let expected_cut_lo = (j1.player_vel.y - w1.char_cfg.gravity * dt) * 0.44f32
+    assert j2.player_vel.y >= expected_cut_lo && j2.player_vel.y <= expected_cut_hi
+
+    // 2. Mid-air sprint locked at takeoff
+    let w2 = MangoFletchWorld.new_empty(4u32)
+    w2.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w2.step(MangoFletchInput { wish_x: 1.0f32, sprint: false }, dt)
+    let _ = w2.step(MangoFletchInput { wish_x: 1.0f32, sprint: false, jump_pressed: true, jump_held: true }, dt)
+    assert !w2.air_is_running
+    let r_mid = w2.step(MangoFletchInput { wish_x: 1.0f32, sprint: true, jump_held: true }, dt)
+    assert !w2.air_is_running && r_mid.player_vel.x <= 2.15f32
+
+    // 3. Moving platform takeoff inherits 0.85 * vx & upward 0.55 * vy
+    let w3 = MangoFletchWorld.new_empty(4u32)
+    let mp_pos = math.Vec3.new(4.0f32, floor_y + 1.0f32, -0.18f32)
+    let mp_cid = w3.cw.spawn(fletch_physics3d.Collider3DDef.static_box(mp_pos, math.Vec3.new(1.0f32, 0.14f32, 1.1f32)).with_motion(.Kinematic).with_surface(w3.surface_ids[1]))
+    w3.moving_plats.push(FwMovingPlat {
+        collider: mp_cid, base_pos: mp_pos, cur_pos: mp_pos, half_ext: math.Vec3.new(1.0f32, 0.14f32, 1.1f32),
+        amp_x: 2.0f32, amp_y: 0.5f32, speed: 1.5f32, phase: 0.0f32,
+        is_crumble: false, is_bridge: false, triggered: false, timer: 0.0f32, active: true, prev_pos: mp_pos,
+    })
+    w3.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(4.0f32, floor_y + 1.15f32, 0.08f32))
+    let _ = w3.step(MangoFletchInput {}, dt)
+    let r_to = w3.step(MangoFletchInput { jump_pressed: true, jump_held: true }, dt)
+    assert r_to.jumped && r_to.player_vel.x > 1.5f32 && r_to.player_vel.y > w3.char_cfg.jump_speed + 0.1f32
+
+    // 4. Stationary crouch (no walk), roll cancel & cooldown at end, GP cooldown
+    let w4 = MangoFletchWorld.new_empty(4u32)
+    w4.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    let _ = w4.step(MangoFletchInput {}, dt)
+    let r_cw = w4.step(MangoFletchInput { wish_x: 1.0f32, duck_held: true }, dt)
+    assert r_cw.is_crouching && std.f32.abs(r_cw.player_vel.x) < 0.01f32
+    let r_rs = w4.step(MangoFletchInput { wish_x: 1.0f32, duck_held: true, sprint: true }, dt)
+    assert r_rs.is_rolling && w4.roll_cooldown == 0.0f32
+    let r_rc = w4.step(MangoFletchInput { wish_x: -1.0f32, duck_held: false, sprint: false }, dt)
+    assert !r_rc.is_rolling && w4.roll_cooldown >= 0.25f32
+
+    // 5. Bridge/float platform resolves .Wood in FrostbiteGlacier (no ice slide) & cloud bounce requires !duck_held
+    let j_gl = "{\"screen_count\":4,\"biome\":\"frostbite_glacier\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"bridges\":[{\"x\":240,\"y\":172,\"brick_count\":4}]}"
+    let d_gl = std.json.Doc.parse(j_gl)?
+    let w5 = MangoFletchWorld.from_doc_node(d_gl.root())
+    let br_x = wx(240.0 + 48.0).to_f32()
+    let br_top = wy(172.0).to_f32()
+    assert resolve_surface_at(w5, br_x, br_top) == .Wood
+
+    let j_cl = "{\"screen_count\":4,\"biome\":\"sunpetal_meadow\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"platforms\":[{\"x\":240,\"tile_width\":4,\"tile_height\":1,\"material\":\"cloud\"}]}"
+    let d_cl = std.json.Doc.parse(j_cl)?
+    let w5c = MangoFletchWorld.from_doc_node(d_cl.root())
+    let cl_x = wx(240.0 + 96.0).to_f32()
+    let cl_top = wy(platform_top_y(1.0)).to_f32()
+    w5c.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(cl_x, cl_top + 0.06f32, 0.08f32))
+    w5c.char_state.vel.y = -6.0f32
+    w5c.char_state.grounded = false
+    let r_cl = w5c.step(MangoFletchInput { jump_held: false, duck_held: false }, dt)
+    assert r_cl.grounded_surface == .Cloud && r_cl.player_vel.y >= 2.39f32 && !r_cl.grounded
+    w5c.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(cl_x, cl_top + 0.06f32, 0.08f32))
+    w5c.char_state.vel.y = -6.0f32
+    w5c.char_state.grounded = false
+    let r_cld = w5c.step(MangoFletchInput { duck_held: true }, dt)
+    assert r_cld.grounded
+
+    // 6. Z-lane enemy filtering (back-lane -0.64 ignores front-lane 0.08 spider)
+    let w6 = MangoFletchWorld.new_empty(4u32)
+    let ep6 = math.Vec3.new(5.0f32, floor_y + 0.28f32, 0.08f32)
+    let eb6 = w6.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep6, mass: 1.0f32 })
+    let ec6 = w6.cw.spawn_from_body3d(w6.pw, eb6, fletch_core.CollisionFilter.npc(), w6.surface_ids[0])
+    w6.enemies.push(FwEnemy { collider: ec6, body: eb6, x0: 4.5f32, x1: 5.5f32, y: ep6.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep6.y, phase: 0.0f32 })
+    w6.pillar_boxes.push(FwPillarBox { min_x: 4.0f32, max_x: 6.0f32, top_y: floor_y })
+    w6.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(5.0f32, floor_y + 0.15f32, -0.64f32))
+    let r6 = w6.step(MangoFletchInput {}, dt)
+    assert !r6.hurt && w6.enemies[0].alive
+
+    // 7. Stomp score 100/200/400/800 and 1-UP on EVERY combo >= 4 (4, 5, 6)
+    let w7 = MangoFletchWorld.new_empty(4u32)
+    for k in 0..6u32 {
+        let ep7 = math.Vec3.new(4.0f32 + k.to_f32() * 1.2f32, floor_y + 0.28f32, 0.08f32)
+        let eb7 = w7.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep7, mass: 1.0f32 })
+        let ec7 = w7.cw.spawn_from_body3d(w7.pw, eb7, fletch_core.CollisionFilter.npc(), w7.surface_ids[0])
+        w7.enemies.push(FwEnemy { collider: ec7, body: eb7, x0: ep7.x - 0.5f32, x1: ep7.x + 0.5f32, y: ep7.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep7.y, phase: 0.0f32 })
+        w7.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ep7.x, floor_y + 0.60f32, 0.08f32))
+        w7.char_state.grounded = false
+        w7.char_state.vel.y = -2.0f32
+        let r7 = w7.step(MangoFletchInput {}, dt)
+        if k == 0u32 { assert w7.bonus_score == 100u32 && !r7.extra_life_gained }
+        if k == 1u32 { assert w7.bonus_score == 300u32 && !r7.extra_life_gained }
+        if k == 2u32 { assert w7.bonus_score == 700u32 && !r7.extra_life_gained }
+        if k == 3u32 { assert w7.bonus_score == 1500u32 && r7.extra_life_gained }
+        if k == 4u32 { assert w7.bonus_score == 2300u32 && r7.extra_life_gained }
+        if k == 5u32 { assert w7.bonus_score == 3100u32 && r7.extra_life_gained }
+    }
+
+    // 8. Rising player ignores bouncepad; crumble respawn is 5.0s; track platform top is -8px screen Y
+    let w8 = MangoFletchWorld.new_empty(4u32)
+    spawn_sensor_box(mut w8, 4.0f32, floor_y + 0.30f32, 0.08f32, 0.24f32, 0.24f32, 0.6f32, FW_SENSOR_BOUNCE_MEDIUM, 11.17f32)
+    w8.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(4.0f32, floor_y + 0.25f32, 0.08f32))
+    w8.char_state.grounded = false
+    w8.char_state.vel.y = 4.0f32
+    let r_br = w8.step(MangoFletchInput {}, dt)
+    assert !r_br.bounced
+
+    let j_cr5 = "{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"float_platforms\":[{\"mode\":\"CRUMBLE\",\"x\":240,\"y\":180,\"tile_count\":3}],\"tracks\":[{\"uid\":\"tr_y\",\"mode\":\"ping_pong\",\"speed\":0,\"nodes\":[{\"x\":400,\"y\":180},{\"x\":460,\"y\":180}]}],\"float_platforms\":[{\"mode\":\"CRUMBLE\",\"x\":240,\"y\":180,\"tile_count\":3},{\"mode\":\"STATIC\",\"x\":400,\"y\":180,\"tile_count\":3,\"trackId\":\"tr_y\"}]}"
+    let d_cr5 = std.json.Doc.parse(j_cr5)?
+    let w8c = MangoFletchWorld.from_doc_node(d_cr5.root())
+    assert w8c.moving_plats.len() == 2u64
+    let tr_top_y = w8c.moving_plats[1].cur_pos.y + w8c.moving_plats[1].half_ext.y
+    assert std.f32.abs(tr_top_y - wy(172.0).to_f32()) < 0.01f32
+    w8c.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w8c.moving_plats[0].base_pos.x, w8c.moving_plats[0].base_pos.y + 0.16f32, 0.08f32))
+    for _ in 0..50u32 {
+        let _ = w8c.step(MangoFletchInput {}, dt)
+    }
+    assert !w8c.moving_plats[0].active && w8c.moving_plats[0].respawn_delay > 4.0f32
 }

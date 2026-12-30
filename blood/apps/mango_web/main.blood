@@ -1647,7 +1647,7 @@ pub fn mango_web_step_and_render(
                             sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
                             sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
                         }
-                        sess.score = sess.fw.coins_collected * sess.fw.coin_score + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
+                        sess.score = sess.fw.coins_collected * sess.fw.coin_score + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
                         if rep.extra_life_gained {
                             sess.lives = std.num.min(99u32, sess.lives + 1u32)
                         }
@@ -1708,7 +1708,7 @@ pub fn mango_web_step_and_render(
                                 }
                             }
                         } else if rep.goal_reached {
-                            let all_c = sess.total_coins == 0u32 || rep.coins_collected >= sess.total_coins
+                            let all_c = sess.total_coins > 0u32 && rep.coins_collected >= sess.total_coins
                             let no_dmg = sess.fw.hurt_count == 0u32
                             let u_par = sess.hud.timer_sec <= sess.fw.par_time_sec
                             let m_stars = (if all_c { 1u32 } else { 0u32 }) + (if no_dmg { 1u32 } else { 0u32 }) + (if u_par { 1u32 } else { 0u32 })
@@ -1745,6 +1745,20 @@ pub fn mango_web_step_and_render(
                             sess.hud.victory = true
                         }
                     } else if sess.hud.victory && !sess.hud.paused {
+                        if !sess.fw.char_state.grounded {
+                            let qf_v = fletch_physics3d.QueryFilter3D.default().with_ignore_collider(sess.fw.player_collider).with_sensors(false)
+                            let next_vy = std.f32.max(sess.fw.char_state.vel.y - 16.6667f32 * dt, -11.6667f32)
+                            let dy_v = next_vy * dt
+                            let hit_g = sess.fw.cw.trace_ray(math.Vec3.new(sess.fw.char_state.pos.x, sess.fw.char_state.pos.y + 0.12f32, sess.fw.char_state.pos.z), math.Vec3.NEG_Y, std.f32.max(0.14f32, -dy_v + 0.14f32), qf_v)
+                            if hit_g.hit && !hit_g.start_solid {
+                                sess.fw.char_state.pos.y = hit_g.end_pos.y
+                                sess.fw.char_state.vel.y = 0.0f32
+                                sess.fw.char_state.grounded = true
+                            } else {
+                                sess.fw.char_state.vel.y = next_vy
+                                sess.fw.char_state.pos.y = sess.fw.char_state.pos.y + dy_v
+                            }
+                        }
                         sess.pose_driver.step_victory(dt)
                         sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
                     }
