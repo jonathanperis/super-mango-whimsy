@@ -20,6 +20,26 @@ pub struct StudioPrefabEntity {
     pub reward_kind: u8 = 0u8
     pub hp: u8 = 1u8
     pub boss: bool = false
+    pub rail_layout: u8 = 1u8
+    pub rail_w_px: f32 = 192.0f32
+    pub rail_h_px: f32 = 96.0f32
+    pub end_cap: f32 = 0.0f32
+    pub has_end_cap: bool = false
+    pub float_mode: u8 = 0u8
+    pub launch_vy: i32 = 0
+    pub has_launch_vy: bool = false
+    pub pad_type_code: u8 = 0u8
+    pub vine_brown: bool = false
+    pub has_vine_type: bool = false
+    pub saw_dir: i8 = 1i8
+    pub pswitch_duration: f32 = 0.0f32
+    pub has_pswitch_duration: bool = false
+    pub channel: u8 = 0u8
+    pub has_channel: bool = false
+    pub track_offset: f32 = 0.0f32
+    pub has_track_offset: bool = false
+    pub frame_index: i32 = 0
+    pub has_frame_index: bool = false
 }
 
 pub struct StudioPrefab {
@@ -114,6 +134,26 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
                 reward_kind: e.reward_kind,
                 hp: e.hp,
                 boss: e.boss,
+                rail_layout: e.rail_layout,
+                rail_w_px: e.rail_w_px,
+                rail_h_px: e.rail_h_px,
+                end_cap: e.end_cap,
+                has_end_cap: e.has_end_cap,
+                float_mode: e.float_mode,
+                launch_vy: e.launch_vy,
+                has_launch_vy: e.has_launch_vy,
+                pad_type_code: e.pad_type_code,
+                vine_brown: e.vine_brown,
+                has_vine_type: e.has_vine_type,
+                saw_dir: e.saw_dir,
+                pswitch_duration: e.pswitch_duration,
+                has_pswitch_duration: e.has_pswitch_duration,
+                channel: e.channel,
+                has_channel: e.has_channel,
+                track_offset: e.track_offset,
+                has_track_offset: e.has_track_offset,
+                frame_index: e.frame_index,
+                has_frame_index: e.has_frame_index,
             })
         }
     }
@@ -160,6 +200,26 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
             reward_kind: pe.reward_kind,
             hp: pe.hp,
             boss: pe.boss,
+            rail_layout: pe.rail_layout,
+            rail_w_px: pe.rail_w_px,
+            rail_h_px: pe.rail_h_px,
+            end_cap: pe.end_cap,
+            has_end_cap: pe.has_end_cap,
+            float_mode: pe.float_mode,
+            launch_vy: pe.launch_vy,
+            has_launch_vy: pe.has_launch_vy,
+            pad_type_code: pe.pad_type_code,
+            vine_brown: pe.vine_brown,
+            has_vine_type: pe.has_vine_type,
+            saw_dir: pe.saw_dir,
+            pswitch_duration: pe.pswitch_duration,
+            has_pswitch_duration: pe.has_pswitch_duration,
+            channel: pe.channel,
+            has_channel: pe.has_channel,
+            track_offset: pe.track_offset,
+            has_track_offset: pe.has_track_offset,
+            frame_index: pe.frame_index,
+            has_frame_index: pe.has_frame_index,
         })
         last_id = id
         inserted = inserted + 1u32
@@ -168,6 +228,7 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
         doc.selected_entity_id = last_id
         doc.creator_verified = false
         doc.clear_check_verified_digest = ""
+        doc.verbatim_json = ""
         doc.dirty_3d = true
         doc.rev = doc.rev + 1u64
     }

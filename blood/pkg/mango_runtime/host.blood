@@ -208,7 +208,17 @@ priv fn persist_cloud_progress(
     cloud_entries = next_entries
 }
 
-priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_steam.MangoSteamSys } {
+priv fn parse_biome_str_studio(s: str) -> mango_core.BiomeId {
+    if s == "canopy_glade" { .CanopyGlade }
+    else if s == "magma_basalt" { .MagmaBasalt }
+    else if s == "cloudspire_skyway" { .CloudspireSkyway }
+    else if s == "obsidian_keep" { .ObsidianKeep }
+    else if s == "frostbite_glacier" { .FrostbiteGlacier }
+    else if s == "starlight_whimsy" { .StarlightWhimsy }
+    else { .SunpetalMeadow }
+}
+
+priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState, ws1_json: str, ws2_json: str) needs { mango_steam.MangoSteamSys } {
     let existing = mango_steam.MangoSteamSys.ugc_query_count(0)
     if existing > 0 { return }
     let out1: [u64; 1] = [0u64]
@@ -216,31 +226,86 @@ priv fn seed_mock_workshop(mut st: mango_studio.StudioAppState) needs { mango_st
     if mango_steam.MangoSteamSys.ugc_create_item(mut out1) != 0 && out1[0] != 0u64 {
         let t1: [u8] = "Sunpetal Speedrun"
         let tg1: [u8] = "sunpetal_meadow"
-        let c1: [u8] = "{\"id\":\"ws_1\"}"
+        let c1: [u8] = ws1_json
         if mango_steam.MangoSteamSys.ugc_submit_item(out1[0], t1, tg1, 0, c1.len().to_u32(), c1) > 0 {
             fid1 = out1[0]
         }
     }
-    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid1, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42 })
+    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid1, title: "Sunpetal Speedrun", author: "MangoFan", biome: "sunpetal_meadow", subscribed: true, votes: 42, level_json: ws1_json.clone() })
     let out2: [u64; 1] = [0u64]
     let fid2 = 1002u64
     if mango_steam.MangoSteamSys.ugc_create_item(mut out2) != 0 && out2[0] != 0u64 {
         let t2: [u8] = "Glacier Crown Ascent"
         let tg2: [u8] = "frostbite_glacier"
-        let c2: [u8] = "{\"id\":\"ws_2\"}"
+        let c2: [u8] = ws2_json
         if mango_steam.MangoSteamSys.ugc_submit_item(out2[0], t2, tg2, 0, c2.len().to_u32(), c2) > 0 {
             let _ = mango_steam.MangoSteamSys.ugc_unsubscribe(out2[0])
             fid2 = out2[0]
         }
     }
-    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid2, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29 })
+    st.workshop_items.push(mango_studio_core.WorkshopItemView { file_id: fid2, title: "Glacier Crown Ascent", author: "FrostCraft", biome: "frostbite_glacier", subscribed: false, votes: 29, level_json: ws2_json.clone() })
+}
+
+priv fn load_workshop_doc(it: view mango_studio_core.WorkshopItemView) -> mango_studio_core.StudioDoc {
+    if it.level_json.len() > 0u64 {
+        let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(it.level_json)?) } catch { std.json.Bad { .. } => .None }
+        if parsed is .Some(jd) {
+            return mango_studio_core.StudioDoc.from_doc_node(jd.root())
+        }
+    }
+    mango_studio_core.StudioDoc.new_template(parse_biome_str_studio(it.biome), "ws_${it.file_id}", it.title.clone())
 }
 
 priv fn handle_workshop_actions(
     mut st: mango_studio.StudioAppState,
     sr: view mango_studio.StudioFrameResult,
     mut tracker: mango_core.SteamProgressTracker,
-) needs { mango_steam.MangoSteamSys } {
+) -> (bool, bool) needs { mango_steam.MangoSteamSys } {
+    let ws_reload = false
+    let ws_restart = false
+    if sr.workshop_play_id != 0u64 {
+        let pid = sr.workshop_play_id
+        for i in 0..st.workshop_items.len() {
+            if st.workshop_items[i].file_id == pid {
+                let keep_snap = st.doc.grid_snap
+                st.doc = load_workshop_doc(st.workshop_items[i])
+                st.doc.grid_snap = keep_snap
+                st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
+                mango_studio.sync_creator_lock(mut st)
+                st.modal = .None
+                st.mode = .Playtest
+                st.status_banner = "Playing Workshop: ${st.workshop_items[i].title}"
+                ws_reload = true
+                ws_restart = true
+                break
+            }
+        }
+    }
+    if sr.workshop_remix_id != 0u64 {
+        let rid = sr.workshop_remix_id
+        for i in 0..st.workshop_items.len() {
+            if st.workshop_items[i].file_id == rid {
+                let keep_snap = st.doc.grid_snap
+                let remixed = load_workshop_doc(st.workshop_items[i])
+                remixed.grid_snap = keep_snap
+                remixed.creator_seal = ""
+                remixed.verbatim_json = ""
+                remixed.id = "remix_${st.workshop_items[i].file_id}"
+                remixed.name = "${st.workshop_items[i].title} (Remix)"
+                remixed.creator_verified = false
+                remixed.clear_check_verified_digest = ""
+                let init_j = remixed.refresh_codes()
+                st.doc = remixed
+                st.creator_locked = false
+                st.undo = mango_studio_core.StudioUndoStack.new(init_j)
+                st.modal = .None
+                st.mode = .Edit
+                st.status_banner = "Remixed Workshop stage (editable copy)"
+                ws_reload = true
+                break
+            }
+        }
+    }
     if sr.workshop_subscribe_id != 0u64 {
         let tid = sr.workshop_subscribe_id
         for i in 0..st.workshop_items.len() {
@@ -280,9 +345,13 @@ priv fn handle_workshop_actions(
         }
     }
     if sr.workshop_publish_requested {
+        if st.creator_locked {
+            st.status_banner = "Locked by Creator Seal"
+            return (ws_reload, ws_restart)
+        }
         if !st.doc.is_clear_check_valid() {
             st.status_banner = "ClearCheck required before publishing"
-            return
+            return (ws_reload, ws_restart)
         }
         let out_id: [u64; 1] = [0u64]
         if mango_steam.MangoSteamSys.ugc_create_item(mut out_id) != 0 && out_id[0] != 0u64 {
@@ -305,6 +374,7 @@ priv fn handle_workshop_actions(
                     biome: biome_s,
                     subscribed: true,
                     votes: if v > 0 { v } else { 1 },
+                    level_json: content_s.clone(),
                 })
                 let newly = tracker.record_workshop_published(false, 1u32)
                 sync_steam_achievements(newly)
@@ -317,6 +387,7 @@ priv fn handle_workshop_actions(
             st.status_banner = "Workshop create failed"
         }
     }
+    (ws_reload, ws_restart)
 }
 
 priv fn sort_f64_asc(mut xs: Vec<f64>) {
@@ -375,8 +446,7 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
     }
     let tab_delta = (if fletch_core.is_gamepad_button_pressed(0u32, .RightBumper) { 1 } else { 0 })
         - (if fletch_core.is_gamepad_button_pressed(0u32, .LeftBumper) { 1 } else { 0 })
-    let toggle_playtest = fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.7f32
-        && !fletch_core.is_gamepad_button_down(0u32, .LeftBumper)
+    let toggle_playtest = fletch_core.is_gamepad_button_pressed(0u32, .Select)
     let ax = fletch_core.get_gamepad_axis_movement(0u32, .LeftX)
     let ay = fletch_core.get_gamepad_axis_movement(0u32, .LeftY)
     let dx = if std.f32.abs(ax) > 0.25f32 { ax } else if fletch_core.is_gamepad_button_down(0u32, .DpadRight) { 1.0f32 } else if fletch_core.is_gamepad_button_down(0u32, .DpadLeft) { -1.0f32 } else { 0.0f32 }
@@ -395,6 +465,39 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
         confirm_place: fletch_core.is_gamepad_button_pressed(0u32, .FaceDown),
         delete_or_back: fletch_core.is_gamepad_button_pressed(0u32, .FaceRight),
         open_stages: fletch_core.is_gamepad_button_pressed(0u32, .Start),
+    }
+}
+
+priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.StudioKeyboardNav needs { fletch_core.Input } {
+    let text_focused = ui.focus_id == 326u32 || ui.focus_id == 910u32 || ui.active_id == 326u32 || ui.active_id == 910u32
+    let mod_down = fletch_core.is_key_down(.LeftControl) || fletch_core.is_key_down(.RightControl) || fletch_core.is_key_down(.LeftSuper) || fletch_core.is_key_down(.RightSuper)
+    let shift_down = fletch_core.is_key_down(.LeftShift) || fletch_core.is_key_down(.RightShift)
+    let step = if shift_down { 48.0f32 } else { 16.0f32 }
+    let nudge_x = (if fletch_core.is_key_pressed(.Right) { step } else { 0.0f32 })
+        - (if fletch_core.is_key_pressed(.Left) { step } else { 0.0f32 })
+    let nudge_y = (if fletch_core.is_key_pressed(.Down) { step } else { 0.0f32 })
+        - (if fletch_core.is_key_pressed(.Up) { step } else { 0.0f32 })
+    let set_place_mode: i8 = if !mod_down && fletch_core.is_key_pressed(.V) { 0i8 } else if !mod_down && fletch_core.is_key_pressed(.B) { 1i8 } else { -1i8 }
+    let tab_index: i8 = if !mod_down && fletch_core.is_key_pressed(.Key1) { 0i8 }
+        else if !mod_down && fletch_core.is_key_pressed(.Key2) { 1i8 }
+        else if !mod_down && fletch_core.is_key_pressed(.Key3) { 2i8 }
+        else if !mod_down && fletch_core.is_key_pressed(.Key4) { 3i8 }
+        else if !mod_down && fletch_core.is_key_pressed(.Key5) { 4i8 }
+        else { -1i8 }
+    mango_studio.StudioKeyboardNav {
+        text_focused,
+        escape: fletch_core.is_key_pressed(.Escape),
+        toggle_playtest: fletch_core.is_key_pressed(.F5) || (!mod_down && fletch_core.is_key_pressed(.P)),
+        toggle_collision_debug: fletch_core.is_key_pressed(.F3),
+        toggle_grid: !mod_down && fletch_core.is_key_pressed(.G),
+        undo: mod_down && !shift_down && fletch_core.is_key_pressed(.Z),
+        redo: mod_down && (fletch_core.is_key_pressed(.Y) || (shift_down && fletch_core.is_key_pressed(.Z))),
+        duplicate: mod_down && fletch_core.is_key_pressed(.D),
+        delete_selected: fletch_core.is_key_pressed(.Delete) || fletch_core.is_key_pressed(.Backspace),
+        set_place_mode,
+        tab_index,
+        nudge_x,
+        nudge_y,
     }
 }
 
@@ -542,7 +645,9 @@ pub fn run_capture_studio(
     let fw = doc.to_fletch_world()
     let st = mango_studio.StudioAppState.new_with_doc(move doc)
     if !mango_steam.is_online() {
-        seed_mock_workshop(mut st)
+        let ws1_j = st.doc.to_json_string()
+        let ws2_j = load_studio_doc_by_id(tag, "w6_p1").to_json_string()
+        seed_mock_workshop(mut st, ws1_j, ws2_j)
     }
     let cfg = mango_render.RenderPipelineConfig.gpu_1280x720()
     let renderer = mango_render.DioramaRenderer.create(cfg, move stage)
@@ -754,7 +859,6 @@ pub fn run_interactive(
     let in_studio = options.start_in_studio
     let endless = mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64)
     let pack_runner = mango_core.CoursePackRunner.new()
-    let prev_gp_toggle = false
     let init_sid = "w1_p1"
     let saved_campaign_stage_id = "w1_p1"
     let saved_campaign_doc_json = ""
@@ -781,7 +885,9 @@ pub fn run_interactive(
     let audio = load_audio_for_biome(active_audio_biome)
     let st = mango_studio.StudioAppState.new_with_doc(move doc)
     if !mango_steam.is_online() {
-        seed_mock_workshop(mut st)
+        let ws1_j = st.doc.to_json_string()
+        let ws2_j = load_studio_doc_by_id(tag, "w6_p1").to_json_string()
+        seed_mock_workshop(mut st, ws1_j, ws2_j)
     }
     let hud = mango_studio_core.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
     hud.steam_online = mango_steam.is_online()
@@ -837,12 +943,11 @@ pub fn run_interactive(
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
             let _ = trigger_deck_osk_if_needed(prev_modal, st.modal)
             prev_modal = st.modal
-            handle_workshop_actions(mut st, sr, mut tracker)
+            let (ws_reload, ws_restart) = handle_workshop_actions(mut st, sr, mut tracker)
             let gp_nav = read_studio_gamepad_nav(dt)
-            let trig_now = gp_nav.toggle_playtest
-            gp_nav.toggle_playtest = trig_now && !prev_gp_toggle
-            prev_gp_toggle = trig_now
             let (gp_reload, gp_restart) = mango_studio.apply_studio_gamepad_nav(mut st, gp_nav)
+            let kb_nav = read_studio_keyboard_nav(ui)
+            let (kb_reload, kb_restart) = mango_studio.apply_studio_keyboard_nav(mut st, kb_nav)
             if sr.copy_pack_code { let _ = fletch_core.clipboard_set_text(st.pack_draft.last_pack_code) }
             if sr.start_pack_playtest && st.pack_draft.stages.len() > 0u64 {
                 let first_doc_opt = mango_studio_core.decode_pack_stage_doc(st.pack_draft.stages[0u64])
@@ -885,7 +990,7 @@ pub fn run_interactive(
                     st.status_banner = "Pack stage decode failed"
                 }
             }
-            if sr.reload_3d_stage || gp_reload {
+            if sr.reload_3d_stage || ws_reload || gp_reload || kb_reload {
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
@@ -897,7 +1002,7 @@ pub fn run_interactive(
                     active_audio_biome = st.doc.biome
                 }
             }
-            if sr.restart_playtest || gp_restart {
+            if sr.restart_playtest || ws_restart || gp_restart || kb_restart {
                 fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
                 let (fr, _, _, _) = reset_mango_anim(mut bank)
