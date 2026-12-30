@@ -11,6 +11,13 @@ pub enum StudioTool {
     PlayCursor
 }
 
+@derive(Copy, Eq, Show)
+pub enum StudioViewMode {
+    Split
+    TwoD
+    ThreeD
+}
+
 @derive(Copy)
 pub struct StudioGhostPoint {
     pub x_px: f32
@@ -29,6 +36,7 @@ pub struct StudioDeathPin {
 
 pub struct StudioAppState {
     pub mode: mango_studio_core.StudioMode = .Edit
+    pub view_mode: StudioViewMode = .Split
     pub tab: mango_studio_core.StudioTab = .Inspector
     pub modal: mango_studio_core.StudioModal = .None
     pub doc: mango_studio_core.StudioDoc
@@ -1120,6 +1128,224 @@ priv fn camera_preset_label(preset: u8) -> str {
     }
 }
 
+priv fn draw_blueprint_entity_glyph(e: view mango_studio_core.StudioEntity, box_r: fletch_core.Rect, ec: fletch_core.Rgba) needs { fletch_2d.Draw } {
+    let x = box_r.x
+    let y = box_r.y
+    let w = box_r.w
+    let h = box_r.h
+    let cx = x + w / 2
+    let cy = y + h / 2
+    let rad = std.f32.max(4.0f32, std.num.min(w, h).to_f32() * 0.44f32)
+    match e.kind {
+        .Platform | .PlatformPillar => {
+            let cap_h = std.num.min(6, std.num.max(2, h / 3))
+            fletch_2d.draw_rectangle(x, y, w, h, ec)
+            let mortar = fletch_core.Rgba.new(58u8, 36u8, 22u8, 170u8)
+            let ry = y + cap_h + 6
+            while ry < y + h - 2 {
+                fletch_2d.draw_line(x + 1, ry, x + w - 2, ry, mortar)
+                ry = ry + 8
+            }
+            let rx = x + 10
+            while rx < x + w - 2 {
+                fletch_2d.draw_line(rx, y + cap_h, rx, y + h - 1, mortar)
+                rx = rx + 12
+            }
+            fletch_2d.draw_rectangle(x, y, w, cap_h, fletch_core.Rgba.rgb(86u8, 178u8, 72u8))
+            fletch_2d.draw_line(x, y, x + w - 1, y, fletch_core.Rgba.rgb(166u8, 232u8, 118u8))
+        }
+        .FloorGap => {
+            fletch_2d.draw_rectangle(x, y, w, h, fletch_core.Rgba.rgb(24u8, 86u8, 178u8))
+            let crest = fletch_core.Rgba.rgb(132u8, 224u8, 255u8)
+            fletch_2d.draw_line(x, y + 3, x + w - 1, y + 3, crest)
+            fletch_2d.draw_line(x + 2, y + 9, x + w - 3, y + 9, fletch_core.Rgba.new(168u8, 238u8, 255u8, 180u8))
+        }
+        .Bridge => {
+            let post_c = fletch_core.Rgba.rgb(112u8, 72u8, 40u8)
+            fletch_2d.draw_rectangle(x, y - 4, 4, h + 6, post_c)
+            fletch_2d.draw_rectangle(x + w - 4, y - 4, 4, h + 6, post_c)
+            fletch_2d.draw_rectangle(x, cy - 2, w, std.num.max(6, h / 2), ec)
+            fletch_2d.draw_line(x, cy - 2, x + w - 1, cy - 2, fletch_core.Rgba.rgb(228u8, 178u8, 116u8))
+            fletch_2d.draw_line(x + 2, y - 2, cx, cy - 1, fletch_core.Rgba.rgb(214u8, 182u8, 128u8))
+            fletch_2d.draw_line(cx, cy - 1, x + w - 2, y - 2, fletch_core.Rgba.rgb(214u8, 182u8, 128u8))
+        }
+        .FloatPlatform => {
+            fletch_2d.draw_rectangle(x + 1, y + h - 4, std.num.max(4, w - 2), 4, fletch_core.Rgba.rgb(54u8, 92u8, 44u8))
+            fletch_2d.draw_rectangle(x, y, w, std.num.max(5, h - 3), ec)
+            fletch_2d.draw_line(x, y, x + w - 1, y, fletch_core.Rgba.rgb(196u8, 242u8, 148u8))
+            let nx_t = x + 6
+            while nx_t < x + w - 3 {
+                fletch_2d.draw_line(nx_t, y + 2, nx_t, y + h - 5, fletch_core.Rgba.new(255u8, 255u8, 255u8, 90u8))
+                nx_t = nx_t + 8
+            }
+        }
+        .Coin | .WonderCoin => {
+            fletch_2d.draw_circle(cx, cy, rad, ec)
+            fletch_2d.draw_circle_lines(cx, cy, std.f32.max(2.0f32, rad - 2.0f32), fletch_core.WHITE)
+            fletch_2d.draw_circle(cx - 2, cy - 2, 1.5f32, fletch_core.WHITE)
+        }
+        .Star | .GoalStar | .StarGreen | .StarRed => {
+            fletch_2d.draw_circle(cx, cy, rad, ec)
+            let ray = std.num.max(5, (rad * 1.15f32).to_i32())
+            fletch_2d.draw_line(cx - ray, cy, cx + ray, cy, fletch_core.WHITE)
+            fletch_2d.draw_line(cx, cy - ray, cx, cy + ray, fletch_core.WHITE)
+            if e.kind == .GoalStar {
+                fletch_2d.draw_circle_lines(cx, cy, rad + 2.5f32, fletch_core.Rgba.rgb(255u8, 244u8, 168u8))
+            }
+        }
+        .WonderFlower | .WonderSeed | .WonderBud => {
+            let pr = std.f32.max(2.4f32, rad * 0.48f32)
+            for pi in 0..5u32 {
+                let a = pi.to_f32() * 1.256637f32 - 1.570796f32
+                let px_p = cx + (std.f32.cos(a) * rad * 0.62f32).to_i32()
+                let py_p = cy + (std.f32.sin(a) * rad * 0.62f32).to_i32()
+                fletch_2d.draw_circle(px_p, py_p, pr, ec)
+            }
+            fletch_2d.draw_circle(cx, cy, std.f32.max(2.5f32, rad * 0.42f32), fletch_core.Rgba.rgb(255u8, 232u8, 108u8))
+        }
+        .BouncepadSmall | .BouncepadMedium | .BouncepadHigh => {
+            let coil_c = fletch_core.Rgba.rgb(218u8, 224u8, 238u8)
+            fletch_2d.draw_line(x + 3, y + h - 2, x + w - 3, cy + 2, coil_c)
+            fletch_2d.draw_line(x + w - 3, cy + 2, x + 3, y + 4, coil_c)
+            fletch_2d.draw_rectangle(x, y, w, std.num.max(5, h / 3), ec)
+            fletch_2d.draw_line(x, y, x + w - 1, y, fletch_core.WHITE)
+        }
+        .Spider | .JumpingSpider => {
+            fletch_2d.draw_line(cx - 7, cy + 6, cx - 3, cy + 1, ec)
+            fletch_2d.draw_line(cx - 4, cy + 7, cx - 2, cy + 2, ec)
+            fletch_2d.draw_line(cx + 3, cy + 1, cx + 7, cy + 6, ec)
+            fletch_2d.draw_line(cx + 2, cy + 2, cx + 4, cy + 7, ec)
+            fletch_2d.draw_circle(cx, cy - 1, std.f32.max(4.5f32, rad * 0.85f32), ec)
+            fletch_2d.draw_circle(cx - 2, cy - 2, 1.5f32, fletch_core.WHITE)
+            fletch_2d.draw_circle(cx + 2, cy - 2, 1.5f32, fletch_core.WHITE)
+        }
+        .Fish | .FasterFish => {
+            fletch_2d.draw_line(cx + 3, cy, x + w - 1, cy - 4, ec)
+            fletch_2d.draw_line(cx + 3, cy, x + w - 1, cy + 4, ec)
+            fletch_2d.draw_line(x + w - 1, cy - 4, x + w - 1, cy + 4, ec)
+            fletch_2d.draw_circle(cx - 1, cy, std.f32.max(4.0f32, rad * 0.80f32), ec)
+            fletch_2d.draw_circle(cx - 3, cy - 1, 1.5f32, fletch_core.WHITE)
+        }
+        .Bird | .FasterBird => {
+            fletch_2d.draw_line(x, cy - 4, cx, cy, ec)
+            fletch_2d.draw_line(cx, cy, x + w - 1, cy - 4, ec)
+            fletch_2d.draw_circle(cx, cy + 1, 4.0f32, ec)
+            fletch_2d.draw_circle(cx + 3, cy + 1, 1.5f32, fletch_core.Rgba.rgb(255u8, 224u8, 92u8))
+        }
+        .Checkpoint => {
+            fletch_2d.draw_rectangle(cx - 1, y - 4, 3, h + 4, fletch_core.Rgba.rgb(220u8, 224u8, 232u8))
+            fletch_2d.draw_rectangle(cx + 2, y - 3, 9, 6, ec)
+            fletch_2d.draw_line(cx + 2, y - 3, cx + 11, y, fletch_core.WHITE)
+        }
+        .Ladder => {
+            fletch_2d.draw_rectangle(x + 2, y, 2, h, ec)
+            fletch_2d.draw_rectangle(x + w - 4, y, 2, h, ec)
+            let ry_l = y + 4
+            while ry_l < y + h - 2 {
+                fletch_2d.draw_line(x + 3, ry_l, x + w - 4, ry_l, fletch_core.Rgba.rgb(246u8, 214u8, 146u8))
+                ry_l = ry_l + 8
+            }
+        }
+        .Vine => {
+            let vy_s = y
+            let step_i: i32 = 0i32
+            while vy_s < y + h - 2 {
+                let side_v: i32 = if step_i % 2i32 == 0i32 { -3 } else { 3 }
+                fletch_2d.draw_line(cx, vy_s, cx + side_v, std.num.min(y + h, vy_s + 8), ec)
+                fletch_2d.draw_circle(cx + side_v, vy_s + 4, 2.6f32, fletch_core.Rgba.rgb(122u8, 238u8, 108u8))
+                vy_s = vy_s + 8
+                step_i = step_i + 1i32
+            }
+        }
+        .Rope => {
+            fletch_2d.draw_line(cx - 1, y, cx - 1, y + h, ec)
+            fletch_2d.draw_line(cx + 1, y, cx + 1, y + h, fletch_core.Rgba.rgb(246u8, 224u8, 168u8))
+        }
+        .SpikeRow | .SpikePlatform | .SpikeBlock => {
+            fletch_2d.draw_rectangle(x, y + h - 5, w, 5, fletch_core.Rgba.rgb(66u8, 72u8, 92u8))
+            let sx_p = x
+            while sx_p + 6 <= x + w {
+                fletch_2d.draw_line(sx_p, y + h - 5, sx_p + 3, y + 1, ec)
+                fletch_2d.draw_line(sx_p + 3, y + 1, sx_p + 6, y + h - 5, fletch_core.WHITE)
+                sx_p = sx_p + 7
+            }
+        }
+        .CircularSaw => {
+            fletch_2d.draw_circle(cx, cy, rad, ec)
+            fletch_2d.draw_circle_lines(cx, cy, rad + 1.0f32, fletch_core.WHITE)
+            fletch_2d.draw_line(cx - (rad.to_i32()), cy, cx + (rad.to_i32()), cy, fletch_core.Rgba.rgb(92u8, 100u8, 120u8))
+            fletch_2d.draw_line(cx, cy - (rad.to_i32()), cx, cy + (rad.to_i32()), fletch_core.Rgba.rgb(92u8, 100u8, 120u8))
+            fletch_2d.draw_circle(cx, cy, 3.0f32, fletch_core.Rgba.rgb(255u8, 92u8, 92u8))
+        }
+        .AxeTrap => {
+            fletch_2d.draw_circle(cx, y + 3, 3.0f32, fletch_core.WHITE)
+            fletch_2d.draw_line(cx, y + 4, cx, y + h - 10, ec)
+            fletch_2d.draw_circle(cx, y + h - 8, 6.5f32, fletch_core.Rgba.rgb(236u8, 240u8, 250u8))
+            fletch_2d.draw_circle_lines(cx, y + h - 8, 7.0f32, ec)
+        }
+        .FireFlame | .BlueFlame => {
+            fletch_2d.draw_circle(cx, cy + 2, rad * 0.85f32, ec)
+            fletch_2d.draw_circle(cx, cy - 2, rad * 0.55f32, fletch_core.Rgba.rgb(255u8, 246u8, 198u8))
+        }
+        .Key => {
+            fletch_2d.draw_circle_lines(cx - 3, cy, 4.0f32, ec)
+            fletch_2d.draw_line(cx + 1, cy, cx + 7, cy, ec)
+            fletch_2d.draw_line(cx + 5, cy, cx + 5, cy + 4, ec)
+            fletch_2d.draw_line(cx + 7, cy, cx + 7, cy + 3, ec)
+        }
+        .PSwitch => {
+            fletch_2d.draw_rectangle(x, y + h - 6, w, 6, fletch_core.Rgba.rgb(52u8, 78u8, 184u8))
+            fletch_2d.draw_rectangle(x + 2, y + 2, std.num.max(4, w - 4), std.num.max(4, h - 8), ec)
+            fletch_2d.draw_line(x + 2, y + 2, x + w - 3, y + 2, fletch_core.WHITE)
+        }
+        .SecretStash => {
+            fletch_2d.draw_circle_lines(cx, cy, rad, ec)
+            fletch_2d.draw_circle(cx, cy, 2.5f32, fletch_core.WHITE)
+        }
+        .PlayerStart => {
+            fletch_2d.draw_circle(cx, cy + 1, rad, fletch_core.Rgba.rgb(255u8, 188u8, 52u8))
+            fletch_2d.draw_circle(cx + 1, cy - 6, 3.0f32, fletch_core.Rgba.rgb(86u8, 224u8, 92u8))
+            fletch_2d.draw_circle_lines(cx, cy + 1, rad + 1.0f32, fletch_core.WHITE)
+        }
+        _ => {
+            fletch_2d.draw_rectangle(x, y, w, h, ec)
+            fletch_2d.draw_line(x, y, x + w - 1, y, fletch_core.Rgba.new(255u8, 255u8, 255u8, 110u8))
+        }
+    }
+}
+
+priv fn draw_3d_preview_header(
+    mut ui: fletch_ui.UiContext,
+    rect: fletch_core.Rect,
+    mut st: StudioAppState,
+) needs { fletch_2d.Draw } {
+    if st.modal != .None {
+        let half_h = rect.h / 2
+        fletch_2d.draw_rectangle(rect.x, rect.y, rect.w, half_h, fletch_core.Rgba.rgb(30u8, 56u8, 94u8))
+        fletch_2d.draw_rectangle(rect.x, rect.y + half_h, rect.w, rect.h - half_h, fletch_core.Rgba.rgb(48u8, 84u8, 126u8))
+    } else {
+        fletch_2d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, fletch_core.Rgba.rgb(16u8, 22u8, 36u8))
+    }
+    fletch_2d.draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, fletch_core.Rgba.rgb(86u8, 128u8, 196u8))
+    let p_hdr_bg = fletch_core.Rgba.new(10u8, 16u8, 28u8, 208u8)
+    fletch_2d.draw_rectangle(rect.x + 8, rect.y + 6, std.num.min(340, rect.w - 16), 22, p_hdr_bg)
+    let pv_lbl = if st.mode == .Playtest {
+        "PLAYTEST 3D  C:${st.playtest_coins} W:${st.playtest_wonder_coins} G:${st.playtest_grounded}"
+    } else {
+        "3D HDR PREVIEW (${st.doc.name})"
+    }
+    ui.draw_text_at(pv_lbl, rect.x + 14, rect.y + 11, fletch_core.Rgba.rgb(220u8, 238u8, 255u8))
+    if rect.w >= 540 {
+        if fletch_ui.ui_button(mut ui, 260u32, fletch_core.Rect { x: rect.x + rect.w - 196, y: rect.y + 6, w: 98, h: 22 }, camera_preset_label(st.camera_preset)) {
+            st.camera_preset = (st.camera_preset + 1u8) % 4u8
+        }
+        let w_lbl = if st.wonder_preview { "Wonder: ON" } else { "Wonder" }
+        if fletch_ui.ui_button(mut ui, 261u32, fletch_core.Rect { x: rect.x + rect.w - 92, y: rect.y + 6, w: 84, h: 22 }, w_lbl) {
+            st.wonder_preview = !st.wonder_preview
+        }
+    }
+}
+
 priv fn draw_blueprint_canvas(
     mut ui: fletch_ui.UiContext,
     rect: fletch_core.Rect,
@@ -1215,7 +1441,7 @@ priv fn draw_blueprint_canvas(
         if !is_entity_visible(st, e.kind) { continue }
         let ec = entity_color(e.kind)
         let box_r = entity_blueprint_rect(e, origin_x, floor_screen_y, z)
-        fletch_2d.draw_rectangle(box_r.x, box_r.y, box_r.w, box_r.h, ec)
+        draw_blueprint_entity_glyph(e, box_r, ec)
         if e.id == st.doc.selected_entity_id {
             fletch_2d.draw_rectangle_lines_ex(fletch_core.RectF.from_rect(box_r), 2.0f32, fletch_core.WHITE)
             if e.has_patrol {
@@ -1890,12 +2116,12 @@ pub fn draw_studio_frame(
     let tx = 8
     fletch_2d.draw_rectangle(0, 0, vw, top_h, fletch_core.Rgba.rgb(28u8, 34u8, 48u8))
     fletch_2d.draw_rectangle(0, top_h - 1, vw, 1, fletch_core.Rgba.rgb(66u8, 78u8, 108u8))
-    let w_stages = if vw < 720 { 64 } else { 86 }
+    let w_stages = if vw < 720 { 60 } else { 66 }
     if fletch_ui.ui_button(mut ui, 101u32, fletch_core.Rect { x: tx, y: 6, w: w_stages, h: 28 }, "Stages") {
         st.modal = .StagePicker
     }
-    tx = tx + w_stages + if vw < 720 { 4 } else { 6 }
-    let w_edit = if vw < 720 { 48 } else { 58 }
+    tx = tx + w_stages + 4
+    let w_edit = 48
     if fletch_ui.ui_button(mut ui, 102u32, fletch_core.Rect { x: tx, y: 6, w: w_edit, h: 28 }, if st.mode == .Edit { "[Edit]" } else { "Edit" }) {
         if st.mode == .Playtest {
             let gn = st.commit_playtest_ghost()
@@ -1908,40 +2134,55 @@ pub fn draw_studio_frame(
         st.mode = .Edit
     }
     tx = tx + w_edit + 4
-    let w_play = if vw < 720 { 64 } else { 82 }
+    let w_play = if vw < 720 { 60 } else { 68 }
     if fletch_ui.ui_button(mut ui, 103u32, fletch_core.Rect { x: tx, y: 6, w: w_play, h: 28 }, if st.mode == .Playtest { "[Play]" } else { "Playtest" }) {
         st.mode = .Playtest
         res.restart_playtest = true
     }
     tx = tx + w_play + 4
-    if tx + 68 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 104u32, fletch_core.Rect { x: tx, y: 6, w: 68, h: 28 }, "Share") {
+    if vw >= 640 && tx + 100 <= right_limit {
+        let lbl_2d = if st.view_mode == .TwoD { "[2D]" } else { "2D" }
+        let lbl_sp = if st.view_mode == .Split { "[Spl]" } else { "Spl" }
+        let lbl_3d = if st.view_mode == .ThreeD { "[3D]" } else { "3D" }
+        if fletch_ui.ui_button(mut ui, 118u32, fletch_core.Rect { x: tx, y: 6, w: 30, h: 28 }, lbl_2d) {
+            st.view_mode = .TwoD
+        }
+        if fletch_ui.ui_button(mut ui, 119u32, fletch_core.Rect { x: tx + 32, y: 6, w: 34, h: 28 }, lbl_sp) {
+            st.view_mode = .Split
+        }
+        if fletch_ui.ui_button(mut ui, 120u32, fletch_core.Rect { x: tx + 68, y: 6, w: 30, h: 28 }, lbl_3d) {
+            st.view_mode = .ThreeD
+        }
+        tx = tx + 104
+    }
+    if tx + 54 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 104u32, fletch_core.Rect { x: tx, y: 6, w: 54, h: 28 }, "Share") {
             let _ = st.doc.refresh_codes()
             st.modal = .SharePack
         }
-        tx = tx + 72
+        tx = tx + 58
     }
-    if tx + 80 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 105u32, fletch_core.Rect { x: tx, y: 6, w: 80, h: 28 }, "Workshop") {
+    if tx + 74 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 105u32, fletch_core.Rect { x: tx, y: 6, w: 74, h: 28 }, "Workshop") {
             st.modal = .WorkshopBrowser
         }
-        tx = tx + 84
+        tx = tx + 78
     }
-    if tx + 54 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 110u32, fletch_core.Rect { x: tx, y: 6, w: 54, h: 28 }, "Pack") {
+    if tx + 46 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 110u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Pack") {
             st.pack_draft.refresh_pack_code()
             st.modal = .PackComposer
         }
-        tx = tx + 58
+        tx = tx + 50
     }
-    if tx + 54 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 111u32, fletch_core.Rect { x: tx, y: 6, w: 54, h: 28 }, if st.creator_locked { "Lock" } else { "Auth" }) {
+    if tx + 46 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 111u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, if st.creator_locked { "Lock" } else { "Auth" }) {
             st.modal = .CreatorAuth
         }
-        tx = tx + 58
+        tx = tx + 50
     }
-    if tx + 52 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 106u32, fletch_core.Rect { x: tx, y: 6, w: 52, h: 28 }, "Undo") && st.undo.can_undo() {
+    if tx + 46 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 106u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Undo") && st.undo.can_undo() {
             if st.creator_locked {
                 st.status_banner = "Locked by Creator Seal"
             } else if st.undo.undo() is .Some(snap) {
@@ -1950,10 +2191,10 @@ pub fn draw_studio_frame(
                 st.status_banner = "Undo applied"
             }
         }
-        tx = tx + 56
+        tx = tx + 50
     }
-    if tx + 52 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 107u32, fletch_core.Rect { x: tx, y: 6, w: 52, h: 28 }, "Redo") && st.undo.can_redo() {
+    if tx + 46 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 107u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Redo") && st.undo.can_redo() {
             if st.creator_locked {
                 st.status_banner = "Locked by Creator Seal"
             } else if st.undo.redo() is .Some(snap) {
@@ -1963,11 +2204,11 @@ pub fn draw_studio_frame(
             }
         }
     }
-    if vw >= 940 {
-        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: 628, y: 6, w: 90, h: 28 }, "Col Debug", mut st.show_collision_debug)
+    if vw >= 960 {
+        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: 648, y: 6, w: 86, h: 28 }, "Col Debug", mut st.show_collision_debug)
         let prev_snap = st.doc.grid_snap
         let snap_lbl = if st.doc.grid_snap { "Snap ${st.doc.grid_snap_px}" } else { "Snap OFF" }
-        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: 722, y: 6, w: 78, h: 28 }, snap_lbl, mut st.doc.grid_snap)
+        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: 738, y: 6, w: 74, h: 28 }, snap_lbl, mut st.doc.grid_snap)
         if st.doc.grid_snap != prev_snap {
             st.doc.grid_snap_px = if st.doc.grid_snap { 16u32 } else { 0u32 }
         }
@@ -1977,22 +2218,22 @@ pub fn draw_studio_frame(
         let done_seg = if total_seg >= pend { total_seg - pend } else { 0u32 }
         let cc_lbl = if cc_ok { "VERIFIED" } else if total_seg > 1u32 { "CP ${done_seg}/${total_seg}" } else { "NEED CLEAR" }
         let badge_c = if cc_ok { fletch_core.Rgba.rgb(42u8, 176u8, 108u8) } else { fletch_core.Rgba.rgb(168u8, 106u8, 36u8) }
-        fletch_2d.draw_rectangle(804, 8, 88, 24, badge_c)
-        if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: 804, y: 8, w: 88, h: 24 }, cc_lbl) {
+        fletch_2d.draw_rectangle(816, 8, 88, 24, badge_c)
+        if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: 816, y: 8, w: 88, h: 24 }, cc_lbl) {
             st.doc.sync_clear_check_segments()
             st.modal = .Validator
         }
         let p_lbl = if err_cnt == 0u32 { "Pacing OK" } else { "${err_cnt} Err" }
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: 896, y: 6, w: 88, h: 28 }, p_lbl)
+        fletch_ui.ui_label(ui, fletch_core.Rect { x: 908, y: 6, w: 78, h: 28 }, p_lbl)
     }
     if vw >= 1140 {
-        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 992, y: 6, w: 42, h: 28 }, "Hub") {
+        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 994, y: 6, w: 42, h: 28 }, "Hub") {
             st.modal = .StartHub
         }
-        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1038, y: 6, w: 44, h: 28 }, "Cmd") {
+        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1040, y: 6, w: 44, h: 28 }, "Cmd") {
             st.modal = .CommandPalette
         }
-        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1086, y: 6, w: 28, h: 28 }, "?") {
+        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1088, y: 6, w: 28, h: 28 }, "?") {
             st.modal = .Shortcuts
         }
     }
@@ -2014,59 +2255,55 @@ pub fn draw_studio_frame(
     let dock_w = if show_dock { std.num.clamp(st.dock_w, 220, std.num.min(300, vw - 24)) } else { 0 }
     let work_w = if is_wide { std.num.max(160, vw - dock_w) } else { vw }
 
-    // Vertical split (Mario Maker style): wide 3D HDR stage vista on top + wide multi-screen Blueprint 2D strip below
-    let split = fletch_ui.ui_split_pane(
-        mut ui,
-        200u32,
-        fletch_core.Rect { x: 0, y: body_y, w: work_w, h: body_h },
-        .Vertical,
-        st.split_ratio,
-        0.35f32,
-        0.76f32,
-        6,
-    )
-    st.split_ratio = split.ratio
-    res.split_first = split.first
-    res.split_second = split.second
-    res.preview_rect = split.first
-
-    // Bottom: Wide Blueprint 2D multi-screen timeline
-    let (bp_changed, bp_spawn, bp_sx, bp_sy) = draw_blueprint_canvas(mut ui, split.second, mut st)
-    if bp_changed {
-        res.reload_3d_stage = true
-    }
-    if bp_spawn {
-        res.has_playtest_spawn = true
-        res.playtest_spawn_x = bp_sx
-        res.playtest_spawn_y = bp_sy
-        res.clear_check_segment_idx = -2i32
-        res.restart_playtest = true
-    }
-
-    // Top: Live 3D HDR frame slot + header/HUD overlay
-    if st.modal != .None {
-        let half_h = split.first.h / 2
-        fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, half_h, fletch_core.Rgba.rgb(30u8, 56u8, 94u8))
-        fletch_2d.draw_rectangle(split.first.x, split.first.y + half_h, split.first.w, split.first.h - half_h, fletch_core.Rgba.rgb(48u8, 84u8, 126u8))
-    } else {
-        fletch_2d.draw_rectangle(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(16u8, 22u8, 36u8))
-    }
-    fletch_2d.draw_rectangle_lines(split.first.x, split.first.y, split.first.w, split.first.h, fletch_core.Rgba.rgb(86u8, 128u8, 196u8))
-    let p_hdr_bg = fletch_core.Rgba.new(10u8, 16u8, 28u8, 208u8)
-    fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 6, std.num.min(340, split.first.w - 16), 22, p_hdr_bg)
-    let pv_lbl = if st.mode == .Playtest {
-        "PLAYTEST 3D  C:${st.playtest_coins} W:${st.playtest_wonder_coins} G:${st.playtest_grounded}"
-    } else {
-        "3D HDR PREVIEW (${st.doc.name})"
-    }
-    ui.draw_text_at(pv_lbl, split.first.x + 14, split.first.y + 11, fletch_core.Rgba.rgb(220u8, 238u8, 255u8))
-    if split.first.w >= 540 {
-        if fletch_ui.ui_button(mut ui, 260u32, fletch_core.Rect { x: split.first.x + split.first.w - 196, y: split.first.y + 6, w: 98, h: 22 }, camera_preset_label(st.camera_preset)) {
-            st.camera_preset = (st.camera_preset + 1u8) % 4u8
+    let work_r = fletch_core.Rect { x: 0, y: body_y, w: work_w, h: body_h }
+    match st.view_mode {
+        .TwoD => {
+            res.split_first = fletch_core.Rect { x: 0, y: 0, w: 0, h: 0 }
+            res.split_second = work_r
+            res.preview_rect = fletch_core.Rect { x: 0, y: 0, w: 0, h: 0 }
+            let (bp_changed, bp_spawn, bp_sx, bp_sy) = draw_blueprint_canvas(mut ui, work_r, mut st)
+            if bp_changed { res.reload_3d_stage = true }
+            if bp_spawn {
+                res.has_playtest_spawn = true
+                res.playtest_spawn_x = bp_sx
+                res.playtest_spawn_y = bp_sy
+                res.clear_check_segment_idx = -2i32
+                res.restart_playtest = true
+            }
         }
-        let w_lbl = if st.wonder_preview { "Wonder: ON" } else { "Wonder" }
-        if fletch_ui.ui_button(mut ui, 261u32, fletch_core.Rect { x: split.first.x + split.first.w - 92, y: split.first.y + 6, w: 84, h: 22 }, w_lbl) {
-            st.wonder_preview = !st.wonder_preview
+        .ThreeD => {
+            res.split_first = work_r
+            res.split_second = fletch_core.Rect { x: 0, y: 0, w: 0, h: 0 }
+            res.preview_rect = work_r
+            draw_3d_preview_header(mut ui, work_r, mut st)
+        }
+        .Split => {
+            // Vertical split (Mario Maker style): wide 3D HDR stage vista on top + wide multi-screen Blueprint 2D strip below
+            let split = fletch_ui.ui_split_pane(
+                mut ui,
+                200u32,
+                work_r,
+                .Vertical,
+                st.split_ratio,
+                0.35f32,
+                0.76f32,
+                6,
+            )
+            st.split_ratio = split.ratio
+            res.split_first = split.first
+            res.split_second = split.second
+            res.preview_rect = split.first
+
+            let (bp_changed, bp_spawn, bp_sx, bp_sy) = draw_blueprint_canvas(mut ui, split.second, mut st)
+            if bp_changed { res.reload_3d_stage = true }
+            if bp_spawn {
+                res.has_playtest_spawn = true
+                res.playtest_spawn_x = bp_sx
+                res.playtest_spawn_y = bp_sy
+                res.clear_check_segment_idx = -2i32
+                res.restart_playtest = true
+            }
+            draw_3d_preview_header(mut ui, split.first, mut st)
         }
     }
     // 3. Side Dock (Palette / Inspector / Layers / Pacing)

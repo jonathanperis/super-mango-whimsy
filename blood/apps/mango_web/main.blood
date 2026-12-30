@@ -1659,10 +1659,7 @@ pub fn mango_web_step_and_render(
                         z_near: mango_render.CAMERA_NEAR,
                         z_far: mango_render.CAMERA_FAR,
                     }
-                    let eff_cam = mango_render.apply_viewport_aspect_to_camera(preset_cam, vp_aspect)
-                    if vp_aspect < 1.0f32 {
-                        eff_cam = mango_render.apply_portrait_horizontal_framing(eff_cam, vp_aspect, mango_core.wx(draw_mx_px).to_f32(), sess.mango_facing_right, sess.fw.world_w3d)
-                    }
+                    let eff_cam = mango_render.apply_viewport_aspect_to_camera_ex(preset_cam, vp_aspect, false)
                     sess.last_cam_eye_x = eff_cam.position.x
                     sess.last_cam_eye_y = eff_cam.position.y
                     sess.last_cam_eye_z = eff_cam.position.z

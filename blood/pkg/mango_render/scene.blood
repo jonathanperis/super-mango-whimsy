@@ -1049,8 +1049,9 @@ priv fn render_frame_core(
         .None => CameraRig3D.pose_at_x(cam_x),
     }
     let vp_aspect = dst.w / std.f32.max(1.0f32, dst.h)
-    cam = apply_viewport_aspect_to_camera(cam, vp_aspect)
-    if vp_aspect < 1.0f32 {
+    let is_studio_edit_cam = (cam_override is .Some(_)) && !use_live
+    cam = apply_viewport_aspect_to_camera_ex(cam, vp_aspect, !is_studio_edit_cam)
+    if vp_aspect < 1.0f32 && !is_studio_edit_cam {
         let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
         cam = apply_portrait_horizontal_framing(cam, vp_aspect, mango_core.wx(pose.x_px).to_f32(), pose.facing_right, world_w3d)
     }
@@ -1870,7 +1871,7 @@ pub fn draw_collision_debug_3d(cam_x: f32, cw: view fletch_physics3d.CollisionWo
     fletch_3d.end_mode_3d()
 }
 
-pub fn apply_viewport_aspect_to_camera(cam: fletch_3d.Camera3D, vp_aspect: f32) -> fletch_3d.Camera3D {
+pub fn apply_viewport_aspect_to_camera_ex(cam: fletch_3d.Camera3D, vp_aspect: f32, include_portrait_sky_lift: bool) -> fletch_3d.Camera3D {
     let fovy = cam.fovy
     let tx = cam.target.x
     let ty = cam.target.y
@@ -1885,7 +1886,9 @@ pub fn apply_viewport_aspect_to_camera(cam: fletch_3d.Camera3D, vp_aspect: f32) 
         let ox = px - tx
         let oy = py - ty
         let oz = pz - tz
-        ty = ty + t * 1.10f32
+        if include_portrait_sky_lift {
+            ty = ty + t * 1.10f32
+        }
         px = tx + ox * dist_scale
         py = ty + oy * dist_scale
         pz = tz + oz * dist_scale
@@ -1908,6 +1911,10 @@ pub fn apply_viewport_aspect_to_camera(cam: fletch_3d.Camera3D, vp_aspect: f32) 
         z_near: cam.z_near,
         z_far: cam.z_far,
     }
+}
+
+pub fn apply_viewport_aspect_to_camera(cam: fletch_3d.Camera3D, vp_aspect: f32) -> fletch_3d.Camera3D {
+    apply_viewport_aspect_to_camera_ex(cam, vp_aspect, true)
 }
 
 pub fn apply_portrait_horizontal_framing(

@@ -184,9 +184,33 @@ priv fn draw_resize_handle_sq(pt: Option<math.Vec2>, border_col: fletch_core.Rgb
     if pt is .Some(p) {
         let px = p.x.to_i32()
         let py = p.y.to_i32()
-        fletch_2d.draw_rectangle(px - 4, py - 4, 8, 8, border_col)
+        fletch_2d.draw_rectangle(px - 5, py - 5, 10, 10, border_col)
         fletch_2d.draw_rectangle(px - 3, py - 3, 6, 6, fill_col)
     }
+}
+
+priv fn draw_move_arrow_2d(o: math.Vec2, tip: math.Vec2, col: fletch_core.Rgba) needs { fletch_2d.Draw } {
+    let dx = tip.x - o.x
+    let dy = tip.y - o.y
+    let len = std.f32.hypot(dx, dy)
+    if len < 6.0f32 { return }
+    let ux = dx / len
+    let uy = dy / len
+    let nx = -uy
+    let ny = ux
+    for off in -1i32..=1i32 {
+        let of = off.to_f32()
+        fletch_2d.draw_line((o.x + nx * of).to_i32(), (o.y + ny * of).to_i32(), (tip.x + nx * of).to_i32(), (tip.y + ny * of).to_i32(), col)
+    }
+    let ah = 7.0f32
+    let b1x = tip.x - ux * ah + nx * 4.5f32
+    let b1y = tip.y - uy * ah + ny * 4.5f32
+    let b2x = tip.x - ux * ah - nx * 4.5f32
+    let b2y = tip.y - uy * ah - ny * 4.5f32
+    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b1x.to_i32(), b1y.to_i32(), col)
+    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b2x.to_i32(), b2y.to_i32(), col)
+    fletch_2d.draw_circle(tip.x.to_i32(), tip.y.to_i32(), 4.0f32, col)
+    fletch_2d.draw_circle_lines(tip.x.to_i32(), tip.y.to_i32(), 4.5f32, fletch_core.WHITE)
 }
 
 priv fn hit_handle_pt(pt: Option<math.Vec2>, mx: f32, my: f32, radius: f32) -> bool {
@@ -222,7 +246,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
     let white = fletch_core.Rgba.rgb(245u8, 252u8, 255u8)
     let orange = fletch_core.Rgba.rgb(255u8, 178u8, 72u8)
     let vp_aspect = rect.w / std.f32.max(1.0f32, rect.h)
-    let proj_cam = mango_render.apply_viewport_aspect_to_camera(cam, vp_aspect)
+    let proj_cam = mango_render.apply_viewport_aspect_to_camera_ex(cam, vp_aspect, false)
     fletch_2d.begin_scissor_mode(rect.x.to_i32(), rect.y.to_i32(), rect.w.to_i32(), rect.h.to_i32())
 
     for i in 0..st.doc.entities.len() {
@@ -234,9 +258,29 @@ pub fn draw_and_interact_studio_3d_gizmo(
         let (min_v, max_v) = entity_world_box_3d(e)
         draw_wire_box_3d(min_v, max_v, proj_cam, rect, if is_primary { gold } else { cyan })
         if is_primary {
+            let ctr = math.Vec3.new((min_v.x + max_v.x) * 0.5f32, (min_v.y + max_v.y) * 0.5f32, 0.0f32)
+            let ctr_pt = project_world_to_rect(ctr, proj_cam, rect)
+            let ax_pt = project_world_to_rect(math.Vec3.new(ctr.x + 0.85f32, ctr.y, 0.0f32), proj_cam, rect)
+            let ay_pt = project_world_to_rect(math.Vec3.new(ctr.x, ctr.y + 0.85f32, 0.0f32), proj_cam, rect)
+            if ctr_pt is .Some(cp) {
+                if ax_pt is .Some(apx) {
+                    draw_move_arrow_2d(cp, apx, fletch_core.Rgba.rgb(255u8, 96u8, 96u8))
+                }
+                if ay_pt is .Some(apy) {
+                    draw_move_arrow_2d(cp, apy, fletch_core.Rgba.rgb(82u8, 232u8, 132u8))
+                }
+                let cx_i = cp.x.to_i32()
+                let cy_i = cp.y.to_i32()
+                fletch_2d.draw_line(cx_i, cy_i - 5, cx_i + 5, cy_i, gold)
+                fletch_2d.draw_line(cx_i + 5, cy_i, cx_i, cy_i + 5, gold)
+                fletch_2d.draw_line(cx_i, cy_i + 5, cx_i - 5, cy_i, gold)
+                fletch_2d.draw_line(cx_i - 5, cy_i, cx_i, cy_i - 5, gold)
+            }
             if is_width_resizable_kind(e.kind) {
                 let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, (min_v.y + max_v.y) * 0.5f32, 0.0f32), proj_cam, rect)
+                let hwest_pt = project_world_to_rect(math.Vec3.new(min_v.x, (min_v.y + max_v.y) * 0.5f32, 0.0f32), proj_cam, rect)
                 draw_resize_handle_sq(hw_pt, cyan, white)
+                draw_resize_handle_sq(hwest_pt, cyan, white)
             }
             if is_height_resizable_kind(e.kind) {
                 let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), proj_cam, rect)
@@ -266,25 +310,44 @@ pub fn draw_and_interact_studio_3d_gizmo(
             if is_entity_visible(st, pe.kind) && !is_entity_locked(st, pe.kind) {
                 let (min_v, max_v) = entity_world_box_3d(pe)
                 let py = (min_v.y + max_v.y) * 0.5f32
+                let ctr = math.Vec3.new((min_v.x + max_v.x) * 0.5f32, py, 0.0f32)
                 if pe.has_patrol {
                     let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x0.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
                     let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x1.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
                     if hit_handle_pt(p0, mpos.x, mpos.y, 9.0f32) { hit_handle = 4u8; hit_handle_id = pe.id }
                     else if hit_handle_pt(p1, mpos.x, mpos.y, 9.0f32) { hit_handle = 5u8; hit_handle_id = pe.id }
                 }
+                if hit_handle == 0u8 {
+                    let ax_pt = project_world_to_rect(math.Vec3.new(ctr.x + 0.85f32, ctr.y, 0.0f32), proj_cam, rect)
+                    let ay_pt = project_world_to_rect(math.Vec3.new(ctr.x, ctr.y + 0.85f32, 0.0f32), proj_cam, rect)
+                    if hit_handle_pt(ax_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 6u8; hit_handle_id = pe.id }
+                    else if hit_handle_pt(ay_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 7u8; hit_handle_id = pe.id }
+                }
                 if hit_handle == 0u8 && is_width_resizable_kind(pe.kind) {
                     let hw_pt = project_world_to_rect(math.Vec3.new(max_v.x, py, 0.0f32), proj_cam, rect)
-                    if hit_handle_pt(hw_pt, mpos.x, mpos.y, 9.0f32) { hit_handle = 2u8; hit_handle_id = pe.id }
+                    let hwest_pt = project_world_to_rect(math.Vec3.new(min_v.x, py, 0.0f32), proj_cam, rect)
+                    if hit_handle_pt(hw_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 2u8; hit_handle_id = pe.id }
+                    else if hit_handle_pt(hwest_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 8u8; hit_handle_id = pe.id }
                 }
                 if hit_handle == 0u8 && is_height_resizable_kind(pe.kind) {
                     let hh_pt = project_world_to_rect(math.Vec3.new((min_v.x + max_v.x) * 0.5f32, min_v.y, 0.0f32), proj_cam, rect)
-                    if hit_handle_pt(hh_pt, mpos.x, mpos.y, 9.0f32) { hit_handle = 3u8; hit_handle_id = pe.id }
+                    if hit_handle_pt(hh_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 3u8; hit_handle_id = pe.id }
                 }
             }
         }
         if hit_handle != 0u8 {
             st.gizmo_3d_drag_id = hit_handle_id
             st.gizmo_3d_handle = hit_handle
+            if (hit_handle == 6u8 || hit_handle == 7u8) && st.doc.selected_idx() is .Some(hsi) {
+                if unproject_screen_to_z0(mpos.x, mpos.y, proj_cam, rect) is .Some(hwp) {
+                    let h_px = mango_core.px_from_wx(hwp.x.to_f64()).to_f32()
+                    let h_py = mango_core.py_from_wy(hwp.y.to_f64()).to_f32()
+                    st.gizmo_3d_last_px = h_px
+                    st.gizmo_3d_last_py = h_py
+                    st.gizmo_3d_drag_off_x = st.doc.entities[hsi].x_px - h_px
+                    st.gizmo_3d_drag_off_y = st.doc.entities[hsi].y_px - h_py
+                }
+            }
         } else {
             let hit_id = 0u32
             let best_area = 1.0e12f32
@@ -432,6 +495,97 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                     mark_doc_dirty_3d(mut st.doc)
                                 }
                             }
+                        }
+                        6u8 => {
+                            let nx = std.f32.clamp(mango_studio_core.snap_coord_step(cur_px + st.gizmo_3d_drag_off_x, step_px), 0.0f32, max_x)
+                            let dx = nx - st.doc.entities[si].x_px
+                            if dx != 0.0f32 {
+                                let eid = st.doc.entities[si].id
+                                let is_trk = st.doc.entities[si].kind == .TrackRail
+                                st.doc.entities[si].x_px = nx
+                                if st.doc.entities[si].has_patrol {
+                                    st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                                    st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                                }
+                                if is_trk { st.doc.translate_track_nodes(eid, dx, 0.0f32) }
+                                st.gizmo_3d_last_px = cur_px
+                                mark_doc_dirty_3d(mut st.doc)
+                            }
+                        }
+                        7u8 => {
+                            let ny = std.f32.clamp(mango_studio_core.snap_coord_step(cur_py + st.gizmo_3d_drag_off_y, step_px), 32.0f32, 252.0f32)
+                            let dy = ny - st.doc.entities[si].y_px
+                            if dy != 0.0f32 {
+                                let eid = st.doc.entities[si].id
+                                let is_trk = st.doc.entities[si].kind == .TrackRail
+                                st.doc.entities[si].y_px = ny
+                                if is_trk { st.doc.translate_track_nodes(eid, 0.0f32, dy) }
+                                st.gizmo_3d_last_py = cur_py
+                                mark_doc_dirty_3d(mut st.doc)
+                            }
+                        }
+                        8u8 => {
+                            let changed_west = false
+                            match st.doc.entities[si].kind {
+                                .Platform | .PlatformPillar => {
+                                    let right_e = st.doc.entities[si].x_px + std.num.max(1u32, st.doc.entities[si].tile_w).to_f32() * 48.0f32
+                                    let raw_w = std.f32.max(48.0f32, right_e - cur_px)
+                                    let nw = std.num.clamp(((raw_w / 48.0f32) + 0.5f32).to_u32(), 1u32, 20u32)
+                                    let nx = std.f32.max(0.0f32, right_e - nw.to_f32() * 48.0f32)
+                                    if nw != st.doc.entities[si].tile_w || nx != st.doc.entities[si].x_px {
+                                        st.doc.entities[si].x_px = nx
+                                        st.doc.entities[si].tile_w = nw
+                                        changed_west = true
+                                    }
+                                }
+                                .FloorGap => {
+                                    let right_e = st.doc.entities[si].x_px + std.num.max(1u32, st.doc.entities[si].tile_w).to_f32() * 32.0f32
+                                    let raw_w = std.f32.max(32.0f32, right_e - cur_px)
+                                    let nw = std.num.clamp(((raw_w / 32.0f32) + 0.5f32).to_u32(), 1u32, 16u32)
+                                    let nx = std.f32.max(0.0f32, right_e - nw.to_f32() * 32.0f32)
+                                    if nw != st.doc.entities[si].tile_w || nx != st.doc.entities[si].x_px {
+                                        st.doc.entities[si].x_px = nx
+                                        st.doc.entities[si].tile_w = nw
+                                        changed_west = true
+                                    }
+                                }
+                                .Rail => {
+                                    let right_e = st.doc.entities[si].x_px + std.num.max(1u32, st.doc.entities[si].tile_w).to_f32() * 16.0f32
+                                    let raw_w = std.f32.max(16.0f32, right_e - cur_px)
+                                    let nw = std.num.clamp(((raw_w / 16.0f32) + 0.5f32).to_u32(), 1u32, 30u32)
+                                    let nx = std.f32.max(0.0f32, right_e - nw.to_f32() * 16.0f32)
+                                    if nw != st.doc.entities[si].tile_w || nx != st.doc.entities[si].x_px {
+                                        st.doc.entities[si].x_px = nx
+                                        st.doc.entities[si].tile_w = nw
+                                        st.doc.entities[si].rail_w_px = nw.to_f32() * 16.0f32
+                                        changed_west = true
+                                    }
+                                }
+                                .SensorZone => {
+                                    let cur_w = if st.doc.entities[si].rail_w_px > 0.0f32 { st.doc.entities[si].rail_w_px } else { std.num.max(1u32, st.doc.entities[si].tile_w).to_f32() * 48.0f32 }
+                                    let right_e = st.doc.entities[si].x_px + cur_w
+                                    let nw_px = std.f32.clamp(mango_studio_core.snap_coord_step(right_e - cur_px, step_px), 32.0f32, 480.0f32)
+                                    let nx = std.f32.max(0.0f32, right_e - nw_px)
+                                    if nw_px != st.doc.entities[si].rail_w_px || nx != st.doc.entities[si].x_px {
+                                        st.doc.entities[si].x_px = nx
+                                        st.doc.entities[si].rail_w_px = nw_px
+                                        changed_west = true
+                                    }
+                                }
+                                .Bridge | .FloatPlatform | .SpikeRow | .SpikePlatform => {
+                                    let right_e = st.doc.entities[si].x_px + std.num.max(1u32, st.doc.entities[si].tile_w).to_f32() * 16.0f32
+                                    let raw_w = std.f32.max(16.0f32, right_e - cur_px)
+                                    let nw = std.num.clamp(((raw_w / 16.0f32) + 0.5f32).to_u32(), 1u32, 24u32)
+                                    let nx = std.f32.max(0.0f32, right_e - nw.to_f32() * 16.0f32)
+                                    if nw != st.doc.entities[si].tile_w || nx != st.doc.entities[si].x_px {
+                                        st.doc.entities[si].x_px = nx
+                                        st.doc.entities[si].tile_w = nw
+                                        changed_west = true
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if changed_west { mark_doc_dirty_3d(mut st.doc) }
                         }
                         _ => {
                             let raw_x = cur_px + st.gizmo_3d_drag_off_x

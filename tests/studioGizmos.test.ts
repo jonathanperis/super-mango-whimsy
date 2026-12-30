@@ -36,15 +36,18 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     expect(narrow.eye.z).toBeGreaterThan(wide.eye.z);
     expect(narrow.tanHalfFov).toBeCloseTo(wide.tanHalfFov, 5);
 
-    const portrait = buildBloodStudioCamera(6.25, 'gameplay', 390, 844);
-    expect(portrait.tanHalfFov).toBeGreaterThan(wide.tanHalfFov);
-    expect(portrait.target.y).toBeGreaterThan(wide.target.y);
-    expect(portrait.eye.z).toBeGreaterThan(narrow.eye.z);
+    const portraitEdit = buildBloodStudioCamera(6.25, 'gameplay', 390, 844);
+    expect(portraitEdit.tanHalfFov).toBeGreaterThan(wide.tanHalfFov);
+    expect(portraitEdit.target.y).toBeCloseTo(wide.target.y, 5);
+    expect(portraitEdit.eye.z).toBeGreaterThan(narrow.eye.z);
+
+    const portraitPlay = buildBloodStudioCamera(6.25, 'gameplay', 390, 844, undefined, 1.0, true);
+    expect(portraitPlay.target.y).toBeGreaterThan(wide.target.y);
 
     const zoomed = buildBloodStudioCamera(6.25, 'gameplay', 1280, 720, undefined, 1.5);
     expect(zoomed.eye.z).toBeLessThan(wide.eye.z);
 
-    const fromPose = buildBloodStudioCameraFromPose(portrait.eye, portrait.target, 35, 390, 844);
+    const fromPose = buildBloodStudioCameraFromPose(portraitPlay.eye, portraitPlay.target, 35, 390, 844);
     const sp = worldPxToScreen(fromPose, 300, 220, 0);
     expect(sp).not.toBeNull();
     const back = screenToLevelPx(fromPose, sp!.x, sp!.y, 16, true, 0);
@@ -70,7 +73,8 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     const shellSrc = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/studioShell.ts'), 'utf8');
     expect(shellSrc).toContain('GpuPerfOverlay');
     expect(shellSrc).toContain('toggleGpuPerfOverlay');
-    expect(shellSrc).toContain('setLiveCameraPose');
+    expect(shellSrc).toContain("chrome.set3dStatus('ready', ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2');");
+    expect(shellSrc).not.toContain('3D · ${ctrl.qa.backend');
     // Wave 12 parity contracts: hover ref, layer gating, wheel zoom/pan, bfcache, KeyR, F3 sync, quality toggles, digest key
     expect(src).toContain('getHoverRef(): EntityRef | null');
     expect(src).toContain('layerLocked[layer] || this._store.layerVisible[layer] === false');

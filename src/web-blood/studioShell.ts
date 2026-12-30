@@ -2893,7 +2893,7 @@ export async function bootBloodStudio(): Promise<void> {
         dof: true,
         bloom: studioQuality !== 'balanced',
       });
-      chrome.set3dStatus('ready', `3D · ${ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`);
+      chrome.set3dStatus('ready', ctrl.qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2');
       scheduleSyncToWasm(true);
       gizmos?.resize();
       gizmos?.render();
