@@ -335,13 +335,13 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.prev_yellow_stars = 0u32
     sess.prev_red_stars = 0u32
     sess.prev_buds = 0u32
-    sess.prev_lives = 3u32
+    sess.prev_lives = sess.fw.initial_lives
     sess.step_cadence_t = 0.0f32
     sess.climb_cadence_t = 0.0f32
     sess.wonder_mix = 0.0f32
     sess.score = 0u32
-    sess.lives = 3u32
-    sess.next_life_score = 1000u32
+    sess.lives = sess.fw.initial_lives
+    sess.next_life_score = sess.fw.score_per_life
     sess.last_bud_reward_packed = 0u32
     sess.bloom_hop_count = 0u32
     sess.last_waterfall_intensity = 0.0f32
@@ -1647,13 +1647,13 @@ pub fn mango_web_step_and_render(
                             sess.last_bud_reward_packed = rep.bud_bloom_reward.to_u32() | (sess.bloom_hop_count << 8u32)
                             sess.renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32)
                         }
-                        sess.score = sess.fw.coins_collected * 100u32 + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
+                        sess.score = sess.fw.coins_collected * sess.fw.coin_score + sess.fw.stomps * 200u32 + sess.fw.wonder_coins_collected * 500u32 + sess.fw.bonus_score
                         if rep.extra_life_gained {
                             sess.lives = std.num.min(99u32, sess.lives + 1u32)
                         }
                         while sess.score >= sess.next_life_score {
-                            sess.lives = sess.lives + 1u32
-                            sess.next_life_score = sess.next_life_score + 1000u32
+                            sess.lives = std.num.min(99u32, sess.lives + 1u32)
+                            sess.next_life_score = sess.next_life_score + sess.fw.score_per_life
                         }
                         if sess.lives > sess.prev_lives {
                             sfx_mask = sfx_mask | SFX_EXTRA_LIFE
@@ -1672,7 +1672,7 @@ pub fn mango_web_step_and_render(
                         sess.hud.green_stars = rep.green_stars_collected
                         sess.hud.star_power_sec = rep.star_power_timer
                         sess.hud.timer_sec = sess.hud.timer_sec + dt
-                        if rep.game_over {
+                        if rep.game_over || rep.life_lost {
                             if sess.pack_runner.is_active() {
                                 let (go, left) = sess.pack_runner.on_player_death()
                                 sess.hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
@@ -1693,7 +1693,19 @@ pub fn mango_web_step_and_render(
                                     sess.hud.hearts = sess.fw.hearts
                                 }
                             } else {
-                                sess.hud.game_over = true
+                                if sess.lives > 0u32 { sess.lives = sess.lives - 1u32 }
+                                sess.prev_lives = sess.lives
+                                if sess.lives > 0u32 {
+                                    sess.fw.respawn_at_checkpoint()
+                                    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                    sess.hud.hearts = sess.fw.hearts
+                                    sess.hud.game_over = false
+                                    sess.hud.toast_text = "Checkpoint Respawn · x${sess.lives}"
+                                    sess.toast_timer = 2.4f32
+                                } else {
+                                    sess.hud.hearts = 0u32
+                                    sess.hud.game_over = true
+                                }
                             }
                         } else if rep.goal_reached {
                             let all_c = sess.total_coins == 0u32 || rep.coins_collected >= sess.total_coins

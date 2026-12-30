@@ -1185,6 +1185,7 @@ pub fn run_interactive(
         seed_mock_workshop(mut st, ws1_j, ws2_j)
     }
     let hud = mango_studio_core.CampaignHudState.new(st.doc.name, st.doc.biome, 1u32, 1u32)
+    let campaign_lives = fw.initial_lives
     hud.steam_online = mango_steam.is_online()
     hud.ach_unlocked = mango_steam.MangoSteamSys.ach_unlocked_count()
     hud.endless_mode = endless.is_active()
@@ -1855,7 +1856,7 @@ pub fn run_interactive(
                 hud.green_stars = rep.green_stars_collected
                 hud.star_power_sec = rep.star_power_timer
                 hud.timer_sec = hud.timer_sec + dt
-                if rep.game_over {
+                if rep.game_over || rep.life_lost {
                     if pack_runner.is_active() {
                         let (go, left) = pack_runner.on_player_death()
                         hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
@@ -1880,7 +1881,19 @@ pub fn run_interactive(
                             hud.hearts = fw.hearts
                         }
                     } else {
-                        hud.game_over = true
+                        if campaign_lives > 0u32 { campaign_lives = campaign_lives - 1u32 }
+                        if campaign_lives > 0u32 {
+                            fw.respawn_at_checkpoint()
+                            cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                            afb = mango_render.AudioFeedbackTracker.new()
+                            hud.hearts = fw.hearts
+                            hud.game_over = false
+                            hud.toast_text = "Checkpoint Respawn · x${campaign_lives}"
+                            toast_timer = 2.4f32
+                        } else {
+                            hud.hearts = 0u32
+                            hud.game_over = true
+                        }
                     }
                 } else if rep.goal_reached {
                     let total_c = renderer.stage.coins.len().to_u32()
@@ -2014,6 +2027,7 @@ pub fn run_interactive(
                     hud.max_hearts = fw.max_hearts
                     hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
                     hud.paused = false; hud.victory = false; hud.game_over = false
+                    campaign_lives = fw.initial_lives
                     update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Playing, 0u32)
                 } else {
                     saved_campaign_stage_id = if hud.active_world > 0u32 && hud.active_phase > 0u32 {
@@ -2195,6 +2209,7 @@ pub fn run_interactive(
                 hud.max_hearts = fw.max_hearts
                 hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
                 hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
+                campaign_lives = fw.initial_lives
                 let ls_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
                 let ls_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
                 update_rich_presence(hud.stage_name, ls_pc, hud.biome, ls_mode, if endless.is_active() { endless.streak } else { 0u32 })

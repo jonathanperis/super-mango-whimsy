@@ -125,6 +125,7 @@ pub struct MangoFletchStepReport {
     pub nearest_waterfall_x: f32 = 0.0f32
     pub nearest_saw_intensity: f32 = 0.0f32
     pub nearest_saw_x: f32 = 0.0f32
+    pub life_lost: bool = false
 }
 
 pub const FW_WIRE_REVEAL: u8 = 0u8
@@ -187,6 +188,7 @@ pub const FW_SENSOR_STAR_POWER: u8 = 15u8
 pub const FW_SENSOR_RED_STAR: u8 = 16u8
 pub const FW_SENSOR_WONDER_BUD: u8 = 17u8
 pub const FW_SENSOR_SECRET_STASH: u8 = 18u8
+pub const FW_SENSOR_WATER_GAP: u8 = 19u8
 
 pub const FW_PLAT_SINE: u8 = 0u8
 pub const FW_PLAT_RAIL: u8 = 1u8

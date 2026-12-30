@@ -447,7 +447,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
             if arr.at(i) is .Some(item) {
                 let mode = doc_str(item, "mode", "PENDULUM")
                 axe_traps.push(StageAxeDesc {
-                    pillar_x_px: doc_f32(item, "pillar_x", 0.0f32),
+                    pillar_x_px: doc_f32(item, "pillar_x", 0.0f32) + 24.0f32,
                     y_px: doc_f32(item, "y", 124.0f32),
                     is_spin: mode == "SPIN",
                 })
