@@ -961,19 +961,21 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Bouncepads (sculpted coil + cap with 0.52s squash/rebound spring animation + 2.4m proximity breathe)
-    if !r.shared_kit.spring_coil_gpu.is_none() && !r.shared_kit.spring_cap_gpu.is_none() {
+    // Bouncepads (real bouncepad.glb Base/Cap/Spring with 0.52s squash/rebound spring animation + 2.4m proximity breathe; procedural fallback only when GLB absent)
+    let bpad_opt = bank.find_model_idx("bouncepad")
+    let has_proc_bpad = !r.shared_kit.spring_coil_gpu.is_none() && !r.shared_kit.spring_cap_gpu.is_none()
+    if bpad_opt is .Some(_) || has_proc_bpad {
         let hero_mx = mango_core.wx(pose.x_px).to_f32()
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
             let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
-            let by_base = terrace_top_y_at_px(r.stage, bp.x_px + 24.0f32) + 0.04f32
+            let by_base = terrace_top_y_at_px(r.stage, bp.x_px + 24.0f32)
             if use_live && bp.parent_uid_hash != 0u64 {
                 if fw_nth_bounce_sensor(fw, i) is .Some(bsi) {
                     let bs = fw.sensors[bsi]
                     let y_off: f32 = if bp.is_high { 0.22f32 } else if bp.is_medium { 0.20f32 } else { 0.18f32 }
                     bx = bs.pos.x
-                    by_base = bs.pos.y - y_off + 0.04f32
+                    by_base = bs.pos.y - y_off
                 }
             }
             if bx >= lo && bx <= hi {
@@ -995,31 +997,31 @@ priv fn draw_stage_entities(
                 let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
                 let bp_tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
                 let cap_c = bouncepad_cap_color(r.stage.biome, bp_tier)
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))
-                let coil_c = match r.stage.biome {
-                    .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
-                    .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(248u8, 224u8, 142u8),
-                    _ => fletch_core.Rgba.rgb(232u8, 240u8, 250u8),
+                if bpad_opt is .Some(bpad) {
+                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))
+                    draw_gpu_model(bank.models[bpad], m, cap_c)
+                } else {
+                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
+                    let coil_c = match r.stage.biome {
+                        .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
+                        .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(248u8, 224u8, 142u8),
+                        _ => fletch_core.Rgba.rgb(232u8, 240u8, 250u8),
+                    }
+                    fletch_3d.set_material_3d(fletch_3d.Material3D {
+                        albedo: coil_c, metallic: 0.84f32, roughness: 0.14f32, specular: 0.96f32,
+                        emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+                    })
+                    reset_procedural_material_state()
+                    fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32))
+                    fletch_3d.draw_mesh_gpu(r.shared_kit.spring_coil_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                    fletch_3d.set_material_3d(fletch_3d.Material3D {
+                        albedo: cap_c, metallic: 0.06f32, roughness: 0.28f32, specular: 0.42f32,
+                        emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+                    })
+                    fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.45f32, 0.14f32))
+                    fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: coil_c, metallic: 0.84f32, roughness: 0.14f32, specular: 0.96f32,
-                    emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
-                })
-                reset_procedural_material_state()
-                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32))
-                fletch_3d.draw_mesh_gpu(r.shared_kit.spring_coil_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: cap_c, metallic: 0.06f32, roughness: 0.28f32, specular: 0.42f32,
-                    emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
-                })
-                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.45f32, 0.14f32))
-                fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
-        }
-    } else if bank.find_model_idx("bouncepad") is .Some(bpad) {
-        let bp_insts = collect_bouncepad_instances(r, lo, hi)
-        if bp_insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[bpad], bp_insts)
         }
     }
     // Checkpoints (base-grounded at y=0, emerald-gold pop + flag wave once activated in live play!)
@@ -1485,9 +1487,20 @@ priv fn draw_stage_entities(
             if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
         }
     }
-    // Fire flames use sculpted orange-gold procedural mesh (live syncs to 4-state FwFlame geyser cycle!)
+    // Fire & blue flames use real flame.glb (FlameOuter + FlameInnerCore styled identically to Three.js _styleFlameNode; procedural fallback only when GLB absent)
+    let flame_glb_opt = bank.find_model_idx("flame")
     if use_live && fw.flames.len() > 0u64 {
-        if !r.shared_kit.fire_flame_gpu.is_none() {
+        if flame_glb_opt is .Some(flid) {
+            for i in 0..fw.flames.len() {
+                let fl = fw.flames[i]
+                if fl.state == 0u8 { continue }
+                if fl.pos.x >= lo && fl.pos.x <= hi {
+                    let flicker = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 11.0f32 + i.to_f32() * 1.7f32)
+                    let qf_rot = math.Quat.from_axis_angle(math.Vec3.Z, -fl.angle_deg * 0.0174532925f32)
+                    draw_flame_model(bank.models[flid], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.95f32, 0.95f32 * flicker, 0.95f32), qf_rot, math.Vec3.new(fl.pos.x, fl.pos.y, FLOOR_Z_CENTER + 0.08f32)), fl.is_fire)
+                }
+            }
+        } else if !r.shared_kit.fire_flame_gpu.is_none() {
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
                 metallic: 0.0f32, roughness: 0.30f32, specular: 0.0f32,
@@ -1506,20 +1519,26 @@ priv fn draw_stage_entities(
                 }
             }
         }
-        if bank.find_model_idx("flame") is .Some(flid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
-            for i in 0..fw.flames.len() {
-                let fl = fw.flames[i]
-                if fl.is_fire || fl.state == 0u8 { continue }
-                if fl.pos.x >= lo && fl.pos.x <= hi {
-                    let qf_rot = math.Quat.from_axis_angle(math.Vec3.Z, -fl.angle_deg * 0.0174532925f32)
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, qf_rot, math.Vec3.new(fl.pos.x, fl.pos.y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(92u8, 224u8, 255u8)))
+    } else {
+        if flame_glb_opt is .Some(flid) {
+            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+            for i in 0..r.stage.fire_flames.len() {
+                let x = mango_core.wx(r.stage.fire_flames[i].to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let fy = floor_top_y + 0.04f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + i.to_f32())) * 0.22f32
+                    let flicker = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 11.0f32 + i.to_f32() * 1.7f32)
+                    draw_flame_model(bank.models[flid], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.95f32, 0.95f32 * flicker, 0.95f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), true)
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[flid], insts) }
-        }
-    } else {
-        if r.stage.fire_flames.len() > 0u64 && !r.shared_kit.fire_flame_gpu.is_none() {
+            for i in 0..r.stage.blue_flames.len() {
+                let x = mango_core.wx(r.stage.blue_flames[i].to_f64()).to_f32()
+                if x >= lo && x <= hi {
+                    let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + i.to_f32() + 0.8f32)) * 1.6f32
+                    let bflick = 0.86f32 + 0.14f32 * std.f32.sin(time_sec * 12.0f32 + i.to_f32())
+                    draw_flame_model(bank.models[flid], math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.95f32, 0.95f32 * bflick, 0.95f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), false)
+                }
+            }
+        } else if r.stage.fire_flames.len() > 0u64 && !r.shared_kit.fire_flame_gpu.is_none() {
             let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
@@ -1535,33 +1554,6 @@ priv fn draw_stage_entities(
                     let flicker = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 11.0f32 + i.to_f32() * 1.7f32)
                     fletch_3d.draw_mesh_gpu(r.shared_kit.fire_flame_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.68f32, 0.72f32 * flicker, 0.68f32), math.Quat.IDENTITY, math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
                     fletch_3d.draw_sphere(math.Vec3.new(x, fy + 0.08f32, FLOOR_Z_CENTER + 0.14f32), 0.14f32 * flicker, 5u32, 7u32, fletch_core.Rgba.rgb(255u8, 224u8, 120u8))
-                }
-            }
-        }
-        if r.stage.blue_flames.len() > 0u64 {
-            if bank.find_model_idx("flame") is .Some(flid) {
-                let insts: Vec<fletch_3d.Instance3D> = []
-                let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
-                for i in 0..r.stage.blue_flames.len() {
-                    let x = mango_core.wx(r.stage.blue_flames[i].to_f64()).to_f32()
-                    if x >= lo && x <= hi {
-                        let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + i.to_f32() + 0.8f32)) * 1.6f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, fy, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(92u8, 224u8, 255u8)))
-                    }
-                }
-                if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[flid], insts) }
-                reset_procedural_material_state()
-                fletch_3d.set_material_3d(fletch_3d.Material3D {
-                    albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
-                    emissive: fletch_core.Rgba.rgb(92u8, 224u8, 255u8), emissive_strength: 1.4f32,
-                })
-                for i in 0..r.stage.blue_flames.len() {
-                    let x = mango_core.wx(r.stage.blue_flames[i].to_f64()).to_f32()
-                    if x >= lo && x <= hi {
-                        let fy = floor_top_y - 0.10f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + i.to_f32() + 0.8f32)) * 1.6f32
-                        let bflick = 0.86f32 + 0.14f32 * std.f32.sin(time_sec * 12.0f32 + i.to_f32())
-                        fletch_3d.draw_sphere(math.Vec3.new(x, fy + 0.08f32, FLOOR_Z_CENTER + 0.14f32), 0.13f32 * bflick, 5u32, 7u32, fletch_core.Rgba.rgb(180u8, 246u8, 255u8))
-                    }
                 }
             }
         }

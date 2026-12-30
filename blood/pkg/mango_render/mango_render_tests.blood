@@ -2408,3 +2408,104 @@ test "wave22_platform_tile_non_overlapping_bounds" {
     }
 }
 
+test "wave23_real_glb_bouncepad_and_flame_materials" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let g_outer = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_cube(0.8f32, 0.8f32, 0.4f32, fletch_core.WHITE))
+        let g_core = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_cube(0.4f32, 0.4f32, 0.5f32, fletch_core.WHITE))
+        let fparts: Vec<GpuModelPart> = [
+            GpuModelPart {
+                gpu_mesh: g_outer,
+                material: fletch_3d.Material3D { albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.14f32, specular: 0.1f32, emissive: fletch_core.BLACK, emissive_strength: 0.0f32 },
+                pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+                material_ext: fletch_3d.Material3DExt.ggx(),
+                texture: fletch_core.TextureId.NONE,
+                transform: math.Mat4.IDENTITY,
+                is_petal: false,
+                is_tintable: false,
+            },
+            GpuModelPart {
+                gpu_mesh: g_core,
+                material: fletch_3d.Material3D { albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.08f32, specular: 0.1f32, emissive: fletch_core.BLACK, emissive_strength: 0.0f32 },
+                pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+                material_ext: fletch_3d.Material3DExt.ggx(),
+                texture: fletch_core.TextureId.NONE,
+                transform: math.Mat4.IDENTITY,
+                is_petal: false,
+                is_tintable: false,
+            },
+        ]
+        let fmodel = GpuModel {
+            key: "flame",
+            parts: move fparts,
+            owned_textures: [],
+            bounds: math.Aabb.new(math.Vec3.new(-0.4f32, -0.4f32, -0.2f32), math.Vec3.new(0.4f32, 0.4f32, 0.25f32)),
+        }
+        let cam = fletch_3d.Camera3D {
+            position: math.Vec3.new(0.0f32, 0.0f32, 2.2f32),
+            target: math.Vec3.ZERO,
+            up: math.Vec3.Y,
+            fovy: 45.0f32,
+            z_near: 0.2f32,
+            z_far: 20.0f32,
+        }
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_3d.begin_mode_3d(cam)
+        draw_flame_model(fmodel, math.Mat4.IDENTITY, true)
+        fletch_3d.end_mode_3d()
+        let c_fire = fletch_2d.image_get_pixel(fletch.Headless.snapshot_image(), 26u32, 18u32)
+        assert c_fire.r > c_fire.b
+
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_3d.begin_mode_3d(cam)
+        draw_flame_model(fmodel, math.Mat4.IDENTITY, false)
+        fletch_3d.end_mode_3d()
+        let c_blue = fletch_2d.image_get_pixel(fletch.Headless.snapshot_image(), 26u32, 18u32)
+        assert c_blue.b > c_blue.r
+
+        let g_cap = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_cube(0.5f32, 0.2f32, 0.4f32, fletch_core.WHITE))
+        let g_base = fletch_3d.load_mesh_gpu(fletch_3d.gen_mesh_cube(0.5f32, 0.2f32, 0.4f32, fletch_core.WHITE))
+        let bparts: Vec<GpuModelPart> = [
+            GpuModelPart {
+                gpu_mesh: g_cap,
+                material: fletch_3d.Material3D { albedo: fletch_core.WHITE, metallic: 0.04f32, roughness: 0.24f32, specular: 0.42f32, emissive: fletch_core.BLACK, emissive_strength: 0.0f32 },
+                pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+                material_ext: fletch_3d.Material3DExt.ggx(),
+                texture: fletch_core.TextureId.NONE,
+                transform: math.Mat4.from_translation(math.Vec3.new(-0.35f32, 0.0f32, 0.0f32)),
+                is_petal: false,
+                is_tintable: true,
+            },
+            GpuModelPart {
+                gpu_mesh: g_base,
+                material: fletch_3d.Material3D { albedo: fletch_core.WHITE, metallic: 0.04f32, roughness: 0.24f32, specular: 0.42f32, emissive: fletch_core.BLACK, emissive_strength: 0.0f32 },
+                pbr_maps: fletch_3d.PbrMaterialMaps.default(),
+                material_ext: fletch_3d.Material3DExt.ggx(),
+                texture: fletch_core.TextureId.NONE,
+                transform: math.Mat4.from_translation(math.Vec3.new(0.35f32, 0.0f32, 0.0f32)),
+                is_petal: false,
+                is_tintable: false,
+            },
+        ]
+        let bmodel = GpuModel {
+            key: "bouncepad",
+            parts: move bparts,
+            owned_textures: [],
+            bounds: math.Aabb.new(math.Vec3.new(-0.6f32, -0.1f32, -0.2f32), math.Vec3.new(0.6f32, 0.1f32, 0.2f32)),
+        }
+        fletch_2d.clear_background(fletch_core.BLACK)
+        fletch_3d.begin_mode_3d(cam)
+        draw_gpu_model(bmodel, math.Mat4.IDENTITY, fletch_core.Rgba.rgb(255u8, 40u8, 40u8))
+        fletch_3d.end_mode_3d()
+        let img_b = fletch.Headless.snapshot_image()
+        let c_cap = fletch_2d.image_get_pixel(img_b, 24u32, 18u32)
+        let c_base = fletch_2d.image_get_pixel(img_b, 40u32, 18u32)
+        assert c_cap.r > c_cap.g
+        assert c_base.g >= c_cap.g && c_base.b > c_cap.b
+
+        let _ = fletch_3d.unload_mesh_gpu(g_outer)
+        let _ = fletch_3d.unload_mesh_gpu(g_core)
+        let _ = fletch_3d.unload_mesh_gpu(g_cap)
+        let _ = fletch_3d.unload_mesh_gpu(g_base)
+    }
+}
+

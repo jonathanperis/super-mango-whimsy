@@ -439,7 +439,10 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_signpost = key == "signpost"
         let is_flag_banner = key == "checkpoint_flag" && p.material.albedo.r.to_i32() > p.material.albedo.g.to_i32() + 60i32
         let is_flag_finial = key == "checkpoint_flag" && p.material.metallic > 0.5f32
-        let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else { true }
+        let is_bounce_cap = key == "bouncepad" && p.material.metallic < 0.25f32
+        let is_bounce_coil = key == "bouncepad" && p.material.metallic >= 0.80f32
+        let is_bounce_base = key == "bouncepad" && !is_bounce_cap && !is_bounce_coil
+        let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else if key == "bouncepad" { is_bounce_cap } else { true }
         let disable_vcol = (key == "signpost" || key == "waterwheel" || key == "bridge_plank" || key == "bridge_post" || key == "float_platform") && p.material.metallic < 0.05f32 && !is_float_rune
         let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket" || key == "ladder_rail_post" || key == "ladder_rung" || key == "rope_segment" || key == "float_platform"
         let gid = if is_mountain {
@@ -655,6 +658,36 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 specular: 0.92f32,
                 emissive: fletch_core.Rgba.rgb(108u8, 46u8, 238u8),
                 emissive_strength: 0.26f32,
+            }
+        } else if is_bounce_cap {
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.45f32, 0.14f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.04f32,
+                roughness: 0.24f32,
+                specular: 0.42f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_bounce_coil {
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.85f32, 0.08f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(230u8, 238u8, 250u8),
+                metallic: 0.84f32,
+                roughness: 0.14f32,
+                specular: 0.96f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            }
+        } else if is_bounce_base {
+            upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.35f32, 0.18f32)
+            fletch_3d.Material3D {
+                albedo: fletch_core.Rgba.rgb(32u8, 42u8, 60u8),
+                metallic: 0.68f32,
+                roughness: 0.30f32,
+                specular: 0.72f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
             }
         } else if p.material.metallic > 0.65f32 && p.texture.is_none() {
             if is_gold_metal {
@@ -1342,6 +1375,62 @@ pub fn draw_wonder_bud_model(
         fletch_3d.set_material_3d(mat)
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(p.material_ext)
+        fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, fletch_core.WHITE)
+    }
+}
+
+pub fn draw_flame_model(
+    m: view GpuModel,
+    world: math.Mat4,
+    is_fire: bool,
+) needs { fletch_3d.Draw3D } {
+    for i in 0..m.parts.len() {
+        let p: view GpuModelPart = m.parts[i]
+        let is_core = p.material.roughness <= 0.10f32 || (m.parts.len() >= 2u64 && i == 1u64)
+        let mat = if is_fire {
+            if is_core {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(255u8, 248u8, 220u8),
+                    metallic: 0.0f32,
+                    roughness: 0.12f32,
+                    specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(255u8, 228u8, 136u8),
+                    emissive_strength: 2.35f32,
+                }
+            } else {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(255u8, 90u8, 18u8),
+                    metallic: 0.0f32,
+                    roughness: 0.22f32,
+                    specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(255u8, 112u8, 22u8),
+                    emissive_strength: 1.45f32,
+                }
+            }
+        } else {
+            if is_core {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(234u8, 255u8, 255u8),
+                    metallic: 0.0f32,
+                    roughness: 0.12f32,
+                    specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(156u8, 244u8, 255u8),
+                    emissive_strength: 2.25f32,
+                }
+            } else {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(14u8, 164u8, 240u8),
+                    metallic: 0.0f32,
+                    roughness: 0.22f32,
+                    specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(26u8, 200u8, 255u8),
+                    emissive_strength: 1.35f32,
+                }
+            }
+        }
+        fletch_3d.set_material_3d(mat)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
         fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, fletch_core.WHITE)
     }
 }
