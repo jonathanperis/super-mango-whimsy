@@ -1634,6 +1634,40 @@ priv fn draw_qr_widget(mut st: StudioAppState, rect: fletch_core.Rect, payload: 
     }
 }
 
+/// Draws post-blit Playtest overlays (`CLEAR CHECK VERIFIED!` banner and Col Debug telemetry chip)
+/// on top of the live 3D preview pane so the 3D quad never occludes `[Spd]`/`[Step]` buttons.
+pub fn draw_playtest_hud_overlays(
+    mut ui: fletch_ui.UiContext,
+    split_first: fletch_core.Rect,
+    mut st: StudioAppState,
+) needs { fletch_2d.Draw } {
+    if st.modal != .None || st.mode != .Playtest { return }
+    if st.playtest_goal_reached {
+        fletch_2d.draw_rectangle(split_first.x + 8, split_first.y + 34, 240, 26, fletch_core.Rgba.rgb(40u8, 178u8, 106u8))
+        ui.draw_text_at("CLEAR CHECK VERIFIED!", split_first.x + 18, split_first.y + 41, fletch_core.WHITE)
+    }
+    if st.show_collision_debug && split_first.w >= 260 && split_first.h >= 84 {
+        let chip_w = std.num.min(480, split_first.w - 16)
+        let chip_x = split_first.x + 8
+        let chip_y = split_first.y + split_first.h - 30
+        fletch_2d.draw_rectangle(chip_x, chip_y, chip_w, 22, fletch_core.Rgba.new(10u8, 16u8, 28u8, 218u8))
+        let gnd_lbl = if st.playtest_grounded { "GND" } else { "AIR" }
+        let spd_lbl = playtest_time_scale_label(st.playtest_time_scale)
+        let vx_i = (st.playtest_player_vx * 48.0f32).to_i32()
+        let vy_i = (-st.playtest_player_vy * 48.0f32).to_i32()
+        ui.draw_text_at("VX:${vx_i} VY:${vy_i} ${gnd_lbl} ${spd_lbl} #${st.playtest_step_count}", chip_x + 6, chip_y + 4, fletch_core.Rgba.rgb(168u8, 232u8, 255u8))
+        if chip_w >= 320 {
+            if fletch_ui.ui_button(mut ui, 262u32, fletch_core.Rect { x: chip_x + chip_w - 94, y: chip_y + 1, w: 44, h: 20 }, "Spd") {
+                st.playtest_time_scale = next_playtest_time_scale(st.playtest_time_scale)
+            }
+            if fletch_ui.ui_button(mut ui, 263u32, fletch_core.Rect { x: chip_x + chip_w - 46, y: chip_y + 1, w: 44, h: 20 }, "Step") {
+                st.playtest_time_scale = 0.0f32
+                st.playtest_step_once = true
+            }
+        }
+    }
+}
+
 /// Runs one full immediate-mode Studio frame (`needs { fletch_2d.Draw }` only -> `caps: []`).
 /// Returns `preview_rect` so the host draws the live 3D HDR diorama inside the right split-pane.
 pub fn draw_studio_frame(
@@ -1846,31 +1880,6 @@ pub fn draw_studio_frame(
             st.wonder_preview = !st.wonder_preview
         }
     }
-    if st.mode == .Playtest && st.playtest_goal_reached {
-        fletch_2d.draw_rectangle(split.first.x + 8, split.first.y + 34, 240, 26, fletch_core.Rgba.rgb(40u8, 178u8, 106u8))
-        ui.draw_text_at("CLEAR CHECK VERIFIED!", split.first.x + 18, split.first.y + 41, fletch_core.WHITE)
-    }
-    if st.show_collision_debug && st.mode == .Playtest && st.modal == .None && split.first.w >= 260 && split.first.h >= 84 {
-        let chip_w = std.num.min(480, split.first.w - 16)
-        let chip_x = split.first.x + 8
-        let chip_y = split.first.y + split.first.h - 30
-        fletch_2d.draw_rectangle(chip_x, chip_y, chip_w, 22, fletch_core.Rgba.new(10u8, 16u8, 28u8, 218u8))
-        let gnd_lbl = if st.playtest_grounded { "GND" } else { "AIR" }
-        let spd_lbl = playtest_time_scale_label(st.playtest_time_scale)
-        let vx_i = (st.playtest_player_vx * 48.0f32).to_i32()
-        let vy_i = (-st.playtest_player_vy * 48.0f32).to_i32()
-        ui.draw_text_at("VX:${vx_i} VY:${vy_i} ${gnd_lbl} ${spd_lbl} #${st.playtest_step_count}", chip_x + 6, chip_y + 4, fletch_core.Rgba.rgb(168u8, 232u8, 255u8))
-        if chip_w >= 320 {
-            if fletch_ui.ui_button(mut ui, 262u32, fletch_core.Rect { x: chip_x + chip_w - 94, y: chip_y + 1, w: 44, h: 20 }, "Spd") {
-                st.playtest_time_scale = next_playtest_time_scale(st.playtest_time_scale)
-            }
-            if fletch_ui.ui_button(mut ui, 263u32, fletch_core.Rect { x: chip_x + chip_w - 46, y: chip_y + 1, w: 44, h: 20 }, "Step") {
-                st.playtest_time_scale = 0.0f32
-                st.playtest_step_once = true
-            }
-        }
-    }
-
     // 3. Side Dock (Palette / Inspector / Layers / Pacing)
     if show_dock {
         let dx = if is_wide { work_w } else { std.num.max(0, vw - dock_w) }
