@@ -86,23 +86,7 @@ function readSceneHdr(memory, ptr) {
   };
 }
 
-function createCanvas2dBackend(canvas, width, height, e) {
-  const ctx = canvas.getContext("2d");
-  const byteLen = width * height * 4;
-  let fbPtr = e.blood_alloc(byteLen, 16) >>> 0;
-  if (!fbPtr) throw new Error("blood_alloc failed for framebuffer");
-  return {
-    name: "canvas2d",
-    render(_e, _p, tick) {
-      e.fletch_web_render_demo_rgba(width, height, tick >>> 0, fbPtr, byteLen);
-      const view = new Uint8ClampedArray(e.memory.buffer, fbPtr, byteLen);
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(view), width, height), 0, 0);
-    },
-    dispose() {
-      if (fbPtr) { e.blood_free(fbPtr, byteLen); fbPtr = 0; }
-    },
-  };
-}
+// Canvas2D fallback and mountFletchWeb live lazily in demos.mjs to keep bridge.mjs lean.
 
 export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn, onAudioStop = null) {
   let node = null;
@@ -222,7 +206,7 @@ export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn
       node.port.postMessage({ type: "push", left, right }, [left.buffer, right.buffer]);
       return true;
     } catch {
-      // Clear worklet needPending latch immediately via stop+fallback so audio never stalls silent (B01).
+      // Reset worklet latch via stop+fallback.
       const r = activeRate;
       stop(false);
       triggerFallback(r);
@@ -341,105 +325,8 @@ export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn
   };
 }
 
-export async function mountFletchWeb({
-  wasmUrl,
-  canvas,
-  width = 320,
-  height = 240,
-  preferredBackend = "auto",
-  onFrame = null,
-  onAudioStop = null,
-}) {
-  const res = await fetch(wasmUrl);
-  if (!res.ok) throw new Error(`fetch ${wasmUrl} failed (${res.status})`);
-  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
-  const e = instance.exports;
-  if (typeof e.__wasm_call_ctors === "function") e.__wasm_call_ctors();
-  canvas.width = width;
-  canvas.height = height;
-  let backend = null;
-  let m15Scratch = null;
-  let inputCtl = null;
-  if (preferredBackend !== "canvas2d") {
-    try {
-      m15Scratch = allocM15Scratch(e);
-      backend = await createM15WebRenderer({ canvas, width, height, preferredBackend, onFallback: (ev) => { if (ev?.canvas) inputCtl?.rebindCanvas(ev.canvas); } });
-    } catch (err) {
-      if (m15Scratch) { freeM15Scratch(e, m15Scratch); m15Scratch = null; }
-      if (preferredBackend !== "auto") throw err;
-    }
-  }
-  if (!backend && (preferredBackend === "auto" || preferredBackend === "canvas2d")) {
-    backend = createCanvas2dBackend(canvas, width, height, e);
-  }
-  if (!backend) throw new Error(`requested backend "${preferredBackend}" unavailable`);
-  inputCtl = attachWebInputListeners(backend.canvas || canvas);
-  let tick = 0, rafId = 0, audioCtx = null, disposed = false, tonePhase = 0;
-  let tonePtr = 0, toneCap = 0;
-  const step = () => {
-    if (disposed) return;
-    inputCtl.pollGamepads();
-    if (m15Scratch) backend.render(e, m15Scratch, tick >>> 0);
-    else backend.render(e, null, tick >>> 0);
-    if (disposed) return;
-    if (onFrame) onFrame(tick >>> 0);
-    tick = (tick + 1) >>> 0;
-    rafId = requestAnimationFrame(step);
-  };
-  const mixTone = (frames = 4096, sr = 48000, freq = 440, cont = false) => {
-    if (disposed) return null;
-    const floats = frames * 2, bytes = floats * 4;
-    if (bytes > toneCap) {
-      if (tonePtr) e.blood_free(tonePtr, toneCap);
-      tonePtr = e.blood_alloc(bytes, 16) >>> 0;
-      toneCap = tonePtr ? bytes : 0;
-    }
-    if (!tonePtr) throw new Error("blood_alloc failed for PCM buffer");
-    if (cont && typeof e.fletch_web_mix_sine_stereo_phase === "function") {
-      tonePhase = e.fletch_web_mix_sine_stereo_phase(sr, freq, tonePhase, tonePtr, floats);
-    } else {
-      e.fletch_web_mix_sine_stereo(sr, freq, tonePtr, floats);
-    }
-    return new Float32Array(e.memory.buffer, tonePtr, floats).slice();
-  };
-  const playTestTone = (freq = 440, sr = 48000, frames = 4800) => {
-    if (disposed) return;
-    if (!audioCtx) audioCtx = new AudioContext({ sampleRate: sr });
-    const pcm = mixTone(frames, sr, freq, false);
-    if (!pcm) return;
-    const buf = audioCtx.createBuffer(2, frames, sr);
-    const l = buf.getChannelData(0), r = buf.getChannelData(1);
-    for (let i = 0; i < frames; i++) { l[i] = pcm[i * 2]; r[i] = pcm[i * 2 + 1]; }
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf; src.connect(audioCtx.destination); src.start();
-  };
-  const audioStreamer = createAudioStreamer(
-    (sr) => (audioCtx || (audioCtx = new AudioContext({ sampleRate: sr }))),
-    (frames, sr) => mixTone(frames, sr, 440, true),
-    (sr) => playTestTone(440, sr, 4800),
-    onAudioStop,
-  );
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    cancelAnimationFrame(rafId);
-    audioStreamer.stop(true);
-    inputCtl.dispose();
-    if (tonePtr) { e.blood_free(tonePtr, toneCap); tonePtr = 0; toneCap = 0; }
-    backend.dispose();
-    if (m15Scratch) freeM15Scratch(e, m15Scratch);
-    if (audioCtx) { try { Promise.resolve(audioCtx.close()).catch(() => {}); } catch {} audioCtx = null; }
-  };
-  try { step(); } catch (err) { dispose(); throw err; }
-  return {
-    backend: backend.name,
-    input: inputCtl.state,
-    playTestTone,
-    startAudioStream: (sr = 48000) => audioStreamer.start(sr),
-    stopAudioStream: () => { tonePhase = 0; audioStreamer.stop(); },
-    isAudioStreaming: () => audioStreamer.isStreaming(),
-    dispose,
-  };
+export async function mountFletchWeb(opts) {
+  return (await import("./demos.mjs")).mountFletchWeb(opts);
 }
 
 const M15_MAX_V3 = 16384;
@@ -456,7 +343,7 @@ const M15_MAX_SD3 = 128;
 const M15_MAX_D3X = 256;
 const M15_MAX_INST = 512;
 const M15_MAX_D2X = 128;
-const M15_MAX_RTD = 16;
+const M15_MAX_RTD = 32;
 const M15_MAX_PFX = 24;
 const M15_ENV_BYTES = 144;
 const M15_ENV_BUF_BYTES = 160;
@@ -492,7 +379,7 @@ function resolveM15Limits(overrides = null) {
     const v = overrides[k];
     if (typeof v === "number" && Number.isFinite(v)) {
       const iv = Math.floor(v);
-      if (iv >= 1) out[k] = k === "maxRtd" ? Math.min(64, iv) : iv;
+      if (iv >= 1) out[k] = k === "maxRtd" ? Math.min(127, iv) : iv;
     }
   }
   return out;
@@ -781,10 +668,15 @@ function readM15RtDescs(memory, ptr, count, pool) {
     const pad1 = u[b + 7];
     let o = out[i];
     if (!o) {
-      o = { rtSlot: 0, texSlot: 0, width: 0, height: 0, clearRgba: 0, samples: 0, passOrder: 0, depthTexSlot: 0, hdr: false, copyDepthFromRt: 0, copyColorFromRt: 0 };
+      o = { rtSlot: 0, passSlot: 0, physSlot: 0, preserveColor: false, preserveDepth: false, texSlot: 0, width: 0, height: 0, clearRgba: 0, samples: 0, passOrder: 0, depthTexSlot: 0, hdr: false, copyDepthFromRt: 0, copyColorFromRt: 0 };
       out[i] = o;
     }
-    o.rtSlot = u[b]; o.texSlot = u[b + 1]; o.width = u[b + 2]; o.height = u[b + 3];
+    const rawSlot = u[b];
+    const passSlot = rawSlot & 0xFF;
+    const physSlot = ((rawSlot >>> 8) & 0xFF) || passSlot;
+    o.rtSlot = passSlot; o.passSlot = passSlot; o.physSlot = physSlot;
+    o.preserveColor = (rawSlot & 0x10000) !== 0; o.preserveDepth = (rawSlot & 0x20000) !== 0;
+    o.texSlot = u[b + 1]; o.width = u[b + 2]; o.height = u[b + 3];
     o.clearRgba = u[b + 4]; o.samples = u[b + 5]; o.passOrder = u[b + 6];
     o.depthTexSlot = pad1 & 0xFFFF; o.hdr = (pad1 & 0x10000) !== 0;
     o.copyDepthFromRt = (pad1 >>> 17) & 0xFF; o.copyColorFromRt = (pad1 >>> 25) & 0x7F;
@@ -843,16 +735,18 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   ]);
   let lost = false;
   let disposed = false;
+  const reportErr = (ev) => {
+    if (!disposed && typeof opts?.onUncapturedError === "function") try { opts.onUncapturedError(ev); } catch {}
+  };
   device.lost?.then?.((info) => {
     lost = true;
-    if (!disposed && typeof opts?.onDeviceLost === "function") opts.onDeviceLost(info);
-  });
-  device.addEventListener?.("uncapturederror", (ev) => {
-    if (!disposed && typeof opts?.onUncapturedError === "function") opts.onUncapturedError(ev);
-  });
+    if (!disposed && typeof opts?.onDeviceLost === "function") return opts.onDeviceLost(info);
+  })?.catch?.(() => {});
+  device.addEventListener?.("uncapturederror", reportErr);
   const compressedTexMask = 3 | (hasBc ? (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) : 0) | (hasAstc ? (1 << 6) | (1 << 7) : 0);
   const ctx = canvas.getContext("webgpu");
   if (!ctx) { disposed = true; lost = true; device.destroy(); return null; }
+  try {
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 
@@ -1148,7 +1042,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (m.type === "error") {
           sawError = true;
           const err = new Error(`${label} WGSL error (${m.lineNum}:${m.linePos}): ${m.message}`);
-          if (typeof opts?.onUncapturedError === "function") opts.onUncapturedError({ error: err });
+          if (typeof opts?.onUncapturedError === "function") reportErr({ error: err });
           else console.error(err);
         }
       }
@@ -1157,7 +1051,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
   const syncSeen = new Set(), seenTexSlots = new Set(), texMap = new Map(), texAnisoMap = new Map();
   const seenRtSlots = new Set(), rtMap = new Map(), depthMap = new Map(), rtBySlot = new Map();
-  const orderedRts = [], rtVisited = new Set(), rtVisiting = new Set(), copiedDepthRts = new Set(), copiedColorRts = new Set();
+  const orderedRts = [], rtVisited = new Set(), rtVisiting = new Set(), copiedDepthRts = new Set();
   const envF32 = new Float32Array(envStaging.buffer, envStaging.byteOffset, 36);
   const ext3dF32 = new Float32Array(ext3dStaging.buffer, ext3dStaging.byteOffset, 44);
   let c3dDrawsU32 = new Uint32Array(0);
@@ -1373,7 +1267,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     }
   };
 
-  // Upload or evict retained static GPU meshes exported by `FrameControl.export_gpu_meshes`.
+  // Sync retained GPU meshes.
   const syncMeshes = (descs, vertsBytes, indicesBytes) => {
     if (lost || disposed) return;
     syncSeen.clear(); const alive = syncSeen;
@@ -1561,33 +1455,41 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       }
 
       const maxRtd = Math.max(M15_MAX_RTD, (lim && lim.maxRtd) || M15_MAX_RTD);
-      const needVp = ((1 + maxRtd) * M15_VP_STRIDE) / 4;
-      if (needVp > vpStaging.length) vpStaging = new Float32Array(needVp);
+      const maxPhysRtd = Math.min(127, maxRtd);
       seenRtSlots.clear(); rtMap.clear(); depthMap.clear();
-      vpStaging[0] = curW; vpStaging[1] = curH;
       const dropRtAux = (k) => {
         const sc = stencilCache.get(k); if (sc) { sc.tex.destroy(); stencilCache.delete(k); }
         const sg = screenGrabCache.get(k); if (sg) { sg.tex.destroy(); screenGrabCache.delete(k); }
       };
+      let maxPhysSlot = 0;
       for (const rt of rtds) {
-        if (rt.rtSlot < 1 || rt.rtSlot > maxRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
-        seenRtSlots.add(rt.rtSlot);
-        let cached = rtCache.get(rt.rtSlot);
-        if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.texSlot !== rt.texSlot || cached.depthTexSlot !== rt.depthTexSlot || cached.hdr !== rt.hdr) {
-          if (cached) { cached.colorTex.destroy(); cached.depthTex.destroy(); dropRtAux(rt.rtSlot); }
-          const colorFmt = rt.hdr ? "rgba16float" : "rgba8unorm";
-          const colorTex = device.createTexture({ size: [rt.width, rt.height], format: colorFmt, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
-          const dTex = device.createTexture({ size: [rt.width, rt.height], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
-          const cv = colorTex.createView();
-          const dv = dTex.createView();
-          cached = { colorTex, depthTex: dTex, colorView: cv, depthView: dv, depthViewId: nextViewId++, w: rt.width, h: rt.height, texSlot: rt.texSlot, depthTexSlot: rt.depthTexSlot, hdr: rt.hdr, ent: makeTexEntries(cv) };
-          rtCache.set(rt.rtSlot, cached);
-          c3dShBgCache.clear();
-          invalidatePbr = true;
+        if (rt.passSlot < 1 || rt.passSlot > 127 || rt.physSlot < 1 || rt.physSlot > maxPhysRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
+        if (rt.physSlot > maxPhysSlot) maxPhysSlot = rt.physSlot;
+        let cached = rtCache.get(rt.physSlot);
+        if (!seenRtSlots.has(rt.physSlot)) {
+          seenRtSlots.add(rt.physSlot);
+          if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.texSlot !== rt.texSlot || cached.depthTexSlot !== rt.depthTexSlot || cached.hdr !== rt.hdr) {
+            if (cached) { cached.colorTex.destroy(); cached.depthTex.destroy(); dropRtAux(rt.physSlot); }
+            const colorFmt = rt.hdr ? "rgba16float" : "rgba8unorm";
+            const colorTex = device.createTexture({ size: [rt.width, rt.height], format: colorFmt, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+            const dTex = device.createTexture({ size: [rt.width, rt.height], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+            const cv = colorTex.createView();
+            const dv = dTex.createView();
+            cached = { colorTex, depthTex: dTex, colorView: cv, depthView: dv, depthViewId: nextViewId++, w: rt.width, h: rt.height, texSlot: rt.texSlot, depthTexSlot: rt.depthTexSlot, hdr: rt.hdr, ent: makeTexEntries(cv) };
+            rtCache.set(rt.physSlot, cached);
+            c3dShBgCache.clear();
+            invalidatePbr = true;
+          }
         }
-        rtMap.set(rt.rtSlot, { desc: rt, colorView: cached.colorView, depthView: cached.depthView, depthViewId: cached.depthViewId, ent: cached.ent });
-        const b = (rt.rtSlot * M15_VP_STRIDE) / 4;
-        vpStaging[b] = rt.width; vpStaging[b + 1] = rt.height;
+        rtMap.set(rt.passSlot, { desc: rt, colorView: cached.colorView, depthView: cached.depthView, depthViewId: cached.depthViewId, ent: cached.ent });
+      }
+      const needVp = ((1 + maxPhysSlot) * M15_VP_STRIDE) / 4;
+      if (needVp > vpStaging.length) vpStaging = new Float32Array(needVp);
+      vpStaging[0] = curW; vpStaging[1] = curH;
+      for (const physSlot of seenRtSlots) {
+        const c = rtCache.get(physSlot);
+        const b = (physSlot * M15_VP_STRIDE) / 4;
+        vpStaging[b] = c.w; vpStaging[b + 1] = c.h;
       }
       for (const [rtSlot, cached] of rtCache.entries()) {
         if (!seenRtSlots.has(rtSlot)) {
@@ -1635,10 +1537,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         ib2 = ensureGpuBuf(ib2, d.i2Count * 4, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST).buf;
         device.queue.writeBuffer(ib2, 0, mv.u8.subarray(s.i2.p, s.i2.p + d.i2Count * 4));
       }
-      const g2 = ensureGpuBuf(ub2, vpStaging.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+      const g2 = ensureGpuBuf(ub2, needVp * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       ub2 = g2.buf;
       if (g2.grown) bg2Cache.clear();
-      device.queue.writeBuffer(ub2, 0, vpStaging);
+      device.queue.writeBuffer(ub2, 0, vpStaging, 0, needVp);
       envStaging.set(mv.u8.subarray(s.env.p, s.env.p + M15_ENV_BYTES), 0);
       device.queue.writeBuffer(ubEnvNoTex, 0, envStaging);
       {
@@ -1658,7 +1560,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         ef[41] = 1.0;
       }
       const extCount = ext3dPalCount > 0 ? ext3dPalCount : 1;
-      const needExtBytes = (1 + maxRtd) * extCount * M15_EXT3D_STRIDE;
+      const sliceBytes = extCount * M15_EXT3D_STRIDE;
+      const needExtBytes = (1 + maxPhysSlot) * sliceBytes;
       const ge = ensureGpuBuf(ubExt3d, needExtBytes, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       ubExt3d = ge.buf;
       if (needExtBytes > ext3dPerRtStaging.byteLength) {
@@ -1674,19 +1577,22 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           ext3dPerRtF32[fOff + 42] = vpW;
           ext3dPerRtF32[fOff + 43] = vpH;
         }
+        const sOff = slotIdx * sliceBytes;
+        device.queue.writeBuffer(ubExt3d, sOff, ext3dPerRtStaging, sOff, sliceBytes);
       };
       writeExtSlice(0, curW, curH);
-      for (const rt of rtds) {
-        if (rt.rtSlot >= 1 && rt.rtSlot <= maxRtd) writeExtSlice(rt.rtSlot, rt.width, rt.height);
+      for (const physSlot of seenRtSlots) {
+        const c = rtCache.get(physSlot);
+        writeExtSlice(physSlot, c.w, c.h);
       }
-      device.queue.writeBuffer(ubExt3d, 0, ext3dPerRtStaging, 0, needExtBytes);
       hasExt3dPending = false;
       ext3dPalCount = 0;
       const frameExtIdx = ext3dDrawIdx;
       ext3dDrawIdx = null;
       const extOffFor = (rtSlot, d3i) => {
+        const phys = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.physSlot || rtSlot) : 0;
         const ei = (frameExtIdx && d3i < frameExtIdx.length && frameExtIdx[d3i] < extCount) ? frameExtIdx[d3i] : 0;
-        return (rtSlot * extCount + ei) * M15_EXT3D_STRIDE;
+        return (phys * extCount + ei) * M15_EXT3D_STRIDE;
       };
       if (ge.grown) { rebuildC3dUBgs(); rebuildEnvBgs(shadowView || dummyShadowView); }
       envC1Staging.set(envStaging.subarray(0, M15_ENV_BYTES), 0);
@@ -2042,7 +1948,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       const emit2dAndPfx = (pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, cur) => {
         const selfTex = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.texSlot || 0) : 0;
         const selfDepth = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.depthTexSlot || 0) : 0;
-        const vpOff = rtSlot * M15_VP_STRIDE;
+        const vpPhys = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.physSlot || rtSlot) : 0;
+        const vpOff = vpPhys * M15_VP_STRIDE;
         while (cur.di < d2x.length || cur.pi < pfxs.length || cur.ci < c2ds.length) {
           while (cur.di < d2x.length) {
             const it = d2x[cur.di];
@@ -2096,7 +2003,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const blendIdx = decodeBlend2d(pf.flags);
             const safeSrc = (selfTex !== 0 && pf.srcTexSlot === selfTex) ? 0 : pf.srcTexSlot;
             const ent = texMap.get(safeSrc) || whiteEnt;
-            const dEnt = pf.depthTexSlot !== 0 ? depthMap.get(pf.depthTexSlot) : null;
+            const safeDepth = (selfDepth !== 0 && pf.depthTexSlot === selfDepth) ? 0 : pf.depthTexSlot;
+            const dEnt = safeDepth !== 0 ? depthMap.get(safeDepth) : null;
             let pfxBg = ent.bgPfx;
             if (dEnt) {
               const key = `${ent.viewId}:${dEnt.viewId}`;
@@ -2123,6 +2031,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           } else {
             const c2 = c2ds[cur.ci];
             const cEnt = c2dShaderCache.get(`${c2.slot}:${c2.gen}`);
+            let scRect = null;
+            if ((c2.flags & 32) !== 0) {
+              scRect = clampScissor(c2.scX, c2.scY, c2.scW, c2.scH, vpW, vpH);
+              if (scRect.w <= 0 || scRect.h <= 0) { cur.ci += 1; continue; }
+            }
             if (cEnt && cEnt.usesScreen && cur.grabbedCi !== cur.ci) {
               return { kind: "grab", ci: cur.ci };
             }
@@ -2131,16 +2044,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const stArg = useSt ? ((c2.stencilMode >= 1 && c2.stencilMode <= 4) ? c2.stencilMode : 0) : -1;
             const cPipe = getC2dPipe(c2.slot, c2.gen, pipes.fmt, blendIdx, stArg);
             if (!cPipe) continue;
-            if ((c2.flags & 32) !== 0) {
-              const sc = clampScissor(c2.scX, c2.scY, c2.scW, c2.scH, vpW, vpH);
-              if (sc.w <= 0 || sc.h <= 0) continue;
-              pass.setScissorRect(sc.x, sc.y, sc.w, sc.h);
+            if (scRect) {
+              pass.setScissorRect(scRect.x, scRect.y, scRect.w, scRect.h);
             } else {
               pass.setScissorRect(0, 0, vpW, vpH);
             }
             const safeSrc = (selfTex !== 0 && c2.srcTexSlot === selfTex) ? 0 : c2.srcTexSlot;
             const ent = texMap.get(safeSrc) || whiteEnt;
-            const dEnt = c2.depthTexSlot !== 0 ? depthMap.get(c2.depthTexSlot) : null;
+            const safeDepth = (selfDepth !== 0 && c2.depthTexSlot === selfDepth) ? 0 : c2.depthTexSlot;
+            const dEnt = safeDepth !== 0 ? depthMap.get(safeDepth) : null;
             const dView = dEnt ? dEnt.view : dummyShadowView;
             const dId = dEnt ? dEnt.viewId : 0;
             const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
@@ -2190,11 +2102,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         return null;
       };
 
-      const run2dPass = (colorTex, colorView, colorFmt, colorLoadOp, colorClear, pipes, rtSlot, vpW, vpH, overlayMode) => {
+      const run2dPass = (colorTex, colorView, colorFmt, colorLoadOp, colorClear, pipes, rtSlot, vpW, vpH, overlayMode, physSlot = rtSlot, preserveDepth = false) => {
         const useSt = d2x.some((it) => ((it.flags >>> 8) & 255) === rtSlot && (overlayMode === null || ((it.flags & 1) !== 0) === overlayMode) && it.stencilMode !== 0)
           || c2ds.some((c2) => c2.targetRt === rtSlot && (overlayMode === null || ((c2.flags & 1) !== 0) === overlayMode) && c2.stencilMode !== 0);
-        const stView = useSt ? ensureStencilView(rtSlot, vpW, vpH) : null;
-        let stLoad = stencilInited.has(rtSlot) ? "load" : "clear";
+        const stView = useSt ? ensureStencilView(physSlot, vpW, vpH) : null;
+        let stLoad = (preserveDepth || stencilInited.has(physSlot)) ? "load" : "clear";
         let stClear = 0;
         let cLoad = colorLoadOp;
         const cur = { di: 0, pi: 0, ci: 0, grabbedCi: -1, screenView: null, screenViewId: 0 };
@@ -2204,14 +2116,14 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           const desc = { colorAttachments: [att] };
           if (useSt) {
             desc.depthStencilAttachment = { view: stView, stencilLoadOp: stLoad, stencilStoreOp: "store", stencilClearValue: stClear };
-            stencilInited.add(rtSlot);
+            stencilInited.add(physSlot);
           }
           const pass = enc.beginRenderPass(desc);
           const req = emit2dAndPfx(pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, cur);
           pass.end();
           if (req === null) break;
           if (req.kind === "grab") {
-            const grab = ensureScreenGrab(rtSlot, colorFmt, vpW, vpH);
+            const grab = ensureScreenGrab(physSlot, colorFmt, vpW, vpH);
             enc.copyTextureToTexture({ texture: colorTex }, { texture: grab.tex }, [vpW, vpH, 1]);
             cur.grabbedCi = req.ci;
             cur.screenView = grab.view;
@@ -2227,57 +2139,85 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         }
       };
 
-      // 2. Offscreen GPU RenderTexture2D passes ordered by `passOrder` + topological depth/color-copy order so producers populate texMap/depthMap before consumers (W02/W03).
+      // 2. Offscreen GPU RT passes in topological order.
       const byPass = [...rtds].sort((a, b) => (a.passOrder || 0x7FFFFFFF) - (b.passOrder || 0x7FFFFFFF));
-      rtBySlot.clear(); for (const rt of byPass) rtBySlot.set(rt.rtSlot, rt);
+      rtBySlot.clear(); for (const rt of byPass) rtBySlot.set(rt.passSlot, rt);
       orderedRts.length = 0; rtVisited.clear(); rtVisiting.clear();
       const visitRt = (rt) => {
-        if (!rt || rtVisited.has(rt.rtSlot) || rtVisiting.has(rt.rtSlot)) return;
-        rtVisiting.add(rt.rtSlot);
-        if (rt.copyDepthFromRt > 0 && rt.copyDepthFromRt !== rt.rtSlot) {
+        if (!rt || rtVisited.has(rt.passSlot) || rtVisiting.has(rt.passSlot)) return;
+        rtVisiting.add(rt.passSlot);
+        if (rt.copyDepthFromRt > 0 && rt.copyDepthFromRt !== rt.passSlot) {
           visitRt(rtBySlot.get(rt.copyDepthFromRt));
         }
-        if (rt.copyColorFromRt > 0 && rt.copyColorFromRt !== rt.rtSlot) {
+        if (rt.copyColorFromRt > 0 && rt.copyColorFromRt !== rt.passSlot) {
           visitRt(rtBySlot.get(rt.copyColorFromRt));
         }
-        rtVisiting.delete(rt.rtSlot);
-        rtVisited.add(rt.rtSlot);
+        rtVisiting.delete(rt.passSlot);
+        rtVisited.add(rt.passSlot);
         orderedRts.push(rt);
       };
       for (const rt of byPass) visitRt(rt);
       copiedDepthRts.clear();
-      copiedColorRts.clear();
       for (const rt of orderedRts) {
-        const entry = rtMap.get(rt.rtSlot);
+        const entry = rtMap.get(rt.passSlot);
         if (!entry) continue;
         const rtColorFmt = rt.hdr ? "rgba16float" : "rgba8unorm";
         const rtPipes = getPipesForFormat(rtColorFmt, "depth32float");
-        const srcCached = rtCache.get(rt.rtSlot);
-        run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, copiedColorRts.has(rt.rtSlot) ? "load" : "clear", unpackClear(rt.clearRgba), rtPipes, rt.rtSlot, rt.width, rt.height, false);
-        const has3dP0 = d3x.some((item) => (item.targetRt & 0xFF) === rt.rtSlot && (item.texSlot & 0x01000000) === 0);
-        const has3dP1 = d3x.some((item) => (item.targetRt & 0xFF) === rt.rtSlot && (item.texSlot & 0x01000000) !== 0);
-        const rtHasSky = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === rt.rtSlot;
+        const srcCached = rtCache.get(rt.physSlot);
+        let didCopyColor = false;
+        let didCopyDepth = false;
+        if (srcCached && rt.copyColorFromRt > 0) {
+          const cSrcRt = rtBySlot.get(rt.copyColorFromRt);
+          const cSrc = (cSrcRt && cSrcRt.physSlot !== rt.physSlot) ? rtCache.get(cSrcRt.physSlot) : null;
+          if (cSrc && cSrc.w === srcCached.w && cSrc.h === srcCached.h && cSrc.hdr === srcCached.hdr) {
+            enc.copyTextureToTexture({ texture: cSrc.colorTex }, { texture: srcCached.colorTex }, [srcCached.w, srcCached.h, 1]);
+            didCopyColor = true;
+          }
+        }
+        if (srcCached && rt.copyDepthFromRt > 0 && !copiedDepthRts.has(rt.passSlot)) {
+          const dSrcRt = rtBySlot.get(rt.copyDepthFromRt);
+          const dSrc = (dSrcRt && dSrcRt.physSlot !== rt.physSlot) ? rtCache.get(dSrcRt.physSlot) : null;
+          if (dSrc && dSrc.w === srcCached.w && dSrc.h === srcCached.h) {
+            enc.copyTextureToTexture({ texture: dSrc.depthTex }, { texture: srcCached.depthTex }, [srcCached.w, srcCached.h, 1]);
+            didCopyDepth = true;
+          }
+        }
+        const loadColor = rt.preserveColor || didCopyColor;
+        const loadDepth = rt.preserveDepth || didCopyDepth || copiedDepthRts.has(rt.passSlot);
+        copiedDepthRts.delete(rt.passSlot);
+        if (!rt.preserveColor && !rt.preserveDepth) stencilInited.delete(rt.physSlot);
+        run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, loadColor ? "load" : "clear", unpackClear(rt.clearRgba), rtPipes, rt.passSlot, rt.width, rt.height, false, rt.physSlot, rt.preserveDepth);
+        const has3dP0 = d3x.some((item) => (item.targetRt & 0xFF) === rt.passSlot && (item.texSlot & 0x01000000) === 0);
+        const has3dP1 = d3x.some((item) => (item.targetRt & 0xFF) === rt.passSlot && (item.texSlot & 0x01000000) !== 0);
+        const rtHasSky = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === rt.passSlot;
         if (has3dP0 || rtHasSky) {
           const rp3 = enc.beginRenderPass({
             colorAttachments: [{ view: entry.colorView, loadOp: "load", storeOp: "store" }],
-            depthStencilAttachment: { view: entry.depthView, depthClearValue: 1.0, depthLoadOp: copiedDepthRts.has(rt.rtSlot) ? "load" : "clear", depthStoreOp: "store" },
+            depthStencilAttachment: { view: entry.depthView, depthClearValue: 1.0, depthLoadOp: loadDepth ? "load" : "clear", depthStoreOp: "store" },
           });
-          emit3dList(rp3, rtPipes, rt.rtSlot, rtHasSky, 0);
+          emit3dList(rp3, rtPipes, rt.passSlot, rtHasSky, 0);
           rp3.end();
-        } else if (rt.depthTexSlot !== 0 && !copiedDepthRts.has(rt.rtSlot)) {
+        } else if (rt.depthTexSlot !== 0 && !loadDepth) {
           const rpd = enc.beginRenderPass({
             colorAttachments: [],
             depthStencilAttachment: { view: entry.depthView, depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "store" },
           });
           rpd.end();
         }
-        if (srcCached) {
+        if (has3dP1 && srcCached) {
+          const rtOrd = orderedRts.indexOf(rt);
           for (const dstRt of orderedRts) {
-            if (dstRt.copyDepthFromRt === rt.rtSlot && dstRt.rtSlot !== rt.rtSlot) {
-              const dstCached = rtCache.get(dstRt.rtSlot);
+            if (dstRt.copyDepthFromRt === rt.passSlot && dstRt.physSlot !== rt.physSlot) {
+              const dstOrd = orderedRts.indexOf(dstRt);
+              let clash = false;
+              for (let k = rtOrd + 1; k < dstOrd; k++) {
+                if (orderedRts[k].physSlot === dstRt.physSlot) { clash = true; break; }
+              }
+              if (clash) continue;
+              const dstCached = rtCache.get(dstRt.physSlot);
               if (dstCached && dstCached.w === srcCached.w && dstCached.h === srcCached.h) {
                 enc.copyTextureToTexture({ texture: srcCached.depthTex }, { texture: dstCached.depthTex }, [srcCached.w, srcCached.h, 1]);
-                copiedDepthRts.add(dstRt.rtSlot);
+                copiedDepthRts.add(dstRt.passSlot);
                 if (dstRt.depthTexSlot !== 0) depthMap.set(dstRt.depthTexSlot, { view: dstCached.depthView, viewId: dstCached.depthViewId });
               }
             }
@@ -2288,31 +2228,20 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             colorAttachments: [{ view: entry.colorView, loadOp: "load", storeOp: "store" }],
             depthStencilAttachment: { view: entry.depthView, depthLoadOp: "load", depthStoreOp: "store" },
           });
-          emit3dList(rp3p1, rtPipes, rt.rtSlot, false, 1);
+          emit3dList(rp3p1, rtPipes, rt.passSlot, false, 1);
           rp3p1.end();
         }
-        if (rt.depthTexSlot !== 0 && !copiedDepthRts.has(rt.rtSlot)) depthMap.set(rt.depthTexSlot, { view: entry.depthView, viewId: entry.depthViewId });
-        const hasRtPfx = pfxs.some((pf) => pf.targetRt === rt.rtSlot && (pf.flags & 1) !== 0);
-        const hasRtOverlay2d = d2x.some((item) => ((item.flags >>> 8) & 255) === rt.rtSlot && (item.flags & 1) !== 0);
-        const hasRtC2d = c2ds.some((c2) => c2.targetRt === rt.rtSlot && (c2.flags & 1) !== 0);
+        if (rt.depthTexSlot !== 0) depthMap.set(rt.depthTexSlot, { view: entry.depthView, viewId: entry.depthViewId });
+        const hasRtPfx = pfxs.some((pf) => pf.targetRt === rt.passSlot && (pf.flags & 1) !== 0);
+        const hasRtOverlay2d = d2x.some((item) => ((item.flags >>> 8) & 255) === rt.passSlot && (item.flags & 1) !== 0);
+        const hasRtC2d = c2ds.some((c2) => c2.targetRt === rt.passSlot && (c2.flags & 1) !== 0);
         if (hasRtPfx || hasRtOverlay2d || hasRtC2d) {
-          run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, "load", null, rtPipes, rt.rtSlot, rt.width, rt.height, true);
-        }
-        if (srcCached) {
-          for (const dstRt of orderedRts) {
-            if (dstRt.copyColorFromRt === rt.rtSlot && dstRt.rtSlot !== rt.rtSlot) {
-              const dstCached = rtCache.get(dstRt.rtSlot);
-              if (dstCached && dstCached.w === srcCached.w && dstCached.h === srcCached.h && dstCached.hdr === srcCached.hdr) {
-                enc.copyTextureToTexture({ texture: srcCached.colorTex }, { texture: dstCached.colorTex }, [srcCached.w, srcCached.h, 1]);
-                copiedColorRts.add(dstRt.rtSlot);
-              }
-            }
-          }
+          run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, "load", null, rtPipes, rt.passSlot, rt.width, rt.height, true, rt.physSlot, true);
         }
         if (rt.texSlot !== 0) texMap.set(rt.texSlot, entry.ent);
       }
 
-      // 3. Main canvas pass (clear + bg 2D/PostFX -> depth-attached 3D + skybox -> overlay 2D/PostFX HUD).
+      // 3. Main pass (2D bg -> 3D/sky -> 2D overlay).
       const mainPipes = getPipesForFormat(format, "depth24plus");
       const targetTex = ctx.getCurrentTexture();
       const targetView = targetTex.createView();
@@ -2344,7 +2273,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     let invalidated = false;
     for (const cd of descs || []) {
       if (!cd.slot || cd.fmt > 7 || (compressedTexMask & (1 << cd.fmt)) === 0) continue;
-      if (cd.width < 1 || cd.height < 1 || cd.mipCount < 1 || cd.mipCount > 16) continue;
+      if (cd.width < 1 || cd.height < 1 || cd.width > 8192 || cd.height > 8192 || cd.mipCount < 1 || cd.mipCount > 16) continue;
       let maxMips = 1, maxDim = Math.max(cd.width, cd.height);
       while (maxDim > 1) { maxDim >>>= 1; maxMips += 1; }
       if (cd.mipCount > maxMips) continue;
@@ -2399,9 +2328,9 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     }
   };
   const resize = (newW, newH, dpr = 1) => {
-    const scale = (typeof dpr === "number" && Number.isFinite(dpr) && dpr > 0) ? dpr : 1;
-    const pw = Math.max(1, Math.min(8192, Math.round(newW * scale)));
-    const ph = Math.max(1, Math.min(8192, Math.round(newH * scale)));
+    const scale = (Number.isFinite(dpr) && dpr > 0) ? dpr : 1;
+    const pw = Math.max(1, Math.min(8192, Math.round(Number.isFinite(newW) ? newW * scale : curW)));
+    const ph = Math.max(1, Math.min(8192, Math.round(Number.isFinite(newH) ? newH * scale : curH)));
     if (lost || disposed) return { width: curW, height: curH };
     if (pw === curW && ph === curH && canvas.width === pw && canvas.height === ph) return { width: curW, height: curH };
     curW = pw;
@@ -2467,6 +2396,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       device.destroy();
     },
   };
+  } catch (err) {
+    disposed = true; lost = true;
+    try { device.destroy(); } catch {}
+    throw err;
+  }
 }
 
 const DOM_CODE_TO_KEY_INDEX = (() => {
@@ -2661,7 +2595,7 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
       }
       inp.pressed.clear();
       inp.repeat.clear();
-      // By default (touchEmulatesMouse=true) active touches OR MouseButton.Left (bit 0) for single-pointer UI.
+      // Active touches OR MouseButton.Left when touchEmulatesMouse.
       u32[9] = ((inp.mouseButtons & 31) | (touchEmulatesMouse && inp.touches.size > 0 ? 1 : 0)) >>> 0;
       f32[10] = Number.isFinite(inp.mouseX) ? inp.mouseX : 0;
       f32[11] = Number.isFinite(inp.mouseY) ? inp.mouseY : 0;
@@ -2758,7 +2692,16 @@ export function createWebHostHelpers() {
       return Number.isFinite(dpr) && dpr > 0 ? Math.min(8, Math.max(0.25, dpr)) : 1;
     },
     async fetchBytes(url) {
-      const res = await fetch(url);
+      if (typeof url !== "string" || url.length === 0 || url.length > 2048) throw new Error("invalid fetch URL");
+      let target = url;
+      if (typeof globalThis.location?.href === "string") {
+        const u = new URL(url, globalThis.location.href);
+        if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin !== globalThis.location.origin) throw new Error(`refused URL: ${u.href}`);
+        target = u.href;
+      } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !/^https?:/i.test(url)) {
+        throw new Error(`refused URL scheme: ${url}`);
+      }
+      const res = await fetch(target);
       if (!res.ok) throw new Error(`fetch ${url} failed (${res.status})`);
       return new Uint8Array(await res.arrayBuffer());
     },
@@ -2809,6 +2752,7 @@ export function createWebHostHelpers() {
       if (!globalThis.location) return false;
       const s = typeof hash === "string" ? hash : String(hash ?? "");
       if (s.length > 2048) return false;
+      for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 0x20 || c === 0x7F) return false; }
       const norm = s.length === 0 ? "" : (s.startsWith("#") ? s : `#${s}`);
       try {
         globalThis.location.hash = norm;
@@ -2830,7 +2774,7 @@ export function createWebHostHelpers() {
         const baseUrl = new URL(base);
         const baseOrigin = (loc?.origin && loc.origin !== "null") ? loc.origin : baseUrl.origin;
         if (baseOrigin === "null") {
-          if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith("//") || url.startsWith("/\\") || url.startsWith("\\\\")) {
+          if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith("//") || url.startsWith("/\\") || url.startsWith("\\\\") || url.startsWith("\\/")) {
             return false;
           }
         } else {
@@ -3007,49 +2951,66 @@ export async function createM15WebRenderer({
   let active = null;
   activeCanvas.width = curW;
   activeCanvas.height = curH;
-  let glMod = null;
+  let glMod = null, initDone = false, earlyLost = null;
+  const safeCall = (fn, arg) => { if (typeof fn === "function") try { fn(arg); } catch {} };
+  const tryCreateGl = (c) => { try { return glMod.createM15WebGl2Backend(c, curW, curH, glOpts, GL2_SHARED); } catch { return null; } };
   const handleContextRestored = (ev) => {
-    if (!disposed && active && active.name === "webgl2" && glMod) {
+    let ok = true;
+    if (!disposed && active?.name === "webgl2" && glMod) {
       try { active.dispose(); } catch {}
-      const rebuilt = glMod.createM15WebGl2Backend(activeCanvas, curW, curH, glOpts, GL2_SHARED);
+      const rebuilt = tryCreateGl(activeCanvas);
       if (rebuilt) active = rebuilt;
+      else { ok = false; safeCall(onDeviceLost, { reason: "webglcontextrestored-failed", message: "WebGL2 recreate failed" }); }
     }
-    if (!disposed && typeof onContextRestored === "function") onContextRestored(ev);
+    if (!disposed && ok) safeCall(onContextRestored, ev);
   };
-  const glOpts = { onContextLost, onContextRestored: handleContextRestored, onDeviceLost };
+  const glOpts = {
+    onContextLost: (e) => safeCall(onContextLost, e),
+    onContextRestored: handleContextRestored,
+    onDeviceLost: (i) => safeCall(onDeviceLost, i),
+  };
   const handleGpuLost = async (info) => {
-    if (!disposed && preferredBackend === "auto" && fallbackOnLost && active && active.name === "webgpu") {
+    if (!initDone) { earlyLost = info || { reason: "lost", message: "" }; return; }
+    if (!disposed && preferredBackend === "auto" && fallbackOnLost && active?.name === "webgpu") {
       const prevCanvas = activeCanvas;
       try { active.dispose(); } catch {}
-      glMod = await loadWebGl2();
-      if (disposed) return;
-      let glBackend = glMod.createM15WebGl2Backend(activeCanvas, curW, curH, glOpts, GL2_SHARED);
-      if (!glBackend && activeCanvas.parentNode && typeof document !== "undefined" && typeof document.createElement === "function") {
-        const nextCanvas = document.createElement("canvas");
-        nextCanvas.id = activeCanvas.id;
-        nextCanvas.className = activeCanvas.className;
-        nextCanvas.style.cssText = activeCanvas.style.cssText;
-        nextCanvas.width = curW;
-        nextCanvas.height = curH;
-        nextCanvas.tabIndex = activeCanvas.tabIndex;
-        if (activeCanvas.ariaLabel) nextCanvas.ariaLabel = activeCanvas.ariaLabel;
-        activeCanvas.parentNode.replaceChild(nextCanvas, activeCanvas);
-        activeCanvas = nextCanvas;
-        glBackend = glMod.createM15WebGl2Backend(activeCanvas, curW, curH, glOpts, GL2_SHARED);
-      }
-      if (glBackend) {
-        active = glBackend;
-        if (typeof onFallback === "function") {
-          onFallback({ backend: "webgl2", canvas: activeCanvas, previousCanvas: prevCanvas, info });
+      try { glMod = await loadWebGl2(); } catch { glMod = null; }
+      if (!disposed && glMod) {
+        let glBackend = tryCreateGl(activeCanvas);
+        if (!glBackend && activeCanvas.parentNode && typeof document?.createElement === "function") {
+          const nc = document.createElement("canvas");
+          nc.id = activeCanvas.id; nc.className = activeCanvas.className; nc.style.cssText = activeCanvas.style.cssText;
+          nc.width = curW; nc.height = curH; nc.tabIndex = activeCanvas.tabIndex;
+          if (activeCanvas.ariaLabel) nc.ariaLabel = activeCanvas.ariaLabel;
+          glBackend = tryCreateGl(nc);
+          if (glBackend) {
+            try { activeCanvas.parentNode.replaceChild(nc, activeCanvas); activeCanvas = nc; }
+            catch { try { glBackend.dispose(); } catch {} glBackend = null; }
+          }
+        }
+        if (glBackend) {
+          active = glBackend;
+          safeCall(onFallback, { backend: "webgl2", canvas: activeCanvas, previousCanvas: prevCanvas, info });
         }
       }
     }
-    if (!disposed && typeof onDeviceLost === "function") onDeviceLost(info);
+    if (!disposed) safeCall(onDeviceLost, info);
   };
   if (preferredBackend === "auto" || preferredBackend === "webgpu") {
     active = await createM15WebGpuBackend(activeCanvas, curW, curH, { allowSoftwareAdapter, onDeviceLost: handleGpuLost, onUncapturedError });
+    initDone = true;
+    if (active && (earlyLost || active.isLost?.())) {
+      const info = earlyLost || { reason: "lost", message: "WebGPU device lost during init" };
+      earlyLost = null;
+      await handleGpuLost(info);
+      if (active?.name === "webgpu" && active.isLost?.() && preferredBackend === "webgpu") {
+        try { active.dispose(); } catch {}
+        throw new Error("WebGPU device lost during init");
+      }
+    }
     if (!active && preferredBackend === "webgpu") throw new Error("WebGPU requested but unavailable for M15");
   }
+  initDone = true;
   if (!active && (preferredBackend === "auto" || preferredBackend === "webgl2")) {
     glMod = await loadWebGl2();
     active = glMod.createM15WebGl2Backend(activeCanvas, curW, curH, glOpts, GL2_SHARED);
@@ -3098,7 +3059,16 @@ export async function mountM15Web({
   onBeforeRender = null,
   onFrame = null,
 }) {
-  const res = await fetch(wasmUrl);
+  let targetUrl = wasmUrl;
+  if (typeof wasmUrl !== "string" || wasmUrl.length === 0) throw new Error("invalid wasmUrl");
+  if (typeof globalThis.location?.href === "string") {
+    const u = new URL(wasmUrl, globalThis.location.href);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin !== globalThis.location.origin) throw new Error(`refused wasm URL: ${u.href}`);
+    targetUrl = u.href;
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(wasmUrl) && !/^https?:/i.test(wasmUrl)) {
+    throw new Error(`refused wasm URL scheme: ${wasmUrl}`);
+  }
+  const res = await fetch(targetUrl);
   if (!res.ok) throw new Error(`fetch ${wasmUrl} failed (${res.status})`);
   const bytes = await res.arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -3110,7 +3080,7 @@ export async function mountM15Web({
   let backend = null;
   const wrappedOnFallback = (ev) => {
     if (ro && ev && ev.canvas) { ro.disconnect(); ro.observe(ev.canvas); }
-    if (typeof onFallback === "function") onFallback(ev);
+    if (typeof onFallback === "function") try { onFallback(ev); } catch {}
   };
   try {
     backend = await createM15WebRenderer({
