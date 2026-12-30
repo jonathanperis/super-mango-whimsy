@@ -460,27 +460,53 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
     match biome {
         .SunpetalMeadow => {},
         .CanopyGlade => {
-            // Leaf pad deck + warm bark tapered keel + raised midrib ridge
+            // Pillowy mossy leaf cushion + staggered teardrop rim leaf-scale petals + braided bark keel (strictly in [-hw, +hw], y <= 0)
+            let leaf_hi = fletch_core.Rgba.rgb(142u8, 224u8, 88u8)
             let leaf_t = fletch_core.Rgba.rgb(98u8, 192u8, 72u8)
-            let leaf_m = fletch_core.Rgba.rgb(66u8, 152u8, 50u8)
-            let rib_c = fletch_core.Rgba.rgb(166u8, 224u8, 96u8)
-            let bark_c = fletch_core.Rgba.rgb(112u8, 74u8, 46u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.044f32, 0.0f32), math.Vec3.new(hw, 0.044f32, hz), leaf_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.113f32, 0.0f32), math.Vec3.new(hw * 0.94f32, 0.023f32, hz * 0.90f32), leaf_m)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.022f32, hz + 0.018f32), math.Vec3.new(hw * 0.92f32, 0.016f32, 0.016f32), rib_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.173f32, 0.0f32), math.Vec3.new(hw * 0.76f32, 0.035f32, hz * 0.66f32), bark_c)
+            let leaf_m = fletch_core.Rgba.rgb(54u8, 140u8, 46u8)
+            let leaf_tip = fletch_core.Rgba.rgb(156u8, 228u8, 92u8)
+            let bark_d = fletch_core.Rgba.rgb(92u8, 58u8, 34u8)
+            let bark_l = fletch_core.Rgba.rgb(132u8, 88u8, 52u8)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.021f32, 0.0f32), math.Vec3.new(hw, 0.021f32, hz), leaf_hi)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.058f32, 0.0f32), math.Vec3.new(hw * 0.98f32, 0.024f32, hz * 0.96f32), leaf_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 0.92f32, 0.028f32, hz * 0.88f32), leaf_m)
+            // Staggered rounded teardrop rim leaf petals on front & back faces
+            let px_u: [f32; 3] = [-0.098f32, 0.0f32, 0.098f32]
+            for pi_c in 0..3u64 {
+                let lx = px_u[pi_c]
+                bk_sphere(mut m, math.Vec3.new(lx, -0.068f32, hz + 0.012f32), 0.056f32, 0.062f32, 0.032f32, 6u32, 8u32, leaf_tip, leaf_t)
+                bk_sphere(mut m, math.Vec3.new(lx, -0.068f32, -(hz + 0.012f32)), 0.056f32, 0.062f32, 0.032f32, 6u32, 8u32, leaf_tip, leaf_t)
+            }
+            bk_sphere(mut m, math.Vec3.new(-0.049f32, -0.118f32, hz + 0.008f32), 0.052f32, 0.052f32, 0.028f32, 5u32, 8u32, leaf_m, leaf_t)
+            bk_sphere(mut m, math.Vec3.new(0.049f32, -0.118f32, hz + 0.008f32), 0.052f32, 0.052f32, 0.028f32, 5u32, 8u32, leaf_m, leaf_t)
+            // Braided warm chocolate-bark tapered keel
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.168f32, 0.0f32), math.Vec3.new(hw * 0.78f32, 0.036f32, hz * 0.68f32), bark_l)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.220f32, 0.0f32), math.Vec3.new(hw * 0.56f32, 0.028f32, hz * 0.50f32), bark_d)
         },
         .MagmaBasalt => {
-            // Thick beveled charcoal basalt block + glowing molten amber mid-seam + smooth stepped keel + forged rivets
-            let bas_t = fletch_core.Rgba.rgb(118u8, 98u8, 108u8)
-            let bas_b = fletch_core.Rgba.rgb(68u8, 54u8, 64u8)
-            let ember_c = fletch_core.Rgba.rgb(255u8, 164u8, 58u8)
-            let rivet_c = fletch_core.Rgba.rgb(198u8, 164u8, 144u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.080f32, 0.0f32), math.Vec3.new(hw, 0.080f32, hz), bas_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.184f32, 0.0f32), math.Vec3.new(hw * 0.96f32, 0.022f32, hz * 0.96f32), ember_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.254f32, 0.0f32), math.Vec3.new(hw * 0.88f32, 0.046f32, hz * 0.84f32), bas_b)
-            bk_sphere(mut m, math.Vec3.new(-0.092f32, -0.080f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
-            bk_sphere(mut m, math.Vec3.new(0.092f32, -0.080f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
+            // Chiseled dark charcoal-slate block + rust collar + forged corner straps + recessed underside molten vents
+            let bas_top = fletch_core.Rgba.rgb(88u8, 82u8, 98u8)
+            let bas_body = fletch_core.Rgba.rgb(60u8, 54u8, 68u8)
+            let rust_c = fletch_core.Rgba.rgb(138u8, 68u8, 40u8)
+            let keel_c = fletch_core.Rgba.rgb(38u8, 32u8, 44u8)
+            let strap_c = fletch_core.Rgba.rgb(36u8, 32u8, 44u8)
+            let stud_c = fletch_core.Rgba.rgb(228u8, 168u8, 84u8)
+            let vent_lo = fletch_core.Rgba.rgb(255u8, 134u8, 34u8)
+            let vent_hi = fletch_core.Rgba.rgb(255u8, 194u8, 62u8)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.016f32, 0.0f32), math.Vec3.new(hw * 0.98f32, 0.016f32, hz * 0.98f32), bas_top)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.056f32, 0.0f32), math.Vec3.new(hw, 0.038f32, hz), bas_body)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.118f32, 0.0f32), math.Vec3.new(hw * 0.95f32, 0.026f32, hz * 0.94f32), rust_c)
+            // Tapered craggy dark obsidian-charcoal keel
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.194f32, 0.0f32), math.Vec3.new(hw * 0.86f32, 0.050f32, hz * 0.82f32), keel_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.268f32, 0.0f32), math.Vec3.new(hw * 0.64f32, 0.036f32, hz * 0.62f32), keel_c)
+            // Recessed glowing molten amber-orange underside magma vents
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.232f32, hz * 0.64f32), math.Vec3.new(hw * 0.44f32, 0.020f32, 0.044f32), vent_lo)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.268f32, 0.0f32), math.Vec3.new(hw * 0.36f32, 0.016f32, hz * 0.56f32), vent_hi)
+            // Forged-iron corner end straps with bronze studs (strictly inside [-hw, +hw])
+            bk_box(mut m, math.Vec3.new(-(hw - 0.022f32), -0.068f32, 0.0f32), math.Vec3.new(0.020f32, 0.062f32, hz * 1.03f32), strap_c)
+            bk_box(mut m, math.Vec3.new(hw - 0.022f32, -0.068f32, 0.0f32), math.Vec3.new(0.020f32, 0.062f32, hz * 1.03f32), strap_c)
+            bk_sphere(mut m, math.Vec3.new(-(hw - 0.026f32), -0.062f32, hz + 0.016f32), 0.022f32, 0.022f32, 0.016f32, 6u32, 8u32, strap_c, stud_c)
+            bk_sphere(mut m, math.Vec3.new(hw - 0.026f32, -0.062f32, hz + 0.016f32), 0.022f32, 0.022f32, 0.016f32, 6u32, 8u32, strap_c, stud_c)
         },
         .CloudspireSkyway => {
             // Plump overlapping cumulus pillow clusters with zero flat horizontal trim seam

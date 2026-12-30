@@ -40,11 +40,68 @@ pub struct SkinnedPartRuntime {
 pub fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
     match biome {
         .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(19u8, 106u8, 122u8), fletch_core.Rgba.rgb(46u8, 182u8, 201u8)),
-        .MagmaBasalt => (fletch_core.Rgba.rgb(54u8, 30u8, 38u8), fletch_core.Rgba.rgb(186u8, 72u8, 38u8)),
+        .MagmaBasalt => (fletch_core.Rgba.rgb(38u8, 16u8, 24u8), fletch_core.Rgba.rgb(148u8, 34u8, 32u8)),
         .CloudspireSkyway => (fletch_core.Rgba.rgb(29u8, 104u8, 168u8), fletch_core.Rgba.rgb(98u8, 200u8, 248u8)),
         .ObsidianKeep => (fletch_core.Rgba.rgb(50u8, 34u8, 84u8), fletch_core.Rgba.rgb(134u8, 80u8, 198u8)),
-        .FrostbiteGlacier => (fletch_core.Rgba.rgb(28u8, 88u8, 142u8), fletch_core.Rgba.rgb(114u8, 226u8, 255u8)),
+        .FrostbiteGlacier => (fletch_core.Rgba.rgb(18u8, 56u8, 78u8), fletch_core.Rgba.rgb(58u8, 146u8, 168u8)),
         .StarlightWhimsy => (fletch_core.Rgba.rgb(66u8, 32u8, 120u8), fletch_core.Rgba.rgb(216u8, 94u8, 232u8)),
+    }
+}
+
+pub fn spider_material_for_biome(biome: mango_core.BiomeId) -> (fletch_3d.Material3D, fletch_3d.Material3DExt) {
+    let (_sp_dark, sp_bright) = spider_carapace_palette(biome)
+    match biome {
+        .MagmaBasalt => (
+            fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.38f32, specular: 0.56f32,
+                emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+            },
+            fletch_3d.Material3DExt {
+                shading_model: .ClaySss,
+                clearcoat: 0.54f32,
+                clearcoat_roughness: 0.14f32,
+                sss_color: fletch_core.Rgba.rgb(156u8, 42u8, 34u8),
+                sss_strength: 0.18f32,
+                sss_wrap: 0.48f32,
+                sheen_color: fletch_core.Rgba.rgb(224u8, 118u8, 92u8),
+                sheen_strength: 0.14f32,
+                sheen_roughness: 0.48f32,
+            },
+        ),
+        .FrostbiteGlacier => (
+            fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.32f32, specular: 0.66f32,
+                emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+            },
+            fletch_3d.Material3DExt {
+                shading_model: .ClaySss,
+                clearcoat: 0.68f32,
+                clearcoat_roughness: 0.10f32,
+                sss_color: fletch_core.Rgba.rgb(62u8, 152u8, 178u8),
+                sss_strength: 0.20f32,
+                sss_wrap: 0.48f32,
+                sheen_color: fletch_core.Rgba.rgb(156u8, 224u8, 242u8),
+                sheen_strength: 0.18f32,
+                sheen_roughness: 0.42f32,
+            },
+        ),
+        _ => (
+            fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.44f32, specular: 0.42f32,
+                emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+            },
+            fletch_3d.Material3DExt {
+                shading_model: .ClaySss,
+                clearcoat: 0.42f32,
+                clearcoat_roughness: 0.16f32,
+                sss_color: sp_bright,
+                sss_strength: 0.22f32,
+                sss_wrap: 0.48f32,
+                sheen_color: lerp_carapace_rgba(sp_bright, fletch_core.WHITE, 0.45f32),
+                sheen_strength: 0.16f32,
+                sheen_roughness: 0.52f32,
+            },
+        ),
     }
 }
 
@@ -937,27 +994,42 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
 
 pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core.BiomeId) -> bool needs { fletch_3d.Draw3D } {
     let (sp_dark, sp_bright) = spider_carapace_palette(biome)
+    let (mat_tpl, ext_tpl) = spider_material_for_biome(biome)
     let did_any = false
-    let idx = match bank.find_skinned_idx("spider") {
-        .Some(i) => i,
-        .None => return false,
-    }
-    for part in mut bank.skinned[idx].parts {
-        if part.carapace_h.len() != part.base_mesh.vertices.len() { continue }
-        for vi in 0..part.base_mesh.vertices.len() {
-            let th = part.carapace_h[vi]
-            if th >= 0.0f32 {
-                let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
-                part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+    let keys: [str; 2] = ["spider", "jumping_spider"]
+    for ki in 0..2u64 {
+        if bank.find_skinned_idx(keys[ki]) is .Some(idx) {
+            let recolor_verts = keys[ki] == "spider"
+            for part in mut bank.skinned[idx].parts {
+                if part.material.roughness > 0.08f32 {
+                    part.material = fletch_3d.Material3D {
+                        albedo: part.material.albedo,
+                        metallic: part.material.metallic,
+                        roughness: mat_tpl.roughness,
+                        specular: mat_tpl.specular,
+                        emissive: part.material.emissive,
+                        emissive_strength: part.material.emissive_strength,
+                    }
+                    part.material_ext = ext_tpl
+                }
+                if recolor_verts && part.carapace_h.len() == part.base_mesh.vertices.len() {
+                    for vi in 0..part.base_mesh.vertices.len() {
+                        let th = part.carapace_h[vi]
+                        if th >= 0.0f32 {
+                            let nc = lerp_carapace_rgba(sp_dark, sp_bright, th)
+                            part.base_mesh.vertices[vi].color = fletch_core.Rgba.new(nc.r, nc.g, nc.b, part.base_mesh.vertices[vi].color.a)
+                        }
+                    }
+                    // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
+                    if !part.gpu_mesh.is_none() {
+                        let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
+                    }
+                }
             }
-        }
-        // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
-        if !part.gpu_mesh.is_none() {
-            let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
+            bank.skinned[idx].last_skin_time = -9999.0f32
+            did_any = true
         }
     }
-    bank.skinned[idx].last_skin_time = -9999.0f32
-    did_any = true
     did_any
 }
 
