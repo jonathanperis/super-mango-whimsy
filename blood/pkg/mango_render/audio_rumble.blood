@@ -115,6 +115,7 @@ pub struct AudioFeedbackTracker {
     pub saw_whir_timer: f32 = 0.0f32
     pub saw_whir_fired: u32 = 0u32
     pub duck_timer: f32 = 0.0f32
+    pub goal_locked_timer: f32 = 0.0f32
 }
 
 pub fn AudioFeedbackTracker.new() -> AudioFeedbackTracker {
@@ -148,6 +149,9 @@ pub fn WorldAudioState.apply_step_feedback(
     if tr.saw_whir_timer > 0.0f32 {
         tr.saw_whir_timer = std.f32.max(0.0f32, tr.saw_whir_timer - dt)
     }
+    if tr.goal_locked_timer > 0.0f32 {
+        tr.goal_locked_timer = std.f32.max(0.0f32, tr.goal_locked_timer - dt)
+    }
     if tr.duck_timer > 0.0f32 {
         tr.duck_timer = std.f32.max(0.0f32, tr.duck_timer - dt)
         if tr.duck_timer <= 0.0f32 {
@@ -156,6 +160,8 @@ pub fn WorldAudioState.apply_step_feedback(
     }
 
     let speed_x = std.f32.abs(rep.player_vel.x)
+    let surf_prof = mango_core.get_surface_audio_profile(if rep.on_wood_surface { .Wood } else { rep.grounded_surface })
+    let ev_pos = math.Vec3.new(rep.event_world_x, rep.player_pos.y, rep.player_pos.z)
 
     if rep.jumped {
         let _ = trigger_rumble(pad, .Jump)
@@ -170,8 +176,10 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_ground_pound_id, rep.player_pos, 0.82f32, 1.0f32)
     } else if rep.landed || (!tr.prev_grounded && rep.grounded && rep.player_vel.y > -0.2f32) {
         let _ = trigger_rumble(pad, .Land)
-        let land_id = if rep.on_wood_surface { st.sfx_land_wood_id } else { st.sfx_land_grass_id }
-        let _ = st.play_sfx_pitch_at(land_id, rep.player_pos, if rep.on_wood_surface { 0.60f32 } else { 0.54f32 }, 1.0f32)
+        let is_wood_land = rep.on_wood_surface || surf_prof.land_stem == "mango_land_wood"
+        let land_id = if is_wood_land { st.sfx_land_wood_id } else { st.sfx_land_grass_id }
+        let land_gain = (if is_wood_land { 0.60f32 } else { 0.54f32 }) * surf_prof.gain_mul.to_f32()
+        let _ = st.play_sfx_pitch_at(land_id, rep.player_pos, land_gain, surf_prof.rate_mul.to_f32())
         tr.step_timer = 0.14f32
     }
 
@@ -190,8 +198,10 @@ pub fn WorldAudioState.apply_step_feedback(
         tr.step_timer = tr.step_timer + dt
         if tr.step_timer >= cadence {
             tr.step_timer = 0.0f32
-            let step_id = if rep.on_wood_surface { st.sfx_step_wood_id } else { st.sfx_step_grass_id }
-            let _ = st.play_sfx_pitch_at(step_id, rep.player_pos, if rep.on_wood_surface { 0.36f32 } else { 0.30f32 }, 1.0f32)
+            let is_wood_step = rep.on_wood_surface || surf_prof.step_stem == "mango_step_wood"
+            let step_id = if is_wood_step { st.sfx_step_wood_id } else { st.sfx_step_grass_id }
+            let step_gain = (if is_wood_step { 0.36f32 } else { 0.30f32 }) * surf_prof.gain_mul.to_f32()
+            let _ = st.play_sfx_pitch_at(step_id, rep.player_pos, step_gain, surf_prof.rate_mul.to_f32())
         }
     } else if !rep.grounded || speed_x <= 0.65f32 {
         tr.step_timer = 0.0f32
@@ -225,19 +235,41 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_float_crumble_id, rep.player_pos, 0.60f32, 1.0f32)
     }
     if rep.axe_whoosh {
-        let _ = st.play_sfx_pitch_at(st.sfx_axe_whoosh_id, rep.player_pos, 0.56f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_axe_whoosh_id, ev_pos, 0.56f32, 1.0f32)
     }
     if rep.flame_erupt {
-        let _ = st.play_sfx_pitch_at(st.sfx_flame_erupt_id, rep.player_pos, 0.58f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_flame_erupt_id, ev_pos, 0.58f32, 1.0f32)
     }
     if rep.fish_breach {
-        let _ = st.play_sfx_pitch_at(st.sfx_fish_breach_id, rep.player_pos, 0.52f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_fish_breach_id, ev_pos, 0.52f32, 1.0f32)
+    }
+    if rep.fish_dived {
+        let _ = st.play_sfx_pitch_at(st.sfx_water_splash_id, ev_pos, 0.44f32, 0.84f32)
     }
     if rep.bird_chirp {
-        let _ = st.play_sfx_pitch_at(st.sfx_bird_chirp_id, rep.player_pos, 0.42f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_bird_chirp_id, ev_pos, 0.42f32, 1.0f32)
     }
     if rep.spider_hop {
-        let _ = st.play_sfx_pitch_at(st.sfx_spider_hop_id, rep.player_pos, 0.44f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_spider_hop_id, ev_pos, 0.44f32, 1.0f32)
+    }
+    if rep.ledge_vaulted {
+        let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.42f32, 1.22f32)
+    }
+    if rep.vine_mantled {
+        let _ = st.play_sfx_pitch_at(st.sfx_climb_id, rep.player_pos, 0.50f32, 1.18f32)
+    }
+    if rep.lava_seared {
+        let _ = st.play_sfx_pitch_at(st.sfx_flame_erupt_id, rep.player_pos, 0.68f32, 0.85f32)
+    }
+    if rep.p_switch_warn {
+        let _ = st.play_sfx_pitch_at(st.sfx_ui_click_id, rep.player_pos, 0.58f32, 1.38f32)
+    }
+    if rep.goal_locked_bumped && tr.goal_locked_timer <= 0.0f32 {
+        let _ = st.play_sfx_pitch_at(st.sfx_ui_click_id, rep.player_pos, 0.52f32, 0.72f32)
+        tr.goal_locked_timer = 0.85f32
+    }
+    if rep.drown_hurt {
+        let _ = st.play_sfx_pitch_at(st.sfx_water_splash_id, rep.player_pos, 0.72f32, 0.78f32)
     }
     if rep.wall_jumped {
         let _ = st.play_sfx_pitch_at(st.sfx_jump_id, rep.player_pos, 0.60f32, 1.14f32)
@@ -255,7 +287,7 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_axe_whoosh_id, rep.player_pos, 0.38f32, 1.24f32)
     }
     if rep.saw_near && tr.saw_whir_timer <= 0.0f32 {
-        let _ = st.play_sfx_pitch_at(st.sfx_saw_whir_id, rep.player_pos, 0.34f32, 1.0f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_saw_whir_id, ev_pos, 0.34f32, 1.0f32)
         tr.saw_whir_timer = 0.42f32
         tr.saw_whir_fired = tr.saw_whir_fired + 1u32
     }
@@ -287,9 +319,13 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.76f32, 1.0f32)
         let _ = st.play_sfx_pitch_at(st.sfx_voice_yay_id, rep.player_pos, 0.44f32, 1.02f32)
     }
-    if rep.keys_collected > tr.prev_keys || rep.p_switches_triggered > tr.prev_p_switches {
+    if rep.keys_collected > tr.prev_keys {
         let _ = trigger_rumble(pad, .Coin)
-        let _ = st.play_sfx_pitch_at(st.sfx_checkpoint_id, rep.player_pos, 0.72f32, 1.15f32)
+        let _ = st.play_sfx_pitch_at(st.sfx_star_id, rep.player_pos, 0.74f32, 1.18f32)
+    }
+    if rep.p_switches_triggered > tr.prev_p_switches {
+        let _ = trigger_rumble(pad, .Coin)
+        let _ = st.play_sfx_pitch_at(st.sfx_checkpoint_id, rep.player_pos, 0.72f32, 1.10f32)
     }
     if rep.checkpoint_activated {
         let _ = trigger_rumble(pad, .Coin)

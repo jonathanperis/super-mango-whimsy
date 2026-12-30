@@ -19,6 +19,11 @@ pub struct SharedKitMeshes {
     pub axe_crest_gpu: fletch_core.GpuMeshId
     pub saw_bed_gpu: fletch_core.GpuMeshId
     pub wonder_plinth_gpu: fletch_core.GpuMeshId
+    pub axe_smear_gpu: fletch_core.GpuMeshId
+    pub saw_blur_gpu: fletch_core.GpuMeshId
+    pub float_skirt_gpu: fletch_core.GpuMeshId
+    pub float_bogie_gpu: fletch_core.GpuMeshId
+    pub float_crumble_seams_gpu: fletch_core.GpuMeshId
 }
 
 pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D } {
@@ -39,6 +44,11 @@ pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D }
     if !s.axe_crest_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.axe_crest_gpu); s.axe_crest_gpu = fletch_core.GpuMeshId.NONE }
     if !s.saw_bed_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.saw_bed_gpu); s.saw_bed_gpu = fletch_core.GpuMeshId.NONE }
     if !s.wonder_plinth_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.wonder_plinth_gpu); s.wonder_plinth_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.axe_smear_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.axe_smear_gpu); s.axe_smear_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.saw_blur_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.saw_blur_gpu); s.saw_blur_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.float_skirt_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_skirt_gpu); s.float_skirt_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.float_bogie_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_bogie_gpu); s.float_bogie_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.float_crumble_seams_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_crumble_seams_gpu); s.float_crumble_seams_gpu = fletch_core.GpuMeshId.NONE }
 }
 
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).

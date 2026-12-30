@@ -18,6 +18,16 @@ import {
   SFX_HURT,
   SFX_JUMP,
   SFX_KEY_SWITCH,
+  MICRO_DROWN_HURT,
+  MICRO_FISH_DIVE,
+  MICRO_GOAL_LOCKED,
+  MICRO_KEY_PICKUP,
+  MICRO_LAVA_SEAR,
+  MICRO_LEDGE_VAULT,
+  MICRO_P_SWITCH_PRESS,
+  MICRO_P_SWITCH_WARN,
+  MICRO_VINE_MANTLE,
+  SURFACE_AUDIO_PROFILES,
   SFX_LAND_GRASS,
   SFX_LAND_WOOD,
   SFX_ROLL_JUMP,
@@ -209,6 +219,17 @@ describe('BloodWebAudio PR #30 parity', () => {
     expect(high[0]).toBeGreaterThan(low[0]);
     expect(high[1]).toBeGreaterThan(low[1]);
     expect(high[2]).toBeGreaterThan(low[2]);
+    // Exact parity with `mango_core.eval_world1_intensity_curve`
+    const zero = evalWorld1StemGains(0.0, false);
+    expect(zero[0]).toBeCloseTo(0.78, 5);
+    expect(zero[1]).toBeCloseTo(0.45, 5);
+    expect(zero[2]).toBeCloseTo(0.06, 5);
+    expect(high[0]).toBeCloseTo(0.94, 5);
+    expect(high[1]).toBeCloseTo(1.0, 5);
+    expect(high[2]).toBeCloseTo(1.02, 5);
+    expect(SURFACE_AUDIO_PROFILES.length).toBe(10);
+    expect(SURFACE_AUDIO_PROFILES[6].rateMul).toBeCloseTo(1.38, 5); // Ice
+    expect(SURFACE_AUDIO_PROFILES[5].rateMul).toBeCloseTo(0.78, 5); // Cloud
   });
 
   test('pre-gesture isolation: zero network fetches before unlock()', async () => {
@@ -401,6 +422,94 @@ describe('BloodWebAudio PR #30 parity', () => {
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
       (globalThis as { document?: unknown }).document = prevDoc;
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('Wave 9: 10-surface scaling, distinct Key vs P-Switch, micro-cues, eventPan, compressor & proximity loops', () => {
+    const env = createMockAudioEnv();
+    const comps: Array<{ threshold: ParamMock; knee: ParamMock; ratio: ParamMock; attack: ParamMock; release: ParamMock }> = [];
+    class CompMockCtx extends env.MockAudioContext {
+      override createDynamicsCompressor() {
+        const c = {
+          threshold: makeParam(0),
+          knee: makeParam(0),
+          ratio: makeParam(1),
+          attack: makeParam(0.003),
+          release: makeParam(0.25),
+          connect() {},
+          disconnect() {},
+        };
+        comps.push(c);
+        return c;
+      }
+    }
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: CompMockCtx };
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.unlock(0, false);
+      // Limiter (-4/8/10/0.002/0.12) + Compressor (-14/18/3.5/0.005/0.18)
+      expect(comps.length).toBe(2);
+      expect(comps[0].threshold.value).toBe(-4);
+      expect(comps[0].knee.value).toBe(8);
+      expect(comps[0].ratio.value).toBe(10);
+      expect(comps[1].threshold.value).toBe(-14);
+      expect(comps[1].knee.value).toBe(18);
+      expect(comps[1].ratio.value).toBe(3.5);
+
+      const played: Array<{ key: string; rate?: number; gain?: number; pan?: number }> = [];
+      (audio as unknown as { playBuffer: (k: string, opts?: { rate?: number; gain?: number; pan?: number }) => boolean }).playBuffer = (k, opts) => {
+        played.push({ key: k, rate: opts?.rate, gain: opts?.gain, pan: opts?.pan });
+        return true;
+      };
+
+      // Surface index 6 = Ice (rate 1.38, gain 0.94, wood stem)
+      audio.playSfxMask(SFX_STEP_GRASS, { surfaceIdx: 6, pan: -0.2 });
+      expect(played[0].key).toBe('mango_step_wood');
+      expect(played[0].gain).toBeCloseTo(0.36 * 0.94, 4);
+      expect(played[0].rate!).toBeGreaterThan(1.38 * 0.92);
+      expect(played[0].rate!).toBeLessThan(1.38 * 1.08);
+
+      // Key vs P-Switch distinct cues + eventPan applied to enemy/hazard SFX
+      played.length = 0;
+      audio.playSfxMask(SFX_KEY_SWITCH, {
+        microCueMask:
+          MICRO_KEY_PICKUP |
+          MICRO_P_SWITCH_PRESS |
+          MICRO_LEDGE_VAULT |
+          MICRO_VINE_MANTLE |
+          MICRO_LAVA_SEAR |
+          MICRO_FISH_DIVE |
+          MICRO_P_SWITCH_WARN |
+          MICRO_GOAL_LOCKED |
+          MICRO_DROWN_HURT,
+        pan: 0.0,
+        eventPan: 0.65,
+      });
+      expect(played.find((p) => p.key === 'star_pickup')?.rate).toBeCloseTo(1.18, 4);
+      expect(played.find((p) => p.key === 'checkpoint_flag')?.rate).toBeCloseTo(1.10, 4);
+      expect(played.find((p) => p.key === 'water_splash' && p.rate! > 0.8 && p.rate! < 0.9)?.pan).toBeCloseTo(0.65, 4);
+      expect(played.find((p) => p.key === 'mango_jump')?.rate).toBeCloseTo(1.22, 4);
+      expect(played.find((p) => p.key === 'mango_climb')?.rate).toBeCloseTo(1.18, 4);
+      expect(played.find((p) => p.key === 'flame_erupt')?.rate).toBeCloseTo(0.85, 4);
+      expect(played.find((p) => p.key === 'ui_click' && p.rate === 1.38)).toBeTruthy();
+      expect(played.find((p) => p.key === 'ui_click' && p.rate === 0.72)).toBeTruthy();
+      expect(played.find((p) => p.key === 'water_splash' && p.rate === 0.78)).toBeTruthy();
+
+      // Continuous waterfall loop starts, modulates, sleeps cleanly on dispose
+      const srcBefore = env.createdSources.length;
+      audio.setWaterfallProximity(0.8, 0.4);
+      expect(env.createdSources.length).toBe(srcBefore + 1);
+      expect(env.createdSources[env.createdSources.length - 1].loop).toBe(true);
+      audio.stopMusicForEdit(0.1);
+      audio.setWaterfallProximity(0.6, -0.3);
+      expect(env.createdSources.length).toBe(srcBefore + 2);
+      audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
       globalThis.fetch = prevFetch;
     }
   });

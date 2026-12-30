@@ -655,3 +655,64 @@ priv fn build_wonder_plinth_mesh() -> fletch_3d.Mesh3D {
     m
 }
 
+/// Sleek silver-white crescent motion smear trailing a swinging axe blade.
+priv fn build_axe_smear_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let hi_c = fletch_core.Rgba.new(236u8, 244u8, 255u8, 132u8)
+    let edge_c = fletch_core.Rgba.new(172u8, 198u8, 232u8, 84u8)
+    bk_arch_ring(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.015f32), 0.72f32, 0.98f32, 0.018f32, 16u32, -2.06f32, -1.08f32, hi_c)
+    bk_arch_ring(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.008f32), 0.80f32, 1.04f32, 0.012f32, 14u32, -2.14f32, -1.00f32, edge_c)
+    m
+}
+
+/// Concentric steel speed-blur outer ring spinning counter to circular saws.
+priv fn build_saw_blur_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let outer_c = fletch_core.Rgba.new(210u8, 224u8, 244u8, 92u8)
+    let hi_c = fletch_core.Rgba.new(255u8, 255u8, 255u8, 128u8)
+    bk_torus_xy(mut m, math.Vec3.ZERO, 0.44f32, 0.022f32, 24u32, outer_c, hi_c)
+    bk_torus_xy(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.012f32), 0.36f32, 0.012f32, 20u32, hi_c, outer_c)
+    m
+}
+
+/// Sculpted beveled rocky/clay underside island skirt (`x in [-0.46, 0.46]`, `y in [-0.30, -0.04]`).
+priv fn build_float_skirt_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let lo_c = fletch_core.Rgba.rgb(98u8, 86u8, 76u8)
+    let hi_c = fletch_core.Rgba.rgb(166u8, 146u8, 128u8)
+    bk_box(mut m, math.Vec3.new(0.0f32, -0.10f32, 0.0f32), math.Vec3.new(0.45f32, 0.06f32, 0.30f32), hi_c)
+    bk_box(mut m, math.Vec3.new(0.0f32, -0.19f32, 0.0f32), math.Vec3.new(0.36f32, 0.055f32, 0.24f32), lo_c)
+    bk_box(mut m, math.Vec3.new(0.0f32, -0.265f32, 0.0f32), math.Vec3.new(0.22f32, 0.038f32, 0.16f32), lo_c)
+    bk_sphere(mut m, math.Vec3.new(-0.28f32, -0.16f32, 0.04f32), 0.14f32, 0.08f32, 0.15f32, 5u32, 8u32, lo_c, hi_c)
+    bk_sphere(mut m, math.Vec3.new(0.28f32, -0.16f32, -0.03f32), 0.14f32, 0.08f32, 0.15f32, 5u32, 8u32, lo_c, hi_c)
+    m
+}
+
+/// Iron carriage with twin brass hub wheels mounted behind rail/track floating platforms.
+priv fn build_float_bogie_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let iron_lo = fletch_core.Rgba.rgb(52u8, 56u8, 68u8)
+    let iron_hi = fletch_core.Rgba.rgb(112u8, 120u8, 138u8)
+    let brass_lo = fletch_core.Rgba.rgb(174u8, 124u8, 42u8)
+    let brass_hi = fletch_core.Rgba.rgb(240u8, 198u8, 92u8)
+    bk_box(mut m, math.Vec3.new(0.0f32, -0.06f32, -0.18f32), math.Vec3.new(0.26f32, 0.06f32, 0.06f32), iron_lo)
+    bk_taper_cyl(mut m, math.Vec3.new(-0.16f32, -0.02f32, -0.18f32), 0.075f32, 0.075f32, 0.08f32, 10u32, iron_hi, iron_hi)
+    bk_taper_cyl(mut m, math.Vec3.new(0.16f32, -0.02f32, -0.18f32), 0.075f32, 0.075f32, 0.08f32, 10u32, iron_hi, iron_hi)
+    bk_sphere(mut m, math.Vec3.new(-0.16f32, 0.02f32, -0.135f32), 0.042f32, 0.042f32, 0.024f32, 5u32, 8u32, brass_lo, brass_hi)
+    bk_sphere(mut m, math.Vec3.new(0.16f32, 0.02f32, -0.135f32), 0.042f32, 0.042f32, 0.024f32, 5u32, 8u32, brass_lo, brass_hi)
+    m
+}
+
+/// Fractured stress-crack seam relief strips warning players of crumbling floating platforms.
+priv fn build_float_crumble_seams_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let seam_c = fletch_core.Rgba.rgb(66u8, 42u8, 28u8)
+    let glow_c = fletch_core.Rgba.rgb(255u8, 178u8, 86u8)
+    bk_box(mut m, math.Vec3.new(-0.22f32, 0.012f32, 0.0f32), math.Vec3.new(0.016f32, 0.014f32, 0.34f32), seam_c)
+    bk_box(mut m, math.Vec3.new(0.18f32, 0.012f32, 0.0f32), math.Vec3.new(0.016f32, 0.014f32, 0.34f32), seam_c)
+    bk_box(mut m, math.Vec3.new(-0.22f32, -0.06f32, 0.345f32), math.Vec3.new(0.014f32, 0.068f32, 0.014f32), glow_c)
+    bk_box(mut m, math.Vec3.new(0.02f32, -0.04f32, 0.345f32), math.Vec3.new(0.095f32, 0.012f32, 0.014f32), seam_c)
+    bk_box(mut m, math.Vec3.new(0.18f32, -0.06f32, 0.345f32), math.Vec3.new(0.014f32, 0.068f32, 0.014f32), glow_c)
+    m
+}
+
