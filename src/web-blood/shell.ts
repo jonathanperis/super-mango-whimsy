@@ -8,7 +8,7 @@ import {
   type ModelAssetDef,
   type TextureAssetDef,
 } from './assets';
-import { BloodWebAudio, type AudioVolumeChannel } from './audio';
+import { BloodWebAudio, MICRO_GOAL_LOCKED, MICRO_SECRET_STASH, type AudioVolumeChannel } from './audio';
 import {
   BloodDrsGovernor,
   isMobileDevice,
@@ -28,7 +28,10 @@ import {
   type InputAction,
 } from '../core/inputBindings';
 import { loadJsonStorage, saveJsonStorage } from '../core/storage';
+import { CLEAR_CONDITION_META, normalizeClearCondition } from '../level/clearConditions';
 import { decodeLevelShareCode, importLevelFromJson } from '../level/codec';
+import { stripEditKeyFromWindowUrl, verifyCreatorOwnership } from '../level/creatorAuth';
+import { decodePackShareCode, type CoursePack } from '../level/packCodec';
 import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageRecord } from '../level/types';
 import { CAMPAIGN_WORLDS, findCampaignStage } from '../level/worlds';
 import {
@@ -39,6 +42,8 @@ import {
   recordWonderSeedCollected,
 } from '../platform/steamProgress';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
+import { createThemeColorSync } from '../ui/themeColorSync';
+import { buildStudioCarryOverHref, parseBloodLaunchParams } from './urlParams';
 import {
   M15_EXT3D_BYTES,
   WEB_INPUT_PACKET_EX_BYTES,
@@ -772,15 +777,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const bootT0 = performance.now();
   const basePath = opts.basePath ?? './';
   const errors: string[] = [];
-  const params = new URLSearchParams(window.location.search);
-  const preferredParam = params.get('backend');
-  const preferredBackend: 'auto' | 'webgpu' | 'webgl2' =
-    preferredParam === 'webgpu' || preferredParam === 'webgl2' ? preferredParam : 'auto';
+  const launchParams = parseBloodLaunchParams(window.location.search, window.location.hash);
+  const preferredBackend: 'auto' | 'webgpu' | 'webgl2' = launchParams.backend;
+  const preferredParam = launchParams.backend === 'auto' ? null : launchParams.backend;
   const requestedStage =
-    normalizeStageParam(params.get('stage')) ??
-    (params.get('world') && /^[1-7]$/.test(params.get('world')!) ? `w${params.get('world')}_p1` : null);
-  const requestedLevel = params.get('level');
-  const shotParam = params.get('shot');
+    normalizeStageParam(launchParams.stage) ??
+    (launchParams.world ? `w${launchParams.world}_p1` : null);
+  const requestedLevel = launchParams.level;
+  const requestedPack = launchParams.pack;
+  const requestedEditKey = launchParams.editKey;
+  if (requestedEditKey && !opts.startInStudio) {
+    stripEditKeyFromWindowUrl();
+  }
+  const shotParam = launchParams.shot;
 
   const initialCanvas = opts.canvas ?? (document.getElementById('game-canvas') as HTMLCanvasElement | null);
   if (!initialCanvas) {
@@ -1173,11 +1182,43 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       biomeRetryAt.set(0, performance.now() + 5000);
     }
 
-    // Apply URL stage/level overrides before first frame (lazy-loading that biome first if non-W1).
+    // Apply URL stage/pack/level overrides before first frame (lazy-loading that biome first if non-W1).
     // Studio owns ?level= / ?pack= / ?template= / ?stage= resolution itself to avoid double loads.
     let activeCustomLevel: LevelData | null = null;
+    let activePack: CoursePack | null = null;
+    let activePackIdx = 0;
+    let activePackCode: string | null = requestedPack;
+    let activeLevelCode: string | null = requestedLevel;
+    const activeEditKey: string | null = requestedEditKey;
+    const loadCustomLevelIntoWasm = async (lvl: LevelData, rawFallback?: string): Promise<boolean> => {
+      await ensureExtraModels();
+      await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
+      const payload = rawFallback ?? JSON.stringify(lvl);
+      return withTempBytes(e, encoder.encode(payload), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
+    };
     if (!opts.startInStudio) {
-      if (requestedLevel) {
+      if (requestedPack) {
+        try {
+          const pack = await decodePackShareCode(requestedPack);
+          if (pack.stages.length > 0) {
+            const firstStage = pack.stages[0];
+            const ok = await loadCustomLevelIntoWasm(firstStage);
+            if (!ok) {
+              errors.push('URL ?pack= import failed');
+            } else {
+              activePack = pack;
+              activePackIdx = 0;
+              activeCustomLevel = firstStage;
+              activeLevelCode = null;
+              qa.stageId = firstStage.id || `${pack.id}_p1`;
+            }
+          } else {
+            errors.push('URL ?pack= contained no stages');
+          }
+        } catch (err) {
+          errors.push(`URL ?pack= decode failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      } else if (requestedLevel) {
         await ensureExtraModels();
         await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
         let decodedLevel: LevelData | null = null;
@@ -1308,13 +1349,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     applyGraphicsOptions();
 
     let hudUi: HudUI | null = null;
+    const themeSync = !opts.startInStudio ? createThemeColorSync({ doc: document, initialHex: '#1c88eb' }) : null;
+    const BIOME_THEME_HEX = ['#1c88eb', '#52a38a', '#163f9e', '#0c4cc2', '#1c1248', '#2666b6', '#08082a'] as const;
     let latestHud: BloodHudSnapshot = { ...EMPTY_HUD_SNAPSHOT };
     let prevHudPaused = false;
     let prevHudVictory = false;
     let prevHudGameOver = false;
     let prevHudWorld = 1;
     let prevHudPhase = 1;
-    let welcomeDismissed = Boolean(shotParam || requestedStage || requestedLevel);
+    let welcomeDismissed = Boolean(shotParam || requestedStage || requestedLevel || requestedPack);
     let startPlayerXPx: number | null = null;
     let hudEventsInit = false;
     let prevEvtCoins = 0;
@@ -1326,7 +1369,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevEvtBloomHops = 0;
     let prevEvtYellowStars = 0;
     let prevEvtLives = 3;
+    let prevEvtHearts = 3;
     let prevEvtStomps = 0;
+    let pSwitchPeakSec = 0;
+    let lastGoalLockedToastMs = 0;
     const activePopups: Array<{ x: number; y: number; t: number }> = [];
     const POPUP_POOL_SIZE = 12;
     interface PopupSlot {
@@ -1493,7 +1539,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       prevEvtBloomHops = snap?.bloomHopCount ?? 0;
       prevEvtYellowStars = snap?.yellowStars ?? 0;
       prevEvtLives = snap?.lives ?? 3;
+      prevEvtHearts = snap?.hearts ?? 3;
       prevEvtStomps = snap?.stomps ?? 0;
+      pSwitchPeakSec = 0;
+      lastGoalLockedToastMs = 0;
       clearWorldPopups();
     };
     const dismissWelcomeOnce = () => {
@@ -1593,16 +1642,42 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       setLightingByName(userLightingSelection);
     };
 
+    const resolveCustomStudioAccess = () => {
+      const seal = activePack?.creatorSeal ?? activeCustomLevel?.creatorSeal;
+      const ownership = verifyCreatorOwnership(seal, activeEditKey);
+      const canEdit = ownership.isCreator;
+      const href = buildStudioCarryOverHref({
+        packCode: activePackCode,
+        levelCode: activeLevelCode,
+        editKey: activeEditKey,
+        canEditInStudio: canEdit,
+      });
+      return {
+        canEditInStudio: canEdit,
+        isSealed: ownership.sealed,
+        creatorName: activePack?.author ?? activeCustomLevel?.creatorName ?? '',
+        href,
+      };
+    };
+
     const syncHudStageMeta = (stageId: string) => {
       if (!hudUi) return;
       if (activeCustomLevel) {
+        const access = resolveCustomStudioAccess();
         hudUi.setCampaignWorlds(buildCampaignWorldTabs('', world1RecordsMap), 1);
-        hudUi.setCustomStageMode(true, './editor/', { canEditInStudio: true });
+        hudUi.setCustomStageMode(true, access.href, {
+          canEditInStudio: access.canEditInStudio,
+          isSealed: access.isSealed,
+          creatorName: access.creatorName,
+        });
+        const worldLabel = activePack
+          ? `${activePack.name || 'Course Pack'} [${activePackIdx + 1}/${activePack.stages.length}]`
+          : 'Custom Stage';
         hudUi.setPhaseMeta({
-          phaseCode: activeCustomLevel.phaseCode || 'CUST',
+          phaseCode: activeCustomLevel.phaseCode || (activePack ? `P-${activePackIdx + 1}` : 'CUST'),
           name: activeCustomLevel.name || 'Custom Stage',
           difficulty: (activeCustomLevel.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
-          worldName: 'Custom Stage',
+          worldName: worldLabel,
         });
         hudUi.updatePersonalBest(customRecordsMap.get(activeCustomLevel.id) ?? null, activeCustomLevel.par_time || 40);
         return;
@@ -1619,6 +1694,40 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       hudUi.updatePersonalBest(world1RecordsMap.get(stageId) ?? null, meta.parTime);
     };
 
+    const advanceToPackStage = (idx: number) => {
+      if (!activePack || idx < 0 || idx >= activePack.stages.length) return;
+      const nextLvl = activePack.stages[idx];
+      void loadCustomLevelIntoWasm(nextLvl).then((ok) => {
+        if (!ok) return;
+        activePackIdx = idx;
+        activeCustomLevel = nextLvl;
+        qa.stageId = nextLvl.id || `${activePack!.id}_p${idx + 1}`;
+        applyEffectiveLighting();
+        hudUi?.updateTimer(0);
+        hudUi?.hideModal();
+        hudUi?.closeDrawer();
+        prevHudPaused = false;
+        prevHudVictory = false;
+        prevHudGameOver = false;
+        audio.resetPlaybackState();
+        syncHudStageMeta(qa.stageId);
+        resetHudEventTrackers(readHudSnapshot());
+      });
+    };
+
+    const togglePauseState = (wantPaused?: boolean, tab?: DrawerTabId) => {
+      const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
+      e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
+      if (nextPaused) {
+        hudUi?.openDrawer(tab ?? 'pause');
+        audio.playPauseOpen();
+      } else {
+        hudUi?.closeDrawer();
+      }
+      prevHudPaused = nextPaused;
+      audio.setPaused(nextPaused);
+    };
+
     const restartCurrentStage = () => {
       e.mango_web_restart_stage(handle);
       applyEffectiveLighting();
@@ -1632,13 +1741,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       resetHudEventTrackers(readHudSnapshot());
     };
 
-    if (!opts.startInStudio && (requestedLevel || requestedStage || userLightingSelection !== 'auto')) {
+    if (!opts.startInStudio && (requestedPack || requestedLevel || requestedStage || userLightingSelection !== 'auto')) {
       applyEffectiveLighting();
     }
 
     if (hudRoot) {
       hudUi = new HudUI(hudRoot, {
-        suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel),
+        suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel || requestedPack),
         isShotMode: Boolean(shotParam),
         initialBindings: controlBindings,
         onBindingsChange: (next) => {
@@ -1674,18 +1783,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
           audio.playUiClick();
         },
-        onTogglePause: (wantPaused?: boolean, tab?: DrawerTabId) => {
-          const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
-          e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
-          if (nextPaused) {
-            hudUi?.openDrawer(tab ?? 'pause');
-            audio.playPauseOpen();
-          } else {
-            hudUi?.closeDrawer();
-          }
-          prevHudPaused = nextPaused;
-          audio.setPaused(nextPaused);
-        },
+        onTogglePause: togglePauseState,
         onRestart: restartCurrentStage,
         onSelectStage: (stageId: string) => {
           void qa.selectStage(stageId).then((ok) => {
@@ -1700,7 +1798,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         },
         onNextStage: () => {
           if (activeCustomLevel) {
-            restartCurrentStage();
+            if (activePack && activePackIdx + 1 < activePack.stages.length) {
+              advanceToPackStage(activePackIdx + 1);
+            } else {
+              restartCurrentStage();
+            }
             return;
           }
           const cur = getWorldAndPhaseForStage(qa.stageId);
@@ -1719,7 +1821,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           });
         },
         onOpenStudio: () => {
-          window.location.href = './editor/';
+          window.location.href = activeCustomLevel ? resolveCustomStudioAccess().href : './editor/';
         },
         onSettingsChange: (key, value) => {
           if (key === 'lightingPreset') {
@@ -1797,16 +1899,70 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       if (isTypingElement(ev.target)) return;
-      if (!qa.inStudio && ev.code === 'KeyM' && !ev.repeat) {
-        audio.unlock(qa.biome, true);
-        const mutedNow = audio.toggleMute();
-        hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
+      if (!qa.inStudio && !ev.repeat) {
+        if (ev.code === 'KeyM') {
+          audio.unlock(qa.biome, true);
+          const mutedNow = audio.toggleMute();
+          hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
+        } else if (ev.code === 'KeyR') {
+          audio.unlock(qa.biome, true);
+          restartCurrentStage();
+          return;
+        } else if (ev.code === 'KeyP') {
+          audio.unlock(qa.biome, true);
+          togglePauseState();
+          return;
+        } else if (ev.code === 'KeyT') {
+          currentSettings.timer = !currentSettings.timer;
+          hudUi?.setTimerVisible(Boolean(currentSettings.timer));
+          if (!shotParam) saveJsonStorage(SETTINGS_KEY, currentSettings);
+          hudUi?.showToast(currentSettings.timer ? 'Timer Shown' : 'Timer Hidden', 1200, 'default');
+          return;
+        } else if (ev.code === 'F1') {
+          ev.preventDefault();
+          audio.unlock(qa.biome, true);
+          togglePauseState(true, 'controls');
+          return;
+        } else if (ev.code === 'Enter') {
+          if (prevHudVictory) {
+            audio.unlock(qa.biome, true);
+            if (activeCustomLevel) {
+              if (activePack && activePackIdx + 1 < activePack.stages.length) {
+                advanceToPackStage(activePackIdx + 1);
+              } else {
+                restartCurrentStage();
+              }
+            } else {
+              const cur = getWorldAndPhaseForStage(qa.stageId);
+              if (cur.nextPhaseCode) {
+                void qa.selectStage(cur.nextPhaseCode).then((ok) => {
+                  if (ok) {
+                    hudUi?.hideModal();
+                    hudUi?.closeDrawer();
+                    prevHudPaused = false;
+                    prevHudVictory = false;
+                    prevHudGameOver = false;
+                  }
+                });
+              } else {
+                restartCurrentStage();
+              }
+            }
+            return;
+          }
+          if (prevHudGameOver) {
+            audio.unlock(qa.biome, true);
+            restartCurrentStage();
+            return;
+          }
+          dismissWelcomeOnce();
+        }
       }
       if (opts.startInStudio && !studioPlaytestActive) {
         return;
       }
       if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
-        if (!qa.inStudio) ev.preventDefault();
+        if (!qa.inStudio && !qa.paused && !hudUi?.isDrawerOpen()) ev.preventDefault();
       }
       if (!qa.inStudio && (DEFAULT_WASM_GAMEPLAY_KEYS.has(ev.code) || Object.values(controlBindings.keys).includes(ev.code))) {
         dismissWelcomeOnce();
@@ -1817,6 +1973,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
     };
     const onFirstGesture = () => audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
+    const onVisibilityChange = () => {
+      if (document.hidden && !qa.inStudio && !qa.paused && !latestHud.victory && !latestHud.gameOver && !shotParam) {
+        e.mango_web_set_paused(handle, 1);
+        hudUi?.openDrawer('pause');
+        prevHudPaused = true;
+        audio.setPaused(true);
+      }
+    };
+    const onWindowBlur = () => {
+      prevTouchActions.clear();
+      effKeys.clear();
+      effPressed.clear();
+    };
     let recoverWebGl2Context: () => Promise<void> = async () => {};
     const onWebGlContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -1828,7 +1997,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       void recoverWebGl2Context();
     };
     window.addEventListener('keydown', onKeyDownText);
-    activeCanvas.addEventListener('pointerdown', onFirstGesture);
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
     activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
 
@@ -2315,6 +2487,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const ok = withTempBytes(e, encoder.encode(norm), (p, n) => e.mango_web_select_stage(handle, p, n));
       if (ok) {
         activeCustomLevel = null;
+        activePack = null;
+        activePackIdx = 0;
+        activePackCode = null;
+        activeLevelCode = null;
         qa.stageId = norm;
         qa.biome = bi;
         applyEffectiveLighting();
@@ -2818,12 +2994,56 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               hSnap.wonderActive,
             );
             hudUi.updateTimer(hSnap.timerSec);
+            if (hSnap.pSwitchSec > 0) {
+              pSwitchPeakSec = Math.max(pSwitchPeakSec, hSnap.pSwitchSec);
+            } else {
+              pSwitchPeakSec = 0;
+            }
+            const clearCond = activeCustomLevel ? normalizeClearCondition(activeCustomLevel.clear_condition) : 'reach_goal';
+            const clearCondLabel = clearCond !== 'reach_goal' ? CLEAR_CONDITION_META[clearCond].shortLabel : undefined;
+            const clearCondMet =
+              clearCond === 'all_wonder_coins'
+                ? hSnap.totalWonderCoins > 0 && hSnap.wonderCoins >= hSnap.totalWonderCoins
+                : clearCond === 'no_damage'
+                  ? hSnap.noDamage
+                  : clearCond === 'speedrun_par'
+                    ? hSnap.timerSec <= hSnap.parTimeSec
+                    : undefined;
+            hudUi.updateTriggerStatus({
+              keysCollected: hSnap.keysCollected,
+              totalKeys: hSnap.totalKeys,
+              pSwitchRemainingSec: hSnap.pSwitchSec,
+              pSwitchDurationSec: Math.max(1, pSwitchPeakSec),
+              clearConditionLabel: clearCondLabel,
+              clearConditionMet: clearCondMet,
+            });
+            themeSync?.sync(qa.wonderMix > 0.5 ? '#05081e' : (BIOME_THEME_HEX[qa.biome] ?? '#1c88eb'));
 
             // World-space floating popups + bottom toast notifications on monotonic gameplay transitions
             if (hudEventsInit) {
               let deferPopScore = false;
               let deferPopHearts = false;
               const pendingToasts: Array<{ msg: string; dur: number; variant: 'default' | 'checkpoint' | 'whimsy' | 'life' }> = [];
+              if (hSnap.hearts < prevEvtHearts) {
+                hudUi.pulseHurt();
+                try {
+                  navigator.vibrate?.(35);
+                } catch {
+                  // Ignore unsupported vibrate
+                }
+              }
+              if ((microCueMask & MICRO_GOAL_LOCKED) !== 0) {
+                const nowMs = performance.now();
+                if (nowMs - lastGoalLockedToastMs >= 1400) {
+                  lastGoalLockedToastMs = nowMs;
+                  pendingToasts.push({ msg: 'Goal Locked! Complete objective or collect keys first!', dur: 1800, variant: 'default' });
+                }
+              }
+              if ((microCueMask & MICRO_SECRET_STASH) !== 0) {
+                deferPopScore = true;
+                spawnWorldPopup('+500 SECRET!', '#7effa1', hSnap.playerXPx, hSnap.playerYPx, hSnap.camX, 1.18);
+                pendingToasts.push({ msg: 'Secret Stash Found! +500', dur: 1800, variant: 'life' });
+              }
               if (hSnap.coins > prevEvtCoins) {
                 if (!shotParam && !qa.inStudio) recordCoinCollected(hSnap.coins - prevEvtCoins);
                 deferPopScore = true;
@@ -2897,6 +3117,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             prevEvtBloomHops = hSnap.bloomHopCount;
             prevEvtYellowStars = hSnap.yellowStars;
             prevEvtLives = hSnap.lives;
+            prevEvtHearts = hSnap.hearts;
             prevEvtStomps = hSnap.stomps;
 
             if (hSnap.paused !== prevHudPaused) {
@@ -2969,8 +3190,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 hasWonderSeed: hasSeed,
                 phaseCode: isCustom ? activeCustomLevel?.phaseCode || 'CUST' : meta?.phaseCode,
                 phaseName: isCustom ? activeCustomLevel?.name || 'Custom Stage' : meta?.name,
-                nextPhaseCode: isCustom ? null : meta?.nextPhaseCode ?? null,
-                nextPhaseName: isCustom ? null : meta?.nextPhaseName ?? null,
+                nextPhaseCode: isCustom
+                  ? activePack && activePackIdx + 1 < activePack.stages.length
+                    ? activePack.stages[activePackIdx + 1].phaseCode || `P-${activePackIdx + 2}`
+                    : null
+                  : meta?.nextPhaseCode ?? null,
+                nextPhaseName: isCustom
+                  ? activePack && activePackIdx + 1 < activePack.stages.length
+                    ? activePack.stages[activePackIdx + 1].name || `Stage ${activePackIdx + 2}`
+                    : null
+                  : meta?.nextPhaseName ?? null,
                 mastery: {
                   allCoins,
                   noDamage,
@@ -3142,9 +3371,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
-      activeCanvas.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
       activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
+      themeSync?.dispose();
       inputCtrl.dispose();
       hudUi?.dispose();
       clearPendingFlairTimers();

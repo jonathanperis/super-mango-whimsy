@@ -253,13 +253,13 @@ priv fn render_postfx_pipeline(
             .StarlightWhimsy => 0.08f32,
         }
         let warm_haze = match r.stage.biome {
-            .SunpetalMeadow => math.Vec3.new(1.00f32, 0.90f32, 0.68f32),
-            .CanopyGlade => math.Vec3.new(0.86f32, 0.94f32, 0.72f32),
-            .MagmaBasalt => math.Vec3.new(0.96f32, 0.44f32, 0.22f32),
-            .CloudspireSkyway => math.Vec3.new(1.00f32, 0.95f32, 0.84f32),
-            .ObsidianKeep => math.Vec3.new(0.42f32, 0.34f32, 0.62f32),
-            .FrostbiteGlacier => math.Vec3.new(0.80f32, 0.92f32, 1.00f32),
-            .StarlightWhimsy => math.Vec3.new(0.62f32, 0.44f32, 0.92f32),
+            .SunpetalMeadow => math.Vec3.new(1.00f32, 0.79f32, 0.42f32),
+            .CanopyGlade => math.Vec3.new(0.70f32, 0.86f32, 0.48f32),
+            .MagmaBasalt => math.Vec3.new(0.78f32, 0.17f32, 0.04f32),
+            .CloudspireSkyway => math.Vec3.new(1.00f32, 0.89f32, 0.67f32),
+            .ObsidianKeep => math.Vec3.new(0.14f32, 0.09f32, 0.32f32),
+            .FrostbiteGlacier => math.Vec3.new(0.60f32, 0.82f32, 1.00f32),
+            .StarlightWhimsy => math.Vec3.new(0.32f32, 0.16f32, 0.78f32),
         }
         let cool_haze = math.Vec3.new(fog_col.r.to_f32() / 255.0f32, fog_col.g.to_f32() / 255.0f32, fog_col.b.to_f32() / 255.0f32)
         let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
