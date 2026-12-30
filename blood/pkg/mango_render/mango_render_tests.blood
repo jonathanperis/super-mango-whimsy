@@ -2248,32 +2248,26 @@ test "Wave 16b 5-target shader compilation and panoramic valley fluid across all
     }
 }
 
-test "PR117 DioramaRenderer allocates and resizes unique bloom_up HDR targets for DAG Web bloom" {
+test "fletch_beta19_unified_dual_kawase_bloom_chain" {
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let cfg = RenderPipelineConfig.gpu_1280x720()
         cfg.use_unique_post_rts = true
         let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
         assert r.bloom.mips.len() == 4u64
-        assert r.bloom_up.len() == 3u64
-        for i in 0..3u64 {
-            assert !r.bloom_up[i].is_none()
-            assert r.bloom_up[i].hdr
-            assert r.bloom_up[i].width == r.bloom.mips[i].width
-            assert r.bloom_up[i].height == r.bloom.mips[i].height
+        for i in 0..4u64 {
+            assert !r.bloom.mips[i].is_none()
+            assert r.bloom.mips[i].hdr
         }
+        assert r.bloom.mips[0].width == 640u32 && r.bloom.mips[0].height == 360u32
+        assert r.bloom.mips[3].width == 80u32 && r.bloom.mips[3].height == 45u32
         r.resize(393u32, 852u32)
         assert r.bloom.mips.len() == 2u64
-        assert r.bloom_up.len() == 1u64
-        assert !r.bloom_up[0].is_none()
-        assert r.bloom_up[0].hdr
-        assert r.bloom_up[0].width == r.bloom.mips[0].width
-        assert r.bloom_up[0].height == r.bloom.mips[0].height
+        assert !r.bloom.mips[0].is_none() && r.bloom.mips[0].hdr
+        assert r.bloom.mips[0].width == 196u32 && r.bloom.mips[0].height == 426u32
         r.resize(1280u32, 720u32)
         assert r.bloom.mips.len() == 4u64
-        assert r.bloom_up.len() == 3u64
         r.unload()
         assert r.bloom.mips.len() == 0u64
-        assert r.bloom_up.len() == 0u64
     }
 }
 

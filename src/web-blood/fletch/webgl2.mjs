@@ -477,7 +477,7 @@ vec3 evalGgxLightFs(vec3 wpos, vec3 nn, vec3 vdir, vec3 baseRgb, float metal, fl
     float sa = (wndl * 0.5 + back * back * 0.5) * clamp(u_ext[0].w, 0.0, 2.0) * (1.0 - metal);
     sss = srgbToLin3(u_ext[1].xyz) * baseRgb * sa;
   }
-  return (diff + spec + sss) * ci.xyz * (ci.w * atten);
+  return (diff + spec + sss) * ci.xyz * (max(ci.w, 0.0) * atten);
 }
 vec2 vogelSample(int i, int total, float rot) {
   float r = sqrt((float(i) + 0.5) / float(total));
@@ -674,8 +674,7 @@ void main() {
         vec3 shIbl = ((shC.x + shC.y + shC.z) > 0.0) ? (shC * ((0.15 + 0.85 * schV) * (0.35 + 0.65 * shSr) * 0.35)) : vec3(0.0);
         litPbr += ((baseRgb * kdIbl * (0.5 * shIblAtten) + shIbl) * hemi * ao + envS * (fIbl * (0.15 + 0.85 * sm * sm) + vec3(ccIbl)) * ao) * u_env[6].w;
       } else {
-        float ccBoost = (u_ext[0].y > 0.0) ? (u_ext[0].y * (1.0 - u_ext[0].z) * 0.5) : 0.0;
-        float sw = (0.25 + 0.75 * effMetal) * sm + ccBoost;
+        float sw = (0.25 + 0.75 * effMetal) * sm;
         litPbr += (baseRgb * hemi * 0.5 * ao + envS * sw) * u_env[6].w;
       }
     }
@@ -1325,18 +1324,20 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
 
   const vaoPfx = gl.createVertexArray();
   const vbPfx = gl.createBuffer();
+  let vbPfxCap = M15_MAX_PFX * 6 * 16;
   gl.bindVertexArray(vaoPfx);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbPfx);
-  gl.bufferData(gl.ARRAY_BUFFER, M15_MAX_PFX * 6 * 16, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, vbPfxCap, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
   gl.bindVertexArray(null);
   const uboAlign = Math.max(256, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) || 256);
   const vaoC2d = gl.createVertexArray();
   const vbC2d = gl.createBuffer();
+  let vbC2dCap = 8 * 6 * 16;
   gl.bindVertexArray(vaoC2d);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbC2d);
-  gl.bufferData(gl.ARRAY_BUFFER, 8 * 6 * 16, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, vbC2dCap, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
   gl.bindVertexArray(null);
@@ -1545,6 +1546,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   };
   const syncMeshes = (descs, vertsBytes, indicesBytes) => {
     if (lost || disposed || gl.isContextLost()) return;
+    gl.bindVertexArray(null);
     syncSeen.clear(); const alive = syncSeen;
     for (const m of descs) {
       if ((m.flags & 2) === 0 || !m.meshSlot) continue;
@@ -1720,12 +1722,12 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   const rtSelfDepth = new Map();
   const depthMapGl = new Map();
   const seenRtSlots = new Set();
+  const stencilInitedGl = new Set();
   const rtBySlotGl = new Map();
   const orderedRtsGl = [];
   const rtVisitedGl = new Set();
   const rtVisitingGl = new Set();
   const copiedDepthRtsGl = new Set();
-  const copiedColorRtsGl = new Set();
   const screenGrabGlMap = new Map();
   const ensureScreenGrabGl = (key, w, h, hdr) => {
     let sg = screenGrabGlMap.get(key);
@@ -2164,11 +2166,12 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       }
 
       const maxRtd = Math.max(M15_MAX_RTD, (lim && lim.maxRtd) || M15_MAX_RTD);
+      const maxPhysRtd = Math.min(127, maxRtd);
       rtSelfTex.clear(); rtSelfDepth.clear();
       for (const rt of rtds) {
-        if (rt.rtSlot < 1 || rt.rtSlot > maxRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
-        rtSelfTex.set(rt.rtSlot, rt.texSlot);
-        if (rt.depthTexSlot > 0) rtSelfDepth.set(rt.rtSlot, rt.depthTexSlot);
+        if (rt.passSlot < 1 || rt.passSlot > 127 || rt.physSlot < 1 || rt.physSlot > maxPhysRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
+        rtSelfTex.set(rt.passSlot, rt.texSlot);
+        if (rt.depthTexSlot > 0) rtSelfDepth.set(rt.passSlot, rt.depthTexSlot);
       }
       envArrWithTex.set(envRaw, 0);
       if (envArrWithTex[23] > 0.5) envArrWithTex[23] = 2.0;
@@ -2212,8 +2215,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         pfxVStaging.set([x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1], pi * 24);
       }
       if (pfxs.length > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, vbPfx);
-        gl.bufferData(gl.ARRAY_BUFFER, pfxVStaging.subarray(0, pfxs.length * 24), gl.DYNAMIC_DRAW);
+        vbPfxCap = ensureGlCap(vbPfx, gl.ARRAY_BUFFER, vbPfxCap, pfxs.length * 24 * 4);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, pfxVStaging.subarray(0, pfxs.length * 24));
       }
       const c2dCount = Math.floor(c2dDrawsStaging.byteLength / M15_C2D_DRAW_BYTES);
       const c2ds = [];
@@ -2283,8 +2286,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             aux: [c2dDrawsU32[b + 88], c2dDrawsU32[b + 89], c2dDrawsU32[b + 90], c2dDrawsU32[b + 91]],
           });
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, vbC2d);
-        gl.bufferData(gl.ARRAY_BUFFER, c2dVStaging.subarray(0, c2dCount * 24), gl.DYNAMIC_DRAW);
+        vbC2dCap = ensureGlCap(vbC2d, gl.ARRAY_BUFFER, vbC2dCap, c2dCount * 24 * 4);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, c2dVStaging.subarray(0, c2dCount * 24));
         if (quadByteCursor > 0) {
           gl.bindBuffer(gl.ARRAY_BUFFER, vbC2dQuadsGl);
           vbC2dQuadsGlCap = ensureGlCap(vbC2dQuadsGl, gl.ARRAY_BUFFER, vbC2dQuadsGlCap, quadByteCursor);
@@ -2698,7 +2701,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         gl.bindSampler(11, null);
       };
 
-      const emit2dAndPfxGl = (rtSlot, vpW, vpH, flipY, overlayMode, depthMapGl, isHdr = false, activeFbo = null) => {
+      const emit2dAndPfxGl = (rtSlot, physSlot, vpW, vpH, flipY, overlayMode, depthMapGl, isHdr = false, activeFbo = null) => {
         const selfTex = rtSlot > 0 ? (rtSelfTex.get(rtSlot) || 0) : 0;
         const selfDepth = rtSlot > 0 ? (rtSelfDepth.get(rtSlot) || 0) : 0;
         gl.disable(gl.DEPTH_TEST);
@@ -2775,7 +2778,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             gl.uniform1i(locs.pfxDepth, 1);
             gl.activeTexture(gl.TEXTURE1);
             gl.bindSampler(1, null);
-            const dt = (pf.depthTexSlot !== 0 && depthMapGl.get(pf.depthTexSlot)) || dummyDepthTex;
+            const safeDepth = (selfDepth !== 0 && pf.depthTexSlot === selfDepth) ? 0 : pf.depthTexSlot;
+            const dt = (safeDepth !== 0 && depthMapGl.get(safeDepth)) || dummyDepthTex;
             gl.bindTexture(gl.TEXTURE_2D, dt);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindSampler(0, glSamplers[1]);
@@ -2802,7 +2806,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             }
             let sgTex = null;
             if (cEnt.usesScreen) {
-              const sg = ensureScreenGrabGl(rtSlot, vpW, vpH, Boolean(isHdr));
+              const sg = ensureScreenGrabGl(physSlot, vpW, vpH, Boolean(isHdr));
               gl.disable(gl.SCISSOR_TEST);
               gl.colorMask(true, true, true, true);
               gl.bindFramebuffer(gl.READ_FRAMEBUFFER, activeFbo);
@@ -2848,7 +2852,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             gl.bindTexture(gl.TEXTURE_2D, (ex.hasShadow && ex.shadowMapSize > 0 && shadowTex) || dummyDepthTex);
             gl.activeTexture(gl.TEXTURE1);
             gl.bindSampler(1, null);
-            gl.bindTexture(gl.TEXTURE_2D, (c2.depthTexSlot !== 0 && depthMapGl.get(c2.depthTexSlot)) || dummyDepthTex);
+            const safeDepth = (selfDepth !== 0 && c2.depthTexSlot === selfDepth) ? 0 : c2.depthTexSlot;
+            gl.bindTexture(gl.TEXTURE_2D, (safeDepth !== 0 && depthMapGl.get(safeDepth)) || dummyDepthTex);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindSampler(0, glSamplers[1]);
             const safeSrc = (selfTex !== 0 && c2.srcTexSlot === selfTex) ? 0 : c2.srcTexSlot;
@@ -2881,16 +2886,17 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         gl.disable(gl.SCISSOR_TEST);
       };
 
-      // 2. Allocate RT FBOs & evict stale RTs; publish each RT to texMap/depthMapGl only after rendering it (X07).
+      // 2. Allocate physical RT FBOs & evict stale RTs; publish each RT to texMap/depthMapGl only after rendering it.
       const dropSg = (k) => { const sg = screenGrabGlMap.get(k); if (sg) { gl.deleteFramebuffer(sg.fbo); gl.deleteTexture(sg.tex); screenGrabGlMap.delete(k); } };
-      depthMapGl.clear(); seenRtSlots.clear();
+      depthMapGl.clear(); seenRtSlots.clear(); stencilInitedGl.clear();
       for (const rt of rtds) {
-        if (rt.rtSlot < 1 || rt.rtSlot > maxRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
-        seenRtSlots.add(rt.rtSlot);
+        if (rt.passSlot < 1 || rt.passSlot > 127 || rt.physSlot < 1 || rt.physSlot > maxPhysRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
+        if (seenRtSlots.has(rt.physSlot)) continue;
+        seenRtSlots.add(rt.physSlot);
         const wantHdr = Boolean(rt.hdr && hasHdrFbo);
-        let cached = rtCache.get(rt.rtSlot);
+        let cached = rtCache.get(rt.physSlot);
         if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.wantHdr !== wantHdr) {
-          if (cached) { gl.deleteFramebuffer(cached.fbo); gl.deleteFramebuffer(cached.colorFbo); if (cached.stencilRb) gl.deleteRenderbuffer(cached.stencilRb); gl.deleteTexture(cached.depthTex); gl.deleteTexture(cached.colorTex); dropSg(rt.rtSlot); }
+          if (cached) { gl.deleteFramebuffer(cached.fbo); gl.deleteFramebuffer(cached.colorFbo); if (cached.stencilRb) gl.deleteRenderbuffer(cached.stencilRb); gl.deleteTexture(cached.depthTex); gl.deleteTexture(cached.colorTex); dropSg(rt.physSlot); }
           let actualHdr = wantHdr;
           let colorTex = mkTex(rt.width, rt.height, null, true, actualHdr);
           let depthTex = mkDepthTex(rt.width, rt.height);
@@ -2919,7 +2925,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           gl.bindRenderbuffer(gl.RENDERBUFFER, null);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           cached = { colorTex, depthTex, fbo, colorFbo, stencilRb, w: rt.width, h: rt.height, hdr: actualHdr, wantHdr };
-          rtCache.set(rt.rtSlot, cached);
+          rtCache.set(rt.physSlot, cached);
         }
       }
       for (const [rtSlot, cached] of rtCache.entries()) {
@@ -2934,80 +2940,106 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         }
       }
 
-      // 2b. Offscreen GPU RenderTexture2D FBO passes ordered by `passOrder` + topological depth-copy order (flipped Y so row 0 = screen y=0).
+      // 2b. Offscreen GPU RenderTexture2D FBO passes ordered by `passOrder` + topological depth/color-copy order (flipped Y so row 0 = screen y=0).
       const byPassGl = [...rtds].sort((a, b) => (a.passOrder || 0x7FFFFFFF) - (b.passOrder || 0x7FFFFFFF));
-      rtBySlotGl.clear(); for (const rt of byPassGl) rtBySlotGl.set(rt.rtSlot, rt);
+      rtBySlotGl.clear(); for (const rt of byPassGl) rtBySlotGl.set(rt.passSlot, rt);
       orderedRtsGl.length = 0; rtVisitedGl.clear(); rtVisitingGl.clear();
       const visitRtGl = (rt) => {
-        if (!rt || rtVisitedGl.has(rt.rtSlot) || rtVisitingGl.has(rt.rtSlot)) return;
-        rtVisitingGl.add(rt.rtSlot);
-        if (rt.copyDepthFromRt > 0 && rt.copyDepthFromRt !== rt.rtSlot) {
+        if (!rt || rtVisitedGl.has(rt.passSlot) || rtVisitingGl.has(rt.passSlot)) return;
+        rtVisitingGl.add(rt.passSlot);
+        if (rt.copyDepthFromRt > 0 && rt.copyDepthFromRt !== rt.passSlot) {
           visitRtGl(rtBySlotGl.get(rt.copyDepthFromRt));
         }
-        if (rt.copyColorFromRt > 0 && rt.copyColorFromRt !== rt.rtSlot) {
+        if (rt.copyColorFromRt > 0 && rt.copyColorFromRt !== rt.passSlot) {
           visitRtGl(rtBySlotGl.get(rt.copyColorFromRt));
         }
-        rtVisitingGl.delete(rt.rtSlot);
-        rtVisitedGl.add(rt.rtSlot);
+        rtVisitingGl.delete(rt.passSlot);
+        rtVisitedGl.add(rt.passSlot);
         orderedRtsGl.push(rt);
       };
       for (const rt of byPassGl) visitRtGl(rt);
       copiedDepthRtsGl.clear();
-      copiedColorRtsGl.clear();
       for (const rt of orderedRtsGl) {
-        if (!seenRtSlots.has(rt.rtSlot)) continue;
-        const cached = rtCache.get(rt.rtSlot);
+        if (!seenRtSlots.has(rt.physSlot)) continue;
+        const cached = rtCache.get(rt.physSlot);
         if (!cached) continue;
+        gl.disable(gl.SCISSOR_TEST);
+        let didCopyColorGl = false;
+        let didCopyDepthGl = false;
+        if (rt.copyColorFromRt > 0) {
+          const cSrcRt = rtBySlotGl.get(rt.copyColorFromRt);
+          const cSrc = (cSrcRt && cSrcRt.physSlot !== rt.physSlot) ? rtCache.get(cSrcRt.physSlot) : null;
+          if (cSrc && cSrc.w === cached.w && cSrc.h === cached.h && cSrc.hdr === cached.hdr) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cSrc.colorFbo);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cached.colorFbo);
+            gl.blitFramebuffer(0, 0, cSrc.w, cSrc.h, 0, 0, cached.w, cached.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+            didCopyColorGl = true;
+          }
+        }
+        if (rt.copyDepthFromRt > 0 && !copiedDepthRtsGl.has(rt.passSlot)) {
+          const dSrcRt = rtBySlotGl.get(rt.copyDepthFromRt);
+          const dSrc = (dSrcRt && dSrcRt.physSlot !== rt.physSlot) ? rtCache.get(dSrcRt.physSlot) : null;
+          if (dSrc && dSrc.w === cached.w && dSrc.h === cached.h) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, dSrc.fbo);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cached.fbo);
+            gl.blitFramebuffer(0, 0, dSrc.w, dSrc.h, 0, 0, cached.w, cached.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+            didCopyDepthGl = true;
+          }
+        }
+        const loadColorGl = rt.preserveColor || didCopyColorGl;
+        const loadDepthGl = rt.preserveDepth || didCopyDepthGl || copiedDepthRtsGl.has(rt.passSlot);
+        copiedDepthRtsGl.delete(rt.passSlot);
         gl.bindFramebuffer(gl.FRAMEBUFFER, cached.fbo);
         const rc = unpackClear(rt.clearRgba);
         gl.viewport(0, 0, rt.width, rt.height);
         gl.disable(gl.SCISSOR_TEST);
         gl.clearColor(rc.r, rc.g, rc.b, rc.a);
         gl.clearDepth(1.0);
-        const clearBits = (copiedColorRtsGl.has(rt.rtSlot) ? 0 : gl.COLOR_BUFFER_BIT) | (copiedDepthRtsGl.has(rt.rtSlot) ? 0 : gl.DEPTH_BUFFER_BIT);
+        const clearBits = (loadColorGl ? 0 : gl.COLOR_BUFFER_BIT) | (loadDepthGl ? 0 : gl.DEPTH_BUFFER_BIT);
         if (clearBits !== 0) gl.clear(clearBits);
         gl.bindFramebuffer(gl.FRAMEBUFFER, cached.colorFbo);
-        if (cached.stencilRb) { gl.stencilMask(0xFF); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT); }
-        emit2dAndPfxGl(rt.rtSlot, rt.width, rt.height, -1.0, false, depthMapGl, cached.hdr, cached.colorFbo);
+        if (cached.stencilRb && (!(rt.preserveColor || rt.preserveDepth) || !stencilInitedGl.has(rt.physSlot))) {
+          gl.stencilMask(0xFF); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+        }
+        stencilInitedGl.add(rt.physSlot);
+        emit2dAndPfxGl(rt.passSlot, rt.physSlot, rt.width, rt.height, -1.0, false, depthMapGl, cached.hdr, cached.colorFbo);
         gl.bindFramebuffer(gl.FRAMEBUFFER, cached.fbo);
-        const rtHasSkyGl = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === rt.rtSlot;
-        emit3d(rt.rtSlot, rt.width, rt.height, -1.0, rtHasSkyGl, depthMapGl, 0);
-        for (const dstRt of orderedRtsGl) {
-          if (dstRt.copyDepthFromRt === rt.rtSlot && dstRt.rtSlot !== rt.rtSlot) {
-            const dstCached = rtCache.get(dstRt.rtSlot);
-            if (dstCached && dstCached.w === cached.w && dstCached.h === cached.h) {
-              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cached.fbo);
-              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstCached.fbo);
-              gl.blitFramebuffer(0, 0, cached.w, cached.h, 0, 0, dstCached.w, dstCached.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-              copiedDepthRtsGl.add(dstRt.rtSlot);
-              if (dstRt.depthTexSlot !== 0) depthMapGl.set(dstRt.depthTexSlot, dstCached.depthTex);
+        const rtHasSkyGl = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === rt.passSlot;
+        emit3d(rt.passSlot, rt.width, rt.height, -1.0, rtHasSkyGl, depthMapGl, 0);
+        const has3dP1Gl = d3x.some((item) => (item.targetRt & 0xFF) === rt.passSlot && (item.texSlot & 0x01000000) !== 0);
+        if (has3dP1Gl) {
+          const rtOrdGl = orderedRtsGl.indexOf(rt);
+          for (const dstRt of orderedRtsGl) {
+            if (dstRt.copyDepthFromRt === rt.passSlot && dstRt.physSlot !== rt.physSlot) {
+              const dstOrdGl = orderedRtsGl.indexOf(dstRt);
+              let clashGl = false;
+              for (let k = rtOrdGl + 1; k < dstOrdGl; k++) {
+                if (orderedRtsGl[k].physSlot === dstRt.physSlot) { clashGl = true; break; }
+              }
+              if (clashGl) continue;
+              const dstCached = rtCache.get(dstRt.physSlot);
+              if (dstCached && dstCached.w === cached.w && dstCached.h === cached.h) {
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cached.fbo);
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstCached.fbo);
+                gl.blitFramebuffer(0, 0, cached.w, cached.h, 0, 0, dstCached.w, dstCached.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+                gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+                copiedDepthRtsGl.add(dstRt.passSlot);
+                if (dstRt.depthTexSlot !== 0) depthMapGl.set(dstRt.depthTexSlot, dstCached.depthTex);
+              }
             }
           }
-        }
-        const has3dP1Gl = d3x.some((item) => (item.targetRt & 0xFF) === rt.rtSlot && (item.texSlot & 0x01000000) !== 0);
-        if (has3dP1Gl) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, cached.fbo);
-          emit3d(rt.rtSlot, rt.width, rt.height, -1.0, false, depthMapGl, 1);
+          emit3d(rt.passSlot, rt.width, rt.height, -1.0, false, depthMapGl, 1);
         }
         // Bind color-only FBO during overlay PostFX so reading this RT's depthTex never triggers a GL feedback loop.
         gl.bindFramebuffer(gl.FRAMEBUFFER, cached.colorFbo);
-        if (rt.depthTexSlot !== 0 && !copiedDepthRtsGl.has(rt.rtSlot)) depthMapGl.set(rt.depthTexSlot, cached.depthTex);
-        emit2dAndPfxGl(rt.rtSlot, rt.width, rt.height, -1.0, true, depthMapGl, cached.hdr, cached.colorFbo);
-        for (const dstRt of orderedRtsGl) {
-          if (dstRt.copyColorFromRt === rt.rtSlot && dstRt.rtSlot !== rt.rtSlot) {
-            const dstCached = rtCache.get(dstRt.rtSlot);
-            if (dstCached && dstCached.w === cached.w && dstCached.h === cached.h && dstCached.hdr === cached.hdr) {
-              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cached.colorFbo);
-              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstCached.colorFbo);
-              gl.blitFramebuffer(0, 0, cached.w, cached.h, 0, 0, dstCached.w, dstCached.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-              copiedColorRtsGl.add(dstRt.rtSlot);
-            }
-          }
-        }
+        if (rt.depthTexSlot !== 0) depthMapGl.set(rt.depthTexSlot, cached.depthTex);
+        emit2dAndPfxGl(rt.passSlot, rt.physSlot, rt.width, rt.height, -1.0, true, depthMapGl, cached.hdr, cached.colorFbo);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         if (rt.texSlot !== 0) texMap.set(rt.texSlot, cached.colorTex);
       }
@@ -3022,10 +3054,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       gl.clearDepth(1.0);
       gl.clearStencil(0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-      emit2dAndPfxGl(0, curW, curH, 1.0, false, depthMapGl, false, null);
+      emit2dAndPfxGl(0, 0, curW, curH, 1.0, false, depthMapGl, false, null);
       const mainHasSkyGl = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === 0;
       emit3d(0, curW, curH, 1.0, mainHasSkyGl, depthMapGl);
-      emit2dAndPfxGl(0, curW, curH, 1.0, true, depthMapGl, false, null);
+      emit2dAndPfxGl(0, 0, curW, curH, 1.0, true, depthMapGl, false, null);
       gl.bindVertexArray(null);
       tb3VertCount = 0;
       skinSd3Map.clear();
@@ -3058,7 +3090,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     syncSeen.clear(); const seen = syncSeen;
     for (const cd of descs || []) {
       if (!cd.slot || cd.fmt > 7 || (compressedTexMask & (1 << cd.fmt)) === 0) continue;
-      if (cd.width < 1 || cd.height < 1 || cd.mipCount < 1 || cd.mipCount > 16) continue;
+      if (cd.width < 1 || cd.height < 1 || cd.width > 8192 || cd.height > 8192 || cd.mipCount < 1 || cd.mipCount > 16) continue;
       let maxMips = 1, maxDim = Math.max(cd.width, cd.height);
       while (maxDim > 1) { maxDim >>>= 1; maxMips += 1; }
       if (cd.mipCount > maxMips) continue;
@@ -3133,9 +3165,9 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     }
   };
   const resize = (newW, newH, dpr = 1) => {
-    const scale = (typeof dpr === "number" && Number.isFinite(dpr) && dpr > 0) ? dpr : 1;
-    const pw = Math.max(1, Math.min(8192, Math.round(newW * scale)));
-    const ph = Math.max(1, Math.min(8192, Math.round(newH * scale)));
+    const scale = (Number.isFinite(dpr) && dpr > 0) ? dpr : 1;
+    const pw = Math.max(1, Math.min(8192, Math.round(Number.isFinite(newW) ? newW * scale : curW)));
+    const ph = Math.max(1, Math.min(8192, Math.round(Number.isFinite(newH) ? newH * scale : curH)));
     if (lost || disposed || gl.isContextLost()) return { width: curW, height: curH };
     if (pw === curW && ph === curH && canvas.width === pw && canvas.height === ph) return { width: curW, height: curH };
     curW = pw;

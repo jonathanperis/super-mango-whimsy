@@ -689,8 +689,7 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
         let sh_ibl = select(vec3f(0.0), sh_c * ((0.15 + 0.85 * sch_v) * (0.35 + 0.65 * sh_sr) * 0.35), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
         lit_pbr += ((base_rgb * kd_ibl * (0.5 * sh_ibl_atten) + sh_ibl) * hemi * ao + env_s * (f_ibl * (0.15 + 0.85 * sm * sm) + vec3f(cc_ibl)) * ao) * env.sky_horizon.w;
       } else {
-        let cc_boost = select(0.0, ext.pbr_ext.y * (1.0 - ext.pbr_ext.z) * 0.5, ext.pbr_ext.y > 0.0);
-        let sw = (0.25 + 0.75 * eff_metal) * sm + cc_boost;
+        let sw = (0.25 + 0.75 * eff_metal) * sm;
         lit_pbr += (base_rgb * hemi * 0.5 * ao + env_s * sw) * env.sky_horizon.w;
       }
     }

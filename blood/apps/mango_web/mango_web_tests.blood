@@ -515,7 +515,7 @@ test "PR76 upstream PlatformFromHandle clipboard retry and GpuPassCanvasFromHand
     assert(mango_web_destroy(h) == 1u32)
 }
 
-test "PR117 w5_p1 1280x720 DAG bloom WebRtDesc passOrder and copyColorFromRt are strictly acyclic" {
+test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-entry passOrder is strictly acyclic" {
     let h = mango_web_create(1280u32, 720u32, 0u32, 3u32)
     assert(h != 0u64)
 
@@ -578,16 +578,24 @@ test "PR117 w5_p1 1280x720 DAG bloom WebRtDesc passOrder and copyColorFromRt are
     let down_slot: [u32; 4] = [0u32; 4]
     let down_ord: [u32; 4] = [0u32; 4]
     let up_ord: [u32; 3] = [0u32; 3]
-    let up_copy: [u32; 3] = [0u32; 3]
+    let up_phys: [u32; 3] = [0u32; 3]
+    let up_pass: [u32; 3] = [0u32; 3]
+    let phys_cnt: u32 = 0u32
     let sdr_ord_a: u32 = 0u32
     let sdr_ord_b: u32 = 0u32
     let sdr_cnt: u32 = 0u32
 
     for ri in 0..ehdr.rt_count.to_u64() {
         let d = rtd[ri]
+        let ps = d.rt_slot & 0xFFu32
+        let is_reentry = ps >= 17u32
+        let phys = if is_reentry { (d.rt_slot >> 8u32) & 0xFFu32 } else { ps }
         let is_hdr = (d.pad1 & 0x10000u32) != 0u32
         let copy_src = (d.pad1 >> 25u32) & 0x7Fu32
-        assert(d.rt_slot > 0u32 && d.rt_slot < 32u32)
+        assert(ps > 0u32 && ps < 32u32)
+        assert(phys > 0u32 && phys <= 16u32)
+        assert(copy_src == 0u32)
+        if !is_reentry { phys_cnt = phys_cnt + 1u32 }
         if !is_hdr && d.width == 1280u32 && d.height == 720u32 {
             if sdr_cnt == 0u32 { sdr_ord_a = d.pad0 } else { sdr_ord_b = d.pad0 }
             sdr_cnt = sdr_cnt + 1u32
@@ -595,25 +603,28 @@ test "PR117 w5_p1 1280x720 DAG bloom WebRtDesc passOrder and copyColorFromRt are
         for mi in 0..4u64 {
             if d.width == dw[mi] && d.height == dh[mi] {
                 assert(is_hdr)
-                if copy_src == 0u32 {
-                    down_slot[mi] = d.rt_slot
+                if !is_reentry {
+                    down_slot[mi] = phys
                     down_ord[mi] = d.pad0
                 } else {
                     assert(mi < 3u64)
-                    up_copy[mi] = copy_src
+                    up_phys[mi] = phys
+                    up_pass[mi] = ps
                     up_ord[mi] = d.pad0
                 }
             }
         }
     }
 
+    assert(phys_cnt == 12u32)
     assert(sdr_cnt == 2u32)
     let out_grade_ord = if sdr_ord_a < sdr_ord_b { sdr_ord_a } else { sdr_ord_b }
     let fxaa_ord = if sdr_ord_a < sdr_ord_b { sdr_ord_b } else { sdr_ord_a }
     for mi in 0..4u64 { assert(down_slot[mi] > 0u32 && down_ord[mi] > 0u32) }
     assert(down_ord[0] < down_ord[1] && down_ord[1] < down_ord[2] && down_ord[2] < down_ord[3])
     for ui in 0..3u64 {
-        assert(up_copy[ui] == down_slot[ui])
+        assert(up_pass[ui] >= 17u32)
+        assert(up_phys[ui] == down_slot[ui])
         assert(down_ord[ui] < up_ord[ui])
     }
     assert(down_ord[3] < up_ord[2] && up_ord[2] < up_ord[1] && up_ord[1] < up_ord[0])
