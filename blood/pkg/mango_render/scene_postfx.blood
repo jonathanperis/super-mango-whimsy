@@ -439,7 +439,7 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "shadow_tint", sh_tint)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "highlight_tint", hi_tint)
             let is_sub_rect = dst.x != 0.0f32 || dst.y != 0.0f32 || dst.w != full_dst.w || dst.h != full_dst.h
-            let direct_to_dst = !r.config.enable_cas && !is_sub_rect
+            let direct_to_dst = !r.config.enable_fxaa && !r.config.enable_cas && !is_sub_rect
             if direct_to_dst {
                 if !bloom_tex.is_none() {
                     fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
@@ -464,19 +464,26 @@ priv fn render_postfx_pipeline(
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(next_rt)
             cur_is_a = !cur_is_a
-            // 7b. Perceptual sRGB FXAA before CAS micro-contrast sharpening (Desktop/Ultra only; mobile stays direct-to-swapchain!)
-            let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 4u64 && !r.rt_post_extra[3].is_none() {
-                r.rt_post_extra[3]
-            } else {
-                pick_post_rt(r, cur_is_a, web_post_idx)
+            // 7b. HQ perceptual sRGB FXAA decoupled from CAS (runs on High, Ultra & Cinematic; Balanced stays direct-to-swapchain!)
+            if r.config.enable_fxaa {
+                let fxaa_pass = fletch_2d.PostFxPass.fxaa(0.0625f32, 0.85f32)
+                if !r.config.enable_cas && !is_sub_rect {
+                    fletch_2d.draw_postfx(fxaa_pass, post_tex, dst, time_sec)
+                    return
+                }
+                let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 4u64 && !r.rt_post_extra[3].is_none() {
+                    r.rt_post_extra[3]
+                } else {
+                    pick_post_rt(r, cur_is_a, web_post_idx)
+                }
+                web_post_idx = web_post_idx + 1u64
+                fletch_2d.begin_texture_mode(fxaa_rt)
+                fletch_2d.clear_background(fletch_core.BLACK)
+                fletch_2d.draw_postfx(fxaa_pass, post_tex, full_dst, time_sec)
+                fletch_2d.end_texture_mode()
+                post_tex = fletch_2d.render_texture_color(fxaa_rt)
+                cur_is_a = !cur_is_a
             }
-            web_post_idx = web_post_idx + 1u64
-            fletch_2d.begin_texture_mode(fxaa_rt)
-            fletch_2d.clear_background(fletch_core.BLACK)
-            fletch_2d.draw_postfx(fletch_2d.PostFxPass.fxaa_default(), post_tex, full_dst, time_sec)
-            fletch_2d.end_texture_mode()
-            post_tex = fletch_2d.render_texture_color(fxaa_rt)
-            cur_is_a = !cur_is_a
         } else {
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
@@ -539,13 +546,13 @@ priv fn render_postfx_pipeline(
             let cas_rt = pick_post_rt(r, cur_is_a, web_post_idx)
             fletch_2d.begin_texture_mode(cas_rt)
             fletch_2d.clear_background(fletch_core.BLACK)
-            fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.22f32), post_tex, full_dst, time_sec)
+            fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.09f32), post_tex, full_dst, time_sec)
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(cas_rt)
         }
         fletch_2d.draw_texture_pro(post_tex, full_dst, dst, math.Vec2.ZERO, 0.0f32, fletch_core.WHITE)
     } else if r.config.enable_cas {
-        fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.22f32), post_tex, dst, time_sec)
+        fletch_2d.draw_postfx(fletch_2d.PostFxPass.cas_sharpen(0.09f32), post_tex, dst, time_sec)
     } else {
         fletch_2d.draw_postfx(fletch_2d.PostFxPass.passthrough(), post_tex, dst, time_sec)
     }

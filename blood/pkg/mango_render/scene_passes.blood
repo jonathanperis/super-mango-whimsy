@@ -614,7 +614,7 @@ priv fn draw_translucent_fx_pass(
             for ei in 0..fw.enemies.len() {
                 let en = fw.enemies[ei]
                 if !en.alive || (en.kind != mango_core.FW_ENEMY_SPIDER && en.kind != mango_core.FW_ENEMY_JUMP_SPIDER) { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo_e && ep.x <= hi_e {
                     let lift = std.f32.max(0.0f32, ep.y - en.base_y)
                     let sc = std.f32.clamp(0.96f32 - lift * 0.22f32, 0.42f32, 1.00f32)
@@ -1018,7 +1018,7 @@ priv fn draw_translucent_fx_pass(
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x < fx_lo || ep.x > fx_hi { continue }
                 if en.kind == mango_core.FW_ENEMY_JUMP_SPIDER && en.telegraph_timer > 0.0f32 {
                     let facing_s: f32 = if en.vx >= 0.0f32 { 1.0f32 } else { -1.0f32 }

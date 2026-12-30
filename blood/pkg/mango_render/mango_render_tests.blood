@@ -2718,3 +2718,34 @@ test "wave30_canopy_glade_skips_opaque_kit_cascade0_self_shadow" {
     assert should_cast_opaque_kit_shadow(.StarlightWhimsy)
 }
 
+test "wave31_fxaa_decoupled_from_cas" {
+    assert RenderPipelineConfig.gpu_1280x720().enable_fxaa
+    assert !RenderPipelineConfig.software_320x180().enable_fxaa
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let cfg = RenderPipelineConfig {
+            width: 64u32,
+            height: 36u32,
+            msaa_samples: 1u32,
+            shadow_map_size: 256u32,
+            enable_csm: false,
+            enable_hdr_postfx: true,
+            enable_god_rays: false,
+            enable_dof: false,
+            enable_bloom: false,
+            enable_fxaa: true,
+            enable_cas: false,
+            enable_ssao: false,
+            enable_mist: false,
+            enable_vignette: false,
+            use_unique_post_rts: false,
+        }
+        let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.25f32, 0.0f32)
+        assert r.frame_count >= 1u64
+        r.unload()
+        bank.unload()
+    }
+}
+

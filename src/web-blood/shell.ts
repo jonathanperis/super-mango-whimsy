@@ -15,7 +15,9 @@ import {
   SFX_JUMP,
   SFX_WALL_JUMP,
   SFX_WATER_SKIM,
+  isNonActivatingKeyEvent,
   type AudioVolumeChannel,
+  type BloodWebAudioDiagnostics,
 } from './audio';
 import {
   BloodDrsGovernor,
@@ -325,6 +327,7 @@ export interface BloodWebQaApi {
   ) => boolean;
   setLoopPaused?: (paused: boolean) => void;
   toggleGpuPerfOverlay?: () => boolean;
+  getAudioDiagnostics?: () => BloodWebAudioDiagnostics;
   waitFrames: (count: number) => Promise<void>;
   getCanvasSize: () => { width: number; height: number };
 }
@@ -1889,6 +1892,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       });
     };
 
+    qa.getAudioDiagnostics = () => audio.getDiagnostics();
     const togglePauseState = (wantPaused?: boolean, tab?: DrawerTabId) => {
       const nextPaused = typeof wantPaused === 'boolean' ? wantPaused : !hudUi?.isDrawerOpen();
       e.mango_web_set_paused(handle, nextPaused ? 1 : 0);
@@ -1899,6 +1903,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         hudUi?.openDrawer(tab ?? 'pause');
         audio.playPauseOpen();
       } else {
+        audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
         hudUi?.closeDrawer();
       }
       prevHudPaused = nextPaused;
@@ -2058,6 +2063,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           if (!shotParam) saveJsonStorage(VOLUMES_KEY, { ...currentVolumes, muted: audio.isMuted() });
         },
         getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
+        qualityLabels: {
+          cinematic: 'Cinematic (HQ FXAA + Full PostFX)',
+          ultra: 'Ultra (HQ FXAA + AO + Bloom)',
+          high: 'High (FXAA, 60 FPS)',
+          balanced: 'Balanced (Fastest)',
+        },
       });
       hudRoot.querySelectorAll<HTMLAnchorElement>('a[href="./about/"]').forEach((a) => {
         a.setAttribute('href', '../about/');
@@ -2169,9 +2180,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (ev.key.length === 1) {
         withTempBytes(e, encoder.encode(ev.key), (p, n) => e.mango_web_push_text(handle, p, n));
       }
-      audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
+      if (!isNonActivatingKeyEvent(ev)) {
+        audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
+      }
     };
     const onFirstGesture = () => audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
+    const onCaptureKeyGesture = (ev: KeyboardEvent) => {
+      if (!isNonActivatingKeyEvent(ev)) {
+        audio.unlock(qa.biome, !opts.startInStudio || !qa.inStudio);
+      }
+    };
     const onVisibilityChange = () => {
       if (document.hidden && !qa.inStudio && !qa.paused && !latestHud.victory && !latestHud.gameOver && !shotParam) {
         e.mango_web_set_paused(handle, 1);
@@ -2199,8 +2217,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       void recoverWebGl2Context();
     };
     window.addEventListener('keydown', onKeyDownText);
-    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
-    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onCaptureKeyGesture, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true, capture: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true, capture: true });
+    window.addEventListener('click', onFirstGesture, { passive: true, capture: true });
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('gamepadconnected', onGamepadConnectionChange);
     window.addEventListener('gamepaddisconnected', onGamepadConnectionChange);
@@ -3644,8 +3664,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);
-      window.removeEventListener('pointerdown', onFirstGesture);
-      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('keydown', onCaptureKeyGesture, true);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('click', onFirstGesture, true);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('gamepadconnected', onGamepadConnectionChange);
       window.removeEventListener('gamepaddisconnected', onGamepadConnectionChange);

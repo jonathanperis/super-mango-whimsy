@@ -136,6 +136,8 @@ priv fn apply_player_damage_from(mut w: MangoFletchWorld, src_x: f32, force_resp
             w.on_climbable = false
             w.active_lane_z = 0.08f32
             w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y, 0.08f32))
+            w.prev_player_pos = w.char_state.pos
+            w.render_alpha = 1.0f32
             let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
             // Restore checkpoint-collected keys cleanly
             let rest_keys = 0u32
@@ -256,6 +258,8 @@ pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
     }
     w.keys_collected = rest_keys
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y, 0.08f32))
+    w.prev_player_pos = w.char_state.pos
+    w.render_alpha = 1.0f32
     let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
 }
 
@@ -340,6 +344,21 @@ priv fn dispatch_signal_from_uid(mut w: MangoFletchWorld, from_uid: u64, channel
     }
 }
 
+priv fn despawn_enemy_physics(
+    mut pw: fletch_physics3d.PhysicsWorld3D,
+    mut cw: fletch_physics3d.CollisionWorld3D,
+    mut en: FwEnemy,
+    ep: math.Vec3,
+) {
+    en.hp = 0u8
+    en.alive = false
+    let parked = math.Vec3.new(ep.x, -99.0f32, ep.z)
+    en.y = -99.0f32
+    en.prev_pos = parked
+    pw.set_position(en.body, parked)
+    let _ = cw.set_transform(en.collider, parked, math.Quat.IDENTITY)
+}
+
 priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bool, f32, f32) {
     apply_player_damage_from(mut w, w.char_state.pos.x, force_respawn)
 }
@@ -351,6 +370,8 @@ priv fn apply_player_damage(mut w: MangoFletchWorld, force_respawn: bool) -> (bo
 pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw_dt: f32) -> MangoFletchStepReport {
     let dt = if std.f32.is_finite(raw_dt) && raw_dt > 0.0f32 { std.f32.min(raw_dt, 0.05f32) } else { 1.0f32 / 60.0f32 }
     if w.game_over {
+        w.prev_player_pos = w.char_state.pos
+        w.render_alpha = 1.0f32
         return MangoFletchStepReport {
             player_pos: w.char_state.pos,
             player_vel: math.Vec3.ZERO,
@@ -363,6 +384,15 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             stomps: w.stomps, hurt: false, goal_reached: false,
             particles_active: w.emitter.active_count(), fnv1a_state: 0u64,
             hearts: 0u32, max_hearts: w.max_hearts, game_over: true,
+        }
+    }
+
+    w.prev_player_pos = w.char_state.pos
+    for ei in 0..w.enemies.len() {
+        if w.enemies[ei].alive {
+            if w.pw.position(w.enemies[ei].body) is .Some(ep0) {
+                w.enemies[ei].prev_pos = ep0
+            }
         }
     }
 
@@ -936,7 +966,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 en.y = ny
                 en.base_y = ny
                 w.pw.set_position(en.body, math.Vec3.new(nx, ny, 0.08f32))
-                if dropped && ny < -3.0f32 { en.alive = false }
+                if dropped && ny < -3.0f32 {
+                    despawn_enemy_physics(mut w.pw, mut w.cw, mut en, math.Vec3.new(nx, ny, 0.08f32))
+                }
             } else if en.kind == FW_ENEMY_FISH {
                 let is_fast = en.is_fast
                 if en.vy < 0.0f32 {
@@ -1701,8 +1733,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             enemy_hit_hp = en.hp
                             enemy_hit_boss = en.boss
                         } else {
-                            en.hp = 0u8
-                            en.alive = false
+                            despawn_enemy_physics(mut w.pw, mut w.cw, mut en, ep)
                             w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                             w.stomps = w.stomps + 1u32
                             if w.stomp_combo >= 4u32 { extra_life_gained = true }
@@ -1712,7 +1743,6 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                                 w.bonus_score = w.bonus_score + 1000u32
                                 guardian_defeated = true
                             }
-                            let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                         }
                         w.emitter.config.origin = ep
                         let _ = w.emitter.emit_burst(8u32)
@@ -2234,11 +2264,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if en.kind == FW_ENEMY_FISH {
                     let is_fast_fish = en.is_fast || std.f32.abs(en.vx) >= 2.3f32
                     if w.star_power_timer > 0.0f32 {
-                        en.hp = 0u8
-                        en.alive = false
+                        despawn_enemy_physics(mut w.pw, mut w.cw, mut en, ep)
                         w.stomps = w.stomps + 1u32
                         stomp_bounced = true
-                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                     } else if is_fast_fish && w.wonder_active && descending {
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                         if w.stomp_combo >= 4u32 { extra_life_gained = true }
@@ -2283,8 +2311,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         if 0.16f32 > shake_impulse { shake_impulse = 0.16f32 }
                         if 0.04f32 > hit_stop_sec { hit_stop_sec = 0.04f32 }
                     } else {
-                        en.hp = 0u8
-                        en.alive = false
+                        despawn_enemy_physics(mut w.pw, mut w.cw, mut en, ep)
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                         if w.stomp_combo >= 4u32 { extra_life_gained = true }
                         w.stomps = w.stomps + 1u32
@@ -2299,7 +2326,6 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             w.char_state.grounded = false
                             w.bounced_this_air = true
                         }
-                        let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                         w.emitter.config.origin = ep
                         let burst_n: u32 = if en.boss { 18u32 } else { 10u32 }
                         let _ = w.emitter.emit_burst(burst_n)

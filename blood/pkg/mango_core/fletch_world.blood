@@ -411,6 +411,7 @@ pub struct FwEnemy {
     pub is_fast: bool = false
     pub track_index: i32 = -1i32
     pub track_offset: f32 = 0.0f32
+    pub prev_pos: math.Vec3 = math.Vec3.ZERO
 }
 
 @derive(Copy)
@@ -558,6 +559,8 @@ pub struct MangoFletchWorld {
     pub gp_cooldown: f32 = 0.0f32
     pub carried_plat_vx: f32 = 0.0f32
     pub carried_plat_vy: f32 = 0.0f32
+    pub prev_player_pos: math.Vec3 = math.Vec3.ZERO
+    pub render_alpha: f32 = 1.0f32
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -960,7 +963,37 @@ priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld
         jump_cut_applied: false,
         bounce_cooldown: 0.0f32,
         last_goal_blocked_reason: "",
+        prev_player_pos: spawn_pos,
+        render_alpha: 1.0f32,
     }
+}
+
+priv fn lerp_world_pos(prev: math.Vec3, curr: math.Vec3, alpha: f32) -> math.Vec3 {
+    let a = std.f32.clamp(alpha, 0.0f32, 1.0f32)
+    let dx = curr.x - prev.x
+    let dy = curr.y - prev.y
+    let dz = curr.z - prev.z
+    if a >= 0.999f32 || (dx * dx + dy * dy + dz * dz) > 2.25f32 {
+        return curr
+    }
+    math.Vec3.new(prev.x + dx * a, prev.y + dy * a, prev.z + dz * a)
+}
+
+pub fn MangoFletchWorld.lerp_player_pos(w: view MangoFletchWorld) -> math.Vec3 {
+    lerp_world_pos(w.prev_player_pos, w.char_state.pos, w.render_alpha)
+}
+
+pub fn MangoFletchWorld.lerp_enemy_pos(w: view MangoFletchWorld, idx: u64, fallback: math.Vec3) -> math.Vec3 {
+    if idx >= w.enemies.len() { return fallback }
+    let en: view FwEnemy = w.enemies[idx]
+    let curr = match w.pw.position(en.body) { .Some(p) => p, .None => fallback }
+    lerp_world_pos(en.prev_pos, curr, w.render_alpha)
+}
+
+pub fn MangoFletchWorld.lerp_moving_plat_pos(w: view MangoFletchWorld, idx: u64) -> math.Vec3 {
+    if idx >= w.moving_plats.len() { return math.Vec3.ZERO }
+    let mp: view FwMovingPlat = w.moving_plats[idx]
+    lerp_world_pos(mp.prev_pos, mp.cur_pos, w.render_alpha)
 }
 
 priv fn sort_gap_list(mut xs: Vec<f32>) {

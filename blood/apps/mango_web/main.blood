@@ -263,6 +263,7 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         enable_god_rays: true,
         enable_dof: true,
         enable_bloom: true,
+        enable_fxaa: true,
         enable_cas: true,
         enable_ssao: true,
         enable_mist: true,
@@ -285,16 +286,19 @@ priv fn apply_session_graphics_options(
         cfg.shadow_map_size = 512u32
         cfg.enable_god_rays = false
         cfg.enable_mist = false
+        cfg.enable_fxaa = false
         cfg.enable_cas = false
     } else if quality == 1u32 {
         cfg.shadow_map_size = 768u32
         cfg.enable_god_rays = true
         cfg.enable_mist = true
+        cfg.enable_fxaa = true
         cfg.enable_cas = false
     } else {
         cfg.shadow_map_size = 2048u32
         cfg.enable_god_rays = true
         cfg.enable_mist = true
+        cfg.enable_fxaa = true
         cfg.enable_cas = true
     }
 }
@@ -371,6 +375,8 @@ priv fn reload_world_from_doc(mut sess: MangoWebSession) needs { fletch_2d.Draw,
     sess.total_coins = count_doc_coins(sess.doc)
     sess.renderer.reload_stage(sess.doc.to_stage_visual())
     sess.fw = sess.doc.to_fletch_world()
+    sess.fw.prev_player_pos = sess.fw.char_state.pos
+    sess.fw.render_alpha = 1.0f32
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
     sess.mango_facing_right = reset_mango_anim(mut sess.bank)
     sess.pose_driver.reset()
@@ -988,6 +994,8 @@ pub fn mango_web_restart_stage(handle: u64) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     sess.fw = sess.doc.to_fletch_world()
+    sess.fw.prev_player_pos = sess.fw.char_state.pos
+    sess.fw.render_alpha = 1.0f32
     sess.total_coins = count_doc_coins(sess.doc)
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
     sess.mango_facing_right = reset_mango_anim(mut sess.bank)
@@ -1129,6 +1137,8 @@ pub fn mango_web_start_playtest_at(handle: u64, x_px: f32, y_px: f32, debug_over
     } else {
         sess.playtest_spawn_custom = false
     }
+    sess.fw.prev_player_pos = sess.fw.char_state.pos
+    sess.fw.render_alpha = 1.0f32
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
     sess.mango_facing_right = reset_mango_anim(mut sess.bank)
     sess.pose_driver.reset()
@@ -1563,6 +1573,8 @@ pub fn mango_web_step_and_render(
                                     sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
                                     sess.fw.respawn_pos = sp
                                 }
+                                sess.fw.prev_player_pos = sess.fw.char_state.pos
+                                sess.fw.render_alpha = 1.0f32
                                 sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
                                 sess.mango_facing_right = reset_mango_anim(mut sess.bank)
                                 sess.pose_driver.reset()
@@ -1591,8 +1603,14 @@ pub fn mango_web_step_and_render(
                         }
                     }
                 }
-                let focus_x = if sess.studio_mode == .Playtest { sess.playtest_player_x } else { mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32() }
-                let focus_y = if sess.studio_mode == .Playtest { sess.playtest_player_y } else { mango_core.wy(sess.doc.player_start_y.to_f64()).to_f32() }
+                sess.fw.render_alpha = if sess.studio_mode == .Playtest && !sess.studio_step_paused && !sess.playtest_goal_reached && sess.hit_stop_timer <= 0.0f32 {
+                    std.f32.clamp(sess.sim_accum / fixed_dt, 0.0f32, 1.0f32)
+                } else {
+                    1.0f32
+                }
+                let interp_pt = sess.fw.lerp_player_pos()
+                let focus_x = if sess.studio_mode == .Playtest { interp_pt.x } else { mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32() }
+                let focus_y = if sess.studio_mode == .Playtest { interp_pt.y } else { mango_core.wy(sess.doc.player_start_y.to_f64()).to_f32() }
                 let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                 let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
                 sess.cam_rig.lookahead_vx_factor = sess.fw.cam_lookahead_vx_factor
@@ -1600,8 +1618,8 @@ pub fn mango_web_step_and_render(
                 let live_cam = sess.cam_rig.step_full(dt, sess.t_sec, focus_x, focus_y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
                 sess.renderer.shake_amp = 0.0f32
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
-                let draw_mx_px = if sess.studio_mode == .Playtest { mango_core.px_from_wx(sess.playtest_player_x.to_f64()) } else { sess.doc.player_start_x.to_f64() }
-                let draw_my_px = if sess.studio_mode == .Playtest { mango_core.py_from_wy(sess.playtest_player_y.to_f64()) - 32.0 } else { (sess.doc.player_start_y - 32.0f32).to_f64() }
+                let draw_mx_px = if sess.studio_mode == .Playtest { mango_core.px_from_wx(interp_pt.x.to_f64()) } else { sess.doc.player_start_x.to_f64() }
+                let draw_my_px = if sess.studio_mode == .Playtest { mango_core.py_from_wy(interp_pt.y.to_f64()) - 32.0 } else { (sess.doc.player_start_y - 32.0f32).to_f64() }
                 let vp_aspect = full_vp.w / std.f32.max(1.0f32, full_vp.h)
                 if sess.studio_mode == .Playtest {
                     let mpose = sess.pose_driver.to_pose(draw_mx_px, draw_my_px, sess.mango_facing_right)
@@ -1839,17 +1857,24 @@ pub fn mango_web_step_and_render(
                             }
                         }
                         sess.pose_driver.step_victory(dt)
+                        sess.fw.prev_player_pos = sess.fw.char_state.pos
                         sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
                     } else {
                         sess.sim_accum = 0.0f32
                         sess.pending_jump_press = false
                         sess.pending_gp_press = false
                     }
+                    sess.fw.render_alpha = if !sess.hud.paused && !sess.hud.victory && !sess.hud.game_over && !sess.hud.stage_picker_open && sess.hit_stop_timer <= 0.0f32 {
+                        std.f32.clamp(sess.sim_accum / fixed_dt, 0.0f32, 1.0f32)
+                    } else {
+                        1.0f32
+                    }
+                    let interp_p = sess.fw.lerp_player_pos()
                     let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                     let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
                     sess.cam_rig.lookahead_vx_factor = sess.fw.cam_lookahead_vx_factor
                     sess.cam_rig.lookahead_max_px = sess.fw.cam_lookahead_max
-                    live_cam = sess.cam_rig.step_full(dt, sess.t_sec, sess.fw.char_state.pos.x, sess.fw.char_state.pos.y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
+                    live_cam = sess.cam_rig.step_full(dt, sess.t_sec, interp_p.x, interp_p.y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
                 }
                 sess.renderer.shake_amp = 0.0f32
                 let mpose = if sess.qa_cam_active {
@@ -1861,9 +1886,10 @@ pub fn mango_web_step_and_render(
                         scale_y: 1.0f32,
                     }
                 } else {
+                    let interp_mp = sess.fw.lerp_player_pos()
                     sess.pose_driver.to_pose(
-                        mango_core.px_from_wx(sess.fw.char_state.pos.x.to_f64()),
-                        mango_core.py_from_wy(sess.fw.char_state.pos.y.to_f64()) - 32.0,
+                        mango_core.px_from_wx(interp_mp.x.to_f64()),
+                        mango_core.py_from_wy(interp_mp.y.to_f64()) - 32.0,
                         sess.mango_facing_right,
                     )
                 }

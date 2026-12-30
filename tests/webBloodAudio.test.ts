@@ -50,6 +50,7 @@ import {
   computeCoinComboSemitones,
   computeStereoPan,
   evalWorld1StemGains,
+  isNonActivatingKeyEvent,
 } from '../src/web-blood/audio';
 
 interface ParamMock {
@@ -399,12 +400,12 @@ describe('BloodWebAudio PR #30 parity', () => {
 
       // Studio edit unlock(0, false) must NOT fetch/start BGM stems
       audio.unlock(0, false);
-      await new Promise((r) => setTimeout(r, 20));
-      expect(env.createdSources.length).toBe(0);
-
       // Synth fallback plays oscillator tones when SFX MP3s are not yet decoded
       audio.playSfxMask(SFX_COIN);
       expect(env.getOscCalls()).toBeGreaterThan(0);
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(env.createdSources.length).toBe(0);
 
       // BGM decode trims 0.026s at both ends for seamless MP3 loops
       await audio.setBiome(1);
@@ -536,6 +537,88 @@ describe('BloodWebAudio PR #30 parity', () => {
       audio.playStudioCue('assist');
       expect(env.getOscCalls()).toBe(oscBefore + 1 + 3 + 2);
       audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test('Wave 31 F7: non-activating keys, suspended resume recovery, statechange auto-start, unmute resume, and diagnostics', async () => {
+    expect(isNonActivatingKeyEvent({ key: 'Escape', code: 'Escape' })).toBe(true);
+    expect(isNonActivatingKeyEvent({ key: 'Tab', code: 'Tab' })).toBe(true);
+    expect(isNonActivatingKeyEvent({ key: 'Shift', code: 'ShiftLeft' })).toBe(true);
+    expect(isNonActivatingKeyEvent({ key: 'F12', code: 'F12' })).toBe(true);
+    expect(isNonActivatingKeyEvent({ key: ' ', code: 'Space' })).toBe(false);
+    expect(isNonActivatingKeyEvent({ key: 'ArrowRight', code: 'ArrowRight' })).toBe(false);
+    expect(isNonActivatingKeyEvent({ key: 'd', code: 'KeyD' })).toBe(false);
+    expect(isNonActivatingKeyEvent({ key: 'Enter', code: 'Enter' })).toBe(false);
+
+    const env = createMockAudioEnv();
+    const stateListeners = new Set<() => void>();
+    let allowResume = false;
+    class DeferredResumeAudioContext extends env.MockAudioContext {
+      constructor() {
+        super();
+        this.state = 'suspended';
+      }
+      addEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.add(fn);
+      }
+      removeEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.delete(fn);
+      }
+      override async resume() {
+        if (allowResume) {
+          this.state = 'running';
+          for (const fn of stateListeners) fn();
+        }
+      }
+    }
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: DeferredResumeAudioContext };
+    globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })) as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      expect(audio.getDiagnostics()).toEqual({
+        unlocked: false,
+        state: 'uninitialized',
+        muted: false,
+        activeBiome: -1,
+        activeStemCount: 0,
+        hasAmbience: false,
+        sfxLoadedCount: 0,
+        volumes: { master: 0.78, music: 0.36, sfx: 0.9, ambience: 0.24 },
+      });
+
+      // First gesture while resume stays suspended must NOT poison audio permanently or fire fetches yet
+      audio.unlock(0, true);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(audio.getDiagnostics().unlocked).toBe(true);
+      expect(audio.getDiagnostics().state).toBe('suspended');
+      expect(audio.getDiagnostics().activeStemCount).toBe(0);
+
+      // Next gesture once resume succeeds immediately starts 3 World 1 stems + ambience + SFX preload (no 450ms delay)
+      allowResume = true;
+      audio.unlock(0, true);
+      await new Promise((r) => setTimeout(r, 80));
+      const diag = audio.getDiagnostics();
+      expect(diag.unlocked).toBe(true);
+      expect(diag.state).toBe('running');
+      expect(diag.activeBiome).toBe(0);
+      expect(diag.activeStemCount).toBe(3);
+      expect(diag.hasAmbience).toBe(true);
+      expect(diag.sfxLoadedCount).toBeGreaterThan(0);
+
+      // Muting then unmuting recovers cleanly and keeps diagnostics accurate
+      expect(audio.toggleMute()).toBe(true);
+      expect(audio.getDiagnostics().muted).toBe(true);
+      expect(audio.toggleMute()).toBe(false);
+      expect(audio.getDiagnostics().muted).toBe(false);
+
+      audio.dispose();
+      expect(stateListeners.size).toBe(0);
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
       globalThis.fetch = prevFetch;

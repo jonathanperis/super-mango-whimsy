@@ -106,6 +106,7 @@ export interface HudCallbacks {
   onPollPadCapture?: () => number | null;
   onToggleGpuPerf?: () => boolean;
   getRendererBackendLabel?: () => string;
+  qualityLabels?: Partial<Record<QualityTier, string>>;
   suppressWelcome?: boolean;
   isShotMode?: boolean;
   minimalHud?: boolean;
@@ -266,6 +267,7 @@ export class HudUI {
   private _onPollPadCapture: (() => number | null) | null;
   private _onToggleGpuPerf: (() => boolean) | null;
   private _getRendererBackendLabel: (() => string) | null;
+  private _qualityLabels: Partial<Record<QualityTier, string>> | null;
   private _backendBadgeEl: HTMLElement | null = null;
   private _touchMode: TouchMode = 'auto';
   private _reducedShake = false;
@@ -439,6 +441,7 @@ export class HudUI {
     this._onPollPadCapture = opts.onPollPadCapture || null;
     this._onToggleGpuPerf = opts.onToggleGpuPerf || null;
     this._getRendererBackendLabel = opts.getRendererBackendLabel || null;
+    this._qualityLabels = opts.qualityLabels || null;
     this._bindings = normalizeControlBindings(opts.initialBindings);
 
     this._welcomeDismissed = Boolean(opts.suppressWelcome);
@@ -1251,10 +1254,10 @@ export class HudUI {
       'quality',
       'Graphics Quality',
       [
-        ['cinematic', 'Cinematic (4x MSAA + Max Bokeh)'],
-        ['ultra', 'Ultra (4x MSAA + Full AO)'],
-        ['high', 'High (2x MSAA, 60 FPS)'],
-        ['balanced', 'Balanced (FXAA, Fastest)'],
+        ['cinematic', this._qualityLabels?.cinematic ?? 'Cinematic (4x MSAA + Max Bokeh)'],
+        ['ultra', this._qualityLabels?.ultra ?? 'Ultra (4x MSAA + Full AO)'],
+        ['high', this._qualityLabels?.high ?? 'High (2x MSAA, 60 FPS)'],
+        ['balanced', this._qualityLabels?.balanced ?? 'Balanced (FXAA, Fastest)'],
       ],
       'high'
     );
