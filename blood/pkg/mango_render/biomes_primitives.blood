@@ -945,6 +945,18 @@ priv fn bk_spike_girder(
 ) {
     let cz = FLOOR_Z_CENTER + 0.08f32
     let (web_c, trim_c, rivet_c, chain_c) = match biome {
+        .CloudspireSkyway => (
+            fletch_core.Rgba.rgb(154u8, 166u8, 180u8),
+            fletch_core.Rgba.rgb(106u8, 196u8, 88u8),
+            fletch_core.Rgba.rgb(192u8, 202u8, 214u8),
+            fletch_core.Rgba.rgb(112u8, 124u8, 140u8),
+        ),
+        .ObsidianKeep => (
+            fletch_core.Rgba.rgb(67u8, 78u8, 112u8),
+            fletch_core.Rgba.rgb(42u8, 47u8, 78u8),
+            fletch_core.Rgba.rgb(214u8, 51u8, 63u8),
+            fletch_core.Rgba.rgb(52u8, 60u8, 88u8),
+        ),
         .FrostbiteGlacier => (
             fletch_core.Rgba.rgb(126u8, 166u8, 202u8),
             fletch_core.Rgba.rgb(184u8, 224u8, 248u8),
@@ -952,9 +964,9 @@ priv fn bk_spike_girder(
             fletch_core.Rgba.rgb(96u8, 134u8, 168u8),
         ),
         .StarlightWhimsy => (
-            fletch_core.Rgba.rgb(74u8, 56u8, 132u8),
-            fletch_core.Rgba.rgb(228u8, 184u8, 72u8),
-            fletch_core.Rgba.rgb(255u8, 240u8, 164u8),
+            fletch_core.Rgba.rgb(62u8, 50u8, 110u8),
+            fletch_core.Rgba.rgb(38u8, 28u8, 74u8),
+            fletch_core.Rgba.rgb(248u8, 202u8, 77u8),
             fletch_core.Rgba.rgb(196u8, 152u8, 56u8),
         ),
         _ => (
@@ -964,14 +976,31 @@ priv fn bk_spike_girder(
             fletch_core.Rgba.rgb(59u8, 67u8, 79u8),
         ),
     }
-    let h = if with_chains { 0.28f32 } else { 0.10f32 }
+    let tc = std.num.max(1u32, tile_count)
+    let piece_w = (half_w * 2.0f32) / tc.to_f32()
+    if !with_chains {
+        // Sleek low-profile flush biome hazard bed seated cleanly into the terrain surface
+        let h: f32 = 0.052f32
+        let cy = top_y - 0.004f32
+        let hz: f32 = 0.24f32
+        bk_box(mut op, math.Vec3.new(cx, cy, cz), math.Vec3.new(half_w + 0.02f32, h * 0.5f32, hz), web_c)
+        for ti in 0..tc {
+            let rx = cx - half_w + (ti.to_f32() + 0.5f32) * piece_w
+            let peb_c = if biome == .CloudspireSkyway || biome == .StarlightWhimsy { trim_c } else { web_c }
+            if biome == .StarlightWhimsy && ti % 2u32 == 0u32 {
+                bk_star5(mut em, math.Vec3.new(rx, top_y + 0.006f32, cz + hz + 0.018f32), 0.044f32, 0.020f32, 0.012f32, rivet_c)
+            } else {
+                bk_sphere(mut op, math.Vec3.new(rx, top_y + 0.002f32, cz + hz + 0.010f32), 0.042f32, 0.022f32, 0.026f32, 5u32, 7u32, peb_c, rivet_c)
+            }
+        }
+        return
+    }
+    let h: f32 = 0.28f32
     let cy = top_y - h * 0.5f32
-    let hz = if with_chains { 0.40f32 } else { 0.30f32 }
+    let hz: f32 = 0.40f32
     bk_box(mut op, math.Vec3.new(cx, cy, cz), math.Vec3.new(half_w - 0.015f32, h * 0.34f32, hz), web_c)
     bk_box(mut op, math.Vec3.new(cx, top_y - h * 0.14f32, cz), math.Vec3.new(half_w + 0.02f32, h * 0.14f32, hz + 0.045f32), trim_c)
     bk_box(mut op, math.Vec3.new(cx, top_y - h * 0.86f32, cz), math.Vec3.new(half_w + 0.02f32, h * 0.14f32, hz + 0.045f32), trim_c)
-    let tc = std.num.max(1u32, tile_count)
-    let piece_w = (half_w * 2.0f32) / tc.to_f32()
     for ti in 0..tc {
         let rx = cx - half_w + (ti.to_f32() + 0.5f32) * piece_w
         if biome == .StarlightWhimsy && ti % 2u32 == 0u32 {

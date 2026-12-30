@@ -1392,7 +1392,7 @@ priv fn render_frame_core(
             }
         }
         let use_sculpted_sh = !r.kit.platform_tile_gpu.is_none()
-        let unified_plat_sh = use_sculpted_sh && (r.stage.biome == .FrostbiteGlacier || r.stage.biome == .CloudspireSkyway)
+        let unified_plat_sh = use_sculpted_sh && r.stage.biome == .FrostbiteGlacier
         let fpid_sh = bank.find_model_idx("float_platform")
         if !skip_secondary_sh && (use_sculpted_sh || fpid_sh is .Some(_)) {
             let fp_insts: Vec<fletch_3d.Instance3D> = []

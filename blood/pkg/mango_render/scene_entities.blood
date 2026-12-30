@@ -913,7 +913,7 @@ priv fn draw_stage_entities(
     }
     let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
     let use_sculpted_plat = !r.kit.platform_tile_gpu.is_none()
-    let unified_glacier_plat = use_sculpted_plat && (r.stage.biome == .FrostbiteGlacier || r.stage.biome == .CloudspireSkyway)
+    let unified_glacier_plat = use_sculpted_plat && r.stage.biome == .FrostbiteGlacier
     let fpid_opt = bank.find_model_idx("float_platform")
     if use_sculpted_plat || fpid_opt is .Some(_) {
         let insts: Vec<fletch_3d.Instance3D> = []
@@ -1540,7 +1540,7 @@ priv fn draw_stage_entities(
                 for k in 0..sr.tile_count {
                     let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32() + row_dx
                     if x >= lo && x <= hi {
-                        let y = mango_core.wy(sr.y_px.to_f64()).to_f32() + row_dy
+                        let y = mango_core.wy((sr.y_px + 16.0f32).to_f64()).to_f32() + row_dy
                         insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                     }
                 }

@@ -2116,12 +2116,12 @@ pub fn draw_studio_frame(
     let tx = 8
     fletch_2d.draw_rectangle(0, 0, vw, top_h, fletch_core.Rgba.rgb(28u8, 34u8, 48u8))
     fletch_2d.draw_rectangle(0, top_h - 1, vw, 1, fletch_core.Rgba.rgb(66u8, 78u8, 108u8))
-    let w_stages = if vw < 720 { 60 } else { 66 }
+    let w_stages = if vw < 720 { 60 } else { 62 }
     if fletch_ui.ui_button(mut ui, 101u32, fletch_core.Rect { x: tx, y: 6, w: w_stages, h: 28 }, "Stages") {
         st.modal = .StagePicker
     }
     tx = tx + w_stages + 4
-    let w_edit = 48
+    let w_edit = 54
     if fletch_ui.ui_button(mut ui, 102u32, fletch_core.Rect { x: tx, y: 6, w: w_edit, h: 28 }, if st.mode == .Edit { "[Edit]" } else { "Edit" }) {
         if st.mode == .Playtest {
             let gn = st.commit_playtest_ghost()
@@ -2140,49 +2140,49 @@ pub fn draw_studio_frame(
         res.restart_playtest = true
     }
     tx = tx + w_play + 4
-    if vw >= 640 && tx + 100 <= right_limit {
+    if vw >= 640 && tx + 128 <= right_limit {
         let lbl_2d = if st.view_mode == .TwoD { "[2D]" } else { "2D" }
         let lbl_sp = if st.view_mode == .Split { "[Spl]" } else { "Spl" }
         let lbl_3d = if st.view_mode == .ThreeD { "[3D]" } else { "3D" }
-        if fletch_ui.ui_button(mut ui, 118u32, fletch_core.Rect { x: tx, y: 6, w: 30, h: 28 }, lbl_2d) {
+        if fletch_ui.ui_button(mut ui, 118u32, fletch_core.Rect { x: tx, y: 6, w: 40, h: 28 }, lbl_2d) {
             st.view_mode = .TwoD
         }
-        if fletch_ui.ui_button(mut ui, 119u32, fletch_core.Rect { x: tx + 32, y: 6, w: 34, h: 28 }, lbl_sp) {
+        if fletch_ui.ui_button(mut ui, 119u32, fletch_core.Rect { x: tx + 42, y: 6, w: 44, h: 28 }, lbl_sp) {
             st.view_mode = .Split
         }
-        if fletch_ui.ui_button(mut ui, 120u32, fletch_core.Rect { x: tx + 68, y: 6, w: 30, h: 28 }, lbl_3d) {
+        if fletch_ui.ui_button(mut ui, 120u32, fletch_core.Rect { x: tx + 88, y: 6, w: 40, h: 28 }, lbl_3d) {
             st.view_mode = .ThreeD
         }
-        tx = tx + 104
+        tx = tx + 132
     }
-    if tx + 54 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 104u32, fletch_core.Rect { x: tx, y: 6, w: 54, h: 28 }, "Share") {
+    if tx + 50 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 104u32, fletch_core.Rect { x: tx, y: 6, w: 50, h: 28 }, "Share") {
             let _ = st.doc.refresh_codes()
             st.modal = .SharePack
         }
-        tx = tx + 58
+        tx = tx + 54
     }
-    if tx + 74 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 105u32, fletch_core.Rect { x: tx, y: 6, w: 74, h: 28 }, "Workshop") {
+    if tx + 72 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 105u32, fletch_core.Rect { x: tx, y: 6, w: 72, h: 28 }, "Workshop") {
             st.modal = .WorkshopBrowser
         }
-        tx = tx + 78
+        tx = tx + 76
     }
-    if tx + 46 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 110u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Pack") {
+    if tx + 44 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 110u32, fletch_core.Rect { x: tx, y: 6, w: 44, h: 28 }, "Pack") {
             st.pack_draft.refresh_pack_code()
             st.modal = .PackComposer
         }
-        tx = tx + 50
+        tx = tx + 48
     }
-    if tx + 46 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 111u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, if st.creator_locked { "Lock" } else { "Auth" }) {
+    if tx + 44 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 111u32, fletch_core.Rect { x: tx, y: 6, w: 44, h: 28 }, if st.creator_locked { "Lock" } else { "Auth" }) {
             st.modal = .CreatorAuth
         }
-        tx = tx + 50
+        tx = tx + 48
     }
-    if tx + 46 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 106u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Undo") && st.undo.can_undo() {
+    if tx + 44 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 106u32, fletch_core.Rect { x: tx, y: 6, w: 44, h: 28 }, "Undo") && st.undo.can_undo() {
             if st.creator_locked {
                 st.status_banner = "Locked by Creator Seal"
             } else if st.undo.undo() is .Some(snap) {
@@ -2191,10 +2191,10 @@ pub fn draw_studio_frame(
                 st.status_banner = "Undo applied"
             }
         }
-        tx = tx + 50
+        tx = tx + 48
     }
-    if tx + 46 <= right_limit {
-        if fletch_ui.ui_button(mut ui, 107u32, fletch_core.Rect { x: tx, y: 6, w: 46, h: 28 }, "Redo") && st.undo.can_redo() {
+    if tx + 44 <= right_limit {
+        if fletch_ui.ui_button(mut ui, 107u32, fletch_core.Rect { x: tx, y: 6, w: 44, h: 28 }, "Redo") && st.undo.can_redo() {
             if st.creator_locked {
                 st.status_banner = "Locked by Creator Seal"
             } else if st.undo.redo() is .Some(snap) {
@@ -2203,37 +2203,46 @@ pub fn draw_studio_frame(
                 st.status_banner = "Redo applied"
             }
         }
+        tx = tx + 48
     }
     if vw >= 960 {
-        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: 648, y: 6, w: 86, h: 28 }, "Col Debug", mut st.show_collision_debug)
+        let cx_tb = std.num.max(664, tx + 6)
+        let _ = fletch_ui.ui_checkbox(mut ui, 108u32, fletch_core.Rect { x: cx_tb, y: 6, w: 104, h: 28 }, "Col Debug", mut st.show_collision_debug)
+        cx_tb = cx_tb + 108
         let prev_snap = st.doc.grid_snap
         let snap_lbl = if st.doc.grid_snap { "Snap ${st.doc.grid_snap_px}" } else { "Snap OFF" }
-        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: 738, y: 6, w: 74, h: 28 }, snap_lbl, mut st.doc.grid_snap)
+        let _ = fletch_ui.ui_checkbox(mut ui, 112u32, fletch_core.Rect { x: cx_tb, y: 6, w: 86, h: 28 }, snap_lbl, mut st.doc.grid_snap)
         if st.doc.grid_snap != prev_snap {
             st.doc.grid_snap_px = if st.doc.grid_snap { 16u32 } else { 0u32 }
         }
+        cx_tb = cx_tb + 90
         let cc_ok = st.doc.is_clear_check_valid()
         let pend = st.doc.pending_clear_check_count()
         let total_seg = 1u32 + st.doc.checkpoint_count()
         let done_seg = if total_seg >= pend { total_seg - pend } else { 0u32 }
         let cc_lbl = if cc_ok { "VERIFIED" } else if total_seg > 1u32 { "CP ${done_seg}/${total_seg}" } else { "NEED CLEAR" }
         let badge_c = if cc_ok { fletch_core.Rgba.rgb(42u8, 176u8, 108u8) } else { fletch_core.Rgba.rgb(168u8, 106u8, 36u8) }
-        fletch_2d.draw_rectangle(816, 8, 88, 24, badge_c)
-        if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: 816, y: 8, w: 88, h: 24 }, cc_lbl) {
-            st.doc.sync_clear_check_segments()
-            st.modal = .Validator
+        if cx_tb + 84 <= right_limit {
+            fletch_2d.draw_rectangle(cx_tb, 8, 84, 24, badge_c)
+            if fletch_ui.ui_button(mut ui, 117u32, fletch_core.Rect { x: cx_tb, y: 8, w: 84, h: 24 }, cc_lbl) {
+                st.doc.sync_clear_check_segments()
+                st.modal = .Validator
+            }
+            cx_tb = cx_tb + 88
         }
         let p_lbl = if err_cnt == 0u32 { "Pacing OK" } else { "${err_cnt} Err" }
-        fletch_ui.ui_label(ui, fletch_core.Rect { x: 908, y: 6, w: 78, h: 28 }, p_lbl)
+        if cx_tb + 72 <= right_limit {
+            fletch_ui.ui_label(ui, fletch_core.Rect { x: cx_tb, y: 6, w: 72, h: 28 }, p_lbl)
+        }
     }
     if vw >= 1140 {
-        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 994, y: 6, w: 42, h: 28 }, "Hub") {
+        if fletch_ui.ui_button(mut ui, 113u32, fletch_core.Rect { x: 1028, y: 6, w: 40, h: 28 }, "Hub") {
             st.modal = .StartHub
         }
-        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1040, y: 6, w: 44, h: 28 }, "Cmd") {
+        if fletch_ui.ui_button(mut ui, 114u32, fletch_core.Rect { x: 1072, y: 6, w: 44, h: 28 }, "Cmd") {
             st.modal = .CommandPalette
         }
-        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1088, y: 6, w: 28, h: 28 }, "?") {
+        if fletch_ui.ui_button(mut ui, 115u32, fletch_core.Rect { x: 1120, y: 6, w: 28, h: 28 }, "?") {
             st.modal = .Shortcuts
         }
     }

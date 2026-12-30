@@ -821,14 +821,12 @@ pub fn build_water_gap_block(cx: f32, width: f32, top_c: fletch_core.Rgba, deep_
     build_water_gap_block_styled(cx, width, WATER_SURFACE_Y, top_c, deep_c)
 }
 
-/// Wide canyon valley fluid sheet extending cleanly past edges and horizon (`x=[-28, w+28], z=[+3.5, -24.0]`).
-pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch_core.Rgba) -> fletch_3d.Mesh3D {
+/// Wide canyon valley fluid sheet extending cleanly past edges and horizon.
+priv fn build_valley_river_mesh_ex(world_w3d: f32, river_y: f32, z0: f32, z1: f32, river_c: fletch_core.Rgba) -> fletch_3d.Mesh3D {
     let verts: Vec<fletch_3d.Vertex3D> = []
     let idxs: Vec<u32> = []
     let x0 = -28.0f32
     let x1 = world_w3d + 28.0f32
-    let z0 = 14.0f32
-    let z1 = -24.0f32
     let segs_x: u32 = 8u32
     let segs_z: u32 = 6u32
     for iz in 0..segs_z {
@@ -843,10 +841,10 @@ pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch_core.Rgba) -> fle
             let xb = lerp_f32(x0, x1, tx1)
             push_quad(
                 mut verts, mut idxs,
-                math.Vec3.new(xa, VALLEY_RIVER_Y, za),
-                math.Vec3.new(xb, VALLEY_RIVER_Y, za),
-                math.Vec3.new(xb, VALLEY_RIVER_Y, zb),
-                math.Vec3.new(xa, VALLEY_RIVER_Y, zb),
+                math.Vec3.new(xa, river_y, za),
+                math.Vec3.new(xb, river_y, za),
+                math.Vec3.new(xb, river_y, zb),
+                math.Vec3.new(xa, river_y, zb),
                 math.Vec2.new(tx0 * 16.0f32, tz0 * 4.0f32),
                 math.Vec2.new(tx1 * 16.0f32, tz0 * 4.0f32),
                 math.Vec2.new(tx1 * 16.0f32, tz1 * 4.0f32),
@@ -857,6 +855,11 @@ pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch_core.Rgba) -> fle
         }
     }
     fletch_3d.Mesh3D { vertices: move verts, indices: move idxs }
+}
+
+/// Wide canyon valley fluid sheet extending cleanly past edges and horizon (`x=[-28, w+28], z=[+14.0, -24.0]`).
+pub fn build_valley_river_mesh(world_w3d: f32, river_c: fletch_core.Rgba) -> fletch_3d.Mesh3D {
+    build_valley_river_mesh_ex(world_w3d, VALLEY_RIVER_Y, 14.0f32, -24.0f32, river_c)
 }
 
 /// Simple pure platform descriptor passed from `StageVisualData` to terrain builder.
@@ -1270,7 +1273,11 @@ priv fn build_stage_terrain_gpu_impl(
     let is_lush = is_meadow || biome_id == "canopy_glade"
     let turf_acc = empty_mesh()
     let cliff_acc = empty_mesh()
-    let water_acc = build_valley_river_mesh(world_w3d, fluid_top)
+    let water_acc = if is_interior {
+        build_valley_river_mesh_ex(world_w3d, -0.52f32, 0.2f32, -6.2f32, fluid_top)
+    } else {
+        build_valley_river_mesh(world_w3d, fluid_top)
+    }
     let grass_shells_acc = empty_mesh()
     let flora_cards_acc = empty_mesh()
     let plunge_foam_acc = empty_mesh()
@@ -1352,7 +1359,7 @@ priv fn build_stage_terrain_gpu_impl(
         let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)
-        if biome_id != "magma_basalt" {
+        if biome_id != "magma_basalt" && !is_skyway {
             append_mesh(mut water_acc, build_water_gap_block_styled(gcx, gw3 + 0.08f32, WATER_SURFACE_Y, fluid_top, fluid_deep))
         }
         if is_lush {
@@ -1401,6 +1408,7 @@ priv fn build_stage_terrain_gpu_impl(
     // Elevated terraces and recessed climbable pillars
     for pi in 0..platforms.len() {
         let p = platforms[pi]
+        if is_skyway && p.material_code == 7u8 { continue }
         let x0 = mango_core.wx(p.x_px.to_f64()).to_f32()
         let w3 = p.tile_width.to_f32()
         let x1 = x0 + w3

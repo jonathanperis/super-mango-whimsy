@@ -1088,3 +1088,17 @@ test "wave36_native_studio_view_modes_glyphs_and_gizmo_axes" {
         st.view_mode = .Split
     }
 }
+
+test "wave37_gizmo_axes_clear_east_handle_and_narrow_lift" {
+    let min_wide = math.Vec3.new(2.0f32, 0.0f32, -0.5f32)
+    let max_wide = math.Vec3.new(4.0f32, 1.0f32, 0.5f32)
+    let (wo, wx_tip, wy_tip) = move_gizmo_axes(min_wide, max_wide, .Platform)
+    assert std.f32.abs(wo.y - 0.5f32) < 0.001f32
+    assert (max_wide.x - wx_tip.x) >= 0.30f32
+    assert wy_tip.y > wo.y + 0.70f32
+
+    let min_narrow = math.Vec3.new(2.0f32, 0.0f32, -0.5f32)
+    let max_narrow = math.Vec3.new(3.0f32, 1.0f32, 0.5f32)
+    let (no, nx_tip, _ny_tip) = move_gizmo_axes(min_narrow, max_narrow, .Platform)
+    assert no.y > 0.70f32 && nx_tip.x > no.x + 0.65f32
+}

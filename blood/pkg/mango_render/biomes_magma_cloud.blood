@@ -472,26 +472,167 @@ priv fn bk_build_magma_basalt(stage: view StageVisualData, mut op: fletch_3d.Mes
         }
 }
 
+priv fn bk_sky_cloud_deck(
+    mut op: fletch_3d.Mesh3D,
+    x0: f32,
+    x1: f32,
+    top_y: f32,
+    zc: f32,
+    has_stem: bool,
+    stem_bot_y: f32,
+    seed: i32,
+) {
+    let w = std.f32.max(0.6f32, x1 - x0)
+    let cx = (x0 + x1) * 0.5f32
+    let crown_b = fletch_core.Rgba.rgb(168u8, 200u8, 234u8)
+    let crown_t = fletch_core.Rgba.rgb(255u8, 253u8, 242u8)
+    let front_b = fletch_core.Rgba.rgb(168u8, 205u8, 232u8)
+    let front_t = fletch_core.Rgba.rgb(242u8, 248u8, 254u8)
+    let under_b = fletch_core.Rgba.rgb(158u8, 198u8, 230u8)
+    let under_t = fletch_core.Rgba.rgb(232u8, 244u8, 252u8)
+    let stem_b = fletch_core.Rgba.rgb(154u8, 196u8, 228u8)
+    let stem_t = fletch_core.Rgba.rgb(240u8, 248u8, 254u8)
+
+    let crown_n = std.num.max(5i32, std.f32.round(w * 2.8f32).to_i32())
+    for i in 0..crown_n {
+        let denom = std.num.max(1i32, crown_n - 1i32).to_f32()
+        let u = if crown_n == 1i32 { 0.0f32 } else { i.to_f32() / denom - 0.5f32 }
+        let px = cx + u * std.f32.max(0.3f32, w - 0.28f32) + (bk_hash(seed, i, 1i32) - 0.5f32) * 0.16f32
+        let pz = zc + (bk_hash(seed, i, 2i32) - 0.5f32) * 0.72f32
+        let py = top_y - 0.19f32 + (bk_hash(seed, i, 3i32) - 0.5f32) * 0.05f32
+        let r = 0.34f32 + bk_hash(seed, i, 4i32) * 0.14f32
+        bk_sphere(mut op, math.Vec3.new(px, py, pz), r * 1.22f32, r * 0.62f32, r * 1.15f32, 7u32, 11u32, crown_b, crown_t)
+    }
+    let front_n = std.num.max(3i32, std.f32.round(w * 1.6f32).to_i32())
+    for j in 0..front_n {
+        let denom = std.num.max(1i32, front_n - 1i32).to_f32()
+        let u = j.to_f32() / denom - 0.5f32
+        let px = cx + u * std.f32.max(0.25f32, w - 0.30f32)
+        let r = 0.30f32 + bk_hash(seed + 17i32, j, 1i32) * 0.11f32
+        let pz = zc + 0.34f32 + (bk_hash(seed + 17i32, j, 2i32) - 0.5f32) * 0.12f32
+        bk_sphere(mut op, math.Vec3.new(px, top_y - 0.30f32, pz), r * 1.18f32, r * 0.64f32, r * 1.05f32, 6u32, 10u32, front_b, front_t)
+    }
+    bk_sphere(mut op, math.Vec3.new(cx, top_y - 0.48f32, zc), std.f32.max(0.44f32, w * 0.38f32), 0.26f32, 0.54f32, 6u32, 10u32, under_b, under_t)
+    if has_stem {
+        let span_y = std.f32.max(0.6f32, top_y - 0.46f32 - stem_bot_y)
+        let steps = std.num.max(3i32, std.f32.round(span_y / 0.44f32).to_i32())
+        for s in 0..steps {
+            let t = s.to_f32() / std.num.max(1i32, steps - 1i32).to_f32()
+            let py = top_y - 0.60f32 - t * (span_y - 0.22f32)
+            let rad = 0.54f32 * (1.0f32 - t * 0.32f32)
+            let sx = cx + std.f32.sin(s.to_f32() * 1.9f32) * 0.09f32
+            bk_sphere(mut op, math.Vec3.new(sx, py, zc), rad * 1.18f32, rad * 0.72f32, rad * 1.06f32, 6u32, 10u32, stem_b, stem_t)
+        }
+    }
+}
+
+priv fn bk_append_breeze_strand(
+    mut au: fletch_3d.Mesh3D,
+    x0: f32,
+    x1: f32,
+    base_y: f32,
+    z: f32,
+    amp: f32,
+    freq: f32,
+    phase: f32,
+    hw_core: f32,
+    hw_halo: f32,
+    core_a: f32,
+    halo_a: f32,
+) {
+    let segs: u32 = 36u32
+    let pi = 3.14159265f32
+    let span = x1 - x0
+    let halo_c = fletch_core.Rgba.rgb(92u8, 182u8, 248u8)
+    let core_c = fletch_core.Rgba.rgb(248u8, 253u8, 255u8)
+    for k in 0..segs {
+        let t0 = k.to_f32() / segs.to_f32()
+        let t1 = (k + 1u32).to_f32() / segs.to_f32()
+        let e0 = std.f32.sin(t0 * pi)
+        let e1 = std.f32.sin(t1 * pi)
+        let xa = x0 + span * t0
+        let xb = x0 + span * t1
+        let ya = base_y + std.f32.sin(t0 * pi) * 0.34f32 + std.f32.sin(t0 * freq + phase) * amp
+        let yb = base_y + std.f32.sin(t1 * pi) * 0.34f32 + std.f32.sin(t1 * freq + phase) * amp
+        let hc_a = bk_rgba_alpha(halo_c, halo_a * e0)
+        let hc_b = bk_rgba_alpha(halo_c, halo_a * e1)
+        let cc_a = bk_rgba_alpha(core_c, core_a * e0)
+        let cc_b = bk_rgba_alpha(core_c, core_a * e1)
+        let zero_a = bk_rgba_alpha(halo_c, 0.0f32)
+        let h0 = hw_halo * (0.45f32 + 0.55f32 * e0)
+        let h1 = hw_halo * (0.45f32 + 0.55f32 * e1)
+        let c0 = hw_core * (0.35f32 + 0.65f32 * e0)
+        let c1 = hw_core * (0.35f32 + 0.65f32 * e1)
+        bk_quad(mut au, math.Vec3.new(xa, ya - h0, z), math.Vec3.new(xb, yb - h1, z), math.Vec3.new(xb, yb - c1, z), math.Vec3.new(xa, ya - c0, z), math.Vec3.Z, zero_a, zero_a, hc_b, hc_a)
+        bk_quad(mut au, math.Vec3.new(xa, ya - c0, z), math.Vec3.new(xb, yb - c1, z), math.Vec3.new(xb, yb + c1, z), math.Vec3.new(xa, ya + c0, z), math.Vec3.Z, cc_a, cc_b, cc_b, cc_a)
+        bk_quad(mut au, math.Vec3.new(xa, ya + c0, z), math.Vec3.new(xb, yb + c1, z), math.Vec3.new(xb, yb + h1, z), math.Vec3.new(xa, ya + h0, z), math.Vec3.Z, hc_a, hc_b, zero_a, zero_a)
+    }
+}
+
+priv fn bk_sky_breeze_swirls(mut au: fletch_3d.Mesh3D, world_w3d: f32) {
+    let bx: f32 = -3.0f32
+    let bi: i32 = 0i32
+    while bx <= world_w3d + 6.0f32 {
+        let len = 5.4f32 + bk_hash(461i32, bi, 1i32) * 2.2f32
+        let by = 2.25f32 + bk_hash(461i32, bi, 3i32) * 1.65f32
+        let bz = -4.6f32 - bk_hash(461i32, bi, 5i32) * 2.4f32
+        let ph = bk_hash(461i32, bi, 7i32) * 6.2831853f32
+        bk_append_breeze_strand(mut au, bx, bx + len, by, bz, 0.22f32, 6.2831853f32, ph, 0.044f32, 0.132f32, 204.0f32, 118.0f32)
+        bk_append_breeze_strand(mut au, bx + 0.55f32, bx + len - 0.45f32, by + 0.26f32, bz - 0.06f32, 0.16f32, 6.2831853f32, ph + 0.85f32, 0.032f32, 0.102f32, 174.0f32, 98.0f32)
+        // Calligraphic trailing curl arc at the wind crest matching getWindRibbonTexture
+        let cx = bx + len * 0.72f32
+        let cy = by + 0.34f32 + std.f32.sin(0.72f32 * 6.2831853f32 + ph) * 0.20f32
+        let cr = 0.24f32 + bk_hash(461i32, bi, 9i32) * 0.08f32
+        let c_segs: u32 = 12u32
+        let halo_c = fletch_core.Rgba.new(92u8, 182u8, 248u8, 108.0f32.to_u8())
+        let core_c = fletch_core.Rgba.new(255u8, 255u8, 255u8, 198.0f32.to_u8())
+        for ci in 0..c_segs {
+            let u0 = ci.to_f32() / c_segs.to_f32()
+            let u1 = (ci + 1u32).to_f32() / c_segs.to_f32()
+            let a0 = 0.25f32 + u0 * 4.6f32
+            let a1 = 0.25f32 + u1 * 4.6f32
+            let r0 = cr * (1.0f32 - u0 * 0.42f32)
+            let r1 = cr * (1.0f32 - u1 * 0.42f32)
+            let p0 = math.Vec3.new(cx + std.f32.cos(a0) * r0, cy + std.f32.sin(a0) * r0, bz + 0.02f32)
+            let p1 = math.Vec3.new(cx + std.f32.cos(a1) * r1, cy + std.f32.sin(a1) * r1, bz + 0.02f32)
+            bk_tube_seg(mut au, p0, p1, 0.044f32, 0.036f32, 4u32, halo_c, core_c)
+        }
+        bx = bx + 6.4f32
+        bi = bi + 1i32
+    }
+}
+
 priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut pinwheel_hubs: Vec<math.Vec3>, world_w3d: f32, floor_top: f32, gap_xs: [f32], gap_w: f32) {
         // Billowing sunlit cumulus cloud sea + warm sandstone/gold sky-island temples + clear-spaced pinwheels & kites
         let cl_b = fletch_core.Rgba.rgb(186u8, 214u8, 242u8)
         let cl_t = fletch_core.Rgba.rgb(255u8, 253u8, 246u8)
+        let fg_b = fletch_core.Rgba.rgb(176u8, 208u8, 238u8)
+        let fg_t = fletch_core.Rgba.rgb(255u8, 254u8, 248u8)
         let spawn_x4 = mango_core.wx(64.0).to_f32()
         let placed_pw4: Vec<f32> = []
-        // Sweeping cool sky-blue wind-stream ribbons lifted cleanly into the upper sky + sculpted cumulus vortex towers
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.65f32, 0.72f32, -5.2f32, 0.56f32, 0.8f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 218.0f32)
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 0.64f32, -6.8f32, 0.48f32, 2.4f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 192.0f32)
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.05f32, 0.48f32, -4.4f32, 0.42f32, 4.1f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 172.0f32)
+        // AB1: sculpted billowing stacked white cloud pillars for every material: "cloud" platform
+        for ci4 in 0..stage.platforms.len() {
+            let cp4 = stage.platforms[ci4]
+            if cp4.material_code == 7u8 {
+                let x0 = mango_core.wx(cp4.x_px.to_f64()).to_f32()
+                let x1 = x0 + cp4.tile_width.to_f32()
+                let top_y = mango_core.wy(mango_core.platform_top_y(cp4.tile_height.to_f64())).to_f32()
+                let zc = if cp4.is_pillar { PILLAR_Z_CENTER } else { FLOOR_Z_CENTER }
+                bk_sky_cloud_deck(mut op, x0, x1, top_y, zc, !cp4.is_pillar, floor_top - 1.55f32, 411i32 + ci4.to_i32() * 19i32)
+            }
+        }
+        // Crisp multi-strand mid-sky pearlescent breeze swirl ribbons + sculpted cumulus vortex towers
+        bk_sky_breeze_swirls(mut aurora, world_w3d)
         let vtx_x: f32 = 5.4f32
         while vtx_x <= world_w3d + 4.0f32 {
             bk_cloud_vortex_tower(mut op, mut aurora, math.Vec3.new(vtx_x, -0.85f32, -10.8f32), 0.92f32)
             vtx_x = vtx_x + 14.5f32
         }
-        // Match worldBuilder.ts: scan raised platforms first so spawn/mid hills showcase spinning rainbow pinwheels
+        // Match worldBuilder.ts: scan raised non-cloud platforms first so spawn/mid hills showcase spinning rainbow pinwheels
         for pli4 in 0..stage.platforms.len() {
             if pinwheel_hubs.len() >= 5u64 { break }
             let pl4 = stage.platforms[pli4]
-            if !pl4.is_pillar && pl4.tile_width >= 2u32 {
+            if !pl4.is_pillar && pl4.material_code != 7u8 && pl4.tile_width >= 2u32 {
                 let pl_x = mango_core.wx(pl4.x_px.to_f64()).to_f32()
                 let pl_w = pl4.tile_width.to_f32() * mango_core.TILE_SIZE.to_f32() / mango_core.TILE_SIZE.to_f32()
                 let cand_list: [f32; 2] = [pl_x + pl_w - 0.35f32, pl_x + 0.35f32]
@@ -533,6 +674,17 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
             let hub_m = bk_pinwheel_post(mut op, math.Vec3.new(mid_cand_x, mid_y - 0.04f32, -0.62f32), 1.12f32)
             pinwheel_hubs.push(hub_m)
             placed_pw4.push(mid_cand_x)
+        }
+        // AB7: dense foreground bottom cloud-sea framing lower viewport edge strictly below playable cliff
+        let fgx: f32 = -2.0f32
+        let fgi: i32 = 0i32
+        while fgx <= world_w3d + 4.0f32 {
+            let fgy = -1.68f32 + bk_hash(479i32, fgi, 1i32) * 0.24f32
+            let fgz = 1.15f32 + bk_hash(479i32, fgi, 3i32) * 0.35f32
+            let fgs = 1.05f32 + bk_hash(479i32, fgi, 5i32) * 0.27f32
+            bk_cumulus_cluster(mut op, math.Vec3.new(fgx, fgy, fgz), fgs, fgi * 9i32 + 1i32, fg_b, fg_t)
+            fgx = fgx + 3.2f32
+            fgi = fgi + 1i32
         }
         let bx: f32 = -2.0f32
         let bi: i32 = 0i32
