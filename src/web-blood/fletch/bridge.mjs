@@ -862,16 +862,14 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const modSky = device.createShaderModule({ code: wgsl.WGSL_M15_SKYBOX });
   const mod2 = device.createShaderModule({ code: wgsl.WGSL_2D });
   const modPfx = device.createShaderModule({ code: wgsl.WGSL_M15_POSTFX });
-  const { M15_WEBGPU_BLENDS, webgpuColorTarget2d, webgpuDepthStencil2d, buildMipLevelRgba } = wgsl;
+  const { buildMipLevelRgba } = wgsl;
   const layouts = wgsl.createM15WebGpuLayouts(device, {
     UNIFORMS_3D_BYTES, M15_ENV_BYTES, M15_EXT3D_BYTES,
     M15_C3D_SCENE_BYTES, M15_C3D_PARAMS_BYTES, M15_BONES_BYTES, M15_SKY_BYTES,
   });
   const {
-    v3Layout, instLayout, tangLayout, skinLayout, c2dVLayout, c2dQuadVLayout,
-    gpuDepthCmps, gpuCullModes, mkBg,
+    mkBg,
     bglShadow, bglU3, bglPfxTex, bglTex3, bglEnv, bglC3dU, bglC3dTex, bglC3dSh, bglBones, bglSky, bgl2, bglPfxU, bglC2d,
-    c3dPipeLayout, c3dSkinPipeLayout, c2dPipeLayout,
   } = layouts;
   const c3dDynPipeCache = new Map();
   const { getShadowPipe, getDynPipe3, getPipesForFormat } = wgsl.createM15WebGpuPipelines(
@@ -1188,75 +1186,13 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     hasExt3dPending = true;
   };
 
-  const getC3dShadowPipes = (slot, gen) => {
-    const skey = `${slot}:${gen}`;
-    const entry = c3dShaderCache.get(skey);
-    if (!entry) return null;
-    if (!entry.shadowPipes) {
-      const shBufs = entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout];
-      const shInstBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout];
-      const shSkinBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout];
-      const ps = [null, null, null];
-      const mkSh = (m) => {
-        if (m === 2 && !entry.hasSkin) return null;
-        if (!ps[m]) {
-          ps[m] = device.createRenderPipeline({
-            layout: m === 2 ? c3dSkinPipeLayout : c3dPipeLayout,
-            vertex: { module: entry.mod, entryPoint: m === 2 ? "vs_c3d_shadow_skin_inst" : (m ? "vs_c3d_shadow_inst" : "vs_c3d_shadow"), buffers: m === 2 ? shSkinBufs : (m ? shInstBufs : shBufs) },
-            primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
-            depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
-          });
-        }
-        return ps[m];
-      };
-      entry.shadowPipes = { usesTangent: entry.usesTangent, hasSkin: entry.hasSkin, getP: () => mkSh(0), getPInst: () => mkSh(1), getPSkinInst: () => mkSh(2) };
-    }
-    return entry.shadowPipes;
-  };
-  const getC3dPipes = (slot, gen, fmt, depthFmt) => {
-    const skey = `${slot}:${gen}`;
-    const entry = c3dShaderCache.get(skey);
-    if (!entry) return null;
-    const pkey = `${fmt}:${depthFmt}`;
-    let holder = entry.pipes.get(pkey);
-    if (!holder) {
-      holder = {
-        usesTangent: entry.usesTangent,
-        hasSkin: entry.hasSkin,
-        getP: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, false, bi & 3, 0, 0, 0, false),
-        getPInst: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, true, bi & 3, 0, 0, 0, false),
-        getPSkinInst: (bi) => entry.hasSkin ? getC3dDynPipe(slot, gen, fmt, depthFmt, true, bi & 3, 0, 0, 0, true) : null,
-      };
-      entry.pipes.set(pkey, holder);
-    }
-    return holder;
-  };
-  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
-    const skey = `${slot}:${gen}`;
-    const entry = c3dShaderCache.get(skey);
-    if (!entry) return null;
-    const useSkin = Boolean(isSkinned && entry.hasSkin);
-    const key = `${skey}:${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${useSkin ? 1 : 0}`;
-    let p = c3dDynPipeCache.get(key);
-    if (!p) {
-      const bufs = useSkin
-        ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout])
-        : hasInst
-          ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
-          : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
-      const entryPt = useSkin ? "vs_c3d_skin_inst" : (hasInst ? "vs_c3d_inst" : "vs_c3d");
-      p = device.createRenderPipeline({
-        layout: useSkin ? c3dSkinPipeLayout : c3dPipeLayout,
-        vertex: { module: entry.mod, entryPoint: entryPt, buffers: bufs },
-        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
-        primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
-        depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
-      });
-      c3dDynPipeCache.set(key, p);
-    }
-    return p;
-  };
+  const { getC3dShadowPipes, getC3dPipes, getC3dDynPipe, getC2dPipe } = wgsl.createM15CustomShaderPipes(device, layouts, { c3dShaderCache, c2dShaderCache, c3dDynPipeCache });
 
+  const evictC3d = (skey) => {
+    c3dShaderCache.delete(skey);
+    const pref = `${skey}:`;
+    for (const ck of c3dDynPipeCache.keys()) { if (ck.startsWith(pref)) c3dDynPipeCache.delete(ck); }
+  };
   const syncShaders3D = (descs, srcBytes, drawsBytes) => {
     if (lost || disposed) return;
     syncSeen.clear(); const alive = syncSeen;
@@ -1277,54 +1213,20 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             };
             c3dShaderCache.set(skey, entry);
             checkShaderInfo(mod, `shader3d[${skey}]`, () => {
-              if (c3dShaderCache.get(skey) === entry) {
-                c3dShaderCache.delete(skey);
-                const pref = `${skey}:`;
-                for (const ck of c3dDynPipeCache.keys()) {
-                  if (ck.startsWith(pref)) c3dDynPipeCache.delete(ck);
-                }
-              }
+              if (c3dShaderCache.get(skey) === entry) evictC3d(skey);
             });
           }
         }
       }
     }
     for (const skey of c3dShaderCache.keys()) {
-      if (!alive.has(skey)) {
-        c3dShaderCache.delete(skey);
-        const pref = `${skey}:`;
-        for (const ck of c3dDynPipeCache.keys()) {
-          if (ck.startsWith(pref)) c3dDynPipeCache.delete(ck);
-        }
-      }
+      if (!alive.has(skey)) evictC3d(skey);
     }
     const nextC3d = drawsBytes ? (drawsBytes instanceof Uint8Array ? drawsBytes : new Uint8Array(drawsBytes)) : EMPTY_U8;
     if (nextC3d.buffer !== c3dDrawsStaging.buffer || nextC3d.byteOffset !== c3dDrawsStaging.byteOffset || nextC3d.byteLength !== c3dDrawsStaging.byteLength || c3dDrawsU32.buffer !== nextC3d.buffer) {
       c3dDrawsStaging = nextC3d;
       c3dDrawsU32 = (c3dDrawsStaging.byteOffset & 3) === 0 ? new Uint32Array(c3dDrawsStaging.buffer, c3dDrawsStaging.byteOffset, c3dDrawsStaging.byteLength >>> 2) : new Uint32Array(c3dDrawsStaging.slice().buffer);
     }
-  };
-
-  const getC2dPipe = (slot, gen, fmt, blendIdx, stMode = -1) => {
-    const skey = `${slot}:${gen}`;
-    const entry = c2dShaderCache.get(skey);
-    if (!entry) return null;
-    const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
-    const sm = stMode >= 0 ? ((stMode >= 1 && stMode <= 4) ? stMode : 0) : -1;
-    const pkey = `${fmt}:${bi}:${sm}`;
-    let p = entry.pipes.get(pkey);
-    if (!p) {
-      const desc = {
-        layout: c2dPipeLayout,
-        vertex: { module: entry.mod, entryPoint: "vs_c2d", buffers: entry.isQuad ? [c2dVLayout, c2dQuadVLayout] : [c2dVLayout] },
-        fragment: { module: entry.mod, entryPoint: "fs_c2d", targets: [webgpuColorTarget2d(fmt, bi, sm >= 0 ? sm : 0)] },
-        primitive: { topology: "triangle-list", cullMode: "none" },
-      };
-      if (sm >= 0) desc.depthStencil = webgpuDepthStencil2d(sm);
-      p = device.createRenderPipeline(desc);
-      entry.pipes.set(pkey, p);
-    }
-    return p;
   };
 
   const syncShaders2D = (descs, srcBytes, drawsBytes) => {
@@ -1505,6 +1407,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (entry && entry.gen === m.gen && vBytes <= entry.vCap && iBytes <= entry.iCap) {
           device.queue.writeBuffer(entry.vbuf, 0, vertsBytes, vOff, vBytes);
           device.queue.writeBuffer(entry.ibuf, 0, indicesBytes, iOff, iBytes);
+          if (entry.tbuf) { entry.tbuf.destroy(); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
+          if (entry.sbuf) { entry.sbuf.destroy(); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
           entry.vertCount = m.vertCount >>> 0;
           entry.indexCount = m.idxCount >>> 0;
           continue;
@@ -1545,9 +1449,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     const clamped = sz > 0 ? Math.max(32, Math.min(2048, sz)) : 0;
     const isCsm = Boolean(csmEnabled);
     if (clamped <= 0) {
-      if (!envBg || !envBgNoTex) rebuildEnvBgs(dummyShadowView);
-      c3dShBgCache.clear();
-      curShadowViewId = 0;
+      if (curShadowViewId !== 0 || !envBg || !envBgNoTex) { rebuildEnvBgs(dummyShadowView); c3dShBgCache.clear(); c2dBgCache.clear(); curShadowViewId = 0; }
       return dummyShadowView;
     }
     if (!shadowTex || shadowSize !== clamped || shadowIsCsm !== isCsm) {
@@ -1663,12 +1565,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       if (needVp > vpStaging.length) vpStaging = new Float32Array(needVp);
       seenRtSlots.clear(); rtMap.clear(); depthMap.clear();
       vpStaging[0] = curW; vpStaging[1] = curH;
+      const dropRtAux = (k) => {
+        const sc = stencilCache.get(k); if (sc) { sc.tex.destroy(); stencilCache.delete(k); }
+        const sg = screenGrabCache.get(k); if (sg) { sg.tex.destroy(); screenGrabCache.delete(k); }
+      };
       for (const rt of rtds) {
         if (rt.rtSlot < 1 || rt.rtSlot > maxRtd || rt.width < 1 || rt.height < 1 || rt.width > 4096 || rt.height > 4096) continue;
         seenRtSlots.add(rt.rtSlot);
         let cached = rtCache.get(rt.rtSlot);
         if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.texSlot !== rt.texSlot || cached.depthTexSlot !== rt.depthTexSlot || cached.hdr !== rt.hdr) {
-          if (cached) { cached.colorTex.destroy(); cached.depthTex.destroy(); }
+          if (cached) { cached.colorTex.destroy(); cached.depthTex.destroy(); dropRtAux(rt.rtSlot); }
           const colorFmt = rt.hdr ? "rgba16float" : "rgba8unorm";
           const colorTex = device.createTexture({ size: [rt.width, rt.height], format: colorFmt, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
           const dTex = device.createTexture({ size: [rt.width, rt.height], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
@@ -1688,10 +1594,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           cached.colorTex.destroy();
           cached.depthTex.destroy();
           rtCache.delete(rtSlot);
-          const sc = stencilCache.get(rtSlot);
-          if (sc) { sc.tex.destroy(); stencilCache.delete(rtSlot); }
-          const sg = screenGrabCache.get(rtSlot);
-          if (sg) { sg.tex.destroy(); screenGrabCache.delete(rtSlot); }
+          dropRtAux(rtSlot);
           invalidatePbr = true;
         }
       }
@@ -2022,7 +1925,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           const ent = texMap.get(safeSlot) || whiteEnt;
           const texAniso = safeSlot !== 0 ? (texAnisoMap.get(safeSlot) || 0) : 0;
           const pbrMask = item.flags & 0x3FFFFFFF;
-          const blendIdx = rsOpaque ? 4 : ((item.flags >>> 30) & 3);
+          const blendIdx = rsOpaque ? 4 : (((item.flags >>> 30) & 3) | ((item.texSlot >>> 24) & 4));
           const c3dTag = (item.targetRt >>> 8) & 0xFF;
           const c3dIdx1 = c3dTag > 0 ? ((item.flags & 0xFFFF) || c3dTag) : 0;
           if (c3dIdx1 > 0 && c3dIdx1 <= c3dCount) {
@@ -2464,16 +2367,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       if (!validMips) { if (cached) { cached.tex.destroy(); texCache.delete(cd.slot); invalidated = true; } continue; }
       seen.add(cd.slot);
       const [h1, h2] = hashRgbaWords(bytes, cd.byteOffset, cd.byteLen);
-      const cAniso = ((cd.pad || 0) >>> 2) & 7, cSflags = (cd.pad || 0) & 3;
+      const cAniso = ((cd.pad || 0) >>> 2) & 7;
       const same = cached?.isCompressed && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === validMips;
-      if (same && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) { cached.aniso = cAniso; cached.sflags = cSflags; continue; }
+      if (same && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) { cached.aniso = cAniso; continue; }
       if (!same) {
         if (cached) { cached.tex.destroy(); invalidated = true; }
         const t = device.createTexture({ size: [cd.width, cd.height], mipLevelCount: validMips, format: gpuFmts[cd.fmt], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         const tv = t.createView();
-        cached = { tex: t, view: tv, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, sflags: cSflags, isCompressed: true, ent: makeTexEntries(tv) };
+        cached = { tex: t, view: tv, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, isCompressed: true, ent: makeTexEntries(tv) };
         texCache.set(cd.slot, cached);
-      } else { cached.aniso = cAniso; cached.sflags = cSflags; cached.byteLen = cd.byteLen; cached.h1 = h1; cached.h2 = h2; }
+      } else { cached.aniso = cAniso; cached.byteLen = cd.byteLen; cached.h1 = h1; cached.h2 = h2; }
       for (let lv = 0; lv < validMips; lv++) {
         const [off, sz, bpr, by, cw, ch] = mips[lv];
         device.queue.writeTexture({ texture: cached.tex, mipLevel: lv }, bytes.subarray(off, off + sz), { bytesPerRow: bpr, rowsPerImage: by }, [cw, ch]);
@@ -2513,6 +2416,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     if (mainSt) { mainSt.tex.destroy(); stencilCache.delete(0); }
     const mainSg = screenGrabCache.get(0);
     if (mainSg) { mainSg.tex.destroy(); screenGrabCache.delete(0); }
+    c2dBgCache.clear();
     return { width: curW, height: curH };
   };
   return {
@@ -2554,7 +2458,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       vb3.destroy(); ib3.destroy(); tb3.destroy(); if (fallbackTangBuf) fallbackTangBuf.destroy(); instBuf.destroy(); ub3.destroy(); ubBones.destroy();
       vb2.destroy(); ib2.destroy(); ub2.destroy();
       vbC2d.destroy(); vbUnitQuad.destroy(); vbC2dQuads.destroy(); ubC2dFrame.destroy(); ubC2dParams.destroy();
-      c3dShaderCache.clear(); c3dTexBgCache.clear(); c3dShBgCache.clear();
+      c3dShaderCache.clear(); c3dDynPipeCache.clear(); c3dTexBgCache.clear(); c3dShBgCache.clear();
       ubEnv.destroy(); ubEnvNoTex.destroy(); ubEnvC1.destroy(); ubEnvC3d.destroy(); ubExt3d.destroy();
       ubC3dScene.destroy(); ubC3dParams.destroy();
       ubSky.destroy(); vbPfx.destroy(); ubPfx.destroy();

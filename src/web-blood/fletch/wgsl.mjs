@@ -41,9 +41,7 @@ struct U2D {
 }
 
 @fragment fn fs_main(in: Vary) -> @location(0) vec4f {
-  let col = textureSample(tex, samp, in.uv) * in.col;
-  if (col.a <= 0.0) { discard; }
-  return col;
+  return textureSample(tex, samp, in.uv) * in.col;
 }
 `;
 
@@ -282,7 +280,7 @@ fn eval_ggx_light(
       let cs = (ggx_ndf(ndh, ca2) * smith_ggx(ndv, ndl, ck) / denom) * cf * ndl;
       spec = spec * (1.0 - cf * 0.5) + vec3f(cs);
     }
-    let sh_col = ext.sheen_color_rough.xyz;
+    let sh_col = ext.sheen_color_rough.xyz * (1.0 - metal);
     if (sh_col.x + sh_col.y + sh_col.z > 0.0) {
       let sr = clamp(ext.sheen_color_rough.w, 0.05, 1.0);
       let sh_max = clamp(max(sh_col.x, max(sh_col.y, sh_col.z)), 0.0, 1.0);
@@ -304,7 +302,7 @@ fn eval_ggx_light(
     let sa = (wndl * 0.5 + back * back * 0.5) * clamp(ext.pbr_ext.w, 0.0, 2.0) * (1.0 - metal);
     sss = srgb_to_linear3(ext.sss_color_wrap.xyz) * base_rgb * sa;
   }
-  return (diff + spec + sss) * color_int.xyz * (color_int.w * atten);
+  return (diff + spec + sss) * color_int.xyz * (max(color_int.w, 0.0) * atten);
 }
 
 fn vogel_sample(i: i32, total: i32, rot: f32) -> vec2f {
@@ -313,7 +311,8 @@ fn vogel_sample(i: i32, total: i32, rot: f32) -> vec2f {
   return vec2f(cos(th) * r, sin(th) * r);
 }
 
-fn apply_fog_3d(col: vec3f, wpos: vec3f, cam_pos: vec3f, hdr_max: f32) -> vec3f {
+// Skybox3D channels evaluate as direct [0, 1] radiance so fog.sky_blend == 1.0 matches draw_skybox_3d seamlessly.
+fn apply_fog_3d(col: vec3f, wpos: vec3f, cam_pos: vec3f, hdr_max: f32, lin_col: bool) -> vec3f {
   let mode = ext.fog_color_mode.w;
   if (mode < 0.5 || ext.fog_height.z <= 0.0) { return col; }
   let dist = length(wpos - cam_pos);
@@ -332,7 +331,7 @@ fn apply_fog_3d(col: vec3f, wpos: vec3f, cam_pos: vec3f, hdr_max: f32) -> vec3f 
     fh = clamp(exp(-dy * ext.fog_params.w) * ext.fog_height.y * (1.0 - exp(-dist * 0.08)), 0.0, 1.0);
   }
   let ff = clamp(max(fd, fh), 0.0, ext.fog_height.z);
-  var fcol = select(ext.fog_color_mode.xyz, srgb_to_linear3(ext.fog_color_mode.xyz), hdr_max > 1.5);
+  var fcol = select(ext.fog_color_mode.xyz, srgb_to_linear3(ext.fog_color_mode.xyz), lin_col);
   if (ext.fog_height.w > 0.0) {
     fcol = mix(fcol, eval_sky_rgb(wpos - cam_pos, env, hdr_max), ext.fog_height.w);
   }
@@ -379,7 +378,7 @@ fn eval_light(
     let ndh = max(dot(nn, hn), 0.0);
     if (ndh > 0.0) { spec = pow(ndh, shininess) * mat_spec; }
   }
-  return (base_rgb * diff_factor * ndl + spec_tint * spec) * color_int.xyz * (color_int.w * atten);
+  return (base_rgb * diff_factor * ndl + spec_tint * spec) * color_int.xyz * (max(color_int.w, 0.0) * atten);
 }
 
 fn shade_3d_vert(wpos: vec3f, n: vec3f, uv: vec2f, vcol: vec4f) -> Vary3D {
@@ -519,7 +518,8 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
 @fragment fn fs_3d(in: Vary3D) -> @location(0) vec4f {
   var sh = 1.0;
   if (env.shadow_params.x > 0.5) {
-    let use_csm = ext.csm_params.x > 0.5;
+    let dims = vec2i(textureDimensions(shadow_tex));
+    let use_csm = ext.csm_params.x > 0.5 && dims.x > dims.y;
     let cam_dist = length(in.wpos - u3.camera_pos.xyz);
     let use_c1 = use_csm && (cam_dist > ext.csm_params.y);
     var lvp = env.light_vp;
@@ -530,7 +530,6 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
       let ux_loc = ndc.x * 0.5 + 0.5;
       let uvy = 0.5 - ndc.y * 0.5;
       if (ndc.z >= 0.0 && ndc.z <= 1.0 && ux_loc >= 0.0 && ux_loc <= 1.0 && uvy >= 0.0 && uvy <= 1.0) {
-        let dims = vec2i(textureDimensions(shadow_tex));
         let casc_w = select(dims.x, dims.x / 2, use_csm);
         let x0 = select(0, casc_w, use_csm && use_c1);
         let x1 = x0 + max(casc_w - 1, 0);
@@ -635,7 +634,7 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
     if ((pbr_flags & 2) != 0) {
       let mr = textureSample(mr_tex, samp_mr, in.uv).xyz;
       if ((pbr_flags & 8) != 0) {
-        ao = 1.0 + (mr.x - 1.0) * u3.l3_cone.z;
+        ao = 1.0 + (mr.x - 1.0) * clamp(u3.l3_cone.z, 0.0, 1.0);
       }
       eff_rough = clamp(u3.mat_pbr.y * mr.y, 0.04, 1.0);
       eff_metal = clamp(u3.mat_pbr.x * mr.z, 0.0, 1.0);
@@ -684,7 +683,7 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
         let f_ibl = f0 + (max(vec3f(sm), f0) - f0) * sch_v;
         let kd_ibl = (vec3f(1.0) - f_ibl) * (1.0 - eff_metal);
         let cc_ibl = select(0.0, ext.pbr_ext.y * (1.0 - clamp(ext.pbr_ext.z, 0.04, 1.0)) * (0.04 + 0.96 * sch_v) * 0.5, ext.pbr_ext.y > 0.0);
-        let sh_c = ext.sheen_color_rough.xyz;
+        let sh_c = ext.sheen_color_rough.xyz * (1.0 - eff_metal);
         let sh_sr = clamp(ext.sheen_color_rough.w, 0.05, 1.0);
         let sh_ibl_atten = select(1.0, 1.0 - clamp(max(sh_c.x, max(sh_c.y, sh_c.z)), 0.0, 1.0) * clamp(0.05 + 0.45 * om_v * om_v + 0.20 * sh_sr, 0.0, 0.65), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
         let sh_ibl = select(vec3f(0.0), sh_c * ((0.15 + 0.85 * sch_v) * (0.35 + 0.65 * sh_sr) * 0.35), (sh_c.x + sh_c.y + sh_c.z) > 0.0);
@@ -700,7 +699,7 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
       em *= textureSample(em_tex, samp_em, in.uv).xyz;
     }
     lit_pbr += em;
-    lit_pbr = apply_fog_3d(lit_pbr, in.wpos, u3.camera_pos.xyz, hdr_max_p);
+    lit_pbr = apply_fog_3d(lit_pbr, in.wpos, u3.camera_pos.xyz, hdr_max_p, lin_col);
     let out_pbr = vec4f(clamp(lit_pbr, vec3f(0.0), vec3f(hdr_max_p)), clamp(in.alpha * alb.w, 0.0, 1.0));
     if (out_pbr.a <= 0.0) { discard; }
     return out_pbr;
@@ -1229,9 +1228,14 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
         let subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
         let subSm = subBase * subBase * (3.0 - 2.0 * subBase);
         let subBlend = subSm * subSm * clamp(pfx.p.y, 0.0, 1.0);
-        let cEdge = sample_clamped(in.uv + perp * 0.5).rgb;
-        let cA = sample_clamped(in.uv + perp * 0.5 - tang).rgb;
-        let cB = sample_clamped(in.uv + perp * 0.5 + tang).rgb;
+        let cP = sample_clamped(in.uv + perp).rgb;
+        let cTM = sample_clamped(in.uv - tang).rgb;
+        let cPTM = sample_clamped(in.uv + perp - tang).rgb;
+        let cTP = sample_clamped(in.uv + tang).rgb;
+        let cPTP = sample_clamped(in.uv + perp + tang).rgb;
+        let cEdge = (cM.rgb + cP) * 0.5;
+        let cA = (cTM + cPTM) * 0.5;
+        let cB = (cTP + cPTP) * 0.5;
         let eMix = cEdge * 0.5 + (cA + cB) * 0.25;
         let gMax = max(g1, g2);
         let edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
@@ -1502,9 +1506,9 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
       holder = {
         fmt,
         depthFmt,
-        getP3: (bi) => getDynPipe3(fmt, depthFmt, false, bi & 3, 0, 0, 0, false),
-        getP3Inst: (bi) => getDynPipe3(fmt, depthFmt, true, bi & 3, 0, 0, 0, false),
-        getP3SkinInst: (bi) => getDynPipe3(fmt, depthFmt, true, bi & 3, 0, 0, 0, true),
+        getP3: (bi) => getDynPipe3(fmt, depthFmt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getP3Inst: (bi) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getP3SkinInst: (bi) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true),
         getPSky() {
           if (!pSky) {
             pSky = device.createRenderPipeline({
@@ -1577,4 +1581,102 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
     return holder;
   };
   return { getShadowPipe, getDynPipe3, getPipesForFormat };
+}
+
+export function createM15CustomShaderPipes(device, layouts, caches) {
+  const {
+    v3Layout, instLayout, tangLayout, skinLayout, c2dVLayout, c2dQuadVLayout,
+    gpuDepthCmps, gpuCullModes, c3dPipeLayout, c3dSkinPipeLayout, c2dPipeLayout,
+  } = layouts;
+  const { c3dShaderCache, c2dShaderCache, c3dDynPipeCache } = caches;
+  const getC3dShadowPipes = (slot, gen) => {
+    const skey = `${slot}:${gen}`;
+    const entry = c3dShaderCache.get(skey);
+    if (!entry) return null;
+    if (!entry.shadowPipes) {
+      const shBufs = entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout];
+      const shInstBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout];
+      const shSkinBufs = entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout];
+      const ps = [null, null, null];
+      const mkSh = (m) => {
+        if (m === 2 && !entry.hasSkin) return null;
+        if (!ps[m]) {
+          ps[m] = device.createRenderPipeline({
+            layout: m === 2 ? c3dSkinPipeLayout : c3dPipeLayout,
+            vertex: { module: entry.mod, entryPoint: m === 2 ? "vs_c3d_shadow_skin_inst" : (m ? "vs_c3d_shadow_inst" : "vs_c3d_shadow"), buffers: m === 2 ? shSkinBufs : (m ? shInstBufs : shBufs) },
+            primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "none" },
+            depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+          });
+        }
+        return ps[m];
+      };
+      entry.shadowPipes = { usesTangent: entry.usesTangent, hasSkin: entry.hasSkin, getP: () => mkSh(0), getPInst: () => mkSh(1), getPSkinInst: () => mkSh(2) };
+    }
+    return entry.shadowPipes;
+  };
+  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
+    const skey = `${slot}:${gen}`;
+    const entry = c3dShaderCache.get(skey);
+    if (!entry) return null;
+    const useSkin = Boolean(isSkinned && entry.hasSkin);
+    const key = `${skey}:${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${useSkin ? 1 : 0}`;
+    let p = c3dDynPipeCache.get(key);
+    if (!p) {
+      const bufs = useSkin
+        ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout])
+        : hasInst
+          ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
+          : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
+      const entryPt = useSkin ? "vs_c3d_skin_inst" : (hasInst ? "vs_c3d_inst" : "vs_c3d");
+      p = device.createRenderPipeline({
+        layout: useSkin ? c3dSkinPipeLayout : c3dPipeLayout,
+        vertex: { module: entry.mod, entryPoint: entryPt, buffers: bufs },
+        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
+        primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
+        depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
+      });
+      c3dDynPipeCache.set(key, p);
+    }
+    return p;
+  };
+  const getC3dPipes = (slot, gen, fmt, depthFmt) => {
+    const skey = `${slot}:${gen}`;
+    const entry = c3dShaderCache.get(skey);
+    if (!entry) return null;
+    const pkey = `${fmt}:${depthFmt}`;
+    let holder = entry.pipes.get(pkey);
+    if (!holder) {
+      holder = {
+        usesTangent: entry.usesTangent,
+        hasSkin: entry.hasSkin,
+        getP: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getPInst: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getPSkinInst: (bi) => entry.hasSkin ? getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true) : null,
+      };
+      entry.pipes.set(pkey, holder);
+    }
+    return holder;
+  };
+  const getC2dPipe = (slot, gen, fmt, blendIdx, stMode = -1) => {
+    const skey = `${slot}:${gen}`;
+    const entry = c2dShaderCache.get(skey);
+    if (!entry) return null;
+    const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
+    const sm = stMode >= 0 ? ((stMode >= 1 && stMode <= 4) ? stMode : 0) : -1;
+    const pkey = `${fmt}:${bi}:${sm}`;
+    let p = entry.pipes.get(pkey);
+    if (!p) {
+      const desc = {
+        layout: c2dPipeLayout,
+        vertex: { module: entry.mod, entryPoint: "vs_c2d", buffers: entry.isQuad ? [c2dVLayout, c2dQuadVLayout] : [c2dVLayout] },
+        fragment: { module: entry.mod, entryPoint: "fs_c2d", targets: [webgpuColorTarget2d(fmt, bi, sm >= 0 ? sm : 0)] },
+        primitive: { topology: "triangle-list", cullMode: "none" },
+      };
+      if (sm >= 0) desc.depthStencil = webgpuDepthStencil2d(sm);
+      p = device.createRenderPipeline(desc);
+      entry.pipes.set(pkey, p);
+    }
+    return p;
+  };
+  return { getC3dShadowPipes, getC3dPipes, getC3dDynPipe, getC2dPipe };
 }
