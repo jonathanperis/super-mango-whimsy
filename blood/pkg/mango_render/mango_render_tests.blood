@@ -2194,3 +2194,57 @@ test "Wave 13c timber mill gable, log pile, axe cantilever, and ember bedrock la
     assert ew_r.vertices.len() > ew_b.vertices.len()
 }
 
+test "Wave 16b 5-target shader compilation and panoramic valley fluid across all 5 fluid_modes" {
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        assert !sb.water.is_none() && !sb.sky_dome.is_none() && !sb.foliage_wind.is_none()
+        let mesh = build_valley_river_mesh(24.0f32, fletch_core.Rgba.rgb(42u8, 188u8, 224u8))
+        let gid = fletch_3d.load_mesh_gpu(mesh)
+        let cam = fletch_3d.Camera3D {
+            position: math.Vec3.new(6.0f32, 2.2f32, 4.5f32),
+            target: math.Vec3.new(6.0f32, -1.75f32, -6.2f32),
+            up: math.Vec3.Y,
+            fovy: 50.0f32,
+            z_near: 0.2f32,
+            z_far: 90.0f32,
+        }
+        let means: [u64; 5] = [0u64; 5]
+        let modes: [f32; 5] = [0.0f32, 1.0f32, 2.0f32, 3.0f32, 4.0f32]
+        let pals: [BiomeRenderPalette; 5] = [
+            world1_sunny_palette(),
+            palette_for_biome(.MagmaBasalt),
+            palette_for_biome(.CloudspireSkyway),
+            palette_for_biome(.FrostbiteGlacier),
+            palette_for_biome(.StarlightWhimsy),
+        ]
+        for mi in 0..5u64 {
+            sb.apply_biome_palette(pals[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "fluid_mode", modes[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "wonder_mix", 0.0f32)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_3d.begin_mode_3d(cam)
+            fletch_3d.begin_shader_mode_3d(sb.water, 1.25f32)
+            fletch_3d.draw_mesh_gpu(gid, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            fletch_3d.end_shader_mode_3d()
+            fletch_3d.end_mode_3d()
+            let img = fletch.Headless.snapshot_image()
+            let sum: u64 = 0u64
+            for y in 0..36u32 {
+                for x in 0..64u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+                }
+            }
+            means[mi] = sum / (64u64 * 36u64 * 3u64)
+            assert means[mi] > 8u64
+        }
+        // Water, magma, cloud-sea, glacier, and nebula valley floors should not collapse to identical colors
+        assert means[0] != means[2] && means[1] != means[2]
+        let _ = fletch_3d.unload_mesh_gpu(gid)
+        sb.unload()
+    }
+}
+
