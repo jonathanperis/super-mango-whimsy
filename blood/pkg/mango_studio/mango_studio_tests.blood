@@ -471,3 +471,29 @@ test "Wave 11 P0 UI guards: cloud_sea fluid cycle, PlayCursor -2 sentinel, gamep
         assert lr.background_gated && !lr.save_to_library_requested
     }
 }
+
+test "Wave 14a Studio Physics 11-field inspector & narrow 640x480 topbar layout" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w14a_ui", "W14a UI")
+    doc.apply_physics_preset(.TurboSpeedrun)
+    let st = StudioAppState.new_with_doc(move doc)
+    st.tab = .Inspector
+    st.inspector_subtab = 2
+    assert st.doc.detected_physics_preset() == .TurboSpeedrun
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp_wide = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rw = draw_studio_frame(mut ui, vp_wide, mut st)
+        ui.end_frame()
+        assert rw.preview_rect.w > 0 && rw.split_second.w > 0 && rw.split_second.h > 0
+    }
+    provide { fletch.Headless.Software(640u32, 480u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp_narrow = fletch_core.Rect { x: 0, y: 0, w: 640, h: 480 }
+        st.dock_drawer_open = true
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let rn = draw_studio_frame(mut ui, vp_narrow, mut st)
+        ui.end_frame()
+        assert rn.preview_rect.w > 0 && rn.split_second.w > 0 && rn.split_second.h > 0
+    }
+}

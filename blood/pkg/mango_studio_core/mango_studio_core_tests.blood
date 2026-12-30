@@ -370,12 +370,13 @@ test "PR98 StudioDoc preserves clearCondition and builtin_studio_prefabs provide
 }
 
 test "PR99 StudioDoc physics/fluid/atmosphere round-trip, multi-select batch ops, multi-CP ClearCheck, validator autofix, and custom prefabs JSON" {
-    let raw = "{\"id\":\"pr99_full\",\"name\":\"PR99 Test\",\"biome\":\"sunpetal_meadow\",\"fluid\":\"lava\",\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"checkpoints\":[{\"x\":400,\"y\":252}],\"physics\":{\"walk_max_speed\":215,\"run_max_speed\":268,\"gravity\":520,\"jump_speed\":390,\"cam_lookahead_vx_factor\":0.35,\"cam_lookahead_max\":88,\"air_friction\":12},\"atmosphere\":{\"skyTop\":\"#182448\",\"skyHorizon\":\"#3c4a78\",\"fogColor\":\"#283256\",\"sunAngleDeg\":30,\"strataClay\":\"#995533\"},\"coins\":[{\"x\":128,\"y\":192},{\"x\":192,\"y\":192}],\"last_star\":{\"x\":1400,\"y\":212}}"
+    let raw = "{\"id\":\"pr99_full\",\"name\":\"PR99 Test\",\"biome\":\"sunpetal_meadow\",\"fluid\":\"lava\",\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"checkpoints\":[{\"x\":400,\"y\":252}],\"physics\":{\"walk_max_speed\":215,\"run_max_speed\":268,\"gravity\":520,\"jump_speed\":390,\"cam_lookahead_vx_factor\":0.35,\"cam_lookahead_max\":88,\"air_friction\":12,\"custom_extra\":7},\"atmosphere\":{\"skyTop\":\"#182448\",\"skyHorizon\":\"#3c4a78\",\"fogColor\":\"#283256\",\"sunAngleDeg\":30,\"strataClay\":\"#995533\"},\"coins\":[{\"x\":128,\"y\":192},{\"x\":192,\"y\":192}],\"last_star\":{\"x\":1400,\"y\":212}}"
     let parsed = std.json.Doc.parse(raw)?
     let doc = StudioDoc.from_doc_node(parsed.root())
     assert doc.extra_json_fields.len() == 0u64
     assert doc.fluid_override == "lava"
     assert doc.has_physics_override && doc.phys_walk_max_speed == 215.0f32 && doc.phys_run_max_speed == 268.0f32
+    assert doc.phys_air_friction == 12.0f32
     assert doc.phys_gravity == 520.0f32 && doc.phys_jump_speed == 390.0f32
     assert std.f32.abs(doc.phys_cam_lookahead_vx - 0.35f32) < 0.01f32 && doc.phys_cam_lookahead_max == 88.0f32
     assert doc.phys_extra_json.len() == 1u64
@@ -514,4 +515,102 @@ test "Wave 11 P0 round-trip: Rail tiles, platform +16px, float track speed, node
     let undo = StudioUndoStack.new("{\"s\":0}")
     for u in 1..80u32 { undo.push("{\"s\":${u}}") }
     assert undo.snapshots.len() == 80u64 && undo.max_entries == 200u64 && undo.max_bytes == 4194304u64
+}
+
+test "Wave 14a canonical 11-field physics presets, exact-ID prefab capture, lossless fields & singleton guard" {
+    let doc = StudioDoc.new_template(.SunpetalMeadow, "w14a_phys", "W14a Test")
+    let presets: [mango_core.PhysicsPresetId; 5] = [.ClassicMango, .TightKaizo, .FloatyMoon, .TurboSpeedrun, .GlacierSlide]
+    for pi in 0..presets.len() {
+        let pr = presets[pi]
+        doc.apply_physics_preset(pr)
+        let j = doc.to_json_string()
+        let parsed = std.json.Doc.parse(j)?
+        let rt = StudioDoc.from_doc_node(parsed.root())
+        assert rt.has_physics_override
+        assert rt.detected_physics_preset() == pr
+        if parsed.root().get("physics") is .Some(pn) {
+            assert pn.get("gravity") is .None
+            assert pn.get("jump_speed") is .None
+            if pr == .FloatyMoon {
+                assert studio_doc_i32(pn, "walk_ground_accel", 0) == 540
+                assert studio_doc_i32(pn, "air_friction", 0) == 24
+                assert studio_doc_i32(pn, "cam_lookahead_max", 0) == 104
+            }
+        } else { assert false }
+    }
+
+    doc.reset_physics_overrides()
+    assert !doc.has_physics_override
+    let reset_parsed = std.json.Doc.parse(doc.to_json_string())?
+    assert reset_parsed.root().get("physics") is .None
+
+    // Exact-ID capture ignores adjacent unselected coin 8px away and round-trips 7 extra entity fields
+    doc.grid_snap = false
+    let c_id = doc.add_entity(.SensorZone, 400.0f32, 160.0f32)
+    let _adj_coin = doc.add_entity(.Coin, 408.0f32, 160.0f32)
+    let s_id = doc.add_entity(.SecretStash, 448.0f32, 220.0f32)
+    let wc_id = doc.add_entity(.WonderCoin, 480.0f32, 140.0f32)
+    let trk_id = doc.add_entity(.TrackRail, 512.0f32, 180.0f32)
+    for i in 0..doc.entities.len() {
+        let e_id = doc.entities[i].id
+        if e_id == c_id {
+            doc.entities[i].sensor_once = false
+            doc.entities[i].has_sensor_once = true
+            doc.entities[i].sensor_cam_zoom = 1.35f32
+            doc.entities[i].has_sensor_cam_zoom = true
+        } else if e_id == s_id {
+            doc.entities[i].stash_id = 77u32
+            doc.entities[i].has_stash_id = true
+            doc.entities[i].reward_score = 750u32
+            doc.entities[i].has_reward_score = true
+        } else if e_id == wc_id {
+            doc.entities[i].wonder_coin_id = 3u32
+            doc.entities[i].has_wonder_coin_id = true
+        } else if e_id == trk_id {
+            doc.entities[i].track_mode = 2u8
+            doc.entities[i].track_active_default = false
+            doc.entities[i].has_track_active_default = true
+        }
+    }
+    let sel_ids: Vec<u32> = [c_id, s_id, wc_id, trk_id]
+    let pf_opt = capture_prefab_from_ids("Exact 4", doc, sel_ids)
+    assert pf_opt is .Some(pf) && pf.entities.len() == 4u64
+    if pf_opt is .Some(pf) {
+        let ser_list: Vec<StudioPrefab> = [pf]
+        let pf_json = serialize_custom_prefabs_json(ser_list)
+        let rt_list = parse_custom_prefabs_json(pf_json)
+        assert rt_list.len() == 1u64 && rt_list[0].entities.len() == 4u64
+        let prev_len = doc.entities.len()
+        let ins = insert_prefab_into_doc(mut doc, rt_list[0], 900.0f32, 160.0f32)
+        assert ins == 4u32 && doc.entities.len() == prev_len + 4u64
+        let saw_sensor = false
+        let saw_stash = false
+        let saw_wc = false
+        let saw_trk = false
+        for i in prev_len..doc.entities.len() {
+            let e = doc.entities[i]
+            if e.kind == .SensorZone {
+                saw_sensor = e.has_sensor_once && !e.sensor_once && e.has_sensor_cam_zoom && std.f32.abs(e.sensor_cam_zoom - 1.35f32) < 0.01f32
+            } else if e.kind == .SecretStash {
+                saw_stash = e.has_stash_id && e.stash_id == 77u32 && e.has_reward_score && e.reward_score == 750u32
+            } else if e.kind == .WonderCoin {
+                saw_wc = e.has_wonder_coin_id && e.wonder_coin_id == 3u32
+            } else if e.kind == .TrackRail {
+                saw_trk = e.track_mode == 2u8 && e.has_track_active_default && !e.track_active_default
+            }
+        }
+        assert saw_sensor && saw_stash && saw_wc && saw_trk
+    }
+
+    // Singleton guard: inserting Wonder Flower Shrine twice yields 1 WonderFlower and 1 WonderSeed
+    let builtins = builtin_studio_prefabs()
+    let _ = insert_prefab_into_doc(mut doc, builtins[5], 300.0f32, 200.0f32)
+    let _ = insert_prefab_into_doc(mut doc, builtins[5], 700.0f32, 180.0f32)
+    let wf_cnt = 0u32
+    let ws_cnt = 0u32
+    for i in 0..doc.entities.len() {
+        if doc.entities[i].kind == .WonderFlower { wf_cnt = wf_cnt + 1u32 }
+        if doc.entities[i].kind == .WonderSeed { ws_cnt = ws_cnt + 1u32 }
+    }
+    assert wf_cnt == 1u32 && ws_cnt == 1u32
 }

@@ -248,6 +248,13 @@ pub struct StudioDoc {
     pub has_physics_override: bool = false
     pub phys_walk_max_speed: f32 = 100.0f32
     pub phys_run_max_speed: f32 = 250.0f32
+    pub phys_walk_ground_accel: f32 = 750.0f32
+    pub phys_run_ground_accel: f32 = 600.0f32
+    pub phys_ground_friction: f32 = 550.0f32
+    pub phys_ground_counter_accel: f32 = 100.0f32
+    pub phys_air_accel_walk: f32 = 350.0f32
+    pub phys_air_accel_run: f32 = 180.0f32
+    pub phys_air_friction: f32 = 80.0f32
     pub phys_gravity: f32 = 0.0f32
     pub phys_jump_speed: f32 = 0.0f32
     pub phys_cam_lookahead_vx: f32 = 0.20f32
@@ -266,6 +273,108 @@ pub struct StudioDoc {
     pub rev: u64 = 1u64
     pub extra_json_fields: Vec<(str, str)>
     pub verbatim_json: str = ""
+}
+
+pub fn StudioDoc.apply_physics_preset(mut d: StudioDoc, preset: mango_core.PhysicsPresetId) {
+    d.has_physics_override = true
+    d.phys_gravity = 0.0f32
+    d.phys_jump_speed = 0.0f32
+    match preset {
+        .TightKaizo => {
+            d.phys_walk_max_speed = 215.0f32
+            d.phys_run_max_speed = 268.0f32
+            d.phys_walk_ground_accel = 1200.0f32
+            d.phys_run_ground_accel = 1050.0f32
+            d.phys_ground_friction = 950.0f32
+            d.phys_ground_counter_accel = 820.0f32
+            d.phys_air_accel_walk = 520.0f32
+            d.phys_air_accel_run = 380.0f32
+            d.phys_air_friction = 140.0f32
+            d.phys_cam_lookahead_vx = 0.30f32
+            d.phys_cam_lookahead_max = 76.0f32
+        }
+        .FloatyMoon => {
+            d.phys_walk_max_speed = 190.0f32
+            d.phys_run_max_speed = 240.0f32
+            d.phys_walk_ground_accel = 540.0f32
+            d.phys_run_ground_accel = 460.0f32
+            d.phys_ground_friction = 320.0f32
+            d.phys_ground_counter_accel = 280.0f32
+            d.phys_air_accel_walk = 420.0f32
+            d.phys_air_accel_run = 320.0f32
+            d.phys_air_friction = 24.0f32
+            d.phys_cam_lookahead_vx = 0.40f32
+            d.phys_cam_lookahead_max = 104.0f32
+        }
+        .TurboSpeedrun => {
+            d.phys_walk_max_speed = 255.0f32
+            d.phys_run_max_speed = 335.0f32
+            d.phys_walk_ground_accel = 980.0f32
+            d.phys_run_ground_accel = 880.0f32
+            d.phys_ground_friction = 620.0f32
+            d.phys_ground_counter_accel = 540.0f32
+            d.phys_air_accel_walk = 440.0f32
+            d.phys_air_accel_run = 290.0f32
+            d.phys_air_friction = 60.0f32
+            d.phys_cam_lookahead_vx = 0.48f32
+            d.phys_cam_lookahead_max = 128.0f32
+        }
+        .GlacierSlide => {
+            d.phys_walk_max_speed = 205.0f32
+            d.phys_run_max_speed = 265.0f32
+            d.phys_walk_ground_accel = 360.0f32
+            d.phys_run_ground_accel = 310.0f32
+            d.phys_ground_friction = 110.0f32
+            d.phys_ground_counter_accel = 190.0f32
+            d.phys_air_accel_walk = 260.0f32
+            d.phys_air_accel_run = 160.0f32
+            d.phys_air_friction = 32.0f32
+            d.phys_cam_lookahead_vx = 0.38f32
+            d.phys_cam_lookahead_max = 96.0f32
+        }
+        .ClassicMango | .Custom => {
+            d.phys_walk_max_speed = 100.0f32
+            d.phys_run_max_speed = 250.0f32
+            d.phys_walk_ground_accel = 750.0f32
+            d.phys_run_ground_accel = 600.0f32
+            d.phys_ground_friction = 550.0f32
+            d.phys_ground_counter_accel = 100.0f32
+            d.phys_air_accel_walk = 350.0f32
+            d.phys_air_accel_run = 180.0f32
+            d.phys_air_friction = 80.0f32
+            d.phys_cam_lookahead_vx = 0.20f32
+            d.phys_cam_lookahead_max = 50.0f32
+        }
+    }
+    d.verbatim_json = ""
+    d.clear_check_verified_digest = ""
+    d.creator_verified = false
+    d.dirty_3d = true
+    d.rev = d.rev + 1u64
+}
+
+pub fn StudioDoc.reset_physics_overrides(mut d: StudioDoc) {
+    d.apply_physics_preset(.ClassicMango)
+    d.has_physics_override = false
+    d.phys_extra_json = []
+}
+
+pub fn StudioDoc.detected_physics_preset(d: view StudioDoc) -> mango_core.PhysicsPresetId {
+    if !d.has_physics_override { return .ClassicMango }
+    let ov = mango_core.PhysicsOverrides {
+        walk_max_speed: d.phys_walk_max_speed.to_f64(),
+        run_max_speed: d.phys_run_max_speed.to_f64(),
+        walk_ground_accel: d.phys_walk_ground_accel.to_f64(),
+        run_ground_accel: d.phys_run_ground_accel.to_f64(),
+        ground_friction: d.phys_ground_friction.to_f64(),
+        ground_counter_accel: d.phys_ground_counter_accel.to_f64(),
+        air_accel_walk: d.phys_air_accel_walk.to_f64(),
+        air_accel_run: d.phys_air_accel_run.to_f64(),
+        air_friction: d.phys_air_friction.to_f64(),
+        cam_lookahead_vx_factor: d.phys_cam_lookahead_vx.to_f64(),
+        cam_lookahead_max: d.phys_cam_lookahead_max.to_f64(),
+    }
+    mango_core.detect_physics_preset(ov)
 }
 
 pub fn StudioDoc.get_entity_meta_idx(d: view StudioDoc, entity_id: u32) -> Option<u64> {
@@ -1089,6 +1198,13 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let has_physics_override = false
     let phys_walk_max_speed = 100.0f32
     let phys_run_max_speed = 250.0f32
+    let phys_walk_ground_accel = 750.0f32
+    let phys_run_ground_accel = 600.0f32
+    let phys_ground_friction = 550.0f32
+    let phys_ground_counter_accel = 100.0f32
+    let phys_air_accel_walk = 350.0f32
+    let phys_air_accel_run = 180.0f32
+    let phys_air_friction = 80.0f32
     let phys_gravity = 0.0f32
     let phys_jump_speed = 0.0f32
     let phys_cam_lookahead_vx = 0.20f32
@@ -1098,6 +1214,13 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         has_physics_override = true
         phys_walk_max_speed = studio_doc_f32(pn, "walk_max_speed", 100.0f32)
         phys_run_max_speed = studio_doc_f32(pn, "run_max_speed", 250.0f32)
+        phys_walk_ground_accel = studio_doc_f32(pn, "walk_ground_accel", 750.0f32)
+        phys_run_ground_accel = studio_doc_f32(pn, "run_ground_accel", 600.0f32)
+        phys_ground_friction = studio_doc_f32(pn, "ground_friction", 550.0f32)
+        phys_ground_counter_accel = studio_doc_f32(pn, "ground_counter_accel", 100.0f32)
+        phys_air_accel_walk = studio_doc_f32(pn, "air_accel_walk", 350.0f32)
+        phys_air_accel_run = studio_doc_f32(pn, "air_accel_run", 180.0f32)
+        phys_air_friction = studio_doc_f32(pn, "air_friction", 80.0f32)
         phys_gravity = studio_doc_f32(pn, "gravity", 0.0f32)
         phys_jump_speed = studio_doc_f32(pn, "jump_speed", 0.0f32)
         phys_cam_lookahead_vx = studio_doc_f32(pn, "cam_lookahead_vx_factor", 0.20f32)
@@ -1108,8 +1231,13 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
             match pit.next(p_copy) {
                 .Some(pf) => {
                     let pk = pf.key_str()
-                    let owned_p = pk == "walk_max_speed" || pk == "run_max_speed" || pk == "gravity"
-                        || pk == "jump_speed" || pk == "cam_lookahead_vx_factor" || pk == "cam_lookahead_max"
+                    let owned_p = pk == "walk_max_speed" || pk == "run_max_speed"
+                        || pk == "walk_ground_accel" || pk == "run_ground_accel"
+                        || pk == "ground_friction" || pk == "ground_counter_accel"
+                        || pk == "air_accel_walk" || pk == "air_accel_run"
+                        || pk == "air_friction" || pk == "gravity"
+                        || pk == "jump_speed" || pk == "cam_lookahead_vx_factor"
+                        || pk == "cam_lookahead_max"
                     if !owned_p {
                         if p_copy.get(pk.clone()) is .Some(pv) {
                             phys_extra_json.push((pk, mango_core.canonical_doc_node_to_json(pv)))
@@ -1819,6 +1947,13 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         has_physics_override,
         phys_walk_max_speed,
         phys_run_max_speed,
+        phys_walk_ground_accel,
+        phys_run_ground_accel,
+        phys_ground_friction,
+        phys_ground_counter_accel,
+        phys_air_accel_walk,
+        phys_air_accel_run,
+        phys_air_friction,
         phys_gravity,
         phys_jump_speed,
         phys_cam_lookahead_vx,
@@ -2371,7 +2506,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
         out.push(",\"fluid\":${mango_core.json_quote_str(d.fluid_override)}")
     }
     if d.has_physics_override {
-        out.push(",\"physics\":{\"walk_max_speed\":${d.phys_walk_max_speed},\"run_max_speed\":${d.phys_run_max_speed},\"cam_lookahead_vx_factor\":${d.phys_cam_lookahead_vx},\"cam_lookahead_max\":${d.phys_cam_lookahead_max}")
+        out.push(",\"physics\":{\"walk_max_speed\":${d.phys_walk_max_speed},\"run_max_speed\":${d.phys_run_max_speed},\"walk_ground_accel\":${d.phys_walk_ground_accel},\"run_ground_accel\":${d.phys_run_ground_accel},\"ground_friction\":${d.phys_ground_friction},\"ground_counter_accel\":${d.phys_ground_counter_accel},\"air_accel_walk\":${d.phys_air_accel_walk},\"air_accel_run\":${d.phys_air_accel_run},\"air_friction\":${d.phys_air_friction},\"cam_lookahead_vx_factor\":${d.phys_cam_lookahead_vx},\"cam_lookahead_max\":${d.phys_cam_lookahead_max}")
         if d.phys_gravity > 0.0f32 {
             out.push(",\"gravity\":${d.phys_gravity}")
         }

@@ -38,8 +38,21 @@ pub struct StudioPrefabEntity {
     pub has_channel: bool = false
     pub track_offset: f32 = 0.0f32
     pub has_track_offset: bool = false
+    pub stash_id: u32 = 0u32
+    pub has_stash_id: bool = false
+    pub reward_score: u32 = 0u32
+    pub has_reward_score: bool = false
     pub frame_index: i32 = 0
     pub has_frame_index: bool = false
+    pub sensor_once: bool = true
+    pub has_sensor_once: bool = false
+    pub sensor_cam_zoom: f32 = 0.0f32
+    pub has_sensor_cam_zoom: bool = false
+    pub track_mode: u8 = 0u8
+    pub track_active_default: bool = true
+    pub has_track_active_default: bool = false
+    pub wonder_coin_id: u32 = 0u32
+    pub has_wonder_coin_id: bool = false
 }
 
 pub struct StudioPrefab {
@@ -127,6 +140,123 @@ pub fn builtin_studio_prefabs() -> Vec<StudioPrefab> {
     ]
 }
 
+priv fn prefab_entity_from_studio_entity(e: view StudioEntity, dx: f32, dy: f32) -> StudioPrefabEntity {
+    StudioPrefabEntity {
+        dx_px: dx,
+        dy_px: dy,
+        kind: e.kind,
+        tile_w: e.tile_w,
+        tile_h: e.tile_h,
+        is_pillar: e.is_pillar,
+        variant_flag: e.variant_flag,
+        is_crumble: e.is_crumble,
+        patrol_dx0: if e.has_patrol { e.patrol_x0 - e.x_px } else { 0.0f32 },
+        patrol_dx1: if e.has_patrol { e.patrol_x1 - e.x_px } else { 0.0f32 },
+        has_patrol: e.has_patrol,
+        speed: e.speed,
+        has_speed: e.has_speed,
+        rail_index: e.rail_index,
+        t_offset: e.t_offset,
+        reward_kind: e.reward_kind,
+        hp: e.hp,
+        boss: e.boss,
+        rail_layout: e.rail_layout,
+        rail_w_px: e.rail_w_px,
+        rail_h_px: e.rail_h_px,
+        end_cap: e.end_cap,
+        has_end_cap: e.has_end_cap,
+        float_mode: e.float_mode,
+        launch_vy: e.launch_vy,
+        has_launch_vy: e.has_launch_vy,
+        pad_type_code: e.pad_type_code,
+        vine_brown: e.vine_brown,
+        has_vine_type: e.has_vine_type,
+        saw_dir: e.saw_dir,
+        pswitch_duration: e.pswitch_duration,
+        has_pswitch_duration: e.has_pswitch_duration,
+        channel: e.channel,
+        has_channel: e.has_channel,
+        track_offset: e.track_offset,
+        has_track_offset: e.has_track_offset,
+        stash_id: e.stash_id,
+        has_stash_id: e.has_stash_id,
+        reward_score: e.reward_score,
+        has_reward_score: e.has_reward_score,
+        frame_index: e.frame_index,
+        has_frame_index: e.has_frame_index,
+        sensor_once: e.sensor_once,
+        has_sensor_once: e.has_sensor_once,
+        sensor_cam_zoom: e.sensor_cam_zoom,
+        has_sensor_cam_zoom: e.has_sensor_cam_zoom,
+        track_mode: e.track_mode,
+        track_active_default: e.track_active_default,
+        has_track_active_default: e.has_track_active_default,
+        wonder_coin_id: e.wonder_coin_id,
+        has_wonder_coin_id: e.has_wonder_coin_id,
+    }
+}
+
+priv fn is_singleton_prefab_kind(k: StudioEntityKind) -> bool {
+    match k {
+        .WonderFlower | .WonderSeed | .GoalStar | .PlayerStart => true,
+        _ => false,
+    }
+}
+
+priv fn pf_id_in_list(ids: view Vec<u32>, target: u32) -> bool {
+    for i in 0..ids.len() {
+        if ids[i] == target { return true }
+    }
+    false
+}
+
+/// Captures only the explicitly selected entity IDs (falling back to `doc.selected_entity_id`
+/// when `selected_ids` is empty) normalized around the first matching non-singleton anchor.
+pub fn capture_prefab_from_ids(name: str, doc: view StudioDoc, selected_ids: view Vec<u32>) -> Option<StudioPrefab> {
+    let targets: Vec<u32> = []
+    if selected_ids.len() > 0u64 {
+        for i in 0..selected_ids.len() {
+            if selected_ids[i] != 0u32 { targets.push(selected_ids[i]) }
+        }
+    } else if doc.selected_entity_id != 0u32 {
+        targets.push(doc.selected_entity_id)
+    }
+    if targets.len() == 0u64 { return .None }
+
+    let has_anchor = false
+    let anchor_x = 0.0f32
+    let anchor_y = 0.0f32
+    for i in 0..doc.entities.len() {
+        let e = doc.entities[i]
+        if e.kind == .GoalStar || e.kind == .PlayerStart { continue }
+        if pf_id_in_list(targets, e.id) {
+            anchor_x = e.x_px
+            anchor_y = e.y_px
+            has_anchor = true
+            break
+        }
+    }
+    if !has_anchor { return .None }
+
+    let captured: Vec<StudioPrefabEntity> = []
+    for i in 0..doc.entities.len() {
+        let e = doc.entities[i]
+        if e.kind == .GoalStar || e.kind == .PlayerStart { continue }
+        if pf_id_in_list(targets, e.id) {
+            captured.push(prefab_entity_from_studio_entity(e, e.x_px - anchor_x, e.y_px - anchor_y))
+        }
+    }
+    if captured.len() == 0u64 { return .None }
+    let label = if name.len() > 0u64 { name.clone() } else { "Custom Stamp" }
+    .Some(StudioPrefab {
+        id: "custom_${doc.next_entity_id}_${captured.len()}",
+        name: label,
+        subtitle: "${captured.len()} captured entit(ies)",
+        entities: captured,
+        is_builtin: false,
+    })
+}
+
 /// Captures the currently selected entity plus nearby neighbors within `radius_px`
 /// as a reusable personal prefab stamp normalized around the selected entity.
 pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: f32) -> Option<StudioPrefab> {
@@ -136,50 +266,11 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
     let captured: Vec<StudioPrefabEntity> = []
     for i in 0..doc.entities.len() {
         let e = doc.entities[i]
-        if e.kind == .GoalStar { continue }
+        if e.kind == .GoalStar || e.kind == .PlayerStart { continue }
         let dx = e.x_px - anchor.x_px
         let dy = e.y_px - anchor.y_px
         if std.f32.abs(dx) <= rad && std.f32.abs(dy) <= rad {
-            captured.push(StudioPrefabEntity {
-                dx_px: dx,
-                dy_px: dy,
-                kind: e.kind,
-                tile_w: e.tile_w,
-                tile_h: e.tile_h,
-                is_pillar: e.is_pillar,
-                variant_flag: e.variant_flag,
-                is_crumble: e.is_crumble,
-                patrol_dx0: if e.has_patrol { e.patrol_x0 - e.x_px } else { 0.0f32 },
-                patrol_dx1: if e.has_patrol { e.patrol_x1 - e.x_px } else { 0.0f32 },
-                has_patrol: e.has_patrol,
-                speed: e.speed,
-                has_speed: e.has_speed,
-                rail_index: e.rail_index,
-                t_offset: e.t_offset,
-                reward_kind: e.reward_kind,
-                hp: e.hp,
-                boss: e.boss,
-                rail_layout: e.rail_layout,
-                rail_w_px: e.rail_w_px,
-                rail_h_px: e.rail_h_px,
-                end_cap: e.end_cap,
-                has_end_cap: e.has_end_cap,
-                float_mode: e.float_mode,
-                launch_vy: e.launch_vy,
-                has_launch_vy: e.has_launch_vy,
-                pad_type_code: e.pad_type_code,
-                vine_brown: e.vine_brown,
-                has_vine_type: e.has_vine_type,
-                saw_dir: e.saw_dir,
-                pswitch_duration: e.pswitch_duration,
-                has_pswitch_duration: e.has_pswitch_duration,
-                channel: e.channel,
-                has_channel: e.has_channel,
-                track_offset: e.track_offset,
-                has_track_offset: e.has_track_offset,
-                frame_index: e.frame_index,
-                has_frame_index: e.has_frame_index,
-            })
+            captured.push(prefab_entity_from_studio_entity(e, dx, dy))
         }
     }
     if captured.len() == 0u64 { return .None }
@@ -194,17 +285,32 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
 }
 
 /// Inserts every entity in `prefab` into `doc` anchored at `(anchor_x_px, anchor_y_px)`
-/// respecting `doc.grid_snap` and invalidating ClearCheck. Returns inserted count.
+/// respecting `doc.grid_snap` and invalidating ClearCheck. Singleton kinds move in place.
+/// Returns inserted/updated count.
 pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anchor_x_px: f32, anchor_y_px: f32) -> u32 {
     let inserted = 0u32
     let last_id = doc.selected_entity_id
     let max_x = std.f32.max(64.0f32, doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
     for i in 0..prefab.entities.len() {
         let pe = prefab.entities[i]
-        let id = doc.next_entity_id
-        doc.next_entity_id = doc.next_entity_id + 1u32
         let nx = std.f32.clamp(snap_coord(anchor_x_px + pe.dx_px, doc.grid_snap), 0.0f32, max_x)
         let ny = std.f32.clamp(snap_coord(anchor_y_px + pe.dy_px, doc.grid_snap), 32.0f32, 252.0f32)
+        if is_singleton_prefab_kind(pe.kind) {
+            let moved_existing = false
+            for ei in 0..doc.entities.len() {
+                if doc.entities[ei].kind == pe.kind {
+                    doc.entities[ei].x_px = nx
+                    doc.entities[ei].y_px = ny
+                    last_id = doc.entities[ei].id
+                    inserted = inserted + 1u32
+                    moved_existing = true
+                    break
+                }
+            }
+            if moved_existing { continue }
+        }
+        let id = doc.next_entity_id
+        doc.next_entity_id = doc.next_entity_id + 1u32
         doc.entities.push(StudioEntity {
             id,
             kind: pe.kind,
@@ -243,8 +349,21 @@ pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anc
             has_channel: pe.has_channel,
             track_offset: pe.track_offset,
             has_track_offset: pe.has_track_offset,
+            stash_id: pe.stash_id,
+            has_stash_id: pe.has_stash_id,
+            reward_score: pe.reward_score,
+            has_reward_score: pe.has_reward_score,
             frame_index: pe.frame_index,
             has_frame_index: pe.has_frame_index,
+            sensor_once: pe.sensor_once,
+            has_sensor_once: pe.has_sensor_once,
+            sensor_cam_zoom: pe.sensor_cam_zoom,
+            has_sensor_cam_zoom: pe.has_sensor_cam_zoom,
+            track_mode: pe.track_mode,
+            track_active_default: pe.track_active_default,
+            has_track_active_default: pe.has_track_active_default,
+            wonder_coin_id: pe.wonder_coin_id,
+            has_wonder_coin_id: pe.has_wonder_coin_id,
         })
         last_id = id
         inserted = inserted + 1u32
@@ -273,7 +392,7 @@ pub fn serialize_custom_prefabs_json(prefabs: view Vec<StudioPrefab>) -> str {
             let pe = pf.entities[j]
             if j > 0u64 { out.push(",") }
             let ki: u32 = studio_entity_kind_to_code(pe.kind)
-            out.push("{\"dx\":${pe.dx_px},\"dy\":${pe.dy_px},\"k\":${ki},\"tw\":${pe.tile_w},\"th\":${pe.tile_h},\"pil\":${if pe.is_pillar { "true" } else { "false" }},\"vf\":${if pe.variant_flag { "true" } else { "false" }},\"cr\":${if pe.is_crumble { "true" } else { "false" }},\"hp\":${pe.hp},\"boss\":${if pe.boss { "true" } else { "false" }},\"rw\":${pe.reward_kind},\"fm\":${pe.float_mode},\"ch\":${pe.channel},\"hch\":${if pe.has_channel { "true" } else { "false" }},\"spd\":${pe.speed},\"hspd\":${if pe.has_speed { "true" } else { "false" }},\"hp0\":${if pe.has_patrol { "true" } else { "false" }},\"px0\":${pe.patrol_dx0},\"px1\":${pe.patrol_dx1},\"sdir\":${pe.saw_dir.to_i32()},\"rl\":${pe.rail_layout},\"rwp\":${pe.rail_w_px},\"rhp\":${pe.rail_h_px},\"ec\":${pe.end_cap},\"hec\":${if pe.has_end_cap { "true" } else { "false" }},\"lvy\":${pe.launch_vy},\"hlvy\":${if pe.has_launch_vy { "true" } else { "false" }},\"pt\":${pe.pad_type_code},\"vb\":${if pe.vine_brown { "true" } else { "false" }},\"hvt\":${if pe.has_vine_type { "true" } else { "false" }},\"psd\":${pe.pswitch_duration},\"hpsd\":${if pe.has_pswitch_duration { "true" } else { "false" }},\"to\":${pe.track_offset},\"hto\":${if pe.has_track_offset { "true" } else { "false" }},\"fi\":${pe.frame_index},\"hfi\":${if pe.has_frame_index { "true" } else { "false" }},\"ri\":${pe.rail_index},\"tof\":${pe.t_offset}}")
+            out.push("{\"dx\":${pe.dx_px},\"dy\":${pe.dy_px},\"k\":${ki},\"tw\":${pe.tile_w},\"th\":${pe.tile_h},\"pil\":${if pe.is_pillar { "true" } else { "false" }},\"vf\":${if pe.variant_flag { "true" } else { "false" }},\"cr\":${if pe.is_crumble { "true" } else { "false" }},\"hp\":${pe.hp},\"boss\":${if pe.boss { "true" } else { "false" }},\"rw\":${pe.reward_kind},\"fm\":${pe.float_mode},\"ch\":${pe.channel},\"hch\":${if pe.has_channel { "true" } else { "false" }},\"spd\":${pe.speed},\"hspd\":${if pe.has_speed { "true" } else { "false" }},\"hp0\":${if pe.has_patrol { "true" } else { "false" }},\"px0\":${pe.patrol_dx0},\"px1\":${pe.patrol_dx1},\"sdir\":${pe.saw_dir.to_i32()},\"rl\":${pe.rail_layout},\"rwp\":${pe.rail_w_px},\"rhp\":${pe.rail_h_px},\"ec\":${pe.end_cap},\"hec\":${if pe.has_end_cap { "true" } else { "false" }},\"lvy\":${pe.launch_vy},\"hlvy\":${if pe.has_launch_vy { "true" } else { "false" }},\"pt\":${pe.pad_type_code},\"vb\":${if pe.vine_brown { "true" } else { "false" }},\"hvt\":${if pe.has_vine_type { "true" } else { "false" }},\"psd\":${pe.pswitch_duration},\"hpsd\":${if pe.has_pswitch_duration { "true" } else { "false" }},\"to\":${pe.track_offset},\"hto\":${if pe.has_track_offset { "true" } else { "false" }},\"sid\":${pe.stash_id},\"hsid\":${if pe.has_stash_id { "true" } else { "false" }},\"rs\":${pe.reward_score},\"hrs\":${if pe.has_reward_score { "true" } else { "false" }},\"fi\":${pe.frame_index},\"hfi\":${if pe.has_frame_index { "true" } else { "false" }},\"so\":${if pe.sensor_once { "true" } else { "false" }},\"hso\":${if pe.has_sensor_once { "true" } else { "false" }},\"scz\":${pe.sensor_cam_zoom},\"hscz\":${if pe.has_sensor_cam_zoom { "true" } else { "false" }},\"tm\":${pe.track_mode},\"tad\":${if pe.track_active_default { "true" } else { "false" }},\"htad\":${if pe.has_track_active_default { "true" } else { "false" }},\"wci\":${pe.wonder_coin_id},\"hwci\":${if pe.has_wonder_coin_id { "true" } else { "false" }},\"ri\":${pe.rail_index},\"tof\":${pe.t_offset}}")
         }
         out.push("]}")
     }
@@ -379,8 +498,21 @@ pub fn parse_custom_prefabs_json(json_text: str) -> Vec<StudioPrefab> {
                             has_channel: pf_bool(en, "hch", false),
                             track_offset: pf_f32(en, "to", 0.0f32),
                             has_track_offset: pf_bool(en, "hto", false),
+                            stash_id: pf_u32(en, "sid", 0u32),
+                            has_stash_id: pf_bool(en, "hsid", false),
+                            reward_score: pf_u32(en, "rs", 0u32),
+                            has_reward_score: pf_bool(en, "hrs", false),
                             frame_index: pf_i32(en, "fi", 0),
                             has_frame_index: pf_bool(en, "hfi", false),
+                            sensor_once: pf_bool(en, "so", true),
+                            has_sensor_once: pf_bool(en, "hso", false),
+                            sensor_cam_zoom: pf_f32(en, "scz", 0.0f32),
+                            has_sensor_cam_zoom: pf_bool(en, "hscz", false),
+                            track_mode: pf_u32(en, "tm", 0u32).to_u8(),
+                            track_active_default: pf_bool(en, "tad", true),
+                            has_track_active_default: pf_bool(en, "htad", false),
+                            wonder_coin_id: pf_u32(en, "wci", 0u32),
+                            has_wonder_coin_id: pf_bool(en, "hwci", false),
                         })
                     }
                 }
