@@ -677,13 +677,11 @@ fn displace(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
 }
 
 fn displace_normal(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f {
-  if (normal.y < 0.35) {
-    return normal;
-  }
+  let top_mask = clamp(normal.y, 0.0, 1.0);
   let t = u3d.camera_pos.w * params.wave_speed;
   let dx = cos(pos.x * params.wave_freq + t) * params.wave_freq * params.wave_amp * 0.6;
   let dz = -sin(pos.z * params.wave_freq * 0.8 - t * 1.15) * params.wave_freq * 0.8 * params.wave_amp * 0.4;
-  return normalize(vec3f(-dx, 1.0, -dz));
+  return normalize(normal + vec3f(-dx, 0.0, -dz) * top_mask);
 }
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
@@ -849,7 +847,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   if (params.fluid_mode >= 0.5 && params.fluid_mode < 1.5) {
     let fall_y = flow_arc * 1.32 + t * 0.95;
-    let w_a = sin(wpos.x * (1.55 + is_front * 1.45) + t * 0.65) * cos(fall_y);
+    let w_a = mix(
+      sin(wpos.x * 1.55 + t * 0.65),
+      sin(wpos.x * 2.85 + t * 0.65),
+      is_front,
+    ) * cos(fall_y);
     let w_b = sin(wpos.x * 3.4 + fall_y * 1.85 + t * 0.85);
     let cell = clamp(0.5 + 0.35 * w_a + 0.25 * w_b, 0.0, 1.0);
     let crust_plate = smoothstep(0.54 - is_front * 0.06, 0.80 - is_front * 0.08, cell);
@@ -864,7 +866,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     lava = mix(lava, crust, crust_plate * (0.80 + is_front * 0.12));
     lava = mix(lava, l_core, clamp(hot_crack * (0.90 - is_front * 0.16) + blister * 0.72, 0.0, 1.0));
     let lip_glow = chasm_lip_crest;
-    lava = lava + l_core * lip_glow * 0.32 * surge;
+    lava = lava + l_core * lip_glow * 0.24 * surge;
     let lit_lava = lava * (0.72 + 0.30 * max(params.fluid_emissive, 0.65) * surge);
     let l_wobble = 0.032 * sin(flow_arc * 4.6 + t * 2.0 + wpos.x * 3.2);
     let l_edge_x = smoothstep(0.0, 0.13, uv.x + l_wobble) * smoothstep(0.0, 0.13, 1.0 - uv.x - l_wobble);
@@ -913,8 +915,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     ice = mix(ice, vec3f(0.74, 0.95, 1.0), smoothstep(0.42, 0.90, striation) * (0.42 + is_front * 0.22));
     ice = mix(ice, vec3f(0.46, 0.36, 0.88), wm * 0.48);
     ice = mix(ice, params.foam_color.xyz, clamp(shard_line * 0.68 + diag_frac * 0.52, 0.0, 0.92));
-    let lip_frost = chasm_lip_crest * 0.56;
-    let edge_rime = (1.0 - smoothstep(0.0, 0.14, min(uv.x, 1.0 - uv.x))) * is_front * 0.62;
+    let lip_frost = chasm_lip_crest * 0.34;
+    let edge_rime = (1.0 - smoothstep(0.0, 0.14, min(uv.x, 1.0 - uv.x))) * smoothstep(0.15, 0.85, n.z) * 0.48;
     ice = mix(ice, params.foam_color.xyz, clamp(max(lip_frost, edge_rime), 0.0, 0.92));
     let i_nv = 1.0 - clamp(dot(n, v), 0.0, 1.0);
     let i_fres = i_nv * i_nv * i_nv;
@@ -951,8 +953,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let sp_hash = fract(sin(dot(sp_cell, vec2f(127.1, 311.7))) * 43758.5453);
     let sp_tw = 0.45 + 0.55 * sin(t * 4.8 + sp_hash * 6.2831);
     let sp_dot = step(0.76, sp_hash) * (1.0 - smoothstep(0.04, 0.20, length(sp_frac))) * sp_tw;
-    let s_lip = chasm_lip_crest * 0.52;
-    let s_edge = (1.0 - smoothstep(0.0, 0.14, min(uv.x, 1.0 - uv.x))) * is_front * 0.60 * silk;
+    let s_lip = chasm_lip_crest * 0.34;
+    let s_edge = (1.0 - smoothstep(0.0, 0.14, min(uv.x, 1.0 - uv.x))) * smoothstep(0.15, 0.85, n.z) * 0.52 * silk;
     neb = mix(neb, params.foam_color.xyz, clamp(sp_dot + max(s_lip, s_edge), 0.0, 1.0));
     let dist_fade = (1.0 - smoothstep(-10.0, -1.8, wpos.z)) * is_top;
     let neb_glow = (mag_band * 0.24 + cyan_band * 0.24 + gold_band * gold_thread * 0.36) * params.fluid_emissive * near_chasm;
