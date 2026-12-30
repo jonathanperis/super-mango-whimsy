@@ -1,6 +1,6 @@
 namespace mango_render
 
-/// Builds the 17 immutable procedural GPU meshes shared across all stage reloads.
+/// Builds the 25 immutable procedural GPU meshes shared across all stage reloads.
 pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
     SharedKitMeshes {
         fire_flame_gpu: fletch_3d.load_mesh_gpu(build_fire_flame_mesh()),
@@ -25,6 +25,9 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
         float_skirt_gpu: fletch_3d.load_mesh_gpu(build_float_skirt_mesh()),
         float_bogie_gpu: fletch_3d.load_mesh_gpu(build_float_bogie_mesh()),
         float_crumble_seams_gpu: fletch_3d.load_mesh_gpu(build_float_crumble_seams_mesh()),
+        spider_crest_gpu: fletch_3d.load_mesh_gpu(build_spider_crest_mesh()),
+        bridge_low_rope_gpu: fletch_3d.load_mesh_gpu(build_bridge_low_rope_mesh()),
+        glint_octa_gpu: fletch_3d.load_mesh_gpu(build_glint_octa_mesh()),
     }
 }
 

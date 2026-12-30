@@ -160,6 +160,27 @@ priv fn build_wonder_sunburst_mesh() -> fletch_3d.Mesh3D {
         fletch_core.Rgba.new(168u8, 224u8, 255u8, 34u8),
         fletch_core.Rgba.new(168u8, 224u8, 255u8, 0u8),
     )
+    // 16 radial tapered sunburst rays alternating warm gold & aqua lengths
+    let rays: u32 = 16u32
+    let two_pi = 6.2831853f32
+    let c_root = fletch_core.Rgba.new(255u8, 244u8, 198u8, 148u8)
+    let c_tip_long = fletch_core.Rgba.new(124u8, 248u8, 255u8, 0u8)
+    let c_tip_short = fletch_core.Rgba.new(255u8, 214u8, 112u8, 0u8)
+    for ri in 0..rays {
+        let a = (ri.to_f32() / rays.to_f32()) * two_pi
+        let long_ray = (ri % 2u32) == 0u32
+        let r_in = 0.20f32
+        let r_out = if long_ray { 1.12f32 } else { 0.78f32 }
+        let hw = if long_ray { 0.085f32 } else { 0.062f32 }
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let px = -sa * hw
+        let py = ca * hw
+        let p0 = math.Vec3.new(ca * r_in - px, sa * r_in - py, 0.015f32)
+        let p1 = math.Vec3.new(ca * r_in + px, sa * r_in + py, 0.015f32)
+        let p2 = math.Vec3.new(ca * r_out, sa * r_out, 0.010f32)
+        bk_tri(mut m, p0, p1, p2, math.Vec3.Z, c_root, c_root, if long_ray { c_tip_long } else { c_tip_short })
+    }
     m
 }
 
@@ -179,6 +200,9 @@ priv fn build_wonder_seed_halo_mesh() -> fletch_3d.Mesh3D {
         fletch_core.Rgba.new(112u8, 244u8, 255u8, 68u8),
         fletch_core.Rgba.new(255u8, 216u8, 112u8, 0u8),
     )
+    // Tilted golden filigree torus ring (r=0.265, tube=0.012, 0xffdf68, alpha=200)
+    let ring_col = fletch_core.Rgba.new(255u8, 223u8, 104u8, 200u8)
+    bk_torus_xy(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.014f32), 0.265f32, 0.012f32, 24u32, ring_col, ring_col)
     m
 }
 
@@ -713,6 +737,52 @@ priv fn build_float_crumble_seams_mesh() -> fletch_3d.Mesh3D {
     bk_box(mut m, math.Vec3.new(-0.22f32, -0.06f32, 0.345f32), math.Vec3.new(0.014f32, 0.068f32, 0.014f32), glow_c)
     bk_box(mut m, math.Vec3.new(0.02f32, -0.04f32, 0.345f32), math.Vec3.new(0.095f32, 0.012f32, 0.014f32), seam_c)
     bk_box(mut m, math.Vec3.new(0.18f32, -0.06f32, 0.345f32), math.Vec3.new(0.014f32, 0.068f32, 0.014f32), glow_c)
+    m
+}
+
+/// Dorsal obsidian-crimson horn crest mounted on JumpingSpiders to distinguish them from walkers.
+priv fn build_spider_crest_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let horn_lo = fletch_core.Rgba.rgb(42u8, 20u8, 34u8)
+    let horn_hi = fletch_core.Rgba.rgb(232u8, 72u8, 86u8)
+    let gold_hi = fletch_core.Rgba.rgb(255u8, 214u8, 92u8)
+    bk_sphere(mut m, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.14f32, 0.06f32, 0.12f32, 5u32, 8u32, horn_lo, horn_hi)
+    bk_tube_seg(mut m, math.Vec3.new(0.0f32, 0.03f32, 0.02f32), math.Vec3.new(0.0f32, 0.24f32, -0.08f32), 0.052f32, 0.010f32, 6u32, horn_lo, gold_hi)
+    bk_tube_seg(mut m, math.Vec3.new(-0.085f32, 0.02f32, 0.0f32), math.Vec3.new(-0.17f32, 0.18f32, -0.06f32), 0.042f32, 0.008f32, 6u32, horn_lo, horn_hi)
+    bk_tube_seg(mut m, math.Vec3.new(0.085f32, 0.02f32, 0.0f32), math.Vec3.new(0.17f32, 0.18f32, -0.06f32), 0.042f32, 0.008f32, 6u32, horn_lo, horn_hi)
+    m
+}
+
+/// Unit-length lower catenary safety cable along X (`r=0.018`) grounding wooden bridge railings.
+priv fn build_bridge_low_rope_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let rope_lo = fletch_core.Rgba.rgb(128u8, 94u8, 58u8)
+    let rope_hi = fletch_core.Rgba.rgb(186u8, 144u8, 94u8)
+    bk_tube_seg(mut m, math.Vec3.new(-0.5f32, 0.0f32, 0.0f32), math.Vec3.new(0.5f32, 0.0f32, 0.0f32), 0.018f32, 0.018f32, 6u32, rope_lo, rope_hi)
+    m
+}
+
+/// Crisp faceted octahedral sparkle glint reused across additive eyes, coronas, stars & fish fin glows.
+priv fn build_glint_octa_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    let top = math.Vec3.new(0.0f32, 1.0f32, 0.0f32)
+    let bot = math.Vec3.new(0.0f32, -1.0f32, 0.0f32)
+    let r = 0.56f32
+    let p0 = math.Vec3.new(r, 0.0f32, 0.0f32)
+    let p1 = math.Vec3.new(0.0f32, 0.0f32, r)
+    let p2 = math.Vec3.new(-r, 0.0f32, 0.0f32)
+    let p3 = math.Vec3.new(0.0f32, 0.0f32, -r)
+    let core_c = fletch_core.Rgba.new(255u8, 255u8, 255u8, 240u8)
+    let edge_c = fletch_core.Rgba.new(255u8, 255u8, 255u8, 165u8)
+    let k = 0.57735027f32
+    bk_tri(mut m, p0, p1, top, math.Vec3.new(k, k, k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p1, p2, top, math.Vec3.new(-k, k, k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p2, p3, top, math.Vec3.new(-k, k, -k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p3, p0, top, math.Vec3.new(k, k, -k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p1, p0, bot, math.Vec3.new(k, -k, k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p2, p1, bot, math.Vec3.new(-k, -k, k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p3, p2, bot, math.Vec3.new(-k, -k, -k), edge_c, edge_c, core_c)
+    bk_tri(mut m, p0, p3, bot, math.Vec3.new(k, -k, -k), edge_c, edge_c, core_c)
     m
 }
 

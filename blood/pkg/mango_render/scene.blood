@@ -97,6 +97,10 @@ pub struct DioramaRenderer {
     pub interaction_force_upload: bool
     pub bounce_timers: Vec<f32>
     pub checkpoint_pop_timers: Vec<f32>
+    pub bud_pop_timers: Vec<f32> = []
+    pub bud_prev_bloomed: Vec<bool> = []
+    pub fish_morph_gape: Vec<f32> = []
+    pub fish_morph_eye: Vec<f32> = []
     pub fx_prev_in_water: bool
     pub fx_prev_goal: bool
     pub fx_step_t: f32
@@ -701,6 +705,10 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     }
     let bounce_timers: Vec<f32> = Vec.filled(stage.bouncepads.len(), 0.0f32)
     let checkpoint_pop_timers: Vec<f32> = Vec.filled(stage.checkpoints.len(), 0.0f32)
+    let bud_pop_timers: Vec<f32> = Vec.filled(stage.wonder_buds.len(), 0.0f32)
+    let bud_prev_bloomed: Vec<bool> = Vec.filled(stage.wonder_buds.len(), false)
+    let fish_morph_gape: Vec<f32> = []
+    let fish_morph_eye: Vec<f32> = []
     let bridge_dip: Vec<f32> = Vec.filled(stage.bridges.len() * 16u64, 0.0f32)
     let bridge_vel: Vec<f32> = Vec.filled(stage.bridges.len() * 16u64, 0.0f32)
     let bridge_last_rider: Vec<i32> = Vec.filled(stage.bridges.len(), -1i32)
@@ -776,6 +784,10 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         interaction_force_upload: true,
         bounce_timers,
         checkpoint_pop_timers,
+        bud_pop_timers,
+        bud_prev_bloomed,
+        fish_morph_gape,
+        fish_morph_eye,
         fx_prev_in_water: false,
         fx_prev_goal: false,
         fx_step_t: 0.0f32,
@@ -1073,6 +1085,72 @@ priv fn render_frame_core(
     for ci in 0..r.checkpoint_pop_timers.len() {
         if r.checkpoint_pop_timers[ci] > 0.0f32 {
             r.checkpoint_pop_timers[ci] = std.f32.max(0.0f32, r.checkpoint_pop_timers[ci] - step_fx)
+        }
+    }
+    let bud_n = r.stage.wonder_buds.len()
+    if r.bud_pop_timers.len() != bud_n {
+        r.bud_pop_timers = Vec.filled(bud_n, 0.0f32)
+        r.bud_prev_bloomed = Vec.filled(bud_n, false)
+    }
+    for bdi in 0..bud_n {
+        if r.bud_pop_timers[bdi] > 0.0f32 {
+            r.bud_pop_timers[bdi] = std.f32.max(0.0f32, r.bud_pop_timers[bdi] - step_fx)
+        }
+        let bd = r.stage.wonder_buds[bdi]
+        let bdx = mango_core.wx((bd.x_px + 11.0f32).to_f64()).to_f32()
+        let bdy = mango_core.wy(bd.y_px.to_f64()).to_f32()
+        let bloomed_now = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, bdx, bdy)
+        if bloomed_now && !r.bud_prev_bloomed[bdi] {
+            r.bud_pop_timers[bdi] = 0.42f32
+        }
+        r.bud_prev_bloomed[bdi] = bloomed_now
+    }
+    let morph_k = std.f32.clamp(step_fx * 16.0f32, 0.0f32, 1.0f32)
+    if use_live {
+        let fn_n = fw.enemies.len()
+        if r.fish_morph_gape.len() != fn_n {
+            r.fish_morph_gape = Vec.filled(fn_n, 0.0f32)
+            r.fish_morph_eye = Vec.filled(fn_n, 0.0f32)
+        }
+        for fi in 0..fn_n {
+            let en = fw.enemies[fi]
+            if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+            let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+            let period = if en.is_fast { 2.2f32 } else { 2.9f32 }
+            let active_frac = 0.62f32
+            let raw_t = fw.time_sec + en.phase
+            let cyc_idx = std.f32.floor(raw_t / period).to_i32()
+            let t_cyc = raw_t - cyc_idx.to_f32() * period
+            let u = std.f32.clamp(t_cyc / (period * active_frac), 0.0f32, 1.0f32)
+            let near_apex = u >= 0.36f32 && u <= 0.64f32
+            let tg: f32 = if near_apex { 1.0f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.55f32 } else { 0.0f32 }
+            let te: f32 = if near_apex { 0.95f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.50f32 } else { 0.0f32 }
+            r.fish_morph_gape[fi] = r.fish_morph_gape[fi] + (tg - r.fish_morph_gape[fi]) * morph_k
+            r.fish_morph_eye[fi] = r.fish_morph_eye[fi] + (te - r.fish_morph_eye[fi]) * morph_k
+        }
+    } else {
+        let fn_n = r.stage.fish.len() + r.stage.faster_fish.len()
+        if r.fish_morph_gape.len() != fn_n {
+            r.fish_morph_gape = Vec.filled(fn_n, 0.0f32)
+            r.fish_morph_eye = Vec.filled(fn_n, 0.0f32)
+        }
+        for fi in 0..r.stage.fish.len() {
+            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state(time_sec, fi, false)
+            let near_apex = vis_f && std.f32.abs(vy_f) < 1.2f32 && fy >= WATER_SURFACE_Y + 0.35f32
+            let tg: f32 = if near_apex { 1.0f32 } else if vis_f { 0.55f32 } else { 0.0f32 }
+            let te: f32 = if near_apex { 0.95f32 } else if vis_f { 0.50f32 } else { 0.0f32 }
+            r.fish_morph_gape[fi] = r.fish_morph_gape[fi] + (tg - r.fish_morph_gape[fi]) * morph_k
+            r.fish_morph_eye[fi] = r.fish_morph_eye[fi] + (te - r.fish_morph_eye[fi]) * morph_k
+        }
+        let base_ff = r.stage.fish.len()
+        for fi in 0..r.stage.faster_fish.len() {
+            let slot = base_ff + fi
+            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state(time_sec, fi, true)
+            let near_apex = vis_f && std.f32.abs(vy_f) < 1.2f32 && (fy - (WATER_SURFACE_Y - 0.16f32)) > 0.45f32
+            let tg: f32 = if near_apex { 1.0f32 } else if vis_f { 0.55f32 } else { 0.0f32 }
+            let te: f32 = if near_apex { 0.95f32 } else if vis_f { 0.50f32 } else { 0.0f32 }
+            r.fish_morph_gape[slot] = r.fish_morph_gape[slot] + (tg - r.fish_morph_gape[slot]) * morph_k
+            r.fish_morph_eye[slot] = r.fish_morph_eye[slot] + (te - r.fish_morph_eye[slot]) * morph_k
         }
     }
     let fx_lo = cam_x - 14.0f32
@@ -1664,6 +1742,10 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     }
     r.bounce_timers = Vec.filled(stage.bouncepads.len(), 0.0f32)
     r.checkpoint_pop_timers = Vec.filled(stage.checkpoints.len(), 0.0f32)
+    r.bud_pop_timers = Vec.filled(stage.wonder_buds.len(), 0.0f32)
+    r.bud_prev_bloomed = Vec.filled(stage.wonder_buds.len(), false)
+    r.fish_morph_gape = []
+    r.fish_morph_eye = []
     r.bridge_dip = Vec.filled(stage.bridges.len() * 16u64, 0.0f32)
     r.bridge_vel = Vec.filled(stage.bridges.len() * 16u64, 0.0f32)
     r.bridge_last_rider = Vec.filled(stage.bridges.len(), -1i32)

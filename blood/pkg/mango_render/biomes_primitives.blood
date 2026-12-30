@@ -24,6 +24,9 @@ pub struct SharedKitMeshes {
     pub float_skirt_gpu: fletch_core.GpuMeshId
     pub float_bogie_gpu: fletch_core.GpuMeshId
     pub float_crumble_seams_gpu: fletch_core.GpuMeshId
+    pub spider_crest_gpu: fletch_core.GpuMeshId
+    pub bridge_low_rope_gpu: fletch_core.GpuMeshId
+    pub glint_octa_gpu: fletch_core.GpuMeshId
 }
 
 pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D } {
@@ -49,6 +52,9 @@ pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D }
     if !s.float_skirt_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_skirt_gpu); s.float_skirt_gpu = fletch_core.GpuMeshId.NONE }
     if !s.float_bogie_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_bogie_gpu); s.float_bogie_gpu = fletch_core.GpuMeshId.NONE }
     if !s.float_crumble_seams_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.float_crumble_seams_gpu); s.float_crumble_seams_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.spider_crest_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.spider_crest_gpu); s.spider_crest_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.bridge_low_rope_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bridge_low_rope_gpu); s.bridge_low_rope_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.glint_octa_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.glint_octa_gpu); s.glint_octa_gpu = fletch_core.GpuMeshId.NONE }
 }
 
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).

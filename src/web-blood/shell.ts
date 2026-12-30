@@ -4,6 +4,7 @@ import {
   WORLD1_MODELS,
   WORLD1_TEXTURES,
   decodeWebpToRgba,
+  generateProceduralDetailNormal,
   type ModelAssetDef,
   type TextureAssetDef,
 } from './assets';
@@ -1053,7 +1054,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     ): Promise<{ def: TextureAssetDef; img: Awaited<ReturnType<typeof decodeWebpToRgba>> | null } | null> => {
       if (loadedTexKeys.has(def.key)) return { def, img: null };
       try {
-        const img = await decodeWebpToRgba(resolveUrl(basePath, def.url), def.flipY !== false);
+        const img = def.procedural
+          ? generateProceduralDetailNormal(def.procedural)
+          : await decodeWebpToRgba(
+              resolveUrl(basePath, def.url),
+              def.flipY !== false,
+              Boolean(def.deriveHeight),
+              Boolean(def.swizzleMaskToGltfMr),
+            );
         return { def, img };
       } catch (err) {
         errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
