@@ -39,6 +39,31 @@ priv fn resolve_surface_at(w: view MangoFletchWorld, x: f32, feet_y: f32) -> Sur
             }
         }
     }
+    for mi in 0..w.moving_plats.len() {
+        let mp: view FwMovingPlat = w.moving_plats[mi]
+        if !mp.active { continue }
+        let top_y = mp.cur_pos.y + mp.half_ext.y
+        if x >= mp.cur_pos.x - mp.half_ext.x - 0.22f32 && x <= mp.cur_pos.x + mp.half_ext.x + 0.22f32 && std.f32.abs(feet_y - top_y) <= 0.25f32 {
+            if top_y > best_top {
+                best_top = top_y
+                eff_surf = .Wood
+            }
+        }
+    }
+    for bi in 0..w.bridges.len() {
+        let br: view FwBridge = w.bridges[bi]
+        for pi in 0..br.planks.len() {
+            let pl = br.planks[pi]
+            if !pl.active { continue }
+            let top_y = pl.base_pos.y + pl.half_ext.y
+            if x >= pl.base_pos.x - pl.half_ext.x - 0.14f32 && x <= pl.base_pos.x + pl.half_ext.x + 0.14f32 && std.f32.abs(feet_y - top_y) <= 0.25f32 {
+                if top_y > best_top {
+                    best_top = top_y
+                    eff_surf = .Wood
+                }
+            }
+        }
+    }
     eff_surf
 }
 
@@ -188,6 +213,10 @@ pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
     w.flip_timer = 0.0f32
     w.wonder_active = false
     w.on_climbable = false
+    w.air_is_running = false
+    w.gp_cooldown = 0.0f32
+    w.carried_plat_vx = 0.0f32
+    w.carried_plat_vy = 0.0f32
     w.active_lane_z = 0.08f32
     w.move_vx = 0.0f32
     for mp in mut w.moving_plats {
@@ -210,6 +239,7 @@ pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
             pl.timer = 0.0f32
             pl.fall_y = 0.0f32
             pl.fall_vel_y = 0.0f32
+            pl.break_delay = 0.0f32
             let _ = w.cw.set_transform(pl.collider, pl.base_pos, math.Quat.IDENTITY)
         }
     }
@@ -391,6 +421,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if w.wall_jump_kick_timer > 0.0f32 { w.wall_jump_kick_timer = std.f32.max(0.0f32, w.wall_jump_kick_timer - dt) }
     if w.climb_detach_timer > 0.0f32 { w.climb_detach_timer = std.f32.max(0.0f32, w.climb_detach_timer - dt) }
     if w.bounce_cooldown > 0.0f32 { w.bounce_cooldown = std.f32.max(0.0f32, w.bounce_cooldown - dt) }
+    if w.gp_cooldown > 0.0f32 { w.gp_cooldown = std.f32.max(0.0f32, w.gp_cooldown - dt) }
     if w.roll_cooldown > 0.0f32 { w.roll_cooldown = std.f32.max(0.0f32, w.roll_cooldown - dt) }
     if w.roll_coyote_timer > 0.0f32 { w.roll_coyote_timer = std.f32.max(0.0f32, w.roll_coyote_timer - dt) }
     if w.skid_grace_timer > 0.0f32 { w.skid_grace_timer = std.f32.max(0.0f32, w.skid_grace_timer - dt) }
@@ -526,7 +557,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     crumble_triggered = true
                 } else {
                     float_crumbled = true
-                    mp.respawn_delay = 3.8f32
+                    mp.respawn_delay = 5.0f32
                 }
                 let _ = w.cw.set_transform(mp.collider, math.Vec3.new(mp.base_pos.x, -99.0f32, mp.base_pos.z), math.Quat.IDENTITY)
             }
@@ -573,7 +604,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         } else if mp.kind == FW_PLAT_TRACK && mp.track_index >= 0i32 && mp.track_index.to_u64() < w.tracks.len() {
             let ti = mp.track_index.to_u64()
             let (tpx, tpy, _dropped) = eval_track_px(w.tracks[ti], w.tracks[ti].elapsed, mp.phase)
-            let next_p = math.Vec3.new(wx(tpx.to_f64()).to_f32(), wy(tpy.to_f64()).to_f32() - mp.half_ext.y, mp.base_pos.z)
+            let next_p = math.Vec3.new(wx(tpx.to_f64()).to_f32(), wy((tpy - 8.0f32).to_f64()).to_f32() - mp.half_ext.y, mp.base_pos.z)
             mp.cur_pos = next_p
             let _ = w.cw.set_transform(mp.collider, next_p, math.Quat.IDENTITY)
             if was_grounded_pre && on_top {
@@ -601,6 +632,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     if carry_dx != 0.0f32 || carry_dy != 0.0f32 {
         w.char_state.pos.x = w.char_state.pos.x + carry_dx
         w.char_state.pos.y = w.char_state.pos.y + carry_dy
+        w.carried_plat_vx = carry_dx / dt
+        w.carried_plat_vy = carry_dy / dt
+    } else {
+        w.carried_plat_vx = 0.0f32
+        w.carried_plat_vy = 0.0f32
     }
     // 1z. Propagate parentUid rider offsets (coins, bouncepads, spike_rows, spiders, jumping_spiders)
     for di in 0..mp_deltas.len() {
@@ -654,6 +690,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             }
             let on_plank = std.f32.abs(p_feet.x - pl.base_pos.x) <= pl.half_ext.x + 0.14f32 &&
                 std.f32.abs(p_feet.y - (pl.base_pos.y + pl.half_ext.y)) <= 0.24f32
+            if pl.break_delay > 0.0f32 {
+                pl.break_delay = std.f32.max(0.0f32, pl.break_delay - dt)
+                if pl.break_delay <= 0.0f32 {
+                    pl.active = false
+                    pl.triggered = true
+                    pl.fall_vel_y = -1.6f32
+                    crumble_triggered = true
+                    let _ = w.cw.set_transform(pl.collider, math.Vec3.new(pl.base_pos.x, -99.0f32, pl.base_pos.z), math.Quat.IDENTITY)
+                    w.bridges[bi].planks[pi] = pl
+                    continue
+                }
+            }
             if on_plank {
                 stood_on_mp = true
                 if !pl.triggered {
@@ -857,10 +905,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     // 2. Update kinematic patrolling enemies across all 5 kinds + jumping spider 0.18s telegraph/ballistic arc
     let bp_spans: Vec<(f32, f32)> = []
+    let wb_spans: Vec<(f32, f32)> = []
     for bi in 0..w.sensors.len() {
         let sk = w.sensors[bi].kind
         if sk == FW_SENSOR_BOUNCE_SMALL || sk == FW_SENSOR_BOUNCE_MEDIUM || sk == FW_SENSOR_BOUNCE_HIGH {
             bp_spans.push((w.sensors[bi].pos.x, w.sensors[bi].half_ext.x))
+        } else if sk == FW_SENSOR_WONDER_BUD && w.sensors[bi].active {
+            wb_spans.push((w.sensors[bi].pos.x, w.sensors[bi].half_ext.x))
         }
     }
     let gap_w3 = wsize(FLOOR_GAP_W).to_f32()
@@ -885,20 +936,25 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if dropped && ny < -3.0f32 { en.alive = false }
             } else if en.kind == FW_ENEMY_FISH {
                 let is_fast = en.is_fast
+                if en.vy < 0.0f32 {
+                    // Wonder Whimsy Bounce knock-down drop
+                    en.vy = en.vy - 16.6667f32 * dt
+                    en.y = en.y + en.vy * dt
+                    if en.y <= en.base_y - 0.35f32 {
+                        en.y = en.base_y - 0.35f32
+                        en.vy = 0.0f32
+                    }
+                    w.pw.set_position(en.body, math.Vec3.new(pos.x, en.y, 0.08f32))
+                    continue
+                }
                 let period = if is_fast { 2.2f32 } else { 2.9f32 }
                 let active_frac = 0.62f32
-                let peak_h = if is_fast { 2.35f32 } else { 1.95f32 }
+                let peak_h = if is_fast { 3.5208f32 } else { 2.4075f32 }
                 let t_cyc = pos_mod_f32(w.time_sec + en.phase, period)
                 let prev_cyc = pos_mod_f32(std.f32.max(0.0f32, w.time_sec - dt) + en.phase, period)
                 let phase01 = t_cyc / period
                 let prev_ph = prev_cyc / period
-                let fx_cur = if en.x1 > en.x0 + 0.02f32 {
-                    let mid_f = (en.x0 + en.x1) * 0.5f32
-                    let amp_f = (en.x1 - en.x0) * 0.5f32
-                    mid_f + amp_f * std.f32.sin(w.time_sec * 0.85f32 + en.phase)
-                } else {
-                    en.x0
-                }
+                let fx_cur = en.x0
                 if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
                     fish_breach = true
                     if !event_world_x_set {
@@ -934,18 +990,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 en.y = f_y
                 w.pw.set_position(en.body, math.Vec3.new(fx_cur, f_y, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
-                let mid = (en.x0 + en.x1) * 0.5f32
-                let amp = (en.x1 - en.x0) * 0.5f32
-                let spd = if en.kind == FW_ENEMY_FAST_BIRD { 1.35f32 } else { 0.85f32 }
-                let nx = mid + amp * std.f32.sin(w.time_sec * spd + en.phase)
-                let bvx_cur = amp * spd * std.f32.cos(w.time_sec * spd + en.phase)
-                if std.f32.abs(bvx_cur) > 0.01f32 {
-                    en.vx = bvx_cur
-                }
-                let ny = match w.biome {
-                    .CloudspireSkyway => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.2208f32,
-                    .StarlightWhimsy => en.base_y + std.f32.sin(w.time_sec * 2.4f32 + en.phase) * 0.42f32 + std.f32.sin(w.time_sec * 5.1f32 + en.phase) * 0.16f32,
-                    _ => en.base_y + std.f32.sin(w.time_sec * 3.4f32 + en.phase) * 0.16f32,
+                let is_fb = en.kind == FW_ENEMY_FAST_BIRD
+                let bvx = if std.f32.abs(en.vx) > 0.01f32 { en.vx } else if is_fb { -1.4583f32 } else { -0.9167f32 }
+                let nx = pos.x + bvx * dt
+                if nx <= en.x0 { nx = en.x0; en.vx = std.f32.abs(bvx) }
+                else if nx >= en.x1 { nx = en.x1; en.vx = -std.f32.abs(bvx) }
+                else { en.vx = bvx }
+                let bx_px = px_from_wx(nx.to_f64()).to_f32()
+                let ny = if is_fb {
+                    en.base_y + std.f32.sin(bx_px * 0.025f32) * (15.0f32 / 48.0f32)
+                } else {
+                    en.base_y + std.f32.sin(bx_px * 0.015f32) * (20.0f32 / 48.0f32)
                 }
                 w.pw.set_position(en.body, math.Vec3.new(nx, ny, 0.08f32))
                 if std.f32.abs(nx - w.char_state.pos.x) < 5.8f32 {
@@ -1002,42 +1057,61 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         turned = en.on_ground
                     }
                     if turned {
-                        en.turn_timer = 0.08f32
+                        en.turn_timer = 0.11f32
                     } else if en.on_ground && en.leap_cooldown <= 0.0f32 {
                         let triggered = false
-                        // Check approaching floor gaps from near side (10px = 0.2083m margin)
+                        // Check approaching floor gaps from near side (14px = 0.2917m margin)
                         for gi in 0..w.floor_gaps_px.len() {
                             if triggered { break }
                             let g_left = wx(w.floor_gaps_px[gi].to_f64()).to_f32()
                             let g_right = g_left + gap_w3
                             let g_mid = g_left + gap_w3 * 0.5f32
-                            if en.vx > 0.0f32 && nx >= g_left - 0.2083f32 && nx < g_mid {
-                                nx = g_left - 0.2083f32
+                            if en.vx > 0.0f32 && nx >= g_left - 0.2917f32 && nx < g_mid {
+                                nx = g_left - 0.2917f32
                                 en.is_gap_leap = true
                                 en.telegraph_timer = 0.18f32
                                 triggered = true
-                            } else if en.vx < 0.0f32 && nx <= g_right + 0.2083f32 && nx > g_mid {
-                                nx = g_right + 0.2083f32
+                            } else if en.vx < 0.0f32 && nx <= g_right + 0.2917f32 && nx > g_mid {
+                                nx = g_right + 0.2917f32
                                 en.is_gap_leap = true
                                 en.telegraph_timer = 0.18f32
                                 triggered = true
                             }
                         }
-                        // Check approaching bouncepads (16px = 0.3333m pad)
+                        // Check approaching bouncepads (18px = 0.375m pad)
                         if !triggered {
                             for bi in 0..bp_spans.len() {
                                 if triggered { break }
                                 let bp_l = bp_spans[bi].0 - bp_spans[bi].1
                                 let bp_r = bp_spans[bi].0 + bp_spans[bi].1
-                                if en.vx > 0.0f32 && nx + 0.3333f32 >= bp_l && nx < bp_l {
-                                    nx = bp_l - 0.3333f32
+                                if en.vx > 0.0f32 && nx + 0.375f32 >= bp_l && nx < bp_l {
+                                    nx = bp_l - 0.375f32
                                     en.is_gap_leap = true
                                     en.telegraph_timer = 0.18f32
                                     triggered = true
-                                } else if en.vx < 0.0f32 && nx - 0.3333f32 <= bp_r && nx > bp_r {
-                                    nx = bp_r + 0.3333f32
+                                } else if en.vx < 0.0f32 && nx - 0.375f32 <= bp_r && nx > bp_r {
+                                    nx = bp_r + 0.375f32
                                     en.is_gap_leap = true
                                     en.telegraph_timer = 0.18f32
+                                    triggered = true
+                                }
+                            }
+                        }
+                        // Check approaching wonder buds (18px = 0.375m pad)
+                        if !triggered {
+                            for wbi in 0..wb_spans.len() {
+                                if triggered { break }
+                                let wb_l = wb_spans[wbi].0 - wb_spans[wbi].1
+                                let wb_r = wb_spans[wbi].0 + wb_spans[wbi].1
+                                if en.vx > 0.0f32 && nx + 0.375f32 >= wb_l && nx < wb_l {
+                                    nx = wb_l - 0.375f32
+                                    en.vx = -std.f32.abs(en.vx)
+                                    en.turn_timer = 0.11f32
+                                    triggered = true
+                                } else if en.vx < 0.0f32 && nx - 0.375f32 <= wb_r && nx > wb_r {
+                                    nx = wb_r + 0.375f32
+                                    en.vx = std.f32.abs(en.vx)
+                                    en.turn_timer = 0.11f32
                                     triggered = true
                                 }
                             }
@@ -1063,22 +1137,77 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         en.vy = 0.0f32
                         en.on_ground = true
                         en.is_gap_leap = false
-                        en.leap_cooldown = 0.18f32
+                        en.leap_cooldown = 0.32f32
                     }
                 } else {
                     ny = en.base_y
                 }
-                let clamped_x = std.f32.clamp(nx, en.x0, en.x1)
+                let clamped_x = if std.f32.abs(en.vx) > 0.001f32 { std.f32.clamp(nx, en.x0, en.x1) } else { nx }
                 w.pw.set_position(en.body, math.Vec3.new(clamped_x, ny, 0.08f32))
+            } else if std.f32.abs(en.vx) <= 0.001f32 {
+                // Stationary spider (e.g. parentUid rider) stays locked to its spawn offset
             } else {
-                let enrage: f32 = if en.max_hp >= 3u8 && en.hp == 1u8 { 1.50f32 } else if en.max_hp >= 3u8 && en.hp == 2u8 { 1.25f32 } else { 1.0f32 }
-                let biome_spd: f32 = if en.kind == FW_ENEMY_SPIDER && w.biome == .FrostbiteGlacier { 1.20f32 } else { 1.0f32 }
-                let step_vx = en.vx * enrage * biome_spd
-                let nx = pos.x + step_vx * dt
-                if nx <= en.x0 { en.vx = std.f32.abs(en.vx) }
-                else if nx >= en.x1 { en.vx = -std.f32.abs(en.vx) }
-                let clamped_x = std.f32.clamp(nx, en.x0, en.x1)
-                w.pw.set_position(en.body, math.Vec3.new(clamped_x, en.base_y, 0.08f32))
+                if en.turn_timer > 0.0f32 {
+                    en.turn_timer = std.f32.max(0.0f32, en.turn_timer - dt)
+                } else {
+                    let enrage: f32 = if en.max_hp >= 3u8 && en.hp == 1u8 { 1.50f32 } else if en.max_hp >= 3u8 && en.hp == 2u8 { 1.25f32 } else { 1.0f32 }
+                    let biome_spd: f32 = if en.kind == FW_ENEMY_SPIDER && w.biome == .FrostbiteGlacier { 1.20f32 } else { 1.0f32 }
+                    let step_vx = en.vx * enrage * biome_spd
+                    let nx = pos.x + step_vx * dt
+                    let turned = false
+                    if en.vx > 0.0f32 && nx >= en.x1 { nx = en.x1; en.vx = -std.f32.abs(en.vx); turned = true }
+                    else if en.vx < 0.0f32 && nx <= en.x0 { nx = en.x0; en.vx = std.f32.abs(en.vx); turned = true }
+                    if !turned {
+                        for gi in 0..w.floor_gaps_px.len() {
+                            if turned { break }
+                            let g_left = wx(w.floor_gaps_px[gi].to_f64()).to_f32()
+                            let g_right = g_left + gap_w3
+                            let g_mid = g_left + gap_w3 * 0.5f32
+                            if en.vx > 0.0f32 && nx >= g_left - 0.2917f32 && nx < g_mid {
+                                nx = g_left - 0.2917f32; en.vx = -std.f32.abs(en.vx); turned = true
+                            } else if en.vx < 0.0f32 && nx <= g_right + 0.2917f32 && nx > g_mid {
+                                nx = g_right + 0.2917f32; en.vx = std.f32.abs(en.vx); turned = true
+                            }
+                        }
+                    }
+                    if !turned {
+                        for bi in 0..bp_spans.len() {
+                            if turned { break }
+                            let bp_l = bp_spans[bi].0 - bp_spans[bi].1
+                            let bp_r = bp_spans[bi].0 + bp_spans[bi].1
+                            if en.vx > 0.0f32 && nx + 0.375f32 >= bp_l && nx < bp_l {
+                                nx = bp_l - 0.375f32; en.vx = -std.f32.abs(en.vx); turned = true
+                            } else if en.vx < 0.0f32 && nx - 0.375f32 <= bp_r && nx > bp_r {
+                                nx = bp_r + 0.375f32; en.vx = std.f32.abs(en.vx); turned = true
+                            }
+                        }
+                    }
+                    if !turned {
+                        for wbi in 0..wb_spans.len() {
+                            if turned { break }
+                            let wb_l = wb_spans[wbi].0 - wb_spans[wbi].1
+                            let wb_r = wb_spans[wbi].0 + wb_spans[wbi].1
+                            if en.vx > 0.0f32 && nx + 0.375f32 >= wb_l && nx < wb_l {
+                                nx = wb_l - 0.375f32; en.vx = -std.f32.abs(en.vx); turned = true
+                            } else if en.vx < 0.0f32 && nx - 0.375f32 <= wb_r && nx > wb_r {
+                                nx = wb_r + 0.375f32; en.vx = std.f32.abs(en.vx); turned = true
+                            }
+                        }
+                    }
+                    if !turned && std.f32.abs(step_vx) > 0.01f32 {
+                        let sp_qf = flame_qf.with_ignore_collider(en.collider)
+                        let dir_v: f32 = if en.vx >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                        let wall_ray = w.cw.trace_ray(math.Vec3.new(pos.x, en.base_y, 0.08f32), math.Vec3.new(dir_v, 0.0f32, 0.0f32), 0.2917f32, sp_qf)
+                        if wall_ray.hit && !wall_ray.start_solid {
+                            nx = pos.x
+                            en.vx = -en.vx
+                            turned = true
+                        }
+                    }
+                    if turned { en.turn_timer = 0.11f32 }
+                    let clamped_x = std.f32.clamp(nx, en.x0, en.x1)
+                    w.pw.set_position(en.body, math.Vec3.new(clamped_x, en.base_y, 0.08f32))
+                }
             }
         }
     }
@@ -1114,7 +1243,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             trig_gp = true
         }
     }
-    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && trig_gp {
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && trig_gp && w.gp_cooldown <= 0.0f32 && w.char_state.vel.y < 4.375f32 {
         w.ground_pound_state = 1u8
         w.ground_pound_timer = 0.095f32
         w.is_fast_falling = false
@@ -1123,12 +1252,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.is_side_flipping = false
         w.is_roll_jumping = false
         w.move_vx = 0.0f32
-        w.char_state.vel = math.Vec3.ZERO
+        w.char_state.vel = math.Vec3.new(0.0f32, 0.25f32, 0.0f32)
     }
 
     // Fast-Fall when holding Down in air (without triggering Ground-Pound or climbing)
     let was_fast_falling_pre = w.is_fast_falling
-    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp {
+    if !was_grounded && !pre_on_climb && w.ground_pound_state == 0u8 && inp.duck_held && !trig_gp && (was_fast_falling_pre || w.char_state.vel.y < 1.3542f32) {
         w.is_fast_falling = true
         if !was_fast_falling_pre && w.char_state.vel.y > -3.4375f32 {
             w.char_state.vel.y = -3.4375f32
@@ -1139,30 +1268,33 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     // Roll (Down+Sprint on ground) & Crouch (Down on ground)
     if was_grounded && w.ground_pound_state == 0u8 {
+        w.air_is_running = inp.sprint
         if ((inp.duck_held && sprint_pressed) || (duck_pressed && inp.sprint)) && w.roll_cooldown <= 0.0f32 && !w.is_rolling {
             w.is_rolling = true
             w.is_crouching = false
             w.roll_dir = if inp.wish_x > 0.1f32 { 1i8 } else if inp.wish_x < -0.1f32 { -1i8 } else { w.facing_dir }
             w.facing_dir = w.roll_dir
             w.roll_timer = 0.34f32
-            w.roll_cooldown = 0.28f32
             w.move_vx = w.roll_dir.to_f32() * 6.7708f32
             w.emitter.config.origin = w.char_state.pos
             let _ = w.emitter.emit_burst(5u32)
         }
         if w.is_rolling {
+            let opp_roll = (inp.wish_x > 0.1f32 && w.roll_dir < 0i8) || (inp.wish_x < -0.1f32 && w.roll_dir > 0i8)
             w.roll_timer = w.roll_timer - dt
             w.roll_coyote_timer = 0.08f32
-            if w.roll_timer <= 0.0f32 {
+            if opp_roll || w.roll_timer <= 0.0f32 {
                 w.is_rolling = false
                 w.roll_timer = 0.0f32
+                w.roll_cooldown = 0.28f32
             }
         }
-        w.is_crouching = inp.duck_held && !w.is_rolling
+        w.is_crouching = inp.duck_held && !w.is_rolling && !inp.sprint && std.f32.abs(w.move_vx) < 0.9375f32
     } else {
         if w.is_rolling {
             w.is_rolling = false
             w.roll_timer = 0.0f32
+            w.roll_cooldown = 0.28f32
         }
         w.is_crouching = false
     }
@@ -1181,8 +1313,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // Smooth horizontal inertia matching src/gameplay/player.ts _applyHorizontalMotion 1:1
-    let base_max_speed = if inp.sprint { 5.2083f32 * w.run_speed_scale } else { 2.0833f32 * w.walk_speed_scale }
-    let move_speed = if w.is_crouching { 0.9375f32 } else { base_max_speed }
+    let eff_sprint = if was_grounded { inp.sprint } else { w.air_is_running }
+    let base_max_speed = if eff_sprint { 5.2083f32 * w.run_speed_scale } else { 2.0833f32 * w.walk_speed_scale }
+    let eff_wish_x = if w.is_crouching { 0.0f32 } else { inp.wish_x }
+    let move_speed = if w.is_crouching { 0.0f32 } else { base_max_speed }
     let prev_skid = w.is_skidding
     w.is_skidding = false
     let wish_vx = 0.0f32
@@ -1202,9 +1336,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     } else if !was_grounded && w.wall_jump_kick_timer > 0.0f32 {
         wish_vx = w.move_vx
     } else {
-        let target_vx = inp.wish_x * move_speed
-        let has_input = std.f32.abs(inp.wish_x) > 0.05f32
-        let reversing = has_input && ((inp.wish_x > 0.0f32 && w.move_vx < -0.15f32) || (inp.wish_x < 0.0f32 && w.move_vx > 0.15f32))
+        let target_vx = eff_wish_x * move_speed
+        let has_input = std.f32.abs(eff_wish_x) > 0.05f32
+        let reversing = has_input && ((eff_wish_x > 0.0f32 && w.move_vx < -0.15f32) || (eff_wish_x < 0.0f32 && w.move_vx > 0.15f32))
         if was_grounded && reversing && std.f32.abs(w.move_vx) > 2.3958f32 && !w.is_crouching {
             w.is_skidding = true
             w.skid_grace_timer = 0.08f32
@@ -1224,9 +1358,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let eff_fric_mul = if in_ice_zone { std.f64.min(surf_spec.friction_mul, 0.22) } else { surf_spec.friction_mul }
         let eff_counter_mul = if in_ice_zone { std.f64.min(surf_spec.counter_accel_mul, 0.28) } else { surf_spec.counter_accel_mul }
         let base_accel = if was_grounded {
-            (if inp.sprint { w.run_ground_accel } else { w.walk_ground_accel }) * eff_accel_mul.to_f32()
+            (if eff_sprint { w.run_ground_accel } else { w.walk_ground_accel }) * eff_accel_mul.to_f32()
         } else {
-            let a_base = if inp.sprint { w.air_accel_run } else { w.air_accel_walk }
+            let a_base = if eff_sprint { w.air_accel_run } else { w.air_accel_walk }
             if inp.jump_held && std.f32.abs(w.char_state.vel.y) < 1.0f32 { a_base * 1.08f32 } else { a_base }
         }
         let eff_fric = if was_grounded {
@@ -1237,7 +1371,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if has_input {
             let counter_add = if was_grounded && reversing { w.ground_counter_accel * eff_counter_mul.to_f32() } else { 0.0f32 }
             let eff_accel = base_accel + counter_add
-            let same_dir_over = (inp.wish_x > 0.0f32 && w.move_vx > target_vx) || (inp.wish_x < 0.0f32 && w.move_vx < target_vx)
+            let same_dir_over = (eff_wish_x > 0.0f32 && w.move_vx > target_vx) || (eff_wish_x < 0.0f32 && w.move_vx < target_vx)
             let rate = if !was_grounded && w.is_roll_jumping && same_dir_over {
                 w.air_friction * 0.22f32
             } else if same_dir_over {
@@ -1260,14 +1394,14 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let wish_y = if inp.climb_y != 0.0f32 && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 { inp.climb_y * 3.2f32 } else { 0.0f32 }
     if w.ground_pound_state == 1u8 {
         w.ground_pound_timer = w.ground_pound_timer - dt
-        w.char_state.vel = math.Vec3.ZERO
+        w.char_state.vel = math.Vec3.new(0.0f32, 0.25f32, 0.0f32)
         if w.ground_pound_timer <= 0.0f32 {
             w.ground_pound_state = 2u8
-            w.char_state.vel.y = -13.5f32
+            w.char_state.vel.y = -11.25f32
         }
     } else if w.ground_pound_state == 2u8 {
         w.char_state.vel.x = 0.0f32
-        w.char_state.vel.y = -13.5f32
+        w.char_state.vel.y = std.f32.max(-12.9167f32, w.char_state.vel.y - 1.6667f32 * dt * 8.0f32)
     }
 
     // 2.5D Depth-lane assignment before wall-slide & step_in_world (walk past recessed pillars!)
@@ -1278,7 +1412,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pre_center = math.Vec3.new(w.char_state.pos.x, w.char_state.pos.y + 0.34f32, w.active_lane_z)
     let hit_right = !was_grounded && w.cw.trace_ray(pre_center, math.Vec3.X, 0.34f32, qf).hit
     let hit_left = !was_grounded && w.cw.trace_ray(pre_center, math.Vec3.NEG_X, 0.34f32, qf).hit
-    if !was_grounded && w.ground_pound_state == 0u8 && w.char_state.vel.y < -0.2f32 {
+    if !was_grounded && w.ground_pound_state == 0u8 && !w.is_fast_falling && w.char_state.vel.y < -0.9375f32 && w.char_state.pos.y > 0.0833f32 {
         if hit_right && inp.wish_x > 0.1f32 {
             wall_sliding = true
             w.wall_slide_dir = 1i8
@@ -1306,6 +1440,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         let _ = w.emitter.emit_burst(8u32)
     } else if inp.jump_pressed && !was_grounded && w.ground_pound_state == 0u8 && w.wall_slide_dir != 0i8 && (wall_sliding || w.wall_coyote_timer > 0.0f32) {
         let push_dir: f32 = if w.wall_slide_dir > 0i8 { -1.0f32 } else { 1.0f32 }
+        w.facing_dir = if push_dir > 0.0f32 { 1i8 } else { -1i8 }
         w.char_state.vel.x = push_dir * 4.4792f32
         w.move_vx = w.char_state.vel.x
         w.char_state.vel.y = 6.4583f32
@@ -1322,11 +1457,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     } else if inp.jump_pressed && w.ground_pound_state == 0u8 && !w.is_roll_jumping && (w.is_rolling || w.roll_coyote_timer > 0.0f32) {
         w.is_rolling = false
         w.roll_timer = 0.0f32
+        w.roll_cooldown = 0.28f32
         w.roll_coyote_timer = 0.0f32
         w.is_roll_jumping = true
         w.flip_dur = 0.24f32
         w.flip_timer = 0.24f32
-        w.move_vx = std.f32.clamp(w.move_vx * 1.16f32, -8.2f32, 8.2f32)
+        let rj_dir: f32 = if w.move_vx >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+        w.move_vx = rj_dir * std.f32.min(6.7708f32, std.f32.max(std.f32.abs(w.move_vx), 6.7708f32))
         wish_vx = w.move_vx
         w.char_state.vel.x = w.move_vx
         w.char_state.vel.y = w.char_cfg.jump_speed
@@ -1359,6 +1496,12 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             w.is_side_flipping = true
             w.flip_dur = 0.32f32
             w.flip_timer = 0.32f32
+            let sf_dir: f32 = if inp.wish_x > 0.1f32 { 1.0f32 } else if inp.wish_x < -0.1f32 { -1.0f32 } else { w.facing_dir.to_f32() }
+            let sf_walk_max = 2.0833f32 * w.walk_speed_scale
+            let sf_spd = std.f32.max(105.0f32 / 48.0f32, std.f32.min(sf_walk_max * 0.78f32, std.f32.abs(w.move_vx) * 0.65f32))
+            w.move_vx = sf_dir * sf_spd
+            wish_vx = w.move_vx
+            w.char_state.vel.x = w.move_vx
             w.char_state.vel.y = w.char_cfg.jump_speed * 1.06f32
             w.char_state.grounded = false
             w.roll_coyote_timer = 0.0f32
@@ -1371,17 +1514,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     let prev_on_climbable = w.on_climbable
+    let pre_vel_y = w.char_state.vel.y
     let c_inp = fletch_physics3d.CharacterInput3D {
         wish_vel: math.Vec3.new(if wall_jumped { w.char_state.vel.x } else { wish_vx }, wish_y, 0.0f32),
         jump_pressed: inp.jump_pressed && !jump_consumed_special && w.ground_pound_state == 0u8,
-        jump_held: inp.jump_held && w.ground_pound_state == 0u8,
+        jump_held: (inp.jump_held || pre_vel_y > 0.0f32) && w.ground_pound_state == 0u8,
     }
     let pre_pos = w.char_state.pos
-    let pre_vel_y = w.char_state.vel.y
     let cstep = w.char_state.step_in_world(w.char_cfg, c_inp, w.cw, qf, dt)
     // Ceiling corner slip (CORNER_SLIP_MAX_PX = 8px = 8/48m) matching player.ts tryCeilingCornerSlip
     let step_dt = std.f32.clamp(dt, 0.0f32, 0.05f32)
-    let g_mult: f32 = if !inp.jump_held && pre_vel_y > 0.0f32 { 1.6f32 } else { 1.0f32 }
+    let g_mult: f32 = 1.0f32
     let expected_vy = std.f32.max(pre_vel_y - w.char_cfg.gravity * g_mult * step_dt, -w.char_cfg.max_fall_speed)
     let dy_want = expected_vy * step_dt
     if !w.char_state.grounded && pre_vel_y > 0.5f32 && dy_want > 1e-4f32 && (w.char_state.on_ceiling || (w.char_state.hit_count > 0u32 && w.char_state.vel.y < expected_vy - 0.35f32)) && !w.on_climbable && w.ground_pound_state == 0u8 {
@@ -1422,6 +1565,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.roll_coyote_timer = 0.0f32
     }
     let jumped_any = cstep.jumped || wall_jumped || water_skimmed || (jump_consumed_special && w.char_state.vel.y > 5.0f32)
+    if jumped_any && was_grounded {
+        w.move_vx = w.move_vx + 0.85f32 * w.carried_plat_vx
+        w.char_state.vel.x = w.char_state.vel.x + 0.85f32 * w.carried_plat_vx
+        if w.carried_plat_vy > 0.0f32 {
+            w.char_state.vel.y = w.char_state.vel.y + std.f32.min(95.0f32 / 48.0f32, 0.55f32 * w.carried_plat_vy)
+        }
+    }
     if jumped_any {
         w.jump_cut_applied = false
         w.bounced_this_air = false
@@ -1500,15 +1650,15 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
     w.in_water_prev = in_water_eff
 
-    // Gravity sculpting (apex hang 0.88x, fall 1.05x, fast-fall 1.65x) matching player.ts
+    // Gravity sculpting (apex hang 0.88x only when jump held, fall 1.05x below -1.0 m/s, fast-fall 1.65x) matching player.ts
     if !w.char_state.grounded && !in_water_eff && !w.on_climbable && w.ground_pound_state == 0u8 {
         if w.is_fast_falling {
             w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.65f32 * dt
             if w.char_state.vel.y < -13.33f32 { w.char_state.vel.y = -13.33f32 }
-        } else if std.f32.abs(w.char_state.vel.y) < 1.0f32 {
+        } else if inp.jump_held && std.f32.abs(w.char_state.vel.y) < 1.0f32 {
             w.char_state.vel.y = w.char_state.vel.y + w.char_cfg.gravity * 0.12f32 * dt
-        } else if w.char_state.vel.y < -0.5f32 {
-            w.char_state.vel.y = w.char_state.vel.y - w.char_cfg.gravity * 0.05f32 * dt
+        } else if w.char_state.vel.y < -1.0f32 {
+            w.char_state.vel.y = std.f32.max(w.char_state.vel.y - w.char_cfg.gravity * 0.05f32 * dt, -w.char_cfg.max_fall_speed)
         }
     }
 
@@ -1527,6 +1677,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
         if w.ground_pound_state == 2u8 {
             gp_landed = true
+            w.gp_cooldown = 0.25f32
             shake_impulse = 0.24f32
             hit_stop_sec = 0.03f32
             w.emitter.config.origin = w.char_state.pos
@@ -1537,7 +1688,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             for en in mut w.enemies {
                 if !en.alive || en.invuln_timer > 0.0f32 { continue }
                 if w.pw.position(en.body) is .Some(ep) {
-                    if std.f32.abs(ep.x - gp_x) <= 1.65f32 && std.f32.abs(ep.y - gp_y) <= 0.95f32 {
+                    if std.f32.abs(ep.x - gp_x) <= 1.42f32 && std.f32.abs(ep.y - gp_y) <= 0.58f32 {
                         stomp_bounced = true
                         if en.hp > 2u8 {
                             en.hp = en.hp - 2u8
@@ -1549,10 +1700,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                             en.alive = false
                             w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
                             w.stomps = w.stomps + 1u32
-                            if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
-                            if w.stomp_combo > 1u32 {
-                                w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
-                            }
+                            if w.stomp_combo >= 4u32 { extra_life_gained = true }
+                            let sc_pts: u32 = match w.stomp_combo { 1u32 => 100u32, 2u32 => 200u32, 3u32 => 400u32, _ => 800u32 }
+                            w.bonus_score = w.bonus_score + sc_pts
                             if en.boss {
                                 w.bonus_score = w.bonus_score + 1000u32
                             }
@@ -1567,12 +1717,19 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 for pi in 0..w.bridges[bi].planks.len() {
                     let pl = w.bridges[bi].planks[pi]
                     if !pl.active { continue }
-                    if std.f32.abs(pl.base_pos.x - gp_x) <= 0.55f32 && std.f32.abs(pl.base_pos.y + pl.half_ext.y - gp_y) <= 0.45f32 {
-                        pl.active = false
-                        pl.triggered = true
-                        pl.fall_vel_y = -1.6f32
-                        crumble_triggered = true
-                        let _ = w.cw.set_transform(pl.collider, math.Vec3.new(pl.base_pos.x, -99.0f32, pl.base_pos.z), math.Quat.IDENTITY)
+                    let pdx = std.f32.abs(pl.base_pos.x - gp_x)
+                    if pdx <= 0.55f32 && std.f32.abs(pl.base_pos.y + pl.half_ext.y - gp_y) <= 0.45f32 {
+                        if pdx <= 0.22f32 {
+                            pl.active = false
+                            pl.triggered = true
+                            pl.break_delay = 0.0f32
+                            pl.fall_vel_y = -1.6f32
+                            crumble_triggered = true
+                            let _ = w.cw.set_transform(pl.collider, math.Vec3.new(pl.base_pos.x, -99.0f32, pl.base_pos.z), math.Quat.IDENTITY)
+                        } else if pl.break_delay <= 0.0f32 {
+                            pl.triggered = true
+                            pl.break_delay = 0.09f32
+                        }
                         w.bridges[bi].planks[pi] = pl
                     }
                 }
@@ -1592,7 +1749,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                     continue
                 }
                 if s.kind != FW_SENSOR_WONDER_BUD { continue }
-                if std.f32.abs(s.pos.x - gp_x) <= 1.65f32 && std.f32.abs(s.pos.y - gp_y) <= 0.95f32 {
+                if std.f32.abs(s.pos.x - gp_x) <= 1.42f32 && std.f32.abs(s.pos.y - gp_y) <= 0.58f32 {
                     s.active = false
                     w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
                     w.emitter.config.origin = s.pos
@@ -1626,10 +1783,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.can_water_skim = false
         if !bounced { w.bounced_this_air = false }
         w.grounded_surface = resolve_surface_at(w, w.char_state.pos.x, w.char_state.pos.y)
-        if !was_grounded && w.char_state.grounded && pre_step_vy < -4.5f32 && inp.jump_held && w.ground_pound_state == 0u8 {
+        if !was_grounded && w.char_state.grounded && pre_step_vy < -4.0625f32 && !inp.duck_held && w.ground_pound_state == 0u8 {
             let land_spec = get_surface_physics(w.grounded_surface)
             if land_spec.bounce_restitution > 0.05 {
-                let cushion_vy = std.f32.min(6.2f32, -pre_step_vy * land_spec.bounce_restitution.to_f32() * 2.2f32)
+                let cushion_vy = std.f32.clamp(-pre_step_vy * land_spec.bounce_restitution.to_f32() * 2.1f32, 2.3958f32, 5.5208f32)
                 if cushion_vy > w.char_state.vel.y {
                     w.char_state.vel.y = cushion_vy
                     w.char_state.grounded = false
@@ -1652,7 +1809,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         }
     } else {
         w.idle_timer = 0.0f32
-        if !inp.jump_held && w.char_state.vel.y > 2.2f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
+        if !inp.jump_held && w.char_state.vel.y > 0.0f32 && !w.bounced_this_air && !w.jump_cut_applied && w.ground_pound_state == 0u8 {
             w.char_state.vel.y = w.char_state.vel.y * 0.45f32
             w.jump_cut_applied = true
         }
@@ -1812,7 +1969,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             let _ = w.emitter.emit_burst(10u32)
         } else if s.kind == FW_SENSOR_RED_STAR {
             s.active = false
-            w.red_stars_collected = w.red_stars_collected + 1u32
+            if s.value > 1.5f32 {
+                w.yellow_stars_collected = w.yellow_stars_collected + 1u32
+            } else {
+                w.red_stars_collected = w.red_stars_collected + 1u32
+            }
             if w.hearts < w.max_hearts {
                 w.hearts = w.hearts + 1u32
             } else {
@@ -1821,6 +1982,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             w.emitter.config.origin = s.pos
             let _ = w.emitter.emit_burst(12u32)
         } else if s.kind == FW_SENSOR_WONDER_BUD {
+            let is_bud_on_top = w.char_state.pos.y >= s.pos.y - 0.05f32 && w.char_state.vel.y <= 0.5f32
             s.active = false
             w.wonder_buds_bloomed = w.wonder_buds_bloomed + 1u32
             let was_gp_bud = w.ground_pound_state != 0u8
@@ -1841,14 +2003,18 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 w.bonus_score = w.bonus_score + 300u32
                 bud_bloom_reward = 3u8
                 w.last_bud_reward = 3u8
-                if w.char_state.vel.y < 4.4792f32 { w.char_state.vel.y = 4.4792f32 }
-                w.char_state.grounded = false
+                if is_bud_on_top && w.char_state.vel.y < 4.4792f32 {
+                    w.char_state.vel.y = 4.4792f32
+                    w.char_state.grounded = false
+                }
             } else {
                 w.bonus_score = w.bonus_score + 500u32
                 bud_bloom_reward = 1u8
                 w.last_bud_reward = 1u8
-                if w.char_state.vel.y < 4.4792f32 { w.char_state.vel.y = 4.4792f32 }
-                w.char_state.grounded = false
+                if is_bud_on_top && w.char_state.vel.y < 4.4792f32 {
+                    w.char_state.vel.y = 4.4792f32
+                    w.char_state.grounded = false
+                }
             }
         } else if s.kind == FW_SENSOR_SECRET_STASH {
             // Secret stashes pop ONLY via Ground-Pound shockwave above!
@@ -1904,8 +2070,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 }
             }
         } else if s.kind == FW_SENSOR_BOUNCE_SMALL || s.kind == FW_SENSOR_BOUNCE_MEDIUM || s.kind == FW_SENSOR_BOUNCE_HIGH {
-            if w.bounce_cooldown <= 0.0f32 {
-                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else if inp.jump_held { 1.12f32 } else if was_fast_falling_pre { 1.08f32 } else { 1.0f32 }
+            if w.bounce_cooldown <= 0.0f32 && w.char_state.vel.y <= 0.1f32 {
+                let mul = if w.ground_pound_state != 0u8 { 1.22f32 } else if inp.jump_held || w.char_state.jump_buffer > 0.0f32 { 1.12f32 } else if was_fast_falling_pre { 1.08f32 } else { 1.0f32 }
                 w.char_state.vel.y = s.value * mul
                 w.char_state.grounded = false
                 w.ground_pound_state = 0u8
@@ -2056,8 +2222,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     for en in mut w.enemies {
         if !en.alive || en.invuln_timer > 0.0f32 { continue }
         if w.pw.position(en.body) is .Some(ep) {
-            let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.90f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.90f32) }
-            if aabb_overlap_3d(p_center, p_he, ep, e_he) {
+            let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.24f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.24f32) }
+            if std.f32.abs(p_center.z - ep.z) <= 0.48f32 && aabb_overlap_3d(p_center, p_he, ep, e_he) {
                 let descending = w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
                 if en.kind == FW_ENEMY_FISH {
                     let is_fast_fish = en.is_fast || std.f32.abs(en.vx) >= 2.3f32
@@ -2069,10 +2235,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         let _ = w.cw.set_transform(en.collider, math.Vec3.new(ep.x, -99.0f32, ep.z), math.Quat.IDENTITY)
                     } else if is_fast_fish && w.wonder_active && descending {
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
-                        if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
+                        if w.stomp_combo >= 4u32 { extra_life_gained = true }
                         stomp_bounced = true
                         w.bonus_score = w.bonus_score + 250u32
                         en.invuln_timer = 0.22f32
+                        en.vy = -std.f32.max(3.4375f32, std.f32.abs(en.vy) * 0.65f32)
                         w.char_state.vel.y = 7.8125f32
                         w.char_state.grounded = false
                         w.bounced_this_air = true
@@ -2111,11 +2278,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                         en.hp = 0u8
                         en.alive = false
                         w.stomp_combo = std.num.min(8u32, w.stomp_combo + 1u32)
-                        if w.stomp_combo >= 4u32 && w.stomp_combo % 4u32 == 0u32 { extra_life_gained = true }
+                        if w.stomp_combo >= 4u32 { extra_life_gained = true }
                         w.stomps = w.stomps + 1u32
-                        if w.stomp_combo > 1u32 {
-                            w.bonus_score = w.bonus_score + (w.stomp_combo - 1u32) * 100u32
-                        }
+                        let sc_pts: u32 = match w.stomp_combo { 1u32 => 100u32, 2u32 => 200u32, 3u32 => 400u32, _ => 800u32 }
+                        w.bonus_score = w.bonus_score + sc_pts
                         if en.boss {
                             w.bonus_score = w.bonus_score + 1000u32
                         }

@@ -1355,6 +1355,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let prevHudPaused = false;
     let prevHudVictory = false;
     let prevHudGameOver = false;
+    let victoryClearTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearPendingVictoryModal = () => {
+      if (victoryClearTimer !== null) {
+        clearTimeout(victoryClearTimer);
+        victoryClearTimer = null;
+      }
+    };
     let prevHudWorld = 1;
     let prevHudPhase = 1;
     let welcomeDismissed = Boolean(shotParam || requestedStage || requestedLevel || requestedPack);
@@ -1704,6 +1711,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.stageId = nextLvl.id || `${activePack!.id}_p${idx + 1}`;
         applyEffectiveLighting();
         hudUi?.updateTimer(0);
+        clearPendingVictoryModal();
         hudUi?.hideModal();
         hudUi?.closeDrawer();
         prevHudPaused = false;
@@ -1732,6 +1740,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       e.mango_web_restart_stage(handle);
       applyEffectiveLighting();
       hudUi?.updateTimer(0);
+      clearPendingVictoryModal();
       hudUi?.hideModal();
       hudUi?.closeDrawer();
       prevHudPaused = false;
@@ -1788,6 +1797,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         onSelectStage: (stageId: string) => {
           void qa.selectStage(stageId).then((ok) => {
             if (ok) {
+              clearPendingVictoryModal();
               hudUi?.hideModal();
               hudUi?.closeDrawer();
               prevHudPaused = false;
@@ -1812,6 +1822,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           void qa.selectStage(cur.nextPhaseCode).then((ok) => {
             if (ok) {
+              clearPendingVictoryModal();
               hudUi?.hideModal();
               hudUi?.closeDrawer();
               prevHudPaused = false;
@@ -1937,7 +1948,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               if (cur.nextPhaseCode) {
                 void qa.selectStage(cur.nextPhaseCode).then((ok) => {
                   if (ok) {
-                    hudUi?.hideModal();
+                    clearPendingVictoryModal();
+              hudUi?.hideModal();
                     hudUi?.closeDrawer();
                     prevHudPaused = false;
                     prevHudVictory = false;
@@ -2498,6 +2510,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         audio.resetPlaybackState();
         syncHudStageMeta(norm);
         hudUi?.updateTimer(0);
+        clearPendingVictoryModal();
         prevHudPaused = false;
         prevHudVictory = false;
         prevHudGameOver = false;
@@ -3176,7 +3189,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   );
                 }
               }
-              hudUi.showStageClear({
+              const stageClearPayload = {
                 score: hSnap.score,
                 coinsCollected: hSnap.coins,
                 totalCoins: hSnap.totalCoins,
@@ -3206,7 +3219,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   underPar,
                   parTime: hSnap.parTimeSec,
                 },
-              });
+              };
+              clearPendingVictoryModal();
+              if (shotParam) {
+                hudUi.showStageClear(stageClearPayload);
+              } else {
+                victoryClearTimer = setTimeout(() => {
+                  victoryClearTimer = null;
+                  if (disposed || !prevHudVictory) return;
+                  hudUi?.showStageClear(stageClearPayload);
+                }, 1350);
+              }
+            }
+            if (!hSnap.victory && prevHudVictory) {
+              clearPendingVictoryModal();
             }
             if (hSnap.gameOver && !prevHudGameOver) {
               hudUi.showGameOver({
@@ -3377,6 +3403,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
       activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
+      clearPendingVictoryModal();
       themeSync?.dispose();
       inputCtrl.dispose();
       hudUi?.dispose();
