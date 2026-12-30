@@ -153,6 +153,13 @@ pub struct MangoWebSession {
     pub studio_cam_preset: u8 = 0u8
     pub epoch_base_ms: i64 = 0i64
     pub epoch_base_t_sec: f32 = 0.0f32
+    pub playtest_spawn_custom: bool = false
+    pub playtest_spawn_x: f32 = 0.0f32
+    pub playtest_spawn_y: f32 = 0.0f32
+    pub playtest_death_count: u32 = 0u32
+    pub playtest_last_death_x_px: f32 = 0.0f32
+    pub playtest_last_death_y_px: f32 = 0.0f32
+    pub playtest_last_death_pit: bool = false
 }
 
 priv fn clamp_finite(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -1005,11 +1012,20 @@ pub fn mango_web_start_playtest_at(handle: u64, x_px: f32, y_px: f32, debug_over
     sess.studio_mode = .Playtest
     sess.studio_step_paused = false
     sess.studio_step_once = false
+    sess.studio_wonder_preview = false
+    sess.wonder_mix = 0.0f32
+    sess.playtest_death_count = 0u32
+    sess.playtest_last_death_pit = false
     sess.fw = sess.doc.to_fletch_world()
-    if std.f32.is_finite(x_px) && std.f32.is_finite(y_px) && x_px > 0.0f32 && y_px > 0.0f32 {
+    if std.f32.is_finite(x_px) && std.f32.is_finite(y_px) && x_px >= 0.0f32 && y_px >= 0.0f32 {
         let sp = math.Vec3.new(mango_core.wx(x_px.to_f64()).to_f32(), mango_core.wy(y_px.to_f64()).to_f32() + 0.04f32, 0.08f32)
         sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
         sess.fw.respawn_pos = sp
+        sess.playtest_spawn_custom = true
+        sess.playtest_spawn_x = x_px
+        sess.playtest_spawn_y = y_px
+    } else {
+        sess.playtest_spawn_custom = false
     }
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
     sess.mango_facing_right = reset_mango_anim(mut sess.bank)
@@ -1063,6 +1079,10 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
         out_f32[10u64] = sess.fw.char_state.vel.x
         out_f32[11u64] = sess.fw.char_state.vel.y
     }
+    if out_f32.len() >= 14u64 {
+        out_f32[12u64] = sess.playtest_last_death_x_px
+        out_f32[13u64] = sess.playtest_last_death_y_px
+    }
     out_u32[0u64] = sess.fw.hearts
     out_u32[1u64] = sess.fw.max_hearts
     out_u32[2u64] = sess.fw.coins_collected
@@ -1079,6 +1099,12 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     out_u32[13u64] = sess.fw.yellow_stars_collected
     out_u32[14u64] = sess.fw.stomps
     out_u32[15u64] = sess.last_bud_reward_packed
+    if out_u32.len() >= 20u64 {
+        out_u32[16u64] = sess.playtest_death_count
+        out_u32[17u64] = if sess.playtest_last_death_pit { 1u32 } else { 0u32 }
+        out_u32[18u64] = if sess.fw.char_state.grounded { 1u32 } else { 0u32 }
+        out_u32[19u64] = (sess.fw.keys_collected & 0xFFFFu32) | ((sess.fw.total_keys & 0xFFFFu32) << 16u32)
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
@@ -1340,7 +1366,18 @@ pub fn mango_web_step_and_render(
                     else if rep.bounced { sess.cam_rig.add_impulse(-0.65f32, 0.0f32, 0.65f32, 0.0f32, sess.reduced_shake) }
                     else if rep.landed { sess.cam_rig.add_impulse(-0.75f32, 0.0f32, 0.0f32, 0.0f32, sess.reduced_shake) }
                     if rep.game_over {
+                        sess.playtest_death_count = sess.playtest_death_count + 1u32
+                        let dx_px = mango_core.px_from_wx(rep.player_pos.x.to_f64()).to_f32()
+                        let dy_px = (mango_core.py_from_wy(rep.player_pos.y.to_f64()) - 32.0).to_f32()
+                        sess.playtest_last_death_x_px = dx_px
+                        sess.playtest_last_death_y_px = dy_px
+                        sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
                         sess.fw = sess.doc.to_fletch_world()
+                        if sess.playtest_spawn_custom {
+                            let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
+                            sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
+                            sess.fw.respawn_pos = sp
+                        }
                         sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
                         sess.mango_facing_right = reset_mango_anim(mut sess.bank)
                         sess.pose_driver.reset()

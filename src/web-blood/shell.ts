@@ -350,6 +350,13 @@ export interface BloodHudSnapshot {
   stomps: number;
   lastBudReward: number;
   bloomHopCount: number;
+  playtestDeaths: number;
+  playtestLastDeathXPx: number;
+  playtestLastDeathYPx: number;
+  playtestLastDeathPit: boolean;
+  grounded: boolean;
+  keysCollected: number;
+  totalKeys: number;
 }
 
 export interface BloodWebController {
@@ -363,6 +370,15 @@ export interface BloodWebController {
   stepStudioSingleFrame: () => void;
   setLightingMood: (presetIdx: number) => void;
   getHudSnapshot: () => BloodHudSnapshot;
+  captureCanvasSnapshot: (w?: number, h?: number) => string | null;
+  getRenderStats: () => {
+    calls: number;
+    tris: number;
+    geometries: number;
+    textures: number;
+    programs: number;
+    contextLost: boolean;
+  };
   resizeNow: () => void;
   dispose: () => void;
 }
@@ -505,6 +521,13 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   stomps: 0,
   lastBudReward: 0,
   bloomHopCount: 0,
+  playtestDeaths: 0,
+  playtestLastDeathXPx: 0,
+  playtestLastDeathYPx: 0,
+  playtestLastDeathPit: false,
+  grounded: true,
+  keysCollected: 0,
+  totalKeys: 0,
 };
 
 function buildCampaignWorldTabs(
@@ -919,8 +942,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const mcntBlk = trackBlk(e, 16);
     const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
     let ioBlk = allocBlk(e, MAX_IO_BYTES);
-    const hudF32Blk = trackBlk(e, 48);
-    const hudU32Blk = trackBlk(e, 64);
+    const hudF32Blk = trackBlk(e, 64);
+    const hudU32Blk = trackBlk(e, 80);
     const skinCntBlk = trackBlk(e, 16);
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
     let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
@@ -1102,41 +1125,44 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     // Apply URL stage/level overrides before first frame (lazy-loading that biome first if non-W1).
+    // Studio owns ?level= / ?pack= / ?template= / ?stage= resolution itself to avoid double loads.
     let activeCustomLevel: LevelData | null = null;
-    if (requestedLevel) {
-      await ensureExtraModels();
-      await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
-      let decodedLevel: LevelData | null = null;
-      try {
-        decodedLevel = await decodeLevelShareCode(requestedLevel);
-      } catch {
-        // Not a share code; try raw JSON below.
-      }
-      if (!decodedLevel) {
+    if (!opts.startInStudio) {
+      if (requestedLevel) {
+        await ensureExtraModels();
+        await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
+        let decodedLevel: LevelData | null = null;
         try {
-          decodedLevel = importLevelFromJson(requestedLevel);
+          decodedLevel = await decodeLevelShareCode(requestedLevel);
         } catch {
-          // Fall through to raw import attempt error reporting.
+          // Not a share code; try raw JSON below.
         }
+        if (!decodedLevel) {
+          try {
+            decodedLevel = importLevelFromJson(requestedLevel);
+          } catch {
+            // Fall through to raw import attempt error reporting.
+          }
+        }
+        const importPayload = decodedLevel ? JSON.stringify(decodedLevel) : requestedLevel;
+        const ok = withTempBytes(e, encoder.encode(importPayload), (p, n) => e.mango_web_import_level(handle, p, n));
+        if (!ok) {
+          errors.push('URL ?level= import failed');
+        } else if (decodedLevel) {
+          activeCustomLevel = decodedLevel;
+          qa.stageId = decodedLevel.id || 'custom_stage';
+        } else {
+          activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
+          qa.stageId = 'custom_stage';
+        }
+      } else if (requestedStage && requestedStage !== 'w1_p1') {
+        const targetBiome = biomeFromStageId(requestedStage);
+        await ensureExtraModels();
+        if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
+        withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
+          e.mango_web_select_stage(handle, p, n);
+        });
       }
-      const importPayload = decodedLevel ? JSON.stringify(decodedLevel) : requestedLevel;
-      const ok = withTempBytes(e, encoder.encode(importPayload), (p, n) => e.mango_web_import_level(handle, p, n));
-      if (!ok) {
-        errors.push('URL ?level= import failed');
-      } else if (decodedLevel) {
-        activeCustomLevel = decodedLevel;
-        qa.stageId = decodedLevel.id || 'custom_stage';
-      } else {
-        activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
-        qa.stageId = 'custom_stage';
-      }
-    } else if (requestedStage && requestedStage !== 'w1_p1') {
-      const targetBiome = biomeFromStageId(requestedStage);
-      await ensureExtraModels();
-      if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
-      withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
-        e.mango_web_select_stage(handle, p, n);
-      });
     }
 
     // Studio loads extra models in background so editing tools have all entities ready.
@@ -1437,10 +1463,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const readHudSnapshot = (): BloodHudSnapshot => {
       if (!handle || !exportsObj) return latestHud;
-      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 12, hudU32Blk.p, 16);
+      const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 16, hudU32Blk.p, 20);
       if (!okHud) return latestHud;
-      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 12);
-      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 16);
+      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 16);
+      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 20);
       const hf = u[11];
       latestHud.timerSec = f[0];
       latestHud.progress01 = f[1];
@@ -1454,6 +1480,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.wonderMix = f[9];
       latestHud.playerVx = f[10];
       latestHud.playerVy = f[11];
+      latestHud.playtestLastDeathXPx = f[12];
+      latestHud.playtestLastDeathYPx = f[13];
       latestHud.hearts = u[0];
       latestHud.maxHearts = u[1];
       latestHud.coins = u[2];
@@ -1480,6 +1508,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       latestHud.stomps = u[14];
       latestHud.lastBudReward = u[15] & 0xFF;
       latestHud.bloomHopCount = u[15] >>> 8;
+      latestHud.playtestDeaths = u[16];
+      latestHud.playtestLastDeathPit = u[17] !== 0;
+      latestHud.grounded = u[18] !== 0;
+      latestHud.keysCollected = u[19] & 0xFFFF;
+      latestHud.totalKeys = u[19] >>> 16;
       return latestHud;
     };
 
@@ -1684,19 +1717,28 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       touchFallbackEl = installTouchControls(inputCtrl.state, true);
     }
 
+    const isTypingElement = (tgt: EventTarget | null): boolean => {
+      if (!tgt || !(tgt instanceof HTMLElement)) return false;
+      const tag = tgt.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(tgt.isContentEditable);
+    };
+    let studioPlaytestActive = false;
+    const emptyKeySet = new Set<string>();
+    let lastMeshDescCount = 0;
+    let lastMeshTriCount = 0;
+    let lastDrawCalls = 0;
+    let lastFrameTris = 0;
+
     const onKeyDownText = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      const tgt = ev.target as HTMLElement | null;
-      const typingInInput =
-        Boolean(tgt) &&
-        (tgt!.tagName === 'INPUT' ||
-          tgt!.tagName === 'TEXTAREA' ||
-          tgt!.tagName === 'SELECT' ||
-          Boolean(tgt!.isContentEditable));
-      if (!typingInInput && !qa.inStudio && ev.code === 'KeyM' && !ev.repeat) {
+      if (isTypingElement(ev.target)) return;
+      if (!qa.inStudio && ev.code === 'KeyM' && !ev.repeat) {
         audio.unlock(qa.biome, true);
         const mutedNow = audio.toggleMute();
         hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
+      }
+      if (opts.startInStudio && !studioPlaytestActive) {
+        return;
       }
       if (ev.key === 'Spacebar' || ev.code === 'Space' || ev.code === 'ArrowUp' || ev.code === 'ArrowDown' || ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
         if (!qa.inStudio) ev.preventDefault();
@@ -1828,6 +1870,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         const idxBytes = new Uint8Array(e.memory.buffer, midxBlk.p, idxCount * 4);
         renderer.syncMeshes(descs, vertsBytes, idxBytes);
         lastMeshDescSig = sig;
+        lastMeshDescCount = descCount;
+        lastMeshTriCount = Math.floor(idxCount / 3);
         qa.meshSyncCount += 1;
         return true;
       }
@@ -2253,7 +2297,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     qa.setLoopPaused = (paused: boolean) => {
       loopPaused = Boolean(paused);
       if (!loopPaused && !disposed && rafId === 0) {
-        if (!shotParam && 'serviceWorker' in navigator) {
+        if (!opts.startInStudio && !shotParam && 'serviceWorker' in navigator) {
       const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
       const swScope = opts.startInStudio ? '../../' : '../';
       const rootRel = (rel: string) => `${basePath}${rel}`;
@@ -2430,6 +2474,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             inputCtrl.state.keys = physKeys;
             inputCtrl.state.pressed = physPressed;
           }
+        } else if (opts.startInStudio && (!studioPlaytestActive || isTypingElement(document.activeElement))) {
+          const physKeys = inputCtrl.state.keys;
+          const physPressed = inputCtrl.state.pressed;
+          inputCtrl.state.keys = emptyKeySet;
+          inputCtrl.state.pressed = emptyKeySet;
+          try {
+            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
+            const pktU32 = new Uint32Array(e.memory.buffer, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
+            pktU32[16] = (pktU32[16] & ~8) >>> 0;
+            pktU32[17] = 0;
+            pktU32.fill(0, 18, 46);
+          } finally {
+            physPressed.clear();
+            inputCtrl.state.keys = physKeys;
+            inputCtrl.state.pressed = physPressed;
+          }
         } else {
           inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
         }
@@ -2477,6 +2537,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           // Read `ehdr` strictly after `syncGpuMeshes`/`syncGpuSkins`/`syncCompTextures` so `memory.grow()` cannot detach it.
           const ehdr0 = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
+          const hdr0 = new Uint32Array(e.memory.buffer, scratch.hdr.p, 16);
+          lastDrawCalls =
+            (hdr0[2] | 0) +
+            (hdr0[6] | 0) +
+            (ehdr0[0] | 0) +
+            (ehdr0[1] | 0) +
+            (ehdr0[3] | 0) +
+            (ehdr0[11] | 0) +
+            (ehdr0[14] >>> 16);
+          lastFrameTris = lastMeshTriCount + Math.floor(((hdr0[1] >>> 0) + (hdr0[5] >>> 0)) / 3);
           const d3ExCount = Math.min(ehdr0[1], LIMITS.maxD3x);
           const hasExt3d = (ehdr0[9] & 1) !== 0;
           const palCount = typeof e.mango_web_export_ext_3d_palette === 'function'
@@ -2568,6 +2638,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           if (!activeCustomLevel && stWorld > 0 && stPhase > 0) qa.stageId = `w${stWorld}_p${stPhase}`;
 
           const hSnap = readHudSnapshot();
+          if (opts.startInStudio) studioPlaytestActive = hSnap.inPlaytest;
           const inWater = (flags & FLAG_IN_WATER) !== 0;
           const bridgeCreak = (flags & FLAG_SFX_BRIDGE_CREAK) !== 0;
           const floatCrumble = (flags & FLAG_SFX_FLOAT_CRUMBLE) !== 0;
@@ -2885,11 +2956,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               },
               setStudioViewport: (playing: boolean, panXPx: number, debugOverlay: boolean, cameraPresetIdx = 0) => {
                 if (!handle || !exportsObj) return;
+                studioPlaytestActive = playing;
                 const flags = (debugOverlay ? 1 : 0) | ((Math.max(0, Math.min(3, Math.trunc(cameraPresetIdx))) & 7) << 1);
                 e.mango_web_set_studio_viewport(handle, playing ? 1 : 0, panXPx, flags);
               },
               startPlaytestAt: (xPx: number, yPx: number, debugOverlay: boolean) => {
                 if (!handle || !exportsObj) return;
+                studioPlaytestActive = true;
                 if (typeof e.mango_web_start_playtest_at === 'function') {
                   e.mango_web_start_playtest_at(handle, xPx, yPx, debugOverlay ? 1 : 0);
                 } else {
@@ -2913,6 +2986,34 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 e.mango_web_set_lighting_mood(handle, presetIdx);
               },
               getHudSnapshot: () => readHudSnapshot(),
+              captureCanvasSnapshot: (w?: number, h?: number) => {
+                if (!firstFrameDone || !renderer || !exportsObj || !scratch || glContextLost || disposed) {
+                  return null;
+                }
+                try {
+                  renderer.renderPrepared(exportsObj, scratch);
+                  if (w && h && w > 0 && h > 0) {
+                    const tmp = document.createElement('canvas');
+                    tmp.width = Math.max(1, Math.round(w));
+                    tmp.height = Math.max(1, Math.round(h));
+                    const ctx = tmp.getContext('2d');
+                    if (!ctx) return null;
+                    ctx.drawImage(activeCanvas, 0, 0, tmp.width, tmp.height);
+                    return tmp.toDataURL('image/png');
+                  }
+                  return activeCanvas.toDataURL('image/png');
+                } catch {
+                  return null;
+                }
+              },
+              getRenderStats: () => ({
+                calls: lastDrawCalls,
+                tris: lastFrameTris,
+                geometries: lastMeshDescCount,
+                textures: qa.texturesLoaded,
+                programs: 10,
+                contextLost: glContextLost,
+              }),
               resizeNow: () => onResizeImmediate(),
               dispose: cleanup,
             });
@@ -2996,7 +3097,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       await fallbackToWebGl2(earlyDeviceLostReason || earlyGpuErrorMessage || 'early WebGPU init error');
     }
 
-    if (!shotParam && 'serviceWorker' in navigator) {
+    if (!opts.startInStudio && !shotParam && 'serviceWorker' in navigator) {
       const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
       const swScope = opts.startInStudio ? '../../' : '../';
       const rootRel = (rel: string) => `${basePath}${rel}`;
