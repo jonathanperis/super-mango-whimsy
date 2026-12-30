@@ -8,6 +8,13 @@ import {
   type TextureAssetDef,
 } from './assets';
 import { BloodWebAudio, type AudioVolumeChannel } from './audio';
+import {
+  BloodDrsGovernor,
+  isMobileDevice,
+  resolveDefaultGraphicsOptions,
+  resolveMaxDpr,
+  snapFrameDeltaSec,
+} from './mobilePerf';
 import { computeClearRank } from './rank';
 import {
   DEFAULT_CONTROL_BINDINGS,
@@ -817,6 +824,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors();
 
     setLoadingProgress(24, 'Initializing GPU renderer…');
+    const mobileDevice = isMobileDevice();
+    const initialSavedSettings = shotParam
+      ? ({} as Partial<GameSettings> & { touchMode?: TouchMode })
+      : loadJsonStorage<Partial<GameSettings> & { touchMode?: TouchMode }>(SETTINGS_KEY, {});
+    const initialGfx = resolveDefaultGraphicsOptions(mobileDevice, Boolean(shotParam), initialSavedSettings);
+    let activeQuality: GameSettings['quality'] = initialGfx.quality;
+    let qualityManuallySet =
+      Boolean(shotParam) ||
+      initialSavedSettings.quality === 'balanced' ||
+      initialSavedSettings.quality === 'high' ||
+      initialSavedSettings.quality === 'ultra' ||
+      initialSavedSettings.quality === 'cinematic';
+    const drsGovernor = new BloodDrsGovernor({
+      minScale: 0.75,
+      maxScale: 1.0,
+      step: 0.05,
+      minAdjustIntervalMs: 600,
+    });
     let cachedCanvasW = 1280;
     let cachedCanvasH = 720;
     const computeSize = () => {
@@ -826,13 +851,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const rawH = opts.canvas ? rect.height || window.innerHeight : window.innerHeight || rect.height;
       cachedCanvasW = rawW || 1280;
       cachedCanvasH = rawH || 720;
-      const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
-      const targetW = cachedCanvasW * dpr;
-      const targetH = cachedCanvasH * dpr;
+      const maxDpr = resolveMaxDpr(activeQuality, mobileDevice, Boolean(shotParam));
+      const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), maxDpr);
+      const scale = mobileDevice && !shotParam && !opts.startInStudio ? drsGovernor.scale : 1;
+      const targetW = cachedCanvasW * dpr * scale;
+      const targetH = cachedCanvasH * dpr * scale;
       const maxEdge = Math.max(targetW, targetH);
       const fit = maxEdge > 1920 ? 1920 / maxEdge : 1;
-      const w = Math.max(240, Math.round(targetW * fit));
-      const h = Math.max(160, Math.round(targetH * fit));
+      const w = Math.max(240, Math.round((targetW * fit) / 2) * 2);
+      const h = Math.max(160, Math.round((targetH * fit) / 2) * 2);
       return { w, h, dpr };
     };
     let onDeviceLost: ((info: unknown) => void) | undefined;
@@ -1129,32 +1156,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     let inputCtrl = attachWebInputListeners(activeCanvas);
     const hudRoot = !opts.startInStudio && disableOverlay ? document.getElementById('hud-root') : null;
-    const savedSettings = shotParam
-      ? ({} as Partial<GameSettings> & { touchMode?: TouchMode })
-      : loadJsonStorage<Partial<GameSettings> & { touchMode?: TouchMode }>(SETTINGS_KEY, {});
+    const savedSettings = initialSavedSettings;
     const currentSettings: Partial<GameSettings> & { touchMode?: TouchMode } = {
       timer: false,
       reducedShake: false,
       touchMode: 'auto',
-      quality: 'ultra',
-      gtao: true,
-      dof: true,
-      bloom: true,
       ...savedSettings,
+      quality: initialGfx.quality,
+      gtao: initialGfx.gtao,
+      dof: initialGfx.dof,
+      bloom: initialGfx.bloom,
     };
-    if (shotParam) {
-      currentSettings.quality = 'ultra';
-      currentSettings.gtao = true;
-      currentSettings.dof = true;
-      currentSettings.bloom = true;
-    } else {
-      if (currentSettings.quality !== 'balanced' && currentSettings.quality !== 'high' && currentSettings.quality !== 'ultra' && currentSettings.quality !== 'cinematic') {
-        currentSettings.quality = 'ultra';
-      }
-      currentSettings.gtao = savedSettings.gtao !== false;
-      currentSettings.dof = savedSettings.dof !== false;
-      currentSettings.bloom = savedSettings.bloom !== false;
-    }
     const qualityToTier = (q: GameSettings['quality'] | undefined): number => {
       if (q === 'balanced') return 0;
       if (q === 'high') return 1;
@@ -1162,16 +1174,25 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return 2;
     };
     const applyGraphicsOptions = (): boolean => {
-      const quality = (currentSettings.quality ?? 'ultra') as GameSettings['quality'];
+      const quality = (currentSettings.quality ?? initialGfx.quality) as GameSettings['quality'];
       const gtao = currentSettings.gtao !== false;
       const dof = currentSettings.dof !== false;
       const bloom = currentSettings.bloom !== false;
+      const qualityChanged = quality !== activeQuality;
+      activeQuality = quality;
       currentSettings.quality = quality;
       currentSettings.gtao = gtao;
       currentSettings.dof = dof;
       currentSettings.bloom = bloom;
       qa.graphicsOptions = { quality, gtao, dof, bloom };
       const ok = e.mango_web_set_graphics_options(handle, qualityToTier(quality), gtao ? 1 : 0, dof ? 1 : 0, bloom ? 1 : 0);
+      if (qualityChanged && mobileDevice) {
+        drsGovernor.reset();
+        const sz = computeSize();
+        if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
+          void applyResize(sz.w, sz.h);
+        }
+      }
       return ok !== 0;
     };
     const ACH_TITLES = new Map(STEAM_ACHIEVEMENTS.map((a) => [a.id, a.name]));
@@ -1416,46 +1437,44 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 12);
       const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 16);
       const hf = u[11];
-      latestHud = {
-        timerSec: f[0],
-        progress01: f[1],
-        playerXPx: f[2],
-        playerYPx: f[3],
-        parTimeSec: f[4],
-        starPowerSec: f[5],
-        pSwitchSec: f[6],
-        playtestTimeSec: f[7],
-        camX: f[8],
-        wonderMix: f[9],
-        playerVx: f[10],
-        playerVy: f[11],
-        hearts: u[0],
-        maxHearts: u[1],
-        coins: u[2],
-        totalCoins: u[3],
-        wonderCoins: u[4],
-        totalWonderCoins: u[5],
-        greenStars: u[6],
-        activeWorld: u[7],
-        activePhase: u[8],
-        score: u[9],
-        lives: u[10],
-        paused: (hf & 1) !== 0,
-        victory: (hf & 2) !== 0,
-        gameOver: (hf & 4) !== 0,
-        wonderActive: (hf & 8) !== 0,
-        checkpointActive: (hf & 16) !== 0,
-        hasKey: (hf & 32) !== 0,
-        noDamage: (hf & 64) !== 0,
-        playtestGoalReached: (hf & 128) !== 0,
-        inPlaytest: (hf & 256) !== 0,
-        wonderSeedCollected: (hf & 512) !== 0,
-        wonderBudsBloomed: u[12],
-        yellowStars: u[13],
-        stomps: u[14],
-        lastBudReward: u[15] & 0xFF,
-        bloomHopCount: u[15] >>> 8,
-      };
+      latestHud.timerSec = f[0];
+      latestHud.progress01 = f[1];
+      latestHud.playerXPx = f[2];
+      latestHud.playerYPx = f[3];
+      latestHud.parTimeSec = f[4];
+      latestHud.starPowerSec = f[5];
+      latestHud.pSwitchSec = f[6];
+      latestHud.playtestTimeSec = f[7];
+      latestHud.camX = f[8];
+      latestHud.wonderMix = f[9];
+      latestHud.playerVx = f[10];
+      latestHud.playerVy = f[11];
+      latestHud.hearts = u[0];
+      latestHud.maxHearts = u[1];
+      latestHud.coins = u[2];
+      latestHud.totalCoins = u[3];
+      latestHud.wonderCoins = u[4];
+      latestHud.totalWonderCoins = u[5];
+      latestHud.greenStars = u[6];
+      latestHud.activeWorld = u[7];
+      latestHud.activePhase = u[8];
+      latestHud.score = u[9];
+      latestHud.lives = u[10];
+      latestHud.paused = (hf & 1) !== 0;
+      latestHud.victory = (hf & 2) !== 0;
+      latestHud.gameOver = (hf & 4) !== 0;
+      latestHud.wonderActive = (hf & 8) !== 0;
+      latestHud.checkpointActive = (hf & 16) !== 0;
+      latestHud.hasKey = (hf & 32) !== 0;
+      latestHud.noDamage = (hf & 64) !== 0;
+      latestHud.playtestGoalReached = (hf & 128) !== 0;
+      latestHud.inPlaytest = (hf & 256) !== 0;
+      latestHud.wonderSeedCollected = (hf & 512) !== 0;
+      latestHud.wonderBudsBloomed = u[12];
+      latestHud.yellowStars = u[13];
+      latestHud.stomps = u[14];
+      latestHud.lastBudReward = u[15] & 0xFF;
+      latestHud.bloomHopCount = u[15] >>> 8;
       return latestHud;
     };
 
@@ -1617,6 +1636,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     applyGraphicsOptions();
           } else if (key === 'quality') {
             const q = value as GameSettings['quality'];
+            qualityManuallySet = true;
             currentSettings.quality = q;
             currentSettings.gtao = q === 'ultra' || q === 'cinematic';
             hudUi?.syncSettingsUi(currentSettings, currentVolumes);
@@ -1693,6 +1713,23 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const knownC3dKeys = new Set<string>();
     const knownC2dKeys = new Set<string>();
+    const aliveC3dKeys = new Set<string>();
+    const aliveC2dKeys = new Set<string>();
+    const effKeys = new Set<string>();
+    const effPressed = new Set<string>();
+    const boundCodes = new Set<string>();
+    const boundPadButtons = new Set<number>();
+    const nextTouchActions = new Set<InputAction>();
+    const nextPadActions = new Set<InputAction>();
+    let cachedBindingsRef: ControlBindings | null = null;
+    const syncBoundSets = () => {
+      if (cachedBindingsRef === controlBindings) return;
+      cachedBindingsRef = controlBindings;
+      boundCodes.clear();
+      boundPadButtons.clear();
+      for (const code of Object.values(controlBindings.keys)) boundCodes.add(code);
+      for (const btn of Object.values(controlBindings.buttons)) boundPadButtons.add(btn);
+    };
     let lastMeshDescSig: number | null = null;
     let lastTangV3Count = -1;
     let lastTangMeshCount = -1;
@@ -1704,6 +1741,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let resizing = false;
     let pendingResize: { w: number; h: number } | null = null;
     let pendingFallbackReason: string | null = null;
+    let resizeDebounceTimer: number | null = null;
+    let lastObservedCssW = cachedCanvasW;
+    let lastObservedCssH = cachedCanvasH;
 
     const syncGpuMeshes = (): boolean => {
       if (!renderer || !exportsObj) return false;
@@ -1742,6 +1782,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           if (grew) continue;
           errors.push('mango_web_export_gpu_meshes failed');
           return false;
+        }
+        if (firstFrameDone && lastMeshDescSig !== null && descCount > 0) {
+          const dWords = new Uint32Array(e.memory.buffer, mdescBlk.p, descCount * 8);
+          let fastSig = descCount | 0;
+          let fastDirty = false;
+          for (let i = 0; i < descCount; i += 1) {
+            const base = i * 8;
+            if ((dWords[base + 6] & 1) !== 0) {
+              fastDirty = true;
+              break;
+            }
+            fastSig = (Math.imul(fastSig, 31) ^ (dWords[base] | 0) ^ ((dWords[base + 1] | 0) << 5)) | 0;
+          }
+          if (!fastDirty && fastSig === lastMeshDescSig) {
+            return false;
+          }
         }
         const descs = readM15MeshDescs(e.memory, mdescBlk.p, descCount);
         let sig = descCount | 0;
@@ -1893,6 +1949,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         renderer = next;
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
+        e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         lastMeshDescSig = null;
@@ -1957,6 +2014,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         renderer = next;
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
+        e.mango_web_invalidate_gpu_caches?.(handle);
         knownC3dKeys.clear();
         knownC2dKeys.clear();
         lastMeshDescSig = null;
@@ -2008,9 +2066,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         pendingResize = { w, h };
         return;
       }
+      if (w === activeCanvas.width && h === activeCanvas.height) return;
       resizing = true;
       try {
-        if (w !== activeCanvas.width || h !== activeCanvas.height) {
+        if (renderer && typeof renderer.resize === 'function') {
+          renderer.resize(w, h, 1);
+          e.mango_web_resize(handle, w, h);
+        } else {
           const prevBackend = qa.backend;
           renderer?.dispose();
           renderer = null;
@@ -2045,6 +2107,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           qa.backend = next.backend;
           if (next.backend === 'webgl2') webgpuUnavailable = true;
           e.mango_web_resize(handle, w, h);
+          e.mango_web_invalidate_gpu_caches?.(handle);
           knownC3dKeys.clear();
           knownC2dKeys.clear();
           lastMeshDescSig = null;
@@ -2074,8 +2137,41 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
 
+    const scheduleResize = () => {
+      if (!mobileDevice) {
+        const sz = computeSize();
+        void applyResize(sz.w, sz.h);
+        return;
+      }
+      const prevW = lastObservedCssW;
+      const prevH = lastObservedCssH;
+      computeSize();
+      if (Math.abs(cachedCanvasW - prevW) <= 1 && Math.abs(cachedCanvasH - prevH) <= 8) {
+        return;
+      }
+      lastObservedCssW = cachedCanvasW;
+      lastObservedCssH = cachedCanvasH;
+      if (resizeDebounceTimer !== null) window.clearTimeout(resizeDebounceTimer);
+      resizeDebounceTimer = window.setTimeout(() => {
+        resizeDebounceTimer = null;
+        if (disposed) return;
+        const sz = computeSize();
+        if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
+          void applyResize(sz.w, sz.h);
+        }
+      }, 120);
+    };
     const onResize = () => {
+      scheduleResize();
+    };
+    const onResizeImmediate = () => {
+      if (resizeDebounceTimer !== null) {
+        window.clearTimeout(resizeDebounceTimer);
+        resizeDebounceTimer = null;
+      }
       const sz = computeSize();
+      lastObservedCssW = cachedCanvasW;
+      lastObservedCssH = cachedCanvasH;
       void applyResize(sz.w, sz.h);
     };
     window.addEventListener('resize', onResize);
@@ -2083,10 +2179,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
-            const sz = computeSize();
-            if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
-              void applyResize(sz.w, sz.h);
-            }
+            scheduleResize();
           })
         : null;
     resizeObserver?.observe(resizeTarget);
@@ -2127,7 +2220,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
     qa.setGraphicsOptions = (gfx) => {
-      if (gfx.quality) currentSettings.quality = gfx.quality;
+      if (gfx.quality) {
+        qualityManuallySet = true;
+        currentSettings.quality = gfx.quality;
+      }
       if (typeof gfx.gtao === 'boolean') currentSettings.gtao = gfx.gtao;
       if (typeof gfx.dof === 'boolean') currentSettings.dof = gfx.dof;
       if (typeof gfx.bloom === 'boolean') currentSettings.bloom = gfx.bloom;
@@ -2174,11 +2270,34 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         frameWaiters.push(tick);
       });
 
-    const stepFrame = () => {
+    const stepFrame = (rafNow?: number) => {
       if (disposed || !scratch || !exportsObj) return;
-      const now = performance.now();
-      const dt = Math.max(0.001, Math.min(0.05, (now - lastTime) / 1000));
+      const now = typeof rafNow === 'number' && Number.isFinite(rafNow) ? rafNow : performance.now();
+      const rawDt = (now - lastTime) / 1000;
+      const dt = snapFrameDeltaSec(rawDt);
       lastTime = now;
+
+      if (firstFrameDone && mobileDevice && !shotParam && !opts.startInStudio && !qa.paused && !resizing && !fallbackInFlight && rawDt > 0 && rawDt <= 0.12) {
+        const drsRes = drsGovernor.update(rawDt * 1000, now, qualityManuallySet);
+        if (drsRes.stepDownQuality && currentSettings.quality !== 'balanced') {
+          const nextQ: GameSettings['quality'] =
+            currentSettings.quality === 'cinematic'
+              ? 'ultra'
+              : currentSettings.quality === 'ultra'
+                ? 'high'
+                : 'balanced';
+          currentSettings.quality = nextQ;
+          if (nextQ === 'high' || nextQ === 'balanced') currentSettings.gtao = false;
+          if (nextQ === 'balanced') currentSettings.dof = false;
+          hudUi?.syncSettingsUi(currentSettings, currentVolumes);
+          applyGraphicsOptions();
+        } else if (drsRes.changed) {
+          const sz = computeSize();
+          if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
+            void applyResize(sz.w, sz.h);
+          }
+        }
+      }
 
       try {
         if (!resizing && !fallbackInFlight && !glContextLost && renderer) {
@@ -2189,10 +2308,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         if (hudUi) {
           const physKeys = inputCtrl.state.keys;
           const physPressed = inputCtrl.state.pressed;
-          const effKeys = new Set<string>();
-          const effPressed = new Set<string>();
-          const boundCodes = new Set<string>();
-          for (const code of Object.values(controlBindings.keys)) boundCodes.add(code);
+          effKeys.clear();
+          effPressed.clear();
+          syncBoundSets();
           // Pass through only non-gameplay physical keys (e.g. Escape); rebound default keys stop firing old actions.
           for (const k of physKeys) {
             if (!boundCodes.has(k) && !DEFAULT_WASM_GAMEPLAY_KEYS.has(k)) effKeys.add(k);
@@ -2210,7 +2328,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             run: ti.run,
           };
           const gp = getFirstConnectedGamepad();
-          const boundPadButtons = new Set<number>(Object.values(controlBindings.buttons));
           const dz = Number.isFinite(controlBindings.deadZone) ? Math.max(0.05, Math.min(0.85, controlBindings.deadZone)) : 0.24;
           const lx = gp && gp.axes.length > 0 ? gp.axes[0] : 0;
           const ly = gp && gp.axes.length > 1 ? gp.axes[1] : 0;
@@ -2243,8 +2360,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           prevPadPause = padPauseNow;
 
-          const nextTouchActions = new Set<InputAction>();
-          const nextPadActions = new Set<InputAction>();
+          nextTouchActions.clear();
+          nextPadActions.clear();
           for (const action of GAMEPAD_ACTIONS) {
             const boundCode = controlBindings.keys[action];
             const canonCode = CANONICAL_ACTION_KEYS[action];
@@ -2361,17 +2478,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const srcBytesLen = ehdr[12];
             const descs = readM15Shader3DDescs(e.memory, c3dDescBlk.p, descCount);
             let needSrc = false;
-            const alive = new Set<string>();
+            aliveC3dKeys.clear();
             for (const d of descs) {
               const k = `${d.slot}:${d.gen}`;
-              alive.add(k);
+              aliveC3dKeys.add(k);
               if (!knownC3dKeys.has(k)) needSrc = true;
             }
             const srcBytes = needSrc
               ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen)
               : new Uint8Array(0);
             knownC3dKeys.clear();
-            for (const k of alive) knownC3dKeys.add(k);
+            for (const k of aliveC3dKeys) knownC3dKeys.add(k);
             const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount);
             renderer.syncShaders3D(descs, srcBytes, drawBytes);
           }
@@ -2381,17 +2498,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const srcBytesLen = ehdr[15];
             const descs = readM15Shader2DDescs(e.memory, c2dDescBlk.p, descCount);
             let needSrc = false;
-            const alive = new Set<string>();
+            aliveC2dKeys.clear();
             for (const d of descs) {
               const k = `${d.slot}:${d.gen}`;
-              alive.add(k);
+              aliveC2dKeys.add(k);
               if (!knownC2dKeys.has(k)) needSrc = true;
             }
             const srcBytes = needSrc
               ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen)
               : new Uint8Array(0);
             knownC2dKeys.clear();
-            for (const k of alive) knownC2dKeys.add(k);
+            for (const k of aliveC2dKeys) knownC2dKeys.add(k);
             const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount);
             renderer.syncShaders2D(descs, srcBytes, drawBytes);
           }
@@ -2772,7 +2889,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 e.mango_web_set_lighting_mood(handle, presetIdx);
               },
               getHudSnapshot: () => readHudSnapshot(),
-              resizeNow: () => onResize(),
+              resizeNow: () => onResizeImmediate(),
               dispose: cleanup,
             });
           }
@@ -2808,6 +2925,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(rafId);
+      if (resizeDebounceTimer !== null) {
+        window.clearTimeout(resizeDebounceTimer);
+        resizeDebounceTimer = null;
+      }
       resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDownText);

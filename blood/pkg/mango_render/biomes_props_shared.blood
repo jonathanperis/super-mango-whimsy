@@ -416,17 +416,17 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             bk_sphere(mut m, math.Vec3.new(0.092f32, -0.088f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
         },
         .CloudspireSkyway => {
-            // Bright sunlit cream-white cumulus pillow + 4 fuller bulbous lobes wrapping gold trim core
-            let cl_b = fletch_core.Rgba.rgb(216u8, 232u8, 250u8)
+            // Plump 3-puff sunlit cream-white cumulus pillow + fuller underside lobes wrapping gold trim core
+            let cl_b = fletch_core.Rgba.rgb(214u8, 232u8, 252u8)
             let cl_t = fletch_core.Rgba.rgb(255u8, 254u8, 248u8)
             let gold_c = fletch_core.Rgba.rgb(242u8, 198u8, 86u8)
-            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.044f32, 0.0f32), hw * 1.08f32, 0.092f32, hz * 1.08f32, 10u32, 16u32, cl_b, cl_t)
-            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.132f32, 0.0f32), hw * 0.90f32, 0.072f32, hz * 0.86f32, 6u32, 12u32, cl_b, cl_t)
-            bk_sphere(mut m, math.Vec3.new(-hw * 0.54f32, -0.118f32, hz * 0.24f32), hw * 0.48f32, 0.074f32, hz * 0.62f32, 6u32, 10u32, cl_b, cl_t)
-            bk_sphere(mut m, math.Vec3.new(hw * 0.54f32, -0.118f32, hz * 0.24f32), hw * 0.48f32, 0.074f32, hz * 0.62f32, 6u32, 10u32, cl_b, cl_t)
-            bk_sphere(mut m, math.Vec3.new(-hw * 0.52f32, -0.118f32, -hz * 0.22f32), hw * 0.46f32, 0.070f32, hz * 0.58f32, 6u32, 10u32, cl_b, cl_t)
-            bk_sphere(mut m, math.Vec3.new(hw * 0.52f32, -0.118f32, -hz * 0.22f32), hw * 0.46f32, 0.070f32, hz * 0.58f32, 6u32, 10u32, cl_b, cl_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 0.88f32, 0.014f32, hz * 0.84f32), gold_c)
+            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.022f32, 0.0f32), hw * 0.82f32, 0.132f32, hz * 1.16f32, 10u32, 16u32, cl_b, cl_t)
+            bk_sphere(mut m, math.Vec3.new(-hw * 0.64f32, -0.056f32, 0.02f32), hw * 0.62f32, 0.112f32, hz * 1.02f32, 8u32, 12u32, cl_b, cl_t)
+            bk_sphere(mut m, math.Vec3.new(hw * 0.64f32, -0.056f32, -0.02f32), hw * 0.62f32, 0.112f32, hz * 1.02f32, 8u32, 12u32, cl_b, cl_t)
+            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.148f32, 0.0f32), hw * 0.92f32, 0.088f32, hz * 0.90f32, 6u32, 12u32, cl_b, cl_t)
+            bk_sphere(mut m, math.Vec3.new(-hw * 0.56f32, -0.132f32, hz * 0.24f32), hw * 0.50f32, 0.086f32, hz * 0.66f32, 6u32, 10u32, cl_b, cl_t)
+            bk_sphere(mut m, math.Vec3.new(hw * 0.56f32, -0.132f32, hz * 0.24f32), hw * 0.50f32, 0.086f32, hz * 0.66f32, 6u32, 10u32, cl_b, cl_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.112f32, 0.0f32), math.Vec3.new(hw * 0.88f32, 0.015f32, hz * 0.84f32), gold_c)
         },
         .ObsidianKeep => {
             // Thick beveled indigo-slate block + top/bottom dark iron flange strips + steel rivets + deeper corbel bracket
@@ -448,12 +448,12 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             let snow_c = fletch_core.Rgba.rgb(255u8, 250u8, 236u8)
             let ice_t = fletch_core.Rgba.rgb(122u8, 212u8, 255u8)
             let ice_b = fletch_core.Rgba.rgb(48u8, 146u8, 224u8)
-            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.036f32, 0.0f32), hw * 1.04f32, 0.088f32, hz * 1.08f32, 10u32, 16u32, snow_b, snow_c)
+            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.028f32, 0.0f32), hw * 1.06f32, 0.118f32, hz * 1.10f32, 10u32, 16u32, snow_b, snow_c)
             bk_taper_cyl(mut m, math.Vec3.new(0.0f32, -0.255f32, 0.0f32), hw * 0.62f32, hw * 0.96f32, 0.180f32, 8u32, ice_b, ice_t)
             bk_sphere(mut m, math.Vec3.new(0.0f32, -0.220f32, 0.0f32), hw * 0.84f32, 0.095f32, hz * 0.84f32, 6u32, 10u32, ice_b, ice_t)
-            bk_cone(mut m, math.Vec3.new(-hw * 0.54f32, -0.23f32, hz * 0.46f32), 0.036f32, -0.24f32, 6u32, ice_t, ice_b)
-            bk_cone(mut m, math.Vec3.new(0.005f32, -0.25f32, hz * 0.56f32), 0.044f32, -0.34f32, 6u32, snow_c, ice_b)
-            bk_cone(mut m, math.Vec3.new(hw * 0.56f32, -0.22f32, hz * 0.42f32), 0.034f32, -0.22f32, 6u32, ice_t, ice_b)
+            bk_cone(mut m, math.Vec3.new(-hw * 0.54f32, -0.23f32, hz * 0.46f32), 0.048f32, -0.29f32, 6u32, ice_t, ice_b)
+            bk_cone(mut m, math.Vec3.new(0.005f32, -0.25f32, hz * 0.56f32), 0.056f32, -0.40f32, 6u32, snow_c, ice_b)
+            bk_cone(mut m, math.Vec3.new(hw * 0.56f32, -0.22f32, hz * 0.42f32), 0.045f32, -0.27f32, 6u32, ice_t, ice_b)
         },
         .StarlightWhimsy => {
             // Quilted midnight-indigo velvet deck + gilded gold rim trim + festive triangular pennant bunting

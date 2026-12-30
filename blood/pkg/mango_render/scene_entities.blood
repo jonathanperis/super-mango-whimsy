@@ -1203,7 +1203,12 @@ priv fn draw_stage_entities(
     }
     if r.stage.vines.len() > 0u64 {
         let vine_opt = bank.find_model_idx("vine_segment")
-        let v_id_opt = if vine_opt is .Some(_) { vine_opt } else { bank.find_model_idx("rope_segment") }
+        let rope_opt = bank.find_model_idx("rope_segment")
+        let v_id_opt = if r.stage.biome == .MagmaBasalt {
+            if rope_opt is .Some(_) { rope_opt } else { vine_opt }
+        } else {
+            if vine_opt is .Some(_) { vine_opt } else { rope_opt }
+        }
         if v_id_opt is .Some(vid) {
             let insts: Vec<fletch_3d.Instance3D> = []
             for i in 0..r.stage.vines.len() {
@@ -1240,7 +1245,7 @@ priv fn draw_stage_entities(
                     let vine_tint = if vn.is_brown {
                         fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
                     } else if r.stage.biome == .MagmaBasalt {
-                        fletch_core.Rgba.rgb(172u8, 88u8, 46u8)
+                        fletch_core.Rgba.rgb(214u8, 96u8, 46u8)
                     } else {
                         fletch_core.Rgba.rgb(74u8, 174u8, 62u8)
                     }

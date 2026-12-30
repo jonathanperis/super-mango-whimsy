@@ -147,6 +147,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     // Invalidating GPU caches re-enables full static tangent re-export after mesh sync
     if tang_initial_floats > 0u32 {
         assert(mango_web_invalidate_gpu_caches(h) == 1u32)
+        assert(mango_web_export_compressed_textures(h, mut ctd, mut ctb) == 1u32)
         assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
         let ok_re = mango_web_step_and_render(
             h, pkt, 1.0f32 / 60.0f32,
@@ -159,7 +160,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
         assert(tc[2] > 0u32)
     }
 
-    // Resize twice (1916x925 -> 1920x1010) and confirm retained GPU meshes re-export and post RTs recycle safely
+    // Resize twice (1916x925 -> 1920x1010) in place and confirm zero rebuild / zero static mesh re-upload
     assert(mango_web_resize(h, 1916u32, 925u32) == 1u32)
     let ok_rs1 = mango_web_step_and_render(
         h, pkt, 1.0f32 / 60.0f32,
@@ -170,9 +171,9 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     )
     assert(ok_rs1 == 1u32)
     assert(ehdr.rt_count > 0u32 && ehdr.rt_count <= 16u32)
-    assert(status[14] == 1u32)
+    assert(status[14] == 0u32)
     assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
-    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32 && mcnt[2] > 0u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] == 0u32 && mcnt[2] == 0u32)
 
     assert(mango_web_resize(h, 1920u32, 1010u32) == 1u32)
     let ok_rs2 = mango_web_step_and_render(
@@ -185,7 +186,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     assert(ok_rs2 == 1u32)
     assert(ehdr.rt_count > 0u32 && ehdr.rt_count <= 16u32)
     assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
-    assert(mcnt[0] > 0u32 && mcnt[1] > 0u32 && mcnt[2] > 0u32)
+    assert(mcnt[0] > 0u32 && mcnt[1] == 0u32 && mcnt[2] == 0u32)
 
     // Same-size cache invalidation (used on WebGPU -> WebGL2 backend fallback) re-exports retained meshes & textures
     assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
@@ -234,33 +235,37 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     let h = mango_web_create(160u32, 90u32, 0u32, 3u32)
     assert(h != 0u64)
 
-    // balanced: ssao/dof/bloom off -> god_rays/mist/cas disabled
+    // balanced: ssao/dof/bloom off -> god_rays/mist/cas disabled, shadow map 512
     assert(mango_web_set_graphics_options(h, 0u32, 0u32, 0u32, 0u32) == 1u32)
     let .Some(s1) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(!s1.renderer.config.enable_ssao && !s1.renderer.config.enable_dof && !s1.renderer.config.enable_bloom)
     assert(!s1.renderer.config.enable_god_rays && !s1.renderer.config.enable_mist && !s1.renderer.config.enable_cas)
+    assert(s1.renderer.config.shadow_map_size == 512u32)
     let _ = std.hot.try_box_put(h, move s1)
 
-    // high: god_rays + mist on, cas off; gtao off, dof on, bloom off
+    // high: god_rays + mist on, cas off, shadow map 768; gtao off, dof on, bloom off
     assert(mango_web_set_graphics_options(h, 1u32, 0u32, 1u32, 0u32) == 1u32)
     let .Some(s2) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(!s2.renderer.config.enable_ssao && s2.renderer.config.enable_dof && !s2.renderer.config.enable_bloom)
     assert(s2.renderer.config.enable_god_rays && s2.renderer.config.enable_mist && !s2.renderer.config.enable_cas)
+    assert(s2.renderer.config.shadow_map_size == 768u32)
     let _ = std.hot.try_box_put(h, move s2)
 
-    // Options persist across mango_web_resize rebuilds and bloom chain stays allocated
+    // Options and shadow map size persist across in-place mango_web_resize and bloom chain stays allocated
     assert(mango_web_resize(h, 192u32, 108u32) == 1u32)
     let .Some(s3) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(!s3.renderer.config.enable_ssao && s3.renderer.config.enable_dof && !s3.renderer.config.enable_bloom)
     assert(s3.renderer.config.enable_god_rays && s3.renderer.config.enable_mist && !s3.renderer.config.enable_cas)
+    assert(s3.renderer.config.shadow_map_size == 768u32)
     assert(s3.renderer.bloom.mips.len() > 0u64)
     let _ = std.hot.try_box_put(h, move s3)
 
-    // ultra: all enabled
+    // ultra: all enabled, shadow map 1024
     assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 1u32) == 1u32)
     let .Some(s4) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(s4.renderer.config.enable_ssao && s4.renderer.config.enable_dof && s4.renderer.config.enable_bloom)
     assert(s4.renderer.config.enable_god_rays && s4.renderer.config.enable_mist && s4.renderer.config.enable_cas)
+    assert(s4.renderer.config.shadow_map_size == 1024u32)
     let _ = std.hot.try_box_put(h, move s4)
 
     assert(mango_web_destroy(h) == 1u32)

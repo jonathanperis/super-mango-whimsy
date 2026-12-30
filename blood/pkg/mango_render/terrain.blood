@@ -1190,10 +1190,10 @@ pub fn build_stage_terrain_gpu_ex(
             }
             // Grounded cobbles & embedded cutaway cliff pebbles (Meadow only so Canopy roots stay clear)
             if is_meadow {
-                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 0.5f32, 1.18f32, 0.76f32, 0.80f32), fletch_core.Rgba.rgb(152u8, 114u8, 84u8))
-                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 2.1f32, 1.14f32, 0.72f32, 0.80f32), fletch_core.Rgba.rgb(132u8, 96u8, 70u8))
-                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 1.3f32, 0.96f32, 0.64f32, 0.72f32), fletch_core.Rgba.rgb(142u8, 106u8, 78u8))
-                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 2.8f32, 0.94f32, 0.62f32, 0.72f32), fletch_core.Rgba.rgb(124u8, 90u8, 66u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 0.5f32, 1.38f32, 0.88f32, 0.90f32), fletch_core.Rgba.rgb(154u8, 142u8, 130u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.35f32, floor_top_y - 0.14f32, FLOOR_Z_CENTER + 0.855f32, 2.1f32, 1.34f32, 0.84f32, 0.88f32), fletch_core.Rgba.rgb(132u8, 122u8, 114u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x0 + 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 1.3f32, 1.12f32, 0.74f32, 0.80f32), fletch_core.Rgba.rgb(150u8, 138u8, 126u8))
+                add_prop(mut foreground_groups, "pebble", compose_trs(x1 - 0.18f32, floor_top_y - 0.22f32, FLOOR_Z_CENTER + 0.850f32, 2.8f32, 1.10f32, 0.72f32, 0.80f32), fletch_core.Rgba.rgb(128u8, 118u8, 110u8))
                 append_meadow_cliff_pebbles(mut foreground_groups, x0, x1, floor_top_y, world_w3d, span_seed)
             }
             span_seed = span_seed + 17i32

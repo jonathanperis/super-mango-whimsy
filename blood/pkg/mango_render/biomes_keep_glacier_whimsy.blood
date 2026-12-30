@@ -442,9 +442,9 @@ priv fn bk_glacier_floating_isle(mut op: fletch_3d.Mesh3D, mut em_cool: fletch_3
 }
 
 priv fn bk_whimsy_sky_ribbons(mut au: fletch_3d.Mesh3D, world_w3d: f32) {
-    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 2.25f32, 1.45f32, -11.4f32, 0.68f32, 0.5f32, fletch_core.Rgba.rgb(242u8, 86u8, 198u8), fletch_core.Rgba.rgb(68u8, 224u8, 248u8), 116.0f32)
-    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 3.35f32, 1.40f32, -12.8f32, 0.58f32, 2.1f32, fletch_core.Rgba.rgb(68u8, 224u8, 248u8), fletch_core.Rgba.rgb(255u8, 220u8, 128u8), 132.0f32)
-    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 2.86f32, 1.25f32, -10.6f32, 0.52f32, 3.7f32, fletch_core.Rgba.rgb(255u8, 220u8, 128u8), fletch_core.Rgba.rgb(242u8, 86u8, 198u8), 96.0f32)
+    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 2.25f32, 1.45f32, -9.4f32, 0.68f32, 0.5f32, fletch_core.Rgba.rgb(242u8, 86u8, 198u8), fletch_core.Rgba.rgb(68u8, 224u8, 248u8), 136.0f32)
+    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 3.35f32, 1.40f32, -10.8f32, 0.58f32, 2.1f32, fletch_core.Rgba.rgb(68u8, 224u8, 248u8), fletch_core.Rgba.rgb(255u8, 220u8, 128u8), 152.0f32)
+    bk_translucent_aurora(mut au, -8.0f32, world_w3d + 10.0f32, 2.86f32, 1.25f32, -8.8f32, 0.52f32, 3.7f32, fletch_core.Rgba.rgb(255u8, 220u8, 128u8), fletch_core.Rgba.rgb(242u8, 86u8, 198u8), 114.0f32)
     let note_c = fletch_core.Rgba.new(255u8, 248u8, 204u8, 246u8)
     let nx: f32 = -2.0f32
     let ni: i32 = 0i32
@@ -491,7 +491,7 @@ priv fn bk_starlight_brazier(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Me
 priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, floor_top: f32) {
         // Moody gothic indigo-slate vaulted interior hall framing bright silver-slate playable ledges
         let wall_c = fletch_core.Rgba.rgb(30u8, 42u8, 74u8)
-        let vault_c = fletch_core.Rgba.rgb(24u8, 34u8, 62u8)
+        let vault_c = fletch_core.Rgba.rgb(20u8, 28u8, 52u8)
         let pier_c = fletch_core.Rgba.rgb(58u8, 72u8, 108u8)
         let iron_c = fletch_core.Rgba.rgb(62u8, 68u8, 92u8)
         let bronze_c = fletch_core.Rgba.rgb(186u8, 142u8, 76u8)
@@ -532,8 +532,8 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
             bk_taper_cyl(mut op, math.Vec3.new(bay_x, ty - 0.55f32, -4.35f32), 0.14f32, 0.32f32, 0.42f32, 10u32, iron_c, bronze_c)
             bk_arch_ring(mut op, math.Vec3.new(bay_x, ty - 0.13f32, -4.35f32), 0.28f32, 0.34f32, 0.05f32, 12u32, 0.0f32, 6.2831853f32, bronze_c)
             bk_sculpted_torch_flame(mut em_warm, math.Vec3.new(bay_x, ty - 0.04f32, -4.35f32), bi)
-            bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.18f32), 0.78f32, 0.82f32, 20u32, fletch_core.Rgba.new(255u8, 146u8, 46u8, 48u8), fletch_core.Rgba.new(255u8, 92u8, 18u8, 0u8))
-            bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.16f32), 0.34f32, 0.38f32, 20u32, fletch_core.Rgba.new(255u8, 212u8, 112u8, 96u8), fletch_core.Rgba.new(255u8, 132u8, 36u8, 0u8))
+            bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.18f32), 0.78f32, 0.82f32, 20u32, fletch_core.Rgba.new(255u8, 146u8, 46u8, 22u8), fletch_core.Rgba.new(255u8, 92u8, 18u8, 0u8))
+            bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.16f32), 0.34f32, 0.38f32, 20u32, fletch_core.Rgba.new(255u8, 212u8, 112u8, 46u8), fletch_core.Rgba.new(255u8, 132u8, 36u8, 0u8))
             extra_lights.push(mango_core.LocalLightInput {
                 id: "keep_torch_${bi}", x: bay_x.to_f64(), y: (ty + 0.5f32).to_f64(), z: -3.2,
                 radius: 13.4, color_hex: "#FFA03A", intensity: 11.6,
@@ -553,7 +553,7 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
         }
         for ai in 0..stage.axe_traps.len() {
             let ax = stage.axe_traps[ai]
-            bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, fletch_core.Rgba.rgb(78u8, 92u8, 128u8), fletch_core.Rgba.rgb(46u8, 54u8, 78u8), fletch_core.Rgba.rgb(212u8, 59u8, 64u8))
+            bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, surface_top_y_at_px(stage, ax.pillar_x_px), fletch_core.Rgba.rgb(78u8, 92u8, 128u8), fletch_core.Rgba.rgb(46u8, 54u8, 78u8), fletch_core.Rgba.rgb(212u8, 59u8, 64u8))
         }
         if stage.has_last_star {
             let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()
@@ -697,9 +697,9 @@ priv fn bk_build_frostbite_glacier(stage: view StageVisualData, mut op: fletch_3
             let ax = stage.axe_traps[ai]
             let ax_x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
             let ax_y = mango_core.wy(ax.y_px.to_f64()).to_f32()
-            bk_biome_axe_arch(mut op, mut em_cool, ax_x, ax_y, -0.46f32, fletch_core.Rgba.rgb(166u8, 214u8, 246u8), fletch_core.Rgba.rgb(118u8, 178u8, 224u8), fletch_core.Rgba.rgb(140u8, 248u8, 255u8))
-            // Sculpted snow cap seated atop housing crown + shoulder snow cushions + subtle outer haunch icicles
-            bk_sphere(mut op, math.Vec3.new(ax_x, ax_y + 0.34f32, -0.44f32), 0.34f32, 0.11f32, 0.30f32, 6u32, 9u32, snow_lip_b, snow_lip_t)
+            bk_biome_axe_arch(mut op, mut em_cool, ax_x, ax_y, -0.46f32, surface_top_y_at_px(stage, ax.pillar_x_px), fletch_core.Rgba.rgb(166u8, 214u8, 246u8), fletch_core.Rgba.rgb(118u8, 178u8, 224u8), fletch_core.Rgba.rgb(140u8, 248u8, 255u8))
+            // Sculpted snow cap seated cleanly above housing crown cap slab (ax_y + 0.335) + shoulder snow cushions + outer haunch icicles
+            bk_sphere(mut op, math.Vec3.new(ax_x, ax_y + 0.39f32, -0.44f32), 0.34f32, 0.085f32, 0.30f32, 6u32, 9u32, snow_lip_b, snow_lip_t)
             bk_sphere(mut op, math.Vec3.new(ax_x - 0.96f32, ax_y - 0.32f32, -0.42f32), 0.32f32, 0.12f32, 0.24f32, 6u32, 9u32, snow_lip_b, snow_lip_t)
             bk_sphere(mut op, math.Vec3.new(ax_x + 0.96f32, ax_y - 0.32f32, -0.42f32), 0.32f32, 0.12f32, 0.24f32, 6u32, 9u32, snow_lip_b, snow_lip_t)
             bk_cone(mut em_cool, math.Vec3.new(ax_x - 0.84f32, ax_y - 0.44f32, -0.34f32), 0.048f32, -0.24f32, 6u32, ic_t, ic_b)
@@ -845,7 +845,7 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
             let ax = stage.axe_traps[ai]
             let ax_wx = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
             let ax_wy = mango_core.wy(ax.y_px.to_f64()).to_f32()
-            bk_biome_axe_arch(mut op, mut em_warm, ax_wx, ax_wy, -0.46f32, fletch_core.Rgba.rgb(168u8, 144u8, 202u8), fletch_core.Rgba.rgb(204u8, 160u8, 74u8), gold_hi)
+            bk_biome_axe_arch(mut op, mut em_warm, ax_wx, ax_wy, -0.46f32, surface_top_y_at_px(stage, ax.pillar_x_px), fletch_core.Rgba.rgb(168u8, 144u8, 202u8), fletch_core.Rgba.rgb(204u8, 160u8, 74u8), gold_hi)
             bk_whimsy_axe_finial(mut op, mut em_warm, ax_wx, ax_wy, -0.46f32)
         }
         if stage.has_last_star {

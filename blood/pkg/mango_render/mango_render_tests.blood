@@ -1682,19 +1682,22 @@ test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and s
     let em = bk_empty()
     let cy = 2.0f32
     let cz = -0.46f32
-    bk_biome_axe_arch(mut op, mut em, 0.0f32, cy, cz, fletch_core.Rgba.rgb(166u8, 214u8, 246u8), fletch_core.Rgba.rgb(118u8, 178u8, 224u8), fletch_core.Rgba.rgb(140u8, 248u8, 255u8))
+    bk_biome_axe_arch(mut op, mut em, 0.0f32, cy, cz, -0.55f32, fletch_core.Rgba.rgb(166u8, 214u8, 246u8), fletch_core.Rgba.rgb(118u8, 178u8, 224u8), fletch_core.Rgba.rgb(140u8, 248u8, 255u8))
     assert op.vertices.len() > 100u64 && em.vertices.len() > 24u64
     let min_z = 999.0f32
     let max_z = -999.0f32
     let max_y = -999.0f32
+    let min_y = 999.0f32
     for vi in 0..op.vertices.len() {
         let p = op.vertices[vi].pos
         if p.z < min_z { min_z = p.z }
         if p.z > max_z { max_z = p.z }
         if p.y > max_y { max_y = p.y }
+        if p.y < min_y { min_y = p.y }
     }
     assert min_z <= cz && max_z >= FLOOR_Z_CENTER + 0.12f32
     assert max_y < cy + 0.55f32
+    assert min_y <= -0.55f32
     let em_max_y = -999.0f32
     for vi in 0..em.vertices.len() {
         let py = em.vertices[vi].pos.y
@@ -1765,6 +1768,87 @@ test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and s
             assert sum / (64u64 * 36u64 * 3u64) > 20u64
             r.unload()
         }
+        bank.unload()
+    }
+}
+
+test "PR88 pier grounding, smoke normals, in-place resize, direct output grade, and W3/W4 palettes" {
+    let op_deep = bk_empty()
+    let em_deep = bk_empty()
+    bk_biome_axe_arch(
+        mut op_deep, mut em_deep, 0.0f32, 2.0f32, -0.46f32, -1.20f32,
+        fletch_core.Rgba.rgb(110u8, 118u8, 134u8),
+        fletch_core.Rgba.rgb(74u8, 82u8, 96u8),
+        fletch_core.Rgba.rgb(255u8, 132u8, 48u8),
+    )
+    let deep_min_y = 999.0f32
+    for vi in 0..op_deep.vertices.len() {
+        let py = op_deep.vertices[vi].pos.y
+        if py < deep_min_y { deep_min_y = py }
+    }
+    assert deep_min_y <= -1.20f32
+
+    let puff = bk_empty()
+    bk_smoke_puff(
+        mut puff, math.Vec3.ZERO, 0.8f32, 0.6f32, 0.7f32, 10u32, 14u32, 7i32,
+        fletch_core.Rgba.rgb(120u8, 120u8, 132u8),
+        fletch_core.Rgba.rgb(220u8, 222u8, 232u8),
+    )
+    assert puff.vertices.len() > 100u64
+    for vi in 0..puff.vertices.len() {
+        let n = puff.vertices[vi].normal
+        let nl = n.length()
+        assert nl > 0.90f32 && nl < 1.10f32
+        assert n.y > -0.80f32
+    }
+
+    let w3 = palette_for_biome(.MagmaBasalt)
+    assert w3.bottom_bounce_strength >= 0.55f32
+    let w4 = palette_for_biome(.CloudspireSkyway)
+    assert w4.sky_zenith.r <= 30u8 && w4.sky_zenith.b >= 200u8
+    assert w4.sky_valley.r >= 200u8 && w4.sky_valley.g >= 225u8 && w4.sky_valley.b >= 240u8
+
+    provide { fletch.Headless.Software(80u32, 48u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let st = builtin_stage_1_1_visual()
+        let cfg = RenderPipelineConfig {
+            width: 64u32,
+            height: 36u32,
+            msaa_samples: 1u32,
+            shadow_map_size: 512u32,
+            enable_csm: false,
+            enable_hdr_postfx: true,
+            enable_god_rays: true,
+            enable_dof: false,
+            enable_bloom: true,
+            enable_cas: false,
+            enable_ssao: false,
+            enable_mist: true,
+            enable_vignette: true,
+            use_unique_post_rts: true,
+        }
+        let r = DioramaRenderer.create(cfg, move st)
+        let gaps_before = r.terrain.gap_centers_x.len()
+        let kit_before = r.kit.opaque_verts
+        let shaders_before = r.shaders.loaded_count
+        r.resize(80u32, 48u32)
+        assert r.config.width == 80u32 && r.config.height == 48u32
+        assert r.terrain.gap_centers_x.len() == gaps_before
+        assert r.kit.opaque_verts == kit_before
+        assert r.shaders.loaded_count == shaders_before && shaders_before == 10u32
+        assert r.bloom.mips.len() > 0u64
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+        let img = fletch.Headless.snapshot_image()
+        let sum: u64 = 0u64
+        for y in 0..48u32 {
+            for x in 0..80u32 {
+                let c = fletch_2d.image_get_pixel(img, x, y)
+                sum = sum + c.r.to_u64() + c.g.to_u64() + c.b.to_u64()
+            }
+        }
+        assert sum / (80u64 * 48u64 * 3u64) > 16u64
+        r.unload()
         bank.unload()
     }
 }
