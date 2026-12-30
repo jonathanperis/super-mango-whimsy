@@ -614,6 +614,13 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
                 rx4 = rx4 + 1.4f32
             }
         }
+        for gi in 0..gap_xs.len() {
+            let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+            let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+            if bk_gap_has_fire_flame(stage, gx0, gx1) {
+                bk_ember_bedrock(mut op, mut em_warm, (gx0 + gx1) * 0.5f32, WATER_SURFACE_Y, FLOOR_Z_CENTER, gx1 - gx0)
+            }
+        }
         if stage.has_last_star {
             let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()
             let gy_base = surface_top_y_at_px(stage, stage.last_star.x_px)

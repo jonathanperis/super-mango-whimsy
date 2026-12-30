@@ -665,11 +665,36 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         // Warm creamy-golden mid-valley mist plane + lower gorge cyan-sky mist separating foreground, hills & distant peaks
         bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -0.60f32, 3.2f32, -10.8f32, fletch_core.Rgba.rgb(246u8, 236u8, 210u8), 44u8)
         bk_mist_plane(mut aurora, -16.0f32, world_w3d + 16.0f32, -2.35f32, 2.2f32, 0.45f32, fletch_core.Rgba.rgb(200u8, 236u8, 255u8), 46u8)
-        // Sculpted limestone spillway culverts (translucent waterfall plunge foam is rendered via `plunge_foam_gpu` billboard cards!)
+        // Timber Mill A-frame gable & adjacent cedar log piles behind tw >= 3, th == 2 saw terraces
+        for pi_tm in 0..stage.platforms.len() {
+            let pl_tm = stage.platforms[pi_tm]
+            if pl_tm.is_pillar || pl_tm.tile_width < 3u32 || pl_tm.tile_height != 2u32 { continue }
+            let tx0 = mango_core.wx(pl_tm.x_px.to_f64()).to_f32()
+            let tw_f = pl_tm.tile_width.to_f32()
+            let tx_mid = tx0 + tw_f * 0.5f32
+            if bk_in_gap_span(tx_mid, 1.0f32, gap_xs, gap_w) { continue }
+            if stage.has_last_star && std.f32.abs(tx_mid - goal_x_f) < 3.0f32 { continue }
+            bk_timber_mill_gable(mut op, mut em_warm, tx_mid, floor_top, -1.62f32)
+            let log_l = tx0 - 0.62f32
+            let log_r = tx0 + tw_f + 0.62f32
+            if log_l > 0.8f32 && !bk_in_gap_span(log_l, 0.45f32, gap_xs, gap_w) {
+                bk_log_pile(mut op, log_l, floor_top, -1.48f32, 0.14f32)
+            } else if log_r < world_w3d - 0.8f32 && !bk_in_gap_span(log_r, 0.45f32, gap_xs, gap_w) {
+                bk_log_pile(mut op, log_r, floor_top, -1.48f32, -0.18f32)
+            }
+        }
+        // Sculpted limestone spillway culverts or recessed ember bedrock behind fire-flame chasms
         for gi in 0..gap_xs.len() {
-            let gcx = mango_core.wx((gap_xs[gi] + gap_w * 0.5f32).to_f64()).to_f32()
-            let hw = mango_core.wsize((gap_w * 0.5f32).to_f64()).to_f32()
-            bk_spillway_culvert(mut op, gcx, hw)
+            let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+            let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+            let gcx = (gx0 + gx1) * 0.5f32
+            let gw = gx1 - gx0
+            let hw = gw * 0.5f32
+            if bk_gap_has_fire_flame(stage, gx0, gx1) {
+                bk_ember_bedrock(mut op, mut em_warm, gcx, WATER_SURFACE_Y, FLOOR_Z_CENTER, gw)
+            } else {
+                bk_spillway_culvert(mut op, gcx, hw)
+            }
         }
         if stage.has_wonder_flower {
             let fx = mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()
@@ -688,7 +713,13 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         }
         for ai in 0..stage.axe_traps.len() {
             let ax = stage.axe_traps[ai]
-            bk_axe_gantry(mut op, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32)
+            let ax_x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
+            let ax_y = mango_core.wy(ax.y_px.to_f64()).to_f32()
+            if bk_find_nearest_spire_cx(stage, ax_x, ax_y) is .Some(scx) {
+                bk_axe_cantilever(mut op, ax_x, ax_y, FLOOR_Z_CENTER, scx - ax_x)
+            } else {
+                bk_axe_gantry(mut op, ax_x, ax_y, -0.46f32)
+            }
         }
         for sri in 0..stage.spike_rows.len() {
             let sr = stage.spike_rows[sri]
@@ -870,6 +901,23 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
                 bx2 = bx2 + 3.4f32
             } else {
                 bx2 = bx2 + 1.0f32
+            }
+        }
+        for gi in 0..gap_xs.len() {
+            let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+            let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+            if bk_gap_has_fire_flame(stage, gx0, gx1) {
+                bk_ember_bedrock(mut op, mut em_warm, (gx0 + gx1) * 0.5f32, WATER_SURFACE_Y, FLOOR_Z_CENTER, gx1 - gx0)
+            }
+        }
+        for ai in 0..stage.axe_traps.len() {
+            let ax = stage.axe_traps[ai]
+            let ax_x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
+            let ax_y = mango_core.wy(ax.y_px.to_f64()).to_f32()
+            if bk_find_nearest_spire_cx(stage, ax_x, ax_y) is .Some(scx) {
+                bk_axe_cantilever(mut op, ax_x, ax_y, FLOOR_Z_CENTER, scx - ax_x)
+            } else {
+                bk_axe_gantry(mut op, ax_x, ax_y, -0.46f32)
             }
         }
         if stage.has_last_star {

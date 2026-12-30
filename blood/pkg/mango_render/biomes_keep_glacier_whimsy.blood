@@ -693,6 +693,13 @@ priv fn bk_build_frostbite_glacier(stage: view StageVisualData, mut op: fletch_3
                 }
             }
         }
+        for gi in 0..gap_xs.len() {
+            let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+            let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+            if bk_gap_has_fire_flame(stage, gx0, gx1) {
+                bk_ember_bedrock(mut op, mut em_warm, (gx0 + gx1) * 0.5f32, WATER_SURFACE_Y, FLOOR_Z_CENTER, gx1 - gx0)
+            }
+        }
         for ai in 0..stage.axe_traps.len() {
             let ax = stage.axe_traps[ai]
             let ax_x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
