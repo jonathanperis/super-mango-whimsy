@@ -47,19 +47,116 @@ priv fn is_packaged_launch() -> bool needs { std.sys.Env } {
     }
 }
 
-priv fn update_rich_presence(stage_name: str, biome: mango_core.BiomeId, endless_streak: u32) needs { mango_steam.MangoSteamSys } {
-    let biome_s = mango_core.biome_id_to_str(biome)
-    let status = if endless_streak > 0u32 {
-        "Endless Streak ${endless_streak} - ${stage_name}"
-    } else {
-        "Playing ${stage_name}"
+@derive(Copy, Eq)
+priv enum SteamPresenceMode {
+    Playing
+    Building
+    Playtesting
+    Endless
+}
+
+priv fn biome_display_name(biome: mango_core.BiomeId) -> str {
+    match biome {
+        .SunpetalMeadow => "Sunpetal Meadow",
+        .CanopyGlade => "Canopy Glade",
+        .MagmaBasalt => "Magma Basalt Depths",
+        .CloudspireSkyway => "Cloudspire Skyway",
+        .ObsidianKeep => "Obsidian Keep",
+        .FrostbiteGlacier => "Frostbite Glacier",
+        .StarlightWhimsy => "Starlight Whimsy",
     }
+}
+
+priv fn format_phase_code(world: u32, phase: u32, stage_id: str) -> str {
+    if world > 0u32 && phase > 0u32 {
+        "${world}-${phase}"
+    } else {
+        stage_id.clone()
+    }
+}
+
+priv fn presence_mode_for_state(in_studio: bool, studio_mode: mango_studio_core.StudioMode, endless_active: bool) -> SteamPresenceMode {
+    if in_studio {
+        if studio_mode == .Playtest { .Playtesting } else { .Building }
+    } else if endless_active {
+        .Endless
+    } else {
+        .Playing
+    }
+}
+
+priv fn update_rich_presence(
+    stage_name: str,
+    phase_code: str,
+    biome: mango_core.BiomeId,
+    mode: SteamPresenceMode,
+    endless_streak: u32,
+) needs { mango_steam.MangoSteamSys } {
+    let biome_s = mango_core.biome_id_to_str(biome)
+    let biome_disp = biome_display_name(biome)
+    let display_tok = match mode {
+        .Endless => "#Status_Endless",
+        .Playtesting => "#Status_Playtesting",
+        .Building => "#Status_Building",
+        .Playing => "#Status_Playing",
+    }
+    let status = match mode {
+        .Endless => "Endless Challenge · Streak ${endless_streak} in ${biome_disp}",
+        .Playtesting => "Playtesting in ${biome_disp}",
+        .Building => "Building in ${biome_disp}",
+        .Playing => "Playing ${phase_code} - ${stage_name}",
+    }
+    let streak_s = "${endless_streak}"
     let sb: [u8] = status
+    let db: [u8] = display_tok
     let bb: [u8] = biome_s
+    let bnb: [u8] = biome_disp
+    let pcb: [u8] = phase_code
     let nb: [u8] = stage_name
+    let stb: [u8] = streak_s
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("steam_display", db)
     let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("status", sb)
     let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("biome", bb)
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("biome_name", bnb)
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("phase_code", pcb)
     let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("stage_name", nb)
+    let _ = mango_steam.MangoSteamSys.friends_set_rich_presence("streak", stb)
+}
+
+priv fn trigger_deck_osk_if_needed(
+    prev_modal: mango_studio_core.StudioModal,
+    cur_modal: mango_studio_core.StudioModal,
+) -> bool needs { mango_steam.MangoSteamSys } {
+    if cur_modal == prev_modal { return false }
+    let needs_osk = cur_modal == .SharePack || cur_modal == .PackComposer || cur_modal == .CreatorAuth
+    if !needs_osk { return false }
+    if mango_steam.MangoSteamSys.utils_is_steam_deck() == 0 { return false }
+    mango_steam.MangoSteamSys.utils_show_floating_osk(0, 0, 0, 640, 200) != 0
+}
+
+priv fn trigger_step_rumble(
+    prev_hurt: u32,
+    cur_hurt: u32,
+    prev_stomps: u32,
+    rep: view mango_core.MangoFletchStepReport,
+) -> bool needs { mango_steam.MangoSteamSys } {
+    if mango_steam.MangoSteamSys.input_get_connected_count() == 0u32 { return false }
+    if rep.goal_reached {
+        return mango_steam.MangoSteamSys.input_trigger_vibration(0u32, 42000u32, 42000u32) != 0
+    }
+    if rep.hurt || cur_hurt > prev_hurt {
+        return mango_steam.MangoSteamSys.input_trigger_vibration(0u32, 52000u32, 36000u32) != 0
+    }
+    if rep.ground_pound_landed {
+        return mango_steam.MangoSteamSys.input_trigger_vibration(0u32, 46000u32, 28000u32) != 0
+    }
+    if rep.stomps > prev_stomps {
+        return mango_steam.MangoSteamSys.input_trigger_vibration(0u32, 28000u32, 34000u32) != 0
+    }
+    if rep.bounced {
+        return mango_steam.MangoSteamSys.input_trigger_vibration(0u32, 18000u32, 24000u32) != 0
+    }
+    false
 }
 
 priv fn read_cloud_storage_bytes() -> (bool, Vec<u8>) needs { mango_steam.MangoSteamSys } {
@@ -629,6 +726,7 @@ pub fn run_interactive(
         return
     }
     let steam_ok = mango_steam.init_offline(app_id)
+    let _ = mango_steam.MangoSteamSys.input_init()
     let tracker = mango_core.SteamProgressTracker.new()
     // Read & hydrate Cloud Save envelope if present on boot
     let (boot_ok, boot_remote) = read_cloud_storage_bytes()
@@ -696,7 +794,12 @@ pub fn run_interactive(
         hud.endless_lives = init_lives
         hud.endless_score = init_score
     }
-    update_rich_presence(st.doc.name, st.doc.biome, endless.streak)
+    let init_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
+    let init_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
+    update_rich_presence(st.doc.name, init_pc, st.doc.biome, init_mode, endless.streak)
+    let prev_in_studio = in_studio
+    let prev_studio_mode = st.mode
+    let prev_modal = st.modal
 
     let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
     let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
@@ -733,6 +836,8 @@ pub fn run_interactive(
         ui.begin_frame()
         if in_studio {
             let sr = mango_studio.draw_studio_frame(mut ui, vp, mut st)
+            let _ = trigger_deck_osk_if_needed(prev_modal, st.modal)
+            prev_modal = st.modal
             handle_workshop_actions(mut st, sr, mut tracker)
             let gp_nav = read_studio_gamepad_nav(dt)
             let trig_now = gp_nav.toggle_playtest
@@ -776,7 +881,7 @@ pub fn run_interactive(
                         hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
                         hud.toast_text = "Pack 1/${psn.total_stages} - Lives ${psn.lives_remaining}"
                         toast_timer = 2.4f32
-                        update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                        update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Playing, 0u32)
                     }
                 } else {
                     st.status_banner = "Pack stage decode failed"
@@ -908,13 +1013,18 @@ pub fn run_interactive(
                 hud.victory = false
                 hud.game_over = false
                 hud.stage_picker_open = false
-                update_rich_presence(hud.stage_name, hud.biome, if endless.is_active() { endless.streak } else { 0u32 })
+                let rl_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
+                let rl_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
+                update_rich_presence(hud.stage_name, rl_pc, hud.biome, rl_mode, if endless.is_active() { endless.streak } else { 0u32 })
             } else {
                 if st.mode == .Playtest && st.modal == .None {
                     let (p_inp, _) = read_live_gameplay_input()
                     let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
                     p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
+                    let pt_prev_hurt = fw.hurt_count
+                    let pt_prev_stomps = fw.stomps
                     let rep = fw.step(p_inp, dt)
+                    let _ = trigger_step_rumble(pt_prev_hurt, fw.hurt_count, pt_prev_stomps, rep)
                     audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
                     renderer.on_step_fx(rep, fw, dt)
                     mango_facing_right = rep.facing_dir >= 0i8
@@ -999,11 +1109,13 @@ pub fn run_interactive(
                 let prev_coins = fw.coins_collected
                 let prev_wc = fw.wonder_coins_collected
                 let prev_stomps = fw.stomps
+                let prev_hurt = fw.hurt_count
                 let prev_keys = fw.keys_collected
                 let prev_ps = fw.p_switches_triggered
                 let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
                 p_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
                 let rep = fw.step(p_inp, dt)
+                let _ = trigger_step_rumble(prev_hurt, fw.hurt_count, prev_stomps, rep)
                 audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
                 renderer.on_step_fx(rep, fw, dt)
                 mango_facing_right = rep.facing_dir >= 0i8
@@ -1182,7 +1294,7 @@ pub fn run_interactive(
                     hud.max_hearts = fw.max_hearts
                     hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
                     hud.paused = false; hud.victory = false; hud.game_over = false
-                    update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                    update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Playing, 0u32)
                 } else {
                     saved_campaign_stage_id = if hud.active_world > 0u32 && hud.active_phase > 0u32 {
                         "w${hud.active_world}_p${hud.active_phase}"
@@ -1217,7 +1329,7 @@ pub fn run_interactive(
                         hud.max_hearts = fw.max_hearts
                         hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
                         hud.paused = false; hud.victory = false; hud.game_over = false
-                        update_rich_presence(hud.stage_name, hud.biome, endless.streak)
+                        update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Endless, endless.streak)
                     }
                 }
             }
@@ -1245,7 +1357,7 @@ pub fn run_interactive(
                             hud.active_world = 0u32; hud.active_phase = 0u32
                             hud.stage_name = "${psn.pack_name} (1/${psn.total_stages})"
                             hud.biome = st.doc.biome
-                            update_rich_presence(hud.stage_name, hud.biome, 0u32)
+                            update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Playing, 0u32)
                         }
                     }
                 } else if hud.game_over && endless.is_active() {
@@ -1266,7 +1378,7 @@ pub fn run_interactive(
                         }
                         hud.stage_name = st.doc.name.clone()
                         hud.biome = st.doc.biome
-                        update_rich_presence(hud.stage_name, hud.biome, endless.streak)
+                        update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Endless, endless.streak)
                     }
                 }
                 fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
@@ -1369,13 +1481,23 @@ pub fn run_interactive(
                 hud.max_hearts = fw.max_hearts
                 hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
                 hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
-                update_rich_presence(hud.stage_name, hud.biome, if endless.is_active() { endless.streak } else { 0u32 })
+                let ls_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
+                let ls_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
+                update_rich_presence(hud.stage_name, ls_pc, hud.biome, ls_mode, if endless.is_active() { endless.streak } else { 0u32 })
             }
+        }
+        if in_studio != prev_in_studio || st.mode != prev_studio_mode {
+            let next_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())
+            let next_pc = format_phase_code(hud.active_world, hud.active_phase, st.doc.id)
+            update_rich_presence(hud.stage_name, next_pc, hud.biome, next_mode, if endless.is_active() { endless.streak } else { 0u32 })
+            prev_in_studio = in_studio
+            prev_studio_mode = st.mode
         }
         ui.end_frame()
         fletch_core.end_drawing()
     }
     audio.unload(); renderer.unload(); bank.unload()
     let _ = steam_ok
+    mango_steam.MangoSteamSys.input_shutdown()
     mango_steam.shutdown()
 }

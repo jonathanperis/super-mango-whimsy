@@ -12,7 +12,7 @@ on:
         description: Runtime payload to upload when upload_to_steam is true
         required: false
         type: choice
-        default: electron
+        default: native
         options:
           - electron
           - native
@@ -131,6 +131,25 @@ jobs:
 
       - name: Package Windows unpacked build
         run: npm --prefix desktop run pack:win
+
+      - name: Verify Windows package hygiene
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $winDir = "desktop/release/win-unpacked"
+          if (Get-ChildItem -Path $winDir -Recurse -Filter "steam_appid.txt" -ErrorAction SilentlyContinue) {
+            throw "ERROR: steam_appid.txt must not be packaged in retail builds"
+          }
+          $swDist = "$winDir/resources/app.asar.unpacked/node_modules/steamworks.js/dist"
+          if ((Test-Path "$swDist/linux64") -or (Test-Path "$swDist/osx")) {
+            throw "ERROR: foreign OS steamworks.js binaries were not pruned"
+          }
+          if (-not (Test-Path "$swDist/win64")) {
+            throw "ERROR: missing win64 steamworks.js binary directory"
+          }
+          if (-not (Test-Path "$winDir/Super Mango Whimsy Studio.exe")) {
+            throw "ERROR: missing Super Mango Whimsy Studio.exe"
+          }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -259,6 +278,7 @@ jobs:
           set -euo pipefail
           blood pkg fetch
           blood check apps/mango_linux/
+          blood test --skip-tag display
           blood test --asan pkg/mango_steam/
           mkdir -p ../dist-native/linux/data ../dist-native/linux/tests/fixtures/blood-parity ../dist-native/linux/public
           blood build mango_linux.main --release -o ../dist-native/linux/mango_linux
@@ -327,6 +347,7 @@ jobs:
           set -euo pipefail
           blood pkg fetch
           blood check apps/mango_mac/
+          blood test --skip-tag display
           blood test --asan pkg/mango_steam/
           APP_DIR="../dist-native/macos/Super Mango Whimsy.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/data" "$APP_DIR/Contents/Resources/tests/fixtures/blood-parity" "$APP_DIR/Contents/Resources/public"
@@ -513,6 +534,10 @@ jobs:
           git -C $fletchTmp remote add origin https://github.com/jonathanperis/fletch.git
           git -C $fletchTmp fetch --depth 1 origin $fletchRev
           git -C $fletchTmp checkout FETCH_HEAD
+          $actualFletchRev = (git -C $fletchTmp rev-parse HEAD).Trim()
+          if ($actualFletchRev -ne $fletchRev) {
+            throw "Fetched fletch HEAD mismatch: expected $fletchRev, got $actualFletchRev"
+          }
           if (Test-Path "pkg/fletch_win") { Remove-Item -Recurse -Force "pkg/fletch_win" }
           Copy-Item -Recurse -Force (Join-Path $fletchTmp "pkg/fletch_win") "pkg/fletch_win"
           Remove-Item -Recurse -Force $fletchTmp
@@ -538,6 +563,7 @@ jobs:
           blood pkg lock
           blood pkg fetch
           blood check apps/mango_win/
+          blood test --skip-tag display
           blood test pkg/mango_steam/
           New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data", "..\dist-native\windows\tests\fixtures\blood-parity", "..\dist-native\windows\public" | Out-Null
           $outExe = Join-Path (Resolve-Path "..\dist-native\windows").Path "mango_win.exe"
@@ -593,14 +619,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download Linux build (Electron)
-        if: inputs.runtime != 'native'
+        if: inputs.runtime == 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-linux-unpacked
           path: desktop/release
 
       - name: Extract Linux build preserving executable bits (Electron)
-        if: inputs.runtime != 'native'
+        if: inputs.runtime == 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/steam-linux-unpacked.tar.gz
@@ -611,21 +637,21 @@ jobs:
           fi
 
       - name: Download Windows build (Electron)
-        if: inputs.runtime != 'native'
+        if: inputs.runtime == 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-win-unpacked
           path: desktop/release/win-unpacked
 
       - name: Download macOS build (Electron)
-        if: inputs.runtime != 'native'
+        if: inputs.runtime == 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: steam-macos-unpacked
           path: desktop/release
 
       - name: Extract macOS build preserving executable bits (Electron)
-        if: inputs.runtime != 'native'
+        if: inputs.runtime == 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/steam-macos-unpacked.tar.gz
@@ -639,14 +665,14 @@ jobs:
           test -x "desktop/release/mac-unpacked/Super Mango Whimsy Studio.app/Contents/MacOS/Super Mango Whimsy Studio"
 
       - name: Download Linux build (Native Blood)
-        if: inputs.runtime == 'native'
+        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-linux
           path: desktop/release
 
       - name: Extract Linux build preserving executable bits (Native Blood)
-        if: inputs.runtime == 'native'
+        if: inputs.runtime != 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/mango-native-linux.tar.gz
@@ -657,21 +683,21 @@ jobs:
           ! find desktop/release/linux-unpacked -name 'steam_appid.txt' | grep -q .
 
       - name: Download Windows build (Native Blood)
-        if: inputs.runtime == 'native'
+        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-windows
           path: desktop/release/win-unpacked
 
       - name: Download macOS build (Native Blood)
-        if: inputs.runtime == 'native'
+        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-macos
           path: desktop/release
 
       - name: Extract & verify macOS/Windows builds (Native Blood)
-        if: inputs.runtime == 'native'
+        if: inputs.runtime != 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/mango-native-macos.tar.gz
