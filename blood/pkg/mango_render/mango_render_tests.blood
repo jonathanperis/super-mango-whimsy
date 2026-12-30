@@ -3191,6 +3191,25 @@ test "wave39_w2_w3_parity_and_spider_chains" {
     }
     assert rm_front_tris >= 20u64
 
+    let fz_kit = FLOOR_Z_CENTER + 0.94f32
+    let st_star = bk_empty()
+    bk_plump_star5(mut st_star, math.Vec3.new(0.0f32, 0.0f32, fz_kit + 0.118f32), 0.135f32, 0.062f32, 0.050f32, fletch_core.Rgba.rgb(180u8, 128u8, 28u8), fletch_core.Rgba.rgb(255u8, 226u8, 118u8))
+    let star_max_z: f32 = -10.0f32
+    for vi in 0..st_star.vertices.len() {
+        let pz = st_star.vertices[vi].pos.z
+        if pz > star_max_z { star_max_z = pz }
+    }
+    assert star_max_z >= 1.14f32
+
+    let rm_proud = bk_empty()
+    bk_canopy_rim_leaf_drape(mut rm_proud, 0.0f32, 2.0f32, 0.0f32, fz_kit + 0.088f32, 7i32)
+    let leaf_max_z: f32 = -10.0f32
+    for vi in 0..rm_proud.vertices.len() {
+        let pz = rm_proud.vertices[vi].pos.z
+        if pz > leaf_max_z { leaf_max_z = pz }
+    }
+    assert leaf_max_z >= 1.10f32
+
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 
@@ -3226,6 +3245,15 @@ test "wave39_w2_w3_parity_and_spider_chains" {
         let k_w3 = build_biome_kit_gpu_ex(st_w3, false)
         assert k_w3.opaque_verts > 0u64
         k_w3.unload()
+
+        let st_w7 = builtin_stage_1_1_visual()
+        st_w7.biome = .StarlightWhimsy
+        st_w7.platforms = [
+            TerrainPlatformDesc { x_px: 488.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false, material_code: 4u8 },
+        ]
+        let k_w7 = build_biome_kit_gpu_ex(st_w7, false)
+        assert k_w7.opaque_verts > 0u64
+        k_w7.unload()
     }
 }
 

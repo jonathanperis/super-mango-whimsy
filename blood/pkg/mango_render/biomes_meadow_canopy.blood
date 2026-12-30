@@ -1108,12 +1108,12 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
             let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
             let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
             if gx0 - 0.14f32 > span_x0 + 0.35f32 {
-                bk_canopy_rim_leaf_drape(mut op, span_x0, gx0 - 0.14f32, floor_top, front_z, gi.to_i32() * 19i32 + 3i32)
+                bk_canopy_rim_leaf_drape(mut op, span_x0, gx0 - 0.14f32, floor_top, front_z + 0.088f32, gi.to_i32() * 19i32 + 3i32)
             }
             if gx1 + 0.14f32 > span_x0 { span_x0 = gx1 + 0.14f32 }
         }
         if world_w3d > span_x0 + 0.35f32 {
-            bk_canopy_rim_leaf_drape(mut op, span_x0, world_w3d, floor_top, front_z, gap_xs.len().to_i32() * 19i32 + 11i32)
+            bk_canopy_rim_leaf_drape(mut op, span_x0, world_w3d, floor_top, front_z + 0.088f32, gap_xs.len().to_i32() * 19i32 + 11i32)
         }
         for pi_t in 0..stage.platforms.len() {
             let pl = stage.platforms[pi_t]
@@ -1121,7 +1121,7 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
             let px0 = mango_core.wx(pl.x_px.to_f64()).to_f32()
             let pw = pl.tile_width.to_f32()
             let p_top = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
-            bk_canopy_rim_leaf_drape(mut op, px0 + 0.08f32, px0 + pw - 0.08f32, p_top, front_z + 0.055f32, pi_t.to_i32() + 41i32)
+            bk_canopy_rim_leaf_drape(mut op, px0 + 0.08f32, px0 + pw - 0.08f32, p_top, front_z + 0.088f32, pi_t.to_i32() + 41i32)
         }
         // F19: detached floating overhead sky twigs intentionally omitted.
         let _ = fg_boughs
