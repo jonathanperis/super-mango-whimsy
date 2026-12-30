@@ -398,8 +398,15 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
             }
         }
     }
+    let claimed_fish_gaps: Vec<bool> = Vec.filled(floor_gaps_px.len(), false)
     let fish = parse_pos_list(root, "fish", 290.0f32)
+    for fi in 0..fish.len() {
+        fish[fi].x_px = mango_core.resolve_fish_gap_x_px(fish[fi].x_px, floor_gaps_px, mut claimed_fish_gaps)
+    }
     let faster_fish = parse_pos_list(root, "faster_fish", 290.0f32)
+    for fi in 0..faster_fish.len() {
+        faster_fish[fi].x_px = mango_core.resolve_fish_gap_x_px(faster_fish[fi].x_px, floor_gaps_px, mut claimed_fish_gaps)
+    }
     let keys = parse_pos_list(root, "keys", 160.0f32)
     let p_switches = parse_pos_list(root, "p_switches", 232.0f32)
     let checkpoints = parse_pos_list(root, "checkpoints", 252.0f32)

@@ -27,6 +27,8 @@ pub struct SharedKitMeshes {
     pub spider_crest_gpu: fletch_core.GpuMeshId
     pub bridge_low_rope_gpu: fletch_core.GpuMeshId
     pub glint_octa_gpu: fletch_core.GpuMeshId
+    pub bud_petal_gpu: fletch_core.GpuMeshId
+    pub bud_pollen_pad_gpu: fletch_core.GpuMeshId
 }
 
 pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D } {
@@ -55,6 +57,8 @@ pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D }
     if !s.spider_crest_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.spider_crest_gpu); s.spider_crest_gpu = fletch_core.GpuMeshId.NONE }
     if !s.bridge_low_rope_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bridge_low_rope_gpu); s.bridge_low_rope_gpu = fletch_core.GpuMeshId.NONE }
     if !s.glint_octa_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.glint_octa_gpu); s.glint_octa_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.bud_petal_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bud_petal_gpu); s.bud_petal_gpu = fletch_core.GpuMeshId.NONE }
+    if !s.bud_pollen_pad_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bud_pollen_pad_gpu); s.bud_pollen_pad_gpu = fletch_core.GpuMeshId.NONE }
 }
 
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).

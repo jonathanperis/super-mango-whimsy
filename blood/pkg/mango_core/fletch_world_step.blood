@@ -971,59 +971,89 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 }
             } else if en.kind == FW_ENEMY_FISH {
                 let is_fast = en.is_fast
-                if en.vy < 0.0f32 {
-                    // Wonder Whimsy Bounce knock-down drop
-                    en.vy = en.vy - 16.6667f32 * dt
-                    en.y = en.y + en.vy * dt
-                    if en.y <= en.base_y - 0.35f32 {
-                        en.y = en.base_y - 0.35f32
-                        en.vy = 0.0f32
-                    }
-                    w.pw.set_position(en.body, math.Vec3.new(pos.x, en.y, 0.08f32))
-                    continue
-                }
-                let period = if is_fast { 2.2f32 } else { 2.9f32 }
-                let active_frac = 0.62f32
-                let peak_h = if is_fast { 3.5208f32 } else { 2.4075f32 }
-                let t_cyc = pos_mod_f32(w.time_sec + en.phase, period)
-                let prev_cyc = pos_mod_f32(std.f32.max(0.0f32, w.time_sec - dt) + en.phase, period)
-                let phase01 = t_cyc / period
-                let prev_ph = prev_cyc / period
+                let water_surf_y = 0.72f32
+                let submerge_y = 0.17f32
+                let grav = 16.6667f32
+                let jump_vy = if is_fast { 10.8333f32 } else { 8.9583f32 }
                 let fx_cur = en.x0
-                if prev_ph > 0.04f32 && phase01 <= 0.04f32 && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
-                    fish_breach = true
-                    if !event_world_x_set {
-                        event_world_x = fx_cur
-                        event_world_x_set = true
-                    }
-                }
-                if prev_ph <= active_frac && phase01 > active_frac && std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
-                    fish_dived = true
-                    if !event_world_x_set {
-                        event_world_x = fx_cur
-                        event_world_x_set = true
-                    }
-                }
-                let f_y = if phase01 <= active_frac {
-                    let u = phase01 / active_frac
-                    let fish_qf = flame_qf.with_ignore_collider(en.collider)
-                    let ceil_ray = w.cw.trace_ray(
-                        math.Vec3.new(fx_cur, en.base_y + 0.15f32, 0.08f32),
-                        math.Vec3.Y,
-                        peak_h + 0.30f32,
-                        fish_qf,
-                    )
-                    let eff_peak_h = if ceil_ray.hit && !ceil_ray.start_solid {
-                        std.f32.clamp(ceil_ray.end_pos.y - 0.36f32 - en.base_y, 0.25f32, peak_h)
+                if en.on_ground {
+                    en.hop_timer = en.hop_timer - dt
+                    en.y = submerge_y
+                    en.vy = 0.0f32
+                    if en.hop_timer <= 0.0f32 {
+                        en.on_ground = false
+                        en.y = submerge_y
+                        en.vy = jump_vy
+                        let spd_x = std.f32.max(1.0f32, std.f32.abs(en.vx))
+                        en.vx = if en.vx >= 0.0f32 { -spd_x } else { spd_x }
+                        let launch_p = math.Vec3.new(fx_cur, submerge_y, 0.08f32)
+                        en.prev_pos = launch_p
+                        w.pw.set_position(en.body, launch_p)
                     } else {
-                        peak_h
+                        w.pw.set_position(en.body, math.Vec3.new(fx_cur, submerge_y, 0.08f32))
                     }
-                    en.base_y + 4.0f32 * u * (1.0f32 - u) * eff_peak_h
                 } else {
-                    en.base_y - 0.35f32
+                    let prev_y = en.y
+                    en.vy = en.vy - grav * dt
+                    en.y = en.y + en.vy * dt
+                    // Breach splash crossing upward through water surface
+                    if en.vy > 0.0f32 && prev_y < water_surf_y && en.y >= water_surf_y {
+                        w.emitter.config.origin = math.Vec3.new(fx_cur, water_surf_y, 0.28f32)
+                        let _ = w.emitter.emit_burst(8u32)
+                        if std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
+                            fish_breach = true
+                            if !event_world_x_set {
+                                event_world_x = fx_cur
+                                event_world_x_set = true
+                            }
+                        }
+                    }
+                    // Upward bridge/float-platform underside ceiling deflection + splash burst
+                    if en.vy > 0.0f32 {
+                        let fish_qf = flame_qf.with_ignore_collider(en.collider)
+                        let ceil_ray = w.cw.trace_ray(
+                            math.Vec3.new(fx_cur, en.y, 0.08f32),
+                            math.Vec3.Y,
+                            0.52f32,
+                            fish_qf,
+                        )
+                        if ceil_ray.hit && !ceil_ray.start_solid {
+                            let max_y = ceil_ray.end_pos.y - 0.36f32
+                            if en.y > max_y { en.y = max_y }
+                            en.vy = -std.f32.max(1.0f32, std.f32.abs(en.vy) * 0.25f32)
+                            w.emitter.config.origin = math.Vec3.new(fx_cur, ceil_ray.end_pos.y - 0.06f32, 0.28f32)
+                            let _ = w.emitter.emit_burst(8u32)
+                            if std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
+                                fish_dived = true
+                                if !event_world_x_set {
+                                    event_world_x = fx_cur
+                                    event_world_x_set = true
+                                }
+                            }
+                        }
+                    }
+                    // Re-entry splash crossing downward through water surface
+                    if en.vy < 0.0f32 && prev_y >= water_surf_y && en.y < water_surf_y {
+                        w.emitter.config.origin = math.Vec3.new(fx_cur, water_surf_y, 0.28f32)
+                        let _ = w.emitter.emit_burst(8u32)
+                        if std.f32.abs(fx_cur - w.char_state.pos.x) < 6.4f32 {
+                            fish_dived = true
+                            if !event_world_x_set {
+                                event_world_x = fx_cur
+                                event_world_x_set = true
+                            }
+                        }
+                    }
+                    if en.vy < 0.0f32 && en.y <= submerge_y {
+                        en.y = submerge_y
+                        en.vy = 0.0f32
+                        en.on_ground = true
+                        en.phase = en.phase + 1.37f32
+                        let u_r = pos_mod_f32(std.f32.sin(en.phase * 12.9898f32) * 43758.5453f32, 1.0f32)
+                        en.hop_timer = if is_fast { 1.2f32 + u_r * 1.0f32 } else { 1.6f32 + u_r * 1.2f32 }
+                    }
+                    w.pw.set_position(en.body, math.Vec3.new(fx_cur, en.y, 0.08f32))
                 }
-                en.y = f_y
-                w.pw.set_position(en.body, math.Vec3.new(fx_cur, f_y, 0.08f32))
             } else if en.kind == FW_ENEMY_BIRD || en.kind == FW_ENEMY_FAST_BIRD {
                 let is_fb = en.kind == FW_ENEMY_FAST_BIRD
                 let bvx = if std.f32.abs(en.vx) > 0.01f32 { en.vx } else if is_fb { -1.4583f32 } else { -0.9167f32 }
@@ -2257,6 +2287,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pending_enemy_src_x = w.char_state.pos.x
     for en in mut w.enemies {
         if !en.alive || en.invuln_timer > 0.0f32 { continue }
+        if en.kind == FW_ENEMY_FISH && en.on_ground { continue }
         if w.pw.position(en.body) is .Some(ep) {
             let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.24f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.24f32) }
             if std.f32.abs(p_center.z - ep.z) <= 0.48f32 && aabb_overlap_3d(p_center, p_he, ep, e_he) {
@@ -2408,6 +2439,17 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     h = hash_mix_f32(h, w.char_state.vel.x)
     h = hash_mix_f32(h, w.char_state.vel.y)
 
+    let on_ladder = false
+    if w.on_climbable {
+        let p_mid_y = w.char_state.pos.y + 0.34f32
+        for li in 0..w.ladder_spans.len() {
+            let ls = w.ladder_spans[li]
+            if w.char_state.pos.x >= ls.min_x && w.char_state.pos.x <= ls.max_x && p_mid_y >= ls.min_y && p_mid_y <= ls.max_y {
+                on_ladder = true
+                break
+            }
+        }
+    }
     let roll_progress = if w.is_rolling { 1.0f32 - std.f32.clamp(w.roll_timer / 0.34f32, 0.0f32, 1.0f32) } else { 0.0f32 }
     let flip_progress = if w.flip_timer > 0.0f32 && w.flip_dur > 0.01f32 { 1.0f32 - std.f32.clamp(w.flip_timer / w.flip_dur, 0.0f32, 1.0f32) } else { 0.0f32 }
 
@@ -2418,6 +2460,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         in_water: in_water_eff,
         on_slippery: cstep.on_slippery || (w.char_state.grounded && (cstep.ground_surface == w.surface_ids[6] || w.grounded_surface == .Ice || in_ice_zone)),
         on_climbable: w.on_climbable,
+        on_ladder,
         jumped: jumped_any,
         stepped_up: cstep.stepped_up,
         world_contacts: pstats.world_contact_count,

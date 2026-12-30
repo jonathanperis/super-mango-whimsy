@@ -20,6 +20,7 @@ pub struct MangoVisualPose {
     pub pitch_rad: f32 = 0.0f32
     pub use_custom_rot: bool = false
     pub pivot_lift_y: f32 = 0.0f32
+    pub z_world: f32 = 0.52f32
 }
 
 /// Shared 1:1 visual orientation, spin-pivot lift, and squash-stretch driver used by both
@@ -33,6 +34,7 @@ pub struct MangoPoseDriver {
     pub sy: f32 = 1.0f32
     pub is_victory: bool = false
     pub victory_timer: f32 = 0.0f32
+    pub visual_z: f32 = 0.52f32
 }
 
 pub fn MangoPoseDriver.new() -> MangoPoseDriver {
@@ -47,6 +49,7 @@ pub fn MangoPoseDriver.reset(mut d: MangoPoseDriver) {
     d.sy = 1.0f32
     d.is_victory = false
     d.victory_timer = 0.0f32
+    d.visual_z = FRONT_LANE_Z
 }
 
 /// Continues Victory orbit/bounce animation while the stage clear overlay is visible.
@@ -192,6 +195,14 @@ pub fn MangoPoseDriver.on_step(
         d.sx = d.sx + (target_sx - d.sx) * a
         d.sy = d.sy + (target_sy - d.sy) * a
     }
+    let target_z = if rep.on_climbable {
+        if rep.on_ladder { LADDER_FRONT_Z + 0.12f32 } else { PLAYER_CLIMB_Z }
+    } else if rep.player_pos.z < -0.25f32 {
+        PILLAR_TOP_Z
+    } else {
+        FRONT_LANE_Z
+    }
+    d.visual_z = d.visual_z + (target_z - d.visual_z) * std.f32.min(1.0f32, dt * 16.0f32)
 }
 
 pub fn MangoPoseDriver.to_pose(d: MangoPoseDriver, x_px: f64, y_px: f64, facing_right: bool) -> MangoVisualPose {
@@ -206,6 +217,7 @@ pub fn MangoPoseDriver.to_pose(d: MangoPoseDriver, x_px: f64, y_px: f64, facing_
         pitch_rad: 0.0f32,
         use_custom_rot: true,
         pivot_lift_y: d.pivot_lift_y,
+        z_world: d.visual_z,
     }
 }
 
