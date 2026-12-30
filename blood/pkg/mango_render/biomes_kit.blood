@@ -59,36 +59,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     sort_gaps_bk(mut gap_xs)
     let gap_w = mango_core.FLOOR_GAP_W.to_f32()
 
-    // Universal bridge catenary suspension ropes, timber stringers, vertical suspenders & abutments (ALL biomes!)
-    let rope_c = fletch_core.Rgba.rgb(164u8, 122u8, 72u8)
-    let deck_c = fletch_core.Rgba.rgb(122u8, 82u8, 48u8)
-    let abut_c = fletch_core.Rgba.rgb(134u8, 124u8, 108u8)
-    for bi in 0..stage.bridges.len() {
-        let br = stage.bridges[bi]
-        let xl = mango_core.wx(br.x_px.to_f64()).to_f32()
-        let xr = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32()).to_f64()).to_f32()
-        let by = mango_core.wy(br.y_px.to_f64()).to_f32()
-        let post_top = by + 0.78f32
-        let segs_r: u32 = 10u32
-        for rz in 0..2i32 {
-            let z_off = if rz == 0i32 { 0.34f32 } else { -0.34f32 }
-            let z_r = PILLAR_TOP_Z + z_off
-            // Solid lower timber deck stringer beam connecting bridge planks
-            bk_tube_seg(mut op, math.Vec3.new(xl, by - 0.12f32, PILLAR_TOP_Z + z_off * 0.78f32), math.Vec3.new(xr, by - 0.12f32, PILLAR_TOP_Z + z_off * 0.78f32), 0.055f32, 0.055f32, 6u32, deck_c, deck_c)
-            for k in 0..segs_r {
-                let t0 = k.to_f32() / segs_r.to_f32()
-                let t1 = (k + 1u32).to_f32() / segs_r.to_f32()
-                let p0 = math.Vec3.new(xl + (xr - xl) * t0, post_top - std.f32.sin(t0 * 3.14159265f32) * 0.22f32, z_r)
-                let p1 = math.Vec3.new(xl + (xr - xl) * t1, post_top - std.f32.sin(t1 * 3.14159265f32) * 0.22f32, z_r)
-                bk_tube_seg(mut op, p0, p1, 0.036f32, 0.036f32, 6u32, rope_c, rope_c)
-                if k % 2u32 == 1u32 {
-                    bk_tube_seg(mut op, p0, math.Vec3.new(p0.x, by - 0.06f32, z_r), 0.018f32, 0.018f32, 6u32, rope_c, rope_c)
-                }
-            }
-        }
-        bk_box(mut op, math.Vec3.new(xl, by - 0.14f32, PILLAR_TOP_Z), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
-        bk_box(mut op, math.Vec3.new(xr, by - 0.14f32, PILLAR_TOP_Z), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
-    }
+    // Bridges render dynamically in scene_entities.blood (flexing planks, catenary ropes,
+    // posts, collars & solid-abutting anchor brackets) — zero duplicate static geometry here.
 
     // Universal sculpted steel rail & multi-node track hardware (ALL biomes)
     let rail_z = -0.22f32

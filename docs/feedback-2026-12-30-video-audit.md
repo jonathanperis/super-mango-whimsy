@@ -29,8 +29,8 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 | ID | Timestamp | Surface | Category | Priority | Wave | Done | Summary |
 |---|---|---|---|---|---|---|---|
 | **F1** | `00:01–00:34` | `/blood/` vs `/` | Lighting/PBR/Shader | Confirmed Good | Preserve | [x] | Praises Blood real-time CSM shadows; notes `/` reads slightly lighter/more cartoony with crisper grass detail. |
-| **F2** | `00:35–01:11` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 33 | [ ] | Sparser background & lower-quality assets (stone arch); mandates faithful 1:1 backgrounds across **all worlds**. |
-| **F3** | `01:12–01:26` | `/blood/` vs `/` | Lighting/PBR/Shader | P1 | Wave 33 | [ ] | Waterfall looks artificial; lacks lush top mist spray and billowing plunge foam cloud. |
+| **F2** | `00:35–01:11` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 33 | [x] | Sparser background & lower-quality assets (stone arch); mandates faithful 1:1 backgrounds across **all worlds**. |
+| **F3** | `01:12–01:26` | `/blood/` vs `/` | Lighting/PBR/Shader | P1 | Wave 33 | [x] | Waterfall looks artificial; lacks lush top mist spray and billowing plunge foam cloud. |
 | **F4** | `01:27–01:44` | `/blood/` | Lighting/PBR/Shader | Confirmed Good | Preserve | [x] | Re-confirms strong approval of Blood dynamic shadows while traversing 1-1. |
 | **F5** | `01:45–02:18`, `03:18–03:45` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [x] | Fish has unwanted glowing diamond below belly, backwards pitch/rotation, smaller `0.88` scale, off-center arc, missing bridge splash. |
 | **F6** | `01:50–02:54` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [x] | Vine Z-clips directly through Mango (`+0.32` vs `+0.22`), lacks player-proximity sway/rustle & climb polish. |
@@ -40,14 +40,14 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 | **F10** | `04:07–04:22`, `08:17–08:40` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 32 | [x] | Flattened 2.5D Z-depth (*"faixa de progresso muito fininha"*) and compressed framing vs `/`. |
 | **F11** | `04:23–04:36` | `/blood/` vs `/` | Confirmed Good | Confirmed Good | Preserve | [x] | Prefers Blood's living Pause screen where coins and ambient scenery keep gently animating. |
 | **F12** | `05:09–05:32`, `07:58–08:08` | `/blood/` | Physics/Gameplay | P0 | Wave 31 | [x] | Dead spiders remain solid invisible colliders in midair after stomp (reproduced twice). |
-| **F13** | `05:33–05:45`, `07:48–07:57`, `09:52–10:08` | Game-wide | Editor/Studio | P0 | Wave 33 | [ ] | All fixes must live at the **Editor / shared schema / biome-engine level**, never stage-1-1 hardcoding. |
+| **F13** | `05:33–05:45`, `07:48–07:57`, `09:52–10:08` | Game-wide | Editor/Studio | P0 | Wave 33 | [x] | All fixes must live at the **Editor / shared schema / biome-engine level**, never stage-1-1 hardcoding. |
 | **F14** | `05:54–06:22` | `/` vs `/blood/` | Asset/GLB | P2 (`/`), Good (Blood) | Wave 34 | [ ] | Three.js `/` Wonder Flower overlaps its stone pedestal; Blood's floating shrine is cleaner and preferred. |
-| **F15** | `06:25–07:12` | `/blood/` vs `/` | Background + Shader | P1 | Wave 33 | [ ] | Wonder Mode clouds appear static, background lacks depth parallax sweep, ribbons are pale cyan-white instead of golden sparkling. |
+| **F15** | `06:25–07:12` | `/blood/` vs `/` | Background + Shader | P1 | Wave 33 | [x] | Wonder Mode clouds appear static, background lacks depth parallax sweep, ribbons are pale cyan-white instead of golden sparkling. |
 | **F16** | `07:13–07:22` | `/blood/` | Lighting/PBR/Shader | P1 | Wave 31 | [x] | Cloud edge aliasing (*"serrilhamento"*) caused by FXAA bypass on `High`/`Balanced`, `CAS 0.22` ringing, and misleading `4x MSAA` labels. |
 | **F17** | `07:23–07:47` | `/blood/` vs `/` | Asset/GLB | P0 | Wave 32 | [x] | Bloomed green bounce Wonder Bud uses 5 raw spheres instead of canonical sculpted 5-petal crown. Mandates 100% asset parity. |
 | **F18** | `08:08–08:15`, `08:40–09:00` | `/blood/` vs `/` | Asset/GLB | P2 | Wave 32 | [x] | Coins shrunken (`0.85` / `0.78` vs `1.0`) with simpler spin/glint animation (bright gold shine liked). |
 | **F19** | `08:42–09:04` | `/` & `/blood/` | Background/Scenery | P2 | Wave 34 | [ ] | Detached floating green sky branch (`fg_bough_drape` / `fg_boughs_gpu`) in **both** engines. |
-| **F20** | `09:05–09:22` | `/blood/` vs `/` | Background + Asset | P1 | Wave 33 | [ ] | Prefers `/` Goal Arch art; missing right-of-goal storytelling props (`story_crate`, `story_barrel`, `story_lantern`, tree/bushes). |
+| **F20** | `09:05–09:22` | `/blood/` vs `/` | Background + Asset | P1 | Wave 33 | [x] | Prefers `/` Goal Arch art; missing right-of-goal storytelling props (`story_crate`, `story_barrel`, `story_lantern`, tree/bushes). |
 | **F21** | `09:22–09:58` | Overall | Confirmed Good | Confirmed Good | Preserve | [x] | Core mechanics feel good and Blood is very close to the target bar. |
 
 ---

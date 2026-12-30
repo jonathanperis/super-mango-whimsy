@@ -111,6 +111,8 @@ pub struct DioramaRenderer {
     pub fx_step_t: f32
     pub fx_trail_t: f32
     pub fx_mist_t: f32
+    pub cloud_drift_phase: f32 = 0.0f32
+    pub fx_wonder_sparkle_t: f32 = 0.0f32
     pub fx_flame_t: f32
     pub fx_saw_t: f32
     pub fx_wall_t: f32
@@ -678,7 +680,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     let shaders = ShaderBank.load()
     shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
-    let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
+    let terrain = build_stage_terrain_gpu_for_stage(stage, palette, avoid_xs)
     shaders.apply_water_gaps(terrain.gap_centers_x)
     let kit = build_biome_kit_gpu_ex(stage, false)
     let shared_kit = build_shared_kit_meshes()
@@ -809,6 +811,8 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fx_step_t: 0.0f32,
         fx_trail_t: 0.0f32,
         fx_mist_t: 0.0f32,
+        cloud_drift_phase: 0.0f32,
+        fx_wonder_sparkle_t: 0.0f32,
         fx_flame_t: 0.0f32,
         fx_saw_t: 0.0f32,
         fx_wall_t: 0.0f32,
@@ -1146,7 +1150,8 @@ priv fn render_frame_core(
             r.fish_morph_eye = Vec.filled(fn_n, 0.0f32)
         }
         for fi in 0..r.stage.fish.len() {
-            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state(time_sec, fi, false)
+            let fx_m = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
+            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state_clamped(time_sec, fi, false, eval_preview_fish_ceil_y(r.stage, fx_m))
             let near_apex = vis_f && std.f32.abs(vy_f) < 1.2f32 && fy >= WATER_SURFACE_Y + 0.35f32
             let tg: f32 = if near_apex { 1.0f32 } else if vis_f { 0.55f32 } else { 0.0f32 }
             let te: f32 = if near_apex { 0.95f32 } else if vis_f { 0.50f32 } else { 0.0f32 }
@@ -1156,7 +1161,8 @@ priv fn render_frame_core(
         let base_ff = r.stage.fish.len()
         for fi in 0..r.stage.faster_fish.len() {
             let slot = base_ff + fi
-            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state(time_sec, fi, true)
+            let fx_m = mango_core.wx(r.stage.faster_fish[fi].x_px.to_f64()).to_f32()
+            let (fy, vy_f, _fr, vis_f) = eval_preview_fish_state_clamped(time_sec, fi, true, eval_preview_fish_ceil_y(r.stage, fx_m))
             let near_apex = vis_f && std.f32.abs(vy_f) < 1.2f32 && (fy - (WATER_SURFACE_Y - 0.16f32)) > 0.45f32
             let tg: f32 = if near_apex { 1.0f32 } else if vis_f { 0.55f32 } else { 0.0f32 }
             let te: f32 = if near_apex { 0.95f32 } else if vis_f { 0.50f32 } else { 0.0f32 }
@@ -1166,14 +1172,32 @@ priv fn render_frame_core(
     }
     let fx_lo = cam_x - 14.0f32
     let fx_hi = cam_x + 14.0f32
+    r.cloud_drift_phase = r.cloud_drift_phase + step_fx * (0.36f32 + wm * 0.56f32)
+    if wm > 0.15f32 {
+        r.fx_wonder_sparkle_t = r.fx_wonder_sparkle_t + step_fx
+        if r.fx_wonder_sparkle_t >= 0.12f32 {
+            r.fx_wonder_sparkle_t = 0.0f32
+            let ph_w = time_sec * 3.17f32
+            let h1 = std.f32.sin(ph_w * 1.31f32) * 0.5f32 + 0.5f32
+            let h2 = std.f32.cos(ph_w * 2.09f32) * 0.5f32 + 0.5f32
+            let h3 = std.f32.sin(ph_w * 3.73f32) * 0.5f32 + 0.5f32
+            let sx = cam_x + (h1 - 0.5f32) * 17.0f32
+            let sy = 1.2f32 + h2 * 4.0f32
+            let sz = -1.8f32 + h3 * 2.6f32
+            let scol = if h3 > 0.45f32 { fletch_core.Rgba.rgb(255u8, 230u8, 122u8) } else { fletch_core.Rgba.rgb(126u8, 248u8, 255u8) }
+            r.particles.emit_glint(sx, sy, sz, scol, 0.18f32 + h2 * 0.14f32)
+        }
+    } else {
+        r.fx_wonder_sparkle_t = 0.0f32
+    }
     r.fx_mist_t = r.fx_mist_t + step_fx
-    if r.fx_mist_t >= 0.22f32 {
+    if r.fx_mist_t >= 0.14f32 {
         r.fx_mist_t = 0.0f32
         for gi in 0..r.terrain.gap_centers_x.len() {
             let gx = r.terrain.gap_centers_x[gi]
             if gx >= fx_lo && gx <= fx_hi {
                 if r.palette.fluid_mode < 0.5f32 {
-                    r.particles.emit_waterfall_mist(gx, WATER_SURFACE_Y + 0.04f32, FLOOR_Z_CENTER + 0.25f32, 0.90f32, 1u32, wm)
+                    r.particles.emit_waterfall_mist(gx, WATER_SURFACE_Y + 0.04f32, FLOOR_Z_CENTER + 0.25f32, 0.90f32, 2u32, wm)
                 } else if r.palette.fluid_mode >= 0.5f32 && r.palette.fluid_mode < 1.5f32 {
                     r.particles.emit_flame_spark(gx, WATER_SURFACE_Y + 0.06f32, FLOOR_Z_CENTER + 0.16f32, true)
                 }
@@ -1269,7 +1293,7 @@ priv fn render_frame_core(
             }
             for fi in 0..r.stage.fish.len() {
                 let fx = mango_core.wx(r.stage.fish[fi].x_px.to_f64()).to_f32()
-                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state(time_sec, fi, false)
+                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state_clamped(time_sec, fi, false, eval_preview_fish_ceil_y(r.stage, fx))
                 let prev_y = r.fx_fish_prev_y[fi]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 4u32)
@@ -1283,7 +1307,7 @@ priv fn render_frame_core(
             for fi in 0..r.stage.faster_fish.len() {
                 let slot = base_fast + fi
                 let fx = mango_core.wx(r.stage.faster_fish[fi].x_px.to_f64()).to_f32()
-                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state(time_sec, fi, true)
+                let (fy, _vy_f, _face_r, _vis) = eval_preview_fish_state_clamped(time_sec, fi, true, eval_preview_fish_ceil_y(r.stage, fx))
                 let prev_y = r.fx_fish_prev_y[slot]
                 if prev_y > -900.0f32 && fx >= fx_lo && fx <= fx_hi && ((prev_y < WATER_SURFACE_Y && fy >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && fy < WATER_SURFACE_Y)) {
                     r.particles.emit_water_bubbles(fx, WATER_SURFACE_Y, FLOOR_Z_CENTER + 0.10f32, 5u32)
@@ -1742,7 +1766,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     apply_atmosphere_overrides_to_palette(mut palette, stage.atmosphere)
     r.shaders.apply_biome_palette(palette)
     let avoid_xs = collect_flora_avoid_xs_px(stage)
-    let terrain = build_stage_terrain_gpu_ex(stage.screen_count, stage.floor_gaps_px, stage.platforms, palette, avoid_xs)
+    let terrain = build_stage_terrain_gpu_for_stage(stage, palette, avoid_xs)
     r.shaders.apply_water_gaps(terrain.gap_centers_x)
     let kit = build_biome_kit_gpu_ex(stage, false)
     let light_mgr = mango_core.LocalLightManager.new()

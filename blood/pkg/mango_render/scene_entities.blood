@@ -100,10 +100,42 @@ pub fn fish_pose_transform(pos: math.Vec3, vy_f: f32, face_r: bool, time_sec: f3
 }
 
 /// Shared preview-mode ballistic leaping fish trajectory used by both splash FX and entity rendering.
-pub fn eval_preview_fish_state(time_sec: f32, idx: u64, is_fast: bool) -> (f32, f32, bool, bool) {
+/// Finds the lowest underside Y of any bridge or float platform above `fx` (`99.0` if clear).
+pub fn eval_preview_fish_ceil_y(stage: view StageVisualData, fx: f32) -> f32 {
+    let min_ceil = 99.0f32
+    for bi in 0..stage.bridges.len() {
+        let br = stage.bridges[bi]
+        let x_l = mango_core.wx(br.x_px.to_f64()).to_f32() - 0.28f32
+        let x_r = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32()).to_f64()).to_f32() + 0.28f32
+        if fx >= x_l && fx <= x_r {
+            let cy = mango_core.wy(br.y_px.to_f64()).to_f32() - 0.12f32
+            if cy < min_ceil { min_ceil = cy }
+        }
+    }
+    for fi in 0..stage.float_platforms.len() {
+        let fp = stage.float_platforms[fi]
+        let x_l = mango_core.wx(fp.x_px.to_f64()).to_f32() - 0.28f32
+        let x_r = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() + 0.28f32
+        if fx >= x_l && fx <= x_r {
+            let cy = mango_core.wy(fp.y_px.to_f64()).to_f32() - 0.28f32
+            if cy < min_ceil { min_ceil = cy }
+        }
+    }
+    min_ceil
+}
+
+/// Evaluates preview fish ballistic leap, clamping peak height cleanly below `ceil_y`.
+pub fn eval_preview_fish_state_clamped(time_sec: f32, idx: u64, is_fast: bool, ceil_y: f32) -> (f32, f32, bool, bool) {
     let submerge_y = 0.17f32
     let grav = 16.6667f32
-    let jump_vy = if is_fast { 10.8333f32 } else { 8.9583f32 }
+    let base_vy = if is_fast { 10.8333f32 } else { 8.9583f32 }
+    let jump_vy = if ceil_y < 50.0f32 {
+        let max_y = std.f32.max(WATER_SURFACE_Y + 0.05f32, ceil_y - 0.48f32)
+        let cap_vy = std.f32.sqrt(std.f32.max(0.5f32, 2.0f32 * grav * (max_y - submerge_y)))
+        std.f32.min(base_vy, cap_vy)
+    } else {
+        base_vy
+    }
     let active_dur = (2.0f32 * jump_vy) / grav
     let rest_dur = if is_fast { 1.45f32 } else { 1.85f32 }
     let period = active_dur + rest_dur
@@ -117,6 +149,25 @@ pub fn eval_preview_fish_state(time_sec: f32, idx: u64, is_fast: bool) -> (f32, 
         return (y, vy_f, face_r, y >= WATER_SURFACE_Y - 0.35f32)
     }
     (submerge_y, 0.0f32, face_r, false)
+}
+
+pub fn eval_preview_fish_state(time_sec: f32, idx: u64, is_fast: bool) -> (f32, f32, bool, bool) {
+    eval_preview_fish_state_clamped(time_sec, idx, is_fast, 99.0f32)
+}
+
+/// Returns true only when a bridge end (`edge_x3`, `y_px`) abuts a solid platform at matching height.
+pub fn bridge_end_has_solid_anchor(stage: view StageVisualData, edge_x3: f32, y_px: f32) -> bool {
+    for pi in 0..stage.platforms.len() {
+        let pl = stage.platforms[pi]
+        let p_top_px = mango_core.platform_top_y(std.num.max(1u32, pl.tile_height).to_f64()).to_f32()
+        if std.f32.abs(p_top_px - y_px) > 16.0f32 { continue }
+        let p0 = mango_core.wx(pl.x_px.to_f64()).to_f32()
+        let p1 = p0 + std.num.max(1u32, pl.tile_width).to_f32()
+        if std.f32.abs(edge_x3 - p0) <= 0.24f32 || std.f32.abs(edge_x3 - p1) <= 0.24f32 {
+            return true
+        }
+    }
+    false
 }
 
 /// Canonical biome-first bouncepad cap RGB palette matching `BOUNCEPAD_BIOME_PALETTES` in `src/gameplay/entities/platforms.ts`.
@@ -726,10 +777,10 @@ priv fn draw_stage_entities(
                         })
                         reset_procedural_material_state()
                     }
-                    let prev_f = math.Vec3.new(x_l, base_y + 0.42f32, PILLAR_TOP_Z + 0.34f32)
-                    let prev_b = math.Vec3.new(x_l, base_y + 0.42f32, PILLAR_TOP_Z - 0.34f32)
-                    let prev_lf = math.Vec3.new(x_l, base_y + 0.19f32, PILLAR_TOP_Z + 0.34f32)
-                    let prev_lb = math.Vec3.new(x_l, base_y + 0.19f32, PILLAR_TOP_Z - 0.34f32)
+                    let prev_f = math.Vec3.new(x_l + 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z + 0.32f32)
+                    let prev_b = math.Vec3.new(x_l + 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z - 0.32f32)
+                    let prev_lf = math.Vec3.new(x_l + 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z + 0.32f32)
+                    let prev_lb = math.Vec3.new(x_l + 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z - 0.32f32)
                     let base_off = bi * 16u64
                     let has_dip = base_off + 16u64 <= r.bridge_dip.len()
                     for k in 0..br.brick_count {
@@ -781,26 +832,30 @@ priv fn draw_stage_entities(
                     }
                     if rope_on {
                         if has_rope {
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r, base_y + 0.42f32, PILLAR_TOP_Z + 0.34f32))
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r, base_y + 0.42f32, PILLAR_TOP_Z - 0.34f32))
+                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z + 0.32f32))
+                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z - 0.32f32))
                         }
                         if has_low_rope {
-                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, math.Vec3.new(x_r, base_y + 0.19f32, PILLAR_TOP_Z + 0.34f32))
-                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, math.Vec3.new(x_r, base_y + 0.19f32, PILLAR_TOP_Z - 0.34f32))
+                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z + 0.32f32))
+                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z - 0.32f32))
                         }
                     }
                 }
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y, PILLAR_TOP_Z + 0.34f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y, PILLAR_TOP_Z + 0.34f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y, PILLAR_TOP_Z - 0.34f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y, PILLAR_TOP_Z - 0.34f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y - 0.02f32, PILLAR_TOP_Z + 0.34f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y - 0.02f32, PILLAR_TOP_Z + 0.34f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l, base_y - 0.02f32, PILLAR_TOP_Z - 0.34f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r, base_y - 0.02f32, PILLAR_TOP_Z - 0.34f32)), fletch_core.WHITE))
+                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
+                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
+                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
+                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
+                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
+                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
+                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
+                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
                 let anchor_q_r = math.Quat.from_axis_angle(math.Vec3.Y, 3.14159265f32)
-                anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), math.Quat.IDENTITY, math.Vec3.new(x_l - 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
-                anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), anchor_q_r, math.Vec3.new(x_r + 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
+                if bridge_end_has_solid_anchor(r.stage, x_l, br.y_px) {
+                    anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), math.Quat.IDENTITY, math.Vec3.new(x_l - 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
+                }
+                if bridge_end_has_solid_anchor(r.stage, x_r, br.y_px) {
+                    anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), anchor_q_r, math.Vec3.new(x_r + 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
+                }
                 if r.stage.biome == .SunpetalMeadow {
                     let wx_wheel = x_l + 0.66f32
                     let wy_wheel = 0.44f32
@@ -1316,7 +1371,7 @@ priv fn draw_stage_entities(
         for i in 0..r.stage.fish.len() {
             let x = mango_core.wx(r.stage.fish[i].x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let (_y, _vy_f, _face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                let (_y, _vy_f, _face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, false, eval_preview_fish_ceil_y(r.stage, x))
                 if vis_f {
                     let d = std.f32.abs(x - cam_x)
                     if d < best_fish_d {
@@ -1334,7 +1389,7 @@ priv fn draw_stage_entities(
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, false, eval_preview_fish_ceil_y(r.stage, x))
                 if vis_f {
                     let near_apex = y >= WATER_SURFACE_Y + 0.15f32 && std.f32.abs(vy_f) < 4.58f32
                     let _ = bank.skinned[fs_s_idx].select_clip_quiet(if near_apex { "ApexFlip" } else if y >= WATER_SURFACE_Y { "Breach" } else { "Swim" })
@@ -1349,7 +1404,7 @@ priv fn draw_stage_entities(
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
-                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, false)
+                let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, false, eval_preview_fish_ceil_y(r.stage, x))
                 if vis_f {
                     insts.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 1.15f32, false), fish_tint))
                 }
@@ -1868,7 +1923,7 @@ priv fn draw_stage_entities(
                 let fs = r.stage.faster_fish[i]
                 let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, true)
+                    let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, true, eval_preview_fish_ceil_y(r.stage, x))
                     if vis_f {
                         let near_apex_ff = y >= WATER_SURFACE_Y + 0.15f32 && std.f32.abs(vy_f) < 4.58f32
                         let _ = bank.skinned[ff_s_idx].select_clip_quiet(if near_apex_ff { "ApexFlip" } else if y >= WATER_SURFACE_Y { "Breach" } else { "Swim" })
@@ -1883,7 +1938,7 @@ priv fn draw_stage_entities(
                 let fs = r.stage.faster_fish[i]
                 let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    let (y, vy_f, face_r, vis_f) = eval_preview_fish_state(time_sec, i, true)
+                    let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, true, eval_preview_fish_ceil_y(r.stage, x))
                     if vis_f {
                         insts.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 0.95f32, true), fast_fish_tint))
                     }

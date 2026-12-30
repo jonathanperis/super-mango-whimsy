@@ -92,17 +92,18 @@ priv fn build_wonder_ribbons_mesh(stage: view StageVisualData, world_w3d: f32) -
     } else {
         world_w3d + 2.0f32
     }
-    let segs: u32 = 72u32
+    let segs: u32 = 80u32
     let span = std.f32.max(6.0f32, x1 - x0)
-    for ri in 0..2i32 {
-        let base_y = if ri == 0i32 { 2.55f32 } else { 1.98f32 }
-        let z = if ri == 0i32 { -0.52f32 } else { -0.62f32 }
-        let freq = if ri == 0i32 { 0.85f32 } else { 0.72f32 }
-        let phase = if ri == 0i32 { 0.4f32 } else { 2.3f32 }
-        let amp = if ri == 0i32 { 0.42f32 } else { 0.36f32 }
-        let hw_core = if ri == 0i32 { 0.016f32 } else { 0.013f32 }
-        let hw_mid = if ri == 0i32 { 0.055f32 } else { 0.046f32 }
-        let hw_out = if ri == 0i32 { 0.125f32 } else { 0.105f32 }
+    for ri in 0..3i32 {
+        let base_y = if ri == 0i32 { 2.68f32 } else if ri == 1i32 { 2.12f32 } else { 1.58f32 }
+        let z = if ri == 0i32 { -0.50f32 } else if ri == 1i32 { -0.60f32 } else { -0.72f32 }
+        let freq = if ri == 0i32 { 0.88f32 } else if ri == 1i32 { 0.72f32 } else { 0.96f32 }
+        let phase = if ri == 0i32 { 0.4f32 } else if ri == 1i32 { 2.1f32 } else { 4.2f32 }
+        let amp = if ri == 0i32 { 0.44f32 } else if ri == 1i32 { 0.36f32 } else { 0.32f32 }
+        let hw_core = if ri == 0i32 { 0.020f32 } else if ri == 1i32 { 0.015f32 } else { 0.014f32 }
+        let hw_mid = if ri == 0i32 { 0.068f32 } else if ri == 1i32 { 0.052f32 } else { 0.048f32 }
+        let hw_out = if ri == 0i32 { 0.148f32 } else if ri == 1i32 { 0.118f32 } else { 0.108f32 }
+        let is_cyan_band = ri == 1i32
         for k in 0..segs {
             let t0 = k.to_f32() / segs.to_f32()
             let t1 = (k + 1u32).to_f32() / segs.to_f32()
@@ -112,26 +113,42 @@ priv fn build_wonder_ribbons_mesh(stage: view StageVisualData, world_w3d: f32) -
             let xb = x0 + span * t1
             let ya = base_y + std.f32.sin((xa - x0) * freq + phase) * amp
             let yb = base_y + std.f32.sin((xb - x0) * freq + phase) * amp
-            let c0_a = fletch_core.Rgba.new(236u8, 248u8, 255u8, (185.0f32 * e0).to_u8())
-            let c0_b = fletch_core.Rgba.new(236u8, 248u8, 255u8, (185.0f32 * e1).to_u8())
-            let m0_a = fletch_core.Rgba.new(92u8, 232u8, 255u8, (62.0f32 * e0).to_u8())
-            let m0_b = fletch_core.Rgba.new(92u8, 232u8, 255u8, (62.0f32 * e1).to_u8())
-            let o0 = fletch_core.Rgba.new(242u8, 118u8, 255u8, 0u8)
+            let c0_a = fletch_core.Rgba.new(255u8, 246u8, 186u8, (215.0f32 * e0).to_u8())
+            let c0_b = fletch_core.Rgba.new(255u8, 246u8, 186u8, (215.0f32 * e1).to_u8())
+            let m0_a = if is_cyan_band {
+                fletch_core.Rgba.new(96u8, 236u8, 255u8, (88.0f32 * e0).to_u8())
+            } else {
+                fletch_core.Rgba.new(255u8, 202u8, 76u8, (96.0f32 * e0).to_u8())
+            }
+            let m0_b = if is_cyan_band {
+                fletch_core.Rgba.new(96u8, 236u8, 255u8, (88.0f32 * e1).to_u8())
+            } else {
+                fletch_core.Rgba.new(255u8, 202u8, 76u8, (96.0f32 * e1).to_u8())
+            }
+            let o0 = if is_cyan_band {
+                fletch_core.Rgba.new(224u8, 128u8, 255u8, 0u8)
+            } else {
+                fletch_core.Rgba.new(255u8, 178u8, 86u8, 0u8)
+            }
             bk_quad(mut m, math.Vec3.new(xa, ya - hw_out, z), math.Vec3.new(xb, yb - hw_out, z), math.Vec3.new(xb, yb - hw_mid, z), math.Vec3.new(xa, ya - hw_mid, z), math.Vec3.Z, o0, o0, m0_b, m0_a)
             bk_quad(mut m, math.Vec3.new(xa, ya - hw_mid, z), math.Vec3.new(xb, yb - hw_mid, z), math.Vec3.new(xb, yb - hw_core, z), math.Vec3.new(xa, ya - hw_core, z), math.Vec3.Z, m0_a, m0_b, c0_b, c0_a)
             bk_quad(mut m, math.Vec3.new(xa, ya - hw_core, z), math.Vec3.new(xb, yb - hw_core, z), math.Vec3.new(xb, yb + hw_core, z), math.Vec3.new(xa, ya + hw_core, z), math.Vec3.Z, c0_a, c0_b, c0_b, c0_a)
             bk_quad(mut m, math.Vec3.new(xa, ya + hw_core, z), math.Vec3.new(xb, yb + hw_core, z), math.Vec3.new(xb, yb + hw_mid, z), math.Vec3.new(xa, ya + hw_mid, z), math.Vec3.Z, c0_a, c0_b, m0_b, m0_a)
             bk_quad(mut m, math.Vec3.new(xa, ya + hw_mid, z), math.Vec3.new(xb, yb + hw_mid, z), math.Vec3.new(xb, yb + hw_out, z), math.Vec3.new(xa, ya + hw_out, z), math.Vec3.Z, m0_a, m0_b, o0, o0)
         }
-        // Delicate 4-point diamond stardust glints nestled along each ribbon
-        for si in 0..12i32 {
-            let st = (si.to_f32() + 0.5f32) / 12.0f32
+        // 20 sparkling golden-white 4-point diamond stardust glints nestled along each ribbon (60 total)
+        for si in 0..20i32 {
+            let st = (si.to_f32() + 0.5f32) / 20.0f32
             let sx = x0 + span * st
-            let sy = base_y + std.f32.sin((sx - x0) * freq + phase) * amp + (bk_hash(701i32, ri, si) - 0.5f32) * 0.24f32
-            let sz = z + 0.03f32
-            let sr = 0.045f32 + bk_hash(709i32, ri, si) * 0.035f32
-            let gl = fletch_core.Rgba.new(255u8, 248u8, 206u8, (220.0f32 * std.f32.sin(st * 3.14159265f32)).to_u8())
-            bk_soft_sparkle_star(mut m, math.Vec3.new(sx, sy, sz), sr * 1.45f32, gl)
+            let sy = base_y + std.f32.sin((sx - x0) * freq + phase) * amp + (bk_hash(701i32, ri, si) - 0.5f32) * 0.34f32
+            let sz = z + 0.04f32
+            let sr = 0.048f32 + bk_hash(709i32, ri, si) * 0.042f32
+            let gl = if si % 3i32 == 1i32 {
+                fletch_core.Rgba.new(172u8, 246u8, 255u8, (230.0f32 * std.f32.sin(st * 3.14159265f32)).to_u8())
+            } else {
+                fletch_core.Rgba.new(255u8, 244u8, 178u8, (240.0f32 * std.f32.sin(st * 3.14159265f32)).to_u8())
+            }
+            bk_soft_sparkle_star(mut m, math.Vec3.new(sx, sy, sz), sr * 1.55f32, gl)
         }
     }
     m

@@ -2815,3 +2815,95 @@ test "wave32_f5_fish_yxz_pose_nose_pitch_both_facings" {
     assert m_l_up.transform_point3(local_nose).x < 0.0f32
 }
 
+test "wave33_ktx2_bottom_up_atlas_orientation_parity" {
+    assert ktx2_preserves_bottom_up_orientation("hero_props_atlas")
+    assert ktx2_preserves_bottom_up_orientation("hero_props_atlas_normal")
+    assert ktx2_preserves_bottom_up_orientation("meadow_flora_atlas")
+    assert !ktx2_preserves_bottom_up_orientation("grass_turf_albedo")
+    assert !ktx2_preserves_bottom_up_orientation("carved_wood_albedo")
+    assert !ktx2_preserves_bottom_up_orientation("organic_earth_albedo")
+}
+
+test "wave33_bridge_solid_anchor_gating" {
+    let st = builtin_stage_1_1_visual()
+    let y_px = mango_core.platform_top_y(2.0).to_f32()
+    st.platforms = [TerrainPlatformDesc { x_px: 192.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false, material_code: 0u8 }]
+    let left_abut = mango_core.wx(192.0).to_f32()
+    let right_abut = left_abut + 3.0f32
+    let open_chasm = right_abut + 2.5f32
+    assert bridge_end_has_solid_anchor(st, left_abut, y_px)
+    assert bridge_end_has_solid_anchor(st, right_abut, y_px)
+    assert !bridge_end_has_solid_anchor(st, open_chasm, y_px)
+}
+
+test "wave33_preview_fish_platform_clearance" {
+    let st = builtin_stage_1_1_visual()
+    st.float_platforms = [StageFloatPlatDesc { x_px: 952.0f32, y_px: 182.0f32, tile_count: 3u32, is_dynamic: false, uid_hash: 0u64 }]
+    st.bridges = []
+    let fx = mango_core.wx(976.0).to_f32()
+    let ceil_y = eval_preview_fish_ceil_y(st, fx)
+    let expected_ceil = mango_core.wy(182.0).to_f32() - 0.28f32
+    assert std.f32.abs(ceil_y - expected_ceil) < 0.01f32
+    for step in 0..80u32 {
+        let t = step.to_f32() * 0.05f32
+        let (y, _vy, _fr, _vis) = eval_preview_fish_state_clamped(t, 0u64, false, ceil_y)
+        assert y <= ceil_y - 0.44f32
+    }
+    assert eval_preview_fish_ceil_y(st, 0.0f32) > 50.0f32
+}
+
+priv fn count_prop_instances(groups: [PropInstanceGroup], key: str) -> u64 {
+    let total = 0u64
+    for gi in 0..groups.len() {
+        if groups[gi].model_key == key {
+            total = total + groups[gi].instances.len()
+        }
+    }
+    total
+}
+
+test "wave33_editor_driven_vignettes_and_goal_dressing" {
+    let pal = world1_sunny_palette()
+    let empty_avoid: Vec<f32> = []
+    let st1 = builtin_stage_1_1_visual()
+    let st_custom = builtin_stage_1_1_visual()
+    st_custom.id = "studio_custom_01"
+    st_custom.bouncepads = [StageBouncepadDesc { x_px: 340.0f32, is_medium: false, is_high: false, pad_type: 0u8, uid_hash: 0u64, parent_uid_hash: 0u64, has_track: false }]
+    st_custom.checkpoints = [StagePos2D { x_px: 840.0f32, y_px: mango_core.FLOOR_Y.to_f32() }]
+    st_custom.has_last_star = true
+    st_custom.last_star = StagePos2D { x_px: 1480.0f32, y_px: 126.0f32 }
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let t1 = build_stage_terrain_gpu_for_stage(st1, pal, empty_avoid)
+        let k1 = build_biome_kit_gpu_ex(st1, false)
+        assert count_prop_instances(t1.foliage_groups, "tree_round_canopy") >= 2u64
+        assert count_prop_instances(t1.foliage_groups, "flower_cluster") >= 2u64
+        assert count_prop_instances(t1.backdrop_groups, "stone_arch") >= 1u64
+        assert k1.extra_lights.len() >= 1u64
+        t1.unload()
+        k1.unload()
+
+        let t2 = build_stage_terrain_gpu_for_stage(st_custom, pal, empty_avoid)
+        let k2 = build_biome_kit_gpu_ex(st_custom, false)
+        assert count_prop_instances(t2.foliage_groups, "tree_round_canopy") >= 2u64
+        assert count_prop_instances(t2.foliage_groups, "flower_cluster") >= 2u64
+        assert count_prop_instances(t2.foliage_groups, "meadow_bush") >= 2u64
+        assert k2.extra_lights.len() >= 2u64
+        t2.unload()
+        k2.unload()
+    }
+}
+
+test "wave33_wonder_shader_and_ribbons_gold_parity" {
+    assert SMW_BACKDROP_CLAY_WGSL.contains("sh_far_fade")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("1.0 - wm * 0.72")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("1.0 - wm * 0.68")
+    let report = verify_all_shaders_5_targets()
+    assert report.all_ok
+    let st = builtin_stage_1_1_visual()
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let kit = build_biome_kit_gpu_ex(st, false)
+        assert !kit.wonder_ribbons_gpu.is_none()
+        kit.unload()
+    }
+}
+

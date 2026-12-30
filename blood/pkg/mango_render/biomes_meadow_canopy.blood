@@ -119,16 +119,31 @@ priv fn bk_canopy_arch_tree(mut op: fletch_3d.Mesh3D, base: math.Vec3, rad: f32,
     for ui in 0..3u64 {
         bk_sphere(mut op, math.Vec3.new(base.x + under_x[ui] * w_jit, cy - 0.52f32, base.z + 0.14f32), 0.92f32 * w_jit, 0.36f32 * w_jit, 0.66f32 * w_jit, 6u32, 9u32, leaf_deep, leaf_b)
     }
-    // Delicate hanging leafy liana tendrils beneath the boughs
-    let vine_d = fletch_core.Rgba.rgb(48u8, 128u8, 42u8)
+    // Smooth curved 3-segment hanging leafy liana tendrils beneath the boughs (zero stiff stick tubes)
+    let vine_d = fletch_core.Rgba.rgb(44u8, 114u8, 38u8)
     let vine_l = fletch_core.Rgba.rgb(96u8, 188u8, 64u8)
+    let leaf_t = fletch_core.Rgba.rgb(126u8, 206u8, 72u8)
     let bud_a = fletch_core.Rgba.rgb(248u8, 224u8, 152u8)
     let bud_b = fletch_core.Rgba.rgb(255u8, 248u8, 218u8)
-    bk_tube_seg(mut op, limb_l, math.Vec3.new(limb_l.x - 0.14f32, limb_l.y - 1.12f32, limb_l.z + 0.08f32), 0.034f32, 0.015f32, 5u32, vine_d, vine_l)
-    bk_sphere(mut op, math.Vec3.new(limb_l.x - 0.08f32, limb_l.y - 0.62f32, limb_l.z + 0.10f32), 0.056f32, 0.056f32, 0.044f32, 6u32, 10u32, bud_a, bud_b)
-    bk_tube_seg(mut op, limb_r, math.Vec3.new(limb_r.x + 0.12f32, limb_r.y - 1.18f32, limb_r.z + 0.08f32), 0.032f32, 0.014f32, 5u32, vine_d, vine_l)
-    bk_sphere(mut op, math.Vec3.new(limb_r.x + 0.06f32, limb_r.y - 0.66f32, limb_r.z + 0.10f32), 0.052f32, 0.052f32, 0.042f32, 6u32, 10u32, bud_a, bud_b)
-    bk_tube_seg(mut op, limb_fr, math.Vec3.new(limb_fr.x - 0.04f32, limb_fr.y - 0.92f32, limb_fr.z + 0.06f32), 0.028f32, 0.014f32, 5u32, vine_d, vine_l)
+    let anchors: [math.Vec3; 3] = [limb_l, limb_r, limb_fr]
+    let sways: [f32; 3] = [-0.16f32, 0.14f32, -0.09f32]
+    let lengths: [f32; 3] = [1.08f32, 1.14f32, 0.88f32]
+    for vi in 0..3u64 {
+        let a0 = anchors[vi]
+        let sw = sways[vi]
+        let ln = lengths[vi]
+        let a1 = math.Vec3.new(a0.x + sw * 0.42f32, a0.y - ln * 0.34f32, a0.z + 0.04f32)
+        let a2 = math.Vec3.new(a0.x + sw * 0.96f32, a0.y - ln * 0.69f32, a0.z + 0.08f32)
+        let a3 = math.Vec3.new(a0.x + sw * 0.58f32, a0.y - ln, a0.z + 0.06f32)
+        bk_tube_seg(mut op, a0, a1, 0.026f32, 0.020f32, 6u32, vine_d, vine_l)
+        bk_tube_seg(mut op, a1, a2, 0.020f32, 0.015f32, 6u32, vine_d, vine_l)
+        bk_tube_seg(mut op, a2, a3, 0.015f32, 0.009f32, 5u32, vine_d, vine_l)
+        bk_sphere(mut op, math.Vec3.new(a1.x + (if vi == 1u64 { -0.055f32 } else { 0.055f32 }), a1.y - 0.02f32, a1.z + 0.02f32), 0.068f32, 0.028f32, 0.026f32, 5u32, 8u32, vine_d, leaf_t)
+        bk_sphere(mut op, math.Vec3.new(a2.x + (if vi == 1u64 { 0.050f32 } else { -0.050f32 }), a2.y - 0.02f32, a2.z + 0.02f32), 0.060f32, 0.026f32, 0.024f32, 5u32, 8u32, vine_d, leaf_t)
+        if vi < 2u64 {
+            bk_sphere(mut op, math.Vec3.new(a2.x, a2.y + 0.01f32, a2.z + 0.03f32), 0.046f32, 0.046f32, 0.038f32, 6u32, 10u32, bud_a, bud_b)
+        }
+    }
 }
 
 priv fn bk_curled_root_cluster(mut op: fletch_3d.Mesh3D, origin: math.Vec3, s: f32) {
@@ -450,6 +465,48 @@ priv fn bk_spillway_culvert(mut op: fletch_3d.Mesh3D, gcx: f32, hw: f32) {
     }
 }
 
+priv fn bk_find_clean_floor_slot(
+    target_x: f32,
+    max_radius: f32,
+    world_w3d: f32,
+    spawn_x3: f32,
+    gap_xs: [f32],
+    gap_w: f32,
+    stage: view StageVisualData,
+    placed_xs: [f32],
+) -> Option<f32> {
+    for step in 0..13i32 {
+        let off: f32 = if step == 0i32 {
+            0.0f32
+        } else {
+            let ring = ((step + 1i32) / 2i32).to_f32() * 0.28f32
+            if step % 2i32 == 1i32 { ring } else { -ring }
+        }
+        if std.f32.abs(off) > max_radius { continue }
+        let cx = target_x + off
+        if !bk_spot_blocked(cx, world_w3d, spawn_x3, gap_xs, gap_w, stage, placed_xs) {
+            return .Some(cx)
+        }
+    }
+    .None
+}
+
+priv fn bk_story_crate(mut op: fletch_3d.Mesh3D, base: math.Vec3, yaw: f32) {
+    let wood_b = fletch_core.Rgba.rgb(138u8, 92u8, 52u8)
+    let wood_t = fletch_core.Rgba.rgb(190u8, 138u8, 86u8)
+    let brass = fletch_core.Rgba.rgb(212u8, 168u8, 78u8)
+    let cy = base.y + 0.19f32
+    bk_box(mut op, math.Vec3.new(base.x, cy, base.z), math.Vec3.new(0.18f32, 0.19f32, 0.18f32), wood_b)
+    bk_box(mut op, math.Vec3.new(base.x, base.y + 0.365f32, base.z), math.Vec3.new(0.198f32, 0.026f32, 0.198f32), wood_t)
+    bk_box(mut op, math.Vec3.new(base.x, base.y + 0.025f32, base.z), math.Vec3.new(0.198f32, 0.025f32, 0.198f32), wood_t)
+    let brace_ang = 0.785398f32 + yaw * 0.05f32
+    bk_box_rotz(mut op, math.Vec3.new(base.x, cy, base.z + 0.184f32), math.Vec3.new(0.22f32, 0.026f32, 0.014f32), brace_ang, wood_t)
+    bk_box(mut op, math.Vec3.new(base.x - 0.175f32, base.y + 0.355f32, base.z + 0.175f32), math.Vec3.new(0.026f32, 0.032f32, 0.026f32), brass)
+    bk_box(mut op, math.Vec3.new(base.x + 0.175f32, base.y + 0.355f32, base.z + 0.175f32), math.Vec3.new(0.026f32, 0.032f32, 0.026f32), brass)
+    bk_box(mut op, math.Vec3.new(base.x - 0.175f32, base.y + 0.035f32, base.z + 0.175f32), math.Vec3.new(0.026f32, 0.032f32, 0.026f32), brass)
+    bk_box(mut op, math.Vec3.new(base.x + 0.175f32, base.y + 0.035f32, base.z + 0.175f32), math.Vec3.new(0.026f32, 0.032f32, 0.026f32), brass)
+}
+
 priv fn bk_story_barrel(mut op: fletch_3d.Mesh3D, base: math.Vec3) {
     let wood_b = fletch_core.Rgba.rgb(138u8, 92u8, 54u8)
     let wood_t = fletch_core.Rgba.rgb(186u8, 134u8, 86u8)
@@ -554,32 +611,96 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
                 arch_x = arch_x + 1.8f32
             }
         }
-        // Meadow story vignettes (skip on 1-1 to match Run A's clean uncluttered Meadow vistas)
-        if stage.id != "w1_p1" && stage.id != "1-1" {
-            let spawn_x1 = mango_core.wx(64.0).to_f32()
-            let placed_v1: Vec<f32> = []
-            let vig_count: i32 = 0i32
-            let vx: f32 = 4.4f32
-            while vx < world_w3d - 2.0f32 && vig_count < 5i32 {
-                if !bk_spot_blocked(vx, world_w3d, spawn_x1, gap_xs, gap_w, stage, placed_v1) {
-                    if vig_count % 2i32 == 0i32 {
-                        bk_story_barrel(mut op, math.Vec3.new(vx, floor_top, -0.56f32))
-                        bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(vx + 0.34f32, floor_top, -0.58f32))
-                        extra_lights.push(mango_core.LocalLightInput {
-                            id: "meadow_lantern_${vig_count}", x: (vx + 0.53f32).to_f64(), y: (floor_top + 0.46f32).to_f64(), z: -0.25,
-                            radius: 4.4, color_hex: "#FFCC66", intensity: 1.8,
-                            flicker_amp: 0.06, flicker_freq: 3.1, phase: vig_count.to_f64(), priority: 1.9, hero_shadow: false,
-                        })
-                    } else {
-                        bk_story_barrel(mut op, math.Vec3.new(vx, floor_top, -0.56f32))
-                        bk_story_barrel(mut op, math.Vec3.new(vx + 0.36f32, floor_top, -0.64f32))
-                    }
-                    placed_v1.push(vx)
+        // Editor-driven Meadow storytelling vignettes across ALL stages (including 1-1 & Studio — zero stage-ID hardcoding!)
+        let spawn_x1 = mango_core.wx(64.0).to_f32()
+        let placed_v1: Vec<f32> = []
+        let vig_count: i32 = 0i32
+        let spawn_slot: Option<f32> = match bk_find_clean_floor_slot(mango_core.wx(86.0).to_f32(), 2.0f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1) {
+            .Some(v) => .Some(v),
+            .None => bk_find_clean_floor_slot(mango_core.wx(132.0).to_f32(), 2.0f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1),
+        }
+        if spawn_slot is .Some(spawn_vx) {
+            bk_story_crate(mut op, math.Vec3.new(spawn_vx - 0.22f32, floor_top, -0.58f32), 0.22f32)
+            bk_story_barrel(mut op, math.Vec3.new(spawn_vx + 0.18f32, floor_top, -0.60f32))
+            bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(spawn_vx + 0.50f32, floor_top, -0.56f32))
+            extra_lights.push(mango_core.LocalLightInput {
+                id: "meadow_lantern_spawn", x: (spawn_vx + 0.69f32).to_f64(), y: (floor_top + 0.46f32).to_f64(), z: -0.25,
+                radius: 4.4, color_hex: "#FFCC66", intensity: 1.8,
+                flicker_amp: 0.06, flicker_freq: 3.1, phase: 0.4, priority: 1.9, hero_shadow: false,
+            })
+            placed_v1.push(spawn_vx)
+            vig_count = vig_count + 1i32
+        }
+        // Mill / saw-terrace supply vignettes
+        for pi_mv in 0..stage.platforms.len() {
+            let pl_mv = stage.platforms[pi_mv]
+            if pl_mv.is_pillar || pl_mv.tile_width < 3u32 || pl_mv.tile_height != 2u32 { continue }
+            let tx0 = mango_core.wx(pl_mv.x_px.to_f64()).to_f32()
+            let mv_slot: Option<f32> = match bk_find_clean_floor_slot(tx0 - 0.95f32, 2.2f32, world_w3d, spawn_x1, gap_xs, gap_w, stage, placed_v1) {
+                .Some(v) => .Some(v),
+                .None => bk_find_clean_floor_slot(tx0 + pl_mv.tile_width.to_f32() + 0.95f32, 2.2f32, world_w3d, spawn_x1, gap_xs, gap_w, stage, placed_v1),
+            }
+            if mv_slot is .Some(mv_x) {
+                bk_story_crate(mut op, math.Vec3.new(mv_x - 0.18f32, floor_top, -0.58f32), -0.18f32)
+                bk_story_barrel(mut op, math.Vec3.new(mv_x + 0.18f32, floor_top, -0.60f32))
+                bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(mv_x + 0.48f32, floor_top, -0.56f32))
+                extra_lights.push(mango_core.LocalLightInput {
+                    id: "meadow_lantern_mill_${vig_count}", x: (mv_x + 0.67f32).to_f64(), y: (floor_top + 0.46f32).to_f64(), z: -0.25,
+                    radius: 4.4, color_hex: "#FFCC66", intensity: 1.8,
+                    flicker_amp: 0.06, flicker_freq: 3.1, phase: vig_count.to_f64(), priority: 1.9, hero_shadow: false,
+                })
+                placed_v1.push(mv_x)
+                vig_count = vig_count + 1i32
+            }
+        }
+        // Checkpoint lanterns & mid-world waystations
+        let cp_v_cnt: i32 = 0i32
+        for cpi in 0..stage.checkpoints.len() {
+            let cp = stage.checkpoints[cpi]
+            if cp.y_px < mango_core.FLOOR_Y.to_f32() - 12.0f32 { continue }
+            let target_cp = mango_core.wx(cp.x_px.to_f64()).to_f32() + 0.72f32
+            if bk_find_clean_floor_slot(target_cp, 2.4f32, world_w3d, spawn_x1, gap_xs, gap_w, stage, placed_v1) is .Some(cvx) {
+                bk_story_barrel(mut op, math.Vec3.new(cvx, floor_top, -0.58f32))
+                bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(cvx + 0.34f32, floor_top, -0.56f32))
+                extra_lights.push(mango_core.LocalLightInput {
+                    id: "meadow_lantern_cp_${vig_count}", x: (cvx + 0.53f32).to_f64(), y: (floor_top + 0.46f32).to_f64(), z: -0.25,
+                    radius: 4.4, color_hex: "#FFCC66", intensity: 1.8,
+                    flicker_amp: 0.06, flicker_freq: 3.1, phase: vig_count.to_f64(), priority: 1.9, hero_shadow: false,
+                })
+                placed_v1.push(cvx)
+                vig_count = vig_count + 1i32
+                cp_v_cnt = cp_v_cnt + 1i32
+            }
+        }
+        if cp_v_cnt == 0i32 {
+            let fb_xs: [f32; 2] = [world_w3d * 0.36f32, world_w3d * 0.68f32]
+            for fbi in 0..2u64 {
+                if bk_find_clean_floor_slot(fb_xs[fbi], 2.4f32, world_w3d, spawn_x1, gap_xs, gap_w, stage, placed_v1) is .Some(fvx) {
+                    bk_story_crate(mut op, math.Vec3.new(fvx - 0.18f32, floor_top, -0.58f32), 0.16f32)
+                    bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(fvx + 0.22f32, floor_top, -0.56f32))
+                    extra_lights.push(mango_core.LocalLightInput {
+                        id: "meadow_lantern_mid_${vig_count}", x: (fvx + 0.41f32).to_f64(), y: (floor_top + 0.46f32).to_f64(), z: -0.25,
+                        radius: 4.4, color_hex: "#FFCC66", intensity: 1.8,
+                        flicker_amp: 0.06, flicker_freq: 3.1, phase: vig_count.to_f64(), priority: 1.9, hero_shadow: false,
+                    })
+                    placed_v1.push(fvx)
                     vig_count = vig_count + 1i32
-                    vx = vx + 5.6f32
-                } else {
-                    vx = vx + 1.2f32
                 }
+            }
+        }
+        // F20: Right-of-goal storytelling supply crate, barrel & warm trail lantern anchored to stage.last_star!
+        if stage.has_last_star {
+            let gx_v = mango_core.wx((stage.last_star.x_px + 16.0f32).to_f64()).to_f32() + 1.18f32
+            let gy_v = surface_top_y_at_px(stage, stage.last_star.x_px + 64.0f32)
+            if !bk_in_gap_span(gx_v, 0.48f32, gap_xs, gap_w) {
+                bk_story_crate(mut op, math.Vec3.new(gx_v, gy_v, -0.56f32), -0.24f32)
+                bk_story_barrel(mut op, math.Vec3.new(gx_v + 0.38f32, gy_v, -0.60f32))
+                bk_trail_lantern(mut op, mut em_warm, math.Vec3.new(gx_v + 0.72f32, gy_v, -0.56f32))
+                extra_lights.push(mango_core.LocalLightInput {
+                    id: "meadow_lantern_goal", x: (gx_v + 0.91f32).to_f64(), y: (gy_v + 0.46f32).to_f64(), z: -0.25,
+                    radius: 4.8, color_hex: "#FFCC66", intensity: 2.0,
+                    flicker_amp: 0.06, flicker_freq: 3.1, phase: 1.7, priority: 2.0, hero_shadow: false,
+                })
             }
         }
         // Curved forked cliff roots along floor spans AND every non-pillar raised terrace front
