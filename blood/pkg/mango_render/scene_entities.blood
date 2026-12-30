@@ -881,13 +881,20 @@ priv fn draw_stage_entities(
         }
     }
     if use_live && fw.enemies.len() > 0u64 {
-        if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
-            for i in 0..fw.enemies.len() {
-                let en = fw.enemies[i]
-                if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+        let fish_sk = bank.find_skinned_idx("fish")
+        let fast_fish_sk = bank.find_skinned_idx("faster_fish")
+        for i in 0..fw.enemies.len() {
+            let en = fw.enemies[i]
+            if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
+            let is_fast = en.vx >= 2.3f32
+            let sk_opt = if is_fast && fast_fish_sk is .Some(_) {
+                fast_fish_sk
+            } else {
+                fish_sk
+            }
+            if sk_opt is .Some(fs_s_idx) {
                 let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
                 if ep.x >= lo && ep.x <= hi && ep.y >= WATER_SURFACE_Y - 0.32f32 {
-                    let is_fast = en.vx >= 2.3f32
                     let period = if is_fast { 2.2f32 } else { 2.9f32 }
                     let active_frac = 0.62f32
                     let peak_h = if is_fast { 2.35f32 } else { 1.95f32 }
@@ -902,7 +909,8 @@ priv fn draw_stage_entities(
                     let pitch = std.f32.clamp(std.f32.atan2(vy_f, 2.2f32), -0.95f32, 0.95f32) * pitch_sign
                     let fish_q = math.Quat.from_axis_angle(math.Vec3.Y, base_yaw + std.f32.sin(fw.time_sec * 8.5f32 + en.phase) * 0.08f32)
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, pitch))
-                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.88f32), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
+                    let sc: f32 = if is_fast && fast_fish_sk is .Some(_) { 0.48f32 } else { 0.88f32 }
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), fish_q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
                 }
             }
         }
