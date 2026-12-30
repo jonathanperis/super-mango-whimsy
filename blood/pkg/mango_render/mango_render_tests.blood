@@ -2110,3 +2110,54 @@ test "Wave 13b bouncepad palettes, procedural attachments, and sunburst/halo mes
     assert glint.indices.len() == 24u64
 }
 
+test "Wave 13c timber mill gable, log pile, axe cantilever, and ember bedrock landmark builders" {
+    let op = bk_empty()
+    let em = bk_empty()
+    bk_timber_mill_gable(mut op, mut em, 4.0f32, 1.0f32, -1.62f32)
+    let mill_op = op.vertices.len()
+    let mill_em = em.vertices.len()
+    assert mill_op > 120u64 && mill_em > 20u64
+
+    bk_log_pile(mut op, 2.0f32, 1.0f32, -1.48f32, 0.14f32)
+    assert op.vertices.len() > mill_op + 60u64
+    let log_op = op.vertices.len()
+
+    bk_axe_cantilever(mut op, 6.0f32, 2.5f32, FLOOR_Z_CENTER, 1.2f32)
+    assert op.vertices.len() > log_op + 40u64
+    let cant_op = op.vertices.len()
+
+    bk_ember_bedrock(mut op, mut em, 9.0f32, WATER_SURFACE_Y, FLOOR_Z_CENTER, 0.8f32)
+    assert op.vertices.len() > cant_op + 40u64
+    assert em.vertices.len() > mill_em + 24u64
+
+    let st_base = builtin_stage_1_1_visual()
+    st_base.platforms = []
+    st_base.axe_traps = []
+    st_base.floor_gaps_px = []
+    st_base.fire_flames = []
+    let st_rich = builtin_stage_1_1_visual()
+    st_rich.platforms = [
+        TerrainPlatformDesc { x_px: 240.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false },
+        TerrainPlatformDesc { x_px: 528.0f32, tile_width: 2u32, tile_height: 4u32, is_pillar: false },
+    ]
+    st_rich.axe_traps = [StageAxeDesc { pillar_x_px: 480.0f32, y_px: 140.0f32, is_spin: false }]
+    st_rich.floor_gaps_px = [720.0f32]
+    st_rich.fire_flames = [736.0f32]
+
+    assert bk_gap_has_fire_flame(st_rich, mango_core.wx(720.0).to_f32(), mango_core.wx(752.0).to_f32())
+    assert !bk_gap_has_fire_flame(st_base, mango_core.wx(720.0).to_f32(), mango_core.wx(752.0).to_f32())
+    assert bk_find_nearest_spire_cx(st_rich, mango_core.wx(480.0).to_f32(), mango_core.wy(140.0).to_f32()) is .Some(_)
+
+    let op_b = bk_empty(); let ew_b = bk_empty(); let ec_b = bk_empty(); let au_b = bk_empty(); let fg_b = bk_empty()
+    let el_b: Vec<mango_core.LocalLightInput> = []
+    let gaps_b: [f32; 0] = []
+    bk_build_sunpetal_meadow(st_base, mut op_b, mut ew_b, mut ec_b, mut au_b, mut fg_b, mut el_b, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_b, 32.0f32)
+
+    let op_r = bk_empty(); let ew_r = bk_empty(); let ec_r = bk_empty(); let au_r = bk_empty(); let fg_r = bk_empty()
+    let el_r: Vec<mango_core.LocalLightInput> = []
+    let gaps_r: [f32; 1] = [720.0f32]
+    bk_build_sunpetal_meadow(st_rich, mut op_r, mut ew_r, mut ec_r, mut au_r, mut fg_r, mut el_r, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_r, 32.0f32)
+    assert op_r.vertices.len() > op_b.vertices.len()
+    assert ew_r.vertices.len() > ew_b.vertices.len()
+}
+

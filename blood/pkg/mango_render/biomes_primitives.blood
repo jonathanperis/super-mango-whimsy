@@ -1066,3 +1066,150 @@ priv fn bk_spot_blocked(
     false
 }
 
+priv fn bk_rot_y(v: math.Vec3, yaw: f32) -> math.Vec3 {
+    let c = std.f32.cos(yaw)
+    let s = std.f32.sin(yaw)
+    math.Vec3.new(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+}
+
+priv fn bk_in_gap_span(x_w: f32, pad_w: f32, gap_xs: [f32], gap_w: f32) -> bool {
+    for gi in 0..gap_xs.len() {
+        let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+        let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+        if x_w >= gx0 - pad_w && x_w <= gx1 + pad_w { return true }
+    }
+    false
+}
+
+priv fn bk_gap_has_fire_flame(stage: view StageVisualData, gx0_w: f32, gx1_w: f32) -> bool {
+    for fi in 0..stage.fire_flames.len() {
+        let fx = mango_core.wx(stage.fire_flames[fi].to_f64()).to_f32()
+        if fx >= gx0_w - 0.35f32 && fx <= gx1_w + 0.35f32 { return true }
+    }
+    false
+}
+
+priv fn bk_find_nearest_spire_cx(stage: view StageVisualData, ax: f32, ay: f32) -> Option<f32> {
+    let found = false
+    let best_cx = 0.0f32
+    let best_d = 999.0f32
+    for pi in 0..stage.platforms.len() {
+        let pl = stage.platforms[pi]
+        if pl.tile_height < 3u32 { continue }
+        let cx = mango_core.wx(pl.x_px.to_f64()).to_f32() + pl.tile_width.to_f32() * 0.5f32
+        let top_y = mango_core.wy(mango_core.platform_top_y(pl.tile_height.to_f64())).to_f32()
+        let d = std.f32.abs(cx - ax)
+        if d <= 2.4f32 && top_y >= ay - 0.8f32 && d < best_d {
+            best_d = d
+            best_cx = cx
+            found = true
+        }
+    }
+    if found { .Some(best_cx) } else { .None }
+}
+
+/// Timber Mill A-frame gable behind `tw >= 3, th == 2` saw terraces matching `buildTimberMillGableProto`.
+priv fn bk_timber_mill_gable(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32) {
+    let post_c = fletch_core.Rgba.rgb(214u8, 184u8, 152u8)
+    let brace_c = fletch_core.Rgba.rgb(230u8, 204u8, 176u8)
+    let deck_c = fletch_core.Rgba.rgb(234u8, 212u8, 188u8)
+    let gable_a = fletch_core.Rgba.rgb(244u8, 228u8, 210u8)
+    let gable_b = fletch_core.Rgba.rgb(232u8, 210u8, 188u8)
+    let eave_a = fletch_core.Rgba.rgb(198u8, 146u8, 98u8)
+    let eave_b = fletch_core.Rgba.rgb(216u8, 168u8, 118u8)
+    let trim_c = fletch_core.Rgba.rgb(255u8, 240u8, 212u8)
+    let ridge_c = fletch_core.Rgba.rgb(216u8, 188u8, 158u8)
+    let win_glow = fletch_core.Rgba.rgb(255u8, 207u8, 116u8)
+    let win_frame = fletch_core.Rgba.rgb(94u8, 58u8, 34u8)
+    for xi in 0..2i32 {
+        let px: f32 = if xi == 0i32 { -1.05f32 } else { 1.05f32 }
+        for zi in 0..2i32 {
+            let pz: f32 = if zi == 0i32 { -0.46f32 } else { 0.46f32 }
+            bk_box(mut op, math.Vec3.new(cx + px, base_y + 0.94f32, cz + pz), math.Vec3.new(0.08f32, 0.94f32, 0.08f32), post_c)
+        }
+        let b_ang: f32 = if px > 0.0f32 { 0.55f32 } else { -0.55f32 }
+        bk_box_rotz(mut op, math.Vec3.new(cx + px * 0.65f32, base_y + 1.12f32, cz + 0.44f32), math.Vec3.new(0.05f32, 0.625f32, 0.05f32), b_ang, brace_c)
+    }
+    bk_box(mut op, math.Vec3.new(cx, base_y + 1.82f32, cz), math.Vec3.new(1.22f32, 0.09f32, 0.56f32), deck_c)
+    for row in 0..5i32 {
+        let ry = base_y + 2.02f32 + row.to_f32() * 0.24f32
+        let rw = std.f32.max(0.32f32, 2.15f32 - row.to_f32() * 0.40f32)
+        bk_box(mut op, math.Vec3.new(cx, ry, cz - 0.02f32), math.Vec3.new(rw * 0.5f32, 0.11f32, 0.44f32), if row % 2i32 == 0i32 { gable_a } else { gable_b })
+    }
+    for si in 0..2i32 {
+        let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        let ang = -side * 0.72f32
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * 0.66f32, base_y + 2.66f32, cz), math.Vec3.new(0.79f32, 0.065f32, 0.66f32), ang, eave_a)
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * 0.61f32, base_y + 2.74f32, cz), math.Vec3.new(0.75f32, 0.03f32, 0.675f32), ang, eave_b)
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * 0.66f32, base_y + 2.67f32, cz + 0.62f32), math.Vec3.new(0.83f32, 0.0475f32, 0.075f32), ang, trim_c)
+    }
+    bk_box(mut op, math.Vec3.new(cx, base_y + 3.24f32, cz + 0.14f32), math.Vec3.new(0.07f32, 0.08f32, 0.81f32), ridge_c)
+    bk_taper_cyl(mut op, math.Vec3.new(cx, base_y + 3.27f32, cz + 0.74f32), 0.11f32, 0.06f32, 0.22f32, 8u32, trim_c, trim_c)
+    bk_sphere(mut em_warm, math.Vec3.new(cx, base_y + 2.46f32, cz + 0.43f32), 0.19f32, 0.19f32, 0.06f32, 6u32, 10u32, win_glow, win_glow)
+    bk_arch_ring(mut op, math.Vec3.new(cx, base_y + 2.46f32, cz + 0.48f32), 0.165f32, 0.22f32, 0.06f32, 12u32, 0.0f32, 6.2831853f32, win_frame)
+    bk_box(mut op, math.Vec3.new(cx, base_y + 2.46f32, cz + 0.49f32), math.Vec3.new(0.19f32, 0.016f32, 0.02f32), win_frame)
+    bk_box(mut op, math.Vec3.new(cx, base_y + 2.46f32, cz + 0.49f32), math.Vec3.new(0.016f32, 0.19f32, 0.02f32), win_frame)
+}
+
+/// Stacked 6-log cedar pile with sawn end-grain discs matching `buildLogPileProto`.
+priv fn bk_log_pile(mut op: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32, yaw: f32) {
+    let bark_c = fletch_core.Rgba.rgb(180u8, 136u8, 100u8)
+    let end_c = fletch_core.Rgba.rgb(255u8, 240u8, 218u8)
+    let origin = math.Vec3.new(cx, base_y, cz)
+    let offs: [(f32, f32); 6] = [
+        (-0.26f32, 0.10f32), (0.0f32, 0.10f32), (0.26f32, 0.10f32),
+        (-0.13f32, 0.30f32), (0.13f32, 0.30f32),
+        (0.0f32, 0.49f32),
+    ]
+    for i in 0..6u64 {
+        let lx = offs[i].0
+        let ly = offs[i].1
+        let skew = ((i % 3u64).to_f32() - 1.0f32) * 0.02f32
+        let p0 = origin.add(bk_rot_y(math.Vec3.new(lx - skew, ly, -0.44f32), yaw))
+        let p1 = origin.add(bk_rot_y(math.Vec3.new(lx + skew, ly, 0.44f32), yaw))
+        let e0 = origin.add(bk_rot_y(math.Vec3.new(lx - skew, ly, -0.45f32), yaw))
+        let e1 = origin.add(bk_rot_y(math.Vec3.new(lx + skew, ly, 0.45f32), yaw))
+        bk_tube_seg(mut op, p0, p1, 0.105f32, 0.105f32, 8u32, bark_c, bark_c)
+        bk_tube_seg(mut op, e0, e1, 0.082f32, 0.082f32, 8u32, end_c, end_c)
+    }
+}
+
+/// Timber cantilever bracket anchoring an axe pivot to an adjacent spire wall (`buildAxeCantileverProto`).
+priv fn bk_axe_cantilever(mut op: fletch_3d.Mesh3D, ax: f32, ay: f32, cz: f32, reach: f32) {
+    let dir: f32 = if reach >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+    let r = dir * std.f32.max(0.45f32, std.f32.abs(reach))
+    let beam_c = fletch_core.Rgba.rgb(226u8, 200u8, 174u8)
+    let brace_c = fletch_core.Rgba.rgb(204u8, 168u8, 136u8)
+    let iron_a = fletch_core.Rgba.rgb(92u8, 104u8, 120u8)
+    let iron_b = fletch_core.Rgba.rgb(82u8, 94u8, 110u8)
+    bk_box(mut op, math.Vec3.new(ax + r * 0.5f32, ay, cz), math.Vec3.new(std.f32.abs(r) * 0.53f32, 0.06f32, 0.06f32), beam_c)
+    let brace_ang = if dir > 0.0f32 { 0.62f32 } else { -0.62f32 }
+    bk_box_rotz(mut op, math.Vec3.new(ax + r * 0.62f32, ay - 0.24f32, cz), math.Vec3.new(std.f32.abs(r) * 0.42f32, 0.045f32, 0.05f32), brace_ang, brace_c)
+    bk_tube_seg(mut op, math.Vec3.new(ax, ay, cz - 0.08f32), math.Vec3.new(ax, ay, cz + 0.08f32), 0.14f32, 0.14f32, 10u32, iron_a, iron_a)
+    bk_box(mut op, math.Vec3.new(ax + r * 0.98f32, ay - 0.22f32, cz), math.Vec3.new(0.06f32, 0.32f32, 0.11f32), iron_b)
+}
+
+/// Recessed volcanic basalt gorge rock wall with glowing hearth veins behind fire-flame chasms (`buildEmberBedrockProtos`).
+priv fn bk_ember_bedrock(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, cx: f32, water_y: f32, cz: f32, w: f32) {
+    let sx = std.f32.max(0.5f32, w)
+    let rock_dark = fletch_core.Rgba.rgb(70u8, 52u8, 48u8)
+    let rock_mid = fletch_core.Rgba.rgb(90u8, 65u8, 57u8)
+    let glow_a = fletch_core.Rgba.rgb(255u8, 120u8, 24u8)
+    let glow_b = fletch_core.Rgba.rgb(255u8, 106u8, 20u8)
+    let glow_c = fletch_core.Rgba.rgb(255u8, 122u8, 32u8)
+    bk_box(mut op, math.Vec3.new(cx, water_y - 0.84f32, cz - 0.58f32), math.Vec3.new(0.48f32 * sx, 0.86f32, 0.14f32), rock_dark)
+    for si in 0..2i32 {
+        let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
+        for k in 0..3i32 {
+            let ox = side * (0.28f32 + (k % 2i32).to_f32() * 0.12f32) * sx
+            let oy = 0.34f32 - k.to_f32() * 0.56f32
+            let oz = -0.44f32 - k.to_f32() * 0.04f32
+            bk_sphere(mut op, math.Vec3.new(cx + ox, water_y + oy, cz + oz), 0.20f32 * sx, 0.13f32, 0.17f32, 6u32, 10u32, rock_dark, rock_mid)
+        }
+        bk_box_rotz(mut em_warm, math.Vec3.new(cx + side * 0.24f32 * sx, water_y + 0.18f32, cz - 0.39f32), math.Vec3.new(0.0275f32 * sx, 0.17f32, 0.03f32), side * 0.32f32, glow_a)
+        bk_box_rotz(mut em_warm, math.Vec3.new(cx + side * 0.16f32 * sx, water_y - 0.42f32, cz - 0.40f32), math.Vec3.new(0.025f32 * sx, 0.14f32, 0.03f32), -side * 0.28f32, glow_b)
+    }
+    bk_box(mut em_warm, math.Vec3.new(cx, water_y - 1.65f32, cz - 0.54f32), math.Vec3.new(0.38f32 * sx, 0.07f32, 0.24f32), glow_b)
+    bk_box_rotz(mut em_warm, math.Vec3.new(cx, water_y - 0.98f32, cz - 0.44f32), math.Vec3.new(0.27f32 * sx, 0.05f32, 0.11f32), 0.08f32, glow_c)
+}
+
