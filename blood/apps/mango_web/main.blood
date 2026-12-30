@@ -513,7 +513,7 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     if rep.wonder_coins_collected > sess.prev_wc { m = m | SFX_WONDER_COIN }
     if rep.green_stars_collected > sess.prev_green_stars || rep.yellow_stars_collected > sess.prev_yellow_stars || rep.red_stars_collected > sess.prev_red_stars { m = m | SFX_STAR }
     if rep.wonder_buds_bloomed > sess.prev_buds || rep.wonder_seed_triggered { m = m | SFX_WONDER_BLOOM }
-    if rep.keys_collected > sess.prev_keys || rep.p_switches_triggered > sess.prev_p_switches || rep.secret_stash_found { m = m | SFX_KEY_SWITCH }
+    if rep.keys_collected > sess.prev_keys || rep.p_switches_triggered > sess.prev_p_switches { m = m | SFX_KEY_SWITCH }
     if rep.checkpoint_activated { m = m | SFX_CHECKPOINT }
     if rep.stomp_bounced || rep.stomps > sess.prev_stomps { m = m | SFX_STOMP }
     if rep.extra_life_gained { m = m | SFX_EXTRA_LIFE }
@@ -537,6 +537,8 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     if rep.drown_hurt { mc = mc | 64u32 }
     if rep.keys_collected > sess.prev_keys { mc = mc | 128u32 }
     if rep.p_switches_triggered > sess.prev_p_switches { mc = mc | 256u32 }
+    if rep.secret_stash_found { mc = mc | 512u32 }
+    if rep.crumble_shake { mc = mc | 1024u32 }
     sess.micro_cue_mask = sess.micro_cue_mask | mc
     sess.prev_coins = rep.coins_collected
     sess.prev_wc = rep.wonder_coins_collected

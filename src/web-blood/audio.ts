@@ -44,6 +44,9 @@ export const MICRO_GOAL_LOCKED = 32;
 export const MICRO_DROWN_HURT = 64;
 export const MICRO_KEY_PICKUP = 128;
 export const MICRO_P_SWITCH_PRESS = 256;
+export const MICRO_SECRET_STASH = 512;
+export const MICRO_CRUMBLE_SHAKE = 1024;
+export const MICRO_TWIRL = 2048;
 
 export interface SurfaceAudioProfile {
   readonly step: 'mango_step_grass' | 'mango_step_wood';
@@ -186,8 +189,8 @@ export class BloodWebAudio {
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private wfLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
-  private sawLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
+  private wfLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
+  private sawLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
   private sfxBuffers = new Map<string, AudioBuffer>();
   private musicCache = new Map<string, AudioBuffer>();
   private activeStems: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
@@ -318,7 +321,7 @@ export class BloodWebAudio {
       const shimmer = ctx.createBiquadFilter();
       shimmer.type = 'highshelf';
       shimmer.frequency.value = 2600;
-      shimmer.gain.value = this.wonderActive ? 2.8 : 0.0;
+      shimmer.gain.value = this.wonderActive ? 3.2 : 0.0;
       shimmer.connect(this.musicDuck);
       this.musicShimmer = shimmer;
 
@@ -340,9 +343,25 @@ export class BloodWebAudio {
 
     if (typeof ctx.createBuffer === 'function') {
       const sr = ctx.sampleRate || 48000;
-      const nb = ctx.createBuffer(1, Math.max(1024, Math.round(sr * 0.25)), sr);
+      // 1.2s pink-tinted noise loop with 256-sample crossfade matching `src/audio/audioManager.ts`
+      const len = Math.max(1024, Math.floor(sr * 1.2));
+      const nb = ctx.createBuffer(1, len, sr);
       const ch = nb.getChannelData(0);
-      for (let i = 0; i < ch.length; i += 1) ch[i] = Math.random() * 2 - 1;
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      for (let i = 0; i < len; i += 1) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.963 * b1 + white * 0.2965164;
+        b2 = 0.57 * b2 + white * 1.0526913;
+        ch[i] = clamp((b0 + b1 + b2 + white * 0.1848) * 0.18, -0.95, 0.95);
+      }
+      const fade = Math.min(256, Math.floor(len / 8));
+      for (let i = 0; i < fade; i += 1) {
+        const w = i / fade;
+        ch[i] = ch[i] * w + ch[len - fade + i] * (1 - w);
+      }
       this.noiseBuffer = nb;
     }
 
@@ -561,14 +580,19 @@ export class BloodWebAudio {
     if (this.sfxLoading || !this.ctx) return;
     this.sfxLoading = true;
     try {
-      for (let i = 0; i < SFX_ASSET_FILES.length; i += 1) {
+      const batchSize = 4;
+      for (let i = 0; i < SFX_ASSET_FILES.length; i += batchSize) {
         if (!this.ctx || !this.unlocked) return;
-        const [key, url] = SFX_ASSET_FILES[i];
-        const buf = await this.fetchBuffer(url);
-        if (buf) this.sfxBuffers.set(key, buf);
-        if (i + 1 < SFX_ASSET_FILES.length && this.unlocked) {
+        const batch = SFX_ASSET_FILES.slice(i, i + batchSize);
+        await Promise.all(
+          batch.map(async ([key, url]) => {
+            const buf = await this.fetchBuffer(url);
+            if (buf) this.sfxBuffers.set(key, buf);
+          }),
+        );
+        if (i + batchSize < SFX_ASSET_FILES.length && this.unlocked) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, 80);
+            setTimeout(resolve, 20);
           });
         }
       }
@@ -612,7 +636,10 @@ export class BloodWebAudio {
         }
         src.playbackRate.value = this.wonderActive ? 1.12 : 1.0;
         const g = this.ctx.createGain();
-        const target = idx === 0 && si < 3 ? w1Gains[si] : 0.72;
+        const target =
+          idx === 0 && si < 3
+            ? w1Gains[si]
+            : clamp(0.92 + 0.14 * this.lastMixIntensity + (this.lastMixWonder ? 0.08 : 0.0), 0.88, 1.14);
         if (hadMusic) {
           g.gain.setValueAtTime(0.0001, startAt);
           g.gain.linearRampToValueAtTime(target, startAt + fadeSec);
@@ -658,33 +685,119 @@ export class BloodWebAudio {
     this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.22);
   }
 
+  resetPlaybackState(): void {
+    this.coinComboStep = 0;
+    this.lastCoinPickupMs = 0;
+    this.paused = false;
+    this.wonderActive = false;
+    this.stageClearDucked = false;
+    this.lastMixIntensity = 0.35;
+    this.lastMixWonder = false;
+    this.stopProximityLoops();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    const now = ctx.currentTime;
+    for (const item of this.activeStems) {
+      try {
+        item.src.playbackRate.cancelScheduledValues(now);
+        item.src.playbackRate.setValueAtTime(item.src.playbackRate.value, now);
+        item.src.playbackRate.setTargetAtTime(1.0, now, 0.06);
+      } catch {}
+    }
+    if (this.musicGain) {
+      try {
+        this.musicGain.gain.setTargetAtTime(this.volumes.music, now, 0.06);
+      } catch {}
+    }
+    if (this.musicDuck) {
+      try {
+        this.musicDuck.gain.cancelScheduledValues(now);
+        this.musicDuck.gain.setValueAtTime(clamp(this.musicDuck.gain.value, 0.0001, 1.5), now);
+        this.musicDuck.gain.setTargetAtTime(1.0, now, 0.06);
+      } catch {}
+    }
+    if (this.musicFilter) {
+      try {
+        const f = this.musicFilter.frequency;
+        const q = this.musicFilter.Q;
+        f.cancelScheduledValues(now);
+        q.cancelScheduledValues(now);
+        f.setValueAtTime(clamp(f.value || 18000, 400, 20000), now);
+        q.setValueAtTime(clamp(q.value || 0.7, 0.5, 4.0), now);
+        f.setTargetAtTime(this.underwater ? 620 : 18000, now, 0.06);
+        q.setTargetAtTime(this.underwater ? 1.2 : 0.7, now, 0.06);
+      } catch {}
+    }
+    if (this.musicShimmer) {
+      try {
+        this.musicShimmer.gain.cancelScheduledValues(now);
+        this.musicShimmer.gain.setValueAtTime(this.musicShimmer.gain.value, now);
+        this.musicShimmer.gain.setTargetAtTime(0.0, now, 0.06);
+      } catch {}
+    }
+    if (this.ambienceGain) {
+      try {
+        this.ambienceGain.gain.setTargetAtTime(this.effectiveAmbienceGain(), now, 0.06);
+      } catch {}
+    }
+  }
+
   setWonderActive(wonder: boolean): void {
     const next = Boolean(wonder);
     if (this.wonderActive === next) return;
     this.wonderActive = next;
     const rate = next ? 1.12 : 1.0;
-    const now = this.ctx?.currentTime ?? 0;
+    const ctx = this.ctx;
+    const now = ctx?.currentTime ?? 0;
     for (const item of this.activeStems) {
       try {
-        item.src.playbackRate.setTargetAtTime(rate, now, 0.08);
+        item.src.playbackRate.cancelScheduledValues(now);
+        item.src.playbackRate.setValueAtTime(item.src.playbackRate.value, now);
+        item.src.playbackRate.setTargetAtTime(rate, now, next ? 0.28 : 0.34);
       } catch {}
     }
-    if (this.musicShimmer && this.ctx) {
+    if (this.musicFilter && ctx && !this.paused && !this.underwater) {
       try {
-        this.musicShimmer.gain.setTargetAtTime(next ? 2.8 : 0.0, now, 0.08);
+        const f = this.musicFilter.frequency;
+        const q = this.musicFilter.Q;
+        f.cancelScheduledValues(now);
+        q.cancelScheduledValues(now);
+        f.setValueAtTime(clamp(f.value || 18000, 800, 20000), now);
+        q.setValueAtTime(clamp(q.value || 0.7, 0.5, 4.0), now);
+        if (next) {
+          f.exponentialRampToValueAtTime(2600, now + 0.08);
+          f.exponentialRampToValueAtTime(18500, now + 0.62);
+          q.linearRampToValueAtTime(1.85, now + 0.14);
+          q.setTargetAtTime(0.85, now + 0.24, 0.24);
+        } else {
+          f.exponentialRampToValueAtTime(4200, now + 0.09);
+          f.exponentialRampToValueAtTime(18000, now + 0.56);
+          q.setTargetAtTime(0.7, now + 0.1, 0.22);
+        }
       } catch {}
     }
-    if (this.ctx && this.ctx.state === 'running' && !this.muted) {
-      this.playToneBurst(
-        next ? [523.25, 659.25, 783.99, 1046.5] : [783.99, 659.25, 523.25],
-        0.04,
-        0.22,
-        0.045,
-        'triangle',
-        0,
-      );
+    if (this.musicShimmer && ctx) {
+      try {
+        const sg = this.musicShimmer.gain;
+        sg.cancelScheduledValues(now);
+        sg.setValueAtTime(sg.value, now);
+        sg.setTargetAtTime(next ? 3.2 : 0.0, now, next ? 0.28 : 0.32);
+      } catch {}
     }
-    this.applyFilterAndAmbience(0.08);
+    if (ctx && ctx.state === 'running' && !this.muted) {
+      if (next) {
+        this.playBuffer('star_pickup', { gain: 0.68, rate: 1.15 });
+        this.playToneBurst([523.25, 659.25, 783.99, 987.77, 1174.66], 0.045, 0.24, 0.09, 'sine', 0);
+      } else {
+        this.playBuffer('checkpoint_flag', { gain: 0.64, rate: 1.08 });
+        this.playToneBurst([1046.5, 783.99, 659.25, 523.25], 0.052, 0.24, 0.08, 'triangle', 0);
+      }
+    }
+    if (this.ambienceGain && ctx && ctx.state !== 'closed') {
+      try {
+        this.ambienceGain.gain.setTargetAtTime(this.effectiveAmbienceGain(), now, 0.08);
+      } catch {}
+    }
   }
 
   setDynamicMix(speed01: number, actionBoost: boolean, wonderActive: boolean): void {
@@ -705,10 +818,16 @@ export class BloodWebAudio {
         } catch {}
       }
     } else if (this.activeBiome > 0 && this.activeStems.length >= 1) {
-      const gTarget = clamp(0.60 + intensity * 0.28, 0.55, 0.90);
+      const gTarget = clamp(0.92 + intensity * 0.14 + (wonderActive ? 0.08 : 0.0), 0.88, 1.14);
       try {
         this.activeStems[0].gain.gain.setTargetAtTime(gTarget, now, 0.18);
       } catch {}
+      if (!this.paused && !this.underwater && !this.wonderActive) {
+        try {
+          this.musicFilter?.frequency.setTargetAtTime(14500 + 4000 * intensity, now, 0.18);
+          this.musicShimmer?.gain.setTargetAtTime(1.6 * intensity, now, 0.18);
+        } catch {}
+      }
     }
   }
 
@@ -781,7 +900,20 @@ export class BloodWebAudio {
   }
 
   private playFlourish(
-    kind: 'super_boost' | 'roll_jump' | 'backflip' | 'side_flip' | 'fast_fall' | 'wall_jump' | 'water_skim' | 'wonder_bloom' | 'key_switch',
+    kind:
+      | 'super_boost'
+      | 'roll_jump'
+      | 'vine_mantle'
+      | 'backflip'
+      | 'side_flip'
+      | 'fast_fall'
+      | 'crumble_shake'
+      | 'wall_jump'
+      | 'twirl'
+      | 'water_skim'
+      | 'wonder_bloom'
+      | 'key_switch'
+      | 'secret_stash',
     pan = 0,
   ): void {
     const ctx = this.ctx;
@@ -884,6 +1016,73 @@ export class BloodWebAudio {
           ng.connect(dest);
           ns.start(now, Math.random() * 0.2, 0.18);
         }
+      } else if (kind === 'vine_mantle') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(790, now + 0.09);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.064, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.115);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.13);
+        if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
+          const ns = ctx.createBufferSource();
+          ns.buffer = this.noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2400, now);
+          bp.Q.value = 1.8;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(0.055, now + 0.012);
+          ng.gain.exponentialRampToValueAtTime(0.0006, now + 0.085);
+          ns.connect(bp);
+          bp.connect(ng);
+          ng.connect(dest);
+          ns.start(now, Math.random() * 0.4, 0.1);
+        }
+      } else if (kind === 'crumble_shake') {
+        const taps = [620, 790, 540];
+        for (let i = 0; i < taps.length; i += 1) {
+          const t = now + i * 0.032;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(taps[i], t);
+          osc.frequency.exponentialRampToValueAtTime(taps[i] * 0.62, t + 0.026);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(0.052 - i * 0.006, t + 0.003);
+          gain.gain.exponentialRampToValueAtTime(0.0006, t + 0.032);
+          osc.connect(gain);
+          gain.connect(dest);
+          osc.start(t);
+          osc.stop(t + 0.04);
+        }
+      } else if (kind === 'twirl') {
+        this.playToneBurst([659.25, 880.0, 1318.51], 0.024, 0.11, 0.056, 'sine', pan);
+        if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
+          const ns = ctx.createBufferSource();
+          ns.buffer = this.noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1550, now);
+          bp.frequency.exponentialRampToValueAtTime(2900, now + 0.11);
+          bp.Q.value = 1.6;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(0.058, now + 0.014);
+          ng.gain.exponentialRampToValueAtTime(0.0006, now + 0.13);
+          ns.connect(bp);
+          bp.connect(ng);
+          ng.connect(dest);
+          ns.start(now, Math.random() * 0.4, 0.15);
+        }
+      } else if (kind === 'secret_stash') {
+        this.playToneBurst([587.33, 739.99, 880.0, 1174.66, 1479.98], 0.036, 0.24, 0.082, 'triangle', pan);
       } else if (kind === 'wonder_bloom') {
         this.playToneBurst([523.25, 659.25, 783.99, 1046.5, 1318.51], 0.04, 0.3, 0.072, 'triangle', pan);
       } else if (kind === 'key_switch') {
@@ -914,16 +1113,67 @@ export class BloodWebAudio {
     else this.playToneBurst([523.25, 659.25, 783.99, 1046.5], 0.036, 0.18, 0.055, 'triangle');
   }
 
+  private synthGroundPoundSub(pan = 0): void {
+    const ctx = this.ctx;
+    if (this.muted || !ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+      const { dest } = this.getDestNode(pan);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } catch {}
+  }
+
+  private synthWinFanfareShimmer(): void {
+    const ctx = this.ctx;
+    if (this.muted || !ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime + 0.14;
+    const notes = [
+      { f: 523.25, t: 0.0, d: 0.16, peak: 0.032 },
+      { f: 659.25, t: 0.08, d: 0.16, peak: 0.036 },
+      { f: 783.99, t: 0.16, d: 0.18, peak: 0.038 },
+      { f: 987.77, t: 0.24, d: 0.22, peak: 0.042 },
+      { f: 1046.5, t: 0.32, d: 0.48, peak: 0.048 },
+      { f: 1318.51, t: 0.38, d: 0.52, peak: 0.04 },
+    ];
+    for (const n of notes) {
+      const t = now + n.t;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.f, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(n.peak, t + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t + n.d);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + n.d + 0.025);
+    }
+  }
+
   private updateProximityLoop(kind: 'waterfall' | 'saw', intensity: number, pan: number): void {
     const ctx = this.ctx;
     const inten = Number.isFinite(intensity) ? clamp(intensity, 0, 1) : 0;
+    const clampedPan = clamp(Number.isFinite(pan) ? pan : 0, -1, 1);
     const cur = kind === 'waterfall' ? this.wfLoop : this.sawLoop;
+    const bus = kind === 'waterfall' ? this.ambienceGain : this.sfxGain;
     if (!ctx || ctx.state === 'closed' || this.disposed) return;
     const now = ctx.currentTime;
-    if (this.muted || ctx.state !== 'running' || !this.sfxGain || inten <= 0.01) {
+    if (this.muted || ctx.state !== 'running' || !bus || inten <= 0.01) {
       if (cur) {
         try {
-          cur.gain.gain.setTargetAtTime(0.0001, now, 0.12);
+          cur.gain.gain.setTargetAtTime(0.0001, now, 0.09);
         } catch {}
         if (now - cur.lastActiveAt > 2.2) {
           this.stopSingleLoop(cur);
@@ -940,47 +1190,60 @@ export class BloodWebAudio {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
+      if (kind === 'saw' && buf.duration > 0.12) {
+        src.loopStart = 0.026;
+        src.loopEnd = Math.max(0.05, buf.duration - 0.026);
+      }
       let filter: BiquadFilterNode | null = null;
+      let lowpass: BiquadFilterNode | null = null;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
       let panner: StereoPannerNode | null = null;
       if (typeof ctx.createStereoPanner === 'function') {
         panner = ctx.createStereoPanner();
-        panner.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.75, 0.75);
+        panner.pan.value = clampedPan;
       }
       if (kind === 'waterfall' && typeof ctx.createBiquadFilter === 'function') {
         filter = ctx.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.value = 680;
-        filter.Q.value = 0.55;
+        filter.frequency.value = 560 + inten * 460;
+        filter.Q.value = 0.65;
+        lowpass = ctx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 1600 + inten * 1500;
+        lowpass.Q.value = 0.7;
         src.connect(filter);
-        filter.connect(gain);
+        filter.connect(lowpass);
+        lowpass.connect(gain);
       } else {
         src.connect(gain);
       }
       if (panner) {
         gain.connect(panner);
-        panner.connect(this.sfxGain);
+        panner.connect(bus);
       } else {
-        gain.connect(this.sfxGain);
+        gain.connect(bus);
       }
       src.start(now);
-      loop = { src, filter, gain, panner, lastActiveAt: now };
+      loop = { src, filter, lowpass, gain, panner, lastActiveAt: now };
       if (kind === 'waterfall') this.wfLoop = loop;
       else this.sawLoop = loop;
     }
     loop.lastActiveAt = now;
-    const peak = kind === 'waterfall' ? 0.14 : 0.22;
+    const peak = kind === 'waterfall' ? 0.22 : 0.34;
     try {
-      loop.gain.gain.setTargetAtTime(inten * peak, now, 0.08);
-      if (loop.panner) loop.panner.pan.setTargetAtTime(clamp(Number.isFinite(pan) ? pan : 0, -0.75, 0.75), now, 0.06);
+      loop.gain.gain.setTargetAtTime(inten * inten * peak, now, kind === 'waterfall' ? 0.09 : 0.05);
+      if (loop.filter) loop.filter.frequency.setTargetAtTime(560 + inten * 460, now, 0.11);
+      if (loop.lowpass) loop.lowpass.frequency.setTargetAtTime(1600 + inten * 1500, now, 0.11);
+      if (loop.panner) loop.panner.pan.setTargetAtTime(clampedPan, now, 0.05);
     } catch {}
   }
 
-  private stopSingleLoop(loop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null }): void {
+  private stopSingleLoop(loop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null }): void {
     try { loop.src.stop(); } catch {}
     try { loop.src.disconnect(); } catch {}
     try { loop.filter?.disconnect(); } catch {}
+    try { loop.lowpass?.disconnect(); } catch {}
     try { loop.gain.disconnect(); } catch {}
     try { loop.panner?.disconnect(); } catch {}
   }
@@ -1087,14 +1350,23 @@ export class BloodWebAudio {
     if (sfxCtx.spiderHop && this.allowTrigger('spider_hop', 260)) {
       this.playBuffer('spider_hop', { gain: 0.44, rate: jitterRate(0.06), pan: evPan });
     }
-    if (sfxCtx.sawNear && this.allowTrigger('saw_whir', 420)) {
+    if (sfxCtx.sawNear && !this.sawLoop && this.allowTrigger('saw_whir', 420)) {
       this.playBuffer('saw_whir', { gain: 0.30, rate: jitterRate(0.03), pan: evPan });
     }
     if ((micro & MICRO_LEDGE_VAULT) !== 0 && this.allowTrigger('ledge_vault', 140)) {
       this.playBuffer('mango_jump', { gain: 0.42, rate: 1.22, pan });
     }
-    if ((micro & MICRO_VINE_MANTLE) !== 0 && this.allowTrigger('vine_mantle', 160)) {
-      this.playBuffer('mango_climb', { gain: 0.50, rate: 1.18, pan });
+    if ((micro & MICRO_VINE_MANTLE) !== 0) {
+      this.playFlourish('vine_mantle', pan);
+    }
+    if ((micro & MICRO_CRUMBLE_SHAKE) !== 0) {
+      this.playFlourish('crumble_shake', pan);
+    }
+    if ((micro & MICRO_TWIRL) !== 0) {
+      this.playFlourish('twirl', pan);
+    }
+    if ((micro & MICRO_SECRET_STASH) !== 0) {
+      this.playFlourish('secret_stash', evPan);
     }
     if ((micro & MICRO_LAVA_SEAR) !== 0 && this.allowTrigger('lava_sear', 280)) {
       this.playBuffer('flame_erupt', { gain: 0.68, rate: 0.85, pan });
@@ -1149,6 +1421,7 @@ export class BloodWebAudio {
 
     if ((mask & SFX_GROUND_POUND) !== 0 && this.allowTrigger('ground_pound', 90)) {
       this.playBuffer('ground_pound', { gain: 0.82, rate: jitterRate(0.04), pan });
+      this.synthGroundPoundSub(pan);
     }
     if ((mask & SFX_HURT) !== 0 && this.allowTrigger('hurt', 120)) {
       this.playBuffer('mango_hurt', { gain: 0.78, rate: jitterRate(0.04), pan });
@@ -1166,9 +1439,14 @@ export class BloodWebAudio {
       const maxTier = Math.max(1, Math.min(3, Math.round(sfxCtx.totalWonderCoins || 3)));
       const tier = clamp(Math.round(sfxCtx.wonderCoins || 1), 1, maxTier);
       const rates = [1.04, 1.12, 1.22];
+      const chords: readonly (readonly number[])[] = [
+        [523.25, 659.25, 783.99, 1046.5],
+        [587.33, 739.99, 880.0, 1174.66, 1318.51],
+        [659.25, 830.61, 987.77, 1318.51, 1479.98, 1661.22],
+      ];
       if (tier >= maxTier) this.duckMusic(0.58, 0.58, 0.45);
-      this.playBuffer('star_pickup', { gain: 0.52, rate: rates[tier - 1] ?? 1.04, pan, delay: 0.04 });
-      this.playToneBurst([523.25 * tier * 0.5 + 260, 783.99, 1046.5, 1318.51], 0.035, 0.24, 0.058, 'sine', pan);
+      this.playBuffer('star_pickup', { gain: 0.42, rate: rates[tier - 1] ?? 1.04, pan, delay: 0.04 });
+      this.playToneBurst(chords[tier - 1] ?? chords[0], 0.042, 0.24, 0.09, 'sine', pan);
     }
     if ((mask & SFX_WONDER_BLOOM) !== 0) {
       this.playFlourish('wonder_bloom', pan);
@@ -1190,6 +1468,7 @@ export class BloodWebAudio {
     if ((mask & SFX_GOAL_WIN) !== 0 && this.allowTrigger('win', 400)) {
       this.duckMusic(0.06, 2.7, 1.1, 0.025);
       this.playBuffer('last_star_win', { gain: 0.78, rate: 1.0 });
+      this.synthWinFanfareShimmer();
       this.playBuffer('mango_voice_yay', { gain: 0.4, rate: 1.04, delay: 0.44 });
     }
     if ((mask & SFX_GAME_OVER) !== 0) {

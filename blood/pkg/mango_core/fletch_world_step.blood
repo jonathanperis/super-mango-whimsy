@@ -344,6 +344,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let bounce_tier: u8 = 0u8
     let bounce_super = false
     let bridge_creaked = false
+    let crumble_shake = false
     let crumble_triggered = false
     let float_crumbled = false
     let stood_on_mp = false
@@ -426,6 +427,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if on_top { stood_on_mp = true }
         if mp.is_crumble || mp.kind == FW_PLAT_CRUMBLE {
             let stand_limit = if mp.is_bridge { 0.20f32 } else { 0.75f32 }
+            let prev_timer = mp.timer
             if on_top {
                 if !mp.triggered {
                     mp.triggered = true
@@ -437,6 +439,9 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 if mp.timer <= 0.0f32 { mp.triggered = false }
             } else if mp.triggered {
                 mp.timer = mp.timer + dt
+            }
+            if mp.triggered && prev_timer < stand_limit * 0.5f32 && mp.timer >= stand_limit * 0.5f32 {
+                crumble_shake = true
             }
             if mp.triggered && mp.timer >= stand_limit {
                 mp.active = false
@@ -2143,6 +2148,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         bounce_tier,
         bounce_super,
         bridge_creaked,
+        crumble_shake,
         crumble_triggered,
         float_crumbled,
         on_wood_surface: w.char_state.grounded && stood_on_mp,

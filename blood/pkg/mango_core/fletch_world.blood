@@ -91,6 +91,7 @@ pub struct MangoFletchStepReport {
     pub bounce_tier: u8 = 0u8
     pub bounce_super: bool = false
     pub bridge_creaked: bool = false
+    pub crumble_shake: bool = false
     pub crumble_triggered: bool = false
     pub float_crumbled: bool = false
     pub on_wood_surface: bool = false
