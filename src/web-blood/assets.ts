@@ -69,11 +69,9 @@ export const EXTRA_BIOME_MODELS: readonly ModelAssetDef[] = [
 export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'grass_turf_albedo', url: './textures/grass_turf_albedo.webp', srgb: true },
   { key: 'grass_turf_normal', url: './textures/grass_turf_normal.webp', srgb: false },
-  { key: 'grass_turf_rough', url: './textures/grass_turf_rough.webp', srgb: false },
   { key: 'organic_earth_albedo', url: './textures/organic_earth_albedo.webp', srgb: true },
   { key: 'organic_earth_normal', url: './textures/organic_earth_normal.webp', srgb: false },
   { key: 'organic_earth_height', url: './textures/organic_earth_rough.webp', srgb: false },
-  { key: 'terracotta_clay_albedo', url: './textures/terracotta_clay_albedo.webp', srgb: true },
   { key: 'carved_wood_albedo', url: './textures/carved_wood_albedo.webp', srgb: true },
   { key: 'mossy_stone_albedo', url: './textures/mossy_stone_albedo.webp', srgb: true },
   { key: 'waterfall_cascade', url: './textures/waterfall_cascade.webp', srgb: true },
@@ -82,7 +80,6 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'meadow_flora_atlas', url: './textures/meadow_flora_atlas.webp', srgb: true, flipY: true },
   { key: 'felt_wool_albedo', url: './textures/felt_wool_albedo.webp', srgb: true },
   { key: 'chiseled_mountain_normal', url: './textures/chiseled_mountain_normal.webp', srgb: false },
-  { key: 'river_boulders_albedo', url: './textures/river_boulders_albedo.webp', srgb: true },
   { key: 'river_boulders_normal', url: './textures/river_boulders_normal.webp', srgb: false },
   { key: 'mossy_stone_normal', url: './textures/mossy_stone_normal.webp', srgb: false },
   { key: 'hero_props_atlas', url: './textures/hero_props_atlas.webp', srgb: true },
@@ -101,7 +98,6 @@ export const BIOME_TEXTURES: Record<number, readonly TextureAssetDef[]> = {
     { key: 'canopy_leaf_normal', url: './textures/canopy_leaf_normal.webp', srgb: false },
     { key: 'canopy_bark_albedo', url: './textures/canopy_bark_albedo.webp', srgb: true },
     { key: 'canopy_bark_normal', url: './textures/canopy_bark_normal.webp', srgb: false },
-    { key: 'canopy_bark_height', url: './textures/canopy_leaf_rough.webp', srgb: false },
   ],
   2: [
     { key: 'basalt_cap_albedo', url: './textures/basalt_cap_albedo.webp', srgb: true },
