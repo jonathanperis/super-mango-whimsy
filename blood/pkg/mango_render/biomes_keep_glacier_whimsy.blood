@@ -500,8 +500,10 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
             bk_pointed_lancet_pane(mut em_cool, wx_mid, 1.08f32, 3.45f32, -6.38f32, 0.90f32, 1.02f32, 8u32, win_b, win_m, win_t)
             bk_pointed_gothic_arch(mut op, wx_mid, 3.45f32, -6.18f32, 0.96f32, 1.08f32, 0.14f32, 0.24f32, 8u32, arch_c)
             bk_box(mut op, math.Vec3.new(wx_mid, 2.65f32, -6.18f32), math.Vec3.new(0.10f32, 1.85f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(0.96f32, 0.10f32, 0.14f32), mullion_c)
-            bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(0.92f32, 0.10f32, 0.14f32), mullion_c)
+            bk_box(mut op, math.Vec3.new(wx_mid, 2.15f32, -6.18f32), math.Vec3.new(1.08f32, 0.10f32, 0.14f32), mullion_c)
+            bk_box(mut op, math.Vec3.new(wx_mid, 3.15f32, -6.18f32), math.Vec3.new(1.04f32, 0.10f32, 0.14f32), mullion_c)
+            bk_box(mut op, math.Vec3.new(wx_mid - 0.94f32, 2.26f32, -6.18f32), math.Vec3.new(0.08f32, 1.22f32, 0.14f32), mullion_c)
+            bk_box(mut op, math.Vec3.new(wx_mid + 0.94f32, 2.26f32, -6.18f32), math.Vec3.new(0.08f32, 1.22f32, 0.14f32), mullion_c)
             // Rose-window tracery ring + diagonal spokes + warm gold trefoil center
             bk_arch_ring(mut op, math.Vec3.new(wx_mid, 3.68f32, -6.18f32), 0.34f32, 0.44f32, 0.14f32, 16u32, 0.0f32, 6.2831853f32, mullion_c)
             bk_box_rotz(mut op, math.Vec3.new(wx_mid, 3.68f32, -6.18f32), math.Vec3.new(0.40f32, 0.045f32, 0.08f32), 0.7854f32, mullion_c)
@@ -829,9 +831,9 @@ priv fn bk_build_starlight_whimsy(stage: view StageVisualData, mut op: fletch_3d
             let pxs = px0 + 0.42f32
             let psi: i32 = 0i32
             while pxs <= px1 - 0.38f32 {
-                let sr_out: f32 = if psi % 2i32 == 0i32 { 0.135f32 } else { 0.095f32 }
-                let sr_in: f32 = if psi % 2i32 == 0i32 { 0.062f32 } else { 0.044f32 }
-                bk_plump_star5(mut op, math.Vec3.new(pxs, plat_top - 0.11f32, front_z + 0.118f32), sr_out, sr_in, 0.050f32, gold_lo, gold_hi)
+                let sr_out: f32 = if psi % 2i32 == 0i32 { 0.125f32 } else { 0.088f32 }
+                let sr_in: f32 = if psi % 2i32 == 0i32 { 0.058f32 } else { 0.041f32 }
+                bk_plump_star5(mut op, math.Vec3.new(pxs, plat_top - 0.142f32, front_z + 0.118f32), sr_out, sr_in, 0.050f32, gold_lo, gold_hi)
                 pxs = pxs + 1.12f32
                 psi = psi + 1i32
             }
