@@ -2588,3 +2588,60 @@ test "wave26_chasm_spillover_lip_continuous_alpha" {
     }
 }
 
+test "wave28_chasm_lip_normal_continuity_no_seam" {
+    assert SMW_WATER_WGSL.contains("normal + vec3f(-dx, 0.0, -dz) * top_mask")
+    assert !SMW_WATER_WGSL.contains("if (normal.y < 0.35)")
+    assert !SMW_WATER_WGSL.contains("1.55 + is_front * 1.45")
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sb = ShaderBank.load()
+        let mesh = build_water_gap_block_styled(0.0f32, 3.6f32, 0.5f32, fletch_core.WHITE, fletch_core.WHITE)
+        let gid = fletch_3d.load_mesh_gpu(mesh)
+        let cam = fletch_3d.Camera3D {
+            position: math.Vec3.new(0.0f32, 1.35f32, 3.4f32),
+            target: math.Vec3.new(0.0f32, 0.0f32, 0.4f32),
+            up: math.Vec3.Y,
+            fovy: 50.0f32,
+            z_near: 0.2f32,
+            z_far: 90.0f32,
+        }
+        let modes: [f32; 4] = [1.0f32, 2.0f32, 3.0f32, 4.0f32]
+        let pals: [BiomeRenderPalette; 4] = [
+            palette_for_biome(.MagmaBasalt),
+            palette_for_biome(.CloudspireSkyway),
+            palette_for_biome(.FrostbiteGlacier),
+            palette_for_biome(.StarlightWhimsy),
+        ]
+        for mi in 0..4u64 {
+            sb.apply_biome_palette(pals[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "fluid_mode", modes[mi])
+            let _ = fletch_3d.set_shader_3d_f32(sb.water, "wonder_mix", 0.0f32)
+            fletch_2d.clear_background(fletch_core.BLACK)
+            fletch_3d.begin_mode_3d(cam)
+            fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
+            fletch_3d.begin_shader_mode_3d(sb.water, 0.5f32)
+            fletch_3d.draw_mesh_gpu(gid, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            fletch_3d.end_shader_mode_3d()
+            fletch_3d.end_render_state_3d()
+            fletch_3d.end_mode_3d()
+            let img = fletch.Headless.snapshot_image()
+            let prev_mean: u64 = 0u64
+            for y in 10u32..27u32 {
+                let row_sum: u64 = 0u64
+                for x in 24u32..40u32 {
+                    let c = fletch_2d.image_get_pixel(img, x, y)
+                    row_sum = row_sum + (c.r.to_u64() + c.g.to_u64() + c.b.to_u64()) / 3u64
+                }
+                let row_mean = row_sum / 16u64
+                assert row_mean >= 14u64
+                if y > 10u32 {
+                    let diff = if row_mean >= prev_mean { row_mean - prev_mean } else { prev_mean - row_mean }
+                    assert diff <= 45u64
+                }
+                prev_mean = row_mean
+            }
+        }
+        let _ = fletch_3d.unload_mesh_gpu(gid)
+    }
+}
+
