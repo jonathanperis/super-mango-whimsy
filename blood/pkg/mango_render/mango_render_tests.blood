@@ -1016,8 +1016,8 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     assert w3.turf_tint.r > w3.turf_tint.b
 
     let w5 = palette_for_biome(.ObsidianKeep)
-    assert w5.turf_tint.r >= w5.turf_tint.b && w5.strata_clay.x > 0.25f32
-    assert w5.env_fill >= 0.85f32 && w5.shadow_tint.z > w5.shadow_tint.x
+    assert w5.turf_tint.b >= w5.turf_tint.r && w5.strata_clay.z > 0.40f32
+    assert w5.env_fill >= 0.66f32 && w5.shadow_tint.z > w5.shadow_tint.x
 
     let w7 = palette_for_biome(.StarlightWhimsy)
     assert w7.sky_aurora_strength <= 0.50f32
@@ -2988,6 +2988,53 @@ test "wave35_tri_tone_wonder_ribbons_and_spawn_vignette" {
         assert kit2.wonder_ribbons_gpu.is_none()
         assert kit2.wonder_ribbon_aqua_gpu.is_none()
         kit2.unload()
+    }
+}
+
+test "wave37_cloud_pillars_keep_contrast_and_compact_plinth" {
+    let w4_pal = palette_for_biome(.CloudspireSkyway)
+    assert w4_pal.env_fill >= 0.54f32 && w4_pal.turf_tint.b >= 165u8
+
+    let w5_pal = palette_for_biome(.ObsidianKeep)
+    assert w5_pal.turf_tint.b >= w5_pal.turf_tint.r
+    assert w5_pal.env_fill >= 0.66f32 && w5_pal.env_fill <= 0.74f32
+
+    let plinth_m = build_wonder_plinth_mesh()
+    let max_y: f32 = -10.0f32
+    for vi in 0..plinth_m.vertices.len() {
+        let vy = plinth_m.vertices[vi].pos.y
+        if vy > max_y { max_y = vy }
+    }
+    assert plinth_m.vertices.len() > 0u64 && max_y <= 0.32f32
+
+    let moat_m = build_valley_river_mesh_ex(20.0f32, -0.52f32, 0.2f32, -6.2f32, fletch_core.WHITE)
+    assert moat_m.vertices.len() > 0u64 && std.f32.abs(moat_m.vertices[0].pos.y - (-0.52f32)) < 0.01f32
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let st_no_cloud = builtin_stage_1_1_visual()
+        st_no_cloud.biome = .CloudspireSkyway
+        st_no_cloud.platforms = []
+
+        let st_cloud = builtin_stage_1_1_visual()
+        st_cloud.biome = .CloudspireSkyway
+        st_cloud.platforms = [
+            TerrainPlatformDesc { x_px: 144.0f32, tile_width: 2u32, tile_height: 1u32, is_pillar: false, material_code: 7u8 },
+        ]
+        let empty_avoid: Vec<f32> = []
+        let t_no = build_stage_terrain_gpu_for_stage(st_no_cloud, w4_pal, empty_avoid)
+        let t_cl = build_stage_terrain_gpu_for_stage(st_cloud, w4_pal, empty_avoid)
+        assert !t_no.turf_mesh_gpu.is_none() && !t_cl.turf_mesh_gpu.is_none()
+        t_no.unload()
+        t_cl.unload()
+
+        let k_no = build_biome_kit_gpu_ex(st_no_cloud, false)
+        let k_cl = build_biome_kit_gpu_ex(st_cloud, false)
+        assert k_cl.opaque_verts > k_no.opaque_verts
+        k_no.unload()
+        k_cl.unload()
     }
 }
 

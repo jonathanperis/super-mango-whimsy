@@ -189,28 +189,56 @@ priv fn draw_resize_handle_sq(pt: Option<math.Vec2>, border_col: fletch_core.Rgb
     }
 }
 
+/// Returns `(origin, x_tip, y_tip)` for the 3D move gizmo axes, keeping the X arrow
+/// cleanly clear of the East resize handle on both wide and narrow width-resizable entities.
+pub fn move_gizmo_axes(min_v: math.Vec3, max_v: math.Vec3, kind: mango_studio_core.StudioEntityKind) -> (math.Vec3, math.Vec3, math.Vec3) {
+    let ctr = math.Vec3.new((min_v.x + max_v.x) * 0.5f32, (min_v.y + max_v.y) * 0.5f32, 0.0f32)
+    let half_w = (max_v.x - min_v.x) * 0.5f32
+    let origin = ctr
+    let x_len: f32 = 0.85f32
+    if is_width_resizable_kind(kind) {
+        if half_w >= 0.88f32 {
+            x_len = std.f32.min(0.62f32, half_w - 0.36f32)
+        } else {
+            origin = math.Vec3.new(ctr.x, ctr.y + 0.24f32, 0.0f32)
+            x_len = 0.72f32
+        }
+    }
+    let x_tip = math.Vec3.new(origin.x + x_len, origin.y, 0.0f32)
+    let y_tip = math.Vec3.new(origin.x, origin.y + 0.80f32, 0.0f32)
+    (origin, x_tip, y_tip)
+}
+
 priv fn draw_move_arrow_2d(o: math.Vec2, tip: math.Vec2, col: fletch_core.Rgba) needs { fletch_2d.Draw } {
     let dx = tip.x - o.x
     let dy = tip.y - o.y
     let len = std.f32.hypot(dx, dy)
-    if len < 6.0f32 { return }
+    if len < 10.0f32 { return }
     let ux = dx / len
     let uy = dy / len
     let nx = -uy
     let ny = ux
+    let shaft_end_x = tip.x - ux * 8.0f32
+    let shaft_end_y = tip.y - uy * 8.0f32
     for off in -1i32..=1i32 {
         let of = off.to_f32()
-        fletch_2d.draw_line((o.x + nx * of).to_i32(), (o.y + ny * of).to_i32(), (tip.x + nx * of).to_i32(), (tip.y + ny * of).to_i32(), col)
+        fletch_2d.draw_line((o.x + nx * of).to_i32(), (o.y + ny * of).to_i32(), (shaft_end_x + nx * of).to_i32(), (shaft_end_y + ny * of).to_i32(), col)
     }
-    let ah = 7.0f32
-    let b1x = tip.x - ux * ah + nx * 4.5f32
-    let b1y = tip.y - uy * ah + ny * 4.5f32
-    let b2x = tip.x - ux * ah - nx * 4.5f32
-    let b2y = tip.y - uy * ah - ny * 4.5f32
-    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b1x.to_i32(), b1y.to_i32(), col)
-    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b2x.to_i32(), b2y.to_i32(), col)
-    fletch_2d.draw_circle(tip.x.to_i32(), tip.y.to_i32(), 4.0f32, col)
-    fletch_2d.draw_circle_lines(tip.x.to_i32(), tip.y.to_i32(), 4.5f32, fletch_core.WHITE)
+    let ah: f32 = 9.0f32
+    for s in 1i32..=9i32 {
+        let sf = s.to_f32()
+        let hw = sf * 0.55f32
+        let bx = tip.x - ux * sf
+        let by = tip.y - uy * sf
+        fletch_2d.draw_line((bx + nx * hw).to_i32(), (by + ny * hw).to_i32(), (bx - nx * hw).to_i32(), (by - ny * hw).to_i32(), col)
+    }
+    let b1x = tip.x - ux * ah + nx * 5.0f32
+    let b1y = tip.y - uy * ah + ny * 5.0f32
+    let b2x = tip.x - ux * ah - nx * 5.0f32
+    let b2y = tip.y - uy * ah - ny * 5.0f32
+    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b1x.to_i32(), b1y.to_i32(), fletch_core.WHITE)
+    fletch_2d.draw_line(tip.x.to_i32(), tip.y.to_i32(), b2x.to_i32(), b2y.to_i32(), fletch_core.WHITE)
+    fletch_2d.draw_line(b1x.to_i32(), b1y.to_i32(), b2x.to_i32(), b2y.to_i32(), fletch_core.WHITE)
 }
 
 priv fn hit_handle_pt(pt: Option<math.Vec2>, mx: f32, my: f32, radius: f32) -> bool {
@@ -258,10 +286,10 @@ pub fn draw_and_interact_studio_3d_gizmo(
         let (min_v, max_v) = entity_world_box_3d(e)
         draw_wire_box_3d(min_v, max_v, proj_cam, rect, if is_primary { gold } else { cyan })
         if is_primary {
-            let ctr = math.Vec3.new((min_v.x + max_v.x) * 0.5f32, (min_v.y + max_v.y) * 0.5f32, 0.0f32)
-            let ctr_pt = project_world_to_rect(ctr, proj_cam, rect)
-            let ax_pt = project_world_to_rect(math.Vec3.new(ctr.x + 0.85f32, ctr.y, 0.0f32), proj_cam, rect)
-            let ay_pt = project_world_to_rect(math.Vec3.new(ctr.x, ctr.y + 0.85f32, 0.0f32), proj_cam, rect)
+            let (ax_o, ax_tx, ax_ty) = move_gizmo_axes(min_v, max_v, e.kind)
+            let ctr_pt = project_world_to_rect(ax_o, proj_cam, rect)
+            let ax_pt = project_world_to_rect(ax_tx, proj_cam, rect)
+            let ay_pt = project_world_to_rect(ax_ty, proj_cam, rect)
             if ctr_pt is .Some(cp) {
                 if ax_pt is .Some(apx) {
                     draw_move_arrow_2d(cp, apx, fletch_core.Rgba.rgb(255u8, 96u8, 96u8))
@@ -310,7 +338,6 @@ pub fn draw_and_interact_studio_3d_gizmo(
             if is_entity_visible(st, pe.kind) && !is_entity_locked(st, pe.kind) {
                 let (min_v, max_v) = entity_world_box_3d(pe)
                 let py = (min_v.y + max_v.y) * 0.5f32
-                let ctr = math.Vec3.new((min_v.x + max_v.x) * 0.5f32, py, 0.0f32)
                 if pe.has_patrol {
                     let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x0.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
                     let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(pe.patrol_x1.to_f64()).to_f32(), py, 0.0f32), proj_cam, rect)
@@ -318,8 +345,9 @@ pub fn draw_and_interact_studio_3d_gizmo(
                     else if hit_handle_pt(p1, mpos.x, mpos.y, 9.0f32) { hit_handle = 5u8; hit_handle_id = pe.id }
                 }
                 if hit_handle == 0u8 {
-                    let ax_pt = project_world_to_rect(math.Vec3.new(ctr.x + 0.85f32, ctr.y, 0.0f32), proj_cam, rect)
-                    let ay_pt = project_world_to_rect(math.Vec3.new(ctr.x, ctr.y + 0.85f32, 0.0f32), proj_cam, rect)
+                    let (_ax_o, ax_tx, ax_ty) = move_gizmo_axes(min_v, max_v, pe.kind)
+                    let ax_pt = project_world_to_rect(ax_tx, proj_cam, rect)
+                    let ay_pt = project_world_to_rect(ax_ty, proj_cam, rect)
                     if hit_handle_pt(ax_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 6u8; hit_handle_id = pe.id }
                     else if hit_handle_pt(ay_pt, mpos.x, mpos.y, 10.0f32) { hit_handle = 7u8; hit_handle_id = pe.id }
                 }

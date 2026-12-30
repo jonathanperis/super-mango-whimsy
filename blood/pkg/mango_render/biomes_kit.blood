@@ -150,7 +150,7 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
         let sw = sr.tile_count.to_f32() * 16.0f32
         let scx = mango_core.wx((sr.x_px + sw * 0.5f32).to_f64()).to_f32()
         let hw = std.f32.max(0.24f32, mango_core.wsize((sw * 0.5f32).to_f64()).to_f32())
-        let sty = mango_core.wy(sr.y_px.to_f64()).to_f32()
+        let sty = mango_core.wy((sr.y_px + 16.0f32).to_f64()).to_f32()
         bk_spike_girder(mut op, mut em_warm, stage.biome, scx, sty, hw, sr.tile_count, false)
     }
 
@@ -162,19 +162,6 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
         .ObsidianKeep => bk_build_obsidian_keep(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut extra_lights, world_w3d, floor_top),
         .FrostbiteGlacier => bk_build_frostbite_glacier(stage, mut op, mut em_warm, mut em_cool, mut aurora, world_w3d, floor_top, front_z, gap_xs, gap_w),
         .StarlightWhimsy => bk_build_starlight_whimsy(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut extra_lights, mut orrery_hubs, world_w3d, floor_top, front_z, gap_xs, gap_w),
-    }
-
-    if stage.has_wonder_flower {
-        let wfx = mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()
-        let wfy = mango_core.wy(stage.wonder_flower.y_px.to_f64()).to_f32()
-        let ped_dark = fletch_core.Rgba.rgb(148u8, 132u8, 108u8)
-        let ped_top = fletch_core.Rgba.rgb(218u8, 202u8, 174u8)
-        let collar_g = fletch_core.Rgba.rgb(64u8, 178u8, 72u8)
-        let glow_cyan = fletch_core.Rgba.rgb(96u8, 236u8, 255u8)
-        bk_taper_cyl(mut op, math.Vec3.new(wfx, wfy - 0.78f32, FLOOR_Z_CENTER + 0.04f32), 0.22f32, 0.15f32, 0.36f32, 10u32, ped_dark, ped_top)
-        bk_taper_cyl(mut op, math.Vec3.new(wfx, wfy - 0.42f32, FLOOR_Z_CENTER + 0.04f32), 0.30f32, 0.35f32, 0.10f32, 12u32, ped_dark, ped_top)
-        bk_taper_cyl(mut op, math.Vec3.new(wfx, wfy - 0.36f32, FLOOR_Z_CENTER + 0.04f32), 0.35f32, 0.30f32, 0.06f32, 12u32, ped_dark, collar_g)
-        bk_taper_cyl(mut em_cool, math.Vec3.new(wfx, wfy - 0.30f32, FLOOR_Z_CENTER + 0.04f32), 0.27f32, 0.23f32, 0.03f32, 12u32, glow_cyan, fletch_core.WHITE)
     }
 
     let op_verts = op.vertices.len()
