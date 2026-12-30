@@ -555,11 +555,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   col = col + mix(sg_col, vec3f(1.0, 0.98, 0.88), 0.45) * rim_g * 0.08 * day_blue;
 
   if (eff_disk > 0.01) {
-    let sky_c = mix(vec3f(0.90, 0.95, 1.00), vec3f(0.42, 0.70, 0.96), smoothstep(-0.30, 0.02, h));
-    col = mix(col, sky_c, eff_disk * 0.64);
+    let sky_c = mix(vec3f(0.86, 0.94, 1.00), vec3f(0.24, 0.58, 0.96), smoothstep(-0.30, 0.02, h));
+    col = mix(col, sky_c, eff_disk * 0.72);
     let wh_d = (h + 0.14) * 6.5;
     let warm_h = exp(-wh_d * wh_d);
-    col = mix(col, vec3f(1.30, 1.18, 0.96), warm_h * 0.42 * eff_disk);
+    col = mix(col, vec3f(1.26, 1.14, 0.88), warm_h * 0.34 * eff_disk);
     let ddot = max(dot(d, normalize(vec3f(0.18, -0.06, -0.98))), 0.0);
     let core = smoothstep(0.982, 0.994, ddot) * 0.96;
     let corona = pow(ddot, 72.0) * 0.56 + pow(ddot, 14.0) * 0.64;

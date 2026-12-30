@@ -40,9 +40,14 @@ const COIN_COMBO_RESET_MS = 1800;
 
 export const SFX_ASSET_FILES: ReadonlyArray<readonly [string, string]> = [
   ['mango_jump', './audio/mango_jump.mp3'],
-  ['mango_land_grass', './audio/mango_land_grass.mp3'],
-  ['mango_land_wood', './audio/mango_land_wood.mp3'],
+  ['coin_pickup', './audio/coin_pickup.mp3'],
   ['mango_step_grass', './audio/mango_step_grass.mp3'],
+  ['mango_land_grass', './audio/mango_land_grass.mp3'],
+  ['stomp_bounce', './audio/stomp_bounce.mp3'],
+  ['bouncepad_small', './audio/bouncepad_small.mp3'],
+  ['bouncepad_medium', './audio/bouncepad_medium.mp3'],
+  ['bouncepad_high', './audio/bouncepad_high.mp3'],
+  ['mango_land_wood', './audio/mango_land_wood.mp3'],
   ['mango_step_wood', './audio/mango_step_wood.mp3'],
   ['mango_skid', './audio/mango_skid.mp3'],
   ['mango_climb', './audio/mango_climb.mp3'],
@@ -50,11 +55,6 @@ export const SFX_ASSET_FILES: ReadonlyArray<readonly [string, string]> = [
   ['mango_voice_hop', './audio/mango_voice_hop.mp3'],
   ['mango_voice_ouch', './audio/mango_voice_ouch.mp3'],
   ['mango_voice_yay', './audio/mango_voice_yay.mp3'],
-  ['coin_pickup', './audio/coin_pickup.mp3'],
-  ['stomp_bounce', './audio/stomp_bounce.mp3'],
-  ['bouncepad_small', './audio/bouncepad_small.mp3'],
-  ['bouncepad_medium', './audio/bouncepad_medium.mp3'],
-  ['bouncepad_high', './audio/bouncepad_high.mp3'],
   ['ground_pound', './audio/ground_pound.mp3'],
   ['checkpoint_flag', './audio/checkpoint_flag.mp3'],
   ['star_pickup', './audio/star_pickup.mp3'],
@@ -262,7 +262,7 @@ export class BloodWebAudio {
       }, 0);
       setTimeout(() => {
         if (this.unlocked) void this.preloadSfx();
-      }, 180);
+      }, 450);
     } catch {
       // Ignore autoplay errors until next gesture
     }
@@ -436,19 +436,14 @@ export class BloodWebAudio {
     if (this.sfxLoading || !this.ctx) return;
     this.sfxLoading = true;
     try {
-      const chunkSize = 3;
-      for (let i = 0; i < SFX_ASSET_FILES.length; i += chunkSize) {
+      for (let i = 0; i < SFX_ASSET_FILES.length; i += 1) {
         if (!this.ctx || !this.unlocked) return;
-        const chunk = SFX_ASSET_FILES.slice(i, i + chunkSize);
-        await Promise.all(
-          chunk.map(async ([key, url]) => {
-            const buf = await this.fetchBuffer(url);
-            if (buf) this.sfxBuffers.set(key, buf);
-          }),
-        );
-        if (i + chunkSize < SFX_ASSET_FILES.length && this.unlocked) {
+        const [key, url] = SFX_ASSET_FILES[i];
+        const buf = await this.fetchBuffer(url);
+        if (buf) this.sfxBuffers.set(key, buf);
+        if (i + 1 < SFX_ASSET_FILES.length && this.unlocked) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, 28);
+            setTimeout(resolve, 80);
           });
         }
       }

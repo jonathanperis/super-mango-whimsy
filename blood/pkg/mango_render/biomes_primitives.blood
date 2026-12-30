@@ -384,7 +384,6 @@ priv fn bk_smoke_puff(
     let nr = if rings < 10u32 { 10u32 } else { rings }
     let ns = if slices < 14u32 { 14u32 } else { slices }
     let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
-    let inv_ry = 1.0f32 / std.f32.max(0.001f32, ry)
     let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
     let sf = seed.to_f32()
     for ri in 0..nr {
@@ -404,18 +403,20 @@ priv fn bk_smoke_puff(
             let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
             let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
             let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
-            let m0 = 1.0f32 + 0.16f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy0 * 5.2f32 + dx0 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz0 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32)
-            let m1 = 1.0f32 + 0.16f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy0 * 5.2f32 + dx1 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz1 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32)
-            let m2 = 1.0f32 + 0.16f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy2 * 5.2f32 + dx2 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz2 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32)
-            let m3 = 1.0f32 + 0.16f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32) + 0.09f32 * std.f32.sin(dy2 * 5.2f32 + dx3 * 4.7f32 + sf * 1.1f32) + 0.05f32 * std.f32.cos(dz3 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32)
+            let h_att = std.f32.clamp((dy0 + 0.85f32) * 0.85f32, 0.25f32, 1.0f32)
+            let h_att2 = std.f32.clamp((dy2 + 0.85f32) * 0.85f32, 0.25f32, 1.0f32)
+            let m0 = 1.0f32 + h_att * (0.09f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy0 * 5.2f32 + dx0 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz0 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32))
+            let m1 = 1.0f32 + h_att * (0.09f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy0 * 5.2f32 + dx1 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz1 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32))
+            let m2 = 1.0f32 + h_att2 * (0.09f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy2 * 5.2f32 + dx2 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz2 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32))
+            let m3 = 1.0f32 + h_att2 * (0.09f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy2 * 5.2f32 + dx3 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz3 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32))
             let p0 = math.Vec3.new(center.x + dx0 * rx * m0, center.y + dy0 * ry * m0, center.z + dz0 * rz * m0)
             let p1 = math.Vec3.new(center.x + dx1 * rx * m1, center.y + dy0 * ry * m1, center.z + dz1 * rz * m1)
             let p2 = math.Vec3.new(center.x + dx2 * rx * m2, center.y + dy2 * ry * m2, center.z + dz2 * rz * m2)
             let p3 = math.Vec3.new(center.x + dx3 * rx * m3, center.y + dy2 * ry * m3, center.z + dz3 * rz * m3)
-            let n0 = math.Vec3.new(dx0 * inv_rx, std.f32.max(dy0 * inv_ry, -0.15f32) + 0.38f32, dz0 * inv_rz).normalize_or_zero()
-            let n1 = math.Vec3.new(dx1 * inv_rx, std.f32.max(dy0 * inv_ry, -0.15f32) + 0.38f32, dz1 * inv_rz).normalize_or_zero()
-            let n2 = math.Vec3.new(dx2 * inv_rx, std.f32.max(dy2 * inv_ry, -0.15f32) + 0.38f32, dz2 * inv_rz).normalize_or_zero()
-            let n3 = math.Vec3.new(dx3 * inv_rx, std.f32.max(dy2 * inv_ry, -0.15f32) + 0.38f32, dz3 * inv_rz).normalize_or_zero()
+            let n0 = math.Vec3.new(dx0 * inv_rx, std.f32.max(dy0, -0.15f32) * 0.72f32 + 0.28f32, dz0 * inv_rz).normalize_or_zero()
+            let n1 = math.Vec3.new(dx1 * inv_rx, std.f32.max(dy0, -0.15f32) * 0.72f32 + 0.28f32, dz1 * inv_rz).normalize_or_zero()
+            let n2 = math.Vec3.new(dx2 * inv_rx, std.f32.max(dy2, -0.15f32) * 0.72f32 + 0.28f32, dz2 * inv_rz).normalize_or_zero()
+            let n3 = math.Vec3.new(dx3 * inv_rx, std.f32.max(dy2, -0.15f32) * 0.72f32 + 0.28f32, dz3 * inv_rz).normalize_or_zero()
             bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
         }
     }
@@ -483,11 +484,12 @@ priv fn bk_arch_ring(
     }
 }
 
-/// Beveled biome-themed axe arch matching Three.js 1:1 so `(cx, cy, cz)` IS the pendulum pivot.
+/// Beveled biome-themed axe arch matching Three.js 1:1 so `(cx, cy, cz)` IS the pendulum pivot and pier feet ground into `floor_top`.
 priv fn bk_biome_axe_arch(
     mut op: fletch_3d.Mesh3D,
     mut em: fletch_3d.Mesh3D,
     cx: f32, cy: f32, cz: f32,
+    floor_top: f32,
     stone_col: fletch_core.Rgba,
     trim_col: fletch_core.Rgba,
     accent_col: fletch_core.Rgba,
@@ -495,29 +497,34 @@ priv fn bk_biome_axe_arch(
     let pier_x = 1.00f32
     let joint_c = bk_lerp_rgba(trim_col, fletch_core.BLACK, 0.28f32)
     let rivet_c = bk_lerp_rgba(stone_col, fletch_core.WHITE, 0.28f32)
+    let foot_y = std.f32.min(cy - 2.55f32, floor_top - 0.04f32)
+    let shaft_bot = foot_y + 0.16f32
+    let shaft_top = cy - 0.42f32
+    let shaft_h = std.f32.max(0.40f32, shaft_top - shaft_bot)
+    let shaft_mid = (shaft_bot + shaft_top) * 0.5f32
     for si in 0..2i32 {
         let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
         let px = cx + side * pier_x
-        // Molded foot base + foot cap + slightly tapered pier shaft (`cy - 2.32..cy - 0.42`)
-        bk_box(mut op, math.Vec3.new(px, cy - 2.55f32, cz), math.Vec3.new(0.28f32, 0.10f32, 0.26f32), trim_col)
-        bk_box(mut op, math.Vec3.new(px, cy - 2.36f32, cz), math.Vec3.new(0.23f32, 0.09f32, 0.22f32), stone_col)
-        bk_box_rotz(mut op, math.Vec3.new(cx + side * pier_x * 0.985f32, cy - 1.37f32, cz), math.Vec3.new(0.18f32, 0.95f32, 0.19f32), side * 0.04f32, stone_col)
-        // 3 riveted horizontal trim bands
-        let band_ys: [f32; 3] = [-1.98f32, -1.28f32, -0.58f32]
+        // Molded foot base + foot cap + slightly tapered pier shaft grounded to `foot_y`
+        bk_box(mut op, math.Vec3.new(px, foot_y, cz), math.Vec3.new(0.28f32, 0.10f32, 0.26f32), trim_col)
+        bk_box(mut op, math.Vec3.new(px, shaft_bot, cz), math.Vec3.new(0.23f32, 0.09f32, 0.22f32), stone_col)
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * pier_x * 0.985f32, shaft_mid, cz), math.Vec3.new(0.18f32, shaft_h * 0.5f32, 0.19f32), side * 0.04f32, stone_col)
+        // 3 riveted horizontal trim bands evenly spaced along the pier shaft
+        let band_ts: [f32; 3] = [0.18f32, 0.55f32, 0.91f32]
         for bi in 0..3u64 {
-            let by_o = band_ys[bi]
-            let bx = cx + side * pier_x * (if by_o > -0.9f32 { 0.97f32 } else { 0.99f32 })
-            let by = cy + by_o
+            let bt = band_ts[bi]
+            let bx = cx + side * pier_x * (0.995f32 - bt * 0.025f32)
+            let by = shaft_bot + shaft_h * bt
             bk_box(mut op, math.Vec3.new(bx, by, cz), math.Vec3.new(0.21f32, 0.052f32, 0.22f32), trim_col)
             bk_sphere(mut op, math.Vec3.new(bx - 0.12f32, by, cz + 0.225f32), 0.032f32, 0.032f32, 0.022f32, 5u32, 6u32, trim_col, rivet_c)
             bk_sphere(mut op, math.Vec3.new(bx + 0.12f32, by, cz + 0.225f32), 0.032f32, 0.032f32, 0.022f32, 5u32, 6u32, trim_col, rivet_c)
         }
         // 2 glowing gem inlays recessed on the pier faces
-        let inlay_ys: [f32; 2] = [-1.64f32, -0.92f32]
+        let inlay_ts: [f32; 2] = [0.36f32, 0.73f32]
         for ii in 0..2u64 {
-            let iy_o = inlay_ys[ii]
-            let ix = cx + side * pier_x * (if iy_o > -1.0f32 { 0.975f32 } else { 0.985f32 })
-            bk_box(mut em, math.Vec3.new(ix, cy + iy_o, cz + 0.205f32), math.Vec3.new(0.068f32, 0.052f32, 0.032f32), accent_col)
+            let it = inlay_ts[ii]
+            let ix = cx + side * pier_x * (0.990f32 - it * 0.018f32)
+            bk_box(mut em, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.205f32), math.Vec3.new(0.068f32, 0.052f32, 0.032f32), accent_col)
         }
     }
     // Low-profile elliptical arch lintel springing from `(cx +/- 1.02, cy - 0.44)` up to crown `cy + 0.46`

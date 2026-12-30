@@ -1,0 +1,121 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  BloodDrsGovernor,
+  isMobileDevice,
+  resolveDefaultGraphicsOptions,
+  resolveMaxDpr,
+  snapFrameDeltaSec,
+} from '../src/web-blood/mobilePerf';
+
+describe('mobilePerf helpers', () => {
+  test('isMobileDevice detects phones, iPadOS touch Macs, and coarse small viewports', () => {
+    expect(isMobileDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }, { innerWidth: 390, innerHeight: 844 })).toBe(true);
+    expect(isMobileDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' }, { innerWidth: 412, innerHeight: 915 })).toBe(true);
+    expect(isMobileDevice({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }, { innerWidth: 1024, innerHeight: 768 })).toBe(true);
+    expect(
+      isMobileDevice(
+        { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 2 },
+        { innerWidth: 400, innerHeight: 800, matchMedia: () => ({ matches: true }) },
+      ),
+    ).toBe(true);
+    expect(
+      isMobileDevice(
+        { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 },
+        { innerWidth: 1440, innerHeight: 900, matchMedia: () => ({ matches: false }) },
+      ),
+    ).toBe(false);
+    expect(
+      isMobileDevice(
+        { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 1 },
+        { innerWidth: 1280, innerHeight: 1000, matchMedia: () => ({ matches: true }) },
+      ),
+    ).toBe(false);
+  });
+
+  test('resolveDefaultGraphicsOptions defaults mobile to high/no-gtao/no-dof/bloom while preserving desktop & shotMode', () => {
+    expect(resolveDefaultGraphicsOptions(true, false)).toEqual({
+      quality: 'high',
+      gtao: false,
+      dof: false,
+      bloom: true,
+    });
+    expect(resolveDefaultGraphicsOptions(true, false, { quality: 'balanced', gtao: true, dof: false, bloom: false })).toEqual({
+      quality: 'balanced',
+      gtao: true,
+      dof: false,
+      bloom: false,
+    });
+    expect(resolveDefaultGraphicsOptions(false, false)).toEqual({
+      quality: 'ultra',
+      gtao: true,
+      dof: true,
+      bloom: true,
+    });
+    expect(resolveDefaultGraphicsOptions(true, true, { quality: 'balanced', gtao: false, dof: false, bloom: false })).toEqual({
+      quality: 'ultra',
+      gtao: true,
+      dof: true,
+      bloom: true,
+    });
+  });
+
+  test('resolveMaxDpr caps mobile DPR by tier and keeps desktop/shotMode at 2.0', () => {
+    expect(resolveMaxDpr('balanced', true, false)).toBe(1.0);
+    expect(resolveMaxDpr('high', true, false)).toBe(1.25);
+    expect(resolveMaxDpr('ultra', true, false)).toBe(1.5);
+    expect(resolveMaxDpr('cinematic', true, false)).toBe(1.5);
+    expect(resolveMaxDpr('balanced', false, false)).toBe(2.0);
+    expect(resolveMaxDpr('high', true, true)).toBe(2.0);
+  });
+
+  test('snapFrameDeltaSec snaps near 60Hz/120Hz and clamps outliers', () => {
+    expect(snapFrameDeltaSec(0.0161)).toBeCloseTo(1 / 60, 6);
+    expect(snapFrameDeltaSec(0.0085)).toBeCloseTo(1 / 120, 6);
+    expect(snapFrameDeltaSec(0.024)).toBeCloseTo(0.024, 6);
+    expect(snapFrameDeltaSec(0.25)).toBe(0.05);
+    expect(snapFrameDeltaSec(-1)).toBeCloseTo(1 / 60, 6);
+    expect(snapFrameDeltaSec(Number.NaN)).toBeCloseTo(1 / 60, 6);
+  });
+
+  test('BloodDrsGovernor steps down smoothly with cooldown, climbs back on fast frames, and emits stepDownQuality when pinned slow', () => {
+    const gov = new BloodDrsGovernor({ minScale: 0.75, maxScale: 1.0, step: 0.05, minAdjustIntervalMs: 600 });
+    expect(gov.scale).toBe(1.0);
+
+    // Ignoring outlier spikes > 120ms
+    expect(gov.update(200, 100, false)).toEqual({ scale: 1.0, changed: false, stepDownQuality: false });
+
+    // Drive sustained 28ms frames -> should step down after 12 frames, respecting 600ms cooldown
+    let t = 0;
+    let changedCount = 0;
+    let sawStepDown = false;
+    for (let i = 0; i < 240; i++) {
+      t += 28;
+      const r = gov.update(28, t, false);
+      if (r.changed) changedCount += 1;
+      if (r.stepDownQuality) sawStepDown = true;
+    }
+    expect(gov.scale).toBe(0.75);
+    expect(changedCount).toBe(5); // 1.00 -> 0.95 -> 0.90 -> 0.85 -> 0.80 -> 0.75
+    expect(sawStepDown).toBe(true);
+
+    // Quality locked suppresses stepDownQuality
+    let lockedStepDown = false;
+    for (let i = 0; i < 120; i++) {
+      t += 30;
+      if (gov.update(30, t, true).stepDownQuality) lockedStepDown = true;
+    }
+    expect(lockedStepDown).toBe(false);
+
+    // Sustained 10ms frames climb back toward 1.0
+    for (let i = 0; i < 400; i++) {
+      t += 10;
+      gov.update(10, t, false);
+    }
+    expect(gov.scale).toBe(1.0);
+
+    // reset restores maxScale and clears history
+    gov.update(30, t + 1000, false);
+    gov.reset();
+    expect(gov.scale).toBe(1.0);
+  });
+});

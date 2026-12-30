@@ -1006,7 +1006,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
                 for mi in 0..mlen {
                     let delta = std.f32.abs(part.morph_weights[mi] - part.last_morph_weights[mi])
                     let settled = mi < 7u64 && std.f32.abs(part.morph_weights[mi] - asset.morph_goal[mi]) < 0.001f32 && delta > 0.005f32
-                    if delta > 0.065f32 || settled {
+                    if delta > 0.10f32 || settled {
                         morph_dirty = true
                         break
                     }

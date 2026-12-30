@@ -390,6 +390,10 @@ priv fn bk_build_magma_basalt(stage: view StageVisualData, mut op: fletch_3d.Mes
             let pz = -10.8f32 - bk_hash(303i32, pi, 5i32) * 3.2f32
             bk_caldera_peak(mut op, mut em_warm, mut aurora, px, -3.5f32, pz, ph, pi)
             bk_basalt_ridge(mut op, mut em_warm, px + 5.1f32, -3.2f32, -7.8f32 - bk_hash(305i32, pi, 3i32) * 2.0f32, 0.85f32 + bk_hash(305i32, pi, 5i32) * 0.28f32)
+            // Dark sculpted lower basalt chasm outcrops framing lava edges
+            let oc_s = 0.72f32 + bk_hash(307i32, pi, 3i32) * 0.36f32
+            bk_sphere(mut op, math.Vec3.new(px + 2.6f32, -1.75f32, -2.35f32), 1.45f32 * oc_s, 0.62f32 * oc_s, 0.92f32 * oc_s, 6u32, 10u32, fletch_core.Rgba.rgb(36u8, 28u8, 34u8), fletch_core.Rgba.rgb(78u8, 52u8, 48u8))
+            bk_sphere(mut op, math.Vec3.new(px + 7.2f32, -1.82f32, -2.55f32), 1.25f32 * oc_s, 0.56f32 * oc_s, 0.86f32 * oc_s, 6u32, 10u32, fletch_core.Rgba.rgb(34u8, 26u8, 32u8), fletch_core.Rgba.rgb(72u8, 48u8, 46u8))
             px = px + 10.4f32
             pi = pi + 1i32
         }
@@ -453,7 +457,7 @@ priv fn bk_build_magma_basalt(stage: view StageVisualData, mut op: fletch_3d.Mes
         }
         for ai in 0..stage.axe_traps.len() {
             let ax = stage.axe_traps[ai]
-            bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, fletch_core.Rgba.rgb(66u8, 56u8, 64u8), fletch_core.Rgba.rgb(112u8, 72u8, 58u8), fletch_core.Rgba.rgb(255u8, 152u8, 42u8))
+            bk_biome_axe_arch(mut op, mut em_warm, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, surface_top_y_at_px(stage, ax.pillar_x_px), fletch_core.Rgba.rgb(66u8, 56u8, 64u8), fletch_core.Rgba.rgb(112u8, 72u8, 58u8), fletch_core.Rgba.rgb(255u8, 152u8, 42u8))
         }
         let placed_v3: Vec<f32> = []
         let vx3: f32 = 3.8f32
@@ -485,10 +489,10 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
         let cl_t = fletch_core.Rgba.rgb(255u8, 253u8, 246u8)
         let spawn_x4 = mango_core.wx(64.0).to_f32()
         let placed_pw4: Vec<f32> = []
-        // Sweeping cool sky-blue wind-stream ribbons + sculpted cumulus vortex towers closer to the skyline
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.35f32, 0.72f32, -4.2f32, 0.56f32, 0.8f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 218.0f32)
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.35f32, 0.64f32, -6.0f32, 0.48f32, 2.4f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 192.0f32)
-        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 1.80f32, 0.48f32, -3.4f32, 0.42f32, 4.1f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 172.0f32)
+        // Sweeping cool sky-blue wind-stream ribbons lifted cleanly into the upper sky + sculpted cumulus vortex towers
+        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.65f32, 0.72f32, -5.2f32, 0.56f32, 0.8f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 218.0f32)
+        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 3.65f32, 0.64f32, -6.8f32, 0.48f32, 2.4f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 192.0f32)
+        bk_translucent_aurora(mut aurora, -8.0f32, world_w3d + 8.0f32, 2.05f32, 0.48f32, -4.4f32, 0.42f32, 4.1f32, fletch_core.Rgba.rgb(78u8, 168u8, 244u8), fletch_core.Rgba.rgb(142u8, 206u8, 255u8), 172.0f32)
         let vtx_x: f32 = 5.4f32
         while vtx_x <= world_w3d + 4.0f32 {
             bk_cloud_vortex_tower(mut op, mut aurora, math.Vec3.new(vtx_x, -0.85f32, -10.8f32), 0.92f32)
@@ -544,7 +548,8 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
         let bx: f32 = -2.0f32
         let bi: i32 = 0i32
         while bx <= world_w3d + 4.0f32 {
-            // Layered multi-lobe billowing cloud-sea bank overlapping seamlessly behind the skyway
+            // Layered multi-lobe billowing cloud-sea bank overlapping seamlessly behind and below the skyway
+            bk_cumulus_cluster(mut op, math.Vec3.new(bx + 1.1f32, -2.05f32 + bk_hash(411i32, bi, 5i32) * 0.24f32, -2.45f32), 1.45f32, bi * 5i32 + 2i32, cl_b, cl_t)
             bk_cumulus_cluster(mut op, math.Vec3.new(bx, -1.72f32 + bk_hash(404i32, bi, 5i32) * 0.42f32, -4.1f32 - bk_hash(404i32, bi, 3i32) * 1.4f32), 1.95f32, bi * 7i32, cl_b, cl_t)
             bk_cumulus_cluster(mut op, math.Vec3.new(bx + 2.2f32, -1.18f32 + bk_hash(409i32, bi, 3i32) * 0.35f32, -6.2f32 - bk_hash(409i32, bi, 7i32) * 1.0f32), 2.15f32, bi * 11i32 + 3i32, cl_b, cl_t)
             // Sparse airy high-sky cumulus puffs so azure top sky & golden sun bloom shine cleanly through
@@ -591,7 +596,7 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
         }
         for ai in 0..stage.axe_traps.len() {
             let ax = stage.axe_traps[ai]
-            bk_biome_axe_arch(mut op, mut em_cool, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, fletch_core.Rgba.rgb(218u8, 228u8, 240u8), fletch_core.Rgba.rgb(242u8, 204u8, 92u8), fletch_core.Rgba.rgb(122u8, 232u8, 255u8))
+            bk_biome_axe_arch(mut op, mut em_cool, mango_core.wx(ax.pillar_x_px.to_f64()).to_f32(), mango_core.wy(ax.y_px.to_f64()).to_f32(), -0.46f32, surface_top_y_at_px(stage, ax.pillar_x_px), fletch_core.Rgba.rgb(218u8, 228u8, 240u8), fletch_core.Rgba.rgb(242u8, 204u8, 92u8), fletch_core.Rgba.rgb(122u8, 232u8, 255u8))
         }
         let placed_r4: Vec<f32> = []
         let rx4: f32 = 3.8f32

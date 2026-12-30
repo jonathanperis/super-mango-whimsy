@@ -1,0 +1,183 @@
+// Pure zero-Three.js mobile performance, DPR, VSync-snap, and DRS helpers for Blood Wasm32 web.
+
+import type { GameSettings } from '../level/types';
+
+export type BloodQualityTier = GameSettings['quality'];
+
+export interface BloodGraphicsOptions {
+  quality: BloodQualityTier;
+  gtao: boolean;
+  dof: boolean;
+  bloom: boolean;
+}
+
+export interface MobileNavLike {
+  userAgent?: string;
+  maxTouchPoints?: number;
+}
+
+export interface MobileWinLike {
+  innerWidth?: number;
+  innerHeight?: number;
+  matchMedia?: (query: string) => { matches: boolean };
+}
+
+export function isMobileDevice(nav?: MobileNavLike, win?: MobileWinLike): boolean {
+  const n = nav ?? (typeof navigator !== 'undefined' ? navigator : undefined);
+  const w = win ?? (typeof window !== 'undefined' ? window : undefined);
+  const ua = n?.userAgent ?? '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && (n?.maxTouchPoints ?? 0) > 1) return true;
+  const coarse = Boolean(w?.matchMedia?.('(pointer: coarse)').matches);
+  if (coarse) {
+    const minDim = Math.min(w?.innerWidth ?? 0, w?.innerHeight ?? 0);
+    if (minDim > 0 && minDim <= 900) return true;
+  }
+  return false;
+}
+
+export function resolveDefaultGraphicsOptions(
+  mobile: boolean,
+  shotMode: boolean,
+  saved: Partial<BloodGraphicsOptions> = {},
+): BloodGraphicsOptions {
+  if (shotMode) {
+    return { quality: 'ultra', gtao: true, dof: true, bloom: true };
+  }
+  const hasSavedQuality =
+    saved.quality === 'balanced' ||
+    saved.quality === 'high' ||
+    saved.quality === 'ultra' ||
+    saved.quality === 'cinematic';
+  if (!mobile) {
+    return {
+      quality: hasSavedQuality ? (saved.quality as BloodQualityTier) : 'ultra',
+      gtao: saved.gtao !== false,
+      dof: saved.dof !== false,
+      bloom: saved.bloom !== false,
+    };
+  }
+  return {
+    quality: hasSavedQuality ? (saved.quality as BloodQualityTier) : 'high',
+    gtao: typeof saved.gtao === 'boolean' ? saved.gtao : false,
+    dof: typeof saved.dof === 'boolean' ? saved.dof : false,
+    bloom: typeof saved.bloom === 'boolean' ? saved.bloom : true,
+  };
+}
+
+export function resolveMaxDpr(
+  quality: BloodQualityTier | undefined,
+  mobile: boolean,
+  shotMode: boolean,
+): number {
+  if (shotMode || !mobile) return 2.0;
+  if (quality === 'balanced') return 1.0;
+  if (quality === 'high') return 1.25;
+  return 1.5;
+}
+
+export function snapFrameDeltaSec(rawDtSec: number): number {
+  if (!Number.isFinite(rawDtSec) || rawDtSec <= 0) return 1 / 60;
+  let dt = Math.max(0.001, Math.min(0.05, rawDtSec));
+  if (Math.abs(dt - 1 / 60) < 0.0018) dt = 1 / 60;
+  else if (Math.abs(dt - 1 / 120) < 0.0014) dt = 1 / 120;
+  return dt;
+}
+
+export interface DrsUpdateResult {
+  scale: number;
+  changed: boolean;
+  stepDownQuality: boolean;
+}
+
+export class BloodDrsGovernor {
+  readonly minScale: number;
+  readonly maxScale: number;
+  readonly step: number;
+  readonly minAdjustIntervalMs: number;
+  private _scale: number;
+  private _lastAdjustMs = -Infinity;
+  private _emaMs = 16.67;
+  private _windowFrames = 0;
+  private _windowSumMs = 0;
+  private _slowPinnedFrames = 0;
+  private _slowPinnedSumMs = 0;
+
+  constructor(opts?: {
+    minScale?: number;
+    maxScale?: number;
+    step?: number;
+    minAdjustIntervalMs?: number;
+  }) {
+    this.minScale = opts?.minScale ?? 0.75;
+    this.maxScale = opts?.maxScale ?? 1.0;
+    this.step = opts?.step ?? 0.05;
+    this.minAdjustIntervalMs = opts?.minAdjustIntervalMs ?? 600;
+    this._scale = this.maxScale;
+  }
+
+  get scale(): number {
+    return this._scale;
+  }
+
+  reset(): void {
+    this._scale = this.maxScale;
+    this._lastAdjustMs = -Infinity;
+    this._emaMs = 16.67;
+    this._windowFrames = 0;
+    this._windowSumMs = 0;
+    this._slowPinnedFrames = 0;
+    this._slowPinnedSumMs = 0;
+  }
+
+  update(rawDtMs: number, nowMs: number, qualityLocked: boolean): DrsUpdateResult {
+    if (!Number.isFinite(rawDtMs) || rawDtMs <= 0 || rawDtMs > 120) {
+      return { scale: this._scale, changed: false, stepDownQuality: false };
+    }
+    this._emaMs = this._emaMs * 0.88 + rawDtMs * 0.12;
+    this._windowFrames += 1;
+    this._windowSumMs += rawDtMs;
+
+    let changed = false;
+    if (nowMs - this._lastAdjustMs >= this.minAdjustIntervalMs && this._windowFrames >= 12) {
+      const avgMs = this._windowSumMs / this._windowFrames;
+      this._windowFrames = 0;
+      this._windowSumMs = 0;
+      const metricMs = Math.max(avgMs, this._emaMs * 0.96);
+      if (metricMs > 20.5 && this._scale > this.minScale + 1e-4) {
+        const next = Math.max(this.minScale, Math.round((this._scale - this.step) * 100) / 100);
+        if (Math.abs(next - this._scale) >= 1e-4) {
+          this._scale = next;
+          changed = true;
+          this._lastAdjustMs = nowMs;
+        }
+      } else if (avgMs < 13.5 && this._emaMs < 14.5 && this._scale < this.maxScale - 1e-4) {
+        const next = Math.min(this.maxScale, Math.round((this._scale + this.step) * 100) / 100);
+        if (Math.abs(next - this._scale) >= 1e-4) {
+          this._scale = next;
+          changed = true;
+          this._lastAdjustMs = nowMs;
+        }
+      }
+    }
+
+    let stepDownQuality = false;
+    if (!qualityLocked && this._scale <= 0.78) {
+      this._slowPinnedFrames += 1;
+      this._slowPinnedSumMs += rawDtMs;
+      if (this._slowPinnedFrames >= 90) {
+        const avgPinnedMs = this._slowPinnedSumMs / this._slowPinnedFrames;
+        this._slowPinnedFrames = 0;
+        this._slowPinnedSumMs = 0;
+        if (avgPinnedMs > 25.0) {
+          stepDownQuality = true;
+        }
+      }
+    } else {
+      this._slowPinnedFrames = 0;
+      this._slowPinnedSumMs = 0;
+    }
+
+    return { scale: this._scale, changed, stepDownQuality };
+  }
+}

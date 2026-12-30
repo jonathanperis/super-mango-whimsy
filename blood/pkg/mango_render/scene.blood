@@ -1506,8 +1506,12 @@ priv fn render_frame_core(
     draw_opaque_scene_contents(r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
     fletch_2d.end_texture_mode()
 
-    // 2. Snapshot opaque depth for water soft shoreline foam
-    let depth_ok = fletch_2d.copy_render_texture_depth(r.rt_scene, r.rt_depth_snap)
+    // 2. Snapshot opaque depth for water soft shoreline foam (skip blit on gapless stages or balanced mobile tier)
+    let depth_ok = if r.terrain.gap_centers_x.len() > 0u64 && r.config.shadow_map_size > 512u32 {
+        fletch_2d.copy_render_texture_depth(r.rt_scene, r.rt_depth_snap)
+    } else {
+        false
+    }
     r.last_depth_copy_ok = depth_ok
 
     // 3. Translucent water + shadows + ribbons + rings + live particle pass into HDR scene target
@@ -1865,4 +1869,47 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
         }
     }
     r.rt_post_extra.clear()
+}
+
+/// Resizes offscreen HDR/post/bloom render targets in place without tearing down shaders, terrain, kits, or env maps.
+pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fletch_2d.Draw } {
+    if r.config.width == w && r.config.height == h { return }
+    r.config.width = w
+    r.config.height = h
+    if !r.config.enable_hdr_postfx { return }
+    if !r.rt_scene.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_scene)
+        r.rt_scene = fletch_core.RenderTextureId.NONE
+    }
+    if !r.rt_depth_snap.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
+        r.rt_depth_snap = fletch_core.RenderTextureId.NONE
+    }
+    if !r.rt_post_a.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_post_a)
+        r.rt_post_a = fletch_core.RenderTextureId.NONE
+    }
+    if !r.rt_post_b.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_post_b)
+        r.rt_post_b = fletch_core.RenderTextureId.NONE
+    }
+    for i in 0..r.rt_post_extra.len() {
+        if !r.rt_post_extra[i].is_none() {
+            let _ = fletch_2d.unload_render_texture(r.rt_post_extra[i])
+        }
+    }
+    r.rt_post_extra.clear()
+    r.bloom.unload()
+
+    r.rt_scene = fletch_2d.load_render_texture_hdr(w, h, r.config.msaa_samples)
+    r.rt_depth_snap = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    r.rt_post_a = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    r.rt_post_b = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    if r.config.use_unique_post_rts {
+        r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
+        r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
+        r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
+    }
+    let bloom_mips = if r.config.use_unique_post_rts { 1u32 } else { 2u32 }
+    r.bloom = fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
 }
