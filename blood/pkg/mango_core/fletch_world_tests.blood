@@ -1655,3 +1655,106 @@ test "Wave 18 P1 gameplay parity: single jump cut, sprint lock, moving-plat take
     }
     assert !w8c.moving_plats[0].active && w8c.moving_plats[0].respawn_delay > 4.0f32
 }
+
+test "Wave 31 F12 defeated spider body and collider stay parked across subsequent physics ticks" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+    let qf_world = fletch_physics3d.QueryFilter3D.default().with_sensors(false)
+
+    // 1. Stomp defeat parks both PhysicsWorld3D body and CollisionWorld3D collider across 15 ticks
+    let w1 = MangoFletchWorld.new_empty(4u32)
+    let death_x = 4.0f32
+    let ep = math.Vec3.new(death_x, floor_y + 0.28f32, 0.08f32)
+    let eb = w1.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep, mass: 1.0f32 })
+    let ec = w1.cw.spawn_from_body3d(w1.pw, eb, fletch_core.CollisionFilter.npc(), w1.surface_ids[0])
+    w1.enemies.push(FwEnemy { collider: ec, body: eb, x0: death_x - 0.5f32, x1: death_x + 0.5f32, y: ep.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep.y, phase: 0.0f32, prev_pos: ep })
+    w1.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(death_x, floor_y + 0.60f32, 0.08f32))
+    w1.char_state.grounded = false
+    w1.char_state.vel.y = -2.0f32
+    let r_stomp = w1.step(MangoFletchInput {}, dt)
+    assert !w1.enemies[0].alive && r_stomp.stomps == 1u32
+    let parked_body = match w1.pw.position(eb) { .Some(p) => p, .None => math.Vec3.ZERO }
+    assert parked_body.y <= -90.0f32
+
+    // Move Mango aside and step 15 more ticks so pw.step_with_collision runs repeatedly
+    w1.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(2.0f32, floor_y + 0.02f32, 0.08f32))
+    for _ in 0..15u32 {
+        let _ = w1.step(MangoFletchInput {}, dt)
+    }
+    let after_body = match w1.pw.position(eb) { .Some(p) => p, .None => math.Vec3.ZERO }
+    assert after_body.y <= -90.0f32
+    let tr_h = w1.cw.trace_ray(math.Vec3.new(death_x - 1.0f32, floor_y + 0.25f32, 0.08f32), math.Vec3.X, 2.0f32, qf_world.with_ignore_collider(w1.player_collider))
+    assert !tr_h.hit
+
+    // Walking straight through the spider's death coordinate passes cleanly with zero hurt
+    w1.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(death_x - 0.8f32, floor_y + 0.02f32, 0.08f32))
+    w1.char_state.grounded = true
+    let hurt_walk = false
+    for _ in 0..45u32 {
+        let rw = w1.step(MangoFletchInput { wish_x: 1.0f32, sprint: true }, dt)
+        if rw.hurt { hurt_walk = true }
+    }
+    assert !hurt_walk && w1.char_state.pos.x > death_x + 1.0f32
+
+    // 2. Ground-Pound AoE kill also parks body and collider across 12 ticks
+    let w2 = MangoFletchWorld.new_empty(4u32)
+    let gp_x = 5.0f32
+    let ep2 = math.Vec3.new(gp_x + 0.9f32, floor_y + 0.28f32, 0.08f32)
+    let eb2 = w2.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep2, mass: 1.0f32 })
+    let ec2 = w2.cw.spawn_from_body3d(w2.pw, eb2, fletch_core.CollisionFilter.npc(), w2.surface_ids[0])
+    w2.enemies.push(FwEnemy { collider: ec2, body: eb2, x0: gp_x, x1: gp_x + 1.5f32, y: ep2.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep2.y, phase: 0.0f32, prev_pos: ep2 })
+    w2.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(gp_x, floor_y + 0.55f32, 0.08f32))
+    w2.char_state.grounded = false
+    w2.ground_pound_state = 2u8
+    let saw_gp = false
+    for _ in 0..20u32 {
+        let rg = w2.step(MangoFletchInput {}, dt)
+        if rg.ground_pound_landed { saw_gp = true }
+    }
+    assert saw_gp && !w2.enemies[0].alive
+    for _ in 0..12u32 {
+        let _ = w2.step(MangoFletchInput {}, dt)
+    }
+    let after_gp_body = match w2.pw.position(eb2) { .Some(p) => p, .None => math.Vec3.ZERO }
+    assert after_gp_body.y <= -90.0f32
+    let tr_gp = w2.cw.trace_ray(math.Vec3.new(ep2.x - 1.0f32, floor_y + 0.25f32, 0.08f32), math.Vec3.X, 2.0f32, qf_world.with_ignore_collider(w2.player_collider))
+    assert !tr_gp.hit
+}
+
+test "Wave 31 F8 render_alpha interpolation and teleport snap" {
+    let w = MangoFletchWorld.new_empty(4u32)
+    let floor_y = wy(FLOOR_Y).to_f32()
+    w.prev_player_pos = math.Vec3.new(2.0f32, floor_y, 0.08f32)
+    w.char_state.pos = math.Vec3.new(3.0f32, floor_y, 0.08f32)
+
+    w.render_alpha = 0.0f32
+    assert std.f32.abs(w.lerp_player_pos().x - 2.0f32) < 0.001f32
+    w.render_alpha = 0.5f32
+    assert std.f32.abs(w.lerp_player_pos().x - 2.5f32) < 0.001f32
+    w.render_alpha = 1.0f32
+    assert std.f32.abs(w.lerp_player_pos().x - 3.0f32) < 0.001f32
+
+    // Teleport (> 1.5m delta) snaps directly to curr
+    w.char_state.pos = math.Vec3.new(6.0f32, floor_y, 0.08f32)
+    w.render_alpha = 0.5f32
+    assert std.f32.abs(w.lerp_player_pos().x - 6.0f32) < 0.001f32
+
+    // Enemy & moving platform interpolation
+    let ep_prev = math.Vec3.new(4.0f32, floor_y + 0.28f32, 0.08f32)
+    let ep_curr = math.Vec3.new(4.8f32, floor_y + 0.28f32, 0.08f32)
+    let eb = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: ep_curr, mass: 1.0f32 })
+    let ec = w.cw.spawn_from_body3d(w.pw, eb, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
+    w.enemies.push(FwEnemy { collider: ec, body: eb, x0: 3.0f32, x1: 6.0f32, y: ep_curr.y, vx: 1.0f32, alive: true, kind: FW_ENEMY_SPIDER, base_y: ep_curr.y, phase: 0.0f32, prev_pos: ep_prev })
+    assert std.f32.abs(w.lerp_enemy_pos(0u64, math.Vec3.ZERO).x - 4.4f32) < 0.001f32
+
+    let mp_prev = math.Vec3.new(5.0f32, floor_y + 1.0f32, 0.08f32)
+    let mp_curr = math.Vec3.new(5.6f32, floor_y + 1.2f32, 0.08f32)
+    let mc = w.cw.spawn(fletch_physics3d.Collider3DDef.static_box(mp_curr, math.Vec3.new(0.8f32, 0.16f32, 0.5f32)).with_filter(fletch_core.CollisionFilter.world_solid()))
+    w.moving_plats.push(FwMovingPlat {
+        collider: mc, base_pos: mp_prev, cur_pos: mp_curr, half_ext: math.Vec3.new(0.8f32, 0.16f32, 0.5f32),
+        amp_x: 0.0f32, amp_y: 0.0f32, speed: 0.0f32, phase: 0.0f32,
+        is_crumble: false, is_bridge: false, triggered: false, timer: 0.0f32, active: true, prev_pos: mp_prev,
+    })
+    let mpl = w.lerp_moving_plat_pos(0u64)
+    assert std.f32.abs(mpl.x - 5.3f32) < 0.001f32 && std.f32.abs(mpl.y - (floor_y + 1.1f32)) < 0.001f32
+}

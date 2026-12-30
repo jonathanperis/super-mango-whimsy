@@ -436,16 +436,19 @@ priv fn apply_native_graphics_options(
         cfg.shadow_map_size = 512u32
         cfg.enable_god_rays = false
         cfg.enable_mist = false
+        cfg.enable_fxaa = false
         cfg.enable_cas = false
     } else if quality == 1u32 {
         cfg.shadow_map_size = 768u32
         cfg.enable_god_rays = true
         cfg.enable_mist = true
+        cfg.enable_fxaa = true
         cfg.enable_cas = false
     } else {
         cfg.shadow_map_size = 2048u32
         cfg.enable_god_rays = true
         cfg.enable_mist = true
+        cfg.enable_fxaa = true
         cfg.enable_cas = true
     }
 }
@@ -1970,8 +1973,14 @@ pub fn run_interactive(
                         }
                     }
                 }
-                let focus_x = if st.mode == .Playtest { st.playtest_player_x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }
-                let focus_y = if st.mode == .Playtest { st.playtest_player_y } else { mango_core.wy(st.doc.player_start_y.to_f64()).to_f32() }
+                fw.render_alpha = if st.mode == .Playtest && st.modal == .None && !st.playtest_goal_reached && st.playtest_time_scale > 0.0001f32 {
+                    std.f32.clamp(sim_accum / fixed_dt, 0.0f32, 1.0f32)
+                } else {
+                    1.0f32
+                }
+                let interp_pt = fw.lerp_player_pos()
+                let focus_x = if st.mode == .Playtest { interp_pt.x } else { mango_core.wx(st.doc.player_start_x.to_f64()).to_f32() }
+                let focus_y = if st.mode == .Playtest { interp_pt.y } else { mango_core.wy(st.doc.player_start_y.to_f64()).to_f32() }
                 let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
                 let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
                 cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor
@@ -1983,8 +1992,8 @@ pub fn run_interactive(
                     let pr_w = std.f32.min(std.num.max(64, sr.preview_rect.w - 4).to_f32(), pr_h * (16.0f32 / 9.0f32))
                     let pr_x = sr.preview_rect.x.to_f32() + (sr.preview_rect.w.to_f32() - pr_w) * 0.5f32
                     let pr = fletch_core.RectF.new(pr_x, sr.preview_rect.y.to_f32() + 32.0f32, pr_w, pr_h)
-                    let draw_mx_px = if st.mode == .Playtest { mango_core.px_from_wx(st.playtest_player_x.to_f64()) } else { st.doc.player_start_x.to_f64() }
-                    let draw_my_px = if st.mode == .Playtest { mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0 } else { (st.doc.player_start_y - 32.0f32).to_f64() }
+                    let draw_mx_px = if st.mode == .Playtest { mango_core.px_from_wx(interp_pt.x.to_f64()) } else { st.doc.player_start_x.to_f64() }
+                    let draw_my_px = if st.mode == .Playtest { mango_core.py_from_wy(interp_pt.y.to_f64()) - 32.0 } else { (st.doc.player_start_y - 32.0f32).to_f64() }
                     if st.mode == .Playtest {
                         let mpose = pose_driver.to_pose(draw_mx_px, draw_my_px, mango_facing_right)
                         let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
@@ -2234,13 +2243,19 @@ pub fn run_interactive(
                     }
                 }
                 pose_driver.step_victory(dt)
+                fw.prev_player_pos = fw.char_state.pos
                 bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
             } else {
                 sim_accum = 0.0f32
                 pending_jump_press = false
                 pending_gp_press = false
             }
-            let ppos = fw.char_state.pos
+            fw.render_alpha = if !hud.paused && !hud.victory && !hud.game_over && !hud.stage_picker_open && hit_stop_timer <= 0.0f32 {
+                std.f32.clamp(sim_accum / fixed_dt, 0.0f32, 1.0f32)
+            } else {
+                1.0f32
+            }
+            let ppos = fw.lerp_player_pos()
             let goal_x3 = mango_core.wx(renderer.stage.last_star.x_px.to_f64()).to_f32()
             let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
             cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor

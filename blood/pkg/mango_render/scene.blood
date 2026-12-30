@@ -11,6 +11,7 @@ pub struct RenderPipelineConfig {
     pub enable_god_rays: bool
     pub enable_dof: bool
     pub enable_bloom: bool
+    pub enable_fxaa: bool = true
     pub enable_cas: bool
     pub enable_ssao: bool
     pub enable_mist: bool
@@ -29,6 +30,7 @@ pub fn RenderPipelineConfig.gpu_1280x720() -> RenderPipelineConfig {
         enable_god_rays: true,
         enable_dof: true,
         enable_bloom: true,
+        enable_fxaa: true,
         enable_cas: true,
         enable_ssao: true,
         enable_mist: true,
@@ -48,6 +50,7 @@ pub fn RenderPipelineConfig.software_320x180() -> RenderPipelineConfig {
         enable_god_rays: false,
         enable_dof: false,
         enable_bloom: false,
+        enable_fxaa: false,
         enable_cas: false,
         enable_ssao: false,
         enable_mist: false,
@@ -875,7 +878,7 @@ priv fn render_frame_core(
                 for ei in 0..fw.enemies.len() {
                     let en = fw.enemies[ei]
                     if !en.alive { continue }
-                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                    let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32))
                     if ep.x >= skin_lo && ep.x <= skin_hi { break true }
                 } else { false }
             } else {
@@ -896,7 +899,7 @@ priv fn render_frame_core(
                 for ei in 0..fw.enemies.len() {
                     let en = fw.enemies[ei]
                     if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
-                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                    let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                     if ep.x >= skin_lo && ep.x <= skin_hi { break true }
                 } else { false }
             } else {
@@ -925,7 +928,7 @@ priv fn render_frame_core(
                 for ei in 0..fw.enemies.len() {
                     let en = fw.enemies[ei]
                     if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
-                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                    let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                     if ep.x >= skin_lo && ep.x <= skin_hi { break true }
                 } else { false }
             } else {
@@ -954,7 +957,7 @@ priv fn render_frame_core(
                 for ei in 0..fw.enemies.len() {
                     let en = fw.enemies[ei]
                     if !en.alive || en.kind != mango_core.FW_ENEMY_BIRD { continue }
-                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                    let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32))
                     if ep.x >= skin_lo && ep.x <= skin_hi { break true }
                 } else { false }
             } else {
@@ -976,7 +979,7 @@ priv fn render_frame_core(
                 for ei in 0..fw.enemies.len() {
                     let en = fw.enemies[ei]
                     if !en.alive || en.kind != mango_core.FW_ENEMY_FAST_BIRD { continue }
-                    let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+                    let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32))
                     if ep.x >= skin_lo && ep.x <= skin_hi { break true }
                 } else { false }
             } else {
@@ -1122,7 +1125,7 @@ priv fn render_frame_core(
         for fi in 0..fn_n {
             let en = fw.enemies[fi]
             if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
-            let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+            let ep = fw.lerp_enemy_pos(fi, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
             let period = if en.is_fast { 2.2f32 } else { 2.9f32 }
             let active_frac = 0.62f32
             let raw_t = fw.time_sec + en.phase
@@ -1244,7 +1247,7 @@ priv fn render_frame_core(
                     r.fx_fish_prev_y[ei] = -999.0f32
                     continue
                 }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(ei, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 let prev_y = r.fx_fish_prev_y[ei]
                 if prev_y > -900.0f32 && ep.x >= fx_lo && ep.x <= fx_hi && ((prev_y < WATER_SURFACE_Y && ep.y >= WATER_SURFACE_Y) || (prev_y >= WATER_SURFACE_Y && ep.y < WATER_SURFACE_Y)) {
                     let is_fast = en.vx >= 2.3f32
@@ -1372,14 +1375,15 @@ priv fn render_frame_core(
                 for mi in 0..fw.moving_plats.len() {
                     let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
                     if !mp.active || mp.is_bridge || !mango_core.fw_channel_visible(fw, mp.channel) { continue }
-                    let x_l = mp.cur_pos.x - mp.half_ext.x
-                    let x_r = mp.cur_pos.x + mp.half_ext.x
+                    let mp_pos = fw.lerp_moving_plat_pos(mi)
+                    let x_l = mp_pos.x - mp.half_ext.x
+                    let x_r = mp_pos.x + mp.half_ext.x
                     if x_r >= lo && x_l <= hi {
                         let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
-                        let top_y = mp.cur_pos.y + mp.half_ext.y
+                        let top_y = mp_pos.y + mp.half_ext.y
                         if unified_plat_sh {
                             let full_w = mp.half_ext.x * 2.0f32
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         } else if use_sculpted_sh {
                             let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                             let tile_sx = piece_w / 0.333333f32
@@ -1389,7 +1393,7 @@ priv fn render_frame_core(
                             }
                         } else {
                             let full_w = mp.half_ext.x * 2.0f32
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     }
                 }

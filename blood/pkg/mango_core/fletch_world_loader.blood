@@ -50,6 +50,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     let sy_px = fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32())
     let sp = math.Vec3.new(wx(sx_px.to_f64()).to_f32(), wy(sy_px.to_f64()).to_f32() + 0.02f32, 0.08f32)
     w.char_state = fletch_physics3d.CharacterState3D.at(sp)
+    w.prev_player_pos = sp
+    w.render_alpha = 1.0f32
     w.respawn_pos = sp
     w.clear_condition = normalize_clear_condition(fw_doc_str(lvl, "clear_condition", "reach_goal"))
     w.par_time_sec = fw_doc_f32(lvl, "par_time", 60.0f32)
@@ -666,7 +668,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     y = wy(tpy.to_f64()).to_f32()
                     w.pw.set_position(bid, math.Vec3.new(x, y, 0.08f32))
                 }
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, track_index: t_idx, track_offset: t_off })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, track_index: t_idx, track_offset: t_off, prev_pos: math.Vec3.new(x, y, 0.08f32) })
             }
         }
     }
@@ -721,7 +723,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     w.pw.set_position(bid, math.Vec3.new(x, y, 0.08f32))
                 }
                 let init_hop = 1.05f32 + (i % 3u64).to_f32() * 0.15f32
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, hop_timer: init_hop, track_index: t_idx, track_offset: t_off })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, hop_timer: init_hop, track_index: t_idx, track_offset: t_off, prev_pos: math.Vec3.new(x, y, 0.08f32) })
             }
         }
     }
@@ -743,7 +745,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 }
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_BIRD, base_y: by, phase: i.to_f32(), track_index: t_idx, track_offset: t_off })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_BIRD, base_y: by, phase: i.to_f32(), track_index: t_idx, track_offset: t_off, prev_pos: math.Vec3.new(x, by, 0.08f32) })
             }
         }
     }
@@ -765,7 +767,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 }
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_FAST_BIRD, base_y: by, phase: i.to_f32(), is_fast: true, track_index: t_idx, track_offset: t_off })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_FAST_BIRD, base_y: by, phase: i.to_f32(), is_fast: true, track_index: t_idx, track_offset: t_off, prev_pos: math.Vec3.new(x, by, 0.08f32) })
             }
         }
     }
@@ -781,7 +783,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let base_y = 0.27f32
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32, is_fast: false })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32, is_fast: false, prev_pos: math.Vec3.new(fx, base_y, 0.08f32) })
             }
         }
     }
@@ -797,7 +799,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let base_y = 0.27f32
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32, is_fast: true })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32, is_fast: true, prev_pos: math.Vec3.new(fx, base_y, 0.08f32) })
             }
         }
     }

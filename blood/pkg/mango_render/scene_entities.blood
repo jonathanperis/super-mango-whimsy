@@ -758,8 +758,9 @@ priv fn draw_stage_entities(
             for mi in 0..fw.moving_plats.len() {
                 let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
                 if !mp.active || mp.is_bridge || !mango_core.fw_entity_signal_visible(fw, mp.uid_hash, mp.channel) { continue }
-                let x_l = mp.cur_pos.x - mp.half_ext.x
-                let x_r = mp.cur_pos.x + mp.half_ext.x
+                let mp_pos = fw.lerp_moving_plat_pos(mi)
+                let x_l = mp_pos.x - mp.half_ext.x
+                let x_r = mp_pos.x + mp.half_ext.x
                 if x_r >= lo && x_l <= hi {
                     let count = std.num.clamp(std.f32.round((mp.half_ext.x * 2.0f32) / 0.5f32).to_u32(), 1u32, 16u32)
                     let tint = if mp.is_crumble && mp.triggered {
@@ -771,20 +772,20 @@ priv fn draw_stage_entities(
                     } else {
                         static_plat_tint
                     }
-                    let top_y = mp.cur_pos.y + mp.half_ext.y
+                    let top_y = mp_pos.y + mp.half_ext.y
                     let full_w_m = mp.half_ext.x * 2.0f32
                     if mp.kind == mango_core.FW_PLAT_RAIL || mp.track_index >= 0i32 {
-                        bogie_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(std.f32.max(0.8f32, full_w_m * 0.55f32), 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                        bogie_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(std.f32.max(0.8f32, full_w_m * 0.55f32), 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                     } else if !use_sculpted_plat {
-                        skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
+                        skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                     }
                     if mp.is_crumble && r.stage.biome != .CloudspireSkyway && r.stage.biome != .StarlightWhimsy {
                         let cr_tint = if mp.triggered { fletch_core.Rgba.rgb(255u8, 188u8, 92u8) } else { fletch_core.WHITE }
-                        crumble_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
+                        crumble_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
                     }
                     if unified_glacier_plat {
                         let full_w = mp.half_ext.x * 2.0f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), tint))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w / 0.333f32, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), tint))
                     } else if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                         let tile_sx = piece_w / 0.333333f32
@@ -794,7 +795,7 @@ priv fn draw_stage_entities(
                         }
                     } else {
                         let full_w = mp.half_ext.x * 2.0f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp.cur_pos.x, top_y, FLOOR_Z_CENTER)), tint))
+                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), tint))
                     }
                 }
             }
@@ -1031,7 +1032,7 @@ priv fn draw_stage_entities(
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     let sc: f32 = if en.boss { 1.60f32 } else if en.max_hp == 2u8 { 1.18f32 } else { 1.0f32 }
@@ -1068,7 +1069,7 @@ priv fn draw_stage_entities(
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE))
@@ -1142,7 +1143,7 @@ priv fn draw_stage_entities(
             let is_fast = en.is_fast
             let sk_opt = if is_fast && fast_fish_sk is .Some(_) { fast_fish_sk } else { fish_sk }
             if sk_opt is .Some(fs_s_idx) {
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi && ep.y >= WATER_SURFACE_Y - 0.32f32 {
                     let d = std.f32.abs(ep.x - cam_x)
                     if is_fast && fast_fish_sk is .Some(_) {
@@ -1177,7 +1178,7 @@ priv fn draw_stage_entities(
                 fish_sk
             }
             if sk_opt is .Some(fs_s_idx) {
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi && ep.y >= WATER_SURFACE_Y - 0.32f32 {
                     let period = if is_fast { 2.2f32 } else { 2.9f32 }
                     let active_frac = 0.62f32
@@ -1638,7 +1639,7 @@ priv fn draw_stage_entities(
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     let sc: f32 = if en.boss { 1.60f32 } else if en.max_hp == 2u8 { 1.18f32 } else { 1.0f32 }
@@ -1688,7 +1689,7 @@ priv fn draw_stage_entities(
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
-                let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32) }
+                let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
                     insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FLOOR_Z_CENTER + 0.10f32)), fletch_core.WHITE))
@@ -1820,7 +1821,7 @@ priv fn draw_stage_entities(
         for i in 0..fw.enemies.len() {
             let en = fw.enemies[i]
             if !en.alive || (en.kind != mango_core.FW_ENEMY_BIRD && en.kind != mango_core.FW_ENEMY_FAST_BIRD) { continue }
-            let ep = match fw.pw.position(en.body) { .Some(p) => p, .None => math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32) }
+            let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.12f32))
             if ep.x >= lo && ep.x <= hi {
                 let yaw: f32 = if en.vx >= 0.0f32 { 3.14159265f32 - 0.34f32 } else { 0.34f32 }
                 let flap = 1.0f32 + std.f32.sin(time_sec * (if en.kind == mango_core.FW_ENEMY_FAST_BIRD { 15.0f32 } else { 11.0f32 }) + en.phase) * 0.10f32

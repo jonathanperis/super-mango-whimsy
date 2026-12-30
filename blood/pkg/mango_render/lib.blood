@@ -35,6 +35,7 @@ pub fn render_stage_1_1_software(width: u32, height: u32, cam_x: f32, mango_x_px
             enable_god_rays: false,
             enable_dof: false,
             enable_bloom: false,
+            enable_fxaa: false,
             enable_cas: false,
             enable_ssao: false,
             enable_mist: false,
