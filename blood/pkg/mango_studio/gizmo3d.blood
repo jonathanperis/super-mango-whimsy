@@ -1,0 +1,273 @@
+namespace mango_studio
+
+/// Projects a 3D world point into screen coordinates within `rect` using `cam`'s exact
+/// right-handed zero-to-one projection. Returns `.None` if behind the camera or clipped.
+pub fn project_world_to_rect(pos: math.Vec3, cam: fletch_3d.Camera3D, rect: fletch_core.RectF) -> Option<math.Vec2> {
+    if rect.w < 1.0f32 || rect.h < 1.0f32 { return .None }
+    let w_u = std.num.max(1u32, rect.w.to_u32())
+    let h_u = std.num.max(1u32, rect.h.to_u32())
+    let .Some(v) = cam.world_to_screen(pos, w_u, h_u) else { return .None }
+    if v.z < 0.0f32 || v.z > 1.0f32 { return .None }
+    .Some(math.Vec2.new(rect.x + v.x, rect.y + v.y))
+}
+
+/// Unprojects screen position `(sx, sy)` inside `rect` onto the gameplay plane `z = 0`.
+pub fn unproject_screen_to_z0(sx: f32, sy: f32, cam: fletch_3d.Camera3D, rect: fletch_core.RectF) -> Option<math.Vec2> {
+    if rect.w < 1.0f32 || rect.h < 1.0f32 { return .None }
+    let w_u = std.num.max(1u32, rect.w.to_u32())
+    let h_u = std.num.max(1u32, rect.h.to_u32())
+    let local = math.Vec2.new(sx - rect.x, sy - rect.y)
+    let .Some(ray) = cam.screen_to_world_ray(local, w_u, h_u) else { return .None }
+    if std.f32.abs(ray.dir.z) < 0.0001f32 { return .None }
+    let t = -ray.origin.z / ray.dir.z
+    if t <= 0.01f32 { return .None }
+    .Some(math.Vec2.new(ray.origin.x + ray.dir.x * t, ray.origin.y + ray.dir.y * t))
+}
+
+/// Returns the `(min_corner, max_corner)` world-space AABB for a Studio entity matching
+/// `mango_core.wx`/`wy` and canonical 48px tile scale (`z` in `[-0.55, 0.55]`).
+pub fn entity_world_box_3d(e: view mango_studio_core.StudioEntity) -> (math.Vec3, math.Vec3) {
+    let x0 = e.x_px
+    let x1 = e.x_px + 32.0f32
+    let y_top = e.y_px - 32.0f32
+    let y_bot = e.y_px
+    match e.kind {
+        .FloorGap => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 32.0f32
+            y_top = 252.0f32
+            y_bot = 284.0f32
+        }
+        .Platform | .PlatformPillar => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 48.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + std.num.max(1u32, e.tile_h).to_f32() * 48.0f32
+        }
+        .Bridge => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px - 8.0f32
+            y_bot = e.y_px + 8.0f32
+        }
+        .FloatPlatform => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px - 12.0f32
+            y_bot = e.y_px + 12.0f32
+        }
+        .Rail => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + std.num.max(1u32, e.tile_h).to_f32() * 16.0f32
+        }
+        .SensorZone => {
+            let rw = if e.rail_w_px > 0.0f32 { e.rail_w_px } else { std.num.max(1u32, e.tile_w).to_f32() * 48.0f32 }
+            let rh = if e.rail_h_px > 0.0f32 { e.rail_h_px } else { std.num.max(1u32, e.tile_h).to_f32() * 48.0f32 }
+            x1 = e.x_px + rw
+            y_top = e.y_px
+            y_bot = e.y_px + rh
+        }
+        .Ladder | .Vine | .Rope => {
+            x0 = e.x_px - 12.0f32
+            x1 = e.x_px + 12.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + std.num.max(1u32, e.tile_h).to_f32() * 48.0f32
+        }
+        .SpikeRow | .SpikePlatform => {
+            x1 = e.x_px + std.num.max(1u32, e.tile_w).to_f32() * 16.0f32
+            y_top = e.y_px - 12.0f32
+            y_bot = e.y_px + 12.0f32
+        }
+        .CircularSaw => {
+            x0 = e.x_px - 24.0f32
+            x1 = e.x_px + 24.0f32
+            y_top = e.y_px - 24.0f32
+            y_bot = e.y_px + 24.0f32
+        }
+        .AxeTrap => {
+            x0 = e.x_px - 20.0f32
+            x1 = e.x_px + 20.0f32
+            y_top = e.y_px
+            y_bot = e.y_px + 88.0f32
+        }
+        _ => {
+            x0 = e.x_px - 16.0f32
+            x1 = e.x_px + 16.0f32
+            y_top = e.y_px - 32.0f32
+            y_bot = e.y_px
+        }
+    }
+    let min_v = math.Vec3.new(mango_core.wx(x0.to_f64()).to_f32(), mango_core.wy(y_bot.to_f64()).to_f32(), -0.55f32)
+    let max_v = math.Vec3.new(mango_core.wx(x1.to_f64()).to_f32(), mango_core.wy(y_top.to_f64()).to_f32(), 0.55f32)
+    (min_v, max_v)
+}
+
+priv fn draw_wire_edge(a: Option<math.Vec2>, b: Option<math.Vec2>, col: fletch_core.Rgba) needs { fletch_2d.Draw } {
+    if a is .Some(pa) && b is .Some(pb) {
+        fletch_2d.draw_line(pa.x.to_i32(), pa.y.to_i32(), pb.x.to_i32(), pb.y.to_i32(), col)
+    }
+}
+
+priv fn draw_wire_box_3d(min_v: math.Vec3, max_v: math.Vec3, cam: fletch_3d.Camera3D, rect: fletch_core.RectF, col: fletch_core.Rgba) needs { fletch_2d.Draw } {
+    let c0 = project_world_to_rect(math.Vec3.new(min_v.x, min_v.y, min_v.z), cam, rect)
+    let c1 = project_world_to_rect(math.Vec3.new(max_v.x, min_v.y, min_v.z), cam, rect)
+    let c2 = project_world_to_rect(math.Vec3.new(max_v.x, max_v.y, min_v.z), cam, rect)
+    let c3 = project_world_to_rect(math.Vec3.new(min_v.x, max_v.y, min_v.z), cam, rect)
+    let c4 = project_world_to_rect(math.Vec3.new(min_v.x, min_v.y, max_v.z), cam, rect)
+    let c5 = project_world_to_rect(math.Vec3.new(max_v.x, min_v.y, max_v.z), cam, rect)
+    let c6 = project_world_to_rect(math.Vec3.new(max_v.x, max_v.y, max_v.z), cam, rect)
+    let c7 = project_world_to_rect(math.Vec3.new(min_v.x, max_v.y, max_v.z), cam, rect)
+    draw_wire_edge(c0, c1, col)
+    draw_wire_edge(c1, c2, col)
+    draw_wire_edge(c2, c3, col)
+    draw_wire_edge(c3, c0, col)
+    draw_wire_edge(c4, c5, col)
+    draw_wire_edge(c5, c6, col)
+    draw_wire_edge(c6, c7, col)
+    draw_wire_edge(c7, c4, col)
+    draw_wire_edge(c0, c4, col)
+    draw_wire_edge(c1, c5, col)
+    draw_wire_edge(c2, c6, col)
+    draw_wire_edge(c3, c7, col)
+}
+
+priv fn projected_screen_aabb(min_v: math.Vec3, max_v: math.Vec3, cam: fletch_3d.Camera3D, rect: fletch_core.RectF) -> Option<(f32, f32, f32, f32)> {
+    let corners: [math.Vec3; 8] = [
+        math.Vec3.new(min_v.x, min_v.y, min_v.z),
+        math.Vec3.new(max_v.x, min_v.y, min_v.z),
+        math.Vec3.new(max_v.x, max_v.y, min_v.z),
+        math.Vec3.new(min_v.x, max_v.y, min_v.z),
+        math.Vec3.new(min_v.x, min_v.y, max_v.z),
+        math.Vec3.new(max_v.x, min_v.y, max_v.z),
+        math.Vec3.new(max_v.x, max_v.y, max_v.z),
+        math.Vec3.new(min_v.x, max_v.y, max_v.z),
+    ]
+    let found = false
+    let sx0 = 0.0f32
+    let sy0 = 0.0f32
+    let sx1 = 0.0f32
+    let sy1 = 0.0f32
+    for i in 0..8u64 {
+        if project_world_to_rect(corners[i], cam, rect) is .Some(p) {
+            if !found {
+                sx0 = p.x; sx1 = p.x; sy0 = p.y; sy1 = p.y
+                found = true
+            } else {
+                if p.x < sx0 { sx0 = p.x }
+                if p.x > sx1 { sx1 = p.x }
+                if p.y < sy0 { sy0 = p.y }
+                if p.y > sy1 { sy1 = p.y }
+            }
+        }
+    }
+    if !found { .None } else { .Some((sx0 - 4.0f32, sy0 - 4.0f32, sx1 + 4.0f32, sy1 + 4.0f32)) }
+}
+
+/// Draws projected 2D wireframe selection gizmos over the live 3D Studio Edit viewport
+/// (zero extra 3D PSOs / `dPipelines === 0`) and handles direct click-select + z=0 drag.
+/// Returns `true` when the caller should reload the 3D stage after a drag completes.
+pub fn draw_and_interact_studio_3d_gizmo(
+    mut ui: fletch_ui.UiContext,
+    rect: fletch_core.RectF,
+    cam: fletch_3d.Camera3D,
+    mut st: StudioAppState,
+) -> bool needs { fletch_2d.Draw } {
+    if rect.w < 40.0f32 || rect.h < 40.0f32 || st.modal != .None || st.mode != .Edit {
+        return false
+    }
+    let gold = fletch_core.Rgba.rgb(255u8, 224u8, 72u8)
+    let cyan = fletch_core.Rgba.rgb(92u8, 232u8, 255u8)
+    let orange = fletch_core.Rgba.rgb(255u8, 178u8, 72u8)
+    fletch_2d.begin_scissor_mode(rect.x.to_i32(), rect.y.to_i32(), rect.w.to_i32(), rect.h.to_i32())
+
+    for i in 0..st.doc.entities.len() {
+        let e = st.doc.entities[i]
+        if !is_entity_visible(st, e.kind) { continue }
+        let is_primary = e.id == st.doc.selected_entity_id
+        let is_multi = !is_primary && is_multi_selected(st, e.id)
+        if !is_primary && !is_multi { continue }
+        let (min_v, max_v) = entity_world_box_3d(e)
+        draw_wire_box_3d(min_v, max_v, cam, rect, if is_primary { gold } else { cyan })
+        if is_primary && e.has_patrol {
+            let py = (min_v.y + max_v.y) * 0.5f32
+            let p0 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x0.to_f64()).to_f32(), py, 0.0f32), cam, rect)
+            let p1 = project_world_to_rect(math.Vec3.new(mango_core.wx(e.patrol_x1.to_f64()).to_f32(), py, 0.0f32), cam, rect)
+            draw_wire_edge(p0, p1, orange)
+            if p0 is .Some(a) { fletch_2d.draw_rectangle(a.x.to_i32() - 4, a.y.to_i32() - 4, 8, 8, orange) }
+            if p1 is .Some(b) { fletch_2d.draw_rectangle(b.x.to_i32() - 4, b.y.to_i32() - 4, 8, 8, orange) }
+        }
+    }
+
+    let blocked = fletch_ui.ui_is_blocked_by_modal(ui) || fletch_ui.ui_is_blocked_by_popup(ui)
+    let mpos = ui.mouse
+    let in_rect = !blocked && mpos.x >= rect.x && mpos.x <= rect.x + rect.w && mpos.y >= rect.y + 28.0f32 && mpos.y <= rect.y + rect.h
+    let reload = false
+
+    if in_rect && ui.mouse_pressed {
+        let hit_id = 0u32
+        let best_area = 1.0e12f32
+        for i in 0..st.doc.entities.len() {
+            let e = st.doc.entities[i]
+            if !is_entity_visible(st, e.kind) || is_entity_locked(st, e.kind) { continue }
+            let (min_v, max_v) = entity_world_box_3d(e)
+            if projected_screen_aabb(min_v, max_v, cam, rect) is .Some(box) {
+                if mpos.x >= box.0 && mpos.x <= box.2 && mpos.y >= box.1 && mpos.y <= box.3 {
+                    let area = (box.2 - box.0) * (box.3 - box.1)
+                    if area <= best_area {
+                        best_area = area
+                        hit_id = e.id
+                    }
+                }
+            }
+        }
+        if hit_id != 0u32 {
+            st.doc.selected_entity_id = hit_id
+            st.selected_ids = [hit_id]
+            if !st.creator_locked && st.doc.selected_idx() is .Some(si) {
+                if unproject_screen_to_z0(mpos.x, mpos.y, cam, rect) is .Some(wp) {
+                    let cur_px = mango_core.px_from_wx(wp.x.to_f64()).to_f32()
+                    let cur_py = mango_core.py_from_wy(wp.y.to_f64()).to_f32()
+                    st.gizmo_3d_drag_id = hit_id
+                    st.gizmo_3d_drag_off_x = st.doc.entities[si].x_px - cur_px
+                    st.gizmo_3d_drag_off_y = st.doc.entities[si].y_px - cur_py
+                }
+            }
+        }
+    }
+
+    if st.gizmo_3d_drag_id != 0u32 {
+        if ui.mouse_down && !blocked && !st.creator_locked {
+            if st.doc.selected_idx() is .Some(si) && st.doc.entities[si].id == st.gizmo_3d_drag_id && !is_entity_locked(st, st.doc.entities[si].kind) {
+                if unproject_screen_to_z0(mpos.x, mpos.y, cam, rect) is .Some(wp) {
+                    let step_px = if st.doc.grid_snap { st.doc.grid_snap_px } else { 0u32 }
+                    let raw_x = mango_core.px_from_wx(wp.x.to_f64()).to_f32() + st.gizmo_3d_drag_off_x
+                    let raw_y = mango_core.py_from_wy(wp.y.to_f64()).to_f32() + st.gizmo_3d_drag_off_y
+                    let max_x = std.f32.max(64.0f32, st.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+                    let nx = std.f32.clamp(mango_studio_core.snap_coord_step(raw_x, step_px), 0.0f32, max_x)
+                    let ny = std.f32.clamp(mango_studio_core.snap_coord_step(raw_y, step_px), 32.0f32, 252.0f32)
+                    if st.doc.entities[si].x_px != nx || st.doc.entities[si].y_px != ny {
+                        let dx = nx - st.doc.entities[si].x_px
+                        let dy = ny - st.doc.entities[si].y_px
+                        let eid = st.doc.entities[si].id
+                        let is_trk = st.doc.entities[si].kind == .TrackRail
+                        st.doc.entities[si].x_px = nx
+                        st.doc.entities[si].y_px = ny
+                        if st.doc.entities[si].has_patrol {
+                            st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
+                            st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                        }
+                        if is_trk { st.doc.translate_track_nodes(eid, dx, dy) }
+                        st.doc.verbatim_json = ""
+                        st.doc.clear_check_verified_digest = ""
+                        st.doc.creator_verified = false
+                        st.doc.dirty_3d = true
+                    }
+                }
+            }
+        } else {
+            st.gizmo_3d_drag_id = 0u32
+            push_undo_snapshot(mut st)
+            reload = true
+        }
+    }
+
+    fletch_2d.end_scissor_mode()
+    reload
+}

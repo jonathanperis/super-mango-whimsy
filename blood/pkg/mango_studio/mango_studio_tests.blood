@@ -648,3 +648,51 @@ test "Wave 14c keyboard slow-mo, single-step, focus, grid snap cycle, and upgrad
         assert r_en.background_gated
     }
 }
+
+test "Wave 14d 3D gizmo projection round-trip, eyedropper (I), and CommandPalette keyboard navigation" {
+    let cam = mango_render.CameraRig3D.pose_for_studio_preset(8.0f32, 0u8)
+    let rect = fletch_core.RectF.new(40.0f32, 72.0f32, 800.0f32, 450.0f32)
+    let p_world = math.Vec3.new(8.0f32, 2.0f32, 0.0f32)
+    let scr_opt = project_world_to_rect(p_world, cam, rect)
+    assert scr_opt is .Some(_)
+    if scr_opt is .Some(scr) {
+        let rt_opt = unproject_screen_to_z0(scr.x, scr.y, cam, rect)
+        assert rt_opt is .Some(_)
+        if rt_opt is .Some(rt) {
+            assert std.f32.abs(rt.x - p_world.x) < 0.05f32
+            assert std.f32.abs(rt.y - p_world.y) < 0.05f32
+        }
+    }
+
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w14d_ui", "W14d UI")
+    let bp_id = doc.add_entity(.BouncepadMedium, 384.0f32, 220.0f32)
+    doc.selected_entity_id = bp_id
+    let st = StudioAppState.new_with_doc(move doc)
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { eyedropper: true })
+    assert st.active_tool == .Place && st.place_mode
+    let kinds = mango_studio_core.studio_palette_kinds()
+    assert kinds[st.palette_selected_idx.to_u64()] == .BouncepadMedium
+
+    // CommandPalette arrow nav + Enter executes highlighted filtered command (index 0: Toggle Playtest)
+    st.modal = .CommandPalette
+    st.cmd_palette_tab = 0
+    st.cmd_search = "playtest"
+    st.cmd_selected_idx = 0
+    let _ = apply_studio_keyboard_nav(mut st, StudioKeyboardNav { cmd_nav_delta: 1, cmd_confirm: true })
+    assert st.cmd_confirm_pending
+
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let _ = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert st.mode == .Playtest && st.modal == .None && !st.cmd_confirm_pending
+
+        st.mode = .Edit
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let changed = draw_and_interact_studio_3d_gizmo(mut ui, rect, cam, mut st)
+        ui.end_frame()
+        assert !changed
+    }
+}
