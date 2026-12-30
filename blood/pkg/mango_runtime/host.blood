@@ -869,7 +869,6 @@ pub fn run_capture_studio(
 
     ui.begin_frame_raw(empty_ui_raw_input(), [])
     let r1 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
-    ui.end_frame()
     let pr1_h = std.num.max(64, r1.preview_rect.h - 36).to_f32()
     let pr1_w = std.f32.min(std.num.max(64, r1.preview_rect.w - 4).to_f32(), pr1_h * (16.0f32 / 9.0f32))
     let pr1_x = r1.preview_rect.x.to_f32() + (r1.preview_rect.w.to_f32() - pr1_w) * 0.5f32
@@ -877,6 +876,7 @@ pub fn run_capture_studio(
     renderer.render_frame_to_rect(mut bank, 12.2f32, 416.0, 220.0, 0.7f32, 0.0f32, pr1, false)
     let split_cam = mango_render.CameraRig3D.pose_for_studio_preset(12.2f32, st.camera_preset)
     let _ = mango_studio.draw_and_interact_studio_3d_gizmo(mut ui, pr1, split_cam, mut st)
+    ui.end_frame()
     let ok1 = save_png(tag, "${out_dir}/studio_split.png", snapshot())
 
     st.mode = .Playtest
@@ -896,7 +896,6 @@ pub fn run_capture_studio(
     }
     ui.begin_frame_raw(empty_ui_raw_input(), [])
     let r2 = mango_studio.draw_studio_frame(mut ui, vp, mut st)
-    ui.end_frame()
     let pr2_h = std.num.max(64, r2.preview_rect.h - 36).to_f32()
     let pr2_w = std.f32.min(std.num.max(64, r2.preview_rect.w - 4).to_f32(), pr2_h * (16.0f32 / 9.0f32))
     let pr2_x = r2.preview_rect.x.to_f32() + (r2.preview_rect.w.to_f32() - pr2_w) * 0.5f32
@@ -905,6 +904,8 @@ pub fn run_capture_studio(
     let my_px = mango_core.py_from_wy(st.playtest_player_y.to_f64()) - 32.0
     let cam_x_play = std.f32.max(4.35f32, st.playtest_player_x + 2.0f32)
     renderer.render_frame_to_rect_debug(mut bank, cam_x_play, mx_px, my_px, 1.2f32, 0.0f32, pr2, false, true, fw.cw)
+    mango_studio.draw_playtest_hud_overlays(mut ui, r2.split_first, mut st)
+    ui.end_frame()
     let ok2 = save_png(tag, "${out_dir}/studio_playtest.png", snapshot())
 
     st.mode = .Edit
@@ -1750,6 +1751,7 @@ pub fn run_interactive(
                         let mpose = pose_driver.to_pose(draw_mx_px, draw_my_px, mango_facing_right)
                         let wm: f32 = if fw.wonder_active { 1.0f32 } else { 0.0f32 }
                         renderer.render_frame_live_cam(mut bank, live_cam, cam_rig.cam_x, mpose, t_sec, wm, pr, mango_render.LiveFrameOptions { clear_bg: false, draw_debug: st.show_collision_debug }, fw)
+                        mango_studio.draw_playtest_hud_overlays(mut ui, sr.split_first, mut st)
                     } else {
                         let edit_cam = std.f32.max(4.35f32, mango_core.wx((st.pan_x_px + st.doc.player_start_x).to_f64()).to_f32() + 2.35f32)
                         let edit_pose = mango_render.CameraRig3D.pose_for_studio_preset(edit_cam, st.camera_preset)

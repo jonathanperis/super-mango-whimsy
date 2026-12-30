@@ -606,6 +606,7 @@ test "Wave 14c keyboard slow-mo, single-step, focus, grid snap cycle, and upgrad
         st.modal = .None
         ui.begin_frame_raw(empty_ui_raw_input(), [])
         let r_pt = draw_studio_frame(mut ui, vp, mut st)
+        draw_playtest_hud_overlays(mut ui, r_pt.split_first, mut st)
         ui.end_frame()
         assert r_pt.preview_rect.w > 0
 
