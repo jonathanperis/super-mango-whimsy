@@ -186,12 +186,13 @@ priv fn bk_caldera_peak(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D,
 }
 
 priv fn bk_volcanic_fg_boulder(mut op: fletch_3d.Mesh3D, center: math.Vec3, s: f32, seed: i32) {
-    let c_lo = fletch_core.Rgba.rgb(34u8, 30u8, 42u8)
-    let c_hi = fletch_core.Rgba.rgb(78u8, 66u8, 76u8)
-    let c_bounce = fletch_core.Rgba.rgb(104u8, 48u8, 30u8)
-    bk_smoke_puff(mut op, center, 0.54f32 * s, 0.34f32 * s, 0.42f32 * s, 10u32, 14u32, seed, c_bounce, c_hi)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(-0.38f32 * s, -0.06f32 * s, 0.08f32)), 0.38f32 * s, 0.25f32 * s, 0.32f32 * s, 10u32, 14u32, seed + 7i32, c_lo, c_hi)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.40f32 * s, -0.08f32 * s, 0.04f32)), 0.34f32 * s, 0.22f32 * s, 0.28f32 * s, 10u32, 14u32, seed + 13i32, c_lo, c_bounce)
+    let c_dark = fletch_core.Rgba.rgb(24u8, 22u8, 30u8)
+    let c_mid = fletch_core.Rgba.rgb(44u8, 40u8, 52u8)
+    let c_hi = fletch_core.Rgba.rgb(78u8, 72u8, 86u8)
+    let c_under = fletch_core.Rgba.rgb(76u8, 34u8, 20u8)
+    bk_faceted_rock(mut op, center, 0.50f32 * s, 0.34f32 * s, 0.38f32 * s, seed, c_dark, c_mid, c_hi, c_under)
+    bk_faceted_rock(mut op, center.add(math.Vec3.new(-0.34f32 * s, -0.08f32 * s, 0.06f32)), 0.33f32 * s, 0.22f32 * s, 0.28f32 * s, seed + 7i32, c_dark, c_mid, c_hi, c_under)
+    bk_faceted_rock(mut op, center.add(math.Vec3.new(0.33f32 * s, -0.09f32 * s, 0.03f32)), 0.29f32 * s, 0.19f32 * s, 0.25f32 * s, seed + 13i32, c_dark, c_mid, c_hi, c_under)
 }
 
 priv fn bk_basalt_ridge(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, cx: f32, base_y: f32, pz: f32, s: f32) {

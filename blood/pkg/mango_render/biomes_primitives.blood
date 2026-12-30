@@ -462,6 +462,78 @@ priv fn bk_smoke_puff(
     }
 }
 
+/// Low-poly flat-faceted chiseled rock primitive with outward-oriented planar normals and per-facet color variation.
+priv fn bk_faceted_rock(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    rx: f32, ry: f32, rz: f32,
+    seed: i32,
+    col_dark: fletch_core.Rgba,
+    col_mid: fletch_core.Rgba,
+    col_hi: fletch_core.Rgba,
+    col_under: fletch_core.Rgba,
+) {
+    let pi = 3.14159265f32
+    let two_pi = 6.2831853f32
+    let nr: u32 = 5u32
+    let ns: u32 = 7u32
+    let sf = seed.to_f32()
+    let rows = nr + 1u32
+    let pts: Vec<math.Vec3> = Vec.with_capacity((rows * ns).to_u64())
+    for ri in 0..rows {
+        let th = (ri.to_f32() / nr.to_f32()) * pi
+        let sy = -std.f32.cos(th)
+        let sr = std.f32.sin(th)
+        let dy_s = if sy < -0.55f32 { -0.55f32 + (sy + 0.55f32) * 0.45f32 } else { sy }
+        for si in 0..ns {
+            let ph = (si.to_f32() / ns.to_f32()) * two_pi
+            let dx = sr * std.f32.cos(ph)
+            let dz = sr * std.f32.sin(ph)
+            let ridge = 0.14f32 * std.f32.sin(dx * 5.2f32 + dz * 3.8f32 + sf * 1.7f32) * std.f32.cos(sy * 4.6f32 - sf * 1.1f32)
+                + 0.08f32 * (1.0f32 - 2.0f32 * std.f32.abs(std.f32.sin(dx * 3.4f32 - dz * 4.1f32 + sf * 0.9f32)))
+            pts.push(math.Vec3.new(
+                center.x + dx * rx * (1.0f32 + ridge),
+                center.y + dy_s * ry * (1.0f32 + ridge * 0.85f32),
+                center.z + dz * rz * (1.0f32 + ridge),
+            ))
+        }
+    }
+    let ns_u = ns.to_u64()
+    for ri in 0..nr {
+        let r0 = ri.to_u64() * ns_u
+        let r1 = (ri + 1u32).to_u64() * ns_u
+        for si in 0..ns {
+            let s0 = si.to_u64()
+            let s1 = ((si + 1u32) % ns).to_u64()
+            let p0 = pts[r0 + s0]
+            let p1 = pts[r0 + s1]
+            let p2 = pts[r1 + s1]
+            let p3 = pts[r1 + s0]
+            for tri_k in 0..2i32 {
+                let a = p0
+                let b = if tri_k == 0i32 { p1 } else { p2 }
+                let c = if tri_k == 0i32 { p2 } else { p3 }
+                let raw_n = b.sub(a).cross(c.sub(a))
+                if raw_n.length_sq() < 0.0000000001f32 { continue }
+                let tri_c = a.add(b).add(c).scale(0.3333333f32)
+                let outward = raw_n.dot(tri_c.sub(center)) >= 0.0f32
+                let n = if outward { raw_n.normalize_or_zero() } else { raw_n.scale(-1.0f32).normalize_or_zero() }
+                let vb = if outward { b } else { c }
+                let vc = if outward { c } else { b }
+                let fvar = (bk_hash(seed, ri.to_i32() * 17i32 + si.to_i32(), tri_k) - 0.5f32) * 0.14f32
+                let fc = if n.y > 0.28f32 {
+                    bk_lerp_rgba(col_mid, col_hi, std.f32.clamp((n.y - 0.28f32) / 0.65f32 + fvar, 0.0f32, 1.0f32))
+                } else if n.y < -0.25f32 {
+                    bk_lerp_rgba(col_dark, col_under, std.f32.clamp((-n.y - 0.25f32) / 0.65f32, 0.0f32, 1.0f32))
+                } else {
+                    bk_lerp_rgba(col_dark, col_mid, std.f32.clamp((n.y + 0.25f32) / 0.53f32 + fvar, 0.0f32, 1.0f32))
+                }
+                bk_tri(mut m, a, vb, vc, n, fc, fc, fc)
+            }
+        }
+    }
+}
+
 priv fn bk_tube_seg(
     mut m: fletch_3d.Mesh3D,
     p0: math.Vec3, p1: math.Vec3,
@@ -585,8 +657,6 @@ priv fn bk_biome_axe_arch_ex(
                 bk_box_rotz(mut op, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.20f32), math.Vec3.new(0.046f32, 0.062f32, 0.024f32), 0.7854f32, d_col)
             } else if emissive_inlays {
                 bk_box(mut em, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.205f32), math.Vec3.new(0.068f32, 0.052f32, 0.032f32), accent_col)
-            } else {
-                bk_box(mut op, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.200f32), math.Vec3.new(0.056f32, 0.046f32, 0.022f32), trim_col)
             }
         }
     }
