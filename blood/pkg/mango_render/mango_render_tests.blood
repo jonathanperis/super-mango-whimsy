@@ -3147,6 +3147,50 @@ test "wave39_w2_w3_parity_and_spider_chains" {
         assert std.f32.is_finite(l) && l > 0.99f32 && l < 1.01f32
     }
 
+    let lm = bk_empty()
+    bk_leafy_liana_drape(mut lm, 0.0f32, 4.0f32, 4.0f32, 4.0f32, 0.0f32, 1.0f32)
+    let lm_front_tris: u64 = 0u64
+    let lm_tri_cnt = lm.indices.len() / 3u64
+    for ti in 0..lm_tri_cnt {
+        let i0 = lm.indices[ti * 3u64].to_u64()
+        let i1 = lm.indices[ti * 3u64 + 1u64].to_u64()
+        let i2 = lm.indices[ti * 3u64 + 2u64].to_u64()
+        let n0 = lm.vertices[i0].normal
+        let n1 = lm.vertices[i1].normal
+        let n2 = lm.vertices[i2].normal
+        if n0.z > 0.90f32 && n0.x == n1.x && n0.y == n1.y && n0.z == n1.z && n0.x == n2.x && n0.y == n2.y && n0.z == n2.z {
+            let p0 = lm.vertices[i0].pos
+            let p1 = lm.vertices[i1].pos
+            let p2 = lm.vertices[i2].pos
+            let cz = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)
+            assert cz > 0.0f32
+            lm_front_tris = lm_front_tris + 1u64
+        }
+    }
+    assert lm_front_tris >= 20u64
+
+    let rm = bk_empty()
+    bk_canopy_rim_leaf_drape(mut rm, 0.0f32, 2.0f32, 0.0f32, 0.9f32, 7i32)
+    let rm_front_tris: u64 = 0u64
+    let rm_tri_cnt = rm.indices.len() / 3u64
+    for ti in 0..rm_tri_cnt {
+        let i0 = rm.indices[ti * 3u64].to_u64()
+        let i1 = rm.indices[ti * 3u64 + 1u64].to_u64()
+        let i2 = rm.indices[ti * 3u64 + 2u64].to_u64()
+        let n0 = rm.vertices[i0].normal
+        let n1 = rm.vertices[i1].normal
+        let n2 = rm.vertices[i2].normal
+        if n0.z > 0.90f32 && n0.x == n1.x && n0.y == n1.y && n0.z == n1.z && n0.x == n2.x && n0.y == n2.y && n0.z == n2.z {
+            let p0 = rm.vertices[i0].pos
+            let p1 = rm.vertices[i1].pos
+            let p2 = rm.vertices[i2].pos
+            let cz = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)
+            assert cz > 0.0f32
+            rm_front_tris = rm_front_tris + 1u64
+        }
+    }
+    assert rm_front_tris >= 20u64
+
     let rep = verify_all_shaders_5_targets()
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 

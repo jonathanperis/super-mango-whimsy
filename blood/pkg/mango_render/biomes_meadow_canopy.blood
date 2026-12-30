@@ -43,14 +43,14 @@ priv fn bk_leafy_liana_drape(mut op: fletch_3d.Mesh3D, x0: f32, y0: f32, x1: f32
             let wid_a = math.Vec3.new(-dir_a.y, dir_a.x, 0.0f32).normalize_or_zero().scale(0.068f32 * l_sc)
             let tip_a = p0.add(dir_a.scale(0.24f32 * l_sc))
             let mid_a = p0.add(dir_a.scale(0.09f32 * l_sc))
-            bk_tri(mut op, p0, mid_a.add(wid_a), tip_a, n_l, leaf_d, leaf_m, leaf_t)
-            bk_tri(mut op, p0, tip_a, mid_a.sub(wid_a), n_l, leaf_d, leaf_t, leaf_m)
+            bk_tri(mut op, p0, tip_a, mid_a.add(wid_a), n_l, leaf_d, leaf_t, leaf_m)
+            bk_tri(mut op, p0, mid_a.sub(wid_a), tip_a, n_l, leaf_d, leaf_m, leaf_t)
             let dir_b = tang.scale(-0.22f32).add(perp.scale(-side_a * 0.78f32)).add(math.Vec3.new(0.0f32, -0.44f32, 0.18f32)).normalize_or_zero()
             let wid_b = math.Vec3.new(-dir_b.y, dir_b.x, 0.0f32).normalize_or_zero().scale(0.056f32 * l_sc)
             let tip_b = p0.add(dir_b.scale(0.19f32 * l_sc))
             let mid_b = p0.add(dir_b.scale(0.075f32 * l_sc))
-            bk_tri(mut op, p0, mid_b.add(wid_b), tip_b, n_l, leaf_d, leaf_t, leaf_m)
-            bk_tri(mut op, p0, tip_b, mid_b.sub(wid_b), n_l, leaf_d, leaf_m, leaf_t)
+            bk_tri(mut op, p0, tip_b, mid_b.add(wid_b), n_l, leaf_d, leaf_m, leaf_t)
+            bk_tri(mut op, p0, mid_b.sub(wid_b), tip_b, n_l, leaf_d, leaf_t, leaf_m)
             if i % 3u32 == 0u32 {
                 bk_sphere(mut op, p0.add(math.Vec3.new(0.0f32, -0.02f32, 0.042f32)), 0.036f32, 0.036f32, 0.030f32, 5u32, 8u32, bud_lo, bud_hi)
             }
