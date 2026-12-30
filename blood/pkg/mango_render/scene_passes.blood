@@ -300,7 +300,15 @@ priv fn draw_opaque_scene_contents(
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
             fletch_3d.end_shader_mode_3d()
         } else {
+            if r.stage.biome == .FrostbiteGlacier {
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.62f32, 0.14f32))
+            } else if r.stage.biome == .StarlightWhimsy {
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.48f32, 0.18f32))
+            }
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
+            if r.stage.biome == .FrostbiteGlacier || r.stage.biome == .StarlightWhimsy {
+                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.default())
+            }
         }
     }
     if !r.kit.emissive_warm_gpu.is_none() {
