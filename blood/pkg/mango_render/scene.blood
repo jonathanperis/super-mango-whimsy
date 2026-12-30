@@ -77,6 +77,7 @@ pub struct DioramaRenderer {
     pub interaction: mango_core.WorldInteractionField
     pub interaction_tex: fletch_core.TextureId
     pub env_map_tex: fletch_core.TextureId
+    pub wonder_env_map_tex: fletch_core.TextureId
     pub rt_scene: fletch_core.RenderTextureId
     pub rt_depth_snap: fletch_core.RenderTextureId
     pub rt_post_a: fletch_core.RenderTextureId
@@ -753,6 +754,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     let bloom_up = build_bloom_up_targets(bloom, config.use_unique_post_rts)
 
     let env_map_tex = build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
+    let wonder_env_map_tex = build_wonder_env_map(config.enable_hdr_postfx)
 
     DioramaRenderer {
         config,
@@ -767,6 +769,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         interaction,
         interaction_tex,
         env_map_tex,
+        wonder_env_map_tex,
         rt_scene,
         rt_depth_snap,
         rt_post_a,
@@ -1936,6 +1939,10 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
     if !r.env_map_tex.is_none() {
         let _ = fletch_2d.unload_texture(r.env_map_tex)
         r.env_map_tex = fletch_core.TextureId.NONE
+    }
+    if !r.wonder_env_map_tex.is_none() {
+        let _ = fletch_2d.unload_texture(r.wonder_env_map_tex)
+        r.wonder_env_map_tex = fletch_core.TextureId.NONE
     }
     if !r.interaction_tex.is_none() {
         let _ = fletch_2d.unload_texture(r.interaction_tex)

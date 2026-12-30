@@ -2277,3 +2277,34 @@ test "PR117 DioramaRenderer allocates and resizes unique bloom_up HDR targets fo
     }
 }
 
+test "wave20_nocturnal_sun_shaft_zero" {
+    assert palette_for_biome(.MagmaBasalt).sun_shaft_opacity == 0.0f32
+    assert palette_for_biome(.ObsidianKeep).sun_shaft_opacity == 0.0f32
+    assert palette_for_biome(.StarlightWhimsy).sun_shaft_opacity == 0.0f32
+    assert palette_for_biome(.SunpetalMeadow).sun_shaft_opacity > 0.0f32
+    assert palette_for_biome(.CanopyGlade).sun_shaft_opacity > 0.0f32
+    assert palette_for_biome(.CloudspireSkyway).sun_shaft_opacity > 0.0f32
+    assert palette_for_biome(.FrostbiteGlacier).sun_shaft_opacity > 0.0f32
+}
+
+test "wave20_wonder_env_map_lifecycle" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let cfg = RenderPipelineConfig.software_320x180()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        assert !r.wonder_env_map_tex.is_none()
+        r.unload()
+        assert r.wonder_env_map_tex.is_none()
+    }
+}
+
+test "wave20_lava_crust_ember_footprints" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let ps = ParticleSystem3D.create(.MagmaBasalt)
+        ps.emit_step_dust(2.0f32, 1.0f32, 0.0f32, 1.0f32, .LavaCrust)
+        assert ps.glint_active && ps.sparkle_active
+        ps.unload()
+    }
+}
+

@@ -944,12 +944,12 @@ priv fn draw_stage_entities(
             }
             let plat_rgh = if plat_rgh_key.len() > 0u64 { bank.find_texture(plat_rgh_key) } else { fletch_core.TextureId.NONE }
             let plat_nrm_scale = match r.stage.biome {
-                .MagmaBasalt => 0.92f32,
-                .CloudspireSkyway => 0.54f32,
-                .ObsidianKeep => 0.86f32,
-                .FrostbiteGlacier => 0.58f32,
-                .StarlightWhimsy => 0.72f32,
-                _ => 0.62f32,
+                .MagmaBasalt => 0.44f32,
+                .CloudspireSkyway => 0.34f32,
+                .ObsidianKeep => 0.46f32,
+                .FrostbiteGlacier => 0.36f32,
+                .StarlightWhimsy => 0.42f32,
+                _ => 0.40f32,
             }
             let plat_maps = fletch_3d.PbrMaterialMaps.default()
             if !plat_nrm.is_none() {
@@ -962,8 +962,8 @@ priv fn draw_stage_entities(
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE,
                 metallic: if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.14f32 } else { 0.06f32 },
-                roughness: if soft_matte { 0.78f32 } else { 0.56f32 },
-                specular: if soft_matte { 0.10f32 } else { 0.24f32 },
+                roughness: if soft_matte { 0.80f32 } else if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.62f32 } else { 0.72f32 },
+                specular: if soft_matte { 0.10f32 } else { 0.16f32 },
                 emissive: plat_em,
                 emissive_strength: plat_em_s,
             })
