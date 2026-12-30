@@ -418,6 +418,76 @@ priv fn bk_spillway_culvert(mut op: fletch_3d.Mesh3D, gcx: f32, hw: f32) {
     }
 }
 
+priv fn bk_vignette_slot_clear(
+    x: f32,
+    world_w3d: f32,
+    spawn_x3: f32,
+    gap_xs: [f32],
+    gap_w: f32,
+    stage: view StageVisualData,
+    placed_xs: [f32],
+) -> bool {
+    if x < 0.56f32 || x > world_w3d - 0.56f32 { return false }
+    if spawn_x3 > 0.0f32 && std.f32.abs(x - spawn_x3) < 0.90f32 { return false }
+    for gi in 0..gap_xs.len() {
+        let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+        let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+        if x >= gx0 - 0.56f32 && x <= gx1 + 0.56f32 { return false }
+    }
+    for ppi in 0..stage.platforms.len() {
+        let pl = stage.platforms[ppi]
+        let px0 = mango_core.wx(pl.x_px.to_f64()).to_f32()
+        let px1 = px0 + pl.tile_width.to_f32()
+        if x >= px0 - 0.44f32 && x <= px1 + 0.44f32 { return false }
+    }
+    for bri in 0..stage.bridges.len() {
+        let br = stage.bridges[bri]
+        let bx0 = mango_core.wx(br.x_px.to_f64()).to_f32()
+        let bx1 = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32()).to_f64()).to_f32()
+        if x >= bx0 - 0.62f32 && x <= bx1 + 0.62f32 { return false }
+    }
+    for bpi in 0..stage.bouncepads.len() {
+        let bx = mango_core.wx((stage.bouncepads[bpi].x_px + 24.0f32).to_f64()).to_f32()
+        if std.f32.abs(x - bx) < 0.72f32 { return false }
+    }
+    for cpi in 0..stage.checkpoints.len() {
+        let cx = mango_core.wx(stage.checkpoints[cpi].x_px.to_f64()).to_f32()
+        if std.f32.abs(x - cx) < 0.68f32 { return false }
+    }
+    if stage.has_wonder_flower && std.f32.abs(x - mango_core.wx(stage.wonder_flower.x_px.to_f64()).to_f32()) < 1.05f32 { return false }
+    if stage.has_wonder_seed && std.f32.abs(x - mango_core.wx(stage.wonder_seed.x_px.to_f64()).to_f32()) < 1.05f32 { return false }
+    if stage.has_last_star && std.f32.abs(x - mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()) < 1.45f32 { return false }
+    let floor_px = mango_core.FLOOR_Y.to_f32()
+    for sri in 0..stage.spike_rows.len() {
+        let sr = stage.spike_rows[sri]
+        if sr.y_px >= floor_px - 20.0f32 {
+            let sx0 = mango_core.wx(sr.x_px.to_f64()).to_f32()
+            let sx1 = mango_core.wx((sr.x_px + sr.tile_count.to_f32() * 16.0f32).to_f64()).to_f32()
+            if x >= sx0 - 0.44f32 && x <= sx1 + 0.44f32 { return false }
+        }
+    }
+    for swi in 0..stage.circular_saws.len() {
+        let saw = stage.circular_saws[swi]
+        if saw.y_px >= floor_px - 40.0f32 {
+            let sx0 = mango_core.wx(std.f32.min(saw.patrol_x0, saw.patrol_x1).to_f64()).to_f32()
+            let sx1 = mango_core.wx(std.f32.max(saw.patrol_x0, saw.patrol_x1).to_f64()).to_f32()
+            if x >= sx0 - 0.55f32 && x <= sx1 + 0.55f32 { return false }
+        }
+    }
+    for si in 0..stage.stars.len() {
+        let st = stage.stars[si]
+        if st.y_px >= floor_px - 56.0f32 && std.f32.abs(x - mango_core.wx(st.x_px.to_f64()).to_f32()) < 0.68f32 { return false }
+    }
+    for ci in 0..stage.coins.len() {
+        let c = stage.coins[ci]
+        if c.y_px >= floor_px - 40.0f32 && std.f32.abs(x - mango_core.wx(c.x_px.to_f64()).to_f32()) < 0.52f32 { return false }
+    }
+    for pi in 0..placed_xs.len() {
+        if std.f32.abs(x - placed_xs[pi]) < 2.6f32 { return false }
+    }
+    true
+}
+
 priv fn bk_find_clean_floor_slot(
     target_x: f32,
     max_radius: f32,
@@ -437,7 +507,7 @@ priv fn bk_find_clean_floor_slot(
         }
         if std.f32.abs(off) > max_radius { continue }
         let cx = target_x + off
-        if !bk_spot_blocked(cx, world_w3d, spawn_x3, gap_xs, gap_w, stage, placed_xs) {
+        if bk_vignette_slot_clear(cx, world_w3d, spawn_x3, gap_xs, gap_w, stage, placed_xs) {
             return .Some(cx)
         }
     }
@@ -595,7 +665,10 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         let vig_count: i32 = 0i32
         let spawn_slot: Option<f32> = match bk_find_clean_floor_slot(mango_core.wx(86.0).to_f32(), 2.0f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1) {
             .Some(v) => .Some(v),
-            .None => bk_find_clean_floor_slot(mango_core.wx(132.0).to_f32(), 2.0f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1),
+            .None => match bk_find_clean_floor_slot(mango_core.wx(132.0).to_f32(), 2.0f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1) {
+                .Some(v2) => .Some(v2),
+                .None => bk_find_clean_floor_slot(mango_core.wx(32.0).to_f32(), 1.2f32, world_w3d, -99.0f32, gap_xs, gap_w, stage, placed_v1),
+            },
         }
         if spawn_slot is .Some(spawn_vx) {
             bk_story_crate(mut op, math.Vec3.new(spawn_vx - 0.22f32, floor_top, -0.58f32), 0.22f32)

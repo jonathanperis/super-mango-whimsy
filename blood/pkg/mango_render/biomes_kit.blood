@@ -189,7 +189,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let goal_halo_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_goal_halo_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let motes_m = build_ambient_motes_mesh(stage, world_w3d)
     let ambient_motes_gpu = if motes_m.vertices.len() > 0u64 { fletch_3d.load_mesh_gpu(motes_m) } else { fletch_core.GpuMeshId.NONE }
-    let wonder_ribbons_gpu = if stage.has_wonder_flower { fletch_3d.load_mesh_gpu(build_wonder_ribbons_mesh(stage, world_w3d)) } else { fletch_core.GpuMeshId.NONE }
+    let wonder_ribbons_gpu = if stage.has_wonder_flower { fletch_3d.load_mesh_gpu(build_wonder_ribbons_gold_mesh(stage, world_w3d)) } else { fletch_core.GpuMeshId.NONE }
+    let wonder_ribbon_aqua_gpu = if stage.has_wonder_flower { fletch_3d.load_mesh_gpu(build_wonder_ribbon_aqua_mesh(stage, world_w3d)) } else { fletch_core.GpuMeshId.NONE }
     let wonder_sunburst_gpu = if stage.has_wonder_flower { fletch_3d.load_mesh_gpu(build_wonder_sunburst_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let wonder_seed_halo_gpu = if stage.has_wonder_seed { fletch_3d.load_mesh_gpu(build_wonder_seed_halo_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let bloom_ring_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_bloom_ring_mesh()) } else { fletch_core.GpuMeshId.NONE }
@@ -217,7 +218,7 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
 
     BiomeKitGpu {
         opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
-        wonder_ribbons_gpu, wonder_sunburst_gpu, wonder_seed_halo_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
+        wonder_ribbons_gpu, wonder_ribbon_aqua_gpu, wonder_sunburst_gpu, wonder_seed_halo_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
         pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, fg_boughs_gpu, comet_seg_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,
     }
