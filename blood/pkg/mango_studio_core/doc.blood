@@ -440,8 +440,8 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
         speed: if is_trk { 96.0f32 } else { 0.0f32 },
         has_speed: is_trk,
         rail_layout: 1u8,
-        rail_w_px: if is_sz { 64.0f32 } else { 192.0f32 },
-        rail_h_px: if is_sz { 64.0f32 } else { 96.0f32 },
+        rail_w_px: if is_sz { 64.0f32 } else { 96.0f32 },
+        rail_h_px: if is_sz { 64.0f32 } else { 16.0f32 },
         sensor_once: true,
         has_sensor_once: is_sz,
     })
@@ -633,6 +633,34 @@ priv fn id_in_list(ids: view Vec<u32>, target: u32) -> bool {
     false
 }
 
+pub fn StudioDoc.translate_track_nodes(mut d: StudioDoc, entity_id: u32, dx_px: f32, dy_px: f32) {
+    if std.f32.abs(dx_px) < 0.001f32 && std.f32.abs(dy_px) < 0.001f32 { return }
+    let .Some(mi) = d.get_entity_meta_idx(entity_id) else { return }
+    let raw = d.entity_meta[mi].track_nodes_json.clone()
+    if raw.len() == 0u64 { return }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(jd) = parsed else {
+        d.entity_meta[mi].track_nodes_json = ""
+        return
+    }
+    let arr = jd.root()
+    if arr.len() == 0u64 {
+        d.entity_meta[mi].track_nodes_json = ""
+        return
+    }
+    let out: str = "["
+    for ni in 0..arr.len() {
+        if ni > 0u64 { out.push(",") }
+        if arr.at(ni) is .Some(n) {
+            let nx = std.f32.max(0.0f32, studio_doc_f32(n, "x", 0.0f32) + dx_px).to_i32()
+            let ny = std.f32.clamp(studio_doc_f32(n, "y", 180.0f32) + dy_px, 32.0f32, 252.0f32).to_i32()
+            out.push("{\"x\":${nx},\"y\":${ny}}")
+        }
+    }
+    out.push("]")
+    d.entity_meta[mi].track_nodes_json = out
+}
+
 pub fn StudioDoc.move_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>, dx_px: f32, dy_px: f32) -> u32 {
     if ids.len() == 0u64 { return 0u32 }
     let moved = 0u32
@@ -642,12 +670,18 @@ pub fn StudioDoc.move_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>, dx_p
             let nx = std.f32.clamp(snap_coord(d.entities[i].x_px + dx_px, d.grid_snap), 0.0f32, max_x)
             let ny = std.f32.clamp(snap_coord(d.entities[i].y_px + dy_px, d.grid_snap), 32.0f32, 252.0f32)
             let actual_dx = nx - d.entities[i].x_px
+            let actual_dy = ny - d.entities[i].y_px
             if nx != d.entities[i].x_px || ny != d.entities[i].y_px {
+                let eid = d.entities[i].id
+                let is_trk = d.entities[i].kind == .TrackRail
                 d.entities[i].x_px = nx
                 d.entities[i].y_px = ny
                 if d.entities[i].has_patrol {
                     d.entities[i].patrol_x0 = d.entities[i].patrol_x0 + actual_dx
                     d.entities[i].patrol_x1 = d.entities[i].patrol_x1 + actual_dx
+                }
+                if is_trk {
+                    d.translate_track_nodes(eid, actual_dx, actual_dy)
                 }
                 moved = moved + 1u32
             }
@@ -1036,7 +1070,7 @@ priv fn is_studio_owned_key(k: str) -> bool {
     k == "spiders" || k == "jumping_spiders" || k == "fish" || k == "faster_fish" ||
     k == "birds" || k == "faster_birds" || k == "keys" ||
     k == "p_switches" || k == "checkpoints" || k == "last_star" ||
-    k == "tracks" || k == "sensors" || k == "clearCondition" ||
+    k == "tracks" || k == "sensors" || k == "clear_condition" || k == "clearCondition" ||
     k == "fluid" || k == "physics" || k == "atmosphere"
 }
 
@@ -1046,7 +1080,11 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let name = studio_doc_str(lvl, "name", "Untitled Stage")
     let desc = studio_doc_str(lvl, "description", "")
     let seal = studio_doc_str(lvl, "creatorSeal", "")
-    let clear_cond = studio_doc_str(lvl, "clearCondition", "reach_goal")
+    let clear_cond = if lvl.get("clear_condition") is .Some(_) {
+        studio_doc_str(lvl, "clear_condition", "reach_goal")
+    } else {
+        studio_doc_str(lvl, "clearCondition", "reach_goal")
+    }
     let fluid_override = studio_doc_str(lvl, "fluid", "")
     let has_physics_override = false
     let phys_walk_max_speed = 100.0f32
@@ -1139,7 +1177,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
                 ents.push(StudioEntity {
                     id: nid, kind: pk,
                     x_px: studio_doc_f32(it, "x", 0.0f32),
-                    y_px: 252.0f32 - th.to_f32() * 48.0f32,
+                    y_px: 252.0f32 - th.to_f32() * 48.0f32 + 16.0f32,
                     tile_w: tw, tile_h: th, is_pillar: is_pil,
                 })
                 push_entity_meta(mut entity_meta, nid, it, studio_doc_str(it, "material", ""), "", "")
@@ -1150,7 +1188,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         for i in 0..vis.platforms.len() {
             let p = vis.platforms[i]
             let pk = if p.is_pillar { StudioEntityKind.PlatformPillar } else { StudioEntityKind.Platform }
-            ents.push(StudioEntity { id: nid, kind: pk, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 48.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
+            ents.push(StudioEntity { id: nid, kind: pk, x_px: p.x_px, y_px: 252.0f32 - p.tile_height.to_f32() * 48.0f32 + 16.0f32, tile_w: p.tile_width, tile_h: p.tile_height, is_pillar: p.is_pillar }); nid = nid + 1u32
         }
     }
     if lvl.get("bridges") is .Some(brs) {
@@ -1489,17 +1527,17 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     if lvl.get("rails") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(it) {
-                let rw = std.f32.max(0.0f32, studio_doc_f32(it, "w", 192.0f32))
-                let rh = std.f32.max(0.0f32, studio_doc_f32(it, "h", 96.0f32))
+                let rw_t = std.f32.max(1.0f32, studio_doc_f32(it, "w", 6.0f32))
+                let rh_t = std.f32.max(1.0f32, studio_doc_f32(it, "h", 1.0f32))
                 let lay = studio_parse_rail_layout(studio_doc_str(it, "layout", "HORIZ"))
                 let has_ec = it.get("end_cap") is .Some(_)
                 ents.push(StudioEntity {
                     id: nid, kind: .Rail,
                     x_px: studio_doc_f32(it, "x", 0.0f32), y_px: studio_doc_f32(it, "y", 140.0f32),
-                    tile_w: std.num.max(1u32, (rw / 48.0f32).to_u32()),
-                    tile_h: std.num.max(1u32, (rh / 48.0f32).to_u32()),
+                    tile_w: rw_t.to_u32(),
+                    tile_h: rh_t.to_u32(),
                     is_pillar: false,
-                    rail_layout: lay, rail_w_px: rw, rail_h_px: rh,
+                    rail_layout: lay, rail_w_px: rw_t * 16.0f32, rail_h_px: rh_t * 16.0f32,
                     end_cap: studio_doc_f32(it, "end_cap", 0.0f32), has_end_cap: has_ec,
                 })
                 push_entity_meta(mut entity_meta, nid, it, "", "", "")
@@ -1809,7 +1847,11 @@ priv fn push_xy_array(mut out: str, key: str, d: view StudioDoc, target: StudioE
         if e.kind == target {
             if !first { out.push(",") }
             first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            if target == .Fish || target == .FasterFish {
+                out.push("{\"x\":${e.x_px.to_i32()}")
+            } else {
+                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            }
             if e.has_channel { out.push(",\"channel\":${e.channel}") }
             if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
             if target == .PSwitch && e.has_pswitch_duration { out.push(",\"duration\":${e.pswitch_duration}") }
@@ -1832,7 +1874,11 @@ priv fn push_patrol_enemy_array(mut out: str, key: str, d: view StudioDoc, targe
         if e.kind == target {
             if !first { out.push(",") }
             first = false
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            if target == .Fish || target == .FasterFish {
+                out.push("{\"x\":${e.x_px.to_i32()}")
+            } else {
+                out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()}")
+            }
             if e.has_speed {
                 out.push(",\"vx\":${e.speed.to_i32()}")
             }
@@ -2009,8 +2055,8 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !rl_first { out.push(",") }
             rl_first = false
             let lay = studio_rail_layout_str(e.rail_layout)
-            let rw = if e.rail_w_px >= 0.0f32 && (e.has_end_cap || e.rail_w_px != 192.0f32 || e.tile_w == 4u32) { e.rail_w_px.to_i32() } else { (e.tile_w * 48u32).to_i32() }
-            let rh = if e.rail_h_px >= 0.0f32 && (e.has_end_cap || e.rail_h_px != 96.0f32 || e.tile_h == 2u32) { e.rail_h_px.to_i32() } else { (e.tile_h * 48u32).to_i32() }
+            let rw = std.num.max(1u32, e.tile_w)
+            let rh = std.num.max(1u32, e.tile_h)
             out.push("{\"layout\":\"${lay}\",\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"w\":${rw},\"h\":${rh}")
             if e.has_end_cap { out.push(",\"end_cap\":${e.end_cap}") }
             emit_meta_fields(mut out, d, e.id, false, false)
@@ -2149,7 +2195,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
             if !sb_first { out.push(",") }
             sb_first = false
             let spd = if e.has_speed { e.speed } else { 2.0f32 }
-            out.push("{\"x\":${e.x_px.to_i32()},\"y\":${e.y_px.to_i32()},\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${spd}")
+            out.push("{\"rail_index\":${e.rail_index},\"t_offset\":${e.t_offset},\"speed\":${spd}")
             if e.has_track_offset { out.push(",\"trackOffset\":${e.track_offset}") }
             emit_meta_fields(mut out, d, e.id, false, true)
             out.push("}")
@@ -2260,7 +2306,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
                     if m.uid.len() > 0u64 { tuid = m.uid.clone() }
                     if m.track_nodes_json.len() > 0u64 { nodes_j = m.track_nodes_json.clone() }
                 }
-                out.push("{\"uid\":${mango_core.json_quote_str(tuid)},\"mode\":\"${tmode}\",\"speed\":${spd.to_i32()}")
+                out.push("{\"uid\":${mango_core.json_quote_str(tuid)},\"mode\":\"${tmode}\",\"speed\":${spd}")
                 if e.has_track_active_default {
                     let abd_s = if e.track_active_default { "true" } else { "false" }
                     out.push(",\"activeByDefault\":${abd_s}")
@@ -2319,7 +2365,7 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     }
 
     if d.clear_condition.len() > 0u64 && d.clear_condition != "reach_goal" {
-        out.push(",\"clearCondition\":${mango_core.json_quote_str(d.clear_condition)}")
+        out.push(",\"clear_condition\":${mango_core.json_quote_str(d.clear_condition)}")
     }
     if d.fluid_override.len() > 0u64 {
         out.push(",\"fluid\":${mango_core.json_quote_str(d.fluid_override)}")
@@ -2444,7 +2490,7 @@ pub fn StudioDoc.analyze_pacing(d: view StudioDoc) -> (Vec<mango_core.ScreenPaci
     }
 }
 
-/// Cached JSON snapshot undo/redo stack (bounded to 64 entries / 1 MiB).
+/// Cached JSON snapshot undo/redo stack (bounded to 200 entries / 4 MiB).
 pub struct StudioUndoStack {
     pub snapshots: Vec<str>
     pub cursor: u64
@@ -2458,9 +2504,9 @@ pub fn StudioUndoStack.new(initial_json: str) -> StudioUndoStack {
     StudioUndoStack {
         snapshots: [initial_json.clone()],
         cursor: 0u64,
-        max_entries: 64u64,
+        max_entries: 200u64,
         total_bytes: bl,
-        max_bytes: 1048576u64,
+        max_bytes: 4194304u64,
     }
 }
 

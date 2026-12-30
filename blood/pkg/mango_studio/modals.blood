@@ -304,8 +304,13 @@ pub fn draw_extra_studio_modals(
             let ltabs: [str; 2] = ["Saved Stages", "Starters"]
             let _ = fletch_ui.ui_tabs(mut ui, 1050u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, ltabs, mut st.library_tab)
             if st.library_tab == 0 {
-                if fletch_ui.ui_button(mut ui, 1051u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: 186, h: 28 }, "+ Save Active Stage") {
-                    res.save_to_library_requested = true
+                let save_lbl = if st.creator_locked { "+ Save Active [Locked]" } else { "+ Save Active Stage" }
+                if fletch_ui.ui_button(mut ui, 1051u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 72, w: 186, h: 28 }, save_lbl) {
+                    if st.creator_locked {
+                        st.status_banner = "Locked by Creator Seal"
+                    } else {
+                        res.save_to_library_requested = true
+                    }
                 }
                 let ly = mb.y + 108
                 if st.saved_library.len() == 0u64 {

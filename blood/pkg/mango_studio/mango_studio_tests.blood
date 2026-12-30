@@ -445,3 +445,29 @@ test "Wave 10 ShareCard renders bitmap text across all regions with 4-module whi
         assert r_qr.background_gated
     }
 }
+
+test "Wave 11 P0 UI guards: cloud_sea fluid cycle, PlayCursor -2 sentinel, gamepad Start ignored in Playtest" {
+    assert fluid_cycle_next("lava") == "cloud_sea"
+    assert mango_core.parse_fluid_kind(fluid_cycle_next("lava")) is .Some(.CloudSea)
+    assert fluid_cycle_next("cloud_sea") == "ice_chasm"
+
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w11_ui", "W11 UI")
+    let st = StudioAppState.new_with_doc(move doc)
+    st.mode = .Playtest
+    st.modal = .None
+    let (_rl, _rs) = apply_studio_gamepad_nav(mut st, StudioGamepadNav { open_stages: true, tab_delta: 1 })
+    assert st.modal == .None
+
+    st.mode = .Edit
+    st.creator_locked = true
+    st.modal = .SavedLibrary
+    st.library_tab = 0
+    provide { fletch.Headless.Software(1280u32, 720u32) } {
+        let ui = fletch_ui.UiContext.new(fletch_ui.UiStyle.dark())
+        let vp = fletch_core.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        ui.begin_frame_raw(empty_ui_raw_input(), [])
+        let lr = draw_studio_frame(mut ui, vp, mut st)
+        ui.end_frame()
+        assert lr.background_gated && !lr.save_to_library_requested
+    }
+}
