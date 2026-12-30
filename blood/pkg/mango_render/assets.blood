@@ -39,7 +39,7 @@ pub struct SkinnedPartRuntime {
 
 pub fn spider_carapace_palette(biome: mango_core.BiomeId) -> (fletch_core.Rgba, fletch_core.Rgba) {
     match biome {
-        .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(24u8, 92u8, 108u8), fletch_core.Rgba.rgb(54u8, 152u8, 168u8)),
+        .SunpetalMeadow | .CanopyGlade => (fletch_core.Rgba.rgb(19u8, 106u8, 122u8), fletch_core.Rgba.rgb(46u8, 182u8, 201u8)),
         .MagmaBasalt => (fletch_core.Rgba.rgb(54u8, 30u8, 38u8), fletch_core.Rgba.rgb(186u8, 72u8, 38u8)),
         .CloudspireSkyway => (fletch_core.Rgba.rgb(29u8, 104u8, 168u8), fletch_core.Rgba.rgb(98u8, 200u8, 248u8)),
         .ObsidianKeep => (fletch_core.Rgba.rgb(50u8, 34u8, 84u8), fletch_core.Rgba.rgb(134u8, 80u8, 198u8)),
@@ -840,6 +840,8 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         if (key == "spider" || key == "jumping_spider") && sp_mat.roughness > 0.08f32 {
             upgraded_ext = fletch_3d.Material3DExt {
                 shading_model: .ClaySss,
+                clearcoat: 0.32f32,
+                clearcoat_roughness: 0.20f32,
                 sss_color: fletch_core.Rgba.rgb(96u8, 178u8, 172u8),
                 sss_strength: 0.26f32,
                 sss_wrap: 0.48f32,

@@ -311,8 +311,9 @@ pub fn CameraRig3D.step_full(
     let z_tgt = std.f32.clamp(rig.target_zoom, 0.55f32, 1.85f32)
     rig.zoom_mul = rig.zoom_mul + (z_tgt - rig.zoom_mul) * (1.0f32 - std.f32.exp(-4.5f32 * dt))
 
-    let eff_z = (BASE_CAM_OFFSET_Z + rig.punch_z + rig.kinetic_z) / std.f32.clamp(rig.zoom_mul, 0.55f32, 1.85f32)
-    let eff_y = BASE_CAM_OFFSET_Y + rig.dip_y
+    let clamped_zoom = std.f32.clamp(rig.zoom_mul, 0.55f32, 1.85f32)
+    let eff_z = (BASE_CAM_OFFSET_Z + rig.punch_z + rig.kinetic_z) / clamped_zoom
+    let eff_y = BASE_CAM_OFFSET_Y / clamped_zoom + rig.dip_y
     rig.offset_y = rig.offset_y + (eff_y - rig.offset_y) * (1.0f32 - std.f32.exp(-7.2f32 * dt))
     rig.offset_z = rig.offset_z + (eff_z - rig.offset_z) * (1.0f32 - std.f32.exp(-6.2f32 * dt))
 

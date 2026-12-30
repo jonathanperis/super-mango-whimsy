@@ -253,7 +253,13 @@ pub fn DioramaRenderer.on_step_fx(
     let dt = std.f32.clamp(dt_raw, 0.0f32, 0.05f32)
     let px = rep.player_pos.x
     let py = rep.player_pos.y
-    let pz = FLOOR_Z_CENTER + 0.08f32
+    let pz = if rep.on_climbable {
+        if rep.on_ladder { LADDER_FRONT_Z + 0.12f32 } else { PLAYER_CLIMB_Z }
+    } else if rep.player_pos.z < -0.25f32 {
+        PILLAR_TOP_Z
+    } else {
+        FRONT_LANE_Z
+    }
     let speed_x = std.f32.abs(rep.player_vel.x)
     let dir_x: f32 = if rep.player_vel.x >= 0.0f32 { 1.0f32 } else { -1.0f32 }
     let surf: mango_core.SurfaceMaterialId = if rep.on_wood_surface { .Wood } else { r.particles.default_surface }
@@ -1125,16 +1131,11 @@ priv fn render_frame_core(
         for fi in 0..fn_n {
             let en = fw.enemies[fi]
             if !en.alive || en.kind != mango_core.FW_ENEMY_FISH { continue }
-            let ep = fw.lerp_enemy_pos(fi, math.Vec3.new(en.x0, en.base_y, FLOOR_Z_CENTER + 0.10f32))
-            let period = if en.is_fast { 2.2f32 } else { 2.9f32 }
-            let active_frac = 0.62f32
-            let raw_t = fw.time_sec + en.phase
-            let cyc_idx = std.f32.floor(raw_t / period).to_i32()
-            let t_cyc = raw_t - cyc_idx.to_f32() * period
-            let u = std.f32.clamp(t_cyc / (period * active_frac), 0.0f32, 1.0f32)
-            let near_apex = u >= 0.36f32 && u <= 0.64f32
-            let tg: f32 = if near_apex { 1.0f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.55f32 } else { 0.0f32 }
-            let te: f32 = if near_apex { 0.95f32 } else if ep.y >= WATER_SURFACE_Y + 0.05f32 { 0.50f32 } else { 0.0f32 }
+            let ep = fw.lerp_enemy_pos(fi, math.Vec3.new(en.x0, en.base_y, WATER_ACTOR_Z))
+            let airborne = !en.on_ground && ep.y >= WATER_SURFACE_Y - 0.15f32
+            let near_apex = airborne && ep.y >= WATER_SURFACE_Y + 0.15f32 && std.f32.abs(en.vy) < 4.58f32
+            let tg: f32 = if near_apex { 1.0f32 } else if airborne { 0.55f32 } else { 0.0f32 }
+            let te: f32 = if near_apex { 0.95f32 } else if airborne { 0.50f32 } else { 0.0f32 }
             r.fish_morph_gape[fi] = r.fish_morph_gape[fi] + (tg - r.fish_morph_gape[fi]) * morph_k
             r.fish_morph_eye[fi] = r.fish_morph_eye[fi] + (te - r.fish_morph_eye[fi]) * morph_k
         }
@@ -1520,7 +1521,7 @@ priv fn render_frame_core(
                             let rot_z = if !pl_active { pl_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if pl_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
                             let py = base_y + sag + dip_k + jitter_y + fall_off
                             let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
-                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, FLOOR_Z_CENTER))
+                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
                             br_insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
                         }
                     }
@@ -1542,8 +1543,9 @@ priv fn render_frame_core(
                         let bloomed = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, bx, sy_b)
                         if bloomed && b.reward_kind != 1u8 { continue }
                         let draw_y = if b.y_px >= 216.0f32 && b.y_px <= 258.0f32 { terrace_top_y_at_px(r.stage, cx_px) } else { sy_b }
-                        let bud_sc = if bloomed { 0.94f32 } else { 0.86f32 }
-                        bud_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(bud_sc), math.Quat.IDENTITY, math.Vec3.new(bx, draw_y, FLOOR_Z_CENTER - 0.16f32)), fletch_core.WHITE))
+                        let bud_sc = if bloomed { 1.04f32 } else { 1.0f32 }
+                        let bud_z = resolve_collectible_lane_z(r.stage, cx_px, b.y_px)
+                        bud_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(bud_sc), math.Quat.IDENTITY, math.Vec3.new(bx, draw_y, bud_z)), fletch_core.WHITE))
                     }
                 }
                 if bud_insts.len() > 0u64 {
@@ -1554,7 +1556,7 @@ priv fn render_frame_core(
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32() + pose.pivot_lift_y
         if bank.find_skinned_idx("mango") is .Some(mi) {
-            draw_skinned_asset(bank.skinned[mi], math.Mat4.from_scale_rotation_translation(math.Vec3.new(pose.scale_x, pose.scale_y, pose.scale_x), hero_quat_from_pose(pose), math.Vec3.new(mx_sh, my_sh, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE, fletch_3d.Material3DExt.default())
+            draw_skinned_asset(bank.skinned[mi], math.Mat4.from_scale_rotation_translation(math.Vec3.new(pose.scale_x, pose.scale_y, pose.scale_x), hero_quat_from_pose(pose), math.Vec3.new(mx_sh, my_sh, pose.z_world)), fletch_core.WHITE, fletch_3d.Material3DExt.default())
         }
         fletch_3d.end_shadow_pass_3d()
         fletch_3d.begin_shadow_cascade_3d(1u32, csm)

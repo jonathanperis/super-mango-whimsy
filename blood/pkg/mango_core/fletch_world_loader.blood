@@ -392,6 +392,12 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, -0.18f32), math.Vec3.new(0.4f32, hh, 1.1f32))
                             .with_surface(w.climb_surface_id),
                     )
+                    w.ladder_spans.push(FwClimbSpan {
+                        min_x: lx - 0.65f32,
+                        max_x: lx + 0.65f32,
+                        min_y: bot_y - 0.35f32,
+                        max_y: top_y + 0.45f32,
+                    })
                 }
             }
         }
@@ -771,35 +777,36 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             }
         }
     }
+    let fish_claimed_gaps: Vec<bool> = Vec.filled(w.floor_gaps_px.len(), false)
     if lvl.get("fish") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
-                let fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let raw_fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let fx_px = resolve_fish_gap_x_px(raw_fx_px, w.floor_gaps_px, mut fish_claimed_gaps)
                 let fx = wx(fx_px.to_f64()).to_f32()
-                let fx0 = wx(fw_doc_f32(fs, "patrol_x0", fx_px).to_f64()).to_f32()
-                let fx1 = wx(fw_doc_f32(fs, "patrol_x1", fx_px).to_f64()).to_f32()
                 let raw_vx = fw_doc_f32(fs, "vx", -1.0f32)
                 let fvx = if raw_vx > 0.0f32 { std.f32.clamp(if raw_vx > 12.0f32 { wsize(raw_vx.to_f64()).to_f32() } else { raw_vx }, 0.4f32, 6.0f32) } else { 1.9f32 }
-                let base_y = 0.27f32
-                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let submerge_y = 0.17f32
+                let init_wait = 0.35f32 + (i % 3u64).to_f32() * 0.45f32
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, submerge_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32, is_fast: false, prev_pos: math.Vec3.new(fx, base_y, 0.08f32) })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: submerge_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y: submerge_y, phase: i.to_f32() * 1.15f32, vy: 0.0f32, on_ground: true, hop_timer: init_wait, is_fast: false, prev_pos: math.Vec3.new(fx, submerge_y, 0.08f32) })
             }
         }
     }
     if lvl.get("faster_fish") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
-                let fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let raw_fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let fx_px = resolve_fish_gap_x_px(raw_fx_px, w.floor_gaps_px, mut fish_claimed_gaps)
                 let fx = wx(fx_px.to_f64()).to_f32()
-                let fx0 = wx(fw_doc_f32(fs, "patrol_x0", fx_px).to_f64()).to_f32()
-                let fx1 = wx(fw_doc_f32(fs, "patrol_x1", fx_px).to_f64()).to_f32()
                 let raw_vx = fw_doc_f32(fs, "vx", -1.0f32)
                 let fvx = if raw_vx > 0.0f32 { std.f32.clamp(if raw_vx > 12.0f32 { wsize(raw_vx.to_f64()).to_f32() } else { raw_vx }, 0.4f32, 6.0f32) } else { 2.6f32 }
-                let base_y = 0.27f32
-                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
+                let submerge_y = 0.17f32
+                let init_wait = 0.35f32 + (i % 3u64).to_f32() * 0.45f32
+                let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, submerge_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32, is_fast: true, prev_pos: math.Vec3.new(fx, base_y, 0.08f32) })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: submerge_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y: submerge_y, phase: i.to_f32() * 0.95f32, vy: 0.0f32, on_ground: true, hop_timer: init_wait, is_fast: true, prev_pos: math.Vec3.new(fx, submerge_y, 0.08f32) })
             }
         }
     }
@@ -1042,5 +1049,46 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     }
 
     w
+}
+
+/// Centers a fish 1-to-1 inside its nearest unclaimed floor water gap (matching `src/gameplay/entities/enemies.ts:1251-1283`).
+pub fn resolve_fish_gap_x_px(raw_x_px: f32, floor_gaps_px: view Vec<f32>, mut claimed: Vec<bool>) -> f32 {
+    let authored_cx = raw_x_px + 24.0f32
+    let gn = floor_gaps_px.len()
+    if gn == 0u64 { return authored_cx }
+    let gap_w = FLOOR_GAP_W.to_f32()
+    let best_gi: u64 = 0u64
+    let best_d: f32 = 999999.0f32
+    let found_unclaimed = false
+    for gi in 0..gn {
+        let g_center = floor_gaps_px[gi] + gap_w * 0.5f32
+        let d = std.f32.abs(authored_cx - g_center)
+        let is_claimed = gi < claimed.len() && claimed[gi]
+        if !is_claimed && (!found_unclaimed || d < best_d) {
+            found_unclaimed = true
+            best_gi = gi
+            best_d = d
+        }
+    }
+    if !found_unclaimed {
+        for gi in 0..gn {
+            let g_center = floor_gaps_px[gi] + gap_w * 0.5f32
+            let d = std.f32.abs(authored_cx - g_center)
+            if d < best_d {
+                best_gi = gi
+                best_d = d
+            }
+        }
+    }
+    if best_gi < claimed.len() {
+        claimed[best_gi] = true
+    }
+    let gx0 = floor_gaps_px[best_gi]
+    let gx1 = gx0 + gap_w
+    if authored_cx >= gx0 + 4.0f32 && authored_cx <= gx1 - 4.0f32 {
+        authored_cx
+    } else {
+        gx0 + gap_w * 0.5f32
+    }
 }
 

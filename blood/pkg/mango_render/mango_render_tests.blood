@@ -2749,3 +2749,69 @@ test "wave31_fxaa_decoupled_from_cas" {
     }
 }
 
+test "wave32_f17_bud_crown_shared_kit_lifecycle" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let sk = build_shared_kit_meshes()
+        assert !sk.bud_petal_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(sk.bud_petal_gpu)
+        assert !sk.bud_pollen_pad_gpu.is_none() && fletch_3d.is_mesh_gpu_valid(sk.bud_pollen_pad_gpu)
+        sk.unload()
+        assert sk.bud_petal_gpu.is_none() && sk.bud_pollen_pad_gpu.is_none()
+    }
+}
+
+test "wave32_f6_f10_pose_driver_multilane_z_and_vine_clearance" {
+    let dt = 1.0f32 / 60.0f32
+    let pd = MangoPoseDriver.new()
+    let base_rep = mango_core.MangoFletchStepReport {
+        player_pos: math.Vec3.new(2.0f32, 1.0f32, 0.08f32),
+        player_vel: math.Vec3.ZERO,
+        grounded: true, in_water: false, on_slippery: false, on_climbable: false, on_ladder: false,
+        jumped: false, stepped_up: false,
+        world_contacts: 0u32, body_contacts: 0u32, sensor_events: 0u32,
+        coins_collected: 0u32, wonder_coins_collected: 0u32, keys_collected: 0u32,
+        p_switches_triggered: 0u32, stomps: 0u32, hurt: false, goal_reached: false,
+        particles_active: 0u64, fnv1a_state: 0u64,
+    }
+    for _ in 0..40u32 { pd.on_step(base_rep, 0.5f32, dt) }
+    assert std.f32.abs(pd.visual_z - FRONT_LANE_Z) < 0.01f32
+
+    let pillar_rep = base_rep
+    pillar_rep.player_pos = math.Vec3.new(2.0f32, 2.5f32, -0.64f32)
+    for _ in 0..40u32 { pd.on_step(pillar_rep, 0.5f32, dt) }
+    assert std.f32.abs(pd.visual_z - PILLAR_TOP_Z) < 0.01f32
+
+    let vine_rep = base_rep
+    vine_rep.on_climbable = true
+    vine_rep.on_ladder = false
+    for _ in 0..40u32 { pd.on_step(vine_rep, 0.5f32, dt) }
+    assert std.f32.abs(pd.visual_z - PLAYER_CLIMB_Z) < 0.01f32
+    assert pd.visual_z - VINE_ROPE_FRONT_Z >= 0.09f32
+
+    let lad_rep = base_rep
+    lad_rep.on_climbable = true
+    lad_rep.on_ladder = true
+    for _ in 0..40u32 { pd.on_step(lad_rep, 0.5f32, dt) }
+    assert std.f32.abs(pd.visual_z - (LADDER_FRONT_Z + 0.12f32)) < 0.01f32
+}
+
+test "wave32_f9_spider_jewel_teal_palette" {
+    let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
+    assert sp_dark == fletch_core.Rgba.rgb(19u8, 106u8, 122u8)
+    assert sp_bright == fletch_core.Rgba.rgb(46u8, 182u8, 201u8)
+}
+
+test "wave32_f5_fish_yxz_pose_nose_pitch_both_facings" {
+    // Local fish nose is -X (yaw = PI - 0.32 faces +X right; yaw = 0.32 faces -X left)
+    let local_nose = math.Vec3.new(-1.0f32, 0.0f32, 0.0f32)
+    let m_r_up = fish_pose_transform(math.Vec3.ZERO, 6.0f32, true, 0.0f32, 0.0f32, false)
+    let m_r_dn = fish_pose_transform(math.Vec3.ZERO, -6.0f32, true, 0.0f32, 0.0f32, false)
+    let m_l_up = fish_pose_transform(math.Vec3.ZERO, 6.0f32, false, 0.0f32, 0.0f32, false)
+    let m_l_dn = fish_pose_transform(math.Vec3.ZERO, -6.0f32, false, 0.0f32, 0.0f32, false)
+    assert m_r_up.transform_point3(local_nose).y > 0.35f32
+    assert m_r_dn.transform_point3(local_nose).y < -0.35f32
+    assert m_l_up.transform_point3(local_nose).y > 0.35f32
+    assert m_l_dn.transform_point3(local_nose).y < -0.35f32
+    assert m_r_up.transform_point3(local_nose).x > 0.0f32
+    assert m_l_up.transform_point3(local_nose).x < 0.0f32
+}
+

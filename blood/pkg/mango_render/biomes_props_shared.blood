@@ -785,3 +785,37 @@ priv fn build_glint_octa_mesh() -> fletch_3d.Mesh3D {
     m
 }
 
+/// Sculpted flattened teardrop petal for WonderBudCrown (`SphereGeometry(0.088)` scaled `(0.86, 1.38, 0.44)` translated `(0, 0.082, 0)`).
+priv fn build_bud_petal_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    bk_sphere(
+        mut m,
+        math.Vec3.new(0.0f32, 0.082f32, 0.0f32),
+        0.07568f32,
+        0.12144f32,
+        0.03872f32,
+        10u32,
+        12u32,
+        fletch_core.WHITE,
+        fletch_core.WHITE,
+    )
+    m
+}
+
+/// Flattened glowing pollen pad at the center of WonderBudCrown (`SphereGeometry(0.082)` scaled `(1.0, 0.46, 1.0)` at `y = 0.03`).
+priv fn build_bud_pollen_pad_mesh() -> fletch_3d.Mesh3D {
+    let m = bk_empty()
+    bk_sphere(
+        mut m,
+        math.Vec3.new(0.0f32, 0.03f32, 0.0f32),
+        0.082f32,
+        0.03772f32,
+        0.082f32,
+        8u32,
+        12u32,
+        fletch_core.WHITE,
+        fletch_core.WHITE,
+    )
+    m
+}
+

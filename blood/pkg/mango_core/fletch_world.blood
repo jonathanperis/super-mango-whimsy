@@ -31,6 +31,7 @@ pub struct MangoFletchStepReport {
     pub in_water: bool
     pub on_slippery: bool
     pub on_climbable: bool
+    pub on_ladder: bool = false
     pub jumped: bool
     pub stepped_up: bool
     pub world_contacts: u32
@@ -291,6 +292,14 @@ pub struct FwPillarBox {
 }
 
 @derive(Copy)
+pub struct FwClimbSpan {
+    pub min_x: f32
+    pub max_x: f32
+    pub min_y: f32
+    pub max_y: f32
+}
+
+@derive(Copy)
 pub struct FwFlame {
     pub gap_x_px: f32
     pub start_y_px: f32
@@ -455,6 +464,7 @@ pub struct MangoFletchWorld {
     pub zones: Vec<FwZone>
     pub surface_boxes: Vec<FwSurfaceBox> = []
     pub pillar_boxes: Vec<FwPillarBox> = []
+    pub ladder_spans: Vec<FwClimbSpan> = []
     pub flames: Vec<FwFlame> = []
     pub bridges: Vec<FwBridge> = []
     pub wires: Vec<FwSignalWire> = []

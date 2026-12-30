@@ -32,20 +32,20 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 | **F2** | `00:35–01:11` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 33 | [ ] | Sparser background & lower-quality assets (stone arch); mandates faithful 1:1 backgrounds across **all worlds**. |
 | **F3** | `01:12–01:26` | `/blood/` vs `/` | Lighting/PBR/Shader | P1 | Wave 33 | [ ] | Waterfall looks artificial; lacks lush top mist spray and billowing plunge foam cloud. |
 | **F4** | `01:27–01:44` | `/blood/` | Lighting/PBR/Shader | Confirmed Good | Preserve | [x] | Re-confirms strong approval of Blood dynamic shadows while traversing 1-1. |
-| **F5** | `01:45–02:18`, `03:18–03:45` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [ ] | Fish has unwanted glowing diamond below belly, backwards pitch/rotation, smaller `0.88` scale, off-center arc, missing bridge splash. |
-| **F6** | `01:50–02:54` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [ ] | Vine Z-clips directly through Mango (`+0.32` vs `+0.22`), lacks player-proximity sway/rustle & climb polish. |
+| **F5** | `01:45–02:18`, `03:18–03:45` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [x] | Fish has unwanted glowing diamond below belly, backwards pitch/rotation, smaller `0.88` scale, off-center arc, missing bridge splash. |
+| **F6** | `01:50–02:54` | `/blood/` vs `/` | Asset/GLB + Physics | P1 | Wave 32 | [x] | Vine Z-clips directly through Mango (`+0.32` vs `+0.22`), lacks player-proximity sway/rustle & climb polish. |
 | **F7** | `02:55–03:16` | `/blood/` vs `/` | Audio | P0 | Wave 31 | [x] | `/blood/` completely silent (0 BGM, 0 SFX) while `/` played full audio. |
 | **F8** | `03:08–03:17`, `04:50–05:08`, `08:08–08:16`, `09:20–09:50` | `/blood/` vs `/` | Performance/Stutter | P0 | Wave 31 | [x] | Stuttering, flickering, and heavy feel from un-interpolated fixed-60Hz positions vs variable-`dt` camera on 60Hz/120Hz displays. |
-| **F9** | `03:46–04:06` | `/blood/` vs `/` | Asset/GLB + Physics | P2 | Wave 32 | [ ] | Spider carapace looks duller and walk clip runs faster (`1.25x` vs `1.0x`). |
-| **F10** | `04:07–04:22`, `08:17–08:40` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 32 | [ ] | Flattened 2.5D Z-depth (*"faixa de progresso muito fininha"*) and compressed framing vs `/`. |
+| **F9** | `03:46–04:06` | `/blood/` vs `/` | Asset/GLB + Physics | P2 | Wave 32 | [x] | Spider carapace looks duller and walk clip runs faster (`1.25x` vs `1.0x`). |
+| **F10** | `04:07–04:22`, `08:17–08:40` | `/blood/` vs `/` | Background/Scenery | P1 | Wave 32 | [x] | Flattened 2.5D Z-depth (*"faixa de progresso muito fininha"*) and compressed framing vs `/`. |
 | **F11** | `04:23–04:36` | `/blood/` vs `/` | Confirmed Good | Confirmed Good | Preserve | [x] | Prefers Blood's living Pause screen where coins and ambient scenery keep gently animating. |
 | **F12** | `05:09–05:32`, `07:58–08:08` | `/blood/` | Physics/Gameplay | P0 | Wave 31 | [x] | Dead spiders remain solid invisible colliders in midair after stomp (reproduced twice). |
 | **F13** | `05:33–05:45`, `07:48–07:57`, `09:52–10:08` | Game-wide | Editor/Studio | P0 | Wave 33 | [ ] | All fixes must live at the **Editor / shared schema / biome-engine level**, never stage-1-1 hardcoding. |
 | **F14** | `05:54–06:22` | `/` vs `/blood/` | Asset/GLB | P2 (`/`), Good (Blood) | Wave 34 | [ ] | Three.js `/` Wonder Flower overlaps its stone pedestal; Blood's floating shrine is cleaner and preferred. |
 | **F15** | `06:25–07:12` | `/blood/` vs `/` | Background + Shader | P1 | Wave 33 | [ ] | Wonder Mode clouds appear static, background lacks depth parallax sweep, ribbons are pale cyan-white instead of golden sparkling. |
 | **F16** | `07:13–07:22` | `/blood/` | Lighting/PBR/Shader | P1 | Wave 31 | [x] | Cloud edge aliasing (*"serrilhamento"*) caused by FXAA bypass on `High`/`Balanced`, `CAS 0.22` ringing, and misleading `4x MSAA` labels. |
-| **F17** | `07:23–07:47` | `/blood/` vs `/` | Asset/GLB | P0 | Wave 32 | [ ] | Bloomed green bounce Wonder Bud uses 5 raw spheres instead of canonical sculpted 5-petal crown. Mandates 100% asset parity. |
-| **F18** | `08:08–08:15`, `08:40–09:00` | `/blood/` vs `/` | Asset/GLB | P2 | Wave 32 | [ ] | Coins shrunken (`0.85` / `0.78` vs `1.0`) with simpler spin/glint animation (bright gold shine liked). |
+| **F17** | `07:23–07:47` | `/blood/` vs `/` | Asset/GLB | P0 | Wave 32 | [x] | Bloomed green bounce Wonder Bud uses 5 raw spheres instead of canonical sculpted 5-petal crown. Mandates 100% asset parity. |
+| **F18** | `08:08–08:15`, `08:40–09:00` | `/blood/` vs `/` | Asset/GLB | P2 | Wave 32 | [x] | Coins shrunken (`0.85` / `0.78` vs `1.0`) with simpler spin/glint animation (bright gold shine liked). |
 | **F19** | `08:42–09:04` | `/` & `/blood/` | Background/Scenery | P2 | Wave 34 | [ ] | Detached floating green sky branch (`fg_bough_drape` / `fg_boughs_gpu`) in **both** engines. |
 | **F20** | `09:05–09:22` | `/blood/` vs `/` | Background + Asset | P1 | Wave 33 | [ ] | Prefers `/` Goal Arch art; missing right-of-goal storytelling props (`story_crate`, `story_barrel`, `story_lantern`, tree/bushes). |
 | **F21** | `09:22–09:58` | Overall | Confirmed Good | Confirmed Good | Preserve | [x] | Core mechanics feel good and Blood is very close to the target bar. |
@@ -72,10 +72,12 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
   1. `blood/pkg/mango_render/scene_passes.blood:1029-1040` spawns a floating `glint_octa_gpu` diamond at `ep.y - 0.24` (`scale(0.11, 0.14, 0.08)`).
   2. `blood/pkg/mango_render/scene_entities.blood:1192-1201` scales fish to `0.88` (vs `1.0`) and inverts `pitch_sign` with shallow `atan2(vy_f, 2.2)`.
   3. `blood/pkg/mango_core/fletch_world_step.blood:954-993` uses an analytic parabola without bridge-underside deflection splash or water-gap X centering (`fletch_world_loader.blood:780-785` vs `src/gameplay/entities/enemies.ts:1251-1553`).
+- **Wave 32 Fix:** Deleted `fish_glows` octahedron draw in `scene_passes.blood`, added 1-to-1 water-gap X centering (`resolve_fish_gap_x_px`) in both `fletch_world_loader.blood` and `stage_visual.blood`, replaced the analytic parabola with true ballistic gravity (`16.6667`, `jump_vy = 8.9583 / 10.8333`), submerged rest + alternating yaw, and bridge-underside deflection splash in `fletch_world_step.blood`, and added `fish_pose_transform` with exact Three.js `YXZ` pitch/roll/nose-stretch at `1.0` scale on `WATER_ACTOR_Z`.
 
 ### F6 `[01:50–02:54]` — Vine Climbing & Z-Clipping (P1 — Wave 32)
 - **Quote (PT-BR):** *"Para subir na pedra está faltando animação... quando sobe a animação ela é pobre... o cipó entrando dentro do personagem... na versão original tem uma separação de camadas, tem uma animação do cipó quando você passa por ele."*
 - **Root Cause:** Pillar vines sit at `FLOOR_Z_CENTER + 0.24 = +0.32` (`blood/pkg/mango_render/scene_entities.blood:1614`), in front of Mango at `FLOOR_Z_CENTER + 0.14 = +0.22` (`blood/pkg/mango_render/scene.blood:1572`). Vine sway is a tiny global sine (`0.05`) with no player-proximity rustle, and `vine_segment` is narrowed to `0.62`.
+- **Wave 32 Fix:** Moved vines and ropes to `VINE_ROPE_FRONT_Z = +0.18f32` (ladders to `LADDER_FRONT_Z = +0.54f32`), tracked `on_ladder` via `FwClimbSpan`, interpolated `MangoPoseDriver.visual_z` across `FRONT_LANE_Z` (`+0.52`), `PILLAR_TOP_Z` (`-0.18`), `PLAYER_CLIMB_Z` (`+0.28`, `+0.10m` proud of vines), and `LADDER_FRONT_Z + 0.12` (`+0.66`), restored vine XZ scale `0.62 -> 0.95`, and added proximity-driven vine rustle sway + leaf flutter.
 
 ### F7 `[02:55–03:16]` — Silent `/blood/` WebAudio (P0 — Wave 31)
 - **Quote (PT-BR):** *"Tem muito mais sons no original, né? Som de moeda, essas coisas no geral."*
@@ -90,10 +92,12 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 ### F9 `[03:46–04:06]` — Spider Detail & Speed (P2 — Wave 32)
 - **Quote (PT-BR):** *"A aranha aqui tá mais rápida, ela é um pouco mais pobre no acabamento de detalhes do que a outra."*
 - **Root Cause:** Muted dark teal carapace in `blood/pkg/mango_render/assets.blood:40-42` vs Three.js jewel-teal (`0x136a7a -> 0x2eb6c9`), `spider_velvet_ext()` matte sheen, and `1.25x` walk playback (`blood/pkg/mango_render/scene_entities.blood:1049`).
+- **Wave 32 Fix:** Updated Meadow/Canopy `spider_carapace_palette` to jewel-teal `(19, 106, 122) -> (46, 182, 201)`, added clay clearcoat (`0.32 / 0.20`) on spider carapace while letting `Material3DExt.default()` preserve glossy eye highlights, removed `spider_velvet_ext()`, and slowed walk playback to `1.0x`.
 
 ### F10 `[04:07–04:22]`, `[08:17–08:40]` — Platform Z-Depth & Camera Framing (P1 — Wave 32)
 - **Quote (PT-BR):** *"O platformer aqui [original] ele tem mais profundidade pra poder dar mais camada no jogo... a nossa faixa aqui de progresso é muito fininha."*
 - **Root Cause:** Collapsed actor/prop Z around `FLOOR_Z_CENTER = +0.08` instead of Three.js's multi-lane spread (`FRONT_LANE_Z = +0.52`, `PILLAR_TOP_Z = -0.18`, rear vignettes `-0.58..-0.78`), plus subtle camera pitch/framing delta (`blood/pkg/mango_render/camera_rig.blood` vs `src/core/cameraRig.ts`).
+- **Wave 32 Fix:** Exported canonical 2.5D Z constants in `terrain.blood`, routed Mango, shadows, coins, wonder coins, stars, wonder buds, bouncepads, and spiders through `FRONT_LANE_Z` / `resolve_collectible_lane_z`, aligned bridges/posts/ropes/anchors/baked catenary stringers to recessed `PILLAR_TOP_Z = -0.18f32`, and scaled `CameraRig3D` `eff_y` by `/ clamped_zoom` alongside `eff_z`.
 
 ### F11 `[04:23–04:36]` — Living Pause Screen (Confirmed Good)
 - **Quote (PT-BR):** *"Uma coisa legal é que aqui na versão de Blood as moedas continuam girando quando você pausa, na versão original não. Eu prefiro isso na versão de Blood."*
@@ -124,10 +128,12 @@ Jonathan confirmed that core gameplay feel, Blood's real-time CSM shadows, Blood
 ### F17 `[07:23–07:47]` — Bloomed Green Bounce Wonder Bud (P0 — Wave 32)
 - **Quote (PT-BR):** *"Ó, essa flor, ela não é a mesma flor. O asset não é igual... Eu quero todos os assets 100% iguais dos dois jogos."*
 - **Root Cause:** `blood/pkg/mango_render/scene_entities.blood:314-335` draws 5 raw `draw_sphere(0.115)` balls + 1 `0.125` center sphere at `0.86` scale instead of Three.js's sculpted 5-petal flattened teardrop bloom crown + flat pollen pad at `1.0` scale (`src/gameplay/entities/wonder.ts:154-224`).
+- **Wave 32 Fix:** Added `bud_petal_gpu` and `bud_pollen_pad_gpu` to `SharedKitMeshes` matching `wonder.ts:174-178` vertex proportions (`0` extra PSOs), deleted the raw sphere clump, restored `wonder_bud` scale `0.86 -> 1.0`, and wired the exact `WonderBudCrown` hierarchy + elastic bloom animation + reward petal palettes.
 
 ### F18 `[08:08–08:15]`, `[08:40–09:00]` — Coin Size & Animation (P2 — Wave 32)
 - **Quote (PT-BR):** *"O asset da moeda é menor [em Blood]. Ele tem um brilho que é mais bonito, mas o asset é menor."*
 - **Root Cause:** `blood/pkg/mango_render/scene_entities.blood:234, 255` scales coins to `0.85` and wonder coins to `0.78` (vs `1.0`), with simpler spin and no sparkle aura. Keep Blood's bright gold specular finish.
+- **Wave 32 Fix:** Restored regular coin scale `0.85 -> 0.95` and wonder coin `0.78 -> 1.0` on canonical `resolve_collectible_lane_z` (`FRONT_LANE_Z` / `PILLAR_TOP_Z`), synced Three.js bob/tilt/breathing pulse, and moved wonder coin orbiting sparkles to `wc_z - 0.14f32` behind the coin while preserving Blood's bright gold specular finish.
 
 ### F19 `[08:42–09:04]` — Detached Floating Sky Branches (P2 — Wave 34)
 - **Quote (PT-BR):** *"Esse galho aqui, ele tá solto aqui... Aquele galho eu preferi que ele não tenha mesmo porque ele tá errado."*

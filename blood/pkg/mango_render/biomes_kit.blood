@@ -1,6 +1,6 @@
 namespace mango_render
 
-/// Builds the 25 immutable procedural GPU meshes shared across all stage reloads.
+/// Builds the 27 immutable procedural GPU meshes shared across all stage reloads.
 pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
     SharedKitMeshes {
         fire_flame_gpu: fletch_3d.load_mesh_gpu(build_fire_flame_mesh()),
@@ -28,6 +28,8 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
         spider_crest_gpu: fletch_3d.load_mesh_gpu(build_spider_crest_mesh()),
         bridge_low_rope_gpu: fletch_3d.load_mesh_gpu(build_bridge_low_rope_mesh()),
         glint_octa_gpu: fletch_3d.load_mesh_gpu(build_glint_octa_mesh()),
+        bud_petal_gpu: fletch_3d.load_mesh_gpu(build_bud_petal_mesh()),
+        bud_pollen_pad_gpu: fletch_3d.load_mesh_gpu(build_bud_pollen_pad_mesh()),
     }
 }
 
@@ -69,9 +71,10 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
         let post_top = by + 0.78f32
         let segs_r: u32 = 10u32
         for rz in 0..2i32 {
-            let z_r = FLOOR_Z_CENTER + (if rz == 0i32 { 0.34f32 } else { -0.34f32 })
+            let z_off = if rz == 0i32 { 0.34f32 } else { -0.34f32 }
+            let z_r = PILLAR_TOP_Z + z_off
             // Solid lower timber deck stringer beam connecting bridge planks
-            bk_tube_seg(mut op, math.Vec3.new(xl, by - 0.12f32, z_r * 0.78f32), math.Vec3.new(xr, by - 0.12f32, z_r * 0.78f32), 0.055f32, 0.055f32, 6u32, deck_c, deck_c)
+            bk_tube_seg(mut op, math.Vec3.new(xl, by - 0.12f32, PILLAR_TOP_Z + z_off * 0.78f32), math.Vec3.new(xr, by - 0.12f32, PILLAR_TOP_Z + z_off * 0.78f32), 0.055f32, 0.055f32, 6u32, deck_c, deck_c)
             for k in 0..segs_r {
                 let t0 = k.to_f32() / segs_r.to_f32()
                 let t1 = (k + 1u32).to_f32() / segs_r.to_f32()
@@ -83,8 +86,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
                 }
             }
         }
-        bk_box(mut op, math.Vec3.new(xl, by - 0.14f32, FLOOR_Z_CENTER), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
-        bk_box(mut op, math.Vec3.new(xr, by - 0.14f32, FLOOR_Z_CENTER), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
+        bk_box(mut op, math.Vec3.new(xl, by - 0.14f32, PILLAR_TOP_Z), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
+        bk_box(mut op, math.Vec3.new(xr, by - 0.14f32, PILLAR_TOP_Z), math.Vec3.new(0.11f32, 0.09f32, 0.32f32), abut_c)
     }
 
     // Universal sculpted steel rail & multi-node track hardware (ALL biomes)

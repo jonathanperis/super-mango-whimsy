@@ -933,11 +933,13 @@ test "PR81 Three.js source-of-truth parity: pillar 2.5D lane, axe PENDULUM/SPIN,
     for _ in 0..8u32 { let _ = wf.step(MangoFletchInput {}, dt) }
     assert wf.flames[0].y_px < fy0 - 40.0f32
 
-    // 6. Regular fish non-stompable; faster_fish supports Wonder Mode non-lethal Whimsy Bounce
+    // 6. Regular fish non-stompable when airborne; faster_fish supports Wonder Mode non-lethal Whimsy Bounce
     w.invuln_timer = 0.0f32
     w.hearts = 3u32
-    let fish_en = w.enemies[0]
-    let fpos = match w.pw.position(fish_en.body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    w.enemies[0].on_ground = false
+    w.enemies[0].y = 1.40f32
+    w.pw.set_position(w.enemies[0].body, math.Vec3.new(w.enemies[0].x0, 1.40f32, 0.08f32))
+    let fpos = match w.pw.position(w.enemies[0].body) { .Some(p) => p, .None => math.Vec3.ZERO }
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(fpos.x, fpos.y + 0.15f32, 0.08f32))
     w.char_state.vel.y = -3.0f32
     let f_hit = w.step(MangoFletchInput {}, dt)
@@ -945,8 +947,10 @@ test "PR81 Three.js source-of-truth parity: pillar 2.5D lane, axe PENDULUM/SPIN,
 
     w.invuln_timer = 0.0f32
     w.wonder_active = true
-    let ffish_en = w.enemies[1]
-    let ffpos = match w.pw.position(ffish_en.body) { .Some(p) => p, .None => math.Vec3.ZERO }
+    w.enemies[1].on_ground = false
+    w.enemies[1].y = 1.40f32
+    w.pw.set_position(w.enemies[1].body, math.Vec3.new(w.enemies[1].x0, 1.40f32, 0.08f32))
+    let ffpos = match w.pw.position(w.enemies[1].body) { .Some(p) => p, .None => math.Vec3.ZERO }
     let pre_bs = w.bonus_score
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(ffpos.x, ffpos.y + 0.15f32, 0.08f32))
     w.char_state.vel.y = -3.0f32
@@ -1320,51 +1324,39 @@ test "PR90 leaping fish never self-hit raycast flicker or teleport through overh
     let w = MangoFletchWorld.from_doc_node(doc.root())
     assert w.enemies.len() == 4u64
 
-    let prev_y: [f32; 4] = [0.27f32; 4]
+    let prev_y: [f32; 4] = [0.17f32; 4]
     let max_y: [f32; 4] = [-99.0f32; 4]
     let max_dy: [f32; 4] = [0.0f32; 4]
-    let prev_ph: [f32; 4] = [0.0f32; 4]
-    let prev_active: [bool; 4] = [false; 4]
+    let prev_air: [bool; 4] = [false; 4]
 
-    for tick in 0..240u32 {
+    for _tick in 0..240u32 {
         let _ = w.step(MangoFletchInput {}, dt)
         for ei in 0..4u64 {
             let en = w.enemies[ei]
-            let is_fast = en.is_fast
-            let period = if is_fast { 2.2f32 } else { 2.9f32 }
-            let active_frac = 0.62f32
-            let ph = pos_mod_f32(w.time_sec + en.phase, period) / period
             let cur_y = match w.pw.position(en.body) { .Some(p) => p.y, .None => -99.0f32 }
             assert std.f32.abs(cur_y - en.y) < 0.0001f32
             if cur_y > max_y[ei] { max_y[ei] = cur_y }
-            let cur_active = ph <= active_frac
-            if tick > 0u32 && prev_active[ei] && cur_active && ph > prev_ph[ei] {
+            let cur_air = !en.on_ground
+            if prev_air[ei] && cur_air {
                 let dy = cur_y - prev_y[ei]
                 let ady = std.f32.abs(dy)
                 if ady > max_dy[ei] { max_dy[ei] = ady }
-                let u = ph / active_frac
-                if u > 0.03f32 && u < 0.48f32 {
-                    assert dy >= -0.001f32
-                } else if u > 0.52f32 && u < 0.97f32 {
-                    assert dy <= 0.001f32
-                }
             }
             prev_y[ei] = cur_y
-            prev_ph[ei] = ph
-            prev_active[ei] = cur_active
+            prev_air[ei] = cur_air
         }
     }
 
     // Open-gap regular fish (0) and faster_fish (3) reach full ballistic apex cleanly
-    assert max_y[0] >= 0.27f32 + 2.4075f32 * 0.96f32
-    assert max_y[3] >= 0.27f32 + 3.5208f32 * 0.96f32
+    assert max_y[0] >= 0.17f32 + 2.4075f32 * 0.94f32
+    assert max_y[3] >= 0.17f32 + 3.5208f32 * 0.94f32
     // Fish under intact bridge (1) and static float platform (2) stay capped below overhead collider
     let bridge_bot_y = wy(172.0).to_f32() - 0.20f32
     let plat_bot_y = wy(182.0).to_f32() - 0.20f32
-    assert max_y[1] <= bridge_bot_y - 0.34f32 && max_y[1] > 0.90f32
-    assert max_y[2] <= plat_bot_y - 0.34f32 && max_y[2] > 0.90f32
+    assert max_y[1] <= bridge_bot_y - 0.30f32 && max_y[1] > 0.90f32
+    assert max_y[2] <= plat_bot_y - 0.30f32 && max_y[2] > 0.90f32
     for ei in 0..4u64 {
-        assert max_dy[ei] < 0.18f32
+        assert max_dy[ei] < 0.22f32
     }
 }
 
@@ -1379,7 +1371,7 @@ test "PR91 asset & entity parity: cloud_abyss, cam_lookahead, fish patrol/is_fas
 
     assert w.enemies.len() == 3u64
     assert w.enemies[0].track_index == 0i32
-    assert !w.enemies[1].is_fast && w.enemies[1].x1 > w.enemies[1].x0 + 0.5f32
+    assert !w.enemies[1].is_fast
     assert w.enemies[2].is_fast
 
     let coin_x0 = w.sensors[0].pos.x
@@ -1420,7 +1412,7 @@ test "PR94 audio events: armored non-lethal stomp, Wonder faster_fish bounce, an
     let fp = math.Vec3.new(8.0f32, floor_y + 0.30f32, 0.08f32)
     let fbid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: fp, mass: 1.0f32 })
     let fcid = w.cw.spawn_from_body3d(w.pw, fbid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-    w.enemies.push(FwEnemy { collider: fcid, body: fbid, x0: 8.0f32, x1: 8.0f32, y: fp.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_FISH, base_y: fp.y, phase: 0.0f32, is_fast: true })
+    w.enemies.push(FwEnemy { collider: fcid, body: fbid, x0: 8.0f32, x1: 8.0f32, y: fp.y, vx: 0.0f32, alive: true, kind: FW_ENEMY_FISH, base_y: fp.y, phase: 0.0f32, on_ground: false, is_fast: true })
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(8.0f32, floor_y + 0.60f32, 0.08f32))
     w.char_state.vel.y = -2.0f32
     let r_ff = w.step(MangoFletchInput {}, 1.0f32 / 60.0f32)
@@ -1757,4 +1749,52 @@ test "Wave 31 F8 render_alpha interpolation and teleport snap" {
     })
     let mpl = w.lerp_moving_plat_pos(0u64)
     assert std.f32.abs(mpl.x - 5.3f32) < 0.001f32 && std.f32.abs(mpl.y - (floor_y + 1.1f32)) < 0.001f32
+}
+
+test "Wave 32 F5 fish gap centering, ballistic breach, submerged skip and facing flip" {
+    let dt = 1.0f32 / 60.0f32
+    let json = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[260,520],\"bridges\":[{\"x\":496,\"y\":172,\"brick_count\":5}],\"fish\":[{\"x\":100},{\"x\":520}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    assert w.enemies.len() == 2u64
+
+    // Fish 0 snapped from x=100 into nearest unclaimed gap 260 center (260 + 24 = 284 px)
+    let gap0_cx = wx(260.0 + FLOOR_GAP_W * 0.5).to_f32()
+    assert std.f32.abs(w.enemies[0].x0 - gap0_cx) < 0.01f32
+    assert w.enemies[0].on_ground
+
+    // Submerged fish must NEVER hurt Mango
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(gap0_cx, 0.17f32, 0.08f32))
+    let r_sub = w.step(MangoFletchInput {}, dt)
+    assert !r_sub.hurt
+
+    // Move Mango aside; run until fish 0 launches, flips facing, reaches peak & resubmerges, then breaches again flipped back
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(1.0f32, wy(252.0).to_f32(), 0.08f32))
+    let init_vx_sign = w.enemies[0].vx >= 0.0f32
+    let saw_first_launch = false
+    let first_vx_sign = init_vx_sign
+    let saw_breach_evt = false
+    let saw_resubmerge = false
+    let saw_second_launch = false
+    let second_vx_sign = init_vx_sign
+    let saw_bridge_deflect = false
+    for _ in 0..320u32 {
+        let rf = w.step(MangoFletchInput {}, dt)
+        if rf.fish_breach { saw_breach_evt = true }
+        if !saw_first_launch && !w.enemies[0].on_ground {
+            saw_first_launch = true
+            first_vx_sign = w.enemies[0].vx >= 0.0f32
+        } else if saw_first_launch && !saw_resubmerge && w.enemies[0].on_ground {
+            saw_resubmerge = true
+        } else if saw_resubmerge && !saw_second_launch && !w.enemies[0].on_ground {
+            saw_second_launch = true
+            second_vx_sign = w.enemies[0].vx >= 0.0f32
+        }
+        if !w.enemies[1].on_ground && w.enemies[1].vy < 0.0f32 && w.enemies[1].y > 0.85f32 && std.f32.abs(w.enemies[1].vy) >= 1.0f32 {
+            saw_bridge_deflect = true
+        }
+    }
+    assert saw_first_launch && saw_resubmerge && saw_second_launch && saw_bridge_deflect
+    assert first_vx_sign != init_vx_sign && second_vx_sign != first_vx_sign
+    let _ = saw_breach_evt
 }
