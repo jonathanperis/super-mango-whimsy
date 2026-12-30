@@ -791,6 +791,7 @@ try {
   tmpDownloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-editor-dl-'));
   const chromeArgs = [
     '--headless=new',
+    '--mute-audio',
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--enable-webgl',

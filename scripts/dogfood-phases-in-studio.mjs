@@ -517,6 +517,7 @@ async function run() {
     chromeProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-dogfood-studio-'));
     const chromeArgs = [
       '--headless=new',
+      '--mute-audio',
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--enable-webgl',

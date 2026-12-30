@@ -297,6 +297,7 @@ async function main() {
     `--user-data-dir=${userDataDir}`,
     '--window-size=1280,720',
     '--headless=new',
+    '--mute-audio',
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu-sandbox',
