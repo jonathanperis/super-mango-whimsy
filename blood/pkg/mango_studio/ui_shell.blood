@@ -54,8 +54,11 @@ pub struct StudioAppState {
     pub cmd_selected_idx: i32 = 0
     pub cmd_confirm_pending: bool = false
     pub gizmo_3d_drag_id: u32 = 0u32
+    pub gizmo_3d_handle: u8 = 0u8
     pub gizmo_3d_drag_off_x: f32 = 0.0f32
     pub gizmo_3d_drag_off_y: f32 = 0.0f32
+    pub gizmo_3d_last_px: f32 = 0.0f32
+    pub gizmo_3d_last_py: f32 = 0.0f32
     pub library_tab: i32 = 0
     pub saved_library: Vec<SavedStageSummary> = []
     pub endless_difficulty_tab: i32 = 0
@@ -2690,7 +2693,7 @@ pub fn draw_studio_frame(
             let mh = std.num.min(430, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
             let qr_sz = std.num.min(304, mh - 86)
-            fletch_ui.ui_begin_modal(mut ui, mb, "Share & Export Course", viewport)
+            studio_begin_modal(mut ui, mb, "Share & Export Course", viewport)
             let code_len = st.doc.last_share_code.len()
             let cc_ok = st.doc.is_clear_check_valid()
             ui.draw_text_at("Stage: ${st.doc.name} (${mango_core.biome_id_to_str(st.doc.biome)})", mb.x + 16, mb.y + 38, fletch_core.WHITE)
@@ -2754,7 +2757,7 @@ pub fn draw_studio_frame(
             let mw = std.num.min(680, vw - 24)
             let mh = std.num.min(410, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Steam Workshop", viewport)
+            studio_begin_modal(mut ui, mb, "Steam Workshop", viewport)
             let sort_lbls: [str; 3] = ["Popular", "Newest", "Subscribed"]
             let _ = fletch_ui.ui_tabs(mut ui, 600u32, fletch_core.Rect { x: mb.x + 16, y: mb.y + 38, w: mw - 32, h: 26 }, sort_lbls, mut st.workshop_sort_tab)
             ui.draw_text_at("Search:", mb.x + 16, mb.y + 74, fletch_core.Rgba.rgb(172u8, 198u8, 232u8))
@@ -2847,7 +2850,7 @@ pub fn draw_studio_frame(
             let mw = std.num.min(620, vw - 24)
             let mh = std.num.min(410, vh - 24)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Course Pack Composer (smwp1z.)", viewport)
+            studio_begin_modal(mut ui, mb, "Course Pack Composer (smwp1z.)", viewport)
             ui.draw_text_at("Pack:", mb.x + 16, mb.y + 42, fletch_core.Rgba.rgb(184u8, 206u8, 236u8))
             if fletch_ui.ui_textbox(mut ui, 800u32, fletch_core.Rect { x: mb.x + 62, y: mb.y + 37, w: mw - 270, h: 24 }, mut st.pack_draft.pack_name, 48u64) {
                 st.pack_draft.refresh_pack_code()
@@ -2953,7 +2956,7 @@ pub fn draw_studio_frame(
             let mw = std.num.min(480, vw - 24)
             let mh = 248
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Creator Ownership & Seal", viewport)
+            studio_begin_modal(mut ui, mb, "Creator Ownership & Seal", viewport)
             let auth_lbl = if !mango_core.is_valid_creator_seal(st.doc.creator_seal) {
                 "Status: Unsealed (edits allowed)"
             } else if st.creator_locked {
@@ -2998,7 +3001,7 @@ pub fn draw_studio_frame(
             let mw = std.num.min(540, vw - 32)
             let mh = std.num.min(340, vh - 40)
             let mb = fletch_core.Rect { x: (vw - mw) / 2, y: (vh - mh) / 2, w: mw, h: mh }
-            fletch_ui.ui_begin_modal(mut ui, mb, "Load Campaign Stage (1-1 .. 7-5)", viewport)
+            studio_begin_modal(mut ui, mb, "Load Campaign Stage (1-1 .. 7-5)", viewport)
             let cell_w = (mw - 48) / 5
             for wi in 0..7u32 {
                 let wnum = wi + 1u32
@@ -3029,4 +3032,14 @@ pub fn draw_studio_frame(
 
     fletch_ui.ui_draw_overlays(mut ui, viewport)
     res
+}
+
+priv fn studio_begin_modal(mut ui: fletch_ui.UiContext, mb: fletch_core.Rect, title: str, viewport: fletch_core.Rect) needs { fletch_2d.Draw } {
+    if viewport.w > 0 && viewport.h > 0 {
+        fletch_2d.draw_rectangle(viewport.x, viewport.y, viewport.w, viewport.h, fletch_core.Rgba.new(6u8, 10u8, 18u8, 210u8))
+    }
+    fletch_ui.ui_begin_modal(mut ui, mb, title, viewport)
+    if mb.w > 2 && mb.h > 29 {
+        fletch_2d.draw_rectangle(mb.x + 1, mb.y + 28, mb.w - 2, mb.h - 29, fletch_core.Rgba.rgb(22u8, 28u8, 42u8))
+    }
 }
