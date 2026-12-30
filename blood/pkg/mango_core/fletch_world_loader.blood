@@ -106,6 +106,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             let j_world = if jspd > 40.0f32 { wsize(jspd.to_f64()).to_f32() } else { jspd }
             w.char_cfg.jump_speed = std.f32.clamp(j_world, 3.0f32, 18.0f32)
         }
+        let cl_fac = fw_doc_f32(phys_n, "cam_lookahead_vx_factor", -1.0f32)
+        if cl_fac >= 0.0f32 && std.f32.is_finite(cl_fac) {
+            w.cam_lookahead_vx_factor = std.f32.clamp(cl_fac, 0.0f32, 1.5f32)
+        }
+        let cl_max = fw_doc_f32(phys_n, "cam_lookahead_max", -1.0f32)
+        if cl_max >= 0.0f32 && std.f32.is_finite(cl_max) {
+            w.cam_lookahead_max = std.f32.clamp(cl_max, 0.0f32, 240.0f32)
+        }
     }
     let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(sp.x, sp.y + 0.34f32, sp.z), math.Quat.IDENTITY)
 
@@ -138,6 +146,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     FW_ZONE_LOW_GRAV
                 } else if kind_s == "lava" {
                     FW_ZONE_LAVA
+                } else if kind_s == "cloud_abyss" {
+                    FW_ZONE_CLOUD_ABYSS
                 } else {
                     FW_ZONE_WIND
                 }
@@ -442,7 +452,21 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let ch = fw_doc_u32(c, "channel", 0u32).to_u8()
                 let uid_h = fw_uid_hash(fw_doc_str(c, "uid", ""))
                 let puid_h = fw_uid_hash(fw_doc_str(c, "parentUid", ""))
-                spawn_sensor_box_full(mut w, wx(fw_doc_f32(c, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(c, "y", 160.0f32).to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch, uid_h, puid_h)
+                let t_idx = find_track_index(w.tracks, fw_doc_str(c, "trackId", ""))
+                let t_off = fw_doc_f32(c, "trackOffset", 0.0f32)
+                let cx_px = fw_doc_f32(c, "x", 0.0f32)
+                let cy_px = fw_doc_f32(c, "y", 160.0f32)
+                if t_idx >= 0i32 {
+                    let (tpx, tpy, _) = eval_track_px(w.tracks[t_idx.to_u64()], 0.0f32, t_off)
+                    cx_px = tpx
+                    cy_px = tpy
+                }
+                spawn_sensor_box_full(mut w, wx(cx_px.to_f64()).to_f32(), wy(cy_px.to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch, uid_h, puid_h)
+                if t_idx >= 0i32 && w.sensors.len() > 0u64 {
+                    let li = w.sensors.len() - 1u64
+                    w.sensors[li].track_index = t_idx
+                    w.sensors[li].track_offset = t_off
+                }
             }
         }
     }
@@ -628,7 +652,15 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 let puid_h = fw_uid_hash(fw_doc_str(sp_n, "parentUid", ""))
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h })
+                let t_idx = find_track_index(w.tracks, fw_doc_str(sp_n, "trackId", ""))
+                let t_off = fw_doc_f32(sp_n, "trackOffset", 0.0f32)
+                if t_idx >= 0i32 {
+                    let (tpx, tpy, _) = eval_track_px(w.tracks[t_idx.to_u64()], 0.0f32, t_off)
+                    x = wx(tpx.to_f64()).to_f32()
+                    y = wy(tpy.to_f64()).to_f32()
+                    w.pw.set_position(bid, math.Vec3.new(x, y, 0.08f32))
+                }
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, track_index: t_idx, track_offset: t_off })
             }
         }
     }
@@ -666,8 +698,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: if is_boss { 0.40f32 } else { 0.26f32 } }, pos: math.Vec3.new(x, y, 0.08f32), mass: if is_boss { 2.0f32 } else { 1.0f32 } })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
                 let puid_h = fw_uid_hash(fw_doc_str(sp_n, "parentUid", ""))
+                let t_idx = find_track_index(w.tracks, fw_doc_str(sp_n, "trackId", ""))
+                let t_off = fw_doc_f32(sp_n, "trackOffset", 0.0f32)
+                if t_idx >= 0i32 {
+                    let (tpx, tpy, _) = eval_track_px(w.tracks[t_idx.to_u64()], 0.0f32, t_off)
+                    x = wx(tpx.to_f64()).to_f32()
+                    y = wy(tpy.to_f64()).to_f32()
+                    w.pw.set_position(bid, math.Vec3.new(x, y, 0.08f32))
+                }
                 let init_hop = 1.05f32 + (i % 3u64).to_f32() * 0.15f32
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, hop_timer: init_hop })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y, vx, alive: true, kind: FW_ENEMY_JUMP_SPIDER, base_y: y, phase: i.to_f32(), hp: max_hp, max_hp, invuln_timer: 0.0f32, boss: is_boss, base_vx: std.f32.abs(vx), parent_uid_hash: puid_h, hop_timer: init_hop, track_index: t_idx, track_offset: t_off })
             }
         }
     }
@@ -680,9 +720,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let x1 = wx(fw_doc_f32(bd, "patrol_x1", bx + 120.0f32).to_f64()).to_f32()
                 let by = wy(fw_doc_f32(bd, "base_y", fw_doc_f32(bd, "y", 90.0f32)).to_f64()).to_f32()
                 let vx = wsize(fw_doc_f32(bd, "vx", -44.0f32).to_f64()).to_f32()
+                let t_idx = find_track_index(w.tracks, fw_doc_str(bd, "trackId", ""))
+                let t_off = fw_doc_f32(bd, "trackOffset", 0.0f32)
+                if t_idx >= 0i32 {
+                    let (tpx, tpy, _) = eval_track_px(w.tracks[t_idx.to_u64()], 0.0f32, t_off)
+                    x = wx(tpx.to_f64()).to_f32()
+                    by = wy(tpy.to_f64()).to_f32()
+                }
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_BIRD, base_y: by, phase: i.to_f32() })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_BIRD, base_y: by, phase: i.to_f32(), track_index: t_idx, track_offset: t_off })
             }
         }
     }
@@ -695,31 +742,48 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let x1 = wx(fw_doc_f32(bd, "patrol_x1", bx + 160.0f32).to_f64()).to_f32()
                 let by = wy(fw_doc_f32(bd, "base_y", fw_doc_f32(bd, "y", 72.0f32)).to_f64()).to_f32()
                 let vx = wsize(fw_doc_f32(bd, "vx", -70.0f32).to_f64()).to_f32()
+                let t_idx = find_track_index(w.tracks, fw_doc_str(bd, "trackId", ""))
+                let t_off = fw_doc_f32(bd, "trackOffset", 0.0f32)
+                if t_idx >= 0i32 {
+                    let (tpx, tpy, _) = eval_track_px(w.tracks[t_idx.to_u64()], 0.0f32, t_off)
+                    x = wx(tpx.to_f64()).to_f32()
+                    by = wy(tpy.to_f64()).to_f32()
+                }
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.26f32 }, pos: math.Vec3.new(x, by, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_FAST_BIRD, base_y: by, phase: i.to_f32() })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0, x1, y: by, vx, alive: true, kind: FW_ENEMY_FAST_BIRD, base_y: by, phase: i.to_f32(), is_fast: true, track_index: t_idx, track_offset: t_off })
             }
         }
     }
     if lvl.get("fish") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
-                let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
+                let fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let fx = wx(fx_px.to_f64()).to_f32()
+                let fx0 = wx(fw_doc_f32(fs, "patrol_x0", fx_px).to_f64()).to_f32()
+                let fx1 = wx(fw_doc_f32(fs, "patrol_x1", fx_px).to_f64()).to_f32()
+                let raw_vx = fw_doc_f32(fs, "vx", -1.0f32)
+                let fvx = if raw_vx > 0.0f32 { std.f32.clamp(if raw_vx > 12.0f32 { wsize(raw_vx.to_f64()).to_f32() } else { raw_vx }, 0.4f32, 6.0f32) } else { 1.9f32 }
                 let base_y = 0.27f32
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 1.9f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32 })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 1.15f32, is_fast: false })
             }
         }
     }
     if lvl.get("faster_fish") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(fs) {
-                let fx = wx(fw_doc_f32(fs, "x", 0.0f32).to_f64()).to_f32()
+                let fx_px = fw_doc_f32(fs, "x", 0.0f32)
+                let fx = wx(fx_px.to_f64()).to_f32()
+                let fx0 = wx(fw_doc_f32(fs, "patrol_x0", fx_px).to_f64()).to_f32()
+                let fx1 = wx(fw_doc_f32(fs, "patrol_x1", fx_px).to_f64()).to_f32()
+                let raw_vx = fw_doc_f32(fs, "vx", -1.0f32)
+                let fvx = if raw_vx > 0.0f32 { std.f32.clamp(if raw_vx > 12.0f32 { wsize(raw_vx.to_f64()).to_f32() } else { raw_vx }, 0.4f32, 6.0f32) } else { 2.6f32 }
                 let base_y = 0.27f32
                 let bid = w.pw.spawn(fletch_physics3d.Body3DDef { kind: .Kinematic, shape: .Sphere { radius: 0.28f32 }, pos: math.Vec3.new(fx, base_y, 0.08f32), mass: 0.8f32 })
                 let cid = w.cw.spawn_from_body3d(w.pw, bid, fletch_core.CollisionFilter.npc(), w.surface_ids[0])
-                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx, x1: fx, y: base_y, vx: 2.6f32, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32 })
+                w.enemies.push(FwEnemy { collider: cid, body: bid, x0: fx0, x1: fx1, y: base_y, vx: fvx, alive: true, kind: FW_ENEMY_FISH, base_y, phase: i.to_f32() * 0.95f32, is_fast: true })
             }
         }
     }

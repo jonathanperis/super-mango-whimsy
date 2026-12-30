@@ -1131,6 +1131,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     } else if (requestedStage && requestedStage !== 'w1_p1') {
       const targetBiome = biomeFromStageId(requestedStage);
+      await ensureExtraModels();
       if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
       withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
         e.mango_web_select_stage(handle, p, n);
@@ -2187,6 +2188,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     qa.selectStage = async (stageId: string): Promise<boolean> => {
       const norm = normalizeStageParam(stageId) ?? stageId;
       const bi = biomeFromStageId(norm);
+      if (norm !== 'w1_p1') await ensureExtraModels();
       if (bi > 0) await ensureBiomeTextures(bi);
       const ok = withTempBytes(e, encoder.encode(norm), (p, n) => e.mango_web_select_stage(handle, p, n));
       if (ok) {

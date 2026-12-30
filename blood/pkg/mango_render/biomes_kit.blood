@@ -206,6 +206,9 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let spring_coil_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_spring_coil_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let spring_cap_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_spring_cap_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let plat_tile_m = build_biome_platform_tile_mesh(stage.biome)
+    if plat_tile_m.vertices.len() > 0u64 {
+        plat_tile_m.compute_tangents()
+    }
     let platform_tile_gpu = if plat_tile_m.vertices.len() > 0u64 { fletch_3d.load_mesh_gpu(plat_tile_m) } else { fletch_core.GpuMeshId.NONE }
     let pinwheel_rotor_gpu = if pinwheel_hubs.len() > 0u64 { fletch_3d.load_mesh_gpu(build_pinwheel_rotor_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let wind_ribbon_gpu = if stage.wind_zones.len() > 0u64 { fletch_3d.load_mesh_gpu(build_wind_ribbon_mesh()) } else { fletch_core.GpuMeshId.NONE }

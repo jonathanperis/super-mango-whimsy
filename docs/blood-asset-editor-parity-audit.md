@@ -1,0 +1,78 @@
+# Blood vs Three.js Asset, Audio & Studio Parity Master Dossier
+
+Source of truth: original Three.js implementation (`src/`, `public/`).
+Target: Blood Web (`/blood/`, `/blood/editor/`) and Blood Native (`mango_core`, `mango_render`, `mango_studio_core`, `mango_studio`, `mango_runtime`).
+
+## Non-Negotiable Guardrails
+- Keep `/` and `/editor/` untouched Three.js (`htmlWasm=false`, `wasmInJs=[]`, `window.__SMW_BLOOD_WEB__ === undefined`).
+- Keep `/blood/` and `/blood/editor/` free of Three.js (`threeHits=[]`).
+- Keep World 1 `1-1` initial load free of non-W1 assets (`leakedNonW1Assets === []`).
+- Keep `caps: []` / `test_caps: []` on `mango_core`, `mango_render`, `mango_steam`, `mango_studio_core`, `mango_studio`, `mango_web`.
+- Wasm32: `imports === 0`, `exports === 43`.
+- No `.contains("...")` WGSL literal tests; no edits to sibling repos; no `blood update`.
+
+## Inventory Baseline (Verified on Disk)
+- **48 `.glb` models** (`14` in `public/models/characters/`, `34` in `public/models/world/`; 48 byte-identical copies in `desktop/assets-blood/models/`).
+- **56 `.webp` textures** in `public/textures/` + **16 desktop-only `.ktx2`** (`13` Poisson height maps + `3` craft micro-maps = **72 `.ktx2`** in `desktop/assets-blood/textures/`).
+- **50 `.mp3` (+ 50 `.ogg` mirror) audio stems** in `public/audio/` (`7` ambients, `9` BGMs, `34` SFX = `ALL_AUDIO_STEMS`).
+- **Original Editor:** `37,002` LOC across `38` files (`src/editor/**` + `editor/index.html`).
+
+---
+
+## Wave Plan
+
+### PR #91 — Asset, Model, PBR Texture & Shared Entity Simulation Parity (Part 1)
+- [x] **P0:** Web W1 phases `1-2..1-5` call `ensureExtraModels()` without leaking non-W1 assets on `w1_p1` boot (`src/web-blood/shell.ts`).
+- [x] **P0:** `bird` & `faster_bird` 90° yaw fix (`Math.PI - 0.34 / 0.34`) + live `en.vx` facing + `1.35x` `faster_bird` animation phase (`scene_entities.blood`).
+- [x] **P0:** `faster_fish` scale fix (`0.48 -> 0.88`, static `0.36 -> 0.72`), explicit `FwEnemy.is_fast`, `FishData` authored `vx`/`patrol_x0`/`patrol_x1`, `MouthGasp`/`EyeWide` morph driving, `Swim`/`Breach`/`ApexFlip` clip switching, lava biome fish tint (`fletch_world*.blood`, `scene_entities.blood`, `assets.blood`).
+- [x] **P0:** `star_yellows` pickup hides visually in 3D playtest (`FW_SENSOR_RED_STAR` + `FW_SENSOR_STAR_POWER` check in `scene_entities.blood`).
+- [x] **P1:** Atlas `.Clamp` wrap mode on `meadow_flora_atlas` and `hero_props_atlas*` in both `register_ktx2` and `register_rgba8_retained` (`assets.blood`).
+- [x] **P1:** Prop PBR map patching fix (`stone_arch`, `wooden_fence`, `ladder_rail_post`, `ladder_rung`, `bridge_anchor_bracket`, `signpost`, `waterwheel`, `bridge_plank`, `bridge_post`, `rope_segment`, `float_platform`), `disable_vcol` vertex-color reset matching Three.js `vertexColors = false` on the 5 atlas props (`signpost`, `waterwheel`, `bridge_plank`, `bridge_post`, `float_platform`), + `last_patched_model_count` re-patch on lazy load (`assets.blood`, `scene.blood`).
+- [x] **P1:** Non-W1 floating platform biome textures (`canopy_leaf_*`, `basalt_cap_*`, `cloud_turf_*`, `castle_cap_*`, `glacier_snow_*`, `whimsy_cap_*`) + Canopy Glade bridge bark textures (`scene_entities.blood`).
+- [x] **P1:** Bobbing `lilypad.glb` placement (1 per merged contiguous water-gap interval `<= 0.75m`) in Meadow & Canopy water gaps (`scene_entities.blood`).
+- [x] **P1:** Sub-material tinting via `GpuModelPart.is_tintable` for `star.glb` (preserve eyes) and `checkpoint_flag.glb` (tint banner only) (`assets.blood`).
+- [x] **P1:** `jumping_spider` keep native orange/red clay palette (no biome carapace recolor) + dynamic `Telegraph`/`Jump`/`Walk` clip switching (`assets.blood`, `scene_entities.blood`).
+- [x] **P1:** `cloud_abyss` zone classification (`FW_ZONE_CLOUD_ABYSS`, never `FW_ZONE_WIND`) (`fletch_world*.blood`).
+- [x] **P1:** `cam_lookahead_vx_factor` & `cam_lookahead_max` physics overrides (`fletch_world*.blood`, `camera_rig.blood`, `mango_web/main.blood`, `mango_runtime/host.blood`).
+- [x] **P1:** Elevated `Bouncepad` visual Y seated on `terrace_top_y_at_px` (`scene_entities.blood`).
+- [x] **P1:** `PlacedPropData.flip_x` & `z_layer` parsing and rendering (`stage_visual.blood`, `terrain.blood`).
+- [x] **P1:** `PlatformData.material` visual cap tint override (`stage_visual.blood`, `terrain.blood`).
+- [x] **P1:** `trackId`/`trackOffset` support on `coins`, `spiders`, `jumping_spiders`, `birds`, `faster_birds` (`fletch_world*.blood`, `stage_visual.blood`, `scene_entities.blood`).
+- Verified Wasm32 (`public/wasm/mango_web.wasm.gz`): `1502800` B gz / `3969357` B raw (`gzSha256=4fc0540a061bcf3f9dd3e50d3f09c66514df7b0c274eb29fb366fc7a09f65604`, `rawSha256=4791f758c15a0b7765bc567ab3de50aa293f8bcfb93edef10612e52ef92e6e0e`), `imports=0`, `exports=43`; `w1_p1=36` models (`leakedNonW1Assets=[]`), `w1_p2=48` models (both `selectStage` and direct load), `5_1` `gameplayDarkY18Pct=6.665%`.
+
+### PR #92 — Asset & Visual Attachment Parity (Part 2)
+- [ ] **P1:** Resolve Web `*_rough` -> `*_height` aliasing; load `organic_earth_rough`, `terracotta_clay_rough`, `hero_props_atlas_mask`, `felt_wool_normal`, `terracotta_clay_normal` consistently across Web & Native; prune or bind dead textures (`grass_turf_rough`, `terracotta_clay_albedo`, `river_boulders_albedo`, `craft_thickness_sss`, 6 unused height KTX2s).
+- [ ] **P1:** Decide/wire `bouncepad.glb` (`Idle`/`Bounce`), `flame.glb` (`Flicker`), `butterfly.glb` (`Flutter`), `checkpoint_flag.glb` (`IdleWave`/`Raise`) animated clips & dedicated geometry for Keys (`TriggerClayKey`), P-Switches (`TriggerPSwitch`), Secret Stashes (`SecretStashRings`), Boss Crown (gold octahedron).
+- [ ] **P1:** Enemy/Hazard/Wonder attachments (`JumpingSpiderClayCrest`, `TelegraphGlint`, `FasterBirdWingWisp`, `FishFinGlow`, `FishWhimsyHalo`, `AxeCrestMountClay`, `AxeSwingSmear`, `SawTimberBedClay`, `SawSpeedBlurHalo`, `FlameCoronaGlint`, `WonderBudCrown`, `WonderFlowerShrinePlinth`, `LastStarGlintHalo`, `WonderCoinAuraGlints`, `BridgePostCollarClay`, `FloatIslandSkirt`, `FloatRailBogie`, `FloatCrumbleSeams`).
+- [ ] **P2:** Separate Z-lane depths (`FRONT_LANE_Z=0.52`, `FLOAT_Z=0.34`, `SAW_Z=0.30`, `WATER_ACTOR_Z=0.28`, `PLAYER_CLIMB_Z=0.28`, `HAZARD_Z=0.14`, `PILLAR_TOP_Z=-0.18`), foliage wind sway, Mango leaf bounce & belly vertex colors.
+
+### PR #93 — Audio & DSP 100% Parity (Core + Web + Native)
+- [ ] **P0 (Native):** Kill 60 Hz `saw_whir.mp3` voice spam; fix 3D listener/source spatialization (stop dead-center mono); wire `extra_life.mp3`; add volume/mute controls.
+- [ ] **P0 (Core/Web/Native):** Emit stomp SFX for armored/boss non-lethal hits & Wonder `faster_fish` bounces.
+- [ ] **P0 (Web):** Remove pre-gesture `audio.prewarm()`; add `visibilitychange` suspend; procedural synth fallback during SFX decode; stop Studio Edit BGM leak (`autoMusic: false`).
+- [ ] **P1 (Core):** Wire 10-surface `get_surface_audio_profile` for static terrain/platforms; emit entity-X pan info; 4x stomp 1-UP; micro-cues (roll skid, ledge vault, vine mantle, lava sear, fish dive splash, P-Switch 2s warn, goal locked, drown hurt, Key vs P-Switch).
+- [ ] **P1 (Web):** Major pentatonic coin combo `[0,2,4,7,9,12,14,16,19]` / `1400ms`; default volumes `0.78/0.36/0.90/0.24`; W1 3-stem curve + W2–W7 dynamic mix; continuous waterfall & saw proximity loops; `KeyM` mute + `localStorage` persistence; `pause_open` on Esc/Start; Wonder LPF/2600Hz shimmer/enter-exit cues; `0.026s` MP3 loop trim & `0.65s` crossfades; warmth EQ & bus compressor; full Studio cues & playtest-stop reset.
+- [ ] **P1 (Native):** Remove `.AutoOnSfx` footstep music-ducking; stop reloading all 34 SFX on biome switch; wire 11 move/event flourishes & pause_open.
+
+### PR #94 — Web `/blood/editor/` Runtime, Shortcuts, Lifecycle, Security, Autosave, Snapshots & PWA
+- [ ] **P0:** Wire all 25+ global Studio keyboard shortcuts (`onKeyDown` matching `src/editor/main.ts:2210-2406`); gate `shell.ts`/`bridge.mjs` key forwarding while typing in Studio inputs.
+- [ ] **P0:** Fix Pack & Endless death/lives (`onPlayerDeath()`, `gameOver` stop, pit death heatmap, non-lethal damage excluded, `1600ms` pack auto-advance, fullscreen play auto-enter, `2d` view auto-switch/restore, 2D split follow, `x === 0` & game-over cursor spawn preservation, `wonderPreview` reset on playtest).
+- [ ] **P0:** Guard Wasm 3D sync on `levelVersion` / `lastSyncedLevelJson` + 3-tier sync (no rebuild on select/tool/layer toggle).
+- [ ] **P0:** Creator `#editKey=` URL stripping on boot, `initialPack.creatorSeal`, `onLoadFromLibrary` lock check, `onCopyEditorLink`/`onCopyShareCode` lock guards.
+- [ ] **P0:** Autosave draft restore on boot + 450ms debounced autosave.
+- [ ] **P0:** Synchronous 3D canvas capture (non-blank ShareCard 3D Shot / Workshop preview / `capture3dSnapshot` on WebGL2 & WebGPU).
+- [ ] **P1:** Start Hub on boot, drag-and-drop import, `#level=`/`#pack=`/`?template=`/`?view=`/`?hub=`/`?nohub=`/`?smoke=`/`?lobby=`, eliminate double-load with `shell.ts`, missing playtest HUD pills, `isPackVerified` persisted digests, `saveCurrentToLibrary` thumbnail + `sealCreator`, `onDownloadJson`/`onCopyTypeScript` seal + slug + desktop dialog, Steam desktop boot hooks, `blood/editor/index.html` manifest/PWA meta + `sw.js` `./blood/editor/` precache + `getPwaStatus().swScope` + Studio asset warming, layout pref persistence & `<1100px` drawer, `document.title` sync, `__EDITOR_ERROR__`, live `get3dStats()`.
+
+### PR #95 — Web `/blood/editor/` 3D Direct-Edit Gizmos, Camera Sync & Physics Debug Overlay
+- [ ] **P0:** 3D gizmo/raycast aspect alignment when `vpW/vpH < 1.15` + live playtest camera tracking (`studioGizmos.ts`).
+- [ ] **P0:** 60fps drag visual offset without 50ms terrain rebuild thrash (`studioGizmos.ts`).
+- [ ] **P1:** `paint`, `prefab`, `coin_arc`, `play_cursor` tools in 3D pane, `Alt+Click` eyedropper, right-click erase, wheel zoom/scrub, `Space` pan, handle hover cursors/highlights, smooth camera preset easing.
+- [ ] **P1:** `PhysicsDebugOverlay` (`F3`) velocity arrow, hurtbox color coding, live telemetry HUD (`VX/VY`, `GROUND/AIR`, `COYOTE ms`, `BUF ms`, `timeScale`, `STEP #`) + `GpuPerfOverlay` (`Shift+F3`).
+- [ ] **P2:** Ghost trail & jump arc `layerVisible` gating, ground/air/wonder coloring, apex/landing dots, accurate `onGround` sampling.
+
+### PR #96+ — Native Blood Studio (`mango_studio`, `mango_studio_core`, `mango_runtime/host.blood`)
+- [ ] **P0:** Fix Rail round-trip corruption (`w/h` tile count * 48 bug, `HORIZ` forced, `end_cap` dropped).
+- [ ] **P0:** Preserve all entity properties in `StudioDoc` (`uid`, `parentUid`, `trackId`, `trackOffset`, `channel`, `Platform.material`, `32px -> 48px` height, `WONDER_WAVE`, `launch_vy`/`pad_type`, `vine_type`, `Saw.direction`, `PSwitch.duration/channel`, `SecretStash.id/reward_score`, `Enemy.frame_index`, `tracks`/`sensors` full round-trip).
+- [ ] **P0:** Clear `verbatim_json = ""` on all 5 stale-cache edit paths (`insert_prefab_into_doc`, `difficulty`, `par_time_sec`, `description`, `Seal Stage`).
+- [ ] **P0:** Creator-lock `SharePack` gating, Workshop Play Now & Remix, fix RT sprint vs `toggle_playtest` conflict, Studio keyboard shortcuts + `Esc` exit playtest.
+- [ ] **P0/P1:** Per-entity Inspector property editors + Physics & Camera tab + Clear Condition / Fluid / Atmosphere; 2D canvas accurate dimensions + interactive resize handles + `paint`/`coin_arc`/`erase`/`pan`/`play_cursor` + marquee/multi-select; Layers Enemies/Hazards section + visibility/lock toggles; multi-CP ClearCheck; 3D camera presets, Wonder Preview, live Col Debug; missing modals (Start Hub, Command Palette, Shortcuts, Validator+auto-fixes, Saved Library/Starters, Endless Overlay, Composer); 6 built-in prefabs + persistent custom prefabs; upgraded ShareCard 1200×630 card & responsive drawer & gamepad cursor/radial wheel.
