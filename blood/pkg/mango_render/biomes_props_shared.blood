@@ -515,50 +515,60 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             bk_box(mut m, math.Vec3.new(0.0f32, -0.275f32, 0.0f32), math.Vec3.new(0.062f32, 0.036f32, hz * 0.64f32), corbel_b)
         },
         .FrostbiteGlacier => {
-            // Single clean warm sunlit cream-snow pillow dome (zero shoulder drift notches/z-fighting) + deep ice keel
-            let snow_b = fletch_core.Rgba.rgb(228u8, 238u8, 248u8)
-            let snow_c = fletch_core.Rgba.rgb(255u8, 250u8, 236u8)
-            let ice_t = fletch_core.Rgba.rgb(122u8, 212u8, 255u8)
-            let ice_b = fletch_core.Rgba.rgb(48u8, 146u8, 224u8)
-            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.028f32, 0.0f32), hw * 1.06f32, 0.118f32, hz * 1.10f32, 10u32, 16u32, snow_b, snow_c)
-            bk_taper_cyl(mut m, math.Vec3.new(0.0f32, -0.255f32, 0.0f32), hw * 0.62f32, hw * 0.96f32, 0.180f32, 8u32, ice_b, ice_t)
-            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.220f32, 0.0f32), hw * 0.84f32, 0.095f32, hz * 0.84f32, 6u32, 10u32, ice_b, ice_t)
-            bk_cone(mut m, math.Vec3.new(-hw * 0.54f32, -0.23f32, hz * 0.46f32), 0.048f32, -0.29f32, 6u32, ice_t, ice_b)
-            bk_cone(mut m, math.Vec3.new(0.005f32, -0.25f32, hz * 0.56f32), 0.056f32, -0.40f32, 6u32, snow_c, ice_b)
-            bk_cone(mut m, math.Vec3.new(hw * 0.56f32, -0.22f32, hz * 0.42f32), 0.045f32, -0.27f32, 6u32, ice_t, ice_b)
+            // Plump billowing snow-cloud pillow spheres + front snow drape + faceted turquoise crystal keel + crisp slim icicles
+            let snow_b = fletch_core.Rgba.rgb(189u8, 224u8, 246u8)
+            let snow_c = fletch_core.Rgba.rgb(252u8, 254u8, 255u8)
+            let ice_t = fletch_core.Rgba.rgb(130u8, 234u8, 255u8)
+            let ice_b = fletch_core.Rgba.rgb(38u8, 142u8, 192u8)
+            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.048f32, 0.0f32), hw * 1.12f32, 0.128f32, hz * 1.18f32, 10u32, 16u32, snow_b, snow_c)
+            bk_sphere(mut m, math.Vec3.new(-hw * 0.66f32, -0.072f32, 0.04f32), hw * 0.80f32, 0.112f32, hz * 1.06f32, 8u32, 12u32, snow_b, snow_c)
+            bk_sphere(mut m, math.Vec3.new(hw * 0.66f32, -0.072f32, -0.04f32), hw * 0.80f32, 0.112f32, hz * 1.06f32, 8u32, 12u32, snow_b, snow_c)
+            bk_sphere(mut m, math.Vec3.new(0.0f32, -0.112f32, hz * 0.85f32), hw * 0.92f32, 0.088f32, hz * 0.42f32, 7u32, 12u32, snow_b, snow_c)
+            bk_cone(mut m, math.Vec3.new(0.0f32, -0.175f32, 0.0f32), hw * 0.96f32, -0.26f32, 6u32, ice_t, ice_b)
+            bk_cone(mut m, math.Vec3.new(-hw * 0.56f32, -0.175f32, hz * 0.48f32), 0.036f32, -0.22f32, 6u32, snow_c, ice_b)
+            bk_cone(mut m, math.Vec3.new(0.01f32, -0.180f32, hz * 0.58f32), 0.048f32, -0.34f32, 6u32, snow_c, ice_b)
+            bk_cone(mut m, math.Vec3.new(hw * 0.56f32, -0.175f32, hz * 0.44f32), 0.040f32, -0.26f32, 6u32, ice_t, ice_b)
         },
         .StarlightWhimsy => {
-            // Quilted midnight-indigo velvet deck + gilded gold rim trim + festive triangular pennant bunting
-            let velvet_t = fletch_core.Rgba.rgb(92u8, 68u8, 168u8)
-            let velvet_b = fletch_core.Rgba.rgb(54u8, 38u8, 118u8)
-            let gold_c = fletch_core.Rgba.rgb(252u8, 214u8, 96u8)
-            let gold_hi = fletch_core.Rgba.rgb(255u8, 246u8, 182u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.044f32, 0.0f32), math.Vec3.new(hw, 0.044f32, hz), velvet_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.112f32, 0.0f32), math.Vec3.new(hw, 0.022f32, hz * 1.03f32), gold_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.178f32, 0.0f32), math.Vec3.new(hw * 0.82f32, 0.042f32, hz * 0.80f32), velvet_b)
-            let pen_cols: [fletch_core.Rgba; 3] = [
-                fletch_core.Rgba.rgb(255u8, 138u8, 206u8),
-                fletch_core.Rgba.rgb(255u8, 226u8, 102u8),
-                fletch_core.Rgba.rgb(112u8, 238u8, 255u8),
-            ]
-            let pen_x0: [f32; 3] = [-hw * 0.94f32, -hw * 0.30f32, hw * 0.34f32]
-            let pen_w: f32 = hw * 0.60f32
+            // Beveled royal-purple velvet deck + brushed-gold trim + gold corner orbs/tassels + royal-purple gold-tipped pennants
+            let velvet_hi = fletch_core.Rgba.rgb(126u8, 94u8, 206u8)
+            let velvet_mid = fletch_core.Rgba.rgb(88u8, 60u8, 162u8)
+            let velvet_lo = fletch_core.Rgba.rgb(48u8, 32u8, 108u8)
+            let gold_lo = fletch_core.Rgba.rgb(196u8, 146u8, 44u8)
+            let gold_c = fletch_core.Rgba.rgb(228u8, 178u8, 68u8)
+            let gold_hi = fletch_core.Rgba.rgb(255u8, 236u8, 148u8)
+            let pen_a = fletch_core.Rgba.rgb(78u8, 44u8, 148u8)
+            let pen_b = fletch_core.Rgba.rgb(106u8, 66u8, 184u8)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.014f32, 0.0f32), math.Vec3.new(hw * 0.96f32, 0.014f32, hz * 0.96f32), velvet_hi)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.048f32, 0.0f32), math.Vec3.new(hw, 0.036f32, hz), velvet_mid)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.098f32, 0.0f32), math.Vec3.new(hw, 0.018f32, hz * 1.03f32), gold_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.156f32, 0.0f32), math.Vec3.new(hw * 0.86f32, 0.040f32, hz * 0.82f32), velvet_lo)
+            // Gold corner orbs + hanging gold tassel cords and drop beads (strictly inside [-0.167, +0.167])
+            for sx_i in 0..2i32 {
+                let sgn: f32 = if sx_i == 0i32 { -1.0f32 } else { 1.0f32 }
+                bk_sphere(mut m, math.Vec3.new(sgn * (hw - 0.028f32), -0.072f32, hz + 0.018f32), 0.024f32, 0.024f32, 0.022f32, 6u32, 8u32, gold_lo, gold_hi)
+                let tx = sgn * (hw - 0.032f32)
+                bk_tube_seg(mut m, math.Vec3.new(tx, -0.11f32, hz + 0.012f32), math.Vec3.new(tx, -0.175f32, hz + 0.012f32), 0.008f32, 0.008f32, 5u32, gold_lo, gold_c)
+                bk_sphere(mut m, math.Vec3.new(tx, -0.19f32, hz + 0.012f32), 0.018f32, 0.022f32, 0.018f32, 5u32, 8u32, gold_lo, gold_hi)
+            }
+            // Royal-purple & gold-tipped pennants (no neon pink/cyan)
+            let pen_x0: [f32; 3] = [-hw * 0.90f32, -hw * 0.28f32, hw * 0.34f32]
+            let pen_w: f32 = hw * 0.56f32
             for pi_b in 0..3u64 {
                 let x0 = pen_x0[pi_b]
                 let x1 = x0 + pen_w
                 let xm = (x0 + x1) * 0.5f32
-                let pc = pen_cols[pi_b]
-                let pt = bk_lerp_rgba(pc, fletch_core.WHITE, 0.28f32)
+                let pc = if pi_b % 2u64 == 0u64 { pen_a } else { pen_b }
                 bk_tri(
                     mut m,
-                    math.Vec3.new(x0, -0.115f32, hz + 0.020f32),
+                    math.Vec3.new(x0, -0.112f32, hz + 0.020f32),
                     math.Vec3.new(xm, -0.205f32, hz + 0.018f32),
-                    math.Vec3.new(x1, -0.115f32, hz + 0.020f32),
+                    math.Vec3.new(x1, -0.112f32, hz + 0.020f32),
                     math.Vec3.Z,
-                    pc, pt, pc,
+                    pc, gold_hi, pc,
                 )
             }
-            bk_star5(mut m, math.Vec3.new(0.0f32, -0.088f32, hz + 0.028f32), 0.062f32, 0.028f32, 0.018f32, gold_hi)
+            bk_box_rotz(mut m, math.Vec3.new(0.0f32, -0.098f32, hz + 0.032f32), math.Vec3.new(0.022f32, 0.022f32, 0.012f32), 0.7854f32, gold_hi)
         },
     }
     m

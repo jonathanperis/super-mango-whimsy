@@ -283,8 +283,8 @@ priv fn draw_opaque_scene_contents(
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE,
             metallic: 0.0f32,
-            roughness: if r.stage.biome == .MagmaBasalt { 0.94f32 } else if r.stage.biome == .ObsidianKeep { 0.90f32 } else if is_lush_kit { 0.88f32 } else { 0.80f32 },
-            specular: if r.stage.biome == .MagmaBasalt { 0.02f32 } else if r.stage.biome == .ObsidianKeep { 0.05f32 } else if is_lush_kit { 0.09f32 } else { 0.14f32 },
+            roughness: if r.stage.biome == .MagmaBasalt { 0.94f32 } else if r.stage.biome == .ObsidianKeep { 0.90f32 } else if is_lush_kit { 0.88f32 } else if r.stage.biome == .FrostbiteGlacier { 0.86f32 } else { 0.80f32 },
+            specular: if r.stage.biome == .MagmaBasalt { 0.02f32 } else if r.stage.biome == .ObsidianKeep { 0.05f32 } else if is_lush_kit { 0.09f32 } else if r.stage.biome == .FrostbiteGlacier { 0.18f32 } else { 0.14f32 },
             emissive: fletch_core.BLACK,
             emissive_strength: 0.0f32,
         })
@@ -314,13 +314,11 @@ priv fn draw_opaque_scene_contents(
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
             fletch_3d.end_shader_mode_3d()
         } else {
-            if r.stage.biome == .FrostbiteGlacier {
-                fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.62f32, 0.14f32))
-            } else if r.stage.biome == .StarlightWhimsy {
+            if r.stage.biome == .StarlightWhimsy {
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.48f32, 0.18f32))
             }
             fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
-            if r.stage.biome == .FrostbiteGlacier || r.stage.biome == .StarlightWhimsy {
+            if r.stage.biome == .StarlightWhimsy {
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.default())
             }
         }
@@ -715,7 +713,7 @@ priv fn draw_translucent_fx_pass(
             .MagmaBasalt => fletch_core.Rgba.rgb(168u8, 92u8, 76u8),
             .ObsidianKeep => fletch_core.Rgba.rgb(255u8, 152u8, 52u8),
             .SunpetalMeadow | .CanopyGlade => lerp_rgba_s(fletch_core.Rgba.rgb(244u8, 252u8, 255u8), fletch_core.Rgba.rgb(14u8, 22u8, 56u8), wonder_mix),
-            .StarlightWhimsy => fletch_core.Rgba.rgb(192u8, 146u8, 248u8),
+            .StarlightWhimsy => fletch_core.Rgba.rgb(232u8, 220u8, 255u8),
             .CloudspireSkyway => fletch_core.Rgba.rgb(106u8, 188u8, 252u8),
         }
         let au_str = match r.stage.biome {
@@ -723,7 +721,7 @@ priv fn draw_translucent_fx_pass(
             .MagmaBasalt => 0.52f32,
             .ObsidianKeep => 1.35f32,
             .SunpetalMeadow | .CanopyGlade => 0.72f32 * (1.0f32 - wonder_mix * 0.90f32),
-            .StarlightWhimsy => 0.68f32,
+            .StarlightWhimsy => 1.02f32,
             .CloudspireSkyway => 0.42f32,
         }
         let au_draw_col = if r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade {

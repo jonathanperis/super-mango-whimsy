@@ -1507,6 +1507,37 @@ pub fn draw_gpu_model_instanced(m: view GpuModel, instances: [fletch_3d.Instance
     }
 }
 
+pub fn draw_gpu_model_instanced_emissive(
+    m: view GpuModel,
+    instances: [fletch_3d.Instance3D],
+    emissive: fletch_core.Rgba,
+    emissive_strength: f32,
+) needs { fletch_3d.Draw3D } {
+    if instances.len() == 0u64 { return }
+    for i in 0..m.parts.len() {
+        let p: view GpuModelPart = m.parts[i]
+        let mat = p.material
+        mat.emissive = emissive
+        mat.emissive_strength = emissive_strength
+        fletch_3d.set_material_3d(mat)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(p.material_ext)
+        let is_ident = p.transform == math.Mat4.IDENTITY
+        if is_ident && p.is_tintable {
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
+        } else {
+            let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
+            for k in 0..instances.len() {
+                let inst: view fletch_3d.Instance3D = instances[k]
+                let w = if is_ident { inst.to_mat4() } else { inst.to_mat4().mul(p.transform) }
+                let eff_tint = if p.is_tintable { inst.to_tint() } else { fletch_core.WHITE }
+                part_instances.push(fletch_3d.Instance3D.from_transform(w, eff_tint))
+            }
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_instances, p.texture)
+        }
+    }
+}
+
 pub fn draw_skinned_asset_with_mats(
     asset: view SkinnedAsset,
     world: math.Mat4,

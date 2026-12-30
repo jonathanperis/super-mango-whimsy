@@ -124,12 +124,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     let is_whimsy_gold = smoothstep(0.44, 0.50, params.seam_glow_strength) * (1.0 - smoothstep(0.54, 0.62, params.seam_glow_strength));
     let crack_active = max(is_magma, is_whimsy_gold);
     let carve_mask = (1.0 - smoothstep(0.90, 2.8, min_d)) * face_gate * crack_active;
-    base = base * mix(1.0, 0.42, carve_mask);
+    base = base * mix(1.0, mix(0.42, 0.72, is_whimsy_gold), carve_mask);
     let crack_core = (1.0 - smoothstep(0.24, 1.02, min_d)) * face_gate;
     let crack_halo = (1.0 - smoothstep(0.62, 2.25, min_d)) * face_gate;
     let seam_pulse = 0.88 + 0.12 * sin(u3d.camera_pos.w * 2.6 + wpos.x * 1.4 + yf * 1.8);
     let waterline_glow = params.seam_glow_color.xyz * (c_wet * is_magma * 0.30 * seam_pulse);
-    glow = params.seam_glow_color.xyz * ((crack_core * 1.55 + crack_halo * 0.36) * crack_active * seam_pulse * max(params.seam_glow_strength, is_whimsy_gold * 0.88)) + waterline_glow;
+    let seam_amp = mix(params.seam_glow_strength, is_whimsy_gold * 0.34, is_whimsy_gold);
+    glow = params.seam_glow_color.xyz * ((crack_core * 1.55 + crack_halo * 0.36) * crack_active * seam_pulse * seam_amp) + waterline_glow;
     let branch_p = sin(wpos.x * 2.6 + yf * 2.1 + 0.6 * cos(wpos.x * 1.4 - yf * 1.3));
     let branch_line = 1.0 - smoothstep(0.0, 0.10, abs(branch_p));
     let branch_prox = 1.0 - smoothstep(0.8, 3.8, min_d);
@@ -137,7 +138,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     glow = glow + params.seam_glow_color.xyz * (branch_glow * 0.62 * seam_pulse * params.seam_glow_strength);
 
     let crystal_seam = pow(max(0.0, sin(sw * 3.10 + 0.45 * sin(wpos.x * 1.60))), 24.0) * smoothstep(0.65, 0.92, 0.5 + 0.5 * sin(wpos.x * 2.8 + sw * 2.1)) * (1.0 - crack_active) * params.seam_glow_strength;
-    crystal_glow = params.seam_glow_color.xyz * crystal_seam * 0.48;
+    crystal_glow = params.seam_glow_color.xyz * crystal_seam * 0.22;
   }
 
   let cam_d = length(u3d.camera_pos.xyz - wpos);
@@ -1659,14 +1660,14 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_vec4(bank.clay_strata, "water_gap_0", no_gaps)
         let _ = fletch_3d.set_shader_3d_vec4(bank.clay_strata, "water_gap_1", no_gaps)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "strata_scale", 1.38f32)
-        let pom_depth = if pal.biome_id == "canopy_glade" { 0.12f32 } else if pal.biome_id == "obsidian_keep" { 0.04f32 } else { 0.14f32 }
+        let pom_depth = if pal.biome_id == "canopy_glade" { 0.12f32 } else if pal.biome_id == "obsidian_keep" { 0.04f32 } else if pal.biome_id == "frostbite_glacier" { 0.06f32 } else if pal.biome_id == "starlight_whimsy" { 0.05f32 } else { 0.14f32 }
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "pom_depth", pom_depth)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "sss_strength", 0.28f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "roughness", if pal.biome_id == "obsidian_keep" { 0.94f32 } else { 0.84f32 })
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "seam_glow_strength", pal.seam_glow_strength)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "env_fill", pal.env_fill)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "bounce_strength", pal.bottom_bounce_strength)
-        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "sunpetal_meadow" { 1.18f32 } else if pal.biome_id == "magma_basalt" { 0.72f32 } else if pal.biome_id == "frostbite_glacier" { 0.42f32 } else if pal.biome_id == "starlight_whimsy" { 0.36f32 } else { 0.62f32 }
+        let nstr = if pal.biome_id == "obsidian_keep" { 0.68f32 } else if pal.biome_id == "sunpetal_meadow" { 1.18f32 } else if pal.biome_id == "magma_basalt" { 0.72f32 } else if pal.biome_id == "frostbite_glacier" { 0.28f32 } else if pal.biome_id == "starlight_whimsy" { 0.22f32 } else { 0.62f32 }
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "norm_strength", nstr)
         let _ = fletch_3d.set_shader_3d_f32(bank.clay_strata, "wonder_mix", 0.0f32)
     }

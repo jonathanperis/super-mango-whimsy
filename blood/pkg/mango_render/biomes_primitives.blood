@@ -534,7 +534,23 @@ priv fn bk_biome_axe_arch(
     trim_col: fletch_core.Rgba,
     accent_col: fletch_core.Rgba,
 ) {
-    let pier_x = 1.00f32
+    bk_biome_axe_arch_ex(mut op, mut em, cx, cy, cz, floor_top, stone_col, trim_col, accent_col, true, false)
+}
+
+priv fn bk_biome_axe_arch_ex(
+    mut op: fletch_3d.Mesh3D,
+    mut em: fletch_3d.Mesh3D,
+    cx: f32, cy: f32, cz: f32,
+    floor_top: f32,
+    stone_col: fletch_core.Rgba,
+    trim_col: fletch_core.Rgba,
+    accent_col: fletch_core.Rgba,
+    emissive_inlays: bool,
+    sleek_whimsy: bool,
+) {
+    let pier_x = if sleek_whimsy { 0.94f32 } else { 1.00f32 }
+    let foot_hw = if sleek_whimsy { 0.24f32 } else { 0.28f32 }
+    let shaft_hw = if sleek_whimsy { 0.16f32 } else { 0.18f32 }
     let joint_c = bk_lerp_rgba(trim_col, fletch_core.BLACK, 0.28f32)
     let rivet_c = bk_lerp_rgba(stone_col, fletch_core.WHITE, 0.28f32)
     let foot_y = std.f32.min(cy - 2.55f32, floor_top - 0.04f32)
@@ -546,32 +562,39 @@ priv fn bk_biome_axe_arch(
         let side: f32 = if si == 0i32 { -1.0f32 } else { 1.0f32 }
         let px = cx + side * pier_x
         // Molded foot base + foot cap + slightly tapered pier shaft grounded to `foot_y`
-        bk_box(mut op, math.Vec3.new(px, foot_y, cz), math.Vec3.new(0.28f32, 0.10f32, 0.26f32), trim_col)
-        bk_box(mut op, math.Vec3.new(px, shaft_bot, cz), math.Vec3.new(0.23f32, 0.09f32, 0.22f32), stone_col)
-        bk_box_rotz(mut op, math.Vec3.new(cx + side * pier_x * 0.985f32, shaft_mid, cz), math.Vec3.new(0.18f32, shaft_h * 0.5f32, 0.19f32), side * 0.04f32, stone_col)
+        bk_box(mut op, math.Vec3.new(px, foot_y, cz), math.Vec3.new(foot_hw, 0.10f32, 0.26f32), trim_col)
+        bk_box(mut op, math.Vec3.new(px, shaft_bot, cz), math.Vec3.new(foot_hw - 0.04f32, 0.09f32, 0.22f32), stone_col)
+        bk_box_rotz(mut op, math.Vec3.new(cx + side * pier_x * 0.985f32, shaft_mid, cz), math.Vec3.new(shaft_hw, shaft_h * 0.5f32, 0.19f32), side * 0.04f32, stone_col)
         // 3 riveted horizontal trim bands evenly spaced along the pier shaft
         let band_ts: [f32; 3] = [0.18f32, 0.55f32, 0.91f32]
         for bi in 0..3u64 {
             let bt = band_ts[bi]
             let bx = cx + side * pier_x * (0.995f32 - bt * 0.025f32)
             let by = shaft_bot + shaft_h * bt
-            bk_box(mut op, math.Vec3.new(bx, by, cz), math.Vec3.new(0.21f32, 0.052f32, 0.22f32), trim_col)
-            bk_sphere(mut op, math.Vec3.new(bx - 0.12f32, by, cz + 0.225f32), 0.032f32, 0.032f32, 0.022f32, 5u32, 6u32, trim_col, rivet_c)
-            bk_sphere(mut op, math.Vec3.new(bx + 0.12f32, by, cz + 0.225f32), 0.032f32, 0.032f32, 0.022f32, 5u32, 6u32, trim_col, rivet_c)
+            bk_box(mut op, math.Vec3.new(bx, by, cz), math.Vec3.new(shaft_hw + 0.03f32, 0.048f32, 0.21f32), trim_col)
+            bk_sphere(mut op, math.Vec3.new(bx - shaft_hw * 0.65f32, by, cz + 0.215f32), 0.028f32, 0.028f32, 0.020f32, 5u32, 6u32, trim_col, rivet_c)
+            bk_sphere(mut op, math.Vec3.new(bx + shaft_hw * 0.65f32, by, cz + 0.215f32), 0.028f32, 0.028f32, 0.020f32, 5u32, 6u32, trim_col, rivet_c)
         }
-        // 2 glowing gem inlays recessed on the pier faces
+        // 2 pier inlays: omitted from emissive on Frostbite Glacier (matte stone), diamond accents on Starlight Whimsy
         let inlay_ts: [f32; 2] = [0.36f32, 0.73f32]
         for ii in 0..2u64 {
             let it = inlay_ts[ii]
             let ix = cx + side * pier_x * (0.990f32 - it * 0.018f32)
-            bk_box(mut em, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.205f32), math.Vec3.new(0.068f32, 0.052f32, 0.032f32), accent_col)
+            if sleek_whimsy {
+                let d_col = if ii == 0u64 { fletch_core.Rgba.rgb(228u8, 198u8, 108u8) } else { accent_col }
+                bk_box_rotz(mut op, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.20f32), math.Vec3.new(0.046f32, 0.062f32, 0.024f32), 0.7854f32, d_col)
+            } else if emissive_inlays {
+                bk_box(mut em, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.205f32), math.Vec3.new(0.068f32, 0.052f32, 0.032f32), accent_col)
+            } else {
+                bk_box(mut op, math.Vec3.new(ix, shaft_bot + shaft_h * it, cz + 0.200f32), math.Vec3.new(0.056f32, 0.046f32, 0.022f32), trim_col)
+            }
         }
     }
-    // Low-profile elliptical arch lintel springing from `(cx +/- 1.02, cy - 0.44)` up to crown `cy + 0.46`
+    // Low-profile elliptical arch lintel springing from piers up to crown `cy + 0.46`
     let arch_cy = cy - 0.44f32
-    let rx_in = 0.84f32
+    let rx_in = if sleek_whimsy { 0.78f32 } else { 0.84f32 }
     let ry_in = 0.62f32
-    let rx_out = 1.16f32
+    let rx_out = if sleek_whimsy { 1.08f32 } else { 1.16f32 }
     let ry_out = 0.90f32
     let hz = 0.20f32
     let hi_c = bk_lerp_rgba(stone_col, fletch_core.WHITE, 0.16f32)
@@ -598,26 +621,59 @@ priv fn bk_biome_axe_arch(
         bk_quad_smooth(mut op, o0f, o0b, o1b, o1f, rn0, rn0, rn1, rn1, hi_c, stone_col, stone_col, hi_c)
         bk_quad_smooth(mut op, i0b, i0f, i1f, i1b, rn0.scale(-1.0f32), rn0.scale(-1.0f32), rn1.scale(-1.0f32), rn1.scale(-1.0f32), lo_c, lo_c, lo_c, lo_c)
     }
-    // 7 radial relief voussoirs hugging the elliptical arch curve
-    let rx_mid = 1.00f32
-    let ry_mid = 0.76f32
-    for vi in 0..7i32 {
-        let va = 0.28f32 + vi.to_f32() * (2.58f32 / 6.0f32)
-        let vc = if vi % 2i32 == 0i32 { stone_col } else { trim_col }
-        let vx = cx + std.f32.cos(va) * rx_mid
-        let vy = arch_cy + std.f32.sin(va) * ry_mid
-        let tang_ang = std.f32.atan2(std.f32.cos(va) * ry_mid, -std.f32.sin(va) * rx_mid)
-        bk_box_rotz(mut op, math.Vec3.new(vx, vy, cz + hz + 0.015f32), math.Vec3.new(0.095f32, 0.135f32, 0.038f32), tang_ang, vc)
-        bk_sphere(mut op, math.Vec3.new(vx, vy, cz + hz + 0.058f32), 0.024f32, 0.024f32, 0.016f32, 5u32, 6u32, trim_col, rivet_c)
+    // 7 radial relief voussoirs hugging the elliptical arch curve (omitted on sleek cream-lavender Whimsy arch)
+    if !sleek_whimsy {
+        let rx_mid = 1.00f32
+        let ry_mid = 0.76f32
+        for vi in 0..7i32 {
+            let va = 0.28f32 + vi.to_f32() * (2.58f32 / 6.0f32)
+            let vc = if vi % 2i32 == 0i32 { stone_col } else { trim_col }
+            let vx = cx + std.f32.cos(va) * rx_mid
+            let vy = arch_cy + std.f32.sin(va) * ry_mid
+            let tang_ang = std.f32.atan2(std.f32.cos(va) * ry_mid, -std.f32.sin(va) * rx_mid)
+            bk_box_rotz(mut op, math.Vec3.new(vx, vy, cz + hz + 0.015f32), math.Vec3.new(0.095f32, 0.135f32, 0.038f32), tang_ang, vc)
+            bk_sphere(mut op, math.Vec3.new(vx, vy, cz + hz + 0.058f32), 0.024f32, 0.024f32, 0.016f32, 5u32, 6u32, trim_col, rivet_c)
+        }
+    } else {
+        // Slim brushed-gold outer rim accent hugging the smooth cream-lavender arch
+        for si_r in 0..12u32 {
+            let a0 = (si_r.to_f32() / 12.0f32) * pi
+            let a1 = ((si_r + 1u32).to_f32() / 12.0f32) * pi
+            let p0 = math.Vec3.new(cx + std.f32.cos(a0) * (rx_out + 0.02f32), arch_cy + std.f32.sin(a0) * (ry_out + 0.02f32), cz + hz * 0.45f32)
+            let p1 = math.Vec3.new(cx + std.f32.cos(a1) * (rx_out + 0.02f32), arch_cy + std.f32.sin(a1) * (ry_out + 0.02f32), cz + hz * 0.45f32)
+            bk_tube_seg(mut op, p0, p1, 0.030f32, 0.030f32, 6u32, trim_col, accent_col)
+        }
     }
     // Solid chamfered pivot housing block merged into the arch crown + molded cap slab
-    bk_box(mut op, math.Vec3.new(cx, cy + 0.04f32, cz + 0.02f32), math.Vec3.new(0.24f32, 0.22f32, 0.28f32), joint_c)
+    bk_box(mut op, math.Vec3.new(cx, cy + 0.04f32, cz + 0.02f32), math.Vec3.new(0.24f32, 0.22f32, 0.28f32), if sleek_whimsy { stone_col } else { joint_c })
     bk_box(mut op, math.Vec3.new(cx, cy + 0.28f32, cz + 0.02f32), math.Vec3.new(0.28f32, 0.055f32, 0.30f32), trim_col)
     // Solid forged horizontal Z-axle shaft spanning from arch housing `(cz)` forward to pendulum plane
     let hub_z = FLOOR_Z_CENTER + 0.13f32
-    bk_tube_seg(mut op, math.Vec3.new(cx, cy, cz), math.Vec3.new(cx, cy, hub_z), 0.115f32, 0.088f32, 10u32, joint_c, trim_col)
-    bk_torus_xy(mut em, math.Vec3.new(cx, cy, hub_z), 0.125f32, 0.028f32, 16u32, accent_col, fletch_core.WHITE)
+    bk_tube_seg(mut op, math.Vec3.new(cx, cy, cz), math.Vec3.new(cx, cy, hub_z), 0.115f32, 0.088f32, 10u32, if sleek_whimsy { trim_col } else { joint_c }, trim_col)
+    if emissive_inlays {
+        bk_torus_xy(mut em, math.Vec3.new(cx, cy, hub_z), 0.125f32, 0.028f32, 16u32, accent_col, fletch_core.WHITE)
+    } else {
+        bk_torus_xy(mut op, math.Vec3.new(cx, cy, hub_z), 0.120f32, 0.024f32, 14u32, trim_col, accent_col)
+    }
     bk_sphere(mut op, math.Vec3.new(cx, cy, FLOOR_Z_CENTER + 0.165f32), 0.078f32, 0.078f32, 0.042f32, 6u32, 10u32, trim_col, rivet_c)
+}
+
+priv fn bk_plump_star5(mut m: fletch_3d.Mesh3D, center: math.Vec3, r_out: f32, r_in: f32, hz: f32, col_b: fletch_core.Rgba, col_t: fletch_core.Rgba) {
+    let front_c = math.Vec3.new(center.x, center.y, center.z + hz)
+    let back_c = math.Vec3.new(center.x, center.y, center.z - hz * 0.45f32)
+    let pi = 3.14159265f32
+    bk_sphere(mut m, math.Vec3.new(center.x, center.y, center.z + hz * 0.15f32), r_in * 1.18f32, r_in * 1.18f32, hz * 0.92f32, 6u32, 10u32, col_b, col_t)
+    for i in 0..10u32 {
+        let a0 = i.to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let a1 = (i + 1u32).to_f32() * pi / 5.0f32 + pi * 0.5f32
+        let rad0 = if i % 2u32 == 0u32 { r_out } else { r_in }
+        let rad1 = if i % 2u32 == 0u32 { r_in } else { r_out }
+        let p0 = math.Vec3.new(center.x + std.f32.cos(a0) * rad0, center.y + std.f32.sin(a0) * rad0, center.z + hz * 0.10f32)
+        let p1 = math.Vec3.new(center.x + std.f32.cos(a1) * rad1, center.y + std.f32.sin(a1) * rad1, center.z + hz * 0.10f32)
+        let n_f = p0.sub(front_c).cross(p1.sub(front_c)).normalize_or_zero()
+        bk_tri(mut m, front_c, p0, p1, if n_f.z >= 0.0f32 { n_f } else { math.Vec3.Z }, col_t, col_b, col_b)
+        bk_tri(mut m, back_c, p1, p0, math.Vec3.NEG_Z, col_b, col_b, col_b)
+    }
 }
 
 priv fn bk_star5(mut m: fletch_3d.Mesh3D, center: math.Vec3, r_out: f32, r_in: f32, hz: f32, col: fletch_core.Rgba) {
@@ -964,10 +1020,10 @@ priv fn bk_spike_girder(
             fletch_core.Rgba.rgb(96u8, 134u8, 168u8),
         ),
         .StarlightWhimsy => (
-            fletch_core.Rgba.rgb(62u8, 50u8, 110u8),
-            fletch_core.Rgba.rgb(38u8, 28u8, 74u8),
-            fletch_core.Rgba.rgb(248u8, 202u8, 77u8),
-            fletch_core.Rgba.rgb(196u8, 152u8, 56u8),
+            fletch_core.Rgba.rgb(24u8, 20u8, 46u8),
+            fletch_core.Rgba.rgb(16u8, 14u8, 34u8),
+            fletch_core.Rgba.rgb(232u8, 186u8, 72u8),
+            fletch_core.Rgba.rgb(164u8, 128u8, 52u8),
         ),
         _ => (
             fletch_core.Rgba.rgb(82u8, 93u8, 108u8),
@@ -980,15 +1036,15 @@ priv fn bk_spike_girder(
     let piece_w = (half_w * 2.0f32) / tc.to_f32()
     if !with_chains {
         // Sleek low-profile flush biome hazard bed seated cleanly into the terrain surface
-        let h: f32 = 0.052f32
-        let cy = top_y - 0.004f32
+        let h: f32 = if biome == .StarlightWhimsy { 0.036f32 } else { 0.052f32 }
+        let cy = if biome == .StarlightWhimsy { top_y - 0.008f32 } else { top_y - 0.004f32 }
         let hz: f32 = 0.24f32
         bk_box(mut op, math.Vec3.new(cx, cy, cz), math.Vec3.new(half_w + 0.02f32, h * 0.5f32, hz), web_c)
         for ti in 0..tc {
             let rx = cx - half_w + (ti.to_f32() + 0.5f32) * piece_w
             let peb_c = if biome == .CloudspireSkyway || biome == .StarlightWhimsy { trim_c } else { web_c }
-            if biome == .StarlightWhimsy && ti % 2u32 == 0u32 {
-                bk_star5(mut em, math.Vec3.new(rx, top_y + 0.006f32, cz + hz + 0.018f32), 0.044f32, 0.020f32, 0.012f32, rivet_c)
+            if biome == .StarlightWhimsy {
+                bk_sphere(mut op, math.Vec3.new(rx, top_y - 0.004f32, cz + hz + 0.006f32), 0.024f32, 0.016f32, 0.014f32, 5u32, 6u32, peb_c, rivet_c)
             } else {
                 bk_sphere(mut op, math.Vec3.new(rx, top_y + 0.002f32, cz + hz + 0.010f32), 0.042f32, 0.022f32, 0.026f32, 5u32, 7u32, peb_c, rivet_c)
             }
