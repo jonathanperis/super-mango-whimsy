@@ -128,7 +128,7 @@ priv fn trigger_deck_osk_if_needed(
     cur_modal: mango_studio_core.StudioModal,
 ) -> bool needs { mango_steam.MangoSteamSys } {
     if cur_modal == prev_modal { return false }
-    let needs_osk = cur_modal == .SharePack || cur_modal == .PackComposer || cur_modal == .CreatorAuth
+    let needs_osk = cur_modal == .SharePack || cur_modal == .PackComposer || cur_modal == .CreatorAuth || cur_modal == .CommandPalette
     if !needs_osk { return false }
     if mango_steam.MangoSteamSys.utils_is_steam_deck() == 0 { return false }
     mango_steam.MangoSteamSys.utils_show_floating_osk(0, 0, 0, 640, 200) != 0
@@ -455,6 +455,12 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
     let nudge_x = if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadRight) { 16.0f32 } else if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadLeft) { -16.0f32 } else { 0.0f32 }
     let nudge_y = if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadDown) { 16.0f32 } else if nudging && fletch_core.is_gamepad_button_pressed(0u32, .DpadUp) { -16.0f32 } else { 0.0f32 }
     let pan_x = if !nudging { dx * 240.0f32 * dt } else { 0.0f32 }
+    let rx = fletch_core.get_gamepad_axis_movement(0u32, .RightX)
+    let ry = fletch_core.get_gamepad_axis_movement(0u32, .RightY)
+    let lt = fletch_core.get_gamepad_axis_movement(0u32, .LeftTrigger)
+    let radial_held = lt > 0.35f32
+    let cursor_dx = if !radial_held && std.f32.abs(rx) > 0.25f32 { rx * 280.0f32 * dt } else { 0.0f32 }
+    let cursor_dy = if !radial_held && std.f32.abs(ry) > 0.25f32 { ry * 200.0f32 * dt } else { 0.0f32 }
     let _ = dy
     mango_studio.StudioGamepadNav {
         tab_delta,
@@ -462,6 +468,11 @@ priv fn read_studio_gamepad_nav(dt: f32) -> mango_studio.StudioGamepadNav needs 
         nudge_x,
         nudge_y,
         pan_x,
+        cursor_dx,
+        cursor_dy,
+        radial_held,
+        radial_x: rx,
+        radial_y: ry,
         confirm_place: fletch_core.is_gamepad_button_pressed(0u32, .FaceDown),
         delete_or_back: fletch_core.is_gamepad_button_pressed(0u32, .FaceRight),
         open_stages: fletch_core.is_gamepad_button_pressed(0u32, .Start),
@@ -507,7 +518,65 @@ priv fn read_studio_keyboard_nav(ui: view fletch_ui.UiContext) -> mango_studio.S
         tab_index,
         nudge_x,
         nudge_y,
+        open_command_palette: mod_down && fletch_core.is_key_pressed(.K),
+        open_shortcuts: !mod_down && shift_down && fletch_core.is_key_pressed(.Slash),
+        open_validator: fletch_core.is_key_pressed(.F4),
+        toggle_dock_drawer: !mod_down && fletch_core.is_key_pressed(.Tab),
     }
+}
+
+priv fn serialize_library_entries_json(summaries: view Vec<mango_studio.SavedStageSummary>, jsons: view Vec<(str, str)>) -> str {
+    let out = "{\"entries\":["
+    let first = true
+    for i in 0..summaries.len() {
+        let s = summaries[i]
+        let j = ""
+        for k in 0..jsons.len() {
+            if jsons[k].0 == s.id { j = jsons[k].1.clone(); break }
+        }
+        if j.len() == 0u64 { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"id\":${mango_core.json_quote_str(s.id)},\"name\":${mango_core.json_quote_str(s.name)},\"biome\":${mango_core.json_quote_str(s.biome)},\"verified\":${if s.verified { "true" } else { "false" }},\"json\":${mango_core.json_quote_str(j)}}")
+    }
+    out.push("]}")
+    out
+}
+
+priv fn lib_doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
+    match node.get(key) {
+        .Some(v) => match v.as_str() { .Some(s) => s.clone(), .None => fallback.clone() },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn load_studio_library_from_disk(tag: str) -> (Vec<mango_studio.SavedStageSummary>, Vec<(str, str)>) needs { std.sys.Fs, std.sys.Stdio } {
+    let summaries: Vec<mango_studio.SavedStageSummary> = []
+    let jsons: Vec<(str, str)> = []
+    let raw = try { std.sys.Fs.read_text("studio_library.json")? } catch {
+        std.sys.IoError { .. } => { out_line(tag, "[${tag}] studio_library.json absent or unreadable"); "" },
+        std.Malformed { .. } => { out_line(tag, "[${tag}] studio_library.json utf8 error"); "" },
+    }
+    if raw.len() == 0u64 { return (summaries, jsons) }
+    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(doc) = parsed else { return (summaries, jsons) }
+    let .Some(arr) = doc.root().get("entries") else { return (summaries, jsons) }
+    for i in 0..arr.len() {
+        if arr.at(i) is .Some(it) {
+            let sid = lib_doc_str(it, "id", "")
+            let sj = lib_doc_str(it, "json", "")
+            if sid.len() == 0u64 || sj.len() == 0u64 { continue }
+            let ver = match it.get("verified") { .Some(v) => match v.as_bool() { .Some(b) => b, .None => false }, .None => false }
+            summaries.push(mango_studio.SavedStageSummary {
+                id: sid.clone(),
+                name: lib_doc_str(it, "name", "Saved Stage"),
+                biome: lib_doc_str(it, "biome", "sunpetal_meadow"),
+                verified: ver,
+            })
+            jsons.push((sid, sj))
+        }
+    }
+    (summaries, jsons)
 }
 
 priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> (bool, f32, f32, str) {
@@ -893,6 +962,30 @@ pub fn run_interactive(
     let active_audio_biome = doc.biome
     let audio = load_audio_for_biome(active_audio_biome)
     let st = mango_studio.StudioAppState.new_with_doc(move doc)
+    let custom_pf_raw = try { std.sys.Fs.read_text("custom_prefabs.json")? } catch {
+        std.sys.IoError { .. } => { out_line(tag, "[${tag}] custom_prefabs.json absent or unreadable"); "" },
+        std.Malformed { .. } => { out_line(tag, "[${tag}] custom_prefabs.json utf8 error"); "" },
+    }
+    if custom_pf_raw.len() > 0u64 {
+        let loaded_pfs = mango_studio_core.parse_custom_prefabs_json(custom_pf_raw)
+        for pfi in 0..loaded_pfs.len() {
+            let pf = loaded_pfs[pfi]
+            let ents_cp: Vec<mango_studio_core.StudioPrefabEntity> = []
+            for ej in 0..pf.entities.len() {
+                ents_cp.push(pf.entities[ej])
+            }
+            st.prefabs.push(mango_studio_core.StudioPrefab {
+                id: pf.id.clone(),
+                name: pf.name.clone(),
+                subtitle: pf.subtitle.clone(),
+                entities: ents_cp,
+                is_builtin: pf.is_builtin,
+            })
+        }
+    }
+    let (loaded_lib_s, loaded_lib_j) = load_studio_library_from_disk(tag)
+    st.saved_library = loaded_lib_s
+    let library_jsons = loaded_lib_j
     if !mango_steam.is_online() {
         let ws1_j = st.doc.to_json_string()
         let ws2_j = load_studio_doc_by_id(tag, "w6_p1").to_json_string()
@@ -958,6 +1051,124 @@ pub fn run_interactive(
             let kb_nav = read_studio_keyboard_nav(ui)
             let (kb_reload, kb_restart) = mango_studio.apply_studio_keyboard_nav(mut st, kb_nav)
             if sr.copy_pack_code { let _ = fletch_core.clipboard_set_text(st.pack_draft.last_pack_code) }
+            if sr.save_custom_prefabs {
+                let pf_json = mango_studio_core.serialize_custom_prefabs_json(st.prefabs)
+                let pfb: [u8] = pf_json
+                let _ = save_bytes(tag, "custom_prefabs.json", pfb)
+            }
+            if sr.save_to_library_requested {
+                let sid = st.doc.id.clone()
+                let sj = st.doc.to_json_string()
+                let updated = false
+                for li in 0..st.saved_library.len() {
+                    if st.saved_library[li].id == sid {
+                        st.saved_library[li].name = st.doc.name.clone()
+                        st.saved_library[li].biome = mango_core.biome_id_to_str(st.doc.biome)
+                        st.saved_library[li].verified = st.doc.is_clear_check_valid()
+                        updated = true
+                    }
+                }
+                if !updated {
+                    st.saved_library.push(mango_studio.SavedStageSummary {
+                        id: sid.clone(),
+                        name: st.doc.name.clone(),
+                        biome: mango_core.biome_id_to_str(st.doc.biome),
+                        verified: st.doc.is_clear_check_valid(),
+                    })
+                }
+                let j_upd = false
+                for ki in 0..library_jsons.len() {
+                    if library_jsons[ki].0 == sid {
+                        library_jsons[ki].1 = sj.clone()
+                        j_upd = true
+                    }
+                }
+                if !j_upd { library_jsons.push((sid, sj)) }
+                let lib_out = serialize_library_entries_json(st.saved_library, library_jsons)
+                let lib_b: [u8] = lib_out
+                let _ = save_bytes(tag, "studio_library.json", lib_b)
+                st.status_banner = "Saved ${st.doc.name} to library"
+            }
+            let lib_reload = false
+            if sr.load_library_id is .Some(lid) {
+                let found_j = ""
+                for ki in 0..library_jsons.len() {
+                    if library_jsons[ki].0 == lid { found_j = library_jsons[ki].1.clone(); break }
+                }
+                if found_j.len() > 0u64 {
+                    let parsed_lib: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(found_j)?) } catch { std.json.Bad { .. } => .None }
+                    if parsed_lib is .Some(jd) {
+                        let keep_snap = st.doc.grid_snap
+                        st.doc = mango_studio_core.StudioDoc.from_doc_node(jd.root())
+                        st.doc.grid_snap = keep_snap
+                        st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
+                        st.selected_ids = []
+                        st.active_clear_check_seg = -1
+                        mango_studio.sync_creator_lock(mut st)
+                        st.status_banner = "Loaded ${st.doc.name}"
+                        lib_reload = true
+                    }
+                }
+            }
+            if sr.delete_library_id is .Some(did) {
+                let next_s: Vec<mango_studio.SavedStageSummary> = []
+                for li in 0..st.saved_library.len() {
+                    if st.saved_library[li].id != did {
+                        let it = st.saved_library[li]
+                        next_s.push(mango_studio.SavedStageSummary {
+                            id: it.id.clone(),
+                            name: it.name.clone(),
+                            biome: it.biome.clone(),
+                            verified: it.verified,
+                        })
+                    }
+                }
+                let next_j: Vec<(str, str)> = []
+                for ki in 0..library_jsons.len() {
+                    if library_jsons[ki].0 != did {
+                        next_j.push((library_jsons[ki].0.clone(), library_jsons[ki].1.clone()))
+                    }
+                }
+                st.saved_library = next_s
+                library_jsons = next_j
+                let lib_out = serialize_library_entries_json(st.saved_library, library_jsons)
+                let lib_b: [u8] = lib_out
+                let _ = save_bytes(tag, "studio_library.json", lib_b)
+                st.status_banner = "Deleted saved stage"
+            }
+            if sr.start_endless_requested {
+                pack_runner.stop()
+                let pool = load_all_endless_entries(tag)
+                if endless.start(move pool, (t_sec * 1000.0f32).to_u64() + 19u64) is .Some(esn) {
+                    in_studio = false
+                    st.mode = .Edit
+                    st.modal = .None
+                    hud.endless_mode = true
+                    hud.active_world = 0u32
+                    hud.active_phase = 0u32
+                    hud.endless_streak = esn.streak
+                    hud.endless_lives = esn.lives_remaining
+                    hud.endless_score = esn.score
+                    st.doc = load_studio_doc_by_id(tag, esn.stage_id)
+                    doc_replaced_in_campaign = true
+                    renderer.reload_stage(st.doc.to_stage_visual())
+                    fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
+                    afb = mango_render.AudioFeedbackTracker.new()
+                    let (fr, _, _, _) = reset_mango_anim(mut bank)
+                    mango_facing_right = fr
+                    pose_driver.reset()
+                    if st.doc.biome != active_audio_biome {
+                        swap_audio_biome(mut audio, st.doc.biome)
+                        active_audio_biome = st.doc.biome
+                    }
+                    hud.stage_name = st.doc.name.clone()
+                    hud.biome = st.doc.biome
+                    hud.hearts = fw.hearts; hud.max_hearts = fw.max_hearts
+                    hud.coins = 0u32; hud.wonder_coins = 0u32; hud.green_stars = 0u32; hud.timer_sec = 0.0f32
+                    hud.paused = false; hud.victory = false; hud.game_over = false; hud.stage_picker_open = false
+                    update_rich_presence(hud.stage_name, format_phase_code(hud.active_world, hud.active_phase, st.doc.id), hud.biome, .Endless, endless.streak)
+                }
+            }
             if sr.start_pack_playtest && st.pack_draft.stages.len() > 0u64 {
                 let first_doc_opt = mango_studio_core.decode_pack_stage_doc(st.pack_draft.stages[0u64])
                 if first_doc_opt is .Some(pdoc) {
@@ -999,7 +1210,7 @@ pub fn run_interactive(
                     st.status_banner = "Pack stage decode failed"
                 }
             }
-            if sr.reload_3d_stage || ws_reload || gp_reload || kb_reload {
+            if sr.reload_3d_stage || ws_reload || gp_reload || kb_reload || lib_reload {
                 renderer.reload_stage(st.doc.to_stage_visual())
                 fw = st.doc.to_fletch_world(); cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
@@ -1012,6 +1223,7 @@ pub fn run_interactive(
                 }
             }
             if sr.restart_playtest || ws_restart || gp_restart || kb_restart {
+                st.active_clear_check_seg = sr.clear_check_segment_idx
                 fw = st.doc.to_fletch_world()
                 if sr.has_playtest_spawn {
                     fw.char_state.pos.x = mango_core.wx(sr.playtest_spawn_x.to_f64()).to_f32()
@@ -1173,12 +1385,17 @@ pub fn run_interactive(
                         st.playtest_wonder_coins = rep.wonder_coins_collected
                         st.playtest_time_sec = st.playtest_time_sec + dt
                         if rep.goal_reached && !st.playtest_goal_reached {
-                            st.doc.mark_clear_checked()
-                            let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
-                            sync_steam_achievements(newly)
-                            flush_steam_stats(tracker)
-                            persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
-                            st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                            let all_verified = st.doc.record_clear_check_segment(st.active_clear_check_seg)
+                            if all_verified {
+                                let newly = tracker.record_studio_verified(mango_core.StudioSaveFlags { has_atmosphere: true, has_triggers: fw.total_keys > 0u32 })
+                                sync_steam_achievements(newly)
+                                flush_steam_stats(tracker)
+                                persist_cloud_progress(mut cloud_entries, mut tracker, st.doc.id)
+                                st.status_banner = "ClearCheck VERIFIED! Ready to publish"
+                            } else {
+                                let pend_n = st.doc.pending_clear_check_count()
+                                st.status_banner = "Segment cleared! ${pend_n} ClearCheck segment(s) left (F4)"
+                            }
                         }
                         st.playtest_goal_reached = rep.goal_reached
                     }
@@ -1319,6 +1536,7 @@ pub fn run_interactive(
                             hud.endless_streak = esn.streak
                             hud.endless_lives = esn.lives_remaining
                             hud.endless_score = esn.score
+                            if esn.streak > st.endless_best_streak { st.endless_best_streak = esn.streak }
                         }
                     }
                     hud.victory = true
