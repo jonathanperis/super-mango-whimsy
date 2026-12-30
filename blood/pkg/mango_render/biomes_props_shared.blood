@@ -411,7 +411,7 @@ priv fn build_ambient_motes_mesh(stage: view StageVisualData, world_w3d: f32) ->
 /// Returns an empty mesh for `.SunpetalMeadow`, which keeps `float_platform.glb`.
 priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let hw: f32 = 0.172f32
+    let hw: f32 = 0.1665f32
     let hz: f32 = 0.36f32
     match biome {
         .SunpetalMeadow => {},
@@ -421,23 +421,22 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             let leaf_m = fletch_core.Rgba.rgb(66u8, 152u8, 50u8)
             let rib_c = fletch_core.Rgba.rgb(166u8, 224u8, 96u8)
             let bark_c = fletch_core.Rgba.rgb(112u8, 74u8, 46u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.045f32, 0.0f32), math.Vec3.new(hw, 0.045f32, hz), leaf_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 0.94f32, 0.025f32, hz * 0.90f32), leaf_m)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.022f32, hz + 0.015f32), math.Vec3.new(hw * 0.92f32, 0.018f32, 0.022f32), rib_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.165f32, 0.0f32), math.Vec3.new(hw * 0.72f32, 0.045f32, hz * 0.66f32), bark_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.044f32, 0.0f32), math.Vec3.new(hw, 0.044f32, hz), leaf_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.113f32, 0.0f32), math.Vec3.new(hw * 0.94f32, 0.023f32, hz * 0.90f32), leaf_m)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.022f32, hz + 0.018f32), math.Vec3.new(hw * 0.92f32, 0.016f32, 0.016f32), rib_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.173f32, 0.0f32), math.Vec3.new(hw * 0.76f32, 0.035f32, hz * 0.66f32), bark_c)
         },
         .MagmaBasalt => {
-            // Thick beveled charcoal basalt block + glowing molten amber mid-seam + darker stepped keel + forged rivets
-            let bas_t = fletch_core.Rgba.rgb(92u8, 76u8, 86u8)
-            let bas_b = fletch_core.Rgba.rgb(46u8, 36u8, 44u8)
-            let ember_c = fletch_core.Rgba.rgb(255u8, 152u8, 48u8)
-            let rivet_c = fletch_core.Rgba.rgb(168u8, 134u8, 118u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.088f32, 0.0f32), math.Vec3.new(hw, 0.088f32, hz), bas_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.194f32, 0.0f32), math.Vec3.new(hw * 0.96f32, 0.032f32, hz * 0.96f32), ember_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.278f32, 0.0f32), math.Vec3.new(hw * 0.80f32, 0.062f32, hz * 0.80f32), bas_b)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.352f32, 0.0f32), math.Vec3.new(hw * 0.54f32, 0.030f32, hz * 0.62f32), bas_b)
-            bk_sphere(mut m, math.Vec3.new(-0.092f32, -0.088f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
-            bk_sphere(mut m, math.Vec3.new(0.092f32, -0.088f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
+            // Thick beveled charcoal basalt block + glowing molten amber mid-seam + smooth stepped keel + forged rivets
+            let bas_t = fletch_core.Rgba.rgb(118u8, 98u8, 108u8)
+            let bas_b = fletch_core.Rgba.rgb(68u8, 54u8, 64u8)
+            let ember_c = fletch_core.Rgba.rgb(255u8, 164u8, 58u8)
+            let rivet_c = fletch_core.Rgba.rgb(198u8, 164u8, 144u8)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.080f32, 0.0f32), math.Vec3.new(hw, 0.080f32, hz), bas_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.184f32, 0.0f32), math.Vec3.new(hw * 0.96f32, 0.022f32, hz * 0.96f32), ember_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.254f32, 0.0f32), math.Vec3.new(hw * 0.88f32, 0.046f32, hz * 0.84f32), bas_b)
+            bk_sphere(mut m, math.Vec3.new(-0.092f32, -0.080f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
+            bk_sphere(mut m, math.Vec3.new(0.092f32, -0.080f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, bas_b, rivet_c)
         },
         .CloudspireSkyway => {
             // Plump 3-puff sunlit cream-white cumulus pillow + fuller underside lobes wrapping gold trim core
@@ -454,17 +453,17 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
         },
         .ObsidianKeep => {
             // Thick beveled indigo-slate block + top/bottom dark iron flange strips + steel rivets + deeper corbel bracket
-            let slate_t = fletch_core.Rgba.rgb(92u8, 102u8, 138u8)
-            let slate_b = fletch_core.Rgba.rgb(44u8, 50u8, 76u8)
-            let iron_f = fletch_core.Rgba.rgb(34u8, 38u8, 56u8)
-            let rivet_c = fletch_core.Rgba.rgb(192u8, 202u8, 224u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.020f32, 0.0f32), math.Vec3.new(hw * 1.01f32, 0.020f32, hz * 1.04f32), iron_f)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.082f32, 0.0f32), math.Vec3.new(hw, 0.082f32, hz), slate_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.168f32, 0.0f32), math.Vec3.new(hw * 1.01f32, 0.022f32, hz * 1.04f32), iron_f)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.220f32, 0.0f32), math.Vec3.new(hw * 0.86f32, 0.036f32, hz * 0.86f32), slate_b)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.295f32, 0.0f32), math.Vec3.new(0.068f32, 0.072f32, hz * 0.78f32), slate_b)
-            bk_sphere(mut m, math.Vec3.new(-0.095f32, -0.082f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, slate_b, rivet_c)
-            bk_sphere(mut m, math.Vec3.new(0.095f32, -0.082f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, slate_b, rivet_c)
+            let slate_t = fletch_core.Rgba.rgb(104u8, 114u8, 152u8)
+            let slate_b = fletch_core.Rgba.rgb(58u8, 66u8, 98u8)
+            let iron_f = fletch_core.Rgba.rgb(44u8, 50u8, 72u8)
+            let rivet_c = fletch_core.Rgba.rgb(202u8, 212u8, 234u8)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.018f32, 0.0f32), math.Vec3.new(hw, 0.018f32, hz * 1.03f32), iron_f)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.096f32, 0.0f32), math.Vec3.new(hw, 0.058f32, hz), slate_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.176f32, 0.0f32), math.Vec3.new(hw, 0.020f32, hz * 1.03f32), iron_f)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.228f32, 0.0f32), math.Vec3.new(hw * 0.86f32, 0.030f32, hz * 0.86f32), slate_b)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.298f32, 0.0f32), math.Vec3.new(0.068f32, 0.038f32, hz * 0.78f32), slate_b)
+            bk_sphere(mut m, math.Vec3.new(-0.095f32, -0.096f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, slate_b, rivet_c)
+            bk_sphere(mut m, math.Vec3.new(0.095f32, -0.096f32, hz + 0.016f32), 0.026f32, 0.026f32, 0.018f32, 6u32, 8u32, slate_b, rivet_c)
         },
         .FrostbiteGlacier => {
             // Single clean warm sunlit cream-snow pillow dome (zero shoulder drift notches/z-fighting) + deep ice keel
@@ -485,9 +484,9 @@ priv fn build_biome_platform_tile_mesh(biome: mango_core.BiomeId) -> fletch_3d.M
             let velvet_b = fletch_core.Rgba.rgb(54u8, 38u8, 118u8)
             let gold_c = fletch_core.Rgba.rgb(252u8, 214u8, 96u8)
             let gold_hi = fletch_core.Rgba.rgb(255u8, 246u8, 182u8)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.045f32, 0.0f32), math.Vec3.new(hw, 0.045f32, hz), velvet_t)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.105f32, 0.0f32), math.Vec3.new(hw * 1.01f32, 0.022f32, hz * 1.04f32), gold_c)
-            bk_box(mut m, math.Vec3.new(0.0f32, -0.170f32, 0.0f32), math.Vec3.new(hw * 0.80f32, 0.050f32, hz * 0.80f32), velvet_b)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.044f32, 0.0f32), math.Vec3.new(hw, 0.044f32, hz), velvet_t)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.112f32, 0.0f32), math.Vec3.new(hw, 0.022f32, hz * 1.03f32), gold_c)
+            bk_box(mut m, math.Vec3.new(0.0f32, -0.178f32, 0.0f32), math.Vec3.new(hw * 0.82f32, 0.042f32, hz * 0.80f32), velvet_b)
             let pen_cols: [fletch_core.Rgba; 3] = [
                 fletch_core.Rgba.rgb(255u8, 138u8, 206u8),
                 fletch_core.Rgba.rgb(255u8, 226u8, 102u8),

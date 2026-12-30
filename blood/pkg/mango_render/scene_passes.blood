@@ -1122,7 +1122,7 @@ priv fn draw_translucent_fx_pass(
     // Translucent animated wind & thermal updraft zone ribbons across all 40 campaign wind zones
     if !r.kit.wind_ribbon_gpu.is_none() && r.stage.wind_zones.len() > 0u64 {
         let wz_tint = match r.stage.biome {
-            .MagmaBasalt => fletch_core.Rgba.new(255u8, 168u8, 72u8, 148u8),
+            .MagmaBasalt => fletch_core.Rgba.new(255u8, 168u8, 72u8, 96u8),
             .StarlightWhimsy => fletch_core.Rgba.new(212u8, 168u8, 255u8, 142u8),
             .FrostbiteGlacier => fletch_core.Rgba.new(196u8, 244u8, 255u8, 146u8),
             _ => fletch_core.Rgba.new(236u8, 248u8, 255u8, 152u8),
@@ -1131,7 +1131,7 @@ priv fn draw_translucent_fx_pass(
             albedo: fletch_core.WHITE,
             metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
             emissive: wz_tint,
-            emissive_strength: if r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy { 1.15f32 } else { 0.72f32 },
+            emissive_strength: if r.stage.biome == .MagmaBasalt { 0.78f32 } else if r.stage.biome == .StarlightWhimsy { 1.02f32 } else { 0.68f32 },
         })
         reset_procedural_material_state()
         let lo_w = cam_x - 16.0f32
@@ -1158,7 +1158,7 @@ priv fn draw_translucent_fx_pass(
                 let shift = (frac_w - 0.5f32) * 0.48f32
                 let ox = if is_up { 0.0f32 } else { shift * (if wz.force_x >= 0.0f32 { 1.0f32 } else { -1.0f32 }) }
                 let oy = if is_up { shift * (if wz.force_y < 0.0f32 { 1.0f32 } else { -1.0f32 }) } else { 0.0f32 }
-                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 1.0f32), q, math.Vec3.new(zcx + ox, zcy + oy, FLOOR_Z_CENTER + 0.06f32))
+                let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 1.0f32), q, math.Vec3.new(zcx + ox, zcy + oy, FLOOR_Z_CENTER - 0.14f32))
                 let wz_a = (wz_tint.a.to_f32() * (0.28f32 + 0.72f32 * fade_w)).to_u8()
                 fletch_3d.draw_mesh_gpu(r.kit.wind_ribbon_gpu, m, fletch_core.TextureId.NONE, fletch_core.Rgba.new(wz_tint.r, wz_tint.g, wz_tint.b, wz_a))
             }
