@@ -114,7 +114,7 @@ import {
   updateEndlessRichPresence,
   updateStudioRichPresence,
 } from '../platform/steamProgress';
-import { bootBloodWeb, type BloodWebController } from './shell';
+import { bootBloodWeb, type BloodHudSnapshot, type BloodWebController } from './shell';
 import {
   BloodStudioGizmoOverlay,
   cameraPresetToIndex,
@@ -934,6 +934,22 @@ export async function bootBloodStudio(): Promise<void> {
     }
   };
 
+  const recordGhostSample = (s: BloodHudSnapshot, force = false): void => {
+    if (s.playtestTimeSec < 0) return;
+    if (!force && lastGhostSampleTime >= 0 && s.playtestTimeSec - lastGhostSampleTime < 0.06) return;
+    lastGhostSampleTime = s.playtestTimeSec;
+    activeGhostSamples.push({
+      x: Math.round(s.playerXPx),
+      y: Math.round(s.playerYPx),
+      vx: Math.round(s.playerVx * 48),
+      vy: Math.round(-s.playerVy * 48),
+      onGround: s.grounded,
+      wonder: s.wonderActive,
+      t: Math.round(s.playtestTimeSec * 100) / 100,
+    });
+    if (activeGhostSamples.length > 600) activeGhostSamples.shift();
+  };
+
   const commitGhostTrail = (): GhostPoint[] => {
     if (activeGhostSamples.length >= 2) {
       store.setGhostTrail(activeGhostSamples);
@@ -954,6 +970,7 @@ export async function bootBloodStudio(): Promise<void> {
     if (lastPos) lastPausedPlayPos = lastPos;
     lastPlaytestStartPos = undefined;
     lastPlaytestSegmentId = undefined;
+    const wasCleared = prevGoalReached;
     playing = false;
     prevGoalReached = false;
     prevPlaytestDeaths = 0;
@@ -968,6 +985,9 @@ export async function bootBloodStudio(): Promise<void> {
       if (bridge.isDesktop) void bridge.toggleFullscreen(false);
     }
     chrome.setPlaytestState(false);
+    if (!wasCleared && ghost.length > 1) {
+      chrome.setSavedToast(`Recorded ${ghost.length} ghost samples`);
+    }
     clearCheck.endAttempt();
     if (packRunner.isActive()) exitPackRun(true);
     if (endlessRunner.isActive()) exitEndlessRun(true);
@@ -2466,19 +2486,7 @@ export async function bootBloodStudio(): Promise<void> {
         }
       }
 
-      if (s.playtestTimeSec >= 0 && (lastGhostSampleTime < 0 || s.playtestTimeSec - lastGhostSampleTime >= 0.06)) {
-        lastGhostSampleTime = s.playtestTimeSec;
-        activeGhostSamples.push({
-          x: Math.round(s.playerXPx),
-          y: Math.round(s.playerYPx),
-          vx: Math.round(s.playerVx * 48),
-          vy: Math.round(-s.playerVy * 48),
-          onGround: s.grounded,
-          wonder: s.wonderActive,
-          t: Math.round(s.playtestTimeSec * 100) / 100,
-        });
-        if (activeGhostSamples.length > 600) activeGhostSamples.shift();
-      }
+      recordGhostSample(s, false);
 
       const totalEnemies =
         (store.level.spiders?.length ?? 0) +
@@ -2524,6 +2532,7 @@ export async function bootBloodStudio(): Promise<void> {
       gizmos?.render();
 
       if (s.playtestGoalReached && !prevGoalReached) {
+        recordGhostSample(s, true);
         const key = computeBestClearKey(store.level);
         const curBest = bestClearTimes[key];
         if (curBest === undefined || s.playtestTimeSec < curBest) {

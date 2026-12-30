@@ -37,6 +37,7 @@ priv fn apply_starter_or_blank(mut st: StudioAppState, mut res: StudioFrameResul
     st.undo = mango_studio_core.StudioUndoStack.new(st.doc.to_json_string())
     st.selected_ids = []
     st.active_clear_check_seg = -1
+    st.reset_stage_playtest_telemetry()
     sync_creator_lock(mut st)
     st.modal = .None
     st.mode = .Edit
@@ -47,7 +48,16 @@ priv fn apply_starter_or_blank(mut st: StudioAppState, mut res: StudioFrameResul
 priv fn exec_cmd_palette_action(ci: u64, mut st: StudioAppState, mut res: StudioFrameResult) {
     match ci {
         0u64 => {
-            if st.mode == .Edit { st.mode = .Playtest; res.restart_playtest = true } else { st.mode = .Edit }
+            if st.mode == .Edit {
+                st.mode = .Playtest
+                res.restart_playtest = true
+            } else {
+                let gn = st.commit_playtest_ghost()
+                st.mode = .Edit
+                if !st.playtest_goal_reached && gn > 1u64 {
+                    st.status_banner = "Returned to Edit (${gn} ghost samples)"
+                }
+            }
             st.modal = .None
         }
         1u64 => {

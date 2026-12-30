@@ -82,6 +82,15 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     expect(shellSrc).toContain('__EDITOR_ERROR__');
     expect(shellSrc).toContain('if (ev.persisted) return;');
     expect(shellSrc).toContain('controller?.dispose()');
+    // Wave 25 ghost parity: force-sample at goal before promoting bestClearGhost, and toast on non-clear stop
+    expect(shellSrc).toContain('recordGhostSample(s, true);');
+    expect(shellSrc).toContain('Recorded ${ghost.length} ghost samples');
+    const goalIdx = shellSrc.indexOf('if (s.playtestGoalReached && !prevGoalReached)');
+    const snapIdx = shellSrc.indexOf('recordGhostSample(s, true);', goalIdx);
+    const bestIdx = shellSrc.indexOf('store.setBestClearGhost(activeGhostSamples)', goalIdx);
+    expect(goalIdx).toBeGreaterThan(-1);
+    expect(snapIdx).toBeGreaterThan(goalIdx);
+    expect(bestIdx).toBeGreaterThan(snapIdx);
     const shellBootSrc = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/shell.ts'), 'utf8');
     expect(shellBootSrc).toContain('const dstAspect = outW / outH;');
     expect(shellBootSrc).toContain('if (ev.persisted) return;');
