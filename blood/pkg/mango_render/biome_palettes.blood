@@ -459,13 +459,13 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
         p.exposure = 1.02f32
     } else if biome == .CloudspireSkyway {
         p.sky_zenith = fletch_core.Rgba.rgb(22u8, 92u8, 214u8)
-        p.sky_mid = fletch_core.Rgba.rgb(64u8, 150u8, 238u8)
-        p.sky_horizon = fletch_core.Rgba.rgb(208u8, 232u8, 252u8)
+        p.sky_mid = fletch_core.Rgba.rgb(52u8, 138u8, 228u8)
+        p.sky_horizon = fletch_core.Rgba.rgb(196u8, 224u8, 248u8)
         p.sky_valley = fletch_core.Rgba.rgb(208u8, 232u8, 252u8)
         p.bg_clear = fletch_core.Rgba.rgb(22u8, 92u8, 214u8)
-        p.fog_color = fletch_core.Rgba.rgb(212u8, 234u8, 250u8)
+        p.fog_color = fletch_core.Rgba.rgb(204u8, 228u8, 246u8)
         p.env_fill = 0.54f32
-        p.exposure = 1.00f32
+        p.exposure = 0.96f32
         p.sun_disk_strength = 1.0f32
     } else if biome == .ObsidianKeep {
         p.sky_zenith = fletch_core.Rgba.rgb(30u8, 32u8, 76u8)

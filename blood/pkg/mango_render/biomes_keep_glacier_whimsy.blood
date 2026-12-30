@@ -490,9 +490,9 @@ priv fn bk_starlight_brazier(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Me
 
 priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, _floor_top: f32) {
         // Deep charcoal-indigo vaulted interior hall contrasting bright lavender-slate ledges & rear lava moat
-        let wall_c = fletch_core.Rgba.rgb(18u8, 22u8, 42u8)
-        let vault_c = fletch_core.Rgba.rgb(12u8, 15u8, 32u8)
-        let plinth_c = fletch_core.Rgba.rgb(30u8, 36u8, 58u8)
+        let wall_c = fletch_core.Rgba.rgb(40u8, 46u8, 82u8)
+        let vault_c = fletch_core.Rgba.rgb(32u8, 38u8, 68u8)
+        let plinth_c = fletch_core.Rgba.rgb(42u8, 50u8, 80u8)
         let col_b = fletch_core.Rgba.rgb(34u8, 42u8, 68u8)
         let col_t = fletch_core.Rgba.rgb(74u8, 88u8, 122u8)
         let ring_c = fletch_core.Rgba.rgb(52u8, 62u8, 92u8)
@@ -500,7 +500,7 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
         let arch_c = fletch_core.Rgba.rgb(56u8, 68u8, 102u8)
         let iron_c = fletch_core.Rgba.rgb(54u8, 60u8, 84u8)
         let bronze_c = fletch_core.Rgba.rgb(186u8, 142u8, 76u8)
-        let mullion_c = fletch_core.Rgba.rgb(14u8, 16u8, 28u8)
+        let mullion_c = fletch_core.Rgba.rgb(26u8, 30u8, 52u8)
         let win_b = fletch_core.Rgba.rgb(52u8, 76u8, 162u8)
         let win_m = fletch_core.Rgba.rgb(126u8, 96u8, 206u8)
         let win_t = fletch_core.Rgba.rgb(154u8, 218u8, 250u8)
@@ -553,7 +553,7 @@ priv fn bk_build_obsidian_keep(stage: view StageVisualData, mut op: fletch_3d.Me
             bk_soft_halo_disc(mut aurora, math.Vec3.new(bay_x, ty + 0.22f32, -4.72f32), 0.34f32, 0.38f32, 20u32, fletch_core.Rgba.new(255u8, 212u8, 112u8, 40u8), fletch_core.Rgba.new(255u8, 132u8, 36u8, 0u8))
             extra_lights.push(mango_core.LocalLightInput {
                 id: "keep_torch_${bi}", x: bay_x.to_f64(), y: (ty + 0.5f32).to_f64(), z: -3.6,
-                radius: 9.2, color_hex: "#FFA03A", intensity: 4.8,
+                radius: 10.8, color_hex: "#FFA03A", intensity: 6.8,
                 flicker_amp: 0.18, flicker_freq: 4.5, phase: bi.to_f64() * 0.7, priority: 3.2, hero_shadow: false,
             })
             bay_x = bay_x + 7.4f32

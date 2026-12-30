@@ -872,7 +872,10 @@ pub struct TerrainPlatformDesc {
     pub material_code: u8 = 0u8
 }
 
-priv fn platform_cap_tint_for_material(material_code: u8, default_tint: fletch_core.Rgba) -> fletch_core.Rgba {
+priv fn platform_cap_tint_for_material(material_code: u8, biome_id: str, default_tint: fletch_core.Rgba) -> fletch_core.Rgba {
+    if material_code == 5u8 && biome_id == "obsidian_keep" {
+        return default_tint
+    }
     match material_code {
         1u8 => fletch_core.Rgba.rgb(126u8, 212u8, 96u8),
         2u8 => fletch_core.Rgba.rgb(198u8, 146u8, 92u8),
@@ -1328,8 +1331,9 @@ priv fn build_stage_terrain_gpu_impl(
                         if std.f32.abs(fx_s - ax_av) < 0.78f32 { break true }
                     } else { false }
                     let near_plat = for ppi in 0..platforms.len() {
-                        let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - 0.25f32
-                        let px_r = px_l + platforms[ppi].tile_width.to_f32() + 0.50f32
+                        let pad = if platforms[ppi].material_code == 7u8 { 0.58f32 } else { 0.25f32 }
+                        let px_l = mango_core.wx(platforms[ppi].x_px.to_f64()).to_f32() - pad
+                        let px_r = px_l + platforms[ppi].tile_width.to_f32() + pad * 2.0f32
                         if fx_s >= px_l && fx_s <= px_r { break true }
                     } else { false }
                     if !near_spawn && !near_avoid && !near_plat && hash_unit(4100i32 + span_seed, f_idx, 11i32) > 0.14f32 {
@@ -1421,7 +1425,7 @@ priv fn build_stage_terrain_gpu_impl(
         let rel_a = if p.is_pillar { 0.34f32 } else { 0.26f32 }
         let rel_b = if p.is_pillar { 0.44f32 } else { 0.36f32 }
         let p_seed = 300i32 + pi.to_i32() * 23i32
-        let cap_tint = platform_cap_tint_for_material(p.material_code, palette.turf_tint)
+        let cap_tint = platform_cap_tint_for_material(p.material_code, biome_id, palette.turf_tint)
         let tcap = build_sculpted_cap_styled(x0, x1, top_y, zc, sz, ov_x, cr, 1.0f32, 0.22f32, 0.30f32, p_seed, style, cap_tint)
         let cliff = build_sculpted_cliff_kind(x0, x1, top_y, floor_top_y - 0.12f32, floor_top_y, zc, sz, cr, kind, rel_a, rel_b, p_seed, biome_id)
         append_mesh(mut turf_acc, tcap)
