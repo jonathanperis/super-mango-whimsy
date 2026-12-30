@@ -1134,6 +1134,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               def.flipY !== false,
               Boolean(def.deriveHeight),
               Boolean(def.swizzleMaskToGltfMr),
+              Boolean(def.swizzleGreyscaleRoughToGltfMr),
             );
         return { def, img };
       } catch (err) {

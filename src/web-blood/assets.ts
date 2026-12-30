@@ -11,6 +11,7 @@ export interface TextureAssetDef {
   flipY?: boolean;
   deriveHeight?: boolean;
   swizzleMaskToGltfMr?: boolean;
+  swizzleGreyscaleRoughToGltfMr?: boolean;
   procedural?: 'clay_detail_normal' | 'felt_detail_normal';
 }
 
@@ -89,9 +90,9 @@ export const WORLD1_TEXTURES: readonly TextureAssetDef[] = [
   { key: 'hero_props_atlas_normal', url: './textures/hero_props_atlas_normal.webp', srgb: false },
   { key: 'hero_props_atlas_mr', url: './textures/hero_props_atlas_mask.webp', srgb: false, swizzleMaskToGltfMr: true },
   { key: 'carved_wood_normal', url: './textures/carved_wood_normal.webp', srgb: false },
-  { key: 'carved_wood_rough', url: './textures/carved_wood_rough.webp', srgb: false },
-  { key: 'mossy_stone_rough', url: './textures/mossy_stone_rough.webp', srgb: false },
-  { key: 'river_boulders_rough', url: './textures/river_boulders_rough.webp', srgb: false },
+  { key: 'carved_wood_mr', url: './textures/carved_wood_rough.webp', srgb: false, swizzleGreyscaleRoughToGltfMr: true },
+  { key: 'mossy_stone_mr', url: './textures/mossy_stone_rough.webp', srgb: false, swizzleGreyscaleRoughToGltfMr: true },
+  { key: 'river_boulders_mr', url: './textures/river_boulders_rough.webp', srgb: false, swizzleGreyscaleRoughToGltfMr: true },
 ];
 
 // Lazy-loaded biome PBR textures keyed by biome index (`0..6`).
@@ -167,6 +168,18 @@ export function convertHeroMaskToGltfMr(rgba: Uint8Array): Uint8Array {
     out[i] = 255;
     out[i + 1] = rgba[i];
     out[i + 2] = rgba[i + 1];
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
+/** Swizzles a greyscale roughness map into dielectric glTF metallicRoughness `[R=255(AO), G=rough, B=0(metal), A=255]`. */
+export function convertGreyscaleRoughToGltfMr(rgba: Uint8Array): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    out[i] = 255;
+    out[i + 1] = rgba[i + 1];
+    out[i + 2] = 0;
     out[i + 3] = 255;
   }
   return out;
@@ -252,6 +265,7 @@ export async function decodeWebpToRgba(
   flipY = true,
   deriveHeight = false,
   swizzleMaskToGltfMr = false,
+  swizzleGreyscaleRoughToGltfMr = false,
 ): Promise<DecodedRgbaImage> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`texture fetch failed (${res.status}): ${url}`);
@@ -291,8 +305,10 @@ export async function decodeWebpToRgba(
     height: h,
     rgba: swizzleMaskToGltfMr
       ? convertHeroMaskToGltfMr(raw)
-      : deriveHeight
-        ? convertRgbaToLuminanceHeight(raw)
-        : raw,
+      : swizzleGreyscaleRoughToGltfMr
+        ? convertGreyscaleRoughToGltfMr(raw)
+        : deriveHeight
+          ? convertRgbaToLuminanceHeight(raw)
+          : raw,
   };
 }

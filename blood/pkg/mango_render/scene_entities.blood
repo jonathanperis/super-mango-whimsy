@@ -152,37 +152,6 @@ priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -
     insts
 }
 
-priv fn draw_model_instanced_tex_override(
-    m: view GpuModel,
-    instances: [fletch_3d.Instance3D],
-    alb_override: fletch_core.TextureId,
-    nrm_override: fletch_core.TextureId,
-) needs { fletch_3d.Draw3D } {
-    if instances.len() == 0u64 { return }
-    for i in 0..m.parts.len() {
-        let p: view GpuModelPart = m.parts[i]
-        let tex = if !alb_override.is_none() && p.material.metallic < 0.05f32 { alb_override } else { p.texture }
-        let maps = p.pbr_maps
-        if !nrm_override.is_none() && p.material.metallic < 0.05f32 {
-            maps.normal_map = nrm_override
-            maps.normal_scale = 0.72f32
-        }
-        fletch_3d.set_material_3d(p.material)
-        fletch_3d.set_material_maps_3d(maps)
-        fletch_3d.set_material_ext_3d(p.material_ext)
-        if p.transform == math.Mat4.IDENTITY {
-            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, tex)
-        } else {
-            let part_instances: Vec<fletch_3d.Instance3D> = Vec.with_capacity(instances.len())
-            for k in 0..instances.len() {
-                let inst: view fletch_3d.Instance3D = instances[k]
-                part_instances.push(fletch_3d.Instance3D.from_transform(inst.to_mat4().mul(p.transform), inst.to_tint()))
-            }
-            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_instances, tex)
-        }
-    }
-}
-
 priv fn reset_procedural_material_state() needs { fletch_3d.Draw3D } {
     fletch_3d.set_material_maps_3d(fletch_3d.PbrMaterialMaps {
         normal_map: fletch_core.TextureId.NONE,
@@ -728,22 +697,12 @@ priv fn draw_stage_entities(
                 }
             }
         }
-        let bark_alb = if r.stage.biome == .CanopyGlade { bank.find_texture("canopy_bark_albedo") } else { fletch_core.TextureId.NONE }
-        let bark_nrm = if r.stage.biome == .CanopyGlade { bank.find_texture("canopy_bark_normal") } else { fletch_core.TextureId.NONE }
         if insts.len() > 0u64 {
-            if !bark_alb.is_none() {
-                draw_model_instanced_tex_override(bank.models[bpid], insts, bark_alb, bark_nrm)
-            } else {
-                draw_gpu_model_instanced(bank.models[bpid], insts)
-            }
+            draw_gpu_model_instanced(bank.models[bpid], insts)
         }
         if post_insts.len() > 0u64 {
             if bank.find_model_idx("bridge_post") is .Some(post_id) {
-                if !bark_alb.is_none() {
-                    draw_model_instanced_tex_override(bank.models[post_id], post_insts, bark_alb, bark_nrm)
-                } else {
-                    draw_gpu_model_instanced(bank.models[post_id], post_insts)
-                }
+                draw_gpu_model_instanced(bank.models[post_id], post_insts)
             }
         }
         if collar_insts.len() > 0u64 && !r.shared_kit.bridge_post_collar_gpu.is_none() {
