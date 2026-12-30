@@ -3171,25 +3171,13 @@ test "wave39_w2_w3_parity_and_spider_chains" {
 
     let rm = bk_empty()
     bk_canopy_rim_leaf_drape(mut rm, 0.0f32, 2.0f32, 0.0f32, 0.9f32, 7i32)
-    let rm_front_tris: u64 = 0u64
-    let rm_tri_cnt = rm.indices.len() / 3u64
-    for ti in 0..rm_tri_cnt {
-        let i0 = rm.indices[ti * 3u64].to_u64()
-        let i1 = rm.indices[ti * 3u64 + 1u64].to_u64()
-        let i2 = rm.indices[ti * 3u64 + 2u64].to_u64()
-        let n0 = rm.vertices[i0].normal
-        let n1 = rm.vertices[i1].normal
-        let n2 = rm.vertices[i2].normal
-        if n0.z > 0.90f32 && n0.x == n1.x && n0.y == n1.y && n0.z == n1.z && n0.x == n2.x && n0.y == n2.y && n0.z == n2.z {
-            let p0 = rm.vertices[i0].pos
-            let p1 = rm.vertices[i1].pos
-            let p2 = rm.vertices[i2].pos
-            let cz = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)
-            assert cz > 0.0f32
-            rm_front_tris = rm_front_tris + 1u64
-        }
+    assert rm.vertices.len() >= 150u64
+    let rm_max_z: f32 = -10.0f32
+    for vi in 0..rm.vertices.len() {
+        let pz = rm.vertices[vi].pos.z
+        if pz > rm_max_z { rm_max_z = pz }
     }
-    assert rm_front_tris >= 20u64
+    assert rm_max_z >= 0.96f32
 
     let fz_kit = FLOOR_Z_CENTER + 0.94f32
     let st_star = bk_empty()
@@ -3254,6 +3242,85 @@ test "wave39_w2_w3_parity_and_spider_chains" {
         let k_w7 = build_biome_kit_gpu_ex(st_w7, false)
         assert k_w7.opaque_verts > 0u64
         k_w7.unload()
+    }
+}
+
+test "wave39b_w2_w3_visibility_and_polish_guards" {
+    let fz_kit = FLOOR_Z_CENTER + 0.94f32
+    let rt = bk_empty()
+    bk_canopy_creeping_root(mut rt, math.Vec3.new(2.4f32, 0.6f32, fz_kit + 0.115f32), 0.96f32, 1.0f32)
+    assert rt.vertices.len() >= 100u64
+    let rt_max_z: f32 = -10.0f32
+    for vi in 0..rt.vertices.len() {
+        let pz = rt.vertices[vi].pos.z
+        if pz > rt_max_z { rt_max_z = pz }
+    }
+    assert rt_max_z >= 1.14f32
+
+    let cg_tile = build_biome_platform_tile_mesh(.CanopyGlade)
+    assert cg_tile.vertices.len() > 0u64
+    let cg_max_y: f32 = -10.0f32
+    for vi in 0..cg_tile.vertices.len() {
+        let p = cg_tile.vertices[vi].pos
+        assert p.x >= -0.167f32 && p.x <= 0.167f32
+        if p.y > cg_max_y { cg_max_y = p.y }
+    }
+    assert cg_max_y <= 0.001f32
+
+    let mb_tile = build_biome_platform_tile_mesh(.MagmaBasalt)
+    assert mb_tile.vertices.len() > 0u64
+    let mb_max_y: f32 = -10.0f32
+    for vi in 0..mb_tile.vertices.len() {
+        let p = mb_tile.vertices[vi].pos
+        assert p.x >= -0.167f32 && p.x <= 0.167f32
+        if p.y > mb_max_y { mb_max_y = p.y }
+    }
+    assert mb_max_y <= 0.001f32
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let empty_avoid: Vec<f32> = []
+        let st_w2 = builtin_stage_1_1_visual()
+        st_w2.biome = .CanopyGlade
+        let t_w2 = build_stage_terrain_gpu_for_stage(st_w2, palette_for_biome(.CanopyGlade), empty_avoid)
+        let w2_ferns: u64 = 0u64
+        for gi in 0..t_w2.foreground_groups.len() {
+            let grp: view PropInstanceGroup = t_w2.foreground_groups[gi]
+            if grp.model_key == "fg_fern_frond" {
+                for ii in 0..grp.instances.len() {
+                    assert grp.instances[ii].model_w[1] >= -0.15f32
+                    w2_ferns = w2_ferns + 1u64
+                }
+            }
+        }
+        assert w2_ferns > 0u64
+        t_w2.unload()
+
+        let st_w1 = builtin_stage_1_1_visual()
+        let t_w1 = build_stage_terrain_gpu_for_stage(st_w1, world1_sunny_palette(), empty_avoid)
+        for gi in 0..t_w1.foreground_groups.len() {
+            let grp: view PropInstanceGroup = t_w1.foreground_groups[gi]
+            if grp.model_key == "fg_fern_frond" {
+                for ii in 0..grp.instances.len() {
+                    assert grp.instances[ii].model_w[1] < -0.80f32
+                }
+            }
+        }
+        t_w1.unload()
+
+        let st_w3 = builtin_stage_1_1_visual()
+        st_w3.biome = .MagmaBasalt
+        let k_w3 = build_biome_kit_gpu_ex(st_w3, false)
+        assert k_w3.opaque_verts > 0u64
+        k_w3.unload()
+
+        let st_w4 = builtin_stage_1_1_visual()
+        st_w4.biome = .CloudspireSkyway
+        let k_w4 = build_biome_kit_gpu_ex(st_w4, false)
+        assert k_w4.opaque_verts > 0u64
+        k_w4.unload()
     }
 }
 

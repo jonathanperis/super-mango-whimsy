@@ -512,22 +512,40 @@ priv fn bk_build_magma_basalt(stage: view StageVisualData, mut op: fletch_3d.Mes
                 vx3 = vx3 + 1.2f32
             }
         }
-        // Dark foreground volcanic boulders anchoring the bottom frame edge (clear of gaps)
-        let fg_x: f32 = 1.1f32
+        // Band 1: Lower cliff-flank lava-rim boulders framing cliff base below playable floor
+        let lr_x: f32 = 1.2f32
+        let lr_i: i32 = 0i32
+        while lr_x <= world_w3d - 1.0f32 {
+            let lr_in_gap = for gi in 0..gap_xs.len() {
+                let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
+                let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
+                if lr_x >= gx0 - 0.45f32 && lr_x <= gx1 + 0.45f32 { break true }
+            } else { false }
+            if !lr_in_gap {
+                let by = -0.42f32 + bk_hash(329i32, lr_i, 3i32) * 0.24f32
+                let bz = 1.16f32 + bk_hash(329i32, lr_i, 5i32) * 0.22f32
+                let bs = 0.72f32 + bk_hash(329i32, lr_i, 7i32) * 0.30f32
+                bk_volcanic_fg_boulder(mut op, math.Vec3.new(lr_x, by, bz), bs, 329i32 + lr_i * 19i32)
+            }
+            lr_x = lr_x + 2.6f32 + bk_hash(329i32, lr_i, 11i32) * 1.0f32
+            lr_i = lr_i + 1i32
+        }
+        // Band 2: Foreground bottom-edge framing volcanic boulders (visible inside 1280x720 frustum)
+        let fg_x: f32 = 1.6f32
         let fg_i: i32 = 0i32
-        while fg_x <= world_w3d - 1.0f32 {
+        while fg_x <= world_w3d - 1.2f32 {
             let fg_in_gap = for gi in 0..gap_xs.len() {
                 let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
                 let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
                 if fg_x >= gx0 - 0.55f32 && fg_x <= gx1 + 0.55f32 { break true }
             } else { false }
             if !fg_in_gap {
-                let fg_y = -1.16f32 + bk_hash(331i32, fg_i, 3i32) * 0.12f32
-                let fg_z = 2.65f32 + bk_hash(331i32, fg_i, 5i32) * 0.40f32
-                let fg_s = 0.68f32 + bk_hash(331i32, fg_i, 7i32) * 0.24f32
+                let fg_y = 0.12f32 + bk_hash(331i32, fg_i, 3i32) * 0.14f32
+                let fg_z = 2.55f32 + bk_hash(331i32, fg_i, 5i32) * 0.25f32
+                let fg_s = 0.78f32 + bk_hash(331i32, fg_i, 7i32) * 0.24f32
                 bk_volcanic_fg_boulder(mut op, math.Vec3.new(fg_x, fg_y, fg_z), fg_s, 331i32 + fg_i * 17i32)
             }
-            fg_x = fg_x + 4.8f32 + bk_hash(331i32, fg_i, 11i32) * 1.6f32
+            fg_x = fg_x + 5.4f32 + bk_hash(331i32, fg_i, 11i32) * 1.4f32
             fg_i = fg_i + 1i32
         }
         if stage.has_last_star {
@@ -828,24 +846,6 @@ priv fn bk_build_cloudspire_skyway(stage: view StageVisualData, mut op: fletch_3
             if bk_gap_has_fire_flame(stage, gx0, gx1) {
                 bk_ember_bedrock(mut op, mut em_warm, (gx0 + gx1) * 0.5f32, WATER_SURFACE_Y, FLOOR_Z_CENTER, gx1 - gx0)
             }
-        }
-        // Dark foreground volcanic boulders anchoring the bottom frame edge (clear of gaps)
-        let fg_x: f32 = 1.1f32
-        let fg_i: i32 = 0i32
-        while fg_x <= world_w3d - 1.0f32 {
-            let fg_in_gap = for gi in 0..gap_xs.len() {
-                let gx0 = mango_core.wx(gap_xs[gi].to_f64()).to_f32()
-                let gx1 = mango_core.wx((gap_xs[gi] + gap_w).to_f64()).to_f32()
-                if fg_x >= gx0 - 0.55f32 && fg_x <= gx1 + 0.55f32 { break true }
-            } else { false }
-            if !fg_in_gap {
-                let fg_y = -1.16f32 + bk_hash(331i32, fg_i, 3i32) * 0.12f32
-                let fg_z = 2.65f32 + bk_hash(331i32, fg_i, 5i32) * 0.40f32
-                let fg_s = 0.68f32 + bk_hash(331i32, fg_i, 7i32) * 0.24f32
-                bk_volcanic_fg_boulder(mut op, math.Vec3.new(fg_x, fg_y, fg_z), fg_s, 331i32 + fg_i * 17i32)
-            }
-            fg_x = fg_x + 4.8f32 + bk_hash(331i32, fg_i, 11i32) * 1.6f32
-            fg_i = fg_i + 1i32
         }
         if stage.has_last_star {
             let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()

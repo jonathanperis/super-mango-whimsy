@@ -1778,13 +1778,17 @@ priv fn build_stage_terrain_gpu_impl(
                         let fy = if is_meadow {
                             -1.12f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.14f32
                         } else {
-                            -0.98f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.12f32
+                            -0.10f32 + hash_unit(863i32, idx_f * 5i32 + kf, 5i32) * 0.14f32
                         }
-                        let fz = 3.25f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.20f32
+                        let fz = if is_meadow {
+                            3.25f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.20f32
+                        } else {
+                            2.95f32 + hash_unit(863i32, idx_f * 5i32 + kf, 3i32) * 0.25f32
+                        }
                         let fs = if is_meadow {
                             0.64f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.14f32
                         } else {
-                            0.84f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.18f32
+                            1.04f32 + hash_unit(863i32, idx_f * 5i32 + kf, 7i32) * 0.22f32
                         }
                         let yaw = (if kf == 0i32 { 0.24f32 } else { -0.28f32 }) + (hash_unit(863i32, idx_f * 5i32 + kf, 11i32) - 0.5f32) * 0.20f32
                         let rz = (kf.to_f32() - 0.5f32) * 0.18f32
@@ -1800,7 +1804,7 @@ priv fn build_stage_terrain_gpu_impl(
                 x_f = if is_meadow {
                     x_f + 7.4f32 + hash_unit(863i32, idx_f, 13i32) * 2.8f32
                 } else {
-                    x_f + 3.8f32 + hash_unit(863i32, idx_f, 13i32) * 1.6f32
+                    x_f + 3.4f32 + hash_unit(863i32, idx_f, 13i32) * 1.4f32
                 }
                 idx_f = idx_f + 1i32
             }
