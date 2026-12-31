@@ -105,6 +105,40 @@ pub struct BiomeKitGpu {
     pub extra_lights: Vec<mango_core.LocalLightInput>
 }
 
+pub fn BiomeKitGpu.empty() -> BiomeKitGpu {
+    BiomeKitGpu {
+        opaque_gpu: fletch_core.GpuMeshId.NONE,
+        opaque_chunks: [],
+        emissive_warm_gpu: fletch_core.GpuMeshId.NONE,
+        emissive_cool_gpu: fletch_core.GpuMeshId.NONE,
+        aurora_gpu: fletch_core.GpuMeshId.NONE,
+        fire_flame_gpu: fletch_core.GpuMeshId.NONE,
+        goal_halo_gpu: fletch_core.GpuMeshId.NONE,
+        ambient_motes_gpu: fletch_core.GpuMeshId.NONE,
+        wonder_ribbons_gpu: fletch_core.GpuMeshId.NONE,
+        wonder_ribbon_aqua_gpu: fletch_core.GpuMeshId.NONE,
+        wonder_sunburst_gpu: fletch_core.GpuMeshId.NONE,
+        wonder_seed_halo_gpu: fletch_core.GpuMeshId.NONE,
+        bloom_ring_gpu: fletch_core.GpuMeshId.NONE,
+        shadow_ring_gpu: fletch_core.GpuMeshId.NONE,
+        enemy_shadow_gpu: fletch_core.GpuMeshId.NONE,
+        spring_coil_gpu: fletch_core.GpuMeshId.NONE,
+        spring_cap_gpu: fletch_core.GpuMeshId.NONE,
+        platform_tile_gpu: fletch_core.GpuMeshId.NONE,
+        pinwheel_rotor_gpu: fletch_core.GpuMeshId.NONE,
+        wind_ribbon_gpu: fletch_core.GpuMeshId.NONE,
+        orrery_rotor_gpu: fletch_core.GpuMeshId.NONE,
+        bridge_rope_gpu: fletch_core.GpuMeshId.NONE,
+        fg_boughs_gpu: fletch_core.GpuMeshId.NONE,
+        comet_seg_gpu: fletch_core.GpuMeshId.NONE,
+        pinwheel_hubs: [],
+        orrery_hubs: [],
+        opaque_verts: 0u64,
+        emissive_verts: 0u64,
+        extra_lights: [],
+    }
+}
+
 pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
     if !k.opaque_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch_core.GpuMeshId.NONE }
     for ci in 0..k.opaque_chunks.len() {
