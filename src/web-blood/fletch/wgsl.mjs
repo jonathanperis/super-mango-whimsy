@@ -191,6 +191,7 @@ struct Ext3D {
 @group(2) @binding(0) var<uniform> env: EnvU;
 @group(2) @binding(1) var shadow_tex: texture_depth_2d;
 @group(2) @binding(2) var<uniform> ext: Ext3D;
+@group(2) @binding(3) var shadow_cmp: sampler_comparison;
 
 fn ext_is_active(e: Ext3D) -> bool {
   return e.pbr_ext.x > 0.5 || e.pbr_ext.y > 0.0 || e.pbr_ext.w > 0.0
@@ -305,11 +306,50 @@ fn eval_ggx_light(
   return (diff + spec + sss) * color_int.xyz * (max(color_int.w, 0.0) * atten);
 }
 
-fn vogel_sample(i: i32, total: i32, rot: f32) -> vec2f {
-  let r = sqrt((f32(i) + 0.5) / f32(total));
-  let th = f32(i) * 2.39996323 + rot;
-  return vec2f(cos(th) * r, sin(th) * r);
+fn sample_shadow_pcf4(u_center: f32, uvy: f32, ref_z: f32, tex_u: f32, tex_v: f32, u_min: f32, u_max: f32, v_min: f32, v_max: f32) -> f32 {
+  let hu = 0.5 * tex_u;
+  let hv = 0.5 * tex_v;
+  let u0 = clamp(u_center - hu, u_min, u_max);
+  let u1 = clamp(u_center + hu, u_min, u_max);
+  let v0 = clamp(uvy - hv, v_min, v_max);
+  let v1 = clamp(uvy + hv, v_min, v_max);
+  return 0.25 * (
+    textureSampleCompareLevel(shadow_tex, shadow_cmp, vec2f(u0, v0), ref_z) +
+    textureSampleCompareLevel(shadow_tex, shadow_cmp, vec2f(u1, v0), ref_z) +
+    textureSampleCompareLevel(shadow_tex, shadow_cmp, vec2f(u0, v1), ref_z) +
+    textureSampleCompareLevel(shadow_tex, shadow_cmp, vec2f(u1, v1), ref_z)
+  );
 }
+
+var<private> VOGEL_8_R: array<vec3f, 8> = array<vec3f, 8>(
+  vec3f(0.250000, 0.000000, 0.250000),
+  vec3f(-0.319290, 0.292496, 0.433013),
+  vec3f(0.048872, -0.556877, 0.559017),
+  vec3f(0.402444, 0.524918, 0.661438),
+  vec3f(-0.738535, -0.130636, 0.750000),
+  vec3f(0.699605, -0.445031, 0.829156),
+  vec3f(-0.234004, 0.870484, 0.901388),
+  vec3f(-0.446271, -0.859268, 0.968246),
+);
+
+var<private> VOGEL_16_R: array<vec3f, 16> = array<vec3f, 16>(
+  vec3f(0.176777, 0.000000, 0.176777),
+  vec3f(-0.225772, 0.206826, 0.306186),
+  vec3f(0.034558, -0.393771, 0.395285),
+  vec3f(0.284571, 0.371173, 0.467707),
+  vec3f(-0.522223, -0.092374, 0.530330),
+  vec3f(0.494695, -0.314685, 0.586302),
+  vec3f(-0.165466, 0.615525, 0.637377),
+  vec3f(-0.315561, -0.607594, 0.684653),
+  vec3f(0.684642, 0.250030, 0.728869),
+  vec3f(-0.712256, 0.294009, 0.770552),
+  vec3f(0.343355, -0.733729, 0.810093),
+  vec3f(0.253730, 0.808932, 0.847791),
+  vec3f(-0.764746, -0.443186, 0.883883),
+  vec3f(0.897134, -0.197232, 0.918559),
+  vec3f(-0.547507, 0.778772, 0.951972),
+  vec3f(-0.126487, -0.976090, 0.984251),
+);
 
 // Skybox3D channels evaluate as direct [0, 1] radiance so fog.sky_blend == 1.0 matches draw_skybox_3d seamlessly.
 fn apply_fog_3d(col: vec3f, wpos: vec3f, cam_pos: vec3f, hdr_max: f32, lin_col: bool) -> vec3f {
@@ -541,47 +581,58 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
         let sh_ndl = clamp(dot(sh_n, sh_l), 0.0, 1.0);
         let sh_tan = min(sqrt(max(1.0 - sh_ndl * sh_ndl, 0.0)) / max(sh_ndl, 0.22), 3.0);
         let slope_bias = bias * (1.0 + 2.2 * (1.0 - sh_ndl));
+        let tex_u = 1.0 / f32(dims.x);
+        let tex_v = 1.0 / f32(dims.y);
+        let u_scale = select(1.0, 0.5, use_csm);
+        let u_off = select(0.0, 0.5, use_csm && use_c1);
+        let u_min = u_off + 0.5 * tex_u;
+        let u_max = u_off + u_scale - 0.5 * tex_u;
+        let v_min = 0.5 * tex_v;
+        let v_max = 1.0 - 0.5 * tex_v;
+        let u_center = ux_loc * u_scale + u_off;
         if (ext.csm_params.z > 0.0) {
           let h = fract(sin(in.wpos.x * 12.9898 + in.wpos.z * 78.233) * 43758.5453);
           let rot = h * 6.2831853;
+          let ca = cos(rot);
+          let sa = sin(rot);
           let sr = ext.csm_params.z;
+          let sr_w = sr * env.shadow_params.w;
+          let casc_wf = f32(casc_w);
+          let dim_yf = f32(dims.y);
+          let sh_tan_16 = sh_tan * 1.6;
           var bsum = 0.0;
           var bcnt = 0.0;
           for (var bi = 0; bi < 8; bi++) {
-            let off = vogel_sample(bi, 8, rot);
-            let r_off = length(off) * sr * env.shadow_params.w;
-            let sb = slope_bias + r_off * sh_tan * 1.6;
-            let tx = clamp(i32(floor((ux_loc + off.x * sr * env.shadow_params.w) * f32(casc_w))) + x0, x0, x1);
-            let ty = clamp(i32(floor((uvy + off.y * sr * env.shadow_params.w) * f32(dims.y))), 0, dims.y - 1);
+            let vd = VOGEL_8_R[bi];
+            let ox = vd.x * ca - vd.y * sa;
+            let oy = vd.x * sa + vd.y * ca;
+            let sb = slope_bias + vd.z * sr_w * sh_tan_16;
+            let tx = clamp(i32(floor((ux_loc + ox * sr_w) * casc_wf)) + x0, x0, x1);
+            let ty = clamp(i32(floor((uvy + oy * sr_w) * dim_yf)), 0, dims.y - 1);
             let md = textureLoad(shadow_tex, vec2i(tx, ty), 0);
             if (ndc.z - sb > md) { bsum += md; bcnt += 1.0; }
           }
           if (bcnt > 0.0) {
             let avgb = bsum / bcnt;
             let pen = clamp((ndc.z - avgb) / max(avgb, 0.02), 0.15, 1.5) * ext.csm_params.z;
-            var occ = 0.0;
+            let pen_w = pen * env.shadow_params.w;
+            var lit_sum = 0.0;
             for (var pi = 0; pi < 16; pi++) {
-              let off = vogel_sample(pi, 16, rot);
-              let r_off = length(off) * pen * env.shadow_params.w;
-              let sb = slope_bias + r_off * sh_tan * 1.6;
-              let tx = clamp(i32(floor((ux_loc + off.x * pen * env.shadow_params.w) * f32(casc_w))) + x0, x0, x1);
-              let ty = clamp(i32(floor((uvy + off.y * pen * env.shadow_params.w) * f32(dims.y))), 0, dims.y - 1);
-              let md = textureLoad(shadow_tex, vec2i(tx, ty), 0);
-              if (ndc.z - sb > md) { occ += 1.0; }
+              let vd = VOGEL_16_R[pi];
+              let ox = vd.x * ca - vd.y * sa;
+              let oy = vd.x * sa + vd.y * ca;
+              let sb = slope_bias + vd.z * pen_w * sh_tan_16;
+              let suv = vec2f(
+                clamp(u_center + ox * pen_w * u_scale, u_min, u_max),
+                clamp(uvy + oy * pen_w, v_min, v_max),
+              );
+              lit_sum += textureSampleCompareLevel(shadow_tex, shadow_cmp, suv, max(ndc.z - sb, 0.0));
             }
-            sh = 1.0 - (occ / 16.0) * env.shadow_params.z;
+            sh = 1.0 - (1.0 - lit_sum * 0.0625) * env.shadow_params.z;
           }
         } else {
-          let base = vec2i(i32(floor(ux_loc * f32(casc_w))) + x0, i32(floor(uvy * f32(dims.y))));
-          var occ = 0.0;
-          for (var dy = -1; dy <= 1; dy++) {
-            for (var dx = -1; dx <= 1; dx++) {
-              let sc = vec2i(clamp(base.x + dx, x0, x1), clamp(base.y + dy, 0, dims.y - 1));
-              let md = textureLoad(shadow_tex, sc, 0);
-              if (ndc.z - slope_bias > md) { occ += 1.0; }
-            }
-          }
-          sh = 1.0 - (occ / 9.0) * env.shadow_params.z;
+          let lit_s = sample_shadow_pcf4(u_center, uvy, max(ndc.z - slope_bias, 0.0), tex_u, tex_v, u_min, u_max, v_min, v_max);
+          sh = 1.0 - (1.0 - lit_s) * env.shadow_params.z;
         }
       }
     }
@@ -703,7 +754,12 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
     if (out_pbr.a <= 0.0) { discard; }
     return out_pbr;
   }
-  let hdr_max = select(1.0, 65504.0, u3.l3_cone.w > 0.5);
+  return finish_vlit(in, sh);
+}
+
+fn finish_vlit(in: Vary3D, sh: f32) -> vec4f {
+  let hdr_on = u3.l3_cone.w > 0.5;
+  let hdr_max = select(1.0, 65504.0, hdr_on);
   var lit = in.other + in.dir0 * sh;
   if (env.sky_zenith.w > 0.5 && env.sky_horizon.w > 0.0) {
     let use_env_t = env.sky_zenith.w > 1.5;
@@ -724,6 +780,32 @@ struct F3dSkinBones { cols: array<vec4f, 256> };
   let out_col = textureSample(tex, samp, in.uv) * vec4f(clamp(lit, vec3f(0.0), vec3f(hdr_max)), in.alpha);
   if (out_col.a <= 0.0) { discard; }
   return out_col;
+}
+
+@fragment fn fs_3d_vlit(in: Vary3D) -> @location(0) vec4f {
+  var sh = 1.0;
+  if (env.shadow_params.x > 0.5) {
+    let lc = env.light_vp * vec4f(in.wpos, 1.0);
+    if (lc.w > 1e-6) {
+      let ndc = lc.xyz / lc.w;
+      let ux = ndc.x * 0.5 + 0.5;
+      let uvy = 0.5 - ndc.y * 0.5;
+      if (ndc.z >= 0.0 && ndc.z <= 1.0 && ux >= 0.0 && ux <= 1.0 && uvy >= 0.0 && uvy <= 1.0) {
+        let dims = vec2f(textureDimensions(shadow_tex));
+        let tu = 1.0 / dims.x;
+        let tv = 1.0 / dims.y;
+        let sh_nl = length(in.wnrm);
+        let sh_n = select(vec3f(0.0, 1.0, 0.0), in.wnrm / sh_nl, sh_nl > 1e-8);
+        let sh_ll = length(u3.l0_dir_range.xyz);
+        let sh_l = select(vec3f(0.0, 1.0, 0.0), u3.l0_dir_range.xyz / sh_ll, sh_ll > 1e-8);
+        let sh_ndl = clamp(dot(sh_n, sh_l), 0.0, 1.0);
+        let slope_bias = env.shadow_params.y * (1.0 + 2.2 * (1.0 - sh_ndl));
+        let lit_s = sample_shadow_pcf4(ux, uvy, max(ndc.z - slope_bias, 0.0), tu, tv, 0.5 * tu, 1.0 - 0.5 * tu, 0.5 * tv, 1.0 - 0.5 * tv);
+        sh = 1.0 - (1.0 - lit_s) * env.shadow_params.z;
+      }
+    }
+  }
+  return finish_vlit(in, sh);
 }
 `;
 
@@ -1158,35 +1240,41 @@ fn bloom_tap(uv: vec2f, thr: f32) -> vec3f {
         let gy = (dd - du) * 0.5;
         let sn = normalize(vec3f(gx * 24.0, gy * 24.0, -1.0));
         let up_w = clamp(-sn.y * 4.0 + 0.65, 0.0, 1.0);
+        if (up_w <= 0.0) {
+          col = c0;
+        } else {
         let raw_rd = vec2f(-2.0 * sn.z * sn.x, -2.0 * sn.z * sn.y - 0.15);
         let rd_len = length(raw_rd);
         let safe_len = max(rd_len, 0.0001);
         let rdir = select(vec2f(0.0, -1.0), raw_rd / safe_len, rd_len > 0.0001);
         let step_px = max(pfx.p.y, 4.0) * 0.125;
         let ray_dz = max((gx * rdir.x + gy * rdir.y) * step_px * 0.55, 0.0);
-        let suv1 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 1.0); let rd1 = d0 + ray_dz * 1.0; let sd1 = sample_depth_clamped(suv1); let ok1 = suv1.x > 0.01 && suv1.x < 0.99 && suv1.y > 0.01 && suv1.y < 0.99 && sd1 < 0.999 && sd1 < (rd1 - 0.0005) && (rd1 - sd1) < pfx.p.z && (d0 - sd1) < pfx.p.z;
-        let suv2 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 2.0); let rd2 = d0 + ray_dz * 2.0; let sd2 = sample_depth_clamped(suv2); let ok2 = suv2.x > 0.01 && suv2.x < 0.99 && suv2.y > 0.01 && suv2.y < 0.99 && sd2 < 0.999 && sd2 < (rd2 - 0.0005) && (rd2 - sd2) < pfx.p.z && (d0 - sd2) < pfx.p.z;
-        let suv3 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 3.0); let rd3 = d0 + ray_dz * 3.0; let sd3 = sample_depth_clamped(suv3); let ok3 = suv3.x > 0.01 && suv3.x < 0.99 && suv3.y > 0.01 && suv3.y < 0.99 && sd3 < 0.999 && sd3 < (rd3 - 0.0005) && (rd3 - sd3) < pfx.p.z && (d0 - sd3) < pfx.p.z;
-        let suv4 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 4.0); let rd4 = d0 + ray_dz * 4.0; let sd4 = sample_depth_clamped(suv4); let ok4 = suv4.x > 0.01 && suv4.x < 0.99 && suv4.y > 0.01 && suv4.y < 0.99 && sd4 < 0.999 && sd4 < (rd4 - 0.0005) && (rd4 - sd4) < pfx.p.z && (d0 - sd4) < pfx.p.z;
-        let suv5 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 5.0); let rd5 = d0 + ray_dz * 5.0; let sd5 = sample_depth_clamped(suv5); let ok5 = suv5.x > 0.01 && suv5.x < 0.99 && suv5.y > 0.01 && suv5.y < 0.99 && sd5 < 0.999 && sd5 < (rd5 - 0.0005) && (rd5 - sd5) < pfx.p.z && (d0 - sd5) < pfx.p.z;
-        let suv6 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 6.0); let rd6 = d0 + ray_dz * 6.0; let sd6 = sample_depth_clamped(suv6); let ok6 = suv6.x > 0.01 && suv6.x < 0.99 && suv6.y > 0.01 && suv6.y < 0.99 && sd6 < 0.999 && sd6 < (rd6 - 0.0005) && (rd6 - sd6) < pfx.p.z && (d0 - sd6) < pfx.p.z;
-        let suv7 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 7.0); let rd7 = d0 + ray_dz * 7.0; let sd7 = sample_depth_clamped(suv7); let ok7 = suv7.x > 0.01 && suv7.x < 0.99 && suv7.y > 0.01 && suv7.y < 0.99 && sd7 < 0.999 && sd7 < (rd7 - 0.0005) && (rd7 - sd7) < pfx.p.z && (d0 - sd7) < pfx.p.z;
-        let suv8 = in.uv + vec2f(rdir.x * tx, rdir.y * ty) * (step_px * 8.0); let rd8 = d0 + ray_dz * 8.0; let sd8 = sample_depth_clamped(suv8); let ok8 = suv8.x > 0.01 && suv8.x < 0.99 && suv8.y > 0.01 && suv8.y < 0.99 && sd8 < 0.999 && sd8 < (rd8 - 0.0005) && (rd8 - sd8) < pfx.p.z && (d0 - sd8) < pfx.p.z;
-        var hit_uv = in.uv; var hit_f = 0.0;
-        if (ok1) { hit_uv = suv1; hit_f = 8.0 / 9.0; }
-        else if (ok2) { hit_uv = suv2; hit_f = 7.0 / 9.0; }
-        else if (ok3) { hit_uv = suv3; hit_f = 6.0 / 9.0; }
-        else if (ok4) { hit_uv = suv4; hit_f = 5.0 / 9.0; }
-        else if (ok5) { hit_uv = suv5; hit_f = 4.0 / 9.0; }
-        else if (ok6) { hit_uv = suv6; hit_f = 3.0 / 9.0; }
-        else if (ok7) { hit_uv = suv7; hit_f = 2.0 / 9.0; }
-        else if (ok8) { hit_uv = suv8; hit_f = 1.0 / 9.0; }
-        let ex = min(hit_uv.x, 1.0 - hit_uv.x);
-        let ey = min(hit_uv.y, 1.0 - hit_uv.y);
-        let ef = clamp(min(ex, ey) * pfx.p.w * 4.0, 0.0, 1.0);
-        let hw = clamp(hit_f * ef * up_w * pfx.p.x, 0.0, 1.0);
-        let hc = sample_clamped(hit_uv).rgb * tr;
-        col = vec4f(mix(c0.rgb, hc, hw), c0.a);
+        let step_uv = vec2f(rdir.x * tx, rdir.y * ty) * step_px;
+        var hit_uv = in.uv;
+        var hit_f = 0.0;
+        for (var si = 1; si <= 8; si++) {
+          let sf = f32(si);
+          let suv = in.uv + step_uv * sf;
+          if (suv.x <= 0.01 || suv.x >= 0.99 || suv.y <= 0.01 || suv.y >= 0.99) { break; }
+          let rd = d0 + ray_dz * sf;
+          let sd = sample_depth_clamped(suv);
+          if (sd < 0.999 && sd < (rd - 0.0005) && (rd - sd) < pfx.p.z && (d0 - sd) < pfx.p.z) {
+            hit_uv = suv;
+            hit_f = f32(9 - si) / 9.0;
+            break;
+          }
+        }
+        if (hit_f <= 0.0) {
+          col = c0;
+        } else {
+          let ex = min(hit_uv.x, 1.0 - hit_uv.x);
+          let ey = min(hit_uv.y, 1.0 - hit_uv.y);
+          let ef = clamp(min(ex, ey) * pfx.p.w * 4.0, 0.0, 1.0);
+          let hw = clamp(hit_f * ef * up_w * pfx.p.x, 0.0, 1.0);
+          let hc = sample_clamped(hit_uv).rgb * tr;
+          col = vec4f(mix(c0.rgb, hc, hw), c0.a);
+        }
+        }
       }
     }
     case 15: {
@@ -1326,6 +1414,12 @@ export function buildMipLevelRgba(prev, pw, ph, srgb) {
   return { data: out, w: nw, h: nh };
 }
 
+export function shaderCacheKey(slot, gen) {
+  const s = slot >>> 0;
+  const g = gen >>> 0;
+  return (s < 65536 && g < 134217728) ? (g * 65536 + s) : `${s}:${g}`;
+}
+
 export function createM15WebGpuLayouts(device, sizes) {
   const {
     UNIFORMS_3D_BYTES, M15_ENV_BYTES, M15_EXT3D_BYTES,
@@ -1397,11 +1491,12 @@ export function createM15WebGpuLayouts(device, sizes) {
   const bufE = (b, v, minBindingSize, dyn = false) => ({ binding: b, visibility: v, buffer: minBindingSize ? (dyn ? { type: "uniform", hasDynamicOffset: true, minBindingSize } : { type: "uniform", minBindingSize }) : { type: "uniform" } });
   const texE = (b, v, sampleType = "float") => ({ binding: b, visibility: v, texture: { sampleType } });
   const smpE = (b, v) => ({ binding: b, visibility: v, sampler: { type: "filtering" } });
+  const cmpSmpE = (b, v) => ({ binding: b, visibility: v, sampler: { type: "comparison" } });
   const bglShadow = mkBgl([bufE(0, SV, 0)]);
   const bglU3 = mkBgl([bufE(0, SVF, UNIFORMS_3D_BYTES, true)]);
   const bglPfxTex = mkBgl([smpE(0, SF), texE(1, SF), texE(2, SF, "depth")]);
   const bglTex3 = mkBgl([smpE(0, SF), texE(1, SF), texE(2, SF), texE(3, SF), texE(4, SF), smpE(5, SF), smpE(6, SF), smpE(7, SF), texE(8, SF), smpE(9, SF)]);
-  const bglEnv = mkBgl([bufE(0, SVF, M15_ENV_BYTES), texE(1, SF, "depth"), bufE(2, SVF, M15_EXT3D_BYTES, true)]);
+  const bglEnv = mkBgl([bufE(0, SVF, M15_ENV_BYTES), texE(1, SF, "depth"), bufE(2, SVF, M15_EXT3D_BYTES, true), cmpSmpE(3, SF)]);
   const bglC3dU = mkBgl([bufE(0, SVF, M15_C3D_SCENE_BYTES, true), bufE(1, SVF, M15_C3D_PARAMS_BYTES, true), bufE(2, SF, M15_ENV_BYTES), bufE(3, SF, M15_EXT3D_BYTES, true)]);
   const c3dTexEntries = [smpE(0, SF), texE(1, SF)];
   for (let i = 0; i < 8; i++) c3dTexEntries.push(texE(2 + i * 2, SVF), smpE(3 + i * 2, SVF));
@@ -1475,16 +1570,17 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
     return shadowPipes[mode];
   };
   const dynPipe3Cache = new Map();
-  const getDynPipe3 = (fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
-    const key = `${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${isSkinned ? 1 : 0}`;
+  const getDynPipe3 = (fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false, isVlit = false) => {
+    const key = `${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${isSkinned ? 1 : 0}:${isVlit ? 1 : 0}`;
     let p = dynPipe3Cache.get(key);
     if (!p) {
       const entryPt = isSkinned ? "vs_3d_skin_inst" : (hasInst ? "vs_3d_inst" : "vs_3d");
       const bufs = isSkinned ? [v3Layout, instLayout, skinLayout] : (hasInst ? [v3Layout, instLayout] : [v3Layout]);
+      const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
       p = device.createRenderPipeline({
         layout: isSkinned ? dynSkinPipe3Layout : dynPipe3Layout,
         vertex: { module: mod3, entryPoint: entryPt, buffers: bufs },
-        fragment: { module: mod3, entryPoint: "fs_3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
+        fragment: { module: mod3, entryPoint: isVlit ? "fs_3d_vlit" : "fs_3d", targets: [bi === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[bi] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
@@ -1498,16 +1594,18 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
     let holder = pipeCache.get(key);
     if (!holder) {
       const p2 = [null, null, null, null, null, null, null];
+      const p2Depth = new Map();
       const p2St = new Map();
       const pPfx = [null, null, null, null, null, null, null];
+      const pPfxDepth = new Map();
       const pPfxSt = new Map();
       let pSky = null;
       holder = {
         fmt,
         depthFmt,
-        getP3: (bi) => getDynPipe3(fmt, depthFmt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
-        getP3Inst: (bi) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
-        getP3SkinInst: (bi) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true),
+        getP3: (bi, isVlit = false) => getDynPipe3(fmt, depthFmt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false, isVlit),
+        getP3Inst: (bi, isVlit = false) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false, isVlit),
+        getP3SkinInst: (bi, isVlit = false) => getDynPipe3(fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true, isVlit),
         getPSky() {
           if (!pSky) {
             pSky = device.createRenderPipeline({
@@ -1520,11 +1618,11 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
           }
           return pSky;
         },
-        getP2(blendIdx, stMode = -1) {
+        getP2(blendIdx, stMode = -1, depthOnlyFmt = null) {
           const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
           if (stMode >= 0) {
             const sm = (stMode >= 1 && stMode <= 4) ? stMode : 0;
-            const k = `${bi}:${sm}`;
+            const k = bi * 8 + sm;
             let p = p2St.get(k);
             if (!p) {
               p = device.createRenderPipeline({
@@ -1538,6 +1636,21 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
             }
             return p;
           }
+          if (depthOnlyFmt) {
+            const k = `${bi}:${depthOnlyFmt}`;
+            let p = p2Depth.get(k);
+            if (!p) {
+              p = device.createRenderPipeline({
+                layout: pipe2Layout,
+                vertex: { module: mod2, entryPoint: "vs_2d", buffers: [v2Layout] },
+                fragment: { module: mod2, entryPoint: "fs_main", targets: [webgpuColorTarget2d(fmt, bi, 0)] },
+                primitive: { topology: "triangle-list", cullMode: "none" },
+                depthStencil: { format: depthOnlyFmt, depthWriteEnabled: false, depthCompare: "always" },
+              });
+              p2Depth.set(k, p);
+            }
+            return p;
+          }
           if (!p2[bi]) {
             p2[bi] = device.createRenderPipeline({
               layout: pipe2Layout,
@@ -1548,7 +1661,7 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
           }
           return p2[bi];
         },
-        getPPfx(blendIdx, withStencil = false) {
+        getPPfx(blendIdx, withStencil = false, depthOnlyFmt = null) {
           const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
           if (withStencil) {
             let p = pPfxSt.get(bi);
@@ -1561,6 +1674,21 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
                 depthStencil: webgpuDepthStencil2d(0),
               });
               pPfxSt.set(bi, p);
+            }
+            return p;
+          }
+          if (depthOnlyFmt) {
+            const k = `${bi}:${depthOnlyFmt}`;
+            let p = pPfxDepth.get(k);
+            if (!p) {
+              p = device.createRenderPipeline({
+                layout: pipePfxLayout,
+                vertex: { module: modPfx, entryPoint: "vs_pfx", buffers: [pfxVLayout] },
+                fragment: { module: modPfx, entryPoint: "fs_pfx", targets: [webgpuColorTarget2d(fmt, bi, 0)] },
+                primitive: { topology: "triangle-list", cullMode: "none" },
+                depthStencil: { format: depthOnlyFmt, depthWriteEnabled: false, depthCompare: "always" },
+              });
+              pPfxDepth.set(k, p);
             }
             return p;
           }
@@ -1589,7 +1717,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
   } = layouts;
   const { c3dShaderCache, c2dShaderCache, c3dDynPipeCache } = caches;
   const getC3dShadowPipes = (slot, gen) => {
-    const skey = `${slot}:${gen}`;
+    const skey = shaderCacheKey(slot, gen);
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
     if (!entry.shadowPipes) {
@@ -1614,7 +1742,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     return entry.shadowPipes;
   };
   const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
-    const skey = `${slot}:${gen}`;
+    const skey = shaderCacheKey(slot, gen);
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
     const useSkin = Boolean(isSkinned && entry.hasSkin);
@@ -1627,19 +1755,21 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
           ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
           : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
       const entryPt = useSkin ? "vs_c3d_skin_inst" : (hasInst ? "vs_c3d_inst" : "vs_c3d");
+      const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
       p = device.createRenderPipeline({
         layout: useSkin ? c3dSkinPipeLayout : c3dPipeLayout,
         vertex: { module: entry.mod, entryPoint: entryPt, buffers: bufs },
-        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [blendIdx === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[blendIdx] }] },
+        fragment: { module: entry.mod, entryPoint: "fs_c3d", targets: [bi === 4 ? { format: fmt } : { format: fmt, blend: M15_WEBGPU_BLENDS[bi] }] },
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
       c3dDynPipeCache.set(key, p);
+      if (entry.dynKeys) entry.dynKeys.push(key);
     }
     return p;
   };
   const getC3dPipes = (slot, gen, fmt, depthFmt) => {
-    const skey = `${slot}:${gen}`;
+    const skey = shaderCacheKey(slot, gen);
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
     const pkey = `${fmt}:${depthFmt}`;
@@ -1656,13 +1786,13 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     }
     return holder;
   };
-  const getC2dPipe = (slot, gen, fmt, blendIdx, stMode = -1) => {
-    const skey = `${slot}:${gen}`;
+  const getC2dPipe = (slot, gen, fmt, blendIdx, stMode = -1, depthOnlyFmt = null) => {
+    const skey = shaderCacheKey(slot, gen);
     const entry = c2dShaderCache.get(skey);
     if (!entry) return null;
     const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
     const sm = stMode >= 0 ? ((stMode >= 1 && stMode <= 4) ? stMode : 0) : -1;
-    const pkey = `${fmt}:${bi}:${sm}`;
+    const pkey = `${fmt}:${bi}:${sm}:${depthOnlyFmt || ""}`;
     let p = entry.pipes.get(pkey);
     if (!p) {
       const desc = {
@@ -1672,6 +1802,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
         primitive: { topology: "triangle-list", cullMode: "none" },
       };
       if (sm >= 0) desc.depthStencil = webgpuDepthStencil2d(sm);
+      else if (depthOnlyFmt) desc.depthStencil = { format: depthOnlyFmt, depthWriteEnabled: false, depthCompare: "always" };
       p = device.createRenderPipeline(desc);
       entry.pipes.set(pkey, p);
     }

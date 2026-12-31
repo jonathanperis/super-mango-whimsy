@@ -82,13 +82,20 @@ function createDemoAudioHost(e, mixFn, getStatePtr, onAudioStop, { withSlice = f
   };
 }
 
-function runDemoLoop(stepOnce, dispose, initialTs) {
+function runDemoLoop(stepOnce, dispose, initialTs, isDisposed = () => false) {
   let rafId = 0;
   let stopped = false;
   const tick = (ts) => {
-    if (stopped) return;
-    stepOnce(ts);
-    if (stopped) return;
+    if (stopped || isDisposed()) { stopped = true; return; }
+    try {
+      stepOnce(ts);
+    } catch (err) {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+      dispose();
+      throw err;
+    }
+    if (stopped || isDisposed()) { stopped = true; return; }
     rafId = requestAnimationFrame(tick);
   };
   try {
@@ -363,7 +370,7 @@ export async function mountNebulaWeb({
     backend.dispose();
     freeNebulaScratch(e, s);
   };
-  stopLoop = runDemoLoop(stepFrame, dispose, lastTs);
+  stopLoop = runDemoLoop(stepFrame, dispose, lastTs, () => disposed);
   const sendAction = (action) => {
     if (action === "cam") pressedMask |= 32;
     else if (action === "dsp") pressedMask |= 64;
@@ -372,7 +379,7 @@ export async function mountNebulaWeb({
     else if (action === "boost") pressedMask |= 16;
   };
   return {
-    backend: backend.name,
+    get backend() { return backend.name; },
     playMusicSlice: audioHost.playSlice,
     sendAction,
     startAudioStream: (sr = 48000) => audioHost.streamer.start(sr),
@@ -442,12 +449,20 @@ export async function mountTerraWeb({
   canvas.width = width;
   canvas.height = height;
   const s = allocTerraScratch(e);
+  const hasSession = typeof e.terra_web_session_create === "function"
+    && typeof e.terra_web_session_frame_v2 === "function"
+    && typeof e.terra_web_session_destroy === "function";
+  let sessionH = 0n;
   let backend = null;
   let texWarm = false;
   let curCanvas = canvas;
   let bindCanvas = () => {};
   try {
     e.terra_web_init(42, s.state.p);
+    if (hasSession) {
+      sessionH = BigInt(e.terra_web_session_create(42, width >>> 0, height >>> 0));
+      if (!sessionH) throw new Error("terra_web_session_create failed");
+    }
     backend = await createM15WebRenderer({
       canvas, width, height, preferredBackend,
       onContextRestored: () => { texWarm = false; },
@@ -458,6 +473,7 @@ export async function mountTerraWeb({
       onDeviceLost: (info) => { texWarm = false; console.warn("[fletch] WebGPU device lost:", info?.message || info?.reason || info); },
     });
   } catch (err) {
+    if (sessionH) { e.terra_web_session_destroy(sessionH); sessionH = 0n; }
     freeNebulaScratch(e, s);
     throw err;
   }
@@ -507,6 +523,7 @@ export async function mountTerraWeb({
   const onTWheel = (ev) => { ev.preventDefault(); if (terraZoom <= 0) terraZoom = 11.2; terraZoom = Math.max(6.0, Math.min(20.0, terraZoom + ev.deltaY * 0.01)); };
   window.addEventListener("pointermove", onTMove);
   window.addEventListener("pointerup", onTUp);
+  window.addEventListener("pointercancel", onTUp);
   const onKeyUp = (ev) => {
     const b = keyBit(ev.code);
     if (b) keyMask &= ~b;
@@ -514,6 +531,7 @@ export async function mountTerraWeb({
   const onBlur = () => {
     keyMask = 0;
     pressedMask = 0;
+    tDragging = false;
     tTouchDown = false;
   };
   let tTouchDown = false;
@@ -599,10 +617,23 @@ export async function mountTerraWeb({
     const tFlags = terraInspector | terraShockwave;
     terraShockwave = 0;
     const wt0 = performance.now();
-    if (callTerraFrame(e, s, dt, width, height, terraYaw, terraPitch, terraZoom, tFlags)) {
+    const lim = s.lim || M15_DEFAULT_LIMITS;
+    const okTerra = sessionH
+      ? (e.terra_web_session_frame_v2(
+        sessionH, s.state.p, s.input.p, dt, width >>> 0, height >>> 0,
+        terraYaw, terraPitch, terraZoom, tFlags >>> 0,
+        s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
+        s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
+        s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
+        s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
+        s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
+        s.env.p, s.sky.p, s.ehdr.p, s.ext3d.p,
+      ) >>> 0)
+      : callTerraFrame(e, s, dt, width, height, terraYaw, terraPitch, terraZoom, tFlags);
+    if (okTerra) {
       const wt = performance.now() - wt0;
       smoothWasmMs = smoothWasmMs === 0 ? wt : smoothWasmMs * 0.8 + wt * 0.2;
-      if (typeof e.terra_web_frame_v2 === "function" && backend.setExt3D) {
+      if ((sessionH || typeof e.terra_web_frame_v2 === "function") && backend.setExt3D) {
         backend.setExt3D(readM15Ext3D(e.memory, s.ext3d.p));
       }
       const out = backend.renderPrepared(e, s);
@@ -625,11 +656,13 @@ export async function mountTerraWeb({
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("pointermove", onTMove);
     window.removeEventListener("pointerup", onTUp);
+    window.removeEventListener("pointercancel", onTUp);
     bindCanvas(curCanvas, false);
     backend.dispose();
+    if (sessionH) { e.terra_web_session_destroy(sessionH); sessionH = 0n; }
     freeNebulaScratch(e, s);
   };
-  stopLoop = runDemoLoop(stepFrame, dispose, lastTs);
+  stopLoop = runDemoLoop(stepFrame, dispose, lastTs, () => disposed);
   const sendAction = (action) => {
     if (action === "cam") { pressedMask |= 64; terraZoom = 0; }
     else if (action === "shadows") pressedMask |= 128;
@@ -638,7 +671,7 @@ export async function mountTerraWeb({
     else if (action === "shockwave") terraShockwave = 2;
   };
   return {
-    backend: backend.name,
+    get backend() { return backend.name; },
     playMusicSlice: audioHost.playSlice,
     sendAction,
     startAudioStream: (sr = 48000) => audioHost.streamer.start(sr),
@@ -738,6 +771,7 @@ export async function mountCollisionArenaWeb({
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
   bindCanvas = (c, on) => {
     const fn = on ? "addEventListener" : "removeEventListener";
     c[fn]("pointerdown", onDown);
@@ -796,12 +830,13 @@ export async function mountCollisionArenaWeb({
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
     bindCanvas(curCanvas, false);
     backend.dispose();
     freeNebulaScratch(e, s);
   };
 
-  stopLoop = runDemoLoop(stepFrame, dispose, lastTs);
+  stopLoop = runDemoLoop(stepFrame, dispose, lastTs, () => disposed);
 
   const sendAction = (action) => {
     switch (action) {
@@ -818,7 +853,7 @@ export async function mountCollisionArenaWeb({
     }
   };
   return {
-    backend: backend.name,
+    get backend() { return backend.name; },
     sendAction,
     startAudioStream: (sr = 48000) => audioHost.streamer.start(sr),
     stopAudioStream: () => audioHost.streamer.stop(),
@@ -850,6 +885,10 @@ export async function mountShowcaseWeb({
     return b;
   };
   let texWarm = false;
+  const hasSession = typeof e.fletch_web_showcase_session_create === "function"
+    && typeof e.fletch_web_showcase_session_frame === "function"
+    && typeof e.fletch_web_showcase_session_destroy === "function";
+  let sessionH = 0n;
   let ext3, cdesc, cdraw, csrc, c2desc, c2draw, c2src, v3t, tmd, tmt, tc;
   let backend = null;
   let curCanvas = canvas;
@@ -859,6 +898,10 @@ export async function mountShowcaseWeb({
     cdesc = must(16 * 40); cdraw = must(32 * 1552); csrc = must(262144);
     c2desc = must(8 * 32); c2draw = must(8 * 368); c2src = must(65536);
     v3t = must(lim.maxV3 * 16); tmd = must(8 * 16); tmt = must(lim.maxV3 * 16); tc = must(16);
+    if (hasSession) {
+      sessionH = BigInt(e.fletch_web_showcase_session_create(width >>> 0, height >>> 0));
+      if (!sessionH) throw new Error("fletch_web_showcase_session_create failed");
+    }
     backend = await createM15WebRenderer({
       canvas, width, height, preferredBackend,
       onContextRestored: () => { texWarm = false; },
@@ -869,6 +912,7 @@ export async function mountShowcaseWeb({
       onDeviceLost: (info) => { texWarm = false; console.warn("[fletch] WebGPU device lost:", info?.message || info?.reason || info); },
     });
   } catch (err) {
+    if (sessionH) { e.fletch_web_showcase_session_destroy(sessionH); sessionH = 0n; }
     for (const b of extras) e.blood_free(b.p, b.n);
     freeM15Scratch(e, s);
     throw err;
@@ -891,7 +935,7 @@ export async function mountShowcaseWeb({
 
   const onKeyDown = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
-    if (ev.code === "KeyL") { flags ^= 1; texWarm = false; }
+    if (ev.code === "KeyL") { flags ^= 1; if (!sessionH) texWarm = false; }
     else if (ev.code === "KeyV") flags ^= 2;
     else if (ev.code === "KeyR") { yaw = 0.45; pitch = 0.21; zoom = 9.4; autoOrbit = true; }
   };
@@ -906,6 +950,7 @@ export async function mountShowcaseWeb({
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
   bindCanvas = (c, on) => {
     const fn = on ? "addEventListener" : "removeEventListener";
     c[fn]("pointerdown", onDown);
@@ -920,21 +965,34 @@ export async function mountShowcaseWeb({
     simTime += dt;
     if (autoOrbit) yaw += dt * 0.16;
     const envMode = flags & 1;
-    if (envMode !== lastEnvMode) texWarm = false;
+    if (!sessionH && envMode !== lastEnvMode) texWarm = false;
     const callFlags = ((flags & 0x7FFFFFFF) | (texWarm ? 0x80000000 : 0)) >>> 0;
     const wt0 = performance.now();
-    const ok = e.fletch_web_build_showcase_frame(
-      width >>> 0, height >>> 0, simTime, yaw, pitch, zoom, callFlags,
-      s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
-      s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
-      s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
-      s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
-      s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
-      s.env.p, s.sky.p, s.ehdr.p,
-      ext3.p, cdesc.p, 16, cdraw.p, 32, csrc.p, 262144,
-      c2desc.p, 8, c2draw.p, 8, c2src.p, 65536,
-      v3t.p, lim.maxV3 * 4, tmd.p, 8 * 4, tmt.p, lim.maxV3 * 4, tc.p, 4,
-    ) >>> 0;
+    const ok = sessionH
+      ? (e.fletch_web_showcase_session_frame(
+        sessionH, width >>> 0, height >>> 0, simTime, yaw, pitch, zoom, callFlags,
+        s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
+        s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
+        s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
+        s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
+        s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
+        s.env.p, s.sky.p, s.ehdr.p,
+        ext3.p, cdesc.p, 16, cdraw.p, 32, csrc.p, 262144,
+        c2desc.p, 8, c2draw.p, 8, c2src.p, 65536,
+        v3t.p, lim.maxV3 * 4, tmd.p, 8 * 4, tmt.p, lim.maxV3 * 4, tc.p, 4,
+      ) >>> 0)
+      : (e.fletch_web_build_showcase_frame(
+        width >>> 0, height >>> 0, simTime, yaw, pitch, zoom, callFlags,
+        s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
+        s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
+        s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
+        s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
+        s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
+        s.env.p, s.sky.p, s.ehdr.p,
+        ext3.p, cdesc.p, 16, cdraw.p, 32, csrc.p, 262144,
+        c2desc.p, 8, c2draw.p, 8, c2src.p, 65536,
+        v3t.p, lim.maxV3 * 4, tmd.p, 8 * 4, tmt.p, lim.maxV3 * 4, tc.p, 4,
+      ) >>> 0);
     const wasmBuildMs = performance.now() - wt0;
     if (ok) {
       const eh = new Uint32Array(e.memory.buffer, s.ehdr.p, 16);
@@ -976,18 +1034,20 @@ export async function mountShowcaseWeb({
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
     bindCanvas(curCanvas, false);
     backend.dispose();
+    if (sessionH) { e.fletch_web_showcase_session_destroy(sessionH); sessionH = 0n; }
     for (const b of extras) e.blood_free(b.p, b.n);
     freeM15Scratch(e, s);
   };
-  stopLoop = runDemoLoop(stepFrame, dispose, lastTs);
+  stopLoop = runDemoLoop(stepFrame, dispose, lastTs, () => disposed);
   const sendAction = (action) => {
-    if (action === "lighting") { flags ^= 1; texWarm = false; }
+    if (action === "lighting") { flags ^= 1; if (!sessionH) texWarm = false; }
     else if (action === "colliders") flags ^= 2;
     else if (action === "reset") { yaw = 0.45; pitch = 0.21; zoom = 9.4; autoOrbit = true; }
   };
-  return { backend: backend.name, sendAction, dispose };
+  return { get backend() { return backend.name; }, sendAction, dispose };
 }
 
 export async function mountLanternHollowWeb({
@@ -1014,6 +1074,10 @@ export async function mountLanternHollowWeb({
     return b;
   };
   let texWarm = false;
+  const hasSession = typeof e.lantern_web_session_create === "function"
+    && typeof e.lantern_web_session_frame === "function"
+    && typeof e.lantern_web_session_destroy === "function";
+  let sessionH = 0n;
   let state, input, c2desc, c2draw, c2src;
   let backend = null;
   let curCanvas = canvas;
@@ -1026,6 +1090,10 @@ export async function mountLanternHollowWeb({
     c2draw = must(32 * 368);
     c2src = must(131072);
     e.lantern_web_init(42, state.p);
+    if (hasSession) {
+      sessionH = BigInt(e.lantern_web_session_create(42, width >>> 0, height >>> 0));
+      if (!sessionH) throw new Error("lantern_web_session_create failed");
+    }
     backend = await createM15WebRenderer({
       canvas, width, height, preferredBackend,
       onContextRestored: () => { texWarm = false; },
@@ -1036,6 +1104,7 @@ export async function mountLanternHollowWeb({
       onDeviceLost: (info) => { texWarm = false; console.warn("[fletch] WebGPU device lost:", info?.message || info?.reason || info); },
     });
   } catch (err) {
+    if (sessionH) { e.lantern_web_session_destroy(sessionH); sessionH = 0n; }
     for (const b of extras) e.blood_free(b.p, b.bytes);
     freeM15Scratch(e, s);
     throw err;
@@ -1098,16 +1167,27 @@ export async function mountLanternHollowWeb({
     mv.f32[io + 5] = 0; mv.f32[io + 6] = 0; mv.u32[io + 7] = 0;
     pressedMask = 0;
     const wt0 = performance.now();
-    const ok = e.lantern_web_frame(
-      state.p, input.p, dt, width >>> 0, height >>> 0,
-      s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
-      s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
-      s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
-      s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
-      s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
-      s.env.p, s.sky.p, s.ehdr.p,
-      c2desc.p, 16, c2draw.p, 32, c2src.p, 131072,
-    ) >>> 0;
+    const ok = sessionH
+      ? (e.lantern_web_session_frame(
+        sessionH, state.p, input.p, dt, width >>> 0, height >>> 0,
+        s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
+        s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
+        s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
+        s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
+        s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
+        s.env.p, s.sky.p, s.ehdr.p,
+        c2desc.p, 16, c2draw.p, 32, c2src.p, 131072,
+      ) >>> 0)
+      : (e.lantern_web_frame(
+        state.p, input.p, dt, width >>> 0, height >>> 0,
+        s.v3.p, lim.maxV3, s.i3.p, lim.maxI3, s.d3.p, lim.maxD3, s.u3.p, lim.maxU3,
+        s.v2.p, lim.maxV2, s.i2.p, lim.maxI2, s.d2.p, lim.maxD2,
+        s.td.p, lim.maxTd, s.tp.p, lim.maxTp, s.hdr.p,
+        s.sd3.p, lim.maxSd3, s.d3x.p, lim.maxD3x, s.inst.p, lim.maxInst,
+        s.d2x.p, lim.maxD2x, s.rtd.p, lim.maxRtd, s.pfx.p, lim.maxPfx,
+        s.env.p, s.sky.p, s.ehdr.p,
+        c2desc.p, 16, c2draw.p, 32, c2src.p, 131072,
+      ) >>> 0);
     const wasmBuildMs = performance.now() - wt0;
     if (ok) {
       const eh = new Uint32Array(e.memory.buffer, s.ehdr.p, 16);
@@ -1139,11 +1219,12 @@ export async function mountLanternHollowWeb({
     document.removeEventListener("visibilitychange", onVis);
     bindCanvas(curCanvas, false);
     backend.dispose();
+    if (sessionH) { e.lantern_web_session_destroy(sessionH); sessionH = 0n; }
     for (const b of extras) e.blood_free(b.p, b.bytes);
     freeM15Scratch(e, s);
   };
 
-  stopLoop = runDemoLoop(stepFrame, dispose, lastTs);
+  stopLoop = runDemoLoop(stepFrame, dispose, lastTs, () => disposed);
 
   const sendAction = (action) => {
     switch (action) {
@@ -1155,7 +1236,7 @@ export async function mountLanternHollowWeb({
     }
   };
   return {
-    backend: backend.name,
+    get backend() { return backend.name; },
     sendAction,
     startAudioStream: (sr = 48000) => audioHost.streamer.start(sr),
     stopAudioStream: () => audioHost.streamer.stop(),
@@ -1215,11 +1296,17 @@ export async function mountFletchWeb({
   let tonePtr = 0, toneCap = 0;
   const step = () => {
     if (disposed) return;
-    inputCtl.pollGamepads();
-    if (m15Scratch) backend.render(e, m15Scratch, tick >>> 0);
-    else backend.render(e, null, tick >>> 0);
-    if (disposed) return;
-    if (onFrame) onFrame(tick >>> 0);
+    try {
+      inputCtl.pollGamepads();
+      if (m15Scratch) backend.render(e, m15Scratch, tick >>> 0);
+      else backend.render(e, null, tick >>> 0);
+      if (disposed) return;
+      if (onFrame) onFrame(tick >>> 0);
+      if (disposed) return;
+    } catch (err) {
+      dispose();
+      throw err;
+    }
     tick = (tick + 1) >>> 0;
     rafId = requestAnimationFrame(step);
   };
@@ -1269,7 +1356,7 @@ export async function mountFletchWeb({
   };
   try { step(); } catch (err) { dispose(); throw err; }
   return {
-    backend: backend.name,
+    get backend() { return backend.name; },
     input: inputCtl.state,
     playTestTone,
     startAudioStream: (sr = 48000) => audioStreamer.start(sr),

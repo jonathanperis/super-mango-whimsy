@@ -28,13 +28,10 @@ function validTexDims(tw, th, off, totalBytes) {
   return inRange(off, n, totalBytes);
 }
 
-function unpackClear(c) {
-  return {
-    r: (c & 255) / 255,
-    g: ((c >>> 8) & 255) / 255,
-    b: ((c >>> 16) & 255) / 255,
-    a: ((c >>> 24) & 255) / 255,
-  };
+function unpackClear(c, out = { r: 0, g: 0, b: 0, a: 1 }) {
+  out.r = (c & 255) / 255; out.g = ((c >>> 8) & 255) / 255;
+  out.b = ((c >>> 16) & 255) / 255; out.a = ((c >>> 24) & 255) / 255;
+  return out;
 }
 
 function isSoftwareWebGpuAdapter(adapter) {
@@ -88,242 +85,12 @@ function readSceneHdr(memory, ptr) {
 
 // Canvas2D fallback and mountFletchWeb live lazily in demos.mjs to keep bridge.mjs lean.
 
-export function createAudioStreamer(getAudioCtx, renderInterleavedFn, fallbackFn, onAudioStop = null) {
-  let node = null;
-  let loadedCtx = null;
-  let loadingCtx = null;
-  let loadPromise = null;
-  let startPromise = null;
-  let active = false;
-  let disposed = false;
-  let epoch = 0;
-  let activeRate = 48000;
-  let consecutiveErrors = 0;
-  const chunkFrames = 1024;
-
-  let fellBack = false;
-  let activeFallbackRate = 48000;
-  let activeCtxRef = null;
-  let stateListenerCtx = null;
-  let stateResuming = false;
-  let stateResumeAttempts = 0;
-  function onCtxStateChange() {
-    if (!active || disposed || !stateListenerCtx) return;
-    if (stateListenerCtx.state === "running") {
-      stateResumeAttempts = 0;
-      return;
-    }
-    if ((stateListenerCtx.state === "suspended" || stateListenerCtx.state === "interrupted") &&
-        typeof stateListenerCtx.resume === "function" &&
-        !stateResuming &&
-        stateResumeAttempts < 3) {
-      stateResuming = true;
-      stateResumeAttempts += 1;
-      try {
-        const p = stateListenerCtx.resume();
-        if (p && typeof p.then === "function") {
-          p.then(() => { stateResumeAttempts = 0; }, () => {}).finally(() => { stateResuming = false; });
-        } else {
-          stateResuming = false;
-        }
-      } catch {
-        stateResuming = false;
-      }
-    }
-  }
-  function detachStateListener() {
-    if (stateListenerCtx && typeof stateListenerCtx.removeEventListener === "function") {
-      try { stateListenerCtx.removeEventListener("statechange", onCtxStateChange); } catch {}
-    }
-    stateListenerCtx = null;
-    stateResuming = false;
-    stateResumeAttempts = 0;
-  }
-  function stop(isDispose = false) {
-    epoch += 1;
-    active = false;
-    consecutiveErrors = 0;
-    detachStateListener();
-    if (isDispose) disposed = true;
-    startPromise = null;
-    if (node) {
-      const old = node;
-      node = null;
-      old.port.onmessage = null;
-      old.onprocessorerror = null;
-      try { old.port.postMessage({ type: "stop" }); } catch {}
-      try { old.disconnect(); } catch {}
-    }
-    if (isDispose) {
-      activeCtxRef = null;
-      loadedCtx = null;
-      loadingCtx = null;
-      loadPromise = null;
-    } else if (typeof onAudioStop === "function") {
-      try { onAudioStop(); } catch (err) { console.warn("[fletch] onAudioStop failed:", err); }
-    }
-  }
-  function triggerFallback(rateHint) {
-    if (fellBack || disposed) return;
-    if (activeCtxRef && activeCtxRef.state === "closed") return;
-    fellBack = true;
-    try {
-      fallbackFn(Math.round(rateHint || activeFallbackRate || 48000));
-    } catch (err) {
-      console.warn("[fletch] audio fallback failed:", err);
-    }
-  }
-
-  function pushChunk(sampleRate) {
-    if (!node || !active || disposed) return false;
-    let interleaved = null;
-    try {
-      interleaved = renderInterleavedFn(chunkFrames, sampleRate);
-    } catch {
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= 4) { const r = activeRate; stop(false); triggerFallback(r); return false; }
-      try { node.port.postMessage({ type: "nack" }); } catch {
-        const r = activeRate; stop(false); triggerFallback(r); return false;
-      }
-      return false;
-    }
-    if (!interleaved || interleaved.length < chunkFrames * 2) {
-      consecutiveErrors += 1;
-      if (consecutiveErrors >= 4) { const r = activeRate; stop(false); triggerFallback(r); return false; }
-      try { node.port.postMessage({ type: "nack" }); } catch {
-        const r = activeRate; stop(false); triggerFallback(r); return false;
-      }
-      return false;
-    }
-    consecutiveErrors = 0;
-    const left = new Float32Array(chunkFrames);
-    const right = new Float32Array(chunkFrames);
-    for (let i = 0; i < chunkFrames; i++) {
-      left[i] = interleaved[i * 2];
-      right[i] = interleaved[i * 2 + 1];
-    }
-    try {
-      node.port.postMessage({ type: "push", left, right }, [left.buffer, right.buffer]);
-      return true;
-    } catch {
-      // Reset worklet latch via stop+fallback.
-      const r = activeRate;
-      stop(false);
-      triggerFallback(r);
-      return false;
-    }
-  }
-
-  function ensureModule(ctx) {
-    if (loadedCtx === ctx) return Promise.resolve();
-    if (loadPromise && loadingCtx === ctx) return loadPromise;
-    loadingCtx = ctx;
-    const p = ctx.audioWorklet
-      .addModule(new URL("./audio_worklet.js", import.meta.url).href)
-      .then(() => { if (!disposed) loadedCtx = ctx; })
-      .finally(() => {
-        if (loadPromise === p) {
-          loadPromise = null;
-          loadingCtx = null;
-        }
-      });
-    loadPromise = p;
-    return p;
-  }
-
-  return {
-    isStreaming: () => active,
-    start(sampleRate = 48000) {
-      if (disposed) return Promise.resolve(false);
-      if (active) return Promise.resolve(true);
-      if (startPromise) return startPromise;
-      const myEpoch = ++epoch;
-      consecutiveErrors = 0;
-      fellBack = false;
-      let run = null;
-      run = (async () => {
-        try {
-          const ctx = getAudioCtx(sampleRate);
-          activeCtxRef = ctx;
-          if (!ctx || ctx.state === "closed") return false;
-          if ((ctx.state === "suspended" || ctx.state === "interrupted") && typeof ctx.resume === "function") {
-            await ctx.resume();
-          }
-          if (myEpoch !== epoch || disposed || ctx.state === "closed") return false;
-          if (!ctx.audioWorklet || typeof AudioWorkletNode !== "function") {
-            triggerFallback(ctx.sampleRate || sampleRate);
-            return false;
-          }
-          try {
-            await ensureModule(ctx);
-          } catch {
-            if (myEpoch === epoch && !disposed && ctx.state !== "closed") {
-              triggerFallback(ctx.sampleRate || sampleRate);
-            }
-            return false;
-          }
-          if (myEpoch !== epoch || disposed || ctx.state === "closed") return false;
-          let created = null;
-          try {
-            created = new AudioWorkletNode(ctx, "fletch-audio-processor", {
-              numberOfInputs: 0,
-              numberOfOutputs: 1,
-              outputChannelCount: [2],
-            });
-          } catch {
-            if (myEpoch === epoch && !disposed && ctx.state !== "closed") {
-              triggerFallback(ctx.sampleRate || sampleRate);
-            }
-            return false;
-          }
-          if (myEpoch !== epoch || disposed || ctx.state === "closed") {
-            try { created.port.postMessage({ type: "stop" }); } catch {}
-            try { created.disconnect(); } catch {}
-            return false;
-          }
-          activeRate = Math.round(ctx.sampleRate || sampleRate);
-          activeFallbackRate = activeRate;
-          created.onprocessorerror = () => {
-            if (myEpoch !== epoch || disposed) return;
-            const r = activeRate;
-            stop(false);
-            triggerFallback(r);
-          };
-          node = created;
-          active = true;
-          if (typeof ctx.addEventListener === "function") {
-            detachStateListener();
-            stateListenerCtx = ctx;
-            try { ctx.addEventListener("statechange", onCtxStateChange); } catch { stateListenerCtx = null; }
-          }
-          node.port.onmessage = (ev) => {
-            if (ev.data && ev.data.type === "need" && active && !disposed) {
-              pushChunk(activeRate);
-            }
-          };
-          try {
-            node.connect(ctx.destination);
-            if (!pushChunk(activeRate) || !pushChunk(activeRate) || !active) {
-              if (active) { const r = activeRate; stop(false); triggerFallback(r); }
-              return false;
-            }
-          } catch {
-            const r = activeRate;
-            stop(false);
-            triggerFallback(r);
-            return false;
-          }
-          return true;
-        } finally {
-          if (startPromise === run) startPromise = null;
-        }
-      })();
-      startPromise = run;
-      return run;
-    },
-    stop,
-  };
-}
+export {
+  createAudioStreamer,
+  WEB_INPUT_PACKET_EX_BYTES,
+  attachWebInputListeners,
+  createWebHostHelpers,
+} from "./host.mjs";
 
 export async function mountFletchWeb(opts) {
   return (await import("./demos.mjs")).mountFletchWeb(opts);
@@ -706,12 +473,17 @@ function readM15PostFx(memory, ptr, count, pool) {
   return out;
 }
 
-function clampScissor(x, y, w, h, vpW, vpH) {
-  const x0 = Math.max(0, Math.min(vpW, x));
-  const y0 = Math.max(0, Math.min(vpH, y));
-  const x1 = Math.max(0, Math.min(vpW, x + w));
-  const y1 = Math.max(0, Math.min(vpH, y + h));
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+function clampScissor(x, y, w, h, vpW, vpH, out = { x: 0, y: 0, w: 0, h: 0 }) {
+  const x0 = Math.max(0, Math.min(vpW, x)), y0 = Math.max(0, Math.min(vpH, y));
+  out.x = x0; out.y = y0;
+  out.w = Math.max(0, Math.min(vpW, x + w)) - x0;
+  out.h = Math.max(0, Math.min(vpH, y + h)) - y0;
+  return out;
+}
+function writeQuad6(dst, o, x0, y0, x1, y1, v0, v1) {
+  dst[o]=x0; dst[o+1]=y0; dst[o+2]=0; dst[o+3]=v0; dst[o+4]=x0; dst[o+5]=y1; dst[o+6]=0; dst[o+7]=v1;
+  dst[o+8]=x1; dst[o+9]=y1; dst[o+10]=1; dst[o+11]=v1; dst[o+12]=x0; dst[o+13]=y0; dst[o+14]=0; dst[o+15]=v0;
+  dst[o+16]=x1; dst[o+17]=y1; dst[o+18]=1; dst[o+19]=v1; dst[o+20]=x1; dst[o+21]=y0; dst[o+22]=1; dst[o+23]=v0;
 }
 
 function decodeBlend2d(flags) {
@@ -745,7 +517,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   device.addEventListener?.("uncapturederror", reportErr);
   const compressedTexMask = 3 | (hasBc ? (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) : 0) | (hasAstc ? (1 << 6) | (1 << 7) : 0);
   const ctx = canvas.getContext("webgpu");
-  if (!ctx) { disposed = true; lost = true; device.destroy(); return null; }
+  if (!ctx) { disposed = true; lost = true; device.removeEventListener?.("uncapturederror", reportErr); device.destroy(); return null; }
   try {
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
@@ -778,7 +550,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   let ub3 = device.createBuffer({ size: M15_MAX_U3 * M15_U3_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   let ubBones = device.createBuffer({ size: M15_BONES_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(ubBones, 0, makeIdentitySkinPalette());
-  let bonesBg = device.createBindGroup({ layout: bglBones, entries: [{ binding: 0, resource: { buffer: ubBones, offset: 0, size: M15_BONES_BYTES } }] });
+  let bonesBg = mkBg(bglBones, [{ buffer: ubBones, offset: 0, size: M15_BONES_BYTES }]);
   let skinPalCount = 0;
   const skinSd3Map = new Map();
   const skinD3xMap = new Map();
@@ -839,32 +611,26 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   let shadowIsCsm = false;
   let envBg = null;
   let envBgNoTex = null;
+  const cacheSetFifo = (map, k, v, max = 1024) => {
+    if (map.size >= max) map.delete(map.keys().next().value);
+    map.set(k, v);
+  };
+  const sampShadowCmp = device.createSampler({ compare: "less-equal", magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
   const rebuildEnvBgs = (sv) => {
-    envBg = mkBg(bglEnv, [{ buffer: ubEnv, size: M15_ENV_BYTES }, sv, { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES }]);
-    envBgNoTex = mkBg(bglEnv, [{ buffer: ubEnvNoTex, size: M15_ENV_BYTES }, sv, { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES }]);
+    envBg = mkBg(bglEnv, [{ buffer: ubEnv, size: M15_ENV_BYTES }, sv, { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES }, sampShadowCmp]);
+    envBgNoTex = mkBg(bglEnv, [{ buffer: ubEnvNoTex, size: M15_ENV_BYTES }, sv, { buffer: ubExt3d, offset: 0, size: M15_EXT3D_BYTES }, sampShadowCmp]);
   };
   const c3dShBgCache = new Map();
   let curShadowViewId = 0;
   let shadowViewSeq = 1;
   const getC3dShBg = (shView, shId, sdView, sdId, envView, envId) => {
-    const key = `${shId}:${sdId}:${envId}`;
+    const key = (shId < 131072 && sdId < 131072 && envId < 131072) ? ((shId * 131072 + sdId) * 131072 + envId) : `${shId}:${sdId}:${envId}`;
     let bg = c3dShBgCache.get(key);
-    if (!bg) {
-      bg = device.createBindGroup({
-        layout: bglC3dSh,
-        entries: [
-          { binding: 0, resource: shView },
-          { binding: 1, resource: sdView },
-          { binding: 2, resource: envView },
-          { binding: 3, resource: sampEnv },
-        ],
-      });
-      c3dShBgCache.set(key, bg);
-    }
+    if (!bg) { bg = mkBg(bglC3dSh, [shView, sdView, envView, sampEnv]); cacheSetFifo(c3dShBgCache, key, bg); }
     return bg;
   };
-  const shadowBg = device.createBindGroup({ layout: bglShadow, entries: [{ binding: 0, resource: { buffer: ubEnv, size: M15_ENV_BYTES } }] });
-  const shadowBg1 = device.createBindGroup({ layout: bglShadow, entries: [{ binding: 0, resource: { buffer: ubEnvC1, size: M15_ENV_BYTES } }] });
+  const shadowBg = mkBg(bglShadow, [{ buffer: ubEnv, size: M15_ENV_BYTES }]);
+  const shadowBg1 = mkBg(bglShadow, [{ buffer: ubEnvC1, size: M15_ENV_BYTES }]);
   let c3dUBg = null, c3dUBgNoEnv = null;
   const rebuildC3dUBgs = () => {
     const sRes = { buffer: ubC3dScene, offset: 0, size: M15_C3D_SCENE_BYTES };
@@ -874,9 +640,9 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     c3dUBgNoEnv = mkBg(bglC3dU, [sRes, pRes, { buffer: ubEnvNoTex, size: M15_ENV_BYTES }, xRes]);
   };
   rebuildC3dUBgs();
-  const skyBg = device.createBindGroup({ layout: bglSky, entries: [{ binding: 0, resource: { buffer: ubSky, size: M15_SKY_BYTES } }] });
-  let u3Bg = device.createBindGroup({ layout: bglU3, entries: [{ binding: 0, resource: { buffer: ub3, offset: 0, size: UNIFORMS_3D_BYTES } }] });
-  let pfxUBg = device.createBindGroup({ layout: bglPfxU, entries: [{ binding: 0, resource: { buffer: ubPfx, offset: 0, size: 64 } }] });
+  const skyBg = mkBg(bglSky, [{ buffer: ubSky, size: M15_SKY_BYTES }]);
+  let u3Bg = mkBg(bglU3, [{ buffer: ub3, offset: 0, size: UNIFORMS_3D_BYTES }]);
+  let pfxUBg = mkBg(bglPfxU, [{ buffer: ubPfx, offset: 0, size: 64 }]);
 
   const sampNear = device.createSampler({ magFilter: "nearest", minFilter: "nearest", mipmapFilter: "nearest", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
   const sampLin = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
@@ -885,18 +651,18 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const sampEnv = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "clamp-to-edge" });
   const samplersByFlag = [sampNear, sampLin, sampNearRep, sampLinRep];
   const gpuAnisoLevels = [1, 2, 4, 8, 16];
-  const gpuAnisoSamplers = new Map();
+  const gpuAnisoSamplers = new Array(32);
   const getGpuSampler = (sflags, anisoBucket) => {
     const sf = sflags & 3;
     const ab = anisoBucket & 7;
     if (ab === 0) return samplersByFlag[sf];
-    const key = `${sf}:${ab}`;
-    let s = gpuAnisoSamplers.get(key);
+    const idx = sf | (ab << 2);
+    let s = gpuAnisoSamplers[idx];
     if (!s) {
       const am = (sf & 2) !== 0 ? "repeat" : "clamp-to-edge";
       const ma = gpuAnisoLevels[Math.min(ab, 4)];
       s = device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: am, addressModeV: am, maxAnisotropy: ma });
-      gpuAnisoSamplers.set(key, s);
+      gpuAnisoSamplers[idx] = s;
     }
     return s;
   };
@@ -906,35 +672,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const whiteView = whiteTex.createView();
   let nextViewId = 1;
   const makeTexEntries = (view, viewId = nextViewId++) => ({
-    viewId,
-    view,
-    bg3: device.createBindGroup({
-      layout: bglTex3,
-      entries: [
-        { binding: 0, resource: sampNear },
-        { binding: 1, resource: view },
-        { binding: 2, resource: whiteView },
-        { binding: 3, resource: whiteView },
-        { binding: 4, resource: whiteView },
-        { binding: 5, resource: sampNear },
-        { binding: 6, resource: sampNear },
-        { binding: 7, resource: sampNear },
-        { binding: 8, resource: whiteView },
-        { binding: 9, resource: sampEnv },
-      ],
-    }),
-    bgPfx: device.createBindGroup({
-      layout: bglPfxTex,
-      entries: [
-        { binding: 0, resource: sampLin },
-        { binding: 1, resource: view },
-        { binding: 2, resource: dummyShadowView },
-      ],
-    }),
-
+    viewId, view,
+    bg3: mkBg(bglTex3, [sampNear, view, whiteView, whiteView, whiteView, sampNear, sampNear, sampNear, whiteView, sampEnv]),
+    bgPfx: mkBg(bglPfxTex, [sampLin, view, dummyShadowView]),
   });
   let whiteEnt = makeTexEntries(whiteView, 0);
   let u3Staging = new Uint8Array(M15_MAX_U3 * M15_U3_STRIDE);
+  let u3F32 = new Float32Array(u3Staging.buffer);
+  let u3PbrFlags = new Uint8Array(M15_MAX_U3);
+  let extActiveFlags = new Uint8Array(16);
   let vpStaging = new Float32Array(((1 + M15_MAX_RTD) * M15_VP_STRIDE) / 4);
   let pfxVStaging = new Float32Array(M15_MAX_PFX * 6 * 4);
   let pfxUStaging = new Float32Array((M15_MAX_PFX * M15_PFX_STRIDE) / 4);
@@ -942,6 +688,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const envC1Staging = new Uint8Array(M15_ENV_BUF_BYTES);
   const ext3dStaging = new Uint8Array(M15_EXT3D_BUF_BYTES);
   let ext3dPalStaging = new Uint8Array(M15_EXT3D_BYTES);
+  let ext3dPalF32 = new Float32Array(ext3dPalStaging.buffer);
   let ext3dPalCount = 0;
   let ext3dDrawIdx = null;
   let ext3dPerRtStaging = new Uint8Array((1 + M15_MAX_RTD) * M15_EXT3D_STRIDE);
@@ -1004,16 +751,57 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
   const meshCache = new Map();
   const pbrBgCache = new Map();
+  const pbrSimpleBgCache = new Map();
   const pfxTexBgCache = new Map();
   const bg2Cache = new Map();
   const getBg2 = (ent, sf2, aniso2) => {
-    const key = `${ent.viewId}:${sf2}:${aniso2}`;
+    const key = ent.viewId * 32 + (aniso2 << 2) + sf2;
     let bg = bg2Cache.get(key);
-    if (!bg) { bg = mkBg(bgl2, [{ buffer: ub2, offset: 0, size: 16 }, getGpuSampler(sf2, aniso2), ent.view]); bg2Cache.set(key, bg); }
+    if (!bg) { bg = mkBg(bgl2, [{ buffer: ub2, offset: 0, size: 16 }, getGpuSampler(sf2, aniso2), ent.view]); cacheSetFifo(bg2Cache, key, bg); }
     return bg;
   };
   const getTangBuf = (gm, usesT, v3c) => !usesT ? null : (gm ? ((gm.tbuf && gm.tVertCount >= gm.vertCount) ? gm.tbuf : ensureFallbackTang(gm.vertCount)) : ((tb3VertCount >= v3c && tb3VertCount > 0) ? tb3 : ensureFallbackTang(v3c)));
   const c3dAuxEnts = new Array(8), c3dAuxSf = new Uint8Array(8), c3dAuxAn = new Uint8Array(8);
+  const c2dAuxEnts = new Array(4), c2dAuxSf = new Uint8Array(4), c2dAuxAn = new Uint8Array(4);
+  const c2dPool = [], byPassRts = [], rtFlags = new Uint16Array(128);
+  const dynOff1 = new Uint32Array(1), dynOff2 = new Uint32Array(2), dynOff3 = new Uint32Array(3);
+  const emitCur = { di: 0, pi: 0, ci: 0, grabbedCi: -1, screenView: null, screenViewId: 0 };
+  const emitReq = { kind: "", ci: 0, val: 0 };
+  const clearVal = { r: 0, g: 0, b: 0, a: 1 };
+  const scRectTmp = { x: 0, y: 0, w: 0, h: 0 };
+  const ps = { p: null, lt: 0, v0: null, v1: null, v1o: -1, v2: null, v3: null, ib: null, sx: -1, sy: -1, sw: -1, sh: -1, sr: -1, b0: null, o0: -1, o1: -1, o2: -1, b1: null, b2: null, b2o: -1, b3: null, b3o: -1 };
+  const clrBgs = () => { ps.b0 = ps.b1 = ps.b2 = ps.b3 = null; ps.o0 = ps.o1 = ps.o2 = ps.b2o = ps.b3o = -1; };
+  const resetPassState = (w, h) => { ps.p = ps.v0 = ps.v1 = ps.v2 = ps.v3 = ps.ib = null; ps.lt = 0; ps.v1o = ps.sr = -1; ps.sx = ps.sy = 0; ps.sw = w; ps.sh = h; clrBgs(); };
+  const beginPass = (enc, cv, cl, cval, dv, dl, w, h) => {
+    const desc = { colorAttachments: cv ? [cl === "clear" ? { view: cv, loadOp: cl, clearValue: cval, storeOp: "store" } : { view: cv, loadOp: cl, storeOp: "store" }] : [] };
+    if (dv) desc.depthStencilAttachment = dl === "clear" ? { view: dv, depthClearValue: 1, depthLoadOp: dl, depthStoreOp: "store" } : { view: dv, depthLoadOp: dl, depthStoreOp: "store" };
+    resetPassState(w, h);
+    return enc.beginRenderPass(desc);
+  };
+  const setPipe = (p, pipe, lt) => { if (ps.p !== pipe) { p.setPipeline(pipe); ps.p = pipe; } if (ps.lt !== lt) { ps.lt = lt; clrBgs(); } };
+  const setVb0 = (p, b) => { if (ps.v0 !== b) { p.setVertexBuffer(0, b); ps.v0 = b; } };
+  const setVb1 = (p, b, o = 0) => { if (ps.v1 !== b || ps.v1o !== o) { o ? p.setVertexBuffer(1, b, o) : p.setVertexBuffer(1, b); ps.v1 = b; ps.v1o = o; } };
+  const setVb2 = (p, b) => { if (ps.v2 !== b) { p.setVertexBuffer(2, b); ps.v2 = b; } };
+  const setVb3 = (p, b) => { if (ps.v3 !== b) { p.setVertexBuffer(3, b); ps.v3 = b; } };
+  const setIb = (p, b) => { if (ps.ib !== b) { p.setIndexBuffer(b, "uint32"); ps.ib = b; } };
+  const setSc = (p, x, y, w, h) => { if (ps.sx !== x || ps.sy !== y || ps.sw !== w || ps.sh !== h) { p.setScissorRect(x, y, w, h); ps.sx = x; ps.sy = y; ps.sw = w; ps.sh = h; } };
+  const setSr = (p, v) => { if (ps.sr !== v) { p.setStencilReference(v); ps.sr = v; } };
+  const setB0 = (p, bg, n = 0, o0 = -1, o1 = -1, o2 = -1) => {
+    if (ps.b0 === bg && ps.o0 === o0 && ps.o1 === o1 && ps.o2 === o2) return;
+    if (!n) p.setBindGroup(0, bg);
+    else if (n === 1) { dynOff1[0] = o0; p.setBindGroup(0, bg, dynOff1, 0, 1); }
+    else if (n === 2) { dynOff2[0] = o0; dynOff2[1] = o1; p.setBindGroup(0, bg, dynOff2, 0, 2); }
+    else { dynOff3[0] = o0; dynOff3[1] = o1; dynOff3[2] = o2; p.setBindGroup(0, bg, dynOff3, 0, 3); }
+    ps.b0 = bg; ps.o0 = o0; ps.o1 = o1; ps.o2 = o2;
+  };
+  const setB1 = (p, bg) => { if (ps.b1 !== bg) { p.setBindGroup(1, bg); ps.b1 = bg; } };
+  const setB1D = (p, bg, o) => { dynOff1[0] = o; p.setBindGroup(1, bg, dynOff1, 0, 1); ps.b1 = null; };
+  const setB2 = (p, bg, o = -1) => { if (ps.b2 === bg && ps.b2o === o) return; o < 0 ? p.setBindGroup(2, bg) : (dynOff1[0] = o, p.setBindGroup(2, bg, dynOff1, 0, 1)); ps.b2 = bg; ps.b2o = o; };
+  const setB3D = (p, bg, o) => { if (ps.b3 !== bg || ps.b3o !== o) { dynOff1[0] = o; p.setBindGroup(3, bg, dynOff1, 0, 1); ps.b3 = bg; ps.b3o = o; } };
+  const clearAllBgCaches = () => {
+    pbrBgCache.clear(); pbrSimpleBgCache.clear(); pfxTexBgCache.clear();
+    c3dTexBgCache.clear(); c3dShBgCache.clear(); c2dBgCache.clear(); bg2Cache.clear();
+  };
   const getC3dTexBg = (cU, base4, selfTex, baseEnt, baseSf, baseAn, isSh) => {
     let key = isSh ? "sh" : `${baseEnt.viewId}:${baseSf}:${baseAn}`;
     for (let ai = 0; ai < 8; ai++) {
@@ -1030,7 +818,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       const es = [getGpuSampler(baseSf, baseAn), baseEnt.view];
       for (let ai = 0; ai < 8; ai++) es.push(c3dAuxEnts[ai].view, getGpuSampler(c3dAuxSf[ai], c3dAuxAn[ai]));
       bg = mkBg(bglC3dTex, es);
-      c3dTexBgCache.set(key, bg);
+      cacheSetFifo(c3dTexBgCache, key, bg);
     }
     return bg;
   };
@@ -1053,7 +841,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   const seenRtSlots = new Set(), rtMap = new Map(), depthMap = new Map(), rtBySlot = new Map();
   const orderedRts = [], rtVisited = new Set(), rtVisiting = new Set(), copiedDepthRts = new Set();
   const envF32 = new Float32Array(envStaging.buffer, envStaging.byteOffset, 36);
-  const ext3dF32 = new Float32Array(ext3dStaging.buffer, ext3dStaging.byteOffset, 44);
+  const ext3dF32 = new Float32Array(ext3dStaging.buffer, ext3dStaging.byteOffset, M15_EXT3D_BYTES >>> 2);
   let c3dDrawsU32 = new Uint32Array(0);
   let c2dDrawsU32 = new Uint32Array(0), c2dDrawsI32 = new Int32Array(0), c2dDrawsF32 = new Float32Array(0);
   let getViews = null;
@@ -1063,7 +851,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     ext3dPalCount = 0;
     ext3dDrawIdx = null;
     if (bytes && bytes.byteLength >= M15_EXT3D_BYTES) {
-      ext3dStaging.set(new Uint8Array(bytes.buffer, bytes.byteOffset, M15_EXT3D_BYTES), 0);
+      const src = (bytes instanceof Uint8Array)
+        ? (bytes.byteLength === M15_EXT3D_BYTES ? bytes : bytes.subarray(0, M15_EXT3D_BYTES))
+        : new Uint8Array(bytes.buffer, bytes.byteOffset, M15_EXT3D_BYTES);
+      ext3dStaging.set(src, 0);
       hasExt3dPending = true;
     } else {
       hasExt3dPending = false;
@@ -1071,9 +862,16 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
   const setExt3DPalette = (bytes, count, idxU32) => {
     const n = count | 0;
-    if (!bytes || n <= 0 || bytes.byteLength < n * M15_EXT3D_BYTES) { setExt3D(null); return; }
-    if (ext3dPalStaging.byteLength < n * M15_EXT3D_BYTES) ext3dPalStaging = new Uint8Array(n * M15_EXT3D_BYTES);
-    ext3dPalStaging.set(new Uint8Array(bytes.buffer, bytes.byteOffset, n * M15_EXT3D_BYTES), 0);
+    const need = n * M15_EXT3D_BYTES;
+    if (!bytes || n <= 0 || bytes.byteLength < need) { setExt3D(null); return; }
+    if (ext3dPalStaging.byteLength < need) {
+      ext3dPalStaging = new Uint8Array(need);
+      ext3dPalF32 = new Float32Array(ext3dPalStaging.buffer);
+    }
+    const src = (bytes instanceof Uint8Array)
+      ? (bytes.byteLength === need ? bytes : bytes.subarray(0, need))
+      : new Uint8Array(bytes.buffer, bytes.byteOffset, need);
+    ext3dPalStaging.set(src, 0);
     ext3dStaging.set(ext3dPalStaging.subarray(0, M15_EXT3D_BYTES), 0);
     ext3dPalCount = n;
     ext3dDrawIdx = idxU32 || null;
@@ -1081,11 +879,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
 
   const { getC3dShadowPipes, getC3dPipes, getC3dDynPipe, getC2dPipe } = wgsl.createM15CustomShaderPipes(device, layouts, { c3dShaderCache, c2dShaderCache, c3dDynPipeCache });
+  const shKey = wgsl.shaderCacheKey;
 
   const evictC3d = (skey) => {
+    const entry = c3dShaderCache.get(skey);
     c3dShaderCache.delete(skey);
-    const pref = `${skey}:`;
-    for (const ck of c3dDynPipeCache.keys()) { if (ck.startsWith(pref)) c3dDynPipeCache.delete(ck); }
+    if (entry?.dynKeys) {
+      for (let i = 0; i < entry.dynKeys.length; i++) c3dDynPipeCache.delete(entry.dynKeys[i]);
+      entry.dynKeys.length = 0;
+    }
   };
   const syncShaders3D = (descs, srcBytes, drawsBytes) => {
     if (lost || disposed) return;
@@ -1094,19 +896,19 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     if (Array.isArray(descs)) {
       for (const d of descs) {
         if (!d || !d.gen) continue;
-        const skey = `${d.slot}:${d.gen}`;
+        const skey = shKey(d.slot, d.gen);
         alive.add(skey);
         if (!c3dShaderCache.has(skey)) {
           if (d.wgslLen > 0 && d.wgslOff + d.wgslLen <= src.byteLength) {
             const code = c3dDecoder.decode(src.subarray(d.wgslOff, d.wgslOff + d.wgslLen));
             const mod = device.createShaderModule({ code });
             const entry = {
-              mod, pipes: new Map(),
+              mod, pipes: new Map(), dynKeys: [],
               usesTangent: (d.flags & 2) !== 0,
               hasSkin: (d.flags & 4) !== 0,
             };
             c3dShaderCache.set(skey, entry);
-            checkShaderInfo(mod, `shader3d[${skey}]`, () => {
+            checkShaderInfo(mod, `shader3d[${d.slot}:${d.gen}]`, () => {
               if (c3dShaderCache.get(skey) === entry) evictC3d(skey);
             });
           }
@@ -1130,7 +932,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     if (Array.isArray(descs)) {
       for (const d of descs) {
         if (!d || !d.gen) continue;
-        const skey = `${d.slot}:${d.gen}`;
+        const skey = shKey(d.slot, d.gen);
         alive.add(skey);
         if (!c2dShaderCache.has(skey)) {
           if (d.wgslLen > 0 && d.wgslOff + d.wgslLen <= src.byteLength) {
@@ -1138,7 +940,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const mod = device.createShaderModule({ code });
             const entry = { mod, isQuad: (d.flags & 8) !== 0, usesScreen: (d.flags & 16) !== 0, usesAux: (d.flags & 32) !== 0, pipes: new Map() };
             c2dShaderCache.set(skey, entry);
-            checkShaderInfo(mod, `shader2d[${skey}]`, () => {
+            checkShaderInfo(mod, `shader2d[${d.slot}:${d.gen}]`, () => {
               if (c2dShaderCache.get(skey) === entry) c2dShaderCache.delete(skey);
             });
           }
@@ -1189,7 +991,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         const bytes = vc * 16;
         if (entry.tbuf && entry.tGen === cleanGen && entry.tVertCount === vc) continue;
         if (!entry.tbuf || bytes > entry.tCap) {
-          if (entry.tbuf) entry.tbuf.destroy();
+          if (entry.tbuf) { entry.tbuf.destroy(); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
           entry.tbuf = device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
           entry.tCap = Math.max(16, bytes);
         }
@@ -1227,7 +1029,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     }
     if (Array.isArray(bindings) && skinPalCount > 0) {
       for (const b of bindings) {
-        if (!b || b.palIdx >= skinPalCount) continue;
+        if (!b || !(b.palIdx >= 0 && b.palIdx < skinPalCount)) continue;
         if (b.tag === 1) skinSd3Map.set(b.drawIdx, b.palIdx);
         else skinD3xMap.set(b.drawIdx, b.palIdx);
       }
@@ -1240,14 +1042,17 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (!entry) continue;
         const rawGen = (md.gen & 0x7FFFFFFF) >>> 0;
         const reuse = ((md.gen >>> 31) & 1) !== 0;
-        seen.add(md.slot);
-        if (reuse) continue;
+        if (reuse) {
+          if (entry.sbuf && entry.sGen === rawGen) seen.add(md.slot);
+          continue;
+        }
         const vc = md.vCount >>> 0, vOff = md.vOff >>> 0;
         if (vc === 0 || !jointsU8 || !weightsF32 || !inRange(vOff * 4, vc * 4, jointsU8.length) || !inRange(vOff * 4, vc * 4, weightsF32.length)) continue;
+        seen.add(md.slot);
         if (entry.sbuf && entry.sGen === rawGen && entry.sVertCount === vc) continue;
         const packed = packSkinVertBytes(jointsU8, vOff, weightsF32, vc);
         if (!entry.sbuf || packed.byteLength > entry.sCap) {
-          if (entry.sbuf) entry.sbuf.destroy();
+          if (entry.sbuf) { entry.sbuf.destroy(); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
           entry.sbuf = device.createBuffer({ size: Math.max(20, packed.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
           entry.sCap = Math.max(20, packed.byteLength);
         }
@@ -1481,6 +1286,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             c3dShBgCache.clear();
             invalidatePbr = true;
           }
+        } else if (!cached || cached.w !== rt.width || cached.h !== rt.height || cached.hdr !== rt.hdr) {
+          continue;
         }
         rtMap.set(rt.passSlot, { desc: rt, colorView: cached.colorView, depthView: cached.depthView, depthViewId: cached.depthViewId, ent: cached.ent });
       }
@@ -1501,12 +1308,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           invalidatePbr = true;
         }
       }
-      if (invalidatePbr || pbrBgCache.size > 128) pbrBgCache.clear();
-      if (invalidatePbr || pfxTexBgCache.size > 128) pfxTexBgCache.clear();
-      if (invalidatePbr || c3dTexBgCache.size > 128) c3dTexBgCache.clear();
-      if (invalidatePbr || c3dShBgCache.size > 128) c3dShBgCache.clear();
-      if (invalidatePbr || c2dBgCache.size > 128) c2dBgCache.clear();
-      if (invalidatePbr || bg2Cache.size > 128) bg2Cache.clear();
+      if (invalidatePbr) {
+        clearAllBgCaches();
+        c2dBgCache.clear();
+      }
 
       if (d.v3Count > 0) {
         vb3 = ensureGpuBuf(vb3, d.v3Count * 36, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST).buf;
@@ -1520,9 +1325,15 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         instBuf = ensureGpuBuf(instBuf, ex.instCount * 80, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST).buf;
         device.queue.writeBuffer(instBuf, 0, mv.u8.subarray(s.inst.p, s.inst.p + ex.instCount * 80));
       }
-      if (d.u3Count * M15_U3_STRIDE > u3Staging.length) u3Staging = new Uint8Array(d.u3Count * M15_U3_STRIDE);
+      if (d.u3Count * M15_U3_STRIDE > u3Staging.length) {
+        u3Staging = new Uint8Array(d.u3Count * M15_U3_STRIDE);
+        u3F32 = new Float32Array(u3Staging.buffer);
+      }
+      if (d.u3Count > u3PbrFlags.length) u3PbrFlags = new Uint8Array(Math.max(d.u3Count, u3PbrFlags.length * 2));
       for (let ui = 0; ui < d.u3Count; ui++) {
-        u3Staging.set(mv.u8.subarray(s.u3.p + ui * UNIFORMS_3D_BYTES, s.u3.p + (ui + 1) * UNIFORMS_3D_BYTES), ui * M15_U3_STRIDE);
+        const dstOff = ui * M15_U3_STRIDE;
+        u3Staging.set(mv.u8.subarray(s.u3.p + ui * UNIFORMS_3D_BYTES, s.u3.p + (ui + 1) * UNIFORMS_3D_BYTES), dstOff);
+        u3PbrFlags[ui] = Math.round(u3F32[(dstOff >>> 2) + 19]) !== 0 ? 1 : 0;
       }
       if (d.u3Count > 0) {
         const g = ensureGpuBuf(ub3, d.u3Count * M15_U3_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
@@ -1569,32 +1380,39 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         ext3dPerRtStaging = new Uint8Array(needExtBytes);
         ext3dPerRtF32 = new Float32Array(ext3dPerRtStaging.buffer);
       }
-      const writeExtSlice = (slotIdx, vpW, vpH) => {
+      if (extCount > extActiveFlags.length) extActiveFlags = new Uint8Array(Math.max(extCount, extActiveFlags.length * 2));
+      const useExtPal = ext3dPalCount > 0;
+      const extF32Src = useExtPal ? ext3dPalF32 : ext3dF32;
+      for (let ei = 0; ei < extCount; ei++) {
+        const eb = useExtPal ? (ei * (M15_EXT3D_BYTES >>> 2)) : 0;
+        extActiveFlags[ei] = (
+          extF32Src[eb] > 0.5 || extF32Src[eb + 1] > 0.0 || extF32Src[eb + 3] > 0.0 ||
+          (extF32Src[eb + 236] + extF32Src[eb + 237] + extF32Src[eb + 238]) > 0.0 ||
+          extF32Src[eb + 11] > 0.5 || extF32Src[eb + 40] > 0.5 ||
+          extF32Src[eb + 36] > 0.5 || extF32Src[eb + 38] > 0.0
+        ) ? 1 : 0;
+      }
+      const extSingleSrc = ext3dStaging.subarray(0, M15_EXT3D_BYTES);
+      const fillExtSlice = (slotIdx, vpW, vpH) => {
         for (let ei = 0; ei < extCount; ei++) {
-          const src = ext3dPalCount > 0 ? ext3dPalStaging.subarray(ei * M15_EXT3D_BYTES, (ei + 1) * M15_EXT3D_BYTES) : ext3dStaging.subarray(0, M15_EXT3D_BYTES);
+          const src = useExtPal ? ext3dPalStaging.subarray(ei * M15_EXT3D_BYTES, (ei + 1) * M15_EXT3D_BYTES) : extSingleSrc;
           const off = (slotIdx * extCount + ei) * M15_EXT3D_STRIDE;
           ext3dPerRtStaging.set(src, off);
           const fOff = off >>> 2;
           ext3dPerRtF32[fOff + 42] = vpW;
           ext3dPerRtF32[fOff + 43] = vpH;
         }
-        const sOff = slotIdx * sliceBytes;
-        device.queue.writeBuffer(ubExt3d, sOff, ext3dPerRtStaging, sOff, sliceBytes);
       };
-      writeExtSlice(0, curW, curH);
+      fillExtSlice(0, curW, curH);
       for (const physSlot of seenRtSlots) {
         const c = rtCache.get(physSlot);
-        writeExtSlice(physSlot, c.w, c.h);
+        fillExtSlice(physSlot, c.w, c.h);
       }
+      device.queue.writeBuffer(ubExt3d, 0, ext3dPerRtStaging, 0, needExtBytes);
       hasExt3dPending = false;
       ext3dPalCount = 0;
       const frameExtIdx = ext3dDrawIdx;
       ext3dDrawIdx = null;
-      const extOffFor = (rtSlot, d3i) => {
-        const phys = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.physSlot || rtSlot) : 0;
-        const ei = (frameExtIdx && d3i < frameExtIdx.length && frameExtIdx[d3i] < extCount) ? frameExtIdx[d3i] : 0;
-        return (phys * extCount + ei) * M15_EXT3D_STRIDE;
-      };
       if (ge.grown) { rebuildC3dUBgs(); rebuildEnvBgs(shadowView || dummyShadowView); }
       envC1Staging.set(envStaging.subarray(0, M15_ENV_BYTES), 0);
       if (ex.csmEnabled) {
@@ -1630,12 +1448,14 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       for (let pi = 0; pi < pfxs.length; pi++) {
         const pf = pfxs[pi];
         const x0 = pf.dstX, y0 = pf.dstY, x1 = pf.dstX + pf.dstW, y1 = pf.dstY + pf.dstH;
-        const vb = pi * 24;
-        pfxVStaging.set([x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1], vb);
+        writeQuad6(pfxVStaging, pi * 24, x0, y0, x1, y1, 0, 1);
         const vpW = pf.targetRt === 0 ? curW : (rtMap.get(pf.targetRt)?.desc.width || curW);
         const vpH = pf.targetRt === 0 ? curH : (rtMap.get(pf.targetRt)?.desc.height || curH);
         const ub = (pi * M15_PFX_STRIDE) / 4;
-        pfxUStaging.set([vpW, vpH, pf.dstW, pf.dstH, pf.kind, pf.timeSec, 0, 0, pf.p0, pf.p1, pf.p2, pf.p3, pf.tintR, pf.tintG, pf.tintB, 1], ub);
+        pfxUStaging[ub] = vpW; pfxUStaging[ub + 1] = vpH; pfxUStaging[ub + 2] = pf.dstW; pfxUStaging[ub + 3] = pf.dstH;
+        pfxUStaging[ub + 4] = pf.kind; pfxUStaging[ub + 5] = pf.timeSec; pfxUStaging[ub + 6] = 0; pfxUStaging[ub + 7] = 0;
+        pfxUStaging[ub + 8] = pf.p0; pfxUStaging[ub + 9] = pf.p1; pfxUStaging[ub + 10] = pf.p2; pfxUStaging[ub + 11] = pf.p3;
+        pfxUStaging[ub + 12] = pf.tintR; pfxUStaging[ub + 13] = pf.tintG; pfxUStaging[ub + 14] = pf.tintB; pfxUStaging[ub + 15] = 1;
       }
       if (pfxs.length > 0) {
         vbPfx = ensureGpuBuf(vbPfx, pfxs.length * 24 * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST).buf;
@@ -1647,7 +1467,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       }
 
       const c2dCount = Math.floor(c2dDrawsStaging.byteLength / M15_C2D_DRAW_BYTES);
-      const c2ds = [];
+      let c2dLen = 0;
       if (c2dCount > 0) {
         if (c2dCount * 24 > c2dVStaging.length) c2dVStaging = new Float32Array(c2dCount * 24);
         if (c2dCount * M15_C2D_FRAME_STRIDE > c2dFrameStaging.length) c2dFrameStaging = new Uint8Array(c2dCount * M15_C2D_FRAME_STRIDE);
@@ -1663,26 +1483,38 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         };
         for (let ci = 0; ci < c2dCount; ci++) {
           const b4 = ci * (M15_C2D_DRAW_BYTES >>> 2);
-          const u = c2dDrawsU32.subarray(b4, b4 + 16);
-          const i32 = c2dDrawsI32.subarray(b4, b4 + 16);
-          const f = c2dDrawsF32.subarray(b4, b4 + 16);
-          const rawRt = u[4];
+          const slot = c2dDrawsU32[b4];
+          const gen = c2dDrawsU32[b4 + 1];
+          const srcTexSlot = c2dDrawsU32[b4 + 2];
+          const depthTexSlot = c2dDrawsU32[b4 + 3];
+          const rawRt = c2dDrawsU32[b4 + 4];
+          const flags = c2dDrawsU32[b4 + 5];
+          const scX = c2dDrawsI32[b4 + 6];
+          const scY = c2dDrawsI32[b4 + 7];
+          const scW = c2dDrawsI32[b4 + 8];
+          const scH = c2dDrawsI32[b4 + 9];
+          const qOff = c2dDrawsU32[b4 + 10];
+          const qCnt = c2dDrawsU32[b4 + 11];
+          const dx = c2dDrawsF32[b4 + 12];
+          const dy = c2dDrawsF32[b4 + 13];
+          const dw = c2dDrawsF32[b4 + 14];
+          const dh = c2dDrawsF32[b4 + 15];
           const targetRt = rawRt & 0xFF;
           const stencilMode = (rawRt >>> 16) & 0xFF;
           const stencilRef = (rawRt >>> 24) & 0xFF;
           const vpW = targetRt === 0 ? curW : (rtMap.get(targetRt)?.desc.width || curW);
           const vpH = targetRt === 0 ? curH : (rtMap.get(targetRt)?.desc.height || curH);
-          const nx0 = (f[12] / vpW) * 2 - 1;
-          const nx1 = ((f[12] + f[14]) / vpW) * 2 - 1;
-          const ny0 = 1 - (f[13] / vpH) * 2;
-          const ny1 = 1 - ((f[13] + f[15]) / vpH) * 2;
-          c2dVStaging.set([nx0, ny0, 0, 0, nx0, ny1, 0, 1, nx1, ny1, 1, 1, nx0, ny0, 0, 0, nx1, ny1, 1, 1, nx1, ny0, 1, 0], ci * 24);
-          c2dFrameStaging.set(c2dDrawsStaging.subarray(ci * M15_C2D_DRAW_BYTES + 64, ci * M15_C2D_DRAW_BYTES + 96), ci * M15_C2D_FRAME_STRIDE);
-          c2dParamsStaging.set(c2dDrawsStaging.subarray(ci * M15_C2D_DRAW_BYTES + 96, ci * M15_C2D_DRAW_BYTES + 352), ci * M15_C2D_PARAMS_STRIDE);
-          const ent = c2dShaderCache.get(`${u[0]}:${u[1]}`);
+          const nx0 = (dx / vpW) * 2 - 1;
+          const nx1 = ((dx + dw) / vpW) * 2 - 1;
+          const ny0 = 1 - (dy / vpH) * 2;
+          const ny1 = 1 - ((dy + dh) / vpH) * 2;
+          writeQuad6(c2dVStaging, ci * 24, nx0, ny0, nx1, ny1, 0, 1);
+          const db = ci * M15_C2D_DRAW_BYTES;
+          c2dFrameStaging.set(c2dDrawsStaging.subarray(db + 64, db + 96), ci * M15_C2D_FRAME_STRIDE);
+          c2dParamsStaging.set(c2dDrawsStaging.subarray(db + 96, db + 352), ci * M15_C2D_PARAMS_STRIDE);
+          const ent = c2dShaderCache.get(shKey(slot, gen));
           let quadByteOff = 0, quadCount = 0;
           if (ent && ent.isQuad) {
-            const qOff = u[10], qCnt = u[11];
             if (qCnt > 0 && qOff + qCnt * 64 <= c2dSrcStaging.byteLength) {
               const qb = qCnt * 64;
               growQuads(quadByteCursor + qb);
@@ -1690,7 +1522,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
               quadByteOff = quadByteCursor; quadCount = qCnt; quadByteCursor += qb;
             } else {
               growQuads(quadByteCursor + 64);
-              fbQuadF32[0] = f[12]; fbQuadF32[1] = f[13]; fbQuadF32[2] = f[14]; fbQuadF32[3] = f[15];
+              fbQuadF32[0] = dx; fbQuadF32[1] = dy; fbQuadF32[2] = dw; fbQuadF32[3] = dh;
               fbQuadF32[4] = 0; fbQuadF32[5] = 0; fbQuadF32[6] = 1; fbQuadF32[7] = 1;
               fbQuadF32[8] = 1; fbQuadF32[9] = 1; fbQuadF32[10] = 1; fbQuadF32[11] = 1;
               fbQuadF32[12] = 0; fbQuadF32[13] = 0; fbQuadF32[14] = 0; fbQuadF32[15] = 0;
@@ -1698,11 +1530,21 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
               quadByteOff = quadByteCursor; quadCount = 1; quadByteCursor += 64;
             }
           }
-          c2ds.push({
-            idx: ci, slot: u[0], gen: u[1], srcTexSlot: u[2], depthTexSlot: u[3], targetRt, stencilMode, stencilRef, flags: u[5],
-            scX: i32[6], scY: i32[7], scW: i32[8], scH: i32[9], quadByteOff, quadCount,
-            aux: [c2dDrawsU32[b4 + 88], c2dDrawsU32[b4 + 89], c2dDrawsU32[b4 + 90], c2dDrawsU32[b4 + 91]],
-          });
+          let rec = c2dPool[c2dLen];
+          if (!rec) {
+            rec = {
+              idx: 0, slot: 0, gen: 0, srcTexSlot: 0, depthTexSlot: 0, targetRt: 0, stencilMode: 0, stencilRef: 0, flags: 0,
+              scX: 0, scY: 0, scW: 0, scH: 0, quadByteOff: 0, quadCount: 0, aux0: 0, aux1: 0, aux2: 0, aux3: 0,
+            };
+            c2dPool[c2dLen] = rec;
+          }
+          rec.idx = ci; rec.slot = slot; rec.gen = gen; rec.srcTexSlot = srcTexSlot; rec.depthTexSlot = depthTexSlot;
+          rec.targetRt = targetRt; rec.stencilMode = stencilMode; rec.stencilRef = stencilRef; rec.flags = flags;
+          rec.scX = scX; rec.scY = scY; rec.scW = scW; rec.scH = scH;
+          rec.quadByteOff = quadByteOff; rec.quadCount = quadCount;
+          rec.aux0 = c2dDrawsU32[b4 + 88]; rec.aux1 = c2dDrawsU32[b4 + 89];
+          rec.aux2 = c2dDrawsU32[b4 + 90]; rec.aux3 = c2dDrawsU32[b4 + 91];
+          c2dLen += 1;
         }
         vbC2d = ensureGpuBuf(vbC2d, c2dCount * 24 * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST).buf;
         if (quadByteCursor > 0) {
@@ -1719,6 +1561,35 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         device.queue.writeBuffer(ubC2dParams, 0, c2dParamsStaging, 0, c2dCount * M15_C2D_PARAMS_STRIDE);
       }
 
+      // Single linear pass computing per-RT phase flags (bits: 1=bg2d, 2=bgSt, 4=bgGrab, 8=p0_3d, 16=p1_3d, 32=ov2d, 64=ovSt, 128=ovGrab).
+      rtFlags.fill(0);
+      for (let i = 0; i < d3x.length; i++) {
+        const it = d3x[i];
+        const rt = it.targetRt & 0xFF;
+        if (rt < 128) rtFlags[rt] |= (it.texSlot & 0x01000000) !== 0 ? 16 : 8;
+      }
+      for (let i = 0; i < d2x.length; i++) {
+        const it = d2x[i];
+        const rt = (it.flags >>> 8) & 255;
+        if (rt >= 128) continue;
+        const ov = (it.flags & 1) !== 0;
+        rtFlags[rt] |= ov ? 32 : 1;
+        if (it.stencilMode !== 0) rtFlags[rt] |= ov ? 64 : 2;
+      }
+      for (let i = 0; i < pfxs.length; i++) {
+        const pf = pfxs[i];
+        if (pf.targetRt < 128) rtFlags[pf.targetRt] |= (pf.flags & 1) !== 0 ? 32 : 1;
+      }
+      for (let i = 0; i < c2dLen; i++) {
+        const c2 = c2dPool[i];
+        if (c2.targetRt >= 128) continue;
+        const ov = (c2.flags & 1) !== 0;
+        rtFlags[c2.targetRt] |= ov ? 32 : 1;
+        if (c2.stencilMode !== 0) rtFlags[c2.targetRt] |= ov ? 64 : 2;
+        const cEnt = c2dShaderCache.get(shKey(c2.slot, c2.gen));
+        if (cEnt && cEnt.usesScreen) rtFlags[c2.targetRt] |= ov ? 128 : 4;
+      }
+
       const activeShadowView = ensureShadow(ex.hasShadow ? ex.shadowMapSize : 0, ex.hasShadow && ex.csmEnabled);
       const enc = device.createCommandEncoder();
 
@@ -1728,10 +1599,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           colorAttachments: [],
           depthStencilAttachment: { view: activeShadowView, depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "store" },
         });
+        resetPassState(shadowSize, shadowSize);
         shadowNeedsClear = false;
         if (ex.hasShadow && ex.shadowMapSize > 0 && sd3.length > 0) {
-          sp.setVertexBuffer(0, vb3);
-          sp.setIndexBuffer(ib3, "uint32");
+          setVb0(sp, vb3);
+          setIb(sp, ib3);
           let lastCasc = -1;
           for (let sdi = 0; sdi < sd3.length; sdi++) {
             const item = sd3[sdi];
@@ -1744,8 +1616,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const shC3dIdx1 = shC3dTag > 0 ? ((item.flags & 0xFFFF) || shC3dTag) : 0;
             const shPalIdx = skinSd3Map.get(sdi);
             const shSkinned = Boolean(shPalIdx !== undefined && shPalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
-            if (gm) { sp.setVertexBuffer(0, gm.vbuf); sp.setIndexBuffer(gm.ibuf, "uint32"); }
-            else { sp.setVertexBuffer(0, vb3); sp.setIndexBuffer(ib3, "uint32"); }
+            if (gm) { setVb0(sp, gm.vbuf); setIb(sp, gm.ibuf); }
+            else { setVb0(sp, vb3); setIb(sp, ib3); }
             if (shC3dIdx1 > 0 && shC3dIdx1 <= c3dCount) {
               const b4 = (shC3dIdx1 - 1) * (M15_C3D_DRAW_BYTES >>> 2);
               const shPipes = getC3dShadowPipes(c3dDrawsU32[b4], c3dDrawsU32[b4 + 1]);
@@ -1754,28 +1626,30 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
                 lastCasc = -1;
                 const shTexBg = getC3dTexBg(c3dDrawsU32, b4, 0, whiteEnt, 1, 0, true);
                 const dummyShBg = getC3dShBg(dummyShadowView, 0, dummyShadowView, 0, whiteEnt.view, 0);
-                sp.setBindGroup(0, c3dUBgNoEnv, [(shC3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (shC3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, 0]);
-                sp.setBindGroup(1, shTexBg);
-                sp.setBindGroup(2, dummyShBg);
                 const shTangBuf = getTangBuf(gm, shPipes.usesTangent, d.v3Count);
                 if (item.instanceCount > 0) {
                   if (!inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
                   if (shSkinned && shPipes.hasSkin) {
-                    const pShSk = shPipes.getPSkinInst();
-                    sp.setPipeline(pShSk);
-                    sp.setVertexBuffer(1, instBuf);
-                    if (shTangBuf) { sp.setVertexBuffer(2, shTangBuf); sp.setVertexBuffer(3, gm.sbuf); }
-                    else { sp.setVertexBuffer(2, gm.sbuf); }
-                    sp.setBindGroup(3, bonesBg, [shPalIdx * M15_BONES_BYTES]);
+                    setPipe(sp, shPipes.getPSkinInst(), 6);
+                    setVb1(sp, instBuf);
+                    if (shTangBuf) { setVb2(sp, shTangBuf); setVb3(sp, gm.sbuf); }
+                    else { setVb2(sp, gm.sbuf); }
+                    setB3D(sp, bonesBg, shPalIdx * M15_BONES_BYTES);
                   } else {
-                    sp.setPipeline(shPipes.getPInst());
-                    sp.setVertexBuffer(1, instBuf);
-                    if (shTangBuf) sp.setVertexBuffer(2, shTangBuf);
+                    setPipe(sp, shPipes.getPInst(), 5);
+                    setVb1(sp, instBuf);
+                    if (shTangBuf) setVb2(sp, shTangBuf);
                   }
+                  setB0(sp, c3dUBgNoEnv, 3, (shC3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (shC3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, 0);
+                  setB1(sp, shTexBg);
+                  setB2(sp, dummyShBg);
                   sp.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
                 } else {
-                  sp.setPipeline(shPipes.getP());
-                  if (shTangBuf) sp.setVertexBuffer(1, shTangBuf);
+                  setPipe(sp, shPipes.getP(), 5);
+                  if (shTangBuf) setVb1(sp, shTangBuf);
+                  setB0(sp, c3dUBgNoEnv, 3, (shC3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (shC3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, 0);
+                  setB1(sp, shTexBg);
+                  setB2(sp, dummyShBg);
                   sp.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
                 }
                 continue;
@@ -1783,23 +1657,25 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             }
             if (casc !== lastCasc) {
               sp.setViewport(casc * shadowSize, 0, shadowSize, shadowSize, 0, 1);
-              sp.setBindGroup(0, casc === 1 ? shadowBg1 : shadowBg);
               lastCasc = casc;
             }
             if (item.instanceCount > 0) {
               if (!inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
               if (shSkinned) {
-                sp.setPipeline(getShadowPipe(2));
-                sp.setVertexBuffer(1, instBuf);
-                sp.setVertexBuffer(2, gm.sbuf);
-                sp.setBindGroup(1, bonesBg, [shPalIdx * M15_BONES_BYTES]);
+                setPipe(sp, getShadowPipe(2), 2);
+                setVb1(sp, instBuf);
+                setVb2(sp, gm.sbuf);
+                setB0(sp, casc === 1 ? shadowBg1 : shadowBg);
+                setB1D(sp, bonesBg, shPalIdx * M15_BONES_BYTES);
               } else {
-                sp.setPipeline(getShadowPipe(1));
-                sp.setVertexBuffer(1, instBuf);
+                setPipe(sp, getShadowPipe(1), 1);
+                setVb1(sp, instBuf);
+                setB0(sp, casc === 1 ? shadowBg1 : shadowBg);
               }
               sp.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
             } else {
-              sp.setPipeline(getShadowPipe(0));
+              setPipe(sp, getShadowPipe(0), 1);
+              setB0(sp, casc === 1 ? shadowBg1 : shadowBg);
               sp.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
             }
           }
@@ -1809,6 +1685,13 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
 
       const emit3dList = (pass, pipes, rtSlot, drawSky, phaseFilter = null) => {
         const selfTex = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.texSlot || 0) : 0;
+        const selfDepth = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.depthTexSlot || 0) : 0;
+        const physRt = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.physSlot || rtSlot) : 0;
+        const envEntNow = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
+        const envBindEnt = (envEntNow && !(selfTex !== 0 && ex.envMapSlot === selfTex)) ? envEntNow : whiteEnt;
+        const envActive = envBindEnt !== whiteEnt;
+        const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
+        const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
         for (let d3i = 0; d3i < d3x.length; d3i++) {
           const item = d3x[d3i];
           if ((item.targetRt & 0xFF) !== rtSlot) continue;
@@ -1820,8 +1703,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           if (item.instanceCount > 0 && !inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
           const d3PalIdx = skinD3xMap.get(d3i);
           const d3Skinned = Boolean(d3PalIdx !== undefined && d3PalIdx < skinPalCount && gm && gm.sbuf && gm.sVertCount >= gm.vertCount && item.instanceCount > 0);
-          if (gm) { pass.setVertexBuffer(0, gm.vbuf); pass.setIndexBuffer(gm.ibuf, "uint32"); }
-          else { pass.setVertexBuffer(0, vb3); pass.setIndexBuffer(ib3, "uint32"); }
+          if (gm) { setVb0(pass, gm.vbuf); setIb(pass, gm.ibuf); }
+          else { setVb0(pass, vb3); setIb(pass, ib3); }
           const rawSlot = item.texSlot & 65535;
           const texSflags = (item.texSlot >>> 16) & 3;
           const rsOpaque = (item.texSlot & 0x02000000) !== 0;
@@ -1835,6 +1718,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           const blendIdx = rsOpaque ? 4 : (((item.flags >>> 30) & 3) | ((item.texSlot >>> 24) & 4));
           const c3dTag = (item.targetRt >>> 8) & 0xFF;
           const c3dIdx1 = c3dTag > 0 ? ((item.flags & 0xFFFF) || c3dTag) : 0;
+          const ei = (frameExtIdx && d3i < frameExtIdx.length && frameExtIdx[d3i] < extCount) ? frameExtIdx[d3i] : 0;
+          const extOff = (physRt * extCount + ei) * M15_EXT3D_STRIDE;
           if (c3dIdx1 > 0 && c3dIdx1 <= c3dCount) {
             const b4 = (c3dIdx1 - 1) * (M15_C3D_DRAW_BYTES >>> 2);
             const cSlot = c3dDrawsU32[b4], cGen = c3dDrawsU32[b4 + 1];
@@ -1842,36 +1727,31 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             if (cPipes) {
               const cTexBg = getC3dTexBg(c3dDrawsU32, b4, selfTex, ent, texSflags, texAniso, false);
               const sdRaw = c3dDrawsU32[b4 + 10];
-              const selfDepth = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.depthTexSlot || 0) : 0;
               const sdSafe = (sdRaw !== 0 && sdRaw !== selfDepth) ? sdRaw : 0;
               let sdView = dummyShadowView, sdId = 0;
               if (sdSafe !== 0) { const dEnt = depthMap.get(sdSafe); if (dEnt) { sdView = dEnt.view; sdId = dEnt.viewId; } }
-              const envEntC3 = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
-              const cEnvBindEnt = (envEntC3 && !(selfTex !== 0 && ex.envMapSlot === selfTex)) ? envEntC3 : whiteEnt;
-              const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
-              const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
-              const shBg = getC3dShBg(curShV, curShId, sdView, sdId, cEnvBindEnt.view, cEnvBindEnt.viewId);
+              const shBg = getC3dShBg(curShV, curShId, sdView, sdId, envBindEnt.view, envBindEnt.viewId);
               const useDynC3 = rsOpaque || rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
               const cTangBuf = getTangBuf(gm, cPipes.usesTangent, d.v3Count);
               if (item.instanceCount > 0) {
                 if (d3Skinned && cPipes.hasSkin) {
-                  pass.setPipeline(useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true) || cPipes.getPSkinInst(blendIdx)) : cPipes.getPSkinInst(blendIdx));
-                  pass.setVertexBuffer(1, instBuf);
-                  if (cTangBuf) { pass.setVertexBuffer(2, cTangBuf); pass.setVertexBuffer(3, gm.sbuf); }
-                  else { pass.setVertexBuffer(2, gm.sbuf); }
-                  pass.setBindGroup(3, bonesBg, [d3PalIdx * M15_BONES_BYTES]);
+                  setPipe(pass, useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true) || cPipes.getPSkinInst(blendIdx)) : cPipes.getPSkinInst(blendIdx), 6);
+                  setVb1(pass, instBuf);
+                  if (cTangBuf) { setVb2(pass, cTangBuf); setVb3(pass, gm.sbuf); }
+                  else { setVb2(pass, gm.sbuf); }
+                  setB3D(pass, bonesBg, d3PalIdx * M15_BONES_BYTES);
                 } else {
-                  pass.setPipeline(useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) || cPipes.getPInst(blendIdx)) : cPipes.getPInst(blendIdx));
-                  pass.setVertexBuffer(1, instBuf);
-                  if (cTangBuf) pass.setVertexBuffer(2, cTangBuf);
+                  setPipe(pass, useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) || cPipes.getPInst(blendIdx)) : cPipes.getPInst(blendIdx), 5);
+                  setVb1(pass, instBuf);
+                  if (cTangBuf) setVb2(pass, cTangBuf);
                 }
               } else {
-                pass.setPipeline(useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) || cPipes.getP(blendIdx)) : cPipes.getP(blendIdx));
-                if (cTangBuf) pass.setVertexBuffer(1, cTangBuf);
+                setPipe(pass, useDynC3 ? (getC3dDynPipe(cSlot, cGen, pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) || cPipes.getP(blendIdx)) : cPipes.getP(blendIdx), 5);
+                if (cTangBuf) setVb1(pass, cTangBuf);
               }
-              pass.setBindGroup(0, cEnvBindEnt !== whiteEnt ? c3dUBg : c3dUBgNoEnv, [(c3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (c3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, extOffFor(rtSlot, d3i)]);
-              pass.setBindGroup(1, cTexBg);
-              pass.setBindGroup(2, shBg);
+              setB0(pass, envActive ? c3dUBg : c3dUBgNoEnv, 3, (c3dIdx1 - 1) * M15_C3D_SCENE_STRIDE, (c3dIdx1 - 1) * M15_C3D_PARAMS_BYTES, extOff);
+              setB1(pass, cTexBg);
+              setB2(pass, shBg);
               if (item.instanceCount > 0) pass.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
               else pass.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
               continue;
@@ -1887,71 +1767,68 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           const mAniso = ms !== 0 ? (texAnisoMap.get(ms) || 0) : 0;
           const eAniso = es !== 0 ? (texAnisoMap.get(es) || 0) : 0;
           let bg3 = ent.bg3;
-          const envEntNow = ex.envMapSlot !== 0 ? (texMap.get(ex.envMapSlot) || null) : null;
-          const envBindEnt = (envEntNow && !(selfTex !== 0 && ex.envMapSlot === selfTex)) ? envEntNow : whiteEnt;
-          if (pbrMask !== 0 || texSflags !== 0 || texAniso !== 0 || nAniso !== 0 || mAniso !== 0 || eAniso !== 0 || envBindEnt !== whiteEnt) {
-            const nSf = ns !== 0 ? ((item.texSlot >>> 18) & 3) : 0;
-            const mSf = ms !== 0 ? ((item.texSlot >>> 20) & 3) : 0;
-            const eSf = es !== 0 ? ((item.texSlot >>> 22) & 3) : 0;
-            const nEnt = ns !== 0 ? (texMap.get(ns) || whiteEnt) : whiteEnt;
-            const mEnt = ms !== 0 ? (texMap.get(ms) || whiteEnt) : whiteEnt;
-            const eEnt = es !== 0 ? (texMap.get(es) || whiteEnt) : whiteEnt;
-            const key = `${ent.viewId}:${texSflags}:${texAniso}:${nEnt.viewId}:${nSf}:${nAniso}:${mEnt.viewId}:${mSf}:${mAniso}:${eEnt.viewId}:${eSf}:${eAniso}:${envBindEnt.viewId}`;
-            let cached = pbrBgCache.get(key);
-            if (!cached) {
-              cached = device.createBindGroup({
-                layout: bglTex3,
-                entries: [
-                  { binding: 0, resource: getGpuSampler(texSflags, texAniso) },
-                  { binding: 1, resource: ent.view },
-                  { binding: 2, resource: nEnt.view },
-                  { binding: 3, resource: mEnt.view },
-                  { binding: 4, resource: eEnt.view },
-                  { binding: 5, resource: getGpuSampler(nSf, nAniso) },
-                  { binding: 6, resource: getGpuSampler(mSf, mAniso) },
-                  { binding: 7, resource: getGpuSampler(eSf, eAniso) },
-                  { binding: 8, resource: envBindEnt.view },
-                  { binding: 9, resource: sampEnv },
-                ],
-              });
-              pbrBgCache.set(key, cached);
+          if (pbrMask !== 0 || texSflags !== 0 || texAniso !== 0 || nAniso !== 0 || mAniso !== 0 || eAniso !== 0 || envActive) {
+            if (ns === 0 && ms === 0 && es === 0 && ent.viewId < 131072 && envBindEnt.viewId < 1048576) {
+              const sKey = ((ent.viewId * 32 + (texAniso << 2) + texSflags) * 1048576) + envBindEnt.viewId;
+              let cached = pbrSimpleBgCache.get(sKey);
+              if (!cached) {
+                cached = mkBg(bglTex3, [getGpuSampler(texSflags, texAniso), ent.view, whiteView, whiteView, whiteView, sampNear, sampNear, sampNear, envBindEnt.view, sampEnv]);
+                cacheSetFifo(pbrSimpleBgCache, sKey, cached);
+              }
+              bg3 = cached;
+            } else {
+              const nSf = ns !== 0 ? ((item.texSlot >>> 18) & 3) : 0;
+              const mSf = ms !== 0 ? ((item.texSlot >>> 20) & 3) : 0;
+              const eSf = es !== 0 ? ((item.texSlot >>> 22) & 3) : 0;
+              const nEnt = ns !== 0 ? (texMap.get(ns) || whiteEnt) : whiteEnt;
+              const mEnt = ms !== 0 ? (texMap.get(ms) || whiteEnt) : whiteEnt;
+              const eEnt = es !== 0 ? (texMap.get(es) || whiteEnt) : whiteEnt;
+              const key = `${ent.viewId}:${texSflags}:${texAniso}:${nEnt.viewId}:${nSf}:${nAniso}:${mEnt.viewId}:${mSf}:${mAniso}:${eEnt.viewId}:${eSf}:${eAniso}:${envBindEnt.viewId}`;
+              let cached = pbrBgCache.get(key);
+              if (!cached) {
+                cached = mkBg(bglTex3, [getGpuSampler(texSflags, texAniso), ent.view, nEnt.view, mEnt.view, eEnt.view, getGpuSampler(nSf, nAniso), getGpuSampler(mSf, mAniso), getGpuSampler(eSf, eAniso), envBindEnt.view, sampEnv]);
+                cacheSetFifo(pbrBgCache, key, cached);
+              }
+              bg3 = cached;
             }
-            bg3 = cached;
           }
+          const isVlit = u3PbrFlags[item.uniformIdx] === 0 && extActiveFlags[ei] === 0;
           const useDyn3 = rsOpaque || rsDt !== 0 || rsDnw !== 0 || rsCm !== 0;
           if (item.instanceCount > 0) {
             if (d3Skinned) {
-              pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true) : pipes.getP3SkinInst(blendIdx));
-              pass.setVertexBuffer(1, instBuf);
-              pass.setVertexBuffer(2, gm.sbuf);
-              pass.setBindGroup(3, bonesBg, [d3PalIdx * M15_BONES_BYTES]);
+              setPipe(pass, useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, true, isVlit) : pipes.getP3SkinInst(blendIdx, isVlit), 4);
+              setVb1(pass, instBuf);
+              setVb2(pass, gm.sbuf);
+              setB3D(pass, bonesBg, d3PalIdx * M15_BONES_BYTES);
             } else {
-              pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm) : pipes.getP3Inst(blendIdx));
-              pass.setVertexBuffer(1, instBuf);
+              setPipe(pass, useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, true, blendIdx, rsDt, rsDnw, rsCm, false, isVlit) : pipes.getP3Inst(blendIdx, isVlit), 3);
+              setVb1(pass, instBuf);
             }
           } else {
-            pass.setPipeline(useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm) : pipes.getP3(blendIdx));
+            setPipe(pass, useDyn3 ? getDynPipe3(pipes.fmt, pipes.depthFmt, false, blendIdx, rsDt, rsDnw, rsCm, false, isVlit) : pipes.getP3(blendIdx, isVlit), 3);
           }
-          pass.setBindGroup(0, u3Bg, [item.uniformIdx * M15_U3_STRIDE]);
-          pass.setBindGroup(1, bg3);
-          pass.setBindGroup(2, envBindEnt !== whiteEnt ? envBg : envBgNoTex, [extOffFor(rtSlot, d3i)]);
+          setB0(pass, u3Bg, 1, item.uniformIdx * M15_U3_STRIDE);
+          setB1(pass, bg3);
+          setB2(pass, envActive ? envBg : envBgNoTex, extOff);
           if (item.instanceCount > 0) pass.drawIndexed(item.indexCount, item.instanceCount, item.firstIndex, 0, item.firstInstance);
           else pass.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
         }
         if (drawSky) {
-          pass.setPipeline(pipes.getPSky());
-          pass.setBindGroup(0, skyBg);
+          setPipe(pass, pipes.getPSky(), 7);
+          setB0(pass, skyBg);
           pass.draw(3, 1, 0, 0);
         }
       };
 
       stencilInited.clear();
-      const emit2dAndPfx = (pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, cur) => {
+      const emit2dAndPfx = (pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, cur, depthOnlyFmt = null) => {
         const selfTex = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.texSlot || 0) : 0;
         const selfDepth = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.depthTexSlot || 0) : 0;
         const vpPhys = rtSlot > 0 ? (rtMap.get(rtSlot)?.desc.physSlot || rtSlot) : 0;
         const vpOff = vpPhys * M15_VP_STRIDE;
-        while (cur.di < d2x.length || cur.pi < pfxs.length || cur.ci < c2ds.length) {
+        const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
+        const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
+        while (cur.di < d2x.length || cur.pi < pfxs.length || cur.ci < c2dLen) {
           while (cur.di < d2x.length) {
             const it = d2x[cur.di];
             const isClear = it.stencilMode === 5;
@@ -1964,25 +1841,25 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             if (pf.targetRt === rtSlot && (overlayMode === null || ((pf.flags & 1) !== 0) === overlayMode)) break;
             cur.pi += 1;
           }
-          while (cur.ci < c2ds.length) {
-            const c2 = c2ds[cur.ci];
+          while (cur.ci < c2dLen) {
+            const c2 = c2dPool[cur.ci];
             if (c2.targetRt === rtSlot && (overlayMode === null || ((c2.flags & 1) !== 0) === overlayMode)) break;
             cur.ci += 1;
           }
-          if (cur.di >= d2x.length && cur.pi >= pfxs.length && cur.ci >= c2ds.length) break;
+          if (cur.di >= d2x.length && cur.pi >= pfxs.length && cur.ci >= c2dLen) break;
           const dSeq = cur.di < d2x.length ? (d2x[cur.di].flags >>> 16) : 0x100000;
           const pSeq = cur.pi < pfxs.length ? (pfxs[cur.pi].flags >>> 16) : 0x100000;
-          const cSeq = cur.ci < c2ds.length ? (c2ds[cur.ci].flags >>> 16) : 0x100000;
+          const cSeq = cur.ci < c2dLen ? (c2dPool[cur.ci].flags >>> 16) : 0x100000;
           if (dSeq <= pSeq && dSeq <= cSeq) {
             const item = d2x[cur.di++];
-            if (item.stencilMode === 5) return { kind: "clearStencil", val: item.stencilRef };
+            if (item.stencilMode === 5) { emitReq.kind = "clearStencil"; emitReq.val = item.stencilRef; return emitReq; }
             const blendIdx = decodeBlend2d(item.flags);
             if ((item.flags & 32) !== 0) {
-              const sc = clampScissor(item.scX, item.scY, item.scW, item.scH, vpW, vpH);
+              const sc = clampScissor(item.scX, item.scY, item.scW, item.scH, vpW, vpH, scRectTmp);
               if (sc.w <= 0 || sc.h <= 0) continue;
-              pass.setScissorRect(sc.x, sc.y, sc.w, sc.h);
+              setSc(pass, sc.x, sc.y, sc.w, sc.h);
             } else {
-              pass.setScissorRect(0, 0, vpW, vpH);
+              setSc(pass, 0, 0, vpW, vpH);
             }
             const safeSlot = (selfTex !== 0 && item.texSlot === selfTex) ? 0 : item.texSlot;
             const ent = texMap.get(safeSlot) || whiteEnt;
@@ -1992,11 +1869,11 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const aniso2 = (lin && safeSlot !== 0) ? (texAnisoMap.get(safeSlot) || 0) : 0;
             const bg = getBg2(ent, sf2, aniso2);
             const stArg = useSt ? ((item.stencilMode >= 1 && item.stencilMode <= 4) ? item.stencilMode : 0) : -1;
-            pass.setVertexBuffer(0, vb2);
-            pass.setIndexBuffer(ib2, "uint32");
-            pass.setPipeline(pipes.getP2(blendIdx, stArg));
-            if (useSt) pass.setStencilReference(stArg > 0 ? item.stencilRef : 0);
-            pass.setBindGroup(0, bg, [vpOff]);
+            setVb0(pass, vb2);
+            setIb(pass, ib2);
+            setPipe(pass, pipes.getP2(blendIdx, stArg, useSt ? null : depthOnlyFmt), 8);
+            if (useSt) setSr(pass, stArg > 0 ? item.stencilRef : 0);
+            setB0(pass, bg, 1, vpOff);
             pass.drawIndexed(item.indexCount, 1, item.firstIndex, 0, 0);
           } else if (pSeq <= cSeq) {
             const pf = pfxs[cur.pi];
@@ -2008,94 +1885,80 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             const dEnt = safeDepth !== 0 ? depthMap.get(safeDepth) : null;
             let pfxBg = ent.bgPfx;
             if (dEnt) {
-              const key = `${ent.viewId}:${dEnt.viewId}`;
+              const key = dEnt.viewId < 4194304 ? (ent.viewId * 4194304 + dEnt.viewId) : `${ent.viewId}:${dEnt.viewId}`;
               pfxBg = pfxTexBgCache.get(key);
               if (!pfxBg) {
-                pfxBg = device.createBindGroup({
-                  layout: bglPfxTex,
-                  entries: [
-                    { binding: 0, resource: sampLin },
-                    { binding: 1, resource: ent.view },
-                    { binding: 2, resource: dEnt.view },
-                  ],
-                });
-                pfxTexBgCache.set(key, pfxBg);
+                pfxBg = mkBg(bglPfxTex, [sampLin, ent.view, dEnt.view]);
+                cacheSetFifo(pfxTexBgCache, key, pfxBg);
               }
             }
-            pass.setScissorRect(0, 0, vpW, vpH);
-            pass.setVertexBuffer(0, vbPfx);
-            pass.setPipeline(pipes.getPPfx(blendIdx, useSt));
-            if (useSt) pass.setStencilReference(0);
-            pass.setBindGroup(0, pfxUBg, [idx * M15_PFX_STRIDE]);
-            pass.setBindGroup(1, pfxBg);
+            setSc(pass, 0, 0, vpW, vpH);
+            setVb0(pass, vbPfx);
+            setPipe(pass, pipes.getPPfx(blendIdx, useSt, useSt ? null : depthOnlyFmt), 9);
+            if (useSt) setSr(pass, 0);
+            setB0(pass, pfxUBg, 1, idx * M15_PFX_STRIDE);
+            setB1(pass, pfxBg);
             pass.draw(6, 1, idx * 6, 0);
           } else {
-            const c2 = c2ds[cur.ci];
-            const cEnt = c2dShaderCache.get(`${c2.slot}:${c2.gen}`);
-            let scRect = null;
+            const c2 = c2dPool[cur.ci];
+            const cEnt = c2dShaderCache.get(shKey(c2.slot, c2.gen));
+            let hasSc = false;
             if ((c2.flags & 32) !== 0) {
-              scRect = clampScissor(c2.scX, c2.scY, c2.scW, c2.scH, vpW, vpH);
-              if (scRect.w <= 0 || scRect.h <= 0) { cur.ci += 1; continue; }
+              const sc = clampScissor(c2.scX, c2.scY, c2.scW, c2.scH, vpW, vpH, scRectTmp);
+              if (sc.w <= 0 || sc.h <= 0) { cur.ci += 1; continue; }
+              hasSc = true;
             }
             if (cEnt && cEnt.usesScreen && cur.grabbedCi !== cur.ci) {
-              return { kind: "grab", ci: cur.ci };
+              emitReq.kind = "grab"; emitReq.ci = cur.ci; return emitReq;
             }
             cur.ci += 1;
             const blendIdx = decodeBlend2d(c2.flags);
             const stArg = useSt ? ((c2.stencilMode >= 1 && c2.stencilMode <= 4) ? c2.stencilMode : 0) : -1;
-            const cPipe = getC2dPipe(c2.slot, c2.gen, pipes.fmt, blendIdx, stArg);
+            const cPipe = getC2dPipe(c2.slot, c2.gen, pipes.fmt, blendIdx, stArg, useSt ? null : depthOnlyFmt);
             if (!cPipe) continue;
-            if (scRect) {
-              pass.setScissorRect(scRect.x, scRect.y, scRect.w, scRect.h);
-            } else {
-              pass.setScissorRect(0, 0, vpW, vpH);
-            }
+            if (hasSc) setSc(pass, scRectTmp.x, scRectTmp.y, scRectTmp.w, scRectTmp.h);
+            else setSc(pass, 0, 0, vpW, vpH);
             const safeSrc = (selfTex !== 0 && c2.srcTexSlot === selfTex) ? 0 : c2.srcTexSlot;
             const ent = texMap.get(safeSrc) || whiteEnt;
             const safeDepth = (selfDepth !== 0 && c2.depthTexSlot === selfDepth) ? 0 : c2.depthTexSlot;
             const dEnt = safeDepth !== 0 ? depthMap.get(safeDepth) : null;
             const dView = dEnt ? dEnt.view : dummyShadowView;
             const dId = dEnt ? dEnt.viewId : 0;
-            const curShV = activeShadowView === shadowView ? shadowView : dummyShadowView;
-            const curShId = activeShadowView === shadowView ? curShadowViewId : 0;
             const scView = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenView : whiteEnt.view;
             const scId = (cEnt && cEnt.usesScreen && cur.screenView) ? cur.screenViewId : 0;
-            const aS=[1,1,1,1],aB=[0,0,0,0],aE=[whiteEnt,whiteEnt,whiteEnt,whiteEnt];
-            if(cEnt&&cEnt.usesAux)for(let i=0;i<4;i++){const r=c2.aux[i],sl=r&0xFFFFFF,ok=sl&&sl!==selfTex,t=ok&&texMap.get(sl);if(t){aE[i]=t;aS[i]=(r>>>24)&3;aB[i]=texAnisoMap.get(sl)||0;}}
-            const bgKey=`${ent.viewId}:${dId}:${curShId}:${scId}:${aE[0].viewId}:${aE[1].viewId}:${aE[2].viewId}:${aE[3].viewId}:${aS[0]}${aB[0]}:${aS[1]}${aB[1]}:${aS[2]}${aB[2]}:${aS[3]}${aB[3]}`;
+            c2dAuxEnts[0] = whiteEnt; c2dAuxEnts[1] = whiteEnt; c2dAuxEnts[2] = whiteEnt; c2dAuxEnts[3] = whiteEnt;
+            c2dAuxSf[0] = 1; c2dAuxSf[1] = 1; c2dAuxSf[2] = 1; c2dAuxSf[3] = 1;
+            c2dAuxAn[0] = 0; c2dAuxAn[1] = 0; c2dAuxAn[2] = 0; c2dAuxAn[3] = 0;
+            if (cEnt && cEnt.usesAux) {
+              for (let i = 0; i < 4; i++) {
+                const r = i === 0 ? c2.aux0 : (i === 1 ? c2.aux1 : (i === 2 ? c2.aux2 : c2.aux3));
+                const sl = r & 0xFFFFFF;
+                const ok = sl && sl !== selfTex;
+                const t = ok ? texMap.get(sl) : null;
+                if (t) { c2dAuxEnts[i] = t; c2dAuxSf[i] = (r >>> 24) & 3; c2dAuxAn[i] = texAnisoMap.get(sl) || 0; }
+              }
+            }
+            const bgKey = `${ent.viewId}:${dId}:${curShId}:${scId}:${c2dAuxEnts[0].viewId}:${c2dAuxEnts[1].viewId}:${c2dAuxEnts[2].viewId}:${c2dAuxEnts[3].viewId}:${c2dAuxSf[0]}${c2dAuxAn[0]}:${c2dAuxSf[1]}${c2dAuxAn[1]}:${c2dAuxSf[2]}${c2dAuxAn[2]}:${c2dAuxSf[3]}${c2dAuxAn[3]}`;
             let c2Bg = c2dBgCache.get(bgKey);
             if (!c2Bg) {
-              c2Bg = device.createBindGroup({
-                layout: bglC2d,
-                entries: [
-                  { binding: 0, resource: { buffer: ubC2dFrame, offset: 0, size: 32 } },
-                  { binding: 1, resource: { buffer: ubC2dParams, offset: 0, size: 256 } },
-                  { binding: 2, resource: ent.view },
-                  { binding: 3, resource: sampLin },
-                  { binding: 4, resource: dView },
-                  { binding: 5, resource: curShV },
-                  { binding: 6, resource: scView },
-                  { binding: 7, resource: aE[0].view },
-                  { binding: 8, resource: aE[1].view },
-                  { binding: 9, resource: aE[2].view },
-                  { binding: 10, resource: aE[3].view },
-                  { binding: 11, resource: getGpuSampler(aS[0], aB[0]) },
-                  { binding: 12, resource: getGpuSampler(aS[1], aB[1]) },
-                  { binding: 13, resource: getGpuSampler(aS[2], aB[2]) },
-                  { binding: 14, resource: getGpuSampler(aS[3], aB[3]) },
-                ],
-              });
-              c2dBgCache.set(bgKey, c2Bg);
+              c2Bg = mkBg(bglC2d, [
+                { buffer: ubC2dFrame, offset: 0, size: 32 }, { buffer: ubC2dParams, offset: 0, size: 256 },
+                ent.view, sampLin, dView, curShV, scView,
+                c2dAuxEnts[0].view, c2dAuxEnts[1].view, c2dAuxEnts[2].view, c2dAuxEnts[3].view,
+                getGpuSampler(c2dAuxSf[0], c2dAuxAn[0]), getGpuSampler(c2dAuxSf[1], c2dAuxAn[1]),
+                getGpuSampler(c2dAuxSf[2], c2dAuxAn[2]), getGpuSampler(c2dAuxSf[3], c2dAuxAn[3]),
+              ]);
+              cacheSetFifo(c2dBgCache, bgKey, c2Bg);
             }
-            pass.setPipeline(cPipe);
-            if (useSt) pass.setStencilReference(stArg > 0 ? c2.stencilRef : 0);
-            pass.setBindGroup(0, c2Bg, [c2.idx * M15_C2D_FRAME_STRIDE, c2.idx * M15_C2D_PARAMS_STRIDE]);
+            setPipe(pass, cPipe, 10);
+            if (useSt) setSr(pass, stArg > 0 ? c2.stencilRef : 0);
+            setB0(pass, c2Bg, 2, c2.idx * M15_C2D_FRAME_STRIDE, c2.idx * M15_C2D_PARAMS_STRIDE);
             if (c2.quadCount > 0) {
-              pass.setVertexBuffer(0, vbUnitQuad);
-              pass.setVertexBuffer(1, vbC2dQuads, c2.quadByteOff);
+              setVb0(pass, vbUnitQuad);
+              setVb1(pass, vbC2dQuads, c2.quadByteOff);
               pass.draw(6, c2.quadCount, 0, 0);
             } else {
-              pass.setVertexBuffer(0, vbC2d);
+              setVb0(pass, vbC2d);
               pass.draw(6, 1, c2.idx * 6, 0);
             }
           }
@@ -2103,14 +1966,19 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         return null;
       };
 
+      const resetEmitCur = () => {
+        emitCur.di = 0; emitCur.pi = 0; emitCur.ci = 0;
+        emitCur.grabbedCi = -1; emitCur.screenView = null; emitCur.screenViewId = 0;
+      };
+
       const run2dPass = (colorTex, colorView, colorFmt, colorLoadOp, colorClear, pipes, rtSlot, vpW, vpH, overlayMode, physSlot = rtSlot, preserveDepth = false) => {
-        const useSt = d2x.some((it) => ((it.flags >>> 8) & 255) === rtSlot && (overlayMode === null || ((it.flags & 1) !== 0) === overlayMode) && it.stencilMode !== 0)
-          || c2ds.some((c2) => c2.targetRt === rtSlot && (overlayMode === null || ((c2.flags & 1) !== 0) === overlayMode) && c2.stencilMode !== 0);
+        const rf = rtSlot < 128 ? rtFlags[rtSlot] : 0;
+        const useSt = overlayMode === null ? ((rf & (2 | 64)) !== 0) : (overlayMode ? ((rf & 64) !== 0) : ((rf & 2) !== 0));
         const stView = useSt ? ensureStencilView(physSlot, vpW, vpH) : null;
         let stLoad = (preserveDepth || stencilInited.has(physSlot)) ? "load" : "clear";
         let stClear = 0;
         let cLoad = colorLoadOp;
-        const cur = { di: 0, pi: 0, ci: 0, grabbedCi: -1, screenView: null, screenViewId: 0 };
+        resetEmitCur();
         while (true) {
           const att = { view: colorView, loadOp: cLoad, storeOp: "store" };
           if (cLoad === "clear") att.clearValue = colorClear;
@@ -2120,29 +1988,32 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             stencilInited.add(physSlot);
           }
           const pass = enc.beginRenderPass(desc);
-          const req = emit2dAndPfx(pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, cur);
+          resetPassState(vpW, vpH);
+          const req = emit2dAndPfx(pass, pipes, rtSlot, vpW, vpH, overlayMode, useSt, emitCur);
           pass.end();
           if (req === null) break;
           if (req.kind === "grab") {
             const grab = ensureScreenGrab(physSlot, colorFmt, vpW, vpH);
             enc.copyTextureToTexture({ texture: colorTex }, { texture: grab.tex }, [vpW, vpH, 1]);
-            cur.grabbedCi = req.ci;
-            cur.screenView = grab.view;
-            cur.screenViewId = grab.viewId;
+            emitCur.grabbedCi = req.ci;
+            emitCur.screenView = grab.view;
+            emitCur.screenViewId = grab.viewId;
             cLoad = "load";
             stLoad = "load";
           } else {
             cLoad = "load";
             stLoad = "clear";
             stClear = req.val;
-            cur.grabbedCi = -1;
+            emitCur.grabbedCi = -1;
           }
         }
       };
 
       // 2. Offscreen GPU RT passes in topological order.
-      const byPass = [...rtds].sort((a, b) => (a.passOrder || 0x7FFFFFFF) - (b.passOrder || 0x7FFFFFFF));
-      rtBySlot.clear(); for (const rt of byPass) rtBySlot.set(rt.passSlot, rt);
+      byPassRts.length = 0;
+      for (let i = 0; i < rtds.length; i++) byPassRts.push(rtds[i]);
+      byPassRts.sort((a, b) => (a.passOrder || 0x7FFFFFFF) - (b.passOrder || 0x7FFFFFFF));
+      rtBySlot.clear(); for (let i = 0; i < byPassRts.length; i++) rtBySlot.set(byPassRts[i].passSlot, byPassRts[i]);
       orderedRts.length = 0; rtVisited.clear(); rtVisiting.clear();
       const visitRt = (rt) => {
         if (!rt || rtVisited.has(rt.passSlot) || rtVisiting.has(rt.passSlot)) return;
@@ -2157,9 +2028,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         rtVisited.add(rt.passSlot);
         orderedRts.push(rt);
       };
-      for (const rt of byPass) visitRt(rt);
+      for (let i = 0; i < byPassRts.length; i++) visitRt(byPassRts[i]);
       copiedDepthRts.clear();
-      for (const rt of orderedRts) {
+      for (let ri = 0; ri < orderedRts.length; ri++) {
+        const rt = orderedRts[ri];
         const entry = rtMap.get(rt.passSlot);
         if (!entry) continue;
         const rtColorFmt = rt.hdr ? "rgba16float" : "rgba8unorm";
@@ -2183,80 +2055,104 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
             didCopyDepth = true;
           }
         }
-        const loadColor = rt.preserveColor || didCopyColor;
-        const loadDepth = rt.preserveDepth || didCopyDepth || copiedDepthRts.has(rt.passSlot);
+        let rtColorCleared = rt.preserveColor || didCopyColor;
+        let rtDepthCleared = rt.preserveDepth || didCopyDepth || copiedDepthRts.has(rt.passSlot);
         copiedDepthRts.delete(rt.passSlot);
         if (!rt.preserveColor && !rt.preserveDepth) stencilInited.delete(rt.physSlot);
-        run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, loadColor ? "load" : "clear", unpackClear(rt.clearRgba), rtPipes, rt.passSlot, rt.width, rt.height, false, rt.physSlot, rt.preserveDepth);
-        const has3dP0 = d3x.some((item) => (item.targetRt & 0xFF) === rt.passSlot && (item.texSlot & 0x01000000) === 0);
-        const has3dP1 = d3x.some((item) => (item.targetRt & 0xFF) === rt.passSlot && (item.texSlot & 0x01000000) !== 0);
+        const rf = rt.passSlot < 128 ? rtFlags[rt.passSlot] : 0;
+        const hasBg2d = (rf & 1) !== 0;
+        const bgNeedsSplit = (rf & (2 | 4)) !== 0;
+        const has3dP0 = (rf & 8) !== 0;
+        const has3dP1 = (rf & 16) !== 0;
+        const hasOv2d = (rf & 32) !== 0;
+        const ovNeedsSplit = (rf & (64 | 128)) !== 0;
         const rtHasSky = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === rt.passSlot;
-        if (has3dP0 || rtHasSky) {
-          const rp3 = enc.beginRenderPass({
-            colorAttachments: [{ view: entry.colorView, loadOp: "load", storeOp: "store" }],
-            depthStencilAttachment: { view: entry.depthView, depthClearValue: 1.0, depthLoadOp: loadDepth ? "load" : "clear", depthStoreOp: "store" },
-          });
-          emit3dList(rp3, rtPipes, rt.passSlot, rtHasSky, 0);
-          rp3.end();
-        } else if (rt.depthTexSlot !== 0 && !loadDepth) {
-          const rpd = enc.beginRenderPass({
-            colorAttachments: [],
-            depthStencilAttachment: { view: entry.depthView, depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "store" },
-          });
-          rpd.end();
+        let ovDone = false;
+        const rtClr = unpackClear(rt.clearRgba, clearVal);
+        if ((has3dP0 || rtHasSky) && !bgNeedsSplit) {
+          const rp = beginPass(enc, entry.colorView, rtColorCleared ? "load" : "clear", rtClr, entry.depthView, rtDepthCleared ? "load" : "clear", rt.width, rt.height);
+          if (hasBg2d) { resetEmitCur(); emit2dAndPfx(rp, rtPipes, rt.passSlot, rt.width, rt.height, false, false, emitCur, "depth32float"); setSc(rp, 0, 0, rt.width, rt.height); }
+          emit3dList(rp, rtPipes, rt.passSlot, rtHasSky, 0);
+          if (!has3dP1 && hasOv2d && !ovNeedsSplit) { resetEmitCur(); emit2dAndPfx(rp, rtPipes, rt.passSlot, rt.width, rt.height, true, false, emitCur, "depth32float"); ovDone = true; }
+          rp.end();
+          rtColorCleared = rtDepthCleared = true;
+        } else {
+          if (hasBg2d) { run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, rtColorCleared ? "load" : "clear", rtColorCleared ? null : rtClr, rtPipes, rt.passSlot, rt.width, rt.height, false, rt.physSlot, rt.preserveDepth); rtColorCleared = true; }
+          if (has3dP0 || rtHasSky) {
+            const rp3 = beginPass(enc, entry.colorView, rtColorCleared ? "load" : "clear", rtClr, entry.depthView, rtDepthCleared ? "load" : "clear", rt.width, rt.height);
+            emit3dList(rp3, rtPipes, rt.passSlot, rtHasSky, 0);
+            rp3.end();
+            rtColorCleared = rtDepthCleared = true;
+          } else if (!has3dP1 && rt.depthTexSlot !== 0 && !rtDepthCleared) {
+            beginPass(enc, null, "load", null, entry.depthView, "clear", rt.width, rt.height).end();
+            rtDepthCleared = true;
+          }
         }
         if (has3dP1 && srcCached) {
-          const rtOrd = orderedRts.indexOf(rt);
-          for (const dstRt of orderedRts) {
-            if (dstRt.copyDepthFromRt === rt.passSlot && dstRt.physSlot !== rt.physSlot) {
-              const dstOrd = orderedRts.indexOf(dstRt);
-              let clash = false;
-              for (let k = rtOrd + 1; k < dstOrd; k++) {
-                if (orderedRts[k].physSlot === dstRt.physSlot) { clash = true; break; }
-              }
-              if (clash) continue;
-              const dstCached = rtCache.get(dstRt.physSlot);
-              if (dstCached && dstCached.w === srcCached.w && dstCached.h === srcCached.h) {
-                enc.copyTextureToTexture({ texture: srcCached.depthTex }, { texture: dstCached.depthTex }, [srcCached.w, srcCached.h, 1]);
-                copiedDepthRts.add(dstRt.passSlot);
-                if (dstRt.depthTexSlot !== 0) depthMap.set(dstRt.depthTexSlot, { view: dstCached.depthView, viewId: dstCached.depthViewId });
-              }
+          for (let di = ri + 1; di < orderedRts.length; di++) {
+            const dstRt = orderedRts[di];
+            if (dstRt.copyDepthFromRt !== rt.passSlot || dstRt.physSlot === rt.physSlot) continue;
+            let clash = false;
+            for (let k = ri + 1; k < di; k++) if (orderedRts[k].physSlot === dstRt.physSlot) { clash = true; break; }
+            if (clash) continue;
+            const dstCached = rtCache.get(dstRt.physSlot);
+            if (dstCached && dstCached.w === srcCached.w && dstCached.h === srcCached.h) {
+              enc.copyTextureToTexture({ texture: srcCached.depthTex }, { texture: dstCached.depthTex }, [srcCached.w, srcCached.h, 1]);
+              copiedDepthRts.add(dstRt.passSlot);
+              if (dstRt.depthTexSlot !== 0) depthMap.set(dstRt.depthTexSlot, { view: dstCached.depthView, viewId: dstCached.depthViewId });
             }
           }
         }
         if (has3dP1) {
-          const rp3p1 = enc.beginRenderPass({
-            colorAttachments: [{ view: entry.colorView, loadOp: "load", storeOp: "store" }],
-            depthStencilAttachment: { view: entry.depthView, depthLoadOp: "load", depthStoreOp: "store" },
-          });
+          const rp3p1 = beginPass(enc, entry.colorView, rtColorCleared ? "load" : "clear", rtClr, entry.depthView, rtDepthCleared ? "load" : "clear", rt.width, rt.height);
           emit3dList(rp3p1, rtPipes, rt.passSlot, false, 1);
+          if (hasOv2d && !ovNeedsSplit) { resetEmitCur(); emit2dAndPfx(rp3p1, rtPipes, rt.passSlot, rt.width, rt.height, true, false, emitCur, "depth32float"); ovDone = true; }
           rp3p1.end();
+          rtColorCleared = rtDepthCleared = true;
         }
         if (rt.depthTexSlot !== 0) depthMap.set(rt.depthTexSlot, { view: entry.depthView, viewId: entry.depthViewId });
-        const hasRtPfx = pfxs.some((pf) => pf.targetRt === rt.passSlot && (pf.flags & 1) !== 0);
-        const hasRtOverlay2d = d2x.some((item) => ((item.flags >>> 8) & 255) === rt.passSlot && (item.flags & 1) !== 0);
-        const hasRtC2d = c2ds.some((c2) => c2.targetRt === rt.passSlot && (c2.flags & 1) !== 0);
-        if (hasRtPfx || hasRtOverlay2d || hasRtC2d) {
-          run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, "load", null, rtPipes, rt.passSlot, rt.width, rt.height, true, rt.physSlot, true);
-        }
+        if (hasOv2d && !ovDone) { run2dPass(srcCached.colorTex, entry.colorView, rtColorFmt, rtColorCleared ? "load" : "clear", rtColorCleared ? null : rtClr, rtPipes, rt.passSlot, rt.width, rt.height, true, rt.physSlot, rt.preserveDepth); rtColorCleared = true; }
+        if (!rtColorCleared && rt.texSlot !== 0) beginPass(enc, entry.colorView, "clear", rtClr, null, "load", rt.width, rt.height).end();
         if (rt.texSlot !== 0) texMap.set(rt.texSlot, entry.ent);
       }
 
-      // 3. Main pass (2D bg -> 3D/sky -> 2D overlay).
+      // 3. Main pass: merge into a single render pass when no stencil/screen-grab splits are needed.
       const mainPipes = getPipesForFormat(format, "depth24plus");
       const targetTex = ctx.getCurrentTexture();
       const targetView = targetTex.createView();
-      run2dPass(targetTex, targetView, format, "clear", unpackClear(d.clearRgba), mainPipes, 0, curW, curH, false);
-
-      const passMain3d = enc.beginRenderPass({
-        colorAttachments: [{ view: targetView, loadOp: "load", storeOp: "store" }],
-        depthStencilAttachment: { view: depthView, depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "store" },
-      });
+      const mf = rtFlags[0];
+      const mainHasBg = (mf & 1) !== 0;
+      const mainHasOv = (mf & 32) !== 0;
       const mainHasSky = (ex.hasSkybox & 1) !== 0 && (ex.hasSkybox >>> 8) === 0;
-      emit3dList(passMain3d, mainPipes, 0, mainHasSky);
-      passMain3d.end();
-
-      run2dPass(targetTex, targetView, format, "load", null, mainPipes, 0, curW, curH, true);
+      const mainHas3d = (mf & (8 | 16)) !== 0 || mainHasSky;
+      const mainSplit = (mf & (2 | 4 | 64 | 128)) !== 0;
+      const mainClr = unpackClear(d.clearRgba, clearVal);
+      if (mainHas3d && !mainSplit) {
+        const rpMain = beginPass(enc, targetView, "clear", mainClr, depthView, "clear", curW, curH);
+        if (mainHasBg) { resetEmitCur(); emit2dAndPfx(rpMain, mainPipes, 0, curW, curH, false, false, emitCur, "depth24plus"); setSc(rpMain, 0, 0, curW, curH); }
+        emit3dList(rpMain, mainPipes, 0, mainHasSky);
+        if (mainHasOv) { resetEmitCur(); emit2dAndPfx(rpMain, mainPipes, 0, curW, curH, true, false, emitCur, "depth24plus"); }
+        rpMain.end();
+      } else if (!mainHas3d) {
+        if (mainHasBg && mainHasOv && !mainSplit) {
+          const rpMain = beginPass(enc, targetView, "clear", mainClr, null, "load", curW, curH);
+          resetEmitCur(); emit2dAndPfx(rpMain, mainPipes, 0, curW, curH, false, false, emitCur);
+          resetEmitCur(); emit2dAndPfx(rpMain, mainPipes, 0, curW, curH, true, false, emitCur);
+          rpMain.end();
+        } else {
+          let mainCleared = false;
+          if (mainHasBg) { run2dPass(targetTex, targetView, format, "clear", mainClr, mainPipes, 0, curW, curH, false); mainCleared = true; }
+          if (mainHasOv) { run2dPass(targetTex, targetView, format, mainCleared ? "load" : "clear", mainCleared ? null : mainClr, mainPipes, 0, curW, curH, true); mainCleared = true; }
+          if (!mainCleared) beginPass(enc, targetView, "clear", mainClr, null, "load", curW, curH).end();
+        }
+      } else {
+        let mainCleared = false;
+        if (mainHasBg) { run2dPass(targetTex, targetView, format, "clear", mainClr, mainPipes, 0, curW, curH, false); mainCleared = true; }
+        const passMain3d = beginPass(enc, targetView, mainCleared ? "load" : "clear", mainClr, depthView, "clear", curW, curH);
+        emit3dList(passMain3d, mainPipes, 0, mainHasSky);
+        passMain3d.end();
+        if (mainHasOv) run2dPass(targetTex, targetView, format, "load", null, mainPipes, 0, curW, curH, true);
+      }
 
       device.queue.submit([enc.finish()]);
       tb3VertCount = 0;
@@ -2320,12 +2216,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
       }
     }
     if (invalidated) {
-      pbrBgCache.clear();
-      pfxTexBgCache.clear();
-      c3dTexBgCache.clear();
-      c3dShBgCache.clear();
-      c2dBgCache.clear();
-      bg2Cache.clear();
+      clearAllBgCaches();
     }
   };
   const resize = (newW, newH, dpr = 1) => {
@@ -2370,10 +2261,8 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     dispose() {
       disposed = true;
       lost = true;
-      pbrBgCache.clear();
-      pfxTexBgCache.clear();
-      c2dBgCache.clear();
-      bg2Cache.clear();
+      device.removeEventListener?.("uncapturederror", reportErr);
+      clearAllBgCaches();
       c2dShaderCache.clear();
       for (const m of meshCache.values()) { m.vbuf.destroy(); m.ibuf.destroy(); if (m.tbuf) m.tbuf.destroy(); if (m.sbuf) m.sbuf.destroy(); }
       meshCache.clear();
@@ -2399,521 +2288,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   };
   } catch (err) {
     disposed = true; lost = true;
+    try { device.removeEventListener?.("uncapturederror", reportErr); } catch {}
     try { device.destroy(); } catch {}
     throw err;
   }
-}
-
-const DOM_CODE_TO_KEY_INDEX = (() => {
-  const m = {};
-  for (let i = 0; i < 26; i++) m[`Key${String.fromCharCode(65 + i)}`] = i;
-  for (let i = 0; i < 10; i++) m[`Digit${i}`] = 26 + i;
-  const tail = [
-    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-    "Space", "Enter", "Escape", "Tab", "Backspace", "Delete",
-    "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight",
-    "AltLeft", "AltRight", "MetaLeft", "MetaRight",
-  ];
-  tail.forEach((k, i) => { m[k] = 36 + i; });
-  for (let i = 0; i < 12; i++) m[`F${i + 1}`] = 54 + i;
-  const rest = [
-    "Home", "End", "PageUp", "PageDown", "Insert",
-    "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash",
-    "Semicolon", "Quote", "Comma", "Period", "Slash", "Backquote",
-  ];
-  rest.forEach((k, i) => { m[k] = 66 + i; });
-  return Object.freeze(m);
-})();
-
-const WEB_MOUSE_CURSORS = Object.freeze([
-  "default", "pointer", "text", "crosshair",
-  "ew-resize", "ns-resize", "nesw-resize", "nwse-resize",
-  "grab", "grabbing", "not-allowed",
-]);
-
-export const WEB_INPUT_PACKET_EX_BYTES = 308;
-
-function domCodeToKeyIndex(code) {
-  return Object.prototype.hasOwnProperty.call(DOM_CODE_TO_KEY_INDEX, code)
-    ? DOM_CODE_TO_KEY_INDEX[code]
-    : -1;
-}
-
-const DOM_BTN_TO_MASK = [1, 4, 2, 8, 16];
-
-// W3C Standard Gamepad button index for each fletch.GamepadButton slot (0..15).
-// Buttons 6/7 in W3C Standard are analog triggers mapped to axes[4]/axes[5].
-const W3C_STD_BTN_FOR_FLETCH = [0, 1, 2, 3, 4, 5, 8, 9, 16, 10, 11, 12, 15, 13, 14, 17];
-
-export function attachWebInputListeners(canvas, state = null, options = {}) {
-  const touchEmulatesMouse = options?.touchEmulatesMouse !== false;
-  const inp = state || {
-    keys: new Set(),
-    pressed: new Set(),
-    repeat: new Set(),
-    modifiers: 0,
-    mouseX: 0,
-    mouseY: 0,
-    mouseDown: false,
-    wheelX: 0,
-    wheelY: 0,
-    touches: new Map(),
-    gamepads: [],
-  };
-  if (!inp.pressed) inp.pressed = new Set();
-  if (!inp.repeat) inp.repeat = new Set();
-  if (typeof inp.modifiers !== "number") inp.modifiers = 0;
-  if (!inp.touches) inp.touches = new Map();
-  if (!inp.gamepads) inp.gamepads = [];
-  if (typeof inp.mouseButtons !== "number") inp.mouseButtons = inp.mouseDown ? 1 : 0;
-  const win = typeof window !== "undefined" ? window : null;
-  const syncMods = (ev) => {
-    inp.modifiers = (ev.shiftKey ? 1 : 0) | (ev.ctrlKey ? 2 : 0) | (ev.altKey ? 4 : 0) | (ev.metaKey ? 8 : 0);
-  };
-  const onKeyDown = (ev) => {
-    syncMods(ev);
-    if (!inp.keys.has(ev.code)) inp.pressed.add(ev.code);
-    if (ev.repeat) inp.repeat.add(ev.code);
-    inp.keys.add(ev.code);
-  };
-  const onKeyUp = (ev) => {
-    syncMods(ev);
-    inp.keys.delete(ev.code);
-  };
-  const onBlur = () => {
-    inp.keys.clear();
-    inp.pressed.clear();
-    inp.repeat.clear();
-    inp.modifiers = 0;
-    inp.mouseButtons = 0;
-    inp.mouseDown = false;
-    inp.touches.clear();
-  };
-  let curCanvas = canvas;
-  const onMouseMove = (ev) => {
-    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
-    inp.mouseX = ev.clientX - r.left;
-    inp.mouseY = ev.clientY - r.top;
-    if (typeof ev.buttons === "number" && Number.isFinite(ev.buttons)) {
-      inp.mouseButtons = ev.buttons & 31;
-      inp.mouseDown = inp.mouseButtons !== 0;
-    }
-  };
-  const onMouseDown = (ev) => {
-    if (typeof ev?.buttons === "number" && Number.isFinite(ev.buttons)) {
-      inp.mouseButtons = ev.buttons & 31;
-    } else if (Number.isInteger(ev?.button) && ev.button >= 0 && ev.button < 5) {
-      inp.mouseButtons |= DOM_BTN_TO_MASK[ev.button];
-    }
-    inp.mouseDown = inp.mouseButtons !== 0;
-  };
-  const onMouseUp = (ev) => {
-    if (typeof ev?.buttons === "number" && Number.isFinite(ev.buttons)) {
-      inp.mouseButtons = ev.buttons & 31;
-    } else if (Number.isInteger(ev?.button) && ev.button >= 0 && ev.button < 5) {
-      inp.mouseButtons &= ~DOM_BTN_TO_MASK[ev.button];
-    }
-    inp.mouseDown = inp.mouseButtons !== 0;
-  };
-  const onWheel = (ev) => {
-    inp.wheelX = (inp.wheelX || 0) + (ev.deltaX || 0);
-    inp.wheelY = (inp.wheelY || 0) + (ev.deltaY || 0);
-  };
-  const updateTouches = (ev, active) => {
-    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
-    const list = ev.changedTouches || [];
-    for (let i = 0; i < list.length; i++) {
-      const t = list[i];
-      if (!active) {
-        inp.touches.delete(t.identifier);
-      } else if (inp.touches.has(t.identifier) || inp.touches.size < 10) {
-        const tx = t.clientX - r.left;
-        const ty = t.clientY - r.top;
-        inp.touches.set(t.identifier, { id: t.identifier | 0, x: Number.isFinite(tx) ? tx : 0, y: Number.isFinite(ty) ? ty : 0 });
-      }
-    }
-    if (touchEmulatesMouse) {
-      const first = inp.touches.values().next().value;
-      if (first) {
-        inp.mouseX = first.x;
-        inp.mouseY = first.y;
-      }
-    }
-  };
-  const onTouchStart = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true); };
-  const onTouchMove = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true); };
-  const onTouchEnd = (ev) => { updateTouches(ev, false); };
-  const onTouchCancel = (ev) => { updateTouches(ev, false); };
-  win?.addEventListener?.("keydown", onKeyDown);
-  win?.addEventListener?.("keyup", onKeyUp);
-  const doc = typeof document !== "undefined" ? document : null;
-  const onVis = () => { if (doc?.hidden) onBlur(); };
-  win?.addEventListener?.("blur", onBlur);
-  doc?.addEventListener?.("visibilitychange", onVis);
-  win?.addEventListener?.("mouseup", onMouseUp);
-  const bindC = (c, on) => {
-    const f = on ? "addEventListener" : "removeEventListener";
-    for (const [e, h, o] of [["mousemove", onMouseMove], ["mousedown", onMouseDown], ["wheel", onWheel, on && { passive: true }], ["touchstart", onTouchStart, on && { passive: false }], ["touchmove", onTouchMove, on && { passive: false }], ["touchend", onTouchEnd], ["touchcancel", onTouchCancel]]) c?.[f]?.(e, h, o || undefined);
-  };
-  bindC(curCanvas, true);
-  let pktBuf = null, pktU32 = null, pktI32 = null, pktF32 = null;
-  return {
-    state: inp,
-    pollGamepads() {
-      const out = [null, null, null, null];
-      if (typeof globalThis.navigator?.getGamepads === "function") {
-        const pads = globalThis.navigator.getGamepads() || [];
-        for (let i = 0; i < 4; i++) {
-          out[i] = pads[i] && pads[i].connected !== false ? pads[i] : null;
-        }
-      }
-      inp.gamepads = out;
-      return out;
-    },
-    writePacketEx(memory, ptr, flags = 0, backingScale = 1) {
-      if (memory.buffer !== pktBuf) {
-        pktBuf = memory.buffer;
-        pktU32 = new Uint32Array(pktBuf);
-        pktI32 = new Int32Array(pktBuf);
-        pktF32 = new Float32Array(pktBuf);
-      }
-      const p4 = ptr >>> 2, n4 = WEB_INPUT_PACKET_EX_BYTES >>> 2;
-      const u32 = pktU32.subarray(p4, p4 + n4);
-      const i32 = pktI32.subarray(p4, p4 + n4);
-      const f32 = pktF32.subarray(p4, p4 + n4);
-      u32.fill(0);
-      for (const code of inp.keys) {
-        const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[ki >>> 5] |= 1 << (ki & 31);
-      }
-      for (const code of inp.pressed) {
-        const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[3 + (ki >>> 5)] |= 1 << (ki & 31);
-      }
-      for (const code of inp.repeat) {
-        const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[6 + (ki >>> 5)] |= 1 << (ki & 31);
-      }
-      inp.pressed.clear();
-      inp.repeat.clear();
-      // Active touches OR MouseButton.Left when touchEmulatesMouse.
-      u32[9] = ((inp.mouseButtons & 31) | (touchEmulatesMouse && inp.touches.size > 0 ? 1 : 0)) >>> 0;
-      f32[10] = Number.isFinite(inp.mouseX) ? inp.mouseX : 0;
-      f32[11] = Number.isFinite(inp.mouseY) ? inp.mouseY : 0;
-      f32[12] = Number.isFinite(inp.wheelX) ? inp.wheelX : 0;
-      f32[13] = Number.isFinite(inp.wheelY) ? inp.wheelY : 0;
-      inp.wheelX = 0;
-      inp.wheelY = 0;
-      u32[14] = inp.modifiers >>> 0;
-      f32[15] = Number.isFinite(backingScale) && backingScale > 0 ? backingScale : 1;
-      let gpMask = 0;
-      const pads = this.pollGamepads();
-      for (let pi = 0; pi < 4; pi++) {
-        const gp = pads[pi];
-        if (!gp) continue;
-        gpMask |= 1 << pi;
-        let btns = 0;
-        const gBtns = gp.buttons || [];
-        const gAxes = gp.axes || [];
-        const isStandard = gp.mapping === "standard";
-        if (isStandard) {
-          for (let fi = 0; fi < 16; fi++) {
-            const bi = W3C_STD_BTN_FOR_FLETCH[fi];
-            if (bi < gBtns.length && gBtns[bi]?.pressed) btns |= 1 << fi;
-          }
-        } else {
-          const bl = Math.min(16, gBtns.length);
-          for (let bi = 0; bi < bl; bi++) {
-            if (gBtns[bi]?.pressed) btns |= 1 << bi;
-          }
-        }
-        u32[18 + pi] = btns >>> 0;
-        const stickCount = Math.min(4, gAxes.length);
-        for (let ai = 0; ai < stickCount; ai++) {
-          const av = gAxes[ai];
-          f32[22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
-        }
-        const useBtnTriggers = isStandard;
-        if (useBtnTriggers) {
-          const ltRaw = gBtns[6] ? (typeof gBtns[6].value === "number" ? gBtns[6].value : (gBtns[6].pressed ? 1 : 0)) : 0;
-          const rtRaw = gBtns[7] ? (typeof gBtns[7].value === "number" ? gBtns[7].value : (gBtns[7].pressed ? 1 : 0)) : 0;
-          f32[22 + pi * 6 + 4] = Number.isFinite(ltRaw) ? Math.max(0, Math.min(1, ltRaw)) : 0;
-          f32[22 + pi * 6 + 5] = Number.isFinite(rtRaw) ? Math.max(0, Math.min(1, rtRaw)) : 0;
-        } else {
-          for (let ai = 4; ai < Math.min(6, gAxes.length); ai++) {
-            const av = gAxes[ai];
-            f32[22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
-          }
-        }
-      }
-      u32[16] = (flags | ((gpMask & 1) !== 0 ? 8 : 0)) >>> 0;
-      u32[17] = gpMask >>> 0;
-      let ti = 0;
-      for (const tp of inp.touches.values()) {
-        if (ti >= 10) break;
-        i32[47 + ti] = tp.id | 0;
-        f32[57 + ti * 2] = Number.isFinite(tp.x) ? tp.x : 0;
-        f32[57 + ti * 2 + 1] = Number.isFinite(tp.y) ? tp.y : 0;
-        ti += 1;
-      }
-      u32[46] = ti >>> 0;
-    },
-    rebindCanvas(next) {
-      if (!next || next === curCanvas) return;
-      bindC(curCanvas, false);
-      curCanvas = next;
-      bindC(curCanvas, true);
-    },
-    dispose() {
-      win?.removeEventListener?.("keydown", onKeyDown);
-      win?.removeEventListener?.("keyup", onKeyUp);
-      win?.removeEventListener?.("blur", onBlur);
-      doc?.removeEventListener?.("visibilitychange", onVis);
-      win?.removeEventListener?.("mouseup", onMouseUp);
-      bindC(curCanvas, false);
-    },
-  };
-}
-
-export function createWebHostHelpers() {
-  return {
-    domCodeToKeyIndex(code) {
-      return domCodeToKeyIndex(code);
-    },
-    setMouseCursor(element, cursor) {
-      if (!element || !element.style) return false;
-      const css = (typeof cursor === "number" && cursor >= 0 && cursor < WEB_MOUSE_CURSORS.length)
-        ? WEB_MOUSE_CURSORS[cursor]
-        : (WEB_MOUSE_CURSORS.includes(cursor) ? cursor : "default");
-      element.style.cursor = css;
-      return true;
-    },
-    backingScale() {
-      const dpr = Number(globalThis.devicePixelRatio);
-      return Number.isFinite(dpr) && dpr > 0 ? Math.min(8, Math.max(0.25, dpr)) : 1;
-    },
-    async fetchBytes(url) {
-      if (typeof url !== "string" || url.length === 0 || url.length > 2048) throw new Error("invalid fetch URL");
-      let target = url;
-      if (typeof globalThis.location?.href === "string") {
-        const u = new URL(url, globalThis.location.href);
-        if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin !== globalThis.location.origin) throw new Error(`refused URL: ${u.href}`);
-        target = u.href;
-      } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !/^https?:/i.test(url)) {
-        throw new Error(`refused URL scheme: ${url}`);
-      }
-      const res = await fetch(target);
-      if (!res.ok) throw new Error(`fetch ${url} failed (${res.status})`);
-      return new Uint8Array(await res.arrayBuffer());
-    },
-    storageGet(key) {
-      try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
-    },
-    storageSet(key, value) {
-      try {
-        const ls = globalThis.localStorage;
-        if (!ls) return false;
-        ls.setItem(key, String(value));
-        return true;
-      } catch { return false; }
-    },
-    storageRemove(key) {
-      try {
-        const ls = globalThis.localStorage;
-        if (!ls) return false;
-        ls.removeItem(key);
-        return true;
-      } catch { return false; }
-    },
-    urlParams() {
-      const merged = new URLSearchParams();
-      const searchKeys = new Set();
-      const sp = new URLSearchParams(globalThis.location?.search || "");
-      for (const [k, v] of sp.entries()) {
-        merged.append(k, v);
-        searchKeys.add(k);
-      }
-      const hash = globalThis.location?.hash || "";
-      const qIdx = hash.indexOf("?");
-      const hashQuery = qIdx >= 0
-        ? hash.slice(qIdx + 1)
-        : (!hash.startsWith("#/") && hash.includes("=") ? hash.slice(1) : "");
-      if (hashQuery) {
-        const hp = new URLSearchParams(hashQuery);
-        for (const [k, v] of hp.entries()) {
-          if (!searchKeys.has(k)) merged.append(k, v);
-        }
-      }
-      return merged;
-    },
-    urlHash() {
-      return globalThis.location?.hash || "";
-    },
-    setUrlHash(hash) {
-      if (!globalThis.location) return false;
-      const s = typeof hash === "string" ? hash : String(hash ?? "");
-      if (s.length > 2048) return false;
-      for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 0x20 || c === 0x7F) return false; }
-      const norm = s.length === 0 ? "" : (s.startsWith("#") ? s : `#${s}`);
-      try {
-        globalThis.location.hash = norm;
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    replaceUrl(url) {
-      if (typeof url !== "string" || url.length === 0 || url.length > 2048) return false;
-      for (let i = 0; i < url.length; i++) {
-        const c = url.charCodeAt(i);
-        if (c <= 0x20 || c === 0x7F || c === 0x22 || c === 0x27 || c === 0x60) return false;
-      }
-      if (!globalThis.history || typeof globalThis.history.replaceState !== "function") return false;
-      try {
-        const loc = globalThis.location;
-        const base = loc?.href || "http://localhost/";
-        const baseUrl = new URL(base);
-        const baseOrigin = (loc?.origin && loc.origin !== "null") ? loc.origin : baseUrl.origin;
-        if (baseOrigin === "null") {
-          if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith("//") || url.startsWith("/\\") || url.startsWith("\\\\") || url.startsWith("\\/")) {
-            return false;
-          }
-        } else {
-          const parsed = new URL(url, base);
-          if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin !== baseOrigin) {
-            return false;
-          }
-        }
-        globalThis.history.replaceState(null, "", url);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    playGamepadRumble(pad, leftMotor, rightMotor, durationSec) {
-      if (!Number.isInteger(pad) || pad < 0 || pad >= 4) return false;
-      if (typeof globalThis.navigator?.getGamepads !== "function") return false;
-      const lm = Number.isFinite(leftMotor) ? Math.max(0, Math.min(1, leftMotor)) : 0;
-      const rm = Number.isFinite(rightMotor) ? Math.max(0, Math.min(1, rightMotor)) : 0;
-      const dur = Number.isFinite(durationSec) ? Math.max(0, Math.min(60, durationSec)) : 0;
-      try {
-        const pads = globalThis.navigator.getGamepads();
-        const gp = pads ? pads[pad] : null;
-        if (!gp || gp.connected === false) return false;
-        const act = gp.vibrationActuator;
-        if (!act || typeof act.playEffect !== "function") return false;
-        const durMs = dur <= 0 ? 0 : Math.max(1, Math.round(dur * 1000));
-        if (durMs <= 0 || (lm === 0 && rm === 0)) {
-          if (typeof act.reset !== "function") return false;
-          Promise.resolve(act.reset()).catch(() => {});
-          return true;
-        }
-        Promise.resolve(act.playEffect("dual-rumble", {
-          startDelay: 0,
-          duration: durMs,
-          strongMagnitude: lm,
-          weakMagnitude: rm,
-        })).catch(() => {});
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    async clipboardReadText() {
-      if (!globalThis.navigator?.clipboard?.readText) return null;
-      try { return await globalThis.navigator.clipboard.readText(); } catch { return null; }
-    },
-    async clipboardWriteText(text) {
-      if (!globalThis.navigator?.clipboard?.writeText) return false;
-      try { await globalThis.navigator.clipboard.writeText(String(text)); return true; } catch { return false; }
-    },
-    openUrl(url) {
-      if (typeof url !== "string" || url.length === 0 || url.length > 2048) return false;
-      for (let i = 0; i < url.length; i++) {
-        const c = url.charCodeAt(i);
-        if (c <= 0x20 || c === 0x7F || c === 0x22 || c === 0x27 || c === 0x60) return false;
-      }
-      const lower = url.toLowerCase();
-      if (!((lower.startsWith("http://") && url.length > 7) || (lower.startsWith("https://") && url.length > 8) || (lower.startsWith("mailto:") && url.length > 7))) {
-        return false;
-      }
-      if (typeof globalThis.open !== "function") return false;
-      try {
-        globalThis.open(url, "_blank", "noopener,noreferrer");
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    attachFileDrop(element, onFiles) {
-      if (!element || typeof element.addEventListener !== "function" || typeof onFiles !== "function") {
-        return () => {};
-      }
-      const onDragOver = (ev) => {
-        ev.preventDefault();
-        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
-      };
-      const onDrop = (ev) => {
-        ev.preventDefault();
-        const files = ev.dataTransfer?.files ? Array.from(ev.dataTransfer.files) : [];
-        if (files.length > 0) onFiles(files);
-      };
-      element.addEventListener("dragover", onDragOver);
-      element.addEventListener("drop", onDrop);
-      return () => {
-        element.removeEventListener?.("dragover", onDragOver);
-        element.removeEventListener?.("drop", onDrop);
-      };
-    },
-    openFilePicker({ accept = "", multiple = false } = {}) {
-      if (typeof document === "undefined" || !document.body) return Promise.resolve([]);
-      return new Promise((resolve) => {
-        const input = document.createElement("input");
-        input.type = "file";
-        if (accept) input.accept = String(accept);
-        if (multiple) input.multiple = true;
-        input.style.display = "none";
-        let settled = false;
-        const finish = (files) => {
-          if (settled) return;
-          settled = true;
-          try { input.remove(); } catch {}
-          resolve(files);
-        };
-        input.addEventListener("change", () => finish(input.files ? Array.from(input.files) : []), { once: true });
-        input.addEventListener("cancel", () => finish([]), { once: true });
-        document.body.appendChild(input);
-        try {
-          input.click();
-        } catch {
-          finish([]);
-        }
-      });
-    },
-    downloadBlob(filename, bytes, mime = "application/octet-stream") {
-      if (typeof document === "undefined" || !document.body || typeof Blob === "undefined" || typeof URL?.createObjectURL !== "function") return false;
-      const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });
-      const url = URL.createObjectURL(blob);
-      let removed = false;
-      const a = document.createElement("a");
-      try {
-        a.href = url;
-        a.download = filename;
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-      } catch {
-        try { URL.revokeObjectURL(url); } catch {}
-        return false;
-      } finally {
-        try { a.remove(); removed = true; } catch {}
-      }
-      if (removed) {
-        setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 15000);
-      }
-      return true;
-    },
-  };
 }
 
 const GL2_SHARED = {
@@ -2952,7 +2330,7 @@ export async function createM15WebRenderer({
   let active = null;
   activeCanvas.width = curW;
   activeCanvas.height = curH;
-  let glMod = null, initDone = false, earlyLost = null;
+  let glMod = null, initDone = false, earlyLost = null, glFallbackTried = false;
   const safeCall = (fn, arg) => { if (typeof fn === "function") try { fn(arg); } catch {} };
   const tryCreateGl = (c) => { try { return glMod.createM15WebGl2Backend(c, curW, curH, glOpts, GL2_SHARED); } catch { return null; } };
   const handleContextRestored = (ev) => {
@@ -2974,6 +2352,7 @@ export async function createM15WebRenderer({
     if (!initDone) { earlyLost = info || { reason: "lost", message: "" }; return; }
     if (!disposed && preferredBackend === "auto" && fallbackOnLost && active?.name === "webgpu") {
       const prevCanvas = activeCanvas;
+      glFallbackTried = true;
       try { active.dispose(); } catch {}
       try { glMod = await loadWebGl2(); } catch { glMod = null; }
       if (!disposed && glMod) {
@@ -2992,6 +2371,7 @@ export async function createM15WebRenderer({
         if (glBackend) {
           active = glBackend;
           safeCall(onFallback, { backend: "webgl2", canvas: activeCanvas, previousCanvas: prevCanvas, info });
+          return;
         }
       }
     }
@@ -3004,15 +2384,18 @@ export async function createM15WebRenderer({
       const info = earlyLost || { reason: "lost", message: "WebGPU device lost during init" };
       earlyLost = null;
       await handleGpuLost(info);
-      if (active?.name === "webgpu" && active.isLost?.() && preferredBackend === "webgpu") {
-        try { active.dispose(); } catch {}
-        throw new Error("WebGPU device lost during init");
+      if (active?.name === "webgpu" && active.isLost?.()) {
+        if (!glFallbackTried) {
+          try { active.dispose(); } catch {}
+        }
+        active = null;
+        if (preferredBackend === "webgpu") throw new Error("WebGPU device lost during init");
       }
     }
     if (!active && preferredBackend === "webgpu") throw new Error("WebGPU requested but unavailable for M15");
   }
   initDone = true;
-  if (!active && (preferredBackend === "auto" || preferredBackend === "webgl2")) {
+  if (!active && !glFallbackTried && (preferredBackend === "auto" || preferredBackend === "webgl2")) {
     glMod = await loadWebGl2();
     active = glMod.createM15WebGl2Backend(activeCanvas, curW, curH, glOpts, GL2_SHARED);
     if (!active && preferredBackend === "webgl2") throw new Error("WebGL2 requested but unavailable for M15");
@@ -3109,9 +2492,14 @@ export async function mountM15Web({
   let disposed = false;
   function stepFrame() {
     if (disposed) return;
-    if (onBeforeRender) onBeforeRender(e, s, backend, tick >>> 0);
-    const out = backend.render(e, s, tick >>> 0);
-    if (out && onFrame) onFrame(out);
+    try {
+      if (onBeforeRender) onBeforeRender(e, s, backend, tick >>> 0);
+      const out = backend.render(e, s, tick >>> 0);
+      if (out && onFrame) onFrame(out);
+    } catch (err) {
+      dispose();
+      throw err;
+    }
     if (disposed) return;
     tick = (tick + 1) >>> 0;
     rafId = requestAnimationFrame(stepFrame);

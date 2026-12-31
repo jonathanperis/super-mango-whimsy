@@ -5,7 +5,7 @@ Package {
     caps: [.Fs, .Stdio]
     test_caps: [.Fs, .Stdio]
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "8767747241d3ddfff685fc4152da6a453c9c7487", path: "pkg/fletch" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "26d20361c08292af1f57e1ec46776bded2a0a71a", path: "pkg/fletch" } },
         Dep { name: "mango_core" },
         Dep { name: "mango_legacy_2d" },
         Dep { name: "mango_render" },
