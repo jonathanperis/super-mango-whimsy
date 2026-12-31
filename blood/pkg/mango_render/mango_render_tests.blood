@@ -3576,3 +3576,16 @@ test "Wave 42b procedural vertex counts across all 7 worlds" {
     assert rt.vertices.len() > 0u64 && rt.indices.len() / 3u64 >= 700u64
 }
 
+test "wave43b_sculpted_meadow_arches_and_rounded_float_skirt" {
+    let op_v = bk_empty()
+    let em_v = bk_empty()
+    bk_sun_viaduct_arch(mut op_v, mut em_v, 0.0f32, 0.0f32, 0.0f32)
+    assert op_v.vertices.len() > 0u64 && em_v.vertices.len() > 0u64
+    let op_s = bk_empty()
+    let em_s = bk_empty()
+    bk_shrine_portal(mut op_s, mut em_s, 0.0f32, 0.0f32, 0.0f32, false, true)
+    assert op_s.vertices.len() > 0u64 && em_s.vertices.len() > 0u64
+    let sk = build_float_skirt_mesh()
+    assert sk.vertices.len() > 0u64 && sk.indices.len() > 0u64
+}
+

@@ -430,9 +430,9 @@ priv fn render_postfx_pipeline(
             // 7b + 8. Fused HQ perceptual sRGB FXAA + mild CAS micro-contrast sharpen (saves 1 full-res sRGB RT round-trip!)
             if (r.config.enable_fxaa || r.config.enable_cas) && !r.shaders.fxaa_cas_2d.is_none() {
                 let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "edge_threshold", 0.0625f32)
-                let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "subpix_quality", 0.85f32)
+                let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "subpix_quality", 0.78f32)
                 let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "enable_fxaa", if r.config.enable_fxaa { 1.0f32 } else { 0.0f32 })
-                let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "cas_strength", if r.config.enable_cas { 0.09f32 } else { 0.0f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "cas_strength", if r.config.enable_cas { 0.045f32 } else { 0.0f32 })
                 if !is_sub_rect {
                     fletch_2d.draw_shader_texture(r.shaders.fxaa_cas_2d, post_tex, dst, time_sec, 0.0f32)
                     return

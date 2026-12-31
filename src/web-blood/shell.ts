@@ -1001,7 +1001,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const targetW = cachedCanvasW * dpr * scale;
       const targetH = cachedCanvasH * dpr * scale;
       const maxEdge = Math.max(targetW, targetH);
-      const fit = maxEdge > 1920 ? 1920 / maxEdge : 1;
+      const maxEdgeCap = !mobileDevice && !shotParam && !webgpuUnavailable && (activeQuality === 'cinematic' || activeQuality === 'ultra') ? 2560 : 1920;
+      const fit = maxEdge > maxEdgeCap ? maxEdgeCap / maxEdge : 1;
       const w = Math.max(240, Math.round((targetW * fit) / 2) * 2);
       const h = Math.max(160, Math.round((targetH * fit) / 2) * 2);
       return { w, h, dpr };
@@ -1470,8 +1471,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       currentSettings.bloom = bloom;
       qa.graphicsOptions = { quality, gtao, dof, bloom };
       const ok = e.mango_web_set_graphics_options(handle, qualityToTier(quality), gtao ? 1 : 0, dof ? 1 : 0, bloom ? 1 : 0);
-      if (qualityChanged && mobileDevice) {
-        drsGovernor.reset();
+      if (qualityChanged) {
+        if (mobileDevice) drsGovernor.reset();
         const sz = computeSize();
         if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
           void applyResize(sz.w, sz.h);
@@ -2169,9 +2170,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         },
         getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
         qualityLabels: {
-          cinematic: 'Cinematic (HQ FXAA + Full PostFX)',
-          ultra: 'Ultra (HQ FXAA + AO + Bloom)',
-          high: 'High (FXAA, 60 FPS)',
+          cinematic: 'Cinematic (FXAA 3.11 + HiDPI + Full PostFX)',
+          ultra: 'Ultra (FXAA 3.11 + AO + Bloom)',
+          high: 'High (FXAA 3.11, 60 FPS)',
           balanced: 'Balanced (Fastest)',
         },
       });

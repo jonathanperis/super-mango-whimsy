@@ -894,7 +894,7 @@ priv fn draw_stage_entities(
 
     // Floating / moving / crumbling platforms (per-biome sculptural craft palettes!)
     let static_plat_tint = match r.stage.biome {
-        .SunpetalMeadow => fletch_core.Rgba.rgb(226u8, 198u8, 152u8),
+        .SunpetalMeadow => fletch_core.Rgba.rgb(252u8, 240u8, 214u8),
         .CanopyGlade => fletch_core.Rgba.rgb(164u8, 194u8, 146u8),
         .MagmaBasalt => fletch_core.Rgba.rgb(122u8, 96u8, 94u8),
         .CloudspireSkyway => fletch_core.Rgba.rgb(244u8, 240u8, 224u8),
@@ -903,7 +903,7 @@ priv fn draw_stage_entities(
         .StarlightWhimsy => fletch_core.Rgba.rgb(198u8, 168u8, 238u8),
     }
     let wave_base_tint = match r.stage.biome {
-        .SunpetalMeadow => fletch_core.Rgba.rgb(168u8, 134u8, 96u8),
+        .SunpetalMeadow => fletch_core.Rgba.rgb(232u8, 216u8, 255u8),
         .CanopyGlade => fletch_core.Rgba.rgb(118u8, 166u8, 98u8),
         .MagmaBasalt => fletch_core.Rgba.rgb(218u8, 118u8, 54u8),
         .CloudspireSkyway => fletch_core.Rgba.rgb(238u8, 212u8, 136u8),
@@ -911,7 +911,8 @@ priv fn draw_stage_entities(
         .FrostbiteGlacier => fletch_core.Rgba.rgb(72u8, 224u8, 255u8),
         .StarlightWhimsy => fletch_core.Rgba.rgb(188u8, 138u8, 246u8),
     }
-    let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
+    let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(172u8, 236u8, 255u8), wonder_mix * 0.55f32)
+    let wave_halos: Vec<fletch_3d.Instance3D> = []
     let use_sculpted_plat = !r.kit.platform_tile_gpu.is_none()
     let fpid_opt = r.handles.m_float_platform
     if use_sculpted_plat || fpid_opt is .Some(_) {
@@ -948,6 +949,11 @@ priv fn draw_stage_entities(
                     if mp.is_crumble && r.stage.biome != .CloudspireSkyway && r.stage.biome != .StarlightWhimsy {
                         let cr_tint = if mp.triggered { fletch_core.Rgba.rgb(255u8, 188u8, 92u8) } else { fletch_core.WHITE }
                         r.scratch.insts_e.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
+                    }
+                    if mp.kind == mango_core.FW_PLAT_WONDER_WAVE && wonder_mix > 0.08f32 && !r.kit.bloom_ring_gpu.is_none() {
+                        let pulse = 1.0f32 + std.f32.sin(time_sec * 4.2f32 + mp_pos.x) * 0.06f32
+                        let halo_col = lerp_rgba_s(fletch_core.Rgba.rgb(255u8, 224u8, 108u8), fletch_core.Rgba.rgb(92u8, 246u8, 255u8), 0.55f32)
+                        wave_halos.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m * 0.42f32 * pulse, 1.0f32, 0.42f32 * pulse), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.24f32, FLOOR_Z_CENTER)), halo_col))
                     }
                     if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
@@ -1069,6 +1075,14 @@ priv fn draw_stage_entities(
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
             fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_crumble_seams_gpu, r.scratch.insts_e, fletch_core.TextureId.NONE)
+        }
+        if wave_halos.len() > 0u64 && !r.kit.bloom_ring_gpu.is_none() {
+            reset_procedural_material_state()
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.22f32, specular: 0.25f32,
+                emissive: fletch_core.Rgba.rgb(92u8, 236u8, 255u8), emissive_strength: 0.55f32 * wonder_mix,
+            })
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.bloom_ring_gpu, wave_halos, fletch_core.TextureId.NONE)
         }
     }
 

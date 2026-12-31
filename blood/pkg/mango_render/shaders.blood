@@ -1549,23 +1549,44 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       let subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
       let subSm = subBase * subBase * (3.0 - 2.0 * subBase);
       let subBlend = subSm * subSm * clamp(params.subpix_quality, 0.0, 1.0);
-      let cP = sample_tex(clamp(uv + perp, vec2f(0.0), vec2f(1.0))).rgb;
-      let cTM = sample_tex(clamp(uv - tang, vec2f(0.0), vec2f(1.0))).rgb;
-      let cPTM = sample_tex(clamp(uv + perp - tang, vec2f(0.0), vec2f(1.0))).rgb;
-      let cTP = sample_tex(clamp(uv + tang, vec2f(0.0), vec2f(1.0))).rgb;
-      let cPTP = sample_tex(clamp(uv + perp + tang, vec2f(0.0), vec2f(1.0))).rgb;
-      let cEdge = (cM.rgb + cP) * 0.5;
-      let cA = (cTM + cPTM) * 0.5;
-      let cB = (cTP + cPTP) * 0.5;
-      let eMix = cEdge * 0.5 + (cA + cB) * 0.25;
-      let gMax = max(g1, g2);
-      let edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
-      aa_w = clamp(max(edgeW, subBlend), 0.0, 1.0);
-      aa_rgb = mix(cM.rgb, eMix, aa_w);
+      let lOther = select(l1, l2, g2 > g1);
+      let lEdge = 0.5 * (lM + lOther);
+      let gradScaled = 0.25 * max(g1, g2);
+      let uvEdge = uv + perp * 0.5;
+      var uvN = uvEdge - tang;
+      var uvP = uvEdge + tang;
+      var dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge;
+      var dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge;
+      var doneN = abs(dEndN) >= gradScaled;
+      var doneP = abs(dEndP) >= gradScaled;
+      if (!doneN) { uvN = uvN - tang * 1.5; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 1.5; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 4.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 4.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 8.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 8.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      let distN = max(0.0, select(uv.y - uvN.y, uv.x - uvN.x, isH));
+      let distP = max(0.0, select(uvP.y - uv.y, uvP.x - uv.x, isH));
+      let spanLen = max(distN + distP, 0.0001);
+      let isCloserN = distN < distP;
+      let distMin = min(distN, distP);
+      let endClosest = select(dEndP, dEndN, isCloserN);
+      let goodSpan = (lM < lEdge) != (endClosest < 0.0);
+      let pixelOffset = select(0.0, 0.5 - distMin / spanLen, goodSpan);
+      let finalOffset = max(pixelOffset, subBlend);
+      aa_w = clamp(finalOffset * 1.4, 0.0, 1.0);
+      aa_rgb = sample_tex(clamp(uv + perp * finalOffset, vec2f(0.0), vec2f(1.0))).rgb;
     }
   }
   var out_rgb = aa_rgb;
-  let cas_eff = params.cas_strength * (1.0 - aa_w * 0.65);
+  let cas_edge_mask = clamp(1.0 - aa_w * 4.0, 0.0, 1.0);
+  let cas_eff = params.cas_strength * cas_edge_mask;
   if (cas_eff > 0.0001) {
     let mn = min(min(cN, cW), min(aa_rgb, min(cE, cS)));
     let mx = max(max(cN, cW), max(aa_rgb, max(cE, cS)));

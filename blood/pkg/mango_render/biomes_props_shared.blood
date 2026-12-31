@@ -780,16 +780,17 @@ priv fn build_saw_blur_mesh() -> fletch_3d.Mesh3D {
     m
 }
 
-/// Sculpted beveled rocky/clay underside island skirt (`x in [-0.46, 0.46]`, `y in [-0.30, -0.04]`).
+/// Sculpted rounded pillowed clay underside island skirt (`x in [-0.50, 0.50]`, `y in [-0.30, -0.02]`).
 priv fn build_float_skirt_mesh() -> fletch_3d.Mesh3D {
     let m = bk_empty()
-    let lo_c = fletch_core.Rgba.rgb(98u8, 86u8, 76u8)
-    let hi_c = fletch_core.Rgba.rgb(166u8, 146u8, 128u8)
-    bk_box(mut m, math.Vec3.new(0.0f32, -0.10f32, 0.0f32), math.Vec3.new(0.45f32, 0.06f32, 0.30f32), hi_c)
-    bk_box(mut m, math.Vec3.new(0.0f32, -0.19f32, 0.0f32), math.Vec3.new(0.36f32, 0.055f32, 0.24f32), lo_c)
-    bk_box(mut m, math.Vec3.new(0.0f32, -0.265f32, 0.0f32), math.Vec3.new(0.22f32, 0.038f32, 0.16f32), lo_c)
-    bk_sphere(mut m, math.Vec3.new(-0.28f32, -0.16f32, 0.04f32), 0.14f32, 0.08f32, 0.15f32, 5u32, 8u32, lo_c, hi_c)
-    bk_sphere(mut m, math.Vec3.new(0.28f32, -0.16f32, -0.03f32), 0.14f32, 0.08f32, 0.15f32, 5u32, 8u32, lo_c, hi_c)
+    let lo_c = fletch_core.Rgba.rgb(118u8, 98u8, 82u8)
+    let mid_c = fletch_core.Rgba.rgb(156u8, 134u8, 112u8)
+    let hi_c = fletch_core.Rgba.rgb(198u8, 178u8, 152u8)
+    bk_sphere(mut m, math.Vec3.new(0.0f32, -0.10f32, 0.0f32), 0.48f32, 0.082f32, 0.34f32, 6u32, 12u32, mid_c, hi_c)
+    bk_sphere(mut m, math.Vec3.new(-0.29f32, -0.145f32, 0.02f32), 0.19f32, 0.095f32, 0.24f32, 5u32, 10u32, lo_c, hi_c)
+    bk_sphere(mut m, math.Vec3.new(0.29f32, -0.145f32, -0.02f32), 0.19f32, 0.095f32, 0.24f32, 5u32, 10u32, lo_c, hi_c)
+    bk_taper_cyl(mut m, math.Vec3.new(0.0f32, -0.27f32, 0.0f32), 0.16f32, 0.34f32, 0.14f32, 10u32, lo_c, mid_c)
+    bk_sphere(mut m, math.Vec3.new(0.0f32, -0.255f32, 0.0f32), 0.22f32, 0.045f32, 0.17f32, 5u32, 10u32, lo_c, mid_c)
     m
 }
 
