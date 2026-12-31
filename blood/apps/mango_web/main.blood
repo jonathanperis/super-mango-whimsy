@@ -108,6 +108,7 @@ pub struct MangoWebSession {
     pub hit_stop_timer: f32
     pub toast_timer: f32
     pub comp_tex_dirty: bool
+    pub meshes_dirty: bool = true
     pub cloud_dirty: bool
     pub pending_cloud_bytes: Vec<u8>
     pub pending_download_name: str
@@ -374,6 +375,7 @@ priv fn count_doc_coins(doc: view mango_studio_core.StudioDoc) -> u32 {
 priv fn reload_world_from_doc(mut sess: MangoWebSession) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     sess.total_coins = count_doc_coins(sess.doc)
     sess.renderer.reload_stage(sess.doc.to_stage_visual())
+    sess.meshes_dirty = true
     sess.fw = sess.doc.to_fletch_world()
     sess.fw.prev_player_pos = sess.fw.char_state.pos
     sess.fw.render_alpha = 1.0f32
@@ -695,6 +697,7 @@ priv fn invalidate_web_gpu_caches(mut sess: MangoWebSession) {
         fletch_web.FrameControl.invalidate_gpu_caches()
     }
     sess.comp_tex_dirty = true
+    sess.meshes_dirty = true
 }
 
 @export("mango_web_invalidate_gpu_caches")
@@ -723,6 +726,7 @@ pub fn mango_web_resize(handle: u64, w: u32, h: u32) -> u32 {
             fletch_web.FrameControl.resize(cw, ch)
             sess.renderer.resize(cw, ch)
         }
+        sess.meshes_dirty = true
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -872,6 +876,7 @@ pub fn mango_web_load_glb(handle: u64, key: [u8], animated: u32, bytes: [u8]) ->
             sess.bank.register_glb(ks, bytes)
         }
     }
+    if ok { sess.meshes_dirty = true }
     let _ = std.hot.try_box_put(handle, move sess)
     if ok { 1u32 } else { 0u32 }
 }
@@ -1372,6 +1377,7 @@ pub fn mango_web_export_gpu_meshes(
     let ok = provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
         fletch_web.FrameControl.export_gpu_meshes(mut out_desc, mut out_verts, mut out_indices, mut out_counts)
     }
+    if ok != 0u32 { sess.meshes_dirty = false }
     let _ = std.hot.try_box_put(handle, move sess)
     ok
 }
@@ -1983,7 +1989,7 @@ pub fn mango_web_step_and_render(
             out_status[11u64] = c3d_ok
             out_status[12u64] = c2d_ok
             out_status[13u64] = tang_ok
-            out_status[14u64] = if sess.comp_tex_dirty { 1u32 } else { 0u32 }
+            out_status[14u64] = (if sess.comp_tex_dirty { 1u32 } else { 0u32 }) | (if sess.meshes_dirty { 2u32 } else { 0u32 })
             out_status[15u64] = sess.bank.skinned.len().to_u32()
         }
         let _ = std.hot.try_box_put(handle, move sess)

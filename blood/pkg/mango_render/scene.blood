@@ -133,6 +133,223 @@ pub struct DioramaRenderer {
     pub bridge_last_rider: Vec<i32> = []
     pub last_patched_tex_count: u64 = 0u64
     pub last_patched_model_count: u64 = 0u64
+    pub handles: ResolvedAssetHandles = ResolvedAssetHandles.empty()
+    pub scratch: RenderScratch = RenderScratch.new()
+}
+
+pub struct RenderScratch {
+    pub insts_a: Vec<fletch_3d.Instance3D>
+    pub insts_b: Vec<fletch_3d.Instance3D>
+    pub insts_c: Vec<fletch_3d.Instance3D>
+    pub insts_d: Vec<fletch_3d.Instance3D>
+    pub insts_e: Vec<fletch_3d.Instance3D>
+    pub part_insts: Vec<fletch_3d.Instance3D>
+}
+
+pub fn RenderScratch.new() -> RenderScratch {
+    RenderScratch { insts_a: [], insts_b: [], insts_c: [], insts_d: [], insts_e: [], part_insts: [] }
+}
+
+pub struct ResolvedAssetHandles {
+    pub valid: bool
+    pub models_len: u64
+    pub skinned_len: u64
+    pub tex_len: u64
+    pub biome_id: str
+    pub m_coin: Option<u64>
+    pub m_wonder_coin: Option<u64>
+    pub m_star: Option<u64>
+    pub m_wonder_bud: Option<u64>
+    pub m_wonder_flower: Option<u64>
+    pub m_wonder_seed: Option<u64>
+    pub m_last_star: Option<u64>
+    pub m_stone_arch: Option<u64>
+    pub m_bouncepad: Option<u64>
+    pub m_float_platform: Option<u64>
+    pub m_bridge_plank: Option<u64>
+    pub m_bridge_post: Option<u64>
+    pub m_bridge_anchor_bracket: Option<u64>
+    pub m_waterwheel: Option<u64>
+    pub m_checkpoint_flag: Option<u64>
+    pub m_spider: Option<u64>
+    pub m_jumping_spider: Option<u64>
+    pub m_fish: Option<u64>
+    pub m_faster_fish: Option<u64>
+    pub m_bird: Option<u64>
+    pub m_faster_bird: Option<u64>
+    pub m_axe_trap: Option<u64>
+    pub m_circular_saw: Option<u64>
+    pub m_spike: Option<u64>
+    pub m_spike_block: Option<u64>
+    pub m_flame: Option<u64>
+    pub m_ladder_rail_post: Option<u64>
+    pub m_ladder_rung: Option<u64>
+    pub m_rope_segment: Option<u64>
+    pub m_vine_segment: Option<u64>
+    pub m_butterfly: Option<u64>
+    pub m_lilypad: Option<u64>
+    pub m_mango: Option<u64>
+    pub m_mountain_alpine: Option<u64>
+    pub m_hill_mound_striped: Option<u64>
+    pub m_cloud_puff: Option<u64>
+    pub m_pine_tree: Option<u64>
+    pub m_tree_round_canopy: Option<u64>
+    pub m_meadow_bush: Option<u64>
+    pub m_flower_cluster: Option<u64>
+    pub m_grass_tuft: Option<u64>
+    pub m_pebble: Option<u64>
+    pub m_fg_fern_frond: Option<u64>
+    pub m_mushroom_red: Option<u64>
+    pub m_mushroom_tan: Option<u64>
+    pub m_wooden_fence: Option<u64>
+    pub m_waterfall_rocks: Option<u64>
+    pub m_signpost: Option<u64>
+    pub s_mango: Option<u64>
+    pub s_spider: Option<u64>
+    pub s_jumping_spider: Option<u64>
+    pub s_fish: Option<u64>
+    pub s_faster_fish: Option<u64>
+    pub s_bird: Option<u64>
+    pub s_faster_bird: Option<u64>
+    pub t_cascade: fletch_core.TextureId
+    pub t_flora: fletch_core.TextureId
+    pub t_wool: fletch_core.TextureId
+    pub t_felt_nrm: fletch_core.TextureId
+    pub t_mtn_nrm: fletch_core.TextureId
+    pub t_turf: fletch_core.TextureId
+    pub t_turf_nrm: fletch_core.TextureId
+    pub t_cliff: fletch_core.TextureId
+    pub t_cliff_nrm: fletch_core.TextureId
+    pub t_cliff_h: fletch_core.TextureId
+    pub t_kit: fletch_core.TextureId
+}
+
+pub fn ResolvedAssetHandles.empty() -> ResolvedAssetHandles {
+    ResolvedAssetHandles {
+        valid: false, models_len: 0u64, skinned_len: 0u64, tex_len: 0u64, biome_id: "",
+        m_coin: .None, m_wonder_coin: .None, m_star: .None, m_wonder_bud: .None, m_wonder_flower: .None,
+        m_wonder_seed: .None, m_last_star: .None, m_stone_arch: .None, m_bouncepad: .None, m_float_platform: .None,
+        m_bridge_plank: .None, m_bridge_post: .None, m_bridge_anchor_bracket: .None, m_waterwheel: .None,
+        m_checkpoint_flag: .None, m_spider: .None, m_jumping_spider: .None, m_fish: .None, m_faster_fish: .None,
+        m_bird: .None, m_faster_bird: .None, m_axe_trap: .None, m_circular_saw: .None, m_spike: .None,
+        m_spike_block: .None, m_flame: .None, m_ladder_rail_post: .None, m_ladder_rung: .None,
+        m_rope_segment: .None, m_vine_segment: .None, m_butterfly: .None, m_lilypad: .None, m_mango: .None,
+        m_mountain_alpine: .None, m_hill_mound_striped: .None, m_cloud_puff: .None, m_pine_tree: .None,
+        m_tree_round_canopy: .None, m_meadow_bush: .None, m_flower_cluster: .None, m_grass_tuft: .None,
+        m_pebble: .None, m_fg_fern_frond: .None, m_mushroom_red: .None, m_mushroom_tan: .None,
+        m_wooden_fence: .None, m_waterfall_rocks: .None, m_signpost: .None,
+        s_mango: .None, s_spider: .None, s_jumping_spider: .None, s_fish: .None, s_faster_fish: .None,
+        s_bird: .None, s_faster_bird: .None,
+        t_cascade: fletch_core.TextureId.NONE, t_flora: fletch_core.TextureId.NONE,
+        t_wool: fletch_core.TextureId.NONE, t_felt_nrm: fletch_core.TextureId.NONE, t_mtn_nrm: fletch_core.TextureId.NONE,
+        t_turf: fletch_core.TextureId.NONE, t_turf_nrm: fletch_core.TextureId.NONE,
+        t_cliff: fletch_core.TextureId.NONE, t_cliff_nrm: fletch_core.TextureId.NONE,
+        t_cliff_h: fletch_core.TextureId.NONE, t_kit: fletch_core.TextureId.NONE,
+    }
+}
+
+pub fn ResolvedAssetHandles.refresh_if_needed(mut h: ResolvedAssetHandles, bank: view AssetBank, pal: view BiomeRenderPalette) {
+    let ml = bank.models.len()
+    let sl = bank.skinned.len()
+    let tl = bank.textures.len()
+    if h.valid && h.models_len == ml && h.skinned_len == sl && h.tex_len == tl && h.biome_id == pal.biome_id {
+        return
+    }
+    h.valid = true
+    h.models_len = ml
+    h.skinned_len = sl
+    h.tex_len = tl
+    h.biome_id = pal.biome_id.clone()
+    h.m_coin = bank.find_model_idx("coin")
+    h.m_wonder_coin = bank.find_model_idx("wonder_coin")
+    h.m_star = bank.find_model_idx("star")
+    h.m_wonder_bud = bank.find_model_idx("wonder_bud")
+    h.m_wonder_flower = bank.find_model_idx("wonder_flower")
+    h.m_wonder_seed = bank.find_model_idx("wonder_seed")
+    h.m_last_star = bank.find_model_idx("last_star")
+    h.m_stone_arch = bank.find_model_idx("stone_arch")
+    h.m_bouncepad = bank.find_model_idx("bouncepad")
+    h.m_float_platform = bank.find_model_idx("float_platform")
+    h.m_bridge_plank = bank.find_model_idx("bridge_plank")
+    h.m_bridge_post = bank.find_model_idx("bridge_post")
+    h.m_bridge_anchor_bracket = bank.find_model_idx("bridge_anchor_bracket")
+    h.m_waterwheel = bank.find_model_idx("waterwheel")
+    h.m_checkpoint_flag = bank.find_model_idx("checkpoint_flag")
+    h.m_spider = bank.find_model_idx("spider")
+    h.m_jumping_spider = bank.find_model_idx("jumping_spider")
+    h.m_fish = bank.find_model_idx("fish")
+    h.m_faster_fish = bank.find_model_idx("faster_fish")
+    h.m_bird = bank.find_model_idx("bird")
+    h.m_faster_bird = bank.find_model_idx("faster_bird")
+    h.m_axe_trap = bank.find_model_idx("axe_trap")
+    h.m_circular_saw = bank.find_model_idx("circular_saw")
+    h.m_spike = bank.find_model_idx("spike")
+    h.m_spike_block = bank.find_model_idx("spike_block")
+    h.m_flame = bank.find_model_idx("flame")
+    h.m_ladder_rail_post = bank.find_model_idx("ladder_rail_post")
+    h.m_ladder_rung = bank.find_model_idx("ladder_rung")
+    h.m_rope_segment = bank.find_model_idx("rope_segment")
+    h.m_vine_segment = bank.find_model_idx("vine_segment")
+    h.m_butterfly = bank.find_model_idx("butterfly")
+    h.m_lilypad = bank.find_model_idx("lilypad")
+    h.m_mango = bank.find_model_idx("mango")
+    h.m_mountain_alpine = bank.find_model_idx("mountain_alpine")
+    h.m_hill_mound_striped = bank.find_model_idx("hill_mound_striped")
+    h.m_cloud_puff = bank.find_model_idx("cloud_puff")
+    h.m_pine_tree = bank.find_model_idx("pine_tree")
+    h.m_tree_round_canopy = bank.find_model_idx("tree_round_canopy")
+    h.m_meadow_bush = bank.find_model_idx("meadow_bush")
+    h.m_flower_cluster = bank.find_model_idx("flower_cluster")
+    h.m_grass_tuft = bank.find_model_idx("grass_tuft")
+    h.m_pebble = bank.find_model_idx("pebble")
+    h.m_fg_fern_frond = bank.find_model_idx("fg_fern_frond")
+    h.m_mushroom_red = bank.find_model_idx("mushroom_red")
+    h.m_mushroom_tan = bank.find_model_idx("mushroom_tan")
+    h.m_wooden_fence = bank.find_model_idx("wooden_fence")
+    h.m_waterfall_rocks = bank.find_model_idx("waterfall_rocks")
+    h.m_signpost = bank.find_model_idx("signpost")
+    h.s_mango = bank.find_skinned_idx("mango")
+    h.s_spider = bank.find_skinned_idx("spider")
+    h.s_jumping_spider = bank.find_skinned_idx("jumping_spider")
+    h.s_fish = bank.find_skinned_idx("fish")
+    h.s_faster_fish = bank.find_skinned_idx("faster_fish")
+    h.s_bird = bank.find_skinned_idx("bird")
+    h.s_faster_bird = bank.find_skinned_idx("faster_bird")
+    h.t_cascade = bank.find_texture("waterfall_cascade")
+    h.t_flora = bank.find_texture("meadow_flora_atlas")
+    h.t_wool = bank.find_texture("felt_wool_albedo")
+    h.t_felt_nrm = bank.find_texture("craft_felt_detail_normal")
+    h.t_mtn_nrm = bank.find_texture("chiseled_mountain_normal")
+    let raw_turf = bank.find_texture(pal.turf_tex_key)
+    h.t_turf = if !raw_turf.is_none() { raw_turf } else { bank.find_texture("grass_turf_albedo") }
+    let raw_turf_nrm = bank.find_texture(pal.turf_norm_key)
+    h.t_turf_nrm = if !raw_turf_nrm.is_none() { raw_turf_nrm } else { bank.find_texture("grass_turf_normal") }
+    let raw_cliff = bank.find_texture(pal.cliff_tex_key)
+    h.t_cliff = if !raw_cliff.is_none() { raw_cliff } else { bank.find_texture("organic_earth_albedo") }
+    let raw_cliff_nrm = bank.find_texture(pal.cliff_norm_key)
+    h.t_cliff_nrm = if !raw_cliff_nrm.is_none() { raw_cliff_nrm } else { bank.find_texture("craft_clay_detail_normal") }
+    let raw_cliff_h = bank.find_texture(pal.cliff_height_key)
+    h.t_cliff_h = if !raw_cliff_h.is_none() { raw_cliff_h } else { bank.find_texture("organic_earth_height") }
+    h.t_kit = if pal.kit_tex_key.len() > 0u64 { bank.find_texture(pal.kit_tex_key) } else { fletch_core.TextureId.NONE }
+}
+
+pub fn ResolvedAssetHandles.prop_model_idx(h: view ResolvedAssetHandles, bank: view AssetBank, key: view str) -> Option<u64> {
+    if key == "mountain_alpine" { h.m_mountain_alpine }
+    else if key == "hill_mound_striped" { h.m_hill_mound_striped }
+    else if key == "cloud_puff" { h.m_cloud_puff }
+    else if key == "pine_tree" { h.m_pine_tree }
+    else if key == "tree_round_canopy" { h.m_tree_round_canopy }
+    else if key == "meadow_bush" { h.m_meadow_bush }
+    else if key == "flower_cluster" { h.m_flower_cluster }
+    else if key == "grass_tuft" { h.m_grass_tuft }
+    else if key == "pebble" { h.m_pebble }
+    else if key == "fg_fern_frond" { h.m_fg_fern_frond }
+    else if key == "mushroom_red" { h.m_mushroom_red }
+    else if key == "mushroom_tan" { h.m_mushroom_tan }
+    else if key == "wooden_fence" { h.m_wooden_fence }
+    else if key == "waterfall_rocks" { h.m_waterfall_rocks }
+    else if key == "signpost" { h.m_signpost }
+    else { bank.find_model_idx_view(key) }
 }
 
 priv fn step_bridge_sag_physics(mut r: DioramaRenderer, mx: f32, my: f32, grounded: bool, dt: f32) {
@@ -624,7 +841,8 @@ pub fn build_extra_lights_for_focus(mgr: view mango_core.LocalLightManager, focu
     let count: u64 = 0u64
     for i in 0..refs.len() {
         let r: view mango_core.CulledLightRef = refs[i]
-        if mgr.find_light_by_id(r.id) is .Some(l) {
+        if r.light_idx < mgr.lights.len() {
+            let l: view mango_core.InternalLocalLight = mgr.lights[r.light_idx]
             let col = fletch_core.Rgba.rgb(
                 linear_to_srgb_byte(l.r),
                 linear_to_srgb_byte(l.g),
@@ -898,17 +1116,18 @@ priv fn render_frame_core(
         r.last_patched_tex_count = bank.textures.len()
         r.last_patched_model_count = bank.models.len()
     }
+    r.handles.refresh_if_needed(bank, r.palette)
     // Update all visible skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
     let skin_lo = cam_x - 16.0f32
     let skin_hi = cam_x + 16.0f32
-    if bank.find_skinned_idx("mango") is .Some(mi) {
+    if r.handles.s_mango is .Some(mi) {
         if bank.skinned[mi].use_blender {
             bank.skinned[mi].step_blended_pose(step_fx)
         } else {
             bank.skinned[mi].update_pose(time_sec)
         }
     }
-    if bank.find_skinned_idx("spider") is .Some(spi) {
+    if r.handles.s_spider is .Some(spi) {
         let gpu_sp = bank.skinned[spi].parts.len() > 0u64 && bank.skinned[spi].parts[0].has_gpu_skin
         if !gpu_sp {
             let spider_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -929,7 +1148,7 @@ priv fn render_frame_core(
             }
         }
     }
-    if bank.find_skinned_idx("fish") is .Some(fsi) {
+    if r.handles.s_fish is .Some(fsi) {
         let gpu_fs = bank.skinned[fsi].parts.len() > 0u64 && bank.skinned[fsi].parts[0].has_gpu_skin
         if !gpu_fs {
             let fish_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -958,7 +1177,7 @@ priv fn render_frame_core(
             }
         }
     }
-    if bank.find_skinned_idx("jumping_spider") is .Some(jsi) {
+    if r.handles.s_jumping_spider is .Some(jsi) {
         let gpu_js = bank.skinned[jsi].parts.len() > 0u64 && bank.skinned[jsi].parts[0].has_gpu_skin
         if !gpu_js {
             let js_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -977,7 +1196,7 @@ priv fn render_frame_core(
             if js_vis { bank.skinned[jsi].update_pose(time_sec) }
         }
     }
-    if bank.find_skinned_idx("faster_fish") is .Some(ffsi) {
+    if r.handles.s_faster_fish is .Some(ffsi) {
         let gpu_ff = bank.skinned[ffsi].parts.len() > 0u64 && bank.skinned[ffsi].parts[0].has_gpu_skin
         if !gpu_ff {
             let ff_vis = for ffi in 0..r.stage.faster_fish.len() {
@@ -987,7 +1206,7 @@ priv fn render_frame_core(
             if ff_vis { bank.skinned[ffsi].update_pose(time_sec) }
         }
     }
-    if bank.find_skinned_idx("bird") is .Some(bsi) {
+    if r.handles.s_bird is .Some(bsi) {
         let gpu_b = bank.skinned[bsi].parts.len() > 0u64 && bank.skinned[bsi].parts[0].has_gpu_skin
         if !gpu_b {
             let b_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -1009,7 +1228,7 @@ priv fn render_frame_core(
             if b_vis { bank.skinned[bsi].update_pose(time_sec) }
         }
     }
-    if bank.find_skinned_idx("faster_bird") is .Some(fbsi) {
+    if r.handles.s_faster_bird is .Some(fbsi) {
         let gpu_fb = bank.skinned[fbsi].parts.len() > 0u64 && bank.skinned[fbsi].parts[0].has_gpu_skin
         if !gpu_fb {
             let fb_vis = if use_live && fw.enemies.len() > 0u64 {
@@ -1394,8 +1613,18 @@ priv fn render_frame_core(
         fletch_3d.begin_shadow_cascade_3d(0u32, csm)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        if !skip_secondary_sh && !r.kit.opaque_gpu.is_none() && should_cast_opaque_kit_shadow(r.stage.biome) {
-            fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if !skip_secondary_sh && should_cast_opaque_kit_shadow(r.stage.biome) {
+            if r.kit.opaque_chunks.len() > 0u64 {
+                for ci in 0..r.kit.opaque_chunks.len() {
+                    let ch = r.kit.opaque_chunks[ci]
+                    let margin = 18.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.5f32
+                    if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                        fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                    }
+                }
+            } else if !r.kit.opaque_gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
         }
         if !skip_secondary_sh && !r.shared_kit.spring_cap_gpu.is_none() {
             let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
@@ -1408,23 +1637,23 @@ priv fn render_frame_core(
                     fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
             }
-        } else if !skip_secondary_sh && bank.find_model_idx("bouncepad") is .Some(bpad) {
-            let bp_insts = collect_bouncepad_instances(r, lo, hi)
-            if bp_insts.len() > 0u64 {
-                draw_gpu_model_instanced(bank.models[bpad], bp_insts)
+        } else if !skip_secondary_sh && r.handles.m_bouncepad is .Some(bpad) {
+            collect_bouncepad_instances(r.stage, lo, hi, mut r.scratch.insts_a)
+            if r.scratch.insts_a.len() > 0u64 {
+                draw_gpu_model_instanced_scratch(bank.models[bpad], r.scratch.insts_a, mut r.scratch.part_insts)
             }
         }
-        if bank.find_model_idx("stone_arch") is .Some(aid) {
-            let arch_insts = collect_arch_instances(r, lo, hi)
-            if arch_insts.len() > 0u64 {
-                draw_gpu_model_instanced(bank.models[aid], arch_insts)
+        if r.handles.m_stone_arch is .Some(aid) {
+            collect_arch_instances(r.stage, lo, hi, mut r.scratch.insts_a)
+            if r.scratch.insts_a.len() > 0u64 {
+                draw_gpu_model_instanced_scratch(bank.models[aid], r.scratch.insts_a, mut r.scratch.part_insts)
             }
         }
         let use_sculpted_sh = !r.kit.platform_tile_gpu.is_none()
-        let fpid_sh = bank.find_model_idx("float_platform")
+        let fpid_sh = r.handles.m_float_platform
         if !skip_secondary_sh && (use_sculpted_sh || fpid_sh is .Some(_)) {
-            let fp_insts: Vec<fletch_3d.Instance3D> = []
-            let gate_sh_insts: Vec<fletch_3d.Instance3D> = []
+            r.scratch.insts_a.clear()
+            r.scratch.insts_b.clear()
             if use_live {
                 for mi in 0..fw.moving_plats.len() {
                     let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
@@ -1440,11 +1669,11 @@ priv fn render_frame_core(
                             let tile_sx = piece_w / 0.333333f32
                             for k in 0..count {
                                 let px = x_l + (k.to_f32() + 0.5f32) * piece_w
-                                fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(tile_sx, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(tile_sx, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                             }
                         } else {
                             let full_w = mp.half_ext.x * 2.0f32
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     }
                 }
@@ -1456,14 +1685,14 @@ priv fn render_frame_core(
                         for k in 0..fp.tile_count {
                             let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                             if px >= lo && px <= hi {
-                                fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                             }
                         }
                     } else {
                         let w3 = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                         let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                         if cx + w3 * 0.5f32 >= lo && cx - w3 * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     }
                 }
@@ -1474,7 +1703,7 @@ priv fn render_frame_core(
                         if g.pos.x >= lo - 2.0f32 && g.pos.x <= hi + 2.0f32 {
                             let sx = std.f32.max(0.5f32, g.half_ext.x * 2.8f32)
                             let sy = std.f32.max(0.5f32, g.half_ext.y * 2.8f32)
-                            gate_sh_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     }
                 }
@@ -1486,29 +1715,29 @@ priv fn render_frame_core(
                         for k in 0..fp.tile_count {
                             let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                             if px >= lo && px <= hi {
-                                fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                             }
                         }
                     } else {
                         let w3 = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                         let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                         if cx + w3 * 0.5f32 >= lo && cx - w3 * 0.5f32 <= hi {
-                            fp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fy, FLOOR_Z_CENTER)), fletch_core.WHITE))
                         }
                     }
                 }
             }
-            if use_sculpted_sh && fp_insts.len() > 0u64 {
-                fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, fp_insts, fletch_core.TextureId.NONE)
-            } else if fpid_sh is .Some(fpid) && fp_insts.len() > 0u64 {
-                draw_gpu_model_instanced(bank.models[fpid], fp_insts)
+            if use_sculpted_sh && r.scratch.insts_a.len() > 0u64 {
+                fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
+            } else if fpid_sh is .Some(fpid) && r.scratch.insts_a.len() > 0u64 {
+                draw_gpu_model_instanced_scratch(bank.models[fpid], r.scratch.insts_a, mut r.scratch.part_insts)
             }
-            if gate_sh_insts.len() > 0u64 && fpid_sh is .Some(fpid) {
-                draw_gpu_model_instanced(bank.models[fpid], gate_sh_insts)
+            if r.scratch.insts_b.len() > 0u64 && fpid_sh is .Some(fpid) {
+                draw_gpu_model_instanced_scratch(bank.models[fpid], r.scratch.insts_b, mut r.scratch.part_insts)
             }
         }
-        if !skip_secondary_sh && bank.find_model_idx("bridge_plank") is .Some(bpid) {
-            let br_insts: Vec<fletch_3d.Instance3D> = []
+        if !skip_secondary_sh && r.handles.m_bridge_plank is .Some(bpid) {
+            r.scratch.insts_a.clear()
             for bi in 0..r.stage.bridges.len() {
                 let br = r.stage.bridges[bi]
                 let x_l = mango_core.wx(br.x_px.to_f64()).to_f32()
@@ -1560,18 +1789,18 @@ priv fn render_frame_core(
                             let py = base_y + sag + dip_k + jitter_y + fall_off
                             let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
                             let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
-                            br_insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
                         }
                     }
                 }
             }
-            if br_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bpid], br_insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[bpid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
         if !skip_secondary_sh {
-            draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, cam_x, 10.5f32)
-            draw_prop_groups_culled(r.terrain.foliage_groups, bank, cam_x, 10.5f32)
-            if bank.find_model_idx("wonder_bud") is .Some(bid) {
-                let bud_insts: Vec<fletch_3d.Instance3D> = []
+            draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 10.5f32)
+            draw_prop_groups_culled(r.terrain.foliage_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 10.5f32)
+            if r.handles.m_wonder_bud is .Some(bid) {
+                r.scratch.insts_a.clear()
                 for bi_s in 0..r.stage.wonder_buds.len() {
                     let b = r.stage.wonder_buds[bi_s]
                     let cx_px = b.x_px + 11.0f32
@@ -1583,17 +1812,17 @@ priv fn render_frame_core(
                         let draw_y = if b.y_px >= 216.0f32 && b.y_px <= 258.0f32 { terrace_top_y_at_px(r.stage, cx_px) } else { sy_b }
                         let bud_sc = if bloomed { 1.04f32 } else { 1.0f32 }
                         let bud_z = resolve_collectible_lane_z(r.stage, cx_px, b.y_px)
-                        bud_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(bud_sc), math.Quat.IDENTITY, math.Vec3.new(bx, draw_y, bud_z)), fletch_core.WHITE))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(bud_sc), math.Quat.IDENTITY, math.Vec3.new(bx, draw_y, bud_z)), fletch_core.WHITE))
                     }
                 }
-                if bud_insts.len() > 0u64 {
-                    draw_gpu_model_instanced(bank.models[bid], bud_insts)
+                if r.scratch.insts_a.len() > 0u64 {
+                    draw_gpu_model_instanced_scratch(bank.models[bid], r.scratch.insts_a, mut r.scratch.part_insts)
                 }
             }
         }
         let mx_sh = mango_core.wx(mango_x_px).to_f32()
         let my_sh = mango_core.wy(mango_y_px + 32.0).to_f32() + pose.pivot_lift_y
-        if bank.find_skinned_idx("mango") is .Some(mi) {
+        if r.handles.s_mango is .Some(mi) {
             draw_skinned_asset(bank.skinned[mi], math.Mat4.from_scale_rotation_translation(math.Vec3.new(pose.scale_x, pose.scale_y, pose.scale_x), hero_quat_from_pose(pose), math.Vec3.new(mx_sh, my_sh, pose.z_world)), fletch_core.WHITE, fletch_3d.Material3DExt.default())
         }
         fletch_3d.end_shadow_pass_3d()
@@ -1602,10 +1831,9 @@ priv fn render_frame_core(
         fletch_3d.end_shadow_pass_3d()
     }
 
-    let casc_tex = bank.find_texture("waterfall_cascade")
-    let raw_turf_tex_fx = bank.find_texture(r.palette.turf_tex_key)
-    let grass_tex_fx = if !raw_turf_tex_fx.is_none() { raw_turf_tex_fx } else { bank.find_texture("grass_turf_albedo") }
-    let flora_tex_fx = bank.find_texture("meadow_flora_atlas")
+    let casc_tex = r.handles.t_cascade
+    let grass_tex_fx = r.handles.t_turf
+    let flora_tex_fx = r.handles.t_flora
 
     if !use_hdr {
         if !clear_bg {
@@ -1613,10 +1841,10 @@ priv fn render_frame_core(
         } else {
             fletch_2d.clear_background(clear_col)
         }
-        draw_opaque_scene_contents(r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
+        draw_opaque_scene_contents(mut r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
         fletch_3d.begin_mode_3d(cam)
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
-        draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
+        draw_translucent_fx_pass(mut r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
         fletch_3d.end_render_state_3d()
         if draw_debug {
             cw.debug_draw(
@@ -1634,7 +1862,7 @@ priv fn render_frame_core(
     // 1. Opaque HDR scene pass (linear)
     fletch_2d.begin_texture_mode(r.rt_scene)
     fletch_2d.clear_background(clear_col)
-    draw_opaque_scene_contents(r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
+    draw_opaque_scene_contents(mut r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
     fletch_2d.end_texture_mode()
 
     // 2. Snapshot opaque depth for water soft shoreline foam (skip blit on gapless stages or balanced mobile tier)
@@ -1654,7 +1882,7 @@ priv fn render_frame_core(
     if !r.shaders.water.is_none() && depth_ok {
         let _ = fletch_3d.set_shader_3d_scene_depth(r.shaders.water, fletch_2d.render_texture_depth(r.rt_depth_snap))
     }
-    draw_translucent_fx_pass(r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
+    draw_translucent_fx_pass(mut r, casc_tex, grass_tex_fx, flora_tex_fx, fog, cam_x, pose, time_sec, wm, use_hdr, use_live, fw, cam)
     fletch_3d.end_render_state_3d()
     if draw_debug {
         cw.debug_draw(

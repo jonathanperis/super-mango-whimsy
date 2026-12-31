@@ -33,6 +33,75 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
     }
 }
 
+priv fn build_opaque_chunks_gpu(op: view fletch_3d.Mesh3D, chunk_w: f32) -> Vec<OpaqueChunkGpu> needs { fletch_3d.Draw3D } {
+    let out: Vec<OpaqueChunkGpu> = []
+    let nv = op.vertices.len()
+    let ni = op.indices.len()
+    if nv == 0u64 || ni < 3u64 { return out }
+    let min_x = op.vertices[0].pos.x
+    let max_x = min_x
+    let min_z = op.vertices[0].pos.z
+    for vi in 1..nv {
+        let px = op.vertices[vi].pos.x
+        let pz = op.vertices[vi].pos.z
+        if px < min_x { min_x = px }
+        if px > max_x { max_x = px }
+        if pz < min_z { min_z = pz }
+    }
+    let span = max_x - min_x
+    let raw_n = if chunk_w > 1.0f32 && span > chunk_w { std.f32.ceil(span / chunk_w).to_u64() } else { 1u64 }
+    let n_chunks = std.num.clamp(raw_n, 1u64, 16u64)
+    if n_chunks == 1u64 {
+        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(op), min_x, max_x, min_z })
+        return out
+    }
+    let eff_w = span / n_chunks.to_f32()
+    let buckets: Vec<Vec<u32>> = []
+    for _ci in 0..n_chunks { buckets.push([]) }
+    let t = 0u64
+    while t + 2u64 < ni {
+        let i0 = op.indices[t]
+        let i1 = op.indices[t + 1u64]
+        let i2 = op.indices[t + 2u64]
+        let cx = (op.vertices[i0.to_u64()].pos.x + op.vertices[i1.to_u64()].pos.x + op.vertices[i2.to_u64()].pos.x) * 0.3333333f32
+        let bi_raw = std.f32.floor((cx - min_x) / eff_w).to_i64()
+        let bi = std.num.clamp(bi_raw, 0i64, (n_chunks - 1u64).to_i64()).to_u64()
+        buckets[bi].push(i0)
+        buckets[bi].push(i1)
+        buckets[bi].push(i2)
+        t = t + 3u64
+    }
+    let stamp: Vec<i32> = Vec.filled(nv, -1i32)
+    let remap: Vec<u32> = Vec.filled(nv, 0u32)
+    for ci in 0..n_chunks {
+        let blen = buckets[ci].len()
+        if blen < 3u64 { continue }
+        let c_stamp = ci.to_i32()
+        let c_verts: Vec<fletch_3d.Vertex3D> = []
+        let c_indices: Vec<u32> = Vec.with_capacity(blen)
+        let c_min_x = 1.0e20f32
+        let c_max_x = -1.0e20f32
+        let c_min_z = 1.0e20f32
+        for k in 0..blen {
+            let orig_i = buckets[ci][k].to_u64()
+            if stamp[orig_i] != c_stamp {
+                stamp[orig_i] = c_stamp
+                let new_i = c_verts.len().to_u32()
+                remap[orig_i] = new_i
+                let v = op.vertices[orig_i]
+                if v.pos.x < c_min_x { c_min_x = v.pos.x }
+                if v.pos.x > c_max_x { c_max_x = v.pos.x }
+                if v.pos.z < c_min_z { c_min_z = v.pos.z }
+                c_verts.push(v)
+            }
+            c_indices.push(remap[orig_i])
+        }
+        let cm = fletch_3d.Mesh3D { vertices: move c_verts, indices: move c_indices }
+        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(cm), min_x: c_min_x, max_x: c_max_x, min_z: c_min_z })
+    }
+    out
+}
+
 /// Builds the complete smooth-shaded merged procedural kit for the stage's biome.
 pub fn build_biome_kit_gpu(stage: view StageVisualData) -> BiomeKitGpu needs { fletch_3d.Draw3D } {
     build_biome_kit_gpu_ex(stage, true)
@@ -168,7 +237,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let ew_verts = em_warm.vertices.len()
     let ec_verts = em_cool.vertices.len()
     let au_verts = aurora.vertices.len()
-    let opaque_gpu = if op_verts > 0u64 { fletch_3d.load_mesh_gpu(op) } else { fletch_core.GpuMeshId.NONE }
+    let opaque_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(op, 24.0f32)
+    let opaque_gpu = fletch_core.GpuMeshId.NONE
     let emissive_warm_gpu = if ew_verts > 0u64 { fletch_3d.load_mesh_gpu(em_warm) } else { fletch_core.GpuMeshId.NONE }
     let emissive_cool_gpu = if ec_verts > 0u64 { fletch_3d.load_mesh_gpu(em_cool) } else { fletch_core.GpuMeshId.NONE }
     let aurora_gpu = if au_verts > 0u64 { fletch_3d.load_mesh_gpu(aurora) } else { fletch_core.GpuMeshId.NONE }
@@ -204,7 +274,7 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let comet_seg_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_comet_seg_mesh()) } else { fletch_core.GpuMeshId.NONE }
 
     BiomeKitGpu {
-        opaque_gpu, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
+        opaque_gpu, opaque_chunks, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
         wonder_ribbons_gpu, wonder_ribbon_aqua_gpu, wonder_sunburst_gpu, wonder_seed_halo_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
         pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, fg_boughs_gpu, comet_seg_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,

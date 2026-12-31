@@ -199,29 +199,31 @@ priv fn bk_smooth_root_chain(
     }
     let two_pi = 6.2831853f32
     let inv_t = 1.0f32 / (total - 1u64).to_f32()
-    for i in 0..(total - 1u64) {
-        let c0 = sp[i]; let c1 = sp[i + 1u64]
-        let r0 = sr[i]; let r1 = sr[i + 1u64]
-        let u0 = u_axes[i]; let v0 = v_axes[i]
-        let u1 = u_axes[i + 1u64]; let v1 = v_axes[i + 1u64]
-        let t_a = i.to_f32() * inv_t
-        let t_b = (i + 1u64).to_f32() * inv_t
-        let col0 = if t_a < 0.35f32 { bk_lerp_rgba(bark_b, bark_m, t_a / 0.35f32) } else if t_a < 0.65f32 { bk_lerp_rgba(bark_m, bark_t, (t_a - 0.35f32) / 0.30f32) } else { bk_lerp_rgba(bark_t, bark_b, (t_a - 0.65f32) / 0.35f32) }
-        let col1 = if t_b < 0.35f32 { bk_lerp_rgba(bark_b, bark_m, t_b / 0.35f32) } else if t_b < 0.65f32 { bk_lerp_rgba(bark_m, bark_t, (t_b - 0.35f32) / 0.30f32) } else { bk_lerp_rgba(bark_t, bark_b, (t_b - 0.65f32) / 0.35f32) }
+    let base_v = op.vertices.len().to_u32()
+    for i in 0..total {
+        let c = sp[i]
+        let r = sr[i]
+        let u_ax = u_axes[i]; let v_ax = v_axes[i]
+        let t = i.to_f32() * inv_t
+        let col = if t < 0.35f32 { bk_lerp_rgba(bark_b, bark_m, t / 0.35f32) } else if t < 0.65f32 { bk_lerp_rgba(bark_m, bark_t, (t - 0.35f32) / 0.30f32) } else { bk_lerp_rgba(bark_t, bark_b, (t - 0.65f32) / 0.35f32) }
         for si in 0..ns {
-            let a0 = (si.to_f32() / ns.to_f32()) * two_pi
-            let a1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
-            let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
-            let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
-            let d00 = u0.scale(ca0).add(v0.scale(sa0)).normalize_or_zero()
-            let d01 = u0.scale(ca1).add(v0.scale(sa1)).normalize_or_zero()
-            let d10 = u1.scale(ca0).add(v1.scale(sa0)).normalize_or_zero()
-            let d11 = u1.scale(ca1).add(v1.scale(sa1)).normalize_or_zero()
-            let q0 = c0.add(d00.scale(r0))
-            let q1 = c0.add(d01.scale(r0))
-            let q2 = c1.add(d11.scale(r1))
-            let q3 = c1.add(d10.scale(r1))
-            bk_quad_smooth(mut op, q0, q1, q2, q3, d00, d01, d11, d10, col0, col0, col1, col1)
+            let a = (si.to_f32() / ns.to_f32()) * two_pi
+            let d = u_ax.scale(std.f32.cos(a)).add(v_ax.scale(std.f32.sin(a))).normalize_or_zero()
+            let q = c.add(d.scale(r))
+            op.vertices.push(fletch_3d.Vertex3D.new(q, d, bk_triplanar_uv(q, d), col))
+        }
+    }
+    for i in 0..(total - 1u64) {
+        let r0 = base_v + i.to_u32() * ns
+        let r1 = base_v + (i.to_u32() + 1u32) * ns
+        for si in 0..ns {
+            let sn = (si + 1u32) % ns
+            let v0 = r0 + si
+            let v1 = r0 + sn
+            let v2 = r1 + sn
+            let v3 = r1 + si
+            op.indices.push(v0); op.indices.push(v1); op.indices.push(v2)
+            op.indices.push(v0); op.indices.push(v2); op.indices.push(v3)
         }
     }
 }
@@ -230,11 +232,11 @@ priv fn bk_moss_clump(mut op: fletch_3d.Mesh3D, center: math.Vec3, sx: f32, sy: 
     let moss_deep = fletch_core.Rgba.rgb(28u8, 82u8, 30u8)
     let moss_mid = fletch_core.Rgba.rgb(62u8, 142u8, 44u8)
     let moss_tip = fletch_core.Rgba.rgb(124u8, 202u8, 68u8)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.0f32, 0.16f32 * sy, 0.04f32 * sz)), 0.56f32 * sx, 0.90f32 * sy, 0.66f32 * sz, 10u32, 14u32, seed, moss_deep, moss_tip)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(-0.46f32 * sx, 0.02f32 * sy, 0.12f32 * sz)), 0.48f32 * sx, 0.76f32 * sy, 0.58f32 * sz, 10u32, 14u32, seed + 7i32, moss_deep, moss_mid)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.48f32 * sx, 0.06f32 * sy, 0.06f32 * sz)), 0.46f32 * sx, 0.72f32 * sy, 0.56f32 * sz, 10u32, 14u32, seed + 13i32, moss_deep, moss_tip)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(-0.14f32 * sx, -0.10f32 * sy, 0.34f32 * sz)), 0.42f32 * sx, 0.62f32 * sy, 0.50f32 * sz, 10u32, 14u32, seed + 19i32, moss_deep, moss_mid)
-    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.22f32 * sx, 0.26f32 * sy, -0.12f32 * sz)), 0.40f32 * sx, 0.68f32 * sy, 0.48f32 * sz, 10u32, 14u32, seed + 29i32, moss_mid, moss_tip)
+    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.0f32, 0.16f32 * sy, 0.04f32 * sz)), 0.56f32 * sx, 0.90f32 * sy, 0.66f32 * sz, 6u32, 8u32, seed, moss_deep, moss_tip)
+    bk_smoke_puff(mut op, center.add(math.Vec3.new(-0.46f32 * sx, 0.02f32 * sy, 0.12f32 * sz)), 0.48f32 * sx, 0.76f32 * sy, 0.58f32 * sz, 6u32, 8u32, seed + 7i32, moss_deep, moss_mid)
+    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.48f32 * sx, 0.06f32 * sy, 0.06f32 * sz)), 0.46f32 * sx, 0.72f32 * sy, 0.56f32 * sz, 6u32, 8u32, seed + 13i32, moss_deep, moss_tip)
+    bk_smoke_puff(mut op, center.add(math.Vec3.new(-0.14f32 * sx, -0.10f32 * sy, 0.34f32 * sz)), 0.42f32 * sx, 0.62f32 * sy, 0.50f32 * sz, 6u32, 8u32, seed + 19i32, moss_deep, moss_mid)
+    bk_smoke_puff(mut op, center.add(math.Vec3.new(0.22f32 * sx, 0.26f32 * sy, -0.12f32 * sz)), 0.40f32 * sx, 0.68f32 * sy, 0.48f32 * sz, 6u32, 8u32, seed + 29i32, moss_mid, moss_tip)
 }
 
 priv fn bk_canopy_creeping_root(mut op: fletch_3d.Mesh3D, origin: math.Vec3, s: f32, flip_x: f32) {

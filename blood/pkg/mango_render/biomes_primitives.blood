@@ -61,11 +61,21 @@ pub fn SharedKitMeshes.unload(mut s: SharedKitMeshes) needs { fletch_3d.Draw3D }
     if !s.bud_pollen_pad_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(s.bud_pollen_pad_gpu); s.bud_pollen_pad_gpu = fletch_core.GpuMeshId.NONE }
 }
 
+/// Coarse X-range spatial chunk of the stage's opaque architectural kit for fast camera/shadow culling.
+@derive(Copy)
+pub struct OpaqueChunkGpu {
+    pub gpu: fletch_core.GpuMeshId
+    pub min_x: f32
+    pub max_x: f32
+    pub min_z: f32
+}
+
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).
-/// Consumes 3 draw calls per stage (`opaque_gpu` + `emissive_warm_gpu` + `emissive_cool_gpu`) plus shared
+/// Consumes 3 draw calls per stage (`opaque_chunks` + `emissive_warm_gpu` + `emissive_cool_gpu`) plus shared
 /// orange fire flame, starburst goal halo, and ambient motes.
 pub struct BiomeKitGpu {
     pub opaque_gpu: fletch_core.GpuMeshId
+    pub opaque_chunks: Vec<OpaqueChunkGpu>
     pub emissive_warm_gpu: fletch_core.GpuMeshId
     pub emissive_cool_gpu: fletch_core.GpuMeshId
     pub aurora_gpu: fletch_core.GpuMeshId
@@ -97,6 +107,13 @@ pub struct BiomeKitGpu {
 
 pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
     if !k.opaque_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch_core.GpuMeshId.NONE }
+    for ci in 0..k.opaque_chunks.len() {
+        if !k.opaque_chunks[ci].gpu.is_none() {
+            let _ = fletch_3d.unload_mesh_gpu(k.opaque_chunks[ci].gpu)
+            k.opaque_chunks[ci].gpu = fletch_core.GpuMeshId.NONE
+        }
+    }
+    k.opaque_chunks.clear()
     if !k.emissive_warm_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_warm_gpu); k.emissive_warm_gpu = fletch_core.GpuMeshId.NONE }
     if !k.emissive_cool_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_cool_gpu); k.emissive_cool_gpu = fletch_core.GpuMeshId.NONE }
     if !k.aurora_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.aurora_gpu); k.aurora_gpu = fletch_core.GpuMeshId.NONE }
@@ -320,18 +337,29 @@ priv fn bk_taper_cyl(
     let two_pi = 6.2831853f32
     let inv_s = 1.0f32 / nsegs.to_f32()
     let slope_ny = if std.f32.abs(height) > 0.001f32 { (r_bot - r_top) / height } else { 0.0f32 }
+    let base_v = m.vertices.len().to_u32()
     for i in 0..nsegs {
-        let a0 = i.to_f32() * inv_s * two_pi
-        let a1 = (i + 1u32).to_f32() * inv_s * two_pi
-        let ca0 = std.f32.cos(a0); let sa0 = std.f32.sin(a0)
-        let ca1 = std.f32.cos(a1); let sa1 = std.f32.sin(a1)
-        let p0 = math.Vec3.new(base.x + ca0 * r_bot, base.y, base.z + sa0 * r_bot)
-        let p1 = math.Vec3.new(base.x + ca1 * r_bot, base.y, base.z + sa1 * r_bot)
-        let p2 = math.Vec3.new(base.x + ca1 * r_top, base.y + height, base.z + sa1 * r_top)
-        let p3 = math.Vec3.new(base.x + ca0 * r_top, base.y + height, base.z + sa0 * r_top)
-        let n0 = math.Vec3.new(ca0, slope_ny, sa0).normalize_or_zero()
-        let n1 = math.Vec3.new(ca1, slope_ny, sa1).normalize_or_zero()
-        bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n1, n0, col_bot, col_bot, col_top, col_top)
+        let a = i.to_f32() * inv_s * two_pi
+        let ca = std.f32.cos(a); let sa = std.f32.sin(a)
+        let p_b = math.Vec3.new(base.x + ca * r_bot, base.y, base.z + sa * r_bot)
+        let n = math.Vec3.new(ca, slope_ny, sa).normalize_or_zero()
+        m.vertices.push(fletch_3d.Vertex3D.new(p_b, n, bk_triplanar_uv(p_b, n), col_bot))
+    }
+    for i in 0..nsegs {
+        let a = i.to_f32() * inv_s * two_pi
+        let ca = std.f32.cos(a); let sa = std.f32.sin(a)
+        let p_t = math.Vec3.new(base.x + ca * r_top, base.y + height, base.z + sa * r_top)
+        let n = math.Vec3.new(ca, slope_ny, sa).normalize_or_zero()
+        m.vertices.push(fletch_3d.Vertex3D.new(p_t, n, bk_triplanar_uv(p_t, n), col_top))
+    }
+    for i in 0..nsegs {
+        let inext = (i + 1u32) % nsegs
+        let v0 = base_v + i
+        let v1 = base_v + inext
+        let v2 = base_v + nsegs + inext
+        let v3 = base_v + nsegs + i
+        m.indices.push(v0); m.indices.push(v1); m.indices.push(v2)
+        m.indices.push(v0); m.indices.push(v2); m.indices.push(v3)
     }
 }
 
@@ -365,7 +393,7 @@ priv fn bk_cone(
     }
 }
 
-/// Smooth-shaded ellipsoid with true analytical radial per-vertex normals (silky Pixar clay!).
+/// Smooth-shaded ellipsoid with true analytical radial per-vertex normals (shared-vertex indexed grid).
 priv fn bk_sphere(
     mut m: fletch_3d.Mesh3D,
     center: math.Vec3,
@@ -380,37 +408,37 @@ priv fn bk_sphere(
     let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
     let inv_ry = 1.0f32 / std.f32.max(0.001f32, ry)
     let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
-    for ri in 0..nr {
-        let v0 = ri.to_f32() / nr.to_f32()
-        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
-        let th0 = v0 * pi; let th1 = v1 * pi
-        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
-        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
-        let c0 = bk_lerp_rgba(col_bot, col_top, v0)
-        let c1 = bk_lerp_rgba(col_bot, col_top, v1)
+    let base_v = m.vertices.len().to_u32()
+    for ri in 0..(nr + 1u32) {
+        let v = ri.to_f32() / nr.to_f32()
+        let th = v * pi
+        let sy = -std.f32.cos(th); let sr = std.f32.sin(th)
+        let col = bk_lerp_rgba(col_bot, col_top, v)
         for si in 0..ns {
-            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
-            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
-            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
-            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
-            let dx0 = sr0 * cp0; let dy0 = sy0; let dz0 = sr0 * sp0
-            let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
-            let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
-            let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
-            let p0 = math.Vec3.new(center.x + dx0 * rx, center.y + dy0 * ry, center.z + dz0 * rz)
-            let p1 = math.Vec3.new(center.x + dx1 * rx, center.y + dy0 * ry, center.z + dz1 * rz)
-            let p2 = math.Vec3.new(center.x + dx2 * rx, center.y + dy2 * ry, center.z + dz2 * rz)
-            let p3 = math.Vec3.new(center.x + dx3 * rx, center.y + dy2 * ry, center.z + dz3 * rz)
-            let n0 = math.Vec3.new(dx0 * inv_rx, dy0 * inv_ry, dz0 * inv_rz).normalize_or_zero()
-            let n1 = math.Vec3.new(dx1 * inv_rx, dy0 * inv_ry, dz1 * inv_rz).normalize_or_zero()
-            let n2 = math.Vec3.new(dx2 * inv_rx, dy2 * inv_ry, dz2 * inv_rz).normalize_or_zero()
-            let n3 = math.Vec3.new(dx3 * inv_rx, dy2 * inv_ry, dz3 * inv_rz).normalize_or_zero()
-            bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
+            let ph = (si.to_f32() / ns.to_f32()) * two_pi
+            let dx = sr * std.f32.cos(ph)
+            let dz = sr * std.f32.sin(ph)
+            let p = math.Vec3.new(center.x + dx * rx, center.y + sy * ry, center.z + dz * rz)
+            let n = math.Vec3.new(dx * inv_rx, sy * inv_ry, dz * inv_rz).normalize_or_zero()
+            m.vertices.push(fletch_3d.Vertex3D.new(p, n, bk_triplanar_uv(p, n), col))
+        }
+    }
+    for ri in 0..nr {
+        let r0 = base_v + ri * ns
+        let r1 = base_v + (ri + 1u32) * ns
+        for si in 0..ns {
+            let sn = (si + 1u32) % ns
+            let v0 = r0 + si
+            let v1 = r0 + sn
+            let v2 = r1 + sn
+            let v3 = r1 + si
+            m.indices.push(v0); m.indices.push(v1); m.indices.push(v2)
+            m.indices.push(v0); m.indices.push(v2); m.indices.push(v3)
         }
     }
 }
 
-/// Organic billowing smoke puff with upward-biased normals so south-pole caps never turn pitch-black.
+/// Organic billowing smoke puff with upward-biased normals so south-pole caps never turn pitch-black (shared-vertex indexed grid).
 priv fn bk_smoke_puff(
     mut m: fletch_3d.Mesh3D,
     center: math.Vec3,
@@ -421,43 +449,43 @@ priv fn bk_smoke_puff(
 ) {
     let pi = 3.14159265f32
     let two_pi = 6.2831853f32
-    let nr = if rings < 10u32 { 10u32 } else { rings }
-    let ns = if slices < 14u32 { 14u32 } else { slices }
+    let nr = if rings < 4u32 { 4u32 } else { rings }
+    let ns = if slices < 6u32 { 6u32 } else { slices }
     let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
     let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
     let sf = seed.to_f32()
-    for ri in 0..nr {
-        let v0 = ri.to_f32() / nr.to_f32()
-        let v1 = (ri + 1u32).to_f32() / nr.to_f32()
-        let th0 = v0 * pi; let th1 = v1 * pi
-        let sy0 = -std.f32.cos(th0); let sr0 = std.f32.sin(th0)
-        let sy1 = -std.f32.cos(th1); let sr1 = std.f32.sin(th1)
-        let c0 = bk_lerp_rgba(col_bot, col_top, std.f32.pow(v0, 0.82f32))
-        let c1 = bk_lerp_rgba(col_bot, col_top, std.f32.pow(v1, 0.82f32))
+    let base_v = m.vertices.len().to_u32()
+    for ri in 0..(nr + 1u32) {
+        let v = ri.to_f32() / nr.to_f32()
+        let th = v * pi
+        let sy = -std.f32.cos(th); let sr = std.f32.sin(th)
+        let col = bk_lerp_rgba(col_bot, col_top, std.f32.pow(v, 0.82f32))
+        let h_att = std.f32.clamp((sy + 0.85f32) * 0.85f32, 0.25f32, 1.0f32)
         for si in 0..ns {
-            let ph0 = (si.to_f32() / ns.to_f32()) * two_pi
-            let ph1 = ((si + 1u32).to_f32() / ns.to_f32()) * two_pi
-            let cp0 = std.f32.cos(ph0); let sp0 = std.f32.sin(ph0)
-            let cp1 = std.f32.cos(ph1); let sp1 = std.f32.sin(ph1)
-            let dx0 = sr0 * cp0; let dy0 = sy0; let dz0 = sr0 * sp0
-            let dx1 = sr0 * cp1; let dz1 = sr0 * sp1
-            let dx2 = sr1 * cp1; let dy2 = sy1; let dz2 = sr1 * sp1
-            let dx3 = sr1 * cp0; let dz3 = sr1 * sp0
-            let h_att = std.f32.clamp((dy0 + 0.85f32) * 0.85f32, 0.25f32, 1.0f32)
-            let h_att2 = std.f32.clamp((dy2 + 0.85f32) * 0.85f32, 0.25f32, 1.0f32)
-            let m0 = 1.0f32 + h_att * (0.09f32 * std.f32.sin(dx0 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz0 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy0 * 5.2f32 + dx0 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz0 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32))
-            let m1 = 1.0f32 + h_att * (0.09f32 * std.f32.sin(dx1 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz1 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy0 * 5.2f32 + dx1 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz1 * 7.1f32 - dy0 * 6.3f32 + sf * 0.7f32))
-            let m2 = 1.0f32 + h_att2 * (0.09f32 * std.f32.sin(dx2 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz2 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy2 * 5.2f32 + dx2 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz2 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32))
-            let m3 = 1.0f32 + h_att2 * (0.09f32 * std.f32.sin(dx3 * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz3 * 3.3f32 - sf * 1.3f32) + 0.05f32 * std.f32.sin(dy2 * 5.2f32 + dx3 * 4.7f32 + sf * 1.1f32) + 0.025f32 * std.f32.cos(dz3 * 7.1f32 - dy2 * 6.3f32 + sf * 0.7f32))
-            let p0 = math.Vec3.new(center.x + dx0 * rx * m0, center.y + dy0 * ry * m0, center.z + dz0 * rz * m0)
-            let p1 = math.Vec3.new(center.x + dx1 * rx * m1, center.y + dy0 * ry * m1, center.z + dz1 * rz * m1)
-            let p2 = math.Vec3.new(center.x + dx2 * rx * m2, center.y + dy2 * ry * m2, center.z + dz2 * rz * m2)
-            let p3 = math.Vec3.new(center.x + dx3 * rx * m3, center.y + dy2 * ry * m3, center.z + dz3 * rz * m3)
-            let n0 = math.Vec3.new(dx0 * inv_rx, std.f32.max(dy0, -0.15f32) * 0.72f32 + 0.28f32, dz0 * inv_rz).normalize_or_zero()
-            let n1 = math.Vec3.new(dx1 * inv_rx, std.f32.max(dy0, -0.15f32) * 0.72f32 + 0.28f32, dz1 * inv_rz).normalize_or_zero()
-            let n2 = math.Vec3.new(dx2 * inv_rx, std.f32.max(dy2, -0.15f32) * 0.72f32 + 0.28f32, dz2 * inv_rz).normalize_or_zero()
-            let n3 = math.Vec3.new(dx3 * inv_rx, std.f32.max(dy2, -0.15f32) * 0.72f32 + 0.28f32, dz3 * inv_rz).normalize_or_zero()
-            bk_quad_smooth(mut m, p0, p1, p2, p3, n0, n1, n2, n3, c0, c0, c1, c1)
+            let ph = (si.to_f32() / ns.to_f32()) * two_pi
+            let dx = sr * std.f32.cos(ph)
+            let dz = sr * std.f32.sin(ph)
+            let mod_r = 1.0f32 + h_att * (
+                0.09f32 * std.f32.sin(dx * 3.1f32 + sf * 1.9f32) * std.f32.cos(dz * 3.3f32 - sf * 1.3f32)
+                + 0.05f32 * std.f32.sin(sy * 5.2f32 + dx * 4.7f32 + sf * 1.1f32)
+                + 0.025f32 * std.f32.cos(dz * 7.1f32 - sy * 6.3f32 + sf * 0.7f32)
+            )
+            let p = math.Vec3.new(center.x + dx * rx * mod_r, center.y + sy * ry * mod_r, center.z + dz * rz * mod_r)
+            let n = math.Vec3.new(dx * inv_rx, std.f32.max(sy, -0.15f32) * 0.72f32 + 0.28f32, dz * inv_rz).normalize_or_zero()
+            m.vertices.push(fletch_3d.Vertex3D.new(p, n, bk_triplanar_uv(p, n), col))
+        }
+    }
+    for ri in 0..nr {
+        let r0 = base_v + ri * ns
+        let r1 = base_v + (ri + 1u32) * ns
+        for si in 0..ns {
+            let sn = (si + 1u32) % ns
+            let v0 = r0 + si
+            let v1 = r0 + sn
+            let v2 = r1 + sn
+            let v3 = r1 + si
+            m.indices.push(v0); m.indices.push(v1); m.indices.push(v2)
+            m.indices.push(v0); m.indices.push(v2); m.indices.push(v3)
         }
     }
 }
@@ -549,16 +577,27 @@ priv fn bk_tube_seg(
     let v_ax = axis.cross(u_ax).normalize_or_zero()
     let n = if segs < 6u32 { 6u32 } else { segs }
     let two_pi = 6.2831853f32
+    let base_v = m.vertices.len().to_u32()
     for i in 0..n {
-        let a0 = (i.to_f32() / n.to_f32()) * two_pi
-        let a1 = ((i + 1u32).to_f32() / n.to_f32()) * two_pi
-        let dir0 = u_ax.scale(std.f32.cos(a0)).add(v_ax.scale(std.f32.sin(a0))).normalize_or_zero()
-        let dir1 = u_ax.scale(std.f32.cos(a1)).add(v_ax.scale(std.f32.sin(a1))).normalize_or_zero()
-        let q0 = p0.add(dir0.scale(r0))
-        let q1 = p0.add(dir1.scale(r0))
-        let q2 = p1.add(dir1.scale(r1))
-        let q3 = p1.add(dir0.scale(r1))
-        bk_quad_smooth(mut m, q0, q1, q2, q3, dir0, dir1, dir1, dir0, c0, c0, c1, c1)
+        let a = (i.to_f32() / n.to_f32()) * two_pi
+        let dir = u_ax.scale(std.f32.cos(a)).add(v_ax.scale(std.f32.sin(a))).normalize_or_zero()
+        let q = p0.add(dir.scale(r0))
+        m.vertices.push(fletch_3d.Vertex3D.new(q, dir, bk_triplanar_uv(q, dir), c0))
+    }
+    for i in 0..n {
+        let a = (i.to_f32() / n.to_f32()) * two_pi
+        let dir = u_ax.scale(std.f32.cos(a)).add(v_ax.scale(std.f32.sin(a))).normalize_or_zero()
+        let q = p1.add(dir.scale(r1))
+        m.vertices.push(fletch_3d.Vertex3D.new(q, dir, bk_triplanar_uv(q, dir), c1))
+    }
+    for i in 0..n {
+        let inext = (i + 1u32) % n
+        let v0 = base_v + i
+        let v1 = base_v + inext
+        let v2 = base_v + n + inext
+        let v3 = base_v + n + i
+        m.indices.push(v0); m.indices.push(v1); m.indices.push(v2)
+        m.indices.push(v0); m.indices.push(v2); m.indices.push(v3)
     }
 }
 
