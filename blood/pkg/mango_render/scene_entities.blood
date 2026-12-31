@@ -953,7 +953,7 @@ priv fn draw_stage_entities(
                     if mp.kind == mango_core.FW_PLAT_WONDER_WAVE && wonder_mix > 0.08f32 && !r.kit.bloom_ring_gpu.is_none() {
                         let pulse = 1.0f32 + std.f32.sin(time_sec * 4.2f32 + mp_pos.x) * 0.06f32
                         let halo_col = lerp_rgba_s(fletch_core.Rgba.rgb(255u8, 224u8, 108u8), fletch_core.Rgba.rgb(92u8, 246u8, 255u8), 0.55f32)
-                        wave_halos.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m * 0.42f32 * pulse, 1.0f32, 0.42f32 * pulse), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.24f32, FLOOR_Z_CENTER)), halo_col))
+                        wave_halos.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m * 0.56f32 * pulse, 1.0f32, 0.56f32 * pulse), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.34f32, FLOOR_Z_CENTER)), halo_col))
                     }
                     if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
