@@ -14,6 +14,7 @@ class FletchAudioProcessor extends AudioWorkletProcessor {
     this.droppedFrames = 0;
     this.needPending = false;
     this.stopped = false;
+    this.recycleQueue = [];
     this.port.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg || typeof msg !== "object") return;
@@ -25,6 +26,7 @@ class FletchAudioProcessor extends AudioWorkletProcessor {
         this.stopped = true;
         this.left = null;
         this.right = null;
+        this.recycleQueue.length = 0;
         this.port.onmessage = null;
         try { this.port.close(); } catch {}
         return;
@@ -68,6 +70,17 @@ class FletchAudioProcessor extends AudioWorkletProcessor {
           this.queued += count;
         }
         this.needPending = false;
+        if (
+          msg.recycle === true &&
+          l.buffer !== r.buffer &&
+          l.byteOffset === 0 &&
+          r.byteOffset === 0 &&
+          l.byteLength === l.buffer.byteLength &&
+          r.byteLength === r.buffer.byteLength &&
+          this.recycleQueue.length < 8
+        ) {
+          this.recycleQueue.push([l, r]);
+        }
         if (msg.ack) {
           this.port.postMessage({ type: "ack", queued: this.queued, dropped: this.droppedFrames });
         }
@@ -103,7 +116,16 @@ class FletchAudioProcessor extends AudioWorkletProcessor {
     }
     if (this.queued < LOW_WATER_FRAMES && !this.needPending) {
       this.needPending = true;
-      this.port.postMessage({ type: "need", queued: this.queued });
+      if (this.recycleQueue.length > 0) {
+        const recycle = this.recycleQueue.splice(0);
+        const xfer = [];
+        for (let i = 0; i < recycle.length; i++) {
+          xfer.push(recycle[i][0].buffer, recycle[i][1].buffer);
+        }
+        this.port.postMessage({ type: "need", queued: this.queued, recycle }, xfer);
+      } else {
+        this.port.postMessage({ type: "need", queued: this.queued });
+      }
     }
     return true;
   }
