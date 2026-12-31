@@ -1190,6 +1190,10 @@ pub const SMW_GOD_RAYS_2D_WGSL: str = "struct Params {
   haze_strength: f32,
   warm_haze: vec3f,
   cool_haze: vec3f,
+  mist_density: f32,
+  mist_start_ndc: f32,
+  mist_shaft_str: f32,
+  mist_color: vec3f,
 }
 
 fn gr_linearize_z(d: f32, zn: f32, zf: f32) -> f32 {
@@ -1202,6 +1206,24 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let c0 = sample_tex(uv);
   let d0 = sample_depth(uv);
   var out_rgb = max(c0.rgb, vec3f(0.0));
+  if (params.mist_density > 0.001) {
+    let m_dist = max(d0 - params.mist_start_ndc, 0.0);
+    let m_fog = clamp(1.0 - exp(-m_dist * params.mist_density), 0.0, 1.0);
+    let m_sun = vec2f(0.5, 0.18);
+    let m_step = (m_sun - uv) * 0.125;
+    var m_open = 0.0;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 1.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.95;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 2.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.85;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 3.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.75;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 4.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.65;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 5.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.55;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 6.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.45;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 7.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.35;
+    m_open += select(0.0, 1.0, sample_depth(clamp(uv + m_step * 8.0, vec2f(0.0), vec2f(1.0))) >= 0.995) * 0.25;
+    let m_scatter = exp(-length(uv - m_sun) * 2.6);
+    let m_shaft = (m_open * 0.125) * m_scatter * params.mist_shaft_str * (0.25 + 0.75 * d0);
+    out_rgb = max(mix(out_rgb, params.mist_color, m_fog) + params.mist_color * m_shaft, vec3f(0.0));
+  }
   if (params.haze_strength > 0.001 && d0 < 0.9995) {
     let z_eye = gr_linearize_z(d0, params.z_near, params.z_far);
     let behind = z_eye - params.focus_dist;
@@ -1474,6 +1496,91 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 }
 "
 
+/// Fused perceptual sRGB FXAA + mild 5-tap CAS micro-contrast sharpen (eliminates 1 full-res RT round-trip).
+/// NOTE: Every `sample_tex` call stays directly inside `shade` for `fletch_2d` MSL transpiler safety.
+pub const SMW_FXAA_CAS_2D_WGSL: str = "struct Params {
+  edge_threshold: f32,
+  subpix_quality: f32,
+  enable_fxaa: f32,
+  cas_strength: f32,
+}
+
+fn fxaa_luma(c: vec3f) -> f32 {
+  return c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let k = px.x * 0.0;
+  let tx = 1.0 / max(frame.resolution.x, 1.0);
+  let ty = 1.0 / max(frame.resolution.y, 1.0);
+  let cM = sample_tex(clamp(uv, vec2f(0.0), vec2f(1.0)));
+  let cN = sample_tex(clamp(uv + vec2f(0.0, -ty), vec2f(0.0), vec2f(1.0))).rgb;
+  let cS = sample_tex(clamp(uv + vec2f(0.0, ty), vec2f(0.0), vec2f(1.0))).rgb;
+  let cW = sample_tex(clamp(uv + vec2f(-tx, 0.0), vec2f(0.0), vec2f(1.0))).rgb;
+  let cE = sample_tex(clamp(uv + vec2f(tx, 0.0), vec2f(0.0), vec2f(1.0))).rgb;
+  var aa_rgb = cM.rgb;
+  var aa_w = 0.0;
+  if (params.enable_fxaa > 0.5) {
+    let lM = fxaa_luma(cM.rgb);
+    let lN = fxaa_luma(cN);
+    let lS = fxaa_luma(cS);
+    let lW = fxaa_luma(cW);
+    let lE = fxaa_luma(cE);
+    let lMin = min(lM, min(min(lN, lS), min(lW, lE)));
+    let lMax = max(lM, max(max(lN, lS), max(lW, lE)));
+    let rng = lMax - lMin;
+    let thr = max(0.0312, lMax * params.edge_threshold);
+    if (rng >= thr) {
+      let lNW = fxaa_luma(sample_tex(clamp(uv + vec2f(-tx, -ty), vec2f(0.0), vec2f(1.0))).rgb);
+      let lNE = fxaa_luma(sample_tex(clamp(uv + vec2f(tx, -ty), vec2f(0.0), vec2f(1.0))).rgb);
+      let lSW = fxaa_luma(sample_tex(clamp(uv + vec2f(-tx, ty), vec2f(0.0), vec2f(1.0))).rgb);
+      let lSE = fxaa_luma(sample_tex(clamp(uv + vec2f(tx, ty), vec2f(0.0), vec2f(1.0))).rgb);
+      let edgeH = abs(lNW - 2.0 * lW + lSW) + 2.0 * abs(lN - 2.0 * lM + lS) + abs(lNE - 2.0 * lE + lSE);
+      let edgeV = abs(lNW - 2.0 * lN + lNE) + 2.0 * abs(lW - 2.0 * lM + lE) + abs(lSW - 2.0 * lS + lSE);
+      let isH = edgeH >= edgeV;
+      let l1 = select(lW, lN, isH);
+      let l2 = select(lE, lS, isH);
+      let g1 = abs(l1 - lM);
+      let g2 = abs(l2 - lM);
+      let stepSign = select(-1.0, 1.0, g2 > g1);
+      let perp = select(vec2f(tx * stepSign, 0.0), vec2f(0.0, ty * stepSign), isH);
+      let tang = select(vec2f(0.0, ty), vec2f(tx, 0.0), isH);
+      let lAvg = (2.0 * (lN + lS + lW + lE) + (lNW + lNE + lSW + lSE)) / 12.0;
+      let subBase = clamp(abs(lAvg - lM) / max(rng, 0.0001), 0.0, 1.0);
+      let subSm = subBase * subBase * (3.0 - 2.0 * subBase);
+      let subBlend = subSm * subSm * clamp(params.subpix_quality, 0.0, 1.0);
+      let cP = sample_tex(clamp(uv + perp, vec2f(0.0), vec2f(1.0))).rgb;
+      let cTM = sample_tex(clamp(uv - tang, vec2f(0.0), vec2f(1.0))).rgb;
+      let cPTM = sample_tex(clamp(uv + perp - tang, vec2f(0.0), vec2f(1.0))).rgb;
+      let cTP = sample_tex(clamp(uv + tang, vec2f(0.0), vec2f(1.0))).rgb;
+      let cPTP = sample_tex(clamp(uv + perp + tang, vec2f(0.0), vec2f(1.0))).rgb;
+      let cEdge = (cM.rgb + cP) * 0.5;
+      let cA = (cTM + cPTM) * 0.5;
+      let cB = (cTP + cPTP) * 0.5;
+      let eMix = cEdge * 0.5 + (cA + cB) * 0.25;
+      let gMax = max(g1, g2);
+      let edgeW = clamp(gMax / max(rng, 0.0001) * 0.5, 0.0, 0.5);
+      aa_w = clamp(max(edgeW, subBlend), 0.0, 1.0);
+      aa_rgb = mix(cM.rgb, eMix, aa_w);
+    }
+  }
+  var out_rgb = aa_rgb;
+  let cas_eff = params.cas_strength * (1.0 - aa_w * 0.65);
+  if (cas_eff > 0.0001) {
+    let mn = min(min(cN, cW), min(aa_rgb, min(cE, cS)));
+    let mx = max(max(cN, cW), max(aa_rgb, max(cE, cS)));
+    let head = max(vec3f(max(1.0, max(mx.r, max(mx.g, mx.b)) * 1.05)) - mx, vec3f(0.0));
+    let amp = sqrt(clamp(min(mn, head) / max(mx, vec3f(0.0001)), vec3f(0.0), vec3f(1.0)));
+    let peak = -1.0 / mix(8.0, 5.0, clamp(cas_eff, 0.0, 1.0));
+    let cw = amp * peak;
+    let num = aa_rgb + (cN + cW + cE + cS) * cw;
+    let den = max(vec3f(1.0) + cw * 4.0, vec3f(0.0001));
+    out_rgb = num / den;
+  }
+  return vec4f(clamp(out_rgb + vec3f(k), vec3f(0.0), vec3f(1.0)), cM.a);
+}
+"
+
 @derive(Copy, Eq)
 pub struct ShaderCompileReport {
     pub shaders_parsed: u32
@@ -1551,6 +1658,7 @@ pub struct ShaderBank {
     pub god_rays_2d: fletch_core.ShaderId
     pub dof_2d: fletch_core.ShaderId
     pub output_grade_2d: fletch_core.ShaderId
+    pub fxaa_cas_2d: fletch_core.ShaderId
     pub loaded_count: u32
 }
 
@@ -1566,6 +1674,7 @@ pub fn ShaderBank.empty() -> ShaderBank {
         god_rays_2d: fletch_core.ShaderId.NONE,
         dof_2d: fletch_core.ShaderId.NONE,
         output_grade_2d: fletch_core.ShaderId.NONE,
+        fxaa_cas_2d: fletch_core.ShaderId.NONE,
         loaded_count: 0u32,
     }
 }
@@ -1613,6 +1722,7 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     let (god_rays_2d, _g_err) = load_s2d_safe("smw_god_rays_2d", SMW_GOD_RAYS_2D_WGSL)
     let (dof_2d, _d_err) = load_s2d_safe("smw_dof_2d", SMW_DOF_2D_WGSL)
     let (output_grade_2d, _og_err) = load_s2d_safe("smw_output_grade_2d", SMW_OUTPUT_GRADE_2D_WGSL)
+    let (fxaa_cas_2d, _fc_err) = load_s2d_safe("smw_fxaa_cas_2d", SMW_FXAA_CAS_2D_WGSL)
     let count: u32 = 0u32
     if !clay_strata.is_none() { count = count + 1u32 }
     if !turf_clay.is_none() { count = count + 1u32 }
@@ -1624,7 +1734,8 @@ pub fn ShaderBank.load() -> ShaderBank needs { fletch_2d.Draw, fletch_3d.Draw3D 
     if !god_rays_2d.is_none() { count = count + 1u32 }
     if !dof_2d.is_none() { count = count + 1u32 }
     if !output_grade_2d.is_none() { count = count + 1u32 }
-    ShaderBank { clay_strata, turf_clay, water, foliage_wind, backdrop_clay, sky_dome, grass_shells, god_rays_2d, dof_2d, output_grade_2d, loaded_count: count }
+    if !fxaa_cas_2d.is_none() { count = count + 1u32 }
+    ShaderBank { clay_strata, turf_clay, water, foliage_wind, backdrop_clay, sky_dome, grass_shells, god_rays_2d, dof_2d, output_grade_2d, fxaa_cas_2d, loaded_count: count }
 }
 
 pub fn ShaderBank.apply_water_gaps(bank: view ShaderBank, gap_xs: [f32]) needs { fletch_3d.Draw3D } {
@@ -1775,6 +1886,10 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "haze_strength", 0.20f32)
         let _ = fletch_2d.set_shader_vec3(bank.god_rays_2d, "warm_haze", math.Vec3.new(1.0f32, 0.90f32, 0.72f32))
         let _ = fletch_2d.set_shader_vec3(bank.god_rays_2d, "cool_haze", math.Vec3.new(0.62f32, 0.80f32, 0.96f32))
+        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "mist_density", 0.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "mist_start_ndc", 0.99f32)
+        let _ = fletch_2d.set_shader_f32(bank.god_rays_2d, "mist_shaft_str", 0.0f32)
+        let _ = fletch_2d.set_shader_vec3(bank.god_rays_2d, "mist_color", math.Vec3.ZERO)
     }
     if !bank.dof_2d.is_none() {
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "focus_dist", 13.5f32)
@@ -1797,6 +1912,12 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "wonder_mix", 0.0f32)
         let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "shadow_tint", math.Vec3.new(0.97f32, 0.98f32, 1.03f32))
         let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "highlight_tint", math.Vec3.new(1.02f32, 1.00f32, 0.96f32))
+    }
+    if !bank.fxaa_cas_2d.is_none() {
+        let _ = fletch_2d.set_shader_f32(bank.fxaa_cas_2d, "edge_threshold", 0.0625f32)
+        let _ = fletch_2d.set_shader_f32(bank.fxaa_cas_2d, "subpix_quality", 0.85f32)
+        let _ = fletch_2d.set_shader_f32(bank.fxaa_cas_2d, "enable_fxaa", 1.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.fxaa_cas_2d, "cas_strength", 0.09f32)
     }
 }
 
@@ -1840,6 +1961,10 @@ pub fn ShaderBank.unload(mut bank: ShaderBank) needs { fletch_2d.Draw, fletch_3d
     if !bank.output_grade_2d.is_none() {
         let _ = fletch_2d.unload_shader(bank.output_grade_2d)
         bank.output_grade_2d = fletch_core.ShaderId.NONE
+    }
+    if !bank.fxaa_cas_2d.is_none() {
+        let _ = fletch_2d.unload_shader(bank.fxaa_cas_2d)
+        bank.fxaa_cas_2d = fletch_core.ShaderId.NONE
     }
     bank.loaded_count = 0u32
 }

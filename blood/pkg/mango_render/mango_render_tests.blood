@@ -823,7 +823,7 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
         assert !sb.god_rays_2d.is_none()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
     }
 }
@@ -864,7 +864,7 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
         assert !sb.sky_dome.is_none()
         assert !sb.water.is_none()
         assert !sb.backdrop_clay.is_none()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
     }
 }
@@ -1026,7 +1026,7 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
         let bank = AssetBank.new()
         bank.populate_procedural_fallbacks()
@@ -1074,7 +1074,7 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
     }
 }
@@ -1096,7 +1096,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let base = builtin_stage_1_1_visual()
@@ -1134,7 +1134,7 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let st3 = builtin_stage_1_1_visual()
@@ -1235,6 +1235,13 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
         let g_g300 = sm.emit_glsl_es300_source(gid)?
         let g_hlsl = sm.emit_hlsl50_source(gid)?
         assert g_wgsl.len() > 0u64 && g_msl.len() > 0u64 && g_g450.len() > 0u64 && g_g300.len() > 0u64 && g_hlsl.len() > 0u64
+        let fid = sm.load_wgsl("smw_fxaa_cas_2d_test", SMW_FXAA_CAS_2D_WGSL)?
+        let f_wgsl = sm.emit_wgsl_2d_source(fid)?
+        let f_msl = sm.emit_msl_source(fid)?
+        let f_g450 = sm.emit_glsl450_source(fid)?
+        let f_g300 = sm.emit_glsl_es300_source(fid)?
+        let f_hlsl = sm.emit_hlsl50_source(fid)?
+        assert f_wgsl.len() > 0u64 && f_msl.len() > 0u64 && f_g450.len() > 0u64 && f_g300.len() > 0u64 && f_hlsl.len() > 0u64
         true
     } catch {
         fletch_2d.ShaderError.CompileFailed { message } => {
@@ -1255,7 +1262,8 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
         assert !sb.output_grade_2d.is_none()
-        assert sb.loaded_count == 10u32
+        assert !sb.fxaa_cas_2d.is_none()
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let bank = AssetBank.new()
@@ -1294,6 +1302,46 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
             assert sum / (64u64 * 36u64 * 3u64) > 20u64
             r.unload()
         }
+        bank.unload()
+    }
+}
+
+test "Wave 42a fused mist + FXAA/CAS + lazy rt_depth_snap + ping-pong post RTs" {
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let st = builtin_stage_1_1_visual()
+        st.biome = .ObsidianKeep
+        st.floor_gaps_px = []
+        let cfg = RenderPipelineConfig {
+            width: 64u32,
+            height: 36u32,
+            msaa_samples: 1u32,
+            shadow_map_size: 2048u32,
+            enable_csm: false,
+            enable_hdr_postfx: true,
+            enable_god_rays: true,
+            enable_dof: true,
+            enable_bloom: true,
+            enable_fxaa: true,
+            enable_cas: true,
+            enable_ssao: true,
+            enable_mist: true,
+            enable_vignette: true,
+            use_unique_post_rts: false,
+        }
+        let r = DioramaRenderer.create(cfg, move st)
+        assert r.rt_post_extra.len() == 0u64
+        assert r.rt_depth_snap.is_none()
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+        assert !r.last_depth_copy_ok
+        let st_gap = builtin_stage_1_1_visual()
+        st_gap.biome = .CanopyGlade
+        st_gap.floor_gaps_px = [720.0f32]
+        r.reload_stage(move st_gap)
+        assert !r.rt_depth_snap.is_none()
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+        r.unload()
         bank.unload()
     }
 }
@@ -1448,7 +1496,7 @@ test "PR79 visual craft parity: shaded clouds, warm gold coins, layered alpine p
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let st1 = builtin_stage_1_1_visual()
@@ -1697,7 +1745,7 @@ test "PR86 all-biome visual craft: Cloudspire/Canopy flora, 10/10 shaders, sculp
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let st_base = builtin_stage_1_1_visual()
@@ -1792,7 +1840,7 @@ test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and s
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 10u32
+        assert sb.loaded_count == 11u32
         sb.unload()
 
         let biomes: [mango_core.BiomeId; 4] = [
@@ -1915,7 +1963,7 @@ test "PR88 pier grounding, smoke normals, in-place resize, direct output grade, 
         assert r.config.width == 80u32 && r.config.height == 48u32
         assert r.terrain.gap_centers_x.len() == gaps_before
         assert r.kit.opaque_verts == kit_before
-        assert r.shaders.loaded_count == shaders_before && shaders_before == 10u32
+        assert r.shaders.loaded_count == shaders_before && shaders_before == 11u32
         assert r.bloom.mips.len() > 0u64
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
         let img = fletch.Headless.snapshot_image()

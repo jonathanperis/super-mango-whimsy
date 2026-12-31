@@ -268,7 +268,7 @@ priv fn web_gpu_pipeline_config(w: u32, h: u32) -> mango_render.RenderPipelineCo
         enable_ssao: true,
         enable_mist: true,
         enable_vignette: true,
-        use_unique_post_rts: true,
+        use_unique_post_rts: false,
     }
 }
 
@@ -969,6 +969,9 @@ pub fn mango_web_set_graphics_options(handle: u64, quality_tier: u32, gtao: u32,
     sess.gfx_dof = dof != 0u32
     sess.gfx_bloom = bloom != 0u32
     apply_session_graphics_options(mut sess.renderer.config, sess.gfx_quality, sess.gfx_gtao, sess.gfx_dof, sess.gfx_bloom)
+    provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
+        sess.renderer.sync_dynamic_rts()
+    }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
 }
