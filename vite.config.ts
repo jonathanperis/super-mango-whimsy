@@ -447,16 +447,24 @@ function steamPrunePlugin(): Plugin {
         const restored = html
           .replace('/src/web-blood/main.ts', '/src/main.ts')
           .replace('/src/web-blood/editor.ts', '/src/editor/main.ts');
-        const cleaned = restored
+        let cleaned = restored
           .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
           .replace(/[ \t]*<link\s+rel="canonical"[^>]*\/?>\r?\n?/gi, '')
           .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
-          .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
-          .replace(/[ \t]*<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\r?\n?/gi, '')
-          .replace(
-            /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
-            '',
-          );
+          .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '');
+        const ldStart = '<script type="application/ld+json">';
+        const ldEnd = '</script>';
+        while (true) {
+          const i = cleaned.indexOf(ldStart);
+          if (i < 0) break;
+          const j = cleaned.indexOf(ldEnd, i + ldStart.length);
+          if (j < 0) break;
+          const lineStart = cleaned.lastIndexOf('\n', i) + 1;
+          let lineEnd = j + ldEnd.length;
+          if (cleaned[lineEnd] === '\r') lineEnd += 1;
+          if (cleaned[lineEnd] === '\n') lineEnd += 1;
+          cleaned = cleaned.slice(0, lineStart) + cleaned.slice(lineEnd);
+        }
         return cleaned.replace(
           '</head>',
           '    <script>window.__SMW_STEAM_MODE__=true;</script>\n  </head>',
