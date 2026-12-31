@@ -359,81 +359,113 @@ pub fn register_world1_assets(mut bank: mango_render.AssetBank) -> (u64, u64) ne
     (glb_ns, ktx_ns)
 }
 
-pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch_2d.Draw, fletch_3d.Draw3D } {
-    let extra_glbs: [(str, str); 8] = [
-        ("axe_trap", "models/world/axe_trap.glb"),
-        ("circular_saw", "models/world/circular_saw.glb"),
-        ("spike", "models/world/spike.glb"),
-        ("spike_block", "models/world/spike_block.glb"),
-        ("flame", "models/world/flame.glb"),
-        ("ladder_rail_post", "models/world/ladder_rail_post.glb"),
-        ("ladder_rung", "models/world/ladder_rung.glb"),
-        ("rope_segment", "models/world/rope_segment.glb"),
-    ]
-    for i in 0..8u64 {
-        let bytes = read_asset_bytes(extra_glbs[i].1)
-        if bytes.len() > 0u64 { let _ = bank.register_glb(extra_glbs[i].0, bytes) }
+pub fn register_extra_models_once(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch_2d.Draw, fletch_3d.Draw3D } {
+    if bank.find_model_idx("axe_trap") is .None {
+        let extra_glbs: [(str, str); 8] = [
+            ("axe_trap", "models/world/axe_trap.glb"),
+            ("circular_saw", "models/world/circular_saw.glb"),
+            ("spike", "models/world/spike.glb"),
+            ("spike_block", "models/world/spike_block.glb"),
+            ("flame", "models/world/flame.glb"),
+            ("ladder_rail_post", "models/world/ladder_rail_post.glb"),
+            ("ladder_rung", "models/world/ladder_rung.glb"),
+            ("rope_segment", "models/world/rope_segment.glb"),
+        ]
+        for i in 0..8u64 {
+            let bytes = read_asset_bytes(extra_glbs[i].1)
+            if bytes.len() > 0u64 { let _ = bank.register_glb(extra_glbs[i].0, bytes) }
+        }
     }
-    let extra_anim_glbs: [(str, str); 4] = [
-        ("bird", "models/characters/bird.glb"),
-        ("faster_bird", "models/characters/faster_bird.glb"),
-        ("jumping_spider", "models/characters/jumping_spider.glb"),
-        ("faster_fish", "models/characters/faster_fish.glb"),
-    ]
-    for i in 0..4u64 {
-        let key = extra_anim_glbs[i].0
-        let bytes = read_asset_bytes(extra_anim_glbs[i].1)
-        if bytes.len() > 0u64 && bank.register_animated_glb(key, bytes) {
-            if key == "faster_fish" {
-                if !bank.select_skinned_clip(key, "Breach") {
-                    let _ = bank.select_skinned_clip(key, "Swim")
-                }
-            } else if key == "bird" || key == "faster_bird" {
-                let _ = bank.select_skinned_clip(key, "Fly")
-            } else if key == "spider" || key == "jumping_spider" {
-                if !bank.select_skinned_clip(key, "Walk") {
+    if bank.find_skinned_idx("bird") is .None {
+        let extra_anim_glbs: [(str, str); 4] = [
+            ("bird", "models/characters/bird.glb"),
+            ("faster_bird", "models/characters/faster_bird.glb"),
+            ("jumping_spider", "models/characters/jumping_spider.glb"),
+            ("faster_fish", "models/characters/faster_fish.glb"),
+        ]
+        for i in 0..4u64 {
+            let key = extra_anim_glbs[i].0
+            let bytes = read_asset_bytes(extra_anim_glbs[i].1)
+            if bytes.len() > 0u64 && bank.register_animated_glb(key, bytes) {
+                if key == "faster_fish" {
+                    if !bank.select_skinned_clip(key, "Breach") {
+                        let _ = bank.select_skinned_clip(key, "Swim")
+                    }
+                } else if key == "bird" || key == "faster_bird" {
+                    let _ = bank.select_skinned_clip(key, "Fly")
+                } else if key == "spider" || key == "jumping_spider" {
+                    if !bank.select_skinned_clip(key, "Walk") {
+                        let _ = bank.select_skinned_clip(key, "Idle")
+                    }
+                } else {
                     let _ = bank.select_skinned_clip(key, "Idle")
                 }
-            } else {
-                let _ = bank.select_skinned_clip(key, "Idle")
             }
         }
     }
-    let biome_ktx: [(str, str); 29] = [
-        ("canopy_leaf_albedo", "textures/canopy_leaf_albedo.ktx2"),
-        ("canopy_leaf_normal", "textures/canopy_leaf_normal.ktx2"),
-        ("canopy_bark_albedo", "textures/canopy_bark_albedo.ktx2"),
-        ("canopy_bark_normal", "textures/canopy_bark_normal.ktx2"),
-        ("basalt_cap_albedo", "textures/basalt_cap_albedo.ktx2"),
-        ("basalt_cap_normal", "textures/basalt_cap_normal.ktx2"),
-        ("basalt_cliff_albedo", "textures/basalt_cliff_albedo.ktx2"),
-        ("basalt_cliff_normal", "textures/basalt_cliff_normal.ktx2"),
-        ("basalt_cliff_height", "textures/basalt_cliff_height.ktx2"),
-        ("cloud_turf_albedo", "textures/cloud_turf_albedo.ktx2"),
-        ("cloud_turf_normal", "textures/cloud_turf_normal.ktx2"),
-        ("limestone_cliff_albedo", "textures/limestone_cliff_albedo.ktx2"),
-        ("limestone_cliff_normal", "textures/limestone_cliff_normal.ktx2"),
-        ("limestone_cliff_height", "textures/limestone_cliff_height.ktx2"),
-        ("castle_cap_albedo", "textures/castle_cap_albedo.ktx2"),
-        ("castle_cap_normal", "textures/castle_cap_normal.ktx2"),
-        ("castle_brick_albedo", "textures/castle_brick_albedo.ktx2"),
-        ("castle_brick_normal", "textures/castle_brick_normal.ktx2"),
-        ("castle_brick_height", "textures/castle_brick_height.ktx2"),
-        ("glacier_snow_albedo", "textures/glacier_snow_albedo.ktx2"),
-        ("glacier_snow_normal", "textures/glacier_snow_normal.ktx2"),
-        ("glacier_cliff_albedo", "textures/glacier_cliff_albedo.ktx2"),
-        ("glacier_cliff_normal", "textures/glacier_cliff_normal.ktx2"),
-        ("glacier_cliff_height", "textures/glacier_cliff_height.ktx2"),
-        ("whimsy_cap_albedo", "textures/whimsy_cap_albedo.ktx2"),
-        ("whimsy_cap_normal", "textures/whimsy_cap_normal.ktx2"),
-        ("whimsy_cliff_albedo", "textures/whimsy_cliff_albedo.ktx2"),
-        ("whimsy_cliff_normal", "textures/whimsy_cliff_normal.ktx2"),
-        ("whimsy_cliff_height", "textures/whimsy_cliff_height.ktx2"),
-    ]
-    for i in 0..29u64 {
-        let bytes = read_asset_bytes(biome_ktx[i].1)
-        if bytes.len() > 0u64 { let _ = bank.register_ktx2(biome_ktx[i].0, bytes) }
+}
+
+priv fn register_ktx_if_missing(mut bank: mango_render.AssetBank, key: str, rel: str) needs { std.sys.Fs, fletch_2d.Draw } {
+    if !bank.find_texture(key).is_none() { return }
+    let bytes = read_asset_bytes(rel)
+    if bytes.len() > 0u64 { let _ = bank.register_ktx2(key, bytes) }
+}
+
+pub fn register_biome_ktx2(mut bank: mango_render.AssetBank, biome: mango_core.BiomeId) needs { std.sys.Fs, fletch_2d.Draw } {
+    match biome {
+        .SunpetalMeadow => {},
+        .CanopyGlade => {
+            register_ktx_if_missing(mut bank, "canopy_leaf_albedo", "textures/canopy_leaf_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "canopy_leaf_normal", "textures/canopy_leaf_normal.ktx2")
+            register_ktx_if_missing(mut bank, "canopy_bark_albedo", "textures/canopy_bark_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "canopy_bark_normal", "textures/canopy_bark_normal.ktx2")
+        },
+        .MagmaBasalt => {
+            register_ktx_if_missing(mut bank, "basalt_cap_albedo", "textures/basalt_cap_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "basalt_cap_normal", "textures/basalt_cap_normal.ktx2")
+            register_ktx_if_missing(mut bank, "basalt_cliff_albedo", "textures/basalt_cliff_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "basalt_cliff_normal", "textures/basalt_cliff_normal.ktx2")
+            register_ktx_if_missing(mut bank, "basalt_cliff_height", "textures/basalt_cliff_height.ktx2")
+        },
+        .CloudspireSkyway => {
+            register_ktx_if_missing(mut bank, "cloud_turf_albedo", "textures/cloud_turf_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "cloud_turf_normal", "textures/cloud_turf_normal.ktx2")
+            register_ktx_if_missing(mut bank, "limestone_cliff_albedo", "textures/limestone_cliff_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "limestone_cliff_normal", "textures/limestone_cliff_normal.ktx2")
+            register_ktx_if_missing(mut bank, "limestone_cliff_height", "textures/limestone_cliff_height.ktx2")
+        },
+        .ObsidianKeep => {
+            register_ktx_if_missing(mut bank, "castle_cap_albedo", "textures/castle_cap_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "castle_cap_normal", "textures/castle_cap_normal.ktx2")
+            register_ktx_if_missing(mut bank, "castle_brick_albedo", "textures/castle_brick_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "castle_brick_normal", "textures/castle_brick_normal.ktx2")
+            register_ktx_if_missing(mut bank, "castle_brick_height", "textures/castle_brick_height.ktx2")
+        },
+        .FrostbiteGlacier => {
+            register_ktx_if_missing(mut bank, "glacier_snow_albedo", "textures/glacier_snow_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "glacier_snow_normal", "textures/glacier_snow_normal.ktx2")
+            register_ktx_if_missing(mut bank, "glacier_cliff_albedo", "textures/glacier_cliff_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "glacier_cliff_normal", "textures/glacier_cliff_normal.ktx2")
+            register_ktx_if_missing(mut bank, "glacier_cliff_height", "textures/glacier_cliff_height.ktx2")
+        },
+        .StarlightWhimsy => {
+            register_ktx_if_missing(mut bank, "whimsy_cap_albedo", "textures/whimsy_cap_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "whimsy_cap_normal", "textures/whimsy_cap_normal.ktx2")
+            register_ktx_if_missing(mut bank, "whimsy_cliff_albedo", "textures/whimsy_cliff_albedo.ktx2")
+            register_ktx_if_missing(mut bank, "whimsy_cliff_normal", "textures/whimsy_cliff_normal.ktx2")
+            register_ktx_if_missing(mut bank, "whimsy_cliff_height", "textures/whimsy_cliff_height.ktx2")
+        },
     }
+}
+
+pub fn register_extra_biome_assets(mut bank: mango_render.AssetBank) needs { std.sys.Fs, fletch_2d.Draw, fletch_3d.Draw3D } {
+    register_extra_models_once(mut bank)
+    register_biome_ktx2(mut bank, .CanopyGlade)
+    register_biome_ktx2(mut bank, .MagmaBasalt)
+    register_biome_ktx2(mut bank, .CloudspireSkyway)
+    register_biome_ktx2(mut bank, .ObsidianKeep)
+    register_biome_ktx2(mut bank, .FrostbiteGlacier)
+    register_biome_ktx2(mut bank, .StarlightWhimsy)
 }
 
 pub fn load_audio_for_biome(biome: mango_core.BiomeId) -> mango_render.WorldAudioState needs { std.sys.Fs, fletch_audio.Audio } {

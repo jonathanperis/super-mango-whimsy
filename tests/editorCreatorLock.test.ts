@@ -448,7 +448,7 @@ afterEach(() => {
 });
 
 describe('EditorStore Creator-Only Lock & History Preservation', () => {
-  test('blocks ALL data, selection, physics, course, and history mutation methods while isCreatorLocked === true', () => {
+  test('blocks ALL data, selection, physics, course, and history mutation methods while isCreatorLocked === true', async () => {
     const store = new EditorStore(cloneWorld1Phase('1-1'));
     store.setSnapToGrid(false);
 
@@ -513,9 +513,9 @@ describe('EditorStore Creator-Only Lock & History Preservation', () => {
     // 2. Stamps, Composer & Recipes
     expect(store.stampCoinArc(300, 200, 500, 200, 5, 48)).toEqual([]);
     expect(store.stampPrefab('twin_pier_bridge', 900)).toEqual([]);
-    const segRes = store.appendComposerSegment('timber_saw_mill');
+    const segRes = await store.appendComposerSegment('timber_saw_mill');
     expect(segRes.addedCount).toBe(0);
-    const recRes = store.generateCourseFromRecipe('classic_6');
+    const recRes = await store.generateCourseFromRecipe('classic_6');
     expect(recRes.id).toBe(store.level.id);
 
     // 3. Course metadata, lighting, physics & layer locks
@@ -848,6 +848,7 @@ describe('StudioChrome Creator-Locked Overlay, Unlock Key Flow, Library Badges &
     // 6. Library Modal displays crisp Creator ownership badge for stages whose key is in vault
     saveStageToLibrary(store.level, { id: 'lib_creator_owned', sealCreator: true });
     chrome.openModal('library');
+    await new Promise((r) => setTimeout(r, 30));
     const creatorBadge = root.querySelector('[data-testid="badge-creator-lib_creator_owned"]');
     expect(creatorBadge).toBeTruthy();
     expect(creatorBadge!.textContent).toContain('Creator');

@@ -65,12 +65,12 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
     }
   });
 
-  test('every ordered pair of all 6 segments chains cleanly with 0 overlaps and 0 reachability issues', () => {
+  test('every ordered pair of all 6 segments chains cleanly with 0 overlaps and 0 reachability issues', async () => {
     for (const segA of COMPOSER_SEGMENTS) {
       for (const segB of COMPOSER_SEGMENTS) {
         const store = new EditorStore(cloneLevelData(STARTER_TEMPLATES[0].level));
-        store.appendComposerSegment(segA.id);
-        store.appendComposerSegment(segB.id);
+        await store.appendComposerSegment(segA.id);
+        await store.appendComposerSegment(segB.id);
         const val = store.runValidationNow();
         const errors = val.issues.filter((i) => i.severity === 'error');
         expect(errors).toEqual([]);
@@ -78,7 +78,7 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
     }
   });
 
-  test('chaining 8+ segments with >16 proposed gaps caps floor_gaps <= 16 and leaves 0 orphaned fish/flames', () => {
+  test('chaining 8+ segments with >16 proposed gaps caps floor_gaps <= 16 and leaves 0 orphaned fish/flames', async () => {
     const seeded = cloneLevelData(STARTER_TEMPLATES[0].level);
     seeded.floor_gaps = [0, 384, 768];
     const store = new EditorStore(seeded);
@@ -95,7 +95,7 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
 
     let totalSkipped = 0;
     for (const segId of chain) {
-      const res = store.appendComposerSegment(segId);
+      const res = await store.appendComposerSegment(segId);
       totalSkipped += res.skippedGaps;
     }
 
@@ -122,27 +122,27 @@ describe('Wave 5A Kishotenketsu Segment Composer', () => {
     }
   });
 
-  test('rail_index remaps accurately across multiple appended rail segments', () => {
+  test('rail_index remaps accurately across multiple appended rail segments', async () => {
     const store = new EditorStore(cloneLevelData(STARTER_TEMPLATES[0].level));
     // Add an initial custom rail at index 0 so baseRailIdx starts non-zero (1)
     store.addEntity('rail', 400, 120, { layout: 'HORIZ', w: 4, h: 1 }, { snapOverride: false });
     expect(store.level.rails.length).toBe(1);
 
     // 1. timber_saw_mill adds rail #1 (HORIZ) + RAIL float_platform referencing rail_index 1
-    store.appendComposerSegment('timber_saw_mill');
+    await store.appendComposerSegment('timber_saw_mill');
     expect(store.level.rails.length).toBe(2);
     const millFloat = store.level.float_platforms.find((fp) => fp.mode === 'RAIL');
     expect(millFloat).toBeDefined();
     expect(millFloat!.rail_index).toBe(1);
 
     // 2. pendulum_spire adds rail #2 (RECT) + spike_block referencing rail_index 2
-    store.appendComposerSegment('pendulum_spire');
+    await store.appendComposerSegment('pendulum_spire');
     expect(store.level.rails.length).toBe(3);
     expect(store.level.spike_blocks.length).toBe(1);
     expect(store.level.spike_blocks[0].rail_index).toBe(2);
 
     // 3. skyforge_finale adds rail #3 (VERT) + RAIL float_platform referencing rail_index 3
-    store.appendComposerSegment('skyforge_finale');
+    await store.appendComposerSegment('skyforge_finale');
     expect(store.level.rails.length).toBe(4);
     const railFloats = store.level.float_platforms.filter((fp) => fp.mode === 'RAIL');
     expect(railFloats.length).toBe(2);
@@ -243,12 +243,12 @@ describe('Wave 5A Entity Search Index & Store Undo/Redo', () => {
     expect(s3Bridges[0].screenIndex).toBe(3);
   });
 
-  test('Undo and Redo restore EditorStore cleanly in 1 step for appendComposerSegment & generateCourseFromRecipe', () => {
+  test('Undo and Redo restore EditorStore cleanly in 1 step for appendComposerSegment & generateCourseFromRecipe', async () => {
     const store = new EditorStore(cloneLevelData(STARTER_TEMPLATES[0].level));
     const blankJson = JSON.stringify(store.level);
 
     // 1. appendComposerSegment = 1 Undo step
-    const segRes = store.appendComposerSegment('pendulum_spire');
+    const segRes = await store.appendComposerSegment('pendulum_spire');
     expect(segRes.addedCount).toBeGreaterThan(0);
     expect(store.undoStack.length).toBe(1);
     const afterAppendJson = JSON.stringify(store.level);
@@ -256,7 +256,7 @@ describe('Wave 5A Entity Search Index & Store Undo/Redo', () => {
     expect(store.level.screen_count).toBe(8);
 
     // 2. generateCourseFromRecipe = 1 Undo step (preserves undoStack instead of wiping it!)
-    store.generateCourseFromRecipe('classic_6', { name: 'Studio Undo Test', lighting: 'misty_dawn' });
+    await store.generateCourseFromRecipe('classic_6', { name: 'Studio Undo Test', lighting: 'misty_dawn' });
     expect(store.undoStack.length).toBe(2);
     expect(store.level.name).toBe('Studio Undo Test');
     expect(store.level.defaultLighting).toBe('misty_dawn');

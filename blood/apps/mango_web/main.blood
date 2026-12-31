@@ -591,7 +591,11 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         fletch_web.FrameControl.set_compressed_texture_caps(comp_tex_mask)
         fletch_web.FrameControl.enable_gpu_meshes()
         let bank = mango_render.AssetBank.new()
-        bank.populate_procedural_fallbacks()
+        if (start_studio & 2u32) != 0u32 {
+            bank.populate_web_minimal_fallbacks()
+        } else {
+            bank.populate_procedural_fallbacks()
+        }
         let init_vis = mango_render.builtin_stage_1_1_visual()
         let doc = mango_studio_core.StudioDoc.new_template(init_vis.biome, "w1_p1", "Sunpetal Outskirts")
         let init_coins = count_doc_coins(doc)
@@ -627,7 +631,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             tracker: mango_core.SteamProgressTracker.new(),
             cloud_entries: [],
             campaign_stages: [],
-            in_studio: start_studio != 0u32,
+            in_studio: (start_studio & 1u32) != 0u32,
             mango_facing_right: true,
             pose_driver: mango_render.MangoPoseDriver.new(),
             t_sec: 0.0f32,

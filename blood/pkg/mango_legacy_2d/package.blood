@@ -1,0 +1,10 @@
+Package {
+    name: "mango_legacy_2d"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "8767747241d3ddfff685fc4152da6a453c9c7487", path: "pkg/fletch" } },
+        Dep { name: "mango_core" },
+    ]
+}

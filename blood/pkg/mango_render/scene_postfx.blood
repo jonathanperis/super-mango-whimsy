@@ -124,8 +124,9 @@ priv fn add_studio_softbox_cards(mut img: image.Image, pal: view BiomeRenderPale
 
 priv fn build_biome_env_map(pal: view BiomeRenderPalette, linearize: bool, high_res: bool) -> fletch_core.TextureId needs { fletch_2d.Draw } {
     let sky_env = make_skybox_ibl(pal, linearize)
-    let w = if high_res { 128u32 } else { 64u32 }
-    let h = if high_res { 64u32 } else { 32u32 }
+    let _ = high_res
+    let w = 64u32
+    let h = 32u32
     let raw = fletch_3d.gen_env_equirect_from_skybox(sky_env, w, h)
     add_studio_softbox_cards(mut raw, pal, linearize)
     let pref = fletch_3d.prefilter_env_equirect(raw, 0.22f32)

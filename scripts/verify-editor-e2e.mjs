@@ -2349,7 +2349,7 @@ try {
 
       const lockedCheck = await evalJson(
         strangerLockCdp,
-        `(() => {
+        `(async () => {
           const access = window.__EDITOR_API__.getCreatorAccess();
           const before = window.__EDITOR_API__.getLevel();
           const beforeCoins = (before.coins || []).length;
@@ -2357,7 +2357,7 @@ try {
           window.__EDITOR_API__.addEntity('coin', 320, 180);
           window.__EDITOR_API__.undo();
           const jumpBlocked = window.__EDITOR_API__.jumpToHistory(0) === false;
-          window.__EDITOR_API__.generateCourse('sprint_4');
+          await window.__EDITOR_API__.generateCourse('sprint_4');
           const after = window.__EDITOR_API__.getLevel();
           return {
             access,

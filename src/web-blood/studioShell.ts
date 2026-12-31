@@ -31,7 +31,6 @@ import {
 import type { ComposerSegmentId, CourseRecipeId } from '../editor/composer';
 import {
   addCustomPrefab,
-  buildCustomPrefabFromSelection,
   deleteCustomPrefab,
   loadCustomPrefabs,
 } from '../editor/customPrefabs';
@@ -44,7 +43,6 @@ import {
 import { GamepadStudioController } from '../editor/gamepadStudio';
 import { analyzePacingByScreen, auditLevelReachability } from '../editor/pacingAnalyzer';
 import { CoursePackRunner, computePackVerifySignature } from '../editor/packRunner';
-import { renderShareCardPngBlob } from '../editor/shareCard';
 import {
   EditorStore,
   ensureEntityUid,
@@ -1170,6 +1168,7 @@ export async function bootBloodStudio(): Promise<void> {
     } catch {
       qrUrlFallback = encodeLevelShareCodeSync(store.level);
     }
+    const { renderShareCardPngBlob } = await import('../editor/shareCard');
     return renderShareCardPngBlob({
       level: store.level,
       analytics: store.analytics,
@@ -1305,15 +1304,17 @@ export async function bootBloodStudio(): Promise<void> {
       const defaultName = `Custom Kit #${existingCount + 1}`;
       const chosenName = window.prompt('Name this Custom Prefab:', defaultName);
       if (chosenName === null) return;
-      const entry = buildCustomPrefabFromSelection(store.level, refs as EntityRef[], chosenName || defaultName);
-      if (!entry) {
-        chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
-        return;
-      }
-      addCustomPrefab(entry);
-      playDirectStudioCue('prefab');
-      chrome.refreshLeftRail();
-      chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
+      void import('../editor/customPrefabsUi').then(({ buildCustomPrefabFromSelection }) => {
+        const entry = buildCustomPrefabFromSelection(store.level, refs as EntityRef[], chosenName || defaultName);
+        if (!entry) {
+          chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
+          return;
+        }
+        addCustomPrefab(entry);
+        playDirectStudioCue('prefab');
+        chrome.refreshLeftRail();
+        chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
+      });
     },
     onExportShareCardPng: async (opts) => {
       if (store.isCreatorLocked) {
@@ -2710,8 +2711,9 @@ export async function bootBloodStudio(): Promise<void> {
     addTrackNode: (trackIndex, x, y) => store.addTrackNode(trackIndex, x, y),
     attachToParent: (riderRef, parentRef) => store.attachToParent(riderRef, parentRef),
     stampPrefab: (prefabId, xPx, yPx = FLOOR_Y) => store.stampPrefab(prefabId, xPx, yPx),
-    saveSelectionAsCustomPrefab: (name?: string) => {
+    saveSelectionAsCustomPrefab: async (name?: string) => {
       const existingCount = loadCustomPrefabs().length;
+      const { buildCustomPrefabFromSelection } = await import('../editor/customPrefabsUi');
       const entry = buildCustomPrefabFromSelection(
         store.level,
         store.selection,
@@ -2772,11 +2774,11 @@ export async function bootBloodStudio(): Promise<void> {
     get3dStats,
     appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) =>
       store.appendComposerSegment(segmentId, insertAtX),
-    generateCourse: (recipeId: CourseRecipeId) => {
+    generateCourse: async (recipeId: CourseRecipeId) => {
       if (store.isCreatorLocked) return structuredClone(store.level);
       currentSavedEntryId = null;
       clearCheck.endAttempt();
-      const generated = store.generateCourseFromRecipe(recipeId);
+      const generated = await store.generateCourseFromRecipe(recipeId);
       clearCheck.syncLevel(store.level, { forceReset: true });
       canvas2d?.fitCourse();
       scheduleSyncToWasm(true);

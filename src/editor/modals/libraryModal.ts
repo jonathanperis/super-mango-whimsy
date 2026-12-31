@@ -13,7 +13,6 @@ import type { LevelData, LightingPreset } from '../../level/types';
 import { ALL_CAMPAIGN_STAGES } from '../../level/worlds';
 import { LIGHTING_MOOD_META, STARTER_TEMPLATES, listWorld1Templates } from '../catalog';
 import { escapeModalHtml, type StudioModalHost } from './modalShared';
-import { renderCoursePacksTab } from './packsModal';
 import { renderWorkshopTab } from './workshopModal';
 
 export function renderLibraryModal(host: StudioModalHost): void {
@@ -72,8 +71,16 @@ export function renderLibraryModal(host: StudioModalHost): void {
   body.appendChild(tabsBar);
 
   if (state.libraryTab === 'packs') {
-    renderCoursePacksTab(host, body);
-    body.scrollTop = prevBodyScroll;
+    const loading = document.createElement('div');
+    loading.className = 'smw-empty-state';
+    loading.textContent = 'Loading Course Packs…';
+    body.appendChild(loading);
+    void import('./packsModal').then(({ renderCoursePacksTab }) => {
+      if (host.isDisposed() || host.getActiveModal() !== 'library' || state.libraryTab !== 'packs') return;
+      loading.remove();
+      renderCoursePacksTab(host, body);
+      body.scrollTop = prevBodyScroll;
+    });
     return;
   }
   if (state.libraryTab === 'workshop') {

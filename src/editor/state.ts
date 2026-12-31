@@ -55,13 +55,11 @@ import {
   type EntityKind,
   type Rect2D,
 } from './catalog';
-import {
-  appendSegmentToLevel,
-  composeFullCourseFromRecipe,
-  type AppendSegmentResult,
-  type ComposerSegmentId,
-  type CourseRecipeId,
-} from './composer';
+import type {
+  AppendSegmentResult,
+  ComposerSegmentId,
+  CourseRecipeId,
+} from './composerMeta';
 
 export interface EntityRef {
   kind: EntityKind;
@@ -4020,7 +4018,7 @@ export class EditorStore {
     this._notify();
   }
 
-  appendComposerSegment(segmentId: ComposerSegmentId, insertAtX?: number): AppendSegmentResult {
+  async appendComposerSegment(segmentId: ComposerSegmentId, insertAtX?: number): Promise<AppendSegmentResult> {
     if (this._creatorLocked) {
       return {
         level: cloneLevelData(this.level),
@@ -4030,6 +4028,7 @@ export class EditorStore {
         endX: 0,
       };
     }
+    const { appendSegmentToLevel } = await import('./composer');
     let result: AppendSegmentResult | null = null;
     this._mutate(() => {
       result = appendSegmentToLevel(this.level, segmentId, insertAtX);
@@ -4039,13 +4038,14 @@ export class EditorStore {
     return result!;
   }
 
-  generateCourseFromRecipe(
+  async generateCourseFromRecipe(
     recipeId: CourseRecipeId,
     opts?: { name?: string; lighting?: LightingPreset },
-  ): LevelData {
+  ): Promise<LevelData> {
     if (this._creatorLocked) {
       return cloneLevelData(this.level);
     }
+    const { composeFullCourseFromRecipe } = await import('./composer');
     let generated: LevelData | null = null;
     this._mutate(() => {
       generated = composeFullCourseFromRecipe(recipeId, opts);

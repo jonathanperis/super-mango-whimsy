@@ -4,10 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { escapeHtml } from '../src/core/htmlEscape';
-import {
-  importCustomPrefabJson,
-  loadCustomPrefabs,
-} from '../src/editor/customPrefabs';
+import { loadCustomPrefabs } from '../src/editor/customPrefabs';
+import { importCustomPrefabJson } from '../src/editor/customPrefabsUi';
 import {
   createBlankLevel,
   decodeLevelShareCode,

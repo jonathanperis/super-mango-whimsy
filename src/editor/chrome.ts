@@ -42,23 +42,14 @@ import {
   cloneLevelData,
   type EntityCategory,
 } from './catalog';
-import { COMPOSER_SEGMENTS, COURSE_RECIPES } from './composer';
+import { COMPOSER_SEGMENTS_META as COMPOSER_SEGMENTS, COURSE_RECIPES } from './composerMeta';
 import { renderPacingAndReachabilitySection } from './pacingAnalyzer';
-import {
-  getCustomPrefabsRevision,
-  renderBuiltInPrefabsSection,
-  renderCustomPrefabsSection,
-} from './customPrefabs';
-import { PropertyInspector } from './inspector';
+import { getCustomPrefabsRevision } from './customPrefabs';
+import type { PropertyInspector } from './inspector';
 import { CourseMinimap } from './minimap';
 import type { StudioModalHost } from './modals/modalShared';
-import { renderCommandPaletteModal } from './modals/commandPaletteModal';
-import { renderLibraryModal as renderLibraryModalView } from './modals/libraryModal';
-import { buildDraftCoursePack } from './modals/packsModal';
-import { renderShareModal as renderShareModalView } from './modals/shareModal';
-import { renderShortcutsModal as renderShortcutsModalView } from './modals/shortcutsModal';
+import { buildDraftCoursePack } from './modals/packDraft';
 import { buildStartHubOverlay } from './modals/startHub';
-import { renderValidatorModal as renderValidatorModalView } from './modals/validatorModal';
 import { resolveLevelBiomeId, resolveLevelFluidKind } from '../themes/registry';
 import {
   resolveBiomeEntityAccentColor,
@@ -388,7 +379,7 @@ export class StudioChrome {
   private _ptPSwitchFillEl!: HTMLElement;
 
   private readonly _minimap: CourseMinimap;
-  private readonly _inspector: PropertyInspector;
+  private _inspector: PropertyInspector | null = null;
 
   private _viewMode: StudioViewMode = 'split';
   private _leftTab: 'assets' | 'prefabs' | 'outline' | 'layers' | 'stats' = 'assets';
@@ -726,13 +717,16 @@ export class StudioChrome {
       onUiClick: this._actions.onUiClick,
     });
 
-    this._inspector = new PropertyInspector(this._inspectorHost, this._store, {
-      onFocusEntity: (ref) => this._actions.onFocusEntity(ref),
-      onPlayFromCursor: (x, y) => this._actions.onStartPlaytest({ x, y }),
-      onUiClick: this._actions.onUiClick,
-      onEntityAudioCue: this._actions.onEntityAudioCue,
-      onToast: (msg, variant) => this.setSavedToast(msg, variant),
-      onSaveCustomPrefab: (refs) => this._actions.onSaveCustomPrefab?.(refs),
+    void import('./inspector').then(({ PropertyInspector: InspectorCtor }) => {
+      if (this._disposed) return;
+      this._inspector = new InspectorCtor(this._inspectorHost, this._store, {
+        onFocusEntity: (ref) => this._actions.onFocusEntity(ref),
+        onPlayFromCursor: (x, y) => this._actions.onStartPlaytest({ x, y }),
+        onUiClick: this._actions.onUiClick,
+        onEntityAudioCue: this._actions.onEntityAudioCue,
+        onToast: (msg, variant) => this.setSavedToast(msg, variant),
+        onSaveCustomPrefab: (refs) => this._actions.onSaveCustomPrefab?.(refs),
+      });
     });
 
     window.addEventListener('pointermove', this._onSplitPointerMove);
@@ -1043,8 +1037,6 @@ export class StudioChrome {
     else if (which === 'validator') this._renderValidatorModal();
     else if (which === 'palette') this._renderPaletteModal();
     else if (which === 'shortcuts') this._renderShortcutsModal();
-
-    this._focusInitialModalElement(which === 'palette');
   }
 
   closeContextMenu(): void {
@@ -1727,11 +1719,13 @@ export class StudioChrome {
   }
 
   private _runQuickGenerate6(): void {
-    const generated = this._store.generateCourseFromRecipe('classic_6');
-    this._actions.onFitCourse();
-    if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-    else this._actions.onUiClick?.();
-    this.setSavedToast(`Generated "${generated.name}" (${generated.screen_count} screens)`, 'ok');
+    void this._store.generateCourseFromRecipe('classic_6').then((generated) => {
+      if (this._disposed) return;
+      this._actions.onFitCourse();
+      if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
+      else this._actions.onUiClick?.();
+      this.setSavedToast(`Generated "${generated.name}" (${generated.screen_count} screens)`, 'ok');
+    });
   }
 
   private _triggerLockedPlay(): void {
@@ -2023,7 +2017,8 @@ export class StudioChrome {
     this._unsub?.();
     this._unsub = null;
     this._minimap.dispose();
-    this._inspector.dispose();
+    this._inspector?.dispose();
+    this._inspector = null;
     this._shell.remove();
   }
 
@@ -3101,11 +3096,13 @@ export class StudioChrome {
         btn.setAttribute('aria-disabled', 'true');
       }
       btn.addEventListener('click', () => {
-        const generated = this._store.generateCourseFromRecipe(recipe.id);
-        this._actions.onFitCourse();
-        if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-        else this._actions.onUiClick?.();
-        this.setSavedToast(`Generated "${generated.name}" (${generated.screen_count} screens)`, 'ok');
+        void this._store.generateCourseFromRecipe(recipe.id).then((generated) => {
+          if (this._disposed) return;
+          this._actions.onFitCourse();
+          if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
+          else this._actions.onUiClick?.();
+          this.setSavedToast(`Generated "${generated.name}" (${generated.screen_count} screens)`, 'ok');
+        });
       });
       card.appendChild(btn);
       recipesList.appendChild(card);
@@ -3146,16 +3143,18 @@ export class StudioChrome {
         appendBtn.setAttribute('aria-disabled', 'true');
       }
       appendBtn.addEventListener('click', () => {
-        const res = this._store.appendComposerSegment(seg.id);
-        const focusX = Math.round(res.startX + Math.min(360, (res.endX - res.startX) * 0.4));
-        this._actions.onPanToX(focusX);
-        if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
-        else this._actions.onUiClick?.();
-        const skippedNote = res.skippedGaps > 0 ? ` (${res.skippedGaps} gap skipped: 8 max)` : '';
-        this.setSavedToast(
-          `Appended ${seg.name} at ${res.startX}px (+${res.addedCount} items)${skippedNote}`,
-          res.skippedGaps > 0 ? 'warn' : 'ok',
-        );
+        void this._store.appendComposerSegment(seg.id).then((res) => {
+          if (this._disposed) return;
+          const focusX = Math.round(res.startX + Math.min(360, (res.endX - res.startX) * 0.4));
+          this._actions.onPanToX(focusX);
+          if (this._actions.onEntityAudioCue) this._actions.onEntityAudioCue('prefab');
+          else this._actions.onUiClick?.();
+          const skippedNote = res.skippedGaps > 0 ? ` (${res.skippedGaps} gap skipped: 8 max)` : '';
+          this.setSavedToast(
+            `Appended ${seg.name} at ${res.startX}px (+${res.addedCount} items)${skippedNote}`,
+            res.skippedGaps > 0 ? 'warn' : 'ok',
+          );
+        });
       });
       card.appendChild(appendBtn);
       actsList.appendChild(card);
@@ -3172,8 +3171,13 @@ export class StudioChrome {
       onSaveSelectionAsPrefab: () => this._actions.onSaveCustomPrefab?.(this._store.selection),
       onRefresh: () => this._renderLeftRailBody(),
     };
-    renderCustomPrefabsSection(this._leftBody, prefabOpts);
-    renderBuiltInPrefabsSection(this._leftBody, prefabOpts);
+    const lazyHost = document.createElement('div');
+    this._leftBody.appendChild(lazyHost);
+    void import('./customPrefabsUi').then(({ renderBuiltInPrefabsSection, renderCustomPrefabsSection }) => {
+      if (this._disposed || this._leftTab !== 'prefabs' || !lazyHost.isConnected) return;
+      renderCustomPrefabsSection(lazyHost, prefabOpts);
+      renderBuiltInPrefabsSection(lazyHost, prefabOpts);
+    });
   }
 
   private _renderOutlineTab(): void {
@@ -3939,7 +3943,11 @@ export class StudioChrome {
   }
 
   private _renderLibraryModal(): void {
-    renderLibraryModalView(this._modalHost());
+    void import('./modals/libraryModal').then(({ renderLibraryModal: renderLibraryModalView }) => {
+      if (this._disposed || this._activeModal !== 'library') return;
+      renderLibraryModalView(this._modalHost());
+      this._focusInitialModalElement(false);
+    });
   }
 
   private _buildDraftPack(forSave = false): CoursePack {
@@ -3947,44 +3955,54 @@ export class StudioChrome {
   }
 
   private async _renderShareModal(): Promise<void> {
+    const { renderShareModal: renderShareModalView } = await import('./modals/shareModal');
+    if (this._disposed || this._activeModal !== 'share') return;
     await renderShareModalView(this._modalHost());
   }
 
   private _renderValidatorModal(): void {
-    renderValidatorModalView(this._modalBackdrop, {
-      store: this._store,
-      actions: this._actions,
-      icons: UI_ICONS,
-      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
-      openModal: (which) => this.openModal(which),
-      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+    void import('./modals/validatorModal').then(({ renderValidatorModal: renderValidatorModalView }) => {
+      if (this._disposed || this._activeModal !== 'validator') return;
+      renderValidatorModalView(this._modalBackdrop, {
+        store: this._store,
+        actions: this._actions,
+        icons: UI_ICONS,
+        createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+        openModal: (which) => this.openModal(which),
+        setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+      });
+      this._focusInitialModalElement(false);
     });
   }
 
   private _renderPaletteModal(): void {
-    renderCommandPaletteModal(this._modalBackdrop, {
-      store: this._store,
-      actions: this._actions,
-      cameraPresetButtons: CAMERA_PRESET_BUTTONS,
-      getMotionSim: () => this._motionSim,
-      setMotionSim: (next) => this.setMotionSim(next),
-      getWonderPreview: () => this._wonderPreview,
-      setWonderPreview: (next) => this.setWonderPreview(next),
-      getRulersVisible: () => this._rulersVisible,
-      setRulersVisible: (next) => this.setRulersVisible(next),
-      setViewMode: (mode) => this.setViewMode(mode),
-      setCameraPreset: (id) => this.setCameraPreset(id),
-      toggleMute: () => {
-        const next = this._actions.onToggleMute ? this._actions.onToggleMute() : !this._localMuted;
-        this._localMuted = next;
-        this._syncMuteButton();
-      },
-      openLibraryTab: (tab) => { this._libraryTab = tab; },
-      openModal: (which) => this.openModal(which),
-      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
-      getActiveModal: () => this._activeModal,
-      scheduleRaf: (fn) => this._scheduleRaf(fn),
-      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+    void import('./modals/commandPaletteModal').then(({ renderCommandPaletteModal }) => {
+      if (this._disposed || this._activeModal !== 'palette') return;
+      renderCommandPaletteModal(this._modalBackdrop, {
+        store: this._store,
+        actions: this._actions,
+        cameraPresetButtons: CAMERA_PRESET_BUTTONS,
+        getMotionSim: () => this._motionSim,
+        setMotionSim: (next) => this.setMotionSim(next),
+        getWonderPreview: () => this._wonderPreview,
+        setWonderPreview: (next) => this.setWonderPreview(next),
+        getRulersVisible: () => this._rulersVisible,
+        setRulersVisible: (next) => this.setRulersVisible(next),
+        setViewMode: (mode) => this.setViewMode(mode),
+        setCameraPreset: (id) => this.setCameraPreset(id),
+        toggleMute: () => {
+          const next = this._actions.onToggleMute ? this._actions.onToggleMute() : !this._localMuted;
+          this._localMuted = next;
+          this._syncMuteButton();
+        },
+        openLibraryTab: (tab) => { this._libraryTab = tab; },
+        openModal: (which) => this.openModal(which),
+        setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+        getActiveModal: () => this._activeModal,
+        scheduleRaf: (fn) => this._scheduleRaf(fn),
+        createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+      });
+      this._focusInitialModalElement(true);
     });
   }
 
@@ -3995,20 +4013,24 @@ export class StudioChrome {
     aboutLink.setAttribute('data-testid', 'shortcuts-about-link');
     aboutLink.style.cssText =
       'font-size:12px;font-weight:600;opacity:0.7;color:inherit;text-decoration:underline;text-underline-offset:3px;';
-    renderShortcutsModalView(this._modalBackdrop, {
-      sparklesIcon: UI_ICONS.sparkles,
-      aboutLink,
-      actions: this._actions,
-      makeTopBtn: (label, testId, onClick, cls) => this._makeTopBtn(label, testId, onClick, cls),
-      createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
-      openModal: (which) => this.openModal(which),
-      openLibraryTab: (tab) => { this._libraryTab = tab; },
-      runQuickGenerate6: () => this._runQuickGenerate6(),
-      restoreOnboarding: () => {
-        writeOnboardDismissed(false);
-        this._setOnboardingVisible(true);
-      },
-      setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+    void import('./modals/shortcutsModal').then(({ renderShortcutsModal: renderShortcutsModalView }) => {
+      if (this._disposed || this._activeModal !== 'shortcuts') return;
+      renderShortcutsModalView(this._modalBackdrop, {
+        sparklesIcon: UI_ICONS.sparkles,
+        aboutLink,
+        actions: this._actions,
+        makeTopBtn: (label, testId, onClick, cls) => this._makeTopBtn(label, testId, onClick, cls),
+        createModalShell: (title, testId, extraClass) => this._createModalShell(title, testId, extraClass),
+        openModal: (which) => this.openModal(which),
+        openLibraryTab: (tab) => { this._libraryTab = tab; },
+        runQuickGenerate6: () => this._runQuickGenerate6(),
+        restoreOnboarding: () => {
+          writeOnboardDismissed(false);
+          this._setOnboardingVisible(true);
+        },
+        setSavedToast: (msg, variant) => this.setSavedToast(msg, variant),
+      });
+      this._focusInitialModalElement(false);
     });
   }
 }

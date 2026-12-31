@@ -1,4 +1,4 @@
-namespace mango_core
+namespace mango_legacy_2d
 
 pub const LAYER_TERRAIN_SOLID: u32 = 1u32
 pub const LAYER_PLATFORM_SOLID: u32 = 2u32
@@ -44,7 +44,7 @@ pub struct SolidAabb {
     pub layer: u32
     pub enabled: bool
     pub player_solid: bool
-    pub surface: SurfaceMaterialId
+    pub surface: mango_core.SurfaceMaterialId
 }
 
 @derive(Copy)
@@ -54,7 +54,7 @@ pub struct WaterVolume {
     pub x0: f64
     pub x1: f64
     pub y_top: f64
-    pub fluid: FluidKind
+    pub fluid: mango_core.FluidKind
 }
 
 @derive(Copy)
@@ -94,7 +94,7 @@ pub struct PlayerMoveResult {
     pub hit_ceiling: bool
     pub hit_wall_left: bool
     pub hit_wall_right: bool
-    pub grounded_surface: SurfaceMaterialId
+    pub grounded_surface: mango_core.SurfaceMaterialId
 }
 
 @derive(Copy)
@@ -119,7 +119,7 @@ pub struct PhysicsWorld {
     pub hazard_zones: Vec<HazardZone>
     pub solid_pillars: Vec<SolidPillarPx>
     pub ladders: Vec<LadderBoxPx>
-    pub default_surface: SurfaceMaterialId
+    pub default_surface: mango_core.SurfaceMaterialId
     pub step_count: u64
 }
 
@@ -210,8 +210,8 @@ pub fn sweep_vert_aabb_slice(
     half_w: f64,
     half_h: f64,
     init_dy: f64,
-    default_surf: SurfaceMaterialId,
-) -> (f64, bool, SurfaceMaterialId, bool) {
+    default_surf: mango_core.SurfaceMaterialId,
+) -> (f64, bool, mango_core.SurfaceMaterialId, bool) {
     let allowed_dy = init_dy
     let grounded = false
     let grounded_surf = default_surf
@@ -270,16 +270,16 @@ pub fn sweep_vert_aabb_slice(
 
 pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
     let sc_f = phys_doc_f64_or(root, "screen_count", 4.0)
-    let sc_u = if sc_f >= 1.0 { std.f64.floor(sc_f).to_u32() } else { DEFAULT_SCREEN_COUNT }
-    let world_w = world_width_px(sc_u)
+    let sc_u = if sc_f >= 1.0 { std.f64.floor(sc_f).to_u32() } else { mango_core.DEFAULT_SCREEN_COUNT }
+    let world_w = mango_core.world_width_px(sc_u)
 
     let biome_str = phys_doc_str_or(root, "biome", "sunpetal_meadow")
-    let biome_id = parse_biome_id(biome_str)
-    let biome_info = get_biome_info(biome_id)
+    let biome_id = mango_core.parse_biome_id(biome_str)
+    let biome_info = mango_core.get_biome_info(biome_id)
     let default_surface = biome_info.default_ground_surface
     let fluid_kind = match root.get("fluid") {
         .Some(fn_node) => match fn_node.as_str() {
-            .Some(fs) => match parse_fluid_kind(fs) {
+            .Some(fs) => match mango_core.parse_fluid_kind(fs) {
                 .Some(fk) => fk,
                 .None => biome_info.default_fluid,
             },
@@ -288,10 +288,10 @@ pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
         .None => biome_info.default_fluid,
     }
 
-    let floor_top_y = wy(FLOOR_Y)
+    let floor_top_y = mango_core.wy(mango_core.FLOOR_Y)
     let floor_half_h = 3.0
     let floor_center_y = floor_top_y - floor_half_h
-    let water_top_y = wy(FLOOR_Y + 6.0)
+    let water_top_y = mango_core.wy(mango_core.FLOOR_Y + 6.0)
 
     let gaps: Vec<f64> = []
     match root.get("floor_gaps") {
@@ -327,12 +327,12 @@ pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
     for i in 0..gaps.len() {
         let gx = gaps[i]
         let x0_px = gx
-        let x1_px = gx + FLOOR_GAP_W
+        let x1_px = gx + mango_core.FLOOR_GAP_W
         water_volumes.push(WaterVolume {
             x0_px,
             x1_px,
-            x0: wx(x0_px),
-            x1: wx(x1_px),
+            x0: mango_core.wx(x0_px),
+            x1: mango_core.wx(x1_px),
             y_top: water_top_y,
             fluid: fluid_kind,
         })
@@ -377,8 +377,8 @@ pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
     for i in 0..gaps.len() {
         let clamped = std.f64.clamp(gaps[i], 0.0, world_w)
         if clamped > cursor && clamped - cursor > 0.5 {
-            let x0 = wx(cursor)
-            let x1 = wx(clamped)
+            let x0 = mango_core.wx(cursor)
+            let x1 = mango_core.wx(clamped)
             static_boxes.push(SolidAabb {
                 cx: 0.5 * (x0 + x1),
                 cy: floor_center_y,
@@ -392,11 +392,11 @@ pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
                 surface: default_surface,
             })
         }
-        cursor = std.f64.max(cursor, clamped + FLOOR_GAP_W)
+        cursor = std.f64.max(cursor, clamped + mango_core.FLOOR_GAP_W)
     }
     if cursor < world_w && world_w - cursor > 0.5 {
-        let x0 = wx(cursor)
-        let x1 = wx(world_w)
+        let x0 = mango_core.wx(cursor)
+        let x1 = mango_core.wx(world_w)
         static_boxes.push(SolidAabb {
             cx: 0.5 * (x0 + x1),
             cy: floor_center_y,
@@ -422,24 +422,24 @@ pub fn PhysicsWorld.from_level_doc(root: std.json.DocNode) -> PhysicsWorld {
                             let px0 = phys_doc_f64_or(p, "x", 0.0)
                             let tw = std.f64.max(1.0, phys_doc_f64_or(p, "tile_width", 1.0))
                             let th = std.f64.max(1.0, phys_doc_f64_or(p, "tile_height", 1.0))
-                            let pw = tw * TILE_SIZE
-                            let py_top = platform_top_y(th)
-                            let ph = std.f64.max(4.0, FLOOR_Y - py_top)
+                            let pw = tw * mango_core.TILE_SIZE
+                            let py_top = mango_core.platform_top_y(th)
+                            let ph = std.f64.max(4.0, mango_core.FLOOR_Y - py_top)
                             let surf_str = phys_doc_str_or(p, "surface", "")
                             let is_terrace = is_terrace_platform_fields(surf_str, tw)
                             let plat_z = if is_terrace { FLOOR_Z_CENTER } else { PILLAR_Z_CENTER }
                             let plat_hz = if is_terrace { PLATFORM_HALF_Z } else { PILLAR_HALF_Z }
-                            let mat_surf = match parse_surface_id(phys_doc_str_or(p, "material", "")) {
+                            let mat_surf = match mango_core.parse_surface_id(phys_doc_str_or(p, "material", "")) {
                                 .Some(ms) => ms,
                                 .None => default_surface,
                             }
                             solid_pillars.push(SolidPillarPx {
                                 x: px0, y: py_top, w: pw, h: ph, max_z: plat_z + plat_hz, is_terrace,
                             })
-                            let x0 = wx(px0)
-                            let x1 = wx(px0 + pw)
-                            let y_top = wy(py_top)
-                            let y_bot = wy(FLOOR_Y)
+                            let x0 = mango_core.wx(px0)
+                            let x1 = mango_core.wx(px0 + pw)
+                            let y_top = mango_core.wy(py_top)
+                            let y_bot = mango_core.wy(mango_core.FLOOR_Y)
                             static_boxes.push(SolidAabb {
                                 cx: 0.5 * (x0 + x1),
                                 cy: 0.5 * (y_top + y_bot),
@@ -508,7 +508,7 @@ pub fn PhysicsWorld.register_kinematic_box(
     layer: u32,
 ) -> u64 {
     let slot = w.kinematic_boxes.len()
-    let surf: SurfaceMaterialId = if layer == LAYER_PLATFORM_SOLID { .Wood } else { w.default_surface }
+    let surf: mango_core.SurfaceMaterialId = if layer == LAYER_PLATFORM_SOLID { .Wood } else { w.default_surface }
     w.kinematic_boxes.push(SolidAabb {
         cx,
         cy,
@@ -565,7 +565,7 @@ priv fn sweep_vert_world(
     dy: f64,
     half_w: f64,
     half_h: f64,
-) -> (f64, bool, SurfaceMaterialId, bool) {
+) -> (f64, bool, mango_core.SurfaceMaterialId, bool) {
     let r1 = sweep_vert_aabb_slice(w.static_boxes, cur_x3, cur_y3, cur_z3, dy, half_w, half_h, dy, w.default_surface)
     let r2 = sweep_vert_aabb_slice(w.kinematic_boxes, cur_x3, cur_y3, cur_z3, dy, half_w, half_h, r1.0, w.default_surface)
     let grounded = r1.1 || r2.1
@@ -598,7 +598,7 @@ pub fn PhysicsWorld.move_player(
     let safe_half_h = std.f64.max(0.05, half_h3)
     let wall_half_w = std.f64.max(0.05, half_w3)
     let gap_clamp_w = std.f64.min(PLAYER_FOOT_HALF_W, WATER_GAP_WALL_HALF_W)
-    if cur_y3 - safe_half_h < WATER_GAP_CLAMP_FEET_Y3 && w.is_in_water_gap_px(cur_x3 * TILE_SIZE, -2.0) {
+    if cur_y3 - safe_half_h < WATER_GAP_CLAMP_FEET_Y3 && w.is_in_water_gap_px(cur_x3 * mango_core.TILE_SIZE, -2.0) {
         wall_half_w = std.f64.min(wall_half_w, gap_clamp_w)
     }
     let foot_half_w = std.f64.min(wall_half_w, PLAYER_FOOT_HALF_W)

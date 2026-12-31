@@ -1,4 +1,4 @@
-namespace mango_core
+namespace mango_legacy_2d
 
 pub const PLAYER_FRAME_W: f64 = 48.0
 pub const PLAYER_FRAME_H: f64 = 48.0
@@ -56,9 +56,9 @@ pub const CLIMB_SPEED: f64 = 80.0
 pub const CLIMB_H_SPEED: f64 = 80.0
 pub const CLIMB_GRAB_PAD: f64 = 4.0
 
-priv const PLATFORM_LIP_PAD_PX: f64 = PLATFORM_LIP_PAD_X * TILE_SIZE
+priv const PLATFORM_LIP_PAD_PX: f64 = PLATFORM_LIP_PAD_X * mango_core.TILE_SIZE
 priv const ACTOR_Z: f64 = FRONT_LANE_Z
-priv const PLAYER_HALF_H3: f64 = ((PLAYER_FRAME_H - PLAYER_FLOOR_SINK - PLAYER_PHYS_PAD_TOP) * 0.5) / TILE_SIZE
+priv const PLAYER_HALF_H3: f64 = ((PLAYER_FRAME_H - PLAYER_FLOOR_SINK - PLAYER_PHYS_PAD_TOP) * 0.5) / mango_core.TILE_SIZE
 
 @derive(Copy)
 pub struct PlayerInput {
@@ -135,7 +135,7 @@ pub struct MangoPlayer {
     pub landed_fp_idx: i32
     pub landed_bridge_idx: i32
     pub landed_bouncepad_idx: i32
-    pub grounded_surface: SurfaceMaterialId
+    pub grounded_surface: mango_core.SurfaceMaterialId
     pub active_lane_z: f64
     pub current_z: f64
     pub is_drowning: bool
@@ -259,8 +259,8 @@ priv fn pl_sign_f64(x: f64) -> i32 {
 
 pub fn MangoPlayer.from_level_doc(root: std.json.DocNode) -> MangoPlayer {
     let sc_f = pl_doc_f64_or(root, "screen_count", 4.0)
-    let sc_u = if sc_f >= 1.0 { std.f64.floor(sc_f).to_u32() } else { DEFAULT_SCREEN_COUNT }
-    let world_w = world_width_px(sc_u)
+    let sc_u = if sc_f >= 1.0 { std.f64.floor(sc_f).to_u32() } else { mango_core.DEFAULT_SCREEN_COUNT }
+    let world_w = mango_core.world_width_px(sc_u)
 
     let phys = CorePhysicsParams {
         walk_max_speed: pl_phys_param(root, "walk_max_speed", 100.0),
@@ -285,13 +285,13 @@ pub fn MangoPlayer.from_level_doc(root: std.json.DocNode) -> MangoPlayer {
                             let th = std.f64.max(1.0, std.f64.floor(pl_doc_f64_or(pn, "tile_height", 2.0)))
                             let tw = std.f64.max(1.0, std.f64.floor(pl_doc_f64_or(pn, "tile_width", 1.0)))
                             let px = pl_doc_f64_or(pn, "x", 0.0)
-                            let py = platform_top_y(th)
+                            let py = mango_core.platform_top_y(th)
                             let surf_s = pl_doc_str_or(pn, "surface", "")
                             platforms.push(PlayerPlatform {
                                 x: px,
                                 y: py,
-                                w: tw * TILE_SIZE,
-                                h: th * TILE_SIZE,
+                                w: tw * mango_core.TILE_SIZE,
+                                h: th * mango_core.TILE_SIZE,
                                 is_terrace: is_terrace_platform_fields(surf_s, tw),
                             })
                         }
@@ -332,7 +332,7 @@ pub fn MangoPlayer.from_level_doc(root: std.json.DocNode) -> MangoPlayer {
         biome_s == "magma_basalt" || biome_s == "obsidian_keep"
     }
 
-    let sp = effective_spawn(pl_doc_f64_or(root, "player_start_x", 0.0), pl_doc_f64_or(root, "player_start_y", 0.0))
+    let sp = mango_core.effective_spawn(pl_doc_f64_or(root, "player_start_x", 0.0), pl_doc_f64_or(root, "player_start_y", 0.0))
 
     let p = MangoPlayer {
         wx: 0.0,
@@ -416,7 +416,7 @@ pub fn MangoPlayer.from_level_doc(root: std.json.DocNode) -> MangoPlayer {
 }
 
 pub fn MangoPlayer.reset_to_spawn(mut p: MangoPlayer) {
-    p.wx = p.spawn_x + (TILE_SIZE - PLAYER_FRAME_W) * 0.5
+    p.wx = p.spawn_x + (mango_core.TILE_SIZE - PLAYER_FRAME_W) * 0.5
     p.wy = p.spawn_y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
     p.vx = 0.0
     p.vy = 0.0
@@ -512,7 +512,7 @@ priv fn clamp_world_x(mut p: MangoPlayer) {
 priv fn find_floor_gap(p: view MangoPlayer, cx: f64) -> i32 {
     for i in 0..p.floor_gaps.len() {
         let gx = p.floor_gaps[i]
-        if cx >= gx && cx < gx + FLOOR_GAP_W {
+        if cx >= gx && cx < gx + mango_core.FLOOR_GAP_W {
             return i.to_i32()
         }
     }
@@ -646,7 +646,7 @@ priv fn execute_water_skim(mut p: MangoPlayer) -> u32 {
     p.can_water_skim = false
     p.last_water_skimmed = true
     p.vy = WATER_SKIM_VY
-    let water_surf_y = GAME_H - WATER_ART_H
+    let water_surf_y = mango_core.GAME_H - WATER_ART_H
     if p.wy + PLAYER_FRAME_H * 0.5 > water_surf_y - 4.0 {
         p.wy = water_surf_y - 4.0 - PLAYER_FRAME_H * 0.5
     }
@@ -707,11 +707,11 @@ priv fn begin_drowning(mut p: MangoPlayer) -> u32 {
 priv fn climb_grab_rect(src: u8, entry: PlayerClimbable) -> (f64, f64, f64, f64) {
     let tc = (entry.tile_count - 1).to_f64()
     if src == 0u8 {
-        (entry.x - CLIMB_GRAB_PAD, entry.y, VINE_W + 2.0 * CLIMB_GRAB_PAD, tc * VINE_STEP + VINE_H)
+        (entry.x - CLIMB_GRAB_PAD, entry.y, mango_core.VINE_W + 2.0 * CLIMB_GRAB_PAD, tc * mango_core.VINE_STEP + mango_core.VINE_H)
     } else if src == 1u8 {
-        (entry.x - CLIMB_GRAB_PAD, entry.y, LADDER_W + 2.0 * CLIMB_GRAB_PAD, tc * LADDER_STEP + LADDER_H)
+        (entry.x - CLIMB_GRAB_PAD, entry.y, mango_core.LADDER_W + 2.0 * CLIMB_GRAB_PAD, tc * mango_core.LADDER_STEP + mango_core.LADDER_H)
     } else {
-        (entry.x - CLIMB_GRAB_PAD, entry.y, ROPE_W + 2.0 * CLIMB_GRAB_PAD, tc * ROPE_STEP + ROPE_H)
+        (entry.x - CLIMB_GRAB_PAD, entry.y, mango_core.ROPE_W + 2.0 * CLIMB_GRAB_PAD, tc * mango_core.ROPE_STEP + mango_core.ROPE_H)
     }
 }
 
@@ -749,7 +749,7 @@ priv fn try_grab_in_slice(mut p: MangoPlayer, src: u8, items: [PlayerClimbable],
 priv fn try_grab_climbable(mut p: MangoPlayer, descending: bool) -> bool {
     if descending {
         let pcx = p.wx + PLAYER_FRAME_W * 0.5
-        if find_floor_gap(p, pcx) < 0 && p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK >= FLOOR_Y - 1.0 {
+        if find_floor_gap(p, pcx) < 0 && p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK >= mango_core.FLOOR_Y - 1.0 {
             return false
         }
     }
@@ -795,7 +795,7 @@ priv fn update_climbing(mut p: MangoPlayer, dt: f64, phys: view PhysicsWorld) {
 
     let g = climb_grab_rect(p.climb_source, entry)
     let climb_top = std.f64.max(g.1, 16.0)
-    let climb_bot = std.f64.min(g.1 + g.3, FLOOR_Y)
+    let climb_bot = std.f64.min(g.1 + g.3, mango_core.FLOOR_Y)
 
     if std.f64.abs(p.vy) > 2.0 && std.f64.abs(p.vx) < 2.0 {
         let target_wx = g.0 + g.2 * 0.5 - PLAYER_FRAME_W * 0.5
@@ -824,9 +824,9 @@ priv fn update_climbing(mut p: MangoPlayer, dt: f64, phys: view PhysicsWorld) {
             if found_adj {
                 let margin = std.f64.min(12.0, adj.w * 0.25)
                 let target_cx = std.f64.clamp(p.wx + PLAYER_FRAME_W * 0.5, adj.x + margin, adj.x + adj.w - margin)
-                let top_y3 = (GAME_H - adj.y) / TILE_SIZE
+                let top_y3 = (mango_core.GAME_H - adj.y) / mango_core.TILE_SIZE
                 let mantle_z = if adj.is_terrace { FRONT_LANE_Z } else { PILLAR_TOP_Z }
-                if phys.has_headroom_at(target_cx / TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, mantle_z) {
+                if phys.has_headroom_at(target_cx / mango_core.TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, mantle_z) {
                     p.on_vine = false
                     p.on_ground = false
                     p.active_lane_z = mantle_z
@@ -848,9 +848,9 @@ priv fn update_climbing(mut p: MangoPlayer, dt: f64, phys: view PhysicsWorld) {
 
     let pcx = p.wx + PLAYER_FRAME_W * 0.5
     let feet_y = p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK
-    if find_floor_gap(p, pcx) < 0 && feet_y >= FLOOR_Y - 0.5 {
-        p.wy = FLOOR_Y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
-        feet_y = FLOOR_Y
+    if find_floor_gap(p, pcx) < 0 && feet_y >= mango_core.FLOOR_Y - 0.5 {
+        p.wy = mango_core.FLOOR_Y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
+        feet_y = mango_core.FLOOR_Y
         if p.vy > 0.0 {
             p.on_vine = false
             p.on_ground = true
@@ -892,7 +892,7 @@ priv fn apply_horizontal_motion(mut p: MangoPlayer, dt: f64, prev_ground: bool, 
     let fric_mul = 1.0
     let cacc_mul = 1.0
     if prev_ground {
-        let sp = get_surface_physics(p.grounded_surface)
+        let sp = mango_core.get_surface_physics(p.grounded_surface)
         accel_mul = sp.accel_mul
         fric_mul = sp.friction_mul
         cacc_mul = sp.counter_accel_mul
@@ -968,14 +968,14 @@ priv fn resolve_physics_lane_z(mut p: MangoPlayer, eff_prev_bottom: f64, dx_px: 
     let has_bridge = false
     let bridge_y = 0.0
     for br in ents.bridges {
-        let bw = br.brick_count.to_f64() * BRIDGE_TILE_W
+        let bw = br.brick_count.to_f64() * mango_core.BRIDGE_TILE_W
         if pcx >= br.x - 14.0 && pcx <= br.x + bw + 14.0 {
             bridge_y = br.base_y; has_bridge = true; break
         }
     }
     if !has_bridge {
         for br in ents.bridges {
-            let bw = br.brick_count.to_f64() * BRIDGE_TILE_W
+            let bw = br.brick_count.to_f64() * mango_core.BRIDGE_TILE_W
             if next_pcx >= br.x - 14.0 && next_pcx <= br.x + bw + 14.0 {
                 bridge_y = br.base_y; has_bridge = true; break
             }
@@ -1071,7 +1071,7 @@ priv fn detect_grounded_support(mut p: MangoPlayer, ents: view SandboxEntities) 
     }
     for i in 0..ents.bridges.len() {
         let br: view BridgeState = ents.bridges[i]
-        if p_right > br.x && p_left < br.x + br.brick_count.to_f64() * BRIDGE_TILE_W &&
+        if p_right > br.x && p_left < br.x + br.brick_count.to_f64() * mango_core.BRIDGE_TILE_W &&
            ents.bridge_has_solid_at(i, pcx) && std.f64.abs(feet_y - br.base_y) <= 3.5 {
             p.landed_bridge_idx = i.to_i32()
             if feet_y > br.base_y { p.wy = br.base_y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK }
@@ -1096,7 +1096,7 @@ priv fn try_ledge_step_micro_assist(
     let p_left = p.wx + PLAYER_PHYS_PAD_X
     let p_right = p.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X
     let pcx = p.wx + PLAYER_FRAME_W * 0.5
-    let wall_reach_px = (PLAYER_WALL_HALF_W + PLATFORM_LIP_PAD_X) * TILE_SIZE + 2.7
+    let wall_reach_px = (PLAYER_WALL_HALF_W + PLATFORM_LIP_PAD_X) * mango_core.TILE_SIZE + 2.7
 
     for plat in p.platforms {
         if !plat.is_terrace && cur_z3 > PILLAR_VISUAL_FRONT_Z + PLAYER_COLLIDER_HZ { continue }
@@ -1107,8 +1107,8 @@ priv fn try_ledge_step_micro_assist(
                         pcx <= plat.x + plat.w + wall_reach_px + 4.0 && pcx >= plat.x + plat.w - 8.0
         if app_left || app_right {
             let step_cx = if app_left { std.f64.max(pcx + 5.0, plat.x - 1.0) } else { std.f64.min(pcx - 5.0, plat.x + plat.w + 1.0) }
-            let top_y3 = (GAME_H - plat.y) / TILE_SIZE
-            if phys.has_headroom_at(step_cx / TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3) {
+            let top_y3 = (mango_core.GAME_H - plat.y) / mango_core.TILE_SIZE
+            if phys.has_headroom_at(step_cx / mango_core.TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3) {
                 p.wx = step_cx - PLAYER_FRAME_W * 0.5
                 p.wy = plat.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
                 p.vy = 0.0
@@ -1125,8 +1125,8 @@ priv fn try_ledge_step_micro_assist(
             if !(fp.active && !fp.falling && fp.p_switch_solid) { continue }
             if p_right > fp.x - 2.0 && p_left < fp.x + fp.w + 2.0 &&
                prev_bottom <= fp.y + 4.0 && feet_y > fp.y && feet_y <= fp.y + LEDGE_AUTO_VAULT_TOL_PX {
-                let top_y3 = (GAME_H - fp.y) / TILE_SIZE
-                if phys.has_headroom_at(pcx / TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3) {
+                let top_y3 = (mango_core.GAME_H - fp.y) / mango_core.TILE_SIZE
+                if phys.has_headroom_at(pcx / mango_core.TILE_SIZE, top_y3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3) {
                     p.wy = fp.y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
                     p.vy = 0.0
                     p.on_ground = true
@@ -1143,13 +1143,13 @@ priv fn try_ledge_step_micro_assist(
 pub fn MangoPlayer.carry_by(mut p: MangoPlayer, mut phys: PhysicsWorld, dx: f64, dy: f64, has_ignore: bool, ignore_slot: u64) {
     if std.f64.abs(dx) > 0.000001 || std.f64.abs(dy) > 0.000001 {
         let cur_feet_y = p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK
-        let cur_x3 = (p.wx + PLAYER_FRAME_W * 0.5) / TILE_SIZE
-        let cur_y3 = (GAME_H - cur_feet_y) / TILE_SIZE + PLAYER_HALF_H3
+        let cur_x3 = (p.wx + PLAYER_FRAME_W * 0.5) / mango_core.TILE_SIZE
+        let cur_y3 = (mango_core.GAME_H - cur_feet_y) / mango_core.TILE_SIZE + PLAYER_HALF_H3
         if has_ignore { phys.set_kinematic_player_solid(ignore_slot, false) }
-        let mr = phys.move_player(cur_x3, cur_y3, dx / TILE_SIZE, -dy / TILE_SIZE, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, p.active_lane_z, p.active_lane_z)
+        let mr = phys.move_player(cur_x3, cur_y3, dx / mango_core.TILE_SIZE, -dy / mango_core.TILE_SIZE, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, p.active_lane_z, p.active_lane_z)
         if has_ignore { phys.set_kinematic_player_solid(ignore_slot, true) }
-        let next_wx = mr.x3 * TILE_SIZE - PLAYER_FRAME_W * 0.5
-        let next_feet_y = GAME_H - (mr.y3 - PLAYER_HALF_H3) * TILE_SIZE
+        let next_wx = mr.x3 * mango_core.TILE_SIZE - PLAYER_FRAME_W * 0.5
+        let next_feet_y = mango_core.GAME_H - (mr.y3 - PLAYER_HALF_H3) * mango_core.TILE_SIZE
         let next_wy = next_feet_y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
         p.platform_carry_dx = p.platform_carry_dx + (next_wx - p.wx)
         p.platform_carry_dy = p.platform_carry_dy + (next_wy - p.wy)
@@ -1415,10 +1415,10 @@ pub fn MangoPlayer.step(
         }
     }
 
-    let cur_x3 = (p.wx + PLAYER_FRAME_W * 0.5) / TILE_SIZE
-    let cur_y3 = (GAME_H - eff_prev_bottom) / TILE_SIZE + PLAYER_HALF_H3
-    let dx3 = (p.vx * dt) / TILE_SIZE
-    let dy3 = (-p.vy * dt) / TILE_SIZE
+    let cur_x3 = (p.wx + PLAYER_FRAME_W * 0.5) / mango_core.TILE_SIZE
+    let cur_y3 = (mango_core.GAME_H - eff_prev_bottom) / mango_core.TILE_SIZE + PLAYER_HALF_H3
+    let dx3 = (p.vx * dt) / mango_core.TILE_SIZE
+    let dy3 = (-p.vy * dt) / mango_core.TILE_SIZE
     if riding_float_stick && dy3 > -0.016 { dy3 = -0.016 }
     let lane = resolve_physics_lane_z(mut p, eff_prev_bottom, p.vx * dt, ents)
     let cur_z3 = lane.0
@@ -1428,8 +1428,8 @@ pub fn MangoPlayer.step(
     if mr.grounded {
         p.grounded_surface = mr.grounded_surface
     }
-    p.wx = mr.x3 * TILE_SIZE - PLAYER_FRAME_W * 0.5
-    let next_feet_y = GAME_H - (mr.y3 - PLAYER_HALF_H3) * TILE_SIZE
+    p.wx = mr.x3 * mango_core.TILE_SIZE - PLAYER_FRAME_W * 0.5
+    let next_feet_y = mango_core.GAME_H - (mr.y3 - PLAYER_HALF_H3) * mango_core.TILE_SIZE
     p.wy = next_feet_y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
 
     if (mr.hit_wall_left && p.vx < 0.0) || (mr.hit_wall_right && p.vx > 0.0) {
@@ -1449,10 +1449,10 @@ pub fn MangoPlayer.step(
             let pref = if p.move_dir != 0 { p.move_dir }
                        else if std.f64.abs(p.vx) > 5.0 { pl_sign_f64(p.vx) }
                        else if p.facing_left { -1 } else { 1 }
-            let sr = phys.try_ceiling_corner_slip(mr.x3, cur_y3, dy3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3, CORNER_SLIP_MAX_PX / TILE_SIZE, pref)
+            let sr = phys.try_ceiling_corner_slip(mr.x3, cur_y3, dy3, PLAYER_WALL_HALF_W, PLAYER_HALF_H3, cur_z3, CORNER_SLIP_MAX_PX / mango_core.TILE_SIZE, pref)
             if sr.slipped {
-                p.wx = sr.x3 * TILE_SIZE - PLAYER_FRAME_W * 0.5
-                let s_feet = GAME_H - (sr.y3 - PLAYER_HALF_H3) * TILE_SIZE
+                p.wx = sr.x3 * mango_core.TILE_SIZE - PLAYER_FRAME_W * 0.5
+                let s_feet = mango_core.GAME_H - (sr.y3 - PLAYER_HALF_H3) * mango_core.TILE_SIZE
                 p.wy = s_feet - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
                 p.last_corner_slip_dir = sr.dir
                 slipped = true
@@ -1468,8 +1468,8 @@ pub fn MangoPlayer.step(
         if !p.was_on_ground && p.on_ground && p.landed_fp_idx < 0 && p.landed_bridge_idx < 0 {
             let cur_feet = p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK
             let cx = p.wx + PLAYER_FRAME_W * 0.5
-            if find_floor_gap(p, cx) < 0 && cur_feet < FLOOR_Y - 0.4 && FLOOR_Y - cur_feet <= 3.5 {
-                p.wy = FLOOR_Y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
+            if find_floor_gap(p, cx) < 0 && cur_feet < mango_core.FLOOR_Y - 0.4 && mango_core.FLOOR_Y - cur_feet <= 3.5 {
+                p.wy = mango_core.FLOOR_Y - PLAYER_FRAME_H + PLAYER_FLOOR_SINK
             } else {
                 let p_left = p.wx + PLAYER_PHYS_PAD_X
                 let p_right = p.wx + PLAYER_FRAME_W - PLAYER_PHYS_PAD_X
@@ -1510,7 +1510,7 @@ pub fn MangoPlayer.step(
 
     let post_feet_y = p.wy + PLAYER_FRAME_H - PLAYER_FLOOR_SINK
     if !p.on_ground && !p.on_vine && !p.is_ground_pounding && !p.is_fast_falling && !p.is_drowning &&
-       p.water_skim_timer <= 0.0 && p.vy > 45.0 && post_feet_y < FLOOR_Y - 4.0 && touching_wall_dir != 0 {
+       p.water_skim_timer <= 0.0 && p.vy > 45.0 && post_feet_y < mango_core.FLOOR_Y - 4.0 && touching_wall_dir != 0 {
         p.is_wall_sliding = true
         p.wall_slide_dir = touching_wall_dir
         p.wall_coyote_timer = WALL_COYOTE_TIME
@@ -1594,7 +1594,7 @@ pub fn MangoPlayer.step(
         p.gp_cooldown = 0.25
         ev = ev | EV_GP
     } else if !p.was_on_ground && p.on_ground && pre_impact_vy > 75.0 {
-        let sp = get_surface_physics(p.grounded_surface)
+        let sp = mango_core.get_surface_physics(p.grounded_surface)
         if sp.bounce_restitution > 0.0 && pre_impact_vy > 195.0 && !p.down_prev {
             p.on_ground = false
             p.vy = -std.f64.min(265.0, std.f64.max(115.0, pre_impact_vy * sp.bounce_restitution * 2.1))
@@ -1611,7 +1611,7 @@ pub fn MangoPlayer.step(
 
     let pcx = p.wx + PLAYER_FRAME_W * 0.5
     let pcy = p.wy + PLAYER_FRAME_H * 0.5
-    let water_surf_y = GAME_H - WATER_ART_H
+    let water_surf_y = mango_core.GAME_H - WATER_ART_H
     let in_gap = find_floor_gap(p, pcx) >= 0 && pcy > water_surf_y
     if !p.is_drowning && in_gap {
         if p.active_fluid_is_lava {

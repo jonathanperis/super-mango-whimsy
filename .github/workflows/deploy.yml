@@ -42,6 +42,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld
 
+      - name: Cache Binaryen version_133 (wasm-opt)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/binaryen-version_133
+          key: binaryen-version_133-${{ runner.os }}-x86_64
+
+      - name: Install Binaryen version_133 (wasm-opt)
+        run: |
+          set -euo pipefail
+          BIN_DIR="$HOME/.local/binaryen-version_133"
+          if [ ! -x "$BIN_DIR/bin/wasm-opt" ]; then
+            URL="https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz"
+            EXPECTED="2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489"
+            curl -fsSL "$URL" -o /tmp/binaryen.tar.gz
+            echo "${EXPECTED}  /tmp/binaryen.tar.gz" | sha256sum -c -
+            mkdir -p "$BIN_DIR" /tmp/binaryen-extract
+            tar -xzf /tmp/binaryen.tar.gz -C /tmp/binaryen-extract
+            mv /tmp/binaryen-extract/binaryen-version_133/* "$BIN_DIR/"
+            rm -rf /tmp/binaryen.tar.gz /tmp/binaryen-extract
+          fi
+          echo "$BIN_DIR/bin" >> "$GITHUB_PATH"
+          "$BIN_DIR/bin/wasm-opt" --version
+
       - name: Cache Blood 0.0.22 toolchain and packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -89,7 +112,7 @@ jobs:
           blood lint pkg/ tools/ apps/
           blood test --skip-tag display
           blood test --asan pkg/mango_steam/
-          for fn in mango_core.sum_clamped_spans mango_core.fnv1a_64_bytes mango_core.sweep_horiz_aabb_slice; do
+          for fn in mango_core.sum_clamped_spans mango_core.fnv1a_64_bytes mango_legacy_2d.sweep_horiz_aabb_slice; do
             PROVE_OUT="$(blood profile "$fn" --prove)"
             echo "$PROVE_OUT"
             echo "$PROVE_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'

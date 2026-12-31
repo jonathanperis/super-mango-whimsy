@@ -1105,7 +1105,7 @@ priv fn q6_str(v: f64) -> str {
 priv fn build_trace_line(
     f_idx: u64,
     inp_mask: u32,
-    p: view mango_core.MangoPlayer,
+    p: view mango_legacy_2d.MangoPlayer,
     ev_bits: u32,
     cb_order_key_first: bool,
 ) -> str {
@@ -1116,17 +1116,17 @@ priv fn build_trace_line(
     else if p.wall_slide_dir > 0 { flags.push("wall_slide_r") }
     if p.is_crouching { flags.push("crouch") }
     if p.is_rolling { flags.push("roll") }
-    if cb_order_key_first && (ev_bits & mango_core.EV_KEY) != 0u32 { flags.push("cb_key") }
-    if (ev_bits & mango_core.EV_JUMP) != 0u32 { flags.push("cb_jump") }
-    if (ev_bits & mango_core.EV_BOUNCE_SMALL) != 0u32 { flags.push("cb_bounce_small") }
-    if (ev_bits & mango_core.EV_BOUNCE_MEDIUM) != 0u32 { flags.push("cb_bounce_medium") }
-    if (ev_bits & mango_core.EV_BOUNCE_HIGH) != 0u32 { flags.push("cb_bounce_high") }
-    if (ev_bits & mango_core.EV_GP) != 0u32 { flags.push("cb_gp") }
-    if (ev_bits & mango_core.EV_LAND) != 0u32 { flags.push("cb_land") }
-    if (ev_bits & mango_core.EV_LAVA_SEAR) != 0u32 { flags.push("cb_lava_sear") }
-    if (ev_bits & mango_core.EV_SPLASH) != 0u32 { flags.push("cb_splash") }
-    if (ev_bits & mango_core.EV_FELL) != 0u32 { flags.push("cb_fell") }
-    if !cb_order_key_first && (ev_bits & mango_core.EV_KEY) != 0u32 { flags.push("cb_key") }
+    if cb_order_key_first && (ev_bits & mango_legacy_2d.EV_KEY) != 0u32 { flags.push("cb_key") }
+    if (ev_bits & mango_legacy_2d.EV_JUMP) != 0u32 { flags.push("cb_jump") }
+    if (ev_bits & mango_legacy_2d.EV_BOUNCE_SMALL) != 0u32 { flags.push("cb_bounce_small") }
+    if (ev_bits & mango_legacy_2d.EV_BOUNCE_MEDIUM) != 0u32 { flags.push("cb_bounce_medium") }
+    if (ev_bits & mango_legacy_2d.EV_BOUNCE_HIGH) != 0u32 { flags.push("cb_bounce_high") }
+    if (ev_bits & mango_legacy_2d.EV_GP) != 0u32 { flags.push("cb_gp") }
+    if (ev_bits & mango_legacy_2d.EV_LAND) != 0u32 { flags.push("cb_land") }
+    if (ev_bits & mango_legacy_2d.EV_LAVA_SEAR) != 0u32 { flags.push("cb_lava_sear") }
+    if (ev_bits & mango_legacy_2d.EV_SPLASH) != 0u32 { flags.push("cb_splash") }
+    if (ev_bits & mango_legacy_2d.EV_FELL) != 0u32 { flags.push("cb_fell") }
+    if !cb_order_key_first && (ev_bits & mango_legacy_2d.EV_KEY) != 0u32 { flags.push("cb_key") }
 
     let flags_csv = ""
     for i in 0..flags.len() {
@@ -1154,7 +1154,7 @@ pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std
                         let sid = doc_str_or(sc, "id", "sc_${si}")
                         let want_fnv = doc_str_or(sc, "fnv1a64", "")
                         let lvl = match sc.get("level") { .Some(l) => l, .None => { fails.push("${sid}: missing level"); continue } }
-                        let phys = mango_core.PhysicsWorld.from_level_doc(lvl)
+                        let phys = mango_legacy_2d.PhysicsWorld.from_level_doc(lvl)
                         match sc.get("extraBoxes") {
                             .Some(ebs) => {
                                 if ebs.is_array() {
@@ -1182,11 +1182,11 @@ pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std
                                        sid == "crumble_bridge_collapse" || sid == "p_switch_toggle" ||
                                        sid == "key_door_unlock"
                         let ents = if use_ents {
-                            mango_core.SandboxEntities.from_level_doc(lvl, mut phys)
+                            mango_legacy_2d.SandboxEntities.from_level_doc(lvl, mut phys)
                         } else {
-                            mango_core.SandboxEntities.empty()
+                            mango_legacy_2d.SandboxEntities.empty()
                         }
-                        let player = mango_core.MangoPlayer.from_level_doc(lvl)
+                        let player = mango_legacy_2d.MangoPlayer.from_level_doc(lvl)
 
                         // Per-scenario exact setup overrides from export-blood-parity-kit.mjs
                         if sid == "jump_buffer" {
@@ -1238,8 +1238,8 @@ pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std
                             player.vy = 0.0
                             player.on_ground = true
                             player.was_on_ground = true
-                            player.active_lane_z = mango_core.PILLAR_TOP_Z
-                            player.current_z = mango_core.PILLAR_TOP_Z
+                            player.active_lane_z = mango_legacy_2d.PILLAR_TOP_Z
+                            player.current_z = mango_legacy_2d.PILLAR_TOP_Z
                         } else if sid == "ice_traction_and_fluid_hazard" {
                             player.wx = 80.0
                             player.wy = mango_core.platform_top_y(1.0) - 32.0
@@ -1257,8 +1257,8 @@ pub fn verify_physics_traces_60hz() -> Vec<str> needs { std.sys.Fs } fails { std
                                     match farr.at(fi) {
                                         .Some(fr) => {
                                             let mask = doc_u64_or(fr, "input", 0u64).to_u32()
-                                            let inp = mango_core.PlayerInput.from_bitmask(mask)
-                                            let ev_bits = mango_core.step_simulation_tick(mut player, mut phys, mut ents, dt, inp)
+                                            let inp = mango_legacy_2d.PlayerInput.from_bitmask(mask)
+                                            let ev_bits = mango_legacy_2d.step_simulation_tick(mut player, mut phys, mut ents, dt, inp)
                                             let line = build_trace_line(fi, mask, player, ev_bits, true)
                                             if fi > 0u64 { lines.push("\n") }
                                             lines.push(line)

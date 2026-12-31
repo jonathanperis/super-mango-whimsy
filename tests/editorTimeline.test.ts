@@ -334,7 +334,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('EditorStore Labeled History Timeline & jumpToHistory', () => {
-  test('tracks descriptive labels across 6 edits and jumps forward/backward cleanly with single notify', () => {
+  test('tracks descriptive labels across 6 edits and jumps forward/backward cleanly with single notify', async () => {
     const store = new EditorStore(createBlankLevel({ id: 'timeline_test', name: 'Timeline Stage' }));
     store.setSnapToGrid(false);
 
@@ -454,7 +454,7 @@ describe('EditorStore Labeled History Timeline & jumpToHistory', () => {
     store.setCreatorLocked(false);
     expect(store.jumpToHistory(3)).toBe(true);
     expect(JSON.stringify(store.level)).toBe(snapshots[3]);
-    store.appendComposerSegment('timber_saw_mill');
+    await store.appendComposerSegment('timber_saw_mill');
     const afterBranch = store.getHistoryTimeline();
     expect(afterBranch.length).toBe(5);
     expect(afterBranch[4].isCurrent).toBe(true);

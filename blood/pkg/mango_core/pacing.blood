@@ -313,14 +313,17 @@ priv struct PlatGeom {
     is_pillar: bool
 }
 
+priv const DEFAULT_GRAVITY: f64 = 800.0
+priv const DEFAULT_JUMP_VY: f64 = -325.0
+
 /// Exact port of `auditLevelReachability` (`src/editor/pacingAnalyzer.ts:99-215`).
 pub fn audit_level_reachability_from_doc(root: std.json.DocNode) -> Vec<ReachabilityFinding> {
     let findings: Vec<ReachabilityFinding> = []
     let total_screens = screen_count_of(root)
 
     let run_max_speed = 250.0
-    let jump_speed = std.f64.abs(JUMP_VY)
-    let gravity = GRAVITY
+    let jump_speed = std.f64.abs(DEFAULT_JUMP_VY)
+    let gravity = DEFAULT_GRAVITY
     match root.get("physics") {
         .Some(phys) => {
             if phys.is_object() {

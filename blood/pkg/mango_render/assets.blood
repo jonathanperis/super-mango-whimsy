@@ -1284,11 +1284,8 @@ pub fn AssetBank.register_ktx2(mut bank: AssetBank, key: str, bytes: [u8]) -> bo
                 let sizes: Vec<u64> = Vec.with_capacity(tex.levels.len())
                 for i in 0..tex.levels.len() {
                     offsets.push(packed.len())
-                    let sz = tex.levels[i].data.len()
-                    sizes.push(sz)
-                    for bi in 0..sz {
-                        packed.push(tex.levels[i].data[bi])
-                    }
+                    sizes.push(tex.levels[i].data.len())
+                    packed.append_copy(tex.levels[i].data)
                 }
                 uploaded = fletch_2d.load_texture_compressed(tex.width, tex.height, tex.format, packed, offsets, sizes)
             }
@@ -1770,6 +1767,22 @@ priv fn make_proc_cascade_tex(size: u32) -> image.Image {
         }
     }
     image.Image { w: size, h: size, pixels: move px }
+}
+
+/// Minimal `2×2` neutral texture fallbacks for Web boot where real GLBs & WebPs load before frame 1.
+pub fn AssetBank.populate_web_minimal_fallbacks(mut bank: AssetBank) needs { fletch_2d.Draw } {
+    let flat_nrm = fletch_2d.load_texture_from_image(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(128u8, 128u8, 255u8)))
+    let grass_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(92u8, 194u8, 78u8)))
+    let casc_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(120u8, 210u8, 245u8)))
+    let white_h = fletch_2d.load_texture_from_image(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(128u8, 128u8, 128u8)))
+    let earth_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(199u8, 145u8, 117u8)))
+    let wood_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)))
+    bank.textures.push(TextureEntry { key: "craft_clay_detail_normal", id: flat_nrm })
+    bank.textures.push(TextureEntry { key: "grass_turf_albedo", id: grass_tex })
+    bank.textures.push(TextureEntry { key: "waterfall_cascade", id: casc_tex })
+    bank.textures.push(TextureEntry { key: "organic_earth_height", id: white_h })
+    bank.textures.push(TextureEntry { key: "organic_earth_albedo", id: earth_tex })
+    bank.textures.push(TextureEntry { key: "carved_wood_albedo", id: wood_tex })
 }
 
 /// Populates lightweight procedural `32×32` textures & meshes so pure `Headless.Software` tests

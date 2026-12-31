@@ -10,7 +10,7 @@ import {
   STARTER_TEMPLATES,
   listWorld1Templates,
 } from '../catalog';
-import { COMPOSER_SEGMENTS, COURSE_RECIPES } from '../composer';
+import { COMPOSER_SEGMENTS_META as COMPOSER_SEGMENTS, COURSE_RECIPES } from '../composerMeta';
 import { searchEntities, type EditorStore } from '../state';
 import type { StudioHostActions, StudioModalKind, StudioViewMode } from '../chrome';
 import type { CameraPresetId } from '../viewport3d';
@@ -183,10 +183,11 @@ export function renderCommandPaletteModal(modalBackdrop: HTMLElement, ctx: Palet
       hint: `${r.parTime}s`,
       disabled: locked,
       run: () => {
-        const gen = ctx.store.generateCourseFromRecipe(r.id);
-        ctx.actions.onFitCourse();
-        if (ctx.actions.onEntityAudioCue) ctx.actions.onEntityAudioCue('prefab');
-        ctx.setSavedToast(`Generated "${gen.name}" (${gen.screen_count} screens)`, 'ok');
+        void ctx.store.generateCourseFromRecipe(r.id).then((gen) => {
+          ctx.actions.onFitCourse();
+          if (ctx.actions.onEntityAudioCue) ctx.actions.onEntityAudioCue('prefab');
+          ctx.setSavedToast(`Generated "${gen.name}" (${gen.screen_count} screens)`, 'ok');
+        });
       },
     });
   }
@@ -197,10 +198,11 @@ export function renderCommandPaletteModal(modalBackdrop: HTMLElement, ctx: Palet
       hint: `${seg.screens} sc`,
       disabled: locked,
       run: () => {
-        const res = ctx.store.appendComposerSegment(seg.id);
-        ctx.actions.onPanToX(Math.round(res.startX + Math.min(360, (res.endX - res.startX) * 0.4)));
-        if (ctx.actions.onEntityAudioCue) ctx.actions.onEntityAudioCue('prefab');
-        ctx.setSavedToast(`Appended ${seg.name} at ${res.startX}px`, 'ok');
+        void ctx.store.appendComposerSegment(seg.id).then((res) => {
+          ctx.actions.onPanToX(Math.round(res.startX + Math.min(360, (res.endX - res.startX) * 0.4)));
+          if (ctx.actions.onEntityAudioCue) ctx.actions.onEntityAudioCue('prefab');
+          ctx.setSavedToast(`Appended ${seg.name} at ${res.startX}px`, 'ok');
+        });
       },
     });
   }
