@@ -1098,7 +1098,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let skinPalBlk = allocBlk(e, INIT_SKIN_PALS * 4096);
     let skinBindBlk = allocBlk(e, INIT_SKIN_BINDS * 12);
 
-    const createFlags = (opts.startInStudio ? 1 : 0) | 2;
+    const deferInitStage = !opts.startInStudio && Boolean(requestedPack || requestedLevel || (requestedStage && requestedStage !== 'w1_p1'));
+    const createFlags = (opts.startInStudio ? 1 : 0) | 2 | (deferInitStage ? 4 : 0);
     handle = e.mango_web_create(initSize.w, initSize.h, createFlags, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
     e.mango_web_set_epoch_ms?.(handle, Date.now());
@@ -1355,6 +1356,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return withTempBytes(e, encoder.encode(payload), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
     };
     if (!opts.startInStudio) {
+      let loadedRequestedStage = !deferInitStage;
       if (requestedPack) {
         try {
           const pack = await decodePackShareCode(requestedPack);
@@ -1369,6 +1371,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               activeCustomLevel = firstStage;
               activeLevelCode = null;
               qa.stageId = firstStage.id || `${pack.id}_p1`;
+              loadedRequestedStage = true;
             }
           } else {
             errors.push('URL ?pack= contained no stages');
@@ -1398,17 +1401,23 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         } else if (decodedLevel) {
           activeCustomLevel = decodedLevel;
           qa.stageId = decodedLevel.id || 'custom_stage';
+          loadedRequestedStage = true;
         } else {
           activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
           qa.stageId = 'custom_stage';
+          loadedRequestedStage = true;
         }
       } else if (requestedStage && requestedStage !== 'w1_p1') {
         const targetBiome = biomeFromStageId(requestedStage);
         await ensureExtraModels();
         if (targetBiome > 0) await ensureBiomeTextures(targetBiome);
-        withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
-          e.mango_web_select_stage(handle, p, n);
+        const ok = withTempBytes(e, encoder.encode(requestedStage), (p, n) => {
+          return e.mango_web_select_stage(handle, p, n);
         });
+        if (ok) loadedRequestedStage = true;
+      }
+      if (!loadedRequestedStage) {
+        withTempBytes(e, encoder.encode('w1_p1'), (p, n) => e.mango_web_select_stage(handle, p, n));
       }
     }
 

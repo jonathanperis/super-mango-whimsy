@@ -918,6 +918,10 @@ pub fn DioramaRenderer.sync_dynamic_rts(mut r: DioramaRenderer) needs { fletch_2
 }
 
 pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    DioramaRenderer.create_ex(config, move stage, false)
+}
+
+pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: StageVisualData, defer_stage_build: bool) -> DioramaRenderer needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     apply_world1_act_profile(mut palette, stage.phase_code)
     if stage.has_fluid_override {
@@ -926,10 +930,19 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     apply_atmosphere_overrides_to_palette(mut palette, stage.atmosphere)
     let shaders = ShaderBank.load()
     shaders.apply_biome_palette(palette)
-    let avoid_xs = collect_flora_avoid_xs_px(stage)
-    let terrain = build_stage_terrain_gpu_for_stage(stage, palette, avoid_xs)
-    shaders.apply_water_gaps(terrain.gap_centers_x)
-    let kit = build_biome_kit_gpu_ex(stage, false)
+    let terrain = if defer_stage_build {
+        TerrainGpuBuffers.empty()
+    } else {
+        let avoid_xs = collect_flora_avoid_xs_px(stage)
+        let built = build_stage_terrain_gpu_for_stage(stage, palette, avoid_xs)
+        shaders.apply_water_gaps(built.gap_centers_x)
+        built
+    }
+    let kit = if defer_stage_build {
+        BiomeKitGpu.empty()
+    } else {
+        build_biome_kit_gpu_ex(stage, false)
+    }
     let shared_kit = build_shared_kit_meshes()
     let light_mgr = mango_core.LocalLightManager.new()
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
@@ -1010,7 +1023,11 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
         fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
 
-    let env_map_tex = build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
+    let env_map_tex = if defer_stage_build {
+        fletch_core.TextureId.NONE
+    } else {
+        build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
+    }
     let wonder_env_map_tex = build_wonder_env_map(config.enable_hdr_postfx)
 
     DioramaRenderer {
