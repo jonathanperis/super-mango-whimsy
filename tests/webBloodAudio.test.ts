@@ -624,4 +624,88 @@ describe('BloodWebAudio PR #30 parity', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  test('Wave 43a F12: setBiome while suspended never poisons activeBiome and storage event syncs mute', async () => {
+    const env = createMockAudioEnv();
+    const stateListeners = new Set<() => void>();
+    const storageListeners = new Set<(ev: StorageEvent) => void>();
+    let allowResume = false;
+    class DeferredResumeAudioContext extends env.MockAudioContext {
+      constructor() {
+        super();
+        this.state = 'suspended';
+      }
+      addEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.add(fn);
+      }
+      removeEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.delete(fn);
+      }
+      override async resume() {
+        if (allowResume) {
+          this.state = 'running';
+          for (const fn of stateListeners) fn();
+        }
+      }
+    }
+
+    const storageMap = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    const prevLS = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => storageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => { storageMap.set(k, v); },
+      removeItem: (k: string) => { storageMap.delete(k); },
+    };
+    (globalThis as { window?: unknown }).window = {
+      AudioContext: DeferredResumeAudioContext,
+      addEventListener: (name: string, fn: (ev: StorageEvent) => void) => {
+        if (name === 'storage') storageListeners.add(fn);
+      },
+      removeEventListener: (name: string, fn: (ev: StorageEvent) => void) => {
+        if (name === 'storage') storageListeners.delete(fn);
+      },
+    };
+    globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })) as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      const muteEvents: boolean[] = [];
+      audio.setOnMuteChange((m) => muteEvents.push(m));
+
+      // Calling setBiome while context is still suspended must defer cleanly and leave activeBiome=-1
+      audio.unlock(0, true);
+      await audio.setBiome(0);
+      expect(audio.getDiagnostics().state).toBe('suspended');
+      expect(audio.getDiagnostics().activeBiome).toBe(-1);
+      expect(audio.getDiagnostics().activeStemCount).toBe(0);
+
+      // Once resume succeeds, deferred World 1 stems + ambience + SFX start cleanly
+      allowResume = true;
+      audio.unlock(0, true);
+      await new Promise((r) => setTimeout(r, 80));
+      const diag = audio.getDiagnostics();
+      expect(diag.state).toBe('running');
+      expect(diag.activeBiome).toBe(0);
+      expect(diag.activeStemCount).toBe(3);
+      expect(diag.hasAmbience).toBe(true);
+      expect(diag.sfxLoadedCount).toBeGreaterThan(0);
+
+      // Cross-tab storage event muting then unmuting updates muted state and notifies listener
+      storageMap.set('super_mango_audio_v1', JSON.stringify({ master: 0.78, music: 0.36, sfx: 0.9, ambience: 0.24, muted: true }));
+      for (const fn of storageListeners) fn({ key: 'super_mango_audio_v1' } as StorageEvent);
+      expect(audio.isMuted()).toBe(true);
+      storageMap.set('super_mango_audio_v1', JSON.stringify({ master: 0.78, music: 0.36, sfx: 0.9, ambience: 0.24, muted: false }));
+      for (const fn of storageListeners) fn({ key: 'super_mango_audio_v1' } as StorageEvent);
+      expect(audio.isMuted()).toBe(false);
+      expect(muteEvents).toEqual([true, false]);
+
+      audio.dispose();
+      expect(storageListeners.size).toBe(0);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      (globalThis as { localStorage?: unknown }).localStorage = prevLS;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

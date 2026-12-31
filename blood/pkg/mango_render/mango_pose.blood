@@ -232,6 +232,21 @@ priv fn hero_quat_from_pose(pose: MangoVisualPose) -> math.Quat {
     }
 }
 
+/// Maps effective climb velocity (`m/s`, Y-up) and horizontal drift to the `Climb` clip playback rate.
+pub fn eval_mango_climb_time_scale(vy_m_per_s: f32, abs_vx_m_per_s: f32) -> f32 {
+    let vy_px = -vy_m_per_s * mango_core.TILE_SIZE.to_f32()
+    let abs_vx_px = abs_vx_m_per_s * mango_core.TILE_SIZE.to_f32()
+    if vy_px < -2.0f32 {
+        1.25f32
+    } else if vy_px > 2.0f32 {
+        1.05f32
+    } else if abs_vx_px > 2.0f32 {
+        0.85f32
+    } else {
+        0.0f32
+    }
+}
+
 /// Full 1:1 port of `Player._updateAnimation` (`src/gameplay/player.ts`) driving all 13 `mango.glb`
 /// clips via `AnimBlender3D` crossfades (fixing `"Win"` -> `"Victory"`) and all 7 GLB facial morphs:
 /// `[EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]`.
@@ -260,15 +275,7 @@ pub fn update_mango_animation_and_morphs(
         looping = false
     } else if rep.on_climbable {
         desired = "Climb"
-        if vy_px < -2.0f32 {
-            time_scale = 1.25f32
-        } else if vy_px > 2.0f32 {
-            time_scale = 1.05f32
-        } else if abs_vx_px > 2.0f32 {
-            time_scale = 0.85f32
-        } else {
-            time_scale = 0.0f32
-        }
+        time_scale = eval_mango_climb_time_scale(rep.player_vel.y, std.f32.abs(rep.player_vel.x))
     } else if rep.ground_pounding {
         desired = "GroundPound"
         time_scale = 1.15f32

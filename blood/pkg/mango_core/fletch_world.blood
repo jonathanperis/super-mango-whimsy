@@ -465,6 +465,7 @@ pub struct MangoFletchWorld {
     pub surface_boxes: Vec<FwSurfaceBox> = []
     pub pillar_boxes: Vec<FwPillarBox> = []
     pub ladder_spans: Vec<FwClimbSpan> = []
+    pub climb_spans: Vec<FwClimbSpan> = []
     pub flames: Vec<FwFlame> = []
     pub bridges: Vec<FwBridge> = []
     pub wires: Vec<FwSignalWire> = []

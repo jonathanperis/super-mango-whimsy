@@ -2836,6 +2836,13 @@ test "wave32_f6_f10_pose_driver_multilane_z_and_vine_clearance" {
     assert std.f32.abs(pd.visual_z - (LADDER_FRONT_Z + 0.12f32)) < 0.01f32
 }
 
+test "wave43a_climb_pose_velocity_time_scale" {
+    assert eval_mango_climb_time_scale(1.6f32, 0.0f32) > 1.0f32
+    assert eval_mango_climb_time_scale(-1.6f32, 0.0f32) > 1.0f32
+    assert eval_mango_climb_time_scale(0.0f32, 0.0f32) == 0.0f32
+    assert eval_mango_climb_time_scale(0.0f32, 0.5f32) > 0.5f32
+}
+
 test "wave32_f9_spider_jewel_teal_palette" {
     let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
     assert sp_dark == fletch_core.Rgba.rgb(19u8, 106u8, 122u8)

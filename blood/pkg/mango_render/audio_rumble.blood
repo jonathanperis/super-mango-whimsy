@@ -104,6 +104,7 @@ pub struct AudioFeedbackTracker {
     pub prev_backflipping: bool = false
     pub prev_side_flipping: bool = false
     pub prev_fast_falling: bool = false
+    pub prev_on_climbable: bool = false
     pub prev_wonder_buds: u32 = 0u32
     pub prev_yellow_stars: u32 = 0u32
     pub prev_red_stars: u32 = 0u32
@@ -265,7 +266,10 @@ pub fn WorldAudioState.apply_step_feedback(
         let _ = st.play_sfx_pitch_at(st.sfx_skid_id, rep.player_pos, 0.50f32, 1.0f32)
     }
 
-    if rep.on_climbable && std.f32.abs(rep.player_vel.y) > 0.35f32 {
+    if rep.on_climbable && !tr.prev_on_climbable {
+        tr.climb_timer = 0.0f32
+        let _ = st.play_sfx_pitch_at(st.sfx_climb_id, rep.player_pos, 0.42f32, 1.0f32)
+    } else if rep.on_climbable && std.f32.abs(rep.player_vel.y) > 0.35f32 {
         tr.climb_timer = tr.climb_timer + dt
         if tr.climb_timer >= 0.22f32 {
             tr.climb_timer = 0.0f32
@@ -457,6 +461,7 @@ pub fn WorldAudioState.apply_step_feedback(
     tr.prev_backflipping = rep.is_backflipping
     tr.prev_side_flipping = rep.is_side_flipping
     tr.prev_fast_falling = rep.is_fast_falling
+    tr.prev_on_climbable = rep.on_climbable
     tr.prev_wonder_buds = rep.wonder_buds_bloomed
     tr.prev_yellow_stars = rep.yellow_stars_collected
     tr.prev_red_stars = rep.red_stars_collected

@@ -127,6 +127,7 @@ pub struct MangoWebSession {
     pub prev_backflip: bool
     pub prev_side_flip: bool
     pub prev_fast_fall: bool
+    pub prev_on_climbable: bool = false
     pub prev_keys: u32
     pub prev_p_switches: u32
     pub prev_yellow_stars: u32
@@ -339,6 +340,7 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.prev_backflip = false
     sess.prev_side_flip = false
     sess.prev_fast_fall = false
+    sess.prev_on_climbable = false
     sess.prev_keys = 0u32
     sess.prev_p_switches = 0u32
     sess.prev_yellow_stars = 0u32
@@ -496,7 +498,10 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
         sess.step_cadence_t = 0.0f32
     }
     if rep.is_skidding && !sess.prev_skid { m = m | SFX_SKID }
-    if rep.on_climbable && std.f32.abs(rep.player_vel.y) > 0.35f32 {
+    if rep.on_climbable && !sess.prev_on_climbable {
+        sess.climb_cadence_t = 0.0f32
+        m = m | SFX_CLIMB
+    } else if rep.on_climbable && std.f32.abs(rep.player_vel.y) > 0.35f32 {
         sess.climb_cadence_t = sess.climb_cadence_t + dt
         if sess.climb_cadence_t >= 0.22f32 {
             sess.climb_cadence_t = 0.0f32
@@ -576,6 +581,7 @@ priv fn step_sfx_mask(mut sess: MangoWebSession, rep: view mango_core.MangoFletc
     sess.prev_backflip = rep.is_backflipping
     sess.prev_side_flip = rep.is_side_flipping
     sess.prev_fast_fall = rep.is_fast_falling
+    sess.prev_on_climbable = rep.on_climbable
     m
 }
 
@@ -662,6 +668,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             prev_backflip: false,
             prev_side_flip: false,
             prev_fast_fall: false,
+            prev_on_climbable: false,
             prev_keys: 0u32,
             prev_p_switches: 0u32,
             prev_yellow_stars: 0u32,

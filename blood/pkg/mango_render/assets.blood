@@ -671,17 +671,17 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         } else if is_flag_banner {
             upgraded_ext = fletch_3d.Material3DExt {
                 shading_model: .ClaySss,
-                sss_color: fletch_core.Rgba.rgb(238u8, 62u8, 54u8),
-                sss_strength: 0.24f32,
-                sss_wrap: 0.48f32,
-                sheen_color: fletch_core.Rgba.rgb(255u8, 196u8, 184u8),
-                sheen_strength: 0.55f32,
-                sheen_roughness: 0.52f32,
+                sss_color: fletch_core.Rgba.rgb(235u8, 245u8, 238u8),
+                sss_strength: 0.22f32,
+                sss_wrap: 0.45f32,
+                sheen_color: fletch_core.WHITE,
+                sheen_strength: 0.40f32,
+                sheen_roughness: 0.50f32,
             }
             fletch_3d.Material3D {
-                albedo: fletch_core.Rgba.rgb(238u8, 62u8, 54u8),
+                albedo: fletch_core.WHITE,
                 metallic: 0.0f32,
-                roughness: 0.56f32,
+                roughness: 0.50f32,
                 specular: 0.20f32,
                 emissive: fletch_core.BLACK,
                 emissive_strength: 0.0f32,
