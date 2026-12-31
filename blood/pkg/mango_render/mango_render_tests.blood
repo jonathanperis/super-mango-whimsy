@@ -1600,7 +1600,8 @@ test "PR80 diorama craft, landmark clearance, soft wonder glow, and postfx LDR p
                 let g: view PropInstanceGroup = terr.backdrop_groups[gi]
                 hill_count = hill_count + g.instances.len()
                 for ii in 0..g.instances.len() {
-                    assert g.instances[ii].model_w[1] < -2.65f32
+                    // Wave 43c F4 restores Three.js worldBuilder.ts:7774-7780 hill hy (-2.84..-2.28 + 0.42..0.64 <= -1.64)
+                    assert g.instances[ii].model_w[1] < -1.60f32
                 }
             }
         }
@@ -2996,7 +2997,8 @@ test "wave34_f20_goal_props_strictly_grounded" {
                     let iy = g.instances[ii].model_w[1]
                     let iz = g.instances[ii].model_w[2]
                     if std.f32.abs(ix - gx_base) < 2.6f32 && iz < -1.0f32 && iz > -3.0f32 {
-                        assert std.f32.abs(iy - (floor_top + 0.004f32)) < 0.02f32
+                        // Wave 43c F1 seats rear Tier-A Goal Star foliage on tier_a_top_y = floor_top - 0.16
+                        assert std.f32.abs(iy - ((floor_top - 0.16f32) + 0.004f32)) < 0.02f32
                         checked_rear = checked_rear + 1u64
                     }
                 }
@@ -3587,5 +3589,37 @@ test "wave43b_sculpted_meadow_arches_and_rounded_float_skirt" {
     assert op_s.vertices.len() > 0u64 && em_s.vertices.len() > 0u64
     let sk = build_float_skirt_mesh()
     assert sk.vertices.len() > 0u64 && sk.indices.len() > 0u64
+}
+
+test "wave43c_tier_a_backdrop_bounds_whimsy_sparkles_and_shader_targets" {
+    assert std.f32.abs(TIER_A_Z_CENTER - (-1.42f32)) < 0.001f32
+    assert std.f32.abs(TIER_A_SCALE_Z - 1.06f32) < 0.001f32
+
+    let st = builtin_stage_1_1_visual()
+    let world_w3d = mango_core.world_width_px(st.screen_count).to_f32() / mango_core.TILE_SIZE.to_f32()
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let terr = build_stage_terrain_gpu_for_stage(st, world1_sunny_palette(), [])
+        let max_bg_x: f32 = -999.0f32
+        for gi in 0..terr.backdrop_groups.len() {
+            let g: view PropInstanceGroup = terr.backdrop_groups[gi]
+            for ii in 0..g.instances.len() {
+                let px = g.instances[ii].to_mat4().transform_point3(math.Vec3.ZERO).x
+                if px > max_bg_x { max_bg_x = px }
+            }
+        }
+        assert max_bg_x >= world_w3d + 10.0f32
+        terr.unload()
+
+        let ps = ParticleSystem3D.create(.SunpetalMeadow)
+        ps.step_and_collect(0.016f32, math.Vec3.new(4.0f32, 2.0f32, 9.0f32), math.Vec3.new(4.0f32, 1.0f32, 0.0f32), 4.0f32, 0.0f32)
+        let cnt_day = ps.scratch_ambient.len()
+        ps.step_and_collect(0.016f32, math.Vec3.new(4.0f32, 2.0f32, 9.0f32), math.Vec3.new(4.0f32, 1.0f32, 0.0f32), 4.0f32, 1.0f32)
+        let cnt_whimsy = ps.scratch_ambient.len()
+        assert cnt_whimsy > cnt_day && cnt_whimsy >= cnt_day + 20u64
+        ps.unload()
+    }
+
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 

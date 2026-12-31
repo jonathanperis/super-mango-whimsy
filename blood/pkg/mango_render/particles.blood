@@ -12,6 +12,7 @@ pub const WOOD_POOL_SIZE: u64 = 56u64
 pub const RIPPLE_POOL_SIZE: u64 = 16u64
 pub const SHOCK_POOL_SIZE: u64 = 10u64
 pub const AMBIENT_WEATHER_COUNT: u64 = 96u64
+pub const WHIMSY_SPARKLE_COUNT: u64 = 48u64
 pub const AMBIENT_WRAP_HALF: f32 = 15.0f32
 
 priv const TWO_PI: f32 = 6.2831853f32
@@ -649,7 +650,7 @@ pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D ne
         scratch_splash: Vec.with_capacity(SPLASH_POOL_SIZE),
         scratch_wood: Vec.with_capacity(WOOD_POOL_SIZE),
         scratch_ring: Vec.with_capacity(RIPPLE_POOL_SIZE + SHOCK_POOL_SIZE),
-        scratch_ambient: Vec.with_capacity(AMBIENT_WEATHER_COUNT),
+        scratch_ambient: Vec.with_capacity(AMBIENT_WEATHER_COUNT + WHIMSY_SPARKLE_COUNT),
     }
 }
 
@@ -1746,6 +1747,31 @@ pub fn ParticleSystem3D.step_and_collect(
             ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx, wy, wz), right, up, sx, sy, rot), rgba_with_alpha(col, alpha)))
         }
     }
+    if wm > 0.08f32 {
+        let w_cols: [u32; 4] = [0x76F4FFu32, 0xFFE866u32, 0xFF7AD8u32, 0xFFF4DCu32]
+        for wi in 0..WHIMSY_SPARKLE_COUNT {
+            let wu = wi.to_u32()
+            let h0 = hash01(wu * 31u32 + 911u32)
+            let h1 = hash01(wu * 53u32 + 377u32)
+            let h2 = hash01(wu * 79u32 + 619u32)
+            let h3 = hash01(wu * 107u32 + 173u32)
+            let seed_wx = (h0 - 0.5f32) * 23.0f32
+            let speed_wx = (h3 - 0.5f32) * 0.24f32
+            let wx_s = compute_ambient_wrapped_x(seed_wx, speed_wx, ps.sim_time, cam_focus_x, 11.5f32)
+            let edge_w = std.f32.clamp((11.5f32 - std.f32.abs(wx_s - cam_focus_x)) / 2.0f32, 0.0f32, 1.0f32)
+            if edge_w <= 0.02f32 { continue }
+            let wy_s = 0.60f32 + pos_mod(h1 * 5.4f32 + (0.12f32 + h2 * 0.24f32) * ps.sim_time, 5.4f32)
+            let wz_s = -4.2f32 + h2 * 6.0f32
+            let phase_w = h1 * TWO_PI + h0 * 3.1f32
+            let tw = std.f32.pow(0.5f32 + 0.5f32 * std.f32.sin(ps.sim_time * (2.6f32 + h3 * 3.8f32) + phase_w), 2.2f32)
+            let sc_w = (0.068f32 + h3 * 0.064f32) * (0.45f32 + 0.85f32 * tw) * wm
+            let alpha_w = std.f32.clamp((0.28f32 + 0.72f32 * tw) * wm * edge_w, 0.0f32, 1.0f32)
+            if alpha_w > 0.04f32 && sc_w > 0.01f32 {
+                let col_w = hex_rgb(w_cols[wi % 4u64])
+                ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx_s, wy_s, wz_s), right, up, sc_w, sc_w, ps.sim_time * 0.8f32 + phase_w), rgba_with_alpha(col_w, alpha_w)))
+            }
+        }
+    }
 }
 
 pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D } {
@@ -1801,10 +1827,10 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
     }
     if ps.scratch_ambient.len() > 0u64 {
-        let amb_add = ps.biome == .MagmaBasalt || ps.biome == .ObsidianKeep || ps.biome == .StarlightWhimsy || ps.last_wonder_mix > 0.25f32
+        let amb_add = ps.biome == .MagmaBasalt || ps.biome == .ObsidianKeep || ps.biome == .StarlightWhimsy || ps.last_wonder_mix > 0.15f32
         if amb_add { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive()) }
-        let amb_em = if ps.last_wonder_mix > 0.25f32 {
-            1.18f32
+        let amb_em = if ps.last_wonder_mix > 0.15f32 {
+            1.45f32
         } else {
             match ps.biome {
                 .MagmaBasalt | .ObsidianKeep => 1.05f32,
@@ -1813,7 +1839,7 @@ pub fn ParticleSystem3D.draw(ps: view ParticleSystem3D) needs { fletch_3d.Draw3D
                 _ => 0.45f32,
             }
         }
-        let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway || ((ps.biome == .SunpetalMeadow || ps.biome == .CanopyGlade) && ps.last_wonder_mix < 0.35f32) { ps.puff_tex } else { ps.glint_tex }
+        let amb_tex = if ps.biome == .FrostbiteGlacier || ps.biome == .CloudspireSkyway || ((ps.biome == .SunpetalMeadow || ps.biome == .CanopyGlade) && ps.last_wonder_mix < 0.20f32) { ps.puff_tex } else { ps.glint_tex }
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.4f32, specular: 0.0f32,
             emissive: fletch_core.Rgba.rgb(255u8, 248u8, 224u8), emissive_strength: amb_em,
