@@ -52,6 +52,7 @@ pub struct HeroLightSlot {
 
 pub struct CulledLightRef {
     pub id: str
+    pub light_idx: u64
     pub x: f64
     pub dist_x: f64
     pub priority: f64
@@ -302,6 +303,7 @@ pub fn LocalLightManager.select_nearest_12(m: view LocalLightManager, focus_x: f
         let l: view InternalLocalLight = m.lights[i]
         all.push(CulledLightRef {
             id: l.id.clone(),
+            light_idx: i,
             x: l.x,
             dist_x: round6_light(std.f64.abs(l.x - focus_x)),
             priority: l.priority,

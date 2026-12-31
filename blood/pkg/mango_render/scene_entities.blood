@@ -31,33 +31,32 @@ priv fn draw_bridge_rope_seg(
     fletch_3d.draw_mesh_gpu(mesh, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
 }
 
-priv fn collect_arch_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch_3d.Instance3D> {
-    let insts: Vec<fletch_3d.Instance3D> = []
-    if r.stage.biome == .SunpetalMeadow {
+priv fn collect_arch_instances(stage: view StageVisualData, lo: f32, hi: f32, mut insts: Vec<fletch_3d.Instance3D>) {
+    insts.clear()
+    if stage.biome == .SunpetalMeadow {
         // SunpetalMeadow uses bespoke bk_shrine_portal & bk_sun_viaduct_arch inside BiomeKitGpu
-        return insts
+        return
     }
-    if r.stage.has_wonder_seed {
-        let sx = mango_core.wx(r.stage.wonder_seed.x_px.to_f64()).to_f32()
+    if stage.has_wonder_seed {
+        let sx = mango_core.wx(stage.wonder_seed.x_px.to_f64()).to_f32()
         if sx >= lo && sx <= hi {
-            let ws_base_y = surface_top_y_at_px(r.stage, r.stage.wonder_seed.x_px)
+            let ws_base_y = surface_top_y_at_px(stage, stage.wonder_seed.x_px)
             insts.push(fletch_3d.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32, 0.80f32), math.Quat.IDENTITY, math.Vec3.new(sx, ws_base_y, -0.35f32)),
                 fletch_core.WHITE,
             ))
         }
     }
-    if r.stage.has_last_star {
-        let gx = mango_core.wx(r.stage.last_star.x_px.to_f64()).to_f32()
+    if stage.has_last_star {
+        let gx = mango_core.wx(stage.last_star.x_px.to_f64()).to_f32()
         if gx >= lo && gx <= hi {
-            let gy_base = surface_top_y_at_px(r.stage, r.stage.last_star.x_px)
+            let gy_base = surface_top_y_at_px(stage, stage.last_star.x_px)
             insts.push(fletch_3d.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32, 0.9f32), math.Quat.IDENTITY, math.Vec3.new(gx, gy_base, -0.35f32)),
                 fletch_core.WHITE,
             ))
         }
     }
-    insts
 }
 
 /// Resolves canonical 2.5D Z lane for collectibles/buds matching `src/gameplay/entities/collectibles.ts:100-135`.
@@ -218,23 +217,22 @@ priv fn saw_bed_biome_tint(biome: mango_core.BiomeId) -> fletch_core.Rgba {
     }
 }
 
-priv fn collect_bouncepad_instances(r: view DioramaRenderer, lo: f32, hi: f32) -> Vec<fletch_3d.Instance3D> {
-    let insts: Vec<fletch_3d.Instance3D> = []
-    for i in 0..r.stage.bouncepads.len() {
-        let bp = r.stage.bouncepads[i]
+priv fn collect_bouncepad_instances(stage: view StageVisualData, lo: f32, hi: f32, mut insts: Vec<fletch_3d.Instance3D>) {
+    insts.clear()
+    for i in 0..stage.bouncepads.len() {
+        let bp = stage.bouncepads[i]
         let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
         if bx >= lo && bx <= hi {
-            let by = terrace_top_y_at_px(r.stage, bp.x_px + 24.0f32)
+            let by = terrace_top_y_at_px(stage, bp.x_px + 24.0f32)
             let sc: f32 = if bp.is_high { 1.32f32 } else if bp.is_medium { 1.18f32 } else { 0.96f32 }
             let tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
-            let tint = bouncepad_cap_color(r.stage.biome, tier)
+            let tint = bouncepad_cap_color(stage.biome, tier)
             insts.push(fletch_3d.Instance3D.from_transform(
                 math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, by + 0.08f32, FRONT_LANE_Z)),
                 tint,
             ))
         }
     }
-    insts
 }
 
 priv fn reset_procedural_material_state() needs { fletch_3d.Draw3D } {
@@ -283,7 +281,7 @@ priv fn fw_nth_bounce_sensor(fw: view mango_core.MangoFletchWorld, ordinal: u64)
 }
 
 priv fn draw_stage_entities(
-    r: view DioramaRenderer,
+    mut r: DioramaRenderer,
     mut bank: AssetBank,
     cam_x: f32,
     pose: MangoVisualPose,
@@ -297,8 +295,8 @@ priv fn draw_stage_entities(
     let bob = std.f32.sin(time_sec * 3.2f32) * 0.08f32
 
     // Coins (gentle camera-facing glint sway so emblems stay readable; live parentUid + signal visibility!)
-    if bank.find_model_idx("coin") is .Some(cid) {
-        let insts: Vec<fletch_3d.Instance3D> = []
+    if r.handles.m_coin is .Some(cid) {
+        r.scratch.insts_a.clear()
         for i in 0..r.stage.coins.len() {
             let c = r.stage.coins[i]
             let x = mango_core.wx(c.x_px.to_f64()).to_f32()
@@ -320,17 +318,17 @@ priv fn draw_stage_entities(
                     .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(time_sec * 2.0f32 + i.to_f32() * 0.7f32) * 0.06f32))
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(x, y, c_z))
-                insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[cid], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[cid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
     // Wonder Coins (1.0 scale, canonical Z lane, rhythmic bob, heroic tilt & subtle breathing pulse)
-    if bank.find_model_idx("wonder_coin") is .Some(wcid) {
-        let insts: Vec<fletch_3d.Instance3D> = []
+    if r.handles.m_wonder_coin is .Some(wcid) {
+        r.scratch.insts_a.clear()
         for i in 0..r.stage.wonder_coins.len() {
             let c = r.stage.wonder_coins[i]
             let x = mango_core.wx(c.x_px.to_f64()).to_f32()
@@ -345,18 +343,18 @@ priv fn draw_stage_entities(
                     .mul(math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(time_sec * 1.9f32 + wc_phase) * 0.08f32))
                     .mul(math.Quat.from_axis_angle(math.Vec3.X, -0.14f32))
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(wc_sc), q, math.Vec3.new(x, y, wc_z))
-                insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[wcid], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[wcid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
     // Stars (batched & culled; live mode hides collected stars)
     let gentle_q = math.Quat.from_axis_angle(math.Vec3.Y, std.f32.sin(time_sec * 1.6f32) * 0.24f32)
-    if bank.find_model_idx("star") is .Some(sid) {
-        let insts: Vec<fletch_3d.Instance3D> = []
+    if r.handles.m_star is .Some(sid) {
+        r.scratch.insts_a.clear()
         for i in 0..r.stage.stars.len() {
             let s = r.stage.stars[i]
             let x = mango_core.wx(s.x_px.to_f64()).to_f32()
@@ -365,16 +363,16 @@ priv fn draw_stage_entities(
                 if use_live && (!fw_sensor_visible(fw, mango_core.FW_SENSOR_RED_STAR, x, raw_y) || !fw_sensor_visible(fw, mango_core.FW_SENSOR_STAR_POWER, x, raw_y)) { continue }
                 let st_z = resolve_collectible_lane_z(r.stage, s.x_px + 12.0f32, s.y_px + 12.0f32)
                 let y = raw_y + bob
-                insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), gentle_q, math.Vec3.new(x, y, st_z)), fletch_core.Rgba.rgb(255u8, 224u8, 96u8)))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), gentle_q, math.Vec3.new(x, y, st_z)), fletch_core.Rgba.rgb(255u8, 224u8, 96u8)))
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[sid], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[sid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
     // Wonder Buds (1.0 scale, canonical Z lane, sculpted 5-petal WonderBudCrown matching wonder.ts 1:1!)
-    if bank.find_model_idx("wonder_bud") is .Some(bid) {
+    if r.handles.m_wonder_bud is .Some(bid) {
         for i in 0..r.stage.wonder_buds.len() {
             let b = r.stage.wonder_buds[i]
             let cx_px = b.x_px + 11.0f32
@@ -490,7 +488,7 @@ priv fn draw_stage_entities(
                         clearcoat: 0.32f32,
                         clearcoat_roughness: 0.18f32,
                     })
-                    let petal_insts: Vec<fletch_3d.Instance3D> = []
+                    r.scratch.insts_a.clear()
                     let q_z = math.Quat.from_axis_angle(math.Vec3.Z, splay)
                     let q_hy = math.Quat.from_axis_angle(math.Vec3.Y, 1.5707963f32)
                     for pi in 0..5i32 {
@@ -498,9 +496,9 @@ priv fn draw_stage_entities(
                         let local_q = math.Quat.from_axis_angle(math.Vec3.Y, -ang).mul(q_z).mul(q_hy)
                         let local_p = math.Vec3.new(std.f32.cos(ang) * 0.052f32, 0.015f32, std.f32.sin(ang) * 0.052f32)
                         let pm = crown_mat.mul(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, local_q, local_p))
-                        petal_insts.push(fletch_3d.Instance3D.from_transform(pm, fletch_core.WHITE))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(pm, fletch_core.WHITE))
                     }
-                    fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bud_petal_gpu, petal_insts, fletch_core.TextureId.NONE)
+                    fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bud_petal_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
                 }
             }
         }
@@ -520,7 +518,7 @@ priv fn draw_stage_entities(
                     fletch_3d.draw_mesh_gpu(r.shared_kit.wonder_plinth_gpu, math.Mat4.from_translation(math.Vec3.new(x, plinth_y - 0.02f32, FLOOR_Z_CENTER + 0.08f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
             }
-            if bank.find_model_idx("wonder_flower") is .Some(wfid) {
+            if r.handles.m_wonder_flower is .Some(wfid) {
                 let y = raw_y + bob * 0.6f32
                 draw_gpu_model(bank.models[wfid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE)
             }
@@ -528,10 +526,10 @@ priv fn draw_stage_entities(
     }
 
     // Stone arches behind Wonder Seed & Goal Star (batched & culled)
-    if bank.find_model_idx("stone_arch") is .Some(aid) {
-        let arch_insts = collect_arch_instances(r, lo, hi)
-        if arch_insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[aid], arch_insts)
+    if r.handles.m_stone_arch is .Some(aid) {
+        collect_arch_instances(r.stage, lo, hi, mut r.scratch.insts_a)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[aid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
@@ -539,7 +537,7 @@ priv fn draw_stage_entities(
         let sx = mango_core.wx(r.stage.wonder_seed.x_px.to_f64()).to_f32()
         let raw_sy = mango_core.wy(r.stage.wonder_seed.y_px.to_f64()).to_f32()
         if sx >= lo && sx <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_SEED, sx, raw_sy)) {
-            if bank.find_model_idx("wonder_seed") is .Some(wsid) {
+            if r.handles.m_wonder_seed is .Some(wsid) {
                 draw_gpu_model(bank.models[wsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(sx, raw_sy + bob * 0.6f32, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE)
             }
         }
@@ -553,7 +551,7 @@ priv fn draw_stage_entities(
                 albedo: fletch_core.WHITE, metallic: 0.12f32, roughness: 0.24f32, specular: 0.45f32,
                 emissive: fletch_core.Rgba.rgb(112u8, 224u8, 255u8), emissive_strength: 0.65f32,
             })
-            let ss_insts: Vec<fletch_3d.Instance3D> = []
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.secret_stashes.len() {
                 let ss = r.stage.secret_stashes[i]
                 let x = mango_core.wx(ss.x_px.to_f64()).to_f32()
@@ -564,12 +562,12 @@ priv fn draw_stage_entities(
                     let q_ss = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.1f32 + i.to_f32())
                         .mul(math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 1.1f32))
                     let y = raw_y + std.f32.sin(time_sec * 3.0f32 + i.to_f32()) * 0.08f32
-                    ss_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pulse), q_ss, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pulse), q_ss, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
-            if ss_insts.len() > 0u64 { fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.secret_stash_ring_gpu, ss_insts, fletch_core.TextureId.NONE) }
-        } else if bank.find_model_idx("star") is .Some(sid) {
-            let ss_insts: Vec<fletch_3d.Instance3D> = []
+            if r.scratch.insts_a.len() > 0u64 { fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.secret_stash_ring_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE) }
+        } else if r.handles.m_star is .Some(sid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.secret_stashes.len() {
                 let ss = r.stage.secret_stashes[i]
                 let x = mango_core.wx(ss.x_px.to_f64()).to_f32()
@@ -579,10 +577,10 @@ priv fn draw_stage_entities(
                     let pulse = 0.58f32 + 0.14f32 * std.f32.sin(time_sec * 4.5f32 + i.to_f32() * 1.4f32)
                     let q_ss = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32 + i.to_f32())
                     let y = raw_y + std.f32.sin(time_sec * 3.0f32 + i.to_f32()) * 0.08f32
-                    ss_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pulse), q_ss, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(122u8, 246u8, 255u8)))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pulse), q_ss, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(122u8, 246u8, 255u8)))
                 }
             }
-            if ss_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], ss_insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
 
@@ -591,7 +589,7 @@ priv fn draw_stage_entities(
         let gx = mango_core.wx(r.stage.last_star.x_px.to_f64()).to_f32()
         if gx >= lo && gx <= hi {
             let gy = mango_core.wy(r.stage.last_star.y_px.to_f64()).to_f32()
-            if bank.find_model_idx("last_star") is .Some(lsid) {
+            if r.handles.m_last_star is .Some(lsid) {
                 draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), gentle_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch_core.Rgba.rgb(255u8, 224u8, 108u8))
             }
         }
@@ -599,8 +597,8 @@ priv fn draw_stage_entities(
 
     // Green Stars, Red Stars, Keys & P-Switches
     if r.stage.green_stars.len() > 0u64 {
-        if bank.find_model_idx("star") is .Some(sid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_star is .Some(sid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.green_stars.len() {
                 let s = r.stage.green_stars[i]
                 let x = mango_core.wx(s.x_px.to_f64()).to_f32()
@@ -608,15 +606,15 @@ priv fn draw_stage_entities(
                     let raw_y = mango_core.wy(s.y_px.to_f64()).to_f32()
                     if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_GREEN_STAR, x, raw_y) { continue }
                     let y = raw_y + bob
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(92u8, 244u8, 134u8)))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(92u8, 244u8, 134u8)))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if r.stage.red_stars.len() > 0u64 {
-        if bank.find_model_idx("star") is .Some(sid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_star is .Some(sid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.red_stars.len() {
                 let s = r.stage.red_stars[i]
                 let x = mango_core.wx(s.x_px.to_f64()).to_f32()
@@ -624,10 +622,10 @@ priv fn draw_stage_entities(
                     let raw_y = mango_core.wy(s.y_px.to_f64()).to_f32()
                     if use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_RED_STAR, x, raw_y) { continue }
                     let y = raw_y + bob
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.08f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(244u8, 68u8, 86u8)))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.08f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(244u8, 68u8, 86u8)))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if r.stage.keys.len() > 0u64 {
@@ -638,7 +636,7 @@ priv fn draw_stage_entities(
                 emissive: fletch_core.Rgba.rgb(107u8, 71u8, 0u8), emissive_strength: 0.35f32,
             })
             fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.55f32, 0.12f32))
-            let insts: Vec<fletch_3d.Instance3D> = []
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.keys.len() {
                 let k = r.stage.keys[i]
                 let x = mango_core.wx(k.x_px.to_f64()).to_f32()
@@ -646,43 +644,43 @@ priv fn draw_stage_entities(
                 if x >= lo && x <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_KEY, x, raw_y)) {
                     let y = raw_y + bob
                     let kq = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 1.9f32 + i.to_f32() * 0.9f32)
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), kq, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.05f32), kq, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.clay_key_gpu, insts, fletch_core.TextureId.NONE) }
-        } else if bank.find_model_idx("wonder_coin") is .Some(kid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+            if r.scratch.insts_a.len() > 0u64 { fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.clay_key_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE) }
+        } else if r.handles.m_wonder_coin is .Some(kid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.keys.len() {
                 let k = r.stage.keys[i]
                 let x = mango_core.wx(k.x_px.to_f64()).to_f32()
                 let raw_y = mango_core.wy(k.y_px.to_f64()).to_f32()
                 if x >= lo && x <= hi && (!use_live || fw_sensor_visible(fw, mango_core.FW_SENSOR_KEY, x, raw_y)) {
                     let y = raw_y + bob
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(255u8, 224u8, 72u8)))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), gentle_q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.Rgba.rgb(255u8, 224u8, 72u8)))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[kid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[kid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if r.stage.p_switches.len() > 0u64 {
         if !r.shared_kit.p_switch_base_gpu.is_none() && !r.shared_kit.p_switch_cap_gpu.is_none() {
             let urgency_flash = use_live && fw.p_switch_timer > 0.0f32 && fw.p_switch_timer < 3.0f32 && std.f32.sin(time_sec * 24.0f32) > 0.0f32
             reset_procedural_material_state()
-            let base_insts: Vec<fletch_3d.Instance3D> = []
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.p_switches.len() {
                 let ps = r.stage.p_switches[i]
                 let x = mango_core.wx(ps.x_px.to_f64()).to_f32()
                 let y = mango_core.wy(ps.y_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
-                    base_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y - 0.14f32, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y - 0.14f32, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
-            if base_insts.len() > 0u64 {
+            if r.scratch.insts_a.len() > 0u64 {
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
                     albedo: fletch_core.WHITE, metallic: 0.22f32, roughness: 0.62f32, specular: 0.30f32,
                     emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
                 })
-                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.p_switch_base_gpu, base_insts, fletch_core.TextureId.NONE)
+                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.p_switch_base_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
             }
             for i in 0..r.stage.p_switches.len() {
                 let ps = r.stage.p_switches[i]
@@ -710,8 +708,8 @@ priv fn draw_stage_entities(
                     fletch_3d.draw_mesh_gpu(r.shared_kit.p_switch_cap_gpu, math.Mat4.from_translation(math.Vec3.new(x, cy, FLOOR_Z_CENTER + 0.08f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
             }
-        } else if bank.find_model_idx("bouncepad") is .Some(pid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        } else if r.handles.m_bouncepad is .Some(pid) {
+            r.scratch.insts_a.clear()
             let urgency_flash = use_live && fw.p_switch_timer > 0.0f32 && fw.p_switch_timer < 3.0f32 && std.f32.sin(time_sec * 24.0f32) > 0.0f32
             for i in 0..r.stage.p_switches.len() {
                 let ps = r.stage.p_switches[i]
@@ -728,20 +726,20 @@ priv fn draw_stage_entities(
                     } else {
                         fletch_core.Rgba.rgb(74u8, 168u8, 255u8)
                     }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sc_v, math.Quat.IDENTITY, math.Vec3.new(x, py, FLOOR_Z_CENTER + 0.08f32)), tint))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sc_v, math.Quat.IDENTITY, math.Vec3.new(x, py, FLOOR_Z_CENTER + 0.08f32)), tint))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[pid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[pid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
 
     // Wooden creek bridges + posts + anchor brackets + spinning waterwheel (culled)
-    if bank.find_model_idx("bridge_plank") is .Some(bpid) {
-        let insts: Vec<fletch_3d.Instance3D> = []
-        let post_insts: Vec<fletch_3d.Instance3D> = []
-        let collar_insts: Vec<fletch_3d.Instance3D> = []
-        let anchor_insts: Vec<fletch_3d.Instance3D> = []
-        let wheel_insts: Vec<fletch_3d.Instance3D> = []
+    if r.handles.m_bridge_plank is .Some(bpid) {
+        r.scratch.insts_a.clear()
+        r.scratch.insts_b.clear()
+        r.scratch.insts_c.clear()
+        r.scratch.insts_d.clear()
+        r.scratch.insts_e.clear()
         for bi in 0..r.stage.bridges.len() {
             let br = r.stage.bridges[bi]
             let x_l = mango_core.wx(br.x_px.to_f64()).to_f32()
@@ -807,7 +805,7 @@ priv fn draw_stage_entities(
                         let py = base_y + sag + dip_k + jitter_y + fall_off
                         let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
                         let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
-                        insts.push(fletch_3d.Instance3D.from_transform(m, if pl_trig && pl_active { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) } else { fletch_core.WHITE }))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, if pl_trig && pl_active { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) } else { fletch_core.WHITE }))
                         if rope_on {
                             let cat_lift = 0.20f32 * (1.0f32 - std.f32.sin(t_k * 3.14159f32))
                             let ry = py + 0.22f32 + cat_lift
@@ -841,53 +839,53 @@ priv fn draw_stage_entities(
                         }
                     }
                 }
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
-                post_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
-                collar_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
+                r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
+                r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z + 0.32f32)), fletch_core.WHITE))
+                r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
+                r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y, PILLAR_TOP_Z - 0.32f32)), fletch_core.WHITE))
+                r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
+                r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z + 0.30f32)), fletch_core.WHITE))
+                r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_l + 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
+                r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x_r - 0.04f32, base_y - 0.02f32, PILLAR_TOP_Z - 0.30f32)), fletch_core.WHITE))
                 let anchor_q_r = math.Quat.from_axis_angle(math.Vec3.Y, 3.14159265f32)
                 if bridge_end_has_solid_anchor(r.stage, x_l, br.y_px) {
-                    anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), math.Quat.IDENTITY, math.Vec3.new(x_l - 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
+                    r.scratch.insts_d.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), math.Quat.IDENTITY, math.Vec3.new(x_l - 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
                 }
                 if bridge_end_has_solid_anchor(r.stage, x_r, br.y_px) {
-                    anchor_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), anchor_q_r, math.Vec3.new(x_r + 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
+                    r.scratch.insts_d.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), anchor_q_r, math.Vec3.new(x_r + 0.04f32, base_y + 0.06f32, PILLAR_TOP_Z)), fletch_core.WHITE))
                 }
                 if r.stage.biome == .SunpetalMeadow {
                     let wx_wheel = x_l + 0.66f32
                     let wy_wheel = 0.44f32
                     let wrot = math.Quat.from_axis_angle(math.Vec3.Y, 0.12f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 0.85f32))
-                    wheel_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.96f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.02f32)), fletch_core.Rgba.rgb(228u8, 174u8, 118u8)))
+                    r.scratch.insts_e.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.96f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.02f32)), fletch_core.Rgba.rgb(228u8, 174u8, 118u8)))
                 }
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[bpid], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[bpid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
-        if post_insts.len() > 0u64 {
-            if bank.find_model_idx("bridge_post") is .Some(post_id) {
-                draw_gpu_model_instanced(bank.models[post_id], post_insts)
+        if r.scratch.insts_b.len() > 0u64 {
+            if r.handles.m_bridge_post is .Some(post_id) {
+                draw_gpu_model_instanced_scratch(bank.models[post_id], r.scratch.insts_b, mut r.scratch.part_insts)
             }
         }
-        if collar_insts.len() > 0u64 && !r.shared_kit.bridge_post_collar_gpu.is_none() {
+        if r.scratch.insts_c.len() > 0u64 && !r.shared_kit.bridge_post_collar_gpu.is_none() {
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.08f32, roughness: 0.72f32, specular: 0.18f32,
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
-            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bridge_post_collar_gpu, collar_insts, fletch_core.TextureId.NONE)
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bridge_post_collar_gpu, r.scratch.insts_c, fletch_core.TextureId.NONE)
         }
-        if anchor_insts.len() > 0u64 {
-            if bank.find_model_idx("bridge_anchor_bracket") is .Some(abid) {
-                draw_gpu_model_instanced(bank.models[abid], anchor_insts)
+        if r.scratch.insts_d.len() > 0u64 {
+            if r.handles.m_bridge_anchor_bracket is .Some(abid) {
+                draw_gpu_model_instanced_scratch(bank.models[abid], r.scratch.insts_d, mut r.scratch.part_insts)
             }
         }
-        if wheel_insts.len() > 0u64 {
-            if bank.find_model_idx("waterwheel") is .Some(wwid) {
-                draw_gpu_model_instanced(bank.models[wwid], wheel_insts)
+        if r.scratch.insts_e.len() > 0u64 {
+            if r.handles.m_waterwheel is .Some(wwid) {
+                draw_gpu_model_instanced_scratch(bank.models[wwid], r.scratch.insts_e, mut r.scratch.part_insts)
             }
         }
     }
@@ -913,13 +911,13 @@ priv fn draw_stage_entities(
     }
     let wave_plat_tint = lerp_rgba_s(wave_base_tint, fletch_core.Rgba.rgb(112u8, 188u8, 224u8), wonder_mix * 0.45f32)
     let use_sculpted_plat = !r.kit.platform_tile_gpu.is_none()
-    let fpid_opt = bank.find_model_idx("float_platform")
+    let fpid_opt = r.handles.m_float_platform
     if use_sculpted_plat || fpid_opt is .Some(_) {
-        let insts: Vec<fletch_3d.Instance3D> = []
-        let gate_insts: Vec<fletch_3d.Instance3D> = []
-        let skirt_insts: Vec<fletch_3d.Instance3D> = []
-        let bogie_insts: Vec<fletch_3d.Instance3D> = []
-        let crumble_insts: Vec<fletch_3d.Instance3D> = []
+        r.scratch.insts_a.clear()
+        r.scratch.insts_b.clear()
+        r.scratch.insts_c.clear()
+        r.scratch.insts_d.clear()
+        r.scratch.insts_e.clear()
         if use_live {
             for mi in 0..fw.moving_plats.len() {
                 let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
@@ -941,24 +939,24 @@ priv fn draw_stage_entities(
                     let top_y = mp_pos.y + mp.half_ext.y
                     let full_w_m = mp.half_ext.x * 2.0f32
                     if mp.kind == mango_core.FW_PLAT_RAIL || mp.track_index >= 0i32 {
-                        bogie_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(std.f32.max(0.8f32, full_w_m * 0.55f32), 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
+                        r.scratch.insts_d.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(std.f32.max(0.8f32, full_w_m * 0.55f32), 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), fletch_core.WHITE))
                     } else if !use_sculpted_plat {
-                        skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
+                        r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                     }
                     if mp.is_crumble && r.stage.biome != .CloudspireSkyway && r.stage.biome != .StarlightWhimsy {
                         let cr_tint = if mp.triggered { fletch_core.Rgba.rgb(255u8, 188u8, 92u8) } else { fletch_core.WHITE }
-                        crumble_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
+                        r.scratch.insts_e.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w_m, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), cr_tint))
                     }
                     if use_sculpted_plat {
                         let piece_w = (mp.half_ext.x * 2.0f32) / count.to_f32()
                         let tile_sx = piece_w / 0.333333f32
                         for k in 0..count {
                             let px = x_l + (k.to_f32() + 0.5f32) * piece_w
-                            insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(tile_sx, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), tint))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(tile_sx, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(px, top_y, FLOOR_Z_CENTER)), tint))
                         }
                     } else {
                         let full_w = mp.half_ext.x * 2.0f32
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), tint))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(full_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(mp_pos.x, top_y, FLOOR_Z_CENTER)), tint))
                     }
                 }
             }
@@ -970,20 +968,20 @@ priv fn draw_stage_entities(
                 let st_w = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                 let st_cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                 if !use_sculpted_plat && st_cx + st_w * 0.5f32 >= lo && st_cx - st_w * 0.5f32 <= hi {
-                    skirt_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(st_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(st_cx, fp_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
+                    r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(st_w, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(st_cx, fp_y - 0.14f32, FLOOR_Z_CENTER)), r.palette.mountain_tint))
                 }
                 if use_sculpted_plat {
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
-                            insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fp_y, FLOOR_Z_CENTER)), t_col))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, fp_y, FLOOR_Z_CENTER)), t_col))
                         }
                     }
                 } else {
                     let w3 = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                     let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                     if cx + w3 * 0.5f32 >= lo && cx - w3 * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, fp_y, FLOOR_Z_CENTER)), t_col))
                     }
                 }
             }
@@ -996,14 +994,14 @@ priv fn draw_stage_entities(
                     for k in 0..fp.tile_count {
                         let px = mango_core.wx((fp.x_px + k.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         if px >= lo && px <= hi {
-                            insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), t_col))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(px, py, FLOOR_Z_CENTER)), t_col))
                         }
                     }
                 } else {
                     let w3 = fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() / mango_core.TILE_SIZE.to_f32()
                     let cx = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32).to_f64()).to_f32()
                     if cx + w3 * 0.5f32 >= lo && cx - w3 * 0.5f32 <= hi {
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(w3, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(cx, py, FLOOR_Z_CENTER)), t_col))
                     }
                 }
             }
@@ -1017,11 +1015,11 @@ priv fn draw_stage_entities(
                     let g_tint = if g.is_key_gate { fletch_core.Rgba.rgb(255u8, 212u8, 68u8) } else { fletch_core.Rgba.rgb(78u8, 178u8, 255u8) }
                     let sx = std.f32.max(0.5f32, g.half_ext.x * 2.8f32)
                     let sy = std.f32.max(0.5f32, g.half_ext.y * 2.8f32)
-                    gate_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), g_tint))
+                    r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(g.pos.x, g.pos.y, FLOOR_Z_CENTER)), g_tint))
                 }
             }
         }
-        if use_sculpted_plat && insts.len() > 0u64 {
+        if use_sculpted_plat && r.scratch.insts_a.len() > 0u64 {
             let soft_matte = r.stage.biome == .FrostbiteGlacier || r.stage.biome == .CloudspireSkyway
             let plat_em = if soft_matte { fletch_core.Rgba.rgb(252u8, 244u8, 224u8) } else { fletch_core.BLACK }
             let plat_em_s = if r.stage.biome == .FrostbiteGlacier { 0.14f32 } else if r.stage.biome == .CloudspireSkyway { 0.10f32 } else { 0.0f32 }
@@ -1039,41 +1037,41 @@ priv fn draw_stage_entities(
             } else {
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
             }
-            fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, insts, fletch_core.TextureId.NONE)
-        } else if fpid_opt is .Some(fpid) && insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[fpid], insts)
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.platform_tile_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
+        } else if fpid_opt is .Some(fpid) && r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[fpid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
-        if gate_insts.len() > 0u64 && fpid_opt is .Some(fpid) {
-            draw_gpu_model_instanced(bank.models[fpid], gate_insts)
+        if r.scratch.insts_b.len() > 0u64 && fpid_opt is .Some(fpid) {
+            draw_gpu_model_instanced_scratch(bank.models[fpid], r.scratch.insts_b, mut r.scratch.part_insts)
         }
-        if skirt_insts.len() > 0u64 && !r.shared_kit.float_skirt_gpu.is_none() {
+        if r.scratch.insts_c.len() > 0u64 && !r.shared_kit.float_skirt_gpu.is_none() {
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.04f32, roughness: 0.84f32, specular: 0.14f32,
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
-            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_skirt_gpu, skirt_insts, fletch_core.TextureId.NONE)
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_skirt_gpu, r.scratch.insts_c, fletch_core.TextureId.NONE)
         }
-        if bogie_insts.len() > 0u64 && !r.shared_kit.float_bogie_gpu.is_none() {
+        if r.scratch.insts_d.len() > 0u64 && !r.shared_kit.float_bogie_gpu.is_none() {
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.62f32, roughness: 0.34f32, specular: 0.72f32,
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
-            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_bogie_gpu, bogie_insts, fletch_core.TextureId.NONE)
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_bogie_gpu, r.scratch.insts_d, fletch_core.TextureId.NONE)
         }
-        if crumble_insts.len() > 0u64 && !r.shared_kit.float_crumble_seams_gpu.is_none() {
+        if r.scratch.insts_e.len() > 0u64 && !r.shared_kit.float_crumble_seams_gpu.is_none() {
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.08f32, roughness: 0.62f32, specular: 0.22f32,
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
-            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_crumble_seams_gpu, crumble_insts, fletch_core.TextureId.NONE)
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.float_crumble_seams_gpu, r.scratch.insts_e, fletch_core.TextureId.NONE)
         }
     }
 
     // Bouncepads (real bouncepad.glb Base/Cap/Spring with 0.52s squash/rebound spring animation + 2.4m proximity breathe; procedural fallback only when GLB absent)
-    let bpad_opt = bank.find_model_idx("bouncepad")
+    let bpad_opt = r.handles.m_bouncepad
     let has_proc_bpad = !r.shared_kit.spring_coil_gpu.is_none() && !r.shared_kit.spring_cap_gpu.is_none()
     if bpad_opt is .Some(_) || has_proc_bpad {
         let hero_mx = mango_core.wx(pose.x_px).to_f32()
@@ -1136,8 +1134,8 @@ priv fn draw_stage_entities(
         }
     }
     // Checkpoints (base-grounded at y=0, emerald-gold pop + flag wave once activated in live play!)
-    if bank.find_model_idx("checkpoint_flag") is .Some(cfid) {
-        let cp_insts: Vec<fletch_3d.Instance3D> = []
+    if r.handles.m_checkpoint_flag is .Some(cfid) {
+        r.scratch.insts_a.clear()
         let floor_y3 = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         for i in 0..r.stage.checkpoints.len() {
             let cp = r.stage.checkpoints[i]
@@ -1169,17 +1167,17 @@ priv fn draw_stage_entities(
                 let pitch_wave = if activated { std.f32.sin(time_sec * 6.2f32 + i.to_f32() * 1.3f32) * 0.06f32 } else { std.f32.sin(time_sec * 2.1f32 + i.to_f32()) * 0.02f32 }
                 let cp_q = math.Quat.from_axis_angle(math.Vec3.Z, wave).mul(math.Quat.from_axis_angle(math.Vec3.X, pitch_wave))
                 let cp_tint = if activated { fletch_core.Rgba.rgb(112u8, 255u8, 152u8) } else { fletch_core.WHITE }
-                cp_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pop), cp_q, math.Vec3.new(cx, cy + raise_y, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pop), cp_q, math.Vec3.new(cx, cy + raise_y, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
             }
         }
-        if cp_insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[cfid], cp_insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[cfid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
     // Enemies (Spiders + Skinned Fish — grounded feet, Walk yaw, parabolic fish leaps)
     if use_live && fw.enemies.len() > 0u64 {
-        if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
+        if r.handles.s_spider is .Some(sp_s_idx) {
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
@@ -1208,27 +1206,27 @@ priv fn draw_stage_entities(
                             fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.65f32, 0.10f32))
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), math.Quat.from_axis_angle(math.Vec3.Y, fw.time_sec * 2.2f32), math.Vec3.new(ep.x, ep.y + 0.56f32 + std.f32.sin(fw.time_sec * 4.0f32) * 0.04f32, FRONT_LANE_Z))
                             fletch_3d.draw_mesh_gpu(r.shared_kit.boss_crown_gpu, cm, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                        } else if bank.find_model_idx("star") is .Some(cs_idx) {
+                        } else if r.handles.m_star is .Some(cs_idx) {
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.55f32), math.Quat.from_axis_angle(math.Vec3.Y, fw.time_sec * 2.4f32), math.Vec3.new(ep.x, ep.y + 0.62f32 + std.f32.sin(fw.time_sec * 4.0f32) * 0.04f32, FRONT_LANE_Z))
-                            draw_gpu_model_instanced(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))])
+                            draw_gpu_model_instanced_scratch(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))], mut r.scratch.part_insts)
                         }
                     }
                 }
             }
-        } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        } else if r.handles.m_spider is .Some(sp_m_idx) {
+            r.scratch.insts_a.clear()
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_SPIDER { continue }
                 let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.y, FRONT_LANE_Z))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FRONT_LANE_Z)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FRONT_LANE_Z)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sp_m_idx], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sp_m_idx], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
-    } else if bank.find_skinned_idx("spider") is .Some(sp_s_idx) {
+    } else if r.handles.s_spider is .Some(sp_s_idx) {
         for i in 0..r.stage.spiders.len() {
             let sp = r.stage.spiders[i]
             let sx_px = sp.x_px + 16.0f32
@@ -1250,15 +1248,15 @@ priv fn draw_stage_entities(
                         fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.65f32, 0.10f32))
                         let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32), math.Vec3.new(x, y + 0.82f32, FRONT_LANE_Z))
                         fletch_3d.draw_mesh_gpu(r.shared_kit.boss_crown_gpu, cm, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                    } else if bank.find_model_idx("star") is .Some(cs_idx) {
+                    } else if r.handles.m_star is .Some(cs_idx) {
                         let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.55f32), math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.4f32), math.Vec3.new(x, y + 0.88f32, FRONT_LANE_Z))
-                        draw_gpu_model_instanced(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))])
+                        draw_gpu_model_instanced_scratch(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))], mut r.scratch.part_insts)
                     }
                 }
             }
         }
-    } else if bank.find_model_idx("spider") is .Some(sp_m_idx) {
-        let insts: Vec<fletch_3d.Instance3D> = []
+    } else if r.handles.m_spider is .Some(sp_m_idx) {
+        r.scratch.insts_a.clear()
         for i in 0..r.stage.spiders.len() {
             let sp = r.stage.spiders[i]
             let sx_px = sp.x_px + 16.0f32
@@ -1266,19 +1264,19 @@ priv fn draw_stage_entities(
             if x >= lo && x <= hi {
                 let y = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32
                 let yaw: f32 = if sp.init_vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
-                insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FRONT_LANE_Z)), fletch_core.WHITE))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FRONT_LANE_Z)), fletch_core.WHITE))
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[sp_m_idx], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[sp_m_idx], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
     let is_lava_fish = r.stage.biome == .MagmaBasalt || r.stage.biome == .ObsidianKeep || r.palette.fluid_mode == 1.0f32
     let fish_tint = if is_lava_fish { fletch_core.Rgba.rgb(255u8, 130u8, 52u8) } else { fletch_core.WHITE }
     let fast_fish_tint = if is_lava_fish { fletch_core.Rgba.rgb(255u8, 198u8, 92u8) } else { fletch_core.WHITE }
     if use_live && fw.enemies.len() > 0u64 {
-        let fish_sk = bank.find_skinned_idx("fish")
-        let fast_fish_sk = bank.find_skinned_idx("faster_fish")
+        let fish_sk = r.handles.s_fish
+        let fast_fish_sk = r.handles.s_faster_fish
         // Upload morph targets at most once per skinned asset per frame (nearest visible fish to camera) to avoid shared GPU buffer thrashing.
         let has_best_fish = false
         let best_fish_idx: u64 = 0u64
@@ -1348,7 +1346,7 @@ priv fn draw_stage_entities(
                 }
             }
         }
-    } else if bank.find_skinned_idx("fish") is .Some(fs_s_idx) {
+    } else if r.handles.s_fish is .Some(fs_s_idx) {
         let has_best_fish = false
         let best_fish_idx: u64 = 0u64
         let best_fish_d: f32 = 99999.0f32
@@ -1382,31 +1380,31 @@ priv fn draw_stage_entities(
                 }
             }
         }
-    } else if bank.find_model_idx("fish") is .Some(fmid) {
-        let insts: Vec<fletch_3d.Instance3D> = []
+    } else if r.handles.m_fish is .Some(fmid) {
+        r.scratch.insts_a.clear()
         for i in 0..r.stage.fish.len() {
             let fs = r.stage.fish[i]
             let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
             if x >= lo && x <= hi {
                 let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, false, eval_preview_fish_ceil_y(r.stage, x))
                 if vis_f {
-                    insts.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 1.15f32, false), fish_tint))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 1.15f32, false), fish_tint))
                 }
             }
         }
-        if insts.len() > 0u64 {
-            draw_gpu_model_instanced(bank.models[fmid], insts)
+        if r.scratch.insts_a.len() > 0u64 {
+            draw_gpu_model_instanced_scratch(bank.models[fmid], r.scratch.insts_a, mut r.scratch.part_insts)
         }
     }
 
     // Hazards & Climbables (axes + mossy arch only on lush biomes; Worlds 3-7 use bespoke biome arches in kit)
     if r.stage.axe_traps.len() > 0u64 {
         let use_moss_arch = r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade
-        let arch_opt = bank.find_model_idx("stone_arch")
-        let arch_insts: Vec<fletch_3d.Instance3D> = []
-        if bank.find_model_idx("axe_trap") is .Some(axid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
-            let crest_insts: Vec<fletch_3d.Instance3D> = []
+        let arch_opt = r.handles.m_stone_arch
+        r.scratch.insts_b.clear()
+        if r.handles.m_axe_trap is .Some(axid) {
+            r.scratch.insts_a.clear()
+            r.scratch.insts_c.clear()
             for i in 0..r.stage.axe_traps.len() {
                 let ax = r.stage.axe_traps[i]
                 let x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
@@ -1431,15 +1429,15 @@ priv fn draw_stage_entities(
                         .CloudspireSkyway => fletch_core.Rgba.rgb(255u8, 244u8, 206u8),
                         _ => fletch_core.WHITE,
                     }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), axe_tint))
-                    crest_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), axe_tint))
+                    r.scratch.insts_c.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.04f32)), fletch_core.WHITE))
                     if use_moss_arch {
-                        arch_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
+                        r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.88f32, 0.92f32, 0.85f32), math.Quat.IDENTITY, math.Vec3.new(x, y - 1.38f32, -0.34f32)), r.palette.mountain_tint))
                     }
                 }
             }
-            if use_moss_arch && arch_opt is .Some(aid) && arch_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[aid], arch_insts) }
-            if crest_insts.len() > 0u64 && !r.shared_kit.axe_crest_gpu.is_none() {
+            if use_moss_arch && arch_opt is .Some(aid) && r.scratch.insts_b.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[aid], r.scratch.insts_b, mut r.scratch.part_insts) }
+            if r.scratch.insts_c.len() > 0u64 && !r.shared_kit.axe_crest_gpu.is_none() {
                 reset_procedural_material_state()
                 fletch_3d.set_material_3d(fletch_3d.Material3D {
                     albedo: fletch_core.WHITE, metallic: 0.52f32, roughness: 0.34f32, specular: 0.72f32,
@@ -1447,19 +1445,19 @@ priv fn draw_stage_entities(
                     emissive_strength: if r.stage.biome == .StarlightWhimsy { 0.32f32 } else { 0.0f32 },
                 })
                 fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.35f32, 0.16f32))
-                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_crest_gpu, crest_insts, fletch_core.TextureId.NONE)
+                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_crest_gpu, r.scratch.insts_c, fletch_core.TextureId.NONE)
             }
-            if insts.len() > 0u64 {
+            if r.scratch.insts_a.len() > 0u64 {
                 if r.stage.biome == .StarlightWhimsy {
-                    draw_gpu_model_instanced_emissive(bank.models[axid], insts, fletch_core.Rgba.rgb(255u8, 212u8, 92u8), 0.38f32)
+                    draw_gpu_model_instanced_emissive_scratch(bank.models[axid], r.scratch.insts_a, fletch_core.Rgba.rgb(255u8, 212u8, 92u8), 0.38f32, mut r.scratch.part_insts)
                 } else {
-                    draw_gpu_model_instanced(bank.models[axid], insts)
+                    draw_gpu_model_instanced_scratch(bank.models[axid], r.scratch.insts_a, mut r.scratch.part_insts)
                 }
             }
         }
     }
     if r.stage.circular_saws.len() > 0u64 && !r.shared_kit.saw_bed_gpu.is_none() {
-        let bed_insts: Vec<fletch_3d.Instance3D> = []
+        r.scratch.insts_a.clear()
         let bed_tint = saw_bed_biome_tint(r.stage.biome)
         for i in 0..r.stage.circular_saws.len() {
             let sw = r.stage.circular_saws[i]
@@ -1469,34 +1467,34 @@ priv fn draw_stage_entities(
             let bw = std.f32.max(0.65f32, std.f32.abs(x1 - x0) + 0.45f32)
             if bx + bw * 0.5f32 >= lo && bx - bw * 0.5f32 <= hi {
                 let by = mango_core.wy((sw.y_px + 16.0f32).to_f64()).to_f32() - 0.14f32
-                bed_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(bw, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(bx, by, FLOOR_Z_CENTER + 0.02f32)), bed_tint))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(bw, 1.0f32, 1.0f32), math.Quat.IDENTITY, math.Vec3.new(bx, by, FLOOR_Z_CENTER + 0.02f32)), bed_tint))
             }
         }
-        if bed_insts.len() > 0u64 {
+        if r.scratch.insts_a.len() > 0u64 {
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.16f32, roughness: 0.72f32, specular: 0.24f32,
                 emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
             })
-            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.saw_bed_gpu, bed_insts, fletch_core.TextureId.NONE)
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.saw_bed_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }
     }
     if use_live && fw.saws.len() > 0u64 {
-        if bank.find_model_idx("circular_saw") is .Some(csid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_circular_saw is .Some(csid) {
+            r.scratch.insts_a.clear()
             let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
             for i in 0..fw.saws.len() {
                 let sw = fw.saws[i]
                 if !sw.active { continue }
                 if sw.pos.x >= lo && sw.pos.x <= hi {
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(sw.pos.x, sw.pos.y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(sw.pos.x, sw.pos.y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[csid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     } else if r.stage.circular_saws.len() > 0u64 {
-        if bank.find_model_idx("circular_saw") is .Some(csid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_circular_saw is .Some(csid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.circular_saws.len() {
                 let sw = r.stage.circular_saws[i]
                 let mid = (sw.patrol_x0 + sw.patrol_x1) * 0.5f32 + 16.0f32
@@ -1506,15 +1504,15 @@ priv fn draw_stage_entities(
                 if x >= lo && x <= hi {
                     let y = mango_core.wy((sw.y_px + 16.0f32).to_f64()).to_f32()
                     let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 5.2f32)
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.95f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[csid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[csid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if r.stage.spike_rows.len() > 0u64 || r.stage.spike_platforms.len() > 0u64 {
-        if bank.find_model_idx("spike") is .Some(spid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_spike is .Some(spid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.spike_rows.len() {
                 let sr = r.stage.spike_rows[i]
                 let row_dx = 0.0f32
@@ -1532,7 +1530,7 @@ priv fn draw_stage_entities(
                     let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32() + row_dx
                     if x >= lo && x <= hi {
                         let y = mango_core.wy((sr.y_px + 16.0f32).to_f64()).to_f32() + row_dy
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                     }
                 }
             }
@@ -1542,43 +1540,43 @@ priv fn draw_stage_entities(
                     let x = mango_core.wx((sr.x_px + k.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
                     if x >= lo && x <= hi {
                         let y = mango_core.wy(sr.y_px.to_f64()).to_f32()
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                     }
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[spid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[spid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if use_live && fw.spike_blocks.len() > 0u64 {
-        if bank.find_model_idx("spike_block") is .Some(sbid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_spike_block is .Some(sbid) {
+            r.scratch.insts_a.clear()
             let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 2.8f32)
             for i in 0..fw.spike_blocks.len() {
                 let sb = fw.spike_blocks[i]
                 if !sb.active { continue }
                 if sb.pos.x >= lo && sb.pos.x <= hi {
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(sb.pos.x, sb.pos.y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(sb.pos.x, sb.pos.y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sbid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     } else if r.stage.spike_blocks.len() > 0u64 {
-        if bank.find_model_idx("spike_block") is .Some(sbid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_spike_block is .Some(sbid) {
+            r.scratch.insts_a.clear()
             let q = math.Quat.from_axis_angle(math.Vec3.Z, time_sec * 2.8f32)
             for i in 0..r.stage.spike_blocks.len() {
                 let sb = r.stage.spike_blocks[i]
                 let x = mango_core.wx(sb.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
                     let y = mango_core.wy(sb.y_px.to_f64()).to_f32()
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[sbid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[sbid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     // Fire & blue flames use real flame.glb (FlameOuter + FlameInnerCore styled identically to Three.js _styleFlameNode; procedural fallback only when GLB absent)
-    let flame_glb_opt = bank.find_model_idx("flame")
+    let flame_glb_opt = r.handles.m_flame
     if use_live && fw.flames.len() > 0u64 {
         if flame_glb_opt is .Some(flid) {
             for i in 0..fw.flames.len() {
@@ -1649,10 +1647,10 @@ priv fn draw_stage_entities(
         }
     }
     if r.stage.ladders.len() > 0u64 {
-        let rail_opt = bank.find_model_idx("ladder_rail_post")
-        let rung_opt = bank.find_model_idx("ladder_rung")
-        let rail_insts: Vec<fletch_3d.Instance3D> = []
-        let rung_insts: Vec<fletch_3d.Instance3D> = []
+        let rail_opt = r.handles.m_ladder_rail_post
+        let rung_opt = r.handles.m_ladder_rung
+        r.scratch.insts_a.clear()
+        r.scratch.insts_b.clear()
         let floor_wy = mango_core.wy(mango_core.FLOOR_Y).to_f32()
         let lz = LADDER_FRONT_Z
         for i in 0..r.stage.ladders.len() {
@@ -1666,22 +1664,22 @@ priv fn draw_stage_entities(
                 let total_h = std.f32.max(0.25f32, top_y - bot_y)
                 let q_right = math.Quat.from_axis_angle(math.Vec3.Y, 3.14159265f32)
                 let rail_sc = math.Vec3.new(1.0f32, total_h, 1.0f32)
-                rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, math.Quat.IDENTITY, math.Vec3.new(cx - 0.145f32, bot_y, lz)), fletch_core.WHITE))
-                rail_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, q_right, math.Vec3.new(cx + 0.145f32, bot_y, lz)), fletch_core.WHITE))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, math.Quat.IDENTITY, math.Vec3.new(cx - 0.145f32, bot_y, lz)), fletch_core.WHITE))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(rail_sc, q_right, math.Vec3.new(cx + 0.145f32, bot_y, lz)), fletch_core.WHITE))
                 let n_rungs = std.num.max(2i32, std.f32.floor(total_h / 0.24f32).to_i32())
                 let rung_denom = std.f32.max(1.0f32, (n_rungs - 1i32).to_f32())
                 for ri in 0..n_rungs {
                     let ry = bot_y + 0.14f32 + ri.to_f32() * ((total_h - 0.26f32) / rung_denom)
-                    rung_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(cx, ry, lz)), fletch_core.WHITE))
+                    r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_translation(math.Vec3.new(cx, ry, lz)), fletch_core.WHITE))
                 }
             }
         }
-        if rail_opt is .Some(rid) && rail_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[rid], rail_insts) }
-        if rung_opt is .Some(gid) && rung_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[gid], rung_insts) }
+        if rail_opt is .Some(rid) && r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[rid], r.scratch.insts_a, mut r.scratch.part_insts) }
+        if rung_opt is .Some(gid) && r.scratch.insts_b.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[gid], r.scratch.insts_b, mut r.scratch.part_insts) }
     }
     if r.stage.ropes.len() > 0u64 {
-        if bank.find_model_idx("rope_segment") is .Some(rpid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_rope_segment is .Some(rpid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.ropes.len() {
                 let rp = r.stage.ropes[i]
                 let span = scene_climb_span_px(rp.y_px, 23.0f32, 36.0f32, rp.tile_count)
@@ -1696,23 +1694,23 @@ priv fn draw_stage_entities(
                     for si in 0..n_segs {
                         let by = top_y - (si + 1i32).to_f32() * step_h
                         let rq = math.Quat.from_axis_angle(math.Vec3.Y, si.to_f32() * 0.9f32)
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, step_h, 1.0f32), rq, math.Vec3.new(cx, by, VINE_ROPE_FRONT_Z)), fletch_core.WHITE))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, step_h, 1.0f32), rq, math.Vec3.new(cx, by, VINE_ROPE_FRONT_Z)), fletch_core.WHITE))
                     }
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[rpid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[rpid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if r.stage.vines.len() > 0u64 {
-        let vine_opt = bank.find_model_idx("vine_segment")
-        let rope_opt = bank.find_model_idx("rope_segment")
+        let vine_opt = r.handles.m_vine_segment
+        let rope_opt = r.handles.m_rope_segment
         let v_id_opt = if r.stage.biome == .MagmaBasalt {
             if rope_opt is .Some(_) { rope_opt } else { vine_opt }
         } else {
             if vine_opt is .Some(_) { vine_opt } else { rope_opt }
         }
         if v_id_opt is .Some(vid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.vines.len() {
                 let vn = r.stage.vines[i]
                 let span = scene_climb_span_px(vn.y_px, 19.0f32, 32.0f32, vn.tile_count)
@@ -1764,15 +1762,15 @@ priv fn draw_stage_entities(
                         let sy = top_y - (si + 1i32).to_f32() * step_h
                         let y_yaw: f32 = if si % 2i32 == 0i32 { 0.0f32 } else { 3.14159265f32 }
                         let rq = math.Quat.from_axis_angle(math.Vec3.Y, y_yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, sway_phase * 0.05f32 * frac + rustle_rot))
-                        insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rustle_sc, step_h, rustle_sc), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rustle_sc, step_h, rustle_sc), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
                     }
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[vid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[vid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if use_live && fw.enemies.len() > 0u64 {
-        if bank.find_skinned_idx("jumping_spider") is .Some(js_s_idx) {
+        if r.handles.s_jumping_spider is .Some(js_s_idx) {
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
@@ -1814,28 +1812,28 @@ priv fn draw_stage_entities(
                             fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.65f32, 0.10f32))
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), math.Quat.from_axis_angle(math.Vec3.Y, fw.time_sec * 2.2f32), math.Vec3.new(ep.x, ep.y + 0.56f32 + std.f32.sin(fw.time_sec * 4.0f32) * 0.04f32, FRONT_LANE_Z))
                             fletch_3d.draw_mesh_gpu(r.shared_kit.boss_crown_gpu, cm, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                        } else if bank.find_model_idx("star") is .Some(cs_idx) {
+                        } else if r.handles.m_star is .Some(cs_idx) {
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.55f32), math.Quat.from_axis_angle(math.Vec3.Y, fw.time_sec * 2.4f32), math.Vec3.new(ep.x, ep.y + 0.62f32 + std.f32.sin(fw.time_sec * 4.0f32) * 0.04f32, FRONT_LANE_Z))
-                            draw_gpu_model_instanced(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))])
+                            draw_gpu_model_instanced_scratch(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))], mut r.scratch.part_insts)
                         }
                     }
                 }
             }
-        } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        } else if r.handles.m_jumping_spider is .Some(jsid) {
+            r.scratch.insts_a.clear()
             for i in 0..fw.enemies.len() {
                 let en = fw.enemies[i]
                 if !en.alive || en.kind != mango_core.FW_ENEMY_JUMP_SPIDER { continue }
                 let ep = fw.lerp_enemy_pos(i, math.Vec3.new(en.x0, en.base_y, FRONT_LANE_Z))
                 if ep.x >= lo && ep.x <= hi {
                     let yaw: f32 = if en.vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FRONT_LANE_Z)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y - 0.26f32, FRONT_LANE_Z)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[jsid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     } else if r.stage.jumping_spiders.len() > 0u64 {
-        if bank.find_skinned_idx("jumping_spider") is .Some(js_s_idx) {
+        if r.handles.s_jumping_spider is .Some(js_s_idx) {
             for i in 0..r.stage.jumping_spiders.len() {
                 let sp = r.stage.jumping_spiders[i]
                 let sx_px = sp.x_px + 16.0f32
@@ -1867,15 +1865,15 @@ priv fn draw_stage_entities(
                             fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.65f32, 0.10f32))
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.2f32), math.Vec3.new(x, y + 0.82f32, FRONT_LANE_Z))
                             fletch_3d.draw_mesh_gpu(r.shared_kit.boss_crown_gpu, cm, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                        } else if bank.find_model_idx("star") is .Some(cs_idx) {
+                        } else if r.handles.m_star is .Some(cs_idx) {
                             let cm = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.55f32), math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 2.4f32), math.Vec3.new(x, y + 0.88f32, FRONT_LANE_Z))
-                            draw_gpu_model_instanced(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))])
+                            draw_gpu_model_instanced_scratch(bank.models[cs_idx], [fletch_3d.Instance3D.from_transform(cm, fletch_core.Rgba.rgb(255u8, 218u8, 72u8))], mut r.scratch.part_insts)
                         }
                     }
                 }
             }
-        } else if bank.find_model_idx("jumping_spider") is .Some(jsid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        } else if r.handles.m_jumping_spider is .Some(jsid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.jumping_spiders.len() {
                 let sp = r.stage.jumping_spiders[i]
                 let sx_px = sp.x_px + 16.0f32
@@ -1884,15 +1882,15 @@ priv fn draw_stage_entities(
                     let hop = std.f32.max(0.0f32, std.f32.sin(time_sec * 3.1f32 + i.to_f32())) * 0.65f32
                     let y = terrace_top_y_at_px(r.stage, sx_px) + 0.02f32 + hop
                     let yaw: f32 = if sp.init_vx >= 0.0f32 { 2.6216f32 } else { 0.52f32 }
-                    insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FRONT_LANE_Z)), fletch_core.WHITE))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.ONE, math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y, FRONT_LANE_Z)), fletch_core.WHITE))
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[jsid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[jsid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if !use_live && r.stage.faster_fish.len() > 0u64 {
         let base_ff = r.stage.fish.len()
-        if bank.find_skinned_idx("faster_fish") is .Some(ff_s_idx) {
+        if r.handles.s_faster_fish is .Some(ff_s_idx) {
             let has_best_ff = false
             let best_ff_slot: u64 = 0u64
             let best_ff_d: f32 = 99999.0f32
@@ -1923,28 +1921,28 @@ priv fn draw_stage_entities(
                     }
                 }
             }
-        } else if bank.find_model_idx("faster_fish") is .Some(ffid) {
-            let insts: Vec<fletch_3d.Instance3D> = []
+        } else if r.handles.m_faster_fish is .Some(ffid) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.faster_fish.len() {
                 let fs = r.stage.faster_fish[i]
                 let x = mango_core.wx(fs.x_px.to_f64()).to_f32()
                 if x >= lo && x <= hi {
                     let (y, vy_f, face_r, vis_f) = eval_preview_fish_state_clamped(time_sec, i, true, eval_preview_fish_ceil_y(r.stage, x))
                     if vis_f {
-                        insts.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 0.95f32, true), fast_fish_tint))
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 0.95f32, true), fast_fish_tint))
                     }
                 }
             }
-            if insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[ffid], insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[ffid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     if use_live && fw.enemies.len() > 0u64 {
-        let bird_sk = bank.find_skinned_idx("bird")
-        let fast_sk = bank.find_skinned_idx("faster_bird")
-        let bird_opt = bank.find_model_idx("bird")
-        let fast_opt = bank.find_model_idx("faster_bird")
-        let b_insts: Vec<fletch_3d.Instance3D> = []
-        let fb_insts: Vec<fletch_3d.Instance3D> = []
+        let bird_sk = r.handles.s_bird
+        let fast_sk = r.handles.s_faster_bird
+        let bird_opt = r.handles.m_bird
+        let fast_opt = r.handles.m_faster_bird
+        r.scratch.insts_a.clear()
+        r.scratch.insts_b.clear()
         for i in 0..fw.enemies.len() {
             let en = fw.enemies[i]
             if !en.alive || (en.kind != mango_core.FW_ENEMY_BIRD && en.kind != mango_core.FW_ENEMY_FAST_BIRD) { continue }
@@ -1957,7 +1955,7 @@ priv fn draw_stage_entities(
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32))
                 if en.kind == mango_core.FW_ENEMY_FAST_BIRD {
                     if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(mut bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), (fw.time_sec + en.phase) * 1.35f32) }
-                    else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
+                    else { r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                     let trail_dir: f32 = if en.vx >= 0.0f32 { -1.0f32 } else { 1.0f32 }
                     reset_procedural_material_state()
                     fletch_3d.set_material_3d(fletch_3d.Material3D {
@@ -1971,19 +1969,19 @@ priv fn draw_stage_entities(
                     fletch_3d.draw_sphere(math.Vec3.new(ep.x + trail_dir * 0.14f32, ep.y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 - 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
                 } else {
                     if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), fw.time_sec + en.phase) }
-                    else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
+                    else { r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(ep.x, ep.y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }
         }
-        if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
-        if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
+        if bird_opt is .Some(bid) && r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[bid], r.scratch.insts_a, mut r.scratch.part_insts) }
+        if fast_opt is .Some(fbid) && r.scratch.insts_b.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[fbid], r.scratch.insts_b, mut r.scratch.part_insts) }
     } else if r.stage.birds.len() > 0u64 {
-        let bird_sk = bank.find_skinned_idx("bird")
-        let fast_sk = bank.find_skinned_idx("faster_bird")
-        let bird_opt = bank.find_model_idx("bird")
-        let fast_opt = bank.find_model_idx("faster_bird")
-        let b_insts: Vec<fletch_3d.Instance3D> = []
-        let fb_insts: Vec<fletch_3d.Instance3D> = []
+        let bird_sk = r.handles.s_bird
+        let fast_sk = r.handles.s_faster_bird
+        let bird_opt = r.handles.m_bird
+        let fast_opt = r.handles.m_faster_bird
+        r.scratch.insts_a.clear()
+        r.scratch.insts_b.clear()
         for i in 0..r.stage.birds.len() {
             let bd = r.stage.birds[i]
             let mid = (bd.patrol_x0 + bd.patrol_x1) * 0.5f32
@@ -2001,7 +1999,7 @@ priv fn draw_stage_entities(
                 let wm = math.Mat4.from_scale_rotation_translation(math.Vec3.new(1.0f32, 1.0f32 * flap, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32))
                 if bd.fast {
                     if fast_sk is .Some(fsi) { draw_skinned_asset_at_phase(mut bank.skinned[fsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), (time_sec + i.to_f32() * 0.73f32) * 1.35f32) }
-                    else { fb_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
+                    else { r.scratch.insts_b.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                     let trail_dir: f32 = if dir_c >= 0.0f32 { -1.0f32 } else { 1.0f32 }
                     reset_procedural_material_state()
                     fletch_3d.set_material_3d(fletch_3d.Material3D {
@@ -2015,18 +2013,18 @@ priv fn draw_stage_entities(
                     fletch_3d.draw_sphere(math.Vec3.new(x + trail_dir * 0.14f32, y + 0.08f32 + wing_bob, FLOOR_Z_CENTER + 0.12f32 - 0.28f32), 0.034f32, 4u32, 6u32, fletch_core.Rgba.rgb(168u8, 246u8, 255u8))
                 } else {
                     if bird_sk is .Some(bsi) { draw_skinned_asset_at_phase(mut bank.skinned[bsi], wm, fletch_core.WHITE, fletch_3d.Material3DExt.sheen(fletch_core.Rgba.rgb(248u8, 236u8, 214u8), 0.34f32, 0.54f32), time_sec + i.to_f32() * 0.73f32) }
-                    else { b_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
+                    else { r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32, 0.85f32 * flap, 0.85f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.12f32)), fletch_core.WHITE)) }
                 }
             }
         }
-        if bird_opt is .Some(bid) && b_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bid], b_insts) }
-        if fast_opt is .Some(fbid) && fb_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[fbid], fb_insts) }
+        if bird_opt is .Some(bid) && r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[bid], r.scratch.insts_a, mut r.scratch.part_insts) }
+        if fast_opt is .Some(fbid) && r.scratch.insts_b.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[fbid], r.scratch.insts_b, mut r.scratch.part_insts) }
     }
 
     // Delicate fluttering pastel butterflies across 3 midground depth layers (Meadow valley)
     if r.stage.biome == .SunpetalMeadow {
-        if bank.find_model_idx("butterfly") is .Some(bfid) {
-            let bf_insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_butterfly is .Some(bfid) {
+            r.scratch.insts_a.clear()
             let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
             let layer_zs: [f32; 3] = [-0.55f32, -1.45f32, -2.45f32]
             for bi in 0..20i32 {
@@ -2047,10 +2045,10 @@ priv fn draw_stage_entities(
                                else if bi % 5i32 == 2i32 { fletch_core.Rgba.rgb(124u8, 218u8, 255u8) }
                                else if bi % 5i32 == 3i32 { fletch_core.Rgba.rgb(202u8, 158u8, 255u8) }
                                else { fletch_core.Rgba.rgb(255u8, 186u8, 136u8) }
-                    bf_insts.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(b_sc * flap, b_sc, b_sc), q, math.Vec3.new(bx, by, bz)), tint))
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(b_sc * flap, b_sc, b_sc), q, math.Vec3.new(bx, by, bz)), tint))
                 }
             }
-            if bf_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[bfid], bf_insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[bfid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
 
@@ -2070,7 +2068,7 @@ priv fn draw_stage_entities(
             })
             fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.clearcoat(0.55f32, 0.12f32))
             fletch_3d.draw_mesh_gpu(r.shared_kit.clay_key_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.66f32), kq, math.Vec3.new(kx, ky, pose.z_world + 0.04f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
-        } else if bank.find_model_idx("wonder_coin") is .Some(kid) {
+        } else if r.handles.m_wonder_coin is .Some(kid) {
             draw_gpu_model(bank.models[kid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.54f32), kq, math.Vec3.new(kx, ky, pose.z_world + 0.04f32)), fletch_core.Rgba.rgb(255u8, 224u8, 72u8))
         }
     }
@@ -2101,8 +2099,8 @@ priv fn draw_stage_entities(
     }
     // Bobbing lilypads in Meadow & Canopy water gaps (matching worldBuilder.ts:7462-7500)
     if (r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade) && r.palette.fluid_mode == 0.0f32 && r.terrain.gap_centers_x.len() > 0u64 {
-        if bank.find_model_idx("lilypad") is .Some(lpid) {
-            let lp_insts: Vec<fletch_3d.Instance3D> = []
+        if r.handles.m_lilypad is .Some(lpid) {
+            r.scratch.insts_a.clear()
             let gap_n = r.terrain.gap_centers_x.len()
             let seg_start = r.terrain.gap_centers_x[0]
             let seg_end = seg_start
@@ -2123,7 +2121,7 @@ priv fn draw_stage_entities(
                         let ly = WATER_SURFACE_Y + 0.015f32 + std.f32.sin(time_sec * 1.9f32 + seg_idx.to_f32() * 1.1f32) * 0.014f32
                         let sc = 0.75f32 + ((seg_idx * 37u64 + 13u64) % 100u64).to_f32() * 0.0025f32
                         let yaw_lp = ((seg_idx * 97u64 + 29u64) % 628u64).to_f32() * 0.01f32
-                        lp_insts.push(fletch_3d.Instance3D.from_transform(
+                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(
                             math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw_lp), math.Vec3.new(mid_x + ox, ly, FLOOR_Z_CENTER - 0.34f32)),
                             fletch_core.WHITE,
                         ))
@@ -2135,7 +2133,7 @@ priv fn draw_stage_entities(
                     }
                 }
             }
-            if lp_insts.len() > 0u64 { draw_gpu_model_instanced(bank.models[lpid], lp_insts) }
+            if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[lpid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
     }
     // Authored decorative props[] (reusing loaded AssetBank models; zero extra GPU programs)
@@ -2143,7 +2141,7 @@ priv fn draw_stage_entities(
         let pp: view StagePropDesc = r.stage.props[pi]
         let px = mango_core.wx(pp.x_px.to_f64()).to_f32()
         if px >= lo && px <= hi {
-            if bank.find_model_idx(pp.prop_type.clone()) is .Some(pmid) {
+            if r.handles.prop_model_idx(bank, pp.prop_type) is .Some(pmid) {
                 let py = mango_core.wy(pp.y_px.to_f64()).to_f32()
                 let z_layer_off: f32 = if pp.z_layer == "fg" { 0.38f32 } else if pp.z_layer == "bg" { -0.55f32 } else { 0.0f32 }
                 let rot_deg: f32 = pp.rot_y_deg + (if pp.flip_x { 180.0f32 } else { 0.0f32 })
@@ -2181,9 +2179,9 @@ priv fn draw_stage_entities(
             }
         }
     }
-    if bank.find_skinned_idx("mango") is .Some(mi) {
+    if r.handles.s_mango is .Some(mi) {
         draw_skinned_asset(bank.skinned[mi], hero_world, hero_tint, fletch_3d.Material3DExt.default())
-    } else if bank.find_model_idx("mango") is .Some(mi) {
+    } else if r.handles.m_mango is .Some(mi) {
         fletch_3d.set_material_ext_3d(hero_ext)
         draw_gpu_model(bank.models[mi], hero_world, hero_tint)
     }

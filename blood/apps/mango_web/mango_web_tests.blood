@@ -92,7 +92,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     assert(ehdr.d3_ex_count > 5u32)
     assert(ehdr.pad1 > 0u32)
     assert(status[11] == 1u32)
-    assert(status[14] == 1u32)
+    assert(status[14] == 3u32)
 
     // Verify per-draw ext3d palette export returns valid indices
     let ext_pal: Vec<fletch_web.WebExt3DUniforms> = Vec.filled(64u64, fletch_web.WebExt3DUniforms.default())
@@ -171,7 +171,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     )
     assert(ok_rs1 == 1u32)
     assert(ehdr.rt_count > 0u32 && ehdr.rt_count <= 16u32)
-    assert(status[14] == 0u32)
+    assert(status[14] == 2u32)
     assert(mango_web_export_gpu_meshes(h, mut mdesc, mut mverts, mut midx, mut mcnt) == 1u32)
     assert(mcnt[0] > 0u32 && mcnt[1] == 0u32 && mcnt[2] == 0u32)
 

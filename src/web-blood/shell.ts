@@ -1063,6 +1063,32 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const hudF32Blk = trackBlk(e, 112);
     const hudU32Blk = trackBlk(e, 112);
     const skinCntBlk = trackBlk(e, 16);
+    const scrFixed = scratch;
+    const emptyU8 = new Uint8Array(0);
+    let cachedMemBuf: ArrayBufferLike = e.memory.buffer;
+    let st0View = new Uint32Array(cachedMemBuf, statusBlk.p, 16);
+    let ehdr0View = new Uint32Array(cachedMemBuf, scrFixed.ehdr.p, 16);
+    let hdr0View = new Uint32Array(cachedMemBuf, scrFixed.hdr.p, 16);
+    let tcView = new Uint32Array(cachedMemBuf, tcBlk.p, 4);
+    let hudF32View = new Float32Array(cachedMemBuf, hudF32Blk.p, 28);
+    let hudU32View = new Uint32Array(cachedMemBuf, hudU32Blk.p, 28);
+    let pktU32View = new Uint32Array(cachedMemBuf, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
+    let mcntView = new Uint32Array(cachedMemBuf, mcntBlk.p, 4);
+    let skinCntView = new Uint32Array(cachedMemBuf, skinCntBlk.p, 4);
+    const ensureMemViews = () => {
+      const buf = e.memory.buffer;
+      if (cachedMemBuf === buf) return;
+      cachedMemBuf = buf;
+      st0View = new Uint32Array(buf, statusBlk.p, 16);
+      ehdr0View = new Uint32Array(buf, scrFixed.ehdr.p, 16);
+      hdr0View = new Uint32Array(buf, scrFixed.hdr.p, 16);
+      tcView = new Uint32Array(buf, tcBlk.p, 4);
+      hudF32View = new Float32Array(buf, hudF32Blk.p, 28);
+      hudU32View = new Uint32Array(buf, hudU32Blk.p, 28);
+      pktU32View = new Uint32Array(buf, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
+      mcntView = new Uint32Array(buf, mcntBlk.p, 4);
+      skinCntView = new Uint32Array(buf, skinCntBlk.p, 4);
+    };
     let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
     let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
     let skinJointBlk = allocBlk(e, INIT_SKIN_VERTS * 4);
@@ -1633,8 +1659,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (!handle || !exportsObj) return latestHud;
       const okHud = e.mango_web_get_hud_state(handle, hudF32Blk.p, 28, hudU32Blk.p, 28);
       if (!okHud) return latestHud;
-      const f = new Float32Array(e.memory.buffer, hudF32Blk.p, 28);
-      const u = new Uint32Array(e.memory.buffer, hudU32Blk.p, 28);
+      ensureMemViews();
+      const f = hudF32View;
+      const u = hudU32View;
       const hf = u[11];
       latestHud.timerSec = f[0];
       latestHud.progress01 = f[1];
@@ -2228,10 +2255,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
     activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
 
-    const knownC3dKeys = new Set<string>();
-    const knownC2dKeys = new Set<string>();
-    const aliveC3dKeys = new Set<string>();
-    const aliveC2dKeys = new Set<string>();
+    const knownC3dSlots: number[] = [];
+    const knownC3dGens: number[] = [];
+    let knownC3dCount = 0;
+    const knownC2dSlots: number[] = [];
+    const knownC2dGens: number[] = [];
+    let knownC2dCount = 0;
     const effKeys = new Set<string>();
     const effPressed = new Set<string>();
     const boundCodes = new Set<string>();
@@ -2275,7 +2304,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           midxBlk.p, idxCap,
           mcntBlk.p, 4,
         );
-        const cnt = new Uint32Array(e.memory.buffer, mcntBlk.p, 4);
+        ensureMemViews();
+        const cnt = mcntView;
         const descCount = cnt[0];
         const vertCount = cnt[1];
         const idxCount = cnt[2];
@@ -2357,7 +2387,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           skinBindBlk.p, bCapU32,
           skinCntBlk.p, 4,
         );
-        const cnt = new Uint32Array(e.memory.buffer, skinCntBlk.p, 4);
+        ensureMemViews();
+        const cnt = skinCntView;
         const mdCnt = cnt[0];
         const svCnt = cnt[1];
         const palCnt = cnt[2];
@@ -2469,8 +2500,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
         e.mango_web_invalidate_gpu_caches?.(handle);
-        knownC3dKeys.clear();
-        knownC2dKeys.clear();
+        knownC3dCount = 0;
+        knownC2dCount = 0;
         lastMeshDescSig = null;
         lastTangV3Count = -1;
         lastTangMeshCount = -1;
@@ -2534,8 +2565,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         qa.backend = next.backend;
         e.mango_web_resize(handle, curW, curH);
         e.mango_web_invalidate_gpu_caches?.(handle);
-        knownC3dKeys.clear();
-        knownC2dKeys.clear();
+        knownC3dCount = 0;
+        knownC2dCount = 0;
         lastMeshDescSig = null;
         lastTangV3Count = -1;
         lastTangMeshCount = -1;
@@ -2627,8 +2658,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           if (next.backend === 'webgl2') webgpuUnavailable = true;
           e.mango_web_resize(handle, w, h);
           e.mango_web_invalidate_gpu_caches?.(handle);
-          knownC3dKeys.clear();
-          knownC2dKeys.clear();
+          knownC3dCount = 0;
+          knownC2dCount = 0;
           lastMeshDescSig = null;
           lastTangV3Count = -1;
           lastTangMeshCount = -1;
@@ -2884,10 +2915,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           try {
             inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
             // Clear repolled native gamepad packet words so only remapped HUD gamepad bindings reach Wasm.
-            const pktU32 = new Uint32Array(e.memory.buffer, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
-            pktU32[16] = (pktU32[16] & ~8) >>> 0;
-            pktU32[17] = 0;
-            pktU32.fill(0, 18, 46);
+            ensureMemViews();
+            pktU32View[16] = (pktU32View[16] & ~8) >>> 0;
+            pktU32View[17] = 0;
+            pktU32View.fill(0, 18, 46);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
@@ -2900,10 +2931,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           inputCtrl.state.pressed = emptyKeySet;
           try {
             inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
-            const pktU32 = new Uint32Array(e.memory.buffer, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
-            pktU32[16] = (pktU32[16] & ~8) >>> 0;
-            pktU32[17] = 0;
-            pktU32.fill(0, 18, 46);
+            ensureMemViews();
+            pktU32View[16] = (pktU32View[16] & ~8) >>> 0;
+            pktU32View[17] = 0;
+            pktU32View.fill(0, 18, 46);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
@@ -2931,7 +2962,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         );
         if (ok) {
           // Copy status scalars out before any export call that can trigger `memory.grow()` and detach views.
-          const st0 = new Uint32Array(e.memory.buffer, statusBlk.p, 16);
+          ensureMemViews();
+          const st0 = st0View;
           const biome = st0[0];
           const sfxMask = st0[1];
           const flags = st0[2];
@@ -2945,18 +2977,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const c3dOk = st0[11] !== 0;
           const c2dOk = st0[12] !== 0;
           const tangOk = st0[13] !== 0;
-          const compTexDirty = st0[14] !== 0;
+          const compTexDirty = (st0[14] & 1) !== 0;
+          const meshesDirty = (st0[14] & 2) !== 0;
           const stSkinnedLoaded = st0[15];
 
-          const meshesChanged = syncGpuMeshes();
+          const meshesChanged = (!firstFrameDone || meshesDirty || lastMeshDescSig === null)
+            ? syncGpuMeshes()
+            : false;
           syncGpuSkins();
           if (!firstFrameDone || compTexDirty) {
             syncCompTextures();
           }
 
           // Read `ehdr` strictly after `syncGpuMeshes`/`syncGpuSkins`/`syncCompTextures` so `memory.grow()` cannot detach it.
-          const ehdr0 = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
-          const hdr0 = new Uint32Array(e.memory.buffer, scratch.hdr.p, 16);
+          ensureMemViews();
+          const ehdr0 = ehdr0View;
+          const hdr0 = hdr0View;
           lastDrawCalls =
             (hdr0[2] | 0) +
             (hdr0[6] | 0) +
@@ -2980,24 +3016,36 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           } else if (hasExt3d) {
             renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p));
           }
-          const ehdr = new Uint32Array(e.memory.buffer, scratch.ehdr.p, 16);
+          ensureMemViews();
+          const ehdr = ehdr0View;
           if (c3dOk) {
             const descCount = ehdr[10];
             const drawCount = ehdr[11];
             const srcBytesLen = ehdr[12];
             const descs = readM15Shader3DDescs(e.memory, c3dDescBlk.p, descCount);
             let needSrc = false;
-            aliveC3dKeys.clear();
-            for (const d of descs) {
-              const k = `${d.slot}:${d.gen}`;
-              aliveC3dKeys.add(k);
-              if (!knownC3dKeys.has(k)) needSrc = true;
+            for (let i = 0; i < descs.length; i += 1) {
+              const d = descs[i];
+              let found = false;
+              for (let j = 0; j < knownC3dCount; j += 1) {
+                if (knownC3dSlots[j] === d.slot && knownC3dGens[j] === d.gen) {
+                  found = true;
+                  break;
+                }
+              }
+              if (!found) {
+                needSrc = true;
+                break;
+              }
             }
             const srcBytes = needSrc
               ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen)
-              : new Uint8Array(0);
-            knownC3dKeys.clear();
-            for (const k of aliveC3dKeys) knownC3dKeys.add(k);
+              : emptyU8;
+            for (let i = 0; i < descs.length; i += 1) {
+              knownC3dSlots[i] = descs[i].slot;
+              knownC3dGens[i] = descs[i].gen;
+            }
+            knownC3dCount = descs.length;
             const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount);
             renderer.syncShaders3D(descs, srcBytes, drawBytes);
           }
@@ -3007,22 +3055,34 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const srcBytesLen = ehdr[15];
             const descs = readM15Shader2DDescs(e.memory, c2dDescBlk.p, descCount);
             let needSrc = false;
-            aliveC2dKeys.clear();
-            for (const d of descs) {
-              const k = `${d.slot}:${d.gen}`;
-              aliveC2dKeys.add(k);
-              if (!knownC2dKeys.has(k)) needSrc = true;
+            for (let i = 0; i < descs.length; i += 1) {
+              const d = descs[i];
+              let found = false;
+              for (let j = 0; j < knownC2dCount; j += 1) {
+                if (knownC2dSlots[j] === d.slot && knownC2dGens[j] === d.gen) {
+                  found = true;
+                  break;
+                }
+              }
+              if (!found) {
+                needSrc = true;
+                break;
+              }
             }
             const srcBytes = needSrc
               ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen)
-              : new Uint8Array(0);
-            knownC2dKeys.clear();
-            for (const k of aliveC2dKeys) knownC2dKeys.add(k);
+              : emptyU8;
+            for (let i = 0; i < descs.length; i += 1) {
+              knownC2dSlots[i] = descs[i].slot;
+              knownC2dGens[i] = descs[i].gen;
+            }
+            knownC2dCount = descs.length;
             const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount);
             renderer.syncShaders2D(descs, srcBytes, drawBytes);
           }
           if (tangOk) {
-            const tc = new Uint32Array(e.memory.buffer, tcBlk.p, 4);
+            ensureMemViews();
+            const tc = tcView;
             if (!firstFrameDone || meshesChanged || lastTangMeshCount < 0 || tc[0] > 0 || tc[2] > 0 || tc[0] !== lastTangV3Count || tc[1] !== lastTangMeshCount || tc[2] !== lastTangMeshFloats) {
               const v3t = tc[0] > 0 ? new Float32Array(e.memory.buffer, v3tBlk.p, tc[0]) : null;
               const md = readM15TangentMeshDescs(e.memory, tmdBlk.p, tc[1]);
