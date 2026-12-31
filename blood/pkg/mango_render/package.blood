@@ -4,9 +4,9 @@ Package {
     caps: []
     test_caps: []
     deps: [
-        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "26d20361c08292af1f57e1ec46776bded2a0a71a", path: "pkg/fletch" } },
-        Dep { name: "fletch_audio", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "26d20361c08292af1f57e1ec46776bded2a0a71a", path: "pkg/fletch_audio" } },
-        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "26d20361c08292af1f57e1ec46776bded2a0a71a", path: "pkg/fletch_physics3d" } },
+        Dep { name: "fletch", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "04d43ac0600a2a53f12dfa762565516bbbb5c891", path: "pkg/fletch" } },
+        Dep { name: "fletch_audio", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "04d43ac0600a2a53f12dfa762565516bbbb5c891", path: "pkg/fletch_audio" } },
+        Dep { name: "fletch_physics3d", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "04d43ac0600a2a53f12dfa762565516bbbb5c891", path: "pkg/fletch_physics3d" } },
         Dep { name: "mango_core" },
         Dep { name: "math", source: .Blood },
         Dep { name: "color", source: .Blood },

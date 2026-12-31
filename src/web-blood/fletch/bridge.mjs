@@ -989,7 +989,6 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (vc === 0 || !meshTangsF32 || !inRange(md.fOff >>> 0, vc * 4, meshTangsF32.length)) continue;
         seen.add(md.slot);
         const bytes = vc * 16;
-        if (entry.tbuf && entry.tGen === cleanGen && entry.tVertCount === vc) continue;
         if (!entry.tbuf || bytes > entry.tCap) {
           if (entry.tbuf) { entry.tbuf.destroy(); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
           entry.tbuf = device.createBuffer({ size: Math.max(16, bytes), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
@@ -1125,13 +1124,21 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
           if (ibuf) ibuf.destroy();
           throw err;
         }
+        const nextVc = m.vertCount >>> 0;
+        const keepT = Boolean(entry && entry.gen === m.gen && entry.tbuf && entry.tVertCount === nextVc);
+        const keepS = Boolean(entry && entry.gen === m.gen && entry.sbuf && entry.sVertCount === nextVc);
         if (entry) {
           entry.vbuf.destroy();
           entry.ibuf.destroy();
-          if (entry.tbuf) entry.tbuf.destroy();
-          if (entry.sbuf) entry.sbuf.destroy();
+          if (entry.tbuf && !keepT) entry.tbuf.destroy();
+          if (entry.sbuf && !keepS) entry.sbuf.destroy();
         }
-        meshCache.set(m.meshSlot, { vbuf, ibuf, tbuf: null, tCap: 0, tVertCount: 0, tGen: 0, sbuf: null, sCap: 0, sVertCount: 0, sGen: 0, vCap: vBytes, iCap: iBytes, vertCount: m.vertCount >>> 0, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0 });
+        meshCache.set(m.meshSlot, {
+          vbuf, ibuf,
+          tbuf: keepT ? entry.tbuf : null, tCap: keepT ? entry.tCap : 0, tVertCount: keepT ? entry.tVertCount : 0, tGen: keepT ? entry.tGen : 0,
+          sbuf: keepS ? entry.sbuf : null, sCap: keepS ? entry.sCap : 0, sVertCount: keepS ? entry.sVertCount : 0, sGen: keepS ? entry.sGen : 0,
+          vCap: vBytes, iCap: iBytes, vertCount: nextVc, indexCount: m.idxCount >>> 0, gen: m.gen >>> 0,
+        });
       }
     }
     for (const [slot, entry] of meshCache.entries()) {
