@@ -315,6 +315,7 @@ pub struct SkinnedAsset {
     pub morph_current: [f32; 7]
     pub use_blender: bool = false
     pub desired_clip_name: str = ""
+    pub mesh_update_epoch: u64 = 0u64
 }
 
 pub struct TextureEntry {
@@ -997,6 +998,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         morph_current: [0.0f32; 7],
         use_blender: false,
         desired_clip_name: if anim.clips.len() > 0u64 { anim.clips[0].name.clone() } else { "" },
+        mesh_update_epoch: 0u64,
     })
     true
 }
@@ -1032,6 +1034,7 @@ pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core
                     // Same vertex count preserves attached GPU skinning streams across all 6 Fletch backends.
                     if !part.gpu_mesh.is_none() {
                         let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, part.base_mesh)
+                        bank.skinned[idx].mesh_update_epoch = bank.skinned[idx].mesh_update_epoch + 1u64
                     }
                 }
             }
@@ -1085,6 +1088,7 @@ pub fn SkinnedAsset.set_fish_morphs(mut asset: SkinnedAsset, gasp: f32, wide: f3
         }
         let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
         let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+        asset.mesh_update_epoch = asset.mesh_update_epoch + 1u64
         let saved_mw: Vec<f32> = Vec.with_capacity(n)
         for mi in 0..n { saved_mw.push(part.morph_weights[mi]) }
         part.last_morph_weights = move saved_mw
@@ -1227,6 +1231,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             }
             let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
             let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            asset.mesh_update_epoch = asset.mesh_update_epoch + 1u64
             let saved_mw: Vec<f32> = Vec.with_capacity(mlen)
             for mi in 0..mlen { saved_mw.push(part.morph_weights[mi]) }
             part.last_morph_weights = move saved_mw
@@ -1251,6 +1256,7 @@ pub fn SkinnedAsset.step_blended_pose(mut asset: SkinnedAsset, raw_dt: f32) need
             }
             let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
             let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            asset.mesh_update_epoch = asset.mesh_update_epoch + 1u64
         }
     }
 }
@@ -1442,6 +1448,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             }
             let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
             let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            asset.mesh_update_epoch = asset.mesh_update_epoch + 1u64
             let saved_mw: Vec<f32> = Vec.with_capacity(mlen)
             for mi in 0..mlen { saved_mw.push(part.morph_weights[mi]) }
             part.last_morph_weights = move saved_mw
@@ -1466,6 +1473,7 @@ pub fn SkinnedAsset.update_pose(mut asset: SkinnedAsset, time_sec: f32) needs { 
             }
             let tmp_mesh = fletch_3d.Mesh3D { vertices: move updated_verts, indices: move updated_idxs }
             let _ = fletch_3d.update_mesh_gpu(part.gpu_mesh, tmp_mesh)
+            asset.mesh_update_epoch = asset.mesh_update_epoch + 1u64
         }
     }
 }

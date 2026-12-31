@@ -1301,9 +1301,10 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
         if (entry && entry.gen === m.gen && vBytes <= entry.vCap && iBytes <= entry.iCap) {
           device.queue.writeBuffer(entry.vbuf, 0, vertsBytes, vOff, vBytes);
           device.queue.writeBuffer(entry.ibuf, 0, indicesBytes, iOff, iBytes);
-          if (entry.tbuf) { entry.tbuf.destroy(); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
-          if (entry.sbuf) { entry.sbuf.destroy(); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
-          entry.vertCount = m.vertCount >>> 0;
+          const nextVc = m.vertCount >>> 0;
+          if (entry.tbuf && entry.tVertCount !== nextVc) { entry.tbuf.destroy(); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
+          if (entry.sbuf && entry.sVertCount !== nextVc) { entry.sbuf.destroy(); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
+          entry.vertCount = nextVc;
           entry.indexCount = m.idxCount >>> 0;
           continue;
         }

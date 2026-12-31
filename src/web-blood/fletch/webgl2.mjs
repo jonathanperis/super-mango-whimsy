@@ -1582,9 +1582,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertsBytes.subarray(vOff, vOff + vBytes));
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, entry.ibuf);
           gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indicesBytes.subarray(iOff, iOff + iBytes));
-          if (entry.tbuf) { gl.deleteBuffer(entry.tbuf); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
-          if (entry.sbuf) { gl.deleteBuffer(entry.sbuf); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
-          entry.vertCount = m.vertCount >>> 0;
+          const nextVc = m.vertCount >>> 0;
+          if (entry.tbuf && entry.tVertCount !== nextVc) { gl.deleteBuffer(entry.tbuf); entry.tbuf = null; entry.tCap = 0; entry.tVertCount = 0; entry.tGen = 0; }
+          if (entry.sbuf && entry.sVertCount !== nextVc) { gl.deleteBuffer(entry.sbuf); entry.sbuf = null; entry.sCap = 0; entry.sVertCount = 0; entry.sGen = 0; }
+          entry.vertCount = nextVc;
           entry.indexCount = m.idxCount >>> 0;
           continue;
         }

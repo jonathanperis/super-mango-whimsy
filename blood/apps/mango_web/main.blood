@@ -109,6 +109,7 @@ pub struct MangoWebSession {
     pub toast_timer: f32
     pub comp_tex_dirty: bool
     pub meshes_dirty: bool = true
+    pub last_skin_mesh_epoch: u64 = 0u64
     pub cloud_dirty: bool
     pub pending_cloud_bytes: Vec<u8>
     pub pending_download_name: str
@@ -1989,6 +1990,14 @@ pub fn mango_web_step_and_render(
             out_status[11u64] = c3d_ok
             out_status[12u64] = c2d_ok
             out_status[13u64] = tang_ok
+            let cur_skin_epoch = 0u64
+            for si in 0..sess.bank.skinned.len() {
+                cur_skin_epoch = cur_skin_epoch + sess.bank.skinned[si].mesh_update_epoch
+            }
+            if cur_skin_epoch != sess.last_skin_mesh_epoch {
+                sess.last_skin_mesh_epoch = cur_skin_epoch
+                sess.meshes_dirty = true
+            }
             out_status[14u64] = (if sess.comp_tex_dirty { 1u32 } else { 0u32 }) | (if sess.meshes_dirty { 2u32 } else { 0u32 })
             out_status[15u64] = sess.bank.skinned.len().to_u32()
         }
