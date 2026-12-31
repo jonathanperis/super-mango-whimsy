@@ -509,7 +509,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_bounce_cap = key == "bouncepad" && p.material.metallic < 0.25f32
         let is_bounce_coil = key == "bouncepad" && p.material.metallic >= 0.80f32
         let is_bounce_base = key == "bouncepad" && !is_bounce_cap && !is_bounce_coil
-        let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else if key == "bouncepad" { is_bounce_cap } else { true }
+        let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else if key == "bouncepad" { is_bounce_cap } else if key == "float_platform" { !is_float_rune && !is_float_gold_trim } else { true }
         let disable_vcol = (key == "signpost" || key == "waterwheel" || key == "bridge_plank" || key == "bridge_post" || key == "float_platform") && p.material.metallic < 0.05f32 && !is_float_rune
         let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket" || key == "ladder_rail_post" || key == "ladder_rung" || key == "rope_segment" || key == "float_platform"
         let gid = if is_mountain {
@@ -704,7 +704,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 roughness: 0.14f32,
                 specular: 0.92f32,
                 emissive: fletch_core.Rgba.rgb(48u8, 236u8, 255u8),
-                emissive_strength: 0.82f32,
+                emissive_strength: 0.72f32,
             }
         } else if is_float_gold_trim {
             upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.55f32, 0.14f32)
