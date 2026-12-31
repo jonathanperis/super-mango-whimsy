@@ -98,6 +98,7 @@ export interface HudCallbacks {
   ) => void;
   onTouchModeChange?: (mode: TouchMode) => void;
   onVolumeChange?: (channel: VolumeChannel, value: number) => void;
+  onToggleMute?: () => boolean;
   onUiClick?: () => void;
   initialBindings?: ControlBindings;
   onBindingsChange?: (bindings: ControlBindings) => void;
@@ -169,6 +170,12 @@ const HUD_ICON_SPRITE_MARKUP = `
 <defs>
   <symbol id="ico-gear" viewBox="0 0 24 24">
     <path d="M10.4 2.3h3.2l.6 2.1c.5.1.9.3 1.4.6l1.9-1.1 2.3 2.3-1.1 1.9c.3.4.5.9.6 1.4l2.1.6v3.2l-2.1.6c-.1.5-.3.9-.6 1.4l1.1 1.9-2.3 2.3-1.9-1.1c-.4.3-.9.5-1.4.6l-.6 2.1h-3.2l-.6-2.1c-.5-.1-.9-.3-1.4-.6l-1.9 1.1-2.3-2.3 1.1-1.9c-.3-.4-.5-.9-.6-1.4l-2.1-.6v-3.2l2.1-.6c.1-.5.3-.9.6-1.4L4.2 6.2l2.3-2.3 1.9 1.1c.4-.3.9-.5 1.4-.6l.6-2.1ZM12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z"/>
+  </symbol>
+  <symbol id="ico-volume-on" viewBox="0 0 24 24">
+    <path d="M3.5 9.2h4l4.8-4.2a1 1 0 0 1 1.65.76v12.48a1 1 0 0 1-1.65.76L7.5 14.8h-4a1.2 1.2 0 0 1-1.2-1.2v-3.2a1.2 1.2 0 0 1 1.2-1.2Zm13.2-1.6a1.1 1.1 0 0 1 1.54.12 6.6 6.6 0 0 1 0 8.56 1.1 1.1 0 1 1-1.66-1.44 4.4 4.4 0 0 0 0-5.68 1.1 1.1 0 0 1 .12-1.56Zm2.9-2.9a1.1 1.1 0 0 1 1.55.1 10.6 10.6 0 0 1 0 14.4 1.1 1.1 0 1 1-1.65-1.45 8.4 8.4 0 0 0 0-11.5 1.1 1.1 0 0 1 .1-1.55Z"/>
+  </symbol>
+  <symbol id="ico-volume-off" viewBox="0 0 24 24">
+    <path d="M3.5 9.2h4l4.8-4.2a1 1 0 0 1 1.65.76v12.48a1 1 0 0 1-1.65.76L7.5 14.8h-4a1.2 1.2 0 0 1-1.2-1.2v-3.2a1.2 1.2 0 0 1 1.2-1.2Zm13.15-.15a1.1 1.1 0 0 1 1.55 0L20 10.84l1.8-1.8a1.1 1.1 0 0 1 1.55 1.56L21.56 12.4l1.8 1.8a1.1 1.1 0 0 1-1.56 1.55L20 13.96l-1.8 1.8a1.1 1.1 0 0 1-1.55-1.56l1.8-1.8-1.8-1.8a1.1 1.1 0 0 1 0-1.55Z"/>
   </symbol>
   <symbol id="ico-star" viewBox="0 0 24 24">
     <path d="M12 2.4l2.75 5.75 6.32.85c.65.09.91.89.44 1.35l-4.61 4.4 1.14 6.27c.12.65-.56 1.14-1.15.83L12 18.82l-5.61 3.03c-.59.31-1.27-.18-1.15-.83l1.14-6.27-4.61-4.4c-.47-.46-.21-1.26.44-1.35l6.32-.85L12 2.4Z"/>
@@ -260,7 +267,12 @@ export class HudUI {
     | null;
   private _onTouchModeChange: ((mode: TouchMode) => void) | null;
   private _onVolumeChange: ((channel: VolumeChannel, value: number) => void) | null;
+  private _onToggleMute: (() => boolean) | null;
   private _onUiClick: (() => void) | null;
+  private _muteBtn: HTMLButtonElement | null = null;
+  private _muteLabelEl: HTMLSpanElement | null = null;
+  private _muteIconUseEl: SVGUseElement | null = null;
+  private _muteToggleEl: HTMLInputElement | null = null;
   private _onBindingsChange: ((bindings: ControlBindings) => void) | null;
   private _onResetBindings: (() => void) | null;
   private _onBeginPadCapture: (() => void) | null;
@@ -434,6 +446,7 @@ export class HudUI {
     this._onSettingsChange = opts.onSettingsChange || null;
     this._onTouchModeChange = opts.onTouchModeChange || null;
     this._onVolumeChange = opts.onVolumeChange || null;
+    this._onToggleMute = opts.onToggleMute || null;
     this._onUiClick = opts.onUiClick || null;
     this._onBindingsChange = opts.onBindingsChange || null;
     this._onResetBindings = opts.onResetBindings || null;
@@ -650,6 +663,32 @@ export class HudUI {
     });
 
     barRight.appendChild(rightPill);
+    if (this._onToggleMute) {
+      const muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = 'hud-action-btn hud-mute-btn';
+      muteBtn.dataset.testid = 'hud-mute-btn';
+      muteBtn.setAttribute('aria-label', 'Mute Audio');
+      muteBtn.setAttribute('aria-pressed', 'false');
+      muteBtn.title = 'Mute / Unmute Audio (M)';
+      const mSvg = createSvgIcon('ico-volume-on', 'hud-svg-ico hud-svg-mute');
+      this._muteIconUseEl = mSvg.querySelector('use');
+      const mLbl = document.createElement('span');
+      mLbl.className = 'hud-mute-label hidden';
+      mLbl.textContent = 'MUTED';
+      this._muteLabelEl = mLbl;
+      muteBtn.appendChild(mSvg);
+      muteBtn.appendChild(mLbl);
+      if (this._minimalHud) muteBtn.style.display = 'none';
+      muteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mutedNow = Boolean(this._onToggleMute?.());
+        this.setMuted(mutedNow);
+        if (!mutedNow) this._clickSfx();
+      });
+      this._muteBtn = muteBtn;
+      barRight.appendChild(muteBtn);
+    }
     barRight.appendChild(menuBtn);
 
     const barLeft = document.createElement('div');
@@ -1438,6 +1477,26 @@ export class HudUI {
       this._controls.touchMode = sel;
     }
 
+    if (this._onToggleMute) {
+      const row = document.createElement('label');
+      row.className = 'setting-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'setting-label';
+      lbl.textContent = 'Mute Audio (M)';
+      const inp = document.createElement('input');
+      inp.type = 'checkbox';
+      inp.className = 'setting-toggle';
+      inp.dataset.testid = 'settings-mute-toggle';
+      inp.addEventListener('change', () => {
+        const mutedNow = Boolean(this._onToggleMute?.());
+        this.setMuted(mutedNow);
+        if (!mutedNow) this._clickSfx();
+      });
+      this._muteToggleEl = inp;
+      row.appendChild(lbl);
+      row.appendChild(inp);
+      settingsPanel.appendChild(row);
+    }
     addSlider('master', 'Master Volume', 0.78);
     addSlider('music', 'Music Volume', 0.36);
     addSlider('sfx', 'SFX Volume', 0.9);
@@ -2723,6 +2782,25 @@ export class HudUI {
   setPhaseTransition(active: boolean): void {
     if (!this._phaseWipeEl) return;
     this._phaseWipeEl.classList.toggle('active', Boolean(active));
+  }
+
+  setMuted(muted: boolean): void {
+    const m = Boolean(muted);
+    if (this._muteBtn) {
+      this._muteBtn.classList.toggle('is-muted', m);
+      this._muteBtn.setAttribute('aria-pressed', m ? 'true' : 'false');
+      this._muteBtn.setAttribute('aria-label', m ? 'Unmute Audio' : 'Mute Audio');
+      this._muteBtn.title = m ? 'Audio Muted — Click or press M to Unmute' : 'Mute / Unmute Audio (M)';
+    }
+    if (this._muteIconUseEl) {
+      this._muteIconUseEl.setAttribute('href', m ? '#ico-volume-off' : '#ico-volume-on');
+    }
+    if (this._muteLabelEl) {
+      this._muteLabelEl.classList.toggle('hidden', !m);
+    }
+    if (this._muteToggleEl) {
+      this._muteToggleEl.checked = m;
+    }
   }
 
   syncSettingsUi(

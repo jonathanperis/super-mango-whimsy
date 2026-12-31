@@ -101,6 +101,17 @@ priv fn resolve_player_lane_z(w: view MangoFletchWorld, p_feet: math.Vec3) -> f3
     if p_feet.y < 1.98f32 { 0.08f32 } else { 0.08f32 }
 }
 
+priv fn find_climb_span_center_x(w: view MangoFletchWorld, pos: math.Vec3) -> Option<f32> {
+    let p_mid_y = pos.y + 0.34f32
+    for ci in 0..w.climb_spans.len() {
+        let cs = w.climb_spans[ci]
+        if pos.x >= cs.min_x && pos.x <= cs.max_x && p_mid_y >= cs.min_y && pos.y <= cs.max_y {
+            return .Some((cs.min_x + cs.max_x) * 0.5f32)
+        }
+    }
+    .None
+}
+
 priv fn apply_player_damage_from(mut w: MangoFletchWorld, src_x: f32, force_respawn: bool) -> (bool, f32, f32) {
     if !force_respawn && (w.invuln_timer > 0.0f32 || w.star_power_timer > 0.0f32) {
         return (false, 0.0f32, 0.0f32)
@@ -1285,7 +1296,8 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let was_grounded = w.char_state.grounded
     let pre_step_vy = w.char_state.vel.y
     let (pre_fc, pre_fs, _pre_col) = w.cw.point_contents_filtered(w.char_state.pos.add(math.Vec3.new(0.0f32, 0.12f32, 0.0f32)), qf)
-    let touching_climb = (pre_fc & fletch_core.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch_core.SURF_CLIMBABLE) != 0u32
+    let pre_span_cx = find_climb_span_center_x(w, w.char_state.pos)
+    let touching_climb = (pre_fc & fletch_core.CONTENTS_LADDER) != 0u32 || (w.cw.surface_prop(pre_fs).flags & fletch_core.SURF_CLIMBABLE) != 0u32 || !(pre_span_cx is .None)
     let pre_on_climb = w.climb_detach_timer <= 0.0f32 && touching_climb && (w.on_climbable || std.f32.abs(inp.climb_y) > 0.1f32)
     if inp.wish_x > 0.1f32 && !w.is_rolling { w.facing_dir = 1i8 }
     else if inp.wish_x < -0.1f32 && !w.is_rolling { w.facing_dir = -1i8 }
@@ -1645,12 +1657,15 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             w.on_climbable = false
         }
     }
-    w.on_climbable = cstep.on_climbable && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || std.f32.abs(inp.climb_y) > 0.1f32)
+    let climb_span_cx = find_climb_span_center_x(w, w.char_state.pos)
+    let in_climb_vol = cstep.on_climbable || !(climb_span_cx is .None)
+    w.on_climbable = in_climb_vol && w.ground_pound_state == 0u8 && w.climb_detach_timer <= 0.0f32 && !jumped_any && (!w.char_state.grounded || inp.climb_y > 0.1f32 || (prev_on_climbable && inp.climb_y >= -0.1f32))
     // Vine/ladder/rope mantle vault impulse when climbing past the top edge
     if prev_on_climbable && !w.on_climbable && inp.climb_y > 0.1f32 && !jumped_any && w.ground_pound_state == 0u8 {
         w.char_state.vel.y = 2.8125f32
         vine_mantled = true
     }
+    let climb_eff_vy: f32 = 0.0f32
     if w.on_climbable {
         w.is_fast_falling = false
         w.air_down_tap_timer = 0.0f32
@@ -1658,6 +1673,11 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         w.char_state.grounded = false
         w.active_lane_z = 0.08f32
         w.char_state.pos.z = 0.08f32
+        if climb_span_cx is .Some(cx) {
+            if std.f32.abs(inp.climb_y) > 0.1f32 && std.f32.abs(inp.wish_x) < 0.1f32 {
+                w.char_state.pos.x = w.char_state.pos.x + (cx - w.char_state.pos.x) * std.f32.min(1.0f32, step_dt * 10.0f32)
+            }
+        }
         let climb_dy = inp.climb_y * 1.6667f32 * step_dt
         let target_cy = pre_pos.y + climb_dy
         let qf_climb = qf.with_sensors(false)
@@ -1669,6 +1689,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             if dn_tr.hit { target_cy = std.f32.min(pre_pos.y, dn_tr.end_pos.y + 0.02f32) }
         }
         w.char_state.pos.y = target_cy
+        climb_eff_vy = if step_dt > 0.0001f32 { (target_cy - pre_pos.y) / step_dt } else { 0.0f32 }
     }
 
     // Check non-swimmable floor-gap water/abyss sensors alongside any physics water_box
@@ -2455,7 +2476,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
 
     MangoFletchStepReport {
         player_pos: w.char_state.pos,
-        player_vel: w.char_state.vel,
+        player_vel: if w.on_climbable { math.Vec3.new(w.char_state.vel.x, climb_eff_vy, w.char_state.vel.z) } else { w.char_state.vel },
         grounded: w.char_state.grounded,
         in_water: in_water_eff,
         on_slippery: cstep.on_slippery || (w.char_state.grounded && (cstep.ground_surface == w.surface_ids[6] || w.grounded_surface == .Ice || in_ice_zone)),

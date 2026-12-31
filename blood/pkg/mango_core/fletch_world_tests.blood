@@ -125,6 +125,32 @@ test "M3 MangoFletchWorld Bugbot regressions: spawn feet height and ladder climb
     assert !top_rep.on_climbable
 }
 
+test "wave43a_vine_ground_grab_climb_vel_and_ladder_isolation" {
+    let dt = 1.0f32 / 60.0f32
+    let json = "{\"screen_count\":2,\"player_start_x\":440,\"player_start_y\":220,\"floor_gaps\":[],\"platforms\":[{\"x\":472,\"tile_height\":2,\"tile_width\":1,\"surface\":\"pillar\"}],\"vines\":[{\"x\":480,\"y\":172,\"tile_count\":3}]}"
+    let doc = std.json.Doc.parse(json)?
+    let w = MangoFletchWorld.from_doc_node(doc.root())
+    let floor_y = wy(FLOOR_Y).to_f32()
+    // Stand flush on the ground pressed against the pillar's left face (x=9.59m, vine center=10.167m)
+    w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(9.59f32, floor_y, 0.08f32))
+    let r_idle = w.step(MangoFletchInput {}, dt)
+    assert r_idle.grounded && !r_idle.on_climbable
+
+    // Pressing Up from the ground grabs the vine immediately (NO jump!), keeps on_ladder=false, and emits climb velocity
+    let start_y = w.char_state.pos.y
+    let start_x = w.char_state.pos.x
+    let r_up = w.step(MangoFletchInput { climb_y: 1.0f32 }, dt)
+    assert r_up.on_climbable && !r_up.on_ladder
+    assert r_up.player_vel.y > 0.8f32
+    assert r_up.player_pos.y > start_y
+    assert r_up.player_pos.x > start_x
+
+    // Holding still on the vine keeps on_climbable=true with zero effective climb velocity
+    let r_hold = w.step(MangoFletchInput { climb_y: 0.0f32 }, dt)
+    assert r_hold.on_climbable && !r_hold.on_ladder
+    assert std.f32.abs(r_hold.player_vel.y) < 0.01f32
+}
+
 test "M5 MangoFletchWorld variable jump cut, ground-pound, checkpoint, hearts/game-over, Star Power, and clear conditions" {
     let w = MangoFletchWorld.new_empty(4u32)
     let floor_y = wy(FLOOR_Y).to_f32()

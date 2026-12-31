@@ -2161,6 +2161,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           audio.setChannelVolume(channel, v);
           if (!shotParam) saveJsonStorage(VOLUMES_KEY, { ...currentVolumes, muted: audio.isMuted() });
         },
+        onToggleMute: () => {
+          audio.unlock(qa.biome, true);
+          const mutedNow = audio.toggleMute();
+          hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
+          return mutedNow;
+        },
         getRendererBackendLabel: () => `Blood Wasm32 · ${qa.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}`,
         qualityLabels: {
           cinematic: 'Cinematic (HQ FXAA + Full PostFX)',
@@ -2173,6 +2179,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         a.setAttribute('href', '../about/');
       });
       hudUi.setTimerVisible(Boolean(currentSettings.timer));
+      hudUi.setMuted(audio.isMuted());
+      audio.setOnMuteChange((m) => hudUi?.setMuted(m));
       hudUi.syncSettingsUi(currentSettings, currentVolumes);
       syncHudStageMeta(qa.stageId);
       syncConnectedControllerName();
@@ -2211,6 +2219,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         if (ev.code === 'KeyM' && !boundCodes.has('KeyM')) {
           audio.unlock(qa.biome, true);
           const mutedNow = audio.toggleMute();
+          hudUi?.setMuted(mutedNow);
           hudUi?.showToast(mutedNow ? 'Audio Muted' : 'Audio Unmuted', 1400, 'default');
         } else if (ev.code === 'KeyR' && !boundCodes.has('KeyR')) {
           audio.unlock(qa.biome, true);
@@ -2319,6 +2328,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     window.addEventListener('keydown', onCaptureKeyGesture, { passive: true, capture: true });
     window.addEventListener('pointerdown', onFirstGesture, { passive: true, capture: true });
     window.addEventListener('touchstart', onFirstGesture, { passive: true, capture: true });
+    window.addEventListener('touchend', onFirstGesture, { passive: true, capture: true });
     window.addEventListener('click', onFirstGesture, { passive: true, capture: true });
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('gamepadconnected', onGamepadConnectionChange);
@@ -3799,6 +3809,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       window.removeEventListener('keydown', onCaptureKeyGesture, true);
       window.removeEventListener('pointerdown', onFirstGesture, true);
       window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('touchend', onFirstGesture, true);
       window.removeEventListener('click', onFirstGesture, true);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('gamepadconnected', onGamepadConnectionChange);
@@ -3815,6 +3826,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       clearWorldPopups();
       popupRoot?.remove();
       touchFallbackEl?.remove();
+      audio.setOnMuteChange(null);
       audio.dispose();
       renderer?.dispose();
       if (handle && exportsObj) {

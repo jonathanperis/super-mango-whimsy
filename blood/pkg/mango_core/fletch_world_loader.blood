@@ -398,6 +398,12 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         min_y: bot_y - 0.35f32,
                         max_y: top_y + 0.45f32,
                     })
+                    w.climb_spans.push(FwClimbSpan {
+                        min_x: lx - 0.65f32,
+                        max_x: lx + 0.65f32,
+                        min_y: bot_y - 0.35f32,
+                        max_y: top_y + 0.10f32,
+                    })
                 }
             }
         }
@@ -413,12 +419,19 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     let lx = wx((vx_px + 8.0f32).to_f64()).to_f32()
                     let top_y = wy(span.0.to_f64()).to_f32()
                     let bot_y = wy(span.1.to_f64()).to_f32()
-                    let hh = std.f32.max(0.25f32, (top_y - bot_y) * 0.5f32)
-                    let cy = (top_y + bot_y) * 0.5f32
+                    let bot_y_pad = bot_y - 0.32f32
+                    let hh = std.f32.max(0.25f32, (top_y - bot_y_pad) * 0.5f32)
+                    let cy = (top_y + bot_y_pad) * 0.5f32
                     let _ = w.cw.spawn(
-                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, -0.18f32), math.Vec3.new(0.38f32, hh, 1.1f32))
+                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, -0.18f32), math.Vec3.new(0.56f32, hh, 1.1f32))
                             .with_surface(w.climb_surface_id),
                     )
+                    w.climb_spans.push(FwClimbSpan {
+                        min_x: lx - 0.68f32,
+                        max_x: lx + 0.68f32,
+                        min_y: bot_y - 0.35f32,
+                        max_y: top_y + 0.05f32,
+                    })
                 }
             }
         }
@@ -434,12 +447,19 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     let lx = wx((rx_px + 8.0f32).to_f64()).to_f32()
                     let top_y = wy(span.0.to_f64()).to_f32()
                     let bot_y = wy(span.1.to_f64()).to_f32()
-                    let hh = std.f32.max(0.25f32, (top_y - bot_y) * 0.5f32)
-                    let cy = (top_y + bot_y) * 0.5f32
+                    let bot_y_pad = bot_y - 0.32f32
+                    let hh = std.f32.max(0.25f32, (top_y - bot_y_pad) * 0.5f32)
+                    let cy = (top_y + bot_y_pad) * 0.5f32
                     let _ = w.cw.spawn(
-                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, -0.18f32), math.Vec3.new(0.38f32, hh, 1.1f32))
+                        fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(lx, cy, -0.18f32), math.Vec3.new(0.56f32, hh, 1.1f32))
                             .with_surface(w.climb_surface_id),
                     )
+                    w.climb_spans.push(FwClimbSpan {
+                        min_x: lx - 0.68f32,
+                        max_x: lx + 0.68f32,
+                        min_y: bot_y - 0.35f32,
+                        max_y: top_y + 0.05f32,
+                    })
                 }
             }
         }

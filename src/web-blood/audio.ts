@@ -290,6 +290,8 @@ export class BloodWebAudio {
   private pendingAutoBiome = -1;
   private handleVisibility: (() => void) | null = null;
   private handleStateChange: (() => void) | null = null;
+  private handleStorage: ((ev: StorageEvent) => void) | null = null;
+  private onMuteChange: ((muted: boolean) => void) | null = null;
   private disposed = false;
 
   constructor(basePath = './') {
@@ -302,6 +304,34 @@ export class BloodWebAudio {
         this.kickoffPendingAudio();
       }
     };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this.handleStorage = (ev: StorageEvent) => {
+        if (this.disposed || (ev.key !== AUDIO_STORAGE_KEY && ev.key !== null)) return;
+        const prevMuted = this.muted;
+        this.loadPersistedState();
+        if (this.ctx && this.ctx.state !== 'closed') {
+          const now = this.ctx.currentTime;
+          if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, now, 0.03);
+          if (this.musicGain) {
+            const target = this.stageClearDucked ? this.volumes.music * 0.28 : this.volumes.music;
+            this.musicGain.gain.setTargetAtTime(target, now, 0.03);
+          }
+          if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.volumes.sfx, now, 0.03);
+          if (this.ambienceGain) this.ambienceGain.gain.setTargetAtTime(this.effectiveAmbienceGain(), now, 0.03);
+        }
+        if (!this.muted && this.unlocked && this.ctx) {
+          if (this.isContextResumable(this.ctx)) {
+            this.resumeAndKickoff(this.ctx);
+          } else if (this.ctx.state === 'running') {
+            this.kickoffPendingAudio();
+          }
+        }
+        if (this.muted !== prevMuted) {
+          this.onMuteChange?.(this.muted);
+        }
+      };
+      window.addEventListener('storage', this.handleStorage);
+    }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       this.handleVisibility = () => {
         const ctx = this.ctx;
@@ -476,12 +506,19 @@ export class BloodWebAudio {
 
   private kickoffPendingAudio(): void {
     if (this.disposed || !this.unlocked || this.muted) return;
+    if (this.activeStems.length === 0 && !this.activeAmbience && this.loadingBiome < 0) {
+      this.activeBiome = -1;
+    }
     if (this.pendingAutoBiome >= 0 && this.activeBiome < 0 && this.loadingBiome < 0) {
       void this.setBiome(this.pendingAutoBiome);
     }
     if (!this.sfxLoading && this.sfxBuffers.size === 0) {
       void this.preloadSfx();
     }
+  }
+
+  setOnMuteChange(cb: ((muted: boolean) => void) | null): void {
+    this.onMuteChange = cb;
   }
 
   private resumeAndKickoff(ctx: AudioContext): void {
@@ -604,6 +641,7 @@ export class BloodWebAudio {
       }
     }
     this.persistState();
+    this.onMuteChange?.(this.muted);
     return this.muted;
   }
 
@@ -735,7 +773,10 @@ export class BloodWebAudio {
 
   async setBiome(biomeIdx: number): Promise<void> {
     const idx = clamp(biomeIdx | 0, 0, 6);
-    if (!this.unlocked || !this.ctx || !this.masterGain) return;
+    if (!this.unlocked || !this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') {
+      if (!this.disposed) this.pendingAutoBiome = idx;
+      return;
+    }
     if (this.activeBiome === idx || this.loadingBiome === idx) return;
     if (performance.now() < (this.biomeRetryAt.get(idx) ?? 0)) return;
     this.loadingBiome = idx;
@@ -1682,6 +1723,11 @@ export class BloodWebAudio {
       document.removeEventListener('visibilitychange', this.handleVisibility);
       this.handleVisibility = null;
     }
+    if (this.handleStorage && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('storage', this.handleStorage);
+      this.handleStorage = null;
+    }
+    this.onMuteChange = null;
     this.stopMusic();
     this.stopProximityLoops();
     void this.duckRestoreAt;

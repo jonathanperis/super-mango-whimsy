@@ -791,24 +791,26 @@ priv fn draw_stage_entities(
                             pl_trig = pl.triggered
                             pl_fall_y = pl.fall_y
                         }
-                        if !pl_active && pl_fall_y <= -5.5f32 { continue }
                         let px = mango_core.wx((br.x_px + k.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() + 8.0f32).to_f64()).to_f32()
                         let t_k = (k.to_f32() + 0.5f32) / std.f32.max(1.0f32, br.brick_count.to_f32())
                         let sag = -0.06f32 * std.f32.sin(t_k * 3.14159f32)
                         let dip_k = if has_dip && k < 16u32 { r.bridge_dip[base_off + k.to_u64()] } else { 0.0f32 }
-                        let left_d = if has_dip && k > 0u32 && k < 16u32 { r.bridge_dip[base_off + (k - 1u32).to_u64()] } else { 0.0f32 }
-                        let right_d = if has_dip && k + 1u32 < br.brick_count && k + 1u32 < 16u32 { r.bridge_dip[base_off + (k + 1u32).to_u64()] } else { 0.0f32 }
-                        let wave_pitch = (right_d - left_d) * 0.72f32
-                        let jitter_y = if pl_trig && pl_active { std.f32.sin(time_sec * 38.0f32 + k.to_f32() * 1.4f32) * 0.04f32 } else { 0.0f32 }
-                        let fall_off = if !pl_active { pl_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
-                        let rot_z = if !pl_active { pl_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if pl_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
-                        let py = base_y + sag + dip_k + jitter_y + fall_off
-                        let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
-                        let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
-                        r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, if pl_trig && pl_active { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) } else { fletch_core.WHITE }))
+                        if pl_active || pl_fall_y > -5.5f32 {
+                            let left_d = if has_dip && k > 0u32 && k < 16u32 { r.bridge_dip[base_off + (k - 1u32).to_u64()] } else { 0.0f32 }
+                            let right_d = if has_dip && k + 1u32 < br.brick_count && k + 1u32 < 16u32 { r.bridge_dip[base_off + (k + 1u32).to_u64()] } else { 0.0f32 }
+                            let wave_pitch = (right_d - left_d) * 0.72f32
+                            let jitter_y = if pl_trig && pl_active { std.f32.sin(time_sec * 38.0f32 + k.to_f32() * 1.4f32) * 0.04f32 } else { 0.0f32 }
+                            let fall_off = if !pl_active { pl_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
+                            let rot_z = if !pl_active { pl_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if pl_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
+                            let py = base_y + sag + dip_k + jitter_y + fall_off
+                            let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
+                            let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
+                            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, if pl_trig && pl_active { fletch_core.Rgba.rgb(255u8, 214u8, 178u8) } else { fletch_core.WHITE }))
+                        }
                         if rope_on {
+                            let rope_y = base_y + sag + (if pl_active { dip_k } else { 0.0f32 })
                             let cat_lift = 0.20f32 * (1.0f32 - std.f32.sin(t_k * 3.14159f32))
-                            let ry = py + 0.22f32 + cat_lift
+                            let ry = rope_y + 0.22f32 + cat_lift
                             let cur_f = math.Vec3.new(px, ry, PILLAR_TOP_Z + 0.34f32)
                             let cur_b = math.Vec3.new(px, ry, PILLAR_TOP_Z - 0.34f32)
                             if has_rope {
@@ -816,7 +818,7 @@ priv fn draw_stage_entities(
                                 draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, cur_b)
                             }
                             if has_low_rope {
-                                let lry = py + 0.09f32 + cat_lift * 0.50f32
+                                let lry = rope_y + 0.09f32 + cat_lift * 0.50f32
                                 let cur_lf = math.Vec3.new(px, lry, PILLAR_TOP_Z + 0.34f32)
                                 let cur_lb = math.Vec3.new(px, lry, PILLAR_TOP_Z - 0.34f32)
                                 draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, cur_lf)
@@ -1166,7 +1168,11 @@ priv fn draw_stage_entities(
                 let wave = if activated { std.f32.sin(time_sec * 4.8f32 + i.to_f32()) * 0.09f32 } else { std.f32.sin(time_sec * 1.8f32 + i.to_f32()) * 0.03f32 }
                 let pitch_wave = if activated { std.f32.sin(time_sec * 6.2f32 + i.to_f32() * 1.3f32) * 0.06f32 } else { std.f32.sin(time_sec * 2.1f32 + i.to_f32()) * 0.02f32 }
                 let cp_q = math.Quat.from_axis_angle(math.Vec3.Z, wave).mul(math.Quat.from_axis_angle(math.Vec3.X, pitch_wave))
-                let cp_tint = if activated { fletch_core.Rgba.rgb(112u8, 255u8, 152u8) } else { fletch_core.WHITE }
+                let cp_tint = if activated {
+                    if cp_t > 0.35f32 { fletch_core.Rgba.rgb(74u8, 255u8, 138u8) } else { fletch_core.Rgba.rgb(34u8, 224u8, 102u8) }
+                } else {
+                    fletch_core.Rgba.rgb(238u8, 62u8, 54u8)
+                }
                 r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(pop), cp_q, math.Vec3.new(cx, cy + raise_y, FLOOR_Z_CENTER - 0.14f32)), cp_tint))
             }
         }
@@ -1744,7 +1750,8 @@ priv fn draw_stage_entities(
                     let mx_hero = mango_core.wx(pose.x_px).to_f32()
                     let my_hero = mango_core.wy(pose.y_px + 32.0).to_f32()
                     let near_vine = std.f32.abs(mx_hero - x0) < 0.72f32 && my_hero >= bot_y - 0.35f32 && my_hero <= top_y + 0.55f32
-                    let prox = if near_vine { 1.0f32 - std.f32.abs(mx_hero - x0) / 0.72f32 } else { 0.0f32 }
+                    let active_vine_touch = use_live && near_vine && (fw.on_climbable || std.f32.abs(fw.char_state.vel.x) > 0.35f32)
+                    let prox = if active_vine_touch { 1.0f32 - std.f32.abs(mx_hero - x0) / 0.72f32 } else { 0.0f32 }
                     let sway_phase = std.f32.sin(time_sec * 1.6f32 + i.to_f32() * 1.1f32)
                     let vine_tint = if vn.is_brown {
                         fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
@@ -1755,13 +1762,14 @@ priv fn draw_stage_entities(
                     }
                     for si in 0..n_segs {
                         let frac = (si.to_f32() + 0.5f32) / n_segs.to_f32()
-                        let rustle_x = if prox > 0.0f32 { std.f32.sin(time_sec * 12.5f32 + i.to_f32() * 1.7f32 + si.to_f32() * 0.9f32) * 0.065f32 * prox } else { 0.0f32 }
-                        let rustle_rot = if prox > 0.0f32 { std.f32.sin(time_sec * 14.0f32 + si.to_f32() * 1.2f32) * 0.14f32 * prox } else { 0.0f32 }
-                        let rustle_sc = 0.95f32 * (if prox > 0.0f32 { 1.0f32 + std.f32.sin(time_sec * 16.0f32 + si.to_f32()) * 0.05f32 * prox } else { 1.0f32 })
-                        let sx = x0 + std.f32.sin(si.to_f32() * 1.4f32) * 0.014f32 + sway_phase * 0.05f32 * frac + rustle_x
+                        let rustle_x = if prox > 0.0f32 { std.f32.sin(time_sec * 10.5f32 + i.to_f32() * 1.7f32 + si.to_f32() * 0.9f32) * 0.022f32 * prox } else { 0.0f32 }
+                        let rustle_rot = if prox > 0.0f32 { std.f32.sin(time_sec * 11.5f32 + si.to_f32() * 1.2f32) * 0.024f32 * prox } else { 0.0f32 }
+                        let rustle_sc = 0.95f32 * (if prox > 0.0f32 { 1.0f32 + std.f32.sin(time_sec * 12.0f32 + si.to_f32()) * 0.02f32 * prox } else { 1.0f32 })
+                        let sx = x0 + std.f32.sin(si.to_f32() * 1.4f32) * 0.014f32 + sway_phase * 0.015f32 * frac + rustle_x
                         let sy = top_y - (si + 1i32).to_f32() * step_h
                         let y_yaw: f32 = if si % 2i32 == 0i32 { 0.0f32 } else { 3.14159265f32 }
-                        let rq = math.Quat.from_axis_angle(math.Vec3.Y, y_yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, sway_phase * 0.05f32 * frac + rustle_rot))
+                        let tilt_z = std.f32.clamp(sway_phase * 0.016f32 * frac + rustle_rot, -0.035f32, 0.035f32)
+                        let rq = math.Quat.from_axis_angle(math.Vec3.Y, y_yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, tilt_z))
                         r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rustle_sc, step_h, rustle_sc), rq, math.Vec3.new(sx, sy, vz)), vine_tint))
                     }
                 }
