@@ -14,14 +14,16 @@ import { computeSharedInspectorFields } from '../src/editor/inspector';
 import {
   CUSTOM_PREFABS_STORAGE_KEY,
   addCustomPrefab,
-  buildCustomPrefabFromSelection,
   deleteCustomPrefab,
-  exportCustomPrefabJson,
-  importCustomPrefabJson,
   loadCustomPrefabs,
   renameCustomPrefab,
   renderPrefabThumbnailSvgDataUrl,
 } from '../src/editor/customPrefabs';
+import {
+  buildCustomPrefabFromSelection,
+  exportCustomPrefabJson,
+  importCustomPrefabJson,
+} from '../src/editor/customPrefabsUi';
 import {
   STUDIO_LAYOUT_STORAGE_KEY,
   loadStudioLayoutPrefs,

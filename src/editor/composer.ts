@@ -31,17 +31,20 @@ import { PhysicsWorld } from '../physics/physicsWorld';
 import { validateAndResolveWorldVolumes } from '../physics/validator';
 import { DEFAULT_NULL_PHYSICS, cloneLevelData } from './catalog';
 
-export type ComposerSegmentId =
-  | 'meadow_intro'
-  | 'twin_pier_gorge'
-  | 'timber_saw_mill'
-  | 'pendulum_spire'
-  | 'whimsy_canyon'
-  | 'skyforge_finale'
-  | 'canopy_glade_boughs'
-  | 'volcanic_lava_forge';
-
-export type CourseRecipeId = 'sprint_4' | 'classic_6' | 'gauntlet_10';
+import {
+  COURSE_RECIPES,
+  type AppendSegmentResult,
+  type ComposerSegmentId,
+  type CourseRecipeId,
+  type CourseRecipeSpec,
+} from './composerMeta';
+export {
+  COURSE_RECIPES,
+  type AppendSegmentResult,
+  type ComposerSegmentId,
+  type CourseRecipeId,
+  type CourseRecipeSpec,
+};
 
 export interface ComposerSegmentSpec {
   id: ComposerSegmentId;
@@ -52,24 +55,6 @@ export interface ComposerSegmentSpec {
   difficulty: 1 | 2 | 3 | 4 | 5;
   accentColor: string;
   build(offsetX: number): Partial<LevelData>;
-}
-
-export interface AppendSegmentResult {
-  level: LevelData;
-  addedCount: number;
-  skippedGaps: number;
-  startX: number;
-  endX: number;
-}
-
-export interface CourseRecipeSpec {
-  id: CourseRecipeId;
-  name: string;
-  subtitle: string;
-  segments: readonly ComposerSegmentId[];
-  parTime: number;
-  difficulty: 1 | 2 | 3 | 4 | 5;
-  defaultLighting: LightingPreset;
 }
 
 const MAX_SCREENS = 20;
@@ -468,36 +453,6 @@ export const COMPOSER_SEGMENTS: readonly ComposerSegmentSpec[] = [
         checkpoints: [{ x: offsetX + 748, y: FLOOR_Y }],
       };
     },
-  },
-];
-
-export const COURSE_RECIPES: readonly CourseRecipeSpec[] = [
-  {
-    id: 'sprint_4',
-    name: 'Sunpetal Sprint · 4 Screens',
-    subtitle: 'Breezy 4-screen dash from Sunlit Meadow terraces into the Skyforge Viaduct finale.',
-    segments: ['meadow_intro', 'skyforge_finale'],
-    parTime: 42,
-    difficulty: 2,
-    defaultLighting: 'sunny',
-  },
-  {
-    id: 'classic_6',
-    name: 'Whimsy Meadowland · 6 Screens',
-    subtitle: 'Classic 6-screen Kishotenketsu arc: Meadow Intro -> Twin-Pier Gorge -> Skyforge Finale.',
-    segments: ['meadow_intro', 'twin_pier_gorge', 'skyforge_finale'],
-    parTime: 58,
-    difficulty: 3,
-    defaultLighting: 'golden_hour',
-  },
-  {
-    id: 'gauntlet_10',
-    name: 'Grand Alpine Odyssey · 10 Screens',
-    subtitle: 'Full 10-screen 5-Act alpine odyssey linking Intro, Gorge, Sawmill, Whimsy Canyon & Skyforge.',
-    segments: ['meadow_intro', 'twin_pier_gorge', 'timber_saw_mill', 'whimsy_canyon', 'skyforge_finale'],
-    parTime: 90,
-    difficulty: 5,
-    defaultLighting: 'alpenglow_sunset',
   },
 ];
 

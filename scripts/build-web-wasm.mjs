@@ -30,13 +30,20 @@ execFileSync(
   { cwd: BLOOD_DIR, env, stdio: 'inherit' },
 );
 
+const wasmOptBin = process.env.WASM_OPT_BIN || 'wasm-opt';
+execFileSync(wasmOptBin, ['-Oz', '--all-features', OUT_WASM, '-o', OUT_WASM], { env, stdio: 'inherit' });
+
 const bytes = fs.readFileSync(OUT_WASM);
 const mod = new WebAssembly.Module(bytes);
 const imports = WebAssembly.Module.imports(mod);
+const exportsList = WebAssembly.Module.exports(mod);
 const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
 
 if (imports.length !== 0) {
   throw new Error(`[build-web-wasm] expected 0 Wasm imports, got ${imports.length}: ${JSON.stringify(imports)}`);
+}
+if (exportsList.length !== 43) {
+  throw new Error(`[build-web-wasm] expected 43 Wasm exports, got ${exportsList.length}`);
 }
 
 const gzBytes = zlib.gzipSync(bytes, { level: 9 });
@@ -44,5 +51,5 @@ fs.writeFileSync(OUT_WASM_GZ, gzBytes);
 fs.unlinkSync(OUT_WASM);
 
 console.log(
-  `[build-web-wasm] ${path.relative(ROOT, OUT_WASM_GZ)}: ${gzBytes.byteLength} B gz (from ${bytes.byteLength} B raw), imports=${imports.length}, sha256=${sha256}`,
+  `[build-web-wasm] ${path.relative(ROOT, OUT_WASM_GZ)}: ${gzBytes.byteLength} B gz (from ${bytes.byteLength} B raw), imports=${imports.length}, exports=${exportsList.length}, sha256=${sha256}`,
 );

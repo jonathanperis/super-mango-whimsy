@@ -1,4 +1,4 @@
-namespace mango_core
+namespace mango_legacy_2d
 
 pub const EV_JUMP: u32 = 1u32
 pub const EV_LAND: u32 = 2u32
@@ -172,10 +172,10 @@ priv fn rail_world_pos(rail: view RailData, t_in: f64) -> (f64, f64) {
     let frac = t - i.to_f64()
     let ti = rail.tiles[i]
     let tj = rail.tiles[j]
-    let cix = ti.x + RAIL_TILE_W * 0.5
-    let ciy = ti.y + RAIL_TILE_H * 0.5
-    let cjx = tj.x + RAIL_TILE_W * 0.5
-    let cjy = tj.y + RAIL_TILE_H * 0.5
+    let cix = ti.x + mango_core.RAIL_TILE_W * 0.5
+    let ciy = ti.y + mango_core.RAIL_TILE_H * 0.5
+    let cjx = tj.x + mango_core.RAIL_TILE_W * 0.5
+    let cjy = tj.y + mango_core.RAIL_TILE_H * 0.5
     (cix + (cjx - cix) * frac, ciy + (cjy - ciy) * frac)
 }
 
@@ -203,11 +203,11 @@ priv fn spawn_bouncepad_group(
                     .Some(bp) => {
                         let px = ent_doc_f64_or(bp, "x", 0.0)
                         let launch_vy = ent_doc_f64_or(bp, "launch_vy", default_vy)
-                        let x3 = (px + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5) / TILE_SIZE
-                        let from_y3 = (GAME_H - FLOOR_Y) / TILE_SIZE + 3.0
+                        let x3 = (px + BOUNCEPAD_ART_X + BOUNCEPAD_ART_W * 0.5) / mango_core.TILE_SIZE
+                        let from_y3 = (mango_core.GAME_H - mango_core.FLOOR_Y) / mango_core.TILE_SIZE + 3.0
                         let bp_surface_y = match phys.raycast_ground_y(x3, from_y3, FRONT_LANE_Z, 12.0, LAYER_TERRAIN_SOLID) {
-                            .Some(gy) => GAME_H - gy * TILE_SIZE,
-                            .None => FLOOR_Y,
+                            .Some(gy) => mango_core.GAME_H - gy * mango_core.TILE_SIZE,
+                            .None => mango_core.FLOOR_Y,
                         }
                         bouncepads.push(BouncepadState {
                             x: px,
@@ -256,24 +256,24 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
                             let tiles: Vec<RailTile> = []
                             let closed = layout == "RECT" || layout == "rect"
                             if closed {
-                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * RAIL_TILE_W, y: y0 }) }
+                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * mango_core.RAIL_TILE_W, y: y0 }) }
                                 if h_tiles > 2i64 {
                                     for j in 1i64..(h_tiles - 1i64) {
-                                        tiles.push(RailTile { x: x0 + (w_tiles - 1i64).to_f64() * RAIL_TILE_W, y: y0 + j.to_f64() * RAIL_TILE_H })
+                                        tiles.push(RailTile { x: x0 + (w_tiles - 1i64).to_f64() * mango_core.RAIL_TILE_W, y: y0 + j.to_f64() * mango_core.RAIL_TILE_H })
                                     }
                                 }
                                 let rev_i = w_tiles - 1i64
                                 while rev_i >= 0i64 {
-                                    tiles.push(RailTile { x: x0 + rev_i.to_f64() * RAIL_TILE_W, y: y0 + (h_tiles - 1i64).to_f64() * RAIL_TILE_H })
+                                    tiles.push(RailTile { x: x0 + rev_i.to_f64() * mango_core.RAIL_TILE_W, y: y0 + (h_tiles - 1i64).to_f64() * mango_core.RAIL_TILE_H })
                                     rev_i = rev_i - 1i64
                                 }
                                 let rev_j = h_tiles - 2i64
                                 while rev_j >= 1i64 {
-                                    tiles.push(RailTile { x: x0, y: y0 + rev_j.to_f64() * RAIL_TILE_H })
+                                    tiles.push(RailTile { x: x0, y: y0 + rev_j.to_f64() * mango_core.RAIL_TILE_H })
                                     rev_j = rev_j - 1i64
                                 }
                             } else {
-                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * RAIL_TILE_W, y: y0 }) }
+                                for i in 0i64..w_tiles { tiles.push(RailTile { x: x0 + i.to_f64() * mango_core.RAIL_TILE_W, y: y0 }) }
                             }
                             rails.push(RailData { tiles, closed })
                         }
@@ -296,7 +296,7 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
                         .Some(fp) => {
                             let mode = parse_fp_mode(ent_doc_str_or(fp, "mode", "STATIC"))
                             let tile_count = std.f64.max(2.0, std.f64.floor(ent_doc_f64_or(fp, "tile_count", 3.0)))
-                            let w_px = tile_count * FLOAT_PLATFORM_PIECE_W
+                            let w_px = tile_count * mango_core.FLOAT_PLATFORM_PIECE_W
                             let h_px = FLOAT_PLATFORM_H
                             let x_px = ent_doc_f64_or(fp, "x", 0.0)
                             let y_px = ent_doc_f64_or(fp, "y", 180.0)
@@ -311,11 +311,11 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
                             let ch_raw = ent_doc_f64_or(fp, "channel", 0.0).to_i32()
                             let channel: u8 = if ch_raw >= 1 && ch_raw <= 4 { ch_raw.to_u8() } else { 0u8 }
                             let init_solid = channel != 1u8 && channel != 3u8
-                            let w3 = w_px / TILE_SIZE
-                            let h3 = h_px / TILE_SIZE
+                            let w3 = w_px / mango_core.TILE_SIZE
+                            let h3 = h_px / mango_core.TILE_SIZE
                             let fp_hy = std.f64.max(h3 * 0.5, 0.18)
-                            let init_x3 = (x_px + w_px * 0.5) / TILE_SIZE
-                            let init_y3 = (GAME_H - y_px) / TILE_SIZE
+                            let init_x3 = (x_px + w_px * 0.5) / mango_core.TILE_SIZE
+                            let init_y3 = (mango_core.GAME_H - y_px) / mango_core.TILE_SIZE
                             let slot = phys.register_kinematic_box(init_x3, init_y3 - fp_hy, 0.0, w3 * 0.5, fp_hy, 0.80, LAYER_PLATFORM_SOLID)
                             if !init_solid {
                                 phys.set_kinematic_enabled(slot, false)
@@ -366,15 +366,15 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
                             let bx = ent_doc_f64_or(br_node, "x", 0.0)
                             let by = ent_doc_f64_or(br_node, "y", 172.0)
                             let bcount = std.f64.max(1.0, std.f64.floor(ent_doc_f64_or(br_node, "brick_count", 1.0))).to_u64()
-                            let span_w3 = (bcount.to_f64() * BRIDGE_TILE_W) / TILE_SIZE
-                            let y_top3 = (GAME_H - by) / TILE_SIZE
+                            let span_w3 = (bcount.to_f64() * mango_core.BRIDGE_TILE_W) / mango_core.TILE_SIZE
+                            let y_top3 = (mango_core.GAME_H - by) / mango_core.TILE_SIZE
                             let sag_depth = std.f64.clamp(span_w3 * 0.048, 0.065, 0.15)
-                            let plank_hx = (BRIDGE_TILE_W * 0.5) / TILE_SIZE
+                            let plank_hx = (mango_core.BRIDGE_TILE_W * 0.5) / mango_core.TILE_SIZE
                             let bricks: Vec<BridgeBrick> = Vec.with_capacity(bcount)
                             for k in 0..bcount {
                                 let u = (k.to_f64() + 0.5) / bcount.to_f64()
                                 let sag_y = -std.f64.sin(u * std.f64.PI) * sag_depth
-                                let px3 = (bx + (k.to_f64() + 0.5) * BRIDGE_TILE_W) / TILE_SIZE
+                                let px3 = (bx + (k.to_f64() + 0.5) * mango_core.BRIDGE_TILE_W) / mango_core.TILE_SIZE
                                 let plank_hy = (PLANK_MESH_THICKNESS - sag_y) * 0.5
                                 let slot = phys.register_kinematic_box(px3, y_top3 - plank_hy, 0.0, plank_hx, plank_hy, 0.80, LAYER_PLATFORM_SOLID)
                                 bricks.push(BridgeBrick {
@@ -429,7 +429,7 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
                     match it.next(arr) {
                         .Some(sw) => {
                             let sx = ent_doc_f64_or(sw, "x", 0.0)
-                            let sy = ent_doc_f64_or(sw, "y", FLOOR_Y - PSWITCH_H)
+                            let sy = ent_doc_f64_or(sw, "y", mango_core.FLOOR_Y - PSWITCH_H)
                             let dur = std.f64.clamp(ent_doc_f64_or(sw, "duration", 8.0), 2.0, 30.0)
                             let ch_raw = ent_doc_f64_or(sw, "channel", 0.0).to_i32()
                             let ch: u8 = if ch_raw >= 1 && ch_raw <= 4 { ch_raw.to_u8() } else { 0u8 }
@@ -459,8 +459,8 @@ pub fn SandboxEntities.from_level_doc(root: std.json.DocNode, mut phys: PhysicsW
 pub fn SandboxEntities.bridge_has_solid_at(e: view SandboxEntities, bridge_idx: u64, check_x: f64) -> bool {
     if bridge_idx >= e.bridges.len() { return false }
     let b: view BridgeState = e.bridges[bridge_idx]
-    if check_x < b.x || check_x >= b.x + b.brick_count.to_f64() * BRIDGE_TILE_W { return false }
-    let idx = std.f64.floor((check_x - b.x) / BRIDGE_TILE_W).to_i64()
+    if check_x < b.x || check_x >= b.x + b.brick_count.to_f64() * mango_core.BRIDGE_TILE_W { return false }
+    let idx = std.f64.floor((check_x - b.x) / mango_core.BRIDGE_TILE_W).to_i64()
     if idx < 0i64 || idx.to_u64() >= b.bricks.len() { return false }
     let br = b.bricks[idx.to_u64()]
     br.active && !br.falling
@@ -514,8 +514,8 @@ pub fn SandboxEntities.step_before_player(
                     e.float_platforms[i].prev_y = e.float_platforms[i].init_y
                     e.float_platforms[i].p_switch_solid = want
                     let slot = e.float_platforms[i].collider_slot
-                    let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / TILE_SIZE
-                    let y3 = (GAME_H - e.float_platforms[i].y) / TILE_SIZE
+                    let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / mango_core.TILE_SIZE
+                    let y3 = (mango_core.GAME_H - e.float_platforms[i].y) / mango_core.TILE_SIZE
                     phys.set_kinematic_pos(slot, x3, y3 - e.float_platforms[i].collider_hy, 0.0)
                     phys.set_kinematic_enabled(slot, want)
                     phys.set_kinematic_player_solid(slot, want)
@@ -609,8 +609,8 @@ pub fn SandboxEntities.step_before_player(
         }
 
         if fp_mode == .Rail || fp_mode == .WonderWave {
-            let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / TILE_SIZE
-            let y3 = (GAME_H - e.float_platforms[i].y) / TILE_SIZE
+            let x3 = (e.float_platforms[i].x + e.float_platforms[i].w * 0.5) / mango_core.TILE_SIZE
+            let y3 = (mango_core.GAME_H - e.float_platforms[i].y) / mango_core.TILE_SIZE
             phys.set_kinematic_pos(e.float_platforms[i].collider_slot, x3, y3 - e.float_platforms[i].collider_hy, 0.0)
         }
     }
@@ -621,7 +621,7 @@ pub fn SandboxEntities.step_before_player(
         if !is_rider && e.bridges[bi].settled { continue }
         let n = e.bridges[bi].bricks.len()
         if is_rider {
-            let idx = std.f64.floor((player_cx - e.bridges[bi].x) / BRIDGE_TILE_W).to_i64()
+            let idx = std.f64.floor((player_cx - e.bridges[bi].x) / mango_core.BRIDGE_TILE_W).to_i64()
             if idx >= 0i64 && idx.to_u64() < n {
                 let ui = idx.to_u64()
                 let br = e.bridges[bi].bricks[ui]

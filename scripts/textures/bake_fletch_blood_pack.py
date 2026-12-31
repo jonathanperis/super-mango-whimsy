@@ -136,7 +136,7 @@ def _bake_rgb_normal_png(src_rel: str, dst_png: Path) -> None:
 
     stem = Path(src_rel).stem
     if stem == "micro_clay_detail_normal":
-        craft_size = 1024
+        craft_size = 512
         y = np.linspace(0.0, 2.0 * np.pi, craft_size, endpoint=False, dtype=np.float32)[:, None]
         x = np.linspace(0.0, 2.0 * np.pi, craft_size, endpoint=False, dtype=np.float32)[None, :]
         warp = hd_baker._periodic_fbm(craft_size, 1301, ((6, 0.65), (14, 0.35))) * 1.5
@@ -147,7 +147,7 @@ def _bake_rgb_normal_png(src_rel: str, dst_png: Path) -> None:
         Image.fromarray((n_rgb * 255.0 + 0.5).astype(np.uint8), mode="RGB").save(dst_png, format="PNG")
         return
     if stem == "micro_felt_detail_normal":
-        craft_size = 1024
+        craft_size = 512
         weft_a = hd_baker._periodic_aniso_grain(craft_size, 2401, fx=14, fy=148)
         weft_b = hd_baker._periodic_aniso_grain(craft_size, 2402, fx=148, fy=14)
         tuft = hd_baker._periodic_fbm(craft_size, 2403, ((64, 0.5), (150, 0.5)))
@@ -159,7 +159,7 @@ def _bake_rgb_normal_png(src_rel: str, dst_png: Path) -> None:
     src_webp = PUBLIC_TEX_DIR / f"{stem}.webp"
     if not src_webp.is_file():
         raise RuntimeError(f"Missing source WebP for RGB normal map: {src_webp}")
-    size = 2048
+    size = 1024
     img = Image.open(src_webp).convert("RGB")
     if img.size != (size, size):
         img = img.resize((size, size), Image.Resampling.LANCZOS)
@@ -217,6 +217,8 @@ def transcode_and_verify_one(
                     "uastc",
                     "--uastc_quality",
                     "1",
+                    "--uastc_rdo_l",
+                    "1.50",
                     "--zcmp",
                     "5",
                     "--genmipmap",
@@ -261,22 +263,113 @@ def transcode_and_verify_one(
                 check=False,
             )
     else:
-        res = subprocess.run(
-            [
-                str(ktx_bin),
-                "transcode",
-                "--target",
-                "bc7",
-                "--zstd",
-                "18",
-                "--testrun",
-                str(src_path),
-                str(tmp_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
+        stem = src_path.stem
+        is_small = (
+            category in ("heights", "craftMaps")
+            or stem.endswith("_rough")
+            or stem.endswith("_mask")
         )
+        is_srgb = (
+            category == "textures"
+            and not stem.endswith("_rough")
+            and not stem.endswith("_mask")
+        )
+        target_size = 512 if is_small else 1024
+        src_hdr = parse_ktx2_header(src_path)
+        src_w = src_hdr["width"]
+        if src_w >= target_size * 4 and src_hdr["levelCount"] > 2:
+            mip_level = 2
+        elif src_w >= target_size * 2 and src_hdr["levelCount"] > 1:
+            mip_level = 1
+        else:
+            mip_level = 0
+        with tempfile.TemporaryDirectory(prefix="smw_downscale_") as td:
+            td_path = Path(td)
+            png_path = td_path / f"{stem}.png"
+            uastc_path = td_path / f"{stem}_uastc.ktx2"
+            ext = subprocess.run(
+                [
+                    str(ktx_bin),
+                    "extract",
+                    "--transcode",
+                    "rgba8",
+                    "--level",
+                    str(mip_level),
+                    str(src_path),
+                    str(png_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if ext.returncode != 0:
+                raise RuntimeError(
+                    f"ktx extract failed for {src_path.name} (mip {mip_level}): {ext.stderr.strip() or ext.stdout.strip()}"
+                )
+            src_info = subprocess.run(
+                [str(ktx_bin), "info", str(src_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            src_is_ru = "KTXorientation: ru" in (src_info.stdout + src_info.stderr)
+            with Image.open(png_path) as im:
+                has_alpha = im.mode in ("RGBA", "LA")
+                changed = False
+                if src_is_ru:
+                    # `ktx extract` preserves bottom-up `ru` row order; flip back to top-down before `toktx --lower_left_maps_to_s0t0`.
+                    im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                    changed = True
+                if im.size != (target_size, target_size):
+                    im = im.resize((target_size, target_size), Image.Resampling.LANCZOS)
+                    changed = True
+                if changed:
+                    im.save(png_path, format="PNG")
+            toktx_cmd = [
+                str(toktx_bin),
+                "--t2",
+                "--threads",
+                "1",
+                "--encode",
+                "uastc",
+                "--uastc_quality",
+                "1",
+                "--uastc_rdo_l",
+                "1.80" if is_small else "1.50",
+                "--zcmp",
+                "5",
+                "--genmipmap",
+            ]
+            if src_is_ru:
+                toktx_cmd.append("--lower_left_maps_to_s0t0")
+            toktx_cmd.extend([
+                "--assign_oetf",
+                "srgb" if is_srgb else "linear",
+            ])
+            if not has_alpha:
+                toktx_cmd.extend(["--target_type", "RGB"])
+            toktx_cmd.extend([str(uastc_path), str(png_path)])
+            enc = subprocess.run(toktx_cmd, capture_output=True, text=True, check=False)
+            if enc.returncode != 0:
+                raise RuntimeError(
+                    f"toktx downscale encode failed for {src_path.name}: {enc.stderr.strip() or enc.stdout.strip()}"
+                )
+            res = subprocess.run(
+                [
+                    str(ktx_bin),
+                    "transcode",
+                    "--target",
+                    "bc7",
+                    "--zstd",
+                    "18",
+                    "--testrun",
+                    str(uastc_path),
+                    str(tmp_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
     if res.returncode != 0:
         if tmp_path.exists():
             tmp_path.unlink()

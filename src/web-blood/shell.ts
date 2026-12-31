@@ -3,8 +3,10 @@ import {
   EXTRA_BIOME_MODELS,
   WORLD1_MODELS,
   WORLD1_TEXTURES,
+  convertRgbaToLuminanceHeight,
   decodeWebpToRgba,
   generateProceduralDetailNormal,
+  type DecodedRgbaImage,
   type ModelAssetDef,
   type TextureAssetDef,
 } from './assets';
@@ -1096,7 +1098,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let skinPalBlk = allocBlk(e, INIT_SKIN_PALS * 4096);
     let skinBindBlk = allocBlk(e, INIT_SKIN_BINDS * 12);
 
-    handle = e.mango_web_create(initSize.w, initSize.h, opts.startInStudio ? 1 : 0, initRenderer.compressedTexMask);
+    const createFlags = (opts.startInStudio ? 1 : 0) | 2;
+    handle = e.mango_web_create(initSize.w, initSize.h, createFlags, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
     e.mango_web_set_epoch_ms?.(handle, Date.now());
     const disableOverlay = opts.disableWasmUiOverlay ?? true;
@@ -1151,20 +1154,67 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     };
 
+    const biomeIdxFromName = (biome: unknown): number => {
+      switch (biome) {
+        case 'sunpetal_meadow': return 0;
+        case 'canopy_glade': return 1;
+        case 'magma_basalt': return 2;
+        case 'cloudspire_skyway': return 3;
+        case 'obsidian_keep': return 4;
+        case 'frostbite_glacier': return 5;
+        case 'starlight_whimsy': return 6;
+        default: return -1;
+      }
+    };
+
+    const createDecodedBatchCache = (defs: readonly TextureAssetDef[]): Map<string, Promise<DecodedRgbaImage | null>> => {
+      const cache = new Map<string, Promise<DecodedRgbaImage | null>>();
+      for (const def of defs) {
+        if (def.procedural || def.deriveHeight || def.swizzleMaskToGltfMr || def.swizzleGreyscaleRoughToGltfMr) continue;
+        if (loadedTexKeys.has(def.key)) continue;
+        const flipY = def.flipY !== false;
+        const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
+        if (!cache.has(cacheKey)) {
+          const url = resolveUrl(basePath, def.url);
+          cache.set(
+            cacheKey,
+            decodeWebpToRgba(url, flipY, false, false, false).catch((err) => {
+              errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+              return null;
+            }),
+          );
+        }
+      }
+      return cache;
+    };
+
     const fetchDecodedTexture = async (
       def: TextureAssetDef,
-    ): Promise<{ def: TextureAssetDef; img: Awaited<ReturnType<typeof decodeWebpToRgba>> | null } | null> => {
+      batchCache?: Map<string, Promise<DecodedRgbaImage | null>>,
+    ): Promise<{ def: TextureAssetDef; img: DecodedRgbaImage | null } | null> => {
       if (loadedTexKeys.has(def.key)) return { def, img: null };
       try {
-        const img = def.procedural
-          ? generateProceduralDetailNormal(def.procedural)
-          : await decodeWebpToRgba(
-              resolveUrl(basePath, def.url),
-              def.flipY !== false,
-              Boolean(def.deriveHeight),
-              Boolean(def.swizzleMaskToGltfMr),
-              Boolean(def.swizzleGreyscaleRoughToGltfMr),
-            );
+        if (def.procedural) {
+          return { def, img: generateProceduralDetailNormal(def.procedural) };
+        }
+        const flipY = def.flipY !== false;
+        const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
+        if (def.deriveHeight && batchCache?.has(cacheKey)) {
+          const baseImg = await batchCache.get(cacheKey)!;
+          if (!baseImg) return null;
+          return { def, img: { width: baseImg.width, height: baseImg.height, rgba: convertRgbaToLuminanceHeight(baseImg.rgba) } };
+        }
+        if (!def.deriveHeight && !def.swizzleMaskToGltfMr && !def.swizzleGreyscaleRoughToGltfMr && batchCache?.has(cacheKey)) {
+          const cached = await batchCache.get(cacheKey)!;
+          return cached ? { def, img: cached } : null;
+        }
+        const img = await decodeWebpToRgba(
+          resolveUrl(basePath, def.url),
+          flipY,
+          Boolean(def.deriveHeight),
+          Boolean(def.swizzleMaskToGltfMr),
+          Boolean(def.swizzleGreyscaleRoughToGltfMr),
+        );
         return { def, img };
       } catch (err) {
         errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
@@ -1191,8 +1241,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return true;
     };
 
-    const uploadTexture = async (def: TextureAssetDef): Promise<boolean> => {
-      const entry = await fetchDecodedTexture(def);
+    const uploadTexture = async (
+      def: TextureAssetDef,
+      batchCache?: Map<string, Promise<DecodedRgbaImage | null>>,
+    ): Promise<boolean> => {
+      const entry = await fetchDecodedTexture(def, batchCache);
       if (!entry) return false;
       return commitDecodedTexture(entry.def, entry.img);
     };
@@ -1225,8 +1278,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (pending) return pending;
       if (performance.now() < (biomeRetryAt.get(bi) ?? 0)) return Promise.resolve();
       const defs = BIOME_TEXTURES[bi] ?? [];
+      const batchCache = createDecodedBatchCache(defs);
       const p = Promise.all([
-        Promise.all(defs.map(fetchDecodedTexture)),
+        Promise.all(defs.map((def) => fetchDecodedTexture(def, batchCache))),
         bi > 0
           ? ensureExtraModels()
           : Promise.all(WORLD1_MODELS.map(uploadModel)).then((rs) => rs.every(Boolean)),
@@ -1255,9 +1309,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     setLoadingProgress(40, 'Sculpting Sunpetal Meadow…');
     // World 1 initial boot: fetch ONLY World 1 models + World 1 textures (0 leaked biome assets).
+    const w1BatchCache = createDecodedBatchCache(WORLD1_TEXTURES);
     const initialTasks: Array<Promise<boolean>> = [
       ...WORLD1_MODELS.map(uploadModel),
-      ...WORLD1_TEXTURES.map(uploadTexture),
+      ...WORLD1_TEXTURES.map((def) => uploadTexture(def, w1BatchCache)),
     ];
     let doneCount = 0;
     const totalCount = initialTasks.length;
@@ -1284,9 +1339,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let activePackCode: string | null = requestedPack;
     let activeLevelCode: string | null = requestedLevel;
     const activeEditKey: string | null = requestedEditKey;
+    const ensureBiomeForLevel = async (biome: unknown, levelParsed = true): Promise<void> => {
+      if (levelParsed && (biome === undefined || biome === null || biome === '')) return;
+      const bi = biomeIdxFromName(biome);
+      if (bi === 0) return;
+      if (bi > 0) {
+        await ensureBiomeTextures(bi);
+        return;
+      }
+      await Promise.all([1, 2, 3, 4, 5, 6].map((idx) => ensureBiomeTextures(idx)));
+    };
     const loadCustomLevelIntoWasm = async (lvl: LevelData, rawFallback?: string): Promise<boolean> => {
-      await ensureExtraModels();
-      await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
+      await Promise.all([ensureExtraModels(), ensureBiomeForLevel(lvl.biome, true)]);
       const payload = rawFallback ?? JSON.stringify(lvl);
       return withTempBytes(e, encoder.encode(payload), (p, n) => e.mango_web_import_level(handle, p, n)) !== 0;
     };
@@ -1313,8 +1377,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           errors.push(`URL ?pack= decode failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       } else if (requestedLevel) {
-        await ensureExtraModels();
-        await Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
         let decodedLevel: LevelData | null = null;
         try {
           decodedLevel = await decodeLevelShareCode(requestedLevel);
@@ -1328,6 +1390,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             // Fall through to raw import attempt error reporting.
           }
         }
+        await Promise.all([ensureExtraModels(), ensureBiomeForLevel(decodedLevel?.biome, decodedLevel !== null)]);
         const importPayload = decodedLevel ? JSON.stringify(decodedLevel) : requestedLevel;
         const ok = withTempBytes(e, encoder.encode(importPayload), (p, n) => e.mango_web_import_level(handle, p, n));
         if (!ok) {

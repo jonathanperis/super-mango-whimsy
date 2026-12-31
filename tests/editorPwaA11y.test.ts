@@ -675,7 +675,7 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
 });
 
 describe('Wave 8: Visual HUD Polish & ARIA Focus-Trap Accessibility', () => {
-  test('StudioChrome toggles .has-rulers, separates .smw-3d-preset-dock, hides 3D HUD during playtest, and manages modal ARIA + focus trap', () => {
+  test('StudioChrome toggles .has-rulers, separates .smw-3d-preset-dock, hides 3D HUD during playtest, and manages modal ARIA + focus trap', async () => {
     const { win, doc, root } = installFocusMockDom(1440, 900);
     const store = new EditorStore();
     const chrome = new StudioChrome(root as unknown as HTMLElement, store, createStubActions());
@@ -767,6 +767,7 @@ describe('Wave 8: Visual HUD Polish & ARIA Focus-Trap Accessibility', () => {
       expect(doc.activeElement).toBe(shortcutsTrigger);
 
       chrome.openModal('shortcuts');
+      await new Promise((r) => setTimeout(r, 30));
       const modal = root.querySelector('[data-testid="modal-shortcuts"]')!;
       const closeBtn = modal.querySelector('[data-testid="modal-close"]')!;
       const titleId = modal.getAttribute('aria-labelledby')!;
@@ -798,6 +799,9 @@ describe('Wave 8: Visual HUD Polish & ARIA Focus-Trap Accessibility', () => {
       const paletteTrigger = root.querySelector('[data-testid="btn-open-palette"]')!;
       paletteTrigger.focus();
       chrome.openModal('palette');
+      for (let i = 0; i < 20 && !root.querySelector('[data-testid="modal-palette"]'); i += 1) {
+        await new Promise((r) => setTimeout(r, 1));
+      }
       const paletteModal = root.querySelector('[data-testid="modal-palette"]')!;
       const paletteInput = paletteModal.querySelector('[data-testid="palette-search-input"]')!;
       expect(paletteModal.getAttribute('role')).toBe('dialog');

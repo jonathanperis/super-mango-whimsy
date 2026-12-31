@@ -89,7 +89,6 @@ import {
 } from './canvas/dragTools';
 import {
   addCustomPrefab,
-  buildCustomPrefabFromSelection,
   deleteCustomPrefab,
   loadCustomPrefabs,
   type CustomPrefabEntry,
@@ -109,7 +108,6 @@ import {
   type StudioViewMode,
 } from './chrome';
 import type { AppendSegmentResult, ComposerSegmentId, CourseRecipeId } from './composer';
-import { renderShareCardPngBlob } from './shareCard';
 import {
   ClearCheckTracker,
   computeClearCheckDigest,
@@ -195,7 +193,7 @@ declare global {
       addTrackNode: (trackIndex: number, x: number, y: number) => boolean;
       attachToParent: (riderRef: EntityRef, parentRef: EntityRef) => boolean;
       stampPrefab: (prefabId: string, xPx: number, yPx?: number) => EntityRef[];
-      saveSelectionAsCustomPrefab: (name?: string) => CustomPrefabEntry | null;
+      saveSelectionAsCustomPrefab: (name?: string) => Promise<CustomPrefabEntry | null>;
       getCustomPrefabs: () => CustomPrefabEntry[];
       deleteCustomPrefab: (id: string) => CustomPrefabEntry[];
       undo: () => boolean;
@@ -222,8 +220,8 @@ declare global {
       openRadialWheel: () => void;
       wait3dReady: () => Promise<void>;
       get3dStats: () => Viewport3DStats;
-      appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) => AppendSegmentResult;
-      generateCourse: (recipeId: CourseRecipeId) => LevelData;
+      appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) => Promise<AppendSegmentResult>;
+      generateCourse: (recipeId: CourseRecipeId) => Promise<LevelData>;
       searchEntities: (query: string) => EntitySearchItem[];
       buildPackShareUrl: (name: string, stages?: LevelData[]) => Promise<string>;
       getCreatorAccess: () => CreatorAccessInfo;
@@ -726,6 +724,7 @@ async function bootStudio(): Promise<void> {
     } catch {
       qrUrlFallback = encodeLevelShareCodeSync(store.level);
     }
+    const { renderShareCardPngBlob } = await import('./shareCard');
     return await renderShareCardPngBlob({
       level: store.level,
       analytics: store.analytics,
@@ -1365,15 +1364,17 @@ async function bootStudio(): Promise<void> {
       const defaultName = `Custom Kit #${existingCount + 1}`;
       const chosenName = window.prompt('Name this Custom Prefab:', defaultName);
       if (chosenName === null) return;
-      const entry = buildCustomPrefabFromSelection(store.level, typed, chosenName || defaultName);
-      if (!entry) {
-        chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
-        return;
-      }
-      addCustomPrefab(entry);
-      playEntityCue('prefab');
-      chrome.refreshLeftRail();
-      chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
+      void import('./customPrefabsUi').then(({ buildCustomPrefabFromSelection }) => {
+        const entry = buildCustomPrefabFromSelection(store.level, typed, chosenName || defaultName);
+        if (!entry) {
+          chrome.setSavedToast('Select at least one non-singleton entity', 'warn');
+          return;
+        }
+        addCustomPrefab(entry);
+        playEntityCue('prefab');
+        chrome.refreshLeftRail();
+        chrome.setSavedToast(`Saved Custom Prefab "${entry.name}"`, 'ok');
+      });
     },
     onCameraPresetChange: (presetId) => {
       viewport3d.setCameraPreset(presetId);
@@ -2831,9 +2832,10 @@ async function bootStudio(): Promise<void> {
       withSilentAutoAudio(() => store.attachToParent(riderRef, parentRef)),
     stampPrefab: (prefabId: string, xPx: number, yPx = FLOOR_Y) =>
       withSilentAutoAudio(() => store.stampPrefab(prefabId, xPx, yPx)),
-    saveSelectionAsCustomPrefab: (name?: string) => {
+    saveSelectionAsCustomPrefab: async (name?: string) => {
       const refs = store.selection;
       const existingCount = loadCustomPrefabs().length;
+      const { buildCustomPrefabFromSelection } = await import('./customPrefabsUi');
       const entry = buildCustomPrefabFromSelection(
         store.level,
         refs,
@@ -2878,15 +2880,19 @@ async function bootStudio(): Promise<void> {
     openRadialWheel: () => { if (!chrome.isRadialWheelOpen()) chrome.toggleRadialWheel(); },
     wait3dReady: () => viewport3d.whenReady(),
     get3dStats: () => viewport3d.getStats(),
-    appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) =>
-      withSilentAutoAudio(() => store.appendComposerSegment(segmentId, insertAtX)),
-    generateCourse: (recipeId: CourseRecipeId) => {
+    appendSegment: async (segmentId: ComposerSegmentId, insertAtX?: number) => {
+      const res = await store.appendComposerSegment(segmentId, insertAtX);
+      playEntityCue('prefab');
+      return res;
+    },
+    generateCourse: async (recipeId: CourseRecipeId) => {
       if (store.isCreatorLocked) {
         return structuredClone(store.level);
       }
       currentSavedEntryId = null;
       clearCheck.endAttempt();
-      const generated = withSilentAutoAudio(() => store.generateCourseFromRecipe(recipeId));
+      const generated = await store.generateCourseFromRecipe(recipeId);
+      playEntityCue('prefab');
       clearCheck.syncLevel(store.level, { forceReset: true });
       sync3dGhostTrails(true);
       canvas2d.fitCourse();

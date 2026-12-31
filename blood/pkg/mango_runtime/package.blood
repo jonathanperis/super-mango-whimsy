@@ -8,6 +8,7 @@ Package {
         Dep { name: "fletch_audio", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "8767747241d3ddfff685fc4152da6a453c9c7487", path: "pkg/fletch_audio" } },
         Dep { name: "fletch_ui", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "8767747241d3ddfff685fc4152da6a453c9c7487", path: "pkg/fletch_ui" } },
         Dep { name: "mango_core" },
+        Dep { name: "mango_legacy_2d" },
         Dep { name: "mango_render" },
         Dep { name: "mango_studio_core" },
         Dep { name: "mango_studio" },
