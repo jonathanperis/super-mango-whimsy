@@ -38,7 +38,7 @@ describe('Wave 4 Blood Studio Runtime, Security, Snapshots & PWA Parity', () => 
     expect(src).toContain('saveAutosaveDraft(store.level)');
     expect(src).toContain('s.levelVersion === lastLevelVersion && !suppressSealViewportSync');
     expect(src).toContain('captureCanvasSnapshot');
-    expect(src).toContain('registerStudioServiceWorker()');
+    expect(src).toContain('registerStudioServiceWorker(assetBase)');
     expect(src).toContain('registeredSwScope');
     expect(src).toContain('chrome.openStartHub()');
     expect(src).toContain('syncDocumentTitle()');

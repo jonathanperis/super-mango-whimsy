@@ -72,4 +72,26 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
       expect(txt).not.toMatch(/import\s+['"]three(\/[^'"]*)?['"]/);
     }
   });
+
+  test('production / and /editor/ mount Blood + Fletch Wasm32 with dynamic getAssetRoot()', () => {
+    const rootHtml = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
+    const editorHtml = fs.readFileSync(path.join(REPO_ROOT, 'editor/index.html'), 'utf8');
+    const bloodMainTs = fs.readFileSync(path.join(REPO_ROOT, 'src/web-blood/main.ts'), 'utf8');
+    const studioShellTs = fs.readFileSync(path.join(REPO_ROOT, 'src/web-blood/studioShell.ts'), 'utf8');
+
+    expect(rootHtml).toContain('src="/src/web-blood/main.ts"');
+    expect(rootHtml).not.toContain('src="/src/main.ts"');
+    expect(rootHtml).toContain('rel="canonical" href="https://jonathanperis.dev/super-mango-whimsy/"');
+    expect(rootHtml).toContain('rel="manifest" href="./manifest.webmanifest"');
+    expect(rootHtml).toContain('http-equiv="Content-Security-Policy"');
+
+    expect(editorHtml).toContain('src="/src/web-blood/editor.ts"');
+    expect(editorHtml).not.toContain('src="/src/editor/main.ts"');
+    expect(editorHtml).toContain('rel="manifest" href="../manifest.webmanifest"');
+    expect(editorHtml).toContain('http-equiv="Content-Security-Policy"');
+
+    expect(bloodMainTs).toContain('getAssetRoot()');
+    expect(studioShellTs).toContain('getAssetRoot()');
+    expect(studioShellTs).not.toContain("'../../'");
+  });
 });

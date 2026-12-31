@@ -441,21 +441,27 @@ function steamPrunePlugin(): Plugin {
       rootDir = config.root;
       outDir = config.build.outDir;
     },
-    transformIndexHtml(html) {
-      const cleaned = html
-        .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
-        .replace(/[ \t]*<link\s+rel="canonical"[^>]*\/?>\r?\n?/gi, '')
-        .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
-        .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
-        .replace(/[ \t]*<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\r?\n?/gi, '')
-        .replace(
-          /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
-          '',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        const restored = html
+          .replace('/src/web-blood/main.ts', '/src/main.ts')
+          .replace('/src/web-blood/editor.ts', '/src/editor/main.ts');
+        const cleaned = restored
+          .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
+          .replace(/[ \t]*<link\s+rel="canonical"[^>]*\/?>\r?\n?/gi, '')
+          .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
+          .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '')
+          .replace(/[ \t]*<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\r?\n?/gi, '')
+          .replace(
+            /[ \t]*<script>\s*(?:\/\/[^\n]*\n\s*)?if\s*\('serviceWorker'\s+in\s+navigator[\s\S]*?<\/script>\r?\n?/gi,
+            '',
+          );
+        return cleaned.replace(
+          '</head>',
+          '    <script>window.__SMW_STEAM_MODE__=true;</script>\n  </head>',
         );
-      return cleaned.replace(
-        '</head>',
-        '    <script>window.__SMW_STEAM_MODE__=true;</script>\n  </head>',
-      );
+      },
     },
     async closeBundle() {
       const fsMod = 'node:' + 'fs';

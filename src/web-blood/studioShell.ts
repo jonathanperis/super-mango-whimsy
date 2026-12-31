@@ -102,6 +102,7 @@ import {
 } from '../level/packCodec';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { findCampaignStage } from '../level/worlds';
+import { getAssetRoot } from '../core/assetBase';
 import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
 import { GpuPerfOverlay, type GpuFrameTelemetry } from '../render/gpuProfiler';
 import {
@@ -441,7 +442,7 @@ async function resolveInitialLevel(): Promise<{
 
 let registeredSwScope: string | null = null;
 
-function collectStudioWarmUrls(): string[] {
+function collectStudioWarmUrls(assetBase: string): string[] {
   if (typeof document === 'undefined' || typeof window === 'undefined') return [];
   const rawUrls: string[] = [];
   document
@@ -468,12 +469,12 @@ function collectStudioWarmUrls(): string[] {
   }
   rawUrls.push(
     window.location.pathname,
-    '../../blood/',
-    '../../blood/index.html',
-    '../../blood/editor/',
-    '../../blood/editor/index.html',
-    '../../wasm/mango_web.wasm.gz',
-    '../../data/campaign_stages.json.gz',
+    assetBase,
+    `${assetBase}index.html`,
+    `${assetBase}editor/`,
+    `${assetBase}editor/index.html`,
+    `${assetBase}wasm/mango_web.wasm.gz`,
+    `${assetBase}data/campaign_stages.json.gz`,
   );
   const out: string[] = [];
   const seen = new Set<string>();
@@ -491,7 +492,7 @@ function collectStudioWarmUrls(): string[] {
   return out;
 }
 
-function registerStudioServiceWorker(): void {
+function registerStudioServiceWorker(assetBase: string): void {
   if (!shouldRegisterServiceWorker()) return;
   try {
     if (
@@ -503,7 +504,7 @@ function registerStudioServiceWorker(): void {
       return;
     }
     navigator.serviceWorker
-      .register('../../sw.js', { scope: '../../' })
+      .register(`${assetBase}sw.js`, { scope: assetBase })
       .then((reg) => {
         if (reg?.scope) registeredSwScope = reg.scope;
       })
@@ -513,7 +514,7 @@ function registerStudioServiceWorker(): void {
         .then((reg) => {
           if (reg?.scope) registeredSwScope = reg.scope;
           const target = navigator.serviceWorker.controller || reg?.active;
-          const urls = collectStudioWarmUrls();
+          const urls = collectStudioWarmUrls(assetBase);
           if (target && urls.length > 0) target.postMessage({ type: 'CACHE_URLS', urls });
         })
         .catch(() => {});
@@ -570,6 +571,7 @@ function getPwaStatus() {
 }
 
 export async function bootBloodStudio(): Promise<void> {
+  const assetBase = getAssetRoot();
   const root = document.getElementById('editor-root') ?? document.body;
   root.innerHTML = '';
 
@@ -1178,7 +1180,7 @@ export async function bootBloodStudio(): Promise<void> {
       qrSvgElement: qrSvg instanceof SVGElement ? qrSvg : null,
       qrUrlFallback,
       creatorVerified: isCurrentLevelVerified(),
-      logoUrl: '../../ui/super_mango_whimsy_logo.webp',
+      logoUrl: `${assetBase}ui/super_mango_whimsy_logo.webp`,
     });
   };
 
@@ -1788,16 +1790,19 @@ export async function bootBloodStudio(): Promise<void> {
   if (initialPack) chrome.seedDraftPack(initialPack);
   if (bootNotice) chrome.setSavedToast(bootNotice.msg, bootNotice.variant);
 
-  // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) inside /blood/editor/ -> ../../about/.
-  const rewriteAboutLinks = () => {
-    document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
-      a.setAttribute('href', '../../about/');
-    });
-  };
-  rewriteAboutLinks();
-  const aboutObserver =
-    typeof MutationObserver !== 'undefined' ? new MutationObserver(() => rewriteAboutLinks()) : null;
-  aboutObserver?.observe(document.body, { childList: true, subtree: true });
+  // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) when served under /blood/editor/.
+  let aboutObserver: MutationObserver | null = null;
+  if (assetBase !== '../') {
+    const rewriteAboutLinks = () => {
+      document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
+        a.setAttribute('href', `${assetBase}about/`);
+      });
+    };
+    rewriteAboutLinks();
+    aboutObserver =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(() => rewriteAboutLinks()) : null;
+    aboutObserver?.observe(document.body, { childList: true, subtree: true });
+  }
 
   const slots = chrome.getSlots();
   canvas2d = new BlueprintCanvas(slots.canvas2dHost, store, {
@@ -2833,7 +2838,7 @@ export async function bootBloodStudio(): Promise<void> {
     },
   };
   window.__EDITOR_READY__ = true;
-  registerStudioServiceWorker();
+  registerStudioServiceWorker(assetBase);
 
   const onPageHide = (ev: PageTransitionEvent): void => {
     if (ev.persisted) return;
@@ -2863,7 +2868,7 @@ export async function bootBloodStudio(): Promise<void> {
 
   await bootBloodWeb({
     startInStudio: true,
-    basePath: '../../',
+    basePath: assetBase,
     canvas: gameCanvas,
     disableWasmUiOverlay: true,
     onError: (title, message) => {

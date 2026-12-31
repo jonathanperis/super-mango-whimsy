@@ -431,7 +431,7 @@ describe('Multi-Page Build & Service Worker Config Integrity', () => {
     expect(editorHtml).toContain('../ui/icon_192.png');
     expect(editorHtml).toContain('../ui/icon_512.png');
     expect(editorHtml).toContain('id="editor-root"');
-    expect(editorHtml).toContain('/src/editor/main.ts');
+    expect(editorHtml).toContain('/src/web-blood/editor.ts');
 
     const swSrc = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
     expect(swSrc).toContain("const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';");

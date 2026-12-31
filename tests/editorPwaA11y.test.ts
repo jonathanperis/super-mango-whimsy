@@ -395,7 +395,7 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     expect(html).toContain('../ui/icon_192.png');
     expect(html).toContain('../ui/icon_512.png');
     expect(html).toContain('id="editor-root"');
-    expect(html).toContain('/src/editor/main.ts');
+    expect(html).toContain('/src/web-blood/editor.ts');
   });
 
   test('public/manifest.webmanifest is valid JSON with Open Level Studio & Play World 1 shortcuts', () => {

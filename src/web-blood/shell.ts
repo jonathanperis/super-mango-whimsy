@@ -2176,9 +2176,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           balanced: 'Balanced (Fastest)',
         },
       });
-      hudRoot.querySelectorAll<HTMLAnchorElement>('a[href="./about/"]').forEach((a) => {
-        a.setAttribute('href', '../about/');
-      });
+      if (basePath !== './') {
+        hudRoot.querySelectorAll<HTMLAnchorElement>('a[href="./about/"]').forEach((a) => {
+          a.setAttribute('href', `${basePath}about/`);
+        });
+      }
       hudUi.setTimerVisible(Boolean(currentSettings.timer));
       hudUi.setMuted(audio.isMuted());
       audio.setOnMuteChange((m) => hudUi?.setMuted(m));
@@ -3876,8 +3878,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     if (!opts.startInStudio && !shotParam && 'serviceWorker' in navigator) {
-      const swUrl = opts.startInStudio ? '../../sw.js' : '../sw.js';
-      const swScope = opts.startInStudio ? '../../' : '../';
+      const swUrl = `${basePath}sw.js`;
+      const swScope = basePath;
       const rootRel = (rel: string) => `${basePath}${rel}`;
       void navigator.serviceWorker
         .register(swUrl, { scope: swScope })
@@ -3886,10 +3888,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           reg.active?.postMessage({
             type: 'CACHE_URLS',
             urls: [
-              rootRel('blood/'),
-              rootRel('blood/index.html'),
-              rootRel('blood/editor/'),
-              rootRel('blood/editor/index.html'),
+              rootRel(''),
+              rootRel('index.html'),
+              rootRel('editor/'),
+              rootRel('editor/index.html'),
               rootRel('wasm/mango_web.wasm.gz'),
               rootRel('data/campaign_stages.json.gz'),
             ],
