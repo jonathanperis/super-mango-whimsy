@@ -124,7 +124,7 @@ jobs:
           PUBLIC_GA_ID: ${{ secrets.PUBLIC_GA_ID }}
         run: bun run build
 
-      - name: Verify Blood preview hygiene & report bundle sizes
+      - name: Verify production Blood hygiene & zero Three.js bundle
         run: |
           node -e '
             const fs = require("node:fs");
@@ -134,11 +134,16 @@ jobs:
             for (const reqHtml of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html", "about/index.html"]) {
               if (!fs.existsSync(path.join(dist, reqHtml))) throw new Error("missing dist/" + reqHtml);
             }
+            const leakedChunks = fs.readdirSync(path.join(dist, "assets")).filter((f) => /^(?:vendor-three|engine-shaders)/.test(f));
+            if (leakedChunks.length > 0) throw new Error("unexpected Three.js chunks in dist/assets: " + leakedChunks.join(", "));
             const wasmGzPath = path.join(dist, "wasm/mango_web.wasm.gz");
             if (!fs.existsSync(wasmGzPath)) throw new Error("missing dist/wasm/mango_web.wasm.gz");
             const rawWasm = zlib.gunzipSync(fs.readFileSync(wasmGzPath));
-            const imports = WebAssembly.Module.imports(new WebAssembly.Module(rawWasm));
+            const wasmMod = new WebAssembly.Module(rawWasm);
+            const imports = WebAssembly.Module.imports(wasmMod);
+            const exportsList = WebAssembly.Module.exports(wasmMod);
             if (imports.length !== 0) throw new Error("expected 0 wasm imports, got " + imports.length);
+            if (exportsList.length !== 43) throw new Error("expected 43 wasm exports, got " + exportsList.length);
             if (fs.existsSync(path.join(dist, "wasm/mango_web.wasm"))) throw new Error("unexpected uncompressed mango_web.wasm");
             if (fs.existsSync(path.join(dist, "data/campaign_stages.json"))) throw new Error("unexpected raw campaign_stages.json");
             if (!fs.existsSync(path.join(dist, "data/campaign_stages.json.gz"))) throw new Error("missing campaign_stages.json.gz");
@@ -173,21 +178,21 @@ jobs:
               }
               return { htmlWasm, wasmInJs: [...new Set(wasmInJs)], threeHits: [...new Set(threeHits)] };
             };
-            for (const r of ["index.html", "editor/index.html"]) {
-              const res = crawl(r);
-              if (res.htmlWasm || res.wasmInJs.length > 0) throw new Error(`wasm leaked into ${r}: ${JSON.stringify(res)}`);
-            }
-            for (const r of ["blood/index.html", "blood/editor/index.html"]) {
+            for (const r of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html", "about/index.html"]) {
               const res = crawl(r);
               if (res.threeHits.length > 0) throw new Error(`three leaked into ${r}: ${JSON.stringify(res)}`);
+            }
+            for (const r of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html"]) {
+              const res = crawl(r);
+              if (!res.htmlWasm && res.wasmInJs.length === 0) throw new Error(`mango_web.wasm missing from ${r}: ${JSON.stringify(res)}`);
             }
             let total = 0;
             const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); const s = fs.statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } };
             walk(dist);
-            console.log(`web hygiene OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0`);
+            console.log(`web hygiene OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0, exports=${exportsList.length}, threeChunks=0`);
           '
 
-      - name: Headless browser CI smoke (/, /blood/, /blood/editor/)
+      - name: Headless browser CI smoke (/, /editor/, /blood/, /blood/editor/)
         run: |
           set -euo pipefail
           which google-chrome || which chromium || which chromium-browser

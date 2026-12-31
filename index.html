@@ -12,11 +12,11 @@
     <!-- Primary SEO & App Metadata -->
     <meta
       name="description"
-      content="Explore Sunpetal Meadow in a hand-sculpted 3D miniature clay diorama platformer: five escalating handcrafted phases, five dynamic day-to-dusk lighting moods, rainbow waterfalls, tactile 2.5D physics, aurora Whimsy Blooms, and adaptive studio audio."
+      content="Explore Sunpetal Meadow and 7 handcrafted worlds in a hand-sculpted 3D miniature clay diorama platformer powered by Blood + Fletch Wasm32 (WebGPU & WebGL2): dynamic day-to-dusk lighting moods, rainbow waterfalls, tactile 2.5D physics, aurora Whimsy Blooms, and adaptive studio audio."
     />
     <meta
       name="keywords"
-      content="Super Mango Whimsy, Sunpetal Meadow, 3D clay diorama platformer, WebGL2 miniature game, Three.js platformer, 2.5D stylized clay game, Nintendo Switch inspired browser game, handcrafted levels, indie web game, TypeScript WebGL2"
+      content="Super Mango Whimsy, Sunpetal Meadow, 3D clay diorama platformer, WebGPU game, WebGL2 miniature game, Blood Wasm32 platformer, 2.5D stylized clay game, Nintendo Switch inspired browser game, handcrafted levels, indie web game"
     />
     <meta name="author" content="Jonathan Peris" />
     <meta name="robots" content="index, follow" />
@@ -74,7 +74,7 @@
         "@type": "VideoGame",
         "name": "Super Mango Whimsy — Sunpetal Meadow",
         "alternateName": "Super Mango Whimsy",
-        "description": "Hand-sculpted 3D miniature clay diorama platformer set across World 1: Sunpetal Meadow — five escalating phases framed in Sunny Meadow, Misty Dawn, Golden Hour, Twilight Dusk, and Alpenglow Sunset lighting, featuring sculpted geological clay cliffs, rainbow waterfalls, aurora Whimsy Bloom transformations, pure-TypeScript 2.5D physics, and adaptive studio audio on desktop and mobile.",
+        "description": "Hand-sculpted 3D miniature clay diorama platformer across 7 worlds powered by Blood + Fletch Wasm32 (WebGPU & WebGL2), featuring Sunny Meadow, Misty Dawn, Golden Hour, Twilight Dusk, and Alpenglow Sunset lighting, sculpted geological clay cliffs, rainbow waterfalls, aurora Whimsy Bloom transformations, tactile 2.5D physics, and adaptive studio audio on desktop and mobile.",
         "url": "https://jonathanperis.dev/super-mango-whimsy/",
         "image": "https://jonathanperis.dev/super-mango-whimsy/ui/og_card.jpg",
         "genre": ["Platformer", "Action", "Adventure"],
@@ -141,9 +141,9 @@
 
       <div id="webgl-fallback" class="webgl-fallback hidden" role="alert">
         <div class="win-modal-card">
-          <div class="win-modal-title gameover">WebGL2 Unavailable</div>
+          <div class="win-modal-title gameover">Graphics Unavailable</div>
           <div class="win-modal-stats">
-            Super Mango Whimsy requires hardware-accelerated WebGL2. Please enable WebGL in your browser settings or try a modern Chrome, Safari, Edge, or Firefox window.
+            Super Mango Whimsy requires WebGPU or hardware-accelerated WebGL2. Please enable WebGPU/WebGL in your browser settings or try a modern Chrome, Safari, Edge, or Firefox window.
           </div>
         </div>
       </div>
@@ -158,14 +158,6 @@
       </noscript>
     </div>
 
-    <script>
-      // Register offline PWA cache in interactive sessions (skip in ?shot= QA captures)
-      if ('serviceWorker' in navigator && !location.search.includes('shot=')) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
-        });
-      }
-    </script>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/web-blood/main.ts"></script>
   </body>
 </html>

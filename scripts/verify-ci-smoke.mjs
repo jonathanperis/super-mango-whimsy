@@ -356,217 +356,221 @@ async function main() {
 
     const base = `http://127.0.0.1:${PORT}/`;
 
-    // 1. Root Three.js `/`
-    resetBucket('/');
-    await cdp.send('Page.navigate', { url: base });
-    await sleep(3000);
-    await collectCsp();
-    const rootInfo = await evalJs(
-      cdp,
-      `({
-        hasCanvas: Boolean(document.querySelector('canvas')),
-        hasCsp: Boolean(document.querySelector('meta[http-equiv="Content-Security-Policy"]')),
-        hasBloodGlobal: typeof window.__SMW_BLOOD_WEB__ !== 'undefined',
-      })`,
-      false,
-    );
-    const rootWasmHits = bucket.requestedUrls.filter((u) => /\.wasm(\.gz)?(\?|$)/i.test(u));
-    const rootOk =
-      rootInfo.hasCanvas &&
-      rootInfo.hasCsp &&
-      !rootInfo.hasBloodGlobal &&
-      rootWasmHits.length === 0 &&
-      bucket.consoleErrors.length === 0 &&
-      bucket.pageErrors.length === 0 &&
-      bucket.failedRequests.length === 0 &&
-      bucket.cspViolations.length === 0;
-    const rootReport = {
-      ok: rootOk,
-      ...rootInfo,
-      wasmRequests: rootWasmHits,
-      consoleErrors: [...bucket.consoleErrors],
-      pageErrors: [...bucket.pageErrors],
-      failedRequests: [...bucket.failedRequests],
-      cspViolations: [...bucket.cspViolations],
-    };
-
-    // 2. Blood Web `/blood/?backend=webgl2`
-    resetBucket('/blood/');
-    await cdp.send('Page.navigate', { url: `${base}blood/?backend=webgl2` });
-    let bloodQa = null;
-    const t0 = Date.now();
-    while (Date.now() - t0 < READY_TIMEOUT_MS) {
-      bloodQa = await evalJs(
+    const runGameSmoke = async (routePath, label, checkGfxToggle) => {
+      resetBucket(label);
+      await cdp.send('Page.navigate', { url: `${base}${routePath}` });
+      let gameQa = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < READY_TIMEOUT_MS) {
+        gameQa = await evalJs(
+          cdp,
+          'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, backend: window.__SMW_BLOOD_WEB__.backend, wasmBytes: window.__SMW_BLOOD_WEB__.wasmBytes, errors: window.__SMW_BLOOD_WEB__.errors, hasSetGfx: typeof window.__SMW_BLOOD_WEB__.setGraphicsOptions === "function" } : null',
+          false,
+        );
+        if (gameQa?.ready) break;
+        await sleep(250);
+      }
+      if (!gameQa?.ready) throw new Error(`${label} did not reach ready: ${JSON.stringify(gameQa)}`);
+      let gfxToggleResult = null;
+      if (checkGfxToggle) {
+        gfxToggleResult = await evalJs(
+          cdp,
+          `(async () => {
+            const api = window.__SMW_BLOOD_WEB__;
+            const okOff = api.setGraphicsOptions({ quality: 'high', gtao: false, dof: false, bloom: false });
+            const afterOff = { ...api.graphicsOptions };
+            await api.waitFrames(4);
+            const okOn = api.setGraphicsOptions({ quality: 'ultra', gtao: true, dof: true, bloom: true });
+            const afterOn = { ...api.graphicsOptions };
+            await api.waitFrames(4);
+            return { okOff, afterOff, okOn, afterOn, errors: api.errors };
+          })()`,
+          true,
+        );
+      }
+      await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)', true);
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      const bloodCanvasStats = measurePngStats(Buffer.from(shot.data || '', 'base64'));
+      await collectCsp();
+      const hasCsp = await evalJs(
         cdp,
-        'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, backend: window.__SMW_BLOOD_WEB__.backend, wasmBytes: window.__SMW_BLOOD_WEB__.wasmBytes, errors: window.__SMW_BLOOD_WEB__.errors, hasSetGfx: typeof window.__SMW_BLOOD_WEB__.setGraphicsOptions === "function" } : null',
+        'Boolean(document.querySelector(\'meta[http-equiv="Content-Security-Policy"]\'))',
         false,
       );
-      if (bloodQa?.ready) break;
-      await sleep(250);
-    }
-    if (!bloodQa?.ready) throw new Error(`/blood/ did not reach ready: ${JSON.stringify(bloodQa)}`);
-    const gfxToggleResult = await evalJs(
-      cdp,
-      `(async () => {
-        const api = window.__SMW_BLOOD_WEB__;
-        const okOff = api.setGraphicsOptions({ quality: 'high', gtao: false, dof: false, bloom: false });
-        const afterOff = { ...api.graphicsOptions };
-        await api.waitFrames(4);
-        const okOn = api.setGraphicsOptions({ quality: 'ultra', gtao: true, dof: true, bloom: true });
-        const afterOn = { ...api.graphicsOptions };
-        await api.waitFrames(4);
-        return { okOff, afterOff, okOn, afterOn, errors: api.errors };
-      })()`,
-      true,
-    );
-    await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)', true);
-    const bloodShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    const bloodCanvasStats = measurePngStats(Buffer.from(bloodShot.data || '', 'base64'));
-    await collectCsp();
-    const bloodThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
-    const bloodLeaks = bucket.requestedUrls.filter((u) => NON_W1_BIOME_KEYS.some((k) => u.includes(k)));
-    const bloodOk =
-      bloodQa.ready &&
-      bloodQa.wasmBytes > 0 &&
-      bloodQa.hasSetGfx &&
-      Array.isArray(bloodQa.errors) &&
-      bloodQa.errors.length === 0 &&
-      bloodCanvasStats.ok &&
-      bloodCanvasStats.meanLuminance >= 25 &&
-      bloodCanvasStats.exactBlackPct < 60 &&
-      gfxToggleResult.okOff &&
-      gfxToggleResult.okOn &&
-      gfxToggleResult.afterOff.quality === 'high' &&
-      gfxToggleResult.afterOff.gtao === false &&
-      gfxToggleResult.afterOff.dof === false &&
-      gfxToggleResult.afterOff.bloom === false &&
-      gfxToggleResult.afterOn.quality === 'ultra' &&
-      gfxToggleResult.afterOn.gtao === true &&
-      gfxToggleResult.afterOn.dof === true &&
-      gfxToggleResult.afterOn.bloom === true &&
-      bloodThreeHits.length === 0 &&
-      bloodLeaks.length === 0 &&
-      gfxToggleResult.errors.length === 0 &&
-      bucket.consoleErrors.length === 0 &&
-      bucket.pageErrors.length === 0 &&
-      bucket.failedRequests.length === 0 &&
-      bucket.cspViolations.length === 0;
-    const bloodReport = {
-      ok: bloodOk,
-      backend: bloodQa.backend,
-      wasmBytes: bloodQa.wasmBytes,
-      bloodCanvasStats,
-      gfxToggleResult,
-      threeRequests: bloodThreeHits,
-      leakedNonW1Assets: bloodLeaks,
-      consoleErrors: [...bucket.consoleErrors],
-      pageErrors: [...bucket.pageErrors],
-      failedRequests: [...bucket.failedRequests],
-      cspViolations: [...bucket.cspViolations],
+      const threeHits = bucket.requestedUrls.filter((u) => /vendor-three|engine-shaders/i.test(u));
+      const leaks = bucket.requestedUrls.filter((u) => NON_W1_BIOME_KEYS.some((k) => u.includes(k)));
+      const gfxOk = !checkGfxToggle || (
+        gfxToggleResult.okOff &&
+        gfxToggleResult.okOn &&
+        gfxToggleResult.afterOff.quality === 'high' &&
+        gfxToggleResult.afterOff.gtao === false &&
+        gfxToggleResult.afterOff.dof === false &&
+        gfxToggleResult.afterOff.bloom === false &&
+        gfxToggleResult.afterOn.quality === 'ultra' &&
+        gfxToggleResult.afterOn.gtao === true &&
+        gfxToggleResult.afterOn.dof === true &&
+        gfxToggleResult.afterOn.bloom === true &&
+        gfxToggleResult.errors.length === 0
+      );
+      const ok =
+        hasCsp &&
+        gameQa.ready &&
+        gameQa.wasmBytes > 0 &&
+        gameQa.hasSetGfx &&
+        Array.isArray(gameQa.errors) &&
+        gameQa.errors.length === 0 &&
+        bloodCanvasStats.ok &&
+        bloodCanvasStats.meanLuminance >= 25 &&
+        bloodCanvasStats.exactBlackPct < 60 &&
+        gfxOk &&
+        threeHits.length === 0 &&
+        leaks.length === 0 &&
+        bucket.consoleErrors.length === 0 &&
+        bucket.pageErrors.length === 0 &&
+        bucket.failedRequests.length === 0 &&
+        bucket.cspViolations.length === 0;
+      return {
+        ok,
+        hasCsp,
+        backend: gameQa.backend,
+        wasmBytes: gameQa.wasmBytes,
+        bloodCanvasStats,
+        ...(checkGfxToggle ? { gfxToggleResult } : {}),
+        threeRequests: threeHits,
+        leakedNonW1Assets: leaks,
+        qaErrors: gameQa.errors,
+        consoleErrors: [...bucket.consoleErrors],
+        pageErrors: [...bucket.pageErrors],
+        failedRequests: [...bucket.failedRequests],
+        cspViolations: [...bucket.cspViolations],
+      };
     };
 
-    // 3. Blood Studio `/blood/editor/?backend=webgl2`
-    resetBucket('/blood/editor/');
-    await cdp.send('Page.navigate', { url: `${base}blood/editor/?backend=webgl2` });
-    let editorQa = null;
-    const tEd = Date.now();
-    while (Date.now() - tEd < READY_TIMEOUT_MS) {
-      editorQa = await evalJs(
-        cdp,
-        'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, inStudio: window.__SMW_BLOOD_WEB__.inStudio, backend: window.__SMW_BLOOD_WEB__.backend, errors: window.__SMW_BLOOD_WEB__.errors } : null',
-        false,
-      );
-      if (editorQa?.ready) break;
-      await sleep(250);
-    }
-    if (!editorQa?.ready || !editorQa?.inStudio) {
-      throw new Error(`/blood/editor/ did not reach ready studio state: ${JSON.stringify(editorQa)}`);
-    }
-    const studioApiCheck = await evalJs(
-      cdp,
-      `(async () => {
-        const waitReady = window.__EDITOR_API__?.wait3dReady;
-        if (waitReady) await waitReady();
-        await window.__SMW_BLOOD_WEB__.waitFrames(4);
-        const api = window.__EDITOR_API__;
-        if (!window.__EDITOR_READY__ || !api) {
-          return { ok: false, reason: 'missing __EDITOR_API__' };
-        }
-        const stats0 = api.getStats();
-        api.setCameraPreset('hero_angle');
-        const pHero = api.getCameraPreset();
-        api.setCameraPreset('gameplay');
-        const pBack = api.getCameraPreset();
-        api.setDirectEdit3d(true);
-        const directOn = api.isDirectEdit3d();
-        const coinBefore = api.getLevel().coins?.length ?? 0;
-        const added = api.addEntity('coin', 240, 200);
-        const coinAdded = api.getLevel().coins?.length ?? 0;
-        const gizmo = api.get3dGizmoState();
-        const undone = api.undo();
-        const coinAfterUndo = api.getLevel().coins?.length ?? 0;
-        await api.startEndlessWorkshop();
-        const endlessSnap = api.getEndlessSnapshot();
-        api.stopEndlessWorkshop();
-        const endlessAfterStop = api.getEndlessSnapshot();
-        await window.__SMW_BLOOD_WEB__.waitFrames(2);
-        return {
-          ok:
-            Boolean(stats0?.ready) &&
-            pHero === 'hero_angle' &&
-            pBack === 'gameplay' &&
-            directOn === true &&
-            Boolean(added) &&
-            coinAdded === coinBefore + 1 &&
-            gizmo.hasSelectionBox === true &&
-            undone === true &&
-            coinAfterUndo === coinBefore &&
-            Boolean(endlessSnap) &&
-            endlessAfterStop === null,
-          ready: Boolean(stats0?.ready),
-          pHero,
-          pBack,
-          directOn,
-          coinBefore,
-          coinAdded,
-          coinAfterUndo,
-          gizmo,
-          endlessActive: Boolean(endlessSnap),
-          endlessAfterStop,
-        };
-      })()`,
-      true,
-    );
-    await collectCsp();
-    const editorThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
-    const editorOk =
-      editorQa.ready &&
-      editorQa.inStudio &&
-      studioApiCheck.ok &&
-      editorThreeHits.length === 0 &&
-      editorQa.errors.length === 0 &&
-      bucket.consoleErrors.length === 0 &&
-      bucket.pageErrors.length === 0 &&
-      bucket.failedRequests.length === 0 &&
-      bucket.cspViolations.length === 0;
-    const editorReport = {
-      ok: editorOk,
-      backend: editorQa.backend,
-      inStudio: editorQa.inStudio,
-      studioApiCheck,
-      threeRequests: editorThreeHits,
-      qaErrors: editorQa.errors,
-      consoleErrors: [...bucket.consoleErrors],
-      pageErrors: [...bucket.pageErrors],
-      failedRequests: [...bucket.failedRequests],
-      cspViolations: [...bucket.cspViolations],
+    const runStudioSmoke = async (routePath, label, fullApiCheck) => {
+      resetBucket(label);
+      await cdp.send('Page.navigate', { url: `${base}${routePath}` });
+      let editorQa = null;
+      const tEd = Date.now();
+      while (Date.now() - tEd < READY_TIMEOUT_MS) {
+        editorQa = await evalJs(
+          cdp,
+          'window.__SMW_BLOOD_WEB__ ? { ready: window.__SMW_BLOOD_WEB__.ready, inStudio: window.__SMW_BLOOD_WEB__.inStudio, backend: window.__SMW_BLOOD_WEB__.backend, errors: window.__SMW_BLOOD_WEB__.errors } : null',
+          false,
+        );
+        if (editorQa?.ready) break;
+        await sleep(250);
+      }
+      if (!editorQa?.ready || !editorQa?.inStudio) {
+        throw new Error(`${label} did not reach ready studio state: ${JSON.stringify(editorQa)}`);
+      }
+      const studioApiCheck = fullApiCheck
+        ? await evalJs(
+            cdp,
+            `(async () => {
+              const waitReady = window.__EDITOR_API__?.wait3dReady;
+              if (waitReady) await waitReady();
+              await window.__SMW_BLOOD_WEB__.waitFrames(4);
+              const api = window.__EDITOR_API__;
+              if (!window.__EDITOR_READY__ || !api) {
+                return { ok: false, reason: 'missing __EDITOR_API__' };
+              }
+              const stats0 = api.getStats();
+              api.setCameraPreset('hero_angle');
+              const pHero = api.getCameraPreset();
+              api.setCameraPreset('gameplay');
+              const pBack = api.getCameraPreset();
+              api.setDirectEdit3d(true);
+              const directOn = api.isDirectEdit3d();
+              const coinBefore = api.getLevel().coins?.length ?? 0;
+              const added = api.addEntity('coin', 240, 200);
+              const coinAdded = api.getLevel().coins?.length ?? 0;
+              const gizmo = api.get3dGizmoState();
+              const undone = api.undo();
+              const coinAfterUndo = api.getLevel().coins?.length ?? 0;
+              await api.startEndlessWorkshop();
+              const endlessSnap = api.getEndlessSnapshot();
+              api.stopEndlessWorkshop();
+              const endlessAfterStop = api.getEndlessSnapshot();
+              await window.__SMW_BLOOD_WEB__.waitFrames(2);
+              return {
+                ok:
+                  Boolean(stats0?.ready) &&
+                  pHero === 'hero_angle' &&
+                  pBack === 'gameplay' &&
+                  directOn === true &&
+                  Boolean(added) &&
+                  coinAdded === coinBefore + 1 &&
+                  gizmo.hasSelectionBox === true &&
+                  undone === true &&
+                  coinAfterUndo === coinBefore &&
+                  Boolean(endlessSnap) &&
+                  endlessAfterStop === null,
+                ready: Boolean(stats0?.ready),
+                pHero,
+                pBack,
+                directOn,
+                coinBefore,
+                coinAdded,
+                coinAfterUndo,
+                gizmo,
+                endlessActive: Boolean(endlessSnap),
+                endlessAfterStop,
+              };
+            })()`,
+            true,
+          )
+        : await evalJs(
+            cdp,
+            `(async () => {
+              const waitReady = window.__EDITOR_API__?.wait3dReady;
+              if (waitReady) await waitReady();
+              await window.__SMW_BLOOD_WEB__.waitFrames(4);
+              const ok = Boolean(window.__EDITOR_READY__ && window.__EDITOR_API__?.getStats?.()?.ready);
+              return { ok };
+            })()`,
+            true,
+          );
+      await collectCsp();
+      const threeHits = bucket.requestedUrls.filter((u) => /vendor-three|engine-shaders/i.test(u));
+      const ok =
+        editorQa.ready &&
+        editorQa.inStudio &&
+        studioApiCheck.ok &&
+        threeHits.length === 0 &&
+        editorQa.errors.length === 0 &&
+        bucket.consoleErrors.length === 0 &&
+        bucket.pageErrors.length === 0 &&
+        bucket.failedRequests.length === 0 &&
+        bucket.cspViolations.length === 0;
+      return {
+        ok,
+        backend: editorQa.backend,
+        inStudio: editorQa.inStudio,
+        studioApiCheck,
+        threeRequests: threeHits,
+        qaErrors: editorQa.errors,
+        consoleErrors: [...bucket.consoleErrors],
+        pageErrors: [...bucket.pageErrors],
+        failedRequests: [...bucket.failedRequests],
+        cspViolations: [...bucket.cspViolations],
+      };
     };
+
+    // 1. Production root `/` (Blood + Fletch Wasm32)
+    const rootReport = await runGameSmoke('?backend=webgl2', '/', true);
+    // 2. Production Studio `/editor/` (Blood + Fletch Wasm32)
+    const editorReport = await runStudioSmoke('editor/?backend=webgl2', '/editor/', true);
+    // 3. Backwards-compatible `/blood/` alias
+    const bloodReport = await runGameSmoke('blood/?backend=webgl2', '/blood/', false);
+    // 4. Backwards-compatible `/blood/editor/` alias
+    const bloodEditorReport = await runStudioSmoke('blood/editor/?backend=webgl2', '/blood/editor/', false);
 
     const summary = {
-      ok: rootOk && bloodOk && editorOk,
+      ok: rootReport.ok && editorReport.ok && bloodReport.ok && bloodEditorReport.ok,
       root: rootReport,
+      editor: editorReport,
       blood: bloodReport,
-      bloodEditor: editorReport,
+      bloodEditor: bloodEditorReport,
     };
     console.log(JSON.stringify(summary, null, 2));
     exitCode = summary.ok ? 0 : 1;
