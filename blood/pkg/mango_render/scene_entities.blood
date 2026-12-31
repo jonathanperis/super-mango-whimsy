@@ -363,7 +363,7 @@ priv fn draw_stage_entities(
                 if use_live && (!fw_sensor_visible(fw, mango_core.FW_SENSOR_RED_STAR, x, raw_y) || !fw_sensor_visible(fw, mango_core.FW_SENSOR_STAR_POWER, x, raw_y)) { continue }
                 let st_z = resolve_collectible_lane_z(r.stage, s.x_px + 12.0f32, s.y_px + 12.0f32)
                 let y = raw_y + bob
-                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), gentle_q, math.Vec3.new(x, y, st_z)), fletch_core.Rgba.rgb(255u8, 224u8, 96u8)))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.0f32), gentle_q, math.Vec3.new(x, y, st_z)), fletch_core.Rgba.rgb(255u8, 226u8, 72u8)))
             }
         }
         if r.scratch.insts_a.len() > 0u64 {
@@ -590,7 +590,7 @@ priv fn draw_stage_entities(
         if gx >= lo && gx <= hi {
             let gy = mango_core.wy(r.stage.last_star.y_px.to_f64()).to_f32()
             if r.handles.m_last_star is .Some(lsid) {
-                draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), gentle_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch_core.Rgba.rgb(255u8, 224u8, 108u8))
+                draw_gpu_model(bank.models[lsid], math.Mat4.from_scale_rotation_translation(math.Vec3.splat(1.15f32), gentle_q, math.Vec3.new(gx, gy + bob * 0.5f32, FLOOR_Z_CENTER + 0.14f32)), fletch_core.WHITE)
             }
         }
     }
@@ -1353,7 +1353,7 @@ priv fn draw_stage_entities(
                     let f_clip = if near_apex { "ApexFlip" } else if ep.y >= WATER_SURFACE_Y { "Breach" } else { "Swim" }
                     let _ = bank.skinned[fs_s_idx].select_clip_quiet(f_clip)
                     let fish_m = fish_pose_transform(ep, en.vy, en.vx >= 0.0f32, fw.time_sec, en.phase, is_fast)
-                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], fish_m, if is_fast { fast_fish_tint } else { fish_tint }, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), fw.time_sec + en.phase)
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], fish_m, if is_fast { fast_fish_tint } else { fish_tint }, fletch_3d.Material3DExt.default(), fw.time_sec + en.phase)
                     if wonder_mix > 0.15f32 && is_fast && !r.shared_kit.secret_stash_ring_gpu.is_none() {
                         reset_procedural_material_state()
                         fletch_3d.set_material_3d(fletch_3d.Material3D {
@@ -1396,7 +1396,7 @@ priv fn draw_stage_entities(
                     let near_apex = y >= WATER_SURFACE_Y + 0.15f32 && std.f32.abs(vy_f) < 4.58f32
                     let _ = bank.skinned[fs_s_idx].select_clip_quiet(if near_apex { "ApexFlip" } else if y >= WATER_SURFACE_Y { "Breach" } else { "Swim" })
                     let fish_m = fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 1.15f32, false)
-                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], fish_m, fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                    draw_skinned_asset_at_phase(mut bank.skinned[fs_s_idx], fish_m, fish_tint, fletch_3d.Material3DExt.default(), time_sec + i.to_f32() * 0.73f32)
                 }
             }
         }
@@ -1939,7 +1939,7 @@ priv fn draw_stage_entities(
                         let near_apex_ff = y >= WATER_SURFACE_Y + 0.15f32 && std.f32.abs(vy_f) < 4.58f32
                         let _ = bank.skinned[ff_s_idx].select_clip_quiet(if near_apex_ff { "ApexFlip" } else if y >= WATER_SURFACE_Y { "Breach" } else { "Swim" })
                         let fish_m = fish_pose_transform(math.Vec3.new(x, y, WATER_ACTOR_Z), vy_f, face_r, time_sec, i.to_f32() * 0.95f32, true)
-                        draw_skinned_asset_at_phase(mut bank.skinned[ff_s_idx], fish_m, fast_fish_tint, fletch_3d.Material3DExt.clearcoat(0.82f32, 0.08f32), time_sec + i.to_f32() * 0.73f32)
+                        draw_skinned_asset_at_phase(mut bank.skinned[ff_s_idx], fish_m, fast_fish_tint, fletch_3d.Material3DExt.default(), time_sec + i.to_f32() * 0.73f32)
                     }
                 }
             }
