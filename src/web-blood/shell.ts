@@ -110,7 +110,7 @@ const MAX_C3D_DRAWS = 512;
 const MAX_C3D_SRC = 1048576;
 const MAX_C2D_DESCS = 8;
 const MAX_C2D_DRAWS = 16;
-const MAX_C2D_SRC = 131072;
+const MAX_C2D_SRC = 524288;
 const MAX_TANG_DESCS = 256;
 const MAX_TANG_FLOATS = 524288;
 const MAX_MESH_DESCS = 256;
@@ -2344,6 +2344,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const knownC2dSlots: number[] = [];
     const knownC2dGens: number[] = [];
     let knownC2dCount = 0;
+    let reportedC3dOverflow = false;
+    let reportedC2dOverflow = false;
     const effKeys = new Set<string>();
     const effPressed = new Set<string>();
     const boundCodes = new Set<string>();
@@ -3131,6 +3133,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             knownC3dCount = descs.length;
             const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount);
             renderer.syncShaders3D(descs, srcBytes, drawBytes);
+          } else if (!reportedC3dOverflow && (ehdr[10] > 0 || ehdr[12] > MAX_C3D_SRC)) {
+            reportedC3dOverflow = true;
+            const msg = `c3d shader export overflow: ${ehdr[12]} B > ${MAX_C3D_SRC} B (descs=${ehdr[10]})`;
+            qa.errors.push(msg);
+            console.error('[smw-blood]', msg);
           }
           if (c2dOk) {
             const descCount = ehdr[14] & 0xFFFF;
@@ -3162,6 +3169,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             knownC2dCount = descs.length;
             const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount);
             renderer.syncShaders2D(descs, srcBytes, drawBytes);
+          } else if (!reportedC2dOverflow && ((ehdr[14] & 0xFFFF) > 0 || ehdr[15] > MAX_C2D_SRC)) {
+            reportedC2dOverflow = true;
+            const msg = `c2d shader export overflow: ${ehdr[15]} B > ${MAX_C2D_SRC} B (descs=${ehdr[14] & 0xFFFF})`;
+            qa.errors.push(msg);
+            console.error('[smw-blood]', msg);
           }
           if (tangOk) {
             ensureMemViews();

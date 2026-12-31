@@ -66,6 +66,84 @@ const MIME = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.wasm', '.glb', '.svg', '.txt']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function measurePngStats(pngBuf) {
+  if (!pngBuf || pngBuf.length < 33) return { ok: false, reason: 'invalid png' };
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idat = [];
+  while (off + 8 <= pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.toString('ascii', off + 4, off + 8);
+    const data = pngBuf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    off += 12 + len;
+  }
+  if (!width || !height || bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+    return { ok: false, reason: `unsupported png format (${colorType}/${bitDepth})` };
+  }
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const cur = new Uint8Array(stride);
+  const prev = new Uint8Array(stride);
+  const total = width * height;
+  let sumY = 0;
+  let black = 0;
+  let rOff = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[rOff++];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[rOff++];
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      if (filter === 0) cur[x] = v;
+      else if (filter === 1) cur[x] = (v + a) & 0xff;
+      else if (filter === 2) cur[x] = (v + b) & 0xff;
+      else if (filter === 3) cur[x] = (v + ((a + b) >> 1)) & 0xff;
+      else cur[x] = (v + paethPredictor(a, b, c)) & 0xff;
+    }
+    for (let x = 0; x < width; x++) {
+      const p = x * bpp;
+      const r = cur[p];
+      const g = cur[p + 1];
+      const bl = cur[p + 2];
+      sumY += 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+      if (r === 0 && g === 0 && bl === 0) black++;
+    }
+    prev.set(cur);
+  }
+  return {
+    ok: true,
+    width,
+    height,
+    meanLuminance: Number((sumY / total).toFixed(2)),
+    exactBlackPct: Number(((black * 100) / total).toFixed(3)),
+  };
+}
+
 const NON_W1_BIOME_KEYS = [
   'canopy_leaf_', 'canopy_bark_', 'basalt_cap_', 'basalt_cliff_',
   'cloud_turf_', 'limestone_cliff_', 'castle_cap_', 'castle_brick_',
@@ -341,6 +419,9 @@ async function main() {
       })()`,
       true,
     );
+    await evalJs(cdp, 'window.__SMW_BLOOD_WEB__.waitFrames(4)', true);
+    const bloodShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    const bloodCanvasStats = measurePngStats(Buffer.from(bloodShot.data || '', 'base64'));
     await collectCsp();
     const bloodThreeHits = bucket.requestedUrls.filter((u) => /vendor-three/i.test(u));
     const bloodLeaks = bucket.requestedUrls.filter((u) => NON_W1_BIOME_KEYS.some((k) => u.includes(k)));
@@ -348,6 +429,11 @@ async function main() {
       bloodQa.ready &&
       bloodQa.wasmBytes > 0 &&
       bloodQa.hasSetGfx &&
+      Array.isArray(bloodQa.errors) &&
+      bloodQa.errors.length === 0 &&
+      bloodCanvasStats.ok &&
+      bloodCanvasStats.meanLuminance >= 25 &&
+      bloodCanvasStats.exactBlackPct < 60 &&
       gfxToggleResult.okOff &&
       gfxToggleResult.okOn &&
       gfxToggleResult.afterOff.quality === 'high' &&
@@ -369,6 +455,7 @@ async function main() {
       ok: bloodOk,
       backend: bloodQa.backend,
       wasmBytes: bloodQa.wasmBytes,
+      bloodCanvasStats,
       gfxToggleResult,
       threeRequests: bloodThreeHits,
       leakedNonW1Assets: bloodLeaks,
