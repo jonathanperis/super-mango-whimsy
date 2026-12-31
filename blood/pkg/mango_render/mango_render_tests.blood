@@ -3587,8 +3587,27 @@ test "wave43b_sculpted_meadow_arches_and_rounded_float_skirt" {
     let em_s = bk_empty()
     bk_shrine_portal(mut op_s, mut em_s, 0.0f32, 0.0f32, 0.0f32, false, true)
     assert op_s.vertices.len() > 0u64 && em_s.vertices.len() > 0u64
+    // Shrine Portal springline embeds flush inside both pier capitals (tall_plinth: pier_base=0.16, cap top=1.30, arch_y=1.26)
+    let has_right_seat = false
+    let has_left_seat = false
+    for vi in 0..op_s.vertices.len() {
+        let p = op_s.vertices[vi].pos
+        if std.f32.abs(p.y - 1.26f32) < 0.005f32 {
+            if std.f32.abs(p.x - 0.70f32) < 0.01f32 || std.f32.abs(p.x - 0.46f32) < 0.01f32 { has_right_seat = true }
+            if std.f32.abs(p.x + 0.70f32) < 0.01f32 || std.f32.abs(p.x + 0.46f32) < 0.01f32 { has_left_seat = true }
+        }
+    }
+    assert has_right_seat && has_left_seat
     let sk = build_float_skirt_mesh()
     assert sk.vertices.len() > 0u64 && sk.indices.len() > 0u64
+    provide { fletch.Headless.Software(64u32, 64u32) } {
+        let kit = build_biome_kit_gpu_ex(builtin_stage_1_1_visual(), false)
+        assert kit.bloom_ring_gpu.is_none()
+        let shared = build_shared_kit_meshes()
+        assert !shared.bloom_ring_gpu.is_none()
+        kit.unload()
+        shared.unload()
+    }
 }
 
 test "wave43c_tier_a_backdrop_bounds_whimsy_sparkles_and_shader_targets" {

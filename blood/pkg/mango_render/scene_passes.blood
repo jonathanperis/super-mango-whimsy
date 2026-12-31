@@ -1156,6 +1156,44 @@ priv fn draw_translucent_fx_pass(
         }
     }
 
+    // Detached additive cyan-gold hover rings beneath active Wonder Wave floating platforms (drawn from shared_kit)
+    if use_live && wonder_mix > 0.08f32 && !r.shared_kit.bloom_ring_gpu.is_none() {
+        r.scratch.insts_a.clear()
+        let lo_hw = cam_x - 16.0f32
+        let hi_hw = cam_x + 16.0f32
+        let halo_rgb = lerp_rgba_s(fletch_core.Rgba.rgb(255u8, 228u8, 108u8), fletch_core.Rgba.rgb(92u8, 246u8, 255u8), 0.62f32)
+        let halo_a = (std.f32.clamp(wonder_mix, 0.0f32, 1.0f32) * 235.0f32).to_u8()
+        let halo_col = fletch_core.Rgba.new(halo_rgb.r, halo_rgb.g, halo_rgb.b, halo_a)
+        for mi in 0..fw.moving_plats.len() {
+            let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
+            if !mp.active || mp.is_bridge || mp.kind != mango_core.FW_PLAT_WONDER_WAVE || !mango_core.fw_entity_signal_visible(fw, mp.uid_hash, mp.channel) { continue }
+            let mp_pos = fw.lerp_moving_plat_pos(mi)
+            let x_l = mp_pos.x - mp.half_ext.x
+            let x_r = mp_pos.x + mp.half_ext.x
+            if x_r >= lo_hw && x_l <= hi_hw {
+                let top_y = mp_pos.y + mp.half_ext.y
+                let full_w_m = mp.half_ext.x * 2.0f32
+                let pulse = 1.0f32 + std.f32.sin(time_sec * 4.2f32 + mp_pos.x) * 0.06f32
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(
+                    math.Mat4.from_scale_rotation_translation(
+                        math.Vec3.new(full_w_m * 0.88f32 * pulse, 1.0f32, 0.88f32 * pulse),
+                        math.Quat.IDENTITY,
+                        math.Vec3.new(mp_pos.x, top_y - 0.35f32, FLOOR_Z_CENTER),
+                    ),
+                    halo_col,
+                ))
+            }
+        }
+        if r.scratch.insts_a.len() > 0u64 {
+            reset_procedural_material_state()
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.22f32, specular: 0.0f32,
+                emissive: fletch_core.Rgba.rgb(72u8, 242u8, 255u8), emissive_strength: 1.55f32 * wonder_mix,
+            })
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bloom_ring_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
+        }
+    }
+
     if r.frame_count <= 1u64 && !r.shared_kit.glint_octa_gpu.is_none() {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.5f32, specular: 0.0f32,
