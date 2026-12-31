@@ -674,7 +674,7 @@ priv fn needs_depth_snap_rt(cfg: RenderPipelineConfig, gap_count: u64) -> bool {
 }
 
 priv fn desired_bloom_mips(cfg: RenderPipelineConfig) -> u32 {
-    if !cfg.enable_hdr_postfx { return 0u32 }
+    if !cfg.enable_hdr_postfx || !cfg.enable_bloom { return 0u32 }
     if cfg.width < 480u32 { return 2u32 }
     if cfg.shadow_map_size <= 768u32 && cfg.width <= 960u32 { return 3u32 }
     if cfg.width >= 640u32 { 4u32 } else { 2u32 }
@@ -688,11 +688,13 @@ pub fn DioramaRenderer.sync_dynamic_rts(mut r: DioramaRenderer) needs { fletch_2
         let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
         r.rt_depth_snap = fletch_core.RenderTextureId.NONE
     }
-    if r.config.enable_hdr_postfx {
-        let want_mips = desired_bloom_mips(r.config)
-        if r.bloom.mips.len().to_u32() != want_mips {
-            r.bloom.unload()
-            r.bloom = fletch_2d.DualKawaseBloomChain.create(r.config.width, r.config.height, want_mips)
+    let want_mips = desired_bloom_mips(r.config)
+    if r.bloom.mips.len().to_u32() != want_mips {
+        r.bloom.unload()
+        r.bloom = if want_mips > 0u32 {
+            fletch_2d.DualKawaseBloomChain.create(r.config.width, r.config.height, want_mips)
+        } else {
+            fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
         }
     }
 }
@@ -2060,7 +2062,11 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
     }
     let bloom_mips = desired_bloom_mips(r.config)
-    r.bloom = fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
+    r.bloom = if bloom_mips > 0u32 {
+        fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
+    } else {
+        fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
+    }
 }
 
 priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32, map_size: u32) -> math.Vec3 {

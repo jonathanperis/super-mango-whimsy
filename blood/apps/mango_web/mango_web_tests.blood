@@ -252,23 +252,33 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     assert(s2.renderer.config.shadow_map_size == 768u32)
     let _ = std.hot.try_box_put(h, move s2)
 
-    // Options and shadow map size persist across in-place mango_web_resize and bloom chain stays allocated
+    // Options and shadow map size persist across in-place mango_web_resize; bloom chain is freed while bloom is off
     assert(mango_web_resize(h, 192u32, 108u32) == 1u32)
     let .Some(s3) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(!s3.renderer.config.enable_ssao && s3.renderer.config.enable_dof && !s3.renderer.config.enable_bloom)
     assert(s3.renderer.config.enable_god_rays && s3.renderer.config.enable_mist && s3.renderer.config.enable_fxaa && !s3.renderer.config.enable_cas)
     assert(s3.renderer.config.shadow_map_size == 768u32)
-    assert(s3.renderer.bloom.mips.len() > 0u64)
+    assert(s3.renderer.bloom.mips.len() == 0u64)
     let _ = std.hot.try_box_put(h, move s3)
 
-    // ultra: all enabled, shadow map 2048
+    // ultra: all enabled, shadow map 2048; bloom toggle frees/restores bloom mip chain
     assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 1u32) == 1u32)
     let .Some(s4) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(s4.renderer.config.enable_ssao && s4.renderer.config.enable_dof && s4.renderer.config.enable_bloom)
     assert(s4.renderer.config.enable_god_rays && s4.renderer.config.enable_mist && s4.renderer.config.enable_fxaa && s4.renderer.config.enable_cas)
     assert(s4.renderer.config.shadow_map_size == 2048u32)
     assert(s4.renderer.rt_post_extra.len() == 0u64)
+    assert(s4.renderer.bloom.mips.len() > 0u64)
     let _ = std.hot.try_box_put(h, move s4)
+
+    assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 0u32) == 1u32)
+    let .Some(s4b) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s4b.renderer.bloom.mips.len() == 0u64)
+    let _ = std.hot.try_box_put(h, move s4b)
+    assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 1u32) == 1u32)
+    let .Some(s4c) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
+    assert(s4c.renderer.bloom.mips.len() > 0u64)
+    let _ = std.hot.try_box_put(h, move s4c)
 
     // mobile High resolution (<=960w, shadow<=768) uses 3 bloom mips; desktop Ultra uses 4
     assert(mango_web_resize(h, 780u32, 1688u32) == 1u32)
