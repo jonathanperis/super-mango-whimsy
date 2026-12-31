@@ -3338,9 +3338,9 @@ test "wave40_signoff_star_fit_mullions_roots_boulders" {
             let drop_min = std.f32.min(d_c, std.f32.min(d_l, d_r))
             for li in 0..2i32 {
                 let (star_y, sr_out, sr_in) = bk_whimsy_terrace_star_fit(wx, plat_top, p_seed, li == 0i32)
-                assert sr_out >= 0.042f32 && sr_in > 0.0f32
-                assert star_y + sr_out <= plat_top - 0.050f32 + 0.001f32
-                assert star_y - 0.809f32 * sr_out >= plat_top - 0.044f32 - drop_min + 0.017f32
+                assert sr_out >= 0.026f32 && sr_in > 0.0f32
+                assert star_y + sr_out <= plat_top - 0.052f32 + 0.001f32
+                assert star_y - 0.809f32 * sr_out >= plat_top - 0.044f32 - drop_min * 0.84f32 + 0.041f32
             }
             wx = wx + 0.21f32
         }
@@ -3418,15 +3418,22 @@ test "wave41_signoff_floor_stars_spline_roots_moss_arch" {
     let sx: f32 = 0.8f32
     let si: i32 = 0i32
     while sx <= 24.0f32 {
-        let f_seed = bk_whimsy_floor_span_seed(sx, gap_xs, gap_w)
+        let (f_seed, span_lo, span_hi) = bk_whimsy_floor_span_bounds(sx, 24.0f32, gap_xs, gap_w)
         let d_l = scallop_drop_at((sx - 0.08f32) + cap_fz * 0.45f32, f_seed, 0.12f32, 0.245f32)
         let d_c = scallop_drop_at(sx + cap_fz * 0.45f32, f_seed, 0.12f32, 0.245f32)
         let d_r = scallop_drop_at((sx + 0.08f32) + cap_fz * 0.45f32, f_seed, 0.12f32, 0.245f32)
         let drop_min = std.f32.min(d_c, std.f32.min(d_l, d_r))
         let (sy, sr_out, sr_in) = bk_whimsy_terrace_star_fit(sx, floor_top, f_seed, si % 2i32 == 0i32)
-        assert sr_out >= 0.042f32 && sr_in > 0.0f32
-        assert sy + sr_out <= floor_top - 0.050f32 + 0.001f32
-        assert sy - 0.809f32 * sr_out >= floor_top - 0.044f32 - drop_min + 0.017f32
+        assert sr_out >= 0.026f32 && sr_in > 0.0f32
+        assert sy + sr_out <= floor_top - 0.052f32 + 0.001f32
+        assert sy - 0.809f32 * sr_out >= floor_top - 0.044f32 - drop_min * 0.84f32 + 0.041f32
+        if span_hi > span_lo {
+            let best_x = bk_whimsy_best_lobe_x(sx, span_lo, span_hi, f_seed, 0.36f32)
+            assert best_x >= span_lo && best_x <= span_hi
+            if sx >= span_lo && sx <= span_hi {
+                assert bk_whimsy_drop_min_at(best_x, f_seed) >= bk_whimsy_drop_min_at(sx, f_seed)
+            }
+        }
         sx = sx + 0.72f32
         si = si + 1i32
     }
