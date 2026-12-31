@@ -118,4 +118,22 @@ describe('mobilePerf helpers', () => {
     gov.reset();
     expect(gov.scale).toBe(1.0);
   });
+
+  test('BloodDrsGovernor reacts to sustained 18.8ms (~53 FPS) frames while holding 16.67ms (60 FPS) steady', () => {
+    const gov = new BloodDrsGovernor({ minScale: 0.75, maxScale: 1.0, step: 0.05, minAdjustIntervalMs: 600 });
+    let t = 0;
+    for (let i = 0; i < 120; i++) {
+      t += 16.67;
+      gov.update(16.67, t, false);
+    }
+    expect(gov.scale).toBe(1.0);
+
+    let steppedDown = false;
+    for (let i = 0; i < 80; i++) {
+      t += 18.8;
+      if (gov.update(18.8, t, false).changed) steppedDown = true;
+    }
+    expect(steppedDown).toBe(true);
+    expect(gov.scale).toBeLessThan(1.0);
+  });
 });

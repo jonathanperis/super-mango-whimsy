@@ -3597,7 +3597,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 tris: lastFrameTris,
                 geometries: lastMeshDescCount,
                 textures: qa.texturesLoaded,
-                programs: 10,
+                programs: 11,
                 contextLost: glContextLost,
               }),
               resizeNow: () => onResizeImmediate(),

@@ -669,6 +669,34 @@ priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
     out
 }
 
+priv fn needs_depth_snap_rt(cfg: RenderPipelineConfig, gap_count: u64) -> bool {
+    cfg.enable_hdr_postfx && cfg.shadow_map_size > 512u32 && gap_count > 0u64
+}
+
+priv fn desired_bloom_mips(cfg: RenderPipelineConfig) -> u32 {
+    if !cfg.enable_hdr_postfx { return 0u32 }
+    if cfg.width < 480u32 { return 2u32 }
+    if cfg.shadow_map_size <= 768u32 && cfg.width <= 960u32 { return 3u32 }
+    if cfg.width >= 640u32 { 4u32 } else { 2u32 }
+}
+
+pub fn DioramaRenderer.sync_dynamic_rts(mut r: DioramaRenderer) needs { fletch_2d.Draw } {
+    let want_snap = needs_depth_snap_rt(r.config, r.terrain.gap_centers_x.len())
+    if want_snap && r.rt_depth_snap.is_none() {
+        r.rt_depth_snap = fletch_2d.load_render_texture_hdr(r.config.width, r.config.height, 1u32)
+    } else if !want_snap && !r.rt_depth_snap.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
+        r.rt_depth_snap = fletch_core.RenderTextureId.NONE
+    }
+    if r.config.enable_hdr_postfx {
+        let want_mips = desired_bloom_mips(r.config)
+        if r.bloom.mips.len().to_u32() != want_mips {
+            r.bloom.unload()
+            r.bloom = fletch_2d.DualKawaseBloomChain.create(r.config.width, r.config.height, want_mips)
+        }
+    }
+}
+
 pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVisualData) -> DioramaRenderer needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let palette = palette_for_biome_and_lighting(stage.biome, stage.lighting)
     apply_world1_act_profile(mut palette, stage.phase_code)
@@ -731,7 +759,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     } else {
         fletch_core.RenderTextureId.NONE
     }
-    let rt_depth_snap = if config.enable_hdr_postfx {
+    let rt_depth_snap = if needs_depth_snap_rt(config, terrain.gap_centers_x.len()) {
         fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32)
     } else {
         fletch_core.RenderTextureId.NONE
@@ -756,7 +784,7 @@ pub fn DioramaRenderer.create(config: RenderPipelineConfig, move stage: StageVis
     }
     let sky_dome_gpu = fletch_3d.load_mesh_gpu(build_sky_dome_mesh(68.0f32))
     let bloom = if config.enable_hdr_postfx && config.enable_bloom {
-        let bloom_mips = if config.width >= 640u32 { 4u32 } else { 2u32 }
+        let bloom_mips = desired_bloom_mips(config)
         fletch_2d.DualKawaseBloomChain.create(config.width, config.height, bloom_mips)
     } else {
         fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
@@ -1608,7 +1636,7 @@ priv fn render_frame_core(
     fletch_2d.end_texture_mode()
 
     // 2. Snapshot opaque depth for water soft shoreline foam (skip blit on gapless stages or balanced mobile tier)
-    let depth_ok = if r.terrain.gap_centers_x.len() > 0u64 && r.config.shadow_map_size > 512u32 {
+    let depth_ok = if !r.rt_depth_snap.is_none() && r.terrain.gap_centers_x.len() > 0u64 && r.config.shadow_map_size > 512u32 {
         fletch_2d.copy_render_texture_depth(r.rt_scene, r.rt_depth_snap)
     } else {
         false
@@ -1788,6 +1816,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.kit = kit
     r.light_mgr = light_mgr
     r.stage = move stage
+    r.sync_dynamic_rts()
     r.last_interaction_x = -9999.0
     r.last_time_sec = 0.0f32
     r.frame_count = 0u64
@@ -2017,7 +2046,11 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     r.bloom.unload()
 
     r.rt_scene = fletch_2d.load_render_texture_hdr(w, h, r.config.msaa_samples)
-    r.rt_depth_snap = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    r.rt_depth_snap = if needs_depth_snap_rt(r.config, r.terrain.gap_centers_x.len()) {
+        fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    } else {
+        fletch_core.RenderTextureId.NONE
+    }
     r.rt_post_a = fletch_2d.load_render_texture_hdr(w, h, 1u32)
     r.rt_post_b = fletch_2d.load_render_texture_hdr(w, h, 1u32)
     if r.config.use_unique_post_rts {
@@ -2026,7 +2059,7 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
     }
-    let bloom_mips = if w >= 640u32 { 4u32 } else { 2u32 }
+    let bloom_mips = desired_bloom_mips(r.config)
     r.bloom = fletch_2d.DualKawaseBloomChain.create(w, h, bloom_mips)
 }
 

@@ -144,7 +144,7 @@ export class BloodDrsGovernor {
       this._windowFrames = 0;
       this._windowSumMs = 0;
       const metricMs = Math.max(avgMs, this._emaMs * 0.96);
-      if (metricMs > 20.5 && this._scale > this.minScale + 1e-4) {
+      if (metricMs > 17.6 && this._scale > this.minScale + 1e-4) {
         const next = Math.max(this.minScale, Math.round((this._scale - this.step) * 100) / 100);
         if (Math.abs(next - this._scale) >= 1e-4) {
           this._scale = next;
@@ -169,7 +169,7 @@ export class BloodDrsGovernor {
         const avgPinnedMs = this._slowPinnedSumMs / this._slowPinnedFrames;
         this._slowPinnedFrames = 0;
         this._slowPinnedSumMs = 0;
-        if (avgPinnedMs > 25.0) {
+        if (avgPinnedMs > 21.5) {
           stepDownQuality = true;
         }
       }
