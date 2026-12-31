@@ -515,13 +515,13 @@ priv fn bk_shrine_portal(mut op: fletch_3d.Mesh3D, mut em: fletch_3d.Mesh3D, cx:
         let px = cx + side * 0.58f32
         bk_taper_cyl(mut op, math.Vec3.new(px, pier_base, cz), 0.175f32, 0.145f32, 0.14f32, 10u32, stone_a, stone_c)
         bk_taper_cyl(mut op, math.Vec3.new(px, pier_base + 0.14f32, cz), 0.142f32, 0.125f32, 0.88f32, 10u32, stone_a, stone_b)
-        bk_taper_cyl(mut op, math.Vec3.new(px, pier_base + 1.00f32, cz), 0.138f32, 0.180f32, 0.14f32, 10u32, stone_b, stone_c)
+        bk_taper_cyl(mut op, math.Vec3.new(px, pier_base + 1.00f32, cz), 0.138f32, 0.180f32, 0.14f32, 16u32, stone_b, stone_c)
         // Luminous cyan rune inlay strip on each pier front face
         bk_tube_seg(mut em, math.Vec3.new(px, pier_base + 0.30f32, cz + 0.155f32), math.Vec3.new(px, pier_base + 0.88f32, cz + 0.155f32), 0.028f32, 0.028f32, 6u32, rune_c, rune_hi)
     }
     let arch_y = pier_base + 1.10f32
     // Smooth extruded stone arch ring + sculpted keystone & rotated diamond crystal (springline seated 4cm inside pier capitals)
-    bk_arch_ring(mut op, math.Vec3.new(cx, arch_y, cz), 0.46f32, 0.70f32, 0.28f32, 16u32, 0.0f32, 3.1415927f32, stone_c)
+    bk_arch_ring(mut op, math.Vec3.new(cx, arch_y, cz), 0.46f32, 0.70f32, 0.24f32, 16u32, 0.0f32, 3.1415927f32, stone_c)
     bk_box(mut op, math.Vec3.new(cx, arch_y + 0.59f32, cz), math.Vec3.new(0.12f32, 0.15f32, 0.17f32), stone_key)
     // Glowing diamond crystal inlaid on keystone + suspended teal lantern beneath crown
     bk_box_rotz(mut em, math.Vec3.new(cx, arch_y + 0.59f32, cz + 0.185f32), math.Vec3.new(0.068f32, 0.068f32, 0.036f32), 0.785398f32, rune_c)

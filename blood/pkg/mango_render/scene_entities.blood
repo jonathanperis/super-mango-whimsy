@@ -1807,7 +1807,7 @@ priv fn draw_stage_entities(
                             albedo: fletch_core.WHITE, metallic: 0.28f32, roughness: 0.34f32, specular: 0.62f32,
                             emissive: fletch_core.Rgba.rgb(168u8, 36u8, 56u8), emissive_strength: if en.telegraph_timer > 0.0f32 { 0.45f32 } else { 0.14f32 },
                         })
-                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(tele_sx), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y + 0.28f32 * tele_sy, FRONT_LANE_Z))
+                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(tele_sx), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(ep.x, ep.y + 0.14f32 * tele_sy, FRONT_LANE_Z))
                         fletch_3d.draw_mesh_gpu(r.shared_kit.spider_crest_gpu, cm_crest, fletch_core.TextureId.NONE, fletch_core.WHITE)
                     }
                     if en.boss {
@@ -1860,7 +1860,7 @@ priv fn draw_stage_entities(
                             albedo: fletch_core.WHITE, metallic: 0.28f32, roughness: 0.34f32, specular: 0.62f32,
                             emissive: fletch_core.Rgba.rgb(168u8, 36u8, 56u8), emissive_strength: 0.14f32,
                         })
-                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y + 0.54f32 * sc, FRONT_LANE_Z))
+                        let cm_crest = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.from_axis_angle(math.Vec3.Y, yaw), math.Vec3.new(x, y + 0.40f32 * sc, FRONT_LANE_Z))
                         fletch_3d.draw_mesh_gpu(r.shared_kit.spider_crest_gpu, cm_crest, fletch_core.TextureId.NONE, fletch_core.WHITE)
                     }
                     if sp.is_boss {

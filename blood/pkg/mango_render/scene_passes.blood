@@ -1161,7 +1161,7 @@ priv fn draw_translucent_fx_pass(
         r.scratch.insts_a.clear()
         let lo_hw = cam_x - 16.0f32
         let hi_hw = cam_x + 16.0f32
-        let halo_rgb = lerp_rgba_s(fletch_core.Rgba.rgb(255u8, 228u8, 108u8), fletch_core.Rgba.rgb(92u8, 246u8, 255u8), 0.62f32)
+        let halo_rgb = lerp_rgba_s(fletch_core.Rgba.rgb(255u8, 224u8, 86u8), fletch_core.Rgba.rgb(92u8, 246u8, 255u8), 0.46f32)
         let halo_a = (std.f32.clamp(wonder_mix, 0.0f32, 1.0f32) * 235.0f32).to_u8()
         let halo_col = fletch_core.Rgba.new(halo_rgb.r, halo_rgb.g, halo_rgb.b, halo_a)
         for mi in 0..fw.moving_plats.len() {
@@ -1188,7 +1188,7 @@ priv fn draw_translucent_fx_pass(
             reset_procedural_material_state()
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.22f32, specular: 0.0f32,
-                emissive: fletch_core.Rgba.rgb(72u8, 242u8, 255u8), emissive_strength: 1.55f32 * wonder_mix,
+                emissive: fletch_core.Rgba.rgb(176u8, 238u8, 198u8), emissive_strength: 1.45f32 * wonder_mix,
             })
             fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bloom_ring_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }
