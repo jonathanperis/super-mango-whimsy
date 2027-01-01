@@ -79,6 +79,7 @@ pub struct StudioAppState {
     pub cmd_confirm_pending: bool = false
     pub gizmo_3d_drag_id: u32 = 0u32
     pub gizmo_3d_handle: u8 = 0u8
+    pub gizmo_3d_moved: bool = false
     pub gizmo_3d_drag_off_x: f32 = 0.0f32
     pub gizmo_3d_drag_off_y: f32 = 0.0f32
     pub gizmo_3d_last_px: f32 = 0.0f32
@@ -878,13 +879,23 @@ priv fn apply_json_snapshot(mut st: StudioAppState, json_s: str) {
         let keep_snap_px = st.doc.grid_snap_px
         let prev_ver = st.doc.creator_verified
         let prev_dig = st.doc.clear_check_verified_digest.clone()
+        let prev_start_ok = st.doc.clear_check_start_ok
+        let prev_seg_dig = st.doc.clear_check_segment_digest.clone()
+        let prev_cp_flags = st.doc.clear_check_cp_flags.clone()
         st.doc = mango_studio_core.StudioDoc.from_doc_node(d.root())
         st.doc.grid_snap = keep_snap
         st.doc.grid_snap_px = keep_snap_px
         let _ = st.doc.refresh_codes()
-        if prev_ver && prev_dig.len() > 0u64 && st.doc.clear_check_digest == prev_dig {
-            st.doc.creator_verified = true
-            st.doc.clear_check_verified_digest = prev_dig
+        if prev_dig.len() > 0u64 && st.doc.clear_check_digest == prev_dig {
+            if prev_ver {
+                st.doc.creator_verified = true
+                st.doc.clear_check_verified_digest = prev_dig
+            }
+        }
+        if prev_seg_dig.len() > 0u64 && st.doc.clear_check_digest == prev_seg_dig {
+            st.doc.clear_check_start_ok = prev_start_ok
+            st.doc.clear_check_segment_digest = prev_seg_dig
+            st.doc.clear_check_cp_flags = prev_cp_flags
         }
         st.selected_ids = []
         st.doc.dirty_3d = true
@@ -2547,9 +2558,15 @@ pub fn draw_studio_frame(
                     ui.draw_text_at("Card Accent", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
                     let prev_col = st.doc.accent_color
                     let _ = fletch_ui.ui_color_picker(mut ui, 325u32, fletch_core.Rect { x: inner.x, y: y + 16, w: inner.w, h: 74 }, mut st.doc.accent_color, mut st.color_state)
-                    if st.creator_locked && (st.doc.accent_color.r != prev_col.r || st.doc.accent_color.g != prev_col.g || st.doc.accent_color.b != prev_col.b || st.doc.accent_color.a != prev_col.a) {
-                        st.doc.accent_color = prev_col
-                        st.status_banner = "Locked by Creator Seal"
+                    let col_changed = st.doc.accent_color.r != prev_col.r || st.doc.accent_color.g != prev_col.g || st.doc.accent_color.b != prev_col.b || st.doc.accent_color.a != prev_col.a
+                    if col_changed {
+                        if st.creator_locked {
+                            st.doc.accent_color = prev_col
+                            st.status_banner = "Locked by Creator Seal"
+                        } else {
+                            st.doc.verbatim_json = ""
+                            push_undo_snapshot(mut st)
+                        }
                     }
                     y = y + 94
                     ui.draw_text_at("Notes", inner.x, y, fletch_core.Rgba.rgb(184u8, 198u8, 224u8))
@@ -3043,7 +3060,7 @@ pub fn draw_studio_frame(
                     let row_st = fletch_ui.UiOutlineRowState { has_children: is_ent_layer, expanded: st.layer_open[li], selected: false }
                     let _ = fletch_ui.ui_outline_row(mut ui, 340u32 + li.to_u32(), fletch_core.Rect { x: inner.x, y: ly, w: hdr_w, h: 22 }, layer_label(li), 0, mut row_st)
                     if is_ent_layer { st.layer_open[li] = row_st.expanded }
-                    let vis_id = 1300u32 + li.to_u32() * 3u32
+                    let vis_id = 4000u32 + li.to_u32() * 4u32
                     if fletch_ui.ui_button(mut ui, vis_id, fletch_core.Rect { x: inner.x + hdr_w + 2, y: ly + 1, w: 26, h: 20 }, if st.layer_vis[li] { "V" } else { "H" }) {
                         st.layer_vis[li] = !st.layer_vis[li]
                     }
@@ -3302,8 +3319,11 @@ pub fn draw_studio_frame(
                 if st.creator_locked {
                     st.status_banner = "Locked by Creator Seal"
                 } else {
-                    st.pack_draft.add_stage_from_doc(st.doc)
-                    st.status_banner = "Added ${st.doc.name} to pack"
+                    if st.pack_draft.add_stage_from_doc(st.doc) {
+                        st.status_banner = "Added ${st.doc.name} to pack"
+                    } else {
+                        st.status_banner = "Pack limit reached (20 stages max)"
+                    }
                 }
             }
             let total_ps = st.pack_draft.stages.len()

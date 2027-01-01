@@ -3,7 +3,7 @@
  * for `src/level/codec.ts` and `src/level/packCodec.ts`.
  */
 
-export const MAX_LEVEL_ENCODED_BYTES = 128 * 1024;
+export const MAX_LEVEL_ENCODED_BYTES = 196 * 1024;
 export const MAX_LEVEL_INFLATED_BYTES = 512 * 1024;
 export const MAX_PACK_ENCODED_BYTES = 1024 * 1024;
 export const MAX_PACK_INFLATED_BYTES = 4 * 1024 * 1024;

@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Linux desktop, audio, and LLVM/LLD toolchains
         run: |
@@ -77,6 +79,8 @@ jobs:
           cp -r ../public/models ../public/textures ../public/audio ../dist-native/linux/public/
           if [ -d ../desktop/assets-blood ]; then
             cp -r ../desktop/assets-blood ../dist-native/linux/assets-blood
+          else
+            echo "::warning::desktop/assets-blood absent; Linux retail artifact ships without prebaked KTX2/meshopt pack."
           fi
           if find ../dist-native/linux -name 'steam_appid.txt' | grep -q .; then
             echo "ERROR: steam_appid.txt must not be packaged in retail builds"
@@ -99,6 +103,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Cache Blood 0.0.22 toolchain and packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -134,7 +140,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "$REF_NAME" =~ ^v[0-9] ]]; then
+          if [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
             APP_VERSION="${REF_NAME#v}"
           else
             APP_VERSION="1.0.0"
@@ -180,6 +186,8 @@ jobs:
           cp -r ../public/models ../public/textures ../public/audio "$APP_DIR/Contents/Resources/public/"
           if [ -d ../desktop/assets-blood ]; then
             cp -r ../desktop/assets-blood "$APP_DIR/Contents/Resources/assets-blood"
+          else
+            echo "::warning::desktop/assets-blood absent; macOS retail artifact ships without prebaked KTX2/meshopt pack."
           fi
           if find ../dist-native/macos -name 'steam_appid.txt' | grep -q .; then
             echo "ERROR: steam_appid.txt must not be packaged in retail builds"
@@ -242,6 +250,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup MSVC developer environment
         shell: pwsh
@@ -355,9 +365,16 @@ jobs:
           Set-Content -Path $winPkgPath -Value $winPkg -NoNewline
 
           blood pkg lock
+          $lockContent = Get-Content -Raw "package.lock"
+          foreach ($dep in @('fletch_core', 'fletch_audio', 'fletch_3d', 'fletch_2d', 'fletch')) {
+            if ($lockContent -notmatch ($dep + '[\s\S]{0,200}' + $fletchRev)) {
+              throw "package.lock verification failed: $dep not pinned to $fletchRev"
+            }
+          }
           blood pkg fetch
           blood check apps/mango_win/
           blood test --skip-tag display
+          # Windows runner skips --asan because Blood 0.0.22 MSVC builds do not bundle clang_rt.asan_dynamic here.
           blood test pkg/mango_steam/
           New-Item -ItemType Directory -Force -Path "..\dist-native\windows\data", "..\dist-native\windows\tests\fixtures\blood-parity", "..\dist-native\windows\public" | Out-Null
           $outExe = Join-Path (Resolve-Path "..\dist-native\windows").Path "mango_win.exe"
@@ -372,6 +389,8 @@ jobs:
           Copy-Item -Recurse -Force "..\public\models", "..\public\textures", "..\public\audio" "..\dist-native\windows\public\"
           if (Test-Path "..\desktop\assets-blood") {
             Copy-Item -Recurse -Force "..\desktop\assets-blood" "..\dist-native\windows\assets-blood"
+          } else {
+            Write-Host "::warning::desktop/assets-blood absent; Windows retail artifact ships without prebaked KTX2/meshopt pack."
           }
           if (Get-ChildItem -Path "..\dist-native\windows" -Recurse -Filter "steam_appid.txt" -ErrorAction SilentlyContinue) {
             throw "steam_appid.txt must not be packaged in retail builds"
@@ -470,6 +489,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Download Linux build (Native Blood)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

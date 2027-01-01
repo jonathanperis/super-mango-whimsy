@@ -189,9 +189,18 @@ export async function renderWorkshopTab(host: StudioModalHost, container: HTMLEl
 
       const thumb = document.createElement('div');
       thumb.className = 'smw-stage-thumb';
-      if (item.previewUrl) {
+      const safePreviewUrl =
+        item.previewUrl &&
+        (item.previewUrl.startsWith('https://') ||
+          item.previewUrl.startsWith('http://') ||
+          item.previewUrl.startsWith('./') ||
+          item.previewUrl.startsWith('../') ||
+          item.previewUrl.startsWith('/'))
+          ? item.previewUrl
+          : '';
+      if (safePreviewUrl) {
         const img = document.createElement('img');
-        img.src = item.previewUrl;
+        img.src = safePreviewUrl;
         img.alt = item.title;
         thumb.appendChild(img);
       } else {

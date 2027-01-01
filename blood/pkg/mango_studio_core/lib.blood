@@ -133,7 +133,7 @@ priv fn rec_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
 
 priv fn rec_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
     match node.get(key) {
-        .Some(v) => match v.as_i64() { .Some(n) => if n >= 0i64 { n.to_u32() } else { fallback }, .None => fallback },
+        .Some(v) => match v.as_i64() { .Some(n) => if n >= 0i64 && n <= 4294967295i64 { n.to_u32() } else { fallback }, .None => fallback },
         .None => fallback,
     }
 }

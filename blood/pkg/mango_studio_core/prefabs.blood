@@ -290,11 +290,12 @@ pub fn capture_prefab_from_selection(name: str, doc: view StudioDoc, radius_px: 
 pub fn insert_prefab_into_doc(mut doc: StudioDoc, prefab: view StudioPrefab, anchor_x_px: f32, anchor_y_px: f32) -> u32 {
     let inserted = 0u32
     let last_id = doc.selected_entity_id
-    let max_x = std.f32.max(64.0f32, doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
+    let step_px = if doc.grid_snap { doc.grid_snap_px } else { 0u32 }
+    let max_x = std.f32.clamp(doc.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32, 64.0f32, 12800.0f32)
     for i in 0..prefab.entities.len() {
         let pe = prefab.entities[i]
-        let nx = std.f32.clamp(snap_coord(anchor_x_px + pe.dx_px, doc.grid_snap), 0.0f32, max_x)
-        let ny = std.f32.clamp(snap_coord(anchor_y_px + pe.dy_px, doc.grid_snap), 32.0f32, 252.0f32)
+        let nx = std.f32.clamp(snap_coord_step(anchor_x_px + pe.dx_px, step_px), 0.0f32, max_x)
+        let ny = std.f32.clamp(snap_coord_step(anchor_y_px + pe.dy_px, step_px), 32.0f32, 252.0f32)
         if is_singleton_prefab_kind(pe.kind) {
             let moved_existing = false
             for ei in 0..doc.entities.len() {

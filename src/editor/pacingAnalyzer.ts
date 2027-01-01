@@ -80,8 +80,15 @@ export function analyzePacingByScreen(level: LevelData): ScreenPacingPoint[] {
   for (const h of [...(level.circular_saws || []), ...(level.spike_rows || []), ...(level.spike_platforms || []), ...(level.blue_flames || []), ...(level.fire_flames || [])]) bump(h.x, 'hazard', 1.8);
   for (const a of level.axe_traps || []) bump(a.pillar_x, 'hazard', 2.2);
   for (const sb of level.spike_blocks || []) {
-    const r = level.rails?.[sb.rail_index];
-    bump(r?.x ?? 0, 'hazard', 1.8);
+    const tr = sb.trackId ? (level.tracks || []).find((t) => t.uid === sb.trackId) : undefined;
+    if (tr && Array.isArray(tr.nodes) && tr.nodes.length > 0) {
+      const off = typeof sb.trackOffset === 'number' && Number.isFinite(sb.trackOffset) ? sb.trackOffset : 0;
+      const nIdx = Math.max(0, Math.min(tr.nodes.length - 1, Math.floor(off)));
+      bump(tr.nodes[nIdx]?.x ?? tr.nodes[0]?.x ?? 0, 'hazard', 1.8);
+    } else {
+      const r = level.rails?.[sb.rail_index];
+      bump(r?.x ?? 0, 'hazard', 1.8);
+    }
   }
 
   // Rewards: coins, heal stars, wonder collectibles, stashes, keys
@@ -111,10 +118,19 @@ export function auditLevelReachability(level: LevelData): ReachabilityFinding[] 
   const totalScreens = Math.max(1, Math.floor(Number(level.screen_count) || 1));
   const phys = resolveEffectivePhysics(level);
 
-  // Conservative physics jump envelope (matches player.ts gravity=800, initVy=-325, coyote + sprint + player width)
-  const airtimeSec = (2 * 325) / 800; // ~0.81s (hang-time / fall mult roughly cancel)
-  const sprintMaxReachPx = Math.round(phys.run_max_speed * airtimeSec * 1.15 + 32); // ~265px w/ sprint + player body + coyote
-  const maxJumpHeightPx = Math.round(((325 * 325) / (2 * 800)) * 1.55); // ~102px unassisted; generous margin for ledges & mantle
+  // Conservative physics jump envelope (matches player.ts defaults gravity=800, initVy=-325, honoring custom physics when present)
+  const rawPhys = level.physics as { jump_speed?: number; gravity?: number } | undefined;
+  const initVy =
+    typeof rawPhys?.jump_speed === 'number' && Number.isFinite(rawPhys.jump_speed) && rawPhys.jump_speed > 0
+      ? rawPhys.jump_speed
+      : 325;
+  const grav =
+    typeof rawPhys?.gravity === 'number' && Number.isFinite(rawPhys.gravity) && rawPhys.gravity > 0
+      ? rawPhys.gravity
+      : 800;
+  const airtimeSec = (2 * initVy) / grav;
+  const sprintMaxReachPx = Math.round(phys.run_max_speed * airtimeSec * 1.15 + 32);
+  const maxJumpHeightPx = Math.round(((initVy * initVy) / (2 * grav)) * 1.55);
   const maxSafeClimbPx = Math.max(maxJumpHeightPx, 108);
 
   const helperSpans: Array<{ x0: number; x1: number; topY: number }> = [];

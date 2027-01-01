@@ -140,8 +140,8 @@ test "M6 duplicate, grid snap toggle, prefabs, pack composer smwp1z, creator sea
 
     // Course Pack composer smwp1z. round-trip + verify signature
     let pack = mango_studio_core.StudioPackDraft.new("pk_m6", "M6 Pack")
-    pack.add_stage_from_doc(doc)
-    pack.add_stage_from_doc(mango_studio_core.StudioDoc.new_template(.FrostbiteGlacier, "m6_g", "Glacier"))
+    assert pack.add_stage_from_doc(doc)
+    assert pack.add_stage_from_doc(mango_studio_core.StudioDoc.new_template(.FrostbiteGlacier, "m6_g", "Glacier"))
     assert pack.stages.len() == 2u64
     assert pack.move_stage(0u64, 1)
     assert pack.stages[0].id == "m6_g"
@@ -1117,4 +1117,70 @@ test "wave49a_share_card_huge_tile_w_no_overflow_and_clips_to_box" {
     let png_bytes = render_share_card_png(doc, doc.last_share_code)?
     assert png_bytes.len() > 400u64
     assert png_bytes[0] == 137u8 && png_bytes[1] == 80u8
+}
+
+test "wave49d_pack_composer_digest_floor_gap_duplicate_and_accent_color" {
+    // 1. FloorGap defaults to tile_w = 1 matching 32px export, and accent_color round-trips via JSON.
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w49d_doc", "Wave 49d Doc")
+    let gap_id = doc.add_entity(.FloorGap, 320.0f32, 252.0f32)
+    doc.selected_entity_id = gap_id
+    if doc.selected_idx() is .Some(gi) {
+        assert doc.entities[gi].tile_w == 1u32
+    } else {
+        assert false
+    }
+    doc.accent_color = fletch_core.Rgba.rgb(0x12u8, 0x34u8, 0x56u8)
+    let j = doc.to_json_string()
+    assert j.contains("\"accentColor\":\"#123456\"")
+    let parsed = std.json.Doc.parse(j)?
+    let rt = mango_studio_core.StudioDoc.from_doc_node(parsed.root())
+    assert rt.accent_color.r == 0x12u8 && rt.accent_color.g == 0x34u8 && rt.accent_color.b == 0x56u8
+
+    // 2. duplicate_selected skips singletons (GoalStar/WonderFlower/WonderSeed).
+    let g_id = doc.add_entity(.GoalStar, 800.0f32, 212.0f32)
+    doc.selected_entity_id = g_id
+    assert doc.duplicate_selected() is .None
+
+    // 3. duplicate_selected clears wonder_coin_id & stash_id and shifts TrackRail nodes.
+    let tr_id = doc.add_entity(.TrackRail, 160.0f32, 160.0f32)
+    doc.set_entity_meta(mango_studio_core.StudioEntityMeta {
+        entity_id: tr_id,
+        uid: "tr_a",
+        parent_uid: "",
+        track_id: "",
+        material: "",
+        sensor_lighting: "",
+        track_nodes_json: "[{\"x\":160,\"y\":160},{\"x\":240,\"y\":160}]",
+    })
+    doc.selected_entity_id = tr_id
+    if doc.duplicate_selected() is .Some(dup_tr) {
+        if doc.get_entity_meta_idx(dup_tr) is .Some(mi) {
+            assert doc.entity_meta[mi].track_nodes_json.contains("\"x\":192")
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
+
+    // 4. StudioPackDraft.add_stage_from_doc rejects stage 21+, and from_smwp1z flags forged clearDigest.
+    let pack = mango_studio_core.StudioPackDraft.new("pk_cap", "Cap Test")
+    for i in 0..20u32 {
+        assert pack.add_stage_from_doc(doc)
+    }
+    assert !pack.add_stage_from_doc(doc)
+    assert pack.stages.len() == 20u64
+
+    let bad_pack = mango_studio_core.StudioPackDraft.new("pk_bad", "Forged")
+    assert bad_pack.add_stage_from_doc(doc)
+    bad_pack.stages[0].clear_digest = "deadbeefdeadbeef"
+    let forged_json = bad_pack.to_json_string()
+    let fjb: [u8] = forged_json
+    let forged_code = mango_core.encode_smwp1z_json(fjb)
+    if mango_studio_core.StudioPackDraft.from_smwp1z(forged_code) is .Some(dp) {
+        assert !dp.import_sig_valid
+        assert dp.stages[0].clear_digest == ""
+    } else {
+        assert false
+    }
 }

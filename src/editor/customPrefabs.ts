@@ -209,12 +209,13 @@ export function loadCustomPrefabs(bridge: PlatformBridge = getPlatformBridge()):
 export function saveCustomPrefabs(
   list: CustomPrefabEntry[],
   bridge: PlatformBridge = getPlatformBridge(),
-): void {
+): boolean {
   try {
     bridge.writeStorageSync(CUSTOM_PREFABS_STORAGE_KEY, JSON.stringify(list));
     _customPrefabsRev += 1;
+    return true;
   } catch {
-    // ignore storage quota errors
+    return false;
   }
 }
 

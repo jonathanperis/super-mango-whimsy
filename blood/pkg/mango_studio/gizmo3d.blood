@@ -363,9 +363,10 @@ pub fn draw_and_interact_studio_3d_gizmo(
                 }
             }
         }
-        if hit_handle != 0u8 {
+        if hit_handle != 0u8 && !st.creator_locked {
             st.gizmo_3d_drag_id = hit_handle_id
             st.gizmo_3d_handle = hit_handle
+            st.gizmo_3d_moved = false
             if (hit_handle == 6u8 || hit_handle == 7u8) && st.doc.selected_idx() is .Some(hsi) {
                 if unproject_screen_to_z0(mpos.x, mpos.y, proj_cam, rect) is .Some(hwp) {
                     let h_px = mango_core.px_from_wx(hwp.x.to_f64()).to_f32()
@@ -422,6 +423,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                             let cur_py = mango_core.py_from_wy(wp.y.to_f64()).to_f32()
                             st.gizmo_3d_drag_id = hit_id
                             st.gizmo_3d_handle = 1u8
+                            st.gizmo_3d_moved = false
                             st.gizmo_3d_last_px = cur_px
                             st.gizmo_3d_last_py = cur_py
                             st.gizmo_3d_drag_off_x = st.doc.entities[si].x_px - cur_px
@@ -447,11 +449,11 @@ pub fn draw_and_interact_studio_3d_gizmo(
                             let changed_w = false
                             match st.doc.entities[si].kind {
                                 .Platform | .PlatformPillar => {
-                                    let nw = std.num.clamp(((raw_w / 48.0f32) + 0.5f32).to_u32(), 1u32, 20u32)
+                                    let nw = std.num.clamp(((std.f32.max(48.0f32, cur_px - st.doc.entities[si].x_px) / 48.0f32) + 0.5f32).to_u32(), 1u32, 20u32)
                                     if nw != st.doc.entities[si].tile_w { st.doc.entities[si].tile_w = nw; changed_w = true }
                                 }
                                 .FloorGap => {
-                                    let nw = std.num.clamp(((raw_w / 32.0f32) + 0.5f32).to_u32(), 1u32, 16u32)
+                                    let nw = std.num.clamp(((std.f32.max(32.0f32, cur_px - st.doc.entities[si].x_px) / 32.0f32) + 0.5f32).to_u32(), 1u32, 16u32)
                                     if nw != st.doc.entities[si].tile_w { st.doc.entities[si].tile_w = nw; changed_w = true }
                                 }
                                 .Rail => {
@@ -475,7 +477,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 }
                                 _ => {}
                             }
-                            if changed_w { mark_doc_dirty_3d(mut st.doc) }
+                            if changed_w { mark_doc_dirty_3d(mut st.doc); st.gizmo_3d_moved = true }
                         }
                         3u8 => {
                             let raw_h = std.f32.max(16.0f32, cur_py - st.doc.entities[si].y_px)
@@ -502,7 +504,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 }
                                 _ => {}
                             }
-                            if changed_h { mark_doc_dirty_3d(mut st.doc) }
+                            if changed_h { mark_doc_dirty_3d(mut st.doc); st.gizmo_3d_moved = true }
                         }
                         4u8 => {
                             if st.doc.entities[si].has_patrol {
@@ -511,6 +513,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 if nx0 != st.doc.entities[si].patrol_x0 {
                                     st.doc.entities[si].patrol_x0 = nx0
                                     mark_doc_dirty_3d(mut st.doc)
+                                    st.gizmo_3d_moved = true
                                 }
                             }
                         }
@@ -521,6 +524,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 if nx1 != st.doc.entities[si].patrol_x1 {
                                     st.doc.entities[si].patrol_x1 = nx1
                                     mark_doc_dirty_3d(mut st.doc)
+                                    st.gizmo_3d_moved = true
                                 }
                             }
                         }
@@ -532,12 +536,13 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 let is_trk = st.doc.entities[si].kind == .TrackRail
                                 st.doc.entities[si].x_px = nx
                                 if st.doc.entities[si].has_patrol {
-                                    st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
-                                    st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                                    st.doc.entities[si].patrol_x0 = std.f32.clamp(st.doc.entities[si].patrol_x0 + dx, 0.0f32, max_x)
+                                    st.doc.entities[si].patrol_x1 = std.f32.clamp(st.doc.entities[si].patrol_x1 + dx, 0.0f32, max_x)
                                 }
                                 if is_trk { st.doc.translate_track_nodes(eid, dx, 0.0f32) }
                                 st.gizmo_3d_last_px = cur_px
                                 mark_doc_dirty_3d(mut st.doc)
+                                st.gizmo_3d_moved = true
                             }
                         }
                         7u8 => {
@@ -550,6 +555,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 if is_trk { st.doc.translate_track_nodes(eid, 0.0f32, dy) }
                                 st.gizmo_3d_last_py = cur_py
                                 mark_doc_dirty_3d(mut st.doc)
+                                st.gizmo_3d_moved = true
                             }
                         }
                         8u8 => {
@@ -613,7 +619,7 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                 }
                                 _ => {}
                             }
-                            if changed_west { mark_doc_dirty_3d(mut st.doc) }
+                            if changed_west { mark_doc_dirty_3d(mut st.doc); st.gizmo_3d_moved = true }
                         }
                         _ => {
                             let raw_x = cur_px + st.gizmo_3d_drag_off_x
@@ -635,8 +641,8 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                         st.doc.entities[gi].x_px = gx
                                         st.doc.entities[gi].y_px = gy
                                         if st.doc.entities[gi].has_patrol {
-                                            st.doc.entities[gi].patrol_x0 = st.doc.entities[gi].patrol_x0 + gdx
-                                            st.doc.entities[gi].patrol_x1 = st.doc.entities[gi].patrol_x1 + gdx
+                                            st.doc.entities[gi].patrol_x0 = std.f32.clamp(st.doc.entities[gi].patrol_x0 + gdx, 0.0f32, max_x)
+                                            st.doc.entities[gi].patrol_x1 = std.f32.clamp(st.doc.entities[gi].patrol_x1 + gdx, 0.0f32, max_x)
                                         }
                                         if is_trk { st.doc.translate_track_nodes(gid, gdx, gdy) }
                                     }
@@ -646,24 +652,29 @@ pub fn draw_and_interact_studio_3d_gizmo(
                                     st.doc.entities[si].x_px = nx
                                     st.doc.entities[si].y_px = ny
                                     if st.doc.entities[si].has_patrol {
-                                        st.doc.entities[si].patrol_x0 = st.doc.entities[si].patrol_x0 + dx
-                                        st.doc.entities[si].patrol_x1 = st.doc.entities[si].patrol_x1 + dx
+                                        st.doc.entities[si].patrol_x0 = std.f32.clamp(st.doc.entities[si].patrol_x0 + dx, 0.0f32, max_x)
+                                        st.doc.entities[si].patrol_x1 = std.f32.clamp(st.doc.entities[si].patrol_x1 + dx, 0.0f32, max_x)
                                     }
                                     if is_trk { st.doc.translate_track_nodes(eid, dx, dy) }
                                 }
                                 st.gizmo_3d_last_px = cur_px
                                 st.gizmo_3d_last_py = cur_py
                                 mark_doc_dirty_3d(mut st.doc)
+                                st.gizmo_3d_moved = true
                             }
                         }
                     }
                 }
             }
         } else {
+            let did_move = st.gizmo_3d_moved
             st.gizmo_3d_drag_id = 0u32
             st.gizmo_3d_handle = 0u8
-            push_undo_snapshot(mut st)
-            reload = true
+            st.gizmo_3d_moved = false
+            if did_move {
+                push_undo_snapshot(mut st)
+                reload = true
+            }
         }
     }
 
