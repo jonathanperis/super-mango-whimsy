@@ -99,8 +99,14 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
     expect(shouldSuppressAnalyticsConsent('', '', false)).toBe(false);
     expect(shouldSuppressAnalyticsConsent('?stage=1-1', '', false)).toBe(false);
     expect(shouldSuppressAnalyticsConsent('?clean=0', '', false)).toBe(false);
+    expect(
+      shouldSuppressAnalyticsConsent('', '', false, 'Mozilla/5.0 AppleWebKit/537.36 Chrome/159.0.0.0 Safari/537.36'),
+    ).toBe(false);
 
     expect(shouldSuppressAnalyticsConsent('', '', true)).toBe(true);
+    expect(
+      shouldSuppressAnalyticsConsent('', '', false, 'Mozilla/5.0 AppleWebKit/537.36 HeadlessChrome/159.0.0.0 Safari/537.36'),
+    ).toBe(true);
     expect(shouldSuppressAnalyticsConsent('?shot=spawn', '', false)).toBe(true);
     expect(shouldSuppressAnalyticsConsent('?shot', '', false)).toBe(true);
     expect(shouldSuppressAnalyticsConsent('', '#shot=1', false)).toBe(true);
@@ -116,6 +122,7 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
     expect(() => new Function(scriptMatch![1])).not.toThrow();
     expect(out).toContain('id="analytics-consent"');
     expect(out).toContain('navigator.webdriver');
+    expect(out).toContain('HeadlessChrome');
     expect(out).toContain("q.has('shot')");
     expect(out).toContain("h.has('shot')");
     expect(out).toContain("q.get('clean') === '1'");

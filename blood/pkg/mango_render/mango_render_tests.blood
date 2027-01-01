@@ -4289,7 +4289,7 @@ test "wave48_bush_dome_normals_shadow_filter_canopy_tint_and_mango_smile" {
     let new_c = m_base.vertices[0].pos.add(targets[2].pos_deltas[0])
     let new_l = m_base.vertices[1].pos.add(targets[2].pos_deltas[1])
     let new_r = m_base.vertices[2].pos.add(targets[2].pos_deltas[2])
-    assert std.f32.abs(new_c.y - (-0.029f32)) < 0.001f32 && new_c.y > -0.04f32
+    assert std.f32.abs(new_c.y - (-0.0225f32)) < 0.001f32 && new_c.y > -0.03f32
     assert std.f32.abs(new_l.z - (-0.12f32)) < 0.001f32
     assert std.f32.abs(new_r.z - 0.12f32) < 0.001f32
     assert std.f32.abs(new_l.y - (-0.015f32)) < 0.001f32 && new_l.y < 0.0f32

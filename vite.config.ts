@@ -6,8 +6,9 @@ export function shouldSuppressAnalyticsConsent(
   search: string,
   hash: string,
   isWebDriver: boolean,
+  userAgent = '',
 ): boolean {
-  if (isWebDriver) return true;
+  if (isWebDriver || userAgent.includes('HeadlessChrome')) return true;
   const rawHash = (hash || '').startsWith('#') ? hash.slice(1) : (hash || '');
   const hashQuery = rawHash.startsWith('?') ? rawHash.slice(1) : rawHash;
   const q = new URLSearchParams(search || '');
@@ -80,7 +81,8 @@ export function googleAnalyticsPlugin(rawId: string): Plugin {
         const hashQuery = rawHash.startsWith('?') ? rawHash.slice(1) : rawHash;
         const q = new URLSearchParams(location.search || '');
         const h = new URLSearchParams(hashQuery);
-        if (navigator.webdriver || q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1') return;
+        const isHeadless = (navigator.userAgent || '').indexOf('HeadlessChrome') !== -1;
+        if (navigator.webdriver || isHeadless || q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1') return;
         const STORAGE_KEY = 'jonathanperis.analytics-consent';
         window.dataLayer = window.dataLayer || [];
         function gtag() { window.dataLayer.push(arguments); }

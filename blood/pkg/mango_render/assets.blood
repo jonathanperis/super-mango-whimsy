@@ -912,7 +912,7 @@ pub fn refine_mango_smile_morph_target(base_mesh: view fletch_3d.Mesh3D, mut tar
             let u = std.f32.clamp(sz / half_w, -1.0f32, 1.0f32)
             let u2 = u * u
             let new_z = sz * 1.20f32
-            let new_y = sy + 0.110f32 * half_w - 0.260f32 * half_w * u2
+            let new_y = sy + 0.175f32 * half_w - 0.325f32 * half_w * u2
             let new_x = sx + 0.025f32 * half_w - 0.030f32 * half_w * u2
             targets[2].pos_deltas[vi] = math.Vec3.new(new_x - bp.x, new_y - bp.y, new_z - bp.z)
         }
