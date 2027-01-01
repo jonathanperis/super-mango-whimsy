@@ -86,6 +86,27 @@ export function resolveMaxEdgeCap(
   return 1920;
 }
 
+export function computeScaledBackingSize(
+  cssW: number,
+  cssH: number,
+  dpr: number,
+  maxEdgeCap: number,
+  drsScale: number,
+): { w: number; h: number } {
+  const safeW = Number.isFinite(cssW) && cssW > 0 ? cssW : 1280;
+  const safeH = Number.isFinite(cssH) && cssH > 0 ? cssH : 720;
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const safeCap = Number.isFinite(maxEdgeCap) && maxEdgeCap > 0 ? maxEdgeCap : 1920;
+  const safeScale = Number.isFinite(drsScale) ? Math.max(0.5, Math.min(1, drsScale)) : 1;
+  const baseW = safeW * safeDpr;
+  const baseH = safeH * safeDpr;
+  const baseMaxEdge = Math.max(baseW, baseH);
+  const fit = baseMaxEdge > safeCap ? safeCap / baseMaxEdge : 1;
+  const w = Math.max(240, Math.round((baseW * fit * safeScale) / 2) * 2);
+  const h = Math.max(160, Math.round((baseH * fit * safeScale) / 2) * 2);
+  return { w, h };
+}
+
 export function snapFrameDeltaSec(rawDtSec: number): number {
   if (!Number.isFinite(rawDtSec) || rawDtSec <= 0) return 1 / 60;
   let dt = Math.max(0.001, Math.min(0.05, rawDtSec));

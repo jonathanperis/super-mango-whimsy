@@ -182,13 +182,17 @@ priv fn make_skybox_ibl(pal: view BiomeRenderPalette, linearize: bool) -> fletch
 priv fn pick_post_rt(r: view DioramaRenderer, cur_is_a: bool, web_post_idx: u64) -> fletch_core.RenderTextureId {
     if r.config.use_unique_post_rts {
         if web_post_idx == 0u64 { return r.rt_post_a }
-        if web_post_idx == 1u64 { return r.rt_post_b }
+        if web_post_idx == 1u64 {
+            if !r.rt_post_b.is_none() { return r.rt_post_b }
+            if r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() { return r.rt_post_extra[0] }
+            return r.rt_post_a
+        }
         let ei = web_post_idx - 2u64
         if ei < r.rt_post_extra.len() && !r.rt_post_extra[ei].is_none() {
             return r.rt_post_extra[ei]
         }
     }
-    if cur_is_a { r.rt_post_b } else { r.rt_post_a }
+    if cur_is_a && !r.rt_post_b.is_none() { r.rt_post_b } else { r.rt_post_a }
 }
 
 priv fn render_bloom_pyramid(
@@ -218,8 +222,8 @@ priv fn render_postfx_pipeline(
     let cur_is_a = false
     let web_post_idx: u64 = 0u64
 
-    // 4a. SSAO + screen-space contact shadows (real clay diorama grounding!)
-    if r.config.enable_ssao && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    // 4a. SSAO + screen-space contact shadows fallback (fused into dof_2d whenever loaded, saving 1 full-res HDR pass!)
+    if r.config.enable_ssao && r.shaders.dof_2d.is_none() && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
@@ -324,8 +328,13 @@ priv fn render_postfx_pipeline(
         }
     }
 
-    // 6. 16-tap Golden-Angle Vogel-disk linear-depth DoF (eliminates portrait blur & diagonal x star stipples!)
-    if r.config.enable_dof && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    // 6. Fused SSAO + 4-tap contact shadows + 8-tap Golden-Angle Vogel-disk linear-depth DoF
+    let run_step6 = if !r.shaders.dof_2d.is_none() {
+        (r.config.enable_ssao || r.config.enable_dof) && !r.rt_post_a.is_none()
+    } else {
+        r.config.enable_dof && !r.rt_post_a.is_none() && !r.rt_post_b.is_none()
+    }
+    if run_step6 {
         let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
         web_post_idx = web_post_idx + 1u64
         fletch_2d.begin_texture_mode(next_rt)
@@ -345,12 +354,24 @@ priv fn render_postfx_pipeline(
         let eff_blur = dof_blur * std.f32.clamp(r.config.height.to_f32() / 720.0f32, 0.75f32, 1.35f32)
         if !r.shaders.dof_2d.is_none() {
             let dof_focus = std.f32.max(2.0f32, focus_dist - 0.52f32)
+            let is_dark_biome = r.stage.biome == .ObsidianKeep || r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "focus_dist", dof_focus)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "near_range", 2.6f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "far_range", far_rng)
-            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "max_blur_px", eff_blur)
+            let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "max_blur_px", if r.config.enable_dof { eff_blur } else { 0.0f32 })
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_near", cam.z_near)
             let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "z_far", cam.z_far)
+            if r.config.enable_ssao {
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_radius_px", if is_dark_biome { 8.5f32 } else { 11.0f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_bias", if is_dark_biome { 0.0016f32 } else { 0.0014f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_strength", if is_dark_biome { 0.66f32 } else { 0.86f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "contact_strength", if is_dark_biome { 0.52f32 } else { 0.68f32 })
+            } else {
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_radius_px", 0.0f32)
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_bias", 0.0f32)
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "ssao_strength", 0.0f32)
+                let _ = fletch_2d.set_shader_f32(r.shaders.dof_2d, "contact_strength", 0.0f32)
+            }
             fletch_2d.draw_shader_texture_depth(
                 r.shaders.dof_2d,
                 post_tex,
@@ -374,7 +395,7 @@ priv fn render_postfx_pipeline(
     }
 
     // 7. Fused Dual-Kawase bloom composite + linearized AgX tonemapping + vignette (via Fletch beta.16 sample_aux(0))
-    if !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    if !r.rt_post_a.is_none() {
         let vig = if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.15f32 } else { 0.12f32 }
         if !r.shaders.output_grade_2d.is_none() {
             let bloom_tex = fletch_core.TextureId.NONE
@@ -437,7 +458,7 @@ priv fn render_postfx_pipeline(
             fletch_2d.clear_shader_aux_textures()
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(next_rt)
-            cur_is_a = !cur_is_a
+            cur_is_a = if !r.rt_post_srgb.is_none() { false } else { !cur_is_a }
             // 7b + 8. Fused HQ perceptual sRGB FXAA + mild CAS micro-contrast sharpen (saves 1 full-res sRGB RT round-trip!)
             if (r.config.enable_fxaa || r.config.enable_cas) && !r.shaders.fxaa_cas_2d.is_none() {
                 let _ = fletch_2d.set_shader_f32(r.shaders.fxaa_cas_2d, "edge_threshold", 0.0625f32)
@@ -479,7 +500,7 @@ priv fn render_postfx_pipeline(
                 post_tex = fletch_2d.render_texture_color(fxaa_rt)
                 cur_is_a = !cur_is_a
             }
-        } else {
+        } else if !r.rt_post_b.is_none() {
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
                 let bloom_str = 0.20f32 + 0.06f32 * wonder_mix

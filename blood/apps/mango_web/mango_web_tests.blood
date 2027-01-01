@@ -595,8 +595,8 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         mut v3t, mut tmd, mut tmt, mut tc, mut status,
     )
     assert(ok == 1u32)
-    // Wave 45b: mist/haze/god-rays fused into OutputGrade (13 -> 12 passes; OutputGrade writes RGBA8 rt_post_srgb).
-    assert(ehdr.rt_count == 12u32)
+    assert(ehdr.rt_count == 11u32)
+    // Wave 45c: SSAO + contact shadows fused into DoF (12 -> 11 passes; OutputGrade writes RGBA8 rt_post_srgb).
 
     let dw: [u32; 4] = [640u32, 320u32, 160u32, 80u32]
     let dh: [u32; 4] = [360u32, 180u32, 90u32, 45u32]
@@ -645,8 +645,8 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         }
     }
 
-    // Wave 45b: 4 full-res HDR RTs (rt_scene, rt_depth_snap, rt_post_a, rt_post_b) + 1 RGBA8 rt_post_srgb + 4 bloom mips = 9 physical RTs; 0 full-res re-entries.
-    assert(phys_cnt == 9u32)
+    // Wave 45c: 3 full-res HDR RTs (rt_scene, rt_depth_snap, rt_post_a) + 1 RGBA8 rt_post_srgb + 4 bloom mips = 8 physical RTs; 0 full-res re-entries.
+    assert(phys_cnt == 8u32)
     assert(full_srgb_cnt == 1u32)
     assert(full_reentry_cnt == 0u32)
     for mi in 0..4u64 { assert(down_slot[mi] > 0u32 && down_ord[mi] > 0u32) }

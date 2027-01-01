@@ -3790,3 +3790,60 @@ test "wave45b_fused_output_grade_srgb_rt_and_light_culling" {
     assert found_star
 }
 
+test "wave45c fused ssao+dof shader compiles and backdrop unlit fx mode exists" {
+    let sm2 = fletch_2d.ShaderSlotMap.new()
+    let ok2 = try {
+        let did = sm2.load_wgsl("wave45c_dof", SMW_DOF_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(did)?.len() > 0u64
+        assert sm2.emit_msl_source(did)?.len() > 0u64
+        assert sm2.emit_glsl450_source(did)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(did)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(did)?.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert ok2
+    assert SMW_DOF_2D_WGSL.contains("ssao_radius_px")
+    assert SMW_DOF_2D_WGSL.contains("ssao_bias")
+    assert SMW_DOF_2D_WGSL.contains("ssao_strength")
+    assert SMW_DOF_2D_WGSL.contains("contact_strength")
+    assert SMW_DOF_2D_WGSL.contains("dof_ao_tap")
+
+    let sm3 = fletch_3d.Shader3DSlotMap.new()
+    let ok3 = try {
+        let _bid = sm3.load_wgsl("wave45c_bd", SMW_BACKDROP_CLAY_WGSL)?
+        let prog = fletch_3d.parse_shader_3d_wgsl(SMW_BACKDROP_CLAY_WGSL)?
+        assert fletch_3d.emit_wgsl_3d(prog).len() > 0u64
+        assert fletch_3d.emit_msl_3d(prog).len() > 0u64
+        let (g4v, g4f, g4p) = fletch_3d.emit_glsl450_3d(prog)
+        assert g4v.len() > 0u64 && g4f.len() > 0u64 && g4p.len() > 0u64
+        let (g3v, g3f, g3p) = fletch_3d.emit_glsl300_3d(prog)
+        assert g3v.len() > 0u64 && g3f.len() > 0u64 && g3p.len() > 0u64
+        assert fletch_3d.emit_hlsl50_3d(prog).len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert ok3
+    assert SMW_BACKDROP_CLAY_WGSL.contains("fx_emissive")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("fx_albedo_scale")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("params.backdrop_mode > 3.5")
+}
+

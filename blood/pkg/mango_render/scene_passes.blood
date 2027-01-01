@@ -319,23 +319,7 @@ priv fn draw_opaque_scene_contents(
             emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
-        if is_lush_kit {
-            fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt {
-                shading_model: .ClaySss,
-                sss_color: fletch_core.Rgba.rgb(112u8, 128u8, 92u8),
-                sss_strength: 0.18f32,
-                sss_wrap: 0.42f32,
-                sheen_color: fletch_core.Rgba.rgb(202u8, 234u8, 152u8),
-                sheen_strength: 0.34f32,
-                sheen_roughness: 0.62f32,
-            })
-        }
-        let use_backdrop_sh = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none() && (
-            r.stage.biome == .ObsidianKeep ||
-            r.stage.biome == .StarlightWhimsy ||
-            r.stage.biome == .MagmaBasalt ||
-            r.stage.biome == .CloudspireSkyway
-        )
+        let use_backdrop_sh = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
         if use_backdrop_sh {
             let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", tex_mix)
             let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "wonder_mix", wonder_mix)
@@ -373,16 +357,28 @@ priv fn draw_opaque_scene_contents(
             .SunpetalMeadow => 1.45f32,
             _ => 1.25f32,
         }
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.0f32,
-            roughness: 0.30f32,
-            specular: 0.0f32,
-            emissive: ew_tint,
-            emissive_strength: ew_str,
-        })
-        reset_procedural_material_state()
+        let use_fx_bd = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
+        if use_fx_bd {
+            let em_lin = rgba_to_linear_vec4(ew_tint)
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(em_lin.x, em_lin.y, em_lin.z, ew_str))
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.55f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 5.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        } else {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32,
+                roughness: 0.30f32,
+                specular: 0.0f32,
+                emissive: ew_tint,
+                emissive_strength: ew_str,
+            })
+            reset_procedural_material_state()
+        }
         fletch_3d.draw_mesh_gpu(r.kit.emissive_warm_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if use_fx_bd {
+            fletch_3d.end_shader_mode_3d()
+        }
     }
     if !r.kit.emissive_cool_gpu.is_none() {
         let ec_tint = match r.stage.biome {
@@ -400,16 +396,28 @@ priv fn draw_opaque_scene_contents(
             .SunpetalMeadow | .CanopyGlade => 0.88f32,
             _ => 1.10f32,
         }
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.0f32,
-            roughness: 0.30f32,
-            specular: 0.0f32,
-            emissive: ec_tint,
-            emissive_strength: ec_str,
-        })
-        reset_procedural_material_state()
+        let use_fx_bd = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
+        if use_fx_bd {
+            let em_lin = rgba_to_linear_vec4(ec_tint)
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(em_lin.x, em_lin.y, em_lin.z, ec_str))
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.55f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 5.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        } else {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32,
+                roughness: 0.30f32,
+                specular: 0.0f32,
+                emissive: ec_tint,
+                emissive_strength: ec_str,
+            })
+            reset_procedural_material_state()
+        }
         fletch_3d.draw_mesh_gpu(r.kit.emissive_cool_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if use_fx_bd {
+            fletch_3d.end_shader_mode_3d()
+        }
     }
     if !r.kit.ambient_motes_gpu.is_none() {
         let m_tint = match r.stage.biome {
@@ -417,17 +425,29 @@ priv fn draw_opaque_scene_contents(
             .StarlightWhimsy => fletch_core.Rgba.rgb(255u8, 224u8, 108u8),
             _ => fletch_core.Rgba.rgb(255u8, 152u8, 36u8),
         }
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.0f32,
-            roughness: 0.4f32,
-            specular: 0.0f32,
-            emissive: m_tint,
-            emissive_strength: 0.36f32,
-        })
-        reset_procedural_material_state()
+        let use_fx_bd = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
+        if use_fx_bd {
+            let em_lin = rgba_to_linear_vec4(m_tint)
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(em_lin.x, em_lin.y, em_lin.z, 0.36f32))
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.85f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 5.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        } else {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32,
+                roughness: 0.4f32,
+                specular: 0.0f32,
+                emissive: m_tint,
+                emissive_strength: 0.36f32,
+            })
+            reset_procedural_material_state()
+        }
         let mote_y = std.f32.sin(time_sec * 1.2f32) * 0.18f32
         fletch_3d.draw_mesh_gpu(r.kit.ambient_motes_gpu, math.Mat4.from_translation(math.Vec3.new(0.0f32, mote_y, 0.0f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if use_fx_bd {
+            fletch_3d.end_shader_mode_3d()
+        }
     }
 
     // 4. Foreground small props (X-culled; skip bottom bokeh ferns on narrow portrait viewports where water shows below)
@@ -507,17 +527,18 @@ priv fn draw_opaque_scene_contents(
             emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
-        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt {
-            shading_model: .ClaySss,
-            sss_color: fletch_core.Rgba.rgb(86u8, 168u8, 62u8),
-            sss_strength: 0.24f32,
-            sss_wrap: 0.50f32,
-            sheen_color: fletch_core.Rgba.rgb(202u8, 234u8, 152u8),
-            sheen_strength: 0.34f32,
-            sheen_roughness: 0.62f32,
-        })
+        let use_bough_bd = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
+        if use_bough_bd {
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", 0.0f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "wonder_mix", wonder_mix)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 0.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        }
         let sway_x = std.f32.sin(time_sec * 1.35f32) * 0.045f32
         fletch_3d.draw_mesh_gpu(r.kit.fg_boughs_gpu, math.Mat4.from_translation(math.Vec3.new(sway_x, 0.0f32, 0.0f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if use_bough_bd {
+            fletch_3d.end_shader_mode_3d()
+        }
     }
 
     // 7. Custom SMW Sky Dome across all biomes & daytime frames (already compiled in ShaderBank — 0 extra programs)
@@ -566,12 +587,23 @@ priv fn draw_translucent_fx_pass(
 ) needs { fletch_3d.Draw3D } {
     // Ground contact AO skirts + dome-hugging fluffy velvet grass shells + textured plunge foam
     if !r.terrain.contact_ao_gpu.is_none() {
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 1.0f32, specular: 0.0f32,
-            emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
-        })
-        reset_procedural_material_state()
+        let use_fx_bd = use_hdr && !r.shaders.backdrop_clay.is_none()
+        if use_fx_bd {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.ZERO)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.85f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 5.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        } else {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 1.0f32, specular: 0.0f32,
+                emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+            })
+            reset_procedural_material_state()
+        }
         fletch_3d.draw_mesh_gpu(r.terrain.contact_ao_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        if use_fx_bd {
+            fletch_3d.end_shader_mode_3d()
+        }
     }
     if !r.terrain.grass_shells_gpu.is_none() && !r.shaders.grass_shells.is_none() && !grass_tex.is_none() {
         let _ = fletch_3d.set_shader_3d_texture_slot(r.shaders.grass_shells, 0u32, r.interaction_tex)
@@ -776,14 +808,24 @@ priv fn draw_translucent_fx_pass(
         }
         let use_add_aurora = r.stage.biome == .FrostbiteGlacier || r.stage.biome == .StarlightWhimsy || r.stage.biome == .ObsidianKeep
         if use_add_aurora { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive()) }
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.0f32, roughness: 0.8f32, specular: 0.0f32,
-            emissive: au_tint,
-            emissive_strength: au_str,
-        })
-        reset_procedural_material_state()
+        let use_fx_bd = use_hdr && !r.shaders.backdrop_clay.is_none()
+        if use_fx_bd {
+            let au_lin = rgba_to_linear_vec4(au_tint)
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(au_lin.x, au_lin.y, au_lin.z, au_str))
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", if use_add_aurora { 0.55f32 } else { 0.90f32 })
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 4.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        } else {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.0f32, roughness: 0.8f32, specular: 0.0f32,
+                emissive: au_tint,
+                emissive_strength: au_str,
+            })
+            reset_procedural_material_state()
+        }
         fletch_3d.draw_mesh_gpu(r.kit.aurora_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, au_draw_col)
+        if use_fx_bd { fletch_3d.end_shader_mode_3d() }
         if use_add_aurora { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent()) }
         fletch_3d.set_fog_3d(fog)
     }
@@ -792,15 +834,26 @@ priv fn draw_translucent_fx_pass(
     if wonder_mix > 0.02f32 && (!r.kit.wonder_ribbons_gpu.is_none() || !r.kit.wonder_ribbon_aqua_gpu.is_none()) {
         fletch_3d.set_fog_3d(fletch_3d.Fog3D.off())
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.additive())
+        let use_fx_bd = use_hdr && !r.shaders.backdrop_clay.is_none()
         if !r.kit.wonder_ribbons_gpu.is_none() {
             let gold_shimmer = 0.88f32 + 0.16f32 * std.f32.sin(time_sec * 2.6f32)
-            fletch_3d.set_material_3d(fletch_3d.Material3D {
-                albedo: fletch_core.WHITE,
-                metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
-                emissive: fletch_core.Rgba.rgb(255u8, 206u8, 84u8),
-                emissive_strength: 1.42f32 * wonder_mix * gold_shimmer,
-            })
-            reset_procedural_material_state()
+            let gold_em = fletch_core.Rgba.rgb(255u8, 206u8, 84u8)
+            let gold_str = 1.42f32 * wonder_mix * gold_shimmer
+            if use_fx_bd {
+                let g_lin = rgba_to_linear_vec4(gold_em)
+                let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(g_lin.x, g_lin.y, g_lin.z, gold_str))
+                let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.45f32)
+                let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 4.0f32)
+                fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+            } else {
+                fletch_3d.set_material_3d(fletch_3d.Material3D {
+                    albedo: fletch_core.WHITE,
+                    metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
+                    emissive: gold_em,
+                    emissive_strength: gold_str,
+                })
+                reset_procedural_material_state()
+            }
             let wave_off = math.Vec3.new(std.f32.sin(time_sec * 0.9f32) * 0.42f32, std.f32.cos(time_sec * 1.4f32) * 0.26f32, 0.0f32)
             let wave_sy = 1.0f32 + std.f32.sin(time_sec * 1.7f32) * 0.08f32
             let wave_m = math.Mat4.from_scale_rotation_translation(
@@ -809,16 +862,27 @@ priv fn draw_translucent_fx_pass(
                 wave_off,
             )
             fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbons_gpu, wave_m, fletch_core.TextureId.NONE, fletch_core.Rgba.new(255u8, 244u8, 206u8, (wonder_mix * 218.0f32).to_u8()))
+            if use_fx_bd { fletch_3d.end_shader_mode_3d() }
         }
         if !r.kit.wonder_ribbon_aqua_gpu.is_none() {
             let aqua_shimmer = 0.88f32 + 0.16f32 * std.f32.cos(time_sec * 2.3f32 + 0.9f32)
-            fletch_3d.set_material_3d(fletch_3d.Material3D {
-                albedo: fletch_core.WHITE,
-                metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
-                emissive: fletch_core.Rgba.rgb(44u8, 232u8, 255u8),
-                emissive_strength: 1.48f32 * wonder_mix * aqua_shimmer,
-            })
-            reset_procedural_material_state()
+            let aqua_em = fletch_core.Rgba.rgb(44u8, 232u8, 255u8)
+            let aqua_str = 1.48f32 * wonder_mix * aqua_shimmer
+            if use_fx_bd {
+                let a_lin = rgba_to_linear_vec4(aqua_em)
+                let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.new(a_lin.x, a_lin.y, a_lin.z, aqua_str))
+                let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.45f32)
+                let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 4.0f32)
+                fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+            } else {
+                fletch_3d.set_material_3d(fletch_3d.Material3D {
+                    albedo: fletch_core.WHITE,
+                    metallic: 0.0f32, roughness: 0.25f32, specular: 0.0f32,
+                    emissive: aqua_em,
+                    emissive_strength: aqua_str,
+                })
+                reset_procedural_material_state()
+            }
             let wave_off_aqua = math.Vec3.new(std.f32.sin(time_sec * 0.78f32 + 1.8f32) * 0.46f32, std.f32.cos(time_sec * 1.25f32 + 1.1f32) * 0.24f32, 0.0f32)
             let wave_sy_aqua = 1.0f32 + std.f32.cos(time_sec * 1.55f32) * 0.07f32
             let wave_m_aqua = math.Mat4.from_scale_rotation_translation(
@@ -827,6 +891,7 @@ priv fn draw_translucent_fx_pass(
                 wave_off_aqua,
             )
             fletch_3d.draw_mesh_gpu(r.kit.wonder_ribbon_aqua_gpu, wave_m_aqua, fletch_core.TextureId.NONE, fletch_core.Rgba.new(164u8, 248u8, 255u8, (wonder_mix * 224.0f32).to_u8()))
+            if use_fx_bd { fletch_3d.end_shader_mode_3d() }
         }
         fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
         fletch_3d.set_fog_3d(fog)
@@ -1210,9 +1275,44 @@ priv fn draw_translucent_fx_pass(
             fletch_core.TextureId.NONE,
             fletch_core.WHITE,
         )
+        if use_hdr && !r.shaders.backdrop_clay.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.ZERO)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.5f32)
+            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 4.0f32)
+            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+            fletch_3d.draw_mesh_gpu(
+                r.shared_kit.glint_octa_gpu,
+                math.Mat4.from_scale_rotation_translation(
+                    math.Vec3.splat(0.01f32),
+                    math.Quat.IDENTITY,
+                    math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+                ),
+                fletch_core.TextureId.NONE,
+                fletch_core.WHITE,
+            )
+            fletch_3d.end_shader_mode_3d()
+        }
     }
 
     fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent())
+
+    if r.frame_count <= 1u64 && !r.shared_kit.glint_octa_gpu.is_none() && use_hdr && !r.shaders.backdrop_clay.is_none() {
+        let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.ZERO)
+        let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "fx_albedo_scale", 0.5f32)
+        let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 4.0f32)
+        fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
+        fletch_3d.draw_mesh_gpu(
+            r.shared_kit.glint_octa_gpu,
+            math.Mat4.from_scale_rotation_translation(
+                math.Vec3.splat(0.01f32),
+                math.Quat.IDENTITY,
+                math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+            ),
+            fletch_core.TextureId.NONE,
+            fletch_core.WHITE,
+        )
+        fletch_3d.end_shader_mode_3d()
+    }
 
     // Translucent animated wind & thermal updraft zone ribbons across all 40 campaign wind zones
     if !r.kit.wind_ribbon_gpu.is_none() && r.stage.wind_zones.len() > 0u64 {

@@ -315,6 +315,7 @@ pub const SMW_BACKDROP_CLAY_WGSL: str = "struct Params {
   rim_color: vec4f,
   warm_rim_color: vec4f,
   bounce_color: vec4f,
+  fx_emissive: vec4f,
   wrap: f32,
   env_fill: f32,
   rim_strength: f32,
@@ -322,9 +323,18 @@ pub const SMW_BACKDROP_CLAY_WGSL: str = "struct Params {
   tex_mix: f32,
   wonder_mix: f32,
   backdrop_mode: f32,
+  fx_albedo_scale: f32,
 };
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
+  if (params.backdrop_mode > 3.5) {
+    let col_lin = pow(max(color.xyz, vec3f(0.0)), vec3f(2.2));
+    var fx_rgb = col_lin * params.fx_albedo_scale + params.fx_emissive.xyz * params.fx_emissive.w;
+    if (params.backdrop_mode > 4.5) {
+      fx_rgb = apply_fog(fx_rgb, wpos);
+    }
+    return vec4f(fx_rgb, color.w);
+  }
   let n_raw = normalize(normal);
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
   var n = n_raw;
@@ -1330,7 +1340,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 }
 "
 
-/// 2D fullscreen 8-tap IGN-rotated Vogel-disk linear-depth DoF shader with star/ember anti-firefly clamp.
+/// 2D fullscreen fused SSAO + 4-tap contact shadows + 8-tap IGN-rotated Vogel-disk linear-depth DoF shader with star/ember anti-firefly clamp.
 /// NOTE: Every `sample_tex` / `sample_depth` call stays directly inside `shade` for `fletch_2d` MSL transpiler safety.
 pub const SMW_DOF_2D_WGSL: str = "struct Params {
   focus_dist: f32,
@@ -1339,6 +1349,16 @@ pub const SMW_DOF_2D_WGSL: str = "struct Params {
   max_blur_px: f32,
   z_near: f32,
   z_far: f32,
+  ssao_radius_px: f32,
+  ssao_bias: f32,
+  ssao_strength: f32,
+  contact_strength: f32,
+}
+
+fn dof_ao_tap(d0: f32, ds: f32, bias: f32) -> f32 {
+  let diff = d0 - ds;
+  let ok = diff > bias && diff < 0.25;
+  return select(0.0, clamp((diff - bias) * 16.0, 0.0, 1.0), ok);
 }
 
 fn linearize_z(d: f32, zn: f32, zf: f32) -> f32 {
@@ -1369,14 +1389,40 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   if (z0 > 54.0) {
     return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
+  let inv_res = vec2f(1.0 / max(frame.resolution.x, 1.0), 1.0 / max(frame.resolution.y, 1.0));
+  var ao_mul = 1.0;
+  if (params.ssao_strength > 0.001 || params.contact_strength > 0.001) {
+    let tx = params.ssao_radius_px * inv_res.x;
+    let ty = params.ssao_radius_px * inv_res.y;
+    var occ = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx, 0.0), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx, 0.0), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(0.0, ty), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(0.0, -ty), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.707, ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.707, ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.707, -ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.707, -ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    let ao = clamp(1.0 - (occ * 0.125) * params.ssao_strength, 0.0, 1.0);
+    let sx = 0.65 * tx * 0.5;
+    let sy = 0.76 * ty * 0.5;
+    let cb = params.ssao_bias * 1.5;
+    var cs = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 1.2, sy * 1.2), vec2f(0.0), vec2f(1.0))), cb);
+    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 2.5, sy * 2.5), vec2f(0.0), vec2f(1.0))), cb));
+    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 4.0, sy * 4.0), vec2f(0.0), vec2f(1.0))), cb));
+    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 5.6, sy * 5.6), vec2f(0.0), vec2f(1.0))), cb));
+    let csh = clamp(1.0 - cs * params.contact_strength * 0.65, 0.0, 1.0);
+    ao_mul = ao * csh;
+  }
+  if (params.max_blur_px <= 0.01) {
+    return vec4f(clamp(c0.rgb * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
+  }
   let dz0 = z0 - params.focus_dist;
   let raw_coc = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
   let coc0 = select(raw_coc, smoothstep(0.16, 0.72, raw_coc), dz0 >= 0.0);
   let rad_px = coc0 * params.max_blur_px;
   if (coc0 <= 0.015 || rad_px <= 0.25) {
-    return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
+    return vec4f(clamp(c0.rgb * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
-  let inv_res = vec2f(1.0 / max(frame.resolution.x, 1.0), 1.0 / max(frame.resolution.y, 1.0));
   let rad_uv = inv_res * rad_px;
   let ang0 = fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) * 6.2831853;
   let ca = cos(ang0);
@@ -1418,7 +1464,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let z_7 = linearize_z(sample_depth(u7), params.z_near, params.z_far); let k7 = eval_coc(z_7, params.focus_dist, params.near_range, params.far_range);
   let w7 = select(mix(0.25, 1.0, k7), 0.04, is_bg0 && k7 < 0.08); let c_7 = sample_tex(u7).rgb; acc += c_7 * firefly_scale(c_7, z_7, params.focus_dist) * w7; wsum += w7;
 
-  return vec4f(clamp(acc / max(wsum, 0.001), vec3f(0.0), vec3f(65504.0)), c0.a);
+  return vec4f(clamp((acc / max(wsum, 0.001)) * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
 }
 "
 
@@ -1930,6 +1976,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_vec4(bank.backdrop_clay, "rim_color", rgba_to_linear_vec4(pal.rim_color))
         let _ = fletch_3d.set_shader_3d_vec4(bank.backdrop_clay, "warm_rim_color", rgba_to_linear_vec4(pal.warm_rim_color))
         let _ = fletch_3d.set_shader_3d_vec4(bank.backdrop_clay, "bounce_color", pal.bottom_bounce_color)
+        let _ = fletch_3d.set_shader_3d_vec4(bank.backdrop_clay, "fx_emissive", math.Vec4.ZERO)
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "wrap", if pal.biome_id == "starlight_whimsy" { 0.58f32 } else { 0.44f32 })
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "env_fill", pal.env_fill)
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "rim_strength", pal.rim_intensity)
@@ -1937,6 +1984,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "tex_mix", 0.0f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "wonder_mix", 0.0f32)
         let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "backdrop_mode", 0.0f32)
+        let _ = fletch_3d.set_shader_3d_f32(bank.backdrop_clay, "fx_albedo_scale", 0.0f32)
     }
     if !bank.sky_dome.is_none() {
         let _ = fletch_3d.set_shader_3d_vec4(bank.sky_dome, "zenith_color", rgba_to_linear_vec4(pal.sky_zenith))
@@ -2007,6 +2055,10 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "max_blur_px", 3.8f32)
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_near", 0.2f32)
         let _ = fletch_2d.set_shader_f32(bank.dof_2d, "z_far", 90.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "ssao_radius_px", 11.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "ssao_bias", 0.0014f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "ssao_strength", 0.86f32)
+        let _ = fletch_2d.set_shader_f32(bank.dof_2d, "contact_strength", 0.68f32)
     }
     if !bank.output_grade_2d.is_none() {
         let vig = if pal.biome_id == "obsidian_keep" || pal.biome_id == "starlight_whimsy" { 0.15f32 } else { 0.12f32 }
