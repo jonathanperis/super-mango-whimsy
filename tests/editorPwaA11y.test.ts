@@ -611,15 +611,16 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     await Promise.all(bloodWarmWait);
     expect(cacheMap.has(`${scopeUrl}wasm/mango_web.wasm.gz`)).toBe(true);
     expect(cacheMap.has(`${scopeUrl}data/campaign_stages.json.gz`)).toBe(true);
-    const biomeStore = cacheStores.get('super-mango-whimsy-biomes-__BUILD_HASH__');
+    const biomeStore = cacheStores.get('super-mango-whimsy-biomes-v1');
     expect(biomeStore?.has(`${scopeUrl}wasm/mango_web.wasm.gz`) ?? false).toBe(false);
   });
 
-  test('all 3 HTML entrypoints declare clean Content-Security-Policy meta tags without frame-ancestors', () => {
+  test('all 4 HTML entrypoints declare clean Content-Security-Policy meta tags without frame-ancestors', () => {
     const pages = [
       { file: 'index.html', strictScript: false },
       { file: 'editor/index.html', strictScript: false },
       { file: 'about/index.html', strictScript: false },
+      { file: 'public/404.html', strictScript: false },
     ];
     for (const { file, strictScript } of pages) {
       const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -629,12 +630,26 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
       expect(csp).not.toContain('frame-ancestors');
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("base-uri 'self'");
-      expect(csp).toContain("'wasm-unsafe-eval'");
+      if (file !== 'public/404.html') {
+        expect(csp).toContain("'wasm-unsafe-eval'");
+      }
       if (strictScript) {
         const scriptSrc = csp.match(/script-src\s+([^;]+)/)?.[1] ?? '';
         expect(scriptSrc).not.toContain("'unsafe-inline'");
       }
     }
+  });
+
+  test('vite.config.ts hashes public wasm, campaign manifest, and asset directories into SW build stamp', () => {
+    const viteSrc = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
+    expect(viteSrc).toContain("pushFileHash('wasm/mango_web.wasm.gz')");
+    expect(viteSrc).toContain("campaign_stages.json");
+    expect(viteSrc).toContain("walkPublicDir('models')");
+    expect(viteSrc).toContain("walkPublicDir('textures')");
+    expect(viteSrc).toContain("walkPublicDir('audio')");
+    const swSrc = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
+    expect(swSrc).toContain("const BIOME_CACHE_NAME = 'super-mango-whimsy-biomes-v1';");
+    expect(swSrc).toContain('priorAppCaches.slice(-2)');
   });
 
   test('src/web-blood/studioShell.ts registers ../sw.js cleanly and exposes getPwaStatus()', () => {

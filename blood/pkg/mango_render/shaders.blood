@@ -612,8 +612,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
     let to_sun_x = az + 0.48;
     let to_sun_y = h - 0.09;
-    let ray_ang = atan2(to_sun_y, to_sun_x);
     let ray_dist = sqrt(to_sun_x * to_sun_x + to_sun_y * to_sun_y);
+    let ray_ang = select(0.0, atan2(to_sun_y, to_sun_x), ray_dist > 1e-5);
     let b1 = 0.5 + 0.5 * sin(ray_ang * 5.0 + t * 0.09);
     let b2 = 0.5 + 0.5 * sin(ray_ang * 9.0 - t * 0.07 + 1.2);
     let beam_bundle = 0.35 + (b1 * b1) * 0.42 + (b2 * b2) * 0.23;
@@ -1386,7 +1386,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 6.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.20;
   let dsun = length(uv - sun);
   let scatter = exp(-dsun * 2.85);
-  let beam_ang = atan2(uv.y - sun.y, uv.x - sun.x);
+  let beam_ang = select(0.0, atan2(uv.y - sun.y, uv.x - sun.x), dsun > 1e-5);
   let beam_mod = 0.68 + 0.32 * sin(beam_ang * 14.0 + frame.time * 0.25);
   let upper = 1.0 - smoothstep(0.04, 0.74, uv.y);
   let shaft = clamp((vis * 0.173913) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);
@@ -1639,7 +1639,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 0.88, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.25;
       if (vis > 0.001) {
         let scatter = exp(-dsun * 2.85);
-        let beam_ang = atan2(uv.y - sun.y, uv.x - sun.x);
+        let beam_ang = select(0.0, atan2(uv.y - sun.y, uv.x - sun.x), dsun > 1e-5);
         let beam_mod = 0.68 + 0.32 * sin(beam_ang * 14.0 + frame.time * 0.25);
         let upper = 1.0 - smoothstep(0.04, 0.74, uv.y);
         let shaft = clamp((vis * 0.244898) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);

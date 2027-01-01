@@ -134,6 +134,7 @@ pub struct DioramaRenderer {
     pub bridge_last_rider: Vec<i32> = []
     pub last_patched_tex_count: u64 = 0u64
     pub last_patched_model_count: u64 = 0u64
+    pub last_patched_bank_rev: u64 = 0u64
     pub handles: ResolvedAssetHandles = ResolvedAssetHandles.empty()
     pub scratch: RenderScratch = RenderScratch.new()
 }
@@ -156,6 +157,7 @@ pub struct ResolvedAssetHandles {
     pub models_len: u64
     pub skinned_len: u64
     pub tex_len: u64
+    pub bank_rev: u64 = 0u64
     pub biome_id: str
     pub m_coin: Option<u64>
     pub m_wonder_coin: Option<u64>
@@ -227,7 +229,7 @@ pub struct ResolvedAssetHandles {
 
 pub fn ResolvedAssetHandles.empty() -> ResolvedAssetHandles {
     ResolvedAssetHandles {
-        valid: false, models_len: 0u64, skinned_len: 0u64, tex_len: 0u64, biome_id: "",
+        valid: false, models_len: 0u64, skinned_len: 0u64, tex_len: 0u64, bank_rev: 0u64, biome_id: "",
         m_coin: .None, m_wonder_coin: .None, m_star: .None, m_wonder_bud: .None, m_wonder_flower: .None,
         m_wonder_seed: .None, m_last_star: .None, m_stone_arch: .None, m_bouncepad: .None, m_float_platform: .None,
         m_bridge_plank: .None, m_bridge_post: .None, m_bridge_anchor_bracket: .None, m_waterwheel: .None,
@@ -253,13 +255,15 @@ pub fn ResolvedAssetHandles.refresh_if_needed(mut h: ResolvedAssetHandles, bank:
     let ml = bank.models.len()
     let sl = bank.skinned.len()
     let tl = bank.textures.len()
-    if h.valid && h.models_len == ml && h.skinned_len == sl && h.tex_len == tl && h.biome_id == pal.biome_id {
+    let rv = bank.revision
+    if h.valid && h.bank_rev == rv && h.models_len == ml && h.skinned_len == sl && h.tex_len == tl && h.biome_id == pal.biome_id {
         return
     }
     h.valid = true
     h.models_len = ml
     h.skinned_len = sl
     h.tex_len = tl
+    h.bank_rev = rv
     h.biome_id = pal.biome_id.clone()
     h.m_coin = bank.find_model_idx("coin")
     h.m_wonder_coin = bank.find_model_idx("wonder_coin")
@@ -1130,19 +1134,24 @@ priv fn render_frame_core(
 ) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let mango_x_px = pose.x_px
     let mango_y_px = pose.y_px
-    let dt_fx = std.f32.clamp(time_sec - r.last_time_sec, 0.0f32, 0.05f32)
+    let dt_fx = if r.last_time_sec < 0.0f32 {
+        1.0f32 / 60.0f32
+    } else {
+        std.f32.clamp(time_sec - r.last_time_sec, 0.0f32, 0.05f32)
+    }
     r.last_time_sec = time_sec
     let step_fx = if dt_fx > 0.0001f32 { dt_fx } else { 1.0f32 / 60.0f32 }
-    // Sync biome-specific spider carapace palette once per stage load & patch PBR normal maps when textures register
+    // Sync biome-specific spider carapace palette once per stage load & patch PBR normal maps when textures/models change
     if !r.spider_biome_synced {
         if bank.recolor_spider_for_biome(r.stage.biome) {
             r.spider_biome_synced = true
         }
     }
-    if bank.textures.len() != r.last_patched_tex_count || bank.models.len() != r.last_patched_model_count {
+    if bank.revision != r.last_patched_bank_rev || bank.textures.len() != r.last_patched_tex_count || bank.models.len() != r.last_patched_model_count {
         bank.patch_prop_pbr_maps()
         r.last_patched_tex_count = bank.textures.len()
         r.last_patched_model_count = bank.models.len()
+        r.last_patched_bank_rev = bank.revision
     }
     r.handles.refresh_if_needed(bank, r.palette)
     // Update all visible skinned GLB poses BEFORE any shadow or render pass so zero mid-frame GPU stalls occur
@@ -1454,26 +1463,39 @@ priv fn render_frame_core(
     r.fx_flame_t = r.fx_flame_t + step_fx
     if r.fx_flame_t >= 0.18f32 {
         r.fx_flame_t = 0.0f32
-        let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
-        for fi in 0..r.stage.fire_flames.len() {
-            let x = mango_core.wx(r.stage.fire_flames[fi].to_f64()).to_f32()
-            if x >= fx_lo && x <= fx_hi {
-                let fy = floor_top_y + 0.18f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + fi.to_f32())) * 0.22f32
-                if r.fx_flame_tele > 0.72f32 {
-                    r.particles.emit_flame_vortex(x, fy, FLOOR_Z_CENTER + 0.08f32, true)
-                } else {
-                    r.particles.emit_flame_spark(x, fy, FLOOR_Z_CENTER + 0.08f32, true)
+        if use_live && fw.flames.len() > 0u64 {
+            for fi in 0..fw.flames.len() {
+                let fl = fw.flames[fi]
+                if fl.state != 0u8 && fl.pos.x >= fx_lo && fl.pos.x <= fx_hi {
+                    if r.fx_flame_tele > 0.72f32 {
+                        r.particles.emit_flame_vortex(fl.pos.x, fl.pos.y, FLOOR_Z_CENTER + 0.08f32, fl.is_fire)
+                    } else {
+                        r.particles.emit_flame_spark(fl.pos.x, fl.pos.y, FLOOR_Z_CENTER + 0.08f32, fl.is_fire)
+                    }
                 }
             }
-        }
-        for fi in 0..r.stage.blue_flames.len() {
-            let x = mango_core.wx(r.stage.blue_flames[fi].to_f64()).to_f32()
-            if x >= fx_lo && x <= fx_hi {
-                let fy = floor_top_y + 0.12f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + fi.to_f32() + 0.8f32)) * 1.6f32
-                if r.fx_flame_tele > 0.72f32 {
-                    r.particles.emit_flame_vortex(x, fy, FLOOR_Z_CENTER + 0.08f32, false)
-                } else {
-                    r.particles.emit_flame_spark(x, fy, FLOOR_Z_CENTER + 0.08f32, false)
+        } else {
+            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+            for fi in 0..r.stage.fire_flames.len() {
+                let x = mango_core.wx(r.stage.fire_flames[fi].to_f64()).to_f32()
+                if x >= fx_lo && x <= fx_hi {
+                    let fy = floor_top_y + 0.18f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.4f32 + fi.to_f32())) * 0.22f32
+                    if r.fx_flame_tele > 0.72f32 {
+                        r.particles.emit_flame_vortex(x, fy, FLOOR_Z_CENTER + 0.08f32, true)
+                    } else {
+                        r.particles.emit_flame_spark(x, fy, FLOOR_Z_CENTER + 0.08f32, true)
+                    }
+                }
+            }
+            for fi in 0..r.stage.blue_flames.len() {
+                let x = mango_core.wx(r.stage.blue_flames[fi].to_f64()).to_f32()
+                if x >= fx_lo && x <= fx_hi {
+                    let fy = floor_top_y + 0.12f32 + std.f32.max(0.0f32, std.f32.sin(time_sec * 2.8f32 + fi.to_f32() + 0.8f32)) * 1.6f32
+                    if r.fx_flame_tele > 0.72f32 {
+                        r.particles.emit_flame_vortex(x, fy, FLOOR_Z_CENTER + 0.08f32, false)
+                    } else {
+                        r.particles.emit_flame_spark(x, fy, FLOOR_Z_CENTER + 0.08f32, false)
+                    }
                 }
             }
         }
@@ -1692,7 +1714,7 @@ priv fn render_frame_core(
             if use_live {
                 for mi in 0..fw.moving_plats.len() {
                     let mp: view mango_core.FwMovingPlat = fw.moving_plats[mi]
-                    if !mp.active || mp.is_bridge || !mango_core.fw_channel_visible(fw, mp.channel) { continue }
+                    if !mp.active || mp.is_bridge || !mango_core.fw_entity_signal_visible(fw, mp.uid_hash, mp.channel) { continue }
                     let mp_pos = fw.lerp_moving_plat_pos(mi)
                     let x_l = mp_pos.x - mp.half_ext.x
                     let x_r = mp_pos.x + mp.half_ext.x
@@ -2025,7 +2047,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     }
     apply_atmosphere_overrides_to_palette(mut palette, stage.atmosphere)
     r.shaders.apply_biome_palette(palette)
-    r.shaders.apply_water_gaps(r.terrain.gap_centers_x)
+    r.interaction.reset()
     r.interaction_force_upload = true
     let avoid_xs = collect_flora_avoid_xs_px(stage)
     let terrain = build_stage_terrain_gpu_for_stage(stage, palette, avoid_xs)
@@ -2051,10 +2073,12 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.fx_fish_prev_y = []
     let same_env = !r.env_map_tex.is_none()
         && r.palette.biome_id == palette.biome_id
-        && r.palette.sky_zenith == palette.sky_zenith
-        && r.palette.sky_mid == palette.sky_mid
-        && r.palette.sky_horizon == palette.sky_horizon
-        && r.palette.sky_valley == palette.sky_valley
+        && r.palette.hemi_sky == palette.hemi_sky
+        && r.palette.hemi_ground == palette.hemi_ground
+        && r.palette.sun_color == palette.sun_color
+        && r.palette.rim_color == palette.rim_color
+        && r.palette.sun_dir == palette.sun_dir
+        && std.f32.abs(r.palette.env_fill - palette.env_fill) < 0.001f32
     if !same_env {
         if !r.env_map_tex.is_none() {
             let _ = fletch_2d.unload_texture(r.env_map_tex)
@@ -2068,8 +2092,12 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.stage = move stage
     r.sync_dynamic_rts()
     r.last_interaction_x = -9999.0
-    r.last_time_sec = 0.0f32
-    r.frame_count = 0u64
+    r.last_time_sec = -1.0f32
+    r.shake_amp = 0.0f32
+    r.cloud_drift_phase = 0.0f32
+    if r.frame_count < 2u64 {
+        r.frame_count = 0u64
+    }
     r.bloom_rings.clear()
     r.trail_head = 0u64
     r.trail_len = 0u64
@@ -2110,10 +2138,12 @@ pub fn DioramaRenderer.apply_live_lighting(mut r: DioramaRenderer, lighting: man
     r.interaction_force_upload = true
     let same_env = !r.env_map_tex.is_none()
         && r.palette.biome_id == palette.biome_id
-        && r.palette.sky_zenith == palette.sky_zenith
-        && r.palette.sky_mid == palette.sky_mid
-        && r.palette.sky_horizon == palette.sky_horizon
-        && r.palette.sky_valley == palette.sky_valley
+        && r.palette.hemi_sky == palette.hemi_sky
+        && r.palette.hemi_ground == palette.hemi_ground
+        && r.palette.sun_color == palette.sun_color
+        && r.palette.rim_color == palette.rim_color
+        && r.palette.sun_dir == palette.sun_dir
+        && std.f32.abs(r.palette.env_fill - palette.env_fill) < 0.001f32
     if !same_env {
         if !r.env_map_tex.is_none() {
             let _ = fletch_2d.unload_texture(r.env_map_tex)
@@ -2273,6 +2303,7 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
 
 /// Resizes offscreen HDR/post/bloom render targets in place without tearing down shaders, terrain, kits, or env maps.
 pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fletch_2d.Draw } {
+    if w == 0u32 || h == 0u32 { return }
     if r.config.width == w && r.config.height == h { return }
     r.config.width = w
     r.config.height = h

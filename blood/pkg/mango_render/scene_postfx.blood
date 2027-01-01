@@ -395,7 +395,9 @@ priv fn render_postfx_pipeline(
     }
 
     // 7. Fused Dual-Kawase bloom composite + linearized AgX tonemapping + vignette (via Fletch beta.16 sample_aux(0))
-    if !r.rt_post_a.is_none() {
+    let is_sub_rect_top = dst.x != 0.0f32 || dst.y != 0.0f32 || dst.w != full_dst.w || dst.h != full_dst.h
+    let can_direct_grade = !r.shaders.output_grade_2d.is_none() && !r.config.enable_fxaa && !r.config.enable_cas && !is_sub_rect_top
+    if !r.rt_post_a.is_none() || can_direct_grade {
         let vig = if r.stage.biome == .ObsidianKeep || r.stage.biome == .StarlightWhimsy { 0.15f32 } else { 0.12f32 }
         if !r.shaders.output_grade_2d.is_none() {
             let bloom_tex = fletch_core.TextureId.NONE
@@ -445,8 +447,22 @@ priv fn render_postfx_pipeline(
             }
             let next_rt = if !r.rt_post_srgb.is_none() {
                 r.rt_post_srgb
+            } else if !cur_is_a && !r.rt_post_a.is_none() {
+                r.rt_post_a
+            } else if cur_is_a && !r.rt_post_b.is_none() {
+                r.rt_post_b
+            } else if r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() {
+                r.rt_post_extra[0]
             } else {
-                pick_post_rt(r, cur_is_a, web_post_idx)
+                fletch_core.RenderTextureId.NONE
+            }
+            if next_rt.is_none() {
+                if !bloom_tex.is_none() {
+                    fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
+                }
+                fletch_2d.draw_shader_texture_depth(r.shaders.output_grade_2d, post_tex, fletch_2d.render_texture_depth(r.rt_scene), dst, time_sec, 0.0f32)
+                fletch_2d.clear_shader_aux_textures()
+                return
             }
             web_post_idx = web_post_idx + 1u64
             fletch_2d.begin_texture_mode(next_rt)
@@ -471,8 +487,16 @@ priv fn render_postfx_pipeline(
                 }
                 let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() {
                     r.rt_post_extra[0]
+                } else if !cur_is_a && !r.rt_post_a.is_none() {
+                    r.rt_post_a
+                } else if cur_is_a && !r.rt_post_b.is_none() {
+                    r.rt_post_b
                 } else {
-                    pick_post_rt(r, cur_is_a, web_post_idx)
+                    fletch_core.RenderTextureId.NONE
+                }
+                if fxaa_rt.is_none() {
+                    fletch_2d.draw_shader_texture(r.shaders.fxaa_cas_2d, post_tex, dst, time_sec, 0.0f32)
+                    return
                 }
                 fletch_2d.begin_texture_mode(fxaa_rt)
                 fletch_2d.clear_background(fletch_core.BLACK)
@@ -489,8 +513,16 @@ priv fn render_postfx_pipeline(
                 }
                 let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() {
                     r.rt_post_extra[0]
+                } else if !cur_is_a && !r.rt_post_a.is_none() {
+                    r.rt_post_a
+                } else if cur_is_a && !r.rt_post_b.is_none() {
+                    r.rt_post_b
                 } else {
-                    pick_post_rt(r, cur_is_a, web_post_idx)
+                    fletch_core.RenderTextureId.NONE
+                }
+                if fxaa_rt.is_none() {
+                    fletch_2d.draw_postfx(fxaa_pass, post_tex, dst, time_sec)
+                    return
                 }
                 web_post_idx = web_post_idx + 1u64
                 fletch_2d.begin_texture_mode(fxaa_rt)

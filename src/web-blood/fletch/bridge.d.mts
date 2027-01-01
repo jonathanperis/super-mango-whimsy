@@ -138,7 +138,7 @@ export interface M15WebRenderer {
     palettesF32: Float32Array | null,
     bindings: M15SkinBinding[],
   ) => void;
-  renderPrepared: (exports: Record<string, unknown>, scratch: M15Scratch) => unknown;
+  renderPrepared: (exports: Record<string, unknown>, scratch: M15Scratch, opts?: { replay?: boolean }) => unknown;
   render: (exports: Record<string, unknown>, scratch: M15Scratch, tick: number) => unknown;
   dispose: () => void;
 }
@@ -187,6 +187,7 @@ export function createM15WebRenderer(opts: {
   preferredBackend?: 'auto' | 'webgpu' | 'webgl2';
   allowSoftwareAdapter?: boolean;
   fallbackOnLost?: boolean;
+  rebuildOnContextRestored?: boolean;
   onFallback?: (info: { backend: 'webgl2'; canvas: HTMLCanvasElement; previousCanvas: HTMLCanvasElement; info: unknown }) => void;
   onDeviceLost?: (info: unknown) => void;
   onUncapturedError?: (ev: unknown) => void;

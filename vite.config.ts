@@ -210,6 +210,7 @@ function fnv1aHexBytes(input: Uint8Array): string {
 function serviceWorkerVersionPlugin(): Plugin {
   let rootDir = '.';
   let outDir = 'dist';
+  let bundleParts: string[] = [];
   let buildStamp = '';
   return {
     name: 'super-mango-sw-version',
@@ -219,7 +220,7 @@ function serviceWorkerVersionPlugin(): Plugin {
       outDir = config.build.outDir;
     },
     generateBundle(_options, bundle) {
-      const parts: string[] = [];
+      bundleParts = [];
       for (const fileName of Object.keys(bundle).sort()) {
         const item = bundle[fileName];
         const contentHash =
@@ -234,15 +235,18 @@ function serviceWorkerVersionPlugin(): Plugin {
             : typeof item.source === 'string'
               ? item.source.length
               : item.source.byteLength;
-        parts.push(`${fileName}:${size}:${contentHash}`);
+        bundleParts.push(`${fileName}:${size}:${contentHash}`);
       }
-      buildStamp = fnv1aHex(parts.join('|'));
+      buildStamp = fnv1aHex(bundleParts.join('|'));
     },
     async closeBundle() {
       const fsMod = 'node:' + 'fs';
       const pathMod = 'node:' + 'path';
       const fs = (await import(/* @vite-ignore */ fsMod)) as {
         existsSync(p: string): boolean;
+        readdirSync(p: string): string[];
+        statSync(p: string): { isDirectory(): boolean; size: number };
+        readFileSync(p: string): Uint8Array;
         readFileSync(p: string, enc: string): string;
         writeFileSync(p: string, data: string, enc: string): void;
       };
@@ -250,9 +254,43 @@ function serviceWorkerVersionPlugin(): Plugin {
         resolve(...segs: string[]): string;
         join(...segs: string[]): string;
       };
+      const publicDir = path.resolve(rootDir, 'public');
+      const allParts = [...bundleParts];
+      const pushFileHash = (relPath: string) => {
+        const abs = path.join(publicDir, relPath);
+        if (!fs.existsSync(abs)) return;
+        const st = fs.statSync(abs);
+        if (st.isDirectory()) return;
+        const bytes = fs.readFileSync(abs);
+        allParts.push(`public/${relPath}:${bytes.byteLength}:${fnv1aHexBytes(bytes)}`);
+      };
+      const walkPublicDir = (relDir: string) => {
+        const absDir = path.join(publicDir, relDir);
+        if (!fs.existsSync(absDir)) return;
+        const entries = [...fs.readdirSync(absDir)].sort();
+        for (const entry of entries) {
+          const rel = relDir ? `${relDir}/${entry}` : entry;
+          const abs = path.join(publicDir, rel);
+          const st = fs.statSync(abs);
+          if (st.isDirectory()) {
+            walkPublicDir(rel);
+          } else {
+            pushFileHash(rel);
+          }
+        }
+      };
+      pushFileHash('wasm/mango_web.wasm.gz');
+      if (fs.existsSync(path.join(publicDir, 'data'))) {
+        for (const entry of [...fs.readdirSync(path.join(publicDir, 'data'))].sort()) {
+          if (entry.startsWith('campaign_stages.json')) pushFileHash(`data/${entry}`);
+        }
+      }
+      walkPublicDir('models');
+      walkPublicDir('textures');
+      walkPublicDir('audio');
       const swPath = path.join(path.resolve(rootDir, outDir), 'sw.js');
       if (!fs.existsSync(swPath)) return;
-      const stamp = buildStamp || 'static00';
+      const stamp = allParts.length > 0 ? fnv1aHex(allParts.sort().join('|')) : (buildStamp || 'static00');
       const src = fs.readFileSync(swPath, 'utf8');
       fs.writeFileSync(swPath, src.replaceAll('__BUILD_HASH__', stamp), 'utf8');
     },

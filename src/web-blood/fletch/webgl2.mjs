@@ -2065,7 +2065,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         c2dProgCache.delete(skey);
       }
     }
-    c2dSrcStaging = src;
+    if (src && src.byteLength > 0) c2dSrcStaging = src;
     const nextC2d = drawsBytes ? (drawsBytes instanceof Uint8Array ? drawsBytes : new Uint8Array(drawsBytes)) : EMPTY_U8;
     if (nextC2d.buffer !== c2dDrawsStaging.buffer || nextC2d.byteOffset !== c2dDrawsStaging.byteOffset || nextC2d.byteLength !== c2dDrawsStaging.byteLength || c2dDrawsU32.buffer !== nextC2d.buffer) {
       c2dDrawsStaging = nextC2d;
@@ -2200,7 +2200,33 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     }
   };
 
-  const renderPreparedGl = (e, s) => {
+  const snapSkinSd3Map = new Map();
+  const snapSkinD3xMap = new Map();
+  let snapTb3VertCount = 0;
+  let snapExt3dPalCount = 0;
+  let snapExt3dDrawIdx = null;
+  let snapHasExt3d = false;
+  const renderPreparedGl = (e, s, opts) => {
+    const isReplay = Boolean(opts && opts.replay);
+    if (isReplay) {
+      tb3VertCount = snapTb3VertCount;
+      skinSd3Map.clear();
+      for (const [k, v] of snapSkinSd3Map) skinSd3Map.set(k, v);
+      skinD3xMap.clear();
+      for (const [k, v] of snapSkinD3xMap) skinD3xMap.set(k, v);
+      ext3dPalCount = snapExt3dPalCount;
+      ext3dDrawIdx = snapExt3dDrawIdx;
+      hasExt3dPending = snapHasExt3d;
+    } else {
+      snapTb3VertCount = tb3VertCount;
+      snapSkinSd3Map.clear();
+      for (const [k, v] of skinSd3Map) snapSkinSd3Map.set(k, v);
+      snapSkinD3xMap.clear();
+      for (const [k, v] of skinD3xMap) snapSkinD3xMap.set(k, v);
+      snapExt3dPalCount = ext3dPalCount;
+      snapExt3dDrawIdx = ext3dDrawIdx;
+      snapHasExt3d = hasExt3dPending;
+    }
       if (lost || disposed || gl.isContextLost()) return null;
       if (!getViews) getViews = makeMemViews(e.memory);
       const mv = getViews();

@@ -1,6 +1,6 @@
 /* Build-versioned offline PWA Service Worker for Super Mango Whimsy 3D Diorama. */
 const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';
-const BIOME_CACHE_NAME = 'super-mango-whimsy-biomes-__BUILD_HASH__';
+const BIOME_CACHE_NAME = 'super-mango-whimsy-biomes-v1';
 const MAX_BIOME_CACHE_ENTRIES = 160;
 const MAX_CACHE_URLS_PER_MSG = 64;
 const CANONICAL_NAV_KEYS = new Set([
@@ -74,13 +74,13 @@ self.addEventListener('activate', (event) => {
     ])
       .then(([keys, clients]) => {
         const keep = new Set([CACHE_NAME, BIOME_CACHE_NAME]);
-        // Keep the most recent prior app cache while open tabs may still lazy-load its hashed chunks.
+        // Keep the 2 most recent prior app caches while open tabs may still lazy-load their hashed chunks.
         if (Array.isArray(clients) && clients.length > 0) {
           const priorAppCaches = keys
             .filter((k) => k.startsWith('super-mango-whimsy-') && !k.startsWith('super-mango-whimsy-biomes-') && k !== CACHE_NAME)
             .sort();
-          if (priorAppCaches.length > 0) {
-            keep.add(priorAppCaches[priorAppCaches.length - 1]);
+          for (const prev of priorAppCaches.slice(-2)) {
+            keep.add(prev);
           }
         }
         return Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k)));

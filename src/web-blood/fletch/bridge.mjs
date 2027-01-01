@@ -950,7 +950,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     for (const skey of c2dShaderCache.keys()) {
       if (!alive.has(skey)) c2dShaderCache.delete(skey);
     }
-    c2dSrcStaging = src;
+    if (src && src.byteLength > 0) c2dSrcStaging = src;
     const nextC2d = drawsBytes ? (drawsBytes instanceof Uint8Array ? drawsBytes : new Uint8Array(drawsBytes)) : EMPTY_U8;
     if (nextC2d.buffer !== c2dDrawsStaging.buffer || nextC2d.byteOffset !== c2dDrawsStaging.byteOffset || nextC2d.byteLength !== c2dDrawsStaging.byteLength || c2dDrawsU32.buffer !== nextC2d.buffer) {
       c2dDrawsStaging = nextC2d;
@@ -1175,7 +1175,33 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
     return shadowView;
   };
 
-  const renderPreparedGpu = (e, s) => {
+  const snapSkinSd3Map = new Map();
+  const snapSkinD3xMap = new Map();
+  let snapTb3VertCount = 0;
+  let snapExt3dPalCount = 0;
+  let snapExt3dDrawIdx = null;
+  let snapHasExt3d = false;
+  const renderPreparedGpu = (e, s, opts) => {
+    const isReplay = Boolean(opts && opts.replay);
+    if (isReplay) {
+      tb3VertCount = snapTb3VertCount;
+      skinSd3Map.clear();
+      for (const [k, v] of snapSkinSd3Map) skinSd3Map.set(k, v);
+      skinD3xMap.clear();
+      for (const [k, v] of snapSkinD3xMap) skinD3xMap.set(k, v);
+      ext3dPalCount = snapExt3dPalCount;
+      ext3dDrawIdx = snapExt3dDrawIdx;
+      hasExt3dPending = snapHasExt3d;
+    } else {
+      snapTb3VertCount = tb3VertCount;
+      snapSkinSd3Map.clear();
+      for (const [k, v] of skinSd3Map) snapSkinSd3Map.set(k, v);
+      snapSkinD3xMap.clear();
+      for (const [k, v] of skinD3xMap) snapSkinD3xMap.set(k, v);
+      snapExt3dPalCount = ext3dPalCount;
+      snapExt3dDrawIdx = ext3dDrawIdx;
+      snapHasExt3d = hasExt3dPending;
+    }
       if (lost || disposed) return null;
       if (!getViews) getViews = makeMemViews(e.memory);
       const mv = getViews();
@@ -2324,6 +2350,7 @@ export async function createM15WebRenderer({
   preferredBackend = "auto",
   allowSoftwareAdapter = false,
   fallbackOnLost = true,
+  rebuildOnContextRestored = true,
   onFallback = null,
   onDeviceLost = null,
   onUncapturedError = null,
@@ -2342,7 +2369,7 @@ export async function createM15WebRenderer({
   const tryCreateGl = (c) => { try { return glMod.createM15WebGl2Backend(c, curW, curH, glOpts, GL2_SHARED); } catch { return null; } };
   const handleContextRestored = (ev) => {
     let ok = true;
-    if (!disposed && active?.name === "webgl2" && glMod) {
+    if (rebuildOnContextRestored && !disposed && active?.name === "webgl2" && glMod) {
       try { active.dispose(); } catch {}
       const rebuilt = tryCreateGl(activeCanvas);
       if (rebuilt) active = rebuilt;
@@ -2440,6 +2467,7 @@ export async function mountM15Web({
   preferredBackend = "auto",
   allowSoftwareAdapter = false,
   fallbackOnLost = true,
+  rebuildOnContextRestored = true,
   onFallback = null,
   onDeviceLost = null,
   onUncapturedError = null,

@@ -341,7 +341,7 @@ export class BloodWebAudio {
           if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
             void ctx.suspend().catch(() => {});
           }
-        } else if (this.unlocked && !this.muted && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        } else if (this.unlocked && !this.muted && this.isContextResumable(ctx) && typeof ctx.resume === 'function') {
           void ctx.resume()
             .then(() => {
               if (!this.disposed && this.ctx?.state === 'running') {

@@ -377,6 +377,7 @@ pub struct AssetBank {
     pub model_load_failures: u32
     pub tex_load_failures: u32
     pub last_load_error: str
+    pub revision: u64 = 0u64
 }
 
 pub fn AssetBank.new() -> AssetBank {
@@ -387,6 +388,7 @@ pub fn AssetBank.new() -> AssetBank {
         model_load_failures: 0u32,
         tex_load_failures: 0u32,
         last_load_error: "",
+        revision: 0u64,
     }
 }
 
@@ -427,6 +429,7 @@ pub fn AssetBank.find_texture(bank: view AssetBank, key: str) -> fletch_core.Tex
 }
 
 pub fn AssetBank.register_texture_id(mut bank: AssetBank, key: str, id: fletch_core.TextureId) needs { fletch_2d.Draw } {
+    bank.revision = bank.revision + 1u64
     for i in 0..bank.textures.len() {
         if bank.textures[i].key == key {
             if !bank.textures[i].id.is_none() && bank.textures[i].id != id {
@@ -491,6 +494,7 @@ priv fn upsert_model(mut bank: AssetBank, move model: GpuModel) needs { fletch_2
     let target = model.key.clone()
     remove_static_model_by_key(mut bank, target)
     bank.models.push(move model)
+    bank.revision = bank.revision + 1u64
 }
 
 priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
@@ -517,6 +521,7 @@ priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fl
         }
     }
     bank.skinned.push(move asset)
+    bank.revision = bank.revision + 1u64
 }
 
 /// Parses and uploads a binary glTF 2.0 (`.glb`, including `EXT_meshopt_compression`) into retained GPU meshes.
@@ -994,7 +999,7 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
     let skin_mats: Vec<math.Mat4> = Vec.filled(ncount, math.Mat4.IDENTITY)
 
     let rparts: Vec<SkinnedPartRuntime> = []
-    let is_spider = key == "spider"
+    let is_spider = key == "spider" || key == "jumping_spider"
     let (sp_dark, sp_bright) = spider_carapace_palette(.SunpetalMeadow)
     for i in 0..anim.parts.len() {
         let base_m = anim.parts[i].base_mesh.clone()
@@ -1202,7 +1207,7 @@ pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core
     let keys: [str; 2] = ["spider", "jumping_spider"]
     for ki in 0..2u64 {
         if bank.find_skinned_idx(keys[ki]) is .Some(idx) {
-            let recolor_verts = keys[ki] == "spider"
+            let recolor_verts = keys[ki] == "spider" || keys[ki] == "jumping_spider"
             for part in mut bank.skinned[idx].parts {
                 if part.material.roughness > 0.08f32 {
                     part.material = fletch_3d.Material3D {
@@ -1535,7 +1540,7 @@ pub fn AssetBank.register_rgba8_retained(
     srgb: bool,
     rgba: [u8],
 ) -> bool needs { fletch_2d.Draw } {
-    if width == 0u32 || height == 0u32 {
+    if width == 0u32 || height == 0u32 || width > 8192u32 || height > 8192u32 {
         bank.tex_load_failures = bank.tex_load_failures + 1u32
         bank.last_load_error = "RgbaInvalidDims"
         return false
@@ -1970,12 +1975,12 @@ pub fn AssetBank.populate_web_minimal_fallbacks(mut bank: AssetBank) needs { fle
     let white_h = fletch_2d.load_texture_from_image(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(128u8, 128u8, 128u8)))
     let earth_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(199u8, 145u8, 117u8)))
     let wood_tex = fletch_2d.load_texture_srgb(fletch_2d.gen_image_color(2u32, 2u32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)))
-    bank.textures.push(TextureEntry { key: "craft_clay_detail_normal", id: flat_nrm })
-    bank.textures.push(TextureEntry { key: "grass_turf_albedo", id: grass_tex })
-    bank.textures.push(TextureEntry { key: "waterfall_cascade", id: casc_tex })
-    bank.textures.push(TextureEntry { key: "organic_earth_height", id: white_h })
-    bank.textures.push(TextureEntry { key: "organic_earth_albedo", id: earth_tex })
-    bank.textures.push(TextureEntry { key: "carved_wood_albedo", id: wood_tex })
+    bank.register_texture_id("craft_clay_detail_normal", flat_nrm)
+    bank.register_texture_id("grass_turf_albedo", grass_tex)
+    bank.register_texture_id("waterfall_cascade", casc_tex)
+    bank.register_texture_id("organic_earth_height", white_h)
+    bank.register_texture_id("organic_earth_albedo", earth_tex)
+    bank.register_texture_id("carved_wood_albedo", wood_tex)
 }
 
 /// Populates lightweight procedural `32×32` textures & meshes so pure `Headless.Software` tests
@@ -1992,44 +1997,54 @@ pub fn AssetBank.populate_procedural_fallbacks(mut bank: AssetBank) needs { flet
     fletch_2d.set_texture_wrap(casc_tex, .Repeat)
     fletch_2d.set_texture_wrap(earth_tex, .Repeat)
     fletch_2d.set_texture_wrap(wood_tex, .Repeat)
-    bank.textures.push(TextureEntry { key: "craft_clay_detail_normal", id: flat_nrm })
-    bank.textures.push(TextureEntry { key: "grass_turf_albedo", id: grass_tex })
-    bank.textures.push(TextureEntry { key: "waterfall_cascade", id: casc_tex })
-    bank.textures.push(TextureEntry { key: "organic_earth_height", id: white_h })
-    bank.textures.push(TextureEntry { key: "organic_earth_albedo", id: earth_tex })
-    bank.textures.push(TextureEntry { key: "carved_wood_albedo", id: wood_tex })
+    bank.register_texture_id("craft_clay_detail_normal", flat_nrm)
+    bank.register_texture_id("grass_turf_albedo", grass_tex)
+    bank.register_texture_id("waterfall_cascade", casc_tex)
+    bank.register_texture_id("organic_earth_height", white_h)
+    bank.register_texture_id("organic_earth_albedo", earth_tex)
+    bank.register_texture_id("carved_wood_albedo", wood_tex)
 
-    bank.models.push(make_single_part_model("mountain_alpine", fletch_3d.gen_mesh_cone(1.0f32, 1.5f32, 10u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8)), fletch_core.Rgba.rgb(168u8, 206u8, 246u8), 0.90f32))
-    bank.models.push(make_single_part_model("hill_mound_striped", fletch_3d.gen_mesh_sphere(0.95f32, 8u32, 12u32, fletch_core.Rgba.rgb(92u8, 194u8, 78u8)), fletch_core.Rgba.rgb(92u8, 194u8, 78u8), 0.85f32))
-    bank.models.push(make_single_part_model("cloud_puff", fletch_3d.gen_mesh_sphere(0.75f32, 8u32, 10u32, fletch_core.Rgba.rgb(250u8, 252u8, 255u8)), fletch_core.Rgba.rgb(250u8, 252u8, 255u8), 0.95f32))
-    bank.models.push(make_single_part_model("pine_tree", fletch_3d.gen_mesh_cone(0.55f32, 1.6f32, 8u32, fletch_core.Rgba.rgb(52u8, 146u8, 62u8)), fletch_core.Rgba.rgb(52u8, 146u8, 62u8), 0.88f32))
-    bank.models.push(make_single_part_model("tree_round_canopy", fletch_3d.gen_mesh_sphere(0.65f32, 8u32, 10u32, fletch_core.Rgba.rgb(74u8, 184u8, 64u8)), fletch_core.Rgba.rgb(74u8, 184u8, 64u8), 0.86f32))
-    bank.models.push(make_single_part_model("meadow_bush", fletch_3d.gen_mesh_sphere(0.42f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 168u8, 56u8)), fletch_core.Rgba.rgb(66u8, 168u8, 56u8), 0.88f32))
-    bank.models.push(make_single_part_model("coin", fletch_3d.gen_mesh_cylinder(0.20f32, 0.08f32, 10u32, fletch_core.Rgba.rgb(255u8, 212u8, 42u8)), fletch_core.Rgba.rgb(255u8, 212u8, 42u8), 0.28f32))
-    bank.models.push(make_single_part_model("wonder_coin", fletch_3d.gen_mesh_torus(0.28f32, 0.08f32, 10u32, 8u32, fletch_core.Rgba.rgb(186u8, 92u8, 255u8)), fletch_core.Rgba.rgb(186u8, 92u8, 255u8), 0.25f32))
-    bank.models.push(make_single_part_model("star", fletch_3d.gen_mesh_sphere(0.26f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 224u8, 64u8)), fletch_core.Rgba.rgb(255u8, 224u8, 64u8), 0.25f32))
-    bank.models.push(make_single_part_model("last_star", fletch_3d.gen_mesh_sphere(0.42f32, 8u32, 10u32, fletch_core.Rgba.rgb(255u8, 214u8, 48u8)), fletch_core.Rgba.rgb(255u8, 214u8, 48u8), 0.22f32))
-    bank.models.push(make_single_part_model("mango", fletch_3d.gen_mesh_sphere(0.36f32, 10u32, 12u32, fletch_core.Rgba.rgb(238u8, 66u8, 68u8)), fletch_core.Rgba.rgb(238u8, 66u8, 68u8), 0.35f32))
-    bank.models.push(make_single_part_model("spider", fletch_3d.gen_mesh_sphere(0.28f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 128u8, 52u8)), fletch_core.Rgba.rgb(66u8, 128u8, 52u8), 0.45f32))
-    bank.models.push(make_single_part_model("fish", fletch_3d.gen_mesh_sphere(0.22f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 134u8, 48u8)), fletch_core.Rgba.rgb(255u8, 134u8, 48u8), 0.35f32))
-    bank.models.push(make_single_part_model("bouncepad", fletch_3d.gen_mesh_cylinder(0.36f32, 0.24f32, 10u32, fletch_core.Rgba.rgb(72u8, 216u8, 72u8)), fletch_core.Rgba.rgb(72u8, 216u8, 72u8), 0.40f32))
-    bank.models.push(make_single_part_model("bridge_plank", fletch_3d.gen_mesh_cube(0.34f32, 0.12f32, 1.0f32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)), fletch_core.Rgba.rgb(176u8, 122u8, 72u8), 0.72f32))
-    bank.models.push(make_single_part_model("bridge_post", fletch_3d.gen_mesh_cylinder(0.08f32, 0.9f32, 6u32, fletch_core.Rgba.rgb(138u8, 92u8, 52u8)), fletch_core.Rgba.rgb(138u8, 92u8, 52u8), 0.75f32))
-    bank.models.push(make_single_part_model("float_platform", fletch_3d.gen_mesh_cube(0.34f32, 0.26f32, 0.96f32, fletch_core.Rgba.rgb(186u8, 138u8, 86u8)), fletch_core.Rgba.rgb(186u8, 138u8, 86u8), 0.72f32))
-    bank.models.push(make_single_part_model("checkpoint_flag", fletch_3d.gen_mesh_cylinder(0.06f32, 1.15f32, 6u32, fletch_core.Rgba.rgb(255u8, 216u8, 62u8)), fletch_core.Rgba.rgb(255u8, 216u8, 62u8), 0.42f32))
-    bank.models.push(make_single_part_model("wonder_bud", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 118u8, 218u8)), fletch_core.Rgba.rgb(255u8, 118u8, 218u8), 0.38f32))
-    bank.models.push(make_single_part_model("wonder_flower", fletch_3d.gen_mesh_sphere(0.30f32, 8u32, 10u32, fletch_core.Rgba.rgb(88u8, 224u8, 255u8)), fletch_core.Rgba.rgb(88u8, 224u8, 255u8), 0.28f32))
-    bank.models.push(make_single_part_model("wonder_seed", fletch_3d.gen_mesh_cone(0.22f32, 0.46f32, 8u32, fletch_core.Rgba.rgb(168u8, 255u8, 134u8)), fletch_core.Rgba.rgb(168u8, 255u8, 134u8), 0.30f32))
-    bank.models.push(make_single_part_model("stone_arch", fletch_3d.gen_mesh_torus(1.1f32, 0.20f32, 12u32, 8u32, fletch_core.Rgba.rgb(184u8, 178u8, 168u8)), fletch_core.Rgba.rgb(184u8, 178u8, 168u8), 0.85f32))
-    bank.models.push(make_single_part_model("waterwheel", fletch_3d.gen_mesh_torus(0.75f32, 0.14f32, 12u32, 6u32, fletch_core.Rgba.rgb(154u8, 102u8, 58u8)), fletch_core.Rgba.rgb(154u8, 102u8, 58u8), 0.78f32))
-    bank.models.push(make_single_part_model("pebble", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(168u8, 162u8, 152u8)), fletch_core.Rgba.rgb(168u8, 162u8, 152u8), 0.88f32))
+    upsert_model(mut bank, make_single_part_model("mountain_alpine", fletch_3d.gen_mesh_cone(1.0f32, 1.5f32, 10u32, fletch_core.Rgba.rgb(124u8, 168u8, 224u8)), fletch_core.Rgba.rgb(168u8, 206u8, 246u8), 0.90f32))
+    upsert_model(mut bank, make_single_part_model("hill_mound_striped", fletch_3d.gen_mesh_sphere(0.95f32, 8u32, 12u32, fletch_core.Rgba.rgb(92u8, 194u8, 78u8)), fletch_core.Rgba.rgb(92u8, 194u8, 78u8), 0.85f32))
+    upsert_model(mut bank, make_single_part_model("cloud_puff", fletch_3d.gen_mesh_sphere(0.75f32, 8u32, 10u32, fletch_core.Rgba.rgb(250u8, 252u8, 255u8)), fletch_core.Rgba.rgb(250u8, 252u8, 255u8), 0.95f32))
+    upsert_model(mut bank, make_single_part_model("pine_tree", fletch_3d.gen_mesh_cone(0.55f32, 1.6f32, 8u32, fletch_core.Rgba.rgb(52u8, 146u8, 62u8)), fletch_core.Rgba.rgb(52u8, 146u8, 62u8), 0.88f32))
+    upsert_model(mut bank, make_single_part_model("tree_round_canopy", fletch_3d.gen_mesh_sphere(0.65f32, 8u32, 10u32, fletch_core.Rgba.rgb(74u8, 184u8, 64u8)), fletch_core.Rgba.rgb(74u8, 184u8, 64u8), 0.86f32))
+    upsert_model(mut bank, make_single_part_model("meadow_bush", fletch_3d.gen_mesh_sphere(0.42f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 168u8, 56u8)), fletch_core.Rgba.rgb(66u8, 168u8, 56u8), 0.88f32))
+    upsert_model(mut bank, make_single_part_model("coin", fletch_3d.gen_mesh_cylinder(0.20f32, 0.08f32, 10u32, fletch_core.Rgba.rgb(255u8, 212u8, 42u8)), fletch_core.Rgba.rgb(255u8, 212u8, 42u8), 0.28f32))
+    upsert_model(mut bank, make_single_part_model("wonder_coin", fletch_3d.gen_mesh_torus(0.28f32, 0.08f32, 10u32, 8u32, fletch_core.Rgba.rgb(186u8, 92u8, 255u8)), fletch_core.Rgba.rgb(186u8, 92u8, 255u8), 0.25f32))
+    upsert_model(mut bank, make_single_part_model("star", fletch_3d.gen_mesh_sphere(0.26f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 224u8, 64u8)), fletch_core.Rgba.rgb(255u8, 224u8, 64u8), 0.25f32))
+    upsert_model(mut bank, make_single_part_model("last_star", fletch_3d.gen_mesh_sphere(0.42f32, 8u32, 10u32, fletch_core.Rgba.rgb(255u8, 214u8, 48u8)), fletch_core.Rgba.rgb(255u8, 214u8, 48u8), 0.22f32))
+    upsert_model(mut bank, make_single_part_model("mango", fletch_3d.gen_mesh_sphere(0.36f32, 10u32, 12u32, fletch_core.Rgba.rgb(238u8, 66u8, 68u8)), fletch_core.Rgba.rgb(238u8, 66u8, 68u8), 0.35f32))
+    upsert_model(mut bank, make_single_part_model("spider", fletch_3d.gen_mesh_sphere(0.28f32, 6u32, 8u32, fletch_core.Rgba.rgb(66u8, 128u8, 52u8)), fletch_core.Rgba.rgb(66u8, 128u8, 52u8), 0.45f32))
+    upsert_model(mut bank, make_single_part_model("fish", fletch_3d.gen_mesh_sphere(0.22f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 134u8, 48u8)), fletch_core.Rgba.rgb(255u8, 134u8, 48u8), 0.35f32))
+    upsert_model(mut bank, make_single_part_model("bouncepad", fletch_3d.gen_mesh_cylinder(0.36f32, 0.24f32, 10u32, fletch_core.Rgba.rgb(72u8, 216u8, 72u8)), fletch_core.Rgba.rgb(72u8, 216u8, 72u8), 0.40f32))
+    upsert_model(mut bank, make_single_part_model("bridge_plank", fletch_3d.gen_mesh_cube(0.34f32, 0.12f32, 1.0f32, fletch_core.Rgba.rgb(176u8, 122u8, 72u8)), fletch_core.Rgba.rgb(176u8, 122u8, 72u8), 0.72f32))
+    upsert_model(mut bank, make_single_part_model("bridge_post", fletch_3d.gen_mesh_cylinder(0.08f32, 0.9f32, 6u32, fletch_core.Rgba.rgb(138u8, 92u8, 52u8)), fletch_core.Rgba.rgb(138u8, 92u8, 52u8), 0.75f32))
+    upsert_model(mut bank, make_single_part_model("float_platform", fletch_3d.gen_mesh_cube(0.34f32, 0.26f32, 0.96f32, fletch_core.Rgba.rgb(186u8, 138u8, 86u8)), fletch_core.Rgba.rgb(186u8, 138u8, 86u8), 0.72f32))
+    upsert_model(mut bank, make_single_part_model("checkpoint_flag", fletch_3d.gen_mesh_cylinder(0.06f32, 1.15f32, 6u32, fletch_core.Rgba.rgb(255u8, 216u8, 62u8)), fletch_core.Rgba.rgb(255u8, 216u8, 62u8), 0.42f32))
+    upsert_model(mut bank, make_single_part_model("wonder_bud", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(255u8, 118u8, 218u8)), fletch_core.Rgba.rgb(255u8, 118u8, 218u8), 0.38f32))
+    upsert_model(mut bank, make_single_part_model("wonder_flower", fletch_3d.gen_mesh_sphere(0.30f32, 8u32, 10u32, fletch_core.Rgba.rgb(88u8, 224u8, 255u8)), fletch_core.Rgba.rgb(88u8, 224u8, 255u8), 0.28f32))
+    upsert_model(mut bank, make_single_part_model("wonder_seed", fletch_3d.gen_mesh_cone(0.22f32, 0.46f32, 8u32, fletch_core.Rgba.rgb(168u8, 255u8, 134u8)), fletch_core.Rgba.rgb(168u8, 255u8, 134u8), 0.30f32))
+    upsert_model(mut bank, make_single_part_model("stone_arch", fletch_3d.gen_mesh_torus(1.1f32, 0.20f32, 12u32, 8u32, fletch_core.Rgba.rgb(184u8, 178u8, 168u8)), fletch_core.Rgba.rgb(184u8, 178u8, 168u8), 0.85f32))
+    upsert_model(mut bank, make_single_part_model("waterwheel", fletch_3d.gen_mesh_torus(0.75f32, 0.14f32, 12u32, 6u32, fletch_core.Rgba.rgb(154u8, 102u8, 58u8)), fletch_core.Rgba.rgb(154u8, 102u8, 58u8), 0.78f32))
+    upsert_model(mut bank, make_single_part_model("pebble", fletch_3d.gen_mesh_sphere(0.18f32, 6u32, 8u32, fletch_core.Rgba.rgb(168u8, 162u8, 152u8)), fletch_core.Rgba.rgb(168u8, 162u8, 152u8), 0.88f32))
+}
+
+priv fn is_owned_model_texture(m: view GpuModel, tid: fletch_core.TextureId) -> bool {
+    for ti in 0..m.owned_textures.len() {
+        if m.owned_textures[ti] == tid {
+            return true
+        }
+    }
+    false
 }
 
 priv fn patch_model_normal_map(mut bank: AssetBank, key: str, norm_tex: fletch_core.TextureId, normal_scale: f32) {
     if norm_tex.is_none() { return }
     if bank.find_model_idx(key) is .Some(idx) {
         for pi in 0..bank.models[idx].parts.len() {
-            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].pbr_maps.normal_map.is_none() {
+            let cur = bank.models[idx].parts[pi].pbr_maps.normal_map
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && (cur.is_none() || (cur != norm_tex && !is_owned_model_texture(bank.models[idx], cur))) {
                 bank.models[idx].parts[pi].pbr_maps.normal_map = norm_tex
                 bank.models[idx].parts[pi].pbr_maps.normal_scale = normal_scale
             }
@@ -2041,7 +2056,8 @@ priv fn patch_model_mr_map(mut bank: AssetBank, key: str, mr_tex: fletch_core.Te
     if mr_tex.is_none() { return }
     if bank.find_model_idx(key) is .Some(idx) {
         for pi in 0..bank.models[idx].parts.len() {
-            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map.is_none() {
+            let cur = bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && (cur.is_none() || (cur != mr_tex && !is_owned_model_texture(bank.models[idx], cur))) {
                 bank.models[idx].parts[pi].pbr_maps.metallic_roughness_map = mr_tex
             }
         }
@@ -2052,7 +2068,8 @@ priv fn patch_model_albedo_map(mut bank: AssetBank, key: str, alb_tex: fletch_co
     if alb_tex.is_none() { return }
     if bank.find_model_idx(key) is .Some(idx) {
         for pi in 0..bank.models[idx].parts.len() {
-            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && bank.models[idx].parts[pi].texture.is_none() {
+            let cur = bank.models[idx].parts[pi].texture
+            if bank.models[idx].parts[pi].material.metallic < 0.05f32 && (cur.is_none() || (cur != alb_tex && !is_owned_model_texture(bank.models[idx], cur))) {
                 bank.models[idx].parts[pi].texture = alb_tex
                 bank.models[idx].parts[pi].material.albedo = albedo_tint
             }
@@ -2167,4 +2184,5 @@ pub fn AssetBank.unload(mut bank: AssetBank) needs { fletch_2d.Draw, fletch_3d.D
         }
     }
     bank.textures.clear()
+    bank.revision = bank.revision + 1u64
 }
