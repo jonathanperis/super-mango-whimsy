@@ -23,7 +23,7 @@ echo "$PROVE_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
 PROVE_FNV_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_core.fnv1a_64_bytes --prove)"
 echo "$PROVE_FNV_OUT"
 echo "$PROVE_FNV_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
-PROVE_SWEEP_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_core.sweep_horiz_aabb_slice --prove)"
+PROVE_SWEEP_OUT="$(cd "$ROOT_DIR/blood" && blood profile mango_legacy_2d.sweep_horiz_aabb_slice --prove)"
 echo "$PROVE_SWEEP_OUT"
 echo "$PROVE_SWEEP_OUT" | grep -Eq '(^|[^0-9])0 checked([^0-9]|$)'
 

@@ -13,7 +13,7 @@ import {
 import { COMPOSER_SEGMENTS_META as COMPOSER_SEGMENTS, COURSE_RECIPES } from '../composerMeta';
 import { searchEntities, type EditorStore } from '../state';
 import type { StudioHostActions, StudioModalKind, StudioViewMode } from '../chrome';
-import type { CameraPresetId } from '../viewport3d';
+import type { CameraPresetId } from '../viewportTypes';
 
 export interface PaletteModalContext {
   store: EditorStore;

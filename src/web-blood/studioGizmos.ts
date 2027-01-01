@@ -1,10 +1,10 @@
 /**
  * Zero-Three.js 3D direct-edit gizmo, raycast, wire/jump-arc, ghost-trail,
- * death-heatmap, and playtest physics debug overlay for `/blood/editor/`.
+ * death-heatmap, and playtest physics debug overlay for Level Studio (`/editor/`).
  *
  * Matches `CameraRig3D.pose_for_studio_preset` (`blood/pkg/mango_render/camera_rig.blood`),
  * `apply_viewport_aspect_to_camera` (`blood/pkg/mango_render/scene.blood:1754`),
- * and `CAMERA_PRESETS` (`src/editor/viewport3d.ts`) without importing `three`.
+ * and `CAMERA_PRESETS` (`src/editor/viewportTypes.ts`).
  */
 import { build3dWireArcsForSelection } from '../editor/canvas/contraptions';
 import {
@@ -34,7 +34,7 @@ import {
   type EntityRef,
   type GhostPoint,
 } from '../editor/state';
-import type { CameraPresetId } from '../editor/viewport3d';
+import type { CameraPresetId } from '../editor/viewportTypes';
 import { FLOOR_Y, GAME_H, TILE_SIZE, wx, wy } from '../level/coordinates';
 
 export interface BloodCameraPresetSpec {

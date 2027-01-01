@@ -5,8 +5,7 @@ const GA_ID_PATTERN = /^G-[A-Z0-9]+$/i;
 function googleAnalyticsPlugin(rawId: string): Plugin {
   return {
     name: 'super-mango-ga4',
-    transformIndexHtml(html, ctx) {
-      if (/\/blood\//.test(ctx?.path || '') || /[\\/]blood[\\/]/.test(ctx?.filename || '')) return html;
+    transformIndexHtml(html) {
       const trimmed = rawId.trim();
       if (!GA_ID_PATTERN.test(trimmed) || /^G-X+$/i.test(trimmed)) return html;
       const gaId = trimmed.toUpperCase();
@@ -250,7 +249,7 @@ function editorTrailingSlashPlugin(): Plugin {
       const qIdx = url.indexOf('?');
       const pathname = qIdx >= 0 ? url.slice(0, qIdx) : url;
       const search = qIdx >= 0 ? url.slice(qIdx) : '';
-      if (pathname === '/editor' || pathname === '/about' || pathname === '/blood' || pathname === '/blood/editor') {
+      if (pathname === '/editor' || pathname === '/about') {
         res.statusCode = 302;
         res.setHeader('Location', `${pathname}/${search}`);
         res.end();
@@ -271,7 +270,7 @@ function editorTrailingSlashPlugin(): Plugin {
 }
 
 const NON_HTML_ASSET_EXT =
-  /\.(?:js|mjs|cjs|css|map|json|webmanifest|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|glb|gltf|wasm|ogg|mp3|wav|mp4|webm|txt|xml|pdf)$/i;
+  /\.(?:js|mjs|cjs|css|map|json|webmanifest|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot|glb|gltf|wasm|mp3|wav|mp4|webm|txt|xml|pdf)$/i;
 
 function notFoundPreviewFallbackPlugin(): Plugin {
   let rootDir = '.';
@@ -314,7 +313,6 @@ function notFoundPreviewFallbackPlugin(): Plugin {
           };
 
           const distRoot = path.resolve(rootDir, outDir);
-          // Let existing HTML files (e.g. /index.html, /editor/index.html, /about/index.html) continue to Vite's handler
           const relPath = decodedPath.replace(/^\/+/, '');
           if (relPath) {
             const candidate = path.resolve(distRoot, relPath);
@@ -370,10 +368,7 @@ function webPrunePlugin(): Plugin {
         existsSync(p: string): boolean;
         readdirSync(p: string): string[];
         statSync(p: string): { isDirectory(): boolean; size: number };
-        readFileSync(p: string, enc: string): string;
-        writeFileSync(p: string, data: string, enc: string): void;
         unlinkSync(p: string): void;
-        rmSync(p: string, opts?: { recursive?: boolean; force?: boolean }): void;
       };
       const path = (await import(/* @vite-ignore */ pathMod)) as {
         resolve(...segs: string[]): string;
@@ -382,28 +377,9 @@ function webPrunePlugin(): Plugin {
       const outRoot = path.resolve(rootDir, outDir);
       if (!fs.existsSync(outRoot)) return;
 
-      // Remove Draco decoder (48 meshopt GLBs decode via MeshoptDecoder on Three.js and natively on Blood),
-      // duplicate Opus .ogg stems (web uses universal .mp3), and raw campaign_stages.json (Blood fetches .json.gz).
-      const dracoDir = path.join(outRoot, 'draco');
-      if (fs.existsSync(dracoDir)) fs.rmSync(dracoDir, { recursive: true, force: true });
+      // Remove raw campaign_stages.json (Blood Wasm32 web fetches compressed .json.gz).
       const rawStages = path.join(outRoot, 'data/campaign_stages.json');
       if (fs.existsSync(rawStages)) fs.unlinkSync(rawStages);
-      const swPath = path.join(outRoot, 'sw.js');
-      if (fs.existsSync(swPath)) {
-        const swSrc = fs.readFileSync(swPath, 'utf8');
-        const nextSw = swSrc
-          .replace("  './draco/draco_decoder.wasm',\n", '')
-          .replace("  './draco/draco_wasm_wrapper.js',\n", '');
-        if (nextSw !== swSrc) fs.writeFileSync(swPath, nextSw, 'utf8');
-      }
-      const audioDir = path.join(outRoot, 'audio');
-      if (fs.existsSync(audioDir)) {
-        for (const entry of fs.readdirSync(audioDir)) {
-          if (entry.toLowerCase().endsWith('.ogg')) {
-            fs.unlinkSync(path.join(audioDir, entry));
-          }
-        }
-      }
 
       let totalBytes = 0;
       let fileCount = 0;
@@ -430,125 +406,7 @@ function webPrunePlugin(): Plugin {
   };
 }
 
-function steamPrunePlugin(): Plugin {
-  let rootDir = '.';
-  let outDir = 'dist-steam';
-  const MAX_STEAM_BYTES = 12_582_912;
-  return {
-    name: 'super-mango-steam-prune',
-    apply: 'build',
-    configResolved(config) {
-      rootDir = config.root;
-      outDir = config.build.outDir;
-    },
-    transformIndexHtml: {
-      order: 'pre',
-      handler(html) {
-        const restored = html
-          .replace('/src/web-blood/main.ts', '/src/main.ts')
-          .replace('/src/web-blood/editor.ts', '/src/editor/main.ts');
-        let cleaned = restored
-          .replace(/[ \t]*<link\s+rel="manifest"[^>]*\/?>\r?\n?/gi, '')
-          .replace(/[ \t]*<link\s+rel="canonical"[^>]*\/?>\r?\n?/gi, '')
-          .replace(/[ \t]*<link\s+rel="(?:icon|apple-touch-icon)"[^>]*icon_(?:192|512)\.png[^>]*\/?>\r?\n?/gi, '')
-          .replace(/[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*")[^>]*\/?>\r?\n?/gi, '');
-        const ldStart = '<script type="application/ld+json">';
-        const ldEnd = '</script>';
-        while (true) {
-          const i = cleaned.indexOf(ldStart);
-          if (i < 0) break;
-          const j = cleaned.indexOf(ldEnd, i + ldStart.length);
-          if (j < 0) break;
-          const lineStart = cleaned.lastIndexOf('\n', i) + 1;
-          let lineEnd = j + ldEnd.length;
-          if (cleaned[lineEnd] === '\r') lineEnd += 1;
-          if (cleaned[lineEnd] === '\n') lineEnd += 1;
-          cleaned = cleaned.slice(0, lineStart) + cleaned.slice(lineEnd);
-        }
-        return cleaned.replace(
-          '</head>',
-          '    <script>window.__SMW_STEAM_MODE__=true;</script>\n  </head>',
-        );
-      },
-    },
-    async closeBundle() {
-      const fsMod = 'node:' + 'fs';
-      const pathMod = 'node:' + 'path';
-      const fs = (await import(/* @vite-ignore */ fsMod)) as {
-        existsSync(p: string): boolean;
-        readdirSync(p: string): string[];
-        statSync(p: string): { isDirectory(): boolean; size: number };
-        unlinkSync(p: string): void;
-        rmSync(p: string, opts?: { recursive?: boolean; force?: boolean }): void;
-      };
-      const path = (await import(/* @vite-ignore */ pathMod)) as {
-        resolve(...segs: string[]): string;
-        join(...segs: string[]): string;
-      };
-
-      const outRoot = path.resolve(rootDir, outDir);
-      if (!fs.existsSync(outRoot)) return;
-
-      // Drop MP3 fallbacks (Chromium plays compact Opus .ogg natively)
-      const audioDir = path.join(outRoot, 'audio');
-      if (fs.existsSync(audioDir)) {
-        for (const entry of fs.readdirSync(audioDir)) {
-          if (entry.toLowerCase().endsWith('.mp3')) {
-            fs.unlinkSync(path.join(audioDir, entry));
-          }
-        }
-      }
-
-      // Drop web-only PWA / SEO / donation / social-card assets
-      const webOnlyRelPaths = [
-        'sw.js',
-        'manifest.webmanifest',
-        '404.html',
-        'robots.txt',
-        '.nojekyll',
-        'ui/og_card.jpg',
-        'ui/icon_192.png',
-        'ui/icon_512.png',
-        'about',
-        'blood',
-        'wasm',
-        'data',
-      ];
-      for (const rel of webOnlyRelPaths) {
-        const target = path.join(outRoot, rel);
-        if (fs.existsSync(target)) {
-          fs.rmSync(target, { recursive: true, force: true });
-        }
-      }
-
-      let totalBytes = 0;
-      let fileCount = 0;
-      const walk = (dir: string) => {
-        for (const name of fs.readdirSync(dir)) {
-          const full = path.join(dir, name);
-          const st = fs.statSync(full);
-          if (st.isDirectory()) {
-            walk(full);
-          } else {
-            totalBytes += st.size;
-            fileCount += 1;
-          }
-        }
-      };
-      walk(outRoot);
-      const mb = (totalBytes / 1_000_000).toFixed(2);
-      console.log(`[steam-build] ${outDir}: ${mb} MB (${fileCount} files)`);
-      if (Number.isFinite(MAX_STEAM_BYTES) && totalBytes > MAX_STEAM_BYTES) {
-        throw new Error(
-          `[steam-build] ${outDir} exceeded ceiling (${mb} MB > ${(MAX_STEAM_BYTES / 1_000_000).toFixed(2)} MB)`,
-        );
-      }
-    },
-  };
-}
-
 export default defineConfig(async ({ mode }) => {
-  const isSteamMode = mode === 'steam';
   const env = loadEnv(mode, '.', ['PUBLIC_', 'VITE_']);
   const pathMod = 'node:' + 'path';
   const urlMod = 'node:' + 'url';
@@ -563,13 +421,7 @@ export default defineConfig(async ({ mode }) => {
   const inputs: Record<string, string> = {
     main: resolve(__dirname, 'index.html'),
     editor: resolve(__dirname, 'editor/index.html'),
-    ...(isSteamMode
-      ? {}
-      : {
-          about: resolve(__dirname, 'about/index.html'),
-          blood: resolve(__dirname, 'blood/index.html'),
-          bloodEditor: resolve(__dirname, 'blood/editor/index.html'),
-        }),
+    about: resolve(__dirname, 'about/index.html'),
   };
   return {
     appType: 'mpa' as const,
@@ -577,100 +429,49 @@ export default defineConfig(async ({ mode }) => {
     plugins: [
       editorTrailingSlashPlugin(),
       notFoundPreviewFallbackPlugin(),
-      ...(isSteamMode
-        ? [steamPrunePlugin()]
-        : [webPrunePlugin(), googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''), serviceWorkerVersionPlugin()]),
+      webPrunePlugin(),
+      googleAnalyticsPlugin(env.PUBLIC_GA_ID ?? ''),
+      serviceWorkerVersionPlugin(),
     ],
-  assetsInclude: ['**/*.glb', '**/*.wasm'],
-  server: {
-    port: 5173,
-    strictPort: false,
-  },
-  preview: {
-    port: 4173,
-    strictPort: false,
-  },
-  build: {
-    outDir: isSteamMode ? 'dist-steam' : 'dist',
-    target: 'es2022',
-    sourcemap: false,
-    chunkSizeWarningLimit: 760,
-    rollupOptions: {
-      input: inputs,
-      output: {
-        manualChunks(id: string) {
-          if (id.includes('vite/preload-helper')) {
-            return 'vite-preload';
-          }
-          if (
-            id.includes('KTX2Loader') ||
-            id.includes('ktx-parse') ||
-            id.includes('zstddec')
-          ) {
-            return 'vendor-ktx2';
-          }
-          if (
-            id.includes('three/build/three.webgpu') ||
-            id.includes('three/build/three.tsl') ||
-            id.includes('examples/jsm/tsl')
-          ) {
-            return 'vendor-three-webgpu';
-          }
-          if (id.includes('/src/render/tsl/')) {
-            return 'engine-tsl';
-          }
-          if (id.includes('node_modules/three/examples/jsm') || id.includes('node_modules/three/addons')) {
-            return 'vendor-three-addons';
-          }
-          if (id.includes('node_modules/three')) {
-            return 'vendor-three';
-          }
-          if (id.includes('/src/themes/')) {
-            return 'engine-themes';
-          }
-          if (
-            id.includes('/src/core/cameraRig.') ||
-            id.includes('/src/core/assetLoader.') ||
-            id.includes('/src/core/assetVault.') ||
-            id.includes('/src/gameplay/entities/tracks.')
-          ) {
-            return 'engine-render';
-          }
-          if (
-            id.includes('/src/core/') ||
-            id.includes('/src/level/') ||
-            id.includes('/src/platform/') ||
-            id.includes('/src/render/gpuProfiler.') ||
-            id.includes('/src/ui/themeColorSync.')
-          ) {
-            return 'engine-core';
-          }
-          if (id.includes('/src/physics/')) {
-            return 'engine-physics';
-          }
-          if (
-            id.includes('/src/render/dioramaScene.') ||
-            id.includes('/src/render/craftMaterials.') ||
-            id.includes('/src/render/localLights.') ||
-            id.includes('/src/render/interactionField.') ||
-            id.includes('/src/render/volumetrics.') ||
-            id.includes('/src/render/waterShader.') ||
-            id.includes('/src/render/postProcess.')
-          ) {
-            return 'engine-shaders';
-          }
-          if (id.includes('/src/render/biomes/')) {
-            return 'engine-biomes';
-          }
-          if (id.includes('/src/render/')) {
-            return 'engine-render';
-          }
-          if (id.includes('/src/gameplay/')) {
-            return 'engine-gameplay';
-          }
+    assetsInclude: ['**/*.glb', '**/*.wasm'],
+    server: {
+      port: 5173,
+      strictPort: false,
+    },
+    preview: {
+      port: 4173,
+      strictPort: false,
+    },
+    build: {
+      outDir: 'dist',
+      target: 'es2022',
+      sourcemap: false,
+      chunkSizeWarningLimit: 760,
+      rollupOptions: {
+        input: inputs,
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('vite/preload-helper')) {
+              return 'vite-preload';
+            }
+            if (id.includes('/src/themes/')) {
+              return 'engine-themes';
+            }
+            if (
+              id.includes('/src/core/') ||
+              id.includes('/src/level/') ||
+              id.includes('/src/platform/') ||
+              id.includes('/src/web-blood/gpuProfiler.') ||
+              id.includes('/src/ui/themeColorSync.')
+            ) {
+              return 'engine-core';
+            }
+            if (id.includes('/src/physics/')) {
+              return 'engine-physics';
+            }
+          },
         },
       },
     },
-  },
   };
 });

@@ -2,40 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { appendSegmentToLevel } from '../src/editor/composer';
 import { applyHandleDrag, applyPlaceCreateDrag, type HandleDragContext, type PlaceDragContext } from '../src/editor/canvas/dragTools';
 import { EditorStore, deleteEntityAt } from '../src/editor/state';
-import { classifySyncTier, computeLevelSyncSignatures } from '../src/editor/viewport3d';
 import { createBlankLevel, decodeLevelShareCodeSync, encodeLevelShareCodeSync, normalizeLevelData } from '../src/level/codec';
 import { FLOOR_Y } from '../src/level/coordinates';
 import type { LevelData } from '../src/level/types';
 
 describe('Milestone 3 — Level Studio Core, Sync, Contraptions & State Integrity', () => {
-  test('classifySyncTier places vines/ropes in terrain and wires/clear_condition/par_time/initial_hearts in entities', () => {
-    const base = createBlankLevel();
-    const baseSig = computeLevelSyncSignatures(base);
-
-    const withVine = { ...structuredClone(base), vines: [{ x: 120, y: 120, tile_count: 3 }] };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withVine))).toBe('terrain');
-
-    const withRope = { ...structuredClone(base), ropes: [{ x: 180, y: 120, tile_count: 3 }] };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withRope))).toBe('terrain');
-
-    const withWire = {
-      ...structuredClone(base),
-      wires: [{ fromUid: 'ps_1', toUid: 'fp_1', action: 'reveal' as const }],
-    };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withWire))).toBe('entities');
-
-    const withClearCond = { ...structuredClone(base), clear_condition: 'all_wonder_coins' as const };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withClearCond))).toBe('entities');
-
-    const withPar = { ...structuredClone(base), par_time: 99 };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withPar))).toBe('entities');
-
-    const withHearts = { ...structuredClone(base), initial_hearts: 5 };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withHearts))).toBe('entities');
-
-    const withLighting = { ...structuredClone(base), defaultLighting: 'twilight_dusk' as const };
-    expect(classifySyncTier(baseSig, computeLevelSyncSignatures(withLighting))).toBe('uniform');
-  });
 
   test('rail creation drag emits valid RECT layout (never BOX) and west-edge resize preserves rightEdge', () => {
     const store = new EditorStore(createBlankLevel());

@@ -919,7 +919,7 @@ describe('Creator Sealing, Library Round-Trip, URL Stripping & Tofu/Emoji Hygien
 
   test('Studio UI files contain zero emoji/tofu pictograph codepoints and use inline <svg> icons', () => {
     const emojiOrTofuRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
-    for (const rel of ['src/editor/state.ts', 'src/editor/inspector.ts', 'src/editor/chrome.ts', 'src/editor/main.ts']) {
+    for (const rel of ['src/editor/state.ts', 'src/editor/inspector.ts', 'src/editor/chrome.ts', 'src/web-blood/studioShell.ts']) {
       const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       expect(emojiOrTofuRe.test(content)).toBe(false);
     }

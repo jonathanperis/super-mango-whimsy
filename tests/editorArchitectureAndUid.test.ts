@@ -117,7 +117,7 @@ describe('Milestone 1: Modular Architecture, Stable Entity UIDs & Undo Dedup', (
       'src/editor/canvas/hitTest.ts',
       'src/editor/canvas/dragTools.ts',
       'src/editor/canvas/overlays.ts',
-      'src/editor/viewport3dGizmos.ts',
+      'src/web-blood/studioGizmos.ts',
     ]) {
       const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       expect(tofu.test(content)).toBe(false);

@@ -6,26 +6,29 @@ const ROOT = path.resolve(import.meta.dir, '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('Wave 4 Blood Studio Runtime, Security, Snapshots & PWA Parity', () => {
-  test('blood/editor/index.html ships full PWA metadata, relative manifest, strict CSP, and zero Three.js refs', () => {
-    const html = read('blood/editor/index.html');
-    expect(html).toContain('rel="manifest" href="../../manifest.webmanifest"');
+  test('editor/index.html ships full PWA metadata, relative manifest, strict CSP, and zero Three.js refs', () => {
+    const html = read('editor/index.html');
+    expect(html).toContain('rel="manifest" href="../manifest.webmanifest"');
     expect(html).toContain('name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
     expect(html).toContain('name="apple-mobile-web-app-title" content="Mango Studio"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('sizes="512x512"');
     expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain('name="robots" content="noindex, nofollow"');
+    expect(html).toContain('src="/src/web-blood/editor.ts"');
     expect(html).not.toMatch(/vendor-three|three\.module|src\/editor\/main\.ts/i);
+    expect(fs.existsSync(path.join(ROOT, 'blood/index.html'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'blood/editor/index.html'))).toBe(false);
   });
 
-  test('public/sw.js precaches /blood/ and /blood/editor/ with zero dead ./draco/ entries', () => {
+  test('public/sw.js precaches /, /editor/, and /about/ with zero /blood/, ./draco/, or .ogg entries', () => {
     const sw = read('public/sw.js');
-    expect(sw).toContain("'./blood/'");
-    expect(sw).toContain("'./blood/index.html'");
-    expect(sw).toContain("'./blood/editor/'");
-    expect(sw).toContain("'./blood/editor/index.html'");
+    expect(sw).toContain("'./'");
+    expect(sw).toContain("'./editor/'");
+    expect(sw).toContain("'./about/'");
+    expect(sw).not.toMatch(/\.\/blood\//i);
     expect(sw).not.toMatch(/\.\/draco\//i);
+    expect(sw).not.toMatch(/\|ogg\|/i);
   });
 
   test('studioShell.ts keeps zero Three.js imports and wires full runtime parity hooks', () => {

@@ -98,7 +98,7 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     const shellBootSrc = fs.readFileSync(path.resolve(import.meta.dir, '../src/web-blood/shell.ts'), 'utf8');
     expect(shellBootSrc).toContain('const dstAspect = outW / outH;');
     expect(shellBootSrc).toContain('if (ev.persisted) return;');
-    const htmlTitleSrc = fs.readFileSync(path.resolve(import.meta.dir, '../blood/editor/index.html'), 'utf8');
+    const htmlTitleSrc = fs.readFileSync(path.resolve(import.meta.dir, '../editor/index.html'), 'utf8');
     expect(htmlTitleSrc).toContain('<title>Super Mango Whimsy Studio — 3D Diorama Level Editor</title>');
   });
 
@@ -139,14 +139,12 @@ describe('Blood Studio Gizmos & Camera Projection (zero Three.js)', () => {
     }
   });
 
-  test('vite.config.ts routes gpuProfiler into engine-core rather than engine-shaders', () => {
+  test('vite.config.ts routes gpuProfiler into engine-core', () => {
     const viteSrc = fs.readFileSync(path.resolve(import.meta.dir, '../vite.config.ts'), 'utf8');
     const mcStart = viteSrc.indexOf('manualChunks(id: string)');
     expect(mcStart).toBeGreaterThan(-1);
     const mcSrc = viteSrc.slice(mcStart);
     const coreBlock = mcSrc.match(/if\s*\(([^{}]*?)\)\s*\{\s*return 'engine-core';/)?.[1] ?? '';
-    const shadersBlock = mcSrc.match(/if\s*\(([^{}]*?)\)\s*\{\s*return 'engine-shaders';/)?.[1] ?? '';
-    expect(coreBlock).toContain("/src/render/gpuProfiler.");
-    expect(shadersBlock).not.toContain("/src/render/gpuProfiler.");
+    expect(coreBlock).toContain("/src/web-blood/gpuProfiler.");
   });
 });

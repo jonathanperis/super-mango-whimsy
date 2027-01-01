@@ -8,28 +8,19 @@
     "dev": "vite --port 5173",
     "build:wasm": "node scripts/build-web-wasm.mjs",
     "build": "bun run build:wasm && vite build",
-    "build:steam": "vite build --mode steam",
-    "steam:dev": "bun run build:steam && npm --prefix desktop run start",
-    "steam:pack:linux": "bun run build:steam && npm --prefix desktop run pack:linux",
-    "steam:bake:hd": "python3 scripts/textures/bake_steam_hd_ktx2.py && node scripts/models/pack_meshopt.mjs",
+    "blood:bake:hd": "python3 scripts/textures/bake_steam_hd_ktx2.py && node scripts/models/pack_meshopt.mjs",
     "blood:bake:assets": "python3 scripts/textures/bake_fletch_blood_pack.py",
     "blood:verify": "bash scripts/blood-verify.sh",
-    "steam:smoke": "bun run build:steam && env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "bun test",
-    "test:e2e": "bun scripts/verify-e2e.mjs",
-    "test:editor": "node scripts/verify-editor-e2e.mjs",
-    "test:perf": "bun scripts/verify-e2e.mjs --perf",
+    "test:e2e": "node scripts/verify-ci-smoke.mjs --dir dist",
+    "test:stages": "bun scripts/verify-all-35-stages.mjs --dir dist --backend webgpu",
     "audio": "python3 scripts/audio/generate.py",
     "models:world": "blender --background --python-exit-code 1 --python scripts/blender/world.py",
     "models:chars": "blender --background --python-exit-code 1 --python scripts/blender/characters.py"
   },
-  "dependencies": {
-    "three": "^0.174.0"
-  },
   "devDependencies": {
-    "@types/three": "^0.174.0",
     "typescript": "^5.8.0",
     "vite": "^6.2.0"
   }

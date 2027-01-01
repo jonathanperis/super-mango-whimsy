@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { AudioManager } from '../src/audio/audioManager';
+import fs from 'node:fs';
+import path from 'node:path';
 import { STARTER_TEMPLATES } from '../src/editor/catalog';
 import { EditorStore } from '../src/editor/state';
 import { WORLD_1_PHASES, getNextWorld1Phase } from '../src/level/world1';
@@ -153,36 +154,28 @@ describe('Canonical Multi-World Campaign Registry (Worlds 1–7)', () => {
     }
   });
 
-  test('AudioManager.setBiome prioritizes decode of already-cached stems across live biome switches', () => {
-    const audio = new AudioManager({ muted: true, deferPreload: true });
-    const internal = audio as unknown as {
-      _ctx: { state: string; close: () => Promise<void> } | null;
-      _gestureUnlocked: boolean;
-      _rawCache: Map<string, ArrayBuffer>;
-      _decodeQueue: string[];
-      _enqueueDecode: (key: string, highPriority?: boolean) => void;
-    };
-    const enqueued: Array<{ key: string; high: boolean }> = [];
-    internal._ctx = { state: 'running', close: () => Promise.resolve() };
-    internal._gestureUnlocked = true;
-    internal._rawCache.set('bgm_obsidian_keep', new ArrayBuffer(8));
-    internal._rawCache.set('amb_obsidian_echo', new ArrayBuffer(8));
-    internal._rawCache.set('bgm_frostbite_glacier', new ArrayBuffer(8));
-    internal._rawCache.set('amb_frostbite_wind', new ArrayBuffer(8));
-    internal._enqueueDecode = (key: string, highPriority = false) => {
-      enqueued.push({ key, high: highPriority });
-    };
-
-    audio.setBiome('obsidian_keep');
-    expect(enqueued).toContainEqual({ key: 'bgm_obsidian_keep', high: true });
-    expect(enqueued).toContainEqual({ key: 'amb_obsidian_echo', high: true });
-
-    enqueued.length = 0;
-    audio.setBiome('frostbite_glacier');
-    expect(enqueued).toContainEqual({ key: 'bgm_frostbite_glacier', high: true });
-    expect(enqueued).toContainEqual({ key: 'amb_frostbite_wind', high: true });
-
-    audio.dispose();
+  test('all biome BGM and ambience MP3 stems exist on disk under public/audio/', () => {
+    const audioDir = path.resolve(import.meta.dir, '../public/audio');
+    for (const stem of [
+      'bgm_melody_flute.mp3',
+      'bgm_rhythm_bass.mp3',
+      'bgm_sparkle_perc.mp3',
+      'bgm_canopy_glade.mp3',
+      'amb_canopy_rustle.mp3',
+      'bgm_volcanic_forge.mp3',
+      'amb_volcanic_lava.mp3',
+      'bgm_cloudspire_skyway.mp3',
+      'amb_cloudspire_winds.mp3',
+      'bgm_obsidian_keep.mp3',
+      'amb_obsidian_echo.mp3',
+      'bgm_frostbite_glacier.mp3',
+      'amb_frostbite_wind.mp3',
+      'bgm_whimsy_dreamscape.mp3',
+      'amb_whimsy_chimes.mp3',
+    ]) {
+      expect(fs.existsSync(path.join(audioDir, stem))).toBe(true);
+    }
+    expect(fs.readdirSync(audioDir).filter((f) => f.endsWith('.ogg'))).toEqual([]);
   });
 
   test('keeps all 30 Worlds 2–7 stages free of platform overlaps, buried saws, and axe-arch/collectible/gap collisions', () => {

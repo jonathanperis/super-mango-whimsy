@@ -87,14 +87,20 @@ describe('web-blood assets PBR & procedural textures', () => {
     expect(absXySum / (px * 2)).toBeLessThan(18);
   });
 
-  test('Wave 34 F14 Wonder Flower clears stone pedestal cap and F19 removes detached sky boughs', async () => {
+  test('every non-procedural texture entry in WORLD1_TEXTURES and BIOME_TEXTURES exists under public/', async () => {
     const fs = await import('node:fs');
-    const wonderSrc = fs.readFileSync('src/gameplay/entities/wonder.ts', 'utf8');
-    expect(wonderSrc).toContain('const minFloatY = plinthBaseY + 0.72;');
-    expect(wonderSrc).toContain('if (basePos.y < minFloatY) basePos.y = minFloatY;');
-    const wbSrc = fs.readFileSync('src/render/worldBuilder.ts', 'utf8');
-    expect(wbSrc).not.toContain('fg_bough_drape');
-    expect(wbSrc).not.toContain('buildForegroundBoughProto');
+    const path = await import('node:path');
+    const all = [
+      ...WORLD1_TEXTURES,
+      ...Object.values(BIOME_TEXTURES).flat(),
+    ];
+    expect(all.length).toBeGreaterThan(0);
+    for (const def of all) {
+      if (def.procedural) continue;
+      const rel = def.url.replace(/^\.\//, '');
+      const full = path.resolve(import.meta.dir, '../public', rel);
+      expect(fs.existsSync(full)).toBe(true);
+    }
   });
 
   test('convertRgbaToLuminanceHeight computes Rec.601 luminance with opaque alpha', () => {

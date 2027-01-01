@@ -1,34 +1,62 @@
-# Super Mango Whimsy
+# Super Mango Whimsy — v1.0.0 (Pure Blood + Fletch Edition)
 
 [![Deploy to GitHub Pages](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/deploy.yml)
+[![Build & Release Native Blood Editions](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/steam-build.yml/badge.svg)](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/steam-build.yml)
 
-A playable Pixar/storybook-inspired **3D miniature clay diorama platformer** (**World 1: Sunpetal Meadow — Phases `1-1` → `1-5`**), handcrafted with **Three.js WebGL2**, **Pure-TypeScript 2.5D Physics**, **Blender 5.3**, **Nano Banana 3 PBR**, **TypeScript**, **Gemini Lyria 3 & Gemini 3.8 Flash TTS**, and **Bun**.
+A handcrafted Pixar/storybook-inspired **3D miniature clay diorama platformer** across **7 worlds and 35 stages**, powered end-to-end by **Blood (`v0.0.22`) + Fletch (`v0.1.0-beta.21`)** — shipping as a **zero-import Wasm32 WebGPU / WebGL2** browser app and **native desktop binaries** (macOS Metal, Linux Vulkan, Windows D3D12).
 
-**[▶ Play Live at jonathanperis.dev/super-mango-whimsy](https://jonathanperis.dev/super-mango-whimsy/)**
+**[Play Live at jonathanperis.dev/super-mango-whimsy](https://jonathanperis.dev/super-mango-whimsy/)** · **[Open Level Studio](https://jonathanperis.dev/super-mango-whimsy/editor/)** · **[Field Guide & About](https://jonathanperis.dev/super-mango-whimsy/about/)**
+
+> Legacy snapshot: the pre-cutover Three.js & Electron codebase is preserved at annotated tag `legacy-threejs-final`.
 
 ---
 
-## World 1: Sunpetal Meadow (`1-1` → `1-5`)
+## 7 Canonical Worlds (`35` Stages)
 
-Five progressively escalating phases built from a shared **Sunpetal Meadow** clay diorama kit, escalating both internally (Kishōtenketsu pacing) and from phase to phase (`?stage=1-1` through `?stage=1-5` or live via the HUD **World 1** drawer tab):
+| World | Biome | Stages | Theme & Signature Mechanics |
+| --- | --- | --- | --- |
+| **1** | **Sunpetal Meadow** | `1-1` → `1-5` | Terracotta clay cliffs, rainbow waterfalls, Whimsy Buds, suspension bridges, aurora bloom finale |
+| **2** | **Canopy Glade** | `2-1` → `2-5` | Sculpted redwood trunks, hexagonal clay leaf decks, vines, bouncepads & canopy clearings |
+| **3** | **Magma Basalt Depths** | `3-1` → `3-5` | Basalt columns, glowing lava chasms, flame eruptions, moving rafts & thermal updrafts |
+| **4** | **Cloudspire Skyway** | `4-1` → `4-5` | Limestone spires, rounded cloud-turf decks, aerial rails, birds & golden-hour cloud seas |
+| **5** | **Obsidian Keep** | `5-1` → `5-5` | Moonlit fortress walls, swinging axe pendulums, saws, Keys & P-Switch contraptions |
+| **6** | **Frostbite Glacier** | `6-1` → `6-5` | Sculpted alpine snow caps, ice cliffs, slick momentum lines & glacier vistas |
+| **7** | **Starlight Whimsy** | `7-1` → `7-5` | Twilight dreamscape, warm-gold crescent moon pendulums, star-studded terraces & grand finale |
 
-| Phase | Title | Length | Par | Default Mood | Escalation Focus |
-| --- | --- | --- | --- | --- | --- |
-| **`1-1`** | **Sunpetal Outskirts** | 6 screens (`2400px`) | `46s` | Sunny Meadow | Stepped clay ledges, Pop-Up Whimsy Buds, gentle bridges & river crossing |
-| **`1-2`** | **Timber Mill Gorge** | 7 screens (`2800px`) | `56s` | Misty Dawn | Canyon catwalks, waterwheel vistas, moving floats & early pendulum gaps |
-| **`1-3`** | **Pendulum Spire Highlands** | 8 screens (`3200px`) | `66s` | Sunny Meadow | Elevated spires, rope climbs, chained spring launches & mid-air fish fountain |
-| **`1-4`** | **Twilight Whimsy Canyon** | 9 screens (`3600px`) | `76s` | Golden Hour | Canyon spike gauntlets, rolling patrol clusters, split high/low suspension bridges |
-| **`1-5`** | **Sunpetal Grand Gauntlet** | 10 screens (`4000px`) | `85s` | Alpenglow Sunset | 5-Act Grand Gauntlet: canyon ascent, timber catwalks, Whimsy Flower aurora surge, viaduct run & crowned Goal Star finale |
+Jump straight into any stage with `?stage=1-1` through `?stage=7-5` or switch live inside the HUD drawer.
 
-## Highlights
+---
 
-- **5-Phase Progressive Campaign & 5-Act Finale ("Sunpetal Meadow"):** Reuses the sculpted Sunpetal Meadow diorama kit across `1-1`–`1-5`, culminating in **Phase `1-5` (*Sunpetal Grand Gauntlet*)** — 10 screens (`4000px`) featuring color-coded Pop-Up **Whimsy Buds** (temporary `coins`/`sparkle` bloom-pop & persistent Act 2 `'bounce'` Bud), 3 collectible **Big Whimsy Coins** per phase, twin-pier suspension bridges, ladders & rope climbs, a radial **Whimsy Flower** 3D shockwave & stompable musical fish fountain surge culminating in the **Whimsy Seed**, and a crowned Goal Star finale.
-- **Hand-Sculpted Miniature Clay Diorama:** Cached Draco-compressed Blender 5.3 GLBs (`57` packaged GLBs / `48` loaded on `1-1` boot, `295K` rendered tris / `97` draw calls) with Nano Banana 3 seamless PBR maps (`grass_turf`, `terracotta_clay`, `carved_wood`, `mossy_stone`, `river_boulders`, `hero_props_atlas`, `25` WebPs), lean stylized clay terrain & Early-Z sky shaders, world-space grass UVs, wet waterfall splash-zone gloss, shadow-gated clay overhangs & micro-AO, mood-reactive backlit clouds & foliage SSS, zero-recompile analytic accent glows, light-space snapped shadows, fused FXAA 3.11, and velocity-reactive swaying foliage.
-- **Expressive Skeletal Cast & Game Feel:** 60 Hz zero-dependency pure-TypeScript 2.5D swept AABB + ballistic debris physics with 120 Hz render-alpha interpolation, Mango's 13 baked NLA clips & 7 facial morph targets, stomp-bounce combo chains (`×1 → ×2 → ×4 → 1-UP`), **Wall-Slide & Wall-Jump**, **Mid-Air Spin-Twirl**, **Ledge Auto-Vault**, **Emergency Water-Skim Recovery**, **Crouch-Roll & Roll-Jump**, **Skid Side-Flip**, **Stationary Crouch**, **Crouch-Backflip**, **One-Way Drop-Through**, **Mid-Air Fast-Fall**, **Ground-Pound Shockwave AoE**, **Hold-Jump Spring Super-Boost**, **Vine/Rope Top Mantle**, reactive rope-suspension bridges, checkpoints, impact hitstop, and GPU-instanced VFX.
-- **4 Curated Alpine Lighting Moods & Whimsy Bloom Mode:** Switch live between **Sunny Meadow**, **Golden Hour**, **Alpenglow Sunset**, and **Misty Dawn** — plus automatic per-phase mood defaults (`defaultLighting`) and radial twilight aurora & twinkling stars during **Whimsy Bloom Mode** — with bilateral tilt-shift bokeh and lazy-initialized GTAO/UnrealBloom.
-- **Replayability & Campaign Mastery:** Per-phase `localStorage` Personal Bests (`smw_world1_records_v1`), **Stage Rank (`S / A / B / C`)**, **3-Star Mastery Medals**, mini course progress ribbon, persistent Checkpoint HUD badge, live **World 1** phase selector drawer (`1-1` → `1-5`), `Next Phase →` clear flow, and optional speedrun timer (`T`).
-- **Adaptive Studio Audio (Lyria 3 + Gemini TTS + Web Audio):** 38 ITU-R BS.1770-4 LUFS-mastered Opus `.ogg` + `.mp3` cues (with Safari MP3 loop-seam compensation, iOS `interrupted` AudioContext recovery, and idle proximity-loop sleep), featuring 3 phase-locked adaptive BGM stems generated with **Lyria 3**, expressive Mango voice clips via **Gemini 3.8 Flash TTS**, strict pre-gesture gating (0 autoplay warnings), `visibilitychange` auto-suspend, and Master / Music / SFX / Ambience sliders.
-- **Zero-WASM Boot, Asset Caching & Responsive Controls:** Parallel boot pipeline (`3.07 MB` cold wire on Phase `1-1` / `5.66 MB` `dist/` / `0` physics WASM), in-memory GLB cache preserved across live phase switches (`47`–`48` shader programs, `0` mid-run compiles across a 12-waypoint 5-Act traversal), build-stamped offline PWA Service Worker (`192/512` PNG icons, `1200×630` Open Graph card, `VideoGame` JSON-LD), code-split `?shot=` QA harness, WebGL context-loss recovery, `?renderer=webgpu` adapter probe, continuous **Virtual Thumb-Pad + Android haptics** (`Auto / Always / Off` touch setting), WCAG AA dialogs, Gamepad API with dual-rumble haptics, and zero-overflow portrait (`390×844`) & landscape (`844×390`) layouts.
+## Architecture
+
+- **Pure Blood + Fletch Engine (`blood/`):**
+  - `pkg/mango_core`: canonical world/stage loader, 2.5D swept AABB physics, interaction field, local lights, cloud/Steam merge logic, QR & share-card math.
+  - `pkg/mango_render`: shared PBR/clay diorama renderer across WebGPU, WebGL2, Metal, Vulkan, and D3D12 — single shadow pass, fused opaque TBDR/SSAO/DoF/atmosphere/OutputGrade pipeline, 3-mip bloom, FXAA 3.11 + CAS, dynamic resolution scaling (DRS), procedural foliage & biome kits, skeletal Mango animation.
+  - `pkg/mango_studio_core` & `pkg/mango_studio`: level studio document model, pack composer, prefabs, 3D gizmos, HUD & modals.
+  - `pkg/mango_steam`: flat C23 Steamworks FFI bridge tested under ASan.
+  - `apps/mango_web`: Wasm32 `cdylib` target compiled with ThinLTO + Binaryen `wasm-opt -Oz` (`0` Wasm imports, `43` exports, gzipped).
+  - `apps/mango_{mac,linux,win}`: native desktop applications (Metal / Vulkan / D3D12).
+- **Thin TypeScript Web Shell (`src/`):**
+  - `src/web-blood/`: Wasm32 loader, Fletch WebGPU/WebGL2 bridge, prewarmed Web Audio adaptive stem engine (`.mp3` universal), mobile DRS governor, Studio shell & 3D gizmo overlay, GPU telemetry overlay (`F3`).
+  - `src/editor/`: 2D Blueprint Canvas, inspector, composer, modals, QR/share card, course pack runner, and creator lock tooling.
+  - `src/level/` & `src/physics/`: shared campaign metadata, share-code codecs (`smw1` / `smw1z` / `smwp1z`), clear conditions, and Studio validator.
+  - `src/about/`: standalone zero-WebGL Canvas2D living diorama field guide (`/about/`).
+- **Assets (`public/` & offline pipelines `scripts/`):**
+  - 48 meshopt-friendly GLBs (zero Draco decoder shipped), seamless WebP PBR maps, 50 LUFS-mastered `.mp3` stems/SFX (Lyria 3 + Gemini TTS + DSP, zero `.ogg` shipped), and offline Blender / PBR / KTX2 baking scripts.
+
+---
+
+## Verified v1.0.0 Highlights (Apple Silicon M1 & CI)
+
+| Metric | Verified Result |
+| --- | --- |
+| **Wasm32 Binary** | `~1.53 MB` gzipped (`~3.85 MB` raw), **`0` imports**, **`43` exports** |
+| **All-35-Stage WebGPU Sweep** | **`35/35` stages + `4/4` portraits**, `0` console/page/network errors |
+| **60 FPS Hardware Targets (M1)** | **`60.0 FPS @ drs=1.00`** across WebGPU Retina, WebGL2 Retina, Mobile WebGL2, and Studio WebGPU |
+| **Wonder `600f` Frame Pacing** | **`60.02 FPS`**, `f=0` **`16.5 ms`** (audio prewarmed pre-gesture, zero first-keydown hitch) |
+| **Pipeline / Asset Hygiene** | **`dPipelines=0`**, **`dShaders=0`**, **`0` leaked non-W1 assets**, **`0` Three.js dependencies** |
+| **Metal vs WebGPU Parity** | **`7/7` worlds `|ΔmeanY| <= 0.58`** (BT.709 HUD-free) |
+| **Native Blood Tests** | **`202/202` unit tests**, **`3/3` ASan Steam FFI tests**, **`0` checked** on proved hot paths |
 
 ---
 
@@ -36,110 +64,82 @@ Five progressively escalating phases built from a shared **Sunpetal Meadow** cla
 
 | Action | Keyboard | Gamepad (w/ Rumble) | Mobile Touch |
 | --- | --- | --- | --- |
-| Move / Climb | `Arrows` / `WASD` | Left Stick / D-Pad | Continuous Virtual Thumb-Pad |
-| Jump / Stomp Boost / Spring Super-Boost | `Space` / `Z` / `K` (hold on springs) | `A` / `B` | `JUMP` button |
-| Sprint / Mid-Air Twirl | `Shift` / `X` / `J` (tap in mid-air to Twirl) | `X` / `RB` / `RT` | Outer Thumb-Pad auto-run / `RUN` |
-| Wall-Slide & Wall-Jump | Hold toward wall + `Jump` | Stick toward wall + `A` / `B` | Slide toward wall + `JUMP` |
-| Water-Skim Recovery | `Jump` within `180ms` of splash | `A` / `B` on splash | `JUMP` on splash |
-| Crouch / Drop-Through / Crouch-Backflip | `Down` (still) + `Jump` | `Down` + `A` / `B` | `▼` + `JUMP` |
-| Crouch-Roll & Roll-Jump | `Down` + Move (+ `Jump`) | `Down` + Stick (+ `A`) | Diagonal `▼` + `◀`/`▶` (+ `JUMP`) |
-| Skid Side-Flip | Reverse while running + `Jump` | Reverse + `A` / `B` | Reverse + `JUMP` |
-| Fast-Fall / Ground Pound AoE & Secrets | `Down` / `Down + Run` (mid-air) | `Down` / `Down + X` (mid-air) | `▼` / `▼ + RUN` (mid-air) |
-| Pause / Settings | `Esc` / `P` | `Start` | Top-right menu button |
-| Speedrun Timer | `T` | — | Toggle in Settings |
+| Move / Climb | `Arrows` / `WASD` | Left Stick / D-Pad | Virtual Thumb-Pad |
+| Jump / Stomp / Spring Boost | `Space` / `Z` / `K` | `A` / `B` | `JUMP` |
+| Sprint / Mid-Air Twirl | `Shift` / `X` / `J` | `X` / `RB` / `RT` | Outer Thumb-Pad / `RUN` |
+| Crouch / Drop-Through / Roll / Backflip | `Down` (+ Move / `Jump`) | `Down` (+ Stick / `A`) | `▼` (+ Move / `JUMP`) |
+| Fast-Fall / Ground Pound | `Down` / `Down + Run` (air) | `Down` / `Down + X` (air) | `▼` / `▼ + RUN` (air) |
+| Pause / Settings / Perf | `Esc` / `P` / `F3` | `Start` | Top-right menu |
 | Mute / Restart | `M` / `R` | — | Toggle in Settings / Pause |
 
 ---
 
-## Verified Build & E2E Scorecard
+## Quickstart (Bun + Blood)
 
-| Metric | Verified Local Result |
-| --- | --- |
-| **Phase `1-1` Draw Calls / Triangles (`preview`)** | **`97` draw calls / `294,953` tris** |
-| **Compiled Shader Programs (`1-1` → `1-5`)** | **`47`–`48` programs (`0` mid-run compiles across `4000px` 5-Act traversal)** |
-| **Phase `1-1` Cold Network / Production `dist/`** | **`3.07 MB` net (`119` requests) / `5.66 MB` `dist/` (`176` files, `0` WASM)** |
-| **Live Phase Switching & WebGL Recovery** | **`1-1 → 1-2 → 1-3 → 1-4 → 1-5` + `WEBGL_lose_context` restore (`0` errors)** |
-| **Automated Unit & Physics Suites** | **`70` native `bun:test` cases (`0` failures, `41,227` assertions)** |
-| **Mobile Responsive Viewports** | **Portrait (`390×844`) & Landscape (`844×390`) zero-overflow verified** |
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-| --- | --- |
-| **3D Engine & Physics** | Three.js `0.174` (WebGL2, `InstancedMesh`, custom GLSL clay/water/foliage/aurora/bokeh/FXAA 3.11/ACES grade, `?renderer=webgpu` adapter probe) + zero-dependency pure-TypeScript 2.5D swept AABB + ballistic debris physics |
-| **Language & Tooling** | TypeScript `5.9` (`tsc --noEmit`), Vite `6.4` (vendor chunking + SW build stamping + lazy QA split), **Bun `1.4.4`** runtime & native `bun:test` |
-| **3D Sculpting & Rigging** | Blender `5.3` Python pipelines (`scripts/blender/`) exporting Draco-compressed GLBs + `COLOR_0` vertex colors + NLA skeletal animations + glTF morph targets |
-| **Audio & Voice** | **Lyria 3** (`lyria-3-clip-preview`) 3-stem adaptive BGM, **Gemini 3.8 Flash TTS** character voices, NumPy physical-modeling foley, ITU-R BS.1770-4 LUFS mastering, `ffmpeg` Opus/MP3, Web Audio API |
-| **Textures & UI** | Nano Banana 3 seamless `512×512` PBR maps (`grass_turf`, `terracotta_clay`, `carved_wood`, `mossy_stone`, `river_boulders`, `hero_props_atlas`) + SVG/PNG HUD & PWA icons |
-| **Deployment & QA** | GitHub Actions (`oven-sh/setup-bun@v2` PR + Pages pipeline) → GitHub Pages (`dist/`), automated Chrome WebGL2 E2E, context-loss recovery, mobile portrait/landscape & FPS verifier (`scripts/verify-e2e.mjs`) |
-
----
-
-## Quickstart (Pure Bun)
+Prerequisites: **Bun `>= 1.4`**, **Blood `v0.0.22`**, **`clang`/`lld`**, and **Binaryen `wasm-opt`** (for `build:wasm`).
 
 ```bash
 bun install
-bun run dev
+(cd blood && blood pkg fetch)
+bun run build
+bun run preview
 ```
 
-Open `http://localhost:5173` to play locally.
-
-### Scripts
+### Common Scripts
 
 | Command | Description |
 | --- | --- |
 | `bun run dev` | Start Vite dev server on port `5173` |
-| `bun run build` | Production build into `dist/` (vendor chunking, lazy QA split, stamped `sw.js`) |
-| `bun run preview` | Preview production `dist/` bundle on port `4173` |
-| `bun run typecheck` | Run TypeScript static check (`tsc --noEmit`) |
-| `bun test` | Run native Bun unit, physics & game-feel suites (`tests/{sandbox,physics,gamefeel}.test.ts`) |
-| `bun run test:e2e` | Run headless Chrome WebGL2 E2E, all-4-moods, context-loss recovery & mobile portrait/landscape checks |
-| `bun run test:perf` | Run Chrome WebGL2 720p/1080p/Retina FPS, draw-call, triangle & shader benchmark |
-| `bun run audio` | Regenerate all 38 LUFS-mastered `.ogg`/`.mp3` audio cues (`--use-gemini` / `--use-elevenlabs` optional) |
-| `bun run models:world` | Rebuild Draco-compressed world GLBs via Blender 5.3 (`--python-exit-code 1`, `--only <name>` supported) |
-| `bun run models:chars` | Rebuild Draco-compressed rigged character & collectible GLBs via Blender 5.3 (`--python-exit-code 1`) |
+| `bun run build:wasm` | Export `campaign_stages.json.gz` and build `public/wasm/mango_web.wasm.gz` |
+| `bun run build` | Build Wasm32 + production web bundle into `dist/` (< 12 MB budget) |
+| `bun run typecheck` | Run TypeScript checks across `tsconfig.json` and `tsconfig.test.json` |
+| `bun test` | Run native Bun unit tests |
+| `bun run test:e2e` | Run headless Chrome smoke gate (`/`, `/editor/`, `/about/`) |
+| `bun run test:stages` | Run all-35-stage WebGPU verifier against `dist/` |
+| `bun run blood:verify` | Run Blood `check`, `lint`, `test`, ASan Steam FFI tests, and `--prove` checks |
+| `bun run blood:bake:hd` | Bake KTX2 desktop textures and meshopt GLBs into gitignored `desktop/assets-hd/` |
+| `bun run blood:bake:assets` | Bake runtime pack into gitignored `desktop/assets-blood/` |
+| `bun run audio` | Regenerate LUFS-mastered `.mp3` cues via Python/FFmpeg |
+| `bun run models:world` / `models:chars` | Rebuild GLBs via Blender 5.3 |
 
 ---
 
 ## Project Structure
 
 ```text
-.github/workflows/deploy.yml   # Bun 1.4.4 CI: PR gate + typecheck -> bun test -> vite build -> GitHub Pages
-index.html                     # Game entry, SEO/OpenGraph/Twitter metadata, VideoGame JSON-LD, animated Mango splash, WebGL2 fallback, PWA hooks
-package.json / bun.lock        # Pure Bun scripts & dependencies
-tsconfig.json / vite.config.ts # TypeScript & Vite vendor-splitting + SW version-stamping configuration
-public/
-  audio/                       # 38 LUFS-mastered Opus .ogg + .mp3 cues (Lyria 3 + Gemini TTS + DSP)
-  draco/                       # Offline Draco WASM decoder (`draco_decoder.wasm` + `draco_wasm_wrapper.js`)
-  models/{characters,world}/   # Right-sized Draco-compressed Blender 5.3 GLBs
-  textures/ & ui/              # Seamless WebP clay/stone PBR maps, `og_card.jpg`, `icon_{192,512}.png` & HUD icons
-  manifest.webmanifest & sw.js # Installable offline PWA manifest & build-stamped network-first service worker
-  robots.txt                   # Search crawler policy (`Allow: /`)
+.github/workflows/
+  deploy.yml              # Typecheck, Bun + Blood gates, Wasm32 build, CI smoke, GitHub Pages deploy
+  steam-build.yml         # Native Blood macOS/Linux/Windows builds, GitHub Release assets, optional SteamPipe
+  codeql.yml              # CodeQL (actions, javascript-typescript)
+blood/
+  workspace.blood         # Blood v0.0.22 workspace manifest
+  package.lock            # Pinned Fletch v0.1.0-beta.21 lockfile
+  pkg/                    # mango_core, mango_render, mango_runtime, mango_studio_core, mango_studio, mango_steam, mango_legacy_2d
+  apps/                   # mango_web (Wasm32), mango_mac (Metal), mango_linux (Vulkan), mango_win (D3D12)
+  tools/parity_runner/    # Native fixture parity verifier
+index.html                # Root game route (/)
+editor/index.html         # Level Studio route (/editor/)
+about/index.html          # Field guide & Canvas2D hero route (/about/)
 src/
-  main.ts                      # Parallel boot, 60 Hz fixed-step loop, WebGL context recovery, WebGPU probe, FPS governor
-  core/                        # assetLoader.ts, cameraRig.ts, input.ts (KB/Gamepad/Touch), storage.ts
-  qa/                          # shotRunner.ts (lazy code-split ?shot= deterministic visual QA runner)
-  level/                       # types.ts, coordinates.ts, world1.ts (Phases 1-1..1-4), creatorsPlayground.ts (Phase 1-5)
-  render/                      # dioramaScene.ts, worldBuilder.ts, waterShader.ts, postProcess.ts
-  gameplay/                    # player.ts, particles.ts, entities/{index,platforms,collectibles,enemies,hazards,wonder,staging}.ts
-  audio/                       # audioManager.ts (3-stem adaptive BGM, pre-gesture gate, iOS recovery, idle loop sleep)
-  ui/                          # hud.ts, style.css (World 1 phase drawer, Virtual Thumb-Pad + haptics, progress ribbon, glass HUD)
-scripts/
-  verify-e2e.mjs               # Typecheck, unit tests, production build & headless Chromium multi-phase E2E QA
-tests/
-  sandbox.test.ts              # World 1 campaign, level layout, packaging & core helper unit tests
-  physics.test.ts              # Pure-TS 2.5D swept AABB 1:1 collision, zero-overlap, Whimsy fish & secret stash invariants
-  gamefeel.test.ts             # Expressive movement, Wall-Jump/Twirl/Water-Skim & 4000px Phase 1-5 playthrough tests
-scripts/
-  blender/                     # characters.py, world.py, world/{common,terrain,scenery,props,hazards}.py
-  audio/generate.py            # Studio DSP + ITU-R BS.1770-4 LUFS mastering + Lyria 3 / Gemini TTS generator
-  verify-e2e.mjs               # Chrome WebGL2 E2E, all-4-moods, context-loss recovery, mobile, live URL & perf verifier
+  web-blood/              # Wasm32 runtime shell, Web Audio, Studio shell, 3D gizmos, DRS, GPU profiler, Fletch JS bridges
+  editor/                 # 2D Blueprint Canvas, inspector, composer, modals, QR/share cards, viewportTypes
+  level/ & physics/       # Campaign data, codecs, clear conditions, Studio validator
+  platform/ & themes/     # Runtime bridge, achievements/progress, biome registry
+  ui/                     # Shared HUD, CSS, theme-color sync
+  about/                  # Pure Canvas2D diorama showcase
+desktop/
+  steam/                  # SteamPipe VDFs, store kit, capsules
+  assets-hd/README.md     # Local KTX2/meshopt pack docs (generated packs are gitignored)
+public/
+  audio/                  # 50 LUFS-mastered .mp3 stems & SFX
+  models/ & textures/     # GLBs & seamless WebP PBR maps
+  ui/, fonts/, sw.js      # Icons, Fredoka font, build-stamped offline PWA Service Worker, 404.html
+scripts/                  # Wasm build, stage export, CI smoke, 35-stage CDP verifier, Blender/PBR/KTX2/audio pipelines
+tests/                    # Bun unit & parity suites (zero Three.js dependencies)
 ```
 
 ---
 
 ## License
 
-Project source code and creative assets: All Rights Reserved (source-available for viewing and reference only) — see [LICENSE](LICENSE). Third-party components (`three`, `steamworks.js`, Fredoka under SIL OFL 1.1) and provenance notes: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Project source code and creative assets: All Rights Reserved (source-available for viewing and reference only) — see [LICENSE](LICENSE). Third-party components and provenance notes: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,5 +1,5 @@
 /**
- * Pure, zero-DOM, zero-Three.js shell helpers shared by Blood Web (`/blood/`) and unit tests.
+ * Pure, zero-DOM shell helpers shared by Blood Web (`/`) and unit tests.
  */
 import {
   MICRO_ARMOR_CRACK,
