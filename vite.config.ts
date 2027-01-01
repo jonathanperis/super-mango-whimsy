@@ -8,8 +8,10 @@ export function shouldSuppressAnalyticsConsent(
   isWebDriver: boolean,
 ): boolean {
   if (isWebDriver) return true;
+  const rawHash = (hash || '').startsWith('#') ? hash.slice(1) : (hash || '');
+  const hashQuery = rawHash.startsWith('?') ? rawHash.slice(1) : rawHash;
   const q = new URLSearchParams(search || '');
-  const h = new URLSearchParams((hash || '').replace(/^#/, '').replace(/^\?/, ''));
+  const h = new URLSearchParams(hashQuery);
   return q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1';
 }
 
@@ -74,8 +76,10 @@ export function googleAnalyticsPlugin(rawId: string): Plugin {
         const scriptEl = document.currentScript;
         const id = scriptEl && scriptEl.dataset ? (scriptEl.dataset.gaId || '').trim() : '';
         if (!/^G-[A-Z0-9]+$/i.test(id)) return;
+        const rawHash = (location.hash || '').startsWith('#') ? location.hash.slice(1) : (location.hash || '');
+        const hashQuery = rawHash.startsWith('?') ? rawHash.slice(1) : rawHash;
         const q = new URLSearchParams(location.search || '');
-        const h = new URLSearchParams((location.hash || '').replace(/^#/, '').replace(/^\?/, ''));
+        const h = new URLSearchParams(hashQuery);
         if (navigator.webdriver || q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1') return;
         const STORAGE_KEY = 'jonathanperis.analytics-consent';
         window.dataLayer = window.dataLayer || [];

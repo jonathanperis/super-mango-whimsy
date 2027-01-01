@@ -111,6 +111,9 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
     const plugin = googleAnalyticsPlugin('G-TEST123456');
     const transform = plugin.transformIndexHtml as (html: string) => string;
     const out = transform('<!doctype html><html><head></head><body></body></html>');
+    const scriptMatch = out.match(/<script data-ga-id="[^"]+">([\s\S]*?)<\/script>/);
+    expect(scriptMatch).not.toBeNull();
+    expect(() => new Function(scriptMatch![1])).not.toThrow();
     expect(out).toContain('id="analytics-consent"');
     expect(out).toContain('navigator.webdriver');
     expect(out).toContain("q.has('shot')");
